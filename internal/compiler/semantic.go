@@ -2726,6 +2726,8 @@ func (c *checker) validateJSDeclarationNames() {
 	}
 	for _, declaration := range c.result.Declarations {
 		if declaration.Kind == "error" {
+			// The raw error name is exported as its payload type alias.
+			validateIdentifier(declaration.Name, "error payload type", declaration.Span)
 			validateIdentifier(declaration.Name+"Error", "error payload declaration", declaration.Span)
 		} else {
 			validateIdentifier(declaration.Name, "data declaration", declaration.Span)

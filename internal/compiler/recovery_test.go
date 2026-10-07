@@ -445,3 +445,38 @@ effect fn main() -> void raises { IoError } {
 	}
 	runGenericDataNative(t, safe, "scoped file read complete\n\n")
 }
+
+// The raw error name is exported as the payload type alias, so a reserved
+// TypeScript word is refused for JS while a near-reserved spelling declares.
+func TestRecoveryPayloadAliasNamesAreValidTypeScript(t *testing.T) {
+	for _, name := range []string{"class", "type", "from", "await"} {
+		source := "error " + name + " { reason: string }\neffect fn main() -> void { void }\n"
+		if r := CompileFor(source, "go"); !r.Checked {
+			t.Fatalf("Go target refused error %s: %+v", name, r.Diagnostics)
+		}
+		r := CompileFor(source, "js")
+		if r.Checked || !hasDiagnosticMessage(r, "JavaScript declaration name "+name+" is reserved by TypeScript for error payload type") {
+			t.Fatalf("reserved error alias %s: %+v", name, r.Diagnostics)
+		}
+	}
+	source := `error Class { reason: string }
+error String { reason: string }
+fn explain(failure: Class) -> string { failure.reason }
+fn describe(failure: String) -> string { failure.reason }
+effect fn main() -> void { void }
+`
+	r := CompileFor(source, "js")
+	_, declaration, err := r.Emit(false)
+	if err != nil {
+		t.Fatal(err, r.Diagnostics)
+	}
+	checkStrictTypeScript(t, declaration, `import type { Class, String } from "./generated.mjs";
+import { explain, describe } from "./generated.mjs";
+declare const klass: Class;
+declare const text: String;
+const reasons: string = explain(klass) + describe(text);
+// @ts-expect-error payload aliases stay nominal by tag
+explain(text);
+void reasons;
+`)
+}
