@@ -126,6 +126,14 @@ func (c *checker) walkDataFields(id TypeID, visit func(string, Field)) bool {
 		}
 		return true
 	}
+	// A declared error payload is a nominal product; its handles are part of
+	// the layout a recovery handler receives.
+	if n := c.node(id); n != nil && n.Kind == "error" && c.errors[n.Name] != nil {
+		for _, field := range c.errors[n.Name].Fields {
+			visit(field.Name, field)
+		}
+		return true
+	}
 	return false
 }
 

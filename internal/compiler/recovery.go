@@ -50,7 +50,7 @@ func (c *checker) recoverFailure(e *Expr, env map[string]checkedExpression, inEf
 	// handler's invocation result. Join both complete result occurrences
 	// (ownership and field evidence) and both capture sets: dropping either
 	// branch would turn an acquisition into a false borrowed proof.
-	argument := c.checkedDataID(payload, nil, nil)
+	argument := c.checkedDataID(payload, c.failurePayloadOwnership(payload), nil)
 	handled, fields := c.handlerResult(handler.callableEvidence, argument, node.Result, t.resultID(), e.Span)
 	t.setOwnership(mergeFacts(t.ownershipFacts(), handled))
 	t.setCaptures(mergeFacts(t.captureFacts(), handler.captureFacts()))
@@ -67,6 +67,25 @@ func (c *checker) recoverFailure(e *Expr, env map[string]checkedExpression, inEf
 	t.value = c.recontractRows(t, c.internRow(failures), c.internRow(services))
 	return t
 }
+
+// failurePayloadOwnership is the provenance of a payload handed to a recovery
+// handler. `fail` refuses a payload owned by a scope it leaves, so each
+// payload handle is borrowed from outside the failing recipe or acquired by
+// it. Failure rows carry no finer summary, so every handle is treated as
+// acquired: owned by whichever owner executes the recovered recipe, exactly
+// like a deferred acquisition result.
+func (c *checker) failurePayloadOwnership(payload TypeID) []OwnershipFact {
+	facts := c.unknownOwnershipID(payload)
+	for i := range facts {
+		facts[i].Status = "owned"
+		facts[i].Region = "deferred"
+		facts[i].Origin = failurePayloadOrigin
+		facts[i].ownerKind = ownershipOwnerDeferred
+	}
+	return normalizeFacts(facts)
+}
+
+const failurePayloadOrigin = "failure-payload"
 
 // handlerResult summarizes one invocation of a recovery handler: the result
 // ownership, including the handles held by its fields, and its field

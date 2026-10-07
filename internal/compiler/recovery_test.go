@@ -2,7 +2,9 @@ package compiler
 
 import (
 	"fmt"
+	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -386,4 +388,60 @@ func TestRecoveryJoinsStoredFieldOccurrences(t *testing.T) {
 			})
 		}
 	}
+}
+
+// A payload handle reaches the handler with failure-payload provenance: it is
+// owned by whichever owner runs the recovered recipe, so a payload-derived
+// File cannot escape a closing scope, while a caller that keeps it inside
+// its own owner can still use it.
+func TestRecoveryPayloadHandlesAreOwnedByTheRunner(t *testing.T) {
+	fixture, err := filepath.Abs(filepath.Join("..", "..", "examples", "fixture.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := strconv.Quote(fixture)
+	prefix := `error WithFile { file: File }
+effect fn reject(file: File) -> File raises { WithFile } {
+    fail WithFile { file: file }
+}
+`
+	for _, reverse := range []bool{false, true} {
+		for _, handler := range []string{
+			`fn retrieve(failure: WithFile) -> File { failure.file }`,
+			`effect fn retrieve(failure: WithFile) -> File { failure.file }`,
+		} {
+			t.Run(fmt.Sprintf("%s/reverse=%t", handler, reverse), func(t *testing.T) {
+				declarations := []string{handler, `effect fn escape() -> File raises { IoError } {
+    scope {
+        let file = run Files.openRead(` + path + `).provide<Files>(LiveFiles)
+        run reject(file).recover<WithFile>(retrieve)
+    }
+}`, `effect fn main() -> void { void }`}
+				if reverse {
+					slices.Reverse(declarations)
+				}
+				r := Compile(prefix + strings.Join(declarations, "\n"))
+				if r.Checked || !hasCode(r, "EF123") {
+					t.Fatalf("payload handle escaped its scope: %+v", r.Diagnostics)
+				}
+			})
+		}
+	}
+	safe := prefix + `fn retrieve(failure: WithFile) -> File { failure.file }
+effect fn read(file: File) -> string raises { IoError } {
+    let recovered = run reject(file).recover<WithFile>(retrieve)
+    run Files.readText(recovered).provide<Files>(LiveFiles)
+}
+effect fn main() -> void raises { IoError } {
+    scope {
+        let file = run Files.openRead(` + path + `).provide<Files>(LiveFiles)
+        let text = run read(file)
+        run Console.log(text).provide<Console>(Stdout)
+    }
+}
+`
+	if r := Compile(safe); !r.Checked {
+		t.Fatalf("caller-owned payload handle refused: %+v", r.Diagnostics)
+	}
+	runGenericDataNative(t, safe, "scoped file read complete\n\n")
 }
