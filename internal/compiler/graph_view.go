@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"effra.local/prototype/internal/producer"
+	rt "effra.local/prototype/runtime/effra"
 )
 
 // GraphViewVersion versions the GraphView wire contract independently of the
@@ -358,6 +359,10 @@ var graphKindContainment = map[GraphKind]string{
 	GraphKindApplication: "retains",
 }
 
+// graphApplicationModes maps the public entry modes, named after the `ef
+// build` and `ef test` commands, to their checked generation modes.
+var graphApplicationModes = map[string]GoGenerationMode{"build": GoGenerationBuild, "test": GoGenerationTest}
+
 // ParseGraphRequest admits graph options decoded from MCP JSON or from CLI
 // flags. Every rejection is a GraphRefusal shared by both adapters.
 func ParseGraphRequest(fields map[string]any) (GraphRequest, error) {
@@ -491,13 +496,13 @@ func ParseGraphRequest(fields map[string]any) (GraphRequest, error) {
 		if request.Kind != GraphKindApplication {
 			return request, graphRefusal(GraphRefusalIncompatible, "mode applies only to kind application")
 		}
-		if mode != string(GoGenerationBuild) && mode != string(GoGenerationTest) {
+		if _, known := graphApplicationModes[mode]; !known {
 			return request, graphRefusal(GraphRefusalMode, "unknown application mode %q; use build or test", mode)
 		}
 		request.Mode = mode
 	}
 	if request.Kind == GraphKindApplication && request.Mode == "" {
-		request.Mode = string(GoGenerationBuild)
+		request.Mode = "build"
 	}
 	return request, nil
 }
@@ -1395,9 +1400,129 @@ func validateGraphViewReferences(view *GraphView) error {
 	return nil
 }
 
-// applicationGraphFacts is the application kind's fact owner. The checked
-// application plan does not yet type its provenance witnesses, so the kind
-// is refused rather than projected from identity spelling.
+func applicationNodeID(kind ApplicationRequirementKind, identity string) string {
+	return graphTupleID("retained", string(kind), identity)
+}
+
+// applicationGraphFacts projects one native application plan: each retained
+// requirement with its limited first-witness provenance, provider operation
+// origins, hidden selected layer nodes with their effective replacements,
+// and the runtime catalog closure. It plans; it never builds or emits.
 func (r *Result) applicationGraphFacts(request GraphRequest, limits GraphViewLimits) (*graphFacts, error) {
-	return nil, graphRefusal(GraphRefusalKindUnavailable, "graph kind application requires typed application provenance")
+	if r.Target != "go" {
+		return nil, graphRefusal(GraphRefusalTarget, "application graphs plan native Go applications; target %s has no application plan", r.Target)
+	}
+	plan, err := r.ApplicationPlan(graphApplicationModes[request.Mode])
+	if err != nil {
+		return nil, graphRefusal(GraphRefusalPlan, "%s application plan unavailable: %v", request.Mode, err)
+	}
+	facts := newGraphFacts(GraphKindApplication, limits)
+	facts.semantics = "checked-application-plan-first-witness"
+	facts.limitations = []string{
+		"native Go application plan for one entry mode; computed without build, emission or execution",
+		"provenance is the first checked witness of each requirement, not every path that retains it",
+		"callable-value requirements are the conservative target set of every dynamic call",
+		"a retained requirement is a planned emission obligation; the view makes no JavaScript retention or bundler tree-shaking claim",
+		"runtime-closure nodes are catalog dependencies the selected runtime roots close over",
+	}
+	layers := map[string]*LayerPlan{}
+	for i := range r.Layers {
+		layers[r.Layers[i].ID] = &r.Layers[i]
+	}
+	for _, requirement := range plan.Requirements {
+		facts.addNode(GraphViewNode{ID: applicationNodeID(requirement.Kind, requirement.Identity), Label: requirement.Identity, Data: GraphViewNodeData{Effra: GraphNodeFacts{
+			Kind: string(requirement.Kind), Name: requirement.Identity,
+			Retention: &GraphRetentionFacts{Kind: string(requirement.Kind), Identity: requirement.Identity, Reason: requirement.Reason, Retained: true},
+		}}}, dependencyContract{})
+	}
+	for _, origin := range plan.Origins {
+		facts.addNode(GraphViewNode{ID: applicationNodeID(origin.Kind, origin.Identity), Label: origin.Identity, Data: GraphViewNodeData{Effra: GraphNodeFacts{
+			Kind: string(origin.Kind), Name: origin.Identity,
+			Retention: &GraphRetentionFacts{Kind: string(origin.Kind), Identity: origin.Identity},
+		}}}, dependencyContract{})
+	}
+	retains := func(viaKind ApplicationRequirementKind, via string, kind ApplicationRequirementKind, identity, reason string) error {
+		source, target := applicationNodeID(viaKind, via), applicationNodeID(kind, identity)
+		if facts.nodes[source] == nil {
+			return graphRefusal(GraphRefusalInvalidView, "application requirement %s %s has unretained witness %s %s", kind, identity, viaKind, via)
+		}
+		facts.addEdge(GraphViewEdge{ID: graphTupleID("edge", "retains", source, target), SourceID: source, TargetID: target, Label: reason, Data: GraphViewEdgeData{Effra: GraphEdgeFacts{Relation: "retains", Reason: reason, FirstWitness: true}}})
+		return nil
+	}
+	for _, requirement := range plan.Requirements {
+		if requirement.Via == "" {
+			continue
+		}
+		if err := retains(requirement.ViaKind, requirement.Via, requirement.Kind, requirement.Identity, requirement.Reason); err != nil {
+			return nil, err
+		}
+		if requirement.Kind != RequiresLayerNode {
+			continue
+		}
+		layer := layers[requirement.Via]
+		node := layerPlanNode(layer, requirement.Identity)
+		if node == nil {
+			return nil, graphRefusal(GraphRefusalInvalidView, "retained layer node %s has no checked plan selection", requirement.Identity)
+		}
+		fact := facts.nodes[applicationNodeID(requirement.Kind, requirement.Identity)]
+		fact.node.Label = node.Service
+		fact.node.Data.Effra.Binding = &GraphBindingFacts{Service: node.Service, ServiceIdentity: node.ServiceIdentity}
+		fact.node.Data.Effra.Selection = &GraphLayerSelectFacts{
+			Public: node.Public, Implementation: node.Implementation, ImplementationIdentity: node.ImplementationIdentity,
+			SelectionSpan: node.SelectionSpan, Occurrences: node.Occurrences, Replacements: node.Replacements,
+			ConstructionRequirements: node.Requirements, ConstructionFailures: node.Failures,
+			Constructor: node.Constructor, Parameters: node.Parameters, Arguments: node.Arguments, Owner: node.Owner,
+		}
+		fact.values = layerNodeContracts(*node)
+	}
+	for _, origin := range plan.Origins {
+		if err := retains(origin.ViaKind, origin.Via, origin.Kind, origin.Identity, string(origin.Kind)); err != nil {
+			return nil, err
+		}
+	}
+	closure, err := plan.RuntimeModuleClosure()
+	if err != nil {
+		return nil, graphRefusal(GraphRefusalPlan, "application runtime closure: %v", err)
+	}
+	for _, module := range closure {
+		id := applicationNodeID(RequiresRuntimeModule, string(module))
+		if facts.nodes[id] == nil {
+			facts.addNode(GraphViewNode{ID: graphTupleID("runtime-closure", string(module)), Label: string(module), Data: GraphViewNodeData{Effra: GraphNodeFacts{
+				Kind: "runtime-closure", Name: string(module),
+				Retention: &GraphRetentionFacts{Kind: string(RequiresRuntimeModule), Identity: string(module), Reason: "catalog-dependency", Retained: true},
+			}}}, dependencyContract{})
+		}
+	}
+	moduleNode := func(module rt.RuntimeModule) string {
+		if id := applicationNodeID(RequiresRuntimeModule, string(module)); facts.nodes[id] != nil {
+			return id
+		}
+		return graphTupleID("runtime-closure", string(module))
+	}
+	for _, module := range closure {
+		dependencies, err := rt.ModuleDependencies(module)
+		if err != nil {
+			return nil, graphRefusal(GraphRefusalPlan, "application runtime closure: %v", err)
+		}
+		for _, dependency := range dependencies {
+			source, target := moduleNode(module), moduleNode(dependency)
+			facts.addEdge(GraphViewEdge{ID: graphTupleID("edge", "runtime-requires", source, target), SourceID: source, TargetID: target, Label: "runtime-requires", Data: GraphViewEdgeData{Effra: GraphEdgeFacts{Relation: "runtime-requires"}}})
+		}
+	}
+	if facts.err != nil {
+		return nil, facts.err
+	}
+	return facts, nil
+}
+
+func layerPlanNode(plan *LayerPlan, id string) *LayerNode {
+	if plan == nil {
+		return nil
+	}
+	for i := range plan.Nodes {
+		if plan.Nodes[i].ID == id {
+			return &plan.Nodes[i]
+		}
+	}
+	return nil
 }
