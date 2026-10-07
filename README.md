@@ -78,7 +78,7 @@ The JavaScript library build exports functions, service keys, and providers for 
 | [concurrency.ef](examples/concurrency.ef) | Child join/interrupt and deadline recovery | Go / JS |
 | [causal.ef](examples/causal.ef) | Managed virtual time, shared latches and causal cleanup tests | Go / JS |
 | [imports.ef](examples/imports.ef) | Automatic native signatures, partial results and context forwarding | Go |
-| [http.ef](examples/http.ef) | HTTP routes, SDK calls, file scopes and managed shutdown | Go |
+| [http.ef](examples/http.ef) | HTTP routes over `Http.listen`, SDK calls, file scopes and managed shutdown | Go |
 | [lifecycle.ef](examples/lifecycle.ef) | Scoped files, cancellation and runtime snapshots | Go |
 | [ownership.ef](examples/ownership.ef) | Borrowed outer handles and checked scoped file ownership | Go |
 | [go-interop](examples/go-interop/main.go) | Calling the managed runtime from Go | Go |
