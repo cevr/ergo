@@ -1,0 +1,352 @@
+package lintpacks_test
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"reflect"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+
+	"effra.local/prototype/examples/lintpack"
+	"effra.local/prototype/internal/compiler"
+	"effra.local/prototype/internal/lintpacks"
+	"effra.local/prototype/internal/lsp"
+	"effra.local/prototype/internal/mcp"
+	"effra.local/prototype/internal/producer"
+	"effra.local/prototype/lint"
+)
+
+var built struct {
+	once sync.Once
+	dir  string
+	err  error
+}
+
+// packs builds the example policy pack and the runner fixture pack once and
+// writes their manifests: policy/manifest.json, and fixture-MODE/manifest.json
+// for each fixture behaviour the tests select.
+func packs(t *testing.T) string {
+	t.Helper()
+	built.once.Do(func() {
+		built.dir, built.err = os.MkdirTemp("", "effra-lintpacks-")
+		if built.err != nil {
+			return
+		}
+		for name, pkg := range map[string]string{"policy-lint": "../../examples/lintpack/cmd/policy-lint", "fixturepack": "../../lint/testdata/fixturepack"} {
+			if output, err := exec.Command("go", "build", "-o", filepath.Join(built.dir, "bin", name), pkg).CombinedOutput(); err != nil {
+				built.err = errors.New(string(output))
+				return
+			}
+		}
+		policy, err := lintpack.Pack.Manifest(lint.Executable{Path: "../bin/policy-lint"})
+		if err != nil {
+			built.err = err
+			return
+		}
+		manifests := map[string]lint.Manifest{"policy": policy}
+		for _, mode := range []string{"serve", "crash"} {
+			manifests["fixture-"+mode] = lint.Manifest{
+				ManifestVersion: lint.ManifestVersion, Namespace: "fixture", Version: "1.0.0",
+				FactSchema: lint.ManifestSchema{Name: lint.FactSchemaName, Versions: []int{lint.FactSchemaVersion}},
+				Executable: lint.Executable{Path: "../bin/fixturepack", Args: []string{mode}},
+				Rules: []lint.ManifestRule{{
+					Name: "rename-main", Version: "1", Description: "fixture rule", DefaultSeverity: lint.SeverityWarning,
+					Requires: []lint.Family{lint.FamilyCallables},
+					Options:  []lint.OptionSpec{{Name: "to", Type: lint.OptionString, Default: json.RawMessage(`"entry"`)}},
+				}},
+			}
+		}
+		for name, manifest := range manifests {
+			data, _ := json.Marshal(manifest)
+			if built.err = os.MkdirAll(filepath.Join(built.dir, name), 0o755); built.err != nil {
+				return
+			}
+			if built.err = os.WriteFile(filepath.Join(built.dir, name, "manifest.json"), data, 0o644); built.err != nil {
+				return
+			}
+		}
+	})
+	if built.err != nil {
+		t.Fatal(built.err)
+	}
+	return built.dir
+}
+
+func writeConfig(t *testing.T, text string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "lint.json")
+	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func load(t *testing.T, selection lintpacks.Selection) *lintpacks.Session {
+	t.Helper()
+	session, err := lintpacks.Load(selection)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return session
+}
+
+func compile(t *testing.T) (*compiler.Result, compiler.SourceSnapshot) {
+	t.Helper()
+	path, err := filepath.Abs("../../examples/lintpack/testdata/provider_boundary.ef")
+	if err != nil {
+		t.Fatal(err)
+	}
+	source, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	uri, _ := compiler.FileURI(path)
+	result := compiler.CompileAt(string(source), "go", filepath.Dir(path))
+	if !result.Checked {
+		t.Fatal(result.Diagnostics)
+	}
+	return result, compiler.SourceSnapshot{URI: uri, Origin: "disk", Text: string(source)}
+}
+
+const policyRules = `"rules":{"policy/forbidden-failure":"off","policy/provider-boundary":{"options":{"provider":"LiveMail","allow":["main"]}}}`
+
+// Pack findings join built-in advice under the pack's rule identity, with
+// related locations; built-in rules follow their configured severity.
+func TestSessionMergesPackFindingsWithBuiltinAdvice(t *testing.T) {
+	dir := packs(t)
+	config := writeConfig(t, `{"version":1,"packs":[{"manifest":"`+filepath.Join(dir, "policy", "manifest.json")+`"}],`+policyRules+`}`)
+	session := load(t, lintpacks.Selection{Config: config})
+	result, snapshot := compile(t)
+	merged := result.LintWith(false, session.Run(context.Background(), result, snapshot.URI))
+	if !merged.Complete || merged.LintPassed || merged.Errors != 2 || len(merged.Packs) != 1 {
+		t.Fatalf("%+v", merged)
+	}
+	status := merged.Packs[0]
+	if status.Pack != "policy" || status.Failure != nil || status.Analysis.Execution == nil || !status.Analysis.Execution.Complete || status.Identity != status.Analysis.Packs[0][len("policy@"):] {
+		t.Fatalf("%+v", status)
+	}
+	var layered compiler.LintDiagnostic
+	for _, diagnostic := range merged.LintDiagnostics {
+		if diagnostic.Rule != "policy/provider-boundary" || diagnostic.Code != diagnostic.Rule || diagnostic.Severity != "error" {
+			t.Fatalf("pack finding identity: %+v", diagnostic)
+		}
+		if strings.HasPrefix(diagnostic.Message, "layered") {
+			layered = diagnostic
+		}
+	}
+	if len(layered.Related) != 1 || layered.Related[0].Span.Line != 18 {
+		t.Fatalf("related location: %+v", layered)
+	}
+
+	report := result.DiagnosticReportWith(snapshot, false, session.Run(context.Background(), result, snapshot.URI))
+	if !report.LintComplete || report.PolicyPassed || report.TotalCounts.Errors != 2 {
+		t.Fatalf("%+v", report)
+	}
+	for _, finding := range report.Diagnostics {
+		if finding.LSP == nil || !finding.LocationAvailable {
+			t.Fatalf("pack finding without a location: %+v", finding)
+		}
+		if strings.HasPrefix(finding.Message, "layered") && (len(finding.LSP.RelatedInformation) != 1 || finding.LSP.RelatedInformation[0].Location.Range.Start.Line != 17) {
+			t.Fatalf("related information: %+v", finding.LSP)
+		}
+	}
+
+	// The same source under a configuration that turns the pack rule off
+	// and makes built-in advice an error.
+	quiet := writeConfig(t, `{"version":1,"packs":[{"manifest":"`+filepath.Join(dir, "policy", "manifest.json")+`"}],"rules":{"policy/provider-boundary":"off","policy/forbidden-failure":"off"}}`)
+	off := result.LintWith(false, load(t, lintpacks.Selection{Config: quiet}).Run(context.Background(), result, snapshot.URI))
+	if !off.LintPassed || !off.Complete || len(off.LintDiagnostics) != 0 || off.Packs[0].Analysis.Execution != nil {
+		t.Fatalf("an all-off pack: %+v", off)
+	}
+}
+
+// A pack that fails becomes one lint-runner error naming the pack, so
+// incomplete analysis fails policy; other packs' findings remain, and the
+// order of packs is their namespace order, not selection or completion.
+func TestSessionReportsAPackFailureAsALintRunnerError(t *testing.T) {
+	dir := packs(t)
+	config := writeConfig(t, `{"version":1,`+policyRules+`}`)
+	session := load(t, lintpacks.Selection{Config: config, Manifests: []string{filepath.Join(dir, "policy", "manifest.json"), filepath.Join(dir, "fixture-crash", "manifest.json")}})
+	result, snapshot := compile(t)
+	merged := result.LintWith(false, session.Run(context.Background(), result, snapshot.URI))
+	if merged.Complete || merged.LintPassed || len(merged.Packs) != 2 || merged.Packs[0].Pack != "fixture" || merged.Packs[1].Pack != "policy" {
+		t.Fatalf("%+v", merged)
+	}
+	runner := merged.LintDiagnostics[0]
+	if runner.Code != "EFL000" || runner.Rule != "lint-runner" || runner.Severity != "error" || runner.Span != (compiler.Span{}) || !strings.Contains(runner.Message, "rule pack fixture ("+merged.Packs[0].Identity+") failed: crashed: pack exited unsuccessfully") {
+		t.Fatalf("runner error: %+v", runner)
+	}
+	if merged.Errors != 3 || merged.LintDiagnostics[1].Rule != "policy/provider-boundary" {
+		t.Fatalf("policy findings lost beside the failure: %+v", merged.LintDiagnostics)
+	}
+	report := result.DiagnosticReportWith(snapshot, false, session.Run(context.Background(), result, snapshot.URI))
+	var found bool
+	for _, finding := range report.Diagnostics {
+		if finding.Code == "EFL000" {
+			found = true
+			if finding.LocationAvailable || finding.LSP == nil || finding.LSP.Range != (compiler.DiagnosticRange{}) || finding.LSP.Severity != 1 {
+				t.Fatalf("runner error projection: %+v", finding)
+			}
+		}
+	}
+	if !found || report.LintComplete || report.PolicyPassed {
+		t.Fatalf("%+v", report)
+	}
+}
+
+// Loading validates the whole selection and inspects rules from manifests
+// alone: a pack whose program does not exist loads and lists its rules.
+func TestLoadValidatesWithoutStartingPacks(t *testing.T) {
+	dir := t.TempDir()
+	manifest, err := lint.LoadManifest(filepath.Join(packs(t), "fixture-serve", "manifest.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	manifest.Manifest.Executable.Path = "missing-program"
+	data, _ := json.Marshal(manifest.Manifest)
+	path := filepath.Join(dir, "manifest.json")
+	os.WriteFile(path, data, 0o644)
+	session := load(t, lintpacks.Selection{Manifests: []string{path}})
+	var names []string
+	for _, rule := range session.Rules() {
+		names = append(names, rule.Rule)
+	}
+	if want := []string{"fixture/rename-main", "invalid-suppression", "redundant-provision", "unused-go-import", "unused-recipe"}; !reflect.DeepEqual(names, want) {
+		t.Fatalf("rules %v", names)
+	}
+	refusals := []struct {
+		selection lintpacks.Selection
+		want      string
+	}{
+		{lintpacks.Selection{Config: writeConfig(t, `{"version":1,"rules":{"fixture/nope":"error"}}`), Manifests: []string{path}}, "unknown-rule"},
+		{lintpacks.Selection{Config: writeConfig(t, `{"version":1,"rules":{"unused-recipe":"loud"}}`)}, "invalid lint configuration"},
+		{lintpacks.Selection{Manifests: []string{path, path}}, "fixture"},
+		{lintpacks.Selection{Config: writeConfig(t, `{"version":1,"extends":["fixture/strict"]}`), Manifests: []string{path}}, "unknown-preset"},
+		{lintpacks.Selection{Manifests: []string{filepath.Join(dir, "absent.json")}}, "absent.json"},
+	}
+	for _, refusal := range refusals {
+		if session, err := lintpacks.Load(refusal.selection); err == nil || session != nil || !strings.Contains(err.Error(), refusal.want) {
+			t.Fatalf("got %v, want %q", err, refusal.want)
+		}
+	}
+	if session, err := lintpacks.Load(lintpacks.Selection{}); session != nil || err != nil {
+		t.Fatal("an empty selection is not the default session")
+	}
+	var none *lintpacks.Session
+	if len(none.Rules()) != 4 {
+		t.Fatal("the default session lists more than the built-in rules")
+	}
+}
+
+// MCP and LSP run the session they were started with: MCP lint equals the
+// direct merge, and the LSP publishes a pack failure at the document start.
+func TestSurfacesRunTheirStartupSession(t *testing.T) {
+	dir := packs(t)
+	config := writeConfig(t, `{"version":1,"packs":[{"manifest":"`+filepath.Join(dir, "policy", "manifest.json")+`"}],`+policyRules+`}`)
+	session := load(t, lintpacks.Selection{Config: config})
+	result, snapshot := compile(t)
+	root, _ := filepath.Abs("../../examples/lintpack/testdata")
+	if err := result.Qualify(producer.Current()); err != nil {
+		t.Fatal(err)
+	}
+	want := result.LintWith(true, session.Run(context.Background(), result, snapshot.URI))
+
+	messages := []string{
+		`{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"` + mcp.ProtocolVersion + `","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}`,
+		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
+		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"project.lint","arguments":{"file":"provider_boundary.ef","strict":true}}}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"lint.rules","arguments":{}}}`,
+	}
+	var output bytes.Buffer
+	if err := mcp.Serve(root, session, strings.NewReader(strings.Join(messages, "\n")+"\n"), &output); err != nil {
+		t.Fatal(err)
+	}
+	type reply struct {
+		Result struct {
+			StructuredContent json.RawMessage `json:"structuredContent"`
+		} `json:"result"`
+	}
+	var replies []reply
+	for _, line := range strings.Split(strings.TrimSpace(output.String()), "\n") {
+		var r reply
+		json.Unmarshal([]byte(line), &r)
+		replies = append(replies, r)
+	}
+	var lintReply struct {
+		Lint compiler.LintResult `json:"lint"`
+	}
+	if err := json.Unmarshal(replies[1].Result.StructuredContent, &lintReply); err != nil {
+		t.Fatal(output.String())
+	}
+	if !reflect.DeepEqual(lintReply.Lint.LintDiagnostics, want.LintDiagnostics) || !reflect.DeepEqual(lintReply.Lint.Packs, want.Packs) || lintReply.Lint.LintPassed {
+		t.Fatalf("MCP lint:\n%+v\nwant\n%+v", lintReply.Lint, want)
+	}
+	var rules []lint.RuleInfo
+	json.Unmarshal(replies[2].Result.StructuredContent, &rules)
+	if !reflect.DeepEqual(rules, session.Rules()) {
+		t.Fatalf("MCP lint.rules %+v", rules)
+	}
+
+	crash := load(t, lintpacks.Selection{Manifests: []string{filepath.Join(dir, "fixture-crash", "manifest.json")}})
+	var in, out bytes.Buffer
+	for _, message := range []any{
+		map[string]any{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": map[string]any{}},
+		map[string]any{"jsonrpc": "2.0", "method": "initialized", "params": map[string]any{}},
+		map[string]any{"jsonrpc": "2.0", "method": "textDocument/didOpen", "params": map[string]any{"textDocument": map[string]any{"uri": snapshot.URI, "languageId": "effra", "version": 1, "text": snapshot.Text}}},
+	} {
+		body, _ := json.Marshal(message)
+		fmt.Fprintf(&in, "Content-Length: %d\r\n\r\n%s", len(body), body)
+	}
+	lsp.Serve("go", crash, &in, &out)
+	var published []compiler.LSPDiagnostic
+	for _, body := range frames(t, &out) {
+		var message struct {
+			Method string `json:"method"`
+			Params struct {
+				Diagnostics []compiler.LSPDiagnostic `json:"diagnostics"`
+			} `json:"params"`
+		}
+		json.Unmarshal(body, &message)
+		if message.Method == "textDocument/publishDiagnostics" {
+			published = message.Params.Diagnostics
+		}
+	}
+	if len(published) != 1 || published[0].Code != "EFL000" || published[0].Range != (compiler.DiagnosticRange{}) || !strings.Contains(published[0].Message, "rule pack fixture") {
+		t.Fatalf("published %+v", published)
+	}
+}
+
+func frames(t *testing.T, out *bytes.Buffer) [][]byte {
+	t.Helper()
+	var bodies [][]byte
+	reader := bufio.NewReader(out)
+	for {
+		header, err := reader.ReadString('\n')
+		if err == io.EOF {
+			return bodies
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		length, err := strconv.Atoi(strings.TrimSpace(strings.TrimPrefix(header, "Content-Length:")))
+		if err != nil {
+			t.Fatalf("header %q", header)
+		}
+		reader.ReadString('\n')
+		body := make([]byte, length)
+		if _, err := io.ReadFull(reader, body); err != nil {
+			t.Fatal(err)
+		}
+		bodies = append(bodies, body)
+	}
+}

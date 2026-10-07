@@ -69,7 +69,20 @@ A lint configuration document (`version` 1) may select packs, extend presets and
 
 A report from a pack process carries an execution identity: the SHA-256 of the executable file the runner read just before starting it. The analysis digest includes it, so equal output from different program bytes is a different analysis. When that content cannot stand for the pack's implementation, the execution identity is incomplete and the report's reuse scope is `none`: this covers a script starting with `#!` (its interpreter runs code outside the file) and manifest arguments (which can name further code). The libraries a native executable loads are outside the identity either way. A pack that does not start (every rule off or skipped) has no execution identity. `lint.Evaluate` runs in-process and has none either. Its findings and statuses equal the process path's, while its analysis identity is the unexecuted one.
 
-Not yet implemented (stage three): CLI/MCP/LSP selection, startup configuration and reporting of the reserved lint-runner Error at 0:0; exit codes; running several packs in parallel and merging their reports with built-in findings; external suppression names and states; Unicode position parity and line/column consistency of pack spans; a public source-fixture test command; the process environment policy; and cost receipts.
+### Implemented stage three: surfaces
+
+`ef lint`, `ef diagnostics`, `ef lint rules`, `ef mcp` and `ef lsp` accept `--lint-config FILE` (at most once) and `--rules MANIFEST` (repeatable; joins the configuration's own packs). They load the configuration once, at startup, through `internal/lintpacks`. Every surface then runs the same session: CLI per invocation, MCP per `project.lint`/`project.diagnostics` call, LSP per synchronized document. A configuration that does not load, a duplicate namespace or an invalid rule setting is an invalid invocation (exit 2), and no pack starts. `ef lint` now uses exit 2 for every invocation error, as `ef diagnostics` does. Exit 1 remains failed policy, which includes incomplete pack execution. `ef lint rules` and MCP `lint.rules` return the configuration's rule inspection (`rule`, `builtin`/`pack`, pack identity and version, default and effective severity, requirements, targets and options) without running a pack. Without a selection, they list the four built-in rules at their default severities.
+
+Over checked source only, the selected packs run in parallel over one shared fact snapshot. That snapshot carries the families every enabled pack rule requires, and the document URI. Reports come back in namespace order, whatever the selection or completion order. `Result.LintWith` and `DiagnosticReportWith` merge them with built-in advice:
+- A pack finding becomes a lint diagnostic whose code and rule are the qualified `namespace/rule`. It keeps its related locations and suggestions, and the LSP projection carries the related locations as `relatedInformation`.
+- A failed pack, or a pack rule that failed, becomes one `EFL000` `lint-runner` error naming the pack and its manifest identity. Built-in findings and other packs' findings remain.
+- A skipped pack rule leaves the result passing but incomplete.
+- Lint results carry `complete` and a per-pack `packs` status (analysis identity, failure, rule statuses). Diagnostic reports carry `lintComplete`.
+- An `EFL000` without a source location has `locationAvailable: false` and an LSP range of 0:0–0:0, so the LSP publishes it rather than dropping the document's diagnostics.
+- Lint findings order by byte offset. On equal offsets, built-in advice comes first and then packs in namespace order. The diagnostic report keeps its total order.
+- Built-in rules follow the configuration. `off` removes a rule, and a suppression naming an off rule is not reported unused, because the rule did not run. A configured severity replaces the default, and `hint` displays as the built-in vocabulary's `suggestion`.
+
+Not yet implemented (stage three): external suppression names and states; Unicode position parity and line/column consistency of pack spans; a public source-fixture test command; the process environment policy; and cost receipts.
 
 ## Prior-art decisions
 
