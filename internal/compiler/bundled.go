@@ -13,7 +13,7 @@ import (
 // This index is compiler-distributed. It never resolves paths through the
 // filesystem, Go importer, network or an untrusted user interface file.
 //
-//go:embed bundled/functions/*.ef bundled/conversions/*.ef bundled/data/*.ef
+//go:embed bundled/functions/*.ef bundled/conversions/*.ef bundled/data/*.ef bundled/machines/*.ef
 var bundledSources embed.FS
 
 type bundledDeclaration struct {
@@ -25,6 +25,7 @@ var bundledIndex = map[string]map[string]bundledDeclaration{
 	"effra/functions":   {"call": {Source: "bundled/functions/call.ef"}, "identity": {Source: "bundled/functions/identity.ef"}, "forwardFile": {Source: "bundled/functions/forward-file.ef"}},
 	"effra/conversions": {"Codec": {Source: "bundled/conversions/codec.ef"}, "witness": {Source: "bundled/conversions/witness.ef", Dependencies: []string{"Codec"}}},
 	"effra/data":        {"Option": {Source: "bundled/data/option.ef"}, "Result": {Source: "bundled/data/result.ef"}},
+	"effra/machines":    {"Step": {Source: "bundled/machines/step.ef"}},
 }
 
 const bundledInterfaceVersion = "1"

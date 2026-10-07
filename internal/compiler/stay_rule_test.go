@@ -1,0 +1,59 @@
+package compiler
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+)
+
+// SPIKE: machine construct admission probe (a), the Stay same-tag rule. Each program is real .ef source;
+// the expectation is the exact multiset of diagnostic codes it produces.
+func TestMachineAdmissionProbes(t *testing.T) {
+	expected := map[string][]string{
+		// (a) Stay same-tag rule keyed on the bundled effra/machines Step.
+		"a01-reject-idle-stay-active.ef":    {"EF138"},
+		"a02-accept-stay-state.ef":          nil,
+		"a03-accept-same-variant.ef":        nil,
+		"a04-reject-helper-literal.ef":      {"EF138"},
+		"a05-accept-helper-normalize.ef":    nil,
+		"a06-accept-dynamic-payload.ef":     nil,
+		"a07-reject-step-helper.ef":         {"EF138"},
+		"a08-reject-aliased-import.ef":      {"EF138"},
+		"a09-accept-user-step-lookalike.ef": nil,
+		"a10-alias-state.ef":                {"EF138"},
+		"a11-shadowed-state-name.ef":        nil,
+		"a12-or-patterns.ef":                {"EF138", "EF138"},
+		"a13-two-state-params.ef":           nil,
+		"a14-reject-visible-if-path.ef":     {"EF138"},
+		"a15-reject-effectful-step.ef":      {"EF138"},
+		// Convention limit: the helper's only S parameter is not the current state.
+		"a16-convention-false-positive.ef": {"EF138"},
+		"a17-reject-let-bound-stay.ef":     {"EF138"},
+	}
+	files, err := filepath.Glob(filepath.Join("testdata", "machine-probes", "*.ef"))
+	if err != nil || len(files) != len(expected) {
+		t.Fatalf("probe files = %d (%v), expected %d", len(files), err, len(expected))
+	}
+	for _, path := range files {
+		name := filepath.Base(path)
+		t.Run(name, func(t *testing.T) {
+			source, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			result := Compile(string(source))
+			codes := []string{}
+			for _, d := range result.Diagnostics {
+				codes = append(codes, d.Code)
+			}
+			want, ok := expected[name]
+			if !ok {
+				t.Fatalf("no expectation for %s", name)
+			}
+			if !slices.Equal(codes, append([]string{}, want...)) {
+				t.Fatalf("codes = %v, want %v: %+v", codes, want, result.Diagnostics)
+			}
+		})
+	}
+}

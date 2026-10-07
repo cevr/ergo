@@ -1,0 +1,11 @@
+import Flow "effra/machines"
+
+enum SessionState { Idle  Active { key: string }  Closed }
+enum SessionEvent { Open { key: string }  Close  Touch  Restore { snapshot: SessionState } }
+fn sessionStep(state: SessionState, event: SessionEvent) -> Flow.Step<SessionState, void> {
+    match state, event {
+        SessionState.Idle, SessionEvent.Open { key } => Flow.Step<SessionState, void>.Stay { next: SessionState.Active { key: key } }
+        SessionState.Active | SessionState.Closed, SessionEvent.Open | SessionEvent.Close | SessionEvent.Touch | SessionEvent.Restore => Flow.Step<SessionState, void>.Ignore {}
+        SessionState.Idle, SessionEvent.Close | SessionEvent.Touch | SessionEvent.Restore => Flow.Step<SessionState, void>.Ignore {}
+    }
+}

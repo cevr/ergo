@@ -1,0 +1,11 @@
+import Machines "effra/machines"
+
+enum SessionState { Idle  Active { key: string }  Closed }
+enum SessionEvent { Open { key: string }  Close  Touch  Restore { snapshot: SessionState } }
+fn merge(current: SessionState, incoming: SessionState) -> Machines.Step<SessionState, void> {
+    match current, incoming {
+        SessionState.Idle, SessionState.Active => Machines.Step<SessionState, void>.Stay { next: SessionState.Active { key: "k" } }
+        SessionState.Idle, SessionState.Idle | SessionState.Closed => Machines.Step<SessionState, void>.Ignore {}
+        SessionState.Active | SessionState.Closed, SessionState.Idle | SessionState.Active | SessionState.Closed => Machines.Step<SessionState, void>.Ignore {}
+    }
+}

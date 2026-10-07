@@ -2459,6 +2459,7 @@ func (c *checker) check() {
 	for _, f := range c.program.checkedFunctions() {
 		c.function(f, true)
 	}
+	c.checkStaySameTag()
 	for module, admitted := range c.admittedSummaries {
 		functions := []*Function{}
 		for _, f := range c.program.BundledFunctions {
