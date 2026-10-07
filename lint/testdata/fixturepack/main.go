@@ -55,19 +55,24 @@ func main() {
 		os.Exit(3)
 	case "hang":
 		// A descendant in the pack's process group plus a hung pack.
-		child := spawn(false, true)
+		child := spawn(false, nil, os.Stdout)
 		writePIDs(args[1], os.Getpid(), child)
 		time.Sleep(time.Hour)
 	case "orphan":
 		// Answers correctly but leaves a detached descendant in its group.
-		child := spawn(false, false)
+		child := spawn(false, nil, nil)
 		writePIDs(args[1], os.Getpid(), child)
 		lint.Main(pack)
 	case "escape":
 		// A descendant that leaves the group while holding stdout.
-		child := spawn(true, true)
+		child := spawn(true, nil, os.Stdout)
 		writePIDs(args[1], os.Getpid(), child)
 		lint.Main(pack)
+	case "escape-stdin":
+		// A descendant that leaves the group holding only stdin, unread,
+		// while the pack exits without reading its request.
+		child := spawn(true, os.Stdin, nil)
+		writePIDs(args[1], os.Getpid(), child)
 	case "sleep":
 		time.Sleep(time.Hour)
 	case "memory":
@@ -122,15 +127,19 @@ func main() {
 }
 
 // spawn starts this program sleeping as a descendant. setsid moves it out
-// of the pack's process group; inherit keeps the pack's stdout.
-func spawn(setsid, inherit bool) int {
+// of the pack's process group; a non-nil stdin or stdout is a pack stream
+// the descendant inherits.
+func spawn(setsid bool, stdin, stdout *os.File) int {
 	self, _ := os.Executable()
 	cmd := exec.Command(self, "sleep")
 	if setsid {
 		detach(cmd)
 	}
-	if inherit {
-		cmd.Stdout = os.Stdout
+	if stdin != nil {
+		cmd.Stdin = stdin
+	}
+	if stdout != nil {
+		cmd.Stdout = stdout
 	}
 	if err := cmd.Start(); err != nil {
 		panic(err)

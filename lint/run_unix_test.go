@@ -5,6 +5,7 @@ package lint
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -29,9 +30,8 @@ func processGone(pid int) bool {
 	return false
 }
 
-// waitForPIDs returns the pack and descendant pids the fixture recorded,
-// after checking both are alive, so a reaping test cannot pass vacuously.
-func waitForPIDs(t *testing.T, path string) (int, int) {
+// readPIDs waits for the pack and descendant pids the fixture recorded.
+func readPIDs(t *testing.T, path string) (int, int) {
 	t.Helper()
 	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
 		data, err := os.ReadFile(path)
@@ -41,26 +41,36 @@ func waitForPIDs(t *testing.T, path string) (int, int) {
 		fields := strings.Fields(string(data))
 		pack, _ := strconv.Atoi(fields[0])
 		child, _ := strconv.Atoi(fields[1])
-		if syscall.Kill(pack, 0) != nil || syscall.Kill(child, 0) != nil {
-			t.Errorf("fixture processes %d/%d were not alive", pack, child)
-		}
 		return pack, child
 	}
 	t.Fatal("fixture did not record its pids")
 	return 0, 0
 }
 
+// waitForPIDs returns the recorded pids after checking both are alive, so a
+// reaping test cannot pass vacuously.
+func waitForPIDs(t *testing.T, path string) (int, int) {
+	t.Helper()
+	pack, child := readPIDs(t, path)
+	if syscall.Kill(pack, 0) != nil || syscall.Kill(child, 0) != nil {
+		t.Errorf("fixture processes %d/%d were not alive", pack, child)
+	}
+	return pack, child
+}
+
 func TestRunTimeoutKillsAndReapsTheProcessGroup(t *testing.T) {
 	pids := filepath.Join(t.TempDir(), "pids")
 	done := make(chan Report, 1)
 	run := fixtureRunner(t, "hang", pids)
-	start := time.Now()
-	go func() { done <- run(context.Background(), Limits{Timeout: 500 * time.Millisecond}) }()
+	go func() { done <- run(context.Background(), Limits{Timeout: 2 * time.Second}) }()
+	// The recorded pids are the startup handshake: the bound is measured
+	// from a running pack, not from a launch the scheduler may delay.
 	pack, child := waitForPIDs(t, pids)
+	started := time.Now()
 	report := <-done
-	assertPackFailure(t, report, FailureTimeout, "did not exit within 500ms")
-	if elapsed := time.Since(start); elapsed > 5*time.Second || report.Failure.Exit != "signal: killed" {
-		t.Fatalf("timeout took %s: %+v", elapsed, report.Failure)
+	assertPackFailure(t, report, FailureTimeout, "did not exit within 2s")
+	if elapsed := time.Since(started); elapsed > 7*time.Second || report.Failure.Exit != "signal: killed" {
+		t.Fatalf("timeout took %s after startup: %+v", elapsed, report.Failure)
 	}
 	// The pack was reaped by Run; the descendant shared its group and its
 	// stdout, so it was killed with it.
@@ -123,5 +133,52 @@ func TestRunBoundsOutputHeldByAnEscapedDescendant(t *testing.T) {
 	assertPackFailure(t, report, FailureMalformed, "stream did not end after the frame")
 	if elapsed := time.Since(start); elapsed > outputGrace+5*time.Second {
 		t.Fatalf("escaped descendant held the run for %s", elapsed)
+	}
+}
+
+// A descendant that leaves the process group holding only the pack's stdin,
+// unread, must not hold the run: the request is larger than any pipe buffer,
+// so the runner's write blocks until the grace period ends it.
+func TestRunBoundsTheRequestWriteHeldByAnEscapedDescendant(t *testing.T) {
+	registry, err := NewRegistry(testBuiltins, fixtureManifest(t, "escape-stdin", filepath.Join(t.TempDir(), "pids")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pids := registry.packs[0].Executable.Args[1]
+	configuration := configure(t, registry, `{"version":1}`)
+	snapshot := testSnapshot()
+	for i := range 20_000 {
+		snapshot.Callables = append(snapshot.Callables, Callable{Identity: fmt.Sprint("function:padding", i), Name: fmt.Sprint("padding", i), Kind: CallableFunction})
+	}
+	done := make(chan Report, 1)
+	start := time.Now()
+	go func() {
+		report, err := Run(context.Background(), configuration, "fixture", snapshot, RunOptions{})
+		if err != nil {
+			t.Error(err)
+		}
+		done <- report
+	}()
+	// The pack exits at once; its descendant is the process under test.
+	_, child := readPIDs(t, pids)
+	t.Cleanup(func() { syscall.Kill(child, syscall.SIGKILL) })
+	if syscall.Kill(child, 0) != nil {
+		t.Fatalf("descendant %d was not alive", child)
+	}
+	select {
+	case report := <-done:
+		assertPackFailure(t, report, FailureMalformed, "no frame")
+		if elapsed := time.Since(start); elapsed > outputGrace+5*time.Second {
+			t.Fatalf("escaped stdin held the run for %s", elapsed)
+		}
+	case <-time.After(outputGrace + 10*time.Second):
+		// Release the blocked write so the run goroutine can finish.
+		syscall.Kill(child, syscall.SIGKILL)
+		<-done
+		t.Fatal("an escaped descendant holding stdin held the run past the grace period")
+	}
+	// The bound held while the descendant still held stdin.
+	if syscall.Kill(child, 0) != nil {
+		t.Fatalf("descendant %d was gone before the run returned; the bound is unproven", child)
 	}
 }

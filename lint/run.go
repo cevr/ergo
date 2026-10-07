@@ -99,8 +99,9 @@ type RunOptions struct {
 	Limits Limits
 }
 
-// outputGrace bounds reading pipes after the pack and its process group
-// are gone; only a descendant that left the group can still hold them.
+// outputGrace bounds the request write and the output reads after the pack
+// and its process group are gone; only a descendant that left the group can
+// still hold a pipe.
 const outputGrace = 2 * time.Second
 
 // Run executes the selected pack namespace as a separate process over one
@@ -276,8 +277,11 @@ func runProcess(ctx context.Context, executable Executable, options RunOptions, 
 		}
 	}
 	// The pack is reaped; no descendant left in its group may outlive it.
+	// One that left the group can still hold a pipe: the request write and
+	// both output reads end within the grace period regardless.
 	killProcessGroup(cmd.Process)
 	deadline := time.Now().Add(outputGrace)
+	stdinW.SetWriteDeadline(deadline)
 	stdoutR.SetReadDeadline(deadline)
 	stderrR.SetReadDeadline(deadline)
 	if output == nil {
