@@ -32,6 +32,14 @@ var built struct {
 	err  error
 }
 
+func TestMain(m *testing.M) {
+	code := m.Run()
+	if built.dir != "" {
+		os.RemoveAll(built.dir)
+	}
+	os.Exit(code)
+}
+
 // packs builds the example policy pack and the runner fixture pack once and
 // writes their manifests: policy/manifest.json, and fixture-MODE/manifest.json
 // for each fixture behaviour the tests select.
@@ -54,7 +62,7 @@ func packs(t *testing.T) string {
 			return
 		}
 		manifests := map[string]lint.Manifest{"policy": policy}
-		for _, mode := range []string{"serve", "crash"} {
+		for _, mode := range []string{"serve", "crash", "misplaced"} {
 			manifests["fixture-"+mode] = lint.Manifest{
 				ManifestVersion: lint.ManifestVersion, Namespace: "fixture", Version: "1.0.0",
 				FactSchema: lint.ManifestSchema{Name: lint.FactSchemaName, Versions: []int{lint.FactSchemaVersion}},
@@ -127,7 +135,7 @@ func TestSessionMergesPackFindingsWithBuiltinAdvice(t *testing.T) {
 	config := writeConfig(t, `{"version":1,"packs":[{"manifest":"`+filepath.Join(dir, "policy", "manifest.json")+`"}],`+policyRules+`}`)
 	session := load(t, lintpacks.Selection{Config: config})
 	result, snapshot := compile(t)
-	merged := result.LintWith(false, session.Run(context.Background(), result, snapshot.URI))
+	merged := result.LintWith(false, session.Run(context.Background(), result, snapshot))
 	if !merged.Complete || merged.LintPassed || merged.Errors != 2 || len(merged.Packs) != 1 {
 		t.Fatalf("%+v", merged)
 	}
@@ -148,7 +156,7 @@ func TestSessionMergesPackFindingsWithBuiltinAdvice(t *testing.T) {
 		t.Fatalf("related location: %+v", layered)
 	}
 
-	report := result.DiagnosticReportWith(snapshot, false, session.Run(context.Background(), result, snapshot.URI))
+	report := result.DiagnosticReportWith(snapshot, false, session.Run(context.Background(), result, snapshot))
 	if !report.LintComplete || report.PolicyPassed || report.TotalCounts.Errors != 2 {
 		t.Fatalf("%+v", report)
 	}
@@ -164,7 +172,7 @@ func TestSessionMergesPackFindingsWithBuiltinAdvice(t *testing.T) {
 	// The same source under a configuration that turns the pack rule off
 	// and makes built-in advice an error.
 	quiet := writeConfig(t, `{"version":1,"packs":[{"manifest":"`+filepath.Join(dir, "policy", "manifest.json")+`"}],"rules":{"policy/provider-boundary":"off","policy/forbidden-failure":"off"}}`)
-	off := result.LintWith(false, load(t, lintpacks.Selection{Config: quiet}).Run(context.Background(), result, snapshot.URI))
+	off := result.LintWith(false, load(t, lintpacks.Selection{Config: quiet}).Run(context.Background(), result, snapshot))
 	if !off.LintPassed || !off.Complete || len(off.LintDiagnostics) != 0 || off.Packs[0].Analysis.Execution != nil {
 		t.Fatalf("an all-off pack: %+v", off)
 	}
@@ -178,7 +186,7 @@ func TestSessionReportsAPackFailureAsALintRunnerError(t *testing.T) {
 	config := writeConfig(t, `{"version":1,`+policyRules+`}`)
 	session := load(t, lintpacks.Selection{Config: config, Manifests: []string{filepath.Join(dir, "policy", "manifest.json"), filepath.Join(dir, "fixture-crash", "manifest.json")}})
 	result, snapshot := compile(t)
-	merged := result.LintWith(false, session.Run(context.Background(), result, snapshot.URI))
+	merged := result.LintWith(false, session.Run(context.Background(), result, snapshot))
 	if merged.Complete || merged.LintPassed || len(merged.Packs) != 2 || merged.Packs[0].Pack != "fixture" || merged.Packs[1].Pack != "policy" {
 		t.Fatalf("%+v", merged)
 	}
@@ -189,7 +197,7 @@ func TestSessionReportsAPackFailureAsALintRunnerError(t *testing.T) {
 	if merged.Errors != 3 || merged.LintDiagnostics[1].Rule != "policy/provider-boundary" {
 		t.Fatalf("policy findings lost beside the failure: %+v", merged.LintDiagnostics)
 	}
-	report := result.DiagnosticReportWith(snapshot, false, session.Run(context.Background(), result, snapshot.URI))
+	report := result.DiagnosticReportWith(snapshot, false, session.Run(context.Background(), result, snapshot))
 	var found bool
 	for _, finding := range report.Diagnostics {
 		if finding.Code == "EFL000" {
@@ -259,7 +267,7 @@ func TestSurfacesRunTheirStartupSession(t *testing.T) {
 	if err := result.Qualify(producer.Current()); err != nil {
 		t.Fatal(err)
 	}
-	want := result.LintWith(true, session.Run(context.Background(), result, snapshot.URI))
+	want := result.LintWith(true, session.Run(context.Background(), result, snapshot))
 
 	messages := []string{
 		`{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"` + mcp.ProtocolVersion + `","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}`,
@@ -298,29 +306,7 @@ func TestSurfacesRunTheirStartupSession(t *testing.T) {
 	}
 
 	crash := load(t, lintpacks.Selection{Manifests: []string{filepath.Join(dir, "fixture-crash", "manifest.json")}})
-	var in, out bytes.Buffer
-	for _, message := range []any{
-		map[string]any{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": map[string]any{}},
-		map[string]any{"jsonrpc": "2.0", "method": "initialized", "params": map[string]any{}},
-		map[string]any{"jsonrpc": "2.0", "method": "textDocument/didOpen", "params": map[string]any{"textDocument": map[string]any{"uri": snapshot.URI, "languageId": "effra", "version": 1, "text": snapshot.Text}}},
-	} {
-		body, _ := json.Marshal(message)
-		fmt.Fprintf(&in, "Content-Length: %d\r\n\r\n%s", len(body), body)
-	}
-	lsp.Serve("go", crash, &in, &out)
-	var published []compiler.LSPDiagnostic
-	for _, body := range frames(t, &out) {
-		var message struct {
-			Method string `json:"method"`
-			Params struct {
-				Diagnostics []compiler.LSPDiagnostic `json:"diagnostics"`
-			} `json:"params"`
-		}
-		json.Unmarshal(body, &message)
-		if message.Method == "textDocument/publishDiagnostics" {
-			published = message.Params.Diagnostics
-		}
-	}
+	published := publish(t, crash, snapshot)
 	if len(published) != 1 || published[0].Code != "EFL000" || published[0].Range != (compiler.DiagnosticRange{}) || !strings.Contains(published[0].Message, "rule pack fixture") {
 		t.Fatalf("published %+v", published)
 	}
@@ -349,4 +335,77 @@ func frames(t *testing.T, out *bytes.Buffer) [][]byte {
 		}
 		bodies = append(bodies, body)
 	}
+}
+
+// A pack finding has the positions the compiler would give the same bytes,
+// whatever characters precede it: the byte span and byte column the CLI
+// prints, and the UTF-16 range the LSP publishes. A pack that misplaces a
+// finding fails its rule, which is published as a lint-runner error rather
+// than at a position that names another place.
+func TestPackFindingPositionsAgreeAcrossSurfaces(t *testing.T) {
+	dir := packs(t)
+	// é is 2 bytes and 1 UTF-16 unit; 𝄞 is 4 bytes and 2 units. main is at
+	// byte 23, byte column 24 and UTF-16 character 20 (zero-based).
+	text := "/* é𝄞 */ effect fn main() -> void { void }"
+	root := t.TempDir()
+	path := filepath.Join(root, "unicode.ef")
+	os.WriteFile(path, []byte(text), 0o644)
+	uri, _ := compiler.FileURI(path)
+	snapshot := compiler.SourceSnapshot{URI: uri, Origin: "disk", Text: text}
+	result := compiler.CompileAt(text, "go", root)
+	if !result.Checked {
+		t.Fatal(result.Diagnostics)
+	}
+	serve := load(t, lintpacks.Selection{Manifests: []string{filepath.Join(dir, "fixture-serve", "manifest.json")}})
+	merged := result.LintWith(false, serve.Run(context.Background(), result, snapshot))
+	if len(merged.LintDiagnostics) != 1 || merged.LintDiagnostics[0].Span != (compiler.Span{Offset: 23, Length: 4, Line: 1, Column: 24}) || len(merged.LintDiagnostics[0].Suggestions) != 1 {
+		t.Fatalf("%+v", merged)
+	}
+	report := result.DiagnosticReportWith(snapshot, false, serve.Run(context.Background(), result, snapshot))
+	want := compiler.DiagnosticRange{Start: compiler.DiagnosticPosition{Character: 20}, End: compiler.DiagnosticPosition{Character: 24}}
+	if len(report.Diagnostics) != 1 || report.Diagnostics[0].LSP == nil || report.Diagnostics[0].LSP.Range != want {
+		t.Fatalf("%+v", report.Diagnostics)
+	}
+	if published := publish(t, serve, snapshot); len(published) != 1 || published[0].Range != want || published[0].Code != "fixture/rename-main" {
+		t.Fatalf("LSP published %+v", published)
+	}
+
+	misplaced := load(t, lintpacks.Selection{Manifests: []string{filepath.Join(dir, "fixture-misplaced", "manifest.json")}})
+	merged = result.LintWith(false, misplaced.Run(context.Background(), result, snapshot))
+	if merged.Complete || merged.LintPassed || len(merged.LintDiagnostics) != 1 || merged.LintDiagnostics[0].Code != "EFL000" || !strings.Contains(merged.LintDiagnostics[0].Message, "is at line 1, column 25") {
+		t.Fatalf("misplaced: %+v", merged.LintDiagnostics)
+	}
+	if published := publish(t, misplaced, snapshot); len(published) != 1 || published[0].Code != "EFL000" || published[0].Range != (compiler.DiagnosticRange{}) {
+		t.Fatalf("LSP published %+v", published)
+	}
+}
+
+// publish opens one document in an LSP session and returns the last
+// diagnostics it published.
+func publish(t *testing.T, session *lintpacks.Session, snapshot compiler.SourceSnapshot) []compiler.LSPDiagnostic {
+	t.Helper()
+	var in, out bytes.Buffer
+	for _, message := range []any{
+		map[string]any{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": map[string]any{}},
+		map[string]any{"jsonrpc": "2.0", "method": "initialized", "params": map[string]any{}},
+		map[string]any{"jsonrpc": "2.0", "method": "textDocument/didOpen", "params": map[string]any{"textDocument": map[string]any{"uri": snapshot.URI, "languageId": "effra", "version": 1, "text": snapshot.Text}}},
+	} {
+		body, _ := json.Marshal(message)
+		fmt.Fprintf(&in, "Content-Length: %d\r\n\r\n%s", len(body), body)
+	}
+	lsp.Serve("go", session, &in, &out)
+	var published []compiler.LSPDiagnostic
+	for _, body := range frames(t, &out) {
+		var message struct {
+			Method string `json:"method"`
+			Params struct {
+				Diagnostics []compiler.LSPDiagnostic `json:"diagnostics"`
+			} `json:"params"`
+		}
+		json.Unmarshal(body, &message)
+		if message.Method == "textDocument/publishDiagnostics" {
+			published = message.Params.Diagnostics
+		}
+	}
+	return published
 }

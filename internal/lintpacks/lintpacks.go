@@ -91,15 +91,17 @@ func (s *Session) Configuration() *lint.Configuration {
 
 // Run runs every selected pack over a checked result, in parallel, and
 // returns their reports in namespace order regardless of completion order.
-// uri names the analysed document in the snapshot. Packs never run over
-// unchecked source: lint is unavailable there.
-func (s *Session) Run(ctx context.Context, result *compiler.Result, uri string) compiler.LintPacks {
+// source is the analysed document: its URI names it in the snapshot, and
+// its text lets the runner check that every finding position is a real
+// character position whose line and column match its offset. Packs never
+// run over unchecked source: lint is unavailable there.
+func (s *Session) Run(ctx context.Context, result *compiler.Result, source compiler.SourceSnapshot) compiler.LintPacks {
 	packs := compiler.LintPacks{Configuration: s.Configuration()}
 	if s == nil || len(s.selection.Packs) == 0 || !result.Checked {
 		return packs
 	}
 	snapshot := result.LintFacts(s.families()...)
-	snapshot.Source.URI = uri
+	snapshot.Source.URI, snapshot.Source.Text = source.URI, source.Text
 	selected := slices.Clone(s.selection.Packs)
 	slices.SortFunc(selected, func(a, b lint.SelectedPack) int { return strings.Compare(a.Manifest.Namespace, b.Manifest.Namespace) })
 	packs.Reports = make([]compiler.LintPackReport, len(selected))

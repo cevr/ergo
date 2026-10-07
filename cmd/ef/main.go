@@ -385,7 +385,7 @@ func command(args []string) error {
 		}
 		return printProjectionJSON(response)
 	case "diagnostics":
-		report := r.DiagnosticReportWith(snapshot, opts.strict, session.Run(context.Background(), r, snapshot.URI))
+		report := r.DiagnosticReportWith(snapshot, opts.strict, session.Run(context.Background(), r, snapshot))
 		if opts.json {
 			if err := printJSON(report); err != nil {
 				return err
@@ -404,7 +404,7 @@ func command(args []string) error {
 		}
 		return printProjectionJSON(graph)
 	case "lint":
-		lint := r.LintWith(opts.strict, session.Run(context.Background(), r, snapshot.URI))
+		lint := r.LintWith(opts.strict, session.Run(context.Background(), r, snapshot))
 		if err := printJSON(lint); err != nil {
 			return err
 		}

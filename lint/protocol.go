@@ -175,7 +175,7 @@ func runRule(rule *Rule, rawOptions json.RawMessage, snapshot json.RawMessage) (
 // or pack can write.
 type execution struct {
 	namespace string
-	source    Source
+	source    *sourceBounds
 	revision  string
 	settings  map[string]RuleSetting
 	request   Request
@@ -195,7 +195,7 @@ func prepare(configuration *Configuration, namespace string, snapshot *Snapshot)
 	}
 	work := &execution{
 		namespace: namespace,
-		source:    snapshot.Source,
+		source:    newSourceBounds(snapshot.Source),
 		revision:  snapshot.Semantic.Revision,
 		settings:  map[string]RuleSetting{},
 		request: Request{
@@ -292,7 +292,7 @@ func (e *execution) accept(response Response, size int, limits Limits) *Executio
 	return nil
 }
 
-func validateFindings(findings []Finding, source Source) string {
+func validateFindings(findings []Finding, source *sourceBounds) string {
 	if len(findings) > MaxFindingsPerRule {
 		return fmt.Sprintf("rule reported %d findings; the limit is %d", len(findings), MaxFindingsPerRule)
 	}

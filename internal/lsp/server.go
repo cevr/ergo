@@ -328,7 +328,7 @@ func (s *session) synchronize(req request) error {
 	s.documents[path] = doc
 	s.bytes += len(text) - len(old.snapshot.Text)
 	result := compiler.CompileAt(text, s.target, filepath.Dir(path))
-	report := result.DiagnosticReportWith(doc.snapshot, false, s.lint.Run(context.Background(), result, uri))
+	report := result.DiagnosticReportWith(doc.snapshot, false, s.lint.Run(context.Background(), result, doc.snapshot))
 	if _, err := report.Bounded(MaxDiagnostics); err != nil {
 		return s.rejectDocument(req, -32603, doc, err.Error())
 	}

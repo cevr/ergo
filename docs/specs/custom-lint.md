@@ -82,7 +82,9 @@ Over checked source only, the selected packs run in parallel over one shared fac
 - Lint findings order by byte offset. On equal offsets, built-in advice comes first and then packs in namespace order. The diagnostic report keeps its total order.
 - Built-in rules follow the configuration. `off` removes a rule, and a suppression naming an off rule is not reported unused, because the rule did not run. A configured severity replaces the default, and `hint` displays as the built-in vocabulary's `suggestion`.
 
-Not yet implemented (stage three): external suppression names and states; Unicode position parity and line/column consistency of pack spans; a public source-fixture test command; the process environment policy; and cost receipts.
+A finding position is a UTF-8 byte span with the compiler's 1-based line and 1-based byte column. The surfaces hand the runner the analysed text (`Source.Text`, never sent to a pack). Before it accepts a finding, related location or suggested edit, the runner checks three things: that the span starts and ends on character boundaries, that its line and column are the ones its offset has, and that the text has exactly the snapshot's byte count. A pack that misplaces a finding fails that rule, which reaches every surface as a lint-runner error. A pack cannot publish a position that the CLI prints in one place and the LSP shows in another. An accepted pack finding is then projected exactly as a built-in finding is, so its UTF-16 LSP range matches the compiler's for the same bytes. Without text (a host that supplies none, or the pack side of the protocol), only the byte bound is checked.
+
+Not yet implemented (stage three): external suppression names and states; a public source-fixture test command; the process environment policy; and cost receipts.
 
 ## Prior-art decisions
 

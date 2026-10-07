@@ -93,6 +93,19 @@ func main() {
 		memory := *pack
 		memory.Rules = []*lint.Rule{&rule}
 		lint.Main(&memory)
+	case "misplaced":
+		// Reports main one byte late under main's own line and column.
+		// The pack sees no source text, so only the host can refuse it.
+		rule := *pack.Rules[0]
+		rule.Check = func(pass *lint.Pass) error {
+			span := pass.Snapshot.FunctionNamed("main").Span
+			span.Offset, span.Length = span.Offset+1, span.Length-1
+			pass.Reportf(span, "misplaced main")
+			return nil
+		}
+		misplaced := *pack
+		misplaced.Rules = []*lint.Rule{&rule}
+		lint.Main(&misplaced)
 	case "bulky":
 		// Valid findings whose response exceeds the default byte limit;
 		// lint's run_test.go evaluates the same rule in-process.

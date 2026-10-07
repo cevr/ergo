@@ -815,9 +815,9 @@ func call(root string, packs *lintpacks.Session, name string, args arguments) (a
 	if args.ExpectedRevision != "" && args.ExpectedRevision != r.Revision {
 		return nil, fmt.Errorf("stale semantic revision; current revision is %s", r.Revision)
 	}
+	snapshot.Text = string(source)
 	if name == "project.diagnostics" {
-		snapshot.Text = string(source)
-		report := r.DiagnosticReportWith(snapshot, args.Strict, packs.Run(context.Background(), r, snapshot.URI))
+		report := r.DiagnosticReportWith(snapshot, args.Strict, packs.Run(context.Background(), r, snapshot))
 		return report.Bounded(maxInspectionItems)
 	}
 	if name == "project.tests" {
@@ -855,7 +855,7 @@ func call(root string, packs *lintpacks.Session, name string, args arguments) (a
 		return graph, nil
 	}
 	if name == "project.lint" {
-		lint := r.LintWith(args.Strict, packs.Run(context.Background(), r, snapshot.URI))
+		lint := r.LintWith(args.Strict, packs.Run(context.Background(), r, snapshot))
 		compilerTruncated, lintTruncated := len(lint.Diagnostics) > 100, len(lint.LintDiagnostics) > 100
 		if compilerTruncated {
 			lint.Diagnostics = lint.Diagnostics[:100]
