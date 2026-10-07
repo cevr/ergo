@@ -368,7 +368,7 @@ These items are being built now. Each one ships only when it runs on its adverti
 | --- | --- |
 | Payload-aware recovery: `.recover<E>(handler)` passes the error's fields to an effectful handler | In review |
 | Layer runtime: concurrent shared acquisition, rollback and cleanup in reverse order | In progress |
-| Codecs derived from records and enums, with explicit wire ↔ domain transformations | Runtime engine landed; compiler plans in progress |
+| Codecs derived from records and enums, with explicit wire ↔ domain transformations | Structural JSON derivation through [`effra/json`](docs/bundled-modules.md) runs on Go and JS; transformations in progress |
 | Graph views: `ef graph --kind layers --format mermaid\|dot`, plus MCP and editor views | In progress |
 | HTTP server with bounded, owned shutdown (`Http.listen`) | In progress |
 | Rich Go interop: host types, methods, `io.Reader`/`io.Writer`, `context` | In progress |
