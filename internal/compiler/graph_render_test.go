@@ -248,8 +248,9 @@ func TestRenderGraphViewExactRenderLimit(t *testing.T) {
 // graphRenderingFixtures pin rendered bytes for the shapes renderers must
 // keep: a recipe alias beside two materializations, a layer diamond with a
 // hidden shared binding and an outer replacement, an open construction input,
-// native test roots, stored callbacks, and a collapsed root that keeps its
-// own relations beside a boundary member and hidden interior members. Renderer changes are deliberate:
+// native test roots, stored callbacks, a collapsed root that keeps its own
+// relations beside a boundary member and hidden interior members, and a
+// focused view with closure references. Renderer changes are deliberate:
 // regenerate these files only together with GraphRendererVersion review.
 var graphRenderingFixtures = []struct {
 	name, file, source, target string
@@ -262,6 +263,8 @@ var graphRenderingFixtures = []struct {
 	{name: "stored-callback-application.dot", source: applicationStoredCallbackSource, fields: map[string]any{"kind": "application", "format": "dot"}},
 	{name: "collapsed-root-dependency.mmd", source: collapsedRootSource, fields: map[string]any{"format": "mermaid", "focus": "function:helper", "depth": 2, "collapse": []any{"function:helper"}}},
 	{name: "collapsed-root-dependency.dot", source: collapsedRootSource, fields: map[string]any{"format": "dot", "focus": "function:helper", "depth": 2, "collapse": []any{"function:helper"}}},
+	{name: "closure-layers.mmd", source: openLayerSource, fields: map[string]any{"kind": "layers", "format": "mermaid", "focus": layerID("Fixture"), "direction": "outgoing", "depth": 1}},
+	{name: "closure-layers.dot", source: openLayerSource, fields: map[string]any{"kind": "layers", "format": "dot", "focus": layerID("Fixture"), "direction": "outgoing", "depth": 1}},
 }
 
 // collapsedRootSource has a collapse root with incoming and outgoing
@@ -322,6 +325,69 @@ func TestRenderGraphViewKeepsTheCollapsedRootANode(t *testing.T) {
 		}
 		if attached != rootEdges {
 			t.Fatalf("%s attaches %d of the root's %d relations to the root node:\n%s", format, attached, rootEdges, rendering.Text)
+		}
+	}
+}
+
+// Closure nodes are references published without traversal. Both formats
+// mark exactly those nodes with the closure class, Mermaid through classDef
+// and DOT through a dashed style, so a reader never takes them for traversal
+// results; a view without closure emits no class at all.
+func TestRenderGraphViewMarksClosureNodes(t *testing.T) {
+	r := checkedGraphSource(t, openLayerSource, "go")
+	view := graphView(t, r, map[string]any{"kind": "layers", "focus": layerID("Fixture"), "direction": "outgoing", "depth": 1})
+	layout := newGraphRenderLayout(view)
+	closure, plain := []string{}, []string{}
+	for _, node := range layout.nodes {
+		if node.Data.Effra.Closure {
+			closure = append(closure, layout.ids[node.ID])
+		} else {
+			plain = append(plain, layout.ids[node.ID])
+		}
+	}
+	if len(closure) == 0 || view.Data.Effra.Completeness.ClosureNodes != len(closure) {
+		t.Fatalf("fixture has no closure nodes: %+v", view.Data.Effra.Completeness)
+	}
+	mermaid, err := RenderGraphView(view, GraphFormatMermaid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(mermaid.Text, "\n")
+	if !slices.Contains(lines, "  classDef closure stroke-dasharray:5 5") || !slices.Contains(lines, "  class "+strings.Join(closure, ",")+" closure") {
+		t.Fatalf("mermaid does not class exactly the closure nodes %v:\n%s", closure, mermaid.Text)
+	}
+	dot, err := RenderGraphView(view, GraphFormatDOT)
+	if err != nil {
+		t.Fatal(err)
+	}
+	marked := func(id string) bool {
+		return slices.ContainsFunc(strings.Split(dot.Text, "\n"), func(line string) bool {
+			return strings.HasPrefix(strings.TrimSpace(line), id+" [") && strings.HasSuffix(line, `, style=dashed, class="closure"];`)
+		})
+	}
+	for _, id := range closure {
+		if !marked(id) {
+			t.Fatalf("dot does not mark closure node %s:\n%s", id, dot.Text)
+		}
+	}
+	for _, id := range plain {
+		if marked(id) {
+			t.Fatalf("dot marks traversed node %s as closure:\n%s", id, dot.Text)
+		}
+	}
+	for _, rendering := range []*GraphRendering{mermaid, dot} {
+		if !slices.ContainsFunc(rendering.Losses, func(loss string) bool { return strings.Contains(loss, "closure") }) {
+			t.Fatalf("%s losses do not name closure: %v", rendering.Format, rendering.Losses)
+		}
+	}
+	whole := graphView(t, r, map[string]any{"kind": "layers"})
+	for _, format := range []GraphFormat{GraphFormatMermaid, GraphFormatDOT} {
+		rendering, err := RenderGraphView(whole, format)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(rendering.Text, "closure") {
+			t.Fatalf("%s marks closure in a view without closure nodes:\n%s", format, rendering.Text)
 		}
 	}
 }
