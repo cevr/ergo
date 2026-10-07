@@ -92,6 +92,7 @@ func produceBundledSummary(receiver *checker, module, key string, functions []*F
 		return interfaceSummary{}, fmt.Errorf("interface producer parse failed")
 	}
 	p.interfaceProducer = true
+	p.BundledImports = []BundledImport{{Path: module}}
 	p.BundledBindings = map[string]map[string]*Function{}
 	p.BundledTypeBindings = map[string]map[string]*Record{}
 	r := &Result{Program: p, Target: target, Revision: key, Diagnostics: []Diagnostic{}, Symbols: []Symbol{}, facts: map[*Expr]ExpressionFacts{}, Sources: []SourceInfo{}}

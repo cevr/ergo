@@ -11,8 +11,8 @@ import (
 	"testing"
 )
 
-// Derived codec witnesses, their direction rows and their plans are read
-// from the actual CLI and MCP envelopes, which must be identical.
+// Codec requests, their direction rows and their plans are read from the
+// actual CLI and MCP envelopes, which must be identical.
 func TestDerivedCodecFactsMatchAcrossCLIAndMCP(t *testing.T) {
 	binary := buildTestCLI(t)
 	root := t.TempDir()
@@ -20,15 +20,20 @@ func TestDerivedCodecFactsMatchAcrossCLIAndMCP(t *testing.T) {
 		"codec.ef": `import Json "effra/json"
 record User { id: i64, name: string }
 enum Event { Joined { user: User }, Left }
-derive eventJson = Json.codec<Event>(maxBodyBytes: 2048, maxDepth: 4)
+fn eventJson() -> Json.Codec<Event> {
+    Json.codec<Event>(maxBodyBytes: 2048, maxDepth: 4)
+}
 effect fn main() -> string raises { JsonDecodeFailure, JsonEncodeFailure } {
-    let event = run eventJson.decode("{\"_tag\":\"Left\"}")
-    run eventJson.encode(event)
+    let codec = eventJson()
+    let event = run codec.decode("{\"_tag\":\"Left\"}")
+    run codec.encode(event)
 }
 `,
 		"refused.ef": `import Json "effra/json"
 record Job { run: effect fn() -> void }
-derive jobJson = Json.codec<Job>
+fn jobJson() -> Json.Codec<Job> {
+    Json.codec<Job>(maxBodyBytes: 64, maxDepth: 1)
+}
 `,
 	}
 	for name, source := range files {
@@ -41,7 +46,7 @@ derive jobJson = Json.codec<Job>
 		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
 		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"project.check","arguments":{"file":"codec.ef"}}}`,
 		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"project.check","arguments":{"file":"refused.ef"}}}`,
-		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"code.inspect","arguments":{"file":"codec.ef","symbol":"eventJson.decode"}}}`,
+		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"code.inspect","arguments":{"file":"codec.ef","symbol":"effra/json.codec<Event>(maxBodyBytes: 2048, maxDepth: 4).decode"}}}`,
 	}, "\n") + "\n"
 	command := exec.Command(binary, "mcp", root)
 	command.Stdin = strings.NewReader(input)
@@ -92,12 +97,12 @@ derive jobJson = Json.codec<Job>
 	if len(codecs) != 1 || len(plans) != 1 {
 		t.Fatalf("codec inspection: %v %v", codecs, plans)
 	}
-	witness := codecs[0].(map[string]any)
+	request := codecs[0].(map[string]any)
 	plan := plans[0].(map[string]any)
-	if witness["name"] != "eventJson" || witness["derivation"] != "effra/json.codec" || witness["plan"] != plan["id"] || !types[witness["domainType"].(string)] {
-		t.Fatalf("witness does not reference its checked type and plan: %v", witness)
+	if request["function"] != "function:module:file:module:eventJson" || request["derivation"] != "effra/json.codec" || request["plan"] != plan["id"] || !types[request["domainType"].(string)] {
+		t.Fatalf("request does not reference its function, checked type and plan: %v", request)
 	}
-	if decode := witness["decode"].(map[string]any); decode["function"] != "function:module:file:module:eventJson.decode" || !reflect.DeepEqual(decode["failures"], []any{"JsonDecodeFailure"}) {
+	if decode := request["decode"].(map[string]any); decode["function"] != "function:module:file:module:effra/json.codec<Event>(maxBodyBytes: 2048, maxDepth: 4).decode" || !reflect.DeepEqual(decode["failures"], []any{"JsonDecodeFailure"}) {
 		t.Fatalf("decode direction: %v", decode)
 	}
 	bounds := plan["bounds"].(map[string]any)
@@ -108,10 +113,10 @@ derive jobJson = Json.codec<Job>
 	for _, symbol := range check["symbols"].([]any) {
 		symbols[symbol.(map[string]any)["name"].(string)] = true
 	}
-	if !symbols["eventJson.decode"] || !symbols["eventJson.encode"] {
-		t.Fatalf("direction functions are not projected symbols: %v", symbols)
+	if !symbols["eventJson"] || !symbols["effra/json.codec<Event>(maxBodyBytes: 2048, maxDepth: 4).decode"] || !symbols["effra/json.codec<Event>(maxBodyBytes: 2048, maxDepth: 4).encode"] {
+		t.Fatalf("the witness and direction functions are not projected symbols: %v", symbols)
 	}
-	stdout, stderr, code = runTestCLI(t, binary, "inspect", filepath.Join(root, "codec.ef"), "eventJson.decode")
+	stdout, stderr, code = runTestCLI(t, binary, "inspect", filepath.Join(root, "codec.ef"), "effra/json.codec<Event>(maxBodyBytes: 2048, maxDepth: 4).decode")
 	if code != 0 {
 		t.Fatalf("codec inspect: %s", stderr)
 	}

@@ -17,6 +17,9 @@ type sourceType struct {
 	ApplicationArgumentTypes []*sourceType
 	Application              string
 	ApplicationArguments     []string
+	// ApplicationArgumentSpans locate each argument of an explicit
+	// constructor application, where the parser records them.
+	ApplicationArgumentSpans []Span
 	Effect                   bool
 	Parameters               []string
 	ParameterTypes           []*sourceType

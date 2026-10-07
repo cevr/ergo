@@ -285,7 +285,6 @@ func (r *Result) emitJS(surface jsSurface) (string, string, error) {
 			decl.WriteString("declare const " + f.jsEmissionName() + ": " + jsRowFunctionSignature(f, declarations) + ";\nexport { " + f.jsEmissionName() + " as " + f.Name + " };\n")
 		}
 	}
-	r.jsCodecExports(plan, &out, &decl, declarations)
 	for _, r := range r.Program.BundledTemplates {
 		decl.WriteString(jsTemplateDeclaration(r))
 	}
@@ -492,6 +491,9 @@ func jsExpr(e *Expr, effect bool) string {
 		}
 		return "__ef_local_" + e.Name
 	case "call":
+		if e.Text == "codec-request" {
+			return jsExpr(e.codecRequest.fulfilment, effect)
+		}
 		if e.Text == "callable" {
 			args := []string{}
 			for _, arg := range e.Args {

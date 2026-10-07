@@ -1,0 +1,4 @@
+record Codec<T: type> {
+    decode: effect fn(string) -> T raises { JsonDecodeFailure },
+    encode: effect fn(T) -> string raises { JsonEncodeFailure },
+}

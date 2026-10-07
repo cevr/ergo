@@ -22,7 +22,7 @@ func efCodecDecode[A any](codec *er.Codec,tag string,input string)efExit[A]{valu
 func efCodecEncode(codec *er.Codec,tag string,value any)efExit[string]{encoded,err:=codec.Encode(value);if err!=nil{return er.Fail[string](tag,err)};return er.Succeed(string(encoded))}
 `
 
-// codecOperation retains what one executed direction needs: its plan, the
+// codecOperation retains what one reached direction needs: its plan, the
 // nominal declarations the plan's adapters construct, the codec runtime
 // module and the lowering helpers.
 func (p *applicationPlanner) codecOperation(e *Expr, owner string) {
@@ -242,7 +242,7 @@ func jsCodecPlanLiteral(plan *CodecPlan) string {
 
 // jsCodecSupport compiles one JS codec per plan the module's application
 // plan retains, after the `codec` prelude chunk that the codec lowering
-// helper selects. A plan no executed direction reaches is neither compiled
+// helper selects. A plan no reached request retains is neither compiled
 // nor able to load the engine.
 func (r *Result) jsCodecSupport(application *ApplicationPlan) string {
 	var out strings.Builder
@@ -262,24 +262,3 @@ func jsCodecOperation(e *Expr) string {
 	}
 	return "(yield* __ef_codecEncode(" + jsCodecPlanName(codec.plan) + ", " + quoted(codec.derivation.EncodeFailure) + ", " + jsExpr(e.Left, true) + "))"
 }
-
-// jsCodecExports exports each witness as a frozen object holding its two
-// direction functions, matching the source spelling witness.decode. Like a
-// function, the object is bound under a generated name and exported under
-// its source name, so a witness never shadows a host global, an import or a
-// generated binding of the module. Only a witness whose plan retains both
-// directions is exported: the object must never reference a direction the
-// plan pruned.
-func (r *Result) jsCodecExports(plan *ApplicationPlan, out, decl *strings.Builder, declarations map[string]Declaration) {
-	for _, codec := range r.Program.Codecs {
-		if codec.decode == nil || codec.encode == nil || !plan.Requires(RequiresFunction, codec.decode.Identity) || !plan.Requires(RequiresFunction, codec.encode.Identity) {
-			continue
-		}
-		binding := jsCodecWitnessName(codec)
-		export := "export { " + binding + " as " + codec.Name + " };\n"
-		out.WriteString("const " + binding + " = Object.freeze({ decode: " + codec.decode.jsEmissionName() + ", encode: " + codec.encode.jsEmissionName() + " });\n" + export)
-		decl.WriteString("declare const " + binding + ": { readonly decode: " + jsRowFunctionSignature(codec.decode, declarations) + "; readonly encode: " + jsRowFunctionSignature(codec.encode, declarations) + " };\n" + export)
-	}
-}
-
-func jsCodecWitnessName(codec *CodecDeclaration) string { return "__ef_codec_witness_" + codec.Name }

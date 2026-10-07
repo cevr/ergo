@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -31,19 +32,31 @@ enum Event {
     Closed
 }
 
-derive userJson = Json.codec<User>(maxBodyBytes: 4096, maxDepth: 4)
-derive userMirror = Json.codec<User>(maxBodyBytes: 4096, maxDepth: 4)
-derive eventJson = Json.codec<Event>
-derive archiveJson = Json.codec<Archive>
+fn userJson() -> Json.Codec<User> {
+    Json.codec<User>(maxBodyBytes: 4096, maxDepth: 4)
+}
+
+fn userMirror() -> Json.Codec<User> {
+    Json.codec<User>(maxBodyBytes: 4096, maxDepth: 4)
+}
+
+fn eventJson() -> Json.Codec<Event> {
+    Json.codec<Event>(maxBodyBytes: 4096, maxDepth: 4)
+}
+
+fn archiveJson() -> Json.Codec<Archive> {
+    Json.codec<Archive>(maxBodyBytes: 4096, maxDepth: 4)
+}
 `
 
 // codecUsingProgram executes userJson in both directions and eventJson's
-// encode only; archiveJson is declared and never executed.
+// encode only; archiveJson and userMirror are declared and never reached.
 const codecUsingProgram = codecEmissionTypes + `
 effect fn main() -> string raises { JsonDecodeFailure, JsonEncodeFailure } {
-    let user = run userJson.decode("{\"id\":\"7\",\"name\":\"Ada\"}")
+    let users = userJson()
+    let user = run users.decode("{\"id\":\"7\",\"name\":\"Ada\"}")
     let closed = Event.Closed {}
-    run userJson.encode(user) + run eventJson.encode(closed)
+    run users.encode(user) + run eventJson().encode(closed)
 }
 `
 
@@ -64,19 +77,37 @@ func codecPlanByRoot(t *testing.T, r *Result, root string) *CodecPlan {
 	return nil
 }
 
+// codecDirections are the identities of the two direction functions of the
+// plan rooted at root, read from the requests' inspections.
+func codecDirections(t *testing.T, r *Result, root string) (string, string) {
+	t.Helper()
+	for _, request := range r.Codecs {
+		if request.Domain == root {
+			return request.Decode.Function, request.Encode.Function
+		}
+	}
+	t.Fatalf("no request for %s", root)
+	return "", ""
+}
+
 // The application plan retains a codec plan, its nominal declarations, the
-// codec runtime module and the lowering helpers only through an executed
-// direction, and the emitted Go references exactly the selected modules.
-func TestCodecPlansAreSelectedOnlyThroughExecutedDirections(t *testing.T) {
+// codec runtime module and the lowering helpers only through a reached
+// request: the request's witness holds both directions, so both are
+// retained together. The emitted Go references exactly the selected modules.
+func TestCodecPlansAreSelectedOnlyThroughReachedRequests(t *testing.T) {
 	r, plan := checkedApplicationPlan(t, codecUsingProgram, GoGenerationBuild)
 	user, event, archive := codecPlanByRoot(t, r, "User"), codecPlanByRoot(t, r, "Event"), codecPlanByRoot(t, r, "Archive")
 	if len(r.CodecPlans) != 3 {
-		t.Fatalf("identical witnesses must share one plan: %d plans", len(r.CodecPlans))
+		t.Fatalf("identical requests must share one plan: %d plans", len(r.CodecPlans))
 	}
 	requirePlanned(t, plan, RequiresCodecPlan, user.ID, event.ID)
 	requireUnplanned(t, plan, RequiresCodecPlan, archive.ID)
-	requirePlanned(t, plan, RequiresFunction, symbolIdentity(t, r, "userJson.decode"), symbolIdentity(t, r, "userJson.encode"), symbolIdentity(t, r, "eventJson.encode"))
-	requireUnplanned(t, plan, RequiresFunction, symbolIdentity(t, r, "eventJson.decode"), symbolIdentity(t, r, "archiveJson.decode"), symbolIdentity(t, r, "archiveJson.encode"), symbolIdentity(t, r, "userMirror.decode"))
+	userDecode, userEncode := codecDirections(t, r, "User")
+	eventDecode, eventEncode := codecDirections(t, r, "Event")
+	archiveDecode, archiveEncode := codecDirections(t, r, "Archive")
+	requirePlanned(t, plan, RequiresFunction, symbolIdentity(t, r, "userJson"), symbolIdentity(t, r, "eventJson"), userDecode, userEncode, eventDecode, eventEncode)
+	requireUnplanned(t, plan, RequiresFunction, symbolIdentity(t, r, "userMirror"), symbolIdentity(t, r, "archiveJson"), archiveDecode, archiveEncode)
+	requirePlanned(t, plan, RequiresDeclaration, "template:effra/json:module:Codec")
 	requirePlanned(t, plan, RequiresDeclaration, dataIdentity("record", "User"), dataIdentity("enum", "Event"))
 	requireUnplanned(t, plan, RequiresDeclaration, dataIdentity("record", "Archive"))
 	requirePlanned(t, plan, RequiresHelper, codecLoweringHelper)
@@ -106,14 +137,14 @@ func TestCodecPlansAreSelectedOnlyThroughExecutedDirections(t *testing.T) {
 			t.Fatalf("Go emission has %d of %q", strings.Count(goSource, want), want)
 		}
 	}
-	for _, unwanted := range []string{goCodecPlanName(archive), "efCodecConstruct_Archive", "efCodecFunction_archiveJson"} {
+	for _, unwanted := range []string{goCodecPlanName(archive), "efCodecConstruct_Archive", "efCodecFunction_" + strconv.Itoa(archive.index) + "_"} {
 		if strings.Contains(goSource, unwanted) {
 			t.Fatalf("Go emission retains unexecuted %s", unwanted)
 		}
 	}
 }
 
-// Declared but unexecuted witnesses retain nothing: the native application
+// Declared but unreached witnesses retain nothing: the native application
 // is the minimal one, without the codec module, helpers or plans.
 func TestUnexecutedCodecsOmitTheCodecModule(t *testing.T) {
 	r, plan := checkedApplicationPlan(t, codecIdleProgram, GoGenerationBuild)
@@ -138,9 +169,10 @@ func TestUnexecutedCodecsOmitTheCodecModule(t *testing.T) {
 	}
 }
 
-// A JS module exports every witness as public surface, so it carries the
-// engine exactly once when it derives any codec and never otherwise.
-func TestJSCodecEngineIsEmittedOnceWhenDerived(t *testing.T) {
+// A JS module exports every witness function as public surface, so it
+// carries the engine exactly once when it requests any codec and never
+// otherwise. Direction functions are reached only through a witness value.
+func TestJSCodecEngineIsEmittedOnceWhenRequested(t *testing.T) {
 	engine := "const __ef_codecCompile = "
 	for _, tc := range []struct {
 		source string
@@ -168,30 +200,33 @@ func TestJSCodecEngineIsEmittedOnceWhenDerived(t *testing.T) {
 		if strings.Count(js, "__ef_codecCompile({") != 3 {
 			t.Fatalf("JS must compile one codec per shared plan")
 		}
-		if !strings.Contains(decl, `declare const __ef_codec_witness_userJson: { readonly decode: (arg_input: string) => Effect.Effect<User, { readonly _tag: "JsonDecodeFailure" }, never>; readonly encode: (arg_value: User) => Effect.Effect<string, { readonly _tag: "JsonEncodeFailure" }, never> };`+"\nexport { __ef_codec_witness_userJson as userJson };\n") {
-			t.Fatalf("witness declaration:\n%s", decl)
+		if !strings.Contains(decl, "declare const __ef_function_userJson: () => __ef_template_bundle_") || !strings.Contains(decl, "<User>;\nexport { __ef_function_userJson as userJson };\n") {
+			t.Fatalf("witness function declaration:\n%s", decl)
 		}
-		if strings.Contains(js, "as userJson.decode") || strings.Contains(decl, "as userJson.decode") {
-			t.Fatal("direction functions must be exported through their witness")
+		if !strings.Contains(decl, `readonly "decode": (arg0: string) => Effect.Effect<__ef_type_T, { readonly _tag: "JsonDecodeFailure" }, never>; readonly "encode": (arg0: __ef_type_T) => Effect.Effect<string, { readonly _tag: "JsonEncodeFailure" }, never>;`) {
+			t.Fatalf("Json.Codec declaration:\n%s", decl)
+		}
+		if strings.Contains(js, "export { __ef_codec_function_") || strings.Contains(decl, "__ef_codec_function_") {
+			t.Fatal("direction functions must be reached through their witness")
 		}
 	}
 }
 
-// A JS entry lowers only the codec plans its executed directions reach:
-// the engine and its adapters arrive through the codec lowering helper, and
-// one codec is compiled per retained plan. An idle entry loads no engine, and
-// an encode-only or decode-only entry never references the direction its plan
-// pruned. Each entry closes over its prelude and runs under Node.
-func TestJSEntryLowersOnlyItsExecutedCodecPlans(t *testing.T) {
+// A JS entry lowers only the codec plans its reached requests need: the
+// engine and its adapters arrive through the codec lowering helper, and one
+// codec is compiled per retained plan. An idle entry loads no engine. An
+// encode-only or decode-only entry retains both directions of its witness,
+// so the witness never references a pruned direction. Each entry closes over
+// its prelude and runs under Node.
+func TestJSEntryLowersOnlyItsReachedCodecPlans(t *testing.T) {
 	for _, tc := range []struct {
 		name, main, output string
 		plans              []string
-		directions         []string
 	}{
 		{name: "idle", main: "effect fn main() -> string {\n    \"ok\"\n}\n", output: "ok\n"},
-		{name: "encode only", main: "effect fn main() -> string raises { JsonEncodeFailure } {\n    run eventJson.encode(Event.Closed {})\n}\n", output: `{"_tag":"Closed"}` + "\n", plans: []string{"Event"}, directions: []string{"eventJson_encode"}},
-		{name: "decode only", main: "effect fn main() -> string raises { JsonDecodeFailure } {\n    let user = run userJson.decode(\"{\\\"id\\\":\\\"7\\\",\\\"name\\\":\\\"Ada\\\"}\")\n    user.name\n}\n", output: "Ada\n", plans: []string{"User"}, directions: []string{"userJson_decode"}},
-		{name: "both", main: strings.TrimPrefix(codecUsingProgram, codecEmissionTypes), output: `{"id":"7","name":"Ada"}{"_tag":"Closed"}` + "\n", plans: []string{"User", "Event"}, directions: []string{"userJson_decode", "userJson_encode", "eventJson_encode"}},
+		{name: "encode only", main: "effect fn main() -> string raises { JsonEncodeFailure } {\n    run eventJson().encode(Event.Closed {})\n}\n", output: `{"_tag":"Closed"}` + "\n", plans: []string{"Event"}},
+		{name: "decode only", main: "effect fn main() -> string raises { JsonDecodeFailure } {\n    let user = run userJson().decode(\"{\\\"id\\\":\\\"7\\\",\\\"name\\\":\\\"Ada\\\"}\")\n    user.name\n}\n", output: "Ada\n", plans: []string{"User"}},
+		{name: "both", main: strings.TrimPrefix(codecUsingProgram, codecEmissionTypes), output: `{"id":"7","name":"Ada"}{"_tag":"Closed"}` + "\n", plans: []string{"User", "Event"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := Compile(codecEmissionTypes + tc.main)
@@ -213,16 +248,15 @@ func TestJSEntryLowersOnlyItsExecutedCodecPlans(t *testing.T) {
 			if got := strings.Count(entry, "= __ef_codecCompile({"); got != len(tc.plans) {
 				t.Fatalf("compiled %d codecs, want %d", got, len(tc.plans))
 			}
-			for _, root := range tc.plans {
-				if !strings.Contains(entry, "const "+jsCodecPlanName(codecPlanByRoot(t, r, root))+" = ") {
-					t.Fatalf("entry omits the executed %s plan", root)
+			for _, root := range []string{"User", "Event", "Archive"} {
+				plan, reached := codecPlanByRoot(t, r, root), slices.Contains(tc.plans, root)
+				if strings.Contains(entry, "const "+jsCodecPlanName(plan)+" = ") != reached {
+					t.Fatalf("%s plan compiled=%v, want %v", root, !reached, reached)
 				}
-			}
-			for _, witness := range []string{"userJson", "userMirror", "eventJson", "archiveJson"} {
 				for _, direction := range []string{"decode", "encode"} {
-					name := witness + "_" + direction
-					if strings.Contains(entry, "__ef_codec_function_"+name) != slices.Contains(tc.directions, name) {
-						t.Fatalf("direction %s retained=%v, want %v", name, !slices.Contains(tc.directions, name), slices.Contains(tc.directions, name))
+					name := "__ef_codec_function_" + strconv.Itoa(plan.index) + "_" + direction
+					if strings.Contains(entry, "const "+name+" = ") != reached || strings.Contains(entry, name) != reached {
+						t.Fatalf("%s %s retained=%v, want %v", root, direction, !reached, reached)
 					}
 				}
 			}
@@ -259,20 +293,20 @@ func TestCodecEmissionIsDeterministic(t *testing.T) {
 	}
 }
 
-// The exported witness is a frozen object whose directions are ordinary
-// Effect functions with the direction's tagged failure, as a host consumer
-// importing the module sees it.
-func TestJSCodecWitnessExports(t *testing.T) {
+// An exported witness function returns the opaque codec value, whose
+// directions are ordinary Effect functions with the direction's tagged
+// failure, as a host consumer importing the module sees it.
+func TestJSCodecWitnessFunctionExports(t *testing.T) {
 	output := runJSConsumer(t, codecIdleProgram, `import { Effect } from "effect";
 import { userJson, eventJson } from "./generated.mjs";
-if (!Object.isFrozen(userJson)) throw new Error("witness is not frozen");
-const user = await Effect.runPromise(userJson.decode('{"name":"Ada","id":"-1"}'));
+const users = userJson();
+const user = await Effect.runPromise(users.decode('{"name":"Ada","id":"-1"}'));
 if (user.id !== -1n || user.name !== "Ada") throw new Error("decoded " + JSON.stringify(user, (_, v) => typeof v === "bigint" ? v.toString() : v));
-const encoded = await Effect.runPromise(eventJson.encode({ _tag: "Event.Created", user }));
+const encoded = await Effect.runPromise(eventJson().encode({ _tag: "Event.Created", user }));
 if (encoded !== '{"_tag":"Created","user":{"id":"-1","name":"Ada"}}') throw new Error("encoded " + encoded);
-const failure = await Effect.runPromise(Effect.flip(userJson.decode('{"id":"1"}')));
+const failure = await Effect.runPromise(Effect.flip(users.decode('{"id":"1"}')));
 if (failure._tag !== "JsonDecodeFailure" || failure.message !== 'codec decode: missing at ["name"]' || failure.issue.reason !== "missing") throw new Error("failure " + JSON.stringify(failure));
-const illFormed = await Effect.runPromise(Effect.flip(userJson.decode('"\ud800"')));
+const illFormed = await Effect.runPromise(Effect.flip(users.decode('"\ud800"')));
 if (illFormed.message !== "codec decode: invalid-unicode") throw new Error("ill-formed " + JSON.stringify(illFormed));
 `)
 	if output != "" {
@@ -280,24 +314,27 @@ if (illFormed.message !== "codec decode: invalid-unicode") throw new Error("ill-
 	}
 }
 
-// Direction functions are ordinary function values: bound to a local, passed
-// to a typed parameter and forwarded through a bundled callback function,
-// with the same result on both targets.
-func TestDerivedDirectionsAreOrdinaryFunctionValues(t *testing.T) {
+// Directions are ordinary function values: projected from the witness,
+// bound to a local, passed to a typed parameter and forwarded through a
+// bundled callback function, with the same result on both targets.
+func TestCodecDirectionsAreOrdinaryFunctionValues(t *testing.T) {
 	source := `import Json "effra/json"
 import Fns "effra/functions"
 
-derive textJson = Json.codec<string>
+fn textJson() -> Json.Codec<string> {
+    Json.codec<string>(maxBodyBytes: 64, maxDepth: 1)
+}
 
 effect fn apply(decode: effect fn(string) -> string raises { JsonDecodeFailure }, input: string) -> string raises { JsonDecodeFailure } {
     run decode(input)
 }
 
 effect fn main() -> string raises { JsonDecodeFailure } {
-    let decode = textJson.decode
+    let codec = textJson()
+    let decode = codec.decode
     let direct = run decode("\"a\"")
-    let passed = run apply(textJson.decode, "\"b\"")
-    let forwarded = run Fns.call(textJson.decode, "\"c\"")
+    let passed = run apply(codec.decode, "\"b\"")
+    let forwarded = run Fns.call(textJson().decode, "\"c\"")
     direct + passed + forwarded
 }
 `
@@ -353,19 +390,22 @@ func runJSConsumer(t *testing.T, source, consumer string) string {
 	return string(output)
 }
 
-// A witness's JS binding is generated and its source name is only an export
-// alias, as for ordinary functions. A witness named after a host global, the
-// Effect import or a generated binding therefore checks, runs as it does on
-// Go, and is imported by host code under its source name.
+// A witness function's JS binding is generated and its source name is only
+// an export alias. A witness named after a host global, the Effect import or
+// a binding of the codec engine therefore checks, runs as it does on Go, and
+// is imported by host code under its source name.
 func TestJSCodecWitnessNamesDoNotShadowModuleBindings(t *testing.T) {
 	for _, name := range []string{"Object", "TextEncoder", "Effect", "__ef_codecText"} {
 		t.Run(name, func(t *testing.T) {
 			source := `import Json "effra/json"
 
-derive ` + name + ` = Json.codec<string>
+fn ` + name + `() -> Json.Codec<string> {
+    Json.codec<string>(maxBodyBytes: 64, maxDepth: 1)
+}
 
 effect fn main() -> string raises { JsonDecodeFailure, JsonEncodeFailure } {
-    run ` + name + `.encode(run ` + name + `.decode("\"ok\""))
+    let codec = ` + name + `()
+    run codec.encode(run codec.decode("\"ok\""))
 }
 `
 			r := Compile(source)
@@ -381,22 +421,14 @@ effect fn main() -> string raises { JsonDecodeFailure, JsonEncodeFailure } {
 			}
 			output := runJSConsumer(t, source, `import { Effect } from "effect";
 import { `+name+` as witness, main } from "./generated.mjs";
-if (!Object.isFrozen(witness)) throw new Error("witness is not frozen");
-const decoded = await Effect.runPromise(witness.decode('"x"'));
-const encoded = await Effect.runPromise(witness.encode(decoded));
+const codec = witness();
+const decoded = await Effect.runPromise(codec.decode('"x"'));
+const encoded = await Effect.runPromise(codec.encode(decoded));
 const ran = await Effect.runPromise(main());
 console.log(decoded + " " + encoded + " " + ran);
 `)
 			if output != "x \"x\" \"ok\"\n" {
 				t.Fatalf("JS result: %s", output)
-			}
-			_, declaration, err := r.Emit(false)
-			if err != nil {
-				t.Fatal(err)
-			}
-			binding := "__ef_codec_witness_" + name
-			if !strings.Contains(declaration, "declare const "+binding+": {") || !strings.Contains(declaration, "export { "+binding+" as "+name+" };") {
-				t.Fatalf("witness declaration must alias its generated binding:\n%s", declaration)
 			}
 		})
 	}

@@ -14,7 +14,7 @@ import (
 var testCodecBounds = CodecPlanBounds{MaxBodyBytes: 1 << 20, MaxDepth: rt.CodecMaxDepth}
 
 // derivePlanOf derives the plan of a type spelled in checked source, as a
-// derive declaration does after its type is resolved.
+// codec request does after its type is resolved.
 func derivePlanOf(t *testing.T, source, typeName string, bounds CodecPlanBounds) (*CodecPlan, string) {
 	t.Helper()
 	r := Compile(source)
@@ -228,13 +228,14 @@ func TestCodecPlanRefusesStructuralBudgets(t *testing.T) {
 			}
 		})
 	}
-	// A derive declaration reports the refusal as EF138 at its type.
-	source := "import Json \"effra/json\"\n" + wide(maxCodecPlanEdges+1) + "derive wideJson = Json.codec<Wide>\n"
+	// A request reports the refusal as EF138 at its type argument, as its
+	// only diagnostic.
+	source := "import Json \"effra/json\"\n" + wide(maxCodecPlanEdges+1) + "fn wideJson() -> Json.Codec<Wide> {\n    Json.codec<Wide>(maxBodyBytes: 1048576, maxDepth: 2)\n}\n"
 	r := Compile(source)
 	at := strings.LastIndex(source, "Wide>")
 	if r.Checked || len(r.Diagnostics) != 1 || r.Diagnostics[0].Code != codecDerivationCode || r.Diagnostics[0].Span.Offset != at || r.Diagnostics[0].Span.Length != len("Wide") ||
-		r.Diagnostics[0].Message != "codec wideJson cannot derive effra/json-structural-1 for Wide: plan exceeds 65536 fields and variants at Wide.V65536" {
-		t.Fatalf("derive past the edge ceiling: %+v", r.Diagnostics)
+		r.Diagnostics[0].Message != "Json.codec cannot derive effra/json-structural-1 for Wide: plan exceeds 65536 fields and variants at Wide.V65536" {
+		t.Fatalf("request past the edge ceiling: %+v", r.Diagnostics)
 	}
 }
 

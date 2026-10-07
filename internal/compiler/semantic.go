@@ -2380,7 +2380,7 @@ func (c *checker) check() {
 	for _, layer := range c.program.Layers {
 		claim(layer.Name, layer.Span)
 	}
-	c.deriveCodecs(claim)
+	c.deriveCodecs()
 	for _, s := range c.program.Services {
 		methods := map[string]bool{}
 		for _, f := range s.Methods {
@@ -2501,11 +2501,6 @@ func (c *checker) prepareFunctionSummaries() {
 	for alias, bindings := range c.program.BundledBindings {
 		for member, f := range bindings {
 			known[alias+"."+member] = f
-		}
-	}
-	for name, bindings := range c.program.DerivedBindings {
-		for member, f := range bindings {
-			known[name+"."+member] = f
 		}
 	}
 	dependents := make(map[*Function][]*Function, len(functions))
@@ -2756,9 +2751,6 @@ func (c *checker) validateJSDeclarationNames() {
 	}
 	for _, function := range c.program.Functions {
 		validateIdentifier(function.Name, "function export", function.Span)
-	}
-	for _, codec := range c.program.Codecs {
-		validateIdentifier(codec.Name, "codec witness export", codec.Span)
 	}
 }
 func (c *checker) signature(f *Function) {
@@ -4120,6 +4112,10 @@ func (c *checker) expr(e *Expr, env map[string]checkedExpression, inEffect bool)
 			c.diagnostic("EF102", "unknown value "+e.Name, e.Span)
 		}
 	case "call":
+		if e.codecRequest != nil {
+			t = c.codecRequestCall(e, env)
+			break
+		}
 		if data, ok := c.dataCall(e, env, inEffect); ok {
 			t = data
 			break
