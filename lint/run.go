@@ -7,8 +7,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -175,29 +177,58 @@ type frameRead struct {
 	problem *frameProblem
 }
 
+// resolveExecutable is the absolute path of the manifest executable,
+// resolved against dir, which must be absolute; never PATH.
+func resolveExecutable(executable Executable, dir string) string {
+	path := executable.Path
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(dir, path)
+	}
+	return filepath.Clean(path)
+}
+
+// admitExecutable resolves the manifest executable against dir and checks,
+// without opening it, that what exists there is a regular file. An absent
+// file is admitted: only running needs it.
+func admitExecutable(executable Executable, dir string) (string, error) {
+	dir, err := filepath.Abs(dir)
+	if err != nil {
+		return "", err
+	}
+	path := resolveExecutable(executable, dir)
+	info, err := os.Stat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return path, nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("pack executable: %w", err)
+	}
+	if !info.Mode().IsRegular() {
+		return "", fmt.Errorf("pack executable %s is %w", path, errNotRegular)
+	}
+	return path, nil
+}
+
 // qualifyExecutable resolves the manifest executable against dir, never
 // PATH, and digests the content of the regular file it names. dir, made
 // absolute (the runner's own directory when empty), is the process's
-// working directory. A file that cannot be read is a spawn failure: the
-// runner would not start it.
+// working directory. A file that is not regular is refused before it is
+// opened; one that cannot be read is a spawn failure: the runner would not
+// start it.
 func qualifyExecutable(executable Executable, dir string) (string, ExecutionIdentity, *ExecutionFailure) {
 	dir, err := filepath.Abs(dir)
 	if err != nil {
 		return "", ExecutionIdentity{}, &ExecutionFailure{Code: FailureSpawn, Message: err.Error()}
 	}
-	path := executable.Path
-	if !filepath.IsAbs(path) {
-		path = filepath.Join(dir, path)
+	path := resolveExecutable(executable, dir)
+	file, err := openRegularFile(path)
+	if errors.Is(err, errNotRegular) {
+		return "", ExecutionIdentity{}, &ExecutionFailure{Code: FailureSpawn, Message: "pack executable " + path + " is not a regular file"}
 	}
-	path = filepath.Clean(path)
-	file, err := os.Open(path)
 	if err != nil {
 		return "", ExecutionIdentity{}, &ExecutionFailure{Code: FailureSpawn, Message: err.Error()}
 	}
 	defer file.Close()
-	if info, err := file.Stat(); err != nil || !info.Mode().IsRegular() {
-		return "", ExecutionIdentity{}, &ExecutionFailure{Code: FailureSpawn, Message: "pack executable " + path + " is not a regular file"}
-	}
 	hash := sha256.New()
 	head := &headBuffer{limit: 2}
 	if _, err := io.Copy(io.MultiWriter(hash, head), file); err != nil {

@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"effra.local/prototype/internal/lintpacks"
+	sourcefile "effra.local/prototype/internal/source"
 )
 
 const lintTestUsage = "usage: ef lint test PATH... [--update] [--target go|js] [--lint-config FILE] [--rules MANIFEST]..."
@@ -65,6 +66,13 @@ func lintTestCommand(args []string) error {
 	if err != nil {
 		return invalidInvocation(err)
 	}
+	// Expectations are admitted before any pack runs: one that exists but
+	// is not a regular file is refused without being opened.
+	for _, fixture := range fixtures {
+		if err := admitExpectation(lintpacks.ExpectationPath(fixture)); err != nil {
+			return invalidInvocation(err)
+		}
+	}
 	failed := 0
 	for _, fixture := range fixtures {
 		actual, err := session.Fixture(context.Background(), fixture, target)
@@ -81,14 +89,14 @@ func lintTestCommand(args []string) error {
 			fmt.Printf("updated %s\n", path)
 			continue
 		}
-		data, err := os.ReadFile(path)
+		data, err := sourcefile.ReadRegularFile(path, 0)
 		if errors.Is(err, fs.ErrNotExist) {
 			fmt.Printf("FAIL %s: no expectation %s; write it with ef lint test --update\n", fixture, path)
 			failed++
 			continue
 		}
 		if err != nil {
-			return err
+			return invalidInvocation(fmt.Errorf("expectation %s: %w", path, err))
 		}
 		expected, err := lintpacks.ParseExpectation(data)
 		if err != nil {
@@ -119,6 +127,9 @@ func lintFixtures(paths []string) ([]string, error) {
 			return nil, err
 		}
 		if !info.IsDir() {
+			if !info.Mode().IsRegular() {
+				return nil, fmt.Errorf("fixture %s is not a regular file", path)
+			}
 			if filepath.Ext(path) != ".ef" {
 				return nil, fmt.Errorf("fixture %s must have .ef extension", path)
 			}
@@ -142,4 +153,19 @@ func lintFixtures(paths []string) ([]string, error) {
 		fixtures = append(fixtures, found...)
 	}
 	return fixtures, nil
+}
+
+// admitExpectation accepts an absent expectation, which the fixture run
+// reports, or a regular file; it never opens a special file.
+func admitExpectation(path string) error {
+	info, err := os.Stat(path)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return nil
+	case err != nil:
+		return err
+	case !info.Mode().IsRegular():
+		return fmt.Errorf("expectation %s is not a regular file", path)
+	}
+	return nil
 }

@@ -146,6 +146,7 @@ func TestLoadConfigResolvesManifestsAgainstItsDirectory(t *testing.T) {
 		{"empty manifest path", `{"version":1,"packs":[{"manifest":""}]}`, "needs a manifest path"},
 		{"invalid manifest", `{"version":1,"packs":[{"manifest":"bad.json"}]}`, "invalid manifest"},
 		{"directory manifest", `{"version":1,"packs":[{"manifest":"dir"}]}`, "not a regular file"},
+		{"directory executable", `{"version":1,"packs":[{"manifest":"program/manifest.json"}]}`, "is not a regular file"},
 		{"unknown field", `{"version":1,"packs":[{"manifest":"x","inherit":true}]}`, "unknown field"},
 		{"env not a list", `{"version":1,"packs":[{"manifest":"x","env":"PATH"}]}`, "env must be an array"},
 		{"env null", `{"version":1,"packs":[{"manifest":"x","env":null}]}`, "not null"},
@@ -154,6 +155,10 @@ func TestLoadConfigResolvesManifestsAgainstItsDirectory(t *testing.T) {
 	}
 	writeFile(t, filepath.Join(root, "refusals", "bad.json"), `{"manifestVersion":1}`)
 	os.MkdirAll(filepath.Join(root, "refusals", "dir"), 0o755)
+	// An executable that exists must be a regular file. (An absent one
+	// loads: rules can be inspected before the pack is built.)
+	os.MkdirAll(filepath.Join(root, "refusals", "program", "bin", "acme-lint"), 0o755)
+	writeFile(t, filepath.Join(root, "refusals", "program", "manifest.json"), string(manifest))
 	for _, c := range refusals {
 		t.Run(c.name, func(t *testing.T) {
 			path := filepath.Join(root, "refusals", "lint.json")
