@@ -628,12 +628,8 @@ func (f *graphFacts) addEdge(edge GraphViewEdge, values ...ValueType) bool {
 type dependencyFactCollector struct{ facts *graphFacts }
 
 func (c dependencyFactCollector) node(id, kind, name string, span Span, contract dependencyContract) bool {
-	label := name
-	if label == "" {
-		label = kind
-	}
 	at := span
-	return c.facts.addNode(GraphViewNode{ID: id, Label: label, Data: GraphViewNodeData{Effra: GraphNodeFacts{Kind: kind, Name: name, Span: &at}}}, contract) != nil
+	return c.facts.addNode(GraphViewNode{ID: id, Label: name, Data: GraphViewNodeData{Effra: GraphNodeFacts{Kind: kind, Name: name, Span: &at}}}, contract) != nil
 }
 
 func (c dependencyFactCollector) source(id, source string) {

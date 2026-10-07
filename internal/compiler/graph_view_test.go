@@ -425,6 +425,12 @@ func TestGraphRequestRefusals(t *testing.T) {
 	r := checkedGraphExample(t, "workflow", "go")
 	_, err = r.GraphView(graphRequest(t, map[string]any{"focus": "function:absent"}))
 	requireGraphRefusal(t, err, GraphRefusalFocus)
+	// Focus is an exact canonical ID: a display name or renderer ID never
+	// resolves to a node.
+	for _, alias := range []string{"welcome", "n0", "function: welcome"} {
+		_, err = r.GraphView(graphRequest(t, map[string]any{"focus": alias}))
+		requireGraphRefusal(t, err, GraphRefusalFocus)
+	}
 }
 
 // Each declared budget admits its exact usage and refuses one unit less.
