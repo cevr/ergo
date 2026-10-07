@@ -9,6 +9,9 @@ import (
 
 type rejected struct{ reason string }
 
+// quiet is the payload type of a fieldless declared error.
+type quiet struct{}
+
 func TestRecoverBindsPayloadAndKeepsCompositeCauses(t *testing.T) {
 	calls := 0
 	handler := func(payload rejected) Effect[string] {
@@ -24,8 +27,13 @@ func TestRecoverBindsPayloadAndKeepsCompositeCauses(t *testing.T) {
 	}
 	// A fieldless declared error carries no payload; the handler receives
 	// that declaration's empty value.
-	empty := Run(Recover(failing(Fail[string]("Rejected", nil)), "Rejected", handler))
-	if empty.IsFailure() || empty.Value != "recovered " || calls != 2 {
+	quietCalls := 0
+	quietHandler := func(quiet) Effect[string] {
+		quietCalls++
+		return func(*FiberContext) Exit[string] { return Succeed("recovered quiet") }
+	}
+	empty := Run(Recover(failing(Fail[string]("Quiet", nil)), "Quiet", quietHandler))
+	if empty.IsFailure() || empty.Value != "recovered quiet" || quietCalls != 1 {
 		t.Fatalf("empty payload: %+v", empty)
 	}
 	for name, exit := range map[string]Exit[string]{
@@ -36,12 +44,12 @@ func TestRecoverBindsPayloadAndKeepsCompositeCauses(t *testing.T) {
 		"other failure":  Fail[string]("Busy", nil),
 	} {
 		out := Run(Recover(failing(exit), "Rejected", handler))
-		if !out.IsFailure() || len(out.Cause()) != len(exit.Cause()) || calls != 2 {
+		if !out.IsFailure() || len(out.Cause()) != len(exit.Cause()) || calls != 1 {
 			t.Fatalf("%s reached recovery: %+v", name, out)
 		}
 	}
 	mismatched := Run(Recover(failing(Fail[string]("Rejected", "not a payload")), "Rejected", handler))
-	if mismatched.Defect == nil || calls != 2 {
+	if mismatched.Defect == nil || calls != 1 {
 		t.Fatalf("mismatched payload was not a defect: %+v", mismatched)
 	}
 }

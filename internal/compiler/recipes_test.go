@@ -406,48 +406,54 @@ effect fn main() -> void { void }`
 // storing an unopened managed-result recipe is safe while running one inside
 // a closing scope, or escaping an acquired handle it captured, is not.
 func TestRecipeOwnerBoundaryTransportsHeldFacts(t *testing.T) {
-	const declarations = `record Opener {
+	// Each row declares only its own helpers, so a row is red or green by its
+	// transport alone rather than by a shared fixture declaration.
+	const opener = `record Opener {
     open: Effect<File, { IoError }>
 }
-fn forward(t: Effect<File, { IoError }>) -> Effect<File, { IoError }> {
+`
+	const forwarding = `fn forward(t: Effect<File, { IoError }>) -> Effect<File, { IoError }> {
     t
 }
 fn pass(t: Effect<File, { IoError }>) -> Effect<File, { IoError }> {
     forward(t)
 }
-fn makePure() -> Opener {
+`
+	const makePure = opener + `fn makePure() -> Opener {
     Opener { open: Files.openRead("x").provide<Files>(LiveFiles) }
 }
-effect fn make() -> Opener {
+`
+	const make = opener + `effect fn make() -> Opener {
     Opener { open: Files.openRead("x").provide<Files>(LiveFiles) }
 }
-effect fn readIt(file: File) -> string raises { IoError } {
+`
+	const readIt = `effect fn readIt(file: File) -> string raises { IoError } {
     run Files.readText(file).provide<Files>(LiveFiles)
 }
 `
-	for _, test := range []struct{ name, main, code string }{
-		{"unopened forwarding", `let o = forward(Files.openRead("x").provide<Files>(LiveFiles))
+	for _, test := range []struct{ name, declarations, main, code string }{
+		{"unopened forwarding", forwarding, `let o = forward(Files.openRead("x").provide<Files>(LiveFiles))
     let p = pass(o)
     void`, ""},
-		{"direct construction in a scope", `let o = scope { Opener { open: Files.openRead("x").provide<Files>(LiveFiles) } }
+		{"direct construction in a scope", opener, `let o = scope { Opener { open: Files.openRead("x").provide<Files>(LiveFiles) } }
     void`, ""},
-		{"pure factory in a scope", `let o = scope { makePure() }
+		{"pure factory in a scope", makePure, `let o = scope { makePure() }
     void`, ""},
-		{"effectful factory in a scope", `let o = scope { run make() }
+		{"effectful factory in a scope", make, `let o = scope { run make() }
     void`, ""},
-		{"running the stored recipe in a closing scope", `let f = scope {
+		{"running the stored recipe in a closing scope", make, `let f = scope {
         let o = run make()
         run o.open
     }
     void`, "EF123"},
-		{"captured acquired handle escapes", `let r = scope {
+		{"captured acquired handle escapes", readIt, `let r = scope {
         let file = run Files.openRead("x").provide<Files>(LiveFiles)
         readIt(file)
     }
     void`, "EF123"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			r := CompileFor(declarations+"effect fn main() -> void raises { IoError } {\n    "+test.main+"\n}\n", "go")
+			r := CompileFor(test.declarations+"effect fn main() -> void raises { IoError } {\n    "+test.main+"\n}\n", "go")
 			if test.code == "" && !r.Checked {
 				t.Fatalf("refused safe transport: %+v", r.Diagnostics)
 			}
