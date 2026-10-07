@@ -598,6 +598,39 @@ func TestValidateGraphViewRejectsBrokenClosure(t *testing.T) {
 			t.Fatalf("validator accepted %s", name)
 		}
 	}
+	// Closure nodes are untraversed references: a closure node with a
+	// relation, on the frontier, or miscounted makes a valid view fail.
+	layers := graphView(t, checkedGraphSource(t, openLayerSource, "go"), map[string]any{"kind": "layers", "focus": layerID("Fixture"), "direction": "outgoing", "depth": 1})
+	if err := ValidateGraphView(layers); err != nil {
+		t.Fatal(err)
+	}
+	closure := slices.IndexFunc(layers.Nodes, func(node GraphViewNode) bool { return node.Data.Effra.Closure })
+	if closure < 0 {
+		t.Fatal("fixture has no closure node")
+	}
+	for name, mutate := range map[string]func(*GraphView){
+		"closure node with a relation": func(v *GraphView) {
+			endpoint := viewNode(v, v.Edges[0].SourceID)
+			endpoint.Data.Effra.Closure = true
+			v.Data.Effra.Completeness.ClosureNodes++
+		},
+		"closure node marked frontier": func(v *GraphView) { v.Nodes[closure].Data.Effra.Frontier = true },
+		"closure node listed on the frontier": func(v *GraphView) {
+			v.Data.Effra.Completeness.Frontier = append(v.Data.Effra.Completeness.Frontier, v.Nodes[closure].ID)
+		},
+		"closure count above the marked nodes": func(v *GraphView) { v.Data.Effra.Completeness.ClosureNodes++ },
+		"closure mark without its count":       func(v *GraphView) { v.Nodes[closure].Data.Effra.Closure = false },
+	} {
+		encoded, _ := json.Marshal(layers)
+		var broken GraphView
+		if err := json.Unmarshal(encoded, &broken); err != nil {
+			t.Fatal(err)
+		}
+		mutate(&broken)
+		if err := ValidateGraphView(&broken); err == nil {
+			t.Errorf("validator accepted %s", name)
+		}
+	}
 }
 
 func layerBindingNode(t *testing.T, view *GraphView, plan, service string) string {
@@ -611,20 +644,56 @@ func layerBindingNode(t *testing.T, view *GraphView, plan, service string) strin
 	return ""
 }
 
+// encodedNodeReferences lists every string in encoded metadata that is the
+// ID of a fact node: the references a consumer would try to resolve.
+func encodedNodeReferences(value any, facts map[string]bool) []string {
+	references := []string{}
+	switch value := value.(type) {
+	case string:
+		if facts[value] {
+			references = append(references, value)
+		}
+	case []any:
+		for _, item := range value {
+			references = append(references, encodedNodeReferences(item, facts)...)
+		}
+	case map[string]any:
+		for _, item := range value {
+			references = append(references, encodedNodeReferences(item, facts)...)
+		}
+	}
+	return references
+}
+
 // requireReferenceClosure checks that a view publishes every node its edges
 // name in metadata, that each closure node is such a reference outside the
 // traversal (no incident edge, never frontier), and that the accounting
-// separates closure from selection.
-func requireReferenceClosure(t *testing.T, view *GraphView) []string {
+// separates closure from selection. The expected references come from the
+// encoded edge metadata, not from the projector's reference helper: any
+// string in an edge's data that is the ID of a node of the kind's whole view
+// names that node, so a reference kind the helper omits still fails here.
+func requireReferenceClosure(t *testing.T, whole, view *GraphView) []string {
 	t.Helper()
+	facts := map[string]bool{}
+	for _, node := range whole.Nodes {
+		facts[node.ID] = true
+	}
 	referenced, incident := map[string]bool{}, map[string]bool{}
 	for _, edge := range view.Edges {
 		incident[edge.SourceID], incident[edge.TargetID] = true, true
-		for _, reference := range graphEdgeReferences(view.Data.Effra.Kind, edge) {
-			if viewNode(view, reference.id) == nil {
-				t.Fatalf("edge %s references unpublished %s %s", edge.ID, reference.role, reference.id)
+		encoded, err := json.Marshal(edge.Data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var data any
+		if err := json.Unmarshal(encoded, &data); err != nil {
+			t.Fatal(err)
+		}
+		for _, id := range encodedNodeReferences(data, facts) {
+			if viewNode(view, id) == nil {
+				t.Fatalf("edge %s references unpublished node %s", edge.ID, id)
 			}
-			referenced[reference.id] = true
+			referenced[id] = true
 		}
 	}
 	closure := []string{}
@@ -671,7 +740,7 @@ func TestGraphViewFocusedLayersPublishReferencedClosure(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: focused layers view refused: %v", test.name, err)
 		}
-		closure := requireReferenceClosure(t, view)
+		closure := requireReferenceClosure(t, whole, view)
 		if !slices.Contains(closure, test.closure) {
 			t.Fatalf("%s: %s is not published as closure: %v", test.name, test.closure, closure)
 		}
@@ -719,7 +788,7 @@ func TestGraphViewFocusedViewsValidateOnEveryExample(t *testing.T) {
 							if err != nil {
 								t.Fatalf("%s %s %v: %v", filepath.Base(file), target, fields, err)
 							}
-							requireReferenceClosure(t, view)
+							requireReferenceClosure(t, whole, view)
 							focused++
 						}
 					}

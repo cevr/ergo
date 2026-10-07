@@ -1237,9 +1237,10 @@ func graphViewID(facts GraphViewFacts) string {
 }
 
 // ValidateGraphView checks a view's structural closure (unique IDs, existing
-// endpoints, parents, initial node and ports, acyclic containment) and its
-// semantic closure (every type, row, declaration, source and plan reference
-// resolves within the view's own facts).
+// endpoints, parents, initial node and ports, acyclic containment), that
+// closure nodes stay untraversed references (no relation, never frontier,
+// counted exactly), and its semantic closure (every type, row, declaration,
+// source and plan reference resolves within the view's own facts).
 func ValidateGraphView(view *GraphView) error {
 	if view == nil {
 		return fmt.Errorf("graph view is absent")
@@ -1297,12 +1298,13 @@ func ValidateGraphView(view *GraphView) error {
 		return fmt.Errorf("initial node %s is not published", view.InitialNodeID)
 	}
 	relations := graphKindRelations[effra.Kind]
-	edges := map[string]bool{}
+	edges, incident := map[string]bool{}, map[string]bool{}
 	for _, edge := range view.Edges {
 		if edge.Type != "edge" || edge.ID == "" || edges[edge.ID] {
 			return fmt.Errorf("graph edge %q is untyped, empty or duplicated", edge.ID)
 		}
 		edges[edge.ID] = true
+		incident[edge.SourceID], incident[edge.TargetID] = true, true
 		source, target := nodes[edge.SourceID], nodes[edge.TargetID]
 		if source == nil || target == nil {
 			return fmt.Errorf("graph edge %s has an unpublished endpoint", edge.ID)
@@ -1318,6 +1320,22 @@ func ValidateGraphView(view *GraphView) error {
 				return fmt.Errorf("graph edge %s references unpublished %s %s", edge.ID, reference.role, reference.id)
 			}
 		}
+	}
+	closure := 0
+	for _, node := range view.Nodes {
+		if !node.Data.Effra.Closure {
+			continue
+		}
+		closure++
+		if incident[node.ID] {
+			return fmt.Errorf("closure node %s has a relation; closure nodes are untraversed references", node.ID)
+		}
+		if node.Data.Effra.Frontier || slices.Contains(effra.Completeness.Frontier, node.ID) {
+			return fmt.Errorf("closure node %s is on the frontier; closure nodes are untraversed references", node.ID)
+		}
+	}
+	if closure != effra.Completeness.ClosureNodes {
+		return fmt.Errorf("completeness counts %d closure nodes but %d are marked", effra.Completeness.ClosureNodes, closure)
 	}
 	return validateGraphViewReferences(view)
 }
