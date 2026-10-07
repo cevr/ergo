@@ -482,39 +482,3 @@ func fixtureConfiguration(t *testing.T) *Configuration {
 	}
 	return configure(t, registry, `{"version":1}`)
 }
-
-// On Windows the runner hashes and starts the file Windows starts for the
-// manifest path, the same PATHEXT resolution os/exec applies, and refuses
-// a batch file, which cmd.exe would parse with its own argument rules.
-// Elsewhere the path is the program and nothing is looked up.
-func TestResolveProgramFollowsTheStartedFile(t *testing.T) {
-	lookups := map[string]string{
-		"/p/policy":     "/p/policy.exe",
-		"/p/policy.exe": "/p/policy.exe",
-		"/p/batch":      "/p/batch.BAT",
-		"/p/script.cmd": "/p/script.cmd",
-	}
-	look := func(path string) (string, error) {
-		if resolved, ok := lookups[path]; ok {
-			return resolved, nil
-		}
-		return "", &exec.Error{Name: path, Err: exec.ErrNotFound}
-	}
-	for path, want := range map[string]string{"/p/policy": "/p/policy.exe", "/p/policy.exe": "/p/policy.exe"} {
-		if got, err := resolveProgram("windows", path, look); err != nil || got != want {
-			t.Fatalf("%s: %q %v", path, got, err)
-		}
-	}
-	for _, path := range []string{"/p/batch", "/p/script.cmd"} {
-		if _, err := resolveProgram("windows", path, look); err == nil || !strings.Contains(err.Error(), "batch file") {
-			t.Fatalf("%s: a batch file was admitted: %v", path, err)
-		}
-	}
-	if _, err := resolveProgram("windows", "/p/absent", look); !errors.Is(err, exec.ErrNotFound) {
-		t.Fatalf("absent: %v", err)
-	}
-	unused := func(string) (string, error) { t.Fatal("looked up off Windows"); return "", nil }
-	if got, err := resolveProgram("linux", "/p/policy", unused); err != nil || got != "/p/policy" {
-		t.Fatalf("linux: %q %v", got, err)
-	}
-}

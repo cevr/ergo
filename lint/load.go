@@ -129,9 +129,10 @@ var errNotRegular = errors.New("not a regular file")
 
 // openRegularFile admits a regular file before opening it, then checks the
 // opened descriptor again: the file-admission policy of the CLI and MCP
-// source reader (internal/source), which this public package cannot
-// import. A FIFO or device is refused without being opened, so admission
-// never waits for a writer.
+// source reader (internal/source). Go would allow importing it, but this
+// public SDK must not depend on compiler internals, which
+// TestSDKDoesNotImportCompilerInternals enforces. A FIFO or device is
+// refused without being opened, so admission never waits for a writer.
 func openRegularFile(path string) (*os.File, error) {
 	info, err := os.Stat(path)
 	if err != nil {

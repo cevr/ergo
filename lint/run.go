@@ -183,26 +183,32 @@ type frameRead struct {
 // manifest executable, resolved against dir, which must be absolute; never
 // PATH. See resolveProgram.
 func resolveExecutable(executable Executable, dir string) (string, error) {
+	return resolveProgram(declaredExecutable(executable, dir))
+}
+
+// declaredExecutable is the manifest executable's path made absolute
+// against dir, before any platform resolution.
+func declaredExecutable(executable Executable, dir string) string {
 	path := executable.Path
 	if !filepath.IsAbs(path) {
 		path = filepath.Join(dir, path)
 	}
-	return resolveProgram(runtime.GOOS, filepath.Clean(path), exec.LookPath)
+	return filepath.Clean(path)
 }
 
 // resolveProgram is the file the operating system starts for the absolute
 // path. On Windows, starting a path without a PATHEXT extension starts the
 // first of path.com, path.exe, ... that exists (os/exec's extension
-// lookup), so the runner resolves that file with lookPath, which applies
-// the same rule to an absolute path without searching PATH; it then hashes
-// and starts exactly that file. A batch file is refused: cmd.exe would run
-// it with its own command-line parser, which breaks the argument contract
-// of a pack process. Elsewhere the path is the program.
-func resolveProgram(goos, path string, lookPath func(string) (string, error)) (string, error) {
-	if goos != "windows" {
+// lookup), so the runner resolves that file with exec.LookPath, which
+// applies the same rule to an absolute path without searching PATH; it
+// then hashes and starts exactly that file. A batch file is refused:
+// cmd.exe would run it with its own command-line parser, which breaks the
+// argument contract of a pack process. Elsewhere the path is the program.
+func resolveProgram(path string) (string, error) {
+	if runtime.GOOS != "windows" {
 		return path, nil
 	}
-	resolved, err := lookPath(path)
+	resolved, err := exec.LookPath(path)
 	if err != nil {
 		return "", err
 	}
@@ -214,17 +220,21 @@ func resolveProgram(goos, path string, lookPath func(string) (string, error)) (s
 
 // admitExecutable resolves the manifest executable against dir and checks,
 // without opening it, that what exists there is a regular program file. An
-// absent file is admitted: only running needs it.
+// absent file is admitted: only running needs it. When no program file
+// resolves, the declared path itself is checked: a Windows lookup probes
+// only path.com, path.exe, ... and reports a directory at the declared
+// path as not found, which is not absence.
 func admitExecutable(executable Executable, dir string) error {
 	dir, err := filepath.Abs(dir)
 	if err != nil {
 		return err
 	}
-	path, err := resolveExecutable(executable, dir)
-	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, exec.ErrNotFound) {
-		return nil
-	}
-	if err != nil {
+	declared := declaredExecutable(executable, dir)
+	path, err := resolveProgram(declared)
+	switch {
+	case errors.Is(err, fs.ErrNotExist) || errors.Is(err, exec.ErrNotFound):
+		path = declared
+	case err != nil:
 		return err
 	}
 	info, err := os.Stat(path)
