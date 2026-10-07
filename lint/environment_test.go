@@ -237,10 +237,7 @@ func TestRunPassesExactlyTheQualifiedEnvironment(t *testing.T) {
 		}
 		return report
 	}
-	extra := 0
-	if runtime.GOOS == "windows" {
-		extra = 1 // SYSTEMROOT
-	}
+	extra := len(RequiredVariables(runtime.GOOS))
 	cases := []struct {
 		env     []string
 		message string

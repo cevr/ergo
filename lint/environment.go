@@ -22,6 +22,17 @@ const environmentPolicy = "effra.lint.environment/1"
 // and it is part of the execution identity like any selected variable.
 const systemRoot = "SYSTEMROOT"
 
+// RequiredVariables names the host variables every pack process on goos
+// receives in addition to its selection: SYSTEMROOT on Windows, which a
+// process needs to start; none elsewhere. A pack's allowlist is its
+// selection plus these names.
+func RequiredVariables(goos string) []string {
+	if goos == "windows" {
+		return []string{systemRoot}
+	}
+	return nil
+}
+
 // HostEnvironment is one capture of the host process environment. A
 // surface captures it once per analysis and resolves every pack's
 // selection from it, so packs run in parallel see the same values.
@@ -54,12 +65,9 @@ func captureHost(goos string, entries []string) HostEnvironment {
 // Select resolves selected variable names against the capture as a
 // complete process environment for RunOptions.Env. A selected variable
 // the host lacks stays absent; one it has empty stays present and empty.
-// On Windows the host's SYSTEMROOT is always included.
+// The host's RequiredVariables are always included.
 func (h HostEnvironment) Select(names []string) []string {
-	selected := slices.Clone(names)
-	if h.goos == "windows" {
-		selected = append(selected, systemRoot)
-	}
+	selected := append(slices.Clone(names), RequiredVariables(h.goos)...)
 	var env []string
 	seen := map[string]bool{}
 	for _, name := range selected {

@@ -81,7 +81,7 @@ func LoadManifest(path string) (SelectedPack, error) {
 		return SelectedPack{}, fmt.Errorf("rule pack manifest %s: %w", path, err)
 	}
 	dir := filepath.Dir(absolute)
-	if _, err := admitExecutable(manifest.Executable, dir); err != nil {
+	if err := admitExecutable(manifest.Executable, dir); err != nil {
 		return SelectedPack{}, fmt.Errorf("rule pack manifest %s: %w", path, err)
 	}
 	return SelectedPack{Manifest: manifest, Path: absolute, Dir: dir}, nil

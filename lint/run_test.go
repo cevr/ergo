@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -32,6 +33,15 @@ func TestMain(m *testing.M) {
 
 // fixturePack builds testdata/fixturepack once: every runner test starts a
 // real separate process.
+// executableName is name as a program file on this platform: Windows
+// starts only files with a PATHEXT extension.
+func executableName(name string) string {
+	if runtime.GOOS == "windows" {
+		return name + ".exe"
+	}
+	return name
+}
+
 func fixturePack(t *testing.T) string {
 	t.Helper()
 	fixture.once.Do(func() {
@@ -39,7 +49,7 @@ func fixturePack(t *testing.T) string {
 		if fixture.err != nil {
 			return
 		}
-		fixture.path = filepath.Join(fixture.dir, "fixturepack")
+		fixture.path = filepath.Join(fixture.dir, executableName("fixturepack"))
 		if output, err := exec.Command("go", "build", "-o", fixture.path, "./testdata/fixturepack").CombinedOutput(); err != nil {
 			fixture.err = errors.New(string(output))
 		}
@@ -322,7 +332,7 @@ func TestRunQualifiesTheExecutableContent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	copyPack := filepath.Join(dir, "copy")
+	copyPack := filepath.Join(dir, executableName("copy"))
 	if err := os.WriteFile(copyPack, append(original, 0), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -346,11 +356,11 @@ func TestRunQualifiesTheExecutableContent(t *testing.T) {
 	}
 	unexecuted := fixtureConfiguration(t).Analysis(testSnapshot())
 
-	served, copied := run(fixturePack(t), "serve"), run("copy", "serve")
+	served, copied := run(fixturePack(t), "serve"), run(copyPack, "serve")
 	if !reflect.DeepEqual(served.Findings, copied.Findings) || served.Analysis.Digest == copied.Analysis.Digest || served.Analysis.Digest == unexecuted.Digest {
 		t.Fatalf("executable content did not qualify the analysis: %+v %+v", served.Analysis, copied.Analysis)
 	}
-	if execution := served.Analysis.Execution; execution.Executable != digestOf(original) || execution.Complete || !strings.HasPrefix(execution.Environment, "sha256:") || len(execution.Variables) != 0 || served.Analysis.ReuseScope != "none" {
+	if execution := served.Analysis.Execution; execution.Executable != digestOf(original) || execution.Complete || !strings.HasPrefix(execution.Environment, "sha256:") || len(execution.Variables) != len(RequiredVariables(runtime.GOOS)) || served.Analysis.ReuseScope != "none" {
 		t.Fatalf("an argument-selected pack: %+v", served.Analysis)
 	}
 	// Without arguments the fixture crashes, but its executable fully
@@ -359,12 +369,15 @@ func TestRunQualifiesTheExecutableContent(t *testing.T) {
 	if bare.Failure == nil || !bare.Analysis.Execution.Complete || bare.Analysis.ReuseScope != "artifact" {
 		t.Fatalf("an argument-free pack: %+v %+v", bare.Analysis, bare.Failure)
 	}
-	script := filepath.Join(dir, "script")
-	if err := os.WriteFile(script, []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if report := run("script"); report.Analysis.Execution.Complete || report.Analysis.ReuseScope != "none" {
-		t.Fatalf("a script pack: %+v", report.Analysis)
+	// Only Unix starts a #! script as a program.
+	if runtime.GOOS != "windows" {
+		script := filepath.Join(dir, "script")
+		if err := os.WriteFile(script, []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if report := run("script"); report.Analysis.Execution.Complete || report.Analysis.ReuseScope != "none" {
+			t.Fatalf("a script pack: %+v", report.Analysis)
+		}
 	}
 	// Nothing is executed, so nothing is qualified, when no rule may run.
 	registry, _ := NewRegistry(testBuiltins, fixtureManifest(t, "crash"))
@@ -385,7 +398,7 @@ func TestAnalysisIdentityQualifiesEveryPackInput(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	copied := filepath.Join(dir, "same-bytes")
+	copied := filepath.Join(dir, executableName("same-bytes"))
 	if err := os.WriteFile(copied, original, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -437,4 +450,40 @@ func fixtureConfiguration(t *testing.T) *Configuration {
 		t.Fatal(err)
 	}
 	return configure(t, registry, `{"version":1}`)
+}
+
+// On Windows the runner hashes and starts the file Windows starts for the
+// manifest path, the same PATHEXT resolution os/exec applies, and refuses
+// a batch file, which cmd.exe would parse with its own argument rules.
+// Elsewhere the path is the program and nothing is looked up.
+func TestResolveProgramFollowsTheStartedFile(t *testing.T) {
+	lookups := map[string]string{
+		"/p/policy":     "/p/policy.exe",
+		"/p/policy.exe": "/p/policy.exe",
+		"/p/batch":      "/p/batch.BAT",
+		"/p/script.cmd": "/p/script.cmd",
+	}
+	look := func(path string) (string, error) {
+		if resolved, ok := lookups[path]; ok {
+			return resolved, nil
+		}
+		return "", &exec.Error{Name: path, Err: exec.ErrNotFound}
+	}
+	for path, want := range map[string]string{"/p/policy": "/p/policy.exe", "/p/policy.exe": "/p/policy.exe"} {
+		if got, err := resolveProgram("windows", path, look); err != nil || got != want {
+			t.Fatalf("%s: %q %v", path, got, err)
+		}
+	}
+	for _, path := range []string{"/p/batch", "/p/script.cmd"} {
+		if _, err := resolveProgram("windows", path, look); err == nil || !strings.Contains(err.Error(), "batch file") {
+			t.Fatalf("%s: a batch file was admitted: %v", path, err)
+		}
+	}
+	if _, err := resolveProgram("windows", "/p/absent", look); !errors.Is(err, exec.ErrNotFound) {
+		t.Fatalf("absent: %v", err)
+	}
+	unused := func(string) (string, error) { t.Fatal("looked up off Windows"); return "", nil }
+	if got, err := resolveProgram("linux", "/p/policy", unused); err != nil || got != "/p/policy" {
+		t.Fatalf("linux: %q %v", got, err)
+	}
 }

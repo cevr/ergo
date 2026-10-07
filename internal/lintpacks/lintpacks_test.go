@@ -52,6 +52,9 @@ func packs(t *testing.T) string {
 			return
 		}
 		for name, pkg := range map[string]string{"policy-lint": "../../examples/lintpack/cmd/policy-lint", "fixturepack": "../../lint/testdata/fixturepack"} {
+			if runtime.GOOS == "windows" {
+				name += ".exe" // the manifests' extensionless paths resolve to it
+			}
 			if output, err := exec.Command("go", "build", "-o", filepath.Join(built.dir, "bin", name), pkg).CombinedOutput(); err != nil {
 				built.err = errors.New(string(output))
 				return
@@ -431,10 +434,7 @@ func TestSessionPassesSelectedHostVariables(t *testing.T) {
 		}
 		return packs.Reports[0]
 	}
-	extra := 0
-	if runtime.GOOS == "windows" {
-		extra = 1
-	}
+	extra := len(lint.RequiredVariables(runtime.GOOS))
 	t.Setenv("EF_LINT_PROBE", "alpha")
 	t.Setenv("EF_LINT_UNSELECTED", "secret")
 	alpha := run()

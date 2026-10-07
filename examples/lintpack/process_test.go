@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"testing"
 
 	"effra.local/prototype/internal/compiler"
@@ -20,10 +21,16 @@ import (
 // in-process one qualified by the executable it ran.
 func TestPolicyPackProcessMatchesInProcessEvaluation(t *testing.T) {
 	dir := t.TempDir()
-	if output, err := exec.Command("go", "build", "-o", filepath.Join(dir, "policy-lint"), "./cmd/policy-lint").CombinedOutput(); err != nil {
+	// Windows starts only a file with a PATHEXT extension; the manifest's
+	// extensionless path resolves to it.
+	name := "policy-lint"
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	if output, err := exec.Command("go", "build", "-o", filepath.Join(dir, name), "./cmd/policy-lint").CombinedOutput(); err != nil {
 		t.Fatal(string(output))
 	}
-	program, err := os.ReadFile(filepath.Join(dir, "policy-lint"))
+	program, err := os.ReadFile(filepath.Join(dir, name))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,9 +86,10 @@ func TestPolicyPackProcessMatchesInProcessEvaluation(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		// The process ran with an empty environment; in-process
+		// The process ran with an empty selection, so it received only the
+		// platform's required variables; in-process
 		// evaluation is the authoring harness, never reusable.
-		if execution := got.Analysis.Execution; execution == nil || execution.Executable != executable || !execution.Complete || len(execution.Variables) != 0 || want.Analysis.Execution != nil || !want.Analysis.InProcess || want.Analysis.ReuseScope != "none" {
+		if execution := got.Analysis.Execution; execution == nil || execution.Executable != executable || !execution.Complete || len(execution.Variables) != len(lint.RequiredVariables(runtime.GOOS)) || want.Analysis.Execution != nil || !want.Analysis.InProcess || want.Analysis.ReuseScope != "none" {
 			t.Fatalf("%s: execution identity %+v, in-process %+v", run.fixture, got.Analysis, want.Analysis)
 		}
 		qualified := got.Analysis

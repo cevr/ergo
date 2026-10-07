@@ -96,7 +96,9 @@ func (l Limits) withDefaults() Limits {
 type RunOptions struct {
 	// Dir resolves a relative executable path (normally the manifest's
 	// directory) and is the process working directory; empty means the
-	// runner's own. The executable is never looked up on PATH. Both the
+	// runner's own. The executable is never looked up on PATH; on Windows
+	// it resolves to the program file Windows starts for it (a PATHEXT
+	// extension added), and a batch file is refused. Both the
 	// program path and the directory are part of the execution identity.
 	Dir string
 	// Env is the complete process environment; nil means empty. A later
@@ -177,40 +179,69 @@ type frameRead struct {
 	problem *frameProblem
 }
 
-// resolveExecutable is the absolute path of the manifest executable,
-// resolved against dir, which must be absolute; never PATH.
-func resolveExecutable(executable Executable, dir string) string {
+// resolveExecutable is the program file the runner starts for the
+// manifest executable, resolved against dir, which must be absolute; never
+// PATH. See resolveProgram.
+func resolveExecutable(executable Executable, dir string) (string, error) {
 	path := executable.Path
 	if !filepath.IsAbs(path) {
 		path = filepath.Join(dir, path)
 	}
-	return filepath.Clean(path)
+	return resolveProgram(runtime.GOOS, filepath.Clean(path), exec.LookPath)
 }
 
-// admitExecutable resolves the manifest executable against dir and checks,
-// without opening it, that what exists there is a regular file. An absent
-// file is admitted: only running needs it.
-func admitExecutable(executable Executable, dir string) (string, error) {
-	dir, err := filepath.Abs(dir)
+// resolveProgram is the file the operating system starts for the absolute
+// path. On Windows, starting a path without a PATHEXT extension starts the
+// first of path.com, path.exe, ... that exists (os/exec's extension
+// lookup), so the runner resolves that file with lookPath, which applies
+// the same rule to an absolute path without searching PATH; it then hashes
+// and starts exactly that file. A batch file is refused: cmd.exe would run
+// it with its own command-line parser, which breaks the argument contract
+// of a pack process. Elsewhere the path is the program.
+func resolveProgram(goos, path string, lookPath func(string) (string, error)) (string, error) {
+	if goos != "windows" {
+		return path, nil
+	}
+	resolved, err := lookPath(path)
 	if err != nil {
 		return "", err
 	}
-	path := resolveExecutable(executable, dir)
-	info, err := os.Stat(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return path, nil
+	if extension := filepath.Ext(resolved); strings.EqualFold(extension, ".bat") || strings.EqualFold(extension, ".cmd") {
+		return "", fmt.Errorf("pack executable %s is a batch file, which cmd.exe runs with its own argument parser; a pack must be a program", resolved)
+	}
+	return resolved, nil
+}
+
+// admitExecutable resolves the manifest executable against dir and checks,
+// without opening it, that what exists there is a regular program file. An
+// absent file is admitted: only running needs it.
+func admitExecutable(executable Executable, dir string) error {
+	dir, err := filepath.Abs(dir)
+	if err != nil {
+		return err
+	}
+	path, err := resolveExecutable(executable, dir)
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, exec.ErrNotFound) {
+		return nil
 	}
 	if err != nil {
-		return "", fmt.Errorf("pack executable: %w", err)
+		return err
 	}
-	if !info.Mode().IsRegular() {
-		return "", fmt.Errorf("pack executable %s is %w", path, errNotRegular)
+	info, err := os.Stat(path)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return nil
+	case err != nil:
+		return fmt.Errorf("pack executable: %w", err)
+	case !info.Mode().IsRegular():
+		return fmt.Errorf("pack executable %s is %w", path, errNotRegular)
 	}
-	return path, nil
+	return nil
 }
 
 // qualifyExecutable resolves the manifest executable against dir, never
-// PATH, and digests the content of the regular file it names. dir, made
+// PATH, to the program file the runner will start (resolveProgram), and
+// digests the content of that regular file. dir, made
 // absolute (the runner's own directory when empty), is the process's
 // working directory. A file that is not regular is refused before it is
 // opened; one that cannot be read is a spawn failure: the runner would not
@@ -220,7 +251,10 @@ func qualifyExecutable(executable Executable, dir string) (string, ExecutionIden
 	if err != nil {
 		return "", ExecutionIdentity{}, &ExecutionFailure{Code: FailureSpawn, Message: err.Error()}
 	}
-	path := resolveExecutable(executable, dir)
+	path, err := resolveExecutable(executable, dir)
+	if err != nil {
+		return "", ExecutionIdentity{}, &ExecutionFailure{Code: FailureSpawn, Message: err.Error()}
+	}
 	file, err := openRegularFile(path)
 	if errors.Is(err, errNotRegular) {
 		return "", ExecutionIdentity{}, &ExecutionFailure{Code: FailureSpawn, Message: "pack executable " + path + " is not a regular file"}

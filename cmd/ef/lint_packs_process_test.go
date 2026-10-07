@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -21,7 +22,7 @@ import (
 func TestLintPackSelectionCLIProcess(t *testing.T) {
 	binary := buildTestCLI(t)
 	dir := t.TempDir()
-	if output, err := exec.Command("go", "build", "-o", filepath.Join(dir, "packs", "policy-lint"), "../../examples/lintpack/cmd/policy-lint").CombinedOutput(); err != nil {
+	if output, err := exec.Command("go", "build", "-o", filepath.Join(dir, "packs", executableName("policy-lint")), "../../examples/lintpack/cmd/policy-lint").CombinedOutput(); err != nil {
 		t.Fatal(string(output))
 	}
 	manifest, err := lintpack.Pack.Manifest(lint.Executable{Path: "policy-lint"})
@@ -71,7 +72,7 @@ func TestLintPackSelectionCLIProcess(t *testing.T) {
 
 	// The same manifest selected twice is refused before any pack starts:
 	// the program is gone, so starting it could only fail differently.
-	os.Remove(filepath.Join(dir, "packs", "policy-lint"))
+	os.Remove(filepath.Join(dir, "packs", executableName("policy-lint")))
 	invalid := []struct {
 		args []string
 		want string
@@ -108,7 +109,7 @@ func TestLintPackSelectionCLIProcess(t *testing.T) {
 func TestLintFixtureCommandProcess(t *testing.T) {
 	binary := buildTestCLI(t)
 	dir := t.TempDir()
-	if output, err := exec.Command("go", "build", "-o", filepath.Join(dir, "policy-lint"), "../../examples/lintpack/cmd/policy-lint").CombinedOutput(); err != nil {
+	if output, err := exec.Command("go", "build", "-o", filepath.Join(dir, executableName("policy-lint")), "../../examples/lintpack/cmd/policy-lint").CombinedOutput(); err != nil {
 		t.Fatal(string(output))
 	}
 	manifest, _ := lintpack.Pack.Manifest(lint.Executable{Path: "policy-lint"})
@@ -187,13 +188,36 @@ func TestLintFixtureCommandProcess(t *testing.T) {
 	}
 }
 
+// executableName is name as a program file on this platform: Windows
+// starts only files with a PATHEXT extension, and a manifest's
+// extensionless path resolves to one.
+func executableName(name string) string {
+	if runtime.GOOS == "windows" {
+		return name + ".exe"
+	}
+	return name
+}
+
+// canonicalNames compares variable names as the platform does: Windows
+// names without case.
+func canonicalNames(names []string) []string {
+	if runtime.GOOS != "windows" {
+		return names
+	}
+	upper := []string{}
+	for _, name := range names {
+		upper = append(upper, strings.ToUpper(name))
+	}
+	return upper
+}
+
 // ef lint resolves a pack's selected variables from its own process
 // environment: the pack sees exactly them, and an invalid selection is an
 // invalid invocation.
 func TestLintPackEnvironmentCLIProcess(t *testing.T) {
 	binary := buildTestCLI(t)
 	dir := t.TempDir()
-	if output, err := exec.Command("go", "build", "-o", filepath.Join(dir, "fixturepack"), "../../lint/testdata/fixturepack").CombinedOutput(); err != nil {
+	if output, err := exec.Command("go", "build", "-o", filepath.Join(dir, executableName("fixturepack")), "../../lint/testdata/fixturepack").CombinedOutput(); err != nil {
 		t.Fatal(string(output))
 	}
 	manifest := lint.Manifest{
@@ -229,7 +253,7 @@ func TestLintPackEnvironmentCLIProcess(t *testing.T) {
 	}
 	selected := `{"version":1,"packs":[{"manifest":"manifest.json","env":["EF_LINT_PROBE"]}]}`
 	result, stderr, code := lintWith(selected, "EF_LINT_PROBE=alpha", "EF_LINT_UNSELECTED=secret")
-	if code != 0 || len(result.LintDiagnostics) != 1 || !strings.HasSuffix(result.LintDiagnostics[0].Message, "present:alpha") || result.Packs[0].Analysis.Execution == nil || !reflect.DeepEqual(result.Packs[0].Analysis.Execution.Variables, []string{"EF_LINT_PROBE"}) {
+	if code != 0 || len(result.LintDiagnostics) != 1 || !strings.HasSuffix(result.LintDiagnostics[0].Message, "present:alpha") || result.Packs[0].Analysis.Execution == nil || !reflect.DeepEqual(canonicalNames(result.Packs[0].Analysis.Execution.Variables), append([]string{"EF_LINT_PROBE"}, lint.RequiredVariables(runtime.GOOS)...)) {
 		t.Fatalf("exit %d %s %+v", code, stderr, result)
 	}
 	if strings.Contains(fmt.Sprint(result.Packs), "alpha") {
