@@ -403,16 +403,23 @@ type Report struct {
 // Evaluate runs a Go pack in-process over snapshot under configuration,
 // which must have been built from a registry containing the pack's
 // manifest. It is the authoring/test harness for Run: the same admission,
-// request, rule execution and response validation, without a process or
-// framing. Each rule reads its own copy decoded from the snapshot's wire
-// form, exactly as in a pack process.
+// request, rule execution and response validation under the default
+// limits, including the size of the response a pack process would write,
+// without a process or framing. Each rule reads its own copy decoded from
+// the snapshot's wire form, exactly as in a pack process.
 func Evaluate(pack *Pack, configuration *Configuration, snapshot *Snapshot) (Report, error) {
 	work, err := prepare(configuration, pack.Namespace, snapshot)
 	if err != nil {
 		return Report{}, err
 	}
 	if len(work.request.Rules) > 0 {
-		if failure := work.accept(respond(pack, work.request), DefaultLimits()); failure != nil {
+		response := respond(pack, work.request)
+		// The size Serve would frame: the same encoding of the same value.
+		wire, err := json.Marshal(response)
+		if err != nil {
+			return Report{}, fmt.Errorf("encode response: %w", err)
+		}
+		if failure := work.accept(response, len(wire), DefaultLimits()); failure != nil {
 			work.fail(failure)
 		}
 	}

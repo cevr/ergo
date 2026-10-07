@@ -89,6 +89,25 @@ func main() {
 		memory := *pack
 		memory.Rules = []*lint.Rule{&rule}
 		lint.Main(&memory)
+	case "bulky":
+		// Valid findings whose response exceeds the default byte limit;
+		// lint's run_test.go evaluates the same rule in-process.
+		rule := *pack.Rules[0]
+		rule.Check = func(pass *lint.Pass) error {
+			span := pass.Snapshot.FunctionNamed("main").Span
+			text := strings.Repeat("x", 4000)
+			for i := 0; i < 1000; i++ {
+				related := []lint.Related{}
+				for j := 0; j < 4; j++ {
+					related = append(related, lint.Related{Message: text, Span: span})
+				}
+				pass.Report(lint.Finding{Message: text, Span: span, Related: related})
+			}
+			return nil
+		}
+		bulky := *pack
+		bulky.Rules = []*lint.Rule{&rule}
+		lint.Main(&bulky)
 	case "garbage":
 		fmt.Println("debug: starting fixture pack")
 		lint.Main(pack)

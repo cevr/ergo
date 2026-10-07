@@ -223,13 +223,17 @@ func prepare(configuration *Configuration, namespace string, snapshot *Snapshot)
 	return work, nil
 }
 
-// accept validates an untrusted response against the request. A response
-// that is not an answer to exactly this request fails the whole pack; an
-// invalid result of one rule fails that rule only. Findings are never
-// truncated or partially accepted.
-func (e *execution) accept(response Response, limits Limits) *ExecutionFailure {
+// accept validates an untrusted response, whose serialized payload is size
+// bytes, against the request. A response that is not an answer to exactly
+// this request, or exceeds a limit, fails the whole pack; an invalid result
+// of one rule fails that rule only. Findings are never truncated or
+// partially accepted.
+func (e *execution) accept(response Response, size int, limits Limits) *ExecutionFailure {
 	fail := func(code, format string, args ...any) *ExecutionFailure {
 		return &ExecutionFailure{Pack: e.namespace, Code: code, Message: fmt.Sprintf(format, args...)}
+	}
+	if size > limits.MaxResponseBytes {
+		return fail(FailureOversized, "%s", oversizedResponse(size, limits.MaxResponseBytes))
 	}
 	if response.Revision != e.revision {
 		return fail(FailureStale, "response is for snapshot revision %q; the request carried %q", response.Revision, e.revision)

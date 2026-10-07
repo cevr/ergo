@@ -391,3 +391,51 @@ func TestRunRefusesAPartialResponseAtomically(t *testing.T) {
 		t.Fatalf("partial response leaked into the report: %+v %+v", report, report.Failure)
 	}
 }
+
+// The response byte limit is part of shared acceptance: output that the
+// process path refuses at the default limit is refused in-process too, with
+// the same failure and no findings. Every finding is individually valid.
+func TestEvaluateAppliesTheResponseByteLimitLikeRun(t *testing.T) {
+	bulky := &Pack{
+		Namespace: "fixture", Version: "1.0.0", FactVersions: []int{FactSchemaVersion},
+		Rules: []*Rule{{
+			Name: "rename-main", Version: "1", Description: "fixture rule", DefaultSeverity: SeverityWarning,
+			Requires: []Family{FamilyCallables},
+			Options:  []OptionSpec{{Name: "to", Type: OptionString, Default: []byte(`"entry"`)}},
+			// The fixture program's "bulky" mode reports the same findings.
+			Check: func(pass *Pass) error {
+				span := pass.Snapshot.FunctionNamed("main").Span
+				text := strings.Repeat("x", 4000)
+				for i := 0; i < 1000; i++ {
+					related := []Related{}
+					for j := 0; j < 4; j++ {
+						related = append(related, Related{Message: text, Span: span})
+					}
+					pass.Report(Finding{Message: text, Span: span, Related: related})
+				}
+				return nil
+			},
+		}},
+	}
+	registry, err := NewRegistry(testBuiltins, fixtureManifest(t, "bulky"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	configuration := configure(t, registry, `{"version":1}`)
+	evaluated, err := Evaluate(bulky, configuration, testSnapshot())
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err := Run(context.Background(), configuration, "fixture", testSnapshot(), RunOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, report := range map[string]Report{"Evaluate": evaluated, "Run": run} {
+		if report.Complete || report.Failure == nil || report.Failure.Code != FailureOversized || len(report.Findings) != 0 {
+			t.Fatalf("%s accepted an oversized response: complete=%v failure=%+v findings=%d", name, report.Complete, report.Failure, len(report.Findings))
+		}
+	}
+	if evaluated.Failure.Message != run.Failure.Message || !reflect.DeepEqual(evaluated.Rules, run.Rules) {
+		t.Fatalf("in-process and process refusals differ:\n%+v %+v\n%+v %+v", evaluated.Failure, evaluated.Rules, run.Failure, run.Rules)
+	}
+}

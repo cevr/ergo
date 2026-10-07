@@ -123,9 +123,9 @@ func Run(ctx context.Context, configuration *Configuration, namespace string, sn
 	}
 	manifest, _ := configuration.registry.Pack(namespace)
 	limits := options.Limits.withDefaults()
-	response, failure := runProcess(ctx, manifest.Executable, options, limits, payload)
+	response, size, failure := runProcess(ctx, manifest.Executable, options, limits, payload)
 	if failure == nil {
-		failure = work.accept(response, limits)
+		failure = work.accept(response, size, limits)
 	}
 	if failure != nil {
 		failure.Pack = namespace
@@ -141,10 +141,11 @@ type frameRead struct {
 
 // runProcess starts the pack in its own process group, writes the request
 // frame, reads one bounded response frame and always kills the group and
-// reaps the pack before returning.
-func runProcess(ctx context.Context, executable Executable, options RunOptions, limits Limits, payload []byte) (Response, *ExecutionFailure) {
+// reaps the pack before returning. It returns the decoded response with its
+// payload size.
+func runProcess(ctx context.Context, executable Executable, options RunOptions, limits Limits, payload []byte) (Response, int, *ExecutionFailure) {
 	if err := ctx.Err(); err != nil {
-		return Response{}, &ExecutionFailure{Code: FailureCancelled, Message: "analysis was cancelled: " + err.Error()}
+		return Response{}, 0, &ExecutionFailure{Code: FailureCancelled, Message: "analysis was cancelled: " + err.Error()}
 	}
 	path := executable.Path
 	if !filepath.IsAbs(path) {
@@ -152,24 +153,24 @@ func runProcess(ctx context.Context, executable Executable, options RunOptions, 
 	}
 	path, err := filepath.Abs(path)
 	if err != nil {
-		return Response{}, &ExecutionFailure{Code: FailureSpawn, Message: err.Error()}
+		return Response{}, 0, &ExecutionFailure{Code: FailureSpawn, Message: err.Error()}
 	}
 	stdinR, stdinW, err := os.Pipe()
 	if err != nil {
-		return Response{}, &ExecutionFailure{Code: FailureSpawn, Message: err.Error()}
+		return Response{}, 0, &ExecutionFailure{Code: FailureSpawn, Message: err.Error()}
 	}
 	stdoutR, stdoutW, err := os.Pipe()
 	if err != nil {
 		stdinR.Close()
 		stdinW.Close()
-		return Response{}, &ExecutionFailure{Code: FailureSpawn, Message: err.Error()}
+		return Response{}, 0, &ExecutionFailure{Code: FailureSpawn, Message: err.Error()}
 	}
 	stderrR, stderrW, err := os.Pipe()
 	if err != nil {
 		for _, file := range []*os.File{stdinR, stdinW, stdoutR, stdoutW} {
 			file.Close()
 		}
-		return Response{}, &ExecutionFailure{Code: FailureSpawn, Message: err.Error()}
+		return Response{}, 0, &ExecutionFailure{Code: FailureSpawn, Message: err.Error()}
 	}
 	defer func() {
 		for _, file := range []*os.File{stdinW, stdoutR, stderrR} {
@@ -197,7 +198,7 @@ func runProcess(ctx context.Context, executable Executable, options RunOptions, 
 	stdoutW.Close()
 	stderrW.Close()
 	if err != nil {
-		return Response{}, &ExecutionFailure{Code: FailureSpawn, Message: err.Error()}
+		return Response{}, 0, &ExecutionFailure{Code: FailureSpawn, Message: err.Error()}
 	}
 	pid := cmd.Process.Pid
 	waited := make(chan error, 1)
@@ -294,9 +295,9 @@ func runProcess(ctx context.Context, executable Executable, options RunOptions, 
 		if failure.Exit == "" && failure.Code != FailureSpawn {
 			failure.Exit = cmd.ProcessState.String()
 		}
-		return Response{}, failure
+		return Response{}, 0, failure
 	}
-	return response, nil
+	return response, len(output.payload), nil
 }
 
 // readResponse reads one bounded response frame and requires the stream to
@@ -311,10 +312,17 @@ func readResponse(stdout io.Reader, maxBytes int) frameRead {
 	case version != ProtocolVersion:
 		return frameRead{problem: &frameProblem{code: FailureProtocol, message: fmt.Sprintf("pack speaks protocol version %d; the runner speaks %d", version, ProtocolVersion), content: true}}
 	case length > maxBytes:
-		return frameRead{problem: &frameProblem{code: FailureOversized, message: fmt.Sprintf("response of %d bytes exceeds the %d-byte limit", length, maxBytes), content: true}}
+		return frameRead{problem: &frameProblem{code: FailureOversized, message: oversizedResponse(length, maxBytes), content: true}}
 	}
 	payload, problem := readFramePayload(reader, length)
 	return frameRead{payload: payload, problem: problem}
+}
+
+// oversizedResponse is the one refusal message of the response byte limit,
+// whether a frame header (before its payload is read) or an in-process
+// response reveals the size.
+func oversizedResponse(size, limit int) string {
+	return fmt.Sprintf("response of %d bytes exceeds the %d-byte limit", size, limit)
 }
 
 // headBuffer keeps the first limit bytes written and counts the rest.
