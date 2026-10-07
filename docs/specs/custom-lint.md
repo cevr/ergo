@@ -76,7 +76,7 @@ A report from a pack process carries an execution identity: the absolute program
 Over checked source only, the selected packs run in parallel over one shared fact snapshot. That snapshot carries the families every enabled pack rule requires, and the document URI. Reports come back in namespace order, whatever the selection or completion order. `Result.LintWith` and `DiagnosticReportWith` merge them with built-in advice:
 - A pack finding becomes a lint diagnostic whose code and rule are the qualified `namespace/rule`. It keeps its related locations and suggestions, and the LSP projection carries the related locations as `relatedInformation`.
 - A failed pack, or a pack rule that failed, becomes one `EFL000` `lint-runner` error naming the pack and its manifest identity. Built-in findings and other packs' findings remain.
-- A skipped pack rule leaves the result passing but incomplete.
+- A skipped pack rule is a lint-runner error too, with its reason (`facts-unavailable` or `target-unsupported`): incomplete pack execution fails policy (exit 1), and MCP and LSP report it with `complete: false`. An enabled rule that did not run has not passed; a rule that cannot apply to a run is turned off explicitly.
 - Lint results carry `complete` and a per-pack `packs` status (analysis identity, failure, rule statuses). Diagnostic reports carry `lintComplete`.
 - An `EFL000` without a source location has `locationAvailable: false` and an LSP range of 0:0–0:0, so the LSP publishes it rather than dropping the document's diagnostics.
 - Lint findings order by byte offset. On equal offsets, built-in advice comes first and then packs in namespace order. The diagnostic report keeps its total order.

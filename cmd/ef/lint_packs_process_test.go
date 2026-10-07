@@ -277,4 +277,13 @@ func TestLintPackEnvironmentCLIProcess(t *testing.T) {
 	if _, stderr, code := lintWith(`{"version":1,"packs":[{"manifest":"manifest.json","env":["NOT-A-NAME"]}]}`); code != 2 || !strings.Contains(stderr, "invalid-environment") {
 		t.Fatalf("invalid selection: exit %d %s", code, stderr)
 	}
+	// A rule skipped for an unsupported target has not passed: lint
+	// reports a lint-runner error and fails policy (exit 1).
+	manifest.Rules[0].Targets = []string{"js"}
+	data, _ = json.Marshal(manifest)
+	os.WriteFile(filepath.Join(dir, "manifest-js.json"), data, 0o644)
+	result, stderr, code = lintWith(`{"version":1,"packs":[{"manifest":"manifest-js.json"}]}`)
+	if code != 1 || result.Complete || len(result.LintDiagnostics) != 1 || result.LintDiagnostics[0].Code != "EFL000" || !strings.Contains(result.LintDiagnostics[0].Message, "was skipped: target-unsupported: go") {
+		t.Fatalf("skipped rule: exit %d %s %+v", code, stderr, result)
+	}
 }

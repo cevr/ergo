@@ -280,9 +280,10 @@ func (r *Result) Lint(strict bool) LintResult {
 }
 
 // LintWith merges built-in advice under the configuration with the reports
-// of the selected rule packs. A pack failure, or a pack rule that failed,
-// is a reserved lint-runner error naming the pack, so incomplete analysis
-// fails lint policy; built-in findings are kept. Findings are ordered by
+// of the selected rule packs. A pack failure, or a pack rule that failed or
+// was skipped, is a reserved lint-runner error naming the pack: incomplete
+// pack execution fails lint policy, since an enabled rule that did not run
+// has not passed. Built-in findings are kept. Findings are ordered by
 // source offset, with built-in rules first and packs in namespace order on
 // equal offsets, never by pack completion order.
 func (r *Result) LintWith(strict bool, packs LintPacks) LintResult {
@@ -320,8 +321,11 @@ func (r *Result) LintWith(strict bool, packs LintPacks) LintResult {
 			continue
 		}
 		for _, status := range report.Rules {
-			if status.Status == lintsdk.StatusFailed {
+			switch status.Status {
+			case lintsdk.StatusFailed:
 				runnerError(&packDiagnostics, fmt.Sprintf("rule %s of pack %s (%s) failed: %s", status.Rule, pack.Pack, pack.Identity, status.Reason))
+			case lintsdk.StatusSkipped:
+				runnerError(&packDiagnostics, fmt.Sprintf("rule %s of pack %s (%s) was skipped: %s", status.Rule, pack.Pack, pack.Identity, status.Reason))
 			}
 		}
 		for _, finding := range report.Findings {

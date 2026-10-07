@@ -78,6 +78,11 @@ func packs(t *testing.T) string {
 				}},
 			}
 		}
+		// A serving fixture whose rule supports only the js target.
+		jsOnly := manifests["fixture-serve"]
+		jsOnly.Rules = []lint.ManifestRule{jsOnly.Rules[0]}
+		jsOnly.Rules[0].Targets = []string{"js"}
+		manifests["fixture-js"] = jsOnly
 		for name, manifest := range manifests {
 			data, _ := json.Marshal(manifest)
 			if built.err = os.MkdirAll(filepath.Join(built.dir, name), 0o755); built.err != nil {
@@ -213,6 +218,57 @@ func TestSessionReportsAPackFailureAsALintRunnerError(t *testing.T) {
 	}
 	if !found || report.LintComplete || report.PolicyPassed {
 		t.Fatalf("%+v", report)
+	}
+}
+
+// An enabled pack rule that was skipped has not passed: lint reports a
+// lint-runner error with the skip reason and fails, MCP reports the
+// analysis incomplete, and the LSP publishes the error at the document
+// start.
+func TestSessionFailsPolicyForASkippedPackRule(t *testing.T) {
+	dir := packs(t)
+	session := load(t, lintpacks.Selection{Manifests: []string{filepath.Join(dir, "fixture-js", "manifest.json")}})
+	result, snapshot := compile(t)
+	if err := result.Qualify(producer.Current()); err != nil {
+		t.Fatal(err)
+	}
+	merged := result.LintWith(false, session.Run(context.Background(), result, snapshot))
+	if merged.Complete || merged.LintPassed || merged.Packs[0].Rules[0].Status != lint.StatusSkipped || merged.Packs[0].Analysis.Execution != nil {
+		t.Fatalf("%+v", merged)
+	}
+	runner := merged.LintDiagnostics[0]
+	if runner.Code != "EFL000" || !strings.Contains(runner.Message, "rule fixture/rename-main of pack fixture") || !strings.HasSuffix(runner.Message, "was skipped: target-unsupported: go") {
+		t.Fatalf("runner error: %+v", merged.LintDiagnostics)
+	}
+
+	root, _ := filepath.Abs("../../examples/lintpack/testdata")
+	messages := []string{
+		`{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"` + mcp.ProtocolVersion + `","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}`,
+		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
+		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"project.lint","arguments":{"file":"provider_boundary.ef"}}}`,
+	}
+	var output bytes.Buffer
+	if err := mcp.Serve(root, session, strings.NewReader(strings.Join(messages, "\n")+"\n"), &output); err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(output.String()), "\n")
+	var reply struct {
+		Result struct {
+			StructuredContent struct {
+				Lint compiler.LintResult `json:"lint"`
+			} `json:"structuredContent"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal([]byte(lines[len(lines)-1]), &reply); err != nil {
+		t.Fatal(output.String())
+	}
+	if lint := reply.Result.StructuredContent.Lint; lint.Complete || lint.LintPassed || len(lint.LintDiagnostics) == 0 || lint.LintDiagnostics[0].Code != "EFL000" {
+		t.Fatalf("MCP lint: %s", output.String())
+	}
+
+	published := publish(t, session, snapshot)
+	if len(published) == 0 || published[0].Code != "EFL000" || published[0].Range != (compiler.DiagnosticRange{}) || !strings.Contains(published[0].Message, "was skipped") {
+		t.Fatalf("published %+v", published)
 	}
 }
 

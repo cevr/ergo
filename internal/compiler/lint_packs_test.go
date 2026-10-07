@@ -65,8 +65,9 @@ func TestLintWithAppliesConfiguredBuiltinSeverity(t *testing.T) {
 	}
 }
 
-// Pack statuses decide completeness and policy: a skipped rule leaves lint
-// incomplete but passing, and a failed rule is a lint-runner error.
+// Pack statuses decide completeness and policy: a skipped or failed rule
+// is a lint-runner error, so incomplete pack execution fails lint even
+// when nothing else would.
 func TestLintWithMergesPackStatuses(t *testing.T) {
 	result := CompileAt("effect fn main() -> void { void }", "go", ".")
 	report := func(statuses ...lintsdk.RuleStatus) LintPacks {
@@ -76,9 +77,16 @@ func TestLintWithMergesPackStatuses(t *testing.T) {
 		}
 		return LintPacks{Reports: []LintPackReport{{Pack: "acme", Identity: "sha256:m", Report: lintsdk.Report{Complete: complete, Rules: statuses}}}}
 	}
-	skipped := result.LintWith(true, report(lintsdk.RuleStatus{Rule: "acme/a", Status: lintsdk.StatusSkipped, Reason: "unsupported-target"}))
-	if skipped.Complete || !skipped.LintPassed || len(skipped.LintDiagnostics) != 0 || skipped.Packs[0].Rules[0].Reason != "unsupported-target" {
-		t.Fatalf("skipped: %+v", skipped)
+	for _, reason := range []string{"target-unsupported: js", "facts-unavailable: bindings (fact-budget-exhausted)"} {
+		skipped := result.LintWith(false, report(lintsdk.RuleStatus{Rule: "acme/a", Status: lintsdk.StatusSkipped, Reason: reason}))
+		if skipped.Complete || skipped.LintPassed || skipped.Errors != 1 || len(skipped.LintDiagnostics) != 1 || skipped.LintDiagnostics[0].Code != lintRunnerCode || skipped.LintDiagnostics[0].Message != "rule acme/a of pack acme (sha256:m) was skipped: "+reason || skipped.Packs[0].Rules[0].Reason != reason {
+			t.Fatalf("skipped: %+v", skipped)
+		}
+	}
+	// Control: a pack whose rules all completed or are off passes.
+	off := result.LintWith(false, report(lintsdk.RuleStatus{Rule: "acme/a", Status: lintsdk.StatusOff}, lintsdk.RuleStatus{Rule: "acme/b", Status: lintsdk.StatusCompleted}))
+	if !off.Complete || !off.LintPassed || len(off.LintDiagnostics) != 0 {
+		t.Fatalf("complete: %+v", off)
 	}
 	failed := result.LintWith(false, report(lintsdk.RuleStatus{Rule: "acme/a", Status: lintsdk.StatusFailed, Reason: "boom"}))
 	if failed.Complete || failed.LintPassed || failed.Errors != 1 || failed.LintDiagnostics[0].Code != lintRunnerCode || failed.LintDiagnostics[0].Message != "rule acme/a of pack acme (sha256:m) failed: boom" {
