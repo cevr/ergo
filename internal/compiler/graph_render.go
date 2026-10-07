@@ -176,7 +176,9 @@ func (layout *graphRenderLayout) mermaid() string {
 			fmt.Fprintf(&b, "%s%s[\"%s\"]\n", indent, id, label)
 			return
 		}
-		fmt.Fprintf(&b, "%ssubgraph %s[\"%s\"]\n", indent, id, label)
+		// The group gets its own ID so the root stays a node inside it, as
+		// in DOT: the root's own relations attach to the root, not the box.
+		fmt.Fprintf(&b, "%ssubgraph g%s[\"%s\"]\n%s  %s[\"%s\"]\n", indent, strings.TrimPrefix(id, "n"), label, indent, id, label)
 		for _, child := range children {
 			emit(child, indent+"  ")
 		}

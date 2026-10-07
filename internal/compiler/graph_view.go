@@ -103,10 +103,13 @@ type GraphEdgeFacts struct {
 
 // GraphCollapsedFacts records the members a collapse hid. Hidden members are
 // presentation omissions: their IDs remain canonical, no summary edge stands
-// in for them, and a published edge always joins two published facts.
+// in for them, and a published edge always joins two published facts. A
+// hidden member on the depth frontier is listed in HiddenFrontier, and its
+// root then stands on the frontier for it.
 type GraphCollapsedFacts struct {
-	HiddenMembers []string `json:"hiddenMembers"`
-	HiddenEdges   int      `json:"hiddenEdges"`
+	HiddenMembers  []string `json:"hiddenMembers"`
+	HiddenEdges    int      `json:"hiddenEdges"`
+	HiddenFrontier []string `json:"hiddenFrontier,omitempty"`
 }
 
 type GraphViewFacts struct {
@@ -806,6 +809,8 @@ type graphSelection struct {
 	parents  map[string]string
 	hidden   map[string][]string
 	hiddenN  map[string]int
+	// hiddenFrontier lists, per collapse root, the hidden frontier members.
+	hiddenFrontier map[string][]string
 }
 
 // selectGraph applies focus, depth, direction and relation selection to the
@@ -823,7 +828,7 @@ func (f *graphFacts) selectGraph(request GraphRequest, limits GraphViewLimits) (
 			return nil, graphRefusal(GraphRefusalInvalidView, "fact edge %s has an unpublished endpoint", fact.edge.ID)
 		}
 	}
-	selection := &graphSelection{nodes: map[string]bool{}, closure: map[string]bool{}, parents: map[string]string{}, hidden: map[string][]string{}, hiddenN: map[string]int{}}
+	selection := &graphSelection{nodes: map[string]bool{}, closure: map[string]bool{}, parents: map[string]string{}, hidden: map[string][]string{}, hiddenN: map[string]int{}, hiddenFrontier: map[string][]string{}}
 	if request.Focus == "" {
 		for id := range f.nodes {
 			selection.nodes[id] = true
@@ -919,7 +924,9 @@ func (f *graphFacts) closeReferences(selection *graphSelection) {
 // collapse hides the interior members of each containment group. A member
 // with any selected relation outside its group stays published as a child of
 // the group root, so every published edge is an original fact edge and no
-// path through the group is fabricated.
+// path through the group is fabricated. Collapse never erases a depth cut: a
+// root whose hidden members include frontier nodes joins the frontier and
+// lists those members.
 func (f *graphFacts) collapse(request GraphRequest, selection *graphSelection) error {
 	if len(request.Collapse) == 0 {
 		return nil
@@ -987,6 +994,10 @@ func (f *graphFacts) collapse(request GraphRequest, selection *graphSelection) e
 	if request.Focus != "" && group[request.Focus] != "" {
 		boundary[request.Focus] = true
 	}
+	cut := map[string]bool{}
+	for _, id := range selection.frontier {
+		cut[id] = true
+	}
 	for member, root := range group {
 		if boundary[member] {
 			selection.parents[member] = root
@@ -994,6 +1005,9 @@ func (f *graphFacts) collapse(request GraphRequest, selection *graphSelection) e
 		}
 		delete(selection.nodes, member)
 		selection.hidden[root] = append(selection.hidden[root], member)
+		if cut[member] {
+			selection.hiddenFrontier[root] = append(selection.hiddenFrontier[root], member)
+		}
 	}
 	kept := selection.edges[:0]
 	for _, index := range selection.edges {
@@ -1009,12 +1023,19 @@ func (f *graphFacts) collapse(request GraphRequest, selection *graphSelection) e
 		selection.hiddenN[root]++
 	}
 	selection.edges = kept
-	frontier := selection.frontier[:0]
+	frontier := []string{}
 	for _, id := range selection.frontier {
 		if selection.nodes[id] {
 			frontier = append(frontier, id)
 		}
 	}
+	for root, members := range selection.hiddenFrontier {
+		slices.Sort(members)
+		if !cut[root] {
+			frontier = append(frontier, root)
+		}
+	}
+	slices.Sort(frontier)
 	selection.frontier = frontier
 	for root := range selection.hidden {
 		slices.Sort(selection.hidden[root])
@@ -1069,7 +1090,7 @@ func (r *Result) GraphView(request GraphRequest) (*GraphView, error) {
 		node := fact.node
 		node.ParentID = selection.parents[id]
 		if hidden := selection.hidden[id]; len(hidden) > 0 {
-			node.Data.Effra.Collapsed = &GraphCollapsedFacts{HiddenMembers: hidden, HiddenEdges: selection.hiddenN[id]}
+			node.Data.Effra.Collapsed = &GraphCollapsedFacts{HiddenMembers: hidden, HiddenEdges: selection.hiddenN[id], HiddenFrontier: selection.hiddenFrontier[id]}
 		}
 		node.Data.Effra.Frontier = slices.Contains(selection.frontier, id)
 		node.Data.Effra.Closure = selection.closure[id]
@@ -1261,6 +1282,11 @@ func ValidateGraphView(view *GraphView) error {
 			for _, member := range collapsed.HiddenMembers {
 				if nodes[member] != nil {
 					return fmt.Errorf("hidden member %s of %s is also published", member, node.ID)
+				}
+			}
+			for _, member := range collapsed.HiddenFrontier {
+				if !slices.Contains(collapsed.HiddenMembers, member) || !node.Data.Effra.Frontier {
+					return fmt.Errorf("hidden frontier member %s of %s is not a hidden member of a frontier root", member, node.ID)
 				}
 			}
 		}

@@ -6,6 +6,7 @@ import (
 	"math/rand"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -95,9 +96,10 @@ func TestRenderGraphViewMermaidEscapesHostileText(t *testing.T) {
 		}
 	}
 	lines := strings.Split(strings.TrimSuffix(text, "\n"), "\n")
-	// header + view comment + 4 node comments + 3 node lines + subgraph/end
-	// pair + 3 x (edge comment + edge) lines; no label added a line.
-	if len(lines) != 1+1+4+3+2+6 {
+	// header + view comment + 4 node comments + 4 node lines (the group root
+	// included) + subgraph/end pair + 3 x (edge comment + edge) lines; no
+	// label added a line.
+	if len(lines) != 1+1+4+4+2+6 {
 		t.Fatalf("label text changed the line structure (%d lines):\n%s", len(lines), text)
 	}
 	for _, line := range lines {
@@ -110,7 +112,7 @@ func TestRenderGraphViewMermaidEscapesHostileText(t *testing.T) {
 			t.Fatalf("quoted mermaid label kept syntax: %q", label)
 		}
 	}
-	for _, want := range []string{"naïve 日本", "#34;hi#34;", "#92;N", "#10;", "#128578;", "#8238;", "subgraph n2[", "  end"} {
+	for _, want := range []string{"naïve 日本", "#34;hi#34;", "#92;N", "#10;", "#128578;", "#8238;", "subgraph g2[", "    n2[\"function: group\"]", "  end"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("mermaid output lacks %q:\n%s", want, text)
 		}
@@ -246,7 +248,8 @@ func TestRenderGraphViewExactRenderLimit(t *testing.T) {
 // graphRenderingFixtures pin rendered bytes for the shapes renderers must
 // keep: a recipe alias beside two materializations, a layer diamond with a
 // hidden shared binding and an outer replacement, an open construction input,
-// native test roots and stored callbacks. Renderer changes are deliberate:
+// native test roots, stored callbacks, and a collapsed root that keeps its
+// own relations beside a boundary member and hidden interior members. Renderer changes are deliberate:
 // regenerate these files only together with GraphRendererVersion review.
 var graphRenderingFixtures = []struct {
 	name, file, source, target string
@@ -257,6 +260,70 @@ var graphRenderingFixtures = []struct {
 	{name: "open-input-layers.mmd", source: openLayerSource, fields: map[string]any{"kind": "layers", "format": "mermaid"}},
 	{name: "testing-application-test.mmd", file: "../../examples/testing.ef", fields: map[string]any{"kind": "application", "mode": "test", "format": "mermaid"}},
 	{name: "stored-callback-application.dot", source: applicationStoredCallbackSource, fields: map[string]any{"kind": "application", "format": "dot"}},
+	{name: "collapsed-root-dependency.mmd", source: collapsedRootSource, fields: map[string]any{"format": "mermaid", "focus": "function:helper", "depth": 2, "collapse": []any{"function:helper"}}},
+	{name: "collapsed-root-dependency.dot", source: collapsedRootSource, fields: map[string]any{"format": "dot", "focus": "function:helper", "depth": 2, "collapse": []any{"function:helper"}}},
+}
+
+// collapsedRootSource has a collapse root with incoming and outgoing
+// relations of its own and a member that calls out of the group.
+const collapsedRootSource = `service Users { effect fn get() -> string }
+impl Live for Users { effect fn get() -> string { "u" } }
+effect fn helper() -> string uses { Users } { run Users.get() }
+effect fn main() -> string uses { Users } { run helper() }
+`
+
+// A collapsed root is a node inside its group in both formats: its own
+// relations attach to the root, and the group box has a separate ID.
+func TestRenderGraphViewKeepsTheCollapsedRootANode(t *testing.T) {
+	r := checkedGraphSource(t, collapsedRootSource, "go")
+	view := graphView(t, r, map[string]any{"collapse": []any{"function:helper"}})
+	layout := newGraphRenderLayout(view)
+	root := layout.ids["function:helper"]
+	box := "g" + strings.TrimPrefix(root, "n")
+	if len(layout.children["function:helper"]) == 0 {
+		t.Fatal("fixture has no visible boundary member under the root")
+	}
+	rootEdges := 0
+	for _, edge := range view.Edges {
+		if edge.SourceID == "function:helper" || edge.TargetID == "function:helper" {
+			rootEdges++
+		}
+	}
+	if rootEdges == 0 {
+		t.Fatal("fixture root has no relation of its own")
+	}
+	group := map[GraphFormat]string{GraphFormatMermaid: "subgraph " + box + "[", GraphFormatDOT: "subgraph cluster_" + root + " {"}
+	node := map[GraphFormat]string{GraphFormatMermaid: root + "[", GraphFormatDOT: root + " [label="}
+	edge := map[GraphFormat]string{GraphFormatMermaid: " -->|", GraphFormatDOT: " -> "}
+	for _, format := range []GraphFormat{GraphFormatMermaid, GraphFormatDOT} {
+		rendering, err := RenderGraphView(view, format)
+		if err != nil {
+			t.Fatal(err)
+		}
+		lines := strings.Split(rendering.Text, "\n")
+		start := slices.IndexFunc(lines, func(line string) bool {
+			return strings.TrimSpace(line) == strings.TrimSpace(group[format]) || strings.HasPrefix(strings.TrimSpace(line), group[format])
+		})
+		if start < 0 || !slices.ContainsFunc(lines[start+1:min(start+3, len(lines))], func(line string) bool { return strings.HasPrefix(strings.TrimSpace(line), node[format]) }) {
+			t.Fatalf("%s does not emit the collapsed root as a node inside its group:\n%s", format, rendering.Text)
+		}
+		attached := 0
+		for _, line := range lines {
+			if !strings.Contains(line, edge[format]) {
+				continue
+			}
+			fields := strings.Fields(line)
+			if fields[0] == box || fields[len(fields)-1] == box {
+				t.Fatalf("%s attaches a relation to the group box: %q", format, line)
+			}
+			if fields[0] == root || fields[2] == root || fields[len(fields)-1] == root {
+				attached++
+			}
+		}
+		if attached != rootEdges {
+			t.Fatalf("%s attaches %d of the root's %d relations to the root node:\n%s", format, attached, rootEdges, rendering.Text)
+		}
+	}
 }
 
 func TestGraphRenderingGoldens(t *testing.T) {

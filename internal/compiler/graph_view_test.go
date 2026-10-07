@@ -570,6 +570,9 @@ func TestValidateGraphViewRejectsBrokenClosure(t *testing.T) {
 		"hidden published": func(v *GraphView) {
 			v.Nodes[0].Data.Effra.Collapsed = &GraphCollapsedFacts{HiddenMembers: []string{v.Nodes[1].ID}}
 		},
+		"stray hidden frontier": func(v *GraphView) {
+			v.Nodes[0].Data.Effra.Collapsed = &GraphCollapsedFacts{HiddenMembers: []string{"missing"}, HiddenFrontier: []string{"other"}}
+		},
 		"untyped node":      func(v *GraphView) { v.Nodes[0].Type = "vertex" },
 		"wrong view header": func(v *GraphView) { v.Data.Effra.GraphViewVersion = 2 },
 	} {
@@ -710,5 +713,41 @@ func TestGraphViewFocusedViewsValidateOnEveryExample(t *testing.T) {
 	}
 	if focused == 0 {
 		t.Fatal("no focused view was checked")
+	}
+}
+
+// Collapse never erases a depth cut: a root whose hidden members were on
+// the frontier stands on the frontier for them and lists them.
+func TestGraphViewCollapseKeepsTheDepthFrontier(t *testing.T) {
+	r := checkedGraphExample(t, "workflow", "go")
+	fields := map[string]any{"focus": "function:main", "depth": 1, "direction": "outgoing"}
+	plain := graphView(t, r, fields)
+	if len(plain.Data.Effra.Completeness.Frontier) == 0 {
+		t.Fatal("fixture has no depth frontier")
+	}
+	fields["collapse"] = []any{"function:main"}
+	collapsed := graphView(t, r, fields)
+	root := viewNode(collapsed, "function:main")
+	if root == nil || root.Data.Effra.Collapsed == nil || len(root.Data.Effra.Collapsed.HiddenMembers) == 0 {
+		t.Fatal("collapse hid no frontier member")
+	}
+	frontier := collapsed.Data.Effra.Completeness.Frontier
+	for _, id := range plain.Data.Effra.Completeness.Frontier {
+		switch {
+		case viewNode(collapsed, id) != nil:
+			if !slices.Contains(frontier, id) {
+				t.Fatalf("visible frontier member %s left the frontier", id)
+			}
+		case !slices.Contains(root.Data.Effra.Collapsed.HiddenFrontier, id) || !slices.Contains(root.Data.Effra.Collapsed.HiddenMembers, id):
+			t.Fatalf("hidden frontier member %s is not listed on its root", id)
+		}
+	}
+	if !slices.Contains(frontier, root.ID) || !root.Data.Effra.Frontier {
+		t.Fatalf("collapse root does not stand on the frontier for its hidden members: %v", frontier)
+	}
+	for _, id := range frontier {
+		if node := viewNode(collapsed, id); node == nil || !node.Data.Effra.Frontier {
+			t.Fatalf("frontier node %s is not a published frontier node", id)
+		}
 	}
 }
