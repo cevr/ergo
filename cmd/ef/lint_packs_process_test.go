@@ -99,3 +99,88 @@ func TestLintPackSelectionCLIProcess(t *testing.T) {
 		t.Fatalf("missing program: exit %d %s", code, stdout)
 	}
 }
+
+// ef lint test runs real .ef fixtures through the production pack path and
+// compares them with their expectations; --update writes expectations and
+// never touches a fixture. Built-in advice is outside an expectation.
+func TestLintFixtureCommandProcess(t *testing.T) {
+	binary := buildTestCLI(t)
+	dir := t.TempDir()
+	if output, err := exec.Command("go", "build", "-o", filepath.Join(dir, "policy-lint"), "../../examples/lintpack/cmd/policy-lint").CombinedOutput(); err != nil {
+		t.Fatal(string(output))
+	}
+	manifest, _ := lintpack.Pack.Manifest(lint.Executable{Path: "policy-lint"})
+	data, _ := json.Marshal(manifest)
+	os.WriteFile(filepath.Join(dir, "policy.json"), data, 0o644)
+	config := filepath.Join(dir, "lint.json")
+	os.WriteFile(config, []byte(`{"version":1,"packs":[{"manifest":"policy.json"}],"rules":{"policy/forbidden-failure":"off","policy/provider-boundary":{"options":{"provider":"LiveMail","allow":["main"]}}}}`), 0o644)
+	fixtures := filepath.Join(dir, "fixtures")
+	os.MkdirAll(fixtures, 0o755)
+	boundary, _ := os.ReadFile("../../examples/lintpack/testdata/provider_boundary.ef")
+	os.WriteFile(filepath.Join(fixtures, "boundary.ef"), boundary, 0o644)
+	// A negative control: no provision of LiveMail, but built-in advice.
+	clean := "service Mail {\n    effect fn send(to: string) -> void\n}\n\nimpl LiveMail for Mail {\n    effect fn send(to: string) -> void {\n        void\n    }\n}\n\neffect fn task() -> string { \"ok\" }\neffect fn main() -> void { let forgotten = task(); void }\n"
+	os.WriteFile(filepath.Join(fixtures, "clean.ef"), []byte(clean), 0o644)
+
+	stdout, stderr, code := runTestCLI(t, binary, "lint", "test", fixtures, "--update", "--lint-config", config)
+	if code != 0 || strings.Count(string(stdout), "updated ") != 2 {
+		t.Fatalf("update: exit %d %s %s", code, stdout, stderr)
+	}
+	var expectation struct {
+		Complete bool                      `json:"complete"`
+		Rules    []lint.RuleStatus         `json:"rules"`
+		Findings []compiler.LintDiagnostic `json:"findings"`
+	}
+	data, _ = os.ReadFile(filepath.Join(fixtures, "boundary.lint.json"))
+	if json.Unmarshal(data, &expectation); !expectation.Complete || len(expectation.Findings) != 2 || expectation.Findings[0].Rule != "policy/provider-boundary" || len(expectation.Rules) != 2 || expectation.Rules[1].Findings != 2 {
+		t.Fatalf("boundary expectation %s", data)
+	}
+	data, _ = os.ReadFile(filepath.Join(fixtures, "clean.lint.json"))
+	if json.Unmarshal(data, &expectation); len(expectation.Findings) != 0 || expectation.Rules[1].Status != lint.StatusCompleted {
+		t.Fatalf("clean expectation %s", data)
+	}
+	if lintOut, _, _ := runTestCLI(t, binary, "lint", filepath.Join(fixtures, "clean.ef")); !strings.Contains(string(lintOut), "unused-recipe") {
+		t.Fatalf("control: the clean fixture has no built-in advice: %s", lintOut)
+	}
+	if after, _ := os.ReadFile(filepath.Join(fixtures, "clean.ef")); string(after) != clean {
+		t.Fatal("ef lint test modified a fixture")
+	}
+
+	stdout, _, code = runTestCLI(t, binary, "lint", "test", fixtures, "--lint-config", config)
+	if code != 0 || strings.Count(string(stdout), "ok   ") != 2 {
+		t.Fatalf("check: exit %d %s", code, stdout)
+	}
+	// An expectation that differs by one severity fails, showing both.
+	expected := filepath.Join(fixtures, "boundary.lint.json")
+	data, _ = os.ReadFile(expected)
+	os.WriteFile(expected, []byte(strings.Replace(string(data), `"severity": "error"`, `"severity": "warning"`, 1)), 0o644)
+	stdout, _, code = runTestCLI(t, binary, "lint", "test", filepath.Join(fixtures, "boundary.ef"), filepath.Join(fixtures, "clean.ef"), "--lint-config", config)
+	if code != 1 || !strings.Contains(string(stdout), "FAIL "+filepath.Join(fixtures, "boundary.ef")+"\n--- expected") || !strings.Contains(string(stdout), "ok   "+filepath.Join(fixtures, "clean.ef")) {
+		t.Fatalf("mismatch: exit %d %s", code, stdout)
+	}
+	os.Remove(filepath.Join(fixtures, "clean.lint.json"))
+	os.WriteFile(filepath.Join(fixtures, "broken.ef"), []byte("effect fn main() -> void { missing() }\n"), 0o644)
+	stdout, _, code = runTestCLI(t, binary, "lint", "test", fixtures, "--update", "--lint-config", config)
+	if code != 1 || !strings.Contains(string(stdout), "broken.ef: fixture source does not check") {
+		t.Fatalf("unchecked fixture: exit %d %s", code, stdout)
+	}
+	os.Remove(filepath.Join(fixtures, "broken.ef"))
+	os.Remove(filepath.Join(fixtures, "clean.lint.json"))
+	stdout, _, code = runTestCLI(t, binary, "lint", "test", filepath.Join(fixtures, "clean.ef"), "--lint-config", config)
+	if code != 1 || !strings.Contains(string(stdout), "no expectation") {
+		t.Fatalf("missing expectation: exit %d %s", code, stdout)
+	}
+
+	empty := t.TempDir()
+	for _, args := range [][]string{
+		{"lint", "test", fixtures},
+		{"lint", "test", "--lint-config", config},
+		{"lint", "test", empty, "--lint-config", config},
+		{"lint", "test", config, "--lint-config", config},
+		{"lint", "test", fixtures, "--lint-config", config, "--target", "c"},
+	} {
+		if _, stderr, code := runTestCLI(t, binary, args...); code != 2 {
+			t.Fatalf("%v: exit %d %s", args, code, stderr)
+		}
+	}
+}

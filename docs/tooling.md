@@ -8,6 +8,7 @@ The compiler's checked model supplies CLI and MCP answers. These are default cap
 | `ef diagnostics FILE [--strict] [--json]` | `project.diagnostics` | One shared compiler/lint report with byte spans and UTF-16 ranges |
 | `ef lint FILE [--strict] [--lint-config FILE] [--rules MANIFEST]...` | `project.lint` | Checked semantic advice merged with selected rule packs; separate `checked`, `lintPassed` and `complete` |
 | `ef lint rules [--lint-config FILE] [--rules MANIFEST]...` | `lint.rules` | Every registered rule with its identity, default and effective severity, requirements and options; never runs a pack |
+| `ef lint test PATH... [--update] [--lint-config FILE] [--rules MANIFEST]...` | — | Rule-pack source fixtures: `name.ef` against `name.lint.json` through the production pack path |
 | `ef inspect FILE SYMBOL` | `code.inspect` | Declared/body contracts or nominal record, enum and error metadata |
 | `ef explain FILE SYMBOL` | `code.explain` | Local contract contributions |
 | `ef query FILE BYTE_OFFSET` | `code.typeAt` | Expression kind, type, and executed failure/requirement rows |
