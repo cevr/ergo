@@ -4381,11 +4381,8 @@ func (c *checker) expr(e *Expr, env map[string]checkedExpression, inEffect bool)
 			c.diagnostic("EF106", "incorrect argument count", e.Span)
 		}
 		for i, a := range e.Args {
-			arg := c.expr(a, env, inEffect)
+			arg := c.refuseClosedArgument(c.expr(a, env, inEffect), a.Span)
 			argumentTypes[i] = arg
-			if passed := heldFacts(arg); c.unsafePotentialOwner(passed) || hasOwnedClosed(passed) {
-				c.diagnostic("EF123", "value owned by a closing scope cannot be used", a.Span)
-			}
 			handlerArgument := false
 			for _, policy := range f.CallbackPolicies {
 				if policy.Parameter != i || i >= len(f.Params) || !c.handlerCompatible(arg, f.Params[i].Type) {

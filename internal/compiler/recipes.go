@@ -37,6 +37,18 @@ func (c *checker) requireOpenHeldCaptures(recipe checkedExpression, span Span) {
 	}
 }
 
+// refuseClosedArgument refuses passing a value whose held handles are not
+// provably open. A refused argument's facts are dropped once reported, so the
+// recipe or value built from it does not report the same handle again.
+func (c *checker) refuseClosedArgument(argument checkedExpression, span Span) checkedExpression {
+	if passed := heldFacts(argument); c.unsafePotentialOwner(passed) || hasOwnedClosed(passed) {
+		c.diagnostic("EF123", "value owned by a closing scope cannot be used", span)
+		argument.setOwnership(nil)
+		argument.setCaptures(nil)
+	}
+	return argument
+}
+
 // heldFacts is the evidence a value contributes to a container or a
 // parameter-relative summary that stores it.
 func heldFacts(value checkedExpression) []OwnershipFact {

@@ -429,10 +429,7 @@ func (c *checker) callableCall(e *Expr, env map[string]checkedExpression, inEffe
 	}
 	arguments := make([]checkedExpression, len(e.Args))
 	for i, arg := range e.Args {
-		arguments[i] = c.expr(arg, env, inEffect)
-		if passed := heldFacts(arguments[i]); c.unsafePotentialOwner(passed) || hasOwnedClosed(passed) {
-			c.diagnostic("EF123", "value owned by a closing scope cannot be used", arg.Span)
-		}
+		arguments[i] = c.refuseClosedArgument(c.expr(arg, env, inEffect), arg.Span)
 		if i < len(node.Args) && !c.assignable(arguments[i].valueID(), node.Args[i], 0) {
 			c.diagnostic("EF106", "callback argument has incompatible type", arg.Span)
 		}

@@ -288,3 +288,29 @@ effect fn main() -> void raises { IoError } {
 `},
 	})
 }
+
+// A closed handle refused where it is passed is reported once: the recipe
+// built from the refused argument does not report it again when it runs.
+func TestHeldCapturesReportAClosedArgumentOnce(t *testing.T) {
+	fixture := heldCaptureFixture(t)
+	for name, body := range map[string]string{
+		"timeout": `        let file = run Files.openRead(` + fixture + `).provide<Files>(LiveFiles).timeout(5000)`,
+		"fork":    "        let child = fork Files.openRead(" + fixture + ").provide<Files>(LiveFiles)\n        let file = run child.join()",
+	} {
+		t.Run(name, func(t *testing.T) {
+			source := `effect fn consume() -> string raises { IoError, Timeout } uses { Scheduler } {
+    scope {
+` + body + `
+        run Files.readText(file).provide<Files>(LiveFiles).catch<IoError>("closed")
+    }
+}
+`
+			for _, target := range []string{"go", "js"} {
+				r := CompileFor(source, target)
+				if count := diagnosticCount(r, "EF123"); count != 1 || !hasDiagnosticMessage(r, "value owned by a closing scope cannot be used") {
+					t.Fatalf("%s: want one argument refusal: %+v", target, r.Diagnostics)
+				}
+			}
+		})
+	}
+}
