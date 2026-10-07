@@ -790,7 +790,7 @@ func (p *parser) typ() string {
 	}
 	name := p.name()
 	if name.text == "Effect" && p.peek().text == "<" {
-		p.fail(name, "typed recipes are unsupported; use an explicit effect fn callback contract")
+		return p.recipeType(name)
 	}
 	text := name.text
 	if p.accept(".") {
@@ -816,6 +816,27 @@ func (p *parser) typ() string {
 	return text
 }
 
+// recipeType parses the explicit deferred-program contract
+// Effect<Success, {Failures}, {Services}>. Rows are positional and delimited
+// inside the angle brackets, so a recipe type never absorbs a following
+// declaration's raises/uses clause. Omitted trailing rows are empty.
+func (p *parser) recipeType(name token) string {
+	p.expect("<")
+	typ := &sourceType{Recipe: true, Span: name.span}
+	typ.Result = p.typ()
+	typ.ResultType = p.types[typ.Result]
+	if p.accept(",") {
+		typ.Failures = p.row()
+		if p.accept(",") {
+			typ.Services = p.row()
+		}
+	}
+	p.expect(">")
+	text := typ.display()
+	p.types[text] = typ
+	return text
+}
+
 func (p *parser) templateParameters() []TemplateParameter {
 	parameters := []TemplateParameter{}
 	for {
@@ -828,7 +849,7 @@ func (p *parser) templateParameters() []TemplateParameter {
 		case "callable":
 			constraint := p.typ()
 			parameter.Constraint = p.types[constraint]
-			if parameter.Constraint == nil || parameter.Constraint.Application != "" {
+			if parameter.Constraint == nil || parameter.Constraint.Application != "" || parameter.Constraint.Recipe {
 				p.fail(kind, "callable constraints require a direct callable shape")
 			}
 		default:

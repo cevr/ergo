@@ -155,7 +155,13 @@ func (c *checker) callbackResultOwnership(callee callableEvidence, arguments []c
 		}
 		return facts
 	}
-	facts := c.unknownOwnershipID(result)
+	layout := result
+	if node := c.node(result); node != nil && node.Kind == "recipe" {
+		// A returned recipe's own ownership describes what executing it
+		// returns; the handles it holds are its captures.
+		layout = node.Result
+	}
+	facts := c.unknownOwnershipID(layout)
 	for i := range facts {
 		facts[i].potentialOwner = true
 		facts[i].Origin = "callback-result"

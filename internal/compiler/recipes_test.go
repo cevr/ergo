@@ -1,0 +1,402 @@
+package compiler
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
+
+func readRecipeExample(t *testing.T, name string) string {
+	t.Helper()
+	source, err := os.ReadFile(filepath.Join("..", "..", "examples", name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(source)
+}
+
+// Two unrelated consumers share the bundled generic declarations. Building a
+// container runs nothing; every run of a stored recipe executes it again.
+func TestRecipeConsumersExecuteLazilyAndIndependentlyOnGoAndJS(t *testing.T) {
+	for _, fixture := range []struct{ example, output string }{
+		{"recipes-retry.ef", "constructed\nprobe flaky\nprobe stable\nprobe flaky\nprobe stable\nflaky failed; stable ok\nflaky failed; stable ok\n"},
+		{"recipes-queue.ef", "queued\ndeliver a\ndeliver bad\ndeliver a\nsent a, rejected bad, late deferred late, sent a\n"},
+	} {
+		t.Run(fixture.example, func(t *testing.T) {
+			source := readRecipeExample(t, fixture.example)
+			runGenericDataNative(t, source, fixture.output)
+			if output := runJSForTarget(t, "js", source, `await Effect.runPromise(__ef_function_main());`); output != fixture.output {
+				t.Fatalf("JS execution:\n%s", output)
+			}
+		})
+	}
+}
+
+func TestRecipeStoredInDataRunsOncePerExecution(t *testing.T) {
+	source := readRecipeExample(t, "recipes-queue.ef")
+	output := runJSForTarget(t, "js", source, `
+let calls = 0;
+const console = { log: message => Effect.sync(() => { calls++; }) };
+const recipe = __ef_function_delivery("a");
+const job = __ef_function_enqueue({ prepare: __ef_function_delivery }, "a");
+if (calls !== 0) throw new Error("construction executed a recipe");
+const first = await Effect.runPromise(Effect.provideService(job.task, __ef_service_Console, console));
+if (calls !== 1 || first !== "sent a") throw new Error("first run: " + calls);
+await Effect.runPromise(Effect.provideService(job.task, __ef_service_Console, console));
+await Effect.runPromise(Effect.provideService(recipe, __ef_service_Console, console));
+if (calls !== 3) throw new Error("runs shared or skipped work: " + calls);
+console.log === undefined;
+globalThis.console.log("counted");
+`)
+	if output != "counted\n" {
+		t.Fatal(output)
+	}
+}
+
+func TestRecipeTypesShareCanonicalIdentityAndPreserveRows(t *testing.T) {
+	source := readRecipeExample(t, "recipes-queue.ef")
+	r := Compile(source)
+	if !r.Checked {
+		t.Fatal(r.Diagnostics)
+	}
+	symbols := map[string]Symbol{}
+	for _, symbol := range r.Symbols {
+		symbols[symbol.Name] = symbol
+	}
+	declared := symbols["delivery"].Contract.Type
+	constructed := symbols["deliver"].Actual.Contract
+	if declared.Kind != "recipe" || declared.ID == "" || declared.ID != constructed.ID {
+		t.Fatalf("declared and constructed recipes differ: %+v %+v", declared, constructed)
+	}
+	if declared.Result != "t:dc0347e1f7f5c4d9" || declared.FailureRow == "" || declared.ServiceRow == "" {
+		t.Fatalf("recipe identity lost its explicit rows: %+v", declared)
+	}
+	if !slices.Equal(symbols["admit"].Contract.Type.ArgIDs, []string{declared.ID, "t:dc0347e1f7f5c4d9"}) {
+		t.Fatalf("Result application lost recipe identity: %+v", symbols["admit"].Contract.Type)
+	}
+	info, err := r.TypeAt(strings.Index(source, "task.catch"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Type.Contract.ID != declared.ID || !slices.Equal(info.Type.Errors, []string{"Rejected"}) || !slices.Equal(info.Type.Services, []string{"Console"}) {
+		t.Fatalf("enum payload erased recipe rows: %+v", info.Type)
+	}
+	retry := readRecipeExample(t, "recipes-retry.ef")
+	rr := Compile(retry)
+	info, err = rr.TypeAt(strings.Index(retry, "work.catch"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Type.Contract.Kind != "recipe" || !slices.Equal(info.Type.Errors, []string{"Transient"}) || !slices.Equal(info.Type.Services, []string{"Console"}) {
+		t.Fatalf("record field erased recipe rows: %+v", info.Type)
+	}
+	_, declaration, err := r.Emit(false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkStrictTypeScript(t, declaration, `import type { Job, Worker, ConsoleRequirement } from "./generated.mjs";
+import type { Effect } from "effect";
+type Expected = Effect.Effect<string, { readonly _tag: "Rejected" }, ConsoleRequirement>;
+declare const job: Job<string>;
+declare const worker: Worker;
+const prepared: Expected = worker.prepare("a");
+if (job._tag === "template:module:file:module:Job.Ready") {
+  const task: Expected = job.task;
+  // @ts-expect-error a stored recipe keeps its service row
+  const erased: Effect.Effect<string, { readonly _tag: "Rejected" }, never> = job.task;
+  // @ts-expect-error a stored recipe keeps its failure row
+  const absorbed: Effect.Effect<string, never, ConsoleRequirement> = job.task;
+  void task; void erased; void absorbed;
+}
+void prepared;
+`)
+}
+
+const recipeRowDeclarations = `import Data "effra/data"
+error A
+error B
+record Slot<T: type> {
+    task: Effect<T, { A }, { Console }>
+}
+effect fn ab() -> string raises { A, B } {
+    fail B
+}
+effect fn plain() -> string {
+    "p"
+}
+`
+
+func TestRecipeAssignabilityAndRowRefusals(t *testing.T) {
+	for _, test := range []struct{ name, source, code, message string }{
+		{"rows widen into a declared slot", `effect fn main() -> void {
+    let s = Slot { task: plain() }
+    void
+}`, "", ""},
+		{"undeclared failure refused at construction", `effect fn main() -> void {
+    let s = Slot { task: ab() }
+    void
+}`, "EF127", "constructor field task must be Effect<string, {A}, {Console}>"},
+		{"stored failure must be declared", `effect fn go(s: Slot<string>) -> string uses { Console } {
+    run s.task
+}
+effect fn main() -> void {
+    void
+}`, "EF107", "undeclared failures: A"},
+		{"stored service must be declared", `effect fn go(s: Slot<string>) -> string raises { A } {
+    run s.task
+}
+effect fn main() -> void {
+    void
+}`, "EF108", "missing service requirements: Console"},
+		{"applications hold recipes invariantly", `fn keep(o: Data.Option<Effect<string, { A, B }>>) -> string {
+    "k"
+}
+effect fn main() -> void {
+    let o = Data.Option<Effect<string, { A }>>.None {}
+    let k = keep(o)
+    void
+}`, "EF106", "argument must be Data.Option<Effect<string, {A, B}>>"},
+		{"returned failure rows are upper bounds", `fn widen(t: Effect<string, { A }>) -> Effect<string, { A, B }> {
+    t
+}
+fn narrow(t: Effect<string, { A, B }>) -> Effect<string, { A }> {
+    t
+}
+effect fn main() -> void {
+    void
+}`, "EF106", "body returns Effect<string, {A, B}>; expected Effect<string, {A}>"},
+		{"service rows cannot be dropped", `fn drop(t: Effect<string, {}, { Console }>) -> Effect<string> {
+    t
+}
+effect fn main() -> void {
+    void
+}`, "EF106", "body returns Effect<string, {}, {Console}>; expected Effect<string>"},
+		{"discarded stored recipe", `effect fn go(s: Slot<string>) -> string raises { A } uses { Console } {
+    s.task
+    "x"
+}
+effect fn main() -> void {
+    void
+}`, "EF105", "unused lazy effect"},
+		{"ambiguous instantiation", `effect fn main() -> void {
+    let o = Data.Option.None {}
+    void
+}`, "EF127", "type parameter T requires a complete explicit constructor argument"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			r := Compile(recipeRowDeclarations + test.source)
+			if test.code == "" {
+				if !r.Checked {
+					t.Fatal(r.Diagnostics)
+				}
+				return
+			}
+			if r.Checked || len(r.Diagnostics) != 1 || r.Diagnostics[0].Code != test.code || !strings.Contains(r.Diagnostics[0].Message, test.message) {
+				t.Fatalf("want exactly %s %q, got %+v", test.code, test.message, r.Diagnostics)
+			}
+		})
+	}
+}
+
+const recipeOwnershipHolder = `import Data "effra/data"
+record Holder<T: type> {
+    task: Effect<T, { IoError }, { Files }>
+}
+record Opener {
+    open: Effect<File, { IoError }>
+}
+fn wrap(t: Effect<string, { IoError }, { Files }>) -> Holder<string> {
+    Holder { task: t }
+}
+`
+
+func TestRecipeHeldHandlesFollowContainerOwnership(t *testing.T) {
+	const escape = "value owned by closing scope cannot escape"
+	for _, test := range []struct{ name, source, message string }{
+		{"inner handle in generic record", `effect fn leak() -> Holder<string> raises { IoError } uses { Files } {
+    scope {
+        let file = run Files.openRead("x").provide<Files>(LiveFiles)
+        Holder { task: Files.readText(file) }
+    }
+}`, escape},
+		{"inner handle through helper", `effect fn leak() -> Holder<string> raises { IoError } uses { Files } {
+    scope {
+        let file = run Files.openRead("x").provide<Files>(LiveFiles)
+        wrap(Files.readText(file))
+    }
+}`, escape},
+		{"inner handle in bundled Option", `effect fn leak() -> Data.Option<Effect<string, { IoError }, { Files }>> raises { IoError } uses { Files } {
+    scope {
+        let file = run Files.openRead("x").provide<Files>(LiveFiles)
+        Data.Option.Some { value: Files.readText(file) }
+    }
+}`, escape},
+		{"borrowed handle accepted", `effect fn keep(file: File) -> Holder<string> {
+    scope {
+        Holder { task: Files.readText(file) }
+    }
+}`, ""},
+		{"retained constructor result accepted", `effect fn open() -> string raises { IoError } uses { Files } {
+    let o = Opener { open: Files.openRead("x").provide<Files>(LiveFiles) }
+    let f = run o.open
+    run Files.readText(f)
+}`, ""},
+		{"retained constructor result stays scoped", `effect fn open() -> string raises { IoError } uses { Files } {
+    let o = Opener { open: Files.openRead("x").provide<Files>(LiveFiles) }
+    let f = scope {
+        run o.open
+    }
+    run Files.readText(f)
+}`, escape},
+		{"recipe factory result stays scoped", `effect fn opener() -> Effect<File, { IoError }> {
+    Files.openRead("x").provide<Files>(LiveFiles)
+}
+effect fn open() -> string raises { IoError } uses { Files } {
+    let r = run opener()
+    let f = scope {
+        run r
+    }
+    run Files.readText(f)
+}`, escape},
+		{"parameter recipe result unresolved", `effect fn use(o: Opener) -> string raises { IoError } uses { Files } {
+    let f = run o.open
+    run Files.readText(f)
+}`, "recipe read from a parameter or data field has unresolved result ownership"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			r := Compile(recipeOwnershipHolder + test.source + "\neffect fn main() -> void {\n    void\n}")
+			if test.message == "" {
+				if !r.Checked {
+					t.Fatal(r.Diagnostics)
+				}
+				return
+			}
+			if r.Checked || len(r.Diagnostics) != 1 || r.Diagnostics[0].Code != "EF123" || !strings.Contains(r.Diagnostics[0].Message, test.message) {
+				t.Fatalf("want EF123 %q, got %+v", test.message, r.Diagnostics)
+			}
+		})
+	}
+}
+
+func TestRecipeRecursiveLayouts(t *testing.T) {
+	const stream = `record Stream {
+    head: string;
+    tail: Effect<Stream>
+}
+effect fn unfold(label: string) -> Stream {
+    Stream {
+        head: label,
+        tail: unfold(label + "+")
+    }
+}
+effect fn main() -> void {
+    let s = run unfold("a")
+    let t = run s.tail
+    let u = run t.tail
+    run Console.log(s.head + " " + t.head + " " + u.head).provide<Console>(Stdout)
+}`
+	// A recipe is a lazy indirection, so a nominal record may refer to itself
+	// through one.
+	runGenericDataNative(t, stream, "a a+ a++\n")
+	if output := runJSForTarget(t, "js", stream, `await Effect.runPromise(__ef_function_main());`); output != "a a+ a++\n" {
+		t.Fatal(output)
+	}
+	for _, test := range []struct{ source, code, message string }{
+		{`record Bad { label: string; again: Bad }`, "EF119", "recursive data layout is unsupported"},
+		{`record Stream<T: type> { head: T; tail: Effect<Stream<T>> }`, "EF127", "recursive or excessive generic data layout"},
+	} {
+		r := Compile(test.source + " effect fn main() -> void { void }")
+		if r.Checked || !slices.ContainsFunc(r.Diagnostics, func(d Diagnostic) bool {
+			return d.Code == test.code && strings.Contains(d.Message, test.message)
+		}) {
+			t.Fatalf("%s: want %s, got %+v", test.source, test.code, r.Diagnostics)
+		}
+	}
+}
+
+func recipeDAGSource(depth int) string {
+	var source strings.Builder
+	source.WriteString("import Data \"effra/data\"\nerror Lost\nrecord Leaf<T: type> { value: T }\n")
+	previous := "Leaf"
+	for i := 0; i < depth; i++ {
+		name := fmt.Sprintf("Layer%d", i)
+		fmt.Fprintf(&source, "record %s<T: type> { now: Effect<%s<T>, { Lost }, { Console }>; later: Data.Option<Effect<%s<T>, { Lost }, { Console }>> }\n", name, previous, previous)
+		previous = name
+	}
+	fmt.Fprintf(&source, "fn keep(value: %s<string>) -> %s<string> { value }\neffect fn main() -> void { void }", previous, previous)
+	return source.String()
+}
+
+// Each layer names its predecessor twice, so the layout has 2^depth paths.
+// Canonical recipe and application nodes are shared, so admitted work and the
+// published projection grow linearly. Past the publication budget the checked
+// source keeps its validity but publishes no partial type authority.
+func TestRecipeSharedDAGStaysLinearAndBounded(t *testing.T) {
+	usage := map[int]ProjectionUsage{}
+	for _, depth := range []int{16, 32, 64} {
+		r := Compile(recipeDAGSource(depth))
+		if !r.Checked || !r.TypeProjectionComplete {
+			t.Fatalf("depth %d refused: %+v", depth, r.Diagnostics)
+		}
+		usage[depth] = r.TypeProjectionUsage
+	}
+	for _, pair := range [][2]int{{16, 32}, {32, 64}} {
+		small, large := usage[pair[0]], usage[pair[1]]
+		if large.Nodes <= small.Nodes || large.Nodes-small.Nodes > small.Nodes+16 || large.Edges-small.Edges > small.Edges+32 {
+			t.Fatalf("shared recipe DAG grew superlinearly: %+v", usage)
+		}
+	}
+	r := Compile(recipeDAGSource(400))
+	if !r.Checked || r.TypeProjectionComplete {
+		t.Fatalf("exhausted publication budget was not refused: checked=%v %+v", r.Checked, r.Diagnostics)
+	}
+	response := r.CheckResponse()
+	for _, key := range []string{"symbols", "types", "rows", "declarations"} {
+		if response[key] != nil {
+			t.Fatalf("refused publication retained %s authority", key)
+		}
+	}
+}
+
+func TestRecipeTypeFormattingRoundTrip(t *testing.T) {
+	const source = `import Data "effra/data"
+error A error B
+record Slot<T: type> { now: Effect<T,{B,A},{Console}>; plain: Effect<T>; failing: Effect<T,{A}>; later: Data.Option<Effect<T,{A},{Console}>> }
+fn keep(slot: Slot<string>) -> Effect<string,{A,B},{Console}> { slot.now }
+effect fn main() -> void { void }`
+	formatted, err := FormatSource(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"now: Effect<T, { B, A }, { Console }>;",
+		"plain: Effect<T>;",
+		"failing: Effect<T, { A }>;",
+		"later: Data.Option<Effect<T, { A }, { Console }>>",
+		"fn keep(slot: Slot<string>) -> Effect<string, { A, B }, { Console }> {",
+	} {
+		if !strings.Contains(formatted.Text, want) {
+			t.Fatalf("missing %q in\n%s", want, formatted.Text)
+		}
+	}
+	second, err := FormatSource(formatted.Text)
+	if err != nil || second.Text != formatted.Text {
+		t.Fatalf("recipe formatting is not idempotent: %v\n%s", err, second.Text)
+	}
+	before, after := Compile(source), Compile(formatted.Text)
+	if !before.Checked || !after.Checked {
+		t.Fatal(before.Diagnostics, after.Diagnostics)
+	}
+	if before.Symbols[0].Contract.Type.ID != after.Symbols[0].Contract.Type.ID || before.Symbols[0].Contract.Type.Kind != "recipe" {
+		t.Fatalf("formatting changed recipe identity: %+v %+v", before.Symbols[0].Contract.Type, after.Symbols[0].Contract.Type)
+	}
+	for _, example := range []string{"recipes-retry.ef", "recipes-queue.ef"} {
+		text := readRecipeExample(t, example)
+		if formatted, err := FormatSource(text); err != nil || formatted.Text != text {
+			t.Fatalf("%s is not canonically formatted: %v", example, err)
+		}
+	}
+}

@@ -214,13 +214,13 @@ func (a *checkedValueArena) callable(result TypeID, parameters []TypeID, kind ch
 	return a.occurrence(contract, ownership, captures)
 }
 
-func (a *checkedValueArena) recipe(result TypeID, parameters []TypeID, kind checkedCallableKind, failure, service RowID, ownership, captures []OwnershipFact) CheckedValue {
+// recipe interns a deferred program value. A recipe has no parameters: the
+// callable which constructed it is evaluation history, not part of the value
+// contract, so equal success/failure/service contracts share one identity.
+func (a *checkedValueArena) recipe(result TypeID, kind checkedCallableKind, failure, service RowID, ownership, captures []OwnershipFact) CheckedValue {
 	a.requireType(result)
-	for _, parameter := range parameters {
-		a.requireType(parameter)
-	}
 	a.validateCallableRows(kind, failure, service)
-	contract := a.checker.internContract("recipe", kind.mode(), result, parameters, failure, service)
+	contract := a.checker.internContract("recipe", kind.mode(), result, nil, failure, service)
 	return a.occurrence(contract, ownership, captures)
 }
 

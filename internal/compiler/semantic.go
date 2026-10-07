@@ -450,7 +450,7 @@ func (c *checker) checkedFunction(f *Function, declaration, recipe bool) checked
 	case declaration:
 		checked = c.values.callable(result, parameters, kind, failure, service, f.Ownership, f.Captures)
 	case recipe && f.Effect:
-		checked = c.values.recipe(result, parameters, kind, failure, service, f.Ownership, f.Captures)
+		checked = c.values.recipe(result, kind, failure, service, f.Ownership, f.Captures)
 	default:
 		checked = c.values.occurrence(result, f.Ownership, f.Captures)
 	}
@@ -500,7 +500,9 @@ func (c *checker) ownershipPathsID(root TypeID, prefix string) []string {
 	var containsHandle func(TypeID) bool
 	containsHandle = func(name TypeID) bool {
 		n := c.node(name)
-		if n == nil || n.Kind == "type-variable" || n.Name == "File" || n.Kind == "fiber" {
+		if n == nil || n.Kind == "type-variable" || n.Name == "File" || n.Kind == "fiber" || n.Kind == "recipe" {
+			// A stored recipe may hold managed handles captured from its
+			// arguments; it is an opaque leaf for ownership paths.
 			return true
 		}
 		if known, ok := containsMemo[name]; ok {
@@ -547,7 +549,7 @@ func (c *checker) ownershipPathsID(root TypeID, prefix string) []string {
 			truncated = true
 			return
 		}
-		if n.Name == "File" || n.Kind == "fiber" {
+		if n.Name == "File" || n.Kind == "fiber" || n.Kind == "recipe" {
 			paths = append(paths, path)
 			return
 		}
@@ -1170,7 +1172,10 @@ func instantiateFacts(facts []OwnershipFact, params []Param, args []ValueType) [
 func instantiateCheckedFacts(facts []OwnershipFact, params []Param, args []checkedExpression) []OwnershipFact {
 	ownership := make([][]OwnershipFact, len(args))
 	for i := range args {
-		ownership[i] = args[i].ownershipFacts()
+		// Parameter-relative summary facts describe handles held by the
+		// argument. For a recipe argument those are its captures; its result
+		// facts are never parameter-relative.
+		ownership[i] = heldFacts(args[i])
 	}
 	return instantiateOwnershipFacts(facts, params, ownership)
 }
@@ -3262,6 +3267,8 @@ func (c *checker) displayTypeID(id TypeID) string {
 		}
 	case "provider":
 		return "provider:" + node.Name
+	case "recipe":
+		return recipeDisplay(c.displayTypeID(node.Result), c.rowLabels(node.FailureRow), c.rowLabels(node.ServiceRow))
 	}
 	return node.Name
 }
@@ -3370,7 +3377,7 @@ func (c *checker) recontractRows(e checkedExpression, failure, service RowID) Ch
 	}
 	switch node.Kind {
 	case "recipe":
-		return c.values.recipe(node.Result, append([]TypeID{}, node.Args...), e.value.callableKind(), failure, service, e.ownershipFacts(), e.captureFacts())
+		return c.values.recipe(node.Result, e.value.callableKind(), failure, service, e.ownershipFacts(), e.captureFacts())
 	case "providerRecipe":
 		return c.values.providerRecipe(node.Result, failure, service, e.ownershipFacts(), e.captureFacts())
 	case "callable":
@@ -3383,7 +3390,7 @@ func (c *checker) recontractRows(e checkedExpression, failure, service RowID) Ch
 		if failure == emptyRowID && service == emptyRowID {
 			return c.values.data(e.resultID(), e.ownershipFacts(), e.captureFacts())
 		}
-		return c.values.recipe(e.resultID(), nil, checkedEffectCallable, failure, service, e.ownershipFacts(), e.captureFacts())
+		return c.values.recipe(e.resultID(), checkedEffectCallable, failure, service, e.ownershipFacts(), e.captureFacts())
 	}
 }
 
@@ -3397,7 +3404,7 @@ func (c *checker) invocationContract(e checkedExpression, effect bool) checkedEx
 	if node := e.node(); node != nil && node.Kind == "callable" {
 		failure, service := e.evaluation.failureRowID(), e.evaluation.serviceRowID()
 		if failure != emptyRowID || service != emptyRowID {
-			e.value = c.values.recipe(e.valueID(), nil, checkedEffectCallable, failure, service, e.ownershipFacts(), e.captureFacts())
+			e.value = c.values.recipe(e.valueID(), checkedEffectCallable, failure, service, e.ownershipFacts(), e.captureFacts())
 			// Named callable metadata describes the returned value, not this
 			// enclosing invocation. Evidence remains available for substitution.
 			e.callableDecl = nil
@@ -3406,8 +3413,33 @@ func (c *checker) invocationContract(e checkedExpression, effect bool) checkedEx
 		}
 		return e
 	}
+	if node := e.node(); node != nil && node.Kind == "recipe" {
+		// A returned recipe is data. Executing the enclosing function yields
+		// that complete recipe; its own rows are not the function body's rows.
+		failure, service := e.evaluation.failureRowID(), e.evaluation.serviceRowID()
+		e.value = c.values.recipe(e.valueID(), checkedEffectCallable, failure, service, e.ownershipFacts(), e.captureFacts())
+		e.callableDecl = nil
+		e.identity = ""
+		e.application = nil
+		return e
+	}
 	e.value = c.recontractRows(e, e.evaluation.failureRowID(), e.evaluation.serviceRowID())
 	return e
+}
+
+// singleFailureFieldType is the declared field of a one-field failure, used
+// by the `fail Error(value)` shorthand.
+func (c *checker) singleFailureFieldType(name string) TypeID {
+	if decl := c.errors[name]; decl != nil && len(decl.Fields) == 1 {
+		return decl.Fields[0].typeID
+	}
+	return invalidTypeID
+}
+
+// recipeType reports whether id is a declared recipe value contract.
+func (c *checker) recipeType(id TypeID) bool {
+	node := c.node(id)
+	return node != nil && node.Kind == "recipe"
 }
 
 func (c *checker) typeRef(name string) TypeRef {
@@ -3765,6 +3797,11 @@ func (c *checker) functionWithLocals(f *Function, record bool, locals []Param, a
 			parameter.callableEvidence = callableEvidence{parameter: f, parameterName: p.Name}
 		}
 		parameter.setOwnership(c.borrowedOwnershipID(p.typeID, "parameter:"+p.Name))
+		if c.recipeType(p.typeID) {
+			// The caller's recipe holds borrowed handles; what executing it
+			// returns is unresolved inside this function.
+			parameter = c.recipeOccurrence(parameter, false, p.typeID, parameter.ownershipFacts())
+		}
 		if c.lexicalOwner != nil {
 			parameter = c.bindLocal("parameter", p.Name, p.Span, p.Extent, c.result.lexical.parameters[p.Span.Offset], parameter)
 		}
@@ -3780,7 +3817,7 @@ func (c *checker) functionWithLocals(f *Function, record bool, locals []Param, a
 			returnedExpr = last.Value
 		}
 	}
-	actual := c.withRegion("invocation", func() checkedExpression { return c.block(f.Body, env, f.Effect) })
+	actual := c.withRegion("invocation", func() checkedExpression { return c.blockReturning(f.Body, env, f.Effect, f.returnID) })
 	c.recordFacts = previousFacts
 	compatible := c.assignable(actual.valueID(), f.returnID, 0)
 	if !compatible && !actual.isEffect() {
@@ -3789,7 +3826,7 @@ func (c *checker) functionWithLocals(f *Function, record bool, locals []Param, a
 			c.publishRecontractedExpression(returnedExpr, actual)
 		}
 	}
-	if !c.isKind(actual, "never") && (!compatible || actual.isEffect()) {
+	if !c.isKind(actual, "never") && (!compatible || (actual.isEffect() && !c.recipeType(f.returnID))) {
 		c.diagnostic("EF106", fmt.Sprintf("body returns %s; expected %s", c.displayChecked(actual), f.Return), f.Span)
 	}
 	if missing := c.rowDifference(c.rowLabels(actual.evaluation.failureRowID()), c.rowLabels(f.failureID)); len(missing) > 0 {
@@ -3884,7 +3921,7 @@ func callableIdentity(c *checker, f *Function) *CallableType {
 }
 func (c *checker) displayChecked(t checkedExpression) string {
 	if t.isEffect() {
-		return "Effect<" + c.displayTypeID(t.resultID()) + ", {" + strings.Join(c.rowLabels(t.failureRow()), ", ") + "}, {" + strings.Join(c.rowLabels(t.serviceRow()), ", ") + "}>"
+		return recipeDisplay(c.displayTypeID(t.resultID()), c.rowLabels(t.failureRow()), c.rowLabels(t.serviceRow()))
 	}
 	return c.displayTypeID(t.resultID())
 }
@@ -3941,10 +3978,12 @@ func (c *checker) payload(e *Expr, fields []Field, env map[string]checkedExpress
 		}
 		seen[field.Name] = true
 		got := c.expr(field.Value, env, false)
-		if got.isEffect() || !c.sameType(got, want.Type) {
+		// A recipe is admitted only by a declared recipe field; assignability
+		// refuses it in every other slot.
+		if !c.sameType(got, want.Type) {
 			c.diagnostic("EF115", "payload field "+field.Name+" must be "+want.Type, field.Span)
 		}
-		ownership = append(ownership, prependFacts(field.Name, got.ownershipFacts())...)
+		ownership = append(ownership, prependFacts(field.Name, heldFacts(got))...)
 	}
 	for _, field := range fields {
 		if !seen[field.Name] {
@@ -3973,10 +4012,17 @@ func (c *checker) addDeferredEvaluation(e ExpressionEvaluation, t checkedExpress
 }
 
 func (c *checker) block(b *Block, env map[string]checkedExpression, effect bool) checkedExpression {
+	return c.blockReturning(b, env, effect, invalidTypeID)
+}
+
+// blockReturning checks a block whose final expression initializes result.
+// A recipe in that position is a returned value, not a discarded lazy
+// effect, only when the declared slot is itself a recipe contract.
+func (c *checker) blockReturning(b *Block, env map[string]checkedExpression, effect bool, result TypeID) checkedExpression {
 	out := c.checkedData(voidTypeName)
 	env = clone(env)
 	terminated := false
-	for _, s := range b.Statements {
+	for index, s := range b.Statements {
 		if terminated {
 			c.diagnostic("EF109", "unreachable statement after fail", s.Span)
 		}
@@ -3996,8 +4042,8 @@ func (c *checker) block(b *Block, env map[string]checkedExpression, effect bool)
 					c.rejectOwnedEscape(c.payload(s.Payload, fields, env, s.Payload.Span), s.Payload.Span)
 				} else {
 					payload := c.expr(s.Payload, env, false)
-					c.rejectOwnedEscape(payload.ownershipFacts(), s.Payload.Span)
-					if payload.isEffect() {
+					c.rejectOwnedEscape(heldFacts(payload), s.Payload.Span)
+					if payload.isEffect() && !c.recipeType(c.singleFailureFieldType(s.Name)) {
 						c.diagnostic("EF105", "failure payload must be pure", s.Payload.Span)
 					}
 					if decl := c.errors[s.Name]; decl != nil {
@@ -4038,7 +4084,8 @@ func (c *checker) block(b *Block, env map[string]checkedExpression, effect bool)
 			out = c.checkedData(voidTypeName)
 			out.evaluation = previousEvaluation
 		} else {
-			if t.isEffect() {
+			returned := index == len(b.Statements)-1 && c.recipeType(result)
+			if t.isEffect() && !returned {
 				c.diagnostic("EF105", "unused lazy effect; execute with run or bind it with let", s.Span)
 			}
 			previousEvaluation := out.evaluation
@@ -4217,7 +4264,7 @@ func (c *checker) expr(e *Expr, env map[string]checkedExpression, inEffect bool)
 				policy.FailureRow = c.rowNodeID(arg.failureRow())
 				callbackPolicies = append(callbackPolicies, policy)
 			}
-			if i < len(f.Params) && len(f.RowParameters) == 0 && len(f.TypeParameters) == 0 && !handlerArgument && (arg.isEffect() || !c.assignable(arg.valueID(), parameterIDs[i], 0)) {
+			if i < len(f.Params) && len(f.RowParameters) == 0 && len(f.TypeParameters) == 0 && !handlerArgument && !c.assignable(arg.valueID(), parameterIDs[i], 0) {
 				c.diagnostic("EF106", "argument must be "+f.Params[i].Type, a.Span)
 			}
 		}
@@ -4261,7 +4308,7 @@ func (c *checker) expr(e *Expr, env map[string]checkedExpression, inEffect bool)
 			t.setCaptures(c.instantiateCallbackFacts(f.Captures, f, argumentTypes, 0))
 		}
 		if f.Effect {
-			t.value = c.values.recipe(resultID, parameterIDs, checkedEffectCallable, failureRow, c.internRow(serviceLabels), t.ownershipFacts(), t.captureFacts())
+			t.value = c.values.recipe(resultID, checkedEffectCallable, failureRow, c.internRow(serviceLabels), t.ownershipFacts(), t.captureFacts())
 		} else {
 			t.value = c.values.occurrence(resultID, t.ownershipFacts(), t.captureFacts())
 		}
@@ -4279,7 +4326,7 @@ func (c *checker) expr(e *Expr, env map[string]checkedExpression, inEffect bool)
 		if f.Effect {
 			for i, argument := range argumentTypes {
 				if i < len(f.Params) {
-					t.setCaptures(append(t.captureFacts(), prependFacts("capture:"+f.Params[i].Name, argument.ownershipFacts())...))
+					t.setCaptures(append(t.captureFacts(), prependFacts("capture:"+f.Params[i].Name, heldFacts(argument))...))
 				}
 			}
 			t.setCaptures(normalizeFacts(t.captureFacts()))
@@ -4336,7 +4383,7 @@ func (c *checker) expr(e *Expr, env map[string]checkedExpression, inEffect bool)
 			for _, field := range fields {
 				if field.Name == e.Name {
 					t = c.projectFieldOccurrence(inner, field)
-					if len(t.ownershipFacts()) == 0 {
+					if len(t.ownershipFacts()) == 0 && !c.recipeType(field.typeID) {
 						t.setOwnership(c.unknownOwnershipID(field.typeID))
 					}
 					e.Text = "field"
@@ -4372,7 +4419,7 @@ func (c *checker) expr(e *Expr, env map[string]checkedExpression, inEffect bool)
 		}
 		if node := c.resultNode(t); node != nil && len(node.Args) == 1 {
 			failure := c.internRow(union(c.rowLabels(t.failureRow()), []string{"GoError"}))
-			result := checkedExpression{value: c.values.recipe(node.Args[0], nil, checkedEffectCallable, failure, t.serviceRow(), t.ownershipFacts(), t.captureFacts())}
+			result := checkedExpression{value: c.values.recipe(node.Args[0], checkedEffectCallable, failure, t.serviceRow(), t.ownershipFacts(), t.captureFacts())}
 			result.evaluation = t.evaluation
 			result.executed = t.executed
 			t = result
@@ -4435,13 +4482,25 @@ func (c *checker) expr(e *Expr, env map[string]checkedExpression, inEffect bool)
 		t.value = c.checkedDataID(inner.resultID(), nil, nil).value
 		t.application = nil
 		t.identity = ""
-		// Ownership created by a deferred recipe belongs to the owner
-		// which actually executes it. Construction may happen outside a
-		// scope, or in an outer scope before a nested run.
-		t.setOwnership(materializeExecutionFacts(inner.ownershipFacts(), c.region, ownershipOwnerLexical))
-		t.setCaptures(materializeExecutionFacts(inner.captureFacts(), c.region, ownershipOwnerLexical))
-		if !c.isKind(t, "provider") {
-			t.setCaptures(nil)
+		innerOwnership := inner.ownershipFacts()
+		if inner.isEffect() && hasUnresolvedRecipeResult(innerOwnership) {
+			c.diagnostic("EF123", "recipe read from a parameter or data field has unresolved result ownership; run a managed-handle recipe where it is constructed", e.Span)
+			innerOwnership = nil
+		}
+		if c.recipeType(inner.resultID()) {
+			// Executing a factory yields a recipe value. Its result facts stay
+			// deferred until that recipe runs, and its held handles stay held.
+			t.setOwnership(innerOwnership)
+			t.setCaptures(materializeExecutionFacts(inner.captureFacts(), c.region, ownershipOwnerLexical))
+		} else {
+			// Ownership created by a deferred recipe belongs to the owner
+			// which actually executes it. Construction may happen outside a
+			// scope, or in an outer scope before a nested run.
+			t.setOwnership(materializeExecutionFacts(innerOwnership, c.region, ownershipOwnerLexical))
+			t.setCaptures(materializeExecutionFacts(inner.captureFacts(), c.region, ownershipOwnerLexical))
+			if !c.isKind(t, "provider") {
+				t.setCaptures(nil)
+			}
 		}
 		t.evaluation = c.addDeferredEvaluation(inner.evaluation, inner)
 		if len(c.rowLabels(inner.failureRow())) > 0 {
@@ -4667,7 +4726,7 @@ func (c *checker) dataCall(e *Expr, env map[string]checkedExpression, inEffect b
 	for i, arg := range e.Args {
 		got := c.expr(arg, env, false)
 		argumentTypes[i] = got
-		if i < len(fields) && (got.isEffect() || !c.sameType(got, fields[i].Type)) {
+		if i < len(fields) && !c.sameType(got, fields[i].Type) {
 			c.diagnostic("EF115", "payload field "+fields[i].Name+" must be "+fields[i].Type, arg.Span)
 		}
 	}
@@ -4682,7 +4741,7 @@ func (c *checker) dataCall(e *Expr, env map[string]checkedExpression, inEffect b
 	ownership := []OwnershipFact{}
 	for i, got := range argumentTypes {
 		if i < len(fields) {
-			ownership = append(ownership, prependFacts(fields[i].Name, got.ownershipFacts())...)
+			ownership = append(ownership, prependFacts(fields[i].Name, heldFacts(got))...)
 		}
 	}
 	if variantName != "" {
@@ -4810,10 +4869,16 @@ func (c *checker) match(e *Expr, env map[string]checkedExpression, inEffect bool
 			} else if c.node(field.typeID) != nil && c.node(field.typeID).Kind == "callable" {
 				bound.callableEvidence = callableEvidence{unresolved: true}
 			}
-			bound.setOwnership(projectVariantFacts(scrutinee.ownershipFacts(), pattern.VariantName, fieldName))
-			bound.setCaptures(projectVariantFacts(scrutinee.captureFacts(), pattern.VariantName, fieldName))
-			if len(bound.ownershipFacts()) == 0 {
-				bound.setOwnership(c.unknownOwnershipID(field.typeID))
+			_, retained := scrutinee.fields[pattern.VariantName]
+			if c.recipeType(field.typeID) {
+				held := mergeFacts(projectVariantFacts(scrutinee.ownershipFacts(), pattern.VariantName, fieldName), projectVariantFacts(scrutinee.captureFacts(), pattern.VariantName, fieldName))
+				bound = c.recipeOccurrence(bound, retained, field.typeID, held)
+			} else {
+				bound.setOwnership(projectVariantFacts(scrutinee.ownershipFacts(), pattern.VariantName, fieldName))
+				bound.setCaptures(projectVariantFacts(scrutinee.captureFacts(), pattern.VariantName, fieldName))
+				if len(bound.ownershipFacts()) == 0 {
+					bound.setOwnership(c.unknownOwnershipID(field.typeID))
+				}
 			}
 			if c.lexicalOwner != nil {
 				bound = c.bindLocal("pattern", binding, pattern.bindingSpan(fieldName), pattern.Extent, c.result.lexical.patterns[pattern], bound)
@@ -4926,14 +4991,14 @@ func (c *checker) fiberCall(e *Expr, env map[string]checkedExpression, inEffect 
 	}
 	resultID := node.Args[0]
 	failureRow := inner.failureRow()
-	t := checkedExpression{value: c.values.recipe(resultID, nil, checkedEffectCallable, failureRow, emptyRowID, nil, nil)}
+	t := checkedExpression{value: c.values.recipe(resultID, checkedEffectCallable, failureRow, emptyRowID, nil, nil)}
 	switch e.Left.Name {
 	case "join":
 		t.setOwnership(cloneFacts(inner.child))
 	case "interrupt":
-		t = checkedExpression{value: c.values.recipe(c.canonicalRef(typeRef(voidTypeName)), nil, checkedEffectCallable, failureRow, emptyRowID, nil, nil)}
+		t = checkedExpression{value: c.values.recipe(c.canonicalRef(typeRef(voidTypeName)), checkedEffectCallable, failureRow, emptyRowID, nil, nil)}
 	case "cancel":
-		t = checkedExpression{value: c.values.recipe(c.canonicalRef(typeRef(voidTypeName)), nil, checkedEffectCallable, emptyRowID, emptyRowID, nil, nil)}
+		t = checkedExpression{value: c.values.recipe(c.canonicalRef(typeRef(voidTypeName)), checkedEffectCallable, emptyRowID, emptyRowID, nil, nil)}
 	default:
 		c.diagnostic("EF102", "unknown fiber operation "+e.Left.Name, e.Span)
 	}

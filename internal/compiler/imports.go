@@ -302,7 +302,7 @@ func (c *checker) foreignCall(e *Expr, env map[string]checkedExpression, inEffec
 		if b.HasError {
 			resultID = c.internType("goResult", "", []TypeID{returnID})
 		}
-		t := checkedExpression{value: c.values.recipe(resultID, nil, checkedEffectCallable, emptyRowID, c.internRow([]string{"Foreign"}), nil, nil)}
+		t := checkedExpression{value: c.values.recipe(resultID, checkedEffectCallable, emptyRowID, c.internRow([]string{"Foreign"}), nil, nil)}
 		e.checked = t.clone()
 		e.Type = c.projectChecked(t)
 		e.Text = "foreign"

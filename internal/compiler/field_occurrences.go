@@ -183,6 +183,9 @@ func (c *checker) parameterPayloadFields(f *Function, parameter, path string, fi
 		if c.node(field.typeID).Kind == "callable" {
 			value.callableEvidence = callableEvidence{parameter: f, parameterName: parameter, parameterPath: fieldPath}
 		}
+		if c.recipeType(field.typeID) {
+			value.setOwnership(c.unresolvedRecipeResult(field.typeID))
+		}
 		value.fields = c.parameterFieldOccurrences(f, parameter, fieldPath, field.typeID, visiting, depth+1, nodes, layouts)
 		values[field.Name] = value
 	}
@@ -231,6 +234,13 @@ func (c *checker) projectFieldOccurrence(inner checkedExpression, field Field) c
 		if c.node(field.typeID).Kind == "callable" {
 			value.callableEvidence = callableEvidence{unresolved: true}
 		}
+	}
+	if c.recipeType(field.typeID) {
+		held := mergeFacts(projectFacts(inner.ownershipFacts(), field.Name), projectFacts(inner.captureFacts(), field.Name))
+		value = c.recipeOccurrence(value, known, field.typeID, held)
+		value.evaluation = c.evaluation(emptyRowID, emptyRowID)
+		value.executed = value.evaluation
+		return value
 	}
 	value.setOwnership(projectFacts(inner.ownershipFacts(), field.Name))
 	value.setCaptures(projectFacts(inner.captureFacts(), field.Name))
@@ -383,6 +393,11 @@ func initializedFieldOccurrences(fields []FieldValue) (map[string]checkedExpress
 	for _, field := range fields {
 		value := field.Value.checked.clone()
 		values[field.Name] = value
+		if node := value.node(); node != nil && node.Kind == "recipe" {
+			// Recipe captures are held handles, recorded as container
+			// ownership by the constructor.
+			continue
+		}
 		captures = append(captures, prependFacts(field.Name, value.captureFacts())...)
 	}
 	return values, normalizeFacts(captures)
