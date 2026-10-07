@@ -93,8 +93,9 @@ func (l Limits) withDefaults() Limits {
 // RunOptions place and bound a pack process.
 type RunOptions struct {
 	// Dir resolves a relative executable path (normally the manifest's
-	// directory) and is the process working directory. The executable is
-	// never looked up on PATH.
+	// directory) and is the process working directory; empty means the
+	// runner's own. The executable is never looked up on PATH. Both the
+	// program path and the directory are part of the execution identity.
 	Dir string
 	// Env is the complete process environment; nil means empty. A later
 	// entry for a name replaces an earlier one. On Windows the host's
@@ -126,9 +127,9 @@ func Run(ctx context.Context, configuration *Configuration, namespace string, sn
 	}
 	manifest, _ := configuration.registry.Pack(namespace)
 	limits := options.Limits.withDefaults()
-	// The executable and the environment are qualified once, before the
-	// request is bound and serialized; the process receives exactly the
-	// environment its identity names.
+	// The executable, working directory and environment are qualified
+	// once, before the request is bound and serialized; the process
+	// receives exactly what its identity names.
 	path, execution, failure := qualifyExecutable(manifest.Executable, options.Dir)
 	var environment processEnvironment
 	if failure == nil {
@@ -145,7 +146,7 @@ func Run(ctx context.Context, configuration *Configuration, namespace string, sn
 		if err != nil {
 			return Report{}, fmt.Errorf("encode request: %w", err)
 		}
-		answer, failure = runProcess(ctx, path, manifest.Executable.Args, environment.entries(), options.Dir, limits, payload)
+		answer, failure = runProcess(ctx, path, manifest.Executable.Args, environment.entries(), execution.Dir, limits, payload)
 	}
 	if failure == nil {
 		// A response refused after a clean transport keeps the evidence of
@@ -175,17 +176,20 @@ type frameRead struct {
 }
 
 // qualifyExecutable resolves the manifest executable against dir, never
-// PATH, and digests the content of the regular file it names. A file that
-// cannot be read is a spawn failure: the runner would not start it.
+// PATH, and digests the content of the regular file it names. dir, made
+// absolute (the runner's own directory when empty), is the process's
+// working directory. A file that cannot be read is a spawn failure: the
+// runner would not start it.
 func qualifyExecutable(executable Executable, dir string) (string, ExecutionIdentity, *ExecutionFailure) {
+	dir, err := filepath.Abs(dir)
+	if err != nil {
+		return "", ExecutionIdentity{}, &ExecutionFailure{Code: FailureSpawn, Message: err.Error()}
+	}
 	path := executable.Path
 	if !filepath.IsAbs(path) {
 		path = filepath.Join(dir, path)
 	}
-	path, err := filepath.Abs(path)
-	if err != nil {
-		return "", ExecutionIdentity{}, &ExecutionFailure{Code: FailureSpawn, Message: err.Error()}
-	}
+	path = filepath.Clean(path)
 	file, err := os.Open(path)
 	if err != nil {
 		return "", ExecutionIdentity{}, &ExecutionFailure{Code: FailureSpawn, Message: err.Error()}
@@ -200,7 +204,7 @@ func qualifyExecutable(executable Executable, dir string) (string, ExecutionIden
 		return "", ExecutionIdentity{}, &ExecutionFailure{Code: FailureSpawn, Message: "read pack executable: " + err.Error()}
 	}
 	script := string(head.data) == "#!"
-	return path, ExecutionIdentity{Executable: "sha256:" + hex.EncodeToString(hash.Sum(nil)), Complete: !script && len(executable.Args) == 0}, nil
+	return path, ExecutionIdentity{Program: path, Dir: dir, Executable: "sha256:" + hex.EncodeToString(hash.Sum(nil)), Complete: !script && len(executable.Args) == 0}, nil
 }
 
 // runProcess starts the pack at path in its own process group, writes the

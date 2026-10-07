@@ -374,6 +374,62 @@ func TestRunQualifiesTheExecutableContent(t *testing.T) {
 	}
 }
 
+// The analysis identity qualifies everything a pack process receives. The
+// fixture reports the document URI, its program path and its working
+// directory: each change gives different output from the same source
+// content and executable bytes, so each must give a different analysis,
+// never one reusable identity with two outputs.
+func TestAnalysisIdentityQualifiesEveryPackInput(t *testing.T) {
+	dir, elsewhere := t.TempDir(), t.TempDir()
+	original, err := os.ReadFile(fixturePack(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	copied := filepath.Join(dir, "same-bytes")
+	if err := os.WriteFile(copied, original, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	run := func(program, uri, cwd string) Report {
+		t.Helper()
+		manifest := fixtureManifest(t, "inputs")
+		manifest.Executable.Path = program
+		registry, err := NewRegistry(testBuiltins, manifest)
+		if err != nil {
+			t.Fatal(err)
+		}
+		snapshot := testSnapshot()
+		snapshot.Source.URI = uri
+		report, err := Run(context.Background(), configure(t, registry, `{"version":1}`), "fixture", snapshot, RunOptions{Dir: cwd})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !report.Complete || len(report.Findings) != 1 {
+			t.Fatalf("%+v", report)
+		}
+		return report
+	}
+	base := run(fixturePack(t), "file:///w/a.ef", dir)
+	for name, other := range map[string]Report{
+		"document URI":      run(fixturePack(t), "file:///w/b.ef", dir),
+		"program path":      run(copied, "file:///w/a.ef", dir),
+		"working directory": run(fixturePack(t), "file:///w/a.ef", elsewhere),
+	} {
+		if other.Findings[0].Message == base.Findings[0].Message {
+			t.Fatalf("%s: the pack saw no difference: %s", name, other.Findings[0].Message)
+		}
+		if other.Analysis.Digest == base.Analysis.Digest {
+			t.Errorf("%s: two outputs share the analysis %s", name, base.Analysis.Digest)
+		}
+	}
+	// Without a process the snapshot alone must still qualify the analysis.
+	configuration := fixtureConfiguration(t)
+	a, b := testSnapshot(), testSnapshot()
+	a.Source.URI, b.Source.URI = "file:///w/a.ef", "file:///w/b.ef"
+	if configuration.Analysis(a).Digest == configuration.Analysis(b).Digest {
+		t.Errorf("the document URI does not qualify the analysis")
+	}
+}
+
 func fixtureConfiguration(t *testing.T) *Configuration {
 	t.Helper()
 	registry, err := NewRegistry(testBuiltins, fixtureManifest(t, "serve"))

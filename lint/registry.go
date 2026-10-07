@@ -453,26 +453,34 @@ func (c *Configuration) Inspect() []RuleInfo {
 	return rules
 }
 
-// AnalysisIdentity qualifies one lint analysis. It combines the semantic
-// snapshot and producer with the fact schema, every selected pack identity
-// and the configuration identity, plus, for a report a pack process
-// produced, that process's execution identity. ReuseScope is the semantic
+// AnalysisIdentity qualifies one lint analysis by every input a pack
+// receives. It combines the semantic snapshot and producer with the fact
+// schema, every selected pack identity and the configuration identity, the
+// digest of the snapshot exactly as a pack receives it, plus, for a report
+// a pack process produced, that process's execution identity. With the
+// configuration, the snapshot decides every other request field, so the
+// identity commits to the whole request. ReuseScope is the semantic
 // snapshot's scope, or "none" when the snapshot or the execution is
 // unqualified.
 type AnalysisIdentity struct {
-	Digest        string             `json:"digest"`
-	ReuseScope    string             `json:"reuseScope"`
-	Semantic      Semantic           `json:"semantic"`
-	FactSchema    Schema             `json:"factSchema"`
-	Packs         []string           `json:"packs"`
-	Configuration string             `json:"configuration"`
-	Execution     *ExecutionIdentity `json:"execution,omitempty"`
-	InProcess     bool               `json:"inProcess,omitempty"`
+	Digest        string   `json:"digest"`
+	ReuseScope    string   `json:"reuseScope"`
+	Semantic      Semantic `json:"semantic"`
+	FactSchema    Schema   `json:"factSchema"`
+	Packs         []string `json:"packs"`
+	Configuration string   `json:"configuration"`
+	// Snapshot digests the snapshot's wire form: the document URI and byte
+	// count and every fact family, never the host-only source text.
+	Snapshot  string             `json:"snapshot"`
+	Execution *ExecutionIdentity `json:"execution,omitempty"`
+	InProcess bool               `json:"inProcess,omitempty"`
 }
 
-// ExecutionIdentity qualifies the process behind a report. Executable is
-// the content digest of the program file the runner started, read just
-// before it started it. Complete is false when that content cannot stand
+// ExecutionIdentity qualifies the process behind a report. Program is the
+// absolute path the runner started, which the process sees as its first
+// argument, and Dir its working directory. Executable is the content
+// digest of that program file, read just before the runner started it.
+// Complete is false when that content cannot stand
 // for the pack's implementation: a script (a file starting with #!) runs an
 // interpreter over code outside it, and manifest arguments can name further
 // code. The libraries a native executable loads are outside it either way.
@@ -481,6 +489,8 @@ type AnalysisIdentity struct {
 // value distinct from an absent one. Variables lists those names; Effra
 // reports names and the digest, never values.
 type ExecutionIdentity struct {
+	Program     string   `json:"program"`
+	Dir         string   `json:"dir"`
 	Executable  string   `json:"executable"`
 	Complete    bool     `json:"complete"`
 	Environment string   `json:"environment"`
@@ -510,7 +520,18 @@ func (a AnalysisIdentity) inProcess() AnalysisIdentity {
 // Analysis computes the analysis identity of evaluating this configuration
 // over snapshot.
 func (c *Configuration) Analysis(snapshot *Snapshot) AnalysisIdentity {
-	identity := AnalysisIdentity{Semantic: snapshot.Semantic, FactSchema: snapshot.Schema, Packs: []string{}, Configuration: c.Identity()}
+	wire, err := json.Marshal(snapshot)
+	if err != nil {
+		panic(err)
+	}
+	return c.analysis(snapshot, wire)
+}
+
+// analysis is Analysis over the snapshot's wire form, which the runner has
+// already encoded for the request.
+func (c *Configuration) analysis(snapshot *Snapshot, wire []byte) AnalysisIdentity {
+	sum := sha256.Sum256(wire)
+	identity := AnalysisIdentity{Semantic: snapshot.Semantic, FactSchema: snapshot.Schema, Packs: []string{}, Configuration: c.Identity(), Snapshot: "sha256:" + hex.EncodeToString(sum[:])}
 	for _, manifest := range c.registry.packs {
 		identity.Packs = append(identity.Packs, manifest.Namespace+"@"+manifest.Identity())
 	}

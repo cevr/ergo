@@ -121,6 +121,18 @@ func main() {
 		env := *pack
 		env.Rules = []*lint.Rule{&rule}
 		lint.Main(&env)
+	case "inputs":
+		// Reports what it receives beyond the facts: the document URI, the
+		// program path it was started as and its working directory.
+		rule := *pack.Rules[0]
+		rule.Check = func(pass *lint.Pass) error {
+			dir, _ := os.Getwd()
+			pass.Reportf(pass.Snapshot.FunctionNamed("main").Span, "uri=%s program=%s dir=%s", pass.Snapshot.Source.URI, os.Args[0], dir)
+			return nil
+		}
+		inputs := *pack
+		inputs.Rules = []*lint.Rule{&rule}
+		lint.Main(&inputs)
 	case "bulky":
 		// Valid findings whose response exceeds the default byte limit;
 		// lint's run_test.go evaluates the same rule in-process.

@@ -204,7 +204,7 @@ func prepare(configuration *Configuration, namespace string, snapshot *Snapshot)
 			Rules:    []RequestRule{},
 			Snapshot: wire,
 		},
-		report: Report{Analysis: configuration.Analysis(snapshot), Complete: true, Rules: []RuleStatus{}, Findings: []ReportedFinding{}},
+		report: Report{Analysis: configuration.analysis(snapshot, wire), Complete: true, Rules: []RuleStatus{}, Findings: []ReportedFinding{}},
 	}
 	for _, metadata := range manifest.Rules {
 		id := namespace + "/" + metadata.Name
