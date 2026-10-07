@@ -109,6 +109,9 @@ func (r *Result) Emit(entry bool) (string, string, error) {
 	if r.Program.GoOnly {
 		return "", "", fmt.Errorf("program uses features currently implemented only for Go")
 	}
+	if err := r.codecEmissionAvailable(); err != nil {
+		return "", "", err
+	}
 	if entry {
 		if err := r.Entry(); err != nil {
 			return "", "", err

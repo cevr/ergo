@@ -254,6 +254,9 @@ func (r *Result) GoApplication(mode GoGenerationMode) (*GoApplication, error) {
 }
 
 func (r *Result) goApplication(mode GoGenerationMode, hostRoots ...applicationHostRoot) (*GoApplication, error) {
+	if err := r.codecEmissionAvailable(); err != nil {
+		return nil, err
+	}
 	plan, err := r.applicationPlan(mode, maxApplicationPlanWork, hostRoots...)
 	if err != nil {
 		return nil, err
