@@ -349,3 +349,41 @@ effect fn main() -> void {
 		t.Fatalf("JS execution:\n%s", output)
 	}
 }
+
+// A recovered recipe publishes either the original success or the handler's
+// invocation result, so a stored recipe field of the recovered value joins
+// both occurrences. An unresolved handler leaves the field evidence missing.
+func TestRecoveryJoinsStoredFieldOccurrences(t *testing.T) {
+	for _, reverse := range []bool{false, true} {
+		for _, test := range []struct {
+			name, handler, parameter string
+			valid                    bool
+		}{
+			{"failing stored handler keeps the borrowed proof", "refuse", "", true},
+			{"acquiring stored handler is owned by the scope", "reopen", "", false},
+			{"unresolved handler leaves field evidence missing", "handler", ", handler: fn(Missing) -> Opener", false},
+		} {
+			t.Run(fmt.Sprintf("%s/reverse=%t", test.name, reverse), func(t *testing.T) {
+				declarations := []string{
+					`error Missing`,
+					`record Opener { open: Effect<File, { IoError }> }`,
+					`effect fn borrowed(file: File) -> File { file }`,
+					`effect fn absent() -> File raises { IoError } { fail IoError }`,
+					`effect fn original(file: File) -> Opener raises { Missing } { if true { fail Missing } else { Opener { open: borrowed(file) } } }`,
+					`fn refuse(failure: Missing) -> Opener { Opener { open: absent() } }`,
+					`fn reopen(failure: Missing) -> Opener { Opener { open: Files.openRead("examples/fixture.txt").provide<Files>(LiveFiles) } }`,
+					`effect fn leak(file: File` + test.parameter + `) -> File raises { IoError } { scope { let opener = run original(file).recover<Missing>(` + test.handler + `)
+    run opener.open } }`,
+					`effect fn main() -> void { void }`,
+				}
+				if reverse {
+					slices.Reverse(declarations)
+				}
+				r := Compile(strings.Join(declarations, "\n"))
+				if r.Checked != test.valid || (!test.valid && !hasCode(r, "EF123")) {
+					t.Fatalf("recovered field ownership: %+v", r.Diagnostics)
+				}
+			})
+		}
+	}
+}

@@ -47,13 +47,14 @@ func (c *checker) recoverFailure(e *Expr, env map[string]checkedExpression, inEf
 		c.diagnostic("EF106", "recovery handler must return "+c.displayTypeID(t.resultID()), e.Right.Span)
 	}
 	// The recovered recipe publishes either the original success or the
-	// handler's invocation result. Join both result ownerships and both
-	// capture sets: dropping either branch would turn an acquisition into a
-	// false borrowed proof.
+	// handler's invocation result. Join both complete result occurrences
+	// (ownership and field evidence) and both capture sets: dropping either
+	// branch would turn an acquisition into a false borrowed proof.
 	argument := c.checkedDataID(payload, nil, nil)
-	handled := c.callbackResultOwnership(handler.callableEvidence, []checkedExpression{argument}, node.Result, 0)
+	handled, fields := c.handlerResult(handler.callableEvidence, argument, node.Result, t.resultID(), e.Span)
 	t.setOwnership(mergeFacts(t.ownershipFacts(), handled))
 	t.setCaptures(mergeFacts(t.captureFacts(), handler.captureFacts()))
+	t.fields = c.joinKnownFields(t.resultID(), t.fields, fields, e.Span)
 	// A callable produced by the handler has no named-callee evidence.
 	t.callableEvidence = joinCallableEvidence(t.callableEvidence, callableEvidence{})
 	t.callableDecl = nil
@@ -65,6 +66,52 @@ func (c *checker) recoverFailure(e *Expr, env map[string]checkedExpression, inEf
 	}
 	t.value = c.recontractRows(t, c.internRow(failures), c.internRow(services))
 	return t
+}
+
+// handlerResult summarizes one invocation of a recovery handler: the result
+// ownership, including the handles held by its fields, and its field
+// occurrences. Field evidence exists only when every possible callee is a
+// named, non-generic function with summarized return fields; otherwise the
+// fields are nil, which the join treats as any value of the layout.
+func (c *checker) handlerResult(evidence callableEvidence, argument checkedExpression, result, layout TypeID, span Span) ([]OwnershipFact, map[string]checkedExpression) {
+	arguments := []checkedExpression{argument}
+	owners := c.callbackResultOwnership(evidence, arguments, result, 0)
+	if evidence.unresolved || evidence.count == 0 || evidence.parameter != nil {
+		return owners, nil
+	}
+	var fields map[string]checkedExpression
+	for i, f := range evidence.callees[:evidence.count] {
+		if len(f.TypeParameters) > 0 || len(f.RowParameters) > 0 {
+			return owners, nil
+		}
+		if !f.Effect {
+			// A pure handler's produced value holds its captured handles.
+			owners = mergeFacts(owners, c.instantiateCallbackFacts(f.Captures, f, arguments, 0))
+		}
+		occurrence := c.instantiateFieldOccurrences(f.returnFields, f, arguments, nil, nil, 0)
+		for name, value := range occurrence {
+			owners = mergeFacts(owners, prependFacts(name, heldFacts(value)))
+			owners = mergeFacts(owners, prependFacts(name, value.captureFacts()))
+		}
+		if i == 0 {
+			fields = occurrence
+		} else {
+			fields = c.joinKnownFields(layout, fields, occurrence, span)
+		}
+	}
+	return owners, fields
+}
+
+// joinKnownFields joins two field evidence maps for values of one layout.
+// Missing evidence on either side may denote any value, so the join is
+// missing too rather than the other side's narrower evidence.
+func (c *checker) joinKnownFields(layout TypeID, a, b map[string]checkedExpression, span Span) map[string]checkedExpression {
+	if a == nil || b == nil {
+		return nil
+	}
+	left, right := c.checkedDataID(layout, nil, nil), c.checkedDataID(layout, nil, nil)
+	left.fields, right.fields = a, b
+	return c.joinExpressionFields(left, right, span, 0, new(int))
 }
 
 // recoverFailure lowers recovery to efRecover. The recipe and handler values
