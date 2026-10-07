@@ -82,7 +82,6 @@ void checked;void reciprocal;void erased;`)
 func TestUnsupportedCallableFormsDiagnoseAtTheirSourceBoundary(t *testing.T) {
 	for _, test := range []struct{ source, message string }{
 		{`effect fn main()->void{let callback=fn(x:string)->string{x};void}`, "anonymous functions and closure captures"},
-		{`effect fn hello()->string{"x"} fn pick(flag:bool)->Effect<string>{if flag {hello()} else {hello()}} effect fn main()->void{void}`, "returning Effect values from branches is not supported"},
 		{`effect fn generic<E: raises>(cb:effect fn(string)->string raises {E})->string raises {E}{run cb("x")} effect fn main()->void{let callback=generic;void}`, "first-class polymorphic values are unsupported"},
 	} {
 		t.Run(test.message, func(t *testing.T) {

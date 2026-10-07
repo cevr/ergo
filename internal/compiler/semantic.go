@@ -4020,13 +4020,25 @@ func (c *checker) addDeferredEvaluation(e ExpressionEvaluation, t checkedExpress
 }
 
 func (c *checker) block(b *Block, env map[string]checkedExpression, effect bool) checkedExpression {
-	return c.blockReturning(b, env, effect, invalidTypeID)
+	return c.blockValue(b, env, effect, false)
+}
+
+// branchBlock checks an if or match arm. Its final expression is the value of
+// the enclosing branch expression, so a recipe there is selected rather than
+// discarded; the statement or slot that consumes the branch decides whether
+// that value is used.
+func (c *checker) branchBlock(b *Block, env map[string]checkedExpression, effect bool) checkedExpression {
+	return c.blockValue(b, env, effect, true)
 }
 
 // blockReturning checks a block whose final expression initializes result.
 // A recipe in that position is a returned value, not a discarded lazy
 // effect, only when the declared slot is itself a recipe contract.
 func (c *checker) blockReturning(b *Block, env map[string]checkedExpression, effect bool, result TypeID) checkedExpression {
+	return c.blockValue(b, env, effect, c.recipeType(result))
+}
+
+func (c *checker) blockValue(b *Block, env map[string]checkedExpression, effect bool, recipeValue bool) checkedExpression {
 	out := c.checkedData(voidTypeName)
 	env = clone(env)
 	terminated := false
@@ -4094,7 +4106,7 @@ func (c *checker) blockReturning(b *Block, env map[string]checkedExpression, eff
 			out = c.checkedData(voidTypeName)
 			out.evaluation = previousEvaluation
 		} else {
-			returned := index == len(b.Statements)-1 && c.recipeType(result)
+			returned := index == len(b.Statements)-1 && recipeValue
 			if t.isEffect() && !returned {
 				c.diagnostic("EF105", "unused lazy effect; execute with run or bind it with let", s.Span)
 			}
@@ -4607,7 +4619,7 @@ func (c *checker) expr(e *Expr, env map[string]checkedExpression, inEffect bool)
 		if condition.isEffect() || conditionNode == nil || conditionNode.Kind != "primitive" || conditionNode.Name != "bool" {
 			c.diagnostic("EF106", "if condition must be bool", e.Left.Span)
 		}
-		a, b := c.block(e.Then, env, inEffect), c.block(e.Else, env, inEffect)
+		a, b := c.branchBlock(e.Then, env, inEffect), c.branchBlock(e.Else, env, inEffect)
 		if c.isKind(a, "never") {
 			t = b
 		} else if c.isKind(b, "never") {
@@ -4625,9 +4637,6 @@ func (c *checker) expr(e *Expr, env map[string]checkedExpression, inEffect bool)
 			if a.callableDecl != b.callableDecl {
 				t.callableDecl = nil
 			}
-		}
-		if a.isEffect() || b.isEffect() {
-			c.diagnostic("EF103", "returning Effect values from branches is not supported in this prototype", e.Span)
 		}
 		t.evaluation = c.unionEvaluationFacts(condition.evaluation, c.unionEvaluationFacts(a.evaluation, b.evaluation))
 	default:
@@ -4903,7 +4912,7 @@ func (c *checker) match(e *Expr, env map[string]checkedExpression, inEffect bool
 			}
 			branchEnv[binding] = bound
 		}
-		branch := c.block(arm.Body, branchEnv, inEffect)
+		branch := c.branchBlock(arm.Body, branchEnv, inEffect)
 		if !c.isKind(branch, "never") {
 			if !haveResult {
 				result, haveResult = branch, true

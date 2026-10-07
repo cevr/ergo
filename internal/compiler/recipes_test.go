@@ -457,3 +457,120 @@ effect fn readIt(file: File) -> string raises { IoError } {
 		})
 	}
 }
+
+const branchRecipeSource = `error Late
+error Lost
+enum Choice {
+    First
+    Second
+}
+effect fn tick(label: string) -> string raises { Late } uses { Console } {
+    run Console.log("tick " + label)
+    label
+}
+effect fn tock(label: string) -> string raises { Lost } uses { Console } {
+    run Console.log("tock " + label)
+    label
+}
+fn pick(flag: bool) -> Effect<string, { Late, Lost }, { Console }> {
+    if flag {
+        tick("if")
+    } else {
+        tock("if")
+    }
+}
+fn choose(choice: Choice) -> Effect<string, { Late, Lost }, { Console }> {
+    match choice {
+        Choice.First => tick("match"),
+        Choice.Second => tock("match")
+    }
+}
+effect fn main() -> void {
+    let selected = pick(true)
+    let matched = choose(Choice.Second {})
+    run Console.log("selected").provide<Console>(Stdout)
+    let first = run selected.provide<Console>(Stdout).catch<Late>("late").catch<Lost>("lost")
+    let second = run selected.provide<Console>(Stdout).catch<Late>("late").catch<Lost>("lost")
+    let third = run matched.provide<Console>(Stdout).catch<Late>("late").catch<Lost>("lost")
+    run Console.log(first + second + third).provide<Console>(Stdout)
+}
+`
+
+// A branch selects a recipe value without running it; each explicit run
+// executes the selected recipe again.
+func TestRecipeBranchResultsRunOnlyWhenRunOnGoAndJS(t *testing.T) {
+	const expected = "selected\ntick if\ntick if\ntock match\nififmatch\n"
+	runGenericDataNative(t, branchRecipeSource, expected)
+	if output := runJSForTarget(t, "js", branchRecipeSource, `await Effect.runPromise(__ef_function_main());`); output != expected {
+		t.Fatalf("JS execution:\n%s", output)
+	}
+}
+
+func TestRecipeBranchResultsJoinRowsAndKeepDiscardRefusal(t *testing.T) {
+	r := Compile(branchRecipeSource)
+	if !r.Checked {
+		t.Fatal(r.Diagnostics)
+	}
+	for _, anchor := range []string{"if flag", "match choice"} {
+		info, err := r.TypeAt(strings.Index(branchRecipeSource, anchor))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.Type.Contract.Kind != "recipe" || !slices.Equal(info.Type.Errors, []string{"Late", "Lost"}) || !slices.Equal(info.Type.Services, []string{"Console"}) {
+			t.Fatalf("%s branch rows not joined: %+v", anchor, info.Type)
+		}
+	}
+	declarations := branchRecipeSource[:strings.Index(branchRecipeSource, "fn pick")]
+	for _, test := range []struct{ name, source, code, message string }{
+		{"joined row exceeds a narrower declared row", `fn narrow(flag: bool) -> Effect<string, { Late }, { Console }> {
+    if flag {
+        tick("a")
+    } else {
+        tock("b")
+    }
+}
+effect fn main() -> void {
+    void
+}`, "EF106", "body returns Effect<string, {Late, Lost}, {Console}>; expected Effect<string, {Late}, {Console}>"},
+		{"branch-selected recipe keeps its captured owner", `effect fn readIt(file: File) -> string raises { IoError } {
+    run Files.readText(file).provide<Files>(LiveFiles)
+}
+effect fn main() -> void raises { IoError } {
+    let r = scope {
+        let file = run Files.openRead("x").provide<Files>(LiveFiles)
+        if true {
+            readIt(file)
+        } else {
+            readIt(file)
+        }
+    }
+    void
+}`, "EF123", "value owned by closing scope cannot escape"},
+		{"discarded branch recipe", `effect fn main() -> void uses { Console } {
+    if true {
+        tick("a")
+    } else {
+        tock("b")
+    }
+    void
+}`, "EF105", "unused lazy effect"},
+		{"branch recipe is not an executed result", `effect fn main() -> string uses { Console } {
+    if true {
+        tick("a")
+    } else {
+        tock("b")
+    }
+}`, "EF105", "unused lazy effect"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			r := Compile(declarations + test.source)
+			found := false
+			for _, diagnostic := range r.Diagnostics {
+				found = found || diagnostic.Code == test.code && strings.Contains(diagnostic.Message, test.message)
+			}
+			if r.Checked || !found {
+				t.Fatalf("want %s %q: %+v", test.code, test.message, r.Diagnostics)
+			}
+		})
+	}
+}
