@@ -261,11 +261,15 @@ func (e *execution) accept(response Response, limits Limits) *ExecutionFailure {
 	if total > limits.MaxFindings {
 		return fail(FailureOversized, "response carries %d findings; the limit is %d", total, limits.MaxFindings)
 	}
+	// The response must answer exactly the requested set. Every pack-level
+	// refusal is decided here, before any result is recorded.
 	for _, requested := range e.request.Rules {
-		result, ok := results[requested.Name]
-		if !ok {
+		if _, ok := results[requested.Name]; !ok {
 			return fail(FailureInvalid, "response has no result for rule %q", requested.Name)
 		}
+	}
+	for _, requested := range e.request.Rules {
+		result := results[requested.Name]
 		id := e.namespace + "/" + requested.Name
 		status := RuleStatus{Rule: id, Status: result.Status, Reason: result.Reason}
 		if result.Status == StatusCompleted {
@@ -297,8 +301,9 @@ func validateFindings(findings []Finding, source Source) string {
 }
 
 // fail records a pack-level failure: every requested rule failed with it
-// and no finding of the pack is reported. accept never records a result
-// before deciding a pack-level failure, so there is nothing to retract.
+// and no finding of the pack is reported. It is only called on an execution
+// with no recorded result: accept decides every pack-level refusal, including
+// an incomplete rule set, before it records any result.
 func (e *execution) fail(failure *ExecutionFailure) {
 	e.report.Failure = failure
 	for _, requested := range e.request.Rules {

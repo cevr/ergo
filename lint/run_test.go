@@ -365,3 +365,29 @@ func TestServeAnswersAnUnsupportedProtocolWithItsOwnVersion(t *testing.T) {
 		}
 	}
 }
+
+// A response that answers an earlier rule validly but omits a later one is
+// refused as a whole: none of its findings is published and every requested
+// rule has exactly one failed status.
+func TestRunRefusesAPartialResponseAtomically(t *testing.T) {
+	manifest := fixtureManifest(t, "raw-valid")
+	second := manifest.Rules[0]
+	second.Name = "zz-second"
+	manifest.Rules = append(manifest.Rules, second)
+	registry, err := NewRegistry(testBuiltins, manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	report, err := Run(context.Background(), configure(t, registry, `{"version":1}`), "fixture", testSnapshot(), RunOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []RuleStatus{
+		{Rule: "fixture/rename-main", Status: StatusFailed, Reason: "pack-failed: " + FailureInvalid},
+		{Rule: "fixture/zz-second", Status: StatusFailed, Reason: "pack-failed: " + FailureInvalid},
+	}
+	if report.Complete || report.Failure == nil || report.Failure.Code != FailureInvalid || !strings.Contains(report.Failure.Message, `no result for rule "zz-second"`) ||
+		len(report.Findings) != 0 || !reflect.DeepEqual(report.Rules, want) {
+		t.Fatalf("partial response leaked into the report: %+v %+v", report, report.Failure)
+	}
+}
