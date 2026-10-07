@@ -561,3 +561,135 @@ func TestValidateGraphViewRejectsBrokenClosure(t *testing.T) {
 		}
 	}
 }
+
+func layerBindingNode(t *testing.T, view *GraphView, plan, service string) string {
+	t.Helper()
+	for _, node := range view.Nodes {
+		if node.Data.Effra.Kind == "layer-binding" && node.Data.Effra.Binding.Service == service && strings.HasPrefix(node.ID, plan+":binding:") {
+			return node.ID
+		}
+	}
+	t.Fatalf("no %s binding of %s", service, plan)
+	return ""
+}
+
+// requireReferenceClosure checks that a view publishes every node its edges
+// name in metadata, that each closure node is such a reference outside the
+// traversal (no incident edge, never frontier), and that the accounting
+// separates closure from selection.
+func requireReferenceClosure(t *testing.T, view *GraphView) []string {
+	t.Helper()
+	referenced, incident := map[string]bool{}, map[string]bool{}
+	for _, edge := range view.Edges {
+		incident[edge.SourceID], incident[edge.TargetID] = true, true
+		for _, reference := range graphEdgeReferences(view.Data.Effra.Kind, edge) {
+			if viewNode(view, reference.id) == nil {
+				t.Fatalf("edge %s references unpublished %s %s", edge.ID, reference.role, reference.id)
+			}
+			referenced[reference.id] = true
+		}
+	}
+	closure := []string{}
+	for _, node := range view.Nodes {
+		if !node.Data.Effra.Closure {
+			continue
+		}
+		if !referenced[node.ID] || incident[node.ID] || node.Data.Effra.Frontier || slices.Contains(view.Data.Effra.Completeness.Frontier, node.ID) {
+			t.Fatalf("closure node %s is not an untraversed reference", node.ID)
+		}
+		closure = append(closure, node.ID)
+	}
+	completeness := view.Data.Effra.Completeness
+	if completeness.ClosureNodes != len(closure) || completeness.PublishedNodes != len(view.Nodes) || completeness.SelectedNodes != len(view.Nodes)-len(closure) {
+		t.Fatalf("closure accounting is wrong: %+v with %d closure nodes", completeness, len(closure))
+	}
+	return closure
+}
+
+// Focused layers views select edges whose metadata names plans and
+// replacement sites outside the traversal. Those nodes are published as
+// closure, so the views validate without widening the requested boundary.
+func TestGraphViewFocusedLayersPublishReferencedClosure(t *testing.T) {
+	r := checkedGraphExample(t, "layers", "go")
+	whole := graphView(t, r, map[string]any{"kind": "layers"})
+	account := layerBindingNode(t, whole, layerID("Accounts"), "Account")
+	replacement := ""
+	for _, node := range whole.Nodes {
+		if node.Data.Effra.Kind == "layer-replacement" && strings.HasPrefix(node.ID, layerID("Fixture")+":replace:") {
+			replacement = node.ID
+		}
+	}
+	for _, test := range []struct {
+		name    string
+		fields  map[string]any
+		closure string
+	}{
+		{"replacement", map[string]any{"focus": layerID("Fixture"), "direction": "outgoing", "depth": 1}, replacement},
+		{"plan-qualified depends-on", map[string]any{"focus": account, "direction": "outgoing", "depth": 1, "edgeKinds": []any{"depends-on"}}, layerID("Accounts")},
+		{"binding neighborhood", map[string]any{"focus": account, "depth": 1}, replacement},
+	} {
+		test.fields["kind"] = "layers"
+		view, err := r.GraphView(graphRequest(t, test.fields))
+		if err != nil {
+			t.Fatalf("%s: focused layers view refused: %v", test.name, err)
+		}
+		closure := requireReferenceClosure(t, view)
+		if !slices.Contains(closure, test.closure) {
+			t.Fatalf("%s: %s is not published as closure: %v", test.name, test.closure, closure)
+		}
+	}
+}
+
+// Every focused view of every kind on every checked example validates: each
+// node as the focus, in each direction, over every relation, and for the
+// kinds whose edges name nodes in metadata, over each single relation.
+func TestGraphViewFocusedViewsValidateOnEveryExample(t *testing.T) {
+	files, err := filepath.Glob("../../examples/*.ef")
+	if err != nil || len(files) == 0 {
+		t.Fatalf("no examples: %v", err)
+	}
+	focused := 0
+	for _, file := range files {
+		raw, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, target := range []string{"go", "js"} {
+			r := CompileAt(string(raw), target, filepath.Dir(file))
+			if !r.Checked {
+				continue
+			}
+			for _, kind := range []GraphKind{GraphKindDependency, GraphKindLayers, GraphKindApplication} {
+				whole, err := r.GraphView(graphRequest(t, map[string]any{"kind": string(kind)}))
+				if err != nil {
+					continue
+				}
+				relations := [][]any{nil}
+				for _, relation := range graphKindRelations[kind] {
+					if kind != GraphKindDependency {
+						relations = append(relations, []any{relation})
+					}
+				}
+				for _, node := range whole.Nodes {
+					for _, direction := range []string{"outgoing", "incoming", "both"} {
+						for _, edgeKinds := range relations {
+							fields := map[string]any{"kind": string(kind), "focus": node.ID, "direction": direction, "depth": 1}
+							if edgeKinds != nil {
+								fields["edgeKinds"] = edgeKinds
+							}
+							view, err := r.GraphView(graphRequest(t, fields))
+							if err != nil {
+								t.Fatalf("%s %s %v: %v", filepath.Base(file), target, fields, err)
+							}
+							requireReferenceClosure(t, view)
+							focused++
+						}
+					}
+				}
+			}
+		}
+	}
+	if focused == 0 {
+		t.Fatal("no focused view was checked")
+	}
+}

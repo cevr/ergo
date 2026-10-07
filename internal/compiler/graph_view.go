@@ -85,6 +85,9 @@ type GraphNodeFacts struct {
 	Retention *GraphRetentionFacts `json:"retention,omitempty"`
 	Collapsed *GraphCollapsedFacts `json:"collapsed,omitempty"`
 	Frontier  bool                 `json:"frontier,omitempty"`
+	// Closure marks a node published only because a selected edge names it
+	// in metadata (a plan or a replacement site); it was not traversed.
+	Closure bool `json:"closure,omitempty"`
 }
 
 // GraphEdgeFacts identify one checked relation occurrence.
@@ -133,6 +136,8 @@ type GraphSelection struct {
 
 // GraphCompleteness separates an intentional selection from a refusal: a
 // successful view is complete for its scope, and the fact totals are exact.
+// Published nodes are the selected nodes left visible by collapse plus the
+// closure nodes that selected edges reference.
 type GraphCompleteness struct {
 	Scope          string   `json:"scope"`
 	Complete       bool     `json:"complete"`
@@ -143,6 +148,7 @@ type GraphCompleteness struct {
 	SelectedEdges  int      `json:"selectedEdges"`
 	PublishedNodes int      `json:"publishedNodes"`
 	PublishedEdges int      `json:"publishedEdges"`
+	ClosureNodes   int      `json:"closureNodes"`
 	Frontier       []string `json:"frontier"`
 }
 
@@ -782,6 +788,7 @@ type GraphRetentionFacts struct {
 // graphSelection is the selected subgraph before publication.
 type graphSelection struct {
 	nodes    map[string]bool
+	closure  map[string]bool
 	edges    []int
 	frontier []string
 	parents  map[string]string
@@ -804,7 +811,7 @@ func (f *graphFacts) selectGraph(request GraphRequest, limits GraphViewLimits) (
 			return nil, graphRefusal(GraphRefusalInvalidView, "fact edge %s has an unpublished endpoint", fact.edge.ID)
 		}
 	}
-	selection := &graphSelection{nodes: map[string]bool{}, parents: map[string]string{}, hidden: map[string][]string{}, hiddenN: map[string]int{}}
+	selection := &graphSelection{nodes: map[string]bool{}, closure: map[string]bool{}, parents: map[string]string{}, hidden: map[string][]string{}, hiddenN: map[string]int{}}
 	if request.Focus == "" {
 		for id := range f.nodes {
 			selection.nodes[id] = true
@@ -877,7 +884,24 @@ func (f *graphFacts) selectGraph(request GraphRequest, limits GraphViewLimits) (
 	if err := f.collapse(request, selection); err != nil {
 		return nil, err
 	}
+	f.closeReferences(selection)
 	return selection, nil
+}
+
+// closeReferences publishes the nodes that selected edges name in metadata
+// but the traversal did not select, such as the plan qualifying a depends-on
+// edge or a selection's replacement site. Closure nodes are never traversed,
+// gain no edges and never join the frontier, so the requested boundary is
+// unchanged while every published reference resolves.
+func (f *graphFacts) closeReferences(selection *graphSelection) {
+	for _, index := range selection.edges {
+		for _, reference := range graphEdgeReferences(f.kind, f.edges[index].edge) {
+			if !selection.nodes[reference.id] && f.nodes[reference.id] != nil {
+				selection.nodes[reference.id] = true
+				selection.closure[reference.id] = true
+			}
+		}
+	}
 }
 
 // collapse hides the interior members of each containment group. A member
@@ -1036,6 +1060,7 @@ func (r *Result) GraphView(request GraphRequest) (*GraphView, error) {
 			node.Data.Effra.Collapsed = &GraphCollapsedFacts{HiddenMembers: hidden, HiddenEdges: selection.hiddenN[id]}
 		}
 		node.Data.Effra.Frontier = slices.Contains(selection.frontier, id)
+		node.Data.Effra.Closure = selection.closure[id]
 		contract, size, err := r.materializeDependencyContract(fact.contract, limits.TypeProjection.CompatibilityBytes-compatibility)
 		if err != nil {
 			return nil, graphRefusal(GraphRefusalTypeLimit, "graph view contract metadata: %v", err)
@@ -1078,8 +1103,8 @@ func (r *Result) GraphView(request GraphRequest) (*GraphView, error) {
 		Completeness: GraphCompleteness{
 			Scope: scope, Complete: true, Semantics: facts.semantics,
 			FactNodes: len(facts.nodes), FactEdges: len(facts.edges),
-			SelectedNodes: len(nodeIDs) + hiddenCount(selection), SelectedEdges: len(selection.edges) + hiddenEdgeCount(selection),
-			PublishedNodes: len(view.Nodes), PublishedEdges: len(view.Edges), Frontier: selection.frontier,
+			SelectedNodes: len(nodeIDs) - len(selection.closure) + hiddenCount(selection), SelectedEdges: len(selection.edges) + hiddenEdgeCount(selection),
+			PublishedNodes: len(view.Nodes), PublishedEdges: len(view.Edges), ClosureNodes: len(selection.closure), Frontier: selection.frontier,
 		},
 		Facts: GraphFactTables{
 			Sources: append([]SourceInfo{}, r.Sources...), Types: nonNilTypes(projection.Types), Rows: nonNilRows(projection.Rows),
