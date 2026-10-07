@@ -54,6 +54,9 @@ type parser struct {
 	// payloadBraces memoizes constructorBrace by brace token index.
 	payloadBraces map[int]bool
 	types         map[string]*sourceType
+	// absent is absent-construct recognition state; a condition parser has
+	// none and recognizes nothing.
+	absent *absentScan
 }
 type Param struct {
 	Name       string  `json:"name"`
@@ -510,7 +513,7 @@ func parseSyntax(source string) (program *Program, tokens []token, diagnostics [
 			}
 		}
 	}()
-	p := parser{tokens: tokens, types: map[string]*sourceType{}}
+	p := parser{tokens: tokens, types: map[string]*sourceType{}, absent: &absentScan{}}
 	program = &Program{Comments: comments, Errors: map[string]Span{}, Bindings: map[string]Binding{}, UsedImports: map[string]bool{}}
 	program.typeExpressions = p.types
 	for p.peek().kind != "eof" {
