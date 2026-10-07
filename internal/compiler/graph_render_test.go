@@ -195,6 +195,37 @@ func TestRenderGraphViewKeepsParallelEdgesAndIsDeterministic(t *testing.T) {
 	requireGraphRefusal(t, err, GraphRefusalInvalidView)
 }
 
+// The payload budget charges both MCP copies of the payload: structured and
+// escaped text. Exactly that many bytes are admitted; one fewer is refused.
+func TestGraphViewPayloadExactResponseLimit(t *testing.T) {
+	for _, format := range []GraphFormat{GraphFormatJSON, GraphFormatMermaid, GraphFormatDOT} {
+		view := hostileGraphView()
+		payload, _, err := GraphViewPayload(view, format)
+		if err != nil {
+			t.Fatal(err)
+		}
+		structured, _ := encodedSize(payload, 1<<30)
+		escaped, _ := encodedSizeMode(payload, 1<<30, true)
+		// The limit is published inside the view, so iterate to its fixed point.
+		for limit := structured + escaped; ; {
+			view.Data.Effra.Limits.ResponseBytes = limit
+			fitted, _, err := GraphViewPayload(view, format)
+			if err != nil {
+				t.Fatalf("%s exact response limit refused: %v", format, err)
+			}
+			structured, _ = encodedSize(fitted, 1<<30)
+			escaped, _ = encodedSizeMode(fitted, 1<<30, true)
+			if structured+escaped == limit {
+				break
+			}
+			limit = structured + escaped
+		}
+		view.Data.Effra.Limits.ResponseBytes--
+		_, _, err = GraphViewPayload(view, format)
+		requireGraphRefusal(t, err, GraphRefusalResponseLimit)
+	}
+}
+
 func TestRenderGraphViewExactRenderLimit(t *testing.T) {
 	for _, format := range []GraphFormat{GraphFormatMermaid, GraphFormatDOT} {
 		view := hostileGraphView()

@@ -35,9 +35,10 @@ type GraphViewRendered struct {
 }
 
 // GraphViewPayload is the one adapter seam for CLI and MCP: the view itself
-// for json, or the view with its rendering for mermaid and dot. The encoded
-// payload is charged against the view's response budget, so both adapters
-// refuse the same oversized request with the same code.
+// for json, or the view with its rendering for mermaid and dot. The payload
+// is charged as MCP transmits it, structured and again as escaped text,
+// against the view's response budget, so both adapters refuse the same
+// oversized request with the same code.
 func GraphViewPayload(view *GraphView, format GraphFormat) (any, *GraphRendering, error) {
 	var payload any = view
 	var rendering *GraphRendering
@@ -49,7 +50,12 @@ func GraphViewPayload(view *GraphView, format GraphFormat) (any, *GraphRendering
 		rendering = rendered
 		payload = GraphViewRendered{View: view, Rendering: rendered}
 	}
-	if _, err := encodedSize(payload, view.Data.Effra.Limits.ResponseBytes); err != nil {
+	limit := view.Data.Effra.Limits.ResponseBytes
+	raw, err := encodedSize(payload, limit)
+	if err == nil {
+		_, err = encodedSizeMode(payload, limit-raw, true)
+	}
+	if err != nil {
 		return nil, nil, graphRefusal(GraphRefusalResponseLimit, "graph %s response exceeds %d bytes; select with focus, depth or edge kinds", format, view.Data.Effra.Limits.ResponseBytes)
 	}
 	return payload, rendering, nil
