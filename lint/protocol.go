@@ -213,8 +213,9 @@ func prepare(configuration *Configuration, namespace string, snapshot *Snapshot)
 			work.report.Rules = append(work.report.Rules, RuleStatus{Rule: id, Status: StatusOff})
 			continue
 		}
-		if refusal, reason := admit(manifest, metadata, snapshot); refusal != "" {
-			work.report.Rules = append(work.report.Rules, RuleStatus{Rule: id, Status: refusal, Reason: reason})
+		if refusal := admit(manifest, metadata, setting, snapshot); refusal.Status != "" {
+			refusal.Rule = id
+			work.report.Rules = append(work.report.Rules, refusal)
 			continue
 		}
 		work.settings[metadata.Name] = setting
@@ -336,7 +337,7 @@ func (e *execution) fail(failure *ExecutionFailure) {
 func (e *execution) finish() Report {
 	report := e.report
 	for _, status := range report.Rules {
-		if status.Status == StatusSkipped || status.Status == StatusFailed {
+		if status.Status == StatusFailed || status.Status == StatusSkipped && !status.Inapplicable {
 			report.Complete = false
 		}
 	}

@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -78,11 +79,11 @@ func packs(t *testing.T) string {
 				}},
 			}
 		}
-		// A serving fixture whose rule supports only the js target.
-		jsOnly := manifests["fixture-serve"]
-		jsOnly.Rules = []lint.ManifestRule{jsOnly.Rules[0]}
-		jsOnly.Rules[0].Targets = []string{"js"}
-		manifests["fixture-js"] = jsOnly
+		// A serving fixture whose rule supports only the go target.
+		goOnly := manifests["fixture-serve"]
+		goOnly.Rules = []lint.ManifestRule{goOnly.Rules[0]}
+		goOnly.Rules[0].Targets = []string{"go"}
+		manifests["fixture-go"] = goOnly
 		for name, manifest := range manifests {
 			data, _ := json.Marshal(manifest)
 			if built.err = os.MkdirAll(filepath.Join(built.dir, name), 0o755); built.err != nil {
@@ -221,54 +222,87 @@ func TestSessionReportsAPackFailureAsALintRunnerError(t *testing.T) {
 	}
 }
 
-// An enabled pack rule that was skipped has not passed: lint reports a
-// lint-runner error with the skip reason and fails, MCP reports the
-// analysis incomplete, and the LSP publishes the error at the document
-// start.
-func TestSessionFailsPolicyForASkippedPackRule(t *testing.T) {
+// A rule that supports only go, under go and js analyses on one MCP
+// server, and in the LSP under js. Enabled by its pack's default, it does
+// not apply to js: the js analysis is complete and passes, with the skip
+// reported. Enabled by the project's configuration, it is a guarantee js
+// cannot give: js lint fails with a lint-runner error. Either way the go
+// analysis runs it.
+func TestSessionAppliesATargetRestrictedRuleByWhoEnabledIt(t *testing.T) {
 	dir := packs(t)
-	session := load(t, lintpacks.Selection{Manifests: []string{filepath.Join(dir, "fixture-js", "manifest.json")}})
-	result, snapshot := compile(t)
-	if err := result.Qualify(producer.Current()); err != nil {
-		t.Fatal(err)
-	}
-	merged := result.LintWith(false, session.Run(context.Background(), result, snapshot))
-	if merged.Complete || merged.LintPassed || merged.Packs[0].Rules[0].Status != lint.StatusSkipped || merged.Packs[0].Analysis.Execution != nil {
-		t.Fatalf("%+v", merged)
-	}
-	runner := merged.LintDiagnostics[0]
-	if runner.Code != "EFL000" || !strings.Contains(runner.Message, "rule fixture/rename-main of pack fixture") || !strings.HasSuffix(runner.Message, "was skipped: target-unsupported: go") {
-		t.Fatalf("runner error: %+v", merged.LintDiagnostics)
-	}
-
+	manifest := filepath.Join(dir, "fixture-go", "manifest.json")
 	root, _ := filepath.Abs("../../examples/lintpack/testdata")
-	messages := []string{
-		`{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"` + mcp.ProtocolVersion + `","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}`,
-		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
-		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"project.lint","arguments":{"file":"provider_boundary.ef"}}}`,
+	_, snapshot := compile(t)
+	lintTargets := func(session *lintpacks.Session) map[string]compiler.LintResult {
+		t.Helper()
+		messages := []string{
+			`{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"` + mcp.ProtocolVersion + `","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}`,
+			`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
+			`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"project.lint","arguments":{"file":"provider_boundary.ef","target":"go"}}}`,
+			`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"project.lint","arguments":{"file":"provider_boundary.ef","target":"js"}}}`,
+		}
+		var output bytes.Buffer
+		if err := mcp.Serve(root, session, strings.NewReader(strings.Join(messages, "\n")+"\n"), &output); err != nil {
+			t.Fatal(err)
+		}
+		results := map[string]compiler.LintResult{}
+		for _, line := range strings.Split(strings.TrimSpace(output.String()), "\n") {
+			var reply struct {
+				ID     int `json:"id"`
+				Result struct {
+					StructuredContent struct {
+						Lint compiler.LintResult `json:"lint"`
+					} `json:"structuredContent"`
+				} `json:"result"`
+			}
+			if err := json.Unmarshal([]byte(line), &reply); err != nil {
+				t.Fatal(output.String())
+			}
+			if reply.ID > 0 {
+				results[reply.Result.StructuredContent.Lint.Target] = reply.Result.StructuredContent.Lint
+			}
+		}
+		return results
 	}
-	var output bytes.Buffer
-	if err := mcp.Serve(root, session, strings.NewReader(strings.Join(messages, "\n")+"\n"), &output); err != nil {
-		t.Fatal(err)
+	runnerError := func(diagnostics []compiler.LintDiagnostic) bool {
+		for _, diagnostic := range diagnostics {
+			if diagnostic.Code == "EFL000" && strings.HasSuffix(diagnostic.Message, "was skipped: target-unsupported: js") {
+				return true
+			}
+		}
+		return false
 	}
-	lines := strings.Split(strings.TrimSpace(output.String()), "\n")
-	var reply struct {
-		Result struct {
-			StructuredContent struct {
-				Lint compiler.LintResult `json:"lint"`
-			} `json:"structuredContent"`
-		} `json:"result"`
-	}
-	if err := json.Unmarshal([]byte(lines[len(lines)-1]), &reply); err != nil {
-		t.Fatal(output.String())
-	}
-	if lint := reply.Result.StructuredContent.Lint; lint.Complete || lint.LintPassed || len(lint.LintDiagnostics) == 0 || lint.LintDiagnostics[0].Code != "EFL000" {
-		t.Fatalf("MCP lint: %s", output.String())
-	}
-
-	published := publish(t, session, snapshot)
-	if len(published) == 0 || published[0].Code != "EFL000" || published[0].Range != (compiler.DiagnosticRange{}) || !strings.Contains(published[0].Message, "was skipped") {
-		t.Fatalf("published %+v", published)
+	for _, c := range []struct {
+		name     string
+		session  *lintpacks.Session
+		jsPasses bool
+	}{
+		{"pack default", load(t, lintpacks.Selection{Manifests: []string{manifest}}), true},
+		{"project configuration", load(t, lintpacks.Selection{Config: writeConfig(t, `{"version":1,"packs":[{"manifest":`+strconv.Quote(manifest)+`}],"rules":{"fixture/rename-main":"warning"}}`)}), false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			results := lintTargets(c.session)
+			goLint, jsLint := results["go"], results["js"]
+			if !goLint.Complete || !goLint.LintPassed || goLint.Packs[0].Rules[0].Status != lint.StatusCompleted || goLint.Packs[0].Rules[0].Findings != 1 {
+				t.Fatalf("go: %+v", goLint)
+			}
+			status := jsLint.Packs[0].Rules[0]
+			if status.Status != lint.StatusSkipped || status.Reason != "target-unsupported: js" || jsLint.Packs[0].Analysis.Execution != nil {
+				t.Fatalf("js status: %+v", jsLint.Packs[0])
+			}
+			if jsLint.Complete != c.jsPasses || jsLint.LintPassed != c.jsPasses || runnerError(jsLint.LintDiagnostics) == c.jsPasses {
+				t.Fatalf("js: %+v", jsLint)
+			}
+			if status.Inapplicable != c.jsPasses {
+				t.Fatalf("js inapplicable: %+v", status)
+			}
+			published := publishFor(t, "js", c.session, snapshot)
+			if published := slices.ContainsFunc(published, func(d compiler.LSPDiagnostic) bool {
+				return d.Code == "EFL000" && d.Range == (compiler.DiagnosticRange{})
+			}); published == c.jsPasses {
+				t.Fatalf("LSP published a lint-runner error: %v", published)
+			}
+		})
 	}
 }
 
@@ -444,6 +478,11 @@ func TestPackFindingPositionsAgreeAcrossSurfaces(t *testing.T) {
 // diagnostics it published.
 func publish(t *testing.T, session *lintpacks.Session, snapshot compiler.SourceSnapshot) []compiler.LSPDiagnostic {
 	t.Helper()
+	return publishFor(t, "go", session, snapshot)
+}
+
+func publishFor(t *testing.T, target string, session *lintpacks.Session, snapshot compiler.SourceSnapshot) []compiler.LSPDiagnostic {
+	t.Helper()
 	var in, out bytes.Buffer
 	for _, message := range []any{
 		map[string]any{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": map[string]any{}},
@@ -453,7 +492,7 @@ func publish(t *testing.T, session *lintpacks.Session, snapshot compiler.SourceS
 		body, _ := json.Marshal(message)
 		fmt.Fprintf(&in, "Content-Length: %d\r\n\r\n%s", len(body), body)
 	}
-	lsp.Serve("go", session, &in, &out)
+	lsp.Serve(target, session, &in, &out)
 	var published []compiler.LSPDiagnostic
 	for _, body := range frames(t, &out) {
 		var message struct {

@@ -198,7 +198,13 @@ type Problem struct {
 	Message string `json:"message"`
 }
 
-// RuleSetting is the effective, validated setting of one rule.
+// RuleSetting is the effective, validated setting of one rule. Configured
+// is set when a preset or the configuration's own rules state the rule.
+// Enforced is set for an enabled rule that declares targets and that the
+// configuration's own rules state: under a target the rule does not
+// support, it is skipped and the analysis is incomplete. A target-limited
+// rule only its pack's default or a preset enables does not apply to such a
+// target instead.
 type RuleSetting struct {
 	Rule            string   `json:"rule"`
 	Builtin         bool     `json:"builtin,omitempty"`
@@ -206,6 +212,7 @@ type RuleSetting struct {
 	DefaultSeverity Severity `json:"defaultSeverity"`
 	Severity        Severity `json:"severity"`
 	Configured      bool     `json:"configured,omitempty"`
+	Enforced        bool     `json:"enforced,omitempty"`
 	Options         Options  `json:"-"`
 }
 
@@ -220,9 +227,10 @@ type Configuration struct {
 // Configure validates config against the registry. Every rule receives an
 // effective setting: the extended presets in order, then config's own
 // rules, each overlaying what it states. Unconfigured rules use their
-// default severity and default options. Each pack's environment selection
-// is the last one stated by its extended presets and then its Config.Packs
-// entry; none by default. The registry already holds the selected
+// default severity and default options. A target-limited rule that
+// config's own rules state and enable is enforced (RuleSetting.Enforced).
+// Each pack's environment selection is the last one stated by its extended
+// presets and then its Config.Packs entry; none by default. The registry already holds the selected
 // manifests: a Config.Packs entry only contributes its environment, which
 // needs the namespace LoadConfig resolved. A non-empty problem list means
 // no Configuration.
@@ -252,12 +260,14 @@ func (r *Registry) Configure(config Config) (*Configuration, []Problem) {
 		keys = append(keys, key)
 	}
 	slices.Sort(keys)
+	explicit := map[string]bool{}
 	for _, key := range keys {
 		if problem, ok := r.admitRuleKey(key); !ok {
 			problems = append(problems, problem)
 			continue
 		}
 		configured[key] = configured[key].overlay(config.Rules[key])
+		explicit[key] = true
 	}
 	configuration := &Configuration{registry: r, environment: map[string][]string{}}
 	for namespace, selection := range environment {
@@ -267,7 +277,7 @@ func (r *Registry) Configure(config Config) (*Configuration, []Problem) {
 		})
 		configuration.environment[namespace] = names
 	}
-	settle := func(setting RuleSetting, specs []OptionSpec, fixed bool) {
+	settle := func(setting RuleSetting, specs []OptionSpec, fixed, targeted bool) {
 		options := json.RawMessage(nil)
 		if rule, ok := configured[setting.Rule]; ok {
 			setting.Configured = true
@@ -283,6 +293,7 @@ func (r *Registry) Configure(config Config) (*Configuration, []Problem) {
 				}
 			}
 		}
+		setting.Enforced = targeted && explicit[setting.Rule] && setting.Severity != SeverityOff
 		// A disabled rule without options needs no required values; options
 		// given to a disabled rule are still validated.
 		if setting.Severity == SeverityOff && len(options) == 0 {
@@ -297,12 +308,12 @@ func (r *Registry) Configure(config Config) (*Configuration, []Problem) {
 		configuration.settings = append(configuration.settings, setting)
 	}
 	for _, rule := range r.builtins {
-		settle(RuleSetting{Rule: rule.Name, Builtin: true, DefaultSeverity: rule.DefaultSeverity, Severity: rule.DefaultSeverity}, nil, rule.Fixed)
+		settle(RuleSetting{Rule: rule.Name, Builtin: true, DefaultSeverity: rule.DefaultSeverity, Severity: rule.DefaultSeverity}, nil, rule.Fixed, false)
 	}
 	for _, manifest := range r.packs {
 		for _, rule := range manifest.Rules {
 			id := manifest.Namespace + "/" + rule.Name
-			settle(RuleSetting{Rule: id, Pack: manifest.Namespace, DefaultSeverity: rule.DefaultSeverity, Severity: rule.DefaultSeverity}, rule.Options, false)
+			settle(RuleSetting{Rule: id, Pack: manifest.Namespace, DefaultSeverity: rule.DefaultSeverity, Severity: rule.DefaultSeverity}, rule.Options, false, len(rule.Targets) > 0)
 		}
 	}
 	if len(problems) > 0 {
@@ -387,18 +398,20 @@ func (c *Configuration) Environment(namespace string) []string {
 }
 
 // Identity digests the effective settings: severities and options after
-// defaults, and each pack's selected variable names (never values). It is
-// independent of pack identity, so the same configuration text over a
-// changed pack keeps its configuration identity.
+// defaults, whether a target-limited rule is enforced, and each pack's
+// selected variable names (never values). It is independent of pack
+// identity, so the same configuration text over a changed pack keeps its
+// configuration identity.
 func (c *Configuration) Identity() string {
 	type entry struct {
 		Rule     string          `json:"rule"`
 		Severity Severity        `json:"severity"`
 		Options  json.RawMessage `json:"options"`
+		Enforced bool            `json:"enforced,omitempty"`
 	}
 	entries := make([]entry, 0, len(c.settings))
 	for _, setting := range c.settings {
-		entries = append(entries, entry{setting.Rule, setting.Severity, setting.Options.canonical()})
+		entries = append(entries, entry{setting.Rule, setting.Severity, setting.Options.canonical(), setting.Enforced})
 	}
 	identity := map[string]any{"configVersion": ConfigVersion, "rules": entries}
 	environment := map[string][]string{}
@@ -413,8 +426,9 @@ func (c *Configuration) Identity() string {
 	return digest(identity)
 }
 
-// RuleInfo describes one registered rule for inspection. Producing it reads
-// metadata only; no pack code runs.
+// RuleInfo describes one registered rule for inspection. Enforced is the
+// effective setting's (RuleSetting.Enforced). Producing it reads metadata
+// only; no pack code runs.
 type RuleInfo struct {
 	Rule            string       `json:"rule"`
 	Builtin         bool         `json:"builtin,omitempty"`
@@ -429,6 +443,7 @@ type RuleInfo struct {
 	Fixed           bool         `json:"fixed,omitempty"`
 	Requires        []Family     `json:"requires,omitempty"`
 	Targets         []string     `json:"targets,omitempty"`
+	Enforced        bool         `json:"enforced,omitempty"`
 	FactVersions    []int        `json:"factVersions,omitempty"`
 	Options         []OptionSpec `json:"options,omitempty"`
 	// Environment names the host variables the rule's pack receives.
@@ -447,7 +462,7 @@ func (c *Configuration) Inspect() []RuleInfo {
 		for _, rule := range manifest.Rules {
 			id := manifest.Namespace + "/" + rule.Name
 			setting, _ := c.Setting(id)
-			rules = append(rules, RuleInfo{Rule: id, Pack: manifest.Namespace, PackVersion: manifest.Version, PackIdentity: identity, Version: rule.Version, Description: rule.Description, DefaultSeverity: rule.DefaultSeverity, Severity: setting.Severity, Requires: slices.Clone(rule.Requires), Targets: slices.Clone(rule.Targets), FactVersions: slices.Clone(manifest.FactSchema.Versions), Options: slices.Clone(rule.Options), Environment: c.Environment(manifest.Namespace)})
+			rules = append(rules, RuleInfo{Rule: id, Pack: manifest.Namespace, PackVersion: manifest.Version, PackIdentity: identity, Version: rule.Version, Description: rule.Description, DefaultSeverity: rule.DefaultSeverity, Severity: setting.Severity, Requires: slices.Clone(rule.Requires), Targets: slices.Clone(rule.Targets), Enforced: setting.Enforced, FactVersions: slices.Clone(manifest.FactSchema.Versions), Options: slices.Clone(rule.Options), Environment: c.Environment(manifest.Namespace)})
 		}
 	}
 	slices.SortFunc(rules, func(a, b RuleInfo) int { return strings.Compare(a.Rule, b.Rule) })
@@ -593,12 +608,16 @@ const (
 	StatusOff       = "off"
 )
 
-// RuleStatus is the execution status of one selected rule.
+// RuleStatus is the execution status of one selected rule. Inapplicable
+// marks a rule skipped under a target it does not support that is not
+// enforced (RuleSetting.Enforced): it does not apply to this analysis, so
+// its skip leaves the report complete.
 type RuleStatus struct {
-	Rule     string `json:"rule"`
-	Status   string `json:"status"`
-	Reason   string `json:"reason,omitempty"`
-	Findings int    `json:"findings"`
+	Rule         string `json:"rule"`
+	Status       string `json:"status"`
+	Reason       string `json:"reason,omitempty"`
+	Inapplicable bool   `json:"inapplicable,omitempty"`
+	Findings     int    `json:"findings"`
 }
 
 // ReportedFinding is a finding projected with its rule identity and
@@ -614,10 +633,10 @@ type ReportedFinding struct {
 }
 
 // Report is the evaluation result of one pack. Complete is false when any
-// enabled rule was skipped or failed. Failure is set when the pack as a
-// whole failed (its process crashed, hung or answered invalidly); every
-// rule it was asked to run is then failed and none of its findings is
-// reported.
+// enabled rule failed or was skipped, unless the skip is inapplicable.
+// Failure is set when the pack as a whole failed (its process crashed, hung
+// or answered invalidly); every rule it was asked to run is then failed and
+// none of its findings is reported.
 type Report struct {
 	Analysis AnalysisIdentity  `json:"analysis"`
 	Complete bool              `json:"complete"`
@@ -653,23 +672,25 @@ func Evaluate(pack *Pack, configuration *Configuration, snapshot *Snapshot) (Rep
 	return work.finish(), nil
 }
 
-// admit returns the status refusing a rule over snapshot with its reason,
-// or "" when the rule may run. An incompatible fact schema is a failure:
-// the pack cannot read the request at all. A target the rule does not
-// support or an unavailable family is a skip.
-func admit(manifest Manifest, rule ManifestRule, snapshot *Snapshot) (string, string) {
+// admit returns the status refusing a rule over snapshot, or a zero status
+// when the rule may run. An incompatible fact schema is a failure: the pack
+// cannot read the request at all. A target the rule does not support or an
+// unavailable family is a skip. The target skip of a rule the setting does
+// not enforce is inapplicable: only a pack default or preset enabled the
+// rule, and it does not apply to this target.
+func admit(manifest Manifest, rule ManifestRule, setting RuleSetting, snapshot *Snapshot) RuleStatus {
 	if snapshot.Schema.Name != FactSchemaName || !slices.Contains(manifest.FactSchema.Versions, snapshot.Schema.Version) {
-		return StatusFailed, fmt.Sprintf("unsupported fact schema %s/%d", snapshot.Schema.Name, snapshot.Schema.Version)
+		return RuleStatus{Status: StatusFailed, Reason: fmt.Sprintf("unsupported fact schema %s/%d", snapshot.Schema.Name, snapshot.Schema.Version)}
 	}
 	if len(rule.Targets) > 0 && !slices.Contains(rule.Targets, snapshot.Semantic.Target) {
-		return StatusSkipped, "target-unsupported: " + snapshot.Semantic.Target
+		return RuleStatus{Status: StatusSkipped, Reason: "target-unsupported: " + snapshot.Semantic.Target, Inapplicable: !setting.Enforced}
 	}
 	for _, family := range rule.Requires {
 		if reason := snapshot.UnavailableReason(family); reason != "" {
-			return StatusSkipped, "facts-unavailable: " + string(family) + " (" + reason + ")"
+			return RuleStatus{Status: StatusSkipped, Reason: "facts-unavailable: " + string(family) + " (" + reason + ")"}
 		}
 	}
-	return "", ""
+	return RuleStatus{}
 }
 
 func compareFindings(a, b ReportedFinding) int {

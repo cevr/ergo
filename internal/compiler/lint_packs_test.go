@@ -67,13 +67,13 @@ func TestLintWithAppliesConfiguredBuiltinSeverity(t *testing.T) {
 
 // Pack statuses decide completeness and policy: a skipped or failed rule
 // is a lint-runner error, so incomplete pack execution fails lint even
-// when nothing else would.
+// when nothing else would. An inapplicable skip is not.
 func TestLintWithMergesPackStatuses(t *testing.T) {
 	result := CompileAt("effect fn main() -> void { void }", "go", ".")
 	report := func(statuses ...lintsdk.RuleStatus) LintPacks {
 		complete := true
 		for _, status := range statuses {
-			complete = complete && status.Status != lintsdk.StatusSkipped && status.Status != lintsdk.StatusFailed
+			complete = complete && (status.Status != lintsdk.StatusSkipped || status.Inapplicable) && status.Status != lintsdk.StatusFailed
 		}
 		return LintPacks{Reports: []LintPackReport{{Pack: "acme", Identity: "sha256:m", Report: lintsdk.Report{Complete: complete, Rules: statuses}}}}
 	}
@@ -82,6 +82,10 @@ func TestLintWithMergesPackStatuses(t *testing.T) {
 		if skipped.Complete || skipped.LintPassed || skipped.Errors != 1 || len(skipped.LintDiagnostics) != 1 || skipped.LintDiagnostics[0].Code != lintRunnerCode || skipped.LintDiagnostics[0].Message != "rule acme/a of pack acme (sha256:m) was skipped: "+reason || skipped.Packs[0].Rules[0].Reason != reason {
 			t.Fatalf("skipped: %+v", skipped)
 		}
+	}
+	inapplicable := result.LintWith(false, report(lintsdk.RuleStatus{Rule: "acme/a", Status: lintsdk.StatusSkipped, Reason: "target-unsupported: js", Inapplicable: true}))
+	if !inapplicable.Complete || !inapplicable.LintPassed || len(inapplicable.LintDiagnostics) != 0 || !inapplicable.Packs[0].Rules[0].Inapplicable {
+		t.Fatalf("inapplicable: %+v", inapplicable)
 	}
 	// Control: a pack whose rules all completed or are off passes.
 	off := result.LintWith(false, report(lintsdk.RuleStatus{Rule: "acme/a", Status: lintsdk.StatusOff}, lintsdk.RuleStatus{Rule: "acme/b", Status: lintsdk.StatusCompleted}))

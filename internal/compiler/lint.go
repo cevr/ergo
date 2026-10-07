@@ -29,8 +29,9 @@ type LintDiagnostic struct {
 // LintResult is built-in lint advice merged with the reports of the
 // selected rule packs. Complete is false when lint could not evaluate every
 // enabled rule: unchecked source, a built-in rule that did not complete, or
-// a pack rule skipped or failed. Packs lists each selected pack's execution
-// in namespace order; its findings are in LintDiagnostics.
+// a pack rule that failed or was skipped (unless inapplicable). Packs
+// lists each selected pack's execution in namespace order; its findings are
+// in LintDiagnostics.
 type LintResult struct {
 	ProducerMetadata
 	SchemaVersion   int              `json:"schemaVersion"`
@@ -283,9 +284,11 @@ func (r *Result) Lint(strict bool) LintResult {
 // of the selected rule packs. A pack failure, or a pack rule that failed or
 // was skipped, is a reserved lint-runner error naming the pack: incomplete
 // pack execution fails lint policy, since an enabled rule that did not run
-// has not passed. Built-in findings are kept. Findings are ordered by
-// source offset, with built-in rules first and packs in namespace order on
-// equal offsets, never by pack completion order.
+// has not passed. An inapplicable skip is not: the rule, which only its
+// pack's default or a preset enabled, does not apply to this target.
+// Built-in findings are kept. Findings are ordered by source offset, with
+// built-in rules first and packs in namespace order on equal offsets, never
+// by pack completion order.
 func (r *Result) LintWith(strict bool, packs LintPacks) LintResult {
 	out := LintResult{SchemaVersion: r.SchemaVersion, Revision: r.Revision, Target: r.Target, Checked: r.Checked, LintPassed: r.Checked, Complete: r.Checked, Strict: strict, Diagnostics: r.Diagnostics, LintDiagnostics: []LintDiagnostic{}, Packs: []LintPackStatus{}}
 	out.ProducerMetadata = r.producerMetadata
@@ -325,6 +328,9 @@ func (r *Result) LintWith(strict bool, packs LintPacks) LintResult {
 			case lintsdk.StatusFailed:
 				runnerError(&packDiagnostics, fmt.Sprintf("rule %s of pack %s (%s) failed: %s", status.Rule, pack.Pack, pack.Identity, status.Reason))
 			case lintsdk.StatusSkipped:
+				if status.Inapplicable {
+					continue
+				}
 				runnerError(&packDiagnostics, fmt.Sprintf("rule %s of pack %s (%s) was skipped: %s", status.Rule, pack.Pack, pack.Identity, status.Reason))
 			}
 		}
