@@ -1044,9 +1044,11 @@ func (f *graphFacts) collapse(request GraphRequest, selection *graphSelection) e
 }
 
 // GraphView projects one selected view of the checked facts of request.Kind.
-// Selection runs over fact topology before any contract or type table is
-// materialized, so a focused request succeeds where the whole view would
-// exceed its limits.
+// The kind's whole fact topology is enumerated within the work limit, then
+// selection runs over it before any contract or type table is materialized.
+// Focus therefore bounds materialization and publication, so a focused
+// request succeeds where the whole view would exceed the node, edge or type
+// limits, but it does not bound enumeration.
 func (r *Result) GraphView(request GraphRequest) (*GraphView, error) {
 	if r == nil || !r.Checked {
 		return nil, graphRefusal(GraphRefusalUnchecked, "graph views require checked source")

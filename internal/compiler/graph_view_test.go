@@ -178,8 +178,10 @@ func wideGraphSource(functions int) string {
 }
 
 // A focused query selects from fact topology before materializing contracts
-// or type tables, so it succeeds where the whole graph is refused.
-func TestGraphViewFocusSelectsBeforeMaterialization(t *testing.T) {
+// or type tables, so it succeeds where the whole graph is refused. Focus
+// bounds materialization, not enumeration: the whole topology is still
+// enumerated and charged against the work limit.
+func TestGraphViewFocusBoundsMaterializationNotEnumeration(t *testing.T) {
 	r := checkedGraphSource(t, wideGraphSource(1100), "go")
 	if _, err := r.Graph(); err == nil {
 		t.Fatal("whole legacy graph should exceed its node limit")
@@ -200,6 +202,20 @@ func TestGraphViewFocusSelectsBeforeMaterialization(t *testing.T) {
 	if view.InitialNodeID != "function:main" {
 		t.Fatalf("focus is not the initial node: %q", view.InitialNodeID)
 	}
+	usage := view.Data.Effra.Usage
+	if usage.Work < completeness.FactNodes+completeness.FactEdges {
+		t.Fatalf("focused work %d does not cover enumerating %d fact nodes and %d fact edges", usage.Work, completeness.FactNodes, completeness.FactEdges)
+	}
+	limits := defaultGraphViewLimits
+	limits.Work = usage.Work
+	request := graphRequest(t, map[string]any{"focus": "function:main", "depth": 2, "direction": "outgoing"})
+	request.limits = &limits
+	if _, err := r.GraphView(request); err != nil {
+		t.Fatalf("focused view refused at its exact work: %v", err)
+	}
+	limits.Work--
+	_, err = r.GraphView(request)
+	requireGraphRefusal(t, err, GraphRefusalWorkLimit)
 }
 
 func TestGraphViewDirectionDepthAndRelations(t *testing.T) {
