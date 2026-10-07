@@ -28,7 +28,7 @@ func TestPolicyPackProcessMatchesInProcessEvaluation(t *testing.T) {
 		t.Fatal(err)
 	}
 	sum := sha256.Sum256(program)
-	execution := lint.ExecutionIdentity{Executable: "sha256:" + hex.EncodeToString(sum[:]), Complete: true}
+	executable := "sha256:" + hex.EncodeToString(sum[:])
 	// The manifest names the program relative to its own directory.
 	manifest, err := Pack.Manifest(lint.Executable{Path: "policy-lint"})
 	if err != nil {
@@ -79,11 +79,13 @@ func TestPolicyPackProcessMatchesInProcessEvaluation(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got.Analysis.Execution == nil || *got.Analysis.Execution != execution || want.Analysis.Execution != nil {
-			t.Fatalf("%s: execution identity %+v, want %+v", run.fixture, got.Analysis.Execution, execution)
+		// The process ran with an empty environment; in-process
+		// evaluation is the authoring harness, never reusable.
+		if execution := got.Analysis.Execution; execution == nil || execution.Executable != executable || !execution.Complete || len(execution.Variables) != 0 || want.Analysis.Execution != nil || !want.Analysis.InProcess || want.Analysis.ReuseScope != "none" {
+			t.Fatalf("%s: execution identity %+v, in-process %+v", run.fixture, got.Analysis, want.Analysis)
 		}
 		qualified := got.Analysis
-		qualified.Digest, qualified.Execution = want.Analysis.Digest, nil
+		qualified.Digest, qualified.Execution, qualified.InProcess, qualified.ReuseScope = want.Analysis.Digest, nil, true, "none"
 		if !reflect.DeepEqual(qualified, want.Analysis) || got.Analysis.Digest == want.Analysis.Digest {
 			t.Fatalf("%s: analysis %+v, in-process %+v", run.fixture, got.Analysis, want.Analysis)
 		}

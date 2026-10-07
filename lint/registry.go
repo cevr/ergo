@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"runtime"
 	"slices"
 	"strings"
 )
@@ -86,9 +87,15 @@ type Config struct {
 	Rules   map[string]RuleConfig `json:"rules,omitempty"`
 }
 
-// PackSelection selects one rule pack by the path of its manifest.
+// PackSelection selects one rule pack by the path of its manifest. Env
+// names the host variables the pack's process receives; it replaces any
+// selection of the pack's extended presets, and the default is none.
+// Namespace is the selected manifest's namespace, which LoadConfig sets
+// once it has loaded the manifest.
 type PackSelection struct {
-	Manifest string `json:"manifest"`
+	Manifest  string       `json:"manifest"`
+	Env       EnvSelection `json:"env,omitzero"`
+	Namespace string       `json:"-"`
 }
 
 // overlay applies a later setting over an earlier one: a severity or
@@ -177,6 +184,9 @@ const (
 	ProblemFixedSeverity    = "fixed-severity"
 	ProblemInvalidOptions   = "invalid-options"
 	ProblemUnknownPreset    = "unknown-preset"
+	// ProblemInvalidEnvironment names the pack and variable name only,
+	// never a host value.
+	ProblemInvalidEnvironment = "invalid-environment"
 )
 
 // Problem is one configuration refusal. Any problem refuses the whole
@@ -198,25 +208,44 @@ type RuleSetting struct {
 	Options         Options  `json:"-"`
 }
 
-// Configuration is a registry plus validated settings for every rule.
+// Configuration is a registry plus validated settings for every rule and
+// the host variables each pack selects.
 type Configuration struct {
-	registry *Registry
-	settings []RuleSetting
+	registry    *Registry
+	settings    []RuleSetting
+	environment map[string][]string
 }
 
 // Configure validates config against the registry. Every rule receives an
 // effective setting: the extended presets in order, then config's own
 // rules, each overlaying what it states. Unconfigured rules use their
-// default severity and default options. Config.Packs is the loader's
-// concern; the registry already holds the selected manifests. A non-empty
-// problem list means no Configuration.
+// default severity and default options. Each pack's environment selection
+// is the last one stated by its extended presets and then its Config.Packs
+// entry; none by default. The registry already holds the selected
+// manifests: a Config.Packs entry only contributes its environment, which
+// needs the namespace LoadConfig resolved. A non-empty problem list means
+// no Configuration.
 func (r *Registry) Configure(config Config) (*Configuration, []Problem) {
 	var problems []Problem
 	if config.Version != ConfigVersion {
 		problems = append(problems, Problem{Code: ProblemVersion, Message: fmt.Sprintf("lint configuration version must be %d", ConfigVersion)})
 	}
-	configured, extendProblems := r.extend(config.Extends)
+	configured, environment, extendProblems := r.extend(config.Extends)
 	problems = append(problems, extendProblems...)
+	for _, selected := range config.Packs {
+		if !selected.Env.Set {
+			continue
+		}
+		if _, ok := r.Pack(selected.Namespace); !ok {
+			problems = append(problems, Problem{Code: ProblemInvalidEnvironment, Message: "the environment of pack selection " + selected.Manifest + " applies to no loaded rule pack"})
+			continue
+		}
+		if err := selected.Env.validate(); err != nil {
+			problems = append(problems, Problem{Code: ProblemInvalidEnvironment, Message: "rule pack " + selected.Namespace + ": " + err.Error()})
+			continue
+		}
+		environment[selected.Namespace] = selected.Env
+	}
 	keys := make([]string, 0, len(config.Rules))
 	for key := range config.Rules {
 		keys = append(keys, key)
@@ -229,7 +258,14 @@ func (r *Registry) Configure(config Config) (*Configuration, []Problem) {
 		}
 		configured[key] = configured[key].overlay(config.Rules[key])
 	}
-	configuration := &Configuration{registry: r}
+	configuration := &Configuration{registry: r, environment: map[string][]string{}}
+	for namespace, selection := range environment {
+		names := slices.Clone(selection.Names)
+		slices.SortFunc(names, func(a, b string) int {
+			return strings.Compare(canonicalName(runtime.GOOS, a), canonicalName(runtime.GOOS, b))
+		})
+		configuration.environment[namespace] = names
+	}
 	settle := func(setting RuleSetting, specs []OptionSpec, fixed bool) {
 		options := json.RawMessage(nil)
 		if rule, ok := configured[setting.Rule]; ok {
@@ -275,10 +311,12 @@ func (r *Registry) Configure(config Config) (*Configuration, []Problem) {
 	return configuration, nil
 }
 
-// extend merges the named presets in order. A preset's rules belong to
-// its own pack, which manifest validation has already checked.
-func (r *Registry) extend(presets []string) (map[string]RuleConfig, []Problem) {
+// extend merges the named presets in order. A preset's rules and
+// environment belong to its own pack, which manifest validation has already
+// checked.
+func (r *Registry) extend(presets []string) (map[string]RuleConfig, map[string]EnvSelection, []Problem) {
 	merged := map[string]RuleConfig{}
+	environment := map[string]EnvSelection{}
 	var problems []Problem
 	for i, reference := range presets {
 		namespace, name, qualified := strings.Cut(reference, "/")
@@ -295,6 +333,9 @@ func (r *Registry) extend(presets []string) (map[string]RuleConfig, []Problem) {
 			problems = append(problems, Problem{Code: ProblemUnknownPreset, Rule: reference, Message: "preset " + reference + " is extended twice"})
 			continue
 		}
+		if preset.Env.Set {
+			environment[namespace] = preset.Env
+		}
 		rules := make([]string, 0, len(preset.Rules))
 		for rule := range preset.Rules {
 			rules = append(rules, rule)
@@ -305,7 +346,7 @@ func (r *Registry) extend(presets []string) (map[string]RuleConfig, []Problem) {
 			merged[key] = merged[key].overlay(preset.Rules[rule])
 		}
 	}
-	return merged, problems
+	return merged, environment, problems
 }
 
 func (r *Registry) admitRuleKey(key string) (Problem, bool) {
@@ -338,9 +379,16 @@ func (c *Configuration) Setting(rule string) (RuleSetting, bool) {
 	return c.settings[index], true
 }
 
+// Environment lists the host variable names a pack selects, in canonical
+// order; empty when it selects none.
+func (c *Configuration) Environment(namespace string) []string {
+	return slices.Clone(c.environment[namespace])
+}
+
 // Identity digests the effective settings: severities and options after
-// defaults. It is independent of pack identity, so the same configuration
-// text over a changed pack keeps its configuration identity.
+// defaults, and each pack's selected variable names (never values). It is
+// independent of pack identity, so the same configuration text over a
+// changed pack keeps its configuration identity.
 func (c *Configuration) Identity() string {
 	type entry struct {
 		Rule     string          `json:"rule"`
@@ -351,7 +399,17 @@ func (c *Configuration) Identity() string {
 	for _, setting := range c.settings {
 		entries = append(entries, entry{setting.Rule, setting.Severity, setting.Options.canonical()})
 	}
-	return digest(map[string]any{"configVersion": ConfigVersion, "rules": entries})
+	identity := map[string]any{"configVersion": ConfigVersion, "rules": entries}
+	environment := map[string][]string{}
+	for namespace, names := range c.environment {
+		if len(names) > 0 {
+			environment[namespace] = names
+		}
+	}
+	if len(environment) > 0 {
+		identity["environment"] = environment
+	}
+	return digest(identity)
 }
 
 // RuleInfo describes one registered rule for inspection. Producing it reads
@@ -372,6 +430,8 @@ type RuleInfo struct {
 	Targets         []string     `json:"targets,omitempty"`
 	FactVersions    []int        `json:"factVersions,omitempty"`
 	Options         []OptionSpec `json:"options,omitempty"`
+	// Environment names the host variables the rule's pack receives.
+	Environment []string `json:"environment,omitempty"`
 }
 
 // Inspect lists every rule with its effective severity.
@@ -386,7 +446,7 @@ func (c *Configuration) Inspect() []RuleInfo {
 		for _, rule := range manifest.Rules {
 			id := manifest.Namespace + "/" + rule.Name
 			setting, _ := c.Setting(id)
-			rules = append(rules, RuleInfo{Rule: id, Pack: manifest.Namespace, PackVersion: manifest.Version, PackIdentity: identity, Version: rule.Version, Description: rule.Description, DefaultSeverity: rule.DefaultSeverity, Severity: setting.Severity, Requires: slices.Clone(rule.Requires), Targets: slices.Clone(rule.Targets), FactVersions: slices.Clone(manifest.FactSchema.Versions), Options: slices.Clone(rule.Options)})
+			rules = append(rules, RuleInfo{Rule: id, Pack: manifest.Namespace, PackVersion: manifest.Version, PackIdentity: identity, Version: rule.Version, Description: rule.Description, DefaultSeverity: rule.DefaultSeverity, Severity: setting.Severity, Requires: slices.Clone(rule.Requires), Targets: slices.Clone(rule.Targets), FactVersions: slices.Clone(manifest.FactSchema.Versions), Options: slices.Clone(rule.Options), Environment: c.Environment(manifest.Namespace)})
 		}
 	}
 	slices.SortFunc(rules, func(a, b RuleInfo) int { return strings.Compare(a.Rule, b.Rule) })
@@ -407,6 +467,7 @@ type AnalysisIdentity struct {
 	Packs         []string           `json:"packs"`
 	Configuration string             `json:"configuration"`
 	Execution     *ExecutionIdentity `json:"execution,omitempty"`
+	InProcess     bool               `json:"inProcess,omitempty"`
 }
 
 // ExecutionIdentity qualifies the process behind a report. Executable is
@@ -415,9 +476,15 @@ type AnalysisIdentity struct {
 // for the pack's implementation: a script (a file starting with #!) runs an
 // interpreter over code outside it, and manifest arguments can name further
 // code. The libraries a native executable loads are outside it either way.
+// Environment digests the exact process environment under the environment
+// policy and platform: every variable's name and value bytes, an empty
+// value distinct from an absent one. Variables lists those names; Effra
+// reports names and the digest, never values.
 type ExecutionIdentity struct {
-	Executable string `json:"executable"`
-	Complete   bool   `json:"complete"`
+	Executable  string   `json:"executable"`
+	Complete    bool     `json:"complete"`
+	Environment string   `json:"environment"`
+	Variables   []string `json:"variables"`
 }
 
 // executed qualifies the analysis with the execution that produced it.
@@ -426,6 +493,15 @@ func (a AnalysisIdentity) executed(execution ExecutionIdentity) AnalysisIdentity
 	if !execution.Complete {
 		a.ReuseScope = "none"
 	}
+	a.Digest = ""
+	a.Digest = digest(a)
+	return a
+}
+
+// inProcess marks an analysis of the in-process authoring harness: no
+// process, executable or environment qualifies it, so it is never reusable.
+func (a AnalysisIdentity) inProcess() AnalysisIdentity {
+	a.InProcess, a.ReuseScope = true, "none"
 	a.Digest = ""
 	a.Digest = digest(a)
 	return a
@@ -508,6 +584,7 @@ func Evaluate(pack *Pack, configuration *Configuration, snapshot *Snapshot) (Rep
 	if err != nil {
 		return Report{}, err
 	}
+	work.bind(nil)
 	if len(work.request.Rules) > 0 {
 		response := respond(pack, work.request)
 		// The size Serve would frame: the same encoding of the same value.

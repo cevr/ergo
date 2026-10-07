@@ -33,8 +33,9 @@ const (
 )
 
 // Request is one protocol request: the selected, admitted rules of one pack
-// with validated options over one fact snapshot. ID digests the rest of
-// the request; a response must echo it and the snapshot revision.
+// with validated options over one fact snapshot. ID is an opaque
+// commitment to the rest of the request and to the execution answering it
+// (see bind); a response must echo it and the snapshot revision.
 type Request struct {
 	ID       string          `json:"id"`
 	Pack     RequestPack     `json:"pack"`
@@ -219,8 +220,24 @@ func prepare(configuration *Configuration, namespace string, snapshot *Snapshot)
 		work.settings[metadata.Name] = setting
 		work.request.Rules = append(work.request.Rules, RequestRule{Name: metadata.Name, Version: metadata.Version, Options: setting.Options.canonical()})
 	}
-	work.request.ID = digest(work.request)
 	return work, nil
+}
+
+// bind commits the request ID to the request and to what answers it: a
+// pack process qualified by execution, or, for nil, the in-process
+// authoring harness. The ID digests a domain-separated envelope of both,
+// so an answer computed under another executable or environment cannot
+// bind to this request. Packs echo it as an opaque value.
+func (e *execution) bind(execution *ExecutionIdentity) {
+	domain := "effra.lint.request/in-process"
+	if execution != nil {
+		domain = "effra.lint.request/process"
+		e.report.Analysis = e.report.Analysis.executed(*execution)
+	} else {
+		e.report.Analysis = e.report.Analysis.inProcess()
+	}
+	e.request.ID = ""
+	e.request.ID = digest(map[string]any{"domain": domain, "request": e.request, "execution": execution})
 }
 
 // accept validates an untrusted response, whose serialized payload is size

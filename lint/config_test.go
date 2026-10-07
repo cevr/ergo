@@ -146,7 +146,10 @@ func TestLoadConfigResolvesManifestsAgainstItsDirectory(t *testing.T) {
 		{"empty manifest path", `{"version":1,"packs":[{"manifest":""}]}`, "needs a manifest path"},
 		{"invalid manifest", `{"version":1,"packs":[{"manifest":"bad.json"}]}`, "invalid manifest"},
 		{"directory manifest", `{"version":1,"packs":[{"manifest":"dir"}]}`, "not a regular file"},
-		{"unknown field", `{"version":1,"packs":[{"manifest":"x","env":"PATH"}]}`, "unknown field"},
+		{"unknown field", `{"version":1,"packs":[{"manifest":"x","inherit":true}]}`, "unknown field"},
+		{"env not a list", `{"version":1,"packs":[{"manifest":"x","env":"PATH"}]}`, "env must be an array"},
+		{"env null", `{"version":1,"packs":[{"manifest":"x","env":null}]}`, "not null"},
+		{"env not names", `{"version":1,"packs":[{"manifest":"x","env":[1]}]}`, "env must be an array"},
 		{"invalid document", `{"version":1,`, "invalid lint configuration"},
 	}
 	writeFile(t, filepath.Join(root, "refusals", "bad.json"), `{"manifestVersion":1}`)

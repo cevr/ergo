@@ -106,6 +106,21 @@ func main() {
 		misplaced := *pack
 		misplaced.Rules = []*lint.Rule{&rule}
 		lint.Main(&misplaced)
+	case "env":
+		// Reports what it can see of its environment: how many variables,
+		// and the presence and value of EF_LINT_PROBE.
+		rule := *pack.Rules[0]
+		rule.Check = func(pass *lint.Pass) error {
+			probe := "absent"
+			if value, ok := os.LookupEnv("EF_LINT_PROBE"); ok {
+				probe = "present:" + value
+			}
+			pass.Reportf(pass.Snapshot.FunctionNamed("main").Span, "env %d %s", len(os.Environ()), probe)
+			return nil
+		}
+		env := *pack
+		env.Rules = []*lint.Rule{&rule}
+		lint.Main(&env)
 	case "bulky":
 		// Valid findings whose response exceeds the default byte limit;
 		// lint's run_test.go evaluates the same rule in-process.

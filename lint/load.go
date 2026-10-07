@@ -42,7 +42,7 @@ func LoadConfig(path string) (Selection, error) {
 		return Selection{}, fmt.Errorf("lint configuration %s: %w", path, err)
 	}
 	selection := Selection{Config: config}
-	for _, selected := range config.Packs {
+	for i, selected := range config.Packs {
 		if selected.Manifest == "" {
 			return Selection{}, fmt.Errorf("lint configuration %s: a selected pack needs a manifest path", path)
 		}
@@ -54,6 +54,7 @@ func LoadConfig(path string) (Selection, error) {
 		if err != nil {
 			return Selection{}, fmt.Errorf("lint configuration %s: %w", path, err)
 		}
+		selection.Config.Packs[i].Namespace = pack.Manifest.Namespace
 		selection.Packs = append(selection.Packs, pack)
 	}
 	return selection, nil

@@ -350,7 +350,7 @@ func TestRunQualifiesTheExecutableContent(t *testing.T) {
 	if !reflect.DeepEqual(served.Findings, copied.Findings) || served.Analysis.Digest == copied.Analysis.Digest || served.Analysis.Digest == unexecuted.Digest {
 		t.Fatalf("executable content did not qualify the analysis: %+v %+v", served.Analysis, copied.Analysis)
 	}
-	if want := (ExecutionIdentity{Executable: digestOf(original), Complete: false}); *served.Analysis.Execution != want || served.Analysis.ReuseScope != "none" {
+	if execution := served.Analysis.Execution; execution.Executable != digestOf(original) || execution.Complete || !strings.HasPrefix(execution.Environment, "sha256:") || len(execution.Variables) != 0 || served.Analysis.ReuseScope != "none" {
 		t.Fatalf("an argument-selected pack: %+v", served.Analysis)
 	}
 	// Without arguments the fixture crashes, but its executable fully

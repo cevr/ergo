@@ -100,6 +100,9 @@ func (s *Session) Run(ctx context.Context, result *compiler.Result, source compi
 	if s == nil || len(s.selection.Packs) == 0 || !result.Checked {
 		return packs
 	}
+	// One capture of the host environment serves every pack of this
+	// analysis: each receives exactly its selected variables from it.
+	host := lint.CaptureHost()
 	snapshot := result.LintFacts(s.families()...)
 	snapshot.Source.URI, snapshot.Source.Text = source.URI, source.Text
 	selected := slices.Clone(s.selection.Packs)
@@ -114,7 +117,7 @@ func (s *Session) Run(ctx context.Context, result *compiler.Result, source compi
 			defer wait.Done()
 			// Run reads the snapshot without changing it, so the packs
 			// share one.
-			report, err := lint.Run(ctx, s.configuration, namespace, snapshot, lint.RunOptions{Dir: pack.Dir})
+			report, err := lint.Run(ctx, s.configuration, namespace, snapshot, lint.RunOptions{Dir: pack.Dir, Env: host.Select(s.configuration.Environment(namespace))})
 			if err != nil {
 				// Run refuses only an unselected namespace or a snapshot
 				// it cannot encode: a runner fault, never a clean result.

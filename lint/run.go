@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 )
@@ -95,8 +96,11 @@ type RunOptions struct {
 	// directory) and is the process working directory. The executable is
 	// never looked up on PATH.
 	Dir string
-	// Env is the complete process environment; nil means empty. The
-	// request is a pack's only declared input.
+	// Env is the complete process environment; nil means empty. A later
+	// entry for a name replaces an earlier one. On Windows the host's
+	// SYSTEMROOT is added when Env lacks a nonempty one, and every entry
+	// must be UTF-8. The environment the process receives is part of the
+	// execution identity: with the request, it is a pack's declared input.
 	Env    []string
 	Limits Limits
 }
@@ -120,17 +124,28 @@ func Run(ctx context.Context, configuration *Configuration, namespace string, sn
 	if len(work.request.Rules) == 0 {
 		return work.finish(), nil
 	}
-	payload, err := json.Marshal(work.request)
-	if err != nil {
-		return Report{}, fmt.Errorf("encode request: %w", err)
-	}
 	manifest, _ := configuration.registry.Pack(namespace)
 	limits := options.Limits.withDefaults()
+	// The executable and the environment are qualified once, before the
+	// request is bound and serialized; the process receives exactly the
+	// environment its identity names.
 	path, execution, failure := qualifyExecutable(manifest.Executable, options.Dir)
+	var environment processEnvironment
+	if failure == nil {
+		environment, err = newProcessEnvironment(runtime.GOOS, options.Env, os.LookupEnv)
+		if err != nil {
+			failure = &ExecutionFailure{Code: FailureSpawn, Message: err.Error()}
+		}
+	}
 	var answer processAnswer
 	if failure == nil {
-		work.report.Analysis = work.report.Analysis.executed(execution)
-		answer, failure = runProcess(ctx, path, manifest.Executable.Args, options, limits, payload)
+		execution.Environment, execution.Variables = environment.digest(runtime.GOARCH), environment.names()
+		work.bind(&execution)
+		payload, err := json.Marshal(work.request)
+		if err != nil {
+			return Report{}, fmt.Errorf("encode request: %w", err)
+		}
+		answer, failure = runProcess(ctx, path, manifest.Executable.Args, environment.entries(), options.Dir, limits, payload)
 	}
 	if failure == nil {
 		// A response refused after a clean transport keeps the evidence of
@@ -193,7 +208,7 @@ func qualifyExecutable(executable Executable, dir string) (string, ExecutionIden
 // group and reaps the pack before returning. A failure carries the
 // process's exit status and retained stderr; so does a successful answer,
 // for a refusal that acceptance decides later.
-func runProcess(ctx context.Context, path string, args []string, options RunOptions, limits Limits, payload []byte) (processAnswer, *ExecutionFailure) {
+func runProcess(ctx context.Context, path string, args, env []string, dir string, limits Limits, payload []byte) (processAnswer, *ExecutionFailure) {
 	if err := ctx.Err(); err != nil {
 		return processAnswer{}, &ExecutionFailure{Code: FailureCancelled, Message: "analysis was cancelled: " + err.Error()}
 	}
@@ -219,15 +234,11 @@ func runProcess(ctx context.Context, path string, args []string, options RunOpti
 			file.Close()
 		}
 	}()
-	env := options.Env
-	if env == nil {
-		env = []string{}
-	}
 	cmd := &exec.Cmd{
 		Path:        path,
 		Args:        append([]string{path}, args...),
 		Env:         env,
-		Dir:         options.Dir,
+		Dir:         dir,
 		Stdin:       stdinR,
 		Stdout:      stdoutW,
 		Stderr:      stderrW,

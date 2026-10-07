@@ -2,9 +2,11 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -182,5 +184,62 @@ func TestLintFixtureCommandProcess(t *testing.T) {
 		if _, stderr, code := runTestCLI(t, binary, args...); code != 2 {
 			t.Fatalf("%v: exit %d %s", args, code, stderr)
 		}
+	}
+}
+
+// ef lint resolves a pack's selected variables from its own process
+// environment: the pack sees exactly them, and an invalid selection is an
+// invalid invocation.
+func TestLintPackEnvironmentCLIProcess(t *testing.T) {
+	binary := buildTestCLI(t)
+	dir := t.TempDir()
+	if output, err := exec.Command("go", "build", "-o", filepath.Join(dir, "fixturepack"), "../../lint/testdata/fixturepack").CombinedOutput(); err != nil {
+		t.Fatal(string(output))
+	}
+	manifest := lint.Manifest{
+		ManifestVersion: lint.ManifestVersion, Namespace: "fixture", Version: "1.0.0",
+		FactSchema: lint.ManifestSchema{Name: lint.FactSchemaName, Versions: []int{lint.FactSchemaVersion}},
+		Executable: lint.Executable{Path: "fixturepack", Args: []string{"env"}},
+		Rules: []lint.ManifestRule{{
+			Name: "rename-main", Version: "1", Description: "fixture rule", DefaultSeverity: lint.SeverityWarning,
+			Requires: []lint.Family{lint.FamilyCallables},
+			Options:  []lint.OptionSpec{{Name: "to", Type: lint.OptionString, Default: json.RawMessage(`"entry"`)}},
+		}},
+	}
+	data, _ := json.Marshal(manifest)
+	os.WriteFile(filepath.Join(dir, "manifest.json"), data, 0o644)
+	source := filepath.Join(dir, "main.ef")
+	os.WriteFile(source, []byte("effect fn main() -> void { void }\n"), 0o644)
+	lintWith := func(config string, env ...string) (compiler.LintResult, string, int) {
+		t.Helper()
+		path := filepath.Join(dir, "lint.json")
+		os.WriteFile(path, []byte(config), 0o644)
+		command := exec.Command(binary, "lint", source, "--lint-config", path)
+		command.Env = append(os.Environ(), env...)
+		var stdout, stderr strings.Builder
+		command.Stdout, command.Stderr = &stdout, &stderr
+		err := command.Run()
+		code := 0
+		if exit, ok := err.(*exec.ExitError); ok {
+			code = exit.ExitCode()
+		}
+		var result compiler.LintResult
+		json.Unmarshal([]byte(stdout.String()), &result)
+		return result, stderr.String(), code
+	}
+	selected := `{"version":1,"packs":[{"manifest":"manifest.json","env":["EF_LINT_PROBE"]}]}`
+	result, stderr, code := lintWith(selected, "EF_LINT_PROBE=alpha", "EF_LINT_UNSELECTED=secret")
+	if code != 0 || len(result.LintDiagnostics) != 1 || !strings.HasSuffix(result.LintDiagnostics[0].Message, "present:alpha") || result.Packs[0].Analysis.Execution == nil || !reflect.DeepEqual(result.Packs[0].Analysis.Execution.Variables, []string{"EF_LINT_PROBE"}) {
+		t.Fatalf("exit %d %s %+v", code, stderr, result)
+	}
+	if strings.Contains(fmt.Sprint(result.Packs), "alpha") {
+		t.Fatal("Effra reported a selected value in its own metadata")
+	}
+	result, _, _ = lintWith(`{"version":1,"packs":[{"manifest":"manifest.json"}]}`, "EF_LINT_PROBE=alpha")
+	if len(result.LintDiagnostics) != 1 || !strings.HasSuffix(result.LintDiagnostics[0].Message, "absent") {
+		t.Fatalf("an unselecting pack: %+v", result.LintDiagnostics)
+	}
+	if _, stderr, code := lintWith(`{"version":1,"packs":[{"manifest":"manifest.json","env":["NOT-A-NAME"]}]}`); code != 2 || !strings.Contains(stderr, "invalid-environment") {
+		t.Fatalf("invalid selection: exit %d %s", code, stderr)
 	}
 }

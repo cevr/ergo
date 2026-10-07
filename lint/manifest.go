@@ -42,7 +42,10 @@ type Manifest struct {
 type Preset struct {
 	Name        string                `json:"name"`
 	Description string                `json:"description,omitempty"`
-	Rules       map[string]RuleConfig `json:"rules"`
+	Rules       map[string]RuleConfig `json:"rules,omitempty"`
+	// Env states the host variables the pack needs, such as PATH for an
+	// interpreter that looks up helpers; a later layer can replace it.
+	Env EnvSelection `json:"env,omitzero"`
 }
 
 const maxPresets = 64
@@ -157,8 +160,11 @@ func (m Manifest) validatePreset(preset Preset) error {
 	if !validText(preset.Description, maxDescriptionLen) {
 		return fmt.Errorf("description exceeds %d bytes", maxDescriptionLen)
 	}
-	if len(preset.Rules) == 0 {
-		return fmt.Errorf("must configure at least one rule")
+	if len(preset.Rules) == 0 && !preset.Env.Set {
+		return fmt.Errorf("must configure at least one rule or an environment")
+	}
+	if err := preset.Env.validate(); err != nil {
+		return err
 	}
 	names := make([]string, 0, len(preset.Rules))
 	for name := range preset.Rules {
@@ -272,6 +278,7 @@ func (p *Pack) Manifest(executable Executable) (Manifest, error) {
 	}
 	for _, preset := range p.Presets {
 		preset.Rules = maps.Clone(preset.Rules)
+		preset.Env.Names = slices.Clone(preset.Env.Names)
 		manifest.Presets = append(manifest.Presets, preset)
 	}
 	for _, rule := range p.Rules {

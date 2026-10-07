@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -62,7 +63,7 @@ func packs(t *testing.T) string {
 			return
 		}
 		manifests := map[string]lint.Manifest{"policy": policy}
-		for _, mode := range []string{"serve", "crash", "misplaced"} {
+		for _, mode := range []string{"serve", "crash", "misplaced", "env"} {
 			manifests["fixture-"+mode] = lint.Manifest{
 				ManifestVersion: lint.ManifestVersion, Namespace: "fixture", Version: "1.0.0",
 				FactSchema: lint.ManifestSchema{Name: lint.FactSchemaName, Versions: []int{lint.FactSchemaVersion}},
@@ -408,4 +409,55 @@ func publish(t *testing.T, session *lintpacks.Session, snapshot compiler.SourceS
 		}
 	}
 	return published
+}
+
+// Every surface resolves a pack's selected variables from one capture of
+// the host environment per analysis: the pack sees the selected value and
+// nothing else, an unselected host change leaves the analysis identity
+// alone, and a selected change is a different analysis.
+func TestSessionPassesSelectedHostVariables(t *testing.T) {
+	dir := packs(t)
+	config := writeConfig(t, `{"version":1,"packs":[{"manifest":"`+filepath.Join(dir, "fixture-env", "manifest.json")+`","env":["EF_LINT_PROBE"]}]}`)
+	session := load(t, lintpacks.Selection{Config: config})
+	if rules := session.Rules(); rules[len(rules)-1].Rule != "unused-recipe" || !reflect.DeepEqual(rules[0].Environment, []string{"EF_LINT_PROBE"}) {
+		t.Fatalf("inspection %+v", rules[0])
+	}
+	result, snapshot := compile(t)
+	run := func() compiler.LintPackReport {
+		t.Helper()
+		packs := session.Run(context.Background(), result, snapshot)
+		if len(packs.Reports) != 1 || packs.Reports[0].Report.Failure != nil || len(packs.Reports[0].Report.Findings) != 1 {
+			t.Fatalf("%+v", packs.Reports)
+		}
+		return packs.Reports[0]
+	}
+	extra := 0
+	if runtime.GOOS == "windows" {
+		extra = 1
+	}
+	t.Setenv("EF_LINT_PROBE", "alpha")
+	t.Setenv("EF_LINT_UNSELECTED", "secret")
+	alpha := run()
+	if message := alpha.Report.Findings[0].Message; message != fmt.Sprintf("env %d present:alpha", 1+extra) {
+		t.Fatalf("pack saw %q", message)
+	}
+	t.Setenv("EF_LINT_UNSELECTED", "changed")
+	if again := run(); again.Report.Analysis.Digest != alpha.Report.Analysis.Digest {
+		t.Fatal("an unselected host variable changed the analysis identity")
+	}
+	t.Setenv("EF_LINT_PROBE", "beta")
+	if beta := run(); beta.Report.Analysis.Digest == alpha.Report.Analysis.Digest || beta.Report.Findings[0].Message != fmt.Sprintf("env %d present:beta", 1+extra) {
+		t.Fatalf("a selected host change: %+v", beta.Report)
+	}
+	os.Unsetenv("EF_LINT_PROBE")
+	if absent := run(); absent.Report.Findings[0].Message != fmt.Sprintf("env %d absent", extra) {
+		t.Fatalf("an absent selected variable: %+v", absent.Report)
+	}
+	// Without a selection the pack receives nothing.
+	bare := load(t, lintpacks.Selection{Manifests: []string{filepath.Join(dir, "fixture-env", "manifest.json")}})
+	t.Setenv("EF_LINT_PROBE", "alpha")
+	packs := bare.Run(context.Background(), result, snapshot)
+	if message := packs.Reports[0].Report.Findings[0].Message; message != fmt.Sprintf("env %d absent", extra) {
+		t.Fatalf("an unselecting pack saw %q", message)
+	}
 }
