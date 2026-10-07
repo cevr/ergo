@@ -3567,6 +3567,19 @@ func (c *checker) sameResultType(actual, expected checkedExpression) bool {
 	return actual.valueID() == expected.resultID() || c.isNeverValue(actual)
 }
 
+// poisoned reports an operand whose type is the already-reported invalid
+// type. Like Gleam's typed invalid expression, it is accepted silently by
+// every later check that depends on it, so one rejected expression yields
+// one diagnostic; checks independent of it still report.
+func (c *checker) poisoned(values ...checkedExpression) bool {
+	for _, value := range values {
+		if c.isKind(value, "invalid") {
+			return true
+		}
+	}
+	return false
+}
+
 func (c *checker) isNeverValue(value checkedExpression) bool {
 	node := value.node()
 	return node != nil && node.Kind == "never"
@@ -3588,7 +3601,7 @@ func (c *checker) isNeverResult(value checkedExpression) bool {
 // separate relation because a recipe and its eventual result can share a
 // success type while carrying entirely different rows and execution state.
 func (c *checker) sameContract(actual, expected checkedExpression) bool {
-	if c.isNeverResult(actual) || c.isNeverResult(expected) {
+	if c.isNeverResult(actual) || c.isNeverResult(expected) || c.poisoned(actual, expected) {
 		return true
 	}
 	if actual.valueID() == expected.valueID() {
@@ -4576,7 +4589,7 @@ func (c *checker) expr(e *Expr, env map[string]checkedExpression, inEffect bool)
 		}
 	case "fork":
 		inner := c.expr(e.Left, env, inEffect)
-		if !inEffect || !inner.isEffect() {
+		if !inEffect || (!inner.isEffect() && !c.poisoned(inner)) {
 			c.diagnostic("EF105", "fork requires an Effect inside an effect function", e.Span)
 		}
 		if inner.isEffect() {
@@ -4610,8 +4623,11 @@ func (c *checker) expr(e *Expr, env map[string]checkedExpression, inEffect bool)
 		// would reject a valid caller-owned value.
 		inner := c.expr(e.Left, env, inEffect)
 		t = inner
-		if !t.isEffect() || duration.isEffect() || !c.sameType(duration, "i64") {
-			c.diagnostic("EF106", "timeout requires an Effect and an i64 millisecond duration", e.Span)
+		durationValid := !duration.isEffect() && c.sameType(duration, "i64")
+		if !t.isEffect() || !durationValid {
+			if (!t.isEffect() && !c.poisoned(t)) || !durationValid {
+				c.diagnostic("EF106", "timeout requires an Effect and an i64 millisecond duration", e.Span)
+			}
 			// Invalid operands retain their value contract and caller evaluation;
 			// only an admitted recipe can acquire timeout-owned facts and rows.
 			break
@@ -4630,7 +4646,9 @@ func (c *checker) expr(e *Expr, env map[string]checkedExpression, inEffect bool)
 			c.diagnostic("EF105", "run is only valid inside effect functions", e.Span)
 		}
 		if !inner.isEffect() {
-			c.diagnostic("EF105", "run requires an Effect value", e.Span)
+			if !c.poisoned(inner) {
+				c.diagnostic("EF105", "run requires an Effect value", e.Span)
+			}
 		} else {
 			c.requireOpenHeldCaptures(inner, e.Span)
 		}
@@ -4673,7 +4691,7 @@ func (c *checker) expr(e *Expr, env map[string]checkedExpression, inEffect bool)
 			c.diagnostic("EF125", "provision of an abstract row requires an unsupported row difference constraint", e.Span)
 		}
 		provider := c.expr(e.Right, env, inEffect)
-		if !t.isEffect() {
+		if !t.isEffect() && !c.poisoned(t) {
 			c.diagnostic("EF105", "provide requires an Effect value", e.Span)
 		}
 		if c.services[e.Name] == nil {
@@ -4692,15 +4710,15 @@ func (c *checker) expr(e *Expr, env map[string]checkedExpression, inEffect bool)
 			c.diagnostic("EF125", "recovery of an abstract row requires an unsupported row difference constraint", e.Span)
 		}
 		fallback := c.expr(e.Right, env, false)
-		if !t.isEffect() {
+		if !t.isEffect() && !c.poisoned(t) {
 			c.diagnostic("EF105", "catch requires an Effect value", e.Span)
 		}
 		if _, exists := c.program.Errors[e.Name]; !exists {
 			c.diagnostic("EF102", "unknown failure "+e.Name, e.Span)
-		} else if !c.hasRow(t, true, e.Name) {
+		} else if !c.hasRow(t, true, e.Name) && !c.poisoned(t) {
 			c.diagnostic("EF107", "effect does not admit failure "+e.Name, e.Span)
 		}
-		if fallback.isEffect() || !c.sameResultType(fallback, t) {
+		if !c.poisoned(t, fallback) && (fallback.isEffect() || !c.sameResultType(fallback, t)) {
 			c.diagnostic("EF106", "prototype catch fallback must be a pure "+c.displayTypeID(t.resultID()), e.Right.Span)
 		}
 		// Recovery can publish the fallback value on the handled-failure
@@ -4725,7 +4743,7 @@ func (c *checker) expr(e *Expr, env map[string]checkedExpression, inEffect bool)
 		left, right := c.expr(e.Left, env, inEffect), c.expr(e.Right, env, inEffect)
 		leftNode, rightNode := left.node(), right.node()
 		valid := !left.isEffect() && !right.isEffect() && c.sameValues(left, right) && leftNode != nil && rightNode != nil && leftNode.Kind == "primitive" && (leftNode.Name == "string" || leftNode.Name == "bool" || leftNode.Name == "i64") && (e.Name != "+" || leftNode.Name == "string")
-		if !valid {
+		if !valid && !c.poisoned(left, right) {
 			c.diagnostic("EF106", "operator requires matching primitive values; + accepts strings", e.Span)
 		}
 		if valid {
@@ -4739,13 +4757,15 @@ func (c *checker) expr(e *Expr, env map[string]checkedExpression, inEffect bool)
 	case "if":
 		condition := c.expr(e.Left, env, inEffect)
 		conditionNode := condition.node()
-		if condition.isEffect() || conditionNode == nil || conditionNode.Kind != "primitive" || conditionNode.Name != "bool" {
+		if !c.poisoned(condition) && (condition.isEffect() || conditionNode == nil || conditionNode.Kind != "primitive" || conditionNode.Name != "bool") {
 			c.diagnostic("EF106", "if condition must be bool", e.Left.Span)
 		}
 		a, b := c.branchBlock(e.Then, env, inEffect), c.branchBlock(e.Else, env, inEffect)
-		if c.isKind(a, "never") {
+		// A never branch contributes no value and an already-reported invalid
+		// branch takes the other branch's contract, as unification would.
+		if c.isKind(a, "never") || (c.poisoned(a) && !c.isKind(b, "never")) {
 			t = b
-		} else if c.isKind(b, "never") {
+		} else if c.isKind(b, "never") || c.poisoned(b) {
 			t = a
 		} else {
 			t = a.clone()
@@ -5037,8 +5057,10 @@ func (c *checker) match(e *Expr, env map[string]checkedExpression, inEffect bool
 		}
 		branch := c.branchBlock(arm.Body, branchEnv, inEffect)
 		if !c.isKind(branch, "never") {
-			if !haveResult {
+			if !haveResult || (c.poisoned(result) && !c.poisoned(branch)) {
 				result, haveResult = branch, true
+			} else if c.poisoned(branch) {
+				// Already reported; the arms' contract is the others'.
 			} else if !c.sameValues(result, branch) || result.isEffect() != branch.isEffect() {
 				c.diagnostic("EF106", "match branches must return the same type", arm.Span)
 			} else {

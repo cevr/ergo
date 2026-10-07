@@ -16,7 +16,7 @@ A typed recipe `Effect<T, {E}, {S}>` is first-class data: a field, payload, appl
 
 `scope { body }` executes its body under a fresh owning scope. Its non-recipe result becomes visible to the caller only after owned child shutdown and resource cleanup complete. Failures, defects, interruption and accompanying cleanup causes retain the ordinary scope contract.
 
-A final expression whose value is a recipe is not implicitly executed and is not admitted as a top-level scope result. It reports EF105 with a scope-specific explanation and a suggested `run` edit. Binding an unused recipe does not execute it.
+A final expression whose value is a recipe is not implicitly executed and is not admitted as a top-level scope result. It reports EF105 with a scope-specific explanation and a suggested `run` edit. The rejected scope has the already-reported invalid type, which every dependent later check accepts silently (as Gleam types a rejected expression), so one rejected tail yields one diagnostic while independent errors still report. Binding an unused recipe does not execute it.
 
 `run expression` executes exactly one recipe layer under the current scope, contributes that execution’s failure and service rows, and yields its success value. If that success value is another recipe, it remains a recipe; executing it requires another explicit `run`. The scope-tail rule still applies.
 

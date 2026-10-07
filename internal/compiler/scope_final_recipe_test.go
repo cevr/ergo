@@ -191,6 +191,71 @@ effect fn main() -> void { void }
 	}
 }
 
+// The rejected scope result is the already-reported invalid type. Every
+// consumer that depends only on it accepts it silently, so each form reports
+// exactly the scope diagnostic on both targets, while a check independent of
+// it (the if condition below) still reports.
+func TestScopeFinalRecipeInvalidResultIsSilentForDependentConsumers(t *testing.T) {
+	const prefix = `error Boom
+effect fn tick() -> string raises { Boom } { "ok" }
+record Label { text: string }
+record Box { open: Effect<string, { Boom }> }
+fn handle(failure: Boom) -> string { "handled" }
+`
+	for _, test := range []struct {
+		name, body string
+		want       []string
+	}{
+		{"let then run", `effect fn main() -> string raises { Boom } {
+    let s = scope { tick() }
+    run s
+}`, []string{"EF105"}},
+		{"outer run", `effect fn main() -> string raises { Boom } {
+    run scope { tick() }
+}`, []string{"EF105"}},
+		{"data payload field", `effect fn main() -> Label {
+    let text = scope { tick() }
+    Label { text: text }
+}`, []string{"EF105"}},
+		{"recipe payload field", `effect fn main() -> Box {
+    let task = scope { tick() }
+    Box { open: task }
+}`, []string{"EF105"}},
+		{"if branch join", `effect fn main(flag: bool) -> string {
+    if flag { scope { tick() } } else { "other" }
+}`, []string{"EF105"}},
+		{"operator", `effect fn main() -> string {
+    let s = scope { tick() }
+    s + "!"
+}`, []string{"EF105"}},
+		{"catch receiver", `effect fn main() -> string {
+    let s = scope { tick() }
+    run s.catch<Boom>("fallback")
+}`, []string{"EF105"}},
+		{"recover receiver", `effect fn main() -> string {
+    let s = scope { tick() }
+    run s.recover<Boom>(handle)
+}`, []string{"EF105"}},
+		{"independent condition still reports", `effect fn main() -> string {
+    if 1 { scope { tick() } } else { "other" }
+}`, []string{"EF105", "EF106"}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			for _, target := range []string{"go", "js"} {
+				r := CompileFor(prefix+test.body+"\n", target)
+				codes := []string{}
+				for _, diagnostic := range r.Diagnostics {
+					codes = append(codes, diagnostic.Code)
+				}
+				slices.Sort(codes)
+				if !slices.Equal(codes, test.want) || !hasDiagnosticMessage(r, scopeTailMessage) {
+					t.Fatalf("%s: want %v with the scope diagnostic: %+v", target, test.want, r.Diagnostics)
+				}
+			}
+		})
+	}
+}
+
 // Explicit execution in value position keeps its meaning: only the selected
 // recipe runs, once, and a non-recipe result crosses the scope.
 func TestScopeFinalRecipeValuePositionControlsRunOnGoAndJS(t *testing.T) {

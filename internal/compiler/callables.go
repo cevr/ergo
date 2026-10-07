@@ -362,7 +362,8 @@ func (c *checker) assignable(actual, expected TypeID, depth int) bool {
 	if a == nil || b == nil {
 		return false
 	}
-	if a.Kind == "never" {
+	if a.Kind == "never" || a.Kind == "invalid" || b.Kind == "invalid" {
+		// never has no value; invalid was already reported where it arose.
 		return true
 	}
 	if a.Kind == "application" && b.Kind == "application" && a.Declaration == b.Declaration && len(a.Args) == len(b.Args) {
