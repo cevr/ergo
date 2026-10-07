@@ -12,6 +12,31 @@ package compiler
 // A recipe is an opaque holder: paths inside it are not addressable, so held
 // facts are collapsed onto the recipe's own path.
 
+// Executing a recipe moves its result evidence to the owner which executes
+// it. A success that is data is described by the occurrence's ownership,
+// plus any captures that survive execution (a produced provider). A factory's
+// success is another recipe: its ownership already describes the next layer
+// and stays deferred, so only the captures (the handles the produced recipe
+// will hold) belong to this execution. run, fork and timeout share this split.
+func (c *checker) bindRecipeResult(recipe checkedExpression, bind func([]OwnershipFact) []OwnershipFact) (ownership, captures []OwnershipFact) {
+	ownership = recipe.ownershipFacts()
+	if !c.recipeType(recipe.resultID()) {
+		ownership = bind(ownership)
+	}
+	return ownership, bind(recipe.captureFacts())
+}
+
+// requireOpenHeldCaptures refuses executing (run, fork) a recipe whose held
+// handles are not provably open where it executes. Execution uses those
+// handles exactly as passing them would, so the predicate is the argument
+// predicate: no closed owner and no unsafe potential owner. Result-held
+// captures of an unexecuted timeout or Fiber stay pending until this point.
+func (c *checker) requireOpenHeldCaptures(recipe checkedExpression, span Span) {
+	if held := recipe.captureFacts(); hasOwnedClosed(held) || c.unsafePotentialOwner(held) {
+		c.diagnostic("EF123", "recipe holds a value owned by a closed scope and cannot be executed", span)
+	}
+}
+
 // heldFacts is the evidence a value contributes to a container or a
 // parameter-relative summary that stores it.
 func heldFacts(value checkedExpression) []OwnershipFact {

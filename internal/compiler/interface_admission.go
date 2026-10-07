@@ -491,7 +491,7 @@ func (a *summaryAdmission) facts(items []summaryOwner, depth int) []OwnershipFac
 			return nil
 		}
 		kind := slices.Index(summaryOwnerKinds[:], item.OwnerKind)
-		if kind < 0 || item.OwnerKind == "child" || item.OwnerKind == "timeout" || (item.Status != "owned" && item.Status != "borrowed" && item.Status != "unknown") {
+		if kind < 0 || item.OwnerKind == "child" || item.OwnerKind == "timeout" || item.OwnerKind == "child-pending" || item.OwnerKind == "timeout-pending" || (item.Status != "owned" && item.Status != "borrowed" && item.Status != "unknown") {
 			a.err = fmt.Errorf("unsupported owner facts")
 			return nil
 		}

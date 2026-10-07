@@ -139,7 +139,42 @@ const (
 	ownershipOwnerChild
 	ownershipOwnerTimeout
 	ownershipOwnerCallbackResult
+	// A pending owner is opened and closed by the execution of the recipe
+	// whose result evidence carries the fact (a timeout, or a forked child
+	// observed through its Fiber). Executing that recipe turns it into the
+	// closed timeout or child kind above.
+	ownershipOwnerTimeoutPending
+	ownershipOwnerChildPending
 )
+
+// closedOwnerKind reports the owner kinds which have completed cleanup by the
+// time a value carrying them is observable.
+func closedOwnerKind(kind ownershipOwnerKind) bool {
+	return kind == ownershipOwnerChild || kind == ownershipOwnerTimeout
+}
+
+func pendingOwnerKind(kind ownershipOwnerKind) bool {
+	return kind == ownershipOwnerTimeoutPending || kind == ownershipOwnerChildPending
+}
+
+// joinOwnerKinds is the owner of one path known only to be one of two
+// alternatives. A closed alternative stays closed and a pending alternative
+// stays pending; forgetting either would let a join admit a use after close.
+func joinOwnerKinds(a, b ownershipOwnerKind) ownershipOwnerKind {
+	switch {
+	case a == b:
+		return a
+	case closedOwnerKind(a):
+		return a
+	case closedOwnerKind(b):
+		return b
+	case pendingOwnerKind(a):
+		return a
+	case pendingOwnerKind(b):
+		return b
+	}
+	return ownershipOwnerUnknown
+}
 
 // OwnershipFact is the bounded ownership evidence carried by a checked value.
 // A fact is deliberately explicit about uncertainty: the compiler rejects a
@@ -1088,6 +1123,23 @@ func mergeFacts(a, b []OwnershipFact) []OwnershipFact {
 	return normalizeFacts(out)
 }
 
+// executeFacts binds the result evidence of a recipe which is executed here.
+// Pending owners were opened by that execution and have closed before its
+// value is observable; deferred owners become the executing owner.
+func executeFacts(facts []OwnershipFact, region string, ownerKind ownershipOwnerKind) []OwnershipFact {
+	out := cloneFacts(facts)
+	for i := range out {
+		switch out[i].ownerKind {
+		case ownershipOwnerTimeoutPending:
+			out[i].ownerKind = ownershipOwnerTimeout
+		case ownershipOwnerChildPending:
+			out[i].ownerKind = ownershipOwnerChild
+		}
+	}
+	return materializeExecutionFacts(out, region, ownerKind)
+}
+
+// materializeExecutionFacts binds deferred owners without executing anything.
 func materializeExecutionFacts(facts []OwnershipFact, region string, ownerKind ownershipOwnerKind) []OwnershipFact {
 	out := cloneFacts(facts)
 	for i := range out {
@@ -1304,9 +1356,7 @@ func mergeSamePathAlternatives(facts []OwnershipFact) (OwnershipFact, bool) {
 			merged.Region = "*"
 		}
 		merged.potentialOwner = merged.potentialOwner || fact.potentialOwner
-		if merged.ownerKind != fact.ownerKind {
-			merged.ownerKind = ownershipOwnerUnknown
-		}
+		merged.ownerKind = joinOwnerKinds(merged.ownerKind, fact.ownerKind)
 		if merged.sourceSet != fact.sourceSet || (merged.sourceSet && merged.source != fact.source) {
 			sourceTop = true
 			merged.sourceSet = false
@@ -1522,7 +1572,7 @@ func compactOwnedFacts(facts []OwnershipFact, maxFacts int) ([]OwnershipFact, bo
 		}
 		if fact.ownerKind != ownerKind {
 			region = "*"
-			ownerKind = ownershipOwnerUnknown
+			ownerKind = joinOwnerKinds(ownerKind, fact.ownerKind)
 		}
 	}
 	return []OwnershipFact{{Path: "*", Status: "owned", Region: region, Origin: "bounded-all-owned", ownerKind: ownerKind}}, true
@@ -1734,9 +1784,7 @@ func mergePotentialWildcard(a, b OwnershipFact) OwnershipFact {
 	if merged.Region != b.Region {
 		merged.Region = "*"
 	}
-	if merged.ownerKind != b.ownerKind {
-		merged.ownerKind = ownershipOwnerUnknown
-	}
+	merged.ownerKind = joinOwnerKinds(merged.ownerKind, b.ownerKind)
 	if merged.sourceSet != b.sourceSet || (merged.sourceSet && merged.source != b.source) {
 		merged.source = ""
 		merged.sourceSet = false
@@ -2041,7 +2089,7 @@ func hasOwnedFact(facts []OwnershipFact, region string) bool {
 
 func hasOwnedClosed(facts []OwnershipFact) bool {
 	for _, fact := range facts {
-		if fact.Status == "owned" && (fact.ownerKind == ownershipOwnerChild || fact.ownerKind == ownershipOwnerTimeout || strings.HasPrefix(fact.Region, "child:") || strings.HasPrefix(fact.Region, "timeout:")) {
+		if fact.Status == "owned" && closedOwnerKind(fact.ownerKind) {
 			return true
 		}
 	}
@@ -4533,13 +4581,21 @@ func (c *checker) expr(e *Expr, env map[string]checkedExpression, inEffect bool)
 		if !inEffect || !inner.isEffect() {
 			c.diagnostic("EF105", "fork requires an Effect inside an effect function", e.Span)
 		}
+		if inner.isEffect() {
+			c.requireOpenHeldCaptures(inner, e.Span)
+		}
 		childRegion := fmt.Sprintf("child:%d", e.Span.Offset)
 		fiberFailure := inner.failureRow()
-		t = checkedExpression{value: c.values.fiber(inner.resultID(), fiberFailure, []OwnershipFact{{Status: "owned", Region: c.region, Origin: "fork", ownerKind: ownershipOwnerLexical}}, inner.captureFacts())}
-		t.setOwnership([]OwnershipFact{{Status: "owned", Region: c.region, Origin: "fork", ownerKind: ownershipOwnerLexical}})
 		// The child executes its recipe under its own owner. This is distinct
-		// from the owner of the Fiber handle returned to the parent.
-		t.child = materializeExecutionFacts(inner.ownershipFacts(), childRegion, ownershipOwnerChild)
+		// from the owner of the Fiber handle returned to the parent. The
+		// child's result evidence stays pending until a joined recipe runs,
+		// which observes it only after the child has completed cleanup.
+		child, captures := c.bindRecipeResult(inner, func(facts []OwnershipFact) []OwnershipFact {
+			return materializeExecutionFacts(facts, childRegion, ownershipOwnerChildPending)
+		})
+		t = checkedExpression{value: c.values.fiber(inner.resultID(), fiberFailure, []OwnershipFact{{Status: "owned", Region: c.region, Origin: "fork", ownerKind: ownershipOwnerLexical}}, captures)}
+		t.setOwnership([]OwnershipFact{{Status: "owned", Region: c.region, Origin: "fork", ownerKind: ownershipOwnerLexical}})
+		t.child = child
 		t.evaluation = c.addDeferredEvaluation(inner.evaluation, inner)
 		for i := range t.child {
 			if t.child[i].Region == childRegion && t.child[i].Status == "owned" {
@@ -4562,8 +4618,13 @@ func (c *checker) expr(e *Expr, env map[string]checkedExpression, inEffect bool)
 			// only an admitted recipe can acquire timeout-owned facts and rows.
 			break
 		}
-		t.setOwnership(materializeExecutionFacts(t.ownershipFacts(), timeoutRegion, ownershipOwnerTimeout))
-		t.setCaptures(materializeExecutionFacts(t.captureFacts(), timeoutRegion, ownershipOwnerTimeout))
+		// The timeout owner closes when this recipe's execution completes, so
+		// its result evidence is pending until that execution.
+		ownership, captures := c.bindRecipeResult(t, func(facts []OwnershipFact) []OwnershipFact {
+			return materializeExecutionFacts(facts, timeoutRegion, ownershipOwnerTimeoutPending)
+		})
+		t.setOwnership(ownership)
+		t.setCaptures(captures)
 		t.value = c.recontractRows(t, c.internRow(union(c.rowLabels(t.failureRow()), []string{"Timeout"})), c.internRow(union(c.rowLabels(t.serviceRow()), []string{"Scheduler"})))
 	case "run":
 		inner := c.expr(e.Left, env, inEffect)
@@ -4572,6 +4633,8 @@ func (c *checker) expr(e *Expr, env map[string]checkedExpression, inEffect bool)
 		}
 		if !inner.isEffect() {
 			c.diagnostic("EF105", "run requires an Effect value", e.Span)
+		} else {
+			c.requireOpenHeldCaptures(inner, e.Span)
 		}
 		t = inner.clone()
 		t.value = c.checkedDataID(inner.resultID(), nil, nil).value
@@ -4582,20 +4645,20 @@ func (c *checker) expr(e *Expr, env map[string]checkedExpression, inEffect bool)
 			c.diagnostic("EF123", "recipe read from a parameter or data field has unresolved result ownership; run a managed-handle recipe where it is constructed", e.Span)
 			innerOwnership = nil
 		}
-		if c.recipeType(inner.resultID()) {
-			// Executing a factory yields a recipe value. Its result facts stay
-			// deferred until that recipe runs, and its held handles stay held.
-			t.setOwnership(innerOwnership)
-			t.setCaptures(materializeExecutionFacts(inner.captureFacts(), c.region, ownershipOwnerLexical))
-		} else {
-			// Ownership created by a deferred recipe belongs to the owner
-			// which actually executes it. Construction may happen outside a
-			// scope, or in an outer scope before a nested run.
-			t.setOwnership(materializeExecutionFacts(innerOwnership, c.region, ownershipOwnerLexical))
-			t.setCaptures(materializeExecutionFacts(inner.captureFacts(), c.region, ownershipOwnerLexical))
-			if !c.isKind(t, "provider") {
-				t.setCaptures(nil)
-			}
+		// Ownership created by a deferred recipe belongs to the owner which
+		// actually executes it. Construction may happen outside a scope, or in
+		// an outer scope before a nested run. Executing a factory yields a
+		// recipe value whose own result facts stay deferred until it runs,
+		// while the handles it holds now belong to this owner.
+		executed := inner
+		executed.setOwnership(innerOwnership)
+		ownership, captures := c.bindRecipeResult(executed, func(facts []OwnershipFact) []OwnershipFact {
+			return executeFacts(facts, c.region, ownershipOwnerLexical)
+		})
+		t.setOwnership(ownership)
+		t.setCaptures(captures)
+		if !c.recipeType(inner.resultID()) && !c.isKind(t, "provider") {
+			t.setCaptures(nil)
 		}
 		t.evaluation = c.addDeferredEvaluation(inner.evaluation, inner)
 		if len(c.rowLabels(inner.failureRow())) > 0 {
@@ -5085,14 +5148,20 @@ func (c *checker) fiberCall(e *Expr, env map[string]checkedExpression, inEffect 
 	}
 	resultID := node.Args[0]
 	failureRow := inner.failureRow()
-	t := checkedExpression{value: c.values.recipe(resultID, checkedEffectCallable, failureRow, emptyRowID, nil, nil)}
+	// Every fiber operation is a recipe holding the Fiber handle. A joined
+	// recipe also re-exports the child's result evidence: its result facts
+	// and the handles a produced recipe holds, both still pending under the
+	// child owner until the joined recipe runs.
+	fiber := heldFacts(inner)
+	t := checkedExpression{value: c.values.recipe(resultID, checkedEffectCallable, failureRow, emptyRowID, nil, fiber)}
 	switch e.Left.Name {
 	case "join":
 		t.setOwnership(cloneFacts(inner.child))
+		t.setCaptures(normalizeFacts(append(cloneFacts(fiber), inner.captureFacts()...)))
 	case "interrupt":
-		t = checkedExpression{value: c.values.recipe(c.canonicalRef(typeRef(voidTypeName)), checkedEffectCallable, failureRow, emptyRowID, nil, nil)}
+		t = checkedExpression{value: c.values.recipe(c.canonicalRef(typeRef(voidTypeName)), checkedEffectCallable, failureRow, emptyRowID, nil, fiber)}
 	case "cancel":
-		t = checkedExpression{value: c.values.recipe(c.canonicalRef(typeRef(voidTypeName)), checkedEffectCallable, emptyRowID, emptyRowID, nil, nil)}
+		t = checkedExpression{value: c.values.recipe(c.canonicalRef(typeRef(voidTypeName)), checkedEffectCallable, emptyRowID, emptyRowID, nil, fiber)}
 	default:
 		c.diagnostic("EF102", "unknown fiber operation "+e.Left.Name, e.Span)
 	}

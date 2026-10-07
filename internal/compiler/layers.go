@@ -621,8 +621,8 @@ func (c *checker) provideLayer(e *Expr, env map[string]checkedExpression, inEffe
 	if len(program.ownershipFacts()) == 0 {
 		program.setOwnership(c.unknownOwnership(c.displayTypeID(program.resultID())))
 	}
-	program.setOwnership(materializeExecutionFacts(program.ownershipFacts(), region, ownershipOwnerLexical))
-	program.setCaptures(materializeExecutionFacts(program.captureFacts(), region, ownershipOwnerLexical))
+	program.setOwnership(executeFacts(program.ownershipFacts(), region, ownershipOwnerLexical))
+	program.setCaptures(executeFacts(program.captureFacts(), region, ownershipOwnerLexical))
 	for _, facts := range [][]OwnershipFact{program.ownershipFacts(), program.captureFacts()} {
 		uncertain := false
 		for _, fact := range facts {

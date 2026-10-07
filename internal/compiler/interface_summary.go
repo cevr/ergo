@@ -162,7 +162,7 @@ type summaryOwner struct {
 	Relation            summaryReference `json:"relation"`
 }
 
-var summaryOwnerKinds = [...]string{"unknown", "parameter", "deferred", "invocation-result", "lexical", "child", "timeout", "callback-result"}
+var summaryOwnerKinds = [...]string{"unknown", "parameter", "deferred", "invocation-result", "lexical", "child", "timeout", "callback-result", "timeout-pending", "child-pending"}
 
 type summaryExporter struct {
 	c            *checker
