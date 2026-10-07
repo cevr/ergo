@@ -83,6 +83,13 @@ func TestLintPackSelectionCLIProcess(t *testing.T) {
 		// Selected alone, the policy pack lacks its required options.
 		{[]string{"lint", "rules", "--rules", filepath.Join(dir, "packs", "policy.json")}, `missing required option "provider"`},
 		{[]string{"lint", source, "--lint-config", config, "--lint-config", config}, "once"},
+		// An empty path is refused, never read as no selection, and it
+		// counts as the one --lint-config.
+		{[]string{"lint", source, "--lint-config", ""}, "not an empty value"},
+		{[]string{"lint", source, "--lint-config", "", "--lint-config", config}, "not an empty value"},
+		{[]string{"lint", source, "--lint-config", config, "--lint-config", ""}, "once"},
+		{[]string{"diagnostics", source, "--rules", ""}, "not an empty value"},
+		{[]string{"lint", filepath.Join(dir, "source.txt")}, ".ef extension"},
 		{[]string{"lint", "rules", "--lint-config", filepath.Join(dir, "absent.json")}, "absent.json"},
 		{[]string{"mcp", dir, "--lint-config", filepath.Join(dir, "absent.json")}, "absent.json"},
 		{[]string{"lsp", "--lint-config", filepath.Join(dir, "absent.json")}, "absent.json"},
@@ -175,12 +182,16 @@ func TestLintFixtureCommandProcess(t *testing.T) {
 	}
 
 	empty := t.TempDir()
+	noPacks := filepath.Join(empty, "no-packs.json")
+	os.WriteFile(noPacks, []byte(`{"version":1}`), 0o644)
 	for _, args := range [][]string{
 		{"lint", "test", fixtures},
 		{"lint", "test", "--lint-config", config},
 		{"lint", "test", empty, "--lint-config", config},
 		{"lint", "test", config, "--lint-config", config},
 		{"lint", "test", fixtures, "--lint-config", config, "--target", "c"},
+		// A configuration that selects no pack has nothing to test.
+		{"lint", "test", fixtures, "--lint-config", noPacks},
 	} {
 		if _, stderr, code := runTestCLI(t, binary, args...); code != 2 {
 			t.Fatalf("%v: exit %d %s", args, code, stderr)

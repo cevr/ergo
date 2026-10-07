@@ -75,6 +75,12 @@ func (p problemError) Error() string {
 	return "invalid lint configuration: " + strings.Join(messages, "; ")
 }
 
+// SelectsPacks reports whether the session selects any rule pack; the
+// default session selects none.
+func (s *Session) SelectsPacks() bool {
+	return s != nil && len(s.selection.Packs) > 0
+}
+
 // Rules inspects every rule with its effective severity, without running
 // pack code.
 func (s *Session) Rules() []lint.RuleInfo {
@@ -97,7 +103,7 @@ func (s *Session) Configuration() *lint.Configuration {
 // run over unchecked source: lint is unavailable there.
 func (s *Session) Run(ctx context.Context, result *compiler.Result, source compiler.SourceSnapshot) compiler.LintPacks {
 	packs := compiler.LintPacks{Configuration: s.Configuration()}
-	if s == nil || len(s.selection.Packs) == 0 || !result.Checked {
+	if !s.SelectsPacks() || !result.Checked {
 		return packs
 	}
 	// One capture of the host environment serves every pack of this

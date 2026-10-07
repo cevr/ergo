@@ -1,10 +1,12 @@
 package lintpacks
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -40,7 +42,7 @@ var ErrUnchecked = errors.New("fixture source does not check")
 // path as ef lint: compile, run every pack as a process over the protocol,
 // merge. The fixture is only read.
 func (s *Session) Fixture(ctx context.Context, path, target string) (Expectation, error) {
-	if s == nil || len(s.selection.Packs) == 0 {
+	if !s.SelectsPacks() {
 		return Expectation{}, fmt.Errorf("no rule pack is selected")
 	}
 	absolute, err := filepath.Abs(path)
@@ -84,16 +86,19 @@ func (e Expectation) Encode() []byte {
 	return append(data, '\n')
 }
 
-// ParseExpectation reads an expectation file's content strictly.
+// ParseExpectation reads an expectation file's content strictly: one JSON
+// object with known fields, then only whitespace.
 func ParseExpectation(data []byte) (Expectation, error) {
 	var expectation Expectation
-	decoder := json.NewDecoder(strings.NewReader(string(data)))
+	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&expectation); err != nil {
 		return Expectation{}, fmt.Errorf("invalid expectation: %w", err)
 	}
-	if decoder.More() {
-		return Expectation{}, fmt.Errorf("invalid expectation: trailing data")
+	// More reports false before a stray closing delimiter, so only the end
+	// of input can follow the value.
+	if _, err := decoder.Token(); err != io.EOF {
+		return Expectation{}, fmt.Errorf("invalid expectation: data follows the expectation")
 	}
 	return expectation, nil
 }

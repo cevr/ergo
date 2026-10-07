@@ -56,20 +56,29 @@ func invalidInvocation(err error) error {
 }
 
 // lintSelection removes the lint configuration flags from args: at most one
-// --lint-config FILE and any number of --rules MANIFEST.
+// --lint-config FILE and any number of --rules MANIFEST. Every occurrence
+// counts, and an empty path is refused rather than read as no selection.
 func lintSelection(args []string) (lintpacks.Selection, []string, error) {
 	var selection lintpacks.Selection
 	var rest []string
+	configured := false
 	for i := 0; i < len(args); i++ {
 		switch args[i] {
 		case "--lint-config", "--rules":
 			if i+1 == len(args) {
 				return selection, nil, fmt.Errorf("%s requires a value", args[i])
 			}
+			if args[i] == "--lint-config" {
+				if configured {
+					return selection, nil, fmt.Errorf("--lint-config may be given once")
+				}
+				configured = true
+			}
+			if args[i+1] == "" {
+				return selection, nil, fmt.Errorf("%s requires a file path, not an empty value", args[i])
+			}
 			if args[i] == "--rules" {
 				selection.Manifests = append(selection.Manifests, args[i+1])
-			} else if selection.Config != "" {
-				return selection, nil, fmt.Errorf("--lint-config may be given once")
 			} else {
 				selection.Config = args[i+1]
 			}
@@ -352,7 +361,7 @@ func command(args []string) error {
 	if len(opts.positional) != want {
 		return usage(fmt.Errorf("incorrect arguments for %s", args[0]))
 	}
-	if args[0] == "diagnostics" && filepath.Ext(opts.positional[0]) != ".ef" {
+	if (args[0] == "diagnostics" || args[0] == "lint") && filepath.Ext(opts.positional[0]) != ".ef" {
 		return invalidInvocation(fmt.Errorf("source file must have .ef extension"))
 	}
 	var session *lintpacks.Session

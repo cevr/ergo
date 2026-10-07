@@ -461,3 +461,20 @@ func TestSessionPassesSelectedHostVariables(t *testing.T) {
 		t.Fatalf("an unselecting pack saw %q", message)
 	}
 }
+
+// An expectation is exactly one JSON object: trailing whitespace is
+// formatting, while any data after the object, a stray closing delimiter
+// included, makes it invalid rather than equal to its first value.
+func TestParseExpectationRefusesTrailingData(t *testing.T) {
+	valid := lintpacks.Expectation{Complete: true}.Encode()
+	for _, data := range []string{string(valid), string(valid) + " \n\t\n"} {
+		if expectation, err := lintpacks.ParseExpectation([]byte(data)); err != nil || !expectation.Complete {
+			t.Fatalf("%q: %+v %v", data, expectation, err)
+		}
+	}
+	for _, trailing := range []string{"}", "]", "{}", "x", `{"complete":false}`} {
+		if _, err := lintpacks.ParseExpectation(append(valid, trailing...)); err == nil {
+			t.Fatalf("trailing %q was accepted", trailing)
+		}
+	}
+}

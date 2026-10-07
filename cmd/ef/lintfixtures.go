@@ -59,8 +59,8 @@ func lintTestCommand(args []string) error {
 	if err != nil {
 		return err
 	}
-	if session == nil {
-		return invalidInvocation(fmt.Errorf("ef lint test needs --lint-config or --rules"))
+	if !session.SelectsPacks() {
+		return invalidInvocation(fmt.Errorf("ef lint test needs a selected rule pack: --rules, or --lint-config with packs"))
 	}
 	fixtures, err := lintFixtures(paths)
 	if err != nil {
