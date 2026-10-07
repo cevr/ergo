@@ -574,3 +574,88 @@ effect fn main() -> void raises { IoError } {
 		})
 	}
 }
+
+// Recipe branches whose success is an enum join variant occurrences by the
+// success layout, so disjoint alternatives from each arm stay admissible.
+const branchVariantSource = `enum Outcome {
+    Done { value: string }
+    Failed { reason: string }
+}
+enum Choice {
+    First
+    Second
+}
+effect fn done() -> Outcome uses { Console } {
+    run Console.log("done ran")
+    Outcome.Done { value: "ok" }
+}
+effect fn failed() -> Outcome uses { Console } {
+    run Console.log("failed ran")
+    Outcome.Failed { reason: "bad" }
+}
+fn pick(flag: bool) -> Effect<Outcome, {}, { Console }> {
+    if flag { done() } else { failed() }
+}
+fn choose(choice: Choice) -> Effect<Outcome, {}, { Console }> {
+    match choice {
+        Choice.First => done(),
+        Choice.Second => failed()
+    }
+}
+fn describe(outcome: Outcome) -> string {
+    match outcome {
+        Outcome.Done { value } => "done " + value,
+        Outcome.Failed { reason } => "failed " + reason
+    }
+}
+effect fn main() -> void {
+    let selected = pick(false)
+    let matched = choose(Choice.First {})
+    run Console.log("selected").provide<Console>(Stdout)
+    let first = run selected.provide<Console>(Stdout)
+    let second = run matched.provide<Console>(Stdout)
+    run Console.log(describe(first) + "/" + describe(second)).provide<Console>(Stdout)
+}
+`
+
+func TestRecipeBranchEnumSuccessJoinsByLayout(t *testing.T) {
+	r := Compile(branchVariantSource)
+	if !r.Checked {
+		t.Fatal(r.Diagnostics)
+	}
+	expected := "selected\nfailed ran\ndone ran\nfailed bad/done ok\n"
+	runGenericDataNative(t, branchVariantSource, expected)
+	if output := runJSForTarget(t, "js", branchVariantSource, `await Effect.runPromise(__ef_function_main());`); output != expected {
+		t.Fatalf("JS branch enum output = %q", output)
+	}
+}
+
+func TestRecipeBranchEnumMissingEvidenceStaysConservative(t *testing.T) {
+	prefix := `enum Held {
+    Open { file: File }
+    Empty
+}
+effect fn borrow(file: File) -> Held { Held.Open { file: file } }
+effect fn nothing() -> Held { Held.Empty {} }
+`
+	known := prefix + `fn known(flag: bool, file: File) -> Effect<Held> {
+    if flag { borrow(file) } else { nothing() }
+}
+effect fn use(file: File) -> Held { run known(true, file) }
+effect fn main() -> void { void }
+`
+	if r := Compile(known); !r.Checked {
+		t.Fatalf("both arms initialize the managed enum: %v", r.Diagnostics)
+	}
+	// A parameter recipe can produce any alternative, so the join must not
+	// narrow to the initialized arm's variants.
+	unknown := prefix + `fn unknown(flag: bool, file: File, other: Effect<Held>) -> Effect<Held> {
+    if flag { borrow(file) } else { other }
+}
+effect fn use(file: File) -> Held { run unknown(true, file, nothing()) }
+effect fn main() -> void { void }
+`
+	if r := Compile(unknown); r.Checked || len(r.Diagnostics) != 1 || r.Diagnostics[0].Code != "EF123" {
+		t.Fatalf("missing branch evidence must stay conservative: %+v", r.Diagnostics)
+	}
+}

@@ -193,7 +193,7 @@ func (c *checker) parameterPayloadFields(f *Function, parameter, path string, fi
 }
 
 func (c *checker) joinExpressionFields(a, b checkedExpression, span Span, depth int, nodes *int) map[string]checkedExpression {
-	if _, _, enum := c.checkedVariants(a.valueID()); !enum {
+	if _, _, enum := c.checkedVariants(c.occurrenceLayoutID(a.valueID())); !enum {
 		return c.joinFieldOccurrences(a.fields, b.fields, span, depth, nodes)
 	}
 	if depth > 32 {
