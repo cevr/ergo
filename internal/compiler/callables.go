@@ -433,18 +433,15 @@ func (c *checker) callableCall(e *Expr, env map[string]checkedExpression, inEffe
 			c.diagnostic("EF106", "callback argument has incompatible type", arg.Span)
 		}
 	}
-	ownership := c.callbackResultOwnership(callee.callableEvidence, arguments, node.Result, 0)
-	captures := cloneFacts(callee.captureFacts())
-	if node.Mode == "effect" {
+	effect := node.Mode == "effect"
+	invoked := c.invocationEvidence(callee.callableEvidence, arguments, node.Result, effect, identityOwnerEnv(c.invocationLayers(node.Result, effect)), 0)
+	ownership := invoked.ownership
+	captures := invoked.captures
+	if effect {
+		// Executing the invocation layer uses every argument it was given.
 		for i, argument := range arguments {
-			captures = append(captures, prependFacts("capture:arg"+strconv.Itoa(i), heldFacts(argument))...)
+			captures = append(captures, prependFacts("capture:arg"+strconv.Itoa(i), heldFacts(argument, 0))...)
 		}
-	}
-	if c.recipeType(node.Result) {
-		// A returned recipe holds what the invocation gave it, as recovery
-		// handlers do. Named callables have no environment, so a pure one can
-		// hold only these arguments; an effect one may also hold acquisitions.
-		captures = append(captures, c.producedRecipeCaptures(callee.callableEvidence, arguments, node.Mode == "effect")...)
 	}
 	var value CheckedValue
 	if node.Mode == "effect" {
@@ -453,7 +450,7 @@ func (c *checker) callableCall(e *Expr, env map[string]checkedExpression, inEffe
 		value = c.values.occurrence(node.Result, ownership, normalizeFacts(captures))
 	}
 	e.Text = "callable"
-	return checkedExpression{value: value}, true
+	return checkedExpression{value: value, fields: invoked.fields}, true
 }
 
 func goSourceType(t *sourceType, fallback string) string {

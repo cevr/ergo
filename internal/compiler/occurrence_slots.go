@@ -56,6 +56,9 @@ var occurrenceSlots = map[string]occurrenceSlotClass{
 	"OwnershipFact.remainder":           occurrenceEvidence,
 	"OwnershipFact.remainderExclusions": occurrenceEvidence,
 	"OwnershipFact.callbackRelation":    occurrenceEvidence,
+	"OwnershipFact.exec":                occurrenceEvidence,
+	"OwnershipFact.layer":               occurrenceEvidence,
+	"OwnershipFact.relationEnv":         occurrenceEvidence,
 
 	// A callback-result relation is resolved by instantiateCallbackFacts;
 	// its argument occurrences are evidence of the deferred invocation.
@@ -64,6 +67,8 @@ var occurrenceSlots = map[string]occurrenceSlotClass{
 	"callbackResultRelation.arguments": occurrenceEvidence,
 	"callbackResultRelation.result":    occurrenceMetadata,
 	"callbackResultRelation.path":      occurrenceEvidence,
+	"callbackResultRelation.held":      occurrenceEvidence,
+	"callbackResultRelation.effect":    occurrenceEvidence,
 
 	"callableEvidence.callees":       occurrenceMetadata,
 	"callableEvidence.count":         occurrenceEvidence,
@@ -113,32 +118,6 @@ func mapFieldFacts(fields map[string]checkedExpression, rewrite func(occurrence 
 	for name, field := range fields {
 		out[name] = mapOccurrenceFacts(field, rewrite)
 	}
-	return out
-}
-
-// bindExecution rewrites the evidence of a recipe occurrence executed here
-// (run, fork, timeout). A data result binds its result evidence; a produced
-// recipe keeps its own result evidence deferred until it runs and binds only
-// the handles it holds. Field occurrences follow the same rule at every
-// depth: a handle stored in the returned record is bound exactly like the
-// record's own path, and a recipe stored there keeps its deferred result.
-func (c *checker) bindExecution(recipe checkedExpression, bind func([]OwnershipFact) []OwnershipFact) checkedExpression {
-	out := recipe
-	if c.recipeType(recipe.resultID()) {
-		// A factory's result and field evidence describe the produced
-		// recipe's own execution; only what it holds is bound here.
-		out.value = recipe.value.withOccurrenceFacts(recipe.ownershipFacts(), bind(recipe.captureFacts()))
-		return out
-	}
-	out.value = recipe.value.withOccurrenceFacts(bind(recipe.ownershipFacts()), bind(recipe.captureFacts()))
-	out.fields = mapFieldFacts(recipe.fields, func(occurrence checkedExpression, slot occurrenceFactSlot, facts []OwnershipFact) []OwnershipFact {
-		switch {
-		case slot == childSlot, slot == ownershipSlot && occurrence.isEffect():
-			return facts
-		default:
-			return bind(facts)
-		}
-	})
 	return out
 }
 

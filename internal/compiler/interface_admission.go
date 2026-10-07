@@ -460,8 +460,18 @@ func (c *checker) admitInterfaceSummary(dto interfaceSummary, functions []*Funct
 		}
 		body := a.occurrence(d.Body, 0)
 		ownership, captures := a.facts(d.Ownership, 0), a.facts(d.Captures, 0)
-		ownershipMatches := slices.Equal(summarizeInvocationFacts(body.ownershipFacts()), ownership)
-		capturesMatch := slices.Equal(summarizeInvocationFacts(body.captureFacts()), captures)
+		if len(d.Failures) != 0 || len(d.Pending) != 0 || len(d.Observes) != 0 {
+			// This schema's producer encodes per-layer failures, pending
+			// and observations as absent (⊤); a summary claiming them was
+			// produced by a different checker.
+			return fmt.Errorf("declaration %s carries failure evidence this checker does not produce", d.Ref)
+		}
+		if err := a.wellFormedLayers(f, ownership, captures); err != nil {
+			return err
+		}
+		summary := c.summaryOccurrence(body, f.Effect)
+		ownershipMatches := slices.Equal(summary.ownershipFacts(), ownership)
+		capturesMatch := slices.Equal(summary.captureFacts(), captures)
 		evidenceMatches := body.callableEvidence == e
 		if !ownershipMatches || !capturesMatch || !evidenceMatches {
 			return fmt.Errorf("declaration %s summary disagrees with retained body occurrence (ownership=%t captures=%t evidence=%t)", d.Ref, ownershipMatches, capturesMatch, evidenceMatches)
@@ -475,9 +485,75 @@ func (c *checker) admitInterfaceSummary(dto interfaceSummary, functions []*Funct
 		v.f.Ownership, v.f.Captures, v.f.returnCallableEvidence = v.ownership, v.captures, v.evidence
 		for _, d := range dto.Declarations {
 			if d.Ref == v.f.Identity {
-				v.f.returnFields = cloneFieldOccurrences(a.occurrence(d.Body, 0).fields)
+				v.f.returnFields = cloneFieldOccurrences(c.summaryOccurrence(a.occurrence(d.Body, 0), v.f.Effect).fields)
 				break
 			}
+		}
+	}
+	return nil
+}
+
+// maxSummaryLayers bounds the layer and level indices a summary may name.
+const maxSummaryLayers = 64
+
+// owner decodes one owner atom. Closed owners are transient: a summary
+// never carries a timeout or child owner of the producing module.
+func (a *summaryAdmission) owner(name string, r summaryRegion) (ownershipOwnerKind, string, bool) {
+	index := slices.Index(summaryOwnerKinds[:], name)
+	kind := ownershipOwnerKind(index)
+	if index < 0 || closedOwnerKind(kind) {
+		return 0, "", false
+	}
+	if (r.Kind != "parameter" && r.Kind != "exec" && r.Ordinal != -1) || (r.Kind != "parameter" && r.Declaration != "") {
+		a.err = fmt.Errorf("noncanonical region")
+		return 0, "", false
+	}
+	switch r.Kind {
+	case "unknown":
+		return kind, "", true
+	case "wildcard":
+		return kind, "*", true
+	case "invocation":
+		return kind, "invocation", kind == ownershipOwnerLexical
+	case "parameter-wildcard":
+		return kind, "parameter:*", true
+	case "exec":
+		if kind != ownershipOwnerExec || r.Ordinal < 0 || r.Ordinal > maxSummaryLayers || r.Declaration != "" {
+			return 0, "", false
+		}
+		return kind, execRegion(r.Ordinal), true
+	case "parameter":
+		f := a.functions[r.Declaration]
+		if f == nil || r.Ordinal < 0 || r.Ordinal >= len(f.Params) {
+			a.err = fmt.Errorf("invalid region owner")
+			return 0, "", false
+		}
+		return kind, "parameter:" + f.Params[r.Ordinal].Name, true
+	}
+	a.err = fmt.Errorf("unsupported region discriminant")
+	return 0, "", false
+}
+
+// wellFormedLayers checks a declaration's summary against its call layers
+// (design §8 row 35): a held layer names a layer of the call occurrence and
+// an Exec owner names an enclosing binder, so no Exec is free beyond the
+// declared depth and no transient Lexical region survives the edge.
+func (a *summaryAdmission) wellFormedLayers(f *Function, ownership, captures []OwnershipFact) error {
+	layers := a.c.invocationLayers(f.returnID, f.Effect)
+	for _, fact := range ownership {
+		if fact.ownerKind == ownershipOwnerExec && fact.exec >= layers {
+			return fmt.Errorf("declaration %s summary names a free layer executor", f.Identity)
+		}
+		if fact.ownerKind == ownershipOwnerLexical {
+			return fmt.Errorf("declaration %s summary retains a transient region", f.Identity)
+		}
+	}
+	for _, fact := range captures {
+		if fact.layer > layers || (fact.ownerKind == ownershipOwnerExec && fact.exec >= fact.layer) {
+			return fmt.Errorf("declaration %s summary names a free layer executor", f.Identity)
+		}
+		if fact.ownerKind == ownershipOwnerLexical {
+			return fmt.Errorf("declaration %s summary retains a transient region", f.Identity)
 		}
 	}
 	return nil
@@ -490,50 +566,39 @@ func (a *summaryAdmission) facts(items []summaryOwner, depth int) []OwnershipFac
 			a.err = fmt.Errorf("noncanonical ownership source or remainder")
 			return nil
 		}
-		kind := slices.Index(summaryOwnerKinds[:], item.OwnerKind)
-		if kind < 0 || item.OwnerKind == "child" || item.OwnerKind == "timeout" || item.OwnerKind == "child-pending" || item.OwnerKind == "timeout-pending" || (item.Status != "owned" && item.Status != "borrowed" && item.Status != "unknown") {
+		kind, region, ok := a.owner(item.OwnerKind, item.Region)
+		if !ok || (item.Status != "owned" && item.Status != "borrowed" && item.Status != "unknown") || item.Layer < 0 || item.Layer > maxSummaryLayers {
 			a.err = fmt.Errorf("unsupported owner facts")
 			return nil
 		}
-		region := ""
-		r := item.Region
-		switch r.Kind {
-		case "unknown":
-			region = ""
-		case "wildcard":
-			region = "*"
-		case "invocation":
-			region = "invocation"
-		case "deferred":
-			region = "deferred"
-		case "parameter-wildcard":
-			region = "parameter:*"
-		case "parameter":
-			f := a.functions[r.Declaration]
-			if f == nil || r.Ordinal < 0 || r.Ordinal >= len(f.Params) {
-				a.err = fmt.Errorf("invalid region owner")
+		fact := OwnershipFact{Path: item.Path, Status: item.Status, Region: region, Origin: item.Origin, source: item.SourcePath, sourceSet: item.SourceSet, ownerKind: kind, potentialOwner: item.PotentialOwner, remainder: item.Remainder, remainderExclusions: item.RemainderExclusions, layer: item.Layer}
+		if kind == ownershipOwnerExec {
+			fact.exec = item.Region.Ordinal
+		}
+		env := make([]OwnershipFact, 0, len(item.Environment))
+		for _, entry := range item.Environment {
+			owner, ownerRegion, ok := a.owner(entry.OwnerKind, entry.Region)
+			if !ok || owner == ownershipOwnerRelation || owner == ownershipOwnerParameter || owner == ownershipOwnerUnknown || len(env) > maxSummaryLayers {
+				a.err = fmt.Errorf("unsupported relation environment")
 				return nil
 			}
-			region = "parameter:" + f.Params[r.Ordinal].Name
-		default:
-			a.err = fmt.Errorf("unsupported region discriminant")
-			return nil
+			atom := OwnershipFact{Status: "owned", Region: ownerRegion, ownerKind: owner}
+			if owner == ownershipOwnerExec {
+				atom.exec = entry.Region.Ordinal
+			}
+			env = append(env, atom)
 		}
-		if r.Kind != "parameter" && (r.Ordinal != -1 || r.Declaration != "") {
-			a.err = fmt.Errorf("noncanonical region")
-			return nil
-		}
-		fact := OwnershipFact{Path: item.Path, Status: item.Status, Region: region, Origin: item.Origin, source: item.SourcePath, sourceSet: item.SourceSet, ownerKind: ownershipOwnerKind(kind), potentialOwner: item.PotentialOwner, remainder: item.Remainder, remainderExclusions: item.RemainderExclusions}
 		switch item.Relation.Kind {
 		case "absent":
-			if item.Relation.Ref != "" {
+			if item.Relation.Ref != "" || kind == ownershipOwnerRelation || len(env) != 0 {
 				a.err = fmt.Errorf("invalid absent relation")
 			}
 		case "relation":
 			fact.callbackRelation = a.relation(item.Relation.Ref, depth+1)
-			if !item.PotentialOwner {
-				a.err = fmt.Errorf("relation cannot discharge potential ownership")
+			if kind != ownershipOwnerRelation || len(env) < 2 {
+				a.err = fmt.Errorf("relation evidence requires a relation owner and its environment")
 			}
+			fact.relationEnv = encodeOwnerEnv(env)
 		default:
 			a.err = fmt.Errorf("unsupported relation discriminant")
 		}
@@ -652,7 +717,11 @@ func (a *summaryAdmission) relation(ref string, depth int) *callbackResultRelati
 	if a.err != nil {
 		return nil
 	}
-	relation := a.c.callbackRelation(evidence, args, result, item.Path)
+	if item.Held < -1 || item.Held > maxSummaryLayers {
+		a.err = fmt.Errorf("callback relation slot out of range")
+		return nil
+	}
+	relation := a.c.callbackRelation(evidence, args, result, item.Path, item.Held, item.Effect)
 	if relation == nil {
 		a.err = fmt.Errorf("callback relation arena budget exceeded")
 		return nil

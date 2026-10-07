@@ -789,7 +789,7 @@ func (c *checker) templateConstruct(e *Expr, env map[string]checkedExpression, i
 			c.diagnostic("EF127", "missing initialized template field "+field.Name, e.Span)
 			return result, true
 		}
-		owners = append(owners, prependFacts(field.Name, heldFacts(value))...)
+		owners = append(owners, prependFacts(field.Name, heldFacts(value, 0))...)
 		if node := value.node(); node == nil || node.Kind != "recipe" {
 			captures = append(captures, prependFacts(field.Name, value.captureFacts())...)
 		}

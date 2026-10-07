@@ -192,7 +192,10 @@ func (c *checker) parameterPayloadFields(f *Function, parameter, path string, fi
 			value.callableEvidence = callableEvidence{parameter: f, parameterName: parameter, parameterPath: fieldPath}
 		}
 		if c.recipeType(field.typeID) {
-			value.setOwnership(c.unresolvedRecipeResult(field.typeID))
+			// The caller's recipe holds what the parameter holds at this path.
+			held := []OwnershipFact{{Status: "borrowed", Region: "parameter:" + parameter, Origin: "parameter", source: fieldPath, sourceSet: true, ownerKind: ownershipOwnerParameter}}
+			ownership, captures := c.opaqueRecipe(field.typeID, held)
+			value.value = c.values.occurrence(field.typeID, ownership, captures)
 		}
 		value.fields = c.parameterFieldOccurrences(f, parameter, fieldPath, field.typeID, visiting, depth+1, nodes, layouts)
 		values[field.Name] = value

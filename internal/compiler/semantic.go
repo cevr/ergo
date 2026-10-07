@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -124,56 +125,35 @@ type RowArgument struct {
 	Row       string       `json:"row"`
 }
 
-// ownershipOwnerKind separates the origin of an owner from its rendered
-// region. The region string remains part of the inspection contract, while
-// this internal kind prevents a deferred recipe result from being confused
-// with a value already owned by the caller's lexical scope.
+// ownershipOwnerKind is the owner atom of a fact (design §3.1). The region
+// string remains part of the inspection contract; the kind keeps an owner
+// bound by a layer's executor apart from a value already owned by a lexical
+// region.
+//
+//   - Parameter: Param(p, π), the owners of caller argument p at input path π
+//     (Region "parameter:p", source π).
+//   - Exec: Exec(i), owned by the executor of layer i of the enclosing
+//     occurrence (see owner_layers.go).
+//   - Lexical: owned by a lexical region (Region "scope:N", "invocation").
+//   - Child, Timeout: Closed(k, site), owned by an owner which has closed.
+//   - Relation: Rel(ρ), the owners of a deferred callback result.
+//   - Unknown: no proven owner; with potentialOwner it is ⊤.
 type ownershipOwnerKind uint8
 
 const (
 	ownershipOwnerUnknown ownershipOwnerKind = iota
 	ownershipOwnerParameter
-	ownershipOwnerDeferred
-	ownershipOwnerInvocationResult
+	ownershipOwnerExec
 	ownershipOwnerLexical
 	ownershipOwnerChild
 	ownershipOwnerTimeout
-	ownershipOwnerCallbackResult
-	// A pending owner is opened and closed by the execution of the recipe
-	// whose result evidence carries the fact (a timeout, or a forked child
-	// observed through its Fiber). Executing that recipe turns it into the
-	// closed timeout or child kind above.
-	ownershipOwnerTimeoutPending
-	ownershipOwnerChildPending
+	ownershipOwnerRelation
 )
 
 // closedOwnerKind reports the owner kinds which have completed cleanup by the
 // time a value carrying them is observable.
 func closedOwnerKind(kind ownershipOwnerKind) bool {
 	return kind == ownershipOwnerChild || kind == ownershipOwnerTimeout
-}
-
-func pendingOwnerKind(kind ownershipOwnerKind) bool {
-	return kind == ownershipOwnerTimeoutPending || kind == ownershipOwnerChildPending
-}
-
-// joinOwnerKinds is the owner of one path known only to be one of two
-// alternatives. A closed alternative stays closed and a pending alternative
-// stays pending; forgetting either would let a join admit a use after close.
-func joinOwnerKinds(a, b ownershipOwnerKind) ownershipOwnerKind {
-	switch {
-	case a == b:
-		return a
-	case closedOwnerKind(a):
-		return a
-	case closedOwnerKind(b):
-		return b
-	case pendingOwnerKind(a):
-		return a
-	case pendingOwnerKind(b):
-		return b
-	}
-	return ownershipOwnerUnknown
 }
 
 // OwnershipFact is the bounded ownership evidence carried by a checked value.
@@ -214,6 +194,15 @@ type OwnershipFact struct {
 	// sibling fact from another alternative to discharge it.
 	remainderExclusions string
 	callbackRelation    *callbackResultRelation
+	// exec is the level of an Exec owner: the executor of layer exec of the
+	// occurrence carrying the fact. Region renders it as "exec:<level>".
+	exec int
+	// layer is the recipe layer whose held set a captures fact belongs to.
+	// Ownership facts describe the innermost success and keep layer 0.
+	layer int
+	// relationEnv is the owner vector of a Relation fact: the owner bound to
+	// each layer of the deferred invocation (see owner_layers.go).
+	relationEnv string
 }
 
 // TypeRef is the canonical semantic identity used by checking, emission and
@@ -418,7 +407,10 @@ type checker struct {
 	// reportedOwnership holds the EF123 roots already reported (see
 	// reportOwnership); reportingFunction scopes roots without a source
 	// offset to the function being checked.
-	reportedOwnership   map[reportedOwnershipRoot]bool
+	reportedOwnership map[reportedOwnershipRoot]bool
+	// ownershipReports lists each emitted EF123 with the roots it reported
+	// first, in emission order.
+	ownershipReports    []ownershipReport
 	reportingFunction   *Function
 	suppressDiagnostics bool
 	// source is the checked text, used to place suggested edits.
@@ -1102,6 +1094,9 @@ func projectVariantFacts(facts []OwnershipFact, variant, field string) []Ownersh
 	return normalizeFacts(projected)
 }
 
+// mergeFacts is the join of two alternatives' facts: per path, the union of
+// their owner sets (design §3.2). An owner proven by either alternative stays
+// in the join, so a conditional escape is checked against every owner.
 func mergeFacts(a, b []OwnershipFact) []OwnershipFact {
 	if len(a) == 0 {
 		return cloneFacts(b)
@@ -1109,61 +1104,7 @@ func mergeFacts(a, b []OwnershipFact) []OwnershipFact {
 	if len(b) == 0 {
 		return cloneFacts(a)
 	}
-	paths := map[string][]OwnershipFact{}
-	for _, fact := range append(append([]OwnershipFact{}, a...), b...) {
-		paths[fact.Path] = append(paths[fact.Path], fact)
-	}
-	out := make([]OwnershipFact, 0, len(paths))
-	for path, facts := range paths {
-		normalized := normalizeFacts(facts)
-		if len(normalized) == 1 {
-			out = append(out, normalized[0])
-			continue
-		}
-		// Keep every proven owned alternative. Collapsing an owned branch into
-		// unknown would make a conditional escape look safe at a scope edge.
-		out = append(out, normalized...)
-		out = append(out, OwnershipFact{Path: path, Status: "unknown", Origin: "conditional"})
-	}
-	return normalizeFacts(out)
-}
-
-// executeFacts binds the result evidence of a recipe which is executed here.
-// Pending owners were opened by that execution and have closed before its
-// value is observable; deferred owners become the executing owner.
-func executeFacts(facts []OwnershipFact, region string, ownerKind ownershipOwnerKind) []OwnershipFact {
-	out := cloneFacts(facts)
-	for i := range out {
-		switch out[i].ownerKind {
-		case ownershipOwnerTimeoutPending:
-			out[i].ownerKind = ownershipOwnerTimeout
-		case ownershipOwnerChildPending:
-			out[i].ownerKind = ownershipOwnerChild
-		}
-	}
-	return materializeExecutionFacts(out, region, ownerKind)
-}
-
-// materializeExecutionFacts binds deferred owners without executing anything.
-func materializeExecutionFacts(facts []OwnershipFact, region string, ownerKind ownershipOwnerKind) []OwnershipFact {
-	out := cloneFacts(facts)
-	for i := range out {
-		if out[i].ownerKind == ownershipOwnerInvocationResult || out[i].ownerKind == ownershipOwnerDeferred || out[i].ownerKind == ownershipOwnerCallbackResult {
-			out[i].Region = region
-			out[i].ownerKind = ownerKind
-		}
-	}
-	return normalizeFacts(out)
-}
-
-func summarizeInvocationFacts(facts []OwnershipFact) []OwnershipFact {
-	out := cloneFacts(facts)
-	for i := range out {
-		if out[i].ownerKind == ownershipOwnerLexical && out[i].Region == "invocation" {
-			out[i].ownerKind = ownershipOwnerInvocationResult
-		}
-	}
-	return normalizeFacts(out)
+	return normalizeFacts(slices.Concat(a, b))
 }
 
 func conservativeCycleFacts(observed ...[]OwnershipFact) []OwnershipFact {
@@ -1234,7 +1175,7 @@ func instantiateCheckedFacts(facts []OwnershipFact, params []Param, args []check
 		// Parameter-relative summary facts describe handles held by the
 		// argument. For a recipe argument those are its captures; its result
 		// facts are never parameter-relative.
-		ownership[i] = heldFacts(args[i])
+		ownership[i] = heldFacts(args[i], 0)
 	}
 	return instantiateOwnershipFacts(facts, params, ownership)
 }
@@ -1252,7 +1193,7 @@ func instantiateOwnershipFacts(facts []OwnershipFact, params []Param, args [][]O
 			}
 			matched = true
 			if i >= len(args) || len(args[i]) == 0 {
-				out = append(out, OwnershipFact{Path: fact.Path, Status: "unknown", Origin: "helper"})
+				out = append(out, OwnershipFact{Path: fact.Path, Status: "unknown", Origin: "helper", layer: fact.layer})
 				continue
 			}
 			hasConcreteSource := slices.ContainsFunc(args[i], func(argument OwnershipFact) bool {
@@ -1266,6 +1207,7 @@ func instantiateOwnershipFacts(facts []OwnershipFact, params []Param, args [][]O
 					continue
 				}
 				copy := argument
+				copy.layer = fact.layer
 				copy.potentialOwner = copy.potentialOwner || fact.potentialOwner
 				copy.remainder = fact.remainder
 				copy.remainderExclusions = fact.remainderExclusions
@@ -1275,9 +1217,7 @@ func instantiateOwnershipFacts(facts []OwnershipFact, params []Param, args [][]O
 					// unspecified descendant. Preserve complete whole-value
 					// wildcard evidence, but do not turn an ambiguous projected
 					// field into a certain owned fact.
-					if parameterSourceTop(fact) {
-						copy.Origin = "conditional"
-					} else if !preserveWildcard {
+					if !preserveWildcard {
 						copy.Status = "unknown"
 						copy.Origin = "bounded"
 						copy.potentialOwner = true
@@ -1301,15 +1241,13 @@ func instantiateOwnershipFacts(facts []OwnershipFact, params []Param, args [][]O
 			if !slices.ContainsFunc(args[i], func(argument OwnershipFact) bool {
 				return ownershipPathMatches(argument.Path, fact.source)
 			}) {
-				out = append(out, OwnershipFact{Path: fact.Path, Status: "unknown", Origin: "helper"})
+				out = append(out, OwnershipFact{Path: fact.Path, Status: "unknown", Origin: "helper", layer: fact.layer})
 			}
 		}
 		if !matched {
-			copy := fact
-			// Invocation ownership belongs to the eventual execution, rather
-			// than to the scope where a deferred recipe is constructed. Keep
-			// this marker until run/fork materializes the recipe.
-			out = append(out, copy)
+			// Every other owner atom (Exec, Lexical, Closed) is already an
+			// owner of the call's own occurrence.
+			out = append(out, fact)
 		}
 	}
 	return normalizeFacts(out)
@@ -1325,69 +1263,46 @@ func canSkipWildcardForSource(fact OwnershipFact, source string) bool {
 	return fact.Status == "borrowed" && !fact.potentialOwner && fact.Origin == "bounded-all-borrowed"
 }
 
-func mergeSamePathAlternatives(facts []OwnershipFact) (OwnershipFact, bool) {
-	for _, fact := range facts[1:] {
-		if fact.callbackRelation != facts[0].callbackRelation {
-			return OwnershipFact{}, false
-		}
+// ownerIdentity is the owner atom of a fact (design §3.1): two facts of
+// one path with the same identity describe the same owner and merge, while
+// distinct owners stay distinct members of the path's owner set. The
+// parameter selector (source) is part of the Param atom (B2).
+func ownerIdentity(fact OwnershipFact) string {
+	relation := ""
+	if fact.callbackRelation != nil {
+		relation = fact.callbackRelation.key
 	}
-	if len(facts) < 2 {
-		return OwnershipFact{}, false
-	}
-	status := facts[0].Status
-	for _, fact := range facts[1:] {
-		if fact.Status != status {
-			return OwnershipFact{}, false
-		}
-	}
-	if isWildcardPath(facts[0].Path) {
-		if status != "unknown" {
-			return OwnershipFact{}, false
-		}
-		merged := facts[0]
-		for _, fact := range facts[1:] {
-			merged = mergePotentialWildcard(merged, fact)
-		}
-		return merged, true
-	}
-	merged := facts[0]
-	allParameterRegions := strings.HasPrefix(merged.Region, "parameter:")
-	sourceTop := false
-	for _, fact := range facts[1:] {
-		if fact.Region != merged.Region {
-			if !strings.HasPrefix(fact.Region, "parameter:") {
-				allParameterRegions = false
-			}
-			merged.Region = "*"
-		}
-		merged.potentialOwner = merged.potentialOwner || fact.potentialOwner
-		merged.ownerKind = joinOwnerKinds(merged.ownerKind, fact.ownerKind)
-		if merged.sourceSet != fact.sourceSet || (merged.sourceSet && merged.source != fact.source) {
-			sourceTop = true
-			merged.sourceSet = false
-			merged.source = ""
-		}
-	}
-	if allParameterRegions && sourceTop {
-		if merged.Region == "*" {
-			merged.Region = "parameter:*"
-		}
-		merged.source = "*"
-		merged.sourceSet = true
-		merged.Origin = "conditional"
-	} else if allParameterRegions && merged.Region == "*" {
-		merged.Region = "parameter:*"
-	}
-	if merged.Origin != facts[len(facts)-1].Origin {
-		merged.Origin = "conditional"
-	}
-	merged.remainder = false
-	merged.remainderExclusions = ""
-	return merged, true
+	return fmt.Sprintf("%q\x00%q\x00%d\x00%d\x00%q\x00%t\x00%q\x00%q", fact.Path, fact.Status, fact.ownerKind, fact.layer, fact.Region, fact.sourceSet, fact.source, relation) + "\x00" + fact.relationEnv
 }
 
-func parameterSourceTop(fact OwnershipFact) bool {
-	return fact.sourceSet && fact.source == "*" && fact.Origin == "conditional" && strings.HasPrefix(fact.Region, "parameter:")
+// mergeKey groups the facts normalizeFacts merges. An unknown wildcard is
+// one ⊤ marker per path and layer whatever owner it names.
+func mergeKey(fact OwnershipFact) string {
+	if isWildcardPath(fact.Path) && fact.Status == "unknown" {
+		return fmt.Sprintf("wildcard\x00%q\x00%d", fact.Path, fact.layer)
+	}
+	return ownerIdentity(fact)
+}
+
+// mergeSameOwner merges two facts naming one owner. Provenance is the
+// minimum origin, so the merge is commutative, associative and idempotent.
+func mergeSameOwner(a, b OwnershipFact) OwnershipFact {
+	if a == b {
+		return a
+	}
+	if isWildcardPath(a.Path) && a.Status == "unknown" {
+		return mergePotentialWildcard(a, b)
+	}
+	merged := a
+	if b.Origin < merged.Origin {
+		merged.Origin = b.Origin
+	}
+	merged.potentialOwner = a.potentialOwner || b.potentialOwner
+	if a.remainder != b.remainder || a.remainderExclusions != b.remainderExclusions {
+		merged.remainder = false
+		merged.remainderExclusions = ""
+	}
+	return merged
 }
 
 type ownershipProvenanceKey struct {
@@ -1575,9 +1490,10 @@ func compactOwnedFacts(facts []OwnershipFact, maxFacts int) ([]OwnershipFact, bo
 		if fact.Region != region {
 			region = "*"
 		}
-		if fact.ownerKind != ownerKind {
+		if fact.ownerKind != ownerKind || fact.Region != region {
+			// The fact budget is exhausted: distinct owners widen to ⊤.
 			region = "*"
-			ownerKind = joinOwnerKinds(ownerKind, fact.ownerKind)
+			ownerKind = ownershipOwnerUnknown
 		}
 	}
 	return []OwnershipFact{{Path: "*", Status: "owned", Region: region, Origin: "bounded-all-owned", ownerKind: ownerKind}}, true
@@ -1786,10 +1702,10 @@ func mergePotentialWildcard(a, b OwnershipFact) OwnershipFact {
 		merged.remainder = false
 		merged.remainderExclusions = ""
 	}
-	if merged.Region != b.Region {
+	if merged.Region != b.Region || merged.ownerKind != b.ownerKind {
 		merged.Region = "*"
+		merged.ownerKind = ownershipOwnerUnknown
 	}
-	merged.ownerKind = joinOwnerKinds(merged.ownerKind, b.ownerKind)
 	if merged.sourceSet != b.sourceSet || (merged.sourceSet && merged.source != b.source) {
 		merged.source = ""
 		merged.sourceSet = false
@@ -1900,36 +1816,46 @@ func compareOwnershipFacts(a, b OwnershipFact) int {
 	if a.remainderExclusions != b.remainderExclusions {
 		return strings.Compare(a.remainderExclusions, b.remainderExclusions)
 	}
-	return 0
+	if a.layer != b.layer {
+		return a.layer - b.layer
+	}
+	if a.exec != b.exec {
+		return a.exec - b.exec
+	}
+	return strings.Compare(a.relationEnv, b.relationEnv)
 }
 
 func normalizeFacts(facts []OwnershipFact) []OwnershipFact {
 	if len(facts) == 0 {
 		return nil
 	}
+	if layered := slices.ContainsFunc(facts, func(fact OwnershipFact) bool { return fact.layer != facts[0].layer }); layered {
+		// Each held layer is its own evidence set; budgets and wildcard
+		// coalescing never mix two layers.
+		layers := map[int][]OwnershipFact{}
+		for _, fact := range facts {
+			layers[fact.layer] = append(layers[fact.layer], fact)
+		}
+		var out []OwnershipFact
+		for _, layer := range slices.Sorted(maps.Keys(layers)) {
+			out = append(out, normalizeFacts(layers[layer])...)
+		}
+		return out
+	}
 	out := append([]OwnershipFact{}, facts...)
 	slices.SortStableFunc(out, compareOwnershipFacts)
 	result := make([]OwnershipFact, 0, len(out))
-	for i := 0; i < len(out); {
-		j := i + 1
-		for j < len(out) && out[j].Path == out[i].Path && out[j].Status == out[i].Status {
-			j++
+	merged := map[string]int{}
+	for _, fact := range out {
+		key := mergeKey(fact)
+		if at, ok := merged[key]; ok {
+			result[at] = mergeSameOwner(result[at], fact)
+			continue
 		}
-		group := out[i:j]
-		if len(group) > 1 {
-			if merged, ok := mergeSamePathAlternatives(group); ok {
-				result = append(result, merged)
-				i = j
-				continue
-			}
-		}
-		for _, fact := range group {
-			if len(result) == 0 || result[len(result)-1] != fact {
-				result = append(result, fact)
-			}
-		}
-		i = j
+		merged[key] = len(result)
+		result = append(result, fact)
 	}
+	slices.SortStableFunc(result, compareOwnershipFacts)
 	result = coalesceOwnedWildcards(result)
 	result = retainIncompleteWildcards(result)
 	const maxFacts = 64
@@ -3972,20 +3898,11 @@ func (c *checker) functionWithLocals(f *Function, record bool, locals []Param, a
 	if f.Identity == "" {
 		f.Identity = "function:" + f.Name
 	}
-	f.Ownership = summarizeInvocationFacts(actual.ownershipFacts())
-	f.Captures = summarizeInvocationFacts(actual.captureFacts())
+	summary := c.summaryOccurrence(actual, f.Effect)
+	f.Ownership = summary.ownershipFacts()
+	f.Captures = summary.captureFacts()
 	f.returnCallableEvidence = actual.callableEvidence
-	// Summary abstraction rewrites every fact slot of a returned data
-	// occurrence, so a handle stored in a returned record is described by the
-	// same invocation-result owner as the record's own path. A factory's field
-	// evidence describes a later layer, which this single invocation owner
-	// cannot index; it stays as checked.
-	f.returnFields = cloneFieldOccurrences(actual.fields)
-	if !c.recipeType(actual.resultID()) {
-		f.returnFields = mapFieldFacts(actual.fields, func(_ checkedExpression, _ occurrenceFactSlot, facts []OwnershipFact) []OwnershipFact {
-			return summarizeInvocationFacts(facts)
-		})
-	}
+	f.returnFields = cloneFieldOccurrences(summary.fields)
 	declared := c.checkedFunction(f, true, false)
 	declared.identity = f.Identity
 	c.result.checkedFunctions[f] = checkedSymbol{contract: declared, body: actual, declaration: f}
@@ -4118,7 +4035,7 @@ func (c *checker) payload(e *Expr, fields []Field, env map[string]checkedExpress
 		if !c.sameType(got, want.Type) {
 			c.diagnostic("EF115", "payload field "+field.Name+" must be "+want.Type, field.Span)
 		}
-		ownership = append(ownership, prependFacts(field.Name, heldFacts(got))...)
+		ownership = append(ownership, prependFacts(field.Name, heldFacts(got, 0))...)
 	}
 	for _, field := range fields {
 		if !seen[field.Name] {
@@ -4207,7 +4124,7 @@ func (c *checker) blockValue(b *Block, env map[string]checkedExpression, effect 
 					c.rejectOwnedEscape(c.payload(s.Payload, fields, env, s.Payload.Span), s.Payload.Span)
 				} else {
 					payload := c.expr(s.Payload, env, false)
-					c.rejectOwnedEscape(heldFacts(payload), s.Payload.Span)
+					c.rejectOwnedEscape(heldFacts(payload, 0), s.Payload.Span)
 					if payload.isEffect() && !c.recipeType(c.singleFailureFieldType(s.Name)) {
 						c.diagnostic("EF105", "failure payload must be pure", s.Payload.Span)
 					}
@@ -4237,7 +4154,7 @@ func (c *checker) blockValue(b *Block, env map[string]checkedExpression, effect 
 		// A selected tail flows into its enclosing branch or recipe value,
 		// where the joined value is checked once.
 		selectedTail := result == blockSelected && index == len(b.Statements)-1
-		if escaping := heldFacts(t); s.Kind != "let" && !selectedTail && (c.unsafePotentialOwner(escaping) || hasOwnedClosed(escaping)) {
+		if escaping := expandRelations(heldFacts(t, 0)); s.Kind != "let" && !selectedTail && (hasPotentialOwner(escaping) || hasOwnedClosed(escaping)) {
 			c.reportOwnership("value owned by a closing scope cannot escape", s.Span, ownershipRoots(escaping, ""))
 		}
 		out.evaluation = c.unionEvaluationFacts(out.evaluation, t.executed)
@@ -4483,21 +4400,14 @@ func (c *checker) expr(e *Expr, env map[string]checkedExpression, inEffect bool)
 		}
 		t.callableEvidence = substituteCallableEvidence(f.returnCallableEvidence, f, argumentTypes)
 		t.fields = c.instantiateFieldOccurrences(f.returnFields, f, argumentTypes, typeBindings, rowBindings, 0)
-		if len(t.fields) > 0 {
-			owners, captures := cloneFacts(t.ownershipFacts()), cloneFacts(t.captureFacts())
-			for name, value := range t.fields {
-				// A returned container holds a stored recipe's handles, not
-				// the result of a run that has not happened.
-				owners = append(owners, prependFacts(name, heldFacts(value))...)
-				captures = append(captures, prependFacts(name, value.captureFacts())...)
-			}
-			t.setOwnership(normalizeFacts(owners))
-			t.setCaptures(normalizeFacts(captures))
-		}
+		owners, captures := c.containerFieldFacts(t.ownershipFacts(), t.captureFacts(), t.fields, c.recipeDepth(t.valueID()))
+		t.setOwnership(owners)
+		t.setCaptures(captures)
 		if f.Effect {
+			// Executing the call layer uses every argument it was given.
 			for i, argument := range argumentTypes {
 				if i < len(f.Params) {
-					t.setCaptures(append(t.captureFacts(), prependFacts("capture:"+f.Params[i].Name, heldFacts(argument))...))
+					t.setCaptures(append(t.captureFacts(), prependFacts("capture:"+f.Params[i].Name, heldFacts(argument, 0))...))
 				}
 			}
 			t.setCaptures(normalizeFacts(t.captureFacts()))
@@ -4603,7 +4513,7 @@ func (c *checker) expr(e *Expr, env map[string]checkedExpression, inEffect bool)
 		}
 		scopeRegion := fmt.Sprintf("scope:%d", e.Span.Offset)
 		t = c.withRegion(scopeRegion, func() checkedExpression { return c.blockValue(e.Then, env, inEffect, blockScope) })
-		if escaping := slices.Concat(t.ownershipFacts(), t.captureFacts()); hasPotentialOwner(escaping) || hasOwnedFact(escaping, scopeRegion) {
+		if escaping := expandRelations(slices.Concat(t.ownershipFacts(), t.captureFacts())); hasPotentialOwner(escaping) || hasOwnedFact(escaping, scopeRegion) {
 			c.reportOwnership("value owned by closing scope cannot escape", e.Span, ownershipRoots(escaping, scopeRegion))
 		}
 		if t.isEffect() {
@@ -4626,16 +4536,15 @@ func (c *checker) expr(e *Expr, env map[string]checkedExpression, inEffect bool)
 		}
 		childRegion := fmt.Sprintf("child:%d", e.Span.Offset)
 		fiberFailure := inner.failureRow()
-		// The child executes its recipe under its own owner. This is distinct
-		// from the owner of the Fiber handle returned to the parent. The
-		// child's result evidence stays pending until a joined recipe runs,
-		// which observes it only after the child has completed cleanup.
-		bound := c.bindExecution(inner, func(facts []OwnershipFact) []OwnershipFact {
-			return materializeExecutionFacts(facts, childRegion, ownershipOwnerChildPending)
-		})
-		child, captures := bound.ownershipFacts(), bound.captureFacts()
+		// The child executes its recipe under its own owner, which closes
+		// before a joined recipe can observe the child's result. This owner is
+		// distinct from the owner of the Fiber handle returned to the parent.
+		var child, captures []OwnershipFact
+		if inner.isEffect() {
+			bound := c.executeOccurrence(inner, closedOwner(ownershipOwnerChild, childRegion))
+			child, captures = bound.ownershipFacts(), bound.captureFacts()
+		}
 		t = checkedExpression{value: c.values.fiber(inner.resultID(), fiberFailure, []OwnershipFact{{Status: "owned", Region: c.region, Origin: "fork", ownerKind: ownershipOwnerLexical}}, captures)}
-		t.setOwnership([]OwnershipFact{{Status: "owned", Region: c.region, Origin: "fork", ownerKind: ownershipOwnerLexical}})
 		t.child = child
 		t.evaluation = c.addDeferredEvaluation(inner.evaluation, inner)
 		for i := range t.child {
@@ -4660,11 +4569,9 @@ func (c *checker) expr(e *Expr, env map[string]checkedExpression, inEffect bool)
 			// only an admitted recipe can acquire timeout-owned facts and rows.
 			break
 		}
-		// The timeout owner closes when this recipe's execution completes, so
-		// its result evidence is pending until that execution.
-		t = c.bindExecution(t, func(facts []OwnershipFact) []OwnershipFact {
-			return materializeExecutionFacts(facts, timeoutRegion, ownershipOwnerTimeoutPending)
-		})
+		// Layer 0 executes under the timeout owner, which has closed by the
+		// time its success is observable: close(L, timeout).
+		t = c.closeOccurrence(t, closedOwner(ownershipOwnerTimeout, timeoutRegion))
 		t.value = c.recontractRows(t, c.internRow(union(c.rowLabels(t.failureRow()), []string{"Timeout"})), c.internRow(union(c.rowLabels(t.serviceRow()), []string{"Scheduler"})))
 	case "run":
 		inner := c.expr(e.Left, env, inEffect)
@@ -4678,26 +4585,13 @@ func (c *checker) expr(e *Expr, env map[string]checkedExpression, inEffect bool)
 		t.value = c.checkedDataID(inner.resultID(), nil, nil).value
 		t.application = nil
 		t.identity = ""
-		innerOwnership := inner.ownershipFacts()
-		if inner.isEffect() && hasUnresolvedRecipeResult(innerOwnership) {
-			c.reportOwnership("recipe read from a parameter or data field has unresolved result ownership; run a managed-handle recipe where it is constructed", e.Span, []ownershipRoot{{"closing", fmt.Sprintf("run:%d", e.Span.Offset)}})
-			innerOwnership = nil
-		}
-		// Ownership created by a deferred recipe belongs to the owner which
-		// actually executes it. Construction may happen outside a scope, or in
-		// an outer scope before a nested run. Executing a factory yields a
-		// recipe value whose own result facts stay deferred until it runs,
-		// while the handles it holds now belong to this owner.
-		executed := inner
-		executed.setOwnership(innerOwnership)
-		bound := c.bindExecution(executed, func(facts []OwnershipFact) []OwnershipFact {
-			return executeFacts(facts, c.region, ownershipOwnerLexical)
-		})
-		t.setOwnership(bound.ownershipFacts())
-		t.setCaptures(bound.captureFacts())
-		t.fields = bound.fields
-		if !c.recipeType(inner.resultID()) && !c.isKind(t, "provider") {
-			t.setCaptures(nil)
+		// exec(L, Lexical(region)): the current region owns what layer 0
+		// acquires, and a produced recipe keeps its own layers.
+		if inner.isEffect() {
+			executed := c.executeOccurrence(inner, lexicalOwner(c.region))
+			t.setOwnership(executed.ownershipFacts())
+			t.setCaptures(executed.captureFacts())
+			t.fields = executed.fields
 		}
 		t.evaluation = c.addDeferredEvaluation(inner.evaluation, inner)
 		if len(c.rowLabels(inner.failureRow())) > 0 {
@@ -4911,7 +4805,7 @@ func (c *checker) dataCall(e *Expr, env map[string]checkedExpression, inEffect b
 	ownership := []OwnershipFact{}
 	for i, got := range argumentTypes {
 		if i < len(fields) {
-			ownership = append(ownership, prependFacts(fields[i].Name, heldFacts(got))...)
+			ownership = append(ownership, prependFacts(fields[i].Name, heldFacts(got, 0))...)
 		}
 	}
 	if variantName != "" {
@@ -5160,15 +5054,15 @@ func (c *checker) fiberCall(e *Expr, env map[string]checkedExpression, inEffect 
 	resultID := node.Args[0]
 	failureRow := inner.failureRow()
 	// Every fiber operation is a recipe holding the Fiber handle. A joined
-	// recipe also re-exports the child's result evidence: its result facts
-	// and the handles a produced recipe holds, both still pending under the
-	// child owner until the joined recipe runs.
-	fiber := heldFacts(inner)
+	// recipe's success is the child's result: its evidence (already owned by
+	// the closed child owner) moves under the joined recipe's binder.
+	fiber := heldFacts(inner, 0)
 	t := checkedExpression{value: c.values.recipe(resultID, checkedEffectCallable, failureRow, emptyRowID, nil, fiber)}
 	switch e.Left.Name {
 	case "join":
-		t.setOwnership(cloneFacts(inner.child))
-		t.setCaptures(normalizeFacts(append(cloneFacts(fiber), inner.captureFacts()...)))
+		result := c.liftOccurrence(c.checkedDataID(resultID, cloneFacts(inner.child), inner.captureFacts()))
+		t.setOwnership(result.ownershipFacts())
+		t.setCaptures(normalizeFacts(append(cloneFacts(fiber), result.captureFacts()...)))
 	case "interrupt":
 		t = checkedExpression{value: c.values.recipe(c.canonicalRef(typeRef(voidTypeName)), checkedEffectCallable, failureRow, emptyRowID, nil, fiber)}
 	case "cancel":

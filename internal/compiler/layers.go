@@ -619,18 +619,26 @@ func (c *checker) provideLayer(e *Expr, env map[string]checkedExpression, inEffe
 	// program failure row, including any ordinary row parameter identity.
 	remaining := difference(c.rowLabels(program.serviceRow()), plan.Provides)
 	program.value = c.recontractRows(program, program.failureRow(), c.internRow(union(remaining, plan.Requirements)))
+	// The program's layer 0 executes under the provision owner before the
+	// provision closes (design §5.4, M5): what it acquires is owned by the
+	// provision, and nothing the provision owns may survive its edge.
 	region := fmt.Sprintf("provision:%d", e.Span.Offset)
 	if len(program.ownershipFacts()) == 0 {
-		program.setOwnership(c.unknownOwnership(c.displayTypeID(program.resultID())))
+		program.setOwnership(c.unknownOwnershipID(c.innermostValue(program.resultID())))
 	}
-	program.setOwnership(executeFacts(program.ownershipFacts(), region, ownershipOwnerLexical))
-	program.setCaptures(executeFacts(program.captureFacts(), region, ownershipOwnerLexical))
-	escaping := slices.Concat(program.ownershipFacts(), program.captureFacts())
+	program = c.closeOccurrence(program, lexicalOwner(region))
+	var escaping []OwnershipFact
+	for _, fact := range program.captureFacts() {
+		if fact.layer > 0 {
+			escaping = append(escaping, fact)
+		}
+	}
+	escaping = expandRelations(slices.Concat(program.ownershipFacts(), escaping))
 	uncertain := false
 	for _, fact := range escaping {
 		uncertain = uncertain || fact.Status == "unknown"
 	}
-	if uncertain || hasPotentialOwner(escaping) || hasOwnedFact(escaping, region) || hasOwnedClosed(escaping) {
+	if uncertain || hasPotentialOwner(escaping) || hasOwnedFact(escaping, region) {
 		c.reportOwnershipWith("value owned by the closing layer provision or with unresolved ownership cannot escape", e.Span, ownershipRoots(escaping, region), func(code, message string, span Span) {
 			c.layerDiagnostic(code, message, span)
 		})

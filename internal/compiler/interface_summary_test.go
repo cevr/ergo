@@ -72,7 +72,7 @@ effect fn main() -> void { void }`
 	if _, err = decodeInterfaceSummary(encoded, da.ContentHash, da.SourceInput); err != nil {
 		t.Fatal(err)
 	}
-	for _, required := range []string{`"sourceSet":true`, `"sourcePath":""`, `"unresolved":false`, `"potentialOwner":true`, `"remainder":false`, `"executed":`, `"evaluation":`} {
+	for _, required := range []string{`"sourceSet":true`, `"sourcePath":""`, `"unresolved":false`, `"potentialOwner":false`, `"ownerKind":"relation"`, `"environment":[{`, `"layer":0`, `"held":`, `"effect":`, `"remainder":false`, `"executed":`, `"evaluation":`} {
 		if !strings.Contains(string(encoded), required) {
 			t.Fatalf("lost explicit fact %s", required)
 		}
@@ -179,12 +179,40 @@ func TestBundledTransportRejectsOwnerAndGraphCorruption(t *testing.T) {
 			arg := d.Relations[0].Arguments[0]
 			for i := range d.Occurrences {
 				if d.Occurrences[i].Ref == arg {
-					d.Occurrences[i].Ownership = append(d.Occurrences[i].Ownership, summaryOwner{Status: "unknown", OwnerKind: "callback-result", Region: summaryRegion{Kind: "unknown", Ordinal: -1}, PotentialOwner: true, Relation: summaryReference{Kind: "relation", Ref: ref}})
+					env := []summaryEnvironmentOwner{{OwnerKind: "exec", Region: summaryRegion{Kind: "exec", Ordinal: 0}}, {OwnerKind: "exec", Region: summaryRegion{Kind: "exec", Ordinal: 1}}}
+					d.Occurrences[i].Ownership = append(d.Occurrences[i].Ownership, summaryOwner{Status: "unknown", OwnerKind: "relation", Region: summaryRegion{Kind: "unknown", Ordinal: -1}, Relation: summaryReference{Kind: "relation", Ref: ref}, Environment: env})
 					return
 				}
 			}
 		}},
-		{"false potential", func(d *interfaceSummary) { d.Declarations[0].Ownership[0].PotentialOwner = false }},
+		{"erased relation environment", func(d *interfaceSummary) {
+			for i := range d.Declarations {
+				for j := range d.Declarations[i].Ownership {
+					if d.Declarations[i].Ownership[j].OwnerKind == "relation" {
+						d.Declarations[i].Ownership[j].Environment = []summaryEnvironmentOwner{}
+						return
+					}
+				}
+			}
+			t.Fatal("no relation owner")
+		}},
+		{"free layer executor", func(d *interfaceSummary) {
+			for i := range d.Declarations {
+				for j := range d.Declarations[i].Ownership {
+					if d.Declarations[i].Ownership[j].OwnerKind == "relation" {
+						d.Declarations[i].Ownership[j].OwnerKind = "exec"
+						d.Declarations[i].Ownership[j].Region = summaryRegion{Kind: "exec", Ordinal: maxSummaryLayers}
+						d.Declarations[i].Ownership[j].Relation = summaryReference{Kind: "absent"}
+						d.Declarations[i].Ownership[j].Environment = []summaryEnvironmentOwner{}
+						return
+					}
+				}
+			}
+			t.Fatal("no relation owner")
+		}},
+		{"closed owner", func(d *interfaceSummary) {
+			d.Declarations[0].Ownership[0].OwnerKind = "timeout"
+		}},
 		{"erased ownership", func(d *interfaceSummary) { d.Declarations[0].Ownership = []summaryOwner{} }},
 		{"missing type", func(d *interfaceSummary) { d.Types = d.Types[1:] }},
 		{"duplicate type", func(d *interfaceSummary) { d.Types = append(d.Types, d.Types[0]) }},

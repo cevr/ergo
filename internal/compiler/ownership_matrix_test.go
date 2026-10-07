@@ -48,6 +48,7 @@ type ownershipAllowance struct {
 type ownershipDecision struct {
 	ownershipAllowance
 	diagnostics []Diagnostic
+	reports     []ownershipReport
 }
 
 func readOwnershipJSON(t *testing.T, path string, value any) {
@@ -100,7 +101,11 @@ func decideOwnership(jobs []ownershipDecision, sources map[string]string, truths
 			defer wait.Done()
 			for i := range next {
 				job := &jobs[i]
-				job.diagnostics = CompileFor(sources[job.Set+"/"+job.Name], job.Target).Diagnostics
+				r := CompileFor(sources[job.Set+"/"+job.Name], job.Target)
+				job.diagnostics = r.Diagnostics
+				if r.projector != nil {
+					job.reports = r.projector.ownershipReports
+				}
 				job.Class = ownershipClass(job.diagnostics, truths[job.Set+"/"+job.Name+"/"+job.Target])
 			}
 		}()
@@ -246,6 +251,76 @@ func TestOwnershipMatrixRatchet(t *testing.T) {
 	for _, key := range keys {
 		t.Logf("%s %d", key, counts[key])
 	}
+}
+
+// TestOwnershipMatrixRaisingTwins keeps the truth of every row whose use
+// after close needs a failure its fixture never raises equal to the executed
+// truth of its raising twin, and requires a twin for every such row.
+func TestOwnershipMatrixRaisingTwins(t *testing.T) {
+	m := loadOwnershipMatrix(t, ownershipFixture(t), false)
+	fixture := ownershipFixture(t)
+	twins := 0
+	for _, p := range ownershipMatrixCases(fixture) {
+		if !p.handlerAcquiresAtBoundary() || slices.Contains(p.acq, p.b) || !slices.Contains(ownershipMatrixClosing, p.boundary) {
+			continue
+		}
+		row := "matrix/" + p.name()
+		p.raising = true
+		twin := "matrix/" + p.name()
+		if m.truths[twin+"/go"] == "" {
+			t.Errorf("%s has no raising twin", row)
+			continue
+		}
+		twins++
+		if m.truths[row+"/go"] != m.truths[twin+"/go"] {
+			t.Errorf("%s records %s, its raising twin executed %s", row, m.truths[row+"/go"], m.truths[twin+"/go"])
+		}
+	}
+	for key := range m.truths {
+		if name, ok := strings.CutSuffix(key, "_raising/go"); ok && m.truths[name+"/go"] == "" {
+			t.Errorf("raising twin %s has no row", key)
+		}
+	}
+	if twins == 0 {
+		t.Fatal("no raising twins")
+	}
+}
+
+// TestOwnershipMatrixReportsDistinctRoots: a program refused with more than
+// one EF123 reports a distinct (origin, closing owner) root at each, so no
+// diagnostic repeats a fault an earlier one named (design §7.1).
+func TestOwnershipMatrixReportsDistinctRoots(t *testing.T) {
+	m := loadOwnershipMatrix(t, ownershipFixture(t), true)
+	multiple := 0
+	for _, decision := range m.decisions {
+		count := 0
+		for _, diagnostic := range decision.diagnostics {
+			if diagnostic.Code == "EF123" {
+				count++
+			}
+		}
+		if count < 2 {
+			continue
+		}
+		multiple++
+		if len(decision.reports) != count {
+			t.Errorf("%s/%s %s: %d EF123 but %d recorded reports", decision.Set, decision.Name, decision.Target, count, len(decision.reports))
+			continue
+		}
+		seen := map[reportedOwnershipRoot]bool{}
+		for _, report := range decision.reports {
+			if len(report.roots) == 0 {
+				t.Errorf("%s/%s %s: EF123 at %d:%d names no root", decision.Set, decision.Name, decision.Target, report.span.Line, report.span.Column)
+			}
+			for _, root := range report.roots {
+				if seen[root] {
+					t.Errorf("%s/%s %s: root %v reported twice", decision.Set, decision.Name, decision.Target, root.root)
+				}
+				seen[root] = true
+			}
+		}
+	}
+	t.Logf("programs with more than one EF123: %d", multiple)
 }
 
 // TestOwnershipMatrixNativeTruth executes a sample natively with the real Go

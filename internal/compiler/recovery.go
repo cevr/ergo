@@ -50,7 +50,7 @@ func (c *checker) recoverFailure(e *Expr, env map[string]checkedExpression, inEf
 	argument := c.checkedDataID(payload, c.failurePayloadOwnership(payload), nil)
 	handled := c.handlerResult(handler.callableEvidence, argument, node.Result, t.resultID(), node.Mode == "effect", e.Span)
 	t.setOwnership(mergeFacts(t.ownershipFacts(), handled.ownership))
-	t.setCaptures(mergeFacts(mergeFacts(t.captureFacts(), handler.captureFacts()), handled.captures))
+	t.setCaptures(mergeFacts(mergeFacts(t.captureFacts(), heldFacts(handler, 0)), handled.captures))
 	if handled.succeeds {
 		t.fields = c.joinKnownFields(t.resultID(), t.fields, handled.fields, e.Span)
 	}
@@ -71,27 +71,22 @@ func (c *checker) recoverFailure(e *Expr, env map[string]checkedExpression, inEf
 // handler. `fail` refuses a payload owned by a scope it leaves, so each
 // payload handle is borrowed from outside the failing recipe or acquired by
 // it. Failure rows carry no finer summary, so every handle is treated as
-// acquired: owned by whichever owner executes the recovered recipe, exactly
-// like a deferred acquisition result.
+// acquired: owned by the executor of the recovered recipe's layer, Exec(0).
 func (c *checker) failurePayloadOwnership(payload TypeID) []OwnershipFact {
 	facts := c.unknownOwnershipID(payload)
 	for i := range facts {
-		facts[i].Status = "owned"
-		facts[i].Region = "deferred"
+		facts[i] = withOwner(facts[i], execOwner(0))
 		facts[i].Origin = failurePayloadOrigin
-		facts[i].ownerKind = ownershipOwnerDeferred
 	}
 	return normalizeFacts(facts)
 }
 
 const failurePayloadOrigin = "failure-payload"
 
-// handledResult is one recovery handler invocation's successful occurrence.
-// ownership describes the value it returns; when that value is a recipe,
-// captures are the handles the recipe holds, which running the recovered
-// recipe materializes in its own owner, like a factory's produced recipe.
-// A handler proven never to succeed has succeeds false and contributes only
-// its rows.
+// handledResult is one recovery handler invocation's successful occurrence,
+// numbered like the recovered recipe: the handler runs inside the failing
+// execution, so its result is that execution's success. A handler proven
+// never to succeed has succeeds false and contributes only its rows.
 type handledResult struct {
 	ownership []OwnershipFact
 	captures  []OwnershipFact
@@ -99,49 +94,25 @@ type handledResult struct {
 	succeeds  bool
 }
 
-// handlerResult summarizes one invocation of a recovery handler. Field
-// evidence exists only when every possibly succeeding callee is a named,
-// non-generic function with summarized return fields; otherwise the fields
-// are nil, which the join treats as any value of the layout. A returned
-// recipe's held captures come from the shared produced-recipe summary, like
-// a direct callable call.
+// handlerResult summarizes one invocation of a recovery handler. An effect
+// handler's invocation layer is the recovered recipe's layer 0; a pure
+// handler's result is that layer's success, one binder deeper than the
+// handler's own numbering.
 func (c *checker) handlerResult(evidence callableEvidence, argument checkedExpression, result, layout TypeID, effect bool, span Span) handledResult {
-	arguments := []checkedExpression{argument}
-	out := handledResult{ownership: c.callbackResultOwnership(evidence, arguments, result, 0), succeeds: true}
-	recipe := c.recipeType(result)
-	if recipe {
-		out.captures = c.producedRecipeCaptures(evidence, arguments, effect)
+	layers := c.invocationLayers(result, effect)
+	shift := 0
+	if !effect {
+		shift = 1
 	}
-	if evidence.unresolved || evidence.count == 0 || evidence.parameter != nil {
-		return out
+	env := make([]OwnershipFact, layers+1)
+	for i := range env {
+		env[i] = execOwner(i + shift)
 	}
-	succeeding := 0
-	for _, f := range evidence.callees[:evidence.count] {
-		if f.returnsNever {
-			continue
-		}
-		if len(f.TypeParameters) > 0 || len(f.RowParameters) > 0 {
-			out.fields = nil
-			return out
-		}
-		// A value other than a recipe carries a pure handler's produced
-		// captures as its ownership.
-		if !recipe && !f.Effect {
-			out.ownership = mergeFacts(out.ownership, c.instantiateCallbackFacts(f.Captures, f, arguments, 0))
-		}
-		occurrence := c.instantiateFieldOccurrences(f.returnFields, f, arguments, nil, nil, 0)
-		for name, value := range occurrence {
-			out.ownership = mergeFacts(out.ownership, prependFacts(name, heldFacts(value)))
-			out.ownership = mergeFacts(out.ownership, prependFacts(name, value.captureFacts()))
-		}
-		if succeeding == 0 {
-			out.fields = occurrence
-		} else {
-			out.fields = c.joinKnownFields(layout, out.fields, occurrence, span)
-		}
-		succeeding++
+	invoked := c.invocationEvidence(evidence, []checkedExpression{argument}, result, effect, env, 0)
+	out := handledResult{ownership: invoked.ownership, captures: shiftHeldLayers(invoked.captures, shift), fields: invoked.fields, succeeds: true}
+	if !evidence.unresolved && evidence.count > 0 && evidence.parameter == nil {
+		out.succeeds = slices.ContainsFunc(evidence.callees[:evidence.count], func(f *Function) bool { return !f.returnsNever })
 	}
-	out.succeeds = succeeding > 0
 	return out
 }
 

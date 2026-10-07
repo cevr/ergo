@@ -1,26 +1,22 @@
 package compiler
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
-// Typed recipe values carry two separate kinds of ownership evidence:
-//
-//   - result facts (the occurrence's ownership) describe what executing the
-//     recipe returns. They stay deferred until that recipe itself runs; an
-//     outer run, container or summary never materializes them.
-//   - held facts (the occurrence's captures) describe managed handles the
-//     recipe already references. A container holding a recipe holds those
-//     handles, so they become the container's ownership at the field path.
-//
-// A recipe is an opaque holder: paths inside it are not addressable, so held
-// facts are collapsed onto the recipe's own path.
+// Typed recipe values carry layer-indexed ownership evidence (see
+// owner_layers.go): the held set of each layer, the handles executing that
+// layer uses, and the evidence of the innermost value its last layer
+// produces. A container holding a recipe holds the handles of every held
+// set which the recipe has not acquired itself, so they become the
+// container's ownership at the field path.
 
-// requireOpenHeldCaptures refuses executing (run, fork) a recipe whose held
-// handles are not provably open where it executes. Execution uses those
-// handles exactly as passing them would, so the predicate is the argument
-// predicate: no closed owner and no unsafe potential owner. Result-held
-// captures of an unexecuted timeout or Fiber stay pending until this point.
+// requireOpenHeldCaptures refuses executing (run, fork) a recipe whose
+// layer-0 held handles are not provably open where it executes: no closed
+// owner and no ⊤ evidence. Deeper layers are checked when they execute.
 func (c *checker) requireOpenHeldCaptures(recipe checkedExpression, span Span) {
-	if held := recipe.captureFacts(); hasOwnedClosed(held) || c.unsafePotentialOwner(held) {
+	if held := expandRelations(heldAt(recipe.captureFacts(), 0)); hasOwnedClosed(held) || hasPotentialOwner(held) {
 		c.reportOwnership("recipe holds a value owned by a closed scope and cannot be executed", span, ownershipRoots(held, ""))
 	}
 }
@@ -30,7 +26,7 @@ func (c *checker) requireOpenHeldCaptures(recipe checkedExpression, span Span) {
 // from it still carries the closed owner, and reportOwnership reports that
 // owner once.
 func (c *checker) refuseClosedArgument(argument checkedExpression, span Span) checkedExpression {
-	if passed := heldFacts(argument); c.unsafePotentialOwner(passed) || hasOwnedClosed(passed) {
+	if passed := expandRelations(heldFacts(argument, 0)); hasPotentialOwner(passed) || hasOwnedClosed(passed) {
 		c.reportOwnership("value owned by a closing scope cannot be used", span, ownershipRoots(passed, ""))
 	}
 	return argument
@@ -48,6 +44,12 @@ type reportedOwnershipRoot struct {
 	module   string
 	function *Function
 	root     ownershipRoot
+}
+
+// ownershipReport is one emitted EF123 and the roots it reported first.
+type ownershipReport struct {
+	span  Span
+	roots []reportedOwnershipRoot
 }
 
 // ownershipRoots names the roots of facts. closing is the region an escape
@@ -80,15 +82,21 @@ func (c *checker) reportOwnershipWith(message string, span Span, roots []ownersh
 	for _, root := range roots {
 		keys = append(keys, c.scopedOwnershipRoot(root))
 	}
-	fresh := len(keys) == 0
+	var first []reportedOwnershipRoot
 	for _, key := range keys {
-		fresh = fresh || !c.ownershipRootReported(key)
+		if !c.ownershipRootReported(key) && !slices.Contains(first, key) {
+			first = append(first, key)
+		}
 	}
+	fresh := len(keys) == 0 || len(first) > 0
 	if fresh {
 		emit("EF123", message, span)
 	}
 	if c.suppressDiagnostics {
 		return
+	}
+	if fresh {
+		c.ownershipReports = append(c.ownershipReports, ownershipReport{span: span, roots: first})
 	}
 	if c.reportedOwnership == nil {
 		c.reportedOwnership = map[reportedOwnershipRoot]bool{}
@@ -141,12 +149,30 @@ func (c *checker) ownershipRootReported(key reportedOwnershipRoot) bool {
 }
 
 // heldFacts is the evidence a value contributes to a container or a
-// parameter-relative summary that stores it.
-func heldFacts(value checkedExpression) []OwnershipFact {
+// parameter-relative summary that stores it. base is the level at which the
+// value sits in the occurrence carrying the container: a recipe's own layers
+// start there, so an Exec owner at or above base is an acquisition the
+// recipe has not made yet and nobody holds now.
+func heldFacts(value checkedExpression, base int) []OwnershipFact {
 	if node := value.node(); node == nil || node.Kind != "recipe" {
 		return value.ownershipFacts()
 	}
-	return collapseRecipeFacts(value.captureFacts())
+	var held []OwnershipFact
+	for _, fact := range value.captureFacts() {
+		if fact.ownerKind == ownershipOwnerRelation {
+			for _, owner := range relationOwners(fact) {
+				if owner.ownerKind != ownershipOwnerExec || owner.exec < base {
+					held = append(held, owner)
+				}
+			}
+			continue
+		}
+		if fact.ownerKind == ownershipOwnerExec && fact.exec >= base {
+			continue
+		}
+		held = append(held, fact)
+	}
+	return collapseRecipeFacts(held)
 }
 
 func collapseRecipeFacts(facts []OwnershipFact) []OwnershipFact {
@@ -161,6 +187,7 @@ func collapseRecipeFacts(facts []OwnershipFact) []OwnershipFact {
 			fact.potentialOwner = true
 		}
 		fact.Path = ""
+		fact.layer = 0
 		fact.remainder = false
 		fact.remainderExclusions = ""
 		out = append(out, fact)
@@ -168,44 +195,30 @@ func collapseRecipeFacts(facts []OwnershipFact) []OwnershipFact {
 	return normalizeFacts(out)
 }
 
-// unresolvedRecipeResult is the result evidence of a recipe read from a data
-// position or parameter without a retained occurrence. A handle-free success
-// needs no evidence; a success that may contain a managed handle is potential
-// ownership which no later check may treat as safe.
-func (c *checker) unresolvedRecipeResult(id TypeID) []OwnershipFact {
-	node := c.node(id)
-	if node == nil || node.Kind != "recipe" {
-		return nil
-	}
-	facts := c.unknownOwnershipID(node.Result)
-	for i := range facts {
-		facts[i].Status = "unknown"
-		facts[i].Origin = recipeResultOrigin
-		facts[i].potentialOwner = true
-	}
-	return normalizeFacts(facts)
+// opaqueRecipe is the evidence of a recipe without a retained occurrence: a
+// recipe parameter, or one read from a data position. Its layer-0 held set is
+// held, what the parameter or container holds at its path. Its later layers
+// and its innermost value hold or return only those handles or handles one of
+// its executed layers acquired (design §5.1: a parameter recipe has Param
+// layer evidence; only a recipe with unknown held handles is ⊤).
+func (c *checker) opaqueRecipe(id TypeID, held []OwnershipFact) (ownership, captures []OwnershipFact) {
+	held = collapseRecipeFacts(held)
+	layers := c.recipeDepth(id)
+	opaque := c.opaqueLayers(held, c.innermostValue(id), identityOwnerEnv(layers), recipeResultOrigin)
+	return opaque.ownership, normalizeFacts(append(cloneFacts(held), opaque.captures...))
 }
 
 const recipeResultOrigin = "recipe-result"
 
-func hasUnresolvedRecipeResult(facts []OwnershipFact) bool {
-	for _, fact := range facts {
-		if fact.Origin == recipeResultOrigin && fact.potentialOwner {
-			return true
-		}
-	}
-	return false
-}
-
-// recipeOccurrence rebuilds a recipe read out of a container. The container's
-// facts at the field path are the recipe's held handles. A retained
-// constructor occurrence keeps its own deferred result facts; otherwise the
-// result is unresolved.
+// recipeOccurrence rebuilds a recipe read out of a container. A retained
+// occurrence keeps its own layers; otherwise the recipe is opaque and holds
+// what the container holds at its path.
 func (c *checker) recipeOccurrence(value checkedExpression, retained bool, typeID TypeID, held []OwnershipFact) checkedExpression {
-	result := c.unresolvedRecipeResult(typeID)
 	if retained {
-		result = value.ownershipFacts()
+		value.value = c.values.occurrence(typeID, value.ownershipFacts(), value.captureFacts())
+		return value
 	}
-	value.value = c.values.occurrence(typeID, result, collapseRecipeFacts(held))
+	ownership, captures := c.opaqueRecipe(typeID, held)
+	value.value = c.values.occurrence(typeID, ownership, captures)
 	return value
 }

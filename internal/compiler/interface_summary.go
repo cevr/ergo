@@ -11,8 +11,8 @@ import (
 	"strings"
 )
 
-const interfaceSummarySchema = 3
-const ownershipSummarySchema = 3
+const interfaceSummarySchema = 4
+const ownershipSummarySchema = 4
 const maxInterfaceSummaryBytes = 1 << 20
 const maxInterfaceClosureBytes = 8 << 20
 const maxInterfaceTableEntries = 4096
@@ -74,6 +74,29 @@ type summaryDeclaration struct {
 	Captures       []summaryOwner     `json:"captures"`
 	ReturnEvidence string             `json:"returnEvidence"`
 	Body           string             `json:"body"`
+	// Failures, Pending and Observes complete the per-layer owner evidence
+	// (design §4.1). This producer encodes them as absent; an absent entry
+	// decodes as ⊤ for every handle-carrying label, so a consumer can never
+	// treat missing evidence as a proof.
+	Failures []summaryFailure `json:"failures"`
+	Pending  []summaryPending `json:"pending"`
+	Observes []string         `json:"observes"`
+}
+
+// summaryFailure is the payload occurrence of one failure label raised by
+// one layer of a declaration's call occurrence.
+type summaryFailure struct {
+	Layer      int    `json:"layer"`
+	Label      string `json:"label"`
+	Occurrence string `json:"occurrence"`
+}
+
+// summaryPending is the failure set of one forked child that may still be
+// unobserved when the executor of a layer closes its owner.
+type summaryPending struct {
+	Layer  int      `json:"layer"`
+	Key    string   `json:"key"`
+	Labels []string `json:"labels"`
 }
 type summaryParameter struct {
 	Name string `json:"name"`
@@ -142,6 +165,8 @@ type summaryRelation struct {
 	Arguments []string `json:"arguments"`
 	Result    string   `json:"result"`
 	Path      string   `json:"path"`
+	Held      int      `json:"held"`
+	Effect    bool     `json:"effect"`
 }
 type summaryRegion struct {
 	Kind        string `json:"kind"`
@@ -160,9 +185,20 @@ type summaryOwner struct {
 	Remainder           bool             `json:"remainder"`
 	RemainderExclusions string           `json:"remainderExclusions"`
 	Relation            summaryReference `json:"relation"`
+	// Layer is the held layer of a captures fact.
+	Layer int `json:"layer"`
+	// Environment is the owner vector of a relation fact.
+	Environment []summaryEnvironmentOwner `json:"environment"`
 }
 
-var summaryOwnerKinds = [...]string{"unknown", "parameter", "deferred", "invocation-result", "lexical", "child", "timeout", "callback-result", "timeout-pending", "child-pending"}
+// summaryEnvironmentOwner is one owner bound to a layer of a deferred
+// invocation.
+type summaryEnvironmentOwner struct {
+	OwnerKind string        `json:"ownerKind"`
+	Region    summaryRegion `json:"region"`
+}
+
+var summaryOwnerKinds = [...]string{"unknown", "parameter", "exec", "lexical", "child", "timeout", "relation"}
 
 type summaryExporter struct {
 	c            *checker
@@ -231,7 +267,7 @@ func exportInterfaceSummary(c *checker, module, sourceInput string, functions []
 		if !ok {
 			return interfaceSummary{}, fmt.Errorf("summary requires finalized declaration %s", f.Identity)
 		}
-		d := summaryDeclaration{Ref: f.Identity, Source: f.SourceID, Signature: x.typ(checked.contract.valueID()), Parameters: []summaryParameter{}, Ownership: x.facts(f, f.Ownership, 0), Captures: x.facts(f, f.Captures, 0), ReturnEvidence: x.callable(f.returnCallableEvidence), Body: x.occurrence(f, checked.body, 0)}
+		d := summaryDeclaration{Ref: f.Identity, Source: f.SourceID, Signature: x.typ(checked.contract.valueID()), Parameters: []summaryParameter{}, Ownership: x.facts(f, f.Ownership, 0), Captures: x.facts(f, f.Captures, 0), ReturnEvidence: x.callable(f.returnCallableEvidence), Body: x.occurrence(f, checked.body, 0), Failures: []summaryFailure{}, Pending: []summaryPending{}, Observes: []string{}}
 		for _, p := range f.Params {
 			d.Parameters = append(d.Parameters, summaryParameter{Name: p.Name, Type: x.typ(p.typeID)})
 		}
@@ -341,11 +377,14 @@ func (x *summaryExporter) region(f *Function, region string) summaryRegion {
 		d.Kind = "wildcard"
 	case "invocation":
 		d.Kind = "invocation"
-	case "deferred":
-		d.Kind = "deferred"
 	case "parameter:*":
 		d.Kind = "parameter-wildcard"
 	default:
+		if level, ok := strings.CutPrefix(region, "exec:"); ok {
+			if ordinal, err := strconv.Atoi(level); err == nil && ordinal >= 0 {
+				return summaryRegion{Kind: "exec", Ordinal: ordinal}
+			}
+		}
 		if name, ok := strings.CutPrefix(region, "parameter:"); ok {
 			for i, p := range f.Params {
 				if p.Name == name {
@@ -365,7 +404,10 @@ func (x *summaryExporter) facts(f *Function, facts []OwnershipFact, depth int) [
 			x.err = fmt.Errorf("unsupported owner kind")
 			return out
 		}
-		d := summaryOwner{Path: fact.Path, Status: fact.Status, Region: x.region(f, fact.Region), Origin: fact.Origin, SourcePath: fact.source, SourceSet: fact.sourceSet, OwnerKind: summaryOwnerKinds[fact.ownerKind], PotentialOwner: fact.potentialOwner, Remainder: fact.remainder, RemainderExclusions: fact.remainderExclusions, Relation: summaryReference{Kind: "absent"}}
+		d := summaryOwner{Path: fact.Path, Status: fact.Status, Region: x.region(f, fact.Region), Origin: fact.Origin, SourcePath: fact.source, SourceSet: fact.sourceSet, OwnerKind: summaryOwnerKinds[fact.ownerKind], PotentialOwner: fact.potentialOwner, Remainder: fact.remainder, RemainderExclusions: fact.remainderExclusions, Relation: summaryReference{Kind: "absent"}, Layer: fact.layer, Environment: []summaryEnvironmentOwner{}}
+		for _, owner := range decodeOwnerEnv(fact.relationEnv) {
+			d.Environment = append(d.Environment, summaryEnvironmentOwner{OwnerKind: summaryOwnerKinds[owner.ownerKind], Region: x.region(f, owner.Region)})
+		}
 		if fact.callbackRelation != nil {
 			d.Relation = summaryReference{Kind: "relation", Ref: x.relation(f, fact.callbackRelation, depth+1)}
 		}
@@ -427,7 +469,7 @@ func (x *summaryExporter) relation(f *Function, relation *callbackResultRelation
 	ref := "relation:" + strconv.Itoa(len(x.relations))
 	x.relations[relation] = ref
 	x.visiting[relation] = true
-	d := summaryRelation{Ref: ref, Evidence: x.callable(relation.callee), Arguments: []string{}, Result: x.typ(relation.result), Path: relation.path}
+	d := summaryRelation{Ref: ref, Evidence: x.callable(relation.callee), Arguments: []string{}, Result: x.typ(relation.result), Path: relation.path, Held: relation.held, Effect: relation.effect}
 	for _, arg := range relation.arguments {
 		d.Arguments = append(d.Arguments, x.occurrence(f, arg, depth+1))
 	}

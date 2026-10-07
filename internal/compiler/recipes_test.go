@@ -261,10 +261,19 @@ effect fn open() -> string raises { IoError } uses { Files } {
     }
     run Files.readText(f)
 }`, escape},
-		{"parameter recipe result unresolved", `effect fn use(o: Opener) -> string raises { IoError } uses { Files } {
+		// A recipe read from a parameter has Param layer evidence (design
+		// §5.1): its result is a handle it holds or one its execution
+		// acquired, so the runner owns it.
+		{"parameter recipe result owned by its runner", `effect fn use(o: Opener) -> string raises { IoError } uses { Files } {
     let f = run o.open
     run Files.readText(f)
-}`, "recipe read from a parameter or data field has unresolved result ownership"},
+}`, ""},
+		{"parameter recipe result stays scoped", `effect fn use(o: Opener) -> string raises { IoError } uses { Files } {
+    let f = scope {
+        run o.open
+    }
+    run Files.readText(f)
+}`, escape},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			r := Compile(recipeOwnershipHolder + test.source + "\neffect fn main() -> void {\n    void\n}")
@@ -654,14 +663,56 @@ effect fn main() -> void { void }
 		t.Fatalf("both arms initialize the managed enum: %v", r.Diagnostics)
 	}
 	// A parameter recipe can produce any alternative, so the join must not
-	// narrow to the initialized arm's variants.
-	unknown := prefix + `fn unknown(flag: bool, file: File, other: Effect<Held>) -> Effect<Held> {
+	// narrow to the initialized arm's variants: its Param layer evidence
+	// (design §5.1) owns every variant path by the runner, so an acquisition
+	// through the parameter arm still cannot escape a closing scope.
+	unknown := prefix + `effect fn fresh() -> Held raises { IoError } uses { Files } {
+    let g = run Files.openRead("x").provide<Files>(LiveFiles)
+    Held.Open { file: g }
+}
+fn unknown(flag: bool, file: File, other: Effect<Held, { IoError }, { Files }>) -> Effect<Held, { IoError }, { Files }> {
     if flag { borrow(file) } else { other }
 }
-effect fn use(file: File) -> Held { run unknown(true, file, nothing()) }
+effect fn leak(file: File) -> Held raises { IoError } uses { Files } {
+    scope { run unknown(false, file, fresh()) }
+}
 effect fn main() -> void { void }
 `
 	if r := Compile(unknown); r.Checked || len(r.Diagnostics) != 1 || r.Diagnostics[0].Code != "EF123" {
 		t.Fatalf("missing branch evidence must stay conservative: %+v", r.Diagnostics)
+	}
+	r := Compile(unknown)
+	symbol := r.Find("unknown")
+	if symbol == nil || !slices.ContainsFunc(symbol.Contract.Ownership, func(fact OwnershipFact) bool {
+		return fact.Path == "Open.file" && fact.ownerKind == ownershipOwnerExec
+	}) {
+		t.Fatalf("the parameter arm's owners were narrowed away: %+v", symbol)
+	}
+}
+
+// Two timeouts close two owners: each first use reports its own root, and the
+// second use of the first handle repeats a reported root and stays silent.
+func TestOwnershipReportsEachRootOnce(t *testing.T) {
+	r := Compile(`effect fn leak() -> string raises { IoError, Timeout } uses { Files, Scheduler } {
+    let f = run Files.openRead("x").provide<Files>(LiveFiles).timeout(5000)
+    let g = run Files.openRead("y").provide<Files>(LiveFiles).timeout(5000)
+    let a = run Files.readText(f)
+    let b = run Files.readText(f)
+    run Files.readText(g)
+}
+effect fn main() -> void {
+    void
+}`)
+	if len(r.Diagnostics) != 2 || r.Diagnostics[0].Span.Line != 4 || r.Diagnostics[1].Span.Line != 6 {
+		t.Fatalf("want one EF123 per closed owner at lines 4 and 6, got %+v", r.Diagnostics)
+	}
+	reports := r.projector.ownershipReports
+	if len(reports) != 2 || len(reports[0].roots) != 1 || len(reports[1].roots) != 1 || reports[0].roots[0] == reports[1].roots[0] {
+		t.Fatalf("want two reports naming distinct roots, got %+v", reports)
+	}
+	for _, report := range reports {
+		if root := report.roots[0].root; root.kind != "closed" || !strings.HasPrefix(root.region, "timeout:") {
+			t.Fatalf("want a closed timeout root, got %+v", root)
+		}
 	}
 }

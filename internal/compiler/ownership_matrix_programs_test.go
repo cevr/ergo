@@ -1,8 +1,16 @@
 // Ownership matrix generator (lane E2 R5): a Go port of the design unit's
-// gen_matrix.py with byte-identical output. testdata/ownership_matrix/
+// gen_matrix.py, whose program sources it reproduces byte for byte. It is
+// now the authority: it adds the handler-acquisition oracle and the raising
+// twins below, which the design unit's script predates. testdata/ownership_matrix/
 // truth.json records each program's runtime truth, decided by executing it
 // with ownership refusals erased; regenerate it only when this generator
 // changes, never to absorb a checker verdict.
+//
+// Truth covers every failure the program's rows can raise, not only the path
+// one execution takes. A row whose use after close happens only on a failure
+// path its fixture never raises has a raising twin (family "raising", named
+// <row>_raising) which takes that path; the row records its twin's executed
+// truth, and TestOwnershipMatrixRaisingTwins keeps the two equal.
 //
 // The lane E2 R5 ownership probe-matrix generator. Every program acquires one File in
 // layer A of a producer chain and observes it after the consumer has executed the
@@ -300,6 +308,7 @@ type ownershipMatrixCase struct {
 	acq          []int
 	producer     string // direct | callback (producer routed through an effect callback parameter)
 	helper       bool   // boundary layers 1..b execute inside a helper function that returns the produced value
+	raising      bool   // the recovered boundary-layer recipe raises Nope, so the handler runs
 	n            int
 }
 
@@ -334,11 +343,29 @@ func (p *ownershipMatrixCase) name() string {
 	if p.branch != nil {
 		parts = append(parts, p.branch.shape+"-"+p.branch.order+"-"+p.branch.pos)
 	}
+	if p.raising {
+		parts = append(parts, "raising")
+	}
 	return strings.Join(parts, "_")
 }
 
+// ownershipMatrixAcquiringHandlers are the recover<Nope> handlers whose own
+// invocation acquires the File they return. A pure handler returning a
+// recipe (hH, hHH, hP, hPP) acquires only when a later layer executes it.
+var ownershipMatrixAcquiringHandlers = []string{"hFile", "hHolder", "hPair"}
+
+// handlerAcquiresAtBoundary reports a recover<Nope> wrapper placed inside the
+// boundary whose handler acquires: Nope is in every producer row, so the
+// handler may run inside the boundary layer's execution, and the handle it
+// returns is acquired at layer b whether or not one run raises Nope.
+func (p *ownershipMatrixCase) handlerAcquiresAtBoundary() bool {
+	inside := p.wpos == "in" || p.boundary == "run" || p.boundary == "scope"
+	return p.wrapper == "recover" && inside && slices.Contains(ownershipMatrixAcquiringHandlers, ownershipMatrixHandler[p.succ[p.b-1]])
+}
+
 func (p *ownershipMatrixCase) oracleUnsafe() bool {
-	if !slices.Contains(ownershipMatrixClosing, p.boundary) || !slices.Contains(p.acq, p.b) {
+	acquires := slices.Contains(p.acq, p.b) || p.handlerAcquiresAtBoundary()
+	if !slices.Contains(ownershipMatrixClosing, p.boundary) || !acquires {
 		return false
 	}
 	if p.channel == "failure" && p.consumerIn && p.b == p.depth {
@@ -358,6 +385,9 @@ func (p *ownershipMatrixCase) tmp(base string) string {
 }
 
 func (p *ownershipMatrixCase) wIn(y string, layer int) string {
+	if p.raising {
+		y = "raiseNope(" + y + ")"
+	}
 	if p.wrapper == "none" || (p.wpos != "in" && p.boundary != "run" && p.boundary != "scope") {
 		return y
 	}
@@ -618,6 +648,15 @@ func (p *ownershipMatrixCase) source() string {
 			body = append(body, ownershipMatrixOpenAnd(open))
 		}
 		p.chain(&body, main, alt)
+	}
+	if p.raising {
+		// The recovered recipe still runs, then fails with Nope so the
+		// handler takes over inside the boundary layer.
+		layer := ownershipMatrixEff(p.succ[p.b-1], ownershipMatrixR)
+		out = append(out, "effect fn raiseNope(recipe: "+layer+") -> "+p.succ[p.b-1]+" raises "+ownershipMatrixR+" {")
+		out = append(out, "    let produced = run recipe")
+		out = append(out, "    fail Nope { code: 1 }")
+		out = append(out, "}")
 	}
 	out = append(out, "effect fn consume(flag: bool, pick: Pick) -> string raises "+ownershipMatrixRowsAll+" uses { Scheduler } {")
 	out = append(out, "    scope {")
@@ -1196,6 +1235,26 @@ effect fn inner() -> string raises { WithFile, IoError } uses { Scheduler } {
 	return out
 }
 
+// ownershipMatrixRaisingTwins: for every matrix row whose verdict rests on
+// an acquiring recover<Nope> handler inside a closing boundary, the same
+// program with the recovered recipe raising Nope, so execution takes the
+// path the row's truth covers.
+func ownershipMatrixRaisingTwins(fix string) []ownershipMatrixProgram {
+	var out []ownershipMatrixProgram
+	names := map[string]bool{}
+	for _, p := range ownershipMatrixCases(fix) {
+		if !p.handlerAcquiresAtBoundary() || slices.Contains(p.acq, p.b) || !slices.Contains(ownershipMatrixClosing, p.boundary) {
+			continue
+		}
+		p.raising = true
+		if name := p.name(); !names[name] {
+			names[name] = true
+			out = append(out, ownershipMatrixProgram{Name: name, Source: p.source(), Oracle: ownershipMatrixOracle(p.oracleUnsafe())})
+		}
+	}
+	return out
+}
+
 func ownershipMatrixExplicitPrograms(fix string) []ownershipMatrixProgram {
 	var out []ownershipMatrixProgram
 	out = append(out, ownershipMatrixHandlerFamily(fix)...)
@@ -1204,6 +1263,7 @@ func ownershipMatrixExplicitPrograms(fix string) []ownershipMatrixProgram {
 	out = append(out, ownershipMatrixChildPrograms(fix, "boom")...)
 	out = append(out, ownershipMatrixFactoryFamily(fix)...)
 	out = append(out, ownershipMatrixExitPrograms(fix)...)
+	out = append(out, ownershipMatrixRaisingTwins(fix)...)
 	return out
 }
 

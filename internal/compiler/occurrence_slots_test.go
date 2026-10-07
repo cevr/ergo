@@ -63,9 +63,9 @@ func lawOccurrence(ownership, captures, child []OwnershipFact, fields map[string
 
 // lawTree is a two-level occurrence with every fact slot populated.
 func lawTree() checkedExpression {
-	leaf := lawOccurrence([]OwnershipFact{lawFact("", "scope:1", ownershipOwnerLexical)}, []OwnershipFact{lawFact("", "scope:2", ownershipOwnerLexical)}, []OwnershipFact{lawFact("", "child:3", ownershipOwnerChildPending)}, nil)
+	leaf := lawOccurrence([]OwnershipFact{lawFact("", "scope:1", ownershipOwnerLexical)}, []OwnershipFact{lawFact("", "scope:2", ownershipOwnerLexical)}, []OwnershipFact{lawFact("", "child:3", ownershipOwnerChild)}, nil)
 	middle := lawOccurrence([]OwnershipFact{lawFact("inner", "scope:4", ownershipOwnerLexical)}, nil, nil, map[string]checkedExpression{"inner": leaf})
-	return lawOccurrence([]OwnershipFact{lawFact("outer.inner", "scope:5", ownershipOwnerLexical)}, []OwnershipFact{lawFact("", "scope:6", ownershipOwnerLexical)}, []OwnershipFact{lawFact("", "child:7", ownershipOwnerChildPending)}, map[string]checkedExpression{"outer": middle})
+	return lawOccurrence([]OwnershipFact{lawFact("outer.inner", "scope:5", ownershipOwnerLexical)}, []OwnershipFact{lawFact("", "scope:6", ownershipOwnerLexical)}, []OwnershipFact{lawFact("", "child:7", ownershipOwnerChild)}, map[string]checkedExpression{"outer": middle})
 }
 
 func lawCollect(e checkedExpression) []OwnershipFact {
@@ -129,13 +129,21 @@ func TestJoinOccurrenceKeepsEverySlotOfBothAlternatives(t *testing.T) {
 	if len(c.result.Diagnostics) != 0 {
 		t.Fatal(c.result.Diagnostics)
 	}
-	// Same-path alternatives with distinct owners join to the "*" region of
-	// the same owner kind; every slot of both sides must stay covered.
-	for i, fact := range lawCollect(left) {
-		got := lawCollect(joined)[i]
-		if got.Path != fact.Path || got.ownerKind != fact.ownerKind || got.Region != "*" {
-			t.Errorf("join of %+v and its right alternative is %+v", fact, got)
+	// Owner sets are exact (design §3.2): same-path alternatives with
+	// distinct owners join to the union, so every owner of both sides stays
+	// in its slot.
+	all := lawCollect(joined)
+	for _, fact := range lawCollect(left) {
+		for _, region := range []string{fact.Region, fact.Region + "-right"} {
+			if !slices.ContainsFunc(all, func(got OwnershipFact) bool {
+				return got.Path == fact.Path && got.ownerKind == fact.ownerKind && got.Region == region
+			}) {
+				t.Errorf("join of %+v lost the owner %s", fact, region)
+			}
 		}
+	}
+	if len(all) != 2*len(lawCollect(left)) {
+		t.Errorf("join is not the union of both alternatives: %v", all)
 	}
 	// Join is idempotent on evidence and symmetric on fact sets.
 	if self := c.joinOccurrence(left, left, Span{}); !reflect.DeepEqual(lawCollect(self), lawCollect(left)) {

@@ -1801,7 +1801,7 @@
 },
 {
 "name": "h2_timeout@2_recover-in",
-"go": "safe"
+"go": "unsafe"
 },
 {
 "name": "h2_timeout@2_recover-out",
@@ -1917,7 +1917,7 @@
 },
 {
 "name": "h2_fork@2_recover-in",
-"go": "safe"
+"go": "unsafe"
 },
 {
 "name": "h2_fork@2_recover-out",
@@ -2021,7 +2021,7 @@
 },
 {
 "name": "h2_scope@2_recover-in",
-"go": "safe"
+"go": "unsafe"
 },
 {
 "name": "h2_scope@2_cb_plain",
@@ -2133,7 +2133,7 @@
 },
 {
 "name": "h2_provision@2_recover-in",
-"go": "safe"
+"go": "unsafe"
 },
 {
 "name": "h2_provision@2_recover-out",
@@ -2357,7 +2357,7 @@
 },
 {
 "name": "h3_timeout@3_recover-in",
-"go": "safe"
+"go": "unsafe"
 },
 {
 "name": "h3_timeout@3_recover-out",
@@ -2533,7 +2533,7 @@
 },
 {
 "name": "h3_fork@3_recover-in",
-"go": "safe"
+"go": "unsafe"
 },
 {
 "name": "h3_fork@3_recover-out",
@@ -2689,7 +2689,7 @@
 },
 {
 "name": "h3_scope@3_recover-in",
-"go": "safe"
+"go": "unsafe"
 },
 {
 "name": "h3_scope@3_cb_plain",
@@ -2861,7 +2861,7 @@
 },
 {
 "name": "h3_provision@3_recover-in",
-"go": "safe"
+"go": "unsafe"
 },
 {
 "name": "h3_provision@3_recover-out",
@@ -5885,6 +5885,38 @@
 },
 {
 "name": "ch_exitjoin",
+"go": "unsafe"
+},
+{
+"name": "h2_timeout@2_recover-in_raising",
+"go": "unsafe"
+},
+{
+"name": "h2_fork@2_recover-in_raising",
+"go": "unsafe"
+},
+{
+"name": "h2_scope@2_recover-in_raising",
+"go": "unsafe"
+},
+{
+"name": "h2_provision@2_recover-in_raising",
+"go": "unsafe"
+},
+{
+"name": "h3_timeout@3_recover-in_raising",
+"go": "unsafe"
+},
+{
+"name": "h3_fork@3_recover-in_raising",
+"go": "unsafe"
+},
+{
+"name": "h3_scope@3_recover-in_raising",
+"go": "unsafe"
+},
+{
+"name": "h3_provision@3_recover-in_raising",
 "go": "unsafe"
 }
 ]
