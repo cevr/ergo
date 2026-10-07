@@ -47,7 +47,7 @@ func TestConcreteVoidGoDeclarationsAndGenericCarrierBridge(t *testing.T) {
 	if !r.Checked {
 		t.Fatalf("void ABI source rejected: %+v", r.Diagnostics)
 	}
-	generated, err := r.EmitGo()
+	generated, application, err := emitGoApplication(r, GoGenerationBuild)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,7 +101,7 @@ func TestConcreteVoidGoDeclarationsAndGenericCarrierBridge(t *testing.T) {
 	}
 
 	dir := t.TempDir()
-	if err := WriteRuntime(dir); err != nil {
+	if err := application.WriteRuntime(dir); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module effra.generated\n\ngo 1.27\n"), 0644); err != nil {
