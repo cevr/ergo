@@ -54,7 +54,7 @@ func (c *checker) recoverFailure(e *Expr, env map[string]checkedExpression, inEf
 	argument := c.checkedDataID(payload, c.failurePayloadOwnership(payload), nil)
 	handled := c.handlerResult(handler.callableEvidence, argument, node.Result, t.resultID(), e.Span)
 	t.setOwnership(mergeFacts(t.ownershipFacts(), handled.ownership))
-	t.setCaptures(mergeFacts(t.captureFacts(), handler.captureFacts()))
+	t.setCaptures(mergeFacts(mergeFacts(t.captureFacts(), handler.captureFacts()), handled.captures))
 	if handled.succeeds {
 		t.fields = c.joinKnownFields(t.resultID(), t.fields, handled.fields, e.Span)
 	}
@@ -91,10 +91,14 @@ func (c *checker) failurePayloadOwnership(payload TypeID) []OwnershipFact {
 const failurePayloadOrigin = "failure-payload"
 
 // handledResult is one recovery handler invocation's successful occurrence.
+// ownership describes the value it returns; when that value is a recipe,
+// captures are the handles the recipe holds, which running the recovered
+// recipe materializes in its own owner, like a factory's produced recipe.
 // A handler proven never to succeed has succeeds false and contributes only
 // its rows.
 type handledResult struct {
 	ownership []OwnershipFact
+	captures  []OwnershipFact
 	fields    map[string]checkedExpression
 	succeeds  bool
 }
@@ -106,7 +110,12 @@ type handledResult struct {
 func (c *checker) handlerResult(evidence callableEvidence, argument checkedExpression, result, layout TypeID, span Span) handledResult {
 	arguments := []checkedExpression{argument}
 	out := handledResult{ownership: c.callbackResultOwnership(evidence, arguments, result, 0), succeeds: true}
+	recipe := c.recipeType(result)
 	if evidence.unresolved || evidence.count == 0 || evidence.parameter != nil {
+		if recipe {
+			// An opaque handler's recipe can hold anything it was given.
+			out.captures = collapseRecipeFacts(argument.ownershipFacts())
+		}
 		return out
 	}
 	succeeding := 0
@@ -116,11 +125,18 @@ func (c *checker) handlerResult(evidence callableEvidence, argument checkedExpre
 		}
 		if len(f.TypeParameters) > 0 || len(f.RowParameters) > 0 {
 			out.fields = nil
+			if recipe {
+				out.captures = mergeFacts(out.captures, collapseRecipeFacts(argument.ownershipFacts()))
+			}
 			return out
 		}
-		if !f.Effect {
-			// A pure handler's produced value holds its captured handles.
-			out.ownership = mergeFacts(out.ownership, c.instantiateCallbackFacts(f.Captures, f, arguments, 0))
+		// The produced value's own captures: a returned recipe holds them,
+		// any other value carries them as its ownership.
+		produced := c.instantiateCallbackFacts(f.Captures, f, arguments, 0)
+		if recipe {
+			out.captures = mergeFacts(out.captures, produced)
+		} else if !f.Effect {
+			out.ownership = mergeFacts(out.ownership, produced)
 		}
 		occurrence := c.instantiateFieldOccurrences(f.returnFields, f, arguments, nil, nil, 0)
 		for name, value := range occurrence {

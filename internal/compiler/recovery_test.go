@@ -512,3 +512,80 @@ effect fn main() -> void raises { IoError } {
 `
 	runGenericDataNative(t, source, "scoped file read complete\n\n")
 }
+
+// A handler may return a recipe that captures the payload File. That
+// recipe holds the File, owned by whichever owner runs the recovery: it
+// cannot leave that owner's closing scope, while running it there and
+// returning its string is safe. The recipe's eventual result is separate.
+func TestRecoveryProducedRecipeHoldsPayloadCaptures(t *testing.T) {
+	fixture, err := filepath.Abs(filepath.Join("..", "..", "examples", "fixture.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	prefix := `error WithFile { file: File }
+record Reader { task: Effect<string, { IoError }> }
+effect fn readFile(file: File) -> string raises { IoError } {
+    run Files.readText(file).provide<Files>(LiveFiles)
+}
+effect fn rejected(file: File) -> Effect<string, { IoError }> raises { WithFile } {
+    fail WithFile { file: file }
+}
+service Work {
+    effect fn job() -> Effect<string, { IoError }> raises { WithFile, IoError }
+}
+impl LiveWork for Work {
+    effect fn job() -> Effect<string, { IoError }> raises { WithFile, IoError } {
+        let file = run Files.openRead(` + strconv.Quote(fixture) + `).provide<Files>(LiveFiles)
+        run rejected(file)
+    }
+}
+`
+	type handlerCase struct{ name, declaration, parameter, argument string }
+	for _, handler := range []handlerCase{
+		{"pure", `fn retrieve(failure: WithFile) -> Effect<string, { IoError }> { readFile(failure.file) }`, "", ""},
+		{"effect", `effect fn retrieve(failure: WithFile) -> Effect<string, { IoError }> { readFile(failure.file) }`, "", ""},
+		{"parameter", `fn retrieve(failure: WithFile) -> Effect<string, { IoError }> { readFile(failure.file) }`, "handler: fn(WithFile) -> Effect<string, { IoError }>", "retrieve"},
+	} {
+		local := "retrieve"
+		if handler.parameter != "" {
+			local = "handler"
+		}
+		recovered := "run Work.job().provide<Work>(LiveWork).recover<WithFile>(" + local + ")"
+		escape := `effect fn escape(` + handler.parameter + `) -> Reader raises { IoError } {
+    scope {
+        let task = ` + recovered + `
+        Reader { task: task }
+    }
+}`
+		consume := `effect fn consume(` + handler.parameter + `) -> string raises { IoError } {
+    scope {
+        let task = ` + recovered + `
+        run task
+    }
+}`
+		for _, reverse := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/reverse=%t", handler.name, reverse), func(t *testing.T) {
+				compile := func(body string) *Result {
+					declarations := []string{handler.declaration, body, `effect fn main() -> void { void }`}
+					if reverse {
+						slices.Reverse(declarations)
+					}
+					return Compile(prefix + strings.Join(declarations, "\n"))
+				}
+				if r := compile(escape); r.Checked || !hasCode(r, "EF123") {
+					t.Fatalf("payload-capturing recipe escaped its scope: %+v", r.Diagnostics)
+				}
+				if r := compile(consume); !r.Checked {
+					t.Fatalf("in-scope consumer refused: %+v", r.Diagnostics)
+				}
+			})
+		}
+		t.Run(handler.name+"/runs", func(t *testing.T) {
+			main := `effect fn main() -> void raises { IoError } {
+    run Console.log(run consume(` + handler.argument + `)).provide<Console>(Stdout)
+}
+`
+			runGenericDataNative(t, prefix+handler.declaration+"\n"+consume+"\n"+main, "scoped file read complete\n\n")
+		})
+	}
+}
