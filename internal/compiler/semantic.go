@@ -3887,6 +3887,7 @@ func (c *checker) functionWithLocals(f *Function, record bool, locals []Param, a
 			}
 		}
 	}
+	f.returnsNever = c.isKind(actual, "never")
 	actual = c.invocationContract(actual, f.Effect)
 	if f.Identity == "" {
 		f.Identity = "function:" + f.Name

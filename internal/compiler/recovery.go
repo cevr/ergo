@@ -48,13 +48,16 @@ func (c *checker) recoverFailure(e *Expr, env map[string]checkedExpression, inEf
 	}
 	// The recovered recipe publishes either the original success or the
 	// handler's invocation result. Join both complete result occurrences
-	// (ownership and field evidence) and both capture sets: dropping either
-	// branch would turn an acquisition into a false borrowed proof.
+	// (ownership, held captures and field evidence) and both capture sets:
+	// dropping either branch would turn an acquisition into a false borrowed
+	// proof.
 	argument := c.checkedDataID(payload, c.failurePayloadOwnership(payload), nil)
-	handled, fields := c.handlerResult(handler.callableEvidence, argument, node.Result, t.resultID(), e.Span)
-	t.setOwnership(mergeFacts(t.ownershipFacts(), handled))
+	handled := c.handlerResult(handler.callableEvidence, argument, node.Result, t.resultID(), e.Span)
+	t.setOwnership(mergeFacts(t.ownershipFacts(), handled.ownership))
 	t.setCaptures(mergeFacts(t.captureFacts(), handler.captureFacts()))
-	t.fields = c.joinKnownFields(t.resultID(), t.fields, fields, e.Span)
+	if handled.succeeds {
+		t.fields = c.joinKnownFields(t.resultID(), t.fields, handled.fields, e.Span)
+	}
 	// A callable produced by the handler has no named-callee evidence.
 	t.callableEvidence = joinCallableEvidence(t.callableEvidence, callableEvidence{})
 	t.callableDecl = nil
@@ -87,38 +90,52 @@ func (c *checker) failurePayloadOwnership(payload TypeID) []OwnershipFact {
 
 const failurePayloadOrigin = "failure-payload"
 
-// handlerResult summarizes one invocation of a recovery handler: the result
-// ownership, including the handles held by its fields, and its field
-// occurrences. Field evidence exists only when every possible callee is a
-// named, non-generic function with summarized return fields; otherwise the
-// fields are nil, which the join treats as any value of the layout.
-func (c *checker) handlerResult(evidence callableEvidence, argument checkedExpression, result, layout TypeID, span Span) ([]OwnershipFact, map[string]checkedExpression) {
+// handledResult is one recovery handler invocation's successful occurrence.
+// A handler proven never to succeed has succeeds false and contributes only
+// its rows.
+type handledResult struct {
+	ownership []OwnershipFact
+	fields    map[string]checkedExpression
+	succeeds  bool
+}
+
+// handlerResult summarizes one invocation of a recovery handler. Field
+// evidence exists only when every possibly succeeding callee is a named,
+// non-generic function with summarized return fields; otherwise the fields
+// are nil, which the join treats as any value of the layout.
+func (c *checker) handlerResult(evidence callableEvidence, argument checkedExpression, result, layout TypeID, span Span) handledResult {
 	arguments := []checkedExpression{argument}
-	owners := c.callbackResultOwnership(evidence, arguments, result, 0)
+	out := handledResult{ownership: c.callbackResultOwnership(evidence, arguments, result, 0), succeeds: true}
 	if evidence.unresolved || evidence.count == 0 || evidence.parameter != nil {
-		return owners, nil
+		return out
 	}
-	var fields map[string]checkedExpression
-	for i, f := range evidence.callees[:evidence.count] {
+	succeeding := 0
+	for _, f := range evidence.callees[:evidence.count] {
+		if f.returnsNever {
+			continue
+		}
 		if len(f.TypeParameters) > 0 || len(f.RowParameters) > 0 {
-			return owners, nil
+			out.fields = nil
+			return out
 		}
 		if !f.Effect {
 			// A pure handler's produced value holds its captured handles.
-			owners = mergeFacts(owners, c.instantiateCallbackFacts(f.Captures, f, arguments, 0))
+			out.ownership = mergeFacts(out.ownership, c.instantiateCallbackFacts(f.Captures, f, arguments, 0))
 		}
 		occurrence := c.instantiateFieldOccurrences(f.returnFields, f, arguments, nil, nil, 0)
 		for name, value := range occurrence {
-			owners = mergeFacts(owners, prependFacts(name, heldFacts(value)))
-			owners = mergeFacts(owners, prependFacts(name, value.captureFacts()))
+			out.ownership = mergeFacts(out.ownership, prependFacts(name, heldFacts(value)))
+			out.ownership = mergeFacts(out.ownership, prependFacts(name, value.captureFacts()))
 		}
-		if i == 0 {
-			fields = occurrence
+		if succeeding == 0 {
+			out.fields = occurrence
 		} else {
-			fields = c.joinKnownFields(layout, fields, occurrence, span)
+			out.fields = c.joinKnownFields(layout, out.fields, occurrence, span)
 		}
+		succeeding++
 	}
-	return owners, fields
+	out.succeeds = succeeding > 0
+	return out
 }
 
 // joinKnownFields joins two field evidence maps for values of one layout.

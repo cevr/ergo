@@ -364,6 +364,7 @@ func TestRecoveryJoinsStoredFieldOccurrences(t *testing.T) {
 			{"failing stored handler keeps the borrowed proof", "refuse", "", true},
 			{"acquiring stored handler is owned by the scope", "reopen", "", false},
 			{"unresolved handler leaves field evidence missing", "handler", ", handler: fn(Missing) -> Opener", false},
+			{"never-succeeding handler keeps the original evidence", "fails", "", true},
 		} {
 			t.Run(fmt.Sprintf("%s/reverse=%t", test.name, reverse), func(t *testing.T) {
 				declarations := []string{
@@ -373,6 +374,7 @@ func TestRecoveryJoinsStoredFieldOccurrences(t *testing.T) {
 					`effect fn absent() -> File raises { IoError } { fail IoError }`,
 					`effect fn original(file: File) -> Opener raises { Missing } { if true { fail Missing } else { Opener { open: borrowed(file) } } }`,
 					`fn refuse(failure: Missing) -> Opener { Opener { open: absent() } }`,
+					`effect fn fails(failure: Missing) -> Opener raises { IoError } { fail IoError }`,
 					`fn reopen(failure: Missing) -> Opener { Opener { open: Files.openRead("examples/fixture.txt").provide<Files>(LiveFiles) } }`,
 					`effect fn leak(file: File` + test.parameter + `) -> File raises { IoError } { scope { let opener = run original(file).recover<Missing>(` + test.handler + `)
     run opener.open } }`,
@@ -479,4 +481,34 @@ const reasons: string = explain(klass) + describe(text);
 explain(text);
 void reasons;
 `)
+}
+
+// A handler that never succeeds contributes rows but no successful value, so
+// a caller-owned File in the original's stored recipe still crosses the
+// recovery and is read after the scope.
+func TestRecoveryNeverSucceedingHandlerKeepsCallerOwnedResult(t *testing.T) {
+	fixture, err := filepath.Abs(filepath.Join("..", "..", "examples", "fixture.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := `error Missing
+record Opener { open: Effect<File, { IoError }> }
+effect fn borrowed(file: File) -> File { file }
+effect fn original(file: File) -> Opener raises { Missing } {
+    if false { fail Missing } else { Opener { open: borrowed(file) } }
+}
+effect fn fails(failure: Missing) -> Opener raises { IoError } { fail IoError }
+effect fn use(file: File) -> File raises { IoError } {
+    scope {
+        let box = run original(file).recover<Missing>(fails)
+        run box.open
+    }
+}
+effect fn main() -> void raises { IoError } {
+    let file = run Files.openRead(` + strconv.Quote(fixture) + `).provide<Files>(LiveFiles)
+    let returned = run use(file)
+    run Console.log(run Files.readText(returned).provide<Files>(LiveFiles)).provide<Console>(Stdout)
+}
+`
+	runGenericDataNative(t, source, "scoped file read complete\n\n")
 }

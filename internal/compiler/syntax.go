@@ -147,15 +147,17 @@ type Function struct {
 	Captures     []OwnershipFact
 	// Identity is assigned by the checker from the canonical callable
 	// contract. The source name remains a projection used by the emitters.
-	Identity               string    `json:"-"`
-	Owner                  string    `json:"-"`
-	Contract               ValueType `json:"-"`
-	Actual                 ValueType `json:"-"`
-	returnType             *sourceType
-	returnID               TypeID
-	RowParameters          []RowParameter
-	TypeParameters         []TemplateParameter
-	returnFields           map[string]checkedExpression
+	Identity       string    `json:"-"`
+	Owner          string    `json:"-"`
+	Contract       ValueType `json:"-"`
+	Actual         ValueType `json:"-"`
+	returnType     *sourceType
+	returnID       TypeID
+	RowParameters  []RowParameter
+	TypeParameters []TemplateParameter
+	returnFields   map[string]checkedExpression
+	// returnsNever records a checked body with no successful completion.
+	returnsNever           bool
 	failureID              RowID
 	serviceID              RowID
 	signatureChecked       bool
