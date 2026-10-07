@@ -1,0 +1,339 @@
+package lint
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+// Pack failure codes. A failure is a structured runner result, never a
+// host crash: the pack's rules are reported failed and its analysis
+// incomplete.
+const (
+	FailureSpawn     = "spawn-failed"
+	FailureTimeout   = "timeout"
+	FailureCancelled = "cancelled"
+	FailureCrashed   = "crashed"
+	FailureMalformed = "malformed-response"
+	FailureOversized = "oversized-response"
+	FailureProtocol  = "protocol-mismatch"
+	FailureStale     = "stale-response"
+	FailureInvalid   = "invalid-response"
+)
+
+// ExecutionFailure describes why a pack as a whole failed. Exit is the
+// process's exit status when it ended on its own; Stderr is the retained
+// head of its diagnostic output.
+type ExecutionFailure struct {
+	Pack    string `json:"pack"`
+	Code    string `json:"code"`
+	Message string `json:"message"`
+	Exit    string `json:"exit,omitempty"`
+	Stderr  string `json:"stderr,omitempty"`
+}
+
+// Limits bound one pack process. A pack exceeding a limit fails; its output
+// is never truncated into a partial result. A zero field takes its default.
+type Limits struct {
+	// Timeout bounds wall time from start to exit.
+	Timeout time.Duration
+	// MaxResponseBytes bounds the response payload; it bounds stdout.
+	MaxResponseBytes int
+	// MaxFindings bounds the findings of one response across its rules.
+	MaxFindings int
+	// MaxStderrBytes bounds retained stderr; the rest is read and dropped.
+	MaxStderrBytes int
+	// MaxMemoryBytes bounds the process data segment where the platform
+	// allows (Linux RLIMIT_DATA, set before the request is written).
+	MaxMemoryBytes uint64
+}
+
+// DefaultLimits are the limits of a run that does not choose its own.
+func DefaultLimits() Limits {
+	return Limits{
+		Timeout:          30 * time.Second,
+		MaxResponseBytes: 16 << 20,
+		MaxFindings:      10_000,
+		MaxStderrBytes:   16 << 10,
+		MaxMemoryBytes:   2 << 30,
+	}
+}
+
+func (l Limits) withDefaults() Limits {
+	defaults := DefaultLimits()
+	if l.Timeout <= 0 {
+		l.Timeout = defaults.Timeout
+	}
+	if l.MaxResponseBytes <= 0 {
+		l.MaxResponseBytes = defaults.MaxResponseBytes
+	}
+	if l.MaxFindings <= 0 {
+		l.MaxFindings = defaults.MaxFindings
+	}
+	if l.MaxStderrBytes <= 0 {
+		l.MaxStderrBytes = defaults.MaxStderrBytes
+	}
+	if l.MaxMemoryBytes == 0 {
+		l.MaxMemoryBytes = defaults.MaxMemoryBytes
+	}
+	return l
+}
+
+// RunOptions place and bound a pack process.
+type RunOptions struct {
+	// Dir resolves a relative executable path (normally the manifest's
+	// directory) and is the process working directory. The executable is
+	// never looked up on PATH.
+	Dir string
+	// Env is the complete process environment; nil means empty. The
+	// request is a pack's only declared input.
+	Env    []string
+	Limits Limits
+}
+
+// outputGrace bounds reading pipes after the pack and its process group
+// are gone; only a descendant that left the group can still hold them.
+const outputGrace = 2 * time.Second
+
+// Run executes the selected pack namespace as a separate process over one
+// snapshot under configuration. Off, skipped and admission-failed rules are
+// decided without starting it, and no process starts when no rule may run.
+// Every pack misbehaviour is a structured failure in the report; the error
+// is reserved for a namespace that is not selected or an unencodable
+// snapshot. Cancelling ctx kills the pack.
+func Run(ctx context.Context, configuration *Configuration, namespace string, snapshot *Snapshot, options RunOptions) (Report, error) {
+	work, err := prepare(configuration, namespace, snapshot)
+	if err != nil {
+		return Report{}, err
+	}
+	if len(work.request.Rules) == 0 {
+		return work.finish(), nil
+	}
+	payload, err := json.Marshal(work.request)
+	if err != nil {
+		return Report{}, fmt.Errorf("encode request: %w", err)
+	}
+	manifest, _ := configuration.registry.Pack(namespace)
+	limits := options.Limits.withDefaults()
+	response, failure := runProcess(ctx, manifest.Executable, options, limits, payload)
+	if failure == nil {
+		failure = work.accept(response, limits)
+	}
+	if failure != nil {
+		failure.Pack = namespace
+		work.fail(failure)
+	}
+	return work.finish(), nil
+}
+
+type frameRead struct {
+	payload []byte
+	problem *frameProblem
+}
+
+// runProcess starts the pack in its own process group, writes the request
+// frame, reads one bounded response frame and always kills the group and
+// reaps the pack before returning.
+func runProcess(ctx context.Context, executable Executable, options RunOptions, limits Limits, payload []byte) (Response, *ExecutionFailure) {
+	if err := ctx.Err(); err != nil {
+		return Response{}, &ExecutionFailure{Code: FailureCancelled, Message: "analysis was cancelled: " + err.Error()}
+	}
+	path := executable.Path
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(options.Dir, path)
+	}
+	path, err := filepath.Abs(path)
+	if err != nil {
+		return Response{}, &ExecutionFailure{Code: FailureSpawn, Message: err.Error()}
+	}
+	stdinR, stdinW, err := os.Pipe()
+	if err != nil {
+		return Response{}, &ExecutionFailure{Code: FailureSpawn, Message: err.Error()}
+	}
+	stdoutR, stdoutW, err := os.Pipe()
+	if err != nil {
+		stdinR.Close()
+		stdinW.Close()
+		return Response{}, &ExecutionFailure{Code: FailureSpawn, Message: err.Error()}
+	}
+	stderrR, stderrW, err := os.Pipe()
+	if err != nil {
+		for _, file := range []*os.File{stdinR, stdinW, stdoutR, stdoutW} {
+			file.Close()
+		}
+		return Response{}, &ExecutionFailure{Code: FailureSpawn, Message: err.Error()}
+	}
+	defer func() {
+		for _, file := range []*os.File{stdinW, stdoutR, stderrR} {
+			file.Close()
+		}
+	}()
+	env := options.Env
+	if env == nil {
+		env = []string{}
+	}
+	cmd := &exec.Cmd{
+		Path:        path,
+		Args:        append([]string{path}, executable.Args...),
+		Env:         env,
+		Dir:         options.Dir,
+		Stdin:       stdinR,
+		Stdout:      stdoutW,
+		Stderr:      stderrW,
+		SysProcAttr: processGroupAttr(),
+	}
+	err = cmd.Start()
+	// The child holds its own copies; the runner keeps only its ends, so
+	// the pipes report end of stream once every pack process is gone.
+	stdinR.Close()
+	stdoutW.Close()
+	stderrW.Close()
+	if err != nil {
+		return Response{}, &ExecutionFailure{Code: FailureSpawn, Message: err.Error()}
+	}
+	pid := cmd.Process.Pid
+	waited := make(chan error, 1)
+	go func() { waited <- cmd.Wait() }()
+
+	stderr := &headBuffer{limit: limits.MaxStderrBytes}
+	stderrDone := make(chan struct{})
+	go func() {
+		io.Copy(stderr, stderrR)
+		close(stderrDone)
+	}()
+
+	var stopped *ExecutionFailure
+	if err := limitMemory(pid, limits.MaxMemoryBytes); err != nil {
+		stopped = &ExecutionFailure{Code: FailureSpawn, Message: "cannot limit pack memory: " + err.Error()}
+		killProcessGroup(cmd.Process)
+	}
+
+	// The request is written only after limits apply, so a pack that
+	// follows the protocol does no work outside them.
+	written := make(chan struct{})
+	send := stopped == nil
+	go func() {
+		if send {
+			frame := bytes.NewBuffer(nil)
+			writeFrame(frame, payload)
+			stdinW.Write(frame.Bytes())
+		}
+		stdinW.Close()
+		close(written)
+	}()
+	read := make(chan frameRead, 1)
+	go func() { read <- readResponse(stdoutR, limits.MaxResponseBytes) }()
+
+	timer := time.NewTimer(limits.Timeout)
+	defer timer.Stop()
+	timeout, cancelled := timer.C, ctx.Done()
+	var output *frameRead
+	var waitErr error
+	for exited := false; !exited; {
+		select {
+		case waitErr = <-waited:
+			exited = true
+		case <-timeout:
+			timeout = nil
+			if stopped == nil {
+				stopped = &ExecutionFailure{Code: FailureTimeout, Message: fmt.Sprintf("pack did not exit within %s", limits.Timeout)}
+			}
+			killProcessGroup(cmd.Process)
+		case <-cancelled:
+			cancelled = nil
+			if stopped == nil {
+				stopped = &ExecutionFailure{Code: FailureCancelled, Message: "analysis was cancelled: " + ctx.Err().Error()}
+			}
+			killProcessGroup(cmd.Process)
+		case result := <-read:
+			read, output = nil, &result
+			if result.problem != nil && result.problem.content && stopped == nil {
+				stopped = &ExecutionFailure{Code: result.problem.code, Message: result.problem.message}
+				killProcessGroup(cmd.Process)
+			}
+		}
+	}
+	// The pack is reaped; no descendant left in its group may outlive it.
+	killProcessGroup(cmd.Process)
+	deadline := time.Now().Add(outputGrace)
+	stdoutR.SetReadDeadline(deadline)
+	stderrR.SetReadDeadline(deadline)
+	if output == nil {
+		result := <-read
+		output = &result
+	}
+	<-stderrDone
+	<-written
+
+	failure := stopped
+	switch {
+	case failure != nil:
+	case output.problem != nil && output.problem.content:
+		failure = &ExecutionFailure{Code: output.problem.code, Message: output.problem.message}
+	case waitErr != nil:
+		failure = &ExecutionFailure{Code: FailureCrashed, Message: "pack exited unsuccessfully", Exit: cmd.ProcessState.String()}
+	case output.problem != nil:
+		failure = &ExecutionFailure{Code: output.problem.code, Message: output.problem.message}
+	}
+	var response Response
+	if failure == nil {
+		if err := decodeStrict(output.payload, &response); err != nil {
+			failure = &ExecutionFailure{Code: FailureMalformed, Message: "response is not a protocol " + fmt.Sprint(ProtocolVersion) + " response: " + err.Error()}
+		}
+	}
+	if failure != nil {
+		failure.Stderr = strings.ToValidUTF8(stderr.String(), "\uFFFD")
+		if failure.Exit == "" && failure.Code != FailureSpawn {
+			failure.Exit = cmd.ProcessState.String()
+		}
+		return Response{}, failure
+	}
+	return response, nil
+}
+
+// readResponse reads one bounded response frame and requires the stream to
+// end after it. Version and size problems are decided from the header,
+// before the payload is read.
+func readResponse(stdout io.Reader, maxBytes int) frameRead {
+	reader := bufio.NewReader(stdout)
+	version, length, problem := readFrameHeader(reader)
+	switch {
+	case problem != nil:
+		return frameRead{problem: problem}
+	case version != ProtocolVersion:
+		return frameRead{problem: &frameProblem{code: FailureProtocol, message: fmt.Sprintf("pack speaks protocol version %d; the runner speaks %d", version, ProtocolVersion), content: true}}
+	case length > maxBytes:
+		return frameRead{problem: &frameProblem{code: FailureOversized, message: fmt.Sprintf("response of %d bytes exceeds the %d-byte limit", length, maxBytes), content: true}}
+	}
+	payload, problem := readFramePayload(reader, length)
+	return frameRead{payload: payload, problem: problem}
+}
+
+// headBuffer keeps the first limit bytes written and counts the rest.
+type headBuffer struct {
+	limit   int
+	data    []byte
+	dropped int
+}
+
+func (b *headBuffer) Write(p []byte) (int, error) {
+	keep := min(len(p), b.limit-len(b.data))
+	b.data = append(b.data, p[:keep]...)
+	b.dropped += len(p) - keep
+	return len(p), nil
+}
+
+func (b *headBuffer) String() string {
+	if b.dropped > 0 {
+		return fmt.Sprintf("%s\n[%d more bytes of stderr dropped]", b.data, b.dropped)
+	}
+	return string(b.data)
+}

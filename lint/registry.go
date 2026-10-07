@@ -376,78 +376,47 @@ type RuleStatus struct {
 }
 
 // ReportedFinding is a finding projected with its rule identity and
-// configured severity.
+// configured severity. Suggestions are previews bound to the report's
+// semantic revision.
 type ReportedFinding struct {
-	Rule     string    `json:"rule"`
-	Severity Severity  `json:"severity"`
-	Message  string    `json:"message"`
-	Span     Span      `json:"span"`
-	Related  []Related `json:"related,omitempty"`
+	Rule        string       `json:"rule"`
+	Severity    Severity     `json:"severity"`
+	Message     string       `json:"message"`
+	Span        Span         `json:"span"`
+	Related     []Related    `json:"related,omitempty"`
+	Suggestions []Suggestion `json:"suggestions,omitempty"`
 }
 
-// Report is the in-process evaluation result of one pack. Complete is false
-// when any enabled rule was skipped or failed.
+// Report is the evaluation result of one pack. Complete is false when any
+// enabled rule was skipped or failed. Failure is set when the pack as a
+// whole failed (its process crashed, hung or answered invalidly); every
+// rule it was asked to run is then failed and none of its findings is
+// reported.
 type Report struct {
 	Analysis AnalysisIdentity  `json:"analysis"`
 	Complete bool              `json:"complete"`
+	Failure  *ExecutionFailure `json:"failure,omitempty"`
 	Rules    []RuleStatus      `json:"rules"`
 	Findings []ReportedFinding `json:"findings"`
 }
 
 // Evaluate runs a Go pack in-process over snapshot under configuration,
 // which must have been built from a registry containing the pack's
-// manifest. It is the stage-one authoring/test harness; a separate process
-// runner reuses the same admission and finding validation. Each rule reads
-// its own copy decoded from the snapshot's wire form, so a rule sees exactly
-// what a pack process would and cannot alter another rule's facts.
+// manifest. It is the authoring/test harness for Run: the same admission,
+// request, rule execution and response validation, without a process or
+// framing. Each rule reads its own copy decoded from the snapshot's wire
+// form, exactly as in a pack process.
 func Evaluate(pack *Pack, configuration *Configuration, snapshot *Snapshot) (Report, error) {
-	manifest, ok := configuration.registry.Pack(pack.Namespace)
-	if !ok {
-		return Report{}, fmt.Errorf("rule pack %s is not selected by this configuration", pack.Namespace)
-	}
-	wire, err := json.Marshal(snapshot)
+	work, err := prepare(configuration, pack.Namespace, snapshot)
 	if err != nil {
-		return Report{}, fmt.Errorf("encode fact snapshot: %w", err)
+		return Report{}, err
 	}
-	report := Report{Analysis: configuration.Analysis(snapshot), Complete: true, Rules: []RuleStatus{}, Findings: []ReportedFinding{}}
-	for _, metadata := range manifest.Rules {
-		id := pack.Namespace + "/" + metadata.Name
-		setting, _ := configuration.Setting(id)
-		status := RuleStatus{Rule: id}
-		rule := pack.Rule(metadata.Name)
-		switch refusal, reason := admit(manifest, metadata, snapshot); {
-		case setting.Severity == SeverityOff:
-			status.Status = StatusOff
-		case rule == nil:
-			status.Status, status.Reason = StatusFailed, "pack does not implement its manifest rule"
-		case refusal != "":
-			status.Status, status.Reason = refusal, reason
-		default:
-			view := &Snapshot{}
-			if err := json.Unmarshal(wire, view); err != nil {
-				return Report{}, fmt.Errorf("decode fact snapshot: %w", err)
-			}
-			findings, err := Apply(rule, view, setting.Options)
-			if err == nil && len(findings) > MaxFindingsPerRule {
-				err = fmt.Errorf("rule reported %d findings; the limit is %d", len(findings), MaxFindingsPerRule)
-			}
-			if err != nil {
-				status.Status, status.Reason = StatusFailed, err.Error()
-				break
-			}
-			status.Status, status.Findings = StatusCompleted, len(findings)
-			for _, finding := range findings {
-				report.Findings = append(report.Findings, ReportedFinding{Rule: id, Severity: setting.Severity, Message: finding.Message, Span: finding.Span, Related: finding.Related})
-			}
+	if len(work.request.Rules) > 0 {
+		if failure := work.accept(respond(pack, work.request), DefaultLimits()); failure != nil {
+			work.fail(failure)
 		}
-		if status.Status == StatusSkipped || status.Status == StatusFailed {
-			report.Complete = false
-		}
-		report.Rules = append(report.Rules, status)
 	}
-	slices.SortFunc(report.Rules, func(a, b RuleStatus) int { return strings.Compare(a.Rule, b.Rule) })
-	slices.SortStableFunc(report.Findings, compareFindings)
-	return report, nil
+	return work.finish(), nil
 }
 
 // admit returns the status refusing a rule over snapshot with its reason,
