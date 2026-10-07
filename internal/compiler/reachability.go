@@ -34,6 +34,7 @@ const (
 	RequiresDeclaration   ApplicationRequirementKind = "declaration"
 	RequiresForeign       ApplicationRequirementKind = "foreign"
 	RequiresGoImport      ApplicationRequirementKind = "go-import"
+	RequiresHostType      ApplicationRequirementKind = "host-type"
 	RequiresHelper        ApplicationRequirementKind = "helper"
 	RequiresRuntimeModule ApplicationRequirementKind = "runtime-module"
 )
@@ -520,6 +521,14 @@ func (p *applicationPlanner) typeID(id TypeID, via string) {
 		}
 	case "provider":
 		p.service(p.c.services[node.Name], via, "provider-type")
+	case "host":
+		// Generated code spells a native type through its declaring package,
+		// which may differ from every imported call's package.
+		if p.require(RequiresHostType, node.Declaration, via, "type") {
+			for _, path := range p.c.hostPackages(id) {
+				p.require(RequiresGoImport, path, node.Declaration, "host-type")
+			}
+		}
 	}
 	for _, argument := range node.Args {
 		p.typeID(argument, via)
@@ -648,4 +657,13 @@ func (p *applicationPlanner) foreign(e *Expr, owner string) {
 	p.plan.goImports[imported.Alias] = true
 	p.helper("foreign", owner)
 	p.service(p.c.services["Foreign"], owner, "foreign-call")
+	// Native parameter types are not otherwise reached when an argument is a
+	// checked integer literal of a native-width scalar.
+	if p.c.host != nil {
+		host := p.c.host.bindings[binding.Symbol]
+		for _, param := range host.params {
+			p.typeID(param, identity)
+		}
+		p.typeID(host.result, identity)
+	}
 }
