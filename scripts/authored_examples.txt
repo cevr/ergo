@@ -24,3 +24,5 @@ internal/compiler/bundled/data/option.ef
 internal/compiler/bundled/data/result.ef
 examples/generic-users.ef
 examples/generic-settings.ef
+examples/lintpack/testdata/provider_boundary.ef
+examples/lintpack/testdata/forbidden_failure.ef

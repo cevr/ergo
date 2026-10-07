@@ -359,10 +359,10 @@ type errorString string
 
 func (e errorString) Error() string { return string(e) }
 
-// The SDK is consumed by independent rule authors: it must depend on the
-// public fact schema, never on compiler internals.
+// The SDK and example pack are consumed by independent rule authors: they
+// must depend on the public fact schema, never on compiler internals.
 func TestSDKDoesNotImportCompilerInternals(t *testing.T) {
-	for _, pattern := range []string{"*.go"} {
+	for _, pattern := range []string{"*.go", "../examples/lintpack/*.go"} {
 		files, err := filepath.Glob(pattern)
 		if err != nil || len(files) == 0 {
 			t.Fatalf("%s: %v", pattern, err)
