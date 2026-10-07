@@ -82,7 +82,8 @@ type Config struct {
 }
 
 // RuleConfig selects a severity and options. In JSON, a bare severity
-// string is shorthand for {"severity": ...}.
+// string is shorthand for {"severity": ...}. An omitted severity selects the
+// rule's default; an explicit null or empty severity is refused.
 type RuleConfig struct {
 	Severity Severity        `json:"severity,omitempty"`
 	Options  json.RawMessage `json:"options,omitempty"`
@@ -94,15 +95,30 @@ func (c *RuleConfig) UnmarshalJSON(data []byte) error {
 	}
 	var severity string
 	if err := json.Unmarshal(data, &severity); err == nil {
-		*c = RuleConfig{Severity: Severity(severity)}
-		return nil
+		return c.setSeverity(severity)
 	}
-	type plain RuleConfig
-	var value plain
+	var value struct {
+		Severity json.RawMessage `json:"severity"`
+		Options  json.RawMessage `json:"options"`
+	}
 	if err := decodeStrict(data, &value); err != nil {
 		return err
 	}
-	*c = RuleConfig(value)
+	*c = RuleConfig{Options: value.Options}
+	if value.Severity == nil {
+		return nil
+	}
+	if isNull(value.Severity) || json.Unmarshal(value.Severity, &severity) != nil {
+		return fmt.Errorf("a rule severity must be a string")
+	}
+	return c.setSeverity(severity)
+}
+
+func (c *RuleConfig) setSeverity(severity string) error {
+	if severity == "" {
+		return fmt.Errorf("a rule severity must not be empty; omit it to select the default")
+	}
+	c.Severity = Severity(severity)
 	return nil
 }
 
