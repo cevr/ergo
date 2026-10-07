@@ -142,3 +142,75 @@ effect fn main() -> void raises { IoError, Timeout, Busy } {
         run task.catch<IoError>("closed")`)},
 	})
 }
+
+const scopeEscape = "value owned by closing scope cannot escape"
+
+// An opaque producer (a callable parameter, or a local callable value) may
+// acquire a handle while it runs and return a recipe holding it. Its produced
+// recipe is held by the owner that runs the invocation: usable there, refused
+// at that owner's scope edge, and refused when run after a timeout owner
+// closed. Recovery handlers and direct callable calls share this summary.
+func TestHeldCapturesOfOpaqueProducersBelongToTheRunner(t *testing.T) {
+	fixture := heldCaptureFixture(t)
+	prefix := `error Missing
+record Reader { task: Effect<string, { IoError }> }
+effect fn readFile(file: File) -> string raises { IoError } {
+    run Files.readText(file).provide<Files>(LiveFiles)
+}
+effect fn job() -> Effect<string, { IoError }> raises { Missing } { fail Missing }
+effect fn acquire(failure: Missing) -> Effect<string, { IoError }> raises { IoError } {
+    let file = run Files.openRead(` + fixture + `).provide<Files>(LiveFiles)
+    readFile(file)
+}
+effect fn acquireNoPayload() -> Effect<string, { IoError }> raises { IoError } {
+    let file = run Files.openRead(` + fixture + `).provide<Files>(LiveFiles)
+    readFile(file)
+}
+`
+	recoverHandler := "handler: effect fn(Missing) -> Effect<string, { IoError }> raises { IoError }"
+	callHandler := "handler: effect fn() -> Effect<string, { IoError }> raises { IoError }"
+	escape := func(parameter, produce, argument string) string {
+		return prefix + `effect fn escape(` + parameter + `) -> Reader raises { IoError } {
+    scope {
+` + produce + `
+        Reader { task: task }
+    }
+}
+effect fn main() -> void raises { IoError } {
+    let reader = run escape(` + argument + `)
+    run Console.log(run reader.task.catch<IoError>("closed")).provide<Console>(Stdout)
+}
+`
+	}
+	consume := func(parameter, produce, argument string) string {
+		return prefix + `effect fn consume(` + parameter + `) -> string raises { IoError } {
+    scope {
+` + produce + `
+        run task
+    }
+}
+effect fn main() -> void raises { IoError } {
+    run Console.log(run consume(` + argument + `)).provide<Console>(Stdout)
+}
+`
+	}
+	const recovered = "        let task = run job().recover<Missing>(handler)"
+	const called = "        let task = run handler()"
+	const aliased = "        let local = acquireNoPayload\n        let task = run local()"
+	requireHeldCaptureCases(t, []heldCaptureCase{
+		{name: "recover/parameter-handler", refusal: scopeEscape, source: escape(recoverHandler, recovered, "acquire")},
+		{name: "call/parameter", refusal: scopeEscape, source: escape(callHandler, called, "acquireNoPayload")},
+		{name: "call/local-value", refusal: scopeEscape, source: escape("", aliased, "")},
+		{name: "call/parameter-timeout", refusal: closedExecution, source: prefix + `effect fn late(` + callHandler + `) -> string raises { IoError, Timeout } uses { Scheduler } {
+    scope {
+        let task = run handler().timeout(5000)
+        run task.catch<IoError>("closed")
+    }
+}
+effect fn main() -> void { void }
+`},
+		{name: "control/recover-in-scope", expected: "scoped file read complete\n\n", source: consume(recoverHandler, recovered, "acquire")},
+		{name: "control/call-in-scope", expected: "scoped file read complete\n\n", source: consume(callHandler, called, "acquireNoPayload")},
+		{name: "control/local-value-in-scope", expected: "scoped file read complete\n\n", source: consume("", aliased, "")},
+	})
+}

@@ -52,7 +52,7 @@ func (c *checker) recoverFailure(e *Expr, env map[string]checkedExpression, inEf
 	// dropping either branch would turn an acquisition into a false borrowed
 	// proof.
 	argument := c.checkedDataID(payload, c.failurePayloadOwnership(payload), nil)
-	handled := c.handlerResult(handler.callableEvidence, argument, node.Result, t.resultID(), e.Span)
+	handled := c.handlerResult(handler.callableEvidence, argument, node.Result, t.resultID(), node.Mode == "effect", e.Span)
 	t.setOwnership(mergeFacts(t.ownershipFacts(), handled.ownership))
 	t.setCaptures(mergeFacts(mergeFacts(t.captureFacts(), handler.captureFacts()), handled.captures))
 	if handled.succeeds {
@@ -106,16 +106,17 @@ type handledResult struct {
 // handlerResult summarizes one invocation of a recovery handler. Field
 // evidence exists only when every possibly succeeding callee is a named,
 // non-generic function with summarized return fields; otherwise the fields
-// are nil, which the join treats as any value of the layout.
-func (c *checker) handlerResult(evidence callableEvidence, argument checkedExpression, result, layout TypeID, span Span) handledResult {
+// are nil, which the join treats as any value of the layout. A returned
+// recipe's held captures come from the shared produced-recipe summary, like
+// a direct callable call.
+func (c *checker) handlerResult(evidence callableEvidence, argument checkedExpression, result, layout TypeID, effect bool, span Span) handledResult {
 	arguments := []checkedExpression{argument}
 	out := handledResult{ownership: c.callbackResultOwnership(evidence, arguments, result, 0), succeeds: true}
 	recipe := c.recipeType(result)
+	if recipe {
+		out.captures = c.producedRecipeCaptures(evidence, arguments, effect)
+	}
 	if evidence.unresolved || evidence.count == 0 || evidence.parameter != nil {
-		if recipe {
-			// An opaque handler's recipe can hold anything it was given.
-			out.captures = collapseRecipeFacts(argument.ownershipFacts())
-		}
 		return out
 	}
 	succeeding := 0
@@ -125,18 +126,12 @@ func (c *checker) handlerResult(evidence callableEvidence, argument checkedExpre
 		}
 		if len(f.TypeParameters) > 0 || len(f.RowParameters) > 0 {
 			out.fields = nil
-			if recipe {
-				out.captures = mergeFacts(out.captures, collapseRecipeFacts(argument.ownershipFacts()))
-			}
 			return out
 		}
-		// The produced value's own captures: a returned recipe holds them,
-		// any other value carries them as its ownership.
-		produced := c.instantiateCallbackFacts(f.Captures, f, arguments, 0)
-		if recipe {
-			out.captures = mergeFacts(out.captures, produced)
-		} else if !f.Effect {
-			out.ownership = mergeFacts(out.ownership, produced)
+		// A value other than a recipe carries a pure handler's produced
+		// captures as its ownership.
+		if !recipe && !f.Effect {
+			out.ownership = mergeFacts(out.ownership, c.instantiateCallbackFacts(f.Captures, f, arguments, 0))
 		}
 		occurrence := c.instantiateFieldOccurrences(f.returnFields, f, arguments, nil, nil, 0)
 		for name, value := range occurrence {

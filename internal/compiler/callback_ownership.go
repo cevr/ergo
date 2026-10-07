@@ -173,6 +173,48 @@ func (c *checker) callbackResultOwnership(callee callableEvidence, arguments []c
 	return facts
 }
 
+// producedRecipeCaptures is the held-capture evidence of a recipe returned by
+// one invocation of callable evidence: the handles the produced recipe holds.
+// A named, non-generic callee has a summary. Any other callee (a parameter,
+// joined or unresolved evidence, a generic declaration) is an opaque producer.
+func (c *checker) producedRecipeCaptures(evidence callableEvidence, arguments []checkedExpression, effect bool) []OwnershipFact {
+	if evidence.unresolved || evidence.count == 0 || evidence.parameter != nil {
+		return opaqueProducedCaptures(arguments, effect)
+	}
+	var captures []OwnershipFact
+	for _, f := range evidence.callees[:evidence.count] {
+		if f.returnsNever {
+			continue
+		}
+		if len(f.TypeParameters) > 0 || len(f.RowParameters) > 0 {
+			captures = mergeFacts(captures, opaqueProducedCaptures(arguments, f.Effect))
+			continue
+		}
+		captures = mergeFacts(captures, c.instantiateCallbackFacts(f.Captures, f, arguments, 0))
+	}
+	return captures
+}
+
+// opaqueProducedCaptures conservatively summarizes a recipe returned by a
+// producer whose body is not summarized. It may hold anything it was given.
+// An effect producer may also hold what it acquired while running; that
+// belongs to whichever owner runs the invocation, so it is owned by the
+// executing owner like any deferred acquisition. Owned-by-runner bounds every
+// other possibility: anything else it can reference is visible at the call
+// and therefore owned by an enclosing, longer-lived owner.
+func opaqueProducedCaptures(arguments []checkedExpression, effect bool) []OwnershipFact {
+	var facts []OwnershipFact
+	for _, argument := range arguments {
+		facts = append(facts, collapseRecipeFacts(heldFacts(argument))...)
+	}
+	if effect {
+		facts = append(facts, OwnershipFact{Status: "owned", Region: "deferred", Origin: opaqueProducerOrigin, ownerKind: ownershipOwnerDeferred})
+	}
+	return normalizeFacts(facts)
+}
+
+const opaqueProducerOrigin = "opaque-producer"
+
 func (c *checker) instantiateCallbackFacts(facts []OwnershipFact, f *Function, arguments []checkedExpression, depth int) []OwnershipFact {
 	var out []OwnershipFact
 	for _, fact := range facts {

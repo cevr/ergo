@@ -442,12 +442,12 @@ func (c *checker) callableCall(e *Expr, env map[string]checkedExpression, inEffe
 		for i, argument := range arguments {
 			captures = append(captures, prependFacts("capture:arg"+strconv.Itoa(i), heldFacts(argument))...)
 		}
-	} else if c.recipeType(node.Result) {
-		// Named callables have no environment, so a returned recipe can hold
-		// only handles supplied by these arguments.
-		for _, argument := range arguments {
-			captures = append(captures, collapseRecipeFacts(heldFacts(argument))...)
-		}
+	}
+	if c.recipeType(node.Result) {
+		// A returned recipe holds what the invocation gave it, as recovery
+		// handlers do. Named callables have no environment, so a pure one can
+		// hold only these arguments; an effect one may also hold acquisitions.
+		captures = append(captures, c.producedRecipeCaptures(callee.callableEvidence, arguments, node.Mode == "effect")...)
 	}
 	var value CheckedValue
 	if node.Mode == "effect" {
