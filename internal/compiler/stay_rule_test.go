@@ -7,9 +7,10 @@ import (
 	"testing"
 )
 
-// SPIKE: machine construct admission probe (a), the Stay same-tag rule. Each program is real .ef source;
+// SPIKE: machine construct admission probes (a) and (b). Each program is real .ef source;
 // the expectation is the exact multiset of diagnostic codes it produces.
 func TestMachineAdmissionProbes(t *testing.T) {
+	t.Setenv("EFFRA_SPIKE_USER_GENERICS", "1")
 	expected := map[string][]string{
 		// (a) Stay same-tag rule keyed on the bundled effra/machines Step.
 		"a01-reject-idle-stay-active.ef":    {"EF138"},
@@ -30,6 +31,18 @@ func TestMachineAdmissionProbes(t *testing.T) {
 		// Convention limit: the helper's only S parameter is not the current state.
 		"a16-convention-false-positive.ef": {"EF138"},
 		"a17-reject-let-bound-stay.ef":     {"EF138"},
+		// (b) Actor handles typed from the plan's step function type alone.
+		"b01-accept-both-plans.ef":                   nil,
+		"b02-reject-other-plan-event.ef":             {"EF106"},
+		"b03-reject-missing-terminal-row.ef":         {"EF107"},
+		"b04-reject-other-plan-handle.ef":            {"EF106"},
+		"b05-reject-wrong-output.ef":                 {"EF106"},
+		"b06-reject-drifted-annotation.ef":           {"EF106"},
+		"b07-wider-annotation.ef":                    {"EF106"},
+		"b08-reject-outcome-forging.ef":              {"EF106"},
+		"b09-accept-same-protocol-other-plan.ef":     nil,
+		"b10-reject-spawn-without-service.ef":        {"EF108"},
+		"b11-reject-send-row-has-no-step-failure.ef": {"EF107"},
 	}
 	files, err := filepath.Glob(filepath.Join("testdata", "machine-probes", "*.ef"))
 	if err != nil || len(files) != len(expected) {

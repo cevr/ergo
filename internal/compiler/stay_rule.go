@@ -17,6 +17,7 @@ package compiler
 
 import (
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 )
@@ -360,3 +361,8 @@ func (s *stayChecker) followStepHelper(scope *stayScope, call *Expr, narrowed st
 		report(message+" (through helper "+callee.Name+")", call.Span)
 	})
 }
+
+// spikeUserGenericSignatures (SPIKE probe b only) admits user generic function
+// signatures so the plan -> handle typing relation can be checked in source.
+// The production home is a compiler-distributed effra/actors declaration.
+func spikeUserGenericSignatures() bool { return os.Getenv("EFFRA_SPIKE_USER_GENERICS") == "1" }

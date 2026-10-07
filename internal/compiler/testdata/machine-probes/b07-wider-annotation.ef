@@ -1,0 +1,68 @@
+import Machines "effra/machines"
+
+// Library stand-in for a compiler-distributed effra/actors module.
+error MailboxFull
+error MessageTooLarge
+error Stopped
+error Rejected
+
+record MachineActor<E: type, O: type, Ack: type, Send: callable effect fn(E) -> Ack, Call: callable effect fn(E) -> Ack, Observe: callable effect fn() -> O> {
+    send: Send,
+    call: Call,
+    result: Observe,
+}
+
+// The plan -> handle typing relation: E, O and the terminal row F come only
+// from the step function's type. The body stands in for the runtime intrinsic.
+effect fn spawnMachine<S: type, E: type, O: type, F: raises, R: uses>(step: effect fn(S, E) -> Machines.Step<S, O> raises { F } uses { R }) -> MachineActor<E, O, void, effect fn(E) -> void raises { MailboxFull, MessageTooLarge, Stopped }, effect fn(E) -> void raises { F, MailboxFull, MessageTooLarge, Stopped, Rejected }, effect fn() -> O raises { F, MessageTooLarge, Stopped }> raises { Stopped } uses { R } {
+    fail Stopped
+}
+
+// Plan 1: session. Event SessionEvent, Output void, terminal row {AccessUnavailable}.
+error AccessUnavailable
+service Access {
+    effect fn mayOpen(key: string) -> bool raises { AccessUnavailable }
+}
+enum SessionState { Idle  Active { key: string } }
+enum SessionEvent { Open { key: string }  Close }
+enum SessionOutcome { Expired }
+effect fn sessionStep(state: SessionState, event: SessionEvent) -> Machines.Step<SessionState, void> raises { AccessUnavailable } uses { Access } {
+    match state, event {
+        SessionState.Idle, SessionEvent.Open { key } => if run Access.mayOpen(key) { Machines.Step<SessionState, void>.Go { next: SessionState.Active { key: key } } } else { Machines.Step<SessionState, void>.Reject {} }
+        SessionState.Active, SessionEvent.Open => Machines.Step<SessionState, void>.Ignore {}
+        SessionState.Idle | SessionState.Active, SessionEvent.Close => Machines.Step<SessionState, void>.Done { output: void }
+    }
+}
+
+// Plan 2: lease. Event LeaseEvent, Output LeaseReceipt, terminal row {LeaseLost}.
+error LeaseLost
+record LeaseReceipt { holder: string }
+enum LeaseState { Free  Held { holder: string } }
+enum LeaseEvent { Acquire { holder: string }  Release }
+effect fn leaseStep(state: LeaseState, event: LeaseEvent) -> Machines.Step<LeaseState, LeaseReceipt> raises { LeaseLost } {
+    match state, event {
+        LeaseState.Free, LeaseEvent.Acquire { holder } => Machines.Step<LeaseState, LeaseReceipt>.Go { next: LeaseState.Held { holder: holder } }
+        LeaseState.Held { holder }, LeaseEvent.Release => Machines.Step<LeaseState, LeaseReceipt>.Done { output: LeaseReceipt { holder: holder } }
+        LeaseState.Free, LeaseEvent.Release => fail LeaseLost
+        LeaseState.Held, LeaseEvent.Acquire => Machines.Step<LeaseState, LeaseReceipt>.Reject {}
+    }
+}
+
+effect fn useSession(session: MachineActor<SessionEvent, void, void, effect fn(SessionEvent) -> void raises { MailboxFull, MessageTooLarge, Stopped }, effect fn(SessionEvent) -> void raises { AccessUnavailable, LeaseLost, MailboxFull, MessageTooLarge, Stopped, Rejected }, effect fn() -> void raises { AccessUnavailable, LeaseLost, MessageTooLarge, Stopped }>) -> void raises { AccessUnavailable, LeaseLost, MailboxFull, MessageTooLarge, Stopped, Rejected } {
+    run session.send(SessionEvent.Open { key: "a" })
+    run session.call(SessionEvent.Close {})
+    run session.result()
+}
+effect fn useLease(lease: MachineActor<LeaseEvent, LeaseReceipt, void, effect fn(LeaseEvent) -> void raises { MailboxFull, MessageTooLarge, Stopped }, effect fn(LeaseEvent) -> void raises { LeaseLost, MailboxFull, MessageTooLarge, Stopped, Rejected }, effect fn() -> LeaseReceipt raises { LeaseLost, MessageTooLarge, Stopped }>) -> LeaseReceipt raises { LeaseLost, MailboxFull, MessageTooLarge, Stopped, Rejected } {
+    run lease.send(LeaseEvent.Acquire { holder: "ada" })
+    run lease.call(LeaseEvent.Release {})
+    run lease.result()
+}
+
+effect fn main() -> void raises { AccessUnavailable, LeaseLost, MailboxFull, MessageTooLarge, Stopped, Rejected } uses { Access } {
+    let session = run spawnMachine(sessionStep)
+    let lease = run spawnMachine(leaseStep)
+    run useSession(session)
+    let receipt = run useLease(lease)
+    void
+}

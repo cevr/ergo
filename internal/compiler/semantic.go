@@ -2753,7 +2753,7 @@ func (c *checker) signature(f *Function) {
 	previousTypes, previousModule := c.typeContext, c.functionModule
 	c.typeContext, c.functionModule = c.templateContext(f.TypeParameters, f.Identity), f.Module
 	defer func() { c.typeContext, c.functionModule = previousTypes, previousModule }()
-	if len(f.TypeParameters) > 0 && (f.Module == "" || f.Module == currentModuleIdentity) {
+	if len(f.TypeParameters) > 0 && (f.Module == "" || f.Module == currentModuleIdentity) && !spikeUserGenericSignatures() {
 		c.diagnostic("EF127", "user generic functions are unavailable; use an explicit compiler-distributed declaration", f.Span)
 	}
 	previous := c.rowContext
