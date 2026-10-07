@@ -6,6 +6,14 @@ The native prototype uses `runtime/effra`, a Go-standard-library runtime with ty
 
 `scope { ... }` executes a block inside a new owning scope and preserves its result after cleanup. A scope goes Open → Closing → Closed: stop admissions, request child cancellation, complete adapter abort hooks and admitted acquisitions, wait for owned child cleanup, then release resources in reverse acquisition order. A successful acquisition that finishes during closure is released once before closure completes.
 
+`scope { body }` executes its body under a fresh owning scope. Its non-recipe result becomes visible to the caller only after owned child shutdown and resource cleanup complete. Failures, defects, interruption and accompanying cleanup causes retain the ordinary scope contract.
+
+A final expression whose value is a recipe is not implicitly executed and is not admitted as a top-level scope result. It reports EF105 with a scope-specific explanation and a suggested `run` edit. Binding an unused recipe does not execute it.
+
+`run expression` executes exactly one recipe layer under the current scope, contributes that execution’s failure and service rows, and yields its success value. If that success value is another recipe, it remains a recipe; executing it requires another explicit `run`. The scope-tail rule still applies.
+
+No returned value or transitive capture may retain a managed resource owned by the closing scope. Proven outer-owner borrows remain valid; unresolved managed ownership is handled conservatively. Safe inert recipes carried in checked data are not implicitly executed or blanket-rejected. Recipe-result function slots and branch value selection retain their existing rules.
+
 `fork recipe()` admits a child before starting its goroutine. Its service context is inherited lexically. `run child.join()` awaits its result, `run child.cancel()` requests cancellation, and `run child.interrupt()` requests cancellation and awaits completed cleanup. Normal interruption is acknowledged by interrupt; real child failures/cleanup defects are preserved. Unobserved child failures propagate at owner closure. The checker conservatively includes child failure rows at fork; joining does not erase them.
 
 `.timeout(ms)` is lazy, adds `Timeout` and `Scheduler`, and runs inside an owned deadline scope. It waits for the operation's shutdown and cleanup, so elapsed time can exceed the deadline. In live Go execution it uses the process timer driver; in tests, the explicit scheduler driver controls both `Clock.sleep` and timeout deadlines. A provider that implements only `Clock.sleep` cannot control a timeout. Durations must be 0–2,147,483,647 milliseconds; invalid runtime durations are defects.

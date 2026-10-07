@@ -381,16 +381,18 @@ type checker struct {
 	reasons                 []Contribution
 	region                  string
 	suppressDiagnostics     bool
-	publicationBytes        int
-	rowContext              map[string]RowParameter
-	rowDefinitions          map[string]RowParameter
-	callbackRelations       map[string]*callbackResultRelation
-	functionModule          string
-	admittedSummaries       map[string]interfaceSummary
-	templates               map[string]*Record
-	typeContext             map[string]TemplateParameter
-	variableOwners          map[string]TemplateParameter
-	lexicalOwner            *Function
+	// source is the checked text, used to place suggested edits.
+	source            string
+	publicationBytes  int
+	rowContext        map[string]RowParameter
+	rowDefinitions    map[string]RowParameter
+	callbackRelations map[string]*callbackResultRelation
+	functionModule    string
+	admittedSummaries map[string]interfaceSummary
+	templates         map[string]*Record
+	typeContext       map[string]TemplateParameter
+	variableOwners    map[string]TemplateParameter
+	lexicalOwner      *Function
 }
 
 const maxTypeProjectionNodes = 4096
@@ -2163,6 +2165,7 @@ func CompileAt(source, target, dir string) *Result {
 	r.loadImports(dir)
 	r.loadBundledImports(source)
 	c := newChecker(program, r)
+	c.source = source
 	checkStart := time.Now()
 	c.check()
 	c.publishTypeNodes()
@@ -2216,6 +2219,36 @@ func (c *checker) diagnostic(code, message string, span Span) {
 		return
 	}
 	c.result.Diagnostics = append(c.result.Diagnostics, Diagnostic{Code: code, Message: message, Span: span})
+}
+
+// scopeResultRecipe reports a recipe in the final position of a scope. The
+// scope does not run it; the suggestion wraps the complete expression in one
+// explicit run, which the edited program must still pass on recheck.
+func (c *checker) scopeResultRecipe(e *Expr) {
+	span := e.Extent
+	if span.Length == 0 {
+		span = e.Span
+	}
+	diagnostic := Diagnostic{Code: "EF105", Message: "scope result is an unexecuted recipe; use run here to execute it before the scope closes", Span: span}
+	if end, ok := c.sourceSpan(span.Offset + span.Length); ok && span.Length > 0 {
+		diagnostic.Suggestions = []Suggestion{{Message: "Execute this recipe inside the scope", Edits: []SourceEdit{
+			{Span: Span{Offset: span.Offset, Line: span.Line, Column: span.Column}, NewText: "run ("},
+			{Span: end, NewText: ")"},
+		}}}
+	}
+	if !c.suppressDiagnostics {
+		c.result.Diagnostics = append(c.result.Diagnostics, diagnostic)
+	}
+}
+
+// sourceSpan is the empty span at a byte offset of the checked source, with
+// the lexer's 1-based line and byte column.
+func (c *checker) sourceSpan(offset int) (Span, bool) {
+	if offset < 0 || offset > len(c.source) {
+		return Span{}, false
+	}
+	prefix := c.source[:offset]
+	return Span{Offset: offset, Line: 1 + strings.Count(prefix, "\n"), Column: offset - strings.LastIndex(prefix, "\n")}, true
 }
 
 // registerService finalizes every service operation as a checked callable.
@@ -3836,7 +3869,8 @@ func (c *checker) functionWithLocals(f *Function, record bool, locals []Param, a
 			c.publishRecontractedExpression(returnedExpr, actual)
 		}
 	}
-	if !c.isKind(actual, "never") && (!compatible || (actual.isEffect() && !c.recipeType(f.returnID))) {
+	// An invalid body result was already diagnosed where it arose.
+	if !c.isKind(actual, "never") && !c.isKind(actual, "invalid") && (!compatible || (actual.isEffect() && !c.recipeType(f.returnID))) {
 		c.diagnostic("EF106", fmt.Sprintf("body returns %s; expected %s", c.displayChecked(actual), f.Return), f.Span)
 	}
 	if missing := c.rowDifference(c.rowLabels(actual.evaluation.failureRowID()), c.rowLabels(f.failureID)); len(missing) > 0 {
@@ -4021,8 +4055,23 @@ func (c *checker) addDeferredEvaluation(e ExpressionEvaluation, t checkedExpress
 	return c.unionEvaluationFacts(e, c.evaluation(t.failureRow(), t.serviceRow()))
 }
 
+// blockResult says what consumes a block's final expression, which decides
+// how a recipe there is diagnosed. It never executes the recipe.
+type blockResult int
+
+const (
+	// blockStatement discards the final value; a recipe there is unused.
+	blockStatement blockResult = iota
+	// blockSelected makes the final value the block's value: a branch arm or
+	// a declared recipe-result slot selects the recipe without running it.
+	blockSelected
+	// blockScope publishes the final value from a closing scope, which
+	// admits no unexecuted recipe.
+	blockScope
+)
+
 func (c *checker) block(b *Block, env map[string]checkedExpression, effect bool) checkedExpression {
-	return c.blockValue(b, env, effect, false)
+	return c.blockValue(b, env, effect, blockStatement)
 }
 
 // branchBlock checks an if or match arm. Its final expression is the value of
@@ -4030,17 +4079,20 @@ func (c *checker) block(b *Block, env map[string]checkedExpression, effect bool)
 // discarded; the statement or slot that consumes the branch decides whether
 // that value is used.
 func (c *checker) branchBlock(b *Block, env map[string]checkedExpression, effect bool) checkedExpression {
-	return c.blockValue(b, env, effect, true)
+	return c.blockValue(b, env, effect, blockSelected)
 }
 
 // blockReturning checks a block whose final expression initializes result.
 // A recipe in that position is a returned value, not a discarded lazy
 // effect, only when the declared slot is itself a recipe contract.
 func (c *checker) blockReturning(b *Block, env map[string]checkedExpression, effect bool, result TypeID) checkedExpression {
-	return c.blockValue(b, env, effect, c.recipeType(result))
+	if c.recipeType(result) {
+		return c.blockValue(b, env, effect, blockSelected)
+	}
+	return c.blockValue(b, env, effect, blockStatement)
 }
 
-func (c *checker) blockValue(b *Block, env map[string]checkedExpression, effect bool, recipeValue bool) checkedExpression {
+func (c *checker) blockValue(b *Block, env map[string]checkedExpression, effect bool, result blockResult) checkedExpression {
 	out := c.checkedData(voidTypeName)
 	env = clone(env)
 	terminated := false
@@ -4108,8 +4160,12 @@ func (c *checker) blockValue(b *Block, env map[string]checkedExpression, effect 
 			out = c.checkedData(voidTypeName)
 			out.evaluation = previousEvaluation
 		} else {
-			returned := index == len(b.Statements)-1 && recipeValue
-			if t.isEffect() && !returned {
+			last := index == len(b.Statements)-1
+			switch {
+			case !t.isEffect() || last && result == blockSelected:
+			case last && result == blockScope:
+				c.scopeResultRecipe(s.Value)
+			default:
 				c.diagnostic("EF105", "unused lazy effect; execute with run or bind it with let", s.Span)
 			}
 			previousEvaluation := out.evaluation
@@ -4459,9 +4515,17 @@ func (c *checker) expr(e *Expr, env map[string]checkedExpression, inEffect bool)
 			c.diagnostic("EF105", "scope requires an effect function", e.Span)
 		}
 		scopeRegion := fmt.Sprintf("scope:%d", e.Span.Offset)
-		t = c.withRegion(scopeRegion, func() checkedExpression { return c.block(e.Then, env, inEffect) })
+		t = c.withRegion(scopeRegion, func() checkedExpression { return c.blockValue(e.Then, env, inEffect, blockScope) })
 		if hasPotentialOwner(t.ownershipFacts()) || hasPotentialOwner(t.captureFacts()) || hasOwnedFact(t.ownershipFacts(), scopeRegion) || hasOwnedFact(t.captureFacts(), scopeRegion) {
 			c.diagnostic("EF123", "value owned by closing scope cannot escape", e.Span)
+		}
+		if t.isEffect() {
+			// The unexecuted tail was reported at its own span. The scope has
+			// no admitted result, so consumers must not report it again as a
+			// discarded effect or a mismatched type.
+			rejected := c.checkedData("invalid")
+			rejected.evaluation, rejected.executed = t.evaluation, t.executed
+			t = rejected
 		}
 	case "fork":
 		inner := c.expr(e.Left, env, inEffect)

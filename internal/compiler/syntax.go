@@ -18,10 +18,27 @@ type Span struct {
 	Column int `json:"column"`
 }
 type Diagnostic struct {
-	Code    string            `json:"code"`
-	Message string            `json:"message"`
-	Span    Span              `json:"span"`
-	Related []RelatedLocation `json:"related,omitempty"`
+	Code        string            `json:"code"`
+	Message     string            `json:"message"`
+	Span        Span              `json:"span"`
+	Related     []RelatedLocation `json:"related,omitempty"`
+	Suggestions []Suggestion      `json:"suggestions,omitempty"`
+}
+
+// Suggestion is a labelled source repair proposed with a diagnostic. It is
+// a preview bound to the checked source revision: nothing applies it, and
+// the edited program must be checked again. The wire shape is shared with
+// lint findings so compiler and lint repairs can use one transport.
+type Suggestion struct {
+	Message string       `json:"message"`
+	Edits   []SourceEdit `json:"edits"`
+}
+
+// SourceEdit replaces the source bytes at Span with NewText; a zero-length
+// span inserts. Edits of one suggestion neither overlap nor share a start.
+type SourceEdit struct {
+	Span    Span   `json:"span"`
+	NewText string `json:"newText"`
 }
 type RelatedLocation struct {
 	Message string `json:"message"`
