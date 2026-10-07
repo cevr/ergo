@@ -348,6 +348,7 @@ func TestGraphViewRefusalsAgreeAcrossCLIAndMCP(t *testing.T) {
 		{compiler.GraphRefusalDepthLimit, 2, "layers.ef", []string{"--focus", "function:main", "--depth", "99999999999999999999"}, map[string]any{"focus": "function:main", "depth": json.Number("99999999999999999999")}},
 		{compiler.GraphRefusalInvocation, 2, "layers.ef", []string{"--focus", "function:main", "--depth", "two"}, map[string]any{"focus": "function:main", "depth": "two"}},
 		{compiler.GraphRefusalInvocation, 2, "layers.ef", []string{"--focus", "function:main", "--depth", "2.5"}, map[string]any{"focus": "function:main", "depth": 2.5}},
+		{compiler.GraphRefusalInvocation, 2, "layers.ef", []string{"--focus", "function:main", "--depth", "1e400"}, map[string]any{"focus": "function:main", "depth": json.Number("1e400")}},
 		{compiler.GraphRefusalFocus, 1, "layers.ef", []string{"--focus", "function:absent"}, map[string]any{"focus": "function:absent"}},
 		{compiler.GraphRefusalIncompatible, 2, "layers.ef", []string{"--kind", "layers", "--collapse", "x"}, map[string]any{"kind": "layers", "collapse": []any{"x"}}},
 		{compiler.GraphRefusalCollapse, 1, "layers.ef", []string{"--collapse", "function:absent"}, map[string]any{"collapse": []any{"function:absent"}}},
@@ -377,7 +378,10 @@ func TestGraphViewRefusalsAgreeAcrossCLIAndMCP(t *testing.T) {
 		if code != refusal.exit || len(stdout) != 0 || !strings.HasPrefix(message, refusal.code+": ") {
 			t.Fatalf("CLI %v: exit=%d stdout=%q stderr=%q, want %s exit %d", refusal.flags, code, stdout, stderr, refusal.code, refusal.exit)
 		}
-		result := responses[index]["result"].(map[string]any)
+		result, _ := responses[index]["result"].(map[string]any)
+		if result == nil {
+			t.Fatalf("MCP %v: no tool result: %v", refusal.args, responses[index])
+		}
 		text := result["content"].([]any)[0].(map[string]any)["text"]
 		if result["isError"] != true || text != message || result["structuredContent"] != nil {
 			t.Fatalf("MCP %v: %v, want %q", refusal.args, result, message)

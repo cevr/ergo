@@ -435,6 +435,7 @@ func TestGraphRequestRefusals(t *testing.T) {
 		{map[string]any{"focus": "x", "depth": math.NaN()}, GraphRefusalInvocation},
 		{map[string]any{"focus": "x", "depth": -1e300}, GraphRefusalInvocation},
 		{map[string]any{"focus": "x", "depth": json.Number("2.5")}, GraphRefusalInvocation},
+		{map[string]any{"focus": "x", "depth": json.Number("1e400")}, GraphRefusalInvocation},
 		{map[string]any{"focus": ""}, GraphRefusalInvocation},
 		{map[string]any{"edgeKinds": []any{"retains"}}, GraphRefusalEdgeKind},
 		{map[string]any{"edgeKinds": []any{}}, GraphRefusalInvocation},
@@ -447,6 +448,32 @@ func TestGraphRequestRefusals(t *testing.T) {
 			_, err := ParseGraphRequest(test.fields)
 			requireGraphRefusal(t, err, test.code)
 		})
+	}
+	// A refused depth is printed as the integer it decoded to, never in
+	// exponent form, whichever transport carried it.
+	for _, depth := range []any{3000000000, float64(3000000000), json.Number("3000000000"), json.Number("3e9")} {
+		_, err := ParseGraphRequest(map[string]any{"focus": "x", "depth": depth})
+		requireGraphRefusal(t, err, GraphRefusalDepthLimit)
+		if want := "EFGRAPH_DEPTH_LIMIT: depth 3000000000 exceeds the 64-hop limit"; err.Error() != want {
+			t.Fatalf("depth %#v refusal is %q, want %q", depth, err, want)
+		}
+	}
+	for _, raw := range []string{`1e400`, `{"depth":1e400}`, `2.0`} {
+		decoded, err := DecodeGraphJSON([]byte(raw))
+		if err != nil {
+			t.Fatalf("%s did not decode: %v", raw, err)
+		}
+		if fields, ok := decoded.(map[string]any); ok {
+			decoded = fields["depth"]
+		}
+		if _, ok := decoded.(json.Number); !ok {
+			t.Fatalf("%s decoded to %T, not json.Number", raw, decoded)
+		}
+	}
+	for _, raw := range []string{`2 3`, `{"depth":2}x`, ``} {
+		if _, err := DecodeGraphJSON([]byte(raw)); err == nil {
+			t.Fatalf("%q decoded as one JSON value", raw)
+		}
 	}
 	for _, depth := range []any{2, 2.0, json.Number("2"), json.Number("2.0")} {
 		request, err := ParseGraphRequest(map[string]any{"focus": "x", "depth": depth})

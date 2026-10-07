@@ -1,10 +1,12 @@
 package compiler
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"math"
 	"slices"
 	"strconv"
@@ -460,7 +462,7 @@ func ParseGraphRequest(fields map[string]any) (GraphRequest, error) {
 			return request, graphRefusal(GraphRefusalIncompatible, "depth requires focus")
 		}
 		if wide > float64(defaultGraphViewLimits.Depth) {
-			return request, graphRefusal(GraphRefusalDepthLimit, "depth %g exceeds the %d-hop limit", wide, defaultGraphViewLimits.Depth)
+			return request, graphRefusal(GraphRefusalDepthLimit, "depth %s exceeds the %d-hop limit", strconv.FormatFloat(wide, 'f', -1, 64), defaultGraphViewLimits.Depth)
 		}
 		depth := int(wide)
 		request.Depth = &depth
@@ -516,8 +518,26 @@ func ParseGraphRequest(fields map[string]any) (GraphRequest, error) {
 	return request, nil
 }
 
+// DecodeGraphJSON decodes one JSON value as every graph transport carries it
+// to ParseGraphRequest: numbers stay json.Number, so CLI flag text and MCP
+// arguments reach graph admission as the same Go value, and a literal no
+// float64 holds (such as 1e400) gets graphDepth's refusal rather than a
+// decoder error that only one transport would report.
+func DecodeGraphJSON(raw []byte) (any, error) {
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.UseNumber()
+	var value any
+	if err := decoder.Decode(&value); err != nil {
+		return nil, err
+	}
+	if _, err := decoder.Token(); err != io.EOF {
+		return nil, fmt.Errorf("unexpected data after the JSON value")
+	}
+	return value, nil
+}
+
 // graphDepth admits a depth however its transport decoded it: an int from a
-// Go caller, a float64 from MCP or CLI JSON, or a json.Number. It rejects a
+// Go caller, a float64 from JSON, or a json.Number from DecodeGraphJSON. It rejects a
 // non-finite, non-integral or negative value and returns the integer value
 // without narrowing, so the hop limit is checked before conversion and an
 // excessive depth gets the same refusal from every transport.
