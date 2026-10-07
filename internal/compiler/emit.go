@@ -109,9 +109,6 @@ func (r *Result) Emit(entry bool) (string, string, error) {
 	if r.Program.GoOnly {
 		return "", "", fmt.Errorf("program uses features currently implemented only for Go")
 	}
-	if err := r.codecEmissionAvailable(); err != nil {
-		return "", "", err
-	}
 	if entry {
 		if err := r.Entry(); err != nil {
 			return "", "", err
@@ -226,13 +223,15 @@ const __ef_provider_TestSync={latch:()=>Effect.sync(()=>new __ef_latch()),await:
 	for _, plan := range r.Layers {
 		out.WriteString(jsLayer(plan))
 	}
+	out.WriteString(r.jsCodecSupport())
 	for _, f := range r.Program.checkedFunctions() {
 		out.WriteString("const " + f.jsEmissionName() + " = " + jsFunction(f) + ";\n")
-		if f.Module == currentModuleIdentity {
+		if f.Module == currentModuleIdentity && f.codec == nil {
 			out.WriteString("export { " + f.jsEmissionName() + " as " + f.Name + " };\n")
 			decl.WriteString("declare const " + f.jsEmissionName() + ": " + jsRowFunctionSignature(f, declarations) + ";\nexport { " + f.jsEmissionName() + " as " + f.Name + " };\n")
 		}
 	}
+	r.jsCodecExports(&out, &decl, declarations)
 	for _, r := range r.Program.BundledTemplates {
 		decl.WriteString(jsTemplateDeclaration(r))
 	}
@@ -399,6 +398,8 @@ func jsBlock(b *Block, effect bool) string {
 }
 func jsExpr(e *Expr, effect bool) string {
 	switch e.Kind {
+	case "codec":
+		return jsCodecOperation(e)
 	case "member":
 		if e.ResolvedFunction != nil {
 			return e.ResolvedFunction.jsEmissionName()
