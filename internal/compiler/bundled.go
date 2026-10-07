@@ -25,7 +25,7 @@ var bundledIndex = map[string]map[string]bundledDeclaration{
 	"effra/functions":   {"call": {Source: "bundled/functions/call.ef"}, "identity": {Source: "bundled/functions/identity.ef"}, "forwardFile": {Source: "bundled/functions/forward-file.ef"}},
 	"effra/conversions": {"Codec": {Source: "bundled/conversions/codec.ef"}, "witness": {Source: "bundled/conversions/witness.ef", Dependencies: []string{"Codec"}}},
 	"effra/data":        {"Option": {Source: "bundled/data/option.ef"}, "Result": {Source: "bundled/data/result.ef"}},
-	"effra/machines":    {"Step": {Source: "bundled/machines/step.ef"}},
+	"effra/machines":    {"Step": {Source: "bundled/machines/step.ef"}, "Plan": {Source: "bundled/machines/plan.ef"}},
 }
 
 const bundledInterfaceVersion = "1"

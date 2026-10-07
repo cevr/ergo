@@ -1,0 +1,6 @@
+import Machines "effra/machines"
+
+// 1. Spec shape: no row parameter possible on a data template.
+record PlanRows<S: type, E: type, Oc: type, O: type, F: raises> {
+    initial: S
+}

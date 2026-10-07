@@ -1,0 +1,4 @@
+record Plan<S: type, E: type, D: type, StepFn: callable effect fn(S, E) -> D> {
+    initial: S,
+    step: StepFn,
+}

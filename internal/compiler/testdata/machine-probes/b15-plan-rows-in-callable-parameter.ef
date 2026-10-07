@@ -1,0 +1,25 @@
+import Machines "effra/machines"
+error AccessUnavailable
+error AuditFailed
+enum SessionState { Idle  Active { key: string } }
+enum SessionEvent { Open { key: string }  Close }
+effect fn guardedStep(state: SessionState, event: SessionEvent) -> Machines.Step<SessionState, void> raises { AccessUnavailable } {
+    fail AccessUnavailable
+}
+effect fn auditedStep(state: SessionState, event: SessionEvent) -> Machines.Step<SessionState, void> raises { AuditFailed } {
+    fail AuditFailed
+}
+fn guarded() -> Machines.Plan<SessionState, SessionEvent, Machines.Step<SessionState, void>, effect fn(SessionState, SessionEvent) -> Machines.Step<SessionState, void> raises { AccessUnavailable }> {
+    Machines.Plan<SessionState, SessionEvent, Machines.Step<SessionState, void>, effect fn(SessionState, SessionEvent) -> Machines.Step<SessionState, void> raises { AccessUnavailable }> { initial: SessionState.Idle {}, step: guardedStep }
+}
+fn audited() -> Machines.Plan<SessionState, SessionEvent, Machines.Step<SessionState, void>, effect fn(SessionState, SessionEvent) -> Machines.Step<SessionState, void> raises { AuditFailed }> {
+    Machines.Plan<SessionState, SessionEvent, Machines.Step<SessionState, void>, effect fn(SessionState, SessionEvent) -> Machines.Step<SessionState, void> raises { AuditFailed }> { initial: SessionState.Idle {}, step: auditedStep }
+}
+effect fn runGuarded(plan: Machines.Plan<SessionState, SessionEvent, Machines.Step<SessionState, void>, effect fn(SessionState, SessionEvent) -> Machines.Step<SessionState, void> raises { AccessUnavailable }>) -> void raises { AccessUnavailable } {
+    let decision = run plan.step(plan.initial, SessionEvent.Close {})
+    void
+}
+effect fn main() -> void raises { AccessUnavailable } {
+    run runGuarded(guarded())
+    run runGuarded(audited())
+}

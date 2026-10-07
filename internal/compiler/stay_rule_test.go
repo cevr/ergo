@@ -31,6 +31,8 @@ func TestMachineAdmissionProbes(t *testing.T) {
 		// Convention limit: the helper's only S parameter is not the current state.
 		"a16-convention-false-positive.ef": {"EF138"},
 		"a17-reject-let-bound-stay.ef":     {"EF138"},
+		// Or-pattern arm Idle | Active { key: _ }: a literal Active is wrong for Idle.
+		"a18-or-pattern-idle-active.ef": {"EF138"},
 		// (b) Actor handles typed from the plan's step function type alone.
 		"b01-accept-both-plans.ef":                   nil,
 		"b02-reject-other-plan-event.ef":             {"EF106"},
@@ -43,6 +45,15 @@ func TestMachineAdmissionProbes(t *testing.T) {
 		"b09-accept-same-protocol-other-plan.ef":     nil,
 		"b10-reject-spawn-without-service.ef":        {"EF108"},
 		"b11-reject-send-row-has-no-step-failure.ef": {"EF107"},
+		// Two plans with identical State/Event/Output types and different rows.
+		"b12-reject-same-types-other-rows.ef": {"EF106"},
+		// Where rows can live: not as data-template row parameters, not erased
+		// into a function-typed field, but in a callable-kind plan parameter.
+		"b13-reject-row-parameter-on-plan.ef":    {"EF002"},
+		"b14-reject-spec-plan-erasing-rows.ef":   {"EF127", "EF127", "EF106"},
+		"b15-plan-rows-in-callable-parameter.ef": {"EF106"},
+		// Prerequisite: rows are inferred only from direct callback arguments.
+		"b16-blocked-spawn-from-plan-value.ef": {"EF125", "EF125", "EF127"},
 	}
 	files, err := filepath.Glob(filepath.Join("testdata", "machine-probes", "*.ef"))
 	if err != nil || len(files) != len(expected) {

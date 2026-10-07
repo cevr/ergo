@@ -1,0 +1,15 @@
+import Machines "effra/machines"
+error AccessUnavailable
+enum SessionState { Idle  Active { key: string } }
+enum SessionEvent { Open { key: string }  Close }
+// 2. Spec shape with a function-typed field: the field's row must be concrete.
+record Plan<S: type, E: type, O: type> {
+    initial: S
+    step: effect fn(S, E) -> Machines.Step<S, O>
+}
+effect fn sessionStep(state: SessionState, event: SessionEvent) -> Machines.Step<SessionState, void> raises { AccessUnavailable } {
+    fail AccessUnavailable
+}
+fn session() -> Plan<SessionState, SessionEvent, void> {
+    Plan<SessionState, SessionEvent, void> { initial: SessionState.Idle {}, step: sessionStep }
+}
