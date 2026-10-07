@@ -140,9 +140,12 @@ func graphProcessShims(t *testing.T) (string, string) {
 	return bin + string(os.PathListSeparator) + os.Getenv("PATH"), counter
 }
 
-func graphProcessCommand(binary, path string, args ...string) *exec.Cmd {
+// graphProcessCommand runs ef with the shimmed PATH and the workspace as its
+// working directory, so the workspace listing observes every relative write.
+func graphProcessCommand(binary, path, dir string, args ...string) *exec.Cmd {
 	command := exec.Command(binary, args...)
 	command.Env = append(os.Environ(), "PATH="+path)
+	command.Dir = dir
 	return command
 }
 
@@ -182,7 +185,7 @@ func runGraphMCP(t *testing.T, binary, path, root string, calls []map[string]any
 			t.Fatal(err)
 		}
 	}
-	command := graphProcessCommand(binary, path, "mcp", root)
+	command := graphProcessCommand(binary, path, root, "mcp", root)
 	command.Stdin = &input
 	output, err := command.Output()
 	if err != nil {
@@ -245,7 +248,7 @@ func TestGraphViewsAgreeAcrossCLIAndMCPWithoutExecution(t *testing.T) {
 	}
 	responses := runGraphMCP(t, binary, path, root, calls)
 	for index, test := range cases {
-		command := graphProcessCommand(binary, path, append([]string{"graph", filepath.Join(root, test.file)}, test.flags...)...)
+		command := graphProcessCommand(binary, path, root, append([]string{"graph", filepath.Join(root, test.file)}, test.flags...)...)
 		var stdout, stderr bytes.Buffer
 		command.Stdout, command.Stderr = &stdout, &stderr
 		if err := command.Run(); err != nil {
@@ -278,7 +281,7 @@ func TestGraphViewsAgreeAcrossCLIAndMCPWithoutExecution(t *testing.T) {
 		t.Fatalf("graph requests wrote into the workspace:\n%v\n%v", before, after)
 	}
 	// Causal control: the same shims do observe a request that runs code.
-	if _, _, code := runTestCLIWithPath(t, binary, path, "run", filepath.Join(root, "layers.ef")); code == 0 {
+	if _, _, code := runTestCLIWithPath(t, binary, path, root, "run", filepath.Join(root, "layers.ef")); code == 0 {
 		t.Fatal("ef run succeeded without the shimmed toolchain")
 	}
 	if executions, err := os.ReadFile(counter); err != nil || !strings.Contains(string(executions), "go") {
@@ -364,7 +367,7 @@ func TestGraphViewRefusalsAgreeAcrossCLIAndMCP(t *testing.T) {
 	}
 	responses := runGraphMCP(t, binary, path, root, append(calls, stale...))
 	for index, refusal := range refusals {
-		stdout, stderr, code := runTestCLIWithPath(t, binary, path, append([]string{"graph", filepath.Join(root, refusal.file)}, refusal.flags...)...)
+		stdout, stderr, code := runTestCLIWithPath(t, binary, path, root, append([]string{"graph", filepath.Join(root, refusal.file)}, refusal.flags...)...)
 		message := strings.TrimSpace(string(stderr))
 		if code != refusal.exit || len(stdout) != 0 || !strings.HasPrefix(message, refusal.code+": ") {
 			t.Fatalf("CLI %v: exit=%d stdout=%q stderr=%q, want %s exit %d", refusal.flags, code, stdout, stderr, refusal.code, refusal.exit)
@@ -388,11 +391,11 @@ func TestGraphViewRefusalsAgreeAcrossCLIAndMCP(t *testing.T) {
 			t.Fatalf("valid request queued after refusals did not complete: %v", result["content"])
 		}
 	}
-	focused, stderr, code := runTestCLIWithPath(t, binary, path, "graph", filepath.Join(root, "wide.ef"), "--focus", "function:main")
+	focused, stderr, code := runTestCLIWithPath(t, binary, path, root, "graph", filepath.Join(root, "wide.ef"), "--focus", "function:main")
 	if code != 0 || readProcessJSON(t, focused)["data"].(map[string]any)["effra"].(map[string]any)["completeness"].(map[string]any)["factNodes"].(float64) <= 1000 {
 		t.Fatalf("focused CLI view over the cap failed: %s", stderr)
 	}
-	legacy, _, code := runTestCLIWithPath(t, binary, path, "graph", filepath.Join(root, "layers.ef"))
+	legacy, _, code := runTestCLIWithPath(t, binary, path, root, "graph", filepath.Join(root, "layers.ef"))
 	if code != 0 || bytes.Contains(legacy, []byte("graphViewVersion")) {
 		t.Fatal("option-free graph is no longer the legacy wire")
 	}
@@ -401,9 +404,9 @@ func TestGraphViewRefusalsAgreeAcrossCLIAndMCP(t *testing.T) {
 	}
 }
 
-func runTestCLIWithPath(t *testing.T, binary, path string, args ...string) ([]byte, []byte, int) {
+func runTestCLIWithPath(t *testing.T, binary, path, dir string, args ...string) ([]byte, []byte, int) {
 	t.Helper()
-	command := graphProcessCommand(binary, path, args...)
+	command := graphProcessCommand(binary, path, dir, args...)
 	var stdout, stderr bytes.Buffer
 	command.Stdout, command.Stderr = &stdout, &stderr
 	err := command.Run()
