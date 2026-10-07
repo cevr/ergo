@@ -155,7 +155,13 @@ effect fn test_scheduler_drains_long_continuation() -> void raises {AssertionFai
 			t.Fatal(err)
 		}
 	}
-	goOutput, err := runWithWatchdog(goDir, 60*time.Second, "go", "run", ".")
+	// The watchdog bounds the program, not the toolchain: compiling the long
+	// straight-line body alone can exceed a minute on a loaded host, and its
+	// temporary directory defeats the build cache.
+	if buildOutput, err := runWithWatchdog(goDir, 10*time.Minute, "go", "build", "-o", "scheduler-test", "."); err != nil {
+		t.Fatalf("build generated Go scheduler test: %v\n%s", err, buildOutput)
+	}
+	goOutput, err := runWithWatchdog(goDir, 60*time.Second, filepath.Join(goDir, "scheduler-test"))
 	if err != nil || !strings.Contains(string(goOutput), `"passed":true`) {
 		t.Fatalf("generated Go scheduler test: %v\n%s", err, goOutput)
 	}

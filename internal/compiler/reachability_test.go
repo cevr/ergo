@@ -547,7 +547,7 @@ func TestApplicationPlanRetainsExampleHTTPCapabilities(t *testing.T) {
 	r, plan := exampleApplicationPlan(t, "http.ef", GoGenerationBuild)
 	route := symbolIdentity(t, r, "route")
 	requireProvenance(t, plan, RequiresCallableValue, route, symbolIdentity(t, r, "main"), "function-value")
-	requireProvenance(t, plan, RequiresRuntimeModule, string(rt.RuntimeModuleHTTP), providerIdentity(t, r, "GoHttp"), "provider-runtime")
+	requireProvenance(t, plan, RequiresRuntimeModule, string(rt.RuntimeModuleHTTP), providerIdentity(t, r, "LiveHttp"), "provider-runtime")
 	requirePlanned(t, plan, RequiresGoImport, "strings", "effra.local/prototype/examples/sdk")
 	requirePlanned(t, plan, RequiresHelper, "timeout")
 	if !sameRuntimeModules(plan, rt.RuntimeModuleCore, rt.RuntimeModuleFiles, rt.RuntimeModuleHTTP, rt.RuntimeModuleInterop) {
@@ -962,9 +962,11 @@ func nonCoreModules(modules ...rt.RuntimeModule) map[rt.RuntimeModule]bool {
 
 // The builtin catalog's native metadata is the plan's only knowledge of
 // builtin implementations, so it must name exactly the non-core runtime
-// modules the emitted declarations reference.
+// modules the emitted declarations reference. The program names Http so the
+// whole catalog, including the reference-admitted Http contract, is emitted.
 func TestBuiltinNativeModulesMatchEmittedRuntimeReferences(t *testing.T) {
 	r := Compile(`effect fn main() -> string {
+    let pending = Http.text("ok")
     "ok"
 }
 `)

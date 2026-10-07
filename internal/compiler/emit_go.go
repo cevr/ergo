@@ -20,11 +20,12 @@ func goType(t string) string {
 	if strings.HasPrefix(t, "GoResult:") {
 		return "er.GoResult[" + goType(strings.TrimPrefix(t, "GoResult:")) + "]"
 	}
+	if callback, ok := builtinCallbacks[t]; ok {
+		return "func(" + goType(callback.Parameter) + ") efEffect[" + goType(callback.Result) + "]"
+	}
 	switch t {
 	case "string":
 		return "string"
-	case "Handler":
-		return "func(string) efEffect[string]"
 	case "bool":
 		return "bool"
 	case "i64":
@@ -87,9 +88,10 @@ func canonicalGoType(c *checker, id TypeID, visiting map[TypeID]bool) string {
 			return "struct{}"
 		}
 	case "opaque":
+		if _, ok := builtinCallbacks[node.Name]; ok {
+			return goType(node.Name)
+		}
 		switch node.Name {
-		case "Handler":
-			return "func(string) efEffect[string]"
 		case "File":
 			return "*er.File"
 		case "Latch":
@@ -287,7 +289,7 @@ func efInterrupt[A any](fiber *er.Fiber[A])efEffect[struct{}]{return efFromRunti
 func efCancel[A any](fiber *er.Fiber[A])efEffect[struct{}]{return efFromRuntime(func(*er.FiberContext)er.Exit[struct{}]{fiber.Cancel();return er.Succeed(struct{}{})})}
 `)
 	g.dataTypes(&out)
-	services := append(builtins(), r.Program.Services...)
+	services := append(builtinServicesFor(r.Program), r.Program.Services...)
 	out.WriteString("type efContext struct {\nRuntime *er.FiberContext\n")
 	for _, s := range services {
 		out.WriteString("s_" + s.Name + " *efService_" + s.Name + "\n")
@@ -323,8 +325,10 @@ func efProvider_LiveFiles()efService_Files{return efService_Files{m_openRead:fun
 func efProvider_LiveEnv()efService_Env{return efService_Env{m_get:func(name string)efEffect[string]{return efFromRuntime(er.Env(name))}}}
 func efProvider_RuntimeLive()efService_Runtime{return efService_Runtime{m_inspect:func()efEffect[string]{return efFromRuntime(er.InspectScope())}}}
 func efProvider_Host()efService_Foreign{return efService_Foreign{}}
-func efProvider_GoHttp()efService_Http{return efService_Http{m_serve:func(address string,handler func(string)efEffect[string])efEffect[struct{}]{return func(ctx efContext)efExit[struct{}]{return er.Invoke(ctx.Runtime,er.ServeHTTP(address,func(path string)er.Effect[string]{return efToRuntime(ctx,handler(path))},func(bound string){fmt.Println("listening http://"+bound)}))}}}}
 `)
+	if r.Program.httpContract {
+		out.WriteString(goHTTPProvider())
+	}
 	for _, p := range r.Program.Providers {
 		if providerConstructed(p) {
 			out.WriteString(g.providerConstructor(p))
