@@ -400,3 +400,60 @@ effect fn main() -> void { void }`
 		}
 	}
 }
+
+// A recipe value is transported by the handles it holds. What running it
+// returns stays on the recipe until it actually runs, so forwarding or
+// storing an unopened managed-result recipe is safe while running one inside
+// a closing scope, or escaping an acquired handle it captured, is not.
+func TestRecipeOwnerBoundaryTransportsHeldFacts(t *testing.T) {
+	const declarations = `record Opener {
+    open: Effect<File, { IoError }>
+}
+fn forward(t: Effect<File, { IoError }>) -> Effect<File, { IoError }> {
+    t
+}
+fn pass(t: Effect<File, { IoError }>) -> Effect<File, { IoError }> {
+    forward(t)
+}
+fn makePure() -> Opener {
+    Opener { open: Files.openRead("x").provide<Files>(LiveFiles) }
+}
+effect fn make() -> Opener {
+    Opener { open: Files.openRead("x").provide<Files>(LiveFiles) }
+}
+effect fn readIt(file: File) -> string raises { IoError } {
+    run Files.readText(file).provide<Files>(LiveFiles)
+}
+`
+	for _, test := range []struct{ name, main, code string }{
+		{"unopened forwarding", `let o = forward(Files.openRead("x").provide<Files>(LiveFiles))
+    let p = pass(o)
+    void`, ""},
+		{"direct construction in a scope", `let o = scope { Opener { open: Files.openRead("x").provide<Files>(LiveFiles) } }
+    void`, ""},
+		{"pure factory in a scope", `let o = scope { makePure() }
+    void`, ""},
+		{"effectful factory in a scope", `let o = scope { run make() }
+    void`, ""},
+		{"running the stored recipe in a closing scope", `let f = scope {
+        let o = run make()
+        run o.open
+    }
+    void`, "EF123"},
+		{"captured acquired handle escapes", `let r = scope {
+        let file = run Files.openRead("x").provide<Files>(LiveFiles)
+        readIt(file)
+    }
+    void`, "EF123"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			r := CompileFor(declarations+"effect fn main() -> void raises { IoError } {\n    "+test.main+"\n}\n", "go")
+			if test.code == "" && !r.Checked {
+				t.Fatalf("refused safe transport: %+v", r.Diagnostics)
+			}
+			if test.code != "" && (r.Checked || !hasCode(r, test.code)) {
+				t.Fatalf("want %s: %+v", test.code, r.Diagnostics)
+			}
+		})
+	}
+}

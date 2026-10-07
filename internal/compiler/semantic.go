@@ -4075,7 +4075,9 @@ func (c *checker) blockReturning(b *Block, env map[string]checkedExpression, eff
 			continue
 		}
 		t := c.expr(s.Value, env, effect)
-		if s.Kind != "let" && (c.unsafePotentialOwner(t.ownershipFacts()) || hasOwnedClosed(t.ownershipFacts())) {
+		// A recipe value escapes with the handles it holds; what running it
+		// returns stays deferred on the recipe until it actually runs.
+		if escaping := heldFacts(t); s.Kind != "let" && (c.unsafePotentialOwner(escaping) || hasOwnedClosed(escaping)) {
 			c.diagnostic("EF123", "value owned by a closing scope cannot escape", s.Span)
 		}
 		out.evaluation = c.unionEvaluationFacts(out.evaluation, t.executed)
@@ -4256,7 +4258,7 @@ func (c *checker) expr(e *Expr, env map[string]checkedExpression, inEffect bool)
 		for i, a := range e.Args {
 			arg := c.expr(a, env, inEffect)
 			argumentTypes[i] = arg
-			if c.unsafePotentialOwner(arg.ownershipFacts()) || hasOwnedClosed(arg.ownershipFacts()) {
+			if passed := heldFacts(arg); c.unsafePotentialOwner(passed) || hasOwnedClosed(passed) {
 				c.diagnostic("EF123", "value owned by a closing scope cannot be used", a.Span)
 			}
 			handlerArgument := false
@@ -4325,7 +4327,9 @@ func (c *checker) expr(e *Expr, env map[string]checkedExpression, inEffect bool)
 		if len(t.fields) > 0 {
 			owners, captures := cloneFacts(t.ownershipFacts()), cloneFacts(t.captureFacts())
 			for name, value := range t.fields {
-				owners = append(owners, prependFacts(name, value.ownershipFacts())...)
+				// A returned container holds a stored recipe's handles, not
+				// the result of a run that has not happened.
+				owners = append(owners, prependFacts(name, heldFacts(value))...)
 				captures = append(captures, prependFacts(name, value.captureFacts())...)
 			}
 			t.setOwnership(normalizeFacts(owners))
