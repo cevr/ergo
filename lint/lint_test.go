@@ -432,3 +432,30 @@ func TestSDKDoesNotImportCompilerInternals(t *testing.T) {
 		}
 	}
 }
+
+// A decoded RuleConfig is replaced, never merged: reusing a value for the
+// bare-severity shorthand clears earlier options exactly as the equivalent
+// object does, and a refused document leaves the value unchanged.
+func TestRuleConfigDecodingReplacesAReusedValue(t *testing.T) {
+	for _, shorthand := range []string{`"off"`, `{"severity":"off"}`} {
+		var setting RuleConfig
+		if err := json.Unmarshal([]byte(`{"severity":"warning","options":{"limit":7}}`), &setting); err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal([]byte(shorthand), &setting); err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(setting, RuleConfig{Severity: SeverityOff}) {
+			t.Fatalf("%s kept part of the earlier setting: %+v (options %s)", shorthand, setting, setting.Options)
+		}
+	}
+	for _, refused := range []string{`""`, `{"severity":""}`, `{"severity":null,"options":{}}`, `{"options":{},"extra":1}`} {
+		setting := RuleConfig{Severity: SeverityHint, Options: json.RawMessage(`{"limit":7}`)}
+		if err := json.Unmarshal([]byte(refused), &setting); err == nil {
+			t.Fatalf("%s decoded", refused)
+		}
+		if setting.Severity != SeverityHint || string(setting.Options) != `{"limit":7}` {
+			t.Fatalf("refused %s changed the value: %+v", refused, setting)
+		}
+	}
+}

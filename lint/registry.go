@@ -93,9 +93,16 @@ func (c *RuleConfig) UnmarshalJSON(data []byte) error {
 	if string(data) == "null" {
 		return fmt.Errorf("a rule setting must be a severity or an object")
 	}
+	// Both spellings decode into a fresh value that replaces the receiver
+	// only once valid: nothing of a previously decoded setting survives.
+	var fresh RuleConfig
 	var severity string
 	if err := json.Unmarshal(data, &severity); err == nil {
-		return c.setSeverity(severity)
+		if err := fresh.setSeverity(severity); err != nil {
+			return err
+		}
+		*c = fresh
+		return nil
 	}
 	var value struct {
 		Severity json.RawMessage `json:"severity"`
@@ -104,14 +111,17 @@ func (c *RuleConfig) UnmarshalJSON(data []byte) error {
 	if err := decodeStrict(data, &value); err != nil {
 		return err
 	}
-	*c = RuleConfig{Options: value.Options}
-	if value.Severity == nil {
-		return nil
+	fresh.Options = value.Options
+	if value.Severity != nil {
+		if isNull(value.Severity) || json.Unmarshal(value.Severity, &severity) != nil {
+			return fmt.Errorf("a rule severity must be a string")
+		}
+		if err := fresh.setSeverity(severity); err != nil {
+			return err
+		}
 	}
-	if isNull(value.Severity) || json.Unmarshal(value.Severity, &severity) != nil {
-		return fmt.Errorf("a rule severity must be a string")
-	}
-	return c.setSeverity(severity)
+	*c = fresh
+	return nil
 }
 
 func (c *RuleConfig) setSeverity(severity string) error {
