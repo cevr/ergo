@@ -13,7 +13,6 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 
 	"effra.local/prototype/lint"
@@ -127,7 +126,9 @@ func main() {
 func spawn(setsid, inherit bool) int {
 	self, _ := os.Executable()
 	cmd := exec.Command(self, "sleep")
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: setsid}
+	if setsid {
+		detach(cmd)
+	}
 	if inherit {
 		cmd.Stdout = os.Stdout
 	}
