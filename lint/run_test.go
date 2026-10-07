@@ -3,6 +3,8 @@ package lint
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"os"
 	"os/exec"
@@ -308,4 +310,75 @@ func TestEvaluateAppliesTheResponseByteLimitLikeRun(t *testing.T) {
 	if evaluated.Failure.Message != run.Failure.Message || !reflect.DeepEqual(evaluated.Rules, run.Rules) {
 		t.Fatalf("in-process and process refusals differ:\n%+v %+v\n%+v %+v", evaluated.Failure, evaluated.Rules, run.Failure, run.Rules)
 	}
+}
+
+// A report from a pack process is qualified by the content of the
+// executable the runner started: equal output from different bytes is a
+// different analysis. Arguments or a #! script leave the content short of
+// the implementation, so such a report is not reusable.
+func TestRunQualifiesTheExecutableContent(t *testing.T) {
+	dir := t.TempDir()
+	original, err := os.ReadFile(fixturePack(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	copyPack := filepath.Join(dir, "copy")
+	if err := os.WriteFile(copyPack, append(original, 0), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	run := func(path string, args ...string) Report {
+		t.Helper()
+		manifest := fixtureManifest(t, args...)
+		manifest.Executable.Path = path
+		registry, err := NewRegistry(testBuiltins, manifest)
+		if err != nil {
+			t.Fatal(err)
+		}
+		report, err := Run(context.Background(), configure(t, registry, `{"version":1}`), "fixture", testSnapshot(), RunOptions{Dir: dir})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return report
+	}
+	digestOf := func(data []byte) string {
+		sum := sha256.Sum256(data)
+		return "sha256:" + hex.EncodeToString(sum[:])
+	}
+	unexecuted := fixtureConfiguration(t).Analysis(testSnapshot())
+
+	served, copied := run(fixturePack(t), "serve"), run("copy", "serve")
+	if !reflect.DeepEqual(served.Findings, copied.Findings) || served.Analysis.Digest == copied.Analysis.Digest || served.Analysis.Digest == unexecuted.Digest {
+		t.Fatalf("executable content did not qualify the analysis: %+v %+v", served.Analysis, copied.Analysis)
+	}
+	if want := (ExecutionIdentity{Executable: digestOf(original), Complete: false}); *served.Analysis.Execution != want || served.Analysis.ReuseScope != "none" {
+		t.Fatalf("an argument-selected pack: %+v", served.Analysis)
+	}
+	// Without arguments the fixture crashes, but its executable fully
+	// qualifies the run and the snapshot's reuse scope stands.
+	bare := run(fixturePack(t))
+	if bare.Failure == nil || !bare.Analysis.Execution.Complete || bare.Analysis.ReuseScope != "artifact" {
+		t.Fatalf("an argument-free pack: %+v %+v", bare.Analysis, bare.Failure)
+	}
+	script := filepath.Join(dir, "script")
+	if err := os.WriteFile(script, []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if report := run("script"); report.Analysis.Execution.Complete || report.Analysis.ReuseScope != "none" {
+		t.Fatalf("a script pack: %+v", report.Analysis)
+	}
+	// Nothing is executed, so nothing is qualified, when no rule may run.
+	registry, _ := NewRegistry(testBuiltins, fixtureManifest(t, "crash"))
+	off, _ := Run(context.Background(), configure(t, registry, `{"version":1,"rules":{"fixture/rename-main":"off"}}`), "fixture", testSnapshot(), RunOptions{})
+	if off.Analysis.Execution != nil {
+		t.Fatalf("an unstarted pack was qualified: %+v", off.Analysis)
+	}
+}
+
+func fixtureConfiguration(t *testing.T) *Configuration {
+	t.Helper()
+	registry, err := NewRegistry(testBuiltins, fixtureManifest(t, "serve"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return configure(t, registry, `{"version":1}`)
 }

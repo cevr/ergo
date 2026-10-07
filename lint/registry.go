@@ -74,11 +74,34 @@ const ConfigVersion = 1
 // MaxConfigBytes bounds one configuration document.
 const MaxConfigBytes = 1 << 20
 
-// Config is a lint configuration document. Rule keys are built-in names or
-// namespace/rule identities of selected packs.
+// Config is a lint configuration document. Packs selects rule packs by
+// manifest path; LoadConfig resolves those paths against the document's
+// directory. Extends applies presets of selected packs, named
+// namespace/preset, in order, and Rules applies last. Rule keys are
+// built-in names or namespace/rule identities of selected packs.
 type Config struct {
 	Version int                   `json:"version"`
+	Packs   []PackSelection       `json:"packs,omitempty"`
+	Extends []string              `json:"extends,omitempty"`
 	Rules   map[string]RuleConfig `json:"rules,omitempty"`
+}
+
+// PackSelection selects one rule pack by the path of its manifest.
+type PackSelection struct {
+	Manifest string `json:"manifest"`
+}
+
+// overlay applies a later setting over an earlier one: a severity or
+// options the later setting states replaces the earlier value, and what it
+// omits is kept.
+func (c RuleConfig) overlay(later RuleConfig) RuleConfig {
+	if later.Severity != "" {
+		c.Severity = later.Severity
+	}
+	if later.Options != nil {
+		c.Options = later.Options
+	}
+	return c
 }
 
 // RuleConfig selects a severity and options. In JSON, a bare severity
@@ -153,6 +176,7 @@ const (
 	ProblemInvalidSeverity  = "invalid-severity"
 	ProblemFixedSeverity    = "fixed-severity"
 	ProblemInvalidOptions   = "invalid-options"
+	ProblemUnknownPreset    = "unknown-preset"
 )
 
 // Problem is one configuration refusal. Any problem refuses the whole
@@ -181,14 +205,18 @@ type Configuration struct {
 }
 
 // Configure validates config against the registry. Every rule receives an
-// effective setting; unconfigured rules use their default severity and
-// default options. A non-empty problem list means no Configuration.
+// effective setting: the extended presets in order, then config's own
+// rules, each overlaying what it states. Unconfigured rules use their
+// default severity and default options. Config.Packs is the loader's
+// concern; the registry already holds the selected manifests. A non-empty
+// problem list means no Configuration.
 func (r *Registry) Configure(config Config) (*Configuration, []Problem) {
 	var problems []Problem
 	if config.Version != ConfigVersion {
 		problems = append(problems, Problem{Code: ProblemVersion, Message: fmt.Sprintf("lint configuration version must be %d", ConfigVersion)})
 	}
-	configured := map[string]RuleConfig{}
+	configured, extendProblems := r.extend(config.Extends)
+	problems = append(problems, extendProblems...)
 	keys := make([]string, 0, len(config.Rules))
 	for key := range config.Rules {
 		keys = append(keys, key)
@@ -199,7 +227,7 @@ func (r *Registry) Configure(config Config) (*Configuration, []Problem) {
 			problems = append(problems, problem)
 			continue
 		}
-		configured[key] = config.Rules[key]
+		configured[key] = configured[key].overlay(config.Rules[key])
 	}
 	configuration := &Configuration{registry: r}
 	settle := func(setting RuleSetting, specs []OptionSpec, fixed bool) {
@@ -245,6 +273,39 @@ func (r *Registry) Configure(config Config) (*Configuration, []Problem) {
 	}
 	slices.SortFunc(configuration.settings, func(a, b RuleSetting) int { return strings.Compare(a.Rule, b.Rule) })
 	return configuration, nil
+}
+
+// extend merges the named presets in order. A preset's rules belong to
+// its own pack, which manifest validation has already checked.
+func (r *Registry) extend(presets []string) (map[string]RuleConfig, []Problem) {
+	merged := map[string]RuleConfig{}
+	var problems []Problem
+	for i, reference := range presets {
+		namespace, name, qualified := strings.Cut(reference, "/")
+		manifest, selected := r.Pack(namespace)
+		preset, found := manifest.Preset(name)
+		switch {
+		case !qualified || !selected:
+			problems = append(problems, Problem{Code: ProblemUnknownNamespace, Rule: reference, Message: "preset " + reference + " does not name a preset of a selected rule pack"})
+			continue
+		case !found:
+			problems = append(problems, Problem{Code: ProblemUnknownPreset, Rule: reference, Message: "rule pack " + namespace + " has no preset " + name})
+			continue
+		case slices.Contains(presets[:i], reference):
+			problems = append(problems, Problem{Code: ProblemUnknownPreset, Rule: reference, Message: "preset " + reference + " is extended twice"})
+			continue
+		}
+		rules := make([]string, 0, len(preset.Rules))
+		for rule := range preset.Rules {
+			rules = append(rules, rule)
+		}
+		slices.Sort(rules)
+		for _, rule := range rules {
+			key := namespace + "/" + rule
+			merged[key] = merged[key].overlay(preset.Rules[rule])
+		}
+	}
+	return merged, problems
 }
 
 func (r *Registry) admitRuleKey(key string) (Problem, bool) {
@@ -334,15 +395,40 @@ func (c *Configuration) Inspect() []RuleInfo {
 
 // AnalysisIdentity qualifies one lint analysis. It combines the semantic
 // snapshot and producer with the fact schema, every selected pack identity
-// and the configuration identity. ReuseScope is the semantic snapshot's
-// scope, or "none" when the snapshot is unqualified.
+// and the configuration identity, plus, for a report a pack process
+// produced, that process's execution identity. ReuseScope is the semantic
+// snapshot's scope, or "none" when the snapshot or the execution is
+// unqualified.
 type AnalysisIdentity struct {
-	Digest        string   `json:"digest"`
-	ReuseScope    string   `json:"reuseScope"`
-	Semantic      Semantic `json:"semantic"`
-	FactSchema    Schema   `json:"factSchema"`
-	Packs         []string `json:"packs"`
-	Configuration string   `json:"configuration"`
+	Digest        string             `json:"digest"`
+	ReuseScope    string             `json:"reuseScope"`
+	Semantic      Semantic           `json:"semantic"`
+	FactSchema    Schema             `json:"factSchema"`
+	Packs         []string           `json:"packs"`
+	Configuration string             `json:"configuration"`
+	Execution     *ExecutionIdentity `json:"execution,omitempty"`
+}
+
+// ExecutionIdentity qualifies the process behind a report. Executable is
+// the content digest of the program file the runner started, read just
+// before it started it. Complete is false when that content cannot stand
+// for the pack's implementation: a script (a file starting with #!) runs an
+// interpreter over code outside it, and manifest arguments can name further
+// code. The libraries a native executable loads are outside it either way.
+type ExecutionIdentity struct {
+	Executable string `json:"executable"`
+	Complete   bool   `json:"complete"`
+}
+
+// executed qualifies the analysis with the execution that produced it.
+func (a AnalysisIdentity) executed(execution ExecutionIdentity) AnalysisIdentity {
+	a.Execution = &execution
+	if !execution.Complete {
+		a.ReuseScope = "none"
+	}
+	a.Digest = ""
+	a.Digest = digest(a)
+	return a
 }
 
 // Analysis computes the analysis identity of evaluating this configuration

@@ -70,6 +70,8 @@ type Pack struct {
 	// FactVersions lists the supported fact schema versions.
 	FactVersions []int
 	Rules        []*Rule
+	// Presets are named rule settings a configuration can extend.
+	Presets []Preset
 }
 
 // Rule returns the pack rule called name.

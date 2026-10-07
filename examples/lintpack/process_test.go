@@ -2,6 +2,8 @@ package lintpack
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,12 +16,19 @@ import (
 
 // The built policy-lint program, run over the process protocol on real
 // checked fixtures, reports exactly what in-process evaluation reports:
-// statuses, findings, related locations and analysis identity.
+// statuses, findings and related locations. Its analysis identity is the
+// in-process one qualified by the executable it ran.
 func TestPolicyPackProcessMatchesInProcessEvaluation(t *testing.T) {
 	dir := t.TempDir()
 	if output, err := exec.Command("go", "build", "-o", filepath.Join(dir, "policy-lint"), "./cmd/policy-lint").CombinedOutput(); err != nil {
 		t.Fatal(string(output))
 	}
+	program, err := os.ReadFile(filepath.Join(dir, "policy-lint"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(program)
+	execution := lint.ExecutionIdentity{Executable: "sha256:" + hex.EncodeToString(sum[:]), Complete: true}
 	// The manifest names the program relative to its own directory.
 	manifest, err := Pack.Manifest(lint.Executable{Path: "policy-lint"})
 	if err != nil {
@@ -70,6 +79,15 @@ func TestPolicyPackProcessMatchesInProcessEvaluation(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		if got.Analysis.Execution == nil || *got.Analysis.Execution != execution || want.Analysis.Execution != nil {
+			t.Fatalf("%s: execution identity %+v, want %+v", run.fixture, got.Analysis.Execution, execution)
+		}
+		qualified := got.Analysis
+		qualified.Digest, qualified.Execution = want.Analysis.Digest, nil
+		if !reflect.DeepEqual(qualified, want.Analysis) || got.Analysis.Digest == want.Analysis.Digest {
+			t.Fatalf("%s: analysis %+v, in-process %+v", run.fixture, got.Analysis, want.Analysis)
+		}
+		got.Analysis = want.Analysis
 		if !reflect.DeepEqual(got, want) || got.Complete != run.complete || len(got.Findings) != run.findings || got.Failure != nil {
 			t.Fatalf("%s %s:\nprocess    %+v\nin-process %+v", run.fixture, run.config, got, want)
 		}

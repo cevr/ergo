@@ -4,6 +4,8 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -124,7 +126,12 @@ func Run(ctx context.Context, configuration *Configuration, namespace string, sn
 	}
 	manifest, _ := configuration.registry.Pack(namespace)
 	limits := options.Limits.withDefaults()
-	answer, failure := runProcess(ctx, manifest.Executable, options, limits, payload)
+	path, execution, failure := qualifyExecutable(manifest.Executable, options.Dir)
+	var answer processAnswer
+	if failure == nil {
+		work.report.Analysis = work.report.Analysis.executed(execution)
+		answer, failure = runProcess(ctx, path, manifest.Executable.Args, options, limits, payload)
+	}
 	if failure == nil {
 		// A response refused after a clean transport keeps the evidence of
 		// the process that sent it.
@@ -152,22 +159,43 @@ type frameRead struct {
 	problem *frameProblem
 }
 
-// runProcess starts the pack in its own process group, writes the request
-// frame, reads one bounded response frame and always kills the group and
-// reaps the pack before returning. A failure carries the process's exit
-// status and retained stderr; so does a successful answer, for a refusal
-// that acceptance decides later.
-func runProcess(ctx context.Context, executable Executable, options RunOptions, limits Limits, payload []byte) (processAnswer, *ExecutionFailure) {
-	if err := ctx.Err(); err != nil {
-		return processAnswer{}, &ExecutionFailure{Code: FailureCancelled, Message: "analysis was cancelled: " + err.Error()}
-	}
+// qualifyExecutable resolves the manifest executable against dir, never
+// PATH, and digests the content of the regular file it names. A file that
+// cannot be read is a spawn failure: the runner would not start it.
+func qualifyExecutable(executable Executable, dir string) (string, ExecutionIdentity, *ExecutionFailure) {
 	path := executable.Path
 	if !filepath.IsAbs(path) {
-		path = filepath.Join(options.Dir, path)
+		path = filepath.Join(dir, path)
 	}
 	path, err := filepath.Abs(path)
 	if err != nil {
-		return processAnswer{}, &ExecutionFailure{Code: FailureSpawn, Message: err.Error()}
+		return "", ExecutionIdentity{}, &ExecutionFailure{Code: FailureSpawn, Message: err.Error()}
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return "", ExecutionIdentity{}, &ExecutionFailure{Code: FailureSpawn, Message: err.Error()}
+	}
+	defer file.Close()
+	if info, err := file.Stat(); err != nil || !info.Mode().IsRegular() {
+		return "", ExecutionIdentity{}, &ExecutionFailure{Code: FailureSpawn, Message: "pack executable " + path + " is not a regular file"}
+	}
+	hash := sha256.New()
+	head := &headBuffer{limit: 2}
+	if _, err := io.Copy(io.MultiWriter(hash, head), file); err != nil {
+		return "", ExecutionIdentity{}, &ExecutionFailure{Code: FailureSpawn, Message: "read pack executable: " + err.Error()}
+	}
+	script := string(head.data) == "#!"
+	return path, ExecutionIdentity{Executable: "sha256:" + hex.EncodeToString(hash.Sum(nil)), Complete: !script && len(executable.Args) == 0}, nil
+}
+
+// runProcess starts the pack at path in its own process group, writes the
+// request frame, reads one bounded response frame and always kills the
+// group and reaps the pack before returning. A failure carries the
+// process's exit status and retained stderr; so does a successful answer,
+// for a refusal that acceptance decides later.
+func runProcess(ctx context.Context, path string, args []string, options RunOptions, limits Limits, payload []byte) (processAnswer, *ExecutionFailure) {
+	if err := ctx.Err(); err != nil {
+		return processAnswer{}, &ExecutionFailure{Code: FailureCancelled, Message: "analysis was cancelled: " + err.Error()}
 	}
 	stdinR, stdinW, err := os.Pipe()
 	if err != nil {
@@ -197,7 +225,7 @@ func runProcess(ctx context.Context, executable Executable, options RunOptions, 
 	}
 	cmd := &exec.Cmd{
 		Path:        path,
-		Args:        append([]string{path}, executable.Args...),
+		Args:        append([]string{path}, args...),
 		Env:         env,
 		Dir:         options.Dir,
 		Stdin:       stdinR,
