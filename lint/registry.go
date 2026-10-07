@@ -412,6 +412,9 @@ func Evaluate(pack *Pack, configuration *Configuration, snapshot *Snapshot) (Rep
 				return Report{}, fmt.Errorf("decode fact snapshot: %w", err)
 			}
 			findings, err := Apply(rule, view, setting.Options)
+			if err == nil && len(findings) > MaxFindingsPerRule {
+				err = fmt.Errorf("rule reported %d findings; the limit is %d", len(findings), MaxFindingsPerRule)
+			}
 			if err != nil {
 				status.Status, status.Reason = StatusFailed, err.Error()
 				break

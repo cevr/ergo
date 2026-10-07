@@ -24,7 +24,8 @@ func (s Severity) valid() bool {
 }
 
 // Limits on rule output. A rule exceeding them fails rather than having its
-// findings silently truncated.
+// findings silently truncated. MaxFindingsPerRule is enforced by the
+// custom-rule runner, not by Apply.
 const (
 	MaxFindingsPerRule  = 1000
 	MaxMessageBytes     = 4096
@@ -110,7 +111,9 @@ func (p *Pass) Reportf(span Span, format string, args ...any) {
 // Apply runs rule over snapshot with already validated options. It is the
 // single execution path for built-in and pack rules: it recovers a panic as
 // a failure and validates every finding against the snapshot's source.
-// Missing families or targets are the caller's admission decision.
+// Missing families or targets are the caller's admission decision, and so
+// are output-count limits: a custom-rule runner bounds pack output, while
+// built-in rules report every finding to suppression and lint policy.
 func Apply(rule *Rule, snapshot *Snapshot, options Options) (findings []Finding, err error) {
 	if rule == nil || rule.Check == nil {
 		return nil, fmt.Errorf("rule has no check")
@@ -123,9 +126,6 @@ func Apply(rule *Rule, snapshot *Snapshot, options Options) (findings []Finding,
 	}()
 	if err := rule.Check(pass); err != nil {
 		return nil, err
-	}
-	if len(pass.findings) > MaxFindingsPerRule {
-		return nil, fmt.Errorf("rule reported %d findings; the limit is %d", len(pass.findings), MaxFindingsPerRule)
 	}
 	for _, finding := range pass.findings {
 		if err := validateFinding(finding, snapshot.Source); err != nil {
