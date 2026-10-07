@@ -37,7 +37,7 @@ go build -o bin/ef ./cmd/ef
 ./bin/ef lsp                              # Content-Length framed diagnostics, hover, definition
 ```
 
-`bun run demo` compiles and runs the native Go executable. Use `--target js` with build/run/check to select JavaScript. `bun run gate` checks Go formatting, Go vet, compiler and runtime tests, tracker consistency, and the public CLI/MCP process.
+`bun run demo` compiles and runs the native Go executable. Use `--target js` with build/run/check to select JavaScript. `bun run gate` checks Go formatting, Go vet, compiler and runtime tests, tracker consistency, and the public CLI/MCP process. The gate also verifies the pinned Effect reference tests, so run `scripts/init_upstream.sh` once per clone or worktree first.
 
 ## Example
 
