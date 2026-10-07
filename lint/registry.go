@@ -2,6 +2,7 @@ package lint
 
 import (
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -456,12 +457,11 @@ func (c *Configuration) Inspect() []RuleInfo {
 // AnalysisIdentity qualifies one lint analysis by every input a pack
 // receives. It combines the semantic snapshot and producer with the fact
 // schema, every selected pack identity and the configuration identity, the
-// digest of the snapshot exactly as a pack receives it, plus, for a report
-// a pack process produced, that process's execution identity. With the
-// configuration, the snapshot decides every other request field, so the
-// identity commits to the whole request. ReuseScope is the semantic
-// snapshot's scope, or "none" when the snapshot or the execution is
-// unqualified.
+// digest of the snapshot exactly as a pack receives it, plus, for one
+// pack's report, the request that pack was sent and, when a pack process
+// produced the report, that process's execution identity. ReuseScope is
+// the semantic snapshot's scope, or "none" when the snapshot or the
+// execution is unqualified.
 type AnalysisIdentity struct {
 	Digest        string   `json:"digest"`
 	ReuseScope    string   `json:"reuseScope"`
@@ -471,14 +471,22 @@ type AnalysisIdentity struct {
 	Configuration string   `json:"configuration"`
 	// Snapshot digests the snapshot's wire form: the document URI and byte
 	// count and every fact family, never the host-only source text.
-	Snapshot  string             `json:"snapshot"`
+	Snapshot string `json:"snapshot"`
+	// Request digests the request of a pack's report without its id: the
+	// pack namespace, version and manifest identity it names, the admitted
+	// rules with their effective options, and the snapshot. Two packs
+	// sharing one executable are two analyses. Configuration.Analysis,
+	// which evaluates no single pack, has none.
+	Request   string             `json:"request,omitempty"`
 	Execution *ExecutionIdentity `json:"execution,omitempty"`
 	InProcess bool               `json:"inProcess,omitempty"`
 }
 
 // ExecutionIdentity qualifies the process behind a report. Program is the
 // absolute path the runner started, which the process sees as its first
-// argument, and Dir its working directory. Executable is the content
+// argument, and Dir its working directory. Both are display text: JSON
+// replaces bytes that are not UTF-8, which a Unix path may hold, so Paths
+// digests their exact bytes, length-framed. Executable is the content
 // digest of that program file, read just before the runner started it.
 // Complete is false when that content cannot stand
 // for the pack's implementation: a script (a file starting with #!) runs an
@@ -491,10 +499,21 @@ type AnalysisIdentity struct {
 type ExecutionIdentity struct {
 	Program     string   `json:"program"`
 	Dir         string   `json:"dir"`
+	Paths       string   `json:"paths"`
 	Executable  string   `json:"executable"`
 	Complete    bool     `json:"complete"`
 	Environment string   `json:"environment"`
 	Variables   []string `json:"variables"`
+}
+
+// requested qualifies the analysis with the request of one pack's report,
+// whose id is not yet bound.
+func (a AnalysisIdentity) requested(request Request) AnalysisIdentity {
+	request.ID = ""
+	a.Request = digest(request)
+	a.Digest = ""
+	a.Digest = digest(a)
+	return a
 }
 
 // executed qualifies the analysis with the execution that produced it.
@@ -550,6 +569,20 @@ func digest(value any) string {
 	}
 	sum := sha256.Sum256(data)
 	return "sha256:" + hex.EncodeToString(sum[:])
+}
+
+// framedDigest commits to the exact bytes of each field. Length-prefixed
+// framing keeps it byte-exact where JSON text cannot: no encoding can merge
+// two values, and an empty field differs from an absent one.
+func framedDigest(fields ...string) string {
+	hash := sha256.New()
+	for _, field := range fields {
+		var length [8]byte
+		binary.BigEndian.PutUint64(length[:], uint64(len(field)))
+		hash.Write(length[:])
+		hash.Write([]byte(field))
+	}
+	return "sha256:" + hex.EncodeToString(hash.Sum(nil))
 }
 
 // Rule statuses. Only completed establishes that a rule found nothing.

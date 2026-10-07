@@ -443,6 +443,37 @@ func TestAnalysisIdentityQualifiesEveryPackInput(t *testing.T) {
 	}
 }
 
+// Two selected packs can share one executable. Each run sends its own
+// namespace in the request and the SDK checks it, so the two reports
+// differ, and so must their analyses, whether or not a process started.
+func TestAnalysisIdentityQualifiesTheRequestedPack(t *testing.T) {
+	other := fixtureManifest(t, "serve")
+	other.Namespace = "other"
+	registry, err := NewRegistry(testBuiltins, fixtureManifest(t, "serve"), other)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := func(config, namespace string) Report {
+		t.Helper()
+		report, err := Run(context.Background(), configure(t, registry, config), namespace, testSnapshot(), RunOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return report
+	}
+	served, refused := run(`{"version":1}`, "fixture"), run(`{"version":1}`, "other")
+	if !served.Complete || refused.Complete || !strings.Contains(refused.Rules[0].Reason, `request is for pack "other"`) {
+		t.Fatalf("%+v\n%+v", served, refused)
+	}
+	if served.Analysis.Digest == refused.Analysis.Digest {
+		t.Errorf("two packs' reports share the analysis %s", served.Analysis.Digest)
+	}
+	off := `{"version":1,"rules":{"fixture/rename-main":"off","other/rename-main":"off"}}`
+	if a, b := run(off, "fixture"), run(off, "other"); a.Analysis.Execution != nil || a.Analysis.Digest == b.Analysis.Digest {
+		t.Errorf("unstarted packs share the analysis %s", a.Analysis.Digest)
+	}
+}
+
 func fixtureConfiguration(t *testing.T) *Configuration {
 	t.Helper()
 	registry, err := NewRegistry(testBuiltins, fixtureManifest(t, "serve"))

@@ -1,9 +1,6 @@
 package lint
 
 import (
-	"crypto/sha256"
-	"encoding/binary"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -176,23 +173,14 @@ func (e processEnvironment) names() []string {
 }
 
 // digest commits to the policy, platform and every variable's name and
-// value bytes. Length-prefixed framing keeps it byte-exact: no encoding
-// can merge two values, and an empty value differs from an absent one.
+// value bytes, framed (framedDigest): an empty value differs from an
+// absent one.
 func (e processEnvironment) digest(goarch string) string {
-	hash := sha256.New()
-	frame := func(text string) {
-		var length [8]byte
-		binary.BigEndian.PutUint64(length[:], uint64(len(text)))
-		hash.Write(length[:])
-		hash.Write([]byte(text))
-	}
-	frame(environmentPolicy)
-	frame(e.goos + "/" + goarch)
+	fields := []string{environmentPolicy, e.goos + "/" + goarch}
 	for _, current := range e.variables {
-		frame(canonicalName(e.goos, current.name))
-		frame(current.value)
+		fields = append(fields, canonicalName(e.goos, current.name), current.value)
 	}
-	return "sha256:" + hex.EncodeToString(hash.Sum(nil))
+	return framedDigest(fields...)
 }
 
 // EnvSelection is a list of host variable names to pass to a pack. Its

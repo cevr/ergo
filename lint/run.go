@@ -269,7 +269,7 @@ func qualifyExecutable(executable Executable, dir string) (string, ExecutionIden
 		return "", ExecutionIdentity{}, &ExecutionFailure{Code: FailureSpawn, Message: "read pack executable: " + err.Error()}
 	}
 	script := string(head.data) == "#!"
-	return path, ExecutionIdentity{Program: path, Dir: dir, Executable: "sha256:" + hex.EncodeToString(hash.Sum(nil)), Complete: !script && len(executable.Args) == 0}, nil
+	return path, ExecutionIdentity{Program: path, Dir: dir, Paths: framedDigest(path, dir), Executable: "sha256:" + hex.EncodeToString(hash.Sum(nil)), Complete: !script && len(executable.Args) == 0}, nil
 }
 
 // runProcess starts the pack at path in its own process group, writes the

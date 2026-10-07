@@ -204,7 +204,7 @@ func prepare(configuration *Configuration, namespace string, snapshot *Snapshot)
 			Rules:    []RequestRule{},
 			Snapshot: wire,
 		},
-		report: Report{Analysis: configuration.analysis(snapshot, wire), Complete: true, Rules: []RuleStatus{}, Findings: []ReportedFinding{}},
+		report: Report{Complete: true, Rules: []RuleStatus{}, Findings: []ReportedFinding{}},
 	}
 	for _, metadata := range manifest.Rules {
 		id := namespace + "/" + metadata.Name
@@ -220,6 +220,7 @@ func prepare(configuration *Configuration, namespace string, snapshot *Snapshot)
 		work.settings[metadata.Name] = setting
 		work.request.Rules = append(work.request.Rules, RequestRule{Name: metadata.Name, Version: metadata.Version, Options: setting.Options.canonical()})
 	}
+	work.report.Analysis = configuration.analysis(snapshot, wire).requested(work.request)
 	return work, nil
 }
 
