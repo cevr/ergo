@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -408,16 +409,34 @@ func TestGraphRequestRefusals(t *testing.T) {
 		{map[string]any{"focus": "x", "depth": 1.5}, GraphRefusalInvocation},
 		{map[string]any{"focus": "x", "depth": "2"}, GraphRefusalInvocation},
 		{map[string]any{"focus": "x", "depth": 65}, GraphRefusalDepthLimit},
+		// Every integer-valued depth meets the hop limit before narrowing,
+		// however it arrives: an int, an MCP float64 or a JSON number.
+		{map[string]any{"focus": "x", "depth": 3000000000}, GraphRefusalDepthLimit},
+		{map[string]any{"focus": "x", "depth": float64(3000000000)}, GraphRefusalDepthLimit},
+		{map[string]any{"focus": "x", "depth": 1e300}, GraphRefusalDepthLimit},
+		{map[string]any{"focus": "x", "depth": json.Number("99999999999999999999")}, GraphRefusalDepthLimit},
+		{map[string]any{"focus": "x", "depth": math.Inf(1)}, GraphRefusalInvocation},
+		{map[string]any{"focus": "x", "depth": math.NaN()}, GraphRefusalInvocation},
+		{map[string]any{"focus": "x", "depth": -1e300}, GraphRefusalInvocation},
+		{map[string]any{"focus": "x", "depth": json.Number("2.5")}, GraphRefusalInvocation},
 		{map[string]any{"focus": ""}, GraphRefusalInvocation},
 		{map[string]any{"edgeKinds": []any{"retains"}}, GraphRefusalEdgeKind},
 		{map[string]any{"edgeKinds": []any{}}, GraphRefusalInvocation},
 		{map[string]any{"edgeKinds": "calls"}, GraphRefusalInvocation},
-		{map[string]any{"kind": "layers", "collapse": []any{"x"}}, GraphRefusalCollapse},
+		{map[string]any{"kind": "layers", "collapse": []any{"x"}}, GraphRefusalIncompatible},
 		{map[string]any{"mode": "build"}, GraphRefusalIncompatible},
 		{map[string]any{"target": "go"}, GraphRefusalInvocation},
 	} {
-		_, err := ParseGraphRequest(test.fields)
-		requireGraphRefusal(t, err, test.code)
+		t.Run(fmt.Sprintf("%v", test.fields), func(t *testing.T) {
+			_, err := ParseGraphRequest(test.fields)
+			requireGraphRefusal(t, err, test.code)
+		})
+	}
+	for _, depth := range []any{2, 2.0, json.Number("2"), json.Number("2.0")} {
+		request, err := ParseGraphRequest(map[string]any{"focus": "x", "depth": depth})
+		if err != nil || request.Depth == nil || *request.Depth != 2 {
+			t.Fatalf("integer-valued depth %#v was not admitted as 2: %v", depth, err)
+		}
 	}
 	unchecked := CompileAt(`fn nope() -> missing {}`, "go", ".")
 	_, err := unchecked.GraphView(graphRequest(t, map[string]any{"kind": "dependency"}))

@@ -449,16 +449,17 @@ func ParseGraphRequest(fields map[string]any) (GraphRequest, error) {
 	}
 	request.Focus = focus
 	if value, present := fields["depth"]; present {
-		depth, ok := graphInteger(value)
-		if !ok || depth < 0 {
+		wide, ok := graphDepth(value)
+		if !ok {
 			return request, graphRefusal(GraphRefusalInvocation, "depth must be a non-negative integer")
 		}
 		if !hasFocus {
 			return request, graphRefusal(GraphRefusalIncompatible, "depth requires focus")
 		}
-		if depth > defaultGraphViewLimits.Depth {
-			return request, graphRefusal(GraphRefusalDepthLimit, "depth %d exceeds the %d-hop limit", depth, defaultGraphViewLimits.Depth)
+		if wide > float64(defaultGraphViewLimits.Depth) {
+			return request, graphRefusal(GraphRefusalDepthLimit, "depth %g exceeds the %d-hop limit", wide, defaultGraphViewLimits.Depth)
 		}
+		depth := int(wide)
 		request.Depth = &depth
 	}
 	if direction, present, err := text("direction"); err != nil {
@@ -493,7 +494,7 @@ func ParseGraphRequest(fields map[string]any) (GraphRequest, error) {
 		return request, err
 	}
 	if len(request.Collapse) > 0 && graphKindContainment[request.Kind] == "" {
-		return request, graphRefusal(GraphRefusalCollapse, "graph kind %s has no containment groups to collapse; shared bindings are not owned by one parent", request.Kind)
+		return request, graphRefusal(GraphRefusalIncompatible, "collapse does not apply to graph kind %s; it has no containment groups because shared bindings are not owned by one parent", request.Kind)
 	}
 	if mode, present, err := text("mode"); err != nil {
 		return request, err
@@ -512,20 +513,31 @@ func ParseGraphRequest(fields map[string]any) (GraphRequest, error) {
 	return request, nil
 }
 
-func graphInteger(value any) (int, bool) {
+// graphDepth admits a depth however its transport decoded it: an int from a
+// Go caller, a float64 from MCP or CLI JSON, or a json.Number. It rejects a
+// non-finite, non-integral or negative value and returns the integer value
+// without narrowing, so the hop limit is checked before conversion and an
+// excessive depth gets the same refusal from every transport.
+func graphDepth(value any) (float64, bool) {
+	var depth float64
 	switch value := value.(type) {
 	case int:
-		return value, true
+		depth = float64(value)
 	case float64:
-		if value != math.Trunc(value) || value < math.MinInt32 || value > math.MaxInt32 {
+		depth = value
+	case json.Number:
+		parsed, err := strconv.ParseFloat(string(value), 64)
+		if err != nil {
 			return 0, false
 		}
-		return int(value), true
-	case json.Number:
-		n, err := strconv.Atoi(string(value))
-		return n, err == nil
+		depth = parsed
+	default:
+		return 0, false
 	}
-	return 0, false
+	if math.IsNaN(depth) || math.IsInf(depth, 0) || depth != math.Trunc(depth) || depth < 0 {
+		return 0, false
+	}
+	return depth, true
 }
 
 func (request GraphRequest) viewLimits(r *Result) GraphViewLimits {

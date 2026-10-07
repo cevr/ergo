@@ -243,8 +243,11 @@ func parseOptions(args []string) (options, error) {
 				}
 				var value any = args[i]
 				if option.Field == "depth" {
-					if n, err := strconv.Atoi(args[i]); err == nil {
-						value = n
+					// The flag text decodes as the JSON value MCP would
+					// carry, so both adapters admit the same depth.
+					var decoded any
+					if err := json.Unmarshal([]byte(args[i]), &decoded); err == nil {
+						value = decoded
 					}
 				}
 				opts.graph[option.Field] = value
