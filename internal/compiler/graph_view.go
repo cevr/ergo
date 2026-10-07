@@ -75,17 +75,16 @@ type GraphViewEdgeData struct {
 // GraphNodeFacts are the checked facts of one published node. Each kind fills
 // only the fields that have meaning for it.
 type GraphNodeFacts struct {
-	Kind      string                 `json:"kind"`
-	Name      string                 `json:"name,omitempty"`
-	Source    string                 `json:"source,omitempty"`
-	Span      *Span                  `json:"span,omitempty"`
-	Contract  *ValueType             `json:"contract,omitempty"`
-	Layer     *GraphLayerFacts       `json:"layer,omitempty"`
-	Binding   *GraphBindingFacts     `json:"binding,omitempty"`
-	Retention *GraphRetentionFacts   `json:"retention,omitempty"`
-	Collapsed *GraphCollapsedFacts   `json:"collapsed,omitempty"`
-	Frontier  bool                   `json:"frontier,omitempty"`
-	Selection *GraphLayerSelectFacts `json:"selection,omitempty"`
+	Kind      string               `json:"kind"`
+	Name      string               `json:"name,omitempty"`
+	Source    string               `json:"source,omitempty"`
+	Span      *Span                `json:"span,omitempty"`
+	Contract  *ValueType           `json:"contract,omitempty"`
+	Layer     *GraphLayerFacts     `json:"layer,omitempty"`
+	Binding   *GraphBindingFacts   `json:"binding,omitempty"`
+	Retention *GraphRetentionFacts `json:"retention,omitempty"`
+	Collapsed *GraphCollapsedFacts `json:"collapsed,omitempty"`
+	Frontier  bool                 `json:"frontier,omitempty"`
 }
 
 // GraphEdgeFacts identify one checked relation occurrence.
@@ -349,7 +348,7 @@ func GraphOptionSchema() map[string]any {
 var graphKindRelations = map[GraphKind][]string{
 	GraphKindDependency:  {"adapts", "calls", "constructs", "contains", "implements", "materializes", "originates", "provides", "provides-layer", "references", "requires"},
 	GraphKindLayers:      {"consumes-input", "depends-on", "merges", "replaces", "requires-input", "selects"},
-	GraphKindApplication: {"retains", "runtime-requires"},
+	GraphKindApplication: {"retains", "runtime-requires", "selects"},
 }
 
 // graphKindContainment names the forest relation collapse groups follow. A
@@ -691,13 +690,7 @@ func (r *Result) layerGraphFacts(limits GraphViewLimits) (*graphFacts, error) {
 		for _, node := range plan.Nodes {
 			bindingSpan := node.Span
 			facts.addNode(GraphViewNode{ID: node.ID, Label: node.Service, Data: GraphViewNodeData{Effra: GraphNodeFacts{Kind: "layer-binding", Name: node.Service, Span: &bindingSpan, Binding: &GraphBindingFacts{Service: node.Service, ServiceIdentity: node.ServiceIdentity}}}}, dependencyContract{})
-			selection := &GraphLayerSelectFacts{
-				Public: node.Public, Implementation: node.Implementation, ImplementationIdentity: node.ImplementationIdentity,
-				SelectionSpan: node.SelectionSpan, Occurrences: node.Occurrences, Replacements: node.Replacements,
-				ConstructionRequirements: node.Requirements, ConstructionFailures: node.Failures,
-				Constructor: node.Constructor, Parameters: node.Parameters, Arguments: node.Arguments, Owner: node.Owner,
-			}
-			facts.addEdge(GraphViewEdge{ID: graphTupleID("edge", "selects", plan.ID, node.ID), SourceID: plan.ID, TargetID: node.ID, Label: "selects", Data: GraphViewEdgeData{Effra: GraphEdgeFacts{Relation: "selects", Plan: plan.ID, Selection: selection}}}, layerNodeContracts(node)...)
+			facts.addLayerSelection(plan.ID, node.ID, node)
 			for _, dependency := range node.Dependencies {
 				facts.addEdge(GraphViewEdge{ID: graphTupleID("edge", "depends-on", node.ID, dependency, plan.ID), SourceID: node.ID, TargetID: dependency, Label: "depends-on", Data: GraphViewEdgeData{Effra: GraphEdgeFacts{Relation: "depends-on", Plan: plan.ID}}})
 			}
@@ -761,6 +754,20 @@ type GraphLayerSelectFacts struct {
 	Parameters               []Param         `json:"configurationParameters,omitempty"`
 	Arguments                []LayerArgument `json:"configurationArguments,omitempty"`
 	Owner                    string          `json:"plannedOwner"`
+}
+
+// addLayerSelection publishes one plan's selection of a canonical binding as a
+// plan-qualified selects edge carrying the selection's constructor and
+// configuration types. A binding shared by several plans keeps one node, and
+// each plan's effective implementation lives on its own edge.
+func (f *graphFacts) addLayerSelection(planNode, bindingNode string, node LayerNode) {
+	selection := &GraphLayerSelectFacts{
+		Public: node.Public, Implementation: node.Implementation, ImplementationIdentity: node.ImplementationIdentity,
+		SelectionSpan: node.SelectionSpan, Occurrences: node.Occurrences, Replacements: node.Replacements,
+		ConstructionRequirements: node.Requirements, ConstructionFailures: node.Failures,
+		Constructor: node.Constructor, Parameters: node.Parameters, Arguments: node.Arguments, Owner: node.Owner,
+	}
+	f.addEdge(GraphViewEdge{ID: graphTupleID("edge", "selects", planNode, bindingNode), SourceID: planNode, TargetID: bindingNode, Label: "selects", Data: GraphViewEdgeData{Effra: GraphEdgeFacts{Relation: "selects", Plan: planNode, Selection: selection}}}, layerNodeContracts(node)...)
 }
 
 // GraphRetentionFacts identify one retained application requirement or a
@@ -1241,18 +1248,34 @@ func ValidateGraphView(view *GraphView) error {
 		if !slices.Contains(relations, edge.Data.Effra.Relation) {
 			return fmt.Errorf("graph edge %s has relation %q outside kind %s", edge.ID, edge.Data.Effra.Relation, effra.Kind)
 		}
-		if plan := edge.Data.Effra.Plan; plan != "" && effra.Kind == GraphKindLayers && nodes[plan] == nil {
-			return fmt.Errorf("graph edge %s references unpublished plan %s", edge.ID, plan)
-		}
-		if selection := edge.Data.Effra.Selection; selection != nil {
-			for _, replacement := range selection.Replacements {
-				if nodes[replacement.ID] == nil {
-					return fmt.Errorf("graph edge %s references unpublished replacement %s", edge.ID, replacement.ID)
-				}
+		for _, reference := range graphEdgeReferences(effra.Kind, edge) {
+			if nodes[reference.id] == nil {
+				return fmt.Errorf("graph edge %s references unpublished %s %s", edge.ID, reference.role, reference.id)
 			}
 		}
 	}
 	return validateGraphViewReferences(view)
+}
+
+// graphNodeReference is one node an edge names in its metadata rather than
+// as an endpoint.
+type graphNodeReference struct{ role, id string }
+
+// graphEdgeReferences lists the nodes an edge's metadata names. Its plan is
+// the node of the plan qualifying the relation in every kind. Replacement
+// sites are nodes of the layers kind; the application kind retains
+// requirements, so there they stay inline source sites of the selection.
+func graphEdgeReferences(kind GraphKind, edge GraphViewEdge) []graphNodeReference {
+	references := []graphNodeReference{}
+	if plan := edge.Data.Effra.Plan; plan != "" {
+		references = append(references, graphNodeReference{"plan", plan})
+	}
+	if selection := edge.Data.Effra.Selection; selection != nil && kind == GraphKindLayers {
+		for _, replacement := range selection.Replacements {
+			references = append(references, graphNodeReference{"replacement", replacement.ID})
+		}
+	}
+	return references
 }
 
 // qualifiedDeclarationPublished resolves a data declaration qualifier
@@ -1402,8 +1425,9 @@ func applicationNodeID(kind ApplicationRequirementKind, identity string) string 
 
 // applicationGraphFacts projects one native application plan: each retained
 // requirement with its limited first-witness provenance, provider operation
-// origins, hidden selected layer nodes with their effective replacements,
-// and the runtime catalog closure. It plans; it never builds or emits.
+// origins, every retained plan's selection of its layer nodes (hidden ones
+// included) with the effective replacement, and the runtime catalog closure.
+// It plans; it never builds or emits.
 func (r *Result) applicationGraphFacts(request GraphRequest, limits GraphViewLimits) (*graphFacts, error) {
 	if r.Target != "go" {
 		return nil, graphRefusal(GraphRefusalTarget, "application graphs plan native Go applications; target %s has no application plan", r.Target)
@@ -1418,6 +1442,7 @@ func (r *Result) applicationGraphFacts(request GraphRequest, limits GraphViewLim
 		"native Go application plan for one entry mode; computed without build, emission or execution",
 		"provenance is the first checked witness of each requirement, not every path that retains it",
 		"callable-value requirements are the conservative target set of every dynamic call",
+		"a layer node shared by several retained plans is one node; each plan's effective selection lives on its selects edge",
 		"a retained requirement is a planned emission obligation; the view makes no JavaScript retention or bundler tree-shaking claim",
 		"runtime-closure nodes are catalog dependencies the selected runtime roots close over",
 	}
@@ -1452,24 +1477,28 @@ func (r *Result) applicationGraphFacts(request GraphRequest, limits GraphViewLim
 		if err := retains(requirement.ViaKind, requirement.Via, requirement.Kind, requirement.Identity, requirement.Reason); err != nil {
 			return nil, err
 		}
-		if requirement.Kind != RequiresLayerNode {
+	}
+	// A retained plan retains each of its selected nodes, so every retained
+	// plan publishes its own selection of the canonical node it may share.
+	for _, requirement := range plan.Requirements {
+		if requirement.Kind != RequiresLayer {
 			continue
 		}
-		layer := layers[requirement.Via]
-		node := layerPlanNode(layer, requirement.Identity)
-		if node == nil {
-			return nil, graphRefusal(GraphRefusalInvalidView, "retained layer node %s has no checked plan selection", requirement.Identity)
+		layer := layers[requirement.Identity]
+		if layer == nil {
+			return nil, graphRefusal(GraphRefusalInvalidView, "retained layer %s has no checked plan", requirement.Identity)
 		}
-		fact := facts.nodes[applicationNodeID(requirement.Kind, requirement.Identity)]
-		fact.node.Label = node.Service
-		fact.node.Data.Effra.Binding = &GraphBindingFacts{Service: node.Service, ServiceIdentity: node.ServiceIdentity}
-		fact.node.Data.Effra.Selection = &GraphLayerSelectFacts{
-			Public: node.Public, Implementation: node.Implementation, ImplementationIdentity: node.ImplementationIdentity,
-			SelectionSpan: node.SelectionSpan, Occurrences: node.Occurrences, Replacements: node.Replacements,
-			ConstructionRequirements: node.Requirements, ConstructionFailures: node.Failures,
-			Constructor: node.Constructor, Parameters: node.Parameters, Arguments: node.Arguments, Owner: node.Owner,
+		planNode := applicationNodeID(RequiresLayer, layer.ID)
+		for _, node := range layer.Nodes {
+			bindingNode := applicationNodeID(RequiresLayerNode, node.ID)
+			fact := facts.nodes[bindingNode]
+			if fact == nil {
+				return nil, graphRefusal(GraphRefusalInvalidView, "layer node %s of retained plan %s is not retained", node.ID, layer.ID)
+			}
+			fact.node.Label = node.Service
+			fact.node.Data.Effra.Binding = &GraphBindingFacts{Service: node.Service, ServiceIdentity: node.ServiceIdentity}
+			facts.addLayerSelection(planNode, bindingNode, node)
 		}
-		fact.values = layerNodeContracts(*node)
 	}
 	for _, origin := range plan.Origins {
 		if err := retains(origin.ViaKind, origin.Via, origin.Kind, origin.Identity, string(origin.Kind)); err != nil {
@@ -1509,16 +1538,4 @@ func (r *Result) applicationGraphFacts(request GraphRequest, limits GraphViewLim
 		return nil, facts.err
 	}
 	return facts, nil
-}
-
-func layerPlanNode(plan *LayerPlan, id string) *LayerNode {
-	if plan == nil {
-		return nil
-	}
-	for i := range plan.Nodes {
-		if plan.Nodes[i].ID == id {
-			return &plan.Nodes[i]
-		}
-	}
-	return nil
 }
