@@ -397,7 +397,13 @@ func (c *checker) callableCall(e *Expr, env map[string]checkedExpression, inEffe
 	if !local {
 		return checkedExpression{}, false
 	}
+	previous := c.hostCallee
+	c.hostCallee = e.Left
 	callee := c.expr(e.Left, env, inEffect)
+	c.hostCallee = previous
+	if e.Left.Kind == "member" && e.Left.Text == "hostMethod" {
+		return c.hostMethodCall(e, callee, env, inEffect), true
+	}
 	node := callee.node()
 	if node == nil || node.Kind != "callable" {
 		c.diagnostic("EF103", "local value is not callable", e.Span)
