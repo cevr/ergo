@@ -53,11 +53,18 @@ func TestRecipeDataCLIAndMCPParity(t *testing.T) {
 	if value["contract"].(map[string]any)["ref"] != result["ref"] || !reflect.DeepEqual(value["failures"], []any{"Rejected"}) || !reflect.DeepEqual(value["requirements"], []any{"Console"}) {
 		t.Fatalf("enum payload recipe lost identity or rows: %v", value)
 	}
+	assertMCPMatchesCLI(t, binary, root, "queue.ef", "delivery", offset, inspect, query)
+}
+
+// assertMCPMatchesCLI asks the MCP server for the same symbol inspection and
+// typeAt query as the CLI and requires identical canonical projections.
+func assertMCPMatchesCLI(t *testing.T, binary, root, name, symbol string, offset int, inspect, query map[string]any) {
+	t.Helper()
 	messages := []map[string]any{
-		{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": map[string]any{"protocolVersion": "2025-11-25", "capabilities": map[string]any{}, "clientInfo": map[string]any{"name": "recipe-test", "version": "1"}}},
+		{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": map[string]any{"protocolVersion": "2025-11-25", "capabilities": map[string]any{}, "clientInfo": map[string]any{"name": "parity-test", "version": "1"}}},
 		{"jsonrpc": "2.0", "method": "notifications/initialized"},
-		{"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": map[string]any{"name": "code.inspect", "arguments": map[string]any{"file": "queue.ef", "symbol": "delivery"}}},
-		{"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": map[string]any{"name": "code.typeAt", "arguments": map[string]any{"file": "queue.ef", "offset": offset}}},
+		{"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": map[string]any{"name": "code.inspect", "arguments": map[string]any{"file": name, "symbol": symbol}}},
+		{"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": map[string]any{"name": "code.typeAt", "arguments": map[string]any{"file": name, "offset": offset}}},
 	}
 	var input bytes.Buffer
 	for _, message := range messages {
@@ -86,7 +93,7 @@ func TestRecipeDataCLIAndMCPParity(t *testing.T) {
 		assertResponseReferences(t, mcp)
 		for _, key := range pair.keys {
 			if !reflect.DeepEqual(pair.cli[key], mcp[key]) {
-				t.Fatalf("recipe CLI/MCP %s mismatch", key)
+				t.Fatalf("%s CLI/MCP %s mismatch", symbol, key)
 			}
 		}
 	}

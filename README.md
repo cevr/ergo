@@ -10,7 +10,7 @@ The [contender roadmap](docs/contender-roadmap.md) identifies what real ports st
 
 **Status: runnable prototype.** Syntax, APIs and inspection schemas are experimental. Go is the default target; JavaScript emits pinned Effect. This is a server language experiment, with no kernel or hard real-time execution profile.
 
-The runnable prototype is a small Go compiler that checks `.ef` source and produces native Go executables or JavaScript using Effect 4.0.1. It supports lazy effects, closed failure/service rows, nominal services, explicit provision, selective recovery, and canonical JSON inspection through CLI and read-only MCP. Both targets support owning scopes, child fibers, cooperative cancellation, and timeouts that wait for cleanup. Go additionally supports automatic primitive host imports, managed files, runtime snapshots, and an HTTP server.
+The runnable prototype is a small Go compiler that checks `.ef` source and produces native Go executables or JavaScript using Effect 4.0.1. It supports lazy effects, closed failure/service rows, nominal services, explicit provision, selective and payload-binding recovery, and canonical JSON inspection through CLI and read-only MCP. Both targets support owning scopes, child fibers, cooperative cancellation, and timeouts that wait for cleanup. Go additionally supports automatic primitive host imports, managed files, runtime snapshots, and an HTTP server.
 
 ## Try it
 
@@ -77,6 +77,8 @@ The JavaScript library build exports functions, service keys, and providers for 
 | [callables-factory.ef](examples/callables-factory.ef) | Returned callable contracts separate from factory failures and services | Go / JS |
 | [recipes-retry.ef](examples/recipes-retry.ef) | Lazy typed recipes stored in generic records and Option; each retry runs again | Go / JS |
 | [recipes-queue.ef](examples/recipes-queue.ef) | Recipe enum payloads, Result slots and recipe-returning callable fields | Go / JS |
+| [recovery-outcome.ef](examples/recovery-outcome.ef) | Payload-binding recovery of a stored job recipe into an Outcome | Go / JS |
+| [recovery-codec.ef](examples/recovery-codec.ef) | Effectful recovery handler converting a decode failure into a domain failure | Go / JS |
 | [concurrency.ef](examples/concurrency.ef) | Child join/interrupt and deadline recovery | Go / JS |
 | [causal.ef](examples/causal.ef) | Managed virtual time, shared latches and causal cleanup tests | Go / JS |
 | [imports.ef](examples/imports.ef) | Automatic native signatures, partial results and context forwarding | Go |
