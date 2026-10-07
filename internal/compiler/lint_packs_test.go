@@ -84,8 +84,8 @@ func TestLintWithMergesPackStatuses(t *testing.T) {
 	if failed.Complete || failed.LintPassed || failed.Errors != 1 || failed.LintDiagnostics[0].Code != lintRunnerCode || failed.LintDiagnostics[0].Message != "rule acme/a of pack acme (sha256:m) failed: boom" {
 		t.Fatalf("failed: %+v", failed)
 	}
-	// Findings order by offset; on equal offsets built-in advice precedes
-	// pack findings, and packs keep their namespace order.
+	// Findings order by offset; on equal offsets packs keep their
+	// namespace order.
 	finding := func(rule string, offset int) lintsdk.ReportedFinding {
 		return lintsdk.ReportedFinding{Rule: rule, Severity: lintsdk.SeverityInformation, Message: rule, Span: lintsdk.Span{Offset: offset, Length: 1, Line: 1, Column: offset + 1}}
 	}
@@ -100,5 +100,30 @@ func TestLintWithMergesPackStatuses(t *testing.T) {
 	}
 	if strings.Join(order, ",") != "a/y,b/x,a/x" || merged.Information != 3 || !merged.LintPassed || !merged.Complete {
 		t.Fatalf("order %v: %+v", order, merged)
+	}
+}
+
+// On an equal offset, built-in advice comes first and then packs in
+// namespace order.
+func TestLintWithOrdersBuiltinAdviceBeforePackFindingsAtAnEqualOffset(t *testing.T) {
+	result := CompileAt("effect fn task() -> string { \"ok\" }\neffect fn main() -> void { let forgotten = task(); void }", "go", ".")
+	builtin := result.Lint(false)
+	if len(builtin.LintDiagnostics) != 1 || builtin.LintDiagnostics[0].Rule != "unused-recipe" {
+		t.Fatalf("control: %+v", builtin.LintDiagnostics)
+	}
+	span := builtin.LintDiagnostics[0].Span
+	at := func(rule string) lintsdk.ReportedFinding {
+		return lintsdk.ReportedFinding{Rule: rule, Severity: lintsdk.SeverityWarning, Message: rule, Span: lintsdk.Span{Offset: span.Offset, Length: span.Length, Line: span.Line, Column: span.Column}}
+	}
+	merged := result.LintWith(false, LintPacks{Reports: []LintPackReport{
+		{Pack: "a", Report: lintsdk.Report{Complete: true, Findings: []lintsdk.ReportedFinding{at("a/x")}}},
+		{Pack: "b", Report: lintsdk.Report{Complete: true, Findings: []lintsdk.ReportedFinding{at("b/x")}}},
+	}})
+	var order []string
+	for _, diagnostic := range merged.LintDiagnostics {
+		order = append(order, diagnostic.Rule)
+	}
+	if strings.Join(order, ",") != "unused-recipe,a/x,b/x" {
+		t.Fatalf("order at offset %d: %v", span.Offset, order)
 	}
 }

@@ -300,8 +300,12 @@ func (r *Result) LintWith(strict bool, packs LintPacks) LintResult {
 			out.Suggestions++
 		}
 	}
-	runnerError := func(message string) {
-		out.LintDiagnostics = append(out.LintDiagnostics, LintDiagnostic{Code: lintRunnerCode, Rule: "lint-runner", Severity: "error", Message: message})
+	// Pack diagnostics join built-in advice only when the result is
+	// finished: appended last and stably sorted by offset, they follow
+	// built-in advice at an equal offset and keep their namespace order.
+	var packDiagnostics []LintDiagnostic
+	runnerError := func(to *[]LintDiagnostic, message string) {
+		*to = append(*to, LintDiagnostic{Code: lintRunnerCode, Rule: "lint-runner", Severity: "error", Message: message})
 		out.Errors++
 		out.Complete = false
 	}
@@ -312,12 +316,12 @@ func (r *Result) LintWith(strict bool, packs LintPacks) LintResult {
 			out.Complete = false
 		}
 		if report.Failure != nil {
-			runnerError(fmt.Sprintf("rule pack %s (%s) failed: %s: %s", pack.Pack, pack.Identity, report.Failure.Code, report.Failure.Message))
+			runnerError(&packDiagnostics, fmt.Sprintf("rule pack %s (%s) failed: %s: %s", pack.Pack, pack.Identity, report.Failure.Code, report.Failure.Message))
 			continue
 		}
 		for _, status := range report.Rules {
 			if status.Status == lintsdk.StatusFailed {
-				runnerError(fmt.Sprintf("rule %s of pack %s (%s) failed: %s", status.Rule, pack.Pack, pack.Identity, status.Reason))
+				runnerError(&packDiagnostics, fmt.Sprintf("rule %s of pack %s (%s) failed: %s", status.Rule, pack.Pack, pack.Identity, status.Reason))
 			}
 		}
 		for _, finding := range report.Findings {
@@ -325,11 +329,12 @@ func (r *Result) LintWith(strict bool, packs LintPacks) LintResult {
 			for _, related := range finding.Related {
 				diagnostic.Related = append(diagnostic.Related, RelatedLocation{Message: related.Message, Span: lintSpan(related.Span)})
 			}
-			out.LintDiagnostics = append(out.LintDiagnostics, diagnostic)
+			packDiagnostics = append(packDiagnostics, diagnostic)
 			count(diagnostic.Severity)
 		}
 	}
 	finish := func() LintResult {
+		out.LintDiagnostics = append(out.LintDiagnostics, packDiagnostics...)
 		slices.SortStableFunc(out.LintDiagnostics, func(a, b LintDiagnostic) int { return a.Span.Offset - b.Span.Offset })
 		if out.Errors > 0 || strict && out.Warnings > 0 || !r.Checked {
 			out.LintPassed = false
@@ -450,7 +455,7 @@ func (r *Result) LintWith(strict bool, packs LintPacks) LintResult {
 		}
 		findings, err := r.applyBuiltinRule(rule, snapshot)
 		if err != nil {
-			runnerError("built-in lint rule " + rule.Name + " did not complete: " + err.Error())
+			runnerError(&out.LintDiagnostics, "built-in lint rule "+rule.Name+" did not complete: "+err.Error())
 			continue
 		}
 		for _, finding := range findings {
