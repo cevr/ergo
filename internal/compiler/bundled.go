@@ -13,16 +13,15 @@ import (
 // This index is compiler-distributed. It never resolves paths through the
 // filesystem, Go importer, network or an untrusted user interface file.
 //
-//go:embed bundled/functions/*.ef bundled/conversions/*.ef bundled/data/*.ef bundled/json/*.ef
+//go:embed bundled/functions/*.ef bundled/conversions/*.ef bundled/data/*.ef
 var bundledSources embed.FS
 
 type bundledDeclaration struct {
 	Source       string
 	Dependencies []string
 	// Derivation marks a compiler-owned structural derivation. It has no
-	// source body: a request calls it with an explicit type and bounds, and
-	// the checker derives a plan from that type. Its witness template is a
-	// dependency.
+	// source body: a derive declaration names it and the checker derives a
+	// plan from the derived type.
 	Derivation *codecDerivation
 }
 
@@ -30,7 +29,7 @@ var bundledIndex = map[string]map[string]bundledDeclaration{
 	"effra/functions":   {"call": {Source: "bundled/functions/call.ef"}, "identity": {Source: "bundled/functions/identity.ef"}, "forwardFile": {Source: "bundled/functions/forward-file.ef"}},
 	"effra/conversions": {"Codec": {Source: "bundled/conversions/codec.ef"}, "witness": {Source: "bundled/conversions/witness.ef", Dependencies: []string{"Codec"}}},
 	"effra/data":        {"Option": {Source: "bundled/data/option.ef"}, "Result": {Source: "bundled/data/result.ef"}},
-	"effra/json":        {"Codec": {Source: "bundled/json/codec.ef"}, "codec": {Derivation: jsonCodecDerivation, Dependencies: []string{"Codec"}}},
+	"effra/json":        {"codec": {Derivation: jsonCodecDerivation}},
 }
 
 const bundledInterfaceVersion = "1"
@@ -167,7 +166,6 @@ func (r *Result) loadBundledImports(source string) {
 	}
 	var visit func(*Expr, map[string]bool)
 	var block func(*Block, map[string]bool)
-	var owner *Function
 	visit = func(e *Expr, locals map[string]bool) {
 		if e == nil {
 			return
@@ -179,13 +177,7 @@ func (r *Result) loadBundledImports(source string) {
 				} else {
 					queue = append(queue, request{module, e.Name, e.Span})
 				}
-				if bundledIndex[module][e.Name].Derivation != nil {
-					p.codecReferences = append(p.codecReferences, e)
-				}
 			}
-		}
-		if e.Kind == "call" && e.Left.Kind == "member" && e.Left.Left.Kind == "name" && !locals[e.Left.Left.Name] && bundledIndex[aliases[e.Left.Left.Name]][e.Left.Name].Derivation != nil {
-			p.codecRequests = append(p.codecRequests, codecRequestSite{call: e, owner: owner})
 		}
 		forEachExprChild(e, func(child *Expr) { visit(child, locals) })
 		block(e.Then, locals)
@@ -214,7 +206,6 @@ func (r *Result) loadBundledImports(source string) {
 		}
 	}
 	root := func(f *Function, extras []Param) {
-		owner = f
 		bound := map[string]bool{}
 		for _, param := range append(append([]Param{}, f.Params...), extras...) {
 			bound[param.Name] = true
@@ -223,6 +214,15 @@ func (r *Result) loadBundledImports(source string) {
 	}
 	for _, f := range p.Functions {
 		root(f, nil)
+	}
+	for _, codec := range p.Codecs {
+		if module := aliases[codec.Alias]; module != "" {
+			if len(queue) >= maxBundledReferences {
+				exhausted = true
+			} else {
+				queue = append(queue, request{module, codec.Member, codec.DerivationSpan})
+			}
+		}
 	}
 	for _, provider := range p.Providers {
 		for _, f := range provider.Methods {
@@ -252,13 +252,6 @@ func (r *Result) loadBundledImports(source string) {
 				}
 			}
 			r.BundledBindings = append(r.BundledBindings, BundledBinding{Module: req.module, Name: req.member, Declaration: identity, Content: content})
-			for _, dependency := range entry.Dependencies {
-				if len(queue) >= maxBundledReferences {
-					r.Diagnostics = append(r.Diagnostics, Diagnostic{Code: "EF126", Message: "bundled declaration closure exceeds budget", Span: req.span})
-					return
-				}
-				queue = append(queue, request{req.module, dependency, req.span})
-			}
 			continue
 		}
 		if entry.Source == "" {

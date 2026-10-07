@@ -707,8 +707,6 @@ func (p *applicationPlanner) expr(e *Expr, owner string) {
 		case "provider-constructor":
 			p.checkedProvider(e, owner, "provider-constructor")
 		case "data":
-		case "codec-request":
-			p.expr(e.codecRequest.fulfilment, owner)
 		default:
 			if f := e.ResolvedFunction; f != nil {
 				if p.operationServices[f] != nil {

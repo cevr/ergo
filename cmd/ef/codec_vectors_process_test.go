@@ -15,7 +15,7 @@ import (
 	rt "effra.local/prototype/runtime/effra"
 )
 
-// codecVectorWitnesses request, from ordinary declarations, one witness per
+// codecVectorWitnesses derive, from ordinary declarations, one witness per
 // U3a policy-vector plan with the same bounds. Derived node order differs
 // from the hand-written vector plans; behavior must not.
 var codecVectorWitnesses = map[string]string{
@@ -97,7 +97,7 @@ func codecVectorValue(plan string, raw json.RawMessage) (string, bool) {
 	return "", false
 }
 
-// The U3a policy vectors run through requested witnesses in real .ef test
+// The U3a policy vectors run through derived witnesses in real .ef test
 // programs on both targets: identical outcomes, encoded bytes and failure
 // messages, each equal to the vector's expectation.
 func TestDerivedCodecPolicyVectorsMatchAcrossGoAndJS(t *testing.T) {
@@ -128,9 +128,7 @@ func TestDerivedCodecPolicyVectorsMatchAcrossGoAndJS(t *testing.T) {
 	}
 	sort.Strings(names)
 	for _, name := range names {
-		request := codecVectorWitnesses[name]
-		domain := request[strings.Index(request, "<")+1 : strings.Index(request, ">")]
-		source.WriteString("fn " + name + "Json() -> Json.Codec<" + domain + "> {\n    " + request + "\n}\n")
+		source.WriteString("derive " + name + "Json = " + codecVectorWitnesses[name] + "\n")
 	}
 	// A vector is selected when both targets apply, its plan is derivable
 	// from declarations, and source can spell its input: a decode body is
@@ -149,7 +147,7 @@ func TestDerivedCodecPolicyVectorsMatchAcrossGoAndJS(t *testing.T) {
 		switch {
 		case vector.Direction == "decode" && vector.Body != nil:
 			body, _ := json.Marshal(*vector.Body)
-			input = "run " + vector.Plan + "Json().decode(" + string(body) + ")"
+			input = "run " + vector.Plan + "Json.decode(" + string(body) + ")"
 		case vector.Direction == "encode":
 			value, ok := codecVectorValue(vector.Plan, vector.Value)
 			if !ok {
@@ -163,7 +161,7 @@ func TestDerivedCodecPolicyVectorsMatchAcrossGoAndJS(t *testing.T) {
 		test := fmt.Sprintf("test_vector_%d", index)
 		encoded, _ := json.Marshal(vector.Expect.Encoded)
 		source.WriteString("effect fn " + test + "() -> void raises { AssertionFailed, JsonDecodeFailure, JsonEncodeFailure } uses { Assert } {\n")
-		source.WriteString("    let value = " + input + "\n    let encoded = run " + vector.Plan + "Json().encode(value)\n    run Assert.equalText(encoded, " + string(encoded) + ")\n}\n")
+		source.WriteString("    let value = " + input + "\n    let encoded = run " + vector.Plan + "Json.encode(value)\n    run Assert.equalText(encoded, " + string(encoded) + ")\n}\n")
 		expected[test] = vector
 	}
 	// Negative i64 values have no source literal; decode vectors cover them.

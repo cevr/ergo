@@ -23,7 +23,6 @@ examples/layers.ef
 examples/layers-workflow.ef
 internal/compiler/bundled/data/option.ef
 internal/compiler/bundled/data/result.ef
-internal/compiler/bundled/json/codec.ef
 examples/generic-users.ef
 examples/generic-settings.ef
 examples/codecs.ef

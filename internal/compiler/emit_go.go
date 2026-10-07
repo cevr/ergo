@@ -863,9 +863,6 @@ func (g *goEmitter) lower(e *Expr, effect bool, ret string, out *strings.Builder
 		right := g.expr(e.Right, effect, ret, out)
 		return "efTimeout(" + name + ", " + right + ")"
 	case "call":
-		if e.Text == "codec-request" {
-			return g.lower(e.codecRequest.fulfilment, effect, ret, out, wantValue)
-		}
 		if e.Text == "data" {
 			return g.constructCall(e, effect, ret, out)
 		}

@@ -25,18 +25,12 @@ record Order {
     state: OrderState
 }
 
-fn customerJson() -> Json.Codec<Customer> {
-    Json.codec<Customer>(maxBodyBytes: 1024, maxDepth: 1)
-}
-
-fn orderJson() -> Json.Codec<Order> {
-    Json.codec<Order>(maxBodyBytes: 4096, maxDepth: 3)
-}
+derive customerJson = Json.codec<Customer>(maxBodyBytes: 1024, maxDepth: 1)
+derive orderJson = Json.codec<Order>(maxBodyBytes: 4096, maxDepth: 3)
 
 effect fn reencode(body: string) -> string raises { JsonDecodeFailure, JsonEncodeFailure } {
-    let codec = orderJson()
-    let order = run codec.decode(body)
-    run codec.encode(order)
+    let order = run orderJson.decode(body)
+    run orderJson.encode(order)
 }
 
 effect fn test_order_round_trip() -> void raises { AssertionFailed, JsonDecodeFailure, JsonEncodeFailure } uses { Assert } {
@@ -51,7 +45,7 @@ effect fn test_unknown_variant_is_rejected() -> void raises { AssertionFailed, J
 }
 
 effect fn test_out_of_range_id_is_rejected() -> void raises { AssertionFailed, JsonEncodeFailure } uses { Assert } {
-    let result = run customerJson().decode("{\"id\":\"9223372036854775808\",\"name\":\"Ada\"}")
+    let result = run customerJson.decode("{\"id\":\"9223372036854775808\",\"name\":\"Ada\"}")
         .catch<JsonDecodeFailure>(Customer {
             id: 0,
             name: "rejected"
@@ -71,5 +65,5 @@ effect fn main() -> string raises { JsonDecodeFailure, JsonEncodeFailure } {
         customer: customer,
         state: cancelled
     }
-    run orderJson().encode(order)
+    run orderJson.encode(order)
 }

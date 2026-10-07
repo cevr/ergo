@@ -74,10 +74,7 @@ func (c *checker) checkTemplates() {
 				c.diagnostic("EF127", "duplicate template field "+field.Name, field.Span)
 			}
 			fields[field.Name] = true
-			// A distributed template field is a declared first-order parameter
-			// or a callable over declared parameters and first-order types,
-			// whose rows name failures its module declares.
-			if _, known := context[field.Type]; r.SourceID != "source:user" && !(known && field.sourceType == nil) && !distributedCallableField(field) {
+			if _, known := context[field.Type]; r.SourceID != "source:user" && (!known || field.sourceType != nil) {
 				c.diagnostic("EF127", "template fields require a declared first-order parameter", field.Span)
 			}
 		}
@@ -626,23 +623,6 @@ func (c *checker) instantiateDataFields(r *DataDeclaration, declared []Field, ar
 	return fields, true
 }
 
-// distributedCallableField admits a callable field whose parameters and
-// result are spelled by name, a declared parameter or a first-order type,
-// and which requires no service: the shape an opaque witness of a
-// compiler-owned derivation carries.
-func distributedCallableField(field Field) bool {
-	t := field.sourceType
-	if t == nil || t.Application != "" || t.ResultType != nil || len(t.Services) != 0 {
-		return false
-	}
-	for _, parameter := range t.ParameterTypes {
-		if parameter != nil {
-			return false
-		}
-	}
-	return true
-}
-
 func (c *checker) templateConstruct(e *Expr, env map[string]checkedExpression, inEffect bool) (checkedExpression, bool) {
 	if e.Kind == "call" {
 		root := e.Left
@@ -667,9 +647,6 @@ func (c *checker) templateConstruct(e *Expr, env map[string]checkedExpression, i
 	}
 	if r == nil {
 		return checkedExpression{}, false
-	}
-	if c.opaqueTemplate(r, e) {
-		return c.checkedData("invalid"), true
 	}
 	if variant != "" && e.Left.constructorType != nil {
 		c.diagnostic("EF127", "constructor arguments belong to the data declaration before its variant", e.Span)
