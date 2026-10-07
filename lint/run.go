@@ -123,15 +123,27 @@ func Run(ctx context.Context, configuration *Configuration, namespace string, sn
 	}
 	manifest, _ := configuration.registry.Pack(namespace)
 	limits := options.Limits.withDefaults()
-	response, size, failure := runProcess(ctx, manifest.Executable, options, limits, payload)
+	answer, failure := runProcess(ctx, manifest.Executable, options, limits, payload)
 	if failure == nil {
-		failure = work.accept(response, size, limits)
+		// A response refused after a clean transport keeps the evidence of
+		// the process that sent it.
+		if failure = work.accept(answer.response, answer.size, limits); failure != nil {
+			failure.Exit, failure.Stderr = answer.exit, answer.stderr
+		}
 	}
 	if failure != nil {
 		failure.Pack = namespace
 		work.fail(failure)
 	}
 	return work.finish(), nil
+}
+
+// processAnswer is a pack's decoded response with its payload size and the
+// evidence its process left: exit status and retained stderr.
+type processAnswer struct {
+	response     Response
+	size         int
+	exit, stderr string
 }
 
 type frameRead struct {
@@ -141,11 +153,12 @@ type frameRead struct {
 
 // runProcess starts the pack in its own process group, writes the request
 // frame, reads one bounded response frame and always kills the group and
-// reaps the pack before returning. It returns the decoded response with its
-// payload size.
-func runProcess(ctx context.Context, executable Executable, options RunOptions, limits Limits, payload []byte) (Response, int, *ExecutionFailure) {
+// reaps the pack before returning. A failure carries the process's exit
+// status and retained stderr; so does a successful answer, for a refusal
+// that acceptance decides later.
+func runProcess(ctx context.Context, executable Executable, options RunOptions, limits Limits, payload []byte) (processAnswer, *ExecutionFailure) {
 	if err := ctx.Err(); err != nil {
-		return Response{}, 0, &ExecutionFailure{Code: FailureCancelled, Message: "analysis was cancelled: " + err.Error()}
+		return processAnswer{}, &ExecutionFailure{Code: FailureCancelled, Message: "analysis was cancelled: " + err.Error()}
 	}
 	path := executable.Path
 	if !filepath.IsAbs(path) {
@@ -153,24 +166,24 @@ func runProcess(ctx context.Context, executable Executable, options RunOptions, 
 	}
 	path, err := filepath.Abs(path)
 	if err != nil {
-		return Response{}, 0, &ExecutionFailure{Code: FailureSpawn, Message: err.Error()}
+		return processAnswer{}, &ExecutionFailure{Code: FailureSpawn, Message: err.Error()}
 	}
 	stdinR, stdinW, err := os.Pipe()
 	if err != nil {
-		return Response{}, 0, &ExecutionFailure{Code: FailureSpawn, Message: err.Error()}
+		return processAnswer{}, &ExecutionFailure{Code: FailureSpawn, Message: err.Error()}
 	}
 	stdoutR, stdoutW, err := os.Pipe()
 	if err != nil {
 		stdinR.Close()
 		stdinW.Close()
-		return Response{}, 0, &ExecutionFailure{Code: FailureSpawn, Message: err.Error()}
+		return processAnswer{}, &ExecutionFailure{Code: FailureSpawn, Message: err.Error()}
 	}
 	stderrR, stderrW, err := os.Pipe()
 	if err != nil {
 		for _, file := range []*os.File{stdinR, stdinW, stdoutR, stdoutW} {
 			file.Close()
 		}
-		return Response{}, 0, &ExecutionFailure{Code: FailureSpawn, Message: err.Error()}
+		return processAnswer{}, &ExecutionFailure{Code: FailureSpawn, Message: err.Error()}
 	}
 	defer func() {
 		for _, file := range []*os.File{stdinW, stdoutR, stderrR} {
@@ -198,7 +211,7 @@ func runProcess(ctx context.Context, executable Executable, options RunOptions, 
 	stdoutW.Close()
 	stderrW.Close()
 	if err != nil {
-		return Response{}, 0, &ExecutionFailure{Code: FailureSpawn, Message: err.Error()}
+		return processAnswer{}, &ExecutionFailure{Code: FailureSpawn, Message: err.Error()}
 	}
 	pid := cmd.Process.Pid
 	waited := make(chan error, 1)
@@ -290,14 +303,15 @@ func runProcess(ctx context.Context, executable Executable, options RunOptions, 
 			failure = &ExecutionFailure{Code: FailureMalformed, Message: "response is not a protocol " + fmt.Sprint(ProtocolVersion) + " response: " + err.Error()}
 		}
 	}
+	retained := strings.ToValidUTF8(stderr.String(), "\uFFFD")
 	if failure != nil {
-		failure.Stderr = strings.ToValidUTF8(stderr.String(), "\uFFFD")
+		failure.Stderr = retained
 		if failure.Exit == "" && failure.Code != FailureSpawn {
 			failure.Exit = cmd.ProcessState.String()
 		}
-		return Response{}, 0, failure
+		return processAnswer{}, failure
 	}
-	return response, len(output.payload), nil
+	return processAnswer{response: response, size: len(output.payload), exit: cmd.ProcessState.String(), stderr: retained}, nil
 }
 
 // readResponse reads one bounded response frame and requires the stream to

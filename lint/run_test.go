@@ -166,7 +166,13 @@ func TestRunReportsCrashesAndMalformedOutput(t *testing.T) {
 		{"raw-status", FailureInvalid, `status "skipped"`},
 	} {
 		t.Run(run.mode, func(t *testing.T) {
-			assertPackFailure(t, runFixture(t, context.Background(), Limits{}, run.mode), run.code, run.message)
+			report := runFixture(t, context.Background(), Limits{}, run.mode)
+			assertPackFailure(t, report, run.code, run.message)
+			// Whether the transport or acceptance refused the response, the
+			// failure keeps the process's evidence.
+			if strings.HasPrefix(run.mode, "raw-") && (report.Failure.Exit == "" || !strings.Contains(report.Failure.Stderr, "raw fixture: "+run.mode)) {
+				t.Fatalf("%s lost its process evidence: %+v", run.mode, report.Failure)
+			}
 		})
 	}
 	// The response limits are explicit: the same pack passes under the

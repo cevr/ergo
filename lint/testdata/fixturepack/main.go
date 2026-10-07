@@ -155,8 +155,10 @@ type request struct {
 	} `json:"snapshot"`
 }
 
-// raw answers with a hand-built response for scenario.
+// raw answers with a hand-built response for scenario, after naming the
+// scenario on stderr.
 func raw(scenario string) {
+	fmt.Fprintln(os.Stderr, "raw fixture:", scenario)
 	reader := bufio.NewReader(os.Stdin)
 	header, _ := reader.ReadString('\n')
 	length, _ := strconv.Atoi(strings.Fields(header)[2])
