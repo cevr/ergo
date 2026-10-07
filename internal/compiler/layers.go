@@ -597,7 +597,9 @@ func (r *Result) LayerInspection(name, file string) (map[string]any, error) {
 func (c *checker) provideLayer(e *Expr, env map[string]checkedExpression, inEffect bool) checkedExpression {
 	program := c.expr(e.Left, env, inEffect)
 	if !program.isEffect() {
-		c.layerDiagnostic("EF105", "layer provision requires an Effect value", e.Span)
+		if !c.poisoned(program) {
+			c.layerDiagnostic("EF105", "layer provision requires an Effect value", e.Span)
+		}
 		return program
 	}
 	if _, shadowed := env[e.Name]; shadowed {
@@ -623,14 +625,15 @@ func (c *checker) provideLayer(e *Expr, env map[string]checkedExpression, inEffe
 	}
 	program.setOwnership(executeFacts(program.ownershipFacts(), region, ownershipOwnerLexical))
 	program.setCaptures(executeFacts(program.captureFacts(), region, ownershipOwnerLexical))
-	for _, facts := range [][]OwnershipFact{program.ownershipFacts(), program.captureFacts()} {
-		uncertain := false
-		for _, fact := range facts {
-			uncertain = uncertain || fact.Status == "unknown"
-		}
-		if uncertain || hasPotentialOwner(facts) || hasOwnedFact(facts, region) || hasOwnedClosed(facts) {
-			c.layerDiagnostic("EF123", "value owned by the closing layer provision or with unresolved ownership cannot escape", e.Span)
-		}
+	escaping := slices.Concat(program.ownershipFacts(), program.captureFacts())
+	uncertain := false
+	for _, fact := range escaping {
+		uncertain = uncertain || fact.Status == "unknown"
+	}
+	if uncertain || hasPotentialOwner(escaping) || hasOwnedFact(escaping, region) || hasOwnedClosed(escaping) {
+		c.reportOwnershipWith("value owned by the closing layer provision or with unresolved ownership cannot escape", e.Span, ownershipRoots(escaping, region), func(code, message string, span Span) {
+			c.layerDiagnostic(code, message, span)
+		})
 	}
 	for _, path := range plan.ConstructionPaths {
 		c.reasons = append(c.reasons, Contribution{Kind: "layer-construction-input", Names: []string{path.Input}, Span: path.Span})

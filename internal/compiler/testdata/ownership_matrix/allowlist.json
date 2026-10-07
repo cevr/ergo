@@ -1,0 +1,2864 @@
+[
+ {
+  "set": "matrix",
+  "name": "s3_run@1_cb_plain",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_timeout@1_plain",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_timeout@1_provide-in",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_timeout@1_provide-out",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_timeout@1_recover-in",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_timeout@1_recover-out",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_timeout@1_cb_plain",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_timeout@1_helper_plain",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_timeout@1_plain_if-main-first-value",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_timeout@1_plain_if-main-first-result",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_timeout@1_plain_if-main-second-value",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_timeout@1_plain_if-main-second-result",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_timeout@1_plain_match-main-first-value",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_timeout@1_plain_match-main-first-result",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_timeout@1_plain_match-main-second-value",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_timeout@1_plain_match-main-second-result",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_timeout@2_plain",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_timeout@2_provide-in",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_timeout@2_provide-out",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_timeout@2_recover-in",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_timeout@2_recover-out",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_timeout@2_helper_plain",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_timeout@2_plain_if-main-first-value",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_timeout@2_plain_if-main-first-result",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_timeout@2_plain_if-main-second-value",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_timeout@2_plain_if-main-second-result",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_timeout@2_plain_match-main-first-value",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_timeout@2_plain_match-main-first-result",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_timeout@2_plain_match-main-second-value",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_timeout@2_plain_match-main-second-result",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_timeout@3_cb_plain",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_fork@1_plain",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_fork@1_provide-in",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_fork@1_provide-out",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_fork@1_recover-in",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_fork@1_recover-out",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_fork@1_cb_plain",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_fork@1_helper_plain",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_fork@1_plain_if-main-first-value",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_fork@1_plain_if-main-first-result",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_fork@1_plain_if-main-second-value",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_fork@1_plain_if-main-second-result",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_fork@1_plain_match-main-first-value",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_fork@1_plain_match-main-first-result",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_fork@1_plain_match-main-second-value",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_fork@1_plain_match-main-second-result",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_fork@2_plain",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_fork@2_provide-in",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_fork@2_provide-out",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_fork@2_recover-in",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_fork@2_recover-out",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_fork@2_helper_plain",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_fork@2_plain_if-main-first-value",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_fork@2_plain_if-main-first-result",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_fork@2_plain_if-main-second-value",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_fork@2_plain_if-main-second-result",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_fork@2_plain_match-main-first-value",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_fork@2_plain_match-main-first-result",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_fork@2_plain_match-main-second-value",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_fork@2_plain_match-main-second-result",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_fork@3_cb_plain",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_scope@1_plain",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_scope@1_provide-in",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_scope@1_recover-in",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_scope@1_cb_plain",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_scope@1_helper_plain",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_scope@1_plain_if-main-first-value",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_scope@1_plain_if-main-first-result",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_scope@1_plain_if-main-second-value",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_scope@1_plain_if-main-second-result",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_scope@1_plain_match-main-first-value",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_scope@1_plain_match-main-first-result",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_scope@1_plain_match-main-second-value",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_scope@1_plain_match-main-second-result",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_scope@2_plain",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_scope@2_provide-in",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_scope@2_recover-in",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_scope@2_helper_plain",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_scope@2_plain_if-main-first-value",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_scope@2_plain_if-main-first-result",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_scope@2_plain_if-main-second-value",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_scope@2_plain_if-main-second-result",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_scope@2_plain_match-main-first-value",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_scope@2_plain_match-main-first-result",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_scope@2_plain_match-main-second-value",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_scope@2_plain_match-main-second-result",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_scope@3_cb_plain",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_provision@1_plain",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_provision@1_provide-in",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_provision@1_provide-out",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_provision@1_recover-in",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_provision@1_recover-out",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_provision@1_cb_plain",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_provision@1_helper_plain",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_provision@1_plain_if-main-first-value",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_provision@1_plain_if-main-first-result",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_provision@1_plain_if-main-second-value",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_provision@1_plain_if-main-second-result",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_provision@1_plain_match-main-first-value",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_provision@1_plain_match-main-first-result",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_provision@1_plain_match-main-second-value",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_provision@1_plain_match-main-second-result",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "s3_provision@3_cb_plain",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h2_timeout@2_cb_plain",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h2_fork@2_cb_plain",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h2_scope@2_plain",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h2_scope@2_provide-in",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h2_scope@2_recover-in",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h2_scope@2_cb_plain",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h2_scope@2_plain_if-main-first-value",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h2_scope@2_plain_if-main-first-result",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h2_scope@2_plain_if-main-second-value",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h2_scope@2_plain_if-main-second-result",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h2_scope@2_plain_match-main-first-value",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h2_scope@2_plain_match-main-first-result",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h2_scope@2_plain_match-main-second-value",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h2_scope@2_plain_match-main-second-result",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h2_provision@2_plain",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h2_provision@2_provide-in",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h2_provision@2_provide-out",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h2_provision@2_recover-in",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h2_provision@2_recover-out",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h2_provision@2_cb_plain",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h2_provision@2_plain_if-main-first-value",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h2_provision@2_plain_if-main-first-result",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h2_provision@2_plain_if-main-second-value",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h2_provision@2_plain_if-main-second-result",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h2_provision@2_plain_match-main-first-value",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h2_provision@2_plain_match-main-first-result",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h2_provision@2_plain_match-main-second-value",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h2_provision@2_plain_match-main-second-result",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_timeout@1_plain",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_timeout@1_provide-in",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_timeout@1_provide-out",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_timeout@1_recover-in",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_timeout@1_recover-out",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_timeout@1_cb_plain",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_timeout@1_helper_plain",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_timeout@1_plain_if-main-first-value",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_timeout@1_plain_if-main-first-result",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_timeout@1_plain_if-main-second-value",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_timeout@1_plain_if-main-second-result",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_timeout@1_plain_match-main-first-value",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_timeout@1_plain_match-main-first-result",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_timeout@1_plain_match-main-second-value",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_timeout@1_plain_match-main-second-result",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_timeout@2_plain",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_timeout@2_provide-in",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_timeout@2_provide-out",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_timeout@2_recover-in",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_timeout@2_recover-out",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_timeout@2_cb_plain",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_timeout@2_helper_plain",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_timeout@2_plain_if-main-first-value",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_timeout@2_plain_if-main-first-result",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_timeout@2_plain_if-main-second-value",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_timeout@2_plain_if-main-second-result",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_timeout@2_plain_match-main-first-value",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_timeout@2_plain_match-main-first-result",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_timeout@2_plain_match-main-second-value",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_timeout@2_plain_match-main-second-result",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_fork@1_plain",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_fork@1_provide-in",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_fork@1_provide-out",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_fork@1_recover-in",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_fork@1_recover-out",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_fork@1_cb_plain",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_fork@1_helper_plain",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_fork@1_plain_if-main-first-value",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_fork@1_plain_if-main-first-result",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_fork@1_plain_if-main-second-value",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_fork@1_plain_if-main-second-result",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_fork@1_plain_match-main-first-value",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_fork@1_plain_match-main-first-result",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_fork@1_plain_match-main-second-value",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_fork@1_plain_match-main-second-result",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_fork@2_plain",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_fork@2_provide-in",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_fork@2_provide-out",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_fork@2_recover-in",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_fork@2_recover-out",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_fork@2_cb_plain",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_fork@2_helper_plain",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_fork@2_plain_if-main-first-value",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_fork@2_plain_if-main-first-result",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_fork@2_plain_if-main-second-value",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_fork@2_plain_if-main-second-result",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_fork@2_plain_match-main-first-value",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_fork@2_plain_match-main-first-result",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_fork@2_plain_match-main-second-value",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_fork@2_plain_match-main-second-result",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_scope@1_plain",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_scope@1_provide-in",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_scope@1_recover-in",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_scope@1_cb_plain",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_scope@1_helper_plain",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_scope@1_plain_if-main-first-value",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_scope@1_plain_if-main-first-result",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_scope@1_plain_if-main-second-value",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_scope@1_plain_if-main-second-result",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_scope@1_plain_match-main-first-value",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_scope@1_plain_match-main-first-result",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_scope@1_plain_match-main-second-value",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_scope@1_plain_match-main-second-result",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_scope@2_plain",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_scope@2_provide-in",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_scope@2_recover-in",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_scope@2_cb_plain",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_scope@2_helper_plain",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_scope@2_plain_if-main-first-value",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_scope@2_plain_if-main-first-result",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_scope@2_plain_if-main-second-value",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_scope@2_plain_if-main-second-result",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_scope@2_plain_match-main-first-value",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_scope@2_plain_match-main-first-result",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_scope@2_plain_match-main-second-value",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_scope@2_plain_match-main-second-result",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_scope@3_plain",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_scope@3_provide-in",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_scope@3_recover-in",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_scope@3_cb_plain",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_scope@3_plain_if-main-first-value",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_scope@3_plain_if-main-first-result",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_scope@3_plain_if-main-second-value",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_scope@3_plain_if-main-second-result",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_scope@3_plain_match-main-first-value",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_scope@3_plain_match-main-first-result",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_scope@3_plain_match-main-second-value",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_scope@3_plain_match-main-second-result",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_provision@1_plain",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_provision@1_provide-in",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_provision@1_provide-out",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_provision@1_recover-in",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_provision@1_recover-out",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_provision@1_cb_plain",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_provision@1_helper_plain",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_provision@1_plain_if-main-first-value",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_provision@1_plain_if-main-first-result",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_provision@1_plain_if-main-second-value",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_provision@1_plain_if-main-second-result",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_provision@1_plain_match-main-first-value",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_provision@1_plain_match-main-first-result",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_provision@1_plain_match-main-second-value",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_provision@1_plain_match-main-second-result",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_provision@3_plain",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_provision@3_provide-in",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_provision@3_provide-out",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_provision@3_recover-in",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_provision@3_recover-out",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_provision@3_cb_plain",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_provision@3_plain_if-main-first-value",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_provision@3_plain_if-main-first-result",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_provision@3_plain_if-main-second-value",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_provision@3_plain_if-main-second-result",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_provision@3_plain_match-main-first-value",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_provision@3_plain_match-main-first-result",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_provision@3_plain_match-main-second-value",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "h3_provision@3_plain_match-main-second-result",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "p3_timeout@3_cb_plain",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "p3_fork@3_cb_plain",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "p3_provision@2_plain",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "p3_provision@2_provide-in",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "p3_provision@2_provide-out",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "p3_provision@2_recover-in",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "p3_provision@2_recover-out",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "p3_provision@2_cb_plain",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "p3_provision@2_helper_plain",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "p3_provision@2_plain_if-main-first-value",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "p3_provision@2_plain_if-main-first-result",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "p3_provision@2_plain_if-main-second-value",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "p3_provision@2_plain_if-main-second-result",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "p3_provision@2_plain_match-main-first-value",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "p3_provision@2_plain_match-main-first-result",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "p3_provision@2_plain_match-main-second-value",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "p3_provision@2_plain_match-main-second-result",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "f1_timeout@1_plain",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "f1_timeout@1_provide-in",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "f1_timeout@1_provide-out",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "f1_timeout@1_recover-in",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "f1_timeout@1_recover-out",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "f1_timeout@1_catch-in",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "f1_timeout@1_catch-out",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "f1_timeout@1_cb_plain",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "f1_timeout@1_plain_if-main-first-value",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "f1_timeout@1_plain_if-main-second-value",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "f1_timeout@1_plain_match-main-first-value",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "f1_timeout@1_plain_match-main-second-value",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "f1_fork@1_plain",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "f1_fork@1_provide-in",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "f1_fork@1_provide-out",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "f1_fork@1_recover-in",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "f1_fork@1_recover-out",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "f1_fork@1_catch-in",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "f1_fork@1_catch-out",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "f1_fork@1_cb_plain",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "f1_fork@1_plain_if-main-first-value",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "f1_fork@1_plain_if-main-second-value",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "f1_fork@1_plain_match-main-first-value",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "f1_fork@1_plain_match-main-second-value",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "f1_scope@1_plain",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "f1_scope@1_provide-in",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "f1_scope@1_recover-in",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "f1_scope@1_catch-in",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "f1_scope@1_cb_plain",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "f1_scope@1_plain_if-main-first-value",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "f1_scope@1_plain_if-main-second-value",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "f1_scope@1_plain_match-main-first-value",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "f1_scope@1_plain_match-main-second-value",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "f1_provision@1_plain",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "f1_provision@1_provide-in",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "f1_provision@1_provide-out",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "f1_provision@1_recover-in",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "f1_provision@1_recover-out",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "f1_provision@1_catch-in",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "f1_provision@1_catch-out",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "f1_provision@1_cb_plain",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "f1_provision@1_plain_if-main-first-value",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "f1_provision@1_plain_if-main-second-value",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "f1_provision@1_plain_match-main-first-value",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "f1_provision@1_plain_match-main-second-value",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_run@1_cb_plain",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_timeout@1_plain",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_timeout@1_provide-in",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_timeout@1_provide-out",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_timeout@1_recover-in",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_timeout@1_recover-out",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_timeout@1_cb_plain",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_timeout@1_helper_plain",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_timeout@1_plain_if-main-first-value",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_timeout@1_plain_if-main-first-result",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_timeout@1_plain_if-main-second-value",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_timeout@1_plain_if-main-second-result",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_timeout@1_plain_match-main-first-value",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_timeout@1_plain_match-main-first-result",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_timeout@1_plain_match-main-second-value",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_timeout@1_plain_match-main-second-result",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_timeout@2_plain",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_timeout@2_provide-in",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_timeout@2_provide-out",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_timeout@2_recover-in",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_timeout@2_recover-out",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_timeout@2_helper_plain",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_timeout@2_plain_if-main-first-value",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_timeout@2_plain_if-main-first-result",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_timeout@2_plain_if-main-second-value",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_timeout@2_plain_if-main-second-result",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_timeout@2_plain_match-main-first-value",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_timeout@2_plain_match-main-first-result",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_timeout@2_plain_match-main-second-value",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_timeout@2_plain_match-main-second-result",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_timeout@3_cb_plain",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_fork@1_plain",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_fork@1_provide-in",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_fork@1_provide-out",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_fork@1_recover-in",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_fork@1_recover-out",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_fork@1_cb_plain",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_fork@1_helper_plain",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_fork@1_plain_if-main-first-value",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_fork@1_plain_if-main-first-result",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_fork@1_plain_if-main-second-value",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_fork@1_plain_if-main-second-result",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_fork@1_plain_match-main-first-value",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_fork@1_plain_match-main-first-result",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_fork@1_plain_match-main-second-value",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_fork@1_plain_match-main-second-result",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_fork@2_plain",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_fork@2_provide-in",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_fork@2_provide-out",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_fork@2_recover-in",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_fork@2_recover-out",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_fork@2_helper_plain",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_fork@2_plain_if-main-first-value",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_fork@2_plain_if-main-first-result",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_fork@2_plain_if-main-second-value",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_fork@2_plain_if-main-second-result",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_fork@2_plain_match-main-first-value",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_fork@2_plain_match-main-first-result",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_fork@2_plain_match-main-second-value",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_fork@2_plain_match-main-second-result",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_fork@3_cb_plain",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_scope@1_plain",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_scope@1_provide-in",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_scope@1_recover-in",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_scope@1_cb_plain",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_scope@1_helper_plain",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_scope@1_plain_if-main-first-value",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_scope@1_plain_if-main-first-result",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_scope@1_plain_if-main-second-value",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_scope@1_plain_if-main-second-result",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_scope@1_plain_match-main-first-value",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_scope@1_plain_match-main-first-result",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_scope@1_plain_match-main-second-value",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_scope@1_plain_match-main-second-result",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_scope@2_plain",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_scope@2_provide-in",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_scope@2_recover-in",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_scope@2_helper_plain",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_scope@2_plain_if-main-first-value",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_scope@2_plain_if-main-first-result",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_scope@2_plain_if-main-second-value",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_scope@2_plain_if-main-second-result",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_scope@2_plain_match-main-first-value",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_scope@2_plain_match-main-first-result",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_scope@2_plain_match-main-second-value",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_scope@2_plain_match-main-second-result",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_scope@3_cb_plain",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_provision@1_plain",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_provision@1_provide-in",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_provision@1_provide-out",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_provision@1_recover-in",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_provision@1_recover-out",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_provision@1_cb_plain",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_provision@1_helper_plain",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_provision@1_plain_if-main-first-value",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_provision@1_plain_if-main-first-result",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_provision@1_plain_if-main-second-value",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_provision@1_plain_if-main-second-result",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_provision@1_plain_match-main-first-value",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_provision@1_plain_match-main-first-result",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_provision@1_plain_match-main-second-value",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_provision@1_plain_match-main-second-result",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "f3_provision@3_cb_plain",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "hd_timeout_out_read",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "hd_fork_out_read",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "hd_scope_out_read",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "hd_provision_out_read",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "kp_timeout_out",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "kp_fork_out",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "kp_scope_out",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "ch_join_observer_read",
+  "target": "go",
+  "class": "ok-refused-wrong-reason"
+ },
+ {
+  "set": "matrix",
+  "name": "ch_join_observer_ignore",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "ch_join_stage_read",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "ch_join_outside_read",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "ch_interrupt_observer_read",
+  "target": "go",
+  "class": "ok-refused-wrong-reason"
+ },
+ {
+  "set": "matrix",
+  "name": "ch_interrupt_observer_ignore",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "ch_interrupt_stage_read",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "ch_interrupt_outside_read",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "ch_none_stage_read",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "ch_none_stage_ignore",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "ch_none_outside_read",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "rw_join_observer_ignore",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "rw_join_observer_ignore",
+  "target": "js",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "rw_interrupt_observer_ignore",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "rw_interrupt_observer_ignore",
+  "target": "js",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "rw_none_stage_ignore",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "rw_none_stage_ignore",
+  "target": "js",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "fr_timeout_inside_ignore",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "fr_fork_inside_ignore",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "fr_provision_inside_ignore",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "fr_timeout_param_ignore",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "fr_fork_param_ignore",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "fr_provision_param_ignore",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "matrix",
+  "name": "rw_exitjoin",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "rw_exitjoin",
+  "target": "js",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "rw_timeoutjoin",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "rw_timeoutjoin",
+  "target": "js",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "rw_forkedobserver",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "rw_forkedobserver",
+  "target": "js",
+  "class": "red-admitted"
+ },
+ {
+  "set": "matrix",
+  "name": "ch_exitjoin",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "probe",
+  "name": "fail-direct-control",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "probe",
+  "name": "rows-unjoined-boom",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "probe",
+  "name": "rows-unjoined-boom",
+  "target": "js",
+  "class": "red-admitted"
+ },
+ {
+  "set": "probe",
+  "name": "rv-closure-failure-outside",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "probe",
+  "name": "rv-fork-unjoined-failure",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "probe",
+  "name": "rv-fork-unjoined-failure-sleep",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "probe",
+  "name": "rv-interrupt-failure",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "probe",
+  "name": "rv-join-failure-void",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "probe",
+  "name": "rv2-file-exit-before-join",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "probe",
+  "name": "rv2-m4-factory-recover-inside-ignore",
+  "target": "go",
+  "class": "over-refused"
+ },
+ {
+  "set": "probe",
+  "name": "rv2-m4-helper-read",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "probe",
+  "name": "rv2-rows-exit-before-join",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "probe",
+  "name": "rv2-rows-exit-before-join",
+  "target": "js",
+  "class": "red-admitted"
+ },
+ {
+  "set": "probe",
+  "name": "rv2-rows-forked-observer",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "probe",
+  "name": "rv2-rows-forked-observer",
+  "target": "js",
+  "class": "red-admitted"
+ },
+ {
+  "set": "probe",
+  "name": "rv2-rows-timeout-join",
+  "target": "go",
+  "class": "red-admitted"
+ },
+ {
+  "set": "probe",
+  "name": "rv2-rows-timeout-join",
+  "target": "js",
+  "class": "red-admitted"
+ }
+]

@@ -21,9 +21,7 @@ func (c *checker) recoverFailure(e *Expr, env map[string]checkedExpression, inEf
 		c.diagnostic("EF125", "recovery of an abstract row requires an unsupported row difference constraint", e.Span)
 	}
 	handler := c.expr(e.Right, env, false)
-	if !t.isEffect() && !c.poisoned(t) {
-		c.diagnostic("EF105", "recover requires an Effect value", e.Span)
-	}
+	c.expect(t.isEffect(), "EF105", "recover requires an Effect value", e.Span, t)
 	payload := invalidTypeID
 	if _, exists := c.program.Errors[e.Name]; !exists {
 		c.diagnostic("EF102", "unknown failure "+e.Name, e.Span)
@@ -31,15 +29,11 @@ func (c *checker) recoverFailure(e *Expr, env map[string]checkedExpression, inEf
 		c.diagnostic("EF106", "recover binds a declared error payload; handle builtin failure "+e.Name+" with catch", e.Span)
 	} else {
 		payload = c.canonicalRef(typeRef(e.Name))
-		if !c.hasRow(t, true, e.Name) && !c.poisoned(t) {
-			c.diagnostic("EF107", "effect does not admit failure "+e.Name, e.Span)
-		}
+		c.expect(c.hasRow(t, true, e.Name), "EF107", "effect does not admit failure "+e.Name, e.Span, t)
 	}
 	node := handler.node()
 	if handler.isEffect() || node == nil || node.Kind != "callable" {
-		if !c.poisoned(handler) {
-			c.diagnostic("EF106", "recovery handler must be a function value accepting "+e.Name, e.Right.Span)
-		}
+		c.expect(false, "EF106", "recovery handler must be a function value accepting "+e.Name, e.Right.Span, handler)
 		return t
 	}
 	if len(node.Args) != 1 || (payload != invalidTypeID && !c.assignable(payload, node.Args[0], 0)) {

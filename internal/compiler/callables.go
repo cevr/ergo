@@ -420,8 +420,7 @@ func (c *checker) callableCall(e *Expr, env map[string]checkedExpression, inEffe
 	}
 	callee := c.expr(e.Left, env, inEffect)
 	node := callee.node()
-	if node == nil || node.Kind != "callable" {
-		c.diagnostic("EF103", "local value is not callable", e.Span)
+	if !c.expect(node != nil && node.Kind == "callable", "EF103", "local value is not callable", e.Span, callee) {
 		return c.checkedData("invalid"), true
 	}
 	if len(e.Args) != len(node.Args) {

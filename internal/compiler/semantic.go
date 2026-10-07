@@ -415,7 +415,12 @@ type checker struct {
 	declarationFingerprints map[string]string
 	reasons                 []Contribution
 	region                  string
-	suppressDiagnostics     bool
+	// reportedOwnership holds the EF123 roots already reported (see
+	// reportOwnership); reportingFunction scopes roots without a source
+	// offset to the function being checked.
+	reportedOwnership   map[reportedOwnershipRoot]bool
+	reportingFunction   *Function
+	suppressDiagnostics bool
 	// source is the checked text, used to place suggested edits.
 	source            string
 	publicationBytes  int
@@ -2107,9 +2112,9 @@ func hasPotentialOwner(facts []OwnershipFact) bool {
 
 func (c *checker) rejectOwnedEscape(facts []OwnershipFact, span Span) {
 	if hasPotentialOwner(facts) {
-		c.diagnostic("EF123", "ownership analysis budget exhausted before proving value safe", span)
+		c.reportOwnership("ownership analysis budget exhausted before proving value safe", span, ownershipRoots(facts, c.region))
 	} else if hasOwnedFact(facts, c.region) || hasOwnedClosed(facts) {
-		c.diagnostic("EF123", "value owned by closing scope cannot escape", span)
+		c.reportOwnership("value owned by closing scope cannot escape", span, ownershipRoots(facts, c.region))
 	}
 }
 
@@ -3567,6 +3572,17 @@ func (c *checker) sameResultType(actual, expected checkedExpression) bool {
 	return actual.valueID() == expected.resultID() || c.isNeverValue(actual)
 }
 
+// expect reports a failed consumer check unless one of its operands is
+// already invalid, whose own diagnostic is then the only report. It returns
+// whether the check passed. Consumer checks go through expect so a new
+// consumer cannot cascade (lane E2 R5 design §7.2).
+func (c *checker) expect(ok bool, code, message string, span Span, operands ...checkedExpression) bool {
+	if !ok && !c.poisoned(operands...) {
+		c.diagnostic(code, message, span)
+	}
+	return ok
+}
+
 // poisoned reports an operand whose type is the already-reported invalid
 // type. Like Gleam's typed invalid expression, it is accepted silently by
 // every later check that depends on it, so one rejected expression yields
@@ -3912,6 +3928,9 @@ func (c *checker) functionWithLocals(f *Function, record bool, locals []Param, a
 		env[p.Name] = parameter
 	}
 	c.reasons = []Contribution{}
+	previousReporting := c.reportingFunction
+	c.reportingFunction = f
+	defer func() { c.reportingFunction = previousReporting }()
 	previousFacts := c.recordFacts
 	c.recordFacts = record || previousFacts
 	var returnedExpr *Expr
@@ -3956,7 +3975,17 @@ func (c *checker) functionWithLocals(f *Function, record bool, locals []Param, a
 	f.Ownership = summarizeInvocationFacts(actual.ownershipFacts())
 	f.Captures = summarizeInvocationFacts(actual.captureFacts())
 	f.returnCallableEvidence = actual.callableEvidence
+	// Summary abstraction rewrites every fact slot of a returned data
+	// occurrence, so a handle stored in a returned record is described by the
+	// same invocation-result owner as the record's own path. A factory's field
+	// evidence describes a later layer, which this single invocation owner
+	// cannot index; it stays as checked.
 	f.returnFields = cloneFieldOccurrences(actual.fields)
+	if !c.recipeType(actual.resultID()) {
+		f.returnFields = mapFieldFacts(actual.fields, func(_ checkedExpression, _ occurrenceFactSlot, facts []OwnershipFact) []OwnershipFact {
+			return summarizeInvocationFacts(facts)
+		})
+	}
 	declared := c.checkedFunction(f, true, false)
 	declared.identity = f.Identity
 	c.result.checkedFunctions[f] = checkedSymbol{contract: declared, body: actual, declaration: f}
@@ -4205,8 +4234,11 @@ func (c *checker) blockValue(b *Block, env map[string]checkedExpression, effect 
 		t := c.expr(s.Value, env, effect)
 		// A recipe value escapes with the handles it holds; what running it
 		// returns stays deferred on the recipe until it actually runs.
-		if escaping := heldFacts(t); s.Kind != "let" && (c.unsafePotentialOwner(escaping) || hasOwnedClosed(escaping)) {
-			c.diagnostic("EF123", "value owned by a closing scope cannot escape", s.Span)
+		// A selected tail flows into its enclosing branch or recipe value,
+		// where the joined value is checked once.
+		selectedTail := result == blockSelected && index == len(b.Statements)-1
+		if escaping := heldFacts(t); s.Kind != "let" && !selectedTail && (c.unsafePotentialOwner(escaping) || hasOwnedClosed(escaping)) {
+			c.reportOwnership("value owned by a closing scope cannot escape", s.Span, ownershipRoots(escaping, ""))
 		}
 		out.evaluation = c.unionEvaluationFacts(out.evaluation, t.executed)
 		if s.Kind == "let" {
@@ -4539,8 +4571,7 @@ func (c *checker) expr(e *Expr, env map[string]checkedExpression, inEffect bool)
 			c.diagnostic("EF114", "unknown field "+e.Name+" on "+c.displayTypeID(inner.resultID()), e.Span)
 			break
 		}
-		if !c.isKind(inner, "goResult") {
-			c.diagnostic("EF106", "field access requires an executed GoResult", e.Span)
+		if !c.expect(c.isKind(inner, "goResult"), "EF106", "field access requires an executed GoResult", e.Span, inner) {
 			break
 		}
 		switch e.Name {
@@ -4556,8 +4587,7 @@ func (c *checker) expr(e *Expr, env map[string]checkedExpression, inEffect bool)
 		}
 	case "orFail":
 		t = c.expr(e.Left, env, inEffect)
-		if !t.isEffect() || !c.isKind(t, "goResult") {
-			c.diagnostic("EF106", "orFail requires an Effect returning GoResult", e.Span)
+		if !c.expect(t.isEffect() && c.isKind(t, "goResult"), "EF106", "orFail requires an Effect returning GoResult", e.Span, t) {
 			break
 		}
 		if node := c.resultNode(t); node != nil && len(node.Args) == 1 {
@@ -4573,8 +4603,8 @@ func (c *checker) expr(e *Expr, env map[string]checkedExpression, inEffect bool)
 		}
 		scopeRegion := fmt.Sprintf("scope:%d", e.Span.Offset)
 		t = c.withRegion(scopeRegion, func() checkedExpression { return c.blockValue(e.Then, env, inEffect, blockScope) })
-		if hasPotentialOwner(t.ownershipFacts()) || hasPotentialOwner(t.captureFacts()) || hasOwnedFact(t.ownershipFacts(), scopeRegion) || hasOwnedFact(t.captureFacts(), scopeRegion) {
-			c.diagnostic("EF123", "value owned by closing scope cannot escape", e.Span)
+		if escaping := slices.Concat(t.ownershipFacts(), t.captureFacts()); hasPotentialOwner(escaping) || hasOwnedFact(escaping, scopeRegion) {
+			c.reportOwnership("value owned by closing scope cannot escape", e.Span, ownershipRoots(escaping, scopeRegion))
 		}
 		if t.isEffect() {
 			// The unexecuted tail was reported at its own span. The scope has
@@ -4586,8 +4616,10 @@ func (c *checker) expr(e *Expr, env map[string]checkedExpression, inEffect bool)
 		}
 	case "fork":
 		inner := c.expr(e.Left, env, inEffect)
-		if !inEffect || (!inner.isEffect() && !c.poisoned(inner)) {
+		if !inEffect {
 			c.diagnostic("EF105", "fork requires an Effect inside an effect function", e.Span)
+		} else {
+			c.expect(inner.isEffect(), "EF105", "fork requires an Effect inside an effect function", e.Span, inner)
 		}
 		if inner.isEffect() {
 			c.requireOpenHeldCaptures(inner, e.Span)
@@ -4598,9 +4630,10 @@ func (c *checker) expr(e *Expr, env map[string]checkedExpression, inEffect bool)
 		// from the owner of the Fiber handle returned to the parent. The
 		// child's result evidence stays pending until a joined recipe runs,
 		// which observes it only after the child has completed cleanup.
-		child, captures := c.bindRecipeResult(inner, func(facts []OwnershipFact) []OwnershipFact {
+		bound := c.bindExecution(inner, func(facts []OwnershipFact) []OwnershipFact {
 			return materializeExecutionFacts(facts, childRegion, ownershipOwnerChildPending)
 		})
+		child, captures := bound.ownershipFacts(), bound.captureFacts()
 		t = checkedExpression{value: c.values.fiber(inner.resultID(), fiberFailure, []OwnershipFact{{Status: "owned", Region: c.region, Origin: "fork", ownerKind: ownershipOwnerLexical}}, captures)}
 		t.setOwnership([]OwnershipFact{{Status: "owned", Region: c.region, Origin: "fork", ownerKind: ownershipOwnerLexical}})
 		t.child = child
@@ -4622,31 +4655,23 @@ func (c *checker) expr(e *Expr, env map[string]checkedExpression, inEffect bool)
 		t = inner
 		durationValid := !duration.isEffect() && c.sameType(duration, "i64")
 		if !t.isEffect() || !durationValid {
-			if (!t.isEffect() && !c.poisoned(t)) || !durationValid {
-				c.diagnostic("EF106", "timeout requires an Effect and an i64 millisecond duration", e.Span)
-			}
+			c.expect((t.isEffect() || c.poisoned(t)) && durationValid, "EF106", "timeout requires an Effect and an i64 millisecond duration", e.Span, duration)
 			// Invalid operands retain their value contract and caller evaluation;
 			// only an admitted recipe can acquire timeout-owned facts and rows.
 			break
 		}
 		// The timeout owner closes when this recipe's execution completes, so
 		// its result evidence is pending until that execution.
-		ownership, captures := c.bindRecipeResult(t, func(facts []OwnershipFact) []OwnershipFact {
+		t = c.bindExecution(t, func(facts []OwnershipFact) []OwnershipFact {
 			return materializeExecutionFacts(facts, timeoutRegion, ownershipOwnerTimeoutPending)
 		})
-		t.setOwnership(ownership)
-		t.setCaptures(captures)
 		t.value = c.recontractRows(t, c.internRow(union(c.rowLabels(t.failureRow()), []string{"Timeout"})), c.internRow(union(c.rowLabels(t.serviceRow()), []string{"Scheduler"})))
 	case "run":
 		inner := c.expr(e.Left, env, inEffect)
 		if !inEffect {
 			c.diagnostic("EF105", "run is only valid inside effect functions", e.Span)
 		}
-		if !inner.isEffect() {
-			if !c.poisoned(inner) {
-				c.diagnostic("EF105", "run requires an Effect value", e.Span)
-			}
-		} else {
+		if c.expect(inner.isEffect(), "EF105", "run requires an Effect value", e.Span, inner) {
 			c.requireOpenHeldCaptures(inner, e.Span)
 		}
 		t = inner.clone()
@@ -4655,7 +4680,7 @@ func (c *checker) expr(e *Expr, env map[string]checkedExpression, inEffect bool)
 		t.identity = ""
 		innerOwnership := inner.ownershipFacts()
 		if inner.isEffect() && hasUnresolvedRecipeResult(innerOwnership) {
-			c.diagnostic("EF123", "recipe read from a parameter or data field has unresolved result ownership; run a managed-handle recipe where it is constructed", e.Span)
+			c.reportOwnership("recipe read from a parameter or data field has unresolved result ownership; run a managed-handle recipe where it is constructed", e.Span, []ownershipRoot{{"closing", fmt.Sprintf("run:%d", e.Span.Offset)}})
 			innerOwnership = nil
 		}
 		// Ownership created by a deferred recipe belongs to the owner which
@@ -4665,11 +4690,12 @@ func (c *checker) expr(e *Expr, env map[string]checkedExpression, inEffect bool)
 		// while the handles it holds now belong to this owner.
 		executed := inner
 		executed.setOwnership(innerOwnership)
-		ownership, captures := c.bindRecipeResult(executed, func(facts []OwnershipFact) []OwnershipFact {
+		bound := c.bindExecution(executed, func(facts []OwnershipFact) []OwnershipFact {
 			return executeFacts(facts, c.region, ownershipOwnerLexical)
 		})
-		t.setOwnership(ownership)
-		t.setCaptures(captures)
+		t.setOwnership(bound.ownershipFacts())
+		t.setCaptures(bound.captureFacts())
+		t.fields = bound.fields
 		if !c.recipeType(inner.resultID()) && !c.isKind(t, "provider") {
 			t.setCaptures(nil)
 		}
@@ -4688,16 +4714,12 @@ func (c *checker) expr(e *Expr, env map[string]checkedExpression, inEffect bool)
 			c.diagnostic("EF125", "provision of an abstract row requires an unsupported row difference constraint", e.Span)
 		}
 		provider := c.expr(e.Right, env, inEffect)
-		if !t.isEffect() && !c.poisoned(t) {
-			c.diagnostic("EF105", "provide requires an Effect value", e.Span)
-		}
+		c.expect(t.isEffect(), "EF105", "provide requires an Effect value", e.Span, t)
 		if c.services[e.Name] == nil {
 			c.diagnostic("EF102", "unknown service "+e.Name, e.Span)
 		}
 		providerNode := provider.node()
-		if providerNode == nil || providerNode.Kind != "provider" || providerNode.Name != e.Name || provider.isEffect() {
-			c.diagnostic("EF104", "provider must implement "+e.Name, e.Right.Span)
-		}
+		c.expect(providerNode != nil && providerNode.Kind == "provider" && providerNode.Name == e.Name && !provider.isEffect(), "EF104", "provider must implement "+e.Name, e.Right.Span, provider)
 		t.setCaptures(normalizeFacts(append(t.captureFacts(), provider.captureFacts()...)))
 		serviceLabels := remove(c.rowLabels(t.serviceRow()), e.Name)
 		t.value = c.recontractRows(t, t.failureRow(), c.internRow(serviceLabels))
@@ -4707,27 +4729,18 @@ func (c *checker) expr(e *Expr, env map[string]checkedExpression, inEffect bool)
 			c.diagnostic("EF125", "recovery of an abstract row requires an unsupported row difference constraint", e.Span)
 		}
 		fallback := c.expr(e.Right, env, false)
-		if !t.isEffect() && !c.poisoned(t) {
-			c.diagnostic("EF105", "catch requires an Effect value", e.Span)
-		}
+		c.expect(t.isEffect(), "EF105", "catch requires an Effect value", e.Span, t)
 		if _, exists := c.program.Errors[e.Name]; !exists {
 			c.diagnostic("EF102", "unknown failure "+e.Name, e.Span)
-		} else if !c.hasRow(t, true, e.Name) && !c.poisoned(t) {
-			c.diagnostic("EF107", "effect does not admit failure "+e.Name, e.Span)
+		} else {
+			c.expect(c.hasRow(t, true, e.Name), "EF107", "effect does not admit failure "+e.Name, e.Span, t)
 		}
-		if !c.poisoned(t, fallback) && (fallback.isEffect() || !c.sameResultType(fallback, t)) {
-			c.diagnostic("EF106", "prototype catch fallback must be a pure "+c.displayTypeID(t.resultID()), e.Right.Span)
-		}
+		c.expect(!fallback.isEffect() && c.sameResultType(fallback, t), "EF106", "prototype catch fallback must be a pure "+c.displayTypeID(t.resultID()), e.Right.Span, t, fallback)
 		// Recovery can publish the fallback value on the handled-failure
 		// branch. Preserve both its returned ownership and any provider
 		// captures; dropping either branch turns a closed-owner escape into a
 		// false safe result.
-		t.setOwnership(mergeFacts(t.ownershipFacts(), fallback.ownershipFacts()))
-		t.setCaptures(mergeFacts(t.captureFacts(), fallback.captureFacts()))
-		t.callableEvidence = joinCallableEvidence(t.callableEvidence, fallback.callableEvidence)
-		if t.callableDecl != fallback.callableDecl {
-			t.callableDecl = nil
-		}
+		t = c.joinOccurrence(t, fallback, e.Span)
 		failureLabels := remove(c.rowLabels(t.failureRow()), e.Name)
 		t.value = c.recontractRows(t, c.internRow(failureLabels), t.serviceRow())
 	case "recover":
@@ -4740,9 +4753,7 @@ func (c *checker) expr(e *Expr, env map[string]checkedExpression, inEffect bool)
 		left, right := c.expr(e.Left, env, inEffect), c.expr(e.Right, env, inEffect)
 		leftNode, rightNode := left.node(), right.node()
 		valid := !left.isEffect() && !right.isEffect() && c.sameValues(left, right) && leftNode != nil && rightNode != nil && leftNode.Kind == "primitive" && (leftNode.Name == "string" || leftNode.Name == "bool" || leftNode.Name == "i64") && (e.Name != "+" || leftNode.Name == "string")
-		if !valid && !c.poisoned(left, right) {
-			c.diagnostic("EF106", "operator requires matching primitive values; + accepts strings", e.Span)
-		}
+		c.expect(valid, "EF106", "operator requires matching primitive values; + accepts strings", e.Span, left, right)
 		if valid {
 			t = c.checkedDataID(left.valueID(), nil, nil)
 		} else {
@@ -4754,9 +4765,7 @@ func (c *checker) expr(e *Expr, env map[string]checkedExpression, inEffect bool)
 	case "if":
 		condition := c.expr(e.Left, env, inEffect)
 		conditionNode := condition.node()
-		if !c.poisoned(condition) && (condition.isEffect() || conditionNode == nil || conditionNode.Kind != "primitive" || conditionNode.Name != "bool") {
-			c.diagnostic("EF106", "if condition must be bool", e.Left.Span)
-		}
+		c.expect(!condition.isEffect() && conditionNode != nil && conditionNode.Kind == "primitive" && conditionNode.Name == "bool", "EF106", "if condition must be bool", e.Left.Span, condition)
 		a, b := c.branchBlock(e.Then, env, inEffect), c.branchBlock(e.Else, env, inEffect)
 		// A never branch contributes no value and an already-reported invalid
 		// branch takes the other branch's contract, as unification would.
@@ -4765,17 +4774,11 @@ func (c *checker) expr(e *Expr, env map[string]checkedExpression, inEffect bool)
 		} else if c.isKind(b, "never") || c.poisoned(b) {
 			t = a
 		} else {
-			t = a.clone()
-			t.fields = c.joinExpressionFields(a, b, e.Span, 0, new(int))
+			t = c.joinOccurrence(a, b, e.Span)
 			if !c.sameValues(a, b) || a.isEffect() != b.isEffect() {
 				c.diagnostic("EF106", "if branches must return the same type", e.Span)
 			} else {
 				t = c.joinContractRows(t, b)
-			}
-			t.setOwnership(mergeFacts(a.ownershipFacts(), b.ownershipFacts()))
-			t.setCaptures(mergeFacts(a.captureFacts(), b.captureFacts()))
-			if a.callableDecl != b.callableDecl {
-				t.callableDecl = nil
 			}
 		}
 		t.evaluation = c.unionEvaluationFacts(condition.evaluation, c.unionEvaluationFacts(a.evaluation, b.evaluation))
@@ -4972,8 +4975,7 @@ func (c *checker) match(e *Expr, env map[string]checkedExpression, inEffect bool
 		c.diagnostic("EF106", "match scrutinee must be a value; execute an Effect with run", e.Left.Span)
 	}
 	enum, variants, isEnum := c.checkedVariants(scrutinee.valueID())
-	if !isEnum {
-		c.diagnostic("EF116", "match requires a closed enum value", e.Left.Span)
+	if !c.expect(isEnum, "EF116", "match requires a closed enum value", e.Left.Span, scrutinee) {
 		return c.checkedData("invalid")
 	}
 	declared := map[string]Variant{}
@@ -5061,10 +5063,7 @@ func (c *checker) match(e *Expr, env map[string]checkedExpression, inEffect bool
 			} else if !c.sameValues(result, branch) || result.isEffect() != branch.isEffect() {
 				c.diagnostic("EF106", "match branches must return the same type", arm.Span)
 			} else {
-				result = c.joinContractRows(result, branch)
-				result.fields = c.joinExpressionFields(result, branch, arm.Span, 0, new(int))
-				result.setOwnership(mergeFacts(result.ownershipFacts(), branch.ownershipFacts()))
-				result.setCaptures(mergeFacts(result.captureFacts(), branch.captureFacts()))
+				result = c.joinContractRows(c.joinOccurrence(result, branch, arm.Span), branch)
 			}
 		}
 		branchEvaluation = c.unionEvaluationFacts(branchEvaluation, branch.evaluation)

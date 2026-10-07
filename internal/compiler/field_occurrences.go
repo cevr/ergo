@@ -202,6 +202,11 @@ func (c *checker) parameterPayloadFields(f *Function, parameter, path string, fi
 
 func (c *checker) joinExpressionFields(a, b checkedExpression, span Span, depth int, nodes *int) map[string]checkedExpression {
 	if _, _, enum := c.checkedVariants(c.occurrenceLayoutID(a.valueID())); !enum {
+		// An occurrence without a field table is described by its path
+		// facts alone; the joined path facts then describe both sides.
+		if (a.fields == nil) != (b.fields == nil) {
+			return nil
+		}
 		return c.joinFieldOccurrences(a.fields, b.fields, span, depth, nodes)
 	}
 	if depth > 32 {
@@ -327,14 +332,14 @@ func (c *checker) joinFieldOccurrences(a, b map[string]checkedExpression, span S
 			c.diagnostic("EF127", "incompatible or excessive field occurrence join", span)
 			return nil
 		}
-		value := c.joinContractRows(left, right)
-		value.setOwnership(mergeFacts(left.ownershipFacts(), right.ownershipFacts()))
-		value.setCaptures(mergeFacts(left.captureFacts(), right.captureFacts()))
-		value.callableEvidence = joinCallableEvidence(left.callableEvidence, right.callableEvidence)
-		value.child = mergeFacts(left.child, right.child)
+		value := left.clone()
+		value.fields = c.joinExpressionFields(left, right, span, depth+1, nodes)
+		slots := c.joinOccurrenceSlots(left, right)
+		value.value, value.child = slots.value, slots.child
+		value.callableEvidence, value.callableDecl, value.lexicalBinding = slots.callableEvidence, slots.callableDecl, slots.lexicalBinding
+		value = c.joinContractRows(value, right)
 		value.evaluation = c.unionEvaluationFacts(left.evaluation, right.evaluation)
 		value.executed = c.unionEvaluationFacts(left.executed, right.executed)
-		value.fields = c.joinExpressionFields(left, right, span, depth+1, nodes)
 		joined[name] = value
 	}
 	return joined
