@@ -348,6 +348,30 @@ func TestEvaluateStatuses(t *testing.T) {
 	}
 }
 
+// A rule cannot authorize its own output by enlarging the source bound in
+// its snapshot: findings are validated against the admitted source.
+func TestApplyValidatesAgainstTheAdmittedSource(t *testing.T) {
+	outside := Span{Offset: 500, Length: 1, Line: 1, Column: 501}
+	for name, check := range map[string]func(*Pass) error{
+		"identical span": func(pass *Pass) error { pass.Reportf(outside, "outside"); return nil },
+		"enlarged bound": func(pass *Pass) error {
+			pass.Snapshot.Source.Bytes = 10_000
+			pass.Reportf(outside, "outside")
+			return nil
+		},
+	} {
+		pack := testPack(check)
+		registry, err := NewRegistry(testBuiltins, testManifest(t, pack))
+		if err != nil {
+			t.Fatal(err)
+		}
+		report, err := Evaluate(pack, configure(t, registry, `{"version":1}`), testSnapshot())
+		if err != nil || report.Complete || report.Rules[0].Status != StatusFailed || !strings.Contains(report.Rules[0].Reason, "outside the 20-byte source") || len(report.Findings) != 0 {
+			t.Fatalf("%s: %+v %v", name, report, err)
+		}
+	}
+}
+
 // In-process rules each read a private copy: a rule that rewrites its
 // snapshot cannot change what a later rule or the caller sees.
 func TestEvaluateIsolatesRuleSnapshots(t *testing.T) {

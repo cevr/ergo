@@ -118,6 +118,9 @@ func Apply(rule *Rule, snapshot *Snapshot, options Options) (findings []Finding,
 	if rule == nil || rule.Check == nil {
 		return nil, fmt.Errorf("rule has no check")
 	}
+	// The admitted source bounds output. It is captured before the rule
+	// runs: the rule can write to its snapshot, never to this bound.
+	source := snapshot.Source
 	pass := &Pass{Snapshot: snapshot, Options: options}
 	defer func() {
 		if recovered := recover(); recovered != nil {
@@ -128,7 +131,7 @@ func Apply(rule *Rule, snapshot *Snapshot, options Options) (findings []Finding,
 		return nil, err
 	}
 	for _, finding := range pass.findings {
-		if err := validateFinding(finding, snapshot.Source); err != nil {
+		if err := validateFinding(finding, source); err != nil {
 			return nil, err
 		}
 	}
