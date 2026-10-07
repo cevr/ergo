@@ -290,6 +290,7 @@ func (c *checker) foreignCall(e *Expr, env map[string]checkedExpression, inEffec
 			e.Type = c.projectChecked(e.checked)
 			return true
 		}
+		c.rejectArgumentLabels(e, "Go functions")
 		if len(e.Args) != len(b.Params) {
 			c.diagnostic("EF106", "incorrect Go argument count for "+key, e.Span)
 		}

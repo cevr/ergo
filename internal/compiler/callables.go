@@ -383,6 +383,7 @@ func (c *checker) callableCall(e *Expr, env map[string]checkedExpression, inEffe
 		c.diagnostic("EF103", "local value is not callable", e.Span)
 		return c.checkedData("invalid"), true
 	}
+	c.rejectArgumentLabels(e, "callable values")
 	if len(e.Args) != len(node.Args) {
 		c.diagnostic("EF106", "incorrect callback argument count", e.Span)
 	}
