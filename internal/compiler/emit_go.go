@@ -326,7 +326,7 @@ func efProvider_LiveEnv()efService_Env{return efService_Env{m_get:func(name stri
 func efProvider_RuntimeLive()efService_Runtime{return efService_Runtime{m_inspect:func()efEffect[string]{return efFromRuntime(er.InspectScope())}}}
 func efProvider_Host()efService_Foreign{return efService_Foreign{}}
 `)
-	if r.Program.httpContract {
+	if r.referencesBuiltinProvider("LiveHttp") {
 		out.WriteString(goHTTPProvider())
 	}
 	for _, p := range r.Program.Providers {

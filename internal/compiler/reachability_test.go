@@ -962,11 +962,12 @@ func nonCoreModules(modules ...rt.RuntimeModule) map[rt.RuntimeModule]bool {
 
 // The builtin catalog's native metadata is the plan's only knowledge of
 // builtin implementations, so it must name exactly the non-core runtime
-// modules the emitted declarations reference. The program names Http so the
-// whole catalog, including the reference-admitted Http contract, is emitted.
+// modules the emitted declarations reference. The program uses LiveHttp so
+// the whole catalog, including the reference-admitted Http contract and its
+// reference-emitted provider, is emitted.
 func TestBuiltinNativeModulesMatchEmittedRuntimeReferences(t *testing.T) {
 	r := Compile(`effect fn main() -> string {
-    let pending = Http.text("ok")
+    let pending = Http.text("ok").provide<Http>(LiveHttp)
     "ok"
 }
 `)
