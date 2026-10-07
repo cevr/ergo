@@ -167,14 +167,18 @@ effect fn borrow(file: File) -> File raises {IoError} uses {Files} {
 effect fn main() -> void { void }
 `
 
-func TestOwnershipKeepsCustomFilesAcquisitionUnknown(t *testing.T) {
+// A service name is not an acquisition proof, and a custom Files provider may
+// borrow a File. The operation result is therefore possibly owned: owned by
+// the runner for every escape check, and labelled as an operation result
+// rather than a proven acquisition.
+func TestOwnershipCustomFilesOperationResultIsOwnedByItsRunner(t *testing.T) {
 	r := Compile(ownershipBorrowingFiles)
 	if !r.Checked {
 		t.Fatalf("custom Files provider should remain admitted: %+v", r.Diagnostics)
 	}
 	symbol := r.Find("borrow")
-	if symbol == nil || len(symbol.Actual.Ownership) != 1 || symbol.Actual.Ownership[0].Status != "unknown" {
-		t.Fatalf("custom Files provider must expose unknown ownership: %+v", symbol)
+	if symbol == nil || len(symbol.Actual.Ownership) != 1 || symbol.Actual.Ownership[0].Status != "owned" || symbol.Actual.Ownership[0].Origin != "operation-result" {
+		t.Fatalf("custom Files provider must expose a possibly owned operation result: %+v", symbol)
 	}
 }
 

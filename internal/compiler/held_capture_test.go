@@ -214,3 +214,77 @@ effect fn main() -> void { void }
 		{name: "control/local-value-in-scope", expected: "scoped file read complete\n\n", source: consume("", aliased, "")},
 	})
 }
+
+// A service operation runs in whichever provider is in scope, so its result
+// is possibly owned whatever the service or provider name: a handle it
+// returns, or one held by a recipe it returns, is owned by the owner which
+// runs it. A scope cannot leak one, while uses inside the scope and results
+// returned from an invocation stay admitted.
+func TestHeldCapturesOfServiceOperationsBelongToTheRunner(t *testing.T) {
+	fixture := heldCaptureFixture(t)
+	files := `effect fn read() -> string raises { IoError } uses { Files } {
+    let h = scope { run Files.openRead(` + fixture + `) }
+    run Files.readText(h)
+}
+effect fn main() -> void raises { IoError } {
+    let t = run read().provide<Files>(LiveFiles)
+    run Console.log(t).provide<Console>(Stdout)
+}
+`
+	store := `service Store {
+    effect fn open() -> File raises { IoError }
+    effect fn reader() -> Effect<string, { IoError }> raises { IoError }
+}
+record Reader { task: Effect<string, { IoError }> }
+impl LiveStore for Store {
+    effect fn open() -> File raises { IoError } {
+        run Files.openRead(` + fixture + `).provide<Files>(LiveFiles)
+    }
+    effect fn reader() -> Effect<string, { IoError }> raises { IoError } {
+        let file = run Files.openRead(` + fixture + `).provide<Files>(LiveFiles)
+        Files.readText(file).provide<Files>(LiveFiles)
+    }
+}
+`
+	requireHeldCaptureCases(t, []heldCaptureCase{
+		{name: "files/unprovided-escape", refusal: scopeEscape, source: `effect fn f() -> string raises { IoError } uses { Files } {
+    let h = scope { run Files.openRead("x") }
+    run Files.readText(h)
+}
+`},
+		{name: "files/provided-later-escape", refusal: scopeEscape, source: files},
+		{name: "service/handle-escape", refusal: scopeEscape, source: store + `effect fn leak() -> File raises { IoError } {
+    scope { run Store.open().provide<Store>(LiveStore) }
+}
+effect fn main() -> void { void }
+`},
+		{name: "service/recipe-escape", refusal: scopeEscape, source: store + `effect fn leak() -> Reader raises { IoError } {
+    scope {
+        let task = run Store.reader().provide<Store>(LiveStore)
+        Reader { task: task }
+    }
+}
+effect fn main() -> void { void }
+`},
+		{name: "control/files-in-scope", expected: "scoped file read complete\n\n", source: strings.Replace(files, "let h = scope { run Files.openRead("+fixture+") }\n    run Files.readText(h)", "scope {\n        let h = run Files.openRead("+fixture+")\n        run Files.readText(h)\n    }", 1)},
+		{name: "control/service-in-scope", expected: "scoped file read complete\nscoped file read complete\n\n", source: store + `effect fn use() -> string raises { IoError } {
+    scope {
+        let file = run Store.open().provide<Store>(LiveStore)
+        let task = run Store.reader().provide<Store>(LiveStore)
+        run Files.readText(file).provide<Files>(LiveFiles) + run task
+    }
+}
+effect fn main() -> void raises { IoError } {
+    run Console.log(run use()).provide<Console>(Stdout)
+}
+`},
+		{name: "control/service-returned", expected: "scoped file read complete\n\n", source: store + `effect fn open() -> File raises { IoError } {
+    run Store.open().provide<Store>(LiveStore)
+}
+effect fn main() -> void raises { IoError } {
+    let file = run open()
+    run Console.log(run Files.readText(file).provide<Files>(LiveFiles)).provide<Console>(Stdout)
+}
+`},
+	})
+}

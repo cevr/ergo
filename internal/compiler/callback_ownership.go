@@ -215,6 +215,33 @@ func opaqueProducedCaptures(arguments []checkedExpression, effect bool) []Owners
 
 const opaqueProducerOrigin = "opaque-producer"
 
+// operationResult is the evidence of a service operation's result. The
+// operation runs in whichever provider is in scope, so it is an opaque
+// producer: every managed handle its success may contain is possibly owned,
+// and a possibly owned result is owned by the executing owner until a proof
+// says otherwise. A returned recipe's handles are its held captures and its
+// own success stays deferred to the run of that recipe. No provider
+// provision discharges this evidence yet.
+func (c *checker) operationResult(result TypeID, arguments []checkedExpression, effect bool) (ownership, captures []OwnershipFact) {
+	layout := result
+	if node := c.node(result); node != nil && node.Kind == "recipe" {
+		layout = node.Result
+		captures = opaqueProducedCaptures(arguments, effect)
+	}
+	ownership = c.unknownOwnershipID(layout)
+	for i := range ownership {
+		ownership[i].Region = "deferred"
+		ownership[i].ownerKind = ownershipOwnerDeferred
+		if !ownership[i].potentialOwner {
+			ownership[i].Status = "owned"
+			ownership[i].Origin = operationResultOrigin
+		}
+	}
+	return normalizeFacts(ownership), captures
+}
+
+const operationResultOrigin = "operation-result"
+
 func (c *checker) instantiateCallbackFacts(facts []OwnershipFact, f *Function, arguments []checkedExpression, depth int) []OwnershipFact {
 	var out []OwnershipFact
 	for _, fact := range facts {

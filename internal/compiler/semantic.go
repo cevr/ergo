@@ -4364,13 +4364,6 @@ func (c *checker) expr(e *Expr, env map[string]checkedExpression, inEffect bool)
 		if serviceName != "" {
 			serviceLabels = union(serviceLabels, []string{serviceName})
 		}
-		if serviceName == "Files" && e.Left.Name == "openRead" {
-			// A service name alone is not an acquisition proof: a custom Files
-			// provider may borrow a File. The default service operation is
-			// therefore explicit unknown until a known LiveFiles provision
-			// discharges it below.
-			t.setOwnership([]OwnershipFact{{Status: "unknown", Origin: "service"}})
-		}
 		if len(e.Args) != len(f.Params) {
 			c.diagnostic("EF106", "incorrect argument count", e.Span)
 		}
@@ -4435,6 +4428,11 @@ func (c *checker) expr(e *Expr, env map[string]checkedExpression, inEffect bool)
 		}
 		if len(f.Captures) > 0 {
 			t.setCaptures(c.instantiateCallbackFacts(f.Captures, f, argumentTypes, 0))
+		}
+		if serviceName != "" {
+			ownership, captures := c.operationResult(resultID, argumentTypes, f.Effect)
+			t.setOwnership(ownership)
+			t.setCaptures(captures)
 		}
 		if f.Effect {
 			t.value = c.values.recipe(resultID, checkedEffectCallable, failureRow, c.internRow(serviceLabels), t.ownershipFacts(), t.captureFacts())
@@ -4686,11 +4684,6 @@ func (c *checker) expr(e *Expr, env map[string]checkedExpression, inEffect bool)
 			c.diagnostic("EF104", "provider must implement "+e.Name, e.Right.Span)
 		}
 		t.setCaptures(normalizeFacts(append(t.captureFacts(), provider.captureFacts()...)))
-		if e.Name == "Files" && e.Right.Kind == "name" && e.Right.Name == "LiveFiles" {
-			if e.Left.Kind == "call" && e.Left.Left != nil && e.Left.Left.Kind == "member" && e.Left.Left.Left.Kind == "name" && e.Left.Left.Left.Name == "Files" && e.Left.Left.Name == "openRead" {
-				t.setOwnership([]OwnershipFact{{Status: "owned", Region: "deferred", Origin: "acquisition", ownerKind: ownershipOwnerDeferred}})
-			}
-		}
 		serviceLabels := remove(c.rowLabels(t.serviceRow()), e.Name)
 		t.value = c.recontractRows(t, t.failureRow(), c.internRow(serviceLabels))
 	case "catch":
