@@ -147,7 +147,7 @@ func (c *checker) sourceTypeKnownIn(t *sourceType, visiting map[*sourceType]bool
 			if !c.sourceTypeKnownIn(t.ParameterTypes[i], visiting) {
 				return false
 			}
-		} else if !c.typeKnown(name) {
+		} else if !c.parameterTypeKnown(name) {
 			return false
 		}
 	}

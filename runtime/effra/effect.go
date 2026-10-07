@@ -251,13 +251,38 @@ func Scoped[A any](program Effect[A]) Effect[A] {
 		return withCleanup(Invoke(child, program), scope.closeWithContext(child))
 	}
 }
+
+// solitaryFailure reports whether exit fails only with the typed tag.
+// Defects, interruption and any additional reason, including a cleanup
+// failure, keep the complete cause outside ordinary selective recovery.
+func (e Exit[A]) solitaryFailure(tag string) bool {
+	return e.Failure != nil && e.Failure.Tag == tag && e.Defect == nil && !e.Interrupted && len(e.Additional) == 0
+}
+
 func Catch[A any](program Effect[A], tag string, fallback func() A) Effect[A] {
 	return func(fc *FiberContext) Exit[A] {
 		out := Invoke(fc, program)
-		if out.Failure != nil && out.Failure.Tag == tag && out.Defect == nil && !out.Interrupted && len(out.Additional) == 0 {
+		if out.solitaryFailure(tag) {
 			return Succeed(fallback())
 		}
 		return out
+	}
+}
+
+// Recover runs handler with the typed payload of a solitary tag failure.
+// The handler's recipe executes under the same fiber, so interruption and
+// its cleanup follow ordinary Invoke semantics.
+func Recover[A, P any](program Effect[A], tag string, handler func(P) Effect[A]) Effect[A] {
+	return func(fc *FiberContext) Exit[A] {
+		out := Invoke(fc, program)
+		if !out.solitaryFailure(tag) {
+			return out
+		}
+		payload, ok := out.Failure.Payload.(P)
+		if !ok && out.Failure.Payload != nil {
+			return Die[A](fmt.Errorf("failure %s carries payload %T", tag, out.Failure.Payload))
+		}
+		return Invoke(fc, handler(payload))
 	}
 }
 func normalizeTimerDriver(driver timerDriver) timerDriver {

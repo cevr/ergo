@@ -369,7 +369,7 @@ func providerOrigin(e *Expr, locals map[string]providerBinding, origins map[*Exp
 		if e.Text == "provider" && nodes["provider:"+e.Name] {
 			return providerBinding{id: "provider:" + e.Name}, true
 		}
-	case "provide", "catch":
+	case "provide", "catch", "recover":
 		return providerOrigin(e.Left, locals, origins, nodes)
 	}
 	return providerBinding{}, false

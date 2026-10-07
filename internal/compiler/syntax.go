@@ -1175,7 +1175,7 @@ func (p *parser) expr(min int) *Expr {
 				arg := p.expr(0)
 				p.expect(")")
 				e = &Expr{Kind: "timeout", Left: e, Right: arg, Span: method.span}
-			} else if method.text == "provide" || method.text == "catch" {
+			} else if method.text == "provide" || method.text == "catch" || (method.text == "recover" && p.peek().text == "<") {
 				if method.text == "provide" && p.accept("(") {
 					layer := p.name()
 					p.expect(")")

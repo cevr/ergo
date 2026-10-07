@@ -2760,10 +2760,10 @@ func (c *checker) signature(f *Function) {
 	previous := c.rowContext
 	c.rowContext = c.functionRows(f)
 	defer func() { c.rowContext = previous }()
-	valid := func(t string, span Span) {
+	valid := func(t string, span Span, known func(string) bool) {
 		if c.requiresTemplateArguments(t) {
 			c.diagnostic("EF127", "generic type "+t+" requires complete application arguments", span)
-		} else if !c.typeKnown(t) {
+		} else if !known(t) {
 			message := "unknown or unsupported value type " + t
 			if t == "unit" {
 				message += "; use void for no-value results"
@@ -2771,13 +2771,13 @@ func (c *checker) signature(f *Function) {
 			c.diagnostic("EF102", message, span)
 		}
 	}
-	valid(f.Return, f.Span)
+	valid(f.Return, f.Span, c.typeKnown)
 	f.returnID = c.canonicalRef(typeRef(f.Return))
 	c.bindSourceSyntax(f.returnType, f.returnID)
 	names := map[string]bool{}
 	for i := range f.Params {
 		p := &f.Params[i]
-		valid(p.Type, p.Span)
+		valid(p.Type, p.Span, c.parameterTypeKnown)
 		p.TypeRef = c.typeRef(p.Type)
 		p.typeID = c.canonicalRef(p.TypeRef)
 		c.bindSourceSyntax(p.sourceType, p.typeID)
@@ -2828,6 +2828,14 @@ func (c *checker) typeKnown(name string) bool {
 		return true
 	}
 	return false
+}
+
+// parameterTypeKnown admits a declared error as its nominal payload type, in
+// addition to ordinary values, where a function receives one: a recovery
+// handler parameter. Errors remain unavailable as stored or returned success
+// values, and builtin failures have no source payload declaration.
+func (c *checker) parameterTypeKnown(name string) bool {
+	return c.typeKnown(name) || c.errors[name] != nil && !slices.Contains(builtinErrors(), name)
 }
 
 func (c *checker) requiresTemplateArguments(name string) bool {
@@ -4379,7 +4387,11 @@ func (c *checker) expr(e *Expr, env map[string]checkedExpression, inEffect bool)
 			}
 			break
 		}
-		if fields, ok := fieldsFor(c, c.namedType(inner), ""); ok {
+		fields, ok := fieldsFor(c, c.namedType(inner), "")
+		if node := inner.node(); !ok && node != nil && node.Kind == "error" && c.errors[node.Name] != nil {
+			fields, ok = c.errors[node.Name].Fields, true
+		}
+		if ok {
 			for _, field := range fields {
 				if field.Name == e.Name {
 					t = c.projectFieldOccurrence(inner, field)
@@ -4564,6 +4576,8 @@ func (c *checker) expr(e *Expr, env map[string]checkedExpression, inEffect bool)
 		}
 		failureLabels := remove(c.rowLabels(t.failureRow()), e.Name)
 		t.value = c.recontractRows(t, c.internRow(failureLabels), t.serviceRow())
+	case "recover":
+		t = c.recoverFailure(e, env, inEffect)
 	case "construct":
 		t = c.construct(e, env, inEffect)
 	case "match":

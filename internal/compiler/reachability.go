@@ -600,7 +600,7 @@ func (p *applicationPlanner) expr(e *Expr, owner string) {
 				}
 			}
 		}
-	case "scope", "fork", "catch", "orFail":
+	case "scope", "fork", "catch", "recover", "orFail":
 		p.helper(e.Kind, owner)
 	case "timeout":
 		// The timeout lowering reads the Scheduler from the effect context.
