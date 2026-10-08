@@ -78,9 +78,11 @@ func (c *checker) recoverFailure(e *Expr, env map[string]checkedExpression, inEf
 	t.callableEvidence = joinCallableEvidence(t.callableEvidence, callableEvidence{})
 	t.callableDecl = nil
 	// The handled failure leaves the recovered layer; the handler's own
-	// failures are raised by that layer's execution.
+	// failures are raised by that layer's execution. The handler's pending
+	// children are instantiated at this call, as a call's are, so they are
+	// distinct from the recovered recipe's own children.
 	failures := c.handledRow(t, e.Name)
-	t.failures = mergeFailures(handleWith(withLayerPayloads(t.failures, 0, withoutLabel(layerPayloads(t.failures, 0), e.Name)), e.Name, slices.Collect(maps.Keys(layerPayloads(handled.failures, 0)))), handled.failures)
+	t.failures = mergeFailures(handleWith(withLayerPayloads(t.failures, 0, withoutLabel(layerPayloads(t.failures, 0), e.Name)), e.Name, slices.Collect(maps.Keys(layerPayloads(handled.failures, 0)))), atCall(handled.failures, e.Span.Offset))
 	services := c.rowLabels(t.serviceRow())
 	if node.Mode == "effect" {
 		failures = union(failures, c.rowLabels(node.FailureRow))

@@ -118,6 +118,14 @@ func ownershipMatrixCompositePrograms() []ownershipMatrixProgram {
 		{"joins_in_order", "let a = fork job()\n    let b = fork job2()\n    run Scheduler.sleep(30)\n    let x = run a.join()\n    let y = run b.join()\n    y", scoped, "Nope, Boom", "row-unsafe", true},
 		{"joins_in_order_first_caught", "let a = fork job()\n    let b = fork job2()\n    run Scheduler.sleep(30)\n    let x = run a.join().catch<Boom>(\"j\")\n    let y = run b.join()\n    y", scoped, "Nope, Boom", "safe", true},
 		{"alt_arm_joined_then_fork", "if flag {\n        let a = fork job()\n        let j = run a.join().catch<Boom>(\"j\")\n    } else {\n        let b = fork job()\n    }\n    let c = fork job()\n    run Scheduler.sleep(50)\n    \"done\"", scoped, "Boom", "row-unsafe", false},
+		// A named recover handler's forked child is a child of the recovered
+		// recipe, distinct from the recipe's own children (design 5.5, R6 fix
+		// round r1 B1): handling the recipe's Boom beside the handler's own
+		// Boom is a composite cause. The controls have one child.
+		{"b1_handler_child_alias", "run source().recover<Nope>(handler).catch<Boom>(\"unused\")", scoped, "Boom", "row-unsafe", true},
+		{"b1_handler_child_nested", "run source().recover<Nope>(handlerNested).catch<Boom>(\"unused\")", scoped, "Boom", "row-unsafe", true},
+		{"b1_handler_child_only", "run bail().recover<Nope>(handler).catch<Boom>(\"unused\")", scoped, "Boom", "safe", true},
+		{"b1_source_child_only", "run source().recover<Nope>(handlerQuiet).catch<Boom>(\"unused\")", scoped, "Boom", "safe", true},
 	}
 	var out []ownershipMatrixProgram
 	for _, s := range shapes {
@@ -139,6 +147,14 @@ func ownershipMatrixCompositePrograms() []ownershipMatrixProgram {
 			extra = "effect fn slowU() -> string uses { Scheduler } {\n    let g = fork job()\n    run Scheduler.sleep(300)\n    run g.join().catch<Boom>(\"j\")\n}\n"
 		case "x_r1_deadline_race":
 			extra = "effect fn delayedFail() -> string raises { Boom } uses { Scheduler } {\n    run Scheduler.sleep(40)\n    fail Boom { code: 7 }\n}\neffect fn raceWork() -> string raises { Boom } uses { Scheduler } {\n    let g = fork delayedFail()\n    run g.join()\n}\n"
+		case "b1_handler_child_alias", "b1_handler_child_nested", "b1_handler_child_only", "b1_source_child_only":
+			extra = "error Other { code: i64 }\n" +
+				"effect fn source() -> string raises { Boom, Nope } uses { Scheduler } {\n    let c = fork job()\n    run Scheduler.sleep(30)\n    fail Nope { code: 1 }\n}\n" +
+				"effect fn handler(n: Nope) -> string raises { Boom } uses { Scheduler } {\n    let c = fork job()\n    run Scheduler.sleep(30)\n    \"handled\"\n}\n" +
+				"effect fn handlerQuiet(n: Nope) -> string uses { Scheduler } {\n    run Scheduler.sleep(30)\n    \"handled\"\n}\n" +
+				"effect fn inner() -> string raises { Boom, Other } uses { Scheduler } {\n    let c = fork job()\n    run Scheduler.sleep(30)\n    fail Other { code: 1 }\n}\n" +
+				"effect fn innerHandler(o: Other) -> string raises { Boom } uses { Scheduler } {\n    let c = fork job()\n    run Scheduler.sleep(30)\n    \"inner\"\n}\n" +
+				"effect fn handlerNested(n: Nope) -> string raises { Boom } uses { Scheduler } {\n    run inner().recover<Other>(innerHandler)\n}\n"
 		case "timeout_fires":
 			extra = "effect fn slow() -> string raises { Boom } uses { Scheduler } {\n    let g = fork job()\n    run Scheduler.sleep(300)\n    \"slow\"\n}\n"
 		}

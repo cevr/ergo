@@ -749,8 +749,9 @@ effect fn main() -> void {
 // (testdata/ownership_sweep/i2_handler_declared.ef executes safe), refused by
 // the ordinary undeclared-failure rule where nothing declares it
 // (i1_handler), and refused as a composite cause where its child meets
-// another failure (hh1, hh2). Any other use of the function as a callable
-// value keeps the contract guard (h2_effcallable).
+// another failure (hh1, hh2) or with the recovered recipe's own child (hh3,
+// hh4). Any other use of the function as a callable value keeps the contract
+// guard (h2_effcallable).
 func TestNamedHandlerPendingIsInstantiated(t *testing.T) {
 	compile := func(name string) *Result {
 		source, err := os.ReadFile(filepath.Join("testdata", "ownership_sweep", name))
@@ -766,7 +767,7 @@ func TestNamedHandlerPendingIsInstantiated(t *testing.T) {
 	if r.Checked || len(r.Diagnostics) != 1 || r.Diagnostics[0].Code != "EF107" || r.Diagnostics[0].Message != "undeclared failures: Boom" {
 		t.Fatalf("i1_handler must be refused by the undeclared failure alone, got checked=%v %+v", r.Checked, r.Diagnostics)
 	}
-	for _, name := range []string{"hh1_handler_then_fail.ef", "hh2_handler_twice.ef"} {
+	for _, name := range []string{"hh1_handler_then_fail.ef", "hh2_handler_twice.ef", "hh3_handler_child_alias.ef", "hh4_nested_recovery.ef"} {
 		r := compile(name)
 		var composite bool
 		for _, d := range r.Diagnostics {

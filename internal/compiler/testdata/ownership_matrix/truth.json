@@ -6988,5 +6988,25 @@
 "name": "cc_alt_arm_joined_then_fork",
 "go": "row-unsafe",
 "js": "row-unsafe"
+},
+{
+"name": "cc_b1_handler_child_alias",
+"go": "row-unsafe",
+"js": "row-unsafe"
+},
+{
+"name": "cc_b1_handler_child_nested",
+"go": "row-unsafe",
+"js": "row-unsafe"
+},
+{
+"name": "cc_b1_handler_child_only",
+"go": "safe",
+"js": "safe"
+},
+{
+"name": "cc_b1_source_child_only",
+"go": "safe",
+"js": "safe"
 }
 ]
