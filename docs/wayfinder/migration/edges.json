@@ -1,4 +1,13 @@
 {
+  "historicalLinkRevision": {
+    "commit": "779dc58368149452b0fd42b0debb291e3001c8ac",
+    "repository": "cevr/effra",
+    "role": "historical-link-target"
+  },
+  "inputSnapshot": {
+    "path": "docs/wayfinder/migration/input-manifest.json",
+    "sha256": "90d200563ac8adb0e8a13b70e06c7de0cf2fc422365fe757b37bd6e00f209a07"
+  },
   "items": [
     {
       "childHostedIssueNumber": null,
@@ -13,6 +22,8 @@
         "002"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -28,6 +39,8 @@
         "003"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -43,6 +56,8 @@
         "actor-runtime"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -58,6 +73,8 @@
         "host-interop"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -73,6 +90,8 @@
         "semantic-types"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -88,6 +107,8 @@
         "generic-data"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -103,6 +124,8 @@
         "native-interfaces"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -118,6 +141,8 @@
         "stdlib-owned-core"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -133,6 +158,8 @@
         "actor-receive"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -148,6 +175,8 @@
         "actor-runtime"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -163,6 +192,8 @@
         "actor-runtime"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -178,6 +209,8 @@
         "foundation-ownership"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -193,6 +226,8 @@
         "foundation-testing"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -208,6 +243,8 @@
         "native-interfaces"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -223,6 +260,8 @@
         "host-interop"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -237,6 +276,8 @@
         "capability-synthesis"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -252,6 +293,8 @@
         "semantic-types"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -267,6 +310,8 @@
         "host-interop"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -282,6 +327,8 @@
         "typescript-declarations"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -297,6 +344,8 @@
         "language-server"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -312,6 +361,8 @@
         "semantic-types"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -327,6 +378,8 @@
         "formatter"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -342,6 +395,8 @@
         "language-server"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -357,6 +412,8 @@
         "generic-data"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -372,6 +429,8 @@
         "native-interfaces"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -387,6 +446,8 @@
         "foundation-data"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -402,6 +463,8 @@
         "foundation-lint"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -417,6 +480,8 @@
         "foundation-ownership"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -432,6 +497,8 @@
         "foundation-providers"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -447,6 +514,8 @@
         "foundation-testing"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -462,6 +531,8 @@
         "foundation-ownership"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -477,6 +548,8 @@
         "foundation-providers"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -492,6 +565,8 @@
         "foundation-providers"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -507,6 +582,8 @@
         "framework-corpus"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -522,6 +599,8 @@
         "jsx-notation"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -536,6 +615,8 @@
         "framework-corpus"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -551,6 +632,8 @@
         "numeric-arithmetic"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -566,6 +649,8 @@
         "typescript-declarations"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -581,6 +666,8 @@
         "generated-output-ownership"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -596,6 +683,8 @@
         "native-interfaces"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -611,6 +700,8 @@
         "host-resources"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -626,6 +717,8 @@
         "native-interfaces"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -641,6 +734,8 @@
         "host-types"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -656,6 +751,8 @@
         "host-resources"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -671,6 +768,8 @@
         "stdlib-owned-core"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -686,6 +785,8 @@
         "host-types"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -701,6 +802,8 @@
         "native-interfaces"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -716,6 +819,8 @@
         "typescript-declarations"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -731,6 +836,8 @@
         "lsp-diagnostics"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -746,6 +853,8 @@
         "semantic-diagnostics"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -761,6 +870,8 @@
         "semantic-types"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -776,6 +887,8 @@
         "layer-plans"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -791,6 +904,8 @@
         "layer-runtime"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -806,6 +921,8 @@
         "native-interfaces"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -821,6 +938,8 @@
         "stdlib-owned-core"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -836,6 +955,8 @@
         "layer-instances"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -851,6 +972,8 @@
         "layer-plans"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -866,6 +989,8 @@
         "layer-runtime"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -881,6 +1006,8 @@
         "layer-tooling"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -896,6 +1023,8 @@
         "semantic-diagnostics"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -911,6 +1040,8 @@
         "machine-runtime"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -926,6 +1057,8 @@
         "native-codecs"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -941,6 +1074,8 @@
         "native-http"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -956,6 +1091,8 @@
         "machine-plan"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -971,6 +1108,8 @@
         "machine-plan"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -986,6 +1125,8 @@
         "machine-plan"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -1001,6 +1142,8 @@
         "native-interfaces"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -1013,6 +1156,8 @@
       "parentLocalId": "machine-provider-contract",
       "pendingLocalIds": [],
       "publishable": true,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "ready-to-publish"
     },
     {
@@ -1027,6 +1172,8 @@
         "machine-runtime"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -1041,6 +1188,8 @@
         "machine-plan"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -1056,6 +1205,8 @@
         "machine-runtime"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -1071,6 +1222,8 @@
         "machine-runtime"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -1086,6 +1239,8 @@
         "machine-runtime"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -1101,6 +1256,8 @@
         "machine-runtime"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -1116,6 +1273,8 @@
         "measurement-ledger"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -1131,6 +1290,8 @@
         "native-execution-lowering"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -1146,6 +1307,8 @@
         "native-server-conformance"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -1161,6 +1324,8 @@
         "native-interfaces"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -1176,6 +1341,8 @@
         "native-interfaces"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -1191,6 +1358,8 @@
         "native-http"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -1206,6 +1375,8 @@
         "native-interfaces"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -1221,6 +1392,8 @@
         "native-interfaces"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -1236,6 +1409,8 @@
         "native-rpc"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -1251,6 +1426,8 @@
         "native-server-conformance"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -1266,6 +1443,8 @@
         "native-server-conformance"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -1281,6 +1460,8 @@
         "upstream-conformance"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -1296,6 +1477,8 @@
         "native-server-spec"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -1311,6 +1494,8 @@
         "runtime-modules"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -1326,6 +1511,8 @@
         "runtime-modules"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -1341,6 +1528,8 @@
         "semantic-types"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -1356,6 +1545,8 @@
         "semantic-types"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -1371,6 +1562,8 @@
         "server-benchmarks"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -1386,6 +1579,8 @@
         "server-benchmarks"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -1401,6 +1596,8 @@
         "server-benchmarks"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -1416,6 +1613,8 @@
         "server-benchmarks"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -1431,6 +1630,8 @@
         "server-benchmarks"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -1446,6 +1647,8 @@
         "stdlib-telemetry-batching"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -1461,6 +1664,8 @@
         "stdlib-owned-core"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -1476,6 +1681,8 @@
         "stdlib-owned-core"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -1491,6 +1698,8 @@
         "stdlib-owned-core"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -1506,6 +1715,8 @@
         "stdlib-owned-core"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -1521,6 +1732,8 @@
         "stdlib-owned-core"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -1536,6 +1749,8 @@
         "upstream-conformance"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -1551,6 +1766,8 @@
         "stdlib-parity"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -1566,6 +1783,8 @@
         "stdlib-services"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -1581,6 +1800,8 @@
         "stdlib-services"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -1596,6 +1817,8 @@
         "stdlib-shared-platform"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -1611,6 +1834,8 @@
         "stdlib-shared-platform"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -1626,6 +1851,8 @@
         "stdlib-telemetry-batching"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -1641,6 +1868,8 @@
         "stdlib-telemetry-batching"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -1656,6 +1885,8 @@
         "stdlib-telemetry-batching"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -1671,6 +1902,8 @@
         "typescript-declarations"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -1686,6 +1919,8 @@
         "typescript-declarations"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -1700,6 +1935,8 @@
         "001"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -1714,6 +1951,8 @@
         "002"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -1728,6 +1967,8 @@
         "003"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -1742,6 +1983,8 @@
         "004"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -1756,6 +1999,8 @@
         "005"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -1771,6 +2016,8 @@
         "ordinary-actors"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -1786,6 +2033,8 @@
         "ordinary-actors"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -1801,6 +2050,8 @@
         "ordinary-actors"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -1816,6 +2067,8 @@
         "ordinary-actors"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -1831,6 +2084,8 @@
         "native-server-spec"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -1845,6 +2100,8 @@
         "capability-synthesis"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -1859,6 +2116,8 @@
         "client-lifetime-bridge"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -1873,6 +2132,8 @@
         "custom-lint"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -1887,6 +2148,8 @@
         "editor-formatting"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -1902,6 +2165,8 @@
         "native-server-spec"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -1916,6 +2181,8 @@
         "formatter"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -1931,6 +2198,8 @@
         "foundation-spec"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -1946,6 +2215,8 @@
         "foundation-spec"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -1961,6 +2232,8 @@
         "foundation-spec"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -1976,6 +2249,8 @@
         "foundation-spec"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -1991,6 +2266,8 @@
         "foundation-spec"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -2005,6 +2282,8 @@
         "foundation-spec"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -2020,6 +2299,8 @@
         "foundation-testing"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -2035,6 +2316,8 @@
         "native-server-conformance"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -2050,6 +2333,8 @@
         "generated-output-ownership"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -2065,6 +2350,8 @@
         "native-server-spec"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -2080,6 +2367,8 @@
         "host-interop"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -2094,6 +2383,8 @@
         "host-interop"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -2109,6 +2400,8 @@
         "host-protocols"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -2124,6 +2417,8 @@
         "host-resources"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -2139,6 +2434,8 @@
         "host-types"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -2153,6 +2450,8 @@
         "jsx-notation"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -2167,6 +2466,8 @@
         "language-layers"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -2181,6 +2482,8 @@
         "language-server"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -2196,6 +2499,8 @@
         "layer-construction"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -2211,6 +2516,8 @@
         "layer-instances"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -2226,6 +2533,8 @@
         "layer-plans"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -2241,6 +2550,8 @@
         "layer-runtime"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -2256,6 +2567,8 @@
         "layer-tooling"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -2271,6 +2584,8 @@
         "lsp-diagnostics"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -2285,6 +2600,8 @@
         "machine-conformance"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -2299,6 +2616,8 @@
         "machine-plan"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -2311,6 +2630,8 @@
       "parentLocalId": "state-machines",
       "pendingLocalIds": [],
       "publishable": true,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "ready-to-publish"
     },
     {
@@ -2323,6 +2644,8 @@
       "parentLocalId": "state-machines",
       "pendingLocalIds": [],
       "publishable": true,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "ready-to-publish"
     },
     {
@@ -2337,6 +2660,8 @@
         "machine-runtime"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -2352,6 +2677,8 @@
         "server-benchmarks"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -2367,6 +2694,8 @@
         "native-server-spec"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -2382,6 +2711,8 @@
         "native-server-spec"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -2397,6 +2728,8 @@
         "native-server-spec"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -2412,6 +2745,8 @@
         "native-server-spec"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -2427,6 +2762,8 @@
         "native-server-spec"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -2442,6 +2779,8 @@
         "native-server-spec"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -2456,6 +2795,8 @@
         "native-server-spec"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -2471,6 +2812,8 @@
         "numeric-arithmetic"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -2485,6 +2828,8 @@
         "ordinary-actors"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -2499,6 +2844,8 @@
         "research-foundations"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -2514,6 +2861,8 @@
         "runtime-modules"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -2528,6 +2877,8 @@
         "semantic-diagnostics"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -2542,6 +2893,8 @@
         "semantic-types"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -2556,6 +2909,8 @@
         "server-benchmarks"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -2568,6 +2923,8 @@
       "parentLocalId": "map",
       "pendingLocalIds": [],
       "publishable": true,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "ready-to-publish"
     },
     {
@@ -2582,6 +2939,8 @@
         "stdlib-flow"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -2596,6 +2955,8 @@
         "stdlib-owned-core"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -2610,6 +2971,8 @@
         "stdlib-parity"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -2624,6 +2987,8 @@
         "stdlib-services"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -2638,6 +3003,8 @@
         "stdlib-shared-platform"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -2652,6 +3019,8 @@
         "stdlib-telemetry-batching"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -2666,6 +3035,8 @@
         "syntax-traversal"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -2681,6 +3052,8 @@
         "typescript-declarations"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     },
     {
@@ -2696,9 +3069,11 @@
         "upstream-conformance"
       ],
       "publishable": false,
+      "relationshipReceipt": null,
+      "relationshipStatus": "unverified",
       "status": "pending-hosted-identities"
     }
   ],
-  "schemaVersion": 1,
-  "sourceCommit": "779dc58368149452b0fd42b0debb291e3001c8ac"
+  "repository": "cevr/effra",
+  "schemaVersion": 2
 }

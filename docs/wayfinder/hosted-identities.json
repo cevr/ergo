@@ -1,4 +1,9 @@
 {
+  "historicalLinkRevision": {
+    "commit": "779dc58368149452b0fd42b0debb291e3001c8ac",
+    "repository": "cevr/effra",
+    "role": "historical-link-target"
+  },
   "identities": [
     {
       "hostedBodySha256": null,
@@ -858,7 +863,6 @@
   "migrationStatus": "pending-first-hosted-publication",
   "pendingHostedCount": 67,
   "repository": "cevr/effra",
-  "schemaVersion": 1,
-  "sourceCommit": "779dc58368149452b0fd42b0debb291e3001c8ac",
+  "schemaVersion": 2,
   "verifiedHostedCount": 4
 }

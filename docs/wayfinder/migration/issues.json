@@ -1,4 +1,13 @@
 {
+  "historicalLinkRevision": {
+    "commit": "779dc58368149452b0fd42b0debb291e3001c8ac",
+    "repository": "cevr/effra",
+    "role": "historical-link-target"
+  },
+  "inputSnapshot": {
+    "path": "docs/wayfinder/migration/input-manifest.json",
+    "sha256": "90d200563ac8adb0e8a13b70e06c7de0cf2fc422365fe757b37bd6e00f209a07"
+  },
   "items": [
     {
       "blockedByLocalIds": [],
@@ -2259,6 +2268,6 @@
       "unresolvedReferences": []
     }
   ],
-  "schemaVersion": 1,
-  "sourceCommit": "779dc58368149452b0fd42b0debb291e3001c8ac"
+  "repository": "cevr/effra",
+  "schemaVersion": 2
 }

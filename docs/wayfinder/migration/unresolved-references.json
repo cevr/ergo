@@ -1,116 +1,159 @@
 {
+  "historicalLinkRevision": {
+    "commit": "779dc58368149452b0fd42b0debb291e3001c8ac",
+    "repository": "cevr/effra",
+    "role": "historical-link-target"
+  },
+  "inputSnapshot": {
+    "path": "docs/wayfinder/migration/input-manifest.json",
+    "sha256": "90d200563ac8adb0e8a13b70e06c7de0cf2fc422365fe757b37bd6e00f209a07"
+  },
   "items": [
     {
       "kind": "issue",
       "localId": "001",
-      "source": "001.md"
+      "source": "001.md",
+      "sourceLocalId": "map"
     },
     {
       "kind": "issue",
       "localId": "actor-runtime",
-      "source": "actor-runtime.md"
+      "source": "actor-runtime.md",
+      "sourceLocalId": "machine-runtime"
     },
     {
       "kind": "issue",
       "localId": "formatter",
-      "source": "formatter.md"
+      "source": "formatter.md",
+      "sourceLocalId": "map"
     },
     {
       "kind": "issue",
       "localId": "foundation-conformance",
-      "source": "foundation-conformance.md"
+      "source": "foundation-conformance.md",
+      "sourceLocalId": "foundation-spec"
     },
     {
       "kind": "issue",
       "localId": "foundation-data",
-      "source": "foundation-data.md"
+      "source": "foundation-data.md",
+      "sourceLocalId": "map"
     },
     {
       "kind": "issue",
       "localId": "foundation-lint",
-      "source": "foundation-lint.md"
+      "source": "foundation-lint.md",
+      "sourceLocalId": "map"
     },
     {
       "kind": "issue",
       "localId": "foundation-providers",
-      "source": "foundation-providers.md"
+      "source": "foundation-providers.md",
+      "sourceLocalId": "map"
     },
     {
       "kind": "issue",
       "localId": "foundation-testing",
-      "source": "foundation-testing.md"
+      "source": "foundation-testing.md",
+      "sourceLocalId": "map"
     },
     {
       "kind": "issue",
       "localId": "generated-output-ownership",
-      "source": "generated-output-ownership.md"
+      "source": "generated-output-ownership.md",
+      "sourceLocalId": "map"
+    },
+    {
+      "kind": "issue",
+      "localId": "generated-output-ownership",
+      "source": "generated-output-ownership.md",
+      "sourceLocalId": "runtime-modules"
     },
     {
       "kind": "issue",
       "localId": "language-layers",
-      "source": "language-layers.md"
+      "source": "language-layers.md",
+      "sourceLocalId": "stdlib-services"
     },
     {
       "kind": "issue",
       "localId": "lsp-diagnostics",
-      "source": "lsp-diagnostics.md"
+      "source": "lsp-diagnostics.md",
+      "sourceLocalId": "map"
     },
     {
       "kind": "issue",
       "localId": "ordinary-actors",
-      "source": "ordinary-actors.md"
+      "source": "ordinary-actors.md",
+      "sourceLocalId": "state-machines"
     },
     {
       "kind": "issue",
       "localId": "research-foundations",
-      "source": "research-foundations.md"
+      "source": "research-foundations.md",
+      "sourceLocalId": "map"
     },
     {
       "kind": "issue",
       "localId": "runtime-modules",
-      "source": "runtime-modules.md"
+      "source": "runtime-modules.md",
+      "sourceLocalId": "binary-reachability"
+    },
+    {
+      "kind": "issue",
+      "localId": "runtime-modules",
+      "source": "runtime-modules.md",
+      "sourceLocalId": "map"
     },
     {
       "kind": "issue",
       "localId": "stdlib-flow",
-      "source": "stdlib-flow.md"
+      "source": "stdlib-flow.md",
+      "sourceLocalId": "stdlib-parity"
     },
     {
       "kind": "issue",
       "localId": "stdlib-owned-core",
-      "source": "stdlib-owned-core.md"
+      "source": "stdlib-owned-core.md",
+      "sourceLocalId": "stdlib-parity"
     },
     {
       "kind": "issue",
       "localId": "stdlib-parity",
-      "source": "stdlib-parity.md"
+      "source": "stdlib-parity.md",
+      "sourceLocalId": "map"
     },
     {
       "kind": "issue",
       "localId": "stdlib-services",
-      "source": "stdlib-services.md"
+      "source": "stdlib-services.md",
+      "sourceLocalId": "stdlib-parity"
     },
     {
       "kind": "issue",
       "localId": "stdlib-shared-platform",
-      "source": "stdlib-shared-platform.md"
+      "source": "stdlib-shared-platform.md",
+      "sourceLocalId": "stdlib-parity"
     },
     {
       "kind": "issue",
       "localId": "stdlib-telemetry-batching",
-      "source": "stdlib-telemetry-batching.md"
+      "source": "stdlib-telemetry-batching.md",
+      "sourceLocalId": "stdlib-parity"
     },
     {
       "kind": "issue",
       "localId": "syntax-traversal",
-      "source": "syntax-traversal.md"
+      "source": "syntax-traversal.md",
+      "sourceLocalId": "map"
     },
     {
       "kind": "issue",
       "localId": "upstream-conformance",
-      "source": "upstream-conformance.md"
+      "source": "upstream-conformance.md",
+      "sourceLocalId": "map"
     }
   ],
-  "schemaVersion": 1,
-  "sourceCommit": "779dc58368149452b0fd42b0debb291e3001c8ac"
+  "repository": "cevr/effra",
+  "schemaVersion": 2
 }

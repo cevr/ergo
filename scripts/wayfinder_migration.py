@@ -13,6 +13,7 @@ import argparse
 import hashlib
 import json
 import re
+import subprocess
 import sys
 from collections import defaultdict
 from pathlib import Path
@@ -20,9 +21,15 @@ from typing import Any
 from urllib.parse import urldefrag
 
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
+INPUT_MANIFEST_SCHEMA_VERSION = 1
 REPOSITORY = "cevr/effra"
-SOURCE_COMMIT = "779dc58368149452b0fd42b0debb291e3001c8ac"
+HISTORICAL_LINK_COMMIT = "779dc58368149452b0fd42b0debb291e3001c8ac"
+HISTORICAL_LINK_REVISION = {
+    "repository": REPOSITORY,
+    "commit": HISTORICAL_LINK_COMMIT,
+    "role": "historical-link-target",
+}
 HOSTED_ROOT = f"https://github.com/{REPOSITORY}"
 METADATA_PREFIX = "<!-- "
 METADATA_SUFFIX = " -->"
@@ -93,6 +100,81 @@ def sha256_bytes(value: bytes) -> str:
 
 def sha256_text(value: str) -> str:
     return sha256_bytes(value.encode("utf-8"))
+
+
+def git_object_type(root: Path, revision: str, relative: str) -> str | None:
+    """Return the Git object type at ``revision:path`` when it is present.
+
+    The migration is deliberately offline.  This asks only the repository that
+    owns the input snapshot; it never consults a hosted repository or a source
+    cache.  A missing object is meaningful evidence for an unresolved link.
+    """
+
+    try:
+        result = subprocess.run(
+            ["git", "-C", str(root), "cat-file", "-t", f"{revision}:{relative}"],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    object_type = result.stdout.strip()
+    return object_type if object_type in {"blob", "tree"} else None
+
+
+def canonical_input_manifest(root: Path, rows: list[dict[str, Any]], mapping: dict[str, Any]) -> dict[str, Any]:
+    """Describe every non-generated input used to prepare the payloads.
+
+    The digest covers issue bytes and parsed metadata, the exact preparer and
+    the canonical hosted mapping.  Generated payloads are intentionally absent
+    so the source digest cannot become circular.
+    """
+
+    issue_inputs: list[dict[str, Any]] = []
+    for row in rows:
+        metadata_text = canonical_json(row["metadata"])
+        issue_inputs.append(
+            {
+                "path": str(row["path"].relative_to(root)),
+                "sourceSha256": row["sourceSha256"],
+                "metadata": row["metadata"],
+                "metadataSha256": sha256_text(metadata_text),
+            }
+        )
+    preparer_path = root / "scripts" / "wayfinder_migration.py"
+    if not preparer_path.is_file():
+        raise MigrationError(f"missing preparer input: {preparer_path.relative_to(root)}")
+    mapping_text = canonical_json(mapping)
+    record = {
+        "schemaVersion": INPUT_MANIFEST_SCHEMA_VERSION,
+        "kind": "wayfinder-input-snapshot",
+        "repository": REPOSITORY,
+        "historicalLinkRevision": dict(HISTORICAL_LINK_REVISION),
+        "inputs": {
+            "issues": issue_inputs,
+            "preparer": {
+                "path": "scripts/wayfinder_migration.py",
+                "sha256": sha256_bytes(preparer_path.read_bytes()),
+            },
+            "hostedMapping": {
+                "path": "docs/wayfinder/hosted-identities.json",
+                "sha256": sha256_text(mapping_text),
+                "localIssueCount": mapping["localIssueCount"],
+                "verifiedHostedCount": mapping["verifiedHostedCount"],
+                "pendingHostedCount": mapping["pendingHostedCount"],
+            },
+        },
+        "counts": {
+            "issueFiles": len(issue_inputs),
+            "verifiedHostedIdentities": mapping["verifiedHostedCount"],
+            "pendingHostedIdentities": mapping["pendingHostedCount"],
+        },
+    }
+    return {
+        "record": record,
+        "sha256": sha256_text(canonical_json(record)),
+    }
 
 
 def parse_metadata(path: Path) -> dict[str, Any]:
@@ -209,7 +291,7 @@ def bootstrap_mapping(rows: list[dict[str, Any]]) -> dict[str, Any]:
     return {
         "schemaVersion": SCHEMA_VERSION,
         "repository": REPOSITORY,
-        "sourceCommit": SOURCE_COMMIT,
+        "historicalLinkRevision": dict(HISTORICAL_LINK_REVISION),
         "mapLocalId": "map",
         "migrationStatus": "pending-first-hosted-publication",
         "localIssueCount": len(rows),
@@ -228,8 +310,8 @@ def load_mapping(path: Path, rows: list[dict[str, Any]]) -> dict[str, Any]:
         raise MigrationError(f"{path}: invalid mapping JSON: {error}") from error
     if not isinstance(mapping, dict) or mapping.get("schemaVersion") != SCHEMA_VERSION:
         raise MigrationError(f"{path}: unsupported identity mapping schema")
-    if mapping.get("repository") != REPOSITORY or mapping.get("sourceCommit") != SOURCE_COMMIT:
-        raise MigrationError(f"{path}: repository or source commit differs from the accepted snapshot")
+    if mapping.get("repository") != REPOSITORY or mapping.get("historicalLinkRevision") != HISTORICAL_LINK_REVISION:
+        raise MigrationError(f"{path}: repository or historical link revision differs from the accepted snapshot")
     identities = mapping.get("identities")
     if not isinstance(identities, list):
         raise MigrationError(f"{path}: identities must be a list")
@@ -370,6 +452,7 @@ def rewrite_links(
     source_path: Path,
     mapping: dict[str, Any],
     unresolved: list[dict[str, str]],
+    historical_revision: str = HISTORICAL_LINK_COMMIT,
 ) -> str:
     source_dir = source_path.parent
 
@@ -392,13 +475,41 @@ def rewrite_links(
         try:
             relative = target_path.relative_to(root)
         except ValueError:
-            unresolved.append({"kind": "path", "source": target})
+            unresolved.append(
+                {
+                    "kind": "path",
+                    "source": target,
+                    "status": "unresolved",
+                    "reason": "outside-input-snapshot",
+                }
+            )
             return f"](local-reference:{target})"
         if not target_path.exists():
-            unresolved.append({"kind": "path", "source": target})
+            unresolved.append(
+                {
+                    "kind": "path",
+                    "source": target,
+                    "path": relative.as_posix(),
+                    "status": "unresolved",
+                    "reason": "missing-current-source",
+                    "historicalLinkCommit": historical_revision,
+                }
+            )
             return f"](local-reference:{relative.as_posix()})"
-        kind = "tree" if target_path.is_dir() else "blob"
-        rewritten = f"{HOSTED_ROOT}/{kind}/{SOURCE_COMMIT}/{relative.as_posix()}"
+        kind = git_object_type(root, historical_revision, relative.as_posix())
+        if kind is None:
+            unresolved.append(
+                {
+                    "kind": "path",
+                    "source": target,
+                    "path": relative.as_posix(),
+                    "status": "unresolved",
+                    "reason": "absent-at-historical-link-revision",
+                    "historicalLinkCommit": historical_revision,
+                }
+            )
+            return f"](local-reference:{relative.as_posix()})"
+        rewritten = f"{HOSTED_ROOT}/{kind}/{historical_revision}/{relative.as_posix()}"
         if anchor:
             rewritten += f"#{anchor}"
         return f"]({rewritten})"
@@ -534,7 +645,24 @@ def migrated_labels(labels: list[str]) -> list[str]:
     return result
 
 
-def build_payloads(root: Path, rows: list[dict[str, Any]], mapping: dict[str, Any]) -> dict[str, Any]:
+def payload_header(input_snapshot: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "schemaVersion": SCHEMA_VERSION,
+        "repository": REPOSITORY,
+        "historicalLinkRevision": dict(HISTORICAL_LINK_REVISION),
+        "inputSnapshot": {
+            "path": "docs/wayfinder/migration/input-manifest.json",
+            "sha256": input_snapshot["sha256"],
+        },
+    }
+
+
+def build_payloads(
+    root: Path,
+    rows: list[dict[str, Any]],
+    mapping: dict[str, Any],
+    input_snapshot: dict[str, Any],
+) -> dict[str, Any]:
     identity_by_local = identity_index(mapping)
     issues: list[dict[str, Any]] = []
     comments: list[dict[str, Any]] = []
@@ -551,6 +679,7 @@ def build_payloads(root: Path, rows: list[dict[str, Any]], mapping: dict[str, An
             source_path=row["path"],
             mapping=mapping,
             unresolved=body_unresolved,
+            historical_revision=HISTORICAL_LINK_COMMIT,
         )
         rewritten_comments: list[dict[str, Any]] = []
         for comment in raw_comments:
@@ -561,10 +690,11 @@ def build_payloads(root: Path, rows: list[dict[str, Any]], mapping: dict[str, An
                 source_path=row["path"],
                 mapping=mapping,
                 unresolved=comment_unresolved,
+                historical_revision=HISTORICAL_LINK_COMMIT,
             )
             rewritten_comments.append({**comment, "body": rewritten, "unresolvedReferences": comment_unresolved})
-            unresolved_refs.extend({"localId": local_id, **ref} for ref in comment_unresolved)
-        unresolved_refs.extend({"localId": local_id, **ref} for ref in body_unresolved)
+            unresolved_refs.extend({"sourceLocalId": local_id, **ref} for ref in comment_unresolved)
+        unresolved_refs.extend({"sourceLocalId": local_id, **ref} for ref in body_unresolved)
         identity = identity_by_local[local_id]
         is_verified = identity["hostedStatus"] == "verified"
         issues.append(
@@ -616,22 +746,13 @@ def build_payloads(root: Path, rows: list[dict[str, Any]], mapping: dict[str, An
         key=lambda reference: json.dumps(reference, ensure_ascii=False, sort_keys=True),
     )
     return {
-        "issues": {"schemaVersion": SCHEMA_VERSION, "sourceCommit": SOURCE_COMMIT, "items": issues},
-        "resolutionComments": {
-            "schemaVersion": SCHEMA_VERSION,
-            "sourceCommit": SOURCE_COMMIT,
-            "items": comments,
-        },
+        "issues": {**payload_header(input_snapshot), "items": issues},
+        "resolutionComments": {**payload_header(input_snapshot), "items": comments},
         "edges": {
-            "schemaVersion": SCHEMA_VERSION,
-            "sourceCommit": SOURCE_COMMIT,
+            **payload_header(input_snapshot),
             "items": sorted(edges, key=lambda edge: (edge["kind"], edge["childLocalId"], edge["parentLocalId"])),
         },
-        "unresolvedReferences": {
-            "schemaVersion": SCHEMA_VERSION,
-            "sourceCommit": SOURCE_COMMIT,
-            "items": unresolved_refs,
-        },
+        "unresolvedReferences": {**payload_header(input_snapshot), "items": unresolved_refs},
     }
 
 
@@ -657,6 +778,8 @@ def edge_payload(
         "parentHostedUrl": parent.get("hostedUrl"),
         "publishable": publishable,
         "status": "ready-to-publish" if publishable else "pending-hosted-identities",
+        "relationshipStatus": "unverified",
+        "relationshipReceipt": None,
         "pendingLocalIds": sorted(
             local_id
             for local_id, identity in ((child_local_id, child), (parent_local_id, parent))
@@ -665,18 +788,31 @@ def edge_payload(
     }
 
 
-def expected_files(root: Path, mapping: dict[str, Any], payloads: dict[str, Any]) -> dict[Path, str]:
+def expected_files(
+    root: Path,
+    mapping: dict[str, Any],
+    input_snapshot: dict[str, Any],
+    payloads: dict[str, Any],
+) -> dict[Path, str]:
     output = root / "docs" / "wayfinder" / "migration"
     identity_text = canonical_json(mapping)
     issues_text = canonical_json(payloads["issues"])
     comments_text = canonical_json(payloads["resolutionComments"])
     edges_text = canonical_json(payloads["edges"])
     unresolved_text = canonical_json(payloads["unresolvedReferences"])
+    input_manifest = {
+        **input_snapshot["record"],
+        "canonicalContentSha256": input_snapshot["sha256"],
+    }
     manifest = {
         "schemaVersion": SCHEMA_VERSION,
         "repository": REPOSITORY,
-        "sourceCommit": SOURCE_COMMIT,
+        "historicalLinkRevision": dict(HISTORICAL_LINK_REVISION),
         "mappingPath": "docs/wayfinder/hosted-identities.json",
+        "inputSnapshot": {
+            "path": "docs/wayfinder/migration/input-manifest.json",
+            "sha256": input_snapshot["sha256"],
+        },
         "payloads": {
             "issues": {"path": "docs/wayfinder/migration/issues.json", "sha256": sha256_text(issues_text)},
             "resolutionComments": {
@@ -701,6 +837,7 @@ def expected_files(root: Path, mapping: dict[str, Any], payloads: dict[str, Any]
     }
     return {
         root / "docs" / "wayfinder" / "hosted-identities.json": identity_text,
+        output / "input-manifest.json": canonical_json(input_manifest),
         output / "issues.json": issues_text,
         output / "resolution-comments.json": comments_text,
         output / "edges.json": edges_text,
@@ -709,12 +846,28 @@ def expected_files(root: Path, mapping: dict[str, Any], payloads: dict[str, Any]
     }
 
 
-def validate_payloads(root: Path, rows: list[dict[str, Any]], mapping: dict[str, Any], payloads: dict[str, Any]) -> None:
+def validate_payloads(
+    root: Path,
+    rows: list[dict[str, Any]],
+    mapping: dict[str, Any],
+    input_snapshot: dict[str, Any],
+    payloads: dict[str, Any],
+) -> None:
     if mapping["localIssueCount"] != len(rows):
         raise MigrationError("identity mapping localIssueCount is stale")
     identity_by_local = identity_index(mapping)
     if set(identity_by_local) != {row["metadata"]["id"] for row in rows}:
         raise MigrationError("identity mapping does not cover exactly the local snapshot")
+    for payload_name in ("issues", "resolutionComments", "edges", "unresolvedReferences"):
+        payload = payloads[payload_name]
+        if payload.get("schemaVersion") != SCHEMA_VERSION:
+            raise MigrationError(f"{payload_name}: unsupported payload schema")
+        if payload.get("repository") != REPOSITORY:
+            raise MigrationError(f"{payload_name}: repository differs from the accepted snapshot")
+        if payload.get("historicalLinkRevision") != HISTORICAL_LINK_REVISION:
+            raise MigrationError(f"{payload_name}: historical link revision differs from the accepted snapshot")
+        if payload.get("inputSnapshot", {}).get("sha256") != input_snapshot["sha256"]:
+            raise MigrationError(f"{payload_name}: input snapshot hash differs from the source inputs")
     issues = payloads["issues"]["items"]
     comments = payloads["resolutionComments"]["items"]
     edges = payloads["edges"]["items"]
@@ -745,14 +898,56 @@ def validate_payloads(root: Path, rows: list[dict[str, Any]], mapping: dict[str,
             raise MigrationError(f"publishable edge has no hosted endpoints: {edge}")
         if not edge["publishable"] and not edge["pendingLocalIds"]:
             raise MigrationError(f"pending edge has no pending identity: {edge}")
+        if edge["status"] not in {"ready-to-publish", "pending-hosted-identities"}:
+            raise MigrationError(f"edge status is not endpoint readiness: {edge}")
+        if edge.get("relationshipStatus") != "unverified" or edge.get("relationshipReceipt") is not None:
+            raise MigrationError(f"edge claims relationship evidence without a retained receipt: {edge}")
     if any("](" + "docs/" in item["body"] for item in issues):
         raise MigrationError("issue payload contains an unreconciled repository-relative link")
+    unresolved_items = payloads["unresolvedReferences"]["items"]
+    unresolved_by_local = defaultdict(list)
+    for reference in unresolved_items:
+        unresolved_by_local[reference["sourceLocalId"]].append(reference)
+
+    def validate_links(local_id: str, markdown: str, declared: list[dict[str, Any]]) -> None:
+        declared_keys = {json.dumps(reference, ensure_ascii=False, sort_keys=True) for reference in declared}
+        available_keys = {
+            json.dumps(
+                {key: value for key, value in reference.items() if key != "sourceLocalId"},
+                ensure_ascii=False,
+                sort_keys=True,
+            )
+            for reference in unresolved_by_local[local_id]
+        }
+        for match in LINK_PATTERN.finditer(markdown):
+            target = match.group("target")
+            if target.startswith(f"{HOSTED_ROOT}/blob/") or target.startswith(f"{HOSTED_ROOT}/tree/"):
+                path_text, _ = urldefrag(target)
+                kind, revision, relative = path_text[len(f"{HOSTED_ROOT}/") :].split("/", 2)
+                if revision != HISTORICAL_LINK_COMMIT:
+                    raise MigrationError(f"{local_id}: repository link is bound to an unaccepted revision: {target}")
+                if git_object_type(root, revision, relative) != kind:
+                    raise MigrationError(f"{local_id}: repository link target is absent or has the wrong type: {target}")
+            elif target.startswith("local-reference:") or target.startswith(LOCAL_ISSUE_MARKER):
+                kind = "issue" if target.startswith(LOCAL_ISSUE_MARKER) else "path"
+                if kind == "issue":
+                    local_reference = target[len(LOCAL_ISSUE_MARKER) :].split("#", 1)[0]
+                    expected = {"kind": "issue", "localId": local_reference}
+                else:
+                    expected = {"kind": "path", "path": target[len("local-reference:") :]}
+                if not any(
+                    all(reference.get(key) == value for key, value in expected.items())
+                    for reference in unresolved_by_local[local_id]
+                ):
+                    raise MigrationError(f"{local_id}: unresolved link has no retained source record: {target}")
+        if not declared_keys.issubset(available_keys):
+            raise MigrationError(f"{local_id}: declared unresolved reference is absent from the global record")
+
     for item in issues:
-        for reference in item["unresolvedReferences"]:
-            if reference["kind"] == "issue" and not any(
-                token in item["body"] for token in (f"{LOCAL_ISSUE_MARKER}{reference['localId']}", f"/issues/")
-            ):
-                raise MigrationError(f"unresolved body reference is not represented: {reference}")
+        validate_links(item["localId"], item["body"], item["unresolvedReferences"])
+    for item in payloads["resolutionComments"]["items"]:
+        for comment in item["comments"]:
+            validate_links(item["localId"], comment["body"], comment["unresolvedReferences"])
     expected_comments = sum(len(item["comments"]) for item in comments)
     if expected_comments < sum(item["desiredState"] == "closed" for item in issues):
         raise MigrationError("not every closed issue has a separate resolution comment")
@@ -761,9 +956,10 @@ def validate_payloads(root: Path, rows: list[dict[str, Any]], mapping: dict[str,
 def run(root: Path, mapping_path: Path, write: bool, check: bool) -> int:
     rows = issue_snapshot(root)
     mapping = load_mapping(mapping_path, rows)
-    payloads = build_payloads(root, rows, mapping)
-    validate_payloads(root, rows, mapping, payloads)
-    files = expected_files(root, mapping, payloads)
+    input_snapshot = canonical_input_manifest(root, rows, mapping)
+    payloads = build_payloads(root, rows, mapping, input_snapshot)
+    validate_payloads(root, rows, mapping, input_snapshot, payloads)
+    files = expected_files(root, mapping, input_snapshot, payloads)
     stale: list[str] = []
     for path, expected in files.items():
         if not path.exists() or path.read_text(encoding="utf-8") != expected:
