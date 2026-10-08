@@ -1169,7 +1169,9 @@ func (g *goEmitter) match(e *Expr, effect bool, ret string, out *strings.Builder
 		for variant, name := range subject.variants {
 			body.WriteString("case " + g.variantType(subject.value.valueID(), subject.enum, name) + ": " + tags[index] + " = " + strconv.Itoa(variant) + "\n")
 		}
-		body.WriteString("}\n")
+		// Variant markers carry no type arguments, so Go no longer rejects a
+		// foreign dynamic value; refuse it rather than select the first arm.
+		body.WriteString("default: panic(\"unreachable enum variant\")\n}\n")
 	}
 	body.WriteString("switch {\n")
 	for _, arm := range plan.arms {

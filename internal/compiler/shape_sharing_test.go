@@ -5,7 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -39,19 +39,61 @@ func shapeSharingSource(n int) string {
 // stenciledRuntimeCopies counts the text symbols of the generated runtime
 // package that Go stenciled for a GC shape. Stenciled instantiations are named
 // pkg.Func[go.shape.T,...]; the linker keeps one per distinct shape tuple.
-func stenciledRuntimeCopies(symbols string) int {
-	count := 0
+func stenciledRuntimeCopies(symbols string) []string {
+	var names []string
 	for _, line := range strings.Split(symbols, "\n") {
 		fields := strings.Fields(line)
 		if len(fields) < 4 || (fields[2] != "T" && fields[2] != "t") {
 			continue
 		}
 		name := strings.Join(fields[3:], " ")
-		if strings.HasPrefix(name, "effra.generated/runtime.") && strings.Contains(name, "[go.shape.") {
-			count++
+		if strings.HasPrefix(name, generatedModulePath+"/runtime.") && strings.Contains(name, "[go.shape.") {
+			names = append(names, name)
 		}
 	}
-	return count
+	return names
+}
+
+// stenciledCopyCount builds the fixture with n payload types and returns the
+// stenciled runtime symbols and the binary size. It fails when the oracle
+// recognizes no symbol or misses the runtime generics every effect step uses,
+// so a renamed runtime package or a changed nm format cannot pass vacuously.
+func stenciledCopyCount(t *testing.T, n int) (copies int, size int64) {
+	t.Helper()
+	binary := buildShapeFixture(t, shapeSharingSource(n))
+	output, err := runGoCommand(filepath.Dir(binary), "tool", "nm", "-size", binary)
+	if err != nil {
+		t.Fatalf("go tool nm: %v\n%s", err, output)
+	}
+	names := stenciledRuntimeCopies(string(output))
+	if len(names) == 0 {
+		t.Fatalf("no stenciled runtime symbols recognized for %d types: the symbol oracle is vacuous", n)
+	}
+	for _, want := range []string{".FromCause[", ".Propagate["} {
+		found := false
+		for _, name := range names {
+			found = found || strings.Contains(name, want)
+		}
+		if !found {
+			t.Fatalf("symbol oracle did not recognize a %s stenciled symbol among %v", want, names)
+		}
+	}
+	info, err := os.Stat(binary)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return len(names), info.Size()
+}
+
+// goOnPathVersion reports the toolchain the backend actually invokes: the
+// `go` on PATH, which is not necessarily the Go that built this test binary.
+func goOnPathVersion(t *testing.T) string {
+	t.Helper()
+	output, err := runGoCommand(t.TempDir(), "env", "GOVERSION")
+	if err != nil {
+		t.Fatalf("go env GOVERSION: %v\n%s", err, output)
+	}
+	return strings.TrimSpace(string(output))
 }
 
 // buildShapeFixture compiles the fixture to a native binary with the same go
@@ -98,23 +140,18 @@ func TestVariantMarkersShareShapes(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds a 64-type native binary")
 	}
-	if !strings.HasPrefix(runtime.Version(), "go1.27") {
-		t.Skipf("shape-sharing ceiling measured on go1.27, running %s", runtime.Version())
+	if version := goOnPathVersion(t); !strings.HasPrefix(version, "go1.27") {
+		t.Skipf("shape-sharing ceiling measured on go1.27, the go on PATH is %s", version)
 	}
-	binary := buildShapeFixture(t, shapeSharingSource(shapeFixtureTypes))
-	output, err := runGoCommand(filepath.Dir(binary), "tool", "nm", "-size", binary)
-	if err != nil {
-		t.Fatalf("go tool nm: %v\n%s", err, output)
-	}
-	copies := stenciledRuntimeCopies(string(output))
-	info, err := os.Stat(binary)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Logf("types=%d stenciled runtime copies=%d binary bytes=%d", shapeFixtureTypes, copies, info.Size())
+	small, smallSize := stenciledCopyCount(t, shapeFixtureTypes/4)
+	copies, size := stenciledCopyCount(t, shapeFixtureTypes)
+	t.Logf("types=%d stenciled runtime copies=%d binary bytes=%d; types=%d copies=%d binary bytes=%d", shapeFixtureTypes/4, small, smallSize, shapeFixtureTypes, copies, size)
 	const ceiling = 12
 	if copies > ceiling {
 		t.Fatalf("%d stenciled runtime generic copies for %d option payload types, want at most %d", copies, shapeFixtureTypes, ceiling)
+	}
+	if copies > small {
+		t.Fatalf("stenciled runtime copies grew from %d at %d types to %d at %d: per-type growth is back", small, shapeFixtureTypes/4, copies, shapeFixtureTypes)
 	}
 }
 
@@ -199,5 +236,50 @@ func TestOptionInstantiationsSelectTheirOwnArms(t *testing.T) {
 	}
 	if got, want := string(output), "a\nnone1\ncount\nnone2\n"; got != want {
 		t.Fatalf("output %q, want %q", got, want)
+	}
+}
+
+// TestUnmatchedDynamicVariantPanics pins the backstop the Go type system no
+// longer provides once markers carry no type arguments: a dynamic value that
+// implements the marker but is none of the enum's variants must not silently
+// select the first arm. The value is unreachable from checked Effra, so it is
+// injected at the Go level as an extra file of the generated main package.
+func TestUnmatchedDynamicVariantPanics(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds a native binary")
+	}
+	r := CompileFor(optionTwoInstantiationsSource, "go")
+	if !r.Checked {
+		t.Fatal(r.Diagnostics)
+	}
+	_, application, err := emitGoApplication(r, GoGenerationBuild)
+	if err != nil {
+		t.Fatal(err)
+	}
+	marker := regexp.MustCompile(`interface\{ (efVariantTemplate_\w+)\(\) \}`).FindSubmatch(application.Main)
+	if marker == nil {
+		t.Fatal("no variant marker interface in generated main.go")
+	}
+	dir := t.TempDir()
+	if err = application.WriteRuntime(dir); err != nil {
+		t.Fatal(err)
+	}
+	files := map[string]string{
+		"go.mod":   "module effra.generated\n\ngo 1.27\n",
+		"main.go":  string(application.Main),
+		"rogue.go": "package main\n\ntype efRogue struct{}\n\nfunc (efRogue) " + string(marker[1]) + "() {}\n\nfunc init() { efFunction_first(efRogue{}) }\n",
+	}
+	for name, content := range files {
+		if err = os.WriteFile(filepath.Join(dir, name), []byte(content), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	binary := filepath.Join(dir, "native")
+	if output, err := runGoCommand(dir, "build", "-trimpath", "-mod=readonly", "-o", binary, "."); err != nil {
+		t.Fatalf("native build: %v\n%s", err, output)
+	}
+	output, err := exec.Command(binary).CombinedOutput()
+	if err == nil || !strings.Contains(string(output), "unreachable enum variant") {
+		t.Fatalf("unmatched dynamic variant did not panic: err=%v output=%q", err, output)
 	}
 }
