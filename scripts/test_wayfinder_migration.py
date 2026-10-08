@@ -132,6 +132,35 @@ class WayfinderMigrationTests(unittest.TestCase):
             self.assertEqual(after_symlink_target_change, before)
             self.assertEqual(changed_symlink_unresolved, [])
 
+    def test_unavailable_historical_revision_is_a_diagnostic(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="wayfinder-migration-revision-") as directory:
+            root = Path(directory)
+            source_path = root / "docs" / "wayfinder" / "issues" / "sample.md"
+            source_path.parent.mkdir(parents=True)
+            (root / "README.md").write_text("baseline\n", encoding="utf-8")
+            run_git(root, "init", "-q")
+            run_git(root, "add", "README.md")
+            run_git(
+                root,
+                "-c",
+                "user.name=Wayfinder test",
+                "-c",
+                "user.email=wayfinder-test@example.invalid",
+                "commit",
+                "-qm",
+                "baseline",
+            )
+
+            with self.assertRaisesRegex(migration.MigrationError, "revision unavailable"):
+                migration.rewrite_links(
+                    "[Readme](../../../README.md)\n",
+                    root=root,
+                    source_path=source_path,
+                    mapping={"identities": []},
+                    unresolved=[],
+                    historical_revision="0" * 40,
+                )
+
     def test_input_manifest_uses_exact_issue_bytes_before_decoding(self) -> None:
         with tempfile.TemporaryDirectory(prefix="wayfinder-migration-bytes-") as directory:
             root = Path(directory)

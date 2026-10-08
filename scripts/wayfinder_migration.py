@@ -107,20 +107,42 @@ def git_object_type(root: Path, revision: str, relative: str) -> str | None:
 
     The migration is deliberately offline.  This asks only the repository that
     owns the input snapshot; it never consults a hosted repository or a source
-    cache.  A missing object is meaningful evidence for an unresolved link.
+    cache.  A missing path is meaningful evidence for an unresolved link, but
+    an unavailable revision or object store is a preparation error: otherwise
+    the same nominal input snapshot could produce a different payload merely
+    because its historical evidence was unavailable.
     """
 
     try:
-        result = subprocess.run(
-            ["git", "-C", str(root), "cat-file", "-t", f"{revision}:{relative}"],
-            check=True,
+        revision_check = subprocess.run(
+            ["git", "-C", str(root), "cat-file", "-e", f"{revision}^{{commit}}"],
+            check=False,
             capture_output=True,
             text=True,
         )
-    except (OSError, subprocess.CalledProcessError):
-        return None
-    object_type = result.stdout.strip()
-    return object_type if object_type in {"blob", "tree"} else None
+        if revision_check.returncode != 0:
+            raise MigrationError(f"historical link revision unavailable: {revision}")
+        result = subprocess.run(
+            ["git", "-C", str(root), "ls-tree", "-z", revision, "--", relative],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        if result.returncode != 0:
+            raise MigrationError(f"historical link object store unavailable: {revision}:{relative}")
+    except OSError as error:
+        raise MigrationError(f"historical link Git metadata unavailable: {root}") from error
+
+    for entry in result.stdout.split("\0"):
+        if not entry:
+            continue
+        header, _, entry_path = entry.partition("\t")
+        if entry_path != relative:
+            continue
+        fields = header.split()
+        if len(fields) >= 2 and fields[1] in {"blob", "tree"}:
+            return fields[1]
+    return None
 
 
 def canonical_input_manifest(root: Path, rows: list[dict[str, Any]], mapping: dict[str, Any]) -> dict[str, Any]:
