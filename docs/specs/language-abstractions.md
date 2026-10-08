@@ -68,7 +68,7 @@ or retained behind a runtime representation. Matched receipts expose emitted
 source, retained modules, executable bytes, allocations, dispatch and residual
 checks. A candidate with unexplained abstraction-only cost remains unresolved;
 neither an unequal fixture nor a weakened guardrail is a zero-cost result. The
-Rust iterator, C++ Per.11/P.9/Per.6 and Go compiler/escape-analysis comparisons in
+Rust iterator, C++ Per.7/Per.11/P.9/Per.6 and Go compiler/escape-analysis comparisons in
 [`PRIOR_ARTS.md`](../../PRIOR_ARTS.md#zero-cost-abstraction-comparison-2026-10-08)
 are primary constraints and counterevidence, not a universal Effra claim.
 

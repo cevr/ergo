@@ -26,12 +26,14 @@ provider implementation and may be code a human would not write by hand; it
 must preserve typed errors, service rows, ownership, cancellation, scopes,
 interruption and completed cleanup, and must keep the pinned default
 Effect-compatible JS ABI. A possible many-times speedup is a hypothesis for a
-matched measurement, never a promised multiplier. The [C++ Per.11 guidance],
+matched measurement, never a promised multiplier. The [C++ Per.7 guidance],
+[C++ Per.11 guidance],
 [generalized evidence-passing report], and [V8 Maglev report] motivate these
 experiments while leaving their contextual-equivalence and engine-specific
 limits explicit.
 
-[C++ Per.11 guidance]: https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#Per-general
+[C++ Per.7 guidance]: https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#rper-efficiency
+[C++ Per.11 guidance]: https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#rper-comp
 [generalized evidence-passing report]: https://www.microsoft.com/en-us/research/wp-content/uploads/2021/03/multip-tr-v2.pdf
 [V8 Maglev report]: https://v8.dev/blog/maglev
 
