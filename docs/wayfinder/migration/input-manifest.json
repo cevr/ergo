@@ -1,5 +1,5 @@
 {
-  "canonicalContentSha256": "a689b4323684a0af14ca75ff02da26ed77f929f1c36a5c8695765e4b213c0243",
+  "canonicalContentSha256": "841d87e280dd1a658efd04ec11b431da90aa20138e180a09e0bbd2bf43173b15",
   "counts": {
     "issueFiles": 71,
     "pendingHostedIdentities": 67,
@@ -198,7 +198,7 @@
         },
         "metadataSha256": "c990e2acc34541bd4fcf1037dab7a7a9addade6a638f0ddd71eeedf8800ebb7f",
         "path": "docs/wayfinder/issues/binary-reachability.md",
-        "sourceSha256": "e4d43b80fdfd6002872d280a72fa45e21e597dd192321e5ad3d503f26d7361ae"
+        "sourceSha256": "483dca92a88fe5fd93d245ada410f3ac6c97402b1e0952d780e05167881da213"
       },
       {
         "metadata": {
@@ -869,7 +869,7 @@
         },
         "metadataSha256": "7773290c70e029fc20e462cbdbeb4ffb9760a96f5c793f9a223e1de0736f1198",
         "path": "docs/wayfinder/issues/map.md",
-        "sourceSha256": "32bd00f8b70c48d21c955744e95a053777197f30589bc08df6fbec1c868f5464"
+        "sourceSha256": "a2843c8ede0e853593e782736da170d0277a64688dd0b09b53d87601f6c0c3d2"
       },
       {
         "metadata": {
@@ -890,7 +890,7 @@
         },
         "metadataSha256": "240c7e87be7d5a4b2bff214ed987c383475c98f1c31d55ed29918d7495c2c396",
         "path": "docs/wayfinder/issues/measurement-ledger.md",
-        "sourceSha256": "abd4a5d46405fa579ba21df9d5daa4db45903df8ce812982349018f61906ba96"
+        "sourceSha256": "84b143ce2551b996fd624bf25a5bdaa9ce96920a8ed0b7006c44b3037097713c"
       },
       {
         "metadata": {
@@ -926,7 +926,7 @@
         },
         "metadataSha256": "4ae4fe28a12869a68e24af3d3183ce63a63ee4d28d0c8f95d76e111360de3de9",
         "path": "docs/wayfinder/issues/native-execution-lowering.md",
-        "sourceSha256": "1a52e22a646953b6558037c092b03aede581f55d6555d1996fce5b2a86144db0"
+        "sourceSha256": "fee6630d7567ec3ab651419bcbc9a9143ab88a0475477fe8e804d7c1c2761ab6"
       },
       {
         "metadata": {

@@ -18,6 +18,21 @@ Effra describes server programs using explicit, inspectable effect contracts.
 
 **Effect contract**: The success value, named failures, and required services of a deferred Effra program.
 
+**Semantic equivalence baseline** (acceptance term): A matched Effra, explicit
+Go and TypeScript/Effect program pair that performs the same validation and
+observable work while preserving the same failure/service rows, ownership,
+cancellation and completed-cleanup behavior. The baseline makes an
+abstraction's generated and runtime costs attributable rather than inferred
+from unequal examples.
+
+**Zero-cost abstraction obligation** (destination, not current support): A
+candidate abstraction must make invalid states or bad code harder to represent
+and then erase or directly lower without an abstraction-induced executable
+size/runtime penalty against a semantic equivalence baseline. Retained
+allocation, dispatch, module, byte and residual-check costs must be visible in
+matched receipts. This obligation never removes a required guardrail and does
+not promise universally zero overhead.
+
 **Failure row**: The unordered set of nominal failures admitted by an effect contract.
 
 **Requirement row**: The unordered set of nominal services needed to execute an effect.

@@ -38,4 +38,13 @@ For example, `issues/001.md` is narrowly closed from the owner's recorded reacti
 
 Every new spike or comparison record must carry the same compact evidence packet: immutable primary-source URLs or repository pins with the exact inspected paths; the mechanism observed; the Effra choice and ordinary Go idiom; a TypeScript/Effect contrast when that target is relevant; named North Star fit and tradeoff; alternatives rejected; counterevidence or limits that could overturn the choice; and finite execution with two unrelated callers plus causal negative controls before a support claim. A spike is design/source evidence until those executions, receipts and independent review exist. Historical notes and current executable evidence remain separate.
 
+For a zero-cost abstraction record, the evidence packet must additionally name
+semantically equivalent explicit Go and TypeScript/Effect baselines with the
+same validation, ownership, cancellation and completed cleanup. State whether
+the abstraction is erased, directly lowered or retained, and measure residual
+allocation, dispatch, checks, retained modules, executable bytes and runtime
+cost under matched source/toolchain conditions. Do not trade away a guardrail or
+turn one benchmark into a universal claim; these measurements join the
+benchmark-last ledger.
+
 Current durable records: [portable i64 arithmetic](../research/numeric-arithmetic.md), [user-defined JSX pragmas and target-qualified host views](../research/jsx-pragmas-and-runtime-selection.md), and [the lawful runtime contract and evidence categories](../research/lawful-runtime-contract.md).

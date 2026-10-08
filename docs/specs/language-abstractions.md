@@ -51,6 +51,25 @@ These are finite next implementation contracts, not claims that collections, eff
 
 ## Performance and restraint
 
+### Zero-cost abstraction obligation
+
+Strong abstractions are a destination obligation alongside fast compilation and
+small executables. An admitted construct must make invalid states or bad code
+harder to represent without weakening its checked failures, service rows,
+ownership, cancellation or completed cleanup. Its cost unit is a semantic
+equivalence baseline: the Effra caller, an explicit Go caller and an explicit
+TypeScript/Effect caller perform the same validation and observable work under
+the same ownership/lifetime policy.
+
+The implementation records whether the abstraction is erased, directly lowered
+or retained behind a runtime representation. Matched receipts expose emitted
+source, retained modules, executable bytes, allocations, dispatch and residual
+checks. A candidate with unexplained abstraction-only cost remains unresolved;
+neither an unequal fixture nor a weakened guardrail is a zero-cost result. The
+Rust iterator, C++ zero-overhead and Go escape-analysis comparisons in
+[`PRIOR_ARTS.md`](../../PRIOR_ARTS.md#zero-cost-abstraction-comparison-2026-10-08)
+are primary constraints and counterevidence, not a universal Effra claim.
+
 Measure canonical checking, import reuse, emission and generated runtime separately. Compare enum representations on matched codec/server workloads before changing them; an interface representation is not automatically slower and a flattened variant struct can waste space. Keep raw losing results. Avoid renaming established syntax merely to anticipate an unused feature; introduce data-method syntax only with real callers.
 
 The [native server specification](native-server-contracts.md) consumes these mechanisms. Routing, retry, caching, queues and RPC framing remain library policies behind ordinary checked interfaces. No route-specific syntax, implicit dependency search or unchecked host conversions are introduced by this spec.

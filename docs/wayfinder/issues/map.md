@@ -24,6 +24,14 @@ Owner update, 2026-10-06: defer benchmark development and measurement until the 
 
 Owner update, 2026-10-06: architecture loops must seek useful primitives making Effects explicit, declarative and delightful. Record production ceremony, compare regular alternatives and prove improvements with two unrelated runnable callers, visible contracts and negative controls. First-class layers are the next adopted case; source-only research informs acceptance without certifying runtime behavior.
 
+Owner update, 2026-10-08: strong abstractions are a destination only when they
+make invalid states and bad code harder to represent while preserving the same
+validation, ownership, cancellation and completed cleanup as explicit Go and
+TypeScript/Effect controls. Record erasure/direct lowering/retention and measure
+residual allocation, dispatch, checks, retained modules, executable bytes and
+runtime cost under matched conditions; benchmark work remains last and no
+universal zero-overhead claim is admitted.
+
 This map indexes resolved decisions and retained implementation receipts. Open implementation work remains in the native parent, child and dependency graph; query it with `wayfinder frontier` instead of duplicating open-ticket lists here. Pragma/runtime selections must retain prior-art comparisons, NORTH_STAR checks, rejected alternatives and their evidence in the relevant spikes; the current JS ABI remains pinned Effect-compatible until a scoped provider decision says otherwise.
 
 ## Decisions so far

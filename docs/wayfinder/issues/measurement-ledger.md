@@ -1,7 +1,7 @@
 <!-- {"id": "measurement-ledger", "title": "Retained measurement ledger and benchmark-last closure", "status": "open", "labels": ["wayfinder:task", "implementation:task"], "parent": "server-benchmarks", "assignee": null, "blocked_by": ["framework-corpus", "native-server-conformance", "native-execution-lowering"]} -->
 # Retained measurement ledger and benchmark-last closure
 
-Maintain the measurement ledger and execute the final matched evidence phase after language, library, server, machine and tooling gates are complete. Existing benchmark plans and historical probes are obligations or context, not scored current results.
+Maintain the measurement ledger and execute the final matched evidence phase after language, library, server, machine and tooling gates are complete. Include the zero-cost abstraction obligation: semantically equivalent explicit Go and TypeScript/Effect baselines must preserve validation, ownership, cancellation and cleanup, with erasure/direct lowering/retention and residual allocation, dispatch, checks, bytes and modules visible. Existing benchmark plans and historical probes are obligations or context, not scored current results.
 
 ## Acceptance
 

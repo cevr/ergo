@@ -25,6 +25,36 @@ Owner direction refreshed 2026-10-06: preserve Go-like simplicity, Effect-style 
 | [Ghosts of Departed Proofs for TypeScript](https://github.com/rauchg/gdp-ts) | `ebd0af9cae423997a43a024dc6d6738b0895bbec`; `src/index.ts`, `src/lint/shared.ts`, `test/types.ts`, documented limits | Scoped subject identities, evidence construction authority, wrong-subject rejection and the limits of stale evidence | [Opaque values and checked evidence](docs/research/opaque-values-and-evidence.md); candidate Go-like authorized values before exposing generative proof parameters |
 | [Ghosts of Departed Proofs paper](https://kataskeue.com/gdp.pdf) and [Haskell library](https://github.com/matt-noonan/gdp) | Matt Noonan, Haskell2018, DOI10.1145/3242744.3242755; library `853abfd43ddac462bba53fc4cceac0f8dd2bf29c`, `Theory/Named.hs`, `Data/Refined.hs`, `Logic/Proof.hs` | Hidden newtypes, nominal roles, rank-2 fresh names, relational evidence and explicit axiom trust | Small reusable language mechanisms; distinguish subject identity, construction authority, lifetime and freshness |
 
+### Zero-cost abstraction comparison, 2026-10-08
+
+The owner added a destination obligation that strong abstractions should make
+invalid states and bad code harder to represent without imposing an
+abstraction-only executable cost. These primary sources constrain that phrase:
+
+| Primary source | Mechanism observed | Effra comparison and limit |
+| --- | --- | --- |
+| [The Rust Book: Using Iterators](https://doc.rust-lang.org/book/ch13-04-performance.html) | A bounded iterator-versus-loop example is used to show that a high-level iterator can lower to comparable machine code; the same discussion treats unrolling as a possible runtime win with code-size cost and directs readers toward measurement. | Effra may erase or directly lower a regular abstraction when validation, ownership, cancellation and cleanup remain equivalent. One Rust example is counterevidence against assuming abstraction overhead, not proof of universal equivalence or zero cost. |
+| [C++ Core Guidelines P.9](https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#Rp-waste) | The zero-overhead ideal compares an abstraction with a lower-level equivalent while recognizing that time/space used to enforce safety is real work. | Effra's rows, ownership evidence, cancellation checkpoints and completed cleanup are guardrails that cannot be deleted to make a candidate look free. A residual check or allocation must be visible and measured when it remains. |
+| [Go GC guide: eliminating heap allocations](https://go.dev/doc/gc-guide#eliminating-heap-allocations) | Escape analysis and allocation behavior are context-dependent; heap allocation adds garbage-collection work. The page points to compiler diagnostics such as `go build -gcflags=-m=3` and profiles rather than a universal allocation rule. | Compare emitted Effra code with explicit Go under matched source, toolchain and workload, retaining allocation and GC evidence. A direct Go lowering and a source-level abstraction can have different escape outcomes; no blanket stack-allocation or runtime-cost promise follows. |
+
+The adopted evidence shape is a three-way semantic baseline: an Effra
+candidate, an explicit Go program and an explicit TypeScript/Effect program
+perform the same validation and observable work, preserve the same ownership,
+cancellation and cleanup behavior, and expose the same failure/service rows.
+Receipts must identify whether the abstraction was erased, directly lowered or
+retained behind dispatch; they must report retained modules, emitted source,
+executable bytes, allocations, dispatch and residual checks. Unequal work,
+weakened guardrails, an omitted TypeScript typecheck or an isolated
+microbenchmark is counterevidence, not a pass. This joins the existing
+measurement ledger and benchmark-last gate; no current Effra performance claim
+is made here.
+
+Rejected alternatives are a universal zero-overhead promise, forcing every
+abstraction to inline, removing ownership/validation checks, or judging only a
+small straight-line fixture. Rust's code-size tradeoff and Go's
+context-dependent escape analysis are direct reasons to retain losing results
+and keep the decision scoped.
+
 Application usage is surveyed as generic patterns below. Exact private checkout pointers stay in local research notes; private source is not copied into this public repository. Upstream reference tests retain their own license and provenance and remain distinct from passing Effra tests.
 
 ### Refreshed layer usage, 2026-10-06

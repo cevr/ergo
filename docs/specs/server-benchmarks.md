@@ -16,6 +16,14 @@ The path-routing server remains a transport control. The required framework rece
 - The strongest comparable Go baseline must preserve cancellation, request ownership and completed shutdown. A weaker lean baseline may be reported separately as a lower-bound overhead control, with its missing guarantees visible.
 - Source fixtures must remain readable and inspectable. Do not benchmark compiler internals while labeling the result server performance. Optimize all fixtures fairly, preserve correctness, and keep optimization changes reviewable.
 
+When an abstraction or lowering is part of the comparison, pair the Effra
+candidate with semantically equivalent explicit Go and TypeScript/Effect
+programs. Preserve the same validation, failure/service rows, ownership,
+cancellation and completed cleanup before comparing runtime, allocation or
+executable size. Record erasure, direct lowering, retained dispatch and
+residual checks; an abstraction win that changes the work or drops a guardrail
+is invalid. This obligation is measured only in the benchmark-last phase.
+
 ## Measurement contract
 
 Record toolchain versions, hardware/OS, commit, source/build hashes, CPU allowance, runtime flags, fixture configuration and cache regime. Pin dependencies and make commands reproducible without paid services or production data.

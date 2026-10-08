@@ -19,6 +19,14 @@ Keep language guarantees intact: size optimizations cannot remove cancellation c
 - Use module/contract identity to share reusable codec/runtime implementations rather than copying them at every call site. Generic specialization needs code-size evidence as well as checking-time bounds.
 - The JS target should preserve tree-shakable module boundaries and static imports. Report emitted module size, bundled/minified application size and external runtime dependencies separately; a tiny wrapper with an uncounted Effect dependency is not a small complete deployment.
 
+Abstraction retention is part of this reachability contract. Compare an Effra
+candidate with semantically equivalent explicit Go and TypeScript/Effect
+programs that preserve validation, ownership, cancellation and cleanup. Record
+whether the abstraction is erased, directly lowered or retained, and expose any
+abstraction-only module, initialization, dispatch or allocation cost in the
+same source/module/symbol/byte receipts. Size evidence never licenses removing
+a required guardrail; benchmark-last ordering remains in force.
+
 The current `runtime/effra.Sources()` copies every runtime source file into generated Go modules. That includes the HTTP file and its imports even when no HTTP operation is called. Linker removal of unreachable functions alone does not establish removal of package initialization. This emission boundary needs implementation and binary evidence.
 
 The preparatory source seam exposes `runtime/effra.SelectSources`, which closes an explicit root set over the `core`, `sync`, `http`, `files`, `console`, `env`, `inspect`, and `interop` modules while keeping `Sources()` as the full admitted runtime set for current emission. `core` conservatively groups effect, scope, fiber, managed-signal, and scheduler sources because their ownership and scheduling types are mutually connected; this grouping is a source boundary, not an application reachability or binary-size claim. Empty roots select no sources, and unknown roots fail explicitly.

@@ -6,7 +6,7 @@
   },
   "inputSnapshot": {
     "path": "docs/wayfinder/migration/input-manifest.json",
-    "sha256": "a689b4323684a0af14ca75ff02da26ed77f929f1c36a5c8695765e4b213c0243"
+    "sha256": "841d87e280dd1a658efd04ec11b431da90aa20138e180a09e0bbd2bf43173b15"
   },
   "items": [
     {
@@ -84,7 +84,7 @@
       "comments": [],
       "desiredState": "open",
       "localId": "binary-reachability",
-      "sourceSha256": "e4d43b80fdfd6002872d280a72fa45e21e597dd192321e5ad3d503f26d7361ae",
+      "sourceSha256": "483dca92a88fe5fd93d245ada410f3ac6c97402b1e0952d780e05167881da213",
       "title": "Reachable runtime modules and small executable receipts"
     },
     {
@@ -464,14 +464,14 @@
       "comments": [],
       "desiredState": "open",
       "localId": "map",
-      "sourceSha256": "32bd00f8b70c48d21c955744e95a053777197f30589bc08df6fbec1c868f5464",
+      "sourceSha256": "a2843c8ede0e853593e782736da170d0277a64688dd0b09b53d87601f6c0c3d2",
       "title": "Effra prototype map"
     },
     {
       "comments": [],
       "desiredState": "open",
       "localId": "measurement-ledger",
-      "sourceSha256": "abd4a5d46405fa579ba21df9d5daa4db45903df8ce812982349018f61906ba96",
+      "sourceSha256": "84b143ce2551b996fd624bf25a5bdaa9ce96920a8ed0b7006c44b3037097713c",
       "title": "Retained measurement ledger and benchmark-last closure"
     },
     {
@@ -485,7 +485,7 @@
       "comments": [],
       "desiredState": "open",
       "localId": "native-execution-lowering",
-      "sourceSha256": "1a52e22a646953b6558037c092b03aede581f55d6555d1996fce5b2a86144db0",
+      "sourceSha256": "fee6630d7567ec3ab651419bcbc9a9143ab88a0475477fe8e804d7c1c2761ab6",
       "title": "Direct native execution and matched build-cost receipts"
     },
     {
