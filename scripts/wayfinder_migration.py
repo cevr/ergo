@@ -16,7 +16,7 @@ import re
 import subprocess
 import sys
 from collections import defaultdict
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 from urllib.parse import urldefrag
 
@@ -177,8 +177,20 @@ def canonical_input_manifest(root: Path, rows: list[dict[str, Any]], mapping: di
     }
 
 
-def parse_metadata(path: Path) -> dict[str, Any]:
-    lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
+def parse_metadata(path: Path, source: str | None = None) -> dict[str, Any]:
+    """Parse the metadata line from already-decoded issue source.
+
+    ``issue_snapshot`` passes the text decoded from its one raw-byte read.  A
+    path-only call remains useful to small callers, but it also decodes bytes
+    explicitly instead of using text-mode newline translation.
+    """
+
+    if source is None:
+        try:
+            source = path.read_bytes().decode("utf-8")
+        except UnicodeDecodeError as error:
+            raise MigrationError(f"{path}: issue source is not valid UTF-8") from error
+    lines = source.splitlines(keepends=True)
     if not lines or not lines[0].startswith(METADATA_PREFIX) or not lines[0].rstrip().endswith(METADATA_SUFFIX):
         raise MigrationError(f"{path}: first line is not Wayfinder metadata")
     try:
@@ -208,7 +220,12 @@ def issue_snapshot(root: Path) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     seen: set[str] = set()
     for path in sorted(directory.glob("*.md")):
-        metadata = parse_metadata(path)
+        try:
+            raw_source = path.read_bytes()
+            source = raw_source.decode("utf-8")
+        except UnicodeDecodeError as error:
+            raise MigrationError(f"{path}: issue source is not valid UTF-8") from error
+        metadata = parse_metadata(path, source)
         local_id = metadata["id"]
         if local_id in seen:
             raise MigrationError(f"duplicate local issue identity: {local_id}")
@@ -219,7 +236,7 @@ def issue_snapshot(root: Path) -> list[dict[str, Any]]:
                 "metadata": metadata,
                 "path": path,
                 "source": source,
-                "sourceSha256": sha256_text(source),
+                "sourceSha256": sha256_bytes(raw_source),
             }
         )
     if not rows:
@@ -442,6 +459,35 @@ def issue_id_for_path(root: Path, path: Path) -> str | None:
     return relative.stem
 
 
+def lexical_relative_path(root: Path, source_path: Path, path_text: str) -> PurePosixPath | None:
+    """Resolve a Markdown relative path without consulting the current tree.
+
+    Historical link identity is the lexical source location plus the path in
+    the Markdown document.  Normalizing ``..`` is necessary for containment,
+    but following symlinks or checking the current filesystem would make the
+    result depend on an unpublished working tree rather than the selected Git
+    revision.
+    """
+
+    try:
+        source_relative = source_path.relative_to(root)
+    except ValueError as error:
+        raise MigrationError(f"source path is outside the input snapshot: {source_path}") from error
+    components = list(PurePosixPath(source_relative.as_posix()).parent.parts)
+    components.extend(PurePosixPath(path_text).parts)
+    normalized: list[str] = []
+    for component in components:
+        if component in {"", "."}:
+            continue
+        if component == "..":
+            if not normalized:
+                return None
+            normalized.pop()
+            continue
+        normalized.append(component)
+    return PurePosixPath(*normalized)
+
+
 LINK_PATTERN = re.compile(r"(?P<open>\]\()(?P<target>[^)\s]+)(?P<close>\))")
 
 
@@ -454,14 +500,23 @@ def rewrite_links(
     unresolved: list[dict[str, str]],
     historical_revision: str = HISTORICAL_LINK_COMMIT,
 ) -> str:
-    source_dir = source_path.parent
-
     def replace(match: re.Match[str]) -> str:
         target = match.group("target")
         if target.startswith(("http://", "https://", "mailto:", "#", "/")):
             return match.group(0)
         path_text, anchor = urldefrag(target)
-        target_path = (source_dir / path_text).resolve()
+        target_relative = lexical_relative_path(root, source_path, path_text)
+        if target_relative is None:
+            unresolved.append(
+                {
+                    "kind": "path",
+                    "source": target,
+                    "status": "unresolved",
+                    "reason": "outside-input-snapshot",
+                }
+            )
+            return f"](local-reference:{target})"
+        target_path = root.joinpath(*target_relative.parts)
         local_id = issue_id_for_path(root, target_path)
         if local_id is not None:
             resolved = hosted_url(mapping, local_id, f"#{anchor}" if anchor else "")
@@ -472,30 +527,7 @@ def rewrite_links(
             if anchor:
                 unresolved_target += f"#{anchor}"
             return f"]({unresolved_target})"
-        try:
-            relative = target_path.relative_to(root)
-        except ValueError:
-            unresolved.append(
-                {
-                    "kind": "path",
-                    "source": target,
-                    "status": "unresolved",
-                    "reason": "outside-input-snapshot",
-                }
-            )
-            return f"](local-reference:{target})"
-        if not target_path.exists():
-            unresolved.append(
-                {
-                    "kind": "path",
-                    "source": target,
-                    "path": relative.as_posix(),
-                    "status": "unresolved",
-                    "reason": "missing-current-source",
-                    "historicalLinkCommit": historical_revision,
-                }
-            )
-            return f"](local-reference:{relative.as_posix()})"
+        relative = target_relative
         kind = git_object_type(root, historical_revision, relative.as_posix())
         if kind is None:
             unresolved.append(
