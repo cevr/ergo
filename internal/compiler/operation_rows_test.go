@@ -128,8 +128,8 @@ declare const route: (r: Req) => Effect.Effect<string, { readonly _tag: "Boom" }
 const run: Effect.Effect<void, { readonly _tag: "Boom" }, never> = provider.listen(route);
 void run; void Server;`)
 	})
-	// A non-empty R must flow through the impl type. The first assignment
-	// fails to compile if R collapses to never; the second if it widens.
+	// A non-empty R must flow through the impl type. `keeps` rejects widening;
+	// the expected error rejects collapsing R to never.
 	t.Run("strict TypeScript consumer keeps a non-empty requirement", func(t *testing.T) {
 		checkStrictTypeScript(t, declaration, `import { Fake } from "./generated.mjs";
 import type { Req } from "./generated.mjs";
@@ -372,6 +372,138 @@ effect fn main() -> void {
 				if r := CompileFor(test.source, target); !r.Checked {
 					t.Fatalf("%s: %+v", target, r.Diagnostics)
 				}
+			}
+		})
+	}
+	providerConfigurationRowsAreCanonical(t)
+}
+
+func providerConfigurationRowsAreCanonical(t *testing.T) {
+	t.Helper()
+	tests := []struct {
+		name, source, want string
+	}{
+		{"configuration service collides with a row binder", `service C {
+    effect fn ping() -> void
+}
+service S {
+    effect fn go<R: uses>(h: effect fn() -> void uses { R }) -> void uses { R }
+}
+impl F(config: effect fn() -> void uses { C }) for S {
+    effect fn go<C: uses>(h: effect fn() -> void uses { C }) -> void uses { C } {
+        run config()
+    }
+}
+effect fn main() -> void {
+    void
+}
+`, "EF108"},
+		{"configuration service with a renamed row binder", `service C {
+    effect fn ping() -> void
+}
+service S {
+    effect fn go<R: uses>(h: effect fn() -> void uses { R }) -> void uses { R }
+}
+impl F(config: effect fn() -> void uses { C }) for S {
+    effect fn go<B: uses>(h: effect fn() -> void uses { B }) -> void uses { B } {
+        run config()
+    }
+}
+effect fn main() -> void {
+    void
+}
+`, "EF108"},
+		{"configuration failure collides with a row binder", `error A
+service S {
+    effect fn go<E: raises>(h: effect fn() -> void raises { E }) -> void raises { E }
+}
+impl F(config: effect fn() -> void raises { A }) for S {
+    effect fn go<A: raises>(h: effect fn() -> void raises { A }) -> void raises { A } {
+        run config()
+    }
+}
+effect fn main() -> void {
+    void
+}
+`, "EF107"},
+		{"configuration failure with a renamed row binder", `error A
+service S {
+    effect fn go<E: raises>(h: effect fn() -> void raises { E }) -> void raises { E }
+}
+impl F(config: effect fn() -> void raises { A }) for S {
+    effect fn go<B: raises>(h: effect fn() -> void raises { B }) -> void raises { B } {
+        run config()
+    }
+}
+effect fn main() -> void {
+    void
+}
+`, "EF107"},
+		{"constructor rejects an abstract callback with a same-spelled row", `service C {
+    effect fn ping() -> void
+}
+impl CP for C {
+    effect fn ping() -> void { void }
+}
+service D {
+    effect fn ping() -> void
+}
+service X {
+    effect fn invoke() -> void
+}
+impl Inner(config: effect fn() -> void uses { C }) for X uses { C } {
+    effect fn invoke() -> void { run config() }
+}
+service S {
+    effect fn go<R: uses>(h: effect fn() -> void uses { R }) -> void
+}
+impl Outer for S uses { C } {
+    effect fn go<C: uses>(h: effect fn() -> void uses { C }) -> void {
+        let inner = run Inner(h)
+        run X.invoke().provide<X>(inner)
+    }
+}
+effect fn cb() -> void uses { D } { run D.ping() }
+effect fn main() -> void {
+    let outer = run Outer().provide<C>(CP)
+    run S.go(cb).provide<S>(outer)
+}
+`, "EF106"},
+		{"captured concrete Console with a same-spelled row binder", `service S {
+    effect fn go<R: uses>(h: effect fn() -> void uses { R }) -> void
+}
+impl F(config: effect fn() -> void uses { Console }) for S uses { Console } {
+    effect fn go<Console: uses>(h: effect fn() -> void uses { Console }) -> void {
+        run config()
+    }
+}
+effect fn configured() -> void uses { Console } {
+    run Console.log("x")
+}
+effect fn noop() -> void {
+    void
+}
+effect fn main() -> void {
+    let f = run F(configured).provide<Console>(Stdout)
+    run S.go(noop).provide<S>(f)
+}
+`, "accept"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			for _, target := range []string{"go", "js"} {
+				t.Run(target, func(t *testing.T) {
+					r := CompileFor(test.source, target)
+					if test.want == "accept" {
+						if !r.Checked {
+							t.Fatalf("expected acceptance, got %+v", r.Diagnostics)
+						}
+						return
+					}
+					if r.Checked || !contains(diagnosticCodes(r), test.want) {
+						t.Fatalf("want %s, got checked=%v %+v", test.want, r.Checked, r.Diagnostics)
+					}
+				})
 			}
 		})
 	}

@@ -3813,7 +3813,7 @@ func (c *checker) functionWithLocals(f *Function, record bool, locals []Param, c
 	defer func() { c.rowContext = previousRows }()
 	env := localEnv{}
 	for _, p := range locals {
-		parameter := c.checkedData(p.Type)
+		parameter := c.checkedDataID(p.typeID, nil, nil)
 		parameter.setOwnership(c.borrowedOwnershipID(parameter.valueID(), "parameter:"+p.Name))
 		if c.lexicalOwner != nil {
 			parameter = c.bindLocal("configuration", p.Name, p.Span, p.Extent, c.result.lexical.parameters[p.Span.Offset], parameter)
@@ -4206,7 +4206,7 @@ func (c *checker) expr(e *Expr, env localEnv, inEffect bool) checkedExpression {
 				for i, arg := range e.Args {
 					got := c.expr(arg, env, false)
 					argumentTypes[i] = got
-					if i < len(provider.Params) && (got.isEffect() || !c.sameType(got, provider.Params[i].Type)) {
+					if i < len(provider.Params) && (got.isEffect() || !c.assignable(got.valueID(), provider.Params[i].typeID, 0)) {
 						c.diagnostic("EF106", "provider configuration argument must be "+provider.Params[i].Type, arg.Span)
 					}
 				}

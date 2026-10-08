@@ -64,6 +64,28 @@ effect fn main() -> void {
 `, "x\n")
 }
 
+func TestProviderConfigurationCaptureWithBinderNameRuns(t *testing.T) {
+	runOperationRows(t, `service S {
+    effect fn go<R: uses>(h: effect fn() -> void uses { R }) -> void
+}
+impl F(config: effect fn() -> void uses { Console }) for S uses { Console } {
+    effect fn go<Console: uses>(h: effect fn() -> void uses { Console }) -> void {
+        run config()
+    }
+}
+effect fn configured() -> void uses { Console } {
+    run Console.log("x")
+}
+effect fn noop() -> void {
+    void
+}
+effect fn main() -> void {
+    let f = run F(configured).provide<Console>(Stdout)
+    run S.go(noop).provide<S>(f)
+}
+`, "x\n")
+}
+
 func runOperationRows(t *testing.T, source, want string) {
 	t.Helper()
 	binary := buildTestCLI(t)
