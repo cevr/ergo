@@ -439,7 +439,10 @@ func TestPipeIntrinsicNamesAreOrdinaryMembersAfterThePipe(t *testing.T) {
 // Every binary operator the parser admits is classified here as refused
 // beside an unparenthesised pipe chain. Adding an operator without extending
 // this table, and deciding its precedence against |>, fails the test.
-var pipeBinaryOperators = map[string]string{"==": "refused", "+": "refused"}
+var pipeBinaryOperators = map[string]string{
+	"==": "refused", "<": "refused", "<=": "refused", ">": "refused", ">=": "refused",
+	"+": "refused", "-": "refused",
+}
 
 func TestEveryBinaryOperatorIsClassifiedAgainstThePipe(t *testing.T) {
 	for op := range binaryPrecedence {

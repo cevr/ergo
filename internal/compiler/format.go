@@ -534,6 +534,9 @@ func (p *formatPrinter) regularSpacing(current string) {
 	}
 	previous := p.tokens[p.lastToken]
 	currentToken := token{text: current}
+	if previous.text == "-" && p.unaryMinus(p.lastToken) {
+		return
+	}
 	if !formatNeedsSpace(previous, currentToken) {
 		return
 	}
@@ -574,6 +577,23 @@ func formatNeedsSpace(previous, current token) bool {
 		return true
 	}
 	return true
+}
+
+func (p *formatPrinter) unaryMinus(index int) bool {
+	if index == 0 {
+		return true
+	}
+	previous := p.tokens[index-1]
+	switch previous.text {
+	case ")", "]", "}":
+		return false
+	case "-", "+", "==", "<", "<=", ">", ">=", "*", "/", "%", "|>", "->", "=>", "(", "[", "{", ",", ":", ";":
+		return true
+	case "if", "match", "run", "fork":
+		return true
+	default:
+		return previous.kind != "name" && previous.kind != "integer" && previous.kind != "string"
+	}
 }
 
 func groupedCallKeyword(text string) bool {

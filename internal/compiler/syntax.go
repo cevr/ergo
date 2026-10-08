@@ -364,6 +364,28 @@ type Expr struct {
 	// Diagnostics read it for wording and anchors only: it never decides what
 	// is accepted, how a call is checked or what is emitted.
 	PipeSpan Span `json:"-"`
+	// allowMinLiteral is set only for the magnitude immediately under a unary
+	// minus. The lexer admits that one extra magnitude so the signed minimum
+	// value can be represented without pretending that positive 2^63 fits.
+	allowMinLiteral bool
+}
+
+func i64LiteralMagnitude(text string) (uint64, bool) {
+	value, err := strconv.ParseUint(text, 10, 64)
+	return value, err == nil
+}
+
+func isMinI64Literal(text string) bool {
+	value, ok := i64LiteralMagnitude(text)
+	return ok && value == uint64(1<<63)
+}
+
+func normalizedI64Literal(text string) string {
+	value, ok := i64LiteralMagnitude(text)
+	if !ok {
+		return text
+	}
+	return strconv.FormatUint(value, 10)
 }
 
 func lex(source string) ([]token, []Comment, []Diagnostic) {
@@ -450,7 +472,8 @@ func lex(source string) ([]token, []Comment, []Diagnostic) {
 			for i < len(source) && source[i] >= '0' && source[i] <= '9' {
 				i++
 			}
-			if _, err := strconv.ParseInt(source[start:i], 10, 64); err != nil {
+			value, err := strconv.ParseUint(source[start:i], 10, 64)
+			if err != nil || value > uint64(1<<63) {
 				return nil, comments, []Diagnostic{{Code: "EF001", Message: "integer exceeds i64 range", Span: Span{start, i - start, l, c}}}
 			}
 		} else if ch == '"' {
@@ -473,9 +496,9 @@ func lex(source string) ([]token, []Comment, []Diagnostic) {
 			if err := json.Unmarshal([]byte(source[start:i]), &decoded); err != nil {
 				return nil, comments, []Diagnostic{{Code: "EF001", Message: "strings use JSON escapes", Span: Span{start, i - start, l, c}}}
 			}
-		} else if i+1 < len(source) && (source[i:i+2] == "->" || source[i:i+2] == "|>" || source[i:i+2] == "==" || source[i:i+2] == "=>") {
+		} else if i+1 < len(source) && (source[i:i+2] == "->" || source[i:i+2] == "|>" || source[i:i+2] == "==" || source[i:i+2] == "=>" || source[i:i+2] == "<=" || source[i:i+2] == ">=") {
 			i += 2
-		} else if strings.ContainsRune("{}():,;.+<>=|*[]", rune(ch)) {
+		} else if strings.ContainsRune("{}():,;.+-<>=|*[]/%", rune(ch)) {
 			i++
 		} else {
 			if operator, ok := absentOperatorAt(source[i:]); ok {
@@ -1169,6 +1192,11 @@ func (p *parser) expr(min int) *Expr {
 	case start.kind == "integer":
 		e.Kind = "integer"
 		e.Text = start.text
+	case start.text == "-":
+		e.Kind = "unary"
+		e.Name = start.text
+		e.Left = p.expr(3)
+		e.Left.allowMinLiteral = e.Left.Kind == "integer" && isMinI64Literal(e.Left.Text)
 	case start.text == "run":
 		e.Kind = "run"
 		e.Left = p.expr(3)
@@ -1302,7 +1330,7 @@ func (p *parser) expr(min int) *Expr {
 			e = &Expr{Kind: "construct", Left: e, Fields: p.fieldValues(), Span: e.Span}
 			continue
 		}
-		if p.peek().text == "<" && (e.Kind == "name" || e.Kind == "member") {
+		if p.genericApplicationAhead() && (e.Kind == "name" || e.Kind == "member") {
 			if e.constructorType != nil {
 				p.fail(p.peek(), "constructor application arguments may be supplied only once")
 			}
@@ -1396,6 +1424,9 @@ func (p *parser) expr(min int) *Expr {
 			continue
 		}
 		precedence := binaryPrecedence[p.peek().text]
+		if precedence == 0 && unsupportedNumericOperator(p.peek().text) {
+			p.fail(p.peek(), "operator "+p.peek().text+" is not yet supported for i64 values")
+		}
 		if precedence == 0 || precedence < min {
 			break
 		}
@@ -1414,11 +1445,47 @@ func (p *parser) expr(min int) *Expr {
 	return e
 }
 
+// genericApplicationAhead distinguishes a type-argument postfix from the
+// newly admitted less-than comparison. A type application in expression
+// position is followed by another postfix (a call, constructor payload or
+// member); otherwise the same `<` token is the ordered comparison operator.
+func (p *parser) genericApplicationAhead() bool {
+	if p.peek().text != "<" {
+		return false
+	}
+	depth := 0
+	for index := p.at; index < len(p.tokens); index++ {
+		switch p.tokens[index].text {
+		case "<":
+			depth++
+		case ">":
+			depth--
+			if depth == 0 && index+1 < len(p.tokens) {
+				next := p.tokens[index+1].text
+				return next == "(" || next == "{" || next == "."
+			}
+		}
+	}
+	return false
+}
+
 // binaryPrecedence is every binary operator and its binding strength. An
 // unparenthesised pipe chain beside any of them is refused (pipeBesideOperator),
 // and TestEveryBinaryOperatorIsClassifiedAgainstThePipe fails for an operator
 // added here without a decision about it.
-var binaryPrecedence = map[string]int{"==": 1, "+": 2}
+var binaryPrecedence = map[string]int{
+	"==": 1, "<": 1, "<=": 1, ">": 1, ">=": 1,
+	"+": 2, "-": 2,
+}
+
+func unsupportedNumericOperator(operator string) bool {
+	switch operator {
+	case "*", "/", "%":
+		return true
+	default:
+		return false
+	}
+}
 
 // pipeHeadReserved are the words that start another expression form, so they
 // cannot name the function on the right of a |>.
