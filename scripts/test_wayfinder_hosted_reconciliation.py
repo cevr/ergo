@@ -6,7 +6,9 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import os
 import shutil
+import subprocess
 import tempfile
 from pathlib import Path
 from typing import Any, Callable
@@ -115,6 +117,19 @@ def expect_failure(label: str, operation: Callable[[], None]) -> None:
     raise AssertionError(f"negative control unexpectedly passed: {label}")
 
 
+def write_scratch_git_pointer(source_root: Path, scratch: Path) -> None:
+    result = subprocess.run(
+        ["git", "-C", str(source_root), "rev-parse", "--absolute-git-dir"],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    require(result.returncode == 0, f"source Git metadata unavailable: {result.stderr.strip()}")
+    git_dir = Path(result.stdout.strip())
+    require(git_dir.is_absolute() and git_dir.exists(), f"source Git directory unavailable: {git_dir}")
+    (scratch / ".git").write_text(f"gitdir: {git_dir}\n", encoding="utf-8")
+
+
 def expect_rehashed_response_rejection(side: str) -> None:
     response_relative = (
         "docs/wayfinder/receipts/issue-73-get.response.json"
@@ -128,8 +143,7 @@ def expect_rehashed_response_rejection(side: str) -> None:
         shutil.copytree(ROOT / "docs" / "research", scratch / "docs" / "research")
         (scratch / "scripts").mkdir()
         shutil.copy2(ROOT / "scripts" / "wayfinder_migration.py", scratch / "scripts" / "wayfinder_migration.py")
-        if (ROOT / ".git").is_file():
-            shutil.copy2(ROOT / ".git", scratch / ".git")
+        write_scratch_git_pointer(ROOT, scratch)
         response_path = scratch / response_relative
         response = json.loads(response_path.read_text(encoding="utf-8"))
         if side == "issue":
@@ -156,7 +170,7 @@ def expect_rehashed_response_rejection(side: str) -> None:
         globals()["ARTIFACT_PATH"] = artifact_path
         try:
             try:
-                check()
+                check(run_rehashed_controls=False, run_ordinary_clone=False)
             except AssertionError as error:
                 require(
                     "bytes do not match native GET receipt" in str(error),
@@ -169,7 +183,40 @@ def expect_rehashed_response_rejection(side: str) -> None:
             globals()["ARTIFACT_PATH"] = original_artifact_path
 
 
-def check() -> None:
+def expect_ordinary_clone_check() -> None:
+    with tempfile.TemporaryDirectory(prefix="wayfinder-hosted-reconciliation-clone-") as temporary:
+        clone = Path(temporary) / "ordinary-clone"
+        result = subprocess.run(
+            ["git", "clone", "--shared", "--no-checkout", str(ROOT), str(clone)],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        require(result.returncode == 0, f"ordinary clone failed: {result.stderr.strip()}")
+        for command in (
+            ["git", "-c", "core.hooksPath=/dev/null", "sparse-checkout", "init", "--cone"],
+            ["git", "sparse-checkout", "set", "docs", "scripts"],
+            ["git", "-c", "core.hooksPath=/dev/null", "checkout", "--detach", "HEAD"],
+        ):
+            result = subprocess.run(command, cwd=clone, check=False, capture_output=True, text=True)
+            require(result.returncode == 0, f"ordinary clone setup failed: {' '.join(command)}: {result.stderr.strip()}")
+        environment = os.environ.copy()
+        environment["EFFRA_SKIP_ORDINARY_CLONE"] = "1"
+        result = subprocess.run(
+            ["python3", "-B", "scripts/test_wayfinder_hosted_reconciliation.py"],
+            cwd=clone,
+            env=environment,
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        require(
+            result.returncode == 0,
+            f"ordinary clone checker failed ({result.returncode}): {result.stderr.strip()}",
+        )
+
+
+def check(*, run_rehashed_controls: bool = True, run_ordinary_clone: bool = True) -> None:
     artifact = json.loads(ARTIFACT_PATH.read_text(encoding="utf-8"))
     require(artifact["sourceSubject"]["commit"] == ACCEPTED_COMMIT, "extension base commit changed")
     require(artifact["sourceSubject"]["tree"] == ACCEPTED_TREE, "extension base tree changed")
@@ -332,8 +379,11 @@ def check() -> None:
             parent_receipt,
         ),
     )
-    expect_rehashed_response_rejection("issue")
-    expect_rehashed_response_rejection("parent")
+    if run_rehashed_controls:
+        expect_rehashed_response_rejection("issue")
+        expect_rehashed_response_rejection("parent")
+    if run_ordinary_clone and os.environ.get("EFFRA_SKIP_ORDINARY_CLONE") != "1":
+        expect_ordinary_clone_check()
 
 
 if __name__ == "__main__":
