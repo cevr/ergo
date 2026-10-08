@@ -1,4 +1,11 @@
 #!/usr/bin/env python3
+"""Query the checked-in local Wayfinder snapshot.
+
+This command intentionally has no hosted-tracker client.  Its frontier and
+validity results describe only ``docs/wayfinder/issues``; hosted identity and
+publication state live in the read-only migration payloads.
+"""
+
 import json, pathlib, sys
 root = pathlib.Path(__file__).resolve().parents[1]
 issues = {}

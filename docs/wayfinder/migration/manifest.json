@@ -1,0 +1,33 @@
+{
+  "counts": {
+    "closedIssues": 16,
+    "graphEdges": 155,
+    "localIssues": 62,
+    "pendingEdges": 154,
+    "publishableIssues": 60,
+    "resolutionComments": 23,
+    "unresolvedReferences": 42
+  },
+  "mappingPath": "docs/wayfinder/hosted-identities.json",
+  "payloads": {
+    "edges": {
+      "path": "docs/wayfinder/migration/edges.json",
+      "sha256": "53a5b9cdeacf68f5c149ba8e5c1d1b9c012e37f7350fea54fa60d71d62b279f3"
+    },
+    "issues": {
+      "path": "docs/wayfinder/migration/issues.json",
+      "sha256": "6bce263b357001b5e0f9ec4b91ea04ec5f587c272901829c54b6c5bed214d664"
+    },
+    "resolutionComments": {
+      "path": "docs/wayfinder/migration/resolution-comments.json",
+      "sha256": "3d46fe9c979a218cead40544b5f2d4ee3a1a49d4d7bfa7e8482669d649acefd6"
+    },
+    "unresolvedReferences": {
+      "path": "docs/wayfinder/migration/unresolved-references.json",
+      "sha256": "bd7d108d7e7bdc694a24afa3329acb8aa7715761282d0fdc05a542e36f823ede"
+    }
+  },
+  "repository": "cevr/effra",
+  "schemaVersion": 1,
+  "sourceCommit": "779dc58368149452b0fd42b0debb291e3001c8ac"
+}

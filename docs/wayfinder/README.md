@@ -1,13 +1,34 @@
-# Local Markdown tracker
+# Wayfinder authoring snapshots
 
-No hosted tracker is configured. `/setup-matt-pocock-skills` can configure one later.
+The canonical hosted map is [Effra language, runtimes, and interoperability map](https://github.com/cevr/effra/issues/1). Its currently verified hosted children are [Checked machines and machine-backed actors](https://github.com/cevr/effra/issues/2), [Runtime-independent machine plans and userland provider contract](https://github.com/cevr/effra/issues/3), and [Machine execution across independent userland runtime providers](https://github.com/cevr/effra/issues/4). These four identities are recorded in [`hosted-identities.json`](hosted-identities.json); the provider tickets are hosted-only additions and have no local snapshot identity.
 
-## Wayfinding operations
+The Markdown files under `issues/` are the checked-in local questions, metadata, authored acceptance context, and historical resolution records. They remain the authoring and archival snapshot while hosted identities are being reconciled. They are not a claim that every local issue has been published, closed, assigned, or synchronized on GitHub. In particular, `scripts/wayfinder.py frontier` reports the local frontier only; it never queries GitHub and must not be read as a hosted frontier.
 
-Issues live in `issues/*.md`. Each has a JSON metadata line in an HTML comment: immutable `id`, `title`, `status` (`open`/`closed`), `labels`, `parent`, `assignee`, and `blocked_by` issue IDs. This tracker has no native dependency API; `blocked_by` is its explicit fallback convention.
+## Local tracker format
 
-The map is the issue labelled `wayfinder:map`. Its body is the canonical index. Child decision tickets hold questions; resolutions are appended under `## Resolution comments`, never inserted into the question.
+Issues live in `issues/*.md`. The first line of each file contains immutable JSON metadata: `id`, `title`, `status` (`open`/`closed`), `labels`, `parent`, `assignee`, and `blocked_by` local issue IDs. A question or acceptance body stays in the issue snapshot. Historical answers and resolution records are kept under their authored headings and are separate migration comments in the prepared payloads.
 
-Query `python3 scripts/wayfinder.py frontier`: open, unassigned children whose blockers are closed, ordered by ID. `list` shows all children, including claimed/blocked tickets. `check` validates identities, references, and cycles. Claim a ticket by setting its assignee before work. Close only after resolution; append its named link and gist to the map. IDs are immutable; refer to titles in prose.
+The map is the local issue labelled `wayfinder:map`; its body is the local index and its child issues carry the detail. Parent and blocker relationships are local graph data until each endpoint has an actual hosted identity. `python3 scripts/wayfinder.py check` validates local identities, references, and cycles. `list` and `frontier` read only these snapshots.
 
-Serialize tracker changes through Git. Re-read metadata before editing; do not overwrite another session's claim. This local tracker is intended for one workspace, not distributed concurrent writes.
+## Read-only hosted migration
+
+Run the preparer from the repository root:
+
+```sh
+python3 scripts/wayfinder_migration.py --write
+python3 scripts/wayfinder_migration.py --check
+```
+
+The preparer performs no network access and never invokes `gh`. It deterministically writes [`hosted-identities.json`](hosted-identities.json) and the payloads in [`migration/`](migration/):
+
+- `issues.json` contains one payload for each of the 62 local issues. It preserves the local status, labels, parent and blocker IDs, historical assignee metadata, source hash, and question/body text. Existing hosted identities are marked `preserve-existing`; pending identities are marked `create`. Historical assignees are not sent as hosted assignees.
+- `resolution-comments.json` contains the separate comments for closed issue records. The original section headings and text are retained, including review and integration history. Open issues have no generated resolution comments.
+- `edges.json` contains parent and `blocked-by` edges. An edge is publishable only when both endpoints have verified hosted identities; otherwise it carries local endpoints and an explicit pending status, never a guessed issue URL.
+- `unresolved-references.json` records local issue links that still need a hosted identity. Known repository files become exact GitHub `blob` links at the accepted source commit; unresolved issue links use the visible `local-wayfinder://<id>` marker.
+- `manifest.json` records source identity, output hashes, and counts.
+
+The identity mapping has four verified hosted entries and explicit pending entries for every other local issue. A later publication pass may fill in actual numbers, issue IDs, URLs, titles, states, and body hashes in the mapping as a separate reviewed change. It must preserve local IDs and rerun `--check`; no number or URL is inferred from ordering.
+
+Labels retain their local type distinctions. Issues with an `implementation:*` label also receive `wayfinder:task`; `research:needed` also receives `wayfinder:research`; existing labels remain. A local `cevr` or worker assignee is historical provenance in the payload, not an instruction to assign a hosted user.
+
+For example, `issues/001.md` remains an open `wayfinder:prototype` issue with its question and prototype assets, even though the artifact has a local receipt. The preparer does not close it from agent inference. `issues/formatter.md` remains a historical closed implementation task, gains `wayfinder:task`, and keeps its original resolution record in a separate comment payload; its source receipts do not become a performance claim.

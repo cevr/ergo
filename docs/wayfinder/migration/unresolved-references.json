@@ -1,0 +1,216 @@
+{
+  "items": [
+    {
+      "kind": "issue",
+      "localId": "actor-conformance",
+      "source": "actor-conformance.md"
+    },
+    {
+      "kind": "issue",
+      "localId": "actor-protocol",
+      "source": "actor-protocol.md"
+    },
+    {
+      "kind": "issue",
+      "localId": "actor-receive",
+      "source": "actor-receive.md"
+    },
+    {
+      "kind": "issue",
+      "localId": "actor-runtime",
+      "source": "actor-runtime.md"
+    },
+    {
+      "kind": "issue",
+      "localId": "binary-reachability",
+      "source": "binary-reachability.md"
+    },
+    {
+      "kind": "issue",
+      "localId": "custom-lint",
+      "source": "custom-lint.md"
+    },
+    {
+      "kind": "issue",
+      "localId": "editor-formatting",
+      "source": "editor-formatting.md"
+    },
+    {
+      "kind": "issue",
+      "localId": "effect-recovery",
+      "source": "effect-recovery.md"
+    },
+    {
+      "kind": "issue",
+      "localId": "formatter",
+      "source": "formatter.md"
+    },
+    {
+      "kind": "issue",
+      "localId": "foundation-conformance",
+      "source": "foundation-conformance.md"
+    },
+    {
+      "kind": "issue",
+      "localId": "foundation-data",
+      "source": "foundation-data.md"
+    },
+    {
+      "kind": "issue",
+      "localId": "foundation-lint",
+      "source": "foundation-lint.md"
+    },
+    {
+      "kind": "issue",
+      "localId": "foundation-providers",
+      "source": "foundation-providers.md"
+    },
+    {
+      "kind": "issue",
+      "localId": "foundation-testing",
+      "source": "foundation-testing.md"
+    },
+    {
+      "kind": "issue",
+      "localId": "generated-output-ownership",
+      "source": "generated-output-ownership.md"
+    },
+    {
+      "kind": "issue",
+      "localId": "generic-data",
+      "source": "generic-data.md"
+    },
+    {
+      "kind": "issue",
+      "localId": "host-interop",
+      "source": "host-interop.md"
+    },
+    {
+      "kind": "issue",
+      "localId": "language-layers",
+      "source": "language-layers.md"
+    },
+    {
+      "kind": "issue",
+      "localId": "language-server",
+      "source": "language-server.md"
+    },
+    {
+      "kind": "issue",
+      "localId": "layer-construction",
+      "source": "layer-construction.md"
+    },
+    {
+      "kind": "issue",
+      "localId": "layer-instances",
+      "source": "layer-instances.md"
+    },
+    {
+      "kind": "issue",
+      "localId": "layer-plans",
+      "source": "layer-plans.md"
+    },
+    {
+      "kind": "issue",
+      "localId": "layer-runtime",
+      "source": "layer-runtime.md"
+    },
+    {
+      "kind": "issue",
+      "localId": "layer-tooling",
+      "source": "layer-tooling.md"
+    },
+    {
+      "kind": "issue",
+      "localId": "lsp-diagnostics",
+      "source": "lsp-diagnostics.md"
+    },
+    {
+      "kind": "issue",
+      "localId": "native-execution-lowering",
+      "source": "native-execution-lowering.md"
+    },
+    {
+      "kind": "issue",
+      "localId": "native-interfaces",
+      "source": "native-interfaces.md"
+    },
+    {
+      "kind": "issue",
+      "localId": "native-server-spec",
+      "source": "native-server-spec.md"
+    },
+    {
+      "kind": "issue",
+      "localId": "ordinary-actors",
+      "source": "ordinary-actors.md"
+    },
+    {
+      "kind": "issue",
+      "localId": "research-foundations",
+      "source": "research-foundations.md"
+    },
+    {
+      "kind": "issue",
+      "localId": "runtime-modules",
+      "source": "runtime-modules.md"
+    },
+    {
+      "kind": "issue",
+      "localId": "semantic-diagnostics",
+      "source": "semantic-diagnostics.md"
+    },
+    {
+      "kind": "issue",
+      "localId": "semantic-types",
+      "source": "semantic-types.md"
+    },
+    {
+      "kind": "issue",
+      "localId": "server-benchmarks",
+      "source": "server-benchmarks.md"
+    },
+    {
+      "kind": "issue",
+      "localId": "stdlib-flow",
+      "source": "stdlib-flow.md"
+    },
+    {
+      "kind": "issue",
+      "localId": "stdlib-owned-core",
+      "source": "stdlib-owned-core.md"
+    },
+    {
+      "kind": "issue",
+      "localId": "stdlib-parity",
+      "source": "stdlib-parity.md"
+    },
+    {
+      "kind": "issue",
+      "localId": "stdlib-services",
+      "source": "stdlib-services.md"
+    },
+    {
+      "kind": "issue",
+      "localId": "stdlib-shared-platform",
+      "source": "stdlib-shared-platform.md"
+    },
+    {
+      "kind": "issue",
+      "localId": "stdlib-telemetry-batching",
+      "source": "stdlib-telemetry-batching.md"
+    },
+    {
+      "kind": "issue",
+      "localId": "syntax-traversal",
+      "source": "syntax-traversal.md"
+    },
+    {
+      "kind": "issue",
+      "localId": "upstream-conformance",
+      "source": "upstream-conformance.md"
+    }
+  ],
+  "schemaVersion": 1,
+  "sourceCommit": "779dc58368149452b0fd42b0debb291e3001c8ac"
+}

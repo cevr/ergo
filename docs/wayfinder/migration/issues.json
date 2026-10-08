@@ -1,0 +1,2121 @@
+{
+  "items": [
+    {
+      "blockedByLocalIds": [],
+      "body": "## Question\n\nCan a runnable `.ef` slice make deferred execution, service provision, and selective error recovery easy to read, while rejecting missing requirements and exposing concise canonical contracts to agents?\n\nProduce a Go compiler with a deliberately small syntax, runnable JavaScript/Effect output, contract diagnostics, and shared CLI/MCP inspection. Unsupported features must be explicit. Record compile timings as evidence, not a claim of Go-equivalent speed. The user's reaction to the artifact is required before resolving this ticket.\n\n## Prototype assets\n\n- [Runnable `.ef` example](https://github.com/cevr/effra/blob/779dc58368149452b0fd42b0debb291e3001c8ac/examples/main.ef)\n- [Implemented surface and limits](https://github.com/cevr/effra/blob/779dc58368149452b0fd42b0debb291e3001c8ac/docs/prototype.md)\n- [Read-only compiler MCP](https://github.com/cevr/effra/blob/779dc58368149452b0fd42b0debb291e3001c8ac/docs/mcp.md)\n- Local branch: `prototype/compiler`. The artifact has passed the repository gate. This is an artifact receipt, not a decision resolution; the ticket remains assigned to cevr and open for user reaction.\n",
+      "desiredState": "open",
+      "historicalAssignee": "cevr",
+      "hostedAssignees": [],
+      "hostedIdentity": {
+        "issueId": null,
+        "number": null,
+        "status": "pending",
+        "url": null
+      },
+      "labels": [
+        "wayfinder:prototype"
+      ],
+      "localId": "001",
+      "operation": "create",
+      "originalLabels": [
+        "wayfinder:prototype"
+      ],
+      "parentLocalId": "map",
+      "publishable": true,
+      "sourcePath": "docs/wayfinder/issues/001.md",
+      "sourceSha256": "5ee795aec527dd2c51d8682904e4782bf8e2f741224ed40dcb2ff466b9f5b075",
+      "title": "Does explicit run and contract inspection make the tiny language useful?",
+      "unresolvedReferences": []
+    },
+    {
+      "blockedByLocalIds": [
+        "001"
+      ],
+      "body": "## Question\n\nWhich observable rules must hold for cancellation, parent/child shutdown, acquisition/finalizer registration, and cleanup defects on both Go and JS/Effect? Use the first compiler slice to choose the smallest executable lifecycle conformance corpus. Resolve with the user, preserving the distinction between cancellation request and completed cleanup.\n",
+      "desiredState": "open",
+      "historicalAssignee": null,
+      "hostedAssignees": [],
+      "hostedIdentity": {
+        "issueId": null,
+        "number": null,
+        "status": "pending",
+        "url": null
+      },
+      "labels": [
+        "wayfinder:grilling"
+      ],
+      "localId": "002",
+      "operation": "create",
+      "originalLabels": [
+        "wayfinder:grilling"
+      ],
+      "parentLocalId": "map",
+      "publishable": true,
+      "sourcePath": "docs/wayfinder/issues/002.md",
+      "sourceSha256": "69aea3e581263af12a82e493bf60337e7143b5f99ed8e40abcca09e7f0cdd6bc",
+      "title": "What cancellation and resource ownership contract must both targets preserve?",
+      "unresolvedReferences": []
+    },
+    {
+      "blockedByLocalIds": [
+        "001"
+      ],
+      "body": "## Question\n\nWhat package/interface-summary boundary and cache keys avoid downstream rechecking after a private edit without hiding contract changes? Measure a concrete cold/warm/private/public-edit workload before choosing the next compiler architecture. The current single-file timings are a baseline, not acceptance evidence for a package compiler.\n",
+      "desiredState": "open",
+      "historicalAssignee": null,
+      "hostedAssignees": [],
+      "hostedIdentity": {
+        "issueId": null,
+        "number": null,
+        "status": "pending",
+        "url": null
+      },
+      "labels": [
+        "wayfinder:prototype"
+      ],
+      "localId": "003",
+      "operation": "create",
+      "originalLabels": [
+        "wayfinder:prototype"
+      ],
+      "parentLocalId": "map",
+      "publishable": true,
+      "sourcePath": "docs/wayfinder/issues/003.md",
+      "sourceSha256": "adc5767e8d9fc326179760238f3df71cdf1faeea6e6020c54752d7340af0ae6e",
+      "title": "Which compilation boundary preserves speed as the language grows?",
+      "unresolvedReferences": []
+    },
+    {
+      "blockedByLocalIds": [],
+      "body": "## Question\n\nCan a Go lowering preserve the admitted lazy execution, typed failure, provider identity, and lifecycle corpus without a second scheduler? Build a narrow backend probe after the supported semantics and lifecycle rules are clear; compare behavior and emitted-code cost, then obtain the user's reaction before resolving.\n\n## Scope update\n\nThe user explicitly requested native Go executables on 2026-10-05. The immediate probe covers the existing sequential subset; lifecycle rules remain in the cancellation/ownership ticket and no longer block this narrower experiment. Keep this prototype ticket open for feedback.\n\n## Prototype assets\n\n- [Go emitter](https://github.com/cevr/effra/blob/779dc58368149452b0fd42b0debb291e3001c8ac/internal/compiler/emit_go.go)\n- [Go/JS conformance probe](https://github.com/cevr/effra/blob/779dc58368149452b0fd42b0debb291e3001c8ac/internal/compiler/go_backend_test.go)\n- [Implemented native boundaries](https://github.com/cevr/effra/blob/779dc58368149452b0fd42b0debb291e3001c8ac/docs/prototype.md)\n- Branch: `prototype/go-backend`. Native builds and run default to Go; JS is explicit. The original lifecycle investigation remains open and no lifecycle equivalence is claimed by this artifact.\n",
+      "desiredState": "open",
+      "historicalAssignee": "cevr",
+      "hostedAssignees": [],
+      "hostedIdentity": {
+        "issueId": null,
+        "number": null,
+        "status": "pending",
+        "url": null
+      },
+      "labels": [
+        "wayfinder:prototype"
+      ],
+      "localId": "004",
+      "operation": "create",
+      "originalLabels": [
+        "wayfinder:prototype"
+      ],
+      "parentLocalId": "map",
+      "publishable": true,
+      "sourcePath": "docs/wayfinder/issues/004.md",
+      "sourceSha256": "80250a711630989fb9531cd7a7b6eed92ecfd8cce410793180660d4f3eeceb6d",
+      "title": "What shared semantics make a Go backend credible?",
+      "unresolvedReferences": []
+    },
+    {
+      "blockedByLocalIds": [],
+      "body": "## Question\n\nWhat default interop model lets ordinary Go/TS libraries be imported using their existing declarations and host values, while preserving explicit effect contracts and revealing the trust, mutation, nullability, callback, and cancellation boundaries?\n\nThe user prioritizes TypeScript-like adoption over repetitive handwritten extern bindings, to avoid routine per-symbol wrapper declarations. Decide how much automatic host-type checking is available, when declarations are trusted, where validation is required, and what behavioral metadata belongs in a shared package contract. Host-specific code need not become portable automatically.\n\n## Discussion asset\n\n[Proposed host interop architecture](https://github.com/cevr/effra/blob/779dc58368149452b0fd42b0debb291e3001c8ac/docs/interop.md). This is an unresolved proposal, not implemented imports or a recorded final decision. Go primitives now import from compiled declarations with explicit behavioral trust metadata. Named host objects, methods and TypeScript imports remain unresolved. The runnable local SDK fixture does not settle complex ecosystem adoption.\n",
+      "desiredState": "open",
+      "historicalAssignee": "cevr",
+      "hostedAssignees": [],
+      "hostedIdentity": {
+        "issueId": null,
+        "number": null,
+        "status": "pending",
+        "url": null
+      },
+      "labels": [
+        "wayfinder:grilling"
+      ],
+      "localId": "005",
+      "operation": "create",
+      "originalLabels": [
+        "wayfinder:grilling"
+      ],
+      "parentLocalId": "map",
+      "publishable": true,
+      "sourcePath": "docs/wayfinder/issues/005.md",
+      "sourceSha256": "ee9cf407fd09320d1517b57c2025e4f35bcb55c5badd0921b76fd797c1770447",
+      "title": "How can Go and TypeScript imports avoid binding boilerplate while exposing trust?",
+      "unresolvedReferences": []
+    },
+    {
+      "blockedByLocalIds": [
+        "actor-runtime",
+        "semantic-types",
+        "host-interop"
+      ],
+      "body": "Unit4 of [actors](https://github.com/cevr/effra/blob/779dc58368149452b0fd42b0debb291e3001c8ac/docs/specs/actors.md): two unrelated runnable before/after room-roster/device-spooler callers; actual CLI/MCP/LSP full protocol, rows, captures, policy and ownership facts with invalid-request continuity. Inspection executes no behavior. Causal device/HTTP lifetime and cancellation controls, machine adapter regressions when available and no mandatory machine/persistence/module retention. Source prior arts have explicit different/unsupported mappings; retain raw gates and independent review. Size/build/server measurements stay in the final phase, no current performance claim.\n\nUse a service with a fixed semaphore plus Ref/resource ownership as the ordinary library baseline. Isolate actor benefits with causal typed MailboxFull, caller-detachment, stop/discard and queue-inspection controls. Stable annotated handle projections and full Exit/Cause observation must agree across tooling. Deferred receive has independent closure and never blocks this handler profile.\n",
+      "desiredState": "open",
+      "historicalAssignee": null,
+      "hostedAssignees": [],
+      "hostedIdentity": {
+        "issueId": null,
+        "number": null,
+        "status": "pending",
+        "url": null
+      },
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "localId": "actor-conformance",
+      "operation": "create",
+      "originalLabels": [
+        "implementation:task"
+      ],
+      "parentLocalId": "ordinary-actors",
+      "publishable": true,
+      "sourcePath": "docs/wayfinder/issues/actor-conformance.md",
+      "sourceSha256": "42b33edac22e54f63a99822afe0f3adc41df1e03ace9db86c93804cb7da3a465",
+      "title": "Actor contract inspection and adoption conformance",
+      "unresolvedReferences": []
+    },
+    {
+      "blockedByLocalIds": [
+        "native-interfaces",
+        "generic-data",
+        "stdlib-owned-core"
+      ],
+      "body": "Unit1 of [actors](https://github.com/cevr/effra/blob/779dc58368149452b0fd42b0debb291e3001c8ac/docs/specs/actors.md): common nominal protocol/client/operation projections, stable annotated Actor<P> operations derived from service or machine protocol identity, full Exit/Cause data observation, behavior/owner provenance, transitive portable messages/replies/domain errors, constructor versus invocation captures and full shared inspection. No actor-specific analyzer or caller-written bookkeeping tuple. Fallible post, wrong method/payload/reply, missing uses/raises, nested borrowed resources or actor handles, native pointer/slice/interface aliases and shorter-owner escape diagnose. Spawn conservatively charges constructor/constructor-child/behavior-terminal failures; per-request domain failures stay at the client. General type/row/ownership mechanisms must also serve RPC/queues/layers. Both-target controls, bounded projection, full gate and review precede closure.\n\nCommon awaitExit has a P-independent bounded portable snapshot type, with safe payload snapshots/redacted tags and explicit truncation; preserve full internal Cause without leaking factory-specific or closed-owner values. Machine result observation raises its declared terminal row, fixed terminal MessageTooLarge or Stopped; other causes become Stopped data. Typed factory-failure recovery remains at the spawn-site row under ordinary ownership checks. Actual annotated watch(a: Actor<Spooler>) controls must preserve this stable public contract.\n",
+      "desiredState": "open",
+      "historicalAssignee": null,
+      "hostedAssignees": [],
+      "hostedIdentity": {
+        "issueId": null,
+        "number": null,
+        "status": "pending",
+        "url": null
+      },
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "localId": "actor-protocol",
+      "operation": "create",
+      "originalLabels": [
+        "implementation:task"
+      ],
+      "parentLocalId": "ordinary-actors",
+      "publishable": true,
+      "sourcePath": "docs/wayfinder/issues/actor-protocol.md",
+      "sourceSha256": "5a73e3f460ad9937dcba9ed8a918345f839504585fca94764a97d944f9d3ee16",
+      "title": "Checked ordinary actor protocols and portable ownership",
+      "unresolvedReferences": []
+    },
+    {
+      "blockedByLocalIds": [
+        "actor-protocol",
+        "actor-runtime"
+      ],
+      "body": "Deferred Unit3 of [actors](https://github.com/cevr/effra/blob/779dc58368149452b0fd42b0debb291e3001c8ac/docs/specs/actors.md), independent from handler conformance. First demonstrate a guarantee beyond handlers with pacing, through two unrelated ordinary loop consumers carrying state or selecting timed/other sources. A general cancellation-safe handleNext is interruptible before dequeue and completes actor-owned dispatch/cleanup/reply once dequeued; no lost admitted message. Initial loops require empty raises; constructor/capture requirements remain visible. Ordinary loops beyond current support require general checked control flow, never actor-only passthrough. Raw responder escape/double completion, split completion, multiple consumers, batching and selective receive remain unsupported until general affine/correlation evidence exists. No new receive keyword justified by a wrapper. Keep deferred if the distinct benefit is unproved; otherwise its own both-target controls, full gate and independent review precede closure.\n",
+      "desiredState": "open",
+      "historicalAssignee": null,
+      "hostedAssignees": [],
+      "hostedIdentity": {
+        "issueId": null,
+        "number": null,
+        "status": "pending",
+        "url": null
+      },
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "localId": "actor-receive",
+      "operation": "create",
+      "originalLabels": [
+        "implementation:task"
+      ],
+      "parentLocalId": "ordinary-actors",
+      "publishable": true,
+      "sourcePath": "docs/wayfinder/issues/actor-receive.md",
+      "sourceSha256": "2962f9e0c897cbec3cf6d31eb37cc0dfbb617d3919d53f0efa313baa0851a839",
+      "title": "Restricted ordinary actor receive loops",
+      "unresolvedReferences": []
+    },
+    {
+      "blockedByLocalIds": [
+        "actor-protocol",
+        "foundation-testing",
+        "foundation-ownership"
+      ],
+      "body": "Unit2 of [actors](https://github.com/cevr/effra/blob/779dc58368149452b0fd42b0debb291e3001c8ac/docs/specs/actors.md): shared owned admission/dispatch/control core for ordinary handlers and future machine adapters. Explicit item/retained-byte budgets, atomic payload/correlation admission, FIFO across suspended effects, invocation-cleanup-before-reply, expected failure continuation and full defect/cleanup terminal Cause. Constructor rollback, detached caller wait after admitted work, stop/commit linearization, saturation-independent controls, joined children before host release and aliased self-wait controls require causal Go/JS tests and native race checks. No durable/BEAM isolation claim, automatic retries or abandoned shutdown. Full gate and independent review precede closure.\n\nUnobserved terminal causes propagate at owner closure under the existing fork rule. Expected fallible post is rejected. Oversized replies continue after cleanup; detached results are discarded and counted. Invocation descendants/cleanup cannot synchronously call self; independent constructor-owned children may do so. All actor-owned executions are forbidden from awaiting their own exit. Test queued Stopped outcomes with terminal-cause data and controlled-stop versus unrelated interruption.\n",
+      "desiredState": "open",
+      "historicalAssignee": null,
+      "hostedAssignees": [],
+      "hostedIdentity": {
+        "issueId": null,
+        "number": null,
+        "status": "pending",
+        "url": null
+      },
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "localId": "actor-runtime",
+      "operation": "create",
+      "originalLabels": [
+        "implementation:task"
+      ],
+      "parentLocalId": "ordinary-actors",
+      "publishable": true,
+      "sourcePath": "docs/wayfinder/issues/actor-runtime.md",
+      "sourceSha256": "95fdae4e7d1f821ff61da85a00ff7155d3fdad9efd015f8df71db43424dc1396",
+      "title": "Owned sequential handler actors on Go and JavaScript",
+      "unresolvedReferences": []
+    },
+    {
+      "blockedByLocalIds": [
+        "native-interfaces"
+      ],
+      "body": "Implement the owner-established [small executable contract](https://github.com/cevr/effra/blob/779dc58368149452b0fd42b0debb291e3001c8ac/docs/specs/binary-reachability.md): select reachable runtime/library modules, keep unused imports/initialization out, preserve static lowering for fluent calls, and retain callback/provider/codec roots soundly. Ship minimal and managed-effect size/dependency checks; extend the same matrix with codec/HTTP consumers as their tasks land. Report application size separately from the compiler distribution and JS external runtime.\n\nThis is a compiler/library boundary requirement, not permission to weaken lifetime or error guarantees. Full gate, raw byte/symbol/dependency receipts and independent review required before closure.\n\n[Runtime source modules](local-wayfinder://runtime-modules) are an independent preparatory child: split platform source imports and validate explicit dependency selection while preserving today's all-source emission. Checked application roots and generated-output reconciliation remain blocked on native interfaces; preparation does not close this parent or establish smaller applications.\n",
+      "desiredState": "open",
+      "historicalAssignee": null,
+      "hostedAssignees": [],
+      "hostedIdentity": {
+        "issueId": null,
+        "number": null,
+        "status": "pending",
+        "url": null
+      },
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "localId": "binary-reachability",
+      "operation": "create",
+      "originalLabels": [
+        "implementation:task"
+      ],
+      "parentLocalId": "native-server-spec",
+      "publishable": true,
+      "sourcePath": "docs/wayfinder/issues/binary-reachability.md",
+      "sourceSha256": "e4d43b80fdfd6002872d280a72fa45e21e597dd192321e5ad3d503f26d7361ae",
+      "title": "Reachable runtime modules and small executable receipts",
+      "unresolvedReferences": [
+        {
+          "kind": "issue",
+          "localId": "runtime-modules",
+          "source": "runtime-modules.md"
+        }
+      ]
+    },
+    {
+      "blockedByLocalIds": [
+        "semantic-types",
+        "language-server"
+      ],
+      "body": "Implement the owner-requested [custom lint contract](https://github.com/cevr/effra/blob/779dc58368149452b0fd42b0debb291e3001c8ac/docs/specs/custom-lint.md): public fact/registry SDK, bounded executable packs, source-fixture tests, options/presets and shared CLI/MCP/LSP reporting. Rules consume canonical compiler facts and cannot weaken compiler guarantees. Keep custom execution optional and out of ordinary builds/application binaries. Three gated units, two unrelated policy examples, process/revision/limit controls, raw cost receipts and independent review required.\n",
+      "desiredState": "open",
+      "historicalAssignee": null,
+      "hostedAssignees": [],
+      "hostedIdentity": {
+        "issueId": null,
+        "number": null,
+        "status": "pending",
+        "url": null
+      },
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "localId": "custom-lint",
+      "operation": "create",
+      "originalLabels": [
+        "implementation:task"
+      ],
+      "parentLocalId": "map",
+      "publishable": true,
+      "sourcePath": "docs/wayfinder/issues/custom-lint.md",
+      "sourceSha256": "3a92fedbc0ed2ebcaf3ff7451ba85e0f10e4172a0fa9284a7235f61c0d66c26f",
+      "title": "Versioned custom lint rules and shared rule packs",
+      "unresolvedReferences": []
+    },
+    {
+      "blockedByLocalIds": [
+        "formatter",
+        "language-server"
+      ],
+      "body": "Implement unit 3 of the [formatting contract](https://github.com/cevr/effra/blob/779dc58368149452b0fd42b0debb291e3001c8ac/docs/specs/formatting.md): document formatting backed by the canonical printer, synchronized unsaved buffers, precise UTF-16 edits and stale-result rejection. Advertise only implemented capabilities. Real framed protocol and cross-surface parity tests, full gate and independent review precede closure.\n",
+      "desiredState": "open",
+      "historicalAssignee": null,
+      "hostedAssignees": [],
+      "hostedIdentity": {
+        "issueId": null,
+        "number": null,
+        "status": "pending",
+        "url": null
+      },
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "localId": "editor-formatting",
+      "operation": "create",
+      "originalLabels": [
+        "implementation:task"
+      ],
+      "parentLocalId": "map",
+      "publishable": true,
+      "sourcePath": "docs/wayfinder/issues/editor-formatting.md",
+      "sourceSha256": "1ae44852cb7933e2c49debd685d68bfe3903201940f6f374066aa7f59255adf3",
+      "title": "Shared formatter through versioned LSP documents",
+      "unresolvedReferences": []
+    },
+    {
+      "blockedByLocalIds": [
+        "native-interfaces",
+        "generic-data"
+      ],
+      "body": "Implement [language abstractions](https://github.com/cevr/effra/blob/779dc58368149452b0fd42b0debb291e3001c8ac/docs/specs/language-abstractions.md)'s named recovery callbacks: bind the handled nominal failure payload, eliminate exactly that failure and add the callback's checked success/failure/service contract. Ordinary Result data remains separate from executing a recipe. Preserve full composite Cause; cleanup defects cannot become a recoverable typed failure.\n\nUse a codec conversion and machine-work-to-outcome conversion as unrelated callers. Assert missing services, wrong payload/result types, undeclared errors, borrowed/new owner provenance, cancellation cleanup and Go/JS inspection parity. Reified Exit, if exposed, carries the complete Cause rather than a flattened four-way classification. No new error-handling sub-language is required.\n",
+      "desiredState": "open",
+      "historicalAssignee": null,
+      "hostedAssignees": [],
+      "hostedIdentity": {
+        "issueId": null,
+        "number": null,
+        "status": "pending",
+        "url": null
+      },
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "localId": "effect-recovery",
+      "operation": "create",
+      "originalLabels": [
+        "implementation:task"
+      ],
+      "parentLocalId": "native-server-spec",
+      "publishable": true,
+      "sourcePath": "docs/wayfinder/issues/effect-recovery.md",
+      "sourceSha256": "26ac4f656c592faf7842ade94c619cc19924759b4d130d1d6727fd620d4bc7f0",
+      "title": "Payload-aware typed recovery and outcomes",
+      "unresolvedReferences": []
+    },
+    {
+      "blockedByLocalIds": [],
+      "body": "Implement units 1–2 of the [formatting contract](https://github.com/cevr/effra/blob/779dc58368149452b0fd42b0debb291e3001c8ac/docs/specs/formatting.md): shared ordered/comment-aware syntax, deterministic pure printer, `ef fmt` write/check/stdin modes and read-only MCP previews. Formatting does not require typechecking or host resolution. Preserve token/literal order and lint-directive meaning; test idempotence, syntax equivalence, real-process writes, stale sources and limits. Gate and review the implementation before a separate mechanical authored-example adoption commit. Do not alter pinned upstream or intentionally invalid fixtures.\n\nUnit1 has no semantic-diagnostics dependency and is assigned in an isolated workspace now. Unit2 adapters follow reviewed shared diagnostics for source identity/position reuse; do not start the adapter slice before that integration. Editor formatting remains separately blocked on the language server.\n\nUnit1 integrated45b43d2: pure canonical printer, ordered syntax/comments, directive preservation, complete bounded syntax comparison and shared traversal. Independent core reviews and both integration gates pass.\n\nUnit2 adapters integrated at e2d6161 after both final reviews and finite residual closure. `ef fmt` and read-only MCP `code.format` share the printer, preserve exact source identity, bound responses while keeping request IDs, and replace files atomically in their resolved parent. Both branch and combined integration gates pass.\n",
+      "desiredState": "closed",
+      "historicalAssignee": "formatter_implementation",
+      "hostedAssignees": [],
+      "hostedIdentity": {
+        "issueId": null,
+        "number": null,
+        "status": "pending",
+        "url": null
+      },
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "localId": "formatter",
+      "operation": "create",
+      "originalLabels": [
+        "implementation:task"
+      ],
+      "parentLocalId": "map",
+      "publishable": true,
+      "sourcePath": "docs/wayfinder/issues/formatter.md",
+      "sourceSha256": "81b66f3841d293f24e29a32015a8fd813aece8ab2a74c1c87d1d6333bcf09fde",
+      "title": "Canonical comment-preserving formatter with CLI and MCP",
+      "unresolvedReferences": []
+    },
+    {
+      "blockedByLocalIds": [
+        "foundation-data",
+        "foundation-testing",
+        "foundation-providers",
+        "foundation-ownership",
+        "foundation-lint"
+      ],
+      "body": "## Question\n\nIntegrate generic fixture examples, compiler/CLI/MCP agreement, cross-target lifecycle/test cases and performance receipts. Review the integration branch and resolve implementation tasks with evidence. Keep unresolved HITL decisions open.\n",
+      "desiredState": "closed",
+      "historicalAssignee": "cevr",
+      "hostedAssignees": [],
+      "hostedIdentity": {
+        "issueId": null,
+        "number": null,
+        "status": "pending",
+        "url": null
+      },
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "localId": "foundation-conformance",
+      "operation": "create",
+      "originalLabels": [
+        "implementation:task"
+      ],
+      "parentLocalId": "foundation-spec",
+      "publishable": true,
+      "sourcePath": "docs/wayfinder/issues/foundation-conformance.md",
+      "sourceSha256": "a9518d73741b7c6a8d30b5c6345c70bb8640f1f9aff859f59dc73763ca8665f9",
+      "title": "Production fixture and tool conformance",
+      "unresolvedReferences": []
+    },
+    {
+      "blockedByLocalIds": [],
+      "body": "## Question\n\nImplement the data-model clauses of [the foundation spec](https://github.com/cevr/effra/blob/779dc58368149452b0fd42b0debb291e3001c8ac/docs/specs/production-foundations.md): nominal records, closed payload variants, exhaustive matching, payload failures and inspectable declaration metadata on Go/JS.\n",
+      "desiredState": "closed",
+      "historicalAssignee": null,
+      "hostedAssignees": [],
+      "hostedIdentity": {
+        "issueId": null,
+        "number": null,
+        "status": "pending",
+        "url": null
+      },
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "localId": "foundation-data",
+      "operation": "create",
+      "originalLabels": [
+        "implementation:task"
+      ],
+      "parentLocalId": "foundation-spec",
+      "publishable": true,
+      "sourcePath": "docs/wayfinder/issues/foundation-data.md",
+      "sourceSha256": "ff354d502db26d22bd2dcb0d07bb24606206f0442b2eb51ea4b72c3b5dfcbf02",
+      "title": "Closed application data and exhaustive interpretation",
+      "unresolvedReferences": []
+    },
+    {
+      "blockedByLocalIds": [],
+      "body": "## Question\n\nSupport named next-line optional-lint suppression with non-empty reason, unknown/unused/malformed validation and byte spans. Mandatory compiler diagnostics cannot be suppressed. Preserve source text/comments.\n",
+      "desiredState": "closed",
+      "historicalAssignee": "reasoned_lint",
+      "hostedAssignees": [],
+      "hostedIdentity": {
+        "issueId": null,
+        "number": null,
+        "status": "pending",
+        "url": null
+      },
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "localId": "foundation-lint",
+      "operation": "create",
+      "originalLabels": [
+        "implementation:task"
+      ],
+      "parentLocalId": "foundation-spec",
+      "publishable": true,
+      "sourcePath": "docs/wayfinder/issues/foundation-lint.md",
+      "sourceSha256": "28bcf2f8c34a418114edaaeca11dd9aa22022580a5c976aa951eb8a46fdfa99d",
+      "title": "Reasoned semantic lint suppression",
+      "unresolvedReferences": []
+    },
+    {
+      "blockedByLocalIds": [
+        "foundation-data",
+        "foundation-providers"
+      ],
+      "body": "## Question\n\nTrack ownership provenance and reject proven inner-owned File/Fiber escapes, including data payloads and deferred captures, while allowing borrowed outer handles. Unknown summaries remain explicit; do not claim complete borrow checking.\n",
+      "desiredState": "closed",
+      "historicalAssignee": "provider_capture",
+      "hostedAssignees": [],
+      "hostedIdentity": {
+        "issueId": null,
+        "number": null,
+        "status": "pending",
+        "url": null
+      },
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "localId": "foundation-ownership",
+      "operation": "create",
+      "originalLabels": [
+        "implementation:task"
+      ],
+      "parentLocalId": "foundation-spec",
+      "publishable": true,
+      "sourcePath": "docs/wayfinder/issues/foundation-ownership.md",
+      "sourceSha256": "b7cb2c5a2f25d5e7e1c844fa93c26e6bd5e7e39c4c4cc858cec5738947e81e0d",
+      "title": "Reject proven closed-owner handle escape",
+      "unresolvedReferences": []
+    },
+    {
+      "blockedByLocalIds": [
+        "foundation-data"
+      ],
+      "body": "## Question\n\nImplement checked provider dependencies/configuration, lexical capture and truthful dependency graph relationships per [the foundation spec](https://github.com/cevr/effra/blob/779dc58368149452b0fd42b0debb291e3001c8ac/docs/specs/production-foundations.md). Caller runtime ownership remains current; provider captures do not retain a closed construction fiber.\n",
+      "desiredState": "closed",
+      "historicalAssignee": null,
+      "hostedAssignees": [],
+      "hostedIdentity": {
+        "issueId": null,
+        "number": null,
+        "status": "pending",
+        "url": null
+      },
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "localId": "foundation-providers",
+      "operation": "create",
+      "originalLabels": [
+        "implementation:task"
+      ],
+      "parentLocalId": "foundation-spec",
+      "publishable": true,
+      "sourcePath": "docs/wayfinder/issues/foundation-providers.md",
+      "sourceSha256": "8215668f1e81b8ab19f5ba438f90461e83463f15c6a71d27aa362f0abad25fd6",
+      "title": "Dependency-capturing provider composition",
+      "unresolvedReferences": []
+    },
+    {
+      "blockedByLocalIds": [],
+      "body": "## Question\n\nImplement the accepted production-foundation contracts and acceptance seams in [the spec](https://github.com/cevr/effra/blob/779dc58368149452b0fd42b0debb291e3001c8ac/docs/specs/production-foundations.md). This is an AFK execution graph explicitly authorized by the user, separate from HITL architectural decision tickets.\n",
+      "desiredState": "closed",
+      "historicalAssignee": "cevr",
+      "hostedAssignees": [],
+      "hostedIdentity": {
+        "issueId": null,
+        "number": null,
+        "status": "pending",
+        "url": null
+      },
+      "labels": [
+        "implementation:spec",
+        "wayfinder:task"
+      ],
+      "localId": "foundation-spec",
+      "operation": "create",
+      "originalLabels": [
+        "implementation:spec"
+      ],
+      "parentLocalId": "map",
+      "publishable": true,
+      "sourcePath": "docs/wayfinder/issues/foundation-spec.md",
+      "sourceSha256": "7a45099f8a8ab23aa3c50a1641655f4de97f30220fc38e70bac69d0a8e9f4123",
+      "title": "Production foundation implementation",
+      "unresolvedReferences": []
+    },
+    {
+      "blockedByLocalIds": [],
+      "body": "## Question\n\nImplement the testing clauses of [the foundation spec](https://github.com/cevr/effra/blob/779dc58368149452b0fd42b0debb291e3001c8ac/docs/specs/production-foundations.md): a portable one-shot signal and scheduler-backed test time shared by sleep/deadline operations; preserve real watchdog separation.\n",
+      "desiredState": "closed",
+      "historicalAssignee": "scheduler_finish",
+      "hostedAssignees": [],
+      "hostedIdentity": {
+        "issueId": null,
+        "number": null,
+        "status": "pending",
+        "url": null
+      },
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "localId": "foundation-testing",
+      "operation": "create",
+      "originalLabels": [
+        "implementation:task"
+      ],
+      "parentLocalId": "foundation-spec",
+      "publishable": true,
+      "sourcePath": "docs/wayfinder/issues/foundation-testing.md",
+      "sourceSha256": "17abc6578da69ae69185051b3a7b62f1810d6c0fe3053724883001fd56ab1662",
+      "title": "Causal synchronization and scheduler-backed tests",
+      "unresolvedReferences": []
+    },
+    {
+      "blockedByLocalIds": [
+        "foundation-spec"
+      ],
+      "body": "Prepare the output boundary independently of canonical application reachability. Native builds now publish complete immutable modules under `dist/go/apps/<application-id>/generations/`, while legacy shared `dist/go` files remain untouched. The runtime source split exposed a concrete upgrade failure: the additive writer left the former `stdlib.go` beside its replacement files, producing duplicate declarations. Fresh builds alone do not cover this transition.\n\nGive generated modules a full source-origin, target and build/test mode identity and an isolated, complete source snapshot. Publish only completed generations; validate any reused generated files against their ownership/content record. Preserve unknown or modified files and legacy generated directories. Do not add a filename-specific cleanup or delete unrecognized files to make the gate pass. A failed or interrupted generation must not damage a previous usable module or admit stale sources into the next build.\n\nKeep executable output flags and application semantics stable. Preserve import module graphs, warm unchanged builds and Go/JS conformance. Runtime source selection remains all-source until the parent task supplies checked roots; this task does not establish smaller binaries.\n\nRequire public old-to-new rebuild, same-basename origins, ordinary/test isolation, unchanged reuse, shrinking source sets, unknown/modified file refusal, interrupted publication and concurrent publication controls. Retain exact generated source sets and raw gate/review receipts. Integrate this boundary before the runtime source split; that split's clean-build gate alone cannot close its upgrade obligation.\n",
+      "desiredState": "closed",
+      "historicalAssignee": "generated_output",
+      "hostedAssignees": [],
+      "hostedIdentity": {
+        "issueId": null,
+        "number": null,
+        "status": "pending",
+        "url": null
+      },
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "localId": "generated-output-ownership",
+      "operation": "create",
+      "originalLabels": [
+        "implementation:task"
+      ],
+      "parentLocalId": "binary-reachability",
+      "publishable": true,
+      "sourcePath": "docs/wayfinder/issues/generated-output-ownership.md",
+      "sourceSha256": "301f3095301ff03bf7833a2b77ff0e49d0a69b64ec7a8ccef4f5c6e5f0d1c712",
+      "title": "Isolated owned native generated modules",
+      "unresolvedReferences": []
+    },
+    {
+      "blockedByLocalIds": [
+        "native-interfaces"
+      ],
+      "body": "Implement the finite reusable-data clauses of [language abstractions](https://github.com/cevr/effra/blob/779dc58368149452b0fd42b0debb291e3001c8ac/docs/specs/language-abstractions.md): ordinary first-order generic records/enums, bundled Option/Result, typed recipe values in admitted containers, and multi-subject/or-pattern matching. Keep public signatures explicit, canonical nominal identity and owner/capture provenance intact. Diagnose unsupported recursive layouts, ambiguous instantiation or exhausted analysis budgets.\n\nTwo unrelated consumers must share the generic declarations. Isolated tests cover wrong type applications, missing state/event pairs, inconsistent or-pattern bindings, unreachable arms, inner-owned handles hidden in generic fields, and safe borrowed controls. Go/JS and CLI/MCP must agree; shared-DAG and product-coverage scaling receipts precede closure. Deliver data and matching as separate compiling/gated commits.\n\nOwner clarification, 2026-10-06: no nil/null language values, nullable ordinary types or observable uninitialized fields. Bundled Option is ordinary closed data; `Some` requires an admitted value. Add source rejection and exhaustive presence controls from [absence and host boundaries](https://github.com/cevr/effra/blob/779dc58368149452b0fd42b0debb291e3001c8ac/docs/specs/absence-and-host-boundaries.md). Automatic Go host-type adaptation depends on this reusable seam instead of introducing an opaque nullable primitive.\n",
+      "desiredState": "open",
+      "historicalAssignee": null,
+      "hostedAssignees": [],
+      "hostedIdentity": {
+        "issueId": null,
+        "number": null,
+        "status": "pending",
+        "url": null
+      },
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "localId": "generic-data",
+      "operation": "create",
+      "originalLabels": [
+        "implementation:task"
+      ],
+      "parentLocalId": "native-server-spec",
+      "publishable": true,
+      "sourcePath": "docs/wayfinder/issues/generic-data.md",
+      "sourceSha256": "320ca5b58caf2ae5341c4b61c4bf9200cc09f85ecdb2e551af0909ca8a1896aa",
+      "title": "Reusable generic data and product matching",
+      "unresolvedReferences": []
+    },
+    {
+      "blockedByLocalIds": [
+        "host-resources"
+      ],
+      "body": "Unit4 of the [Go protocol contract](https://github.com/cevr/effra/blob/779dc58368149452b0fd42b0debb291e3001c8ac/docs/specs/go-protocol-interop.md): exact pure native callbacks and explicit owned effectful bridges, retention/capture/reentrancy/failure rules and handler publication policy. Generic stdlib/real-SDK fixtures preserve native methods without signature redeclaration and diagnose lifetime escape. Record unavailable dependency gaps honestly. Full gate, relevant race tests and independent review required.\n",
+      "desiredState": "open",
+      "historicalAssignee": null,
+      "hostedAssignees": [],
+      "hostedIdentity": {
+        "issueId": null,
+        "number": null,
+        "status": "pending",
+        "url": null
+      },
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "localId": "host-callbacks",
+      "operation": "create",
+      "originalLabels": [
+        "implementation:task"
+      ],
+      "parentLocalId": "host-interop",
+      "publishable": true,
+      "sourcePath": "docs/wayfinder/issues/host-callbacks.md",
+      "sourceSha256": "23de48f6db769d9cb45abe9cf1ff83cfc271197dd94313442c909b625f67f511",
+      "title": "Go callbacks and scoped inverse interface bridges",
+      "unresolvedReferences": []
+    },
+    {
+      "blockedByLocalIds": [
+        "native-interfaces"
+      ],
+      "body": "Implement the owner-required [Go protocol contract](https://github.com/cevr/effra/blob/779dc58368149452b0fd42b0debb291e3001c8ac/docs/specs/go-protocol-interop.md) in four gated units. Native declaration/method reuse preserves Go interface assignment, concrete values, optional methods and complete returns. Resource ownership, retention, cancellation and callback execution remain explicit independent contracts. Current primitive imports are the regression baseline, not completion evidence. Preserve Go-only build independence and unused-module exclusion. Source research is complete; public executable acceptance, native lifecycle race checks and independent review precede closure.\n",
+      "desiredState": "open",
+      "historicalAssignee": null,
+      "hostedAssignees": [],
+      "hostedIdentity": {
+        "issueId": null,
+        "number": null,
+        "status": "pending",
+        "url": null
+      },
+      "labels": [
+        "implementation:spec",
+        "wayfinder:task"
+      ],
+      "localId": "host-interop",
+      "operation": "create",
+      "originalLabels": [
+        "implementation:spec"
+      ],
+      "parentLocalId": "map",
+      "publishable": true,
+      "sourcePath": "docs/wayfinder/issues/host-interop.md",
+      "sourceSha256": "8b9949074ca2bdba38868289371c87954480fd039c2341cdeed1d64f00fe9c7e",
+      "title": "Automatic Go host values and standard protocols",
+      "unresolvedReferences": []
+    },
+    {
+      "blockedByLocalIds": [
+        "host-types"
+      ],
+      "body": "Unit2 of the [Go protocol contract](https://github.com/cevr/effra/blob/779dc58368149452b0fd42b0debb291e3001c8ac/docs/specs/go-protocol-interop.md): use Go's method/assignment authority, preserve native dynamic identity and optional I/O/filesystem methods, retain complete results. Public cases cover copy dispatch, data plus EOF, short writes, pointer/value method sets and incompatible members. No mandatory narrow proxy. Full gate and independent review required.\n",
+      "desiredState": "open",
+      "historicalAssignee": null,
+      "hostedAssignees": [],
+      "hostedIdentity": {
+        "issueId": null,
+        "number": null,
+        "status": "pending",
+        "url": null
+      },
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "localId": "host-protocols",
+      "operation": "create",
+      "originalLabels": [
+        "implementation:task"
+      ],
+      "parentLocalId": "host-interop",
+      "publishable": true,
+      "sourcePath": "docs/wayfinder/issues/host-protocols.md",
+      "sourceSha256": "fd545086f6f5f4c604c2f92dae361b78a5143f9732f120df72f2c270fcea8f29",
+      "title": "Native Go receiver methods and interface assignment",
+      "unresolvedReferences": []
+    },
+    {
+      "blockedByLocalIds": [
+        "host-protocols",
+        "stdlib-owned-core"
+      ],
+      "body": "Unit3 of the [Go protocol contract](https://github.com/cevr/effra/blob/779dc58368149452b0fd42b0debb291e3001c8ac/docs/specs/go-protocol-interop.md): managed/native File borrow/adopt seam, one release authority across admitted aliases, retained/deferred escape constraints, explicit context/deadline/close behavior and scoped descriptors. Local files and net.Pipe establish causal cancellation/cleanup controls; borrowed streams remain borrowed. Full gate, native race tests and independent review required.\n",
+      "desiredState": "open",
+      "historicalAssignee": null,
+      "hostedAssignees": [],
+      "hostedIdentity": {
+        "issueId": null,
+        "number": null,
+        "status": "pending",
+        "url": null
+      },
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "localId": "host-resources",
+      "operation": "create",
+      "originalLabels": [
+        "implementation:task"
+      ],
+      "parentLocalId": "host-interop",
+      "publishable": true,
+      "sourcePath": "docs/wayfinder/issues/host-resources.md",
+      "sourceSha256": "e4b5de02f653fa2c9f93796523f25e74fb66e4c80c42c71a15244ae9406e6d00",
+      "title": "Owned Go resource borrowing and cancellation contracts",
+      "unresolvedReferences": []
+    },
+    {
+      "blockedByLocalIds": [
+        "native-interfaces",
+        "generic-data"
+      ],
+      "body": "Unit 1 of the [Go protocol contract](https://github.com/cevr/effra/blob/779dc58368149452b0fd42b0debb291e3001c8ac/docs/specs/go-protocol-interop.md): reachable imported type/declaration identity, native scalars and explicit absence adaptation, complete results, lazy Foreign calls and shared inspection. The [absence contract](https://github.com/cevr/effra/blob/779dc58368149452b0fd42b0debb291e3001c8ac/docs/specs/absence-and-host-boundaries.md) prohibits nil/null language values; nullable host values use admitted closed alternatives. Prove typed-nil/error identity and partial returns through public source without `err != nil`; unsupported generics and widths diagnose. Generic data is a real dependency for reusable Option, not a host-only unchecked nullable type. Full gate and independent review required.\n",
+      "desiredState": "open",
+      "historicalAssignee": null,
+      "hostedAssignees": [],
+      "hostedIdentity": {
+        "issueId": null,
+        "number": null,
+        "status": "pending",
+        "url": null
+      },
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "localId": "host-types",
+      "operation": "create",
+      "originalLabels": [
+        "implementation:task"
+      ],
+      "parentLocalId": "host-interop",
+      "publishable": true,
+      "sourcePath": "docs/wayfinder/issues/host-types.md",
+      "sourceSha256": "aeab7bb84c8312defeb4412880f47908aaec90a03e91b5aaba9877ef3094c40b",
+      "title": "Canonical Go host types and complete return tuples",
+      "unresolvedReferences": []
+    },
+    {
+      "blockedByLocalIds": [],
+      "body": "Implement the owner-selected [layer contract](https://github.com/cevr/effra/blob/779dc58368149452b0fd42b0debb291e3001c8ac/docs/specs/layers.md). Service operations, implementation construction and layer assembly have distinct inspectable contracts. Infer exposed provides, startup raises and unsatisfied uses; merge by identity, replace deliberately before acquisition, provide once at an owner.\n\nFive gated children deliver static plans, managed acquisition, fallible/startup construction, plan instances/inherited inputs and tooling/adoption. Runtime sharing includes concurrent waiters; startup rollback and dependent-first cleanup complete before publication. Public examples remain generic. Two unrelated executable callers must show clearer declarative source with the same explicit contracts. Fresh source research is input, not completion. Close only after every child, full gates and independent review; no benchmark or push during these units.\n",
+      "desiredState": "open",
+      "historicalAssignee": null,
+      "hostedAssignees": [],
+      "hostedIdentity": {
+        "issueId": null,
+        "number": null,
+        "status": "pending",
+        "url": null
+      },
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "localId": "language-layers",
+      "operation": "create",
+      "originalLabels": [
+        "implementation:task"
+      ],
+      "parentLocalId": "map",
+      "publishable": true,
+      "sourcePath": "docs/wayfinder/issues/language-layers.md",
+      "sourceSha256": "fafbb44cc039b6cecd67f41d19350ce29b68dfc86f6fdf3dd6928bae39c84207",
+      "title": "First-class declarative layers and owned acquisition",
+      "unresolvedReferences": []
+    },
+    {
+      "blockedByLocalIds": [
+        "semantic-diagnostics",
+        "semantic-types",
+        "lsp-diagnostics"
+      ],
+      "body": "Implement `ef lsp` from the [shared tooling contract](https://github.com/cevr/effra/blob/779dc58368149452b0fd42b0debb291e3001c8ac/docs/specs/semantic-tooling.md): truthful capabilities, versioned full-document synchronization, diagnostics, hover, definition and clean protocol lifecycle. Test real framed transport, unsaved-buffer identity, Unicode positions, stale analysis and bounded admission. No second checker or unimplemented workspace/edit capabilities. Full gate and independent review required.\n",
+      "desiredState": "open",
+      "historicalAssignee": null,
+      "hostedAssignees": [],
+      "hostedIdentity": {
+        "issueId": null,
+        "number": null,
+        "status": "pending",
+        "url": null
+      },
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "localId": "language-server",
+      "operation": "create",
+      "originalLabels": [
+        "implementation:task"
+      ],
+      "parentLocalId": "map",
+      "publishable": true,
+      "sourcePath": "docs/wayfinder/issues/language-server.md",
+      "sourceSha256": "ae4e3dd35e4504846c83173ded4257e0f9d154b9dfcbb88a0d6c3364438c1344",
+      "title": "Shared-model stdio language server",
+      "unresolvedReferences": []
+    },
+    {
+      "blockedByLocalIds": [
+        "layer-plans",
+        "layer-runtime",
+        "native-interfaces",
+        "stdlib-owned-core"
+      ],
+      "body": "Unit3 of [layers](https://github.com/cevr/effra/blob/779dc58368149452b0fd42b0debb291e3001c8ac/docs/specs/layers.md): ordinary checked provider-returning effect factories and startup-only recipe selections, consuming owned core's public acquire/finalization slice. Preserve initialized captures, explicit construction versus operation rows, replacement topology/failure recomputation and selected hidden resource effects. All selected recipes finish before publication; migration ordering belongs inside the provider factory. Forked background work belongs to the node owner; its initial failure policy is observation at owner closure, explicitly visible rather than implicit supervision. Exercise construction failure plus cleanup defects, cancellation/rollback and ownership escape through returned providers. Extend common canonical interfaces/private summaries instead of public JSON proof or per-provider opcodes. Both-target controls, full gate and review precede closure.\n",
+      "desiredState": "open",
+      "historicalAssignee": null,
+      "hostedAssignees": [],
+      "hostedIdentity": {
+        "issueId": null,
+        "number": null,
+        "status": "pending",
+        "url": null
+      },
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "localId": "layer-construction",
+      "operation": "create",
+      "originalLabels": [
+        "implementation:task"
+      ],
+      "parentLocalId": "language-layers",
+      "publishable": true,
+      "sourcePath": "docs/wayfinder/issues/layer-construction.md",
+      "sourceSha256": "7fbb0383304b0b445e87fc235201815611836332c62d867e0946b0b55fc73ae9",
+      "title": "Fallible provider factories and retained startup effects",
+      "unresolvedReferences": []
+    },
+    {
+      "blockedByLocalIds": [
+        "layer-construction"
+      ],
+      "body": "Unit4 of [layers](https://github.com/cevr/effra/blob/779dc58368149452b0fd42b0debb291e3001c8ac/docs/specs/layers.md): typed configuration captures, application-site plan identities, shared repeated plan values, explicit separate provision/build boundaries for fresh acquisition, runtime compatible-input validation and borrowed application/request services. Distinct plan applications do not bypass flat-graph duplicate-service checks. Prove requests do not rebuild or close application providers and do close request resources. No implicit global memoization, structural configuration equality or TTL policy. Two unrelated executable domain programs and fixture replacement, full gate and review precede closure. Dynamic plugin contracts remain separately finite following work.\n",
+      "desiredState": "open",
+      "historicalAssignee": null,
+      "hostedAssignees": [],
+      "hostedIdentity": {
+        "issueId": null,
+        "number": null,
+        "status": "pending",
+        "url": null
+      },
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "localId": "layer-instances",
+      "operation": "create",
+      "originalLabels": [
+        "implementation:task"
+      ],
+      "parentLocalId": "language-layers",
+      "publishable": true,
+      "sourcePath": "docs/wayfinder/issues/layer-instances.md",
+      "sourceSha256": "70643f1fb6b4cd8035529b1e3dc5da6f0d1ea4d9b8e303d3e0ad626d923d5f1e",
+      "title": "Parameterized layer plans and inherited application services",
+      "unresolvedReferences": []
+    },
+    {
+      "blockedByLocalIds": [
+        "foundation-providers"
+      ],
+      "body": "Unit1 of [layers](https://github.com/cevr/effra/blob/779dc58368149452b0fd42b0debb291e3001c8ac/docs/specs/layers.md): declarations, formatter, merge/replace, inferred and checked contracts, binding-identity diamonds, source-grounded missing/duplicate/cycle diagnostics and canonical graph inspection. Pure providers execute Go/JS; unimplemented fallible/startup forms diagnose. Unannotated outputs are the union of exposed paths, not leaves; hiding output retains selected nodes. Replacement preserves visibility, supports deliberate outer replacement and diagnoses conflicting sibling replacements absent explicit resolution. Exported summaries include the complete selected graph. Construction edges remain distinct from operation edges. Use Unit2's agreed seam; remove interim pure lowering when it lands. Bounded graph algorithms, actual CLI/MCP continuity and full gate precede review.\n",
+      "desiredState": "open",
+      "historicalAssignee": null,
+      "hostedAssignees": [],
+      "hostedIdentity": {
+        "issueId": null,
+        "number": null,
+        "status": "pending",
+        "url": null
+      },
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "localId": "layer-plans",
+      "operation": "create",
+      "originalLabels": [
+        "implementation:task"
+      ],
+      "parentLocalId": "language-layers",
+      "publishable": true,
+      "sourcePath": "docs/wayfinder/issues/layer-plans.md",
+      "sourceSha256": "b4d7f025083709233d27ce96e410994c5a94e89f03ab98481aa64447c4b0eaf4",
+      "title": "Checked static layer plans and construction graphs",
+      "unresolvedReferences": []
+    },
+    {
+      "blockedByLocalIds": [
+        "foundation-testing"
+      ],
+      "body": "Unit2 of [layers](https://github.com/cevr/effra/blob/779dc58368149452b0fd42b0debb291e3001c8ac/docs/specs/layers.md) owns the agreed runtime plan/build seam: node identity, dependency identities, binding/startup kind and typed constructor adapters; visibility stays compiler-owned. Pending waiter sharing, build-owned producers, runtime input-identity validation, node scopes, late-success release, full rollback and dependent-first shutdown. Constructor completion does not close the node owner; provision closes the provided program and graph before returning and preserves full Cause. Runtime preparation may proceed beside compiler plans through this agreed seam; integration requires both. Port selected pinned Layer behavior and causal Go/JS tests, marking build-owned versus first-requester cancellation as different. Static controls cover build cancellation with pending constructor waiters; independent waiter cancellation remains a runtime-seam control until a language caller exists. Concurrent producer failures retain unique causes with deterministic primary selection. Failed builds retain one outcome and retry only through a new build; borrowed resources are not closed. Full gates and review precede closure.\n",
+      "desiredState": "open",
+      "historicalAssignee": null,
+      "hostedAssignees": [],
+      "hostedIdentity": {
+        "issueId": null,
+        "number": null,
+        "status": "pending",
+        "url": null
+      },
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "localId": "layer-runtime",
+      "operation": "create",
+      "originalLabels": [
+        "implementation:task"
+      ],
+      "parentLocalId": "language-layers",
+      "publishable": true,
+      "sourcePath": "docs/wayfinder/issues/layer-runtime.md",
+      "sourceSha256": "211581ca293b362d573c43eb4ed65be66039792c44ecc74bbed55f3f12e13740",
+      "title": "Scope-owned concurrent layer acquisition and rollback",
+      "unresolvedReferences": []
+    },
+    {
+      "blockedByLocalIds": [
+        "layer-instances"
+      ],
+      "body": "Unit5 of [layers](https://github.com/cevr/effra/blob/779dc58368149452b0fd42b0debb291e3001c8ac/docs/specs/layers.md): source/revision-grounded CLI/MCP/LSP facts, inferred/declared contracts, public/hidden/startup nodes, sharing/application/replacement provenance, incoming dependents, construction paths, planned/proved ownership and child-failure observation policy. Actual invalid edit/request followed by valid query/ping must keep tooling alive. Runnable before/after callers, formatter round trips, all finite runtime negatives, selected hidden effects and unused declaration/module controls precede full gate and review. Size/build/server measurements remain in the final measurement phase.\n",
+      "desiredState": "open",
+      "historicalAssignee": null,
+      "hostedAssignees": [],
+      "hostedIdentity": {
+        "issueId": null,
+        "number": null,
+        "status": "pending",
+        "url": null
+      },
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "localId": "layer-tooling",
+      "operation": "create",
+      "originalLabels": [
+        "implementation:task"
+      ],
+      "parentLocalId": "language-layers",
+      "publishable": true,
+      "sourcePath": "docs/wayfinder/issues/layer-tooling.md",
+      "sourceSha256": "4b65e9270ef66cc1b5b3fedde52892590b034938e1479d75d734ca0db2d57d9c",
+      "title": "Layer graph tooling and declarative adoption examples",
+      "unresolvedReferences": []
+    },
+    {
+      "blockedByLocalIds": [
+        "semantic-diagnostics"
+      ],
+      "body": "Implement the independently useful diagnostics subset of the [tooling contract](https://github.com/cevr/effra/blob/779dc58368149452b0fd42b0debb291e3001c8ac/docs/specs/semantic-tooling.md): `ef lsp`, bounded stdio framing, initialization/shutdown, full-document open/change/close, UTF-16 versioned diagnostic publication and exact buffer identity through the existing shared report. Advertise only this supported subset. Full type expansion, hover, definition, completion and formatting remain separate; do not invent a second analyzer or touch canonical types to unblock this lane.\n\nGate actual framed processes, split/coalesced frames, unsaved source differing from disk, stale versions, close/reopen, URI admission, invalid/oversized messages, error reporting and shutdown. Compare shared diagnostics against CLI/MCP on identical text. Preserve imports' base directory and source origin. Bound document counts, aggregate bytes, input/output and analysis lifecycle; never silently publish stale or incomplete analysis as clean. Full gate and independent review precede integration.\n",
+      "desiredState": "closed",
+      "historicalAssignee": "lsp_diagnostics",
+      "hostedAssignees": [],
+      "hostedIdentity": {
+        "issueId": null,
+        "number": null,
+        "status": "pending",
+        "url": null
+      },
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "localId": "lsp-diagnostics",
+      "operation": "create",
+      "originalLabels": [
+        "implementation:task"
+      ],
+      "parentLocalId": "language-server",
+      "publishable": true,
+      "sourcePath": "docs/wayfinder/issues/lsp-diagnostics.md",
+      "sourceSha256": "9ff0a0387a0a2d2d8b077cbcf80bab06e088ba8042dad1cf747d004b9d0c60c6",
+      "title": "Versioned LSP documents and shared diagnostics",
+      "unresolvedReferences": []
+    },
+    {
+      "blockedByLocalIds": [
+        "machine-runtime",
+        "native-http",
+        "native-codecs"
+      ],
+      "body": "Prove shared CLI/MCP plan/row/owner graph inspection, two generic machine examples, request-owned HTTP cancellation and non-server use. Map licensed pinned prior-art behaviors to executable Go/JS receipts with explicit differences and unsupported capabilities. Measure changed compiler stages and preserve raw failures/losses. Capability text stays provisional until the [spec](https://github.com/cevr/effra/blob/779dc58368149452b0fd42b0debb291e3001c8ac/docs/specs/state-machines.md) gates pass.\n",
+      "desiredState": "open",
+      "historicalAssignee": null,
+      "hostedAssignees": [],
+      "hostedIdentity": {
+        "issueId": null,
+        "number": null,
+        "status": "pending",
+        "url": null
+      },
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "localId": "machine-conformance",
+      "operation": "create",
+      "originalLabels": [
+        "implementation:task"
+      ],
+      "parentLocalId": "state-machines",
+      "publishable": true,
+      "sourcePath": "docs/wayfinder/issues/machine-conformance.md",
+      "sourceSha256": "f409d5d5c0fb7a2186fc84151664f5c22ca200741966ddad644296adaba06ad6",
+      "title": "Machine inspection and boundary conformance",
+      "unresolvedReferences": []
+    },
+    {
+      "blockedByLocalIds": [
+        "native-interfaces",
+        "generic-data",
+        "effect-recovery",
+        "actor-protocol"
+      ],
+      "body": "Implement the declaration-only machine binding over ordinary step/entry/completion functions, bounded product-match coverage, explicit Step outcomes and source-bound possible graphs. Go always re-enters; Stay retains an entry and requires the same tag. Two unrelated programs and every negative acceptance in the [spec](https://github.com/cevr/effra/blob/779dc58368149452b0fd42b0debb291e3001c8ac/docs/specs/state-machines.md) must pass. Unsupported advanced constructs diagnose; no whole-program reachability inference or opaque callbacks.\n\nOwner clarification: step/completion functions may be pure or effectful. Preserve their declared failures/services through ordinary helper calls, charge requirements at spawn and expose terminal failures to waiting observations. Graph construction never executes a decision or claims current enabledness.\n",
+      "desiredState": "open",
+      "historicalAssignee": null,
+      "hostedAssignees": [],
+      "hostedIdentity": {
+        "issueId": null,
+        "number": null,
+        "status": "pending",
+        "url": null
+      },
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "localId": "machine-plan",
+      "operation": "create",
+      "originalLabels": [
+        "implementation:task"
+      ],
+      "parentLocalId": "state-machines",
+      "publishable": true,
+      "sourcePath": "docs/wayfinder/issues/machine-plan.md",
+      "sourceSha256": "d017da2e9205b17a4074560cdede3666590a308e3812889856183fd6c34ce3a5",
+      "title": "Canonical machine plans and transition checks",
+      "unresolvedReferences": []
+    },
+    {
+      "blockedByLocalIds": [
+        "machine-plan",
+        "actor-runtime",
+        "foundation-testing",
+        "foundation-ownership"
+      ],
+      "body": "Adapt checked machine plans to the [ordinary actor runtime](local-wayfinder://actor-runtime), retaining machine-only entries/transitions/completion capacity rather than defining every actor as a machine. Bound admission/control delivery, serialize events, reject self-call deadlocks, fence stale entry completions and await cleanup before stable-state/terminal publication. Shared target tests cover the [spec](https://github.com/cevr/effra/blob/779dc58368149452b0fd42b0debb291e3001c8ac/docs/specs/state-machines.md), including exact composite causes, stop waiter interruption and logical time. Full gate/race review required.\n\nEffectful step/completion evaluation runs once in an actor-owned temporary scope. Serialize across suspension; commit only after successful evaluation and cleanup. Stop cancels/waits and prevents a late commit; a cancelled call waiter does not retract admitted work. Test typed failure, explicit recovery, cleanup defects, external writes without implied rollback and no effects during inspection.\n",
+      "desiredState": "open",
+      "historicalAssignee": null,
+      "hostedAssignees": [],
+      "hostedIdentity": {
+        "issueId": null,
+        "number": null,
+        "status": "pending",
+        "url": null
+      },
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "localId": "machine-runtime",
+      "operation": "create",
+      "originalLabels": [
+        "implementation:task"
+      ],
+      "parentLocalId": "state-machines",
+      "publishable": true,
+      "sourcePath": "docs/wayfinder/issues/machine-runtime.md",
+      "sourceSha256": "7c4c9ae6210e9b1a3c75610daae1fe911e035a965358f71fdeabd2c4b6142726",
+      "title": "Machine behavior on the shared owned actor runtime",
+      "unresolvedReferences": [
+        {
+          "kind": "issue",
+          "localId": "actor-runtime",
+          "source": "actor-runtime.md"
+        }
+      ]
+    },
+    {
+      "blockedByLocalIds": [],
+      "body": "## Destination\n\nAdvance Effra into a credible Go-backed server language by implementing production-inspired foundation contracts and runnable acceptance fixtures, preserving explicit types, owned lifetimes, fast compilation and shared CLI/MCP inspection. Work proceeds through complete staged implementation specs while unresolved architectural decisions remain visible.\n\n## Notes\n\n- User explicitly invoked Wayfinder and implement-spec on 2026-10-05 to implement missing production-inspired capabilities. Decision tickets remain distinct from implementation tasks; the [production foundation spec](https://github.com/cevr/effra/blob/779dc58368149452b0fd42b0debb291e3001c8ac/docs/specs/production-foundations.md) has a separate implementation graph under this map.\n- User explicitly requested repository creation and prototype execution. Execution is carried into this map, overriding Wayfinder's planning-only default; charting may create the first artifact but resolves no HITL ticket.\n- Read wayfinder, grilling, domain-modeling, and prototype skills as relevant. Compiler prototypes are runnable source artifacts, as explicitly requested, rather than UI/HTML demos.\n- Carry forward the conversation: `.ef`, `ef`, managed server scope, Go compiler, native Go executables as the default build, optional JS/Effect target, explicit exported contracts, agent introspection, fast builds.\n- Source remains authoritative; one semantic model serves checking, CLI, and MCP. Performance budgets are aspirations until measured.\n- No new external research is needed to chart the initial frontier: the design sketch contains the inspected reference sources. Add research tickets if a subsequent decision needs new evidence.\n\n## Autonomous implementation goal\n\nOn 2026-10-06 the owner explicitly set the goal to fully implement the authorized Wayfinder specifications and extend them as evidence reveals ergonomic improvements, stronger guarantees and performance opportunities. Continue across review and implementation units without waiting for routine human confirmation. Read the standing principles before any genuine question.\n\nUse upstream implementation/test evidence, real usage, independent counsel and measured results to add concrete acceptance clauses and task dependencies. Prioritize changes that make the standard library reusable, preserve explicit inspectable contracts and improve measured costs. Record new opportunities with a finite supported scope and executable exit criteria; do not convert an aspiration into an implemented guarantee. Existing HITL decision tickets remain separate and require actual owner feedback before closure. No push is authorized.\n\nOwner update, 2026-10-06: defer benchmark development and measurement until the final phase, and increase independent implementation parallelism. Keep canonical type work, generated output ownership, upstream conformance import/mapping and [LSP diagnostics/document lifecycle](local-wayfinder://lsp-diagnostics) in isolated lanes. Their shared contracts determine integration order; parallel work does not bypass review or dependent feature gates.\n\nOwner update, 2026-10-06: architecture loops must seek useful primitives making Effects explicit, declarative and delightful. Record production ceremony, compare regular alternatives and prove improvements with two unrelated runnable callers, visible contracts and negative controls. First-class layers are the next adopted case; source-only research informs acceptance without certifying runtime behavior.\n\n## Decisions so far\n\n- [Which production patterns constrain the next foundation contracts?](local-wayfinder://research-foundations): timer scheduling, dependency capture and nested ownership set the foundation acceptance seams.\n- [Bundled standard library capability contracts](local-wayfinder://stdlib-parity): resolved the finite inventory/specification question through pinned source/tests, counsel and generic adoption patterns; implementation remains open in five batches.\n\n## Additional implementation\n\n- [First-class declarative layers](local-wayfinder://language-layers): owner-directed `service`/`impl`/`layer` composition, inferred provides/raises/uses, checked merges and replacement, identity sharing and owned acquisition. Five gated children cover [static plans](local-wayfinder://layer-plans), [managed acquisition](local-wayfinder://layer-runtime), [fallible/startup construction](local-wayfinder://layer-construction), [plan instances and inherited inputs](local-wayfinder://layer-instances), and [tooling/adoption](local-wayfinder://layer-tooling). Refreshed production source audit adds replacement topology, borrowed services and retained hidden startup nodes; none is claimed implemented yet.\n\n- [Automatic Go host values and standard protocols](local-wayfinder://host-interop): owner-required native declaration reuse, complete results, direct method/interface compatibility and explicit managed borrowing/callback boundaries. Four finite units and source-grounded acceptance are specified; primitive-only imports do not establish these guarantees.\n\n- [Bound shared syntax traversal](local-wayfinder://syntax-traversal): resolved at45b43d2 with canonical child visits across formatter, lint, diagnostics, graph, type queries and test admission. Permanent deep CLI/MCP queries retain their facts and service a queued ping; integration gates pass.\n\n- [Canonical formatter](local-wayfinder://formatter): resolved through19a450b with one comment-preserving printer, bounded `ef fmt`/read-only MCP adapters and twelve authored examples checked by the gate. Independent review, exact-output replay and integration gates pass. [Editor formatting](local-wayfinder://editor-formatting) remains separately pending the language server.\n\n- [Versioned custom lint rules and shared rule packs](local-wayfinder://custom-lint): user-authored policies consume canonical facts and report through CLI/MCP/LSP, with options, source-fixture tests and optional bounded execution independent of ordinary compilation.\n\n- [Shared editor-grade diagnostics](local-wayfinder://semantic-diagnostics), [complete canonical types](local-wayfinder://semantic-types), and a [stdio language server](local-wayfinder://language-server): owner-requested warnings/errors and full semantic inspection across CLI, MCP and editor, with one checked snapshot model.\n\n  The independently useful [versioned LSP diagnostics/document child](local-wayfinder://lsp-diagnostics) is integrated and reviewed at `6cbbed0` with real framed-process and full integration gates. Full type/navigation/formatting capabilities remain pending the parent contract.\n\n- [Matched server performance against TypeScript and optimized Go](local-wayfinder://server-benchmarks): owner-requested server equivalence, throughput/latency, resource, startup/shutdown and separate build receipts. Performance superiority remains a measured question.\n\n- [Bundled standard library capability and language contracts](local-wayfinder://stdlib-parity): owner-directed Effect-grade library distribution, with compiler-enforced semantics, ordinary inspectable library contracts and staged behavioral parity.\n- Library implementation: [owned core](local-wayfinder://stdlib-owned-core), [services](local-wayfinder://stdlib-services), [bounded flow](local-wayfinder://stdlib-flow), [shared producers/platform clients](local-wayfinder://stdlib-shared-platform), and [telemetry/batching](local-wayfinder://stdlib-telemetry-batching), with finite [contracts and causal gates](https://github.com/cevr/effra/blob/779dc58368149452b0fd42b0debb291e3001c8ac/docs/specs/standard-library-capabilities.md). Existing native server work retains its own graph and priority.\n\n- [Native codecs and typed server contracts](local-wayfinder://native-server-spec): reusable bundled interfaces, typed function values, checked codecs, managed endpoints and compatible unary RPC precede actual framework measurements.\n\n- [Bundled interfaces and typed function values](local-wayfinder://native-interfaces): canonical Unit 1 and callable/row/ownership Unit 2 are reviewed and integrated; explicit bundled contracts and shared template applications remain Unit 3. Closed ordinary callbacks and returned-callback factories have runnable portable examples; this parent stays open.\n\n- [Pinned upstream tests and executable conformance mapping](local-wayfinder://upstream-conformance): integrated and reviewed at62baa74 with licensed immutable corpus, ten qualified behavior mappings and actual selected Go/JS acceptance. Full integration gates pass; copied tests do not count as native passes. Later library/server tasks extend the same mapping.\n\n- [Ordinary owned actors](local-wayfinder://ordinary-actors): owner-refined runtime/stdlib capability through service/impl/effect protocols, typed replies, portable ownership and explicit admission/concurrency. Handler and receive-loop usage does not require a machine or a new DSL. [Protocol](local-wayfinder://actor-protocol), [runtime](local-wayfinder://actor-runtime), [receive](local-wayfinder://actor-receive) and [conformance](local-wayfinder://actor-conformance) remain open; supervision/addressing/persistence are separate capabilities.\n- [Checked machines and machine-backed actors](https://github.com/cevr/effra/issues/2): owner-requested state-machine primitive over ordinary ADTs, explicit pure or effectful steps, owned invocation and shared graph inspection, adapted to the ordinary actor core. Flat states first; advanced statecharts/durability remain unsupported until specified.\n\n- [Reusable generic data and product matching](local-wayfinder://generic-data), followed by [payload-aware recovery](local-wayfinder://effect-recovery): ordinary Option/Result, finite generic data, exhaustive state/event decisions and typed outcome conversion shared by codecs and machines.\n\n- [Reachable runtime modules and small executable receipts](local-wayfinder://binary-reachability): small binaries with unused standard-library facilities excluded, including through fluent APIs; module/import/symbol and raw size evidence accompany implementation. [Runtime source modules](local-wayfinder://runtime-modules) completed and integrated at637313b after the owned-output prerequisite; checked application reachability and size proof remain open.\n\n- [Direct native execution and matched build cost](local-wayfinder://native-execution-lowering): the retained long-body compiler profile motivates a general lowering repair after canonical function contracts, preserving laziness and managed execution while measuring backend cost separately.\n\n- [Isolated owned native generated modules](local-wayfinder://generated-output-ownership): completed and integrated at2e23a894 with full gates and independent review. Complete immutable modules preserve legacy/unknown output and validate reuse; this closes the runtime split's output prerequisite, while application reachability remains open.\n\n## Foundation implementation receipts\n\n- [Causal synchronization and scheduler-backed tests](local-wayfinder://foundation-testing): reviewed native/JS managed scheduling, partial cleanup, continuation ownership and both join orders, plus consistent invalid latch boundaries. Integrated full gates, race checks and portable public cases pass; foreign operations remain outside virtual quiescence guarantees.\n\n- [Reasoned semantic lint suppression](local-wayfinder://foundation-lint): named next-line advice suppression requires a reason; malformed, unknown and unused directives diagnose without disabling compiler checks.\n- [Closed application data and exhaustive interpretation](local-wayfinder://foundation-data): records, payload enums, structured failures and exhaustive matching execute on Go/JS and share inspectable canonical declarations; independent review repairs are integrated.\n\n- [Dependency-capturing provider composition](local-wayfinder://foundation-providers): checked configuration and lexical dependency capture retain the invocation owner; recipes, materialized values and constructor origins are inspectable in the shared graph.\n\n## Not yet specified\n\n- The server slice's HTTP/database boundary and startup/shutdown wiring once lifecycle and backend semantics have concrete evidence.\n- The shape of general higher-order row inference once the small compiler reveals its pressure points.\n- Runtime/source correlation beyond current bounded scope snapshots.\n- TypeScript host values/declaration consumption, broader foreign generic support and wire migration policy beyond the finite Go protocol and codec contracts.\n- General transactional-program admission, durable replay/ACK accounting and database transactions/outbox delivery beyond the finite bounded-flow and managed-platform contracts.\n- Incremental package checking, reusable host-import sessions and general verified edit plans after the larger source model is established. Canonical formatting now has the finite implementation contract above.\n\n## Out of scope\n\nKernels, hard real-time guarantees, freestanding/no-GC execution and arbitrary unchecked FFI remain outside the server-language destination. No claim of complete ownership checking, universal host compatibility or production completeness follows from a staged foundation receipt.\n",
+      "desiredState": "open",
+      "historicalAssignee": null,
+      "hostedAssignees": [],
+      "hostedIdentity": {
+        "issueId": 5764998176,
+        "number": 1,
+        "status": "verified",
+        "url": "https://github.com/cevr/effra/issues/1"
+      },
+      "labels": [
+        "wayfinder:map"
+      ],
+      "localId": "map",
+      "operation": "preserve-existing",
+      "originalLabels": [
+        "wayfinder:map"
+      ],
+      "parentLocalId": null,
+      "publishable": false,
+      "sourcePath": "docs/wayfinder/issues/map.md",
+      "sourceSha256": "b2be401e18474f16534603dbf4d6268bbb964b05a88d6143d96fbdc144203507",
+      "title": "Effra prototype map",
+      "unresolvedReferences": [
+        {
+          "kind": "issue",
+          "localId": "lsp-diagnostics",
+          "source": "lsp-diagnostics.md"
+        },
+        {
+          "kind": "issue",
+          "localId": "research-foundations",
+          "source": "research-foundations.md"
+        },
+        {
+          "kind": "issue",
+          "localId": "stdlib-parity",
+          "source": "stdlib-parity.md"
+        },
+        {
+          "kind": "issue",
+          "localId": "language-layers",
+          "source": "language-layers.md"
+        },
+        {
+          "kind": "issue",
+          "localId": "layer-plans",
+          "source": "layer-plans.md"
+        },
+        {
+          "kind": "issue",
+          "localId": "layer-runtime",
+          "source": "layer-runtime.md"
+        },
+        {
+          "kind": "issue",
+          "localId": "layer-construction",
+          "source": "layer-construction.md"
+        },
+        {
+          "kind": "issue",
+          "localId": "layer-instances",
+          "source": "layer-instances.md"
+        },
+        {
+          "kind": "issue",
+          "localId": "layer-tooling",
+          "source": "layer-tooling.md"
+        },
+        {
+          "kind": "issue",
+          "localId": "host-interop",
+          "source": "host-interop.md"
+        },
+        {
+          "kind": "issue",
+          "localId": "syntax-traversal",
+          "source": "syntax-traversal.md"
+        },
+        {
+          "kind": "issue",
+          "localId": "formatter",
+          "source": "formatter.md"
+        },
+        {
+          "kind": "issue",
+          "localId": "editor-formatting",
+          "source": "editor-formatting.md"
+        },
+        {
+          "kind": "issue",
+          "localId": "custom-lint",
+          "source": "custom-lint.md"
+        },
+        {
+          "kind": "issue",
+          "localId": "semantic-diagnostics",
+          "source": "semantic-diagnostics.md"
+        },
+        {
+          "kind": "issue",
+          "localId": "semantic-types",
+          "source": "semantic-types.md"
+        },
+        {
+          "kind": "issue",
+          "localId": "language-server",
+          "source": "language-server.md"
+        },
+        {
+          "kind": "issue",
+          "localId": "lsp-diagnostics",
+          "source": "lsp-diagnostics.md"
+        },
+        {
+          "kind": "issue",
+          "localId": "server-benchmarks",
+          "source": "server-benchmarks.md"
+        },
+        {
+          "kind": "issue",
+          "localId": "stdlib-parity",
+          "source": "stdlib-parity.md"
+        },
+        {
+          "kind": "issue",
+          "localId": "stdlib-owned-core",
+          "source": "stdlib-owned-core.md"
+        },
+        {
+          "kind": "issue",
+          "localId": "stdlib-services",
+          "source": "stdlib-services.md"
+        },
+        {
+          "kind": "issue",
+          "localId": "stdlib-flow",
+          "source": "stdlib-flow.md"
+        },
+        {
+          "kind": "issue",
+          "localId": "stdlib-shared-platform",
+          "source": "stdlib-shared-platform.md"
+        },
+        {
+          "kind": "issue",
+          "localId": "stdlib-telemetry-batching",
+          "source": "stdlib-telemetry-batching.md"
+        },
+        {
+          "kind": "issue",
+          "localId": "native-server-spec",
+          "source": "native-server-spec.md"
+        },
+        {
+          "kind": "issue",
+          "localId": "native-interfaces",
+          "source": "native-interfaces.md"
+        },
+        {
+          "kind": "issue",
+          "localId": "upstream-conformance",
+          "source": "upstream-conformance.md"
+        },
+        {
+          "kind": "issue",
+          "localId": "ordinary-actors",
+          "source": "ordinary-actors.md"
+        },
+        {
+          "kind": "issue",
+          "localId": "actor-protocol",
+          "source": "actor-protocol.md"
+        },
+        {
+          "kind": "issue",
+          "localId": "actor-runtime",
+          "source": "actor-runtime.md"
+        },
+        {
+          "kind": "issue",
+          "localId": "actor-receive",
+          "source": "actor-receive.md"
+        },
+        {
+          "kind": "issue",
+          "localId": "actor-conformance",
+          "source": "actor-conformance.md"
+        },
+        {
+          "kind": "issue",
+          "localId": "generic-data",
+          "source": "generic-data.md"
+        },
+        {
+          "kind": "issue",
+          "localId": "effect-recovery",
+          "source": "effect-recovery.md"
+        },
+        {
+          "kind": "issue",
+          "localId": "binary-reachability",
+          "source": "binary-reachability.md"
+        },
+        {
+          "kind": "issue",
+          "localId": "runtime-modules",
+          "source": "runtime-modules.md"
+        },
+        {
+          "kind": "issue",
+          "localId": "native-execution-lowering",
+          "source": "native-execution-lowering.md"
+        },
+        {
+          "kind": "issue",
+          "localId": "generated-output-ownership",
+          "source": "generated-output-ownership.md"
+        },
+        {
+          "kind": "issue",
+          "localId": "foundation-testing",
+          "source": "foundation-testing.md"
+        },
+        {
+          "kind": "issue",
+          "localId": "foundation-lint",
+          "source": "foundation-lint.md"
+        },
+        {
+          "kind": "issue",
+          "localId": "foundation-data",
+          "source": "foundation-data.md"
+        },
+        {
+          "kind": "issue",
+          "localId": "foundation-providers",
+          "source": "foundation-providers.md"
+        }
+      ]
+    },
+    {
+      "blockedByLocalIds": [
+        "native-interfaces"
+      ],
+      "body": "Implement reusable codecs derived from canonical type DAGs, with explicit policy vectors and matched Effect Schema behavior. See the [contract](https://github.com/cevr/effra/blob/779dc58368149452b0fd42b0debb291e3001c8ac/docs/specs/native-server-contracts.md).\n\nOwner clarification, 2026-10-06: retain Rust-style structural derivation and Effect-style transformations. The witness distinguishes wire/domain types and decode/encode failure/service rows. Deliver structural derivation and typed composition/refinement in separate gated commits; preserve bounded DAG traversal and explicit encoding policy. Include a pure nominal conversion, a normalizing codec and an effectful direction-specific conversion, tested through both a server boundary and an unrelated data/configuration caller. Reference-source survey and independent design counsel refine the syntax; no existing support is implied.\n",
+      "desiredState": "open",
+      "historicalAssignee": null,
+      "hostedAssignees": [],
+      "hostedIdentity": {
+        "issueId": null,
+        "number": null,
+        "status": "pending",
+        "url": null
+      },
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "localId": "native-codecs",
+      "operation": "create",
+      "originalLabels": [
+        "implementation:task"
+      ],
+      "parentLocalId": "native-server-spec",
+      "publishable": true,
+      "sourcePath": "docs/wayfinder/issues/native-codecs.md",
+      "sourceSha256": "538a079aa359379312b56ad52b282a035930edf31e706f8d57555fd3844b3022",
+      "title": "Checked nominal JSON codecs",
+      "unresolvedReferences": []
+    },
+    {
+      "blockedByLocalIds": [
+        "native-interfaces"
+      ],
+      "body": "Implement the [finite native lowering contract](https://github.com/cevr/effra/blob/779dc58368149452b0fd42b0debb291e3001c8ac/docs/specs/native-execution-lowering.md) using the canonical distinction between recipe construction and execution. The retained long-body diagnostic and Go compiler profile identify a concrete factory/immediate-invocation cost; they are not performance superiority evidence.\n\nPreserve lazy values, evaluation order, providers, cancellation, cleanup and all checked contracts. Compare general lowering strategies with identical runtime/dependency controls, stage-separated build receipts, exact generated artifacts and explicit cache/host conditions. Full conformance, gates, review and a repeatable matched improvement precede closure. Keep the historical package/cache HITL ticket separate.\n",
+      "desiredState": "open",
+      "historicalAssignee": null,
+      "hostedAssignees": [],
+      "hostedIdentity": {
+        "issueId": null,
+        "number": null,
+        "status": "pending",
+        "url": null
+      },
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "localId": "native-execution-lowering",
+      "operation": "create",
+      "originalLabels": [
+        "implementation:task"
+      ],
+      "parentLocalId": "native-server-spec",
+      "publishable": true,
+      "sourcePath": "docs/wayfinder/issues/native-execution-lowering.md",
+      "sourceSha256": "1a52e22a646953b6558037c092b03aede581f55d6555d1996fce5b2a86144db0",
+      "title": "Direct native execution and matched build-cost receipts",
+      "unresolvedReferences": []
+    },
+    {
+      "blockedByLocalIds": [
+        "native-codecs"
+      ],
+      "body": "Expose typed endpoints and explicit limits with completed request/server cleanup. Verify public source and shared wire/lifecycle vectors. See the [contract](https://github.com/cevr/effra/blob/779dc58368149452b0fd42b0debb291e3001c8ac/docs/specs/native-server-contracts.md).\n",
+      "desiredState": "open",
+      "historicalAssignee": null,
+      "hostedAssignees": [],
+      "hostedIdentity": {
+        "issueId": null,
+        "number": null,
+        "status": "pending",
+        "url": null
+      },
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "localId": "native-http",
+      "operation": "create",
+      "originalLabels": [
+        "implementation:task"
+      ],
+      "parentLocalId": "native-server-spec",
+      "publishable": true,
+      "sourcePath": "docs/wayfinder/issues/native-http.md",
+      "sourceSha256": "c265b6791ac031b0c561b5e7348d6af082ddda19b78797ebd66350bda1ff221c",
+      "title": "Managed HTTP and typed endpoint composition",
+      "unresolvedReferences": []
+    },
+    {
+      "blockedByLocalIds": [
+        "foundation-ownership",
+        "foundation-testing"
+      ],
+      "body": "Establish the shared type/interface seam, checked witness type applications and explicit effect-function rows. Preserve ownership and canonical CLI/MCP metadata. See the [contract](https://github.com/cevr/effra/blob/779dc58368149452b0fd42b0debb291e3001c8ac/docs/specs/native-server-contracts.md).\n\nThe [language abstraction contract](https://github.com/cevr/effra/blob/779dc58368149452b0fd42b0debb291e3001c8ac/docs/specs/language-abstractions.md) adds authoritative canonical types, separate value/evaluation rows and finite explicit row parameters. Replace opaque Handler row erasure; a callback forwarded through a helper must retain its service/failure contract. Deliver the type representation, function/row behavior and bundled interface boundary as separate compiling/gated sub-commits.\n\nUnit 1 is integrated: canonical checked value and evaluation identities, shared type/row definitions, qualified nominal/application references, bounded complete public projection and independent selected roots. Its finite repairs passed causal controls, full gates, focused race checks, Astra review and both Claude2 review rounds. The reconciled branch gate includes the current diagnostics, formatter, runtime and licensed conformance owners. Its exact root integration gate passed and is retained separately. Bundled interfaces remain Unit 3, while producer identity, wider host adaptation and performance have separate following tasks.\n\nUnit 2 is integrated at `c9f3536`: ordinary pure/effect function values, closed callable contracts, bounded named failure/service rows inferred from callback arguments, and callback-result ownership across forwarding and recovery. Records, configured providers and returned callbacks use the same checked contracts. Factory evaluation remains separate from the returned callable's own rows. Invalid timeout operands diagnose before owner materialization; real CLI/MCP/LSP processes continue with later requests and edits. Both independent counsel rounds and final finite Astra closure are retained, with causal RED/GREEN, full branch gates and focused race evidence. Root's exact integration gate is recorded separately.\n\nThe [finite corpus](https://github.com/cevr/effra/blob/779dc58368149452b0fd42b0debb291e3001c8ac/docs/specs/native-callables-unit2-corpus.md) documents syntax and limits. Anonymous closures, first-class polymorphism, recipe-typed parameters and ambiguous row differences remain unsupported diagnostics; mixed symbolic/named callback provenance may conservatively refuse an escape. No generic Option or nullable host adaptation is delivered by this unit. This parent remains open for Unit 3: explicit bundled imports, lossless private interface summaries and the common checked template-application seam.\n",
+      "desiredState": "open",
+      "historicalAssignee": "native_interfaces",
+      "hostedAssignees": [],
+      "hostedIdentity": {
+        "issueId": null,
+        "number": null,
+        "status": "pending",
+        "url": null
+      },
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "localId": "native-interfaces",
+      "operation": "create",
+      "originalLabels": [
+        "implementation:task"
+      ],
+      "parentLocalId": "native-server-spec",
+      "publishable": true,
+      "sourcePath": "docs/wayfinder/issues/native-interfaces.md",
+      "sourceSha256": "bcf8ba0c1f7542fbba405c0217348271c41f03b532f9a25e0bb0c5e3fb72f6ae",
+      "title": "Bundled interfaces and typed function values",
+      "unresolvedReferences": []
+    },
+    {
+      "blockedByLocalIds": [
+        "native-http"
+      ],
+      "body": "Implement generic method contracts and pinned Effect JSON Request/Exit framing with real client interoperation and profile admission. See the [contract](https://github.com/cevr/effra/blob/779dc58368149452b0fd42b0debb291e3001c8ac/docs/specs/native-server-contracts.md).\n",
+      "desiredState": "open",
+      "historicalAssignee": null,
+      "hostedAssignees": [],
+      "hostedIdentity": {
+        "issueId": null,
+        "number": null,
+        "status": "pending",
+        "url": null
+      },
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "localId": "native-rpc",
+      "operation": "create",
+      "originalLabels": [
+        "implementation:task"
+      ],
+      "parentLocalId": "native-server-spec",
+      "publishable": true,
+      "sourcePath": "docs/wayfinder/issues/native-rpc.md",
+      "sourceSha256": "fe7c636a81c1a43be2ca0db891fd195f9aaca0d263a217ee21e3cc8df112ea22",
+      "title": "Compatible unary RPC contracts",
+      "unresolvedReferences": []
+    },
+    {
+      "blockedByLocalIds": [
+        "native-rpc",
+        "foundation-conformance",
+        "upstream-conformance"
+      ],
+      "body": "Independently verify public applications, HTTP/RPC boundary and lifecycle corpus, and canonical CLI/MCP agreement. Tie framework-readiness receipts to source hashes before scoring.\n",
+      "desiredState": "open",
+      "historicalAssignee": null,
+      "hostedAssignees": [],
+      "hostedIdentity": {
+        "issueId": null,
+        "number": null,
+        "status": "pending",
+        "url": null
+      },
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "localId": "native-server-conformance",
+      "operation": "create",
+      "originalLabels": [
+        "implementation:task"
+      ],
+      "parentLocalId": "native-server-spec",
+      "publishable": true,
+      "sourcePath": "docs/wayfinder/issues/native-server-conformance.md",
+      "sourceSha256": "2ddcdc1b2ad98ccfcaa28a187b1490bcd28205241ce5bac5d550777b20ddcc7c",
+      "title": "Framework and server tool conformance",
+      "unresolvedReferences": []
+    },
+    {
+      "blockedByLocalIds": [
+        "foundation-spec"
+      ],
+      "body": "Implement the [native server contract](https://github.com/cevr/effra/blob/779dc58368149452b0fd42b0debb291e3001c8ac/docs/specs/native-server-contracts.md) in gated units. This is the prerequisite for actual framework comparisons; preserve the independent foundation review gate.\n",
+      "desiredState": "open",
+      "historicalAssignee": null,
+      "hostedAssignees": [],
+      "hostedIdentity": {
+        "issueId": null,
+        "number": null,
+        "status": "pending",
+        "url": null
+      },
+      "labels": [
+        "implementation:spec",
+        "wayfinder:task"
+      ],
+      "localId": "native-server-spec",
+      "operation": "create",
+      "originalLabels": [
+        "implementation:spec"
+      ],
+      "parentLocalId": "map",
+      "publishable": true,
+      "sourcePath": "docs/wayfinder/issues/native-server-spec.md",
+      "sourceSha256": "513806152973f004899e41123f12728b221642f993cf85a58dbcc7f5a88c3a52",
+      "title": "Native codecs and typed server contracts",
+      "unresolvedReferences": []
+    },
+    {
+      "blockedByLocalIds": [],
+      "body": "Owner refinement, 2026-10-06: implement the finite [actor contract](https://github.com/cevr/effra/blob/779dc58368149452b0fd42b0debb291e3001c8ac/docs/specs/actors.md) through ordinary service/impl/effect functions, explicit rows and scopes. Runtime/stdlib owns addressable behavior, typed messaging and admission/concurrency; a machine is one specialization. Handler and receive-loop source usage does not justify a new DSL.\n\nGated children deliver protocol/ownership projection, owned handler runtime and tooling/adoption. Receive behavior is separately deferred until it earns a distinct guarantee beyond handlers; it does not block handler conformance. Message and native-alias admission, acknowledgement stages, constructor/method/terminal contracts and full inspection must remain explicit. Supervision, durable addressing, persistence and replay are separate following capabilities. Two unrelated runnable before/after consumers against semaphore-plus-Ref composition, full gates and independent review precede closure. No HITL closure or benchmark claim.\n",
+      "desiredState": "open",
+      "historicalAssignee": null,
+      "hostedAssignees": [],
+      "hostedIdentity": {
+        "issueId": null,
+        "number": null,
+        "status": "pending",
+        "url": null
+      },
+      "labels": [
+        "implementation:spec",
+        "wayfinder:task"
+      ],
+      "localId": "ordinary-actors",
+      "operation": "create",
+      "originalLabels": [
+        "implementation:spec"
+      ],
+      "parentLocalId": "map",
+      "publishable": true,
+      "sourcePath": "docs/wayfinder/issues/ordinary-actors.md",
+      "sourceSha256": "0c53fb2a051737ef32e680acd7ab3df5485bf87c0277b6340f7a889a04b4a6d3",
+      "title": "Ordinary owned actor protocols and behavior",
+      "unresolvedReferences": []
+    },
+    {
+      "blockedByLocalIds": [],
+      "body": "## Question\n\nAudit the reviewed production patterns against the current compiler/runtime, emphasizing provider capture, test scheduling, closed application data and owned handle escape. Record generic acceptance scenarios outside the repo and a concise public resolution; do not reproduce private application code.\n",
+      "desiredState": "closed",
+      "historicalAssignee": "foundation_audit",
+      "hostedAssignees": [],
+      "hostedIdentity": {
+        "issueId": null,
+        "number": null,
+        "status": "pending",
+        "url": null
+      },
+      "labels": [
+        "wayfinder:research"
+      ],
+      "localId": "research-foundations",
+      "operation": "create",
+      "originalLabels": [
+        "wayfinder:research"
+      ],
+      "parentLocalId": "map",
+      "publishable": true,
+      "sourcePath": "docs/wayfinder/issues/research-foundations.md",
+      "sourceSha256": "938d822599a253dfa43339da15937bfb0d6ba67690c70e7cec9938ec3f0a141f",
+      "title": "Which production patterns constrain the next foundation contracts?",
+      "unresolvedReferences": []
+    },
+    {
+      "blockedByLocalIds": [
+        "foundation-spec",
+        "generated-output-ownership"
+      ],
+      "body": "Independent preparation for the [small executable contract](https://github.com/cevr/effra/blob/779dc58368149452b0fd42b0debb291e3001c8ac/docs/specs/binary-reachability.md). Separate the native platform facilities currently sharing one source file, and provide one explicit runtime-source dependency catalog with bounded selection. Preserve the existing all-source compiler behavior until checked application roots and owned output reconciliation are implemented through the parent task.\n\nSelection must include actual transitive dependencies, reject unknown modules, and return independent source snapshots. Compile each selected module closure, including core without unused HTTP/JSON/platform imports. Existing Go/JS lifecycle and ownership conformance must remain unchanged. Source-selection tests do not prove application reachability or a size improvement; those require the parent's emitted application, dependency, symbol and byte receipts.\n\nDeliver a compiling/gated isolated commit, independent review and raw selected-source validation. Do not alter scheduler behavior, active function/type migration, emitters, generated-output ownership or library surface syntax in this preparation.\n\nIntegration also waits for [isolated generated modules](local-wayfinder://generated-output-ownership): an existing additive output directory retains the old `stdlib.go` after this split. Preserve that failing upgrade receipt and land the general output boundary first, rather than deleting stale files manually.\n",
+      "desiredState": "closed",
+      "historicalAssignee": "runtime_modules",
+      "hostedAssignees": [],
+      "hostedIdentity": {
+        "issueId": null,
+        "number": null,
+        "status": "pending",
+        "url": null
+      },
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "localId": "runtime-modules",
+      "operation": "create",
+      "originalLabels": [
+        "implementation:task"
+      ],
+      "parentLocalId": "binary-reachability",
+      "publishable": true,
+      "sourcePath": "docs/wayfinder/issues/runtime-modules.md",
+      "sourceSha256": "cd753ffbc75c02a9943132bfba7958209e06333147a078f01c4dbf2434cf6172",
+      "title": "Selectable native runtime source modules",
+      "unresolvedReferences": [
+        {
+          "kind": "issue",
+          "localId": "generated-output-ownership",
+          "source": "generated-output-ownership.md"
+        }
+      ]
+    },
+    {
+      "blockedByLocalIds": [],
+      "body": "Implement the [shared tooling contract](https://github.com/cevr/effra/blob/779dc58368149452b0fd42b0debb291e3001c8ac/docs/specs/semantic-tooling.md): one compiler/lint report, preserved severity, UTF-16 editor ranges alongside byte spans, explicit snapshot identity and availability, `ef diagnostics` and `project.diagnostics`. Preserve admission limits and expected-revision guards. Real CLI/MCP parity, Unicode boundaries, strict-policy behavior, full gate and independent review precede closure.\n",
+      "desiredState": "closed",
+      "historicalAssignee": "diagnostics_implementation",
+      "hostedAssignees": [],
+      "hostedIdentity": {
+        "issueId": null,
+        "number": null,
+        "status": "pending",
+        "url": null
+      },
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "localId": "semantic-diagnostics",
+      "operation": "create",
+      "originalLabels": [
+        "implementation:task"
+      ],
+      "parentLocalId": "map",
+      "publishable": true,
+      "sourcePath": "docs/wayfinder/issues/semantic-diagnostics.md",
+      "sourceSha256": "820dc7aecb29ad574270f8e615757e697c5e4f8ca3569b358299a7e1d557f527",
+      "title": "Shared editor-grade diagnostics through CLI and MCP",
+      "unresolvedReferences": []
+    },
+    {
+      "blockedByLocalIds": [
+        "native-interfaces",
+        "semantic-diagnostics"
+      ],
+      "body": "Implement the [full type contract](https://github.com/cevr/effra/blob/779dc58368149452b0fd42b0debb291e3001c8ac/docs/specs/semantic-tooling.md) from canonical checked types: bounded referenced definitions, data fields/variants, callable rows, provider contracts and available ownership/trust evidence. Add focused CLI/MCP type and declaration queries, including actual lexical bindings. No recursive display-string analyzer or fabricated proof. Gate public parity, bounded sharing, shadowing and unavailable-source cases before independent review.\n\nQualify reusable semantic facts with compiler/producer identity as well as source revision, target and schema. Source/import digests intentionally remain identical across some compiler repairs; tests must prevent facts from a different producer being reused as current. Keep identity computation outside per-query checking costs.\n\nDistinguish executing-artifact identity from informative declarations and explicit unavailability. Cover a running server after atomic compiler replacement, dirty builds, process-scoped fallback and actual single acquisition; preserve source identity and build/emit behavior. The spec records the platform limits and finite acceptance controls.\n",
+      "desiredState": "open",
+      "historicalAssignee": null,
+      "hostedAssignees": [],
+      "hostedIdentity": {
+        "issueId": null,
+        "number": null,
+        "status": "pending",
+        "url": null
+      },
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "localId": "semantic-types",
+      "operation": "create",
+      "originalLabels": [
+        "implementation:task"
+      ],
+      "parentLocalId": "map",
+      "publishable": true,
+      "sourcePath": "docs/wayfinder/issues/semantic-types.md",
+      "sourceSha256": "393fa43b3f5978471e024071e81c78ecbe825be0a847100e9a1790061d7a160c",
+      "title": "Complete canonical type and binding inspection",
+      "unresolvedReferences": []
+    },
+    {
+      "blockedByLocalIds": [
+        "native-server-conformance",
+        "machine-conformance",
+        "stdlib-telemetry-batching",
+        "custom-lint",
+        "editor-formatting",
+        "native-execution-lowering"
+      ],
+      "body": "## Question\n\nImplement [the matched benchmark contract](https://github.com/cevr/effra/blob/779dc58368149452b0fd42b0debb291e3001c8ac/docs/specs/server-benchmarks.md) to measure Effra, TypeScript/Effect, native TypeScript and optimized Go servers under equivalent observable work and lifecycle obligations. Preserve raw repeated samples and report any advantage or regression honestly.\n\n## Deferred final phase\n\nOwner direction, 2026-10-06: leave benchmark work to the end. Pause fixture, runner, admission and optimization development as well as scored measurements. Preserve the existing isolated dirty work and historical receipts; resume after the language, library, server, machine and tooling implementation gates. Final measurements also require a quiet host. Upstream test import and executable conformance remain independent implementation work, not deferred benchmark work.\n\nThe isolated provenance unit is independently clear at `a7eae33999c07e3623a7336483a6a86ee2926b37`: pinned corpus authenticity, complete owned-snapshot validation, structured malformed-metadata rejection, package versions/content, and actual Node/Bun importer resolution. Conditional overrides under both `dist/node_modules` and the scoped package parent are rejected; inspection preserves installed files and cleans owned temporary mirrors. This branch is not integrated yet. Runner ownership/accounting repair follows; wire, lifecycle, admission, the native framework fixture and scored measurements remain open.\n",
+      "desiredState": "open",
+      "historicalAssignee": null,
+      "hostedAssignees": [],
+      "hostedIdentity": {
+        "issueId": null,
+        "number": null,
+        "status": "pending",
+        "url": null
+      },
+      "labels": [
+        "implementation:spec",
+        "wayfinder:task"
+      ],
+      "localId": "server-benchmarks",
+      "operation": "create",
+      "originalLabels": [
+        "implementation:spec"
+      ],
+      "parentLocalId": "map",
+      "publishable": true,
+      "sourcePath": "docs/wayfinder/issues/server-benchmarks.md",
+      "sourceSha256": "7f655e8ebf2a0357bd4f0bf9df39dd1b6448a25ff3d6f2ff5411f52ef3e52fa5",
+      "title": "Matched server performance against TypeScript and optimized Go",
+      "unresolvedReferences": []
+    },
+    {
+      "blockedByLocalIds": [],
+      "body": "Owner-directed language primitive, 2026-10-06. Implement the finite [machine contract](https://github.com/cevr/effra/blob/779dc58368149452b0fd42b0debb291e3001c8ac/docs/specs/state-machines.md): ordinary state/event ADTs, checked transitions, owned invocation and shared graph inspection. Independent source/test research covers Effect Machine and XState. No durable/statechart parity is implied.\n\nOwner refinement: machines provide one behavior form of [ordinary actors](local-wayfinder://ordinary-actors). Actor runtime/library delivery is independent of machine transition support; supervision, durable addressing and persistence apply to either behavior. Keep entry/transition guarantees in this specialization.\n\nChildren separate checked plans, runtime ownership and public conformance. Preserve explicit rows, compile bounds, Go/JS semantics and unchanged unapproved HITL decisions.\n",
+      "desiredState": "open",
+      "historicalAssignee": null,
+      "hostedAssignees": [],
+      "hostedIdentity": {
+        "issueId": 5765048895,
+        "number": 2,
+        "status": "verified",
+        "url": "https://github.com/cevr/effra/issues/2"
+      },
+      "labels": [
+        "implementation:spec",
+        "wayfinder:task"
+      ],
+      "localId": "state-machines",
+      "operation": "preserve-existing",
+      "originalLabels": [
+        "implementation:spec"
+      ],
+      "parentLocalId": "map",
+      "publishable": false,
+      "sourcePath": "docs/wayfinder/issues/state-machines.md",
+      "sourceSha256": "dada933a6a5fc9fd3bc350ce79e0d8ce8e21ab7cd75f3bd1276658464fff2247",
+      "title": "Checked machines and machine-backed actors",
+      "unresolvedReferences": [
+        {
+          "kind": "issue",
+          "localId": "ordinary-actors",
+          "source": "ordinary-actors.md"
+        }
+      ]
+    },
+    {
+      "blockedByLocalIds": [
+        "stdlib-owned-core"
+      ],
+      "body": "Implement Flow in [bundled library capability contracts](https://github.com/cevr/effra/blob/779dc58368149452b0fd42b0debb291e3001c8ac/docs/specs/standard-library-capabilities.md): bounded queue/subscriptions and owned pull first; then streams/sinks, finite retry and atomic drainable-worker admission.\n\nGate item/byte/in-flight budgets, cancelled waiter no-loss, buffered terminal causes, per-attempt cleanup, explicit Random/Scheduler contracts and drain-versus-enqueue races. Reuse actor queue mechanisms where sound without erasing reserved-completion or stale-entry actor policies. General optimistic user transactions remain unsupported until a sound admission design exists; service-row restrictions alone cannot exclude non-journal mutation.\n",
+      "desiredState": "open",
+      "historicalAssignee": null,
+      "hostedAssignees": [],
+      "hostedIdentity": {
+        "issueId": null,
+        "number": null,
+        "status": "pending",
+        "url": null
+      },
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "localId": "stdlib-flow",
+      "operation": "create",
+      "originalLabels": [
+        "implementation:task"
+      ],
+      "parentLocalId": "map",
+      "publishable": true,
+      "sourcePath": "docs/wayfinder/issues/stdlib-flow.md",
+      "sourceSha256": "a1190c0e1268ff5ca8e04190ce37b8662b02ce0549f53d9024468b0d42f3c489",
+      "title": "Bounded queues, streams, retry and drainable workers",
+      "unresolvedReferences": []
+    },
+    {
+      "blockedByLocalIds": [
+        "native-interfaces",
+        "generic-data",
+        "effect-recovery",
+        "upstream-conformance",
+        "binary-reachability"
+      ],
+      "body": "Implement Owned core in [bundled library capability contracts](https://github.com/cevr/effra/blob/779dc58368149452b0fd42b0debb291e3001c8ac/docs/specs/standard-library-capabilities.md). Start with public acquire/finalization and typed Deferred/Ref through ordinary versioned interfaces; follow with fixed semaphore, bounded concurrency and Duration/clock.\n\nGate both-target causal cancellation/cleanup and actual race tests, explicit failure/service rows, mutable-payload ownership admission, two unrelated callers and per-family import/build/binary receipts. No primitive-specific compiler branches, detached producers, or claim that a mutable container cannot retain shorter-lived resources.\n",
+      "desiredState": "open",
+      "historicalAssignee": null,
+      "hostedAssignees": [],
+      "hostedIdentity": {
+        "issueId": null,
+        "number": null,
+        "status": "pending",
+        "url": null
+      },
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "localId": "stdlib-owned-core",
+      "operation": "create",
+      "originalLabels": [
+        "implementation:task"
+      ],
+      "parentLocalId": "map",
+      "publishable": true,
+      "sourcePath": "docs/wayfinder/issues/stdlib-owned-core.md",
+      "sourceSha256": "c39912c9cbb06f833d02dc0143f2e03289c8695ea73f34dc17d4b60263cac3ed",
+      "title": "Owned acquisition, synchronization and time library",
+      "unresolvedReferences": []
+    },
+    {
+      "blockedByLocalIds": [
+        "foundation-spec"
+      ],
+      "body": "## Question\n\nTurn [the owner's bundled Effect-grade library direction](https://github.com/cevr/effra/blob/779dc58368149452b0fd42b0debb291e3001c8ac/docs/standard-library.md) into checked module/generic/effect-function seams and reviewable implementation specs. Inventory required capability families and public lifecycle contracts against the pinned reference; distinguish core compiler semantics from bundled library policies. Keep import and compile costs measured.\n",
+      "desiredState": "closed",
+      "historicalAssignee": "stdlib_capability_research",
+      "hostedAssignees": [],
+      "hostedIdentity": {
+        "issueId": null,
+        "number": null,
+        "status": "pending",
+        "url": null
+      },
+      "labels": [
+        "research:needed",
+        "wayfinder:research"
+      ],
+      "localId": "stdlib-parity",
+      "operation": "create",
+      "originalLabels": [
+        "research:needed"
+      ],
+      "parentLocalId": "map",
+      "publishable": true,
+      "sourcePath": "docs/wayfinder/issues/stdlib-parity.md",
+      "sourceSha256": "e4e992d2411cbbe6c4de1c80ad49bc9535c976c505c6097d604584761a5173f4",
+      "title": "Bundled standard library capability and language contracts",
+      "unresolvedReferences": []
+    },
+    {
+      "blockedByLocalIds": [
+        "stdlib-owned-core",
+        "layer-construction"
+      ],
+      "body": "Implement Services in [bundled library capability contracts](https://github.com/cevr/effra/blob/779dc58368149452b0fd42b0debb291e3001c8ac/docs/specs/standard-library-capabilities.md): owned constructor effects with completed rollback, explicit shared materialized values, dependency-path/cycle diagnostics, then configuration/redaction and explicit Log providers.\n\nGraph assembly and acquisition are supplied by the [first-class layer task](local-wayfinder://language-layers), including checked replacement, concurrent sharing and construction/operation separation. This task adds configuration/logging policy through that shared seam, rather than rebuilding a second provider framework.\n\nGate partial acquisition and cleanup defects, Missing-only defaults, separate invalid/source failures, secret-safe display/inspection, completed buffered log flush and unused-module receipts. Redacted display does not silently define transport encoding. Existing pure configured providers remain supported.\n",
+      "desiredState": "open",
+      "historicalAssignee": null,
+      "hostedAssignees": [],
+      "hostedIdentity": {
+        "issueId": null,
+        "number": null,
+        "status": "pending",
+        "url": null
+      },
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "localId": "stdlib-services",
+      "operation": "create",
+      "originalLabels": [
+        "implementation:task"
+      ],
+      "parentLocalId": "map",
+      "publishable": true,
+      "sourcePath": "docs/wayfinder/issues/stdlib-services.md",
+      "sourceSha256": "5b1b79aac49fb25510a3f8ef78ca92228611a080aa9a89f7720b9a3e2d7ce558",
+      "title": "Fallible providers, configuration and structured logs",
+      "unresolvedReferences": [
+        {
+          "kind": "issue",
+          "localId": "language-layers",
+          "source": "language-layers.md"
+        }
+      ]
+    },
+    {
+      "blockedByLocalIds": [
+        "stdlib-flow",
+        "stdlib-services"
+      ],
+      "body": "Implement Shared/platform in [bundled library capability contracts](https://github.com/cevr/effra/blob/779dc58368149452b0fd42b0debb291e3001c8ac/docs/specs/standard-library-capabilities.md). Deliver single-flight Memo, bounded keyed Cache, scoped shared leases and fixed Pool; then scoped file utilities, process and HTTP clients.\n\nGate independent producer/waiter ownership, last-waiter abandonment, explicit failure replay and success expiry, lease release, actual body/child cleanup and target diagnostics. Include generic credential, keyed-connection and subprocess fixtures. Research process-group/reaping semantics before promising descendant termination; a signal request is not an observed exit. Keep fixed policies simple and require actual evidence before unifying all sharing structures behind one abstraction.\n",
+      "desiredState": "open",
+      "historicalAssignee": null,
+      "hostedAssignees": [],
+      "hostedIdentity": {
+        "issueId": null,
+        "number": null,
+        "status": "pending",
+        "url": null
+      },
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "localId": "stdlib-shared-platform",
+      "operation": "create",
+      "originalLabels": [
+        "implementation:task"
+      ],
+      "parentLocalId": "map",
+      "publishable": true,
+      "sourcePath": "docs/wayfinder/issues/stdlib-shared-platform.md",
+      "sourceSha256": "512f82599c2f52d854651a4beb10ce1396df03c6431079f886bf145fd045aec4",
+      "title": "Shared producers, pools and managed platform clients",
+      "unresolvedReferences": []
+    },
+    {
+      "blockedByLocalIds": [
+        "stdlib-services",
+        "stdlib-flow",
+        "stdlib-shared-platform"
+      ],
+      "body": "Implement Telemetry/batching in [bundled library capability contracts](https://github.com/cevr/effra/blob/779dc58368149452b0fd42b0debb291e3001c8ac/docs/specs/standard-library-capabilities.md): bounded provider-owned metrics/spans and owned request batching with explicit window/capacity and per-key outcomes.\n\nGate every admitted key completing once, cancelled entries leaving pending work, uncovered-output defects, host/credential context partitioning, parent span relationships, scope shutdown and cardinality/binary limits. No ambient global registry. Concrete batching adoption evidence exists; arbitrary user-programmable transactions remain a separate design exclusion, not a completed guarantee.\n",
+      "desiredState": "open",
+      "historicalAssignee": null,
+      "hostedAssignees": [],
+      "hostedIdentity": {
+        "issueId": null,
+        "number": null,
+        "status": "pending",
+        "url": null
+      },
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "localId": "stdlib-telemetry-batching",
+      "operation": "create",
+      "originalLabels": [
+        "implementation:task"
+      ],
+      "parentLocalId": "map",
+      "publishable": true,
+      "sourcePath": "docs/wayfinder/issues/stdlib-telemetry-batching.md",
+      "sourceSha256": "2cae4e20ace0870080aab1c51510edf64af0531f0acd78d76531384ff6a992e3",
+      "title": "Owned telemetry and context-partitioned request batching",
+      "unresolvedReferences": []
+    },
+    {
+      "blockedByLocalIds": [],
+      "body": "Follow-up discovered while reviewing the formatter: parser call arguments can also appear as named-field references to the same child. Checked positional data constructors acquire the same aliasing. Independently walking both lists makes nested constructor tooling exponential even when checking is fast.\n\nRoot public receipt `/tmp/effra-named-child-public-valid/receipt.json`: a valid 1,217-byte source with31 nested nominal records checks in about9ms, while lint, diagnostics and graph each exceed a4s watchdog. These are bounded responsiveness observations on a shared host, not scored speed comparisons. The first exploratory fixture omitted a required separator; its parser rejection is retained separately and is not a product finding.\n\nImplement one syntax-child traversal contract used by formatter layout, lint, graph, type queries and test capability inspection. Visit each actual child once while retaining named-field metadata, source order, lexical scope and every capability/diagnostic/edge. Include named and checked positional constructors, construction/payload fields, mixed syntax-only arguments and branching controls. Real CLI/MCP queries must complete with equivalent facts and service the next request; a timeout or missing output is not success. Retain meaningful semantic controls as well as bounded deep/numerous input tests, full gate and independent review. Coordinate with the active formatter unit; no changes to ownership semantics are required.\n\nFinal counsel confirmed that the first repair at e6a6300 missed `TypeAt`: CLI query and MCP code.typeAt still time out on this same fixture, preventing a queued ping. Include that actual public path and preserve its selected type/span behavior. Other repaired tooling paths independently pass; the finite task remains open until this omission is repaired and integrated.\n",
+      "desiredState": "closed",
+      "historicalAssignee": "formatter_implementation",
+      "hostedAssignees": [],
+      "hostedIdentity": {
+        "issueId": null,
+        "number": null,
+        "status": "pending",
+        "url": null
+      },
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "localId": "syntax-traversal",
+      "operation": "create",
+      "originalLabels": [
+        "implementation:task"
+      ],
+      "parentLocalId": "map",
+      "publishable": true,
+      "sourcePath": "docs/wayfinder/issues/syntax-traversal.md",
+      "sourceSha256": "30d3f42fed4717bca04dfe0491b04f95cd580b4d1ec1efecce28c0223e4d96d5",
+      "title": "Bound shared syntax traversal across developer tools",
+      "unresolvedReferences": []
+    },
+    {
+      "blockedByLocalIds": [],
+      "body": "Copy the pinned Effect test and type-test corpus with license, original paths, revision and verified hashes. Inspect implementation and prior-art usage through the repo-cache workflow. Map upstream behavior cases to executable Effra acceptance tests and explicitly unimplemented/different contracts. Reference snapshots are not passing native conformance. See the [native server contract](https://github.com/cevr/effra/blob/779dc58368149452b0fd42b0debb291e3001c8ac/docs/specs/native-server-contracts.md).\n\nIndependent lane after the owner's benchmark deferral: integrate the already reviewed pinned importer/corpus without benchmark runner dependencies, then establish a maintained mapping to current actual foundation cases and explicit pending families. Later library/server tasks extend that same mapping when their behaviors become executable. Do not defer the compiler's conformance infrastructure with performance measurement.\n",
+      "desiredState": "closed",
+      "historicalAssignee": "upstream_conformance",
+      "hostedAssignees": [],
+      "hostedIdentity": {
+        "issueId": null,
+        "number": null,
+        "status": "pending",
+        "url": null
+      },
+      "labels": [
+        "implementation:task",
+        "wayfinder:task"
+      ],
+      "localId": "upstream-conformance",
+      "operation": "create",
+      "originalLabels": [
+        "implementation:task"
+      ],
+      "parentLocalId": "native-server-spec",
+      "publishable": true,
+      "sourcePath": "docs/wayfinder/issues/upstream-conformance.md",
+      "sourceSha256": "63e23436a0fbb9d38bfd8bcd2448ad8e5472febfb5e94d29699cd79e6cd5c512",
+      "title": "Pinned upstream tests and executable conformance mapping",
+      "unresolvedReferences": []
+    }
+  ],
+  "schemaVersion": 1,
+  "sourceCommit": "779dc58368149452b0fd42b0debb291e3001c8ac"
+}
