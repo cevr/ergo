@@ -1,5 +1,5 @@
 {
-  "canonicalContentSha256": "010352f256891f36ef843eeb361f29ef33b5cc594b69e648fc63048ffabe5a4b",
+  "canonicalContentSha256": "353c0ee635244ede24c358eb789a1b0348b412b8fd1d700583903d15178dda35",
   "counts": {
     "issueFiles": 71,
     "pendingHostedIdentities": 67,
@@ -1334,7 +1334,7 @@
     ],
     "preparer": {
       "path": "scripts/wayfinder_migration.py",
-      "sha256": "b7530b0d353ad308035be85ddeb059d71e0085987c654e0e7941c86dc9f18158"
+      "sha256": "47d3c008e3e7f74c0088e8b3a3d5dcac8d8bfda16a6439eb7ae6daf80064caeb"
     }
   },
   "kind": "wayfinder-input-snapshot",

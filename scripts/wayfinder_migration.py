@@ -244,15 +244,18 @@ def issue_snapshot(root: Path) -> list[dict[str, Any]]:
     for path in sorted(directory.glob("*.md")):
         try:
             raw_source = path.read_bytes()
-            source = raw_source.decode("utf-8")
+            decoded_source = raw_source.decode("utf-8")
         except UnicodeDecodeError as error:
             raise MigrationError(f"{path}: issue source is not valid UTF-8") from error
+        # Preserve raw_source for identity while making the semantic body
+        # newline-stable from that same read.  A second filesystem read here
+        # could bind a changed body to the original byte hash.
+        source = decoded_source.replace("\r\n", "\n").replace("\r", "\n")
         metadata = parse_metadata(path, source)
         local_id = metadata["id"]
         if local_id in seen:
             raise MigrationError(f"duplicate local issue identity: {local_id}")
         seen.add(local_id)
-        source = path.read_text(encoding="utf-8")
         rows.append(
             {
                 "metadata": metadata,

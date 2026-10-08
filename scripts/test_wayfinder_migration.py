@@ -8,6 +8,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import wayfinder_migration as migration
 
@@ -183,6 +184,15 @@ class WayfinderMigrationTests(unittest.TestCase):
             self.assertEqual(second_rows[0]["sourceSha256"], migration.sha256_bytes(crlf))
             self.assertNotEqual(first_rows[0]["sourceSha256"], second_rows[0]["sourceSha256"])
             self.assertNotEqual(first_manifest["sha256"], second_manifest["sha256"])
+
+            with patch.object(Path, "read_text", side_effect=AssertionError("issue snapshot performed a second source read")):
+                crlf_rows = migration.issue_snapshot(root)
+                crlf_manifest = migration.canonical_input_manifest(root, crlf_rows, mapping)
+                crlf_payloads = migration.build_payloads(root, crlf_rows, mapping, crlf_manifest)
+
+            self.assertEqual(crlf_rows[0]["sourceSha256"], migration.sha256_bytes(crlf))
+            self.assertNotIn("\r", crlf_rows[0]["source"])
+            self.assertEqual(crlf_payloads["issues"]["items"][0]["body"], "Question\n")
 
     def test_input_manifest_changes_for_changed_and_added_inputs(self) -> None:
         with tempfile.TemporaryDirectory(prefix="wayfinder-migration-input-") as directory:
