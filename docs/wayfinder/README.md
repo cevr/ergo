@@ -28,7 +28,7 @@ The preparer performs no network access and never invokes `gh`. It deterministic
 - `input-manifest.json` records the complete non-generated input snapshot: every issue's exact path, source-byte hash and parsed metadata, the preparer hash, and the canonical hosted mapping hash. Its content hash is independent of generated payloads.
 - `manifest.json` records the historical link revision separately from the input snapshot hash, output hashes, and counts. `sourceCommit` is deliberately not used as a catch-all field.
 
-The identity mapping has four verified hosted entries and explicit pending entries for every other local issue. A later publication pass may fill in actual numbers, issue IDs, URLs, titles, states, and body hashes in the mapping as a separate reviewed change. It must preserve local IDs and rerun `--check`; no number or URL is inferred from ordering.
+The identity mapping has five verified hosted entries and explicit pending entries for every other local issue. A later publication pass may fill in actual numbers, issue IDs, URLs, titles, states, and body hashes in the mapping as a separate reviewed change. It must preserve local IDs and rerun `--check`; no number or URL is inferred from ordering.
 
 Labels retain their local type distinctions. Issues with an `implementation:*` label also receive `wayfinder:task`; `research:needed` also receives `wayfinder:research`; existing labels remain. A local `cevr` or worker assignee is historical provenance in the payload, not an instruction to assign a hosted user.
 

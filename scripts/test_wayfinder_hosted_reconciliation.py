@@ -6,6 +6,8 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import shutil
+import tempfile
 from pathlib import Path
 from typing import Any, Callable
 
@@ -27,12 +29,13 @@ def sha256_bytes(value: bytes) -> str:
     return hashlib.sha256(value).hexdigest()
 
 
-def read_verified_json(path: Path, expected_sha256: str) -> Any:
+def read_verified_json(path: Path, expected_sha256: str) -> tuple[Any, str]:
     require(path.is_file(), f"missing durable evidence file: {path}")
     raw = path.read_bytes()
-    require(sha256_bytes(raw) == expected_sha256, f"evidence bytes changed: {path}")
+    actual_sha256 = sha256_bytes(raw)
+    require(actual_sha256 == expected_sha256, f"evidence bytes changed: {path}")
     try:
-        return json.loads(raw.decode("utf-8"))
+        return json.loads(raw.decode("utf-8")), actual_sha256
     except (UnicodeDecodeError, json.JSONDecodeError) as error:
         raise AssertionError(f"evidence is not valid JSON: {path}") from error
 
@@ -49,14 +52,24 @@ def validate_native_receipt(receipt: Any, expected_endpoint: str) -> None:
 def validate_hosted_evidence(
     artifact: dict[str, Any],
     issue_response: Any,
+    issue_response_sha256: str,
     issue_receipt: Any,
     parent_response: Any,
+    parent_response_sha256: str,
     parent_receipt: Any,
 ) -> None:
     hosted_issue = artifact["hosted"]["issue"]
     hosted_parent = artifact["hosted"]["parent"]
     validate_native_receipt(issue_receipt, "repos/cevr/effra/issues/73")
     validate_native_receipt(parent_receipt, "repos/cevr/effra/issues/1/sub_issues?per_page=100")
+    require(
+        issue_response_sha256 == issue_receipt["responseSha256"],
+        "issue response bytes do not match native GET receipt",
+    )
+    require(
+        parent_response_sha256 == parent_receipt["responseSha256"],
+        "parent response bytes do not match native GET receipt",
+    )
     require(issue_receipt["responseSha256"] == hosted_issue["nativeGET"]["responseSha256"], "issue response binding changed")
     require(parent_receipt["responseSha256"] == hosted_parent["nativeGET"]["responseSha256"], "parent response binding changed")
     require(isinstance(issue_response, dict), "issue GET response must be an object")
@@ -100,6 +113,60 @@ def expect_failure(label: str, operation: Callable[[], None]) -> None:
     except (AssertionError, KeyError, TypeError, ValueError, json.JSONDecodeError):
         return
     raise AssertionError(f"negative control unexpectedly passed: {label}")
+
+
+def expect_rehashed_response_rejection(side: str) -> None:
+    response_relative = (
+        "docs/wayfinder/receipts/issue-73-get.response.json"
+        if side == "issue"
+        else "docs/wayfinder/receipts/map-sub-issues-get.response.json"
+    )
+    label = f"rehashed {side} response with unchanged native receipt"
+    with tempfile.TemporaryDirectory(prefix="wayfinder-hosted-reconciliation-") as temporary:
+        scratch = Path(temporary)
+        shutil.copytree(ROOT / "docs" / "wayfinder", scratch / "docs" / "wayfinder")
+        shutil.copytree(ROOT / "docs" / "research", scratch / "docs" / "research")
+        (scratch / "scripts").mkdir()
+        shutil.copy2(ROOT / "scripts" / "wayfinder_migration.py", scratch / "scripts" / "wayfinder_migration.py")
+        if (ROOT / ".git").is_file():
+            shutil.copy2(ROOT / ".git", scratch / ".git")
+        response_path = scratch / response_relative
+        response = json.loads(response_path.read_text(encoding="utf-8"))
+        if side == "issue":
+            response["updated_at"] = "2099-01-01T00:00:00Z"
+        else:
+            member = next(item for item in response if item.get("number") == 73)
+            member["updated_at"] = "2099-01-01T00:00:00Z"
+        response_bytes = (json.dumps(response, ensure_ascii=False) + "\n").encode("utf-8")
+        response_path.write_bytes(response_bytes)
+
+        artifact_path = scratch / "docs" / "wayfinder" / "hosted-run-reconciliation.json"
+        artifact = json.loads(artifact_path.read_text(encoding="utf-8"))
+        evidence = next(
+            item
+            for item in artifact["localSource"]["portableEvidence"]["files"]
+            if item["path"] == response_relative
+        )
+        evidence["sha256"] = sha256_bytes(response_bytes)
+        artifact_path.write_text(json.dumps(artifact, indent=2) + "\n", encoding="utf-8")
+
+        original_root = ROOT
+        original_artifact_path = ARTIFACT_PATH
+        globals()["ROOT"] = scratch
+        globals()["ARTIFACT_PATH"] = artifact_path
+        try:
+            try:
+                check()
+            except AssertionError as error:
+                require(
+                    "bytes do not match native GET receipt" in str(error),
+                    f"{label} rejected for unrelated reason: {error}",
+                )
+            else:
+                raise AssertionError(f"negative control unexpectedly passed: {label}")
+        finally:
+            globals()["ROOT"] = original_root
+            globals()["ARTIFACT_PATH"] = original_artifact_path
 
 
 def check() -> None:
@@ -169,12 +236,20 @@ def check() -> None:
     parent_response_path = ROOT / "docs/wayfinder/receipts/map-sub-issues-get.response.json"
     parent_receipt_path = ROOT / "docs/wayfinder/receipts/map-sub-issues-get.receipt.json"
     verifier_path = ROOT / "docs/wayfinder/receipts/original-hosted-verification-final.json"
-    issue_response = read_verified_json(issue_response_path, evidence[str(issue_response_path.relative_to(ROOT))]["sha256"])
-    issue_receipt = read_verified_json(issue_receipt_path, evidence[str(issue_receipt_path.relative_to(ROOT))]["sha256"])
-    parent_response = read_verified_json(parent_response_path, evidence[str(parent_response_path.relative_to(ROOT))]["sha256"])
-    parent_receipt = read_verified_json(parent_receipt_path, evidence[str(parent_receipt_path.relative_to(ROOT))]["sha256"])
-    verifier = read_verified_json(verifier_path, evidence[str(verifier_path.relative_to(ROOT))]["sha256"])
-    validate_hosted_evidence(artifact, issue_response, issue_receipt, parent_response, parent_receipt)
+    issue_response, issue_response_sha256 = read_verified_json(issue_response_path, evidence[str(issue_response_path.relative_to(ROOT))]["sha256"])
+    issue_receipt, _ = read_verified_json(issue_receipt_path, evidence[str(issue_receipt_path.relative_to(ROOT))]["sha256"])
+    parent_response, parent_response_sha256 = read_verified_json(parent_response_path, evidence[str(parent_response_path.relative_to(ROOT))]["sha256"])
+    parent_receipt, _ = read_verified_json(parent_receipt_path, evidence[str(parent_receipt_path.relative_to(ROOT))]["sha256"])
+    verifier, _ = read_verified_json(verifier_path, evidence[str(verifier_path.relative_to(ROOT))]["sha256"])
+    validate_hosted_evidence(
+        artifact,
+        issue_response,
+        issue_response_sha256,
+        issue_receipt,
+        parent_response,
+        parent_response_sha256,
+        parent_receipt,
+    )
     validate_original_verifier(artifact, verifier)
 
     # Each negative mutates evidence while leaving the expected counts and
@@ -183,16 +258,60 @@ def check() -> None:
     expect_failure("missing response", lambda: read_verified_json(issue_response_path.with_name("missing.json"), evidence[str(issue_response_path.relative_to(ROOT))]["sha256"]))
     tampered_response = copy.deepcopy(issue_response)
     tampered_response["body"] += "\nchanged"
-    expect_failure("tampered response body", lambda: validate_hosted_evidence(artifact, tampered_response, issue_receipt, parent_response, parent_receipt))
+    expect_failure(
+        "tampered response body",
+        lambda: validate_hosted_evidence(
+            artifact,
+            tampered_response,
+            issue_response_sha256,
+            issue_receipt,
+            parent_response,
+            parent_response_sha256,
+            parent_receipt,
+        ),
+    )
     tampered_receipt = copy.deepcopy(issue_receipt)
     tampered_receipt["endpoint"] = "repos/cevr/effra/issues/72"
-    expect_failure("tampered receipt endpoint", lambda: validate_hosted_evidence(artifact, issue_response, tampered_receipt, parent_response, parent_receipt))
+    expect_failure(
+        "tampered receipt endpoint",
+        lambda: validate_hosted_evidence(
+            artifact,
+            issue_response,
+            issue_response_sha256,
+            tampered_receipt,
+            parent_response,
+            parent_response_sha256,
+            parent_receipt,
+        ),
+    )
     wrong_member = copy.deepcopy(parent_response)
     next(item for item in wrong_member if isinstance(item, dict) and item.get("number") == 73)["id"] = 5767369412
-    expect_failure("wrong parent member ID", lambda: validate_hosted_evidence(artifact, issue_response, issue_receipt, wrong_member, parent_receipt))
+    expect_failure(
+        "wrong parent member ID",
+        lambda: validate_hosted_evidence(
+            artifact,
+            issue_response,
+            issue_response_sha256,
+            issue_receipt,
+            wrong_member,
+            parent_response_sha256,
+            parent_receipt,
+        ),
+    )
     wrong_inverse = copy.deepcopy(parent_response)
     next(item for item in wrong_inverse if isinstance(item, dict) and item.get("number") == 73)["parent_issue_url"] = "https://github.com/cevr/effra/issues/2"
-    expect_failure("wrong inverse parent URL", lambda: validate_hosted_evidence(artifact, issue_response, issue_receipt, wrong_inverse, parent_receipt))
+    expect_failure(
+        "wrong inverse parent URL",
+        lambda: validate_hosted_evidence(
+            artifact,
+            issue_response,
+            issue_response_sha256,
+            issue_receipt,
+            wrong_inverse,
+            parent_response_sha256,
+            parent_receipt,
+        ),
+    )
     wrong_closure = copy.deepcopy(verifier)
     wrong_closure["sourceClosedFiniteHistories"] = 16
     expect_failure("changed original closure count", lambda: validate_original_verifier(artifact, wrong_closure))
@@ -201,7 +320,20 @@ def check() -> None:
     expect_failure("changed original comment count", lambda: validate_original_verifier(artifact, wrong_comments))
     wrong_source = copy.deepcopy(issue_receipt)
     wrong_source["sourceCommit"] = "0" * 40
-    expect_failure("changed source binding", lambda: validate_hosted_evidence(artifact, issue_response, wrong_source, parent_response, parent_receipt))
+    expect_failure(
+        "changed source binding",
+        lambda: validate_hosted_evidence(
+            artifact,
+            issue_response,
+            issue_response_sha256,
+            wrong_source,
+            parent_response,
+            parent_response_sha256,
+            parent_receipt,
+        ),
+    )
+    expect_rehashed_response_rejection("issue")
+    expect_rehashed_response_rejection("parent")
 
 
 if __name__ == "__main__":
