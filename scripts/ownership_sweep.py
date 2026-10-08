@@ -12,12 +12,21 @@ right. Output classes for a program decided differently:
   policy       base admits, head refuses, the row records "declared-row-policy": the refusal
                rests on what its declared rows admit, not on an executed failure (a raising
                twin witnesses the shape; see scripts/ownership_truth.py)
+  twin         base admits, head refuses, the row is recorded unsafe but executes safe on its
+               recorded schedule, and its raising twin (<row>_raising) witnesses the shape: a
+               reviewed mismatch of internal/compiler/testdata/ownership_matrix/known_mismatches.json.
+               It is labelled by its executed class, so it is not an improvement.
   unsound      base refuses, head admits, execution is unsafe or row-unsafe (head regressed)
   relaxed      base refuses, head admits, execution is safe
 
+A matrix or probe row whose recorded class disagrees with its executed class (a known mismatch
+which is neither a twin-witnessed row nor a row the erased checker cannot execute) fails the
+sweep, as does a known mismatch whose recorded class is no longer the row's. Improvements which
+rest on the oracle alone (rows with a later, non-erasable diagnostic) are counted and printed.
+
 Matrix and probe rows are judged by their recorded truth (executed by
-scripts/ownership_truth.py); --extra programs are executed here, three times,
-and are safe only if every run is. A program executes one path, so a
+scripts/ownership_truth.py); --extra programs are executed here, three times
+per target, and are safe only if every run is. A program executes one path, so a
 refusal of a path-dependent program is not an over-refusal: --expect names
 those in a JSON object {file name: reason}, reported as "expected" and not
 counted as a regression. Programs the erased checker cannot run are
@@ -49,6 +58,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from ownership_truth import POLICY, classify, env, execute, failure_labels  # noqa: E402
 
 REFUSALS = ("EF123", "EF107")
+TWIN = "twin-witnessed"
+ORACLE = "+oracle"
 
 
 def refusals(binary, path, target, tmp):
@@ -74,14 +85,15 @@ def main():
     ap.add_argument("--dump", required=True)
     ap.add_argument("--extra", action="append", default=[], help="directory of *.ef programs (default: internal/compiler/testdata/ownership_sweep and examples)")
     ap.add_argument("--expect")
+    ap.add_argument("--known", help="reviewed mismatches between recorded and executed truth (default: the matrix known_mismatches.json)")
     ap.add_argument("--jobs", type=int, default=8)
     ap.add_argument("--strict", action="store_true", help="fail on the policy rows too")
     a = ap.parse_args()
-    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     if not a.extra:
-        a.extra = [os.path.join(root, "internal/compiler/testdata/ownership_sweep"), os.path.join(root, "examples")]
+        a.extra = [os.path.join(repo, "internal/compiler/testdata/ownership_sweep"), os.path.join(repo, "examples")]
     if a.expect is None:
-        a.expect = os.path.join(root, "internal/compiler/testdata/ownership_sweep/expect.json")
+        a.expect = os.path.join(repo, "internal/compiler/testdata/ownership_sweep/expect.json")
     tmp = os.path.join(a.dump, "tmp")
     work = os.path.join(a.dump, "sweep")
     os.makedirs(tmp, exist_ok=True)
@@ -110,6 +122,13 @@ def main():
 
     corpus_targets = {key: targets for key, _, targets in corpus}
     expect = json.load(open(a.expect)) if a.expect else {}
+    if a.known is None:
+        a.known = os.path.join(repo, "internal/compiler/testdata/ownership_matrix/known_mismatches.json")
+    known = json.load(open(a.known)) if os.path.exists(a.known) else {}
+    recorded_by_row = {key + " [" + t + "]": c for key, _, targets in corpus for t, c in targets.items() if c}
+    stale = sorted(row for row, mismatch in known.items() if row in recorded_by_row and recorded_by_row[row] != mismatch["recorded"])
+    for row in stale:
+        print(f"STALE        {row}: recorded {recorded_by_row[row]}, known mismatch says {known[row]['recorded']}")
 
     def one(item):
         key, path, targets = item
@@ -131,10 +150,25 @@ def main():
     for item in skipped:
         print(f"skipped      {item}")
 
+    def labelled(key, target, recorded):
+        """The class of a recorded row: its executed class where the reviewed
+        mismatches say the two differ. A twin-witnessed row executes safe; a row
+        the erased checker cannot run keeps its recorded class (the oracle's)."""
+        mismatch = known.get(key + " [" + target + "]")
+        if mismatch is None:
+            return recorded
+        if mismatch["recorded"] != recorded:
+            return "stale:" + mismatch["recorded"]
+        if mismatch["executed"] == "safe" and key.startswith("matrix/") and key + "_raising" in corpus_targets:
+            return TWIN
+        if mismatch["executed"].startswith("unknown:diagnostics"):
+            return recorded + ORACLE
+        return "disagree:" + mismatch["executed"]
+
     def execute_one(item):
         key, path, target, base_refuses, recorded = item
         if recorded is not None:
-            return key, target, base_refuses, recorded
+            return key, target, base_refuses, labelled(key, target, recorded)
         # A race decides some programs (a failing child with no sleep): a
         # program is safe only if every run is.
         labels = failure_labels(path)
@@ -142,10 +176,21 @@ def main():
         run = next((r for r in runs if r != "safe"), "safe")
         return key, target, base_refuses, run
 
-    counts = {"regression": 0, "improvement": 0, "policy": 0, "unsound": 0, "relaxed": 0, "expected": 0, "unverified": 0}
+    counts = {"regression": 0, "improvement": 0, "policy": 0, "twin": 0, "unsound": 0, "relaxed": 0, "expected": 0, "unverified": 0}
+    oracle_only = 0
+    disagree = len(stale)
     with cf.ThreadPoolExecutor(a.jobs) as pool:
         for key, target, base_refuses, run in pool.map(execute_one, different):
-            if run == "safe":
+            if run.startswith(("stale:", "disagree:")):
+                disagree += 1
+                print(f"DISAGREE     {key} [{target}] {run}")
+                continue
+            if run.endswith(ORACLE):
+                run = run[: -len(ORACLE)]
+                oracle_only += 1
+            if run == TWIN:
+                kind = "unsound" if base_refuses else "twin"
+            elif run == "safe":
                 kind = "relaxed" if base_refuses else "regression"
                 if kind == "regression" and os.path.basename(key) in expect:
                     kind = "expected"
@@ -160,8 +205,9 @@ def main():
     print("with the declared-row policy:    " + json.dumps(counts))
     strict = dict(counts, regression=counts["regression"] + counts["policy"], policy=0)
     print("without the declared-row policy: " + json.dumps(strict))
+    print(f"{oracle_only} decisions rest on the recorded oracle alone (the row has no executable witness); {disagree} recorded/executed disagreements")
     worst = strict if a.strict else counts
-    sys.exit(1 if worst["regression"] or worst["unsound"] else 0)
+    sys.exit(1 if worst["regression"] or worst["unsound"] or disagree else 0)
 
 
 if __name__ == "__main__":

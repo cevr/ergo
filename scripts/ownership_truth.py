@@ -38,6 +38,11 @@ the recorded class of every matrix row, in generator order. It needs an
 unfiltered run without drift, so every row is either executed truth, a policy
 row with its twin, or a known mismatch.
 
+Each program is executed once per target (the sweep repeats the programs it executes itself). The
+raising twins of the policy rows need Files, which the JS host lacks, so the 64 policy programs and
+their twins are Go-only; the shape is executed on both targets by the portable controls
+(cc_joins_in_order, cc_joins_in_order_first_caught and the cc_alt_* rows).
+
 A probe with a "witness" in probes.json is not executed itself: its source
 never runs the shape, or its failure races the exit. The named twin (the
 same shape made deterministic) is executed and must show the probe's truth.
@@ -81,11 +86,11 @@ def build_erased(out, root, scratch):
     shutil.rmtree(tmp, ignore_errors=True)
 
 
-def discard_build(path):
+def discard_build(directory, path):
     """Remove what `ef run` built beside the program (a native binary or a bundle of several MB per program)."""
     import glob
     import shutil
-    stem = os.path.join(os.path.dirname(path), "dist", os.path.splitext(os.path.basename(path))[0])
+    stem = os.path.join(directory, "dist", os.path.splitext(os.path.basename(path))[0])
     # exactly this program's outputs: the file or directory named by the stem, and "<stem>.<ext>" files
     for built in [stem] + glob.glob(glob.escape(stem) + ".*"):
         if os.path.isdir(built):
@@ -95,11 +100,20 @@ def discard_build(path):
 
 
 def execute(binary, path, target, tmp):
+    """Run one program on one target in a directory of its own: the Go and the JS
+    run of a program (and its repeats) never share a dist directory, so one
+    cannot discard the other's build output."""
+    import shutil
+    directory = os.path.join(os.path.dirname(path), "target-" + target)
+    os.makedirs(directory, exist_ok=True)
+    copy = os.path.join(directory, os.path.basename(path))
+    shutil.copy(path, copy)
     try:
         p = subprocess.run([binary, "run", os.path.basename(path), "--target", target], capture_output=True, text=True,
-                           env=env(tmp), timeout=300, cwd=os.path.dirname(path))
+                           env=env(tmp), timeout=300, cwd=directory)
     finally:
-        discard_build(path)
+        discard_build(directory, path)
+        os.remove(copy)
     out = [l for l in p.stdout.splitlines() if l.strip()]
     err = [l for l in p.stderr.splitlines() if l.strip()]
     return p.returncode, out, err
