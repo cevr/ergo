@@ -6,7 +6,7 @@
   },
   "inputSnapshot": {
     "path": "docs/wayfinder/migration/input-manifest.json",
-    "sha256": "cf9b8b55b062f4d84b8f87ab51a73a7e38b8d92ea99f42a380be3fbf0240059b"
+    "sha256": "82e5751d2a5e9ee4a2bcd3ec8ea55dbbe834ce8e716a66770189bc90804b661a"
   },
   "items": [
     {
@@ -551,6 +551,13 @@
       "localId": "research-foundations",
       "sourceSha256": "938d822599a253dfa43339da15937bfb0d6ba67690c70e7cec9938ec3f0a141f",
       "title": "Which production patterns constrain the next foundation contracts?"
+    },
+    {
+      "comments": [],
+      "desiredState": "open",
+      "localId": "run-binding",
+      "sourceSha256": "0c4fdd660f8f71bf217027c306e4a749f547a35ff800b60aad8d502a245c4a7b",
+      "title": "Generalized run sequencing and checked userland binding"
     },
     {
       "comments": [

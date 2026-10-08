@@ -1,9 +1,9 @@
 {
-  "canonicalContentSha256": "cf9b8b55b062f4d84b8f87ab51a73a7e38b8d92ea99f42a380be3fbf0240059b",
+  "canonicalContentSha256": "82e5751d2a5e9ee4a2bcd3ec8ea55dbbe834ce8e716a66770189bc90804b661a",
   "counts": {
-    "issueFiles": 71,
+    "issueFiles": 72,
     "pendingHostedIdentities": 67,
-    "verifiedHostedIdentities": 4
+    "verifiedHostedIdentities": 5
   },
   "historicalLinkRevision": {
     "commit": "779dc58368149452b0fd42b0debb291e3001c8ac",
@@ -12,11 +12,11 @@
   },
   "inputs": {
     "hostedMapping": {
-      "localIssueCount": 71,
+      "localIssueCount": 72,
       "path": "docs/wayfinder/hosted-identities.json",
       "pendingHostedCount": 67,
-      "sha256": "95cc0a07a5d1db07f6f6e5e1212728d464010af8ed87bdc7862023a99bf3aab4",
-      "verifiedHostedCount": 4
+      "sha256": "9d9bd3f595e34459531ef245132f96a09170e36e81fcdda980b50a4896f8faaf",
+      "verifiedHostedCount": 5
     },
     "issues": [
       {
@@ -1069,6 +1069,22 @@
         "metadataSha256": "576f88b90be03854bfeb9a32d1d287f104ecb97b6d14d2b810d1d75e538336c2",
         "path": "docs/wayfinder/issues/research-foundations.md",
         "sourceSha256": "938d822599a253dfa43339da15937bfb0d6ba67690c70e7cec9938ec3f0a141f"
+      },
+      {
+        "metadata": {
+          "assignee": "cevr",
+          "blocked_by": [],
+          "id": "run-binding",
+          "labels": [
+            "wayfinder:research"
+          ],
+          "parent": "map",
+          "status": "open",
+          "title": "Generalized run sequencing and checked userland binding"
+        },
+        "metadataSha256": "660ee9aa76147706f6d8e1a98ba31421d767b6fd13df5f6bfb0a54b7c5b0220a",
+        "path": "docs/wayfinder/issues/run-binding.md",
+        "sourceSha256": "0c4fdd660f8f71bf217027c306e4a749f547a35ff800b60aad8d502a245c4a7b"
       },
       {
         "metadata": {

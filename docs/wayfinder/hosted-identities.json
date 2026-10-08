@@ -690,6 +690,18 @@
       "localTitle": "Which production patterns constrain the next foundation contracts?"
     },
     {
+      "hostedBodySha256": "4c5b6b7637d3e4e135aa946cfaff0f25bdd8483a94840d065794a608262c4043",
+      "hostedIssueId": 5767369413,
+      "hostedIssueNumber": 73,
+      "hostedState": "open",
+      "hostedStatus": "verified",
+      "hostedTitle": "Generalized run sequencing and checked userland binding",
+      "hostedUrl": "https://github.com/cevr/effra/issues/73",
+      "identityKind": "hosted-verified",
+      "localId": "run-binding",
+      "localTitle": "Generalized run sequencing and checked userland binding"
+    },
+    {
       "hostedBodySha256": null,
       "hostedIssueId": null,
       "hostedIssueNumber": null,
@@ -858,11 +870,11 @@
       "localTitle": "Pinned upstream tests and executable conformance mapping"
     }
   ],
-  "localIssueCount": 71,
+  "localIssueCount": 72,
   "mapLocalId": "map",
   "migrationStatus": "pending-first-hosted-publication",
   "pendingHostedCount": 67,
   "repository": "cevr/effra",
   "schemaVersion": 2,
-  "verifiedHostedCount": 4
+  "verifiedHostedCount": 5
 }
