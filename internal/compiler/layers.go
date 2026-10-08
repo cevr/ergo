@@ -627,13 +627,17 @@ func (c *checker) provideLayer(e *Expr, env map[string]checkedExpression, inEffe
 		program.setOwnership(c.unknownOwnershipID(c.innermostValue(program.resultID())))
 	}
 	program = c.closeOccurrence(program, lexicalOwner(region))
+	// A failure payload the provision owns leaves the provision owned by
+	// the closed provision (design §5.4 F15), refused only where a handler
+	// dereferences it.
+	program = c.closeRegionFailures(c.completeFailures(program), region, ownershipOwnerProvision)
 	var escaping []OwnershipFact
 	for _, fact := range program.captureFacts() {
 		if fact.layer > 0 {
 			escaping = append(escaping, fact)
 		}
 	}
-	escaping = expandRelations(slices.Concat(program.ownershipFacts(), escaping))
+	escaping = expandRelations(slices.Concat(program.ownershipFacts(), escaping, storedRecipeEvidence(program)))
 	uncertain := false
 	for _, fact := range escaping {
 		uncertain = uncertain || fact.Status == "unknown"

@@ -201,11 +201,17 @@ func collapseRecipeFacts(facts []OwnershipFact) []OwnershipFact {
 // and its innermost value hold or return only those handles or handles one of
 // its executed layers acquired (design §5.1: a parameter recipe has Param
 // layer evidence; only a recipe with unknown held handles is ⊤).
-func (c *checker) opaqueRecipe(id TypeID, held []OwnershipFact) (ownership, captures []OwnershipFact) {
+//
+// Its failure payloads are bounded the same way: a payload of layer d holds
+// what the recipe holds or what layers 0 ... d acquired.
+func (c *checker) opaqueRecipe(id TypeID, held []OwnershipFact) checkedExpression {
 	held = collapseRecipeFacts(held)
 	layers := c.recipeDepth(id)
-	opaque := c.opaqueLayers(held, c.innermostValue(id), identityOwnerEnv(layers), recipeResultOrigin)
-	return opaque.ownership, normalizeFacts(append(cloneFacts(held), opaque.captures...))
+	opaque := c.opaqueLayers(held, c.innermostValue(id), identityOwnerEnv(layers), recipeResultOrigin, c.failureLayerRows(id))
+	out := c.checkedDataID(id, nil, nil)
+	out.value = c.values.occurrence(id, opaque.ownership, normalizeFacts(append(cloneFacts(held), opaque.captures...)))
+	out.failures = opaque.failures
+	return out
 }
 
 const recipeResultOrigin = "recipe-result"
@@ -218,7 +224,8 @@ func (c *checker) recipeOccurrence(value checkedExpression, retained bool, typeI
 		value.value = c.values.occurrence(typeID, value.ownershipFacts(), value.captureFacts())
 		return value
 	}
-	ownership, captures := c.opaqueRecipe(typeID, held)
-	value.value = c.values.occurrence(typeID, ownership, captures)
+	opaque := c.opaqueRecipe(typeID, held)
+	value.value = opaque.value
+	value.failures = opaque.failures
 	return value
 }

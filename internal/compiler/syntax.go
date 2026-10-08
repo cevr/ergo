@@ -156,6 +156,8 @@ type Function struct {
 	RowParameters  []RowParameter
 	TypeParameters []TemplateParameter
 	returnFields   map[string]checkedExpression
+	// failures is the summary's failure payload evidence per call layer.
+	failures failureEvidence
 	// returnsNever records a checked body with no successful completion.
 	returnsNever           bool
 	failureID              RowID

@@ -29,6 +29,7 @@ var occurrenceSlots = map[string]occurrenceSlotClass{
 	"checkedExpression.fields":           occurrenceEvidence,
 	"checkedExpression.value":            occurrenceEvidence,
 	"checkedExpression.child":            occurrenceEvidence,
+	"checkedExpression.failures":         occurrenceEvidence,
 	"checkedExpression.callableEvidence": occurrenceEvidence,
 	"checkedExpression.evaluation":       occurrenceRows,
 	"checkedExpression.executed":         occurrenceRows,
@@ -44,6 +45,14 @@ var occurrenceSlots = map[string]occurrenceSlotClass{
 
 	"ExpressionEvaluation.failureRow": occurrenceRows,
 	"ExpressionEvaluation.serviceRow": occurrenceRows,
+	// The payloads and uses an evaluation incurs belong to the evaluating
+	// body, like its rows: they are combined by union and consumed at the
+	// body's own edges (scope, function), never rewritten with a value.
+	"ExpressionEvaluation.payloads": occurrenceRows,
+	"ExpressionEvaluation.uses":     occurrenceRows,
+
+	"failureKey.layer": occurrenceEvidence,
+	"failureKey.label": occurrenceEvidence,
 
 	"OwnershipFact.Path":                occurrenceEvidence,
 	"OwnershipFact.Status":              occurrenceEvidence,
@@ -69,6 +78,7 @@ var occurrenceSlots = map[string]occurrenceSlotClass{
 	"callbackResultRelation.path":      occurrenceEvidence,
 	"callbackResultRelation.held":      occurrenceEvidence,
 	"callbackResultRelation.effect":    occurrenceEvidence,
+	"callbackResultRelation.failure":   occurrenceEvidence,
 
 	"callableEvidence.callees":       occurrenceMetadata,
 	"callableEvidence.count":         occurrenceEvidence,
@@ -89,6 +99,8 @@ const (
 	capturesSlot
 	// childSlot is the result evidence of a Fiber's child.
 	childSlot
+	// failuresSlot is the payload evidence of one failure of one layer.
+	failuresSlot
 )
 
 // mapOccurrenceFacts rewrites every fact slot of an occurrence and of its
@@ -99,6 +111,11 @@ func mapOccurrenceFacts(e checkedExpression, rewrite func(occurrence checkedExpr
 	out.value = e.value.withOccurrenceFacts(rewrite(e, ownershipSlot, e.ownershipFacts()), rewrite(e, capturesSlot, e.captureFacts()))
 	if len(e.child) > 0 {
 		out.child = rewrite(e, childSlot, cloneFacts(e.child))
+	}
+	if len(e.failures) > 0 {
+		out.failures = mapFailureFacts(e.failures, func(facts []OwnershipFact) []OwnershipFact {
+			return rewrite(e, failuresSlot, facts)
+		})
 	}
 	if e.fields != nil {
 		out.fields = make(map[string]checkedExpression, len(e.fields))
@@ -131,9 +148,13 @@ func (c *checker) joinOccurrence(a, b checkedExpression, span Span) checkedExpre
 }
 
 // joinOccurrenceSlots joins every slot of one occurrence except its field
-// table, whose join is bounded by the caller's field budget.
+// table, whose join is bounded by the caller's field budget. Payload
+// evidence is completed for each alternative's own rows first, so a failure
+// one alternative raises without evidence stays unknown in the join.
 func (c *checker) joinOccurrenceSlots(a, b checkedExpression) checkedExpression {
+	a, b = c.completeFailures(a), c.completeFailures(b)
 	t := a.clone()
+	t.failures = mergeFailures(a.failures, b.failures)
 	t.setOwnership(mergeFacts(a.ownershipFacts(), b.ownershipFacts()))
 	t.setCaptures(mergeFacts(a.captureFacts(), b.captureFacts()))
 	t.child = mergeFacts(a.child, b.child)

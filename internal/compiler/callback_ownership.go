@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 )
@@ -21,8 +22,9 @@ type callableEvidence struct {
 // callbackResultRelation is the deferred relation ρ of a Rel owner (design
 // §3.1): the owners of one slot of the occurrence produced by invoking callee
 // on arguments. result is the callee's declared result, effect its mode, and
-// the slot is either the held set of invocation layer held (held >= 1) or
-// the innermost value at path (held < 0).
+// the slot is the held set of invocation layer held (held >= 1), the
+// innermost value at path (held < 0), or, when failure is set, the payload
+// of failure raised by invocation layer held at path (design §5.2 F4).
 type callbackResultRelation struct {
 	key       string
 	callee    callableEvidence
@@ -31,6 +33,7 @@ type callbackResultRelation struct {
 	path      string
 	held      int
 	effect    bool
+	failure   string
 }
 
 func namedCallableEvidence(f *Function) callableEvidence {
@@ -79,7 +82,7 @@ func substituteCallableEvidence(evidence callableEvidence, f *Function, argument
 
 // Interning retained semantic evidence, rather than occurrence addresses,
 // makes recursive summary convergence and relation storage explicitly finite.
-func (c *checker) callbackRelation(callee callableEvidence, arguments []checkedExpression, result TypeID, path string, held int, effect bool) *callbackResultRelation {
+func (c *checker) callbackRelation(callee callableEvidence, arguments []checkedExpression, result TypeID, path string, held int, effect bool, failure string) *callbackResultRelation {
 	var key strings.Builder
 	writeEvidence := func(e callableEvidence) {
 		if e.parameter != nil {
@@ -96,7 +99,7 @@ func (c *checker) callbackRelation(callee callableEvidence, arguments []checkedE
 		fmt.Fprintf(&key, "/%t;", e.unresolved)
 	}
 	writeEvidence(callee)
-	fmt.Fprintf(&key, "%d:%s:%d:%t;", result, path, held, effect)
+	fmt.Fprintf(&key, "%d:%s:%d:%t:%q;", result, path, held, effect, failure)
 	writeFacts := func(facts []OwnershipFact) {
 		fmt.Fprintf(&key, "facts:%d;", len(facts))
 		for _, fact := range facts {
@@ -118,7 +121,21 @@ func (c *checker) callbackRelation(callee callableEvidence, arguments []checkedE
 		writeFacts(argument.ownershipFacts())
 		writeFacts(argument.captureFacts())
 		writeFacts(argument.child)
+		fmt.Fprintf(&key, "failures:%d;", len(argument.failures))
+		for _, k := range sortedFailureKeys(argument.failures) {
+			fmt.Fprintf(&key, "%d:%q;", k.layer, k.label)
+			writeFacts(argument.failures[k])
+		}
 		fmt.Fprintf(&key, "rows:%d:%d:%d:%d;", argument.evaluation.failureRowID(), argument.evaluation.serviceRowID(), argument.executed.failureRowID(), argument.executed.serviceRowID())
+		for _, evaluation := range []ExpressionEvaluation{argument.evaluation, argument.executed} {
+			labels := slices.Sorted(maps.Keys(evaluation.payloads))
+			fmt.Fprintf(&key, "payloads:%d;", len(labels))
+			for _, label := range labels {
+				fmt.Fprintf(&key, "%q;", label)
+				writeFacts(evaluation.payloads[label])
+			}
+			writeFacts(evaluation.uses)
+		}
 		names := []string{}
 		for name := range argument.fields {
 			names = append(names, name)
@@ -149,19 +166,22 @@ func (c *checker) callbackRelation(callee callableEvidence, arguments []checkedE
 	if c.callbackRelations == nil {
 		c.callbackRelations = map[string]*callbackResultRelation{}
 	}
-	relation := &callbackResultRelation{key: id, callee: callee, arguments: append([]checkedExpression{}, arguments...), result: result, path: path, held: held, effect: effect}
+	relation := &callbackResultRelation{key: id, callee: callee, arguments: append([]checkedExpression{}, arguments...), result: result, path: path, held: held, effect: effect, failure: failure}
 	c.callbackRelations[id] = relation
 	return relation
 }
 
 // invocation is the layered evidence of one invocation of a callable: its
-// innermost value's ownership and fields, and the held sets of the layers it
-// produces. Invocation layer 0 is the callee's own execution for an effect
-// callee, and the produced recipe's first layer for a pure one. Callers add
-// the layer-0 held set (the arguments an effect invocation uses).
+// innermost value's ownership and fields, the held sets of the layers it
+// produces and the payloads of their failures. Invocation layer 0 is the
+// callee's own execution for an effect callee, and the produced recipe's
+// first layer for a pure one. A summarized callee's layer-0 held set is the
+// handles its body dereferences; callers of an unknown callee add the
+// arguments it was given (design §4.2).
 type invocation struct {
 	ownership []OwnershipFact
 	captures  []OwnershipFact
+	failures  failureEvidence
 	fields    map[string]checkedExpression
 	evidence  callableEvidence
 }
@@ -197,24 +217,35 @@ func (c *checker) innermostValue(id TypeID) TypeID {
 //   - Any other callee is opaque. Following language-abstractions.md, it
 //     holds whatever it was given and, for an effect callee, whatever the
 //     executors of its layers acquired.
-func (c *checker) invocationEvidence(callee callableEvidence, arguments []checkedExpression, result TypeID, effect bool, env []OwnershipFact, depth int) invocation {
+//
+// callRow is the callee's own failure row (for an effect callee), which
+// bounds the failures an opaque invocation's call layer raises.
+func (c *checker) invocationEvidence(callee callableEvidence, arguments []checkedExpression, result TypeID, effect bool, callRow RowID, env []OwnershipFact, depth int) invocation {
 	switch {
 	case callee.parameter != nil && !callee.unresolved:
-		return c.relationInvocation(callee, arguments, result, effect, env)
+		return c.relationInvocation(callee, arguments, result, effect, callRow, env)
 	case callee.unresolved || callee.count == 0:
-		return c.opaqueInvocation(arguments, result, effect, env)
+		return c.opaqueInvocation(arguments, result, effect, callRow, env)
 	}
 	var out invocation
+	var failures failureEvidence
+	var uses []OwnershipFact
 	succeeding := 0
 	for _, f := range callee.callees[:callee.count] {
-		if f.returnsNever {
-			continue
-		}
 		var one invocation
 		if len(f.TypeParameters) > 0 || len(f.RowParameters) > 0 || f.Effect != effect {
-			one = c.opaqueInvocation(arguments, result, effect, env)
+			one = c.opaqueInvocation(arguments, result, effect, callRow, env)
 		} else {
 			one = c.summaryInvocation(f, arguments, env, depth)
+		}
+		// A callee which never succeeds still executes its call layer: it
+		// uses the handles that layer dereferences and raises its failures.
+		failures = mergeFailures(failures, one.failures)
+		if effect {
+			uses = mergeFacts(uses, heldAt(one.captures, 0))
+		}
+		if f.returnsNever {
+			continue
 		}
 		if succeeding == 0 {
 			out = one
@@ -226,6 +257,8 @@ func (c *checker) invocationEvidence(callee callableEvidence, arguments []checke
 		}
 		succeeding++
 	}
+	out.failures = failures
+	out.captures = mergeFacts(out.captures, uses)
 	return out
 }
 
@@ -240,8 +273,11 @@ func (c *checker) summaryInvocation(f *Function, arguments []checkedExpression, 
 	out := invocation{
 		ownership: c.instantiateCallbackFacts(c.rewriteFacts(f.Ownership, r), f, arguments, depth),
 		captures:  c.instantiateCallbackFacts(c.rewriteFacts(f.Captures, r), f, arguments, depth),
-		fields:    c.instantiateFieldOccurrences(fields, f, arguments, nil, nil, depth),
-		evidence:  substituteCallableEvidence(f.returnCallableEvidence, f, arguments),
+		failures: c.completeFailureRows(c.instantiateFailures(mapFailureFacts(f.failures, func(facts []OwnershipFact) []OwnershipFact {
+			return c.rewriteFacts(facts, r)
+		}), f, arguments, depth), c.callFailureRows(f.returnID, f.Effect, f.failureID)),
+		fields:   c.instantiateFieldOccurrences(fields, f, arguments, nil, nil, depth),
+		evidence: substituteCallableEvidence(f.returnCallableEvidence, f, arguments),
 	}
 	out.ownership, out.captures = c.containerFieldFacts(out.ownership, out.captures, out.fields, envTail(env))
 	return out
@@ -278,16 +314,38 @@ func (c *checker) containerFieldFacts(ownership, captures []OwnershipFact, field
 }
 
 // relationInvocation defers an invocation of a callable parameter: every
-// handle-carrying slot of the invocation is a Rel atom over env.
-func (c *checker) relationInvocation(callee callableEvidence, arguments []checkedExpression, result TypeID, effect bool, env []OwnershipFact) invocation {
+// handle-carrying slot of the invocation, failure payloads included (design
+// §5.2 F4), is a Rel atom over env.
+func (c *checker) relationInvocation(callee callableEvidence, arguments []checkedExpression, result TypeID, effect bool, callRow RowID, env []OwnershipFact) invocation {
 	var out invocation
 	encoded := encodeOwnerEnv(env)
+	for layer, labels := range c.callFailureRows(result, effect, callRow) {
+		for _, label := range labels {
+			payload, ok := c.failurePayloadType(label)
+			if !ok {
+				continue
+			}
+			var facts []OwnershipFact
+			for _, path := range c.ownershipPathsID(payload, "") {
+				relation := c.callbackRelation(callee, arguments, result, path, layer, effect, label)
+				fact := OwnershipFact{Path: path, Status: "unknown", Origin: "callback-result", ownerKind: ownershipOwnerRelation, callbackRelation: relation, relationEnv: encoded}
+				if relation == nil {
+					fact = budgetTop(fact)
+				}
+				facts = append(facts, fact)
+			}
+			if out.failures == nil {
+				out.failures = failureEvidence{}
+			}
+			out.failures[failureKey{layer, label}] = normalizeFacts(facts)
+		}
+	}
 	atom := func(path string, held int) OwnershipFact {
 		layer := 0
 		if held > 0 {
 			layer = held
 		}
-		relation := c.callbackRelation(callee, arguments, result, path, held, effect)
+		relation := c.callbackRelation(callee, arguments, result, path, held, effect, "")
 		fact := OwnershipFact{Path: path, Status: "unknown", Origin: "callback-result", ownerKind: ownershipOwnerRelation, callbackRelation: relation, relationEnv: encoded, layer: layer}
 		if relation == nil {
 			return budgetTop(fact)
@@ -312,18 +370,23 @@ func (c *checker) relationInvocation(callee callableEvidence, arguments []checke
 // callee has no summary: each produced layer and the innermost value may
 // hold any handle the arguments hold, and any handle acquired by the
 // executor of an enclosing invocation layer.
-func (c *checker) opaqueInvocation(arguments []checkedExpression, result TypeID, effect bool, env []OwnershipFact) invocation {
-	return c.opaqueProducer(arguments, result, effect, env, opaqueProducerOrigin)
+func (c *checker) opaqueInvocation(arguments []checkedExpression, result TypeID, effect bool, callRow RowID, env []OwnershipFact) invocation {
+	return c.opaqueProducer(arguments, result, effect, callRow, env, opaqueProducerOrigin)
 }
 
 // opaqueProducer is opaqueInvocation with the provenance label of the
 // acquisitions it assumes.
-func (c *checker) opaqueProducer(arguments []checkedExpression, result TypeID, effect bool, env []OwnershipFact, origin string) invocation {
+func (c *checker) opaqueProducer(arguments []checkedExpression, result TypeID, effect bool, callRow RowID, env []OwnershipFact, origin string) invocation {
+	return c.opaqueLayers(givenFacts(arguments), result, env, origin, c.callFailureRows(result, effect, callRow))
+}
+
+// givenFacts is what a set of arguments holds, collapsed to its roots.
+func givenFacts(arguments []checkedExpression) []OwnershipFact {
 	var given []OwnershipFact
 	for _, argument := range arguments {
 		given = append(given, collapseRecipeFacts(heldFacts(argument, 0))...)
 	}
-	return c.opaqueLayers(given, result, env, origin)
+	return given
 }
 
 // opaqueLayers is the conservative evidence of layers whose producer is not
@@ -331,7 +394,10 @@ func (c *checker) opaqueProducer(arguments []checkedExpression, result TypeID, e
 // holds or returns was either given to it (given) or acquired by one of the
 // layers executed so far, so it is owned by given or by the executor env[j]
 // of such a layer.
-func (c *checker) opaqueLayers(given []OwnershipFact, result TypeID, env []OwnershipFact, origin string) invocation {
+//
+// rows is the failure row of each layer: a payload of layer d holds a handle
+// given to it or acquired by the executor of one of layers 0 ... d.
+func (c *checker) opaqueLayers(given []OwnershipFact, result TypeID, env []OwnershipFact, origin string, rows [][]string) invocation {
 	acquired := func(path string, below int, layer int) []OwnershipFact {
 		var out []OwnershipFact
 		for _, fact := range given {
@@ -362,6 +428,41 @@ func (c *checker) opaqueLayers(given []OwnershipFact, result TypeID, env []Owner
 		out.ownership = append(out.ownership, owners...)
 	}
 	out.ownership, out.captures = normalizeFacts(out.ownership), normalizeFacts(out.captures)
+	out.failures = c.opaqueFailures(given, rows, env, origin)
+	return out
+}
+
+// opaqueFailures is the conservative payload evidence of the failures of
+// layers whose producer is not known (design §5.2 F4, F5).
+func (c *checker) opaqueFailures(given []OwnershipFact, rows [][]string, env []OwnershipFact, origin string) failureEvidence {
+	var out failureEvidence
+	for layer, labels := range rows {
+		for _, label := range labels {
+			payload, ok := c.failurePayloadType(label)
+			if !ok {
+				continue
+			}
+			var facts []OwnershipFact
+			for _, path := range c.ownershipPathsID(payload, "") {
+				var owners []OwnershipFact
+				for _, fact := range given {
+					fact.Path, fact.layer = path, 0
+					owners = append(owners, fact)
+				}
+				for level := 0; level <= layer && level < len(env)-1; level++ {
+					owners = append(owners, withOwner(OwnershipFact{Path: path, Origin: origin}, env[level]))
+				}
+				if len(owners) == 0 {
+					owners = []OwnershipFact{{Path: path, Status: "unknown", Origin: origin, potentialOwner: true}}
+				}
+				facts = append(facts, owners...)
+			}
+			if out == nil {
+				out = failureEvidence{}
+			}
+			out[failureKey{layer, label}] = normalizeFacts(facts)
+		}
+	}
 	return out
 }
 
@@ -373,10 +474,17 @@ const operationResultOrigin = "operation-result"
 // operation runs in whichever provider is in scope, so it is an opaque
 // producer (design F5): a service name is not an acquisition proof, and the
 // result is labelled as an operation result rather than an acquisition.
-func (c *checker) operationResult(result TypeID, arguments []checkedExpression, effect bool) (ownership, captures []OwnershipFact) {
+func (c *checker) operationResult(result TypeID, arguments []checkedExpression, effect bool, callRow RowID) invocation {
 	layers := c.invocationLayers(result, effect)
-	evidence := c.opaqueProducer(arguments, result, effect, identityOwnerEnv(layers), operationResultOrigin)
-	return evidence.ownership, evidence.captures
+	return c.opaqueProducer(arguments, result, effect, callRow, identityOwnerEnv(layers), operationResultOrigin)
+}
+
+// instantiateFailures substitutes a callee's parameters in its failure
+// payload evidence, keeping every entry.
+func (c *checker) instantiateFailures(failures failureEvidence, f *Function, arguments []checkedExpression, depth int) failureEvidence {
+	return mapFailureFacts(failures, func(facts []OwnershipFact) []OwnershipFact {
+		return c.instantiateCallbackFacts(facts, f, arguments, depth)
+	})
 }
 
 // instantiateCallbackFacts substitutes a callee's parameters in its summary
@@ -416,15 +524,32 @@ func (c *checker) resolveRelation(fact OwnershipFact, callee callableEvidence, a
 		return []OwnershipFact{budgetTop(fact)}
 	}
 	if callee.parameter != nil && !callee.unresolved {
-		rebuilt := c.callbackRelation(callee, arguments, relation.result, relation.path, relation.held, relation.effect)
+		rebuilt := c.callbackRelation(callee, arguments, relation.result, relation.path, relation.held, relation.effect, relation.failure)
 		if rebuilt == nil {
 			return []OwnershipFact{budgetTop(fact)}
 		}
 		fact.callbackRelation = rebuilt
 		return []OwnershipFact{fact}
 	}
-	evidence := c.invocationEvidence(callee, arguments, relation.result, relation.effect, env, depth)
+	evidence := c.invocationEvidence(callee, arguments, relation.result, relation.effect, emptyRowID, env, depth)
 	var out []OwnershipFact
+	if relation.failure != "" {
+		payload, ok := evidence.failures[failureKey{relation.held, relation.failure}]
+		if !ok {
+			// The resolved callee raises the failure without evidence.
+			top := budgetTop(fact)
+			top.Origin = "callback-result"
+			return []OwnershipFact{top}
+		}
+		for _, resolved := range payload {
+			if !ownershipPathMatches(resolved.Path, relation.path) {
+				continue
+			}
+			resolved.Path, resolved.layer = fact.Path, fact.layer
+			out = append(out, resolved)
+		}
+		return out
+	}
 	if relation.held >= 0 {
 		for _, resolved := range evidence.captures {
 			if resolved.layer != relation.held {
@@ -468,8 +593,13 @@ func relationOwners(fact OwnershipFact) []OwnershipFact {
 	}
 	env := decodeOwnerEnv(fact.relationEnv)
 	limit := len(env) - 1
-	if relation.held >= 0 && relation.held < limit {
-		limit = relation.held
+	reached := relation.held
+	if relation.failure != "" {
+		// A payload of layer held may be acquired by that layer itself.
+		reached++
+	}
+	if relation.held >= 0 && reached < limit {
+		limit = reached
 	}
 	for level := 0; level < limit; level++ {
 		if env[level].ownerKind == ownershipOwnerExec {

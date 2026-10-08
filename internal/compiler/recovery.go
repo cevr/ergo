@@ -42,21 +42,40 @@ func (c *checker) recoverFailure(e *Expr, env map[string]checkedExpression, inEf
 	if result := c.node(node.Result); (result == nil || result.Kind != "never") && !c.assignable(node.Result, t.resultID(), 0) {
 		c.diagnostic("EF106", "recovery handler must return "+c.displayTypeID(t.resultID()), e.Right.Span)
 	}
+	// One binder-aware rule (design §5.5). The handler receives the payload
+	// of E raised by the recovered layer, with that layer's evidence: Exec(0)
+	// is the failing execution, which is still running when the handler is
+	// invoked (effect.go Recover).
+	t = c.completeFailures(t)
+	argument := c.payloadOccurrence(payload, layerPayloads(t.failures, 0)[e.Name])
+	handled := c.handlerResult(handler.callableEvidence, argument, node.Result, node.FailureRow, node.Mode == "effect", e.Span)
+	// Dispatch: the handler dereferences exactly the handles it uses. A
+	// payload owned by a closed owner is refused only when the handler
+	// uses it; Param and Rel obligations are deferred to the enclosing
+	// summary.
+	if uses := expandRelations(handled.uses); hasOwnedClosed(uses) || hasPotentialOwner(uses) {
+		c.reportOwnership("recovery handler uses a failure payload owned by a closed scope", e.Span, ownershipRoots(uses, ""))
+	}
 	// The recovered recipe publishes either the original success or the
 	// handler's invocation result. Join both complete result occurrences
 	// (ownership, held captures and field evidence) and both capture sets:
 	// dropping either branch would turn an acquisition into a false borrowed
-	// proof.
-	argument := c.checkedDataID(payload, c.failurePayloadOwnership(payload), nil)
-	handled := c.handlerResult(handler.callableEvidence, argument, node.Result, t.resultID(), node.Mode == "effect", e.Span)
+	// proof. The handler runs when the recovered layer executes, so the
+	// handles it uses stay obligations of that layer, except the failing
+	// execution's own acquisitions (free_L discharges Exec(0)).
 	t.setOwnership(mergeFacts(t.ownershipFacts(), handled.ownership))
-	t.setCaptures(mergeFacts(mergeFacts(t.captureFacts(), heldFacts(handler, 0)), handled.captures))
+	t.setCaptures(mergeFacts(mergeFacts(mergeFacts(t.captureFacts(), heldFacts(handler, 0)), handled.captures), freeRecoveredLayer(handled.uses)))
 	if handled.succeeds {
 		t.fields = c.joinKnownFields(t.resultID(), t.fields, handled.fields, e.Span)
 	}
 	// A callable produced by the handler has no named-callee evidence.
 	t.callableEvidence = joinCallableEvidence(t.callableEvidence, callableEvidence{})
 	t.callableDecl = nil
+	// The handled failure leaves the recovered layer; the handler's own
+	// failures are raised by that layer's execution.
+	recovered := layerPayloads(t.failures, 0)
+	delete(recovered, e.Name)
+	t.failures = mergeFailures(withLayerPayloads(t.failures, 0, recovered), handled.failures)
 	failures := remove(c.rowLabels(t.failureRow()), e.Name)
 	services := c.rowLabels(t.serviceRow())
 	if node.Mode == "effect" {
@@ -64,32 +83,37 @@ func (c *checker) recoverFailure(e *Expr, env map[string]checkedExpression, inEf
 		services = union(services, c.rowLabels(node.ServiceRow))
 	}
 	t.value = c.recontractRows(t, c.internRow(failures), c.internRow(services))
-	return t
+	return c.completeFailures(t)
 }
 
-// failurePayloadOwnership is the provenance of a payload handed to a recovery
-// handler. `fail` refuses a payload owned by a scope it leaves, so each
-// payload handle is borrowed from outside the failing recipe or acquired by
-// it. Failure rows carry no finer summary, so every handle is treated as
-// acquired: owned by the executor of the recovered recipe's layer, Exec(0).
-func (c *checker) failurePayloadOwnership(payload TypeID) []OwnershipFact {
-	facts := c.unknownOwnershipID(payload)
-	for i := range facts {
-		facts[i] = withOwner(facts[i], execOwner(0))
-		facts[i].Origin = failurePayloadOrigin
+// freeRecoveredLayer is free_L (design §5.5): the handles a recovery
+// handler uses, as obligations of the recovered layer. The failing
+// execution's own acquisitions, Exec(0), are open while the handler runs
+// inside it; every other obligation stays on the layer and is checked where
+// the layer executes.
+func freeRecoveredLayer(uses []OwnershipFact) []OwnershipFact {
+	var out []OwnershipFact
+	for _, fact := range uses {
+		if fact.ownerKind == ownershipOwnerExec && fact.exec == 0 {
+			continue
+		}
+		fact.layer = 0
+		out = append(out, fact)
 	}
-	return normalizeFacts(facts)
+	return normalizeFacts(out)
 }
 
-const failurePayloadOrigin = "failure-payload"
-
-// handledResult is one recovery handler invocation's successful occurrence,
-// numbered like the recovered recipe: the handler runs inside the failing
-// execution, so its result is that execution's success. A handler proven
-// never to succeed has succeeds false and contributes only its rows.
+// handledResult is one recovery handler invocation, numbered like the
+// recovered recipe: the handler runs inside the failing execution, so its
+// result is that execution's success and its failures are that execution's
+// failures. uses is what an effect handler's own execution dereferences,
+// with the payload substituted. A handler proven never to succeed has
+// succeeds false and contributes no success.
 type handledResult struct {
 	ownership []OwnershipFact
 	captures  []OwnershipFact
+	uses      []OwnershipFact
+	failures  failureEvidence
 	fields    map[string]checkedExpression
 	succeeds  bool
 }
@@ -98,7 +122,7 @@ type handledResult struct {
 // handler's invocation layer is the recovered recipe's layer 0; a pure
 // handler's result is that layer's success, one binder deeper than the
 // handler's own numbering.
-func (c *checker) handlerResult(evidence callableEvidence, argument checkedExpression, result, layout TypeID, effect bool, span Span) handledResult {
+func (c *checker) handlerResult(evidence callableEvidence, argument checkedExpression, result TypeID, callRow RowID, effect bool, span Span) handledResult {
 	layers := c.invocationLayers(result, effect)
 	shift := 0
 	if !effect {
@@ -108,8 +132,24 @@ func (c *checker) handlerResult(evidence callableEvidence, argument checkedExpre
 	for i := range env {
 		env[i] = execOwner(i + shift)
 	}
-	invoked := c.invocationEvidence(evidence, []checkedExpression{argument}, result, effect, env, 0)
-	out := handledResult{ownership: invoked.ownership, captures: shiftHeldLayers(invoked.captures, shift), fields: invoked.fields, succeeds: true}
+	invoked := c.invocationEvidence(evidence, []checkedExpression{argument}, result, effect, callRow, env, 0)
+	captures := shiftHeldLayers(invoked.captures, shift)
+	out := handledResult{ownership: invoked.ownership, fields: invoked.fields, failures: shiftFailures(invoked.failures, shift), succeeds: true}
+	if effect {
+		out.uses = heldAt(captures, 0)
+		if !summarizedCallees(evidence, effect) {
+			// An unknown handler uses the payload it is given (§4.2).
+			out.uses = mergeFacts(out.uses, collapseRecipeFacts(heldFacts(argument, 0)))
+		}
+		var produced []OwnershipFact
+		for _, fact := range captures {
+			if fact.layer > 0 {
+				produced = append(produced, fact)
+			}
+		}
+		captures = normalizeFacts(produced)
+	}
+	out.captures = captures
 	if !evidence.unresolved && evidence.count > 0 && evidence.parameter == nil {
 		out.succeeds = slices.ContainsFunc(evidence.callees[:evidence.count], func(f *Function) bool { return !f.returnsNever })
 	}

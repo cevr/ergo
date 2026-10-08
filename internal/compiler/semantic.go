@@ -135,7 +135,9 @@ type RowArgument struct {
 //   - Exec: Exec(i), owned by the executor of layer i of the enclosing
 //     occurrence (see owner_layers.go).
 //   - Lexical: owned by a lexical region (Region "scope:N", "invocation").
-//   - Child, Timeout: Closed(k, site), owned by an owner which has closed.
+//   - Child, Timeout, Scope, Provision: Closed(k, site), owned by an owner
+//     which has closed. Scope and Provision appear only on failure payloads
+//     which outlived their region (design §5.4).
 //   - Relation: Rel(ρ), the owners of a deferred callback result.
 //   - Unknown: no proven owner; with potentialOwner it is ⊤.
 type ownershipOwnerKind uint8
@@ -148,12 +150,14 @@ const (
 	ownershipOwnerChild
 	ownershipOwnerTimeout
 	ownershipOwnerRelation
+	ownershipOwnerScope
+	ownershipOwnerProvision
 )
 
 // closedOwnerKind reports the owner kinds which have completed cleanup by the
 // time a value carrying them is observable.
 func closedOwnerKind(kind ownershipOwnerKind) bool {
-	return kind == ownershipOwnerChild || kind == ownershipOwnerTimeout
+	return kind == ownershipOwnerChild || kind == ownershipOwnerTimeout || kind == ownershipOwnerScope || kind == ownershipOwnerProvision
 }
 
 // OwnershipFact is the bounded ownership evidence carried by a checked value.
@@ -331,6 +335,9 @@ type checkedExpression struct {
 	evaluation ExpressionEvaluation
 	executed   ExpressionEvaluation
 	child      []OwnershipFact
+	// failures is the payload evidence of the failures of each recipe layer
+	// (or of a Fiber's child); see failure_evidence.go.
+	failures failureEvidence
 	// callableDecl is projection metadata only. Its type and row facts are
 	// never read for checking; those facts come from value's canonical node.
 	callableDecl     *Function
@@ -363,6 +370,7 @@ func (e checkedExpression) clone() checkedExpression {
 	copy := e
 	copy.fields = cloneFieldOccurrences(e.fields)
 	copy.child = cloneFacts(e.child)
+	copy.failures = cloneFailures(e.failures)
 	if e.application != nil {
 		application := *e.application
 		application.Arguments = append([]TypeRef{}, e.application.Arguments...)
@@ -2036,14 +2044,6 @@ func hasPotentialOwner(facts []OwnershipFact) bool {
 	return false
 }
 
-func (c *checker) rejectOwnedEscape(facts []OwnershipFact, span Span) {
-	if hasPotentialOwner(facts) {
-		c.reportOwnership("ownership analysis budget exhausted before proving value safe", span, ownershipRoots(facts, c.region))
-	} else if hasOwnedFact(facts, c.region) || hasOwnedClosed(facts) {
-		c.reportOwnership("value owned by closing scope cannot escape", span, ownershipRoots(facts, c.region))
-	}
-}
-
 func (c *checker) withRegion(region string, fn func() checkedExpression) checkedExpression {
 	previous := c.region
 	c.region = region
@@ -2577,6 +2577,14 @@ func (c *checker) prepareFunctionSummaries() {
 	}
 	observedOwnership := map[*Function][][]OwnershipFact{}
 	observedCaptures := map[*Function][][]OwnershipFact{}
+	// Failure payload evidence ascends from ⊥ like the other summary
+	// slots (design §5.2 F18): a member not yet summarized raises its
+	// failures with proven-empty payloads, not unknown ones.
+	for _, f := range cycle {
+		if f.failures == nil {
+			f.failures = c.bottomFailures(f)
+		}
+	}
 	maxIterations := len(cycle) * 8
 	if maxIterations < 32 {
 		maxIterations = 32
@@ -2586,12 +2594,13 @@ func (c *checker) prepareFunctionSummaries() {
 		f := queue[head]
 		queued[f] = false
 		beforeOwnership, beforeCaptures := cloneFacts(f.Ownership), cloneFacts(f.Captures)
+		beforeFailures := cloneFailures(f.failures)
 		beforeCallable := f.returnCallableEvidence
 		c.function(f, false)
 		observedOwnership[f] = append(observedOwnership[f], beforeOwnership, cloneFacts(f.Ownership))
 		observedCaptures[f] = append(observedCaptures[f], beforeCaptures, cloneFacts(f.Captures))
 		iterations++
-		changed := !slices.Equal(beforeOwnership, f.Ownership) || !slices.Equal(beforeCaptures, f.Captures) || beforeCallable != f.returnCallableEvidence
+		changed := !slices.Equal(beforeOwnership, f.Ownership) || !slices.Equal(beforeCaptures, f.Captures) || !equalFailures(beforeFailures, f.failures) || beforeCallable != f.returnCallableEvidence
 		if !changed {
 			continue
 		}
@@ -2607,6 +2616,8 @@ func (c *checker) prepareFunctionSummaries() {
 		for _, f := range cycle {
 			f.Ownership = conservativeCycleFacts(observedOwnership[f]...)
 			f.Captures = conservativeCycleFacts(observedCaptures[f]...)
+			// Inconclusive payload evidence is unknown (fail closed).
+			f.failures = nil
 			f.returnCallableEvidence = callableEvidence{unresolved: true}
 		}
 	}
@@ -3894,13 +3905,14 @@ func (c *checker) functionWithLocals(f *Function, record bool, locals []Param, a
 		}
 	}
 	f.returnsNever = c.isKind(actual, "never")
-	actual = c.invocationContract(actual, f.Effect)
+	actual = c.invocationContract(c.completeFailures(actual), f.Effect)
 	if f.Identity == "" {
 		f.Identity = "function:" + f.Name
 	}
 	summary := c.summaryOccurrence(actual, f.Effect)
 	f.Ownership = summary.ownershipFacts()
 	f.Captures = summary.captureFacts()
+	f.failures = c.declaredFailures(summary.failures, c.failureLayerRows(actual.valueID()), c.callFailureRows(f.returnID, f.Effect, f.failureID))
 	f.returnCallableEvidence = actual.callableEvidence
 	f.returnFields = cloneFieldOccurrences(summary.fields)
 	declared := c.checkedFunction(f, true, false)
@@ -4115,16 +4127,22 @@ func (c *checker) blockValue(b *Block, env map[string]checkedExpression, effect 
 			if _, exists := c.program.Errors[s.Name]; !exists {
 				c.diagnostic("EF102", "unknown failure "+s.Name, s.Span)
 			}
+			// The payload keeps the owners of the handles it carries (design
+			// §5.2 F1): the failing execution's owners stay attached, and a
+			// handler is checked against the handles it dereferences.
+			var payloadFacts []OwnershipFact
 			if s.Payload != nil {
 				if s.Payload.Kind == "payload" {
 					fields := []Field(nil)
 					if decl := c.errors[s.Name]; decl != nil {
 						fields = decl.Fields
 					}
-					c.rejectOwnedEscape(c.payload(s.Payload, fields, env, s.Payload.Span), s.Payload.Span)
+					payloadFacts = c.payload(s.Payload, fields, env, s.Payload.Span)
 				} else {
 					payload := c.expr(s.Payload, env, false)
-					c.rejectOwnedEscape(heldFacts(payload, 0), s.Payload.Span)
+					if decl := c.errors[s.Name]; decl != nil && len(decl.Fields) == 1 {
+						payloadFacts = prependFacts(decl.Fields[0].Name, heldFacts(payload, 0))
+					}
 					if payload.isEffect() && !c.recipeType(c.singleFailureFieldType(s.Name)) {
 						c.diagnostic("EF105", "failure payload must be pure", s.Payload.Span)
 					}
@@ -4139,11 +4157,11 @@ func (c *checker) blockValue(b *Block, env map[string]checkedExpression, effect 
 			} else if decl := c.errors[s.Name]; decl != nil {
 				// The shorthand `fail Error` and `fail Error()` still need to
 				// satisfy every declared payload field.
-				c.rejectOwnedEscape(c.payload(&Expr{Kind: "payload", Span: s.Span}, decl.Fields, env, s.Span), s.Span)
+				payloadFacts = c.payload(&Expr{Kind: "payload", Span: s.Span}, decl.Fields, env, s.Span)
 			}
 			previousEvaluation := out.evaluation
 			out = c.checkedData("never")
-			out.evaluation = c.unionEvaluationFacts(previousEvaluation, c.evaluation(c.internRow([]string{s.Name}), emptyRowID))
+			out.evaluation = c.unionEvaluationFacts(previousEvaluation, c.evaluationWith(c.internRow([]string{s.Name}), emptyRowID, map[string][]OwnershipFact{s.Name: payloadFacts}, nil))
 			terminated = true
 			c.reasons = append(c.reasons, Contribution{"failure", []string{s.Name}, s.Span})
 			continue
@@ -4388,10 +4406,13 @@ func (c *checker) expr(e *Expr, env map[string]checkedExpression, inEffect bool)
 		if len(f.Captures) > 0 {
 			t.setCaptures(c.instantiateCallbackFacts(f.Captures, f, argumentTypes, 0))
 		}
+		// The callee's failure payloads, instantiated (design §5.2 F3).
+		t.failures = c.instantiateFailures(f.failures, f, argumentTypes, 0)
 		if serviceName != "" {
-			ownership, captures := c.operationResult(resultID, argumentTypes, f.Effect)
-			t.setOwnership(ownership)
-			t.setCaptures(captures)
+			operation := c.operationResult(resultID, argumentTypes, f.Effect, failureRow)
+			t.setOwnership(operation.ownership)
+			t.setCaptures(operation.captures)
+			t.failures = operation.failures
 		}
 		if f.Effect {
 			t.value = c.values.recipe(resultID, checkedEffectCallable, failureRow, c.internRow(serviceLabels), t.ownershipFacts(), t.captureFacts())
@@ -4403,8 +4424,11 @@ func (c *checker) expr(e *Expr, env map[string]checkedExpression, inEffect bool)
 		owners, captures := c.containerFieldFacts(t.ownershipFacts(), t.captureFacts(), t.fields, c.recipeDepth(t.valueID()))
 		t.setOwnership(owners)
 		t.setCaptures(captures)
-		if f.Effect {
-			// Executing the call layer uses every argument it was given.
+		if f.Effect && serviceName != "" {
+			// A service operation dispatches to whichever provider is in
+			// scope, an unknown callee: executing it uses every argument it
+			// was given (design §4.2). A summarized callee's call layer uses
+			// exactly the handles its body dereferences, instantiated above.
 			for i, argument := range argumentTypes {
 				if i < len(f.Params) {
 					t.setCaptures(append(t.captureFacts(), prependFacts("capture:"+f.Params[i].Name, heldFacts(argument, 0))...))
@@ -4505,6 +4529,8 @@ func (c *checker) expr(e *Expr, env map[string]checkedExpression, inEffect bool)
 			result := checkedExpression{value: c.values.recipe(node.Args[0], checkedEffectCallable, failure, t.serviceRow(), t.ownershipFacts(), t.captureFacts())}
 			result.evaluation = t.evaluation
 			result.executed = t.executed
+			// GoError carries no handle (design §5.2 F8).
+			result.failures = t.failures
 			t = result
 		}
 	case "scope":
@@ -4513,7 +4539,18 @@ func (c *checker) expr(e *Expr, env map[string]checkedExpression, inEffect bool)
 		}
 		scopeRegion := fmt.Sprintf("scope:%d", e.Span.Offset)
 		t = c.withRegion(scopeRegion, func() checkedExpression { return c.blockValue(e.Then, env, inEffect, blockScope) })
-		if escaping := expandRelations(slices.Concat(t.ownershipFacts(), t.captureFacts())); hasPotentialOwner(escaping) || hasOwnedFact(escaping, scopeRegion) {
+		// The scope edge (design §5.4 F14): a failure payload the scope owns
+		// leaves it owned by the closed scope, refused only where a handler
+		// dereferences it, and the obligations its body met inside the
+		// scope are discharged.
+		closing := c.completeEvaluation(t.evaluation)
+		closing.payloads = mapPayloadFacts(closing.payloads, func(facts []OwnershipFact) []OwnershipFact {
+			return c.closeRegionFacts(facts, scopeRegion, ownershipOwnerScope)
+		})
+		closing.uses = withoutRegionUses(closing.uses, scopeRegion)
+		t.evaluation = closing
+		t = c.closeRegionFailures(t, scopeRegion, ownershipOwnerScope)
+		if escaping := expandRelations(slices.Concat(t.ownershipFacts(), t.captureFacts(), storedRecipeEvidence(t))); hasPotentialOwner(escaping) || hasOwnedFact(escaping, scopeRegion) {
 			c.reportOwnership("value owned by closing scope cannot escape", e.Span, ownershipRoots(escaping, scopeRegion))
 		}
 		if t.isEffect() {
@@ -4540,13 +4577,24 @@ func (c *checker) expr(e *Expr, env map[string]checkedExpression, inEffect bool)
 		// before a joined recipe can observe the child's result. This owner is
 		// distinct from the owner of the Fiber handle returned to the parent.
 		var child, captures []OwnershipFact
+		var childFailures map[string][]OwnershipFact
+		var resultFailures failureEvidence
 		if inner.isEffect() {
-			bound := c.executeOccurrence(inner, closedOwner(ownershipOwnerChild, childRegion))
-			child, captures = bound.ownershipFacts(), bound.captureFacts()
+			bound, raised := c.executeLayer(inner, closedOwner(ownershipOwnerChild, childRegion))
+			child, captures, childFailures = bound.ownershipFacts(), bound.captureFacts(), raised
+			// A joined recipe's later layers are the child's result layers,
+			// numbered under the join's binder.
+			result := c.checkedDataID(inner.resultID(), nil, nil)
+			result.failures = bound.failures
+			resultFailures = c.liftOccurrence(result).failures
 		}
 		t = checkedExpression{value: c.values.fiber(inner.resultID(), fiberFailure, []OwnershipFact{{Status: "owned", Region: c.region, Origin: "fork", ownerKind: ownershipOwnerLexical}}, captures)}
 		t.child = child
-		t.evaluation = c.addDeferredEvaluation(inner.evaluation, inner)
+		// The child's failures are owned by the closed child owner (design
+		// §5.2 F11); the Fiber carries them, numbered like its joined
+		// recipe, for join and interrupt.
+		t.failures = withLayerPayloads(resultFailures, 0, childFailures)
+		t.evaluation = c.unionEvaluationFacts(inner.evaluation, c.evaluationWith(inner.failureRow(), inner.serviceRow(), childFailures, heldAt(inner.captureFacts(), 0)))
 		for i := range t.child {
 			if t.child[i].Region == childRegion && t.child[i].Status == "owned" {
 				t.child[i].Origin = "child-acquisition"
@@ -4586,14 +4634,19 @@ func (c *checker) expr(e *Expr, env map[string]checkedExpression, inEffect bool)
 		t.application = nil
 		t.identity = ""
 		// exec(L, Lexical(region)): the current region owns what layer 0
-		// acquires, and a produced recipe keeps its own layers.
+		// acquires, and a produced recipe keeps its own layers. The body
+		// raises layer 0's failures with their payload evidence and uses
+		// the handles layer 0 holds (design §4.2, §5.2 F2).
+		var payloads map[string][]OwnershipFact
 		if inner.isEffect() {
-			executed := c.executeOccurrence(inner, lexicalOwner(c.region))
+			executed, raised := c.executeLayer(inner, lexicalOwner(c.region))
 			t.setOwnership(executed.ownershipFacts())
 			t.setCaptures(executed.captureFacts())
 			t.fields = executed.fields
+			t.failures = executed.failures
+			payloads = raised
 		}
-		t.evaluation = c.addDeferredEvaluation(inner.evaluation, inner)
+		t.evaluation = c.unionEvaluationFacts(inner.evaluation, c.evaluationWith(inner.failureRow(), inner.serviceRow(), payloads, heldAt(inner.captureFacts(), 0)))
 		if len(c.rowLabels(inner.failureRow())) > 0 {
 			c.reasons = append(c.reasons, Contribution{"failure", c.rowLabels(inner.failureRow()), e.Span})
 		}
@@ -4633,10 +4686,18 @@ func (c *checker) expr(e *Expr, env map[string]checkedExpression, inEffect bool)
 		// Recovery can publish the fallback value on the handled-failure
 		// branch. Preserve both its returned ownership and any provider
 		// captures; dropping either branch turns a closed-owner escape into a
-		// false safe result.
+		// false safe result. The fallback is the success of the recovered
+		// layer, so it joins under that layer's binder. A payload catch
+		// discards is never dereferenced (design §5.5).
+		if t.isEffect() && !c.poisoned(fallback) {
+			lifted := c.liftOccurrence(fallback)
+			lifted.value = c.values.recipe(fallback.valueID(), checkedEffectCallable, emptyRowID, emptyRowID, lifted.ownershipFacts(), lifted.captureFacts())
+			fallback = lifted
+		}
 		t = c.joinOccurrence(t, fallback, e.Span)
 		failureLabels := remove(c.rowLabels(t.failureRow()), e.Name)
 		t.value = c.recontractRows(t, c.internRow(failureLabels), t.serviceRow())
+		t = c.completeFailures(t)
 	case "recover":
 		t = c.recoverFailure(e, env, inEffect)
 	case "construct":
@@ -5057,14 +5118,21 @@ func (c *checker) fiberCall(e *Expr, env map[string]checkedExpression, inEffect 
 	// recipe's success is the child's result: its evidence (already owned by
 	// the closed child owner) moves under the joined recipe's binder.
 	fiber := heldFacts(inner, 0)
+	// join and interrupt raise the child's failures, owned by the closed
+	// child owner (design §5.2 F11, F12): interrupt re-raises a child cause
+	// which is not an interruption (fiber.go Interrupt).
+	joined := c.completeFailures(inner).failures
+	childFailures := layerPayloads(joined, 0)
 	t := checkedExpression{value: c.values.recipe(resultID, checkedEffectCallable, failureRow, emptyRowID, nil, fiber)}
 	switch e.Left.Name {
 	case "join":
 		result := c.liftOccurrence(c.checkedDataID(resultID, cloneFacts(inner.child), inner.captureFacts()))
 		t.setOwnership(result.ownershipFacts())
 		t.setCaptures(normalizeFacts(append(cloneFacts(fiber), result.captureFacts()...)))
+		t.failures = joined
 	case "interrupt":
 		t = checkedExpression{value: c.values.recipe(c.canonicalRef(typeRef(voidTypeName)), checkedEffectCallable, failureRow, emptyRowID, nil, fiber)}
+		t.failures = withLayerPayloads(nil, 0, childFailures)
 	case "cancel":
 		t = checkedExpression{value: c.values.recipe(c.canonicalRef(typeRef(voidTypeName)), checkedEffectCallable, emptyRowID, emptyRowID, nil, fiber)}
 	default:

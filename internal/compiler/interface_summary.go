@@ -5,14 +5,15 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"reflect"
 	"slices"
 	"strconv"
 	"strings"
 )
 
-const interfaceSummarySchema = 4
-const ownershipSummarySchema = 4
+const interfaceSummarySchema = 5
+const ownershipSummarySchema = 5
 const maxInterfaceSummaryBytes = 1 << 20
 const maxInterfaceClosureBytes = 8 << 20
 const maxInterfaceTableEntries = 4096
@@ -75,20 +76,22 @@ type summaryDeclaration struct {
 	ReturnEvidence string             `json:"returnEvidence"`
 	Body           string             `json:"body"`
 	// Failures, Pending and Observes complete the per-layer owner evidence
-	// (design §4.1). This producer encodes them as absent; an absent entry
-	// decodes as ⊤ for every handle-carrying label, so a consumer can never
-	// treat missing evidence as a proof.
+	// (design §4.1). Failures carries the payload evidence of each call
+	// layer's failures; a handle-carrying label without an entry decodes as
+	// ⊤, so a consumer never treats missing evidence as a proof. Pending and
+	// Observes are encoded empty by this producer.
 	Failures []summaryFailure `json:"failures"`
 	Pending  []summaryPending `json:"pending"`
 	Observes []string         `json:"observes"`
 }
 
-// summaryFailure is the payload occurrence of one failure label raised by
-// one layer of a declaration's call occurrence.
+// summaryFailure is the payload evidence of one failure label raised by one
+// layer of an occurrence. A payload owned by a closed owner is encoded as ⊤:
+// a summary never names a transient owner of the producing module.
 type summaryFailure struct {
-	Layer      int    `json:"layer"`
-	Label      string `json:"label"`
-	Occurrence string `json:"occurrence"`
+	Layer  int            `json:"layer"`
+	Label  string         `json:"label"`
+	Owners []summaryOwner `json:"owners"`
 }
 
 // summaryPending is the failure set of one forked child that may still be
@@ -137,6 +140,10 @@ type summaryEvidence struct {
 type summaryRows struct {
 	Failures string `json:"failures"`
 	Services string `json:"services"`
+	// Payloads is the payload evidence of the failures incurred (layer 0),
+	// and Uses the handles the evaluation's executed layers dereference.
+	Payloads []summaryFailure `json:"payloads"`
+	Uses     []summaryOwner   `json:"uses"`
 }
 type summaryOccurrence struct {
 	Variants   []summaryVariantOccurrence `json:"variants"`
@@ -149,6 +156,7 @@ type summaryOccurrence struct {
 	Evidence   string                     `json:"evidence"`
 	Evaluation summaryRows                `json:"evaluation"`
 	Executed   summaryRows                `json:"executed"`
+	Failures   []summaryFailure           `json:"failures"`
 }
 
 type summaryVariantOccurrence struct {
@@ -167,6 +175,7 @@ type summaryRelation struct {
 	Path      string   `json:"path"`
 	Held      int      `json:"held"`
 	Effect    bool     `json:"effect"`
+	Failure   string   `json:"failure"`
 }
 type summaryRegion struct {
 	Kind        string `json:"kind"`
@@ -198,7 +207,7 @@ type summaryEnvironmentOwner struct {
 	Region    summaryRegion `json:"region"`
 }
 
-var summaryOwnerKinds = [...]string{"unknown", "parameter", "exec", "lexical", "child", "timeout", "relation"}
+var summaryOwnerKinds = [...]string{"unknown", "parameter", "exec", "lexical", "child", "timeout", "relation", "scope", "provision"}
 
 type summaryExporter struct {
 	c            *checker
@@ -267,7 +276,7 @@ func exportInterfaceSummary(c *checker, module, sourceInput string, functions []
 		if !ok {
 			return interfaceSummary{}, fmt.Errorf("summary requires finalized declaration %s", f.Identity)
 		}
-		d := summaryDeclaration{Ref: f.Identity, Source: f.SourceID, Signature: x.typ(checked.contract.valueID()), Parameters: []summaryParameter{}, Ownership: x.facts(f, f.Ownership, 0), Captures: x.facts(f, f.Captures, 0), ReturnEvidence: x.callable(f.returnCallableEvidence), Body: x.occurrence(f, checked.body, 0), Failures: []summaryFailure{}, Pending: []summaryPending{}, Observes: []string{}}
+		d := summaryDeclaration{Ref: f.Identity, Source: f.SourceID, Signature: x.typ(checked.contract.valueID()), Parameters: []summaryParameter{}, Ownership: x.facts(f, f.Ownership, 0), Captures: x.facts(f, f.Captures, 0), ReturnEvidence: x.callable(f.returnCallableEvidence), Body: x.occurrence(f, checked.body, 0), Failures: x.failures(f, f.failures, 0), Pending: []summaryPending{}, Observes: []string{}}
 		for _, p := range f.Params {
 			d.Parameters = append(d.Parameters, summaryParameter{Name: p.Name, Type: x.typ(p.typeID)})
 		}
@@ -416,6 +425,41 @@ func (x *summaryExporter) facts(f *Function, facts []OwnershipFact, depth int) [
 	return out
 }
 
+// evaluationRows encodes an evaluation: its rows, payload evidence and uses.
+func (x *summaryExporter) evaluationRows(f *Function, e ExpressionEvaluation, depth int) summaryRows {
+	d := summaryRows{Failures: x.row(e.failureRowID()), Services: x.row(e.serviceRowID()), Payloads: []summaryFailure{}, Uses: x.facts(f, transportableFacts(e.uses), depth)}
+	for _, label := range slices.Sorted(maps.Keys(e.payloads)) {
+		d.Payloads = append(d.Payloads, summaryFailure{Layer: 0, Label: label, Owners: x.facts(f, transportableFacts(e.payloads[label]), depth)})
+	}
+	return d
+}
+
+// failures encodes payload evidence in canonical key order.
+func (x *summaryExporter) failures(f *Function, failures failureEvidence, depth int) []summaryFailure {
+	out := []summaryFailure{}
+	for _, key := range sortedFailureKeys(failures) {
+		out = append(out, summaryFailure{Layer: key.layer, Label: key.label, Owners: x.facts(f, transportableFacts(failures[key]), depth)})
+	}
+	return out
+}
+
+// transportableFacts replaces each closed owner by ⊤. A closed owner names
+// a transient region of the producing module; both refuse any dereference,
+// so the consumer's verdicts are unchanged.
+func transportableFacts(facts []OwnershipFact) []OwnershipFact {
+	if !slices.ContainsFunc(facts, func(fact OwnershipFact) bool { return closedOwnerKind(fact.ownerKind) }) {
+		return facts
+	}
+	out := make([]OwnershipFact, 0, len(facts))
+	for _, fact := range facts {
+		if closedOwnerKind(fact.ownerKind) {
+			fact = OwnershipFact{Path: fact.Path, Status: "unknown", Origin: unknownPayloadOrigin, potentialOwner: true, layer: fact.layer}
+		}
+		out = append(out, fact)
+	}
+	return normalizeFacts(out)
+}
+
 func (x *summaryExporter) occurrence(f *Function, value checkedExpression, depth int) string {
 	ref := "occurrence:" + strconv.Itoa(len(x.dto.Occurrences))
 	if depth > 32 || len(x.dto.Occurrences) >= maxInterfaceTableEntries {
@@ -424,7 +468,7 @@ func (x *summaryExporter) occurrence(f *Function, value checkedExpression, depth
 	}
 	index := len(x.dto.Occurrences)
 	x.dto.Occurrences = append(x.dto.Occurrences, summaryOccurrence{})
-	d := summaryOccurrence{Variants: []summaryVariantOccurrence{}, Fields: []summaryFieldOccurrence{}, Ref: ref, Contract: x.typ(value.contractID()), Ownership: x.facts(f, value.ownershipFacts(), depth), Captures: x.facts(f, value.captureFacts(), depth), Child: x.facts(f, value.child, depth), Evidence: x.callable(value.callableEvidence), Evaluation: summaryRows{Failures: x.row(value.evaluation.failureRowID()), Services: x.row(value.evaluation.serviceRowID())}, Executed: summaryRows{Failures: x.row(value.executed.failureRowID()), Services: x.row(value.executed.serviceRowID())}}
+	d := summaryOccurrence{Variants: []summaryVariantOccurrence{}, Fields: []summaryFieldOccurrence{}, Ref: ref, Contract: x.typ(value.contractID()), Ownership: x.facts(f, value.ownershipFacts(), depth), Captures: x.facts(f, value.captureFacts(), depth), Child: x.facts(f, value.child, depth), Evidence: x.callable(value.callableEvidence), Evaluation: x.evaluationRows(f, value.evaluation, depth), Executed: x.evaluationRows(f, value.executed, depth), Failures: x.failures(f, value.failures, depth)}
 	names := []string{}
 	for name := range value.fields {
 		names = append(names, name)
@@ -469,7 +513,7 @@ func (x *summaryExporter) relation(f *Function, relation *callbackResultRelation
 	ref := "relation:" + strconv.Itoa(len(x.relations))
 	x.relations[relation] = ref
 	x.visiting[relation] = true
-	d := summaryRelation{Ref: ref, Evidence: x.callable(relation.callee), Arguments: []string{}, Result: x.typ(relation.result), Path: relation.path, Held: relation.held, Effect: relation.effect}
+	d := summaryRelation{Ref: ref, Evidence: x.callable(relation.callee), Arguments: []string{}, Result: x.typ(relation.result), Path: relation.path, Held: relation.held, Effect: relation.effect, Failure: relation.failure}
 	for _, arg := range relation.arguments {
 		d.Arguments = append(d.Arguments, x.occurrence(f, arg, depth+1))
 	}

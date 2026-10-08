@@ -214,6 +214,17 @@ func TestBundledTransportRejectsOwnerAndGraphCorruption(t *testing.T) {
 			d.Declarations[0].Ownership[0].OwnerKind = "timeout"
 		}},
 		{"erased ownership", func(d *interfaceSummary) { d.Declarations[0].Ownership = []summaryOwner{} }},
+		// Payload evidence is recomputed from the retained body: a forged
+		// proof, a transient owner or a second encoding is refused.
+		{"forged failure evidence", func(d *interfaceSummary) {
+			d.Declarations[0].Failures = append(d.Declarations[0].Failures, summaryFailure{Layer: 0, Label: "Forged", Owners: []summaryOwner{}})
+		}},
+		{"closed payload owner", func(d *interfaceSummary) {
+			d.Declarations[0].Failures = []summaryFailure{{Layer: 0, Label: "Forged", Owners: []summaryOwner{{Path: "file", Status: "owned", OwnerKind: "scope", Region: summaryRegion{Kind: "unknown", Ordinal: -1}, Relation: summaryReference{Kind: "absent"}, Environment: []summaryEnvironmentOwner{}}}}}
+		}},
+		{"noncanonical failure order", func(d *interfaceSummary) {
+			d.Declarations[0].Failures = []summaryFailure{{Layer: 1, Label: "A", Owners: []summaryOwner{}}, {Layer: 0, Label: "B", Owners: []summaryOwner{}}}
+		}},
 		{"missing type", func(d *interfaceSummary) { d.Types = d.Types[1:] }},
 		{"duplicate type", func(d *interfaceSummary) { d.Types = append(d.Types, d.Types[0]) }},
 		{"empty nonempty row", func(d *interfaceSummary) { d.Rows[0].Labels = []string{} }},

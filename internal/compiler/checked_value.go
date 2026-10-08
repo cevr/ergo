@@ -250,12 +250,22 @@ func (a *checkedValueArena) provider(provider TypeID, ownership, captures []Owne
 	return a.occurrence(provider, ownership, captures)
 }
 
-// ExpressionEvaluation stores only canonical row IDs. It is deliberately
+// ExpressionEvaluation stores the canonical row IDs an expression incurs
+// when it is evaluated, with their owner evidence. It is deliberately
 // separate from CheckedValue: constructing a recipe does not incur its rows,
 // while run/fail/branch expressions can contribute rows to their own fact.
+//
+//   - payloads is the payload evidence of the failures in failureRow (design
+//     §5.2), one entry per label in the evaluating body's numbering. An
+//     entry is evidence; a handle-carrying label without an entry has
+//     unknown payload owners (fail closed, see completeEvaluation).
+//   - uses is the dereference obligation of the evaluation (design §4.2):
+//     the handles the layers it executes use.
 type ExpressionEvaluation struct {
 	failureRow RowID
 	serviceRow RowID
+	payloads   map[string][]OwnershipFact
+	uses       []OwnershipFact
 }
 
 func (e ExpressionEvaluation) failureRowID() RowID { return e.failureRow }
@@ -271,13 +281,27 @@ func (c *checker) evaluation(failureRow, serviceRow RowID) ExpressionEvaluation 
 	return ExpressionEvaluation{failureRow: failureRow, serviceRow: serviceRow}
 }
 
+// evaluationWith is an evaluation whose failures carry payload evidence and
+// whose execution uses the given handles.
+func (c *checker) evaluationWith(failureRow, serviceRow RowID, payloads map[string][]OwnershipFact, uses []OwnershipFact) ExpressionEvaluation {
+	e := c.evaluation(failureRow, serviceRow)
+	e.payloads = clonePayloads(payloads)
+	e.uses = normalizeFacts(cloneFacts(uses))
+	return e
+}
+
 func (c *checker) evaluationFromLabels(failures, services []string) ExpressionEvaluation {
 	return c.evaluation(c.internRow(failures), c.internRow(services))
 }
 
 func (c *checker) unionEvaluationFacts(a, b ExpressionEvaluation) ExpressionEvaluation {
-	return c.evaluation(
+	out := c.evaluation(
 		c.internRow(union(c.rowLabels(a.failureRow), c.rowLabels(b.failureRow))),
 		c.internRow(union(c.rowLabels(a.serviceRow), c.rowLabels(b.serviceRow))),
 	)
+	// Each side is completed against its own row first: a label one side
+	// raises without evidence stays unknown in the union.
+	out.payloads = mergePayloads(c.completeEvaluation(a).payloads, c.completeEvaluation(b).payloads)
+	out.uses = mergeFacts(a.uses, b.uses)
+	return out
 }

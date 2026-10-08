@@ -441,6 +441,7 @@ func (c *checker) admitInterfaceSummary(dto interfaceSummary, functions []*Funct
 		f                   *Function
 		ownership, captures []OwnershipFact
 		evidence            callableEvidence
+		failures            failureEvidence
 	}
 	values := []admitted{}
 	for _, d := range dto.Declarations {
@@ -460,11 +461,12 @@ func (c *checker) admitInterfaceSummary(dto interfaceSummary, functions []*Funct
 		}
 		body := a.occurrence(d.Body, 0)
 		ownership, captures := a.facts(d.Ownership, 0), a.facts(d.Captures, 0)
-		if len(d.Failures) != 0 || len(d.Pending) != 0 || len(d.Observes) != 0 {
-			// This schema's producer encodes per-layer failures, pending
-			// and observations as absent (⊤); a summary claiming them was
-			// produced by a different checker.
-			return fmt.Errorf("declaration %s carries failure evidence this checker does not produce", d.Ref)
+		failures := a.failures(d.Failures, 0)
+		if len(d.Pending) != 0 || len(d.Observes) != 0 {
+			// This schema's producer encodes pending owners and
+			// observations as empty; a summary claiming them was produced
+			// by a different checker.
+			return fmt.Errorf("declaration %s carries pending evidence this checker does not produce", d.Ref)
 		}
 		if err := a.wellFormedLayers(f, ownership, captures); err != nil {
 			return err
@@ -473,16 +475,20 @@ func (c *checker) admitInterfaceSummary(dto interfaceSummary, functions []*Funct
 		ownershipMatches := slices.Equal(summary.ownershipFacts(), ownership)
 		capturesMatch := slices.Equal(summary.captureFacts(), captures)
 		evidenceMatches := body.callableEvidence == e
-		if !ownershipMatches || !capturesMatch || !evidenceMatches {
-			return fmt.Errorf("declaration %s summary disagrees with retained body occurrence (ownership=%t captures=%t evidence=%t)", d.Ref, ownershipMatches, capturesMatch, evidenceMatches)
+		// The declaration's payload evidence is recomputed from the
+		// retained body exactly as the producer's function edge does.
+		expected := mapFailureFacts(c.declaredFailures(summary.failures, c.failureLayerRows(body.valueID()), c.callFailureRows(f.returnID, f.Effect, f.failureID)), transportableFacts)
+		failuresMatch := equalFailures(expected, failures)
+		if !ownershipMatches || !capturesMatch || !evidenceMatches || !failuresMatch {
+			return fmt.Errorf("declaration %s summary disagrees with retained body occurrence (ownership=%t captures=%t evidence=%t failures=%t)", d.Ref, ownershipMatches, capturesMatch, evidenceMatches, failuresMatch)
 		}
-		values = append(values, admitted{f, ownership, captures, e})
+		values = append(values, admitted{f, ownership, captures, e, failures})
 	}
 	if a.err != nil {
 		return a.err
 	}
 	for _, v := range values {
-		v.f.Ownership, v.f.Captures, v.f.returnCallableEvidence = v.ownership, v.captures, v.evidence
+		v.f.Ownership, v.f.Captures, v.f.returnCallableEvidence, v.f.failures = v.ownership, v.captures, v.evidence, v.failures
 		for _, d := range dto.Declarations {
 			if d.Ref == v.f.Identity {
 				v.f.returnFields = cloneFieldOccurrences(c.summaryOccurrence(a.occurrence(d.Body, 0), v.f.Effect).fields)
@@ -625,6 +631,8 @@ func (a *summaryAdmission) occurrence(ref string, depth int) checkedExpression {
 		a.err = fmt.Errorf("dangling occurrence reference")
 		return checkedExpression{}
 	}
+	evaluation, executed := a.evaluation(ef, es, item.Evaluation, depth), a.evaluation(xf, xs, item.Executed, depth)
+	failures := a.failures(item.Failures, depth)
 	fields := map[string]checkedExpression{}
 	layoutID := a.c.occurrenceLayoutID(id)
 	shape, hasShape := a.c.checkedFields(layoutID)
@@ -665,7 +673,53 @@ func (a *summaryAdmission) occurrence(ref string, depth int) checkedExpression {
 	if len(fields) == 0 {
 		fields = nil
 	}
-	return checkedExpression{fields: fields, value: a.c.values.occurrence(id, a.facts(item.Ownership, depth), a.facts(item.Captures, depth)), child: a.facts(item.Child, depth), callableEvidence: evidence, evaluation: a.c.evaluation(ef, es), executed: a.c.evaluation(xf, xs)}
+	return checkedExpression{fields: fields, value: a.c.values.occurrence(id, a.facts(item.Ownership, depth), a.facts(item.Captures, depth)), child: a.facts(item.Child, depth), callableEvidence: evidence, evaluation: evaluation, executed: executed, failures: failures}
+}
+
+// failures decodes payload evidence. Keys are strictly ordered, so each
+// failure has one canonical encoding; a label without an entry stays ⊤.
+func (a *summaryAdmission) failures(items []summaryFailure, depth int) failureEvidence {
+	var out failureEvidence
+	for i, item := range items {
+		key := failureKey{item.Layer, item.Label}
+		if item.Layer < 0 || item.Layer > maxSummaryLayers || item.Label == "" || i > 0 && !failureKeyLess(failureKey{items[i-1].Layer, items[i-1].Label}, key) {
+			a.err = fmt.Errorf("noncanonical failure evidence")
+			return nil
+		}
+		if out == nil {
+			out = failureEvidence{}
+		}
+		out[key] = canonicalDecodedFacts(a.facts(item.Owners, depth))
+	}
+	return out
+}
+
+// evaluation decodes an evaluation's rows, layer-0 payload evidence and
+// uses.
+func (a *summaryAdmission) evaluation(failureRow, serviceRow RowID, item summaryRows, depth int) ExpressionEvaluation {
+	var payloads map[string][]OwnershipFact
+	for i, payload := range item.Payloads {
+		if payload.Layer != 0 || payload.Label == "" || i > 0 && item.Payloads[i-1].Label >= payload.Label {
+			a.err = fmt.Errorf("noncanonical evaluation payload evidence")
+			return ExpressionEvaluation{}
+		}
+		if payloads == nil {
+			payloads = map[string][]OwnershipFact{}
+		}
+		payloads[payload.Label] = canonicalDecodedFacts(a.facts(payload.Owners, depth))
+	}
+	return a.c.evaluationWith(failureRow, serviceRow, payloads, canonicalDecodedFacts(a.facts(item.Uses, depth)))
+}
+
+func canonicalDecodedFacts(facts []OwnershipFact) []OwnershipFact {
+	if len(facts) == 0 {
+		return nil
+	}
+	return facts
+}
+
+func failureKeyLess(a, b failureKey) bool {
+	return a.layer < b.layer || a.layer == b.layer && a.label < b.label
 }
 
 func (a *summaryAdmission) payloadOccurrences(items []summaryFieldOccurrence, shape []Field, depth int, complete bool) map[string]checkedExpression {
@@ -717,11 +771,11 @@ func (a *summaryAdmission) relation(ref string, depth int) *callbackResultRelati
 	if a.err != nil {
 		return nil
 	}
-	if item.Held < -1 || item.Held > maxSummaryLayers {
+	if item.Held < -1 || item.Held > maxSummaryLayers || item.Failure != "" && item.Held < 0 {
 		a.err = fmt.Errorf("callback relation slot out of range")
 		return nil
 	}
-	relation := a.c.callbackRelation(evidence, args, result, item.Path, item.Held, item.Effect)
+	relation := a.c.callbackRelation(evidence, args, result, item.Path, item.Held, item.Effect, item.Failure)
 	if relation == nil {
 		a.err = fmt.Errorf("callback relation arena budget exceeded")
 		return nil
@@ -730,7 +784,7 @@ func (a *summaryAdmission) relation(ref string, depth int) *callbackResultRelati
 	// operational field; future changes cannot silently regress the owning key.
 	for i, arg := range args {
 		actual := relation.arguments[i]
-		if !reflect.DeepEqual(actual.fields, arg.fields) || !reflect.DeepEqual(actual.captureFacts(), arg.captureFacts()) || !reflect.DeepEqual(actual.child, arg.child) || actual.evaluation != arg.evaluation || actual.executed != arg.executed {
+		if !reflect.DeepEqual(actual.fields, arg.fields) || !reflect.DeepEqual(actual.captureFacts(), arg.captureFacts()) || !reflect.DeepEqual(actual.child, arg.child) || !reflect.DeepEqual(actual.evaluation, arg.evaluation) || !reflect.DeepEqual(actual.executed, arg.executed) || !reflect.DeepEqual(actual.failures, arg.failures) {
 			a.err = fmt.Errorf("callback interner would lose operational facts")
 			return nil
 		}

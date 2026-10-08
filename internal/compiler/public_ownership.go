@@ -36,7 +36,6 @@ var conservativeOrigins = map[string]bool{
 	opaqueProducerOrigin:  true,
 	operationResultOrigin: true,
 	recipeResultOrigin:    true,
-	failurePayloadOrigin:  true,
 }
 
 // publicOwnership groups facts by path, keeping the canonical fact order.

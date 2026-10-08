@@ -434,11 +434,13 @@ func (c *checker) callableCall(e *Expr, env map[string]checkedExpression, inEffe
 		}
 	}
 	effect := node.Mode == "effect"
-	invoked := c.invocationEvidence(callee.callableEvidence, arguments, node.Result, effect, identityOwnerEnv(c.invocationLayers(node.Result, effect)), 0)
+	invoked := c.invocationEvidence(callee.callableEvidence, arguments, node.Result, effect, node.FailureRow, identityOwnerEnv(c.invocationLayers(node.Result, effect)), 0)
 	ownership := invoked.ownership
 	captures := invoked.captures
-	if effect {
-		// Executing the invocation layer uses every argument it was given.
+	if effect && !summarizedCallees(callee.callableEvidence, effect) {
+		// An unknown callee uses every argument it was given (design
+		// §4.2); a summarized one uses what its body dereferences, which
+		// the instantiated summary already holds.
 		for i, argument := range arguments {
 			captures = append(captures, prependFacts("capture:arg"+strconv.Itoa(i), heldFacts(argument, 0))...)
 		}
@@ -450,7 +452,21 @@ func (c *checker) callableCall(e *Expr, env map[string]checkedExpression, inEffe
 		value = c.values.occurrence(node.Result, ownership, normalizeFacts(captures))
 	}
 	e.Text = "callable"
-	return checkedExpression{value: value, fields: invoked.fields}, true
+	return checkedExpression{value: value, fields: invoked.fields, failures: invoked.failures}, true
+}
+
+// summarizedCallees reports whether every callee of an invocation is a named
+// function whose summary invocationEvidence instantiates.
+func summarizedCallees(evidence callableEvidence, effect bool) bool {
+	if evidence.unresolved || evidence.parameter != nil || evidence.count == 0 {
+		return false
+	}
+	for _, f := range evidence.callees[:evidence.count] {
+		if len(f.TypeParameters) > 0 || len(f.RowParameters) > 0 || f.Effect != effect {
+			return false
+		}
+	}
+	return true
 }
 
 func goSourceType(t *sourceType, fallback string) string {
