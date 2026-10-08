@@ -24,27 +24,29 @@ effect fn main() -> string {
 	}
 }
 
-func TestGenericLookaheadDoesNotMutateParserState(t *testing.T) {
-	tokens, _, diagnostics := lex("Call<T>()")
-	if len(diagnostics) != 0 {
-		t.Fatal(diagnostics)
-	}
-	types := map[string]*sourceType{"prior": {Application: "prior"}}
-	angles := map[int]bool{77: true}
-	p := &parser{tokens: tokens, at: 1, types: types, genericAngles: angles, absent: &absentScan{}}
-	if !p.genericApplicationAhead() {
-		t.Fatal("bounded generic probe rejected a call application")
-	}
-	if p.at != 1 || len(types) != 1 || types["prior"] == nil || len(angles) != 1 || !angles[77] {
-		t.Fatalf("generic probe mutated parser state: at=%d types=%v angles=%v", p.at, types, angles)
-	}
-}
-
-func TestGenericLookaheadRefusesMoreThanEightArguments(t *testing.T) {
-	const source = `fn bad() -> i64 {
-    Box<A, B, C, D, E, F, G, H, I>()
-}`
-	if result := Compile(source); result.Checked || len(result.Diagnostics) == 0 {
-		t.Fatalf("generic application over the argument bound was admitted: %+v", result.Diagnostics)
+func TestGenericLookaheadArityAndState(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		source string
+		want   bool
+	}{
+		{name: "eight arguments admitted", source: "Call<A,B,C,D,E,F,G,H>()", want: true},
+		{name: "nine arguments refused", source: "Call<A,B,C,D,E,F,G,H,I>()", want: false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			tokens, _, diagnostics := lex(test.source)
+			if len(diagnostics) != 0 {
+				t.Fatal(diagnostics)
+			}
+			types := map[string]*sourceType{"prior": {Application: "prior"}}
+			angles := map[int]bool{77: true}
+			p := &parser{tokens: tokens, at: 1, types: types, genericAngles: angles, absent: &absentScan{}}
+			if got := p.genericApplicationAhead(); got != test.want {
+				t.Fatalf("generic probe admitted=%v want=%v", got, test.want)
+			}
+			if p.at != 1 || len(types) != 1 || types["prior"] == nil || len(angles) != 1 || !angles[77] {
+				t.Fatalf("generic probe mutated parser state: at=%d types=%v angles=%v", p.at, types, angles)
+			}
+		})
 	}
 }
