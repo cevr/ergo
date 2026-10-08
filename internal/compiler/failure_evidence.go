@@ -604,12 +604,12 @@ func altSegments(alt string) []string {
 // tagAlternative marks every child pending or live in evidence as created
 // in one arm of a branch: segment is "<branch>.<arm>".
 func tagAlternative(f failureEvidence, segment string) failureEvidence {
-	if !slices.ContainsFunc(slices.Collect(maps.Keys(f)), func(key failureKey) bool { return key.pending && key.fork != "" && key.fork != retainedFork }) {
+	if !slices.ContainsFunc(slices.Collect(maps.Keys(f)), func(key failureKey) bool { return key.pending && key.fork != "" }) {
 		return f
 	}
 	out := failureEvidence{}
 	for key, facts := range f {
-		if key.pending && key.fork != "" && key.fork != retainedFork {
+		if key.pending && key.fork != "" {
 			key.alt = strings.TrimSuffix(segment+"/"+key.alt, "/")
 		}
 		out[key] = mergeFacts(out[key], facts)
@@ -695,50 +695,6 @@ func (c *checker) dischargeOccurrence(e checkedExpression) checkedExpression {
 	return e
 }
 
-// retainedFork is the fork of the failures a child fiber's owner raises
-// after its body: the grandchildren the child left unobserved. They are
-// evidence of the Fiber, for interrupt, not pending children of any body.
-const retainedFork = "retained"
-
-// retainedKeys rekeys the pending failures of a child as the retained
-// failures of its Fiber.
-func retainedKeys(pending failureEvidence) failureEvidence {
-	var out failureEvidence
-	for key, facts := range pending {
-		key.fork, key.with = retainedFork, ""
-		if out == nil {
-			out = failureEvidence{}
-		}
-		out[key] = mergeFacts(out[key], facts)
-	}
-	return out
-}
-
-// hasRetained reports whether a Fiber retains failing grandchildren.
-func hasRetained(f failureEvidence) bool {
-	for key := range f {
-		if key.pending && key.fork == retainedFork {
-			return true
-		}
-	}
-	return false
-}
-
-// withoutRetained drops the retained failures: a join raises the child's
-// failure alone.
-func withoutRetained(f failureEvidence) failureEvidence {
-	if !hasRetained(f) {
-		return f
-	}
-	out := failureEvidence{}
-	for key, facts := range f {
-		if !(key.pending && key.fork == retainedFork) {
-			out[key] = facts
-		}
-	}
-	return out
-}
-
 // forgetForks abstracts the fork instance keys at a function edge: no
 // caller can name a child forked by the callee, so its pending failures
 // can no longer be observed. The children stay distinct, numbered so that
@@ -747,7 +703,7 @@ func withoutRetained(f failureEvidence) failureEvidence {
 func forgetForks(f failureEvidence) failureEvidence {
 	var children []forkAlternatives
 	for key := range f {
-		if key.fork != "" && key.fork != retainedFork && !slices.ContainsFunc(children, func(child forkAlternatives) bool { return child.fork == key.fork }) {
+		if key.fork != "" && !slices.ContainsFunc(children, func(child forkAlternatives) bool { return child.fork == key.fork }) {
 			children = append(children, forkAlternatives{fork: key.fork, path: altSegments(key.alt)})
 		}
 	}
@@ -758,7 +714,7 @@ func forgetForks(f failureEvidence) failureEvidence {
 	numberForks(children, ids)
 	out := failureEvidence{}
 	for key, facts := range f {
-		if key.fork != "" && key.fork != retainedFork {
+		if key.fork != "" {
 			key.fork, key.alt = "#"+strconv.Itoa(ids[key.fork]), ""
 		}
 		out[key] = mergeFacts(out[key], facts)
@@ -769,12 +725,12 @@ func forgetForks(f failureEvidence) failureEvidence {
 // atCall names the children a callee left pending after the call which
 // runs it, so two calls of one function stay two children.
 func atCall(f failureEvidence, offset int) failureEvidence {
-	if !slices.ContainsFunc(slices.Collect(maps.Keys(f)), func(key failureKey) bool { return key.pending && key.fork != "" && key.fork != retainedFork }) {
+	if !slices.ContainsFunc(slices.Collect(maps.Keys(f)), func(key failureKey) bool { return key.pending && key.fork != "" }) {
 		return f
 	}
 	out := failureEvidence{}
 	for key, facts := range f {
-		if key.pending && key.fork != "" && key.fork != retainedFork {
+		if key.pending && key.fork != "" {
 			key.fork = strconv.Itoa(offset) + key.fork
 		}
 		out[key] = mergeFacts(out[key], facts)
@@ -890,7 +846,7 @@ func (c *checker) topPending(f *Function) failureEvidence {
 func anyPendingLabels(f failureEvidence) []string {
 	var labels []string
 	for key := range f {
-		if key.pending && key.fork != retainedFork && !slices.Contains(labels, key.label) {
+		if key.pending && !slices.Contains(labels, key.label) {
 			labels = append(labels, key.label)
 		}
 	}

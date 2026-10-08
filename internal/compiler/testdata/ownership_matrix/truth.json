@@ -6851,8 +6851,8 @@
 },
 {
 "name": "cc_interrupt_retained",
-"go": "row-unsafe",
-"js": "row-unsafe"
+"go": "safe",
+"js": "safe"
 },
 {
 "name": "cc_join_retained",
@@ -6861,8 +6861,48 @@
 },
 {
 "name": "cc_timeout_fires",
-"go": "row-unsafe",
-"js": "row-unsafe"
+"go": "safe",
+"js": "safe"
+},
+{
+"name": "cc_x_s2_interrupt_latejoin",
+"go": "safe",
+"js": "safe"
+},
+{
+"name": "cc_x_s3_scope_close_cancel",
+"go": "safe",
+"js": "safe"
+},
+{
+"name": "cc_x_w1_cancel_retained",
+"go": "safe",
+"js": "safe"
+},
+{
+"name": "cc_x_w2_unobserved_retained",
+"go": "safe",
+"js": "safe"
+},
+{
+"name": "cc_x_b1_join_cancelled",
+"go": "interrupted",
+"js": "interrupted"
+},
+{
+"name": "cc_x_u1_undeclared_interrupt",
+"go": "safe",
+"js": "safe"
+},
+{
+"name": "cc_x_u2_undeclared_timeout",
+"go": "safe",
+"js": "safe"
+},
+{
+"name": "cc_x_r1_deadline_race",
+"go": "safe",
+"js": "safe"
 },
 {
 "name": "cc_alt_if",

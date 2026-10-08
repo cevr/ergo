@@ -343,7 +343,7 @@ func (b *layerBuild[S]) close() Cause {
 	for i := len(b.order) - 1; i >= 0; i-- {
 		run := &b.runs[b.order[i]]
 		if run.scope != nil {
-			cause = append(cause, run.scope.closeWithContext(b.parent)...)
+			cause = append(cause, run.scope.closeWithContext(b.parent, false)...)
 		}
 	}
 	return cause

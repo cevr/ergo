@@ -67,12 +67,32 @@ func ownershipMatrixCompositePrograms() []ownershipMatrixProgram {
 		// The fork edge is an owner: a child that fails with a failing grandchild.
 		{"child_edge", "let f = fork child()\n    run f.join().catch<Nope>(\"n\")", "run stage(flag)", "Nope, Boom", "row-unsafe", true},
 		{"child_edge_joined", "let f = fork child2()\n    run f.join().catch<Nope>(\"n\")", "run stage(flag)", "Nope, Boom", "safe", true},
-		// Interrupting a fiber which retains a failing grandchild raises the
-		// interruption together with the failure.
-		{"interrupt_retained", "let f = fork slowChild()\n    run Scheduler.sleep(30)\n    let r = run f.interrupt()\n    \"stopped\"", "run stage(flag)", "Boom", "row-unsafe", true},
+		// Interrupting a fiber which retains a failing grandchild abandons the
+		// grandchild: a cancellation-aborted owner discards the typed failures
+		// of the children nobody observed.
+		{"interrupt_retained", "let f = fork slowChild()\n    run Scheduler.sleep(30)\n    let r = run f.interrupt()\n    \"stopped\"", "run stage(flag)", "Boom", "safe", true},
 		{"join_retained", "let f = fork slowChild()\n    run Scheduler.sleep(30)\n    run f.join().catch<Boom>(\"j\")", "run stage(flag)", "Boom", "safe", true},
-		// A timeout which fires raises Timeout together with the failed child.
-		{"timeout_fires", "run Scheduler.sleep(0)\n    run slow().timeout(60)", "run stage(flag).catch<Timeout>(\"t\")", "Timeout, Boom", "row-unsafe", true},
+		// A timeout which fires abandons the timed work: Timeout alone.
+		{"timeout_fires", "run Scheduler.sleep(0)\n    run slow().timeout(60)", "run stage(flag).catch<Timeout>(\"t\")", "Timeout, Boom", "safe", true},
+		// Cancellation-aborted owners (design R6 X1): the failures of children
+		// nobody observed are discarded at every nested owner, so the cause is
+		// the cancellation alone and never a composite with a typed failure.
+		{"x_s2_interrupt_latejoin", "let f = fork slowLate()\n    run Scheduler.sleep(30)\n    run f.interrupt()\n    \"done\"", scoped, "Boom", "safe", true},
+		{"x_s3_scope_close_cancel", "let f = fork slowLate()\n    run Scheduler.sleep(30)\n    \"done\"", scoped, "Boom", "safe", true},
+		{"x_w1_cancel_retained", "let f = fork slowChild()\n    run Scheduler.sleep(30)\n    run f.cancel()\n    \"done\"", scoped, "Boom", "safe", true},
+		{"x_w2_unobserved_retained", "let f = fork slowChild()\n    run Scheduler.sleep(30)\n    \"done\"", scoped, "Boom", "safe", true},
+		// A join of a cancelled child ends the body by interruption although
+		// the owner was never asked to cancel.
+		{"x_b1_join_cancelled", "let g = fork job()\n    let p = fork parked()\n    run Scheduler.sleep(30)\n    run p.cancel()\n    run p.join()", scoped, "Boom", "interrupted", true},
+		// The undeclared-row controls: slowU declares nothing, so an escaping
+		// Boom would be an undeclared failure.
+		{"x_u1_undeclared_interrupt", "let f = fork slowU()\n    run Scheduler.sleep(30)\n    run f.interrupt()\n    \"done\"", scoped, "", "safe", true},
+		{"x_u2_undeclared_timeout", "run slowU().timeout(60)", "run stage(flag).catch<Timeout>(\"t\")", "Timeout", "safe", true},
+		// The deadline coincides with the child's failure: a race between two
+		// single declared causes (Boom if the work wins, Timeout if the timer
+		// does). The oracle bounds the outcome by the declared row; it does not
+		// pick the winner.
+		{"x_r1_deadline_race", "run raceWork().timeout(40)", "run stage(flag)", "Boom, Timeout", "safe", true},
 		// Forks in exclusive arms are alternatives: at most one child exists
 		// on every path, so the cause is solitary. Their sequential twins
 		// (a fork or a failure after the branch, two forks in one arm) meet a
@@ -107,19 +127,36 @@ func ownershipMatrixCompositePrograms() []ownershipMatrixProgram {
 			extra = "effect fn child() -> string raises { Nope, Boom } uses { Scheduler } {\n    let g = fork job()\n    run Scheduler.sleep(30)\n    fail Nope { code: 1 }\n}\n"
 		case "child_edge_joined":
 			extra = "effect fn child2() -> string raises { Nope } uses { Scheduler } {\n    let g = fork job()\n    run Scheduler.sleep(30)\n    run g.join().catch<Boom>(\"j\")\n    fail Nope { code: 1 }\n}\n"
-		case "interrupt_retained", "join_retained":
+		case "x_w1_cancel_retained", "x_w2_unobserved_retained", "interrupt_retained", "join_retained":
 			extra = "effect fn slowChild() -> string raises { Boom } uses { Scheduler } {\n    let g = fork job()\n    run Scheduler.sleep(300)\n    \"slow\"\n}\n"
 		case "provision_two_children", "provision_one_child":
 			extra = "layer Clocked { Clock = LiveClock }\n"
+		case "x_s2_interrupt_latejoin", "x_s3_scope_close_cancel":
+			extra = "effect fn slowLate() -> string raises { Boom } uses { Scheduler } {\n    let g = fork job()\n    run Scheduler.sleep(300)\n    run g.join().catch<Boom>(\"j\")\n    \"slow\"\n}\n"
+		case "x_b1_join_cancelled":
+			extra = "effect fn parked() -> string uses { Scheduler } {\n    run Scheduler.sleep(10000)\n    \"p\"\n}\n"
+		case "x_u1_undeclared_interrupt", "x_u2_undeclared_timeout":
+			extra = "effect fn slowU() -> string uses { Scheduler } {\n    let g = fork job()\n    run Scheduler.sleep(300)\n    run g.join().catch<Boom>(\"j\")\n}\n"
+		case "x_r1_deadline_race":
+			extra = "effect fn delayedFail() -> string raises { Boom } uses { Scheduler } {\n    run Scheduler.sleep(40)\n    fail Boom { code: 7 }\n}\neffect fn raceWork() -> string raises { Boom } uses { Scheduler } {\n    let g = fork delayedFail()\n    run g.join()\n}\n"
 		case "timeout_fires":
 			extra = "effect fn slow() -> string raises { Boom } uses { Scheduler } {\n    let g = fork job()\n    run Scheduler.sleep(300)\n    \"slow\"\n}\n"
 		}
-		src := ownershipMatrixCompositeHead + extra + "effect fn stage(flag: bool) -> string raises { " + s.raises + " } uses { Scheduler } {\n    " + s.stage + "\n}\n" +
-			"effect fn consume(flag: bool) -> string raises { " + s.raises + " } uses { Scheduler } {\n    " + s.wrap + "\n}\n" +
+		src := ownershipMatrixCompositeHead + extra + "effect fn stage(flag: bool) -> string" + ownershipMatrixRaisesClause(s.raises) + " uses { Scheduler } {\n    " + s.stage + "\n}\n" +
+			"effect fn consume(flag: bool) -> string" + ownershipMatrixRaisesClause(s.raises) + " uses { Scheduler } {\n    " + s.wrap + "\n}\n" +
 			"effect fn main() -> void {\n    let r = run consume(" + strconv.FormatBool(s.flag) + ")" + ownershipMatrixCompositeCatches(s.raises) + ".provide<Scheduler>(LiveScheduler)\n    run Console.log(r).provide<Console>(Stdout)\n}\n"
 		out = append(out, ownershipMatrixProgram{Name: "cc_" + s.name, Source: src, Oracle: s.oracle, JSRunnable: true})
 	}
 	return out
+}
+
+// ownershipMatrixRaisesClause is the raises clause of a row, or nothing for
+// a body which declares no failure.
+func ownershipMatrixRaisesClause(raises string) string {
+	if raises == "" {
+		return ""
+	}
+	return " raises { " + raises + " }"
 }
 
 // ownershipMatrixCompositeCatches handles every declared failure of the

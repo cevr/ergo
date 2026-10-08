@@ -22,15 +22,27 @@ const __ef_openOwner = Effect.gen(function* () {
 const __ef_useOwner = (owner, program) => Effect.provideService(
   Effect.provideService(program, Scope.Scope, owner.resources), __ef_owner, owner);
 
+// An owner is cancellation-aborted when its body exit contains interruption or
+// cancellation was already requested on its executing fiber. The request is
+// read before close asks the children to stop, so the classification cannot
+// change while the children shut down. A cancellation-aborted owner discards
+// the ordinary typed failures of children nobody observed; defects and cleanup
+// failures stay. A close that is not aborted raises them.
+const __ef_cancelRequested = Effect.withFiber(fiber => Effect.succeed(fiber._interruptedCause !== undefined));
+const __ef_withoutFailures = cause => Cause.fromReasons(cause.reasons.filter(reason => reason._tag !== "Fail"));
+
 const __ef_closeOwner = (owner, body) => Effect.uninterruptible(Effect.gen(function* () {
   owner.open = false;
+  const requested = yield* __ef_cancelRequested;
+  const aborted = requested || (Exit.isFailure(body) && body.cause.reasons.some(reason => reason._tag === "Interrupt"));
   // Request every cancellation before awaiting any child. Effect owns scheduling.
   yield* Effect.sync(() => { for (const child of owner.children) child.fiber.interruptUnsafe(); });
   let cause = Exit.isFailure(body) ? __ef_causeOccurrences(body.cause) : Cause.empty;
   for (const child of owner.children) {
     const exit = yield* Fiber.await(child.fiber);
-    if (!child.observed && Exit.isFailure(exit) && !Cause.hasInterruptsOnly(exit.cause)) {
-      cause = Cause.combine(cause, __ef_causeOccurrences(exit.cause));
+    if (!child.observed && Exit.isFailure(exit)) {
+      const kept = aborted ? __ef_withoutFailures(exit.cause) : exit.cause;
+      if (kept.reasons.length > 0 && !Cause.hasInterruptsOnly(kept)) cause = Cause.combine(cause, __ef_causeOccurrences(kept));
     }
   }
   const cleanup = yield* Effect.exit(Scope.close(owner.resources, body));
@@ -74,6 +86,16 @@ const __ef_interrupt = child => Effect.uninterruptibleMask(() => Effect.gen(func
   if (Exit.isFailure(exit) && !Cause.hasInterruptsOnly(exit.cause)) return yield* exit;
 }));
 
+// The deadline won: the timed computation is abandoned. Its ordinary typed
+// failures are discarded; its defects are kept.
+const __ef_abandoned = (cause, workExit) => {
+  if (!Exit.isFailure(workExit)) return cause;
+  for (const reason of workExit.cause.reasons) {
+    if (reason._tag === "Die") cause = Cause.combine(cause, __ef_causeOccurrences(Cause.fromReasons([reason])));
+  }
+  return cause;
+};
+
 const __ef_timeout = (program, ms) => Effect.suspend(() => {
   if (ms < 0n || ms > 2147483647n) return Effect.die(new Error("invalid millisecond duration"));
   return __ef_scoped(Effect.uninterruptibleMask(restore => Effect.gen(function* () {
@@ -98,19 +120,11 @@ const __ef_timeout = (program, ms) => Effect.suspend(() => {
     }
     if (Exit.isFailure(winner.exit)) {
       let cause = __ef_causeOccurrences(winner.exit.cause);
-      if (Exit.isFailure(workExit)) {
-        for (const reason of workExit.cause.reasons) {
-          if (reason._tag === "Fail" || reason._tag === "Die") cause = Cause.combine(cause, __ef_causeOccurrences(Cause.fromReasons([reason])));
-        }
-      }
+      cause = __ef_abandoned(cause, workExit);
       return yield* Effect.failCause(cause);
     }
     let cause = __ef_causeOccurrences(Cause.fail({ _tag: "Timeout" }));
-    if (Exit.isFailure(workExit)) {
-      for (const reason of workExit.cause.reasons) {
-        if (reason._tag === "Fail" || reason._tag === "Die") cause = Cause.combine(cause, __ef_causeOccurrences(Cause.fromReasons([reason])));
-      }
-    }
+    cause = __ef_abandoned(cause, workExit);
     return yield* Effect.failCause(cause);
   })));
 });

@@ -4671,15 +4671,13 @@ func (c *checker) expr(e *Expr, env map[string]checkedExpression, inEffect bool)
 		// failures are raised by the child (design §5.4, fork edge).
 		var child, captures []OwnershipFact
 		var childFailures map[string][]OwnershipFact
-		var resultFailures, retained failureEvidence
+		var resultFailures failureEvidence
 		if inner.isEffect() {
 			inner = c.completeFailures(inner)
 			// A child fiber's owner raises the grandchildren the child left
-			// unobserved after its body: joining the fiber observes the
-			// failure alone, but interrupting it raises the interruption
-			// together with that failure (fiber.go Interrupt). The Fiber
-			// keeps them as retained for interrupt.
-			retained = retainedKeys(layerPending(inner.failures, 0))
+			// unobserved after its body, as failures of the child. An
+			// interrupt which cancels the running child abandons them
+			// (cancellation-aborted close), so none is retained for it.
 			inner = c.dischargeOccurrence(inner)
 			// join returns the child's result by its type alone.
 			c.refuseCarriedPending(inner, e.Span)
@@ -4698,7 +4696,7 @@ func (c *checker) expr(e *Expr, env map[string]checkedExpression, inEffect bool)
 		// The child's failures are owned by the closed child owner (design
 		// §5.2 F11); the Fiber carries them, numbered like its joined
 		// recipe, for join and interrupt.
-		t.failures = mergeFailures(withLayerPayloads(resultFailures, 0, childFailures), retained)
+		t.failures = withLayerPayloads(resultFailures, 0, childFailures)
 		// The fork charges no row (design §5.3 rule 1): the child's failures
 		// are live on the forking body until a join or interrupt observes
 		// the child, and pending once an exit may leave it unobserved.
@@ -4736,10 +4734,10 @@ func (c *checker) expr(e *Expr, env map[string]checkedExpression, inEffect bool)
 		// time its success is observable: close(L, timeout).
 		// The timeout child owns the children its layer forks (design §5.4):
 		// it raises their failures, and a timed-out join observes nothing.
-		// The timer may fire at any time, so Timeout is raised together with
-		// every child still unobserved.
+		// A deadline which wins abandons the timed computation, so Timeout is
+		// raised alone; work which wins closes the owner normally and raises
+		// its unobserved children.
 		t = c.completeFailures(t)
-		t.failures = exitWith(t.failures, []string{"Timeout"})
 		t = c.dischargeOccurrence(t)
 		t.observes = nil
 		t = c.closeOccurrence(t, closedOwner(ownershipOwnerTimeout, timeoutRegion))
@@ -5281,18 +5279,10 @@ func (c *checker) fiberCall(e *Expr, env map[string]checkedExpression, inEffect 
 		result := c.liftOccurrence(c.checkedDataID(resultID, cloneFacts(inner.child), inner.captureFacts()))
 		t.setOwnership(result.ownershipFacts())
 		t.setCaptures(normalizeFacts(append(cloneFacts(fiber), result.captureFacts()...)))
-		t.failures = withoutRetained(joined)
+		t.failures = joined
 	case "interrupt":
-		interruptRow := failureRow
 		t = checkedExpression{value: c.values.recipe(c.canonicalRef(typeRef(voidTypeName)), checkedEffectCallable, failureRow, emptyRowID, nil, fiber)}
 		t.failures = withLayerPayloads(nil, 0, childFailures)
-		if hasRetained(joined) {
-			// The interruption reaches the retained failure together with
-			// it: a composite cause.
-			interruptRow = c.internRow(union(c.rowLabels(failureRow), []string{compositeCause}))
-			t.failures[raisedKey(0, compositeCause)] = nil
-			t.value = c.values.recipe(c.canonicalRef(typeRef(voidTypeName)), checkedEffectCallable, interruptRow, emptyRowID, nil, fiber)
-		}
 	case "cancel":
 		t = checkedExpression{value: c.values.recipe(c.canonicalRef(typeRef(voidTypeName)), checkedEffectCallable, emptyRowID, emptyRowID, nil, fiber)}
 	default:

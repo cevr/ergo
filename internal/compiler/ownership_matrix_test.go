@@ -69,6 +69,11 @@ func readOwnershipJSON(t *testing.T, path string, value any) {
 // row). A refusal is EF123 or EF107; any other diagnostic is malformed. An
 // unsafe program refused without EF123, or a row-unsafe program refused
 // without EF107, is refused for the wrong reason.
+// ownershipInterrupted is the truth of a program which ends by uncaught
+// interruption with no typed failure beside it. It raises no undeclared
+// failure, so the checker must admit it exactly as it admits a safe program.
+const ownershipInterrupted = "interrupted"
+
 func ownershipClass(diagnostics []Diagnostic, truth string) string {
 	refused, ownership, rows := false, false, false
 	for _, diagnostic := range diagnostics {
@@ -80,9 +85,9 @@ func ownershipClass(diagnostics []Diagnostic, truth string) string {
 		rows = rows || diagnostic.Code == "EF107"
 	}
 	switch {
-	case truth == "safe" && refused:
+	case (truth == "safe" || truth == ownershipInterrupted) && refused:
 		return "over-refused"
-	case truth == "safe":
+	case truth == "safe" || truth == ownershipInterrupted:
 		return "ok-admitted"
 	case truth == "unsafe" && refused && !ownership:
 		return "ok-refused-wrong-reason"
@@ -494,6 +499,8 @@ func TestOwnershipClassIsStrong(t *testing.T) {
 		truth, want string
 	}{
 		{nil, "safe", "ok-admitted"},
+		{nil, ownershipInterrupted, "ok-admitted"},
+		{own, ownershipInterrupted, "over-refused"},
 		{own, "safe", "over-refused"},
 		{own, "unsafe", "ok-refused"},
 		{rows, "unsafe", "ok-refused-wrong-reason"},

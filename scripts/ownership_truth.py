@@ -124,6 +124,10 @@ def classify(rc, out, err, labels):
         return "unsafe"
     if rc != 0 and labels.search(" ".join(out + err)):
         return "row-unsafe"
+    if rc != 0 and ("interrupt: context canceled" in " ".join(out + err) or "All fibers interrupted without error" in " ".join(out + err)):
+        # An uncaught interruption with no typed failure beside it: the
+        # cancellation alone, which no row declares and no handler matches.
+        return "interrupted"
     return "defect:" + " | ".join((out + err)[-2:])[:120]
 
 

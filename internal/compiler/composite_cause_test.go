@@ -44,12 +44,15 @@ effect fn raising(failure: B) -> string raises {B} { fail B }
 		{name: "recovered failure", stage: `{ let f = fork task() run other().catch<B>("c") "done" }`},
 		{name: "recovery which raises", stage: `{ let f = fork task() run other().recover<B>(raising) }`, composite: true},
 		{name: "recovery which returns", stage: `{ let f = fork task() run other().recover<B>(fallback) }`},
-		{name: "interrupt of a retaining fiber", stage: `{ let f = fork slowChild() run Scheduler.sleep(1) run f.interrupt() "stopped" }`, composite: true},
+		// A cancelled owner abandons the children it had not observed: the
+		// interrupt of a running fiber is the interruption alone, and so is a
+		// timeout which fires (design R6 X1).
+		{name: "interrupt of a retaining fiber", stage: `{ let f = fork slowChild() run Scheduler.sleep(1) run f.interrupt() "stopped" }`},
 		// A join observes the child's failure alone; only an interrupt
 		// reaches it together with the interruption.
 		{name: "join of a retaining fiber", stage: `{ let f = fork slowChild() run f.join() }`},
 		{name: "join of a fiber nested in a fiber", stage: `{ let f = fork stage2() run f.join() }`},
-		{name: "timeout over a retaining child", stage: `{ run slowChild().timeout(60) }`, composite: true},
+		{name: "timeout over a retaining child", stage: `{ run slowChild().timeout(60).catch<Timeout>("t") }`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			source := prelude + "effect fn stage() -> string raises {A, B} uses {Scheduler} " + tc.stage + `
