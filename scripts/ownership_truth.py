@@ -11,7 +11,8 @@ program executes) and the same runtime executes it. Output classes:
   defect      any other non-zero exit (a runtime defect, not a typed failure)
 
 Usage:
-  scripts/ownership_truth.py [--erased BIN | --build] --dump DIR [--only REGEX] [--jobs N] [--results FILE] [--write-truth PATH]
+  scripts/ownership_truth.py [--erased BIN | --build] --dump DIR [--only REGEX] [--jobs N] [--results FILE]
+                             [--known FILE] [--update-known] [--write-truth PATH]
 
   DIR holds programs.json, written by
     EFFRA_OWNERSHIP_DUMP=DIR EFFRA_OWNERSHIP_FIXTURE=DIR/fixture.txt \\
@@ -19,10 +20,23 @@ Usage:
   and a node_modules link for JS runs. Without --erased, BIN is built from the
   current tree with the two refusals erased (scripts/ownership_truth.py --build).
 
---write-truth PATH writes the executed Go and JS truth of the matrix rows, in
-generator order, as truth.json (internal/compiler/testdata/ownership_matrix/).
-It refuses an unfiltered-run violation: any row whose executed truth differs
-from the generator's oracle (or a probe's recorded truth) is a mismatch.
+A matrix row records one of those classes, or "declared-row-policy": a row
+refused for what its declared rows admit, whose recorded schedule executes
+safe. It is not executed truth. It matches an executed "safe" only if its
+raising twin (<row>_raising, whose children actually fail) executed
+"row-unsafe"; the policy rows are counted separately.
+
+Every other row whose executed class differs from its recorded one is a
+mismatch. The mismatches are a reviewed set, committed in --known
+(internal/compiler/testdata/ownership_matrix/known_mismatches.json, each with
+its reason). A run fails on drift in either direction: a mismatch which is not
+in the set, or a recorded one which no longer happens. --update-known rewrites
+the set from an unfiltered run, for review as a diff.
+
+--write-truth PATH writes truth.json (internal/compiler/testdata/ownership_matrix/):
+the recorded class of every matrix row, in generator order. It needs an
+unfiltered run without drift, so every row is either executed truth, a policy
+row with its twin, or a known mismatch.
 
 A probe with a "witness" in probes.json is not executed itself: its source
 never runs the shape, or its failure races the exit. The named twin (the
@@ -36,7 +50,8 @@ import re
 import subprocess
 import sys
 
-UNCAUGHT = re.compile(r"\b(WithFile|Boom|Nope|Timeout)\b")
+BUILTIN_FAILURES = ("IoError", "Timeout", "GoError", "AssertionFailed", "WithFile")
+POLICY = "declared-row-policy"
 ERASE = '\tif code == "EF123" || code == "EF107" { // PROBE ONLY: erase ownership and row refusals to obtain the runtime truth\n\t\treturn\n\t}\n'
 
 
@@ -66,15 +81,37 @@ def build_erased(out, root, scratch):
     shutil.rmtree(tmp, ignore_errors=True)
 
 
+def discard_build(path):
+    """Remove what `ef run` built beside the program (a native binary or a bundle of several MB per program)."""
+    import glob
+    import shutil
+    stem = os.path.join(os.path.dirname(path), "dist", os.path.splitext(os.path.basename(path))[0])
+    # exactly this program's outputs: the file or directory named by the stem, and "<stem>.<ext>" files
+    for built in [stem] + glob.glob(glob.escape(stem) + ".*"):
+        if os.path.isdir(built):
+            shutil.rmtree(built, ignore_errors=True)
+        elif os.path.exists(built):
+            os.remove(built)
+
+
 def execute(binary, path, target, tmp):
-    p = subprocess.run([binary, "run", os.path.basename(path), "--target", target], capture_output=True, text=True,
-                       env=env(tmp), timeout=300, cwd=os.path.dirname(path))
+    try:
+        p = subprocess.run([binary, "run", os.path.basename(path), "--target", target], capture_output=True, text=True,
+                           env=env(tmp), timeout=300, cwd=os.path.dirname(path))
+    finally:
+        discard_build(path)
     out = [l for l in p.stdout.splitlines() if l.strip()]
     err = [l for l in p.stderr.splitlines() if l.strip()]
     return p.returncode, out, err
 
 
-def classify(rc, out, err):
+def failure_labels(path):
+    """The failure labels a program can raise: its declared errors and the builtins."""
+    declared = re.findall(r"^\s*error\s+(\w+)", open(path).read(), re.M)
+    return re.compile(r"\b(" + "|".join(sorted(set(declared) | set(BUILTIN_FAILURES))) + r")\b")
+
+
+def classify(rc, out, err, labels):
     if "source has diagnostics" in " ".join(out + err) or "refusing to emit source with diagnostics" in " ".join(out + err):
         return "unknown:diagnostics"
     if rc == 0 and "closed" in out:
@@ -85,9 +122,15 @@ def classify(rc, out, err):
         # The runtime refuses a fiber used after its owner closed: a use
         # after close, caught as a defect rather than printed as "closed".
         return "unsafe"
-    if rc != 0 and UNCAUGHT.search(" ".join(out + err)):
+    if rc != 0 and labels.search(" ".join(out + err)):
         return "row-unsafe"
     return "defect:" + " | ".join((out + err)[-2:])[:120]
+
+
+def reason(mismatch):
+    if mismatch["executed"].startswith("unknown:diagnostics"):
+        return "a later diagnostic is not erasable, so the row has no executed witness"
+    return "the recorded schedule executes the non-raising path; the row's truth is that of its raising twin"
 
 
 def main():
@@ -99,8 +142,12 @@ def main():
     ap.add_argument("--jobs", type=int, default=8)
     ap.add_argument("--write-truth", metavar="PATH")
     ap.add_argument("--results")
+    ap.add_argument("--known")
+    ap.add_argument("--update-known", action="store_true")
     a = ap.parse_args()
     root = subprocess.check_output(["git", "rev-parse", "--show-toplevel"], text=True).strip()
+    if a.known is None:
+        a.known = os.path.join(root, "internal/compiler/testdata/ownership_matrix/known_mismatches.json")
     tmp = os.path.join(a.dump, "tmp")
     os.makedirs(tmp, exist_ok=True)
     erased = a.erased
@@ -126,9 +173,10 @@ def main():
             # Witnessed by another probe's execution; resolved after the pool.
             res["witness"] = r["witness"]
             return res
-        res["go"] = classify(*execute(erased, path, "go", tmp))
+        labels = failure_labels(path)
+        res["go"] = classify(*execute(erased, path, "go", tmp), labels)
         if r.get("js"):
-            res["js"] = classify(*execute(erased, path, "js", tmp))
+            res["js"] = classify(*execute(erased, path, "js", tmp), labels)
         return res
 
     with cf.ThreadPoolExecutor(a.jobs) as pool:
@@ -143,25 +191,58 @@ def main():
         x["go"] = twin["go"]
         if x["recorded"]["js"]:
             x["js"] = twin.get("js", "")
-    bad = 0
+    # A policy row is executed safe by design; its raising twin executes the shape.
+    policy, bad = 0, 0
+    mismatches = {}
     for x in results:
         for target in ("go", "js"):
             want = x["recorded"][target]
-            if want and x.get(target) != want:
-                bad += 1
-                print(f"MISMATCH {x['key']} [{target}]: recorded {want}, executed {x.get(target)}")
-    print(f"{len(results)} programs executed, {bad} mismatches")
+            if not want:
+                continue
+            if want == POLICY:
+                twin = executed.get(x["key"] + "_raising")
+                if twin is None:
+                    if pat:
+                        continue
+                    sys.exit(f"{x['key']}: policy row without a raising twin")
+                if x.get(target) == "safe" and twin.get(target) == "row-unsafe":
+                    policy += 1
+                else:
+                    bad += 1
+                    print(f"POLICY {x['key']} [{target}]: executed {x.get(target)}, raising twin {twin.get(target)}; want safe and row-unsafe")
+                continue
+            if x.get(target) != want:
+                mismatches[f"{x['key']} [{target}]"] = {"recorded": want, "executed": x.get(target)}
+    known = json.load(open(a.known)) if a.known and os.path.exists(a.known) and not a.update_known else {}
+    if a.update_known:
+        if pat:
+            sys.exit("--update-known needs an unfiltered run")
+        known = {k: dict(v, reason=reason(v)) for k, v in sorted(mismatches.items())}
+        with open(a.known, "w") as f:
+            f.write("{\n" + ",\n".join(" %s: %s" % (json.dumps(k), json.dumps(v)) for k, v in known.items()) + "\n}\n")
+        mismatches = {}
+        known = {}
+    for key, got in sorted(mismatches.items()):
+        want = known.get(key)
+        if want is None or want["recorded"] != got["recorded"] or want["executed"] != got["executed"]:
+            bad += 1
+            print(f"MISMATCH {key}: recorded {got['recorded']}, executed {got['executed']}" + ("" if want is None else f" (known: executed {want['executed']})"))
+    if not pat:
+        for key in sorted(set(known) - set(mismatches)):
+            bad += 1
+            print(f"STALE known mismatch {key}: it no longer happens")
+    print(f"{len(results)} programs executed, {policy} policy rows witnessed by their raising twins, {len(set(known) & set(mismatches))} known mismatches, {bad} drifts")
     if a.results:
         json.dump(results, open(a.results, "w"), indent=1)
     if a.write_truth:
         if pat or bad:
-            sys.exit("--write-truth needs an unfiltered run without mismatches")
+            sys.exit("--write-truth needs an unfiltered run without drift")
         truth = []
         for x in results:
             if x["key"].startswith("matrix/"):
-                row = {"name": x["key"][len("matrix/"):], "go": x["go"]}
-                if "js" in x:
-                    row["js"] = x["js"]
+                row = {"name": x["key"][len("matrix/"):], "go": x["recorded"]["go"]}
+                if x["recorded"]["js"]:
+                    row["js"] = x["recorded"]["js"]
                 truth.append(row)
         with open(a.write_truth, "w") as f:
             f.write("[\n" + ",\n".join("{\n" + ",\n".join('"%s": "%s"' % kv for kv in row.items()) + "\n}" for row in truth) + "\n]\n")

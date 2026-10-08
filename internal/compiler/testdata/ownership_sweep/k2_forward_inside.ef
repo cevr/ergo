@@ -18,7 +18,7 @@ effect fn retrieve(failure: WithFile) -> string raises { IoError } { run readFil
 effect fn retrieveOther(failure: Other) -> string raises { IoError } { run readFile(failure.file).catch<IoError>("closed") }
 effect fn forward(f: WithFile) -> string raises { Other } { run rejectedOther(f.file) }
 
-effect fn main() -> void raises { IoError, Timeout } uses { Scheduler } {
+effect fn main() -> void raises { IoError, Timeout } {
     let r = run rejected().recover<WithFile>(forward).recover<Other>(retrieveOther).timeout(5000).provide<Scheduler>(LiveScheduler)
     run Console.log(r).provide<Console>(Stdout)
 }

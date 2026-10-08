@@ -89,6 +89,14 @@ func ownershipMatrixCompositePrograms() []ownershipMatrixProgram {
 		{"alt_match_then_fork", "let p = if flag { Pick.A {} } else { Pick.B {} }\n    match p {\n        Pick.A => { let a = fork job() \"x\" }\n        Pick.B => { let b = fork job() \"y\" }\n    }\n    let c = fork job()\n    run Scheduler.sleep(50)\n    \"done\"", scoped, "Boom", "row-unsafe", true},
 		{"alt_calls_then_call", "let r = if flag { run spawn() } else { run spawn() }\n    let s = run spawn()\n    run Scheduler.sleep(50)\n    r", scoped, "Boom", "row-unsafe", true},
 		{"alt_nested_then_fork", "if flag {\n        if flag {\n            let a = fork job()\n        } else {\n            let b = fork job()\n        }\n    } else {\n        let c = fork job()\n    }\n    let d = fork job()\n    run Scheduler.sleep(50)\n    \"done\"", scoped, "Boom", "row-unsafe", true},
+		// A provision edge owns the children its layer forks.
+		{"provision_two_children", "let a = fork job()\n    let b = fork job2()\n    run Scheduler.sleep(50)\n    \"done\"", "run stage(flag).provide(Clocked)", "Nope, Boom", "row-unsafe", true},
+		{"provision_one_child", "let a = fork job()\n    run Scheduler.sleep(50)\n    \"done\"", "run stage(flag).provide(Clocked)", "Boom", "safe", true},
+		// Sequential joins: a failure of the first leaves the second child
+		// unobserved (the shape of the declared-row policy rows, with children
+		// that really fail; the rows themselves need Files, which JS lacks).
+		{"joins_in_order", "let a = fork job()\n    let b = fork job2()\n    run Scheduler.sleep(30)\n    let x = run a.join()\n    let y = run b.join()\n    y", scoped, "Nope, Boom", "row-unsafe", true},
+		{"joins_in_order_first_caught", "let a = fork job()\n    let b = fork job2()\n    run Scheduler.sleep(30)\n    let x = run a.join().catch<Boom>(\"j\")\n    let y = run b.join()\n    y", scoped, "Nope, Boom", "safe", true},
 		{"alt_arm_joined_then_fork", "if flag {\n        let a = fork job()\n        let j = run a.join().catch<Boom>(\"j\")\n    } else {\n        let b = fork job()\n    }\n    let c = fork job()\n    run Scheduler.sleep(50)\n    \"done\"", scoped, "Boom", "row-unsafe", false},
 	}
 	var out []ownershipMatrixProgram
@@ -101,6 +109,8 @@ func ownershipMatrixCompositePrograms() []ownershipMatrixProgram {
 			extra = "effect fn child2() -> string raises { Nope } uses { Scheduler } {\n    let g = fork job()\n    run Scheduler.sleep(30)\n    run g.join().catch<Boom>(\"j\")\n    fail Nope { code: 1 }\n}\n"
 		case "interrupt_retained", "join_retained":
 			extra = "effect fn slowChild() -> string raises { Boom } uses { Scheduler } {\n    let g = fork job()\n    run Scheduler.sleep(300)\n    \"slow\"\n}\n"
+		case "provision_two_children", "provision_one_child":
+			extra = "layer Clocked { Clock = LiveClock }\n"
 		case "timeout_fires":
 			extra = "effect fn slow() -> string raises { Boom } uses { Scheduler } {\n    let g = fork job()\n    run Scheduler.sleep(300)\n    \"slow\"\n}\n"
 		}

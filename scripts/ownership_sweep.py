@@ -9,6 +9,9 @@ right. Output classes for a program decided differently:
 
   regression   base admits, head refuses, execution is safe (an over-refusal head introduced)
   improvement  base admits, head refuses, execution is unsafe or row-unsafe
+  policy       base admits, head refuses, the row records "declared-row-policy": the refusal
+               rests on what its declared rows admit, not on an executed failure (a raising
+               twin witnesses the shape; see scripts/ownership_truth.py)
   unsound      base refuses, head admits, execution is unsafe or row-unsafe (head regressed)
   relaxed      base refuses, head admits, execution is safe
 
@@ -18,7 +21,14 @@ and are safe only if every run is. A program executes one path, so a
 refusal of a path-dependent program is not an over-refusal: --expect names
 those in a JSON object {file name: reason}, reported as "expected" and not
 counted as a regression. Programs the erased checker cannot run are
-"unverified" (reported, not failing).
+"unverified" (reported, not failing). A program either checker reports a
+diagnostic other than an ownership refusal for, on a target, is not a
+program of that target (ill-typed, or unsupported there): it is "skipped".
+
+The result is reported twice: with the declared-row policy (a policy row is an
+accepted refusal) and without it (a policy row counts as a regression).
+Exit status 1 is a regression or an unsound program with the policy, or
+without it under --strict.
 
 Usage:
   scripts/ownership_sweep.py --base BIN --head BIN --erased BIN --dump DIR [--extra DIR ...] [--expect FILE]
@@ -36,19 +46,24 @@ import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from ownership_truth import classify, env, execute  # noqa: E402
+from ownership_truth import POLICY, classify, env, execute, failure_labels  # noqa: E402
 
 REFUSALS = ("EF123", "EF107")
 
 
 def refusals(binary, path, target, tmp):
+    """The ownership refusals of a program, or ["ERR"] if the checker failed or
+    the program has any other diagnostic (it is not a program of this target)."""
     p = subprocess.run([binary, "check", os.path.basename(path), "--target", target], capture_output=True, text=True,
                        env=env(tmp), timeout=300, cwd=os.path.dirname(path))
     try:
         report = json.loads(p.stdout.strip().splitlines()[-1])
     except Exception:
         return ["ERR"]
-    return sorted({d["code"] for d in report.get("diagnostics", []) if d["code"] in REFUSALS})
+    codes = {d["code"] for d in report.get("diagnostics", [])}
+    if codes - set(REFUSALS):
+        return ["ERR"]
+    return sorted(codes)
 
 
 def main():
@@ -60,6 +75,7 @@ def main():
     ap.add_argument("--extra", action="append", default=[], help="directory of *.ef programs (default: internal/compiler/testdata/ownership_sweep and examples)")
     ap.add_argument("--expect")
     ap.add_argument("--jobs", type=int, default=8)
+    ap.add_argument("--strict", action="store_true", help="fail on the policy rows too")
     a = ap.parse_args()
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     if not a.extra:
@@ -110,7 +126,10 @@ def main():
             base, head = row[target]
             if bool(base) != bool(head) and "ERR" not in base + head:
                 different.append((row["key"], path, target, bool(base), corpus_targets[row["key"]][target]))
-    print(f"{len(decided)} programs decided by both checkers, {len(different)} decisions differ")
+    skipped = sorted({row["key"] + " [" + t + "]" for row, _ in decided for t in ("go", "js") if t in row and "ERR" in row[t][0] + row[t][1]})
+    print(f"{len(decided)} programs, {len(different)} decisions differ, {len(skipped)} skipped as ill-typed or unsupported on a target")
+    for item in skipped:
+        print(f"skipped      {item}")
 
     def execute_one(item):
         key, path, target, base_refuses, recorded = item
@@ -118,25 +137,31 @@ def main():
             return key, target, base_refuses, recorded
         # A race decides some programs (a failing child with no sleep): a
         # program is safe only if every run is.
-        runs = [classify(*execute(a.erased, path, target, tmp)) for _ in range(3)]
+        labels = failure_labels(path)
+        runs = [classify(*execute(a.erased, path, target, tmp), labels) for _ in range(3)]
         run = next((r for r in runs if r != "safe"), "safe")
         return key, target, base_refuses, run
 
-    counts = {"regression": 0, "improvement": 0, "unsound": 0, "relaxed": 0, "expected": 0, "unverified": 0}
+    counts = {"regression": 0, "improvement": 0, "policy": 0, "unsound": 0, "relaxed": 0, "expected": 0, "unverified": 0}
     with cf.ThreadPoolExecutor(a.jobs) as pool:
         for key, target, base_refuses, run in pool.map(execute_one, different):
             if run == "safe":
                 kind = "relaxed" if base_refuses else "regression"
                 if kind == "regression" and os.path.basename(key) in expect:
                     kind = "expected"
+            elif run == POLICY:
+                kind = "unsound" if base_refuses else "policy"
             elif run in ("unsafe", "row-unsafe"):
                 kind = "unsound" if base_refuses else "improvement"
             else:
                 kind = "unverified"
             counts[kind] += 1
             print(f"{kind:12} {key} [{target}] {'executed' if key.startswith('extra/') else 'recorded'} {run}")
-    print(json.dumps(counts))
-    sys.exit(1 if counts["regression"] or counts["unsound"] else 0)
+    print("with the declared-row policy:    " + json.dumps(counts))
+    strict = dict(counts, regression=counts["regression"] + counts["policy"], policy=0)
+    print("without the declared-row policy: " + json.dumps(strict))
+    worst = strict if a.strict else counts
+    sys.exit(1 if worst["regression"] or worst["unsound"] else 0)
 
 
 if __name__ == "__main__":

@@ -513,19 +513,19 @@
 },
 {
 "name": "s2_fork@2_plain_if-main-first-value",
-"go": "row-unsafe"
+"go": "declared-row-policy"
 },
 {
 "name": "s2_fork@2_plain_if-main-second-value",
-"go": "row-unsafe"
+"go": "declared-row-policy"
 },
 {
 "name": "s2_fork@2_plain_match-main-first-value",
-"go": "row-unsafe"
+"go": "declared-row-policy"
 },
 {
 "name": "s2_fork@2_plain_match-main-second-value",
-"go": "row-unsafe"
+"go": "declared-row-policy"
 },
 {
 "name": "s2_scope@1_plain",
@@ -969,35 +969,35 @@
 },
 {
 "name": "s3_fork@1_plain_if-main-first-value",
-"go": "row-unsafe"
+"go": "declared-row-policy"
 },
 {
 "name": "s3_fork@1_plain_if-main-first-result",
-"go": "row-unsafe"
+"go": "declared-row-policy"
 },
 {
 "name": "s3_fork@1_plain_if-main-second-value",
-"go": "row-unsafe"
+"go": "declared-row-policy"
 },
 {
 "name": "s3_fork@1_plain_if-main-second-result",
-"go": "row-unsafe"
+"go": "declared-row-policy"
 },
 {
 "name": "s3_fork@1_plain_match-main-first-value",
-"go": "row-unsafe"
+"go": "declared-row-policy"
 },
 {
 "name": "s3_fork@1_plain_match-main-first-result",
-"go": "row-unsafe"
+"go": "declared-row-policy"
 },
 {
 "name": "s3_fork@1_plain_match-main-second-value",
-"go": "row-unsafe"
+"go": "declared-row-policy"
 },
 {
 "name": "s3_fork@1_plain_match-main-second-result",
-"go": "row-unsafe"
+"go": "declared-row-policy"
 },
 {
 "name": "s3_fork@2_plain",
@@ -1093,19 +1093,19 @@
 },
 {
 "name": "s3_fork@3_plain_if-main-first-value",
-"go": "row-unsafe"
+"go": "declared-row-policy"
 },
 {
 "name": "s3_fork@3_plain_if-main-second-value",
-"go": "row-unsafe"
+"go": "declared-row-policy"
 },
 {
 "name": "s3_fork@3_plain_match-main-first-value",
-"go": "row-unsafe"
+"go": "declared-row-policy"
 },
 {
 "name": "s3_fork@3_plain_match-main-second-value",
-"go": "row-unsafe"
+"go": "declared-row-policy"
 },
 {
 "name": "s3_scope@1_plain",
@@ -1929,35 +1929,35 @@
 },
 {
 "name": "h2_fork@2_plain_if-main-first-value",
-"go": "row-unsafe"
+"go": "declared-row-policy"
 },
 {
 "name": "h2_fork@2_plain_if-main-first-result",
-"go": "row-unsafe"
+"go": "declared-row-policy"
 },
 {
 "name": "h2_fork@2_plain_if-main-second-value",
-"go": "row-unsafe"
+"go": "declared-row-policy"
 },
 {
 "name": "h2_fork@2_plain_if-main-second-result",
-"go": "row-unsafe"
+"go": "declared-row-policy"
 },
 {
 "name": "h2_fork@2_plain_match-main-first-value",
-"go": "row-unsafe"
+"go": "declared-row-policy"
 },
 {
 "name": "h2_fork@2_plain_match-main-first-result",
-"go": "row-unsafe"
+"go": "declared-row-policy"
 },
 {
 "name": "h2_fork@2_plain_match-main-second-value",
-"go": "row-unsafe"
+"go": "declared-row-policy"
 },
 {
 "name": "h2_fork@2_plain_match-main-second-result",
-"go": "row-unsafe"
+"go": "declared-row-policy"
 },
 {
 "name": "h2_scope@1_plain",
@@ -2429,35 +2429,35 @@
 },
 {
 "name": "h3_fork@1_plain_if-main-first-value",
-"go": "row-unsafe"
+"go": "declared-row-policy"
 },
 {
 "name": "h3_fork@1_plain_if-main-first-result",
-"go": "row-unsafe"
+"go": "declared-row-policy"
 },
 {
 "name": "h3_fork@1_plain_if-main-second-value",
-"go": "row-unsafe"
+"go": "declared-row-policy"
 },
 {
 "name": "h3_fork@1_plain_if-main-second-result",
-"go": "row-unsafe"
+"go": "declared-row-policy"
 },
 {
 "name": "h3_fork@1_plain_match-main-first-value",
-"go": "row-unsafe"
+"go": "declared-row-policy"
 },
 {
 "name": "h3_fork@1_plain_match-main-first-result",
-"go": "row-unsafe"
+"go": "declared-row-policy"
 },
 {
 "name": "h3_fork@1_plain_match-main-second-value",
-"go": "row-unsafe"
+"go": "declared-row-policy"
 },
 {
 "name": "h3_fork@1_plain_match-main-second-result",
-"go": "row-unsafe"
+"go": "declared-row-policy"
 },
 {
 "name": "h3_fork@2_plain",
@@ -2545,35 +2545,35 @@
 },
 {
 "name": "h3_fork@3_plain_if-main-first-value",
-"go": "row-unsafe"
+"go": "declared-row-policy"
 },
 {
 "name": "h3_fork@3_plain_if-main-first-result",
-"go": "row-unsafe"
+"go": "declared-row-policy"
 },
 {
 "name": "h3_fork@3_plain_if-main-second-value",
-"go": "row-unsafe"
+"go": "declared-row-policy"
 },
 {
 "name": "h3_fork@3_plain_if-main-second-result",
-"go": "row-unsafe"
+"go": "declared-row-policy"
 },
 {
 "name": "h3_fork@3_plain_match-main-first-value",
-"go": "row-unsafe"
+"go": "declared-row-policy"
 },
 {
 "name": "h3_fork@3_plain_match-main-first-result",
-"go": "row-unsafe"
+"go": "declared-row-policy"
 },
 {
 "name": "h3_fork@3_plain_match-main-second-value",
-"go": "row-unsafe"
+"go": "declared-row-policy"
 },
 {
 "name": "h3_fork@3_plain_match-main-second-result",
-"go": "row-unsafe"
+"go": "declared-row-policy"
 },
 {
 "name": "h3_scope@1_plain",
@@ -3713,35 +3713,35 @@
 },
 {
 "name": "p3_fork@2_plain_if-main-first-value",
-"go": "row-unsafe"
+"go": "declared-row-policy"
 },
 {
 "name": "p3_fork@2_plain_if-main-first-result",
-"go": "row-unsafe"
+"go": "declared-row-policy"
 },
 {
 "name": "p3_fork@2_plain_if-main-second-value",
-"go": "row-unsafe"
+"go": "declared-row-policy"
 },
 {
 "name": "p3_fork@2_plain_if-main-second-result",
-"go": "row-unsafe"
+"go": "declared-row-policy"
 },
 {
 "name": "p3_fork@2_plain_match-main-first-value",
-"go": "row-unsafe"
+"go": "declared-row-policy"
 },
 {
 "name": "p3_fork@2_plain_match-main-first-result",
-"go": "row-unsafe"
+"go": "declared-row-policy"
 },
 {
 "name": "p3_fork@2_plain_match-main-second-value",
-"go": "row-unsafe"
+"go": "declared-row-policy"
 },
 {
 "name": "p3_fork@2_plain_match-main-second-result",
-"go": "row-unsafe"
+"go": "declared-row-policy"
 },
 {
 "name": "p3_fork@3_plain",
@@ -4617,19 +4617,19 @@
 },
 {
 "name": "f2_fork@2_plain_if-main-first-value",
-"go": "row-unsafe"
+"go": "declared-row-policy"
 },
 {
 "name": "f2_fork@2_plain_if-main-second-value",
-"go": "row-unsafe"
+"go": "declared-row-policy"
 },
 {
 "name": "f2_fork@2_plain_match-main-first-value",
-"go": "row-unsafe"
+"go": "declared-row-policy"
 },
 {
 "name": "f2_fork@2_plain_match-main-second-value",
-"go": "row-unsafe"
+"go": "declared-row-policy"
 },
 {
 "name": "f2_scope@1_plain",
@@ -5085,35 +5085,35 @@
 },
 {
 "name": "f3_fork@1_plain_if-main-first-value",
-"go": "row-unsafe"
+"go": "declared-row-policy"
 },
 {
 "name": "f3_fork@1_plain_if-main-first-result",
-"go": "row-unsafe"
+"go": "declared-row-policy"
 },
 {
 "name": "f3_fork@1_plain_if-main-second-value",
-"go": "row-unsafe"
+"go": "declared-row-policy"
 },
 {
 "name": "f3_fork@1_plain_if-main-second-result",
-"go": "row-unsafe"
+"go": "declared-row-policy"
 },
 {
 "name": "f3_fork@1_plain_match-main-first-value",
-"go": "row-unsafe"
+"go": "declared-row-policy"
 },
 {
 "name": "f3_fork@1_plain_match-main-first-result",
-"go": "row-unsafe"
+"go": "declared-row-policy"
 },
 {
 "name": "f3_fork@1_plain_match-main-second-value",
-"go": "row-unsafe"
+"go": "declared-row-policy"
 },
 {
 "name": "f3_fork@1_plain_match-main-second-result",
-"go": "row-unsafe"
+"go": "declared-row-policy"
 },
 {
 "name": "f3_fork@2_plain",
@@ -5213,19 +5213,19 @@
 },
 {
 "name": "f3_fork@3_plain_if-main-first-value",
-"go": "row-unsafe"
+"go": "declared-row-policy"
 },
 {
 "name": "f3_fork@3_plain_if-main-second-value",
-"go": "row-unsafe"
+"go": "declared-row-policy"
 },
 {
 "name": "f3_fork@3_plain_match-main-first-value",
-"go": "row-unsafe"
+"go": "declared-row-policy"
 },
 {
 "name": "f3_fork@3_plain_match-main-second-value",
-"go": "row-unsafe"
+"go": "declared-row-policy"
 },
 {
 "name": "f3_scope@1_plain",
@@ -5920,6 +5920,662 @@
 "go": "unsafe"
 },
 {
+"name": "s1_fork@1_plain_if-main-first-value_raising",
+"go": "row-unsafe"
+},
+{
+"name": "s1_fork@1_plain_if-main-first-result_raising",
+"go": "row-unsafe"
+},
+{
+"name": "s1_fork@1_plain_if-main-second-value_raising",
+"go": "row-unsafe"
+},
+{
+"name": "s1_fork@1_plain_if-main-second-result_raising",
+"go": "row-unsafe"
+},
+{
+"name": "s1_fork@1_plain_match-main-first-value_raising",
+"go": "row-unsafe"
+},
+{
+"name": "s1_fork@1_plain_match-main-first-result_raising",
+"go": "row-unsafe"
+},
+{
+"name": "s1_fork@1_plain_match-main-second-value_raising",
+"go": "row-unsafe"
+},
+{
+"name": "s1_fork@1_plain_match-main-second-result_raising",
+"go": "row-unsafe"
+},
+{
+"name": "s2_fork@1_plain_if-main-first-value_raising",
+"go": "row-unsafe"
+},
+{
+"name": "s2_fork@1_plain_if-main-first-result_raising",
+"go": "row-unsafe"
+},
+{
+"name": "s2_fork@1_plain_if-main-second-value_raising",
+"go": "row-unsafe"
+},
+{
+"name": "s2_fork@1_plain_if-main-second-result_raising",
+"go": "row-unsafe"
+},
+{
+"name": "s2_fork@1_plain_match-main-first-value_raising",
+"go": "row-unsafe"
+},
+{
+"name": "s2_fork@1_plain_match-main-first-result_raising",
+"go": "row-unsafe"
+},
+{
+"name": "s2_fork@1_plain_match-main-second-value_raising",
+"go": "row-unsafe"
+},
+{
+"name": "s2_fork@1_plain_match-main-second-result_raising",
+"go": "row-unsafe"
+},
+{
+"name": "s2_fork@2_plain_if-main-first-value_raising",
+"go": "row-unsafe"
+},
+{
+"name": "s2_fork@2_plain_if-main-second-value_raising",
+"go": "row-unsafe"
+},
+{
+"name": "s2_fork@2_plain_match-main-first-value_raising",
+"go": "row-unsafe"
+},
+{
+"name": "s2_fork@2_plain_match-main-second-value_raising",
+"go": "row-unsafe"
+},
+{
+"name": "s3_fork@1_plain_if-main-first-value_raising",
+"go": "row-unsafe"
+},
+{
+"name": "s3_fork@1_plain_if-main-first-result_raising",
+"go": "row-unsafe"
+},
+{
+"name": "s3_fork@1_plain_if-main-second-value_raising",
+"go": "row-unsafe"
+},
+{
+"name": "s3_fork@1_plain_if-main-second-result_raising",
+"go": "row-unsafe"
+},
+{
+"name": "s3_fork@1_plain_match-main-first-value_raising",
+"go": "row-unsafe"
+},
+{
+"name": "s3_fork@1_plain_match-main-first-result_raising",
+"go": "row-unsafe"
+},
+{
+"name": "s3_fork@1_plain_match-main-second-value_raising",
+"go": "row-unsafe"
+},
+{
+"name": "s3_fork@1_plain_match-main-second-result_raising",
+"go": "row-unsafe"
+},
+{
+"name": "s3_fork@2_plain_if-main-first-value_raising",
+"go": "row-unsafe"
+},
+{
+"name": "s3_fork@2_plain_if-main-first-result_raising",
+"go": "row-unsafe"
+},
+{
+"name": "s3_fork@2_plain_if-main-second-value_raising",
+"go": "row-unsafe"
+},
+{
+"name": "s3_fork@2_plain_if-main-second-result_raising",
+"go": "row-unsafe"
+},
+{
+"name": "s3_fork@2_plain_match-main-first-value_raising",
+"go": "row-unsafe"
+},
+{
+"name": "s3_fork@2_plain_match-main-first-result_raising",
+"go": "row-unsafe"
+},
+{
+"name": "s3_fork@2_plain_match-main-second-value_raising",
+"go": "row-unsafe"
+},
+{
+"name": "s3_fork@2_plain_match-main-second-result_raising",
+"go": "row-unsafe"
+},
+{
+"name": "s3_fork@3_plain_if-main-first-value_raising",
+"go": "row-unsafe"
+},
+{
+"name": "s3_fork@3_plain_if-main-second-value_raising",
+"go": "row-unsafe"
+},
+{
+"name": "s3_fork@3_plain_match-main-first-value_raising",
+"go": "row-unsafe"
+},
+{
+"name": "s3_fork@3_plain_match-main-second-value_raising",
+"go": "row-unsafe"
+},
+{
+"name": "h1_fork@1_plain_if-main-first-value_raising",
+"go": "row-unsafe"
+},
+{
+"name": "h1_fork@1_plain_if-main-first-result_raising",
+"go": "row-unsafe"
+},
+{
+"name": "h1_fork@1_plain_if-main-second-value_raising",
+"go": "row-unsafe"
+},
+{
+"name": "h1_fork@1_plain_if-main-second-result_raising",
+"go": "row-unsafe"
+},
+{
+"name": "h1_fork@1_plain_match-main-first-value_raising",
+"go": "row-unsafe"
+},
+{
+"name": "h1_fork@1_plain_match-main-first-result_raising",
+"go": "row-unsafe"
+},
+{
+"name": "h1_fork@1_plain_match-main-second-value_raising",
+"go": "row-unsafe"
+},
+{
+"name": "h1_fork@1_plain_match-main-second-result_raising",
+"go": "row-unsafe"
+},
+{
+"name": "h2_fork@1_plain_if-main-first-value_raising",
+"go": "row-unsafe"
+},
+{
+"name": "h2_fork@1_plain_if-main-first-result_raising",
+"go": "row-unsafe"
+},
+{
+"name": "h2_fork@1_plain_if-main-second-value_raising",
+"go": "row-unsafe"
+},
+{
+"name": "h2_fork@1_plain_if-main-second-result_raising",
+"go": "row-unsafe"
+},
+{
+"name": "h2_fork@1_plain_match-main-first-value_raising",
+"go": "row-unsafe"
+},
+{
+"name": "h2_fork@1_plain_match-main-first-result_raising",
+"go": "row-unsafe"
+},
+{
+"name": "h2_fork@1_plain_match-main-second-value_raising",
+"go": "row-unsafe"
+},
+{
+"name": "h2_fork@1_plain_match-main-second-result_raising",
+"go": "row-unsafe"
+},
+{
+"name": "h2_fork@2_plain_if-main-first-value_raising",
+"go": "row-unsafe"
+},
+{
+"name": "h2_fork@2_plain_if-main-first-result_raising",
+"go": "row-unsafe"
+},
+{
+"name": "h2_fork@2_plain_if-main-second-value_raising",
+"go": "row-unsafe"
+},
+{
+"name": "h2_fork@2_plain_if-main-second-result_raising",
+"go": "row-unsafe"
+},
+{
+"name": "h2_fork@2_plain_match-main-first-value_raising",
+"go": "row-unsafe"
+},
+{
+"name": "h2_fork@2_plain_match-main-first-result_raising",
+"go": "row-unsafe"
+},
+{
+"name": "h2_fork@2_plain_match-main-second-value_raising",
+"go": "row-unsafe"
+},
+{
+"name": "h2_fork@2_plain_match-main-second-result_raising",
+"go": "row-unsafe"
+},
+{
+"name": "h3_fork@1_plain_if-main-first-value_raising",
+"go": "row-unsafe"
+},
+{
+"name": "h3_fork@1_plain_if-main-first-result_raising",
+"go": "row-unsafe"
+},
+{
+"name": "h3_fork@1_plain_if-main-second-value_raising",
+"go": "row-unsafe"
+},
+{
+"name": "h3_fork@1_plain_if-main-second-result_raising",
+"go": "row-unsafe"
+},
+{
+"name": "h3_fork@1_plain_match-main-first-value_raising",
+"go": "row-unsafe"
+},
+{
+"name": "h3_fork@1_plain_match-main-first-result_raising",
+"go": "row-unsafe"
+},
+{
+"name": "h3_fork@1_plain_match-main-second-value_raising",
+"go": "row-unsafe"
+},
+{
+"name": "h3_fork@1_plain_match-main-second-result_raising",
+"go": "row-unsafe"
+},
+{
+"name": "h3_fork@2_plain_if-main-first-value_raising",
+"go": "row-unsafe"
+},
+{
+"name": "h3_fork@2_plain_if-main-first-result_raising",
+"go": "row-unsafe"
+},
+{
+"name": "h3_fork@2_plain_if-main-second-value_raising",
+"go": "row-unsafe"
+},
+{
+"name": "h3_fork@2_plain_if-main-second-result_raising",
+"go": "row-unsafe"
+},
+{
+"name": "h3_fork@2_plain_match-main-first-value_raising",
+"go": "row-unsafe"
+},
+{
+"name": "h3_fork@2_plain_match-main-first-result_raising",
+"go": "row-unsafe"
+},
+{
+"name": "h3_fork@2_plain_match-main-second-value_raising",
+"go": "row-unsafe"
+},
+{
+"name": "h3_fork@2_plain_match-main-second-result_raising",
+"go": "row-unsafe"
+},
+{
+"name": "h3_fork@3_plain_if-main-first-value_raising",
+"go": "row-unsafe"
+},
+{
+"name": "h3_fork@3_plain_if-main-first-result_raising",
+"go": "row-unsafe"
+},
+{
+"name": "h3_fork@3_plain_if-main-second-value_raising",
+"go": "row-unsafe"
+},
+{
+"name": "h3_fork@3_plain_if-main-second-result_raising",
+"go": "row-unsafe"
+},
+{
+"name": "h3_fork@3_plain_match-main-first-value_raising",
+"go": "row-unsafe"
+},
+{
+"name": "h3_fork@3_plain_match-main-first-result_raising",
+"go": "row-unsafe"
+},
+{
+"name": "h3_fork@3_plain_match-main-second-value_raising",
+"go": "row-unsafe"
+},
+{
+"name": "h3_fork@3_plain_match-main-second-result_raising",
+"go": "row-unsafe"
+},
+{
+"name": "p2_fork@1_plain_if-main-first-value_raising",
+"go": "row-unsafe"
+},
+{
+"name": "p2_fork@1_plain_if-main-first-result_raising",
+"go": "row-unsafe"
+},
+{
+"name": "p2_fork@1_plain_if-main-second-value_raising",
+"go": "row-unsafe"
+},
+{
+"name": "p2_fork@1_plain_if-main-second-result_raising",
+"go": "row-unsafe"
+},
+{
+"name": "p2_fork@1_plain_match-main-first-value_raising",
+"go": "row-unsafe"
+},
+{
+"name": "p2_fork@1_plain_match-main-first-result_raising",
+"go": "row-unsafe"
+},
+{
+"name": "p2_fork@1_plain_match-main-second-value_raising",
+"go": "row-unsafe"
+},
+{
+"name": "p2_fork@1_plain_match-main-second-result_raising",
+"go": "row-unsafe"
+},
+{
+"name": "p2_fork@2_plain_if-main-first-value_raising",
+"go": "row-unsafe"
+},
+{
+"name": "p2_fork@2_plain_if-main-first-result_raising",
+"go": "row-unsafe"
+},
+{
+"name": "p2_fork@2_plain_if-main-second-value_raising",
+"go": "row-unsafe"
+},
+{
+"name": "p2_fork@2_plain_if-main-second-result_raising",
+"go": "row-unsafe"
+},
+{
+"name": "p2_fork@2_plain_match-main-first-value_raising",
+"go": "row-unsafe"
+},
+{
+"name": "p2_fork@2_plain_match-main-first-result_raising",
+"go": "row-unsafe"
+},
+{
+"name": "p2_fork@2_plain_match-main-second-value_raising",
+"go": "row-unsafe"
+},
+{
+"name": "p2_fork@2_plain_match-main-second-result_raising",
+"go": "row-unsafe"
+},
+{
+"name": "p3_fork@1_plain_if-main-first-value_raising",
+"go": "row-unsafe"
+},
+{
+"name": "p3_fork@1_plain_if-main-first-result_raising",
+"go": "row-unsafe"
+},
+{
+"name": "p3_fork@1_plain_if-main-second-value_raising",
+"go": "row-unsafe"
+},
+{
+"name": "p3_fork@1_plain_if-main-second-result_raising",
+"go": "row-unsafe"
+},
+{
+"name": "p3_fork@1_plain_match-main-first-value_raising",
+"go": "row-unsafe"
+},
+{
+"name": "p3_fork@1_plain_match-main-first-result_raising",
+"go": "row-unsafe"
+},
+{
+"name": "p3_fork@1_plain_match-main-second-value_raising",
+"go": "row-unsafe"
+},
+{
+"name": "p3_fork@1_plain_match-main-second-result_raising",
+"go": "row-unsafe"
+},
+{
+"name": "p3_fork@2_plain_if-main-first-value_raising",
+"go": "row-unsafe"
+},
+{
+"name": "p3_fork@2_plain_if-main-first-result_raising",
+"go": "row-unsafe"
+},
+{
+"name": "p3_fork@2_plain_if-main-second-value_raising",
+"go": "row-unsafe"
+},
+{
+"name": "p3_fork@2_plain_if-main-second-result_raising",
+"go": "row-unsafe"
+},
+{
+"name": "p3_fork@2_plain_match-main-first-value_raising",
+"go": "row-unsafe"
+},
+{
+"name": "p3_fork@2_plain_match-main-first-result_raising",
+"go": "row-unsafe"
+},
+{
+"name": "p3_fork@2_plain_match-main-second-value_raising",
+"go": "row-unsafe"
+},
+{
+"name": "p3_fork@2_plain_match-main-second-result_raising",
+"go": "row-unsafe"
+},
+{
+"name": "p3_fork@3_plain_if-main-first-value_raising",
+"go": "row-unsafe"
+},
+{
+"name": "p3_fork@3_plain_if-main-first-result_raising",
+"go": "row-unsafe"
+},
+{
+"name": "p3_fork@3_plain_if-main-second-value_raising",
+"go": "row-unsafe"
+},
+{
+"name": "p3_fork@3_plain_if-main-second-result_raising",
+"go": "row-unsafe"
+},
+{
+"name": "p3_fork@3_plain_match-main-first-value_raising",
+"go": "row-unsafe"
+},
+{
+"name": "p3_fork@3_plain_match-main-first-result_raising",
+"go": "row-unsafe"
+},
+{
+"name": "p3_fork@3_plain_match-main-second-value_raising",
+"go": "row-unsafe"
+},
+{
+"name": "p3_fork@3_plain_match-main-second-result_raising",
+"go": "row-unsafe"
+},
+{
+"name": "f1_fork@1_plain_if-main-first-value_raising",
+"go": "row-unsafe"
+},
+{
+"name": "f1_fork@1_plain_if-main-second-value_raising",
+"go": "row-unsafe"
+},
+{
+"name": "f1_fork@1_plain_match-main-first-value_raising",
+"go": "row-unsafe"
+},
+{
+"name": "f1_fork@1_plain_match-main-second-value_raising",
+"go": "row-unsafe"
+},
+{
+"name": "f2_fork@1_plain_if-main-first-value_raising",
+"go": "row-unsafe"
+},
+{
+"name": "f2_fork@1_plain_if-main-first-result_raising",
+"go": "row-unsafe"
+},
+{
+"name": "f2_fork@1_plain_if-main-second-value_raising",
+"go": "row-unsafe"
+},
+{
+"name": "f2_fork@1_plain_if-main-second-result_raising",
+"go": "row-unsafe"
+},
+{
+"name": "f2_fork@1_plain_match-main-first-value_raising",
+"go": "row-unsafe"
+},
+{
+"name": "f2_fork@1_plain_match-main-first-result_raising",
+"go": "row-unsafe"
+},
+{
+"name": "f2_fork@1_plain_match-main-second-value_raising",
+"go": "row-unsafe"
+},
+{
+"name": "f2_fork@1_plain_match-main-second-result_raising",
+"go": "row-unsafe"
+},
+{
+"name": "f2_fork@2_plain_if-main-first-value_raising",
+"go": "row-unsafe"
+},
+{
+"name": "f2_fork@2_plain_if-main-second-value_raising",
+"go": "row-unsafe"
+},
+{
+"name": "f2_fork@2_plain_match-main-first-value_raising",
+"go": "row-unsafe"
+},
+{
+"name": "f2_fork@2_plain_match-main-second-value_raising",
+"go": "row-unsafe"
+},
+{
+"name": "f3_fork@1_plain_if-main-first-value_raising",
+"go": "row-unsafe"
+},
+{
+"name": "f3_fork@1_plain_if-main-first-result_raising",
+"go": "row-unsafe"
+},
+{
+"name": "f3_fork@1_plain_if-main-second-value_raising",
+"go": "row-unsafe"
+},
+{
+"name": "f3_fork@1_plain_if-main-second-result_raising",
+"go": "row-unsafe"
+},
+{
+"name": "f3_fork@1_plain_match-main-first-value_raising",
+"go": "row-unsafe"
+},
+{
+"name": "f3_fork@1_plain_match-main-first-result_raising",
+"go": "row-unsafe"
+},
+{
+"name": "f3_fork@1_plain_match-main-second-value_raising",
+"go": "row-unsafe"
+},
+{
+"name": "f3_fork@1_plain_match-main-second-result_raising",
+"go": "row-unsafe"
+},
+{
+"name": "f3_fork@2_plain_if-main-first-value_raising",
+"go": "row-unsafe"
+},
+{
+"name": "f3_fork@2_plain_if-main-first-result_raising",
+"go": "row-unsafe"
+},
+{
+"name": "f3_fork@2_plain_if-main-second-value_raising",
+"go": "row-unsafe"
+},
+{
+"name": "f3_fork@2_plain_if-main-second-result_raising",
+"go": "row-unsafe"
+},
+{
+"name": "f3_fork@2_plain_match-main-first-value_raising",
+"go": "row-unsafe"
+},
+{
+"name": "f3_fork@2_plain_match-main-first-result_raising",
+"go": "row-unsafe"
+},
+{
+"name": "f3_fork@2_plain_match-main-second-value_raising",
+"go": "row-unsafe"
+},
+{
+"name": "f3_fork@2_plain_match-main-second-result_raising",
+"go": "row-unsafe"
+},
+{
+"name": "f3_fork@3_plain_if-main-first-value_raising",
+"go": "row-unsafe"
+},
+{
+"name": "f3_fork@3_plain_if-main-second-value_raising",
+"go": "row-unsafe"
+},
+{
+"name": "f3_fork@3_plain_match-main-first-value_raising",
+"go": "row-unsafe"
+},
+{
+"name": "f3_fork@3_plain_match-main-second-value_raising",
+"go": "row-unsafe"
+},
+{
 "name": "ff_join_inner-left_retrieve",
 "go": "unsafe"
 },
@@ -6267,6 +6923,26 @@
 "name": "cc_alt_nested_then_fork",
 "go": "row-unsafe",
 "js": "row-unsafe"
+},
+{
+"name": "cc_provision_two_children",
+"go": "row-unsafe",
+"js": "row-unsafe"
+},
+{
+"name": "cc_provision_one_child",
+"go": "safe",
+"js": "safe"
+},
+{
+"name": "cc_joins_in_order",
+"go": "row-unsafe",
+"js": "row-unsafe"
+},
+{
+"name": "cc_joins_in_order_first_caught",
+"go": "safe",
+"js": "safe"
 },
 {
 "name": "cc_alt_arm_joined_then_fork",

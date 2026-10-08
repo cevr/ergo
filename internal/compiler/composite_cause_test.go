@@ -1,6 +1,8 @@
 package compiler
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -67,5 +69,28 @@ effect fn main() -> void {
 				t.Fatalf("want EF107 undeclared %s, got %+v", compositeCause, r.Diagnostics)
 			}
 		})
+	}
+}
+
+// The root edge is no owner edge a handler could be placed around: main exits
+// 1 with whatever cause reaches it, composite or not (Go prints "Boom; Nope"
+// for two failing children), exactly as for one declared failure. A main
+// which declares the failures of its pending children is therefore admitted
+// (testdata/ownership_sweep/root_pending_declared.ef, executed on Go and JS),
+// while the same program with main declaring nothing is refused as an
+// undeclared failure.
+func TestRootEdgeAdmitsDeclaredCompositeFailures(t *testing.T) {
+	source, err := os.ReadFile(filepath.Join("testdata", "ownership_sweep", "root_pending_declared.ef"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, target := range []string{"go", "js"} {
+		if r := CompileFor(string(source), target); !r.Checked || len(r.Diagnostics) != 0 {
+			t.Errorf("%s: want the declared root admitted, got checked=%v %+v", target, r.Checked, r.Diagnostics)
+		}
+		undeclared := strings.Replace(string(source), "effect fn main() -> void raises { Boom, Nope } {", "effect fn main() -> void {", 1)
+		if r := CompileFor(undeclared, target); r.Checked || len(r.Diagnostics) == 0 || r.Diagnostics[0].Code != "EF107" {
+			t.Errorf("%s: want an undeclared root refused with EF107, got checked=%v %+v", target, r.Checked, r.Diagnostics)
+		}
 	}
 }

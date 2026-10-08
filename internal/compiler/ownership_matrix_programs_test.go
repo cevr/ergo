@@ -363,19 +363,38 @@ func (p *ownershipMatrixCase) handlerAcquiresAtBoundary() bool {
 	return p.wrapper == "recover" && inside && slices.Contains(ownershipMatrixAcquiringHandlers, ownershipMatrixHandler[p.succ[p.b-1]])
 }
 
-// oracle is the program's executed class. A branch between two forked
-// children leaves one of them unobserved while the other is joined: when both
-// fail, the owner closes over the joined child's failure and the unselected
-// child's, a composite cause no handler matches (design §5.3 rule 6). The
-// checker refuses it as a row failure (EF107), whatever the handles do.
+// oracle is the program's class: executed truth, or the declared-row policy
+// for a branch between two forked children. When both fail, the owner closes
+// over the joined child's failure and the unselected child's, a composite
+// cause no handler matches (design §5.3 rule 6); the checker refuses it as a
+// row failure (EF107), whatever the handles do.
 func (p *ownershipMatrixCase) oracle() string {
 	if p.oracleUnsafe() {
 		return "unsafe"
 	}
-	if p.boundary == "fork" && p.branch != nil {
-		return "row-unsafe"
+	if p.forkBranchPolicy() {
+		return ownershipDeclaredRowPolicy
 	}
 	return "safe"
+}
+
+// ownershipDeclaredRowPolicy is the truth of a row refused for what its
+// declared rows admit, not for what its bodies raise. A branch between two
+// forked children leaves one of them unobserved while the other is joined.
+// The producers of these rows only build values, so the recorded schedule
+// executes safe; their declared rows contain IoError and Nope, and a producer
+// declared to raise those could fail, so the checker charges the declared
+// rows (a7bc5ae did too). The row is therefore not executed truth: its
+// raising twin (<row>_raising), whose children actually fail, executes
+// row-unsafe and witnesses the shape the policy refuses.
+const ownershipDeclaredRowPolicy = "declared-row-policy"
+
+// forkBranch reports a branch between two forked children.
+func (p *ownershipMatrixCase) forkBranch() bool { return p.boundary == "fork" && p.branch != nil }
+
+// forkBranchPolicy reports a row of the declared-row policy.
+func (p *ownershipMatrixCase) forkBranchPolicy() bool {
+	return p.forkBranch() && !p.raising
 }
 
 func (p *ownershipMatrixCase) oracleUnsafe() bool {
@@ -488,6 +507,15 @@ func (p *ownershipMatrixCase) boundaryRecipe(y string, layer int, lines *[]strin
 	return inner // run
 }
 
+// settle lets the forked children of a raising twin fail before the consumer
+// joins one of them, so the failure of the unselected child is not racing the
+// close of the owner (a child cancelled before it fails raises nothing).
+func (p *ownershipMatrixCase) settle(lines *[]string) {
+	if p.raising && p.forkBranch() {
+		*lines = append(*lines, "run Scheduler.sleep(30)")
+	}
+}
+
 func (p *ownershipMatrixCase) forkFiber(y string, layer int, lines *[]string) string {
 	inner := p.handlerIn(p.wIn(y, layer), layer)
 	fk := p.tmp("fiber")
@@ -589,6 +617,7 @@ func (p *ownershipMatrixCase) boundaryLayer(lines *[]string, main, alt string, l
 		if p.boundary == "fork" {
 			fm := p.forkFiber(main, layer, lines)
 			fa := p.forkFiber(alt, layer, lines)
+			p.settle(lines)
 			fc := p.tmp("fiber")
 			*lines = append(*lines, "let "+fc+" = "+ownershipMatrixBranchExpr(br.shape, br.order, fm, fa))
 			if p.channel == "failure" && layer == p.depth {
@@ -607,6 +636,7 @@ func (p *ownershipMatrixCase) boundaryLayer(lines *[]string, main, alt string, l
 	case br != nil && pos == "result":
 		rm := p.boundaryRecipe(main, layer, lines)
 		ra := p.boundaryRecipe(alt, layer, lines)
+		p.settle(lines)
 		vm, va, v := p.tmp("vm"), p.tmp("va"), p.tmp("m")
 		*lines = append(*lines, "let "+vm+" = run "+rm)
 		*lines = append(*lines, "let "+va+" = run "+ra)
@@ -667,9 +697,16 @@ func (p *ownershipMatrixCase) source() string {
 	if p.raising {
 		// The recovered recipe still runs, then fails with Nope so the
 		// handler takes over inside the boundary layer.
-		layer := ownershipMatrixEff(p.succ[p.b-1], ownershipMatrixR)
-		out = append(out, "effect fn raiseNope(recipe: "+layer+") -> "+p.succ[p.b-1]+" raises "+ownershipMatrixR+" {")
-		out = append(out, "    let produced = run recipe")
+		row := ownershipMatrixR
+		failing := p.channel == "failure" && p.succ[p.b-1] == "string"
+		if failing {
+			row = ownershipMatrixRF // the failing layer's recipe also raises WithFile
+		}
+		layer := ownershipMatrixEff(p.succ[p.b-1], row)
+		out = append(out, "effect fn raiseNope(recipe: "+layer+") -> "+p.succ[p.b-1]+" raises "+row+" {")
+		if !failing {
+			out = append(out, "    let produced = run recipe")
+		} // else the recipe fails with WithFile first, which the consumer recovers: fail with Nope instead
 		out = append(out, "    fail Nope { code: 1 }")
 		out = append(out, "}")
 	}
@@ -679,7 +716,12 @@ func (p *ownershipMatrixCase) source() string {
 	out = append(out, "    }")
 	out = append(out, "}")
 	out = append(out, "effect fn main() -> void raises "+ownershipMatrixRowsAll+" {")
-	out = append(out, "    run Console.log(run consume("+ownershipMatrixFlagFor(p.branch)+", Pick.A {}).provide<Scheduler>(LiveScheduler)).provide<Console>(Stdout)")
+	handled := ""
+	if p.raising && p.forkBranch() {
+		// A solitary Nope is handled here: only a composite cause escapes.
+		handled = `.catch<Nope>("n")`
+	}
+	out = append(out, "    run Console.log(run consume("+ownershipMatrixFlagFor(p.branch)+", Pick.A {})"+handled+".provide<Scheduler>(LiveScheduler)).provide<Console>(Stdout)")
 	out = append(out, "}")
 	return strings.Join(out, "\n") + "\n"
 }
@@ -1270,6 +1312,28 @@ func ownershipMatrixRaisingTwins(fix string) []ownershipMatrixProgram {
 	return out
 }
 
+// ownershipMatrixPolicyTwins: for every declared-row-policy row, the same
+// program whose forked children fail with Nope (after producing their
+// values) and whose consumer handles a solitary Nope. The joined child's
+// failure is then handled and the unselected child's is not alone, so the
+// owner raises a composite cause: executed row-unsafe on the recorded
+// schedule.
+func ownershipMatrixPolicyTwins(fix string) []ownershipMatrixProgram {
+	var out []ownershipMatrixProgram
+	names := map[string]bool{}
+	for _, p := range ownershipMatrixCases(fix) {
+		if !p.forkBranchPolicy() {
+			continue
+		}
+		p.raising = true
+		if name := p.name(); !names[name] {
+			names[name] = true
+			out = append(out, ownershipMatrixProgram{Name: name, Source: p.source(), Oracle: "row-unsafe"})
+		}
+	}
+	return out
+}
+
 func ownershipMatrixExplicitPrograms(fix string) []ownershipMatrixProgram {
 	var out []ownershipMatrixProgram
 	out = append(out, ownershipMatrixHandlerFamily(fix)...)
@@ -1279,6 +1343,7 @@ func ownershipMatrixExplicitPrograms(fix string) []ownershipMatrixProgram {
 	out = append(out, ownershipMatrixFactoryFamily(fix)...)
 	out = append(out, ownershipMatrixExitPrograms(fix)...)
 	out = append(out, ownershipMatrixRaisingTwins(fix)...)
+	out = append(out, ownershipMatrixPolicyTwins(fix)...)
 	out = append(out, ownershipMatrixFieldPayloadPrograms(fix)...)
 	out = append(out, ownershipMatrixFieldRowPrograms()...)
 	out = append(out, ownershipMatrixNestedPrograms()...)

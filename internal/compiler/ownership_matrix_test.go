@@ -86,7 +86,7 @@ func ownershipClass(diagnostics []Diagnostic, truth string) string {
 		return "ok-admitted"
 	case truth == "unsafe" && refused && !ownership:
 		return "ok-refused-wrong-reason"
-	case truth == "row-unsafe" && refused && !rows:
+	case (truth == "row-unsafe" || truth == ownershipDeclaredRowPolicy) && refused && !rows:
 		return "ok-refused-wrong-reason"
 	case refused:
 		return "ok-refused"
@@ -422,9 +422,12 @@ func TestOwnershipMatrixDump(t *testing.T) {
 	}
 }
 
-// TestOwnershipProbeWitnessesAreExecutable: a probe's recorded truth is
-// witnessed by executing it, or by executing the probe it names, which must
-// itself be executed and record the same truth.
+// TestOwnershipProbeWitnessesAreExecutable checks the bookkeeping of probe
+// witnesses; it executes nothing. A probe's recorded truth is witnessed by
+// executing it, or by executing the probe it names, which must itself be
+// executed and record the same truth. The execution is
+// scripts/ownership_truth.py, which fails on any probe whose executed class
+// differs from the recorded one.
 func TestOwnershipProbeWitnessesAreExecutable(t *testing.T) {
 	var probes []ownershipProbe
 	readOwnershipJSON(t, filepath.Join("testdata", "ownership_probes", "probes.json"), &probes)
@@ -453,6 +456,35 @@ func TestOwnershipProbeWitnessesAreExecutable(t *testing.T) {
 	}
 }
 
+// TestOwnershipDeclaredRowPolicyHasRaisingTwins: a declared-row-policy row is
+// not executed truth (its recorded schedule executes safe). Each one must
+// have a raising twin whose children really fail, recorded row-unsafe: the
+// shape the policy refuses. scripts/ownership_truth.py executes both.
+func TestOwnershipDeclaredRowPolicyHasRaisingTwins(t *testing.T) {
+	m := loadOwnershipMatrix(t, ownershipFixture(t), false)
+	policy := 0
+	for key, truth := range m.truths {
+		row, ok := strings.CutSuffix(key, "/go")
+		if !ok || truth != ownershipDeclaredRowPolicy {
+			continue
+		}
+		policy++
+		if twin := m.truths[row+"_raising/go"]; twin != "row-unsafe" {
+			t.Errorf("%s is a declared-row-policy row, its raising twin records %q, want row-unsafe", row, twin)
+		}
+	}
+	if policy == 0 {
+		t.Fatal("no declared-row-policy rows")
+	}
+	for key := range m.truths {
+		if strings.HasPrefix(key, "matrix/") && strings.HasSuffix(key, "/js") {
+			if truth := m.truths[key]; truth == ownershipDeclaredRowPolicy {
+				t.Errorf("%s: a policy row is Go-only (its JS truth would be executed)", key)
+			}
+		}
+	}
+}
+
 // TestOwnershipClassIsStrong: a refusal must be for the recorded reason.
 func TestOwnershipClassIsStrong(t *testing.T) {
 	own := []Diagnostic{{Code: "EF123"}}
@@ -466,6 +498,9 @@ func TestOwnershipClassIsStrong(t *testing.T) {
 		{own, "unsafe", "ok-refused"},
 		{rows, "unsafe", "ok-refused-wrong-reason"},
 		{rows, "row-unsafe", "ok-refused"},
+		{rows, ownershipDeclaredRowPolicy, "ok-refused"},
+		{own, ownershipDeclaredRowPolicy, "ok-refused-wrong-reason"},
+		{nil, ownershipDeclaredRowPolicy, "red-admitted"},
 		{own, "row-unsafe", "ok-refused-wrong-reason"},
 		{append(slices.Clone(own), rows...), "row-unsafe", "ok-refused"},
 		{nil, "row-unsafe", "red-admitted"},
