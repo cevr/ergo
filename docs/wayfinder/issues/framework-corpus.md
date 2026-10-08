@@ -1,7 +1,7 @@
 <!-- {"id": "framework-corpus", "title": "Complete 34-directory framework adoption corpus", "status": "open", "labels": ["wayfinder:task", "implementation:task"], "parent": "native-server-conformance", "assignee": null, "blocked_by": ["numeric-arithmetic", "typescript-declarations", "client-lifetime-bridge", "jsx-notation", "machine-provider-conformance"]} -->
 # Complete 34-directory framework adoption corpus
 
-Import and execute the complete pinned Foldkit application corpus across React, Solid 2 and solid-yield, with Effra-backed ports selected through user-defined pragmas and lawful effect runtimes plus the required machine/provider boundary. These rows validate provider/runtime interop; they do not request compiler-hardcoded framework adapters. The pinned source tree at `d21db423ac0ba676b22aa7a7b4041ba409ec2c52` remains immutable reference data; copied source is not Effra coverage.
+Import and execute the complete pinned Foldkit application corpus across React, Solid 2 and solid-yield, with Effra-backed ports selected through user-defined pragmas and lawful effect runtimes plus the required machine/provider boundary. Use the [lawful runtime contract](../../research/lawful-runtime-contract.md) for provider-law categories, RS1/RS2 gates and revision/target/fixture receipts. These rows validate provider/runtime interop; they do not request compiler-hardcoded framework adapters. The pinned source tree at `d21db423ac0ba676b22aa7a7b4041ba409ec2c52` remains immutable reference data; copied source is not Effra coverage.
 
 ## Acceptance
 

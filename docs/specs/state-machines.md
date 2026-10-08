@@ -69,7 +69,7 @@ This alternative replaces the pure sessionStep above; it is not a duplicate decl
 
 Checking produces one canonical plan from the declaration: nominal State/Event/Outcome/Output identities, the initial value, typed callable rows, possible transition outcomes, entry/work identity rules and bounded inspection facts. The plan is a provider-independent value; lowering may represent it for Go or JavaScript, while a provider supplies admission, evaluation, scopes, cleanup, scheduling and runtime snapshots. The compiler and parser do not select a builtin machine engine, and inspection never executes the plan.
 
-Provider selection is an ordinary library/function/service operation with explicit requirements and failures. The first Effra provider uses the owned actor core, while ordinary actors remain usable without machine transitions. A provider must preserve the plan's nominal identities, rows and entry-epoch rules; incompatible providers and unsupported bindings diagnose through the normal contract checks. See the [provider contract](machine-provider-contract.md) for the separation and cross-provider acceptance.
+Provider selection is an ordinary library/function/service operation with explicit requirements and failures. The planned first Effra provider will use the owned actor core, while ordinary actors remain usable without machine transitions. A provider must preserve the plan's nominal identities, rows and entry-epoch rules; incompatible providers and unsupported bindings diagnose through the normal contract checks. See the [provider contract](machine-provider-contract.md) for the separation and cross-provider acceptance.
 
 ## Explicit transition outcomes
 

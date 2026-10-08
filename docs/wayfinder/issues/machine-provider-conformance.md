@@ -7,11 +7,11 @@ Can two independently authored userland runtime providers execute the same check
 
 ## Acceptance
 
-- Execute two unrelated machine programs against Effra's first provider and an alternative userland provider on the same target. Provider selection is ordinary typed code; declarations and compiler configuration are unchanged.
+- Execute two unrelated machine programs against the planned first provider and an alternative userland provider on the same target. Provider selection is ordinary typed code; declarations and compiler configuration are unchanged.
 - Exercise pure and effectful steps, state/event/output identity, declared failures and service requirements, successful evaluation cleanup followed by entry cleanup before commit, Go reentry versus Stay retaining entry, and exact composite causes.
 - Exercise bounded item/byte admission, reserved completion and stop controls, serialized evaluation, stale entry completion fencing, call-waiter cancellation without retracting admitted work, stop discard and awaited cleanup, and concurrent/cancelled stop waiters.
 - Inspect canonical plans and snapshots through the shared CLI/MCP model without executing behavior. Refuse incompatible providers and missing requirements through normal language diagnostics.
-- Retain actual target/host versions, strict TypeScript ABI consumers where applicable, causal negative controls, full gates and independent frozen review. Define which runtime laws the providers prove; do not infer external transactional rollback, durability or exactly-once delivery.
+- Retain actual target/host versions, strict TypeScript ABI consumers where applicable, causal negative controls, full gates and independent frozen review. Declare which [lawful runtime contract](../../research/lawful-runtime-contract.md) law rows each provider exercises, and record only tested, refuted or unresolved evidence bound to provider, target, fixture and revision; finite execution is never proof. Do not infer external transactional rollback, durability or exactly-once delivery.
 
 ## Dependencies
 

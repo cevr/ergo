@@ -6,9 +6,117 @@
   },
   "inputSnapshot": {
     "path": "docs/wayfinder/migration/input-manifest.json",
-    "sha256": "353c0ee635244ede24c358eb789a1b0348b412b8fd1d700583903d15178dda35"
+    "sha256": "a689b4323684a0af14ca75ff02da26ed77f929f1c36a5c8695765e4b213c0243"
   },
   "items": [
+    {
+      "historicalLinkCommit": "779dc58368149452b0fd42b0debb291e3001c8ac",
+      "kind": "path",
+      "path": "docs/research/jsx-pragmas-and-runtime-selection.md",
+      "reason": "absent-at-historical-link-revision",
+      "source": "../../research/jsx-pragmas-and-runtime-selection.md",
+      "sourceLocalId": "jsx-notation",
+      "status": "unresolved"
+    },
+    {
+      "historicalLinkCommit": "779dc58368149452b0fd42b0debb291e3001c8ac",
+      "kind": "path",
+      "path": "docs/research/lawful-runtime-contract.md",
+      "reason": "absent-at-historical-link-revision",
+      "source": "../../research/lawful-runtime-contract.md",
+      "sourceLocalId": "capability-synthesis",
+      "status": "unresolved"
+    },
+    {
+      "historicalLinkCommit": "779dc58368149452b0fd42b0debb291e3001c8ac",
+      "kind": "path",
+      "path": "docs/research/lawful-runtime-contract.md",
+      "reason": "absent-at-historical-link-revision",
+      "source": "../../research/lawful-runtime-contract.md",
+      "sourceLocalId": "client-lifetime-bridge",
+      "status": "unresolved"
+    },
+    {
+      "historicalLinkCommit": "779dc58368149452b0fd42b0debb291e3001c8ac",
+      "kind": "path",
+      "path": "docs/research/lawful-runtime-contract.md",
+      "reason": "absent-at-historical-link-revision",
+      "source": "../../research/lawful-runtime-contract.md",
+      "sourceLocalId": "framework-corpus",
+      "status": "unresolved"
+    },
+    {
+      "historicalLinkCommit": "779dc58368149452b0fd42b0debb291e3001c8ac",
+      "kind": "path",
+      "path": "docs/research/lawful-runtime-contract.md",
+      "reason": "absent-at-historical-link-revision",
+      "source": "../../research/lawful-runtime-contract.md",
+      "sourceLocalId": "jsx-notation",
+      "status": "unresolved"
+    },
+    {
+      "historicalLinkCommit": "779dc58368149452b0fd42b0debb291e3001c8ac",
+      "kind": "path",
+      "path": "docs/research/lawful-runtime-contract.md",
+      "reason": "absent-at-historical-link-revision",
+      "source": "../../research/lawful-runtime-contract.md",
+      "sourceLocalId": "language-layers",
+      "status": "unresolved"
+    },
+    {
+      "historicalLinkCommit": "779dc58368149452b0fd42b0debb291e3001c8ac",
+      "kind": "path",
+      "path": "docs/research/lawful-runtime-contract.md",
+      "reason": "absent-at-historical-link-revision",
+      "source": "../../research/lawful-runtime-contract.md",
+      "sourceLocalId": "layer-construction",
+      "status": "unresolved"
+    },
+    {
+      "historicalLinkCommit": "779dc58368149452b0fd42b0debb291e3001c8ac",
+      "kind": "path",
+      "path": "docs/research/lawful-runtime-contract.md",
+      "reason": "absent-at-historical-link-revision",
+      "source": "../../research/lawful-runtime-contract.md",
+      "sourceLocalId": "layer-runtime",
+      "status": "unresolved"
+    },
+    {
+      "historicalLinkCommit": "779dc58368149452b0fd42b0debb291e3001c8ac",
+      "kind": "path",
+      "path": "docs/research/lawful-runtime-contract.md",
+      "reason": "absent-at-historical-link-revision",
+      "source": "../../research/lawful-runtime-contract.md",
+      "sourceLocalId": "machine-provider-conformance",
+      "status": "unresolved"
+    },
+    {
+      "historicalLinkCommit": "779dc58368149452b0fd42b0debb291e3001c8ac",
+      "kind": "path",
+      "path": "docs/research/lawful-runtime-contract.md",
+      "reason": "absent-at-historical-link-revision",
+      "source": "../../research/lawful-runtime-contract.md",
+      "sourceLocalId": "machine-provider-contract",
+      "status": "unresolved"
+    },
+    {
+      "historicalLinkCommit": "779dc58368149452b0fd42b0debb291e3001c8ac",
+      "kind": "path",
+      "path": "docs/research/lawful-runtime-contract.md",
+      "reason": "absent-at-historical-link-revision",
+      "source": "../../research/lawful-runtime-contract.md",
+      "sourceLocalId": "stdlib-owned-core",
+      "status": "unresolved"
+    },
+    {
+      "historicalLinkCommit": "779dc58368149452b0fd42b0debb291e3001c8ac",
+      "kind": "path",
+      "path": "docs/research/numeric-arithmetic.md",
+      "reason": "absent-at-historical-link-revision",
+      "source": "../../research/numeric-arithmetic.md",
+      "sourceLocalId": "numeric-arithmetic",
+      "status": "unresolved"
+    },
     {
       "kind": "issue",
       "localId": "001",

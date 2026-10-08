@@ -1,7 +1,7 @@
 <!-- {"id": "client-lifetime-bridge", "title": "Owned client lifetime bridge for view and foreign components (VW4)", "status": "open", "labels": ["wayfinder:task", "implementation:task"], "parent": "map", "assignee": null, "blocked_by": ["typescript-declarations", "host-interop"]} -->
 # Owned client lifetime bridge for view and foreign components (VW4)
 
-Define and implement client-profile lifetime semantics through a user-selected pragma and lawful runtime/provider boundary, with React, Solid 2 and solid-yield as host validation targets. A provider may distinguish inert server markup from a client element with deferred code, retained state and host callbacks under a mount lifetime, but the compiler does not mandate `View.Node`/`Client.Element` names or a bespoke framework adapter API. JSX notation and a source gallery do not establish this bridge.
+Define and implement client-profile lifetime semantics through a user-selected pragma and lawful runtime/provider boundary, with React, Solid 2 and solid-yield as host validation targets. The [lawful runtime contract](../../research/lawful-runtime-contract.md) supplies the shared law-obligation categories and completed-shutdown evidence boundary. A provider may distinguish inert server markup from a client element with deferred code, retained state and host callbacks under a mount lifetime, but the compiler does not mandate `View.Node`/`Client.Element` names or a bespoke framework adapter API. JSX notation and a source gallery do not establish this bridge.
 
 ## Acceptance
 

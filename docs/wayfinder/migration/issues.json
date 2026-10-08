@@ -6,7 +6,7 @@
   },
   "inputSnapshot": {
     "path": "docs/wayfinder/migration/input-manifest.json",
-    "sha256": "353c0ee635244ede24c358eb789a1b0348b412b8fd1d700583903d15178dda35"
+    "sha256": "a689b4323684a0af14ca75ff02da26ed77f929f1c36a5c8695765e4b213c0243"
   },
   "items": [
     {
@@ -317,7 +317,7 @@
         "semantic-types",
         "machine-provider-contract"
       ],
-      "body": "Turn the accepted synthesis design into finite, independently gated repository units. The design is a source-backed decision artifact only; it does not implement externs, resource types, receiver methods, equality, host laws or runtime substitution.\n\n## Acceptance\n\n- Implement bundled-only extern scope/catalog facts, target-qualified host bindings and explicit ABI/failure/service rows. User extern escape, ambient capability admission and invalid target bindings diagnose.\n- Implement constructor-less `extern [resource] type` and owner-controlled `pub readonly` data construction/ingress with nominal identity, ownership and equality/hash controls. Resource handles have no Effra constructors or structural codec shortcut.\n- Implement ordinary receiver methods, pipe and constant-only defaults only where their checked prerequisites hold. Resolution is receiver-owned, source order and public rows remain visible, and no overload/extension/implicit witness search is introduced.\n- Define and execute the finite lawful-runtime evidence suite (RS1/RS2 or its reviewed successor) across target/provider boundaries. Distinguish trusted laws, tested laws and unavailable evidence; preserve cancellation classification, defects, cleanup causes and completed shutdown.\n- Implement provider selection only for a scoped, reviewed lawful effect/runtime contract. Pinned Effect remains the default/reference provider and the current JS ABI remains Effect-compatible; an alternate userland provider must declare its actual representation, ABI, effect/service/failure/ownership rows, cancellation and cleanup behavior, and machine interoperation rather than pretending a different representation is the default. Exercise two same-target unrelated provider callers where that contract is selected, plus negative controls for implicit execution, row mismatch and incomplete cleanup.\n- Keep public contracts, inspection, source revisions and provider selection coherent across Go/JS. No hidden `any`, erased `R`, private runtime hook or benchmark-specific facade. Each unit needs causal negative controls, full gate and independent frozen review.\n\nSynthesis remains implementation work after the accepted design review. It does not close any HITL ticket or establish a production release by prose.\n",
+      "body": "Turn the accepted synthesis design into finite, independently gated repository units. The design is a source-backed decision artifact only; it does not implement externs, resource types, receiver methods, equality, host laws or runtime substitution.\n\n## Acceptance\n\n- Implement bundled-only extern scope/catalog facts, target-qualified host bindings and explicit ABI/failure/service rows. User extern escape, ambient capability admission and invalid target bindings diagnose.\n- Implement constructor-less `extern [resource] type` and owner-controlled `pub readonly` data construction/ingress with nominal identity, ownership and equality/hash controls. Resource handles have no Effra constructors or structural codec shortcut.\n- Implement ordinary receiver methods, pipe and constant-only defaults only where their checked prerequisites hold. Resolution is receiver-owned, source order and public rows remain visible, and no overload/extension/implicit witness search is introduced.\n- Define and execute the finite lawful-runtime evidence suite in the [lawful runtime contract](local-reference:docs/research/lawful-runtime-contract.md): RS1 is the P1–P12/R1–R15 cross-target partial-order suite with its R1/R4/R7/R11 gaps and m1–m3 controls; RS2 separately makes P9 managed wait public, keeps latch/layers on the public core and checks for private-core references. Distinguish nominally checked, trusted decision, tested law, refuted and unresolved/unavailable evidence; preserve cancellation classification, defects, cleanup causes and completed shutdown.\n- Implement provider selection only for a scoped, reviewed lawful effect/runtime contract. Pinned Effect remains the default/reference provider and the current JS ABI remains Effect-compatible; an alternate userland provider must declare its actual representation, ABI, effect/service/failure/ownership rows, cancellation and cleanup behavior, and machine interoperation rather than pretending a different representation is the default. Exercise two same-target unrelated provider callers where that contract is selected, plus negative controls for implicit execution, row mismatch and incomplete cleanup. A visible runtime selection remains deferred until a second real provider exists.\n- Keep public contracts, inspection, source revisions and provider selection coherent across Go/JS. No hidden `any`, erased `R`, private runtime hook or benchmark-specific facade. Each unit needs causal negative controls, full gate and independent frozen review.\n\nSynthesis remains implementation work after the accepted design review. It does not close any HITL ticket or establish a production release by prose.\n",
       "desiredState": "open",
       "historicalAssignee": null,
       "hostedAssignees": [],
@@ -340,16 +340,25 @@
       "parentLocalId": "map",
       "publishable": true,
       "sourcePath": "docs/wayfinder/issues/capability-synthesis.md",
-      "sourceSha256": "212d5e193158baa761afa35adc2b793d1aeac98ab717bfe366c1189976815234",
+      "sourceSha256": "54e8f1f03b533f16f81be718eeced40bf00c583fd05c88784e2a97749f5abf0c",
       "title": "Implement the accepted capability and lawful-runtime synthesis",
-      "unresolvedReferences": []
+      "unresolvedReferences": [
+        {
+          "historicalLinkCommit": "779dc58368149452b0fd42b0debb291e3001c8ac",
+          "kind": "path",
+          "path": "docs/research/lawful-runtime-contract.md",
+          "reason": "absent-at-historical-link-revision",
+          "source": "../../research/lawful-runtime-contract.md",
+          "status": "unresolved"
+        }
+      ]
     },
     {
       "blockedByLocalIds": [
         "typescript-declarations",
         "host-interop"
       ],
-      "body": "Define and implement client-profile lifetime semantics through a user-selected pragma and lawful runtime/provider boundary, with React, Solid 2 and solid-yield as host validation targets. A provider may distinguish inert server markup from a client element with deferred code, retained state and host callbacks under a mount lifetime, but the compiler does not mandate `View.Node`/`Client.Element` names or a bespoke framework adapter API. JSX notation and a source gallery do not establish this bridge.\n\n## Acceptance\n\n- Keep the selected provider's server/client representations distinct in types, profiles and inspection. A client constructor/runtime owns mount, update, error and disposal lifetimes; callbacks and subscriptions cannot escape that owner.\n- Preserve Effra rows and cancellation through the selected host runtime with explicit Pending/Failed/Ready or equivalent state, stale-response fencing, disconnect/unmount cleanup and error-boundary behavior. Preserve declared services and failures through the bridge; no unchecked `any`, hidden provider or compiler-hardcoded framework adapter.\n- Exercise one React, one Solid 2 and one pinned solid-yield fixture with actual mount/update/dispose behavior through the selected pragma/runtime boundary, plus negative controls for retained callbacks, unresolved requirements and late responses. Record framework/runtime versions and source hashes.\n- Keep hydration, streaming, SSR parity and external transactional guarantees separate. Full gate and independent review are required before a framework row becomes verified.\n\nThis is VW4 acceptance work; the current gallery and source sketches remain reference/design evidence.\n",
+      "body": "Define and implement client-profile lifetime semantics through a user-selected pragma and lawful runtime/provider boundary, with React, Solid 2 and solid-yield as host validation targets. The [lawful runtime contract](local-reference:docs/research/lawful-runtime-contract.md) supplies the shared law-obligation categories and completed-shutdown evidence boundary. A provider may distinguish inert server markup from a client element with deferred code, retained state and host callbacks under a mount lifetime, but the compiler does not mandate `View.Node`/`Client.Element` names or a bespoke framework adapter API. JSX notation and a source gallery do not establish this bridge.\n\n## Acceptance\n\n- Keep the selected provider's server/client representations distinct in types, profiles and inspection. A client constructor/runtime owns mount, update, error and disposal lifetimes; callbacks and subscriptions cannot escape that owner.\n- Preserve Effra rows and cancellation through the selected host runtime with explicit Pending/Failed/Ready or equivalent state, stale-response fencing, disconnect/unmount cleanup and error-boundary behavior. Preserve declared services and failures through the bridge; no unchecked `any`, hidden provider or compiler-hardcoded framework adapter.\n- Exercise one React, one Solid 2 and one pinned solid-yield fixture with actual mount/update/dispose behavior through the selected pragma/runtime boundary, plus negative controls for retained callbacks, unresolved requirements and late responses. Record framework/runtime versions and source hashes.\n- Keep hydration, streaming, SSR parity and external transactional guarantees separate. Full gate and independent review are required before a framework row becomes verified.\n\nThis is VW4 acceptance work; the current gallery and source sketches remain reference/design evidence.\n",
       "desiredState": "open",
       "historicalAssignee": null,
       "hostedAssignees": [],
@@ -372,9 +381,18 @@
       "parentLocalId": "map",
       "publishable": true,
       "sourcePath": "docs/wayfinder/issues/client-lifetime-bridge.md",
-      "sourceSha256": "e1a4450bef5cec1ccca90eef4226588e4399909412954cca88c54ad774228ca0",
+      "sourceSha256": "bf0c2b613e85a1e517d5385d4b63cedb3a6e8e530695bae09800723c530f7187",
       "title": "Owned client lifetime bridge for view and foreign components (VW4)",
-      "unresolvedReferences": []
+      "unresolvedReferences": [
+        {
+          "historicalLinkCommit": "779dc58368149452b0fd42b0debb291e3001c8ac",
+          "kind": "path",
+          "path": "docs/research/lawful-runtime-contract.md",
+          "reason": "absent-at-historical-link-revision",
+          "source": "../../research/lawful-runtime-contract.md",
+          "status": "unresolved"
+        }
+      ]
     },
     {
       "blockedByLocalIds": [
@@ -712,7 +730,7 @@
         "jsx-notation",
         "machine-provider-conformance"
       ],
-      "body": "Import and execute the complete pinned Foldkit application corpus across React, Solid 2 and solid-yield, with Effra-backed ports selected through user-defined pragmas and lawful effect runtimes plus the required machine/provider boundary. These rows validate provider/runtime interop; they do not request compiler-hardcoded framework adapters. The pinned source tree at `d21db423ac0ba676b22aa7a7b4041ba409ec2c52` remains immutable reference data; copied source is not Effra coverage.\n\n## Acceptance\n\n- Preserve all 34 example directories, licenses, per-file hashes, source revision and a deterministic inventory. Keep each upstream reference separate from authored adaptations; all source rows remain reference-only until an actual port runs.\n- Cover the 204 example/host rows with explicit status and evidence paths. A host row becomes implemented/verified only after its real dependency graph, strict typecheck, target execution and lifecycle controls pass; a source file or screenshot alone cannot satisfy it.\n- Deliver dependency-ordered counter, state/form/weather and remaining application cases, including success, failure, stale-response and disposal behavior. Distinguish React, Solid 2, solid-yield and Effra host results; do not move arithmetic into TypeScript or replace domain state with an enum workaround.\n- Retain actual target/host versions, runner/source/build hashes, causal mutants and full-gate receipts. Keep SSR/SSG/custom-element and framework-specific differences explicit rather than claiming universal parity.\n\nThe corpus is an adoption and conformance lane. It does not close the framework/server parent, claim TypeScript import/JSX/client support before their tickets, or turn the 34 reference directories into passing tests by capture alone.\n",
+      "body": "Import and execute the complete pinned Foldkit application corpus across React, Solid 2 and solid-yield, with Effra-backed ports selected through user-defined pragmas and lawful effect runtimes plus the required machine/provider boundary. Use the [lawful runtime contract](local-reference:docs/research/lawful-runtime-contract.md) for provider-law categories, RS1/RS2 gates and revision/target/fixture receipts. These rows validate provider/runtime interop; they do not request compiler-hardcoded framework adapters. The pinned source tree at `d21db423ac0ba676b22aa7a7b4041ba409ec2c52` remains immutable reference data; copied source is not Effra coverage.\n\n## Acceptance\n\n- Preserve all 34 example directories, licenses, per-file hashes, source revision and a deterministic inventory. Keep each upstream reference separate from authored adaptations; all source rows remain reference-only until an actual port runs.\n- Cover the 204 example/host rows with explicit status and evidence paths. A host row becomes implemented/verified only after its real dependency graph, strict typecheck, target execution and lifecycle controls pass; a source file or screenshot alone cannot satisfy it.\n- Deliver dependency-ordered counter, state/form/weather and remaining application cases, including success, failure, stale-response and disposal behavior. Distinguish React, Solid 2, solid-yield and Effra host results; do not move arithmetic into TypeScript or replace domain state with an enum workaround.\n- Retain actual target/host versions, runner/source/build hashes, causal mutants and full-gate receipts. Keep SSR/SSG/custom-element and framework-specific differences explicit rather than claiming universal parity.\n\nThe corpus is an adoption and conformance lane. It does not close the framework/server parent, claim TypeScript import/JSX/client support before their tickets, or turn the 34 reference directories into passing tests by capture alone.\n",
       "desiredState": "open",
       "historicalAssignee": null,
       "hostedAssignees": [],
@@ -735,9 +753,18 @@
       "parentLocalId": "native-server-conformance",
       "publishable": true,
       "sourcePath": "docs/wayfinder/issues/framework-corpus.md",
-      "sourceSha256": "6aef50913887b31ad2e42fb702b5bfb16253ef61268f675f3a3bb355e6357c36",
+      "sourceSha256": "0f27ace2ca74f87a6af05a5fcd28c873845459d727d12ad960e82617f9587637",
       "title": "Complete 34-directory framework adoption corpus",
-      "unresolvedReferences": []
+      "unresolvedReferences": [
+        {
+          "historicalLinkCommit": "779dc58368149452b0fd42b0debb291e3001c8ac",
+          "kind": "path",
+          "path": "docs/research/lawful-runtime-contract.md",
+          "reason": "absent-at-historical-link-revision",
+          "source": "../../research/lawful-runtime-contract.md",
+          "status": "unresolved"
+        }
+      ]
     },
     {
       "blockedByLocalIds": [
@@ -955,7 +982,7 @@
       "blockedByLocalIds": [
         "typescript-declarations"
       ],
-      "body": "Implement the accepted Option B notation only after the ordinary view library and interop contracts are ready. A user-defined pragma selects the checked ordinary lowering semantics; the exact pragma spelling remains a design input. JSX is queued syntax sugar, not a new effect, type, ownership or reactive runtime model, and the compiler does not hard-code React/Solid adapters or a mandatory view-node architecture. Effect execution/runtime selection is likewise userland-selected through a lawful checked implementation rather than implicit execution.\n\n## Acceptance\n\n- Parse the finite element/fragment/attribute/quoted-text forms and, for a declared user pragma, desugar each accepted form one-to-one to the pragma's ordinary checked calls. This one-to-one notation exception adds no hidden provider selection, host element, event tracking, subscription or cleanup behavior, and does not require `View.Node`/`Client.Element` or any framework adapter API.\n- Type the user-defined factory, module and fragment choices as ordinary declarations, with explicit accessor/delay calls where needed; privileged framework names and hidden evaluation semantics are rejected. Two unrelated same-target pragma programs must compile without compiler edits, and a selected runtime must expose its actual JS representation and ABI honestly.\n- Preserve labelled arguments, source spans, formatter output, LSP hover/definition/completion and visible desugaring. Diagnostics and effect/service/ownership rows must equal the explicit call form.\n- Cover typed URL/style/script attributes, required attributes, fragments, prop punning, ordinary `if`/`match` children and negative controls for unsupported spreads, dynamic names, invalid tags, effect values used as nodes and unsafe raw content. Preserve explicit types, effect/service/failure rows and ownership through lowering; no implicit Effect execution is admitted.\n- Run the same accepted programs through Go/JS and the selected provider/runtime interop. React, Solid 2 and solid-yield corpus rows validate pragma/runtime interop rather than bespoke compiler adapters. Record parse/emission receipts and independent review; design snippets alone remain unverified.\n\nThe notation does not imply hydration, streaming, framework parity or current compiler support. Client mount ownership remains the separate VW4 lifetime bridge.\n\nPrior art: TypeScript's per-file [`@jsx` factory](https://www.typescriptlang.org/tsconfig/jsxFactory.html) and [`jsxImportSource`](https://www.typescriptlang.org/tsconfig/jsxImportSource.html), plus Babel's [`transform-react-jsx` factory/fragment pragmas](https://babeljs.io/docs/babel-plugin-transform-react-jsx), show provider selection without fixing Effra's pragma spelling or semantics. They are source inputs, not current Effra support.\n",
+      "body": "Implement the accepted Option B notation only after the ordinary view library and interop contracts are ready. A user-defined pragma selects the checked ordinary lowering semantics; the exact pragma spelling remains a design input. JSX is queued syntax sugar, not a new effect, type, ownership or reactive runtime model, and the compiler does not hard-code React/Solid adapters or a mandatory view-node architecture. Effect execution/runtime selection is likewise userland-selected through a lawful checked implementation rather than implicit execution.\n\n## Acceptance\n\n- Parse the finite element/fragment/attribute/quoted-text forms and, for a declared user pragma, desugar each accepted form one-to-one to the pragma's ordinary checked calls. This one-to-one notation exception adds no hidden provider selection, host element, event tracking, subscription or cleanup behavior, and does not require `View.Node`/`Client.Element` or any framework adapter API.\n- Type the user-defined factory, module and fragment choices as ordinary declarations, with explicit accessor/delay calls where needed; privileged framework names and hidden evaluation semantics are rejected. Two unrelated same-target pragma programs must compile without compiler edits, and a selected runtime must expose its actual JS representation and ABI honestly.\n- Preserve labelled arguments, source spans, formatter output, LSP hover/definition/completion and visible desugaring. Diagnostics and effect/service/ownership rows must equal the explicit call form.\n- Cover typed URL/style/script attributes, required attributes, fragments, prop punning, ordinary `if`/`match` children and negative controls for unsupported spreads, dynamic names, invalid tags, effect values used as nodes and unsafe raw content. Preserve explicit types, effect/service/failure rows and ownership through lowering; no implicit Effect execution is admitted.\n- Run the same accepted programs through Go/JS and the selected provider/runtime interop. React, Solid 2 and solid-yield corpus rows validate pragma/runtime interop rather than bespoke compiler adapters. Record parse/emission receipts and independent review; design snippets alone remain unverified. The durable [JSX pragma and target-qualified view record](local-reference:docs/research/jsx-pragmas-and-runtime-selection.md) owns the finite notation, source comparisons and rejected alternatives; selected runtime laws and evidence categories come from the [lawful runtime contract](local-reference:docs/research/lawful-runtime-contract.md).\n\nThe notation does not imply hydration, streaming, framework parity or current compiler support. Client mount ownership remains the separate VW4 lifetime bridge.\n\nPrior art: TypeScript's per-file [`@jsx` factory](https://www.typescriptlang.org/tsconfig/jsxFactory.html) and [`jsxImportSource`](https://www.typescriptlang.org/tsconfig/jsxImportSource.html), plus Babel's [`transform-react-jsx` factory/fragment pragmas](https://babeljs.io/docs/babel-plugin-transform-react-jsx), show provider selection without fixing Effra's pragma spelling or semantics. They are source inputs, not current Effra support.\n",
       "desiredState": "open",
       "historicalAssignee": null,
       "hostedAssignees": [],
@@ -978,13 +1005,30 @@
       "parentLocalId": "map",
       "publishable": true,
       "sourcePath": "docs/wayfinder/issues/jsx-notation.md",
-      "sourceSha256": "d4a96be8f1202a41613b63b6799ed30bacda254fc885935c0f7591aa7a2f8d55",
+      "sourceSha256": "50498c3a8596408db4e63cfbae6cabc5e2e1ffeddfb58ffdb128eef367ef9e9e",
       "title": "One-to-one JSX view notation (VW6)",
-      "unresolvedReferences": []
+      "unresolvedReferences": [
+        {
+          "historicalLinkCommit": "779dc58368149452b0fd42b0debb291e3001c8ac",
+          "kind": "path",
+          "path": "docs/research/jsx-pragmas-and-runtime-selection.md",
+          "reason": "absent-at-historical-link-revision",
+          "source": "../../research/jsx-pragmas-and-runtime-selection.md",
+          "status": "unresolved"
+        },
+        {
+          "historicalLinkCommit": "779dc58368149452b0fd42b0debb291e3001c8ac",
+          "kind": "path",
+          "path": "docs/research/lawful-runtime-contract.md",
+          "reason": "absent-at-historical-link-revision",
+          "source": "../../research/lawful-runtime-contract.md",
+          "status": "unresolved"
+        }
+      ]
     },
     {
       "blockedByLocalIds": [],
-      "body": "Implement the owner-selected [layer contract](https://github.com/cevr/effra/blob/779dc58368149452b0fd42b0debb291e3001c8ac/docs/specs/layers.md). Service operations, implementation construction and layer assembly have distinct inspectable contracts. Infer exposed provides, startup raises and unsatisfied uses; merge by identity, replace deliberately before acquisition, provide once at an owner.\n\nFive gated children deliver static plans, managed acquisition, fallible/startup construction, plan instances/inherited inputs and tooling/adoption. Runtime sharing includes concurrent waiters; startup rollback and dependent-first cleanup complete before publication. Public examples remain generic. Two unrelated executable callers must show clearer declarative source with the same explicit contracts. Fresh source research is input, not completion. Close only after every child, full gates and independent review; no benchmark or push during these units.\n",
+      "body": "Implement the owner-selected [layer contract](https://github.com/cevr/effra/blob/779dc58368149452b0fd42b0debb291e3001c8ac/docs/specs/layers.md). Service operations, implementation construction and layer assembly have distinct inspectable contracts. Infer exposed provides, startup raises and unsatisfied uses; merge by identity, replace deliberately before acquisition, provide once at an owner. Runtime-facing law obligations, public managed wait and revision/target/fixture evidence follow the [lawful runtime contract](local-reference:docs/research/lawful-runtime-contract.md), rather than an undefined local runtime milestone.\n\nFive gated children deliver static plans, managed acquisition, fallible/startup construction, plan instances/inherited inputs and tooling/adoption. Runtime sharing includes concurrent waiters; startup rollback and dependent-first cleanup complete before publication. Public examples remain generic. Two unrelated executable callers must show clearer declarative source with the same explicit contracts. Fresh source research is input, not completion. Close only after every child, full gates and independent review; no benchmark or push during these units.\n",
       "desiredState": "open",
       "historicalAssignee": null,
       "hostedAssignees": [],
@@ -1006,9 +1050,18 @@
       "parentLocalId": "map",
       "publishable": true,
       "sourcePath": "docs/wayfinder/issues/language-layers.md",
-      "sourceSha256": "fafbb44cc039b6cecd67f41d19350ce29b68dfc86f6fdf3dd6928bae39c84207",
+      "sourceSha256": "60840f3acf7e5edd9b0d5266b3b8b0cd72229c40b18e98ead3f5f29b7a891236",
       "title": "First-class declarative layers and owned acquisition",
-      "unresolvedReferences": []
+      "unresolvedReferences": [
+        {
+          "historicalLinkCommit": "779dc58368149452b0fd42b0debb291e3001c8ac",
+          "kind": "path",
+          "path": "docs/research/lawful-runtime-contract.md",
+          "reason": "absent-at-historical-link-revision",
+          "source": "../../research/lawful-runtime-contract.md",
+          "status": "unresolved"
+        }
+      ]
     },
     {
       "blockedByLocalIds": [
@@ -1049,7 +1102,7 @@
         "native-interfaces",
         "stdlib-owned-core"
       ],
-      "body": "Unit3 of [layers](https://github.com/cevr/effra/blob/779dc58368149452b0fd42b0debb291e3001c8ac/docs/specs/layers.md): ordinary checked provider-returning effect factories and startup-only recipe selections, consuming owned core's public acquire/finalization slice. Preserve initialized captures, explicit construction versus operation rows, replacement topology/failure recomputation and selected hidden resource effects. All selected recipes finish before publication; migration ordering belongs inside the provider factory. Forked background work belongs to the node owner; its initial failure policy is observation at owner closure, explicitly visible rather than implicit supervision. Exercise construction failure plus cleanup defects, cancellation/rollback and ownership escape through returned providers. Extend common canonical interfaces/private summaries instead of public JSON proof or per-provider opcodes. Both-target controls, full gate and review precede closure.\n",
+      "body": "Unit3 of [layers](https://github.com/cevr/effra/blob/779dc58368149452b0fd42b0debb291e3001c8ac/docs/specs/layers.md): ordinary checked provider-returning effect factories and startup-only recipe selections, consuming owned core's public acquire/finalization slice. Preserve initialized captures, explicit construction versus operation rows, replacement topology/failure recomputation and selected hidden resource effects. All selected recipes finish before publication; migration ordering belongs inside the provider factory. Forked background work belongs to the node owner; its initial failure policy is observation at owner closure, explicitly visible rather than implicit supervision. Exercise construction failure plus cleanup defects, cancellation/rollback and ownership escape through returned providers. Extend common canonical interfaces/private summaries instead of public JSON proof or per-provider opcodes. Use the [lawful runtime contract](local-reference:docs/research/lawful-runtime-contract.md) for R2/R3/R5/R6/R8/R13 cause and cleanup obligations; do not introduce a second layer-specific evidence vocabulary. Both-target controls, full gate and review precede closure.\n",
       "desiredState": "open",
       "historicalAssignee": null,
       "hostedAssignees": [],
@@ -1071,9 +1124,18 @@
       "parentLocalId": "language-layers",
       "publishable": true,
       "sourcePath": "docs/wayfinder/issues/layer-construction.md",
-      "sourceSha256": "7fbb0383304b0b445e87fc235201815611836332c62d867e0946b0b55fc73ae9",
+      "sourceSha256": "ee6efadfc8e22c94534aeadec2d833af14918fd7562debb4fbac0923f482a915",
       "title": "Fallible provider factories and retained startup effects",
-      "unresolvedReferences": []
+      "unresolvedReferences": [
+        {
+          "historicalLinkCommit": "779dc58368149452b0fd42b0debb291e3001c8ac",
+          "kind": "path",
+          "path": "docs/research/lawful-runtime-contract.md",
+          "reason": "absent-at-historical-link-revision",
+          "source": "../../research/lawful-runtime-contract.md",
+          "status": "unresolved"
+        }
+      ]
     },
     {
       "blockedByLocalIds": [
@@ -1139,7 +1201,7 @@
       "blockedByLocalIds": [
         "foundation-testing"
       ],
-      "body": "Unit2 of [layers](https://github.com/cevr/effra/blob/779dc58368149452b0fd42b0debb291e3001c8ac/docs/specs/layers.md) owns the agreed runtime plan/build seam: node identity, dependency identities, binding/startup kind and typed constructor adapters; visibility stays compiler-owned. Pending waiter sharing, build-owned producers, runtime input-identity validation, node scopes, late-success release, full rollback and dependent-first shutdown. Constructor completion does not close the node owner; provision closes the provided program and graph before returning and preserves full Cause. Runtime preparation may proceed beside compiler plans through this agreed seam; integration requires both. Port selected pinned Layer behavior and causal Go/JS tests, marking build-owned versus first-requester cancellation as different. Static controls cover build cancellation with pending constructor waiters; independent waiter cancellation remains a runtime-seam control until a language caller exists. Concurrent producer failures retain unique causes with deterministic primary selection. Failed builds retain one outcome and retry only through a new build; borrowed resources are not closed. Full gates and review precede closure.\n",
+      "body": "Unit2 of [layers](https://github.com/cevr/effra/blob/779dc58368149452b0fd42b0debb291e3001c8ac/docs/specs/layers.md) owns the agreed runtime plan/build seam: node identity, dependency identities, binding/startup kind and typed constructor adapters; visibility stays compiler-owned. Pending waiter sharing, build-owned producers, runtime input-identity validation, node scopes, late-success release, full rollback and dependent-first shutdown. Constructor completion does not close the node owner; provision closes the provided program and graph before returning and preserves full Cause. Runtime preparation may proceed beside compiler plans through this agreed seam; integration requires both. Port selected pinned Layer behavior and causal Go/JS tests, marking build-owned versus first-requester cancellation as different. Static controls cover build cancellation with pending constructor waiters; independent waiter cancellation remains a runtime-seam control until a language caller exists. Concurrent producer failures retain unique causes with deterministic primary selection. Failed builds retain one outcome and retry only through a new build; borrowed resources are not closed. The [lawful runtime contract](local-reference:docs/research/lawful-runtime-contract.md) defines the shared R12/R13 obligations, RS2 public-P9 boundary and revision/target/fixture receipt categories. Full gates and review precede closure.\n",
       "desiredState": "open",
       "historicalAssignee": null,
       "hostedAssignees": [],
@@ -1161,9 +1223,18 @@
       "parentLocalId": "language-layers",
       "publishable": true,
       "sourcePath": "docs/wayfinder/issues/layer-runtime.md",
-      "sourceSha256": "211581ca293b362d573c43eb4ed65be66039792c44ecc74bbed55f3f12e13740",
+      "sourceSha256": "585ab5ec64b3c8e116bcd998cfcf2b78cbfaf1958b047e27b0c524e445a46990",
       "title": "Scope-owned concurrent layer acquisition and rollback",
-      "unresolvedReferences": []
+      "unresolvedReferences": [
+        {
+          "historicalLinkCommit": "779dc58368149452b0fd42b0debb291e3001c8ac",
+          "kind": "path",
+          "path": "docs/research/lawful-runtime-contract.md",
+          "reason": "absent-at-historical-link-revision",
+          "source": "../../research/lawful-runtime-contract.md",
+          "status": "unresolved"
+        }
+      ]
     },
     {
       "blockedByLocalIds": [
@@ -1295,7 +1366,7 @@
         "machine-provider-contract",
         "machine-runtime"
       ],
-      "body": "## Question\n\nCan two independently authored userland runtime providers execute the same checked machine declarations and preserve their declared observable contracts without compiler changes or builtin runtime selection?\n\n## Acceptance\n\n- Execute two unrelated machine programs against Effra's first provider and an alternative userland provider on the same target. Provider selection is ordinary typed code; declarations and compiler configuration are unchanged.\n- Exercise pure and effectful steps, state/event/output identity, declared failures and service requirements, successful evaluation cleanup followed by entry cleanup before commit, Go reentry versus Stay retaining entry, and exact composite causes.\n- Exercise bounded item/byte admission, reserved completion and stop controls, serialized evaluation, stale entry completion fencing, call-waiter cancellation without retracting admitted work, stop discard and awaited cleanup, and concurrent/cancelled stop waiters.\n- Inspect canonical plans and snapshots through the shared CLI/MCP model without executing behavior. Refuse incompatible providers and missing requirements through normal language diagnostics.\n- Retain actual target/host versions, strict TypeScript ABI consumers where applicable, causal negative controls, full gates and independent frozen review. Define which runtime laws the providers prove; do not infer external transactional rollback, durability or exactly-once delivery.\n\n## Dependencies\n\nRequires the ordinary provider contract, checked machine plans and the first owned machine runtime. Each is separately completed before this execution proof; source sketches and copied test fixtures do not satisfy it.\n",
+      "body": "## Question\n\nCan two independently authored userland runtime providers execute the same checked machine declarations and preserve their declared observable contracts without compiler changes or builtin runtime selection?\n\n## Acceptance\n\n- Execute two unrelated machine programs against the planned first provider and an alternative userland provider on the same target. Provider selection is ordinary typed code; declarations and compiler configuration are unchanged.\n- Exercise pure and effectful steps, state/event/output identity, declared failures and service requirements, successful evaluation cleanup followed by entry cleanup before commit, Go reentry versus Stay retaining entry, and exact composite causes.\n- Exercise bounded item/byte admission, reserved completion and stop controls, serialized evaluation, stale entry completion fencing, call-waiter cancellation without retracting admitted work, stop discard and awaited cleanup, and concurrent/cancelled stop waiters.\n- Inspect canonical plans and snapshots through the shared CLI/MCP model without executing behavior. Refuse incompatible providers and missing requirements through normal language diagnostics.\n- Retain actual target/host versions, strict TypeScript ABI consumers where applicable, causal negative controls, full gates and independent frozen review. Declare which [lawful runtime contract](local-reference:docs/research/lawful-runtime-contract.md) law rows each provider exercises, and record only tested, refuted or unresolved evidence bound to provider, target, fixture and revision; finite execution is never proof. Do not infer external transactional rollback, durability or exactly-once delivery.\n\n## Dependencies\n\nRequires the ordinary provider contract, checked machine plans and the first owned machine runtime. Each is separately completed before this execution proof; source sketches and copied test fixtures do not satisfy it.\n",
       "desiredState": "open",
       "historicalAssignee": null,
       "hostedAssignees": [],
@@ -1318,15 +1389,24 @@
       "parentLocalId": "state-machines",
       "publishable": false,
       "sourcePath": "docs/wayfinder/issues/machine-provider-conformance.md",
-      "sourceSha256": "c3ca7f7a1c473ea25e2dc9e22e02de456c39099bad05be152c3d1259fcbafcf8",
+      "sourceSha256": "b72b88be2a5288d870da94ca55fbb1467fefacf0ca7e54643d2e83a2382c7bab",
       "title": "Machine execution across independent userland runtime providers",
-      "unresolvedReferences": []
+      "unresolvedReferences": [
+        {
+          "historicalLinkCommit": "779dc58368149452b0fd42b0debb291e3001c8ac",
+          "kind": "path",
+          "path": "docs/research/lawful-runtime-contract.md",
+          "reason": "absent-at-historical-link-revision",
+          "source": "../../research/lawful-runtime-contract.md",
+          "status": "unresolved"
+        }
+      ]
     },
     {
       "blockedByLocalIds": [
         "machine-plan"
       ],
-      "body": "## Question\n\nWhat ordinary, typed userland provider contract makes a checked machine plan executable by another runtime without compiler/parser changes, while retaining its state/event/output identity, failure/service rows, entry lifetimes and inspection model?\n\n## Required acceptance\n\n- The language construct binds ordinary initial, step, entry and completion functions into a canonical checked plan. Machine-specific checking preserves transitions, nominal identity and public contracts; inspection never executes behavior.\n- Provider selection and execution use ordinary library/function/service ownership, following the existing non-parser ownership of `.catch` and `.provide`. No hardcoded default-runtime dispatch, unchecked JavaScript passthrough, erased requirements or machine-only actor definition.\n- Specify and implement the plan/provider boundary using finite supported language contracts. The plan exposes the facts and typed callable values a provider needs; no provider must introspect compiler ASTs or reach private builtin execution hooks.\n- Keep compiler-proved declaration facts distinct from provider runtime obligations. Effra's first Go/Effect-JS runtime must satisfy owned actor, bounded admission, serial evaluation, entry-epoch fencing, cleanup-before-commit and exact cause contracts.\n- Define the typed boundary and adoption acceptance for two unrelated machines and two userland providers on the same target. Actual machine execution is verified by the separate provider-conformance unit after checked-plan lowering and the first runtime; this contract unit does not duplicate those dependent implementations.\n- Retain negative controls for missing requirements, incompatible state/event/output identity, unsupported bindings and contract-erasing providers. Full gate and independent review bind the actual public usage to immutable source and execution evidence.\n\n## Scope\n\nThis establishes the provider boundary, not advanced statecharts, durable execution or external transactional rollback. Checked-plan lowering, the first owned runtime and cross-provider lifecycle conformance are separate dependent implementation tickets; acceptance of this contract does not claim those implementations. The owner's 2026-10-08 instruction is the requirement; the exact provider API remains work to implement and validate.\n",
+      "body": "## Question\n\nWhat ordinary, typed userland provider contract makes a checked machine plan executable by another runtime without compiler/parser changes, while retaining its state/event/output identity, failure/service rows, entry lifetimes and inspection model?\n\n## Required acceptance\n\n- The language construct binds ordinary initial, step, entry and completion functions into a canonical checked plan. Machine-specific checking preserves transitions, nominal identity and public contracts; inspection never executes behavior.\n- Provider selection and execution use ordinary library/function/service ownership, following the existing non-parser ownership of `.catch` and `.provide`. No hardcoded default-runtime dispatch, unchecked JavaScript passthrough, erased requirements or machine-only actor definition.\n- Specify and implement the plan/provider boundary using finite supported language contracts. The plan exposes the facts and typed callable values a provider needs; no provider must introspect compiler ASTs or reach private builtin execution hooks.\n- Keep compiler-proved declaration facts distinct from provider runtime obligations. The planned first Go/Effect-JS provider must satisfy owned actor, bounded admission, serial evaluation, entry-epoch fencing, cleanup-before-commit and exact cause contracts. The [lawful runtime contract](local-reference:docs/research/lawful-runtime-contract.md) defines the shared obligation categories and receipt fields; this ticket consumes provider obligations without inventing a machine-specific runtime law vocabulary.\n- Define the typed boundary and adoption acceptance for two unrelated machines and two userland providers on the same target. Actual machine execution is verified by the separate provider-conformance unit after checked-plan lowering and the first runtime; this contract unit does not duplicate those dependent implementations.\n- Retain negative controls for missing requirements, incompatible state/event/output identity, unsupported bindings and contract-erasing providers. Full gate and independent review bind the actual public usage to immutable source and execution evidence, including revision/target/fixture-bound runtime receipts where RS1/RS2 obligations are exercised.\n\n## Scope\n\nThis establishes the provider boundary, not advanced statecharts, durable execution or external transactional rollback. Checked-plan lowering, the first owned runtime and cross-provider lifecycle conformance are separate dependent implementation tickets; acceptance of this contract does not claim those implementations. The owner's 2026-10-08 instruction is the requirement; the exact provider API remains work to implement and validate.\n",
       "desiredState": "open",
       "historicalAssignee": null,
       "hostedAssignees": [],
@@ -1349,9 +1429,18 @@
       "parentLocalId": "state-machines",
       "publishable": false,
       "sourcePath": "docs/wayfinder/issues/machine-provider-contract.md",
-      "sourceSha256": "4a77c7f55171b82e195f6843d34b02edc7fbb263fead0ec23bc9104158bc5338",
+      "sourceSha256": "dbbb71d2a7d5d8c9414700eea38c3695dce4a56cd4b6daf5175e132d96883f6e",
       "title": "Runtime-independent machine plans and userland provider contract",
-      "unresolvedReferences": []
+      "unresolvedReferences": [
+        {
+          "historicalLinkCommit": "779dc58368149452b0fd42b0debb291e3001c8ac",
+          "kind": "path",
+          "path": "docs/research/lawful-runtime-contract.md",
+          "reason": "absent-at-historical-link-revision",
+          "source": "../../research/lawful-runtime-contract.md",
+          "status": "unresolved"
+        }
+      ]
     },
     {
       "blockedByLocalIds": [
@@ -1738,7 +1827,7 @@
     },
     {
       "blockedByLocalIds": [],
-      "body": "Implement the first finite numeric profile required by the application corpus. The current checker refuses `i64 +` in `internal/compiler/semantic.go` while allowing string concatenation; a counter-specific workaround, bounded enum state or update moved into TypeScript is not an arithmetic implementation.\n\n## Acceptance\n\n- Specify signed 64-bit values as Go `int64` and JavaScript `bigint`, with literal bounds checked before emission and per-operation `BigInt.asIntN` normalization where the selected policy requires it. Keep Go constant-only overflow behavior from silently becoming the cross-target contract.\n- Decide and implement the supported operator/profile matrix for addition, subtraction, multiplication, division, remainder, comparison, equality, literals and conversions, including overflow, divide-by-zero and mixed-width diagnostics. Keep later floating-point and wider numeric profiles separate.\n- Run two unrelated Effra callers on Go and JS and retain a strict TypeScript consumer that sees `bigint`, plus negative controls for string-only concatenation, out-of-range literals, mixed numeric types and unsupported operations. Preserve explicit rows and diagnostics.\n- Bind the policy to source/toolchain identities and full-gate receipts. This ticket establishes a finite prerequisite; it does not claim the complete numeric language or framework counter adoption.\n\nUse the [Go constants and numeric types](https://go.dev/ref/spec#Constants) and [ECMAScript BigInt](https://tc39.es/ecma262/multipage/ecmascript-data-types-and-values.html#sec-ecmascript-language-types-bigint-type) rules as source inputs. No implementation or current support follows from this specification alone.\n",
+      "body": "Implement the first finite numeric profile required by the application corpus. The current checker refuses `i64 +` in `internal/compiler/semantic.go` while allowing string concatenation; a counter-specific workaround, bounded enum state or update moved into TypeScript is not an arithmetic implementation.\n\n## Acceptance\n\n- Specify signed 64-bit values as Go `int64` and JavaScript `bigint`, with literal bounds checked before emission and per-operation `BigInt.asIntN` normalization where the selected policy requires it. Keep Go constant-only overflow behavior from silently becoming the cross-target contract.\n- Decide and implement the supported operator/profile matrix for addition, subtraction, multiplication, division, remainder, comparison, equality, literals and conversions, including overflow, divide-by-zero and mixed-width diagnostics. Keep later floating-point and wider numeric profiles separate.\n- Run two unrelated Effra callers on Go and JS and retain a strict TypeScript consumer that sees `bigint`, plus negative controls for string-only concatenation, out-of-range literals, mixed numeric types and unsupported operations. Preserve explicit rows and diagnostics.\n- Bind the policy to source/toolchain identities and full-gate receipts. The durable [portable i64 arithmetic record](local-reference:docs/research/numeric-arithmetic.md) owns the first signed profile, Go/JS comparison, rejected alternatives, causal controls and two-caller gate. This ticket establishes a finite prerequisite; it does not claim the complete numeric language or framework counter adoption.\n\nUse the [Go constants and numeric types](https://go.dev/ref/spec#Constants) and [ECMAScript BigInt](https://tc39.es/ecma262/multipage/ecmascript-data-types-and-values.html#sec-ecmascript-language-types-bigint-type) rules as source inputs. No implementation or current support follows from this specification alone.\n",
       "desiredState": "open",
       "historicalAssignee": null,
       "hostedAssignees": [],
@@ -1761,9 +1850,18 @@
       "parentLocalId": "generic-data",
       "publishable": true,
       "sourcePath": "docs/wayfinder/issues/numeric-arithmetic.md",
-      "sourceSha256": "e532ce9a8a05982719d08d29cd121d855e0a48784fd6c8b60311a5a31ceea8fd",
+      "sourceSha256": "ab129c672c04bbbd8e0ac0e9c98d8924e66fb4a08284dcb0e64d057da5e80e36",
       "title": "General numeric arithmetic and cross-target integer policy",
-      "unresolvedReferences": []
+      "unresolvedReferences": [
+        {
+          "historicalLinkCommit": "779dc58368149452b0fd42b0debb291e3001c8ac",
+          "kind": "path",
+          "path": "docs/research/numeric-arithmetic.md",
+          "reason": "absent-at-historical-link-revision",
+          "source": "../../research/numeric-arithmetic.md",
+          "status": "unresolved"
+        }
+      ]
     },
     {
       "blockedByLocalIds": [],
@@ -2023,7 +2121,7 @@
         "upstream-conformance",
         "binary-reachability"
       ],
-      "body": "Implement Owned core in [bundled library capability contracts](https://github.com/cevr/effra/blob/779dc58368149452b0fd42b0debb291e3001c8ac/docs/specs/standard-library-capabilities.md). Start with public acquire/finalization and typed Deferred/Ref through ordinary versioned interfaces; follow with fixed semaphore, bounded concurrency and Duration/clock.\n\nGate both-target causal cancellation/cleanup and actual race tests, explicit failure/service rows, mutable-payload ownership admission, two unrelated callers and per-family import/build/binary receipts. No primitive-specific compiler branches, detached producers, or claim that a mutable container cannot retain shorter-lived resources.\n",
+      "body": "Implement Owned core in [bundled library capability contracts](https://github.com/cevr/effra/blob/779dc58368149452b0fd42b0debb291e3001c8ac/docs/specs/standard-library-capabilities.md). Start with public acquire/finalization and typed Deferred/Ref through ordinary versioned interfaces; follow with fixed semaphore, bounded concurrency and Duration/clock. The [lawful runtime contract](local-reference:docs/research/lawful-runtime-contract.md) owns P5/P9 boundary and shared law-obligation categories; RS2's public managed wait and private-core reference check are prerequisites where this library uses them.\n\nGate both-target causal cancellation/cleanup and actual race tests, explicit failure/service rows, mutable-payload ownership admission, two unrelated callers and per-family import/build/binary receipts. No primitive-specific compiler branches, detached producers, or claim that a mutable container cannot retain shorter-lived resources.\n",
       "desiredState": "open",
       "historicalAssignee": null,
       "hostedAssignees": [],
@@ -2045,9 +2143,18 @@
       "parentLocalId": "map",
       "publishable": true,
       "sourcePath": "docs/wayfinder/issues/stdlib-owned-core.md",
-      "sourceSha256": "c39912c9cbb06f833d02dc0143f2e03289c8695ea73f34dc17d4b60263cac3ed",
+      "sourceSha256": "2e9234c731e55760812c9de349361793fbf215d90db8c80d7288384059f3fe97",
       "title": "Owned acquisition, synchronization and time library",
-      "unresolvedReferences": []
+      "unresolvedReferences": [
+        {
+          "historicalLinkCommit": "779dc58368149452b0fd42b0debb291e3001c8ac",
+          "kind": "path",
+          "path": "docs/research/lawful-runtime-contract.md",
+          "reason": "absent-at-historical-link-revision",
+          "source": "../../research/lawful-runtime-contract.md",
+          "status": "unresolved"
+        }
+      ]
     },
     {
       "blockedByLocalIds": [

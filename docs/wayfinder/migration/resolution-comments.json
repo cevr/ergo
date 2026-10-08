@@ -6,7 +6,7 @@
   },
   "inputSnapshot": {
     "path": "docs/wayfinder/migration/input-manifest.json",
-    "sha256": "353c0ee635244ede24c358eb789a1b0348b412b8fd1d700583903d15178dda35"
+    "sha256": "a689b4323684a0af14ca75ff02da26ed77f929f1c36a5c8695765e4b213c0243"
   },
   "items": [
     {
@@ -91,14 +91,14 @@
       "comments": [],
       "desiredState": "open",
       "localId": "capability-synthesis",
-      "sourceSha256": "212d5e193158baa761afa35adc2b793d1aeac98ab717bfe366c1189976815234",
+      "sourceSha256": "54e8f1f03b533f16f81be718eeced40bf00c583fd05c88784e2a97749f5abf0c",
       "title": "Implement the accepted capability and lawful-runtime synthesis"
     },
     {
       "comments": [],
       "desiredState": "open",
       "localId": "client-lifetime-bridge",
-      "sourceSha256": "e1a4450bef5cec1ccca90eef4226588e4399909412954cca88c54ad774228ca0",
+      "sourceSha256": "bf0c2b613e85a1e517d5385d4b63cedb3a6e8e530695bae09800723c530f7187",
       "title": "Owned client lifetime bridge for view and foreign components (VW4)"
     },
     {
@@ -294,7 +294,7 @@
       "comments": [],
       "desiredState": "open",
       "localId": "framework-corpus",
-      "sourceSha256": "6aef50913887b31ad2e42fb702b5bfb16253ef61268f675f3a3bb355e6357c36",
+      "sourceSha256": "0f27ace2ca74f87a6af05a5fcd28c873845459d727d12ad960e82617f9587637",
       "title": "Complete 34-directory framework adoption corpus"
     },
     {
@@ -358,14 +358,14 @@
       "comments": [],
       "desiredState": "open",
       "localId": "jsx-notation",
-      "sourceSha256": "d4a96be8f1202a41613b63b6799ed30bacda254fc885935c0f7591aa7a2f8d55",
+      "sourceSha256": "50498c3a8596408db4e63cfbae6cabc5e2e1ffeddfb58ffdb128eef367ef9e9e",
       "title": "One-to-one JSX view notation (VW6)"
     },
     {
       "comments": [],
       "desiredState": "open",
       "localId": "language-layers",
-      "sourceSha256": "fafbb44cc039b6cecd67f41d19350ce29b68dfc86f6fdf3dd6928bae39c84207",
+      "sourceSha256": "60840f3acf7e5edd9b0d5266b3b8b0cd72229c40b18e98ead3f5f29b7a891236",
       "title": "First-class declarative layers and owned acquisition"
     },
     {
@@ -379,7 +379,7 @@
       "comments": [],
       "desiredState": "open",
       "localId": "layer-construction",
-      "sourceSha256": "7fbb0383304b0b445e87fc235201815611836332c62d867e0946b0b55fc73ae9",
+      "sourceSha256": "ee6efadfc8e22c94534aeadec2d833af14918fd7562debb4fbac0923f482a915",
       "title": "Fallible provider factories and retained startup effects"
     },
     {
@@ -400,7 +400,7 @@
       "comments": [],
       "desiredState": "open",
       "localId": "layer-runtime",
-      "sourceSha256": "211581ca293b362d573c43eb4ed65be66039792c44ecc74bbed55f3f12e13740",
+      "sourceSha256": "585ab5ec64b3c8e116bcd998cfcf2b78cbfaf1958b047e27b0c524e445a46990",
       "title": "Scope-owned concurrent layer acquisition and rollback"
     },
     {
@@ -443,14 +443,14 @@
       "comments": [],
       "desiredState": "open",
       "localId": "machine-provider-conformance",
-      "sourceSha256": "c3ca7f7a1c473ea25e2dc9e22e02de456c39099bad05be152c3d1259fcbafcf8",
+      "sourceSha256": "b72b88be2a5288d870da94ca55fbb1467fefacf0ca7e54643d2e83a2382c7bab",
       "title": "Machine execution across independent userland runtime providers"
     },
     {
       "comments": [],
       "desiredState": "open",
       "localId": "machine-provider-contract",
-      "sourceSha256": "4a77c7f55171b82e195f6843d34b02edc7fbb263fead0ec23bc9104158bc5338",
+      "sourceSha256": "dbbb71d2a7d5d8c9414700eea38c3695dce4a56cd4b6daf5175e132d96883f6e",
       "title": "Runtime-independent machine plans and userland provider contract"
     },
     {
@@ -527,7 +527,7 @@
       "comments": [],
       "desiredState": "open",
       "localId": "numeric-arithmetic",
-      "sourceSha256": "e532ce9a8a05982719d08d29cd121d855e0a48784fd6c8b60311a5a31ceea8fd",
+      "sourceSha256": "ab129c672c04bbbd8e0ac0e9c98d8924e66fb4a08284dcb0e64d057da5e80e36",
       "title": "General numeric arithmetic and cross-target integer policy"
     },
     {
@@ -614,7 +614,7 @@
       "comments": [],
       "desiredState": "open",
       "localId": "stdlib-owned-core",
-      "sourceSha256": "c39912c9cbb06f833d02dc0143f2e03289c8695ea73f34dc17d4b60263cac3ed",
+      "sourceSha256": "2e9234c731e55760812c9de349361793fbf215d90db8c80d7288384059f3fe97",
       "title": "Owned acquisition, synchronization and time library"
     },
     {

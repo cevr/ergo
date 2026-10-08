@@ -89,26 +89,117 @@ shutdown is awaited.
 | R14 | Virtual-time adjustment fires deadlines at or before the target in order after managed continuations quiesce; sleep and timeout use the same clock. | Scheduler barriers and partial cleanup controls; unmanaged foreign blocking remains outside the guarantee. |
 | R15 | A managed panic is a defect and cleanup still runs. | Native panic/cleanup case on each supported target; process-fatal and unmanaged goroutine panics are outside the protocol. |
 
-## Assurance categories and known counterexamples
+## RS1 finite contract and cross-target law suite
 
-Runtime evidence uses five distinct categories:
+RS1 is the first finite evidence unit for this vocabulary. It covers the full
+P1–P12 host shape and R1–R15 law set together; it is a bounded execution and
+receipt contract, not a new source construct, a runtime selector or a proof of
+all interleavings. The suite runs two unrelated ordinary `.ef` callers: one
+resource/child-lifecycle caller and one timed server or synchronization caller.
+Both callers run against the native Go provider and the pinned
+Effect-compatible JS provider with unchanged source contracts. Each receipt
+binds the provider revision, target, toolchain, fixture revision, law IDs,
+seed and raw outcome.
 
-| Category | Meaning here |
+The reference model compares traces using an allowed partial order. A trace
+event carries an owner, child/resource identity and one of `construct`,
+`admit`, `start`, `observe`, `cancel-request`, `body-exit`, `cleanup`,
+`release`, `deadline`, `adjust`, `handler`, `panic`, or `publish`. Events that
+the relation does not order may occur in either target order; host scheduling
+is not semantic evidence. The finite RS1 relations are:
+
+| Law | Required cross-target partial order or observation |
 | --- | --- |
-| **Nominally checked** | A future contract registration, host symbol, target clause and law identity type-check. This is static admission only; the current tree has no `effra/runtime@N` checker construct. |
-| **Trusted decision** | The shipped Go host implementation or pinned Effect adapter is accepted behind the host boundary. Trust is labeled; it is not a tested law. |
-| **Tested law** | A bounded fixture passes for a named runtime/provider, target, source revision and toolchain. A passing finite suite is never a proof of all interleavings. |
-| **Refuted** | A causal trace or mutant violates a law; a selected runtime must be refused for that law. |
-| **Unresolved / unavailable** | The law was not run, lacks a target/provider fixture, exceeds the finite budget, or depends on an unimplemented seam. It remains in inspection and receipts with its reason. |
+| R1 | Every resource is acquired before its release, and releases occur in reverse acquisition order within one owner. |
+| R2 | Owner close stops admission, then requests child cancellation, observes child cleanup completion, releases owner resources, and publishes the owner exit. |
+| R3 | Normal close retains an unobserved child typed failure in the owner outcome; an aborted owner may normalize only an ordinary typed failure from abandoned work under the accepted E2 policy. Defects, the owner's body outcome and cleanup-origin failures remain before publication. |
+| R4 | A completed join or interrupt records observation before propagating the child exit; an interrupted join records no completed observation. |
+| R5 | An interruption request precedes cleanup completion and exit publication; interruption alone may normalize to success while body failures, defects and cleanup failures remain. |
+| R6 | Each failure occurrence and cleanup defect remains identifiable in the complete cause. Dispatch is allowed only for one matching typed failure, never for a compound cause. |
+| R7 | The recovery handler starts and completes in the failing execution before that execution's owner closes. |
+| R8 | The deadline winner precedes work cancellation, cleanup completion and timeout publication. A timer defect, owner body result and cleanup-origin failure retain their identity. |
+| R9 | Admission records the dynamic owner before execution; closing an owner precedes late-fork rejection, and a non-ancestor join is a defect. |
+| R10 | Admission precedes child execution; an acquisition that succeeds during close is released exactly once before owner publication. |
+| R11 | Effect construction has no execution event or host side effect; only a later run may emit execution events. |
+| R12 | Provision establishes the provision owner before program execution and closes selected nodes after execution, before publication. |
+| R13 | One build acquires each node once, publishes only after constructors complete, rolls back before failure publication, closes dependents before dependencies, attempts every finalizer, and owns its producers. |
+| R14 | Managed continuations quiesce before time selection; `adjust(n)` fires registered deadlines at or before `n` in order, and sleep and timeout use one clock. |
+| R15 | A managed panic precedes a defect exit, while cleanup completes before that exit is published. |
+
+RS1 has four explicit cross-target gaps at its starting boundary: R1 has
+Go-only white-box evidence and no complete JS trace; R4 has no target
+observation-state fixture; R7 has checker evidence but no execution-timing
+receipt; and R11 has no complete cross-target construction-only receipt. These
+are unresolved obligations with named justifiers, not silently passing rows.
+The remaining laws retain their narrower current evidence and must still be
+bound to the same revision/target/fixture receipt before a provider is called
+tested.
+
+The causal mutants are part of the suite. `m1` changes LIFO release to FIFO
+and must refute R1. `m2` releases owner resources before child cleanup and must
+refute R2. `m3` drops an unobserved child failure at **normal close** and must
+refute R3. The approved E2 cancellation normalization of an ordinary typed
+failure from abandoned, unobserved child or timed work is a positive control,
+not a failing mutant. Separate negative controls must retain the owner's body
+outcome, defects and cleanup-origin failures; dropping any of those is also a
+refusal condition. A finite suite never promotes a passing row to proof.
+
+## RS2 public managed-wait boundary
+
+RS2 is a distinct implementation/evidence unit. It does not redefine RS1's
+law IDs or claim a second provider. Its finite boundary is:
+
+1. Make the one-shot managed wait/signal operation P9 public to the reviewed
+   host capability boundary, retaining scheduler registration and quiescence
+   semantics.
+2. Make the latch and layer implementations depend only on that public core
+   surface. They may not reach into private scheduler or fiber helpers.
+3. Add a source check over runtime modules that rejects references to
+   unexported core identifiers, including the recovered private registration,
+   suspension and turn helpers. Pair it with public virtual-time, cancellation,
+   race and cleanup controls so a name-only migration cannot pass.
+
+RS2 is complete only when the public caller and the static dependency check
+both pass their target-appropriate gates. Until then P9 remains the private
+Go-core boundary described above, and no public runtime substitution is
+claimed.
+
+## Shared law/contract obligations and assurance categories
+
+One named obligation mechanism is shared by domain/opaque ingress, service
+implementations and runtime providers. A domain or opaque ingress records its
+owner-controlled construction/validation obligation; a service implementation
+records its operation rows and named laws; and a runtime provider records its
+P1–P12 fulfilment and R1–R15 obligations. The mechanism records contract and
+law identity, source revision, target, provider, fixture, toolchain, outcome
+receipt and a visible justifier when execution is unavailable. This is a
+receipt schema and ownership rule, not an admission of `law` or `contract`
+syntax; that construct remains a separate owner decision.
+
+The five categories have the same meaning at each boundary:
+
+| Category | Domain/opaque ingress | Service | Runtime |
+| --- | --- | --- | --- |
+| **Nominally checked** | Owner ingress and nested representation facts type-check. | Implementation operations, rows and law identities type-check. | Fulfilment, host symbols, target clauses and law identities type-check. |
+| **Trusted decision** | The owner-controlled predicate or opaque host ingress is accepted as a named boundary. | An explicitly trusted host adapter supplies the declared implementation. | The shipped Go host implementation or pinned Effect adapter is accepted behind the host boundary. |
+| **Tested law** | A finite ingress/ownership fixture passes for a revision and target. | A finite service-law fixture passes for implementation, target, fixture and revision. | A finite runtime-law fixture passes for provider, target, fixture and revision; it never proves all interleavings. |
+| **Refuted** | A counterexample value or forged/nested ingress is rejected. | A counterexample service trace refuses that implementation. | A counterexample trace or causal mutant refuses that provider/law. |
+| **Unresolved / unavailable** | Required fixture, target or nested proof is missing, with a visible justifier. | The law was not run, is stale, or exceeds the finite budget, with the reason retained. | The law lacks a provider/target fixture or depends on an unimplemented seam; inspection and receipts retain the reason. |
+
+Refuted obligations refuse the affected build or provider. Unresolved or
+unavailable obligations remain visible in inspection and receipts and may be
+allowed only with justifier lint. Every receipt is revision/target/fixture
+bound; finite tests are evidence, never proof.
 
 The recovered spike ran three deliberately broken host variants against the
 then-current tests. FIFO release (`m1`) broke R1 while the cross-target suite
 passed, proving that cross-target coverage could hide a lifecycle defect.
-Release-before-children (`m2`) broke R2, and dropping unobserved failures
-(`m3`) broke R3; selected Go/lifecycle tests caught those variants. These are
-historical causal controls, not a current full law receipt. The durable suite
-must retain all three, add R1/R4/R7/R11 cross-target cases, and compare traces
-against a runtime-neutral reference model rather than host timing.
+Release-before-children (`m2`) broke R2. The corrected `m3` is specifically
+dropping an unobserved child failure at normal close, which breaks R3; it is
+not the approved cancellation normalization for abandoned typed work. These
+are historical causal controls, not a current full law receipt. The durable
+suite must retain all three, add R1/R4/R7/R11 cross-target cases, and compare
+traces against a runtime-neutral reference model rather than host timing.
 
 Current evidence therefore remains mixed: Go runtime tests and the JS
 Effect-compatible adapter cover subsets of R1–R3, R5–R6, R8 and R12–R15;
@@ -186,21 +277,22 @@ visible instead of being silently treated as guarantees.
 
 ## Finite execution required before support
 
-The first RS1 unit must run two unrelated `.ef` callers, such as a resource /
-child lifecycle program and a timed server or synchronization program, on Go
-and the pinned JS Effect target. The callers must use unchanged ordinary
-contracts and compare allowed partial-order traces, complete causes, target
-diagnostics and cleanup publication. A second real Go provider, if one is
-later built, must run the same two callers without compiler edits or hidden
-configuration. Its receipt binds provider revision, target, toolchain, fixture
-revision, law IDs, seed and raw outcomes.
+RS1 must run the two unrelated `.ef` callers and the partial-order, cause,
+diagnostic and cleanup checks described above on Go and the pinned JS Effect
+target. A second real Go provider, if one is later built, must run the same
+callers without compiler edits or hidden configuration. Its receipt binds
+provider revision, target, toolchain, fixture revision, law IDs, seed and raw
+outcomes. RS2 must independently run its public P9 managed-wait caller and
+private-core reference check.
 
 Causal negatives must include FIFO release (`m1`), release-before-children
-(`m2`), dropped abandoned typed failures (`m3`), interrupted join observation,
-timer defects, typed cleanup failures, owner body failure plus cleanup defect,
-missing Scheduler/Clock rows, implicit `Effect.run`, hidden runtime selection,
-row mismatch and an unavailable Go host import. Refuted laws refuse a selected
-provider. Unresolved laws are allowed only with an explicit inspection/receipt
-entry and justifier lint. Until these executions and independent review exist,
-this record remains a durable design comparison, not a support or release
-claim.
+(`m2`), dropping an unobserved child failure at **normal close** (`m3`),
+interrupted join observation, timer defects and typed cleanup failures. The
+owner-body outcome, defect and cleanup-origin controls remain negative controls;
+the approved E2 cancellation normalization of an ordinary abandoned typed child
+or timed-work failure is a positive control. Also retain missing Scheduler/Clock
+rows, implicit `Effect.run`, hidden runtime selection, row mismatch and an
+unavailable Go host import. Refuted laws refuse a selected provider. Unresolved
+or unavailable inputs require an explicit inspection/receipt entry and justifier
+lint. Until these executions and independent review exist, this record remains
+a durable design comparison, not a support or release claim.
