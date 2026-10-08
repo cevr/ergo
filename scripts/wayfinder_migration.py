@@ -29,9 +29,9 @@ METADATA_SUFFIX = " -->"
 LOCAL_ISSUE_MARKER = "local-wayfinder://"
 
 # These are the four identities already published by the root agent.  They are
-# intentionally the only hosted numbers known to the preparer.  When a root
-# publication pass returns more identities, update the checked-in mapping in
-# docs/wayfinder/hosted-identities.json and rerun this read-only preparer.
+# intentionally the only hosted numbers known to the preparer.  Local snapshots
+# may be added for a known hosted identity, but no new hosted number or URL is
+# inferred here; rerun this read-only preparer after a reviewed mapping update.
 KNOWN_HOSTED: dict[str, dict[str, Any]] = {
     "map": {
         "localId": "map",
@@ -54,24 +54,24 @@ KNOWN_HOSTED: dict[str, dict[str, Any]] = {
         "identityKind": "local-snapshot",
     },
     "machine-provider-contract": {
-        "localId": None,
+        "localId": "machine-provider-contract",
         "hostedIssueNumber": 3,
         "hostedIssueId": 5765049263,
         "hostedUrl": f"{HOSTED_ROOT}/issues/3",
         "hostedTitle": "Runtime-independent machine plans and userland provider contract",
         "hostedState": "open",
         "hostedBodySha256": "1296408463e472e2077a6d7d4db802b000c63833b7b9c3a9ae0cd226888281db",
-        "identityKind": "hosted-only",
+        "identityKind": "local-snapshot",
     },
     "machine-provider-conformance": {
-        "localId": None,
+        "localId": "machine-provider-conformance",
         "hostedIssueNumber": 4,
         "hostedIssueId": 5765142474,
         "hostedUrl": f"{HOSTED_ROOT}/issues/4",
         "hostedTitle": "Machine execution across independent userland runtime providers",
         "hostedState": "open",
         "hostedBodySha256": "71996a63df66fcdb348222bb9d2552651cc4836cfc71b8a3b4d7f4187350a412",
-        "identityKind": "hosted-only",
+        "identityKind": "local-snapshot",
     },
 }
 
@@ -236,9 +236,50 @@ def load_mapping(path: Path, rows: list[dict[str, Any]]) -> dict[str, Any]:
     local_ids = {row["metadata"]["id"] for row in rows}
     mapped_local_ids = {identity.get("localId") for identity in identities if identity.get("localId") is not None}
     if mapped_local_ids != local_ids:
+        # A previously generated mapping may contain a verified hosted-only
+        # identity that now has a checked-in local snapshot. Promote only when
+        # the hosted issue number and every immutable hosted field match the
+        # known identity; never infer a new number or URL from local ordering.
+        known_by_number = {
+            known["hostedIssueNumber"]: (local_id, known)
+            for local_id, known in KNOWN_HOSTED.items()
+            if known["identityKind"] == "local-snapshot" and local_id in local_ids
+        }
+        promoted: list[dict[str, Any]] = []
+        for identity in identities:
+            if identity.get("localId") is None and identity.get("hostedStatus") == "verified":
+                candidate = known_by_number.get(identity.get("hostedIssueNumber"))
+                if candidate is not None:
+                    local_id, known = candidate
+                    immutable_fields = (
+                        "hostedIssueNumber",
+                        "hostedIssueId",
+                        "hostedUrl",
+                        "hostedTitle",
+                        "hostedState",
+                        "hostedBodySha256",
+                    )
+                    if all(identity.get(field) == known.get(field) for field in immutable_fields):
+                        promoted_identity = dict(identity)
+                        promoted_identity["localId"] = local_id
+                        promoted_identity["localTitle"] = next(
+                            row["metadata"]["title"] for row in rows if row["metadata"]["id"] == local_id
+                        )
+                        promoted_identity["identityKind"] = "local-snapshot"
+                        promoted.append(promoted_identity)
+                        continue
+            promoted.append(identity)
+        identities = promoted
+        mapped_local_ids = {identity.get("localId") for identity in identities if identity.get("localId") is not None}
+    if mapped_local_ids != local_ids:
         missing = sorted(local_ids - mapped_local_ids)
         extra = sorted(mapped_local_ids - local_ids)
         raise MigrationError(f"{path}: local identity set differs (missing={missing}, extra={extra})")
+    mapping["identities"] = identities
+    mapping["localIssueCount"] = len(rows)
+    mapping["verifiedHostedCount"] = sum(identity.get("hostedStatus") == "verified" for identity in identities)
+    mapping["pendingHostedCount"] = sum(identity.get("hostedStatus") == "pending" for identity in identities)
+    identities.sort(key=lambda item: (item.get("localId") is None, item.get("localId") or item.get("hostedUrl")))
     seen_hosted: set[int] = set()
     seen_local: set[str] = set()
     for identity in identities:
@@ -588,7 +629,7 @@ def edge_payload(
         "childHostedUrl": child.get("hostedUrl"),
         "parentHostedUrl": parent.get("hostedUrl"),
         "publishable": publishable,
-        "status": "already-hosted" if publishable else "pending-hosted-identities",
+        "status": "ready-to-publish" if publishable else "pending-hosted-identities",
         "pendingLocalIds": sorted(
             local_id
             for local_id, identity in ((child_local_id, child), (parent_local_id, parent))

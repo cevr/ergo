@@ -1152,6 +1152,69 @@
     },
     {
       "blockedByLocalIds": [
+        "machine-provider-contract",
+        "machine-runtime"
+      ],
+      "body": "## Question\n\nCan two independently authored userland runtime providers execute the same checked machine declarations and preserve their declared observable contracts without compiler changes or builtin runtime selection?\n\n## Acceptance\n\n- Execute two unrelated machine programs against Effra's first provider and an alternative userland provider on the same target. Provider selection is ordinary typed code; declarations and compiler configuration are unchanged.\n- Exercise pure and effectful steps, state/event/output identity, declared failures and service requirements, successful evaluation cleanup followed by entry cleanup before commit, Go reentry versus Stay retaining entry, and exact composite causes.\n- Exercise bounded item/byte admission, reserved completion and stop controls, serialized evaluation, stale entry completion fencing, call-waiter cancellation without retracting admitted work, stop discard and awaited cleanup, and concurrent/cancelled stop waiters.\n- Inspect canonical plans and snapshots through the shared CLI/MCP model without executing behavior. Refuse incompatible providers and missing requirements through normal language diagnostics.\n- Retain actual target/host versions, strict TypeScript ABI consumers where applicable, causal negative controls, full gates and independent frozen review. Define which runtime laws the providers prove; do not infer external transactional rollback, durability or exactly-once delivery.\n\n## Dependencies\n\nRequires the ordinary provider contract, checked machine plans and the first owned machine runtime. Each is separately completed before this execution proof; source sketches and copied test fixtures do not satisfy it.\n",
+      "desiredState": "open",
+      "historicalAssignee": null,
+      "hostedAssignees": [],
+      "hostedIdentity": {
+        "issueId": 5765142474,
+        "number": 4,
+        "status": "verified",
+        "url": "https://github.com/cevr/effra/issues/4"
+      },
+      "labels": [
+        "wayfinder:task",
+        "implementation:task"
+      ],
+      "localId": "machine-provider-conformance",
+      "operation": "preserve-existing",
+      "originalLabels": [
+        "wayfinder:task",
+        "implementation:task"
+      ],
+      "parentLocalId": "state-machines",
+      "publishable": false,
+      "sourcePath": "docs/wayfinder/issues/machine-provider-conformance.md",
+      "sourceSha256": "c3ca7f7a1c473ea25e2dc9e22e02de456c39099bad05be152c3d1259fcbafcf8",
+      "title": "Machine execution across independent userland runtime providers",
+      "unresolvedReferences": []
+    },
+    {
+      "blockedByLocalIds": [
+        "machine-plan"
+      ],
+      "body": "## Question\n\nWhat ordinary, typed userland provider contract makes a checked machine plan executable by another runtime without compiler/parser changes, while retaining its state/event/output identity, failure/service rows, entry lifetimes and inspection model?\n\n## Required acceptance\n\n- The language construct binds ordinary initial, step, entry and completion functions into a canonical checked plan. Machine-specific checking preserves transitions, nominal identity and public contracts; inspection never executes behavior.\n- Provider selection and execution use ordinary library/function/service ownership, following the existing non-parser ownership of `.catch` and `.provide`. No hardcoded default-runtime dispatch, unchecked JavaScript passthrough, erased requirements or machine-only actor definition.\n- Specify and implement the plan/provider boundary using finite supported language contracts. The plan exposes the facts and typed callable values a provider needs; no provider must introspect compiler ASTs or reach private builtin execution hooks.\n- Keep compiler-proved declaration facts distinct from provider runtime obligations. Effra's first Go/Effect-JS runtime must satisfy owned actor, bounded admission, serial evaluation, entry-epoch fencing, cleanup-before-commit and exact cause contracts.\n- Define the typed boundary and adoption acceptance for two unrelated machines and two userland providers on the same target. Actual machine execution is verified by the separate provider-conformance unit after checked-plan lowering and the first runtime; this contract unit does not duplicate those dependent implementations.\n- Retain negative controls for missing requirements, incompatible state/event/output identity, unsupported bindings and contract-erasing providers. Full gate and independent review bind the actual public usage to immutable source and execution evidence.\n\n## Scope\n\nThis establishes the provider boundary, not advanced statecharts, durable execution or external transactional rollback. Checked-plan lowering, the first owned runtime and cross-provider lifecycle conformance are separate dependent implementation tickets; acceptance of this contract does not claim those implementations. The owner's 2026-10-08 instruction is the requirement; the exact provider API remains work to implement and validate.\n",
+      "desiredState": "open",
+      "historicalAssignee": null,
+      "hostedAssignees": [],
+      "hostedIdentity": {
+        "issueId": 5765049263,
+        "number": 3,
+        "status": "verified",
+        "url": "https://github.com/cevr/effra/issues/3"
+      },
+      "labels": [
+        "wayfinder:task",
+        "implementation:task"
+      ],
+      "localId": "machine-provider-contract",
+      "operation": "preserve-existing",
+      "originalLabels": [
+        "wayfinder:task",
+        "implementation:task"
+      ],
+      "parentLocalId": "state-machines",
+      "publishable": false,
+      "sourcePath": "docs/wayfinder/issues/machine-provider-contract.md",
+      "sourceSha256": "4a77c7f55171b82e195f6843d34b02edc7fbb263fead0ec23bc9104158bc5338",
+      "title": "Runtime-independent machine plans and userland provider contract",
+      "unresolvedReferences": []
+    },
+    {
+      "blockedByLocalIds": [
         "machine-plan",
         "actor-runtime",
         "foundation-testing",

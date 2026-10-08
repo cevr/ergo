@@ -841,6 +841,46 @@
       "status": "pending-hosted-identities"
     },
     {
+      "childHostedIssueNumber": 4,
+      "childHostedUrl": "https://github.com/cevr/effra/issues/4",
+      "childLocalId": "machine-provider-conformance",
+      "kind": "blocked-by",
+      "parentHostedIssueNumber": 3,
+      "parentHostedUrl": "https://github.com/cevr/effra/issues/3",
+      "parentLocalId": "machine-provider-contract",
+      "pendingLocalIds": [],
+      "publishable": true,
+      "status": "ready-to-publish"
+    },
+    {
+      "childHostedIssueNumber": 4,
+      "childHostedUrl": "https://github.com/cevr/effra/issues/4",
+      "childLocalId": "machine-provider-conformance",
+      "kind": "blocked-by",
+      "parentHostedIssueNumber": null,
+      "parentHostedUrl": null,
+      "parentLocalId": "machine-runtime",
+      "pendingLocalIds": [
+        "machine-runtime"
+      ],
+      "publishable": false,
+      "status": "pending-hosted-identities"
+    },
+    {
+      "childHostedIssueNumber": 3,
+      "childHostedUrl": "https://github.com/cevr/effra/issues/3",
+      "childLocalId": "machine-provider-contract",
+      "kind": "blocked-by",
+      "parentHostedIssueNumber": null,
+      "parentHostedUrl": null,
+      "parentLocalId": "machine-plan",
+      "pendingLocalIds": [
+        "machine-plan"
+      ],
+      "publishable": false,
+      "status": "pending-hosted-identities"
+    },
+    {
       "childHostedIssueNumber": null,
       "childHostedUrl": null,
       "childLocalId": "machine-runtime",
@@ -1967,6 +2007,30 @@
       "status": "pending-hosted-identities"
     },
     {
+      "childHostedIssueNumber": 4,
+      "childHostedUrl": "https://github.com/cevr/effra/issues/4",
+      "childLocalId": "machine-provider-conformance",
+      "kind": "parent",
+      "parentHostedIssueNumber": 2,
+      "parentHostedUrl": "https://github.com/cevr/effra/issues/2",
+      "parentLocalId": "state-machines",
+      "pendingLocalIds": [],
+      "publishable": true,
+      "status": "ready-to-publish"
+    },
+    {
+      "childHostedIssueNumber": 3,
+      "childHostedUrl": "https://github.com/cevr/effra/issues/3",
+      "childLocalId": "machine-provider-contract",
+      "kind": "parent",
+      "parentHostedIssueNumber": 2,
+      "parentHostedUrl": "https://github.com/cevr/effra/issues/2",
+      "parentLocalId": "state-machines",
+      "pendingLocalIds": [],
+      "publishable": true,
+      "status": "ready-to-publish"
+    },
+    {
       "childHostedIssueNumber": null,
       "childHostedUrl": null,
       "childLocalId": "machine-runtime",
@@ -2179,7 +2243,7 @@
       "parentLocalId": "map",
       "pendingLocalIds": [],
       "publishable": true,
-      "status": "already-hosted"
+      "status": "ready-to-publish"
     },
     {
       "childHostedIssueNumber": null,

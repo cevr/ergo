@@ -1,9 +1,9 @@
 {
   "counts": {
     "closedIssues": 16,
-    "graphEdges": 155,
-    "localIssues": 62,
-    "pendingEdges": 154,
+    "graphEdges": 160,
+    "localIssues": 64,
+    "pendingEdges": 156,
     "publishableIssues": 60,
     "resolutionComments": 23,
     "unresolvedReferences": 42
@@ -12,15 +12,15 @@
   "payloads": {
     "edges": {
       "path": "docs/wayfinder/migration/edges.json",
-      "sha256": "53a5b9cdeacf68f5c149ba8e5c1d1b9c012e37f7350fea54fa60d71d62b279f3"
+      "sha256": "72a1b05aa1d921efe8ea45f259e383b5e2d56c8e35ca318d6231b4a070ee2745"
     },
     "issues": {
       "path": "docs/wayfinder/migration/issues.json",
-      "sha256": "6bce263b357001b5e0f9ec4b91ea04ec5f587c272901829c54b6c5bed214d664"
+      "sha256": "252779d4da700f31ad05ba4caa8f79c312bd691cbbb3db158b81061847c46729"
     },
     "resolutionComments": {
       "path": "docs/wayfinder/migration/resolution-comments.json",
-      "sha256": "3d46fe9c979a218cead40544b5f2d4ee3a1a49d4d7bfa7e8482669d649acefd6"
+      "sha256": "0455ce7e42f371d27f201558373cbe22218fa724951d8b0376a37cf61c8cc24e"
     },
     "unresolvedReferences": {
       "path": "docs/wayfinder/migration/unresolved-references.json",

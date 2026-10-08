@@ -187,6 +187,10 @@ Start with runtime-guarded resource handles. Scopes alone do not statically prev
 
 Goroutines introduce parallel access to captured values. Adopt immutable shared data and synchronized Ref/Queue/Semaphore abstractions; reject direct capture of mutable local places across forks. That rule needs alias analysis or a transferability rule to be sound for reference-containing values. Foreign pointers and mutable Go objects need trusted thread-safety contracts or an unsafe boundary. Do not advertise race freedom before these rules are implemented.
 
+## Provider-independent machine plans
+
+A checked machine declaration should lower to a finite, provider-independent plan containing its nominal state/event/output identities, callable rows, transition facts and entry lifetime rules. The compiler checks and lowers that plan; an ordinary typed library, function or service provider owns execution, admission, scopes, cleanup and runtime observation. Provider selection stays outside parser/compiler dispatch, as with other ordinary service ownership. See [Runtime-independent machine plans and providers](specs/machine-provider-contract.md) and [checked state machines](specs/state-machines.md) for the finite boundary and evidence gates. This design does not claim an implemented provider or cross-provider execution.
+
 ## Failure is more than a Result
 
 The runtime result should distinguish `Success(A)` from failure causes containing typed failures E, defects, or interruption. Ordinary recovery handles E. An explicit supervision/sandbox operation may inspect the full cause. Preserve multiple concurrent failures and cleanup failures instead of silently keeping only the first.

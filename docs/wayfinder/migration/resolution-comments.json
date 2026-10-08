@@ -397,6 +397,20 @@
     {
       "comments": [],
       "desiredState": "open",
+      "localId": "machine-provider-conformance",
+      "sourceSha256": "c3ca7f7a1c473ea25e2dc9e22e02de456c39099bad05be152c3d1259fcbafcf8",
+      "title": "Machine execution across independent userland runtime providers"
+    },
+    {
+      "comments": [],
+      "desiredState": "open",
+      "localId": "machine-provider-contract",
+      "sourceSha256": "4a77c7f55171b82e195f6843d34b02edc7fbb263fead0ec23bc9104158bc5338",
+      "title": "Runtime-independent machine plans and userland provider contract"
+    },
+    {
+      "comments": [],
+      "desiredState": "open",
       "localId": "machine-runtime",
       "sourceSha256": "7c4c9ae6210e9b1a3c75610daae1fe911e035a965358f71fdeabd2c4b6142726",
       "title": "Machine behavior on the shared owned actor runtime"

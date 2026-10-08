@@ -457,6 +457,30 @@
       "localTitle": "Canonical machine plans and transition checks"
     },
     {
+      "hostedBodySha256": "71996a63df66fcdb348222bb9d2552651cc4836cfc71b8a3b4d7f4187350a412",
+      "hostedIssueId": 5765142474,
+      "hostedIssueNumber": 4,
+      "hostedState": "open",
+      "hostedStatus": "verified",
+      "hostedTitle": "Machine execution across independent userland runtime providers",
+      "hostedUrl": "https://github.com/cevr/effra/issues/4",
+      "identityKind": "local-snapshot",
+      "localId": "machine-provider-conformance",
+      "localTitle": "Machine execution across independent userland runtime providers"
+    },
+    {
+      "hostedBodySha256": "1296408463e472e2077a6d7d4db802b000c63833b7b9c3a9ae0cd226888281db",
+      "hostedIssueId": 5765049263,
+      "hostedIssueNumber": 3,
+      "hostedState": "open",
+      "hostedStatus": "verified",
+      "hostedTitle": "Runtime-independent machine plans and userland provider contract",
+      "hostedUrl": "https://github.com/cevr/effra/issues/3",
+      "identityKind": "local-snapshot",
+      "localId": "machine-provider-contract",
+      "localTitle": "Runtime-independent machine plans and userland provider contract"
+    },
+    {
       "hostedBodySha256": null,
       "hostedIssueId": null,
       "hostedIssueNumber": null,
@@ -743,33 +767,9 @@
       "identityKind": "local-snapshot",
       "localId": "upstream-conformance",
       "localTitle": "Pinned upstream tests and executable conformance mapping"
-    },
-    {
-      "hostedBodySha256": "1296408463e472e2077a6d7d4db802b000c63833b7b9c3a9ae0cd226888281db",
-      "hostedIssueId": 5765049263,
-      "hostedIssueNumber": 3,
-      "hostedState": "open",
-      "hostedStatus": "verified",
-      "hostedTitle": "Runtime-independent machine plans and userland provider contract",
-      "hostedUrl": "https://github.com/cevr/effra/issues/3",
-      "identityKind": "hosted-only",
-      "localId": null,
-      "localTitle": null
-    },
-    {
-      "hostedBodySha256": "71996a63df66fcdb348222bb9d2552651cc4836cfc71b8a3b4d7f4187350a412",
-      "hostedIssueId": 5765142474,
-      "hostedIssueNumber": 4,
-      "hostedState": "open",
-      "hostedStatus": "verified",
-      "hostedTitle": "Machine execution across independent userland runtime providers",
-      "hostedUrl": "https://github.com/cevr/effra/issues/4",
-      "identityKind": "hosted-only",
-      "localId": null,
-      "localTitle": null
     }
   ],
-  "localIssueCount": 62,
+  "localIssueCount": 64,
   "mapLocalId": "map",
   "migrationStatus": "pending-first-hosted-publication",
   "pendingHostedCount": 60,
