@@ -123,3 +123,62 @@ func TestTimeoutWinnerAbandonsTheTimedWork(t *testing.T) {
 		t.Fatalf("want Timeout alone, got %v", out.Cause())
 	}
 }
+
+// The request snapshot (Scope.Close reads the owner's context before it asks
+// the children to stop) is isolated from the body predicate: the body here ends
+// by an ordinary typed failure, and Invoke does not turn that into an
+// interruption.
+
+func TestRequestedCancellationAbortsAFailingBodyOwner(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	out := RunContext(ctx, func(fc *FiberContext) Exit[string] {
+		child := Invoke(fc, Fork(failingChild("Boom")))
+		<-child.Value.done
+		cancel()
+		return Fail[string]("Body", nil)
+	})
+	onlyReason(t, out, "failure")
+	if out.Failure == nil || out.Failure.Tag != "Body" {
+		t.Fatalf("want the body failure alone, got %v", out.Cause())
+	}
+}
+
+func TestScopeCloseSnapshotsTheRequestBeforeCancellingChildren(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	scope := newScope(ctx, nil)
+	fc := &FiberContext{ctx: ctx, admission: ctx, scope: scope}
+	child := Invoke(fc, Fork(failingChild("Boom")))
+	<-child.Value.done
+	cancel()
+	for _, reason := range scope.Close() {
+		if reason.Kind == "failure" {
+			t.Fatalf("a cancelled owner kept the unobserved child failure: %v", reason)
+		}
+	}
+}
+
+func TestAbortedCloseKeepsCleanupFailures(t *testing.T) {
+	release := errors.New("release failed")
+	out := Run(func(fc *FiberContext) Exit[string] {
+		acquired := Invoke(fc, AcquireRelease("resource", func(context.Context) (Unit, error) { return Unit{}, nil },
+			func(Unit, context.Context) error { return release }))
+		if acquired.IsFailure() {
+			return Propagate[string](acquired)
+		}
+		failed := Invoke(fc, Fork(failingChild("Boom")))
+		<-failed.Value.done
+		parked := Invoke(fc, Fork(parkedChild()))
+		parked.Value.Cancel()
+		return Invoke(fc, parked.Value.Join())
+	})
+	var cleanup bool
+	for _, r := range out.Cause() {
+		if r.Kind == "failure" {
+			t.Fatalf("typed child failure survived the aborted close: %v", out.Cause())
+		}
+		cleanup = cleanup || r.Kind == "defect"
+	}
+	if !cleanup {
+		t.Fatalf("the cleanup failure was discarded: %v", out.Cause())
+	}
+}

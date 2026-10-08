@@ -31,10 +31,12 @@ const __ef_useOwner = (owner, program) => Effect.provideService(
 const __ef_cancelRequested = Effect.withFiber(fiber => Effect.succeed(fiber._interruptedCause !== undefined));
 const __ef_withoutFailures = cause => Cause.fromReasons(cause.reasons.filter(reason => reason._tag !== "Fail"));
 
-const __ef_closeOwner = (owner, body) => Effect.uninterruptible(Effect.gen(function* () {
+// A layer node's owner closes after its construction ended, so the caller passes
+// the construction's classification as constructionAborted.
+const __ef_closeOwner = (owner, body, constructionAborted = false) => Effect.uninterruptible(Effect.gen(function* () {
   owner.open = false;
   const requested = yield* __ef_cancelRequested;
-  const aborted = requested || (Exit.isFailure(body) && body.cause.reasons.some(reason => reason._tag === "Interrupt"));
+  const aborted = requested || constructionAborted || (Exit.isFailure(body) && body.cause.reasons.some(reason => reason._tag === "Interrupt"));
   // Request every cancellation before awaiting any child. Effect owns scheduling.
   yield* Effect.sync(() => { for (const child of owner.children) child.fiber.interruptUnsafe(); });
   let cause = Exit.isFailure(body) ? __ef_causeOccurrences(body.cause) : Cause.empty;

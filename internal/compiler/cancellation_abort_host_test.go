@@ -76,3 +76,62 @@ console.log(JSON.stringify(results));
 		t.Fatalf("got  %swant %s", output, want)
 	}
 }
+
+// Defects and cleanup failures survive a cancellation-aborted close: only the
+// ordinary typed failures of unobserved children are discarded. A later
+// "drop everything" simplification must fail here.
+func TestJSCancellationAbortedOwnerKeepsDefectsAndCleanupFailures(t *testing.T) {
+	output := runJS(t, layerApplicationSource, `
+const reasons = exit => Exit.isFailure(exit) ? exit.cause.reasons.map(r => r._tag === 'Fail' ? 'Fail:' + r.error._tag : r._tag === 'Die' ? 'Die:' + r.defect.message : r._tag) : ['Success'];
+const settled = child => Fiber.await(child.fiber);
+const aborted = (child, withCleanup, cleanup) => Effect.runPromiseExit(__ef_scoped(Effect.gen(function* () {
+  if (withCleanup) yield* Effect.addFinalizer(() => cleanup);
+  const g = yield* __ef_fork(child);
+  const p = yield* __ef_fork(Effect.never);
+  yield* settled(g);
+  yield* __ef_cancel(p);
+  return yield* __ef_join(p); // ends by interruption: the owner is aborted
+})));
+const results = {};
+results.defect = reasons(await aborted(Effect.die(new Error('child defect')), false));
+results.cleanup = reasons(await aborted(Effect.fail({ _tag: 'Boom' }), true, Effect.die(new Error('release failed'))));
+results.cleanupTyped = reasons(await aborted(Effect.fail({ _tag: 'Boom' }), true, Effect.fail({ _tag: 'CleanupTyped' })));
+console.log(JSON.stringify(results));
+`)
+	want := `{"defect":["Interrupt","Die:child defect"],"cleanup":["Interrupt","Die:release failed"],"cleanupTyped":["Interrupt","Fail:CleanupTyped"]}` + "\n"
+	if output != want {
+		t.Fatalf("got  %swant %s", output, want)
+	}
+}
+
+// A layer node's constructor is an owner like any other: one which forks a
+// failing worker, never observes it and ends by interruption is
+// cancellation-aborted, so the ordered close of the node discards the typed
+// failure (the Go twin is TestLayerNodeOwnerDiscardsUnobservedChildFailure...).
+// A construction which ends by an ordinary failure keeps the worker's failure.
+func TestJSLayerNodeOwnerIsCancellationAborted(t *testing.T) {
+	output := runJS(t, layerApplicationSource, `
+const tags = exit => Exit.isFailure(exit) ? exit.cause.reasons.map(r => r._tag === 'Fail' ? 'Fail:' + r.error._tag : r._tag) : ['Success'];
+const settled = child => Fiber.await(child.fiber);
+const plan = construct => ({ id: 'node-owner', init: () => ({}), nodes: [{ id: 'node', dependencies: [], construct: () => construct }], expose: s => s });
+const build = construct => Effect.runPromiseExit(__ef_provideLayer(plan(construct), () => Effect.void));
+const results = {};
+results.interrupted = tags(await build(Effect.gen(function* () {
+  const g = yield* __ef_fork(Effect.fail({ _tag: 'Boom' }));
+  const p = yield* __ef_fork(Effect.never);
+  yield* settled(g);
+  yield* __ef_cancel(p);
+  return yield* __ef_join(p);
+})));
+results.failed = tags(await build(Effect.gen(function* () {
+  const g = yield* __ef_fork(Effect.fail({ _tag: 'Boom' }));
+  yield* settled(g);
+  return yield* Effect.fail({ _tag: 'Construct' });
+})));
+console.log(JSON.stringify(results));
+`)
+	want := `{"interrupted":["Interrupt"],"failed":["Fail:Construct","Fail:Boom"]}` + "\n"
+	if output != want {
+		t.Fatalf("got  %swant %s", output, want)
+	}
+}

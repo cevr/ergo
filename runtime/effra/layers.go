@@ -161,6 +161,10 @@ type layerNodeRun struct {
 	cancel         context.CancelFunc
 	cause          Cause
 	abortCancelled bool
+	// aborted is set when the node's construction ended by interruption or
+	// the build asked it to stop: its owner is then cancellation-aborted and
+	// discards the typed failures of children nobody observed (Scope.Close).
+	aborted bool
 }
 
 type layerBuild[S any] struct {
@@ -226,6 +230,7 @@ func (b *layerBuild[S]) publish(index int, exit Exit[Unit]) {
 	defer b.mu.Unlock()
 	run := &b.runs[index]
 	run.cause = exit.Cause()
+	run.aborted = run.abortCancelled || exit.hasInterrupt()
 	if run.abortCancelled {
 		retained := Cause{}
 		for _, reason := range run.cause {
@@ -343,7 +348,9 @@ func (b *layerBuild[S]) close() Cause {
 	for i := len(b.order) - 1; i >= 0; i-- {
 		run := &b.runs[b.order[i]]
 		if run.scope != nil {
-			cause = append(cause, run.scope.closeWithContext(b.parent, false)...)
+			// The node owner closes on the build's fiber: a cancellation request
+			// on it, like one met during construction, aborts the owner.
+			cause = append(cause, run.scope.closeWithContext(b.parent, run.aborted || b.parent.ctx.Err() != nil)...)
 		}
 	}
 	return cause

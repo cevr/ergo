@@ -9,7 +9,7 @@ const __ef_provideLayer = (plan, program) => Effect.uninterruptibleMask(restore 
   const changes = yield* Queue.make({ capacity: Math.max(1, plan.nodes.length) });
   const indices = new Map(plan.nodes.map((node, index) => [node.id, index]));
   const runs = plan.nodes.map(node => ({ state: "pending", remaining: node.dependencies.length,
-    owner: undefined, fiber: undefined, cause: Cause.empty, abortCancelled: false, dependents: [] }));
+    owner: undefined, fiber: undefined, cause: Cause.empty, abortCancelled: false, aborted: false, dependents: [] }));
   const order = [];
   const counts = runs.map(run => run.remaining);
   const ready = [];
@@ -50,6 +50,9 @@ const __ef_provideLayer = (plan, program) => Effect.uninterruptibleMask(restore 
       const exit = yield* Effect.exit(evaluate(__ef_useOwner(run.owner, Effect.suspend(() => plan.nodes[index].construct(state)))));
       yield* Effect.sync(() => {
         run.cause = Exit.isFailure(exit) ? exit.cause : Cause.empty;
+        // The node owner is cancellation-aborted when construction ended by
+        // interruption or the build asked it to stop (see __ef_closeOwner).
+        run.aborted = run.abortCancelled || run.cause.reasons.some(reason => reason._tag === "Interrupt");
         if (run.abortCancelled) run.cause = Cause.fromReasons(run.cause.reasons.filter(reason => reason._tag !== "Interrupt"));
         run.cause = __ef_layerOccurrences(run.cause);
         run.state = Exit.isFailure(exit) ? "failed" : "succeeded";
@@ -95,7 +98,7 @@ const __ef_provideLayer = (plan, program) => Effect.uninterruptibleMask(restore 
   cause = Exit.isFailure(body) ? body.cause : Cause.empty;
   for (const index of order.toReversed()) {
     if (!runs[index].owner) continue;
-    const cleanup = yield* __ef_closeOwner(runs[index].owner, Exit.succeed(undefined));
+    const cleanup = yield* __ef_closeOwner(runs[index].owner, Exit.succeed(undefined), runs[index].aborted);
     if (Exit.isFailure(cleanup)) cause = Cause.combine(cause, __ef_layerOccurrences(cleanup.cause));
   }
   return yield* cause.reasons.length === 0 ? body : Effect.failCause(cause);
