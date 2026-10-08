@@ -13,7 +13,8 @@ package compiler
 
 import "strconv"
 
-const ownershipMatrixCompositeHead = `error Boom { code: i64 }
+const ownershipMatrixCompositeHead = `enum Pick { A, B }
+error Boom { code: i64 }
 error Nope { code: i64 }
 effect fn job() -> string raises { Boom } {
     fail Boom { code: 7 }
@@ -72,6 +73,23 @@ func ownershipMatrixCompositePrograms() []ownershipMatrixProgram {
 		{"join_retained", "let f = fork slowChild()\n    run Scheduler.sleep(30)\n    run f.join().catch<Boom>(\"j\")", "run stage(flag)", "Boom", "safe", true},
 		// A timeout which fires raises Timeout together with the failed child.
 		{"timeout_fires", "run Scheduler.sleep(0)\n    run slow().timeout(60)", "run stage(flag).catch<Timeout>(\"t\")", "Timeout, Boom", "row-unsafe", true},
+		// Forks in exclusive arms are alternatives: at most one child exists
+		// on every path, so the cause is solitary. Their sequential twins
+		// (a fork or a failure after the branch, two forks in one arm) meet a
+		// second failure.
+		{"alt_if", "if flag {\n        let a = fork job()\n    } else {\n        let b = fork job()\n    }\n    run Scheduler.sleep(50)\n    \"done\"", scoped, "Boom", "safe", true},
+		{"alt_if_else_taken", "if flag {\n        let a = fork job()\n    } else {\n        let b = fork job()\n    }\n    run Scheduler.sleep(50)\n    \"done\"", scoped, "Boom", "safe", false},
+		{"alt_match", "let p = if flag { Pick.A {} } else { Pick.B {} }\n    match p {\n        Pick.A => { let a = fork job() \"x\" }\n        Pick.B => { let b = fork job() \"y\" }\n    }\n    run Scheduler.sleep(50)\n    \"done\"", scoped, "Boom", "safe", true},
+		{"alt_calls", "let r = if flag { run spawn() } else { run spawn() }\n    run Scheduler.sleep(50)\n    r", scoped, "Boom", "safe", true},
+		{"alt_both_fail", "if flag {\n        let a = fork job()\n    } else {\n        let b = fork job2()\n    }\n    run Scheduler.sleep(50)\n    \"done\"", scoped, "Nope, Boom", "safe", true},
+		{"alt_nested", "if flag {\n        if flag {\n            let a = fork job()\n        } else {\n            let b = fork job()\n        }\n    } else {\n        let c = fork job()\n    }\n    run Scheduler.sleep(50)\n    \"done\"", scoped, "Boom", "safe", true},
+		{"alt_if_then_fork", "if flag {\n        let a = fork job()\n    } else {\n        let b = fork job()\n    }\n    let c = fork job()\n    run Scheduler.sleep(50)\n    \"done\"", scoped, "Boom", "row-unsafe", true},
+		{"alt_if_then_fail", "if flag {\n        let a = fork job()\n    } else {\n        let b = fork job()\n    }\n    run Scheduler.sleep(50)\n    fail Nope { code: 1 }", scoped, "Nope, Boom", "row-unsafe", true},
+		{"alt_two_in_arm", "if flag {\n        let a = fork job()\n        let b = fork job()\n    } else {\n        let c = fork job()\n    }\n    run Scheduler.sleep(50)\n    \"done\"", scoped, "Boom", "row-unsafe", true},
+		{"alt_match_then_fork", "let p = if flag { Pick.A {} } else { Pick.B {} }\n    match p {\n        Pick.A => { let a = fork job() \"x\" }\n        Pick.B => { let b = fork job() \"y\" }\n    }\n    let c = fork job()\n    run Scheduler.sleep(50)\n    \"done\"", scoped, "Boom", "row-unsafe", true},
+		{"alt_calls_then_call", "let r = if flag { run spawn() } else { run spawn() }\n    let s = run spawn()\n    run Scheduler.sleep(50)\n    r", scoped, "Boom", "row-unsafe", true},
+		{"alt_nested_then_fork", "if flag {\n        if flag {\n            let a = fork job()\n        } else {\n            let b = fork job()\n        }\n    } else {\n        let c = fork job()\n    }\n    let d = fork job()\n    run Scheduler.sleep(50)\n    \"done\"", scoped, "Boom", "row-unsafe", true},
+		{"alt_arm_joined_then_fork", "if flag {\n        let a = fork job()\n        let j = run a.join().catch<Boom>(\"j\")\n    } else {\n        let b = fork job()\n    }\n    let c = fork job()\n    run Scheduler.sleep(50)\n    \"done\"", scoped, "Boom", "row-unsafe", false},
 	}
 	var out []ownershipMatrixProgram
 	for _, s := range shapes {

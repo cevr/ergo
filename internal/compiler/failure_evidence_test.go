@@ -1,6 +1,7 @@
 package compiler
 
 import (
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -154,5 +155,35 @@ func TestFailureEvidenceTransportsClosedOwnersAsTop(t *testing.T) {
 	got := transportableFacts(facts)
 	if len(got) != 2 || closedOwnerKind(got[0].ownerKind) || !got[0].potentialOwner || got[1] != facts[1] {
 		t.Fatalf("transport: %+v", got)
+	}
+}
+
+// TestNumberForksCountsTheWidestAlternative: the children of the arms of one
+// branch never exist together, so a branch is as wide as its widest arm and
+// the owner counts that, plus every child outside it.
+func TestNumberForksCountsTheWidestAlternative(t *testing.T) {
+	child := func(fork string, path ...string) forkAlternatives { return forkAlternatives{fork: fork, path: path} }
+	cases := []struct {
+		name     string
+		children []forkAlternatives
+		width    int
+		ids      map[string]int
+	}{
+		{"none", nil, 0, map[string]int{}},
+		{"sequential", []forkAlternatives{child("a"), child("b")}, 2, map[string]int{"a": 0, "b": 1}},
+		{"one per arm", []forkAlternatives{child("a", "1.0"), child("b", "1.1")}, 1, map[string]int{"a": 0, "b": 0}},
+		{"widest arm", []forkAlternatives{child("a", "1.0"), child("b", "1.0"), child("c", "1.1")}, 2, map[string]int{"a": 0, "b": 1, "c": 0}},
+		{"child after the branch", []forkAlternatives{child("a", "1.0"), child("b", "1.1"), child("c")}, 2, map[string]int{"c": 0, "a": 1, "b": 1}},
+		{"nested", []forkAlternatives{child("a", "1.0", "2.0"), child("b", "1.0", "2.1"), child("c", "1.1")}, 1, map[string]int{"a": 0, "b": 0, "c": 0}},
+		{"two branches", []forkAlternatives{child("a", "1.0"), child("b", "1.1"), child("c", "2.0"), child("d", "2.1")}, 2, map[string]int{"a": 0, "b": 0, "c": 1, "d": 1}},
+	}
+	for _, c := range cases {
+		ids := map[string]int{}
+		if width := numberForks(c.children, ids); width != c.width || !maps.Equal(ids, c.ids) {
+			t.Errorf("%s: width %d ids %v, want %d %v", c.name, width, ids, c.width, c.ids)
+		}
+		if width := numberForks(c.children, nil); width != c.width {
+			t.Errorf("%s: counting without ids gave %d, want %d", c.name, width, c.width)
+		}
 	}
 }

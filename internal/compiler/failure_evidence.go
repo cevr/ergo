@@ -36,12 +36,20 @@ import (
 // be raised together with the child's: the labels of every exit taken while
 // the child was unobserved, sorted and comma separated (composite causes,
 // design §5.3 rule 6). It is empty on every other key.
+//
+// alt is the path of the exclusive alternatives (if and match arms) of the
+// forking body which contain the child: "<branch>.<arm>" segments, outermost
+// first. Children of different arms of one branch never exist together, so
+// the owner counts the widest arm, not the sum (forkWidth). It is
+// intra-function evidence: a function edge renumbers the children so that
+// exclusive ones share a number, and the summary carries no alt.
 type failureKey struct {
 	layer   int
 	label   string
 	pending bool
 	fork    string
 	with    string
+	alt     string
 }
 
 // raisedKey is the key of the ordinary failure label raised by layer.
@@ -213,6 +221,9 @@ func compareFailureKeys(a, b failureKey) int {
 		return c
 	}
 	if c := strings.Compare(a.with, b.with); c != 0 {
+		return c
+	}
+	if c := strings.Compare(a.alt, b.alt); c != 0 {
 		return c
 	}
 	return strings.Compare(a.label, b.label)
@@ -562,7 +573,7 @@ func handleWith(f failureEvidence, label string, handler []string) failureEviden
 // isComposite reports whether the pending failures of layer reach their
 // owner as a composite cause.
 func isComposite(pending failureEvidence, layer int) bool {
-	var forks []string
+	var children []forkAlternatives
 	for key := range pending {
 		if !key.pending || key.layer != layer {
 			continue
@@ -570,11 +581,81 @@ func isComposite(pending failureEvidence, layer int) bool {
 		if key.with != "" || key.fork == "" {
 			return true
 		}
-		if !slices.Contains(forks, key.fork) {
-			forks = append(forks, key.fork)
+		if !slices.ContainsFunc(children, func(child forkAlternatives) bool { return child.fork == key.fork }) {
+			children = append(children, forkAlternatives{fork: key.fork, path: altSegments(key.alt)})
 		}
 	}
-	return len(forks) > 1
+	return numberForks(children, nil) > 1
+}
+
+// forkAlternatives is a child and the alternatives it sits in.
+type forkAlternatives struct {
+	fork string
+	path []string
+}
+
+func altSegments(alt string) []string {
+	if alt == "" {
+		return nil
+	}
+	return strings.Split(alt, "/")
+}
+
+// tagAlternative marks every child pending or live in evidence as created
+// in one arm of a branch: segment is "<branch>.<arm>".
+func tagAlternative(f failureEvidence, segment string) failureEvidence {
+	if !slices.ContainsFunc(slices.Collect(maps.Keys(f)), func(key failureKey) bool { return key.pending && key.fork != "" && key.fork != retainedFork }) {
+		return f
+	}
+	out := failureEvidence{}
+	for key, facts := range f {
+		if key.pending && key.fork != "" && key.fork != retainedFork {
+			key.alt = strings.TrimSuffix(segment+"/"+key.alt, "/")
+		}
+		out[key] = mergeFacts(out[key], facts)
+	}
+	return out
+}
+
+// numberForks counts the children that can exist together and, when ids is
+// not nil, numbers them so that exclusive children share a number. Children
+// outside any branch are all simultaneous; the arms of one branch are
+// alternatives, so a branch is as wide as its widest arm; branches and
+// plain children follow one another.
+func numberForks(children []forkAlternatives, ids map[string]int) int {
+	return numberForksFrom(children, ids, 0)
+}
+
+func numberForksFrom(children []forkAlternatives, ids map[string]int, start int) int {
+	var direct []string
+	branches := map[string]map[string][]forkAlternatives{}
+	for _, child := range children {
+		if len(child.path) == 0 {
+			direct = append(direct, child.fork)
+			continue
+		}
+		branch, arm, _ := strings.Cut(child.path[0], ".")
+		if branches[branch] == nil {
+			branches[branch] = map[string][]forkAlternatives{}
+		}
+		branches[branch][arm] = append(branches[branch][arm], forkAlternatives{fork: child.fork, path: child.path[1:]})
+	}
+	slices.Sort(direct)
+	next := start
+	for _, fork := range direct {
+		if ids != nil {
+			ids[fork] = next
+		}
+		next++
+	}
+	for _, branch := range slices.Sorted(maps.Keys(branches)) {
+		widest := 0
+		for _, arm := range slices.Sorted(maps.Keys(branches[branch])) {
+			widest = max(widest, numberForksFrom(branches[branch][arm], ids, next))
+		}
+		next += widest
+	}
+	return next - start
 }
 
 // dischargePending is an owner edge on layer: the closing owner raises the
@@ -660,23 +741,25 @@ func withoutRetained(f failureEvidence) failureEvidence {
 
 // forgetForks abstracts the fork instance keys at a function edge: no
 // caller can name a child forked by the callee, so its pending failures
-// can no longer be observed. The children stay distinct, numbered in key
-// order, so the owner which closes later still counts them.
+// can no longer be observed. The children stay distinct, numbered so that
+// children of exclusive alternatives share a number, and the owner which
+// closes later still counts them.
 func forgetForks(f failureEvidence) failureEvidence {
-	var forks []string
+	var children []forkAlternatives
 	for key := range f {
-		if key.fork != "" && key.fork != retainedFork && !slices.Contains(forks, key.fork) {
-			forks = append(forks, key.fork)
+		if key.fork != "" && key.fork != retainedFork && !slices.ContainsFunc(children, func(child forkAlternatives) bool { return child.fork == key.fork }) {
+			children = append(children, forkAlternatives{fork: key.fork, path: altSegments(key.alt)})
 		}
 	}
-	if len(forks) == 0 {
+	if len(children) == 0 {
 		return f
 	}
-	slices.Sort(forks)
+	ids := map[string]int{}
+	numberForks(children, ids)
 	out := failureEvidence{}
 	for key, facts := range f {
 		if key.fork != "" && key.fork != retainedFork {
-			key.fork = "#" + strconv.Itoa(slices.Index(forks, key.fork))
+			key.fork, key.alt = "#"+strconv.Itoa(ids[key.fork]), ""
 		}
 		out[key] = mergeFacts(out[key], facts)
 	}

@@ -6207,5 +6207,70 @@
 "name": "cc_timeout_fires",
 "go": "row-unsafe",
 "js": "row-unsafe"
+},
+{
+"name": "cc_alt_if",
+"go": "safe",
+"js": "safe"
+},
+{
+"name": "cc_alt_if_else_taken",
+"go": "safe",
+"js": "safe"
+},
+{
+"name": "cc_alt_match",
+"go": "safe",
+"js": "safe"
+},
+{
+"name": "cc_alt_calls",
+"go": "safe",
+"js": "safe"
+},
+{
+"name": "cc_alt_both_fail",
+"go": "safe",
+"js": "safe"
+},
+{
+"name": "cc_alt_nested",
+"go": "safe",
+"js": "safe"
+},
+{
+"name": "cc_alt_if_then_fork",
+"go": "row-unsafe",
+"js": "row-unsafe"
+},
+{
+"name": "cc_alt_if_then_fail",
+"go": "row-unsafe",
+"js": "row-unsafe"
+},
+{
+"name": "cc_alt_two_in_arm",
+"go": "row-unsafe",
+"js": "row-unsafe"
+},
+{
+"name": "cc_alt_match_then_fork",
+"go": "row-unsafe",
+"js": "row-unsafe"
+},
+{
+"name": "cc_alt_calls_then_call",
+"go": "row-unsafe",
+"js": "row-unsafe"
+},
+{
+"name": "cc_alt_nested_then_fork",
+"go": "row-unsafe",
+"js": "row-unsafe"
+},
+{
+"name": "cc_alt_arm_joined_then_fork",
+"go": "row-unsafe",
+"js": "row-unsafe"
 }
 ]

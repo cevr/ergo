@@ -4856,6 +4856,10 @@ func (c *checker) expr(e *Expr, env map[string]checkedExpression, inEffect bool)
 		conditionNode := condition.node()
 		c.expect(!condition.isEffect() && conditionNode != nil && conditionNode.Kind == "primitive" && conditionNode.Name == "bool", "EF106", "if condition must be bool", e.Left.Span, condition)
 		a, b := c.branchBlock(e.Then, env, inEffect), c.branchBlock(e.Else, env, inEffect)
+		// The arms are alternatives: the children one forks never exist
+		// together with the other's.
+		a.evaluation = c.alternativeEvaluation(a.evaluation, e.Span.Offset, 0)
+		b.evaluation = c.alternativeEvaluation(b.evaluation, e.Span.Offset, 1)
 		// A never branch contributes no value and an already-reported invalid
 		// branch takes the other branch's contract, as unification would.
 		if c.isKind(a, "never") || (c.poisoned(a) && !c.isKind(b, "never")) {
@@ -5166,7 +5170,7 @@ func (c *checker) match(e *Expr, env map[string]checkedExpression, inEffect bool
 				result = c.joinContractRows(c.joinOccurrence(result, branch, arm.Span), branch)
 			}
 		}
-		branchEvaluation = c.unionEvaluationFacts(branchEvaluation, branch.evaluation)
+		branchEvaluation = c.unionEvaluationFacts(branchEvaluation, c.alternativeEvaluation(branch.evaluation, e.Span.Offset, len(arms)))
 		arms = append(arms, c.observationOf(branch))
 	}
 	for _, variant := range variants {

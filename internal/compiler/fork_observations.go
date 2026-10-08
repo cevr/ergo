@@ -1,5 +1,7 @@
 package compiler
 
+import "strconv"
+
 // Observation of forked children is composed along evaluation order (design
 // §5.3 rule 2). An expression observes a fork instance when evaluating it
 // completes a join or interrupt of that child, and a child counts as observed
@@ -90,4 +92,12 @@ func (c *checker) childObservation(e *Expr) observation {
 		parts = append(parts, c.observationOf(child.checked))
 	})
 	return sequenceObservations(parts...)
+}
+
+// alternativeEvaluation tags the children an arm leaves live or pending as
+// belonging to arm of the branch at offset (failureKey.alt).
+func (c *checker) alternativeEvaluation(e ExpressionEvaluation, offset, arm int) ExpressionEvaluation {
+	segment := strconv.Itoa(offset) + "." + strconv.Itoa(arm)
+	e.live, e.pending = tagAlternative(e.live, segment), tagAlternative(e.pending, segment)
+	return e
 }
