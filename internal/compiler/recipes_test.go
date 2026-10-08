@@ -742,36 +742,46 @@ effect fn main() -> void {
 	}
 }
 
-// TestNamedHandlerPendingIsAKnownResidual pins a reviewed over-refusal (r1
-// C3). A named recover handler which forks a failing child is read through
-// the general callable-value guard and refused (EF107) even where the
-// enclosing function declares the child's failure and the program executes
-// safe (testdata/ownership_sweep/i2_handler_declared.ef). Design §5.5
-// propagates a handler's held obligations, not its pending children, so
-// admitting the case needs a specialized path which merges the handler's
-// pending evidence into the recovered recipe's; deleting the guard alone is
-// unsound (i1_handler). When that path lands this test must change: the
-// program is then admitted and i1_handler keeps its undeclared-Boom refusal.
-func TestNamedHandlerPendingIsAKnownResidual(t *testing.T) {
-	source, err := os.ReadFile(filepath.Join("testdata", "ownership_sweep", "i2_handler_declared.ef"))
-	if err != nil {
-		t.Fatal(err)
+// TestNamedHandlerPendingIsInstantiated pins design §5.5: a recovered recipe's
+// pending is L.pending joined with the instantiated pending of the named
+// handler. A handler which forks a failing child is admitted where the
+// enclosing function declares the child's failure
+// (testdata/ownership_sweep/i2_handler_declared.ef executes safe), refused by
+// the ordinary undeclared-failure rule where nothing declares it
+// (i1_handler), and refused as a composite cause where its child meets
+// another failure (hh1, hh2). Any other use of the function as a callable
+// value keeps the contract guard (h2_effcallable).
+func TestNamedHandlerPendingIsInstantiated(t *testing.T) {
+	compile := func(name string) *Result {
+		source, err := os.ReadFile(filepath.Join("testdata", "ownership_sweep", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return Compile(string(source))
 	}
-	r := Compile(string(source))
-	if r.Checked || len(r.Diagnostics) != 1 || r.Diagnostics[0].Code != "EF107" || !strings.Contains(r.Diagnostics[0].Message, "h may leave forked child failures unobserved (Boom)") {
-		t.Fatalf("want the callable guard's EF107 alone, got checked=%v %+v", r.Checked, r.Diagnostics)
+	if r := compile("i2_handler_declared.ef"); !r.Checked || len(r.Diagnostics) != 0 {
+		t.Fatalf("a declared handler child must be admitted, got checked=%v %+v", r.Checked, r.Diagnostics)
 	}
-	unsafe, err := os.ReadFile(filepath.Join("testdata", "ownership_sweep", "i1_handler.ef"))
-	if err != nil {
-		t.Fatal(err)
+	r := compile("i1_handler.ef")
+	if r.Checked || len(r.Diagnostics) != 1 || r.Diagnostics[0].Code != "EF107" || r.Diagnostics[0].Message != "undeclared failures: Boom" {
+		t.Fatalf("i1_handler must be refused by the undeclared failure alone, got checked=%v %+v", r.Checked, r.Diagnostics)
 	}
-	r = Compile(string(unsafe))
-	var guard, undeclared bool
+	for _, name := range []string{"hh1_handler_then_fail.ef", "hh2_handler_twice.ef"} {
+		r := compile(name)
+		var composite bool
+		for _, d := range r.Diagnostics {
+			composite = composite || (d.Code == "EF107" && strings.Contains(d.Message, "composite cause"))
+		}
+		if r.Checked || !composite {
+			t.Fatalf("%s must be refused as a composite cause, got checked=%v %+v", name, r.Checked, r.Diagnostics)
+		}
+	}
+	r = compile("h2_effcallable.ef")
+	var guard bool
 	for _, d := range r.Diagnostics {
-		guard = guard || strings.Contains(d.Message, "h may leave forked child failures unobserved")
-		undeclared = undeclared || d.Message == "undeclared failures: Boom"
+		guard = guard || strings.Contains(d.Message, "stage may leave forked child failures unobserved")
 	}
-	if !guard || !undeclared {
-		t.Fatalf("i1_handler must keep both refusals (the undeclared one is what makes it sound), got %+v", r.Diagnostics)
+	if r.Checked || !guard {
+		t.Fatalf("a pending function passed as an ordinary callable must keep the guard, got checked=%v %+v", r.Checked, r.Diagnostics)
 	}
 }

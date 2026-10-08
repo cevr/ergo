@@ -402,6 +402,10 @@ func (e checkedExpression) clone() checkedExpression {
 }
 
 type checker struct {
+	// handlerOperand is the operand of the recover being checked: a named
+	// function there is instantiated by handlerResult, so its pending
+	// children do not reach a callable contract.
+	handlerOperand          *Expr
 	program                 *Program
 	result                  *Result
 	functions               map[string]*Function
@@ -4325,7 +4329,9 @@ func (c *checker) expr(e *Expr, env map[string]checkedExpression, inEffect bool)
 				c.diagnostic("EF125", "row-polymorphic functions require direct application; first-class polymorphic values are unsupported", e.Span)
 			}
 			t = c.checkedFunction(f, true, false)
-			c.requireObservedChildren(f, e.Span)
+			if e != c.handlerOperand {
+				c.requireObservedChildren(f, e.Span)
+			}
 			t.setOwnership(nil)
 			e.ResolvedFunction = f
 			e.Text = "function"

@@ -3,6 +3,5 @@
  "d6_armjoin.ef": "joined in one arm only; the executed path takes the join arm. Refused since b29ddf3 by design",
  "m1_recursion.ef": "rec(2) may raise Boom before the join; an exit before the join leaves the child pending, as at statement level",
  "m2_recursion_nojoin.ef": "child never observed; executes one recursion path",
- "rv-fork-unjoined-failure.ef": "unjoined failing child; Go executes it before the child fails (race), JS raises it. Witness: rv-fork-unjoined-failure-sleep",
- "i2_handler_declared.ef": "residual (design 5.5 does not propagate a handler's pending children): a named recover handler which forks a failing child is refused as a callable value (semantic.go callable guard) though consume declares Boom and the program executes safe. a7bc5ae admitted it. Pinned by TestNamedHandlerPendingIsAKnownResidual"
+ "rv-fork-unjoined-failure.ef": "unjoined failing child; Go executes it before the child fails (race), JS raises it. Witness: rv-fork-unjoined-failure-sleep"
 }

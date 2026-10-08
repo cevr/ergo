@@ -21,7 +21,12 @@ func (c *checker) recoverFailure(e *Expr, env map[string]checkedExpression, inEf
 	if c.abstractRow(t.failureRow()) {
 		c.diagnostic("EF125", "recovery of an abstract row requires an unsupported row difference constraint", e.Span)
 	}
+	// The handler operand is read through its summary, whose pending is
+	// joined below (design §5.5); it is not stored in a callable contract.
+	outer := c.handlerOperand
+	c.handlerOperand = e.Right
 	handler := c.expr(e.Right, env, false)
+	c.handlerOperand = outer
 	c.expect(t.isEffect(), "EF105", "recover requires an Effect value", e.Span, t)
 	payload := invalidTypeID
 	if _, exists := c.program.Errors[e.Name]; !exists {
