@@ -1372,7 +1372,7 @@ func (p *parser) expr(min int) *Expr {
 			e = &Expr{Kind: "construct", Left: e, Fields: p.fieldValues(), Span: e.Span}
 			continue
 		}
-		if p.genericApplicationAhead() && (e.Kind == "name" || e.Kind == "member") {
+		if (e.Kind == "name" || e.Kind == "member") && p.genericApplicationAhead() {
 			if e.constructorType != nil {
 				p.fail(p.peek(), "constructor application arguments may be supplied only once")
 			}
@@ -1496,17 +1496,28 @@ func (p *parser) genericApplicationAhead() bool {
 		return false
 	}
 	candidate := *p
-	candidate.types = maps.Clone(p.types)
-	candidate.genericAngles = maps.Clone(p.genericAngles)
+	// The probe only needs the type grammar's syntax state. Fresh maps keep
+	// unrelated declarations from becoming per-comparison work and prevent
+	// speculative aliases or formatter facts from sharing parser state.
+	candidate.types = map[string]*sourceType{}
+	candidate.genericAngles = map[int]bool{}
 	return func() (ok bool) {
 		defer func() {
-			if recover() != nil {
+			if value := recover(); value != nil {
+				if _, fault := value.(syntaxFault); !fault {
+					panic(value)
+				}
 				ok = false
 			}
 		}()
 		candidate.expectGenericOpen()
+		argumentCount := 0
 		for {
 			candidate.typ()
+			argumentCount++
+			if argumentCount > 8 {
+				return false
+			}
 			if candidate.acceptGenericClose() {
 				next := candidate.peek().text
 				return next == "(" || next == "{" || next == "."

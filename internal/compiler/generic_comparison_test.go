@@ -23,3 +23,28 @@ effect fn main() -> string {
 		})
 	}
 }
+
+func TestGenericLookaheadDoesNotMutateParserState(t *testing.T) {
+	tokens, _, diagnostics := lex("Call<T>()")
+	if len(diagnostics) != 0 {
+		t.Fatal(diagnostics)
+	}
+	types := map[string]*sourceType{"prior": {Application: "prior"}}
+	angles := map[int]bool{77: true}
+	p := &parser{tokens: tokens, at: 1, types: types, genericAngles: angles, absent: &absentScan{}}
+	if !p.genericApplicationAhead() {
+		t.Fatal("bounded generic probe rejected a call application")
+	}
+	if p.at != 1 || len(types) != 1 || types["prior"] == nil || len(angles) != 1 || !angles[77] {
+		t.Fatalf("generic probe mutated parser state: at=%d types=%v angles=%v", p.at, types, angles)
+	}
+}
+
+func TestGenericLookaheadRefusesMoreThanEightArguments(t *testing.T) {
+	const source = `fn bad() -> i64 {
+    Box<A, B, C, D, E, F, G, H, I>()
+}`
+	if result := Compile(source); result.Checked || len(result.Diagnostics) == 0 {
+		t.Fatalf("generic application over the argument bound was admitted: %+v", result.Diagnostics)
+	}
+}
