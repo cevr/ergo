@@ -359,11 +359,32 @@ func (r *Result) ProgramDeclarations() []Declaration {
 	return append([]Declaration{}, r.Declarations...)
 }
 func jsFunction(f *Function) string {
+	if loop := lowerTail(f); loop != nil {
+		return jsLoopFunction(f, loop)
+	}
 	params := []string{}
 	for _, p := range f.Params {
 		params = append(params, "__ef_local_"+p.Name)
 	}
 	return "(" + strings.Join(params, ", ") + ") => " + jsEffectBody(f)
+}
+
+// jsLoopFunction lowers a pure function with self tail calls to a loop. The
+// parameters are only the loop's carried state (__ef_arg_*); the body reads
+// per-iteration constants (__ef_local_*), so anything it captures sees the
+// values of its own iteration, as it would in a separate call.
+func jsLoopFunction(f *Function, loop *tailLoop) string {
+	var out strings.Builder
+	params := []string{}
+	for _, p := range f.Params {
+		params = append(params, "__ef_arg_"+p.Name)
+	}
+	out.WriteString("(" + strings.Join(params, ", ") + ") => {\nwhile (true) {\n")
+	for _, p := range f.Params {
+		out.WriteString("const __ef_local_" + p.Name + " = __ef_arg_" + p.Name + ";\n")
+	}
+	out.WriteString(jsBlockIn(f.Body, false, loop) + "}\n}")
+	return out.String()
 }
 func jsEffectBody(f *Function) string {
 	open, close := "{", "}"
@@ -425,6 +446,12 @@ func jsFunctionParams(program *Program, params []Param, declarations map[string]
 }
 
 func jsBlock(b *Block, effect bool) string {
+	return jsBlockIn(b, effect, nil)
+}
+
+// jsBlockIn lowers a block. With a tail plan the block is in tail position of
+// a loop function: its last statement returns or continues the loop.
+func jsBlockIn(b *Block, effect bool, loop *tailLoop) string {
 	var out strings.Builder
 	if len(b.Statements) == 0 {
 		return "return undefined;\n"
@@ -444,12 +471,51 @@ func jsBlock(b *Block, effect bool) string {
 			out.WriteString("return yield* Effect.fail({ _tag: " + quoted(s.Name) + ", ..." + payload + " });\n")
 		default:
 			if i == len(b.Statements)-1 {
+				if loop.isCall(s.Value) {
+					out.WriteString(jsTailCall(s.Value, loop))
+					continue
+				}
+				if loop.onSpine(s.Value) {
+					out.WriteString(jsTailBranches(s.Value, loop))
+					continue
+				}
 				out.WriteString("return ")
 			}
 			out.WriteString(jsExpr(s.Value, effect) + ";\n")
 		}
 	}
 	return out.String()
+}
+
+// jsTailCall continues the loop with the call's arguments. Every argument is
+// evaluated, left to right, into a constant before any parameter is
+// reassigned, so an argument reads the values of the finished iteration. An
+// argument that passes its own parameter through needs neither.
+func jsTailCall(call *Expr, loop *tailLoop) string {
+	var out strings.Builder
+	out.WriteString("{\n")
+	for i, arg := range call.Args {
+		if !loop.unchanged(call, i) {
+			out.WriteString("const __ef_next_" + loop.function.Params[i].Name + " = " + jsExpr(arg, false) + ";\n")
+		}
+	}
+	for i, p := range loop.function.Params {
+		if !loop.unchanged(call, i) {
+			out.WriteString("__ef_arg_" + p.Name + " = __ef_next_" + p.Name + ";\n")
+		}
+	}
+	out.WriteString("continue;\n}\n")
+	return out.String()
+}
+
+// jsTailBranches lowers an `if` or `match` on the tail spine as statements in
+// the enclosing loop body. Each branch ends in a return or a continue.
+func jsTailBranches(e *Expr, loop *tailLoop) string {
+	branch := func(b *Block) string { return jsBlockIn(b, false, loop) }
+	if e.Kind == "if" {
+		return jsIfStatement(e, false, branch)
+	}
+	return "{\n" + jsMatchStatements(e, false, branch) + "}\n"
 }
 func jsExpr(e *Expr, effect bool) string {
 	switch e.Kind {
@@ -543,7 +609,7 @@ func jsExpr(e *Expr, effect bool) string {
 		}
 		return "(" + jsExpr(e.Left, effect) + " " + op + " " + jsExpr(e.Right, effect) + ")"
 	case "if":
-		body := "if (" + jsExpr(e.Left, effect) + ") {\n" + jsBlock(e.Then, effect) + "} else {\n" + jsBlock(e.Else, effect) + "}\n"
+		body := jsIfStatement(e, effect, func(b *Block) string { return jsBlock(b, effect) })
 		if effect {
 			return "(yield* Effect.gen(function* () {\n" + body + "}))"
 		}
@@ -587,6 +653,22 @@ func jsConstructCall(e *Expr, effect bool) string {
 // jsMatch lowers the checked match plan with the same first-match order as
 // Go: subjects are evaluated once, in order, and each body is emitted once.
 func jsMatch(e *Expr, effect bool) string {
+	body := jsMatchStatements(e, effect, func(b *Block) string { return jsBlock(b, effect) })
+	if effect {
+		return "(yield* Effect.gen(function* () {\n" + body + "}))"
+	}
+	return "(() => {\n" + body + "})()"
+}
+
+// jsIfStatement is the statement form of an `if`; branch lowers each block.
+func jsIfStatement(e *Expr, effect bool, branch func(*Block) string) string {
+	return "if (" + jsExpr(e.Left, effect) + ") {\n" + branch(e.Then) + "} else {\n" + branch(e.Else) + "}\n"
+}
+
+// jsMatchStatements is the statement form of a match; branch lowers each arm
+// body. Every arm either returns or, in a loop, continues, so control never
+// reaches the closing throw.
+func jsMatchStatements(e *Expr, effect bool, branch func(*Block) string) string {
 	plan := e.matchPlan
 	body := ""
 	subjects := make([]string, len(e.Args))
@@ -619,13 +701,10 @@ func jsMatch(e *Expr, effect bool) string {
 			}
 			body += "const __ef_local_" + binding.name + " = " + value + ";\n"
 		}
-		body += jsBlock(arm.body, effect) + "}\n"
+		body += branch(arm.body) + "}\n"
 	}
 	body += "throw new Error(\"unreachable non-exhaustive match\");\n"
-	if effect {
-		return "(yield* Effect.gen(function* () {\n" + body + "}))"
-	}
-	return "(() => {\n" + body + "})()"
+	return body
 }
 
 func jsVariantTag(pattern *MatchPattern) string {
