@@ -2715,17 +2715,15 @@ func (c *checker) providerSignature(p *Provider) {
 // requirements in scope. A method may repeat a captured requirement with
 // `uses { ... }` for local clarity, but it can never widen the constructor's
 // row. The service operation contract remains the service declaration's
-// contract, which has no captured construction row.
+// contract, which has no captured construction row. The body is checked
+// against canonical identities: the method's declared row (f.serviceID, whose
+// row parameters are the method's own binders) plus the constructor's concrete
+// captures. Captures are never re-resolved under the method's binders, so a
+// binder spelled like a capture cannot widen or hide either.
 func (c *checker) providerFunction(p *Provider, f *Function) {
 	previousFacts := c.recordFacts
 	c.recordFacts = true
-	allowed := slices.Clone(p.Services)
-	for _, row := range f.RowParameters {
-		if row.Kind == "uses" {
-			allowed = append(allowed, row.Name)
-		}
-	}
-	c.functionWithLocals(f, false, p.Params, allowed)
+	c.functionWithLocals(f, false, p.Params, normalized(p.Services))
 	c.recordFacts = previousFacts
 }
 
@@ -3767,7 +3765,7 @@ func (c *checker) function(f *Function, record bool) {
 	if !record && !c.program.interfaceProducer && c.admittedSummaries[f.Module].Module != "" {
 		return
 	}
-	c.functionWithLocals(f, record, nil, f.Services)
+	c.functionWithLocals(f, record, nil, nil)
 }
 
 func (c *checker) publishRecontractedExpression(expr *Expr, result checkedExpression) {
@@ -3795,7 +3793,7 @@ func (c *checker) publishRecontractedExpression(expr *Expr, result checkedExpres
 	c.result.facts[expr] = facts
 }
 
-func (c *checker) functionWithLocals(f *Function, record bool, locals []Param, allowedServices []string) {
+func (c *checker) functionWithLocals(f *Function, record bool, locals []Param, capturedServices []string) {
 	previousLexicalOwner := c.lexicalOwner
 	c.lexicalOwner = nil
 	if c.result.lexical != nil {
@@ -3859,7 +3857,7 @@ func (c *checker) functionWithLocals(f *Function, record bool, locals []Param, a
 	if missing := c.rowDifference(c.rowLabels(actual.evaluation.failureRowID()), c.rowLabels(f.failureID)); len(missing) > 0 {
 		c.diagnostic("EF107", "undeclared failures: "+strings.Join(missing, ", "), f.Span)
 	}
-	if missing := c.rowDifference(c.rowLabels(actual.evaluation.serviceRowID()), c.sourceRow(allowedServices, "uses")); len(missing) > 0 {
+	if missing := c.rowDifference(c.rowLabels(actual.evaluation.serviceRowID()), union(c.rowLabels(f.serviceID), capturedServices)); len(missing) > 0 {
 		c.diagnostic("EF108", "missing service requirements: "+strings.Join(missing, ", "), f.Span)
 		if !c.suppressDiagnostics {
 			diagnostic := &c.result.Diagnostics[len(c.result.Diagnostics)-1]

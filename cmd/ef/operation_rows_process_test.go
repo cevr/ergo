@@ -31,10 +31,45 @@ effect fn main() -> void {
 `
 
 func TestOperationRowParametersRunOnGoAndJS(t *testing.T) {
+	runOperationRows(t, operationRowsSource, "/x\n")
+}
+
+// A concrete capture spelled like a method's row binder keeps both rows: the
+// capture is provided at construction, the binder by the caller.
+func TestOperationRowCaptureSharingABinderNameRuns(t *testing.T) {
+	runOperationRows(t, `service C {
+    effect fn ping() -> string
+}
+impl CP for C {
+    effect fn ping() -> string {
+        "pong"
+    }
+}
+service S {
+    effect fn go<R: uses>(h: effect fn() -> void uses { R }) -> void uses { R }
+}
+impl F for S uses { C } {
+    effect fn go<C: uses>(h: effect fn() -> void uses { C }) -> void uses { C } {
+        let p = run C.ping()
+        run h()
+    }
+}
+effect fn cb() -> void uses { Console } {
+    run Console.log("x")
+}
+effect fn main() -> void {
+    let f = run F().provide<C>(CP)
+    run S.go(cb).provide<S>(f).provide<Console>(Stdout)
+}
+`, "x\n")
+}
+
+func runOperationRows(t *testing.T, source, want string) {
+	t.Helper()
 	binary := buildTestCLI(t)
 	root := t.TempDir()
 	file := filepath.Join(root, "main.ef")
-	if err := os.WriteFile(file, []byte(operationRowsSource), 0600); err != nil {
+	if err := os.WriteFile(file, []byte(source), 0600); err != nil {
 		t.Fatal(err)
 	}
 	modules, err := filepath.Abs("../../node_modules")
@@ -46,7 +81,7 @@ func TestOperationRowParametersRunOnGoAndJS(t *testing.T) {
 	}
 	for _, target := range []string{"go", "js"} {
 		stdout, stderr, code := runTestCLIDir(t, binary, root, "", "run", file, "--target", target)
-		if code != 0 || string(stdout) != "/x\n" || len(stderr) != 0 {
+		if code != 0 || string(stdout) != want || len(stderr) != 0 {
 			t.Fatalf("%s: operation callback did not run: code=%d stdout=%q stderr=%q", target, code, stdout, stderr)
 		}
 	}

@@ -128,6 +128,21 @@ declare const route: (r: Req) => Effect.Effect<string, { readonly _tag: "Boom" }
 const run: Effect.Effect<void, { readonly _tag: "Boom" }, never> = provider.listen(route);
 void run; void Server;`)
 	})
+	// A non-empty R must flow through the impl type. The first assignment
+	// fails to compile if R collapses to never; the second if it widens.
+	t.Run("strict TypeScript consumer keeps a non-empty requirement", func(t *testing.T) {
+		checkStrictTypeScript(t, declaration, `import { Fake } from "./generated.mjs";
+import type { Req } from "./generated.mjs";
+import type { Effect } from "effect";
+interface Needs { readonly _needs: "needs" }
+declare const provider: typeof Fake;
+declare const route: (r: Req) => Effect.Effect<string, never, Needs>;
+const run = provider.listen(route);
+const keeps: Effect.Effect<void, never, Needs> = run;
+// @ts-expect-error R must not collapse to never
+const collapsed: Effect.Effect<void, never, never> = run;
+void keeps; void collapsed;`)
+	})
 }
 
 func TestOperationRowParametersFormatterRoundTrip(t *testing.T) {
@@ -254,3 +269,130 @@ effect fn main() -> void {
 		}
 	})
 }
+
+// B1: a provider-method body is checked against canonical row identities, the
+// method's declared row plus the constructor's concrete captures. Each source
+// below was admitted by the checker at 0a024e2 and failed at run time with a
+// missing provider (f, col); f3 was sound only because the operation row
+// carried R. Positive controls follow.
+const rowBodyPrelude = `service C {
+    effect fn ping() -> string
+}
+impl CP for C {
+    effect fn ping() -> string {
+        "pong"
+    }
+}
+service D {
+    effect fn ping() -> void
+}
+`
+
+func TestProviderBodyRowsAreCanonical(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		source string
+	}{
+		{"row omitted from the result", `service S {
+    effect fn go<R: uses>(h: effect fn() -> void uses { R }) -> void
+}
+impl F for S {
+    effect fn go<B: uses>(h: effect fn() -> void uses { B }) -> void {
+        run h()
+    }
+}
+effect fn cb() -> void uses { Console } {
+    run Console.log("x")
+}
+effect fn main() -> void {
+    run S.go(cb).provide<S>(F)
+}
+`},
+		{"row omitted in the implementation only", `service S {
+    effect fn go<R: uses>(h: effect fn() -> void uses { R }) -> void uses { R }
+}
+impl F for S {
+    effect fn go<B: uses>(h: effect fn() -> void uses { B }) -> void {
+        run h()
+    }
+}
+effect fn main() -> void {
+    void
+}
+`},
+		{"capture spelled like a binder", rowBodyPrelude + `service S {
+    effect fn go<R: uses>(h: effect fn() -> void uses { R }) -> void
+}
+impl F for S uses { C } {
+    effect fn go<C: uses>(h: effect fn() -> void uses { C }) -> void {
+        run h()
+    }
+}
+effect fn cb() -> void uses { D } {
+    run D.ping()
+}
+effect fn main() -> void {
+    let f = run F().provide<C>(CP)
+    run S.go(cb).provide<S>(f)
+}
+`},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			for _, target := range []string{"go", "js"} {
+				r := CompileFor(test.source, target)
+				if r.Checked || !contains(diagnosticCodes(r), "EF108") {
+					t.Fatalf("%s: want EF108, got checked=%v %+v", target, r.Checked, r.Diagnostics)
+				}
+			}
+		})
+	}
+	for _, test := range []struct {
+		name   string
+		source string
+	}{
+		{"unused callback with an empty result row", `service S {
+    effect fn go<R: uses>(h: effect fn() -> void uses { R }) -> void
+}
+impl F for S {
+    effect fn go<B: uses>(h: effect fn() -> void uses { B }) -> void {
+        void
+    }
+}
+effect fn cb() -> void uses { Console } {
+    run Console.log("x")
+}
+effect fn main() -> void {
+    run S.go(cb).provide<S>(F)
+}
+`},
+		{"concrete capture sharing a binder's spelling", rowBodyPrelude + positiveCaptureBody},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			for _, target := range []string{"go", "js"} {
+				if r := CompileFor(test.source, target); !r.Checked {
+					t.Fatalf("%s: %+v", target, r.Diagnostics)
+				}
+			}
+		})
+	}
+}
+
+// The method runs its concrete capture C and the callback's abstract row,
+// which is also spelled C; both are declared, so both are admitted.
+const positiveCaptureBody = `service S {
+    effect fn go<R: uses>(h: effect fn() -> void uses { R }) -> void uses { R }
+}
+impl F for S uses { C } {
+    effect fn go<C: uses>(h: effect fn() -> void uses { C }) -> void uses { C } {
+        let p = run C.ping()
+        run h()
+    }
+}
+effect fn cb() -> void uses { Console } {
+    run Console.log("x")
+}
+effect fn main() -> void {
+    let f = run F().provide<C>(CP)
+    run S.go(cb).provide<S>(f).provide<Console>(Stdout)
+}
+`
