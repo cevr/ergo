@@ -219,7 +219,7 @@ class WayfinderMigrationTests(unittest.TestCase):
             added = migration.canonical_input_manifest(root, migration.issue_snapshot(root), mapping)["sha256"]
             self.assertNotEqual(changed, added)
 
-    def test_explicit_historical_inputs_survive_live_issue_drift(self) -> None:
+    def test_explicit_historical_inputs_survive_live_input_drift(self) -> None:
         source_root = Path(__file__).resolve().parents[1]
         with tempfile.TemporaryDirectory(prefix="wayfinder-migration-snapshot-") as directory:
             root = Path(directory)
@@ -241,8 +241,6 @@ class WayfinderMigrationTests(unittest.TestCase):
                 source_root / "docs" / "wayfinder" / "migration" / "input-manifest.json",
                 root / "docs" / "wayfinder" / "migration" / "input-manifest.json",
             )
-            shutil.copytree(source_root / "docs" / "research", root / "docs" / "research")
-
             live_issue = root / "docs" / "wayfinder" / "issues" / "run-binding.md"
             live_issue.write_bytes(live_issue.read_bytes() + b"\ncurrent-only drift\n")
             live_mapping_path = root / "docs" / "wayfinder" / "hosted-identities.json"
@@ -254,8 +252,12 @@ class WayfinderMigrationTests(unittest.TestCase):
             live_mapping_path.write_text(migration.canonical_json(live_mapping), encoding="utf-8")
             live_preparer = scripts_target / "wayfinder_migration.py"
             live_preparer.write_bytes(live_preparer.read_bytes() + b"\n# current-only drift\n")
-            live_research = root / "docs" / "research" / "generalized-run-binding.md"
-            live_research.write_bytes(live_research.read_bytes() + b"\ncurrent-only research drift\n")
+            initial_inputs = migration.select_migration_inputs(root, migration.HISTORICAL_INPUT_SNAPSHOT_ID)
+            self.assertIsNotNone(initial_inputs.research_record_path)
+            self.assertIsNotNone(initial_inputs.research_record_bytes)
+            live_research = root / initial_inputs.research_record_path
+            live_research.parent.mkdir(parents=True, exist_ok=True)
+            live_research.write_bytes(initial_inputs.research_record_bytes + b"\ncurrent-only research drift\n")
 
             live_rows = migration.issue_snapshot(root)
             historical_inputs = migration.select_migration_inputs(root, migration.HISTORICAL_INPUT_SNAPSHOT_ID)

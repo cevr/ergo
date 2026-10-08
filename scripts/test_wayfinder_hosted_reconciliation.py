@@ -141,7 +141,6 @@ def expect_rehashed_response_rejection(side: str) -> None:
     with tempfile.TemporaryDirectory(prefix="wayfinder-hosted-reconciliation-") as temporary:
         scratch = Path(temporary)
         shutil.copytree(ROOT / "docs" / "wayfinder", scratch / "docs" / "wayfinder")
-        shutil.copytree(ROOT / "docs" / "research", scratch / "docs" / "research")
         (scratch / "scripts").mkdir()
         shutil.copy2(ROOT / "scripts" / "wayfinder_migration.py", scratch / "scripts" / "wayfinder_migration.py")
         write_scratch_git_pointer(ROOT, scratch)
@@ -189,7 +188,6 @@ def expect_historical_snapshot_rejection(mode: str) -> None:
     with tempfile.TemporaryDirectory(prefix="wayfinder-hosted-historical-input-") as temporary:
         scratch = Path(temporary)
         shutil.copytree(ROOT / "docs" / "wayfinder", scratch / "docs" / "wayfinder")
-        shutil.copytree(ROOT / "docs" / "research", scratch / "docs" / "research")
         (scratch / "scripts").mkdir()
         shutil.copy2(ROOT / "scripts" / "wayfinder_migration.py", scratch / "scripts" / "wayfinder_migration.py")
         shutil.copy2(ROOT / "scripts" / "test_wayfinder_hosted_reconciliation.py", scratch / "scripts" / "test_wayfinder_hosted_reconciliation.py")
@@ -228,23 +226,30 @@ def expect_historical_snapshot_rejection(mode: str) -> None:
             globals()["ARTIFACT_PATH"] = original_artifact_path
 
 
-def expect_live_research_drift_acceptance() -> None:
+def expect_historical_research_selection_controls() -> None:
     with tempfile.TemporaryDirectory(prefix="wayfinder-hosted-research-drift-") as temporary:
         scratch = Path(temporary)
         shutil.copytree(ROOT / "docs" / "wayfinder", scratch / "docs" / "wayfinder")
-        shutil.copytree(ROOT / "docs" / "research", scratch / "docs" / "research")
         (scratch / "scripts").mkdir()
         shutil.copy2(ROOT / "scripts" / "wayfinder_migration.py", scratch / "scripts" / "wayfinder_migration.py")
         shutil.copy2(ROOT / "scripts" / "test_wayfinder_hosted_reconciliation.py", scratch / "scripts" / "test_wayfinder_hosted_reconciliation.py")
         write_scratch_git_pointer(ROOT, scratch)
-        research_path = scratch / "docs" / "research" / "generalized-run-binding.md"
-        research_path.write_bytes(research_path.read_bytes() + b"\ncurrent-only research drift\n")
+        inputs = migration.select_migration_inputs(ROOT, HISTORICAL_INPUT_SNAPSHOT_ID)
+        require(inputs.research_record_path is not None, "historical research record path is missing")
+        require(inputs.research_record_bytes is not None, "historical research record bytes are missing")
+        research_path = scratch / inputs.research_record_path
+        research_path.parent.mkdir(parents=True, exist_ok=True)
+        research_path.write_bytes(inputs.research_record_bytes + b"\ncurrent-only research drift\n")
 
         original_root = ROOT
         original_artifact_path = ARTIFACT_PATH
         globals()["ROOT"] = scratch
         globals()["ARTIFACT_PATH"] = scratch / "docs" / "wayfinder" / "hosted-run-reconciliation.json"
         try:
+            check(run_rehashed_controls=False, run_ordinary_clone=False)
+            research_path.unlink()
+            shutil.rmtree(research_path.parent)
+            require(not research_path.parent.exists(), "live research directory unexpectedly remains")
             check(run_rehashed_controls=False, run_ordinary_clone=False)
         finally:
             globals()["ROOT"] = original_root
@@ -486,7 +491,7 @@ def check(*, run_rehashed_controls: bool = True, run_ordinary_clone: bool = True
         ),
     )
     if run_rehashed_controls:
-        expect_live_research_drift_acceptance()
+        expect_historical_research_selection_controls()
         expect_historical_snapshot_rejection("missing")
         expect_historical_snapshot_rejection("tampered")
         expect_rehashed_response_rejection("issue")
