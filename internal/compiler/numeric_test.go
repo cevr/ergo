@@ -196,3 +196,29 @@ func TestSigned64ProfileTargetNormalizationMutantFailsBehavior(t *testing.T) {
 		t.Fatalf("normalization mutant emitted unexpected output: %q", output)
 	}
 }
+
+func TestSigned64LiteralOnlyUnaryNegationWrapsOnBothTargets(t *testing.T) {
+	const source = `effect fn main() -> i64 {
+    -(-9223372036854775808)
+}`
+	goResult := CompileFor(source, "go")
+	if !goResult.Checked {
+		t.Fatalf("Go rejected literal-only unary negation: %+v", goResult.Diagnostics)
+	}
+	if output := runGeneratedGo(t, goResult); output != "-9223372036854775808\n" {
+		t.Fatalf("Go literal-only unary negation returned %q", output)
+	}
+
+	jsResult := CompileFor(source, "js")
+	if !jsResult.Checked {
+		t.Fatalf("JavaScript rejected literal-only unary negation: %+v", jsResult.Diagnostics)
+	}
+	if output := runJS(t, source, `
+const minimum = -9223372036854775808n;
+if (await Effect.runPromise(__ef_function_main()) !== minimum) {
+    throw new Error("literal-only unary negation did not wrap");
+}
+`); output != "" {
+		t.Fatalf("JavaScript literal-only unary negation returned %q", output)
+	}
+}

@@ -851,7 +851,13 @@ func (g *goEmitter) lower(e *Expr, effect bool, ret string, out *strings.Builder
 		if e.Left.Kind == "integer" && isMinI64Literal(e.Left.Text) {
 			return "int64(-" + normalizedI64Literal(e.Left.Text) + ")"
 		}
-		return "(-" + g.expr(e.Left, effect, ret, out) + ")"
+		// Keep the operand's evaluation exactly once, then apply the negation to
+		// a runtime value. Go constant-folds `-int64(-9223372036854775808)`
+		// before execution and rejects that expression as an overflowing typed
+		// constant; a local gives every unary operation the signed-width runtime
+		// semantics used by the rest of the native arithmetic lowering.
+		operand := g.expr(e.Left, effect, ret, out)
+		return "func() int64 { value := " + operand + "; return -value }()"
 	case "string":
 		return strconv.Quote(e.Text)
 	case "bool":
