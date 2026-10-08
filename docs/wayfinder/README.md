@@ -12,23 +12,33 @@ The map is the local issue labelled `wayfinder:map`; its body is the local index
 
 ## Read-only hosted migration
 
-Run the preparer from the repository root:
+Run the preparer from the repository root. A current-state output receives its own immutable identity and path:
 
 ```sh
-python3 scripts/wayfinder_migration.py --write
-python3 scripts/wayfinder_migration.py --check
+python3 scripts/wayfinder_migration.py --write --output-snapshot current-2026-10-08
+python3 scripts/wayfinder_migration.py --check --output-snapshot current-2026-10-08
 ```
 
-The preparer performs no network access and never invokes `gh`. It deterministically writes [`hosted-identities.json`](hosted-identities.json) and the payloads in [`migration/`](migration/):
+The preparer performs no network access and never invokes `gh`. Current-state outputs live under `migration/snapshots/<identity>/outputs/`; they do not replace the live identity mapping or the historical migration files. Reusing an output identity with different bytes is rejected. `python3 scripts/wayfinder.py check` continues to validate the live issue metadata and graph.
+
+The checked-in hosted migration is a separate historical input snapshot. Its gate selects the immutable `hosted-run-binding-2026-10-08` bundle explicitly:
+
+```sh
+python3 scripts/wayfinder_migration.py --input-snapshot hosted-run-binding-2026-10-08 --check
+```
+
+That bundle carries the exact 72 issue files, hosted mapping, preparer bytes, and research record used for the historical hosted evidence. It preserves the original 71-issue/183-edge wave from commit `4627f414414cc964840b53894b7161482687de69` separately from the later `run-binding` extension to 72 issues/184 edges. The historical checker never falls back to live issue, mapping, preparer, or research-record bytes. The descriptor binds the archive to the retained `input-manifest.json` identity and binds the research record separately; the original manifest remains byte-identical. Raw receipt and response bytes remain in [`receipts/`](receipts/).
+
+The preparer deterministically builds payloads in the selected output snapshot:
 
 - `issues.json` contains one payload for each local issue. It preserves the local status, labels, parent and blocker IDs, historical assignee metadata, exact source path and source-byte hash, and question/body text. Existing hosted identities are marked `preserve-existing`; pending identities are marked `create`. Historical assignees are not sent as hosted assignees.
 - `resolution-comments.json` contains the separate comments for closed issue records. The original section headings and text are retained, including review and integration history. Open issues have no generated resolution comments.
 - `edges.json` contains parent and `blocked-by` edges. An edge is `ready-to-publish` only when both endpoints have verified hosted identities; otherwise it carries local endpoints and an explicit pending status, never a guessed issue URL. Endpoint readiness does not assert that the relationship already exists on the hosted tracker: each edge is `relationshipStatus: unverified` until a separate native edge read receipt is retained.
 - `unresolved-references.json` records local issue links that still need a hosted identity and repository links whose target is absent from the historical link revision. Known repository files become exact GitHub `blob`/`tree` links only after their Git object is found at that revision; new or otherwise unpublished targets remain `local-reference:` links with an explicit unresolved reason.
-- `input-manifest.json` records the complete non-generated input snapshot: every issue's exact path, source-byte hash and parsed metadata, the preparer hash, and the canonical hosted mapping hash. Its content hash is independent of generated payloads.
+- `input-manifest.json` records the migration preparer's non-generated inputs: every issue's exact path, source-byte hash and parsed metadata, the preparer hash, and the canonical hosted mapping hash. Its content hash is independent of generated payloads. The historical snapshot descriptor separately binds the research record used by hosted validation.
 - `manifest.json` records the historical link revision separately from the input snapshot hash, output hashes, and counts. `sourceCommit` is deliberately not used as a catch-all field.
 
-The identity mapping has five verified hosted entries and explicit pending entries for every other local issue. A later publication pass may fill in actual numbers, issue IDs, URLs, titles, states, and body hashes in the mapping as a separate reviewed change. It must preserve local IDs and rerun `--check`; no number or URL is inferred from ordering.
+The identity mapping has five verified hosted entries and explicit pending entries for every other local issue. A later publication pass may fill in actual numbers, issue IDs, URLs, titles, states, and body hashes in the mapping as a separate reviewed change. It must preserve local IDs and use a new output snapshot identity for current migration artifacts; no number or URL is inferred from ordering.
 
 Labels retain their local type distinctions. Issues with an `implementation:*` label also receive `wayfinder:task`; `research:needed` also receives `wayfinder:research`; existing labels remain. A local `cevr` or worker assignee is historical provenance in the payload, not an instruction to assign a hosted user.
 

@@ -4,6 +4,8 @@
 from __future__ import annotations
 
 import copy
+import json
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -217,11 +219,141 @@ class WayfinderMigrationTests(unittest.TestCase):
             added = migration.canonical_input_manifest(root, migration.issue_snapshot(root), mapping)["sha256"]
             self.assertNotEqual(changed, added)
 
+    def test_explicit_historical_inputs_survive_live_issue_drift(self) -> None:
+        source_root = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory(prefix="wayfinder-migration-snapshot-") as directory:
+            root = Path(directory)
+            issue_target = root / "docs" / "wayfinder" / "issues"
+            issue_target.parent.mkdir(parents=True)
+            shutil.copytree(source_root / "docs" / "wayfinder" / "issues", issue_target)
+            shutil.copy2(
+                source_root / "docs" / "wayfinder" / "hosted-identities.json",
+                root / "docs" / "wayfinder" / "hosted-identities.json",
+            )
+            scripts_target = root / "scripts"
+            scripts_target.mkdir(parents=True)
+            shutil.copy2(source_root / "scripts" / "wayfinder_migration.py", scripts_target / "wayfinder_migration.py")
+            snapshot_source = source_root / "docs" / "wayfinder" / "migration" / "snapshots" / migration.HISTORICAL_INPUT_SNAPSHOT_ID
+            snapshot_target = root / "docs" / "wayfinder" / "migration" / "snapshots" / migration.HISTORICAL_INPUT_SNAPSHOT_ID
+            snapshot_target.parent.mkdir(parents=True)
+            shutil.copytree(snapshot_source, snapshot_target)
+            shutil.copy2(
+                source_root / "docs" / "wayfinder" / "migration" / "input-manifest.json",
+                root / "docs" / "wayfinder" / "migration" / "input-manifest.json",
+            )
+            shutil.copytree(source_root / "docs" / "research", root / "docs" / "research")
+
+            live_issue = root / "docs" / "wayfinder" / "issues" / "run-binding.md"
+            live_issue.write_bytes(live_issue.read_bytes() + b"\ncurrent-only drift\n")
+            live_mapping_path = root / "docs" / "wayfinder" / "hosted-identities.json"
+            live_mapping = json.loads(live_mapping_path.read_text(encoding="utf-8"))
+            verified_identity = next(
+                identity for identity in live_mapping["identities"] if identity["hostedStatus"] == "verified"
+            )
+            verified_identity["hostedTitle"] += " current-only drift"
+            live_mapping_path.write_text(migration.canonical_json(live_mapping), encoding="utf-8")
+            live_preparer = scripts_target / "wayfinder_migration.py"
+            live_preparer.write_bytes(live_preparer.read_bytes() + b"\n# current-only drift\n")
+            live_research = root / "docs" / "research" / "generalized-run-binding.md"
+            live_research.write_bytes(live_research.read_bytes() + b"\ncurrent-only research drift\n")
+
+            live_rows = migration.issue_snapshot(root)
+            historical_inputs = migration.select_migration_inputs(root, migration.HISTORICAL_INPUT_SNAPSHOT_ID)
+            historical_rows = migration.issue_snapshot(root, historical_inputs)
+            historical_mapping = migration.load_mapping(
+                root / "docs" / "wayfinder" / "hosted-identities.json",
+                historical_rows,
+                mapping_bytes=historical_inputs.mapping_bytes,
+            )
+            historical_manifest = migration.canonical_input_manifest(
+                root,
+                historical_rows,
+                historical_mapping,
+                preparer_bytes=historical_inputs.preparer_bytes,
+            )
+
+            live_run_binding = next(row for row in live_rows if row["metadata"]["id"] == "run-binding")
+            historical_run_binding = next(row for row in historical_rows if row["metadata"]["id"] == "run-binding")
+            self.assertNotEqual(live_run_binding["sourceSha256"], historical_run_binding["sourceSha256"])
+            self.assertNotEqual(historical_inputs.mapping_bytes, live_mapping_path.read_bytes())
+            self.assertNotEqual(historical_inputs.preparer_bytes, live_preparer.read_bytes())
+            self.assertIsNotNone(historical_inputs.research_record_bytes)
+            self.assertNotEqual(historical_inputs.research_record_bytes, live_research.read_bytes())
+            self.assertEqual(historical_inputs.research_record_path, "docs/research/generalized-run-binding.md")
+            self.assertEqual(len(historical_rows), 72)
+            self.assertEqual(historical_manifest["sha256"], migration.HISTORICAL_INPUT_CANONICAL_SHA256)
+
+    def test_missing_or_tampered_historical_bundle_never_falls_back_to_live_inputs(self) -> None:
+        source_root = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory(prefix="wayfinder-migration-snapshot-negative-") as directory:
+            root = Path(directory)
+            issue_target = root / "docs" / "wayfinder" / "issues"
+            issue_target.parent.mkdir(parents=True)
+            shutil.copytree(source_root / "docs" / "wayfinder" / "issues", issue_target)
+            shutil.copy2(
+                source_root / "docs" / "wayfinder" / "hosted-identities.json",
+                root / "docs" / "wayfinder" / "hosted-identities.json",
+            )
+            scripts_target = root / "scripts"
+            scripts_target.mkdir(parents=True)
+            shutil.copy2(source_root / "scripts" / "wayfinder_migration.py", scripts_target / "wayfinder_migration.py")
+            snapshot_source = source_root / "docs" / "wayfinder" / "migration" / "snapshots" / migration.HISTORICAL_INPUT_SNAPSHOT_ID
+            snapshot_root = root / "docs" / "wayfinder" / "migration" / "snapshots" / migration.HISTORICAL_INPUT_SNAPSHOT_ID
+            snapshot_root.parent.mkdir(parents=True)
+            shutil.copytree(snapshot_source, snapshot_root)
+            shutil.copy2(
+                source_root / "docs" / "wayfinder" / "migration" / "input-manifest.json",
+                root / "docs" / "wayfinder" / "migration" / "input-manifest.json",
+            )
+            bundle_path = snapshot_root / "inputs.tar"
+            original_bundle = bundle_path.read_bytes()
+
+            bundle_path.unlink()
+            with self.assertRaisesRegex(migration.MigrationError, "missing historical input bundle"):
+                migration.select_migration_inputs(root, migration.HISTORICAL_INPUT_SNAPSHOT_ID)
+
+            bundle_path.write_bytes(original_bundle + b"tampered")
+            with self.assertRaisesRegex(migration.MigrationError, "historical input bundle bytes changed"):
+                migration.select_migration_inputs(root, migration.HISTORICAL_INPUT_SNAPSHOT_ID)
+
+    def test_current_write_uses_a_new_immutable_output_identity(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="wayfinder-migration-current-output-") as directory:
+            root = Path(directory)
+            issue_directory = root / "docs" / "wayfinder" / "issues"
+            issue_directory.mkdir(parents=True)
+            scripts = root / "scripts"
+            scripts.mkdir()
+            (scripts / "wayfinder_migration.py").write_text("current preparer fixture\n", encoding="utf-8")
+            issue = issue_directory / "one.md"
+            write_issue(issue, "one", "One")
+            mapping_path = root / "docs" / "wayfinder" / "hosted-identities.json"
+            mapping_path.write_text(migration.canonical_json(fixture_mapping("one")), encoding="utf-8")
+            historical_output = root / "docs" / "wayfinder" / "migration" / "issues.json"
+            historical_output.parent.mkdir(parents=True)
+            historical_output.write_bytes(b"historical output bytes\n")
+
+            result = migration.run(root, mapping_path, write=True, check=False, output_snapshot_id="fixture-current-1")
+            self.assertEqual(result, 0)
+            output_directory = root / "docs" / "wayfinder" / "migration" / "snapshots" / "fixture-current-1" / "outputs"
+            self.assertTrue((output_directory / "issues.json").is_file())
+            self.assertTrue((output_directory / "hosted-identities.json").is_file())
+            self.assertEqual(historical_output.read_bytes(), b"historical output bytes\n")
+            self.assertEqual(
+                migration.run(root, mapping_path, write=False, check=True, output_snapshot_id="fixture-current-1"),
+                0,
+            )
+
+            issue.write_bytes(issue.read_bytes() + b"current body changed\n")
+            with self.assertRaisesRegex(migration.MigrationError, "already exists with different bytes"):
+                migration.run(root, mapping_path, write=True, check=False, output_snapshot_id="fixture-current-1")
+            self.assertEqual(historical_output.read_bytes(), b"historical output bytes\n")
+
     def test_payload_validation_rejects_a_blob_target_at_the_wrong_revision(self) -> None:
         root = Path(__file__).resolve().parents[1]
-        rows = migration.issue_snapshot(root)
-        mapping = migration.load_mapping(root / "docs" / "wayfinder" / "hosted-identities.json", rows)
-        input_snapshot = migration.canonical_input_manifest(root, rows, mapping)
+        inputs = migration.select_migration_inputs(root, migration.HISTORICAL_INPUT_SNAPSHOT_ID)
+        rows = migration.issue_snapshot(root, inputs)
+        mapping = migration.load_mapping(root / "docs" / "wayfinder" / "hosted-identities.json", rows, mapping_bytes=inputs.mapping_bytes)
+        input_snapshot = migration.canonical_input_manifest(root, rows, mapping, preparer_bytes=inputs.preparer_bytes)
         payloads = migration.build_payloads(root, rows, mapping, input_snapshot)
         mutated = copy.deepcopy(payloads)
         target = next(
@@ -239,9 +371,10 @@ class WayfinderMigrationTests(unittest.TestCase):
 
     def test_edges_only_report_endpoint_readiness(self) -> None:
         root = Path(__file__).resolve().parents[1]
-        rows = migration.issue_snapshot(root)
-        mapping = migration.load_mapping(root / "docs" / "wayfinder" / "hosted-identities.json", rows)
-        input_snapshot = migration.canonical_input_manifest(root, rows, mapping)
+        inputs = migration.select_migration_inputs(root, migration.HISTORICAL_INPUT_SNAPSHOT_ID)
+        rows = migration.issue_snapshot(root, inputs)
+        mapping = migration.load_mapping(root / "docs" / "wayfinder" / "hosted-identities.json", rows, mapping_bytes=inputs.mapping_bytes)
+        input_snapshot = migration.canonical_input_manifest(root, rows, mapping, preparer_bytes=inputs.preparer_bytes)
         payloads = migration.build_payloads(root, rows, mapping, input_snapshot)
         self.assertTrue(payloads["edges"]["items"])
         self.assertTrue(

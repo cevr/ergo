@@ -11,11 +11,14 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import io
 import json
 import re
 import subprocess
 import sys
+import tarfile
 from collections import defaultdict
+from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any
 from urllib.parse import urldefrag
@@ -23,6 +26,10 @@ from urllib.parse import urldefrag
 
 SCHEMA_VERSION = 2
 INPUT_MANIFEST_SCHEMA_VERSION = 1
+HISTORICAL_INPUT_SNAPSHOT_ID = "hosted-run-binding-2026-10-08"
+HISTORICAL_INPUT_SNAPSHOT_DESCRIPTOR_SHA256 = "cbf02a3830b39463986022c7be9838f1100fa6c4bb04f5c9b415b9f729e4cd5d"
+HISTORICAL_INPUT_MANIFEST_SHA256 = "0373fa5b59890288ddc7de40cf817444a8f05c0a377af30132bfa8dadd7c16dc"
+HISTORICAL_INPUT_CANONICAL_SHA256 = "82e5751d2a5e9ee4a2bcd3ec8ea55dbbe834ce8e716a66770189bc90804b661a"
 REPOSITORY = "cevr/effra"
 HISTORICAL_LINK_COMMIT = "779dc58368149452b0fd42b0debb291e3001c8ac"
 HISTORICAL_LINK_REVISION = {
@@ -90,6 +97,19 @@ class MigrationError(RuntimeError):
     """A source or mapping shape cannot be transformed safely."""
 
 
+@dataclass(frozen=True)
+class MigrationInputs:
+    """One immutable selection of migration and hosted-evidence inputs."""
+
+    snapshot_id: str
+    issue_sources: tuple[tuple[str, bytes], ...]
+    mapping_bytes: bytes | None
+    preparer_bytes: bytes
+    expected_canonical_sha256: str | None = None
+    research_record_path: str | None = None
+    research_record_bytes: bytes | None = None
+
+
 def canonical_json(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
 
@@ -145,7 +165,13 @@ def git_object_type(root: Path, revision: str, relative: str) -> str | None:
     return None
 
 
-def canonical_input_manifest(root: Path, rows: list[dict[str, Any]], mapping: dict[str, Any]) -> dict[str, Any]:
+def canonical_input_manifest(
+    root: Path,
+    rows: list[dict[str, Any]],
+    mapping: dict[str, Any],
+    *,
+    preparer_bytes: bytes | None = None,
+) -> dict[str, Any]:
     """Describe every non-generated input used to prepare the payloads.
 
     The digest covers issue bytes and parsed metadata, the exact preparer and
@@ -165,8 +191,10 @@ def canonical_input_manifest(root: Path, rows: list[dict[str, Any]], mapping: di
             }
         )
     preparer_path = root / "scripts" / "wayfinder_migration.py"
-    if not preparer_path.is_file():
+    if preparer_bytes is None and not preparer_path.is_file():
         raise MigrationError(f"missing preparer input: {preparer_path.relative_to(root)}")
+    if preparer_bytes is None:
+        preparer_bytes = preparer_path.read_bytes()
     mapping_text = canonical_json(mapping)
     record = {
         "schemaVersion": INPUT_MANIFEST_SCHEMA_VERSION,
@@ -177,7 +205,7 @@ def canonical_input_manifest(root: Path, rows: list[dict[str, Any]], mapping: di
             "issues": issue_inputs,
             "preparer": {
                 "path": "scripts/wayfinder_migration.py",
-                "sha256": sha256_bytes(preparer_path.read_bytes()),
+                "sha256": sha256_bytes(preparer_bytes),
             },
             "hostedMapping": {
                 "path": "docs/wayfinder/hosted-identities.json",
@@ -237,13 +265,20 @@ def parse_metadata(path: Path, source: str | None = None) -> dict[str, Any]:
     return metadata
 
 
-def issue_snapshot(root: Path) -> list[dict[str, Any]]:
+def issue_snapshot(root: Path, inputs: MigrationInputs | None = None) -> list[dict[str, Any]]:
     directory = root / "docs" / "wayfinder" / "issues"
     rows: list[dict[str, Any]] = []
     seen: set[str] = set()
-    for path in sorted(directory.glob("*.md")):
+    if inputs is None:
+        source_items = tuple((path.name, path.read_bytes()) for path in sorted(directory.glob("*.md")))
+    else:
+        source_items = inputs.issue_sources
+    for name, raw_source in source_items:
+        if Path(name).name != name or not name.endswith(".md"):
+            selected = inputs.snapshot_id if inputs is not None else "live"
+            raise MigrationError(f"invalid issue input path in {selected} snapshot: {name}")
+        path = directory / name
         try:
-            raw_source = path.read_bytes()
             decoded_source = raw_source.decode("utf-8")
         except UnicodeDecodeError as error:
             raise MigrationError(f"{path}: issue source is not valid UTF-8") from error
@@ -343,12 +378,14 @@ def bootstrap_mapping(rows: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
-def load_mapping(path: Path, rows: list[dict[str, Any]]) -> dict[str, Any]:
-    if not path.exists():
-        return bootstrap_mapping(rows)
+def load_mapping(path: Path, rows: list[dict[str, Any]], *, mapping_bytes: bytes | None = None) -> dict[str, Any]:
+    if mapping_bytes is None:
+        if not path.exists():
+            return bootstrap_mapping(rows)
+        mapping_bytes = path.read_bytes()
     try:
-        mapping = json.loads(path.read_text(encoding="utf-8"))
-    except json.JSONDecodeError as error:
+        mapping = json.loads(mapping_bytes.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as error:
         raise MigrationError(f"{path}: invalid mapping JSON: {error}") from error
     if not isinstance(mapping, dict) or mapping.get("schemaVersion") != SCHEMA_VERSION:
         raise MigrationError(f"{path}: unsupported identity mapping schema")
@@ -455,6 +492,140 @@ def load_mapping(path: Path, rows: list[dict[str, Any]]) -> dict[str, Any]:
             if not isinstance(identity.get("hostedIssueId"), int) or not isinstance(identity.get("hostedUrl"), str):
                 raise MigrationError(f"{path}: verified identity {local_id} lacks exact hosted identity")
     return mapping
+
+
+def select_migration_inputs(
+    root: Path,
+    snapshot_id: str | None = None,
+    mapping_path: Path | None = None,
+) -> MigrationInputs:
+    """Select current inputs or validate the explicitly named historical bundle.
+
+    Historical selection never falls back to issue, mapping, or preparer bytes
+    from the live checkout. The descriptor, bundle, and original generated
+    input manifest are all pinned before the returned byte snapshot is used.
+    """
+
+    issue_directory = root / "docs" / "wayfinder" / "issues"
+    preparer_path = root / "scripts" / "wayfinder_migration.py"
+    selected_mapping_path = mapping_path or root / "docs" / "wayfinder" / "hosted-identities.json"
+    if snapshot_id is None:
+        if not issue_directory.is_dir():
+            raise MigrationError(f"missing live issue input directory: {issue_directory}")
+        try:
+            issue_sources = tuple((path.name, path.read_bytes()) for path in sorted(issue_directory.glob("*.md")))
+            preparer_bytes = preparer_path.read_bytes()
+            mapping_bytes = selected_mapping_path.read_bytes() if selected_mapping_path.is_file() else None
+        except OSError as error:
+            raise MigrationError(f"could not read current migration inputs: {error}") from error
+        return MigrationInputs("live", issue_sources, mapping_bytes, preparer_bytes)
+
+    if snapshot_id != HISTORICAL_INPUT_SNAPSHOT_ID:
+        raise MigrationError(f"unknown historical input snapshot: {snapshot_id}")
+    if mapping_path is not None:
+        raise MigrationError("--mapping cannot override a historical input snapshot")
+
+    snapshot_directory = root / "docs" / "wayfinder" / "migration" / "snapshots" / snapshot_id
+    descriptor_path = snapshot_directory / "snapshot.json"
+    try:
+        descriptor_bytes = descriptor_path.read_bytes()
+    except OSError as error:
+        raise MigrationError(f"missing historical input snapshot descriptor: {descriptor_path}") from error
+    if sha256_bytes(descriptor_bytes) != HISTORICAL_INPUT_SNAPSHOT_DESCRIPTOR_SHA256:
+        raise MigrationError("historical input snapshot descriptor bytes changed")
+    try:
+        descriptor = json.loads(descriptor_bytes.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as error:
+        raise MigrationError(f"invalid historical input snapshot descriptor: {error}") from error
+
+    expected_input_record = descriptor.get("historicalInputManifest", {})
+    manifest_path = root / expected_input_record.get("path", "")
+    try:
+        manifest_bytes = manifest_path.read_bytes()
+    except OSError as error:
+        raise MigrationError(f"missing historical input manifest: {manifest_path}") from error
+    if sha256_bytes(manifest_bytes) != HISTORICAL_INPUT_MANIFEST_SHA256:
+        raise MigrationError("historical input manifest bytes changed")
+    try:
+        input_manifest = json.loads(manifest_bytes.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as error:
+        raise MigrationError(f"invalid historical input manifest: {error}") from error
+    if (
+        expected_input_record.get("fileSha256") != HISTORICAL_INPUT_MANIFEST_SHA256
+        or expected_input_record.get("canonicalContentSha256") != HISTORICAL_INPUT_CANONICAL_SHA256
+        or input_manifest.get("canonicalContentSha256") != HISTORICAL_INPUT_CANONICAL_SHA256
+    ):
+        raise MigrationError("historical input manifest identity changed")
+
+    bundle_record = descriptor.get("bundle", {})
+    bundle_path = root / bundle_record.get("path", "")
+    try:
+        bundle_bytes = bundle_path.read_bytes()
+    except OSError as error:
+        raise MigrationError(f"missing historical input bundle: {bundle_path}") from error
+    if sha256_bytes(bundle_bytes) != bundle_record.get("sha256"):
+        raise MigrationError("historical input bundle bytes changed")
+
+    expected_issues = input_manifest.get("inputs", {}).get("issues", [])
+    if len(expected_issues) != descriptor.get("issues", {}).get("count"):
+        raise MigrationError("historical input issue count differs from its descriptor")
+    expected_names: dict[str, str] = {}
+    for issue in expected_issues:
+        source_path = PurePosixPath(issue.get("path", ""))
+        if source_path.parent != PurePosixPath("docs/wayfinder/issues") or source_path.suffix != ".md":
+            raise MigrationError(f"invalid historical issue path: {source_path}")
+        expected_names[f"issues/{source_path.name}"] = issue["sourceSha256"]
+    mapping_record = descriptor.get("hostedMapping", {})
+    preparer_record = descriptor.get("preparer", {})
+    research_record = descriptor.get("researchRecord", {})
+    expected_names[mapping_record.get("pathInBundle", "")] = mapping_record.get("sha256", "")
+    expected_names[preparer_record.get("pathInBundle", "")] = preparer_record.get("sha256", "")
+    expected_names[research_record.get("pathInBundle", "")] = research_record.get("sha256", "")
+    try:
+        with tarfile.open(fileobj=io.BytesIO(bundle_bytes), mode="r:") as archive:
+            members = archive.getmembers()
+            names = [member.name for member in members]
+            if (
+                len(names) != len(set(names))
+                or len(names) != bundle_record.get("entries")
+                or set(names) != set(expected_names)
+            ):
+                raise MigrationError("historical input bundle entries differ from the bound input set")
+            if any(not member.isfile() for member in members):
+                raise MigrationError("historical input bundle contains a non-file entry")
+            sources: dict[str, bytes] = {}
+            for member in members:
+                source = archive.extractfile(member)
+                if source is None:
+                    raise MigrationError(f"historical input bundle entry is unreadable: {member.name}")
+                sources[member.name] = source.read()
+    except (tarfile.TarError, OSError) as error:
+        raise MigrationError(f"invalid historical input bundle: {error}") from error
+    for name, expected_sha256 in expected_names.items():
+        if sha256_bytes(sources[name]) != expected_sha256:
+            raise MigrationError(f"historical input bytes changed: {name}")
+
+    issue_sources = tuple(
+        (PurePosixPath(issue["path"]).name, sources[f"issues/{PurePosixPath(issue['path']).name}"])
+        for issue in expected_issues
+    )
+    inputs = MigrationInputs(
+        snapshot_id,
+        issue_sources,
+        sources[mapping_record["pathInBundle"]],
+        sources[preparer_record["pathInBundle"]],
+        HISTORICAL_INPUT_CANONICAL_SHA256,
+        research_record.get("sourcePath"),
+        sources[research_record["pathInBundle"]],
+    )
+    rows = issue_snapshot(root, inputs)
+    mapping = load_mapping(selected_mapping_path, rows, mapping_bytes=inputs.mapping_bytes)
+    canonical = canonical_input_manifest(root, rows, mapping, preparer_bytes=inputs.preparer_bytes)
+    if canonical["sha256"] != inputs.expected_canonical_sha256:
+        raise MigrationError("historical input canonical binding changed")
+    if canonical_json({**canonical["record"], "canonicalContentSha256": canonical["sha256"]}).encode("utf-8") != manifest_bytes:
+        raise MigrationError("historical input manifest does not match its retained inputs")
+    return inputs
 
 
 def identity_index(mapping: dict[str, Any]) -> dict[str, dict[str, Any]]:
@@ -702,13 +873,13 @@ def migrated_labels(labels: list[str]) -> list[str]:
     return result
 
 
-def payload_header(input_snapshot: dict[str, Any]) -> dict[str, Any]:
+def payload_header(input_snapshot: dict[str, Any], input_manifest_path: str) -> dict[str, Any]:
     return {
         "schemaVersion": SCHEMA_VERSION,
         "repository": REPOSITORY,
         "historicalLinkRevision": dict(HISTORICAL_LINK_REVISION),
         "inputSnapshot": {
-            "path": "docs/wayfinder/migration/input-manifest.json",
+            "path": input_manifest_path,
             "sha256": input_snapshot["sha256"],
         },
     }
@@ -719,6 +890,8 @@ def build_payloads(
     rows: list[dict[str, Any]],
     mapping: dict[str, Any],
     input_snapshot: dict[str, Any],
+    *,
+    input_manifest_path: str = "docs/wayfinder/migration/input-manifest.json",
 ) -> dict[str, Any]:
     identity_by_local = identity_index(mapping)
     issues: list[dict[str, Any]] = []
@@ -803,13 +976,13 @@ def build_payloads(
         key=lambda reference: json.dumps(reference, ensure_ascii=False, sort_keys=True),
     )
     return {
-        "issues": {**payload_header(input_snapshot), "items": issues},
-        "resolutionComments": {**payload_header(input_snapshot), "items": comments},
+        "issues": {**payload_header(input_snapshot, input_manifest_path), "items": issues},
+        "resolutionComments": {**payload_header(input_snapshot, input_manifest_path), "items": comments},
         "edges": {
-            **payload_header(input_snapshot),
+            **payload_header(input_snapshot, input_manifest_path),
             "items": sorted(edges, key=lambda edge: (edge["kind"], edge["childLocalId"], edge["parentLocalId"])),
         },
-        "unresolvedReferences": {**payload_header(input_snapshot), "items": unresolved_refs},
+        "unresolvedReferences": {**payload_header(input_snapshot, input_manifest_path), "items": unresolved_refs},
     }
 
 
@@ -850,8 +1023,27 @@ def expected_files(
     mapping: dict[str, Any],
     input_snapshot: dict[str, Any],
     payloads: dict[str, Any],
+    *,
+    output_directory: Path | None = None,
+    mapping_output_path: Path | None = None,
+    include_mapping_output: bool = True,
+    output_snapshot_id: str | None = None,
 ) -> dict[Path, str]:
-    output = root / "docs" / "wayfinder" / "migration"
+    output = output_directory or root / "docs" / "wayfinder" / "migration"
+    input_manifest_path = output / "input-manifest.json"
+    manifest_path = output / "manifest.json"
+    issues_path = output / "issues.json"
+    comments_path = output / "resolution-comments.json"
+    edges_path = output / "edges.json"
+    unresolved_path = output / "unresolved-references.json"
+    if mapping_output_path is None and include_mapping_output:
+        mapping_output_path = root / "docs" / "wayfinder" / "hosted-identities.json"
+    mapping_path_text = (
+        str(mapping_output_path.relative_to(root))
+        if mapping_output_path is not None
+        else "docs/wayfinder/hosted-identities.json"
+    )
+    input_manifest_path_text = str(input_manifest_path.relative_to(root))
     identity_text = canonical_json(mapping)
     issues_text = canonical_json(payloads["issues"])
     comments_text = canonical_json(payloads["resolutionComments"])
@@ -865,20 +1057,20 @@ def expected_files(
         "schemaVersion": SCHEMA_VERSION,
         "repository": REPOSITORY,
         "historicalLinkRevision": dict(HISTORICAL_LINK_REVISION),
-        "mappingPath": "docs/wayfinder/hosted-identities.json",
+        "mappingPath": mapping_path_text,
         "inputSnapshot": {
-            "path": "docs/wayfinder/migration/input-manifest.json",
+            "path": input_manifest_path_text,
             "sha256": input_snapshot["sha256"],
         },
         "payloads": {
-            "issues": {"path": "docs/wayfinder/migration/issues.json", "sha256": sha256_text(issues_text)},
+            "issues": {"path": str(issues_path.relative_to(root)), "sha256": sha256_text(issues_text)},
             "resolutionComments": {
-                "path": "docs/wayfinder/migration/resolution-comments.json",
+                "path": str(comments_path.relative_to(root)),
                 "sha256": sha256_text(comments_text),
             },
-            "edges": {"path": "docs/wayfinder/migration/edges.json", "sha256": sha256_text(edges_text)},
+            "edges": {"path": str(edges_path.relative_to(root)), "sha256": sha256_text(edges_text)},
             "unresolvedReferences": {
-                "path": "docs/wayfinder/migration/unresolved-references.json",
+                "path": str(unresolved_path.relative_to(root)),
                 "sha256": sha256_text(unresolved_text),
             },
         },
@@ -892,15 +1084,19 @@ def expected_files(
             "unresolvedReferences": len(payloads["unresolvedReferences"]["items"]),
         },
     }
-    return {
-        root / "docs" / "wayfinder" / "hosted-identities.json": identity_text,
-        output / "input-manifest.json": canonical_json(input_manifest),
-        output / "issues.json": issues_text,
-        output / "resolution-comments.json": comments_text,
-        output / "edges.json": edges_text,
-        output / "unresolved-references.json": unresolved_text,
-        output / "manifest.json": canonical_json(manifest),
+    if output_snapshot_id is not None:
+        manifest["outputSnapshotId"] = output_snapshot_id
+    files = {
+        input_manifest_path: canonical_json(input_manifest),
+        issues_path: issues_text,
+        comments_path: comments_text,
+        edges_path: edges_text,
+        unresolved_path: unresolved_text,
+        manifest_path: canonical_json(manifest),
     }
+    if mapping_output_path is not None:
+        files[mapping_output_path] = identity_text
+    return files
 
 
 def validate_payloads(
@@ -1010,13 +1206,64 @@ def validate_payloads(
         raise MigrationError("not every closed issue has a separate resolution comment")
 
 
-def run(root: Path, mapping_path: Path, write: bool, check: bool) -> int:
-    rows = issue_snapshot(root)
-    mapping = load_mapping(mapping_path, rows)
-    input_snapshot = canonical_input_manifest(root, rows, mapping)
-    payloads = build_payloads(root, rows, mapping, input_snapshot)
+def run(
+    root: Path,
+    mapping_path: Path | None,
+    write: bool,
+    check: bool,
+    input_snapshot_id: str | None = None,
+    output_snapshot_id: str | None = None,
+) -> int:
+    if input_snapshot_id is not None and output_snapshot_id is not None:
+        raise MigrationError("historical input and current output snapshots cannot be selected together")
+    if write and output_snapshot_id is None:
+        raise MigrationError("--write requires a distinct --output-snapshot identity")
+    if check and input_snapshot_id is None and output_snapshot_id is None:
+        raise MigrationError("--check requires --input-snapshot or --output-snapshot")
+    if output_snapshot_id is not None:
+        valid_output_id = re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,63}", output_snapshot_id)
+        if output_snapshot_id == HISTORICAL_INPUT_SNAPSHOT_ID or not valid_output_id:
+            raise MigrationError(f"invalid or reserved output snapshot identity: {output_snapshot_id}")
+        snapshot_root = root / "docs" / "wayfinder" / "migration" / "snapshots" / output_snapshot_id
+        if (snapshot_root / "snapshot.json").exists():
+            raise MigrationError(f"output snapshot identity is already used by an input snapshot: {output_snapshot_id}")
+    inputs = select_migration_inputs(root, input_snapshot_id, mapping_path)
+    if inputs.snapshot_id != "live" and not check:
+        raise MigrationError("historical input snapshots are read-only and support --check only")
+    rows = issue_snapshot(root, inputs)
+    selected_mapping_path = mapping_path or root / "docs" / "wayfinder" / "hosted-identities.json"
+    mapping = load_mapping(selected_mapping_path, rows, mapping_bytes=inputs.mapping_bytes)
+    input_snapshot = canonical_input_manifest(root, rows, mapping, preparer_bytes=inputs.preparer_bytes)
+    if inputs.expected_canonical_sha256 is not None and input_snapshot["sha256"] != inputs.expected_canonical_sha256:
+        raise MigrationError("selected historical input canonical binding changed")
+    if inputs.snapshot_id == "live" and output_snapshot_id is None and (write or check):
+        raise MigrationError("current migration artifacts require a distinct --output-snapshot identity")
+    if inputs.snapshot_id != "live":
+        output_directory = root / "docs" / "wayfinder" / "migration"
+    elif output_snapshot_id is not None:
+        output_directory = root / "docs" / "wayfinder" / "migration" / "snapshots" / output_snapshot_id / "outputs"
+    else:
+        output_directory = root / "docs" / "wayfinder" / "migration"
+    output_manifest_path = output_directory / "input-manifest.json"
+    output_mapping_path = output_directory / "hosted-identities.json" if inputs.snapshot_id == "live" and output_snapshot_id is not None else None
+    payloads = build_payloads(
+        root,
+        rows,
+        mapping,
+        input_snapshot,
+        input_manifest_path=str(output_manifest_path.relative_to(root)),
+    )
     validate_payloads(root, rows, mapping, input_snapshot, payloads)
-    files = expected_files(root, mapping, input_snapshot, payloads)
+    files = expected_files(
+        root,
+        mapping,
+        input_snapshot,
+        payloads,
+        output_directory=output_directory,
+        mapping_output_path=output_mapping_path,
+        include_mapping_output=inputs.snapshot_id == "live" and output_snapshot_id is None,
+        output_snapshot_id=output_snapshot_id,
+    )
     stale: list[str] = []
     for path, expected in files.items():
         if not path.exists() or path.read_text(encoding="utf-8") != expected:
@@ -1037,6 +1284,13 @@ def run(root: Path, mapping_path: Path, write: bool, check: bool) -> int:
     if not write:
         print(canonical_json(payloads["issues"]), end="")
         return 0
+    if output_directory.exists():
+        expected_paths = {path.relative_to(output_directory) for path in files if path.is_relative_to(output_directory)}
+        existing_paths = {path.relative_to(output_directory) for path in output_directory.rglob("*") if path.is_file()}
+        if existing_paths != expected_paths or stale:
+            raise MigrationError(f"output snapshot identity already exists with different bytes: {output_snapshot_id}")
+        print(f"current migration snapshot already matches immutable output identity {output_snapshot_id}")
+        return 0
     for path, expected in files.items():
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(expected, encoding="utf-8")
@@ -1051,15 +1305,36 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1])
     parser.add_argument("--mapping", type=Path, default=None)
+    parser.add_argument(
+        "--input-snapshot",
+        choices=(HISTORICAL_INPUT_SNAPSHOT_ID,),
+        default=None,
+        help="check one pinned historical input bundle instead of the current checkout",
+    )
+    parser.add_argument(
+        "--output-snapshot",
+        default=None,
+        help="immutable identity/path for a new current-state migration output",
+    )
     parser.add_argument("--write", action="store_true", help="write deterministic mapping and payload artifacts")
     parser.add_argument("--check", action="store_true", help="check deterministic artifacts without writing")
     args = parser.parse_args(argv)
     if args.write and args.check:
         parser.error("--write and --check are mutually exclusive")
+    if args.input_snapshot is not None and args.mapping is not None:
+        parser.error("--mapping cannot override an explicitly selected input snapshot")
+    if args.input_snapshot is not None and not args.check:
+        parser.error("--input-snapshot is read-only and requires --check")
+    if args.input_snapshot is not None and args.output_snapshot is not None:
+        parser.error("--input-snapshot and --output-snapshot are mutually exclusive")
+    if args.check and args.input_snapshot is None and args.output_snapshot is None:
+        parser.error("--check requires --input-snapshot or --output-snapshot")
+    if args.write and args.output_snapshot is None:
+        parser.error("--write requires a distinct --output-snapshot identity")
     root = args.root.resolve()
-    mapping_path = (args.mapping or root / "docs" / "wayfinder" / "hosted-identities.json").resolve()
+    mapping_path = args.mapping.resolve() if args.mapping is not None else None
     try:
-        return run(root, mapping_path, args.write, args.check)
+        return run(root, mapping_path, args.write, args.check, args.input_snapshot, args.output_snapshot)
     except MigrationError as error:
         print(f"wayfinder migration: error: {error}", file=sys.stderr)
         return 2

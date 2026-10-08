@@ -20,6 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 ARTIFACT_PATH = ROOT / "docs" / "wayfinder" / "hosted-run-reconciliation.json"
 ACCEPTED_COMMIT = "4627f414414cc964840b53894b7161482687de69"
 ACCEPTED_TREE = "ff2e8954a6063772b5fcd7dee9abc9929b58613c"
+HISTORICAL_INPUT_SNAPSHOT_ID = migration.HISTORICAL_INPUT_SNAPSHOT_ID
 
 
 def require(condition: bool, message: str) -> None:
@@ -183,23 +184,108 @@ def expect_rehashed_response_rejection(side: str) -> None:
             globals()["ARTIFACT_PATH"] = original_artifact_path
 
 
+def expect_historical_snapshot_rejection(mode: str) -> None:
+    require(mode in {"missing", "tampered"}, f"unknown historical snapshot control: {mode}")
+    with tempfile.TemporaryDirectory(prefix="wayfinder-hosted-historical-input-") as temporary:
+        scratch = Path(temporary)
+        shutil.copytree(ROOT / "docs" / "wayfinder", scratch / "docs" / "wayfinder")
+        shutil.copytree(ROOT / "docs" / "research", scratch / "docs" / "research")
+        (scratch / "scripts").mkdir()
+        shutil.copy2(ROOT / "scripts" / "wayfinder_migration.py", scratch / "scripts" / "wayfinder_migration.py")
+        shutil.copy2(ROOT / "scripts" / "test_wayfinder_hosted_reconciliation.py", scratch / "scripts" / "test_wayfinder_hosted_reconciliation.py")
+        write_scratch_git_pointer(ROOT, scratch)
+        descriptor_path = (
+            scratch
+            / "docs"
+            / "wayfinder"
+            / "migration"
+            / "snapshots"
+            / HISTORICAL_INPUT_SNAPSHOT_ID
+            / "snapshot.json"
+        )
+        descriptor = json.loads(descriptor_path.read_text(encoding="utf-8"))
+        bundle_path = scratch / descriptor["bundle"]["path"]
+        if mode == "missing":
+            bundle_path.unlink()
+            expected_reason = "missing historical input bundle"
+        else:
+            bundle_path.write_bytes(bundle_path.read_bytes() + b"tampered")
+            expected_reason = "historical input bundle bytes changed"
+
+        original_root = ROOT
+        original_artifact_path = ARTIFACT_PATH
+        globals()["ROOT"] = scratch
+        globals()["ARTIFACT_PATH"] = scratch / "docs" / "wayfinder" / "hosted-run-reconciliation.json"
+        try:
+            try:
+                check(run_rehashed_controls=False, run_ordinary_clone=False)
+            except migration.MigrationError as error:
+                require(expected_reason in str(error), f"{mode} historical snapshot rejected for unrelated reason: {error}")
+            else:
+                raise AssertionError(f"negative control unexpectedly passed: {mode} historical snapshot")
+        finally:
+            globals()["ROOT"] = original_root
+            globals()["ARTIFACT_PATH"] = original_artifact_path
+
+
+def expect_live_research_drift_acceptance() -> None:
+    with tempfile.TemporaryDirectory(prefix="wayfinder-hosted-research-drift-") as temporary:
+        scratch = Path(temporary)
+        shutil.copytree(ROOT / "docs" / "wayfinder", scratch / "docs" / "wayfinder")
+        shutil.copytree(ROOT / "docs" / "research", scratch / "docs" / "research")
+        (scratch / "scripts").mkdir()
+        shutil.copy2(ROOT / "scripts" / "wayfinder_migration.py", scratch / "scripts" / "wayfinder_migration.py")
+        shutil.copy2(ROOT / "scripts" / "test_wayfinder_hosted_reconciliation.py", scratch / "scripts" / "test_wayfinder_hosted_reconciliation.py")
+        write_scratch_git_pointer(ROOT, scratch)
+        research_path = scratch / "docs" / "research" / "generalized-run-binding.md"
+        research_path.write_bytes(research_path.read_bytes() + b"\ncurrent-only research drift\n")
+
+        original_root = ROOT
+        original_artifact_path = ARTIFACT_PATH
+        globals()["ROOT"] = scratch
+        globals()["ARTIFACT_PATH"] = scratch / "docs" / "wayfinder" / "hosted-run-reconciliation.json"
+        try:
+            check(run_rehashed_controls=False, run_ordinary_clone=False)
+        finally:
+            globals()["ROOT"] = original_root
+            globals()["ARTIFACT_PATH"] = original_artifact_path
+
+
+def git_output(root: Path, *arguments: str, input_bytes: bytes | None = None) -> bytes:
+    result = subprocess.run(
+        ["git", "-C", str(root), *arguments],
+        check=False,
+        capture_output=True,
+        input=input_bytes,
+    )
+    require(result.returncode == 0, f"git {' '.join(arguments)} failed ({result.returncode}): {result.stderr.decode(errors='replace').strip()}")
+    return result.stdout
+
+
 def expect_ordinary_clone_check() -> None:
     with tempfile.TemporaryDirectory(prefix="wayfinder-hosted-reconciliation-clone-") as temporary:
         clone = Path(temporary) / "ordinary-clone"
+        unstaged = subprocess.run(["git", "-C", str(ROOT), "diff", "--quiet"], check=False, capture_output=True)
+        require(unstaged.returncode == 0, "ordinary clone source has unstaged tracked changes")
+        untracked = git_output(ROOT, "ls-files", "--others", "--exclude-standard").decode().strip()
+        require(not untracked, f"ordinary clone source has unstaged untracked inputs: {untracked}")
+        parent = git_output(ROOT, "rev-parse", "HEAD").decode().strip()
+        staged_tree = git_output(ROOT, "write-tree").decode().strip()
+        staged_patch = git_output(ROOT, "diff", "--cached", "--binary", "--full-index", "HEAD")
         result = subprocess.run(
-            ["git", "clone", "--shared", "--no-checkout", str(ROOT), str(clone)],
+            ["git", "clone", "--no-local", "--no-checkout", str(ROOT), str(clone)],
             check=False,
             capture_output=True,
             text=True,
         )
         require(result.returncode == 0, f"ordinary clone failed: {result.stderr.strip()}")
-        for command in (
-            ["git", "-c", "core.hooksPath=/dev/null", "sparse-checkout", "init", "--cone"],
-            ["git", "sparse-checkout", "set", "docs", "scripts"],
-            ["git", "-c", "core.hooksPath=/dev/null", "checkout", "--detach", "HEAD"],
-        ):
-            result = subprocess.run(command, cwd=clone, check=False, capture_output=True, text=True)
-            require(result.returncode == 0, f"ordinary clone setup failed: {' '.join(command)}: {result.stderr.strip()}")
+        require((clone / ".git").is_dir(), "ordinary clone does not have a real .git directory")
+        require(not (clone / ".git" / "objects" / "info" / "alternates").exists(), "ordinary clone depends on an alternate object store")
+        git_output(clone, "-c", "core.hooksPath=/dev/null", "checkout", "--detach", parent)
+        if staged_patch:
+            git_output(clone, "apply", "--index", "--binary", "-", input_bytes=staged_patch)
+        clone_tree = git_output(clone, "write-tree").decode().strip()
+        require(clone_tree == staged_tree, f"ordinary clone tree differs from staged subject: {clone_tree} != {staged_tree}")
         environment = os.environ.copy()
         environment["EFFRA_SKIP_ORDINARY_CLONE"] = "1"
         result = subprocess.run(
@@ -214,6 +300,11 @@ def expect_ordinary_clone_check() -> None:
             result.returncode == 0,
             f"ordinary clone checker failed ({result.returncode}): {result.stderr.strip()}",
         )
+        print(
+            "ordinary clone: "
+            f"parent={parent} stagedTree={staged_tree} patchSha256={sha256_bytes(staged_patch)} "
+            "gitDirectory=present alternates=absent checker=passed"
+        )
 
 
 def check(*, run_rehashed_controls: bool = True, run_ordinary_clone: bool = True) -> None:
@@ -223,9 +314,20 @@ def check(*, run_rehashed_controls: bool = True, run_ordinary_clone: bool = True
     require(artifact["sourceSubject"]["role"].startswith("accepted preparation/source base"), "extension base role missing")
     require(artifact["sourceSubject"]["containsExtensionBytes"] is False, "base incorrectly contains extension bytes")
 
-    rows = migration.issue_snapshot(ROOT)
-    mapping = migration.load_mapping(ROOT / "docs" / "wayfinder" / "hosted-identities.json", rows)
-    input_snapshot = migration.canonical_input_manifest(ROOT, rows, mapping)
+    inputs = migration.select_migration_inputs(ROOT, HISTORICAL_INPUT_SNAPSHOT_ID)
+    rows = migration.issue_snapshot(ROOT, inputs)
+    mapping = migration.load_mapping(
+        ROOT / "docs" / "wayfinder" / "hosted-identities.json",
+        rows,
+        mapping_bytes=inputs.mapping_bytes,
+    )
+    input_snapshot = migration.canonical_input_manifest(
+        ROOT,
+        rows,
+        mapping,
+        preparer_bytes=inputs.preparer_bytes,
+    )
+    require(input_snapshot["sha256"] == inputs.expected_canonical_sha256, "historical input manifest canonical binding changed")
     payloads = migration.build_payloads(ROOT, rows, mapping, input_snapshot)
     migration.validate_payloads(ROOT, rows, mapping, input_snapshot, payloads)
 
@@ -267,8 +369,12 @@ def check(*, run_rehashed_controls: bool = True, run_ordinary_clone: bool = True
     require(counts["pendingPublicSourceReferences"] == 12, "pending source references changed")
 
     migration_files = artifact["localSource"]["migration"]
-    require(sha256_bytes((ROOT / "docs/wayfinder/hosted-identities.json").read_bytes()) == artifact["localSource"]["mapping"]["sha256"], "mapping bytes changed")
-    require(sha256_bytes((ROOT / "docs/research/generalized-run-binding.md").read_bytes()) == artifact["localSource"]["researchRecord"]["sha256"], "research record bytes changed")
+    require(inputs.mapping_bytes is not None, "historical mapping bytes are missing")
+    require(sha256_bytes(inputs.mapping_bytes) == artifact["localSource"]["mapping"]["sha256"], "historical mapping bytes changed")
+    research_record = artifact["localSource"]["researchRecord"]
+    require(inputs.research_record_bytes is not None, "historical research record bytes are missing")
+    require(inputs.research_record_path == research_record["path"], "historical research record path changed")
+    require(sha256_bytes(inputs.research_record_bytes) == research_record["sha256"], "historical research record bytes changed")
     require(sha256_bytes((ROOT / migration_files["inputManifest"]["path"]).read_bytes()) == migration_files["inputManifest"]["fileSha256"], "input manifest bytes changed")
     require(input_snapshot["sha256"] == migration_files["inputManifest"]["canonicalContentSha256"], "input manifest canonical binding changed")
     require(sha256_bytes((ROOT / migration_files["manifest"]["path"]).read_bytes()) == migration_files["manifest"]["fileSha256"], "migration manifest bytes changed")
@@ -380,6 +486,9 @@ def check(*, run_rehashed_controls: bool = True, run_ordinary_clone: bool = True
         ),
     )
     if run_rehashed_controls:
+        expect_live_research_drift_acceptance()
+        expect_historical_snapshot_rejection("missing")
+        expect_historical_snapshot_rejection("tampered")
         expect_rehashed_response_rejection("issue")
         expect_rehashed_response_rejection("parent")
     if run_ordinary_clone and os.environ.get("EFFRA_SKIP_ORDINARY_CLONE") != "1":
