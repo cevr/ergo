@@ -6,6 +6,8 @@ Status: authorized implementation contract, 2026-10-06. This replaces repeated p
 
 `service` declares operations. `impl` supplies behavior and declares construction dependencies. `layer` selects implementations and assembles their lazy acquisition graph. Service-operation rows remain separate from provider-construction rows; a layer does not acquire every service an operation may need later. Domain operations retain explicit requirements. Provide the assembled graph once at an application, command, handler or test boundary.
 
+Operation rows may be row-polymorphic: a service operation or implementation method declares `E: raises` and `R: uses` parameters, and its `uses` may name only those parameters. These are properties of the operation and are solved at each call from the callback arguments; they are never construction rows, so a fixed `uses { Console }` on an operation remains `EF103` and construction requirements stay on `impl ... uses`. See [language abstractions](language-abstractions.md#row-parameters-on-service-operations-and-implementation-methods).
+
 ```ef
 layer Platform {
     Config = EnvConfig
