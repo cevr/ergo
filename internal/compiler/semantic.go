@@ -354,11 +354,11 @@ type checkedExpression struct {
 	// recover, catch, orFail and service provision around them.
 	observes []string
 	// kills is the fork instances evaluating the expression observes before
-	// its success exit, and before each typed-failure exit when
-	// killsAtExits holds. Only run, scope, if and blocks set it; the
-	// enclosing block reads it.
-	kills        []string
-	killsAtExits bool
+	// its success exit; exitKills is what it observes before each of its
+	// typed-failure exits. Both compose along evaluation order
+	// (fork_observations.go); the enclosing block reads them.
+	kills     []string
+	exitKills []string
 }
 
 func (e checkedExpression) contractID() TypeID      { return e.value.contractID() }
@@ -4236,9 +4236,7 @@ func (c *checker) blockValue(b *Block, env map[string]checkedExpression, effect 
 			// The statement may exit: the children forked before it and
 			// not observed before that exit stay pending.
 			crossing, observed := current.live, killed
-			if t.killsAtExits {
-				crossing, observed = killForks(crossing, t.kills), unionStrings(killed, t.kills)
-			}
+			crossing, observed = killForks(crossing, t.exitKills), unionStrings(killed, t.exitKills)
 			current = c.exitPending(current, crossing)
 			exit(observed)
 		}
@@ -4274,7 +4272,7 @@ func (c *checker) blockValue(b *Block, env map[string]checkedExpression, effect 
 	// The success exit: the block exports what it observed before every
 	// exit.
 	exit(killed)
-	out.kills, out.killsAtExits = guaranteed, true
+	out.kills, out.exitKills = guaranteed, guaranteed
 	return out
 }
 
@@ -4641,7 +4639,7 @@ func (c *checker) expr(e *Expr, env map[string]checkedExpression, inEffect bool)
 			t = rejected
 		}
 		// The scope exports the observations its body guarantees.
-		t.kills, t.killsAtExits = kills, true
+		t.kills, t.exitKills = kills, kills
 	case "fork":
 		inner := c.expr(e.Left, env, inEffect)
 		if !inEffect {
@@ -4755,10 +4753,10 @@ func (c *checker) expr(e *Expr, env map[string]checkedExpression, inEffect bool)
 		executedLayer := c.evaluationWith(inner.failureRow(), inner.serviceRow(), payloads, heldAt(inner.captureFacts(), 0))
 		executedLayer.pending = pending
 		t.evaluation = c.unionEvaluationFacts(inner.evaluation, executedLayer)
-		// Executing a join or interrupt observes its child before both of
-		// its exits; a failure of building the recipe exits before that.
-		t.kills = inner.observes
-		t.killsAtExits = len(c.rowLabels(inner.evaluation.failureRowID())) == 0
+		// Building the recipe evaluates its operands first, which may
+		// observe children or exit; executing a join or interrupt then
+		// observes its child before both of its exits.
+		t.observe(sequenceObservations(c.observationOf(inner), observation{kills: inner.observes, exitKills: inner.observes, exits: len(c.rowLabels(inner.failureRow())) > 0}))
 		if len(c.rowLabels(inner.failureRow())) > 0 {
 			c.reasons = append(c.reasons, Contribution{"failure", c.rowLabels(inner.failureRow()), e.Span})
 		}
@@ -4852,20 +4850,21 @@ func (c *checker) expr(e *Expr, env map[string]checkedExpression, inEffect bool)
 			}
 		}
 		t.evaluation = c.unionEvaluationFacts(condition.evaluation, c.unionEvaluationFacts(a.evaluation, b.evaluation))
-		// Either arm runs: only what both arms observe is observed, and a
-		// failing condition exits before either arm.
-		t.kills, t.killsAtExits = nil, false
-		if len(c.rowLabels(condition.evaluation.failureRowID())) == 0 && a.killsAtExits && b.killsAtExits {
-			t.kills, t.killsAtExits = intersectStrings(a.kills, b.kills), true
-		}
+		// The condition evaluates, then either arm runs: only what both
+		// arms observe is observed, and a failing condition exits before
+		// either arm.
+		t.observe(sequenceObservations(c.observationOf(condition), alternativeObservations(c.observationOf(a), c.observationOf(b))))
 	default:
 		c.diagnostic("EF103", "unsupported expression "+e.Kind, e.Span)
 	}
 	// Every checked expression owns one evaluation summary. Child summaries are
 	// shared through this node instead of being recomputed by each consumer.
 	t.evaluation = c.unionEvaluationFacts(t.evaluation, c.childEvaluation(e))
-	if e.Kind != "run" && e.Kind != "scope" && e.Kind != "if" {
-		t.kills, t.killsAtExits = nil, false
+	switch e.Kind {
+	case "run", "scope", "if", "match":
+		// These compose their own observations above.
+	default:
+		t.observe(c.childObservation(e))
 	}
 	if t.callableDecl == nil && t.application == nil {
 		t.identity = c.typeNodeID(t.contractID())
@@ -5064,6 +5063,7 @@ func (c *checker) match(e *Expr, env map[string]checkedExpression, inEffect bool
 	seen := map[string]bool{}
 	result := c.checkedData("never")
 	branchEvaluation := c.evaluation(emptyRowID, emptyRowID)
+	var arms []observation
 	haveResult := false
 	for _, arm := range e.Arms {
 		pattern := arm.Pattern
@@ -5146,6 +5146,7 @@ func (c *checker) match(e *Expr, env map[string]checkedExpression, inEffect bool
 			}
 		}
 		branchEvaluation = c.unionEvaluationFacts(branchEvaluation, branch.evaluation)
+		arms = append(arms, c.observationOf(branch))
 	}
 	for _, variant := range variants {
 		if !seen[variant.Name] {
@@ -5156,6 +5157,8 @@ func (c *checker) match(e *Expr, env map[string]checkedExpression, inEffect bool
 		result = c.checkedData("never")
 	}
 	result.evaluation = c.unionEvaluationFacts(scrutinee.evaluation, branchEvaluation)
+	// The scrutinee evaluates, then one arm runs.
+	result.observe(sequenceObservations(c.observationOf(scrutinee), alternativeObservations(arms...)))
 	return result
 }
 func (r *Result) Find(name string) *Symbol {

@@ -6017,5 +6017,90 @@
 "name": "fj_observe_both",
 "go": "safe",
 "js": "safe"
+},
+{
+"name": "nj_call_arg",
+"go": "safe",
+"js": "safe"
+},
+{
+"name": "nj_call_arg_deep",
+"go": "safe",
+"js": "safe"
+},
+{
+"name": "nj_effect_call_arg",
+"go": "safe",
+"js": "safe"
+},
+{
+"name": "nj_let_call_arg",
+"go": "safe",
+"js": "safe"
+},
+{
+"name": "nj_binary",
+"go": "safe",
+"js": "safe"
+},
+{
+"name": "nj_scope_arg",
+"go": "safe",
+"js": "safe"
+},
+{
+"name": "nj_match_all",
+"go": "safe",
+"js": "safe"
+},
+{
+"name": "nj_match_first",
+"go": "row-unsafe",
+"js": "row-unsafe"
+},
+{
+"name": "nj_match_second",
+"go": "row-unsafe",
+"js": "row-unsafe"
+},
+{
+"name": "nj_match_arg_all",
+"go": "safe",
+"js": "safe"
+},
+{
+"name": "nj_match_arg_first",
+"go": "row-unsafe",
+"js": "row-unsafe"
+},
+{
+"name": "nj_if_arg_all",
+"go": "safe",
+"js": "safe"
+},
+{
+"name": "nj_if_arg_first",
+"go": "row-unsafe",
+"js": "row-unsafe"
+},
+{
+"name": "nj_if_arg_second",
+"go": "row-unsafe",
+"js": "row-unsafe"
+},
+{
+"name": "nj_order_join_first",
+"go": "safe",
+"js": "safe"
+},
+{
+"name": "nj_order_fail_first",
+"go": "row-unsafe",
+"js": "row-unsafe"
+},
+{
+"name": "nj_order_fail_first_nested",
+"go": "row-unsafe",
+"js": "row-unsafe"
 }
 ]

@@ -82,6 +82,62 @@ effect fn main() -> string raises {B} { run stage().catch<A>("handled") }`
 
 // TestForkSiteChargesNoFailure: forking charges the child's requirements,
 // not its failures; the joining run charges them.
+// A join nested in an operand observes its child exactly as a join at
+// statement level does (M1): in a call argument, an operand, a nested scope,
+// an if arm and a match arm. It counts only on the exits after it completed,
+// and only if every arm of a branch observes.
+func TestNestedJoinsObserveTheirChild(t *testing.T) {
+	const prelude = `error A
+error B
+enum Pick { X, Y }
+effect fn task() -> string raises {A} { fail A }
+effect fn other() -> string raises {B} { "other" }
+fn id(s: string) -> string { s }
+fn both(a: string, b: string) -> string { a + b }
+fn drop(v: void) -> string { "dropped" }
+effect fn lift(s: string) -> string { s }
+`
+	for _, tc := range []struct {
+		name  string
+		stage string
+		// refused is the label the recovering caller leaves undeclared.
+		refused string
+	}{
+		{name: "call argument", stage: `{ let f = fork task() id(run f.join()) }`},
+		{name: "nested call arguments", stage: `{ let f = fork task() id(id(run f.join())) }`},
+		{name: "effect call argument", stage: `{ let f = fork task() run lift(run f.join()) }`},
+		{name: "let of a call", stage: `{ let f = fork task() let s = id(run f.join()) s }`},
+		{name: "operand", stage: `{ let f = fork task() "x" + run f.join() }`},
+		{name: "nested scope in an argument", stage: `{ let f = fork task() id(scope { run f.join() }) }`},
+		{name: "interrupt in an argument", stage: `{ let f = fork task() drop(run f.interrupt()) }`},
+		{name: "every match arm", stage: `{ let f = fork task() match Pick.X {} { Pick.X => run f.join() Pick.Y => run f.join() } }`},
+		{name: "every match arm in an argument", stage: `{ let f = fork task() id(match Pick.X {} { Pick.X => run f.join() Pick.Y => run f.join() }) }`},
+		{name: "every if arm in an argument", stage: `{ let f = fork task() id(if true { run f.join() } else { run f.join() }) }`},
+		{name: "join before the failing operand", stage: `{ let f = fork task() both(run f.join(), run other()) }`},
+		{name: "one match arm", stage: `{ let f = fork task() match Pick.X {} { Pick.X => run f.join() Pick.Y => "skipped" } }`, refused: "A"},
+		{name: "one match arm in an argument", stage: `{ let f = fork task() id(match Pick.X {} { Pick.X => "skipped" Pick.Y => run f.join() }) }`, refused: "A"},
+		{name: "one if arm in an argument", stage: `{ let f = fork task() id(if true { run f.join() } else { "skipped" }) }`, refused: "A"},
+		{name: "failing operand before the join", stage: `{ let f = fork task() both(run other(), run f.join()) }`, refused: "A"},
+		{name: "failing operand before the join, nested", stage: `{ let f = fork task() id(both(run other(), run f.join())) }`, refused: "A"},
+		{name: "join in a forked recipe's operand", stage: `{ let f = fork task() let g = fork lift(run f.join()) run g.join() }`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			source := prelude + "effect fn stage() -> string raises {A, B} " + tc.stage + `
+effect fn main() -> string raises {B} { run stage().catch<A>("handled") }`
+			r := CompileFor(source, "go")
+			if tc.refused == "" {
+				if !r.Checked {
+					t.Fatalf("observed child refused: %+v", r.Diagnostics)
+				}
+				return
+			}
+			if r.Checked || len(r.Diagnostics) != 1 || r.Diagnostics[0].Code != "EF107" || r.Diagnostics[0].Message != "undeclared failures: "+tc.refused {
+				t.Fatalf("want EF107 undeclared %s at main, got %+v", tc.refused, r.Diagnostics)
+			}
+		})
+	}
+}
+
 func TestForkSiteChargesNoFailure(t *testing.T) {
 	r := CompileFor(`error A
 effect fn task() -> string raises {A} { fail A }

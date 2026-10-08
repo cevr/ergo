@@ -42,7 +42,7 @@ var occurrenceSlots = map[string]occurrenceSlotClass{
 	"checkedExpression.forks":            occurrenceEvidence,
 	"checkedExpression.observes":         occurrenceEvidence,
 	"checkedExpression.kills":            occurrenceRows,
-	"checkedExpression.killsAtExits":     occurrenceRows,
+	"checkedExpression.exitKills":        occurrenceRows,
 
 	"CheckedValue.arena":     occurrenceMetadata,
 	"CheckedValue.contract":  occurrenceMetadata,

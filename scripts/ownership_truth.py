@@ -71,7 +71,7 @@ def execute(binary, path, target, tmp):
 
 
 def classify(rc, out, err):
-    if "source has diagnostics" in " ".join(out + err):
+    if "source has diagnostics" in " ".join(out + err) or "refusing to emit source with diagnostics" in " ".join(out + err):
         return "unknown:diagnostics"
     if rc == 0 and "closed" in out:
         return "unsafe"
