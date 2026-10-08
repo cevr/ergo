@@ -1264,6 +1264,8 @@ func ownershipMatrixExplicitPrograms(fix string) []ownershipMatrixProgram {
 	out = append(out, ownershipMatrixFactoryFamily(fix)...)
 	out = append(out, ownershipMatrixExitPrograms(fix)...)
 	out = append(out, ownershipMatrixRaisingTwins(fix)...)
+	out = append(out, ownershipMatrixFieldPayloadPrograms(fix)...)
+	out = append(out, ownershipMatrixFieldRowPrograms()...)
 	return out
 }
 

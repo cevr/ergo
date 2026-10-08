@@ -358,3 +358,48 @@ func ownershipNativeTruth(t *testing.T, r *Result) string {
 		return fmt.Sprintf("unknown: %v %s", err, output)
 	}
 }
+
+// TestOwnershipMatrixDump writes every generated program (in generator
+// order, with the generator's oracle) and every hand probe (with its recorded
+// truth) to $EFFRA_OWNERSHIP_DUMP/programs.json, for scripts/ownership_truth.py
+// to execute. $EFFRA_OWNERSHIP_FIXTURE names the file the programs open. It
+// is skipped unless the directory is set; it needs no truth.json, which the
+// script regenerates.
+func TestOwnershipMatrixDump(t *testing.T) {
+	dir := os.Getenv("EFFRA_OWNERSHIP_DUMP")
+	if dir == "" {
+		t.Skip("EFFRA_OWNERSHIP_DUMP not set")
+	}
+	fixture := os.Getenv("EFFRA_OWNERSHIP_FIXTURE")
+	if fixture == "" {
+		t.Fatal("EFFRA_OWNERSHIP_FIXTURE not set")
+	}
+	type row struct {
+		Set    string `json:"set"`
+		Name   string `json:"name"`
+		Go     string `json:"go"`
+		JS     string `json:"js,omitempty"`
+		Source string `json:"source"`
+	}
+	var rows []row
+	for _, program := range ownershipMatrixPrograms(fixture) {
+		r := row{Set: "matrix", Name: program.Name, Go: program.Oracle, Source: program.Source}
+		if program.JSRunnable {
+			r.JS = program.Oracle
+		}
+		rows = append(rows, r)
+	}
+	var probes []ownershipProbe
+	readOwnershipJSON(t, filepath.Join("testdata", "ownership_probes", "probes.json"), &probes)
+	sources := ownershipProbeSources(t, fixture)
+	for _, probe := range probes {
+		rows = append(rows, row{Set: "probe", Name: probe.Name, Go: probe.Go, JS: probe.JS, Source: sources[probe.Name]})
+	}
+	data, err := json.MarshalIndent(rows, "", " ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "programs.json"), data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}

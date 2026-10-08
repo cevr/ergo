@@ -117,6 +117,21 @@ const (
 // field occurrences with one function. Field tables are shared and
 // immutable, so the rewrite copies the tables it changes.
 func mapOccurrenceFacts(e checkedExpression, rewrite func(occurrence checkedExpression, slot occurrenceFactSlot, facts []OwnershipFact) []OwnershipFact) checkedExpression {
+	out := mapOccurrenceSlotFacts(e, rewrite)
+	if e.fields != nil {
+		out.fields = make(map[string]checkedExpression, len(e.fields))
+		for name, field := range e.fields {
+			out.fields[name] = mapOccurrenceFacts(field, rewrite)
+		}
+	}
+	return out
+}
+
+// mapOccurrenceSlotFacts rewrites the fact slots of one occurrence and
+// leaves its field table untouched: the walk of a caller which visits the
+// fields itself (a bounded substitution, which also rewrites each field's
+// contract).
+func mapOccurrenceSlotFacts(e checkedExpression, rewrite func(occurrence checkedExpression, slot occurrenceFactSlot, facts []OwnershipFact) []OwnershipFact) checkedExpression {
 	out := e
 	out.value = e.value.withOccurrenceFacts(rewrite(e, ownershipSlot, e.ownershipFacts()), rewrite(e, capturesSlot, e.captureFacts()))
 	if len(e.child) > 0 {
@@ -126,12 +141,6 @@ func mapOccurrenceFacts(e checkedExpression, rewrite func(occurrence checkedExpr
 		out.failures = mapFailureFacts(e.failures, func(facts []OwnershipFact) []OwnershipFact {
 			return rewrite(e, failuresSlot, facts)
 		})
-	}
-	if e.fields != nil {
-		out.fields = make(map[string]checkedExpression, len(e.fields))
-		for name, field := range e.fields {
-			out.fields[name] = mapOccurrenceFacts(field, rewrite)
-		}
 	}
 	return out
 }
@@ -152,8 +161,16 @@ func mapFieldFacts(fields map[string]checkedExpression, rewrite func(occurrence 
 // with the same value contract. Contract rows are joined by
 // joinContractRows; evaluation rows belong to the enclosing expression.
 func (c *checker) joinOccurrence(a, b checkedExpression, span Span) checkedExpression {
+	return c.joinOccurrenceAt(a, b, span, 0, new(int))
+}
+
+// joinOccurrenceAt is joinOccurrence for an occurrence at depth of a field
+// table whose joins share one budget. It is the only join of an occurrence:
+// a stored field is joined by the same call as the value that holds it, so
+// every slot of every alternative survives at every depth.
+func (c *checker) joinOccurrenceAt(a, b checkedExpression, span Span, depth int, nodes *int) checkedExpression {
 	t := c.joinOccurrenceSlots(a, b)
-	t.fields = c.joinExpressionFields(a, b, span, 0, new(int))
+	t.fields = c.joinExpressionFields(a, b, span, depth, nodes)
 	return t
 }
 

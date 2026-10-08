@@ -304,12 +304,19 @@ func (c *checker) instantiateFieldOccurrences(fields map[string]checkedExpressio
 			c.diagnostic("EF127", "field contract substitution unavailable", f.Span)
 			continue
 		}
-		value.value = c.values.occurrence(id, c.instantiateCallbackFacts(value.ownershipFacts(), f, args, 0), c.instantiateCallbackFacts(value.captureFacts(), f, args, 0))
+		// Every fact slot of the occurrence (owners, captures, child and
+		// the payload and pending evidence of its failures) goes through
+		// the slot walker; only the contract, the rows and the nested
+		// fields, which carry the bounded budget, are rewritten here.
+		fields := value.fields
+		value = mapOccurrenceSlotFacts(value, func(_ checkedExpression, _ occurrenceFactSlot, facts []OwnershipFact) []OwnershipFact {
+			return c.instantiateCallbackFacts(facts, f, args, 0)
+		})
+		value.value = c.values.occurrence(id, value.ownershipFacts(), value.captureFacts())
 		value.callableEvidence = substituteCallableEvidence(value.callableEvidence, f, args)
 		value.evaluation = c.evaluation(c.instantiateRow(value.evaluation.failureRowID(), rows), c.instantiateRow(value.evaluation.serviceRowID(), rows))
 		value.executed = c.evaluation(c.instantiateRow(value.executed.failureRowID(), rows), c.instantiateRow(value.executed.serviceRowID(), rows))
-		value.child = c.instantiateCallbackFacts(value.child, f, args, 0)
-		value.fields = c.instantiateFieldOccurrences(value.fields, f, args, types, rows, depth+1, nodes)
+		value.fields = c.instantiateFieldOccurrences(fields, f, args, types, rows, depth+1, nodes)
 		values[name] = value
 	}
 	return values
@@ -335,12 +342,7 @@ func (c *checker) joinFieldOccurrences(a, b map[string]checkedExpression, span S
 			c.diagnostic("EF127", "incompatible or excessive field occurrence join", span)
 			return nil
 		}
-		value := left.clone()
-		value.fields = c.joinExpressionFields(left, right, span, depth+1, nodes)
-		slots := c.joinOccurrenceSlots(left, right)
-		value.value, value.child = slots.value, slots.child
-		value.callableEvidence, value.callableDecl, value.lexicalBinding = slots.callableEvidence, slots.callableDecl, slots.lexicalBinding
-		value = c.joinContractRows(value, right)
+		value := c.joinContractRows(c.joinOccurrenceAt(left, right, span, depth+1, nodes), right)
 		value.evaluation = c.unionEvaluationFacts(left.evaluation, right.evaluation)
 		value.executed = c.unionEvaluationFacts(left.executed, right.executed)
 		joined[name] = value

@@ -5918,5 +5918,104 @@
 {
 "name": "h3_provision@3_recover-in_raising",
 "go": "unsafe"
+},
+{
+"name": "ff_join_inner-left_retrieve",
+"go": "unsafe"
+},
+{
+"name": "ff_join_inner-left_ignore",
+"go": "safe"
+},
+{
+"name": "ff_join_inner-right_retrieve",
+"go": "unsafe"
+},
+{
+"name": "ff_join_inner-right_ignore",
+"go": "safe"
+},
+{
+"name": "ff_join_outer-both_retrieve",
+"go": "safe"
+},
+{
+"name": "ff_helper_pure_retrieve",
+"go": "unsafe"
+},
+{
+"name": "ff_helper_pure_ignore",
+"go": "safe"
+},
+{
+"name": "ff_helper_effect_retrieve",
+"go": "unsafe"
+},
+{
+"name": "ff_helper_effect_ignore",
+"go": "safe"
+},
+{
+"name": "ff_helper_nested_retrieve",
+"go": "unsafe"
+},
+{
+"name": "ff_helper_nested_ignore",
+"go": "safe"
+},
+{
+"name": "ff_helper_twice_retrieve",
+"go": "unsafe"
+},
+{
+"name": "ff_helper_twice_ignore",
+"go": "safe"
+},
+{
+"name": "ff_helper_inline_retrieve",
+"go": "unsafe"
+},
+{
+"name": "ff_helper_inline_ignore",
+"go": "safe"
+},
+{
+"name": "ff_helper_outer_retrieve",
+"go": "safe"
+},
+{
+"name": "fj_pending_right",
+"go": "row-unsafe",
+"js": "row-unsafe"
+},
+{
+"name": "fj_pending_left",
+"go": "row-unsafe",
+"js": "row-unsafe"
+},
+{
+"name": "fj_pending_none",
+"go": "safe",
+"js": "safe"
+},
+{
+"name": "fj_pending_joined",
+"go": "safe",
+"js": "safe"
+},
+{
+"name": "fj_observe_left",
+"go": "row-unsafe",
+"js": "row-unsafe"
+},
+{
+"name": "fj_observe_right",
+"go": "row-unsafe",
+"js": "row-unsafe"
+},
+{
+"name": "fj_observe_both",
+"go": "safe",
+"js": "safe"
 }
 ]
