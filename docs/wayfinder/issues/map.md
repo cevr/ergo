@@ -24,13 +24,24 @@ Owner update, 2026-10-06: defer benchmark development and measurement until the 
 
 Owner update, 2026-10-06: architecture loops must seek useful primitives making Effects explicit, declarative and delightful. Record production ceremony, compare regular alternatives and prove improvements with two unrelated runnable callers, visible contracts and negative controls. First-class layers are the next adopted case; source-only research informs acceptance without certifying runtime behavior.
 
-Owner update, 2026-10-08: strong abstractions are a destination only when they
-make invalid states and bad code harder to represent while preserving the same
-validation, ownership, cancellation and completed cleanup as explicit Go and
-TypeScript/Effect controls. Record erasure/direct lowering/retention and measure
-residual allocation, dispatch, checks, retained modules, executable bytes and
-runtime cost under matched conditions; benchmark work remains last and no
-universal zero-overhead claim is admitted.
+Owner update, 2026-10-08: strong abstractions are a destination only when the
+illegal states and invalid operations covered by their checked contract are
+unrepresentable in checked Effra source, while foreign/trusted behavior remains
+explicitly qualified, and they preserve the same validation, ownership,
+cancellation and completed cleanup as explicit Go and TypeScript/Effect
+controls. Record erasure/direct lowering/retention and measure residual
+allocation, dispatch, checks, retained modules, executable bytes and runtime
+cost under matched conditions; benchmark work remains last and no universal
+zero-overhead claim is admitted.
+
+Owner update, 2026-10-08: native compiled applications target performance at
+least as good as optimized idiomatic Go under the same contract. The JS target
+must pursue every material measurable lowering or specialization, including
+static match dispatch and a generated/specialized effect runtime when useful,
+while retaining the pinned default Effect-compatible ABI and userland contract.
+Generated code may be machine-written; typed errors, service rows, ownership,
+cancellation, scopes and completed cleanup remain unchanged. A many-times
+speedup is an ambition to test, not a current result or universal multiplier.
 
 This map indexes resolved decisions and retained implementation receipts. Open implementation work remains in the native parent, child and dependency graph; query it with `wayfinder frontier` instead of duplicating open-ticket lists here. Pragma/runtime selections must retain prior-art comparisons, NORTH_STAR checks, rejected alternatives and their evidence in the relevant spikes; the current JS ABI remains pinned Effect-compatible until a scoped provider decision says otherwise.
 

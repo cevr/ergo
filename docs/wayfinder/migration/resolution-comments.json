@@ -6,7 +6,7 @@
   },
   "inputSnapshot": {
     "path": "docs/wayfinder/migration/input-manifest.json",
-    "sha256": "841d87e280dd1a658efd04ec11b431da90aa20138e180a09e0bbd2bf43173b15"
+    "sha256": "cf9b8b55b062f4d84b8f87ab51a73a7e38b8d92ea99f42a380be3fbf0240059b"
   },
   "items": [
     {
@@ -84,7 +84,7 @@
       "comments": [],
       "desiredState": "open",
       "localId": "binary-reachability",
-      "sourceSha256": "483dca92a88fe5fd93d245ada410f3ac6c97402b1e0952d780e05167881da213",
+      "sourceSha256": "2ab2d00d510d9d9bf18d9910bdf7deab2494bfc751bdd864d081cb0e770f34a7",
       "title": "Reachable runtime modules and small executable receipts"
     },
     {
@@ -464,14 +464,14 @@
       "comments": [],
       "desiredState": "open",
       "localId": "map",
-      "sourceSha256": "a2843c8ede0e853593e782736da170d0277a64688dd0b09b53d87601f6c0c3d2",
+      "sourceSha256": "a942408751343f0c9ce92b7789d0917802bdfca3d748128a6361bd0063c1523a",
       "title": "Effra prototype map"
     },
     {
       "comments": [],
       "desiredState": "open",
       "localId": "measurement-ledger",
-      "sourceSha256": "84b143ce2551b996fd624bf25a5bdaa9ce96920a8ed0b7006c44b3037097713c",
+      "sourceSha256": "fe711dd14832bbcd051b4a8350280920dac03ca9ac7b5dd620236f5c15c365fe",
       "title": "Retained measurement ledger and benchmark-last closure"
     },
     {
@@ -485,7 +485,7 @@
       "comments": [],
       "desiredState": "open",
       "localId": "native-execution-lowering",
-      "sourceSha256": "fee6630d7567ec3ab651419bcbc9a9143ab88a0475477fe8e804d7c1c2761ab6",
+      "sourceSha256": "409a84d74ed55773e93e4326065515b9f7d9f07467a101d31ab9a271953ff3ea",
       "title": "Direct native execution and matched build-cost receipts"
     },
     {
@@ -593,7 +593,7 @@
       "comments": [],
       "desiredState": "open",
       "localId": "server-benchmarks",
-      "sourceSha256": "7f655e8ebf2a0357bd4f0bf9df39dd1b6448a25ff3d6f2ff5411f52ef3e52fa5",
+      "sourceSha256": "9439b41e7b411d439f4aa6c95b77b879a63e64fe010d61e24d41797d95afb02c",
       "title": "Matched server performance against TypeScript and optimized Go"
     },
     {

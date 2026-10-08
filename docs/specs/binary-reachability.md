@@ -25,7 +25,15 @@ programs that preserve validation, ownership, cancellation and cleanup. Record
 whether the abstraction is erased, directly lowered or retained, and expose any
 abstraction-only module, initialization, dispatch or allocation cost in the
 same source/module/symbol/byte receipts. Size evidence never licenses removing
-a required guardrail; benchmark-last ordering remains in force.
+a required guardrail; benchmark-last ordering remains in force. The native Go
+comparison uses an optimized idiomatic same-contract application. The JS target
+may select generated or specialized effect-runtime modules, including a
+machine-written representation, when it preserves the pinned default
+Effect-compatible ABI and userland runtime contract. Static `match` lowering,
+direct dispatch and specialized runtime paths remain candidate transformations;
+their retained modules, initialization, dispatch, allocations and bytes must be
+measured under cold and warm engine conditions. A possible many-times speedup is
+an experiment target, not a current claim.
 
 The current `runtime/effra.Sources()` copies every runtime source file into generated Go modules. That includes the HTTP file and its imports even when no HTTP operation is called. Linker removal of unreachable functions alone does not establish removal of package initialization. This emission boundary needs implementation and binary evidence.
 

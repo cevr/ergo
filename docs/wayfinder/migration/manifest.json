@@ -15,25 +15,25 @@
   },
   "inputSnapshot": {
     "path": "docs/wayfinder/migration/input-manifest.json",
-    "sha256": "841d87e280dd1a658efd04ec11b431da90aa20138e180a09e0bbd2bf43173b15"
+    "sha256": "cf9b8b55b062f4d84b8f87ab51a73a7e38b8d92ea99f42a380be3fbf0240059b"
   },
   "mappingPath": "docs/wayfinder/hosted-identities.json",
   "payloads": {
     "edges": {
       "path": "docs/wayfinder/migration/edges.json",
-      "sha256": "976fa398311ff4dffe35977691f9d04028e373e56e850551cab03553b3004bce"
+      "sha256": "ae0496d77b4c9d5ae597e5f21ef51e900c9a44c49e1007604d4275de20e6e4da"
     },
     "issues": {
       "path": "docs/wayfinder/migration/issues.json",
-      "sha256": "4d16b2149d04a9b58f8c8d1c28c28069186e9e7f0c7ec0d7608fe4f907e88c9e"
+      "sha256": "03df404b5f34d8b7abbdcb094c90adea9bcc2ec519191421f0ce9d132d029897"
     },
     "resolutionComments": {
       "path": "docs/wayfinder/migration/resolution-comments.json",
-      "sha256": "8b2cbea425257bdbd706bee8ec9032c951034126f59478051d22d7d9d80f4b59"
+      "sha256": "f4b713fa81efdee7cb6824eb43542ba1db869a15d2111acb9bb65504fb692cf4"
     },
     "unresolvedReferences": {
       "path": "docs/wayfinder/migration/unresolved-references.json",
-      "sha256": "22c1a9575dac26d77b97d78d5ac9e29c0c4eba55731bdbf9f0146b1dade0ddb6"
+      "sha256": "edad5f04dd1ff52b17b58726cd6b4daee34f7de6f665a11d40bed92103b9592f"
     }
   },
   "repository": "cevr/effra",

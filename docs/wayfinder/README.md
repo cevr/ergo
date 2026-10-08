@@ -47,4 +47,15 @@ cost under matched source/toolchain conditions. Do not trade away a guardrail or
 turn one benchmark into a universal claim; these measurements join the
 benchmark-last ledger.
 
+The native Go baseline is optimized idiomatic Go with the same contract, and a
+native result below that baseline remains unresolved. The JS packet records the
+pinned Effect-compatible ABI/userland version and every material measured
+lowering or specialization candidate, including static `match` dispatch and a
+generated effect runtime when applicable. Machine-written generated code is
+allowed as an implementation detail; it must preserve typed errors, service
+rows, ownership, cancellation, scopes and completed cleanup. A possible
+many-times speedup is an ambition to measure, not a current claim or universal
+multiplier. The packet records cold/warm engine evidence and rejected or losing
+alternatives.
+
 Current durable records: [portable i64 arithmetic](../research/numeric-arithmetic.md), [user-defined JSX pragmas and target-qualified host views](../research/jsx-pragmas-and-runtime-selection.md), and [the lawful runtime contract and evidence categories](../research/lawful-runtime-contract.md).

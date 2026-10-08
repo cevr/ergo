@@ -1,5 +1,5 @@
 {
-  "canonicalContentSha256": "841d87e280dd1a658efd04ec11b431da90aa20138e180a09e0bbd2bf43173b15",
+  "canonicalContentSha256": "cf9b8b55b062f4d84b8f87ab51a73a7e38b8d92ea99f42a380be3fbf0240059b",
   "counts": {
     "issueFiles": 71,
     "pendingHostedIdentities": 67,
@@ -198,7 +198,7 @@
         },
         "metadataSha256": "c990e2acc34541bd4fcf1037dab7a7a9addade6a638f0ddd71eeedf8800ebb7f",
         "path": "docs/wayfinder/issues/binary-reachability.md",
-        "sourceSha256": "483dca92a88fe5fd93d245ada410f3ac6c97402b1e0952d780e05167881da213"
+        "sourceSha256": "2ab2d00d510d9d9bf18d9910bdf7deab2494bfc751bdd864d081cb0e770f34a7"
       },
       {
         "metadata": {
@@ -869,7 +869,7 @@
         },
         "metadataSha256": "7773290c70e029fc20e462cbdbeb4ffb9760a96f5c793f9a223e1de0736f1198",
         "path": "docs/wayfinder/issues/map.md",
-        "sourceSha256": "a2843c8ede0e853593e782736da170d0277a64688dd0b09b53d87601f6c0c3d2"
+        "sourceSha256": "a942408751343f0c9ce92b7789d0917802bdfca3d748128a6361bd0063c1523a"
       },
       {
         "metadata": {
@@ -890,7 +890,7 @@
         },
         "metadataSha256": "240c7e87be7d5a4b2bff214ed987c383475c98f1c31d55ed29918d7495c2c396",
         "path": "docs/wayfinder/issues/measurement-ledger.md",
-        "sourceSha256": "84b143ce2551b996fd624bf25a5bdaa9ce96920a8ed0b7006c44b3037097713c"
+        "sourceSha256": "fe711dd14832bbcd051b4a8350280920dac03ca9ac7b5dd620236f5c15c365fe"
       },
       {
         "metadata": {
@@ -926,7 +926,7 @@
         },
         "metadataSha256": "4ae4fe28a12869a68e24af3d3183ce63a63ee4d28d0c8f95d76e111360de3de9",
         "path": "docs/wayfinder/issues/native-execution-lowering.md",
-        "sourceSha256": "fee6630d7567ec3ab651419bcbc9a9143ab88a0475477fe8e804d7c1c2761ab6"
+        "sourceSha256": "409a84d74ed55773e93e4326065515b9f7d9f07467a101d31ab9a271953ff3ea"
       },
       {
         "metadata": {
@@ -1145,7 +1145,7 @@
         },
         "metadataSha256": "37c90b0be68d536f4719aecf41d1e30a0c2cf76b8cda70899bd051f6135851a2",
         "path": "docs/wayfinder/issues/server-benchmarks.md",
-        "sourceSha256": "7f655e8ebf2a0357bd4f0bf9df39dd1b6448a25ff3d6f2ff5411f52ef3e52fa5"
+        "sourceSha256": "9439b41e7b411d439f4aa6c95b77b879a63e64fe010d61e24d41797d95afb02c"
       },
       {
         "metadata": {
