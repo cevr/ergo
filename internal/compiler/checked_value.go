@@ -261,11 +261,21 @@ func (a *checkedValueArena) provider(provider TypeID, ownership, captures []Owne
 //     unknown payload owners (fail closed, see completeEvaluation).
 //   - uses is the dereference obligation of the evaluation (design §4.2):
 //     the handles the layers it executes use.
+//   - pending is the failures of forked children which may be unobserved
+//     at an exit of the evaluation (design §5.3), keyed at layer 0. Their
+//     labels are in failureRow: the closing owner raises them.
+//   - live is the failures of children forked by the evaluation which no
+//     exit has passed yet. Their labels are not in failureRow: a later
+//     join or interrupt in the same body may still observe them. An exit
+//     (a statement which may fail, a fail, the end of a function body)
+//     moves them to pending; an owner edge raises both.
 type ExpressionEvaluation struct {
 	failureRow RowID
 	serviceRow RowID
 	payloads   map[string][]OwnershipFact
 	uses       []OwnershipFact
+	pending    failureEvidence
+	live       failureEvidence
 }
 
 func (e ExpressionEvaluation) failureRowID() RowID { return e.failureRow }
@@ -303,5 +313,7 @@ func (c *checker) unionEvaluationFacts(a, b ExpressionEvaluation) ExpressionEval
 	// raises without evidence stays unknown in the union.
 	out.payloads = mergePayloads(c.completeEvaluation(a).payloads, c.completeEvaluation(b).payloads)
 	out.uses = mergeFacts(a.uses, b.uses)
+	out.pending = mergeFailures(a.pending, b.pending)
+	out.live = mergeFailures(a.live, b.live)
 	return out
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -18,11 +19,7 @@ import (
 // The ownership matrix (lane E2 R5) decides every generated program and
 // every hand probe with the checker and compares the verdict with runtime
 // truth recorded by executing the same program with ownership refusals
-// erased. Programs the checker still decides wrongly are listed in
-// testdata/ownership_matrix/allowlist.json. The allowlist only shrinks: a new
-// wrong verdict fails, and an allowlisted entry that is now decided
-// correctly fails until it is removed (EFFRA_SHRINK_OWNERSHIP_ALLOWLIST=1
-// removes such entries and never adds one).
+// erased. Every verdict must equal its truth on every target.
 
 const ownershipFixturePlaceholder = "{{fixture}}"
 
@@ -38,15 +35,15 @@ type ownershipProbe struct {
 	JS   string `json:"js,omitempty"`
 }
 
-type ownershipAllowance struct {
-	Set    string `json:"set"`
-	Name   string `json:"name"`
-	Target string `json:"target"`
-	Class  string `json:"class"`
+type ownershipCase struct {
+	Set    string
+	Name   string
+	Target string
+	Class  string
 }
 
 type ownershipDecision struct {
-	ownershipAllowance
+	ownershipCase
 	diagnostics []Diagnostic
 	reports     []ownershipReport
 }
@@ -148,11 +145,10 @@ type ownershipMatrix struct {
 	sources   map[string]string
 	truths    map[string]string
 	decisions []ownershipDecision
-	allowed   []ownershipAllowance
 }
 
 // loadOwnershipMatrix reads the generated programs, the hand probes, their
-// truth and the allowlist, and decides every pair when decide is set.
+// truth, and decides every pair when decide is set.
 func loadOwnershipMatrix(t *testing.T, fixture string, decide bool) ownershipMatrix {
 	t.Helper()
 	var truthRows []ownershipTruth
@@ -160,7 +156,6 @@ func loadOwnershipMatrix(t *testing.T, fixture string, decide bool) ownershipMat
 	m := ownershipMatrix{sources: map[string]string{}, truths: map[string]string{}}
 	readOwnershipJSON(t, filepath.Join("testdata", "ownership_matrix", "truth.json"), &truthRows)
 	readOwnershipJSON(t, filepath.Join("testdata", "ownership_probes", "probes.json"), &probes)
-	readOwnershipJSON(t, filepath.Join("testdata", "ownership_matrix", "allowlist.json"), &m.allowed)
 	programs := ownershipMatrixPrograms(fixture)
 	if len(programs) != len(truthRows) {
 		t.Fatalf("generator yields %d programs, truth records %d", len(programs), len(truthRows))
@@ -173,10 +168,10 @@ func loadOwnershipMatrix(t *testing.T, fixture string, decide bool) ownershipMat
 		}
 		m.sources["matrix/"+program.Name] = program.Source
 		m.truths["matrix/"+program.Name+"/go"] = truth.Go
-		jobs = append(jobs, ownershipDecision{ownershipAllowance: ownershipAllowance{Set: "matrix", Name: program.Name, Target: "go"}})
+		jobs = append(jobs, ownershipDecision{ownershipCase: ownershipCase{Set: "matrix", Name: program.Name, Target: "go"}})
 		if program.JSRunnable {
 			m.truths["matrix/"+program.Name+"/js"] = truth.JS
-			jobs = append(jobs, ownershipDecision{ownershipAllowance: ownershipAllowance{Set: "matrix", Name: program.Name, Target: "js"}})
+			jobs = append(jobs, ownershipDecision{ownershipCase: ownershipCase{Set: "matrix", Name: program.Name, Target: "js"}})
 		}
 	}
 	probeSources := ownershipProbeSources(t, fixture)
@@ -194,7 +189,7 @@ func loadOwnershipMatrix(t *testing.T, fixture string, decide bool) ownershipMat
 				continue
 			}
 			m.truths["probe/"+probe.Name+"/"+target] = truth
-			jobs = append(jobs, ownershipDecision{ownershipAllowance: ownershipAllowance{Set: "probe", Name: probe.Name, Target: target}})
+			jobs = append(jobs, ownershipDecision{ownershipCase: ownershipCase{Set: "probe", Name: probe.Name, Target: target}})
 		}
 	}
 	if decide {
@@ -203,52 +198,18 @@ func loadOwnershipMatrix(t *testing.T, fixture string, decide bool) ownershipMat
 	return m
 }
 
-func TestOwnershipMatrixRatchet(t *testing.T) {
+// TestOwnershipMatrixMatchesTruth requires every verdict of the matrix and
+// of the hand probes to equal runtime truth, on Go and on JS.
+func TestOwnershipMatrixMatchesTruth(t *testing.T) {
 	m := loadOwnershipMatrix(t, ownershipFixture(t), true)
-	allowed := map[ownershipAllowance]bool{}
-	for _, entry := range m.allowed {
-		if allowed[entry] {
-			t.Errorf("duplicate allowlist entry %+v", entry)
-		}
-		allowed[entry] = true
-	}
 	counts := map[string]int{}
-	decided := map[ownershipAllowance]bool{}
 	for _, decision := range m.decisions {
 		counts[decision.Set+"/"+decision.Target+"/"+decision.Class]++
-		if ownershipCorrect(decision.Class) {
-			continue
-		}
-		decided[decision.ownershipAllowance] = true
-		if !allowed[decision.ownershipAllowance] {
-			t.Errorf("new wrong verdict %s %s/%s: %s %v", decision.Class, decision.Set, decision.Name, decision.Target, decision.diagnostics)
+		if !ownershipCorrect(decision.Class) {
+			t.Errorf("wrong verdict %s %s/%s: %s %v", decision.Class, decision.Set, decision.Name, decision.Target, decision.diagnostics)
 		}
 	}
-	var kept []ownershipAllowance
-	for _, entry := range m.allowed {
-		if decided[entry] {
-			kept = append(kept, entry)
-		} else if os.Getenv("EFFRA_SHRINK_OWNERSHIP_ALLOWLIST") == "" {
-			t.Errorf("allowlisted %s %s/%s %s is now decided correctly or differently; remove it", entry.Class, entry.Set, entry.Name, entry.Target)
-		}
-	}
-	if os.Getenv("EFFRA_SHRINK_OWNERSHIP_ALLOWLIST") != "" && len(kept) < len(m.allowed) && !t.Failed() {
-		data, err := json.MarshalIndent(kept, "", " ")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join("testdata", "ownership_matrix", "allowlist.json"), append(data, '\n'), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	keys := slices.Sorted(func(yield func(string) bool) {
-		for key := range counts {
-			if !yield(key) {
-				return
-			}
-		}
-	})
-	for _, key := range keys {
+	for _, key := range slices.Sorted(maps.Keys(counts)) {
 		t.Logf("%s %d", key, counts[key])
 	}
 }
@@ -288,9 +249,16 @@ func TestOwnershipMatrixRaisingTwins(t *testing.T) {
 
 // TestOwnershipMatrixReportsDistinctRoots: a program refused with more than
 // one EF123 reports a distinct (origin, closing owner) root at each, so no
-// diagnostic repeats a fault an earlier one named (design §7.1).
+// diagnostic repeats a fault an earlier one named (design §7.1). The
+// programs with several reports are exactly the reviewed residual set: each
+// has several independent faults.
 func TestOwnershipMatrixReportsDistinctRoots(t *testing.T) {
 	m := loadOwnershipMatrix(t, ownershipFixture(t), true)
+	// kp_provision_out lets a provision-owned handle escape the provision
+	// edge and then reads the payload handle a handler kept; each is a
+	// fault. rv2-m4-helper-read has three recoveries, each with a handler
+	// that reads the timeout-owned payload through a different helper.
+	residual := map[string]bool{"matrix/kp_provision_out/go": false, "probe/rv2-m4-helper-read/go": false}
 	multiple := 0
 	for _, decision := range m.decisions {
 		count := 0
@@ -303,6 +271,11 @@ func TestOwnershipMatrixReportsDistinctRoots(t *testing.T) {
 			continue
 		}
 		multiple++
+		key := decision.Set + "/" + decision.Name + "/" + decision.Target
+		if _, reviewed := residual[key]; !reviewed {
+			t.Errorf("%s reports %d EF123 and is not in the reviewed residual set", key, count)
+		}
+		residual[key] = true
 		if len(decision.reports) != count {
 			t.Errorf("%s/%s %s: %d EF123 but %d recorded reports", decision.Set, decision.Name, decision.Target, count, len(decision.reports))
 			continue
@@ -320,23 +293,22 @@ func TestOwnershipMatrixReportsDistinctRoots(t *testing.T) {
 			}
 		}
 	}
+	for key, seen := range residual {
+		if !seen {
+			t.Errorf("residual %s no longer reports several EF123; update the reviewed set", key)
+		}
+	}
 	t.Logf("programs with more than one EF123: %d", multiple)
 }
 
 // TestOwnershipMatrixNativeTruth executes a sample natively with the real Go
-// backend: an admitted safe program, an admitted program the allowlist still
-// records as unsafe (its native run must observe the closed handle), and the
-// admitted safe hand probes. The native verdict must equal recorded truth.
+// backend: an admitted safe program, the admitted safe hand probes and an
+// observer row whose joined child's failure is recovered where the join
+// raises it. The native verdict must equal recorded truth.
 func TestOwnershipMatrixNativeTruth(t *testing.T) {
 	fixture := ownershipFixture(t)
 	m := loadOwnershipMatrix(t, fixture, false)
-	sample := []string{"matrix/s1_run@1_plain", "probe/h2-final-run-control", "probe/rv2-rows-nested-scope-join"}
-	for _, entry := range m.allowed {
-		if entry.Class == "red-admitted" && entry.Target == "go" && m.truths[entry.Set+"/"+entry.Name+"/go"] == "unsafe" {
-			sample = append(sample, entry.Set+"/"+entry.Name)
-			break
-		}
-	}
+	sample := []string{"matrix/s1_run@1_plain", "probe/h2-final-run-control", "probe/rv2-rows-nested-scope-join", "matrix/rw_join_observer_ignore"}
 	for _, key := range sample {
 		truth := m.truths[key+"/go"]
 		r := CompileFor(m.sources[key], "go")

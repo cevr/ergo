@@ -209,24 +209,27 @@ func heldAt(facts []OwnershipFact, layer int) []OwnershipFact {
 // held set the caller has checked. A provider recipe keeps that held set:
 // the provider it produces holds the handles its construction captured.
 func (c *checker) executeOccurrence(e checkedExpression, owner OwnershipFact) checkedExpression {
-	out, _ := c.executeLayer(e, owner)
+	out, _, _ := c.executeLayer(e, owner)
 	return out
 }
 
 // executeLayer is executeOccurrence which also returns the payload evidence
 // of the failures the executed layer raises, owned through owner (design
-// §5.2 F2): they become failures of the executing body.
-func (c *checker) executeLayer(e checkedExpression, owner OwnershipFact) (checkedExpression, map[string][]OwnershipFact) {
+// §5.2 F2), and the failures of forked children pending on it (§5.3 rule
+// 3): both become failures of the executing body.
+func (c *checker) executeLayer(e checkedExpression, owner OwnershipFact) (checkedExpression, map[string][]OwnershipFact, failureEvidence) {
 	keepHeld := c.isKind(e, "provider")
 	held := heldAt(e.captureFacts(), 0)
 	out := c.rewriteOccurrence(c.completeFailures(e), executeRewrite(owner))
 	payloads := layerPayloads(out.failures, 0)
+	pending := layerPending(out.failures, 0)
 	out.failures = shiftFailures(out.failures, -1)
+	out.observes = nil
 	out.setCaptures(shiftHeldLayers(out.captureFacts(), -1))
 	if keepHeld {
 		out.setCaptures(normalizeFacts(append(out.captureFacts(), held...)))
 	}
-	return out, payloads
+	return out, payloads, pending
 }
 
 // closeOccurrence is close(L, owner): layer 0 executes under a closing
@@ -241,6 +244,7 @@ func (c *checker) liftOccurrence(e checkedExpression) checkedExpression {
 	out := c.rewriteOccurrence(c.completeFailures(e), liftRewrite())
 	out.setCaptures(shiftHeldLayers(out.captureFacts(), 1))
 	out.failures = shiftFailures(out.failures, 1)
+	out.observes = nil
 	return out
 }
 
@@ -248,7 +252,8 @@ func (c *checker) liftOccurrence(e checkedExpression) checkedExpression {
 func (c *checker) abstractOccurrence(e checkedExpression, region string) checkedExpression {
 	out := c.rewriteOccurrence(e, abstractRewrite(region))
 	out.setCaptures(shiftHeldLayers(out.captureFacts(), 1))
-	out.failures = shiftFailures(out.failures, 1)
+	out.failures = forgetForks(shiftFailures(out.failures, 1))
+	out.observes, out.forks = nil, nil
 	return out
 }
 
@@ -333,7 +338,8 @@ func envRewrite(env []OwnershipFact) ownerRewrite {
 //     on the body's own region was checked open where its layer executed,
 //     and a closed or unknown one was reported there;
 //   - raises the failures the body evaluation incurs, with their payload
-//     evidence abstracted like the result.
+//     evidence abstracted like the result, and carries the failures of
+//     children the body may leave unobserved as pending.
 //
 // The body occurrence's own payload evidence must be complete for its own
 // contract before invocationContract recontracts it (completeFailures).
@@ -360,5 +366,11 @@ func (c *checker) summaryOccurrence(body checkedExpression, effect bool) checked
 	out.failures = withLayerPayloads(out.failures, 0, mapPayloadFacts(payloads, func(facts []OwnershipFact) []OwnershipFact {
 		return c.abstractFacts(facts, "invocation")
 	}))
+	// The children the body may leave unobserved at an exit are pending on
+	// the call layer; no caller can name them (design §5.3).
+	pending := forgetForks(mapFailureFacts(body.evaluation.pending, func(facts []OwnershipFact) []OwnershipFact {
+		return c.abstractFacts(facts, "invocation")
+	}))
+	out.failures = mergeFailures(out.failures, pending)
 	return out
 }

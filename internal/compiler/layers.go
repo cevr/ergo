@@ -626,6 +626,10 @@ func (c *checker) provideLayer(e *Expr, env map[string]checkedExpression, inEffe
 	if len(program.ownershipFacts()) == 0 {
 		program.setOwnership(c.unknownOwnershipID(c.innermostValue(program.resultID())))
 	}
+	// The provision's node scope owns the children the program forks
+	// (layers.md:36): it raises their pending failures at its close.
+	program = c.completeFailures(program)
+	program.failures = dischargePending(program.failures, 0)
 	program = c.closeOccurrence(program, lexicalOwner(region))
 	// A failure payload the provision owns leaves the provision owned by
 	// the closed provision (design §5.4 F15), refused only where a handler

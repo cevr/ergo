@@ -1,5 +1,7 @@
 package compiler
 
+import "slices"
+
 // An expression occurrence is a tree of evidence slots. Every field of
 // checkedExpression, and of the evidence types reachable from it, belongs to
 // exactly one class:
@@ -37,6 +39,10 @@ var occurrenceSlots = map[string]occurrenceSlotClass{
 	"checkedExpression.application":      occurrenceMetadata,
 	"checkedExpression.identity":         occurrenceMetadata,
 	"checkedExpression.lexicalBinding":   occurrenceMetadata,
+	"checkedExpression.forks":            occurrenceEvidence,
+	"checkedExpression.observes":         occurrenceEvidence,
+	"checkedExpression.kills":            occurrenceRows,
+	"checkedExpression.killsAtExits":     occurrenceRows,
 
 	"CheckedValue.arena":     occurrenceMetadata,
 	"CheckedValue.contract":  occurrenceMetadata,
@@ -50,9 +56,13 @@ var occurrenceSlots = map[string]occurrenceSlotClass{
 	// body's own edges (scope, function), never rewritten with a value.
 	"ExpressionEvaluation.payloads": occurrenceRows,
 	"ExpressionEvaluation.uses":     occurrenceRows,
+	"ExpressionEvaluation.pending":  occurrenceRows,
+	"ExpressionEvaluation.live":     occurrenceRows,
 
-	"failureKey.layer": occurrenceEvidence,
-	"failureKey.label": occurrenceEvidence,
+	"failureKey.layer":   occurrenceEvidence,
+	"failureKey.label":   occurrenceEvidence,
+	"failureKey.pending": occurrenceEvidence,
+	"failureKey.fork":    occurrenceEvidence,
 
 	"OwnershipFact.Path":                occurrenceEvidence,
 	"OwnershipFact.Status":              occurrenceEvidence,
@@ -159,6 +169,10 @@ func (c *checker) joinOccurrenceSlots(a, b checkedExpression) checkedExpression 
 	t.setCaptures(mergeFacts(a.captureFacts(), b.captureFacts()))
 	t.child = mergeFacts(a.child, b.child)
 	t.callableEvidence = joinCallableEvidence(a.callableEvidence, b.callableEvidence)
+	// A joined Fiber may denote either alternative's child; a joined recipe
+	// observes only what both alternatives observe.
+	t.forks = unionStrings(a.forks, b.forks)
+	t.observes = intersectStrings(a.observes, b.observes)
 	if a.callableDecl != b.callableDecl {
 		t.callableDecl = nil
 	}
@@ -166,4 +180,28 @@ func (c *checker) joinOccurrenceSlots(a, b checkedExpression) checkedExpression 
 		t.lexicalBinding = ""
 	}
 	return t
+}
+
+func unionStrings(a, b []string) []string {
+	if len(b) == 0 {
+		return a
+	}
+	out := append([]string{}, a...)
+	for _, item := range b {
+		if !slices.Contains(out, item) {
+			out = append(out, item)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+func intersectStrings(a, b []string) []string {
+	var out []string
+	for _, item := range a {
+		if slices.Contains(b, item) {
+			out = append(out, item)
+		}
+	}
+	return out
 }

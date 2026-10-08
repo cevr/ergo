@@ -32,6 +32,37 @@ func (c *checker) refuseClosedArgument(argument checkedExpression, span Span) ch
 	return argument
 }
 
+// refuseCarriedPending refuses passing a value that may leave a forked
+// child unobserved (design §5.3) where its occurrence evidence ends: an
+// argument, whose callee sees only its parameter type, a provider
+// configuration, or a failure payload, whose handler sees only the error
+// type. A recipe type promises that executing it raises its row; a pending
+// failure is raised later, by the owner that closes after the execution,
+// so recovering the recipe where its evidence is gone would not handle it.
+// Running, binding, branching on or returning the recipe keeps its
+// evidence.
+func (c *checker) refuseCarriedPending(value checkedExpression, span Span) checkedExpression {
+	if labels := carriedPending(value, 0); len(labels) > 0 {
+		c.diagnostic("EF107", "recipe may leave forked child failures unobserved ("+strings.Join(labels, ", ")+"); a parameter, payload or joined result type cannot carry them, so join or interrupt the child first", span)
+	}
+	return value
+}
+
+// carriedPending is the labels pending on any layer of value or of a
+// recipe one of its fields holds.
+func carriedPending(value checkedExpression, depth int) []string {
+	labels := anyPendingLabels(value.failures)
+	if depth > 32 {
+		// Field occurrences are built at most this deep.
+		return labels
+	}
+	for _, field := range value.fields {
+		labels = union(labels, carriedPending(field, depth+1))
+	}
+	slices.Sort(labels)
+	return labels
+}
+
 // ownershipRoot is the closing owner behind an unsafe fact. kind is closed (a
 // closed child or timeout owner), closing (the owner an escape check closes)
 // or potential (incomplete evidence materialized in region).

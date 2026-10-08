@@ -462,12 +462,6 @@ func (c *checker) admitInterfaceSummary(dto interfaceSummary, functions []*Funct
 		body := a.occurrence(d.Body, 0)
 		ownership, captures := a.facts(d.Ownership, 0), a.facts(d.Captures, 0)
 		failures := a.failures(d.Failures, 0)
-		if len(d.Pending) != 0 || len(d.Observes) != 0 {
-			// This schema's producer encodes pending owners and
-			// observations as empty; a summary claiming them was produced
-			// by a different checker.
-			return fmt.Errorf("declaration %s carries pending evidence this checker does not produce", d.Ref)
-		}
 		if err := a.wellFormedLayers(f, ownership, captures); err != nil {
 			return err
 		}
@@ -680,12 +674,14 @@ func (a *summaryAdmission) occurrence(ref string, depth int) checkedExpression {
 // failure has one canonical encoding; a label without an entry stays ⊤.
 func (a *summaryAdmission) failures(items []summaryFailure, depth int) failureEvidence {
 	var out failureEvidence
+	var previous failureKey
 	for i, item := range items {
-		key := failureKey{item.Layer, item.Label}
-		if item.Layer < 0 || item.Layer > maxSummaryLayers || item.Label == "" || i > 0 && !failureKeyLess(failureKey{items[i-1].Layer, items[i-1].Label}, key) {
+		key := failureKey{layer: item.Layer, label: item.Label, pending: item.Pending, fork: item.Fork}
+		if item.Layer < 0 || item.Layer > maxSummaryLayers || item.Label == "" || (!item.Pending && item.Fork != "") || i > 0 && compareFailureKeys(previous, key) >= 0 {
 			a.err = fmt.Errorf("noncanonical failure evidence")
 			return nil
 		}
+		previous = key
 		if out == nil {
 			out = failureEvidence{}
 		}
@@ -694,12 +690,25 @@ func (a *summaryAdmission) failures(items []summaryFailure, depth int) failureEv
 	return out
 }
 
-// evaluation decodes an evaluation's rows, layer-0 payload evidence and
-// uses.
+// pendingAtZero decodes an evaluation's pending or live failures: pending
+// entries of layer 0.
+func (a *summaryAdmission) pendingAtZero(items []summaryFailure, depth int) failureEvidence {
+	out := a.failures(items, depth)
+	for key := range out {
+		if !key.pending || key.layer != 0 {
+			a.err = fmt.Errorf("noncanonical evaluation pending evidence")
+			return nil
+		}
+	}
+	return out
+}
+
+// evaluation decodes an evaluation's rows, layer-0 payload evidence, uses
+// and the failures of its forked children.
 func (a *summaryAdmission) evaluation(failureRow, serviceRow RowID, item summaryRows, depth int) ExpressionEvaluation {
 	var payloads map[string][]OwnershipFact
 	for i, payload := range item.Payloads {
-		if payload.Layer != 0 || payload.Label == "" || i > 0 && item.Payloads[i-1].Label >= payload.Label {
+		if payload.Layer != 0 || payload.Label == "" || payload.Pending || payload.Fork != "" || i > 0 && item.Payloads[i-1].Label >= payload.Label {
 			a.err = fmt.Errorf("noncanonical evaluation payload evidence")
 			return ExpressionEvaluation{}
 		}
@@ -708,7 +717,9 @@ func (a *summaryAdmission) evaluation(failureRow, serviceRow RowID, item summary
 		}
 		payloads[payload.Label] = canonicalDecodedFacts(a.facts(payload.Owners, depth))
 	}
-	return a.c.evaluationWith(failureRow, serviceRow, payloads, canonicalDecodedFacts(a.facts(item.Uses, depth)))
+	e := a.c.evaluationWith(failureRow, serviceRow, payloads, canonicalDecodedFacts(a.facts(item.Uses, depth)))
+	e.pending, e.live = a.pendingAtZero(item.Pending, depth), a.pendingAtZero(item.Live, depth)
+	return e
 }
 
 func canonicalDecodedFacts(facts []OwnershipFact) []OwnershipFact {
@@ -716,10 +727,6 @@ func canonicalDecodedFacts(facts []OwnershipFact) []OwnershipFact {
 		return nil
 	}
 	return facts
-}
-
-func failureKeyLess(a, b failureKey) bool {
-	return a.layer < b.layer || a.layer == b.layer && a.label < b.label
 }
 
 func (a *summaryAdmission) payloadOccurrences(items []summaryFieldOccurrence, shape []Field, depth int, complete bool) map[string]checkedExpression {

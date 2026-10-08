@@ -32,7 +32,7 @@ effect fn main() -> void { void }
 func TestFailureEvidenceRecordsTheClosedScopeOwner(t *testing.T) {
 	r := requireOwnershipAccepted(t, failureEvidencePrelude)
 	f := functionNamed(r.Program.Functions, "bad")
-	facts, ok := f.failures[failureKey{0, "WithFile"}]
+	facts, ok := f.failures[raisedKey(0, "WithFile")]
 	if !ok || !slices.ContainsFunc(facts, func(fact OwnershipFact) bool {
 		return fact.Path == "file" && fact.ownerKind == ownershipOwnerScope
 	}) {
@@ -40,7 +40,7 @@ func TestFailureEvidenceRecordsTheClosedScopeOwner(t *testing.T) {
 	}
 	// Other is declared but never raised: its evidence is proven empty,
 	// not unknown.
-	if facts, ok := f.failures[failureKey{0, "Other"}]; !ok || len(facts) != 0 {
+	if facts, ok := f.failures[raisedKey(0, "Other")]; !ok || len(facts) != 0 {
 		t.Fatalf("a declared label the body cannot raise is not proven empty: %+v", f.failures)
 	}
 }
@@ -115,14 +115,14 @@ func TestFailureEvidenceAbsentLabelFailsClosed(t *testing.T) {
 	r := requireOwnershipAccepted(t, failureEvidencePrelude)
 	c := r.projector
 	completed := c.completeFailureRows(nil, [][]string{{"WithFile", "IoError"}})
-	top, ok := completed[failureKey{0, "WithFile"}]
+	top, ok := completed[raisedKey(0, "WithFile")]
 	if !ok || len(top) == 0 || !slices.ContainsFunc(top, func(fact OwnershipFact) bool { return fact.potentialOwner && fact.Status == "unknown" }) {
 		t.Fatalf("absent handle-carrying label was not ⊤: %+v", completed)
 	}
-	if _, ok := completed[failureKey{0, "IoError"}]; ok {
+	if _, ok := completed[raisedKey(0, "IoError")]; ok {
 		t.Fatalf("a label without handles gained evidence: %+v", completed)
 	}
-	empty := failureEvidence{{0, "WithFile"}: nil}
+	empty := failureEvidence{raisedKey(0, "WithFile"): nil}
 	if kept := c.completeFailureRows(empty, [][]string{{"WithFile"}}); !equalFailures(kept, empty) {
 		t.Fatalf("completion replaced proven-empty evidence: %+v", kept)
 	}
@@ -134,12 +134,12 @@ func TestFailureEvidenceAbsentLabelFailsClosed(t *testing.T) {
 // Lifting and executing a layer are inverse on payload evidence; executing
 // returns the layer-0 payloads to the executing evaluation.
 func TestFailureEvidenceShiftIsInvertible(t *testing.T) {
-	evidence := failureEvidence{{0, "A"}: {execOwner(0)}, {1, "B"}: {lexicalOwner("scope:1")}}
+	evidence := failureEvidence{raisedKey(0, "A"): {execOwner(0)}, raisedKey(1, "B"): {lexicalOwner("scope:1")}}
 	if got := shiftFailures(shiftFailures(evidence, 1), -1); !equalFailures(got, evidence) {
 		t.Fatalf("shift(shift(F, +1), -1) != F: %+v", got)
 	}
 	executed := shiftFailures(evidence, -1)
-	if _, ok := executed[failureKey{0, "B"}]; !ok || len(executed) != 1 {
+	if _, ok := executed[raisedKey(0, "B")]; !ok || len(executed) != 1 {
 		t.Fatalf("executing did not drop layer 0 and renumber: %+v", executed)
 	}
 	if payloads := layerPayloads(evidence, 0); len(payloads) != 1 || len(payloads["A"]) != 1 {

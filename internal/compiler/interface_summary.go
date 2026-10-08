@@ -12,8 +12,8 @@ import (
 	"strings"
 )
 
-const interfaceSummarySchema = 5
-const ownershipSummarySchema = 5
+const interfaceSummarySchema = 6
+const ownershipSummarySchema = 6
 const maxInterfaceSummaryBytes = 1 << 20
 const maxInterfaceClosureBytes = 8 << 20
 const maxInterfaceTableEntries = 4096
@@ -75,31 +75,24 @@ type summaryDeclaration struct {
 	Captures       []summaryOwner     `json:"captures"`
 	ReturnEvidence string             `json:"returnEvidence"`
 	Body           string             `json:"body"`
-	// Failures, Pending and Observes complete the per-layer owner evidence
-	// (design §4.1). Failures carries the payload evidence of each call
-	// layer's failures; a handle-carrying label without an entry decodes as
-	// ⊤, so a consumer never treats missing evidence as a proof. Pending and
-	// Observes are encoded empty by this producer.
+	// Failures carries the payload evidence of each call layer's failures
+	// (design §4.1), including the failures of forked children pending on a
+	// layer (§5.3). A handle-carrying label without an ordinary entry
+	// decodes as ⊤, so a consumer never treats missing evidence as a proof.
 	Failures []summaryFailure `json:"failures"`
-	Pending  []summaryPending `json:"pending"`
-	Observes []string         `json:"observes"`
 }
 
 // summaryFailure is the payload evidence of one failure label raised by one
-// layer of an occurrence. A payload owned by a closed owner is encoded as ⊤:
-// a summary never names a transient owner of the producing module.
+// layer of an occurrence, or pending on it (Pending, with the fork instance
+// key Fork inside the forking body). A payload owned by a closed owner is
+// encoded as ⊤: a summary never names a transient owner of the producing
+// module.
 type summaryFailure struct {
-	Layer  int            `json:"layer"`
-	Label  string         `json:"label"`
-	Owners []summaryOwner `json:"owners"`
-}
-
-// summaryPending is the failure set of one forked child that may still be
-// unobserved when the executor of a layer closes its owner.
-type summaryPending struct {
-	Layer  int      `json:"layer"`
-	Key    string   `json:"key"`
-	Labels []string `json:"labels"`
+	Layer   int            `json:"layer"`
+	Label   string         `json:"label"`
+	Pending bool           `json:"pending"`
+	Fork    string         `json:"fork"`
+	Owners  []summaryOwner `json:"owners"`
 }
 type summaryParameter struct {
 	Name string `json:"name"`
@@ -141,9 +134,12 @@ type summaryRows struct {
 	Failures string `json:"failures"`
 	Services string `json:"services"`
 	// Payloads is the payload evidence of the failures incurred (layer 0),
-	// and Uses the handles the evaluation's executed layers dereference.
+	// Uses the handles the evaluation's executed layers dereference, and
+	// Pending and Live the failures of its forked children (design §5.3).
 	Payloads []summaryFailure `json:"payloads"`
 	Uses     []summaryOwner   `json:"uses"`
+	Pending  []summaryFailure `json:"pending"`
+	Live     []summaryFailure `json:"live"`
 }
 type summaryOccurrence struct {
 	Variants   []summaryVariantOccurrence `json:"variants"`
@@ -276,7 +272,7 @@ func exportInterfaceSummary(c *checker, module, sourceInput string, functions []
 		if !ok {
 			return interfaceSummary{}, fmt.Errorf("summary requires finalized declaration %s", f.Identity)
 		}
-		d := summaryDeclaration{Ref: f.Identity, Source: f.SourceID, Signature: x.typ(checked.contract.valueID()), Parameters: []summaryParameter{}, Ownership: x.facts(f, f.Ownership, 0), Captures: x.facts(f, f.Captures, 0), ReturnEvidence: x.callable(f.returnCallableEvidence), Body: x.occurrence(f, checked.body, 0), Failures: x.failures(f, f.failures, 0), Pending: []summaryPending{}, Observes: []string{}}
+		d := summaryDeclaration{Ref: f.Identity, Source: f.SourceID, Signature: x.typ(checked.contract.valueID()), Parameters: []summaryParameter{}, Ownership: x.facts(f, f.Ownership, 0), Captures: x.facts(f, f.Captures, 0), ReturnEvidence: x.callable(f.returnCallableEvidence), Body: x.occurrence(f, checked.body, 0), Failures: x.failures(f, f.failures, 0)}
 		for _, p := range f.Params {
 			d.Parameters = append(d.Parameters, summaryParameter{Name: p.Name, Type: x.typ(p.typeID)})
 		}
@@ -431,6 +427,7 @@ func (x *summaryExporter) evaluationRows(f *Function, e ExpressionEvaluation, de
 	for _, label := range slices.Sorted(maps.Keys(e.payloads)) {
 		d.Payloads = append(d.Payloads, summaryFailure{Layer: 0, Label: label, Owners: x.facts(f, transportableFacts(e.payloads[label]), depth)})
 	}
+	d.Pending, d.Live = x.failures(f, e.pending, depth), x.failures(f, e.live, depth)
 	return d
 }
 
@@ -438,7 +435,7 @@ func (x *summaryExporter) evaluationRows(f *Function, e ExpressionEvaluation, de
 func (x *summaryExporter) failures(f *Function, failures failureEvidence, depth int) []summaryFailure {
 	out := []summaryFailure{}
 	for _, key := range sortedFailureKeys(failures) {
-		out = append(out, summaryFailure{Layer: key.layer, Label: key.label, Owners: x.facts(f, transportableFacts(failures[key]), depth)})
+		out = append(out, summaryFailure{Layer: key.layer, Label: key.label, Pending: key.pending, Fork: key.fork, Owners: x.facts(f, transportableFacts(failures[key]), depth)})
 	}
 	return out
 }

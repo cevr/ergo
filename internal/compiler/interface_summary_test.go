@@ -222,6 +222,14 @@ func TestBundledTransportRejectsOwnerAndGraphCorruption(t *testing.T) {
 		{"closed payload owner", func(d *interfaceSummary) {
 			d.Declarations[0].Failures = []summaryFailure{{Layer: 0, Label: "Forged", Owners: []summaryOwner{{Path: "file", Status: "owned", OwnerKind: "scope", Region: summaryRegion{Kind: "unknown", Ordinal: -1}, Relation: summaryReference{Kind: "absent"}, Environment: []summaryEnvironmentOwner{}}}}}
 		}},
+		// Pending child evidence (design §5.3) is recomputed too: a forged
+		// pending entry or a fork instance outside pending is refused.
+		{"forged pending failure", func(d *interfaceSummary) {
+			d.Declarations[0].Failures = append(d.Declarations[0].Failures, summaryFailure{Layer: 0, Label: "Forged", Pending: true, Owners: []summaryOwner{}})
+		}},
+		{"fork without pending", func(d *interfaceSummary) {
+			d.Declarations[0].Failures = append(d.Declarations[0].Failures, summaryFailure{Layer: 0, Label: "Forged", Fork: "fork:1", Owners: []summaryOwner{}})
+		}},
 		{"noncanonical failure order", func(d *interfaceSummary) {
 			d.Declarations[0].Failures = []summaryFailure{{Layer: 1, Label: "A", Owners: []summaryOwner{}}, {Layer: 0, Label: "B", Owners: []summaryOwner{}}}
 		}},

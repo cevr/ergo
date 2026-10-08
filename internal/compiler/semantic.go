@@ -345,6 +345,20 @@ type checkedExpression struct {
 	identity         string
 	callableEvidence callableEvidence
 	lexicalBinding   string
+	// forks is the fork instances a Fiber occurrence may denote (design
+	// §5.3); join and interrupt observe a child only through a Fiber which
+	// denotes exactly one instance.
+	forks []string
+	// observes is the fork instances executing a recipe's layer 0 observes
+	// before each exit that completes it: join and interrupt, kept by
+	// recover, catch, orFail and service provision around them.
+	observes []string
+	// kills is the fork instances evaluating the expression observes before
+	// its success exit, and before each typed-failure exit when
+	// killsAtExits holds. Only run, scope, if and blocks set it; the
+	// enclosing block reads it.
+	kills        []string
+	killsAtExits bool
 }
 
 func (e checkedExpression) contractID() TypeID      { return e.value.contractID() }
@@ -2444,6 +2458,9 @@ func (c *checker) check() {
 				}
 			}
 			c.providerFunction(p, f)
+			// Callers dispatch the service method to whichever provider is
+			// in scope: its contract cannot carry a pending child failure.
+			c.requireObservedChildren(f, f.Span)
 		}
 		for _, want := range s.Methods {
 			got := methods[want.Name]
@@ -2616,8 +2633,9 @@ func (c *checker) prepareFunctionSummaries() {
 		for _, f := range cycle {
 			f.Ownership = conservativeCycleFacts(observedOwnership[f]...)
 			f.Captures = conservativeCycleFacts(observedCaptures[f]...)
-			// Inconclusive payload evidence is unknown (fail closed).
-			f.failures = nil
+			// Inconclusive payload evidence is unknown (fail closed): every
+			// failure may also come from an unobserved child.
+			f.failures = c.topPending(f)
 			f.returnCallableEvidence = callableEvidence{unresolved: true}
 		}
 	}
@@ -3890,6 +3908,11 @@ func (c *checker) functionWithLocals(f *Function, record bool, locals []Param, a
 	if !c.isKind(actual, "never") && !c.isKind(actual, "invalid") && (!compatible || (actual.isEffect() && !c.recipeType(f.returnID))) {
 		c.diagnostic("EF106", fmt.Sprintf("body returns %s; expected %s", c.displayChecked(actual), f.Return), f.Span)
 	}
+	// The end of the body is an exit: a child still unobserved there is
+	// pending on the call layer, and its failures are in the body's row
+	// (design §5.3 rules 1 and 5). An effect function invocation is not an
+	// owner, so the caller's owner raises them.
+	actual.evaluation = c.exitAll(actual.evaluation)
 	if missing := c.rowDifference(c.rowLabels(actual.evaluation.failureRowID()), c.rowLabels(f.failureID)); len(missing) > 0 {
 		c.diagnostic("EF107", "undeclared failures: "+strings.Join(missing, ", "), f.Span)
 	}
@@ -4071,8 +4094,22 @@ func (c *checker) childEvaluation(e *Expr) ExpressionEvaluation {
 	return result
 }
 
-func (c *checker) addDeferredEvaluation(e ExpressionEvaluation, t checkedExpression) ExpressionEvaluation {
-	return c.unionEvaluationFacts(e, c.evaluation(t.failureRow(), t.serviceRow()))
+// requireObservedChildren refuses a function used as a callable value when
+// its call may leave a forked child unobserved (design §5.3). A callable or
+// service method type promises that its row is raised by its invocation:
+// recover and catch around an invocation of an unknown callee handle it.
+// A pending failure is raised later, by the owner that closes after the
+// call, so no contract can carry it.
+func (c *checker) requireObservedChildren(f *Function, span Span) {
+	labels := anyPendingLabels(f.failures)
+	for _, field := range f.returnFields {
+		labels = union(labels, carriedPending(field, 1))
+	}
+	slices.Sort(labels)
+	if len(labels) == 0 {
+		return
+	}
+	c.diagnostic("EF107", f.Name+" may leave forked child failures unobserved ("+strings.Join(labels, ", ")+"); a callable or service contract cannot carry them, so join or interrupt the child first", span)
 }
 
 // blockResult says what consumes a block's final expression, which decides
@@ -4116,6 +4153,20 @@ func (c *checker) blockValue(b *Block, env map[string]checkedExpression, effect 
 	out := c.checkedData(voidTypeName)
 	env = clone(env)
 	terminated := false
+	// Fork observation is flow-sensitive (design §5.3 rule 2): a child
+	// forked by an earlier statement is pending at every exit a later
+	// statement may take before a join or interrupt observes it. killed is
+	// what the statements so far observed; guaranteed is what was observed
+	// before every exit taken so far.
+	var killed, guaranteed []string
+	exited := false
+	exit := func(observed []string) {
+		if exited {
+			guaranteed = intersectStrings(guaranteed, observed)
+		} else {
+			guaranteed, exited = append([]string{}, observed...), true
+		}
+	}
 	for index, s := range b.Statements {
 		if terminated {
 			c.diagnostic("EF109", "unreachable statement after fail", s.Span)
@@ -4138,8 +4189,11 @@ func (c *checker) blockValue(b *Block, env map[string]checkedExpression, effect 
 						fields = decl.Fields
 					}
 					payloadFacts = c.payload(s.Payload, fields, env, s.Payload.Span)
+					for _, field := range s.Payload.Fields {
+						c.refuseCarriedPending(field.Value.checked, field.Span)
+					}
 				} else {
-					payload := c.expr(s.Payload, env, false)
+					payload := c.refuseCarriedPending(c.expr(s.Payload, env, false), s.Payload.Span)
 					if decl := c.errors[s.Name]; decl != nil && len(decl.Fields) == 1 {
 						payloadFacts = prependFacts(decl.Fields[0].Name, heldFacts(payload, 0))
 					}
@@ -4159,7 +4213,9 @@ func (c *checker) blockValue(b *Block, env map[string]checkedExpression, effect 
 				// satisfy every declared payload field.
 				payloadFacts = c.payload(&Expr{Kind: "payload", Span: s.Span}, decl.Fields, env, s.Span)
 			}
-			previousEvaluation := out.evaluation
+			// fail is an exit: every child still unobserved is pending.
+			previousEvaluation := c.exitAll(out.evaluation)
+			exit(killed)
 			out = c.checkedData("never")
 			out.evaluation = c.unionEvaluationFacts(previousEvaluation, c.evaluationWith(c.internRow([]string{s.Name}), emptyRowID, map[string][]OwnershipFact{s.Name: payloadFacts}, nil))
 			terminated = true
@@ -4175,7 +4231,20 @@ func (c *checker) blockValue(b *Block, env map[string]checkedExpression, effect 
 		if escaping := expandRelations(heldFacts(t, 0)); s.Kind != "let" && !selectedTail && (hasPotentialOwner(escaping) || hasOwnedClosed(escaping)) {
 			c.reportOwnership("value owned by a closing scope cannot escape", s.Span, ownershipRoots(escaping, ""))
 		}
-		out.evaluation = c.unionEvaluationFacts(out.evaluation, t.executed)
+		current := out.evaluation
+		if len(c.rowLabels(t.executed.failureRowID())) > 0 {
+			// The statement may exit: the children forked before it and
+			// not observed before that exit stay pending.
+			crossing, observed := current.live, killed
+			if t.killsAtExits {
+				crossing, observed = killForks(crossing, t.kills), unionStrings(killed, t.kills)
+			}
+			current = c.exitPending(current, crossing)
+			exit(observed)
+		}
+		current.live = killForks(current.live, t.kills)
+		killed = unionStrings(killed, t.kills)
+		out.evaluation = c.unionEvaluationFacts(current, t.executed)
 		if s.Kind == "let" {
 			if _, exists := env[s.Name]; exists {
 				c.diagnostic("EF101", "duplicate local "+s.Name, s.Span)
@@ -4202,6 +4271,10 @@ func (c *checker) blockValue(b *Block, env map[string]checkedExpression, effect 
 			out.evaluation = c.unionEvaluationFacts(previousEvaluation, t.executed)
 		}
 	}
+	// The success exit: the block exports what it observed before every
+	// exit.
+	exit(killed)
+	out.kills, out.killsAtExits = guaranteed, true
 	return out
 }
 
@@ -4248,6 +4321,7 @@ func (c *checker) expr(e *Expr, env map[string]checkedExpression, inEffect bool)
 				c.diagnostic("EF125", "row-polymorphic functions require direct application; first-class polymorphic values are unsupported", e.Span)
 			}
 			t = c.checkedFunction(f, true, false)
+			c.requireObservedChildren(f, e.Span)
 			t.setOwnership(nil)
 			e.ResolvedFunction = f
 			e.Text = "function"
@@ -4283,7 +4357,7 @@ func (c *checker) expr(e *Expr, env map[string]checkedExpression, inEffect bool)
 				}
 				argumentTypes := make([]checkedExpression, len(e.Args))
 				for i, arg := range e.Args {
-					got := c.expr(arg, env, false)
+					got := c.refuseCarriedPending(c.expr(arg, env, false), arg.Span)
 					argumentTypes[i] = got
 					if i < len(provider.Params) && (got.isEffect() || !c.sameType(got, provider.Params[i].Type)) {
 						c.diagnostic("EF106", "provider configuration argument must be "+provider.Params[i].Type, arg.Span)
@@ -4348,7 +4422,7 @@ func (c *checker) expr(e *Expr, env map[string]checkedExpression, inEffect bool)
 			c.diagnostic("EF106", "incorrect argument count", e.Span)
 		}
 		for i, a := range e.Args {
-			arg := c.refuseClosedArgument(c.expr(a, env, inEffect), a.Span)
+			arg := c.refuseCarriedPending(c.refuseClosedArgument(c.expr(a, env, inEffect), a.Span), a.Span)
 			argumentTypes[i] = arg
 			handlerArgument := false
 			for _, policy := range f.CallbackPolicies {
@@ -4459,6 +4533,7 @@ func (c *checker) expr(e *Expr, env map[string]checkedExpression, inEffect bool)
 						c.diagnostic("EF125", "row-polymorphic functions require direct application; first-class polymorphic values are unsupported", e.Span)
 					}
 					t = c.checkedFunction(f, true, false)
+					c.requireObservedChildren(f, e.Span)
 					t.setOwnership(nil)
 					e.ResolvedFunction = f
 					e.Text = "function"
@@ -4531,6 +4606,7 @@ func (c *checker) expr(e *Expr, env map[string]checkedExpression, inEffect bool)
 			result.executed = t.executed
 			// GoError carries no handle (design §5.2 F8).
 			result.failures = t.failures
+			result.observes = t.observes
 			t = result
 		}
 	case "scope":
@@ -4543,7 +4619,10 @@ func (c *checker) expr(e *Expr, env map[string]checkedExpression, inEffect bool)
 		// leaves it owned by the closed scope, refused only where a handler
 		// dereferences it, and the obligations its body met inside the
 		// scope are discharged.
-		closing := c.completeEvaluation(t.evaluation)
+		// The scope owns the children its body forked: it raises their
+		// failures when it closes (design §5.3 rule 4, F14).
+		kills := t.kills
+		closing := c.dischargeEvaluation(t.evaluation)
 		closing.payloads = mapPayloadFacts(closing.payloads, func(facts []OwnershipFact) []OwnershipFact {
 			return c.closeRegionFacts(facts, scopeRegion, ownershipOwnerScope)
 		})
@@ -4561,6 +4640,8 @@ func (c *checker) expr(e *Expr, env map[string]checkedExpression, inEffect bool)
 			rejected.evaluation, rejected.executed = t.evaluation, t.executed
 			t = rejected
 		}
+		// The scope exports the observations its body guarantees.
+		t.kills, t.killsAtExits = kills, true
 	case "fork":
 		inner := c.expr(e.Left, env, inEffect)
 		if !inEffect {
@@ -4572,15 +4653,22 @@ func (c *checker) expr(e *Expr, env map[string]checkedExpression, inEffect bool)
 			c.requireOpenHeldCaptures(inner, e.Span)
 		}
 		childRegion := fmt.Sprintf("child:%d", e.Span.Offset)
+		forkKey := fmt.Sprintf("fork:%d", e.Span.Offset)
 		fiberFailure := inner.failureRow()
 		// The child executes its recipe under its own owner, which closes
 		// before a joined recipe can observe the child's result. This owner is
 		// distinct from the owner of the Fiber handle returned to the parent.
+		// The child's scope is the owner of its own forks: their pending
+		// failures are raised by the child (design §5.4, fork edge).
 		var child, captures []OwnershipFact
 		var childFailures map[string][]OwnershipFact
 		var resultFailures failureEvidence
 		if inner.isEffect() {
-			bound, raised := c.executeLayer(inner, closedOwner(ownershipOwnerChild, childRegion))
+			inner = c.completeFailures(inner)
+			inner.failures = dischargePending(inner.failures, 0)
+			// join returns the child's result by its type alone.
+			c.refuseCarriedPending(inner, e.Span)
+			bound, raised, _ := c.executeLayer(inner, closedOwner(ownershipOwnerChild, childRegion))
 			child, captures, childFailures = bound.ownershipFacts(), bound.captureFacts(), raised
 			// A joined recipe's later layers are the child's result layers,
 			// numbered under the join's binder.
@@ -4590,11 +4678,22 @@ func (c *checker) expr(e *Expr, env map[string]checkedExpression, inEffect bool)
 		}
 		t = checkedExpression{value: c.values.fiber(inner.resultID(), fiberFailure, []OwnershipFact{{Status: "owned", Region: c.region, Origin: "fork", ownerKind: ownershipOwnerLexical}}, captures)}
 		t.child = child
+		t.forks = []string{forkKey}
 		// The child's failures are owned by the closed child owner (design
 		// §5.2 F11); the Fiber carries them, numbered like its joined
 		// recipe, for join and interrupt.
 		t.failures = withLayerPayloads(resultFailures, 0, childFailures)
-		t.evaluation = c.unionEvaluationFacts(inner.evaluation, c.evaluationWith(inner.failureRow(), inner.serviceRow(), childFailures, heldAt(inner.captureFacts(), 0)))
+		// The fork charges no row (design §5.3 rule 1): the child's failures
+		// are live on the forking body until a join or interrupt observes
+		// the child, and pending once an exit may leave it unobserved.
+		forked := c.evaluationWith(emptyRowID, inner.serviceRow(), nil, heldAt(inner.captureFacts(), 0))
+		for _, label := range c.rowLabels(inner.failureRow()) {
+			if forked.live == nil {
+				forked.live = failureEvidence{}
+			}
+			forked.live[failureKey{label: label, pending: true, fork: forkKey}] = cloneFacts(childFailures[label])
+		}
+		t.evaluation = c.unionEvaluationFacts(inner.evaluation, forked)
 		for i := range t.child {
 			if t.child[i].Region == childRegion && t.child[i].Status == "owned" {
 				t.child[i].Origin = "child-acquisition"
@@ -4619,6 +4718,11 @@ func (c *checker) expr(e *Expr, env map[string]checkedExpression, inEffect bool)
 		}
 		// Layer 0 executes under the timeout owner, which has closed by the
 		// time its success is observable: close(L, timeout).
+		// The timeout child owns the children its layer forks (design §5.4):
+		// it raises their failures, and a timed-out join observes nothing.
+		t = c.completeFailures(t)
+		t.failures = dischargePending(t.failures, 0)
+		t.observes = nil
 		t = c.closeOccurrence(t, closedOwner(ownershipOwnerTimeout, timeoutRegion))
 		t.value = c.recontractRows(t, c.internRow(union(c.rowLabels(t.failureRow()), []string{"Timeout"})), c.internRow(union(c.rowLabels(t.serviceRow()), []string{"Scheduler"})))
 	case "run":
@@ -4638,15 +4742,23 @@ func (c *checker) expr(e *Expr, env map[string]checkedExpression, inEffect bool)
 		// raises layer 0's failures with their payload evidence and uses
 		// the handles layer 0 holds (design §4.2, §5.2 F2).
 		var payloads map[string][]OwnershipFact
+		var pending failureEvidence
 		if inner.isEffect() {
-			executed, raised := c.executeLayer(inner, lexicalOwner(c.region))
+			executed, raised, unobserved := c.executeLayer(inner, lexicalOwner(c.region))
 			t.setOwnership(executed.ownershipFacts())
 			t.setCaptures(executed.captureFacts())
 			t.fields = executed.fields
 			t.failures = executed.failures
-			payloads = raised
+			payloads, pending = raised, unobserved
 		}
-		t.evaluation = c.unionEvaluationFacts(inner.evaluation, c.evaluationWith(inner.failureRow(), inner.serviceRow(), payloads, heldAt(inner.captureFacts(), 0)))
+		t.observes, t.forks = nil, nil
+		executedLayer := c.evaluationWith(inner.failureRow(), inner.serviceRow(), payloads, heldAt(inner.captureFacts(), 0))
+		executedLayer.pending = pending
+		t.evaluation = c.unionEvaluationFacts(inner.evaluation, executedLayer)
+		// Executing a join or interrupt observes its child before both of
+		// its exits; a failure of building the recipe exits before that.
+		t.kills = inner.observes
+		t.killsAtExits = len(c.rowLabels(inner.evaluation.failureRowID())) == 0
 		if len(c.rowLabels(inner.failureRow())) > 0 {
 			c.reasons = append(c.reasons, Contribution{"failure", c.rowLabels(inner.failureRow()), e.Span})
 		}
@@ -4694,10 +4806,13 @@ func (c *checker) expr(e *Expr, env map[string]checkedExpression, inEffect bool)
 			lifted.value = c.values.recipe(fallback.valueID(), checkedEffectCallable, emptyRowID, emptyRowID, lifted.ownershipFacts(), lifted.captureFacts())
 			fallback = lifted
 		}
+		observes := t.observes
 		t = c.joinOccurrence(t, fallback, e.Span)
-		failureLabels := remove(c.rowLabels(t.failureRow()), e.Name)
-		t.value = c.recontractRows(t, c.internRow(failureLabels), t.serviceRow())
-		t = c.completeFailures(t)
+		t.observes = observes
+		// The fallback handles every ordinary raise of the label.
+		t.failures = withLayerPayloads(t.failures, 0, withoutLabel(layerPayloads(t.failures, 0), e.Name))
+		t.value = c.recontractRows(t, c.internRow(c.handledRow(t, e.Name)), t.serviceRow())
+		t = c.completeHandled(t, e.Name)
 	case "recover":
 		t = c.recoverFailure(e, env, inEffect)
 	case "construct":
@@ -4737,12 +4852,21 @@ func (c *checker) expr(e *Expr, env map[string]checkedExpression, inEffect bool)
 			}
 		}
 		t.evaluation = c.unionEvaluationFacts(condition.evaluation, c.unionEvaluationFacts(a.evaluation, b.evaluation))
+		// Either arm runs: only what both arms observe is observed, and a
+		// failing condition exits before either arm.
+		t.kills, t.killsAtExits = nil, false
+		if len(c.rowLabels(condition.evaluation.failureRowID())) == 0 && a.killsAtExits && b.killsAtExits {
+			t.kills, t.killsAtExits = intersectStrings(a.kills, b.kills), true
+		}
 	default:
 		c.diagnostic("EF103", "unsupported expression "+e.Kind, e.Span)
 	}
 	// Every checked expression owns one evaluation summary. Child summaries are
 	// shared through this node instead of being recomputed by each consumer.
 	t.evaluation = c.unionEvaluationFacts(t.evaluation, c.childEvaluation(e))
+	if e.Kind != "run" && e.Kind != "scope" && e.Kind != "if" {
+		t.kills, t.killsAtExits = nil, false
+	}
 	if t.callableDecl == nil && t.application == nil {
 		t.identity = c.typeNodeID(t.contractID())
 	}
@@ -5137,6 +5261,12 @@ func (c *checker) fiberCall(e *Expr, env map[string]checkedExpression, inEffect 
 		t = checkedExpression{value: c.values.recipe(c.canonicalRef(typeRef(voidTypeName)), checkedEffectCallable, emptyRowID, emptyRowID, nil, fiber)}
 	default:
 		c.diagnostic("EF102", "unknown fiber operation "+e.Left.Name, e.Span)
+	}
+	// join and interrupt wait for the child and mark it observed before
+	// either of their exits (design §5.3 rule 2). A Fiber which may denote
+	// several fork instances observes none of them; cancel never waits.
+	if (e.Left.Name == "join" || e.Left.Name == "interrupt") && len(inner.forks) == 1 {
+		t.observes = []string{inner.forks[0]}
 	}
 	e.Text = "fiber"
 	e.checked = t.clone()

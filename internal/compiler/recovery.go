@@ -73,17 +73,47 @@ func (c *checker) recoverFailure(e *Expr, env map[string]checkedExpression, inEf
 	t.callableDecl = nil
 	// The handled failure leaves the recovered layer; the handler's own
 	// failures are raised by that layer's execution.
-	recovered := layerPayloads(t.failures, 0)
-	delete(recovered, e.Name)
-	t.failures = mergeFailures(withLayerPayloads(t.failures, 0, recovered), handled.failures)
-	failures := remove(c.rowLabels(t.failureRow()), e.Name)
+	failures := c.handledRow(t, e.Name)
+	t.failures = mergeFailures(withLayerPayloads(t.failures, 0, withoutLabel(layerPayloads(t.failures, 0), e.Name)), handled.failures)
 	services := c.rowLabels(t.serviceRow())
 	if node.Mode == "effect" {
 		failures = union(failures, c.rowLabels(node.FailureRow))
 		services = union(services, c.rowLabels(node.ServiceRow))
 	}
 	t.value = c.recontractRows(t, c.internRow(failures), c.internRow(services))
+	return c.completeHandled(t, e.Name)
+}
+
+// handledRow is the failure row of a recipe once recover or catch handles
+// label: the label leaves the row unless a forked child may still raise it
+// where an owner closes, which no handler around the layer observes (design
+// §5.3 rule 5).
+func (c *checker) handledRow(t checkedExpression, label string) []string {
+	labels := c.rowLabels(t.failureRow())
+	if slices.Contains(pendingLabels(t.failures, 0), label) {
+		return labels
+	}
+	return remove(labels, label)
+}
+
+// completeHandled completes a recovered recipe's evidence. A handled label
+// which stays in the row only as pending has no ordinary raise left unless
+// the handler raises it again: its ordinary payload is proven empty.
+func (c *checker) completeHandled(t checkedExpression, label string) checkedExpression {
+	if slices.Contains(pendingLabels(t.failures, 0), label) {
+		if _, raised := t.failures[raisedKey(0, label)]; !raised {
+			t.failures = cloneFailures(t.failures)
+			t.failures[raisedKey(0, label)] = nil
+		}
+	}
 	return c.completeFailures(t)
+}
+
+// withoutLabel is payloads without label's entry.
+func withoutLabel(payloads map[string][]OwnershipFact, label string) map[string][]OwnershipFact {
+	out := clonePayloads(payloads)
+	delete(out, label)
+	return out
 }
 
 // freeRecoveredLayer is free_L (design §5.5): the handles a recovery

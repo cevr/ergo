@@ -428,7 +428,7 @@ func (c *checker) callableCall(e *Expr, env map[string]checkedExpression, inEffe
 	}
 	arguments := make([]checkedExpression, len(e.Args))
 	for i, arg := range e.Args {
-		arguments[i] = c.refuseClosedArgument(c.expr(arg, env, inEffect), arg.Span)
+		arguments[i] = c.refuseCarriedPending(c.refuseClosedArgument(c.expr(arg, env, inEffect), arg.Span), arg.Span)
 		if i < len(node.Args) && !c.assignable(arguments[i].valueID(), node.Args[i], 0) {
 			c.diagnostic("EF106", "callback argument has incompatible type", arg.Span)
 		}

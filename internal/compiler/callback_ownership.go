@@ -337,7 +337,7 @@ func (c *checker) relationInvocation(callee callableEvidence, arguments []checke
 			if out.failures == nil {
 				out.failures = failureEvidence{}
 			}
-			out.failures[failureKey{layer, label}] = normalizeFacts(facts)
+			out.failures[raisedKey(layer, label)] = normalizeFacts(facts)
 		}
 	}
 	atom := func(path string, held int) OwnershipFact {
@@ -460,7 +460,7 @@ func (c *checker) opaqueFailures(given []OwnershipFact, rows [][]string, env []O
 			if out == nil {
 				out = failureEvidence{}
 			}
-			out[failureKey{layer, label}] = normalizeFacts(facts)
+			out[raisedKey(layer, label)] = normalizeFacts(facts)
 		}
 	}
 	return out
@@ -534,7 +534,7 @@ func (c *checker) resolveRelation(fact OwnershipFact, callee callableEvidence, a
 	evidence := c.invocationEvidence(callee, arguments, relation.result, relation.effect, emptyRowID, env, depth)
 	var out []OwnershipFact
 	if relation.failure != "" {
-		payload, ok := evidence.failures[failureKey{relation.held, relation.failure}]
+		payload, ok := evidence.failures[raisedKey(relation.held, relation.failure)]
 		if !ok {
 			// The resolved callee raises the failure without evidence.
 			top := budgetTop(fact)

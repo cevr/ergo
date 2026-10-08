@@ -3,6 +3,7 @@ package compiler
 import (
 	"maps"
 	"slices"
+	"strings"
 )
 
 // Failure payload evidence (design §4.1, §5.2). A recipe occurrence carries
@@ -18,9 +19,24 @@ import (
 // failures are layer 0, closed terms owned by the closed child owner.
 
 // failureKey names the payload of failure label raised by layer layer.
+//
+// A pending key (design §5.3) names a failure of a forked child which may
+// be unobserved when the executor's owner closes: the runtime raises it at
+// that owner's close, so recover and catch around the layer cannot handle
+// it. fork is the fork instance key inside the body that forked the child
+// ("fork:<offset>"); it is empty once the key crosses a function edge,
+// where no caller can name the child's Fiber. An ordinary failure has
+// pending false and an empty fork.
 type failureKey struct {
-	layer int
-	label string
+	layer   int
+	label   string
+	pending bool
+	fork    string
+}
+
+// raisedKey is the key of the ordinary failure label raised by layer.
+func raisedKey(layer int, label string) failureKey {
+	return failureKey{layer: layer, label: label}
 }
 
 // failureEvidence maps each failure of an occurrence's layers to its payload
@@ -114,7 +130,7 @@ func shiftFailures(f failureEvidence, delta int) failureEvidence {
 func layerPayloads(f failureEvidence, layer int) map[string][]OwnershipFact {
 	var out map[string][]OwnershipFact
 	for key, facts := range f {
-		if key.layer != layer {
+		if key.layer != layer || key.pending {
 			continue
 		}
 		if out == nil {
@@ -125,16 +141,16 @@ func layerPayloads(f failureEvidence, layer int) map[string][]OwnershipFact {
 	return out
 }
 
-// withLayerPayloads replaces the payloads of layer layer.
+// withLayerPayloads replaces the ordinary payloads of layer layer.
 func withLayerPayloads(f failureEvidence, layer int, payloads map[string][]OwnershipFact) failureEvidence {
 	out := failureEvidence{}
 	for key, facts := range f {
-		if key.layer != layer {
+		if key.layer != layer || key.pending {
 			out[key] = cloneFacts(facts)
 		}
 	}
 	for label, facts := range payloads {
-		out[failureKey{layer, label}] = cloneFacts(facts)
+		out[raisedKey(layer, label)] = cloneFacts(facts)
 	}
 	if len(out) == 0 {
 		return nil
@@ -167,19 +183,26 @@ func mapPayloadFacts(p map[string][]OwnershipFact, rewrite func([]OwnershipFact)
 
 func sortedFailureKeys(f failureEvidence) []failureKey {
 	keys := slices.Collect(maps.Keys(f))
-	slices.SortFunc(keys, func(a, b failureKey) int {
-		if a.layer != b.layer {
-			return a.layer - b.layer
-		}
-		if a.label < b.label {
-			return -1
-		}
-		if a.label > b.label {
+	slices.SortFunc(keys, compareFailureKeys)
+	return keys
+}
+
+// compareFailureKeys orders keys by layer, ordinary before pending, fork
+// instance and label.
+func compareFailureKeys(a, b failureKey) int {
+	if a.layer != b.layer {
+		return a.layer - b.layer
+	}
+	if a.pending != b.pending {
+		if a.pending {
 			return 1
 		}
-		return 0
-	})
-	return keys
+		return -1
+	}
+	if c := strings.Compare(a.fork, b.fork); c != 0 {
+		return c
+	}
+	return strings.Compare(a.label, b.label)
 }
 
 // failurePayloadType is the payload contract of a declared failure label.
@@ -288,12 +311,22 @@ func (c *checker) raisesFailures(id TypeID) bool {
 // given failure rows.
 func (c *checker) completeFailureRows(failures failureEvidence, rows [][]string) failureEvidence {
 	var out failureEvidence
+	// Pending entries are evidence of their own; their labels stay in the
+	// rows of the layers which carry them.
+	for key, facts := range failures {
+		if key.pending {
+			if out == nil {
+				out = failureEvidence{}
+			}
+			out[key] = cloneFacts(facts)
+		}
+	}
 	for layer, labels := range rows {
 		for label, facts := range c.completePayloads(labels, layerPayloads(failures, layer)) {
 			if out == nil {
 				out = failureEvidence{}
 			}
-			out[failureKey{layer, label}] = facts
+			out[raisedKey(layer, label)] = facts
 		}
 	}
 	return out
@@ -342,7 +375,7 @@ func (c *checker) bottomFailures(f *Function) failureEvidence {
 			if out == nil {
 				out = failureEvidence{}
 			}
-			out[failureKey{layer, label}] = nil
+			out[raisedKey(layer, label)] = nil
 		}
 	}
 	return out
@@ -400,14 +433,190 @@ func (c *checker) declaredFailures(failures failureEvidence, actual, declared []
 			if layer < len(actual) && slices.Contains(actual[layer], label) {
 				continue
 			}
-			if _, ok := out[failureKey{layer, label}]; ok {
+			if _, ok := out[raisedKey(layer, label)]; ok {
 				continue
 			}
 			if out == nil {
 				out = failureEvidence{}
 			}
-			out[failureKey{layer, label}] = nil
+			out[raisedKey(layer, label)] = nil
 		}
 	}
 	return out
+}
+
+// Pending evidence (design §5.3). A forked child's failures are pending
+// on the forking body until a join or interrupt observes the child. The
+// runtime raises the failures of an unobserved child where its owner
+// closes (scope.go close, effect.go withCleanup), so they are charged to
+// the rows of every exit they may cross and raised at the owner edge.
+
+// layerPending is the pending evidence of layer, keyed at layer 0.
+func layerPending(f failureEvidence, layer int) failureEvidence {
+	var out failureEvidence
+	for key, facts := range f {
+		if !key.pending || key.layer != layer {
+			continue
+		}
+		if out == nil {
+			out = failureEvidence{}
+		}
+		key.layer = 0
+		out[key] = cloneFacts(facts)
+	}
+	return out
+}
+
+// pendingLabels is the labels pending on layer.
+func pendingLabels(f failureEvidence, layer int) []string {
+	var out []string
+	for key := range f {
+		if key.pending && key.layer == layer && !slices.Contains(out, key.label) {
+			out = append(out, key.label)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// dischargePending is an owner edge on layer: the closing owner raises the
+// pending failures, so they become ordinary failures of that layer whose
+// payloads keep their owners.
+func dischargePending(f failureEvidence, layer int) failureEvidence {
+	pending := layerPending(f, layer)
+	if len(pending) == 0 {
+		return f
+	}
+	out := failureEvidence{}
+	for key, facts := range f {
+		if key.pending && key.layer == layer {
+			continue
+		}
+		out[key] = cloneFacts(facts)
+	}
+	for key, facts := range pending {
+		raised := raisedKey(layer, key.label)
+		out[raised] = mergeFacts(out[raised], facts)
+	}
+	return out
+}
+
+// forgetForks abstracts the fork instance keys at a function edge: no
+// caller can name a child forked by the callee, so its pending failures
+// can no longer be observed.
+func forgetForks(f failureEvidence) failureEvidence {
+	if !slices.ContainsFunc(slices.Collect(maps.Keys(f)), func(key failureKey) bool { return key.fork != "" }) {
+		return f
+	}
+	out := failureEvidence{}
+	for key, facts := range f {
+		key.fork = ""
+		out[key] = mergeFacts(out[key], facts)
+	}
+	return out
+}
+
+// killForks removes the live failures of the observed fork instances.
+func killForks(f failureEvidence, forks []string) failureEvidence {
+	if len(f) == 0 || len(forks) == 0 {
+		return f
+	}
+	var out failureEvidence
+	for key, facts := range f {
+		if key.fork != "" && slices.Contains(forks, key.fork) {
+			continue
+		}
+		if out == nil {
+			out = failureEvidence{}
+		}
+		out[key] = facts
+	}
+	return out
+}
+
+// exitPending is an exit of an evaluation which live crosses: those
+// failures may be raised by the owner that closes after the exit, so they
+// become pending and join the row. A label the row did not raise before
+// has a proven-empty ordinary payload: it is raised only as pending.
+func (c *checker) exitPending(e ExpressionEvaluation, live failureEvidence) ExpressionEvaluation {
+	if len(live) == 0 {
+		return e
+	}
+	row := c.rowLabels(e.failureRow)
+	var added []string
+	for _, key := range sortedFailureKeys(live) {
+		if !slices.Contains(row, key.label) && !slices.Contains(added, key.label) {
+			added = append(added, key.label)
+		}
+	}
+	if len(added) > 0 {
+		// Complete the labels the row already raises first: one raised
+		// without evidence stays unknown.
+		e = c.completeEvaluation(e)
+		payloads := clonePayloads(e.payloads)
+		if payloads == nil {
+			payloads = map[string][]OwnershipFact{}
+		}
+		for _, label := range added {
+			payloads[label] = nil
+		}
+		e.payloads = payloads
+		e.failureRow = c.internRow(union(row, added))
+	}
+	e.pending = mergeFailures(e.pending, live)
+	return e
+}
+
+// exitAll is the success exit of a body: every live failure crosses it.
+func (c *checker) exitAll(e ExpressionEvaluation) ExpressionEvaluation {
+	live := e.live
+	e.live = nil
+	return c.exitPending(e, live)
+}
+
+// dischargeEvaluation is an owner edge on an evaluation (design §5.3 rule
+// 4): the closing owner raises every pending and live failure of the
+// children it owns, with the payloads they carry.
+func (c *checker) dischargeEvaluation(e ExpressionEvaluation) ExpressionEvaluation {
+	e = c.completeEvaluation(c.exitAll(e))
+	if len(e.pending) == 0 {
+		return e
+	}
+	payloads := clonePayloads(e.payloads)
+	for key, facts := range e.pending {
+		if payloads == nil {
+			payloads = map[string][]OwnershipFact{}
+		}
+		payloads[key.label] = mergeFacts(payloads[key.label], facts)
+	}
+	e.payloads = payloads
+	e.pending = nil
+	return e
+}
+
+// topPending is ⊤ pending evidence for a function's call layers: every
+// failure it may raise may come from an unobserved child.
+func (c *checker) topPending(f *Function) failureEvidence {
+	var out failureEvidence
+	for layer, labels := range c.callFailureRows(f.returnID, f.Effect, f.failureID) {
+		for _, label := range labels {
+			if out == nil {
+				out = failureEvidence{}
+			}
+			out[failureKey{layer: layer, label: label, pending: true}] = c.unknownPayload(label)
+		}
+	}
+	return out
+}
+
+// anyPendingLabels is the sorted labels pending on any layer.
+func anyPendingLabels(f failureEvidence) []string {
+	var labels []string
+	for key := range f {
+		if key.pending && !slices.Contains(labels, key.label) {
+			labels = append(labels, key.label)
+		}
+	}
+	slices.Sort(labels)
+	return labels
 }
