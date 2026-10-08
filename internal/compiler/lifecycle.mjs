@@ -1,6 +1,7 @@
 // Effra ownership policy over Effect's scheduler, fibers, scopes and causes.
 const __ef_owner = Context.Service("effra/runtime/Owner");
 const __ef_causeOccurrence = Context.Service("effra/runtime/CauseOccurrence");
+const __ef_causeCleanupReason = Context.Service("effra/runtime/CauseCleanup");
 // Effect deduplicates equal reason values when combining Causes. A reason's
 // occurrence is lifecycle identity, not public failure identity, so publish a
 // private marker before the first coordinator merge and retain it thereafter.
@@ -10,6 +11,19 @@ const __ef_causeOccurrences = cause => Cause.fromReasons(cause.reasons.map(reaso
   if (reason._tag === "Interrupt") return reason;
   if (reason.annotations.has(__ef_causeOccurrence.key)) return reason;
   return reason.annotate(Context.make(__ef_causeOccurrence, () => undefined), { overwrite: true });
+}));
+// Scope.close returns only finalizer failures. Mark them before combining with
+// the body's cause so equal-valued body failures keep distinct provenance.
+const __ef_causeCleanup = cause => Cause.fromReasons(cause.reasons.map(reason => {
+  if (reason._tag === "Interrupt") return reason;
+  let marked = reason;
+  if (!marked.annotations.has(__ef_causeOccurrence.key)) {
+    marked = marked.annotate(Context.make(__ef_causeOccurrence, () => undefined), { overwrite: true });
+  }
+  if (!marked.annotations.has(__ef_causeCleanupReason.key)) {
+    marked = marked.annotate(Context.make(__ef_causeCleanupReason, () => undefined), { overwrite: true });
+  }
+  return marked;
 }));
 const __ef_autoScope = program => Effect.flatMap(Effect.serviceOption(__ef_owner), owner =>
   Option.isSome(owner) ? program : __ef_scoped(program));
@@ -29,7 +43,9 @@ const __ef_useOwner = (owner, program) => Effect.provideService(
 // the ordinary typed failures of children nobody observed; defects and cleanup
 // failures stay. A close that is not aborted raises them.
 const __ef_cancelRequested = Effect.withFiber(fiber => Effect.succeed(fiber._interruptedCause !== undefined));
-const __ef_withoutFailures = cause => Cause.fromReasons(cause.reasons.filter(reason => reason._tag !== "Fail"));
+const __ef_withoutFailures = cause => Cause.fromReasons(cause.reasons.filter(reason =>
+  reason._tag !== "Fail" || reason.annotations.has(__ef_causeCleanupReason.key)
+));
 
 // A layer node's owner closes after its construction ended, so the caller passes
 // the construction's classification as constructionAborted.
@@ -48,7 +64,7 @@ const __ef_closeOwner = (owner, body, constructionAborted = false) => Effect.uni
     }
   }
   const cleanup = yield* Effect.exit(Scope.close(owner.resources, body));
-  if (Exit.isFailure(cleanup)) cause = Cause.combine(cause, __ef_causeOccurrences(cleanup.cause));
+  if (Exit.isFailure(cleanup)) cause = Cause.combine(cause, __ef_causeCleanup(cleanup.cause));
   owner.children.length = 0;
   return cause.reasons.length === 0 ? body : Exit.failCause(cause);
 }));
@@ -89,11 +105,13 @@ const __ef_interrupt = child => Effect.uninterruptibleMask(() => Effect.gen(func
 }));
 
 // The deadline won: the timed computation is abandoned. Its ordinary typed
-// failures are discarded; its defects are kept.
+// failures are discarded; defects and typed cleanup failures are kept.
 const __ef_abandoned = (cause, workExit) => {
   if (!Exit.isFailure(workExit)) return cause;
   for (const reason of workExit.cause.reasons) {
-    if (reason._tag === "Die") cause = Cause.combine(cause, __ef_causeOccurrences(Cause.fromReasons([reason])));
+    if (reason._tag === "Die" || (reason._tag === "Fail" && reason.annotations.has(__ef_causeCleanupReason.key))) {
+      cause = Cause.combine(cause, __ef_causeOccurrences(Cause.fromReasons([reason])));
+    }
   }
   return cause;
 };

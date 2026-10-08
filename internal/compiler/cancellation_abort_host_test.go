@@ -1,6 +1,13 @@
 package compiler
 
-import "testing"
+import (
+	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"testing"
+	"time"
+)
 
 // A cancellation-aborted owner discards the ordinary typed failures of the
 // children it had not observed, and a deadline which wins abandons the timed
@@ -133,5 +140,174 @@ console.log(JSON.stringify(results));
 	want := `{"interrupted":["Interrupt"],"failed":["Fail:Construct","Fail:Boom"]}` + "\n"
 	if output != want {
 		t.Fatalf("got  %swant %s", output, want)
+	}
+}
+
+// Typed failures returned by a Scope.close finalizer are cleanup failures even
+// when an abandoned owner would discard the same failure from its body. This
+// exercises the native adapter boundary directly; it does not claim that .ef
+// source currently admits typed resource releases.
+func TestJSCleanupProvenanceAtScopeCloseOnBunAndNode(t *testing.T) {
+	assertions := `
+const labels = exit => Exit.isFailure(exit) ? exit.cause.reasons.map(reason =>
+  reason._tag === 'Fail' ? 'Fail:' + reason.error._tag :
+  reason._tag === 'Die' ? 'Die:' + reason.defect.message : reason._tag
+) : ['Success'];
+
+async function nested(cleanup, aborted) {
+  let signal;
+  const registered = new Promise(resolve => signal = resolve);
+  return labels(await Effect.runPromiseExit(__ef_scoped(Effect.gen(function* () {
+    yield* __ef_fork(Effect.gen(function* () {
+      yield* Effect.addFinalizer(() => cleanup);
+      signal();
+      return yield* Effect.never;
+    }));
+    yield* Effect.promise(() => registered);
+    if (!aborted) return 'done';
+    const sibling = yield* __ef_fork(Effect.never);
+    yield* __ef_cancel(sibling);
+    return yield* __ef_join(sibling);
+  }))));
+}
+
+async function timed(cleanup, failedDeadline) {
+  let signal;
+  const registered = new Promise(resolve => signal = resolve);
+  const scheduler = {
+    sleep: () => Effect.gen(function* () {
+      yield* Effect.promise(() => registered);
+      if (failedDeadline) return yield* Effect.fail({ _tag: 'TimerBroken' });
+    }),
+    advance: () => Effect.void,
+    awaitRegistration: () => Effect.void
+  };
+  const work = Effect.gen(function* () {
+    yield* Effect.addFinalizer(() => cleanup);
+    signal();
+    return yield* Effect.never;
+  });
+  return labels(await Effect.runPromiseExit(Effect.provideService(
+    __ef_timeout(work, 1n), __ef_service_Scheduler, scheduler
+  )));
+}
+
+const results = {};
+results.normalChildCleanup = await nested(Effect.fail({ _tag: 'CleanupTyped' }), false);
+results.abortedChildCleanup = await nested(Effect.fail({ _tag: 'CleanupTyped' }), true);
+results.abortedChildCleanupDefect = await nested(Effect.die(new Error('release failed')), true);
+results.timeoutChildCleanup = await timed(Effect.fail({ _tag: 'CleanupTyped' }), false);
+results.failedDeadlineChildCleanup = await timed(Effect.fail({ _tag: 'CleanupTyped' }), true);
+results.timeoutChildCleanupDefect = await timed(Effect.die(new Error('release failed')), false);
+
+results.normalChildBody = labels(await Effect.runPromiseExit(__ef_scoped(Effect.gen(function* () {
+  const child = yield* __ef_fork(Effect.fail({ _tag: 'BodyTyped' }));
+  yield* Fiber.await(child.fiber);
+  return 'done';
+}))));
+results.abortedChildBody = labels(await Effect.runPromiseExit(__ef_scoped(Effect.gen(function* () {
+  const child = yield* __ef_fork(Effect.fail({ _tag: 'BodyTyped' }));
+  yield* Fiber.await(child.fiber);
+  const sibling = yield* __ef_fork(Effect.never);
+  yield* __ef_cancel(sibling);
+  return yield* __ef_join(sibling);
+}))));
+
+const observed = await Effect.runPromiseExit(__ef_scoped(Effect.gen(function* () {
+  const child = yield* __ef_fork(Effect.gen(function* () {
+    yield* Effect.addFinalizer(() => Effect.fail({ _tag: 'ObservedCleanup' }));
+    return yield* Effect.fail({ _tag: 'ObservedBody' });
+  }));
+  const childExit = yield* Effect.exit(__ef_join(child));
+  return labels(childExit);
+})));
+results.observedChild = Exit.isSuccess(observed) ? observed.value : labels(observed);
+
+results.outerFinalizer = labels(await Effect.runPromiseExit(__ef_scoped(Effect.gen(function* () {
+  yield* Effect.addFinalizer(() => Effect.fail({ _tag: 'OuterCleanup' }));
+  const child = yield* __ef_fork(Effect.fail({ _tag: 'BodyTyped' }));
+  yield* Fiber.await(child.fiber);
+  const sibling = yield* __ef_fork(Effect.never);
+  yield* __ef_cancel(sibling);
+  return yield* __ef_join(sibling);
+}))));
+
+const same = Object.freeze({ _tag: 'Same' });
+results.equalBodyCleanup = labels(await Effect.runPromiseExit(__ef_scoped(Effect.gen(function* () {
+  const child = yield* __ef_fork(Effect.gen(function* () {
+    yield* Effect.addFinalizer(() => Effect.fail(same));
+    return yield* Effect.fail(same);
+  }));
+  yield* Fiber.await(child.fiber);
+  const sibling = yield* __ef_fork(Effect.never);
+  yield* __ef_cancel(sibling);
+  return yield* __ef_join(sibling);
+}))));
+
+let innerRegistered;
+const innerReady = new Promise(resolve => innerRegistered = resolve);
+let outerRunning;
+const outerReady = new Promise(resolve => outerRunning = resolve);
+const sameCleanup = Object.freeze({ _tag: 'SameCleanup' });
+results.equalNestedCleanupOccurrences = labels(await Effect.runPromiseExit(__ef_scoped(Effect.gen(function* () {
+  yield* __ef_fork(Effect.gen(function* () {
+    yield* Effect.addFinalizer(() => Effect.fail(sameCleanup));
+    yield* __ef_fork(Effect.gen(function* () {
+      yield* Effect.addFinalizer(() => Effect.fail(sameCleanup));
+      innerRegistered();
+      return yield* Effect.never;
+    }));
+    yield* Effect.promise(() => innerReady);
+    outerRunning();
+    return yield* Effect.never;
+  }));
+  yield* Effect.promise(() => outerReady);
+  const sibling = yield* __ef_fork(Effect.never);
+  yield* __ef_cancel(sibling);
+  return yield* __ef_join(sibling);
+}))));
+
+console.log(JSON.stringify(results));
+`
+
+	r := CompileFor(layerApplicationSource, "js")
+	if !r.Checked {
+		t.Fatal(r.Diagnostics)
+	}
+	js, _, err := r.Emit(false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join("..", "..")
+	dir, err := os.MkdirTemp(root, ".cleanup-provenance-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	path := filepath.Join(dir, "probe.mjs")
+	if err := os.WriteFile(path, []byte(js+"\n"+assertions), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	outputs := map[string]string{}
+	for _, name := range []string{"bun", "node"} {
+		runtime, err := exec.LookPath(name)
+		if err != nil {
+			t.Fatalf("%s is required for cleanup provenance controls: %v", name, err)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		output, err := exec.CommandContext(ctx, runtime, path).CombinedOutput()
+		cancel()
+		if err != nil {
+			t.Fatalf("%s cleanup provenance probe: %v\n%s", name, err, output)
+		}
+		outputs[name] = string(output)
+	}
+
+	want := `{"normalChildCleanup":["Interrupt","Fail:CleanupTyped"],"abortedChildCleanup":["Interrupt","Fail:CleanupTyped"],"abortedChildCleanupDefect":["Interrupt","Die:release failed"],"timeoutChildCleanup":["Fail:Timeout","Fail:CleanupTyped"],"failedDeadlineChildCleanup":["Fail:TimerBroken","Fail:CleanupTyped"],"timeoutChildCleanupDefect":["Fail:Timeout","Die:release failed"],"normalChildBody":["Fail:BodyTyped"],"abortedChildBody":["Interrupt"],"observedChild":["Fail:ObservedBody","Fail:ObservedCleanup"],"outerFinalizer":["Interrupt","Fail:OuterCleanup"],"equalBodyCleanup":["Interrupt","Fail:Same"],"equalNestedCleanupOccurrences":["Interrupt","Fail:SameCleanup","Fail:SameCleanup"]}` + "\n"
+	for _, name := range []string{"bun", "node"} {
+		if outputs[name] != want {
+			t.Errorf("%s got  %swant %s", name, outputs[name], want)
+		}
 	}
 }
