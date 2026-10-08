@@ -33,6 +33,11 @@ type ownershipProbe struct {
 	Name string `json:"name"`
 	Go   string `json:"go"`
 	JS   string `json:"js,omitempty"`
+	// Witness names the probe whose execution witnesses this probe's truth.
+	// This probe's own source cannot be witnessed directly (it never runs the
+	// shape, or its failure races the program's exit); the witness probe is
+	// the same shape made deterministic.
+	Witness string `json:"witness,omitempty"`
 }
 
 type ownershipCase struct {
@@ -62,15 +67,17 @@ func readOwnershipJSON(t *testing.T, path string, value any) {
 // ownershipClass classifies one check-only verdict against its truth: safe,
 // unsafe (use after close) or row-unsafe (a failure escaped every declared
 // row). A refusal is EF123 or EF107; any other diagnostic is malformed. An
-// unsafe program refused without EF123 is refused for the wrong reason.
+// unsafe program refused without EF123, or a row-unsafe program refused
+// without EF107, is refused for the wrong reason.
 func ownershipClass(diagnostics []Diagnostic, truth string) string {
-	refused, ownership := false, false
+	refused, ownership, rows := false, false, false
 	for _, diagnostic := range diagnostics {
 		if diagnostic.Code != "EF123" && diagnostic.Code != "EF107" {
 			return "malformed"
 		}
 		refused = true
 		ownership = ownership || diagnostic.Code == "EF123"
+		rows = rows || diagnostic.Code == "EF107"
 	}
 	switch {
 	case truth == "safe" && refused:
@@ -78,6 +85,8 @@ func ownershipClass(diagnostics []Diagnostic, truth string) string {
 	case truth == "safe":
 		return "ok-admitted"
 	case truth == "unsafe" && refused && !ownership:
+		return "ok-refused-wrong-reason"
+	case truth == "row-unsafe" && refused && !rows:
 		return "ok-refused-wrong-reason"
 	case refused:
 		return "ok-refused"
@@ -280,6 +289,9 @@ func TestOwnershipMatrixReportsDistinctRoots(t *testing.T) {
 			t.Errorf("%s/%s %s: %d EF123 but %d recorded reports", decision.Set, decision.Name, decision.Target, count, len(decision.reports))
 			continue
 		}
+		if repeated := distinctOwnershipReports(decision.reports); len(repeated) > 0 {
+			t.Errorf("%s: reports %v name only roots an earlier report named", key, repeated)
+		}
 		seen := map[reportedOwnershipRoot]bool{}
 		for _, report := range decision.reports {
 			if len(report.roots) == 0 {
@@ -380,6 +392,8 @@ func TestOwnershipMatrixDump(t *testing.T) {
 		Go     string `json:"go"`
 		JS     string `json:"js,omitempty"`
 		Source string `json:"source"`
+		// Witness is the probe key whose execution witnesses this row.
+		Witness string `json:"witness,omitempty"`
 	}
 	var rows []row
 	for _, program := range ownershipMatrixPrograms(fixture) {
@@ -393,7 +407,11 @@ func TestOwnershipMatrixDump(t *testing.T) {
 	readOwnershipJSON(t, filepath.Join("testdata", "ownership_probes", "probes.json"), &probes)
 	sources := ownershipProbeSources(t, fixture)
 	for _, probe := range probes {
-		rows = append(rows, row{Set: "probe", Name: probe.Name, Go: probe.Go, JS: probe.JS, Source: sources[probe.Name]})
+		r := row{Set: "probe", Name: probe.Name, Go: probe.Go, JS: probe.JS, Source: sources[probe.Name]}
+		if probe.Witness != "" {
+			r.Witness = "probe/" + probe.Witness
+		}
+		rows = append(rows, r)
 	}
 	data, err := json.MarshalIndent(rows, "", " ")
 	if err != nil {
@@ -401,5 +419,60 @@ func TestOwnershipMatrixDump(t *testing.T) {
 	}
 	if err := os.WriteFile(filepath.Join(dir, "programs.json"), data, 0o600); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// TestOwnershipProbeWitnessesAreExecutable: a probe's recorded truth is
+// witnessed by executing it, or by executing the probe it names, which must
+// itself be executed and record the same truth.
+func TestOwnershipProbeWitnessesAreExecutable(t *testing.T) {
+	var probes []ownershipProbe
+	readOwnershipJSON(t, filepath.Join("testdata", "ownership_probes", "probes.json"), &probes)
+	byName := map[string]ownershipProbe{}
+	for _, probe := range probes {
+		byName[probe.Name] = probe
+	}
+	witnessed := 0
+	for _, probe := range probes {
+		if probe.Witness == "" {
+			continue
+		}
+		witnessed++
+		twin, ok := byName[probe.Witness]
+		switch {
+		case !ok:
+			t.Errorf("%s names missing witness %s", probe.Name, probe.Witness)
+		case twin.Witness != "":
+			t.Errorf("%s names witness %s which is itself witnessed elsewhere", probe.Name, probe.Witness)
+		case twin.Go != probe.Go || twin.JS != probe.JS:
+			t.Errorf("%s records %s/%s, its witness %s records %s/%s", probe.Name, probe.Go, probe.JS, twin.Name, twin.Go, twin.JS)
+		}
+	}
+	if witnessed != 2 {
+		t.Errorf("want the 2 reviewed witnessed probes, got %d", witnessed)
+	}
+}
+
+// TestOwnershipClassIsStrong: a refusal must be for the recorded reason.
+func TestOwnershipClassIsStrong(t *testing.T) {
+	own := []Diagnostic{{Code: "EF123"}}
+	rows := []Diagnostic{{Code: "EF107"}}
+	for _, c := range []struct {
+		diagnostics []Diagnostic
+		truth, want string
+	}{
+		{nil, "safe", "ok-admitted"},
+		{own, "safe", "over-refused"},
+		{own, "unsafe", "ok-refused"},
+		{rows, "unsafe", "ok-refused-wrong-reason"},
+		{rows, "row-unsafe", "ok-refused"},
+		{own, "row-unsafe", "ok-refused-wrong-reason"},
+		{append(slices.Clone(own), rows...), "row-unsafe", "ok-refused"},
+		{nil, "row-unsafe", "red-admitted"},
+		{[]Diagnostic{{Code: "EF105"}}, "safe", "malformed"},
+	} {
+		if got := ownershipClass(c.diagnostics, c.truth); got != c.want {
+			t.Errorf("%v against %s: %s, want %s", c.diagnostics, c.truth, got, c.want)
+		}
 	}
 }

@@ -77,10 +77,34 @@ type reportedOwnershipRoot struct {
 	root     ownershipRoot
 }
 
-// ownershipReport is one emitted EF123 and the roots it reported first.
+// ownershipReport is one emitted EF123, the roots it reported first and every
+// root its check named. A report is a distinct fault only if its check named
+// a root no earlier report had named (design §7.1); distinctOwnershipReports
+// verifies that from the full root sets, independently of the filter which
+// computes roots.
 type ownershipReport struct {
-	span  Span
-	roots []reportedOwnershipRoot
+	span    Span
+	roots   []reportedOwnershipRoot
+	checked []reportedOwnershipRoot
+}
+
+// distinctOwnershipReports returns the indices of the reports whose check
+// named no root beyond those of the earlier reports.
+func distinctOwnershipReports(reports []ownershipReport) (repeated []int) {
+	named := map[reportedOwnershipRoot]bool{}
+	for i, report := range reports {
+		added := false
+		for _, root := range report.checked {
+			if !named[root] {
+				added = true
+			}
+			named[root] = true
+		}
+		if !added && len(report.checked) > 0 {
+			repeated = append(repeated, i)
+		}
+	}
+	return repeated
 }
 
 // ownershipRoots names the roots of facts. closing is the region an escape
@@ -127,7 +151,7 @@ func (c *checker) reportOwnershipWith(message string, span Span, roots []ownersh
 		return
 	}
 	if fresh {
-		c.ownershipReports = append(c.ownershipReports, ownershipReport{span: span, roots: first})
+		c.ownershipReports = append(c.ownershipReports, ownershipReport{span: span, roots: first, checked: slices.Clone(keys)})
 	}
 	if c.reportedOwnership == nil {
 		c.reportedOwnership = map[reportedOwnershipRoot]bool{}

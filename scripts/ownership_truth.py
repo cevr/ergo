@@ -23,6 +23,10 @@ Usage:
 generator order, as truth.json (internal/compiler/testdata/ownership_matrix/).
 It refuses an unfiltered-run violation: any row whose executed truth differs
 from the generator's oracle (or a probe's recorded truth) is a mismatch.
+
+A probe with a "witness" in probes.json is not executed itself: its source
+never runs the shape, or its failure races the exit. The named twin (the
+same shape made deterministic) is executed and must show the probe's truth.
 """
 import argparse
 import concurrent.futures as cf
@@ -77,6 +81,10 @@ def classify(rc, out, err):
         return "unsafe"
     if rc == 0 and out:
         return "safe"
+    if rc != 0 and "fiber owner is closed" in " ".join(out + err):
+        # The runtime refuses a fiber used after its owner closed: a use
+        # after close, caught as a defect rather than printed as "closed".
+        return "unsafe"
     if rc != 0 and UNCAUGHT.search(" ".join(out + err)):
         return "row-unsafe"
     return "defect:" + " | ".join((out + err)[-2:])[:120]
@@ -114,6 +122,10 @@ def main():
         path = os.path.join(work, r["set"] + "__" + r["name"].replace("@", "_") + ".ef")
         open(path, "w").write(r["source"])
         res = {"key": key, "recorded": {"go": r["go"], "js": r.get("js", "")}}
+        if r.get("witness"):
+            # Witnessed by another probe's execution; resolved after the pool.
+            res["witness"] = r["witness"]
+            return res
         res["go"] = classify(*execute(erased, path, "go", tmp))
         if r.get("js"):
             res["js"] = classify(*execute(erased, path, "js", tmp))
@@ -121,6 +133,16 @@ def main():
 
     with cf.ThreadPoolExecutor(a.jobs) as pool:
         results = [x for x in pool.map(one, rows) if x]
+    executed = {x["key"]: x for x in results}
+    for x in results:
+        if "witness" not in x:
+            continue
+        twin = executed.get(x["witness"])
+        if twin is None:
+            sys.exit(f"{x['key']}: witness {x['witness']} was not executed (filtered out?)")
+        x["go"] = twin["go"]
+        if x["recorded"]["js"]:
+            x["js"] = twin.get("js", "")
     bad = 0
     for x in results:
         for target in ("go", "js"):

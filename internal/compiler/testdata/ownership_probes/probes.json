@@ -34,7 +34,8 @@
 },
 {
 "name": "rv-fork-unjoined-failure",
-"go": "row-unsafe"
+"go": "row-unsafe",
+"witness": "rv-fork-unjoined-failure-sleep"
 },
 {
 "name": "rv-fork-unjoined-failure-sleep",
@@ -54,7 +55,8 @@
 },
 {
 "name": "rv-selector-join",
-"go": "unsafe"
+"go": "unsafe",
+"witness": "selector-join-run"
 },
 {
 "name": "rv2-file-exit-before-join",
@@ -88,7 +90,7 @@
 },
 {
 "name": "rv2-rows-fiber-out-of-scope",
-"go": "row-unsafe"
+"go": "unsafe"
 },
 {
 "name": "rv2-rows-forked-observer",

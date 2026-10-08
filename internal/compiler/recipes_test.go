@@ -716,3 +716,62 @@ effect fn main() -> void {
 		}
 	}
 }
+
+// TestDistinctOwnershipReportsHasARedControl: the distinct-roots predicate
+// fails for a report which names only roots an earlier report named, so the
+// matrix check is not satisfied by construction.
+func TestDistinctOwnershipReportsHasARedControl(t *testing.T) {
+	r := Compile(`effect fn leak() -> string raises { IoError, Timeout } uses { Files, Scheduler } {
+    let f = run Files.openRead("x").provide<Files>(LiveFiles).timeout(5000)
+    let g = run Files.openRead("y").provide<Files>(LiveFiles).timeout(5000)
+    let a = run Files.readText(f)
+    run Files.readText(g)
+}
+effect fn main() -> void {
+    void
+}`)
+	reports := r.projector.ownershipReports
+	if len(reports) != 2 || len(distinctOwnershipReports(reports)) != 0 {
+		t.Fatalf("want two distinct reports, got %+v", reports)
+	}
+	if repeated := distinctOwnershipReports([]ownershipReport{reports[0], reports[1], reports[0]}); len(repeated) != 1 || repeated[0] != 2 {
+		t.Fatalf("a report repeating earlier roots must be flagged, got %v", repeated)
+	}
+	if repeated := distinctOwnershipReports([]ownershipReport{reports[0], reports[0]}); len(repeated) != 1 {
+		t.Fatalf("a duplicated report must be flagged, got %v", repeated)
+	}
+}
+
+// TestNamedHandlerPendingIsAKnownResidual pins a reviewed over-refusal (r1
+// C3). A named recover handler which forks a failing child is read through
+// the general callable-value guard and refused (EF107) even where the
+// enclosing function declares the child's failure and the program executes
+// safe (testdata/ownership_sweep/i2_handler_declared.ef). Design §5.5
+// propagates a handler's held obligations, not its pending children, so
+// admitting the case needs a specialized path which merges the handler's
+// pending evidence into the recovered recipe's; deleting the guard alone is
+// unsound (i1_handler). When that path lands this test must change: the
+// program is then admitted and i1_handler keeps its undeclared-Boom refusal.
+func TestNamedHandlerPendingIsAKnownResidual(t *testing.T) {
+	source, err := os.ReadFile(filepath.Join("testdata", "ownership_sweep", "i2_handler_declared.ef"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := Compile(string(source))
+	if r.Checked || len(r.Diagnostics) != 1 || r.Diagnostics[0].Code != "EF107" || !strings.Contains(r.Diagnostics[0].Message, "h may leave forked child failures unobserved (Boom)") {
+		t.Fatalf("want the callable guard's EF107 alone, got checked=%v %+v", r.Checked, r.Diagnostics)
+	}
+	unsafe, err := os.ReadFile(filepath.Join("testdata", "ownership_sweep", "i1_handler.ef"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r = Compile(string(unsafe))
+	var guard, undeclared bool
+	for _, d := range r.Diagnostics {
+		guard = guard || strings.Contains(d.Message, "h may leave forked child failures unobserved")
+		undeclared = undeclared || d.Message == "undeclared failures: Boom"
+	}
+	if !guard || !undeclared {
+		t.Fatalf("i1_handler must keep both refusals (the undeclared one is what makes it sound), got %+v", r.Diagnostics)
+	}
+}

@@ -24,10 +24,15 @@ type PublicOwnership struct {
 }
 
 // PublicOwner is one owner of a path: its kind (parameter, exec, lexical,
-// child, timeout, relation or unknown) and region.
+// child, timeout, relation or unknown) and region. A parameter owner also
+// publishes its selector, the path inside the parameter it came from: two
+// owners of one path in the same parameter that differ only in selector are
+// distinct owners, so the view must not collapse them. A nil selector is
+// not parameter-relative; the empty selector is the parameter itself.
 type PublicOwner struct {
-	Kind   string `json:"kind"`
-	Region string `json:"region,omitempty"`
+	Kind     string  `json:"kind"`
+	Region   string  `json:"region,omitempty"`
+	Selector *string `json:"selector,omitempty"`
 }
 
 // conservativeOrigins label owners assumed for a producer the checker cannot
@@ -50,7 +55,12 @@ func publicOwnership(facts []OwnershipFact) []PublicOwnership {
 			out = append(out, PublicOwnership{Path: fact.Path, Status: "borrowed", Region: fact.Region, Origin: fact.Origin, Owners: []PublicOwner{}, Evidence: "proven"})
 		}
 		view := &out[i]
-		view.Owners = append(view.Owners, PublicOwner{Kind: summaryOwnerKinds[fact.ownerKind], Region: fact.Region})
+		owner := PublicOwner{Kind: summaryOwnerKinds[fact.ownerKind], Region: fact.Region}
+		if fact.sourceSet {
+			selector := fact.source
+			owner.Selector = &selector
+		}
+		view.Owners = append(view.Owners, owner)
 		switch {
 		case fact.Status == "unknown" || fact.potentialOwner || fact.ownerKind == ownershipOwnerRelation:
 			view.Status, view.Evidence = "unknown", "unknown"
