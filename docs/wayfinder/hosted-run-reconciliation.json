@@ -7,6 +7,9 @@
     "commit": "4627f414414cc964840b53894b7161482687de69",
     "tree": "ff2e8954a6063772b5fcd7dee9abc9929b58613c",
     "lane": "wayfinder-hosted-run-reconciliation-2026-10-08",
+    "role": "accepted preparation/source base for the original hosted wave and extension authoring",
+    "containsExtensionBytes": false,
+    "extensionContentIsBoundBy": "localSource content hashes below",
     "scope": "new durable extension; original 71-item migration wave remains immutable"
   },
   "scope": {
@@ -16,9 +19,14 @@
       "resolutionComments": 24,
       "finiteHistoricalClosures": 17,
       "hostedVerificationArtifact": {
-        "path": "/home/exedev/.cache/architecture-loop/effra/resume-2026-10-06/wayfinder-hosted-execution-root-verdict-native-20261008.md",
-        "sha256": "0b9db394d7d6018db8767842278bb7fd1b216f3bfbd102b3ef07d60191288034"
+        "portablePath": "docs/wayfinder/receipts/original-hosted-verification-final.json",
+        "portableSha256": "0b9db394d7d6018db8767842278bb7fd1b216f3bfbd102b3ef07d60191288034",
+        "rootJsonPath": "/home/exedev/.cache/architecture-loop/effra/resume-2026-10-06/github-wayfinder-execution-native-20261008/hosted-verification-final.json",
+        "rootJsonSha256": "0b9db394d7d6018db8767842278bb7fd1b216f3bfbd102b3ef07d60191288034",
+        "rootVerdictPath": "/home/exedev/.cache/architecture-loop/effra/resume-2026-10-06/wayfinder-hosted-execution-root-verdict-native-20261008.md",
+        "rootVerdictSha256": "ea391866aea7a850dceb9031055638ef052c8494d676c36f99657dcaa2001f42"
       },
+      "stateClosureEdgeAuthority": "portable original-hosted-verification-final.json; mapping hostedState fields remain historical provenance",
       "administrativeDuplicate": {
         "issueNumber": 63,
         "state": "not_planned",
@@ -50,7 +58,7 @@
     },
     "researchRecord": {
       "path": "docs/research/generalized-run-binding.md",
-      "sha256": "ab1027d72ca98865d5f5841c0dd04812f8143e1960f457747a14beefdfec0f5c"
+      "sha256": "1851fef6945586681da8b0163f001f157b5779ab39153476a943985f4b75017e"
     },
     "mapping": {
       "path": "docs/wayfinder/hosted-identities.json",
@@ -84,6 +92,36 @@
           "sha256": "a02527ad88e54245ef21dff97399457d3e294678f1818d98fd67d9dc86b7e711"
         }
       }
+    },
+    "portableEvidence": {
+      "safePublicJson": true,
+      "files": [
+        {
+          "path": "docs/wayfinder/receipts/issue-73-get.response.json",
+          "sha256": "ffc6e98c256aa31dc330d77e370ea304836d007ff166de62c6700227f240575e",
+          "kind": "native-get-response"
+        },
+        {
+          "path": "docs/wayfinder/receipts/issue-73-get.receipt.json",
+          "sha256": "7012076a650d41a4c26157424321dd2f3d18bd1bcbaa60ead923140dbd3288f0",
+          "kind": "native-get-receipt"
+        },
+        {
+          "path": "docs/wayfinder/receipts/map-sub-issues-get.response.json",
+          "sha256": "135dfd643024b553d082f182d4ff8574080ad7411944c1db54a7f87dec25f64d",
+          "kind": "native-get-response"
+        },
+        {
+          "path": "docs/wayfinder/receipts/map-sub-issues-get.receipt.json",
+          "sha256": "1a10fde8a18b6448bdb5d213c210774d1e695b409c3a7f49341d517dcea4879e",
+          "kind": "native-get-receipt"
+        },
+        {
+          "path": "docs/wayfinder/receipts/original-hosted-verification-final.json",
+          "sha256": "0b9db394d7d6018db8767842278bb7fd1b216f3bfbd102b3ef07d60191288034",
+          "kind": "original-wave-verifier"
+        }
+      ]
     }
   },
   "hosted": {
@@ -91,6 +129,7 @@
       "number": 73,
       "issueId": 5767369413,
       "url": "https://github.com/cevr/effra/issues/73",
+      "title": "Generalized run sequencing and checked userland binding",
       "state": "open",
       "bodySha256": "4c5b6b7637d3e4e135aa946cfaff0f25bdd8483a94840d065794a608262c4043",
       "nativeGET": {
@@ -100,7 +139,10 @@
         "sourceCommit": "4627f414414cc964840b53894b7161482687de69",
         "sourceTree": "ff2e8954a6063772b5fcd7dee9abc9929b58613c",
         "responseSha256": "ffc6e98c256aa31dc330d77e370ea304836d007ff166de62c6700227f240575e",
-        "receiptPath": "/home/exedev/.cache/architecture-loop/effra/resume-2026-10-06/github-wayfinder-execution-native-20261008/20261008T190229282634Z-GET-repos_cevr_effra_issues_73.receipt.json",
+        "responsePath": "docs/wayfinder/receipts/issue-73-get.response.json",
+        "receiptPath": "docs/wayfinder/receipts/issue-73-get.receipt.json",
+        "rootResponsePath": "/home/exedev/.cache/architecture-loop/effra/resume-2026-10-06/github-wayfinder-execution-native-20261008/20261008T190229282634Z-GET-repos_cevr_effra_issues_73.response.json",
+        "rootReceiptPath": "/home/exedev/.cache/architecture-loop/effra/resume-2026-10-06/github-wayfinder-execution-native-20261008/20261008T190229282634Z-GET-repos_cevr_effra_issues_73.receipt.json",
         "receiptSha256": "7012076a650d41a4c26157424321dd2f3d18bd1bcbaa60ead923140dbd3288f0"
       }
     },
@@ -108,6 +150,7 @@
       "number": 1,
       "issueId": 5764998176,
       "url": "https://github.com/cevr/effra/issues/1",
+      "apiUrl": "https://api.github.com/repos/cevr/effra/issues/1",
       "relation": "parent",
       "nativeGET": {
         "method": "GET",
@@ -116,7 +159,10 @@
         "sourceCommit": "4627f414414cc964840b53894b7161482687de69",
         "sourceTree": "ff2e8954a6063772b5fcd7dee9abc9929b58613c",
         "responseSha256": "135dfd643024b553d082f182d4ff8574080ad7411944c1db54a7f87dec25f64d",
-        "receiptPath": "/home/exedev/.cache/architecture-loop/effra/resume-2026-10-06/github-wayfinder-execution-native-20261008/20261008T190231094065Z-GET-repos_cevr_effra_issues_1_sub_issues.receipt.json",
+        "responsePath": "docs/wayfinder/receipts/map-sub-issues-get.response.json",
+        "receiptPath": "docs/wayfinder/receipts/map-sub-issues-get.receipt.json",
+        "rootResponsePath": "/home/exedev/.cache/architecture-loop/effra/resume-2026-10-06/github-wayfinder-execution-native-20261008/20261008T190231094065Z-GET-repos_cevr_effra_issues_1_sub_issues.response.json",
+        "rootReceiptPath": "/home/exedev/.cache/architecture-loop/effra/resume-2026-10-06/github-wayfinder-execution-native-20261008/20261008T190231094065Z-GET-repos_cevr_effra_issues_1_sub_issues.receipt.json",
         "receiptSha256": "1a10fde8a18b6448bdb5d213c210774d1e695b409c3a7f49341d517dcea4879e"
       },
       "inverseConfirmed": true
@@ -148,7 +194,17 @@
     "preparerDoesNotUpgradeRelationshipReceipt": true,
     "generalizedSyntaxAdmitted": false,
     "goComparisonExecuted": false,
-    "benchmarkExecuted": false
+    "benchmarkExecuted": false,
+    "mandatoryPortableResponseAndReceiptBytes": true,
+    "parentMemberIdAndInverseUrlChecked": true,
+    "originalWaveVerifierBytesCheckedSeparately": true,
+    "negativeControls": [
+      "missing receipt or response",
+      "tampered receipt or response bytes",
+      "wrong parent member ID or inverse URL",
+      "changed original closure/comment count",
+      "changed body hash or source commit binding"
+    ]
   },
   "limits": [
     "The native GET receipts prove hosted identity, body, state, and parent relation only.",

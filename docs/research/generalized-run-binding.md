@@ -7,6 +7,10 @@ The hosted question is [Generalized run sequencing and checked userland binding]
 Its durable local mirror is [`issues/run-binding.md`](../wayfinder/issues/run-binding.md),
 and the separate GET-backed reconciliation record is
 [`hosted-run-reconciliation.json`](../wayfinder/hosted-run-reconciliation.json).
+The selected public JSON response and receipt bytes used by that record are
+retained under [`wayfinder/receipts/`](../wayfinder/receipts/); they bind issue
+73, its map membership, and the original 71-item verifier without claiming
+that the accepted source subject has been published.
 The source subject for this record is commit
 `4627f414414cc964840b53894b7161482687de69`, tree
 `ff2e8954a6063772b5fcd7dee9abc9929b58613c`. The original 71-item hosted
@@ -43,8 +47,10 @@ JavaScript.
 
 ## What the current compiler does
 
-The checker handles `run` in
-[`internal/compiler/semantic.go`](https://github.com/cevr/effra/blob/4627f414414cc964840b53894b7161482687de69/internal/compiler/semantic.go#L4121-L4148).
+The checker handles `run` in the local accepted subject's
+`internal/compiler/semantic.go` (lines 4121–4148; immutable subject
+`4627f414414cc964840b53894b7161482687de69`, with public source publication
+still pending).
 It reports `EF105` outside an effect function and when the operand is not an
 Effect, changes the checked value to the recipe result, materializes deferred
 ownership and captures under the executing lexical owner, and contributes the
@@ -52,14 +58,16 @@ operand's failure and service rows to the enclosing contract. An unused lazy
 Effect is rejected with the same explicit diagnostic rather than being silently
 discarded.
 
-The JavaScript emitter lowers the admitted form to a generator yield in
-[`internal/compiler/emit.go`](https://github.com/cevr/effra/blob/4627f414414cc964840b53894b7161482687de69/internal/compiler/emit.go#L393-L395).
-The Go emitter invokes the recipe with the current `efContext`, checks its
-exit, and reads its value in
-[`internal/compiler/emit_go.go`](https://github.com/cevr/effra/blob/4627f414414cc964840b53894b7161482687de69/internal/compiler/emit_go.go#L542-L546).
+The JavaScript emitter lowers the admitted form to a generator yield in the
+local accepted subject's `internal/compiler/emit.go` (lines 393–395; the
+immutable source subject is `4627f414414cc964840b53894b7161482687de69`, with
+public source publication still pending). The Go emitter invokes the recipe
+with the current `efContext`, checks its exit, and reads its value in the
+local accepted subject's `internal/compiler/emit_go.go` (lines 542–546).
 The Go provider boundary intentionally overlays captured service pointers while
 retaining the invocation runtime, including cancellation and owner state
-([`emit_go.go`](https://github.com/cevr/effra/blob/4627f414414cc964840b53894b7161482687de69/internal/compiler/emit_go.go#L376-L381)).
+(`internal/compiler/emit_go.go`, lines 376–381, in that same local accepted
+subject).
 Those are current implementation facts, not evidence that another family is
 already admitted.
 
