@@ -27,7 +27,7 @@ var bundledIndex = map[string]map[string]bundledDeclaration{
 }
 
 const bundledInterfaceVersion = "1"
-const SemanticProducerIdentity = "effra/checker-abi-11/bundled-interface-6"
+const SemanticProducerIdentity = "effra/checker-abi-12/bundled-interface-7"
 const maxBundledDeclarations = 256
 const maxBundledReferences = 4096
 const maxBundledSourceBytes = 1 << 20

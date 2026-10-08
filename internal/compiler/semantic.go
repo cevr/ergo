@@ -3912,9 +3912,15 @@ func (c *checker) functionWithLocals(f *Function, record bool, locals []Param, a
 	// pending on the call layer, and its failures are in the body's row
 	// (design §5.3 rules 1 and 5). An effect function invocation is not an
 	// owner, so the caller's owner raises them.
-	actual.evaluation = c.exitAll(actual.evaluation)
+	actual.evaluation = c.exitAll(actual.evaluation, nil)
 	if missing := c.rowDifference(c.rowLabels(actual.evaluation.failureRowID()), c.rowLabels(f.failureID)); len(missing) > 0 {
-		c.diagnostic("EF107", "undeclared failures: "+strings.Join(missing, ", "), f.Span)
+		if slices.Contains(missing, compositeCause) {
+			missing = remove(missing, compositeCause)
+			c.diagnostic("EF107", "undeclared failures: "+compositeCause+"; an owner may close over a failing child together with a failure of its body, or over two failing children, and the runtime raises a composite cause which no handler matches (design §5.3 rule 6): join or interrupt the child first", f.Span)
+		}
+		if len(missing) > 0 {
+			c.diagnostic("EF107", "undeclared failures: "+strings.Join(missing, ", "), f.Span)
+		}
 	}
 	if missing := c.rowDifference(c.rowLabels(actual.evaluation.serviceRowID()), c.sourceRow(allowedServices, "uses")); len(missing) > 0 {
 		c.diagnostic("EF108", "missing service requirements: "+strings.Join(missing, ", "), f.Span)
@@ -4214,7 +4220,7 @@ func (c *checker) blockValue(b *Block, env map[string]checkedExpression, effect 
 				payloadFacts = c.payload(&Expr{Kind: "payload", Span: s.Span}, decl.Fields, env, s.Span)
 			}
 			// fail is an exit: every child still unobserved is pending.
-			previousEvaluation := c.exitAll(out.evaluation)
+			previousEvaluation := c.exitAll(out.evaluation, []string{s.Name})
 			exit(killed)
 			out = c.checkedData("never")
 			out.evaluation = c.unionEvaluationFacts(previousEvaluation, c.evaluationWith(c.internRow([]string{s.Name}), emptyRowID, map[string][]OwnershipFact{s.Name: payloadFacts}, nil))
@@ -4237,7 +4243,7 @@ func (c *checker) blockValue(b *Block, env map[string]checkedExpression, effect 
 			// not observed before that exit stay pending.
 			crossing, observed := current.live, killed
 			crossing, observed = killForks(crossing, t.exitKills), unionStrings(killed, t.exitKills)
-			current = c.exitPending(current, crossing)
+			current = c.exitPending(current, crossing, c.rowLabels(t.executed.failureRowID()))
 			exit(observed)
 		}
 		current.live = killForks(current.live, t.kills)
@@ -4652,7 +4658,6 @@ func (c *checker) expr(e *Expr, env map[string]checkedExpression, inEffect bool)
 		}
 		childRegion := fmt.Sprintf("child:%d", e.Span.Offset)
 		forkKey := fmt.Sprintf("fork:%d", e.Span.Offset)
-		fiberFailure := inner.failureRow()
 		// The child executes its recipe under its own owner, which closes
 		// before a joined recipe can observe the child's result. This owner is
 		// distinct from the owner of the Fiber handle returned to the parent.
@@ -4660,10 +4665,16 @@ func (c *checker) expr(e *Expr, env map[string]checkedExpression, inEffect bool)
 		// failures are raised by the child (design §5.4, fork edge).
 		var child, captures []OwnershipFact
 		var childFailures map[string][]OwnershipFact
-		var resultFailures failureEvidence
+		var resultFailures, retained failureEvidence
 		if inner.isEffect() {
 			inner = c.completeFailures(inner)
-			inner.failures = dischargePending(inner.failures, 0)
+			// A child fiber's owner raises the grandchildren the child left
+			// unobserved after its body: joining the fiber observes the
+			// failure alone, but interrupting it raises the interruption
+			// together with that failure (fiber.go Interrupt). The Fiber
+			// keeps them as retained for interrupt.
+			retained = retainedKeys(layerPending(inner.failures, 0))
+			inner = c.dischargeOccurrence(inner)
 			// join returns the child's result by its type alone.
 			c.refuseCarriedPending(inner, e.Span)
 			bound, raised, _ := c.executeLayer(inner, closedOwner(ownershipOwnerChild, childRegion))
@@ -4674,13 +4685,14 @@ func (c *checker) expr(e *Expr, env map[string]checkedExpression, inEffect bool)
 			result.failures = bound.failures
 			resultFailures = c.liftOccurrence(result).failures
 		}
+		fiberFailure := inner.failureRow()
 		t = checkedExpression{value: c.values.fiber(inner.resultID(), fiberFailure, []OwnershipFact{{Status: "owned", Region: c.region, Origin: "fork", ownerKind: ownershipOwnerLexical}}, captures)}
 		t.child = child
 		t.forks = []string{forkKey}
 		// The child's failures are owned by the closed child owner (design
 		// §5.2 F11); the Fiber carries them, numbered like its joined
 		// recipe, for join and interrupt.
-		t.failures = withLayerPayloads(resultFailures, 0, childFailures)
+		t.failures = mergeFailures(withLayerPayloads(resultFailures, 0, childFailures), retained)
 		// The fork charges no row (design §5.3 rule 1): the child's failures
 		// are live on the forking body until a join or interrupt observes
 		// the child, and pending once an exit may leave it unobserved.
@@ -4718,8 +4730,11 @@ func (c *checker) expr(e *Expr, env map[string]checkedExpression, inEffect bool)
 		// time its success is observable: close(L, timeout).
 		// The timeout child owns the children its layer forks (design §5.4):
 		// it raises their failures, and a timed-out join observes nothing.
+		// The timer may fire at any time, so Timeout is raised together with
+		// every child still unobserved.
 		t = c.completeFailures(t)
-		t.failures = dischargePending(t.failures, 0)
+		t.failures = exitWith(t.failures, []string{"Timeout"})
+		t = c.dischargeOccurrence(t)
 		t.observes = nil
 		t = c.closeOccurrence(t, closedOwner(ownershipOwnerTimeout, timeoutRegion))
 		t.value = c.recontractRows(t, c.internRow(union(c.rowLabels(t.failureRow()), []string{"Timeout"})), c.internRow(union(c.rowLabels(t.serviceRow()), []string{"Scheduler"})))
@@ -4751,7 +4766,7 @@ func (c *checker) expr(e *Expr, env map[string]checkedExpression, inEffect bool)
 		}
 		t.observes, t.forks = nil, nil
 		executedLayer := c.evaluationWith(inner.failureRow(), inner.serviceRow(), payloads, heldAt(inner.captureFacts(), 0))
-		executedLayer.pending = pending
+		executedLayer.pending = atCall(pending, e.Span.Offset)
 		t.evaluation = c.unionEvaluationFacts(inner.evaluation, executedLayer)
 		// Building the recipe evaluates its operands first, which may
 		// observe children or exit; executing a join or interrupt then
@@ -4808,7 +4823,7 @@ func (c *checker) expr(e *Expr, env map[string]checkedExpression, inEffect bool)
 		t = c.joinOccurrence(t, fallback, e.Span)
 		t.observes = observes
 		// The fallback handles every ordinary raise of the label.
-		t.failures = withLayerPayloads(t.failures, 0, withoutLabel(layerPayloads(t.failures, 0), e.Name))
+		t.failures = handleWith(withLayerPayloads(t.failures, 0, withoutLabel(layerPayloads(t.failures, 0), e.Name)), e.Name, nil)
 		t.value = c.recontractRows(t, c.internRow(c.handledRow(t, e.Name)), t.serviceRow())
 		t = c.completeHandled(t, e.Name)
 	case "recover":
@@ -5256,10 +5271,18 @@ func (c *checker) fiberCall(e *Expr, env map[string]checkedExpression, inEffect 
 		result := c.liftOccurrence(c.checkedDataID(resultID, cloneFacts(inner.child), inner.captureFacts()))
 		t.setOwnership(result.ownershipFacts())
 		t.setCaptures(normalizeFacts(append(cloneFacts(fiber), result.captureFacts()...)))
-		t.failures = joined
+		t.failures = withoutRetained(joined)
 	case "interrupt":
+		interruptRow := failureRow
 		t = checkedExpression{value: c.values.recipe(c.canonicalRef(typeRef(voidTypeName)), checkedEffectCallable, failureRow, emptyRowID, nil, fiber)}
 		t.failures = withLayerPayloads(nil, 0, childFailures)
+		if hasRetained(joined) {
+			// The interruption reaches the retained failure together with
+			// it: a composite cause.
+			interruptRow = c.internRow(union(c.rowLabels(failureRow), []string{compositeCause}))
+			t.failures[raisedKey(0, compositeCause)] = nil
+			t.value = c.values.recipe(c.canonicalRef(typeRef(voidTypeName)), checkedEffectCallable, interruptRow, emptyRowID, nil, fiber)
+		}
 	case "cancel":
 		t = checkedExpression{value: c.values.recipe(c.canonicalRef(typeRef(voidTypeName)), checkedEffectCallable, emptyRowID, emptyRowID, nil, fiber)}
 	default:

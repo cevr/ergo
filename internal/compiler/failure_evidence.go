@@ -3,6 +3,7 @@ package compiler
 import (
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -23,15 +24,24 @@ import (
 // A pending key (design §5.3) names a failure of a forked child which may
 // be unobserved when the executor's owner closes: the runtime raises it at
 // that owner's close, so recover and catch around the layer cannot handle
-// it. fork is the fork instance key inside the body that forked the child
-// ("fork:<offset>"); it is empty once the key crosses a function edge,
-// where no caller can name the child's Fiber. An ordinary failure has
-// pending false and an empty fork.
+// it. fork names the child inside the body that forked it: "fork:<offset>"
+// while the forking body is checked, where a join or interrupt can observe
+// it. Across a function edge no caller can name the child's Fiber, but the
+// grouping survives so an owner can count its children: the edge numbers the
+// children ("#<n>") and the caller prefixes the call it runs ("<offset>#<n>").
+// An empty fork on a pending key is an unknown number of children (⊤).
+// An ordinary failure has pending false and an empty fork.
+//
+// with is, for a pending key, the ordinary failures of the body which may
+// be raised together with the child's: the labels of every exit taken while
+// the child was unobserved, sorted and comma separated (composite causes,
+// design §5.3 rule 6). It is empty on every other key.
 type failureKey struct {
 	layer   int
 	label   string
 	pending bool
 	fork    string
+	with    string
 }
 
 // raisedKey is the key of the ordinary failure label raised by layer.
@@ -200,6 +210,9 @@ func compareFailureKeys(a, b failureKey) int {
 		return -1
 	}
 	if c := strings.Compare(a.fork, b.fork); c != 0 {
+		return c
+	}
+	if c := strings.Compare(a.with, b.with); c != 0 {
 		return c
 	}
 	return strings.Compare(a.label, b.label)
@@ -479,6 +492,91 @@ func pendingLabels(f failureEvidence, layer int) []string {
 	return out
 }
 
+// Composite causes (design §5.3 rule 6). The runtime raises a closing
+// owner's failure as the sequence of its body's failure and the causes of
+// the children it closes over, and recover and catch handle only a solitary
+// typed failure (effect.go solitaryFailure). An owner edge therefore raises
+// an ordinary failure only when exactly one failure reaches it:
+//
+//   - a child failure pending together with a failure of the body (a failing
+//     exit taken while the child was unobserved, or a timeout which may fire
+//     at any time) is a composite cause, as are
+//   - the failures of two children, even with the same label.
+//
+// No handler matches a composite cause, so it is a failure of the owner which
+// no row can declare: compositeCause stands for it in the rows, and it is
+// refused where the first function would have to declare it.
+const compositeCause = "composite cause"
+
+// withLabels is the ordinary failures a pending key may be raised with.
+func (k failureKey) withLabels() []string {
+	if k.with == "" {
+		return nil
+	}
+	return strings.Split(k.with, ",")
+}
+
+// joinWith is the canonical encoding of a set of with labels.
+func joinWith(labels []string) string {
+	labels = slices.Clone(labels)
+	slices.Sort(labels)
+	return strings.Join(slices.Compact(labels), ",")
+}
+
+// rewriteWith rewrites the with labels of every pending key.
+func rewriteWith(f failureEvidence, rewrite func([]string) []string) failureEvidence {
+	if !slices.ContainsFunc(slices.Collect(maps.Keys(f)), func(key failureKey) bool { return key.pending }) {
+		return f
+	}
+	out := failureEvidence{}
+	for key, facts := range f {
+		if key.pending {
+			key.with = joinWith(rewrite(key.withLabels()))
+		}
+		out[key] = mergeFacts(out[key], facts)
+	}
+	return out
+}
+
+// exitWith is an exit of the body which raises labels while every pending
+// child is unobserved: they may be raised together.
+func exitWith(f failureEvidence, labels []string) failureEvidence {
+	if len(labels) == 0 {
+		return f
+	}
+	return rewriteWith(f, func(with []string) []string { return union(with, labels) })
+}
+
+// handleWith is the recovery of label by a handler which raises handler: a
+// failure of the body that was handled no longer reaches the owner with the
+// children, and the handler's own failures do.
+func handleWith(f failureEvidence, label string, handler []string) failureEvidence {
+	return rewriteWith(f, func(with []string) []string {
+		if !slices.Contains(with, label) {
+			return with
+		}
+		return union(remove(with, label), handler)
+	})
+}
+
+// isComposite reports whether the pending failures of layer reach their
+// owner as a composite cause.
+func isComposite(pending failureEvidence, layer int) bool {
+	var forks []string
+	for key := range pending {
+		if !key.pending || key.layer != layer {
+			continue
+		}
+		if key.with != "" || key.fork == "" {
+			return true
+		}
+		if !slices.Contains(forks, key.fork) {
+			forks = append(forks, key.fork)
+		}
+	}
+	return len(forks) > 1
+}
+
 // dischargePending is an owner edge on layer: the closing owner raises the
 // pending failures, so they become ordinary failures of that layer whose
 // payloads keep their owners.
@@ -487,6 +585,7 @@ func dischargePending(f failureEvidence, layer int) failureEvidence {
 	if len(pending) == 0 {
 		return f
 	}
+	composite := isComposite(f, layer)
 	out := failureEvidence{}
 	for key, facts := range f {
 		if key.pending && key.layer == layer {
@@ -498,19 +597,103 @@ func dischargePending(f failureEvidence, layer int) failureEvidence {
 		raised := raisedKey(layer, key.label)
 		out[raised] = mergeFacts(out[raised], facts)
 	}
+	if composite {
+		out[raisedKey(layer, compositeCause)] = nil
+	}
+	return out
+}
+
+// dischargeOccurrence is an owner edge on the recipe e: the closing owner
+// raises the failures of the children it owns, and a composite cause joins
+// the row.
+func (c *checker) dischargeOccurrence(e checkedExpression) checkedExpression {
+	e.failures = dischargePending(e.failures, 0)
+	if _, composite := e.failures[raisedKey(0, compositeCause)]; composite && !slices.Contains(c.rowLabels(e.failureRow()), compositeCause) {
+		e.value = c.recontractRows(e, c.internRow(union(c.rowLabels(e.failureRow()), []string{compositeCause})), e.serviceRow())
+	}
+	return e
+}
+
+// retainedFork is the fork of the failures a child fiber's owner raises
+// after its body: the grandchildren the child left unobserved. They are
+// evidence of the Fiber, for interrupt, not pending children of any body.
+const retainedFork = "retained"
+
+// retainedKeys rekeys the pending failures of a child as the retained
+// failures of its Fiber.
+func retainedKeys(pending failureEvidence) failureEvidence {
+	var out failureEvidence
+	for key, facts := range pending {
+		key.fork, key.with = retainedFork, ""
+		if out == nil {
+			out = failureEvidence{}
+		}
+		out[key] = mergeFacts(out[key], facts)
+	}
+	return out
+}
+
+// hasRetained reports whether a Fiber retains failing grandchildren.
+func hasRetained(f failureEvidence) bool {
+	for key := range f {
+		if key.pending && key.fork == retainedFork {
+			return true
+		}
+	}
+	return false
+}
+
+// withoutRetained drops the retained failures: a join raises the child's
+// failure alone.
+func withoutRetained(f failureEvidence) failureEvidence {
+	if !hasRetained(f) {
+		return f
+	}
+	out := failureEvidence{}
+	for key, facts := range f {
+		if !(key.pending && key.fork == retainedFork) {
+			out[key] = facts
+		}
+	}
 	return out
 }
 
 // forgetForks abstracts the fork instance keys at a function edge: no
 // caller can name a child forked by the callee, so its pending failures
-// can no longer be observed.
+// can no longer be observed. The children stay distinct, numbered in key
+// order, so the owner which closes later still counts them.
 func forgetForks(f failureEvidence) failureEvidence {
-	if !slices.ContainsFunc(slices.Collect(maps.Keys(f)), func(key failureKey) bool { return key.fork != "" }) {
+	var forks []string
+	for key := range f {
+		if key.fork != "" && key.fork != retainedFork && !slices.Contains(forks, key.fork) {
+			forks = append(forks, key.fork)
+		}
+	}
+	if len(forks) == 0 {
+		return f
+	}
+	slices.Sort(forks)
+	out := failureEvidence{}
+	for key, facts := range f {
+		if key.fork != "" && key.fork != retainedFork {
+			key.fork = "#" + strconv.Itoa(slices.Index(forks, key.fork))
+		}
+		out[key] = mergeFacts(out[key], facts)
+	}
+	return out
+}
+
+// atCall names the children a callee left pending after the call which
+// runs it, so two calls of one function stay two children.
+func atCall(f failureEvidence, offset int) failureEvidence {
+	if !slices.ContainsFunc(slices.Collect(maps.Keys(f)), func(key failureKey) bool { return key.pending && key.fork != "" && key.fork != retainedFork }) {
 		return f
 	}
 	out := failureEvidence{}
 	for key, facts := range f {
-		key.fork = ""
+		if key.pending && key.fork != "" && key.fork != retainedFork {
+			key.fork = strconv.Itoa(offset) + key.fork
+		}
 		out[key] = mergeFacts(out[key], facts)
 	}
 	return out
@@ -538,7 +721,11 @@ func killForks(f failureEvidence, forks []string) failureEvidence {
 // failures may be raised by the owner that closes after the exit, so they
 // become pending and join the row. A label the row did not raise before
 // has a proven-empty ordinary payload: it is raised only as pending.
-func (c *checker) exitPending(e ExpressionEvaluation, live failureEvidence) ExpressionEvaluation {
+func (c *checker) exitPending(e ExpressionEvaluation, live failureEvidence, raises []string) ExpressionEvaluation {
+	// The exit raises raises together with every child still unobserved:
+	// those already pending and those it leaves pending.
+	e.pending = exitWith(e.pending, raises)
+	live = exitWith(live, raises)
 	if len(live) == 0 {
 		return e
 	}
@@ -568,21 +755,28 @@ func (c *checker) exitPending(e ExpressionEvaluation, live failureEvidence) Expr
 }
 
 // exitAll is the success exit of a body: every live failure crosses it.
-func (c *checker) exitAll(e ExpressionEvaluation) ExpressionEvaluation {
+func (c *checker) exitAll(e ExpressionEvaluation, raises []string) ExpressionEvaluation {
 	live := e.live
 	e.live = nil
-	return c.exitPending(e, live)
+	return c.exitPending(e, live, raises)
 }
 
 // dischargeEvaluation is an owner edge on an evaluation (design §5.3 rule
 // 4): the closing owner raises every pending and live failure of the
 // children it owns, with the payloads they carry.
 func (c *checker) dischargeEvaluation(e ExpressionEvaluation) ExpressionEvaluation {
-	e = c.completeEvaluation(c.exitAll(e))
+	e = c.completeEvaluation(c.exitAll(e, nil))
 	if len(e.pending) == 0 {
 		return e
 	}
 	payloads := clonePayloads(e.payloads)
+	if isComposite(e.pending, 0) {
+		if payloads == nil {
+			payloads = map[string][]OwnershipFact{}
+		}
+		payloads[compositeCause] = nil
+		e.failureRow = c.internRow(union(c.rowLabels(e.failureRow), []string{compositeCause}))
+	}
 	for key, facts := range e.pending {
 		if payloads == nil {
 			payloads = map[string][]OwnershipFact{}
@@ -613,7 +807,7 @@ func (c *checker) topPending(f *Function) failureEvidence {
 func anyPendingLabels(f failureEvidence) []string {
 	var labels []string
 	for key := range f {
-		if key.pending && !slices.Contains(labels, key.label) {
+		if key.pending && key.fork != retainedFork && !slices.Contains(labels, key.label) {
 			labels = append(labels, key.label)
 		}
 	}

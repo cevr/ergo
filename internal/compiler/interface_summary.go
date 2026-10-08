@@ -13,7 +13,7 @@ import (
 )
 
 const interfaceSummarySchema = 6
-const ownershipSummarySchema = 6
+const ownershipSummarySchema = 7
 const maxInterfaceSummaryBytes = 1 << 20
 const maxInterfaceClosureBytes = 8 << 20
 const maxInterfaceTableEntries = 4096
@@ -84,7 +84,7 @@ type summaryDeclaration struct {
 
 // summaryFailure is the payload evidence of one failure label raised by one
 // layer of an occurrence, or pending on it (Pending, with the fork instance
-// key Fork inside the forking body). A payload owned by a closed owner is
+// key Fork and the ordinary failures With it may be raised together with). A payload owned by a closed owner is
 // encoded as ⊤: a summary never names a transient owner of the producing
 // module.
 type summaryFailure struct {
@@ -92,6 +92,7 @@ type summaryFailure struct {
 	Label   string         `json:"label"`
 	Pending bool           `json:"pending"`
 	Fork    string         `json:"fork"`
+	With    []string       `json:"with"`
 	Owners  []summaryOwner `json:"owners"`
 }
 type summaryParameter struct {
@@ -435,7 +436,7 @@ func (x *summaryExporter) evaluationRows(f *Function, e ExpressionEvaluation, de
 func (x *summaryExporter) failures(f *Function, failures failureEvidence, depth int) []summaryFailure {
 	out := []summaryFailure{}
 	for _, key := range sortedFailureKeys(failures) {
-		out = append(out, summaryFailure{Layer: key.layer, Label: key.label, Pending: key.pending, Fork: key.fork, Owners: x.facts(f, transportableFacts(failures[key]), depth)})
+		out = append(out, summaryFailure{Layer: key.layer, Label: key.label, Pending: key.pending, Fork: key.fork, With: append([]string{}, key.withLabels()...), Owners: x.facts(f, transportableFacts(failures[key]), depth)})
 	}
 	return out
 }

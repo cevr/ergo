@@ -1,6 +1,7 @@
 package compiler
 
 import (
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -74,7 +75,7 @@ func (c *checker) recoverFailure(e *Expr, env map[string]checkedExpression, inEf
 	// The handled failure leaves the recovered layer; the handler's own
 	// failures are raised by that layer's execution.
 	failures := c.handledRow(t, e.Name)
-	t.failures = mergeFailures(withLayerPayloads(t.failures, 0, withoutLabel(layerPayloads(t.failures, 0), e.Name)), handled.failures)
+	t.failures = mergeFailures(handleWith(withLayerPayloads(t.failures, 0, withoutLabel(layerPayloads(t.failures, 0), e.Name)), e.Name, slices.Collect(maps.Keys(layerPayloads(handled.failures, 0)))), handled.failures)
 	services := c.rowLabels(t.serviceRow())
 	if node.Mode == "effect" {
 		failures = union(failures, c.rowLabels(node.FailureRow))

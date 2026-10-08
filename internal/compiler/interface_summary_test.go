@@ -230,6 +230,15 @@ func TestBundledTransportRejectsOwnerAndGraphCorruption(t *testing.T) {
 		{"fork without pending", func(d *interfaceSummary) {
 			d.Declarations[0].Failures = append(d.Declarations[0].Failures, summaryFailure{Layer: 0, Label: "Forged", Fork: "fork:1", Owners: []summaryOwner{}})
 		}},
+		{"with without pending", func(d *interfaceSummary) {
+			d.Declarations[0].Failures = append(d.Declarations[0].Failures, summaryFailure{Layer: 0, Label: "Forged", With: []string{"Nope"}, Owners: []summaryOwner{}})
+		}},
+		{"unsorted with", func(d *interfaceSummary) {
+			d.Declarations[0].Failures = append(d.Declarations[0].Failures, summaryFailure{Layer: 0, Label: "Forged", Pending: true, With: []string{"B", "A"}, Owners: []summaryOwner{}})
+		}},
+		{"empty with label", func(d *interfaceSummary) {
+			d.Declarations[0].Failures = append(d.Declarations[0].Failures, summaryFailure{Layer: 0, Label: "Forged", Pending: true, With: []string{""}, Owners: []summaryOwner{}})
+		}},
 		{"noncanonical failure order", func(d *interfaceSummary) {
 			d.Declarations[0].Failures = []summaryFailure{{Layer: 1, Label: "A", Owners: []summaryOwner{}}, {Layer: 0, Label: "B", Owners: []summaryOwner{}}}
 		}},
@@ -258,5 +267,41 @@ func TestBundledTransportRejectsOwnerAndGraphCorruption(t *testing.T) {
 				t.Fatal("corrupt summary admitted")
 			}
 		})
+	}
+}
+
+// A pending failure keeps the ordinary failures it may be raised with
+// across a function edge (design §5.3 rule 6): the encoding is canonical and
+// round-trips.
+func TestPendingFailureWithRoundTrips(t *testing.T) {
+	c := Compile("effect fn main() -> void { void }").projector
+	keys := []failureKey{
+		{layer: 0, label: "A", pending: true, fork: "#0"},
+		{layer: 0, label: "A", pending: true, fork: "#0", with: "B,C"},
+		{layer: 0, label: "A", pending: true, fork: "#1", with: "B"},
+	}
+	evidence := failureEvidence{}
+	for _, key := range keys {
+		evidence[key] = nil
+	}
+	x := &summaryExporter{}
+	encoded := x.failures(nil, evidence, 0)
+	for i, item := range encoded {
+		if !canonicalWith(item.With) {
+			t.Fatalf("item %d: with %v is not canonical", i, item.With)
+		}
+	}
+	a := &summaryAdmission{c: c}
+	decoded := a.failures(encoded, 0)
+	if a.err != nil {
+		t.Fatal(a.err)
+	}
+	if !equalFailures(decoded, evidence) {
+		t.Fatalf("round trip changed the evidence: %v != %v", decoded, evidence)
+	}
+	for _, with := range [][]string{{"B", "A"}, {"A", "A"}, {""}, {"A,B"}} {
+		if canonicalWith(with) {
+			t.Fatalf("with %q is not canonical", with)
+		}
 	}
 }

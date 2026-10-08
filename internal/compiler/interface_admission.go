@@ -670,14 +670,25 @@ func (a *summaryAdmission) occurrence(ref string, depth int) checkedExpression {
 	return checkedExpression{fields: fields, value: a.c.values.occurrence(id, a.facts(item.Ownership, depth), a.facts(item.Captures, depth)), child: a.facts(item.Child, depth), callableEvidence: evidence, evaluation: evaluation, executed: executed, failures: failures}
 }
 
+// canonicalWith reports whether labels are a sorted set of non-empty labels
+// without a separator.
+func canonicalWith(labels []string) bool {
+	for i, label := range labels {
+		if label == "" || strings.Contains(label, ",") || i > 0 && labels[i-1] >= label {
+			return false
+		}
+	}
+	return true
+}
+
 // failures decodes payload evidence. Keys are strictly ordered, so each
 // failure has one canonical encoding; a label without an entry stays ⊤.
 func (a *summaryAdmission) failures(items []summaryFailure, depth int) failureEvidence {
 	var out failureEvidence
 	var previous failureKey
 	for i, item := range items {
-		key := failureKey{layer: item.Layer, label: item.Label, pending: item.Pending, fork: item.Fork}
-		if item.Layer < 0 || item.Layer > maxSummaryLayers || item.Label == "" || (!item.Pending && item.Fork != "") || i > 0 && compareFailureKeys(previous, key) >= 0 {
+		key := failureKey{layer: item.Layer, label: item.Label, pending: item.Pending, fork: item.Fork, with: joinWith(item.With)}
+		if item.Layer < 0 || item.Layer > maxSummaryLayers || item.Label == "" || (!item.Pending && (item.Fork != "" || len(item.With) > 0)) || !canonicalWith(item.With) || i > 0 && compareFailureKeys(previous, key) >= 0 {
 			a.err = fmt.Errorf("noncanonical failure evidence")
 			return nil
 		}

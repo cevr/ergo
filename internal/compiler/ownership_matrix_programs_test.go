@@ -363,6 +363,21 @@ func (p *ownershipMatrixCase) handlerAcquiresAtBoundary() bool {
 	return p.wrapper == "recover" && inside && slices.Contains(ownershipMatrixAcquiringHandlers, ownershipMatrixHandler[p.succ[p.b-1]])
 }
 
+// oracle is the program's executed class. A branch between two forked
+// children leaves one of them unobserved while the other is joined: when both
+// fail, the owner closes over the joined child's failure and the unselected
+// child's, a composite cause no handler matches (design §5.3 rule 6). The
+// checker refuses it as a row failure (EF107), whatever the handles do.
+func (p *ownershipMatrixCase) oracle() string {
+	if p.oracleUnsafe() {
+		return "unsafe"
+	}
+	if p.boundary == "fork" && p.branch != nil {
+		return "row-unsafe"
+	}
+	return "safe"
+}
+
 func (p *ownershipMatrixCase) oracleUnsafe() bool {
 	acquires := slices.Contains(p.acq, p.b) || p.handlerAcquiresAtBoundary()
 	if !slices.Contains(ownershipMatrixClosing, p.boundary) || !acquires {
@@ -1249,7 +1264,7 @@ func ownershipMatrixRaisingTwins(fix string) []ownershipMatrixProgram {
 		p.raising = true
 		if name := p.name(); !names[name] {
 			names[name] = true
-			out = append(out, ownershipMatrixProgram{Name: name, Source: p.source(), Oracle: ownershipMatrixOracle(p.oracleUnsafe())})
+			out = append(out, ownershipMatrixProgram{Name: name, Source: p.source(), Oracle: p.oracle()})
 		}
 	}
 	return out
@@ -1267,6 +1282,7 @@ func ownershipMatrixExplicitPrograms(fix string) []ownershipMatrixProgram {
 	out = append(out, ownershipMatrixFieldPayloadPrograms(fix)...)
 	out = append(out, ownershipMatrixFieldRowPrograms()...)
 	out = append(out, ownershipMatrixNestedPrograms()...)
+	out = append(out, ownershipMatrixCompositePrograms()...)
 	return out
 }
 
@@ -1281,7 +1297,7 @@ func ownershipMatrixPrograms(fixture string) []ownershipMatrixProgram {
 			continue
 		}
 		names[name] = true
-		out = append(out, ownershipMatrixProgram{Name: name, Source: p.source(), Oracle: ownershipMatrixOracle(p.oracleUnsafe())})
+		out = append(out, ownershipMatrixProgram{Name: name, Source: p.source(), Oracle: p.oracle()})
 	}
 	for _, p := range ownershipMatrixExplicitPrograms(fixture) {
 		if names[p.Name] {

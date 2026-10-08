@@ -32,7 +32,7 @@ import re
 import subprocess
 import sys
 
-UNCAUGHT = re.compile(r"\b(WithFile|Boom|Nope)\b")
+UNCAUGHT = re.compile(r"\b(WithFile|Boom|Nope|Timeout)\b")
 ERASE = '\tif code == "EF123" || code == "EF107" { // PROBE ONLY: erase ownership and row refusals to obtain the runtime truth\n\t\treturn\n\t}\n'
 
 

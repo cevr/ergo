@@ -63,6 +63,7 @@ var occurrenceSlots = map[string]occurrenceSlotClass{
 	"failureKey.label":   occurrenceEvidence,
 	"failureKey.pending": occurrenceEvidence,
 	"failureKey.fork":    occurrenceEvidence,
+	"failureKey.with":    occurrenceEvidence,
 
 	"OwnershipFact.Path":                occurrenceEvidence,
 	"OwnershipFact.Status":              occurrenceEvidence,
