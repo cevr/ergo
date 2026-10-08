@@ -492,6 +492,8 @@ def validate_corpus_manifest(path: Path, snapshot: Path, repository_root: Path) 
         manifest = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeError, json.JSONDecodeError, RecursionError) as error:
         raise CorpusImportError(f"invalid framework corpus manifest: {error}") from error
+    if not isinstance(manifest, dict):
+        raise CorpusImportError("invalid framework corpus manifest: root must be an object")
     expected = corpus_manifest_for(snapshot, repository_root)
     for key in ("schemaVersion", "status", "source", "snapshot", "hosts", "examples"):
         if manifest.get(key) != expected[key]:
@@ -558,6 +560,20 @@ def validate_corpus_manifest(path: Path, snapshot: Path, repository_root: Path) 
             raise CorpusImportError(
                 f"implemented host row has no verification evidence at row {index}: {row['example']}:{row['host']}"
             )
+        elif status == "implemented-and-verified":
+            snapshot_prefix = f"{expected['snapshot']['path']}/"
+            if any(
+                item == expected["snapshot"]["path"] or item.startswith(snapshot_prefix)
+                for item in evidence
+            ):
+                raise CorpusImportError(
+                    f"implemented host row has pinned upstream source-reference evidence at row {index}: "
+                    f"{row['example']}:{row['host']}"
+                )
+            raise CorpusImportError(
+                f"implemented host row is not accepted before an executable runner verifies an authored target at row {index}: "
+                f"{row['example']}:{row['host']}"
+            )
         for item in evidence:
             relative = safe_relative_path(item)
             if not (repository_root.joinpath(*relative.parts).is_file()):
@@ -597,6 +613,8 @@ def validate_snapshot(snapshot: Path) -> dict[str, Any]:
         manifest = json.loads((snapshot / "manifest.json").read_text(encoding="utf-8"))
     except (OSError, UnicodeError, json.JSONDecodeError, RecursionError) as error:
         raise CorpusImportError(f"invalid Foldkit snapshot manifest: {error}") from error
+    if not isinstance(manifest, dict):
+        raise CorpusImportError("invalid Foldkit snapshot manifest: root must be an object")
     if manifest.get("schemaVersion") != 1 or manifest.get("status") != "source-reference-only-not-executed":
         raise CorpusImportError("unsupported Foldkit snapshot schema or status")
     source = manifest.get("source")

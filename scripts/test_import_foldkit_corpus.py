@@ -10,8 +10,10 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import pathlib
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -104,6 +106,49 @@ class CorpusImporterControls(unittest.TestCase):
                         )
                     self.assertIn(expected_message, str(refusal.exception))
 
+            manifest_path.write_text("[]\n", encoding="utf-8")
+            with self.assertRaises(MODULE.CorpusImportError) as refusal:
+                MODULE.validate_corpus_manifest(manifest_path, snapshot, repository_root)
+            self.assertIn("root must be an object", str(refusal.exception))
+
+            false_claim = json.loads(json.dumps(original))
+            false_row = next(
+                row
+                for row in false_claim["coverage"]
+                if row["example"] == "counter" and row["host"] == "effra-effect-js"
+            )
+            false_row.update(
+                status="implemented-and-verified",
+                evidence=[
+                    f"{MODULE.SNAPSHOT_RELATIVE.as_posix()}/examples/counter/src/main.ts"
+                ],
+                note="Only the immutable upstream source is present.",
+            )
+            manifest_path.write_text(json.dumps(false_claim), encoding="utf-8")
+            with self.assertRaises(MODULE.CorpusImportError) as refusal:
+                MODULE.validate_corpus_manifest(manifest_path, snapshot, repository_root)
+            self.assertIn("pinned upstream source-reference evidence", str(refusal.exception))
+
+            authored_looking_claim = json.loads(json.dumps(false_claim))
+            authored_looking_claim["coverage"][
+                MODULE.EXAMPLE_IDS.index("counter") * len(MODULE.HOSTS)
+                + MODULE.HOSTS.index("effra-effect-js")
+            ]["evidence"] = ["conformance/framework-ports/fake-runner-output.txt"]
+            fake_output = repository_root / "conformance" / "framework-ports" / "fake-runner-output.txt"
+            fake_output.write_text("typecheck=passed\nexecute=passed\n", encoding="utf-8")
+            manifest_path.write_text(
+                json.dumps(authored_looking_claim), encoding="utf-8"
+            )
+            with self.assertRaises(MODULE.CorpusImportError) as refusal:
+                MODULE.validate_corpus_manifest(manifest_path, snapshot, repository_root)
+            self.assertIn("not accepted before an executable runner", str(refusal.exception))
+
+            snapshot_manifest = snapshot / "manifest.json"
+            snapshot_manifest.write_text("[]\n", encoding="utf-8")
+            with self.assertRaises(MODULE.CorpusImportError) as refusal:
+                MODULE.validate_snapshot(snapshot)
+            self.assertIn("root must be an object", str(refusal.exception))
+
     def test_symlink_referent_must_be_listed_in_snapshot_manifest(self) -> None:
         with tempfile.TemporaryDirectory(prefix="foldkit-corpus-symlink-") as temporary:
             snapshot = pathlib.Path(temporary) / "snapshot"
@@ -126,9 +171,76 @@ class CorpusImporterControls(unittest.TestCase):
             )
 
     def test_failed_capture_removes_unpublished_snapshot_and_stage(self) -> None:
-        source = pathlib.Path("/home/exedev/.cache/repo/foldkit/foldkit")
         with tempfile.TemporaryDirectory(prefix="foldkit-corpus-capture-") as temporary:
             repository_root = pathlib.Path(temporary)
+            source = repository_root / "fixture-source"
+            source.mkdir()
+            (source / "examples" / "toy" / "src").mkdir(parents=True)
+            (source / "packages" / "foldkit").mkdir(parents=True)
+            (source / "package.json").write_text(
+                json.dumps(
+                    {
+                        "packageManager": MODULE.WORKSPACE_PACKAGE_MANAGER,
+                        "devDependencies": {"effect": MODULE.WORKSPACE_EFFECT},
+                    }
+                ),
+                encoding="utf-8",
+            )
+            (source / "packages" / "foldkit" / "package.json").write_text(
+                json.dumps({"version": MODULE.RELEASE}), encoding="utf-8"
+            )
+            (source / "examples" / "toy" / "package.json").write_text(
+                json.dumps({"name": "toy"}), encoding="utf-8"
+            )
+            (source / "examples" / "toy" / "src" / "main.ts").write_text(
+                "export const value = 1\n", encoding="utf-8"
+            )
+            git_environment = os.environ.copy()
+            git_environment.update(
+                {
+                    "GIT_CONFIG_GLOBAL": os.devnull,
+                    "GIT_CONFIG_NOSYSTEM": "1",
+                    "GIT_AUTHOR_NAME": "Foldkit fixture",
+                    "GIT_AUTHOR_EMAIL": "fixture@example.invalid",
+                    "GIT_COMMITTER_NAME": "Foldkit fixture",
+                    "GIT_COMMITTER_EMAIL": "fixture@example.invalid",
+                }
+            )
+            subprocess.run(
+                ["git", "-C", str(source), "init", "--quiet"],
+                check=True,
+                env=git_environment,
+            )
+            subprocess.run(
+                ["git", "-C", str(source), "add", "."],
+                check=True,
+                env=git_environment,
+            )
+            subprocess.run(
+                [
+                    "git",
+                    "-C",
+                    str(source),
+                    "-c",
+                    "commit.gpgsign=false",
+                    "commit",
+                    "--quiet",
+                    "-m",
+                    "fixture",
+                ],
+                check=True,
+                env=git_environment,
+            )
+            commit = subprocess.check_output(
+                ["git", "-C", str(source), "rev-parse", "HEAD"],
+                text=True,
+                env=git_environment,
+            ).strip()
+            tree = subprocess.check_output(
+                ["git", "-C", str(source), "rev-parse", "HEAD^{tree}"],
+                text=True,
+                env=git_environment,
+            ).strip()
             original_write_json = MODULE.write_json
 
             def fail_corpus_manifest(path: pathlib.Path, value: object) -> None:
@@ -136,8 +248,14 @@ class CorpusImporterControls(unittest.TestCase):
                     raise OSError("injected corpus manifest publication failure")
                 original_write_json(path, value)
 
-            with mock.patch.object(
-                MODULE, "write_json", side_effect=fail_corpus_manifest
+            with mock.patch.multiple(
+                MODULE,
+                COMMIT=commit,
+                TREE=tree,
+                SOURCE_URL="https://example.invalid/foldkit/fixture",
+                EXAMPLE_IDS=("toy",),
+                FOCUS={"toy": "Fixture example"},
+                write_json=mock.Mock(side_effect=fail_corpus_manifest),
             ):
                 with self.assertRaisesRegex(
                     OSError, "injected corpus manifest publication failure"
