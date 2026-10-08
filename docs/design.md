@@ -292,7 +292,7 @@ Effra has no loop construct, so recursion is the only iteration. Goroutine stack
 - Mutual recursion, non-tail self calls (`"x" + f(n)`) and effect functions keep their recursive form. Only the functions with a self tail call change in emitted output.
 - The `if` and `match` expressions on the tail path are emitted as statements inside the loop. The pass records them (`onSpine`) so that statement-position `if`/`match` lowering, planned next, can reuse the same walk instead of finding tails again.
 
-Prior art: MoonBit contifies self tail calls into a loop in its shared IR, so mutual recursion is also left alone; Gleam's `tail_call_loop` and ReScript's `js_pass_tailcall_inline` do the same in their JavaScript backends; the BEAM does it for every tail call.
+Prior art: MoonBit contifies self tail calls into a loop in its shared IR, so mutual recursion is also left alone; Gleam's `tail_call_loop` does the same in its JavaScript backend; the BEAM does it for every tail call.
 
 ## TypeScript content-mapper integration
 
