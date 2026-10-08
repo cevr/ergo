@@ -213,6 +213,80 @@
     {
       "childHostedIssueNumber": null,
       "childHostedUrl": null,
+      "childLocalId": "capability-synthesis",
+      "kind": "blocked-by",
+      "parentHostedIssueNumber": null,
+      "parentHostedUrl": null,
+      "parentLocalId": "host-interop",
+      "pendingLocalIds": [
+        "capability-synthesis",
+        "host-interop"
+      ],
+      "publishable": false,
+      "status": "pending-hosted-identities"
+    },
+    {
+      "childHostedIssueNumber": null,
+      "childHostedUrl": null,
+      "childLocalId": "capability-synthesis",
+      "kind": "blocked-by",
+      "parentHostedIssueNumber": 3,
+      "parentHostedUrl": "https://github.com/cevr/effra/issues/3",
+      "parentLocalId": "machine-provider-contract",
+      "pendingLocalIds": [
+        "capability-synthesis"
+      ],
+      "publishable": false,
+      "status": "pending-hosted-identities"
+    },
+    {
+      "childHostedIssueNumber": null,
+      "childHostedUrl": null,
+      "childLocalId": "capability-synthesis",
+      "kind": "blocked-by",
+      "parentHostedIssueNumber": null,
+      "parentHostedUrl": null,
+      "parentLocalId": "semantic-types",
+      "pendingLocalIds": [
+        "capability-synthesis",
+        "semantic-types"
+      ],
+      "publishable": false,
+      "status": "pending-hosted-identities"
+    },
+    {
+      "childHostedIssueNumber": null,
+      "childHostedUrl": null,
+      "childLocalId": "client-lifetime-bridge",
+      "kind": "blocked-by",
+      "parentHostedIssueNumber": null,
+      "parentHostedUrl": null,
+      "parentLocalId": "host-interop",
+      "pendingLocalIds": [
+        "client-lifetime-bridge",
+        "host-interop"
+      ],
+      "publishable": false,
+      "status": "pending-hosted-identities"
+    },
+    {
+      "childHostedIssueNumber": null,
+      "childHostedUrl": null,
+      "childLocalId": "client-lifetime-bridge",
+      "kind": "blocked-by",
+      "parentHostedIssueNumber": null,
+      "parentHostedUrl": null,
+      "parentLocalId": "typescript-declarations",
+      "pendingLocalIds": [
+        "client-lifetime-bridge",
+        "typescript-declarations"
+      ],
+      "publishable": false,
+      "status": "pending-hosted-identities"
+    },
+    {
+      "childHostedIssueNumber": null,
+      "childHostedUrl": null,
       "childLocalId": "custom-lint",
       "kind": "blocked-by",
       "parentHostedIssueNumber": null,
@@ -423,6 +497,80 @@
     {
       "childHostedIssueNumber": null,
       "childHostedUrl": null,
+      "childLocalId": "framework-corpus",
+      "kind": "blocked-by",
+      "parentHostedIssueNumber": null,
+      "parentHostedUrl": null,
+      "parentLocalId": "client-lifetime-bridge",
+      "pendingLocalIds": [
+        "client-lifetime-bridge",
+        "framework-corpus"
+      ],
+      "publishable": false,
+      "status": "pending-hosted-identities"
+    },
+    {
+      "childHostedIssueNumber": null,
+      "childHostedUrl": null,
+      "childLocalId": "framework-corpus",
+      "kind": "blocked-by",
+      "parentHostedIssueNumber": null,
+      "parentHostedUrl": null,
+      "parentLocalId": "jsx-notation",
+      "pendingLocalIds": [
+        "framework-corpus",
+        "jsx-notation"
+      ],
+      "publishable": false,
+      "status": "pending-hosted-identities"
+    },
+    {
+      "childHostedIssueNumber": null,
+      "childHostedUrl": null,
+      "childLocalId": "framework-corpus",
+      "kind": "blocked-by",
+      "parentHostedIssueNumber": 4,
+      "parentHostedUrl": "https://github.com/cevr/effra/issues/4",
+      "parentLocalId": "machine-provider-conformance",
+      "pendingLocalIds": [
+        "framework-corpus"
+      ],
+      "publishable": false,
+      "status": "pending-hosted-identities"
+    },
+    {
+      "childHostedIssueNumber": null,
+      "childHostedUrl": null,
+      "childLocalId": "framework-corpus",
+      "kind": "blocked-by",
+      "parentHostedIssueNumber": null,
+      "parentHostedUrl": null,
+      "parentLocalId": "numeric-arithmetic",
+      "pendingLocalIds": [
+        "framework-corpus",
+        "numeric-arithmetic"
+      ],
+      "publishable": false,
+      "status": "pending-hosted-identities"
+    },
+    {
+      "childHostedIssueNumber": null,
+      "childHostedUrl": null,
+      "childLocalId": "framework-corpus",
+      "kind": "blocked-by",
+      "parentHostedIssueNumber": null,
+      "parentHostedUrl": null,
+      "parentLocalId": "typescript-declarations",
+      "pendingLocalIds": [
+        "framework-corpus",
+        "typescript-declarations"
+      ],
+      "publishable": false,
+      "status": "pending-hosted-identities"
+    },
+    {
+      "childHostedIssueNumber": null,
+      "childHostedUrl": null,
       "childLocalId": "generated-output-ownership",
       "kind": "blocked-by",
       "parentHostedIssueNumber": null,
@@ -551,6 +699,21 @@
       "pendingLocalIds": [
         "host-types",
         "native-interfaces"
+      ],
+      "publishable": false,
+      "status": "pending-hosted-identities"
+    },
+    {
+      "childHostedIssueNumber": null,
+      "childHostedUrl": null,
+      "childLocalId": "jsx-notation",
+      "kind": "blocked-by",
+      "parentHostedIssueNumber": null,
+      "parentHostedUrl": null,
+      "parentLocalId": "typescript-declarations",
+      "pendingLocalIds": [
+        "jsx-notation",
+        "typescript-declarations"
       ],
       "publishable": false,
       "status": "pending-hosted-identities"
@@ -936,6 +1099,51 @@
       "pendingLocalIds": [
         "machine-plan",
         "machine-runtime"
+      ],
+      "publishable": false,
+      "status": "pending-hosted-identities"
+    },
+    {
+      "childHostedIssueNumber": null,
+      "childHostedUrl": null,
+      "childLocalId": "measurement-ledger",
+      "kind": "blocked-by",
+      "parentHostedIssueNumber": null,
+      "parentHostedUrl": null,
+      "parentLocalId": "framework-corpus",
+      "pendingLocalIds": [
+        "framework-corpus",
+        "measurement-ledger"
+      ],
+      "publishable": false,
+      "status": "pending-hosted-identities"
+    },
+    {
+      "childHostedIssueNumber": null,
+      "childHostedUrl": null,
+      "childLocalId": "measurement-ledger",
+      "kind": "blocked-by",
+      "parentHostedIssueNumber": null,
+      "parentHostedUrl": null,
+      "parentLocalId": "native-execution-lowering",
+      "pendingLocalIds": [
+        "measurement-ledger",
+        "native-execution-lowering"
+      ],
+      "publishable": false,
+      "status": "pending-hosted-identities"
+    },
+    {
+      "childHostedIssueNumber": null,
+      "childHostedUrl": null,
+      "childLocalId": "measurement-ledger",
+      "kind": "blocked-by",
+      "parentHostedIssueNumber": null,
+      "parentHostedUrl": null,
+      "parentLocalId": "native-server-conformance",
+      "pendingLocalIds": [
+        "measurement-ledger",
+        "native-server-conformance"
       ],
       "publishable": false,
       "status": "pending-hosted-identities"
@@ -1453,6 +1661,36 @@
     {
       "childHostedIssueNumber": null,
       "childHostedUrl": null,
+      "childLocalId": "typescript-declarations",
+      "kind": "blocked-by",
+      "parentHostedIssueNumber": null,
+      "parentHostedUrl": null,
+      "parentLocalId": "native-interfaces",
+      "pendingLocalIds": [
+        "native-interfaces",
+        "typescript-declarations"
+      ],
+      "publishable": false,
+      "status": "pending-hosted-identities"
+    },
+    {
+      "childHostedIssueNumber": null,
+      "childHostedUrl": null,
+      "childLocalId": "typescript-declarations",
+      "kind": "blocked-by",
+      "parentHostedIssueNumber": null,
+      "parentHostedUrl": null,
+      "parentLocalId": "semantic-types",
+      "pendingLocalIds": [
+        "semantic-types",
+        "typescript-declarations"
+      ],
+      "publishable": false,
+      "status": "pending-hosted-identities"
+    },
+    {
+      "childHostedIssueNumber": null,
+      "childHostedUrl": null,
       "childLocalId": "001",
       "kind": "parent",
       "parentHostedIssueNumber": 1,
@@ -1591,6 +1829,34 @@
       "pendingLocalIds": [
         "binary-reachability",
         "native-server-spec"
+      ],
+      "publishable": false,
+      "status": "pending-hosted-identities"
+    },
+    {
+      "childHostedIssueNumber": null,
+      "childHostedUrl": null,
+      "childLocalId": "capability-synthesis",
+      "kind": "parent",
+      "parentHostedIssueNumber": 1,
+      "parentHostedUrl": "https://github.com/cevr/effra/issues/1",
+      "parentLocalId": "map",
+      "pendingLocalIds": [
+        "capability-synthesis"
+      ],
+      "publishable": false,
+      "status": "pending-hosted-identities"
+    },
+    {
+      "childHostedIssueNumber": null,
+      "childHostedUrl": null,
+      "childLocalId": "client-lifetime-bridge",
+      "kind": "parent",
+      "parentHostedIssueNumber": 1,
+      "parentHostedUrl": "https://github.com/cevr/effra/issues/1",
+      "parentLocalId": "map",
+      "pendingLocalIds": [
+        "client-lifetime-bridge"
       ],
       "publishable": false,
       "status": "pending-hosted-identities"
@@ -1759,6 +2025,21 @@
     {
       "childHostedIssueNumber": null,
       "childHostedUrl": null,
+      "childLocalId": "framework-corpus",
+      "kind": "parent",
+      "parentHostedIssueNumber": null,
+      "parentHostedUrl": null,
+      "parentLocalId": "native-server-conformance",
+      "pendingLocalIds": [
+        "framework-corpus",
+        "native-server-conformance"
+      ],
+      "publishable": false,
+      "status": "pending-hosted-identities"
+    },
+    {
+      "childHostedIssueNumber": null,
+      "childHostedUrl": null,
       "childLocalId": "generated-output-ownership",
       "kind": "parent",
       "parentHostedIssueNumber": null,
@@ -1856,6 +2137,20 @@
       "pendingLocalIds": [
         "host-interop",
         "host-types"
+      ],
+      "publishable": false,
+      "status": "pending-hosted-identities"
+    },
+    {
+      "childHostedIssueNumber": null,
+      "childHostedUrl": null,
+      "childLocalId": "jsx-notation",
+      "kind": "parent",
+      "parentHostedIssueNumber": 1,
+      "parentHostedUrl": "https://github.com/cevr/effra/issues/1",
+      "parentLocalId": "map",
+      "pendingLocalIds": [
+        "jsx-notation"
       ],
       "publishable": false,
       "status": "pending-hosted-identities"
@@ -2047,6 +2342,21 @@
     {
       "childHostedIssueNumber": null,
       "childHostedUrl": null,
+      "childLocalId": "measurement-ledger",
+      "kind": "parent",
+      "parentHostedIssueNumber": null,
+      "parentHostedUrl": null,
+      "parentLocalId": "server-benchmarks",
+      "pendingLocalIds": [
+        "measurement-ledger",
+        "server-benchmarks"
+      ],
+      "publishable": false,
+      "status": "pending-hosted-identities"
+    },
+    {
+      "childHostedIssueNumber": null,
+      "childHostedUrl": null,
       "childLocalId": "native-codecs",
       "kind": "parent",
       "parentHostedIssueNumber": null,
@@ -2144,6 +2454,21 @@
       "parentLocalId": "map",
       "pendingLocalIds": [
         "native-server-spec"
+      ],
+      "publishable": false,
+      "status": "pending-hosted-identities"
+    },
+    {
+      "childHostedIssueNumber": null,
+      "childHostedUrl": null,
+      "childLocalId": "numeric-arithmetic",
+      "kind": "parent",
+      "parentHostedIssueNumber": null,
+      "parentHostedUrl": null,
+      "parentLocalId": "generic-data",
+      "pendingLocalIds": [
+        "generic-data",
+        "numeric-arithmetic"
       ],
       "publishable": false,
       "status": "pending-hosted-identities"
@@ -2339,6 +2664,21 @@
       "parentLocalId": "map",
       "pendingLocalIds": [
         "syntax-traversal"
+      ],
+      "publishable": false,
+      "status": "pending-hosted-identities"
+    },
+    {
+      "childHostedIssueNumber": null,
+      "childHostedUrl": null,
+      "childLocalId": "typescript-declarations",
+      "kind": "parent",
+      "parentHostedIssueNumber": null,
+      "parentHostedUrl": null,
+      "parentLocalId": "host-interop",
+      "pendingLocalIds": [
+        "host-interop",
+        "typescript-declarations"
       ],
       "publishable": false,
       "status": "pending-hosted-identities"

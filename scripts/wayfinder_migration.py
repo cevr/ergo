@@ -271,6 +271,33 @@ def load_mapping(path: Path, rows: list[dict[str, Any]]) -> dict[str, Any]:
             promoted.append(identity)
         identities = promoted
         mapped_local_ids = {identity.get("localId") for identity in identities if identity.get("localId") is not None}
+    if mapped_local_ids - local_ids:
+        extra = sorted(mapped_local_ids - local_ids)
+        raise MigrationError(f"{path}: local identity set differs (extra={extra})")
+    for row in rows:
+        local_id = row["metadata"]["id"]
+        if local_id in mapped_local_ids:
+            continue
+        known = KNOWN_HOSTED.get(local_id)
+        if known is not None:
+            identity = dict(known)
+            identity["localTitle"] = row["metadata"]["title"]
+            identity["hostedStatus"] = "verified"
+        else:
+            identity = {
+                "localId": local_id,
+                "localTitle": row["metadata"]["title"],
+                "hostedStatus": "pending",
+                "hostedIssueNumber": None,
+                "hostedIssueId": None,
+                "hostedUrl": None,
+                "hostedTitle": None,
+                "hostedState": None,
+                "hostedBodySha256": None,
+                "identityKind": "local-snapshot",
+            }
+        identities.append(identity)
+        mapped_local_ids.add(local_id)
     if mapped_local_ids != local_ids:
         missing = sorted(local_ids - mapped_local_ids)
         extra = sorted(mapped_local_ids - local_ids)

@@ -129,6 +129,30 @@
       "hostedTitle": null,
       "hostedUrl": null,
       "identityKind": "local-snapshot",
+      "localId": "capability-synthesis",
+      "localTitle": "Implement the accepted capability and lawful-runtime synthesis"
+    },
+    {
+      "hostedBodySha256": null,
+      "hostedIssueId": null,
+      "hostedIssueNumber": null,
+      "hostedState": null,
+      "hostedStatus": "pending",
+      "hostedTitle": null,
+      "hostedUrl": null,
+      "identityKind": "local-snapshot",
+      "localId": "client-lifetime-bridge",
+      "localTitle": "Owned client lifetime bridge for view and foreign components (VW4)"
+    },
+    {
+      "hostedBodySha256": null,
+      "hostedIssueId": null,
+      "hostedIssueNumber": null,
+      "hostedState": null,
+      "hostedStatus": "pending",
+      "hostedTitle": null,
+      "hostedUrl": null,
+      "identityKind": "local-snapshot",
       "localId": "custom-lint",
       "localTitle": "Versioned custom lint rules and shared rule packs"
     },
@@ -261,6 +285,18 @@
       "hostedTitle": null,
       "hostedUrl": null,
       "identityKind": "local-snapshot",
+      "localId": "framework-corpus",
+      "localTitle": "Complete 34-directory framework adoption corpus"
+    },
+    {
+      "hostedBodySha256": null,
+      "hostedIssueId": null,
+      "hostedIssueNumber": null,
+      "hostedState": null,
+      "hostedStatus": "pending",
+      "hostedTitle": null,
+      "hostedUrl": null,
+      "identityKind": "local-snapshot",
       "localId": "generated-output-ownership",
       "localTitle": "Isolated owned native generated modules"
     },
@@ -335,6 +371,18 @@
       "identityKind": "local-snapshot",
       "localId": "host-types",
       "localTitle": "Canonical Go host types and complete return tuples"
+    },
+    {
+      "hostedBodySha256": null,
+      "hostedIssueId": null,
+      "hostedIssueNumber": null,
+      "hostedState": null,
+      "hostedStatus": "pending",
+      "hostedTitle": null,
+      "hostedUrl": null,
+      "identityKind": "local-snapshot",
+      "localId": "jsx-notation",
+      "localTitle": "One-to-one JSX view notation (VW6)"
     },
     {
       "hostedBodySha256": null,
@@ -513,6 +561,18 @@
       "hostedTitle": null,
       "hostedUrl": null,
       "identityKind": "local-snapshot",
+      "localId": "measurement-ledger",
+      "localTitle": "Retained measurement ledger and benchmark-last closure"
+    },
+    {
+      "hostedBodySha256": null,
+      "hostedIssueId": null,
+      "hostedIssueNumber": null,
+      "hostedState": null,
+      "hostedStatus": "pending",
+      "hostedTitle": null,
+      "hostedUrl": null,
+      "identityKind": "local-snapshot",
       "localId": "native-codecs",
       "localTitle": "Checked nominal JSON codecs"
     },
@@ -587,6 +647,18 @@
       "identityKind": "local-snapshot",
       "localId": "native-server-spec",
       "localTitle": "Native codecs and typed server contracts"
+    },
+    {
+      "hostedBodySha256": null,
+      "hostedIssueId": null,
+      "hostedIssueNumber": null,
+      "hostedState": null,
+      "hostedStatus": "pending",
+      "hostedTitle": null,
+      "hostedUrl": null,
+      "identityKind": "local-snapshot",
+      "localId": "numeric-arithmetic",
+      "localTitle": "General numeric arithmetic and cross-target integer policy"
     },
     {
       "hostedBodySha256": null,
@@ -765,14 +837,26 @@
       "hostedTitle": null,
       "hostedUrl": null,
       "identityKind": "local-snapshot",
+      "localId": "typescript-declarations",
+      "localTitle": "TypeScript declaration projection and reverse imports (VW3)"
+    },
+    {
+      "hostedBodySha256": null,
+      "hostedIssueId": null,
+      "hostedIssueNumber": null,
+      "hostedState": null,
+      "hostedStatus": "pending",
+      "hostedTitle": null,
+      "hostedUrl": null,
+      "identityKind": "local-snapshot",
       "localId": "upstream-conformance",
       "localTitle": "Pinned upstream tests and executable conformance mapping"
     }
   ],
-  "localIssueCount": 64,
+  "localIssueCount": 71,
   "mapLocalId": "map",
   "migrationStatus": "pending-first-hosted-publication",
-  "pendingHostedCount": 60,
+  "pendingHostedCount": 67,
   "repository": "cevr/effra",
   "schemaVersion": 1,
   "sourceCommit": "779dc58368149452b0fd42b0debb291e3001c8ac",

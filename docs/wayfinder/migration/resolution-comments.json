@@ -1,10 +1,18 @@
 {
   "items": [
     {
-      "comments": [],
-      "desiredState": "open",
+      "comments": [
+        {
+          "body": "## Resolution\n\nOwner feedback on 2026-10-05, after reviewing the public runnable prototype and README, found the direction useful for a finite slice: Go-like simplicity with Effect-style guarantees, followed by a request for more showcases such as algebraic data types and pattern matching. This resolves the prototype's usefulness reaction only. It does not resolve the separate Go backend/lifecycle/cost parity question, package-boundary measurements or any other HITL ticket.\n\nPublic evidence: the [runnable `.ef` example](https://github.com/cevr/effra/blob/779dc58368149452b0fd42b0debb291e3001c8ac/examples/main.ef), [prototype limits](https://github.com/cevr/effra/blob/779dc58368149452b0fd42b0debb291e3001c8ac/docs/prototype.md), [read-only MCP surface](https://github.com/cevr/effra/blob/779dc58368149452b0fd42b0debb291e3001c8ac/docs/mcp.md), and [public README](https://github.com/cevr/effra/blob/779dc58368149452b0fd42b0debb291e3001c8ac/README.md). The source artifact and its receipt remain evidence for this finite reaction, not a claim of complete language, runtime or performance support.\n",
+          "ordinal": 1,
+          "sourceHeading": "Resolution",
+          "syntheticHeading": false,
+          "unresolvedReferences": []
+        }
+      ],
+      "desiredState": "closed",
       "localId": "001",
-      "sourceSha256": "5ee795aec527dd2c51d8682904e4782bf8e2f741224ed40dcb2ff466b9f5b075",
+      "sourceSha256": "62c646128668586418637de7e6890abef90219b1d1f765d2ce139152956d418c",
       "title": "Does explicit run and contract inspection make the tiny language useful?"
     },
     {
@@ -69,6 +77,20 @@
       "localId": "binary-reachability",
       "sourceSha256": "e4d43b80fdfd6002872d280a72fa45e21e597dd192321e5ad3d503f26d7361ae",
       "title": "Reachable runtime modules and small executable receipts"
+    },
+    {
+      "comments": [],
+      "desiredState": "open",
+      "localId": "capability-synthesis",
+      "sourceSha256": "212d5e193158baa761afa35adc2b793d1aeac98ab717bfe366c1189976815234",
+      "title": "Implement the accepted capability and lawful-runtime synthesis"
+    },
+    {
+      "comments": [],
+      "desiredState": "open",
+      "localId": "client-lifetime-bridge",
+      "sourceSha256": "e1a4450bef5cec1ccca90eef4226588e4399909412954cca88c54ad774228ca0",
+      "title": "Owned client lifetime bridge for view and foreign components (VW4)"
     },
     {
       "comments": [],
@@ -260,6 +282,13 @@
       "title": "Causal synchronization and scheduler-backed tests"
     },
     {
+      "comments": [],
+      "desiredState": "open",
+      "localId": "framework-corpus",
+      "sourceSha256": "6aef50913887b31ad2e42fb702b5bfb16253ef61268f675f3a3bb355e6357c36",
+      "title": "Complete 34-directory framework adoption corpus"
+    },
+    {
       "comments": [
         {
           "body": "## Resolution comments\n\n2026-10-06: implemented in ff625433 and repaired in b86ccf22, independently reviewed through two claude2 rounds and finite Astra closure (`pass1/generated-output-b86-final-closure.md`). Integrated at 2e23a8943215f4e28f07943f8ad1a63616035f94. Complete content-addressed modules have exclusive regular-file commit markers; reuse validates exact ownership, inventory and bytes. Raw output roots follow physical OS path semantics while source admission retains the shared lexical loader policy. Generated native builds disable inherited workspaces and enforce readonly module graphs. Tests cover failed exclusive publication with completed inventory, cleanup/retry, retained orphans/history, concurrent winners and exact unchanged bytes/mtime; no literal SIGKILL or power-loss durability is claimed.\n\nBranch and root full gates passed: `/tmp/effra-generated-output-branch-integration-gate.log` SHA256 f9c0561e83a6110d35973b0ae1a13873c15c7920f25b5b83b67ec7e999525ba5 and `/tmp/effra-generated-output-root-integration-gate.log` SHA256 5a2262722fe8982d6c5153bcb25e127635c034f634871d1d84617bc7519b07a6. Independent preservation check verifies all31 pre-existing native output nodes unchanged, including the retired stdlib source. The runtime split may now integrate; application reachability and size evidence remain open in the parent task.\n",
@@ -315,6 +344,13 @@
       "localId": "host-types",
       "sourceSha256": "aeab7bb84c8312defeb4412880f47908aaec90a03e91b5aaba9877ef3094c40b",
       "title": "Canonical Go host types and complete return tuples"
+    },
+    {
+      "comments": [],
+      "desiredState": "open",
+      "localId": "jsx-notation",
+      "sourceSha256": "d4a96be8f1202a41613b63b6799ed30bacda254fc885935c0f7591aa7a2f8d55",
+      "title": "One-to-one JSX view notation (VW6)"
     },
     {
       "comments": [],
@@ -419,8 +455,15 @@
       "comments": [],
       "desiredState": "open",
       "localId": "map",
-      "sourceSha256": "b2be401e18474f16534603dbf4d6268bbb964b05a88d6143d96fbdc144203507",
+      "sourceSha256": "32bd00f8b70c48d21c955744e95a053777197f30589bc08df6fbec1c868f5464",
       "title": "Effra prototype map"
+    },
+    {
+      "comments": [],
+      "desiredState": "open",
+      "localId": "measurement-ledger",
+      "sourceSha256": "abd4a5d46405fa579ba21df9d5daa4db45903df8ce812982349018f61906ba96",
+      "title": "Retained measurement ledger and benchmark-last closure"
     },
     {
       "comments": [],
@@ -470,6 +513,13 @@
       "localId": "native-server-spec",
       "sourceSha256": "513806152973f004899e41123f12728b221642f993cf85a58dbcc7f5a88c3a52",
       "title": "Native codecs and typed server contracts"
+    },
+    {
+      "comments": [],
+      "desiredState": "open",
+      "localId": "numeric-arithmetic",
+      "sourceSha256": "e532ce9a8a05982719d08d29cd121d855e0a48784fd6c8b60311a5a31ceea8fd",
+      "title": "General numeric arithmetic and cross-target integer policy"
     },
     {
       "comments": [],
@@ -641,6 +691,13 @@
       "localId": "syntax-traversal",
       "sourceSha256": "30d3f42fed4717bca04dfe0491b04f95cd580b4d1ec1efecce28c0223e4d96d5",
       "title": "Bound shared syntax traversal across developer tools"
+    },
+    {
+      "comments": [],
+      "desiredState": "open",
+      "localId": "typescript-declarations",
+      "sourceSha256": "ea548ef1a213a4bc8fc16d817a68f850787d7dc9ba722d34138ddf4993c723e4",
+      "title": "TypeScript declaration projection and reverse imports (VW3)"
     },
     {
       "comments": [

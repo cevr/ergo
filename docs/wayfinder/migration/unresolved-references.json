@@ -2,43 +2,13 @@
   "items": [
     {
       "kind": "issue",
-      "localId": "actor-conformance",
-      "source": "actor-conformance.md"
-    },
-    {
-      "kind": "issue",
-      "localId": "actor-protocol",
-      "source": "actor-protocol.md"
-    },
-    {
-      "kind": "issue",
-      "localId": "actor-receive",
-      "source": "actor-receive.md"
+      "localId": "001",
+      "source": "001.md"
     },
     {
       "kind": "issue",
       "localId": "actor-runtime",
       "source": "actor-runtime.md"
-    },
-    {
-      "kind": "issue",
-      "localId": "binary-reachability",
-      "source": "binary-reachability.md"
-    },
-    {
-      "kind": "issue",
-      "localId": "custom-lint",
-      "source": "custom-lint.md"
-    },
-    {
-      "kind": "issue",
-      "localId": "editor-formatting",
-      "source": "editor-formatting.md"
-    },
-    {
-      "kind": "issue",
-      "localId": "effect-recovery",
-      "source": "effect-recovery.md"
     },
     {
       "kind": "issue",
@@ -77,68 +47,13 @@
     },
     {
       "kind": "issue",
-      "localId": "generic-data",
-      "source": "generic-data.md"
-    },
-    {
-      "kind": "issue",
-      "localId": "host-interop",
-      "source": "host-interop.md"
-    },
-    {
-      "kind": "issue",
       "localId": "language-layers",
       "source": "language-layers.md"
     },
     {
       "kind": "issue",
-      "localId": "language-server",
-      "source": "language-server.md"
-    },
-    {
-      "kind": "issue",
-      "localId": "layer-construction",
-      "source": "layer-construction.md"
-    },
-    {
-      "kind": "issue",
-      "localId": "layer-instances",
-      "source": "layer-instances.md"
-    },
-    {
-      "kind": "issue",
-      "localId": "layer-plans",
-      "source": "layer-plans.md"
-    },
-    {
-      "kind": "issue",
-      "localId": "layer-runtime",
-      "source": "layer-runtime.md"
-    },
-    {
-      "kind": "issue",
-      "localId": "layer-tooling",
-      "source": "layer-tooling.md"
-    },
-    {
-      "kind": "issue",
       "localId": "lsp-diagnostics",
       "source": "lsp-diagnostics.md"
-    },
-    {
-      "kind": "issue",
-      "localId": "native-execution-lowering",
-      "source": "native-execution-lowering.md"
-    },
-    {
-      "kind": "issue",
-      "localId": "native-interfaces",
-      "source": "native-interfaces.md"
-    },
-    {
-      "kind": "issue",
-      "localId": "native-server-spec",
-      "source": "native-server-spec.md"
     },
     {
       "kind": "issue",
@@ -154,21 +69,6 @@
       "kind": "issue",
       "localId": "runtime-modules",
       "source": "runtime-modules.md"
-    },
-    {
-      "kind": "issue",
-      "localId": "semantic-diagnostics",
-      "source": "semantic-diagnostics.md"
-    },
-    {
-      "kind": "issue",
-      "localId": "semantic-types",
-      "source": "semantic-types.md"
-    },
-    {
-      "kind": "issue",
-      "localId": "server-benchmarks",
-      "source": "server-benchmarks.md"
     },
     {
       "kind": "issue",
