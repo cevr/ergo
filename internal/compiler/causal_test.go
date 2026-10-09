@@ -5,6 +5,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -117,12 +119,36 @@ func TestExplicitTestProvidersRejectLiveExecutionWithoutHarness(t *testing.T) {
 	}
 }
 
-// Keep the generated continuation large enough to exercise scheduler handoffs
-// while bounding Go 1.27's compile time for one very large straight-line body.
+// jsHarnessYieldBudget is the per-turn operation budget of the generated JS
+// test harness scheduler. A managed fiber that exceeds it is requeued.
+const jsHarnessYieldBudget = 2048
+
+// jsYieldBudget locates the emitted harness comparison without depending on
+// the surrounding generated names.
+var jsYieldBudget = regexp.MustCompile(`\.currentOpCount>=(\d+)`)
+
+// One adjustment must wait for a long managed continuation before committing
+// its target. The nested calls keep generated Go bodies small while executing
+// 65,536 signals. This crosses the JS harness's 2,048-operation yield budget;
+// the emitted-policy assertion below preserves that crossing control.
 func TestSchedulerDrainsLongManagedContinuationAcrossTargets(t *testing.T) {
-	source := `effect fn longContinuation(latch: Latch) -> () uses {Clock, Sync} {
+	const fanOut = 16
+	source := `effect fn signal16(latch: Latch) -> () uses {Sync} {
+` + strings.Repeat("    run Sync.signal(latch)\n", fanOut) + `}
+
+effect fn signal256(latch: Latch) -> () uses {Sync} {
+` + strings.Repeat("    run signal16(latch)\n", fanOut) + `}
+
+effect fn signal4096(latch: Latch) -> () uses {Sync} {
+` + strings.Repeat("    run signal256(latch)\n", fanOut) + `}
+
+effect fn signal65536(latch: Latch) -> () uses {Sync} {
+` + strings.Repeat("    run signal4096(latch)\n", fanOut) + `}
+
+effect fn longContinuation(latch: Latch) -> () uses {Clock, Sync} {
     run Clock.sleep(20)
-` + strings.Repeat("    run Sync.signal(latch)\n", 1024) + `    run Clock.sleep(30)
+    run signal65536(latch)
+    run Clock.sleep(30)
 }
 
 effect fn test_scheduler_drains_long_continuation() -> () raises {AssertionFailed} uses {Assert, Clock, Scheduler, Sync} {
@@ -155,7 +181,12 @@ effect fn test_scheduler_drains_long_continuation() -> () raises {AssertionFaile
 			t.Fatal(err)
 		}
 	}
-	goOutput, err := runWithWatchdog(goDir, 60*time.Second, "go", "run", ".")
+	goBinary := filepath.Join(goDir, "scheduler-test")
+	goOutput, err := runGoCommand(goDir, "build", "-o", goBinary, ".")
+	if err != nil {
+		t.Fatalf("build generated Go scheduler test: %v\n%s", err, goOutput)
+	}
+	goOutput, err = runWithWatchdog(goDir, 60*time.Second, goBinary)
 	if err != nil || !strings.Contains(string(goOutput), `"passed":true`) {
 		t.Fatalf("generated Go scheduler test: %v\n%s", err, goOutput)
 	}
@@ -163,6 +194,9 @@ effect fn test_scheduler_drains_long_continuation() -> () raises {AssertionFaile
 	jsSource, _, err := r.EmitJSTests()
 	if err != nil {
 		t.Fatal(err)
+	}
+	if budgets := jsYieldBudget.FindAllStringSubmatch(jsSource, -1); len(budgets) != 1 || budgets[0][1] != strconv.Itoa(jsHarnessYieldBudget) {
+		t.Fatalf("generated JS tests no longer yield at %d operations (found %q); re-derive the continuation length", jsHarnessYieldBudget, budgets)
 	}
 	bun, err := exec.LookPath("bun")
 	if err != nil {
