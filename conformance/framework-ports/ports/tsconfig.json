@@ -4,10 +4,18 @@
     "declaration": false,
     "emitDeclarationOnly": false,
     "noEmit": true,
-    "rootDir": "."
+    "rootDir": ".",
+    "jsx": "react-jsx",
+    "jsxImportSource": "react",
+    "types": [
+      "bun-types"
+    ],
+    "paths": {}
   },
   "include": [
-    "vendor/solid-yield/src/**/*.ts",
-    "vendor/solid-yield/jsx/**/*.d.ts"
+    "src/**/*.ts",
+    "src/**/*.tsx",
+    "tests/**/*.ts",
+    "tests/**/*.tsx"
   ]
 }
