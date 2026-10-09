@@ -221,7 +221,7 @@ type RowID uint32
 const invalidTypeID TypeID = 0
 const emptyRowID RowID = 0
 
-const SemanticSchemaVersion = 7
+const SemanticSchemaVersion = 8
 
 const voidTypeName = "void"
 
@@ -2509,7 +2509,7 @@ func (c *checker) check() {
 			equal := got.Effect && c.canonicalRef(typeRef(got.Return)) == c.canonicalRef(typeRef(want.Return)) && len(got.Params) == len(want.Params)
 			if equal {
 				for i := range got.Params {
-					equal = equal && c.canonicalRef(typeRef(got.Params[i].Type)) == c.canonicalRef(typeRef(want.Params[i].Type))
+					equal = equal && c.canonicalRef(typeRef(got.Params[i].Type)) == c.canonicalRef(typeRef(want.Params[i].Type)) && got.Params[i].RequiredChoice == want.Params[i].RequiredChoice
 				}
 			}
 			if !equal || len(difference(got.Errors, want.Errors)) > 0 {
@@ -2838,7 +2838,7 @@ func (c *checker) signature(f *Function) {
 		p.TypeRef = c.typeRef(p.Type)
 		p.typeID = c.canonicalRef(p.TypeRef)
 		c.bindSourceSyntax(p.sourceType, p.typeID)
-		c.refuseUnadmittedParameterContract(p)
+		c.checkParameterContract(f, p)
 		if names[p.Name] {
 			c.diagnostic("EF101", "duplicate parameter "+p.Name, p.Span)
 		}
@@ -3707,8 +3707,15 @@ func publicValue(t ValueType) ValueType {
 func publicParams(params []Param) []Param {
 	params = append([]Param{}, params...)
 	for i := range params {
+		params[i].defaultExpr = nil
+		params[i].requiredSpan = Span{}
+		params[i].defaultSpan = Span{}
 		params[i].typeID = invalidTypeID
 		params[i].sourceType = nil
+		if params[i].DefaultValue != nil {
+			value := *params[i].DefaultValue
+			params[i].DefaultValue = &value
+		}
 	}
 	return params
 }
@@ -3851,6 +3858,7 @@ func (c *checker) functionWithLocals(f *Function, record bool, locals []Param, a
 		parameter.setOwnership(c.borrowedOwnershipID(p.typeID, "parameter:"+p.Name))
 		if c.lexicalOwner != nil {
 			parameter = c.bindLocal("parameter", p.Name, p.Span, p.Extent, c.result.lexical.parameters[p.Span.Offset], parameter)
+			c.attachParameterFacts(parameter.lexicalBinding, p)
 		}
 		env[p.binding] = parameter
 	}
@@ -3946,11 +3954,9 @@ func (c *checker) functionWithLocals(f *Function, record bool, locals []Param, a
 }
 
 func callableIdentity(c *checker, f *Function) *CallableType {
-	parameters := append([]Param{}, f.Params...)
+	parameters := publicParams(f.Params)
 	for i := range parameters {
-		parameters[i].TypeRef = c.ref(parameters[i].typeID)
-		parameters[i].sourceType = nil
-		parameters[i].typeID = invalidTypeID
+		parameters[i].TypeRef = c.ref(f.Params[i].typeID)
 	}
 	kind := "pure"
 	if f.Effect {
