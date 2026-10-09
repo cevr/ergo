@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -37,10 +36,6 @@ effect fn main() -> string raises {Child} {
 }
 effect fn fetch(item: string) -> string uses {Labels} { run Labels.read(item) }
 `
-
-// typeSmokeProbeEnv names the file a re-executed test binary reads to run
-// producerSnapshot on one response; see TestTypeSmokeProducerSnapshotProbe.
-const typeSmokeProbeEnv = "EFFRA_TYPE_SMOKE_PRODUCER_PROBE"
 
 // typeSmokeSelector is one cursor selection: a name and the byte offset just
 // after the given prefix of the matched text.
@@ -353,47 +348,12 @@ func typeSmokeAssertCausalWireRejections(t *testing.T, value map[string]any, lab
 	rejected(missingRows, "missing row")
 }
 
-// TestTypeSmokeProducerSnapshotProbe runs producerSnapshot on one response
-// in a re-executed test binary, so the parent can observe the shared oracle
-// refusing a response without failing itself. It skips in ordinary runs.
-func TestTypeSmokeProducerSnapshotProbe(t *testing.T) {
-	path := os.Getenv(typeSmokeProbeEnv)
-	if path == "" {
-		t.Skip("runs only as the producer-snapshot probe of TestTypeSmokeSelectedFactsAndCanonicalDefinitions")
-	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var probe struct {
-		Value  map[string]any `json:"value"`
-		Target string         `json:"target"`
-	}
-	if err := json.Unmarshal(data, &probe); err != nil {
-		t.Fatal(err)
-	}
-	producerSnapshot(t, probe.Value, probe.Target, 7)
-}
-
-// typeSmokeProducerSnapshotAccepts reports whether producerSnapshot accepts
-// value, judged by the probe test in a child test process.
+// typeSmokeProducerSnapshotAccepts reports whether the shared producer
+// oracle accepts value.
 func typeSmokeProducerSnapshotAccepts(t *testing.T, value map[string]any, target string) bool {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "probe.json")
-	if err := os.WriteFile(path, mustJSON(t, map[string]any{"value": value, "target": target}), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	command := exec.Command(os.Args[0], "-test.run=^TestTypeSmokeProducerSnapshotProbe$", "-test.count=1", "-test.v")
-	command.Env = append(os.Environ(), typeSmokeProbeEnv+"="+path)
-	output, err := command.CombinedOutput()
-	switch {
-	case err == nil && bytes.Contains(output, []byte("--- PASS: TestTypeSmokeProducerSnapshotProbe")):
-		return true
-	case err != nil && bytes.Contains(output, []byte("--- FAIL: TestTypeSmokeProducerSnapshotProbe")):
-		return false
-	}
-	t.Fatalf("producer-snapshot probe did not run: %v\n%s", err, output)
-	return false
+	_, err := checkProducerSnapshot(value, target, 7)
+	return err == nil
 }
 
 // typeSmokeAssertSnapshotSchemaControls proves the shared producer oracle
