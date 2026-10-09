@@ -299,6 +299,19 @@ Define portable numeric and data semantics rather than silently inheriting each 
 
 The Go target should expose efficient server facilities: byte buffers, fixed-width integers, networking, processes, synchronization, profiling, and curated OS bindings. Go-specific unsafe or ABI-dependent operations remain explicit and visible to inspection. Target constraints distinguish server JS, browser JS, and Go OS/architecture combinations. Do not label an operation portable when one backend cannot meet its contract. A freestanding backend and no-GC execution are outside the current design scope.
 
+### Shared post-check lowering
+
+The target-neutral IR above is grown only as its consumers need it. The first piece is a small pass that runs after checking, reads the checked tree, and returns annotations both emitters consume (`internal/compiler/lower_tail.go`); it builds no intermediate tree. Its first consumer turns self tail calls into loops.
+
+Effra has no loop construct, so recursion is the only iteration. Goroutine stacks grow, but a V8 stack does not, so a deep pure self recursion that runs on Go overflows on Node. That is a target-parity defect, so the loop is part of the language contract rather than an optimization:
+
+- A call is rewritten when it is a direct application of the pure function that contains it (the checker's resolved function, never a callable value or a shadowing name) and is in tail position: the last statement of the body, and recursively of every `if` branch and `match` arm that is itself in tail position.
+- Go emits `for` and JavaScript emits `while (true)` with `continue`. Parameters become loop state; each iteration declares its own bindings from them, so anything that captures a parameter sees its own iteration's value, and every argument is evaluated, left to right, before any parameter changes.
+- Mutual recursion, non-tail self calls (`"x" + f(n)`) and effect functions keep their recursive form. Only the functions with a self tail call change in emitted output.
+- The `if` and `match` expressions on the tail path are emitted as statements inside the loop. The pass records them (`onSpine`) so that statement-position `if`/`match` lowering, planned next, can reuse the same walk instead of finding tails again.
+
+Prior art: MoonBit contifies self tail calls into a loop in its shared IR, so mutual recursion is also left alone; Gleam's `tail_call_loop` does the same in its JavaScript backend; the BEAM does it for every tail call.
+
 ## TypeScript content-mapper integration
 
 The user identified [typescript-go PR #4712, Content mappers](https://github.com/microsoft/typescript-go/pull/4712). It merged August 19, 2026. The protocol transforms foreign source into virtual JS/TS with source-span mappings and diagnostics, allowing TypeScript tooling to work across the boundary. Content-mapped inputs do not produce JavaScript through TypeScript emit; Effra must emit runnable code itself. Complex transformed syntax still needs language-specific tooling.
