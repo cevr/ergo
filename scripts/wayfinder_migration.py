@@ -34,8 +34,9 @@ CURRENT_IDENTITY_INTAKE_SNAPSHOT_ID = "github-wayfinder-current-intake-2026-10-0
 CURRENT_IDENTITY_INTAKE_DESCRIPTOR_SHA256 = "7f9ee47619a7a2f20e97d1666037c0d04105fbf7811728361dc2f73bcb29ebbe"
 CURRENT_IDENTITY_RAW_RESPONSE_SHA256 = "c7a7d8a7be5f1e763363acddada990e3a8db926e77c391ccd94470c198d4b375"
 CURRENT_IDENTITY_READ_BINDING_SHA256 = "ea23fc457d1825d3ecb5e03d68f61613e787a2404e4889b91ae85c8c004d4cf4"
-CURRENT_IDENTITY_MAPPING_PATH = "docs/wayfinder/migration/current-hosted-identities-2026-10-08.json"
-CURRENT_IDENTITY_OUTPUT_SNAPSHOT_ID = "current-wayfinder-map-2026-10-09"
+CURRENT_IDENTITY_MAPPING_PATH = "docs/wayfinder/migration/current-hosted-identities-2026-10-09-source-reconciled.json"
+PRESERVED_U2_CURRENT_IDENTITY_MAPPING_PATH = "docs/wayfinder/migration/current-hosted-identities-2026-10-08.json"
+CURRENT_IDENTITY_OUTPUT_SNAPSHOT_ID = "current-wayfinder-map-2026-10-09-source-reconciled"
 CURRENT_IDENTITY_RAW_RESPONSE_PATH = (
     "docs/wayfinder/migration/snapshots/github-wayfinder-current-intake-2026-10-08/all-issues.raw.json"
 )
@@ -1602,10 +1603,15 @@ def run(
             raise MigrationError(
                 f"--current-identity-intake requires --mapping {CURRENT_IDENTITY_MAPPING_PATH}"
             )
-    elif mapping_path is not None and mapping_path.resolve() == (root / CURRENT_IDENTITY_MAPPING_PATH).resolve():
-        raise MigrationError(
-            f"--mapping {CURRENT_IDENTITY_MAPPING_PATH} requires --current-identity-intake"
-        )
+    elif mapping_path is not None:
+        for guarded_mapping_path in (
+            CURRENT_IDENTITY_MAPPING_PATH,
+            PRESERVED_U2_CURRENT_IDENTITY_MAPPING_PATH,
+        ):
+            if mapping_path.resolve() == (root / guarded_mapping_path).resolve():
+                raise MigrationError(
+                    f"--mapping {guarded_mapping_path} requires --current-identity-intake"
+                )
     if write and output_snapshot_id is None:
         raise MigrationError("--write requires a distinct --output-snapshot identity")
     if check and input_snapshot_id is None and output_snapshot_id is None:

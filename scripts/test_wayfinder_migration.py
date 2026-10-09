@@ -427,6 +427,14 @@ class WayfinderMigrationTests(unittest.TestCase):
                 check=True,
                 output_snapshot_id="current-map-without-intake",
             )
+        with self.assertRaisesRegex(migration.MigrationError, "requires --current-identity-intake"):
+            migration.run(
+                root,
+                root / migration.PRESERVED_U2_CURRENT_IDENTITY_MAPPING_PATH,
+                write=False,
+                check=True,
+                output_snapshot_id="preserved-u2-map-without-intake",
+            )
 
         mutated_fields = {
             "hostedIssueNumber": lambda identity: identity.__setitem__("hostedIssueNumber", identity["hostedIssueNumber"] + 1000),
@@ -585,6 +593,41 @@ class WayfinderMigrationTests(unittest.TestCase):
                     output_snapshot_id=migration.CURRENT_IDENTITY_OUTPUT_SNAPSHOT_ID,
                     current_identity_intake_id=migration.CURRENT_IDENTITY_INTAKE_SNAPSHOT_ID,
                 )
+
+    def test_reconciled_current_source_cannot_rewrite_the_u2_output_identity(self) -> None:
+        source_root = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory(prefix="wayfinder-current-u2-preservation-") as directory:
+            root = Path(directory)
+            shutil.copytree(source_root / "docs" / "wayfinder", root / "docs" / "wayfinder")
+            (root / "scripts").mkdir()
+            shutil.copy2(source_root / "scripts" / "wayfinder_migration.py", root / "scripts" / "wayfinder_migration.py")
+            git_directory = run_git(source_root, "rev-parse", "--absolute-git-dir").strip()
+            (root / ".git").write_text(f"gitdir: {git_directory}\n", encoding="utf-8")
+
+            preserved_outputs = (
+                root
+                / "docs"
+                / "wayfinder"
+                / "migration"
+                / "snapshots"
+                / "current-wayfinder-map-2026-10-09"
+                / "outputs"
+            )
+            before = {path.name: path.read_bytes() for path in preserved_outputs.iterdir() if path.is_file()}
+            self.assertTrue(before, "accepted U2 output snapshot is missing")
+
+            with self.assertRaisesRegex(migration.MigrationError, "already exists with different bytes"):
+                migration.run(
+                    root,
+                    root / migration.CURRENT_IDENTITY_MAPPING_PATH,
+                    write=True,
+                    check=False,
+                    output_snapshot_id="current-wayfinder-map-2026-10-09",
+                    current_identity_intake_id=migration.CURRENT_IDENTITY_INTAKE_SNAPSHOT_ID,
+                )
+
+            after = {path.name: path.read_bytes() for path in preserved_outputs.iterdir() if path.is_file()}
+            self.assertEqual(after, before)
 
     def test_payload_validation_rejects_a_blob_target_at_the_wrong_revision(self) -> None:
         root = Path(__file__).resolve().parents[1]

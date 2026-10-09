@@ -1,8 +1,8 @@
 # Wayfinder authoring snapshots
 
-The canonical hosted map is [Effra language, runtimes, and interoperability map](https://github.com/cevr/effra/issues/1). Its currently verified hosted children are [Checked machines and machine-backed actors](https://github.com/cevr/effra/issues/2), [Runtime-independent machine plans and userland provider contract](https://github.com/cevr/effra/issues/3), [Machine execution across independent userland runtime providers](https://github.com/cevr/effra/issues/4), and [Generalized run sequencing and checked userland binding](https://github.com/cevr/effra/issues/73). These five identities are recorded in [`hosted-identities.json`](hosted-identities.json); the provider and research tickets also have local snapshots so their hosted bodies and local graph can be reconciled without inventing new identities.
+The canonical hosted map is [Effra language, runtimes, and interoperability map](https://github.com/cevr/effra/issues/1). The earlier checked-in mapping in [`hosted-identities.json`](hosted-identities.json) retains five verified identities, including [Checked machines and machine-backed actors](https://github.com/cevr/effra/issues/2), [Runtime-independent machine plans and userland provider contract](https://github.com/cevr/effra/issues/3), [Machine execution across independent userland runtime providers](https://github.com/cevr/effra/issues/4), and [Generalized run sequencing and checked userland binding](https://github.com/cevr/effra/issues/73). It is a retained authoring mapping, not the current 74-identity intake below.
 
-The Markdown files under `issues/` are the checked-in local questions, metadata, authored acceptance context, and historical resolution records. They remain the authoring and archival snapshot while hosted identities are being reconciled. They are not a claim that every local issue has been published, closed, assigned, or synchronized on GitHub. In particular, `scripts/wayfinder.py frontier` reports the local frontier only; it never queries GitHub and must not be read as a hosted frontier.
+The Markdown files under `issues/` are the checked-in local questions, metadata, authored acceptance context, and historical resolution records. They are the local authoring snapshot; captured hosted bodies and hosted state are separately bound by the dated intake and its mapping. Local issue status, assignee, and relationship records do not assert that hosted issues are assigned, closed, or linked. In particular, `scripts/wayfinder.py frontier` reports the local frontier only; it never queries GitHub and must not be read as a hosted frontier.
 
 ## Local tracker format
 
@@ -12,11 +12,11 @@ The map is the local issue labelled `wayfinder:map`; its body is the local index
 
 ## Read-only hosted migration
 
-Run the preparer from the repository root. A current-state output receives its own immutable identity and path:
+Run the preparer from the repository root. The current captured intake, selected mapping, and generated output each have explicit identities:
 
 ```sh
-python3 scripts/wayfinder_migration.py --write --output-snapshot current-2026-10-08
-python3 scripts/wayfinder_migration.py --check --output-snapshot current-2026-10-08
+python3 scripts/wayfinder_migration.py --current-identity-intake github-wayfinder-current-intake-2026-10-08 --mapping docs/wayfinder/migration/current-hosted-identities-2026-10-09-source-reconciled.json --write --output-snapshot current-wayfinder-map-2026-10-09-source-reconciled
+python3 scripts/wayfinder_migration.py --current-identity-intake github-wayfinder-current-intake-2026-10-08 --mapping docs/wayfinder/migration/current-hosted-identities-2026-10-09-source-reconciled.json --check --output-snapshot current-wayfinder-map-2026-10-09-source-reconciled
 ```
 
 The preparer performs no network access and never invokes `gh`. Current-state outputs live under `migration/snapshots/<identity>/outputs/`; they do not replace the live identity mapping or the historical migration files. Reusing an output identity with different bytes is rejected. `python3 scripts/wayfinder.py check` continues to validate the live issue metadata and graph.
@@ -38,11 +38,17 @@ The preparer deterministically builds payloads in the selected output snapshot:
 - `input-manifest.json` records the migration preparer's non-generated inputs: every issue's exact path, source-byte hash and parsed metadata, the preparer hash, and the canonical hosted mapping hash. Its content hash is independent of generated payloads. The historical snapshot descriptor separately binds the research record used by hosted validation.
 - `manifest.json` records the historical link revision separately from the input snapshot hash, output hashes, and counts. `sourceCommit` is deliberately not used as a catch-all field.
 
-The identity mapping has five verified hosted entries and explicit pending entries for every other local issue. A later publication pass may fill in actual numbers, issue IDs, URLs, titles, states, and body hashes in the mapping as a separate reviewed change. It must preserve local IDs and use a new output snapshot identity for current migration artifacts; no number or URL is inferred from ordering.
+The historical authoring mapping in [`hosted-identities.json`](hosted-identities.json) recorded five verified hosted identities and explicit pending entries for every other local issue; those counts apply only to that retained snapshot. The selected current mapping [`current-hosted-identities-2026-10-09-source-reconciled.json`](migration/current-hosted-identities-2026-10-09-source-reconciled.json) binds 74 captured hosted identities as verified identity entries and has zero pending identity entries. These entries reflect the captured hosted identity intake, not publication or relationship verification. The later publication-pass note applies only to the historical mapping, and no number or URL is inferred from ordering.
 
 Labels retain their local type distinctions. Issues with an `implementation:*` label also receive `wayfinder:task`; `research:needed` also receives `wayfinder:research`; existing labels remain. A local `cevr` or worker assignee is historical provenance in the payload, not an instruction to assign a hosted user.
 
 For example, `issues/001.md` is narrowly closed from the owner's recorded reaction to the public prototype; its question, prototype assets and separate resolution record remain in the snapshot. This does not close the backend, lifecycle or cost questions. `issues/formatter.md` remains a historical closed implementation task, gains `wayfinder:task`, and keeps its original resolution record in a separate comment payload; its source receipts do not become a performance claim.
+
+## Current captured identities and source baseline (2026-10-09)
+
+The current identity intake is the immutable 2026-10-08 capture `github-wayfinder-current-intake-2026-10-08`: 75 issue rows, 74 canonical identities, with only the closed duplicate #63 excluded as a duplicate of #62. The legitimate issue #5 remains local ID `001`. A separate read-only refresh on 2026-10-09 matched the captured raw response byte-for-byte. The captured issue status and body hashes are hosted observations; local status, assignee, resolution text, and relationship state remain separate.
+
+The mapping [`current-hosted-identities-2026-10-09-source-reconciled.json`](migration/current-hosted-identities-2026-10-09-source-reconciled.json) binds those hosted identities to the current local issue-source hashes. `hostedBodySha256` remains bound to the captured hosted body, while `localSourceSha256` reflects the dated local source. In particular, [`native-execution-lowering.md`](issues/native-execution-lowering.md) and [`numeric-arithmetic.md`](issues/numeric-arithmetic.md) carry local source interpretations pinned to compiler commit `07d861f0296a216b78cd0c9e0a1ba2896a0d06d9`; neither note changes the captured hosted body or claims that the hosted issue was updated. The regenerated output uses the distinct identity `current-wayfinder-map-2026-10-09-source-reconciled`, so the prior `current-wayfinder-map-2026-10-09` outputs remain unchanged. Generated relationship status remains `unverified` until a separate relationship update is included in a new reviewed output.
 
 ## Research and spike acceptance
 
