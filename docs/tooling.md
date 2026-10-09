@@ -190,7 +190,16 @@ Revision-bound checked edit plans, multi-file identities, editor integration, co
 
 `scripts/gate.sh` needs the pinned Effect reference tests, which live in a git submodule. After every clone, Rift or worktree run `scripts/init_upstream.sh` once; offline, set `EFFRA_UPSTREAM_MIRROR` to a local Effect clone that contains the pinned commit. The conformance verifier reads the corpus only from git objects ([conformance](conformance.md)).
 
-The README's TypeScript comparison program is checked with `tsc --strict`. The repository has no TypeScript dependency, so the gate environment supplies `tsc` on PATH. Without it the gate prints a loud `typescript: unchecked` line and the README smoke reports `typescript: unchecked: no tsc on PATH`; it does not fail, so contributors without `tsc` can still gate, but a gate receipt without `typescript: strict` is weaker evidence.
+The README's TypeScript comparison program is checked with `tsc --strict`. The repository has no TypeScript dependency, so the gate environment supplies `tsc` on PATH. Without it the gate prints a loud `typescript: unchecked` line and `TestReadmeSmoke/typescript-strict` skips; it does not fail, so contributors without `tsc` can still gate, but a gate receipt without `typescript: strict` is weaker evidence.
+
+## Merge gate
+
+`scripts/gate.sh` runs `go run ./scripts/gate`, a small Go runner that owns the check graph ([design and measurements](research/gate-throughput.md)). Every check is a step with declared dependencies. Independent steps run concurrently. Each step's output is printed whole, in declaration order. A failing step fails the gate and blocks only the steps that depend on it. `--list` prints every step and its command, `--no-cache` reruns everything, and `--record-durations` re-measures the slow Go packages.
+
+- **Go tests** rely on Go's own test cache, which stays authoritative. `internal/compiler` and `cmd/ef` are split into processes using the measured durations in `scripts/gate/durations.json`. Every shard but the last selects tests by exact name; the last shard skips exactly the names the others selected. So the union of shards covers every test, including tests added since the durations were last recorded. A stale durations file costs wall time, never coverage.
+- **Other steps** declare their inputs: repository paths, tool versions, environment variables, whether the tree is committable, and submodule state. They replay a recorded pass while those inputs are unchanged. Receipts live under `$XDG_CACHE_HOME/effra-gate` (by default `~/.cache/effra-gate`), never in the tree, and every worktree shares them. Failures are never recorded.
+- **Environment.** Go test steps receive `EFFRA_TOOL_VERSIONS`, a digest of the Node, Bun, tsc and git versions. The JavaScript and smoke helpers read it, so a Go test result cached before a tool upgrade is not reused. The runner sets umask 022 and `GIT_OPTIONAL_LOCKS=0`. It also sets `GOGC=400` unless the caller sets `GOGC`.
+- **Process smokes** that drive the CLI, MCP and LSP run as Go tests in `cmd/ef` (`*_smoke_test.go`). Each one works in a private workspace whose files are copied in the test process, so Go's test cache sees every input.
 
 ## Performance receipt
 
