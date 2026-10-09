@@ -1,0 +1,13 @@
+{
+  "extends": "./tsconfig.yield.json",
+  "compilerOptions": {
+    "declaration": false,
+    "emitDeclarationOnly": false,
+    "noEmit": true,
+    "rootDir": "."
+  },
+  "include": [
+    "vendor/solid-yield/src/**/*.ts",
+    "vendor/solid-yield/jsx/**/*.d.ts"
+  ]
+}
