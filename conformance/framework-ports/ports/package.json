@@ -11,7 +11,8 @@
     "build:yield": "bun run check:capture && node vendor/solid-yield/scripts/build.mjs && tsc -p tsconfig.yield.json",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "check:setup": "bun run check:capture && bun run check:dependencies && bun run build:yield && bun run typecheck && bun run check:exports",
-    "check:exports": "node --conditions=browser --conditions=production scripts/check-dependency-profile.mjs --built"
+    "check:exports": "node --conditions=browser --conditions=production scripts/check-dependency-profile.mjs --built",
+    "check:references": "node scripts/check-references.mjs"
   },
   "dependencies": {
     "@effect/atom-react": "4.0.1",
