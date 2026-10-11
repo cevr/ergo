@@ -1,0 +1,65 @@
+goos: linux
+goarch: amd64
+pkg: effra.local/benchmarks/ovf
+cpu: AMD EPYC 9554P 64-Core Processor               
+BenchmarkAccounting/wrap-16         	 1000000	      1045 ns/op	       0 B/op	       0 allocs/op
+BenchmarkAccounting/wrap-16         	 1737993	       776.1 ns/op	       0 B/op	       0 allocs/op
+BenchmarkAccounting/wrap-16         	 1434879	       785.8 ns/op	       0 B/op	       0 allocs/op
+BenchmarkAccounting/wrap-16         	 1694005	       645.3 ns/op	       0 B/op	       0 allocs/op
+BenchmarkAccounting/wrap-16         	 1602866	       728.3 ns/op	       0 B/op	       0 allocs/op
+BenchmarkAccounting/wrap-16         	 1557691	       763.8 ns/op	       0 B/op	       0 allocs/op
+BenchmarkAccounting/wrap-16         	 1652670	       725.9 ns/op	       0 B/op	       0 allocs/op
+BenchmarkAccounting/wrap-16         	 1500822	       769.3 ns/op	       0 B/op	       0 allocs/op
+BenchmarkAccounting/wrap-16         	 1589632	       775.0 ns/op	       0 B/op	       0 allocs/op
+BenchmarkAccounting/wrap-16         	 1771516	       657.7 ns/op	       0 B/op	       0 allocs/op
+BenchmarkAccounting/defect-16       	  565849	      2113 ns/op	       0 B/op	       0 allocs/op
+BenchmarkAccounting/defect-16       	  600516	      2079 ns/op	       0 B/op	       0 allocs/op
+BenchmarkAccounting/defect-16       	  571779	      2021 ns/op	       0 B/op	       0 allocs/op
+BenchmarkAccounting/defect-16       	  598765	      1981 ns/op	       0 B/op	       0 allocs/op
+BenchmarkAccounting/defect-16       	  565976	      1991 ns/op	       0 B/op	       0 allocs/op
+BenchmarkAccounting/defect-16       	  563571	      2144 ns/op	       0 B/op	       0 allocs/op
+BenchmarkAccounting/defect-16       	  561283	      2118 ns/op	       0 B/op	       0 allocs/op
+BenchmarkAccounting/defect-16       	  553252	      2139 ns/op	       0 B/op	       0 allocs/op
+BenchmarkAccounting/defect-16       	  491532	      2188 ns/op	       0 B/op	       0 allocs/op
+BenchmarkAccounting/defect-16       	  653365	      2000 ns/op	       0 B/op	       0 allocs/op
+BenchmarkAccounting/option-16       	  214426	      5843 ns/op	       8 B/op	       1 allocs/op
+BenchmarkAccounting/option-16       	  202716	      6268 ns/op	       8 B/op	       1 allocs/op
+BenchmarkAccounting/option-16       	  230398	      4849 ns/op	       8 B/op	       1 allocs/op
+BenchmarkAccounting/option-16       	  272714	      5125 ns/op	       8 B/op	       1 allocs/op
+BenchmarkAccounting/option-16       	  214255	      6124 ns/op	       8 B/op	       1 allocs/op
+BenchmarkAccounting/option-16       	  211416	      4862 ns/op	       8 B/op	       1 allocs/op
+BenchmarkAccounting/option-16       	  203269	      5633 ns/op	       8 B/op	       1 allocs/op
+BenchmarkAccounting/option-16       	  273542	      5089 ns/op	       8 B/op	       1 allocs/op
+BenchmarkAccounting/option-16       	  305954	      4387 ns/op	       8 B/op	       1 allocs/op
+BenchmarkAccounting/option-16       	  259998	      4449 ns/op	       8 B/op	       1 allocs/op
+BenchmarkAccounting/commaok-16      	  648388	      2146 ns/op	       0 B/op	       0 allocs/op
+BenchmarkAccounting/commaok-16      	  558879	      2144 ns/op	       0 B/op	       0 allocs/op
+BenchmarkAccounting/commaok-16      	  633004	      1929 ns/op	       0 B/op	       0 allocs/op
+BenchmarkAccounting/commaok-16      	  576482	      2142 ns/op	       0 B/op	       0 allocs/op
+BenchmarkAccounting/commaok-16      	  625263	      1881 ns/op	       0 B/op	       0 allocs/op
+BenchmarkAccounting/commaok-16      	  532225	      2127 ns/op	       0 B/op	       0 allocs/op
+BenchmarkAccounting/commaok-16      	  550088	      2180 ns/op	       0 B/op	       0 allocs/op
+BenchmarkAccounting/commaok-16      	  581211	      2090 ns/op	       0 B/op	       0 allocs/op
+BenchmarkAccounting/commaok-16      	  557292	      2074 ns/op	       0 B/op	       0 allocs/op
+BenchmarkAccounting/commaok-16      	  543542	      2236 ns/op	       0 B/op	       0 allocs/op
+BenchmarkAccounting/defect-xor-16   	  705042	      1891 ns/op	       0 B/op	       0 allocs/op
+BenchmarkAccounting/defect-xor-16   	  682623	      1957 ns/op	       0 B/op	       0 allocs/op
+BenchmarkAccounting/defect-xor-16   	  633621	      1864 ns/op	       0 B/op	       0 allocs/op
+BenchmarkAccounting/defect-xor-16   	  635936	      1979 ns/op	       0 B/op	       0 allocs/op
+BenchmarkAccounting/defect-xor-16   	  622753	      1923 ns/op	       0 B/op	       0 allocs/op
+BenchmarkAccounting/defect-xor-16   	  625333	      1963 ns/op	       0 B/op	       0 allocs/op
+BenchmarkAccounting/defect-xor-16   	  602934	      1942 ns/op	       0 B/op	       0 allocs/op
+BenchmarkAccounting/defect-xor-16   	  669777	      1980 ns/op	       0 B/op	       0 allocs/op
+BenchmarkAccounting/defect-xor-16   	  661527	      1914 ns/op	       0 B/op	       0 allocs/op
+BenchmarkAccounting/defect-xor-16   	  602080	      1944 ns/op	       0 B/op	       0 allocs/op
+BenchmarkAccounting/defect-div-16   	  454560	      3131 ns/op	       0 B/op	       0 allocs/op
+BenchmarkAccounting/defect-div-16   	  422101	      2856 ns/op	       0 B/op	       0 allocs/op
+BenchmarkAccounting/defect-div-16   	  464182	      2558 ns/op	       0 B/op	       0 allocs/op
+BenchmarkAccounting/defect-div-16   	  434962	      2729 ns/op	       0 B/op	       0 allocs/op
+BenchmarkAccounting/defect-div-16   	  414546	      2982 ns/op	       0 B/op	       0 allocs/op
+BenchmarkAccounting/defect-div-16   	  365306	      2914 ns/op	       0 B/op	       0 allocs/op
+BenchmarkAccounting/defect-div-16   	  412794	      2884 ns/op	       0 B/op	       0 allocs/op
+BenchmarkAccounting/defect-div-16   	  382755	      2818 ns/op	       0 B/op	       0 allocs/op
+BenchmarkAccounting/defect-div-16   	  462651	      2730 ns/op	       0 B/op	       0 allocs/op
+BenchmarkAccounting/defect-div-16   	  402943	      3015 ns/op	       0 B/op	       0 allocs/op
+PASS

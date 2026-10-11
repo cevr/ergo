@@ -1,0 +1,247 @@
+{
+  "env": {
+    "stamp": "20261011T174128Z",
+    "gitHead": "29a472bb3bd03d89196b000c2453b55db828ad38",
+    "gitDirty": false,
+    "kernel": "Linux 6.12.93 x86_64",
+    "cpu": "AMD EPYC 9554P 64-Core Processor",
+    "logicalCpus": 16,
+    "go": "go version go1.27.0 linux/amd64",
+    "goEnv": [
+      "amd64",
+      "linux",
+      "v1"
+    ],
+    "node": "v24.11.1 v8 13.6.233.10-node.28",
+    "bun": "1.4.3 webkit 0c06faadf65bf8e8c8ad3a5a8aca83e1e9ed653f",
+    "maxLoad": 4,
+    "samples": 10
+  },
+  "expected": "240337387745002",
+  "go": {
+    "Go, -count=10": {
+      "wrap": {
+        "n": 10,
+        "median": 766.55,
+        "min": 645.3,
+        "max": 1045,
+        "bytes": 0,
+        "allocs": 0
+      },
+      "defect": {
+        "n": 10,
+        "median": 2096,
+        "min": 1981,
+        "max": 2188,
+        "bytes": 0,
+        "allocs": 0
+      },
+      "option": {
+        "n": 10,
+        "median": 5107,
+        "min": 4387,
+        "max": 6268,
+        "bytes": 8,
+        "allocs": 1
+      },
+      "commaok": {
+        "n": 10,
+        "median": 2134.5,
+        "min": 1881,
+        "max": 2236,
+        "bytes": 0,
+        "allocs": 0
+      },
+      "defect-xor": {
+        "n": 10,
+        "median": 1943,
+        "min": 1864,
+        "max": 1980,
+        "bytes": 0,
+        "allocs": 0
+      },
+      "defect-div": {
+        "n": 10,
+        "median": 2870,
+        "min": 2558,
+        "max": 3131,
+        "bytes": 0,
+        "allocs": 0
+      }
+    },
+    "Go, interleaved (one process per sample, rotated order)": {
+      "wrap": {
+        "n": 10,
+        "median": 711.8,
+        "min": 616.3,
+        "max": 1058,
+        "bytes": 0,
+        "allocs": 0
+      },
+      "defect": {
+        "n": 10,
+        "median": 2196.5,
+        "min": 1983,
+        "max": 2480,
+        "bytes": 0,
+        "allocs": 0
+      },
+      "option": {
+        "n": 10,
+        "median": 4567.5,
+        "min": 4339,
+        "max": 5616,
+        "bytes": 8,
+        "allocs": 1
+      },
+      "commaok": {
+        "n": 10,
+        "median": 2083.5,
+        "min": 1961,
+        "max": 2375,
+        "bytes": 0,
+        "allocs": 0
+      },
+      "defect-xor": {
+        "n": 10,
+        "median": 1937.5,
+        "min": 1753,
+        "max": 2392,
+        "bytes": 0,
+        "allocs": 0
+      },
+      "defect-div": {
+        "n": 10,
+        "median": 3129,
+        "min": 2749,
+        "max": 4104,
+        "bytes": 0,
+        "allocs": 0
+      }
+    }
+  },
+  "js": {
+    "cold": {
+      "node": {
+        "wrap": {
+          "n": 10,
+          "median": 366.6105,
+          "min": 309.536,
+          "max": 519.984
+        },
+        "defect": {
+          "n": 10,
+          "median": 499.72400000000005,
+          "min": 413.856,
+          "max": 640.933
+        },
+        "option": {
+          "n": 10,
+          "median": 2034.4470000000001,
+          "min": 1617.522,
+          "max": 5945.743
+        },
+        "defect-range": {
+          "n": 10,
+          "median": 426.4405,
+          "min": 351.156,
+          "max": 631.293
+        }
+      },
+      "bun": {
+        "wrap": {
+          "n": 10,
+          "median": 466.04449999999997,
+          "min": 348.566,
+          "max": 684.942
+        },
+        "defect": {
+          "n": 10,
+          "median": 725.7915,
+          "min": 545.094,
+          "max": 1022.458
+        },
+        "option": {
+          "n": 10,
+          "median": 1093.1025,
+          "min": 787.151,
+          "max": 1592.842
+        },
+        "defect-range": {
+          "n": 10,
+          "median": 812.3305,
+          "min": 432.765,
+          "max": 1359.005
+        }
+      }
+    },
+    "warm": {
+      "node": {
+        "wrap": {
+          "n": 10,
+          "median": 7.647949475097656,
+          "min": 7.165441040039062,
+          "max": 12.117970825195313
+        },
+        "defect": {
+          "n": 10,
+          "median": 11.23352677001953,
+          "min": 9.990235205078125,
+          "max": 18.930966748046874
+        },
+        "option": {
+          "n": 10,
+          "median": 11.549529052734375,
+          "min": 10.113374682617188,
+          "max": 13.945775610351562
+        },
+        "defect-range": {
+          "n": 10,
+          "median": 24.16482352294922,
+          "min": 19.562480029296875,
+          "max": 32.9281435546875
+        }
+      },
+      "bun": {
+        "wrap": {
+          "n": 10,
+          "median": 85.17832939453126,
+          "min": 75.576323046875,
+          "max": 113.56618671875
+        },
+        "defect": {
+          "n": 10,
+          "median": 92.148848046875,
+          "min": 78.1788521484375,
+          "max": 101.1494291015625
+        },
+        "option": {
+          "n": 10,
+          "median": 84.5613970703125,
+          "min": 78.4459333984375,
+          "max": 95.7123916015625
+        },
+        "defect-range": {
+          "n": 10,
+          "median": 63.248214160156245,
+          "min": 55.1188623046875,
+          "max": 78.98896425781251
+        }
+      }
+    }
+  },
+  "loads": {
+    "starts": {
+      "n": 23,
+      "median": 3.47,
+      "min": 3.34,
+      "max": 3.92
+    },
+    "ends": {
+      "n": 23,
+      "median": 3.47,
+      "min": 3.34,
+      "max": 5.45
+    }
+  }
+}

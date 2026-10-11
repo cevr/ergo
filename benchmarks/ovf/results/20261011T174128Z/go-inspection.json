@@ -1,0 +1,10 @@
+{
+  "wrap (inlined into BenchmarkAccounting.func1): IMULQ, no MULQ, no gopanic": true,
+  "defect: bits.Mul64 MULQ, compares, gopanic": true,
+  "defect-xor: MULQ, XORQ, gopanic": true,
+  "defect-div: IDIVQ, gopanic": true,
+  "option: MULQ, compares": true,
+  "commaok: MULQ, compares": true,
+  "checked helpers inlined into the kernels (-gcflags=-m)": true,
+  "Option boxes in the loop do not escape (-gcflags=-m)": true
+}

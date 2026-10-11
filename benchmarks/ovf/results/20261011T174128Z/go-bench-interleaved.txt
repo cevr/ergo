@@ -1,0 +1,360 @@
+goos: linux
+goarch: amd64
+pkg: effra.local/benchmarks/ovf
+cpu: AMD EPYC 9554P 64-Core Processor               
+BenchmarkAccounting/wrap-16         	 1596190	       826.7 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: effra.local/benchmarks/ovf
+cpu: AMD EPYC 9554P 64-Core Processor               
+BenchmarkAccounting/defect-16         	  513859	      2400 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: effra.local/benchmarks/ovf
+cpu: AMD EPYC 9554P 64-Core Processor               
+BenchmarkAccounting/option-16         	  235832	      4775 ns/op	       8 B/op	       1 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: effra.local/benchmarks/ovf
+cpu: AMD EPYC 9554P 64-Core Processor               
+BenchmarkAccounting/commaok-16         	  558948	      2259 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: effra.local/benchmarks/ovf
+cpu: AMD EPYC 9554P 64-Core Processor               
+BenchmarkAccounting/defect-xor-16         	  619998	      1978 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: effra.local/benchmarks/ovf
+cpu: AMD EPYC 9554P 64-Core Processor               
+BenchmarkAccounting/defect-div-16         	  441006	      2749 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: effra.local/benchmarks/ovf
+cpu: AMD EPYC 9554P 64-Core Processor               
+BenchmarkAccounting/defect-16         	  645802	      1983 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: effra.local/benchmarks/ovf
+cpu: AMD EPYC 9554P 64-Core Processor               
+BenchmarkAccounting/option-16         	  275978	      4496 ns/op	       8 B/op	       1 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: effra.local/benchmarks/ovf
+cpu: AMD EPYC 9554P 64-Core Processor               
+BenchmarkAccounting/commaok-16         	  578599	      2067 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: effra.local/benchmarks/ovf
+cpu: AMD EPYC 9554P 64-Core Processor               
+BenchmarkAccounting/defect-xor-16         	  605961	      1959 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: effra.local/benchmarks/ovf
+cpu: AMD EPYC 9554P 64-Core Processor               
+BenchmarkAccounting/defect-div-16         	  391030	      3928 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: effra.local/benchmarks/ovf
+cpu: AMD EPYC 9554P 64-Core Processor               
+BenchmarkAccounting/wrap-16         	 1622971	       688.6 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: effra.local/benchmarks/ovf
+cpu: AMD EPYC 9554P 64-Core Processor               
+BenchmarkAccounting/option-16         	  284923	      4339 ns/op	       8 B/op	       1 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: effra.local/benchmarks/ovf
+cpu: AMD EPYC 9554P 64-Core Processor               
+BenchmarkAccounting/commaok-16         	  553122	      2134 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: effra.local/benchmarks/ovf
+cpu: AMD EPYC 9554P 64-Core Processor               
+BenchmarkAccounting/defect-xor-16         	  601038	      1941 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: effra.local/benchmarks/ovf
+cpu: AMD EPYC 9554P 64-Core Processor               
+BenchmarkAccounting/defect-div-16         	  374900	      3607 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: effra.local/benchmarks/ovf
+cpu: AMD EPYC 9554P 64-Core Processor               
+BenchmarkAccounting/wrap-16         	  958597	      1058 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: effra.local/benchmarks/ovf
+cpu: AMD EPYC 9554P 64-Core Processor               
+BenchmarkAccounting/defect-16         	  582243	      2089 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: effra.local/benchmarks/ovf
+cpu: AMD EPYC 9554P 64-Core Processor               
+BenchmarkAccounting/commaok-16         	  600060	      1964 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: effra.local/benchmarks/ovf
+cpu: AMD EPYC 9554P 64-Core Processor               
+BenchmarkAccounting/defect-xor-16         	  672428	      1789 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: effra.local/benchmarks/ovf
+cpu: AMD EPYC 9554P 64-Core Processor               
+BenchmarkAccounting/defect-div-16         	  399112	      2983 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: effra.local/benchmarks/ovf
+cpu: AMD EPYC 9554P 64-Core Processor               
+BenchmarkAccounting/wrap-16         	 1739019	       726.7 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: effra.local/benchmarks/ovf
+cpu: AMD EPYC 9554P 64-Core Processor               
+BenchmarkAccounting/defect-16         	  636806	      2176 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: effra.local/benchmarks/ovf
+cpu: AMD EPYC 9554P 64-Core Processor               
+BenchmarkAccounting/option-16         	  267235	      4431 ns/op	       8 B/op	       1 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: effra.local/benchmarks/ovf
+cpu: AMD EPYC 9554P 64-Core Processor               
+BenchmarkAccounting/defect-xor-16         	  626010	      1906 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: effra.local/benchmarks/ovf
+cpu: AMD EPYC 9554P 64-Core Processor               
+BenchmarkAccounting/defect-div-16         	  419563	      2836 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: effra.local/benchmarks/ovf
+cpu: AMD EPYC 9554P 64-Core Processor               
+BenchmarkAccounting/wrap-16         	 1907181	       616.3 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: effra.local/benchmarks/ovf
+cpu: AMD EPYC 9554P 64-Core Processor               
+BenchmarkAccounting/defect-16         	  596330	      1983 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: effra.local/benchmarks/ovf
+cpu: AMD EPYC 9554P 64-Core Processor               
+BenchmarkAccounting/option-16         	  267493	      4438 ns/op	       8 B/op	       1 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: effra.local/benchmarks/ovf
+cpu: AMD EPYC 9554P 64-Core Processor               
+BenchmarkAccounting/commaok-16         	  613465	      2100 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: effra.local/benchmarks/ovf
+cpu: AMD EPYC 9554P 64-Core Processor               
+BenchmarkAccounting/defect-div-16         	  430222	      3126 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: effra.local/benchmarks/ovf
+cpu: AMD EPYC 9554P 64-Core Processor               
+BenchmarkAccounting/wrap-16         	 1872630	       670.4 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: effra.local/benchmarks/ovf
+cpu: AMD EPYC 9554P 64-Core Processor               
+BenchmarkAccounting/defect-16         	  442902	      2480 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: effra.local/benchmarks/ovf
+cpu: AMD EPYC 9554P 64-Core Processor               
+BenchmarkAccounting/option-16         	  240339	      5056 ns/op	       8 B/op	       1 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: effra.local/benchmarks/ovf
+cpu: AMD EPYC 9554P 64-Core Processor               
+BenchmarkAccounting/commaok-16         	  659167	      1961 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: effra.local/benchmarks/ovf
+cpu: AMD EPYC 9554P 64-Core Processor               
+BenchmarkAccounting/defect-xor-16         	  629876	      1886 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: effra.local/benchmarks/ovf
+cpu: AMD EPYC 9554P 64-Core Processor               
+BenchmarkAccounting/wrap-16         	 1741479	       773.6 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: effra.local/benchmarks/ovf
+cpu: AMD EPYC 9554P 64-Core Processor               
+BenchmarkAccounting/defect-16         	  482466	      2453 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: effra.local/benchmarks/ovf
+cpu: AMD EPYC 9554P 64-Core Processor               
+BenchmarkAccounting/option-16         	  277995	      5616 ns/op	       8 B/op	       1 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: effra.local/benchmarks/ovf
+cpu: AMD EPYC 9554P 64-Core Processor               
+BenchmarkAccounting/commaok-16         	  600300	      2022 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: effra.local/benchmarks/ovf
+cpu: AMD EPYC 9554P 64-Core Processor               
+BenchmarkAccounting/defect-xor-16         	  625861	      1753 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: effra.local/benchmarks/ovf
+cpu: AMD EPYC 9554P 64-Core Processor               
+BenchmarkAccounting/defect-div-16         	  462044	      3132 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: effra.local/benchmarks/ovf
+cpu: AMD EPYC 9554P 64-Core Processor               
+BenchmarkAccounting/defect-16         	  583440	      2013 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: effra.local/benchmarks/ovf
+cpu: AMD EPYC 9554P 64-Core Processor               
+BenchmarkAccounting/option-16         	  268557	      4719 ns/op	       8 B/op	       1 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: effra.local/benchmarks/ovf
+cpu: AMD EPYC 9554P 64-Core Processor               
+BenchmarkAccounting/commaok-16         	  524190	      2375 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: effra.local/benchmarks/ovf
+cpu: AMD EPYC 9554P 64-Core Processor               
+BenchmarkAccounting/defect-xor-16         	  649717	      1965 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: effra.local/benchmarks/ovf
+cpu: AMD EPYC 9554P 64-Core Processor               
+BenchmarkAccounting/defect-div-16         	  364346	      3354 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: effra.local/benchmarks/ovf
+cpu: AMD EPYC 9554P 64-Core Processor               
+BenchmarkAccounting/wrap-16         	 1599774	       721.7 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: effra.local/benchmarks/ovf
+cpu: AMD EPYC 9554P 64-Core Processor               
+BenchmarkAccounting/option-16         	  289016	      4639 ns/op	       8 B/op	       1 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: effra.local/benchmarks/ovf
+cpu: AMD EPYC 9554P 64-Core Processor               
+BenchmarkAccounting/commaok-16         	  552324	      2310 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: effra.local/benchmarks/ovf
+cpu: AMD EPYC 9554P 64-Core Processor               
+BenchmarkAccounting/defect-xor-16         	  488756	      2392 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: effra.local/benchmarks/ovf
+cpu: AMD EPYC 9554P 64-Core Processor               
+BenchmarkAccounting/defect-div-16         	  406322	      4104 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: effra.local/benchmarks/ovf
+cpu: AMD EPYC 9554P 64-Core Processor               
+BenchmarkAccounting/wrap-16         	 1622775	       701.9 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: effra.local/benchmarks/ovf
+cpu: AMD EPYC 9554P 64-Core Processor               
+BenchmarkAccounting/defect-16         	  609128	      2421 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: effra.local/benchmarks/ovf
+cpu: AMD EPYC 9554P 64-Core Processor               
+BenchmarkAccounting/commaok-16         	  595933	      2025 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: effra.local/benchmarks/ovf
+cpu: AMD EPYC 9554P 64-Core Processor               
+BenchmarkAccounting/defect-xor-16         	  613506	      1934 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: effra.local/benchmarks/ovf
+cpu: AMD EPYC 9554P 64-Core Processor               
+BenchmarkAccounting/defect-div-16         	  434340	      3085 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: effra.local/benchmarks/ovf
+cpu: AMD EPYC 9554P 64-Core Processor               
+BenchmarkAccounting/wrap-16         	 1769658	       681.7 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: effra.local/benchmarks/ovf
+cpu: AMD EPYC 9554P 64-Core Processor               
+BenchmarkAccounting/defect-16         	  601342	      2217 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: effra.local/benchmarks/ovf
+cpu: AMD EPYC 9554P 64-Core Processor               
+BenchmarkAccounting/option-16         	  271467	      4362 ns/op	       8 B/op	       1 allocs/op
+PASS

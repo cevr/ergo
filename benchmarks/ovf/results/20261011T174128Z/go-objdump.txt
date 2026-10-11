@@ -1,0 +1,592 @@
+TEXT effra.local/benchmarks/ovf.AccountingDefect(SB) /home/exedev/Developer/personal/.rifts/effra/spike-ovf/benchmarks/ovf/kernels.go
+  kernels.go:241	0x5b83c0		493b6610		CMPQ SP, 0x10(R14)					
+  kernels.go:241	0x5b83c4		0f8624010000		JBE 0x5b84ee						
+  kernels.go:241	0x5b83ca		55			PUSHQ BP						
+  kernels.go:241	0x5b83cb		4889e5			MOVQ SP, BP						
+  kernels.go:241	0x5b83ce		4883ec10		SUBQ $0x10, SP						
+  kernels.go:241	0x5b83d2		4889442420		MOVQ AX, 0x20(SP)					
+  kernels.go:243	0x5b83d7		31c9			XORL CX, CX						
+  kernels.go:243	0x5b83d9		eb0a			JMP 0x5b83e5						
+  kernels.go:111	0x5b83db		4801f1			ADDQ SI, CX						
+  kernels.go:243	0x5b83de		498d4118		LEAQ 0x18(R9), AX					
+  kernels.go:243	0x5b83e2		48ffcb			DECQ BX							
+  kernels.go:243	0x5b83e5		4885db			TESTQ BX, BX						
+  kernels.go:243	0x5b83e8		0f8ebd000000		JLE 0x5b84ab						
+  kernels.go:243	0x5b83ee		4889c2			MOVQ AX, DX						
+  kernels.go:243	0x5b83f1		488b30			MOVQ 0(AX), SI						
+  kernels.go:243	0x5b83f4		488b7808		MOVQ 0x8(AX), DI					
+  kernels.go:243	0x5b83f8		4989c0			MOVQ AX, R8						
+  kernels.go:75		0x5b83fb		4889f0			MOVQ SI, AX						
+  kernels.go:243	0x5b83fe		4989d1			MOVQ DX, R9						
+  kernels.go:75		0x5b8401		48f7e7			MULQ DI							
+  kernels.go:76		0x5b8404		4989f2			MOVQ SI, R10						
+  kernels.go:76		0x5b8407		48c1fe3f		SARQ $0x3f, SI						
+  kernels.go:76		0x5b840b		4821fe			ANDQ DI, SI						
+  kernels.go:76		0x5b840e		4829f2			SUBQ SI, DX						
+  kernels.go:76		0x5b8411		48c1ff3f		SARQ $0x3f, DI						
+  kernels.go:76		0x5b8415		4921fa			ANDQ DI, R10						
+  kernels.go:76		0x5b8418		4c29d2			SUBQ R10, DX						
+  kernels.go:77		0x5b841b		4889c6			MOVQ AX, SI						
+  kernels.go:77		0x5b841e		48c1f83f		SARQ $0x3f, AX						
+  kernels.go:244	0x5b8422		90			NOPL							
+  kernels.go:122	0x5b8423		90			NOPL							
+  kernels.go:77		0x5b8424		4839d0			CMPQ AX, DX						
+  kernels.go:123	0x5b8427		0f85ad000000		JNE 0x5b84da						
+  kernels.go:243	0x5b842d		498b5010		MOVQ 0x10(R8), DX					
+  kernels.go:244	0x5b8431		90			NOPL							
+  kernels.go:69		0x5b8432		4885d2			TESTQ DX, DX						
+  kernels.go:69		0x5b8435		7d18			JGE 0x5b844f						
+  kernels.go:69		0x5b8437		48bfffffffffffffff7f	MOVQ $0x7fffffffffffffff, DI				
+  kernels.go:69		0x5b8441		4c8d043a		LEAQ 0(DX)(DI*1), R8					
+  kernels.go:69		0x5b8445		4c39c6			CMPQ SI, R8						
+  kernels.go:69		0x5b8448		7f7d			JG 0x5b84c7						
+  kernels.go:69		0x5b844a		4885d2			TESTQ DX, DX						
+  kernels.go:69		0x5b844d		eb0a			JMP 0x5b8459						
+  kernels.go:69		0x5b844f		48bfffffffffffffff7f	MOVQ $0x7fffffffffffffff, DI				
+  kernels.go:69		0x5b8459		7e15			JLE 0x5b8470						
+  kernels.go:69		0x5b845b		49b80000000000000080	MOVQ $0x8000000000000000, R8				
+  kernels.go:69		0x5b8465		4d8d1410		LEAQ 0(R8)(DX*1), R10					
+  kernels.go:69		0x5b8469		4c39d6			CMPQ SI, R10						
+  kernels.go:115	0x5b846c		7d0c			JGE 0x5b847a						
+  kernels.go:115	0x5b846e		eb57			JMP 0x5b84c7						
+  kernels.go:115	0x5b8470		49b80000000000000080	MOVQ $0x8000000000000000, R8				
+  kernels.go:118	0x5b847a		4829d6			SUBQ DX, SI						
+  kernels.go:244	0x5b847d		90			NOPL							
+  kernels.go:244	0x5b847e		6690			NOPW							
+  kernels.go:65		0x5b8480		4885f6			TESTQ SI, SI						
+  kernels.go:65		0x5b8483		7e0b			JLE 0x5b8490						
+  kernels.go:65		0x5b8485		4829f7			SUBQ SI, DI						
+  kernels.go:65		0x5b8488		4839f9			CMPQ CX, DI						
+  kernels.go:65		0x5b848b		7f27			JG 0x5b84b4						
+  kernels.go:65		0x5b848d		4885f6			TESTQ SI, SI						
+  kernels.go:65		0x5b8490		0f8d45ffffff		JGE 0x5b83db						
+  kernels.go:65		0x5b8496		4929f0			SUBQ SI, R8						
+  kernels.go:65		0x5b8499		0f1f8000000000		NOPL 0(AX)						
+  kernels.go:65		0x5b84a0		4c39c1			CMPQ CX, R8						
+  kernels.go:108	0x5b84a3		0f8d32ffffff		JGE 0x5b83db						
+  kernels.go:108	0x5b84a9		eb09			JMP 0x5b84b4						
+  kernels.go:246	0x5b84ab		4889c8			MOVQ CX, AX						
+  kernels.go:246	0x5b84ae		4883c410		ADDQ $0x10, SP						
+  kernels.go:246	0x5b84b2		5d			POPQ BP							
+  kernels.go:246	0x5b84b3		c3			RET							
+  kernels.go:109	0x5b84b4		488d053d4e1d00		LEAQ 0x1d4e3d(IP), AX					
+  kernels.go:109	0x5b84bb		488d1d2e6a0200		LEAQ 0x26a2e(IP), BX					
+  kernels.go:109	0x5b84c2		e859ffecff		CALL runtime.gopanic(SB)				
+  kernels.go:116	0x5b84c7		488d052a4e1d00		LEAQ 0x1d4e2a(IP), AX					
+  kernels.go:116	0x5b84ce		488d1d1b6a0200		LEAQ 0x26a1b(IP), BX					
+  kernels.go:116	0x5b84d5		e846ffecff		CALL runtime.gopanic(SB)				
+  kernels.go:124	0x5b84da		488d05174e1d00		LEAQ 0x1d4e17(IP), AX					
+  kernels.go:124	0x5b84e1		488d1d086a0200		LEAQ 0x26a08(IP), BX					
+  kernels.go:124	0x5b84e8		e833ffecff		CALL runtime.gopanic(SB)				
+  kernels.go:124	0x5b84ed		90			NOPL							
+  kernels.go:241	0x5b84ee		4889442408		MOVQ AX, 0x8(SP)					
+  kernels.go:241	0x5b84f3		48895c2410		MOVQ BX, 0x10(SP)					
+  kernels.go:241	0x5b84f8		48894c2418		MOVQ CX, 0x18(SP)					
+  kernels.go:241	0x5b84fd		0f1f00			NOPL 0(AX)						
+  kernels.go:241	0x5b8500		e85b52edff		CALL runtime.morestack_noctxt.abi0(SB)			
+  kernels.go:241	0x5b8505		488b442408		MOVQ 0x8(SP), AX					
+  kernels.go:241	0x5b850a		488b5c2410		MOVQ 0x10(SP), BX					
+  kernels.go:241	0x5b850f		488b4c2418		MOVQ 0x18(SP), CX					
+  kernels.go:241	0x5b8514		e9a7feffff		JMP effra.local/benchmarks/ovf.AccountingDefect(SB)	
+
+TEXT effra.local/benchmarks/ovf.AccountingDefectDiv(SB) /home/exedev/Developer/personal/.rifts/effra/spike-ovf/benchmarks/ovf/kernels.go
+  kernels.go:250	0x5b8520		493b6610		CMPQ SP, 0x10(R14)					
+  kernels.go:250	0x5b8524		0f8664010000		JBE 0x5b868e						
+  kernels.go:250	0x5b852a		55			PUSHQ BP						
+  kernels.go:250	0x5b852b		4889e5			MOVQ SP, BP						
+  kernels.go:250	0x5b852e		4883ec10		SUBQ $0x10, SP						
+  kernels.go:250	0x5b8532		4889442420		MOVQ AX, 0x20(SP)					
+  kernels.go:252	0x5b8537		31c9			XORL CX, CX						
+  kernels.go:252	0x5b8539		eb0a			JMP 0x5b8545						
+  kernels.go:111	0x5b853b		4801f1			ADDQ SI, CX						
+  kernels.go:252	0x5b853e		488d4218		LEAQ 0x18(DX), AX					
+  kernels.go:252	0x5b8542		48ffcb			DECQ BX							
+  kernels.go:252	0x5b8545		4885db			TESTQ BX, BX						
+  kernels.go:252	0x5b8548		0f8efd000000		JLE 0x5b864b						
+  kernels.go:252	0x5b854e		4889c2			MOVQ AX, DX						
+  kernels.go:252	0x5b8551		488b30			MOVQ 0(AX), SI						
+  kernels.go:252	0x5b8554		488b7808		MOVQ 0x8(AX), DI					
+  kernels.go:253	0x5b8558		90			NOPL							
+  kernels.go:130	0x5b8559		90			NOPL							
+  kernels.go:83		0x5b855a		4989f0			MOVQ SI, R8						
+  kernels.go:83		0x5b855d		480faff7		IMULQ DI, SI						
+  kernels.go:84		0x5b8561		4d85c0			TESTQ R8, R8						
+  kernels.go:84		0x5b8564		7469			JE 0x5b85cf						
+  kernels.go:87		0x5b8566		4983f8ff		CMPQ R8, $-0x1						
+  kernels.go:87		0x5b856a		7519			JNE 0x5b8585						
+  kernels.go:87		0x5b856c		49b90000000000000080	MOVQ $0x8000000000000000, R9				
+  kernels.go:87		0x5b8576		4c39cf			CMPQ DI, R9						
+  kernels.go:87		0x5b8579		7514			JNE 0x5b858f						
+  kernels.go:87		0x5b857b		0f1f440000		NOPL 0(AX)(AX*1)					
+  kernels.go:87		0x5b8580		e9f5000000		JMP 0x5b867a						
+  kernels.go:87		0x5b8585		49b90000000000000080	MOVQ $0x8000000000000000, R9				
+  kernels.go:87		0x5b858f		4883ffff		CMPQ DI, $-0x1						
+  kernels.go:87		0x5b8593		7509			JNE 0x5b859e						
+  kernels.go:87		0x5b8595		4d39c8			CMPQ R8, R9						
+  kernels.go:87		0x5b8598		0f84dc000000		JE 0x5b867a						
+  kernels.go:252	0x5b859e		4989c2			MOVQ AX, R10						
+  kernels.go:90		0x5b85a1		4889f0			MOVQ SI, AX						
+  kernels.go:252	0x5b85a4		4989d3			MOVQ DX, R11						
+  kernels.go:90		0x5b85a7		4983f8ff		CMPQ R8, $-0x1						
+  kernels.go:90		0x5b85ab		7507			JNE 0x5b85b4						
+  kernels.go:90		0x5b85ad		48f7d8			NEGQ AX							
+  kernels.go:90		0x5b85b0		31d2			XORL DX, DX						
+  kernels.go:90		0x5b85b2		eb0c			JMP 0x5b85c0						
+  kernels.go:90		0x5b85b4		4899			CQO							
+  kernels.go:90		0x5b85b6		49f7f8			IDIVQ R8						
+  kernels.go:90		0x5b85b9		0f1f8000000000		NOPL 0(AX)						
+  kernels.go:90		0x5b85c0		4839f8			CMPQ AX, DI						
+  kernels.go:131	0x5b85c3		0f85b1000000		JNE 0x5b867a						
+  kernels.go:252	0x5b85c9		4c89d0			MOVQ R10, AX						
+  kernels.go:252	0x5b85cc		4c89da			MOVQ R11, DX						
+  kernels.go:252	0x5b85cf		488b7810		MOVQ 0x10(AX), DI					
+  kernels.go:253	0x5b85d3		90			NOPL							
+  kernels.go:69		0x5b85d4		4885ff			TESTQ DI, DI						
+  kernels.go:69		0x5b85d7		7d18			JGE 0x5b85f1						
+  kernels.go:69		0x5b85d9		49b8ffffffffffffff7f	MOVQ $0x7fffffffffffffff, R8				
+  kernels.go:69		0x5b85e3		4e8d0c07		LEAQ 0(DI)(R8*1), R9					
+  kernels.go:69		0x5b85e7		4c39ce			CMPQ SI, R9						
+  kernels.go:69		0x5b85ea		7f7b			JG 0x5b8667						
+  kernels.go:69		0x5b85ec		4885ff			TESTQ DI, DI						
+  kernels.go:69		0x5b85ef		eb0a			JMP 0x5b85fb						
+  kernels.go:69		0x5b85f1		49b8ffffffffffffff7f	MOVQ $0x7fffffffffffffff, R8				
+  kernels.go:69		0x5b85fb		7e15			JLE 0x5b8612						
+  kernels.go:69		0x5b85fd		49b90000000000000080	MOVQ $0x8000000000000000, R9				
+  kernels.go:69		0x5b8607		4e8d140f		LEAQ 0(DI)(R9*1), R10					
+  kernels.go:69		0x5b860b		4c39d6			CMPQ SI, R10						
+  kernels.go:115	0x5b860e		7d0c			JGE 0x5b861c						
+  kernels.go:115	0x5b8610		eb55			JMP 0x5b8667						
+  kernels.go:115	0x5b8612		49b90000000000000080	MOVQ $0x8000000000000000, R9				
+  kernels.go:118	0x5b861c		4829fe			SUBQ DI, SI						
+  kernels.go:253	0x5b861f		90			NOPL							
+  kernels.go:65		0x5b8620		4885f6			TESTQ SI, SI						
+  kernels.go:65		0x5b8623		7e0b			JLE 0x5b8630						
+  kernels.go:65		0x5b8625		4929f0			SUBQ SI, R8						
+  kernels.go:65		0x5b8628		4c39c1			CMPQ CX, R8						
+  kernels.go:65		0x5b862b		7f27			JG 0x5b8654						
+  kernels.go:65		0x5b862d		4885f6			TESTQ SI, SI						
+  kernels.go:65		0x5b8630		0f8d05ffffff		JGE 0x5b853b						
+  kernels.go:65		0x5b8636		4929f1			SUBQ SI, R9						
+  kernels.go:65		0x5b8639		0f1f8000000000		NOPL 0(AX)						
+  kernels.go:65		0x5b8640		4c39c9			CMPQ CX, R9						
+  kernels.go:108	0x5b8643		0f8df2feffff		JGE 0x5b853b						
+  kernels.go:108	0x5b8649		eb09			JMP 0x5b8654						
+  kernels.go:255	0x5b864b		4889c8			MOVQ CX, AX						
+  kernels.go:255	0x5b864e		4883c410		ADDQ $0x10, SP						
+  kernels.go:255	0x5b8652		5d			POPQ BP							
+  kernels.go:255	0x5b8653		c3			RET							
+  kernels.go:109	0x5b8654		488d059d4c1d00		LEAQ 0x1d4c9d(IP), AX					
+  kernels.go:109	0x5b865b		488d1d8e680200		LEAQ 0x2688e(IP), BX					
+  kernels.go:109	0x5b8662		e8b9fdecff		CALL runtime.gopanic(SB)				
+  kernels.go:116	0x5b8667		488d058a4c1d00		LEAQ 0x1d4c8a(IP), AX					
+  kernels.go:116	0x5b866e		488d1d7b680200		LEAQ 0x2687b(IP), BX					
+  kernels.go:116	0x5b8675		e8a6fdecff		CALL runtime.gopanic(SB)				
+  kernels.go:132	0x5b867a		488d05774c1d00		LEAQ 0x1d4c77(IP), AX					
+  kernels.go:132	0x5b8681		488d1d68680200		LEAQ 0x26868(IP), BX					
+  kernels.go:132	0x5b8688		e893fdecff		CALL runtime.gopanic(SB)				
+  kernels.go:132	0x5b868d		90			NOPL							
+  kernels.go:250	0x5b868e		4889442408		MOVQ AX, 0x8(SP)					
+  kernels.go:250	0x5b8693		48895c2410		MOVQ BX, 0x10(SP)					
+  kernels.go:250	0x5b8698		48894c2418		MOVQ CX, 0x18(SP)					
+  kernels.go:250	0x5b869d		0f1f00			NOPL 0(AX)						
+  kernels.go:250	0x5b86a0		e8bb50edff		CALL runtime.morestack_noctxt.abi0(SB)			
+  kernels.go:250	0x5b86a5		488b442408		MOVQ 0x8(SP), AX					
+  kernels.go:250	0x5b86aa		488b5c2410		MOVQ 0x10(SP), BX					
+  kernels.go:250	0x5b86af		488b4c2418		MOVQ 0x18(SP), CX					
+  kernels.go:250	0x5b86b4		e967feffff		JMP effra.local/benchmarks/ovf.AccountingDefectDiv(SB)	
+
+TEXT effra.local/benchmarks/ovf.AccountingDefectXor(SB) /home/exedev/Developer/personal/.rifts/effra/spike-ovf/benchmarks/ovf/kernels.go
+  kernels.go:259	0x5b86c0		493b6610		CMPQ SP, 0x10(R14)					
+  kernels.go:259	0x5b86c4		0f86c8000000		JBE 0x5b8792						
+  kernels.go:259	0x5b86ca		55			PUSHQ BP						
+  kernels.go:259	0x5b86cb		4889e5			MOVQ SP, BP						
+  kernels.go:259	0x5b86ce		4883ec10		SUBQ $0x10, SP						
+  kernels.go:259	0x5b86d2		4889442420		MOVQ AX, 0x20(SP)					
+  kernels.go:261	0x5b86d7		31c9			XORL CX, CX						
+  kernels.go:261	0x5b86d9		eb0a			JMP 0x5b86e5						
+  kernels.go:261	0x5b86db		498d4118		LEAQ 0x18(R9), AX					
+  kernels.go:261	0x5b86df		48ffcb			DECQ BX							
+  kernels.go:261	0x5b86e2		4889d1			MOVQ DX, CX						
+  kernels.go:261	0x5b86e5		4885db			TESTQ BX, BX						
+  kernels.go:261	0x5b86e8		7e65			JLE 0x5b874f						
+  kernels.go:261	0x5b86ea		4889c2			MOVQ AX, DX						
+  kernels.go:261	0x5b86ed		488b30			MOVQ 0(AX), SI						
+  kernels.go:261	0x5b86f0		488b7808		MOVQ 0x8(AX), DI					
+  kernels.go:261	0x5b86f4		4989c0			MOVQ AX, R8						
+  kernels.go:75		0x5b86f7		4889f0			MOVQ SI, AX						
+  kernels.go:261	0x5b86fa		4989d1			MOVQ DX, R9						
+  kernels.go:75		0x5b86fd		48f7e7			MULQ DI							
+  kernels.go:76		0x5b8700		4989f2			MOVQ SI, R10						
+  kernels.go:76		0x5b8703		48c1fe3f		SARQ $0x3f, SI						
+  kernels.go:76		0x5b8707		4821fe			ANDQ DI, SI						
+  kernels.go:76		0x5b870a		4829f2			SUBQ SI, DX						
+  kernels.go:76		0x5b870d		48c1ff3f		SARQ $0x3f, DI						
+  kernels.go:76		0x5b8711		4921fa			ANDQ DI, R10						
+  kernels.go:76		0x5b8714		4c29d2			SUBQ R10, DX						
+  kernels.go:77		0x5b8717		4889c6			MOVQ AX, SI						
+  kernels.go:77		0x5b871a		48c1f83f		SARQ $0x3f, AX						
+  kernels.go:262	0x5b871e		90			NOPL							
+  kernels.go:122	0x5b871f		90			NOPL							
+  kernels.go:77		0x5b8720		4839d0			CMPQ AX, DX						
+  kernels.go:123	0x5b8723		7559			JNE 0x5b877e						
+  kernels.go:261	0x5b8725		498b5010		MOVQ 0x10(R8), DX					
+  kernels.go:101	0x5b8729		4889f7			MOVQ SI, DI						
+  kernels.go:101	0x5b872c		4829d6			SUBQ DX, SI						
+  kernels.go:102	0x5b872f		4831fa			XORQ DI, DX						
+  kernels.go:102	0x5b8732		4831f7			XORQ SI, DI						
+  kernels.go:262	0x5b8735		90			NOPL							
+  kernels.go:146	0x5b8736		90			NOPL							
+  kernels.go:102	0x5b8737		4885fa			TESTQ DI, DX						
+  kernels.go:147	0x5b873a		7c2f			JL 0x5b876b						
+  kernels.go:96		0x5b873c		488d1431		LEAQ 0(CX)(SI*1), DX					
+  kernels.go:97		0x5b8740		4831d1			XORQ DX, CX						
+  kernels.go:97		0x5b8743		4831d6			XORQ DX, SI						
+  kernels.go:262	0x5b8746		90			NOPL							
+  kernels.go:138	0x5b8747		90			NOPL							
+  kernels.go:97		0x5b8748		4885f1			TESTQ SI, CX						
+  kernels.go:139	0x5b874b		7d8e			JGE 0x5b86db						
+  kernels.go:139	0x5b874d		eb09			JMP 0x5b8758						
+  kernels.go:264	0x5b874f		4889c8			MOVQ CX, AX						
+  kernels.go:264	0x5b8752		4883c410		ADDQ $0x10, SP						
+  kernels.go:264	0x5b8756		5d			POPQ BP							
+  kernels.go:264	0x5b8757		c3			RET							
+  kernels.go:140	0x5b8758		488d05994b1d00		LEAQ 0x1d4b99(IP), AX					
+  kernels.go:140	0x5b875f		488d1d8a670200		LEAQ 0x2678a(IP), BX					
+  kernels.go:140	0x5b8766		e8b5fcecff		CALL runtime.gopanic(SB)				
+  kernels.go:148	0x5b876b		488d05864b1d00		LEAQ 0x1d4b86(IP), AX					
+  kernels.go:148	0x5b8772		488d1d77670200		LEAQ 0x26777(IP), BX					
+  kernels.go:148	0x5b8779		e8a2fcecff		CALL runtime.gopanic(SB)				
+  kernels.go:124	0x5b877e		488d05734b1d00		LEAQ 0x1d4b73(IP), AX					
+  kernels.go:124	0x5b8785		488d1d64670200		LEAQ 0x26764(IP), BX					
+  kernels.go:124	0x5b878c		e88ffcecff		CALL runtime.gopanic(SB)				
+  kernels.go:124	0x5b8791		90			NOPL							
+  kernels.go:259	0x5b8792		4889442408		MOVQ AX, 0x8(SP)					
+  kernels.go:259	0x5b8797		48895c2410		MOVQ BX, 0x10(SP)					
+  kernels.go:259	0x5b879c		48894c2418		MOVQ CX, 0x18(SP)					
+  kernels.go:259	0x5b87a1		e8ba4fedff		CALL runtime.morestack_noctxt.abi0(SB)			
+  kernels.go:259	0x5b87a6		488b442408		MOVQ 0x8(SP), AX					
+  kernels.go:259	0x5b87ab		488b5c2410		MOVQ 0x10(SP), BX					
+  kernels.go:259	0x5b87b0		488b4c2418		MOVQ 0x18(SP), CX					
+  kernels.go:259	0x5b87b5		e906ffffff		JMP effra.local/benchmarks/ovf.AccountingDefectXor(SB)	
+
+TEXT effra.local/benchmarks/ovf.AccountingOption(SB) /home/exedev/Developer/personal/.rifts/effra/spike-ovf/benchmarks/ovf/kernels.go
+  kernels.go:270	0x5b87c0		493b6610		CMPQ SP, 0x10(R14)					
+  kernels.go:270	0x5b87c4		0f862f030000		JBE 0x5b8af9						
+  kernels.go:270	0x5b87ca		55			PUSHQ BP						
+  kernels.go:270	0x5b87cb		4889e5			MOVQ SP, BP						
+  kernels.go:270	0x5b87ce		4883ec30		SUBQ $0x30, SP						
+  kernels.go:270	0x5b87d2		4889442440		MOVQ AX, 0x40(SP)					
+  kernels.go:272	0x5b87d7		31d2			XORL DX, DX						
+  kernels.go:272	0x5b87d9		eb0a			JMP 0x5b87e5						
+  kernels.go:272	0x5b87db		488d4118		LEAQ 0x18(CX), AX					
+  kernels.go:298	0x5b87df		488b12			MOVQ 0(DX), DX						
+  kernels.go:272	0x5b87e2		48ffcb			DECQ BX							
+  kernels.go:272	0x5b87e5		4885db			TESTQ BX, BX						
+  kernels.go:272	0x5b87e8		0f8e7e020000		JLE 0x5b8a6c						
+  kernels.go:272	0x5b87ee		488b30			MOVQ 0(AX), SI						
+  kernels.go:272	0x5b87f1		488b7808		MOVQ 0x8(AX), DI					
+  kernels.go:272	0x5b87f5		4889c1			MOVQ AX, CX						
+  kernels.go:75		0x5b87f8		4889f0			MOVQ SI, AX						
+  kernels.go:272	0x5b87fb		4989d0			MOVQ DX, R8						
+  kernels.go:75		0x5b87fe		48f7e7			MULQ DI							
+  kernels.go:76		0x5b8801		4989f1			MOVQ SI, R9						
+  kernels.go:76		0x5b8804		48c1fe3f		SARQ $0x3f, SI						
+  kernels.go:76		0x5b8808		4821fe			ANDQ DI, SI						
+  kernels.go:76		0x5b880b		4829f2			SUBQ SI, DX						
+  kernels.go:76		0x5b880e		48c1ff3f		SARQ $0x3f, DI						
+  kernels.go:76		0x5b8812		4921f9			ANDQ DI, R9						
+  kernels.go:76		0x5b8815		4c29ca			SUBQ R9, DX						
+  kernels.go:77		0x5b8818		4889c6			MOVQ AX, SI						
+  kernels.go:77		0x5b881b		48c1f83f		SARQ $0x3f, AX						
+  kernels.go:272	0x5b881f		488b7910		MOVQ 0x10(CX), DI					
+  kernels.go:184	0x5b8823		90			NOPL							
+  kernels.go:77		0x5b8824		4839d0			CMPQ AX, DX						
+  kernels.go:185	0x5b8827		7410			JE 0x5b8839						
+  kernels.go:185	0x5b8829		488d05908f1f00		LEAQ 0x1f8f90(IP), AX					
+  kernels.go:185	0x5b8830		488d1509162400		LEAQ runtime.zerobase(SB), DX				
+  kernels.go:273	0x5b8837		eb11			JMP 0x5b884a						
+  kernels.go:188	0x5b8839		4889742428		MOVQ SI, 0x28(SP)					
+  kernels.go:188	0x5b883e		488d055b8f1f00		LEAQ 0x1f8f5b(IP), AX					
+  kernels.go:188	0x5b8845		488d542428		LEAQ 0x28(SP), DX					
+  kernels.go:275	0x5b884a		90			NOPL							
+  kernels.go:194	0x5b884b		4885c0			TESTQ AX, AX						
+  kernels.go:194	0x5b884e		0f8491020000		JE 0x5b8ae5						
+  kernels.go:194	0x5b8854		8b7010			MOVL 0x10(AX), SI					
+  kernels.go:194	0x5b8857		81fe559aaa58		CMPL SI, $0x58aa9a55					
+  kernels.go:194	0x5b885d		7521			JNE 0x5b8880						
+  kernels.go:197	0x5b885f		488d353a8f1f00		LEAQ 0x1f8f3a(IP), SI					
+  kernels.go:197	0x5b8866		4839f0			CMPQ AX, SI						
+  kernels.go:197	0x5b8869		0f8576020000		JNE 0x5b8ae5						
+  kernels.go:197	0x5b886f		41b901000000		MOVL $0x1, R9						
+  kernels.go:194	0x5b8875		eb2f			JMP 0x5b88a6						
+  kernels.go:194	0x5b8877		660f1f840000000000	NOPW 0(AX)(AX*1)					
+  kernels.go:194	0x5b8880		81fee72d2ddd		CMPL SI, $-0x22d2d219					
+  kernels.go:194	0x5b8886		0f8559020000		JNE 0x5b8ae5						
+  kernels.go:195	0x5b888c		488d352d8f1f00		LEAQ 0x1f8f2d(IP), SI					
+  kernels.go:195	0x5b8893		4839f0			CMPQ AX, SI						
+  kernels.go:195	0x5b8896		0f8549020000		JNE 0x5b8ae5						
+  kernels.go:195	0x5b889c		488d35fd8e1f00		LEAQ 0x1f8efd(IP), SI					
+  kernels.go:195	0x5b88a3		4531c9			XORL R9, R9						
+  kernels.go:276	0x5b88a6		4d85c9			TESTQ R9, R9						
+  kernels.go:276	0x5b88a9		0f84a9010000		JE 0x5b8a58						
+  kernels.go:279	0x5b88af		4839f0			CMPQ AX, SI						
+  kernels.go:279	0x5b88b2		0f8518020000		JNE 0x5b8ad0						
+  kernels.go:279	0x5b88b8		488b12			MOVQ 0(DX), DX						
+  kernels.go:279	0x5b88bb		0f1f440000		NOPL 0(AX)(AX*1)					
+  kernels.go:69		0x5b88c0		4885ff			TESTQ DI, DI						
+  kernels.go:69		0x5b88c3		7d18			JGE 0x5b88dd						
+  kernels.go:69		0x5b88c5		49b9ffffffffffffff7f	MOVQ $0x7fffffffffffffff, R9				
+  kernels.go:69		0x5b88cf		4e8d140f		LEAQ 0(DI)(R9*1), R10					
+  kernels.go:69		0x5b88d3		4c39d2			CMPQ DX, R10						
+  kernels.go:69		0x5b88d6		7f24			JG 0x5b88fc						
+  kernels.go:69		0x5b88d8		4885ff			TESTQ DI, DI						
+  kernels.go:69		0x5b88db		eb0a			JMP 0x5b88e7						
+  kernels.go:69		0x5b88dd		49b9ffffffffffffff7f	MOVQ $0x7fffffffffffffff, R9				
+  kernels.go:69		0x5b88e7		7e23			JLE 0x5b890c						
+  kernels.go:69		0x5b88e9		49ba0000000000000080	MOVQ $0x8000000000000000, R10				
+  kernels.go:69		0x5b88f3		4d8d1c3a		LEAQ 0(R10)(DI*1), R11					
+  kernels.go:69		0x5b88f7		4c39da			CMPQ DX, R11						
+  kernels.go:177	0x5b88fa		7d1a			JGE 0x5b8916						
+  kernels.go:177	0x5b88fc		488d05bd8e1f00		LEAQ 0x1f8ebd(IP), AX					
+  kernels.go:177	0x5b8903		488d1536152400		LEAQ runtime.zerobase(SB), DX				
+  kernels.go:283	0x5b890a		eb1e			JMP 0x5b892a						
+  kernels.go:283	0x5b890c		49ba0000000000000080	MOVQ $0x8000000000000000, R10				
+  kernels.go:180	0x5b8916		4829fa			SUBQ DI, DX						
+  kernels.go:180	0x5b8919		4889542420		MOVQ DX, 0x20(SP)					
+  kernels.go:180	0x5b891e		488d057b8e1f00		LEAQ 0x1f8e7b(IP), AX					
+  kernels.go:180	0x5b8925		488d542420		LEAQ 0x20(SP), DX					
+  kernels.go:285	0x5b892a		90			NOPL							
+  kernels.go:194	0x5b892b		4885c0			TESTQ AX, AX						
+  kernels.go:194	0x5b892e		0f8489010000		JE 0x5b8abd						
+  kernels.go:194	0x5b8934		8b7810			MOVL 0x10(AX), DI					
+  kernels.go:194	0x5b8937		81ff559aaa58		CMPL DI, $0x58aa9a55					
+  kernels.go:194	0x5b893d		7511			JNE 0x5b8950						
+  kernels.go:194	0x5b893f		90			NOPL							
+  kernels.go:197	0x5b8940		4839f0			CMPQ AX, SI						
+  kernels.go:197	0x5b8943		0f8574010000		JNE 0x5b8abd						
+  kernels.go:197	0x5b8949		bf01000000		MOVL $0x1, DI						
+  kernels.go:194	0x5b894e		eb1e			JMP 0x5b896e						
+  kernels.go:194	0x5b8950		81ffe72d2ddd		CMPL DI, $-0x22d2d219					
+  kernels.go:194	0x5b8956		0f8561010000		JNE 0x5b8abd						
+  kernels.go:195	0x5b895c		488d3d5d8e1f00		LEAQ 0x1f8e5d(IP), DI					
+  kernels.go:195	0x5b8963		4839f8			CMPQ AX, DI						
+  kernels.go:195	0x5b8966		0f8551010000		JNE 0x5b8abd						
+  kernels.go:195	0x5b896c		31ff			XORL DI, DI						
+  kernels.go:286	0x5b896e		4885ff			TESTQ DI, DI						
+  kernels.go:286	0x5b8971		0f84cd000000		JE 0x5b8a44						
+  kernels.go:286	0x5b8977		660f1f840000000000	NOPW 0(AX)(AX*1)					
+  kernels.go:289	0x5b8980		4839f0			CMPQ AX, SI						
+  kernels.go:289	0x5b8983		0f8521010000		JNE 0x5b8aaa						
+  kernels.go:289	0x5b8989		488b12			MOVQ 0(DX), DX						
+  kernels.go:65		0x5b898c		4885d2			TESTQ DX, DX						
+  kernels.go:65		0x5b898f		7e0b			JLE 0x5b899c						
+  kernels.go:65		0x5b8991		4929d1			SUBQ DX, R9						
+  kernels.go:65		0x5b8994		4d39c8			CMPQ R8, R9						
+  kernels.go:65		0x5b8997		7f17			JG 0x5b89b0						
+  kernels.go:65		0x5b8999		4885d2			TESTQ DX, DX						
+  kernels.go:65		0x5b899c		7d24			JGE 0x5b89c2						
+  kernels.go:65		0x5b899e		48bf0000000000000080	MOVQ $0x8000000000000000, DI				
+  kernels.go:65		0x5b89a8		4829d7			SUBQ DX, DI						
+  kernels.go:65		0x5b89ab		4939f8			CMPQ R8, DI						
+  kernels.go:170	0x5b89ae		7d12			JGE 0x5b89c2						
+  kernels.go:170	0x5b89b0		488d05098e1f00		LEAQ 0x1f8e09(IP), AX					
+  kernels.go:170	0x5b89b7		488d1582142400		LEAQ runtime.zerobase(SB), DX				
+  kernels.go:170	0x5b89be		6690			NOPW							
+  kernels.go:293	0x5b89c0		eb14			JMP 0x5b89d6						
+  kernels.go:173	0x5b89c2		4c01c2			ADDQ R8, DX						
+  kernels.go:173	0x5b89c5		4889542418		MOVQ DX, 0x18(SP)					
+  kernels.go:173	0x5b89ca		488d05cf8d1f00		LEAQ 0x1f8dcf(IP), AX					
+  kernels.go:173	0x5b89d1		488d542418		LEAQ 0x18(SP), DX					
+  kernels.go:294	0x5b89d6		90			NOPL							
+  kernels.go:294	0x5b89d7		660f1f840000000000	NOPW 0(AX)(AX*1)					
+  kernels.go:194	0x5b89e0		4885c0			TESTQ AX, AX						
+  kernels.go:194	0x5b89e3		0f84ae000000		JE 0x5b8a97						
+  kernels.go:194	0x5b89e9		8b7810			MOVL 0x10(AX), DI					
+  kernels.go:194	0x5b89ec		81ff559aaa58		CMPL DI, $0x58aa9a55					
+  kernels.go:194	0x5b89f2		7510			JNE 0x5b8a04						
+  kernels.go:197	0x5b89f4		4839f0			CMPQ AX, SI						
+  kernels.go:197	0x5b89f7		0f859a000000		JNE 0x5b8a97						
+  kernels.go:197	0x5b89fd		bf01000000		MOVL $0x1, DI						
+  kernels.go:194	0x5b8a02		eb1c			JMP 0x5b8a20						
+  kernels.go:194	0x5b8a04		81ffe72d2ddd		CMPL DI, $-0x22d2d219					
+  kernels.go:194	0x5b8a0a		0f8587000000		JNE 0x5b8a97						
+  kernels.go:195	0x5b8a10		488d3da98d1f00		LEAQ 0x1f8da9(IP), DI					
+  kernels.go:195	0x5b8a17		4839f8			CMPQ AX, DI						
+  kernels.go:195	0x5b8a1a		757b			JNE 0x5b8a97						
+  kernels.go:195	0x5b8a1c		31ff			XORL DI, DI						
+  kernels.go:195	0x5b8a1e		6690			NOPW							
+  kernels.go:295	0x5b8a20		4885ff			TESTQ DI, DI						
+  kernels.go:295	0x5b8a23		740b			JE 0x5b8a30						
+  kernels.go:298	0x5b8a25		4839f0			CMPQ AX, SI						
+  kernels.go:298	0x5b8a28		0f84adfdffff		JE 0x5b87db						
+  kernels.go:298	0x5b8a2e		eb54			JMP 0x5b8a84						
+  kernels.go:296	0x5b8a30		488d05898d1f00		LEAQ 0x1f8d89(IP), AX					
+  kernels.go:296	0x5b8a37		488d1d02142400		LEAQ runtime.zerobase(SB), BX				
+  kernels.go:296	0x5b8a3e		4883c430		ADDQ $0x30, SP						
+  kernels.go:296	0x5b8a42		5d			POPQ BP							
+  kernels.go:296	0x5b8a43		c3			RET							
+  kernels.go:287	0x5b8a44		488d05758d1f00		LEAQ 0x1f8d75(IP), AX					
+  kernels.go:287	0x5b8a4b		488d1dee132400		LEAQ runtime.zerobase(SB), BX				
+  kernels.go:287	0x5b8a52		4883c430		ADDQ $0x30, SP						
+  kernels.go:287	0x5b8a56		5d			POPQ BP							
+  kernels.go:287	0x5b8a57		c3			RET							
+  kernels.go:277	0x5b8a58		488d05618d1f00		LEAQ 0x1f8d61(IP), AX					
+  kernels.go:277	0x5b8a5f		488d1dda132400		LEAQ runtime.zerobase(SB), BX				
+  kernels.go:277	0x5b8a66		4883c430		ADDQ $0x30, SP						
+  kernels.go:277	0x5b8a6a		5d			POPQ BP							
+  kernels.go:277	0x5b8a6b		c3			RET							
+  kernels.go:303	0x5b8a6c		4889d0			MOVQ DX, AX						
+  kernels.go:303	0x5b8a6f		e88cdeecff		CALL runtime.convT64(SB)				
+  kernels.go:303	0x5b8a74		4889c3			MOVQ AX, BX						
+  kernels.go:303	0x5b8a77		488d05228d1f00		LEAQ 0x1f8d22(IP), AX					
+  kernels.go:303	0x5b8a7e		4883c430		ADDQ $0x30, SP						
+  kernels.go:303	0x5b8a82		5d			POPQ BP							
+  kernels.go:303	0x5b8a83		c3			RET							
+  kernels.go:298	0x5b8a84		488d1dadf51d00		LEAQ 0x1df5ad(IP), BX					
+  kernels.go:298	0x5b8a8b		488d0d06951d00		LEAQ 0x1d9506(IP), CX					
+  kernels.go:298	0x5b8a92		e8493be6ff		CALL runtime.panicdottypeI(SB)				
+  kernels.go:200	0x5b8a97		488d055a481d00		LEAQ 0x1d485a(IP), AX					
+  kernels.go:200	0x5b8a9e		488d1d5b640200		LEAQ 0x2645b(IP), BX					
+  kernels.go:200	0x5b8aa5		e876f9ecff		CALL runtime.gopanic(SB)				
+  kernels.go:289	0x5b8aaa		488d1d87f51d00		LEAQ 0x1df587(IP), BX					
+  kernels.go:289	0x5b8ab1		488d0de0941d00		LEAQ 0x1d94e0(IP), CX					
+  kernels.go:289	0x5b8ab8		e8233be6ff		CALL runtime.panicdottypeI(SB)				
+  kernels.go:200	0x5b8abd		488d0534481d00		LEAQ 0x1d4834(IP), AX					
+  kernels.go:200	0x5b8ac4		488d1d35640200		LEAQ 0x26435(IP), BX					
+  kernels.go:200	0x5b8acb		e850f9ecff		CALL runtime.gopanic(SB)				
+  kernels.go:279	0x5b8ad0		488d1d61f51d00		LEAQ 0x1df561(IP), BX					
+  kernels.go:279	0x5b8ad7		488d0dba941d00		LEAQ 0x1d94ba(IP), CX					
+  kernels.go:279	0x5b8ade		6690			NOPW							
+  kernels.go:279	0x5b8ae0		e8fb3ae6ff		CALL runtime.panicdottypeI(SB)				
+  kernels.go:200	0x5b8ae5		488d050c481d00		LEAQ 0x1d480c(IP), AX					
+  kernels.go:200	0x5b8aec		488d1d0d640200		LEAQ 0x2640d(IP), BX					
+  kernels.go:200	0x5b8af3		e828f9ecff		CALL runtime.gopanic(SB)				
+  kernels.go:200	0x5b8af8		90			NOPL							
+  kernels.go:270	0x5b8af9		4889442408		MOVQ AX, 0x8(SP)					
+  kernels.go:270	0x5b8afe		48895c2410		MOVQ BX, 0x10(SP)					
+  kernels.go:270	0x5b8b03		48894c2418		MOVQ CX, 0x18(SP)					
+  kernels.go:270	0x5b8b08		e8534cedff		CALL runtime.morestack_noctxt.abi0(SB)			
+  kernels.go:270	0x5b8b0d		488b442408		MOVQ 0x8(SP), AX					
+  kernels.go:270	0x5b8b12		488b5c2410		MOVQ 0x10(SP), BX					
+  kernels.go:270	0x5b8b17		488b4c2418		MOVQ 0x18(SP), CX					
+  kernels.go:270	0x5b8b1c		0f1f4000		NOPL 0(AX)						
+  kernels.go:270	0x5b8b20		e99bfcffff		JMP effra.local/benchmarks/ovf.AccountingOption(SB)	
+
+TEXT effra.local/benchmarks/ovf.AccountingCommaOK(SB) /home/exedev/Developer/personal/.rifts/effra/spike-ovf/benchmarks/ovf/kernels.go
+  kernels.go:307	0x5b8b40		4889442408		MOVQ AX, 0x8(SP)		
+  kernels.go:309	0x5b8b45		31c9			XORL CX, CX			
+  kernels.go:309	0x5b8b47		eb0a			JMP 0x5b8b53			
+  kernels.go:211	0x5b8b49		4801f1			ADDQ SI, CX			
+  kernels.go:309	0x5b8b4c		498d4118		LEAQ 0x18(R9), AX		
+  kernels.go:309	0x5b8b50		48ffcb			DECQ BX				
+  kernels.go:309	0x5b8b53		4885db			TESTQ BX, BX			
+  kernels.go:309	0x5b8b56		0f8eca000000		JLE 0x5b8c26			
+  kernels.go:309	0x5b8b5c		4889c2			MOVQ AX, DX			
+  kernels.go:309	0x5b8b5f		488b30			MOVQ 0(AX), SI			
+  kernels.go:309	0x5b8b62		488b7808		MOVQ 0x8(AX), DI		
+  kernels.go:309	0x5b8b66		4989c0			MOVQ AX, R8			
+  kernels.go:75		0x5b8b69		4889f0			MOVQ SI, AX			
+  kernels.go:309	0x5b8b6c		4989d1			MOVQ DX, R9			
+  kernels.go:75		0x5b8b6f		48f7e7			MULQ DI				
+  kernels.go:76		0x5b8b72		4989f2			MOVQ SI, R10			
+  kernels.go:76		0x5b8b75		48c1fe3f		SARQ $0x3f, SI			
+  kernels.go:76		0x5b8b79		4821fe			ANDQ DI, SI			
+  kernels.go:76		0x5b8b7c		4829f2			SUBQ SI, DX			
+  kernels.go:76		0x5b8b7f		48c1ff3f		SARQ $0x3f, DI			
+  kernels.go:76		0x5b8b83		4921fa			ANDQ DI, R10			
+  kernels.go:76		0x5b8b86		4c29d2			SUBQ R10, DX			
+  kernels.go:77		0x5b8b89		4889c6			MOVQ AX, SI			
+  kernels.go:77		0x5b8b8c		48c1f83f		SARQ $0x3f, AX			
+  kernels.go:310	0x5b8b90		90			NOPL				
+  kernels.go:222	0x5b8b91		90			NOPL				
+  kernels.go:77		0x5b8b92		4839d0			CMPQ AX, DX			
+  kernels.go:223	0x5b8b95		0f8586000000		JNE 0x5b8c21			
+  kernels.go:309	0x5b8b9b		498b5010		MOVQ 0x10(R8), DX		
+  kernels.go:314	0x5b8b9f		90			NOPL				
+  kernels.go:69		0x5b8ba0		4885d2			TESTQ DX, DX			
+  kernels.go:69		0x5b8ba3		7d18			JGE 0x5b8bbd			
+  kernels.go:69		0x5b8ba5		48bfffffffffffffff7f	MOVQ $0x7fffffffffffffff, DI	
+  kernels.go:69		0x5b8baf		4c8d043a		LEAQ 0(DX)(DI*1), R8		
+  kernels.go:69		0x5b8bb3		4c39c6			CMPQ SI, R8			
+  kernels.go:69		0x5b8bb6		7f5f			JG 0x5b8c17			
+  kernels.go:69		0x5b8bb8		4885d2			TESTQ DX, DX			
+  kernels.go:69		0x5b8bbb		eb0a			JMP 0x5b8bc7			
+  kernels.go:69		0x5b8bbd		48bfffffffffffffff7f	MOVQ $0x7fffffffffffffff, DI	
+  kernels.go:69		0x5b8bc7		7e15			JLE 0x5b8bde			
+  kernels.go:69		0x5b8bc9		49b80000000000000080	MOVQ $0x8000000000000000, R8	
+  kernels.go:69		0x5b8bd3		4e8d1402		LEAQ 0(DX)(R8*1), R10		
+  kernels.go:69		0x5b8bd7		4c39d6			CMPQ SI, R10			
+  kernels.go:215	0x5b8bda		7d0c			JGE 0x5b8be8			
+  kernels.go:215	0x5b8bdc		eb39			JMP 0x5b8c17			
+  kernels.go:215	0x5b8bde		49b80000000000000080	MOVQ $0x8000000000000000, R8	
+  kernels.go:218	0x5b8be8		4829d6			SUBQ DX, SI			
+  kernels.go:318	0x5b8beb		90			NOPL				
+  kernels.go:65		0x5b8bec		4885f6			TESTQ SI, SI			
+  kernels.go:65		0x5b8bef		7e12			JLE 0x5b8c03			
+  kernels.go:65		0x5b8bf1		4829f7			SUBQ SI, DI			
+  kernels.go:65		0x5b8bf4		4839f9			CMPQ CX, DI			
+  kernels.go:65		0x5b8bf7		7f23			JG 0x5b8c1c			
+  kernels.go:65		0x5b8bf9		0f1f8000000000		NOPL 0(AX)			
+  kernels.go:65		0x5b8c00		4885f6			TESTQ SI, SI			
+  kernels.go:65		0x5b8c03		0f8d40ffffff		JGE 0x5b8b49			
+  kernels.go:65		0x5b8c09		4929f0			SUBQ SI, R8			
+  kernels.go:65		0x5b8c0c		4c39c1			CMPQ CX, R8			
+  kernels.go:208	0x5b8c0f		0f8d34ffffff		JGE 0x5b8b49			
+  kernels.go:208	0x5b8c15		eb05			JMP 0x5b8c1c			
+  kernels.go:316	0x5b8c17		31c0			XORL AX, AX			
+  kernels.go:316	0x5b8c19		31db			XORL BX, BX			
+  kernels.go:316	0x5b8c1b		c3			RET				
+  kernels.go:320	0x5b8c1c		31c0			XORL AX, AX			
+  kernels.go:320	0x5b8c1e		31db			XORL BX, BX			
+  kernels.go:320	0x5b8c20		c3			RET				
+  kernels.go:312	0x5b8c21		31c0			XORL AX, AX			
+  kernels.go:312	0x5b8c23		31db			XORL BX, BX			
+  kernels.go:312	0x5b8c25		c3			RET				
+  kernels.go:323	0x5b8c26		4889c8			MOVQ CX, AX			
+  kernels.go:323	0x5b8c29		bb01000000		MOVL $0x1, BX			
+  kernels.go:323	0x5b8c2e		c3			RET				
+
+TEXT effra.local/benchmarks/ovf.BenchmarkAccounting.func1(SB) /home/exedev/Developer/personal/.rifts/effra/spike-ovf/benchmarks/ovf/kernels_test.go
+  kernels_test.go:300	0x5bbd00		493b6610		CMPQ SP, 0x10(R14)						
+  kernels_test.go:300	0x5bbd04		0f8688000000		JBE 0x5bbd92							
+  kernels_test.go:300	0x5bbd0a		55			PUSHQ BP							
+  kernels_test.go:300	0x5bbd0b		4889e5			MOVQ SP, BP							
+  kernels_test.go:300	0x5bbd0e		4883ec08		SUBQ $0x8, SP							
+  kernels_test.go:302	0x5bbd12		4889442418		MOVQ AX, 0x18(SP)						
+  kernels_test.go:301	0x5bbd17		e844fbffff		CALL effra.local/benchmarks/ovf.mustAgree(SB)			
+  kernels_test.go:302	0x5bbd1c		488b4c2418		MOVQ 0x18(SP), CX						
+  kernels_test.go:302	0x5bbd21		eb07			JMP 0x5bbd2a							
+  kernels_test.go:303	0x5bbd23		48893506e22300		MOVQ SI, effra.local/benchmarks/ovf.sinkInt(SB)			
+  benchmark.go:515	0x5bbd2a		488b91c0020000		MOVQ 0x2c0(CX), DX						
+  benchmark.go:515	0x5bbd31		483991b8020000		CMPQ 0x2b8(CX), DX						
+  benchmark.go:515	0x5bbd38		760c			JBE 0x5bbd46							
+  benchmark.go:516	0x5bbd3a		48ffc2			INCQ DX								
+  benchmark.go:516	0x5bbd3d		488991c0020000		MOVQ DX, 0x2c0(CX)						
+  kernels_test.go:302	0x5bbd44		eb11			JMP 0x5bbd57							
+  benchmark.go:519	0x5bbd46		4889c8			MOVQ CX, AX							
+  benchmark.go:519	0x5bbd49		e8b2f9f3ff		CALL testing.(*B).loopSlowPath(SB)				
+  benchmark.go:519	0x5bbd4e		84c0			TESTL AL, AL							
+  kernels_test.go:302	0x5bbd50		743a			JE 0x5bbd8c							
+  benchmark.go:515	0x5bbd52		488b4c2418		MOVQ 0x18(SP), CX						
+  kernels_test.go:303	0x5bbd57		488b1582cc2100		MOVQ effra.local/benchmarks/ovf.items(SB), DX			
+  kernels_test.go:303	0x5bbd5e		488b1d83cc2100		MOVQ effra.local/benchmarks/ovf.items+8(SB), BX			
+  kernels.go:234	0x5bbd65		31f6			XORL SI, SI							
+  kernels.go:234	0x5bbd67		eb1c			JMP 0x5bbd85							
+  kernels.go:234	0x5bbd69		4889d7			MOVQ DX, DI							
+  kernels.go:234	0x5bbd6c		4c8b07			MOVQ 0(DI), R8							
+  kernels.go:234	0x5bbd6f		4c8b4f08		MOVQ 0x8(DI), R9						
+  kernels.go:235	0x5bbd73		4d0fafc1		IMULQ R9, R8							
+  kernels.go:235	0x5bbd77		4c2b4710		SUBQ 0x10(DI), R8						
+  kernels.go:235	0x5bbd7b		4c01c6			ADDQ R8, SI							
+  kernels.go:234	0x5bbd7e		4883c218		ADDQ $0x18, DX							
+  kernels.go:234	0x5bbd82		48ffcb			DECQ BX								
+  kernels.go:234	0x5bbd85		4885db			TESTQ BX, BX							
+  kernels.go:234	0x5bbd88		7fdf			JG 0x5bbd69							
+  kernels.go:234	0x5bbd8a		eb97			JMP 0x5bbd23							
+  kernels_test.go:305	0x5bbd8c		4883c408		ADDQ $0x8, SP							
+  kernels_test.go:305	0x5bbd90		5d			POPQ BP								
+  kernels_test.go:305	0x5bbd91		c3			RET								
+  kernels_test.go:300	0x5bbd92		4889442408		MOVQ AX, 0x8(SP)						
+  kernels_test.go:300	0x5bbd97		e8c419edff		CALL runtime.morestack_noctxt.abi0(SB)				
+  kernels_test.go:300	0x5bbd9c		488b442408		MOVQ 0x8(SP), AX						
+  kernels_test.go:300	0x5bbda1		e95affffff		JMP effra.local/benchmarks/ovf.BenchmarkAccounting.func1(SB)	
