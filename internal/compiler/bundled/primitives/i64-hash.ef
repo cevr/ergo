@@ -1,0 +1,4 @@
+// spike-where prototype: the bundled owner module of the predeclared i64.
+fn (a: i64) hash() -> i64 {
+    a
+}

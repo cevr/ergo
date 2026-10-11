@@ -1374,7 +1374,7 @@ func (g *goEmitter) lower(e *Expr, effect bool, ret string, out *strings.Builder
 			args[parameter] = name
 		}
 		if e.ResolvedFunction != nil && e.ResolvedFunction.Owner == "module" {
-			return g.callValue(e, e.ResolvedFunction.goEmissionName()+"("+strings.Join(args, ", ")+")", wantValue)
+			return g.callValue(e, e.ResolvedFunction.goEmissionName()+g.explicitTypeArguments(e.ResolvedFunction, bindings)+"("+strings.Join(args, ", ")+")", wantValue)
 		}
 		if e.Left.Kind == "name" {
 			return g.callValue(e, "efFunction_"+e.Left.Name+"("+strings.Join(args, ", ")+")", wantValue)

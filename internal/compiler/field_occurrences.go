@@ -171,9 +171,8 @@ func (c *checker) parameterFieldOccurrences(f *Function, parameter, path string,
 	}
 	fields, ok := c.checkedFields(id)
 	if !ok {
-		if n := c.node(id); n != nil && n.Kind == "type-variable" {
-			c.diagnostic("EF127", "field layout of an unresolved type parameter is unavailable", f.Span)
-		}
+		// spike-where prototype: a type parameter is an opaque whole value;
+		// its layout is not needed by the prototype's generic bodies.
 		return nil
 	}
 	return c.parameterPayloadFields(f, parameter, path, fields, visiting, depth, nodes, layouts)

@@ -88,6 +88,9 @@ type parser struct {
 	// absent is absent-construct recognition state; a condition parser has
 	// none and recognizes nothing.
 	absent *absentScan
+	// whereNames maps `T.method` to the hidden witness parameter name while
+	// the body of a function with a where clause is parsed (spike-where).
+	whereNames map[string]string
 }
 type Param struct {
 	Name           string         `json:"name"`
@@ -105,6 +108,12 @@ type Param struct {
 	typeID         TypeID
 	sourceType     *sourceType
 	binding        *localBinding
+	// spike-where prototype: a hidden witness parameter elaborated from a
+	// where clause `where T.method: fn(...) -> R`. Call sites never write it;
+	// the checker resolves it through the owner of T's binding.
+	witness     bool
+	whereType   string
+	whereMethod string
 	// Annotation is this declaration's own type annotation occurrence.
 	Annotation *typeSyntax `json:"-"`
 }
@@ -213,8 +222,12 @@ type Function struct {
 
 	// ReturnAnnotation, ErrorLabels and ServiceLabels are the declared
 	// result annotation and row label tokens.
-	ReturnAnnotation           *typeSyntax `json:"-"`
-	ErrorLabels, ServiceLabels []rowLabel  `json:"-"`
+	ReturnAnnotation *typeSyntax `json:"-"`
+	// spike-where prototype: a receiver method `fn (a: User) compare(...)`
+	// is an ordinary function whose first parameter is the receiver. Its
+	// source name is Receiver + "_" + Method; Receiver names the owner type.
+	Receiver, Method           string     `json:"-"`
+	ErrorLabels, ServiceLabels []rowLabel `json:"-"`
 }
 type Service struct {
 	Name    string
@@ -411,6 +424,9 @@ func (a *MatchArm) EachPattern(visit func(subject int, pattern *MatchPattern)) {
 }
 
 type Expr struct {
+	// whereWitnesses counts witness arguments the checker appended to Args
+	// (spike-where prototype); a re-check strips them first.
+	whereWitnesses   int
 	constructorType  *sourceType
 	ResolvedTemplate *Record
 	Kind             string
@@ -1267,8 +1283,23 @@ func (p *parser) function(body bool) *Function {
 	declSpan := p.peek().span
 	effect := p.accept("effect")
 	p.expect("fn")
+	var receiver *Param
+	if p.peek().text == "(" {
+		// spike-where prototype: receiver method declaration.
+		p.take()
+		param := p.name()
+		p.expect(":")
+		typ, typeSpan := p.typeAnnotation()
+		receiver = &Param{Name: param.text, Type: typ, sourceType: p.types[typ], Span: param.span, TypeSpan: typeSpan, Annotation: p.lastType}
+		receiver.Extent = p.extent(param.span)
+		p.expect(")")
+	}
 	name := p.name()
 	f := &Function{Name: name.text, Effect: effect, Span: name.span, DeclSpan: declSpan}
+	if receiver != nil {
+		f.Receiver, f.Method, f.Name = receiver.Type, name.text, receiver.Type+"_"+name.text
+		f.Params = append(f.Params, *receiver)
+	}
 	if p.acceptGenericOpen() {
 		for {
 			parameter := p.name()
@@ -1331,8 +1362,33 @@ func (p *parser) function(body bool) *Function {
 	if p.accept("uses") {
 		f.Services, f.ServiceLabels = p.row(), p.lastRow
 	}
+	// spike-where prototype: `where T.method: fn(...) -> R, ...` elaborates
+	// each constraint to a trailing hidden callable parameter.
+	var whereNames map[string]string
+	if p.peek().kind == "name" && p.peek().text == "where" {
+		p.take()
+		whereNames = map[string]string{}
+		for {
+			typeName := p.name()
+			p.expect(".")
+			method := p.name()
+			p.expect(":")
+			typ, typeSpan := p.typeAnnotation()
+			hidden := "where_" + typeName.text + "_" + method.text
+			whereNames[typeName.text+"."+method.text] = hidden
+			parameter := Param{Name: hidden, Type: typ, sourceType: p.types[typ], Span: method.span, TypeSpan: typeSpan, Annotation: p.lastType, witness: true, whereType: typeName.text, whereMethod: method.text}
+			parameter.Extent = p.extent(typeName.span)
+			f.Params = append(f.Params, parameter)
+			if !p.accept(",") {
+				break
+			}
+		}
+	}
 	if body {
+		previousWhere := p.whereNames
+		p.whereNames = whereNames
 		f.Body = p.block()
+		p.whereNames = previousWhere
 	} else {
 		p.accept(";")
 	}
@@ -1672,6 +1728,10 @@ func (p *parser) expr(min int) *Expr {
 				arg := p.expr(0)
 				p.expect(")")
 				e = &Expr{Kind: method.text, Name: t.text, NameSpan: t.span, Left: e, Right: arg, Span: method.span}
+			} else if hidden, ok := p.whereNames[e.Name+"."+method.text]; ok && e.Kind == "name" {
+				// spike-where prototype: `T.method` inside a constrained body
+				// names the hidden witness parameter.
+				e = &Expr{Kind: "name", Name: hidden, Span: method.span}
 			} else {
 				e = &Expr{Kind: "member", Name: method.text, Left: e, Span: method.span}
 			}

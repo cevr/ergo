@@ -13,7 +13,7 @@ import (
 // This index is compiler-distributed. It never resolves paths through the
 // filesystem, Go importer, network or an untrusted user interface file.
 //
-//go:embed bundled/functions/*.ef bundled/conversions/*.ef bundled/data/*.ef bundled/constants/*.ef bundled/i64/*.ef
+//go:embed bundled/functions/*.ef bundled/conversions/*.ef bundled/data/*.ef bundled/constants/*.ef bundled/i64/*.ef bundled/primitives/*.ef
 var bundledSources embed.FS
 
 type bundledDeclaration struct {
@@ -29,12 +29,13 @@ type bundledDeclaration struct {
 }
 
 var bundledIndex = map[string]map[string]bundledDeclaration{
-	"effra/functions":   {"call": {Source: "bundled/functions/call.ef"}, "identity": {Source: "bundled/functions/identity.ef"}, "forwardFile": {Source: "bundled/functions/forward-file.ef"}, "suffixed": {Source: "bundled/functions/suffixed.ef"}},
-	"effra/conversions": {"Codec": {Source: "bundled/conversions/codec.ef"}, "witness": {Source: "bundled/conversions/witness.ef", Dependencies: []string{"Codec"}}},
-	"effra/data":        {"Option": {Source: "bundled/data/option.ef"}, "Result": {Source: "bundled/data/result.ef"}},
-	"effra/constants":   {"defaultSuffix": {Source: "bundled/constants/default-suffix.ef"}},
-	"effra/json":        {"codec": {Derivation: jsonCodecDerivation}},
-	i64TextModule:       {"format": {Source: "bundled/i64/format.ef", Intrinsic: i64FormatOp}, "parse": {Source: "bundled/i64/parse.ef", Intrinsic: i64ParseOp}},
+	"effra/functions":      {"call": {Source: "bundled/functions/call.ef"}, "identity": {Source: "bundled/functions/identity.ef"}, "forwardFile": {Source: "bundled/functions/forward-file.ef"}, "suffixed": {Source: "bundled/functions/suffixed.ef"}},
+	"effra/conversions":    {"Codec": {Source: "bundled/conversions/codec.ef"}, "witness": {Source: "bundled/conversions/witness.ef", Dependencies: []string{"Codec"}}},
+	"effra/data":           {"Option": {Source: "bundled/data/option.ef"}, "Result": {Source: "bundled/data/result.ef"}},
+	"effra/constants":      {"defaultSuffix": {Source: "bundled/constants/default-suffix.ef"}},
+	"effra/json":           {"codec": {Derivation: jsonCodecDerivation}},
+	primitiveMethodsModule: {"i64_compare": {Source: "bundled/primitives/i64-compare.ef"}, "i64_equals": {Source: "bundled/primitives/i64-equals.ef"}, "i64_hash": {Source: "bundled/primitives/i64-hash.ef"}},
+	i64TextModule:          {"format": {Source: "bundled/i64/format.ef", Intrinsic: i64FormatOp}, "parse": {Source: "bundled/i64/parse.ef", Intrinsic: i64ParseOp}},
 }
 
 const bundledInterfaceVersion = "1"
@@ -255,6 +256,14 @@ func (r *Result) loadBundledImports(source string) {
 		// Nullable native values and native errors adapt through bundled
 		// Option; there is no host-only nullable type.
 		queue = append(queue, request{module: hostOptionModule, member: hostOptionMember})
+	}
+	// spike-where prototype: a program with a where clause may resolve a
+	// predeclared type through its bundled owner module, so the owner methods
+	// are admitted (reachability later drops the unused ones).
+	if programHasWhere(p) {
+		for _, member := range []string{"i64_compare", "i64_equals", "i64_hash"} {
+			queue = append(queue, request{module: primitiveMethodsModule, member: member})
+		}
 	}
 	loaded := map[string]bool{}
 	if exhausted {

@@ -631,7 +631,13 @@ func (c *checker) ownershipPathsID(root TypeID, prefix string) []string {
 		}
 		visits++
 		n := c.node(name)
-		if n == nil || n.Kind == "type-variable" {
+		if n != nil && n.Kind == "type-variable" {
+			// spike-where prototype: a type parameter is treated as
+			// handle-free whole data (unsound for handle instantiations;
+			// production needs the spike-rows unit 4a whole-value rule).
+			return
+		}
+		if n == nil {
 			truncated = true
 			return
 		}
@@ -2937,9 +2943,10 @@ func (c *checker) signature(f *Function) {
 	defer func() { c.typeContext, c.functionModule = previousTypes, previousModule }()
 	if len(f.TypeParameters) > 0 && operationOwner(f.Owner) {
 		c.diagnostic("EF125", "type parameters are unsupported on service operations and implementation methods; only row parameters are admitted", f.Span)
-	} else if len(f.TypeParameters) > 0 && (f.Module == "" || f.Module == currentModuleIdentity) {
-		c.diagnostic("EF127", "user generic functions are unavailable; use an explicit compiler-distributed declaration", f.Span)
 	}
+	c.checkReceiverOwner(f)
+	// spike-where prototype: user generic functions are admitted (the
+	// EF127 refusal is lifted for both style (a) and style (b) programs).
 	previous := c.rowContext
 	c.rowContext = c.functionRows(f)
 	defer func() { c.rowContext = previous }()
@@ -4649,8 +4656,15 @@ func (c *checker) expr(e *Expr, env localEnv, inEffect bool) checkedExpression {
 			c.observeReference(e.Left, e.Left.Span, lexicalTarget{kind: "function", function: f})
 		}
 		// Arguments are checked in source order and recorded by parameter.
-		order, bound := c.bindCallArguments(e, f.Params, "incorrect argument count", lexicalTarget{function: f, service: service})
-		argumentTypes := make([]checkedExpression, len(e.boundArguments()))
+		// spike-where prototype: witness parameters are trailing and never
+		// written at a call site; bind only the authored parameters.
+		if e.whereWitnesses > 0 {
+			e.Args = e.Args[:len(e.Args)-e.whereWitnesses]
+			e.whereWitnesses = 0
+		}
+		authored := authoredParams(f.Params)
+		order, bound := c.bindCallArguments(e, authored, "incorrect argument count", lexicalTarget{function: f, service: service})
+		argumentTypes := make([]checkedExpression, len(e.boundArguments())+len(f.Params)-len(authored))
 		t = c.checkedFunction(f, false, true)
 		var callbackPolicies []CallbackPolicy
 		parameterIDs := c.functionParameterTypeIDs(f)
@@ -4716,7 +4730,7 @@ func (c *checker) expr(e *Expr, env localEnv, inEffect bool) checkedExpression {
 		var rowArguments []RowArgument
 		typeBindings := map[TypeID]TypeID{}
 		if len(f.TypeParameters) > 0 {
-			typeBindings = c.inferTypeArguments(f, argumentTypes, e.Span)
+			typeBindings = c.inferTypeArguments(f, argumentTypes[:len(authored)], e.Span)
 		}
 		rowBindings := map[string][]string{}
 		if len(f.RowParameters) > 0 {
@@ -4740,6 +4754,9 @@ func (c *checker) expr(e *Expr, env localEnv, inEffect bool) checkedExpression {
 				parameterIDs[i] = c.substituteCanonical(id, typeBindings, nil)
 			}
 			resultID = c.substituteCanonical(f.returnID, typeBindings, nil)
+		}
+		if len(authored) < len(f.Params) && bound {
+			c.resolveWitnesses(e, f, typeBindings, parameterIDs, argumentTypes, env, inEffect)
 		}
 		if resultID == invalidTypeID {
 			c.diagnostic("EF127", "template substitution unavailable or exceeds budget", e.Span)

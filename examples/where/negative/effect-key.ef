@@ -1,0 +1,20 @@
+record Three<T: type> {
+    a: T;
+    b: T;
+    c: T
+}
+fn sort2<T: type>(x: T, y: T) -> Three<T> where T.compare: fn(T, T) -> i64 {
+    if T.compare(y, x) < 0 { Three { a: y; b: x; c: x } } else { Three { a: x; b: y; c: y } }
+}
+record Box<K: type> {
+    key: K
+}
+fn keyed<K: type>(key: K) -> i64 where K.hash: fn(K) -> i64, K.equals: fn(K, K) -> bool {
+    if K.equals(key, key) { K.hash(key) } else { 0 }
+}
+effect fn work() -> i64 {
+    1
+}
+effect fn main() -> i64 {
+    keyed(work())
+}
