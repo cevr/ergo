@@ -89,3 +89,119 @@ This keeps **explicit contracts**: no pure operator gains a hidden failure row a
 ## Elixir and MoonBit comparison
 
 MoonBit fixes widths and wraps. `Int` (32-bit) and `Int64` addition, subtraction and multiplication follow two's complement, so `2147483647 + 1` is `-2147483648` (core `builtin/intrinsics.mbt:L227-L287`, `builtin/int64.mbt:L199-L269` at `e96ede8b`). Division by zero panics for `Int` and `Int64`, while `Int` `%` by zero is documented as undefined (`intrinsics.mbt:L290-L337`, `int64.mbt:L282-L310`). This corroborates Effra's explicit wrapping profile; the panic and the undefined remainder are the implicit division policies that the divisor proof above rejects. Elixir's `div/2` and `/` raise `ArithmeticError` on zero, and `/` always returns a float (`lib/elixir/lib/kernel.ex:L483-L511`, `L1600-L1625` at `91ee75bb`). Elixir integers are BEAM integers, whose arithmetic is arbitrary precision and raises rather than wraps when it finally overflows at several megabits (`system/doc/design_principles/secure_coding.md:L131-L134` at OTP `516126e9`); OTP's memory guide distinguishes small from large integers (`system/doc/efficiency_guide/memory.md:L40-L51` at OTP `516126e9`). Arbitrary precision stays rejected for `i64` because it would diverge from Go `int64`. Pins are in [PRIOR_ART](../../PRIOR_ART.md#standing-comparison-languages-elixir-with-erlangotp-and-moonbit-2026-10-09).
+
+## Checked-overflow cost (2026-10-11, #108)
+
+Status: a measurement spike, with no compiler or runtime change. It is decision evidence for #81 and the "Reconsidering a prior" tiebreak, not a performance claim; the benchmark-last rule (#48, #62) applies. Tov checks signed overflow in release builds and calls the check affordable. The question here is what an overflow-checked `i64` `+`, `-` and `*` costs against today's wrap in emitted Go and emitted JS, and whether checking should be the default or stay an explicit operation.
+
+**Hypothesis (#108).** On Go, a compare-based or `math/bits` check costs at most 10% on a tight arithmetic kernel. On JS, emitted code already pays `BigInt.asIntN(64, r)` per operation, so `r === BigInt.asIntN(64, r) ? r : fail()` should cost about the same as normalization.
+
+### Method
+
+The code is in [`benchmarks/ovf/`](../../benchmarks/ovf/). It is a nested Go module, so the root gate never builds or times it. Each variant is hand-emitted in the shape the current emitter produces, which was confirmed by compiling a probe program:
+
+- JS normalizes each `i64` `+`, `-`, `*` as `BigInt.asIntN(64, (a op b))` ([`internal/compiler/emit.go` L722](../../internal/compiler/emit.go)).
+- Go uses plain `int64` operators ([`emit_go.go`, the `binary` case](../../internal/compiler/emit_go.go)).
+- Self tail recursion becomes `for {}` on Go and `while (true)` on JS, so the kernels loop.
+- `effra/data` `Option` becomes a generic interface with one struct per variant, matched by a type switch to an integer tag (Go), or a `{ _tag, value }` object matched by `switch (o._tag)` (JS).
+- A pure defect is `panic("...")` on Go and `throw new Error(...)` on JS.
+
+| Variant | Go | JS | Status |
+| --- | --- | --- | --- |
+| `wrap` | `acc + (qty*price - discount)` | `asIntN` around each operation | today's emission |
+| `defect` | compare-based `+`/`-` check (`b > 0 && a > MaxInt64-b`, …); signed high word of `bits.Mul64` for `*`; `panic` | the #108 form `r === BigInt.asIntN(64, r) ? r : throw` | check then defect |
+| `option` | the same checks, returning the emitted `Option` interface enum, matched per operation | the same check, returning the emitted tagged object, matched per operation | check then explicit absence |
+| `commaok` | the same checks, returning `(int64, bool)` | — | candidate lowering, not emitted today |
+| `defect-xor` | sign-xor check `(s^a)&(s^b) < 0` for `+`/`-`, `bits.Mul64` for `*` | — | candidate check |
+| `defect-div` | compare-based `+`/`-`, divide-back check for `*` | — | losing candidate, kept |
+| `defect-range` | — | `r > MAX \|\| r < MIN ? throw : r` | candidate check |
+
+There are two kernels, each over 1,024 elements from one LCG shared by both targets.
+
+- **Accounting sum (the cost measurement):** `acc + (qty * price - discount)`. Its inputs cannot overflow. Before any timing is recorded, every variant must return the same total on both targets (`240337387745002`). A benchmark that finds disagreement fails before `ResetTimer`, and a cold JS sample whose result differs is discarded.
+- **Hash mix that relies on wrap (the policy comparison):** `h = h * 1099511628211 + x` from the FNV basis, using only the operators Effra admits. It is excluded from the agreement check, and only its behaviour is recorded.
+
+The overflow controls check each variant at boundary pairs: `MAX + 1`, `MIN - 1`, `MAX * 2`, `MIN * -1`, `2^32 * 2^31`, `-2^32 * 2^31` (exactly `MIN`), `3037000500²`, and the non-overflowing neighbours. On Go, 200,000 random pairs biased toward the boundary are also checked against `math/big`; on JS, 50,000 pairs are checked against exact bigint arithmetic. Three mutants are caught: a weakened signed-high-word check, a missing negative-side `+` compare, and a JS check that returns `r` unchecked.
+
+- **Go method.** `testing.B` with `b.Loop`, a package-level sink, and `-benchmem`. The primary run is `-count=10`; a second run takes one process per sample with the variant order rotated, as a noise control. The runner builds the test binary with `-gcflags=-m` and fails unless the following hold:
+  - the checked helpers inline into the kernels;
+  - the `Option` boxes inside the loop do not escape;
+  - the disassembly still contains each check: `MULQ` for the `bits.Mul64` high word, compares, `runtime.gopanic` in the defect kernels, `IDIVQ` in `defect-div`, and `XORQ` in `defect-xor`. The wrap loop has a bare `IMULQ`/`SUBQ`/`ADDQ` and no panic path.
+- **JS method.** Node and Bun. A cold sample is the first call in a fresh process, with 10 processes per variant per engine, interleaved. A warm sample comes after about 500 ms of interleaved warm-up per variant: 10 samples per variant, the order rotated per sample, and the repetition count calibrated so that one wrap sample takes about 200 ms.
+- **Host.** No timed phase starts while the one-minute load average is above 4. The runner waits instead, and records every reading before and after each phase in `loads.json`.
+
+Reproduce the whole run, including checks, inspection, timing and summary, with one command from the repository root: `node benchmarks/ovf/run.mjs`. It writes `benchmarks/ovf/results/<UTC stamp>/`. `OVF_MAX_LOAD`, `OVF_SAMPLES` and `OVF_LOAD_WAIT_MINUTES` override the admission limit, the sample count and the wait.
+
+### Results
+
+Run `20261011T174128Z` at head `29a472bb`. The host was an AMD EPYC 9554P (16 logical CPUs, Linux 6.12.93) running go1.27.0 linux/amd64 (GOAMD64 v1), Node v24.11.1 (V8 13.6.233.10) and Bun 1.4.3 (WebKit `0c06faad`). The raw samples, the checks, the `-gcflags=-m` output, the disassembly, the inspection verdicts and every load reading are in [`benchmarks/ovf/results/20261011T174128Z/`](../../benchmarks/ovf/results/20261011T174128Z/), with `summary.md` beside them.
+
+Every timed phase started at a one-minute load of 4 or below: median 3.47, maximum 3.92, after 735 s of waiting for admission. Four phases ended above 4: the Go `-count=10` run (4.09), interleaved round 8 (4.26), Node warm (5.45) and Bun warm (4.22). The widest ranges below, for example Node warm `defect` at 18.93 µs maximum, coincide with those phases. The medians and the variant ordering agree between the Go `-count=10` run and the interleaved run.
+
+Go accounting sum, 1,024 lines per call (10 samples each):
+
+| Variant | `-count=10` median ns/op (min–max) | vs wrap | Interleaved median ns/op (min–max) | vs wrap | B/op, allocs/op |
+| --- | ---: | ---: | ---: | ---: | --- |
+| wrap (today) | 766.6 (645.3–1,045) | 1.00× | 711.8 (616.3–1,058) | 1.00× | 0, 0 |
+| defect (compare + `bits.Mul64`) | 2,096 (1,981–2,188) | 2.73× | 2,196.5 (1,983–2,480) | 3.09× | 0, 0 |
+| option (emitted `Option` enum) | 5,107 (4,387–6,268) | 6.66× | 4,567.5 (4,339–5,616) | 6.42× | 8, 1 |
+| commaok (candidate) | 2,134.5 (1,881–2,236) | 2.78× | 2,083.5 (1,961–2,375) | 2.93× | 0, 0 |
+| defect-xor (candidate) | 1,943 (1,864–1,980) | 2.53× | 1,937.5 (1,753–2,392) | 2.72× | 0, 0 |
+| defect-div (losing) | 2,870 (2,558–3,131) | 3.74× | 3,129 (2,749–4,104) | 4.40× | 0, 0 |
+
+The wrap loop is five instructions per line: two loads, `IMULQ`, `SUBQ` and `ADDQ`. Each checked line adds roughly 1.2–1.5 ns, or about 0.4–0.5 ns per checked operation. The `option` variant's single allocation per call is the final `Some` box (`convT64`). The boxes inside the loop do not escape, but the type switch and assertion on each operation still cost more than doubling the check.
+
+JS accounting sum (10 samples each; a cold sample is one fresh process):
+
+| Engine, regime | wrap (today) | defect (#108 form) | option (emitted `Option`) | defect-range (candidate) |
+| --- | ---: | ---: | ---: | ---: |
+| Node warm, µs/call median (min–max) | 7.65 (7.17–12.12) | 11.23 (9.99–18.93), **1.47×** | 11.55 (10.11–13.95), **1.51×** | 24.16 (19.56–32.93), 3.16× |
+| Node cold, µs first call | 366.6 (309.5–520.0) | 499.7, 1.36× | 2,034.4 (1,617.5–5,945.7), 5.55× | 426.4, 1.16× |
+| Bun warm, µs/call | 85.18 (75.58–113.57) | 92.15 (78.18–101.15), **1.08×** | 84.56 (78.45–95.71), **0.99×** | 63.25 (55.12–78.99), 0.74× |
+| Bun cold, µs first call | 466.0 (348.6–684.9) | 725.8, 1.56× | 1,093.1, 2.35× | 812.3, 1.74× |
+
+**Hypothesis verdict.**
+
+- **Go: refuted for the tight kernel.** The cheapest check Go source can express costs 2.5–2.7× wrap: sign-xor for `+` and `-`, and the `bits.Mul64` high word for `*`. The compare-based form costs 2.7–3.1×, and the current `Option` lowering 6.4–6.7×, against the ≤10% hypothesis. The "nothing elsewhere" half was not measured; this spike has no kernel whose arithmetic is a small share of the work.
+- **JS: refuted on V8, roughly confirmed on JavaScriptCore.** Warm Node pays about 47–51% over today's normalization. Bun is within 8%, and Bun's range-compare check is faster than today's `asIntN` normalization (0.74×). Bun's wrap is about 11× slower than Node's in absolute terms, which is consistent with V8 lowering `asIntN(64, a op b)` to machine arithmetic, a lowering that the check defeats (see the V8 row below).
+- **Cold:** a check adds 1.36–1.56× to the first call, and the `Option` object variant 2.35–5.55×.
+
+### What code that relies on wrap would have to change
+
+On both targets, the hash kernel overflows at its first step (step 0: the basis times the prime). Wrap returns `1591002965706730851` on Go, Node and Bun alike. `defect` panics or throws `i64 overflow`, and `option`/`commaok` return the absent value. The overflow controls show the intended behaviour of each variant at every boundary row (`go-tests.txt` and `js-checks-*.json` in the results directory). Under a checked-by-default policy, every hash, PRNG, checksum or fixed-point mixing function written on `i64` would need an explicit wrapping operator or an unsigned type. This is Goose's answer: "modular arithmetic is what hashing, PRNGs, and bit manipulation mean by unsigned math" (`docs/goose_spec.md` L1700-L1702 at `de24a156`). It is also Zig's `+%`, Swift's `&+` and Rust's `wrapping_*`.
+
+### Prior art
+
+| Language (source) | Default signed overflow | Explicit forms | Lowering path |
+| --- | --- | --- | --- |
+| Tov `ae0f67f5` (README L185; `docs/spec.md` L23, L140; `crates/tov/src/codegen/mod.rs` L1874-L1881; `crates/tov/src/build.rs` L50-L51, L318-L319) | Traps in every build ("Tov checks for integer overflow by default; Rust's release builds don't"); traps are uncatchable bugs, not errors | `--unchecked` defines `TOV_UNCHECKED`, which wraps | C `__builtin_{add,sub,mul}_overflow` under `__builtin_expect`: an `add` plus a branch on the hardware overflow flag. A checked accumulator recursion is rewritten to a loop with 128-bit partial sums (`mod.rs` L1440-L1448), because "C compilers do this for wrapping `+` but not for a checked one" |
+| Goose `de24a156` (`docs/goose_spec.md` L1693-L1706) | Debug aborts, release wraps; unsigned always wraps | — | C. The debug check is "per operation as it executes", so the optimizer may drop or regroup checked operations |
+| Rust ([reference, overflow](https://doc.rust-lang.org/reference/expressions/operator-expr.html#overflow); [`i64`](https://doc.rust-lang.org/std/primitive.i64.html); documentation, not pinned) | Panics with `overflow-checks` (on by default in debug), wraps in release | `checked_*` → `Option`, `wrapping_*`, `saturating_*`, `overflowing_*` → `(value, bool)`, `strict_*` | LLVM `*.with.overflow` intrinsics, which lower to a flag branch |
+| Zig ([language reference](https://ziglang.org/documentation/master/#Integer-Overflow); documentation) | Safety-checked illegal behaviour: panics in Debug and ReleaseSafe, undefined in ReleaseFast | `+%` wraps, `+\|` saturates, `@addWithOverflow` → tuple | LLVM overflow intrinsics |
+| Swift ([The Swift Programming Language, Overflow Operators](https://docs.swift.org/swift-book/documentation/the-swift-programming-language/advancedoperators/#Overflow-Operators); documentation) | Traps (`-Ounchecked` removes the check) | `&+`, `&-`, `&*` wrap; `addingReportingOverflow` → `(partialValue, overflow)` | LLVM overflow intrinsics |
+| Go 1.27 (`/usr/local/go/doc/go_spec.html` L5016-L5030; `src/math/bits/bits.go` L382-L386, L470) | Wraps silently and deterministically | None. `math/bits` exposes only unsigned carry and borrow (`Add64`, `Sub64`) and the full product (`Mul64`) | Go source cannot reach the overflow flag. A signed check must be compares or sign-xor, and the `*` check must use the `Mul64` high word or divide back. This is the root cause of the Go numbers above |
+| Elixir / Erlang (OTP `516126e9`: `erts/emulator/beam/jit/x86/instr_arith.cpp` L236-L242; `secure_coding.md` L131-L134) | No fixed-width overflow: promotes to a bignum | — | The BEAM JIT emits `add` then `jno` to the small-integer path on every `+`, and promotes to a bignum on overflow. It skips the test when type analysis proves the result small (L236). Every operation is checked, but the fallback is promotion, not failure |
+| MoonBit core `e96ede8b` (`builtin/int64.mbt` L200-L220, L247-L269; `internal/strconv/strconv_number.mbt` L188-L192) | `Int64` wraps (verified at the pin) | No public checked API at the pin; an internal `checked_mul -> UInt64?` returns `Option`, the absence shape | The JS lowering of `Int64` was not verified |
+| Gleam `52e735c8` (`changelog/v1.6.md` L232-L247; `compiler-core/src/warning.rs` L1335-L1343) | On Erlang, bignums; on JS, `Int` is a JS number, so precision is lost silently above 2^53 | A compile-time warning for literals outside the safe range only | No run-time check on JS |
+| ReScript `5d47cb3a` (`compiler/core/js_exp_make.ml` L1473-L1474, L1598-L1601, L1648-L1662) | 32-bit `int` wraps | — | Each operation is normalized with `\| 0`, the same per-operation shape as Effra's `asIntN`. `*` goes through a double product before `\| 0`, so its low bits are exact only while the product stays below 2^53 |
+| TypeScript / Effect 4.0.1 (`BigInt.ts` at `460272d`) | `number` loses precision silently; `bigint` never overflows | Effect's `BigInt.sum` and the other arithmetic functions are unchecked | — |
+| V8 13.6 (`src/compiler/js-call-reducer.cc` L8834-L8866 at tag `13.6.233.10`) | — | — | TurboFan reduces `BigInt.asIntN(64, x)` with a constant width to `SpeculativeBigIntAsIntN`, which lets the inner `+`/`-`/`*` lower to machine `int64` arithmetic. The #108 check uses the untruncated `r` as well, so the full bigint must exist. This mechanism is inferred from the source and is consistent with the Node numbers; it was not traced |
+
+The languages with an affordable default check (Tov, Rust debug, Zig safe, Swift) all reach a hardware overflow flag through C or LLVM. Effra's two targets cannot: Go has no signed-overflow intrinsic, and JS checks through bigint comparisons. No compile-to-host language in this set (Gleam, ReScript, Elixir, MoonBit) checks fixed-width overflow by default on its host. Elixir checks on every operation only to promote to a bignum.
+
+### Decision input for #81
+
+- **Keep signed-64 wrap as the operator default.** Checking is not nearly free on the default native target. The check is 2.5–3× on a tight Go kernel even in its best source-expressible form, and Go offers no overflow-flag intrinsic that would change this. On Node it is about 1.5×. The "Reconsidering a prior" tiebreak therefore does not reopen the wrap profile on cost grounds. #81's explicit checked form proceeds beside `+ - *` as planned. Checked-by-default would also break every wrapping hash, PRNG and checksum written on `i64`, at their first step; that is a second reason, independent of cost.
+- **Lower the explicit absent-value form directly, not through the `Option` enum.** If #81's checked operation returns `Option<i64>`, an immediately matched result should lower to `(int64, bool)` on Go. The comma-ok lowering runs at defect cost (2.8–2.9×), while the interface-enum `Option` costs 6.4–6.7× and allocates. On JS the tagged object is free when warm (V8 and JSC remove it), but not cold (2.4–5.6×). A raised typed-failure form was not measured; it would go through the effect lowering and is unlikely to be cheaper than comma-ok.
+- **Check spellings, per target.** On Go, use sign-xor for `+` and `-` and the signed high word of `bits.Mul64` for `*`. Do not divide back: `defect-div` is slower and pays an `IDIVQ`. On JS, use the #108 form `r === BigInt.asIntN(64, r)`. The range compare is 3.2× on V8 even though it wins on JSC, and the V8 cost dominates.
+- **A JS lowering opportunity independent of #81:** on Bun, today's per-operation `asIntN` normalization is slower than a range check. Under the zero-cost-abstraction obligation this deserves its own measured candidate. It is not adopted here.
+
+Losing variants are kept in the code and the tables: `defect-div` on Go, `defect-range` on V8, and the `Option`-enum lowering on Go.
+
+**Gaps.**
+
+- There is one host, amd64 only; arm64 Go was not measured.
+- There is no kernel where the arithmetic is a minor share of the work, so the "nothing elsewhere" half of the hypothesis is open.
+- No typed-failure (`raises`) variant was measured.
+- The V8 mechanism is inferred from the source, not traced.
+- MoonBit's JS lowering of `Int64` was not verified.
