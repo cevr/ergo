@@ -148,7 +148,22 @@ Reproduce the whole run, including checks, mutants, inspection, timing and summa
 
 Run `20261011T174128Z` at head `29a472bb`. The host was an AMD EPYC 9554P (16 logical CPUs, Linux 6.12.93) running go1.27.0 linux/amd64 (GOAMD64 v1), Node v24.11.1 (V8 13.6.233.10) and Bun 1.4.3 (WebKit `0c06faad`). The raw samples, the checks, the `-gcflags=-m` output, the disassembly, the inspection verdicts and every load reading are in [`benchmarks/ovf/results/20261011T174128Z/`](../../benchmarks/ovf/results/20261011T174128Z/), with `summary.md` beside them.
 
-Every timed phase started at a one-minute load of 4 or below: median 3.47, maximum 3.92, after 735 s of waiting for admission. Four phases ended above 4: the Go `-count=10` run (4.09), interleaved round 8 (4.26), Node warm (5.45) and Bun warm (4.22). The widest ranges below, for example Node warm `defect` at 18.93 µs maximum, coincide with those phases. The medians and the variant ordering agree between the Go `-count=10` run and the interleaved run.
+**These numbers are provisional.** The run predates the enforced load rule described under Method. Every timed phase started at a one-minute load of 4 or below (median 3.47, maximum 3.92, after 735 s of waiting for admission), but four phases ended above 4: the Go `-count=10` run (4.09), interleaved round 8 (4.26), Node warm (5.45) and Bun warm (4.22). The widest ranges below coincide with those phases, for example Node warm `defect` at 18.93 µs maximum. A rerun under the enforced rule, attempt `20261011T184507Z` at head `8f833ab3`, found no quiet window. The one-minute load stayed between 9.16 and 91.86 for its whole two-hour budget, so it timed nothing and was abandoned ([`admission-waits.txt`](../../benchmarks/ovf/results/20261011T184507Z/admission-waits.txt)). An accepted rerun is to replace these tables.
+
+The coarse ordering agrees between the Go `-count=10` run and the interleaved run: wrap, then `defect-xor`, `defect` and `commaok` together, then `defect-div`, then `option`. The paired ranges of `defect`, `commaok` and `defect-xor` overlap, so the data does not order those three.
+
+Paired per-sample ratios, each sample divided by the wrap sample of the same round, median (min–max), 10 pairs each:
+
+| Variant | Go `-count=10` | Go interleaved | Node warm | Bun warm | Node cold | Bun cold |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| defect | 2.79 (2.02–3.07) | 3.08 (1.97–3.70) | 1.48 (1.38–1.78) | 1.03 (0.88–1.22) | 1.40 (0.93–1.58) | 1.69 (0.80–2.51) |
+| option | 6.69 (5.59–8.41) | 6.53 (4.10–7.54) | 1.49 (1.15–1.63) | 0.97 (0.84–1.18) | 6.18 (3.38–17.62) | 2.52 (1.22–3.33) |
+| commaok | 2.74 (2.05–3.40) | 2.95 (2.02–3.41) | — | — | — | — |
+| defect-xor | 2.57 (1.81–3.07) | 2.77 (1.83–3.41) | — | — | — | — |
+| defect-div | 3.75 (3.00–4.58) | 4.56 (3.33–5.85) | — | — | — | — |
+| defect-range | — | — | 2.98 (2.39–4.32) | 0.70 (0.58–0.97) | 1.10 (0.68–1.73) | 1.74 (1.19–2.74) |
+
+Even the worst pairing on Go, the fastest `defect-xor` sample over the slowest wrap sample, is 1.78×.
 
 Go accounting sum, 1,024 lines per call (10 samples each):
 
@@ -172,10 +187,10 @@ JS accounting sum (10 samples each; a cold sample is one fresh process):
 | Bun warm, µs/call | 85.18 (75.58–113.57) | 92.15 (78.18–101.15), **1.08×** | 84.56 (78.45–95.71), **0.99×** | 63.25 (55.12–78.99), 0.74× |
 | Bun cold, µs first call | 466.0 (348.6–684.9) | 725.8, 1.56× | 1,093.1, 2.35× | 812.3, 1.74× |
 
-**Hypothesis verdict.**
+**Hypothesis verdict (provisional, from the run above).**
 
-- **Go: refuted for the tight kernel.** The cheapest check measured costs 2.5–2.7× wrap: sign-xor for `+` and `-`, and the `bits.Mul64` high word for `*`. The compare-based form costs 2.7–3.1×, and the current `Option` lowering 6.4–6.7×, against the ≤10% hypothesis. The "nothing elsewhere" half was not measured; this spike has no kernel whose arithmetic is a small share of the work.
-- **JS: refuted on V8, roughly confirmed on JavaScriptCore.** Warm Node pays about 47–51% over today's normalization. Bun is within 8%, and Bun's range-compare check is faster than today's `asIntN` normalization (0.74×). Bun's wrap is about 11× slower than Node's in absolute terms, which is consistent with V8 lowering `asIntN(64, a op b)` to machine arithmetic, a lowering that the check defeats (see the V8 row below).
+- **Go: refuted for the tight kernel.** The cheapest check measured costs 2.5–2.7× wrap by ratio of medians (paired 1.81–3.41×): sign-xor for `+` and `-`, and the `bits.Mul64` high word for `*`. The compare-based form costs 2.7–3.1×, and the current `Option` lowering 6.4–6.7×, against the ≤10% hypothesis. The verdict holds even at the worst pairing (1.78×), so the load excursions do not change it. The "nothing elsewhere" half was not measured; this spike has no kernel whose arithmetic is a small share of the work.
+- **JS: refuted on V8; on JavaScriptCore, indistinguishable from normalization.** Warm Node pays about 47–51% over today's normalization (paired 1.38–1.78×). On Bun the #108 check is indistinguishable from today's normalization at this noise level: paired 0.88–1.22×, median 1.03×. Bun's range-compare check is faster than today's `asIntN` normalization (paired 0.58–0.97×). Bun's wrap is about 11× slower than Node's in absolute terms, which is consistent with V8 lowering `asIntN(64, a op b)` to machine arithmetic, a lowering that the check defeats (see the V8 row below).
 - **Cold:** a check adds 1.36–1.56× to the first call, and the `Option` object variant 2.35–5.55×.
 
 ### What code that relies on wrap would have to change
@@ -225,6 +240,7 @@ Losing variants are kept in the code and the tables: `defect-div` on Go, `defect
 
 **Gaps.**
 
+- No run has yet passed the enforced load rule; the numbers come from the provisional run. Rerun `node benchmarks/ovf/run.mjs` when the host is idle.
 - There is one host, amd64 only; arm64 Go was not measured.
 - There is no kernel where the arithmetic is a minor share of the work, so the "nothing elsewhere" half of the hypothesis is open.
 - No typed-failure (`raises`) variant was measured.
