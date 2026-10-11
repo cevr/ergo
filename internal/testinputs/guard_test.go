@@ -1,6 +1,7 @@
 package testinputs
 
 import (
+	"errors"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -27,31 +28,36 @@ func TestSubprocessesDeclareInputs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Git lists the test files, tracked or not, without this process listing
+	// a directory that other steps write into; Reads keys the result on the
+	// same tree, so an added test file reruns the guard.
+	Reads(t, root)
+	listing, err := Command(t, root, "git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "*_test.go").Output()
+	if err != nil {
+		t.Fatalf("git ls-files: %v", err)
+	}
 	var violations []string
-	err = filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+	for _, rel := range strings.Split(strings.TrimSuffix(string(listing), "\x00"), "\x00") {
+		if !strings.HasSuffix(rel, "_test.go") || slices.ContainsFunc(guardExempt, func(dir string) bool { return strings.HasPrefix(rel, dir+"/") }) {
+			continue
+		}
+		skipped := false
+		for _, element := range strings.Split(rel, "/") {
+			skipped = skipped || strings.HasPrefix(element, ".") || strings.HasPrefix(element, "_") || element == "testdata" || element == "vendor" || element == "node_modules"
+		}
+		if skipped {
+			continue
+		}
+		found, err := subprocessViolations(filepath.Join(root, filepath.FromSlash(rel)))
+		if errors.Is(err, fs.ErrNotExist) {
+			continue // deleted but still in the index
+		}
 		if err != nil {
-			return err
+			t.Fatal(err)
 		}
-		rel, _ := filepath.Rel(root, path)
-		rel = filepath.ToSlash(rel)
-		if entry.IsDir() {
-			name := entry.Name()
-			if rel != "." && (strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") || name == "testdata" || name == "node_modules" || name == "vendor" || slices.Contains(guardExempt, rel)) {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if !strings.HasSuffix(rel, "_test.go") {
-			return nil
-		}
-		found, err := subprocessViolations(path)
 		for _, violation := range found {
 			violations = append(violations, rel+":"+violation)
 		}
-		return err
-	})
-	if err != nil {
-		t.Fatal(err)
 	}
 	if len(violations) > 0 {
 		t.Fatalf("start subprocesses with testinputs.Command or testinputs.CommandContext, passing the directory, so Go's test cache sees what they read:\n%s", strings.Join(violations, "\n"))

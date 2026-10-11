@@ -208,7 +208,10 @@ func TestTreesLeaveOutWhatGitIgnores(t *testing.T) {
 	if output, err := Command(t, f.root, "git", "init", "-q").CombinedOutput(); err != nil {
 		t.Skipf("git init: %v\n%s", err, output)
 	}
-	d := &declarer{root: f.root, base: f.root, scripts: map[string]bool{}, ignored: &ignoredPaths{}}
+	if output, err := Command(t, f.root, "git", "add", "-A").CombinedOutput(); err != nil {
+		t.Fatalf("git add: %v\n%s", err, output)
+	}
+	d := &declarer{root: f.root, base: f.root, scripts: map[string]bool{}, view: &repoView{}}
 	if err := d.tree(f.root); err != nil {
 		t.Fatal(err)
 	}

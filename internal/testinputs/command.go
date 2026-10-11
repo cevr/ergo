@@ -8,7 +8,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -90,13 +89,7 @@ var declared struct {
 	root    string
 	entries map[string]bool
 	goLists map[string]*goList
-	ignored *ignoredPaths
-}
-
-// ignoredPaths are the repository paths Git ignores, listed once per run.
-type ignoredPaths struct {
-	once  sync.Once
-	paths map[string]bool
+	view    *repoView
 }
 
 type goList struct {
@@ -112,7 +105,7 @@ func activate(root string) {
 	declared.root = root
 	declared.entries = map[string]bool{}
 	declared.goLists = map[string]*goList{}
-	declared.ignored = &ignoredPaths{}
+	declared.view = &repoView{}
 }
 
 // pending returns the declared entries in order, and stops accepting more.
@@ -138,7 +131,7 @@ type declarer struct {
 	base    string
 	entries []string
 	scripts map[string]bool
-	ignored *ignoredPaths
+	view    *repoView
 }
 
 // newDeclarer reports false when there is nothing to declare: cmd/go is not
@@ -148,7 +141,7 @@ type declarer struct {
 func newDeclarer(t testing.TB, dir string) (*declarer, bool) {
 	t.Helper()
 	declared.Lock()
-	root, ignored := declared.root, declared.ignored
+	root, view := declared.root, declared.view
 	declared.Unlock()
 	if root == "" {
 		t.Error("testinputs: a package that starts subprocesses must call testinputs.Run from TestMain")
@@ -166,7 +159,7 @@ func newDeclarer(t testing.TB, dir string) (*declarer, bool) {
 		}
 		base = filepath.Join(wd, base)
 	}
-	return &declarer{root: root, base: base, scripts: map[string]bool{}, ignored: ignored}, true
+	return &declarer{root: root, base: base, scripts: map[string]bool{}, view: view}, true
 }
 
 func declareCommand(t testing.TB, dir, name string, args []string) {
@@ -230,114 +223,6 @@ func (d *declarer) inside(name string) (string, bool) {
 		return "", false
 	}
 	return path, true
-}
-
-// path declares name when it lies in the repository. A missing path is
-// declared absent when explicit or when it looks like a path rather than a
-// word such as a subcommand.
-func (d *declarer) path(name string, explicit bool) error {
-	path, ok := d.inside(name)
-	if !ok {
-		return nil
-	}
-	info, err := os.Stat(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		if explicit || strings.ContainsRune(name, filepath.Separator) || filepath.Ext(name) != "" {
-			d.entries = append(d.entries, "stat "+path+"\n")
-		}
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	if info.IsDir() {
-		return d.tree(path)
-	}
-	d.entries = append(d.entries, "open "+path+"\n")
-	return d.script(path)
-}
-
-// tree declares a repository directory argument: what Git tracks or would
-// track beneath it, the gate's view of a repository tree. A directory gets a
-// listing entry, which covers each child's size and modification time and
-// any child added. A directory holding something Git ignores, such as bin/
-// or node_modules/ that another gate step rewrites while the tests run, or
-// .git, gets an entry for each child file it does not ignore instead: its
-// listing, and even its own modification time, change whenever a step or a
-// concurrent test adds or removes a scratch entry there, so neither could
-// ever be replayed. A file added directly to such a directory is therefore
-// not an input. Ignored paths and .git are never entered. Links are
-// followed, each resolved directory listed once.
-func (d *declarer) tree(dir string) error {
-	ignored := d.ignoredPaths()
-	visited := map[string]bool{}
-	var walk func(name string) error
-	walk = func(name string) error {
-		resolved, err := filepath.EvalSymlinks(name)
-		if err != nil || visited[resolved] {
-			return nil
-		}
-		visited[resolved] = true
-		children, err := os.ReadDir(name)
-		if err != nil {
-			return err
-		}
-		var files, dirs []string
-		mixed := false
-		for _, child := range children {
-			path := filepath.Join(name, child.Name())
-			if child.Name() == ".git" || ignored[path] {
-				mixed = true
-				continue
-			}
-			info, err := os.Stat(path)
-			if err != nil {
-				continue // a dangling link
-			}
-			if info.IsDir() {
-				dirs = append(dirs, path)
-			} else {
-				files = append(files, path)
-			}
-		}
-		if mixed {
-			for _, file := range files {
-				d.entries = append(d.entries, "open "+file+"\n")
-			}
-		} else {
-			d.entries = append(d.entries, "open "+name+"\n")
-		}
-		for _, child := range dirs {
-			if err := walk(child); err != nil {
-				return err
-			}
-		}
-		return nil
-	}
-	return walk(dir)
-}
-
-// ignoredPaths returns the absolute repository paths Git ignores, whole
-// ignored directories collapsed, or none when Git cannot say.
-func (d *declarer) ignoredPaths() map[string]bool {
-	if d.ignored == nil {
-		return nil
-	}
-	ignored := d.ignored
-	ignored.once.Do(func() {
-		ignored.paths = map[string]bool{}
-		command := exec.Command("git", "-C", d.root, "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory")
-		output, err := command.Output()
-		if err != nil {
-			return // not a Git checkout: nothing is ignored
-		}
-		for _, name := range strings.Split(string(output), "\x00") {
-			if name != "" {
-				ignored.paths[filepath.Join(d.root, filepath.FromSlash(strings.TrimSuffix(name, "/")))] = true
-			}
-		}
-	})
-	return ignored.paths
 }
 
 var scriptExtensions = []string{".js", ".mjs", ".cjs", ".ts", ".mts", ".cts", ".jsx", ".tsx"}
