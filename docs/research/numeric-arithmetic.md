@@ -98,13 +98,19 @@ Status: a measurement spike, with no compiler or runtime change. It is decision 
 
 ### Method
 
-The code is in [`benchmarks/ovf/`](../../benchmarks/ovf/). It is a nested Go module, so the root gate never builds or times it. Each variant is hand-emitted in the shape the current emitter produces, which was confirmed by compiling a probe program:
+The code is in [`benchmarks/ovf/`](../../benchmarks/ovf/). It is a nested Go module, so the root gate never builds or times it. The kernels are hand-written. Compiling a probe program confirmed that the arithmetic, the `Option` dispatch and the defect follow the current emitter:
 
 - JS normalizes each `i64` `+`, `-`, `*` as `BigInt.asIntN(64, (a op b))` ([`internal/compiler/emit.go` L722](../../internal/compiler/emit.go)).
 - Go uses plain `int64` operators ([`emit_go.go`, the `binary` case](../../internal/compiler/emit_go.go)).
-- Self tail recursion becomes `for {}` on Go and `while (true)` on JS, so the kernels loop.
-- `effra/data` `Option` becomes a generic interface with one struct per variant, matched by a type switch to an integer tag (Go), or a `{ _tag, value }` object matched by `switch (o._tag)` (JS).
+- `effra/data` `Option` becomes a generic interface with one struct per variant, matched by a type switch to an integer tag and a payload assertion (Go), or a `{ _tag, value }` object matched by `switch (o._tag)` (JS).
 - A pure defect is `panic("...")` on Go and `throw new Error(...)` on JS.
+
+Two things are stand-ins rather than emitter output:
+
+- **Iteration and records.** The kernels `range` over a Go slice of structs and index a JS array of objects. The Go emitter has no list lowering today; self tail recursion is emitted as a `for {}` or `while (true)` loop over parameters.
+- **Wrappers and temporaries.** The emitter wraps `if` and `match` in immediately invoked closures and copies operands into `efTemp` locals. The hand kernels leave both out.
+
+The ratios below are therefore the cost of the checks on these hand kernels, not on emitted Effra programs.
 
 | Variant | Go | JS | Status |
 | --- | --- | --- | --- |
@@ -118,19 +124,25 @@ The code is in [`benchmarks/ovf/`](../../benchmarks/ovf/). It is a nested Go mod
 
 There are two kernels, each over 1,024 elements from one LCG shared by both targets.
 
-- **Accounting sum (the cost measurement):** `acc + (qty * price - discount)`. Its inputs cannot overflow. Before any timing is recorded, every variant must return the same total on both targets (`240337387745002`). A benchmark that finds disagreement fails before `ResetTimer`, and a cold JS sample whose result differs is discarded.
+- **Accounting sum (the cost measurement):** `acc + (qty * price - discount)`. Its inputs cannot overflow. Before any timing is recorded, every variant must return the same total on both targets (`240337387745002`). A benchmark that finds disagreement fails before `ResetTimer`. A cold JS process whose result differs exits before printing its sample, which aborts the whole run without recording it.
 - **Hash mix that relies on wrap (the policy comparison):** `h = h * 1099511628211 + x` from the FNV basis, using only the operators Effra admits. It is excluded from the agreement check, and only its behaviour is recorded.
 
-The overflow controls check each variant at boundary pairs: `MAX + 1`, `MIN - 1`, `MAX * 2`, `MIN * -1`, `2^32 * 2^31`, `-2^32 * 2^31` (exactly `MIN`), `3037000500²`, and the non-overflowing neighbours. On Go, 200,000 random pairs biased toward the boundary are also checked against `math/big`; on JS, 50,000 pairs are checked against exact bigint arithmetic. Three mutants are caught: a weakened signed-high-word check, a missing negative-side `+` compare, and a JS check that returns `r` unchecked.
+The overflow controls check each variant at boundary pairs: `MAX + 1`, `MIN - 1`, `MAX * 2`, `MIN * -1`, `2^32 * 2^31`, `-2^32 * 2^31` (exactly `MIN`), `3037000500²`, and the non-overflowing neighbours. On Go, 200,000 random pairs biased toward the boundary are also checked against `math/big`; on JS, 50,000 pairs are checked against exact bigint arithmetic. Three mutants are caught: a weakened signed-high-word check, a missing negative-side `+` compare, and a JS check that returns `r` unchecked. They replay with `node benchmarks/ovf/mutants.mjs`, which the runner calls before timing and records in `mutants.txt`.
 
 - **Go method.** `testing.B` with `b.Loop`, a package-level sink, and `-benchmem`. The primary run is `-count=10`; a second run takes one process per sample with the variant order rotated, as a noise control. The runner builds the test binary with `-gcflags=-m` and fails unless the following hold:
   - the checked helpers inline into the kernels;
   - the `Option` boxes inside the loop do not escape;
   - the disassembly still contains each check: `MULQ` for the `bits.Mul64` high word, compares, `runtime.gopanic` in the defect kernels, `IDIVQ` in `defect-div`, and `XORQ` in `defect-xor`. The wrap loop has a bare `IMULQ`/`SUBQ`/`ADDQ` and no panic path.
 - **JS method.** Node and Bun. A cold sample is the first call in a fresh process, with 10 processes per variant per engine, interleaved. A warm sample comes after about 500 ms of interleaved warm-up per variant: 10 samples per variant, the order rotated per sample, and the repetition count calibrated so that one wrap sample takes about 200 ms.
-- **Host.** No timed phase starts while the one-minute load average is above 4. The runner waits instead, and records every reading before and after each phase in `loads.json`.
+- **Host.** The load rule is enforced across each whole phase:
+  - A timed phase starts only when the one-minute load average is at or below 4.
+  - While it runs, a sampler reads `/proc/loadavg` every second.
+  - An attempt whose start, end or any reading exceeds 4 is rejected and retaken. Its samples are kept in `rejected.jsonl`, not dropped.
+  - Phases are short: one interleaved Go round, one JS cold round, one warm engine run, or the single Go `-count=10` run.
+  - Waiting and rejected attempts share a two-hour budget. If it runs out, the runner records every attempt, writes `ABANDONED` and exits 3, and no summary is produced.
+- **Paired ratios.** Besides the ratio of medians, each sample is divided by the wrap sample taken in the same round: the same `-count` iteration, interleaved round, warm sample or cold round. This cancels slow host drift, and the paired ranges are the noise-robust statement.
 
-Reproduce the whole run, including checks, inspection, timing and summary, with one command from the repository root: `node benchmarks/ovf/run.mjs`. It writes `benchmarks/ovf/results/<UTC stamp>/`. `OVF_MAX_LOAD`, `OVF_SAMPLES` and `OVF_LOAD_WAIT_MINUTES` override the admission limit, the sample count and the wait.
+Reproduce the whole run, including checks, mutants, inspection, timing and summary, with one command from the repository root: `node benchmarks/ovf/run.mjs`. It writes `benchmarks/ovf/results/<UTC stamp>/`. `OVF_MAX_LOAD`, `OVF_SAMPLES` and `OVF_LOAD_WAIT_MINUTES` override the load limit, the sample count and the load budget.
 
 ### Results
 
@@ -162,7 +174,7 @@ JS accounting sum (10 samples each; a cold sample is one fresh process):
 
 **Hypothesis verdict.**
 
-- **Go: refuted for the tight kernel.** The cheapest check Go source can express costs 2.5–2.7× wrap: sign-xor for `+` and `-`, and the `bits.Mul64` high word for `*`. The compare-based form costs 2.7–3.1×, and the current `Option` lowering 6.4–6.7×, against the ≤10% hypothesis. The "nothing elsewhere" half was not measured; this spike has no kernel whose arithmetic is a small share of the work.
+- **Go: refuted for the tight kernel.** The cheapest check measured costs 2.5–2.7× wrap: sign-xor for `+` and `-`, and the `bits.Mul64` high word for `*`. The compare-based form costs 2.7–3.1×, and the current `Option` lowering 6.4–6.7×, against the ≤10% hypothesis. The "nothing elsewhere" half was not measured; this spike has no kernel whose arithmetic is a small share of the work.
 - **JS: refuted on V8, roughly confirmed on JavaScriptCore.** Warm Node pays about 47–51% over today's normalization. Bun is within 8%, and Bun's range-compare check is faster than today's `asIntN` normalization (0.74×). Bun's wrap is about 11× slower than Node's in absolute terms, which is consistent with V8 lowering `asIntN(64, a op b)` to machine arithmetic, a lowering that the check defeats (see the V8 row below).
 - **Cold:** a check adds 1.36–1.56× to the first call, and the `Option` object variant 2.35–5.55×.
 
@@ -189,12 +201,25 @@ On both targets, the hash kernel overflows at its first step (step 0: the basis 
 
 The languages with an affordable default check (Tov, Rust debug, Zig safe, Swift) all reach a hardware overflow flag through C or LLVM. Effra's two targets cannot: Go has no signed-overflow intrinsic, and JS checks through bigint comparisons. No compile-to-host language in this set (Gleam, ReScript, Elixir, MoonBit) checks fixed-width overflow by default on its host. Elixir checks on every operation only to promote to a bignum.
 
+The absence representation decides what a checked operation that returns an absent value costs:
+
+| Language (source) | Absent value | Present value | Bearing |
+| --- | --- | --- | --- |
+| Go (idiom) | `false` in a `(T, bool)` result | `(v, true)`: two registers, no allocation | The `commaok` variant |
+| Effra today (`emit_go.go` Option lowering; `emit.go`) | Go: an empty struct in an interface. JS: `{ _tag: "...None" }` | Go: an interface holding a struct (boxed once it escapes). JS: a fresh `{ _tag, value }` object | The `option` variant |
+| ReScript `5d47cb3a` (`compiler/core/js_of_lam_option.ml` L35, L67-L80, L100) | `undefined` | An `Optional_block` that compiles to `v` itself where nesting allows, with run-time `valFromOption` otherwise | Unboxed: the nearest analogue to comma-ok on JS |
+| Gleam `52e735c8` (`compiler-core/src/erlang.rs` L388-L392; JS snapshot `class Some extends $CustomType`) | Erlang: an atom. JS: a `None` instance | Erlang: an atom-tagged tuple. JS: a `Some` instance, one allocation each | Boxed, like Effra's JS today |
+| Effect 4.0.1 (`packages/effect/src/internal/option.ts` L91-L102 at `460272d`) | A shared `none` singleton | `new SomeImpl(value)`, one allocation each | Boxed, like Effra's JS today |
+| Elixir / Erlang | `:error` (an immediate atom) | `{:ok, v}` (a heap tuple) | Boxed on success |
+| Rust ([`Option`](https://doc.rust-lang.org/std/option/index.html); documentation) | `None` | `Option<i64>` has no niche, so it is a tag plus a payload, scalarized by LLVM when it does not escape | Unboxed when local |
+| MoonBit core `e96ede8b` (`internal/strconv/strconv_number.mbt` L188-L192) | `None` in `T?` | `Some(v)` | Representation not examined |
+
 ### Decision input for #81
 
-- **Keep signed-64 wrap as the operator default.** Checking is not nearly free on the default native target. The check is 2.5–3× on a tight Go kernel even in its best source-expressible form, and Go offers no overflow-flag intrinsic that would change this. On Node it is about 1.5×. The "Reconsidering a prior" tiebreak therefore does not reopen the wrap profile on cost grounds. #81's explicit checked form proceeds beside `+ - *` as planned. Checked-by-default would also break every wrapping hash, PRNG and checksum written on `i64`, at their first step; that is a second reason, independent of cost.
-- **Lower the explicit absent-value form directly, not through the `Option` enum.** If #81's checked operation returns `Option<i64>`, an immediately matched result should lower to `(int64, bool)` on Go. The comma-ok lowering runs at defect cost (2.8–2.9×), while the interface-enum `Option` costs 6.4–6.7× and allocates. On JS the tagged object is free when warm (V8 and JSC remove it), but not cold (2.4–5.6×). A raised typed-failure form was not measured; it would go through the effect lowering and is unlikely to be cheaper than comma-ok.
+- **Keep signed-64 wrap as the operator default.** Checking is not nearly free on the default native target. The check is 2.5–3× on a tight Go kernel even in the cheapest check measured, and Go offers no overflow-flag intrinsic that would change this. On Node it is about 1.5×. The "Reconsidering a prior" tiebreak therefore does not reopen the wrap profile on cost grounds. #81's explicit checked form proceeds beside `+ - *` as planned. Checked-by-default would also break every wrapping hash, PRNG and checksum written on `i64`, at their first step; that is a second reason, independent of cost.
+- **Lower the explicit absent-value form directly, not through the `Option` enum.** If #81's checked operation returns `Option<i64>`, an immediately matched result should lower to `(int64, bool)` on Go. The comma-ok lowering runs at defect cost (2.8–2.9×), while the interface-enum `Option` costs 6.4–6.7× and allocates. On JS the tagged object costs about the same as the throwing check when warm, and more cold (2.4–5.6×). Escape analysis or allocation sinking would explain the warm result, but that was not verified. A raised typed-failure form was not measured; it would go through the effect lowering and is unlikely to be cheaper than comma-ok.
 - **Check spellings, per target.** On Go, use sign-xor for `+` and `-` and the signed high word of `bits.Mul64` for `*`. Do not divide back: `defect-div` is slower and pays an `IDIVQ`. On JS, use the #108 form `r === BigInt.asIntN(64, r)`. The range compare is 3.2× on V8 even though it wins on JSC, and the V8 cost dominates.
-- **A JS lowering opportunity independent of #81:** on Bun, today's per-operation `asIntN` normalization is slower than a range check. Under the zero-cost-abstraction obligation this deserves its own measured candidate. It is not adopted here.
+- **A JS lowering opportunity independent of #81:** on Bun, a range compare is cheaper than today's per-operation `asIntN`. The semantics-preserving candidate to measure is `r > MAX || r < MIN ? BigInt.asIntN(64, r) : r`, which still wraps; `defect-range` throws and is not that candidate. Under the zero-cost-abstraction obligation this deserves its own measured candidate on both engines. It is not adopted here.
 
 Losing variants are kept in the code and the tables: `defect-div` on Go, `defect-range` on V8, and the `Option`-enum lowering on Go.
 

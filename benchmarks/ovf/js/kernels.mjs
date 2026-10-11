@@ -3,9 +3,11 @@
 //
 // The wrap kernel copies the emitter's per-operation normalization,
 // `BigInt.asIntN(64, (a op b))` (internal/compiler/emit.go, the "binary"
-// case). Self tail recursion is emitted as `while (true)`, so the kernels
-// loop. Option values are the emitter's tagged objects, matched by a switch
-// on `_tag`; a pure defect is `throw new Error(...)`.
+// case). Option values are the emitter's tagged objects, matched by a switch
+// on `_tag`; a pure defect is `throw new Error(...)`. The iteration is a
+// stand-in: the kernels index a host array of records, while the emitter
+// turns self tail recursion into `while (true)` over parameters, and its
+// immediately invoked closures and temp locals are left out.
 
 const MAX = 9223372036854775807n;
 const MIN = -9223372036854775808n;

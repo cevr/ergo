@@ -2,13 +2,16 @@
 // i64 +, - and * costs against today's signed-64 wrap. It is measurement
 // only; nothing here is compiler or runtime code.
 //
-// Each kernel mirrors the shape the Effra Go emitter produces today:
-// plain int64 operators for wrap (internal/compiler/emit_go.go, the "binary"
-// case), a `for {}` loop for self tail recursion, `panic("...")` for a pure
-// defect, and the generic interface enum with None/Some structs, matched by
-// a type switch to an integer tag, for effra/data Option. The loops range
-// over a slice of records so every variant shares the same iteration cost;
-// only the arithmetic differs.
+// The arithmetic, the Option dispatch and the defect follow the Effra Go
+// emitter today: plain int64 operators for wrap (internal/compiler/
+// emit_go.go, the "binary" case), `panic("...")` for a pure defect, and the
+// generic interface enum with None/Some structs, matched by a type switch to
+// an integer tag and a payload assertion, for effra/data Option. The
+// iteration is a stand-in: the kernels range over a host slice of records,
+// while the emitter turns self tail recursion into a `for {}` loop over
+// parameters, and the emitter's immediately invoked closures and efTemp
+// copies are left out. Every variant shares the same iteration, so only the
+// arithmetic differs.
 package ovf
 
 import (
