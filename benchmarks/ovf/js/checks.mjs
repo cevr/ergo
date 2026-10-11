@@ -101,9 +101,9 @@ const pick = () => {
     case 1:
       return BigInt.asIntN(64, rnd());
     case 2:
-      return rnd() >> (r >> 58n);
+      return BigInt.asIntN(64, rnd() >> (r >> 58n));
     default:
-      return -(rnd() >> (r >> 58n));
+      return BigInt.asIntN(64, -(rnd() >> (r >> 58n)));
   }
 };
 for (const a of edges) for (const b of edges) for (const op of ["+", "-", "*"]) checkPair(op, a, b);
