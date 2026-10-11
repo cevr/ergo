@@ -1,0 +1,3 @@
+killed   go: signed mul high-word check weakened to `shi != 0 && shi != -1` :: kernels_test.go:205: 9223372036854775807 * 2: defect[0] {Kind:value Value:-2}, exact 18446744073709551614
+killed   go: addOverflows drops the negative-side compare :: kernels_test.go:205: -9223372036854775808 + -1: defect[0] {Kind:value Value:9223372036854775807}, exact -9223372036854775809
+killed   js: checked ops return r without the asIntN comparison :: 20+ failures, first: 9223372036854775807 + 1: defect {"kind":"value","value":"9223372036854775808"}

@@ -1,0 +1,155 @@
+./kernels.go:64:6: can inline addOverflows
+./kernels.go:107:6: can inline addDefect
+./kernels.go:95:6: can inline addOverflowsXor
+./kernels.go:137:6: can inline addDefectXor
+./kernels.go:169:6: can inline addOption
+./kernels.go:207:6: can inline addOK
+./kernels.go:68:6: can inline subOverflows
+./kernels.go:114:6: can inline subDefect
+./kernels.go:100:6: can inline subOverflowsXor
+./kernels.go:145:6: can inline subDefectXor
+./kernels.go:176:6: can inline subOption
+./kernels.go:214:6: can inline subOK
+./kernels.go:74:6: can inline mulOverflows
+./kernels.go:121:6: can inline mulDefect
+./kernels.go:82:6: can inline mulOverflowsDiv
+./kernels.go:129:6: can inline mulDefectDiv
+./kernels.go:183:6: can inline mulOption
+./kernels.go:221:6: can inline mulOK
+./kernels.go:31:6: can inline (*lcg).next
+./kernels.go:51:6: can inline NewHashInputs
+./kernels.go:192:6: can inline optionTag
+./kernels.go:232:6: can inline AccountingWrap
+./kernels.go:335:6: can inline HashWrap
+./kernels.go:167:6: can inline efOptionSome[go.shape.int64].efVariantOption
+./kernels.go:167:6: can inline efOptionSome[int64].efVariantOption
+./kernels.go:161:6: can inline efOptionNone[go.shape.int64].efVariantOption
+./kernels.go:161:6: can inline efOptionNone[int64].efVariantOption
+./kernels.go:108:17: inlining call to addOverflows
+./kernels.go:138:32: inlining call to addOverflowsXor
+./kernels.go:170:17: inlining call to addOverflows
+./kernels.go:208:17: inlining call to addOverflows
+./kernels.go:115:17: inlining call to subOverflows
+./kernels.go:146:32: inlining call to subOverflowsXor
+./kernels.go:177:17: inlining call to subOverflows
+./kernels.go:215:17: inlining call to subOverflows
+./kernels.go:122:29: inlining call to mulOverflows
+./kernels.go:130:32: inlining call to mulOverflowsDiv
+./kernels.go:184:29: inlining call to mulOverflows
+./kernels.go:222:29: inlining call to mulOverflows
+./kernels.go:42:26: inlining call to (*lcg).next
+./kernels.go:43:28: inlining call to (*lcg).next
+./kernels.go:44:27: inlining call to (*lcg).next
+./kernels.go:55:23: inlining call to (*lcg).next
+./kernels.go:244:43: inlining call to mulDefect
+./kernels.go:244:33: inlining call to subDefect
+./kernels.go:244:18: inlining call to addDefect
+./kernels.go:244:43: inlining call to mulOverflows
+./kernels.go:244:33: inlining call to subOverflows
+./kernels.go:244:18: inlining call to addOverflows
+./kernels.go:253:46: inlining call to mulDefectDiv
+./kernels.go:253:33: inlining call to subDefect
+./kernels.go:253:18: inlining call to addDefect
+./kernels.go:253:46: inlining call to mulOverflowsDiv
+./kernels.go:253:33: inlining call to subOverflows
+./kernels.go:253:18: inlining call to addOverflows
+./kernels.go:262:49: inlining call to mulDefect
+./kernels.go:262:39: inlining call to subDefectXor
+./kernels.go:262:21: inlining call to addDefectXor
+./kernels.go:262:49: inlining call to mulOverflows
+./kernels.go:262:39: inlining call to subOverflowsXor
+./kernels.go:262:21: inlining call to addOverflowsXor
+./kernels.go:273:17: inlining call to mulOption
+./kernels.go:275:26: inlining call to optionTag
+./kernels.go:283:17: inlining call to subOption
+./kernels.go:285:26: inlining call to optionTag
+./kernels.go:293:17: inlining call to addOption
+./kernels.go:294:26: inlining call to optionTag
+./kernels.go:273:17: inlining call to mulOverflows
+./kernels.go:283:17: inlining call to subOverflows
+./kernels.go:293:17: inlining call to addOverflows
+./kernels.go:310:23: inlining call to mulOK
+./kernels.go:314:20: inlining call to subOK
+./kernels.go:318:18: inlining call to addOK
+./kernels.go:310:23: inlining call to mulOverflows
+./kernels.go:314:20: inlining call to subOverflows
+./kernels.go:318:18: inlining call to addOverflows
+./kernels.go:346:26: inlining call to mulDefect
+./kernels.go:346:16: inlining call to addDefect
+./kernels.go:346:26: inlining call to mulOverflows
+./kernels.go:346:16: inlining call to addOverflows
+./kernels.go:354:17: inlining call to mulOption
+./kernels.go:355:15: inlining call to optionTag
+./kernels.go:358:17: inlining call to addOption
+./kernels.go:359:15: inlining call to optionTag
+./kernels.go:354:17: inlining call to mulOverflows
+./kernels.go:358:17: inlining call to addOverflows
+./kernels.go:370:17: inlining call to mulOK
+./kernels.go:374:16: inlining call to addOK
+./kernels.go:370:17: inlining call to mulOverflows
+./kernels.go:374:16: inlining call to addOverflows
+./kernels.go:167:6: inlining call to efOptionSome[go.shape.int64].efVariantOption
+./kernels.go:161:6: inlining call to efOptionNone[go.shape.int64].efVariantOption
+./kernels.go:109:9: "i64 overflow" escapes to heap
+./kernels.go:140:9: "i64 overflow" escapes to heap
+./kernels.go:171:45: efOption[int64](efOptionNone[int64]{}) escapes to heap
+./kernels.go:173:44: efOption[int64](efOptionSome[int64]{...}) escapes to heap
+./kernels.go:116:9: "i64 overflow" escapes to heap
+./kernels.go:148:9: "i64 overflow" escapes to heap
+./kernels.go:178:45: efOption[int64](efOptionNone[int64]{}) escapes to heap
+./kernels.go:180:44: efOption[int64](efOptionSome[int64]{...}) escapes to heap
+./kernels.go:124:9: "i64 overflow" escapes to heap
+./kernels.go:132:9: "i64 overflow" escapes to heap
+./kernels.go:186:45: efOption[int64](efOptionNone[int64]{}) escapes to heap
+./kernels.go:188:44: efOption[int64](efOptionSome[int64]{...}) escapes to heap
+./kernels.go:31:7: g does not escape
+./kernels.go:40:15: make([]Item, n) escapes to heap
+./kernels.go:53:12: make([]int64, n) escapes to heap
+./kernels.go:192:16: o does not escape
+./kernels.go:200:9: "unreachable enum variant" escapes to heap
+./kernels.go:232:21: items does not escape
+./kernels.go:241:23: items does not escape
+./kernels.go:244:43: "i64 overflow" escapes to heap
+./kernels.go:244:33: "i64 overflow" escapes to heap
+./kernels.go:244:18: "i64 overflow" escapes to heap
+./kernels.go:250:26: items does not escape
+./kernels.go:253:46: "i64 overflow" escapes to heap
+./kernels.go:253:33: "i64 overflow" escapes to heap
+./kernels.go:253:18: "i64 overflow" escapes to heap
+./kernels.go:259:26: items does not escape
+./kernels.go:262:49: "i64 overflow" escapes to heap
+./kernels.go:262:39: "i64 overflow" escapes to heap
+./kernels.go:262:21: "i64 overflow" escapes to heap
+./kernels.go:270:23: items does not escape
+./kernels.go:273:17: efOption[int64](efOptionNone[int64]{}) does not escape
+./kernels.go:273:17: efOption[int64](efOptionSome[int64]{...}) does not escape
+./kernels.go:275:26: "unreachable enum variant" escapes to heap
+./kernels.go:277:46: efOption[int64](efOptionNone[int64]{}) escapes to heap
+./kernels.go:281:10: "unreachable non-exhaustive match" escapes to heap
+./kernels.go:283:17: efOption[int64](efOptionNone[int64]{}) does not escape
+./kernels.go:283:17: efOption[int64](efOptionSome[int64]{...}) does not escape
+./kernels.go:285:26: "unreachable enum variant" escapes to heap
+./kernels.go:287:46: efOption[int64](efOptionNone[int64]{}) escapes to heap
+./kernels.go:291:10: "unreachable non-exhaustive match" escapes to heap
+./kernels.go:293:17: efOption[int64](efOptionNone[int64]{}) does not escape
+./kernels.go:293:17: efOption[int64](efOptionSome[int64]{...}) does not escape
+./kernels.go:294:26: "unreachable enum variant" escapes to heap
+./kernels.go:296:46: efOption[int64](efOptionNone[int64]{}) escapes to heap
+./kernels.go:300:10: "unreachable non-exhaustive match" escapes to heap
+./kernels.go:303:44: efOption[int64](efOptionSome[int64]{...}) escapes to heap
+./kernels.go:307:24: items does not escape
+./kernels.go:335:15: xs does not escape
+./kernels.go:343:17: xs does not escape
+./kernels.go:346:26: "i64 overflow" escapes to heap
+./kernels.go:346:16: "i64 overflow" escapes to heap
+./kernels.go:351:17: xs does not escape
+./kernels.go:354:17: efOption[int64](efOptionNone[int64]{}) does not escape
+./kernels.go:354:17: efOption[int64](efOptionSome[int64]{...}) does not escape
+./kernels.go:355:15: "unreachable enum variant" escapes to heap
+./kernels.go:356:46: efOption[int64](efOptionNone[int64]{}) escapes to heap
+./kernels.go:358:17: efOption[int64](efOptionNone[int64]{}) does not escape
+./kernels.go:358:17: efOption[int64](efOptionSome[int64]{...}) does not escape
+./kernels.go:359:15: "unreachable enum variant" escapes to heap
+./kernels.go:360:46: efOption[int64](efOptionNone[int64]{}) escapes to heap
+./kernels.go:364:44: efOption[int64](efOptionSome[int64]{...}) escapes to heap
+./kernels.go:367:18: xs does not escape

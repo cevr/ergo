@@ -1,0 +1,327 @@
+{
+  "engine": "node v24.11.1",
+  "v8": "13.6.233.10-node.28",
+  "jsc": null,
+  "accountingTotal": "240337387745002",
+  "controls": [
+    {
+      "op": "+",
+      "a": "9223372036854775807",
+      "b": "1",
+      "overflow": true,
+      "variants": {
+        "wrap": {
+          "kind": "value",
+          "value": "-9223372036854775808"
+        },
+        "defect": {
+          "kind": "throw",
+          "value": "i64 overflow"
+        },
+        "defect-range": {
+          "kind": "throw",
+          "value": "i64 overflow"
+        },
+        "option": {
+          "kind": "none"
+        }
+      }
+    },
+    {
+      "op": "+",
+      "a": "9223372036854775807",
+      "b": "0",
+      "overflow": false,
+      "variants": {
+        "wrap": {
+          "kind": "value",
+          "value": "9223372036854775807"
+        },
+        "defect": {
+          "kind": "value",
+          "value": "9223372036854775807"
+        },
+        "defect-range": {
+          "kind": "value",
+          "value": "9223372036854775807"
+        },
+        "option": {
+          "kind": "value",
+          "value": "9223372036854775807"
+        }
+      }
+    },
+    {
+      "op": "+",
+      "a": "-9223372036854775808",
+      "b": "-1",
+      "overflow": true,
+      "variants": {
+        "wrap": {
+          "kind": "value",
+          "value": "9223372036854775807"
+        },
+        "defect": {
+          "kind": "throw",
+          "value": "i64 overflow"
+        },
+        "defect-range": {
+          "kind": "throw",
+          "value": "i64 overflow"
+        },
+        "option": {
+          "kind": "none"
+        }
+      }
+    },
+    {
+      "op": "-",
+      "a": "-9223372036854775808",
+      "b": "1",
+      "overflow": true,
+      "variants": {
+        "wrap": {
+          "kind": "value",
+          "value": "9223372036854775807"
+        },
+        "defect": {
+          "kind": "throw",
+          "value": "i64 overflow"
+        },
+        "defect-range": {
+          "kind": "throw",
+          "value": "i64 overflow"
+        },
+        "option": {
+          "kind": "none"
+        }
+      }
+    },
+    {
+      "op": "-",
+      "a": "-1",
+      "b": "9223372036854775807",
+      "overflow": false,
+      "variants": {
+        "wrap": {
+          "kind": "value",
+          "value": "-9223372036854775808"
+        },
+        "defect": {
+          "kind": "value",
+          "value": "-9223372036854775808"
+        },
+        "defect-range": {
+          "kind": "value",
+          "value": "-9223372036854775808"
+        },
+        "option": {
+          "kind": "value",
+          "value": "-9223372036854775808"
+        }
+      }
+    },
+    {
+      "op": "-",
+      "a": "0",
+      "b": "-9223372036854775808",
+      "overflow": true,
+      "variants": {
+        "wrap": {
+          "kind": "value",
+          "value": "-9223372036854775808"
+        },
+        "defect": {
+          "kind": "throw",
+          "value": "i64 overflow"
+        },
+        "defect-range": {
+          "kind": "throw",
+          "value": "i64 overflow"
+        },
+        "option": {
+          "kind": "none"
+        }
+      }
+    },
+    {
+      "op": "*",
+      "a": "9223372036854775807",
+      "b": "2",
+      "overflow": true,
+      "variants": {
+        "wrap": {
+          "kind": "value",
+          "value": "-2"
+        },
+        "defect": {
+          "kind": "throw",
+          "value": "i64 overflow"
+        },
+        "defect-range": {
+          "kind": "throw",
+          "value": "i64 overflow"
+        },
+        "option": {
+          "kind": "none"
+        }
+      }
+    },
+    {
+      "op": "*",
+      "a": "-9223372036854775808",
+      "b": "-1",
+      "overflow": true,
+      "variants": {
+        "wrap": {
+          "kind": "value",
+          "value": "-9223372036854775808"
+        },
+        "defect": {
+          "kind": "throw",
+          "value": "i64 overflow"
+        },
+        "defect-range": {
+          "kind": "throw",
+          "value": "i64 overflow"
+        },
+        "option": {
+          "kind": "none"
+        }
+      }
+    },
+    {
+      "op": "*",
+      "a": "-1",
+      "b": "9223372036854775807",
+      "overflow": false,
+      "variants": {
+        "wrap": {
+          "kind": "value",
+          "value": "-9223372036854775807"
+        },
+        "defect": {
+          "kind": "value",
+          "value": "-9223372036854775807"
+        },
+        "defect-range": {
+          "kind": "value",
+          "value": "-9223372036854775807"
+        },
+        "option": {
+          "kind": "value",
+          "value": "-9223372036854775807"
+        }
+      }
+    },
+    {
+      "op": "*",
+      "a": "4294967296",
+      "b": "2147483648",
+      "overflow": true,
+      "variants": {
+        "wrap": {
+          "kind": "value",
+          "value": "-9223372036854775808"
+        },
+        "defect": {
+          "kind": "throw",
+          "value": "i64 overflow"
+        },
+        "defect-range": {
+          "kind": "throw",
+          "value": "i64 overflow"
+        },
+        "option": {
+          "kind": "none"
+        }
+      }
+    },
+    {
+      "op": "*",
+      "a": "-4294967296",
+      "b": "2147483648",
+      "overflow": false,
+      "variants": {
+        "wrap": {
+          "kind": "value",
+          "value": "-9223372036854775808"
+        },
+        "defect": {
+          "kind": "value",
+          "value": "-9223372036854775808"
+        },
+        "defect-range": {
+          "kind": "value",
+          "value": "-9223372036854775808"
+        },
+        "option": {
+          "kind": "value",
+          "value": "-9223372036854775808"
+        }
+      }
+    },
+    {
+      "op": "*",
+      "a": "3037000499",
+      "b": "3037000499",
+      "overflow": false,
+      "variants": {
+        "wrap": {
+          "kind": "value",
+          "value": "9223372030926249001"
+        },
+        "defect": {
+          "kind": "value",
+          "value": "9223372030926249001"
+        },
+        "defect-range": {
+          "kind": "value",
+          "value": "9223372030926249001"
+        },
+        "option": {
+          "kind": "value",
+          "value": "9223372030926249001"
+        }
+      }
+    },
+    {
+      "op": "*",
+      "a": "3037000500",
+      "b": "3037000500",
+      "overflow": true,
+      "variants": {
+        "wrap": {
+          "kind": "value",
+          "value": "-9223372036709301616"
+        },
+        "defect": {
+          "kind": "throw",
+          "value": "i64 overflow"
+        },
+        "defect-range": {
+          "kind": "throw",
+          "value": "i64 overflow"
+        },
+        "option": {
+          "kind": "none"
+        }
+      }
+    }
+  ],
+  "hashPolicy": {
+    "firstOverflowStep": 0,
+    "wrap": {
+      "kind": "value",
+      "value": "1591002965706730851"
+    },
+    "defect": {
+      "kind": "throw",
+      "value": "i64 overflow"
+    },
+    "option": {
+      "kind": "none"
+    }
+  },
+  "failures": []
+}
