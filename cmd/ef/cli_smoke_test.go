@@ -5,13 +5,14 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"effra.local/prototype/internal/testinputs"
 )
 
 // Ported from scripts/smoke.py: the public binary and its stdio MCP server
@@ -138,8 +139,7 @@ func TestCLISmoke(t *testing.T) {
 		t.Parallel()
 		workspace := cliSmokeExamples(t)
 		stdout, _ := cliSmokeRun(t, binary, workspace, true, "build", "examples/main.ef")
-		native := exec.Command(filepath.Join(workspace, strings.TrimSpace(stdout)))
-		native.Dir = "/"
+		native := testinputs.Command(t, "/", filepath.Join(workspace, strings.TrimSpace(stdout)))
 		var output, failure bytes.Buffer
 		native.Stdout, native.Stderr = &output, &failure
 		if err := native.Run(); err != nil || output.String() != "Hello, Ada\nUnknown user\n" {
@@ -156,8 +156,7 @@ func TestCLISmoke(t *testing.T) {
 import { greeting, Users, MemoryUsers } from './dist/main.mjs';
 console.log(await Effect.runPromise(Effect.provideService(greeting('42'), Users, MemoryUsers)));
 `
-		command := exec.Command("bun", "--eval", consumer)
-		command.Dir = workspace
+		command := testinputs.Command(t, workspace, "bun", "--eval", consumer)
 		var output, failure bytes.Buffer
 		command.Stdout, command.Stderr = &output, &failure
 		if err := command.Run(); err != nil || output.String() != "Hello, Ada\n" {

@@ -667,11 +667,11 @@ func TestCodecGeneratedGoEncodeMatchesHandWrittenControl(t *testing.T) {
 	if benchtime == "" {
 		benchtime = "50ms"
 	}
-	retainedOutput, err := runGoCommand(build(probed), "test", "-v", "-run", "^TestEquivalence$", "-bench", "^BenchmarkRetained$", "-count", count, "-benchtime", "1x", ".")
+	retainedOutput, err := runGoCommand(t, build(probed), "test", "-v", "-run", "^TestEquivalence$", "-bench", "^BenchmarkRetained$", "-count", count, "-benchtime", "1x", ".")
 	if err != nil {
 		t.Fatalf("probed build: %v\n%s", err, retainedOutput)
 	}
-	output, err := runGoCommand(build(code), "test", "-run", "^$", "-bench", "^BenchmarkEncode$", "-benchmem", "-count", count, "-benchtime", benchtime, ".")
+	output, err := runGoCommand(t, build(code), "test", "-run", "^$", "-bench", "^BenchmarkEncode$", "-benchmem", "-count", count, "-benchtime", benchtime, ".")
 	if err != nil {
 		t.Fatalf("clean build: %v\n%s", err, output)
 	}

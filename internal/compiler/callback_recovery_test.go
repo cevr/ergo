@@ -149,7 +149,7 @@ void exact;void reciprocal;void erased;void failure;void service;void empty;void
 			t.Fatal(err)
 		}
 	}
-	if output, err := runGoCommand(dir, "run", "."); err != nil || string(output) != "name:42\n" {
+	if output, err := runGoCommand(t, dir, "run", "."); err != nil || string(output) != "name:42\n" {
 		t.Fatalf("native returned callbacks: %v %s", err, output)
 	}
 	if output := runJS(t, source, `console.log(await Effect.runPromise(__ef_function_main()));`); output != "name:42\n" {

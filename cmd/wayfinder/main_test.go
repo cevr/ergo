@@ -16,6 +16,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"effra.local/prototype/internal/testinputs"
 )
 
 const testRepo = "acme/widgets"
@@ -27,7 +29,7 @@ func TestMain(m *testing.M) {
 	if os.Getenv("WAYFINDER_TEST_CLI") == "1" {
 		os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
 	}
-	os.Exit(m.Run())
+	os.Exit(testinputs.Run(m, filepath.Join("..", "..")))
 }
 
 // fakeGH serves read-only GraphQL from the JSON state named by FAKE_GH_STATE and logs each call.
@@ -294,8 +296,7 @@ func (h *harness) serve(nodes []map[string]any, comments map[string]any) {
 
 func (h *harness) runWith(path string, args ...string) result {
 	h.t.Helper()
-	command := exec.Command(h.testBin, args...)
-	command.Dir = h.tmp
+	command := testinputs.Command(h.t, h.tmp, h.testBin, args...)
 	command.Env = append(os.Environ(), "WAYFINDER_TEST_CLI=1", "PATH="+path, "FAKE_GH_STATE="+h.state, "FAKE_GH_LOG="+h.log)
 	var stdout, stderr bytes.Buffer
 	command.Stdout, command.Stderr = &stdout, &stderr

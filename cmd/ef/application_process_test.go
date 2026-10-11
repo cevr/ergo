@@ -10,7 +10,6 @@ import (
 	"maps"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -20,6 +19,7 @@ import (
 	"time"
 
 	"effra.local/prototype/internal/compiler"
+	"effra.local/prototype/internal/testinputs"
 )
 
 const httpApplicationSource = `effect fn route(request: HttpRequest) -> HttpReply uses { Http } {
@@ -123,8 +123,7 @@ func generationImports(t *testing.T, generation string) []string {
 // generated module as resolved by the Go toolchain itself.
 func generationDependencies(t *testing.T, generation string) []string {
 	t.Helper()
-	command := exec.Command("go", "list", "-deps", "-mod=readonly", ".")
-	command.Dir = generation
+	command := testinputs.Command(t, generation, "go", "list", "-deps", "-mod=readonly", ".")
 	command.Env = replaceEnv(replaceEnv(os.Environ(), "GOWORK", "off"), "GOFLAGS", "")
 	output, err := command.CombinedOutput()
 	if err != nil {
@@ -146,7 +145,7 @@ func generationBytes(t *testing.T, generation string) map[string][]byte {
 // through its managed SIGINT shutdown.
 func serveOnce(t *testing.T, binary, path string) string {
 	t.Helper()
-	command := exec.Command(binary)
+	command := testinputs.Command(t, "", binary)
 	stdout, err := command.StdoutPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -252,7 +251,7 @@ func TestGoBuildSelectsRuntimeAndReconcilesShrinkingRebuild(t *testing.T) {
 	if dependencies := generationDependencies(t, minimalGeneration); slices.Contains(dependencies, "net/http") {
 		t.Fatalf("minimal generation still depends on net/http: %v", dependencies)
 	}
-	run := exec.Command(filepath.Join(root, "dist", "app-minimal"))
+	run := testinputs.Command(t, "", filepath.Join(root, "dist", "app-minimal"))
 	if output, err := run.CombinedOutput(); err != nil || string(output) != "minimal\n" {
 		t.Fatalf("minimal rebuild did not run: %v %q", err, output)
 	}

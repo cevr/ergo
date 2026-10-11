@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"effra.local/prototype/internal/testinputs"
 	rt "effra.local/prototype/runtime/effra"
 )
 
@@ -258,8 +259,7 @@ func TestCodecTransformVectorsAcrossGoJSAndEffect(t *testing.T) {
 		}
 	}
 
-	command := exec.Command(bun, document.Comparator.Script)
-	command.Dir = root
+	command := testinputs.Command(t, root, bun, document.Comparator.Script)
 	command.Stderr = os.Stderr
 	live, err := command.Output()
 	if err != nil {

@@ -3,11 +3,12 @@ package compiler
 import (
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+
+	"effra.local/prototype/internal/testinputs"
 )
 
 const bundledSwitchWitness = `import Convert "effra/conversions"
@@ -308,10 +309,10 @@ func TestBundledWitnessNativeExecution(t *testing.T) {
 			}
 		}
 		binary := filepath.Join(dir, "native")
-		if output, err := runGoCommand(dir, "build", "-o", binary, "."); err != nil {
+		if output, err := runGoCommand(t, dir, "build", "-o", binary, "."); err != nil {
 			t.Fatalf("native witness compilation: %v\n%s", err, output)
 		}
-		if output, err := exec.Command(binary).CombinedOutput(); err != nil || string(output) != fixture.output {
+		if output, err := testinputs.Command(t, "", binary).CombinedOutput(); err != nil || string(output) != fixture.output {
 			t.Fatalf("native actual witness fields: %v %s", err, output)
 		}
 	}

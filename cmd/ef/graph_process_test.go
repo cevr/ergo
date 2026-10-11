@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"effra.local/prototype/internal/compiler"
+	"effra.local/prototype/internal/testinputs"
 )
 
 type legacyGraphUsage struct {
@@ -142,10 +143,9 @@ func graphProcessShims(t *testing.T) (string, string) {
 
 // graphProcessCommand runs ef with the shimmed PATH and the workspace as its
 // working directory, so the workspace listing observes every relative write.
-func graphProcessCommand(binary, path, dir string, args ...string) *exec.Cmd {
-	command := exec.Command(binary, args...)
+func graphProcessCommand(t testing.TB, binary, path, dir string, args ...string) *exec.Cmd {
+	command := testinputs.Command(t, dir, binary, args...)
 	command.Env = append(os.Environ(), "PATH="+path)
-	command.Dir = dir
 	return command
 }
 
@@ -185,7 +185,7 @@ func runGraphMCP(t *testing.T, binary, path, root string, calls []map[string]any
 			t.Fatal(err)
 		}
 	}
-	command := graphProcessCommand(binary, path, root, "mcp", root)
+	command := graphProcessCommand(t, binary, path, root, "mcp", root)
 	command.Stdin = &input
 	output, err := command.Output()
 	if err != nil {
@@ -249,7 +249,7 @@ func TestGraphViewsAgreeAcrossCLIAndMCPWithoutExecution(t *testing.T) {
 	}
 	responses := runGraphMCP(t, binary, path, root, calls)
 	for index, test := range cases {
-		command := graphProcessCommand(binary, path, root, append([]string{"graph", filepath.Join(root, test.file)}, test.flags...)...)
+		command := graphProcessCommand(t, binary, path, root, append([]string{"graph", filepath.Join(root, test.file)}, test.flags...)...)
 		var stdout, stderr bytes.Buffer
 		command.Stdout, command.Stderr = &stdout, &stderr
 		if err := command.Run(); err != nil {
@@ -562,7 +562,7 @@ effect fn main() -> string raises { JsonDecodeFailure, JsonEncodeFailure } {
 
 func runTestCLIWithPath(t *testing.T, binary, path, dir string, args ...string) ([]byte, []byte, int) {
 	t.Helper()
-	command := graphProcessCommand(binary, path, dir, args...)
+	command := graphProcessCommand(t, binary, path, dir, args...)
 	var stdout, stderr bytes.Buffer
 	command.Stdout, command.Stderr = &stdout, &stderr
 	err := command.Run()

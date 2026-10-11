@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"effra.local/prototype/internal/testinputs"
 	rt "effra.local/prototype/runtime/effra"
 )
 
@@ -280,7 +281,7 @@ effect fn main() -> string raises { JsonDecodeFailure, JsonEncodeFailure } {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if output, err := runGoCommand(writeGoApplication(t, goResult, application), "run", "."); err != nil || string(output) != want {
+	if output, err := runGoCommand(t, writeGoApplication(t, goResult, application), "run", "."); err != nil || string(output) != want {
 		t.Fatalf("Go codec/arithmetic result: %v\nwant %q\n got %q", err, want, output)
 	}
 	if output := runJS(t, source, `console.log(await Effect.runPromise(__ef_function_main()));`); output != want {
@@ -367,7 +368,7 @@ effect fn main() -> string raises { JsonDecodeFailure } {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if output, err := runGoCommand(writeGoApplication(t, r, application), "run", "."); err != nil || string(output) != "abc\n" {
+	if output, err := runGoCommand(t, writeGoApplication(t, r, application), "run", "."); err != nil || string(output) != "abc\n" {
 		t.Fatalf("Go result: %v\n%s", err, output)
 	}
 }
@@ -394,7 +395,7 @@ func runJSConsumer(t *testing.T, source, consumer string) string {
 			t.Fatal(err)
 		}
 	}
-	output, err := exec.Command(bun, filepath.Join(dir, "consumer.mjs")).CombinedOutput()
+	output, err := testinputs.Command(t, "", bun, filepath.Join(dir, "consumer.mjs")).CombinedOutput()
 	if err != nil {
 		t.Fatalf("runtime: %v\n%s", err, output)
 	}
@@ -424,7 +425,7 @@ effect fn main() -> string raises { JsonDecodeFailure, JsonEncodeFailure } {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if output, err := runGoCommand(writeGoApplication(t, r, application), "run", "."); err != nil || string(output) != "\"ok\"\n" {
+			if output, err := runGoCommand(t, writeGoApplication(t, r, application), "run", "."); err != nil || string(output) != "\"ok\"\n" {
 				t.Fatalf("Go result: %v\n%s", err, output)
 			}
 			output := runJSConsumer(t, source, `import { Effect } from "effect";

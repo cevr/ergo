@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"effra.local/prototype/examples/lintpack"
+	"effra.local/prototype/internal/testinputs"
 	"effra.local/prototype/lint"
 )
 
@@ -83,7 +84,7 @@ func TestLintRefusesFIFOInputsPromptly(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
-			command := exec.CommandContext(ctx, binary, c.args...)
+			command := testinputs.CommandContext(ctx, t, "", binary, c.args...)
 			var stdout, stderr bytes.Buffer
 			command.Stdout, command.Stderr = &stdout, &stderr
 			err := command.Run()

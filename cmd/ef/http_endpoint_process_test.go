@@ -4,12 +4,13 @@ import (
 	"bytes"
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
+
+	"effra.local/prototype/internal/testinputs"
 )
 
 // endpointTerminalTest is appended to the endpoint example. Its order makes
@@ -100,7 +101,7 @@ func TestEndpointFactsMatchAcrossCLIAndMCP(t *testing.T) {
 		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
 		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"project.check","arguments":{"file":"endpoints.ef"}}}`,
 	}, "\n") + "\n"
-	command := exec.Command(binary, "mcp", root)
+	command := testinputs.Command(t, "", binary, "mcp", root)
 	command.Stdin = strings.NewReader(input)
 	output, err := command.Output()
 	if err != nil {

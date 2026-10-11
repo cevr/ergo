@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"effra.local/prototype/internal/testinputs"
 )
 
 const closedDataSource = `record User { id: string, name: string }
@@ -228,7 +230,7 @@ effect fn main() -> string {
 	if err := os.WriteFile(filepath.Join(dir, "main.go"), []byte(goSource), 0644); err != nil {
 		t.Fatal(err)
 	}
-	if output, err := runGoCommand(dir, "build", "."); err != nil {
+	if output, err := runGoCommand(t, dir, "build", "."); err != nil {
 		t.Fatalf("generated Go enum names collided: %v\n%s", err, output)
 	}
 }
@@ -263,14 +265,14 @@ func TestClosedDataPayload(t *testing.T) { er.Run(func(fc *er.FiberContext) er.E
 	if err := os.WriteFile(filepath.Join(dir, "main_test.go"), []byte(goAssertions), 0644); err != nil {
 		t.Fatal(err)
 	}
-	if output, err := runGoCommand(dir, "test", "-race", "."); err != nil {
+	if output, err := runGoCommand(t, dir, "test", "-race", "."); err != nil {
 		t.Fatalf("generated Go payload: %v\n%s", err, output)
 	}
 	binary := filepath.Join(dir, "closed-data")
-	if output, err := runGoCommand(dir, "build", "-o", binary, "."); err != nil {
+	if output, err := runGoCommand(t, dir, "build", "-o", binary, "."); err != nil {
 		t.Fatalf("generated Go: %v\n%s\n%s", err, output, goSource)
 	}
-	goOutput, err := exec.Command(binary).CombinedOutput()
+	goOutput, err := testinputs.Command(t, "", binary).CombinedOutput()
 	if err != nil || string(goOutput) != "running 42\n" {
 		t.Fatalf("wrong Go result: %v\n%s", err, goOutput)
 	}
@@ -353,10 +355,10 @@ func TestClosedDataGoFieldNamesAreInjective(t *testing.T) {
 		t.Fatal(err)
 	}
 	binary := filepath.Join(dir, "field-case")
-	if output, err := runGoCommand(dir, "build", "-o", binary, "."); err != nil {
+	if output, err := runGoCommand(t, dir, "build", "-o", binary, "."); err != nil {
 		t.Fatalf("generated Go fields collided: %v\n%s\n%s", err, output, goSource)
 	}
-	output, err := exec.Command(binary).CombinedOutput()
+	output, err := testinputs.Command(t, "", binary).CombinedOutput()
 	if err != nil || string(output) != "one\n" {
 		t.Fatalf("wrong Go field result: %v\n%s", err, output)
 	}
@@ -475,14 +477,14 @@ effect fn main() -> string {
 	if err := os.WriteFile(filepath.Join(dir, "main.go"), []byte(goSource), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if output, err := runGoCommand(dir, "build", "."); err != nil {
+	if output, err := runGoCommand(t, dir, "build", "."); err != nil {
 		t.Fatalf("empty enum Go build: %v\n%s\n%s", err, output, goSource)
 	}
 	binary := filepath.Join(dir, "empty-enum")
-	if output, err := runGoCommand(dir, "build", "-o", binary, "."); err != nil {
+	if output, err := runGoCommand(t, dir, "build", "-o", binary, "."); err != nil {
 		t.Fatalf("empty enum native build: %v\n%s", err, output)
 	}
-	if output, err := exec.Command(binary).CombinedOutput(); err != nil || string(output) != "ok\n" {
+	if output, err := testinputs.Command(t, "", binary).CombinedOutput(); err != nil || string(output) != "ok\n" {
 		t.Fatalf("empty enum native run: %v\n%s", err, output)
 	}
 }
@@ -507,7 +509,7 @@ func checkStrictTypeScript(t *testing.T, declaration, consumer string) {
 	args := []string{"--noEmit", "--strict", "--module", "NodeNext", "--moduleResolution", "NodeNext", "--target", "ES2022", "--lib", "ES2022,DOM,ESNext.Disposable", consumerPath}
 	var command *exec.Cmd
 	if tsc, err := exec.LookPath("tsc"); err == nil {
-		command = exec.Command(tsc, args...)
+		command = testinputs.Command(t, dir, tsc, args...)
 	} else {
 		candidates := []string{
 			filepath.Join(root, "node_modules", "typescript", "lib", "tsc.js"),
@@ -519,7 +521,7 @@ func checkStrictTypeScript(t *testing.T, declaration, consumer string) {
 				if nodeErr != nil {
 					t.Skip("TypeScript compiler is available only as a Node script, but Node is unavailable")
 				}
-				command = exec.Command(node, append([]string{candidate}, args...)...)
+				command = testinputs.Command(t, dir, node, append([]string{candidate}, args...)...)
 				break
 			}
 		}
@@ -527,7 +529,6 @@ func checkStrictTypeScript(t *testing.T, declaration, consumer string) {
 	if command == nil {
 		t.Skip("TypeScript compiler unavailable")
 	}
-	command.Dir = dir
 	if output, err := command.CombinedOutput(); err != nil {
 		t.Fatalf("strict TypeScript consumer rejected generated declarations: %v\n%s\n%s", err, output, declaration)
 	}

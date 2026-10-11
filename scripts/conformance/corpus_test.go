@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"effra.local/prototype/internal/testinputs"
 )
 
 var fixtureGitConfig = []string{
@@ -26,7 +28,7 @@ func hermeticGitEnv(extra ...string) []string {
 
 func fixtureGit(t *testing.T, repository string, args ...string) string {
 	t.Helper()
-	command := exec.Command("git", append(append(slices.Clone(fixtureGitConfig), "-C", repository), args...)...)
+	command := testinputs.Command(t, "", "git", append(append(slices.Clone(fixtureGitConfig), "-C", repository), args...)...)
 	command.Env = hermeticGitEnv()
 	output, err := command.Output()
 	if err != nil {
@@ -139,8 +141,7 @@ func (f *corpusFixture) runPrintedRepair(t *testing.T, message, mirror string) {
 	t.Helper()
 	repairs := message[strings.LastIndex(message, "; run ")+len("; run "):]
 	for _, repair := range strings.Split(repairs, ", then ") {
-		command := exec.Command("sh", "-c", repair)
-		command.Dir = f.root
+		command := testinputs.Command(t, f.root, "sh", "-c", repair)
 		command.Env = hermeticGitEnv("EFFRA_UPSTREAM_MIRROR=" + mirror)
 		if output, err := command.CombinedOutput(); err != nil {
 			t.Fatalf("repair %q: %v\n%s", repair, err, output)

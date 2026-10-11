@@ -236,7 +236,7 @@ func TestTrace(t *testing.T){
 			t.Fatal(err)
 		}
 	}
-	output, err := runGoCommand(dir, "test", "-v", "-run", "TestTrace", ".")
+	output, err := runGoCommand(t, dir, "test", "-v", "-run", "TestTrace", ".")
 	if err != nil {
 		t.Fatalf("generated trace: %v %s", err, output)
 	}
@@ -307,7 +307,7 @@ effect fn main() -> void raises { JsonDecodeFailure, Unknown } {
 			t.Fatal(err)
 		}
 	}
-	if output, err := runGoCommand(dir, "build", "-o", os.DevNull, "."); err != nil {
+	if output, err := runGoCommand(t, dir, "build", "-o", os.DevNull, "."); err != nil {
 		t.Fatalf("decode-only build: %v %s", err, output)
 	}
 }

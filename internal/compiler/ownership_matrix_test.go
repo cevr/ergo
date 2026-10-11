@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"maps"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -14,6 +13,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"effra.local/prototype/internal/testinputs"
 )
 
 // The ownership matrix (lane E2 R5) decides every generated program and
@@ -548,7 +549,7 @@ func ownershipNativeTruth(t *testing.T, r *Result) string {
 	binary := buildGeneratedGo(t, r, GoGenerationBuild)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	output, err := exec.CommandContext(ctx, binary).CombinedOutput()
+	output, err := testinputs.CommandContext(ctx, t, "", binary).CombinedOutput()
 	var lines []string
 	for _, line := range strings.Split(string(output), "\n") {
 		if line = strings.TrimSpace(line); line != "" {

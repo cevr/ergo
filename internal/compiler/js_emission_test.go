@@ -15,6 +15,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"effra.local/prototype/internal/testinputs"
 )
 
 var (
@@ -105,7 +107,7 @@ func runNode(t *testing.T, dir, file string) (string, error) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	command := exec.Command(node, "--preserve-symlinks", "--preserve-symlinks-main", main)
+	command := testinputs.Command(t, "", node, "--preserve-symlinks", "--preserve-symlinks-main", main)
 	output, err := command.CombinedOutput()
 	return string(output), err
 }
@@ -145,7 +147,7 @@ func (b *lineBuffer) String() string {
 // remaining output and the exit status, so two modules compare by behavior.
 func runNodeServing(t *testing.T, dir, file string) (string, error) {
 	t.Helper()
-	transcript, runErr, problem := serveNodeWithin(dir, file, nodeServingLimit)
+	transcript, runErr, problem := serveNodeWithin(t, dir, file, nodeServingLimit)
 	if problem != "" {
 		t.Fatalf("%s: %s", file, problem)
 	}
@@ -155,7 +157,7 @@ func runNodeServing(t *testing.T, dir, file string) (string, error) {
 // serveNodeWithin is runNodeServing under one deadline. Every failure after
 // the process starts kills it and waits for it exactly once, and is returned
 // as a problem rather than ending the test, so the watchdog itself is testable.
-func serveNodeWithin(dir, file string, limit time.Duration) (transcript string, runErr error, problem string) {
+func serveNodeWithin(t testing.TB, dir, file string, limit time.Duration) (transcript string, runErr error, problem string) {
 	node, err := exec.LookPath("node")
 	if err != nil {
 		return "", nil, "Node is required for JavaScript emission tests"
@@ -164,7 +166,7 @@ func serveNodeWithin(dir, file string, limit time.Duration) (transcript string, 
 	if err != nil {
 		return "", nil, err.Error()
 	}
-	command := exec.Command(node, "--preserve-symlinks", "--preserve-symlinks-main", main)
+	command := testinputs.Command(t, "", node, "--preserve-symlinks", "--preserve-symlinks-main", main)
 	stdout := &lineBuffer{ready: make(chan struct{})}
 	var stderr bytes.Buffer
 	command.Stdout, command.Stderr = stdout, &stderr
@@ -241,13 +243,13 @@ func TestServeNodeWithinBoundsStartup(t *testing.T) {
 		"exits.mjs": "console.log('not a listening line');\n",
 	})
 	started := time.Now()
-	if _, _, problem := serveNodeWithin(dir, "quiet.mjs", 500*time.Millisecond); !strings.Contains(problem, "did not report listening") {
+	if _, _, problem := serveNodeWithin(t, dir, "quiet.mjs", 500*time.Millisecond); !strings.Contains(problem, "did not report listening") {
 		t.Fatalf("quiet module: %q", problem)
 	}
 	if time.Since(started) > 10*time.Second {
 		t.Fatal("the watchdog did not bound startup")
 	}
-	if _, _, problem := serveNodeWithin(dir, "exits.mjs", 10*time.Second); !strings.Contains(problem, "exited without reporting listening") && !strings.Contains(problem, "unexpected first line") {
+	if _, _, problem := serveNodeWithin(t, dir, "exits.mjs", 10*time.Second); !strings.Contains(problem, "exited without reporting listening") && !strings.Contains(problem, "unexpected first line") {
 		t.Fatalf("exiting module: %q", problem)
 	}
 }

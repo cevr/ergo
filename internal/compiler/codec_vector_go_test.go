@@ -6,13 +6,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
 	"testing"
 
+	"effra.local/prototype/internal/testinputs"
 	rt "effra.local/prototype/runtime/effra"
 )
 
@@ -133,8 +133,7 @@ func compile(plan er.CodecPlan) *er.Codec {
 			t.Fatal(err)
 		}
 	}
-	command := exec.Command("go", "run", ".")
-	command.Dir = dir
+	command := testinputs.Command(t, dir, "go", "run", ".")
 	command.Env = generatedGoEnvironment()
 	var stdout, stderr bytes.Buffer
 	command.Stdout, command.Stderr = &stdout, &stderr

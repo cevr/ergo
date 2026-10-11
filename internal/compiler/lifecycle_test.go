@@ -77,7 +77,7 @@ func TestLifecycle(t *testing.T){
 			t.Fatal(err)
 		}
 	}
-	output, err := runGoCommand(dir, "test", "-race", ".")
+	output, err := runGoCommand(t, dir, "test", "-race", ".")
 	if err != nil {
 		t.Fatalf("Go lifecycle: %v %s", err, output)
 	}

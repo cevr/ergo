@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"effra.local/prototype/internal/testinputs"
 )
 
 // The 19-bit pure self-tail counter reaches its terminal state after more
@@ -118,7 +120,7 @@ func runJSHostModule(t *testing.T, host, js, assertions string) (string, error) 
 	if host == "node" {
 		args = []string{"--preserve-symlinks", "--preserve-symlinks-main", main}
 	}
-	output, err := exec.Command(path, args...).CombinedOutput()
+	output, err := testinputs.Command(t, "", path, args...).CombinedOutput()
 	return string(output), err
 }
 

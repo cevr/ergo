@@ -13,6 +13,7 @@ import (
 
 	"effra.local/prototype/examples/lintpack"
 	"effra.local/prototype/internal/compiler"
+	"effra.local/prototype/internal/testinputs"
 	"effra.local/prototype/lint"
 )
 
@@ -22,7 +23,7 @@ import (
 func TestLintPackSelectionCLIProcess(t *testing.T) {
 	binary := buildTestCLI(t)
 	dir := t.TempDir()
-	if output, err := exec.Command("go", "build", "-o", filepath.Join(dir, "packs", executableName("policy-lint")), "../../examples/lintpack/cmd/policy-lint").CombinedOutput(); err != nil {
+	if output, err := testinputs.Command(t, "", "go", "build", "-o", filepath.Join(dir, "packs", executableName("policy-lint")), "../../examples/lintpack/cmd/policy-lint").CombinedOutput(); err != nil {
 		t.Fatal(string(output))
 	}
 	manifest, err := lintpack.Pack.Manifest(lint.Executable{Path: "policy-lint"})
@@ -116,7 +117,7 @@ func TestLintPackSelectionCLIProcess(t *testing.T) {
 func TestLintFixtureCommandProcess(t *testing.T) {
 	binary := buildTestCLI(t)
 	dir := t.TempDir()
-	if output, err := exec.Command("go", "build", "-o", filepath.Join(dir, executableName("policy-lint")), "../../examples/lintpack/cmd/policy-lint").CombinedOutput(); err != nil {
+	if output, err := testinputs.Command(t, "", "go", "build", "-o", filepath.Join(dir, executableName("policy-lint")), "../../examples/lintpack/cmd/policy-lint").CombinedOutput(); err != nil {
 		t.Fatal(string(output))
 	}
 	manifest, _ := lintpack.Pack.Manifest(lint.Executable{Path: "policy-lint"})
@@ -245,7 +246,7 @@ func canonicalNames(names []string) []string {
 func TestLintPackEnvironmentCLIProcess(t *testing.T) {
 	binary := buildTestCLI(t)
 	dir := t.TempDir()
-	if output, err := exec.Command("go", "build", "-o", filepath.Join(dir, executableName("fixturepack")), "../../lint/testdata/fixturepack").CombinedOutput(); err != nil {
+	if output, err := testinputs.Command(t, "", "go", "build", "-o", filepath.Join(dir, executableName("fixturepack")), "../../lint/testdata/fixturepack").CombinedOutput(); err != nil {
 		t.Fatal(string(output))
 	}
 	manifest := lint.Manifest{
@@ -266,7 +267,7 @@ func TestLintPackEnvironmentCLIProcess(t *testing.T) {
 		t.Helper()
 		path := filepath.Join(dir, "lint.json")
 		os.WriteFile(path, []byte(config), 0o644)
-		command := exec.Command(binary, "lint", source, "--lint-config", path)
+		command := testinputs.Command(t, "", binary, "lint", source, "--lint-config", path)
 		command.Env = append(os.Environ(), env...)
 		var stdout, stderr strings.Builder
 		command.Stdout, command.Stderr = &stdout, &stderr

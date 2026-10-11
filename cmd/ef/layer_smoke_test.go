@@ -302,7 +302,7 @@ func TestLayerSmokeProvisionCLIMCPAndFormatter(t *testing.T) {
 			}
 			path := paths["app.ef"]
 			withTarget := func(args ...string) []string { return append(args, "--target", target) }
-			runs := typeSmokeRunAll(binary, workspace, layerSmokeTimeout, [][]string{
+			runs := typeSmokeRunAll(t, binary, workspace, layerSmokeTimeout, [][]string{
 				withTarget("check", path),                               // 0
 				withTarget("inspect", path, "Fixture"),                  // 1
 				withTarget("explain", path, "Fixture"),                  // 2

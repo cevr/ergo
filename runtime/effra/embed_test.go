@@ -10,7 +10,6 @@ import (
 	"go/token"
 	"go/types"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"sort"
@@ -18,6 +17,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"effra.local/prototype/internal/testinputs"
 )
 
 func TestRuntimeCatalogCoversEmbeddedAndFilesystemSources(t *testing.T) {
@@ -296,8 +297,7 @@ func compileSelectedRuntime(t *testing.T, sources map[string][]byte) ([]byte, er
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	command := exec.CommandContext(ctx, "go", "test", "-run", "^$", "./runtime")
-	command.Dir = directory
+	command := testinputs.CommandContext(ctx, t, directory, "go", "test", "-run", "^$", "./runtime")
 	output, err := command.CombinedOutput()
 	if ctx.Err() != nil {
 		return output, fmt.Errorf("selected runtime compile timed out: %w", ctx.Err())

@@ -4,10 +4,11 @@ import (
 	"bytes"
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"effra.local/prototype/internal/testinputs"
 )
 
 // Each replacement is checked source spelling what an EF003 help names, so
@@ -187,7 +188,7 @@ func TestAbsentSyntaxDiagnosticsAcrossCLIMCPAndLSP(t *testing.T) {
 	}
 
 	// MCP reports the same finding, help and editor projection.
-	command := exec.Command(binary, "mcp", root)
+	command := testinputs.Command(t, "", binary, "mcp", root)
 	command.Stdin = &mcpInput
 	output, err := command.Output()
 	if err != nil {

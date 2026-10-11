@@ -31,8 +31,9 @@ func TestMain(m *testing.M) {
 	// The CLI builds in the process's own environment, before any test
 	// overrides Go variables with t.Setenv.
 	testCLI.environment = os.Environ()
-	// Process tests run Node and Bun over the installed JavaScript packages.
-	code := testinputs.Run(m, filepath.Join("..", ".."))
+	// Process tests run Node and Bun over the installed JavaScript packages,
+	// and the CLI loads the host packages under examples for `import go`.
+	code := testinputs.Run(m, filepath.Join("..", ".."), "./examples/...")
 	if testCLI.dir != "" {
 		_ = os.RemoveAll(testCLI.dir)
 	}
@@ -47,7 +48,7 @@ func buildTestCLI(t *testing.T) string {
 			return
 		}
 		testCLI.path = filepath.Join(testCLI.dir, "ef")
-		command := exec.Command("go", "build", "-o", testCLI.path, ".")
+		command := testinputs.Command(t, "", "go", "build", "-o", testCLI.path, ".")
 		command.Env = testCLI.environment
 		testCLI.output, testCLI.err = command.CombinedOutput()
 	})
@@ -59,7 +60,7 @@ func buildTestCLI(t *testing.T) string {
 
 func runTestCLI(t *testing.T, binary string, args ...string) ([]byte, []byte, int) {
 	t.Helper()
-	command := exec.Command(binary, args...)
+	command := testinputs.Command(t, "", binary, args...)
 	var stdout, stderr bytes.Buffer
 	command.Stdout = &stdout
 	command.Stderr = &stderr
@@ -76,7 +77,7 @@ func runTestCLI(t *testing.T, binary string, args ...string) ([]byte, []byte, in
 
 func runTestCLIInput(t *testing.T, binary, input string, args ...string) ([]byte, []byte, int) {
 	t.Helper()
-	command := exec.Command(binary, args...)
+	command := testinputs.Command(t, "", binary, args...)
 	command.Stdin = strings.NewReader(input)
 	var stdout, stderr bytes.Buffer
 	command.Stdout = &stdout
@@ -94,8 +95,7 @@ func runTestCLIInput(t *testing.T, binary, input string, args ...string) ([]byte
 
 func runTestCLIDir(t *testing.T, binary, directory string, input string, args ...string) ([]byte, []byte, int) {
 	t.Helper()
-	command := exec.Command(binary, args...)
-	command.Dir = directory
+	command := testinputs.Command(t, directory, binary, args...)
 	command.Stdin = strings.NewReader(input)
 	var stdout, stderr bytes.Buffer
 	command.Stdout = &stdout

@@ -4,12 +4,13 @@ import (
 	"bytes"
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strconv"
 	"strings"
 	"testing"
+
+	"effra.local/prototype/internal/testinputs"
 )
 
 // CLI and MCP processes publish the same canonical host facts: native type
@@ -92,7 +93,7 @@ func TestHostTypeInspectionCLIAndMCPParity(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	command := exec.Command(binary, "mcp", root)
+	command := testinputs.Command(t, "", binary, "mcp", root)
 	command.Stdin = &input
 	output, err := command.Output()
 	if err != nil {
@@ -150,7 +151,7 @@ func TestBindingContractKeyDiagnosticsCLIAndMCPParity(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	command := exec.Command(binary, "mcp", root)
+	command := testinputs.Command(t, "", binary, "mcp", root)
 	command.Stdin = &input
 	output, err := command.Output()
 	if err != nil {

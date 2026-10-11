@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"effra.local/prototype/internal/testinputs"
 	rt "effra.local/prototype/runtime/effra"
 )
 
@@ -218,8 +219,7 @@ func TestCodecPolicyVectorsAcrossGoJSAndEffect(t *testing.T) {
 		}
 	}
 
-	command := exec.Command(bun, document.Comparator.Script)
-	command.Dir = root
+	command := testinputs.Command(t, root, bun, document.Comparator.Script)
 	command.Stderr = os.Stderr
 	live, err := command.Output()
 	if err != nil {
@@ -431,7 +431,7 @@ func runCodecJS(t *testing.T, bun, root, script string, args ...string) []byte {
 	if err := os.WriteFile(path, []byte(module), 0644); err != nil {
 		t.Fatal(err)
 	}
-	command := exec.Command(bun, append([]string{path}, args...)...)
+	command := testinputs.Command(t, "", bun, append([]string{path}, args...)...)
 	command.Stderr = os.Stderr
 	output, err := command.Output()
 	if err != nil {

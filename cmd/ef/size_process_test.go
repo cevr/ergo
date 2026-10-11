@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -12,6 +11,7 @@ import (
 
 	"effra.local/prototype/internal/compiler"
 	"effra.local/prototype/internal/receipt"
+	"effra.local/prototype/internal/testinputs"
 	rt "effra.local/prototype/runtime/effra"
 )
 
@@ -183,10 +183,10 @@ func TestSizeFixturesRetainOnlyReachableRuntime(t *testing.T) {
 		if fixture.output == "" {
 			continue
 		}
-		if output, err := exec.Command(executable).Output(); err != nil || string(output) != fixture.output {
+		if output, err := testinputs.Command(t, "", executable).Output(); err != nil || string(output) != fixture.output {
 			t.Errorf("%s: native output %q (%v), want %q", fixture.name, output, err, fixture.output)
 		}
-		if output, err := exec.Command("node", script).Output(); err != nil || string(output) != fixture.output {
+		if output, err := testinputs.Command(t, "", "node", script).Output(); err != nil || string(output) != fixture.output {
 			t.Errorf("%s: js output %q (%v), want %q", fixture.name, output, err, fixture.output)
 		}
 	}

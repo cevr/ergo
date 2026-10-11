@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"effra.local/prototype/internal/testinputs"
 )
 
 func TestExplicitTestProvidersUseTheHarnessAcrossTargets(t *testing.T) {
@@ -36,7 +38,7 @@ effect fn test_advance_admits_unstarted_fork() -> void raises {AssertionFailed} 
 	if !r.Checked {
 		t.Fatal(r.Diagnostics)
 	}
-	goOutput, err := runWithWatchdog(buildGeneratedGo(t, r, GoGenerationTest))
+	goOutput, err := runWithWatchdog(t, buildGeneratedGo(t, r, GoGenerationTest))
 	if err != nil || !strings.Contains(string(goOutput), `"passed":true`) {
 		t.Fatalf("generated Go explicit test providers: %v\n%s", err, goOutput)
 	}
@@ -49,7 +51,7 @@ effect fn test_advance_admits_unstarted_fork() -> void raises {AssertionFailed} 
 	if err != nil {
 		t.Fatal("Bun is required for generated scheduler tests")
 	}
-	jsOutput, err := runWithWatchdog(bun, writeGeneratedJS(t, "explicit-scheduler-", jsSource))
+	jsOutput, err := runWithWatchdog(t, bun, writeGeneratedJS(t, "explicit-scheduler-", jsSource))
 	if err != nil || !strings.Contains(string(jsOutput), `"passed":true`) {
 		t.Fatalf("generated JS explicit test providers: %v\n%s", err, jsOutput)
 	}
@@ -64,7 +66,7 @@ func TestExplicitTestProvidersRejectLiveExecutionWithoutHarness(t *testing.T) {
 	if !r.Checked {
 		t.Fatal(r.Diagnostics)
 	}
-	goOutput, err := runWithWatchdog(buildGeneratedGo(t, r, GoGenerationBuild))
+	goOutput, err := runWithWatchdog(t, buildGeneratedGo(t, r, GoGenerationBuild))
 	if err == nil || !strings.Contains(string(goOutput), "test clock requires the ef test harness") {
 		t.Fatalf("Go TestClock escaped its harness: %v\n%s", err, goOutput)
 	}
@@ -128,7 +130,7 @@ effect fn test_scheduler_drains_long_continuation() -> void raises {AssertionFai
 	if !r.Checked {
 		t.Fatal(r.Diagnostics)
 	}
-	goOutput, err := runWithWatchdog(buildGeneratedGo(t, r, GoGenerationTest))
+	goOutput, err := runWithWatchdog(t, buildGeneratedGo(t, r, GoGenerationTest))
 	if err != nil || !strings.Contains(string(goOutput), `"passed":true`) {
 		t.Fatalf("generated Go scheduler test: %v\n%s", err, goOutput)
 	}
@@ -144,7 +146,7 @@ effect fn test_scheduler_drains_long_continuation() -> void raises {AssertionFai
 	if err != nil {
 		t.Fatal("Bun is required for generated scheduler tests")
 	}
-	jsOutput, err := runWithWatchdog(bun, writeGeneratedJS(t, "causal-scheduler-", jsSource))
+	jsOutput, err := runWithWatchdog(t, bun, writeGeneratedJS(t, "causal-scheduler-", jsSource))
 	if err != nil || !strings.Contains(string(jsOutput), `"passed":true`) {
 		t.Fatalf("generated JS scheduler test: %v\n%s", err, jsOutput)
 	}
@@ -174,7 +176,7 @@ effect fn main() -> string {
 			if !r.Checked {
 				t.Fatal(r.Diagnostics)
 			}
-			goOutput, err := runWithWatchdog(buildGeneratedGo(t, r, GoGenerationBuild))
+			goOutput, err := runWithWatchdog(t, buildGeneratedGo(t, r, GoGenerationBuild))
 			if err != nil || string(goOutput) != "timed out\n" {
 				t.Fatalf("generated Go custom scheduler: %v\n%s", err, goOutput)
 			}
@@ -205,7 +207,7 @@ effect fn main() -> string {
 	if !r.Checked {
 		t.Fatal(r.Diagnostics)
 	}
-	goOutput, err := runWithWatchdog(buildGeneratedGo(t, r, GoGenerationBuild))
+	goOutput, err := runWithWatchdog(t, buildGeneratedGo(t, r, GoGenerationBuild))
 	if err == nil || !strings.Contains(string(goOutput), "invalid millisecond duration") || strings.Contains(string(goOutput), "timed out") {
 		t.Fatalf("generated Go scheduler defect was rewritten: %v\n%s", err, goOutput)
 	}
@@ -250,7 +252,7 @@ func buildGeneratedGo(t *testing.T, r *Result, mode GoGenerationMode) string {
 func buildGoModule(t *testing.T, dir string) string {
 	t.Helper()
 	binary := filepath.Join(dir, "program")
-	if output, err := runGoCommand(dir, "build", "-o", binary, "."); err != nil {
+	if output, err := runGoCommand(t, dir, "build", "-o", binary, "."); err != nil {
 		t.Fatalf("generated Go did not build: %v\n%s", err, output)
 	}
 	return binary
@@ -268,10 +270,10 @@ func writeGeneratedJS(t *testing.T, prefix, source string) string {
 	return path
 }
 
-func runWithWatchdog(command string, args ...string) ([]byte, error) {
+func runWithWatchdog(t testing.TB, command string, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), generatedRunWatchdog)
 	defer cancel()
-	output, err := exec.CommandContext(ctx, command, args...).CombinedOutput()
+	output, err := testinputs.CommandContext(ctx, t, "", command, args...).CombinedOutput()
 	if ctx.Err() != nil {
 		return output, ctx.Err()
 	}

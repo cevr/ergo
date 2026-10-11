@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"maps"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -13,6 +12,7 @@ import (
 
 	"effra.local/prototype/internal/compiler"
 	"effra.local/prototype/internal/receipt"
+	"effra.local/prototype/internal/testinputs"
 	rt "effra.local/prototype/runtime/effra"
 )
 
@@ -164,8 +164,7 @@ effect fn test_generation() -> void raises {AssertionFailed} uses {Assert} {
 	ordinaryGeneration := generatedGenerationDirectory(t, ordinaryApplication)
 	ordinaryFiles := generationFileStates(t, ordinaryGeneration)
 	ordinaryCommitCount := generationCommitCount(t, filepath.Join(ordinaryApplication, "commits"))
-	withoutWorkspaceOverride := exec.Command("go", "build", "-trimpath", "-mod=readonly", "-o", filepath.Join(root, "dist", "without-workspace-override"), ".")
-	withoutWorkspaceOverride.Dir = ordinaryGeneration
+	withoutWorkspaceOverride := testinputs.Command(t, ordinaryGeneration, "go", "build", "-trimpath", "-mod=readonly", "-o", filepath.Join(root, "dist", "without-workspace-override"), ".")
 	withoutWorkspaceOverride.Env = os.Environ()
 	if err := withoutWorkspaceOverride.Run(); err == nil {
 		t.Fatal("conflicting inherited go.work did not exercise the GOWORK=off child boundary")
@@ -322,8 +321,7 @@ func TestNativeGoBuildRejectsModuleMutationDespiteInheritedFlags(t *testing.T) {
 
 	// The same graph is buildable with the inherited flags alone, which adds
 	// the missing requirement. This makes the explicit readonly flag causal.
-	unprotected := exec.Command("go", "build", "-trimpath", "-o", output, ".")
-	unprotected.Dir = root
+	unprotected := testinputs.Command(t, root, "go", "build", "-trimpath", "-o", output, ".")
 	unprotected.Env = replaceEnv(os.Environ(), "GOWORK", "off")
 	if data, err := unprotected.CombinedOutput(); err != nil {
 		t.Fatalf("unprotected control did not build the local dependency: err=%v output=%s", err, data)

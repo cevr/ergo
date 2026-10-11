@@ -5,13 +5,13 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"runtime"
 	"testing"
 
 	"effra.local/prototype/internal/compiler"
+	"effra.local/prototype/internal/testinputs"
 	"effra.local/prototype/lint"
 )
 
@@ -27,7 +27,7 @@ func TestPolicyPackProcessMatchesInProcessEvaluation(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		name += ".exe"
 	}
-	if output, err := exec.Command("go", "build", "-o", filepath.Join(dir, name), "./cmd/policy-lint").CombinedOutput(); err != nil {
+	if output, err := testinputs.Command(t, "", "go", "build", "-o", filepath.Join(dir, name), "./cmd/policy-lint").CombinedOutput(); err != nil {
 		t.Fatal(string(output))
 	}
 	program, err := os.ReadFile(filepath.Join(dir, name))

@@ -17,6 +17,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"effra.local/prototype/internal/testinputs"
 )
 
 // codecTransformCancellation interrupts a decode while its first
@@ -174,7 +176,7 @@ func TestCodecTransformationFactsMatchAcrossCLIAndMCP(t *testing.T) {
 		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
 		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"project.check","arguments":{"file":"transforms.ef"}}}`,
 	}, "\n") + "\n"
-	command := exec.Command(binary, "mcp", root)
+	command := testinputs.Command(t, "", binary, "mcp", root)
 	command.Stdin = strings.NewReader(input)
 	output, err := command.Output()
 	if err != nil {
@@ -378,8 +380,7 @@ type codecFinalizerProcess struct {
 
 func startCodecFinalizer(t *testing.T, dir, address, direction string, argv ...string) *codecFinalizerProcess {
 	t.Helper()
-	process := &codecFinalizerProcess{command: exec.Command(argv[0], argv[1:]...), lines: make(chan string, 16), done: make(chan struct{})}
-	process.command.Dir = dir
+	process := &codecFinalizerProcess{command: testinputs.Command(t, dir, argv[0], argv[1:]...), lines: make(chan string, 16), done: make(chan struct{})}
 	process.command.Env = append(os.Environ(), "EFFRA_PROBE_ADDRESS="+address, "EFFRA_PROBE_DIRECTION="+direction)
 	process.command.Stderr = &process.stderr
 	process.command.WaitDelay = smokeWaitDelay

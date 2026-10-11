@@ -4,11 +4,12 @@ import (
 	"bytes"
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+
+	"effra.local/prototype/internal/testinputs"
 )
 
 // Derived codec witnesses, their direction rows and their plans are read
@@ -43,7 +44,7 @@ derive jobJson = Json.codec<Job>(maxBodyBytes: 1048576, maxDepth: 512)
 		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"project.check","arguments":{"file":"refused.ef"}}}`,
 		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"code.inspect","arguments":{"file":"codec.ef","symbol":"eventJson.decode"}}}`,
 	}, "\n") + "\n"
-	command := exec.Command(binary, "mcp", root)
+	command := testinputs.Command(t, "", binary, "mcp", root)
 	command.Stdin = strings.NewReader(input)
 	output, err := command.Output()
 	if err != nil {

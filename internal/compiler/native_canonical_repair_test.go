@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"effra.local/prototype/internal/testinputs"
 )
 
 func TestFiberHandleIsNotAnOrdinaryResultArgument(t *testing.T) {
@@ -104,7 +106,7 @@ effect fn main() -> string raises {A, B} {
 					t.Fatal(err)
 				}
 			}
-			goOutput, err := runWithWatchdog(buildGoModule(t, goDir))
+			goOutput, err := runWithWatchdog(t, buildGoModule(t, goDir))
 			if err != nil || string(goOutput) != "hello\n" {
 				t.Fatalf("generated Go fiber branch: %v\n%s", err, goOutput)
 			}
@@ -126,7 +128,7 @@ effect fn main() -> string raises {A, B} {
 			if err := os.WriteFile(jsPath, []byte(jsSource), 0600); err != nil {
 				t.Fatal(err)
 			}
-			jsOutput, err := exec.Command(bun, jsPath).CombinedOutput()
+			jsOutput, err := testinputs.Command(t, "", bun, jsPath).CombinedOutput()
 			if err != nil || string(jsOutput) != "hello\n" {
 				t.Fatalf("generated JS fiber branch: %v\n%s", err, jsOutput)
 			}
@@ -290,7 +292,7 @@ effect fn main() -> string raises {A} {
 			t.Fatal(err)
 		}
 	}
-	output, err := runWithWatchdog(buildGoModule(t, goDir))
+	output, err := runWithWatchdog(t, buildGoModule(t, goDir))
 	if err != nil || string(output) != "ok\n" {
 		t.Fatalf("generated Go if condition: %v\n%s", err, output)
 	}
@@ -329,7 +331,7 @@ effect fn main() -> string {
 			t.Fatal(err)
 		}
 	}
-	output, err := runWithWatchdog(buildGoModule(t, goDir))
+	output, err := runWithWatchdog(t, buildGoModule(t, goDir))
 	if err != nil || string(output) != "caught\n" {
 		t.Fatalf("generated Go typed if recovery: %v\n%s", err, output)
 	}

@@ -43,7 +43,7 @@ effect fn main() -> string {
 			t.Fatal(err)
 		}
 	}
-	if output, err := runGoCommand(dir, "run", "."); err != nil || string(output) != "new\n" {
+	if output, err := runGoCommand(t, dir, "run", "."); err != nil || string(output) != "new\n" {
 		t.Fatalf("native callback execution: %v %s", err, output)
 	}
 	if output := runJS(t, source, `console.log(await Effect.runPromise(__ef_function_main()));`); output != "new\n" {
@@ -291,7 +291,7 @@ func TestRowForwardingRecoveryAndProvisionAcrossTargets(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if output, err := runGoCommand(dir, "run", "."); err != nil || string(output) != "name:42:logged\n" {
+	if output, err := runGoCommand(t, dir, "run", "."); err != nil || string(output) != "name:42:logged\n" {
 		t.Fatalf("native row forwarding: %v %s", err, output)
 	}
 	if output := runJS(t, source, `console.log(await Effect.runPromise(__ef_function_main()));`); output != "name:42:logged\n" {
@@ -325,7 +325,7 @@ func TestCallableContractsInRecordsAndProvidersAcrossTargets(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if output, err := runGoCommand(dir, "run", "."); err != nil || string(output) != "record:provider\n" {
+	if output, err := runGoCommand(t, dir, "run", "."); err != nil || string(output) != "record:provider\n" {
 		t.Fatalf("native callback placement: %v %s", err, output)
 	}
 	if output := runJS(t, source, `console.log(await Effect.runPromise(__ef_function_main()));`); output != "record:provider\n" {

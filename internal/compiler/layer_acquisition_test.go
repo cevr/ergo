@@ -70,7 +70,7 @@ func TestLayerEntryWaiterCancellationIsBuildOwnedAcrossTargets(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if output, err := runGoCommand(directory, "test", "-race", "-run", "^TestLayerWaiterSeam$", "./runtime"); err != nil {
+	if output, err := runGoCommand(t, directory, "test", "-race", "-run", "^TestLayerWaiterSeam$", "./runtime"); err != nil {
 		t.Fatalf("native waiter seam: %v\n%s", err, output)
 	}
 	output := runJS(t, layerApplicationSource, `

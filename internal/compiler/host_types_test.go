@@ -55,7 +55,7 @@ func execGoModule(t *testing.T, application *GoApplication, r *Result, files map
 			t.Fatal(err)
 		}
 	}
-	return runGoCommand(dir, "run", ".")
+	return runGoCommand(t, dir, "run", ".")
 }
 
 // The authored example is an ordinary program over a local Go package: nominal

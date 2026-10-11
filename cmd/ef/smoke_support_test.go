@@ -18,6 +18,8 @@ import (
 	"time"
 	"unicode/utf16"
 	"unicode/utf8"
+
+	"effra.local/prototype/internal/testinputs"
 )
 
 // The process smokes formerly lived in Python scripts and drove bin/ef
@@ -396,8 +398,7 @@ func runSmokeCommand(t *testing.T, timeout time.Duration, command *exec.Cmd) ([]
 // per-operation deadline.
 func runSmokeCLI(t *testing.T, timeout time.Duration, binary, directory, input string, args ...string) ([]byte, []byte, int) {
 	t.Helper()
-	command := exec.Command(binary, args...)
-	command.Dir = directory
+	command := testinputs.Command(t, directory, binary, args...)
 	command.Stdin = strings.NewReader(input)
 	return runSmokeCommand(t, timeout, command)
 }

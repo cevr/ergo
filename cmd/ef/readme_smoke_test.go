@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"effra.local/prototype/internal/testinputs"
 )
 
 // Ported from scripts/readme_smoke.py: README.md stays truthful. Every code
@@ -63,8 +65,7 @@ func readmeSmokeWorkspace(t *testing.T) (string, string) {
 // environment the test process started with.
 func readmeSmokeTool(t *testing.T, workspace string, argv ...string) string {
 	t.Helper()
-	command := exec.Command(argv[0], argv[1:]...)
-	command.Dir = workspace
+	command := testinputs.Command(t, workspace, argv[0], argv[1:]...)
 	command.Env = testCLI.environment
 	var stdout, stderr bytes.Buffer
 	command.Stdout, command.Stderr = &stdout, &stderr

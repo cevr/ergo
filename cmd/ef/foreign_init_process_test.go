@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"maps"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -13,6 +12,7 @@ import (
 	"testing"
 
 	"effra.local/prototype/internal/compiler"
+	"effra.local/prototype/internal/testinputs"
 )
 
 const initProbeRegistry = "effra.fixture/initprobe/registry"
@@ -105,7 +105,7 @@ func TestCLIInitializesDeclaredForeignImportsWithoutReachableCallers(t *testing.
 		if code != 0 {
 			t.Fatalf("build failed: code=%d stdout=%q stderr=%q", code, stdout, stderr)
 		}
-		run := exec.Command(filepath.Join(directory, output))
+		run := testinputs.Command(t, "", filepath.Join(directory, output))
 		output_, err := run.Output()
 		if err != nil {
 			t.Fatalf("built application failed: %v %q", err, output_)

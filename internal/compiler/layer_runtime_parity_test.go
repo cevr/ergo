@@ -89,7 +89,7 @@ func runLayerParity(t *testing.T, want map[string]string, goProbe, jsProbe strin
 			t.Fatal(err)
 		}
 	}
-	if output, err := runGoCommand(directory, "test", "-race", "-count=1", "-run", "^TestLayerParityProbe$", "./runtime"); err != nil {
+	if output, err := runGoCommand(t, directory, "test", "-race", "-count=1", "-run", "^TestLayerParityProbe$", "./runtime"); err != nil {
 		t.Errorf("Go layer runtime: %v\n%s", err, output)
 	}
 	output := runJS(t, layerApplicationSource, layerParityJSHelpers+"const WANT="+string(encoded)+";\n"+jsProbe)

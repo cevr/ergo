@@ -17,6 +17,8 @@ import (
 	"time"
 	"unicode/utf16"
 	"unicode/utf8"
+
+	"effra.local/prototype/internal/testinputs"
 )
 
 // Ported from scripts/lsp_smoke.py: actual Content-Length framed `ef lsp`
@@ -118,9 +120,8 @@ func lspSmokeDecode(t *testing.T, data []byte) []map[string]any {
 
 // lspSmokeRun runs one CLI process under the smoke's deadline for it,
 // without touching t, so goroutines may use it.
-func lspSmokeRun(timeout time.Duration, binary, dir, input string, args ...string) ([]byte, []byte, int, error) {
-	command := exec.Command(binary, args...)
-	command.Dir = dir
+func lspSmokeRun(t testing.TB, timeout time.Duration, binary, dir, input string, args ...string) ([]byte, []byte, int, error) {
+	command := testinputs.Command(t, dir, binary, args...)
 	command.Stdin = strings.NewReader(input)
 	return runSmokeDeadline(command, timeout)
 }
@@ -155,9 +156,8 @@ func (c lspSmokeCLI) exchange(t *testing.T, s lspSmokeSession) []map[string]any 
 	// fails; WaitDelay bounds the wait for pipes a grandchild might hold.
 	ctx, cancel := context.WithTimeout(context.Background(), lspSmokeSessionDeadline)
 	defer cancel()
-	command := exec.CommandContext(ctx, c.binary, "lsp", "--target", target)
+	command := testinputs.CommandContext(ctx, t, c.cwd, c.binary, "lsp", "--target", target)
 	command.WaitDelay = smokeWaitDelay
-	command.Dir = c.cwd
 	if s.environment != nil {
 		command.Env = append(os.Environ(), s.environment...)
 	}
@@ -373,7 +373,7 @@ func lspSmokeAbsent(t *testing.T, path string) {
 
 func (c lspSmokeCLI) diagnostics(t *testing.T, path string) map[string]any {
 	t.Helper()
-	stdout, stderr, code, err := lspSmokeRun(lspSmokeCLIDeadline, c.binary, c.cwd, "", "diagnostics", path, "--json")
+	stdout, stderr, code, err := lspSmokeRun(t, lspSmokeCLIDeadline, c.binary, c.cwd, "", "diagnostics", path, "--json")
 	if err != nil || (code != 0 && code != 1) {
 		t.Fatalf("diagnostics exit %d: %v %q", code, err, stderr)
 	}
@@ -393,7 +393,7 @@ func (c lspSmokeCLI) mcp(t *testing.T, timeout time.Duration, directory string, 
 		input.Write(smokeDumps(t, request))
 		input.WriteByte('\n')
 	}
-	stdout, stderr, code, err := lspSmokeRun(timeout, c.binary, c.cwd, input.String(), "mcp", directory)
+	stdout, stderr, code, err := lspSmokeRun(t, timeout, c.binary, c.cwd, input.String(), "mcp", directory)
 	if err != nil || code != 0 {
 		t.Fatalf("mcp exit %d: %v %q", code, err, stderr)
 	}
@@ -672,7 +672,7 @@ func (c lspSmokeCLI) lspSmokeTypes(t *testing.T, path, target string, offsets []
 			defer group.Done()
 			slots <- struct{}{}
 			defer func() { <-slots }()
-			stdout, stderr, code, err := lspSmokeRun(lspSmokeCLIDeadline, c.binary, c.cwd, "", "type", path, "--target", target, "--offset", strconv.Itoa(offset))
+			stdout, stderr, code, err := lspSmokeRun(t, lspSmokeCLIDeadline, c.binary, c.cwd, "", "type", path, "--target", target, "--offset", strconv.Itoa(offset))
 			switch {
 			case err != nil:
 				failures[index] = err.Error()
@@ -875,7 +875,7 @@ func lspSmokeFormattingCase(t *testing.T, cli lspSmokeCLI) {
 	for index, c := range lspSmokeFormatting {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			stdout, stderr, code, err := lspSmokeRun(lspSmokeCLIDeadline, cli.binary, cli.cwd, c.source, "fmt", "--stdin")
+			stdout, stderr, code, err := lspSmokeRun(t, lspSmokeCLIDeadline, cli.binary, cli.cwd, c.source, "fmt", "--stdin")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1061,7 +1061,7 @@ func lspSmokeBoundsAndProtocol(t *testing.T, cli lspSmokeCLI) {
 		})
 	}
 	run("bad-target", func(t *testing.T) {
-		stdout, stderr, code, err := lspSmokeRun(lspSmokeBadTargetTimeout, cli.binary, cli.cwd, "", "lsp", "--target", "bad")
+		stdout, stderr, code, err := lspSmokeRun(t, lspSmokeBadTargetTimeout, cli.binary, cli.cwd, "", "lsp", "--target", "bad")
 		if err != nil || code != 2 || len(stdout) != 0 || len(stderr) == 0 {
 			t.Fatalf("lsp --target bad: exit %d %v stdout=%q stderr=%q", code, err, stdout, stderr)
 		}

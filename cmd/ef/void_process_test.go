@@ -7,13 +7,13 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
 
 	"effra.local/prototype/internal/compiler"
+	"effra.local/prototype/internal/testinputs"
 )
 
 const publicVoidSource = `import Data "effra/data"
@@ -154,7 +154,7 @@ func TestVoidContractsAcrossCLIAndMCPProcesses(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	command := exec.Command(binary, "mcp", root)
+	command := testinputs.Command(t, "", binary, "mcp", root)
 	command.Stdin = &input
 	mcpOutput, err := command.Output()
 	if err != nil {

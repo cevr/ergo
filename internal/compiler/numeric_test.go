@@ -179,7 +179,7 @@ func TestSigned64ProfileGoConstantFailureIsNotPortableSuccess(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "main.go"), []byte("package main\nvar _ int64 = 9223372036854775807 + 1\nfunc main() {}\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if output, err := runGoCommand(dir, "build", "."); err == nil || !strings.Contains(string(output), "overflows") {
+	if output, err := runGoCommand(t, dir, "build", "."); err == nil || !strings.Contains(string(output), "overflows") {
 		t.Fatalf("Go constant-only overflow control unexpectedly compiled: %v\n%s", err, output)
 	}
 	result := CompileFor(`effect fn main() -> i64 { 9223372036854775807 + 1 }`, "go")

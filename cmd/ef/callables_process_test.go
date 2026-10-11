@@ -5,12 +5,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strconv"
 	"strings"
 	"testing"
+
+	"effra.local/prototype/internal/testinputs"
 )
 
 func TestFiniteCallableCLIAndMCPParityAfterWholePublicationRefusal(t *testing.T) {
@@ -81,7 +82,7 @@ effect fn main()->void{void}
 			t.Fatal(err)
 		}
 	}
-	command := exec.Command(binary, "mcp", root)
+	command := testinputs.Command(t, "", binary, "mcp", root)
 	command.Stdin = &input
 	output, err := command.Output()
 	if err != nil {
@@ -175,7 +176,7 @@ func TestCallableFactoriesKeepCLIAndMCPAliveWithCompleteNestedContracts(t *testi
 			t.Fatal(err)
 		}
 	}
-	command := exec.Command(binary, "mcp", root)
+	command := testinputs.Command(t, "", binary, "mcp", root)
 	command.Stdin = &input
 	output, err := command.Output()
 	if err != nil {

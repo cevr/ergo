@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"effra.local/prototype/internal/testinputs"
 )
 
 // httpListenDNSStub replaces Node's promise lookup, the host DNS boundary the
@@ -171,7 +173,7 @@ effect fn main() -> void raises { IoError } {
 	setup := "globalThis.__selectAddresses = " + quote(selectAddresses) + ";\nglobalThis.__serveAddresses = " + quote(serve) + ";\n"
 	dir := writeJSModule(t, map[string]string{"dns-stub.mjs": httpListenDNSStub, "probe.mjs": withProbeImports(library) + "\n" + setup + httpListenProbe})
 	stub, probe := filepath.Join(dir, "dns-stub.mjs"), filepath.Join(dir, "probe.mjs")
-	output, err := exec.Command(node, "--preserve-symlinks", "--preserve-symlinks-main", "--import", "file://"+stub, probe).CombinedOutput()
+	output, err := testinputs.Command(t, "", node, "--preserve-symlinks", "--preserve-symlinks-main", "--import", "file://"+stub, probe).CombinedOutput()
 	if err != nil {
 		t.Fatalf("probe: %v\n%s", err, output)
 	}

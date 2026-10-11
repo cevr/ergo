@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"effra.local/prototype/internal/testinputs"
 )
 
 // ownerLifecycleSource roots every owner helper the probes below call: a
@@ -324,7 +326,7 @@ console.log(JSON.stringify(results));
 			t.Fatalf("%s is required for cleanup provenance controls: %v", name, err)
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		output, err := exec.CommandContext(ctx, runtime, path).CombinedOutput()
+		output, err := testinputs.CommandContext(ctx, t, "", runtime, path).CombinedOutput()
 		cancel()
 		if err != nil {
 			t.Fatalf("%s cleanup provenance probe: %v\n%s", name, err, output)

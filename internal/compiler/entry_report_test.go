@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"effra.local/prototype/internal/testinputs"
 )
 
 // A composite cause cannot be produced deterministically from source: scope
@@ -123,7 +125,7 @@ func efProbeComposite() er.Exit[struct{}] {
 			t.Fatal(err)
 		}
 	}
-	return entryReportOutcome(t, exec.Command(buildGoModule(t, dir)))
+	return entryReportOutcome(t, testinputs.Command(t, "", buildGoModule(t, dir)))
 }
 
 // runJSEntryReportComposite runs the generated entry module with main's
@@ -155,7 +157,7 @@ func runJSEntryReportComposite(t *testing.T, mutants []entryMutant) (string, int
 		js = mutant.apply(t, js)
 	}
 	js = "import { Cause as __probe_Cause } from 'effect';\n" + js
-	return entryReportOutcome(t, exec.Command(bun, writeGeneratedJS(t, "entry-report-", js)))
+	return entryReportOutcome(t, testinputs.Command(t, "", bun, writeGeneratedJS(t, "entry-report-", js)))
 }
 
 func entryReportOutcome(t *testing.T, command *exec.Cmd) (string, int) {

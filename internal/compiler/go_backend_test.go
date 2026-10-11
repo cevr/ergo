@@ -2,11 +2,12 @@ package compiler
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+
+	"effra.local/prototype/internal/testinputs"
 )
 
 const goProbe = `error Missing error Broken
@@ -97,7 +98,7 @@ func TestGeneratedSemantics(t *testing.T) {
 	if err = os.WriteFile(probe, []byte(assertions), 0644); err != nil {
 		t.Fatal(err)
 	}
-	output, err := runGoCommand(dir, "test", "-race", ".")
+	output, err := runGoCommand(t, dir, "test", "-race", ".")
 	if err != nil {
 		t.Fatalf("generated Go conformance: %v\n%s\n%s", err, output, source)
 	}
@@ -105,11 +106,11 @@ func TestGeneratedSemantics(t *testing.T) {
 		t.Fatal("constructed recipe executed")
 	}
 	binary := filepath.Join(dir, "native")
-	output, err = runGoCommand(dir, "build", "-o", binary, ".")
+	output, err = runGoCommand(t, dir, "build", "-o", binary, ".")
 	if err != nil {
 		t.Fatalf("native build: %v\n%s", err, output)
 	}
-	output, err = exec.Command(binary).CombinedOutput()
+	output, err = testinputs.Command(t, "", binary).CombinedOutput()
 	if err != nil || string(output) != "Hi Ada\n" {
 		t.Fatalf("native executable: %v\n%s", err, output)
 	}
@@ -135,9 +136,8 @@ func TestGoBackendRefusesInvalidEntry(t *testing.T) {
 }
 
 // runGoCommand runs the go command for a generated module in dir.
-func runGoCommand(dir string, args ...string) ([]byte, error) {
-	command := exec.Command("go", args...)
-	command.Dir = dir
+func runGoCommand(t testing.TB, dir string, args ...string) ([]byte, error) {
+	command := testinputs.Command(t, dir, "go", args...)
 	command.Env = generatedGoEnvironment()
 	return command.CombinedOutput()
 }

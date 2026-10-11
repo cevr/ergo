@@ -3,13 +3,14 @@ package main
 import (
 	"bytes"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
+
+	"effra.local/prototype/internal/testinputs"
 )
 
 // Ported from scripts/diagnostics_smoke.py (identity group): replacing the
@@ -29,8 +30,7 @@ func TestDiagnosticsSmokeSymlinkReplacedDuringGoImport(t *testing.T) {
 			if surface == "mcp" {
 				arguments = []string{"mcp", directory}
 			}
-			command := exec.Command(binary, arguments...)
-			command.Dir = directory
+			command := testinputs.Command(t, directory, binary, arguments...)
 			command.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 			var stdout, stderr bytes.Buffer
 			command.Stdout, command.Stderr = &stdout, &stderr

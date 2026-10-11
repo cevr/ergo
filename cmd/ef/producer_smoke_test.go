@@ -15,6 +15,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"effra.local/prototype/internal/testinputs"
 )
 
 // Ported from scripts/producer_smoke.py: producer image identity follows the
@@ -297,8 +299,7 @@ const (
 // success and returns stdout.
 func producerSmokeRun(t *testing.T, dir, program string, args ...string) string {
 	t.Helper()
-	command := exec.Command(program, args...)
-	command.Dir = dir
+	command := testinputs.Command(t, dir, program, args...)
 	stdout, stderr, code := runSmokeCommand(t, producerSmokeRunTimeout, command)
 	if code != 0 {
 		t.Fatalf("%s %v: exit %d\nstdout=%s\nstderr=%s", program, args, code, stdout, stderr)
@@ -343,8 +344,7 @@ func producerSmokeOverlays(t *testing.T, root, directory, source string, replace
 		group.Add(1)
 		go func() {
 			defer group.Done()
-			command := exec.Command("go", "build", "-overlay", overlay, "-o", binary, "./cmd/ef")
-			command.Dir = root
+			command := testinputs.Command(t, root, "go", "build", "-overlay", overlay, "-o", binary, "./cmd/ef")
 			stdout, stderr, code, err := runSmokeDeadline(command, producerSmokeRunTimeout)
 			if err != nil || code != 0 {
 				lock.Lock()
@@ -414,8 +414,7 @@ func producerSmokeStart(t *testing.T, binary, workspace string) *producerSmokeSe
 	t.Helper()
 	server := &producerSmokeServer{t: t, done: make(chan struct{})}
 	server.stdout.ready = make(chan struct{}, 1)
-	server.command = exec.Command(binary, "mcp", workspace)
-	server.command.Dir = workspace
+	server.command = testinputs.Command(t, workspace, binary, "mcp", workspace)
 	server.command.Stdout = &server.stdout
 	server.command.Stderr = &server.stderr
 	server.command.WaitDelay = smokeWaitDelay

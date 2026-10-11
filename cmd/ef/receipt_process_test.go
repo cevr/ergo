@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"effra.local/prototype/internal/receipt"
+	"effra.local/prototype/internal/testinputs"
 )
 
 func TestBuildReceiptIsBuildOnlyAndRefusedBuildsWriteNone(t *testing.T) {
@@ -133,7 +134,7 @@ func TestBuildReceiptRefusesInputsArtifactsAndAliases(t *testing.T) {
 	}
 	// The build root is a repository: its revision must not reach the
 	// generated module's executable.
-	if output, err := exec.Command("git", "init", "-q", root).CombinedOutput(); err != nil {
+	if output, err := testinputs.Command(t, "", "git", "init", "-q", root).CombinedOutput(); err != nil {
 		t.Fatalf("git init: %v %s", err, output)
 	}
 	if stdout, stderr, code := runTestCLIDir(t, binary, root, "", "build", source, "-o", "result", "--receipt", "receipt.json"); code != 0 {
@@ -216,7 +217,7 @@ func TestBuildReceiptProtectsTheSourceTheLoaderAdmitted(t *testing.T) {
 	if written.Source.Path != spelled || written.Source.Revision != revisionForSource(compiled) {
 		t.Fatalf("receipt records source %+v, want %s at revision %s", written.Source, spelled, revisionForSource(compiled))
 	}
-	if output, err := exec.Command(filepath.Join(root, "app")).Output(); err != nil || !strings.Contains(string(output), "top level") {
+	if output, err := testinputs.Command(t, "", filepath.Join(root, "app")).Output(); err != nil || !strings.Contains(string(output), "top level") {
 		t.Fatalf("built executable did not run the compiled source: %v %q", err, output)
 	}
 }
@@ -306,8 +307,7 @@ func TestJSReceiptListsDeclaredImportsOnly(t *testing.T) {
 // runReceiptCLI runs the CLI in directory with extra environment entries.
 func runReceiptCLI(t *testing.T, binary, directory string, environment []string, args ...string) ([]byte, []byte, int) {
 	t.Helper()
-	command := exec.Command(binary, args...)
-	command.Dir = directory
+	command := testinputs.Command(t, directory, binary, args...)
 	command.Env = append(os.Environ(), environment...)
 	var stdout, stderr bytes.Buffer
 	command.Stdout, command.Stderr = &stdout, &stderr

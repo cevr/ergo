@@ -13,6 +13,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"effra.local/prototype/internal/testinputs"
 )
 
 // A signal interrupts main on both targets, and `ef run` forwards it to the
@@ -47,8 +49,7 @@ effect fn main() -> void {
 // no descendant keeps the capture pipes open. WaitDelay bounds pipe draining.
 func runInterruptedEntry(t *testing.T, binary, root, file, target string, signal syscall.Signal) (string, string, int) {
 	t.Helper()
-	command := exec.Command(binary, "run", file, "--target", target)
-	command.Dir = root
+	command := testinputs.Command(t, root, binary, "run", file, "--target", target)
 	command.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	command.WaitDelay = 5 * time.Second
 	var stderr bytes.Buffer

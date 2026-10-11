@@ -7,13 +7,14 @@ import (
 	"encoding/hex"
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"runtime"
 	"strings"
 	"sync"
 	"testing"
+
+	"effra.local/prototype/internal/testinputs"
 )
 
 var fixture struct {
@@ -24,7 +25,7 @@ var fixture struct {
 }
 
 func TestMain(m *testing.M) {
-	code := m.Run()
+	code := testinputs.Run(m, filepath.Join("..", ".."))
 	if fixture.dir != "" {
 		os.RemoveAll(fixture.dir)
 	}
@@ -50,7 +51,7 @@ func fixturePack(t *testing.T) string {
 			return
 		}
 		fixture.path = filepath.Join(fixture.dir, executableName("fixturepack"))
-		if output, err := exec.Command("go", "build", "-o", fixture.path, "./testdata/fixturepack").CombinedOutput(); err != nil {
+		if output, err := testinputs.Command(t, "", "go", "build", "-o", fixture.path, "./testdata/fixturepack").CombinedOutput(); err != nil {
 			fixture.err = errors.New(string(output))
 		}
 	})

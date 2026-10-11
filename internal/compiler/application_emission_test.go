@@ -181,7 +181,7 @@ func TestGoApplicationEmitsExactlyPlannedDeclarations(t *testing.T) {
 	if got, want := runtimeDirectoryFiles(t, directory), []string{"effect.go", "fiber.go", "interop.go", "layers.go", "managed.go", "report.go", "scheduler.go", "scope.go"}; !slices.Equal(got, want) {
 		t.Fatalf("written runtime = %v, want %v", got, want)
 	}
-	if output, err := runGoCommand(directory, "run", "."); err != nil || string(output) != "recovered\n" {
+	if output, err := runGoCommand(t, directory, "run", "."); err != nil || string(output) != "recovered\n" {
 		t.Fatalf("selected application did not run: %v\n%s", err, output)
 	}
 }
@@ -242,7 +242,7 @@ effect fn test_assertion() -> void raises { AssertionFailed } uses { Assert } {
 		t.Fatalf("test runtime modules = %v, want %v", modules, want)
 	}
 	directory := writeGoApplication(t, r, test)
-	if output, err := runGoCommand(directory, "run", "."); err != nil || !strings.Contains(string(output), `"passed":true`) {
+	if output, err := runGoCommand(t, directory, "run", "."); err != nil || !strings.Contains(string(output), `"passed":true`) {
 		t.Fatalf("test application did not pass: %v\n%s", err, output)
 	}
 }
@@ -291,7 +291,7 @@ func TestAuthoredExamplesBuildAgainstSelectedRuntime(t *testing.T) {
 				if got, want := runtimeDirectoryFiles(t, directory), slices.Sorted(maps.Keys(selected)); !slices.Equal(got, want) {
 					t.Fatalf("written runtime = %v, want %v", got, want)
 				}
-				if output, err := runGoCommand(directory, "build", "-mod=readonly", "-o", filepath.Join(directory, "application"), "."); err != nil {
+				if output, err := runGoCommand(t, directory, "build", "-mod=readonly", "-o", filepath.Join(directory, "application"), "."); err != nil {
 					t.Fatalf("selected application did not build: %v\n%s", err, output)
 				}
 			})

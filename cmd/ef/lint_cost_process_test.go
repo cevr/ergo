@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -12,6 +11,7 @@ import (
 
 	"effra.local/prototype/examples/lintpack"
 	"effra.local/prototype/internal/lintpacks"
+	"effra.local/prototype/internal/testinputs"
 	"effra.local/prototype/lint"
 )
 
@@ -23,7 +23,7 @@ import (
 func TestLintReceiptCLIProcess(t *testing.T) {
 	binary := buildTestCLI(t)
 	dir := t.TempDir()
-	if output, err := exec.Command("go", "build", "-o", filepath.Join(dir, executableName("policy-lint")), "../../examples/lintpack/cmd/policy-lint").CombinedOutput(); err != nil {
+	if output, err := testinputs.Command(t, "", "go", "build", "-o", filepath.Join(dir, executableName("policy-lint")), "../../examples/lintpack/cmd/policy-lint").CombinedOutput(); err != nil {
 		t.Fatal(string(output))
 	}
 	manifest, _ := lintpack.Pack.Manifest(lint.Executable{Path: "policy-lint"})
@@ -165,7 +165,7 @@ func TestBuildAndRunNeverStartRulePacksProcess(t *testing.T) {
 			}
 		}
 	}
-	if output, err := exec.Command(native).CombinedOutput(); err != nil || string(output) != "ok\n" {
+	if output, err := testinputs.Command(t, "", native).CombinedOutput(); err != nil || string(output) != "ok\n" {
 		t.Fatalf("native program: %v %s", err, output)
 	}
 

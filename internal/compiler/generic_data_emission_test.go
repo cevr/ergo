@@ -3,9 +3,10 @@ package compiler
 import (
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"testing"
+
+	"effra.local/prototype/internal/testinputs"
 )
 
 const bundledDataExecutable = `import Data "effra/data"
@@ -239,10 +240,10 @@ func runGenericDataNative(t *testing.T, source, expected string) {
 		}
 	}
 	binary := filepath.Join(dir, "native")
-	if output, err := runGoCommand(dir, "build", "-o", binary, "."); err != nil {
+	if output, err := runGoCommand(t, dir, "build", "-o", binary, "."); err != nil {
 		t.Fatalf("generic native compilation: %v\n%s\n%s", err, output, generated)
 	}
-	if output, err := exec.Command(binary).CombinedOutput(); err != nil || string(output) != expected {
+	if output, err := testinputs.Command(t, "", binary).CombinedOutput(); err != nil || string(output) != expected {
 		t.Fatalf("generic native execution: %v %s", err, output)
 	}
 }

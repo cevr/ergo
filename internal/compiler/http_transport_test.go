@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"effra.local/prototype/internal/testinputs"
 )
 
 const httpTransportRouteSource = `error Missing
@@ -476,7 +478,7 @@ func runJSOnHTTPHosts(t *testing.T, source, assertions string) map[string]string
 		if err != nil {
 			t.Fatalf("%s is required for the JS HTTP transport", host)
 		}
-		output, err := exec.Command(binary, path).CombinedOutput()
+		output, err := testinputs.Command(t, "", binary, path).CombinedOutput()
 		if err != nil {
 			t.Fatalf("%s: %v\n%s", host, err, output)
 		}

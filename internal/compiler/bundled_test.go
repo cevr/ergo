@@ -3,10 +3,11 @@ package compiler
 import (
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"effra.local/prototype/internal/testinputs"
 )
 
 const bundledGreeting = `import Fns "effra/functions"
@@ -194,11 +195,10 @@ effect fn main() -> string raises {IoError} {
 			t.Fatal(err)
 		}
 		binary := filepath.Join(dir, "native")
-		if output, err := runGoCommand(dir, "build", "-o", binary, "."); err != nil {
+		if output, err := runGoCommand(t, dir, "build", "-o", binary, "."); err != nil {
 			t.Fatalf("%v\n%s", err, output)
 		}
-		command := exec.Command(binary)
-		command.Dir = dir
+		command := testinputs.Command(t, dir, binary)
 		if output, err := command.CombinedOutput(); err != nil || string(output) != fixture.output {
 			t.Fatalf("%v\n%s", err, output)
 		}

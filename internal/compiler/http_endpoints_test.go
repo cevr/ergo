@@ -314,7 +314,7 @@ func TestCauses(t *testing.T){
 			t.Fatal(err)
 		}
 	}
-	if output, err := runGoCommand(dir, "test", "."); err != nil {
+	if output, err := runGoCommand(t, dir, "test", "."); err != nil {
 		t.Fatalf("Go endpoint causes: %v %s", err, output)
 	}
 	js := runJS(t, endpointCauseProbe, `

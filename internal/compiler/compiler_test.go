@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"effra.local/prototype/internal/testinputs"
 )
 
 func hasCode(r *Result, code string) bool {
@@ -212,7 +214,7 @@ func runJSProbe(t *testing.T, js, assertions string) string {
 	if err = os.WriteFile(path, []byte(js+"\n"+assertions), 0644); err != nil {
 		t.Fatal(err)
 	}
-	output, err := exec.Command(bun, path).CombinedOutput()
+	output, err := testinputs.Command(t, "", bun, path).CombinedOutput()
 	if err != nil {
 		t.Fatalf("runtime: %v\n%s\n%s", err, output, js)
 	}

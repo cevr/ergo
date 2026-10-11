@@ -6,6 +6,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"testing"
+
+	"effra.local/prototype/internal/testinputs"
 )
 
 // cliEnv makes the test binary act as the conformance command, so process
@@ -20,7 +22,7 @@ func TestMain(m *testing.M) {
 	// developer's global and system configuration.
 	os.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
 	os.Setenv("GIT_CONFIG_NOSYSTEM", "1")
-	os.Exit(m.Run())
+	os.Exit(testinputs.Run(m, filepath.Join("..", "..")))
 }
 
 // repoRoot is the Effra repository holding this package.
@@ -41,8 +43,7 @@ func runCLI(t *testing.T, dir string, env []string, args ...string) (int, string
 	if err != nil {
 		t.Fatal(err)
 	}
-	command := exec.Command(executable, args...)
-	command.Dir = dir
+	command := testinputs.Command(t, dir, executable, args...)
 	command.Env = append(env, cliEnv+"=1")
 	var stdout, stderr bytes.Buffer
 	command.Stdout, command.Stderr = &stdout, &stderr

@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"effra.local/prototype/internal/testinputs"
 )
 
 func TestGoImportsUseNativeDeclarationsAndDetectDependencyChanges(t *testing.T) {
@@ -49,7 +51,7 @@ effect fn main() -> string raises {GoError} {run sdk.Lookup("native").orFail().p
 	if err = os.WriteFile(filepath.Join(generated, "main.go"), []byte(code), 0600); err != nil {
 		t.Fatal(err)
 	}
-	output, err := runGoCommand(generated, "run", ".")
+	output, err := runGoCommand(t, generated, "run", ".")
 	if err != nil || string(output) != "native\n" {
 		t.Fatalf("module-aware native build: %v %s", err, output)
 	}
@@ -110,8 +112,7 @@ effect fn main() -> string raises {GoError} {
 			t.Fatal(err)
 		}
 	}
-	cmd := exec.Command("go", "run", "-race", ".")
-	cmd.Dir = dir
+	cmd := testinputs.Command(t, dir, "go", "run", "-race", ".")
 	cmd.Env = generatedGoEnvironment()
 	output, err := cmd.CombinedOutput()
 	if err != nil || string(output) != "partial:done\n" {

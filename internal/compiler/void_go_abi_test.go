@@ -6,10 +6,11 @@ import (
 	goparser "go/parser"
 	gotoken "go/token"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"effra.local/prototype/internal/testinputs"
 )
 
 const concreteVoidAndGenericSource = `
@@ -126,14 +127,14 @@ func TestConcreteVoidExecution(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "main_test.go"), []byte(probe), 0644); err != nil {
 		t.Fatal(err)
 	}
-	if output, err := runGoCommand(dir, "test", "-race", "."); err != nil {
+	if output, err := runGoCommand(t, dir, "test", "-race", "."); err != nil {
 		t.Fatalf("generated concrete void ABI did not compile and execute: %v\n%s\n%s", err, output, generated)
 	}
 	binary := filepath.Join(dir, "native")
-	if output, err := runGoCommand(dir, "build", "-o", binary, "."); err != nil {
+	if output, err := runGoCommand(t, dir, "build", "-o", binary, "."); err != nil {
 		t.Fatalf("generated concrete void ABI did not build: %v\n%s\n%s", err, output, generated)
 	}
-	if output, err := exec.Command(binary).CombinedOutput(); err != nil || len(output) != 0 {
+	if output, err := testinputs.Command(t, "", binary).CombinedOutput(); err != nil || len(output) != 0 {
 		t.Fatalf("generated concrete void executable failed: %v\n%s", err, output)
 	}
 }
@@ -400,7 +401,7 @@ func TestVoidGoCallableLayoutAdaptersCaptureOnceAndInvokeLazily(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if output, err := runGoCommand(dir, "test", "."); err != nil {
+	if output, err := runGoCommand(t, dir, "test", "."); err != nil {
 		t.Fatalf("generated callable layout adapters failed: %v\n%s\n%s", err, output, generated)
 	}
 	if output := runJSForTarget(t, "js", voidGoAdapterSource, voidJSAdapterProbe); output != "counted\n" {
@@ -501,7 +502,7 @@ func TestVoidGoNestedApplicationAdaptersPreserveIdentityAndCounts(t *testing.T) 
 			t.Fatal(err)
 		}
 	}
-	if output, err := runGoCommand(dir, "test", "."); err != nil {
+	if output, err := runGoCommand(t, dir, "test", "."); err != nil {
 		t.Fatalf("generated nested application adapters failed: %v\n%s\n%s", err, output, generated)
 	}
 	if output := runJSForTarget(t, "js", voidGoNestedApplicationSource, voidJSNestedApplicationProbe); output != "counted\n" {

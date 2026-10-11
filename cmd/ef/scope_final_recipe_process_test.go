@@ -4,11 +4,12 @@ import (
 	"bytes"
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+
+	"effra.local/prototype/internal/testinputs"
 )
 
 // A rejected scope-tail recipe carries one suggested run edit. CLI check,
@@ -94,7 +95,7 @@ effect fn main() -> void { void }
 			t.Fatal(err)
 		}
 	}
-	command := exec.Command(binary, "mcp", root)
+	command := testinputs.Command(t, "", binary, "mcp", root)
 	command.Stdin = &input
 	output, err := command.Output()
 	if err != nil {

@@ -12,6 +12,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"effra.local/prototype/internal/testinputs"
 )
 
 // httpSmokeServer is one generated HTTP server process started from a smoke
@@ -55,8 +57,7 @@ func (w *httpSmokeLineWriter) Write(p []byte) (int, error) {
 // reaped.
 func httpSmokeStart(t *testing.T, dir string, command ...string) *httpSmokeServer {
 	t.Helper()
-	server := &httpSmokeServer{command: exec.Command(command[0], command[1:]...), done: make(chan struct{})}
-	server.command.Dir = dir
+	server := &httpSmokeServer{command: testinputs.Command(t, dir, command[0], command[1:]...), done: make(chan struct{})}
 	stdout := &httpSmokeLineWriter{lines: make(chan string, 1)}
 	server.command.Stdout = stdout
 	server.command.Stderr = &server.stderr

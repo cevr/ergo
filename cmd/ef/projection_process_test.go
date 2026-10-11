@@ -5,12 +5,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strconv"
 	"strings"
 	"testing"
+
+	"effra.local/prototype/internal/testinputs"
 )
 
 // This walker reads the actual JSON envelope rather than consulting any
@@ -162,7 +163,7 @@ func TestCanonicalSuccessWireAdmission(t *testing.T) {
 				`{"jsonrpc":"2.0","method":"notifications/initialized"}` + "\n" +
 				`{"jsonrpc":"2.0","id":` + test.raw + `,"method":"tools/call","params":{"name":"project.check","arguments":{"file":"tiny.ef"}}}` + "\n" +
 				`{"jsonrpc":"2.0","id":3,"method":"ping"}` + "\n"
-			command := exec.Command(binary, "mcp", root)
+			command := testinputs.Command(t, "", binary, "mcp", root)
 			command.Stdin = strings.NewReader(input)
 			output, err := command.Output()
 			if err != nil {
@@ -235,7 +236,7 @@ func TestSelectedTestCatalogIndependentOfWholePublication(t *testing.T) {
 				`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"project.check","arguments":{"file":"catalog.ef"}}}`,
 				`{"jsonrpc":"2.0","id":6,"method":"ping"}`,
 			}, "\n") + "\n"
-			command := exec.Command(binary, "mcp", root)
+			command := testinputs.Command(t, "", binary, "mcp", root)
 			command.Stdin = strings.NewReader(input)
 			output, err := command.Output()
 			if err != nil {
@@ -339,7 +340,7 @@ effect fn main() -> string { let provider = run Configured("ok") let value = run
 			t.Fatal(err)
 		}
 	}
-	command := exec.Command(binary, "mcp", root)
+	command := testinputs.Command(t, "", binary, "mcp", root)
 	command.Stdin = &input
 	output, err := command.Output()
 	if err != nil {
@@ -417,7 +418,7 @@ effect fn main() -> string { let provider = run Configured("ok") run Users.get()
 		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
 		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"project.graph","arguments":{"file":"graph.ef"}}}`,
 	}, "\n") + "\n"
-	command := exec.Command(binary, "mcp", root)
+	command := testinputs.Command(t, "", binary, "mcp", root)
 	command.Stdin = strings.NewReader(input)
 	output, err := command.Output()
 	if err != nil {
@@ -483,7 +484,7 @@ func assertCheckedBuildsAfterRefusal(t *testing.T, binary, source, selected stri
 			t.Fatal(err)
 		}
 	}
-	command := exec.Command(binary, "mcp", root)
+	command := testinputs.Command(t, "", binary, "mcp", root)
 	command.Stdin = &input
 	output, err := command.Output()
 	if err != nil {
@@ -534,8 +535,7 @@ func assertCheckedBuildsAfterRefusal(t *testing.T, binary, source, selected stri
 		if target == "js" {
 			args = append(args, "--entry")
 		}
-		command := exec.Command(binary, args...)
-		command.Dir = root
+		command := testinputs.Command(t, root, binary, args...)
 		if result, err := command.CombinedOutput(); err != nil {
 			t.Fatalf("%s large build failed: %v\n%s", target, err, result)
 		}
@@ -543,7 +543,7 @@ func assertCheckedBuildsAfterRefusal(t *testing.T, binary, source, selected stri
 			t.Fatalf("%s build has no artifact: %v", target, err)
 		}
 		if target == "go" {
-			if result, err := exec.Command(output).CombinedOutput(); err != nil || string(result) != "ok\n" {
+			if result, err := testinputs.Command(t, "", output).CombinedOutput(); err != nil || string(result) != "ok\n" {
 				t.Fatalf("large native execution: %v %s", err, result)
 			}
 		}
@@ -555,7 +555,7 @@ func assertCheckedBuildsAfterRefusal(t *testing.T, binary, source, selected stri
 			if err := os.Symlink(modules, filepath.Join(root, "node_modules")); err != nil {
 				t.Fatal(err)
 			}
-			if result, err := exec.Command("bun", output).CombinedOutput(); err != nil || string(result) != "ok\n" {
+			if result, err := testinputs.Command(t, "", "bun", output).CombinedOutput(); err != nil || string(result) != "ok\n" {
 				t.Fatalf("large JS execution: %v %s", err, result)
 			}
 		}

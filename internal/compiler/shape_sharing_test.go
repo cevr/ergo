@@ -3,11 +3,12 @@ package compiler
 import (
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
+
+	"effra.local/prototype/internal/testinputs"
 )
 
 // shapeFixtureTypes is the number of distinct payload records the shape
@@ -61,7 +62,7 @@ func stenciledRuntimeCopies(symbols string) []string {
 func stenciledCopyCount(t *testing.T, n int) (copies int, size int64) {
 	t.Helper()
 	binary := buildShapeFixture(t, shapeSharingSource(n))
-	output, err := runGoCommand(filepath.Dir(binary), "tool", "nm", "-size", binary)
+	output, err := runGoCommand(t, filepath.Dir(binary), "tool", "nm", "-size", binary)
 	if err != nil {
 		t.Fatalf("go tool nm: %v\n%s", err, output)
 	}
@@ -89,7 +90,7 @@ func stenciledCopyCount(t *testing.T, n int) (copies int, size int64) {
 // `go` on PATH, which is not necessarily the Go that built this test binary.
 func goOnPathVersion(t *testing.T) string {
 	t.Helper()
-	output, err := runGoCommand(t.TempDir(), "env", "GOVERSION")
+	output, err := runGoCommand(t, t.TempDir(), "env", "GOVERSION")
 	if err != nil {
 		t.Fatalf("go env GOVERSION: %v\n%s", err, output)
 	}
@@ -119,7 +120,7 @@ func buildShapeFixture(t *testing.T, source string) (binary string) {
 		t.Fatal(err)
 	}
 	binary = filepath.Join(dir, "native")
-	if output, err := runGoCommand(dir, "build", "-trimpath", "-mod=readonly", "-o", binary, "."); err != nil {
+	if output, err := runGoCommand(t, dir, "build", "-trimpath", "-mod=readonly", "-o", binary, "."); err != nil {
 		t.Fatalf("native build: %v\n%s", err, output)
 	}
 	return binary
@@ -230,7 +231,7 @@ func TestOptionInstantiationsSelectTheirOwnArms(t *testing.T) {
 		t.Skip("builds a native binary")
 	}
 	binary := buildShapeFixture(t, optionTwoInstantiationsSource)
-	output, err := exec.Command(binary).CombinedOutput()
+	output, err := testinputs.Command(t, "", binary).CombinedOutput()
 	if err != nil {
 		t.Fatalf("run: %v\n%s", err, output)
 	}
@@ -275,10 +276,10 @@ func TestUnmatchedDynamicVariantPanics(t *testing.T) {
 		}
 	}
 	binary := filepath.Join(dir, "native")
-	if output, err := runGoCommand(dir, "build", "-trimpath", "-mod=readonly", "-o", binary, "."); err != nil {
+	if output, err := runGoCommand(t, dir, "build", "-trimpath", "-mod=readonly", "-o", binary, "."); err != nil {
 		t.Fatalf("native build: %v\n%s", err, output)
 	}
-	output, err := exec.Command(binary).CombinedOutput()
+	output, err := testinputs.Command(t, "", binary).CombinedOutput()
 	if err == nil || !strings.Contains(string(output), "unreachable enum variant") {
 		t.Fatalf("unmatched dynamic variant did not panic: err=%v output=%q", err, output)
 	}

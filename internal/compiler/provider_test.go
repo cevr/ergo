@@ -2,10 +2,11 @@ package compiler
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"effra.local/prototype/internal/testinputs"
 )
 
 const providerConstructionProbe = `
@@ -109,15 +110,15 @@ func TestProviderInvocationUsesCurrentOwnerAndCancellation(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	output, err := runGoCommand(dir, "test", "-race", ".")
+	output, err := runGoCommand(t, dir, "test", "-race", ".")
 	if err != nil {
 		t.Fatalf("Go provider capture/cancellation: %v %s\n%s", err, output, goSource)
 	}
 	binary := filepath.Join(dir, "native")
-	if output, err = runGoCommand(dir, "build", "-o", binary, "."); err != nil {
+	if output, err = runGoCommand(t, dir, "build", "-o", binary, "."); err != nil {
 		t.Fatalf("Go provider native build: %v %s", err, output)
 	}
-	output, err = exec.Command(binary).CombinedOutput()
+	output, err = testinputs.Command(t, "", binary).CombinedOutput()
 	if err != nil || string(output) != "A: A\n" {
 		t.Fatalf("Go provider executable: %v %q\n%s", err, output, goSource)
 	}
@@ -457,10 +458,10 @@ effect fn main() -> string {
 		t.Fatal(err)
 	}
 	binary := filepath.Join(dir, "record-config")
-	if output, err := runGoCommand(dir, "build", "-o", binary, "."); err != nil {
+	if output, err := runGoCommand(t, dir, "build", "-o", binary, "."); err != nil {
 		t.Fatalf("record configuration Go build: %v\n%s\n%s", err, output, goSource)
 	}
-	if output, err := exec.Command(binary).CombinedOutput(); err != nil || string(output) != "cfg: 42\n" {
+	if output, err := testinputs.Command(t, "", binary).CombinedOutput(); err != nil || string(output) != "cfg: 42\n" {
 		t.Fatalf("record configuration Go run: %v\n%s", err, output)
 	}
 }

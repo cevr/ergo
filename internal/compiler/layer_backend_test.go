@@ -2,9 +2,10 @@ package compiler
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"testing"
+
+	"effra.local/prototype/internal/testinputs"
 )
 
 const layerApplicationSource = layerDiamondSource + `
@@ -63,14 +64,14 @@ func TestLayerSource(t *testing.T){
 			t.Fatal(err)
 		}
 	}
-	if output, err := runGoCommand(directory, "test", "-race", "."); err != nil {
+	if output, err := runGoCommand(t, directory, "test", "-race", "."); err != nil {
 		t.Fatalf("native layer source: %v\n%s\n%s", err, output, source)
 	}
 	binary := filepath.Join(directory, "app")
-	if output, err := runGoCommand(directory, "build", "-o", binary, "."); err != nil {
+	if output, err := runGoCommand(t, directory, "build", "-o", binary, "."); err != nil {
 		t.Fatal(err, string(output))
 	}
-	if output, err := exec.Command(binary).CombinedOutput(); err != nil || string(output) != "fixture:fixture\n" {
+	if output, err := testinputs.Command(t, "", binary).CombinedOutput(); err != nil || string(output) != "fixture:fixture\n" {
 		t.Fatal(err, string(output))
 	}
 	js := runJS(t, layerApplicationSource, `

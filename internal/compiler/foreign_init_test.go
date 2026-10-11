@@ -6,12 +6,13 @@ import (
 	goparser "go/parser"
 	gotoken "go/token"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strconv"
 	"strings"
 	"testing"
+
+	"effra.local/prototype/internal/testinputs"
 )
 
 const initProbePackage = "effra.fixture/initprobe/registry"
@@ -133,11 +134,10 @@ func buildAndRunInitProbe(t *testing.T, module, source string, mode GoGeneration
 	}
 	directory := writeGoApplication(t, r, application)
 	binary := filepath.Join(directory, "application")
-	if output, err := runGoCommand(directory, "build", "-mod=readonly", "-o", binary, "."); err != nil {
+	if output, err := runGoCommand(t, directory, "build", "-mod=readonly", "-o", binary, "."); err != nil {
 		t.Fatalf("generated application did not build: %v\n%s\n%s", err, output, application.Main)
 	}
-	command := exec.Command(binary)
-	command.Dir = directory
+	command := testinputs.Command(t, directory, binary)
 	output, err := command.Output()
 	if err != nil {
 		t.Fatalf("generated application failed: %v\n%s", err, output)

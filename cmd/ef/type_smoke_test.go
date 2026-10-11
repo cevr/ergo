@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"sort"
@@ -13,6 +12,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"effra.local/prototype/internal/testinputs"
 )
 
 // Ported from scripts/type_smoke.py: selected lexical and type facts from
@@ -74,15 +75,14 @@ const (
 // typeSmokeRunAll runs independent CLI invocations concurrently in dir, each
 // under timeout; a process that outlives it is killed, reaped and reported
 // as the run's error.
-func typeSmokeRunAll(binary, dir string, timeout time.Duration, commands [][]string) []typeSmokeRun {
+func typeSmokeRunAll(t testing.TB, binary, dir string, timeout time.Duration, commands [][]string) []typeSmokeRun {
 	runs := make([]typeSmokeRun, len(commands))
 	var group sync.WaitGroup
 	for index, args := range commands {
 		group.Add(1)
 		go func() {
 			defer group.Done()
-			command := exec.Command(binary, args...)
-			command.Dir = dir
+			command := testinputs.Command(t, dir, binary, args...)
 			stdout, stderr, code, err := runSmokeDeadline(command, timeout)
 			runs[index] = typeSmokeRun{args: args, stdout: stdout, stderr: stderr, code: code, err: err}
 		}()
@@ -440,7 +440,7 @@ func TestTypeSmokeSelectedFactsAndCanonicalDefinitions(t *testing.T) {
 			for _, name := range namedSymbols {
 				commands = append(commands, typeArgs(path, "--symbol", name))
 			}
-			runs := typeSmokeRunAll(binary, workspace, typeSmokeCLITimeout, commands)
+			runs := typeSmokeRunAll(t, binary, workspace, typeSmokeCLITimeout, commands)
 			views := map[string]map[string]any{}
 			for index, selector := range selectors {
 				views[selector.name] = typeSmokeSucceeded(t, runs[index])
@@ -570,7 +570,7 @@ func TestTypeSmokeSelectedFactsAndCanonicalDefinitions(t *testing.T) {
 			fiberID, _ := typeSmokeAt(t, views["fiber"], "selection", "expression", "type", "type", "ref").(string)
 
 			// Stage 2: revision-bound canonical definitions and their refusals.
-			runs = typeSmokeRunAll(binary, workspace, typeSmokeCLITimeout, [][]string{
+			runs = typeSmokeRunAll(t, binary, workspace, typeSmokeCLITimeout, [][]string{
 				typeArgs(path, "--definition", typeID, "--revision", revision),
 				typeArgs(path, "--definition", fiberID, "--revision", revision),
 				typeArgs(path, "--definition", typeID),
