@@ -89,6 +89,12 @@ async function waitForAdmission(phase) {
   for (;;) {
     const raw = loadavg();
     if (one(raw) <= MAX_LOAD) return { raw, waited };
+    if (waited % 60_000 === 0) {
+      // One admission reading a minute is kept, so an abandoned run still
+      // records the load it waited through.
+      loads.push({ phase, at: new Date().toISOString(), event: "waiting", loadavg: raw });
+      persistLoads();
+    }
     if (waited % 300_000 === 0) log(`waiting before ${phase}: loadavg ${raw}`);
     await sleep(5_000);
     waited += 5_000;
