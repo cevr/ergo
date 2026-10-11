@@ -29,7 +29,7 @@ var runtimeValueFlags = map[string][]string{
 // memo key. --preserve-symlinks keeps a linked path for resolution, and every
 // node_modules tree a link can reach in the repository is declared whole.
 var runtimeBoolFlags = map[string][]string{
-	"bun":  {"--silent", "--smol", "--no-orphans"},
+	"bun":  {"--silent", "--smol", "--no-orphans", "--no-install"},
 	"node": {"--preserve-symlinks", "--preserve-symlinks-main"},
 }
 

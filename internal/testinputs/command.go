@@ -29,7 +29,8 @@ import (
 //   - for bun and node, the script the runtime executes and every module it
 //     preloads, by flag or by bunfig.toml, with the module graph and the
 //     directories around it (see script and runtime); a runtime flag or
-//     bunfig key outside the model fails the declaration; a script-named
+//     bunfig key outside the model fails the declaration; for tsc, each
+//     source file it checks, the same way (see typescript); a script-named
 //     argument to any other command is only a path;
 //   - for bun, the configuration and environment files it reads from a
 //     working directory in the repository;
@@ -193,6 +194,8 @@ func (d *declarer) command(name string, args []string) error {
 			d.bun = name
 		}
 		return joinErrors(append(errs, d.runtime(filepath.Base(name), args)))
+	case "tsc":
+		return joinErrors(append(errs, d.typescript(args)))
 	}
 	for _, arg := range args {
 		errs = append(errs, d.argument(arg))
@@ -201,6 +204,25 @@ func (d *declarer) command(name string, args []string) error {
 		if err := d.goPackages(args); err != nil {
 			errs = append(errs, fmt.Errorf("declare the packages of go %s: %v", strings.Join(args, " "), err))
 		}
+	}
+	return joinErrors(errs)
+}
+
+// typescript declares a tsc command: each source file it checks, with the
+// module graph and context around it as for a script, and every other
+// argument as a path. The graph comes from Bun's bundler, which erases
+// type-only imports; the directory listings and whole node_modules trees
+// cover what such an import reaches nearby, and a type-only import of a
+// repository file in another directory remains outside the key.
+func (d *declarer) typescript(args []string) error {
+	d.target = "node"
+	var errs []error
+	for _, arg := range args {
+		if !strings.HasPrefix(arg, "-") && slices.Contains(scriptExtensions, filepath.Ext(arg)) {
+			errs = append(errs, d.executed(arg, "tsc input"))
+			continue
+		}
+		errs = append(errs, d.argument(arg))
 	}
 	return joinErrors(errs)
 }

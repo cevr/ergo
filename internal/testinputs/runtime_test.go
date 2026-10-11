@@ -106,6 +106,26 @@ func TestOnlyExecutedScriptsAreGraphed(t *testing.T) {
 	}
 }
 
+// A file tsc checks is graphed like a script; its other arguments are paths.
+func TestTypeScriptInputsAreGraphed(t *testing.T) {
+	if _, err := exec.LookPath("bun"); err != nil {
+		t.Skip("bun reports script module graphs; it is not installed")
+	}
+	f := newFixture(t)
+	f.write("check/main.ts", "import { y } from \"../lib/dep\";\nexport const z: number = y;\n")
+	f.write("lib/dep.ts", "export const y = 1;\n")
+	d := &declarer{root: f.root, base: f.root, scripts: map[string]bool{}}
+	if err := d.command("tsc", []string{"--noEmit", "--module", "nodenext", "check/main.ts"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"open check/main.ts", "open lib/dep.ts", "open lib", "open check", "open check/tsconfig.json"} {
+		op, name, _ := strings.Cut(want, " ")
+		if entry := op + " " + filepath.Join(f.root, name) + "\n"; !slices.Contains(d.entries, entry) {
+			t.Errorf("tsc did not declare %q; entries:\n%s", entry, strings.Join(d.entries, ""))
+		}
+	}
+}
+
 // A runtime flag or bunfig key outside the model fails the declaration.
 func TestUnmodelledRuntimeOptionsFailClosed(t *testing.T) {
 	for _, c := range []struct {
@@ -138,6 +158,8 @@ func TestUnmodelledRuntimeOptionsFailClosed(t *testing.T) {
 		want   runtimeCommand
 	}{
 		{"bun", []string{"--silent", "run", "-r", "a.mjs", "--preload=b.mjs", "main.mjs", "--conditions=x"}, runtimeCommand{preloads: []string{"a.mjs", "b.mjs"}, script: "main.mjs", rest: []string{"--conditions=x"}}},
+		// --no-install only refuses auto-install; it loads nothing.
+		{"bun", []string{"run", "--no-install", "main.ts"}, runtimeCommand{script: "main.ts"}},
 		{"node", []string{"--preserve-symlinks", "--import", "file:///s.mjs", "--", "main.mjs", "-e"}, runtimeCommand{options: []string{"--preserve-symlinks"}, preloads: []string{"file:///s.mjs"}, script: "main.mjs", rest: []string{"-e"}}},
 	} {
 		got, err := parseRuntime(c.target, c.args)
