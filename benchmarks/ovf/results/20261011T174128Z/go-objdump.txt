@@ -1,4 +1,4 @@
-TEXT effra.local/benchmarks/ovf.AccountingDefect(SB) /home/exedev/Developer/personal/.rifts/effra/spike-ovf/benchmarks/ovf/kernels.go
+TEXT effra.local/benchmarks/ovf.AccountingDefect(SB) benchmarks/ovf/kernels.go
   kernels.go:241	0x5b83c0		493b6610		CMPQ SP, 0x10(R14)					
   kernels.go:241	0x5b83c4		0f8624010000		JBE 0x5b84ee						
   kernels.go:241	0x5b83ca		55			PUSHQ BP						
@@ -89,7 +89,7 @@ TEXT effra.local/benchmarks/ovf.AccountingDefect(SB) /home/exedev/Developer/pers
   kernels.go:241	0x5b850f		488b4c2418		MOVQ 0x18(SP), CX					
   kernels.go:241	0x5b8514		e9a7feffff		JMP effra.local/benchmarks/ovf.AccountingDefect(SB)	
 
-TEXT effra.local/benchmarks/ovf.AccountingDefectDiv(SB) /home/exedev/Developer/personal/.rifts/effra/spike-ovf/benchmarks/ovf/kernels.go
+TEXT effra.local/benchmarks/ovf.AccountingDefectDiv(SB) benchmarks/ovf/kernels.go
   kernels.go:250	0x5b8520		493b6610		CMPQ SP, 0x10(R14)					
   kernels.go:250	0x5b8524		0f8664010000		JBE 0x5b868e						
   kernels.go:250	0x5b852a		55			PUSHQ BP						
@@ -195,7 +195,7 @@ TEXT effra.local/benchmarks/ovf.AccountingDefectDiv(SB) /home/exedev/Developer/p
   kernels.go:250	0x5b86af		488b4c2418		MOVQ 0x18(SP), CX					
   kernels.go:250	0x5b86b4		e967feffff		JMP effra.local/benchmarks/ovf.AccountingDefectDiv(SB)	
 
-TEXT effra.local/benchmarks/ovf.AccountingDefectXor(SB) /home/exedev/Developer/personal/.rifts/effra/spike-ovf/benchmarks/ovf/kernels.go
+TEXT effra.local/benchmarks/ovf.AccountingDefectXor(SB) benchmarks/ovf/kernels.go
   kernels.go:259	0x5b86c0		493b6610		CMPQ SP, 0x10(R14)					
   kernels.go:259	0x5b86c4		0f86c8000000		JBE 0x5b8792						
   kernels.go:259	0x5b86ca		55			PUSHQ BP						
@@ -269,7 +269,7 @@ TEXT effra.local/benchmarks/ovf.AccountingDefectXor(SB) /home/exedev/Developer/p
   kernels.go:259	0x5b87b0		488b4c2418		MOVQ 0x18(SP), CX					
   kernels.go:259	0x5b87b5		e906ffffff		JMP effra.local/benchmarks/ovf.AccountingDefectXor(SB)	
 
-TEXT effra.local/benchmarks/ovf.AccountingOption(SB) /home/exedev/Developer/personal/.rifts/effra/spike-ovf/benchmarks/ovf/kernels.go
+TEXT effra.local/benchmarks/ovf.AccountingOption(SB) benchmarks/ovf/kernels.go
   kernels.go:270	0x5b87c0		493b6610		CMPQ SP, 0x10(R14)					
   kernels.go:270	0x5b87c4		0f862f030000		JBE 0x5b8af9						
   kernels.go:270	0x5b87ca		55			PUSHQ BP						
@@ -472,7 +472,7 @@ TEXT effra.local/benchmarks/ovf.AccountingOption(SB) /home/exedev/Developer/pers
   kernels.go:270	0x5b8b1c		0f1f4000		NOPL 0(AX)						
   kernels.go:270	0x5b8b20		e99bfcffff		JMP effra.local/benchmarks/ovf.AccountingOption(SB)	
 
-TEXT effra.local/benchmarks/ovf.AccountingCommaOK(SB) /home/exedev/Developer/personal/.rifts/effra/spike-ovf/benchmarks/ovf/kernels.go
+TEXT effra.local/benchmarks/ovf.AccountingCommaOK(SB) benchmarks/ovf/kernels.go
   kernels.go:307	0x5b8b40		4889442408		MOVQ AX, 0x8(SP)		
   kernels.go:309	0x5b8b45		31c9			XORL CX, CX			
   kernels.go:309	0x5b8b47		eb0a			JMP 0x5b8b53			
@@ -546,7 +546,7 @@ TEXT effra.local/benchmarks/ovf.AccountingCommaOK(SB) /home/exedev/Developer/per
   kernels.go:323	0x5b8c29		bb01000000		MOVL $0x1, BX			
   kernels.go:323	0x5b8c2e		c3			RET				
 
-TEXT effra.local/benchmarks/ovf.BenchmarkAccounting.func1(SB) /home/exedev/Developer/personal/.rifts/effra/spike-ovf/benchmarks/ovf/kernels_test.go
+TEXT effra.local/benchmarks/ovf.BenchmarkAccounting.func1(SB) benchmarks/ovf/kernels_test.go
   kernels_test.go:300	0x5bbd00		493b6610		CMPQ SP, 0x10(R14)						
   kernels_test.go:300	0x5bbd04		0f8688000000		JBE 0x5bbd92							
   kernels_test.go:300	0x5bbd0a		55			PUSHQ BP							

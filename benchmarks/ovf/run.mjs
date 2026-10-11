@@ -137,7 +137,9 @@ const testBinary = join(work, "ovf.test");
 const build = run("go", ["test", "-c", "-o", testBinary, "-gcflags=-m", "."]);
 const mLines = build.stderr.split("\n").filter((l) => l.includes("kernels.go:"));
 writeFileSync(join(out, "go-gcflags-m.txt"), mLines.join("\n") + "\n");
-const objdump = run("go", ["tool", "objdump", "-s", "ovf\\.(Accounting|BenchmarkAccounting\\.func1$)", testBinary]).stdout;
+// Receipts name source files relative to the repository, never by the
+// checkout's absolute path.
+const objdump = run("go", ["tool", "objdump", "-s", "ovf\\.(Accounting|BenchmarkAccounting\\.func1$)", testBinary]).stdout.replaceAll(here + "/", "benchmarks/ovf/");
 writeFileSync(join(out, "go-objdump.txt"), objdump);
 const symbols = {};
 for (const block of objdump.split(/^TEXT /m).slice(1)) {
