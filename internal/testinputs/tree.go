@@ -29,6 +29,9 @@ func (d *declarer) path(name string, explicit bool) error {
 		if view.dirs[path] != nil {
 			return d.tree(path)
 		}
+		if view.links[path] {
+			return d.link(path)
+		}
 		if view.files[path] {
 			d.entries = append(d.entries, "open "+path+"\n")
 			return d.script(path)
@@ -61,8 +64,9 @@ func (d *declarer) path(name string, explicit bool) error {
 // test adds or removes a scratch entry there, so neither could ever be
 // replayed. A file added directly to such a directory is therefore not an
 // input until Git tracks it. Ignored paths, .git and submodules are never
-// entered; the gate keys a submodule's state. A directory Git does not know,
-// or a checkout without Git, is walked on disk instead.
+// entered; the gate keys a submodule's state. A tracked symbolic link is
+// declared by its target (see link). A directory Git does not know, or a
+// checkout without Git, is walked on disk instead.
 func (d *declarer) tree(dir string) error {
 	view := d.repository()
 	if view == nil || view.dirs[dir] == nil {
@@ -70,8 +74,8 @@ func (d *declarer) tree(dir string) error {
 		d.entries = append(d.entries, entries...)
 		return err
 	}
-	var walk func(name string)
-	walk = func(name string) {
+	var walk func(name string) error
+	walk = func(name string) error {
 		node := view.dirs[name]
 		if !node.mixed {
 			d.entries = append(d.entries, "open "+name+"\n")
@@ -80,15 +84,41 @@ func (d *declarer) tree(dir string) error {
 			switch {
 			case view.dirs[child] != nil:
 				if !node.mixed || view.dirs[child].tracked {
-					walk(child)
+					if err := walk(child); err != nil {
+						return err
+					}
+				}
+			case view.links[child]:
+				if err := d.link(child); err != nil {
+					return err
 				}
 			case node.mixed && view.tracked[child]:
 				d.entries = append(d.entries, "open "+child+"\n")
 			}
 		}
+		return nil
 	}
-	walk(dir)
-	return nil
+	return walk(dir)
+}
+
+// link declares a tracked symbolic link by what it resolves to, under its own
+// path: a parent's listing hashes the link itself, not its target, so an
+// edit to the target alone would otherwise go unseen. A link to a directory
+// is walked on disk like any tree, following links with cycle protection; a
+// link to a file is opened, which hashes the target; a dangling link is
+// covered by its parent's entry.
+func (d *declarer) link(path string) error {
+	info, err := os.Stat(path)
+	if err != nil {
+		return nil
+	}
+	if info.IsDir() {
+		entries, err := tree(path)
+		d.entries = append(d.entries, entries...)
+		return err
+	}
+	d.entries = append(d.entries, "open "+path+"\n")
+	return d.script(path)
 }
 
 // repoView is Git's view of the repository, listed once per run: each file
@@ -98,7 +128,9 @@ type repoView struct {
 	ok      bool
 	files   map[string]bool
 	tracked map[string]bool
-	dirs    map[string]*repoDir
+	// links are the tracked symbolic links.
+	links map[string]bool
+	dirs  map[string]*repoDir
 }
 
 type repoDir struct {
@@ -142,7 +174,7 @@ func (view *repoView) load(root string) bool {
 	if !ok {
 		return false
 	}
-	view.files, view.tracked, view.dirs = map[string]bool{}, map[string]bool{}, map[string]*repoDir{root: {mixed: true}}
+	view.files, view.tracked, view.links, view.dirs = map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]*repoDir{root: {mixed: true}}
 	abs := func(name string) string {
 		return filepath.Join(root, filepath.FromSlash(strings.TrimSuffix(name, "/")))
 	}
@@ -179,6 +211,9 @@ func (view *repoView) load(root string) bool {
 		}
 		path := abs(name)
 		view.files[path], view.tracked[path] = true, true
+		if strings.HasPrefix(meta, "120000 ") {
+			view.links[path] = true
+		}
 		add(path, true)
 	}
 	for _, name := range others {

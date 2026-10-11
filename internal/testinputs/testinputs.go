@@ -106,7 +106,8 @@ func Entries(dir string) ([]string, error) {
 // tree returns an "open" entry for dir and every directory beneath it,
 // following symbolic links but listing each resolved directory once. Each
 // entry makes cmd/go hash the names, sizes, modes and modification times of
-// the directory's children, so every file of the tree is an input.
+// the directory's children, so every file of the tree is an input; a link to
+// a file is opened too, since a listing hashes the link and not its target.
 func tree(dir string) ([]string, error) {
 	var entries []string
 	visited := map[string]bool{}
@@ -120,9 +121,16 @@ func tree(dir string) ([]string, error) {
 			return err
 		}
 		if !info.IsDir() {
+			// A link to a file: the listing hashes the link, so open it to
+			// hash the target.
+			entries = append(entries, "open "+name+"\n")
 			return nil
 		}
-		resolved, err := filepath.EvalSymlinks(name)
+		// Identify the directory by device and inode from the stat already
+		// taken: resolving the path instead would lstat every ancestor up to
+		// /, and the testing package would log each as an input, so adding
+		// any entry to the repository root would miss the cache.
+		resolved, err := identity(name, info)
 		if err != nil {
 			return err
 		}
