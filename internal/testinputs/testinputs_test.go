@@ -195,6 +195,37 @@ func TestArgumentsDeclareRepositoryPaths(t *testing.T) {
 	}
 }
 
+// A tree argument covers what Git would track: an ignored build output that
+// another gate step rewrites during the run is neither entered nor allowed
+// to change its parent's entry.
+func TestTreesLeaveOutWhatGitIgnores(t *testing.T) {
+	f := newFixture(t)
+	f.write(".gitignore", "bin/\n*.log\n")
+	f.write("src/a.ef", "a\n")
+	f.write("src/run.log", "noise\n")
+	f.write("bin/ef", "binary\n")
+	f.write("README.md", "readme\n")
+	if output, err := Command(t, f.root, "git", "init", "-q").CombinedOutput(); err != nil {
+		t.Skipf("git init: %v\n%s", err, output)
+	}
+	d := &declarer{root: f.root, base: f.root, scripts: map[string]bool{}, ignored: &ignoredPaths{}}
+	if err := d.tree(f.root); err != nil {
+		t.Fatal(err)
+	}
+	at := func(op, name string) string { return op + " " + filepath.Join(f.root, name) + "\n" }
+	want := []string{
+		at("open", ".gitignore"),
+		at("open", "README.md"),
+		at("open", "src/a.ef"),
+	}
+	got := slices.Clone(d.entries)
+	slices.Sort(got)
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		t.Fatalf("entries:\n%q\nwant:\n%q", got, want)
+	}
+}
+
 func TestParseGoFindsLoadedPackages(t *testing.T) {
 	for _, c := range []struct {
 		args     []string
