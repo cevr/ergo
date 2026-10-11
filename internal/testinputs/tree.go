@@ -34,7 +34,7 @@ func (d *declarer) path(name string, explicit bool) error {
 		}
 		if view.files[path] {
 			d.entries = append(d.entries, "open "+path+"\n")
-			return d.script(path)
+			return nil
 		}
 	}
 	info, err := os.Stat(path)
@@ -51,7 +51,7 @@ func (d *declarer) path(name string, explicit bool) error {
 		return d.tree(path)
 	}
 	d.entries = append(d.entries, "open "+path+"\n")
-	return d.script(path)
+	return nil
 }
 
 // tree declares a repository directory: what Git tracks or would track
@@ -118,7 +118,7 @@ func (d *declarer) link(path string) error {
 		return err
 	}
 	d.entries = append(d.entries, "open "+path+"\n")
-	return d.script(path)
+	return nil
 }
 
 // repoView is Git's view of the repository, listed once per run: each file

@@ -2,7 +2,6 @@ package testinputs
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -70,72 +69,6 @@ func TestEntriesDeclareEachResolvedDirectoryOnce(t *testing.T) {
 	absent, err := Entries(filepath.Join(root, "missing"))
 	if err != nil || len(absent) != 2 || !strings.HasPrefix(absent[1], "stat ") {
 		t.Fatalf("absent tree entries = %q, %v", absent, err)
-	}
-}
-
-func TestArgumentsDeclareRepositoryPaths(t *testing.T) {
-	f := newFixture(t)
-	if _, err := exec.LookPath("bun"); err != nil {
-		t.Skip("bun reports script module graphs; it is not installed")
-	}
-	f.write("scripts/main.mjs", "import \"./side.mjs\";\nexport * from \"../shared/util.js\";\nconst late = await import(\"./late\");\nimport { x } from \"effect\";\nconsole.log(late, x);\n")
-	f.write("scripts/side.mjs", "require(\"./cjs.cjs\");\n")
-	f.write("scripts/cjs.cjs", "module.exports = 1;\n")
-	f.write("scripts/late.mjs", "export default 1;\n")
-	f.write("shared/util.js", "export {};\n")
-	f.write("shared/tsconfig.json", "{ \"extends\": \"./base\" }\n")
-	f.write("shared/base.json", "{ \"extends\": [\"../root.json\"] }\n")
-	f.write("root.json", "{}\n")
-	f.write("node_modules/effect/package.json", "{ \"name\": \"effect\", \"main\": \"index.js\" }\n")
-	f.write("node_modules/effect/index.js", "export const x = 1;\n")
-	f.write("fixtures/a/b.txt", "b\n")
-	f.write("config.json", "{}\n")
-	outside := t.TempDir()
-	d := &declarer{root: f.root, base: filepath.Join(f.root, "scripts"), scripts: map[string]bool{}}
-	for _, arg := range []string{"main.mjs", "run", "../fixtures", "--config=../config.json", "../missing.json", outside, "-o"} {
-		if err := d.argument(arg); err != nil {
-			t.Fatal(err)
-		}
-	}
-	at := func(op, name string) string { return op + " " + filepath.Join(f.root, name) + "\n" }
-	want := []string{
-		// The module graph as Bun resolves it, including the extensionless
-		// dynamic import and the package behind a bare specifier.
-		at("open", "scripts/main.mjs"),
-		at("open", "scripts/side.mjs"),
-		at("open", "scripts/cjs.cjs"),
-		at("open", "scripts/late.mjs"),
-		at("open", "shared/util.js"),
-		at("open", "node_modules/effect/index.js"),
-		// The resolution context around each module, present or absent.
-		at("stat", "scripts/node_modules"),
-		at("stat", "shared/node_modules"),
-		at("open", "node_modules"),
-		at("open", "node_modules/effect"),
-		at("open", "scripts/package.json"),
-		at("open", "shared/package.json"),
-		at("open", "package.json"),
-		at("open", "scripts/tsconfig.json"),
-		at("open", "scripts/jsconfig.json"),
-		at("open", "shared/tsconfig.json"),
-		at("open", "shared/base"),
-		at("open", "shared/base.json"),
-		at("open", "root.json"),
-		at("open", "shared/jsconfig.json"),
-		at("open", "tsconfig.json"),
-		at("open", "jsconfig.json"),
-		// Plain arguments.
-		at("open", "fixtures"),
-		at("open", "fixtures/a"),
-		at("open", "config.json"),
-		at("stat", "missing.json"),
-	}
-	slices.Sort(want)
-	got := slices.Clone(d.entries)
-	slices.Sort(got)
-	got = slices.Compact(got)
-	if !slices.Equal(got, want) {
-		t.Fatalf("entries:\n%q\nwant:\n%q", got, want)
 	}
 }
 

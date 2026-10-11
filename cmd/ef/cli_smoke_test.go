@@ -156,7 +156,10 @@ func TestCLISmoke(t *testing.T) {
 import { greeting, Users, MemoryUsers } from './dist/main.mjs';
 console.log(await Effect.runPromise(Effect.provideService(greeting('42'), Users, MemoryUsers)));
 `
-		command := testinputs.Command(t, workspace, "bun", "--eval", consumer)
+		// A file, not --eval: testinputs declares the module graph of a
+		// script file and refuses code it cannot graph.
+		cliSmokeWrite(t, workspace, "consumer.mjs", consumer)
+		command := testinputs.Command(t, workspace, "bun", "consumer.mjs")
 		var output, failure bytes.Buffer
 		command.Stdout, command.Stderr = &output, &failure
 		if err := command.Run(); err != nil || output.String() != "Hello, Ada\n" {

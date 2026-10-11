@@ -73,9 +73,14 @@ import (
 func TestMain(m *testing.M) { os.Exit(testinputs.Run(m, "..")) }
 
 func TestProbe(t *testing.T) {
-	output, err := testinputs.Command(t, "..", "go", "run", "./tool", "scripts/main.mjs", "data").CombinedOutput()
-	if err != nil {
-		t.Fatalf("%v\n%s", err, output)
+	for _, args := range [][]string{
+		{"bun", "scripts/main.mjs", "data"},
+		{"go", "run", "./tool", "data/a.txt"},
+	} {
+		output, err := testinputs.Command(t, "..", args[0], args[1:]...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("%v\n%s", err, output)
+		}
 	}
 }
 `)
@@ -88,6 +93,9 @@ func TestProbe(t *testing.T) {
 	f.write("scripts/main.mjs", "import { x } from \"effect\";\nimport { y } from \"./bridge\";\nconsole.log(x, y);\n")
 	f.write("scripts/bridge.js", "export { y } from \"./deep/leaf.mjs\";\n")
 	f.write("scripts/deep/leaf.mjs", "export const y = 1;\n")
+	// A module bun runs before the script because bunfig names it.
+	f.write("bunfig.toml", "preload = [\"./boot/preload.mjs\"]\n")
+	f.write("boot/preload.mjs", "globalThis.preloaded = true;\n")
 	f.write("node_modules/.store/effect@1/package.json", "{ \"name\": \"effect\", \"main\": \"index.js\" }\n")
 	f.write("node_modules/.store/effect@1/index.js", "export const x = 1;\n")
 	f.link(".store/effect@1", "node_modules/effect")
@@ -128,6 +136,8 @@ func TestProbe(t *testing.T) {
 		{"an added dependency file", nil, []write{{"node_modules/.store/effect@1/added.js", "export {};\n"}}},
 		{"an edited script argument", nil, []write{{"scripts/main.mjs", "import { x } from \"effect\";\nimport { y } from \"./bridge\";\nconsole.log(x, y); // edited\n"}}},
 		{"an edited module behind an extensionless import", nil, []write{{"scripts/deep/leaf.mjs", "export const y = 2; // edited\n"}}},
+		{"an added sibling Bun picks before the resolved module", nil, []write{{"scripts/bridge.ts", "export { y } from \"./deep/leaf.mjs\";\n"}}},
+		{"an edited module a bunfig preload names", nil, []write{{"boot/preload.mjs", "globalThis.preloaded = 2; // edited\n"}}},
 		{"a nested node_modules package that shadows the root one", nil, []write{
 			{"scripts/node_modules/effect/package.json", "{ \"name\": \"effect\", \"main\": \"index.js\" }\n"},
 			{"scripts/node_modules/effect/index.js", "export const x = 3;\n"},

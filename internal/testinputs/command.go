@@ -26,9 +26,11 @@ import (
 //     resolved against the command's directory, and the path in a
 //     -flag=path argument: a file, or every directory of a tree; a missing
 //     path that looks like one is declared absent;
-//   - the relative imports of each JavaScript or TypeScript file so declared,
-//     transitively, and every package.json from its directory up to the
-//     repository root;
+//   - for bun and node, the script the runtime executes and every module it
+//     preloads, by flag or by bunfig.toml, with the module graph and the
+//     directories around it (see script and runtime); a runtime flag or
+//     bunfig key outside the model fails the declaration; a script-named
+//     argument to any other command is only a path;
 //   - for bun, the configuration and environment files it reads from a
 //     working directory in the repository;
 //   - for go build, run, test, list, vet and install, every repository
@@ -132,9 +134,11 @@ type declarer struct {
 	entries []string
 	scripts map[string]bool
 	view    *repoView
-	// target is the runner a script argument is resolved for, bun or
-	// node; bun is the command's own bun executable, if it is one.
+	// target is the runtime a script is resolved for, bun or node; bun is
+	// the command's own bun executable, if it is one; options are the
+	// modelled runtime flags that can change a script's graph.
 	target, bun string
+	options     []string
 }
 
 // newDeclarer reports false when there is nothing to declare: cmd/go is not
@@ -171,31 +175,34 @@ func declareCommand(t testing.TB, dir, name string, args []string) {
 	if !ok {
 		return
 	}
-	switch filepath.Base(name) {
-	case "node":
-		declarer.target = "node"
-	case "bun":
-		declarer.bun = name
-	}
-	if strings.ContainsRune(name, filepath.Separator) {
-		if err := declarer.path(name, false); err != nil {
-			t.Errorf("testinputs: declare %s: %v", name, err)
-		}
-	}
-	for _, arg := range args {
-		if err := declarer.argument(arg); err != nil {
-			t.Errorf("testinputs: declare %s: %v", arg, err)
-		}
-	}
-	if filepath.Base(name) == "bun" {
-		declarer.bunConfiguration()
-	}
-	if filepath.Base(name) == "go" {
-		if err := declarer.goPackages(args); err != nil {
-			t.Errorf("testinputs: declare the packages of go %s: %v", strings.Join(args, " "), err)
-		}
+	if err := declarer.command(name, args); err != nil {
+		t.Errorf("testinputs: declare %s %s: %v", name, strings.Join(args, " "), err)
 	}
 	declarer.commit()
+}
+
+// command declares what running name with args reads.
+func (d *declarer) command(name string, args []string) error {
+	var errs []error
+	if strings.ContainsRune(name, filepath.Separator) {
+		errs = append(errs, d.path(name, false))
+	}
+	switch filepath.Base(name) {
+	case "bun", "node":
+		if filepath.Base(name) == "bun" {
+			d.bun = name
+		}
+		return joinErrors(append(errs, d.runtime(filepath.Base(name), args)))
+	}
+	for _, arg := range args {
+		errs = append(errs, d.argument(arg))
+	}
+	if filepath.Base(name) == "go" {
+		if err := d.goPackages(args); err != nil {
+			errs = append(errs, fmt.Errorf("declare the packages of go %s: %v", strings.Join(args, " "), err))
+		}
+	}
+	return joinErrors(errs)
 }
 
 func (d *declarer) commit() {
@@ -251,10 +258,10 @@ func (d *declarer) bunConfiguration() {
 var goSubcommands = []string{"build", "install", "list", "run", "test", "vet"}
 
 // goValueFlags take the next argument as their value unless written -flag=value.
-var goValueFlags = []string{"-C", "-asmflags", "-bench", "-benchtime", "-blockprofile", "-blockprofilerate", "-buildmode", "-compiler", "-count", "-covermode", "-coverpkg", "-coverprofile", "-cpu", "-cpuprofile", "-exec", "-f", "-fuzz", "-fuzzcachedir", "-fuzzminimizetime", "-fuzztime", "-gccgoflags", "-gcflags", "-installsuffix", "-ldflags", "-list", "-memprofile", "-memprofilerate", "-mod", "-modfile", "-mutexprofile", "-mutexprofilefraction", "-o", "-outputdir", "-overlay", "-p", "-parallel", "-pgo", "-pkgdir", "-run", "-shuffle", "-skip", "-tags", "-timeout", "-toolexec", "-trace", "-vet"}
+var goValueFlags = []string{"-C", "-asmflags", "-bench", "-benchtime", "-blockprofile", "-blockprofilerate", "-buildmode", "-compiler", "-count", "-covermode", "-coverpkg", "-coverprofile", "-cpu", "-cpuprofile", "-exec", "-f", "-fuzz", "-fuzzcachedir", "-fuzzminimizetime", "-fuzztime", "-gccgoflags", "-gcflags", "-installsuffix", "-ldflags", "-list", "-memprofile", "-memprofilerate", "-mod", "-modfile", "-mutexprofile", "-mutexprofilefraction", "-o", "-outputdir", "-overlay", "-p", "-parallel", "-pgo", "-pkgdir", "-run", "-shuffle", "-skip", "-reuse", "-tags", "-timeout", "-toolexec", "-trace", "-vet", "-vettool"}
 
 // goBoolFlags take no value. A flag in neither list fails the declaration.
-var goBoolFlags = []string{"-a", "-asan", "-benchmem", "-buildvcs", "-cover", "-deps", "-e", "-export", "-failfast", "-find", "-fullpath", "-i", "-json", "-linkshared", "-m", "-modcacherw", "-msan", "-n", "-race", "-short", "-test", "-trimpath", "-u", "-v", "-work", "-x"}
+var goBoolFlags = []string{"-a", "-asan", "-benchmem", "-buildvcs", "-compiled", "-cover", "-deps", "-e", "-export", "-failfast", "-find", "-fullpath", "-i", "-json", "-linkshared", "-m", "-modcacherw", "-msan", "-n", "-race", "-retracted", "-short", "-test", "-trimpath", "-u", "-v", "-versions", "-work", "-x"}
 
 // goListFlags change which packages a build loads, so go list repeats them.
 var goListFlags = []string{"-mod", "-modfile", "-overlay", "-tags"}
