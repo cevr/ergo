@@ -29,7 +29,10 @@ import (
 //     -flag=path argument: a file, or every directory of a tree; a missing
 //     path that looks like one is declared absent;
 //   - the relative imports of each JavaScript or TypeScript file so declared,
-//     transitively;
+//     transitively, and every package.json from its directory up to the
+//     repository root;
+//   - for bun, the configuration and environment files it reads from a
+//     working directory in the repository;
 //   - for go build, run, test, list, vet and install, every repository
 //     package the command loads, with its embedded files and its module's
 //     go.mod and go.sum.
@@ -173,6 +176,9 @@ func declareCommand(t testing.TB, dir, name string, args []string) {
 			t.Errorf("testinputs: declare %s: %v", arg, err)
 		}
 	}
+	if filepath.Base(name) == "bun" {
+		declarer.bunConfiguration()
+	}
 	if filepath.Base(name) == "go" {
 		if err := declarer.goPackages(args); err != nil {
 			t.Errorf("testinputs: declare the packages of go %s: %v", strings.Join(args, " "), err)
@@ -262,6 +268,18 @@ func (d *declarer) script(path string) error {
 	if err != nil {
 		return err
 	}
+	// The nearest package.json decides how Node and Bun load the file (its
+	// module type, imports map and exports), so each one up to the
+	// repository root, present or not, is an input.
+	for dir := filepath.Dir(path); ; dir = filepath.Dir(dir) {
+		if _, ok := d.inside(dir); !ok {
+			break
+		}
+		d.entries = append(d.entries, "open "+filepath.Join(dir, "package.json")+"\n")
+		if dir == d.root {
+			break
+		}
+	}
 	for _, match := range relativeImport.FindAllSubmatch(source, -1) {
 		target := filepath.Join(filepath.Dir(path), string(match[1]))
 		if _, ok := d.inside(target); !ok {
@@ -278,6 +296,20 @@ func (d *declarer) script(path string) error {
 		}
 	}
 	return nil
+}
+
+// bunFiles are the files Bun reads from its working directory unasked: its
+// configuration and the environment files it loads.
+var bunFiles = []string{"bunfig.toml", "package.json", ".env", ".env.local", ".env.development", ".env.development.local", ".env.production", ".env.production.local", ".env.test", ".env.test.local"}
+
+// bunConfiguration declares, present or not, the files Bun reads from a
+// working directory in the repository.
+func (d *declarer) bunConfiguration() {
+	if dir, ok := d.inside(d.base); ok {
+		for _, name := range bunFiles {
+			d.entries = append(d.entries, "open "+filepath.Join(dir, name)+"\n")
+		}
+	}
 }
 
 var goSubcommands = []string{"build", "install", "list", "run", "test", "vet"}

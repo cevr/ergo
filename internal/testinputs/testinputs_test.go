@@ -178,6 +178,9 @@ func TestArgumentsDeclareRepositoryPaths(t *testing.T) {
 		at("open", "scripts/cjs.cjs"),
 		at("open", "shared/util.js"),
 		at("open", "scripts"), // ./late names no file as written
+		at("open", "scripts/package.json"),
+		at("open", "shared/package.json"),
+		at("open", "package.json"),
 		at("open", "fixtures"),
 		at("open", "fixtures/a"),
 		at("open", "config.json"),
@@ -186,6 +189,7 @@ func TestArgumentsDeclareRepositoryPaths(t *testing.T) {
 	slices.Sort(want)
 	got := slices.Clone(d.entries)
 	slices.Sort(got)
+	got = slices.Compact(got)
 	if !slices.Equal(got, want) {
 		t.Fatalf("entries:\n%q\nwant:\n%q", got, want)
 	}
