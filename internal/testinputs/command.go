@@ -11,7 +11,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -88,11 +87,12 @@ var declared struct {
 	sync.Mutex
 	root    string
 	entries map[string]bool
-	goLists map[string]*goList
+	memo    map[string]*memo
 	view    *repoView
 }
 
-type goList struct {
+// memo holds one result computed once per test process.
+type memo struct {
 	once    sync.Once
 	entries []string
 	err     error
@@ -104,7 +104,7 @@ func activate(root string) {
 	defer declared.Unlock()
 	declared.root = root
 	declared.entries = map[string]bool{}
-	declared.goLists = map[string]*goList{}
+	declared.memo = map[string]*memo{}
 	declared.view = &repoView{}
 }
 
@@ -132,6 +132,9 @@ type declarer struct {
 	entries []string
 	scripts map[string]bool
 	view    *repoView
+	// target is the runner a script argument is resolved for, bun or
+	// node; bun is the command's own bun executable, if it is one.
+	target, bun string
 }
 
 // newDeclarer reports false when there is nothing to declare: cmd/go is not
@@ -167,6 +170,12 @@ func declareCommand(t testing.TB, dir, name string, args []string) {
 	declarer, ok := newDeclarer(t, dir)
 	if !ok {
 		return
+	}
+	switch filepath.Base(name) {
+	case "node":
+		declarer.target = "node"
+	case "bun":
+		declarer.bun = name
 	}
 	if strings.ContainsRune(name, filepath.Separator) {
 		if err := declarer.path(name, false); err != nil {
@@ -225,54 +234,6 @@ func (d *declarer) inside(name string) (string, bool) {
 	return path, true
 }
 
-var scriptExtensions = []string{".js", ".mjs", ".cjs", ".ts", ".mts", ".cts", ".jsx", ".tsx"}
-
-// relativeImport matches the relative specifiers of static and dynamic
-// imports, re-exports and require calls.
-var relativeImport = regexp.MustCompile(`(?:\bfrom|\bimport|\brequire)\s*\(?\s*["'](\.\.?/[^"'\n]+)["']`)
-
-// script declares the relative imports of a JavaScript or TypeScript file,
-// transitively. A specifier that names no file as written declares its
-// directory, which holds every file resolution could pick.
-func (d *declarer) script(path string) error {
-	if !slices.Contains(scriptExtensions, filepath.Ext(path)) || d.scripts[path] {
-		return nil
-	}
-	d.scripts[path] = true
-	source, err := os.ReadFile(path)
-	if err != nil {
-		return err
-	}
-	// The nearest package.json decides how Node and Bun load the file (its
-	// module type, imports map and exports), so each one up to the
-	// repository root, present or not, is an input.
-	for dir := filepath.Dir(path); ; dir = filepath.Dir(dir) {
-		if _, ok := d.inside(dir); !ok {
-			break
-		}
-		d.entries = append(d.entries, "open "+filepath.Join(dir, "package.json")+"\n")
-		if dir == d.root {
-			break
-		}
-	}
-	for _, match := range relativeImport.FindAllSubmatch(source, -1) {
-		target := filepath.Join(filepath.Dir(path), string(match[1]))
-		if _, ok := d.inside(target); !ok {
-			continue
-		}
-		if info, err := os.Stat(target); err == nil && !info.IsDir() {
-			if err := d.path(target, true); err != nil {
-				return err
-			}
-			continue
-		}
-		if directory, ok := d.inside(filepath.Dir(target)); ok {
-			d.entries = append(d.entries, "open "+directory+"\n")
-		}
-	}
-	return nil
-}
-
 // bunFiles are the files Bun reads from its working directory unasked: its
 // configuration and the environment files it loads.
 var bunFiles = []string{"bunfig.toml", "package.json", ".env", ".env.local", ".env.development", ".env.development.local", ".env.production", ".env.production.local", ".env.test", ".env.test.local"}
@@ -290,7 +251,10 @@ func (d *declarer) bunConfiguration() {
 var goSubcommands = []string{"build", "install", "list", "run", "test", "vet"}
 
 // goValueFlags take the next argument as their value unless written -flag=value.
-var goValueFlags = []string{"-C", "-asmflags", "-bench", "-benchtime", "-count", "-covermode", "-coverpkg", "-coverprofile", "-cpu", "-exec", "-f", "-gcflags", "-ldflags", "-mod", "-modfile", "-o", "-overlay", "-p", "-parallel", "-pkgdir", "-run", "-skip", "-tags", "-timeout", "-toolexec"}
+var goValueFlags = []string{"-C", "-asmflags", "-bench", "-benchtime", "-blockprofile", "-blockprofilerate", "-buildmode", "-compiler", "-count", "-covermode", "-coverpkg", "-coverprofile", "-cpu", "-cpuprofile", "-exec", "-f", "-fuzz", "-fuzzcachedir", "-fuzzminimizetime", "-fuzztime", "-gccgoflags", "-gcflags", "-installsuffix", "-ldflags", "-list", "-memprofile", "-memprofilerate", "-mod", "-modfile", "-mutexprofile", "-mutexprofilefraction", "-o", "-outputdir", "-overlay", "-p", "-parallel", "-pgo", "-pkgdir", "-run", "-shuffle", "-skip", "-tags", "-timeout", "-toolexec", "-trace", "-vet"}
+
+// goBoolFlags take no value. A flag in neither list fails the declaration.
+var goBoolFlags = []string{"-a", "-asan", "-benchmem", "-buildvcs", "-cover", "-deps", "-e", "-export", "-failfast", "-find", "-fullpath", "-i", "-json", "-linkshared", "-m", "-modcacherw", "-msan", "-n", "-race", "-short", "-test", "-trimpath", "-u", "-v", "-work", "-x"}
 
 // goListFlags change which packages a build loads, so go list repeats them.
 var goListFlags = []string{"-mod", "-modfile", "-overlay", "-tags"}
@@ -339,6 +303,11 @@ arguments:
 		}
 		flagName, value, hasValue := strings.Cut(strings.TrimPrefix(arg, "-"), "=")
 		flagName = "-" + strings.TrimPrefix(flagName, "-")
+		if !hasValue && !slices.Contains(goValueFlags, flagName) && !slices.Contains(goBoolFlags, flagName) {
+			// Unknown: it may take the next argument, which would then be
+			// misread as the package and leave the real one undeclared.
+			return goInvocation{}, false, fmt.Errorf("go flag %s is unknown to testinputs; add it to goValueFlags or goBoolFlags", arg)
+		}
 		if !hasValue && slices.Contains(goValueFlags, flagName) {
 			if i+1 >= len(args) {
 				return goInvocation{}, false, fmt.Errorf("flag %s has no value", arg)
@@ -374,10 +343,10 @@ func (d *declarer) goPackages(args []string) error {
 	}
 	key := strings.Join(append(append([]string{dir, subcommand}, listFlags...), patterns...), "\x00")
 	declared.Lock()
-	list := declared.goLists[key]
+	list := declared.memo[key]
 	if list == nil {
-		list = &goList{}
-		declared.goLists[key] = list
+		list = &memo{}
+		declared.memo[key] = list
 	}
 	declared.Unlock()
 	list.once.Do(func() { list.entries, list.err = d.listPackages(dir, subcommand == "test", listFlags, patterns) })
