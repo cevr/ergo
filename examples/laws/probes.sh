@@ -547,15 +547,21 @@ else
   fail R4-o3-run "go=$(head -c 200 <<< "$out_go") js=$(head -c 200 <<< "$out_js")"
 fi
 # o1: a live run on both targets may add refutations but never replaces the
-# ledger, so it cannot clear a refutation a non-live run recorded.
-ledger=dist/law-names.laws.refutations.json
-jq -c '.refutations += [{"key": "*", "target": "both", "failure": "standing refutation from a non-live run"}]' "$ledger" > law-names.ledger && cp law-names.ledger "$ledger"
-"$ef" test --live --target both law-names.ef > law-names.live.out 2> law-names.live.err
+# ledger, so it cannot clear a refutation a non-live run recorded. The
+# fixture is the lawful order.ef, which every prototype head checks.
+cp "$here/order.ef" live.ef
+laws live.ef
+ledger=dist/live.laws.refutations.json
+jq -c '.refutations += [{"key": "*", "target": "both", "failure": "standing refutation from a non-live run"}]' "$ledger" > live.ledger && cp live.ledger "$ledger"
+"$ef" test --live --target both live.ef > live.live.out 2> live.live.err
 kept=$(jq -r '[.refutations[] | .failure] | join(",")' "$ledger" 2>/dev/null)
-if [[ "$kept" == *"standing refutation from a non-live run"* ]] && ! "$ef" build --target go law-names.ef > /dev/null 2> law-names.build.err && grep -aq '^EF172 a cross-target refutation stands' law-names.build.err; then
-  pass R4-o1-live "after an agreeing ef test --live --target both the ledger still holds the standing refutation, and the go build is refused: $(head -c 110 law-names.build.err)"
+# Then an ordinary single-target run, whose tested receipt is current: only
+# the ledger can still refuse the build.
+"$ef" test --target go live.ef > live.go.out 2> live.go.err
+if [[ "$kept" == *"standing refutation from a non-live run"* ]] && ! "$ef" build --target go live.ef > /dev/null 2> live.build.err && grep -aq '^EF172 a cross-target refutation stands' live.build.err; then
+  pass R4-o1-live "after an agreeing ef test --live --target both and an ordinary ef test --target go, the ledger still holds the standing refutation and the go build is refused: $(head -c 110 live.build.err)"
 else
-  fail R4-o1-live "ledger after the live run: ${kept:-empty}; $(head -c 160 law-names.live.err)"
+  fail R4-o1-live "ledger after the live run: ${kept:-empty}; go build after ef test --target go: $( [[ -s live.build.err ]] && head -c 160 live.build.err || echo admitted)"
 fi
 # m3: a receipt that is JSON but not a receipt is refused (EF191), even with
 # the ledger deleted; m4: so is a ledger with trailing data.
