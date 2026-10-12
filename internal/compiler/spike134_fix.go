@@ -11,34 +11,42 @@ import (
 // Spike #134 option H, review 2 M1: the prototype of `ef fix` for the owned
 // fork rule. It wraps in `scope { }` only the region from a fork to the
 // statement-level observation of its handle (a join or an interrupt) in the
-// same block, and only when the wrap is provably inert:
+// same block, and only when nothing inside the new scope runs anything
+// except the owned forks and their joins, plus pure local computation
+// (review 4, Major 1; the orchestrator's structural rule). The rule never
+// trusts a call by its name or by the purity of its operands:
 //
 //   - the fork's operand only builds a recipe: a name, or a call on names,
-//     literals and pure constructors (review 3, Major 1a: Go evaluates the
-//     operand under the caller's owner before forking);
-//   - the observations' recovery and fallback operands are pure too;
+//     literals and pure constructors, optionally under the timeout and
+//     provide postfixes (review 3, Major 1a: Go evaluates the operand under
+//     the caller's owner before forking);
+//   - no handler appears anywhere in the region, neither on an observation
+//     nor on a fork operand: catch, recover and orFail are reported, since
+//     a handler's code runs under whichever owner runs it (review 4, r1, r2);
+//   - every observation is a whole statement, `run h.join()`,
+//     `run h.interrupt()` or `let v = run h.join()`;
+//   - every other statement of the region is a `let` of a pure local value
+//     (names, literals, constructors, comparisons and boolean operators):
+//     no `run` of any service or function, whatever its name (review 4, r8:
+//     Clock and Console are replaceable services), no fork, no block, no fail;
 //   - the handle is used nowhere except at its observations;
-//   - every other statement of the region is inert: it runs nothing except
-//     non-acquiring, non-failing builtins (Console.log, Clock.sleep, the
-//     test Scheduler and Sync.signal), forks
-//     nothing and fails nothing, so no resource changes owner and no exit
-//     leaves the region early;
 //   - only the region's last statement may fail, so at every exit of the
 //     region every child it started has been observed;
 //   - no name bound in the region is used after it, except the last
 //     statement's own `let`, which becomes `let v = scope { ... }`.
 //
-// Under those conditions the children are the last things registered with
-// the dynamic owner when they start and are done when the region ends, so
-// the exits, the outputs, the failures and the owner's LIFO close order are
-// unchanged. One observation does change (review 3, Major 1b): the owner
+// So the only code that executes inside the new scope is the forked
+// recipes, each in its own child owner as before, and the joins. The
+// children are the last things registered with the dynamic owner when they
+// start and are done when the region ends, so the exits, the outputs, the
+// failures, the owner's LIFO close order and the resources each owner holds
+// are unchanged. One observation does change (review 3, Major 1b): the owner
 // tree. A joined child stays listed under the enclosing owner today, and
 // after the fix it is listed under the new scope, which has closed; so a
 // later Runtime.inspect reports fewer children. That difference is
 // documented and asserted, not hidden.
 // Everything else is left alone and reported with a reason and a manual
-// migration: fire-and-forget children, handles returned or passed on,
-// acquisitions inside the region, and early failure exits.
+// migration.
 
 // FixReport is one fork that the fix leaves for manual migration.
 type FixReport struct {
@@ -59,7 +67,8 @@ const (
 	fixFireAndForget = "fire-and-forget child: the handle is never joined or interrupted in the forking block"
 	fixHandleEscapes = "the handle is used other than at a statement-level join or interrupt (returned, passed, stored, raced or cancelled)"
 	fixNotStatement  = "the fork is not the value of a let statement"
-	fixRegionActs    = "a statement inside the fork-to-join region runs, acquires or fails"
+	fixRegionActs    = "a statement inside the fork-to-join region runs something other than the forks and their joins (a service or function call, whatever its name), forks, opens a block or fails"
+	fixRegionHandler = "the region contains a handler (catch, recover or orFail), whose code would run under the new scope instead of the enclosing owner"
 	fixEarlyFailure  = "an observation that can fail is followed by another observation, so a failure would leave a child running"
 	fixBindingAfter  = "a name bound inside the region is used after it"
 	fixUnchecked     = "the legacy source does not check, so the region's failure rows are unknown"
@@ -72,7 +81,8 @@ var fixManual = map[string]string{
 	fixFireAndForget: "put the fork in the scope that should own the child: usually the caller's (pass the recipe up and fork it there), or the provide block whose provision the child should live as long as (layer worker entries are not part of option H; see U-workers)",
 	fixHandleEscapes: "keep the handle inside one scope; return the child's result instead of the handle, or fork the recipe where the handle is used",
 	fixNotStatement:  "bind the fork with let inside a scope",
-	fixRegionActs:    "wrap the region by hand and decide which owner the acquired resource or the earlier failure belongs to",
+	fixRegionActs:    "move the other statements out of the region, or wrap it by hand and decide which owner what they run belongs to",
+	fixRegionHandler: "join plainly inside the scope and apply the handler to the scope's result outside it, or wrap by hand and decide which owner the handler's work belongs to",
 	fixEarlyFailure:  "join the children in an order where only the last observation can fail, or wrap by hand and accept that the failure interrupts the siblings",
 	fixBindingAfter:  "return the value from the scope block, or wrap a larger region by hand",
 	fixUnchecked:     "fix the legacy diagnostics first",
@@ -204,37 +214,53 @@ func (f *fixer) pureRecipe(e *Expr) bool {
 			}
 		}
 		return true
-	case "catch", "recover", "orFail", "timeout", "provide", "provideLayer":
+	case "timeout", "provide", "provideLayer", "catch", "recover", "orFail":
+		// Building a postfix is pure when its operands are. Whether a handler
+		// may appear at all is decided separately (fixRegionHandler).
 		return f.pureRecipe(e.Left) && f.pureValue(e.Right)
 	}
 	return false
 }
 
-// pureObservation reports an observation whose recovery and fallback
-// operands are pure, so evaluating them inside the new scope acquires and
-// runs nothing (review 3, Major 1: fixInert skipped them).
-func (f *fixer) pureObservation(e *Expr) bool {
-	for e != nil {
-		switch {
-		case e.Kind == "call" && e.Left != nil && e.Left.Kind == "member" && (e.Left.Name == "join" || e.Left.Name == "interrupt"):
-			return len(e.Args) == 0
-		case e.Kind == "catch" || e.Kind == "recover" || e.Kind == "orFail":
-			if !f.pureValue(e.Right) {
-				return false
-			}
-			e = e.Left
-		case e.Kind == "call" && e.Left != nil && e.Left.Kind == "member" && slices.Contains([]string{"catch", "recover", "orFail"}, e.Left.Name):
-			for _, arg := range e.Args {
-				if !f.pureValue(arg) {
-					return false
-				}
-			}
-			e = e.Left.Left
-		default:
-			return false
+// pureLocal reports a value computed locally without running, acquiring or
+// failing: a pure value, or comparisons and boolean operators over pure
+// locals. Arithmetic is excluded because it can fail at run time.
+func (f *fixer) pureLocal(e *Expr) bool {
+	if e != nil && e.Kind == "binary" {
+		switch e.Name {
+		case "==", "!=", "<", "<=", ">", ">=", "&&", "||":
+			return f.pureLocal(e.Left) && f.pureLocal(e.Right)
 		}
+		return false
 	}
-	return false
+	return f.pureValue(e)
+}
+
+// fixContainsHandler reports a catch, recover or orFail anywhere in e.
+func fixContainsHandler(e *Expr) bool {
+	found := false
+	fixWalk(e, func(x *Expr) bool {
+		if x.Kind == "catch" || x.Kind == "recover" || x.Kind == "orFail" ||
+			(x.Kind == "call" && x.Left != nil && x.Left.Kind == "member" && slices.Contains([]string{"catch", "recover", "orFail"}, x.Left.Name)) {
+			found = true
+		}
+		return !found
+	})
+	return found
+}
+
+// plainObservation is the handle observed by a statement that is exactly
+// `run h.join()`, `run h.interrupt()` or `let v = run h.join()`.
+func plainObservation(s *Statement) string {
+	if (s.Kind != "expr" && s.Kind != "let") || s.Payload != nil || s.Value == nil || s.Value.Kind != "run" {
+		return ""
+	}
+	e := s.Value.Left
+	if e == nil || e.Kind != "call" || len(e.Args) != 0 || len(e.Fields) != 0 || e.Left == nil || e.Left.Kind != "member" ||
+		(e.Left.Name != "join" && e.Left.Name != "interrupt") || e.Left.Left == nil || e.Left.Left.Kind != "name" {
+		return ""
+	}
+	return e.Left.Left.Name
 }
 
 func (f *fixer) report(span Span, reason string) {
@@ -276,8 +302,13 @@ func (f *fixer) block(b *Block) {
 	}
 	var fixable []*candidate
 	for _, c := range candidates {
-		if !f.pureRecipe(b.Statements[c.at].Value.Left) {
+		operand := b.Statements[c.at].Value.Left
+		if !f.pureRecipe(operand) {
 			f.report(c.span, fixOperandActs)
+			continue
+		}
+		if fixContainsHandler(operand) {
+			f.report(c.span, fixRegionHandler)
 			continue
 		}
 		reason := f.observations(b, c)
@@ -360,8 +391,8 @@ func (f *fixer) region(b *Block, group []*candidate) {
 		if forks[k] {
 			continue
 		}
-		if !f.inert(s, observations[k]) {
-			fail(fixRegionActs)
+		if reason := f.regionStatement(s, observations[k]); reason != "" {
+			fail(reason)
 			return
 		}
 	}
@@ -471,49 +502,30 @@ func fixObservedName(e *Expr) string {
 	return ""
 }
 
-// inert reports whether s runs nothing but non-failing builtins and
-// observations (when observation is true) with pure fallback operands, forks
-// nothing and fails nothing.
-func (f *fixer) inert(s *Statement, observation bool) bool {
-	if s.Kind == "fail" {
-		return false
-	}
-	inert := true
+// regionStatement returns the reason a statement inside a region would
+// run code under the new scope, or "" when it runs nothing but an
+// observation (when observation is true) or computes a pure local value.
+func (f *fixer) regionStatement(s *Statement, observation bool) string {
+	var handler bool
 	fixWalkStatement(s, func(e *Expr) bool {
-		if !inert {
-			return false
+		if fixContainsHandler(e) {
+			handler = true
 		}
-		switch e.Kind {
-		case "fork", "scope", "provide", "provideLayer", "race":
-			inert = false
-			return false
-		case "run":
-			if observation && fixObservedName(e.Left) != "" {
-				if !f.pureObservation(e.Left) {
-					inert = false
-				}
-				return false
-			}
-			if !fixBuiltinRun(e.Left) {
-				inert = false
-				return false
-			}
-		}
-		return true
-	})
-	return inert
-}
-
-func fixBuiltinRun(e *Expr) bool {
-	if e == nil || e.Kind != "call" || e.Left == nil || e.Left.Kind != "member" || e.Left.Left == nil || e.Left.Left.Kind != "name" {
 		return false
+	})
+	if handler {
+		return fixRegionHandler
 	}
-	switch e.Left.Left.Name + "." + e.Left.Name {
-	case "Console.log", "Clock.sleep", "Scheduler.sleep", "Scheduler.advance", "Scheduler.awaitRegistration", "Sync.signal":
-		// Builtins with an empty failure row that acquire nothing.
-		return true
+	if observation {
+		if plainObservation(s) == "" {
+			return fixRegionActs
+		}
+		return ""
 	}
-	return false
+	if s.Kind == "let" && s.Payload == nil && f.pureLocal(s.Value) {
+		return ""
+	}
+	return fixRegionActs
 }
 
 func fixCountName(s *Statement, name string) int {

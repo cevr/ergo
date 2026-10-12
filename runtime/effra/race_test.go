@@ -3,6 +3,7 @@ package effra
 import (
 	"context"
 	"errors"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -116,47 +117,100 @@ func TestRaceSuccessfulWinnerOfACancelledParentIsObservedAsInterruption(t *testi
 	}
 }
 
-// TestRaceCancelledBeforeSelectionAbandonsBothArms: a parent cancelled before
-// either arm completes is an interruption in either arm order, whether the
-// arms would never complete or would complete with a success or a failure
-// after the cancellation (review 3, Minor 6: wider than Race(never, never)).
+// TestRaceCancelledBeforeSelectionAbandonsBothArms: a parent cancelled after
+// both arms have started and before either completes is an interruption in
+// either arm order, whether the arms would never complete or would complete
+// with a success or a failure after the cancellation (review 3, Minor 6).
+// Review 4, Minor 1: the race is entered and both arms are running before
+// the cancellation (an ordering point, not a pre-cancelled context, which
+// Invoke's first checkpoint refuses before the program runs). The test
+// counts race entries, arm starts and arm completions, and checks that the
+// race publishes only after every arm has finished (K2).
 func TestRaceCancelledBeforeSelectionAbandonsBothArms(t *testing.T) {
-	never := func(fc *FiberContext) Exit[int] {
-		<-fc.ctx.Done()
-		return Interrupt[int](fc.ctx.Err())
+	type counters struct {
+		raceEntered, armsStarted, armsFinished atomic.Int32
+		started                                chan struct{}
+	}
+	never := func(c *counters) Effect[int] {
+		return func(fc *FiberContext) Exit[int] {
+			defer c.armsFinished.Add(1)
+			c.armsStarted.Add(1)
+			c.started <- struct{}{}
+			<-fc.ctx.Done()
+			return Interrupt[int](fc.ctx.Err())
+		}
 	}
 	// gated arms ignore cancellation and complete only when the gate opens,
 	// which happens after the parent is cancelled.
-	gated := func(gate chan struct{}, outcome Exit[int]) Effect[int] {
+	gated := func(c *counters, gate chan struct{}, outcome Exit[int]) Effect[int] {
 		return func(fc *FiberContext) Exit[int] {
+			defer c.armsFinished.Add(1)
+			c.armsStarted.Add(1)
+			c.started <- struct{}{}
 			<-gate
 			return outcome
 		}
 	}
 	cases := []struct {
 		name  string
-		build func(gate chan struct{}) Effect[int]
+		gated bool
+		build func(c *counters, gate chan struct{}) (Effect[int], Effect[int])
 	}{
-		{"never-never", func(chan struct{}) Effect[int] { return Race(never, never) }},
-		{"success-never", func(g chan struct{}) Effect[int] { return Race(gated(g, Succeed(1)), never) }},
-		{"never-success", func(g chan struct{}) Effect[int] { return Race(never, gated(g, Succeed(1))) }},
-		{"failure-never", func(g chan struct{}) Effect[int] { return Race(gated(g, Fail[int]("Boom", nil)), never) }},
-		{"never-failure", func(g chan struct{}) Effect[int] { return Race(never, gated(g, Fail[int]("Boom", nil))) }},
-		{"success-failure", func(g chan struct{}) Effect[int] {
-			return Race(gated(g, Succeed(1)), gated(g, Fail[int]("Boom", nil)))
+		{"never-never", false, func(c *counters, _ chan struct{}) (Effect[int], Effect[int]) { return never(c), never(c) }},
+		{"success-never", true, func(c *counters, g chan struct{}) (Effect[int], Effect[int]) {
+			return gated(c, g, Succeed(1)), never(c)
 		}},
-		{"failure-success", func(g chan struct{}) Effect[int] {
-			return Race(gated(g, Fail[int]("Boom", nil)), gated(g, Succeed(1)))
+		{"never-success", true, func(c *counters, g chan struct{}) (Effect[int], Effect[int]) {
+			return never(c), gated(c, g, Succeed(1))
+		}},
+		{"failure-never", true, func(c *counters, g chan struct{}) (Effect[int], Effect[int]) {
+			return gated(c, g, Fail[int]("Boom", nil)), never(c)
+		}},
+		{"never-failure", true, func(c *counters, g chan struct{}) (Effect[int], Effect[int]) {
+			return never(c), gated(c, g, Fail[int]("Boom", nil))
+		}},
+		{"success-failure", true, func(c *counters, g chan struct{}) (Effect[int], Effect[int]) {
+			return gated(c, g, Succeed(1)), gated(c, g, Fail[int]("Boom", nil))
+		}},
+		{"failure-success", true, func(c *counters, g chan struct{}) (Effect[int], Effect[int]) {
+			return gated(c, g, Fail[int]("Boom", nil)), gated(c, g, Succeed(1))
 		}},
 	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			c := &counters{started: make(chan struct{}, 2)}
 			gate := make(chan struct{})
+			left, right := tc.build(c, gate)
+			program := func(fc *FiberContext) Exit[int] {
+				c.raceEntered.Add(1)
+				return Race(left, right)(fc)
+			}
 			ctx, cancel := context.WithCancel(context.Background())
-			cancel()
+			defer cancel()
 			done := make(chan Exit[int], 1)
-			go func() { done <- RunContext(ctx, c.build(gate)) }()
-			time.Sleep(5 * time.Millisecond)
+			go func() { done <- RunContext(ctx, program) }()
+			for i := 0; i < 2; i++ {
+				select {
+				case <-c.started:
+				case <-time.After(3 * time.Second):
+					t.Fatalf("arm %d never started", i+1)
+				}
+			}
+			// Ordering point: the race is entered and both arms run.
+			if c.raceEntered.Load() != 1 || c.armsStarted.Load() != 2 || c.armsFinished.Load() != 0 {
+				t.Fatalf("before cancellation: race entered %d, arms started %d, finished %d; want 1, 2, 0",
+					c.raceEntered.Load(), c.armsStarted.Load(), c.armsFinished.Load())
+			}
+			cancel()
+			if tc.gated {
+				// K2: a gated arm ignores cancellation, so the race cannot
+				// publish before it finishes.
+				select {
+				case exit := <-done:
+					t.Fatalf("race completed before its gated arm finished: %+v", exit)
+				case <-time.After(20 * time.Millisecond):
+				}
+			}
 			close(gate)
 			select {
 			case exit := <-done:
@@ -166,6 +220,11 @@ func TestRaceCancelledBeforeSelectionAbandonsBothArms(t *testing.T) {
 			case <-time.After(3 * time.Second):
 				t.Fatal("the race did not complete")
 			}
+			if c.raceEntered.Load() != 1 || c.armsStarted.Load() != 2 || c.armsFinished.Load() != 2 {
+				t.Fatalf("after the race: race entered %d, arms started %d, finished %d; want 1, 2, 2",
+					c.raceEntered.Load(), c.armsStarted.Load(), c.armsFinished.Load())
+			}
+			t.Logf("race entered %d, arms started %d, arms finished %d", c.raceEntered.Load(), c.armsStarted.Load(), c.armsFinished.Load())
 		})
 	}
 }

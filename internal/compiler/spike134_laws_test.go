@@ -514,6 +514,177 @@ effect fn program() -> void raises { Bad } uses { Clock, Console } {
 	}
 }
 
+// Review 4, Minor 2: the K17 lowering of a service-only provide block is
+// hygienic. The provider is resolved at the header, so a body local spelled
+// like the provider does not change the provision; the inner block of a
+// nesting still wins (K10). Both targets print the same.
+func TestSpike134ProvideBlockResolvesItsProviderAtTheHeader(t *testing.T) {
+	const silent = `impl Silent for Console {
+    effect fn log(message: string) -> void { void }
+}
+`
+	for _, c := range []struct{ name, body, want string }{
+		{"a body local spelled like the provider", `effect fn main() -> void {
+    provide Console = Stdout {
+        let Stdout = Silent
+        run Console.log("visible")
+    }
+}
+`, "visible\n"},
+		{"control: a body local with another name", `effect fn main() -> void {
+    provide Console = Stdout {
+        let Other = Silent
+        run Console.log("visible")
+    }
+}
+`, "visible\n"},
+		{"the inner block wins", `effect fn main() -> void {
+    provide Console = Stdout {
+        provide Console = Silent {
+            run Console.log("hidden")
+        }
+        run Console.log("outer")
+    }
+}
+`, "outer\n"},
+		{"an inner local spelled like the outer binding's provider", `effect fn main() -> void {
+    provide Console = Stdout {
+        provide Console = Silent {
+            let Stdout = Silent
+            run Console.log("hidden")
+        }
+        let Silent = Stdout
+        run Console.log("outer")
+    }
+}
+`, "outer\n"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			source := silent + c.body
+			goOut, jsOut := spike134RunGo(t, source), spike134RunJS(t, source)
+			if goOut != c.want || jsOut != c.want {
+				t.Fatalf("go %q, js %q, want %q", goOut, jsOut, c.want)
+			}
+		})
+	}
+}
+
+// Review 4, Minor 2: a service-only provide block is one provision boundary
+// for lint. Its per-recipe lowering folds into one provision fact, so a body
+// whose handle join and other recipes do not need the service yields no
+// EFL002 while some recipe does, and exactly one EFL002 when none does. A
+// bare `run h` on a handle the body forks is not wrapped (note §6.5).
+func TestSpike134ProvideBlockIsOneProvisionForLint(t *testing.T) {
+	const owner = `effect fn tick() -> string uses { Console } {
+    run Console.log("tick")
+    "ticked"
+}
+effect fn owner() -> string uses { Clock } {
+    provide Console = Stdout {
+        let h = fork tick()
+        run Clock.sleep(1ms)
+        let v = run h
+        run Console.log("joined " + v)
+        v
+    }
+}
+effect fn program() -> void uses { Clock, Console } {
+    run Console.log(run owner())
+}
+`
+	r := CompileFor(lawPrelude+owner, "go")
+	if !r.Checked {
+		t.Fatalf("refused: %+v", r.Diagnostics)
+	}
+	for _, d := range r.Lint(false).LintDiagnostics {
+		if d.Code == "EFL002" {
+			t.Fatalf("spurious redundant-provision finding: %+v", d)
+		}
+	}
+	var wrappedJoins, generated int
+	mentionsH := func(e *Expr) bool {
+		found := false
+		var walk func(x *Expr)
+		walk = func(x *Expr) {
+			if x == nil || found {
+				return
+			}
+			if x.Kind == "name" && x.Name == "h" {
+				found = true
+			}
+			walk(x.Left)
+			walk(x.Right)
+			for _, a := range x.Args {
+				walk(a)
+			}
+		}
+		walk(e)
+		return found
+	}
+	for _, function := range r.Program.Functions {
+		if function.Name != "owner" {
+			continue
+		}
+		var visit func(e *Expr)
+		visit = func(e *Expr) {
+			if e == nil {
+				return
+			}
+			if e.Kind == "provide" && e.provideBlock != 0 {
+				generated++
+				if mentionsH(e.Left) {
+					wrappedJoins++
+				}
+			}
+			visit(e.Left)
+			visit(e.Right)
+			for _, a := range e.Args {
+				visit(a)
+			}
+			walkExprBlocks(e, func(b *Block) {
+				for _, s := range b.Statements {
+					visit(s.Value)
+					visit(s.Payload)
+				}
+			})
+		}
+		for _, s := range function.Body.Statements {
+			visit(s.Value)
+		}
+	}
+	// tick() under fork, Clock.sleep and Console.log are provided; run h is not.
+	if wrappedJoins != 0 || generated != 3 {
+		t.Fatalf("want the handle join unwrapped and three generated provisions, got wrapped joins=%d generated=%d", wrappedJoins, generated)
+	}
+	lines := lawRun(t, owner)
+	if strings.Join(lines, ",") != "tick,joined ticked,ticked" {
+		t.Fatalf("output %q", lines)
+	}
+	redundant := CompileFor(lawPrelude+`effect fn quiet() -> string {
+    provide Console = Stdout {
+        let a = run fast("a")
+        let b = run fast("b")
+        a + b
+    }
+}
+effect fn program() -> void uses { Clock, Console } {
+    run Console.log(run quiet())
+}
+`, "go")
+	if !redundant.Checked {
+		t.Fatalf("refused: %+v", redundant.Diagnostics)
+	}
+	findings := 0
+	for _, d := range redundant.Lint(false).LintDiagnostics {
+		if d.Code == "EFL002" {
+			findings++
+		}
+	}
+	if findings != 1 {
+		t.Fatalf("want one EFL002 for a block none of whose recipes needs Console, got %d", findings)
+	}
+}
+
 // Provision-lifetime workers are not part of option H (re-plan decision 1):
 // review 3 found the round-3 layer `fork w(args)` entry unsound. Its code is
 // kept behind EFFRA_SPIKE134_WORKERS=1 so the follow-up unit (U-workers)

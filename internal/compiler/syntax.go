@@ -74,6 +74,9 @@ type parser struct {
 	// (spike #134 option H prototype).
 	owners int
 	inBody bool
+	// provideBlocks numbers the service-only provide blocks of the file, so
+	// each block's header bindings get a name of their own (spike #134 K17).
+	provideBlocks int
 	// ownedForks applies option H's owner rule and fork-handle reading to a
 	// file written in the H surface. This per-file switch is prototype-only:
 	// the production switch is an explicit edition (note §6.2). Today's
@@ -433,7 +436,11 @@ type Expr struct {
 	// join recipe (spike #134 H): the receiver of a fiber operation, the
 	// operand of interrupt, a let's whole value, or a block's yielded value.
 	// Every other read of a Fiber-typed local runs as its join.
-	handleReceiver   bool
+	handleReceiver bool
+	// provideBlock is the number of the spike #134 service-only provide
+	// block whose K17 lowering generated this provision, zero otherwise;
+	// lint folds a block's provisions of one service into one fact.
+	provideBlock     int
 	constructorType  *sourceType
 	ResolvedTemplate *Record
 	Kind             string
@@ -1566,11 +1573,21 @@ func (p *parser) expr(min int) *Expr {
 			// A header of service entries: K17 is the lowering. The block is a
 			// scope whose body is the written body with each service provided
 			// to every recipe it runs or forks, so any block body is admitted.
-			// An inner provide block was lowered first, so its provider sits
-			// closer to the recipe and wins (K10).
+			// Each provider is resolved once, at the header: it is bound to a
+			// name no source can spell before the body, and the generated
+			// provisions name that binding, so a body local spelled like the
+			// provider cannot capture it (review 4, Minor 2). An inner provide
+			// block was lowered first, so its provider sits closer to the
+			// recipe and wins (K10).
+			p.provideBlocks++
+			var header []*Statement
 			for i := range services {
-				provideToBody(body, services[i], providers[i], start.span)
+				binding := token{kind: "name", text: fmt.Sprintf("efΠprovide%d_%d", p.provideBlocks, i), span: providers[i].span}
+				header = append(header, &Statement{Kind: "let", Name: binding.text, NameSpan: providers[i].span, Span: providers[i].span, Extent: providers[i].span,
+					Value: &Expr{Kind: "name", Name: providers[i].text, Span: providers[i].span}})
+				provideToBody(body, services[i], binding, start.span, p.provideBlocks)
 			}
+			body.Statements = append(header, body.Statements...)
 			e.Kind = "scope"
 			e.Then = body
 			break
@@ -2129,13 +2146,33 @@ func spike134DumpRefused(source string, diagnostic Diagnostic) {
 
 // provideToBody provides service by provider to every recipe that body runs
 // or forks, at any depth (spike #134 option H, K17: `provide S = p { body }`
-// behaves as `scope { body' }`). A service entry is a pure implementation
-// value with no build and no release, so providing it per recipe is the same
-// as providing it once for the block.
-func provideToBody(body *Block, service, provider token, span Span) {
+// behaves as `let x = p; scope { body' }` with x fresh). A service entry is a
+// pure implementation value with no build and no release, so providing it
+// per recipe is the same as providing it once for the block. provider is the
+// header binding, never the source name. A join of a handle the body forks
+// (`run c`) runs no recipe the provision could reach and is left alone; if
+// such a name is rebound to a recipe in a nested block, that recipe is not
+// provided and the checker refuses its missing service (fails closed).
+func provideToBody(body *Block, service, provider token, span Span, block int) {
+	handles := map[string]bool{}
+	var collect func(b *Block)
+	collect = func(b *Block) {
+		if b == nil {
+			return
+		}
+		for _, s := range b.Statements {
+			if s.Kind == "let" && s.Value != nil && s.Value.Kind == "fork" {
+				handles[s.Name] = true
+			}
+			for _, e := range []*Expr{s.Value, s.Payload} {
+				walkExprBlocks(e, collect)
+			}
+		}
+	}
+	collect(body)
 	var visit func(e *Expr)
 	wrap := func(recipe *Expr) *Expr {
-		return &Expr{Kind: "provide", Name: service.text, NameSpan: service.span, Left: recipe, Right: &Expr{Kind: "name", Name: provider.text, Span: provider.span}, Span: span}
+		return &Expr{Kind: "provide", Name: service.text, NameSpan: service.span, Left: recipe, Right: &Expr{Kind: "name", Name: provider.text, Span: provider.span}, Span: span, provideBlock: block}
 	}
 	visitBlock := func(b *Block) {
 		if b == nil {
@@ -2163,11 +2200,37 @@ func provideToBody(body *Block, service, provider token, span Span) {
 		for _, arm := range e.Arms {
 			visitBlock(arm.Body)
 		}
-		if (e.Kind == "run" || e.Kind == "fork") && e.Left != nil && !isFiberOperation(e.Left) {
+		handleJoin := e.Kind == "run" && e.Left != nil && e.Left.Kind == "name" && handles[e.Left.Name]
+		if (e.Kind == "run" || e.Kind == "fork") && e.Left != nil && !isFiberOperation(e.Left) && !handleJoin {
 			e.Left = wrap(e.Left)
 		}
 	}
 	visitBlock(body)
+}
+
+// walkExprBlocks calls visit on every block nested in e.
+func walkExprBlocks(e *Expr, visit func(*Block)) {
+	if e == nil {
+		return
+	}
+	for _, b := range []*Block{e.Then, e.Else} {
+		if b != nil {
+			visit(b)
+		}
+	}
+	for _, arm := range e.Arms {
+		if arm.Body != nil {
+			visit(arm.Body)
+		}
+	}
+	walkExprBlocks(e.Left, visit)
+	walkExprBlocks(e.Right, visit)
+	for _, a := range e.Args {
+		walkExprBlocks(a, visit)
+	}
+	for _, f := range e.Fields {
+		walkExprBlocks(f.Value, visit)
+	}
 }
 
 // isFiberOperation reports a today's-spelling fiber operation on a handle

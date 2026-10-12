@@ -62,18 +62,31 @@ func TestSpike134FixWrapsOnlyInertRegions(t *testing.T) {
 	}{
 		{"join", `effect fn f() -> string { let h = fork quick(); run h.join() }`,
 			`effect fn f() -> string { scope { let h = fork quick(); run h.join() } }`, ""},
-		{"let join", `effect fn f() -> string uses { Console } {
+		{"let join with a pure local", `effect fn f() -> string {
     let h = fork quick()
-    run Console.log("started")
+    let ready = 1 == 1
     let v = run h.join()
     v + "!"
-}`, `effect fn f() -> string uses { Console } {
+}`, `effect fn f() -> string {
     let v = scope {
         let h = fork quick()
-        run Console.log("started")
+        let ready = 1 == 1
         run h.join()
     }
     v + "!"
+}`, ""},
+		{"two children", `effect fn f() -> string {
+    let a = fork quick()
+    let b = fork echo("b")
+    let x = run a.join()
+    run b.join()
+}`, `effect fn f() -> string {
+    scope {
+        let a = fork quick()
+        let b = fork echo("b")
+        let x = run a.join()
+        run b.join()
+    }
 }`, ""},
 		{"interrupt", `effect fn f() -> void uses { Clock } { let h = fork wait(); run h.interrupt() }`,
 			`effect fn f() -> void uses { Clock } { scope { let h = fork wait(); run h.interrupt() } }`, ""},
@@ -85,7 +98,13 @@ func TestSpike134FixWrapsOnlyInertRegions(t *testing.T) {
 		{"acting region", `effect fn f() -> string raises { Bad } { let h = fork quick(); let b = run bad(); run h.join() }`, "", fixRegionActs},
 		{"acting operand", `effect fn f() -> string { let h = fork echo(run quick()); run h.join() }`, "", fixOperandActs},
 		{"computed operand", `effect fn f() -> string { let h = fork echo("a" + "b"); run h.join() }`, "", fixOperandActs},
-		{"acting fallback", `effect fn f() -> string { let h = fork bad(); run h.join().catch<Bad>(run quick()) }`, "", fixRegionActs},
+		{"acting fallback", `effect fn f() -> string { let h = fork bad(); run h.join().catch<Bad>(run quick()) }`, "", fixRegionHandler},
+		{"pure fallback", `effect fn f() -> string { let h = fork bad(); run h.join().catch<Bad>("caught") }`, "", fixRegionHandler},
+		{"handler on the fork operand", `effect fn f() -> string { let h = fork bad().catch<Bad>("caught"); run h.join() }`, "", fixRegionHandler},
+		{"builtin service call in the region", `effect fn f() -> string uses { Console } { let h = fork quick(); run Console.log("started"); run h.join() }`, "", fixRegionActs},
+		{"sleep in the region", `effect fn f() -> string uses { Clock } { let h = fork quick(); run Clock.sleep(1ms); run h.join() }`, "", fixRegionActs},
+		{"arithmetic in the region", `effect fn f() -> string { let h = fork quick(); let n = 1 + 2; run h.join() }`, "", fixRegionActs},
+		{"observation nested in a call", `effect fn f() -> void uses { Console } { let h = fork quick(); run Console.log(run h.join()) }`, "", fixRegionActs},
 		{"early failure", `effect fn f() -> string raises { Bad } {
     let a = fork bad()
     let b = fork quick()
@@ -133,6 +152,89 @@ effect fn main() -> void {
 	got := Spike134Fix(source)
 	if got.Wrapped != 0 || got.Source != source || len(got.Reports) != 1 || got.Reports[0].Reason != fixOperandActs {
 		t.Fatalf("want the f1 fork refused with %q, got wrapped=%d reports=%+v", fixOperandActs, got.Wrapped, got.Reports)
+	}
+}
+
+// Review 4, Major 1: the fix must never trust a call by its name or by the
+// purity of its operands. r1 (a recover handler that acquires a file), r2 (a
+// recover handler that forks a child, partly wrapped in review 4's run) and
+// r8 (a Clock provided by an impl that acquires) each changed resources or
+// output when wrapped. Each is refused with its reason and left unchanged.
+func TestSpike134FixRefusesReviewFourCounterexamples(t *testing.T) {
+	for _, c := range []struct{ name, source, reason string }{
+		{"r1 acquiring recover handler", `error Bad
+effect fn bad() -> string raises { Bad } { fail Bad }
+effect fn reopen(e: Bad) -> string raises { IoError } uses { Files } {
+    let file = run Files.openRead("../../examples/fixture.txt")
+    run Files.readText(file)
+}
+effect fn sample() -> void raises { IoError } uses { Files, Runtime, Console } {
+    let h = fork bad()
+    let v = run h.join().recover<Bad>(reopen)
+    run Console.log(v)
+    let state = run Runtime.inspect()
+    run Console.log(state)
+}
+effect fn main() -> void raises { IoError } {
+    run sample().provide<Files>(LiveFiles).provide<Runtime>(RuntimeLive).provide<Console>(Stdout)
+}
+`, fixRegionHandler},
+		{"r2 forking recover handler", `error Bad
+effect fn bad() -> string raises { Bad } { fail Bad }
+effect fn late() -> void uses { Clock, Console } {
+    run Clock.sleep(30ms)
+    run Console.log("late child")
+}
+effect fn spawnLate(e: Bad) -> string uses { Clock, Console } {
+    let c = fork late()
+    "recovered"
+}
+effect fn sample() -> void uses { Clock, Console } {
+    let h = fork bad()
+    let v = run h.join().recover<Bad>(spawnLate)
+    run Console.log(v)
+    run Clock.sleep(80ms)
+    run Console.log("end")
+}
+effect fn main() -> void {
+    run sample().provide<Clock>(LiveClock).provide<Console>(Stdout)
+}
+`, fixRegionHandler},
+		{"r8 acquiring Clock", `effect fn quick() -> string { "quick" }
+effect fn touch() -> void raises { IoError } uses { Files } {
+    let file = run Files.openRead("../../examples/fixture.txt")
+    void
+}
+impl Recording for Clock uses { Files } {
+    effect fn sleep(milliseconds: i64) -> void { run touch().catch<IoError>(void) }
+}
+layer Rec provides { Clock } { Clock = Recording }
+effect fn sample() -> void uses { Console, Runtime, Files, Clock } {
+    let h = fork quick()
+    run Clock.sleep(1)
+    run h.join()
+    let state = run Runtime.inspect()
+    run Console.log(state)
+}
+effect fn main() -> void {
+    run sample().provide(Rec).provide<Files>(LiveFiles).provide<Runtime>(RuntimeLive).provide<Console>(Stdout)
+}
+`, fixRegionActs},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if r := compileMode(c.source, false); !r.Checked {
+				t.Fatalf("the counterexample must check under today's rules: %+v", r.Diagnostics)
+			}
+			got := Spike134Fix(c.source)
+			if got.Wrapped != 0 || got.Source != c.source || len(got.Reports) == 0 {
+				t.Fatalf("want the region refused and the source unchanged, got wrapped=%d reports=%+v", got.Wrapped, got.Reports)
+			}
+			for _, report := range got.Reports {
+				if report.Function == "sample" && report.Reason != c.reason {
+					t.Fatalf("want %q for sample's fork, got %+v", c.reason, got.Reports)
+				}
+			}
+		})
 	}
 }
 
@@ -220,7 +322,6 @@ effect fn failLate() -> string raises { Bad } uses { Clock } {
 	for _, c := range []struct{ name, body, want string }{
 		{"deadline during the region", `effect fn region() -> string uses { Clock, Console } {
     let h = fork slowLog("child")
-    run Console.log("region started")
     run h.join()
 }
 effect fn program() -> void uses { Clock, Console, Scheduler } {
@@ -228,11 +329,10 @@ effect fn program() -> void uses { Clock, Console, Scheduler } {
     run Console.log(v)
     run Clock.sleep(100ms)
     run Console.log("after")
-}`, "region started\ntimed out\nafter\n"},
+}`, "timed out\nafter\n"},
 		{"deadline over two children", `effect fn region() -> string raises { Bad } uses { Clock, Console } {
     let a = fork slowLog("a")
     let b = fork failLate()
-    run Console.log("region started")
     let x = run a.join()
     run b.join()
 }
@@ -244,16 +344,17 @@ effect fn program() -> void raises { Bad } uses { Clock, Console, Scheduler } {
 }`, ""},
 		{"interrupt during the region", `effect fn worker() -> string uses { Clock, Console } {
     let h = fork slowLog("child")
-    run Console.log("worker started")
     run h.join()
 }
 effect fn program() -> void uses { Clock, Console } {
-    let w = fork worker()
-    run Clock.sleep(10ms)
-    run w.interrupt()
+    scope {
+        let w = fork worker()
+        run Clock.sleep(10ms)
+        run w.interrupt()
+    }
     run Clock.sleep(100ms)
     run Console.log("after")
-}`, "worker started\nafter\n"},
+}`, "after\n"},
 		{"deadline after the region", `effect fn region() -> string uses { Clock, Console } {
     let h = fork slowLog("child")
     let v = run h.join()

@@ -96,6 +96,9 @@ type lintFactDeriver struct {
 	calls      []lintsdk.Call
 	provisions []lintsdk.Provision
 	edgesErr   error
+	// blockProvisions indexes the one provision fact of each spike #134
+	// service-only provide block and service.
+	blockProvisions map[[2]string]int
 }
 
 type sourceCallable struct {
@@ -371,7 +374,27 @@ func (d *lintFactDeriver) provide(e *Expr, owner string) {
 		d.edgesErr = err
 		return
 	}
-	d.provisions = append(d.provisions, lintsdk.Provision{Callable: owner, Kind: lintsdk.ProvisionDirect, Service: serviceIdentity(e.Name), Provider: provider, Span: spanFact(e.Span), Receiver: append(receiver.Requirements, receiver.Parameters...)})
+	required := append(receiver.Requirements, receiver.Parameters...)
+	if e.provideBlock != 0 {
+		// A service-only provide block is one provision boundary over its
+		// body (K17): its per-recipe lowering folds into one fact whose
+		// receiver is everything the block's recipes require, so the block
+		// is redundant only when none of them needs the service.
+		key := [2]string{fmt.Sprintf("%s#%d", owner, e.provideBlock), e.Name}
+		if d.blockProvisions == nil {
+			d.blockProvisions = map[[2]string]int{}
+		}
+		if at, ok := d.blockProvisions[key]; ok {
+			for _, requirement := range required {
+				if !slices.Contains(d.provisions[at].Receiver, requirement) {
+					d.provisions[at].Receiver = append(d.provisions[at].Receiver, requirement)
+				}
+			}
+			return
+		}
+		d.blockProvisions[key] = len(d.provisions)
+	}
+	d.provisions = append(d.provisions, lintsdk.Provision{Callable: owner, Kind: lintsdk.ProvisionDirect, Service: serviceIdentity(e.Name), Provider: provider, Span: spanFact(e.Span), Receiver: required})
 }
 
 // provider resolves a provider value or recipe through its canonical node.
