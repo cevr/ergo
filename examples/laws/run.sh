@@ -69,6 +69,12 @@ echo "== root seed override"
 { EFFRA_LAW_SEED=7 "$ef" test --target both order-broken.ef 2> /dev/null || true; } | jq -c 'select(.lawComparison) | .lawComparison'
 expect dist/order-broken.laws.go.json '.rootSeed' '7'
 
+echo "== host boundary library (benchmarks/laws/ts/lib.mjs on wf10/spike-laws)"
+"$ef" test --target both sorted.ef > /dev/null 2>&1
+"$ef" build --target js sorted.ef
+grep -a -c '__ef_export_' dist/sorted.mjs
+grep -a 'SortedBy\|__ef_export_' dist/sorted.d.mts
+
 if [[ "$fail" -ne 0 ]]; then
   echo "laws run: FAILED"
   exit 1
