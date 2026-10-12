@@ -650,7 +650,7 @@ func (p *parser) lawCheck(c *Contract, law *LawDecl) *LawCheck {
 		info := lawCheckEntry{Name: entry.Name, Entry: c.Name + "." + entry.Name, Type: entry.Type}
 		typ := p.tokens[entry.typeStart:entry.typeEnd]
 		span := entry.Span
-		if len(typ) >= 4 && typ[0].text == "Codec" && typ[1].text == "<" && typ[len(typ)-1].text == ">" {
+		if len(typ) >= 4 && typ[0].text == jsonCodecDerivation.Witness && typ[1].text == "<" && typ[len(typ)-1].text == ">" {
 			// A codec entry is the effra/json codec witness of its type: its
 			// operations are the two effect callables a derived codec has.
 			domain := typ[2 : len(typ)-1]
@@ -1042,7 +1042,7 @@ func (c *checker) checkSatisfactions() {
 		}
 		for _, entry := range s.order {
 			want := s.entryTypes[entry]
-			if strings.HasPrefix(want, "Codec<") && strings.HasSuffix(want, ">") {
+			if strings.HasPrefix(want, jsonCodecDerivation.Witness+"<") && strings.HasSuffix(want, ">") {
 				c.checkCodecEntry(s, entry, want)
 				continue
 			}
@@ -1093,7 +1093,7 @@ func (c *checker) checkCodecEntry(s *Satisfaction, entry, want string) {
 		c.diagnostic("EF177", prefix+", which must be bound to a derived codec, not "+bound, span)
 		return
 	}
-	if got := "Codec<" + strings.ReplaceAll(decl.Type, " ", "") + ">"; got != want {
+	if got := jsonCodecDerivation.witnessType(decl.Type); got != want {
 		s.entriesFailed = true
 		c.diagnostic("EF177", prefix+", but "+bound+" is a "+got, span)
 		return
