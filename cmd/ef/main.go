@@ -592,6 +592,11 @@ func command(args []string) error {
 		response["typeProjectionUsage"] = usage
 		return printProjectionJSON(response)
 	case "test":
+		if r.Checked && r.HasLaws() {
+			if _, err := lawRootSeed(); err != nil {
+				return err
+			}
+		}
 		if err := r.TestMode(opts.live); err != nil {
 			return err
 		}

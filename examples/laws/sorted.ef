@@ -16,6 +16,19 @@ contract Order<T> {
     law reflexive(a: T) {
         compare(a, a) == 0
     }
+    // a <= b and b <= a imply a == b.
+    law antisymmetric(a: T, b: T) {
+        if compare(a, b) <= 0 {
+            if compare(b, a) <= 0 {
+                compare(a, b) == 0
+            } else {
+                true
+            }
+        } else {
+            true
+        }
+    }
+    // a <= b and b <= c imply a <= c.
     law transitive(a: T, b: T, c: T) {
         if compare(a, b) <= 0 {
             if compare(b, c) <= 0 {
@@ -27,6 +40,16 @@ contract Order<T> {
             true
         }
     }
+    // total:begin
+    // Any two values compare: a <= b or b <= a.
+    law total(a: T, b: T) {
+        if compare(a, b) <= 0 {
+            true
+        } else {
+            compare(b, a) <= 0
+        }
+    }
+    // total:end
 }
 
 fn compareUsers(a: User, b: User) -> i64 {
@@ -79,9 +102,17 @@ fn sortTrio(t: Trio) -> SortedBy<Trio, compareUsers> {
     mint SortedBy<Trio, compareUsers>(sortWith(t, compareUsers))
 }
 
+// An effect export: the evidence is the recipe's success value, so the
+// .d.mts types it Effect.Effect<SortedBy<...>, never, never> and the adapter
+// freezes the value when the recipe succeeds.
+effect fn sortTrioLater(t: Trio) -> SortedBy<Trio, compareUsers> {
+    sortTrio(t)
+}
+
 // Rule (ii): a caller-supplied method mints nothing. The Effra checker
-// refuses `mint SortedBy<Trio, compare>` here (EF181), so the result is the
-// carrier.
+// refuses `mint SortedBy<Trio, compare>` here (EF181), and refuses it too
+// when the parameter is spelled compareUsers: an index names the declaration
+// bound at the mint site, never a parameter. The result is the carrier.
 fn sortTrioBy(t: Trio, compare: fn(User, User) -> i64) -> Trio {
     sortWith(t, compare)
 }

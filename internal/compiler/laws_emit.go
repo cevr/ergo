@@ -174,6 +174,12 @@ func (r *Result) lawPlan() *lawPlan {
 	c := r.Program.semantic
 	node := lawNodeBuilder(c, plan)
 	for _, instance := range r.Program.LawInstances {
+		if instance.Satisfaction.Target != "" && instance.Satisfaction.Target != r.Target {
+			// A target-bound provider (GoRuntime) is discharged on its own
+			// target only; its receipt pairs with the other target's provider
+			// by logical law identity.
+			continue
+		}
 		entry := lawPlanEntry{instance: instance}
 		if instance.Status == "run" {
 			for _, param := range instance.Function.Params {
@@ -232,7 +238,7 @@ func (r *Result) goLawHarness(fixtures, bindings string) string {
 	out.WriteString("};lawSpecs:=[]efLawSpec{")
 	for _, law := range plan.laws {
 		instance := law.instance
-		out.WriteString("{ID:" + strconv.Quote(instance.ID()) + ",Status:" + strconv.Quote(instance.Status) + ",Justifier:" + strconv.Quote(instance.Justifier) + ",Cases:" + strconv.Itoa(instance.Satisfaction.Cases))
+		out.WriteString("{ID:" + strconv.Quote(instance.ID()) + ",Law:" + strconv.Quote(instance.LogicalID()) + ",Provider:" + strconv.Quote(instance.Provider()) + ",Bound:" + strconv.Quote(instance.Satisfaction.Target) + ",Status:" + strconv.Quote(instance.Status) + ",Justifier:" + strconv.Quote(instance.Justifier) + ",Cases:" + strconv.Itoa(instance.Satisfaction.Cases))
 		if instance.Status == "run" {
 			params := []string{}
 			for i, index := range law.params {
@@ -266,8 +272,8 @@ const goLawRunner = `
 type efLawField struct{Name string;Node int;Get func(any)any}
 type efLawVariant struct{Tag string;Fields []efLawField;Make func([]any)any;Match func(any)bool}
 type efLawNode struct{Kind string;Name string;Fields []efLawField;Variants []efLawVariant;Make func([]any)any}
-type efLawSpec struct{ID string;Status string;Justifier string;Cases int;Params []int;Names []string;Check func([]any)(bool,string)}
-type efLawReceipt struct{ID string ` + "`json:\"id\"`" + `;Status string ` + "`json:\"status\"`" + `;Justifier string ` + "`json:\"justifier,omitempty\"`" + `;Seed uint32 ` + "`json:\"seed\"`" + `;Cases int ` + "`json:\"cases\"`" + `;Digest string ` + "`json:\"digest\"`" + `;Original string ` + "`json:\"original,omitempty\"`" + `;Counterexample string ` + "`json:\"counterexample,omitempty\"`" + `;Failure string ` + "`json:\"failure,omitempty\"`" + `;ShrinkEvaluations int ` + "`json:\"shrinkEvaluations\"`" + `}
+type efLawSpec struct{ID string;Law string;Provider string;Bound string;Status string;Justifier string;Cases int;Params []int;Names []string;Check func([]any)(bool,string)}
+type efLawReceipt struct{ID string ` + "`json:\"id\"`" + `;Law string ` + "`json:\"law\"`" + `;Provider string ` + "`json:\"provider\"`" + `;Bound string ` + "`json:\"boundTarget,omitempty\"`" + `;Status string ` + "`json:\"status\"`" + `;Justifier string ` + "`json:\"justifier,omitempty\"`" + `;Seed uint32 ` + "`json:\"seed\"`" + `;Cases int ` + "`json:\"cases\"`" + `;Digest string ` + "`json:\"digest\"`" + `;Original string ` + "`json:\"original,omitempty\"`" + `;Counterexample string ` + "`json:\"counterexample,omitempty\"`" + `;Failure string ` + "`json:\"failure,omitempty\"`" + `;ShrinkEvaluations int ` + "`json:\"shrinkEvaluations\"`" + `}
 type efLawSource struct{buf []uint32;at int;random bool;state uint32;hint uint32;size uint64;pool []int64}
 func efLawNext(state *uint32)uint32{*state+=0x6D2B79F5;t:=*state;t=(t^(t>>15))*(t|1);t^=t+(t^(t>>7))*(t|61);return t^(t>>14)}
 func (s *efLawSource) draw(n uint64)uint64{var v uint64;if s.random&&s.at==0{v=uint64(s.hint)%n;s.buf=append(s.buf,uint32(v))}else if s.random{v=uint64(efLawNext(&s.state))%n;s.buf=append(s.buf,uint32(v))}else if s.at<len(s.buf){v=uint64(s.buf[s.at])%n};s.at++;return v}
@@ -325,10 +331,10 @@ for i:=0;i<len(best);i++{if best[i]==0{continue};for k:=1;k<=8&&i+1+k<=len(best)
 return best,failure,rendered,evals
 }
 func efRunLaws(nodes []efLawNode,specs []efLawSpec)[]efLawReceipt{
-root:=uint32(0);if text:=os.Getenv("EFFRA_LAW_SEED");text!=""{var v uint64;fmt.Sscan(text,&v);root=uint32(v)}
+root:=efLawRootSeed(os.Getenv("EFFRA_LAW_SEED"))
 out:=[]efLawReceipt{}
 for _,spec:=range specs{
-seed:=efLawFNV(fmt.Sprint(root)+"/"+spec.ID);receipt:=efLawReceipt{ID:spec.ID,Status:spec.Status,Justifier:spec.Justifier,Seed:seed}
+seed:=efLawFNV(fmt.Sprint(root)+"/"+spec.Law);receipt:=efLawReceipt{ID:spec.ID,Law:spec.Law,Provider:spec.Provider,Bound:spec.Bound,Status:spec.Status,Justifier:spec.Justifier,Seed:seed}
 if spec.Status!="run"{receipt.Digest="-";out=append(out,receipt);continue}
 digest:=uint32(2166136261);receipt.Status="tested"
 for i:=0;i<spec.Cases;i++{
@@ -341,6 +347,10 @@ if !ok{receipt.Status="refuted";receipt.Original=rendered;_,f,r,evals:=efLawShri
 receipt.Digest=fmt.Sprintf("%08x",digest);out=append(out,receipt)}
 return out
 }
+// efLawRootSeed accepts only the canonical decimal uint32 the driver passes:
+// no sign, no leading zero, at most 4294967295. Anything else is a defect,
+// never a silent fallback to another seed.
+func efLawRootSeed(text string)uint32{if text==""{return 0};bad:=func(){panic("EF176 EFFRA_LAW_SEED is not a canonical decimal uint32: "+text)};if len(text)>10||(len(text)>1&&text[0]=='0'){bad()};var v uint64;for i:=0;i<len(text);i++{if text[i]<'0'||text[i]>'9'{bad()};v=v*10+uint64(text[i]-'0')};if v>4294967295{bad()};return uint32(v)}
 func efLawDiagnostic(r efLawReceipt)string{return "EF170 law "+r.ID+" refuted after "+fmt.Sprint(r.Cases)+" cases (seed "+fmt.Sprint(r.Seed)+"): "+r.Failure+" at "+r.Counterexample}
 `
 
@@ -389,7 +399,7 @@ func (r *Result) jsLawHarness() string {
 	out.WriteString("const __ef_lawNodes=" + string(data) + ";\nconst __ef_lawSpecs=[")
 	for _, law := range plan.laws {
 		instance := law.instance
-		out.WriteString("{id:" + quoted(instance.ID()) + ",status:" + quoted(instance.Status) + ",justifier:" + quoted(instance.Justifier) + ",cases:" + strconv.Itoa(instance.Satisfaction.Cases))
+		out.WriteString("{id:" + quoted(instance.ID()) + ",law:" + quoted(instance.LogicalID()) + ",provider:" + quoted(instance.Provider()) + ",bound:" + quoted(instance.Satisfaction.Target) + ",status:" + quoted(instance.Status) + ",justifier:" + quoted(instance.Justifier) + ",cases:" + strconv.Itoa(instance.Satisfaction.Cases))
 		if instance.Status == "run" {
 			params, names := []string{}, []string{}
 			for i, index := range law.params {
@@ -437,8 +447,9 @@ for(const k of [8,4,2,1]){for(let i=0;i+k<=best.length;){const c=best.slice(0,i)
 for(let i=0;i<best.length;i++){if(best[i]===0)continue;{const c=best.slice();c[i]=0;if(await attempt(c)){improved=true;continue;}}let lo=0,hi=best[i];while(lo+1<hi){const mid=lo+Math.floor((hi-lo)/2);const c=best.slice();if(i>=c.length)break;c[i]=mid;if(await attempt(c)){improved=true;hi=mid;}else lo=mid;}}
 for(let i=0;i<best.length;i++){if(best[i]===0)continue;for(let k=1;k<=8&&i+1+k<=best.length;k++){const c=best.slice(0,i).concat([best[i]-1],best.slice(i+1+k));if(await attempt(c)){improved=true;break;}}}}
 return [best,failure,rendered,evals];};
-const __ef_runLaws=async(nodes,specs)=>{const root=Number(BigInt.asUintN(32,BigInt(globalThis.process?.env?.EFFRA_LAW_SEED||"0")));const out=[];
-for(const spec of specs){const seed=__ef_lawFNV(String(root)+"/"+spec.id);const receipt={id:spec.id,status:spec.status};if(spec.justifier)receipt.justifier=spec.justifier;receipt.seed=seed;receipt.cases=0;
+const __ef_lawRootSeed=text=>{if(!text)return 0;if(!/^(0|[1-9][0-9]{0,9})$/.test(text)||Number(text)>4294967295)throw new Error("EF176 EFFRA_LAW_SEED is not a canonical decimal uint32: "+text);return Number(text);};
+const __ef_runLaws=async(nodes,specs)=>{const root=__ef_lawRootSeed(globalThis.process?.env?.EFFRA_LAW_SEED);const out=[];
+for(const spec of specs){const seed=__ef_lawFNV(String(root)+"/"+spec.law);const receipt={id:spec.id,law:spec.law,provider:spec.provider};if(spec.bound)receipt.boundTarget=spec.bound;receipt.status=spec.status;if(spec.justifier)receipt.justifier=spec.justifier;receipt.seed=seed;receipt.cases=0;
 if(spec.status!=="run"){receipt.digest="-";receipt.shrinkEvaluations=0;out.push(receipt);continue;}
 let digest=2166136261;receipt.status="tested";
 for(let i=0;i<spec.cases;i++){const s={random:true,state:(seed^Math.imul(i,0x9E3779B9))>>>0,buf:[],at:0,hint:i%65};const [ok,failure,rendered]=await __ef_lawCase(nodes,spec,s);

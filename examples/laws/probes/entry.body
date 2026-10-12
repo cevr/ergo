@@ -1,0 +1,12 @@
+
+// Probe m2 (review 1): an entry bound to a declaration of another type.
+contract Labelled<T> {
+    label: fn(T) -> string
+    law trivial(a: T) {
+        true
+    }
+}
+
+User satisfies Labelled<User> cases 10 {
+    label = sortedTrio
+}

@@ -1,0 +1,14 @@
+
+// Probe M4b (review 1): a call inside a scope body.
+effect fn viaScope(t: Trio, x: User) -> bool {
+    scope {
+        search(t, x)
+    }
+}
+
+effect fn main() -> bool {
+    let ada = makeUser("ada", 36)
+    let bob = makeUser("bob", 20)
+    let cy = makeUser("cy", 50)
+    run viaScope(makeTrio(cy, ada, bob), bob)
+}

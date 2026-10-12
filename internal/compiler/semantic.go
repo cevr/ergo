@@ -2220,6 +2220,7 @@ func checkParsedErasing(r *Result, program *Program, dir, source string, erased 
 	c.erasedCodes = erased
 	checkStart := time.Now()
 	c.check()
+	c.checkSatisfactions()
 	if len(r.Diagnostics) == 0 {
 		c.checkEvidence()
 		c.checkAdmissions()

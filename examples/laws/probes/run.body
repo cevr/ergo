@@ -1,0 +1,9 @@
+
+// Probe M4d (review 1): run of a recipe whose success value is evidence.
+effect fn main() -> bool {
+    let ada = makeUser("ada", 36)
+    let bob = makeUser("bob", 20)
+    let cy = makeUser("cy", 50)
+    let xs = run sortTrioLater(makeTrio(cy, ada, bob))
+    search(xs, bob)
+}

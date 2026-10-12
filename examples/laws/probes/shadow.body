@@ -1,0 +1,12 @@
+
+// Probe M2 (review 1): a method parameter spelled like the bound declaration.
+// An index names the declaration bound at its site; the parameter is not it.
+fn sortTrioByShadow(t: Trio, compareUsers: fn(User, User) -> i64) -> SortedBy<Trio, compareUsers> {
+    mint SortedBy<Trio, compareUsers>(sortWith(t, compareUsers))
+}
+
+// The forwarding form: the method arrives from the caller and the result
+// claims evidence for it.
+fn sortForward(t: Trio, compareUsers: fn(User, User) -> i64) -> SortedBy<Trio, compareUsers> {
+    sortTrio(t)
+}

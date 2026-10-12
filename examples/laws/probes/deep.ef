@@ -1,0 +1,42 @@
+// Probe M6c (review 1): a real cross-target disagreement. Deep non-tail
+// recursion overflows the JavaScript stack and not the Go stack, so the same
+// law is tested on Go and refuted (a defect) on JavaScript. The disagreement
+// must be recorded as refuted on both targets.
+contract Depth<T> {
+    depthOf: fn(T) -> i64
+    law finite(n: T) {
+        depthOf(n) >= 0
+    }
+}
+
+fn clamp(n: i64) -> i64 {
+    if n < 0 {
+        0
+    } else {
+        if n > 200000 {
+            200000
+        } else {
+            n
+        }
+    }
+}
+
+fn down(n: i64) -> i64 {
+    if n <= 0 {
+        0
+    } else {
+        1 + down(n - 1)
+    }
+}
+
+fn depth(n: i64) -> i64 {
+    down(clamp(n))
+}
+
+i64 satisfies Depth<i64> cases 50 {
+    depthOf = depth
+}
+
+effect fn main() -> i64 {
+    depth(3)
+}

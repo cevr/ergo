@@ -46,7 +46,7 @@ func TestLawsElaborateIntoCheckedFunctions(t *testing.T) {
 			t.Fatalf("%s did not elaborate into a bool function", instance.ID())
 		}
 	}
-	want := "Order.reflexive@User=run Order.antisymmetric@User=run Order.transitive@User=run Order.reflexive@Trio=run Order.antisymmetric@Trio=run Order.transitive@Trio=trusted"
+	want := "Order.reflexive@User=run Order.antisymmetric@User=run Order.transitive@User=run Order.total@User=run Order.reflexive@Trio=run Order.antisymmetric@Trio=run Order.transitive@Trio=trusted Order.total@Trio=run"
 	if strings.Join(got, " ") != want {
 		t.Fatalf("law instances:\n got %s\nwant %s", strings.Join(got, " "), want)
 	}
@@ -106,6 +106,16 @@ fn pick(flag: bool, t: Trio) -> SortedBy<Trio, compareUsers> {
     let sorted = sortTrio(t)
     if flag { sorted } else { again(sorted) }
 }
+effect fn later(t: Trio) -> SortedBy<Trio, compareUsers> {
+    sortTrio(t)
+}
+effect fn viaRun(t: Trio, u: User) -> bool {
+    let xs = run later(t)
+    let ys = scope {
+        run later(t)
+    }
+    search(xs, u)
+}
 effect fn main() -> bool {
     let u = User { name: "a", age: 1 }
     let xs = pick(true, Trio { first: u, second: u, third: u })
@@ -127,7 +137,15 @@ func TestLawEvidenceRefusals(t *testing.T) {
 		{"plain carrier", "effect fn main() -> bool {\n let u = User { name: \"a\", age: 1 }\n search(" + trio + ", u)\n}\n", "EF184", "the carrier Trio with no evidence"},
 		{"unbound declaration", "fn bad(t: Trio) -> SortedBy<Trio, reversed> {\n mint SortedBy<Trio, reversed>(t)\n}\n", "EF181", "reversed is not bound to Order.compare"},
 		{"mismatched index", "fn bad(t: Trio) -> SortedBy<Trio, reversed> {\n mint SortedBy<Trio, reversed>(t)\n}\neffect fn main() -> bool {\n let u = User { name: \"a\", age: 1 }\n search(bad(" + trio + "), u)\n}\n", "EF184", "the argument is SortedBy<Trio, reversed>"},
-		{"callable parameter", "fn bad(t: Trio, f: fn(User, User) -> i64) -> SortedBy<Trio, f> {\n mint SortedBy<Trio, f>(t)\n}\n", "EF181", "f is not a function declaration"},
+		{"callable parameter", "fn bad(t: Trio, f: fn(User, User) -> i64) -> Trio {\n mint SortedBy<Trio, f>(t)\n}\n", "EF181", "f here is the parameter f of bad"},
+		{"callable parameter in a signature", "fn bad(t: Trio, f: fn(User, User) -> i64) -> SortedBy<Trio, f> {\n t\n}\n", "EF181", "in the signature of bad resolves to its parameter f"},
+		{"parameter spelled like the declaration", "fn bad(t: Trio, compareUsers: fn(User, User) -> i64) -> Trio {\n mint SortedBy<Trio, compareUsers>(t)\n}\n", "EF181", "compareUsers here is the parameter compareUsers of bad"},
+		{"local spelled like the declaration", "fn bad(t: Trio) -> Trio {\n let compareUsers = t\n mint SortedBy<Trio, compareUsers>(t)\n}\n", "EF181", "compareUsers here is the let compareUsers of bad"},
+		{"function value", "fn apply(f: fn(Trio, User) -> bool, t: Trio, x: User) -> bool {\n f(t, x)\n}\nfn bad(t: Trio, x: User) -> bool {\n apply(search, t, x)\n}\n", "EF189", "search requires SortedBy<Trio, compareUsers> for xs, so it cannot be used as a function value"},
+		{"function value through let", "fn bad(t: Trio, x: User) -> bool {\n let f = search\n f(t, x)\n}\n", "EF189", "cannot be used as a function value"},
+		{"scope body", "effect fn bad(t: Trio, x: User) -> bool {\n scope {\n search(t, x)\n }\n}\n", "EF184", "the carrier Trio with no evidence"},
+		{"pattern binder spelled like evidence", "enum Box {\n Value { xs: Trio }\n}\nfn bad(xs: SortedBy<Trio, compareUsers>, b: Box, x: User) -> bool {\n match b {\n Box.Value { xs } => search(xs, x)\n }\n}\n", "EF184", "the carrier Trio with no evidence"},
+		{"law called", "fn bad(u: User) -> bool {\n law__Order__User__reflexive(u)\n}\n", "EF178", "a law is not a value"},
 		{"unminted result", "fn bad(t: Trio) -> SortedBy<Trio, compareUsers> {\n t\n}\n", "EF183", "its result is the carrier Trio with no evidence"},
 		{"wrong carrier", "fn bad(u: User, t: Trio) -> Trio {\n let x = mint SortedBy<Trio, compareUsers>(u)\n t\n}\n", "EF182", "wraps User, not its carrier Trio"},
 	}
@@ -158,9 +176,21 @@ func TestLawEvidenceRefusals(t *testing.T) {
 		source := lawEvidencePrelude + "User satisfies Order<User> cases 10 {\n compare = compareUsers\n}\nadmit SortedBy<Trio, compareUsers> by compareUsers\n"
 		requireLawDiagnostic(t, source, "EF187", "must be a pure function declaration taking one Trio")
 	})
-	t.Run("missing budget is unresolved", func(t *testing.T) {
-		source := lawEvidencePrelude + "User satisfies Order<User> {\n compare = compareUsers\n}\nfn bad(t: Trio) -> SortedBy<Trio, compareUsers> {\n mint SortedBy<Trio, compareUsers>(t)\n}\n"
-		requireLawDiagnostic(t, source, "EF181", "no case budget")
+	t.Run("missing budget is an error", func(t *testing.T) {
+		source := lawEvidencePrelude + "User satisfies Order<User> {\n compare = compareUsers\n}\n"
+		requireLawDiagnostic(t, source, "EF175", "with laws to run and no case budget")
+	})
+	t.Run("entry bound to a declaration of another type", func(t *testing.T) {
+		source := lawEvidencePrelude + "User satisfies Order<User> cases 10 {\n compare = sortedTrio\n}\n"
+		requireLawDiagnostic(t, source, "EF177", "entry compare has type fn(User,User)->i64, but sortedTrio has type fn(Trio)->bool")
+	})
+	t.Run("generic carrier has no snapshot plan", func(t *testing.T) {
+		source := lawEvidencePrelude + lawSatisfied + "record Holder<T: type> {\n value: T\n}\nfn heldSorted(h: Holder<Trio>) -> bool {\n sortedTrio(h.value)\n}\nadmit SortedBy<Holder<Trio>, compareUsers> by heldSorted\nfn firstAge(h: SortedBy<Holder<Trio>, compareUsers>) -> i64 {\n h.value.first.age\n}\n"
+		requireLawDiagnostic(t, source, "EF188", "its parameter h: Holder<Trio> has no snapshot plan")
+	})
+	t.Run("a law body cannot mint", func(t *testing.T) {
+		source := lawEvidencePrelude + lawSatisfied + "contract Minty<T> {\n pick: fn(T) -> T\n law mints(t: T) {\n mint SortedBy<Trio, compareUsers>(pick(t)).first.age >= 0\n }\n}\nfn same(t: Trio) -> Trio {\n t\n}\nTrio satisfies Minty<Trio> cases 5 {\n pick = same\n}\n"
+		requireLawDiagnostic(t, source, "EF181", "a law body states an obligation")
 	})
 }
 
@@ -205,12 +235,73 @@ func TestCompareLawReceiptsReportsDisagreement(t *testing.T) {
 	right.Laws[0].Counterexample = "a = 2"
 	right.Laws[0].Digest = "00000000"
 	got := CompareLawReceipts(left, right)
-	if len(got) != 2 || !strings.Contains(got[0], "digest differs") || !strings.Contains(got[1], "counterexample differs") {
+	if len(got) != 2 || !strings.Contains(got[0].String(), "digest differs") || !strings.Contains(got[1].String(), "counterexample differs") {
 		t.Fatalf("synthetic disagreement not reported: %v", got)
 	}
+	// A disagreement is persisted as refuted in both receipts.
+	passing := law
+	passing.Status, passing.Counterexample, passing.Failure = "tested", "", ""
+	left.Laws = []LawReceipt{passing}
+	RecordDisagreements(&left, got)
+	if left.Laws[0].Status != "refuted" || !strings.Contains(left.Laws[0].Failure, "cross-target disagreement (EF172)") {
+		t.Fatalf("disagreement not recorded: %+v", left.Laws[0])
+	}
+	left.Laws = []LawReceipt{law}
 	right.Laws = nil
-	if got := CompareLawReceipts(left, right); len(got) != 1 || !strings.Contains(got[0], "missing on js") {
+	if got := CompareLawReceipts(left, right); len(got) != 1 || !strings.Contains(got[0].String(), "missing on js") {
 		t.Fatalf("missing law not reported: %v", got)
+	}
+	// Target-bound providers of one logical law pair by that law.
+	goRuntime := LawReceipt{ID: "Runtime.x@GoRuntime", Law: "Runtime.x", Provider: "GoRuntime", BoundTarget: "go", Status: "tested", Seed: 7, Cases: 50, Digest: "d"}
+	jsRuntime := goRuntime
+	jsRuntime.ID, jsRuntime.Provider, jsRuntime.BoundTarget = "Runtime.x@EffectRuntime", "EffectRuntime", "js"
+	if got := CompareLawReceipts(LawReceipts{Source: "s", Target: "go", RootSeed: "0", Laws: []LawReceipt{goRuntime}}, LawReceipts{Source: "s", Target: "js", RootSeed: "0", Laws: []LawReceipt{jsRuntime}}); len(got) != 0 {
+		t.Fatalf("target-bound providers did not pair: %v", got)
+	}
+}
+
+func TestLawBuildVerdictRestsEvidenceOnReceipts(t *testing.T) {
+	r := Compile(readLawsExample(t, "sorted.ef"))
+	if !r.Checked {
+		t.Fatalf("sorted.ef: %v", lawDiagnosticCodes(r))
+	}
+	if refusal, _ := r.LawBuildVerdict(nil); refusal == nil || !strings.HasPrefix(refusal.Error(), "EF174 evidence rests on laws with no current passing receipt") {
+		t.Fatalf("a build that mints with no receipt was admitted: %v", refusal)
+	}
+	laws := []LawReceipt{}
+	for _, instance := range r.Program.LawInstances {
+		laws = append(laws, LawReceipt{ID: instance.ID(), Law: instance.LogicalID(), Provider: instance.Provider(), Status: "tested"})
+	}
+	current := &LawReceipts{Revision: r.Revision, Target: r.Target, RootSeed: CanonicalLawSeed, Laws: laws}
+	if refusal, _ := r.LawBuildVerdict(current); refusal != nil {
+		t.Fatalf("a current passing receipt was refused: %v", refusal)
+	}
+	explored := *current
+	explored.RootSeed = "14"
+	if refusal, _ := r.LawBuildVerdict(&explored); refusal == nil || !strings.Contains(refusal.Error(), "exploration seed 14") {
+		t.Fatalf("an exploration receipt gated a build: %v", refusal)
+	}
+	partial := *current
+	partial.Laws = laws[:1]
+	if refusal, _ := r.LawBuildVerdict(&partial); refusal == nil || !strings.Contains(refusal.Error(), "is absent") {
+		t.Fatalf("a receipt missing a gating law was admitted: %v", refusal)
+	}
+	// Laws that gate no evidence only note a missing receipt.
+	broken := Compile(readLawsExample(t, "codec.ef"))
+	if refusal, notes := broken.LawBuildVerdict(nil); refusal != nil || len(notes) != 1 || !strings.HasPrefix(notes[0], "EF173") {
+		t.Fatalf("non-gating laws: refusal %v notes %v", refusal, notes)
+	}
+}
+
+func TestEffectExportBrandsTheSuccessValue(t *testing.T) {
+	ref := &EvidenceRef{Name: "SortedBy", Index: "compareUsers"}
+	got := brandResult("(arg_t: Trio) => Effect.Effect<Trio, never, never>", true, ref)
+	if got != `(arg_t: Trio) => Effect.Effect<SortedBy<Trio, "compareUsers">, never, never>` {
+		t.Fatalf("effect result branded as %s", got)
+	}
+	got = brandResult("(arg_t: Trio) => Trio", false, ref)
+	if got != `(arg_t: Trio) => SortedBy<Trio, "compareUsers">` {
+		t.Fatalf("pure result branded as %s", got)
 	}
 }
 

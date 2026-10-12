@@ -1,0 +1,20 @@
+
+// Probe m3 (review 1): a law is not a value, and a law body cannot mint.
+fn callsLaw(u: User) -> bool {
+    law__Order__User__reflexive(u)
+}
+
+contract Minty<T> {
+    pick: fn(T) -> T
+    law mints(t: T) {
+        oldest(mint SortedBy<Trio, compareUsers>(pick(t))) >= 0
+    }
+}
+
+fn sameTrio(t: Trio) -> Trio {
+    t
+}
+
+Trio satisfies Minty<Trio> cases 5 {
+    pick = sameTrio
+}

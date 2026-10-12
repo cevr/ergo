@@ -16,6 +16,7 @@ contract Order<T> {
     law reflexive(a: T) {
         compare(a, a) == 0
     }
+    // a <= b and b <= a imply a == b.
     law antisymmetric(a: T, b: T) {
         if compare(a, b) <= 0 {
             if compare(b, a) <= 0 {
@@ -27,6 +28,7 @@ contract Order<T> {
             true
         }
     }
+    // a <= b and b <= c imply a <= c.
     law transitive(a: T, b: T, c: T) {
         if compare(a, b) <= 0 {
             if compare(b, c) <= 0 {
@@ -38,9 +40,19 @@ contract Order<T> {
             true
         }
     }
+    // total:begin
+    // Any two values compare: a <= b or b <= a.
+    law total(a: T, b: T) {
+        if compare(a, b) <= 0 {
+            true
+        } else {
+            compare(b, a) <= 0
+        }
+    }
+    // total:end
 }
 
-// Orders by age, then name length: a lawful total preorder.
+// Orders by age: a lawful total preorder (users of one age compare equal).
 fn compareUsers(a: User, b: User) -> i64 {
     if a.age < b.age {
         -1

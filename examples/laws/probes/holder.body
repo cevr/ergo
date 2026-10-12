@@ -1,0 +1,17 @@
+
+// Probe M3 (review 1): evidence over a generic carrier. The adapter has no
+// snapshot plan for Holder<Trio>, so the export is refused, never passed
+// through unchecked.
+record Holder<T: type> {
+    value: T
+}
+
+fn heldSorted(h: Holder<Trio>) -> bool {
+    sortedTrio(h.value)
+}
+
+admit SortedBy<Holder<Trio>, compareUsers> by heldSorted
+
+fn firstAge(h: SortedBy<Holder<Trio>, compareUsers>) -> i64 {
+    h.value.first.age
+}

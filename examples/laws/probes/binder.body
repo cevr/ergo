@@ -1,0 +1,18 @@
+
+// Probe M4c (review 1): a pattern binder is a fresh binder. Spelled like an
+// evidence parameter or not, it carries no evidence.
+enum Box {
+    Value { xs: Trio }
+}
+
+fn viaBinder(xs: SortedBy<Trio, compareUsers>, b: Box, x: User) -> bool {
+    match b {
+        Box.Value { xs } => search(xs, x)
+    }
+}
+
+fn viaRenamed(ys: SortedBy<Trio, compareUsers>, b: Box, x: User) -> bool {
+    match b {
+        Box.Value { xs } => search(xs, x)
+    }
+}

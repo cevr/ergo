@@ -1,0 +1,22 @@
+// Negative control for probe M7: runtime.ef's law with the recipe run. Both
+// providers must refute it, which shows the observation channel is live.
+contract Runtime {
+    effect law constructionRunsNothing(n: i64) raises { AssertionFailed } uses { Assert } {
+        run explode(n)
+    }
+}
+
+effect fn explode(n: i64) -> bool raises { AssertionFailed } uses { Assert } {
+    run Assert.check(false, "construction ran the recipe")
+    true
+}
+
+GoRuntime satisfies Runtime cases 50 target go {
+}
+
+EffectRuntime satisfies Runtime cases 50 target js {
+}
+
+effect fn main() -> bool {
+    true
+}

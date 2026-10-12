@@ -77,9 +77,21 @@ func (c *checker) checkAdmissions() {
 		}
 		admission.checker = f
 	}
+	plan := &lawPlan{}
+	node := lawNodeBuilder(c, plan)
 	for _, f := range c.program.Functions {
 		if f.Law != nil || f.Module != currentModuleIdentity {
 			continue
+		}
+		if functionCrossesEvidence(f) {
+			for _, param := range f.Params {
+				if n := c.node(param.typeID); n != nil && (n.Kind == "callable" || n.Kind == "callable-shape") {
+					continue
+				}
+				if plan.nodes[node(param.typeID)].kind == "opaque" {
+					c.diagnostic("EF188", f.Name+" carries evidence across the host boundary, and its parameter "+param.Name+": "+param.Type+" has no snapshot plan (the prototype snapshots i64, string, bool, and records and enums without type parameters); a value the adapter cannot copy cannot be re-established on entry, so the export is refused rather than passed through", param.Span)
+				}
+			}
 		}
 		for _, param := range f.Params {
 			if param.Evidence != nil && c.admissionFor(param.Evidence) == nil {
@@ -115,6 +127,8 @@ func (r *Result) jsEvidenceBoundary(f *Function, declarations map[string]Declara
 		params = append(params, name)
 		index := node(param.typeID)
 		if plan.nodes[index].kind == "opaque" {
+			// Only a callable reaches here: checkAdmissions refuses an
+			// evidence-carrying export with an opaque data parameter (EF188).
 			args = append(args, name)
 			continue
 		}
@@ -127,17 +141,49 @@ func (r *Result) jsEvidenceBoundary(f *Function, declarations map[string]Declara
 	}
 	nodes := r.jsLawNodes(plan)
 	call := f.jsEmissionName() + "(" + strings.Join(args, ",") + ")"
-	if f.ReturnEvidence != nil {
+	if f.ReturnEvidence != nil && f.Effect {
+		// An effect export returns a recipe: the evidence is its success
+		// value, which is deep-frozen when the recipe succeeds.
+		call = "Effect.map(" + call + ",__ef_deepFreeze)"
+	} else if f.ReturnEvidence != nil {
 		call = "__ef_deepFreeze(" + call + ")"
 	}
 	adapter := "const __ef_export_" + f.Name + "=(()=>{const N=" + nodes + ";return(" + strings.Join(params, ",") + ")=>{" + body.String() + "return " + call + ";};})();\nexport { __ef_export_" + f.Name + " as " + f.Name + " };\n"
 	signature := jsRowFunctionSignature(r.Program, f, declarations)
 	if f.ReturnEvidence != nil {
-		arrow := strings.LastIndex(signature, "=> ")
-		signature = signature[:arrow+3] + f.ReturnEvidence.Name + "<" + signature[arrow+3:] + ", " + quoted(f.ReturnEvidence.Index) + ">"
+		signature = brandResult(signature, f.Effect, f.ReturnEvidence)
 	}
 	decl := "declare const __ef_export_" + f.Name + ": " + signature + ";\nexport { __ef_export_" + f.Name + " as " + f.Name + " };\n"
 	return adapter, decl
+}
+
+// brandResult brands the result of a .d.mts function signature. An effect
+// function's result is `Effect.Effect<A, E, R>`, and the brand goes on its
+// success value A, never on the recipe.
+func brandResult(signature string, effect bool, ref *EvidenceRef) string {
+	arrow := strings.LastIndex(signature, "=> ")
+	result := signature[arrow+3:]
+	brand := func(t string) string { return ref.Name + "<" + t + ", " + quoted(ref.Index) + ">" }
+	const recipe = "Effect.Effect<"
+	if !effect || !strings.HasPrefix(result, recipe) {
+		return signature[:arrow+3] + brand(result)
+	}
+	depth, end := 0, len(result)
+	for i := len(recipe); i < len(result); i++ {
+		switch result[i] {
+		case '<', '{', '(', '[':
+			depth++
+		case '>', '}', ')', ']':
+			if result[i] != '>' || result[i-1] != '=' {
+				depth--
+			}
+		}
+		if depth == 0 && result[i] == ',' {
+			end = i
+			break
+		}
+	}
+	return signature[:arrow+3] + recipe + brand(result[len(recipe):end]) + result[end:]
 }
 
 func (r *Result) jsLawNodes(plan *lawPlan) string {

@@ -1,0 +1,19 @@
+
+// Probe M4a (review 1): a function that requires evidence used as a value.
+// A function type carries no evidence in its parameters, so either route
+// would hand search an unsorted trio.
+fn apply(f: fn(Trio, User) -> bool, t: Trio, x: User) -> bool {
+    f(t, x)
+}
+
+fn viaLet(t: Trio, x: User) -> bool {
+    let f = search
+    f(t, x)
+}
+
+effect fn main() -> bool {
+    let ada = makeUser("ada", 36)
+    let bob = makeUser("bob", 20)
+    let cy = makeUser("cy", 50)
+    apply(search, makeTrio(cy, ada, bob), bob)
+}

@@ -1,6 +1,8 @@
 // Laws prototype (#125): a broken compare. Users two years apart or closer
 // both compare "less" than each other, so antisymmetry and transitivity are
-// refuted; reflexivity still holds.
+// refuted. Totality is refuted too, at the i64 boundary: for b.age =
+// 9223372036854775807, b.age + 2 wraps, so each direction answers 1.
+// Reflexivity holds.
 record User {
     name: string
     age: i64
@@ -11,6 +13,7 @@ contract Order<T> {
     law reflexive(a: T) {
         compare(a, a) == 0
     }
+    // a <= b and b <= a imply a == b.
     law antisymmetric(a: T, b: T) {
         if compare(a, b) <= 0 {
             if compare(b, a) <= 0 {
@@ -22,6 +25,7 @@ contract Order<T> {
             true
         }
     }
+    // a <= b and b <= c imply a <= c.
     law transitive(a: T, b: T, c: T) {
         if compare(a, b) <= 0 {
             if compare(b, c) <= 0 {
@@ -33,6 +37,16 @@ contract Order<T> {
             true
         }
     }
+    // total:begin
+    // Any two values compare: a <= b or b <= a.
+    law total(a: T, b: T) {
+        if compare(a, b) <= 0 {
+            true
+        } else {
+            compare(b, a) <= 0
+        }
+    }
+    // total:end
 }
 
 fn compareNear(a: User, b: User) -> i64 {

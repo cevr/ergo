@@ -1,0 +1,31 @@
+// Probe M7 (review 1): runtime laws are discharged per provider. GoRuntime
+// exists only on Go and EffectRuntime only on JavaScript; both discharge the
+// same logical law, Runtime.constructionRunsNothing, from the same seed, and
+// the receipts pair by that identity.
+//
+// The law has R11's shape: it builds a recipe and never runs it. The
+// observation is the harness-owned Assert fixture, not a trace the provider
+// reports: had construction run the recipe, the case would raise
+// AssertionFailed. runtime-control.ef runs the recipe to show the channel
+// fires.
+contract Runtime {
+    effect law constructionRunsNothing(n: i64) raises { AssertionFailed } uses { Assert } {
+        let recipe = explode(n)
+        true
+    }
+}
+
+effect fn explode(n: i64) -> bool raises { AssertionFailed } uses { Assert } {
+    run Assert.check(false, "construction ran the recipe")
+    true
+}
+
+GoRuntime satisfies Runtime cases 50 target go {
+}
+
+EffectRuntime satisfies Runtime cases 50 target js {
+}
+
+effect fn main() -> bool {
+    true
+}

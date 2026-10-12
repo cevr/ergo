@@ -1,0 +1,82 @@
+// Probe M1 (review 1): a compare that is not an order. Equal ages compare 0;
+// any other pair answers 1 in both directions, so no two users of different
+// ages are ordered. Reflexivity, antisymmetry and transitivity (in <= form)
+// all hold, so only the total law refutes it. examples/laws/probes.sh also
+// runs this file with the total law cut out, which reproduces the hole.
+record User {
+    name: string
+    age: i64
+}
+
+record Pair {
+    first: User
+    second: User
+}
+
+contract Order<T> {
+    compare: fn(T, T) -> i64
+    law reflexive(a: T) {
+        compare(a, a) == 0
+    }
+    // a <= b and b <= a imply a == b.
+    law antisymmetric(a: T, b: T) {
+        if compare(a, b) <= 0 {
+            if compare(b, a) <= 0 {
+                compare(a, b) == 0
+            } else {
+                true
+            }
+        } else {
+            true
+        }
+    }
+    // a <= b and b <= c imply a <= c.
+    law transitive(a: T, b: T, c: T) {
+        if compare(a, b) <= 0 {
+            if compare(b, c) <= 0 {
+                compare(a, c) <= 0
+            } else {
+                true
+            }
+        } else {
+            true
+        }
+    }
+    // total:begin
+    // Any two values compare: a <= b or b <= a.
+    law total(a: T, b: T) {
+        if compare(a, b) <= 0 {
+            true
+        } else {
+            compare(b, a) <= 0
+        }
+    }
+    // total:end
+}
+
+fn comparePartial(a: User, b: User) -> i64 {
+    if a.age == b.age {
+        0
+    } else {
+        1
+    }
+}
+
+User satisfies Order<User> cases 200 {
+    compare = comparePartial
+}
+
+evidence SortedBy<S> by Order.compare
+
+// Evidence would index a relation that orders nothing.
+fn sortPair(p: Pair) -> SortedBy<Pair, comparePartial> {
+    if comparePartial(p.first, p.second) <= 0 {
+        mint SortedBy<Pair, comparePartial>(p)
+    } else {
+        mint SortedBy<Pair, comparePartial>(Pair { first: p.second, second: p.first })
+    }
+}
+
+effect fn main() -> i64 {
+    sortPair(Pair { first: User { name: "a", age: 2 }, second: User { name: "b", age: 1 } }).first.age
+}

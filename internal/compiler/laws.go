@@ -19,6 +19,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"hash/fnv"
+	"maps"
 	"strconv"
 	"strings"
 )
@@ -37,6 +38,10 @@ type ContractEntry struct {
 	Name string
 	Type string
 	Span Span
+	// typeStart and typeEnd are the entry type's token range; a satisfaction
+	// substitutes the contract's type parameters into it (EF177).
+	typeStart int
+	typeEnd   int
 }
 
 // LawDecl is one law of a contract: its token range is reparsed once per
@@ -67,8 +72,14 @@ type Satisfaction struct {
 	HasCases     bool
 	Trusted      map[string]string
 	Unresolved   map[string]string
-	Span         Span
-	Instances    []*LawInstance
+	// Target binds the satisfaction to one target (`target go`): a runtime
+	// provider such as GoRuntime exists only on its own target.
+	Target string
+	// entryTypes is each entry's type with the contract parameters
+	// substituted, as source text without spaces.
+	entryTypes map[string]string
+	Span       Span
+	Instances  []*LawInstance
 }
 
 // LawInstance is one law of one satisfaction and its elaborated function.
@@ -84,10 +95,30 @@ type LawInstance struct {
 	Justifier string
 }
 
-// ID is the stable law identity used in receipts and seeds.
+// ID is the law instance identity used in receipts: the logical law and
+// the provider that discharges it.
 func (l *LawInstance) ID() string {
 	return l.Contract.Name + "." + l.Law.Name + "@" + l.Satisfaction.Subject
 }
+
+// LogicalID is the provider-independent law identity: the contract, its
+// type arguments and the law. Seeds derive from it, so every provider of one
+// logical law (two codecs for one type, GoRuntime and EffectRuntime, a
+// userland provider) runs the same scenarios and their receipts compare.
+func (l *LawInstance) LogicalID() string {
+	id := l.Contract.Name
+	if len(l.Satisfaction.Args) > 0 {
+		args := []string{}
+		for _, arg := range l.Satisfaction.Args {
+			args = append(args, strings.ReplaceAll(arg, " ", ""))
+		}
+		id += "<" + strings.Join(args, ",") + ">"
+	}
+	return id + "." + l.Law.Name
+}
+
+// Provider is the subject that discharges the law.
+func (l *LawInstance) Provider() string { return l.Satisfaction.Subject }
 
 // EvidenceDecl is `evidence Name<S> by Contract.entry`.
 type EvidenceDecl struct {
@@ -104,14 +135,34 @@ type EvidenceRef struct {
 	Index     string
 	Span      Span
 	IndexSpan Span
+	// recipe marks a recipe whose success value is this evidence: the
+	// result of calling an effect function declared to return evidence.
+	// `run` turns it back into the evidence.
+	recipe bool
 }
 
 func (e *EvidenceRef) String() string {
-	return e.Name + "<" + e.Carrier + ", " + e.Index + ">"
+	text := e.Name + "<" + e.Carrier + ", " + e.Index + ">"
+	if e.recipe {
+		return "a recipe of " + text
+	}
+	return text
 }
 
 func (e *EvidenceRef) same(o *EvidenceRef) bool {
-	return e != nil && o != nil && e.Name == o.Name && strings.ReplaceAll(e.Carrier, " ", "") == strings.ReplaceAll(o.Carrier, " ", "") && e.Index == o.Index
+	return e != nil && o != nil && e.Name == o.Name && strings.ReplaceAll(e.Carrier, " ", "") == strings.ReplaceAll(o.Carrier, " ", "") && e.Index == o.Index && e.recipe == o.recipe
+}
+
+func (e *EvidenceRef) asRecipe() *EvidenceRef {
+	out := *e
+	out.recipe = true
+	return &out
+}
+
+func (e *EvidenceRef) success() *EvidenceRef {
+	out := *e
+	out.recipe = false
+	return &out
 }
 
 func prescanEvidence(tokens []token) map[string]bool {
@@ -207,8 +258,9 @@ func (p *parser) contractDeclaration() *Contract {
 		} else {
 			entry := p.name()
 			p.expect(":")
+			typeStart := p.at
 			typ := p.skipType()
-			c.Entries = append(c.Entries, ContractEntry{Name: entry.text, Type: typ, Span: entry.span})
+			c.Entries = append(c.Entries, ContractEntry{Name: entry.text, Type: typ, Span: entry.span, typeStart: typeStart, typeEnd: p.at})
 		}
 		p.accept(";")
 		p.accept(",")
@@ -240,6 +292,14 @@ func (p *parser) satisfactionDeclaration() *Satisfaction {
 			p.fail(count, "cases takes an integer budget from 1 to 100000")
 		}
 		s.Cases, s.HasCases = n, true
+	}
+	if p.peek().text == "target" {
+		p.take()
+		target := p.name()
+		if target.text != "go" && target.text != "js" {
+			p.fail(target, "a satisfaction's target is go or js")
+		}
+		s.Target = target.text
 	}
 	p.expect("{")
 	for !p.accept("}") {
@@ -339,6 +399,21 @@ func (p *parser) elaborateLaws(program *Program) {
 		for i, param := range c.Params {
 			subst[param] = s.args[i]
 		}
+		s.entryTypes = map[string]string{}
+		for _, entry := range c.Entries {
+			text := ""
+			for i := entry.typeStart; i < entry.typeEnd; i++ {
+				t := p.tokens[i]
+				if replacement, ok := subst[t.text]; ok && t.kind == "name" {
+					for _, r := range replacement {
+						text += r.text
+					}
+				} else {
+					text += t.text
+				}
+			}
+			s.entryTypes[entry.Name] = text
+		}
 		for _, entry := range c.Entries {
 			value, ok := s.bindings[entry.Name]
 			if !ok {
@@ -375,8 +450,6 @@ func (p *parser) elaborateLaws(program *Program) {
 				instance.Status, instance.Justifier = "trusted", reason
 			} else if reason, ok := s.Unresolved[law.Name]; ok {
 				instance.Status, instance.Justifier = "unresolved", reason
-			} else if !s.HasCases {
-				instance.Status, instance.Justifier = "unresolved", "no case budget: add `cases N` to the satisfaction"
 			}
 			name := "law__" + lawIdent(c.Name) + "__" + lawIdent(s.Subject) + "__" + law.Name
 			var toks []token
@@ -423,10 +496,21 @@ func lawSeed(root uint32, id string) uint32 {
 }
 
 // checkEvidence enforces the evidence rules on checked functions:
+//   - an evidence index names the declaration bound at its site: a
+//     parameter, local or pattern binder of the same spelling is not that
+//     declaration, so it neither indexes a signature nor mints (EF181);
 //   - a mint names an evidence declaration whose index is a declaration bound
-//     to the declared contract entry by a satisfaction with no unresolved law;
+//     to the declared contract entry by a satisfaction with no unresolved law,
+//     and no law body mints (EF181);
 //   - an evidence-typed parameter or result receives exactly that evidence:
-//     a mint, an evidence-typed parameter or local, or a call returning it;
+//     a mint, an evidence-typed parameter or local (tracked by binder
+//     identity, never by spelling), a call returning it, or `run` of a recipe
+//     whose success value is evidence;
+//   - every expression is walked, including `scope` bodies and match arms;
+//   - a function that requires evidence is never used as a value: a function
+//     type carries no evidence in its parameters, so the value would erase the
+//     requirement (evidence is contravariant in parameter position) (EF189);
+//   - a law is not a value: no function calls or passes a law (EF178);
 //   - evidence flows into a carrier position freely (forgetting is safe).
 func (c *checker) checkEvidence() {
 	program := c.program
@@ -434,41 +518,37 @@ func (c *checker) checkEvidence() {
 	for _, d := range program.EvidenceDecls {
 		decls[d.Name] = d
 	}
-	check := func(ref *EvidenceRef) {
+	check := func(f *Function, ref *EvidenceRef) {
 		if ref == nil {
 			return
 		}
 		if decls[ref.Name] == nil {
 			c.diagnostic("EF180", "unknown evidence "+ref.Name, ref.Span)
 		}
+		for _, param := range f.Params {
+			if param.Name == ref.Index {
+				c.diagnostic("EF181", "evidence index "+ref.Index+" in the signature of "+f.Name+" resolves to its parameter "+param.Name+", not to the declaration "+ref.Index+"; an index names the declaration bound at its site, and a caller-supplied method indexes nothing", ref.IndexSpan)
+				return
+			}
+		}
 	}
 	for _, f := range program.Functions {
 		for _, param := range f.Params {
-			check(param.Evidence)
+			check(f, param.Evidence)
 		}
-		check(f.ReturnEvidence)
+		check(f, f.ReturnEvidence)
 	}
-	for expr, ref := range program.Mints {
-		check(ref)
-		decl := decls[ref.Name]
-		if decl == nil {
-			continue
-		}
-		if reason := c.mintAuthority(decl, ref); reason != "" {
-			c.diagnostic("EF181", "cannot mint "+ref.String()+": "+reason, ref.IndexSpan)
-		}
-		if expr.Type.Success != "" && strings.ReplaceAll(expr.Type.Success, " ", "") != strings.ReplaceAll(ref.Carrier, " ", "") {
-			c.diagnostic("EF182", "mint of "+ref.String()+" wraps "+expr.Type.Success+", not its carrier "+ref.Carrier, expr.Span)
-		}
-	}
+	visited := map[*Expr]bool{}
 	for _, f := range program.Functions {
 		if f.Body == nil {
 			continue
 		}
-		w := evidenceWalker{c: c, f: f, locals: map[string]*EvidenceRef{}}
-		for _, param := range f.Params {
-			if param.Evidence != nil {
-				w.locals[param.Name] = param.Evidence
+		w := evidenceWalker{c: c, f: f, decls: decls, visited: visited, ev: map[*localBinding]*EvidenceRef{}, scope: map[string]*localBinding{}}
+		for i := range f.Params {
+			param := &f.Params[i]
+			w.scope[param.Name] = param.binding
+			if param.Evidence != nil && param.binding != nil {
+				w.ev[param.binding] = param.Evidence
 			}
 		}
 		result := w.block(f.Body)
@@ -484,6 +564,12 @@ func (c *checker) checkEvidence() {
 			c.diagnostic("EF183", f.Name+" returns "+f.ReturnEvidence.String()+", but its result is "+got, span)
 		}
 	}
+	// Fail-safe: a mint the walker did not reach is refused, never admitted.
+	for expr, ref := range program.Mints {
+		if !visited[expr] {
+			c.diagnostic("EF181", "cannot mint "+ref.String()+": the mint is outside a checked function body", ref.IndexSpan)
+		}
+	}
 }
 
 // mintAuthority returns why a mint is refused, or "".
@@ -491,10 +577,7 @@ func (c *checker) mintAuthority(decl *EvidenceDecl, ref *EvidenceRef) string {
 	if c.functions[ref.Index] == nil {
 		return ref.Index + " is not a function declaration; only a declaration bound through a satisfied contract mints evidence"
 	}
-	for _, s := range c.program.Satisfactions {
-		if s.Contract != decl.Contract || s.Bindings[decl.Entry] != ref.Index {
-			continue
-		}
+	if s := c.satisfactionFor(decl, ref); s != nil {
 		for _, instance := range s.Instances {
 			if instance.Status == "unresolved" {
 				return s.Subject + " satisfies " + s.Contract + " with law " + instance.Law.Name + " unresolved (" + instance.Justifier + "); evidence cannot rest on an unresolved law"
@@ -505,6 +588,16 @@ func (c *checker) mintAuthority(decl *EvidenceDecl, ref *EvidenceRef) string {
 	return ref.Index + " is not bound to " + decl.Contract + "." + decl.Entry + " by any satisfaction; a bare function, a …By closure and a callable parameter mint nothing"
 }
 
+// satisfactionFor is the satisfaction that binds ref's index to decl's entry.
+func (c *checker) satisfactionFor(decl *EvidenceDecl, ref *EvidenceRef) *Satisfaction {
+	for _, s := range c.program.Satisfactions {
+		if s.Contract == decl.Contract && s.Bindings[decl.Entry] == ref.Index {
+			return s
+		}
+	}
+	return nil
+}
+
 func lastValue(b *Block) *Expr {
 	if b == nil || len(b.Statements) == 0 {
 		return nil
@@ -513,9 +606,16 @@ func lastValue(b *Block) *Expr {
 }
 
 type evidenceWalker struct {
-	c      *checker
-	f      *Function
-	locals map[string]*EvidenceRef
+	c       *checker
+	f       *Function
+	decls   map[string]*EvidenceDecl
+	visited map[*Expr]bool
+	// ev is the evidence of each binder in scope, keyed by binder identity.
+	ev map[*localBinding]*EvidenceRef
+	// scope maps each visible local spelling to its binder; an evidence
+	// index with a visible local spelling names that local, not a
+	// declaration.
+	scope map[string]*localBinding
 }
 
 // block walks a block and returns the evidence of its result.
@@ -523,15 +623,22 @@ func (w *evidenceWalker) block(b *Block) *EvidenceRef {
 	if b == nil {
 		return nil
 	}
+	saved := maps.Clone(w.scope)
+	defer func() { w.scope = saved }()
 	var result *EvidenceRef
 	for i, s := range b.Statements {
 		ev := w.expr(s.Value)
 		w.expr(s.Payload)
 		if s.Kind == "let" {
-			if ev != nil {
-				w.locals[s.Name] = ev
-			} else {
-				delete(w.locals, s.Name)
+			if s.binding != nil {
+				if ev != nil {
+					w.ev[s.binding] = ev
+				} else {
+					delete(w.ev, s.binding)
+				}
+			}
+			if s.Name != "" {
+				w.scope[s.Name] = s.binding
 			}
 		}
 		if i == len(b.Statements)-1 && s.Kind == "expr" {
@@ -541,94 +648,207 @@ func (w *evidenceWalker) block(b *Block) *EvidenceRef {
 	return result
 }
 
-// expr checks evidence-typed call arguments under e and returns e's evidence.
+// mint checks one mint site.
+func (w *evidenceWalker) mint(e *Expr, ref *EvidenceRef) {
+	w.visited[e] = true
+	decl := w.decls[ref.Name]
+	if decl == nil {
+		w.c.diagnostic("EF180", "unknown evidence "+ref.Name, ref.Span)
+		return
+	}
+	switch binder := w.scope[ref.Index]; {
+	case w.f.Law != nil:
+		w.c.diagnostic("EF181", "cannot mint "+ref.String()+": a law body states an obligation and is never a construction site for evidence", ref.IndexSpan)
+	case binder != nil:
+		w.c.diagnostic("EF181", "cannot mint "+ref.String()+": "+ref.Index+" here is the "+binder.Kind+" "+ref.Index+" of "+w.f.Name+", not the declaration "+ref.Index+"; an index names the declaration bound at the mint site, and a caller-supplied method mints nothing", ref.IndexSpan)
+	default:
+		if reason := w.c.mintAuthority(decl, ref); reason != "" {
+			w.c.diagnostic("EF181", "cannot mint "+ref.String()+": "+reason, ref.IndexSpan)
+		}
+	}
+	if e.Type.Success != "" && strings.ReplaceAll(e.Type.Success, " ", "") != strings.ReplaceAll(ref.Carrier, " ", "") {
+		w.c.diagnostic("EF182", "mint of "+ref.String()+" wraps "+e.Type.Success+", not its carrier "+ref.Carrier, e.Span)
+	}
+}
+
+// functionValue refuses a global function used as a value when that would
+// erase an evidence requirement, and any use of a law as a value.
+func (w *evidenceWalker) functionValue(e *Expr) {
+	f := w.c.functions[e.Name]
+	if f == nil {
+		return
+	}
+	if f.Law != nil && w.f.Law == nil {
+		w.c.diagnostic("EF178", e.Name+" is the law "+f.Law.ID()+", and a law is not a value: it cannot be called, passed or stored", e.Span)
+		return
+	}
+	for _, param := range f.Params {
+		if param.Evidence != nil {
+			w.c.diagnostic("EF189", f.Name+" requires "+param.Evidence.String()+" for "+param.Name+", so it cannot be used as a function value: a function type carries no evidence in its parameters, and the value would erase the requirement (evidence is contravariant in parameter position); call "+f.Name+" directly", e.Span)
+			return
+		}
+	}
+}
+
+// expr checks evidence under e and returns e's evidence.
 func (w *evidenceWalker) expr(e *Expr) *EvidenceRef {
 	if e == nil {
 		return nil
 	}
-	var result *EvidenceRef
-	if ref := w.c.program.Mints[e]; ref != nil {
-		result = ref
+	minted := w.c.program.Mints[e]
+	if minted != nil {
+		w.mint(e, minted)
 	}
+	var result *EvidenceRef
 	switch e.Kind {
 	case "if":
 		w.expr(e.Left)
 		a, b := w.block(e.Then), w.block(e.Else)
-		if a.same(b) && result == nil {
+		if a.same(b) {
 			result = a
 		}
-		return result
 	case "match":
 		for _, arg := range e.Args {
 			w.expr(arg)
 		}
 		var common *EvidenceRef
 		for i, arm := range e.Arms {
+			saved := maps.Clone(w.scope)
+			for name, binder := range arm.binders {
+				// A pattern binder is a fresh binder: it has no evidence,
+				// whatever an outer evidence binder of the same spelling has.
+				w.scope[name] = binder
+				delete(w.ev, binder)
+			}
 			ev := w.block(arm.Body)
+			w.scope = saved
 			if i == 0 {
 				common = ev
 			} else if !common.same(ev) {
 				common = nil
 			}
 		}
-		if result == nil {
-			result = common
+		result = common
+	case "scope":
+		result = w.block(e.Then)
+	case "run":
+		if inner := w.expr(e.Left); inner != nil && inner.recipe {
+			result = inner.success()
 		}
-		return result
 	case "name":
-		if result == nil && e.binding != nil {
-			result = w.locals[e.Name]
-		} else if result == nil {
-			result = w.locals[e.Name]
+		if e.binding != nil {
+			result = w.ev[e.binding]
+		} else {
+			w.functionValue(e)
 		}
+	case "call":
+		result = w.call(e)
+	default:
+		for _, child := range collectChildren(e) {
+			w.expr(child)
+		}
+		w.block(e.Then)
+		w.block(e.Else)
+		for _, arm := range e.Arms {
+			w.block(arm.Body)
+		}
+	}
+	if minted != nil {
+		return minted
+	}
+	return result
+}
+
+// call checks the evidence-typed arguments of a call and returns the
+// evidence of its result: the callee's declared result evidence, wrapped as
+// a recipe's success value when the callee is an effect function.
+func (w *evidenceWalker) call(e *Expr) *EvidenceRef {
+	callee := e.ResolvedFunction
+	if e.Left != nil && !(e.Left.Kind == "name" && e.Left.binding == nil && callee != nil && callee.Name == e.Left.Name) {
+		w.expr(e.Left)
+	}
+	if callee != nil && callee.Law != nil && w.f.Law == nil {
+		w.c.diagnostic("EF178", callee.Name+" is the law "+callee.Law.ID()+", and a law is not a value: it cannot be called, passed or stored", e.Span)
 	}
 	args := e.Args
 	if len(e.BoundArguments) > 0 {
 		args = e.BoundArguments
 	}
-	for _, child := range collectChildren(e) {
-		isArg := false
-		for _, a := range args {
-			isArg = isArg || a == child
+	for i, arg := range args {
+		ev := w.expr(arg)
+		if callee == nil {
+			continue
 		}
-		if !isArg || e.Kind != "call" {
-			w.expr(child)
+		param := i
+		if len(e.BoundArguments) == 0 && i < len(e.ArgumentParameters) && e.ArgumentParameters != nil {
+			param = e.ArgumentParameters[i]
 		}
-	}
-	if e.Kind == "call" && e.ResolvedFunction != nil {
-		callee := e.ResolvedFunction
-		for i, arg := range args {
-			ev := w.expr(arg)
-			param := i
-			if len(e.BoundArguments) == 0 && i < len(e.ArgumentParameters) && e.ArgumentParameters != nil {
-				param = e.ArgumentParameters[i]
-			}
-			if param < len(callee.Params) && callee.Params[param].Evidence != nil {
-				want := callee.Params[param].Evidence
-				if !want.same(ev) {
-					got := "the carrier " + want.Carrier + " with no evidence"
-					if ev != nil {
-						got = ev.String()
-					}
-					w.c.diagnostic("EF184", callee.Name+" requires "+want.String()+" for "+callee.Params[param].Name+", but the argument is "+got, arg.Span)
+		if param < len(callee.Params) && callee.Params[param].Evidence != nil {
+			want := callee.Params[param].Evidence
+			if !want.same(ev) {
+				got := "the carrier " + want.Carrier + " with no evidence"
+				if ev != nil {
+					got = ev.String()
 				}
+				w.c.diagnostic("EF184", callee.Name+" requires "+want.String()+" for "+callee.Params[param].Name+", but the argument is "+got, arg.Span)
 			}
 		}
-		if result == nil && callee.ReturnEvidence != nil {
-			result = callee.ReturnEvidence
-		}
-	} else if e.Kind == "call" {
-		for _, arg := range args {
-			w.expr(arg)
-		}
 	}
-	return result
+	if callee != nil && callee.ReturnEvidence != nil {
+		if callee.Effect {
+			return callee.ReturnEvidence.asRecipe()
+		}
+		return callee.ReturnEvidence
+	}
+	return nil
 }
 
 func collectChildren(e *Expr) []*Expr {
 	var out []*Expr
 	forEachExprChild(e, func(child *Expr) { out = append(out, child) })
 	return out
+}
+
+// checkSatisfactions checks each satisfaction against its contract:
+//   - a satisfaction with a law to run states its case budget (EF175);
+//   - an entry of function type is bound to a function declaration whose
+//     signature is the entry type with the contract's parameters
+//     substituted (EF177). An entry of another type (a codec witness) is
+//     checked where the elaborated laws use it, because witnesses are not
+//     values in the prototype.
+func (c *checker) checkSatisfactions() {
+	for _, s := range c.program.Satisfactions {
+		runs := false
+		for _, instance := range s.Instances {
+			runs = runs || instance.Status == "run"
+		}
+		if runs && !s.HasCases {
+			c.diagnostic("EF175", s.Subject+" satisfies "+s.Contract+" with laws to run and no case budget: add `cases N`; a budget is a required choice, and `unresolved law: \"why\"` names a deliberate gap", s.SubjectSpan)
+		}
+		for _, entry := range s.order {
+			want := s.entryTypes[entry]
+			if !strings.HasPrefix(want, "fn(") && !strings.HasPrefix(want, "effectfn(") {
+				continue
+			}
+			bound := s.Bindings[entry]
+			f := c.functions[bound]
+			if f == nil {
+				c.diagnostic("EF177", s.Subject+" satisfies "+s.Contract+": entry "+entry+": "+want+" must be bound to a function declaration, not "+bound, s.bindingSpans[entry])
+				continue
+			}
+			params := []string{}
+			for _, param := range f.Params {
+				params = append(params, strings.ReplaceAll(param.Type, " ", ""))
+			}
+			got := "fn(" + strings.Join(params, ",") + ")->" + strings.ReplaceAll(f.Return, " ", "")
+			if f.Effect {
+				got = "effect" + got
+			}
+			if got != want {
+				c.diagnostic("EF177", s.Subject+" satisfies "+s.Contract+": entry "+entry+" has type "+want+", but "+bound+" has type "+got, s.bindingSpans[entry])
+			}
+		}
+	}
 }
 
 // skipType consumes a contract entry type without registering it: entry

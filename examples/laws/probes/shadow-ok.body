@@ -1,0 +1,7 @@
+
+// Control for probe M2: a method parameter with another spelling. The
+// evidence comes from sortTrio, which binds the canonical method, so it is
+// genuine and crosses outward (form i).
+fn sortVia(t: Trio, by: fn(User, User) -> i64) -> SortedBy<Trio, compareUsers> {
+    sortTrio(t)
+}
