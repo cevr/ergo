@@ -137,27 +137,147 @@ func CompareLawReceipts(left, right LawReceipts) []LawDisagreement {
 	return out
 }
 
-// RecordDisagreements persists a cross-target disagreement: every law it
-// names becomes refuted in the receipt, with the disagreement as its
-// failure, so a later build on either target is refused (EF170) instead of
-// reading a passing receipt the other target contradicts.
-func RecordDisagreements(receipts *LawReceipts, disagreements []LawDisagreement) {
+// LawRefutations is the refutation ledger for one set of inputs: the
+// source digest and the root seed (L2 adds the toolchain). A refutation is
+// a counterexample already established, and another passing sample cannot
+// invalidate it, so the ledger only grows while its inputs stay the same:
+//   - a single-target run adds its own refutations and never removes one;
+//   - a complete run on both targets that disagrees adds its disagreements
+//     as refutations that hold on both targets (EF172);
+//   - only a complete run on both targets that agrees replaces the ledger,
+//     with that run's agreed refutations;
+//   - a new source revision or root seed is new inputs: the old ledger no
+//     longer applies.
+//
+// Every receipt written for these inputs, and every build verdict, applies
+// the ledger, so neither can read `tested` for a law it refutes.
+type LawRefutations struct {
+	SchemaVersion int             `json:"schemaVersion"`
+	Source        string          `json:"source"`
+	RootSeed      string          `json:"rootSeed"`
+	Refutations   []LawRefutation `json:"refutations"`
+}
+
+// LawRefutation is one standing refutation.
+type LawRefutation struct {
+	// Key is the comparison key: the logical law and its provider, or "*"
+	// for a disagreement about the whole suite.
+	Key string `json:"key"`
+	// ID is the law instance on Target, for a single-target refutation.
+	ID string `json:"id,omitempty"`
+	// Target is where the refutation holds: go, js, or both for a
+	// cross-target disagreement.
+	Target         string `json:"target"`
+	Counterexample string `json:"counterexample,omitempty"`
+	Failure        string `json:"failure"`
+}
+
+// ForInputs is the ledger that applies to a run or build of source under
+// seed: l when it binds the same inputs, otherwise a fresh, empty ledger.
+func (l *LawRefutations) ForInputs(source, seed string) *LawRefutations {
+	if l != nil && l.Source == source && l.RootSeed == seed {
+		return l
+	}
+	return &LawRefutations{SchemaVersion: 1, Source: source, RootSeed: seed, Refutations: []LawRefutation{}}
+}
+
+func (l *LawRefutations) add(entry LawRefutation) {
+	for _, have := range l.Refutations {
+		if have.Key == entry.Key && have.Target == entry.Target {
+			return
+		}
+	}
+	l.Refutations = append(l.Refutations, entry)
+}
+
+// RecordRun adds every law a run refuted on its own target.
+func (l *LawRefutations) RecordRun(receipts LawReceipts) {
+	for _, law := range receipts.Laws {
+		if law.Status == "refuted" {
+			l.add(LawRefutation{Key: comparisonKey(law), ID: law.ID, Target: receipts.Target, Counterexample: law.Counterexample, Failure: law.Failure})
+		}
+	}
+}
+
+// RecordDisagreements adds a cross-target disagreement: each law it names
+// is refuted on both targets.
+func (l *LawRefutations) RecordDisagreements(disagreements []LawDisagreement) {
 	details := map[string][]string{}
+	keys := []string{}
 	for _, d := range disagreements {
+		if details[d.Key] == nil {
+			keys = append(keys, d.Key)
+		}
 		details[d.Key] = append(details[d.Key], d.Detail)
+	}
+	for _, key := range keys {
+		l.add(LawRefutation{Key: key, Target: "both", Failure: "cross-target disagreement (EF172): " + strings.Join(details[key], "; ")})
+	}
+}
+
+// standing returns the refutations that hold for law on target.
+func (l *LawRefutations) standing(law LawReceipt, target string) []LawRefutation {
+	out := []LawRefutation{}
+	if l == nil {
+		return out
+	}
+	for _, entry := range l.Refutations {
+		if (entry.Key == comparisonKey(law) || entry.Key == "*") && (entry.Target == target || entry.Target == "both") {
+			out = append(out, entry)
+		}
+	}
+	return out
+}
+
+// Apply marks refuted every law of receipts that a standing refutation for
+// the same inputs covers, and returns the IDs it changed. It is a no-op for
+// receipts of other inputs.
+func (l *LawRefutations) Apply(receipts *LawReceipts) []string {
+	changed := []string{}
+	if l == nil || l.Source != receipts.Source || l.RootSeed != receipts.RootSeed {
+		return changed
 	}
 	for i := range receipts.Laws {
 		law := &receipts.Laws[i]
-		found := append(append([]string{}, details[comparisonKey(*law)]...), details["*"]...)
-		if len(found) == 0 {
+		found := l.standing(*law, receipts.Target)
+		if len(found) == 0 || law.Status == "refuted" && strings.HasPrefix(law.Failure, found[0].Failure) {
 			continue
 		}
+		failures := []string{}
+		for _, entry := range found {
+			failures = append(failures, entry.Failure)
+		}
+		if law.Status != "refuted" {
+			changed = append(changed, law.ID)
+		}
 		law.Status = "refuted"
-		law.Failure = "cross-target disagreement (EF172): " + strings.Join(found, "; ")
+		law.Failure = strings.Join(failures, "; ")
+		if law.Counterexample == "" || found[0].Counterexample != "" {
+			law.Counterexample = found[0].Counterexample
+		}
 		if law.Counterexample == "" {
 			law.Counterexample = "(none on " + receipts.Target + "; the other target refuted it)"
 		}
 	}
+	return changed
+}
+
+// crossTarget reports the standing cross-target refutations that cover
+// receipts' laws on their target.
+func (l *LawRefutations) crossTarget(receipts *LawReceipts) []string {
+	out := []string{}
+	if l == nil || l.Source != receipts.Source || l.RootSeed != receipts.RootSeed {
+		return out
+	}
+	for _, law := range receipts.Laws {
+		for _, entry := range l.standing(law, receipts.Target) {
+			if entry.Target == "both" {
+				out = append(out, law.ID)
+				break
+			}
+		}
+	}
+	return out
 }
 
 // ProviderComparison groups receipts by logical law. A logical law with
@@ -235,7 +355,7 @@ func (r *Result) gatingSatisfactions() map[*Satisfaction][]string {
 	}
 	add := func(ref *EvidenceRef, site string) {
 		if decl := decls[ref.Name]; decl != nil {
-			if s := c.satisfactionFor(decl, ref); s != nil {
+			if s := c.satisfactionFor(decl, ref, r.Target); s != nil {
 				out[s] = append(out[s], site)
 			}
 		}
@@ -264,9 +384,31 @@ func (r *Result) gatingSatisfactions() map[*Satisfaction][]string {
 //     brands, evidence whose laws have not passed on its target.
 //   - Laws that gate no evidence and have no current receipt are reported
 //     (EF173) and the build proceeds.
-func (r *Result) LawBuildVerdict(receipts *LawReceipts) (refusal error, notes []string) {
+//   - Before any of this, the refutation ledger for the current source and
+//     the canonical seed is read on its own: a standing refutation on this
+//     target refuses the build whatever the receipt says (EF172 for a
+//     cross-target disagreement, EF170 otherwise), so a later single-target
+//     run, a deleted receipt or a stale one cannot clear it.
+func (r *Result) LawBuildVerdict(receipts *LawReceipts, ledger *LawRefutations) (refusal error, notes []string) {
 	if !r.runnableLaws() {
 		return nil, nil
+	}
+	if ledger != nil && ledger.Source == r.UserSourceDigest() && ledger.RootSeed == CanonicalLawSeed {
+		cross, own := []string{}, []string{}
+		for _, entry := range ledger.Refutations {
+			switch entry.Target {
+			case "both":
+				cross = append(cross, entry.Key+" ("+entry.Failure+")")
+			case r.Target:
+				own = append(own, entry.ID+" at "+entry.Counterexample)
+			}
+		}
+		if len(cross) > 0 {
+			return fmt.Errorf("EF172 a cross-target refutation stands for this revision: %s; a single-target run never clears it, only an agreeing ef test --target both on the same inputs or a new revision does", strings.Join(cross, "; ")), nil
+		}
+		if len(own) > 0 {
+			return fmt.Errorf("EF170 refuted laws refuse the build: %s; the refutation stands for this revision until an agreeing ef test --target both on the same inputs", strings.Join(own, "; ")), nil
+		}
 	}
 	gating := r.gatingSatisfactions()
 	gatingText := func() string {
@@ -312,6 +454,10 @@ func (r *Result) LawBuildVerdict(receipts *LawReceipts) (refusal error, notes []
 	for s := range gating {
 		for _, instance := range s.Instances {
 			if s.Target != "" && s.Target != r.Target {
+				// Unreachable through the checker, which never lets a
+				// satisfaction bound elsewhere gate evidence here (EF181).
+				// A skipped obligation is a refusal, never a discharge.
+				missing = append(missing, instance.ID()+" is bound to "+s.Target+" and never runs on "+r.Target)
 				continue
 			}
 			got := status[instance.ID()]

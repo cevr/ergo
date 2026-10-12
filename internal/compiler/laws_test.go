@@ -242,7 +242,9 @@ func TestCompareLawReceiptsReportsDisagreement(t *testing.T) {
 	passing := law
 	passing.Status, passing.Counterexample, passing.Failure = "tested", "", ""
 	left.Laws = []LawReceipt{passing}
-	RecordDisagreements(&left, got)
+	ledger := (*LawRefutations)(nil).ForInputs("s", "0")
+	ledger.RecordDisagreements(got)
+	ledger.Apply(&left)
 	if left.Laws[0].Status != "refuted" || !strings.Contains(left.Laws[0].Failure, "cross-target disagreement (EF172)") {
 		t.Fatalf("disagreement not recorded: %+v", left.Laws[0])
 	}
@@ -260,12 +262,94 @@ func TestCompareLawReceiptsReportsDisagreement(t *testing.T) {
 	}
 }
 
+// The refutation ledger's transitions (review 2, N1): a refutation stands
+// for its inputs until a complete agreeing run on both targets replaces the
+// ledger, or the inputs change.
+func TestLawRefutationsAreSticky(t *testing.T) {
+	passing := LawReceipt{ID: "Depth.finite@i64", Law: "Depth.finite", Provider: "i64", Status: "tested", Cases: 50, Digest: "e5"}
+	receipts := func(target string) *LawReceipts {
+		return &LawReceipts{Source: "s", Target: target, RootSeed: "0", Laws: []LawReceipt{passing}}
+	}
+	ledger := (*LawRefutations)(nil).ForInputs("s", "0")
+	ledger.RecordDisagreements([]LawDisagreement{{Key: "Depth.finite@i64", Detail: `status differs (go "tested", js "refuted")`}})
+	// A later single-target run passes the law; the ledger keeps it refuted
+	// and reports the override.
+	goRun := receipts("go")
+	ledger.RecordRun(*goRun)
+	if kept := ledger.Apply(goRun); len(kept) != 1 || goRun.Laws[0].Status != "refuted" {
+		t.Fatalf("a single-target run cleared a cross-target refutation: kept %v, %+v", kept, goRun.Laws[0])
+	}
+	// The build verdict reads the ledger on its own, whatever the receipt.
+	r := Compile(readLawsExample(t, "probes/deep.ef"))
+	if !r.Checked {
+		t.Fatalf("deep.ef: %v", lawDiagnosticCodes(r))
+	}
+	ledger.Source = r.UserSourceDigest()
+	clean := &LawReceipts{Revision: r.Revision, Source: r.UserSourceDigest(), Target: "go", RootSeed: "0", Laws: []LawReceipt{passing}}
+	if refusal, _ := r.LawBuildVerdict(clean, ledger); refusal == nil || !strings.HasPrefix(refusal.Error(), "EF172 a cross-target refutation stands") {
+		t.Fatalf("a passing receipt overrode a standing refutation: %v", refusal)
+	}
+	if refusal, _ := r.LawBuildVerdict(nil, ledger); refusal == nil || !strings.HasPrefix(refusal.Error(), "EF172") {
+		t.Fatalf("a missing receipt overrode a standing refutation: %v", refusal)
+	}
+	// New inputs: the old ledger does not apply.
+	if fresh := ledger.ForInputs("t", "0"); len(fresh.Refutations) != 0 {
+		t.Fatalf("a new revision inherited refutations: %+v", fresh)
+	}
+	if fresh := ledger.ForInputs(ledger.Source, "14"); len(fresh.Refutations) != 0 {
+		t.Fatalf("another root seed inherited refutations: %+v", fresh)
+	}
+	if refusal, _ := r.LawBuildVerdict(clean, ledger.ForInputs("t", "0")); refusal != nil {
+		t.Fatalf("an empty ledger refused a passing receipt: %v", refusal)
+	}
+	// A complete agreeing run replaces the ledger with what both agree on.
+	agreed := (*LawRefutations)(nil).ForInputs(ledger.Source, "0")
+	agreed.RecordRun(*receipts("go"))
+	agreed.RecordRun(*receipts("js"))
+	if len(agreed.Refutations) != 0 {
+		t.Fatalf("an agreeing passing run left refutations: %+v", agreed)
+	}
+	// A single-target refutation holds on its own target only.
+	own := (*LawRefutations)(nil).ForInputs("s", "0")
+	refuted := receipts("js")
+	refuted.Laws[0].Status, refuted.Laws[0].Counterexample = "refuted", "n = 1"
+	own.RecordRun(*refuted)
+	other := receipts("go")
+	if kept := own.Apply(other); len(kept) != 0 {
+		t.Fatalf("a js refutation was applied to go: %v", kept)
+	}
+	again := receipts("js")
+	if kept := own.Apply(again); len(kept) != 1 || again.Laws[0].Counterexample != "n = 1" {
+		t.Fatalf("a js refutation was not kept on js: %v %+v", kept, again.Laws[0])
+	}
+}
+
+// A satisfaction bound to one target authorizes evidence on that target
+// only (review 2, N2), and `target` is refused on a type (EF190).
+func TestTargetBoundSatisfactionAuthorizesItsTargetOnly(t *testing.T) {
+	sorted := readLawsExample(t, "sorted.ef")
+	provider := strings.Replace(sorted, "User satisfies Order<User> cases 200 {", "GoOrder satisfies Order<User> cases 200 target go {", 1)
+	if r := CompileFor(provider, "go"); !r.Checked {
+		t.Fatalf("go-bound provider on go: %v", lawDiagnosticCodes(r))
+	}
+	js := CompileFor(provider, "js")
+	found := false
+	for _, d := range js.Diagnostics {
+		found = found || d.Code == "EF181" && strings.Contains(d.Message, "compareUsers is bound to Order.compare only on go")
+	}
+	if js.Checked || !found {
+		t.Fatalf("a go-bound provider minted on js: %v", js.Diagnostics)
+	}
+	typed := strings.Replace(sorted, "User satisfies Order<User> cases 200 {", "User satisfies Order<User> cases 200 target go {", 1)
+	requireLawDiagnostic(t, typed, "EF190", "User is a type with one representation on both targets")
+}
+
 func TestLawBuildVerdictRestsEvidenceOnReceipts(t *testing.T) {
 	r := Compile(readLawsExample(t, "sorted.ef"))
 	if !r.Checked {
 		t.Fatalf("sorted.ef: %v", lawDiagnosticCodes(r))
 	}
-	if refusal, _ := r.LawBuildVerdict(nil); refusal == nil || !strings.HasPrefix(refusal.Error(), "EF174 evidence rests on laws with no current passing receipt") {
+	if refusal, _ := r.LawBuildVerdict(nil, nil); refusal == nil || !strings.HasPrefix(refusal.Error(), "EF174 evidence rests on laws with no current passing receipt") {
 		t.Fatalf("a build that mints with no receipt was admitted: %v", refusal)
 	}
 	laws := []LawReceipt{}
@@ -273,23 +357,36 @@ func TestLawBuildVerdictRestsEvidenceOnReceipts(t *testing.T) {
 		laws = append(laws, LawReceipt{ID: instance.ID(), Law: instance.LogicalID(), Provider: instance.Provider(), Status: "tested"})
 	}
 	current := &LawReceipts{Revision: r.Revision, Target: r.Target, RootSeed: CanonicalLawSeed, Laws: laws}
-	if refusal, _ := r.LawBuildVerdict(current); refusal != nil {
+	if refusal, _ := r.LawBuildVerdict(current, nil); refusal != nil {
 		t.Fatalf("a current passing receipt was refused: %v", refusal)
 	}
 	explored := *current
 	explored.RootSeed = "14"
-	if refusal, _ := r.LawBuildVerdict(&explored); refusal == nil || !strings.Contains(refusal.Error(), "exploration seed 14") {
+	if refusal, _ := r.LawBuildVerdict(&explored, nil); refusal == nil || !strings.Contains(refusal.Error(), "exploration seed 14") {
 		t.Fatalf("an exploration receipt gated a build: %v", refusal)
 	}
 	partial := *current
 	partial.Laws = laws[:1]
-	if refusal, _ := r.LawBuildVerdict(&partial); refusal == nil || !strings.Contains(refusal.Error(), "is absent") {
+	if refusal, _ := r.LawBuildVerdict(&partial, nil); refusal == nil || !strings.Contains(refusal.Error(), "is absent") {
 		t.Fatalf("a receipt missing a gating law was admitted: %v", refusal)
 	}
 	// Laws that gate no evidence only note a missing receipt.
 	broken := Compile(readLawsExample(t, "codec.ef"))
-	if refusal, notes := broken.LawBuildVerdict(nil); refusal != nil || len(notes) != 1 || !strings.HasPrefix(notes[0], "EF173") {
+	if refusal, notes := broken.LawBuildVerdict(nil, nil); refusal != nil || len(notes) != 1 || !strings.HasPrefix(notes[0], "EF173") {
 		t.Fatalf("non-gating laws: refusal %v notes %v", refusal, notes)
+	}
+}
+
+// The snapshot's default case refuses a node it has no plan for (review 2,
+// N3); round 2 returned the host's value unchanged there.
+func TestSnapshotRefusesUnplannedNodes(t *testing.T) {
+	r := CompileFor(readLawsExample(t, "sorted.ef"), "js")
+	if !r.Checked {
+		t.Fatalf("sorted.ef: %v", lawDiagnosticCodes(r))
+	}
+	js, _ := r.jsEvidenceSupport()
+	if strings.Contains(js, "default:return v") || !strings.Contains(js, `default:refuse("has no snapshot plan`) {
+		t.Fatalf("the snapshot passes an unplanned node through:\n%s", js)
 	}
 }
 
@@ -444,7 +541,7 @@ func TestEvidenceErasesExceptAtTheHostBoundary(t *testing.T) {
 		t.Fatal(err)
 	}
 	boundary := func(line string) bool {
-		return strings.Contains(line, "__ef_export_") || strings.Contains(line, "__ef_snapshot") || strings.Contains(line, "__ef_deepFreeze") || strings.HasPrefix(line, "case ") || strings.HasPrefix(line, "switch(node.kind)") || strings.HasPrefix(line, "default:return v;") || strings.Contains(line, "EfEvidence") || strings.HasPrefix(line, "export type SortedBy")
+		return strings.Contains(line, "__ef_export_") || strings.Contains(line, "__ef_snapshot") || strings.Contains(line, "__ef_deepFreeze") || strings.HasPrefix(line, "case ") || strings.HasPrefix(line, "switch(node.kind)") || strings.HasPrefix(line, "default:refuse(") || strings.Contains(line, "EfEvidence") || strings.HasPrefix(line, "export type SortedBy")
 	}
 	keep := func(text string, drop func(string) bool) string {
 		out := []string{}

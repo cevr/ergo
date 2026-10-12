@@ -1,0 +1,17 @@
+// Probe N4 control (review 2): the same reordered, defaulted call with the
+// evidence on the parameter that requires it is accepted, and answers
+// correctly on both targets.
+fn wrapped(xs: SortedBy<Trio, compareUsers>, other: Trio, flag: bool = false) -> bool {
+    search(xs, other.third)
+}
+
+fn reorderedSound(t: Trio) -> bool {
+    wrapped(other: t, xs: sortTrio(t))
+}
+
+effect fn main() -> bool {
+    let ada = makeUser("ada", 36)
+    let bob = makeUser("bob", 20)
+    let cy = makeUser("cy", 50)
+    reorderedSound(makeTrio(cy, ada, bob))
+}

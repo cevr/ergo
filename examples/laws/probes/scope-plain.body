@@ -1,0 +1,8 @@
+// Probe o1 (review 2): a scope whose body is the plain carrier yields no
+// evidence, so search refuses its result.
+effect fn viaScopePlain(t: Trio, x: User) -> bool {
+    let s = scope {
+        t
+    }
+    search(s, x)
+}

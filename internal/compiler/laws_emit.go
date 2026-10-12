@@ -34,6 +34,8 @@ type lawField struct {
 	name   string
 	node   int
 	goType string
+	// source is the field's declared type, for diagnostics.
+	source string
 }
 
 type lawVariant struct {
@@ -122,7 +124,7 @@ func lawNodeBuilder(c *checker, plan *lawPlan) func(TypeID) int {
 	fields := func(declared []Field) []lawField {
 		out := []lawField{}
 		for _, field := range declared {
-			out = append(out, lawField{name: field.Name, node: node(field.typeID), goType: canonicalGoType(c, field.typeID, map[TypeID]bool{})})
+			out = append(out, lawField{name: field.Name, node: node(field.typeID), goType: canonicalGoType(c, field.typeID, map[TypeID]bool{}), source: field.Type})
 		}
 		slices.SortFunc(out, func(a, b lawField) int { return strings.Compare(a.name, b.name) })
 		return out

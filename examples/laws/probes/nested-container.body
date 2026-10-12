@@ -1,0 +1,5 @@
+// Probe m2 (review 2): evidence in an inward nested position (container) is refused
+// at check, never silently untracked. L4/L5 replace the refusal by tracking.
+fn opt(o: Option<SortedBy<Trio, compareUsers>>) -> bool {
+    true
+}

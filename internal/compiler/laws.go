@@ -577,7 +577,8 @@ func (c *checker) mintAuthority(decl *EvidenceDecl, ref *EvidenceRef) string {
 	if c.functions[ref.Index] == nil {
 		return ref.Index + " is not a function declaration; only a declaration bound through a satisfied contract mints evidence"
 	}
-	if s := c.satisfactionFor(decl, ref); s != nil {
+	target := c.result.Target
+	if s := c.satisfactionFor(decl, ref, target); s != nil {
 		for _, instance := range s.Instances {
 			if instance.Status == "unresolved" {
 				return s.Subject + " satisfies " + s.Contract + " with law " + instance.Law.Name + " unresolved (" + instance.Justifier + "); evidence cannot rest on an unresolved law"
@@ -585,13 +586,21 @@ func (c *checker) mintAuthority(decl *EvidenceDecl, ref *EvidenceRef) string {
 		}
 		return ""
 	}
+	for _, s := range c.program.Satisfactions {
+		if s.Contract == decl.Contract && s.Bindings[decl.Entry] == ref.Index {
+			return ref.Index + " is bound to " + decl.Contract + "." + decl.Entry + " only on " + s.Target + ", by " + s.Subject + " satisfies " + s.Contract + " target " + s.Target + "; on " + target + " no satisfaction binds it, its laws never run here, and it mints nothing"
+		}
+	}
 	return ref.Index + " is not bound to " + decl.Contract + "." + decl.Entry + " by any satisfaction; a bare function, a …By closure and a callable parameter mint nothing"
 }
 
-// satisfactionFor is the satisfaction that binds ref's index to decl's entry.
-func (c *checker) satisfactionFor(decl *EvidenceDecl, ref *EvidenceRef) *Satisfaction {
+// satisfactionFor is the satisfaction that binds ref's index to decl's entry
+// on target. A satisfaction bound to another target (`target go` on a js
+// build) authorizes nothing here: its laws never run on this target, so no
+// evidence can rest on them.
+func (c *checker) satisfactionFor(decl *EvidenceDecl, ref *EvidenceRef, target string) *Satisfaction {
 	for _, s := range c.program.Satisfactions {
-		if s.Contract == decl.Contract && s.Bindings[decl.Entry] == ref.Index {
+		if s.Contract == decl.Contract && s.Bindings[decl.Entry] == ref.Index && (s.Target == "" || s.Target == target) {
 			return s
 		}
 	}
@@ -770,19 +779,16 @@ func (w *evidenceWalker) call(e *Expr) *EvidenceRef {
 	if callee != nil && callee.Law != nil && w.f.Law == nil {
 		w.c.diagnostic("EF178", callee.Name+" is the law "+callee.Law.ID()+", and a law is not a value: it cannot be called, passed or stored", e.Span)
 	}
-	args := e.Args
-	if len(e.BoundArguments) > 0 {
-		args = e.BoundArguments
-	}
-	for i, arg := range args {
+	// The bound vector is in evaluation order: authored arguments in source
+	// order with omitted defaults in their slots. Its parameter mapping is
+	// the call's own (argumentParameter), the one emission uses, so a
+	// reordered named argument is checked against the parameter it binds.
+	for i, arg := range e.boundArguments() {
 		ev := w.expr(arg)
 		if callee == nil {
 			continue
 		}
-		param := i
-		if len(e.BoundArguments) == 0 && i < len(e.ArgumentParameters) && e.ArgumentParameters != nil {
-			param = e.ArgumentParameters[i]
-		}
+		param := e.argumentParameter(i)
 		if param < len(callee.Params) && callee.Params[param].Evidence != nil {
 			want := callee.Params[param].Evidence
 			if !want.same(ev) {
@@ -821,6 +827,13 @@ func (c *checker) checkSatisfactions() {
 		runs := false
 		for _, instance := range s.Instances {
 			runs = runs || instance.Status == "run"
+		}
+		if s.Target != "" && c.typeKnown(s.Subject) {
+			// A type has one representation on both targets, so its laws are
+			// the same obligation on both: binding them to one target would let
+			// evidence rest on laws the other target never runs. `target` is
+			// for a provider that exists on one target only (GoRuntime).
+			c.diagnostic("EF190", s.Subject+" satisfies "+s.Contract+" target "+s.Target+", but "+s.Subject+" is a type with one representation on both targets: its laws hold on both or on neither; `target` binds a provider that exists on one target only", s.SubjectSpan)
 		}
 		if runs && !s.HasCases {
 			c.diagnostic("EF175", s.Subject+" satisfies "+s.Contract+" with laws to run and no case budget: add `cases N`; a budget is a required choice, and `unresolved law: \"why\"` names a deliberate gap", s.SubjectSpan)

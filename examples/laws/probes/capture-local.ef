@@ -1,0 +1,23 @@
+// Probe m3 (review 2): a law body whose local is spelled like the bound
+// function sameI. Elaboration substitutes tokens, so the entry same
+// becomes sameI and is captured. The prototype refuses this at check
+// (EF103), never miscompiles it; L1's hygienic elaboration must accept it.
+contract Eq<T> {
+    same: fn(T, T) -> bool
+    law reflexive(a: T) {
+        let sameI = a
+        same(sameI, a)
+    }
+}
+
+fn sameI(a: i64, b: i64) -> bool {
+    a == b
+}
+
+i64 satisfies Eq<i64> cases 20 {
+    same = sameI
+}
+
+effect fn main() -> bool {
+    true
+}

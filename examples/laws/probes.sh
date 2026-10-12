@@ -94,6 +94,22 @@ fi
 compose holder.ef holder.body
 refused M3 holder.ef EF188 "firstAge carries evidence across the host boundary, and its parameter h: Holder<Trio> has no snapshot plan"
 
+# N3 (review 2): every node reachable from an evidence-carrying parameter
+# needs a snapshot plan, not only the root: a record or enum wrapper around
+# Holder<Trio> is refused too.
+compose nested.ef nested.body
+refused N3-record nested.ef EF188 "envelopeFind carries evidence across the host boundary, and its parameter e reaches e.held: Holder<Trio>, which has no snapshot plan"
+refused N3-enum nested.ef EF188 "parcelFirstAge carries evidence across the host boundary, and its parameter p reaches p.held: Holder<Trio>, which has no snapshot plan"
+
+# m2 (review 2): evidence in an inward nested position is refused, never
+# silently untracked: a field, a container, a callback's parameter or
+# result, and an asynchronous result.
+for form in field:field container:value callback:value callback-result:value async:value; do
+  name=${form%%:*}
+  compose "nested-$name.ef" "nested-$name.body"
+  refused "m2-nested-$name" "nested-$name.ef" EF102 "unknown or unsupported ${form##*:} type"
+done
+
 # M4a: a function that requires evidence is never a function value.
 compose fnvalue.ef fnvalue.body
 refused M4-apply fnvalue.ef EF189 "search requires SortedBy<Trio, compareUsers> for xs, so it cannot be used as a function value"
@@ -106,6 +122,18 @@ fi
 # M4b: scope bodies are walked.
 compose scope.ef scope.body
 refused M4-scope scope.ef EF184 "search requires SortedBy<Trio, compareUsers> for xs, but the argument is the carrier Trio"
+
+# o1 (review 2): a scope's result is its body's evidence, no more.
+compose scope-result.ef scope-result.body
+laws scope-result.ef
+out_go=$("$ef" run scope-result.ef 2>&1); out_js=$("$ef" run --target js scope-result.ef 2>&1)
+if [[ "$out_go" == true && "$out_js" == true ]]; then
+  pass o1-scope-result "let s = scope { sortTrio(t) }; search(s, bob) is accepted and prints true on go and js"
+else
+  fail o1-scope-result "go=$(head -c 200 <<< "$out_go") js=$(head -c 200 <<< "$out_js")"
+fi
+compose scope-plain.ef scope-plain.body
+refused o1-scope-plain scope-plain.ef EF184 "search requires SortedBy<Trio, compareUsers> for xs, but the argument is the carrier Trio"
 
 # M4c: a pattern binder is a fresh binder, whatever its spelling.
 compose binder.ef binder.body
@@ -132,6 +160,19 @@ else
   fail M4-effect-export "$(grep -a 'sortTrioLater' dist/run.d.mts 2>/dev/null | head -c 300)"
 fi
 
+# N4 (review 2): the evidence check follows the call's argument-to-parameter
+# mapping when named arguments are reordered and a default is omitted.
+compose named.ef named.body
+refused N4 named.ef EF184 "wrapped requires SortedBy<Trio, compareUsers> for xs, but the argument is the carrier Trio"
+compose named-ok.ef named-ok.body
+laws named-ok.ef
+out_go=$("$ef" run named-ok.ef 2>&1); out_js=$("$ef" run --target js named-ok.ef 2>&1)
+if [[ "$out_go" == true && "$out_js" == true ]]; then
+  pass N4-control "wrapped(other: t, xs: sortTrio(t)) is accepted and prints true on go and js"
+else
+  fail N4-control "go=$(head -c 200 <<< "$out_go") js=$(head -c 200 <<< "$out_js")"
+fi
+
 # M5: no current passing receipt refuses a build that projects evidence.
 compose receipt.ef empty.body
 for target in go js; do
@@ -144,6 +185,44 @@ for target in go js; do
     fail M5 "$target: $(head -c 200 receipt.err)"
   fi
 done
+
+# N2 (review 2): a satisfaction bound to one target authorizes evidence on
+# that target only. A type's laws are not target-bound: User has one
+# representation on both targets (EF190).
+sed 's/^User satisfies Order<User> cases 200 {/User satisfies Order<User> cases 200 target go {/' "$here/sorted.ef" > typebound.ef
+cat "$here/probes/empty.body" >> typebound.ef
+refused N2-type typebound.ef EF190 "User satisfies Order target go, but User is a type with one representation on both targets"
+# A provider bound to go mints on go only: on js no satisfaction binds
+# compareUsers, so the mint is refused at check and nothing is branded.
+sed 's/^User satisfies Order<User> cases 200 {/GoOrder satisfies Order<User> cases 200 target go {/' "$here/sorted.ef" > gobound.ef
+printf 'effect fn main() -> bool {\n    true\n}\n' >> gobound.ef
+"$ef" test --target js gobound.ef > /dev/null 2>&1
+rm -f dist/gobound.d.mts
+if "$ef" build --target js gobound.ef > gobound.js.out 2> gobound.js.err; then
+  fail N2-provider "js build admitted: $(grep -a 'sortTrio:' dist/gobound.d.mts 2>/dev/null | head -c 160)"
+elif jq -r '.diagnostics[]? | .code + " " + .message' gobound.js.out 2>/dev/null | grep -aq '^EF181 cannot mint SortedBy<Trio, compareUsers>: compareUsers is bound to Order.compare only on go'; then
+  pass N2-provider "js: $(jq -r '.diagnostics[0] | .code + " " + .message' gobound.js.out | head -c 170); no .d.mts"
+else
+  fail N2-provider "js: $(head -c 240 gobound.js.err)"
+fi
+"$ef" test --target go gobound.ef > /dev/null 2>&1
+if "$ef" build --target go gobound.ef > /dev/null 2> gobound.go.err; then
+  pass N2-provider-control "go: the provider's own target mints, and the build after ef test --target go is admitted"
+else
+  fail N2-provider-control "go: $(head -c 200 gobound.go.err)"
+fi
+# The stronger form: the provider's compare is refuted on go. The js build
+# must not brand evidence over it.
+sed 's/^User satisfies Order<User> cases 200 {/GoOrder satisfies Order<User> cases 200 target go {/' "$here/probes/partial.ef" > gopartial.ef
+laws gopartial.ef
+rm -f dist/gopartial.d.mts
+if "$ef" build --target js gopartial.ef > gopartial.js.out 2>&1; then
+  fail N2-refuted "js build admitted over a compare refuted on go: $(grep -a 'SortedBy' dist/gopartial.d.mts 2>/dev/null | head -c 160)"
+elif grep -aq 'EF181' gopartial.js.out && [[ ! -e dist/gopartial.d.mts ]]; then
+  pass N2-refuted "js refused with EF181, go receipt $(status_list gopartial.ef go); no .d.mts"
+else
+  fail N2-refuted "js: $(head -c 240 gopartial.js.out)"
+fi
 
 # M6a: the receipt is found from any working directory.
 cp "$here/order-broken.ef" broken.ef
@@ -175,17 +254,44 @@ cp "$here/probes/deep.ef" deep.ef
 laws deep.ef; code=$?
 s_go=$(status_list deep.ef go); s_js=$(status_list deep.ef js)
 if [[ $code -eq 1 && "$(agree deep.ef)" == false && "$s_go" == refuted && "$s_js" == refuted ]]; then
-  pass M6-disagree "EF172 recorded: go=$s_go js=$s_js, go failure: $(jq -r '.laws[0].failure' dist/deep.laws.go.json | head -c 140)"
+  pass M6-disagree "EF172 recorded: go=$s_go js=$s_js, go failure: $(jq -r '.laws[0].failure' dist/deep.laws.go.json | cut -d';' -f1)"
 else
   fail M6-disagree "exit=$code agree=$(agree deep.ef) go=$s_go js=$s_js"
 fi
+# The case count and the counterexample depend on where the host's stack
+# overflows, so the probe prints neither; it asserts the status disagreement
+# and the refusal that follows it.
 for target in go js; do
   if "$ef" build --target "$target" deep.ef > /dev/null 2> deep.err; then
     fail M6-disagree-build "$target: admitted"
   else
-    pass M6-disagree-build "$target: $(head -c 120 deep.err)"
+    pass M6-disagree-build "$target: $(sed 's/ at .*/ at <host-dependent counterexample>/' deep.err | head -c 120)"
   fi
 done
+
+# N1 (review 2): a refutation stays in force until an agreeing run on both
+# targets for the same inputs, or a new revision. A single-target run never
+# downgrades it.
+"$ef" test --target go deep.ef > deep-go.out 2> deep-go.err
+s_go=$(status_list deep.ef go)
+admitted=""
+for target in go js; do
+  if "$ef" build --target "$target" deep.ef > /dev/null 2> "deep-$target.build.err"; then
+    admitted="$admitted $target"
+  fi
+done
+if [[ "$s_go" == refuted && -z "$admitted" ]] && grep -aq '^EF172' deep-go.build.err; then
+  pass N1 "after ef test --target go the go receipt still says $s_go and both builds are refused: $(head -c 150 deep-go.build.err)"
+else
+  fail N1 "after ef test --target go: go receipt=$s_go, admitted:${admitted:- none}; $(head -c 160 deep-go.build.err)"
+fi
+echo "// a new revision" >> deep.ef
+"$ef" test --target go deep.ef > /dev/null 2>&1
+if [[ "$(status_list deep.ef go)" == tested ]] && "$ef" build --target go deep.ef > /dev/null 2> deep-r2.err; then
+  pass N1-revision "a new revision is new inputs: its own go run is tested and its go build is admitted"
+else
+  fail N1-revision "go receipt=$(status_list deep.ef go): $(head -c 160 deep-r2.err)"
+fi
 
 # M7: providers of one logical law share its identity and seeds.
 cp "$here/probes/runtime.ef" runtime.ef
@@ -234,6 +340,15 @@ refused m2 entry.ef EF177 "entry label has type fn(User)->string, but sortedTrio
 compose lawcall.ef lawcall.body
 refused m3-call lawcall.ef EF178 "is the law Order.reflexive@User, and a law is not a value"
 refused m3-mint lawcall.ef EF181 "a law body states an obligation and is never a construction site"
+
+# m3 (review 2): law-body hygiene is L1's. Until then, a law parameter,
+# local or pattern binder spelled like the bound function is captured by
+# token substitution, and the prototype must refuse it at check (EF103)
+# rather than miscompile it. L1 turns each case into an accepted program.
+for kind in parameter local binder; do
+  cp "$here/probes/capture-$kind.ef" "capture-$kind.ef"
+  refused "hygiene-$kind" "capture-$kind.ef" EF103 "local value is not callable"
+done
 
 # Q2: a missing case budget is an error, not an unresolved law.
 sed 's/^User satisfies Order<User> cases 200 {/User satisfies Order<User> {/' "$here/sorted.ef" > budget.ef

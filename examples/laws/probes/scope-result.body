@@ -1,0 +1,15 @@
+// Probe o1 (review 2): a scope's result keeps its body's evidence. The
+// result of sortTrio inside a scope is still SortedBy, so search accepts it.
+effect fn viaScopeResult(t: Trio, x: User) -> bool {
+    let s = scope {
+        sortTrio(t)
+    }
+    search(s, x)
+}
+
+effect fn main() -> bool {
+    let ada = makeUser("ada", 36)
+    let bob = makeUser("bob", 20)
+    let cy = makeUser("cy", 50)
+    run viaScopeResult(makeTrio(cy, ada, bob), bob)
+}

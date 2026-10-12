@@ -88,8 +88,13 @@ func (c *checker) checkAdmissions() {
 				if n := c.node(param.typeID); n != nil && (n.Kind == "callable" || n.Kind == "callable-shape") {
 					continue
 				}
-				if plan.nodes[node(param.typeID)].kind == "opaque" {
-					c.diagnostic("EF188", f.Name+" carries evidence across the host boundary, and its parameter "+param.Name+": "+param.Type+" has no snapshot plan (the prototype snapshots i64, string, bool, and records and enums without type parameters); a value the adapter cannot copy cannot be re-established on entry, so the export is refused rather than passed through", param.Span)
+				root := node(param.typeID)
+				if path, what, ok := unsnapshotted(plan, root, param.Name, param.Type); ok {
+					subject := "its parameter " + param.Name + ": " + param.Type + " has no snapshot plan"
+					if path != param.Name {
+						subject = "its parameter " + param.Name + " reaches " + path + ": " + what + ", which has no snapshot plan"
+					}
+					c.diagnostic("EF188", f.Name+" carries evidence across the host boundary, and "+subject+" (the prototype snapshots i64, string, bool, and records and enums without type parameters, at every depth); a value the adapter cannot copy cannot be re-established on entry, so the export is refused rather than passed through", param.Span)
 				}
 			}
 		}
@@ -99,6 +104,41 @@ func (c *checker) checkAdmissions() {
 			}
 		}
 	}
+}
+
+// snapshotKinds are the node kinds __ef_snapshot copies. Every other kind
+// is refused, at check time here and at run time by the snapshot's default.
+var snapshotKinds = map[string]bool{"i64": true, "string": true, "bool": true, "record": true, "enum": true}
+
+// unsnapshotted walks every node reachable from root, through record fields
+// and enum variant fields, and returns the source path and type name of the
+// first one with no snapshot plan. Reaching only the root was round 2's
+// hole: a plain record holding a Holder<Trio> was snapshotted at the top and
+// handed the host's own Holder to the body.
+func unsnapshotted(plan *lawPlan, root int, name, typ string) (string, string, bool) {
+	seen := map[int]bool{}
+	var walk func(index int, path, typ string) (string, string, bool)
+	walk = func(index int, path, typ string) (string, string, bool) {
+		if seen[index] {
+			return "", "", false
+		}
+		seen[index] = true
+		n := plan.nodes[index]
+		if !snapshotKinds[n.kind] {
+			return path, typ, true
+		}
+		fields := n.fields
+		for _, variant := range n.variants {
+			fields = append(append([]lawField{}, fields...), variant.fields...)
+		}
+		for _, field := range fields {
+			if p, what, ok := walk(field.node, path+"."+field.name, field.source); ok {
+				return p, what, true
+			}
+		}
+		return "", "", false
+	}
+	return walk(root, name, typ)
 }
 
 func functionCrossesEvidence(f *Function) bool {
@@ -236,7 +276,7 @@ case "string":if(typeof v!=="string")refuse("is not a string");return v;
 case "bool":if(typeof v!=="boolean")refuse("is not a bool");return v;
 case "record":{if(v===null||typeof v!=="object")refuse("is not a "+node.name);const out={};for(const f of node.fields){const d=Object.getOwnPropertyDescriptor(v,f.name);if(!d||!("value" in d))refuse("."+f.name+" is not an own data property");out[f.name]=__ef_snapshot(nodes,f.node,d.value,path+"."+f.name);}return Object.freeze(out);}
 case "enum":{if(v===null||typeof v!=="object")refuse("is not a "+node.name);const t=Object.getOwnPropertyDescriptor(v,"_tag");const variant=t&&("value" in t)?node.variants.find(x=>x.tag===t.value):undefined;if(!variant)refuse("has no "+node.name+" variant tag");const out={_tag:variant.tag};for(const f of variant.fields){const d=Object.getOwnPropertyDescriptor(v,f.name);if(!d||!("value" in d))refuse("."+f.name+" is not an own data property");out[f.name]=__ef_snapshot(nodes,f.node,d.value,path+"."+f.name);}return Object.freeze(out);}
-default:return v;}};
+default:refuse("has no snapshot plan ("+node.name+"); the adapter refuses a value it cannot copy rather than passing it through");}};
 const __ef_deepFreeze=v=>{if(v!==null&&typeof v==="object"&&!Object.isFrozen(v)){for(const k of Object.keys(v))__ef_deepFreeze(v[k]);Object.freeze(v);}return v;};
 `
 	decl := "declare class EfEvidence<E extends string, S, I extends string> { private readonly __ef_evidence: readonly [E, S, I]; }\n"

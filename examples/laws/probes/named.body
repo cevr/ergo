@@ -1,0 +1,19 @@
+// Probe N4 (review 2): reordered named arguments with an omitted default.
+// The call binds [other, xs] in source order and appends the default for
+// flag, so the bound vector is [sortTrio(t), t, false] and its parameter
+// mapping is [1, 0, 2]. The round-2 walker checked the bound vector by
+// position, so it checked sortTrio(t) against xs and passed the unsorted t.
+fn wrapped(xs: SortedBy<Trio, compareUsers>, other: Trio, flag: bool = false) -> bool {
+    search(xs, other.third)
+}
+
+fn reorderedBypass(t: Trio) -> bool {
+    wrapped(other: sortTrio(t), xs: t)
+}
+
+effect fn main() -> bool {
+    let ada = makeUser("ada", 36)
+    let bob = makeUser("bob", 20)
+    let cy = makeUser("cy", 50)
+    reorderedBypass(makeTrio(cy, ada, bob))
+}

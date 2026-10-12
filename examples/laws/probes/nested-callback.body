@@ -1,0 +1,5 @@
+// Probe m2 (review 2): evidence in an inward nested position (callback) is refused
+// at check, never silently untracked. L4/L5 replace the refusal by tracking.
+fn useCb(cb: fn(SortedBy<Trio, compareUsers>) -> bool, t: Trio) -> bool {
+    cb(sortTrio(t))
+}

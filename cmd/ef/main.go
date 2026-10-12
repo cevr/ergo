@@ -600,7 +600,7 @@ func command(args []string) error {
 		if err := r.TestMode(opts.live); err != nil {
 			return err
 		}
-		return runTests(r, source, opts.timeoutMillis)
+		return runTests(r, source, opts.timeoutMillis, false)
 	case "build", "run":
 		paths, err := locateBuild(source, opts)
 		if err != nil {
@@ -615,7 +615,7 @@ func command(args []string) error {
 			defer destination.Close()
 		}
 		if r.Checked && r.HasLaws() {
-			refusal, notes := r.LawBuildVerdict(readLawReceipts(source, r.Target))
+			refusal, notes := r.LawBuildVerdict(readLawReceipts(source, r.Target), readLawRefutations(source, compiler.CanonicalLawSeed))
 			for _, note := range notes {
 				fmt.Fprintln(os.Stderr, note)
 			}
@@ -909,7 +909,7 @@ func replaceEnv(environment []string, key, value string) []string {
 	return result
 }
 
-func runTests(r *compiler.Result, source receipt.Location, timeoutMillis int) error {
+func runTests(r *compiler.Result, source receipt.Location, timeoutMillis int, comparing bool) error {
 	var path string
 	if timeoutMillis == 0 {
 		timeoutMillis = 30000
@@ -980,9 +980,13 @@ func runTests(r *compiler.Result, source receipt.Location, timeoutMillis int) er
 	}
 	report["revision"] = r.Revision
 	report["target"] = r.Target
+	var kept []string
 	if raw, ok := report["laws"]; ok {
-		if err := writeLawReceipts(source, r, raw); err != nil {
+		if kept, err = writeLawReceipts(source, r, raw, comparing); err != nil {
 			return err
+		}
+		if len(kept) > 0 {
+			report["lawRefutationsStanding"] = kept
 		}
 	}
 	report["watchdogExpired"] = false
@@ -998,6 +1002,9 @@ func runTests(r *compiler.Result, source receipt.Location, timeoutMillis int) er
 	}
 	if runErr != nil {
 		return fmt.Errorf("tests failed")
+	}
+	if len(kept) > 0 {
+		return standingRefutationError(r.Target, kept)
 	}
 	return nil
 }

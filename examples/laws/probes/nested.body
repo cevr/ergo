@@ -1,0 +1,54 @@
+// Probe N3 (review 2): an unsupported carrier one level down. The root of
+// each parameter is a plain record or enum, but a node reachable from it,
+// Holder<Trio>, has no snapshot plan. The round-2 adapter snapshotted the
+// root and returned the nested Holder as the host's own object, so a getter
+// could answer sorted to the admission check and unsorted to the body.
+// Every reachable node needs a snapshot plan, or the export is refused.
+record Holder<T: type> {
+    value: T
+}
+
+record Envelope {
+    held: Holder<Trio>
+}
+
+fn envelopeSorted(e: Envelope) -> bool {
+    sortedTrio(e.held.value)
+}
+
+admit SortedBy<Envelope, compareUsers> by envelopeSorted
+
+fn envelopeFind(e: SortedBy<Envelope, compareUsers>, x: User) -> bool {
+    let t = e.held.value
+    if compareUsers(x, t.second) < 0 {
+        compareUsers(x, t.first) == 0
+    } else {
+        if compareUsers(x, t.second) == 0 {
+            true
+        } else {
+            compareUsers(x, t.third) == 0
+        }
+    }
+}
+
+enum Parcel {
+    Packed { held: Holder<Trio> }
+}
+
+fn parcelSorted(p: Parcel) -> bool {
+    match p {
+        Parcel.Packed { held } => sortedTrio(held.value)
+    }
+}
+
+admit SortedBy<Parcel, compareUsers> by parcelSorted
+
+fn parcelFirstAge(p: SortedBy<Parcel, compareUsers>) -> i64 {
+    match p {
+        Parcel.Packed { held } => held.value.first.age
+    }
+}
+
+effect fn main() -> bool {
+    true
+}
