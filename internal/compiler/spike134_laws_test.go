@@ -569,11 +569,80 @@ func TestSpike134ProvideBlockResolvesItsProviderAtTheHeader(t *testing.T) {
 	}
 }
 
-// Review 4, Minor 2: a service-only provide block is one provision boundary
-// for lint. Its per-recipe lowering folds into one provision fact, so a body
-// whose handle join and other recipes do not need the service yields no
-// EFL002 while some recipe does, and exactly one EFL002 when none does. A
-// bare `run h` on a handle the body forks is not wrapped (note §6.5).
+// Review 5, Major 1: the K17 lowering provides the block's service to every
+// recipe the body runs, handle joins included, with no exception by name or
+// binding. Round 5 left `run c` unwrapped for any c some `let c = fork`
+// bound anywhere in the body, so a recipe sharing a handle's name in a
+// sibling or nested block ran under an ambient provider (`leak`). Every case
+// runs under an ambient Stdout and prints the same on both targets.
+func TestSpike134ProvideBlockWrapsEveryRun(t *testing.T) {
+	const silent = `impl Silent for Console {
+    effect fn log(message: string) -> void { void }
+}
+effect fn noisy() -> string uses { Console } {
+    run Console.log("outer-fork")
+    "noisy"
+}
+`
+	for _, c := range []struct{ name, f, want string }{
+		{"review 5 P1: a recipe named like a handle forked in a nested block", `    provide Console = Silent {
+        let u = scope {
+            let c = fork Console.log("forked")
+            run c
+        }
+        let c = Console.log("leak")
+        run c
+    }`, "done\n"},
+		{"review 5 P3: a recipe named like a handle forked in a sibling block", `    provide Console = Silent {
+        let u = scope {
+            let c = fork Console.log("forked")
+            run c
+        }
+        let w = scope {
+            let c = Console.log("leak2")
+            run c
+        }
+    }`, "done\n"},
+		{"control: the recipe renamed", `    provide Console = Silent {
+        let u = scope {
+            let c = fork Console.log("forked")
+            run c
+        }
+        let d = Console.log("leak")
+        run d
+    }`, "done\n"},
+		{"a handle forked outside the block and joined inside", `    let r = scope {
+        let h = fork noisy()
+        provide Console = Silent {
+            let v = run h
+            run Console.log(v)
+        }
+    }`, "outer-fork\ndone\n"},
+		{"today's join and interrupt spellings", `    provide Console = Silent {
+        let a = fork Console.log("a")
+        let b = fork Console.log("b")
+        run a.join()
+        interrupt b
+    }`, "done\n"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			source := silent + "effect fn f() -> void uses { Console } {\n" + c.f + "\n    run Console.log(\"done\")\n}\neffect fn main() -> void {\n    run f().provide<Console>(Stdout)\n}\n"
+			goOut, jsOut := spike134RunGo(t, source), spike134RunJS(t, source)
+			if goOut != c.want || jsOut != c.want {
+				t.Fatalf("go %q, js %q, want %q", goOut, jsOut, c.want)
+			}
+		})
+	}
+}
+
+// Review 4, Minor 2 and review 5, Minor 2: a service-only provide block is
+// one provision boundary for lint. The header yields the block's one
+// provision fact of each service, whatever the body runs, and every
+// generated per-recipe provision (handle joins included, review 5 Major 1)
+// folds its requirements into it. So EFL002 fires exactly once when no
+// recipe in the block needs the service, including a body that runs no
+// recipe at all, and never while some recipe does. Lint facts are the same
+// on both targets.
 func TestSpike134ProvideBlockIsOneProvisionForLint(t *testing.T) {
 	const owner = `effect fn tick() -> string uses { Console } {
     run Console.log("tick")
@@ -596,11 +665,6 @@ effect fn program() -> void uses { Clock, Console } {
 	if !r.Checked {
 		t.Fatalf("refused: %+v", r.Diagnostics)
 	}
-	for _, d := range r.Lint(false).LintDiagnostics {
-		if d.Code == "EFL002" {
-			t.Fatalf("spurious redundant-provision finding: %+v", d)
-		}
-	}
 	var wrappedJoins, generated int
 	mentionsH := func(e *Expr) bool {
 		found := false
@@ -621,46 +685,56 @@ effect fn program() -> void uses { Clock, Console } {
 		walk(e)
 		return found
 	}
-	for _, function := range r.Program.Functions {
-		if function.Name != "owner" {
-			continue
+	var visit func(e *Expr)
+	visitBlock := func(b *Block) {
+		if b == nil {
+			return
 		}
-		var visit func(e *Expr)
-		visit = func(e *Expr) {
-			if e == nil {
-				return
-			}
-			if e.Kind == "provide" && e.provideBlock != 0 {
-				generated++
-				if mentionsH(e.Left) {
-					wrappedJoins++
-				}
-			}
-			visit(e.Left)
-			visit(e.Right)
-			for _, a := range e.Args {
-				visit(a)
-			}
-			walkExprBlocks(e, func(b *Block) {
-				for _, s := range b.Statements {
-					visit(s.Value)
-					visit(s.Payload)
-				}
-			})
-		}
-		for _, s := range function.Body.Statements {
+		for _, s := range b.Statements {
 			visit(s.Value)
+			visit(s.Payload)
 		}
 	}
-	// tick() under fork, Clock.sleep and Console.log are provided; run h is not.
-	if wrappedJoins != 0 || generated != 3 {
-		t.Fatalf("want the handle join unwrapped and three generated provisions, got wrapped joins=%d generated=%d", wrappedJoins, generated)
+	visit = func(e *Expr) {
+		if e == nil {
+			return
+		}
+		if e.Kind == "provide" && e.provideBlock != 0 {
+			generated++
+			if mentionsH(e.Left) {
+				wrappedJoins++
+			}
+		}
+		visit(e.Left)
+		visit(e.Right)
+		for _, a := range e.Args {
+			visit(a)
+		}
+		visitBlock(e.Then)
+		visitBlock(e.Else)
+		for _, arm := range e.Arms {
+			visitBlock(arm.Body)
+		}
+	}
+	for _, function := range r.Program.Functions {
+		if function.Name == "owner" {
+			visitBlock(function.Body)
+		}
+	}
+	// tick() under fork, Clock.sleep, the join of h and Console.log.
+	if wrappedJoins != 1 || generated != 4 {
+		t.Fatalf("want every run wrapped, the handle join included (four generated provisions), got wrapped joins=%d generated=%d", wrappedJoins, generated)
 	}
 	lines := lawRun(t, owner)
 	if strings.Join(lines, ",") != "tick,joined ticked,ticked" {
 		t.Fatalf("output %q", lines)
 	}
-	redundant := CompileFor(lawPrelude+`effect fn quiet() -> string {
+	for _, c := range []struct {
+		name, source string
+		findings     int
+	}{
+		{"some recipe needs the service", owner, 0},
+		{"no recipe needs the service", `effect fn quiet() -> string {
     provide Console = Stdout {
         let a = run fast("a")
         let b = run fast("b")
@@ -670,18 +744,60 @@ effect fn program() -> void uses { Clock, Console } {
 effect fn program() -> void uses { Clock, Console } {
     run Console.log(run quiet())
 }
-`, "go")
-	if !redundant.Checked {
-		t.Fatalf("refused: %+v", redundant.Diagnostics)
-	}
-	findings := 0
-	for _, d := range redundant.Lint(false).LintDiagnostics {
-		if d.Code == "EFL002" {
-			findings++
+`, 1},
+		{"a body that runs no recipe", `effect fn empty() -> void {
+    provide Console = Stdout { void }
+}
+effect fn program() -> void uses { Clock, Console } {
+    run empty()
+    run Console.log("x")
+}
+`, 1},
+		{"a body of pure lets", `effect fn pure() -> void {
+    provide Console = Stdout {
+        let a = 1
+        void
+    }
+}
+effect fn program() -> void uses { Clock, Console } {
+    run pure()
+    run Console.log("x")
+}
+`, 1},
+		{"a body of only a handle join", `effect fn tick() -> string uses { Console } {
+    run Console.log("tick")
+    "ticked"
+}
+effect fn joins() -> string uses { Console } {
+    scope {
+        let h = fork tick()
+        provide Console = Stdout {
+            run h
+        }
+    }
+}
+effect fn program() -> void uses { Clock, Console } {
+    run Console.log(run joins())
+}
+`, 1},
+	} {
+		for _, target := range []string{"go", "js"} {
+			t.Run(c.name+"/"+target, func(t *testing.T) {
+				r := CompileFor(lawPrelude+c.source, target)
+				if !r.Checked {
+					t.Fatalf("refused: %+v", r.Diagnostics)
+				}
+				findings := 0
+				for _, d := range r.Lint(false).LintDiagnostics {
+					if d.Code == "EFL002" {
+						findings++
+					}
+				}
+				if findings != c.findings {
+					t.Fatalf("want %d EFL002, got %d: %+v", c.findings, findings, r.Lint(false).LintDiagnostics)
+				}
+			})
 		}
-	}
-	if findings != 1 {
-		t.Fatalf("want one EFL002 for a block none of whose recipes needs Console, got %d", findings)
 	}
 }
 

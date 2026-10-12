@@ -2,12 +2,15 @@ package compiler
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -404,11 +407,103 @@ func diagnosticKey(r *Result) string {
 
 // fixRun is one program executed original against fixed. kind is "wrapped"
 // (the fixed source runs under the owned rule) or "partly" (the fixed source
-// still has reported forks, so both run under legacy rules).
+// still has reported forks, so both run under legacy rules). clock says how
+// time is observed (review 5, Minor 1): "no time" programs read no clock and
+// run live; "virtual time" programs are run as one ef test case under the
+// harness's TestScheduler (virtualHarness), so every deadline fires in one
+// prescribed order on both sides; "tie" programs set two deadlines at the same
+// instant, so their output depends on which woken fiber reaches the owner
+// first, live and, on Go, under virtual time too. They are sampled
+// tieSamples times per side under virtual time and live (live holds those
+// builds), compared by outcome distribution and reported apart from the
+// plain count.
 type fixRun struct {
-	file, kind        string
+	file, kind, clock string
 	legacyGo, fixedGo string
 	legacyJS, fixedJS string
+	live              *fixRun
+}
+
+// tieProgram is an inventory program whose output depends on a timing tie,
+// with the outputs its race admits (each printed by a successful exit).
+type tieProgram struct {
+	race     string
+	outcomes []string
+}
+
+// spike134TieTimed are the inventory programs whose output depends on a
+// timing tie (review 5, Minor 1). They are compared by outcome distribution,
+// never by one sample.
+var spike134TieTimed = map[string]tieProgram{
+	"0f52323ae0ca6f8b.ef": {
+		race:     "a child's Scheduler.sleep(40) then fail Boom races the parent's .timeout(40): equal deadlines",
+		outcomes: []string{"Boom\n", "Timeout\n"},
+	},
+	"e5ad7dc6aea1e0d1.ef": {
+		race:     "a child that fails at once races its parent's Scheduler.sleep(1): the child's failure or the parent's result reaches the owner first",
+		outcomes: []string{"a\n", "inner\n"},
+	},
+}
+
+// tieSamples is the number of live runs per side, target and tie program.
+const tieSamples = 20
+
+// virtualHarnessCase runs the program's main as one ef test case: the case's
+// TestScheduler replaces LiveScheduler, and one strong adjustment far past
+// every deadline the program sets fires them all in deadline order, each
+// after the managed work it released has settled (docs/testing.md).
+const virtualHarnessCase = `
+effect fn test_inventory() -> void uses { Scheduler } {
+    scope {
+        let work = fork inventoryMain()
+        run Scheduler.advance(1000000)
+        run work.join()
+    }
+}
+`
+
+// virtualHarness rewrites a program whose only time source is
+// `.provide<Scheduler>(LiveScheduler)` inside its `effect fn main() -> void`,
+// written last, into an ef test file: main becomes inventoryMain, which uses
+// Scheduler instead of providing LiveScheduler, and virtualHarnessCase runs
+// it. The rewrite is the same text edit on the legacy and the fixed source,
+// and the fix never edits main's provisions. ok is false when the program
+// does not have that shape.
+func virtualHarness(source string) (string, bool) {
+	const live = ".provide<Scheduler>(LiveScheduler)"
+	headers := mainHeader.FindAllStringSubmatchIndex(source, -1)
+	if len(headers) != 1 || strings.Contains(source, "LiveClock") {
+		return "", false
+	}
+	at, end := headers[0][0], headers[0][1]
+	raises := ""
+	if headers[0][2] >= 0 {
+		raises = source[headers[0][2]:headers[0][3]]
+	}
+	if strings.Contains(source[:at], "LiveScheduler") {
+		return "", false
+	}
+	header := "effect fn inventoryMain() -> void" + raises + " uses { Scheduler } {"
+	body := source[end:]
+	for _, line := range strings.Split(body, "\n")[1:] {
+		if line != "" && line != "}" && line[0] != ' ' && line[0] != '\t' {
+			return "", false
+		}
+	}
+	body = strings.ReplaceAll(body, live, "")
+	if strings.Contains(body, "LiveScheduler") {
+		return "", false
+	}
+	return source[:at] + header + body + virtualHarnessCase, true
+}
+
+// mainHeader matches `effect fn main() -> void {`, optionally with an empty
+// raises row.
+var mainHeader = regexp.MustCompile(`effect fn main\(\) -> void( raises \{\s*\})? \{`)
+
+// usesLiveTime reports a program that reads wall-clock time.
+func usesLiveTime(source string) bool {
+	return strings.Contains(source, "LiveScheduler") || strings.Contains(source, "LiveClock")
 }
 
 // TestSpike134FixPreservesBehaviourOnTheInventory is the migration proof
@@ -419,6 +514,12 @@ type fixRun struct {
 // original against fixed. Each target is counted on its own: a Go run must
 // emit and build, a JS run must check, emit and run, and a source whose
 // legacy JS check refuses native services is counted apart, never as equal.
+// Evidence is deterministic (review 5, Minor 1): a program that reads no
+// clock runs live once per side; a program that reads wall-clock time runs
+// once per side under the harness's virtual time (virtualHarness); the
+// programs whose output depends on a timing tie (spike134TieTimed) are
+// sampled per side and compared by outcome distribution, apart from the
+// plain count.
 func TestSpike134FixPreservesBehaviourOnTheInventory(t *testing.T) {
 	corpus := os.Getenv("EFFRA_SPIKE134_FIX_CORPUS")
 	if corpus == "" {
@@ -468,7 +569,7 @@ func TestSpike134FixPreservesBehaviourOnTheInventory(t *testing.T) {
 			if runnable {
 				// The fixed source is legal under today's rules only, so both
 				// sides run under them.
-				if run, ok := prepareFixRun(t, counts, file, "partly", source, false, legacy, fixed.Source, false, legacyFixed); ok {
+				if run, ok := prepareInventoryRun(t, counts, file, "partly", source, legacy, fixed.Source, false, legacyFixed); ok {
 					runs = append(runs, run)
 				}
 			}
@@ -481,7 +582,7 @@ func TestSpike134FixPreservesBehaviourOnTheInventory(t *testing.T) {
 		default:
 			counts["wrapped, same diagnostics"]++
 			if runnable {
-				if run, ok := prepareFixRun(t, counts, file, "wrapped", source, false, legacy, fixed.Source, true, owned); ok {
+				if run, ok := prepareInventoryRun(t, counts, file, "wrapped", source, legacy, fixed.Source, true, owned); ok {
 					runs = append(runs, run)
 				}
 			}
@@ -496,41 +597,52 @@ func TestSpike134FixPreservesBehaviourOnTheInventory(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			for run := range jobs {
-				goLegacy, errLegacy := runGoSource(run.legacyGo)
-				goFixed, errFixed := runGoSource(run.fixedGo)
+				if run.clock == "tie" {
+					// Tie programs are compared by distribution and reported
+					// apart from the plain count.
+					sampleTie(t, &mu, tally, run)
+					continue
+				}
+				label := run.kind + " (" + run.clock + ")"
+				runGo, runJS := runGoSource, func(entry string) (string, error) { return runJSSource(t, entry) }
+				if run.clock != "no time" {
+					runGo = func(dir string) (string, error) { return harnessOutcome(runGoSource(dir)) }
+					runJS = func(module string) (string, error) { return harnessOutcome(runJSTests(t, module)) }
+				}
+				goLegacy, errLegacy := runGo(run.legacyGo)
+				goFixed, errFixed := runGo(run.fixedGo)
 				mu.Lock()
 				switch {
 				case errLegacy != nil || errFixed != nil:
-					tally[run.kind+" go: build or run error"]++
+					tally[label+" go: build or run error"]++
 					t.Errorf("%s: go build or run error: legacy %v, fixed %v", run.file, errLegacy, errFixed)
 				case goLegacy != goFixed && ownerTreeNormalized(goLegacy) == ownerTreeNormalized(goFixed):
 					// The one documented difference (review 3, f2): only the
 					// owner tree that Runtime.inspect reports differs.
-					tally[run.kind+" go: same except the documented owner tree"]++
+					tally[label+" go: same except the documented owner tree"]++
 				case goLegacy != goFixed:
-					tally[run.kind+" go: differ"]++
+					tally[label+" go: differ"]++
 					t.Errorf("%s: go behaviour changed\nlegacy %q\nfixed  %q", run.file, goLegacy, goFixed)
 				default:
-					tally[run.kind+" go: same"]++
+					tally[label+" go: same"]++
 				}
 				mu.Unlock()
-				if run.legacyJS == "" {
-					continue
+				if run.legacyJS != "" {
+					jsLegacy, errLegacy := runJS(run.legacyJS)
+					jsFixed, errFixed := runJS(run.fixedJS)
+					mu.Lock()
+					switch {
+					case errLegacy != nil || errFixed != nil:
+						tally[label+" js: run error"]++
+						t.Errorf("%s: js run error: legacy %v, fixed %v", run.file, errLegacy, errFixed)
+					case jsLegacy != jsFixed:
+						tally[label+" js: differ"]++
+						t.Errorf("%s: js behaviour changed\nlegacy %q\nfixed  %q", run.file, jsLegacy, jsFixed)
+					default:
+						tally[label+" js: same"]++
+					}
+					mu.Unlock()
 				}
-				jsLegacy, errLegacy := runJSSource(t, run.legacyJS)
-				jsFixed, errFixed := runJSSource(t, run.fixedJS)
-				mu.Lock()
-				switch {
-				case errLegacy != nil || errFixed != nil:
-					tally[run.kind+" js: run error"]++
-					t.Errorf("%s: js run error: legacy %v, fixed %v", run.file, errLegacy, errFixed)
-				case jsLegacy != jsFixed:
-					tally[run.kind+" js: differ"]++
-					t.Errorf("%s: js behaviour changed\nlegacy %q\nfixed  %q", run.file, jsLegacy, jsFixed)
-				default:
-					tally[run.kind+" js: same"]++
-				}
-				mu.Unlock()
 			}
 		}()
 	}
@@ -539,10 +651,287 @@ func TestSpike134FixPreservesBehaviourOnTheInventory(t *testing.T) {
 	}
 	close(jobs)
 	wg.Wait()
+	for file := range spike134TieTimed {
+		seen := false
+		for _, run := range runs {
+			if filepath.Base(run.file) == file && run.clock == "tie" {
+				seen = true
+			}
+		}
+		if !seen {
+			t.Errorf("tie program %s was not run; the tie table is stale", file)
+		}
+	}
 	logCounts(t, "sources", counts)
 	logCounts(t, "reported fork", reasons)
 	logCounts(t, "runs", tally)
 	t.Logf("corpus %d sources; %d programs run original against fixed", len(files), len(runs))
+}
+
+// prepareInventoryRun emits one program for its run. A program that reads
+// no clock runs live (prepareFixRun). A program that reads wall-clock time
+// runs under virtual time as one ef test case on both sides; a tie program
+// also keeps its live builds for sampling. A program that reads wall-clock
+// time but cannot run under virtual time is an error: its single live sample
+// would not be evidence.
+func prepareInventoryRun(t *testing.T, counts map[string]int, file, kind, legacySource string, legacy *Result, fixedSource string, fixedOwned bool, fixed *Result) (fixRun, bool) {
+	t.Helper()
+	tie, isTie := spike134TieTimed[filepath.Base(file)]
+	if !usesLiveTime(legacySource) {
+		if isTie {
+			t.Errorf("%s: listed as a tie program (%s) but reads no clock", file, tie.race)
+		}
+		run, ok := prepareFixRun(t, counts, file, kind, legacySource, false, legacy, fixedSource, fixedOwned, fixed)
+		run.clock = "no time"
+		return run, ok
+	}
+	legacyVirtual, okLegacy := virtualHarness(legacySource)
+	fixedVirtual, okFixed := virtualHarness(fixedSource)
+	if !okLegacy || !okFixed {
+		counts[kind+": reads wall-clock time but cannot run under virtual time"]++
+		t.Errorf("%s: reads wall-clock time but has no virtual-time harness shape", file)
+		return fixRun{}, false
+	}
+	run := fixRun{file: file, kind: kind, clock: "virtual time"}
+	legacyCase := compileModeFor(legacyVirtual, false, "go")
+	fixedCase := compileModeFor(fixedVirtual, fixedOwned, "go")
+	if !legacyCase.Checked || !fixedCase.Checked {
+		counts[kind+": virtual-time harness does not check"]++
+		t.Errorf("%s: virtual-time harness does not check: legacy %+v, fixed %+v", file, legacyCase.Diagnostics, fixedCase.Diagnostics)
+		return run, false
+	}
+	var err error
+	if run.legacyGo, err = emitGoForRunMode(legacyCase, GoGenerationTest); err != nil {
+		t.Errorf("%s: legacy virtual-time Go emission failed: %v", file, err)
+		return run, false
+	}
+	if run.fixedGo, err = emitGoForRunMode(fixedCase, GoGenerationTest); err != nil {
+		os.RemoveAll(run.legacyGo)
+		t.Errorf("%s: fixed virtual-time Go emission failed: %v", file, err)
+		return run, false
+	}
+	legacyJS := compileModeFor(legacyVirtual, false, "js")
+	fixedJS := compileModeFor(fixedVirtual, fixedOwned, "js")
+	switch {
+	case !legacyJS.Checked && onlyNativeRefusals(legacyJS):
+		counts[kind+": go only (native services refused on JS, EF110)"]++
+	case !legacyJS.Checked || !fixedJS.Checked:
+		counts[kind+": virtual-time JS check failed"]++
+		t.Errorf("%s: virtual-time JS check failed: legacy %+v, fixed %+v", file, legacyJS.Diagnostics, fixedJS.Diagnostics)
+	default:
+		if run.legacyJS, _, err = legacyJS.EmitJSTests(); err == nil {
+			run.fixedJS, _, err = fixedJS.EmitJSTests()
+		}
+		if err != nil {
+			run.legacyJS = ""
+			t.Errorf("%s: virtual-time JS emission failed: %v", file, err)
+		}
+	}
+	if isTie {
+		run.clock = "tie"
+		live, ok := prepareFixRun(t, counts, file, kind, legacySource, false, legacy, fixedSource, fixedOwned, fixed)
+		if !ok {
+			return run, true
+		}
+		run.live = &live
+	}
+	return run, true
+}
+
+func onlyNativeRefusals(r *Result) bool {
+	if len(r.Diagnostics) == 0 {
+		return false
+	}
+	for _, d := range r.Diagnostics {
+		if d.Code != "EF110" {
+			return false
+		}
+	}
+	return true
+}
+
+// sampleTie runs a tie program tieSamples times per side, target and clock
+// (virtual time under the harness, and live). Every outcome must be one the
+// program's race admits, on both sides; the distributions are logged, so
+// equal distributions can be read off the log. The structural argument of
+// note §8.3 is the proof; the samples corroborate it.
+func sampleTie(t *testing.T, mu *sync.Mutex, tally map[string]int, run fixRun) {
+	tie := spike134TieTimed[filepath.Base(run.file)]
+	check := func(clock, target string, legacy, fixed map[string]int, errLegacy, errFixed error) {
+		mu.Lock()
+		defer mu.Unlock()
+		label := "tie, " + run.kind + " (" + clock + ", sampled) " + target
+		if errLegacy != nil || errFixed != nil {
+			tally[label+": run error"]++
+			t.Errorf("%s: %s %s sampling error: legacy %v, fixed %v", run.file, clock, target, errLegacy, errFixed)
+			return
+		}
+		admitted := true
+		for _, side := range []map[string]int{legacy, fixed} {
+			for outcome := range side {
+				if !slices.Contains(tie.outcomes, outcome) {
+					admitted = false
+				}
+			}
+		}
+		t.Logf("tie %s %s %s, %d runs per side (%s): legacy %s; fixed %s", filepath.Base(run.file), clock, target, tieSamples, tie.race, distribution(legacy), distribution(fixed))
+		if !admitted {
+			tally[label+": outcome outside the race"]++
+			t.Errorf("%s: %s %s outcome outside the race's outcomes %q: legacy %v, fixed %v", run.file, clock, target, tie.outcomes, legacy, fixed)
+			return
+		}
+		tally[label+": every outcome admitted by the race"]++
+	}
+	sample := func(clock string, builds *fixRun, outcome func(string, error) (string, error)) {
+		legacy, errLegacy := sampleGo(builds.legacyGo, tieSamples, outcome)
+		fixed, errFixed := sampleGo(builds.fixedGo, tieSamples, outcome)
+		check(clock, "go", legacy, fixed, errLegacy, errFixed)
+		if builds.legacyJS == "" {
+			return
+		}
+		runJS := func(module string) (string, error) { return runJSSource(t, module) }
+		if clock == "virtual time" {
+			runJS = func(module string) (string, error) { return runJSTests(t, module) }
+		}
+		legacy, errLegacy = sampleJS(runJS, builds.legacyJS, tieSamples, outcome)
+		fixed, errFixed = sampleJS(runJS, builds.fixedJS, tieSamples, outcome)
+		check(clock, "js", legacy, fixed, errLegacy, errFixed)
+	}
+	sample("virtual time", &run, harnessOutput)
+	if run.live != nil {
+		sample("live", run.live, liveOutput)
+	}
+}
+
+// distribution renders outcome counts in a stable order, one line each.
+func distribution(outcomes map[string]int) string {
+	keys := slices.Sorted(maps.Keys(outcomes))
+	parts := make([]string, len(keys))
+	for i, key := range keys {
+		parts[i] = fmt.Sprintf("%q %d", key, outcomes[key])
+	}
+	return strings.Join(parts, ", ")
+}
+
+// liveOutput is a live run's output when it exited 0, else the whole run.
+func liveOutput(raw string, err error) (string, error) {
+	if err != nil {
+		return "", err
+	}
+	if output, ok := strings.CutSuffix(raw, "|exit=0"); ok {
+		return output, nil
+	}
+	return raw, nil
+}
+
+// harnessOutput is the program's output in a passing ef test run, else the
+// whole normalized run.
+func harnessOutput(raw string, err error) (string, error) {
+	normalized, err := harnessOutcome(raw, err)
+	if err != nil {
+		return "", err
+	}
+	const passing = `{"passed":true,"schemaVersion":1,"tests":[{"name":"test_inventory","passed":true}]}|exit=0`
+	if output, ok := strings.CutSuffix(normalized, passing); ok {
+		return output, nil
+	}
+	return normalized, nil
+}
+
+// harnessOutcome reduces an ef test run to what the program observably did:
+// its output and the case's verdict and reason kinds and tags. The rendered
+// cause and an interrupt's fiber id are host detail and dropped.
+func harnessOutcome(raw string, err error) (string, error) {
+	if err != nil {
+		return "", err
+	}
+	body, exit, _ := strings.Cut(raw, "|exit=")
+	body = strings.TrimSuffix(body, "\n")
+	last := strings.LastIndex(body, "\n")
+	report := map[string]any{}
+	if jsonErr := json.Unmarshal([]byte(body[last+1:]), &report); jsonErr != nil {
+		return "", fmt.Errorf("no test report: %v\n%s", jsonErr, raw)
+	}
+	if tests, ok := report["tests"].([]any); ok {
+		for _, test := range tests {
+			if test, ok := test.(map[string]any); ok {
+				delete(test, "cause")
+				reasons, _ := test["reasons"].([]any)
+				for _, reason := range reasons {
+					if reason, ok := reason.(map[string]any); ok && reason["kind"] == "interrupt" {
+						delete(reason, "message")
+					}
+				}
+			}
+		}
+	}
+	normalized, _ := json.Marshal(report)
+	output := ""
+	if last >= 0 {
+		output = body[:last+1]
+	}
+	return output + string(normalized) + "|exit=" + exit, nil
+}
+
+// runJSTests runs an emitted ef test module with Bun, else Node, as ef test
+// does.
+func runJSTests(t *testing.T, module string) (string, error) {
+	path := writeGeneratedJS(t, "spike134-fix-tests-", module)
+	runtime, err := exec.LookPath("bun")
+	if err != nil {
+		if runtime, err = exec.LookPath("node"); err != nil {
+			return "", errors.New("bun or node is required")
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	output, err := exec.CommandContext(ctx, runtime, path).Output()
+	if ctx.Err() != nil {
+		return "", fmt.Errorf("run hit the deadline: %v", ctx.Err())
+	}
+	return fmt.Sprintf("%s|exit=%v", output, exitStatus(err)), nil
+}
+
+// sampleGo builds the module in dir once and runs it n times, counting each
+// outcome; the directory is removed afterwards.
+func sampleGo(dir string, n int, outcome func(string, error) (string, error)) (map[string]int, error) {
+	defer os.RemoveAll(dir)
+	binary := filepath.Join(dir, "native")
+	if output, err := runGoCommand(dir, "build", "-o", binary, "."); err != nil {
+		return nil, fmt.Errorf("build failed: %v\n%s", err, output)
+	}
+	outcomes := map[string]int{}
+	for range n {
+		output, err := outcome(runBinary(binary))
+		if err != nil {
+			return nil, err
+		}
+		outcomes[output]++
+	}
+	return outcomes, nil
+}
+
+// sampleJS runs an emitted module n times, counting each outcome.
+func sampleJS(run func(string) (string, error), module string, n int, outcome func(string, error) (string, error)) (map[string]int, error) {
+	outcomes := map[string]int{}
+	for range n {
+		output, err := outcome(run(module))
+		if err != nil {
+			return nil, err
+		}
+		outcomes[output]++
+	}
+	return outcomes, nil
+}
+
+func runBinary(binary string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	output, err := exec.CommandContext(ctx, binary).CombinedOutput()
+	if ctx.Err() != nil {
+		return "", fmt.Errorf("run hit the deadline: %v", ctx.Err())
+	}
+	return fmt.Sprintf("%s|exit=%v", output, exitStatus(err)), nil
 }
 
 var (
@@ -636,7 +1025,11 @@ func prepareFixRun(t *testing.T, counts map[string]int, file, kind, legacySource
 }
 
 func emitGoForRun(r *Result) (string, error) {
-	generated, application, err := emitGoApplication(r, GoGenerationBuild)
+	return emitGoForRunMode(r, GoGenerationBuild)
+}
+
+func emitGoForRunMode(r *Result, mode GoGenerationMode) (string, error) {
+	generated, application, err := emitGoApplication(r, mode)
 	if err != nil {
 		return "", err
 	}
@@ -666,13 +1059,7 @@ func runGoSource(dir string) (string, error) {
 	if output, err := runGoCommand(dir, "build", "-o", binary, "."); err != nil {
 		return "", fmt.Errorf("build failed: %v\n%s", err, output)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	defer cancel()
-	output, err := exec.CommandContext(ctx, binary).CombinedOutput()
-	if ctx.Err() != nil {
-		return "", fmt.Errorf("run hit the deadline: %v", ctx.Err())
-	}
-	return fmt.Sprintf("%s|exit=%v", output, exitStatus(err)), nil
+	return runBinary(binary)
 }
 
 func runJSSource(t *testing.T, entry string) (string, error) {

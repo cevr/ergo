@@ -431,6 +431,13 @@ func (a *MatchArm) EachPattern(visit func(subject int, pattern *MatchPattern)) {
 	}
 }
 
+// provideHeader is one service entry of a spike #134 service-only provide
+// block header: the service and the block's span.
+type provideHeader struct {
+	service token
+	span    Span
+}
+
 type Expr struct {
 	// handleReceiver marks a name that denotes a Fiber itself rather than its
 	// join recipe (spike #134 H): the receiver of a fiber operation, the
@@ -440,7 +447,12 @@ type Expr struct {
 	// provideBlock is the number of the spike #134 service-only provide
 	// block whose K17 lowering generated this provision, zero otherwise;
 	// lint folds a block's provisions of one service into one fact.
-	provideBlock     int
+	provideBlock int
+	// provideHeader marks the provider value bound at the header of a spike
+	// #134 service-only provide block (number provideBlock): lint derives the
+	// block's one provision fact of that service from it, whatever the body
+	// runs, and folds the generated provisions into it.
+	provideHeader    *provideHeader
 	constructorType  *sourceType
 	ResolvedTemplate *Record
 	Kind             string
@@ -1584,7 +1596,7 @@ func (p *parser) expr(min int) *Expr {
 			for i := range services {
 				binding := token{kind: "name", text: fmt.Sprintf("efΠprovide%d_%d", p.provideBlocks, i), span: providers[i].span}
 				header = append(header, &Statement{Kind: "let", Name: binding.text, NameSpan: providers[i].span, Span: providers[i].span, Extent: providers[i].span,
-					Value: &Expr{Kind: "name", Name: providers[i].text, Span: providers[i].span}})
+					Value: &Expr{Kind: "name", Name: providers[i].text, Span: providers[i].span, provideBlock: p.provideBlocks, provideHeader: &provideHeader{service: services[i], span: start.span}}})
 				provideToBody(body, services[i], binding, start.span, p.provideBlocks)
 			}
 			body.Statements = append(header, body.Statements...)
@@ -2146,30 +2158,15 @@ func spike134DumpRefused(source string, diagnostic Diagnostic) {
 
 // provideToBody provides service by provider to every recipe that body runs
 // or forks, at any depth (spike #134 option H, K17: `provide S = p { body }`
-// behaves as `let x = p; scope { body' }` with x fresh). A service entry is a
+// behaves as `scope { let x = p  body' }` with x fresh). A service entry is a
 // pure implementation value with no build and no release, so providing it
 // per recipe is the same as providing it once for the block. provider is the
-// header binding, never the source name. A join of a handle the body forks
-// (`run c`) runs no recipe the provision could reach and is left alone; if
-// such a name is rebound to a recipe in a nested block, that recipe is not
-// provided and the checker refuses its missing service (fails closed).
+// header binding, never the source name. Every run and fork operand is
+// wrapped, with no exception by name, binding or form (review 5, Major 1):
+// a handle join or interrupt is a recipe too, providing a service to it
+// changes nothing it does, and lint folds the block's provisions into one
+// fact (lint_facts.go), so a recipe that needs nothing raises no finding.
 func provideToBody(body *Block, service, provider token, span Span, block int) {
-	handles := map[string]bool{}
-	var collect func(b *Block)
-	collect = func(b *Block) {
-		if b == nil {
-			return
-		}
-		for _, s := range b.Statements {
-			if s.Kind == "let" && s.Value != nil && s.Value.Kind == "fork" {
-				handles[s.Name] = true
-			}
-			for _, e := range []*Expr{s.Value, s.Payload} {
-				walkExprBlocks(e, collect)
-			}
-		}
-	}
-	collect(body)
 	var visit func(e *Expr)
 	wrap := func(recipe *Expr) *Expr {
 		return &Expr{Kind: "provide", Name: service.text, NameSpan: service.span, Left: recipe, Right: &Expr{Kind: "name", Name: provider.text, Span: provider.span}, Span: span, provideBlock: block}
@@ -2200,42 +2197,9 @@ func provideToBody(body *Block, service, provider token, span Span, block int) {
 		for _, arm := range e.Arms {
 			visitBlock(arm.Body)
 		}
-		handleJoin := e.Kind == "run" && e.Left != nil && e.Left.Kind == "name" && handles[e.Left.Name]
-		if (e.Kind == "run" || e.Kind == "fork") && e.Left != nil && !isFiberOperation(e.Left) && !handleJoin {
+		if (e.Kind == "run" || e.Kind == "fork") && e.Left != nil {
 			e.Left = wrap(e.Left)
 		}
 	}
 	visitBlock(body)
-}
-
-// walkExprBlocks calls visit on every block nested in e.
-func walkExprBlocks(e *Expr, visit func(*Block)) {
-	if e == nil {
-		return
-	}
-	for _, b := range []*Block{e.Then, e.Else} {
-		if b != nil {
-			visit(b)
-		}
-	}
-	for _, arm := range e.Arms {
-		if arm.Body != nil {
-			visit(arm.Body)
-		}
-	}
-	walkExprBlocks(e.Left, visit)
-	walkExprBlocks(e.Right, visit)
-	for _, a := range e.Args {
-		walkExprBlocks(a, visit)
-	}
-	for _, f := range e.Fields {
-		walkExprBlocks(f.Value, visit)
-	}
-}
-
-// isFiberOperation reports a today's-spelling fiber operation on a handle
-// (`h.join()`, `h.interrupt()`, the lowered `interrupt h`), which runs no
-// recipe that a provision could reach.
-func isFiberOperation(e *Expr) bool {
-	return e.Kind == "call" && e.Left != nil && e.Left.Kind == "member" && forkHandleMethods[e.Left.Name] && e.Left.Left != nil && e.Left.Left.handleReceiver
 }

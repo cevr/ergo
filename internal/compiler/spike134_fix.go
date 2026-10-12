@@ -192,10 +192,14 @@ func (f *fixer) pureValue(e *Expr) bool {
 
 // pureRecipe reports a fork operand whose evaluation only builds a recipe:
 // a name, or a call of a function or service operation on pure operands,
-// optionally under the recipe postfixes (catch, recover, orFail, timeout,
-// provide) with pure operands. Go evaluates a fork's operand before efFork,
-// under the caller's owner (emit_go.go), so an acquisition in it would move
-// into the new scope and close early (review 3, f1).
+// optionally under the recipe postfixes (timeout, provide, provideLayer, and
+// catch, recover and orFail, which fixRegionHandler then refuses) with pure
+// operands. The callee is not restricted: a plain fn that returns a recipe
+// runs its body when the operand is evaluated, inside the new scope, and a
+// plain fn performs no effect (review 5, Optional 1). Go evaluates a fork's
+// operand before efFork, under the caller's owner (emit_go.go), so an
+// acquisition in it would move into the new scope and close early (review 3,
+// f1).
 func (f *fixer) pureRecipe(e *Expr) bool {
 	if e == nil {
 		return false
@@ -224,7 +228,11 @@ func (f *fixer) pureRecipe(e *Expr) bool {
 
 // pureLocal reports a value computed locally without running, acquiring or
 // failing: a pure value, or comparisons and boolean operators over pure
-// locals. Arithmetic is excluded because it can fail at run time.
+// locals. Arithmetic is excluded conservatively, not because a failure is
+// known: i64 division needs a divisor the checker proves nonzero (EF150) and
+// i64 overflow wraps on both targets (review 5, Optional 1), but keeping the
+// admitted operators to those defined on every operand keeps the rule's
+// proof obligation to the operators themselves.
 func (f *fixer) pureLocal(e *Expr) bool {
 	if e != nil && e.Kind == "binary" {
 		switch e.Name {

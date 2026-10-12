@@ -307,6 +307,10 @@ func (d *lintFactDeriver) expr(e *Expr, owner string) {
 		return
 	}
 	switch e.Kind {
+	case "name":
+		if e.provideHeader != nil {
+			d.provideHeader(e, owner)
+		}
 	case "call":
 		d.call(e, owner)
 	case "provide":
@@ -377,24 +381,41 @@ func (d *lintFactDeriver) provide(e *Expr, owner string) {
 	required := append(receiver.Requirements, receiver.Parameters...)
 	if e.provideBlock != 0 {
 		// A service-only provide block is one provision boundary over its
-		// body (K17): its per-recipe lowering folds into one fact whose
-		// receiver is everything the block's recipes require, so the block
-		// is redundant only when none of them needs the service.
-		key := [2]string{fmt.Sprintf("%s#%d", owner, e.provideBlock), e.Name}
-		if d.blockProvisions == nil {
-			d.blockProvisions = map[[2]string]int{}
-		}
-		if at, ok := d.blockProvisions[key]; ok {
-			for _, requirement := range required {
-				if !slices.Contains(d.provisions[at].Receiver, requirement) {
-					d.provisions[at].Receiver = append(d.provisions[at].Receiver, requirement)
-				}
-			}
+		// body (K17): the header made its one fact (provideHeader), and each
+		// generated per-recipe provision folds its requirements into that
+		// fact's receiver, so the block is redundant only when no recipe in
+		// it needs the service.
+		at, ok := d.blockProvisions[[2]string{fmt.Sprintf("%s#%d", owner, e.provideBlock), e.Name}]
+		if !ok {
+			d.edgesErr = fmt.Errorf("provide block %d at offset %d has no header provision", e.provideBlock, e.Span.Offset)
 			return
 		}
-		d.blockProvisions[key] = len(d.provisions)
+		for _, requirement := range required {
+			if !slices.Contains(d.provisions[at].Receiver, requirement) {
+				d.provisions[at].Receiver = append(d.provisions[at].Receiver, requirement)
+			}
+		}
+		return
 	}
 	d.provisions = append(d.provisions, lintsdk.Provision{Callable: owner, Kind: lintsdk.ProvisionDirect, Service: serviceIdentity(e.Name), Provider: provider, Span: spanFact(e.Span), Receiver: required})
+}
+
+// provideHeader derives the one provision fact of a service-only provide
+// block and service from the provider bound at its header (review 5,
+// Minor 2). Its receiver starts empty, so a block whose body runs no recipe
+// is a redundant provision; the header binding precedes the body, so the
+// generated provisions fold into this fact.
+func (d *lintFactDeriver) provideHeader(e *Expr, owner string) {
+	provider := d.provider(e)
+	if provider == "" {
+		return
+	}
+	header := e.provideHeader
+	if d.blockProvisions == nil {
+		d.blockProvisions = map[[2]string]int{}
+	}
+	d.blockProvisions[[2]string{fmt.Sprintf("%s#%d", owner, e.provideBlock), header.service.text}] = len(d.provisions)
+	d.provisions = append(d.provisions, lintsdk.Provision{Callable: owner, Kind: lintsdk.ProvisionDirect, Service: serviceIdentity(header.service.text), Provider: provider, Span: spanFact(header.span), Receiver: []string{}})
 }
 
 // provider resolves a provider value or recipe through its canonical node.
