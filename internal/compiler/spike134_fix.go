@@ -16,7 +16,8 @@ import (
 //
 //   - the handle is used nowhere except at its observations;
 //   - every other statement of the region is inert: it runs nothing except
-//     non-acquiring, non-failing builtins (Console.log, Clock.sleep), forks
+//     non-acquiring, non-failing builtins (Console.log, Clock.sleep, the
+//     test Scheduler and Sync.signal), forks
 //     nothing and fails nothing, so no resource changes owner and no exit
 //     leaves the region early;
 //   - only the region's last statement may fail, so at every exit of the
@@ -385,7 +386,8 @@ func fixBuiltinRun(e *Expr) bool {
 		return false
 	}
 	switch e.Left.Left.Name + "." + e.Left.Name {
-	case "Console.log", "Clock.sleep":
+	case "Console.log", "Clock.sleep", "Scheduler.sleep", "Scheduler.advance", "Scheduler.awaitRegistration", "Sync.signal":
+		// Builtins with an empty failure row that acquire nothing.
 		return true
 	}
 	return false
