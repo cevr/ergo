@@ -1,0 +1,120 @@
+// Source of benchmarks/laws/ts/lib.mjs and lib.d.mts on wf10/spike-laws,
+// built by this prototype with `ef build --target js sorted.ef`.
+record User {
+    name: string
+    age: i64
+}
+
+record Trio {
+    first: User
+    second: User
+    third: User
+}
+
+contract Order<T> {
+    compare: fn(T, T) -> i64
+    law reflexive(a: T) {
+        compare(a, a) == 0
+    }
+    law transitive(a: T, b: T, c: T) {
+        if compare(a, b) <= 0 {
+            if compare(b, c) <= 0 {
+                compare(a, c) <= 0
+            } else {
+                true
+            }
+        } else {
+            true
+        }
+    }
+}
+
+fn compareUsers(a: User, b: User) -> i64 {
+    if a.age < b.age {
+        -1
+    } else {
+        if a.age > b.age {
+            1
+        } else {
+            0
+        }
+    }
+}
+
+User satisfies Order<User> cases 200 {
+    compare = compareUsers
+}
+
+evidence SortedBy<S> by Order.compare
+
+fn makeUser(name: string, age: i64) -> User {
+    User { name: name, age: age }
+}
+
+fn makeTrio(first: User, second: User, third: User) -> Trio {
+    Trio { first: first, second: second, third: third }
+}
+
+fn sortWith(t: Trio, compare: fn(User, User) -> i64) -> Trio {
+    let ab = if compare(t.first, t.second) <= 0 {
+        t
+    } else {
+        Trio { first: t.second, second: t.first, third: t.third }
+    }
+    let bc = if compare(ab.second, ab.third) <= 0 {
+        ab
+    } else {
+        Trio { first: ab.first, second: ab.third, third: ab.second }
+    }
+    if compare(bc.first, bc.second) <= 0 {
+        bc
+    } else {
+        Trio { first: bc.second, second: bc.first, third: bc.third }
+    }
+}
+
+// Rule (i): the canonical method is bound on the Effra side; the exported
+// signature has no witness parameter, so the result may carry evidence.
+fn sortTrio(t: Trio) -> SortedBy<Trio, compareUsers> {
+    mint SortedBy<Trio, compareUsers>(sortWith(t, compareUsers))
+}
+
+// Rule (ii): a caller-supplied method mints nothing. The Effra checker
+// refuses `mint SortedBy<Trio, compare>` here (EF181), so the result is the
+// carrier.
+fn sortTrioBy(t: Trio, compare: fn(User, User) -> i64) -> Trio {
+    sortWith(t, compare)
+}
+
+// The owner's checked path from host data to evidence (inward rule).
+fn sortedTrio(t: Trio) -> bool {
+    if compareUsers(t.first, t.second) <= 0 {
+        compareUsers(t.second, t.third) <= 0
+    } else {
+        false
+    }
+}
+
+admit SortedBy<Trio, compareUsers> by sortedTrio
+
+// Requires evidence: bisection is correct only on a sorted trio.
+fn search(xs: SortedBy<Trio, compareUsers>, x: User) -> bool {
+    if compareUsers(x, xs.second) < 0 {
+        compareUsers(x, xs.first) == 0
+    } else {
+        if compareUsers(x, xs.second) == 0 {
+            true
+        } else {
+            compareUsers(x, xs.third) == 0
+        }
+    }
+}
+
+// Accepts any trio; evidence is forgotten on the way in.
+fn oldest(t: Trio) -> i64 {
+    if t.third.age > t.first.age {
+        t.third.age
+    } else {
+        t.first.age
+    }
+}

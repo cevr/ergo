@@ -99,6 +99,18 @@ fn sortTrio(t: Trio) -> SortedBy<Trio, compareUsers> {
     mint SortedBy<Trio, compareUsers>(sorted)
 }
 
+// The owner's checked path from host data to evidence. An exported function
+// that takes SortedBy re-establishes it on entry through this check.
+fn sortedTrio(t: Trio) -> bool {
+    if compareUsers(t.first, t.second) <= 0 {
+        compareUsers(t.second, t.third) <= 0
+    } else {
+        false
+    }
+}
+
+admit SortedBy<Trio, compareUsers> by sortedTrio
+
 // Requires evidence: only a sorted trio may be searched by bisection.
 fn search(xs: SortedBy<Trio, compareUsers>, x: User) -> bool {
     if compareUsers(x, xs.second) < 0 {

@@ -2222,6 +2222,7 @@ func checkParsedErasing(r *Result, program *Program, dir, source string, erased 
 	c.check()
 	if len(r.Diagnostics) == 0 {
 		c.checkEvidence()
+		c.checkAdmissions()
 		c.checkLawGenerators()
 	}
 	c.observeDeclarationSyntax()

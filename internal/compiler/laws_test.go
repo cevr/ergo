@@ -84,12 +84,15 @@ fn reversed(a: User, b: User) -> i64 {
     compareUsers(b, a)
 }
 evidence SortedBy<S> by Order.compare
+fn sortedTrio(t: Trio) -> bool {
+    if compareUsers(t.first, t.second) <= 0 { compareUsers(t.second, t.third) <= 0 } else { false }
+}
 fn search(xs: SortedBy<Trio, compareUsers>, x: User) -> bool {
     compareUsers(x, xs.second) == 0
 }
 `
 
-const lawSatisfied = "User satisfies Order<User> cases 10 {\n    compare = compareUsers\n}\n"
+const lawSatisfied = "User satisfies Order<User> cases 10 {\n    compare = compareUsers\n}\nadmit SortedBy<Trio, compareUsers> by sortedTrio\n"
 
 func TestLawEvidenceAcceptsMintedFlow(t *testing.T) {
 	source := lawEvidencePrelude + lawSatisfied + `
@@ -142,6 +145,18 @@ func TestLawEvidenceRefusals(t *testing.T) {
 	t.Run("unresolved law blocks minting", func(t *testing.T) {
 		source := lawEvidencePrelude + "User satisfies Order<User> cases 10 {\n compare = compareUsers\n unresolved reflexive: \"needs a fixture\"\n}\nfn bad(t: Trio) -> SortedBy<Trio, compareUsers> {\n mint SortedBy<Trio, compareUsers>(t)\n}\n"
 		requireLawDiagnostic(t, source, "EF181", "unresolved (needs a fixture)")
+	})
+	t.Run("unadmitted evidence parameter", func(t *testing.T) {
+		source := lawEvidencePrelude + "User satisfies Order<User> cases 10 {\n compare = compareUsers\n}\n"
+		requireLawDiagnostic(t, source, "EF185", "search takes SortedBy<Trio, compareUsers> from its caller")
+	})
+	t.Run("admission through an unbound declaration", func(t *testing.T) {
+		source := lawEvidencePrelude + "User satisfies Order<User> cases 10 {\n compare = compareUsers\n}\nadmit SortedBy<Trio, reversed> by sortedTrio\n"
+		requireLawDiagnostic(t, source, "EF187", "reversed is not bound to Order.compare")
+	})
+	t.Run("admission check of the wrong shape", func(t *testing.T) {
+		source := lawEvidencePrelude + "User satisfies Order<User> cases 10 {\n compare = compareUsers\n}\nadmit SortedBy<Trio, compareUsers> by compareUsers\n"
+		requireLawDiagnostic(t, source, "EF187", "must be a pure function declaration taking one Trio")
 	})
 	t.Run("missing budget is unresolved", func(t *testing.T) {
 		source := lawEvidencePrelude + "User satisfies Order<User> {\n compare = compareUsers\n}\nfn bad(t: Trio) -> SortedBy<Trio, compareUsers> {\n mint SortedBy<Trio, compareUsers>(t)\n}\n"
@@ -199,29 +214,49 @@ func TestCompareLawReceiptsReportsDisagreement(t *testing.T) {
 	}
 }
 
-// stripLaws removes the law and evidence constructs from order.ef, giving
-// the program a reader would write with carriers only.
-func stripLaws(t *testing.T, source string) string {
+func cutBlock(t *testing.T, text, start, end string) string {
 	t.Helper()
-	cut := func(text, start, end string) string {
-		i := strings.Index(text, start)
-		if i < 0 {
-			t.Fatalf("missing %q", start)
-		}
-		j := strings.Index(text[i:], end)
-		if j < 0 {
-			t.Fatalf("missing end of %q", start)
-		}
-		return text[:i] + text[i+j+len(end):]
+	i := strings.Index(text, start)
+	if i < 0 {
+		t.Fatalf("missing %q", start)
 	}
-	out := cut(source, "contract Order<T> {", "\n}\n")
-	out = cut(out, "User satisfies Order<User>", "\n}\n")
-	out = cut(out, "Trio satisfies Order<Trio>", "\n}\n")
+	j := strings.Index(text[i:], end)
+	if j < 0 {
+		t.Fatalf("missing end of %q", start)
+	}
+	return text[:i] + text[i+j+len(end):]
+}
+
+// stripLaws removes contracts and satisfactions, giving the program a
+// reader would write without laws.
+func stripLaws(t *testing.T, source string, satisfactions ...string) string {
+	t.Helper()
+	out := source
+	for _, contract := range []string{"contract Order<T> {", "contract RoundTrip<T> {"} {
+		if strings.Contains(out, contract) {
+			out = cutBlock(t, out, contract, "\n}\n")
+		}
+	}
+	for _, satisfaction := range satisfactions {
+		out = cutBlock(t, out, satisfaction, "\n}\n")
+	}
+	if strings.Contains(out, "law ") || strings.Contains(out, "satisfies") {
+		t.Fatal("strip left law syntax behind")
+	}
+	return out
+}
+
+// stripEvidence additionally removes evidence from order.ef: evidence types
+// become carriers, the mint becomes its operand and the admission goes.
+func stripEvidence(t *testing.T, source string) string {
+	t.Helper()
+	out := stripLaws(t, source, "User satisfies Order<User>", "Trio satisfies Order<Trio>")
 	out = strings.Replace(out, "evidence SortedBy<S> by Order.compare\n", "", 1)
+	out = strings.Replace(out, "admit SortedBy<Trio, compareUsers> by sortedTrio\n", "", 1)
 	out = strings.Replace(out, "mint SortedBy<Trio, compareUsers>(sorted)", "sorted", 1)
 	out = strings.ReplaceAll(out, "SortedBy<Trio, compareUsers>", "Trio")
-	if strings.Contains(out, "law ") || strings.Contains(out, "SortedBy") {
-		t.Fatal("strip left law syntax behind")
+	if strings.Contains(out, "SortedBy<") || strings.Contains(out, "mint ") || strings.Contains(out, "admit ") {
+		t.Fatal("strip left evidence syntax behind")
 	}
 	return out
 }
@@ -237,15 +272,17 @@ func withoutRevision(text string) string {
 	return strings.Join(out, "\n")
 }
 
-// Laws and evidence erase: the Go build, the JavaScript entry, the
-// JavaScript library and its declarations are byte-identical with and
-// without them, apart from the source-revision header.
-func TestLawsEraseFromBuildOutput(t *testing.T) {
-	source := readLawsExample(t, "order.ef")
-	with, without := Compile(source), Compile(stripLaws(t, source))
-	if !with.Checked || !without.Checked {
-		t.Fatalf("with %v / without %v", lawDiagnosticCodes(with), lawDiagnosticCodes(without))
+func compileBoth(t *testing.T, with, without string) (*Result, *Result) {
+	t.Helper()
+	a, b := Compile(with), Compile(without)
+	if !a.Checked || !b.Checked {
+		t.Fatalf("with %v / without %v", lawDiagnosticCodes(a), lawDiagnosticCodes(b))
 	}
+	return a, b
+}
+
+func sameGoBuild(t *testing.T, with, without *Result) {
+	t.Helper()
 	goWith, err := with.GoApplication(GoGenerationBuild)
 	if err != nil {
 		t.Fatal(err)
@@ -255,30 +292,93 @@ func TestLawsEraseFromBuildOutput(t *testing.T) {
 		t.Fatal(err)
 	}
 	if withoutRevision(string(goWith.Main)) != withoutRevision(string(goWithout.Main)) {
-		t.Fatal("Go build output differs with laws")
+		t.Fatal("Go build output differs")
 	}
 	if strings.Contains(string(goWith.Main), "law__") {
 		t.Fatal("Go build output names a law")
 	}
-	for _, surface := range []jsSurface{jsEntry, jsLibrary} {
-		jsWith, declWith, err := with.emitJS(surface)
-		if err != nil {
-			t.Fatal(err)
-		}
-		jsWithout, declWithout, err := without.emitJS(surface)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if withoutRevision(jsWith) != withoutRevision(jsWithout) || withoutRevision(declWith) != withoutRevision(declWithout) {
-			t.Fatalf("JavaScript surface %d differs with laws", surface)
-		}
-		if strings.Contains(jsWith+declWith, "law__") {
-			t.Fatalf("JavaScript surface %d names a law", surface)
-		}
+}
+
+// Laws erase: the Go build, the JavaScript entry, the JavaScript library
+// and its declarations are byte-identical with and without them, apart from
+// the source-revision header.
+func TestLawsEraseFromBuildOutput(t *testing.T) {
+	examples := map[string][]string{
+		"order-broken.ef": {"User satisfies Order<User>"},
+		"codec.ef":        {"accountJson satisfies RoundTrip<Account>", "halfJson satisfies RoundTrip<Profile>"},
 	}
-	// The test surfaces do carry the laws.
-	tests, err := with.EmitGoTests()
-	if err != nil || !strings.Contains(tests, "efFunction_law__Order__User__transitive") {
-		t.Fatalf("Go test harness lacks laws: %v", err)
+	for name, satisfactions := range examples {
+		t.Run(name, func(t *testing.T) {
+			source := readLawsExample(t, name)
+			with, without := compileBoth(t, source, stripLaws(t, source, satisfactions...))
+			sameGoBuild(t, with, without)
+			for _, surface := range []jsSurface{jsEntry, jsLibrary} {
+				jsWith, declWith, err := with.emitJS(surface)
+				if err != nil {
+					t.Fatal(err)
+				}
+				jsWithout, declWithout, err := without.emitJS(surface)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if withoutRevision(jsWith) != withoutRevision(jsWithout) || withoutRevision(declWith) != withoutRevision(declWithout) {
+					t.Fatalf("JavaScript surface %d differs with laws", surface)
+				}
+				if strings.Contains(jsWith+declWith, "law__") {
+					t.Fatalf("JavaScript surface %d names a law", surface)
+				}
+			}
+			tests, err := with.EmitGoTests()
+			if err != nil || !strings.Contains(tests, "efFunction_law__") {
+				t.Fatalf("Go test harness lacks laws: %v", err)
+			}
+		})
+	}
+}
+
+// Evidence erases inside the program: the Go build is identical, and the
+// JavaScript differs only at exports whose signature carries evidence, which
+// gain a boundary adapter (snapshot, admission check, deep freeze) and a
+// branded result type. Every other line is identical.
+func TestEvidenceErasesExceptAtTheHostBoundary(t *testing.T) {
+	source := readLawsExample(t, "order.ef")
+	with, without := compileBoth(t, source, stripEvidence(t, source))
+	sameGoBuild(t, with, without)
+	jsWith, declWith, err := with.emitJS(jsLibrary)
+	if err != nil {
+		t.Fatal(err)
+	}
+	jsWithout, declWithout, err := without.emitJS(jsLibrary)
+	if err != nil {
+		t.Fatal(err)
+	}
+	boundary := func(line string) bool {
+		return strings.Contains(line, "__ef_export_") || strings.Contains(line, "__ef_snapshot") || strings.Contains(line, "__ef_deepFreeze") || strings.HasPrefix(line, "case ") || strings.HasPrefix(line, "switch(node.kind)") || strings.HasPrefix(line, "default:return v;") || strings.Contains(line, "EfEvidence") || strings.HasPrefix(line, "export type SortedBy")
+	}
+	keep := func(text string, drop func(string) bool) string {
+		out := []string{}
+		for _, line := range strings.Split(withoutRevision(text), "\n") {
+			if !drop(line) {
+				out = append(out, line)
+			}
+		}
+		return strings.Join(out, "\n")
+	}
+	exported := func(line string) bool {
+		for _, name := range []string{"sortTrio", "search"} {
+			if strings.Contains(line, "__ef_function_"+name+" as "+name) || strings.HasPrefix(line, "declare const __ef_function_"+name+":") {
+				return true
+			}
+		}
+		return false
+	}
+	if keep(jsWith, boundary) != keep(jsWithout, exported) {
+		t.Fatal("JavaScript differs beyond the evidence boundary adapters")
+	}
+	if keep(declWith, boundary) != keep(declWithout, exported) {
+		t.Fatal(".d.mts differs beyond the evidence boundary declarations")
+	}
+	if !strings.Contains(declWith, "declare const __ef_export_sortTrio: (arg_t: Trio) => SortedBy<Trio, \"compareUsers\">") || !strings.Contains(declWith, "declare const __ef_export_search: (arg_xs: Trio, arg_x: User) => boolean") {
+		t.Fatalf("evidence projection:\n%s", declWith)
 	}
 }

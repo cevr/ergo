@@ -301,6 +301,7 @@ func (r *Result) emitJSModule(surface jsSurface) (JSModule, error) {
 		}
 	}
 	out.WriteString(r.jsCodecSupport(plan))
+	evidenceSupport := false
 	for _, f := range r.Program.checkedFunctions() {
 		if !plan.Requires(RequiresFunction, f.Identity) {
 			continue
@@ -311,7 +312,17 @@ func (r *Result) emitJSModule(surface jsSurface) (JSModule, error) {
 			}
 		}
 		out.WriteString("const " + f.jsEmissionName() + " = " + jsFunction(f) + ";\n")
-		if f.Module == currentModuleIdentity && f.codec == nil {
+		if f.Module == currentModuleIdentity && f.codec == nil && functionCrossesEvidence(f) {
+			if !evidenceSupport {
+				js, types := r.jsEvidenceSupport()
+				out.WriteString(js)
+				decl.WriteString(types)
+				evidenceSupport = true
+			}
+			adapter, signature := r.jsEvidenceBoundary(f, declarations)
+			out.WriteString(adapter)
+			decl.WriteString(signature)
+		} else if f.Module == currentModuleIdentity && f.codec == nil {
 			out.WriteString("export { " + f.jsEmissionName() + " as " + f.Name + " };\n")
 			decl.WriteString("declare const " + f.jsEmissionName() + ": " + jsRowFunctionSignature(r.Program, f, declarations) + ";\nexport { " + f.jsEmissionName() + " as " + f.Name + " };\n")
 		}

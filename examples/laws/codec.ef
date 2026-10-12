@@ -1,5 +1,6 @@
 // Laws prototype (#125): JSON codec round-trip as an effect law. The codec
-// witness satisfies RoundTrip; a codec operation failure refutes the law.
+// witness is the subject of a RoundTrip satisfaction; a codec operation
+// failure refutes the law.
 import Json "effra/json"
 
 record Profile {

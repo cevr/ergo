@@ -1,0 +1,201 @@
+package compiler
+
+// Evidence at the host boundary (spike #125 prototype).
+//
+// Four rules, each enforced here or in the emitted JavaScript:
+//   - outward: only a mint indexed by a declaration bound through a satisfied
+//     contract yields evidence (checkEvidence); an export whose method comes
+//     from the caller has no evidence to project. Returned evidence projects
+//     as `Carrier & EfEvidence<...>` in .d.mts and is deep-frozen.
+//   - inward: host-originated evidence is never trusted. An exported function
+//     with an evidence parameter projects the unbranded carrier and
+//     re-establishes the evidence on entry through the module's declared
+//     admission check; without one it is refused (EF185).
+//   - stability: every data argument of a boundary export is snapshotted into
+//     a fresh, deep-frozen, Effra-owned value before any check or mint, read
+//     through own data properties only (accessors are refused).
+//   - canonical bindings: the minting function, the admission check and the
+//     canonical method are module-private `const` bindings; nothing is looked
+//     up through an exported object.
+
+import (
+	"encoding/json"
+	"strconv"
+	"strings"
+)
+
+// EvidenceAdmission is `admit E<Carrier, index> by check`: the owner
+// module's checked path from host data to evidence.
+type EvidenceAdmission struct {
+	Ref     *EvidenceRef
+	Check   string
+	Span    Span
+	checker *Function
+}
+
+func (p *parser) admissionDeclaration() *EvidenceAdmission {
+	start := p.expect("admit")
+	if !p.evidenceAhead() {
+		p.fail(p.peek(), "admit takes an evidence type E<Carrier, index>")
+	}
+	_, _, ref := p.evidenceType()
+	p.expect("by")
+	check := p.name()
+	return &EvidenceAdmission{Ref: ref, Check: check.text, Span: start.span}
+}
+
+func (c *checker) admissionFor(ref *EvidenceRef) *EvidenceAdmission {
+	for _, admission := range c.program.Admissions {
+		if admission.Ref.same(ref) && admission.checker != nil {
+			return admission
+		}
+	}
+	return nil
+}
+
+// checkAdmissions validates admission declarations and refuses an exported
+// function that would trust host-supplied evidence.
+func (c *checker) checkAdmissions() {
+	decls := map[string]*EvidenceDecl{}
+	for _, d := range c.program.EvidenceDecls {
+		decls[d.Name] = d
+	}
+	for _, admission := range c.program.Admissions {
+		decl := decls[admission.Ref.Name]
+		if decl == nil {
+			c.diagnostic("EF187", "admit names unknown evidence "+admission.Ref.Name, admission.Ref.Span)
+			continue
+		}
+		if reason := c.mintAuthority(decl, admission.Ref); reason != "" {
+			c.diagnostic("EF187", "cannot admit "+admission.Ref.String()+": "+reason, admission.Ref.IndexSpan)
+			continue
+		}
+		f := c.functions[admission.Check]
+		if f == nil || f.Effect || len(f.Params) != 1 || f.Return != "bool" || f.Params[0].Evidence != nil || strings.ReplaceAll(f.Params[0].Type, " ", "") != strings.ReplaceAll(admission.Ref.Carrier, " ", "") {
+			c.diagnostic("EF187", "admission check "+admission.Check+" must be a pure function declaration taking one "+admission.Ref.Carrier+" and returning bool", admission.Span)
+			continue
+		}
+		admission.checker = f
+	}
+	for _, f := range c.program.Functions {
+		if f.Law != nil || f.Module != currentModuleIdentity {
+			continue
+		}
+		for _, param := range f.Params {
+			if param.Evidence != nil && c.admissionFor(param.Evidence) == nil {
+				c.diagnostic("EF185", f.Name+" takes "+param.Evidence.String()+" from its caller, and a host caller cannot be trusted to supply evidence: declare `admit "+param.Evidence.String()+" by <check>` so the export re-establishes it on entry, or keep "+f.Name+" private", param.Span)
+			}
+		}
+	}
+}
+
+func functionCrossesEvidence(f *Function) bool {
+	if f.ReturnEvidence != nil {
+		return true
+	}
+	for _, param := range f.Params {
+		if param.Evidence != nil {
+			return true
+		}
+	}
+	return false
+}
+
+// jsEvidenceBoundary returns the export adapter for a function whose
+// signature carries evidence, and its .d.mts declaration.
+func (r *Result) jsEvidenceBoundary(f *Function, declarations map[string]Declaration) (string, string) {
+	c := r.Program.semantic
+	plan := &lawPlan{}
+	node := lawNodeBuilder(c, plan)
+	params := []string{}
+	args := []string{}
+	var body strings.Builder
+	for i, param := range f.Params {
+		name := "a" + strconv.Itoa(i)
+		params = append(params, name)
+		index := node(param.typeID)
+		if plan.nodes[index].kind == "opaque" {
+			args = append(args, name)
+			continue
+		}
+		body.WriteString("const v" + strconv.Itoa(i) + "=__ef_snapshot(N," + strconv.Itoa(index) + "," + name + "," + quoted(param.Name) + ");")
+		if param.Evidence != nil {
+			admission := c.admissionFor(param.Evidence)
+			body.WriteString("if(!" + admission.checker.jsEmissionName() + "(v" + strconv.Itoa(i) + "))throw new TypeError(" + quoted("EF186 "+f.Name+": "+param.Name+" is not "+param.Evidence.String()+"; host evidence is re-established on entry and this value fails "+admission.Check) + ");")
+		}
+		args = append(args, "v"+strconv.Itoa(i))
+	}
+	nodes := r.jsLawNodes(plan)
+	call := f.jsEmissionName() + "(" + strings.Join(args, ",") + ")"
+	if f.ReturnEvidence != nil {
+		call = "__ef_deepFreeze(" + call + ")"
+	}
+	adapter := "const __ef_export_" + f.Name + "=(()=>{const N=" + nodes + ";return(" + strings.Join(params, ",") + ")=>{" + body.String() + "return " + call + ";};})();\nexport { __ef_export_" + f.Name + " as " + f.Name + " };\n"
+	signature := jsRowFunctionSignature(r.Program, f, declarations)
+	if f.ReturnEvidence != nil {
+		arrow := strings.LastIndex(signature, "=> ")
+		signature = signature[:arrow+3] + f.ReturnEvidence.Name + "<" + signature[arrow+3:] + ", " + quoted(f.ReturnEvidence.Index) + ">"
+	}
+	decl := "declare const __ef_export_" + f.Name + ": " + signature + ";\nexport { __ef_export_" + f.Name + " as " + f.Name + " };\n"
+	return adapter, decl
+}
+
+func (r *Result) jsLawNodes(plan *lawPlan) string {
+	type jsField struct {
+		Name string `json:"name"`
+		Node int    `json:"node"`
+	}
+	type jsVariant struct {
+		Tag    string    `json:"tag"`
+		Fields []jsField `json:"fields"`
+	}
+	type jsNode struct {
+		Kind     string      `json:"kind"`
+		Name     string      `json:"name"`
+		Fields   []jsField   `json:"fields,omitempty"`
+		Variants []jsVariant `json:"variants,omitempty"`
+	}
+	fields := func(in []lawField) []jsField {
+		out := []jsField{}
+		for _, f := range in {
+			out = append(out, jsField{f.name, f.node})
+		}
+		return out
+	}
+	nodes := []jsNode{}
+	for _, node := range plan.nodes {
+		n := jsNode{Kind: node.kind, Name: node.name}
+		if node.kind == "record" {
+			n.Fields = fields(node.fields)
+		}
+		for _, v := range node.variants {
+			n.Variants = append(n.Variants, jsVariant{v.tag, fields(v.fields)})
+		}
+		nodes = append(nodes, n)
+	}
+	data, err := json.Marshal(nodes)
+	if err != nil {
+		panic(err)
+	}
+	return string(data)
+}
+
+// jsEvidenceSupport is the snapshot and freeze support the adapters share,
+// and the .d.mts evidence types.
+func (r *Result) jsEvidenceSupport() (string, string) {
+	js := `const __ef_snapshot=(nodes,index,v,path)=>{const node=nodes[index];const refuse=what=>{throw new TypeError("EF186 "+path+" "+what);};
+switch(node.kind){
+case "i64":if(typeof v!=="bigint"||BigInt.asIntN(64,v)!==v)refuse("is not an i64");return v;
+case "string":if(typeof v!=="string")refuse("is not a string");return v;
+case "bool":if(typeof v!=="boolean")refuse("is not a bool");return v;
+case "record":{if(v===null||typeof v!=="object")refuse("is not a "+node.name);const out={};for(const f of node.fields){const d=Object.getOwnPropertyDescriptor(v,f.name);if(!d||!("value" in d))refuse("."+f.name+" is not an own data property");out[f.name]=__ef_snapshot(nodes,f.node,d.value,path+"."+f.name);}return Object.freeze(out);}
+case "enum":{if(v===null||typeof v!=="object")refuse("is not a "+node.name);const t=Object.getOwnPropertyDescriptor(v,"_tag");const variant=t&&("value" in t)?node.variants.find(x=>x.tag===t.value):undefined;if(!variant)refuse("has no "+node.name+" variant tag");const out={_tag:variant.tag};for(const f of variant.fields){const d=Object.getOwnPropertyDescriptor(v,f.name);if(!d||!("value" in d))refuse("."+f.name+" is not an own data property");out[f.name]=__ef_snapshot(nodes,f.node,d.value,path+"."+f.name);}return Object.freeze(out);}
+default:return v;}};
+const __ef_deepFreeze=v=>{if(v!==null&&typeof v==="object"&&!Object.isFrozen(v)){for(const k of Object.keys(v))__ef_deepFreeze(v[k]);Object.freeze(v);}return v;};
+`
+	decl := "declare class EfEvidence<E extends string, S, I extends string> { private readonly __ef_evidence: readonly [E, S, I]; }\n"
+	for _, d := range r.Program.EvidenceDecls {
+		decl += "export type " + d.Name + "<S, I extends string> = S & EfEvidence<" + quoted(d.Name) + ", S, I>;\n"
+	}
+	return js, decl
+}

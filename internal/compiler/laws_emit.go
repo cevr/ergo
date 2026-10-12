@@ -114,12 +114,9 @@ func (c *checker) lawGeneratorRefusal(id TypeID, visiting map[TypeID]bool) strin
 	return n.Kind + " " + n.Name + " is a handle or host value without a construction path"
 }
 
-func (r *Result) lawPlan() *lawPlan {
-	plan := &lawPlan{}
-	if r.Program == nil || r.Program.semantic == nil {
-		return plan
-	}
-	c := r.Program.semantic
+// lawNodeBuilder interns the data type nodes that generators, renderers
+// and boundary snapshots interpret.
+func lawNodeBuilder(c *checker, plan *lawPlan) func(TypeID) int {
 	indices := map[TypeID]int{}
 	var node func(TypeID) int
 	fields := func(declared []Field) []lawField {
@@ -138,21 +135,44 @@ func (r *Result) lawPlan() *lawPlan {
 		indices[id] = index
 		plan.nodes = append(plan.nodes, lawNode{})
 		n := c.node(id)
-		out := lawNode{kind: n.Name, name: n.Name, goType: canonicalGoType(c, id, map[TypeID]bool{})}
-		switch n.Kind {
-		case "record":
-			out.kind = "record"
-			out.fields = fields(c.records[n.Name].Fields)
-		case "enum":
-			out.kind = "enum"
-			e := c.enums[n.Name]
-			for _, variant := range e.Variants {
-				out.variants = append(out.variants, lawVariant{name: variant.Name, tag: e.Name + "." + variant.Name, goType: goVariantType(e.Name, variant.Name), fields: fields(variant.Fields)})
+		out := lawNode{kind: "opaque", name: "opaque"}
+		if n != nil {
+			out = lawNode{kind: n.Name, name: n.Name, goType: canonicalGoType(c, id, map[TypeID]bool{})}
+			switch n.Kind {
+			case "primitive":
+			case "record":
+				if r := c.records[n.Name]; r != nil && len(r.Parameters) == 0 {
+					out.kind = "record"
+					out.fields = fields(r.Fields)
+				} else {
+					out.kind = "opaque"
+				}
+			case "enum":
+				if e := c.enums[n.Name]; e != nil && len(e.Parameters) == 0 {
+					out.kind = "enum"
+					for _, variant := range e.Variants {
+						out.variants = append(out.variants, lawVariant{name: variant.Name, tag: e.Name + "." + variant.Name, goType: goVariantType(e.Name, variant.Name), fields: fields(variant.Fields)})
+					}
+				} else {
+					out.kind = "opaque"
+				}
+			default:
+				out.kind = "opaque"
 			}
 		}
 		plan.nodes[index] = out
 		return index
 	}
+	return node
+}
+
+func (r *Result) lawPlan() *lawPlan {
+	plan := &lawPlan{}
+	if r.Program == nil || r.Program.semantic == nil {
+		return plan
+	}
+	c := r.Program.semantic
+	node := lawNodeBuilder(c, plan)
 	for _, instance := range r.Program.LawInstances {
 		entry := lawPlanEntry{instance: instance}
 		if instance.Status == "run" {

@@ -312,6 +312,7 @@ type Program struct {
 	EvidenceDecls []*EvidenceDecl
 	LawInstances  []*LawInstance
 	Mints         map[*Expr]*EvidenceRef
+	Admissions    []*EvidenceAdmission
 }
 
 // SyntaxItem preserves the lexical declaration order that semantic
@@ -911,6 +912,12 @@ func parseSyntax(source string) (program *Program, tokens []token, comments []Co
 				program.Codecs = append(program.Codecs, codec)
 				program.Items = append(program.Items, &SyntaxItem{Kind: "derive", Codec: codec, Span: start})
 			}
+			p.accept(";")
+		case "admit":
+			start := p.peek().span
+			admission := p.admissionDeclaration()
+			program.Admissions = append(program.Admissions, admission)
+			program.Items = append(program.Items, &SyntaxItem{Kind: "admit", Span: start})
 			p.accept(";")
 		case "contract":
 			start := p.peek().span
