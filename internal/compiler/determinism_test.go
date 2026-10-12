@@ -21,6 +21,12 @@ func observeCompilation(t *testing.T, source string) compilationObservation {
 	// Wall-clock timings, and the response sizes that count their digits, are
 	// the only fields expected to vary between compiles.
 	r.Timings = Timings{}
+	if r.Program == nil {
+		// A source refused before checking (a syntax fault, such as spike
+		// #134's forced owned-fork rule) has no facts to observe; fail with
+		// its diagnostics instead of dereferencing the missing program.
+		t.Fatalf("compilation refused before checking: %+v", r.Diagnostics)
+	}
 	check, err := json.Marshal(r.CheckResponse())
 	if err != nil {
 		t.Fatal(err)

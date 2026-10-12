@@ -916,9 +916,18 @@ func parseSyntax(source string) (program *Program, tokens []token, comments []Co
 					if p.accept("start") {
 						p.fail(p.peek(), "startup recipes are unsupported in static layers")
 					}
-					if p.accept("fork") {
-						// Spike #134 option H: a worker entry. The provision owns
-						// the child, so it lives as long as the provision.
+					if p.peek().text == "fork" {
+						// Spike #134, round 3: a provision-lifetime worker entry.
+						// Review 3 found it unsound (B1: a worker failure and a
+						// body failure form an undeclarable composite; Major 3:
+						// a diamond merge starts a worker twice), so the re-plan
+						// splits workers into their own design unit (U-workers).
+						// The round-3 code stays behind this flag only so the
+						// known-failing probes w1 and w5 can reproduce it.
+						if os.Getenv("EFFRA_SPIKE134_WORKERS") != "1" {
+							p.fail(p.peek(), "layer worker entries are not part of option H: provision-lifetime workers are the U-workers design unit")
+						}
+						p.take()
 						entry.Kind = "worker"
 						entry.Value = p.expr(0)
 						layer.Entries = append(layer.Entries, entry)
@@ -1548,9 +1557,26 @@ func (p *parser) expr(min int) *Expr {
 				break
 			}
 		}
+		// Every provide block owns its body (review 2, M3), so a fork directly
+		// in the body is owned by the block (review 3, Minor 2).
+		p.owners++
 		body := p.block()
+		p.owners--
+		if len(layers) == 0 {
+			// A header of service entries: K17 is the lowering. The block is a
+			// scope whose body is the written body with each service provided
+			// to every recipe it runs or forks, so any block body is admitted.
+			// An inner provide block was lowered first, so its provider sits
+			// closer to the recipe and wins (K10).
+			for i := range services {
+				provideToBody(body, services[i], providers[i], start.span)
+			}
+			e.Kind = "scope"
+			e.Then = body
+			break
+		}
 		if len(body.Statements) != 1 || body.Statements[0].Kind != "expr" || body.Statements[0].Value.Kind != "run" {
-			p.failSpan(start.span, "the prototype provide block takes one run statement")
+			p.failSpan(start.span, "the prototype provide block with a layer header takes one run statement")
 		}
 		work := body.Statements[0].Value.Left
 		for _, layer := range layers {
@@ -1560,18 +1586,10 @@ func (p *parser) expr(min int) *Expr {
 			provider := &Expr{Kind: "name", Name: providers[i].text, Span: providers[i].span}
 			work = &Expr{Kind: "provide", Name: service.text, NameSpan: service.span, Left: work, Right: provider, Span: start.span}
 		}
-		if len(layers) == 0 {
-			// One contract for every header (review 2, M3): a provide block is
-			// always an owner of its body. A layer header gets the provision
-			// owner from provideLayer; a header of service entries only gets a
-			// scope owner here, so what the body acquires closes with the block
-			// and cannot escape it, whatever the entries are.
-			e.Kind = "scope"
-			e.Then = &Block{Statements: []*Statement{{Kind: "expr", Value: &Expr{Kind: "run", Left: work, Span: start.span}, Span: start.span}}}
-		} else {
-			e.Kind = "run"
-			e.Left = work
-		}
+		// A layer header gets the provision owner from provideLayer, and the
+		// body runs under its own scope inside it.
+		e.Kind = "run"
+		e.Left = work
 	case start.text == "interrupt" && p.ownedForks && p.peek().kind == "name":
 		// Spike #134 option H: `interrupt child` cancels the child and awaits
 		// its cleanup; a retained failure of the child is raised here. The
@@ -2107,4 +2125,54 @@ func spike134DumpRefused(source string, diagnostic Diagnostic) {
 	}
 	sum := sha256.Sum256([]byte(source))
 	_ = os.WriteFile(filepath.Join(dir, hex.EncodeToString(sum[:8])+".ef"), []byte(source), 0o644)
+}
+
+// provideToBody provides service by provider to every recipe that body runs
+// or forks, at any depth (spike #134 option H, K17: `provide S = p { body }`
+// behaves as `scope { body' }`). A service entry is a pure implementation
+// value with no build and no release, so providing it per recipe is the same
+// as providing it once for the block.
+func provideToBody(body *Block, service, provider token, span Span) {
+	var visit func(e *Expr)
+	wrap := func(recipe *Expr) *Expr {
+		return &Expr{Kind: "provide", Name: service.text, NameSpan: service.span, Left: recipe, Right: &Expr{Kind: "name", Name: provider.text, Span: provider.span}, Span: span}
+	}
+	visitBlock := func(b *Block) {
+		if b == nil {
+			return
+		}
+		for _, s := range b.Statements {
+			visit(s.Value)
+			visit(s.Payload)
+		}
+	}
+	visit = func(e *Expr) {
+		if e == nil {
+			return
+		}
+		visit(e.Left)
+		visit(e.Right)
+		for _, a := range e.Args {
+			visit(a)
+		}
+		for _, f := range e.Fields {
+			visit(f.Value)
+		}
+		visitBlock(e.Then)
+		visitBlock(e.Else)
+		for _, arm := range e.Arms {
+			visitBlock(arm.Body)
+		}
+		if (e.Kind == "run" || e.Kind == "fork") && e.Left != nil && !isFiberOperation(e.Left) {
+			e.Left = wrap(e.Left)
+		}
+	}
+	visitBlock(body)
+}
+
+// isFiberOperation reports a today's-spelling fiber operation on a handle
+// (`h.join()`, `h.interrupt()`, the lowered `interrupt h`), which runs no
+// recipe that a provision could reach.
+func isFiberOperation(e *Expr) bool {
+	return e.Kind == "call" && e.Left != nil && e.Left.Kind == "member" && forkHandleMethods[e.Left.Name] && e.Left.Left != nil && e.Left.Left.handleReceiver
 }

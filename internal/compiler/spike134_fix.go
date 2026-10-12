@@ -9,11 +9,14 @@ import (
 )
 
 // Spike #134 option H, review 2 M1: the prototype of `ef fix` for the owned
-// fork rule. It never changes behaviour. It wraps in `scope { }` only the
-// region from a fork to the statement-level observation of its handle (a
-// join or an interrupt) in the same block, and only when the wrap is
-// provably inert:
+// fork rule. It wraps in `scope { }` only the region from a fork to the
+// statement-level observation of its handle (a join or an interrupt) in the
+// same block, and only when the wrap is provably inert:
 //
+//   - the fork's operand only builds a recipe: a name, or a call on names,
+//     literals and pure constructors (review 3, Major 1a: Go evaluates the
+//     operand under the caller's owner before forking);
+//   - the observations' recovery and fallback operands are pure too;
 //   - the handle is used nowhere except at its observations;
 //   - every other statement of the region is inert: it runs nothing except
 //     non-acquiring, non-failing builtins (Console.log, Clock.sleep, the
@@ -27,7 +30,12 @@ import (
 //
 // Under those conditions the children are the last things registered with
 // the dynamic owner when they start and are done when the region ends, so
-// the owner's LIFO close order, the exits and the outputs are unchanged.
+// the exits, the outputs, the failures and the owner's LIFO close order are
+// unchanged. One observation does change (review 3, Major 1b): the owner
+// tree. A joined child stays listed under the enclosing owner today, and
+// after the fix it is listed under the new scope, which has closed; so a
+// later Runtime.inspect reports fewer children. That difference is
+// documented and asserted, not hidden.
 // Everything else is left alone and reported with a reason and a manual
 // migration: fire-and-forget children, handles returned or passed on,
 // acquisitions inside the region, and early failure exits.
@@ -57,10 +65,11 @@ const (
 	fixUnchecked     = "the legacy source does not check, so the region's failure rows are unknown"
 	fixRecipeResult  = "the joined value is itself a recipe, which a scope block cannot yield"
 	fixUnparsed      = "the legacy source does not parse"
+	fixOperandActs   = "an operand of the fork may run, acquire or fail when it is evaluated; only names, literals and pure constructors are proved inert"
 )
 
 var fixManual = map[string]string{
-	fixFireAndForget: "put the fork in the scope that should own the child: usually the caller's (pass the recipe up and fork it there) or a layer worker entry for a provision-lifetime child",
+	fixFireAndForget: "put the fork in the scope that should own the child: usually the caller's (pass the recipe up and fork it there), or the provide block whose provision the child should live as long as (layer worker entries are not part of option H; see U-workers)",
 	fixHandleEscapes: "keep the handle inside one scope; return the child's result instead of the handle, or fork the recipe where the handle is used",
 	fixNotStatement:  "bind the fork with let inside a scope",
 	fixRegionActs:    "wrap the region by hand and decide which owner the acquired resource or the earlier failure belongs to",
@@ -69,6 +78,7 @@ var fixManual = map[string]string{
 	fixUnchecked:     "fix the legacy diagnostics first",
 	fixRecipeResult:  "run the joined recipe inside the scope, or wrap by hand",
 	fixUnparsed:      "fix the syntax error first",
+	fixOperandActs:   "bind the operand first (let x = run ...) in the owner that should hold what it acquires, then fork the recipe over the bound value; or wrap by hand",
 }
 
 // Spike134Fix rewrites source so that every fork it can wrap without a
@@ -92,6 +102,13 @@ func Spike134Fix(source string) FixResult {
 	functions := append([]*Function{}, program.Functions...)
 	for _, provider := range program.Providers {
 		functions = append(functions, provider.Methods...)
+	}
+	f.records, f.enums = map[string]bool{}, map[string]bool{}
+	for _, record := range program.Records {
+		f.records[record.Name] = true
+	}
+	for _, enum := range program.Enums {
+		f.enums[enum.Name] = true
 	}
 	for _, function := range functions {
 		if function.Body == nil {
@@ -120,6 +137,104 @@ type fixer struct {
 	function string
 	edits    []fixEdit
 	reports  []FixReport
+	records  map[string]bool
+	enums    map[string]bool
+}
+
+// pureValue reports an operand whose evaluation runs nothing, acquires
+// nothing and fails nothing: a name, a literal, a field or enum member of a
+// pure value, or a record or enum constructor applied to pure operands
+// (review 3, Major 1a; re-plan decision 2). Anything else, including a call
+// of an ordinary function, is not proved inert.
+func (f *fixer) pureValue(e *Expr) bool {
+	if e == nil {
+		return true
+	}
+	switch e.Kind {
+	case "name", "string", "integer", "bool", "void":
+		return true
+	case "unary":
+		return e.Left != nil && e.Left.Kind == "integer"
+	case "member":
+		return f.pureValue(e.Left)
+	case "construct":
+		for _, field := range e.Fields {
+			if !f.pureValue(field.Value) {
+				return false
+			}
+		}
+		return e.Left == nil || e.Left.Kind == "name" || e.Left.Kind == "member"
+	case "call":
+		constructor := e.Left != nil && ((e.Left.Kind == "name" && f.records[e.Left.Name]) ||
+			(e.Left.Kind == "member" && e.Left.Left != nil && e.Left.Left.Kind == "name" && f.enums[e.Left.Left.Name]))
+		if !constructor || len(e.Fields) > 0 {
+			return false
+		}
+		for _, arg := range e.Args {
+			if !f.pureValue(arg) {
+				return false
+			}
+		}
+		return true
+	}
+	return false
+}
+
+// pureRecipe reports a fork operand whose evaluation only builds a recipe:
+// a name, or a call of a function or service operation on pure operands,
+// optionally under the recipe postfixes (catch, recover, orFail, timeout,
+// provide) with pure operands. Go evaluates a fork's operand before efFork,
+// under the caller's owner (emit_go.go), so an acquisition in it would move
+// into the new scope and close early (review 3, f1).
+func (f *fixer) pureRecipe(e *Expr) bool {
+	if e == nil {
+		return false
+	}
+	switch e.Kind {
+	case "name":
+		return true
+	case "call":
+		callee := e.Left != nil && (e.Left.Kind == "name" || (e.Left.Kind == "member" && e.Left.Left != nil && e.Left.Left.Kind == "name"))
+		if !callee || len(e.Fields) > 0 {
+			return false
+		}
+		for _, arg := range e.Args {
+			if !f.pureValue(arg) {
+				return false
+			}
+		}
+		return true
+	case "catch", "recover", "orFail", "timeout", "provide", "provideLayer":
+		return f.pureRecipe(e.Left) && f.pureValue(e.Right)
+	}
+	return false
+}
+
+// pureObservation reports an observation whose recovery and fallback
+// operands are pure, so evaluating them inside the new scope acquires and
+// runs nothing (review 3, Major 1: fixInert skipped them).
+func (f *fixer) pureObservation(e *Expr) bool {
+	for e != nil {
+		switch {
+		case e.Kind == "call" && e.Left != nil && e.Left.Kind == "member" && (e.Left.Name == "join" || e.Left.Name == "interrupt"):
+			return len(e.Args) == 0
+		case e.Kind == "catch" || e.Kind == "recover" || e.Kind == "orFail":
+			if !f.pureValue(e.Right) {
+				return false
+			}
+			e = e.Left
+		case e.Kind == "call" && e.Left != nil && e.Left.Kind == "member" && slices.Contains([]string{"catch", "recover", "orFail"}, e.Left.Name):
+			for _, arg := range e.Args {
+				if !f.pureValue(arg) {
+					return false
+				}
+			}
+			e = e.Left.Left
+		default:
+			return false
+		}
+	}
+	return false
 }
 
 func (f *fixer) report(span Span, reason string) {
@@ -161,6 +276,10 @@ func (f *fixer) block(b *Block) {
 	}
 	var fixable []*candidate
 	for _, c := range candidates {
+		if !f.pureRecipe(b.Statements[c.at].Value.Left) {
+			f.report(c.span, fixOperandActs)
+			continue
+		}
 		reason := f.observations(b, c)
 		if reason != "" {
 			f.report(c.span, reason)
@@ -241,7 +360,7 @@ func (f *fixer) region(b *Block, group []*candidate) {
 		if forks[k] {
 			continue
 		}
-		if !fixInert(s, observations[k]) {
+		if !f.inert(s, observations[k]) {
 			fail(fixRegionActs)
 			return
 		}
@@ -352,9 +471,10 @@ func fixObservedName(e *Expr) string {
 	return ""
 }
 
-// fixInert reports whether s runs nothing but non-failing builtins and
-// observations (when observation is true), forks nothing and fails nothing.
-func fixInert(s *Statement, observation bool) bool {
+// inert reports whether s runs nothing but non-failing builtins and
+// observations (when observation is true) with pure fallback operands, forks
+// nothing and fails nothing.
+func (f *fixer) inert(s *Statement, observation bool) bool {
 	if s.Kind == "fail" {
 		return false
 	}
@@ -369,6 +489,9 @@ func fixInert(s *Statement, observation bool) bool {
 			return false
 		case "run":
 			if observation && fixObservedName(e.Left) != "" {
+				if !f.pureObservation(e.Left) {
+					inert = false
+				}
 				return false
 			}
 			if !fixBuiltinRun(e.Left) {

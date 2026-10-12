@@ -2,10 +2,12 @@ package compiler
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -13,10 +15,14 @@ import (
 	"time"
 )
 
-// Spike #134 option H, review 2 M1: the ef fix prototype. Inline cases show
-// each outcome; TestSpike134FixPreservesBehaviourOnTheInventory runs the fix
-// over every source the forced owned-fork rule refuses in the compiler suite
-// (EFFRA_SPIKE134_DUMP, note §8.3) and proves it changes no behaviour.
+// Spike #134 option H, review 2 M1 and review 3 Majors 1-2: the ef fix
+// prototype. Inline cases show each outcome; the counterexamples of review 3
+// are a refusal (f1) and a documented, asserted owner-tree difference (f2);
+// TestSpike134FixPreservesBehaviourUnderCancellation runs wrapped regions
+// under a deadline and an interrupt; TestSpike134FixPreservesBehaviourOnTheInventory
+// runs the fix over every source the forced owned-fork rule refuses in the
+// compiler suite (EFFRA_SPIKE134_DUMP, note §8.3) and counts each target
+// separately.
 
 const fixPrelude = `error Bad
 effect fn quick() -> string { "quick" }
@@ -25,9 +31,14 @@ effect fn wait() -> string uses { Clock } {
     run Clock.sleep(10ms)
     "waited"
 }
+effect fn echo(text: string) -> string { text }
 `
 
 func compileMode(source string, owned bool) *Result {
+	return compileModeFor(source, owned, "go")
+}
+
+func compileModeFor(source string, owned bool, target string) *Result {
 	previous, had := os.LookupEnv("EFFRA_SPIKE134_OWNED")
 	if owned {
 		os.Setenv("EFFRA_SPIKE134_OWNED", "all")
@@ -41,7 +52,7 @@ func compileMode(source string, owned bool) *Result {
 			os.Unsetenv("EFFRA_SPIKE134_OWNED")
 		}
 	}()
-	return CompileFor(source, "go")
+	return CompileFor(source, target)
 }
 
 func TestSpike134FixWrapsOnlyInertRegions(t *testing.T) {
@@ -66,10 +77,15 @@ func TestSpike134FixWrapsOnlyInertRegions(t *testing.T) {
 }`, ""},
 		{"interrupt", `effect fn f() -> void uses { Clock } { let h = fork wait(); run h.interrupt() }`,
 			`effect fn f() -> void uses { Clock } { scope { let h = fork wait(); run h.interrupt() } }`, ""},
+		{"pure operand", `effect fn f() -> string { let h = fork echo("plain"); run h.join() }`,
+			`effect fn f() -> string { scope { let h = fork echo("plain"); run h.join() } }`, ""},
 		{"fire and forget", `effect fn f() -> string { let h = fork quick(); "x" }`, "", fixFireAndForget},
 		{"bare fork", `effect fn f() -> string { fork quick(); "x" }`, "", fixFireAndForget},
 		{"returned handle", `effect fn f() -> Fiber<string> { let h = fork quick(); h }`, "", fixHandleEscapes},
 		{"acting region", `effect fn f() -> string raises { Bad } { let h = fork quick(); let b = run bad(); run h.join() }`, "", fixRegionActs},
+		{"acting operand", `effect fn f() -> string { let h = fork echo(run quick()); run h.join() }`, "", fixOperandActs},
+		{"computed operand", `effect fn f() -> string { let h = fork echo("a" + "b"); run h.join() }`, "", fixOperandActs},
+		{"acting fallback", `effect fn f() -> string { let h = fork bad(); run h.join().catch<Bad>(run quick()) }`, "", fixRegionActs},
 		{"early failure", `effect fn f() -> string raises { Bad } {
     let a = fork bad()
     let b = fork quick()
@@ -95,6 +111,187 @@ func TestSpike134FixWrapsOnlyInertRegions(t *testing.T) {
 	}
 }
 
+// Review 3, f1: an acquisition inside a fork operand runs under the caller's
+// owner before the fork. Wrapping would move it into the new scope and
+// release it early, so the fix refuses and reports the fork.
+func TestSpike134FixRefusesAnActingForkOperand(t *testing.T) {
+	source := `effect fn readOnly() -> string raises { IoError } uses { Files } {
+    let file = run Files.openRead("../../examples/fixture.txt")
+    run Files.readText(file)
+}
+effect fn echo(text: string) -> string { text }
+effect fn sample() -> void uses { Files, Runtime, Console } {
+    let h = fork echo(run readOnly().catch<IoError>("missing"))
+    run h.join()
+    let state = run Runtime.inspect()
+    run Console.log(state)
+}
+effect fn main() -> void {
+    run sample().provide<Files>(LiveFiles).provide<Runtime>(RuntimeLive).provide<Console>(Stdout)
+}
+`
+	got := Spike134Fix(source)
+	if got.Wrapped != 0 || got.Source != source || len(got.Reports) != 1 || got.Reports[0].Reason != fixOperandActs {
+		t.Fatalf("want the f1 fork refused with %q, got wrapped=%d reports=%+v", fixOperandActs, got.Wrapped, got.Reports)
+	}
+}
+
+// Review 3, f2: with a pure operand the fix wraps, and everything the fix
+// claims to preserve is preserved (output before the inspection, exit,
+// resources), but the owner tree that Runtime.inspect reports after the
+// region differs: the joined child is listed under the enclosing owner
+// today and under the closed scope after the fix. The note documents this
+// as the one observable difference; this test asserts exactly it (Go only:
+// Runtime is a native service).
+func TestSpike134FixOwnerTreeDifferenceIsDocumented(t *testing.T) {
+	source := `effect fn echo(text: string) -> string { text }
+effect fn sample() -> void uses { Runtime, Console } {
+    let h = fork echo("plain")
+    let v = run h.join()
+    run Console.log(v)
+    let state = run Runtime.inspect()
+    run Console.log(state)
+}
+effect fn main() -> void {
+    run sample().provide<Runtime>(RuntimeLive).provide<Console>(Stdout)
+}
+`
+	got := Spike134Fix(source)
+	if got.Wrapped != 1 || len(got.Reports) != 0 {
+		t.Fatalf("want the f2 region wrapped, got wrapped=%d reports=%+v\n%s", got.Wrapped, got.Reports, got.Source)
+	}
+	legacy := strings.Split(strings.TrimSpace(runLegacy(t, func() string { return spike134RunGo(t, source) })), "\n")
+	fixed := strings.Split(strings.TrimSpace(runOwned(t, func() string { return spike134RunGo(t, got.Source) })), "\n")
+	if len(legacy) != 2 || len(fixed) != 2 || legacy[0] != "plain" || fixed[0] != "plain" {
+		t.Fatalf("outputs before the inspection differ: legacy %q, fixed %q", legacy, fixed)
+	}
+	for _, same := range []string{`"resourceCount":0`} {
+		if !strings.Contains(legacy[1], same) || !strings.Contains(fixed[1], same) {
+			t.Fatalf("want %s on both sides: legacy %s, fixed %s", same, legacy[1], fixed[1])
+		}
+	}
+	if !strings.Contains(legacy[1], `"children":1`) || !strings.Contains(fixed[1], `"children":0`) {
+		t.Fatalf("the documented owner-tree difference changed: legacy %s, fixed %s", legacy[1], fixed[1])
+	}
+}
+
+// runOwned runs f with the owned rule forced, so a fixed source is checked
+// under the rule it was fixed for; runLegacy runs f under today's rules, so
+// the legacy side stays legacy even in a forced run of the suite.
+func runOwned(t *testing.T, f func() string) string {
+	t.Helper()
+	return runWithOwned(t, "all", f)
+}
+
+func runLegacy(t *testing.T, f func() string) string {
+	t.Helper()
+	return runWithOwned(t, "", f)
+}
+
+func runWithOwned(t *testing.T, value string, f func() string) string {
+	t.Helper()
+	previous, had := os.LookupEnv("EFFRA_SPIKE134_OWNED")
+	t.Setenv("EFFRA_SPIKE134_OWNED", value)
+	out := f()
+	if had {
+		os.Setenv("EFFRA_SPIKE134_OWNED", previous)
+	} else {
+		os.Unsetenv("EFFRA_SPIKE134_OWNED")
+	}
+	return out
+}
+
+// Review 3, Major 2: wrapped regions under cancellation. Each program has a
+// fork-to-join region that a deadline or an interrupt cancels while the
+// region is running. The legacy program (legacy rules) and the fixed program
+// (owned rule) print the same and exit the same on both targets.
+func TestSpike134FixPreservesBehaviourUnderCancellation(t *testing.T) {
+	const helpers = `error Bad
+effect fn slowLog(label: string) -> string uses { Clock, Console } {
+    run Clock.sleep(60ms)
+    run Console.log(label + " finished")
+    label
+}
+effect fn failLate() -> string raises { Bad } uses { Clock } {
+    run Clock.sleep(60ms)
+    fail Bad
+}
+`
+	for _, c := range []struct{ name, body, want string }{
+		{"deadline during the region", `effect fn region() -> string uses { Clock, Console } {
+    let h = fork slowLog("child")
+    run Console.log("region started")
+    run h.join()
+}
+effect fn program() -> void uses { Clock, Console, Scheduler } {
+    let v = run region().timeout(10).catch<Timeout>("timed out")
+    run Console.log(v)
+    run Clock.sleep(100ms)
+    run Console.log("after")
+}`, "region started\ntimed out\nafter\n"},
+		{"deadline over two children", `effect fn region() -> string raises { Bad } uses { Clock, Console } {
+    let a = fork slowLog("a")
+    let b = fork failLate()
+    run Console.log("region started")
+    let x = run a.join()
+    run b.join()
+}
+effect fn program() -> void raises { Bad } uses { Clock, Console, Scheduler } {
+    let v = run region().timeout(10).catch<Timeout>("timed out")
+    run Console.log(v)
+    run Clock.sleep(100ms)
+    run Console.log("after")
+}`, ""},
+		{"interrupt during the region", `effect fn worker() -> string uses { Clock, Console } {
+    let h = fork slowLog("child")
+    run Console.log("worker started")
+    run h.join()
+}
+effect fn program() -> void uses { Clock, Console } {
+    let w = fork worker()
+    run Clock.sleep(10ms)
+    run w.interrupt()
+    run Clock.sleep(100ms)
+    run Console.log("after")
+}`, "worker started\nafter\n"},
+		{"deadline after the region", `effect fn region() -> string uses { Clock, Console } {
+    let h = fork slowLog("child")
+    let v = run h.join()
+    run Clock.sleep(600s)
+    v
+}
+effect fn program() -> void uses { Clock, Console, Scheduler } {
+    let v = run region().timeout(100).catch<Timeout>("timed out")
+    run Console.log(v)
+}`, "child finished\ntimed out\n"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			source := helpers + c.body + `
+effect fn main() -> void raises { Bad } {
+    run program().provide<Clock>(LiveClock).provide<Console>(Stdout).provide<Scheduler>(LiveScheduler)
+}
+`
+			if r := compileMode(source, false); !r.Checked {
+				t.Fatalf("legacy source does not check: %+v", r.Diagnostics)
+			}
+			fixed := Spike134Fix(source)
+			if fixed.Wrapped == 0 || len(fixed.Reports) != 0 {
+				t.Fatalf("want every region wrapped, got wrapped=%d reports=%+v\n%s", fixed.Wrapped, fixed.Reports, fixed.Source)
+			}
+			legacyGo := runLegacy(t, func() string { return spike134RunGo(t, source) })
+			legacyJS := runLegacy(t, func() string { return spike134RunJS(t, source) })
+			fixedGo := runOwned(t, func() string { return spike134RunGo(t, fixed.Source) })
+			fixedJS := runOwned(t, func() string { return spike134RunJS(t, fixed.Source) })
+			if legacyGo != fixedGo || legacyJS != fixedJS || legacyGo != legacyJS {
+				t.Fatalf("behaviour changed:\ngo legacy %q\ngo fixed  %q\njs legacy %q\njs fixed  %q\n%s", legacyGo, fixedGo, legacyJS, fixedJS, fixed.Source)
+			}
+			if c.want != "" && legacyGo != c.want {
+				t.Fatalf("legacy output %q, want %q", legacyGo, c.want)
+			}
+		})
+	}
+}
+
 func diagnosticKey(r *Result) string {
 	keys := []string{}
 	for _, d := range r.Diagnostics {
@@ -104,18 +301,23 @@ func diagnosticKey(r *Result) string {
 	return strings.Join(keys, "\n")
 }
 
+// fixRun is one program executed original against fixed. kind is "wrapped"
+// (the fixed source runs under the owned rule) or "partly" (the fixed source
+// still has reported forks, so both run under legacy rules).
 type fixRun struct {
-	file              string
+	file, kind        string
 	legacyGo, fixedGo string
 	legacyJS, fixedJS string
 }
 
-// TestSpike134FixPreservesBehaviourOnTheInventory is the M1 proof. For each
-// refused source: the fix either wraps every refused fork, after which the
-// owned rule admits it with exactly the legacy diagnostics, or it reports
-// the forks it leaves; and every wrapped program that checks and has a main
-// prints the same output and exits the same way on both targets as the
-// legacy program.
+// TestSpike134FixPreservesBehaviourOnTheInventory is the migration proof
+// (review 2 M1, review 3 Major 2). For each refused source: the fix either
+// wraps every refused fork, after which the owned rule admits it with
+// exactly the legacy diagnostics, or it reports the forks it leaves. Every
+// fixed program that checks and has a main, fully or partly wrapped, is run
+// original against fixed. Each target is counted on its own: a Go run must
+// emit and build, a JS run must check, emit and run, and a source whose
+// legacy JS check refuses native services is counted apart, never as equal.
 func TestSpike134FixPreservesBehaviourOnTheInventory(t *testing.T) {
 	corpus := os.Getenv("EFFRA_SPIKE134_FIX_CORPUS")
 	if corpus == "" {
@@ -151,45 +353,41 @@ func TestSpike134FixPreservesBehaviourOnTheInventory(t *testing.T) {
 				ownerRefusal = true
 			}
 		}
+		runnable := legacy.Checked && strings.Contains(source, "effect fn main(") && fixed.Wrapped > 0
 		switch {
 		case diagnosticKey(legacyFixed) != diagnosticKey(legacy):
 			counts["bug: the fix changed legacy diagnostics"]++
 			t.Errorf("%s: legacy diagnostics changed:\n%s\n---\n%s", file, diagnosticKey(legacy), diagnosticKey(legacyFixed))
 		case len(fixed.Reports) > 0:
-			if fixed.Wrapped > 0 {
-				counts["manual, partly wrapped"]++
-			} else {
+			if fixed.Wrapped == 0 {
 				counts["manual"]++
+				continue
+			}
+			counts["manual, partly wrapped"]++
+			if runnable {
+				// The fixed source is legal under today's rules only, so both
+				// sides run under them.
+				if run, ok := prepareFixRun(t, counts, file, "partly", source, false, legacy, fixed.Source, false, legacyFixed); ok {
+					runs = append(runs, run)
+				}
 			}
 		case ownerRefusal:
 			counts["bug: unreported refusal"]++
 			t.Errorf("%s: owned rule still refuses the fixed source without a report:\n%s", file, fixed.Source)
 		case diagnosticKey(owned) != diagnosticKey(legacy):
-			// The H reading of handles can differ from today's only where a
-			// handle is used other than as a fiber operation's receiver, which
-			// the fix never wraps; record it rather than fail.
-			counts["wrapped, diagnostics differ"]++
+			counts["bug: wrapped, diagnostics differ"]++
 			t.Errorf("%s: owned diagnostics differ from legacy:\n%s\n---\n%s", file, diagnosticKey(legacy), diagnosticKey(owned))
 		default:
 			counts["wrapped, same diagnostics"]++
-			if legacy.Checked && owned.Checked && strings.Contains(source, "effect fn main(") && fixed.Wrapped > 0 {
-				run := fixRun{file: file}
-				if run.legacyGo, err = emitGoForRun(legacy); err != nil {
-					counts["wrapped, not emitted"]++
-					continue
+			if runnable {
+				if run, ok := prepareFixRun(t, counts, file, "wrapped", source, false, legacy, fixed.Source, true, owned); ok {
+					runs = append(runs, run)
 				}
-				if run.fixedGo, err = emitGoForRun(owned); err != nil {
-					t.Errorf("%s: fixed source does not emit Go but legacy does: %v", file, err)
-					continue
-				}
-				run.legacyJS, _ = emitJSForRun(source, false)
-				run.fixedJS, _ = emitJSForRun(fixed.Source, true)
-				runs = append(runs, run)
 			}
 		}
 	}
 	var mu sync.Mutex
-	same, differ := 0, 0
+	tally := map[string]int{}
 	jobs := make(chan fixRun)
 	var wg sync.WaitGroup
 	for range 8 {
@@ -197,19 +395,39 @@ func TestSpike134FixPreservesBehaviourOnTheInventory(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			for run := range jobs {
-				goLegacy := runGoSource(t, run.legacyGo)
-				goFixed := runGoSource(t, run.fixedGo)
-				jsLegacy, jsFixed := "", ""
-				if run.legacyJS != "" && run.fixedJS != "" {
-					jsLegacy = runJSSource(t, run.legacyJS)
-					jsFixed = runJSSource(t, run.fixedJS)
-				}
+				goLegacy, errLegacy := runGoSource(run.legacyGo)
+				goFixed, errFixed := runGoSource(run.fixedGo)
 				mu.Lock()
-				if goLegacy != goFixed || jsLegacy != jsFixed {
-					differ++
-					t.Errorf("%s: behaviour changed\ngo legacy %q\ngo fixed  %q\njs legacy %q\njs fixed  %q", run.file, goLegacy, goFixed, jsLegacy, jsFixed)
-				} else {
-					same++
+				switch {
+				case errLegacy != nil || errFixed != nil:
+					tally[run.kind+" go: build or run error"]++
+					t.Errorf("%s: go build or run error: legacy %v, fixed %v", run.file, errLegacy, errFixed)
+				case goLegacy != goFixed && ownerTreeNormalized(goLegacy) == ownerTreeNormalized(goFixed):
+					// The one documented difference (review 3, f2): only the
+					// owner tree that Runtime.inspect reports differs.
+					tally[run.kind+" go: same except the documented owner tree"]++
+				case goLegacy != goFixed:
+					tally[run.kind+" go: differ"]++
+					t.Errorf("%s: go behaviour changed\nlegacy %q\nfixed  %q", run.file, goLegacy, goFixed)
+				default:
+					tally[run.kind+" go: same"]++
+				}
+				mu.Unlock()
+				if run.legacyJS == "" {
+					continue
+				}
+				jsLegacy, errLegacy := runJSSource(t, run.legacyJS)
+				jsFixed, errFixed := runJSSource(t, run.fixedJS)
+				mu.Lock()
+				switch {
+				case errLegacy != nil || errFixed != nil:
+					tally[run.kind+" js: run error"]++
+					t.Errorf("%s: js run error: legacy %v, fixed %v", run.file, errLegacy, errFixed)
+				case jsLegacy != jsFixed:
+					tally[run.kind+" js: differ"]++
+					t.Errorf("%s: js behaviour changed\nlegacy %q\nfixed  %q", run.file, jsLegacy, jsFixed)
+				default:
+					tally[run.kind+" js: same"]++
 				}
 				mu.Unlock()
 			}
@@ -220,23 +438,100 @@ func TestSpike134FixPreservesBehaviourOnTheInventory(t *testing.T) {
 	}
 	close(jobs)
 	wg.Wait()
+	logCounts(t, "sources", counts)
+	logCounts(t, "reported fork", reasons)
+	logCounts(t, "runs", tally)
+	t.Logf("corpus %d sources; %d programs run original against fixed", len(files), len(runs))
+}
+
+var (
+	inspectChildren    = regexp.MustCompile(`"children":\d+`)
+	inspectChildStates = regexp.MustCompile(`"childStates":\[[^\]]*\]`)
+)
+
+// ownerTreeNormalized erases the owner-tree fields of Runtime.inspect output
+// (the child count and child states), the one observation the fix does not
+// preserve. Resources, acquisitions and everything else stay compared.
+func ownerTreeNormalized(output string) string {
+	output = inspectChildren.ReplaceAllString(output, `"children":_`)
+	return inspectChildStates.ReplaceAllString(output, `"childStates":_`)
+}
+
+func logCounts(t *testing.T, label string, counts map[string]int) {
 	keys := []string{}
 	for k := range counts {
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
 	for _, k := range keys {
-		t.Logf("sources %-40s %d", k, counts[k])
+		t.Logf("%s: %s: %d", label, k, counts[k])
 	}
-	keys = keys[:0]
-	for k := range reasons {
-		keys = append(keys, k)
+}
+
+// prepareFixRun emits both sides of one run. A Go emission failure on either
+// side is an error. On JS, a legacy source refused only for native services
+// (EF110) is counted apart and runs on Go alone; any other JS check or
+// emission failure is an error.
+func prepareFixRun(t *testing.T, counts map[string]int, file, kind, legacySource string, legacyOwned bool, legacy *Result, fixedSource string, fixedOwned bool, fixed *Result) (fixRun, bool) {
+	t.Helper()
+	run := fixRun{file: file, kind: kind}
+	var err error
+	if run.legacyGo, err = emitGoForRun(legacy); err != nil {
+		// Not a runnable program (for example a main that still uses
+		// services). The fix must refuse emission the same way.
+		fixedDir, fixedErr := emitGoForRun(fixed)
+		if fixedErr == nil {
+			os.RemoveAll(fixedDir)
+		}
+		if fixedErr == nil || fixedErr.Error() != err.Error() {
+			counts[kind+": emission differs"]++
+			t.Errorf("%s: legacy Go emission failed (%v) but fixed gave %v", file, err, fixedErr)
+			return run, false
+		}
+		counts[kind+": not runnable (legacy and fixed refuse Go emission alike)"]++
+		return run, false
 	}
-	sort.Strings(keys)
-	for _, k := range keys {
-		t.Logf("reported fork: %s: %d", k, reasons[k])
+	if run.fixedGo, err = emitGoForRun(fixed); err != nil {
+		os.RemoveAll(run.legacyGo)
+		counts[kind+": fixed does not emit Go"]++
+		t.Errorf("%s: fixed Go emission failed: %v", file, err)
+		return run, false
 	}
-	t.Logf("corpus %d sources; ran %d wrapped programs on both targets: %d same, %d differ", len(files), len(runs), same, differ)
+	legacyJS := compileModeFor(legacySource, legacyOwned, "js")
+	if !legacyJS.Checked {
+		native := len(legacyJS.Diagnostics) > 0
+		for _, d := range legacyJS.Diagnostics {
+			if d.Code != "EF110" {
+				native = false
+			}
+		}
+		if native {
+			counts[kind+": go only (native services refused on JS, EF110)"]++
+			return run, true
+		}
+		counts[kind+": legacy JS check failed"]++
+		t.Errorf("%s: legacy JS check failed: %+v", file, legacyJS.Diagnostics)
+		return run, true
+	}
+	fixedJS := compileModeFor(fixedSource, fixedOwned, "js")
+	if !fixedJS.Checked {
+		counts[kind+": fixed JS check failed"]++
+		t.Errorf("%s: fixed JS check failed: %+v", file, fixedJS.Diagnostics)
+		return run, true
+	}
+	if run.legacyJS, _, err = legacyJS.Emit(true); err != nil {
+		counts[kind+": legacy JS emission failed"]++
+		t.Errorf("%s: legacy JS emission failed: %v", file, err)
+		run.legacyJS = ""
+		return run, true
+	}
+	if run.fixedJS, _, err = fixedJS.Emit(true); err != nil {
+		counts[kind+": fixed JS emission failed"]++
+		t.Errorf("%s: fixed JS emission failed: %v", file, err)
+		run.legacyJS = ""
+		return run, true
+	}
+	return run, true
 }
 
 func emitGoForRun(r *Result) (string, error) {
@@ -249,61 +544,50 @@ func emitGoForRun(r *Result) (string, error) {
 		return "", err
 	}
 	if err := application.WriteRuntime(dir); err != nil {
+		os.RemoveAll(dir)
 		return "", err
 	}
 	for name, content := range map[string]string{"go.mod": "module effra.generated\n\ngo 1.27\n", "main.go": generated} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0600); err != nil {
+			os.RemoveAll(dir)
 			return "", err
 		}
 	}
 	return dir, nil
 }
 
-func emitJSForRun(source string, owned bool) (string, error) {
-	previous, had := os.LookupEnv("EFFRA_SPIKE134_OWNED")
-	if owned {
-		os.Setenv("EFFRA_SPIKE134_OWNED", "all")
-	} else {
-		os.Unsetenv("EFFRA_SPIKE134_OWNED")
-	}
-	r := CompileFor(source, "js")
-	if had {
-		os.Setenv("EFFRA_SPIKE134_OWNED", previous)
-	} else {
-		os.Unsetenv("EFFRA_SPIKE134_OWNED")
-	}
-	if !r.Checked {
-		return "", fmt.Errorf("js check failed")
-	}
-	entry, _, err := r.Emit(true)
-	return entry, err
-}
-
 // runGoSource builds and runs the module in dir and returns its output and
-// exit status; the directory is removed afterwards.
-func runGoSource(t *testing.T, dir string) string {
+// exit status; the directory is removed afterwards. A build failure or a
+// run that hits the deadline is an error, never an output to compare.
+func runGoSource(dir string) (string, error) {
 	defer os.RemoveAll(dir)
 	binary := filepath.Join(dir, "native")
 	if output, err := runGoCommand(dir, "build", "-o", binary, "."); err != nil {
-		return "build failed: " + string(output)
+		return "", fmt.Errorf("build failed: %v\n%s", err, output)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	output, err := exec.CommandContext(ctx, binary).CombinedOutput()
-	return fmt.Sprintf("%s|exit=%v", output, exitStatus(err))
+	if ctx.Err() != nil {
+		return "", fmt.Errorf("run hit the deadline: %v", ctx.Err())
+	}
+	return fmt.Sprintf("%s|exit=%v", output, exitStatus(err)), nil
 }
 
-func runJSSource(t *testing.T, entry string) string {
+func runJSSource(t *testing.T, entry string) (string, error) {
 	dir := writeJSModule(t, map[string]string{"entry.mjs": entry})
 	node, err := exec.LookPath("node")
 	if err != nil {
-		return "no node"
+		return "", errors.New("node is required")
 	}
 	main, _ := filepath.Abs(filepath.Join(dir, "entry.mjs"))
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	output, err := exec.CommandContext(ctx, node, "--preserve-symlinks", "--preserve-symlinks-main", main).CombinedOutput()
-	return fmt.Sprintf("%s|exit=%v", output, exitStatus(err))
+	if ctx.Err() != nil {
+		return "", fmt.Errorf("run hit the deadline: %v", ctx.Err())
+	}
+	return fmt.Sprintf("%s|exit=%v", output, exitStatus(err)), nil
 }
 
 func exitStatus(err error) string {

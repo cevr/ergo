@@ -118,10 +118,13 @@ effect fn program() -> void raises { Bad } uses { Clock, Console } {
 effect fn program() -> void uses { Console } { run Console.log("x") }`, "EF107", "Bad")
 }
 
-// K5 identity, with its side condition (review 2, M2): `race { fork w  fork
-// never() }` behaves as `run w` when w's result holds no owned value. An arm
-// whose result is owned is refused statically (EF123), so the stronger law
-// never has to hold for it.
+// K5 identity, with its side conditions (review 2, M2; review 3, Minor 1):
+// `race { fork w  fork never() }` behaves as `run w` in value and failure
+// when w's result holds no owned value; its rows are w's rows united with
+// never's. Every blocking primitive today charges a row (hang() uses Clock),
+// so no empty-row never exists and the probe asserts the union: the race
+// needs Clock where `run w` needs nothing. An arm whose result is owned is
+// refused statically (EF123).
 func TestSpike134LawK5Identity(t *testing.T) {
 	lines := lawRun(t, `
 effect fn plainSuccess() -> string { run fast("w") }
@@ -141,6 +144,13 @@ effect fn program() -> void raises { Bad } uses { Clock, Console } {
 effect fn program() -> void uses { Console } { run Console.log("x") }`, "EF107", "Bad")
 	lawRefused(t, `effect fn raceFailure() -> string uses { Clock } { race { fork bad() fork hang() } }
 effect fn program() -> void uses { Console } { run Console.log("x") }`, "EF107", "Bad")
+	// The requirement rows are a union: never's Clock joins w's empty row.
+	lawAdmitted(t, `effect fn plainSuccess() -> string { run fast("w") }
+effect fn program() -> void uses { Console } { run Console.log("x") }`)
+	if d := spike134Diagnostics(lawPrelude + `effect fn raceSuccess() -> string { race { fork fast("w") fork hang() } }
+effect fn program() -> void uses { Console } { run Console.log("x") }`); !spike134Has(d, "EF108", "Clock") {
+		t.Fatalf("the race's rows must include never's Clock: %+v", d)
+	}
 	// Side condition: an owned result cannot leave the arm.
 	lawRefused(t, `effect fn openNever() -> File raises { IoError } uses { Files, Clock } {
     run Clock.sleep(600s)
@@ -252,16 +262,42 @@ effect fn program() -> void raises { Bad } uses { Clock, Console } {
 
 // K9 provide/catch commute, positive case: with a plan whose build, release
 // and cleanup raise nothing, moving the catch across the provision boundary
-// keeps the result. The counterexample (a failing release, or a finalizer
-// that observes the body's exit) has no surface spelling in the prototype,
-// because Effra has no user finalizers; it is the condition of the law.
+// keeps the result. Review 3, Minor 6: the probe covers both header shapes,
+// and the layer header goes through the provision owner (a merged layer
+// whose node depends on another node, built and released by the plan).
+// Construction and release are not observable here: static layers select
+// only pure implementation constructors (EF135 refuses effect factories), so
+// no build step or release can log, and that part of the law is
+// source-argued from the lowering (provision owner, LIFO release). The
+// counterexample (a failing release, or a finalizer that observes the body's
+// exit) has no surface spelling in the prototype, because Effra has no user
+// finalizers; it is the condition of the law.
 func TestSpike134LawK9ProvideCatch(t *testing.T) {
 	lines := lawRun(t, `
+service Store {
+    effect fn label() -> string
+}
 service Name {
     effect fn get() -> string raises { Bad }
 }
+impl Memory for Store {
+    effect fn label() -> string { "store" }
+}
 impl Failing for Name {
     effect fn get() -> string raises { Bad } { fail Bad }
+}
+impl FailingOverStore for Name uses { Store } {
+    effect fn get() -> string raises { Bad } {
+        let label = run Store.label()
+        fail Bad
+    }
+}
+layer Shared {
+    Store = Memory
+}
+layer Plan provides { Name } {
+    merge Shared;
+    Name = FailingOverStore
 }
 effect fn catchInside() -> string {
     provide Name = Failing {
@@ -273,12 +309,24 @@ effect fn provideOnly() -> string raises { Bad } {
         run Name.get()
     }
 }
+effect fn layerCatchInside() -> string {
+    provide Plan {
+        run Name.get().catch<Bad>("caught by layer")
+    }
+}
+effect fn layerProvideOnly() -> string raises { Bad } {
+    provide Plan {
+        run Name.get()
+    }
+}
 effect fn program() -> void raises { Bad } uses { Clock, Console } {
     run Console.log(run catchInside())
     run Console.log(run provideOnly().catch<Bad>("caught"))
+    run Console.log(run layerCatchInside())
+    run Console.log(run layerProvideOnly().catch<Bad>("caught by layer"))
 }
 `)
-	lawPairs(t, lines, "caught")
+	lawPairs(t, lines, "caught", "caught by layer")
 }
 
 // K10 shadowing: the inner provider wins.
@@ -433,10 +481,53 @@ effect fn main() -> void raises { IoError } {
 	}
 }
 
-// K18 provision-lifetime worker (review 2, M4): a layer `fork w(args)` entry
-// starts after the build publishes, lives while the provided body runs, is
-// interrupted when the body ends and before any node is released, and its
-// failure surfaces at the provide edge on a normal close.
+// Review 3, Minor 2: a provide block owns its body, so a fork directly in it
+// is legal (probe p1). The service-entry block lowers by K17, so any body is
+// admitted; the child's provision reaches it through the block.
+func TestSpike134ProvideBodyOwnsAFork(t *testing.T) {
+	lines := lawRun(t, `
+effect fn tick() -> string uses { Console } {
+    run Console.log("tick")
+    "ticked"
+}
+effect fn loose() -> string uses { Clock, Console } {
+    run Clock.sleep(600s)
+    run Console.log("child outlived its provide block")
+    "late"
+}
+effect fn owner() -> string uses { Clock } {
+    provide Console = Stdout {
+        let h = fork tick()
+        let unjoined = fork loose()
+        let v = run h
+        run Console.log("joined " + v)
+        v
+    }
+}
+effect fn program() -> void raises { Bad } uses { Clock, Console } {
+    run Console.log(run owner())
+    run Console.log("after")
+}
+`)
+	if strings.Join(lines, ",") != "tick,joined ticked,ticked,after" {
+		t.Fatalf("fork in a provide body: %q", lines)
+	}
+}
+
+// Provision-lifetime workers are not part of option H (re-plan decision 1):
+// review 3 found the round-3 layer `fork w(args)` entry unsound. Its code is
+// kept behind EFFRA_SPIKE134_WORKERS=1 so the follow-up unit (U-workers)
+// starts from reproducible failures. Without the flag the entry is refused.
+func TestSpike134WorkerEntryIsNotPartOfOptionH(t *testing.T) {
+	if d := spike134Diagnostics(workerProgram); !spike134Has(d, "EF002", "U-workers") {
+		t.Fatalf("a layer worker entry must be refused without the flag: %+v", d)
+	}
+}
+
+// workerProgram is the round-3 K18 program (review 2, M4): a layer `fork
+// w(args)` entry starts after the build publishes, lives while the provided
+// body runs, is interrupted when the body ends, and its failure surfaces at
+// the provide edge on a normal close. Recorded for U-workers.
 const workerProgram = `error Bad
 service Log {
     effect fn note() -> string
@@ -491,7 +582,11 @@ effect fn main() -> void raises { Bad } {
 }
 `
 
-func TestSpike134LawK18ProvisionWorker(t *testing.T) {
+// TestSpike134RecordedWorkerPrototype keeps the round-3 behaviour visible
+// for U-workers. It is not evidence that workers are sound: see the
+// known-failing probes below.
+func TestSpike134RecordedWorkerPrototype(t *testing.T) {
+	t.Setenv("EFFRA_SPIKE134_WORKERS", "1")
 	want := "worker started\nprogram log\nafter provision\nworker failed\n"
 	if got := spike134RunGo(t, workerProgram); got != want {
 		t.Fatalf("go worker output %q, want %q", got, want)
@@ -515,6 +610,139 @@ func TestSpike134LawK18ProvisionWorker(t *testing.T) {
 	missing := strings.Replace(workerProgram, "effect fn useApp() -> void uses { Clock, Console } {", "effect fn useApp() -> void uses { Console } {", 1)
 	if d := spike134Diagnostics(missing); len(d) == 0 {
 		t.Fatal("worker requirement not charged to the provide site")
+	}
+}
+
+// spike134RunBoth runs source on both targets and returns each output with
+// its exit status, without failing on a non-zero exit.
+func spike134RunBoth(t *testing.T, source string) (string, string) {
+	t.Helper()
+	goResult := CompileFor(source, "go")
+	if !goResult.Checked {
+		t.Fatalf("go check: %+v", goResult.Diagnostics)
+	}
+	dir, err := emitGoForRun(goResult)
+	if err != nil {
+		t.Fatal(err)
+	}
+	goOut, err := runGoSource(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	jsResult := CompileFor(source, "js")
+	if !jsResult.Checked {
+		t.Fatalf("js check: %+v", jsResult.Diagnostics)
+	}
+	entry, _, err := jsResult.Emit(true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	jsOut, err := runJSSource(t, entry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return goOut, jsOut
+}
+
+// Known-failing probe w1 (review 3, B1), recorded for U-workers. The checker
+// admits a program whose layer worker fails while the provided body fails:
+// the provision owner joins both causes, which no row declares, and the
+// program dies with an uncaught composite cause on both targets although
+// every label is caught. The same shape with a scope child is EF107. This
+// test asserts the defect, so it fails once U-workers repairs it (a refusal
+// or a declared failure policy); U-workers then inverts it.
+func TestSpike134KnownFailingW1WorkerCompositeIsUncaught(t *testing.T) {
+	t.Setenv("EFFRA_SPIKE134_WORKERS", "1")
+	const crash = `error Bad
+error Other
+service Log { effect fn note() -> string }
+impl LogLive for Log { effect fn note() -> string { "log" } }
+effect fn crash() -> void raises { Bad } uses { Clock } {
+    run Clock.sleep(1ms)
+    fail Bad
+}
+effect fn failingBody() -> string raises { Other } uses { Clock, Log } {
+    run Clock.sleep(20ms)
+    fail Other
+}
+effect fn program() -> void uses { Clock, Console } {
+    let v = run useIt().catch<Bad>("caught bad").catch<Other>("caught other")
+    run Console.log(v)
+}
+effect fn main() -> void {
+    provide Clock = LiveClock, Console = Stdout { run program() }
+}
+`
+	w1 := crash + `layer Crashing provides { Log } raises { Bad } {
+    Log = LogLive;
+    fork crash()
+}
+effect fn useIt() -> string raises { Bad, Other } uses { Clock } {
+    provide Crashing { run failingBody() }
+}
+`
+	if d := spike134Diagnostics(w1); len(d) != 0 {
+		t.Fatalf("w1 is no longer admitted (U-workers repaired B1?): %+v", d)
+	}
+	goOut, jsOut := spike134RunBoth(t, w1)
+	for target, out := range map[string]string{"go": goOut, "js": jsOut} {
+		if !strings.HasSuffix(out, "|exit=1") || !strings.Contains(out, "Bad") || !strings.Contains(out, "Other") {
+			t.Fatalf("%s: want the uncaught Bad + Other composite, got %q", target, out)
+		}
+	}
+	// Control w2: the same failures with an ordinary scope child are refused.
+	w2 := crash + `effect fn useIt() -> string raises { Bad, Other } uses { Clock } {
+    scope {
+        let w = fork crash()
+        run failingBody().provide<Log>(LogLive)
+    }
+}
+`
+	if d := spike134Diagnostics(w2); !spike134Has(d, "EF107", "composite") {
+		t.Fatalf("control w2 must be refused with EF107 composite: %+v", d)
+	}
+}
+
+// Known-failing probe w5 (review 3, Major 3), recorded for U-workers. A
+// worker entry reached through a diamond of merges starts once per path:
+// "base worker started" prints twice on both targets, while the shared node
+// is built once by declaration identity. Providing Base directly (w6) starts
+// it once. This test asserts the defect; U-workers inverts it.
+func TestSpike134KnownFailingW5WorkerDiamondStartsTwice(t *testing.T) {
+	t.Setenv("EFFRA_SPIKE134_WORKERS", "1")
+	const common = `service Log { effect fn note() -> string }
+service Other { effect fn note() -> string }
+impl LogLive for Log { effect fn note() -> string { "log" } }
+impl OtherLive for Other { effect fn note() -> string { "other" } }
+effect fn heartbeat(label: string) -> void uses { Console } { run Console.log(label) }
+layer Base provides { Log } { Log = LogLive; fork heartbeat("base worker started") }
+layer Left provides { Log } { merge Base }
+layer Right provides { Log, Other } { merge Base; Other = OtherLive }
+layer Top provides { Log, Other } { merge Left; merge Right }
+effect fn body() -> string uses { Clock, Log } {
+    run Clock.sleep(30ms)
+    run Log.note()
+}
+effect fn main() -> void {
+    provide Clock = LiveClock, Console = Stdout { run program() }
+}
+`
+	w5 := common + `effect fn useIt() -> string uses { Clock, Console } { provide Top { run body() } }
+effect fn program() -> void uses { Clock, Console } { run Console.log(run useIt()) }
+`
+	w6 := common + `effect fn useIt() -> string uses { Clock, Console } { provide Base { run body() } }
+effect fn program() -> void uses { Clock, Console } { run Console.log(run useIt()) }
+`
+	for name, c := range map[string]struct {
+		source string
+		starts int
+	}{"w5 diamond": {w5, 2}, "w6 direct": {w6, 1}} {
+		goOut, jsOut := spike134RunBoth(t, c.source)
+		for target, out := range map[string]string{"go": goOut, "js": jsOut} {
+			if got := strings.Count(out, "base worker started"); got != c.starts {
+				t.Fatalf("%s on %s: the worker started %d times, recorded %d: %q", name, target, got, c.starts, out)
+			}
+		}
 	}
 }
 
