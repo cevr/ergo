@@ -93,6 +93,9 @@ type LawInstance struct {
 	// "refuted" in its receipt.
 	Status    string
 	Justifier string
+	// entries is the law body's enclosing entry scope: each contract entry
+	// and the declaration this satisfaction binds to it.
+	entries map[string]lawEntryBinding
 }
 
 // ID is the law instance identity used in receipts: the logical law and
@@ -368,11 +371,54 @@ func lawIdent(text string) string {
 	return out.String()
 }
 
-// elaborateLaws reparses each contract law once per satisfaction, with the
-// contract's type parameters and entries substituted by the satisfaction's
-// arguments and bindings, into an ordinary function. The prototype checks a
-// law per satisfaction (user generic functions are refused on main, EF127);
-// production checks the law once against the contract's entry signatures.
+// typeArgument is a contract type parameter read in a type position of a law
+// body: the satisfaction's type argument, parsed as written at the
+// satisfaction. The argument's tokens come from the satisfaction site, where
+// the contract's parameters are not in scope, so it is parsed without them.
+func (p *parser) typeArgument(param token, argument []token, start Span) (string, Span) {
+	if next := p.peek().text; next == "." || next == "<" {
+		p.fail(p.peek(), "contract type parameter "+param.text+" names a whole type; it takes no member or type arguments")
+	}
+	tokens := make([]token, 0, len(argument)+1)
+	for _, t := range argument {
+		t.span = param.span
+		tokens = append(tokens, t)
+	}
+	tokens = append(tokens, token{kind: "eof", span: param.span})
+	sub := &parser{tokens: tokens, types: p.types, absent: &absentScan{}, genericAngles: map[int]bool{}, multiplications: map[int]bool{}, evidence: p.evidence, mints: p.mints}
+	text, _ := sub.typeAnnotation()
+	occurrence := sub.lastType
+	if occurrence == nil {
+		occurrence = &typeSyntax{}
+	}
+	occurrence.Extent = p.extent(start)
+	p.lastType = occurrence
+	return text, occurrence.Extent
+}
+
+// lawEntryBinding is the declaration a satisfaction binds to one contract
+// entry. A law body refers to the entry by the entry's name, and name
+// resolution (resolveBindings) resolves that reference through the law's
+// enclosing entry scope to this declaration, by binding, never by spelling.
+type lawEntryBinding struct {
+	Entry       string // Contract.entry
+	Declaration string
+}
+
+// elaborateLaws parses each contract law once per satisfaction into an
+// ordinary function. Nothing in the law body is rewritten:
+//   - the contract's type parameters are bound in type positions only
+//     (parser.typeParams), so a value, label or field spelled like one is
+//     untouched;
+//   - the contract's entries are binders of the law's enclosing scope
+//     (LawInstance.entries), which resolveBindings resolves to the bound
+//     declarations. A law parameter, local, pattern binder, label or named
+//     argument spelled like a bound declaration cannot capture the entry, and
+//     one spelled like an entry follows ordinary lexical scope.
+//
+// The prototype checks a law per satisfaction (user generic functions are
+// refused on main, EF127); production checks the law once against the
+// contract's entry signatures.
 func (p *parser) elaborateLaws(program *Program) {
 	contracts := map[string]*Contract{}
 	for _, c := range program.Contracts {
@@ -395,17 +441,19 @@ func (p *parser) elaborateLaws(program *Program) {
 		if len(s.args) != len(c.Params) {
 			p.failSpan(s.ContractSpan, fmt.Sprintf("%s takes %d type arguments, got %d", c.Name, len(c.Params), len(s.args)))
 		}
-		subst := map[string][]token{}
+		typeParams := map[string][]token{}
 		for i, param := range c.Params {
-			subst[param] = s.args[i]
+			typeParams[param] = s.args[i]
 		}
+		// An entry's type range was read by skipType, the type grammar, so
+		// every name in it is in a type position.
 		s.entryTypes = map[string]string{}
 		for _, entry := range c.Entries {
 			text := ""
 			for i := entry.typeStart; i < entry.typeEnd; i++ {
 				t := p.tokens[i]
-				if replacement, ok := subst[t.text]; ok && t.kind == "name" {
-					for _, r := range replacement {
+				if argument, ok := typeParams[t.text]; ok && t.kind == "name" {
+					for _, r := range argument {
 						text += r.text
 					}
 				} else {
@@ -414,12 +462,16 @@ func (p *parser) elaborateLaws(program *Program) {
 			}
 			s.entryTypes[entry.Name] = text
 		}
+		entries := map[string]lawEntryBinding{}
 		for _, entry := range c.Entries {
 			value, ok := s.bindings[entry.Name]
 			if !ok {
 				p.failSpan(s.SubjectSpan, s.Subject+" satisfies "+c.Name+" without binding entry "+entry.Name)
 			}
-			subst[entry.Name] = value
+			if len(value) != 1 || value[0].kind != "name" {
+				p.failSpan(s.bindingSpans[entry.Name], s.Subject+" satisfies "+c.Name+": entry "+entry.Name+" binds a declaration, named on its own; a law resolves the entry to that declaration's identity")
+			}
+			entries[entry.Name] = lawEntryBinding{Entry: c.Name + "." + entry.Name, Declaration: value[0].text}
 		}
 		for _, name := range s.order {
 			found := false
@@ -445,30 +497,25 @@ func (p *parser) elaborateLaws(program *Program) {
 			}
 		}
 		for _, law := range c.Laws {
-			instance := &LawInstance{Contract: c, Satisfaction: s, Law: law, Status: "run"}
+			instance := &LawInstance{Contract: c, Satisfaction: s, Law: law, Status: "run", entries: entries}
 			if reason, ok := s.Trusted[law.Name]; ok {
 				instance.Status, instance.Justifier = "trusted", reason
 			} else if reason, ok := s.Unresolved[law.Name]; ok {
 				instance.Status, instance.Justifier = "unresolved", reason
 			}
 			name := "law__" + lawIdent(c.Name) + "__" + lawIdent(s.Subject) + "__" + law.Name
+			// The law's own tokens, with only its header made a function
+			// header: `law` becomes `fn`, the law name the elaborated name,
+			// and the result `-> bool` follows the parameters.
 			var toks []token
 			for i := law.start; i < law.end; i++ {
 				t := p.tokens[i]
 				switch {
 				case t.text == "law" && i < law.header:
 					toks = append(toks, token{kind: "name", text: "fn", span: t.span})
-					continue
 				case i == law.header:
 					toks = append(toks, token{kind: "name", text: name, span: t.span})
-					continue
-				}
-				if replacement, ok := subst[t.text]; ok && t.kind == "name" && (i == 0 || p.tokens[i-1].text != ".") {
-					for _, r := range replacement {
-						r.span = t.span
-						toks = append(toks, r)
-					}
-				} else {
+				default:
 					toks = append(toks, t)
 				}
 				if i == law.close {
@@ -476,7 +523,7 @@ func (p *parser) elaborateLaws(program *Program) {
 				}
 			}
 			toks = append(toks, token{kind: "eof", span: p.tokens[law.end-1].span})
-			sub := &parser{tokens: toks, types: p.types, absent: &absentScan{}, genericAngles: map[int]bool{}, multiplications: map[int]bool{}, evidence: p.evidence, mints: p.mints}
+			sub := &parser{tokens: toks, types: p.types, absent: &absentScan{}, genericAngles: map[int]bool{}, multiplications: map[int]bool{}, evidence: p.evidence, mints: p.mints, typeParams: typeParams}
 			f := sub.function(true)
 			f.Law = instance
 			instance.Function = f
@@ -578,10 +625,12 @@ func (c *checker) mintAuthority(decl *EvidenceDecl, ref *EvidenceRef) string {
 		return ref.Index + " is not a function declaration; only a declaration bound through a satisfied contract mints evidence"
 	}
 	target := c.result.Target
-	if s := c.satisfactionFor(decl, ref, target); s != nil {
-		for _, instance := range s.Instances {
-			if instance.Status == "unresolved" {
-				return s.Subject + " satisfies " + s.Contract + " with law " + instance.Law.Name + " unresolved (" + instance.Justifier + "); evidence cannot rest on an unresolved law"
+	if found := c.satisfactionsFor(decl, ref, target); len(found) > 0 {
+		for _, s := range found {
+			for _, instance := range s.Instances {
+				if instance.Status == "unresolved" {
+					return s.Subject + " satisfies " + s.Contract + " with law " + instance.Law.Name + " unresolved (" + instance.Justifier + "); evidence cannot rest on an unresolved law, and it rests on every satisfaction that binds " + ref.Index + " to " + decl.Contract + "." + decl.Entry
+				}
 			}
 		}
 		return ""
@@ -594,17 +643,20 @@ func (c *checker) mintAuthority(decl *EvidenceDecl, ref *EvidenceRef) string {
 	return ref.Index + " is not bound to " + decl.Contract + "." + decl.Entry + " by any satisfaction; a bare function, a …By closure and a callable parameter mint nothing"
 }
 
-// satisfactionFor is the satisfaction that binds ref's index to decl's entry
-// on target. A satisfaction bound to another target (`target go` on a js
-// build) authorizes nothing here: its laws never run on this target, so no
-// evidence can rest on them.
-func (c *checker) satisfactionFor(decl *EvidenceDecl, ref *EvidenceRef, target string) *Satisfaction {
+// satisfactionsFor lists every satisfaction that binds ref's index to decl's
+// entry on target, in declaration order. Evidence rests on all of them: a
+// declaration is lawful for the entry only when every claim about it is, so
+// declaration order never decides authority (review 3, q1). A satisfaction
+// bound to another target (`target go` on a js build) authorizes nothing
+// here: its laws never run on this target, so no evidence can rest on them.
+func (c *checker) satisfactionsFor(decl *EvidenceDecl, ref *EvidenceRef, target string) []*Satisfaction {
+	var out []*Satisfaction
 	for _, s := range c.program.Satisfactions {
 		if s.Contract == decl.Contract && s.Bindings[decl.Entry] == ref.Index && (s.Target == "" || s.Target == target) {
-			return s
+			out = append(out, s)
 		}
 	}
-	return nil
+	return out
 }
 
 func lastValue(b *Block) *Expr {
@@ -687,8 +739,8 @@ func (w *evidenceWalker) functionValue(e *Expr) {
 	if f == nil {
 		return
 	}
-	if f.Law != nil && w.f.Law == nil {
-		w.c.diagnostic("EF178", e.Name+" is the law "+f.Law.ID()+", and a law is not a value: it cannot be called, passed or stored", e.Span)
+	if f.Law != nil {
+		w.c.diagnostic("EF178", e.Name+" is the law "+f.Law.ID()+", and a law is not a value: it cannot be called, passed or stored, a law body included", e.Span)
 		return
 	}
 	for _, param := range f.Params {
@@ -776,8 +828,8 @@ func (w *evidenceWalker) call(e *Expr) *EvidenceRef {
 	if e.Left != nil && !(e.Left.Kind == "name" && e.Left.binding == nil && callee != nil && callee.Name == e.Left.Name) {
 		w.expr(e.Left)
 	}
-	if callee != nil && callee.Law != nil && w.f.Law == nil {
-		w.c.diagnostic("EF178", callee.Name+" is the law "+callee.Law.ID()+", and a law is not a value: it cannot be called, passed or stored", e.Span)
+	if callee != nil && callee.Law != nil {
+		w.c.diagnostic("EF178", callee.Name+" is the law "+callee.Law.ID()+", and a law is not a value: it cannot be called, passed or stored, a law body included", e.Span)
 	}
 	// The bound vector is in evaluation order: authored arguments in source
 	// order with omitted defaults in their slots. Its parameter mapping is
@@ -828,7 +880,7 @@ func (c *checker) checkSatisfactions() {
 		for _, instance := range s.Instances {
 			runs = runs || instance.Status == "run"
 		}
-		if s.Target != "" && c.typeKnown(s.Subject) {
+		if s.Target != "" && c.declaresType(s.Subject) {
 			// A type has one representation on both targets, so its laws are
 			// the same obligation on both: binding them to one target would let
 			// evidence rest on laws the other target never runs. `target` is
@@ -862,6 +914,14 @@ func (c *checker) checkSatisfactions() {
 			}
 		}
 	}
+}
+
+// declaresType reports whether a satisfaction's subject names a type, by the
+// kind of its declaration: a builtin or declared type, or a generic record or
+// enum, whose bare name is no valid annotation (typeKnown is false for it)
+// but is still a type with one representation on both targets.
+func (c *checker) declaresType(name string) bool {
+	return c.typeKnown(name) || c.templateByName(name) != nil
 }
 
 // skipType consumes a contract entry type without registering it: entry

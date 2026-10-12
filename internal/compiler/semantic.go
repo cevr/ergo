@@ -4442,7 +4442,9 @@ func (c *checker) blockValue(b *Block, env localEnv, effect bool, result blockRe
 		killed = unionStrings(killed, t.kills)
 		out.evaluation = c.unionEvaluationFacts(current, t.executed)
 		if s.Kind == "let" {
-			if s.binding.rebinds != nil {
+			if entry := s.binding.rebinds; entry != nil && entry.entry != nil {
+				c.diagnostic("EF101", "duplicate local "+s.Name+": "+s.Name+" is the contract entry "+entry.entry.Entry+", which this law's satisfaction binds to "+entry.entry.Declaration+"; a let cannot redeclare a visible binder", s.Span)
+			} else if s.binding.rebinds != nil {
 				c.diagnostic("EF101", "duplicate local "+s.Name, s.Span)
 			}
 			bound := t.clone()

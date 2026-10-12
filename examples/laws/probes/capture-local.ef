@@ -1,7 +1,9 @@
-// Probe m3 (review 2): a law body whose local is spelled like the bound
-// function sameI. Elaboration substitutes tokens, so the entry same
-// becomes sameI and is captured. The prototype refuses this at check
-// (EF103), never miscompiles it; L1's hygienic elaboration must accept it.
+// Probe P1 (review 3; m3 of review 2): a law local spelled like the bound
+// function sameI, holding data. The entry same resolves by binding, so the
+// local cannot capture it: the law runs the declaration sameI, which is not
+// reflexive, and is refuted at a = 0 on both targets. Token substitution
+// (8b02919b) rewrote same to sameI, which then named the local, and the
+// call was refused with EF103.
 contract Eq<T> {
     same: fn(T, T) -> bool
     law reflexive(a: T) {
@@ -11,7 +13,7 @@ contract Eq<T> {
 }
 
 fn sameI(a: i64, b: i64) -> bool {
-    a == b
+    a < b
 }
 
 i64 satisfies Eq<i64> cases 20 {

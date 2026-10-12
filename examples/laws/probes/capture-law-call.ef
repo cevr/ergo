@@ -1,0 +1,25 @@
+// Probe P1 (review 3): a law body that calls another law through its
+// elaborated function. A law is not a value anywhere, a law body included,
+// so the call is refused with EF178. 8b02919b exempted law bodies from
+// EF178 and accepted the call.
+contract Eq<T> {
+    same: fn(T, T) -> bool
+    law reflexive(a: T) {
+        same(a, a)
+    }
+    law again(a: T) {
+        law__Eq__i64__reflexive(a)
+    }
+}
+
+fn sameI(a: i64, b: i64) -> bool {
+    a == b
+}
+
+i64 satisfies Eq<i64> cases 20 {
+    same = sameI
+}
+
+effect fn main() -> bool {
+    true
+}

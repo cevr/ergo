@@ -1,0 +1,27 @@
+// Probe p3 (review 3): `target` binds a provider, never a type, and a
+// generic record is a type. EF190 decides by the subject's declaration kind,
+// so `Box satisfies … target go` is refused on both targets. 8b02919b
+// decided by annotation validity, and the bare name of a generic record is
+// no valid annotation, so this checked. probes.sh derives the generic enum
+// form from this file.
+record Box<T: type> { v: T }
+
+contract Eq<T> {
+    same: fn(T, T) -> bool
+    law reflexive(a: T) {
+        same(a, a)
+    }
+}
+
+fn sameBox(a: Box<i64>, b: Box<i64>) -> bool {
+    a.v == b.v
+}
+
+Box satisfies Eq<Box<i64>> cases 5 target go {
+    same = sameBox
+    trusted reflexive: "a trusted law needs no generator"
+}
+
+effect fn main() -> bool {
+    true
+}

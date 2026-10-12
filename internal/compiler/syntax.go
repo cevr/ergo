@@ -92,6 +92,11 @@ type parser struct {
 	// records the inner expression of each `mint E<C, f>(expr)`.
 	evidence map[string]bool
 	mints    map[*Expr]*EvidenceRef
+	// typeParams binds a contract's type parameters to one satisfaction's
+	// type arguments while a law body is elaborated (laws prototype). It is
+	// consulted only where the grammar reads a type, so a value, label or
+	// field spelled like a type parameter is never touched.
+	typeParams map[string][]token
 }
 type Param struct {
 	// Evidence is the parameter's evidence annotation; Type is its carrier.
@@ -1127,6 +1132,9 @@ func (p *parser) typeAnnotation() (string, Span) {
 		name := form.display()
 		p.types[name] = form
 		return done(name)
+	}
+	if argument, ok := p.typeParams[p.peek().text]; ok && p.peek().kind == "name" {
+		return p.typeArgument(p.take(), argument, start)
 	}
 	name := p.name()
 	if name.text == "Effect" && p.peek().text == "<" {

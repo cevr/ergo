@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# Laws prototype (#125), review-1 probes. Each probe is a program that the
-# round-1 prototype (5f428883) accepted or answered wrongly; each must now be
-# refused, or answer correctly, on Go and on JavaScript. A probe prints PASS
-# or FAIL with the observation. The script exits non-zero if any probe fails,
-# so running it with the round-1 binary records what each fix changed.
+# Laws prototype (#125), review probes (reviews 1 to 3). Each probe is a
+# program that an earlier prototype accepted or answered wrongly, or a
+# control beside one; each must now be refused, or answer correctly, on Go
+# and on JavaScript. A probe prints PASS or FAIL with the observation. The
+# script exits non-zero if any probe fails, so running it with an earlier
+# binary records what each fix changed.
 # Usage: examples/laws/probes.sh <ef-binary> [scratch-dir]
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
@@ -48,6 +49,21 @@ laws() {
 }
 
 status_list() { jq -r '[.laws[] | .status] | join(",")' "dist/${1%.ef}.laws.$2.json" 2>/dev/null; }
+outcome() { jq -r '[.laws[] | .status + (if .counterexample then " at " + .counterexample else "" end)] | join("; ")' "dist/${1%.ef}.laws.$2.json" 2>/dev/null; }
+
+# discharged <probe> <file> <outcome>: ef test --target both gives this
+# outcome (status, and counterexample when refuted) on Go and on JavaScript,
+# and the targets agree.
+discharged() {
+  local o_go o_js
+  laws "$2"
+  o_go=$(outcome "$2" go); o_js=$(outcome "$2" js)
+  if [[ "$o_go" == "$3" && "$o_js" == "$3" && "$(agree "$2")" == true ]]; then
+    pass "$1" "go and js: $3"
+  else
+    fail "$1" "want '$3'; go='${o_go:-none}' js='${o_js:-none}' agree=$(agree "$2"); $(head -c 200 "$2.err")"
+  fi
+}
 agree() { jq -r 'select(.lawComparison) | .lawComparison.agree' "$1.out" 2>/dev/null; }
 
 # M1: Order without totality admits a compare that is not an order.
@@ -223,6 +239,46 @@ elif grep -aq 'EF181' gopartial.js.out && [[ ! -e dist/gopartial.d.mts ]]; then
 else
   fail N2-refuted "js: $(head -c 240 gopartial.js.out)"
 fi
+# p3 (review 3): EF190 decides by the subject's declaration kind, so a
+# declared generic type is a type, whose bare name is no valid annotation.
+cp "$here/probes/target-generic.ef" target-generic.ef
+refused N2-generic-record target-generic.ef EF190 "Box is a type with one representation on both targets"
+sed -e 's/^record Box<T: type> { v: T }/enum Box<T: type> {\n    Empty\n    Full { v: T }\n}/' -e 's/^    a\.v == b\.v$/    true/' "$here/probes/target-generic.ef" > target-generic-enum.ef
+refused N2-generic-enum target-generic-enum.ef EF190 "Box is a type with one representation on both targets"
+
+# q1 (review 3): evidence over compareUsers rests on every satisfaction that
+# binds it to Order.compare, whatever the declaration order; a second one
+# with a law unresolved refuses the mint.
+compose twin-after.ef twin.body
+awk -v body="$here/probes/twin.body" '
+  /^User satisfies Order<User> cases 200 \{/ {
+    while ((getline line < body) > 0) {
+      if (line ~ /^effect fn main/) break
+      print line
+    }
+  }
+  { print }' "$here/sorted.ef" > twin-before.ef
+printf 'effect fn main() -> bool {\n    true\n}\n' >> twin-before.ef
+refused q1-after twin-after.ef EF181 "Twin satisfies Order with law total unresolved"
+refused q1-before twin-before.ef EF181 "Twin satisfies Order with law total unresolved"
+
+# q2 (review 3): a run under ef test --live admits live capabilities, so its
+# receipt is recorded as live and never gates a build; a later ordinary run
+# does.
+compose live.ef empty.body
+printf 'effect fn main() -> bool {\n    true\n}\n' >> live.ef
+"$ef" test --live --target js live.ef > live.out 2> live.err
+live_mark=$(jq -r '.live // false' dist/live.laws.js.json 2>/dev/null)
+live_build=admitted
+"$ef" build --target js live.ef > /dev/null 2> live-build.err || live_build=refused
+"$ef" test --target js live.ef > /dev/null 2>&1
+plain_build=refused
+"$ef" build --target js live.ef > /dev/null 2> live-plain.err && plain_build=admitted
+if [[ "$live_mark" == true && "$live_build" == refused && "$plain_build" == admitted ]] && grep -aq '^EF174 .*the receipt is from ef test --live' live-build.err; then
+  pass q2-live "the --live receipt records live: true and its build is refused ($(head -c 120 live-build.err)); an ordinary run then admits it"
+else
+  fail q2-live "live=$live_mark build after --live $live_build, after an ordinary run $plain_build; $(head -c 160 live-build.err) $(head -c 160 live-plain.err)"
+fi
 
 # M6a: the receipt is found from any working directory.
 cp "$here/order-broken.ef" broken.ef
@@ -270,7 +326,7 @@ for target in go js; do
 done
 
 # N1 (review 2): a refutation stays in force until an agreeing run on both
-# targets for the same inputs, or a new revision. A single-target run never
+# targets for the same inputs, or a changed source digest. A single-target run never
 # downgrades it.
 "$ef" test --target go deep.ef > deep-go.out 2> deep-go.err
 s_go=$(status_list deep.ef go)
@@ -285,12 +341,78 @@ if [[ "$s_go" == refuted && -z "$admitted" ]] && grep -aq '^EF172' deep-go.build
 else
   fail N1 "after ef test --target go: go receipt=$s_go, admitted:${admitted:- none}; $(head -c 160 deep-go.build.err)"
 fi
-echo "// a new revision" >> deep.ef
+# p1 (review 3): a ledger that exists but cannot be read as one is refused
+# (EF191), never read as empty: neither a single-target run nor a build may
+# discard the refutations it may hold.
+cp dist/deep.laws.refutations.json deep.ledger.saved
+printf '{' > dist/deep.laws.refutations.json
+"$ef" test --target go deep.ef > deep-corrupt.out 2> deep-corrupt.err; code=$?
+admitted=""
+for target in go js; do
+  if "$ef" build --target "$target" deep.ef > /dev/null 2> "deep-corrupt-$target.build.err"; then
+    admitted="$admitted $target"
+  fi
+done
+if [[ $code -ne 0 && "$(cat dist/deep.laws.refutations.json)" == "{" && "$(status_list deep.ef go)" == refuted && -z "$admitted" ]] && grep -aq '^EF191 the refutation ledger dist/deep.laws.refutations.json is unreadable' deep-corrupt.err && grep -aq '^EF191' deep-corrupt-go.build.err && grep -aq '^EF191' deep-corrupt-js.build.err; then
+  pass p1-ledger-malformed "a ledger of '{': ef test --target go refused and wrote nothing, both builds refused: $(head -c 150 deep-corrupt.err)"
+else
+  fail p1-ledger-malformed "test exit=$code ledger=$(head -c 40 dist/deep.laws.refutations.json) go receipt=$(status_list deep.ef go) admitted:${admitted:- none}; $(head -c 160 deep-corrupt.err)"
+fi
+printf '{"schemaVersion": 1}\n' > dist/deep.laws.refutations.json
+if "$ef" build --target go deep.ef > /dev/null 2> deep-schema.err; then
+  fail p1-ledger-schema "a ledger with no inputs or refutations was read as empty: the go build was admitted"
+elif grep -aq '^EF191 .*no source digest' deep-schema.err; then
+  pass p1-ledger-schema "a ledger that is JSON but not a ledger is refused: $(head -c 140 deep-schema.err)"
+else
+  fail p1-ledger-schema "$(head -c 200 deep-schema.err)"
+fi
+cp deep.ledger.saved dist/deep.laws.refutations.json
+# The same for a receipt: a program whose laws gate no evidence, with its
+# receipt unreadable (then its ledger too), is refused rather than built
+# with the EF173 note an absent receipt gives.
+cp "$here/codec.ef" codec.ef
+laws codec.ef
+printf '{' > dist/codec.laws.go.json
+rm -f dist/codec.laws.refutations.json
+if "$ef" build --target go codec.ef > /dev/null 2> codec-corrupt.err; then
+  fail p1-receipt-malformed "admitted with an unreadable receipt: $(head -c 160 codec-corrupt.err)"
+elif grep -aq '^EF191 the law receipt dist/codec.laws.go.json is unreadable' codec-corrupt.err; then
+  pass p1-receipt-malformed "refused: $(head -c 150 codec-corrupt.err)"
+else
+  fail p1-receipt-malformed "$(head -c 200 codec-corrupt.err)"
+fi
+printf '{' > dist/codec.laws.refutations.json
+if "$ef" build --target go codec.ef > /dev/null 2> codec-corrupt2.err; then
+  fail p1-both-malformed "admitted with an unreadable receipt and ledger: $(head -c 160 codec-corrupt2.err)"
+elif grep -aq '^EF191' codec-corrupt2.err; then
+  pass p1-both-malformed "refused: $(head -c 150 codec-corrupt2.err)"
+else
+  fail p1-both-malformed "$(head -c 200 codec-corrupt2.err)"
+fi
+echo "// a changed source digest" >> deep.ef
 "$ef" test --target go deep.ef > /dev/null 2>&1
 if [[ "$(status_list deep.ef go)" == tested ]] && "$ef" build --target go deep.ef > /dev/null 2> deep-r2.err; then
-  pass N1-revision "a new revision is new inputs: its own go run is tested and its go build is admitted"
+  pass N1-revision "a changed source digest is new inputs: its own go run is tested and its go build is admitted"
 else
   fail N1-revision "go receipt=$(status_list deep.ef go): $(head -c 160 deep-r2.err)"
+fi
+# p1 (review 3): the ledger is local history. Deleting dist/, or a fresh
+# checkout, discards it, so a single-target run alone admits a build; the
+# gate's ef test --target both from a clean tree re-derives the deterministic
+# disagreement and refuses both builds again.
+rm -rf dist/deep.*
+"$ef" test --target go deep.ef > /dev/null 2>&1
+fresh_go=refused
+"$ef" build --target go deep.ef > /dev/null 2>&1 && fresh_go=admitted
+laws deep.ef
+admitted=""
+for target in go js; do
+  "$ef" build --target "$target" deep.ef > /dev/null 2> "deep-fresh-$target.err" && admitted="$admitted $target"
+done
+if [[ "$fresh_go" == admitted && -z "$admitted" && "$(status_list deep.ef go)" == refuted && "$(status_list deep.ef js)" == refuted ]] && grep -aq '^EF172' deep-fresh-go.err; then
+  pass p1-fresh-checkout "with dist/ deleted, ef test --target go alone admits the go build (local history is gone); ef test --target both re-derives the disagreement and refuses both builds"
+else
+  fail p1-fresh-checkout "single-target build $fresh_go; after --target both admitted:${admitted:- none} go=$(status_list deep.ef go) js=$(status_list deep.ef js)"
 fi
 
 # M7: providers of one logical law share its identity and seeds.
@@ -341,14 +463,43 @@ compose lawcall.ef lawcall.body
 refused m3-call lawcall.ef EF178 "is the law Order.reflexive@User, and a law is not a value"
 refused m3-mint lawcall.ef EF181 "a law body states an obligation and is never a construction site"
 
-# m3 (review 2): law-body hygiene is L1's. Until then, a law parameter,
-# local or pattern binder spelled like the bound function is captured by
-# token substitution, and the prototype must refuse it at check (EF103)
-# rather than miscompile it. L1 turns each case into an accepted program.
-for kind in parameter local binder; do
+# P1 (review 3): law bodies are elaborated binding-aware. A contract entry
+# resolves through the law's enclosing entry scope to the declaration the
+# satisfaction binds, never by spelling, so nothing in the body can capture
+# it or be rewritten. Each bound function below except the named-argument
+# one is not reflexive, so a refutation at 0 shows that the law ran the
+# bound declaration; the named-argument one is lawful, so tested shows that
+# the label kept its parameter.
+for kind in callable parameter local binder record-label nested type-parameter named-argument entry-let law-call; do
   cp "$here/probes/capture-$kind.ef" "capture-$kind.ef"
-  refused "hygiene-$kind" "capture-$kind.ef" EF103 "local value is not callable"
 done
+discharged P1-callable capture-callable.ef "refuted at a = 0"
+grep -av 'let sameI = alwaysTrue' capture-callable.ef > capture-callable-control.ef
+discharged P1-callable-control capture-callable-control.ef "refuted at a = 0"
+evidence_admitted=""
+for target in go js; do
+  rm -f dist/capture-callable.d.mts
+  if "$ef" build --target "$target" capture-callable.ef > /dev/null 2> "capture-callable.$target.err"; then
+    evidence_admitted="$evidence_admitted $target"
+  fi
+done
+if [[ -z "$evidence_admitted" && ! -e dist/capture-callable.d.mts ]] && grep -aq '^EF170 refuted laws refuse the build: Eq.reflexive@i64 at a = 0' capture-callable.js.err; then
+  pass P1-callable-evidence "the build that mints Same<i64, sameI> is refused on go and js (EF170), and no .d.mts brands it"
+else
+  fail P1-callable-evidence "admitted on:${evidence_admitted:- none}; $(grep -a 'mk' dist/capture-callable.d.mts 2>/dev/null | head -c 160) $(head -c 160 capture-callable.js.err)"
+fi
+discharged P1-parameter capture-parameter.ef "refuted at sameI = 0"
+discharged P1-local capture-local.ef "refuted at a = 0"
+discharged P1-binder capture-binder.ef "refuted at a = 0, b = Box.Value { sameI: 0 }"
+discharged P1-record-label capture-record-label.ef "refuted at a = 0"
+discharged P1-nested capture-nested.ef "refuted at a = 0, b = Box.Value { sameI: 0 }"
+discharged P1-type-parameter capture-type-parameter.ef "refuted at a = 0"
+discharged P1-named-argument capture-named-argument.ef "tested"
+# The entry is a binder of the law's enclosing scope: a let spelled like it
+# redeclares a visible binder, which Effra refuses everywhere (EF101), and a
+# law body is no exception to "a law is not a value" (EF178).
+refused P1-entry-let capture-entry-let.ef EF101 "same is the contract entry Eq.same, which this law's satisfaction binds to sameI"
+refused P1-law-call capture-law-call.ef EF178 "law__Eq__i64__reflexive is the law Eq.reflexive@i64, and a law is not a value"
 
 # Q2: a missing case budget is an error, not an unresolved law.
 sed 's/^User satisfies Order<User> cases 200 {/User satisfies Order<User> {/' "$here/sorted.ef" > budget.ef

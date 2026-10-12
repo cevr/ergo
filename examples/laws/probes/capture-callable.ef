@@ -1,0 +1,36 @@
+// Probe P1 (review 3): a law body binds a callable local spelled like the
+// bound function sameI. The entry same resolves by binding to the contract
+// entry, which the satisfaction binds to the declaration sameI, so the local
+// cannot capture it: the law runs the declaration, which is not reflexive,
+// and is refuted at a = 0 like the control without the local. Token
+// substitution (8b02919b) rewrote same to the spelling sameI, the local
+// captured it, the law reported tested, and Same<i64, sameI> was minted.
+contract Eq<T> {
+    same: fn(T, T) -> bool
+    law reflexive(a: T) {
+        let sameI = alwaysTrue
+        same(a, a)
+    }
+}
+
+evidence Same<S> by Eq.same
+
+fn alwaysTrue(a: i64, b: i64) -> bool {
+    true
+}
+
+fn sameI(a: i64, b: i64) -> bool {
+    a < b
+}
+
+i64 satisfies Eq<i64> cases 20 {
+    same = sameI
+}
+
+fn mk(n: i64) -> Same<i64, sameI> {
+    mint Same<i64, sameI>(n)
+}
+
+effect fn main() -> i64 {
+    mk(1)
+}

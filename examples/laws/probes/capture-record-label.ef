@@ -1,0 +1,29 @@
+// Probe P1 (review 3): a record-literal field label spelled like the entry
+// same. A label is never a reference, so elaboration leaves it alone: the
+// law builds Probe { same: a } and runs the declaration sameI, which is not
+// reflexive, so it is refuted at a = 0 on both targets. Token substitution
+// (8b02919b) rewrote the label to sameI, and the program was refused for a
+// field Probe does not have.
+record Probe {
+    same: i64
+}
+
+contract Eq<T> {
+    same: fn(T, T) -> bool
+    law reflexive(a: T) {
+        let p = Probe { same: a }
+        same(p.same, p.same)
+    }
+}
+
+fn sameI(a: i64, b: i64) -> bool {
+    a < b
+}
+
+i64 satisfies Eq<i64> cases 20 {
+    same = sameI
+}
+
+effect fn main() -> bool {
+    true
+}

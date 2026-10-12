@@ -1,0 +1,29 @@
+// Probe P1 (review 3): a named argument whose label is spelled like the
+// entry same, where the callee also has a parameter spelled like the bound
+// function sameI. A label is never a reference, so pick(same: a) binds pick's
+// parameter same and returns a; the law runs the lawful declaration sameI
+// and is tested on both targets. Token substitution (8b02919b) rewrote the
+// label to sameI, so the call bound the other parameter, still checked,
+// returned 0, and refuted a lawful function: a miscompile.
+contract Eq<T> {
+    same: fn(T, T) -> bool
+    law reflexive(a: T) {
+        same(pick(same: a), a)
+    }
+}
+
+fn pick(same: i64 = 0, sameI: i64 = 0) -> i64 {
+    same
+}
+
+fn sameI(a: i64, b: i64) -> bool {
+    a == b
+}
+
+i64 satisfies Eq<i64> cases 20 {
+    same = sameI
+}
+
+effect fn main() -> bool {
+    true
+}

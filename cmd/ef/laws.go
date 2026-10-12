@@ -4,7 +4,9 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -53,7 +55,10 @@ func lawRootSeed() (string, error) {
 // ledger kept refuted although this run passed them. A run that is half of
 // `--target both` (comparing) writes its fresh result; the comparison
 // updates the ledger once both halves are in.
-func writeLawReceipts(source receipt.Location, r *compiler.Result, raw any, comparing bool) ([]string, error) {
+// A run under `ef test --live` records Live in its receipt, because live
+// capabilities make its verdict depend on the host as well as the source; a
+// build never reads a live receipt as current (LawBuildVerdict).
+func writeLawReceipts(source receipt.Location, r *compiler.Result, raw any, live, comparing bool) ([]string, error) {
 	laws, err := compiler.DecodeLawReceipts(raw)
 	if err != nil {
 		return nil, fmt.Errorf("law report: %w", err)
@@ -62,7 +67,7 @@ func writeLawReceipts(source receipt.Location, r *compiler.Result, raw any, comp
 	if err != nil {
 		return nil, err
 	}
-	fresh := &compiler.LawReceipts{SchemaVersion: 2, Revision: r.Revision, Source: r.UserSourceDigest(), Target: r.Target, RootSeed: seed, Laws: laws}
+	fresh := &compiler.LawReceipts{SchemaVersion: 2, Revision: r.Revision, Source: r.UserSourceDigest(), Target: r.Target, RootSeed: seed, Live: live, Laws: laws}
 	if comparing {
 		return nil, saveLawReceipts(source, fresh)
 	}
@@ -70,9 +75,15 @@ func writeLawReceipts(source receipt.Location, r *compiler.Result, raw any, comp
 }
 
 // recordSingleTarget adds a single-target result to the ledger and writes
-// the receipt with the ledger applied.
+// the receipt with the ledger applied. An unreadable ledger refuses the run
+// before anything is written, so neither the ledger nor the receipt can lose
+// a refutation it may hold.
 func recordSingleTarget(source receipt.Location, fresh *compiler.LawReceipts) ([]string, error) {
-	ledger := readLawRefutations(source, fresh.RootSeed).ForInputs(fresh.Source, fresh.RootSeed)
+	existing, err := readLawRefutations(source, fresh.RootSeed)
+	if err != nil {
+		return nil, err
+	}
+	ledger := existing.ForInputs(fresh.Source, fresh.RootSeed)
 	ledger.RecordRun(*fresh)
 	if err := saveLawRefutations(source, ledger); err != nil {
 		return nil, err
@@ -96,21 +107,38 @@ func saveLawJSON(path string, value any) error {
 	return writeChanged(path, append(data, '\n'))
 }
 
-func readLawReceiptsAt(source receipt.Location, target, seed string) *compiler.LawReceipts {
-	data, err := os.ReadFile(lawReceiptPath(source, target, seed))
+// readLawReceiptsAt reads a receipt. An absent receipt is nil with no error;
+// one that exists but cannot be read or decoded is refused (EF191), never
+// read as absent, because a refuted receipt read as absent would let a build
+// that gates no evidence through with only the EF173 note.
+func readLawReceiptsAt(source receipt.Location, target, seed string) (*compiler.LawReceipts, error) {
+	path := lawReceiptPath(source, target, seed)
+	data, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
 	if err != nil {
-		return nil
+		return nil, unreadableLawFile("law receipt", path, err)
 	}
 	var out compiler.LawReceipts
-	if json.Unmarshal(data, &out) != nil {
-		return nil
+	if err := json.Unmarshal(data, &out); err != nil {
+		return nil, unreadableLawFile("law receipt", path, err)
 	}
-	return &out
+	return &out, nil
 }
 
 // readLawReceipts reads the gating receipt: the canonical seed's.
-func readLawReceipts(source receipt.Location, target string) *compiler.LawReceipts {
+func readLawReceipts(source receipt.Location, target string) (*compiler.LawReceipts, error) {
 	return readLawReceiptsAt(source, target, compiler.CanonicalLawSeed)
+}
+
+// unreadableLawFile is the refusal of a receipt or ledger that exists but
+// cannot be read as one. The file is local verdict history: deleting it, or
+// the whole dist/ directory, discards that history deliberately, and the
+// gate's ef test --target both from a clean tree re-derives every
+// deterministic refutation.
+func unreadableLawFile(kind, path string, cause error) error {
+	return fmt.Errorf("EF191 the %s dist/%s is unreadable (%v): it is refused, never read as absent, because it may hold a refutation that stands; run ef test --target both, which replaces it when Go and JavaScript agree, or delete it to discard its local history deliberately", kind, filepath.Base(path), cause)
 }
 
 // lawRefutationsPath is the ledger beside the receipts of one root seed.
@@ -123,19 +151,25 @@ func lawRefutationsPath(source receipt.Location, seed string) string {
 	return filepath.Join(filepath.Dir(source.Path()), "dist", name+".json")
 }
 
-// readLawRefutations reads the ledger, or nil. A ledger that cannot be read
-// as one is nil, and ForInputs starts a new one; the receipts it refuted
-// were written refuted, so a build still reads them so.
-func readLawRefutations(source receipt.Location, seed string) *compiler.LawRefutations {
-	data, err := os.ReadFile(lawRefutationsPath(source, seed))
+// readLawRefutations reads the ledger. An absent ledger is nil with no
+// error: there is no local history. A ledger that exists but cannot be read,
+// decoded or validated is refused (EF191), never read as empty (review 3,
+// p1): an empty ledger would let a single-target run or a build discard the
+// refutations it may hold.
+func readLawRefutations(source receipt.Location, seed string) (*compiler.LawRefutations, error) {
+	path := lawRefutationsPath(source, seed)
+	data, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
 	if err != nil {
-		return nil
+		return nil, unreadableLawFile("refutation ledger", path, err)
 	}
-	var out compiler.LawRefutations
-	if json.Unmarshal(data, &out) != nil {
-		return nil
+	ledger, err := compiler.DecodeLawRefutations(data)
+	if err != nil {
+		return nil, unreadableLawFile("refutation ledger", path, err)
 	}
-	return &out
+	return ledger, nil
 }
 
 func saveLawRefutations(source receipt.Location, ledger *compiler.LawRefutations) error {
@@ -146,7 +180,7 @@ func saveLawRefutations(source receipt.Location, ledger *compiler.LawRefutations
 // the ledger overrides: the run passed laws that a refutation for the same
 // inputs still refutes.
 func standingRefutationError(target string, kept []string) error {
-	return fmt.Errorf("EF172 a refutation recorded for these inputs stands on %s: %s; a single-target run never clears it, only an agreeing ef test --target both on the same inputs or a new revision does", target, strings.Join(kept, ", "))
+	return fmt.Errorf("EF172 a refutation recorded for these inputs stands on %s: %s; a single-target run never clears it, only an agreeing ef test --target both on the same inputs or a changed source digest does", target, strings.Join(kept, ", "))
 }
 
 // runTestsBothTargets runs the suite on Go and on JavaScript and compares
@@ -173,11 +207,18 @@ func runTestsBothTargets(source receipt.Location, opts options) error {
 		if err := r.TestMode(opts.live); err != nil {
 			return err
 		}
-		if err := runTests(r, source, opts.timeoutMillis, true); err != nil {
+		if err := runTests(r, source, opts.timeoutMillis, opts.live, true); err != nil {
 			failed = err
 		}
 	}
-	left, right := readLawReceiptsAt(source, "go", seed), readLawReceiptsAt(source, "js", seed)
+	left, err := readLawReceiptsAt(source, "go", seed)
+	if err != nil {
+		return err
+	}
+	right, err := readLawReceiptsAt(source, "js", seed)
+	if err != nil {
+		return err
+	}
 	if left == nil || right == nil {
 		// An incomplete comparison clears nothing: each half that ran is
 		// recorded as a single-target run.
@@ -205,7 +246,25 @@ func runTestsBothTargets(source receipt.Location, opts options) error {
 		// agree on, and nothing else.
 		ledger = (*compiler.LawRefutations)(nil).ForInputs(left.Source, seed)
 	} else {
-		ledger = readLawRefutations(source, seed).ForInputs(left.Source, seed)
+		existing, err := readLawRefutations(source, seed)
+		if err != nil {
+			// The disagreement still refutes both receipts, but an
+			// unreadable ledger is never overwritten as if it were empty:
+			// it is left as it is, and the run is refused.
+			disagreed := (*compiler.LawRefutations)(nil).ForInputs(left.Source, seed)
+			disagreed.RecordDisagreements(disagreements)
+			for _, half := range []*compiler.LawReceipts{left, right} {
+				disagreed.RecordRun(*half)
+			}
+			for _, half := range []*compiler.LawReceipts{left, right} {
+				disagreed.Apply(half)
+				if err := saveLawReceipts(source, half); err != nil {
+					return err
+				}
+			}
+			return err
+		}
+		ledger = existing.ForInputs(left.Source, seed)
 		ledger.RecordDisagreements(disagreements)
 	}
 	ledger.RecordRun(*left)
@@ -223,7 +282,7 @@ func runTestsBothTargets(source receipt.Location, opts options) error {
 		return err
 	}
 	if len(disagreements) > 0 {
-		return fmt.Errorf("EF172 Go and JavaScript disagree on %d law observations; a cross-target disagreement refutes the suite, and it stands on both targets until an agreeing run on the same inputs or a new revision", len(disagreements))
+		return fmt.Errorf("EF172 Go and JavaScript disagree on %d law observations; a cross-target disagreement refutes the suite, and it stands on both targets until an agreeing run on the same inputs or a changed source digest", len(disagreements))
 	}
 	return failed
 }

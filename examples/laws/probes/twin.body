@@ -1,0 +1,13 @@
+
+// Probe q1 (review 3): a second satisfaction binds compareUsers to
+// Order.compare, with a law left unresolved. Evidence over compareUsers rests
+// on every satisfaction that binds it, so sortTrio's mint is refused whatever
+// the declaration order. 8b02919b took the first satisfaction declared.
+Twin satisfies Order<User> cases 10 {
+    compare = compareUsers
+    unresolved total: "needs a fixture"
+}
+
+effect fn main() -> bool {
+    true
+}

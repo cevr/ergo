@@ -600,7 +600,7 @@ func command(args []string) error {
 		if err := r.TestMode(opts.live); err != nil {
 			return err
 		}
-		return runTests(r, source, opts.timeoutMillis, false)
+		return runTests(r, source, opts.timeoutMillis, opts.live, false)
 	case "build", "run":
 		paths, err := locateBuild(source, opts)
 		if err != nil {
@@ -615,7 +615,17 @@ func command(args []string) error {
 			defer destination.Close()
 		}
 		if r.Checked && r.HasLaws() {
-			refusal, notes := r.LawBuildVerdict(readLawReceipts(source, r.Target), readLawRefutations(source, compiler.CanonicalLawSeed))
+			// The ledger is read before the receipt, and an unreadable
+			// ledger or receipt refuses the build (EF191).
+			ledger, err := readLawRefutations(source, compiler.CanonicalLawSeed)
+			if err != nil {
+				return err
+			}
+			receipts, err := readLawReceipts(source, r.Target)
+			if err != nil {
+				return err
+			}
+			refusal, notes := r.LawBuildVerdict(receipts, ledger)
 			for _, note := range notes {
 				fmt.Fprintln(os.Stderr, note)
 			}
@@ -909,7 +919,7 @@ func replaceEnv(environment []string, key, value string) []string {
 	return result
 }
 
-func runTests(r *compiler.Result, source receipt.Location, timeoutMillis int, comparing bool) error {
+func runTests(r *compiler.Result, source receipt.Location, timeoutMillis int, live, comparing bool) error {
 	var path string
 	if timeoutMillis == 0 {
 		timeoutMillis = 30000
@@ -982,7 +992,7 @@ func runTests(r *compiler.Result, source receipt.Location, timeoutMillis int, co
 	report["target"] = r.Target
 	var kept []string
 	if raw, ok := report["laws"]; ok {
-		if kept, err = writeLawReceipts(source, r, raw, comparing); err != nil {
+		if kept, err = writeLawReceipts(source, r, raw, live, comparing); err != nil {
 			return err
 		}
 		if len(kept) > 0 {

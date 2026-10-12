@@ -1,0 +1,29 @@
+// Probe P1 (review 3), the mirror image: a law local spelled like the entry
+// same. The entry is a binder of the law's enclosing scope, so the let
+// redeclares it, which Effra refuses for every visible binder (EF101). Token
+// substitution (8b02919b) rewrote both the let and the call to sameI, so the
+// local alwaysTrue was called and the law reported tested for a function
+// that is not reflexive: a miscompile.
+contract Eq<T> {
+    same: fn(T, T) -> bool
+    law reflexive(a: T) {
+        let same = alwaysTrue
+        same(a, a)
+    }
+}
+
+fn alwaysTrue(a: i64, b: i64) -> bool {
+    true
+}
+
+fn sameI(a: i64, b: i64) -> bool {
+    a < b
+}
+
+i64 satisfies Eq<i64> cases 20 {
+    same = sameI
+}
+
+effect fn main() -> bool {
+    true
+}

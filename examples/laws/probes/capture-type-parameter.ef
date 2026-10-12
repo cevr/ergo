@@ -1,0 +1,30 @@
+// Probe P1 (review 3): a record field label and a law local spelled like the
+// contract's type parameter T. A type parameter is resolved only in type
+// positions, so the label names Tagged's field T and the local is ordinary
+// data: the law runs the declaration sameI, which is not reflexive, and is
+// refuted at a = 0 on both targets. Token substitution (8b02919b) rewrote
+// every T token to i64, the label included, and the program was refused for
+// a field Tagged does not have.
+record Tagged {
+    T: i64
+}
+
+contract Eq<T> {
+    same: fn(T, T) -> bool
+    law reflexive(a: T) {
+        let T = Tagged { T: a }
+        same(T.T, T.T)
+    }
+}
+
+fn sameI(a: i64, b: i64) -> bool {
+    a < b
+}
+
+i64 satisfies Eq<i64> cases 20 {
+    same = sameI
+}
+
+effect fn main() -> bool {
+    true
+}

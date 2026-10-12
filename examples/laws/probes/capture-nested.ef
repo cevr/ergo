@@ -1,0 +1,37 @@
+// Probe P1 (review 3): entry references nested in call arguments, an if
+// condition and a match arm, each under a binder spelled like the bound
+// function sameI (a let outside, a pattern binder inside the arm). Every
+// reference resolves by binding to the entry, so each call runs the
+// declaration sameI, which is not reflexive: the condition holds
+// (false == false) and the arm returns false, so the law is refuted at a = 0
+// on both targets. Token substitution (8b02919b) rewrote every same to sameI,
+// which named the local, and the program was refused with EF103.
+enum Box {
+    Value { sameI: i64 }
+}
+
+contract Eq<T> {
+    same: fn(T, T) -> bool
+    law reflexive(a: T, b: Box) {
+        let sameI = a
+        if same(sameI, a) == same(a, sameI) {
+            match b {
+                Box.Value { sameI } => same(sameI, sameI)
+            }
+        } else {
+            true
+        }
+    }
+}
+
+fn sameI(a: i64, b: i64) -> bool {
+    a < b
+}
+
+i64 satisfies Eq<i64> cases 20 {
+    same = sameI
+}
+
+effect fn main() -> bool {
+    true
+}

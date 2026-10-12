@@ -294,7 +294,7 @@ func TestLawRefutationsAreSticky(t *testing.T) {
 	}
 	// New inputs: the old ledger does not apply.
 	if fresh := ledger.ForInputs("t", "0"); len(fresh.Refutations) != 0 {
-		t.Fatalf("a new revision inherited refutations: %+v", fresh)
+		t.Fatalf("a changed source digest inherited refutations: %+v", fresh)
 	}
 	if fresh := ledger.ForInputs(ledger.Source, "14"); len(fresh.Refutations) != 0 {
 		t.Fatalf("another root seed inherited refutations: %+v", fresh)
@@ -568,5 +568,190 @@ func TestEvidenceErasesExceptAtTheHostBoundary(t *testing.T) {
 	}
 	if !strings.Contains(declWith, "declare const __ef_export_sortTrio: (arg_t: Trio) => SortedBy<Trio, \"compareUsers\">") || !strings.Contains(declWith, "declare const __ef_export_search: (arg_xs: Trio, arg_x: User) => boolean") {
 		t.Fatalf("evidence projection:\n%s", declWith)
+	}
+}
+
+// lawCallees lists, for every call in a block, the callee name expression's
+// spelling and whether it resolved to a local binder.
+func lawCallees(b *Block) []string {
+	out := []string{}
+	var expr func(*Expr)
+	var block func(*Block)
+	block = func(b *Block) {
+		if b == nil {
+			return
+		}
+		for _, s := range b.Statements {
+			expr(s.Value)
+			expr(s.Payload)
+		}
+	}
+	expr = func(e *Expr) {
+		if e == nil {
+			return
+		}
+		if e.Kind == "call" && e.Left != nil && e.Left.Kind == "name" {
+			where := "global"
+			if e.Left.binding != nil {
+				where = e.Left.binding.Kind
+			}
+			out = append(out, e.Left.Name+":"+where)
+		}
+		forEachExprChild(e, expr)
+		block(e.Then)
+		block(e.Else)
+		for _, arm := range e.Arms {
+			block(arm.Body)
+		}
+	}
+	block(b)
+	return out
+}
+
+// Law bodies are elaborated binding-aware (review 3, P1): a contract entry
+// resolves through the law's enclosing entry scope to the declaration its
+// satisfaction binds, so no parameter, local, pattern binder, label or named
+// argument can capture it or be rewritten, whatever its spelling.
+func TestLawEntriesResolveByBinding(t *testing.T) {
+	for _, probe := range []struct{ file, want string }{
+		{"capture-callable.ef", "sameI:global"},
+		{"capture-local.ef", "sameI:global"},
+		{"capture-parameter.ef", "sameI:global"},
+		{"capture-binder.ef", "sameI:global"},
+		{"capture-record-label.ef", "sameI:global"},
+		{"capture-named-argument.ef", "sameI:global pick:global"},
+		{"capture-nested.ef", "sameI:global sameI:global sameI:global"},
+		{"capture-type-parameter.ef", "sameI:global"},
+	} {
+		for _, target := range []string{"go", "js"} {
+			r := CompileFor(readLawsExample(t, "probes/"+probe.file), target)
+			if !r.Checked {
+				t.Fatalf("%s on %s: %v", probe.file, target, lawDiagnosticCodes(r))
+			}
+			law := r.Program.LawInstances[0].Function
+			if got := strings.Join(lawCallees(law.Body), " "); got != probe.want {
+				t.Fatalf("%s on %s: callees %q, want %q", probe.file, target, got, probe.want)
+			}
+			for _, call := range lawCallees(law.Body) {
+				if name, _, _ := strings.Cut(call, ":"); r.Program.semantic.functions[name] == nil {
+					t.Fatalf("%s on %s: %s resolved to no declaration", probe.file, target, name)
+				}
+			}
+		}
+	}
+	// A record label and a named argument keep their spelling.
+	label := Compile(readLawsExample(t, "probes/capture-record-label.ef"))
+	if !label.Checked {
+		t.Fatalf("capture-record-label.ef: %v", lawDiagnosticCodes(label))
+	}
+	// The entry is a binder of the law's enclosing scope: a let cannot
+	// redeclare it, and a law cannot call a law.
+	requireLawDiagnostic(t, readLawsExample(t, "probes/capture-entry-let.ef"), "EF101", "same is the contract entry Eq.same, which this law's satisfaction binds to sameI")
+	requireLawDiagnostic(t, readLawsExample(t, "probes/capture-law-call.ef"), "EF178", "law__Eq__i64__reflexive is the law Eq.reflexive@i64, and a law is not a value")
+	// An entry binds a declaration named on its own.
+	requireLawDiagnostic(t, lawEvidencePrelude+"User satisfies Order<User> cases 10 {\n compare = compareUsers(a)\n}\n", "EF002", "entry compare binds a declaration, named on its own")
+	// A type parameter is a whole type in a type position.
+	requireLawDiagnostic(t, strings.Replace(lawEvidencePrelude, "law reflexive(a: T) {", "law reflexive(a: T.x) {", 1)+lawSatisfied, "EF002", "contract type parameter T names a whole type")
+}
+
+// EF190 decides by the subject's declaration kind, so a generic record or
+// enum is a type too (review 3, p3).
+func TestTargetIsRefusedOnGenericTypes(t *testing.T) {
+	for _, decl := range []string{"record Box<T: type> { v: T }", "enum Box<T: type> { Empty; Full { v: T } }"} {
+		source := decl + `
+contract Eq<T> {
+    same: fn(T, T) -> bool
+    law reflexive(a: T) {
+        same(a, a)
+    }
+}
+fn sameBox(a: Box<i64>, b: Box<i64>) -> bool {
+    true
+}
+Box satisfies Eq<Box<i64>> cases 5 target go {
+    same = sameBox
+    trusted reflexive: "a trusted law needs no generator"
+}
+effect fn main() -> bool {
+    true
+}
+`
+		for _, target := range []string{"go", "js"} {
+			r := CompileFor(source, target)
+			found := false
+			for _, d := range r.Diagnostics {
+				found = found || d.Code == "EF190" && strings.Contains(d.Message, "Box is a type with one representation on both targets")
+			}
+			if !found {
+				t.Fatalf("%s on %s: no EF190: %v", decl, target, lawDiagnosticCodes(r))
+			}
+		}
+	}
+}
+
+// Evidence rests on every satisfaction that binds its index, never on the
+// first one declared (review 3, q1).
+func TestEverySatisfactionOfAnIndexGatesEvidence(t *testing.T) {
+	mint := "fn sortTrio(t: Trio) -> SortedBy<Trio, compareUsers> {\n mint SortedBy<Trio, compareUsers>(t)\n}\n"
+	lawful := "User satisfies Order<User> cases 10 {\n compare = compareUsers\n}\n"
+	open := "Twin satisfies Order<User> cases 10 {\n compare = compareUsers\n unresolved reflexive: \"needs a fixture\"\n}\n"
+	for _, order := range [][2]string{{lawful, open}, {open, lawful}} {
+		requireLawDiagnostic(t, lawEvidencePrelude+order[0]+order[1]+mint, "EF181", "Twin satisfies Order with law reflexive unresolved")
+	}
+	twin := strings.Replace(open, " unresolved reflexive: \"needs a fixture\"\n", "", 1)
+	r := Compile(lawEvidencePrelude + lawful + twin + mint + "admit SortedBy<Trio, compareUsers> by sortedTrio\n")
+	if !r.Checked {
+		t.Fatalf("two lawful satisfactions: %v", lawDiagnosticCodes(r))
+	}
+	laws := []LawReceipt{}
+	for _, instance := range r.Program.LawInstances {
+		if instance.Provider() == "User" {
+			laws = append(laws, LawReceipt{ID: instance.ID(), Law: instance.LogicalID(), Provider: instance.Provider(), Status: "tested"})
+		}
+	}
+	current := &LawReceipts{Revision: r.Revision, Target: r.Target, RootSeed: CanonicalLawSeed, Laws: laws}
+	if refusal, _ := r.LawBuildVerdict(current, nil); refusal == nil || !strings.Contains(refusal.Error(), "Order.reflexive@Twin is absent") {
+		t.Fatalf("a mint rested on the first satisfaction only: %v", refusal)
+	}
+}
+
+// A ledger that exists but cannot be read as one is an error, never an empty
+// ledger (review 3, p1).
+func TestLawRefutationsDecodeStrictly(t *testing.T) {
+	valid := `{"schemaVersion":1,"source":"s","rootSeed":"0","refutations":[{"key":"Depth<i64>.finite@i64","target":"both","failure":"x"},{"key":"k","id":"Depth.finite@i64","target":"go","failure":"returned false"}]}`
+	if ledger, err := DecodeLawRefutations([]byte(valid)); err != nil || len(ledger.Refutations) != 2 {
+		t.Fatalf("a valid ledger was refused: %v", err)
+	}
+	for _, bad := range []string{
+		`{`,
+		``,
+		`[]`,
+		`{"schemaVersion":1}`,
+		`{"schemaVersion":2,"source":"s","rootSeed":"0","refutations":[]}`,
+		`{"schemaVersion":1,"source":"s","rootSeed":"0","refutations":[],"extra":true}`,
+		`{"schemaVersion":1,"source":"s","rootSeed":"0","refutations":[{"key":"k","target":"wasm","failure":"x"}]}`,
+		`{"schemaVersion":1,"source":"s","rootSeed":"0","refutations":[{"key":"k","target":"go","failure":"x"}]}`,
+		`{"schemaVersion":1,"source":"s","rootSeed":"0","refutations":[{"target":"both","failure":"x"}]}`,
+		`{"schemaVersion":1,"source":"s","rootSeed":"0","refutations":[]} {}`,
+	} {
+		if _, err := DecodeLawRefutations([]byte(bad)); err == nil {
+			t.Fatalf("a malformed ledger decoded: %s", bad)
+		}
+	}
+}
+
+// A receipt from ef test --live never gates a build (review 3, q2).
+func TestLiveReceiptsNeverGate(t *testing.T) {
+	r := Compile(readLawsExample(t, "sorted.ef"))
+	if !r.Checked {
+		t.Fatalf("sorted.ef: %v", lawDiagnosticCodes(r))
+	}
+	laws := []LawReceipt{}
+	for _, instance := range r.Program.LawInstances {
+		laws = append(laws, LawReceipt{ID: instance.ID(), Law: instance.LogicalID(), Provider: instance.Provider(), Status: "tested"})
+	}
+	live := &LawReceipts{Revision: r.Revision, Target: r.Target, RootSeed: CanonicalLawSeed, Live: true, Laws: laws}
+	if refusal, _ := r.LawBuildVerdict(live, nil); refusal == nil || !strings.Contains(refusal.Error(), "ef test --live") {
+		t.Fatalf("a live receipt gated a build: %v", refusal)
 	}
 }

@@ -11,6 +11,12 @@ type localBinding struct {
 	Name string
 	// rebinds is the visible binder a let statement redeclares.
 	rebinds *localBinding
+	// entry is set on a contract entry binder (Kind "entry", laws
+	// prototype): the binder of a law body's enclosing scope that stands for
+	// the declaration a satisfaction binds to the entry. It never reaches
+	// the checker: a reference resolved to it becomes a global reference to
+	// that declaration.
+	entry *lawEntryBinding
 }
 
 // localEnv holds the checked value of each binder in scope.
@@ -155,6 +161,16 @@ func (r *resolver) function(f *Function, outer lexicalScope) {
 	if scope.values == nil {
 		scope.values = map[string]*localBinding{}
 	}
+	// A law body's enclosing scope binds the contract's entries (laws
+	// prototype), as a provider's configuration encloses its methods: the
+	// law's parameters and pattern binders shadow them, a let cannot
+	// redeclare them, and a reference resolves to the bound declaration.
+	if f.Law != nil {
+		for _, entry := range f.Law.Contract.Entries {
+			binding := f.Law.entries[entry.Name]
+			scope.values[entry.Name] = &localBinding{Kind: "entry", Name: entry.Name, entry: &binding}
+		}
+	}
 	r.row(f.Services, "uses", scope)
 	for i := range f.Params {
 		r.sourceType(f.Params[i].sourceType, scope)
@@ -195,6 +211,12 @@ func (r *resolver) expr(e *Expr, scope lexicalScope) {
 	switch e.Kind {
 	case "name", "provideLayer":
 		e.binding = scope.values[e.Name]
+		if e.binding != nil && e.binding.entry != nil {
+			// A contract entry resolves to the declaration its satisfaction
+			// binds, as a global reference: no local can intercept it,
+			// whatever its spelling.
+			e.Name, e.binding = e.binding.entry.Declaration, nil
+		}
 		if e.binding == nil {
 			r.global(e.Name)
 		}

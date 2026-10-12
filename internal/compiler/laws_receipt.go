@@ -47,10 +47,14 @@ type LawReceipts struct {
 	Revision string `json:"revision"`
 	// Source is the digest of the .ef source text. Revision also covers
 	// target-specific bundled interfaces, so targets compare by Source.
-	Source   string       `json:"source"`
-	Target   string       `json:"target"`
-	RootSeed string       `json:"rootSeed"`
-	Laws     []LawReceipt `json:"laws"`
+	Source   string `json:"source"`
+	Target   string `json:"target"`
+	RootSeed string `json:"rootSeed"`
+	// Live records a run under `ef test --live`, which admits live
+	// capabilities, so its verdict depends on the host. A build never reads a
+	// live receipt as current (review 3, q2).
+	Live bool         `json:"live,omitempty"`
+	Laws []LawReceipt `json:"laws"`
 }
 
 // HasLaws reports whether the checked program declares any law instance.
@@ -146,8 +150,10 @@ func CompareLawReceipts(left, right LawReceipts) []LawDisagreement {
 //     as refutations that hold on both targets (EF172);
 //   - only a complete run on both targets that agrees replaces the ledger,
 //     with that run's agreed refutations;
-//   - a new source revision or root seed is new inputs: the old ledger no
-//     longer applies.
+//   - a changed source digest or root seed is new inputs: the old ledger no
+//     longer applies. A change to a dependency alone keeps the ledger, which
+//     is the conservative side; L2 binds the full input identity (source,
+//     dependencies, toolchain).
 //
 // Every receipt written for these inputs, and every build verdict, applies
 // the ledger, so neither can read `tested` for a law it refutes.
@@ -170,6 +176,44 @@ type LawRefutation struct {
 	Target         string `json:"target"`
 	Counterexample string `json:"counterexample,omitempty"`
 	Failure        string `json:"failure"`
+}
+
+// DecodeLawRefutations reads a ledger file strictly: one JSON object of
+// schema 1, with no unknown field and nothing after it, naming its inputs,
+// with every refutation keyed and placed on go, js or both, and a
+// single-target one naming its law instance. Anything else is an error,
+// which the CLI refuses (EF191) rather than reading as an empty ledger.
+func DecodeLawRefutations(data []byte) (*LawRefutations, error) {
+	decoder := json.NewDecoder(strings.NewReader(string(data)))
+	decoder.DisallowUnknownFields()
+	var out LawRefutations
+	if err := decoder.Decode(&out); err != nil {
+		return nil, err
+	}
+	if decoder.More() {
+		return nil, fmt.Errorf("data after the ledger object")
+	}
+	switch {
+	case out.SchemaVersion != 1:
+		return nil, fmt.Errorf("schemaVersion %d, want 1", out.SchemaVersion)
+	case out.Source == "":
+		return nil, fmt.Errorf("no source digest")
+	case out.RootSeed == "":
+		return nil, fmt.Errorf("no root seed")
+	case out.Refutations == nil:
+		return nil, fmt.Errorf("no refutations list")
+	}
+	for i, entry := range out.Refutations {
+		switch {
+		case entry.Key == "":
+			return nil, fmt.Errorf("refutation %d has no key", i)
+		case entry.Target != "go" && entry.Target != "js" && entry.Target != "both":
+			return nil, fmt.Errorf("refutation %d holds on %q, want go, js or both", i, entry.Target)
+		case entry.Target != "both" && entry.ID == "":
+			return nil, fmt.Errorf("refutation %d on %s names no law instance", i, entry.Target)
+		}
+	}
+	return &out, nil
 }
 
 // ForInputs is the ledger that applies to a run or build of source under
@@ -342,7 +386,8 @@ func ProviderComparison(receipts ...LawReceipts) []map[string]any {
 
 // gatingSatisfactions lists, for each satisfaction whose lawfulness some
 // evidence in this program rests on, the sites that rest on it: every mint
-// and every admission whose index the satisfaction binds.
+// and every admission whose index the satisfaction binds. Every satisfaction
+// that binds an index gates it, not the first one declared.
 func (r *Result) gatingSatisfactions() map[*Satisfaction][]string {
 	out := map[*Satisfaction][]string{}
 	if r.Program == nil || r.Program.semantic == nil {
@@ -355,7 +400,7 @@ func (r *Result) gatingSatisfactions() map[*Satisfaction][]string {
 	}
 	add := func(ref *EvidenceRef, site string) {
 		if decl := decls[ref.Name]; decl != nil {
-			if s := c.satisfactionFor(decl, ref, r.Target); s != nil {
+			for _, s := range c.satisfactionsFor(decl, ref, r.Target) {
 				out[s] = append(out[s], site)
 			}
 		}
@@ -404,10 +449,10 @@ func (r *Result) LawBuildVerdict(receipts *LawReceipts, ledger *LawRefutations) 
 			}
 		}
 		if len(cross) > 0 {
-			return fmt.Errorf("EF172 a cross-target refutation stands for this revision: %s; a single-target run never clears it, only an agreeing ef test --target both on the same inputs or a new revision does", strings.Join(cross, "; ")), nil
+			return fmt.Errorf("EF172 a cross-target refutation stands for this source digest: %s; a single-target run never clears it, only an agreeing ef test --target both on the same inputs or a changed source digest does", strings.Join(cross, "; ")), nil
 		}
 		if len(own) > 0 {
-			return fmt.Errorf("EF170 refuted laws refuse the build: %s; the refutation stands for this revision until an agreeing ef test --target both on the same inputs", strings.Join(own, "; ")), nil
+			return fmt.Errorf("EF170 refuted laws refuse the build: %s; the refutation stands for this source digest until an agreeing ef test --target both on the same inputs", strings.Join(own, "; ")), nil
 		}
 	}
 	gating := r.gatingSatisfactions()
@@ -426,9 +471,11 @@ func (r *Result) LawBuildVerdict(receipts *LawReceipts, ledger *LawRefutations) 
 	case receipts.Target != r.Target:
 		reason = "the receipt is for " + receipts.Target
 	case receipts.Revision != r.Revision:
-		reason = "the receipt is for another revision"
+		reason = "the receipt is for another revision (source and dependencies)"
 	case receipts.RootSeed != CanonicalLawSeed:
 		reason = "the receipt is from exploration seed " + receipts.RootSeed
+	case receipts.Live:
+		reason = "the receipt is from ef test --live, whose live capabilities make the verdict depend on the host"
 	}
 	if reason != "" {
 		if len(gating) > 0 {
