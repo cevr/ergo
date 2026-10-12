@@ -70,7 +70,14 @@ func (g *goEmitter) layer(plan LayerPlan) string {
 	for _, service := range plan.Provides {
 		out.WriteString("ctx.s_" + service + " = &outputs.s_" + service + "\n")
 	}
-	out.WriteString("return efToRuntime(ctx,program)\n}))}\n}\n")
+	program := "program"
+	for i := len(plan.workers) - 1; i >= 0; i-- {
+		var worker strings.Builder
+		value := g.expr(plan.workers[i], false, voidTypeName, &worker)
+		out.WriteString(worker.String())
+		program = "efThenWorker(" + value + "," + program + ")"
+	}
+	out.WriteString("return efToRuntime(ctx," + program + ")\n}))}\n}\n")
 	return out.String()
 }
 
@@ -116,6 +123,12 @@ func jsLayer(plan LayerPlan) string {
 	}
 	out.WriteString("],expose:state=>({" + strings.Join(outputs, ",") + "})};\n")
 	provided := "program"
+	// Spike #134 option H worker entries: each worker is forked under the
+	// provision's body owner after the build publishes, so it lives until the
+	// provided program ends and closes before any node is released.
+	for i := len(plan.workers) - 1; i >= 0; i-- {
+		provided = "Effect.flatMap(__ef_fork(" + jsExpr(plan.workers[i], false) + "),()=>" + provided + ")"
+	}
 	for _, service := range plan.Provides {
 		provided = "Effect.provideService(" + provided + ",__ef_service_" + service + ",outputs.s_" + service + ")"
 	}

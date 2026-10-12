@@ -390,7 +390,7 @@ func TimeoutWithEffect[A any](program Effect[A], deadline Effect[Unit]) Effect[A
 // are abandoned, its defects and cleanup failures are kept. Under external
 // cancellation both sides are abandoned alike (K3, K4).
 func Race[A any](left Effect[A], right Effect[A]) Effect[A] {
-	return raceWith(left, right, func(winner Exit[A], loser Exit[A]) Exit[A] {
+	return raceWithPolicy(true, left, right, func(winner Exit[A], loser Exit[A]) Exit[A] {
 		return withCleanup(winner, nonInterruptCause(loser.Cause().withoutFailures()))
 	}, func(winner Exit[A], retained Cause) Exit[A] {
 		return withCleanup(winner, retained)
@@ -415,6 +415,16 @@ func nonInterruptCause(c Cause) Cause {
 // cancellation abandons it: a timeout keeps its timer's failures, a race
 // discards ordinary failures on both sides.
 func raceWith[A, B any](program Effect[A], deadline Effect[B], workWon func(Exit[A], Exit[B]) Exit[A], otherWon func(Exit[B], Cause) Exit[A], otherAbandoned func(Cause) Cause) Effect[A] {
+	return raceWithPolicy(false, program, deadline, workWon, otherWon, otherAbandoned)
+}
+
+// raceWithPolicy is raceWith with the abandonment policy made explicit. A
+// symmetric race (review 2, m7) classifies the outcome once, when the winner
+// is selected: if the parent was already cancelled then, both sides are
+// abandoned; otherwise the winner's exit is published, whichever side won and
+// whatever happens to the parent while the loser cleans up. A timeout keeps
+// its timer policy, which re-checks the parent after the loser's cleanup.
+func raceWithPolicy[A, B any](symmetric bool, program Effect[A], deadline Effect[B], workWon func(Exit[A], Exit[B]) Exit[A], otherWon func(Exit[B], Cause) Exit[A], otherAbandoned func(Cause) Cause) Effect[A] {
 	return func(fc *FiberContext) Exit[A] {
 		ctx, cancel := context.WithCancel(fc.ctx)
 		defer cancel()
@@ -523,6 +533,7 @@ func raceWith[A, B any](program Effect[A], deadline Effect[B], workWon func(Exit
 		case <-childReady:
 			suspend()
 			childDone.signal.consume(childWaiter)
+			abortedAtSelection := fc.ctx.Err()
 			finishWait := prepareWait()
 			defer finishWait()
 			producerContinuation := bindProducer(timerScope)
@@ -533,10 +544,15 @@ func raceWith[A, B any](program Effect[A], deadline Effect[B], workWon func(Exit
 			completeProducer(producerContinuation)
 			child := childDone.get()
 			timer := timerDone.get()
+			if symmetric && abortedAtSelection != nil {
+				retained := append(nonInterrupt(child.Cause().withoutFailures()), otherAbandoned(timer.Cause())...)
+				return FromCause[A](append(Cause{{Kind: "interrupt", Err: abortedAtSelection}}, retained...))
+			}
 			return workWon(child, timer)
 		case <-timerReady:
 			suspend()
 			timerDone.signal.consume(timerWaiter)
+			abortedAtSelection := fc.ctx.Err()
 			finishWait := prepareWait()
 			defer finishWait()
 			producerContinuation := bindProducer(childScope)
@@ -551,6 +567,12 @@ func raceWith[A, B any](program Effect[A], deadline Effect[B], workWon func(Exit
 			// failures are discarded; defects and cleanup failures stay.
 			retained := nonInterrupt(child.Cause().withoutFailures())
 			timerRetained := otherAbandoned(timer.Cause())
+			if symmetric {
+				if abortedAtSelection != nil {
+					return FromCause[A](append(Cause{{Kind: "interrupt", Err: abortedAtSelection}}, append(retained, timerRetained...)...))
+				}
+				return otherWon(timer, retained)
+			}
 			if err := fc.ctx.Err(); err != nil {
 				return FromCause[A](append(Cause{{Kind: "interrupt", Err: err}}, append(retained, timerRetained...)...))
 			}

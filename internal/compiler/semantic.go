@@ -4473,6 +4473,27 @@ func (c *checker) blockValue(b *Block, env localEnv, effect bool, result blockRe
 // expr and retained on the checked node; this accessor is deliberately a
 // projection rather than a second subtree walk.
 func (c *checker) expr(e *Expr, env localEnv, inEffect bool) checkedExpression {
+	if e.Kind == "name" && e.binding != nil && !e.handleReceiver && c.program.ownedForks {
+		// Spike #134 option H: a fork handle denotes its join recipe. The
+		// reading follows the local's type, not its name or binder form, so
+		// a handle bound through an if, a match or a pattern joins the same
+		// way. The receiver of a fiber operation keeps denoting the Fiber.
+		if local, bound := env[e.binding]; bound && c.isKind(local, "fiber") {
+			handle := &Expr{}
+			*handle = *e
+			handle.handleReceiver = true
+			*e = Expr{Kind: "call", Span: handle.Span, Left: &Expr{Kind: "member", Name: "join", Left: handle, Span: handle.Span}}
+			// Tooling keeps the source token: the original syntax entry now
+			// names the handle, so a query at the token is still a use of
+			// the local binding (review 2, M1 tooling failure).
+			if lexical := c.result.lexical; lexical != nil {
+				if id, original := lexical.expressions[e]; original {
+					delete(lexical.expressions, e)
+					lexical.expressions[handle] = id
+				}
+			}
+		}
+	}
 	t := c.checkedData("invalid")
 	if e.constructorType != nil {
 		c.diagnostic("EF127", "explicit application syntax requires a data constructor", e.Span)

@@ -79,6 +79,7 @@ var jsPrelude = []jsPreludeChunk{
 var jsPreludeChunkFor = map[string]string{
 	"scope":           "lifecycle",
 	"fork":            "fork",
+	"layer.worker":    "fork",
 	"fiber.join":      "fiber.join",
 	"fiber.cancel":    "fiber.cancel",
 	"fiber.interrupt": "fiber.interrupt",

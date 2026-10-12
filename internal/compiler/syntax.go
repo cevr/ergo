@@ -1,9 +1,13 @@
 package compiler
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"maps"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -66,14 +70,16 @@ type parser struct {
 	depth       int
 	noConstruct int
 	// owners counts the owner blocks (scope) lexically around the current
-	// position in a function body; forkBound names the locals bound to a
-	// fork handle in that body (spike #134 option H prototype).
-	owners    int
-	forkBound map[string]bool
+	// position in a function body; inBody is true inside a function body
+	// (spike #134 option H prototype).
+	owners int
+	inBody bool
 	// ownedForks applies option H's owner rule and fork-handle reading to a
-	// file written in the H surface (an edition-like switch for the
-	// prototype). Today's fixtures exercise ownerless forks and fiber values
-	// on purpose, so they keep today's rules.
+	// file written in the H surface. This per-file switch is prototype-only:
+	// the production switch is an explicit edition (note §6.2). Today's
+	// fixtures exercise ownerless forks and fiber values on purpose, so they
+	// keep today's rules. EFFRA_SPIKE134_OWNED=all forces the H rules on for
+	// every file, to measure the migration (note §8.3).
 	ownedForks bool
 	// subjectList is true when the innermost protected control header is a
 	// match subject list, whose commas delimit constructor subjects.
@@ -272,6 +278,8 @@ type LayerEntry struct {
 	Continuation bool
 }
 type Program struct {
+	// ownedForks marks a file in the spike #134 option H surface.
+	ownedForks              bool
 	interfaceProducer       bool
 	references              map[string]bool
 	semantic                *checker
@@ -421,6 +429,11 @@ func (a *MatchArm) EachPattern(visit func(subject int, pattern *MatchPattern)) {
 }
 
 type Expr struct {
+	// handleReceiver marks a name that denotes a Fiber itself rather than its
+	// join recipe (spike #134 H): the receiver of a fiber operation, the
+	// operand of interrupt, a let's whole value, or a block's yielded value.
+	// Every other read of a Fiber-typed local runs as its join.
+	handleReceiver   bool
 	constructorType  *sourceType
 	ResolvedTemplate *Record
 	Kind             string
@@ -694,13 +707,14 @@ func parseSyntax(source string) (program *Program, tokens []token, comments []Co
 			if fault, ok := value.(syntaxFault); ok {
 				program = nil
 				diagnostics = []Diagnostic{fault.diagnostic}
+				spike134DumpRefused(source, fault.diagnostic)
 			} else {
 				panic(value)
 			}
 		}
 	}()
-	p := parser{tokens: tokens, types: map[string]*sourceType{}, absent: &absentScan{}, genericAngles: map[int]bool{}, multiplications: map[int]bool{}, ownedForks: usesOptionHSurface(tokens)}
-	program = &Program{Comments: comments, Errors: map[string]Span{}, Bindings: map[string]Binding{}, UsedImports: map[string]bool{}, genericAngles: p.genericAngles, multiplications: p.multiplications}
+	p := parser{tokens: tokens, types: map[string]*sourceType{}, absent: &absentScan{}, genericAngles: map[int]bool{}, multiplications: map[int]bool{}, ownedForks: usesOptionHSurface(tokens) || os.Getenv("EFFRA_SPIKE134_OWNED") == "all"}
+	program = &Program{Comments: comments, Errors: map[string]Span{}, Bindings: map[string]Binding{}, UsedImports: map[string]bool{}, genericAngles: p.genericAngles, multiplications: p.multiplications, ownedForks: p.ownedForks}
 	program.typeExpressions = p.types
 	for p.peek().kind != "eof" {
 		switch p.peek().text {
@@ -901,6 +915,15 @@ func parseSyntax(source string) (program *Program, tokens []token, comments []Co
 				} else {
 					if p.accept("start") {
 						p.fail(p.peek(), "startup recipes are unsupported in static layers")
+					}
+					if p.accept("fork") {
+						// Spike #134 option H: a worker entry. The provision owns
+						// the child, so it lives as long as the provision.
+						entry.Kind = "worker"
+						entry.Value = p.expr(0)
+						layer.Entries = append(layer.Entries, entry)
+						p.accept(";")
+						continue
 					}
 					if p.accept("replace") {
 						entry.Kind = "replace"
@@ -1362,12 +1385,9 @@ func (p *parser) function(body bool) *Function {
 		f.Services, f.ServiceLabels = p.row(), p.lastRow
 	}
 	if body {
-		p.owners, p.forkBound = 0, nil
-		if p.ownedForks {
-			p.forkBound = map[string]bool{}
-		}
+		p.owners, p.inBody = 0, true
 		f.Body = p.block()
-		p.forkBound = nil
+		p.inBody = false
 	} else {
 		p.accept(";")
 	}
@@ -1427,15 +1447,6 @@ func (p *parser) block() *Block {
 			s.Name, s.NameSpan = name.text, name.span
 			p.expect("=")
 			s.Value = p.expr(0)
-			if p.forkBound != nil {
-				// Spike #134 option H: a local bound to a fork handle is the
-				// child's eventual result; running it joins the child.
-				if s.Value.Kind == "fork" {
-					p.forkBound[s.Name] = true
-				} else {
-					delete(p.forkBound, s.Name)
-				}
-			}
 		} else if p.accept("fail") {
 			s.Kind = "fail"
 			name := p.name()
@@ -1458,8 +1469,20 @@ func (p *parser) block() *Block {
 			s.Value = p.expr(0)
 		}
 		s.Extent = p.extent(start.span)
+		if s.Kind == "let" && s.Value != nil && s.Value.Kind == "name" {
+			// Spike #134 option H: binding a handle to another name moves the
+			// handle; it does not join it (review 2, m3).
+			s.Value.handleReceiver = true
+		}
 		b.Statements = append(b.Statements, s)
 		p.accept(";")
+	}
+	if n := len(b.Statements); n > 0 {
+		if last := b.Statements[n-1]; last.Kind == "expr" && last.Value != nil && last.Value.Kind == "name" {
+			// A block that yields a handle (an if or match branch selecting a
+			// child) yields the handle itself.
+			last.Value.handleReceiver = true
+		}
 	}
 	b.Extent = p.extent(open.span)
 	return b
@@ -1537,17 +1560,28 @@ func (p *parser) expr(min int) *Expr {
 			provider := &Expr{Kind: "name", Name: providers[i].text, Span: providers[i].span}
 			work = &Expr{Kind: "provide", Name: service.text, NameSpan: service.span, Left: work, Right: provider, Span: start.span}
 		}
-		e.Kind = "run"
-		e.Left = work
-	case start.text == "interrupt" && p.peek().kind == "name" && p.forkBound[p.peek().text]:
+		if len(layers) == 0 {
+			// One contract for every header (review 2, M3): a provide block is
+			// always an owner of its body. A layer header gets the provision
+			// owner from provideLayer; a header of service entries only gets a
+			// scope owner here, so what the body acquires closes with the block
+			// and cannot escape it, whatever the entries are.
+			e.Kind = "scope"
+			e.Then = &Block{Statements: []*Statement{{Kind: "expr", Value: &Expr{Kind: "run", Left: work, Span: start.span}, Span: start.span}}}
+		} else {
+			e.Kind = "run"
+			e.Left = work
+		}
+	case start.text == "interrupt" && p.ownedForks && p.peek().kind == "name":
 		// Spike #134 option H: `interrupt child` cancels the child and awaits
-		// its cleanup; a retained failure of the child is raised here.
+		// its cleanup; a retained failure of the child is raised here. The
+		// checker requires the operand to be a Fiber (fiberCall).
 		child := p.take()
-		handle := &Expr{Kind: "name", Name: child.text, Span: child.span}
+		handle := &Expr{Kind: "name", Name: child.text, Span: child.span, handleReceiver: true}
 		e.Kind = "run"
 		e.Left = &Expr{Kind: "call", Left: &Expr{Kind: "member", Name: "interrupt", Left: handle, Span: start.span}, Span: start.span}
 	case start.text == "fork":
-		if p.forkBound != nil && p.owners == 0 {
+		if p.ownedForks && p.inBody && p.owners == 0 {
 			// Spike #134 option H: no ownerless spawn. A child cannot outlive
 			// the block that owns it, so it cannot outlive its function.
 			p.fail(start, "fork needs an owner: put it inside scope { } or make it a race arm")
@@ -1627,6 +1661,10 @@ func (p *parser) expr(min int) *Expr {
 				body = p.block()
 			} else {
 				value := p.expr(0)
+				if value.Kind == "name" {
+					// An arm that selects a handle yields the handle (spike #134 H).
+					value.handleReceiver = true
+				}
 				body = &Block{Statements: []*Statement{{Kind: "expr", Value: value, Span: value.Span, Extent: value.Extent}}, Extent: value.Extent}
 			}
 			e.Arms = append(e.Arms, &MatchArm{Patterns: cells, Body: body, Span: pattern.Span, Extent: p.extent(pattern.Span)})
@@ -1658,10 +1696,11 @@ func (p *parser) expr(min int) *Expr {
 	case start.kind == "name":
 		e.Kind = "name"
 		e.Name = start.text
-		if p.forkBound[start.text] && !(p.peek().text == "." && p.at+1 < len(p.tokens) && forkHandleMethods[p.tokens[p.at+1].text]) {
-			// Spike #134 option H: a fork handle is the child's eventual result,
-			// so the name alone stands for joining it (`run child`).
-			e = &Expr{Kind: "call", Left: &Expr{Kind: "member", Name: "join", Left: e, Span: start.span}, Span: start.span}
+		if p.peek().text == "." && p.at+1 < len(p.tokens) && forkHandleMethods[p.tokens[p.at+1].text] {
+			// Spike #134 option H: the receiver of today's fiber methods keeps
+			// denoting the Fiber; every other read of a Fiber-typed local
+			// denotes its join recipe, decided by type in the checker.
+			e.handleReceiver = true
 		}
 	default:
 		p.fail(start, "expected expression")
@@ -2034,7 +2073,7 @@ func expressionName(e *Expr) string {
 	return ""
 }
 
-// forkHandleMethods are today's fiber methods; a fork-bound name followed by
+// forkHandleMethods are today's fiber methods; a Fiber-typed receiver of
 // one of them keeps today's spelling in the prototype.
 var forkHandleMethods = map[string]bool{"join": true, "interrupt": true, "cancel": true}
 
@@ -2055,4 +2094,17 @@ func usesOptionHSurface(tokens []token) bool {
 
 func isIdentByte(b byte) bool {
 	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_'
+}
+
+// spike134DumpRefused records a source refused by the owned-fork rule when
+// EFFRA_SPIKE134_DUMP names a directory, so the migration inventory and the
+// ef fix proof run over exactly the sources the forced rule refuses (note
+// §8.3). Prototype-only.
+func spike134DumpRefused(source string, diagnostic Diagnostic) {
+	dir := os.Getenv("EFFRA_SPIKE134_DUMP")
+	if dir == "" || diagnostic.Code != "EF002" || !strings.HasPrefix(diagnostic.Message, "fork needs an owner") {
+		return
+	}
+	sum := sha256.Sum256([]byte(source))
+	_ = os.WriteFile(filepath.Join(dir, hex.EncodeToString(sum[:8])+".ef"), []byte(source), 0o644)
 }

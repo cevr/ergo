@@ -58,8 +58,20 @@ type LayerPlan struct {
 	Owner                string      `json:"plannedOwner"`
 	Evidence             string      `json:"evidence"`
 	ChildFailurePolicy   string      `json:"childFailurePolicy"`
-	selected             map[string]*layerSelection
-	order                []string
+	// Workers are the spike #134 option H worker entries (`fork w()`): each
+	// is a child owned by the provision, started after the build publishes
+	// and closed before any node is released.
+	Workers  []LayerWorker `json:"workers,omitempty"`
+	selected map[string]*layerSelection
+	order    []string
+	workers  []*Expr
+}
+
+// LayerWorker is the inspection view of one worker entry.
+type LayerWorker struct {
+	Span         Span     `json:"span"`
+	Requirements []string `json:"requirements"`
+	Failures     []string `json:"failures"`
 }
 type LayerSite struct {
 	ID   string `json:"id"`
@@ -289,6 +301,22 @@ func (c *checker) assembleLayer(layer *Layer) *LayerPlan {
 			return plan
 		}
 	}
+	for _, entry := range layer.Entries {
+		if entry.Kind == "merge" {
+			if merged := c.layers[entry.Name]; merged != nil {
+				plan.workers = append(plan.workers, merged.workers...)
+				plan.Workers = append(plan.Workers, merged.Workers...)
+			}
+		}
+	}
+	for _, entry := range layer.Entries {
+		if entry.Kind == "worker" {
+			if worker, ok := c.checkLayerWorker(entry); ok {
+				plan.workers = append(plan.workers, entry.Value)
+				plan.Workers = append(plan.Workers, worker)
+			}
+		}
+	}
 	ids := make([]string, 0, len(variants))
 	for id := range variants {
 		ids = append(ids, id)
@@ -388,6 +416,21 @@ func (c *checker) assembleLayer(layer *Layer) *LayerPlan {
 			}
 		}
 	}
+	for _, worker := range plan.Workers {
+		for _, required := range worker.Requirements {
+			if dependency := services[required]; dependency != nil {
+				if !slices.Contains(plan.Provides, required) {
+					c.layerDiagnostic("EF135", "the prototype worker entry may use only exposed or outer services, not hidden "+required, worker.Span)
+				}
+			} else {
+				plan.Requirements = append(plan.Requirements, required)
+			}
+		}
+		plan.Failures = append(plan.Failures, worker.Failures...)
+	}
+	if len(plan.Failures) > 0 {
+		plan.Failures = normalized(plan.Failures)
+	}
 	plan.Requirements = normalized(plan.Requirements)
 	if layer.DeclaredServices {
 		declared := normalized(layer.Services)
@@ -408,6 +451,9 @@ func (c *checker) assembleLayer(layer *Layer) *LayerPlan {
 			if c.errors[name] == nil {
 				c.layerDiagnostic("EF102", "unknown failure "+name, layer.Span)
 			}
+		}
+		if extra := difference(plan.Failures, declared); len(extra) > 0 {
+			c.layerDiagnostic("EF134", "layer worker failures exceed raises annotation: "+strings.Join(extra, ", "), layer.Span)
 		}
 	}
 	// Dependency-first Kahn traversal is also the emitter's checked order.
@@ -460,6 +506,34 @@ func (c *checker) assembleLayer(layer *Layer) *LayerPlan {
 			Span: node.origin.Span, SelectionSpan: node.effective.Span, Public: node.public, Occurrences: node.occurrences, Replacements: append([]LayerSite{}, node.replacements...), Dependencies: normalized(edges[id]), Incoming: normalized(incoming[id]), Requirements: normalized(node.provider.Services), Failures: []string{}, Constructor: constructor, Parameters: publicParams(node.provider.Params), Arguments: arguments, Owner: "provision-build/node:" + id})
 	}
 	return plan
+}
+
+// checkLayerWorker checks a worker entry `fork w(args)`: a call of an effect
+// function with pure static arguments. Its rows become the layer's
+// construction rows: requirements the layer does not satisfy remain inputs,
+// and its failures are raised at the provision edge when it fails before the
+// provision closes (lifecycle: a retained child failure on a normal close).
+func (c *checker) checkLayerWorker(entry *LayerEntry) (LayerWorker, bool) {
+	expr := entry.Value
+	if expr == nil || expr.Kind != "call" || expr.Left.Kind != "name" {
+		c.layerDiagnostic("EF135", "a layer worker entry forks a call of an effect function: fork worker(...)", entry.Span)
+		return LayerWorker{}, false
+	}
+	for _, arg := range expr.Args {
+		if !c.staticLayerArgument(arg) {
+			c.layerDiagnostic("EF135", "layer worker arguments currently admit only pure literal, record and enum values", arg.Span)
+			return LayerWorker{}, false
+		}
+	}
+	previous := c.recordFacts
+	c.recordFacts = true
+	checked := c.expr(expr, localEnv{}, true)
+	c.recordFacts = previous
+	if !checked.isEffect() {
+		c.layerDiagnostic("EF105", "a layer worker entry requires an Effect value", expr.Span)
+		return LayerWorker{}, false
+	}
+	return LayerWorker{Span: entry.Span, Requirements: normalized(c.rowLabels(checked.serviceRow())), Failures: normalized(c.rowLabels(checked.failureRow()))}, true
 }
 
 func (c *checker) layerProvider(entry *LayerEntry) *Provider {
@@ -618,7 +692,12 @@ func (c *checker) provideLayer(e *Expr, env localEnv, inEffect bool) checkedExpr
 	// This profile admits pure constructors only, so preserve the complete
 	// program failure row, including any ordinary row parameter identity.
 	remaining := difference(c.rowLabels(program.serviceRow()), plan.Provides)
-	program.value = c.recontractRows(program, program.failureRow(), c.internRow(union(remaining, plan.Requirements)))
+	failureRow := program.failureRow()
+	if len(plan.Failures) > 0 {
+		// Worker failures surface at the provision edge (spike #134 H).
+		failureRow = c.internRow(union(c.rowLabels(failureRow), plan.Failures))
+	}
+	program.value = c.recontractRows(program, failureRow, c.internRow(union(remaining, plan.Requirements)))
 	// The program's layer 0 executes under the provision owner before the
 	// provision closes (design §5.4, M5): what it acquires is owned by the
 	// provision, and nothing the provision owns may survive its edge.

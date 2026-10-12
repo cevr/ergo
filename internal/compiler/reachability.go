@@ -670,6 +670,11 @@ func (p *applicationPlanner) expandLayer(plan *LayerPlan) {
 			p.expr(argument, nodeOrigin)
 		}
 	}
+	for _, worker := range plan.workers {
+		p.helper("fork", origin)
+		p.helper("layer.worker", origin)
+		p.expr(worker, origin)
+	}
 	for _, provided := range plan.Provides {
 		p.service(p.c.services[provided], origin, "layer-output")
 	}

@@ -334,6 +334,7 @@ var goEmissionHelpers = []struct{ name, source string }{
 	{"race", "func efRace[A any](left efEffect[A],right efEffect[A])efEffect[A]{return func(ctx efContext)efExit[A]{return er.Invoke(ctx.Runtime,er.Race(efToRuntime(ctx,left),efToRuntime(ctx,right)))}}\n"},
 	{"timeout", "func efTimeout[A any](program efEffect[A],duration int64)efEffect[A]{return func(ctx efContext)efExit[A]{if ctx.s_Scheduler==nil||ctx.s_Scheduler.m_sleep==nil{return er.Die[A](fmt.Errorf(\"missing provider Scheduler.sleep\"))};deadline:=ctx.s_Scheduler.m_sleep(duration);return er.Invoke(ctx.Runtime,er.TimeoutWithEffect(efToRuntime(ctx,program),efToRuntime(ctx,deadline)))}}\n"},
 	{"fork", "func efFork[A any](program efEffect[A])efEffect[*er.Fiber[A]]{return func(ctx efContext)efExit[*er.Fiber[A]]{return er.Invoke(ctx.Runtime,er.Fork(efToRuntime(ctx,program)))}}\n"},
+	{"layer.worker", "func efThenWorker[W, A any](worker efEffect[W],program efEffect[A])efEffect[A]{return func(ctx efContext)efExit[A]{started:=efFork(worker)(ctx);if started.IsFailure(){return er.Propagate[A](started)};return program(ctx)}}\n"},
 	{"fiber.join", "func efJoin[A any](fiber *er.Fiber[A])efEffect[A]{return efFromRuntime(fiber.Join())}\n"},
 	{"fiber.interrupt", "func efInterrupt[A any](fiber *er.Fiber[A])efEffect[struct{}]{return efFromRuntime(fiber.Interrupt())}\n"},
 	{codecLoweringHelper, goCodecHelpers},
