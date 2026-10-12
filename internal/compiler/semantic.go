@@ -455,6 +455,13 @@ type checker struct {
 	// erasedCodes are diagnostic codes dropped where they are reported (see
 	// checkParsedErasing); nil for every public compilation.
 	erasedCodes map[string]bool
+	// lawOrigin is the law check or law instance being checked, and
+	// lawDiagnostics attributes each diagnostic reported under one to it, so
+	// a failed law check discards its specializations' diagnostics (laws
+	// prototype). lawData marks the abstract type variables of law checks.
+	lawOrigin      *Function
+	lawDiagnostics []lawDiagnostic
+	lawData        map[TypeID]bool
 	// source is the checked text, used to place suggested edits.
 	source            string
 	publicationBytes  int
@@ -586,6 +593,10 @@ func (c *checker) ownershipPathsID(root TypeID, prefix string) []string {
 	var containsHandle func(TypeID) bool
 	containsHandle = func(name TypeID) bool {
 		n := c.node(name)
+		if c.lawDataVariable(name) {
+			// A law check's abstract type quantifies generated data.
+			return false
+		}
 		if n == nil || n.Kind == "type-variable" || n.Name == "File" || n.Kind == "fiber" || n.Kind == "recipe" {
 			// A stored recipe may hold managed handles captured from its
 			// arguments; it is an opaque leaf for ownership paths.
@@ -2221,6 +2232,7 @@ func checkParsedErasing(r *Result, program *Program, dir, source string, erased 
 	checkStart := time.Now()
 	c.check()
 	c.checkSatisfactions()
+	c.dropFailedSpecializations()
 	if len(r.Diagnostics) == 0 {
 		c.checkEvidence()
 		c.checkAdmissions()
@@ -2941,9 +2953,13 @@ func (c *checker) signature(f *Function) {
 	previousTypes, previousModule := c.typeContext, c.functionModule
 	c.typeContext, c.functionModule = c.templateContext(f.TypeParameters, f.Identity), f.Module
 	defer func() { c.typeContext, c.functionModule = previousTypes, previousModule }()
+	defer c.enterLaw(f)()
+	if f.LawCheck != nil {
+		c.lawDataVariables(f)
+	}
 	if len(f.TypeParameters) > 0 && operationOwner(f.Owner) {
 		c.diagnostic("EF125", "type parameters are unsupported on service operations and implementation methods; only row parameters are admitted", f.Span)
-	} else if len(f.TypeParameters) > 0 && (f.Module == "" || f.Module == currentModuleIdentity) {
+	} else if len(f.TypeParameters) > 0 && f.LawCheck == nil && (f.Module == "" || f.Module == currentModuleIdentity) {
 		c.diagnostic("EF127", "user generic functions are unavailable; use an explicit compiler-distributed declaration", f.Span)
 	}
 	previous := c.rowContext
@@ -2975,6 +2991,7 @@ func (c *checker) signature(f *Function) {
 			c.diagnostic("EF101", "duplicate parameter "+p.Name, p.Span)
 		}
 		names[p.Name] = true
+		c.refuseEvidenceLawParameter(f, p)
 	}
 	for _, name := range normalized(f.Errors) {
 		if c.rowParameter(name, "raises") {
@@ -4040,6 +4057,7 @@ func (c *checker) functionWithLocals(f *Function, record bool, locals []Param, c
 	previousTypes := c.typeContext
 	c.typeContext = c.templateContext(f.TypeParameters, f.Identity)
 	defer func() { c.typeContext = previousTypes }()
+	defer c.enterLaw(f)()
 	previousModule := c.functionModule
 	c.functionModule = f.Module
 	defer func() { c.functionModule = previousModule }()
@@ -4442,8 +4460,13 @@ func (c *checker) blockValue(b *Block, env localEnv, effect bool, result blockRe
 		killed = unionStrings(killed, t.kills)
 		out.evaluation = c.unionEvaluationFacts(current, t.executed)
 		if s.Kind == "let" {
-			if entry := s.binding.rebinds; entry != nil && entry.entry != nil {
+			if entry := s.binding.rebinds; entry != nil && entry.check != nil {
+				c.diagnostic("EF101", "duplicate local "+s.Name+": "+s.Name+" is the contract entry "+entry.check.Entry+", a binder of every law of its contract; a let cannot redeclare a visible binder", s.Span)
+			} else if entry != nil && entry.entry != nil {
 				c.diagnostic("EF101", "duplicate local "+s.Name+": "+s.Name+" is the contract entry "+entry.entry.Entry+", which this law's satisfaction binds to "+entry.entry.Declaration+"; a let cannot redeclare a visible binder", s.Span)
+			} else if entry != nil && entry.Kind == "law" {
+				// A law is not a binder a let could shadow by mistake: it is
+				// refused wherever it is named, so a local may reuse its name.
 			} else if s.binding.rebinds != nil {
 				c.diagnostic("EF101", "duplicate local "+s.Name, s.Span)
 			}
@@ -4504,7 +4527,8 @@ func (c *checker) expr(e *Expr, env localEnv, inEffect bool) checkedExpression {
 		if e.binding != nil {
 			v, bound := env[e.binding]
 			if !bound {
-				// The binder was rejected by its own diagnostic.
+				c.refuseLawBinder(e)
+				// Otherwise the binder was rejected by its own diagnostic.
 				break
 			}
 			c.observeLocalUse(e, v)

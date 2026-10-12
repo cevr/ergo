@@ -1,14 +1,20 @@
 // Probe P1 (review 3): a named argument whose label is spelled like the
 // entry same, where the callee also has a parameter spelled like the bound
-// function sameI. A label is never a reference, so pick(same: a) binds pick's
-// parameter same and returns a; the law runs the lawful declaration sameI
+// function sameI. A label is never a reference, so pick(same: n) binds pick's
+// parameter same and returns n; the law runs the lawful declaration sameI
 // and is tested on both targets. Token substitution (8b02919b) rewrote the
 // label to sameI, so the call bound the other parameter, still checked,
-// returned 0, and refuted a lawful function: a miscompile.
+// returned 0, and refuted a lawful function: a miscompile. Review 4: the law
+// is checked against the contract, where a: T is abstract, so the label
+// carries the i64 parameter n rather than a.
 contract Eq<T> {
     same: fn(T, T) -> bool
-    law reflexive(a: T) {
-        same(pick(same: a), a)
+    law reflexive(a: T, n: i64) {
+        if pick(same: n) == n {
+            same(a, a)
+        } else {
+            false
+        }
     }
 }
 

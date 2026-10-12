@@ -1,0 +1,24 @@
+// Probe Major 2 (review 4): a contract type parameter spelled bool. A law
+// returns the built-in bool, which no type parameter substitutes, so a body
+// of type i64 is refused when the law is checked against the contract. At
+// ad08a82e the generated `-> bool` was read through the substitution and
+// became i64: JavaScript reported tested by truthiness and admitted the
+// build, and the Go build failed in generated code.
+contract C<bool> {
+    same: fn(bool, bool) -> i64
+    law reflexive(a: bool) {
+        same(a, a)
+    }
+}
+
+fn sameI(a: i64, b: i64) -> i64 {
+    1
+}
+
+i64 satisfies C<i64> cases 20 {
+    same = sameI
+}
+
+effect fn main() -> bool {
+    true
+}

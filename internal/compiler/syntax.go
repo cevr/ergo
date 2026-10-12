@@ -97,6 +97,10 @@ type parser struct {
 	// consulted only where the grammar reads a type, so a value, label or
 	// field spelled like a type parameter is never touched.
 	typeParams map[string][]token
+	// builtinTypes marks the token indices of the generated law result type:
+	// a law returns the built-in bool, which no type parameter substitutes,
+	// even one spelled bool (review 4, Major 2).
+	builtinTypes map[int]bool
 }
 type Param struct {
 	// Evidence is the parameter's evidence annotation; Type is its carrier.
@@ -187,18 +191,21 @@ type Function struct {
 	// ReturnEvidence is the result's evidence annotation (laws prototype).
 	Law            *LawInstance `json:"-"`
 	ReturnEvidence *EvidenceRef `json:"-"`
-	Params         []Param
-	Return         string
-	Effect         bool
-	Errors         []string
-	Services       []string
-	Body           *Block
-	Span           Span
-	DeclSpan       Span `json:"-"`
-	Extent         Span `json:"-"`
-	ReturnSpan     Span `json:"-"`
-	Ownership      []OwnershipFact
-	Captures       []OwnershipFact
+	// LawCheck is set on the function that checks one contract law once
+	// against the contract's typed entries; it is never emitted.
+	LawCheck   *LawCheck `json:"-"`
+	Params     []Param
+	Return     string
+	Effect     bool
+	Errors     []string
+	Services   []string
+	Body       *Block
+	Span       Span
+	DeclSpan   Span `json:"-"`
+	Extent     Span `json:"-"`
+	ReturnSpan Span `json:"-"`
+	Ownership  []OwnershipFact
+	Captures   []OwnershipFact
 	// Identity is assigned by the checker from the canonical callable
 	// contract. The source name remains a projection used by the emitters.
 	Identity       string    `json:"-"`
@@ -316,6 +323,7 @@ type Program struct {
 	Satisfactions []*Satisfaction
 	EvidenceDecls []*EvidenceDecl
 	LawInstances  []*LawInstance
+	LawChecks     []*LawCheck
 	Mints         map[*Expr]*EvidenceRef
 	Admissions    []*EvidenceAdmission
 }
@@ -1133,7 +1141,7 @@ func (p *parser) typeAnnotation() (string, Span) {
 		p.types[name] = form
 		return done(name)
 	}
-	if argument, ok := p.typeParams[p.peek().text]; ok && p.peek().kind == "name" {
+	if argument, ok := p.typeParams[p.peek().text]; ok && p.peek().kind == "name" && !p.builtinTypes[p.at] {
 		return p.typeArgument(p.take(), argument, start)
 	}
 	name := p.name()
@@ -1653,10 +1661,12 @@ func (p *parser) expr(min int) *Expr {
 			continue
 		}
 		if (p.noConstruct == 0 || p.constructorBrace()) && p.peek().text == "{" && (e.Kind == "name" || e.Kind == "member") {
+			p.refuseTypeParameterConstructor(e)
 			e = &Expr{Kind: "construct", Left: e, Fields: p.fieldValues(), Span: e.Span}
 			continue
 		}
 		if (e.Kind == "name" || e.Kind == "member") && p.genericApplicationAhead() {
+			p.refuseTypeParameterConstructor(e)
 			if e.constructorType != nil {
 				p.fail(p.peek(), "constructor application arguments may be supplied only once")
 			}

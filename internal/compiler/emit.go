@@ -312,7 +312,9 @@ func (r *Result) emitJSModule(surface jsSurface) (JSModule, error) {
 			}
 		}
 		out.WriteString("const " + f.jsEmissionName() + " = " + jsFunction(f) + ";\n")
-		if f.Module == currentModuleIdentity && f.codec == nil && functionCrossesEvidence(f) {
+		if f.Law != nil {
+			// A law is not a value: the test module runs it and exports nothing.
+		} else if f.Module == currentModuleIdentity && f.codec == nil && functionCrossesEvidence(f) {
 			if !evidenceSupport {
 				js, types := r.jsEvidenceSupport()
 				out.WriteString(js)

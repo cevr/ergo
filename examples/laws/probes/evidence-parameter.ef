@@ -1,0 +1,25 @@
+// Probe m2 (review 4): a law parameter of evidence type. A law quantifies
+// generated data, and evidence is established only by a mint, so the
+// parameter is refused (EF171) before any harness is generated. At ad08a82e
+// the Go harness generated (forged) the evidence and the JavaScript harness
+// panicked on the unresolved index nope.
+contract Eq<T> {
+    same: fn(T, T) -> bool
+    law reflexive(a: T, s: Same<i64, nope>) {
+        same(a, a)
+    }
+}
+
+evidence Same<S> by Eq.same
+
+fn sameI(a: i64, b: i64) -> bool {
+    a == b
+}
+
+i64 satisfies Eq<i64> cases 20 {
+    same = sameI
+}
+
+effect fn main() -> bool {
+    true
+}

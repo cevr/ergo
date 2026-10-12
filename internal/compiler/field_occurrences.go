@@ -42,6 +42,11 @@ func (c *checker) callableFieldLayout(id TypeID, memo map[TypeID]bool, visiting 
 		memo[id] = true
 		return true
 	}
+	if c.lawDataVariable(id) {
+		// A law check's abstract type quantifies generated data: no handle.
+		memo[id] = false
+		return false
+	}
 	if n.Kind == "type-variable" {
 		// An unresolved declaration variable is not a proof of an empty layout.
 		memo[id] = true
@@ -171,7 +176,7 @@ func (c *checker) parameterFieldOccurrences(f *Function, parameter, path string,
 	}
 	fields, ok := c.checkedFields(id)
 	if !ok {
-		if n := c.node(id); n != nil && n.Kind == "type-variable" {
+		if n := c.node(id); n != nil && n.Kind == "type-variable" && !c.lawDataVariable(id) {
 			c.diagnostic("EF127", "field layout of an unresolved type parameter is unavailable", f.Span)
 		}
 		return nil

@@ -5,7 +5,9 @@
 // declaration sameI, which is not reflexive: the condition holds
 // (false == false) and the arm returns false, so the law is refuted at a = 0
 // on both targets. Token substitution (8b02919b) rewrote every same to sameI,
-// which named the local, and the program was refused with EF103.
+// which named the local, and the program was refused with EF103. Review 4:
+// the law is checked against the contract, where a: T is abstract, so the
+// arm's binder (an i64) is compared with itself rather than passed to same.
 enum Box {
     Value { sameI: i64 }
 }
@@ -16,7 +18,11 @@ contract Eq<T> {
         let sameI = a
         if same(sameI, a) == same(a, sameI) {
             match b {
-                Box.Value { sameI } => same(sameI, sameI)
+                Box.Value { sameI } => if sameI == sameI {
+                    same(a, a)
+                } else {
+                    true
+                }
             }
         } else {
             true

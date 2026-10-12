@@ -409,7 +409,7 @@ func (r *Result) jsLawHarness() string {
 				names = append(names, quoted(law.names[i]))
 			}
 			out.WriteString(",params:[" + strings.Join(params, ",") + "],names:[" + strings.Join(names, ",") + "],check:")
-			fn := "__ef_function_" + instance.Function.Name
+			fn := instance.Function.jsEmissionName()
 			if instance.Function.Effect {
 				out.WriteString("async(args)=>{const exit=await __ef_lawRunEffect(" + fn + "(...args));if(!Exit.isSuccess(exit))return [false,__ef_lawCause(exit.cause)];return exit.value?[true,'']:[false,'returned false'];}")
 			} else {

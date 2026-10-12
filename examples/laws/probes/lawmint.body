@@ -1,0 +1,17 @@
+
+// Probe m3 (review 1): a law body cannot mint.
+contract Minty<T> {
+    pick: fn(T) -> T
+    law mints(t: T, u: Trio) {
+        let v = pick(t)
+        oldest(mint SortedBy<Trio, compareUsers>(u)) >= 0
+    }
+}
+
+fn sameTrio(t: Trio) -> Trio {
+    t
+}
+
+Trio satisfies Minty<Trio> cases 5 {
+    pick = sameTrio
+}

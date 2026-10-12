@@ -1,0 +1,32 @@
+// Probe m1 (review 4): a construction whose head is spelled like the
+// contract's type parameter T. In a law, T is the contract's type parameter,
+// an abstract type with no constructor, so `T { v: 7 }` is refused; the
+// global record T is not in scope under that spelling. At ad08a82e T meant
+// i64 in `a: T` and the global record in `T { v: 7 }`, and the law was tested.
+record T {
+    v: i64
+}
+
+contract Eq<T> {
+    same: fn(T, T) -> bool
+    law reflexive(a: T) {
+        let t = T { v: 7 }
+        if t.v == 7 {
+            same(a, a)
+        } else {
+            false
+        }
+    }
+}
+
+fn sameI(a: i64, b: i64) -> bool {
+    a == b
+}
+
+i64 satisfies Eq<i64> cases 20 {
+    same = sameI
+}
+
+effect fn main() -> bool {
+    true
+}

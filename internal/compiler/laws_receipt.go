@@ -1,8 +1,11 @@
 package compiler
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"slices"
 	"sort"
 	"strings"
@@ -178,20 +181,76 @@ type LawRefutation struct {
 	Failure        string `json:"failure"`
 }
 
+// decodeLawFile decodes exactly one JSON value into out, refusing unknown
+// fields and anything after the value. Decoder.More reports only whether
+// another array element or object member follows, so a stray `}` or `]`
+// after the value passes it; decoding a second value and requiring io.EOF
+// refuses every trailing token (review 4, m4).
+func decodeLawFile(data []byte, out any, kind string) error {
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(out); err != nil {
+		return err
+	}
+	var rest json.RawMessage
+	if err := decoder.Decode(&rest); !errors.Is(err, io.EOF) {
+		return fmt.Errorf("data after the %s object", kind)
+	}
+	return nil
+}
+
+// DecodeLawReceiptFile reads a receipt file strictly, as a ledger is read
+// (review 4, m3): one JSON object of schema 2, with no unknown field and
+// nothing after it, naming its revision, source, target and root seed, with
+// a laws list whose every entry names its law instance, logical law and
+// provider and has a known status. Anything else is an error, which the CLI
+// refuses (EF191): `null` or `{}` read as a zero receipt would be stale,
+// which a build that gates no evidence admits with only the EF173 note.
+func DecodeLawReceiptFile(data []byte) (*LawReceipts, error) {
+	var out LawReceipts
+	if err := decodeLawFile(data, &out, "receipt"); err != nil {
+		return nil, err
+	}
+	switch {
+	case out.SchemaVersion != 2:
+		return nil, fmt.Errorf("schemaVersion %d, want 2", out.SchemaVersion)
+	case out.Revision == "":
+		return nil, fmt.Errorf("no revision")
+	case out.Source == "":
+		return nil, fmt.Errorf("no source digest")
+	case out.Target != "go" && out.Target != "js":
+		return nil, fmt.Errorf("target %q, want go or js", out.Target)
+	case out.RootSeed == "":
+		return nil, fmt.Errorf("no root seed")
+	case out.Laws == nil:
+		return nil, fmt.Errorf("no laws list")
+	}
+	for i, law := range out.Laws {
+		switch {
+		case law.ID == "" || law.Law == "" || law.Provider == "":
+			return nil, fmt.Errorf("law %d does not name its instance, logical law and provider", i)
+		case !slices.Contains([]string{"tested", "refuted", "trusted", "unresolved"}, law.Status):
+			return nil, fmt.Errorf("law %d has status %q, want tested, refuted, trusted or unresolved", i, law.Status)
+		case law.BoundTarget != "" && law.BoundTarget != "go" && law.BoundTarget != "js":
+			return nil, fmt.Errorf("law %d is bound to %q, want go or js", i, law.BoundTarget)
+		case (law.Status == "trusted" || law.Status == "unresolved") && law.Justifier == "":
+			return nil, fmt.Errorf("law %d is %s with no justifier", i, law.Status)
+		case law.Cases < 0 || law.Digest == "":
+			return nil, fmt.Errorf("law %d has no case count or digest", i)
+		}
+	}
+	return &out, nil
+}
+
 // DecodeLawRefutations reads a ledger file strictly: one JSON object of
 // schema 1, with no unknown field and nothing after it, naming its inputs,
 // with every refutation keyed and placed on go, js or both, and a
 // single-target one naming its law instance. Anything else is an error,
 // which the CLI refuses (EF191) rather than reading as an empty ledger.
 func DecodeLawRefutations(data []byte) (*LawRefutations, error) {
-	decoder := json.NewDecoder(strings.NewReader(string(data)))
-	decoder.DisallowUnknownFields()
 	var out LawRefutations
-	if err := decoder.Decode(&out); err != nil {
+	if err := decodeLawFile(data, &out, "ledger"); err != nil {
 		return nil, err
-	}
-	if decoder.More() {
-		return nil, fmt.Errorf("data after the ledger object")
 	}
 	switch {
 	case out.SchemaVersion != 1:

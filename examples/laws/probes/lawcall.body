@@ -1,5 +1,8 @@
 
-// Probe m3 (review 1): a law is not a value, and a law body cannot mint.
+// Probe m3 (review 1; review 4): a law is not a value. Since review 4 a law
+// has no spelling outside its contract, so the elaborated spelling an
+// earlier prototype exposed names nothing (EF102), and a law body that
+// names another law of its contract is refused (EF178).
 fn callsLaw(u: User) -> bool {
     law__Order__User__reflexive(u)
 }
@@ -7,7 +10,12 @@ fn callsLaw(u: User) -> bool {
 contract Minty<T> {
     pick: fn(T) -> T
     law mints(t: T) {
-        oldest(mint SortedBy<Trio, compareUsers>(pick(t))) >= 0
+        let u = pick(t)
+        true
+    }
+    law stores(t: T) {
+        let f = mints
+        true
     }
 }
 

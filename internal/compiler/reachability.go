@@ -488,7 +488,7 @@ func (p *applicationPlanner) root(symbol *Symbol, reason string) {
 // declarations are type-only in JavaScript and need no value root.
 func (p *applicationPlanner) librarySurface() {
 	for _, f := range p.r.Program.checkedFunctions() {
-		if f.Module == currentModuleIdentity && f.Law == nil {
+		if f.Module == currentModuleIdentity && f.Law == nil && f.LawCheck == nil {
 			p.function(f, applicationOrigin{}, "export")
 		}
 	}

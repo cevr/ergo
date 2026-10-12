@@ -1,0 +1,23 @@
+// Probe Major 1 (review 4), arity: a law calls the entry same: fn(T, T) ->
+// bool with one argument. The entry has exactly two parameters, so the call
+// is refused (EF106) when the law is checked against the contract. At
+// ad08a82e the provider's default filled the gap: same(a) ran sameI(a, 0),
+// an arity the entry does not have.
+contract Eq<T> {
+    same: fn(T, T) -> bool
+    law reflexive(a: T) {
+        same(a)
+    }
+}
+
+fn sameI(a: i64, b: i64 = 0) -> bool {
+    a == b
+}
+
+i64 satisfies Eq<i64> cases 20 {
+    same = sameI
+}
+
+effect fn main() -> bool {
+    true
+}

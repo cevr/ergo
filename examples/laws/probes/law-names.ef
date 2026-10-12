@@ -1,0 +1,76 @@
+// Probe o3 (review 4): generated law names are collision-free by
+// construction. A law has no source spelling (its checked name contains a
+// space, and its emitted name lives in a namespace of its own), so a user
+// function spelled like an earlier elaborated name is an ordinary function,
+// and two laws whose contract and subject names join to the same
+// underscore spelling are distinct. Through ad08a82e the elaborated name was
+// law__<contract>__<subject>__<law>: the user function below was refused
+// (EF101), and so were the two laws l of A__B@C and A@B__C.
+record C {
+    v: i64
+}
+
+record B__C {
+    v: i64
+}
+
+contract A__B<T> {
+    same: fn(T, T) -> bool
+    law l(a: T) {
+        same(a, a)
+    }
+}
+
+contract A<T> {
+    same: fn(T, T) -> bool
+    law l(a: T) {
+        same(a, a)
+    }
+}
+
+contract Eq<T> {
+    same: fn(T, T) -> bool
+    law reflexive(a: T) {
+        same(a, a)
+    }
+}
+
+fn sameC(a: C, b: C) -> bool {
+    a.v == b.v
+}
+
+fn sameBC(a: B__C, b: B__C) -> bool {
+    a.v == b.v
+}
+
+fn sameI(a: i64, b: i64) -> bool {
+    a == b
+}
+
+C satisfies A__B<C> cases 5 {
+    same = sameC
+}
+
+B__C satisfies A<B__C> cases 5 {
+    same = sameBC
+}
+
+i64 satisfies Eq<i64> cases 5 {
+    same = sameI
+}
+
+fn law__Eq__i64__reflexive(a: i64) -> bool {
+    a == 7
+}
+
+fn law__A__B__C__l(a: i64) -> bool {
+    a == 7
+}
+
+effect fn main() -> bool {
+    if law__Eq__i64__reflexive(7) {
+        law__A__B__C__l(7)
+    } else {
+        false
+    }
+}

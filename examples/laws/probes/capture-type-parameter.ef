@@ -4,7 +4,9 @@
 // data: the law runs the declaration sameI, which is not reflexive, and is
 // refuted at a = 0 on both targets. Token substitution (8b02919b) rewrote
 // every T token to i64, the label included, and the program was refused for
-// a field Tagged does not have.
+// a field Tagged does not have. Review 4: the law is checked against the
+// contract, where a: T is abstract, so the field holds a literal rather than
+// a; a construction headed by T itself is refused (type-constructor.ef).
 record Tagged {
     T: i64
 }
@@ -12,8 +14,12 @@ record Tagged {
 contract Eq<T> {
     same: fn(T, T) -> bool
     law reflexive(a: T) {
-        let T = Tagged { T: a }
-        same(T.T, T.T)
+        let T = Tagged { T: 1 }
+        if T.T == 1 {
+            same(a, a)
+        } else {
+            true
+        }
     }
 }
 

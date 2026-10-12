@@ -17,6 +17,24 @@ type localBinding struct {
 	// the checker: a reference resolved to it becomes a global reference to
 	// that declaration.
 	entry *lawEntryBinding
+	// check is set on a contract entry binder of a law check (Kind "entry"):
+	// a reference resolves to the entry's parameter, so a call through it is
+	// a positional callable call of the entry's declared type. A codec entry
+	// resolves only as `entry.encode` or `entry.decode`.
+	check *lawCheckBinding
+	// law names the contract law a law-body binder of Kind "law" stands
+	// for: a law is not a value, so the checker refuses any reference
+	// (EF178).
+	law string
+}
+
+// lawCheckBinding is a law check's entry binder: the entry and the
+// parameters that stand for it.
+type lawCheckBinding struct {
+	Entry    string
+	Type     string
+	callable *localBinding
+	witness  map[string]*localBinding
 }
 
 // localEnv holds the checked value of each binder in scope.
@@ -165,6 +183,22 @@ func (r *resolver) function(f *Function, outer lexicalScope) {
 	// prototype), as a provider's configuration encloses its methods: the
 	// law's parameters and pattern binders shadow them, a let cannot
 	// redeclare them, and a reference resolves to the bound declaration.
+	//
+	// A law check (review 4) binds each entry to its leading parameters
+	// instead, so the body sees only the entry's declared type. Both bind
+	// the contract's laws, so naming one is refused (EF178) rather than read
+	// as an unknown value.
+	var contract *Contract
+	if f.Law != nil {
+		contract = f.Law.Contract
+	} else if f.LawCheck != nil {
+		contract = f.LawCheck.Contract
+	}
+	if contract != nil {
+		for _, law := range contract.Laws {
+			scope.values[law.Name] = &localBinding{Kind: "law", Name: law.Name, law: contract.Name + "." + law.Name}
+		}
+	}
 	if f.Law != nil {
 		for _, entry := range f.Law.Contract.Entries {
 			binding := f.Law.entries[entry.Name]
@@ -172,9 +206,21 @@ func (r *resolver) function(f *Function, outer lexicalScope) {
 		}
 	}
 	r.row(f.Services, "uses", scope)
+	hidden := 0
+	if f.LawCheck != nil {
+		hidden = f.LawCheck.Hidden
+	}
+	parameters := map[string]*localBinding{}
 	for i := range f.Params {
+		if i == hidden && f.LawCheck != nil {
+			r.lawCheckEntries(f.LawCheck, parameters, scope)
+		}
 		r.sourceType(f.Params[i].sourceType, scope)
-		scope.values[f.Params[i].Name] = r.bind(&f.Params[i], "parameter")
+		parameters[f.Params[i].Name] = r.bind(&f.Params[i], "parameter")
+		scope.values[f.Params[i].Name] = parameters[f.Params[i].Name]
+	}
+	if f.LawCheck != nil && hidden == len(f.Params) {
+		r.lawCheckEntries(f.LawCheck, parameters, scope)
 	}
 	// Defaults are declaration contracts, not body expressions. Resolve them
 	// after every parameter has entered scope so an earlier or later parameter
@@ -184,6 +230,23 @@ func (r *resolver) function(f *Function, outer lexicalScope) {
 	}
 	r.sourceType(f.returnType, scope)
 	r.block(f.Body, scope)
+}
+
+// lawCheckEntries binds a law check's entries, after its entry parameters
+// and before the law's own parameters, which shadow them.
+func (r *resolver) lawCheckEntries(check *LawCheck, parameters map[string]*localBinding, scope lexicalScope) {
+	for _, entry := range check.entries {
+		binding := &lawCheckBinding{Entry: entry.Entry, Type: entry.Type}
+		if entry.Callable != "" {
+			binding.callable = parameters[entry.Callable]
+		} else {
+			binding.witness = map[string]*localBinding{}
+			for operation, parameter := range entry.Witness {
+				binding.witness[operation] = parameters[parameter]
+			}
+		}
+		scope.values[entry.Name] = &localBinding{Kind: "entry", Name: entry.Name, check: binding}
+	}
 }
 
 func (r *resolver) block(b *Block, outer lexicalScope) {
@@ -208,9 +271,22 @@ func (r *resolver) expr(e *Expr, scope lexicalScope) {
 	if e == nil {
 		return
 	}
+	if e.Kind == "member" && e.Left != nil && e.Left.Kind == "name" {
+		if b := scope.values[e.Left.Name]; b != nil && b.check != nil && b.check.witness[e.Name] != nil {
+			// A codec entry's operation is its parameter in a law check.
+			operation := b.check.witness[e.Name]
+			e.Kind, e.Name, e.Left, e.binding = "name", operation.Name, nil, operation
+			return
+		}
+	}
 	switch e.Kind {
 	case "name", "provideLayer":
 		e.binding = scope.values[e.Name]
+		if e.binding != nil && e.binding.check != nil && e.binding.check.callable != nil {
+			// A law check's entry is its parameter: a callable value of the
+			// entry's declared type, whatever a satisfaction binds.
+			e.Name, e.binding = e.binding.check.callable.Name, e.binding.check.callable
+		}
 		if e.binding != nil && e.binding.entry != nil {
 			// A contract entry resolves to the declaration its satisfaction
 			// binds, as a global reference: no local can intercept it,

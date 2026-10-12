@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Laws prototype (#125), review probes (reviews 1 to 3). Each probe is a
+# Laws prototype (#125), review probes (reviews 1 to 4). Each probe is a
 # program that an earlier prototype accepted or answered wrongly, or a
 # control beside one; each must now be refused, or answer correctly, on Go
 # and on JavaScript. A probe prints PASS or FAIL with the observation. The
@@ -458,10 +458,15 @@ done
 compose entry.ef entry.body
 refused m2 entry.ef EF177 "entry label has type fn(User)->string, but sortedTrio has type fn(Trio)->bool"
 
-# m3: a law is not a value, and a law body cannot mint.
+# m3: a law is not a value, and a law body cannot mint. Since review 4 a
+# law has no spelling outside its contract (o3): the elaborated spelling an
+# earlier prototype exposed names nothing, and a law body that names another
+# law of its contract is refused.
 compose lawcall.ef lawcall.body
-refused m3-call lawcall.ef EF178 "is the law Order.reflexive@User, and a law is not a value"
-refused m3-mint lawcall.ef EF181 "a law body states an obligation and is never a construction site"
+refused m3-call lawcall.ef EF178 "mints is the law Minty.mints, and a law is not a value"
+refused m3-spelling lawcall.ef EF102 "unknown function or service method"
+compose lawmint.ef lawmint.body
+refused m3-mint lawmint.ef EF181 "a law body states an obligation and is never a construction site"
 
 # P1 (review 3): law bodies are elaborated binding-aware. A contract entry
 # resolves through the law's enclosing entry scope to the declaration the
@@ -498,8 +503,93 @@ discharged P1-named-argument capture-named-argument.ef "tested"
 # The entry is a binder of the law's enclosing scope: a let spelled like it
 # redeclares a visible binder, which Effra refuses everywhere (EF101), and a
 # law body is no exception to "a law is not a value" (EF178).
-refused P1-entry-let capture-entry-let.ef EF101 "same is the contract entry Eq.same, which this law's satisfaction binds to sameI"
-refused P1-law-call capture-law-call.ef EF178 "law__Eq__i64__reflexive is the law Eq.reflexive@i64, and a law is not a value"
+refused P1-entry-let capture-entry-let.ef EF101 "same is the contract entry Eq.same, a binder of every law of its contract"
+refused P1-law-call capture-law-call.ef EF178 "reflexive is the law Eq.reflexive, and a law is not a value"
+
+# Review 4: a law is checked once against its contract's typed entries, then
+# specialized per satisfaction. An entry is a callable value of its declared
+# type (positional, exact arity, EF106); the contract's type parameters are
+# abstract; the result is the built-in bool.
+for name in entry-labels entry-arity entry-positional result-bool type-constructor evidence-parameter law-names; do
+  cp "$here/probes/$name.ef" "$name.ef"
+done
+# Major 1: the provider's labels and defaults are invisible to the law.
+refused R4-M1-labels entry-labels.ef EF106 "callable values take positional arguments; remove label x"
+refused R4-M1-arity entry-arity.ef EF106 "incorrect callback argument count"
+discharged R4-M1-control entry-positional.ef "refuted at a = 0; refuted at a = 0, b = 0; tested; tested"
+# Major 2: a contract parameter spelled bool does not capture the result.
+refused R4-M2-bool result-bool.ef EF106 "body returns i64; expected bool"
+sed -e 's/contract C<bool>/contract C<T>/' -e 's/fn(bool, bool)/fn(T, T)/' -e 's/(a: bool)/(a: T)/' result-bool.ef > result-T.ef
+refused R4-M2-control result-T.ef EF106 "body returns i64; expected bool"
+# m1: a type parameter has no constructor, whatever is declared under its spelling.
+refused R4-m1 type-constructor.ef EF002 "T is a contract type parameter in this law"
+# m2: an evidence-typed law parameter is refused at check time; no harness
+# is generated, so neither target forges evidence or panics.
+refused R4-m2 evidence-parameter.ef EF171 "quantifies s: Same<i64, nope>, which has no generator"
+panicked=""
+for target in go js; do
+  "$ef" test --target "$target" evidence-parameter.ef > "evidence-parameter.$target.out" 2>&1; code=$?
+  if [[ $code -eq 2 ]] || grep -aq 'panic\|nil pointer' "evidence-parameter.$target.out" || [[ -e "dist/evidence-parameter.laws.$target.json" ]]; then
+    panicked="$panicked $target(exit=$code)"
+  fi
+done
+if [[ -z "$panicked" ]]; then
+  pass R4-m2-test "ef test refuses on go and js before any harness runs: no receipt, no panic"
+else
+  fail R4-m2-test "harness ran or panicked on:$panicked; $(head -c 200 evidence-parameter.js.out)"
+fi
+# o3: generated law names are collision-free by construction.
+discharged R4-o3 law-names.ef "tested; tested; tested"
+out_go=$("$ef" run law-names.ef 2>&1); out_js=$("$ef" run --target js law-names.ef 2>&1)
+if [[ "$out_go" == true && "$out_js" == true ]]; then
+  pass R4-o3-run "user functions spelled law__Eq__i64__reflexive and law__A__B__C__l check and run beside the laws on go and js"
+else
+  fail R4-o3-run "go=$(head -c 200 <<< "$out_go") js=$(head -c 200 <<< "$out_js")"
+fi
+# o1: a live run on both targets may add refutations but never replaces the
+# ledger, so it cannot clear a refutation a non-live run recorded.
+ledger=dist/law-names.laws.refutations.json
+jq -c '.refutations += [{"key": "*", "target": "both", "failure": "standing refutation from a non-live run"}]' "$ledger" > law-names.ledger && cp law-names.ledger "$ledger"
+"$ef" test --live --target both law-names.ef > law-names.live.out 2> law-names.live.err
+kept=$(jq -r '[.refutations[] | .failure] | join(",")' "$ledger" 2>/dev/null)
+if [[ "$kept" == *"standing refutation from a non-live run"* ]] && ! "$ef" build --target go law-names.ef > /dev/null 2> law-names.build.err && grep -aq '^EF172 a cross-target refutation stands' law-names.build.err; then
+  pass R4-o1-live "after an agreeing ef test --live --target both the ledger still holds the standing refutation, and the go build is refused: $(head -c 110 law-names.build.err)"
+else
+  fail R4-o1-live "ledger after the live run: ${kept:-empty}; $(head -c 160 law-names.live.err)"
+fi
+# m3: a receipt that is JSON but not a receipt is refused (EF191), even with
+# the ledger deleted; m4: so is a ledger with trailing data.
+cp "$here/codec.ef" strict.ef
+laws strict.ef
+for form in 'null' '{}' 'extra'; do
+  if [[ "$form" == extra ]]; then
+    laws strict.ef
+    jq -c '. + {"extra": 1}' dist/strict.laws.go.json > strict.extra && cp strict.extra dist/strict.laws.go.json
+  else
+    printf '%s\n' "$form" > dist/strict.laws.go.json
+  fi
+  rm -f dist/strict.laws.refutations.json
+  if "$ef" build --target go strict.ef > /dev/null 2> strict.err; then
+    fail "R4-m3-receipt-$form" "admitted: $(head -c 160 strict.err)"
+  elif grep -aq '^EF191 the law receipt dist/strict.laws.go.json is unreadable' strict.err; then
+    pass "R4-m3-receipt-$form" "ledger deleted, receipt $form refused: $(head -c 150 strict.err)"
+  else
+    fail "R4-m3-receipt-$form" "$(head -c 200 strict.err)"
+  fi
+done
+laws strict.ef
+cp dist/strict.laws.refutations.json strict.ledger.saved
+for tail in '}' ']'; do
+  cp strict.ledger.saved dist/strict.laws.refutations.json
+  printf '%s\n' "$tail" >> dist/strict.laws.refutations.json
+  if "$ef" build --target go strict.ef > /dev/null 2> strict-tail.err; then
+    fail "R4-m4-ledger-$tail" "admitted: $(head -c 160 strict-tail.err)"
+  elif grep -aq '^EF191 the refutation ledger dist/strict.laws.refutations.json is unreadable (data after the ledger object)' strict-tail.err; then
+    pass "R4-m4-ledger-$tail" "a ledger followed by '$tail' is refused: $(head -c 150 strict-tail.err)"
+  else
+    fail "R4-m4-ledger-$tail" "$(head -c 200 strict-tail.err)"
+  fi
+done
 
 # Q2: a missing case budget is an error, not an unresolved law.
 sed 's/^User satisfies Order<User> cases 200 {/User satisfies Order<User> {/' "$here/sorted.ef" > budget.ef

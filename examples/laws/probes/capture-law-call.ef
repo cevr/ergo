@@ -1,14 +1,18 @@
-// Probe P1 (review 3): a law body that calls another law through its
-// elaborated function. A law is not a value anywhere, a law body included,
-// so the call is refused with EF178. 8b02919b exempted law bodies from
-// EF178 and accepted the call.
+// Probe P1 (review 3; review 4): a law body that names another law of its
+// contract. A law is not a value anywhere, a law body included, so the call
+// is refused with EF178. 8b02919b exempted law bodies from EF178 and
+// accepted the call. Through ad08a82e a law was reachable only through its
+// elaborated spelling (law__Eq__i64__reflexive); since review 4 a law has no
+// spelling outside its contract (o3), and each law's name is a binder of
+// every law body of its contract that the checker refuses wherever it is
+// used.
 contract Eq<T> {
     same: fn(T, T) -> bool
     law reflexive(a: T) {
         same(a, a)
     }
     law again(a: T) {
-        law__Eq__i64__reflexive(a)
+        reflexive(a)
     }
 }
 

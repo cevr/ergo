@@ -80,7 +80,7 @@ func (c *checker) checkAdmissions() {
 	plan := &lawPlan{}
 	node := lawNodeBuilder(c, plan)
 	for _, f := range c.program.Functions {
-		if f.Law != nil || f.Module != currentModuleIdentity {
+		if f.Law != nil || f.LawCheck != nil || f.Module != currentModuleIdentity {
 			continue
 		}
 		if functionCrossesEvidence(f) {

@@ -120,11 +120,11 @@ func readLawReceiptsAt(source receipt.Location, target, seed string) (*compiler.
 	if err != nil {
 		return nil, unreadableLawFile("law receipt", path, err)
 	}
-	var out compiler.LawReceipts
-	if err := json.Unmarshal(data, &out); err != nil {
+	out, err := compiler.DecodeLawReceiptFile(data)
+	if err != nil {
 		return nil, unreadableLawFile("law receipt", path, err)
 	}
-	return &out, nil
+	return out, nil
 }
 
 // readLawReceipts reads the gating receipt: the canonical seed's.
@@ -240,15 +240,19 @@ func runTestsBothTargets(source receipt.Location, opts options) error {
 		texts = append(texts, d.String())
 	}
 	var ledger *compiler.LawRefutations
-	if len(disagreements) == 0 {
+	if len(disagreements) == 0 && !left.Live && !right.Live {
 		// A complete, agreeing comparison on the same inputs is the one
 		// event that replaces the ledger: with the refutations both targets
 		// agree on, and nothing else.
 		ledger = (*compiler.LawRefutations)(nil).ForInputs(left.Source, seed)
 	} else {
+		// A disagreeing run, or a live one (review 4, o1), adds to the
+		// ledger and never replaces it. A live run admits live capabilities,
+		// so its agreement depends on the host, just as its receipt never
+		// gates a build: it may record refutations, but it clears none.
 		existing, err := readLawRefutations(source, seed)
 		if err != nil {
-			// The disagreement still refutes both receipts, but an
+			// The run's refutations still apply to both receipts, but an
 			// unreadable ledger is never overwritten as if it were empty:
 			// it is left as it is, and the run is refused.
 			disagreed := (*compiler.LawRefutations)(nil).ForInputs(left.Source, seed)

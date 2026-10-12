@@ -145,7 +145,7 @@ func TestLawEvidenceRefusals(t *testing.T) {
 		{"function value through let", "fn bad(t: Trio, x: User) -> bool {\n let f = search\n f(t, x)\n}\n", "EF189", "cannot be used as a function value"},
 		{"scope body", "effect fn bad(t: Trio, x: User) -> bool {\n scope {\n search(t, x)\n }\n}\n", "EF184", "the carrier Trio with no evidence"},
 		{"pattern binder spelled like evidence", "enum Box {\n Value { xs: Trio }\n}\nfn bad(xs: SortedBy<Trio, compareUsers>, b: Box, x: User) -> bool {\n match b {\n Box.Value { xs } => search(xs, x)\n }\n}\n", "EF184", "the carrier Trio with no evidence"},
-		{"law called", "fn bad(u: User) -> bool {\n law__Order__User__reflexive(u)\n}\n", "EF178", "a law is not a value"},
+		{"law has no spelling outside its contract", "fn bad(u: User) -> bool {\n law__Order__User__reflexive(u)\n}\n", "EF102", "unknown function or service method"},
 		{"unminted result", "fn bad(t: Trio) -> SortedBy<Trio, compareUsers> {\n t\n}\n", "EF183", "its result is the carrier Trio with no evidence"},
 		{"wrong carrier", "fn bad(u: User, t: Trio) -> Trio {\n let x = mint SortedBy<Trio, compareUsers>(u)\n t\n}\n", "EF182", "wraps User, not its carrier Trio"},
 	}
@@ -189,8 +189,12 @@ func TestLawEvidenceRefusals(t *testing.T) {
 		requireLawDiagnostic(t, source, "EF188", "its parameter h: Holder<Trio> has no snapshot plan")
 	})
 	t.Run("a law body cannot mint", func(t *testing.T) {
-		source := lawEvidencePrelude + lawSatisfied + "contract Minty<T> {\n pick: fn(T) -> T\n law mints(t: T) {\n mint SortedBy<Trio, compareUsers>(pick(t)).first.age >= 0\n }\n}\nfn same(t: Trio) -> Trio {\n t\n}\nTrio satisfies Minty<Trio> cases 5 {\n pick = same\n}\n"
+		source := lawEvidencePrelude + lawSatisfied + "contract Minty<T> {\n pick: fn(T) -> T\n law mints(t: T, u: Trio) {\n let v = pick(t)\n mint SortedBy<Trio, compareUsers>(u).first.age >= 0\n }\n}\nfn same(t: Trio) -> Trio {\n t\n}\nTrio satisfies Minty<Trio> cases 5 {\n pick = same\n}\n"
 		requireLawDiagnostic(t, source, "EF181", "a law body states an obligation")
+	})
+	t.Run("a law named in a law body", func(t *testing.T) {
+		source := lawEvidencePrelude + lawSatisfied + "contract Minty<T> {\n pick: fn(T) -> T\n law mints(t: T) {\n let v = pick(t)\n true\n }\n law stores(t: T) {\n let f = mints\n true\n }\n}\nfn same(t: Trio) -> Trio {\n t\n}\nTrio satisfies Minty<Trio> cases 5 {\n pick = same\n}\n"
+		requireLawDiagnostic(t, source, "EF178", "mints is the law Minty.mints, and a law is not a value")
 	})
 }
 
@@ -198,13 +202,16 @@ func TestLawGeneratorRefusals(t *testing.T) {
 	source := `
 contract Endo<T> {
     apply: fn(T) -> T
+    same: fn(T, T) -> bool
     law idempotent(f: fn(T) -> T, x: T) {
-        apply(apply(x)) == apply(x)
+        same(apply(apply(x)), apply(x))
     }
 }
 fn twice(x: i64) -> i64 { x * 2 }
+fn sameI(a: i64, b: i64) -> bool { a == b }
 Twice satisfies Endo<i64> cases 10 {
     apply = twice
+    same = sameI
 }
 `
 	requireLawDiagnostic(t, source, "EF171", "a function value cannot be generated")
@@ -512,12 +519,12 @@ func TestLawsEraseFromBuildOutput(t *testing.T) {
 				if withoutRevision(jsWith) != withoutRevision(jsWithout) || withoutRevision(declWith) != withoutRevision(declWithout) {
 					t.Fatalf("JavaScript surface %d differs with laws", surface)
 				}
-				if strings.Contains(jsWith+declWith, "law__") {
+				if strings.Contains(jsWith+declWith, "__ef_law_") || strings.Contains(jsWith+declWith, "law ") {
 					t.Fatalf("JavaScript surface %d names a law", surface)
 				}
 			}
 			tests, err := with.EmitGoTests()
-			if err != nil || !strings.Contains(tests, "efFunction_law__") {
+			if err != nil || !strings.Contains(tests, "efLaw_0(") {
 				t.Fatalf("Go test harness lacks laws: %v", err)
 			}
 		})
@@ -608,6 +615,107 @@ func lawCallees(b *Block) []string {
 	return out
 }
 
+// lawLabels lists the labelled constructions or calls of one kind in a
+// block as head{label,...}.
+func lawLabels(b *Block, kind string) string {
+	out := []string{}
+	var expr func(*Expr)
+	var block func(*Block)
+	block = func(b *Block) {
+		if b == nil {
+			return
+		}
+		for _, s := range b.Statements {
+			expr(s.Value)
+		}
+	}
+	expr = func(e *Expr) {
+		if e == nil {
+			return
+		}
+		if e.Kind == kind && len(e.Fields) > 0 && e.Left != nil {
+			labels := []string{}
+			for _, field := range e.Fields {
+				labels = append(labels, field.Name)
+			}
+			out = append(out, e.Left.Name+"{"+strings.Join(labels, ",")+"}")
+		}
+		forEachExprChild(e, expr)
+		block(e.Then)
+		block(e.Else)
+		for _, arm := range e.Arms {
+			block(arm.Body)
+		}
+	}
+	block(b)
+	return strings.Join(out, " ")
+}
+
+// A law is checked once against its contract's typed entries, then
+// specialized per satisfaction (review 4). An entry is a callable value of
+// its declared type: positional, exact arity (EF106), whatever the
+// provider's labels and defaults. Type parameters are abstract, the result
+// is the built-in bool, and a specialization reports nothing when its check
+// failed.
+func TestLawCheckedOnceAgainstEntries(t *testing.T) {
+	for _, probe := range []struct{ file, code, fragment string }{
+		{"entry-labels.ef", "EF106", "callable values take positional arguments; remove label x"},
+		{"entry-arity.ef", "EF106", "incorrect callback argument count"},
+		{"result-bool.ef", "EF106", "body returns i64; expected bool"},
+		{"type-constructor.ef", "EF002", "T is a contract type parameter in this law"},
+		{"evidence-parameter.ef", "EF171", "quantifies s: Same<i64, nope>, which has no generator"},
+	} {
+		for _, target := range []string{"go", "js"} {
+			r := CompileFor(readLawsExample(t, "probes/"+probe.file), target)
+			found := false
+			for _, d := range r.Diagnostics {
+				found = found || d.Code == probe.code && strings.Contains(d.Message, probe.fragment)
+			}
+			if r.Checked || !found {
+				t.Fatalf("%s on %s: want %s %q, got %v", probe.file, target, probe.code, probe.fragment, lawDiagnosticCodes(r))
+			}
+		}
+	}
+	// The specialization of a failed check reports nothing: one diagnostic,
+	// in the contract's terms.
+	if r := Compile(readLawsExample(t, "probes/entry-arity.ef")); len(r.Diagnostics) != 1 {
+		t.Fatalf("entry-arity.ef: want only the law check's diagnostic, got %v", lawDiagnosticCodes(r))
+	}
+	// A positional, exact-arity call is accepted for any provider.
+	if r := Compile(readLawsExample(t, "probes/entry-positional.ef")); !r.Checked {
+		t.Fatalf("entry-positional.ef: %v", lawDiagnosticCodes(r))
+	}
+	// A law is checked even when nothing satisfies its contract.
+	unsatisfied := "contract Eq<T> {\n same: fn(T, T) -> bool\n law reflexive(a: T) {\n same(a, 1)\n }\n}\neffect fn main() -> bool {\n true\n}\n"
+	requireLawDiagnostic(t, unsatisfied, "EF106", "callback argument has incompatible type")
+	// Equality on an abstract type is not assumed: a law takes it as an
+	// entry, as a Haskell class law takes Eq.
+	requireLawDiagnostic(t, "contract Eq<T> {\n same: fn(T, T) -> bool\n law reflexive(a: T) {\n a == a\n }\n}\n", "EF106", "operator requires matching primitive values")
+	// A codec entry is the effra/json witness of its type: its operations
+	// are effect callables, a bare use is refused, and a binding must derive
+	// the entry's type with the witness's rows.
+	codec := readLawsExample(t, "codec.ef")
+	if r := Compile(codec); !r.Checked {
+		t.Fatalf("codec.ef: %v", lawDiagnosticCodes(r))
+	}
+	bare := strings.Replace(codec, "let text = run codec.encode(value)", "let held = codec\n        let text = run codec.encode(value)", 1)
+	requireLawDiagnostic(t, bare, "EF177", "codec is the contract entry RoundTrip.codec of type Codec<T>")
+	swapped := strings.Replace(codec, "accountJson satisfies RoundTrip<Account> cases 200 {\n    codec = accountJson", "accountJson satisfies RoundTrip<Account> cases 200 {\n    codec = halfJson", 1)
+	if swapped == codec {
+		t.Fatal("codec.ef changed shape; update the swapped-codec case")
+	}
+	requireLawDiagnostic(t, swapped, "EF177", "entry codec has type Codec<Account>, but halfJson is a Codec<Profile>")
+	// A codec whose transformation raises more than the witness's row does
+	// not satisfy Codec<T>, and its law instance is not specialized: EF177
+	// is the only diagnostic.
+	rows := strings.Replace(codec, "fn readHalf(wire: ProfileWire) -> Profile {", "effect fn readHalf(wire: ProfileWire) -> Profile raises { Bad } {", 1)
+	rows = strings.Replace(rows, "record ProfileWire {", "error Bad {\n    why: string\n}\n\nrecord ProfileWire {", 1)
+	r := Compile(rows)
+	if len(r.Diagnostics) != 1 || r.Diagnostics[0].Code != "EF177" || !strings.Contains(r.Diagnostics[0].Message, "halfJson.decode raises {Bad, JsonDecodeFailure}") {
+		t.Fatalf("codec with a wider row: %v", lawDiagnosticCodes(r))
+	}
+}
+
 // Law bodies are elaborated binding-aware (review 3, P1): a contract entry
 // resolves through the law's enclosing entry scope to the declaration its
 // satisfaction binds, so no parameter, local, pattern binder, label or named
@@ -619,7 +727,7 @@ func TestLawEntriesResolveByBinding(t *testing.T) {
 		{"capture-parameter.ef", "sameI:global"},
 		{"capture-binder.ef", "sameI:global"},
 		{"capture-record-label.ef", "sameI:global"},
-		{"capture-named-argument.ef", "sameI:global pick:global"},
+		{"capture-named-argument.ef", "pick:global sameI:global"},
 		{"capture-nested.ef", "sameI:global sameI:global sameI:global"},
 		{"capture-type-parameter.ef", "sameI:global"},
 	} {
@@ -637,17 +745,36 @@ func TestLawEntriesResolveByBinding(t *testing.T) {
 					t.Fatalf("%s on %s: %s resolved to no declaration", probe.file, target, name)
 				}
 			}
+			// The law check resolves the same references to the entry's
+			// parameter, a callable value of the entry's declared type.
+			check := r.Program.LawChecks[0].Function
+			want := strings.ReplaceAll(probe.want, "sameI:global", "Eq.same:parameter")
+			if got := strings.Join(lawCallees(check.Body), " "); got != want {
+				t.Fatalf("%s on %s: law check callees %q, want %q", probe.file, target, got, want)
+			}
 		}
 	}
-	// A record label and a named argument keep their spelling.
+	// A record label and a named argument are not references: elaboration
+	// keeps their spelling, so the label names Probe's field same and the
+	// argument binds pick's parameter same (review 4, o4).
 	label := Compile(readLawsExample(t, "probes/capture-record-label.ef"))
 	if !label.Checked {
 		t.Fatalf("capture-record-label.ef: %v", lawDiagnosticCodes(label))
 	}
+	if got := lawLabels(label.Program.LawInstances[0].Function.Body, "construct"); got != "Probe{same}" {
+		t.Fatalf("capture-record-label.ef: construct labels %q, want Probe{same}", got)
+	}
+	named := Compile(readLawsExample(t, "probes/capture-named-argument.ef"))
+	if !named.Checked {
+		t.Fatalf("capture-named-argument.ef: %v", lawDiagnosticCodes(named))
+	}
+	if got := lawLabels(named.Program.LawInstances[0].Function.Body, "call"); got != "pick{same}" {
+		t.Fatalf("capture-named-argument.ef: call labels %q, want pick{same}", got)
+	}
 	// The entry is a binder of the law's enclosing scope: a let cannot
 	// redeclare it, and a law cannot call a law.
-	requireLawDiagnostic(t, readLawsExample(t, "probes/capture-entry-let.ef"), "EF101", "same is the contract entry Eq.same, which this law's satisfaction binds to sameI")
-	requireLawDiagnostic(t, readLawsExample(t, "probes/capture-law-call.ef"), "EF178", "law__Eq__i64__reflexive is the law Eq.reflexive@i64, and a law is not a value")
+	requireLawDiagnostic(t, readLawsExample(t, "probes/capture-entry-let.ef"), "EF101", "same is the contract entry Eq.same, a binder of every law of its contract")
+	requireLawDiagnostic(t, readLawsExample(t, "probes/capture-law-call.ef"), "EF178", "reflexive is the law Eq.reflexive, and a law is not a value")
 	// An entry binds a declaration named on its own.
 	requireLawDiagnostic(t, lawEvidencePrelude+"User satisfies Order<User> cases 10 {\n compare = compareUsers(a)\n}\n", "EF002", "entry compare binds a declaration, named on its own")
 	// A type parameter is a whole type in a type position.
@@ -733,9 +860,50 @@ func TestLawRefutationsDecodeStrictly(t *testing.T) {
 		`{"schemaVersion":1,"source":"s","rootSeed":"0","refutations":[{"key":"k","target":"go","failure":"x"}]}`,
 		`{"schemaVersion":1,"source":"s","rootSeed":"0","refutations":[{"target":"both","failure":"x"}]}`,
 		`{"schemaVersion":1,"source":"s","rootSeed":"0","refutations":[]} {}`,
+		// Decoder.More misses a stray closing token (review 4, m4).
+		`{"schemaVersion":1,"source":"s","rootSeed":"0","refutations":[]} }`,
+		`{"schemaVersion":1,"source":"s","rootSeed":"0","refutations":[]} ]`,
+		`null`,
 	} {
 		if _, err := DecodeLawRefutations([]byte(bad)); err == nil {
 			t.Fatalf("a malformed ledger decoded: %s", bad)
+		}
+	}
+	if _, err := DecodeLawRefutations([]byte(valid + "\n")); err != nil {
+		t.Fatalf("a ledger with a trailing newline was refused: %v", err)
+	}
+}
+
+// A receipt that exists but cannot be read as one is an error, never a zero
+// receipt read as stale (review 4, m3).
+func TestLawReceiptsDecodeStrictly(t *testing.T) {
+	law := `{"id":"Eq.reflexive@i64","law":"Eq<i64>.reflexive","provider":"i64","status":"tested","seed":1,"cases":20,"digest":"0a","shrinkEvaluations":0}`
+	header := `"schemaVersion":2,"revision":"r","source":"s","target":"go","rootSeed":"0"`
+	valid := `{` + header + `,"laws":[` + law + `]}`
+	if receipts, err := DecodeLawReceiptFile([]byte(valid + "\n")); err != nil || len(receipts.Laws) != 1 {
+		t.Fatalf("a valid receipt was refused: %v", err)
+	}
+	for _, bad := range []string{
+		`null`,
+		`{}`,
+		`{`,
+		``,
+		`[]`,
+		`{` + header + `}`,
+		`{` + header + `,"laws":[],"extra":1}`,
+		`{` + header + `,"laws":[]} }`,
+		`{` + header + `,"laws":[]} ]`,
+		strings.Replace(valid, `"schemaVersion":2`, `"schemaVersion":1`, 1),
+		strings.Replace(valid, `"target":"go"`, `"target":"wasm"`, 1),
+		strings.Replace(valid, `"revision":"r"`, `"revision":""`, 1),
+		strings.Replace(valid, `"status":"tested"`, `"status":"passed"`, 1),
+		strings.Replace(valid, `"provider":"i64"`, `"provider":""`, 1),
+		strings.Replace(valid, `"status":"tested"`, `"status":"trusted"`, 1),
+		strings.Replace(valid, `"digest":"0a"`, `"digest":""`, 1),
+		strings.Replace(valid, `"shrinkEvaluations":0`, `"shrinkEvaluations":0,"extra":1`, 1),
+	} {
+		if _, err := DecodeLawReceiptFile([]byte(bad)); err == nil {
+			t.Fatalf("a malformed receipt decoded: %s", bad)
 		}
 	}
 }

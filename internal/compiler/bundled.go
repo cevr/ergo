@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -78,6 +79,11 @@ type BundledInterfaceInfo struct {
 }
 
 func (f *Function) goEmissionName() string {
+	if f.Law != nil {
+		// A law instance has its own namespace, so no user function can
+		// collide with it (review 4, o3).
+		return "efLaw_" + strconv.Itoa(f.Law.index)
+	}
 	if f.codec != nil {
 		return "efCodecFunction_" + f.EmissionName
 	}
@@ -88,6 +94,9 @@ func (f *Function) goEmissionName() string {
 }
 
 func (f *Function) jsEmissionName() string {
+	if f.Law != nil {
+		return "__ef_law_" + strconv.Itoa(f.Law.index)
+	}
 	if f.codec != nil {
 		return "__ef_codec_function_" + f.EmissionName
 	}

@@ -1,0 +1,49 @@
+// Probe Major 1 (review 4), control: the same contract called positionally
+// with exact arity is accepted, and each provider answers by its positional
+// behaviour, whatever its parameters are named or defaulted. ltBad is
+// "greater than", so it is refuted; ltGood is lawful and tested.
+contract Ord2<T> {
+    lt: fn(T, T) -> bool
+    law irreflexive(a: T) {
+        if lt(a, a) {
+            false
+        } else {
+            true
+        }
+    }
+    law asymmetric(a: T, b: T) {
+        if lt(a, b) {
+            if lt(b, a) {
+                false
+            } else {
+                true
+            }
+        } else {
+            true
+        }
+    }
+}
+
+record Box {
+    v: i64
+}
+
+fn ltBad(y: i64, x: i64 = 0) -> bool {
+    x <= y
+}
+
+fn ltGood(y: Box, x: Box) -> bool {
+    y.v < x.v
+}
+
+i64 satisfies Ord2<i64> cases 20 {
+    lt = ltBad
+}
+
+Box satisfies Ord2<Box> cases 20 {
+    lt = ltGood
+}
+
+effect fn main() -> bool {
+    true
+}

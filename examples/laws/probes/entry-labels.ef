@@ -1,0 +1,32 @@
+// Probe Major 1 (review 4): a law calls a contract entry with labels. An
+// entry is a callable value of its declared type fn(T, T) -> bool, which has
+// no labels, so the call is refused (EF106) when the law is checked against
+// the contract, before any satisfaction is consulted. At ad08a82e the labels
+// bound the provider's parameters: ltBad names its parameters (y, x), so
+// lt(x: a, y: a + 1) ran ltBad(a + 1, a), which holds; the law reported
+// tested and Less<i64, ltBad> was branded over a function that, called
+// positionally, is "greater than". This is the review's fixture as written.
+contract Ord2<T> {
+    lt: fn(T, T) -> bool
+    law ascending(a: T) {
+        lt(x: a, y: a + 1)
+    }
+}
+
+evidence Less<S> by Ord2.lt
+
+fn ltBad(y: i64, x: i64) -> bool {
+    x < y
+}
+
+i64 satisfies Ord2<i64> cases 20 {
+    lt = ltBad
+}
+
+fn mk(n: i64) -> Less<i64, ltBad> {
+    mint Less<i64, ltBad>(n)
+}
+
+effect fn main() -> bool {
+    true
+}
