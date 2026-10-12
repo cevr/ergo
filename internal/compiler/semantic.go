@@ -2220,6 +2220,10 @@ func checkParsedErasing(r *Result, program *Program, dir, source string, erased 
 	c.erasedCodes = erased
 	checkStart := time.Now()
 	c.check()
+	if len(r.Diagnostics) == 0 {
+		c.checkEvidence()
+		c.checkLawGenerators()
+	}
 	c.observeDeclarationSyntax()
 	c.publishTypeNodes()
 	r.Timings.CheckMicros = time.Since(checkStart).Microseconds()

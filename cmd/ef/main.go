@@ -298,7 +298,7 @@ func parseOptions(args []string) (options, error) {
 			opts.positional = append(opts.positional, args[i])
 		}
 	}
-	if opts.target != "go" && opts.target != "js" {
+	if opts.target != "go" && opts.target != "js" && opts.target != "both" {
 		return opts, fmt.Errorf("unsupported target %s; use go or js", opts.target)
 	}
 	return opts, nil
@@ -460,6 +460,12 @@ func command(args []string) error {
 	if err != nil {
 		return err
 	}
+	if opts.target == "both" {
+		if args[0] != "test" {
+			return usage(fmt.Errorf("--target both is only supported by test"))
+		}
+		return runTestsBothTargets(source, opts)
+	}
 	r, snapshot, err := loadSource(source, opts.target)
 	if err != nil {
 		return err
@@ -602,6 +608,15 @@ func command(args []string) error {
 				return err
 			}
 			defer destination.Close()
+		}
+		if r.Checked && r.HasLaws() {
+			refusal, notes := r.LawBuildVerdict(readLawReceipts(source, r.Target))
+			for _, note := range notes {
+				fmt.Fprintln(os.Stderr, note)
+			}
+			if refusal != nil {
+				return refusal
+			}
 		}
 		if opts.target == "go" {
 			measured, err = buildGo(r, paths.source, paths.output, opts.receipt != "")
@@ -960,6 +975,11 @@ func runTests(r *compiler.Result, source receipt.Location, timeoutMillis int) er
 	}
 	report["revision"] = r.Revision
 	report["target"] = r.Target
+	if raw, ok := report["laws"]; ok {
+		if err := writeLawReceipts(source, r, raw); err != nil {
+			return err
+		}
+	}
 	report["watchdogExpired"] = false
 	report["outputTruncated"] = stdout.truncated || stderr.truncated
 	if last >= 0 {

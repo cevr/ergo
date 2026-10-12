@@ -1,0 +1,121 @@
+// Laws prototype (#125): an Order contract checked on a correct compare,
+// a broken compare and a trusted law, with sortedness evidence.
+record User {
+    name: string
+    age: i64
+}
+
+record Trio {
+    first: User
+    second: User
+    third: User
+}
+
+contract Order<T> {
+    compare: fn(T, T) -> i64
+    law reflexive(a: T) {
+        compare(a, a) == 0
+    }
+    law antisymmetric(a: T, b: T) {
+        if compare(a, b) <= 0 {
+            if compare(b, a) <= 0 {
+                compare(a, b) == 0
+            } else {
+                true
+            }
+        } else {
+            true
+        }
+    }
+    law transitive(a: T, b: T, c: T) {
+        if compare(a, b) <= 0 {
+            if compare(b, c) <= 0 {
+                compare(a, c) <= 0
+            } else {
+                true
+            }
+        } else {
+            true
+        }
+    }
+}
+
+// Orders by age, then name length: a lawful total preorder.
+fn compareUsers(a: User, b: User) -> i64 {
+    if a.age < b.age {
+        -1
+    } else {
+        if a.age > b.age {
+            1
+        } else {
+            0
+        }
+    }
+}
+
+User satisfies Order<User> cases 200 {
+    compare = compareUsers
+}
+
+// Lexicographic order on trios. Transitivity is trusted, not tested: the
+// justifier names why, and the receipt records it as a trusted decision.
+fn compareTrios(a: Trio, b: Trio) -> i64 {
+    let first = compareUsers(a.first, b.first)
+    if first == 0 {
+        let second = compareUsers(a.second, b.second)
+        if second == 0 {
+            compareUsers(a.third, b.third)
+        } else {
+            second
+        }
+    } else {
+        first
+    }
+}
+
+Trio satisfies Order<Trio> cases 100 {
+    compare = compareTrios
+    trusted transitive: "lexicographic composition of Order@User, whose transitivity is tested"
+}
+
+evidence SortedBy<S> by Order.compare
+
+fn sortTrio(t: Trio) -> SortedBy<Trio, compareUsers> {
+    let ab = if compareUsers(t.first, t.second) <= 0 {
+        Trio { first: t.first, second: t.second, third: t.third }
+    } else {
+        Trio { first: t.second, second: t.first, third: t.third }
+    }
+    let bc = if compareUsers(ab.second, ab.third) <= 0 {
+        ab
+    } else {
+        Trio { first: ab.first, second: ab.third, third: ab.second }
+    }
+    let sorted = if compareUsers(bc.first, bc.second) <= 0 {
+        bc
+    } else {
+        Trio { first: bc.second, second: bc.first, third: bc.third }
+    }
+    mint SortedBy<Trio, compareUsers>(sorted)
+}
+
+// Requires evidence: only a sorted trio may be searched by bisection.
+fn search(xs: SortedBy<Trio, compareUsers>, x: User) -> bool {
+    if compareUsers(x, xs.second) < 0 {
+        compareUsers(x, xs.first) == 0
+    } else {
+        if compareUsers(x, xs.second) == 0 {
+            true
+        } else {
+            compareUsers(x, xs.third) == 0
+        }
+    }
+}
+
+effect fn main() -> bool {
+    let ada = User { name: "ada", age: 36 }
+    let bob = User { name: "bob", age: 20 }
+    let cy = User { name: "cy", age: 50 }
+    let sorted = sortTrio(Trio { first: ada, second: bob, third: cy })
+    search(sorted, bob)
+}

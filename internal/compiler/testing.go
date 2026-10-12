@@ -41,7 +41,7 @@ func (r *Result) Tests() ([]*Symbol, error) {
 		}
 		tests = append(tests, s)
 	}
-	if len(tests) == 0 {
+	if len(tests) == 0 && !r.runnableLaws() {
 		return nil, fmt.Errorf("no test_ functions found")
 	}
 	return tests, nil
@@ -71,6 +71,15 @@ const __ef_results=[];let __ef_passed=true;
 for(const [name,program] of __ef_tests){const __ef_harness=__ef_makeTestHarness();__ef_test_harness=__ef_harness;let __ef_case=Effect.provideService(program(),__ef_service_Assert,__ef_provider_Assertions);__ef_case=Effect.provideService(__ef_case,__ef_service_Clock,__ef_harness.clock);__ef_case=Effect.provideService(__ef_case,__ef_service_Scheduler,__ef_harness.scheduler);__ef_case=Effect.provideService(__ef_case,__ef_service_Sync,__ef_harness.sync);const __ef_clocked=Effect.provideService(__ef_case,Clock.Clock,__ef_harness.effectClock);const __ef_scheduled=Effect.provideService(__ef_clocked,Scheduler.Scheduler,__ef_harness.effectScheduler);const exit=await Effect.runPromiseExit(__ef_scheduled);__ef_test_harness=null;const passed=Exit.isSuccess(exit);__ef_passed&&=passed;__ef_results.push(passed?{name,passed}:{name,passed,cause:Cause.pretty(exit.cause),reasons:exit.cause.reasons.map(reason=>reason._tag==="Fail"?{kind:"failure",tag:reason.error?._tag??"Unknown",message:reason.error?.message??String(reason.error)}:reason._tag==="Die"?{kind:"defect",message:String(reason.defect)}:{kind:"interrupt",message:String(reason.fiberId??"interrupted")})});}
 console.log(JSON.stringify({schemaVersion:1,passed:__ef_passed,tests:__ef_results}));if(!__ef_passed)process.exitCode=1;
 `
+	if r.runnableLaws() {
+		js = strings.TrimSuffix(js, "console.log(JSON.stringify({schemaVersion:1,passed:__ef_passed,tests:__ef_results}));if(!__ef_passed)process.exitCode=1;\n")
+		js += r.jsLawHarness()
+		js += `const __ef_lawRunEffect=program=>{const __ef_harness=__ef_makeTestHarness();__ef_test_harness=__ef_harness;let __ef_case=Effect.provideService(program,__ef_service_Assert,__ef_provider_Assertions);__ef_case=Effect.provideService(__ef_case,__ef_service_Clock,__ef_harness.clock);__ef_case=Effect.provideService(__ef_case,__ef_service_Scheduler,__ef_harness.scheduler);__ef_case=Effect.provideService(__ef_case,__ef_service_Sync,__ef_harness.sync);const __ef_clocked=Effect.provideService(__ef_case,Clock.Clock,__ef_harness.effectClock);const __ef_scheduled=Effect.provideService(__ef_clocked,Scheduler.Scheduler,__ef_harness.effectScheduler);return Effect.runPromiseExit(__ef_scheduled).finally(()=>{__ef_test_harness=null;});};
+const __ef_lawResults=await __ef_runLaws(__ef_lawNodes,__ef_lawSpecs);
+for(const law of __ef_lawResults){if(law.status==="refuted"){__ef_passed=false;console.error("EF170 law "+law.id+" refuted after "+law.cases+" cases (seed "+law.seed+"): "+law.failure+" at "+law.counterexample);}}
+console.log(JSON.stringify({schemaVersion:1,passed:__ef_passed,tests:__ef_results,laws:__ef_lawResults}));if(!__ef_passed)process.exitCode=1;
+`
+	}
 	return js, decl, nil
 }
 

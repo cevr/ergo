@@ -1,0 +1,93 @@
+// Laws prototype (#125): JSON codec round-trip as an effect law. The codec
+// witness satisfies RoundTrip; a codec operation failure refutes the law.
+import Json "effra/json"
+
+record Profile {
+    name: string
+    score: i64
+    active: bool
+}
+
+enum Plan {
+    Free
+    Paid { seats: i64 }
+}
+
+record Account {
+    owner: Profile
+    plan: Plan
+}
+
+// The wire form of a lossy codec stores half the score.
+record ProfileWire {
+    name: string
+    half: i64
+    active: bool
+}
+
+fn readHalf(wire: ProfileWire) -> Profile {
+    Profile { name: wire.name, score: wire.half * 2, active: wire.active }
+}
+
+fn writeHalf(profile: Profile) -> ProfileWire {
+    ProfileWire { name: profile.name, half: profile.score / 2, active: profile.active }
+}
+
+derive accountJson = Json.codec<Account>(maxBodyBytes: 4096, maxDepth: 4)
+derive halfJson = Json.codec<Profile>(maxBodyBytes: 4096, maxDepth: 2, decode: readHalf, encode: writeHalf)
+
+contract RoundTrip<T> {
+    codec: Codec<T>
+    same: fn(T, T) -> bool
+    effect law roundTrip(value: T) raises { JsonDecodeFailure, JsonEncodeFailure } {
+        let text = run codec.encode(value)
+        same(run codec.decode(text), value)
+    }
+}
+
+fn sameProfile(a: Profile, b: Profile) -> bool {
+    if a.name == b.name {
+        if a.score == b.score {
+            a.active == b.active
+        } else {
+            false
+        }
+    } else {
+        false
+    }
+}
+
+fn samePlan(a: Plan, b: Plan) -> bool {
+    match a {
+        Plan.Free => match b {
+            Plan.Free => true
+            Plan.Paid { seats } => false
+        }
+        Plan.Paid { seats } => match b {
+            Plan.Free => false
+            Plan.Paid { seats: other } => seats == other
+        }
+    }
+}
+
+fn sameAccount(a: Account, b: Account) -> bool {
+    if sameProfile(a.owner, b.owner) {
+        samePlan(a.plan, b.plan)
+    } else {
+        false
+    }
+}
+
+accountJson satisfies RoundTrip<Account> cases 200 {
+    codec = accountJson
+    same = sameAccount
+}
+
+halfJson satisfies RoundTrip<Profile> cases 200 {
+    codec = halfJson
+    same = sameProfile
+}
+
+effect fn main() -> string raises { JsonEncodeFailure } {
+    run accountJson.encode(Account { owner: Profile { name: "ada", score: 3, active: true }, plan: Plan.Free {} })
+}

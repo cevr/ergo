@@ -88,8 +88,14 @@ type parser struct {
 	// absent is absent-construct recognition state; a condition parser has
 	// none and recognizes nothing.
 	absent *absentScan
+	// evidence names the declared evidence types (laws prototype); mints
+	// records the inner expression of each `mint E<C, f>(expr)`.
+	evidence map[string]bool
+	mints    map[*Expr]*EvidenceRef
 }
 type Param struct {
+	// Evidence is the parameter's evidence annotation; Type is its carrier.
+	Evidence       *EvidenceRef   `json:"-"`
 	Name           string         `json:"name"`
 	Type           string         `json:"type"`
 	TypeRef        TypeRef        `json:"typeRef"`
@@ -172,18 +178,22 @@ type Function struct {
 	Module       string `json:"-"`
 	SourceID     string `json:"-"`
 	EmissionName string `json:"-"`
-	Params       []Param
-	Return       string
-	Effect       bool
-	Errors       []string
-	Services     []string
-	Body         *Block
-	Span         Span
-	DeclSpan     Span `json:"-"`
-	Extent       Span `json:"-"`
-	ReturnSpan   Span `json:"-"`
-	Ownership    []OwnershipFact
-	Captures     []OwnershipFact
+	// Law is set on a function elaborated from a contract law;
+	// ReturnEvidence is the result's evidence annotation (laws prototype).
+	Law            *LawInstance `json:"-"`
+	ReturnEvidence *EvidenceRef `json:"-"`
+	Params         []Param
+	Return         string
+	Effect         bool
+	Errors         []string
+	Services       []string
+	Body           *Block
+	Span           Span
+	DeclSpan       Span `json:"-"`
+	Extent         Span `json:"-"`
+	ReturnSpan     Span `json:"-"`
+	Ownership      []OwnershipFact
+	Captures       []OwnershipFact
 	// Identity is assigned by the checker from the canonical callable
 	// contract. The source name remains a projection used by the emitters.
 	Identity       string    `json:"-"`
@@ -296,6 +306,12 @@ type Program struct {
 	DerivedFunctions        []*Function
 	DerivedBindings         map[string]map[string]*Function
 	BundledDerivations      map[string]map[string]*codecDerivation
+	// Laws prototype declarations.
+	Contracts     []*Contract
+	Satisfactions []*Satisfaction
+	EvidenceDecls []*EvidenceDecl
+	LawInstances  []*LawInstance
+	Mints         map[*Expr]*EvidenceRef
 }
 
 // SyntaxItem preserves the lexical declaration order that semantic
@@ -669,7 +685,7 @@ func parseSyntax(source string) (program *Program, tokens []token, comments []Co
 			}
 		}
 	}()
-	p := parser{tokens: tokens, types: map[string]*sourceType{}, absent: &absentScan{}, genericAngles: map[int]bool{}, multiplications: map[int]bool{}}
+	p := parser{tokens: tokens, types: map[string]*sourceType{}, absent: &absentScan{}, genericAngles: map[int]bool{}, multiplications: map[int]bool{}, evidence: prescanEvidence(tokens), mints: map[*Expr]*EvidenceRef{}}
 	program = &Program{Comments: comments, Errors: map[string]Span{}, Bindings: map[string]Binding{}, UsedImports: map[string]bool{}, genericAngles: p.genericAngles, multiplications: p.multiplications}
 	program.typeExpressions = p.types
 	for p.peek().kind != "eof" {
@@ -896,7 +912,25 @@ func parseSyntax(source string) (program *Program, tokens []token, comments []Co
 				program.Items = append(program.Items, &SyntaxItem{Kind: "derive", Codec: codec, Span: start})
 			}
 			p.accept(";")
+		case "contract":
+			start := p.peek().span
+			contract := p.contractDeclaration()
+			program.Contracts = append(program.Contracts, contract)
+			program.Items = append(program.Items, &SyntaxItem{Kind: "contract", Span: start})
+		case "evidence":
+			start := p.peek().span
+			decl := p.evidenceDeclaration()
+			program.EvidenceDecls = append(program.EvidenceDecls, decl)
+			program.Items = append(program.Items, &SyntaxItem{Kind: "evidence", Span: start})
+			p.accept(";")
 		default:
+			if p.peek().kind == "name" && p.at+1 < len(p.tokens) && p.tokens[p.at+1].text == "satisfies" {
+				start := p.peek().span
+				satisfaction := p.satisfactionDeclaration()
+				program.Satisfactions = append(program.Satisfactions, satisfaction)
+				program.Items = append(program.Items, &SyntaxItem{Kind: "satisfies", Span: start})
+				break
+			}
 			if head := p.peek(); head.kind == "name" {
 				if _, absent := absentSyntaxAt(absentInDeclaration, head.text); absent {
 					p.failAbsent(absentInDeclaration, head.text, head.span)
@@ -907,6 +941,8 @@ func parseSyntax(source string) (program *Program, tokens []token, comments []Co
 		item := program.Items[len(program.Items)-1]
 		item.Extent = p.extent(item.Span)
 	}
+	p.elaborateLaws(program)
+	program.Mints = p.mints
 	return program, tokens, comments, nil
 }
 func (p *parser) peek() token { return p.tokens[p.at] }
@@ -1301,11 +1337,19 @@ func (p *parser) function(body bool) *Function {
 		}
 		param := p.name()
 		p.expect(":")
-		typ, typeSpan := p.typeAnnotation()
+		var evidence *EvidenceRef
+		var typ string
+		var typeSpan Span
+		if p.evidenceAhead() {
+			typ, typeSpan, evidence = p.evidenceType()
+		} else {
+			typ, typeSpan = p.typeAnnotation()
+		}
 		parameter := Param{
 			Name: param.text, Type: typ, sourceType: p.types[typ],
 			Span: param.span, TypeSpan: typeSpan, Annotation: p.lastType,
 			requiredChoice: required.text == "required", requiredSpan: required.span,
+			Evidence: evidence,
 		}
 		if p.accept("=") {
 			parameter.defaultExpr = p.scalarConstantExpr()
@@ -1319,7 +1363,11 @@ func (p *parser) function(body bool) *Function {
 		}
 	}
 	p.expect("->")
-	f.Return, f.ReturnSpan = p.typeAnnotation()
+	if p.evidenceAhead() {
+		f.Return, f.ReturnSpan, f.ReturnEvidence = p.evidenceType()
+	} else {
+		f.Return, f.ReturnSpan = p.typeAnnotation()
+	}
 	f.ReturnAnnotation = p.lastType
 	f.returnType = p.types[f.Return]
 	if p.accept("raises") {
@@ -1542,6 +1590,15 @@ func (p *parser) expr(min int) *Expr {
 			p.noConstruct = protected
 			p.expect(")")
 		}
+	case start.text == "mint" && p.evidenceAhead():
+		_, _, ref := p.evidenceType()
+		p.expect("(")
+		protected := p.noConstruct
+		p.noConstruct = 0
+		e = p.expr(0)
+		p.noConstruct = protected
+		p.expect(")")
+		p.mints[e] = ref
 	case start.kind == "name":
 		e.Kind = "name"
 		e.Name = start.text

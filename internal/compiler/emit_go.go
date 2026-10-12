@@ -768,6 +768,11 @@ func (r *Result) goTestHarness(tests []*Symbol) string {
 	for _, test := range tests {
 		out.WriteString("{scheduler:=er.NewTestScheduler();" + fixtures.String() + "exit:=er.RunContextWithScheduler(base,scheduler,func(fc *er.FiberContext)er.Exit[struct{}]{return efFunction_" + test.Name + "()(efContext{Runtime:fc" + bindings.String() + "})});item:=testResult{Name:" + strconv.Quote(test.Name) + ",Passed:!exit.IsFailure()};if exit.IsFailure(){item.Cause=fmt.Sprint(exit.Cause());for _,reason:=range exit.Cause(){detail:=map[string]string{\"kind\":reason.Kind};if reason.Failure!=nil{detail[\"tag\"]=reason.Failure.Tag;if reason.Failure.Payload!=nil{detail[\"message\"]=fmt.Sprint(reason.Failure.Payload)}}else if reason.Err!=nil{detail[\"message\"]=reason.Err.Error()};item.Reasons=append(item.Reasons,detail)};passed=false};results=append(results,item)}\n")
 	}
+	if r.runnableLaws() {
+		out.WriteString(r.goLawHarness(fixtures.String(), bindings.String()))
+		out.WriteString(`json.NewEncoder(os.Stdout).Encode(map[string]any{"schemaVersion":1,"passed":passed,"tests":results,"laws":lawResults});if !passed{os.Exit(1)}}` + "\n" + goLawRunner)
+		return out.String()
+	}
 	out.WriteString(`json.NewEncoder(os.Stdout).Encode(map[string]any{"schemaVersion":1,"passed":passed,"tests":results});if !passed{os.Exit(1)}}`)
 	return out.String()
 }

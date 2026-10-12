@@ -1,0 +1,56 @@
+// Laws prototype (#125): a broken compare. Users two years apart or closer
+// both compare "less" than each other, so antisymmetry and transitivity are
+// refuted; reflexivity still holds.
+record User {
+    name: string
+    age: i64
+}
+
+contract Order<T> {
+    compare: fn(T, T) -> i64
+    law reflexive(a: T) {
+        compare(a, a) == 0
+    }
+    law antisymmetric(a: T, b: T) {
+        if compare(a, b) <= 0 {
+            if compare(b, a) <= 0 {
+                compare(a, b) == 0
+            } else {
+                true
+            }
+        } else {
+            true
+        }
+    }
+    law transitive(a: T, b: T, c: T) {
+        if compare(a, b) <= 0 {
+            if compare(b, c) <= 0 {
+                compare(a, c) <= 0
+            } else {
+                true
+            }
+        } else {
+            true
+        }
+    }
+}
+
+fn compareNear(a: User, b: User) -> i64 {
+    if a.age == b.age {
+        0
+    } else {
+        if a.age < b.age + 2 {
+            -1
+        } else {
+            1
+        }
+    }
+}
+
+User satisfies Order<User> cases 200 {
+    compare = compareNear
+}
+
+effect fn main() -> i64 {
+    compareNear(User { name: "a", age: 1 }, User { name: "b", age: 2 })
+}

@@ -344,6 +344,12 @@ func (r *Result) applicationPlan(mode GoGenerationMode, limit int, hostRoots ...
 		for _, test := range tests {
 			planner.root(test, "test")
 		}
+		// Law suites run only under ef test: nothing else roots a law.
+		for _, instance := range r.Program.LawInstances {
+			if instance.Status == "run" {
+				planner.root(r.Find(instance.Function.Name), "test")
+			}
+		}
 		for _, name := range testHarnessProviders {
 			planner.provider(r.checkedProviders[name], applicationOrigin{}, "test-harness")
 		}
@@ -482,7 +488,7 @@ func (p *applicationPlanner) root(symbol *Symbol, reason string) {
 // declarations are type-only in JavaScript and need no value root.
 func (p *applicationPlanner) librarySurface() {
 	for _, f := range p.r.Program.checkedFunctions() {
-		if f.Module == currentModuleIdentity {
+		if f.Module == currentModuleIdentity && f.Law == nil {
 			p.function(f, applicationOrigin{}, "export")
 		}
 	}
