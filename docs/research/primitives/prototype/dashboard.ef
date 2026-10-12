@@ -1,3 +1,8 @@
+// Spike #134 option H worked example. Constructs: scope, fork, race,
+// provide, and `run child` to join a fork handle. The deadline is library:
+// `deadlineOr` is ordinary Effra over the race block. It is monomorphic here
+// because receiver methods (#127) and whole-value type parameters (#128 Q9)
+// are not built; with them it is the generic `work.timeoutOr(limit, value)`.
 service Store {
     effect fn label() -> string
 }
@@ -28,16 +33,34 @@ layer App provides { Account, Invoice } {
     Invoice = InvoiceLive
 }
 
-// One unit of work: fork one lookup, time-box the other, join, all inside a scope.
-effect fn dashboard() -> string uses { Account, Invoice, Clock } {
-    let account = run Account.label().fork()
-    let invoice = run Invoice.label().timeoutOr(500ms, "invoice: slow")
-    let name = run account.join()
-    name + " / " + invoice
+// Library: a timer arm and a deadline over the race block.
+effect fn after(limit: i64, value: string) -> string uses { Clock } {
+    run Clock.sleep(limit)
+    value
+}
+effect fn deadlineOr(work: Effect<string, {}, { Account, Invoice, Clock }>, limit: i64, fallback: string) -> string uses { Account, Invoice, Clock } {
+    race {
+        fork work
+        fork after(limit, fallback)
+    }
 }
 
-// The whole thing: deadline on the unit, then provide the layer and the scheduler.
+// One unit of work: fork one lookup, race the other against a timer, join.
+effect fn dashboard() -> string uses { Account, Invoice, Clock } {
+    scope {
+        let account = fork Account.label()
+        let invoice = race {
+            fork Invoice.label()
+            fork after(500ms, "invoice: slow")
+        }
+        let name = run account
+        name + " / " + invoice
+    }
+}
+
+// The provide block is outside the deadline: building App is not timed.
 effect fn main() -> string {
-    run dashboard().scoped().timeoutOr(2s, "gave up").provide(App)
-        .provide<Clock>(LiveClock)
+    provide App, Clock = LiveClock {
+        run deadlineOr(dashboard(), 2s, "gave up")
+    }
 }

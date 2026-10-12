@@ -332,7 +332,7 @@ var goEmissionHelpers = []struct{ name, source string }{
 	{"recover", "func efRecover[A,P any](program efEffect[A],tag string,handler func(P)efEffect[A])efEffect[A]{return func(ctx efContext)efExit[A]{return er.Invoke(ctx.Runtime,er.Recover(efToRuntime(ctx,program),tag,func(payload P)er.Effect[A]{return efToRuntime(ctx,handler(payload))}))}}\n"},
 	{"scope", "func efScoped[A any](program efEffect[A])efEffect[A]{return func(ctx efContext)efExit[A]{return er.Invoke(ctx.Runtime,er.Scoped(efToRuntime(ctx,program)))}}\n"},
 	{"race", "func efRace[A any](left efEffect[A],right efEffect[A])efEffect[A]{return func(ctx efContext)efExit[A]{return er.Invoke(ctx.Runtime,er.Race(efToRuntime(ctx,left),efToRuntime(ctx,right)))}}\n"},
-	{"timeout", "func efTimeout[A any](program efEffect[A],duration int64)efEffect[A]{return func(ctx efContext)efExit[A]{if ctx.s_Clock==nil||ctx.s_Clock.m_sleep==nil{return er.Die[A](fmt.Errorf(\"missing provider Clock.sleep\"))};deadline:=ctx.s_Clock.m_sleep(duration);return er.Invoke(ctx.Runtime,er.TimeoutWithEffect(efToRuntime(ctx,program),efToRuntime(ctx,deadline)))}}\n"},
+	{"timeout", "func efTimeout[A any](program efEffect[A],duration int64)efEffect[A]{return func(ctx efContext)efExit[A]{if ctx.s_Scheduler==nil||ctx.s_Scheduler.m_sleep==nil{return er.Die[A](fmt.Errorf(\"missing provider Scheduler.sleep\"))};deadline:=ctx.s_Scheduler.m_sleep(duration);return er.Invoke(ctx.Runtime,er.TimeoutWithEffect(efToRuntime(ctx,program),efToRuntime(ctx,deadline)))}}\n"},
 	{"fork", "func efFork[A any](program efEffect[A])efEffect[*er.Fiber[A]]{return func(ctx efContext)efExit[*er.Fiber[A]]{return er.Invoke(ctx.Runtime,er.Fork(efToRuntime(ctx,program)))}}\n"},
 	{"fiber.join", "func efJoin[A any](fiber *er.Fiber[A])efEffect[A]{return efFromRuntime(fiber.Join())}\n"},
 	{"fiber.interrupt", "func efInterrupt[A any](fiber *er.Fiber[A])efEffect[struct{}]{return efFromRuntime(fiber.Interrupt())}\n"},
@@ -1327,8 +1327,6 @@ func (g *goEmitter) lower(e *Expr, effect bool, ret string, out *strings.Builder
 		return name + ".Value"
 	case "hostAssert":
 		return g.hostAssert(e, g.expr(e.Left, effect, ret, out))
-	case "scoped":
-		return "efScoped(" + g.expr(e.Left, effect, ret, out) + ")"
 	case "race":
 		left := g.expr(e.Left, effect, ret, out)
 		name := g.temp()

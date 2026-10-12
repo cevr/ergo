@@ -65,6 +65,16 @@ type parser struct {
 	at          int
 	depth       int
 	noConstruct int
+	// owners counts the owner blocks (scope) lexically around the current
+	// position in a function body; forkBound names the locals bound to a
+	// fork handle in that body (spike #134 option H prototype).
+	owners    int
+	forkBound map[string]bool
+	// ownedForks applies option H's owner rule and fork-handle reading to a
+	// file written in the H surface (an edition-like switch for the
+	// prototype). Today's fixtures exercise ownerless forks and fiber values
+	// on purpose, so they keep today's rules.
+	ownedForks bool
 	// subjectList is true when the innermost protected control header is a
 	// match subject list, whose commas delimit constructor subjects.
 	subjectList bool
@@ -689,7 +699,7 @@ func parseSyntax(source string) (program *Program, tokens []token, comments []Co
 			}
 		}
 	}()
-	p := parser{tokens: tokens, types: map[string]*sourceType{}, absent: &absentScan{}, genericAngles: map[int]bool{}, multiplications: map[int]bool{}}
+	p := parser{tokens: tokens, types: map[string]*sourceType{}, absent: &absentScan{}, genericAngles: map[int]bool{}, multiplications: map[int]bool{}, ownedForks: usesOptionHSurface(tokens)}
 	program = &Program{Comments: comments, Errors: map[string]Span{}, Bindings: map[string]Binding{}, UsedImports: map[string]bool{}, genericAngles: p.genericAngles, multiplications: p.multiplications}
 	program.typeExpressions = p.types
 	for p.peek().kind != "eof" {
@@ -1352,7 +1362,12 @@ func (p *parser) function(body bool) *Function {
 		f.Services, f.ServiceLabels = p.row(), p.lastRow
 	}
 	if body {
+		p.owners, p.forkBound = 0, nil
+		if p.ownedForks {
+			p.forkBound = map[string]bool{}
+		}
 		f.Body = p.block()
+		p.forkBound = nil
 	} else {
 		p.accept(";")
 	}
@@ -1412,6 +1427,15 @@ func (p *parser) block() *Block {
 			s.Name, s.NameSpan = name.text, name.span
 			p.expect("=")
 			s.Value = p.expr(0)
+			if p.forkBound != nil {
+				// Spike #134 option H: a local bound to a fork handle is the
+				// child's eventual result; running it joins the child.
+				if s.Value.Kind == "fork" {
+					p.forkBound[s.Name] = true
+				} else {
+					delete(p.forkBound, s.Name)
+				}
+			}
 		} else if p.accept("fail") {
 			s.Kind = "fail"
 			name := p.name()
@@ -1457,8 +1481,77 @@ func (p *parser) expr(min int) *Expr {
 		p.failAbsent(absentInStatement, start.text, start.span)
 	case start.text == "scope":
 		e.Kind = "scope"
+		p.owners++
 		e.Then = p.block()
+		p.owners--
+	case start.text == "race" && p.peek().text == "{":
+		// Spike #134 option H: `race { fork a  fork b }` is a first-completion
+		// owner block. Each arm is a fork owned by the race; the block's value
+		// is the first arm to complete, success or failure, and the losing arm
+		// is interrupted and its cleanup awaited before the value is published.
+		// The prototype lowers it to the race kernel over exactly two arms.
+		p.expect("{")
+		var arms []*Expr
+		for !p.accept("}") {
+			arm := p.peek()
+			if arm.text != "fork" {
+				p.fail(arm, "each arm of a race block is a fork: write fork <recipe>")
+			}
+			p.take()
+			arms = append(arms, p.expr(0))
+			p.accept(";")
+		}
+		if len(arms) != 2 {
+			p.failSpan(start.span, "the prototype race block takes exactly two fork arms")
+		}
+		e.Kind = "run"
+		e.Left = &Expr{Kind: "race", Left: arms[0], Right: arms[1], Span: start.span}
+	case start.text == "provide" && p.peek().kind == "name":
+		// Spike #134 option H: `provide App, S = p { run work }` provides a
+		// static plan (layer names and service = provider entries) to its body.
+		// The prototype admits a body of one run statement and lowers it to
+		// today's provision chain: layers first, then the services.
+		var layers, services []token
+		var providers []token
+		for {
+			name := p.name()
+			if p.accept("=") {
+				services = append(services, name)
+				providers = append(providers, p.name())
+			} else {
+				layers = append(layers, name)
+			}
+			if !p.accept(",") {
+				break
+			}
+		}
+		body := p.block()
+		if len(body.Statements) != 1 || body.Statements[0].Kind != "expr" || body.Statements[0].Value.Kind != "run" {
+			p.failSpan(start.span, "the prototype provide block takes one run statement")
+		}
+		work := body.Statements[0].Value.Left
+		for _, layer := range layers {
+			work = &Expr{Kind: "provideLayer", Name: layer.text, NameSpan: layer.span, Left: work, Span: start.span}
+		}
+		for i, service := range services {
+			provider := &Expr{Kind: "name", Name: providers[i].text, Span: providers[i].span}
+			work = &Expr{Kind: "provide", Name: service.text, NameSpan: service.span, Left: work, Right: provider, Span: start.span}
+		}
+		e.Kind = "run"
+		e.Left = work
+	case start.text == "interrupt" && p.peek().kind == "name" && p.forkBound[p.peek().text]:
+		// Spike #134 option H: `interrupt child` cancels the child and awaits
+		// its cleanup; a retained failure of the child is raised here.
+		child := p.take()
+		handle := &Expr{Kind: "name", Name: child.text, Span: child.span}
+		e.Kind = "run"
+		e.Left = &Expr{Kind: "call", Left: &Expr{Kind: "member", Name: "interrupt", Left: handle, Span: start.span}, Span: start.span}
 	case start.text == "fork":
+		if p.forkBound != nil && p.owners == 0 {
+			// Spike #134 option H: no ownerless spawn. A child cannot outlive
+			// the block that owns it, so it cannot outlive its function.
+			p.fail(start, "fork needs an owner: put it inside scope { } or make it a race arm")
+		}
 		e.Kind = "fork"
 		e.Left = p.expr(prefixPrecedence)
 		chainPipe = p.lastPipe
@@ -1475,11 +1568,6 @@ func (p *parser) expr(min int) *Expr {
 		e.Kind = "run"
 		e.Left = p.expr(prefixPrecedence)
 		chainPipe = p.lastPipe
-		if e.Left.Kind == "fork" && e.Left.Text == "method" {
-			// `run X.fork()` executes the kernel fork: today's `fork X`.
-			e = e.Left
-			e.Text = ""
-		}
 	case start.text == "if":
 		e.Kind = "if"
 		p.noConstruct++
@@ -1570,6 +1658,11 @@ func (p *parser) expr(min int) *Expr {
 	case start.kind == "name":
 		e.Kind = "name"
 		e.Name = start.text
+		if p.forkBound[start.text] && !(p.peek().text == "." && p.at+1 < len(p.tokens) && forkHandleMethods[p.tokens[p.at+1].text]) {
+			// Spike #134 option H: a fork handle is the child's eventual result,
+			// so the name alone stands for joining it (`run child`).
+			e = &Expr{Kind: "call", Left: &Expr{Kind: "member", Name: "join", Left: e, Span: start.span}, Span: start.span}
+		}
 	default:
 		p.fail(start, "expected expression")
 	}
@@ -1669,36 +1762,6 @@ func (p *parser) expr(min int) *Expr {
 				p.expect("(")
 				p.expect(")")
 				e = &Expr{Kind: "orFail", Left: e, Span: method.span}
-			} else if method.text == "fork" && p.peek().text == "(" {
-				// Spike #134 option P: fork is a kernel method. `run X.fork()`
-				// lowers to today's fork; the run case consumes the marker.
-				p.expect("(")
-				p.expect(")")
-				e = &Expr{Kind: "fork", Text: "method", Left: e, Span: method.span}
-			} else if method.text == "scoped" && p.peek().text == "(" {
-				// Spike #134 option P: Effect.scoped as a kernel method on a
-				// recipe. The recipe runs under a fresh owner that closes its
-				// children and resources when the recipe ends.
-				p.expect("(")
-				p.expect(")")
-				e = &Expr{Kind: "scoped", Left: e, Span: method.span}
-			} else if method.text == "race" && p.peek().text == "(" {
-				// Spike #134 option P: first-completion race kernel method.
-				p.expect("(")
-				arg := p.expr(0)
-				p.expect(")")
-				e = &Expr{Kind: "race", Left: e, Right: arg, Span: method.span}
-			} else if method.text == "timeoutOr" && p.peek().text == "(" {
-				// Spike #134 option P: library timeoutOr. Until receiver methods
-				// (#127) and whole-value type parameters (#128) let it be written
-				// in .ef over race, the prototype lowers it to timeout + catch.
-				p.expect("(")
-				limit := p.expr(0)
-				p.expect(",")
-				fallback := p.expr(0)
-				p.expect(")")
-				timed := &Expr{Kind: "timeout", Left: e, Right: limit, Span: method.span}
-				e = &Expr{Kind: "catch", Name: "Timeout", NameSpan: method.span, Left: timed, Right: fallback, Span: method.span}
 			} else if method.text == "timeout" {
 				p.expect("(")
 				arg := p.expr(0)
@@ -1969,6 +2032,25 @@ func expressionName(e *Expr) string {
 		}
 	}
 	return ""
+}
+
+// forkHandleMethods are today's fiber methods; a fork-bound name followed by
+// one of them keeps today's spelling in the prototype.
+var forkHandleMethods = map[string]bool{"join": true, "interrupt": true, "cancel": true}
+
+// usesOptionHSurface reports whether a file uses a spike #134 option H
+// construct: a race block, a provide block or an interrupt statement.
+func usesOptionHSurface(tokens []token) bool {
+	for i := 0; i+1 < len(tokens); i++ {
+		member := i > 0 && tokens[i-1].text == "."
+		switch {
+		case tokens[i].text == "race" && tokens[i+1].text == "{" && !member:
+			return true
+		case (tokens[i].text == "provide" || tokens[i].text == "interrupt") && tokens[i+1].kind == "name" && !member:
+			return true
+		}
+	}
+	return false
 }
 
 func isIdentByte(b byte) bool {

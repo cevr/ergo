@@ -1,5 +1,7 @@
-// Spike #134 option P walls: each declaration below is refused today and
+// Spike #134 option H walls: each declaration below is refused today and
 // names the general feature that lifts the wall. Run `ef check walls.ef`.
+// None of them is a guardrail: a program that meets a wall writes the race
+// or scope block inline, and the owner rule still holds.
 service Store {
     effect fn label() -> string
 }
@@ -12,23 +14,46 @@ layer App {
     Store = Memory
 }
 
-// Wall 1: the generic library deadline needs whole-value type parameters (#128).
+effect fn after(limit: i64, value: string) -> string uses { Clock } {
+    run Clock.sleep(limit)
+    value
+}
+
+// Wall 1: the generic library deadline needs whole-value type parameters
+// (#128 Q9), and its dot spelling needs receiver methods (#127).
 effect fn timeoutOr<A: type, E: raises, R: uses>(work: Effect<A, { E }, { R }>, limit: i64, fallback: A) -> A raises { E } uses { R, Clock } {
-    run work.timeout(limit).catch<Timeout>(fallback)
+    race {
+        fork work
+        fork after(limit, fallback)
+    }
 }
 
-// Wall 2: a stored fork recipe needs fork as an ordinary kernel function.
-effect fn stored() -> string {
-    let recipe = Store.label().fork()
-    "unreachable"
+// Not a wall: the provide block states what the deadline covers. Building
+// App is outside the deadline in `outside` and inside it in `inside`, where
+// the provision is written in a function the deadline wraps.
+// Monomorphic until #128 Q9: one deadline per row.
+effect fn deadlineStore(work: Effect<string, {}, { Store }>, limit: i64, fallback: string) -> string uses { Store, Clock } {
+    race {
+        fork work
+        fork after(limit, fallback)
+    }
 }
-
-// Not a wall: the order of the chain states what the deadline covers.
-// `.timeoutOr(...).provide(App)`: building App is outside the 2s.
-// `.provide(App).timeoutOr(...)`: building App is inside the 2s.
+effect fn deadlinePure(work: Effect<string, {}, {}>, limit: i64, fallback: string) -> string uses { Clock } {
+    race {
+        fork work
+        fork after(limit, fallback)
+    }
+}
+effect fn provided() -> string {
+    provide App {
+        run Store.label()
+    }
+}
 effect fn outside() -> string uses { Clock } {
-    run Store.label().timeoutOr(2s, "gave up").provide(App)
+    provide App {
+        run deadlineStore(Store.label(), 2s, "gave up")
+    }
 }
 effect fn inside() -> string uses { Clock } {
-    run Store.label().provide(App).timeoutOr(2s, "gave up")
+    run deadlinePure(provided(), 2s, "gave up")
 }

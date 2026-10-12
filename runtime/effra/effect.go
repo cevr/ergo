@@ -381,18 +381,21 @@ func TimeoutWithEffect[A any](program Effect[A], deadline Effect[Unit]) Effect[A
 			return FromCause[A](append(timer.Cause(), retained...))
 		}
 		return FromCause[A](append(Cause{{Kind: "failure", Failure: &Failure{Tag: "Timeout"}}}, append(retained, nonInterruptCause(timer.Cause())...)...))
-	})
+	}, nonInterruptCause)
 }
 
 // Race publishes the exit of whichever recipe completes first (spike #134
-// option P kernel). The loser is cancelled and its cleanup awaited before
-// the race completes; the loser's ordinary failures are abandoned, its
-// defects and cleanup failures are kept.
+// race kernel, behind option H's race block). The loser is cancelled and its
+// cleanup awaited before the race completes; the loser's ordinary failures
+// are abandoned, its defects and cleanup failures are kept. Under external
+// cancellation both sides are abandoned alike (K3, K4).
 func Race[A any](left Effect[A], right Effect[A]) Effect[A] {
 	return raceWith(left, right, func(winner Exit[A], loser Exit[A]) Exit[A] {
 		return withCleanup(winner, nonInterruptCause(loser.Cause().withoutFailures()))
 	}, func(winner Exit[A], retained Cause) Exit[A] {
 		return withCleanup(winner, retained)
+	}, func(c Cause) Cause {
+		return nonInterruptCause(c.withoutFailures())
 	})
 }
 
@@ -408,7 +411,10 @@ func nonInterruptCause(c Cause) Cause {
 
 // raceWith runs program and other under sibling scopes and publishes the
 // first completion through workWon or otherWon after the loser's cleanup.
-func raceWith[A, B any](program Effect[A], deadline Effect[B], workWon func(Exit[A], Exit[B]) Exit[A], otherWon func(Exit[B], Cause) Exit[A]) Effect[A] {
+// otherAbandoned selects what the other side keeps when an external
+// cancellation abandons it: a timeout keeps its timer's failures, a race
+// discards ordinary failures on both sides.
+func raceWith[A, B any](program Effect[A], deadline Effect[B], workWon func(Exit[A], Exit[B]) Exit[A], otherWon func(Exit[B], Cause) Exit[A], otherAbandoned func(Cause) Cause) Effect[A] {
 	return func(fc *FiberContext) Exit[A] {
 		ctx, cancel := context.WithCancel(fc.ctx)
 		defer cancel()
@@ -544,7 +550,7 @@ func raceWith[A, B any](program Effect[A], deadline Effect[B], workWon func(Exit
 			// The timer won: the timed computation is abandoned, so its ordinary typed
 			// failures are discarded; defects and cleanup failures stay.
 			retained := nonInterrupt(child.Cause().withoutFailures())
-			timerRetained := nonInterrupt(timer.Cause())
+			timerRetained := otherAbandoned(timer.Cause())
 			if err := fc.ctx.Err(); err != nil {
 				return FromCause[A](append(Cause{{Kind: "interrupt", Err: err}}, append(retained, timerRetained...)...))
 			}
@@ -570,7 +576,7 @@ func raceWith[A, B any](program Effect[A], deadline Effect[B], workWon func(Exit
 			}
 			child := childDone.get()
 			timer := timerDone.get()
-			retained := append(nonInterrupt(child.Cause().withoutFailures()), nonInterrupt(timer.Cause())...)
+			retained := append(nonInterrupt(child.Cause().withoutFailures()), otherAbandoned(timer.Cause())...)
 			return FromCause[A](append(Cause{{Kind: "interrupt", Err: fc.ctx.Err()}}, retained...))
 		}
 	}

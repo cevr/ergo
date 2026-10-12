@@ -627,8 +627,6 @@ func jsExpr(e *Expr, effect bool) string {
 		return "(yield* __ef_scoped(Effect.gen(function*(){" + jsBlock(e.Then, true) + "})))"
 	case "fork":
 		return "(yield* __ef_fork(" + jsExpr(e.Left, effect) + "))"
-	case "scoped":
-		return "__ef_scoped(" + jsExpr(e.Left, effect) + ")"
 	case "race":
 		return "__ef_race(" + jsExpr(e.Left, effect) + ", " + jsExpr(e.Right, effect) + ")"
 	case "timeout":

@@ -851,14 +851,12 @@ func (p *applicationPlanner) expr(e *Expr, owner applicationOrigin) {
 		p.endpointOperation(e, owner)
 	case "scope", "fork", "catch", "recover", "orFail":
 		p.helper(e.Kind, owner)
-	case "scoped":
-		p.helper("scope", owner)
 	case "race":
 		p.helper("race", owner)
 	case "timeout":
-		// Spike #134: the timeout lowering reads the Clock (audit 1-G).
+		// The timeout lowering reads the Scheduler from the effect context.
 		p.helper(e.Kind, owner)
-		p.service(p.c.services["Clock"], owner, "timeout")
+		p.service(p.c.services["Scheduler"], owner, "timeout")
 	case "provide":
 		if node := e.Right.checked.node(); node != nil && node.Kind == "provider" {
 			p.service(p.c.services[node.Name], owner, "provision")

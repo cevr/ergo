@@ -46,5 +46,7 @@ effect fn labels() -> string uses { Account, Invoice } {
     account + ":" + invoice
 }
 effect fn main() -> string {
-    run labels().provide(Fixture)
+    provide Fixture {
+        run labels()
+    }
 }

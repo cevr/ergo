@@ -1,3 +1,6 @@
+// Spike #134 option H rewrite of examples/concurrency.ef. Every fork sits in
+// a scope; `run child` joins a fork handle; `interrupt child` cancels it and
+// awaits its cleanup; the deadline is library over the race block.
 error Bad
 
 effect fn immediate() -> string {
@@ -11,18 +14,33 @@ effect fn bad() -> string raises { Bad } {
     fail Bad
 }
 
+effect fn after(limit: i64, value: string) -> string uses { Clock } {
+    run Clock.sleep(limit)
+    value
+}
+effect fn deadlineOr(work: Effect<string, {}, { Clock }>, limit: i64, fallback: string) -> string uses { Clock } {
+    race {
+        fork work
+        fork after(limit, fallback)
+    }
+}
+
 effect fn program() -> void raises { Bad } uses { Clock, Console } {
-    let child = run immediate().fork()
-    let text = run child.join()
-    run Console.log(text)
-    let stopped = run pending().fork()
-    run stopped.interrupt()
-    let deadline = run pending().timeoutOr(1ms, "timed out")
-    run Console.log(deadline)
-    let failed = run bad().fork()
-    let recovered = run failed.join().catch<Bad>("recovered")
-    run Console.log(recovered)
+    scope {
+        let child = fork immediate()
+        let text = run child
+        run Console.log(text)
+        let stopped = fork pending()
+        interrupt stopped
+        let deadline = run deadlineOr(pending(), 1ms, "timed out")
+        run Console.log(deadline)
+        let failed = fork bad()
+        let recovered = run failed.catch<Bad>("recovered")
+        run Console.log(recovered)
+    }
 }
 effect fn main() -> void raises { Bad } {
-    run program().scoped().provide<Clock>(LiveClock).provide<Console>(Stdout)
+    provide Clock = LiveClock, Console = Stdout {
+        run program()
+    }
 }
