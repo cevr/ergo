@@ -4730,7 +4730,7 @@ func (c *checker) expr(e *Expr, env localEnv, inEffect bool) checkedExpression {
 		var rowArguments []RowArgument
 		typeBindings := map[TypeID]TypeID{}
 		if len(f.TypeParameters) > 0 {
-			typeBindings = c.inferTypeArguments(f, argumentTypes[:len(authored)], e.Span)
+			typeBindings = c.inferTypeArguments(f, argumentTypes[:min(len(authored), len(argumentTypes))], e.Span)
 		}
 		rowBindings := map[string][]string{}
 		if len(f.RowParameters) > 0 {
