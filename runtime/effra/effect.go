@@ -374,6 +374,41 @@ func Timeout[A any](program Effect[A], milliseconds int64) Effect[A] {
 // schedulers either control the deadline through their effect or return their
 // own failure, while Clock providers remain independent.
 func TimeoutWithEffect[A any](program Effect[A], deadline Effect[Unit]) Effect[A] {
+	return raceWith(program, deadline, func(child Exit[A], timer Exit[Unit]) Exit[A] {
+		return withCleanup(child, nonInterruptCause(timer.Cause()))
+	}, func(timer Exit[Unit], retained Cause) Exit[A] {
+		if timer.IsFailure() {
+			return FromCause[A](append(timer.Cause(), retained...))
+		}
+		return FromCause[A](append(Cause{{Kind: "failure", Failure: &Failure{Tag: "Timeout"}}}, append(retained, nonInterruptCause(timer.Cause())...)...))
+	})
+}
+
+// Race publishes the exit of whichever recipe completes first (spike #134
+// option P kernel). The loser is cancelled and its cleanup awaited before
+// the race completes; the loser's ordinary failures are abandoned, its
+// defects and cleanup failures are kept.
+func Race[A any](left Effect[A], right Effect[A]) Effect[A] {
+	return raceWith(left, right, func(winner Exit[A], loser Exit[A]) Exit[A] {
+		return withCleanup(winner, nonInterruptCause(loser.Cause().withoutFailures()))
+	}, func(winner Exit[A], retained Cause) Exit[A] {
+		return withCleanup(winner, retained)
+	})
+}
+
+func nonInterruptCause(c Cause) Cause {
+	retained := Cause{}
+	for _, reason := range c {
+		if reason.Kind != "interrupt" {
+			retained = append(retained, reason)
+		}
+	}
+	return retained
+}
+
+// raceWith runs program and other under sibling scopes and publishes the
+// first completion through workWon or otherWon after the loser's cleanup.
+func raceWith[A, B any](program Effect[A], deadline Effect[B], workWon func(Exit[A], Exit[B]) Exit[A], otherWon func(Exit[B], Cause) Exit[A]) Effect[A] {
 	return func(fc *FiberContext) Exit[A] {
 		ctx, cancel := context.WithCancel(fc.ctx)
 		defer cancel()
@@ -381,7 +416,7 @@ func TimeoutWithEffect[A any](program Effect[A], deadline Effect[Unit]) Effect[A
 		childScope := newScopeWithDriver(ctx, fc.scope, driver)
 		timerScope := newScopeWithDriver(ctx, fc.scope, driver)
 		childDone := newManagedResult[Exit[A]]()
-		timerDone := newManagedResult[Exit[Unit]]()
+		timerDone := newManagedResult[Exit[B]]()
 		scheduler, virtual := driver.(*TestScheduler)
 		if virtual {
 			scheduler.reserve()
@@ -492,7 +527,7 @@ func TimeoutWithEffect[A any](program Effect[A], deadline Effect[Unit]) Effect[A
 			completeProducer(producerContinuation)
 			child := childDone.get()
 			timer := timerDone.get()
-			return withCleanup(child, nonInterrupt(timer.Cause()))
+			return workWon(child, timer)
 		case <-timerReady:
 			suspend()
 			timerDone.signal.consume(timerWaiter)
@@ -513,10 +548,7 @@ func TimeoutWithEffect[A any](program Effect[A], deadline Effect[Unit]) Effect[A
 			if err := fc.ctx.Err(); err != nil {
 				return FromCause[A](append(Cause{{Kind: "interrupt", Err: err}}, append(retained, timerRetained...)...))
 			}
-			if timer.IsFailure() {
-				return FromCause[A](append(timer.Cause(), retained...))
-			}
-			return FromCause[A](append(Cause{{Kind: "failure", Failure: &Failure{Tag: "Timeout"}}}, append(retained, timerRetained...)...))
+			return otherWon(timer, retained)
 		case <-fc.ctx.Done():
 			suspend()
 			finishWait := prepareWait()

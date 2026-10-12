@@ -1,0 +1,34 @@
+// Spike #134 option P walls: each declaration below is refused today and
+// names the general feature that lifts the wall. Run `ef check walls.ef`.
+service Store {
+    effect fn label() -> string
+}
+impl Memory for Store {
+    effect fn label() -> string {
+        "live"
+    }
+}
+layer App {
+    Store = Memory
+}
+
+// Wall 1: the generic library deadline needs whole-value type parameters (#128).
+effect fn timeoutOr<A: type, E: raises, R: uses>(work: Effect<A, { E }, { R }>, limit: i64, fallback: A) -> A raises { E } uses { R, Clock } {
+    run work.timeout(limit).catch<Timeout>(fallback)
+}
+
+// Wall 2: a stored fork recipe needs fork as an ordinary kernel function.
+effect fn stored() -> string {
+    let recipe = Store.label().fork()
+    "unreachable"
+}
+
+// Not a wall: the order of the chain states what the deadline covers.
+// `.timeoutOr(...).provide(App)`: building App is outside the 2s.
+// `.provide(App).timeoutOr(...)`: building App is inside the 2s.
+effect fn outside() -> string uses { Clock } {
+    run Store.label().timeoutOr(2s, "gave up").provide(App)
+}
+effect fn inside() -> string uses { Clock } {
+    run Store.label().provide(App).timeoutOr(2s, "gave up")
+}

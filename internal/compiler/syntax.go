@@ -564,6 +564,9 @@ func lex(source string) ([]token, []Comment, []Diagnostic) {
 			continue
 		}
 		kind := "symbol"
+		// text overrides the token spelling; a duration literal lowers to its
+		// millisecond integer (spike #134 prototype notation).
+		text := ""
 		if (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || ch == '_' {
 			kind = "name"
 			i++
@@ -579,6 +582,20 @@ func lex(source string) ([]token, []Comment, []Diagnostic) {
 			value, err := strconv.ParseUint(source[start:i], 10, 64)
 			if err != nil || value > uint64(1<<63) {
 				return nil, comments, []Diagnostic{{Code: "EF001", Message: "integer exceeds i64 range", Span: Span{start, i - start, l, c}}}
+			}
+			for _, unit := range []struct {
+				suffix string
+				scale  uint64
+			}{{"ms", 1}, {"s", 1000}} {
+				end := i + len(unit.suffix)
+				if strings.HasPrefix(source[i:], unit.suffix) && (end >= len(source) || !isIdentByte(source[end])) {
+					if value > uint64(1<<62)/unit.scale {
+						return nil, comments, []Diagnostic{{Code: "EF001", Message: "duration exceeds i64 milliseconds", Span: Span{start, end - start, l, c}}}
+					}
+					text = strconv.FormatUint(value*unit.scale, 10)
+					i = end
+					break
+				}
 			}
 		} else if ch == '"' {
 			kind = "string"
@@ -611,7 +628,10 @@ func lex(source string) ([]token, []Comment, []Diagnostic) {
 			return nil, comments, []Diagnostic{{Code: "EF001", Message: fmt.Sprintf("unsupported character %q", ch), Span: Span{start, 1, l, c}}}
 		}
 		column += i - start
-		out = append(out, token{source[start:i], kind, Span{start, i - start, l, c}})
+		if text == "" {
+			text = source[start:i]
+		}
+		out = append(out, token{text, kind, Span{start, i - start, l, c}})
 	}
 	out = append(out, token{"<eof>", "eof", Span{len(source), 0, line, column}})
 	return out, comments, nil
@@ -1455,6 +1475,11 @@ func (p *parser) expr(min int) *Expr {
 		e.Kind = "run"
 		e.Left = p.expr(prefixPrecedence)
 		chainPipe = p.lastPipe
+		if e.Left.Kind == "fork" && e.Left.Text == "method" {
+			// `run X.fork()` executes the kernel fork: today's `fork X`.
+			e = e.Left
+			e.Text = ""
+		}
 	case start.text == "if":
 		e.Kind = "if"
 		p.noConstruct++
@@ -1644,6 +1669,36 @@ func (p *parser) expr(min int) *Expr {
 				p.expect("(")
 				p.expect(")")
 				e = &Expr{Kind: "orFail", Left: e, Span: method.span}
+			} else if method.text == "fork" && p.peek().text == "(" {
+				// Spike #134 option P: fork is a kernel method. `run X.fork()`
+				// lowers to today's fork; the run case consumes the marker.
+				p.expect("(")
+				p.expect(")")
+				e = &Expr{Kind: "fork", Text: "method", Left: e, Span: method.span}
+			} else if method.text == "scoped" && p.peek().text == "(" {
+				// Spike #134 option P: Effect.scoped as a kernel method on a
+				// recipe. The recipe runs under a fresh owner that closes its
+				// children and resources when the recipe ends.
+				p.expect("(")
+				p.expect(")")
+				e = &Expr{Kind: "scoped", Left: e, Span: method.span}
+			} else if method.text == "race" && p.peek().text == "(" {
+				// Spike #134 option P: first-completion race kernel method.
+				p.expect("(")
+				arg := p.expr(0)
+				p.expect(")")
+				e = &Expr{Kind: "race", Left: e, Right: arg, Span: method.span}
+			} else if method.text == "timeoutOr" && p.peek().text == "(" {
+				// Spike #134 option P: library timeoutOr. Until receiver methods
+				// (#127) and whole-value type parameters (#128) let it be written
+				// in .ef over race, the prototype lowers it to timeout + catch.
+				p.expect("(")
+				limit := p.expr(0)
+				p.expect(",")
+				fallback := p.expr(0)
+				p.expect(")")
+				timed := &Expr{Kind: "timeout", Left: e, Right: limit, Span: method.span}
+				e = &Expr{Kind: "catch", Name: "Timeout", NameSpan: method.span, Left: timed, Right: fallback, Span: method.span}
 			} else if method.text == "timeout" {
 				p.expect("(")
 				arg := p.expr(0)
@@ -1914,4 +1969,8 @@ func expressionName(e *Expr) string {
 		}
 	}
 	return ""
+}
+
+func isIdentByte(b byte) bool {
+	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_'
 }

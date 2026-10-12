@@ -4912,7 +4912,47 @@ func (c *checker) expr(e *Expr, env localEnv, inEffect bool) checkedExpression {
 		}
 		// The scope exports the observations its body guarantees.
 		t.kills, t.exitKills = kills, kills
+	case "scoped":
+		// Spike #134 option P: X.scoped() executes X's layer 0 under a fresh
+		// scope owner, exactly as `scope { run X }` does.
+		inner := c.expr(e.Left, env, inEffect)
+		t = inner
+		if !t.isEffect() {
+			c.expect(c.poisoned(t), "EF105", "scoped requires an Effect value", e.Span, t)
+			break
+		}
+		t = c.completeFailures(t)
+		t = c.dischargeOccurrence(t)
+		t.observes = nil
+		t = c.closeOccurrence(t, closedOwner(ownershipOwnerScope, fmt.Sprintf("scope:%d", e.Span.Offset)))
+	case "race":
+		// Spike #134 option P: the first-completion kernel. Each side executes
+		// under its own closed owner (the same owner discipline as timeout):
+		// the winner's exit is published, the loser is interrupted and its
+		// cleanup awaited, and the loser's ordinary failures are abandoned.
+		// Either side may win, so the result joins both recipes.
+		left := c.expr(e.Left, env, inEffect)
+		right := c.expr(e.Right, env, inEffect)
+		if !left.isEffect() || !right.isEffect() || left.resultID() != right.resultID() {
+			c.expect((left.isEffect() || c.poisoned(left)) && (right.isEffect() || c.poisoned(right)) && left.resultID() == right.resultID(), "EF106", "race requires two Effects with the same result type", e.Span, left, right)
+			t = left
+			break
+		}
+		region := fmt.Sprintf("race:%d", e.Span.Offset)
+		closeSide := func(side checkedExpression, name string) checkedExpression {
+			side = c.completeFailures(side)
+			side = c.dischargeOccurrence(side)
+			side.observes = nil
+			return c.closeOccurrence(side, closedOwner(ownershipOwnerTimeout, region+":"+name))
+		}
+		leftClosed, rightClosed := closeSide(left, "left"), closeSide(right, "right")
+		t = c.joinOccurrence(leftClosed, rightClosed, e.Span)
+		t.evaluation = c.unionEvaluationFacts(leftClosed.evaluation, rightClosed.evaluation)
+		t.value = c.recontractRows(t, c.internRow(union(c.rowLabels(leftClosed.failureRow()), c.rowLabels(rightClosed.failureRow()))), c.internRow(union(c.rowLabels(leftClosed.serviceRow()), c.rowLabels(rightClosed.serviceRow()))))
 	case "fork":
+		if e.Text == "method" {
+			c.diagnostic("EF105", "prototype: a fork recipe must be executed with run (a stored fork recipe needs the kernel as ordinary functions, #127/#128)", e.Span)
+		}
 		inner := c.expr(e.Left, env, inEffect)
 		if !inEffect {
 			c.diagnostic("EF105", "fork requires an Effect inside an effect function", e.Span)
@@ -5003,7 +5043,7 @@ func (c *checker) expr(e *Expr, env localEnv, inEffect bool) checkedExpression {
 		t = c.dischargeOccurrence(t)
 		t.observes = nil
 		t = c.closeOccurrence(t, closedOwner(ownershipOwnerTimeout, timeoutRegion))
-		t.value = c.recontractRows(t, c.internRow(union(c.rowLabels(t.failureRow()), []string{"Timeout"})), c.internRow(union(c.rowLabels(t.serviceRow()), []string{"Scheduler"})))
+		t.value = c.recontractRows(t, c.internRow(union(c.rowLabels(t.failureRow()), []string{"Timeout"})), c.internRow(union(c.rowLabels(t.serviceRow()), []string{"Clock"})))
 	case "run":
 		inner := c.expr(e.Left, env, inEffect)
 		if !inEffect {

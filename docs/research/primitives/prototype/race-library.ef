@@ -1,0 +1,47 @@
+// Spike #134 option P: the race kernel, and a deadline written as ordinary
+// Effra over it. Monomorphic because whole-value type parameters (#128) and
+// receiver methods (#127) are not built; with them `deadlineOr` becomes the
+// generic library method `work.timeoutOr(limit, fallback)`.
+error Bad
+
+effect fn slow(label: string) -> string uses { Clock } {
+    run Clock.sleep(1s)
+    label
+}
+effect fn fast(label: string) -> string {
+    label
+}
+effect fn failSoon() -> string raises { Bad } uses { Clock } {
+    run Clock.sleep(5ms)
+    fail Bad
+}
+effect fn failLate() -> string raises { Bad } uses { Clock } {
+    run Clock.sleep(1s)
+    fail Bad
+}
+effect fn after(limit: i64, value: string) -> string uses { Clock } {
+    run Clock.sleep(limit)
+    value
+}
+
+// Library: a deadline is a race against a timer. Nothing compiler-known.
+effect fn deadlineOr(work: Effect<string, {}, { Clock }>, limit: i64, fallback: string) -> string uses { Clock } {
+    run work.race(after(limit, fallback))
+}
+
+effect fn program() -> void raises { Bad } uses { Clock, Console } {
+    // first completion wins; the slow side is interrupted
+    run Console.log(run slow("slow").race(fast("fast")))
+    // a failure that completes first wins the race
+    run Console.log(run slow("slow").race(failSoon()).catch<Bad>("failure won"))
+    // the loser's failure is abandoned: Bad never surfaces here at run time
+    run Console.log(run failLate().race(after(5ms, "abandoned loser")))
+    // the library deadline, same answers as today's .timeout(...).catch<Timeout>(...)
+    run Console.log(run deadlineOr(slow("work"), 5ms, "gave up"))
+    run Console.log(run deadlineOr(after(1ms, "work"), 1s, "gave up"))
+    // the library wrapper nests inside itself and inside the kernel
+    run Console.log(run deadlineOr(deadlineOr(slow("work"), 1s, "inner"), 5ms, "outer"))
+}
+effect fn main() -> void raises { Bad } {
+    run program().scoped().provide<Clock>(LiveClock).provide<Console>(Stdout)
+}
