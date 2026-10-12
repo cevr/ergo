@@ -1,0 +1,33 @@
+// Probe: fork without scope, recipe parameter executed in place, deadline wrapper.
+error Bad
+
+effect fn slow() -> string uses { Clock } {
+    run Clock.sleep(1000);
+    "slow"
+}
+effect fn quick() -> string {
+    "quick"
+}
+
+// fork outside any scope block: owned by the function body?
+effect fn forkNoScope() -> string {
+    let h = fork quick()
+    run h.join()
+}
+
+// a recipe parameter run in place, wrapped with today's timeout
+effect fn timeoutOr(work: Effect<string, {}, { Clock }>, limit: i64, fallback: string) -> string uses { Clock, Scheduler } {
+    run work.timeout(limit).catch<Timeout>(fallback)
+}
+
+effect fn program() -> void uses { Console } {
+    run Console.log(run forkNoScope())
+    run Console.log(run timeoutOr(slow(), 5, "gave up").provide<Clock>(LiveClock).provide<Scheduler>(LiveScheduler))
+}
+effect fn main() -> void {
+    run program().provide<Console>(Stdout)
+}
+
+// Baseline probe for #134: run with the main-branch compiler (effb24d4).
+// Expected on Go and JS: "quick" then "gave up". Fork outside a scope and a
+// recipe-parameter wrapper over timeout are both admitted today.

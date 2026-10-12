@@ -1,0 +1,29 @@
+error Bad
+error Worse
+
+effect fn left() -> string raises { Bad } uses { Clock } {
+    run Clock.sleep(5);
+    "left"
+}
+effect fn right() -> string raises { Worse } uses { Clock } {
+    run Clock.sleep(1);
+    "right"
+}
+
+// all/both as ordinary code over scope + fork + join.
+effect fn both() -> string raises { Bad, Worse } uses { Clock } {
+    scope {
+        let a = fork left()
+        let b = fork right()
+        let x = run a.join()
+        let y = run b.join()
+        x + "+" + y
+    }
+}
+
+effect fn main() -> string raises { Bad, Worse } {
+    run both().provide<Clock>(LiveClock)
+}
+
+// Baseline probe for #134: check with the main-branch compiler (effb24d4).
+// Expected: EF107 "undeclared failures: composite cause" at line 14, column 11.
