@@ -1,0 +1,342 @@
+// Quiet-interval retirement as a machine step. A round may retire once the
+// host has reported an unbroken quiet interval as long as the window. The
+// host measures four idle facts and reads the clock; the step alone decides.
+// The idea is re-expressed from Hapsland's reducer core (dearlordylord/hapsland
+// at a0773f7, packages/agent-flow-bend/Quiescence.bend); no source is copied.
+// docs/research/hapsland-reducer-core-and-laws.md maps each test_ check to
+// the Hapsland law it re-expresses, its #125 law shape and the mutant it
+// refutes. Run the checks with `ef test examples/advice-quiescence.ef`.
+import I64 "effra/i64"
+
+// Facts the host measures before each tick. The step trusts them as given.
+record Idle {
+    workSettled: bool
+    noAdviceQueued: bool
+    handoffClear: bool
+    noStopWaiting: bool
+}
+
+enum Interval {
+    Active
+    Quiet {
+        from: i64
+    }
+}
+
+enum Observation {
+    Tick {
+        now: i64
+        window: i64
+        idle: Idle
+    }
+    Reset
+}
+
+fn calm(idle: Idle) -> bool {
+    if idle.workSettled {
+        if idle.noAdviceQueued {
+            if idle.handoffClear {
+                idle.noStopWaiting
+            } else {
+                false
+            }
+        } else {
+            false
+        }
+    } else {
+        false
+    }
+}
+
+// done carries the start of the interval that elapsed: the host retires the
+// round on that output.
+fn intervalStep(state: Interval, event: Observation) -> decision<Interval, i64> {
+    match state, event {
+        Interval.Active, Observation.Reset => ignore
+        Interval.Quiet, Observation.Reset => enter Interval.Active {}
+        Interval.Active, Observation.Tick { now, idle } => if calm(idle) {
+            enter Interval.Quiet(now)
+        } else {
+            ignore
+        }
+        Interval.Quiet { from }, Observation.Tick { now, window, idle } => if calm(idle) {
+            quietTick(state, from, now, window)
+        } else {
+            enter Interval.Active {}
+        }
+    }
+}
+
+fn quietTick(state: Interval, from: i64, now: i64, window: i64) -> decision<Interval, i64> {
+    if now < from {
+        enter Interval.Quiet(now)
+    } else {
+        if now - from >= window {
+            done from
+        } else {
+            stay state
+        }
+    }
+}
+
+machine QuietRound {
+    initial Interval.Active {}
+    step intervalStep
+}
+
+// The same step under an event budget. Every delivered event spends one unit,
+// so `left + 1` events reach a terminal phase whatever the host sends, and the
+// terminal phase answers every later event with ignore.
+enum Bounded {
+    Counting {
+        interval: Interval
+        left: i64
+    }
+    Spent {
+        interval: Interval
+    }
+}
+
+fn boundedStep(state: Bounded, event: Observation) -> decision<Bounded, i64> {
+    match state {
+        Bounded.Spent => ignore
+        Bounded.Counting { interval, left } => if left <= 0 {
+            enter Bounded.Spent(interval)
+        } else {
+            spend(interval, left - 1, intervalStep(interval, event))
+        }
+    }
+}
+
+// An inner enter is lifted as an outer enter: lifting it as stay would hide
+// the re-entry from the provider.
+fn spend(interval: Interval, left: i64, inner: decision<Interval, i64>) -> decision<Bounded, i64> {
+    match inner {
+        enter next => enter Bounded.Counting(next, left)
+        stay next => stay Bounded.Counting(next, left)
+        ignore => stay Bounded.Counting(interval, left)
+        reject => reject
+        done from => done from
+    }
+}
+
+machine BoundedQuietRound {
+    initial Bounded.Counting {
+        interval: Interval.Active {}
+        left: 16
+    }
+    step boundedStep
+}
+
+// A seeded workload: a Park-Miller generator, a virtual clock that mostly
+// advances and sometimes runs backwards, and ticks that are calm two times in
+// three. The same seed gives the same run on Go and JS.
+fn draw(r: i64) -> i64 {
+    r * 48271 % 2147483647
+}
+
+fn idleFrom(r: i64) -> Idle {
+    Idle(r % 4 > 0, r / 4 % 4 > 0, r / 16 % 4 > 0, r / 64 % 4 > 0)
+}
+
+fn idleWith(r: i64, settled: bool) -> Idle {
+    let facts = idleFrom(r)
+    if settled {
+        Idle(true, true, true, true)
+    } else {
+        if r / 256 % 4 == 0 {
+            Idle(false, facts.noAdviceQueued, facts.handoffClear, facts.noStopWaiting)
+        } else {
+            if r / 256 % 4 == 1 {
+                Idle(facts.workSettled, false, facts.handoffClear, facts.noStopWaiting)
+            } else {
+                if r / 256 % 4 == 2 {
+                    Idle(facts.workSettled, facts.noAdviceQueued, false, facts.noStopWaiting)
+                } else {
+                    Idle(facts.workSettled, facts.noAdviceQueued, facts.handoffClear, false)
+                }
+            }
+        }
+    }
+}
+
+fn clockAfter(now: i64, r: i64) -> i64 {
+    if r % 11 == 0 {
+        now - 3
+    } else {
+        now + r / 11 % 5
+    }
+}
+
+fn observationAt(now: i64, r: i64) -> Observation {
+    if r % 13 == 0 {
+        Observation.Reset {}
+    } else {
+        Observation.Tick(now, 4, idleWith(r / 13, r % 3 > 0))
+    }
+}
+
+// Runs a law over `cases` seeded cases and names the first refuting seed.
+fn sweep(law: fn(i64) -> bool, seed: i64, cases: i64) -> string {
+    if cases <= 0 {
+        "tested"
+    } else {
+        if law(draw(seed + 1)) {
+            sweep(law, seed + 1, cases - 1)
+        } else {
+            "refuted at seed " + I64.format(seed + 1)
+        }
+    }
+}
+
+fn quietSince(state: Interval, from: i64) -> bool {
+    match state {
+        Interval.Active => false
+        Interval.Quiet { from: start } => start == from
+    }
+}
+
+fn quietAt(d: decision<Interval, i64>, from: i64) -> bool {
+    match d {
+        enter next | stay next => quietSince(next, from)
+        ignore | reject | done => false
+    }
+}
+
+// Hapsland quiet_round_begins_only_when_quiet: activity never opens an interval.
+fn activityKeepsActive(r: i64) -> bool {
+    match intervalStep(Interval.Active {}, Observation.Tick(r % 1000, 1 + r / 7 % 9, idleWith(r, false))) {
+        ignore => true
+        enter | stay | reject | done => false
+    }
+}
+
+// Hapsland quiet_round_starts_at_first_quiet_observation.
+fn firstCalmOpens(r: i64) -> bool {
+    let now = r % 1000
+    quietAt(intervalStep(Interval.Active {}, Observation.Tick(now, 1 + r / 7 % 9, idleWith(r, true))), now)
+}
+
+// Hapsland quiet_round_waits_before_deadline: waiting keeps the start.
+fn waitingKeepsStart(r: i64) -> bool {
+    let from = r % 1000
+    let window = 1 + r / 7 % 9
+    let now = from + if window == 0 {
+        0
+    } else {
+        r / 97 % window
+    }
+    match intervalStep(Interval.Quiet(from), Observation.Tick(now, window, idleWith(r, true))) {
+        stay next => quietSince(next, from)
+        enter | ignore | reject | done => false
+    }
+}
+
+// Hapsland quiet_round_expires_at_deadline, from the deadline on.
+fn deadlineRetires(r: i64) -> bool {
+    let from = r % 1000
+    let window = 1 + r / 7 % 9
+    match intervalStep(Interval.Quiet(from), Observation.Tick(from + window + r / 97 % 3, window, idleWith(r, true))) {
+        done start => start == from
+        enter | stay | ignore | reject => false
+    }
+}
+
+// Hapsland quiet_round_activity_breaks_interval.
+fn activityBreaks(r: i64) -> bool {
+    let from = r % 1000
+    match intervalStep(Interval.Quiet(from), Observation.Tick(from + r / 97 % 20, 1 + r / 7 % 9, idleWith(r, false))) {
+        enter next => match next {
+            Interval.Active => true
+            Interval.Quiet => false
+        }
+        stay | ignore | reject | done => false
+    }
+}
+
+// Hapsland's import-graph event budget and terminal self-loop, as one check:
+// any seeded run of `left + 1` events ends in a terminal phase, and the
+// terminal phase then ignores the next event.
+fn budgetTerminates(r: i64) -> bool {
+    let left = r % 12
+    let start = if r / 12 % 2 == 0 {
+        Interval.Active {}
+    } else {
+        Interval.Quiet(0)
+    }
+    finishes(Bounded.Counting(start, left), left + 1, 0, draw(r))
+}
+
+fn finishes(state: Bounded, events: i64, now: i64, r: i64) -> bool {
+    match state {
+        Bounded.Spent => match boundedStep(state, observationAt(now, r)) {
+            ignore => true
+            enter | stay | reject | done => false
+        }
+        Bounded.Counting => if events <= 0 {
+            false
+        } else {
+            let next = clockAfter(now, r)
+            match boundedStep(state, observationAt(next, r)) {
+                enter after | stay after => finishes(after, events - 1, next, draw(r))
+                ignore | reject => finishes(state, events - 1, next, draw(r))
+                done => true
+            }
+        }
+    }
+}
+
+effect fn test_activity_keeps_active() -> void raises { AssertionFailed } uses { Assert } {
+    run Assert.equalText(sweep(activityKeepsActive, 0, 200), "tested")
+}
+
+effect fn test_first_calm_opens() -> void raises { AssertionFailed } uses { Assert } {
+    run Assert.equalText(sweep(firstCalmOpens, 0, 200), "tested")
+}
+
+effect fn test_waiting_keeps_start() -> void raises { AssertionFailed } uses { Assert } {
+    run Assert.equalText(sweep(waitingKeepsStart, 0, 200), "tested")
+}
+
+effect fn test_deadline_retires() -> void raises { AssertionFailed } uses { Assert } {
+    run Assert.equalText(sweep(deadlineRetires, 0, 200), "tested")
+}
+
+effect fn test_activity_breaks() -> void raises { AssertionFailed } uses { Assert } {
+    run Assert.equalText(sweep(activityBreaks, 0, 200), "tested")
+}
+
+effect fn test_budget_terminates() -> void raises { AssertionFailed } uses { Assert } {
+    run Assert.equalText(sweep(budgetTerminates, 0, 200), "tested")
+}
+
+// A replayable trace: one seeded run of the bounded machine, one letter per
+// event (A active, Q quiet, S spent, D done), then the law verdicts.
+fn trace(state: Bounded, events: i64, now: i64, r: i64) -> string {
+    if events <= 0 {
+        ""
+    } else {
+        let next = clockAfter(now, r)
+        match boundedStep(state, observationAt(next, r)) {
+            enter after | stay after => letter(after) + trace(after, events - 1, next, draw(r))
+            ignore | reject => "." + trace(state, events - 1, next, draw(r))
+            done from => "D" + I64.format(from)
+        }
+    }
+}
+
+fn letter(state: Bounded) -> string {
+    match state {
+        Bounded.Spent => "S"
+        Bounded.Counting { interval } => match interval {
+            Interval.Active => "A"
+            Interval.Quiet => "Q"
+        }
+    }
+}
+
+effect fn main() -> string {
+    let start = Bounded.Counting(Interval.Active {}, 16)
+    let short = Bounded.Counting(Interval.Active {}, 5)
+    "seed 7: " + trace(start, 20, 0, draw(7)) + "; seed 42: " + trace(start, 20, 0, draw(42)) + "; seed 7, budget 5: " + trace(short, 9, 0, draw(7)) + "; laws: " + sweep(activityKeepsActive, 0, 200) + " " + sweep(firstCalmOpens, 0, 200) + " " + sweep(waitingKeepsStart, 0, 200) + " " + sweep(deadlineRetires, 0, 200) + " " + sweep(activityBreaks, 0, 200) + " " + sweep(budgetTerminates, 0, 200)
+}

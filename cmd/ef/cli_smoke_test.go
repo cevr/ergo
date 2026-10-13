@@ -69,6 +69,8 @@ func TestCLISmoke(t *testing.T) {
 		{"machine-search-js", []string{"run", "examples/machine-search.ef", "--target", "js"}, "enter loading ada; stay loading ada; enter ready ada; reject\n"},
 		{"machine-breaker-go", []string{"run", "examples/machine-breaker.ef", "--target", "go"}, "enter half-open primary; enter open primary; done retired\n"},
 		{"machine-breaker-js", []string{"run", "examples/machine-breaker.ef", "--target", "js"}, "enter half-open primary; enter open primary; done retired\n"},
+		{"advice-quiescence-go", []string{"run", "examples/advice-quiescence.ef", "--target", "go"}, "seed 7: QAAQQAQAQAQQD17; seed 42: AAQQD7; seed 7, budget 5: QAAQQS...; laws: tested tested tested tested tested tested\n"},
+		{"advice-quiescence-js", []string{"run", "examples/advice-quiescence.ef", "--target", "js"}, "seed 7: QAAQQAQAQAQQD17; seed 42: AAQQD7; seed 7, budget 5: QAAQQS...; laws: tested tested tested tested tested tested\n"},
 	} {
 		t.Run("run/"+c.name, func(t *testing.T) {
 			t.Parallel()
