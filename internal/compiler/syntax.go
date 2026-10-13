@@ -97,10 +97,11 @@ type parser struct {
 	// consulted only where the grammar reads a type, so a value, label or
 	// field spelled like a type parameter is never touched.
 	typeParams map[string][]token
-	// builtinTypes marks the token indices of the generated law result type:
-	// a law returns the built-in bool, which no type parameter substitutes,
-	// even one spelled bool (review 4, Major 2).
-	builtinTypes map[int]bool
+	// lawHeader parses a law's tokens as a function whose header has no
+	// written result: function sets the result to the built-in bool
+	// directly, a typed node no type parameter substitutes, even one spelled
+	// bool (review 4, Major 2; review 5, m2).
+	lawHeader bool
 }
 type Param struct {
 	// Evidence is the parameter's evidence annotation; Type is its carrier.
@@ -1141,7 +1142,7 @@ func (p *parser) typeAnnotation() (string, Span) {
 		p.types[name] = form
 		return done(name)
 	}
-	if argument, ok := p.typeParams[p.peek().text]; ok && p.peek().kind == "name" && !p.builtinTypes[p.at] {
+	if argument, ok := p.typeParams[p.peek().text]; ok && p.peek().kind == "name" {
 		return p.typeArgument(p.take(), argument, start)
 	}
 	name := p.name()
@@ -1385,14 +1386,20 @@ func (p *parser) function(body bool) *Function {
 			break
 		}
 	}
-	p.expect("->")
-	if p.evidenceAhead() {
-		f.Return, f.ReturnSpan, f.ReturnEvidence = p.evidenceType()
+	if p.lawHeader {
+		// A law states a proposition: its result is the built-in bool, set
+		// here rather than read from a token the substitution could reach.
+		f.Return, f.ReturnSpan = "bool", f.Span
 	} else {
-		f.Return, f.ReturnSpan = p.typeAnnotation()
+		p.expect("->")
+		if p.evidenceAhead() {
+			f.Return, f.ReturnSpan, f.ReturnEvidence = p.evidenceType()
+		} else {
+			f.Return, f.ReturnSpan = p.typeAnnotation()
+		}
+		f.ReturnAnnotation = p.lastType
+		f.returnType = p.types[f.Return]
 	}
-	f.ReturnAnnotation = p.lastType
-	f.returnType = p.types[f.Return]
 	if p.accept("raises") {
 		f.Errors, f.ErrorLabels = p.row(), p.lastRow
 	} else if p.peek().text == "throws" {

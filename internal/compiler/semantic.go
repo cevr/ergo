@@ -455,11 +455,10 @@ type checker struct {
 	// erasedCodes are diagnostic codes dropped where they are reported (see
 	// checkParsedErasing); nil for every public compilation.
 	erasedCodes map[string]bool
-	// lawOrigin is the law check or law instance being checked, and
-	// lawDiagnostics attributes each diagnostic reported under one to it, so
-	// a failed law check discards its specializations' diagnostics (laws
-	// prototype). lawData marks the abstract type variables of law checks.
-	lawOrigin      *Function
+	// lawDiagnostics attributes each diagnostic reported while a law check or
+	// law instance is checked to it, so a failed law check discards its
+	// specializations' diagnostics (laws prototype). lawData marks the
+	// abstract type variables of law checks.
 	lawDiagnostics []lawDiagnostic
 	lawData        map[TypeID]bool
 	// source is the checked text, used to place suggested edits.

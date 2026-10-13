@@ -1,0 +1,22 @@
+// Control for b06 (review 5): a value entry `unit: T` at T = fn(i64) -> i64
+// is satisfied by a function of exactly that type, the one declaration
+// kind that is a value. probes.sh changes the argument to fn(i64) -> bool,
+// which the same binding does not satisfy.
+contract Holds<T> {
+    unit: T
+    law trivial(a: i64) {
+        a == a
+    }
+}
+
+fn inc(x: i64) -> i64 {
+    x + 1
+}
+
+inc satisfies Holds<fn(i64) -> i64> cases 5 {
+    unit = inc
+}
+
+effect fn main() -> bool {
+    true
+}

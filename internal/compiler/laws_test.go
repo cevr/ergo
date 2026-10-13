@@ -182,7 +182,7 @@ func TestLawEvidenceRefusals(t *testing.T) {
 	})
 	t.Run("entry bound to a declaration of another type", func(t *testing.T) {
 		source := lawEvidencePrelude + "User satisfies Order<User> cases 10 {\n compare = sortedTrio\n}\n"
-		requireLawDiagnostic(t, source, "EF177", "entry compare has type fn(User,User)->i64, but sortedTrio has type fn(Trio)->bool")
+		requireLawDiagnostic(t, source, "EF177", "entry compare has type fn(User, User) -> i64, but sortedTrio has type fn(Trio) -> bool")
 	})
 	t.Run("generic carrier has no snapshot plan", func(t *testing.T) {
 		source := lawEvidencePrelude + lawSatisfied + "record Holder<T: type> {\n value: T\n}\nfn heldSorted(h: Holder<Trio>) -> bool {\n sortedTrio(h.value)\n}\nadmit SortedBy<Holder<Trio>, compareUsers> by heldSorted\nfn firstAge(h: SortedBy<Holder<Trio>, compareUsers>) -> i64 {\n h.value.first.age\n}\n"
@@ -699,14 +699,14 @@ func TestLawCheckedOnceAgainstEntries(t *testing.T) {
 		t.Fatalf("codec.ef: %v", lawDiagnosticCodes(r))
 	}
 	bare := strings.Replace(codec, "let text = run codec.encode(value)", "let held = codec\n        let text = run codec.encode(value)", 1)
-	requireLawDiagnostic(t, bare, "EF177", "codec is the contract entry RoundTrip.codec of type Codec<T>")
+	requireLawDiagnostic(t, bare, "EF177", "codec is the contract entry RoundTrip.codec of type Json.Codec<T>")
 	swapped := strings.Replace(codec, "accountJson satisfies RoundTrip<Account> cases 200 {\n    codec = accountJson", "accountJson satisfies RoundTrip<Account> cases 200 {\n    codec = halfJson", 1)
 	if swapped == codec {
 		t.Fatal("codec.ef changed shape; update the swapped-codec case")
 	}
-	requireLawDiagnostic(t, swapped, "EF177", "entry codec has type Codec<Account>, but halfJson is a Codec<Profile>")
+	requireLawDiagnostic(t, swapped, "EF177", "entry codec has type Json.Codec<Account>, but halfJson is a Json.Codec<Profile>")
 	// A codec whose transformation raises more than the witness's row does
-	// not satisfy Codec<T>, and its law instance is not specialized: EF177
+	// not satisfy Json.Codec<T>, and its law instance is not specialized: EF177
 	// is the only diagnostic.
 	rows := strings.Replace(codec, "fn readHalf(wire: ProfileWire) -> Profile {", "effect fn readHalf(wire: ProfileWire) -> Profile raises { Bad } {", 1)
 	rows = strings.Replace(rows, "record ProfileWire {", "error Bad {\n    why: string\n}\n\nrecord ProfileWire {", 1)
@@ -714,6 +714,100 @@ func TestLawCheckedOnceAgainstEntries(t *testing.T) {
 	if len(r.Diagnostics) != 1 || r.Diagnostics[0].Code != "EF177" || !strings.Contains(r.Diagnostics[0].Message, "halfJson.decode raises {Bad, JsonDecodeFailure}") {
 		t.Fatalf("codec with a wider row: %v", lawDiagnosticCodes(r))
 	}
+}
+
+// requireOnly compiles source for both targets and requires exactly one
+// diagnostic, with this code and fragment: a refusal is reported once.
+func requireOnly(t *testing.T, name, source, code, fragment string) {
+	t.Helper()
+	for _, target := range []string{"go", "js"} {
+		r := CompileFor(source, target)
+		if len(r.Diagnostics) != 1 || r.Diagnostics[0].Code != code || !strings.Contains(r.Diagnostics[0].Message, fragment) {
+			t.Fatalf("%s on %s: want only %s %q, got %v", name, target, code, fragment, lawDiagnosticCodes(r))
+		}
+	}
+}
+
+// requireChecks compiles source for both targets and requires no diagnostic.
+func requireChecks(t *testing.T, name, source string) {
+	t.Helper()
+	for _, target := range []string{"go", "js"} {
+		if r := CompileFor(source, target); !r.Checked {
+			t.Fatalf("%s on %s: %v", name, target, lawDiagnosticCodes(r))
+		}
+	}
+}
+
+// Review 5. The codec witness is known by the identity its qualified name
+// resolves to through the imports (Major 1); every entry binding is resolved
+// and typed, whatever the entry's kind (m1); and the law check's
+// synthesized types are typed nodes no contract parameter substitutes (m2).
+func TestLawWitnessIdentityAndEntryBindings(t *testing.T) {
+	// Major 1 (b03): a user record spelled Codec is the user's type, an
+	// ordinary value entry, and answers exactly as the same record spelled
+	// Container does.
+	spelled := readLawsExample(t, "probes/witness-spelling.ef")
+	requireOnly(t, "b03", spelled, "EF177", "entry box has type Codec<i64>, but sameI has type fn(i64, i64) -> bool")
+	requireOnly(t, "b03b", strings.ReplaceAll(spelled, "Codec", "Container"), "EF177", "entry box has type Container<i64>, but sameI has type fn(i64, i64) -> bool")
+	// The witness imported under another alias is the same witness.
+	codec := readLawsExample(t, "codec.ef")
+	aliased := strings.ReplaceAll(strings.Replace(codec, `import Json "effra/json"`, `import J "effra/json"`, 1), " Json.", " J.")
+	if aliased == codec || strings.Contains(aliased, " Json.") {
+		t.Fatal("codec.ef changed shape; update the aliased case")
+	}
+	requireChecks(t, "aliased witness", aliased)
+	// A qualified bundled type that is not a witness stays a value entry of
+	// that type: the declaration decides, not the qualified form.
+	bundled := strings.Replace(spelled, "record Codec<X: type> {\n    v: X\n}\n", "import Data \"effra/data\"\n", 1)
+	bundled = strings.Replace(bundled, "box: Codec<T>", "box: Data.Option<T>", 1)
+	requireOnly(t, "effra/data Option", bundled, "EF177", "entry box has type Option<i64>, but sameI has type fn(i64, i64) -> bool")
+	// The witness type names only a contract entry's type.
+	outside := codec + "\nfn held(c: Json.Codec<Account>) -> bool {\n    true\n}\n"
+	requireLawDiagnostic(t, outside, "EF126", "effra/json.Codec is the witness type of effra/json.codec: it names only a contract entry's type")
+
+	// m1 (b06): a value entry is typed even when no law uses it.
+	value := readLawsExample(t, "probes/value-entry.ef")
+	requireOnly(t, "b06", value, "EF177", "entry unit has type i64, but Name is a const of type string: a parameter default, not a value")
+	requireOnly(t, "b06c", strings.Replace(value, "unit = Name", "unit = DoesNotExist", 1), "EF177", "entry unit has type i64, but DoesNotExist names no declaration")
+	used := strings.Replace(value, `const Name: string = "x"`, "const Name: i64 = 1", 1)
+	used = strings.Replace(used, "        same(a, a)", "        let s = same(unit, unit)\n        same(a, a)", 1)
+	requireOnly(t, "b06d", used, "EF177", "entry unit has type i64, but Name is a const of type i64: a parameter default, not a value")
+	for _, kind := range []struct{ binding, fragment string }{
+		{"Unital", "Unital names no declaration"},
+		{"main", "main has type effect fn() -> bool"},
+		{"Plan", "Plan is a type, not a value"},
+	} {
+		source := strings.Replace(value, "unit = Name", "unit = "+kind.binding, 1) + "\nenum Plan {\n    Free\n}\n"
+		requireOnly(t, "value entry bound to "+kind.binding, source, "EF177", kind.fragment)
+	}
+	// An unknown entry type is a contract defect, refused once by the law
+	// check; an unknown type argument is a satisfaction defect, refused once
+	// for the argument, not once per entry that uses it.
+	requireOnly(t, "unknown entry type", strings.Replace(value, "    unit: T", "    unit: Foo<T>", 1), "EF102", "unknown or unsupported value type Foo<T@Unital>")
+	requireOnly(t, "unknown type argument", strings.Replace(value, "Unital<i64>", "Unital<Foo>", 1), "EF102", "i64 satisfies Unital with type argument Foo, which names no known type")
+	requireOnly(t, "witness arity", strings.Replace(codec, "codec: Json.Codec<T>", "codec: Json.Codec<T, T>", 1), "EF002", "expected the end of Json.Codec's one type argument, found ,")
+	function := readLawsExample(t, "probes/value-entry-function.ef")
+	requireChecks(t, "value entry at a function type", function)
+	requireOnly(t, "value entry at another function type", strings.Replace(function, "Holds<fn(i64) -> i64>", "Holds<fn(i64) -> bool>", 1), "EF177", "entry unit has type fn(i64) -> bool, but inc has type fn(i64) -> i64")
+
+	// m2 (c1-c3): the wire type is built from the derivation, outside the
+	// substitution, so a contract parameter spelled string does not capture
+	// it in either direction.
+	compare := strings.Replace(codec, "        let text = run codec.encode(value)\n", "        let text = run codec.encode(value)\n        let isEmpty = text == \"\"\n", 1)
+	if compare == codec {
+		t.Fatal("codec.ef changed shape; update the wire cases")
+	}
+	requireChecks(t, "c1", compare)
+	toString := func(source string) string {
+		for _, r := range [][2]string{{"RoundTrip<T>", "RoundTrip<string>"}, {"Json.Codec<T>", "Json.Codec<string>"}, {"same: fn(T, T)", "same: fn(string, string)"}, {"(value: T)", "(value: string)"}} {
+			source = strings.Replace(source, r[0], r[1], 1)
+		}
+		return source
+	}
+	requireChecks(t, "c2", toString(compare))
+	decodeValue := strings.Replace(codec, "        let text = run codec.encode(value)\n", "        let text = run codec.encode(value)\n        let back = run codec.decode(value)\n", 1)
+	requireOnly(t, "c3", toString(decodeValue), "EF106", "callback argument has incompatible type")
+	requireOnly(t, "c4", decodeValue, "EF106", "callback argument has incompatible type")
 }
 
 // Law bodies are elaborated binding-aware (review 3, P1): a contract entry

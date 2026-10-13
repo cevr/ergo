@@ -38,7 +38,7 @@ derive accountJson = Json.codec<Account>(maxBodyBytes: 4096, maxDepth: 4)
 derive halfJson = Json.codec<Profile>(maxBodyBytes: 4096, maxDepth: 2, decode: readHalf, encode: writeHalf)
 
 contract RoundTrip<T> {
-    codec: Codec<T>
+    codec: Json.Codec<T>
     same: fn(T, T) -> bool
     effect law roundTrip(value: T) raises { JsonDecodeFailure, JsonEncodeFailure } {
         let text = run codec.encode(value)

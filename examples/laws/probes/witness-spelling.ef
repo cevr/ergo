@@ -1,0 +1,30 @@
+// Probe b03 (review 5): a user record spelled Codec. The entry `box:
+// Codec<T>` names the user's record, an ordinary value entry, because the
+// effra/json witness is known by the identity its import resolves to, never
+// by a spelling. Its binding is typed like any value entry: sameI is a
+// function, not a Codec<i64>. probes.sh renames the record Container for
+// the control, which must answer identically.
+record Codec<X: type> {
+    v: X
+}
+
+contract Holds<T> {
+    box: Codec<T>
+    same: fn(T, T) -> bool
+    law keeps(a: T) {
+        same(a, a)
+    }
+}
+
+fn sameI(a: i64, b: i64) -> bool {
+    a == b
+}
+
+i64 satisfies Holds<i64> cases 20 {
+    box = sameI
+    same = sameI
+}
+
+effect fn main() -> bool {
+    true
+}

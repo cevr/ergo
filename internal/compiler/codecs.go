@@ -163,10 +163,10 @@ func (p *parser) codecDeclaration() *CodecDeclaration {
 
 // codecDerivation is the contract of a compiler-distributed derivation: the
 // profile its plans follow, the wire type and the named failure of each
-// direction. Structural derivation introduces no service requirement.
-// Witness is the type a contract entry names for a derived witness of a
-// domain type X, written Witness<X>; a law reaches such an entry only
-// through its decode and encode operations.
+// direction. Structural derivation introduces no service requirement. Its
+// witness type, the type a contract entry names for a derived witness, is a
+// bundled declaration of the same module that points here (see
+// bundledDeclaration.Witness); nothing in the compiler holds its spelling.
 type codecDerivation struct {
 	Module        string
 	Member        string
@@ -174,18 +174,11 @@ type codecDerivation struct {
 	Wire          string
 	DecodeFailure string
 	EncodeFailure string
-	Witness       string
 }
 
 func (d *codecDerivation) identity() string { return d.Module + "." + d.Member }
 
-// witnessType is the entry type of a derived witness of domain, without
-// spaces, as satisfaction entry types are compared.
-func (d *codecDerivation) witnessType(domain string) string {
-	return d.Witness + "<" + strings.ReplaceAll(domain, " ", "") + ">"
-}
-
-var jsonCodecDerivation = &codecDerivation{Module: "effra/json", Member: "codec", Profile: rt.CodecProfileJSON, Wire: "string", DecodeFailure: "JsonDecodeFailure", EncodeFailure: "JsonEncodeFailure", Witness: "Codec"}
+var jsonCodecDerivation = &codecDerivation{Module: "effra/json", Member: "codec", Profile: rt.CodecProfileJSON, Wire: "string", DecodeFailure: "JsonDecodeFailure", EncodeFailure: "JsonEncodeFailure"}
 
 // bundledFailures are the failure declarations a bundled module's interface
 // admits on import. They are tag failures whose payload is a bounded

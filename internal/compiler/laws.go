@@ -44,10 +44,19 @@ type ContractEntry struct {
 	// substitutes the contract's type parameters into it (EF177).
 	typeStart int
 	typeEnd   int
+	// witness is the derivation whose witness type the entry names, resolved
+	// by declaration identity (resolveEntryWitnesses); nil for every other
+	// entry. witnessName is the qualified name the entry type was written
+	// with (for diagnostics only), and domainStart and domainEnd are the
+	// token range of its type argument.
+	witness                *codecDerivation
+	witnessName            string
+	domainStart, domainEnd int
 }
 
-// LawDecl is one law of a contract: its token range is reparsed once per
-// satisfaction with the contract parameters and entries substituted.
+// LawDecl is one law of a contract: its token range is parsed once for its
+// check and once per satisfaction, with the contract parameters bound in
+// type positions only.
 type LawDecl struct {
 	Name   string
 	Span   Span
@@ -55,7 +64,6 @@ type LawDecl struct {
 	start  int
 	end    int
 	header int // token index of the law name
-	close  int // token index of the closing parenthesis of the parameters
 }
 
 // Satisfaction is `Subject satisfies Contract<Args> cases N { entry = value; trusted law: "why"; unresolved law: "why" }`.
@@ -78,7 +86,8 @@ type Satisfaction struct {
 	// provider such as GoRuntime exists only on its own target.
 	Target string
 	// entryTypes is each entry's type with the contract parameters
-	// substituted, as source text without spaces.
+	// substituted, parsed by the type grammar into a type the checker
+	// resolves (a witness entry's is its domain type).
 	entryTypes map[string]string
 	// entriesFailed records an entry binding refused by EF177: the
 	// satisfaction does not conform to the contract, so its law instances are
@@ -115,8 +124,9 @@ type LawInstance struct {
 // LawCheck is one contract law checked once against the contract's typed
 // entries (review 4). Its function's leading parameters are the entries:
 // an entry of function type is a callable value of that type, called
-// positionally with exact arity, and a codec entry `Codec<T>` is its two
-// operations as effect callables. The contract's type parameters are
+// positionally with exact arity, another entry is a value of its type, and
+// a witness entry (`Json.Codec<T>`) is its derivation's two operations as
+// effect callables. The contract's type parameters are
 // abstract types whose values hold no handles (a law quantifies generated
 // data). The function is never emitted; each satisfaction's LawInstance is
 // the specialization that runs.
@@ -138,8 +148,8 @@ type lawCheckEntry struct {
 	Name  string // the entry's name
 	Entry string // Contract.entry
 	Type  string // the entry type as written
-	// Callable is the parameter of a function-typed entry; Witness maps the
-	// operations of a codec entry to their parameters.
+	// Callable is the parameter of an entry that is not a witness; Witness
+	// maps the operations of a witness entry to their parameters.
 	Callable string
 	Witness  map[string]string
 }
@@ -293,7 +303,6 @@ func (p *parser) contractDeclaration() *Contract {
 			lawName := p.name()
 			law.Name, law.Span = lawName.text, lawName.span
 			p.skipBalanced("(", ")")
-			law.close = p.at - 1
 			if p.accept("raises") {
 				p.at--
 				p.take()
@@ -316,8 +325,8 @@ func (p *parser) contractDeclaration() *Contract {
 			entry := p.name()
 			p.expect(":")
 			typeStart := p.at
-			typ := p.skipType()
-			c.Entries = append(c.Entries, ContractEntry{Name: entry.text, Type: typ, Span: entry.span, typeStart: typeStart, typeEnd: p.at})
+			p.skipType()
+			c.Entries = append(c.Entries, ContractEntry{Name: entry.text, Type: p.spelling(typeStart, p.at), Span: entry.span, typeStart: typeStart, typeEnd: p.at})
 		}
 		p.accept(";")
 		p.accept(",")
@@ -495,6 +504,7 @@ func (p *parser) elaborateLaws(program *Program) {
 			p.failSpan(c.Span, "duplicate contract "+c.Name)
 		}
 		contracts[c.Name] = c
+		resolveEntryWitnesses(program, p.tokens, c)
 		for _, law := range c.Laws {
 			check := p.lawCheck(c, law)
 			checks[law] = check
@@ -520,22 +530,18 @@ func (p *parser) elaborateLaws(program *Program) {
 		for i, param := range c.Params {
 			typeParams[param] = s.args[i]
 		}
-		// An entry's type range was read by skipType, the type grammar, so
-		// every name in it is in a type position.
+		// Each entry type is parsed by the type grammar with the contract's
+		// parameters bound to this satisfaction's arguments, so the checker
+		// compares a binding with a resolved type, never with text. A witness
+		// entry's derivation is already known by identity; only its domain is
+		// a type.
 		s.entryTypes = map[string]string{}
 		for _, entry := range c.Entries {
-			text := ""
-			for i := entry.typeStart; i < entry.typeEnd; i++ {
-				t := p.tokens[i]
-				if argument, ok := typeParams[t.text]; ok && t.kind == "name" {
-					for _, r := range argument {
-						text += r.text
-					}
-				} else {
-					text += t.text
-				}
+			start, end, what := entry.typeStart, entry.typeEnd, "the contract entry type"
+			if entry.witness != nil {
+				start, end, what = entry.domainStart, entry.domainEnd, entry.witnessName+"'s one type argument"
 			}
-			s.entryTypes[entry.Name] = text
+			s.entryTypes[entry.Name], _ = p.entryType(start, end, typeParams, what)
 		}
 		entries := map[string]lawEntryBinding{}
 		for _, entry := range c.Entries {
@@ -580,8 +586,7 @@ func (p *parser) elaborateLaws(program *Program) {
 			}
 			instance.Check = checks[law]
 			instance.index = len(program.LawInstances)
-			toks, builtin := p.lawTokens(law, "law "+instance.ID(), nil)
-			sub := &parser{tokens: toks, types: p.types, absent: &absentScan{}, genericAngles: map[int]bool{}, multiplications: map[int]bool{}, evidence: p.evidence, mints: p.mints, typeParams: typeParams, builtinTypes: builtin}
+			sub := &parser{tokens: p.lawTokens(law, "law "+instance.ID()), types: p.types, absent: &absentScan{}, genericAngles: map[int]bool{}, multiplications: map[int]bool{}, evidence: p.evidence, mints: p.mints, typeParams: typeParams, lawHeader: true}
 			f := sub.function(true)
 			f.Law = instance
 			instance.Function = f
@@ -593,14 +598,13 @@ func (p *parser) elaborateLaws(program *Program) {
 }
 
 // lawTokens is a law's own tokens with only its header made a function
-// header: `law` becomes `fn`, the law name becomes name, the entry
-// parameters (a law check's) open the parameter list, and the result
-// `-> bool` follows the parameters. builtin marks that result's type token,
-// which no contract type parameter substitutes: a law returns the built-in
-// bool whatever its contract's parameters are spelled (review 4, Major 2).
-func (p *parser) lawTokens(law *LawDecl, name string, entries []token) ([]token, map[int]bool) {
+// header: `law` becomes `fn` and the law name becomes name. Nothing else
+// is synthesized as a token: the parser sets the result (lawHeader), and a
+// law check adds its entry parameters as typed nodes (lawCheck), so no
+// contract type parameter can substitute anything the law did not write
+// (review 4, Major 2; review 5, m2).
+func (p *parser) lawTokens(law *LawDecl, name string) []token {
 	var toks []token
-	builtin := map[int]bool{}
 	for i := law.start; i < law.end; i++ {
 		t := p.tokens[i]
 		switch {
@@ -608,27 +612,57 @@ func (p *parser) lawTokens(law *LawDecl, name string, entries []token) ([]token,
 			toks = append(toks, token{kind: "name", text: "fn", span: t.span})
 		case i == law.header:
 			toks = append(toks, token{kind: "name", text: name, span: t.span})
-		case i == law.header+1 && len(entries) > 0:
-			toks = append(toks, t)
-			toks = append(toks, entries...)
-			if p.tokens[i+1].text != ")" {
-				toks = append(toks, token{kind: "symbol", text: ",", span: t.span})
-			}
 		default:
 			toks = append(toks, t)
 		}
-		if i == law.close {
-			toks = append(toks, token{kind: "symbol", text: "->", span: t.span})
-			builtin[len(toks)] = true
-			toks = append(toks, token{kind: "name", text: "bool", span: t.span})
+	}
+	return append(toks, token{kind: "eof", span: p.tokens[law.end-1].span})
+}
+
+// resolveEntryWitnesses resolves each entry type of the form Alias.M<X>
+// through the program's bundled imports to the declaration it names. An
+// entry whose declaration is a derivation's witness type
+// (bundledDeclaration.Witness) is a witness entry of that derivation. The
+// declaration's identity decides, never a spelling: a user type spelled M
+// is not qualified by an import alias, so it stays the user's type, and a
+// witness type imported under any alias is the same witness.
+func resolveEntryWitnesses(program *Program, tokens []token, c *Contract) {
+	for i := range c.Entries {
+		entry := &c.Entries[i]
+		typ := tokens[entry.typeStart:entry.typeEnd]
+		if len(typ) < 6 || typ[0].kind != "name" || typ[1].text != "." || typ[3].text != "<" || typ[len(typ)-1].text != ">" {
+			continue
+		}
+		for _, imp := range program.BundledImports {
+			if decl := bundledIndex[imp.Path][typ[2].text]; imp.Alias == typ[0].text && decl.Witness != nil {
+				entry.witness, entry.witnessName = decl.Witness, imp.Alias+"."+typ[2].text
+				entry.domainStart, entry.domainEnd = entry.typeStart+4, entry.typeEnd-1
+			}
 		}
 	}
-	toks = append(toks, token{kind: "eof", span: p.tokens[law.end-1].span})
-	return toks, builtin
+}
+
+// entryType parses an entry type's token range [start, end) with the type
+// grammar, the contract's type parameters bound to typeParams, and
+// registers it like any written type. It reads only the author's tokens.
+func (p *parser) entryType(start, end int, typeParams map[string][]token, what string) (string, *typeSyntax) {
+	toks := append(append([]token(nil), p.tokens[start:end]...), token{kind: "eof", span: p.tokens[end-1].span})
+	sub := &parser{tokens: toks, types: p.types, absent: &absentScan{}, genericAngles: map[int]bool{}, multiplications: map[int]bool{}, evidence: p.evidence, mints: p.mints, typeParams: typeParams}
+	name := sub.typ()
+	if sub.peek().kind != "eof" {
+		sub.fail(sub.peek(), "expected the end of "+what+", found "+sub.peek().text)
+	}
+	return name, sub.lastType
 }
 
 // lawCheck parses one contract law into the function that checks it once
-// against the contract's typed entries (see elaborateLaws).
+// against the contract's typed entries (see elaborateLaws). Its leading
+// parameters are the entries, built as typed nodes: an entry that is not a
+// witness has the type its author wrote, parsed with the contract's type
+// parameters abstract; a witness entry is its derivation's two operations,
+// whose types are built from the derivation (wire type and failure rows)
+// and the entry's domain, so no synthesized type passes through the
+// substitution.
 func (p *parser) lawCheck(c *Contract, law *LawDecl) *LawCheck {
 	check := &LawCheck{Contract: c, Law: law}
 	typeParams := map[string][]token{}
@@ -637,43 +671,34 @@ func (p *parser) lawCheck(c *Contract, law *LawDecl) *LawCheck {
 		typeParams[param] = []token{{kind: "name", text: variable, span: c.Span}}
 		check.typeVariables = append(check.typeVariables, variable)
 	}
-	var entries []token
-	parameter := func(name string, span Span, typ []token) {
-		if len(entries) > 0 {
-			entries = append(entries, token{kind: "symbol", text: ",", span: span})
-		}
-		entries = append(entries, token{kind: "name", text: name, span: span}, token{kind: "symbol", text: ":", span: span})
-		entries = append(entries, typ...)
-		check.Hidden++
+	var hidden []Param
+	parameter := func(name string, span Span, typ string, annotation *typeSyntax) {
+		hidden = append(hidden, Param{Name: name, Type: typ, sourceType: p.types[typ], Span: span, TypeSpan: span, Extent: span, Annotation: annotation})
 	}
 	for _, entry := range c.Entries {
 		info := lawCheckEntry{Name: entry.Name, Entry: c.Name + "." + entry.Name, Type: entry.Type}
-		typ := p.tokens[entry.typeStart:entry.typeEnd]
-		span := entry.Span
-		if len(typ) >= 4 && typ[0].text == jsonCodecDerivation.Witness && typ[1].text == "<" && typ[len(typ)-1].text == ">" {
-			// A codec entry is the effra/json codec witness of its type: its
-			// operations are the two effect callables a derived codec has.
-			domain := typ[2 : len(typ)-1]
-			at := func(text, kind string) token { return token{kind: kind, text: text, span: span} }
-			row := func(failure string) []token {
-				return []token{at("raises", "name"), at("{", "symbol"), at(failure, "name"), at("}", "symbol")}
+		if d := entry.witness; d != nil {
+			domain, _ := p.entryType(entry.domainStart, entry.domainEnd, typeParams, entry.witnessName+"'s one type argument")
+			operation := func(parameter, result, failure string) string {
+				t := &sourceType{Effect: true, Parameters: []string{parameter}, ParameterTypes: []*sourceType{p.types[parameter]}, Result: result, ResultType: p.types[result], Failures: []string{failure}, Span: entry.Span}
+				name := t.display()
+				p.types[name] = t
+				return name
 			}
-			encode := append([]token{at("effect", "name"), at("fn", "name"), at("(", "symbol")}, domain...)
-			encode = append(append(encode, at(")", "symbol"), at("->", "symbol"), at("string", "name")), row(jsonCodecDerivation.EncodeFailure)...)
-			decode := []token{at("effect", "name"), at("fn", "name"), at("(", "symbol"), at("string", "name"), at(")", "symbol"), at("->", "symbol")}
-			decode = append(append(decode, domain...), row(jsonCodecDerivation.DecodeFailure)...)
 			info.Witness = map[string]string{"encode": info.Entry + ".encode", "decode": info.Entry + ".decode"}
-			parameter(info.Witness["encode"], span, encode)
-			parameter(info.Witness["decode"], span, decode)
+			parameter(info.Witness["encode"], entry.Span, operation(domain, d.Wire, d.EncodeFailure), nil)
+			parameter(info.Witness["decode"], entry.Span, operation(d.Wire, domain, d.DecodeFailure), nil)
 		} else {
 			info.Callable = info.Entry
-			parameter(info.Callable, span, typ)
+			typ, annotation := p.entryType(entry.typeStart, entry.typeEnd, typeParams, "the contract entry type")
+			parameter(info.Callable, entry.Span, typ, annotation)
 		}
 		check.entries = append(check.entries, info)
 	}
-	toks, builtin := p.lawTokens(law, lawCheckName(c.Name, law.Name), entries)
-	sub := &parser{tokens: toks, types: p.types, absent: &absentScan{}, genericAngles: map[int]bool{}, multiplications: map[int]bool{}, evidence: p.evidence, mints: p.mints, typeParams: typeParams, builtinTypes: builtin}
+	sub := &parser{tokens: p.lawTokens(law, lawCheckName(c.Name, law.Name)), types: p.types, absent: &absentScan{}, genericAngles: map[int]bool{}, multiplications: map[int]bool{}, evidence: p.evidence, mints: p.mints, typeParams: typeParams, lawHeader: true}
 	f := sub.function(true)
+	f.Params = append(hidden, f.Params...)
+	check.Hidden = len(hidden)
 	for _, variable := range check.typeVariables {
 		f.TypeParameters = append(f.TypeParameters, TemplateParameter{Name: variable, Kind: "type", Span: c.Span})
 	}
@@ -1017,14 +1042,20 @@ func collectChildren(e *Expr) []*Expr {
 
 // checkSatisfactions checks each satisfaction against its contract:
 //   - a satisfaction with a law to run states its case budget (EF175);
-//   - an entry of function type is bound to a function declaration whose
-//     signature is the entry type with the contract's parameters
-//     substituted (EF177);
-//   - a codec entry `Codec<X>` is bound to a derived codec of X whose
-//     operations have the witness's rows (EF177, checkCodecEntry).
+//   - every entry binding is resolved and typed, whatever the entry's kind
+//     (EF177), as Rust's compare_impl_item compares every associated item
+//     kind: an entry that is not a witness is bound to a declaration that is
+//     a value of the entry type with the contract's parameters substituted
+//     (checkValueEntry), and a witness entry to a witness its derivation
+//     derived, of the substituted domain, with the witness's rows
+//     (checkWitnessEntry). A binding is refused even when no law uses it.
 //
 // A satisfaction refused here is not specialized (entriesFailed).
 func (c *checker) checkSatisfactions() {
+	contracts := map[string]*Contract{}
+	for _, contract := range c.program.Contracts {
+		contracts[contract.Name] = contract
+	}
 	for _, s := range c.program.Satisfactions {
 		runs := false
 		for _, instance := range s.Instances {
@@ -1040,47 +1071,103 @@ func (c *checker) checkSatisfactions() {
 		if runs && !s.HasCases {
 			c.diagnostic("EF175", s.Subject+" satisfies "+s.Contract+" with laws to run and no case budget: add `cases N`; a budget is a required choice, and `unresolved law: \"why\"` names a deliberate gap", s.SubjectSpan)
 		}
-		for _, entry := range s.order {
-			want := s.entryTypes[entry]
-			if strings.HasPrefix(want, jsonCodecDerivation.Witness+"<") && strings.HasSuffix(want, ">") {
-				c.checkCodecEntry(s, entry, want)
+		unknown := false
+		for _, arg := range s.Args {
+			if !c.knownEntryType(c.canonicalRef(c.typeRef(arg))) {
+				// One refusal for the argument, not one per entry that uses it.
+				unknown = true
+				c.diagnostic("EF102", s.Subject+" satisfies "+s.Contract+" with type argument "+arg+", which names no known type", s.ContractSpan)
+			}
+		}
+		if unknown {
+			s.entriesFailed = true
+			continue
+		}
+		for _, entry := range contracts[s.Contract].Entries {
+			var refusal string
+			if entry.witness != nil {
+				refusal = c.checkWitnessEntry(s, entry)
+			} else {
+				refusal = c.checkValueEntry(s, entry)
+			}
+			if refusal == "" {
 				continue
 			}
-			if !strings.HasPrefix(want, "fn(") && !strings.HasPrefix(want, "effectfn(") {
-				continue
-			}
-			bound := s.Bindings[entry]
-			f := c.functions[bound]
-			if f == nil {
-				s.entriesFailed = true
-				c.diagnostic("EF177", s.Subject+" satisfies "+s.Contract+": entry "+entry+": "+want+" must be bound to a function declaration, not "+bound, s.bindingSpans[entry])
-				continue
-			}
-			params := []string{}
-			for _, param := range f.Params {
-				params = append(params, strings.ReplaceAll(param.Type, " ", ""))
-			}
-			got := "fn(" + strings.Join(params, ",") + ")->" + strings.ReplaceAll(f.Return, " ", "")
-			if f.Effect {
-				got = "effect" + got
-			}
-			if got != want {
-				s.entriesFailed = true
-				c.diagnostic("EF177", s.Subject+" satisfies "+s.Contract+": entry "+entry+" has type "+want+", but "+bound+" has type "+got, s.bindingSpans[entry])
+			s.entriesFailed = true
+			if !c.entryTypeRefusedByCheck(s.Contract, entry.Name) {
+				c.diagnostic("EF177", s.Subject+" satisfies "+s.Contract+": entry "+entry.Name+" has type "+refusal, s.bindingSpans[entry.Name])
 			}
 		}
 	}
 }
 
-// checkCodecEntry checks a codec entry's binding (EF177): `Codec<X>` is the
-// effra/json codec witness of X, whose decode raises only JsonDecodeFailure
-// and whose encode raises only JsonEncodeFailure, using no service. That is
-// the type the law check gave the entry's operations, so a codec whose
-// transformations raise more or use a service does not satisfy it.
-func (c *checker) checkCodecEntry(s *Satisfaction, entry, want string) {
-	bound := s.Bindings[entry]
-	span := s.bindingSpans[entry]
-	prefix := s.Subject + " satisfies " + s.Contract + ": entry " + entry + " has type " + want
+// entryTypeRefusedByCheck reports whether a law check of the contract
+// already refused the entry's declared type (an unknown type, EF102, in the
+// contract's terms). The satisfaction is then not specialized, and it
+// reports nothing more: a contract defect is reported once, by the check.
+func (c *checker) entryTypeRefusedByCheck(contract, entry string) bool {
+	for _, check := range c.program.LawChecks {
+		if check.Contract.Name != contract {
+			continue
+		}
+		at := 0
+		for _, info := range check.entries {
+			count := 1
+			if info.Witness != nil {
+				count = 2
+			}
+			if info.Name == entry {
+				for _, p := range check.Function.Params[at : at+count] {
+					if !c.knownEntryType(p.typeID) {
+						return true
+					}
+				}
+				return false
+			}
+			at += count
+		}
+	}
+	return false
+}
+
+// checkValueEntry checks the binding of an entry that is not a witness: the
+// bound declaration is a value of the entry type. A function is a value of
+// its declared callable type, the type its name has as a value
+// (checkedFunction), so an entry of function type takes a function of
+// exactly that signature, rows included. No other declaration is a value:
+// a const is a parameter default, a derived codec a witness. It returns the
+// refusal after "has type", or "".
+func (c *checker) checkValueEntry(s *Satisfaction, entry ContractEntry) string {
+	bound := s.Bindings[entry.Name]
+	want := c.canonicalRef(c.typeRef(s.entryTypes[entry.Name]))
+	if !c.knownEntryType(want) {
+		return s.entryTypes[entry.Name] + ", which names no known type"
+	}
+	if f := c.functions[bound]; f != nil && f.signatureChecked {
+		if got := c.checkedFunction(f, true, false).value.contractID(); got != want {
+			return c.entryTypeText(want) + ", but " + bound + " has type " + c.entryTypeText(got)
+		}
+		return ""
+	}
+	return c.entryTypeText(want) + ", but " + bound + " " + c.bindingKind(bound)
+}
+
+// checkWitnessEntry checks the binding of a witness entry: the bound
+// declaration is a witness its derivation derived, compared by the
+// derivation's identity, of the entry's substituted domain, whose decode
+// raises only the derivation's decode failure and whose encode only its
+// encode failure, using no service. That is the type the law check gave the
+// entry's operations, so a witness whose transformations raise more or use
+// a service does not satisfy it. It returns the refusal after "has type",
+// or "".
+func (c *checker) checkWitnessEntry(s *Satisfaction, entry ContractEntry) string {
+	bound := s.Bindings[entry.Name]
+	d := entry.witness
+	domain := c.canonicalRef(c.typeRef(s.entryTypes[entry.Name]))
+	if !c.knownEntryType(domain) {
+		return entry.witnessName + "<" + s.entryTypes[entry.Name] + ">, which names no known type"
+	}
+	want := entry.witnessName + "<" + c.entryTypeText(domain) + ">"
 	var decl *CodecDeclaration
 	for _, codec := range c.program.Codecs {
 		if codec.Name == bound {
@@ -1088,26 +1175,101 @@ func (c *checker) checkCodecEntry(s *Satisfaction, entry, want string) {
 		}
 	}
 	operations := c.program.DerivedBindings[bound]
-	if decl == nil || operations == nil {
-		s.entriesFailed = true
-		c.diagnostic("EF177", prefix+", which must be bound to a derived codec, not "+bound, span)
-		return
+	switch {
+	case decl == nil || operations == nil:
+		return want + ", a witness derived by " + d.identity() + ", but " + bound + " " + c.bindingKind(bound)
+	case decl.derivation != d:
+		return want + ", a witness derived by " + d.identity() + ", but " + bound + " is derived by " + decl.derivation.identity()
+	case decl.domainID != domain:
+		return want + ", but " + bound + " is a " + entry.witnessName + "<" + c.entryTypeText(decl.domainID) + ">"
 	}
-	if got := jsonCodecDerivation.witnessType(decl.Type); got != want {
-		s.entriesFailed = true
-		c.diagnostic("EF177", prefix+", but "+bound+" is a "+got, span)
-		return
-	}
-	for _, operation := range []struct{ name, failure string }{{"decode", jsonCodecDerivation.DecodeFailure}, {"encode", jsonCodecDerivation.EncodeFailure}} {
+	for _, operation := range []struct{ name, failure string }{{"decode", d.DecodeFailure}, {"encode", d.EncodeFailure}} {
 		f := operations[operation.name]
 		if f == nil {
 			continue
 		}
 		if errors := normalized(f.Errors); len(errors) != 1 || errors[0] != operation.failure || len(normalized(f.Services)) > 0 {
-			s.entriesFailed = true
-			c.diagnostic("EF177", prefix+", whose "+operation.name+" raises only "+operation.failure+" and uses no service, but "+bound+"."+operation.name+" raises {"+strings.Join(errors, ", ")+"} and uses {"+strings.Join(normalized(f.Services), ", ")+"}", span)
+			return want + ", whose " + operation.name + " raises only " + operation.failure + " and uses no service, but " + bound + "." + operation.name + " raises {" + strings.Join(errors, ", ") + "} and uses {" + strings.Join(normalized(f.Services), ", ") + "}"
 		}
 	}
+	return ""
+}
+
+// knownEntryType reports whether a substituted entry type resolved to a
+// type. An unknown one is also refused where the law check parses it.
+func (c *checker) knownEntryType(id TypeID) bool {
+	node := c.node(id)
+	return node != nil && node.Kind != "invalid"
+}
+
+// entryTypeText displays a canonical type in source spelling for EF177,
+// spelling a callable as its declaration is written (`effect fn(A, B) -> R
+// raises {E}`), which displayTypeID leaves as its signature identity.
+func (c *checker) entryTypeText(id TypeID) string {
+	node := c.node(id)
+	if node != nil && node.Kind == "application" {
+		arguments := make([]string, len(node.Args))
+		for i, arg := range node.Args {
+			arguments[i] = c.entryTypeText(arg)
+		}
+		return node.Name + "<" + strings.Join(arguments, ", ") + ">"
+	}
+	if node == nil || node.Kind != "callable" {
+		return c.displayTypeID(id)
+	}
+	parameters := make([]string, len(node.Args))
+	for i, arg := range node.Args {
+		parameters[i] = c.entryTypeText(arg)
+	}
+	text := "fn(" + strings.Join(parameters, ", ") + ") -> " + c.entryTypeText(node.Result)
+	if node.Mode == "effect" {
+		text = "effect " + text
+	}
+	if failures := c.rowLabels(node.FailureRow); len(failures) > 0 {
+		text += " raises {" + strings.Join(failures, ", ") + "}"
+	}
+	if services := c.rowLabels(node.ServiceRow); len(services) > 0 {
+		text += " uses {" + strings.Join(services, ", ") + "}"
+	}
+	return text
+}
+
+// bindingKind says what a satisfaction binding names when it is not the
+// declaration its entry takes, by the declaration's kind (EF177).
+func (c *checker) bindingKind(name string) string {
+	if f := c.functions[name]; f != nil {
+		if !f.signatureChecked {
+			return "is a function whose signature did not check"
+		}
+		return "is a function of type " + c.entryTypeText(c.checkedFunction(f, true, false).value.contractID())
+	}
+	for _, codec := range c.program.Codecs {
+		if codec.Name == name && codec.derivation != nil {
+			return "is a witness derived by " + codec.derivation.identity() + " of " + codec.Type + ", not a value"
+		}
+	}
+	for _, constant := range c.program.Constants {
+		if constant.Name == name && (constant.Module == "" || constant.Module == currentModuleIdentity) {
+			return "is a const of type " + constant.Type + ": a parameter default, not a value"
+		}
+	}
+	if c.declaresType(name) {
+		return "is a type, not a value"
+	}
+	if _, failure := c.program.Errors[name]; failure {
+		return "is a failure, not a value"
+	}
+	for _, service := range c.program.Services {
+		if service.Name == name {
+			return "is a service, not a value"
+		}
+	}
+	for _, provider := range c.program.Providers {
+		if provider.Name == name {
+			return "is a provider, not a value"
+		}
+	}
+	return "names no declaration"
 }
 
 // enterLaw marks the diagnostics reported while f is checked as f's, when f
@@ -1222,9 +1384,9 @@ func (c *checker) declaresType(name string) bool {
 }
 
 // skipType consumes a contract entry type without registering it: entry
-// types mention contract parameters, which only satisfactions bind.
-func (p *parser) skipType() string {
-	start := p.at
+// types mention contract parameters, which only a law check (abstractly) or
+// a satisfaction (concretely) binds, so each parses the range itself.
+func (p *parser) skipType() {
 	if p.accept("fn") {
 		p.skipBalanced("(", ")")
 		p.expect("->")
@@ -1238,8 +1400,20 @@ func (p *parser) skipType() string {
 			p.skipBalanced("<", ">")
 		}
 	}
+}
+
+// spelling is the source text of tokens [start, end), with each run of
+// whitespace between two tokens written as one space: a declared type as
+// its author wrote it.
+func (p *parser) spelling(start, end int) string {
 	text := ""
-	for _, t := range p.tokens[start:p.at] {
+	for i := start; i < end; i++ {
+		t := p.tokens[i]
+		if i > start {
+			if previous := p.tokens[i-1].span; t.span.Offset > previous.Offset+previous.Length {
+				text += " "
+			}
+		}
 		text += t.text
 	}
 	return text

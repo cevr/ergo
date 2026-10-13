@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Laws prototype (#125), review probes (reviews 1 to 4). Each probe is a
+# Laws prototype (#125), review probes (reviews 1 to 5). Each probe is a
 # program that an earlier prototype accepted or answered wrongly, or a
 # control beside one; each must now be refused, or answer correctly, on Go
 # and on JavaScript. A probe prints PASS or FAIL with the observation. The
@@ -456,7 +456,7 @@ done
 
 # m2: satisfaction bindings are checked against the contract entry types.
 compose entry.ef entry.body
-refused m2 entry.ef EF177 "entry label has type fn(User)->string, but sortedTrio has type fn(Trio)->bool"
+refused m2 entry.ef EF177 "entry label has type fn(User) -> string, but sortedTrio has type fn(Trio) -> bool"
 
 # m3: a law is not a value, and a law body cannot mint. Since review 4 a
 # law has no spelling outside its contract (o3): the elaborated spelling an
@@ -596,6 +596,67 @@ for tail in '}' ']'; do
     fail "R4-m4-ledger-$tail" "$(head -c 200 strict-tail.err)"
   fi
 done
+
+# Review 5. only <probe> <file> <code> <fragment>: refused with exactly
+# one diagnostic on each target, the expected one (a refusal is reported
+# once, in the terms of the check that refuses it).
+only() {
+  local target out ok=1
+  for target in go js; do
+    out=$(diagnostics "$2" "$target")
+    if [[ $(grep -ac . <<< "$out") -ne 1 ]] || ! grep -aF -- "$3" <<< "$out" | grep -aqF -- "$4"; then
+      ok=0
+      fail "$1" "$target: want only $3 containing '$4'; got: $(head -c 400 <<< "${out:-checked}" | tr '\n' '|')"
+    fi
+  done
+  [[ $ok -eq 1 ]] && pass "$1" "refused once on go and js: $3 ... $4"
+}
+codec_outcome='tested; refuted at value = Profile { active: false, name: "", score: -1 }'
+# Major 1: the codec witness is the declaration a qualified entry type
+# resolves to through the imports, never a spelling. A user record spelled
+# Codec is the user's type, a value entry typed like any other (b03), and
+# answers exactly as the same record spelled Container does (b03b).
+cp "$here/probes/witness-spelling.ef" b03.ef
+sed 's/Codec/Container/g' b03.ef > b03b.ef
+only R5-M1-b03 b03.ef EF177 "entry box has type Codec<i64>, but sameI has type fn(i64, i64) -> bool"
+only R5-M1-b03b b03b.ef EF177 "entry box has type Container<i64>, but sameI has type fn(i64, i64) -> bool"
+# The witness imported under another alias is the same witness, and the
+# witness type names nothing outside a contract entry.
+sed -e 's/^import Json "effra\/json"/import J "effra\/json"/' -e 's/ Json\./ J./g' "$here/codec.ef" > alias.ef
+discharged R5-M1-alias alias.ef "$codec_outcome"
+{ cat "$here/codec.ef"; printf '\nfn held(c: Json.Codec<Account>) -> bool {\n    true\n}\n'; } > outside.ef
+refused R5-M1-outside outside.ef EF126 "effra/json.Codec is the witness type of effra/json.codec: it names only a contract entry's type"
+# m1: every entry binding is resolved and typed, whatever the entry's kind,
+# even when no law uses it.
+cp "$here/probes/value-entry.ef" b06.ef
+only R5-m1-b06 b06.ef EF177 "entry unit has type i64, but Name is a const of type string: a parameter default, not a value"
+sed 's/unit = Name/unit = DoesNotExist/' b06.ef > b06c.ef
+only R5-m1-b06c b06c.ef EF177 "entry unit has type i64, but DoesNotExist names no declaration"
+sed -e 's/^const Name: string = "x"/const Name: i64 = 1/' -e 's/^        same(a, a)/        let s = same(unit, unit)\n        same(a, a)/' b06.ef > b06d.ef
+only R5-m1-b06d b06d.ef EF177 "entry unit has type i64, but Name is a const of type i64: a parameter default, not a value"
+cp "$here/probes/value-entry-function.ef" value-function.ef
+discharged R5-m1-control value-function.ef "tested"
+sed 's/Holds<fn(i64) -> i64>/Holds<fn(i64) -> bool>/' value-function.ef > value-function-wrong.ef
+only R5-m1-control-wrong value-function-wrong.ef EF177 "entry unit has type fn(i64) -> bool, but inc has type fn(i64) -> i64"
+# m2: the codec operations' types are built from the derivation, outside the
+# substitution, so a contract parameter spelled string captures neither
+# wire occurrence. c1 compares the encoded wire with a string literal; c2
+# is c1 with the parameter spelled string; c3 decodes a domain value under
+# that spelling and c4 under T, refused once, in the check, alike.
+to_string() { sed -e 's/RoundTrip<T>/RoundTrip<string>/' -e 's/Json\.Codec<T>/Json.Codec<string>/' -e 's/same: fn(T, T)/same: fn(string, string)/' -e 's/(value: T)/(value: string)/' "$1"; }
+sed 's/^        let text = run codec.encode(value)$/        let text = run codec.encode(value)\n        let isEmpty = text == ""/' "$here/codec.ef" > c1.ef
+discharged R5-m2-c1 c1.ef "$codec_outcome"
+to_string c1.ef > c2.ef
+discharged R5-m2-c2 c2.ef "$codec_outcome"
+sed 's/^        let text = run codec.encode(value)$/        let text = run codec.encode(value)\n        let back = run codec.decode(value)/' "$here/codec.ef" > c4.ef
+to_string c4.ef > c3.ef
+only R5-m2-c3 c3.ef EF106 "callback argument has incompatible type"
+only R5-m2-c4 c4.ef EF106 "callback argument has incompatible type"
+# o1: RoundTrip states preservation under the satisfaction's own equality.
+# An always-true relation makes even the lossy halfJson pass: a limit of
+# the predicate, stated in the note, not a checker defect.
+sed -e 's/^    same = sameProfile$/    same = anyProfile/' -e 's/^fn sameProfile(a: Profile, b: Profile) -> bool {$/fn anyProfile(a: Profile, b: Profile) -> bool {\n    true\n}\n\nfn sameProfile(a: Profile, b: Profile) -> bool {/' "$here/codec.ef" > always.ef
+discharged R5-o1-always-true always.ef "tested; tested"
 
 # Q2: a missing case budget is an error, not an unresolved law.
 sed 's/^User satisfies Order<User> cases 200 {/User satisfies Order<User> {/' "$here/sorted.ef" > budget.ef

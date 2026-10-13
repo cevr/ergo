@@ -1,0 +1,27 @@
+// Probe b06 (review 5): a value entry `unit: T`, bound to a const of the
+// wrong type and used by no law. Every entry binding is resolved and typed,
+// whatever the entry's kind, so it is refused at the satisfaction. probes.sh
+// derives the other cases: a missing name (b06c), a const of the right type
+// used by the law (b06d), and a function of the right type (the control).
+const Name: string = "x"
+
+contract Unital<T> {
+    unit: T
+    same: fn(T, T) -> bool
+    law keeps(a: T) {
+        same(a, a)
+    }
+}
+
+fn sameI(a: i64, b: i64) -> bool {
+    a == b
+}
+
+i64 satisfies Unital<i64> cases 20 {
+    unit = Name
+    same = sameI
+}
+
+effect fn main() -> bool {
+    true
+}

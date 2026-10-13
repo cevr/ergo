@@ -24,6 +24,18 @@ type bundledDeclaration struct {
 	// source body: a derive declaration names it and the checker derives a
 	// plan from the derived type.
 	Derivation *codecDerivation
+	// Witness marks the witness type of a derivation (`Json.Codec<X>`, the
+	// type of a derived witness of X). It has no source and names nothing
+	// outside a contract entry: a law check gives an entry of this type the
+	// derivation's two operations. The law check finds it by resolving the
+	// entry type's qualified name through the program's imports to this
+	// declaration, whose Witness pointer is the identity it compares, so a
+	// user type of the same spelling is never captured and no compiler
+	// branch reads a spelling (Rust's lang items resolve the same way, an
+	// attribute on a declaration mapped to its DefId). It is still a
+	// compiler-known library identity (compiler-known constructs audit,
+	// 1-P5), which #100's derive-profile syntax retires (T4).
+	Witness *codecDerivation
 	// Intrinsic names the compiler-owned operation that replaces the body
 	// marker of a function source (see admitBundledIntrinsic).
 	Intrinsic string
@@ -34,7 +46,7 @@ var bundledIndex = map[string]map[string]bundledDeclaration{
 	"effra/conversions": {"Codec": {Source: "bundled/conversions/codec.ef"}, "witness": {Source: "bundled/conversions/witness.ef", Dependencies: []string{"Codec"}}},
 	"effra/data":        {"Option": {Source: "bundled/data/option.ef"}, "Result": {Source: "bundled/data/result.ef"}},
 	"effra/constants":   {"defaultSuffix": {Source: "bundled/constants/default-suffix.ef"}},
-	"effra/json":        {"codec": {Derivation: jsonCodecDerivation}},
+	"effra/json":        {"codec": {Derivation: jsonCodecDerivation}, "Codec": {Witness: jsonCodecDerivation}},
 	i64TextModule:       {"format": {Source: "bundled/i64/format.ef", Intrinsic: i64FormatOp}, "parse": {Source: "bundled/i64/parse.ef", Intrinsic: i64ParseOp}},
 }
 
@@ -176,7 +188,7 @@ func (r *Result) loadBundledImports(source string) {
 			if len(queue) >= maxBundledReferences {
 				exhausted = true
 			} else {
-				queue = append(queue, request{module: aliases[alias], member: member})
+				queue = append(queue, request{module: aliases[alias], member: member, span: typ.Span})
 			}
 		}
 	}
@@ -288,6 +300,13 @@ func (r *Result) loadBundledImports(source string) {
 				}
 			}
 			r.BundledBindings = append(r.BundledBindings, BundledBinding{Module: req.module, Name: req.member, Declaration: identity, Content: content})
+			continue
+		}
+		if entry.Witness != nil {
+			// A contract entry's type is never a request (skipType registers
+			// nothing), so any request for a witness type is a use outside one.
+			loaded[key] = true
+			r.Diagnostics = append(r.Diagnostics, Diagnostic{Code: "EF126", Message: req.module + "." + req.member + " is the witness type of " + entry.Witness.identity() + ": it names only a contract entry's type, qualified by an import alias of " + req.module + "; a value of it is a derive declaration", Span: req.span})
 			continue
 		}
 		if entry.Source == "" {
