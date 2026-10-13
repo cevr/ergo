@@ -411,12 +411,12 @@ func diagnosticKey(r *Result) string {
 // time is observed (review 5, Minor 1): "no time" programs read no clock and
 // run live; "virtual time" programs are run as one ef test case under the
 // harness's TestScheduler (virtualHarness), so every deadline fires in one
-// prescribed order on both sides; "tie" programs set two deadlines at the same
-// instant, so their output depends on which woken fiber reaches the owner
-// first, live and, on Go, under virtual time too. They are sampled
-// tieSamples times per side under virtual time and live (live holds those
-// builds), compared by outcome distribution and reported apart from the
-// plain count.
+// prescribed order on both sides; "tie" programs race (spike134TieTimed), so
+// their output depends on scheduling whatever the clock. A tie program that
+// reads a clock is sampled under virtual time and live (live holds those
+// builds); a clock-free one is sampled live only, and its run carries no
+// virtual builds. Tie programs are compared by their realized outcome sets
+// and reported apart from the plain count (review 6, Minor 1).
 type fixRun struct {
 	file, kind, clock string
 	legacyGo, fixedGo string
@@ -424,16 +424,20 @@ type fixRun struct {
 	live              *fixRun
 }
 
-// tieProgram is an inventory program whose output depends on a timing tie,
-// with the outputs its race admits (each printed by a successful exit).
+// tieProgram is an inventory program whose output depends on a scheduling
+// race, with the outputs its race admits (each printed by a successful exit).
 type tieProgram struct {
 	race     string
 	outcomes []string
 }
 
 // spike134TieTimed are the inventory programs whose output depends on a
-// timing tie (review 5, Minor 1). They are compared by outcome distribution,
-// never by one sample.
+// scheduling race (review 5, Minor 1; review 6, Minor 1). A program belongs
+// here because it can race, not because it reads a clock: two deadlines at
+// one instant, a child's failure racing its owner, or an interrupt racing a
+// child's first step. They are sampled, never compared by one sample. The
+// list is kept by hand and fails safe: a race missing from it shows up as a
+// plain comparison that differs, which fails the test (note §8.3).
 var spike134TieTimed = map[string]tieProgram{
 	"0f52323ae0ca6f8b.ef": {
 		race:     "a child's Scheduler.sleep(40) then fail Boom races the parent's .timeout(40): equal deadlines",
@@ -443,10 +447,22 @@ var spike134TieTimed = map[string]tieProgram{
 		race:     "a child that fails at once races its parent's Scheduler.sleep(1): the child's failure or the parent's result reaches the owner first",
 		outcomes: []string{"a\n", "inner\n"},
 	},
+	"bd7c80cc9b3b11d3.ef": {
+		race:     "an interrupt races the child's fail A: before the child's first step it interrupts, after it Interrupt returns the retained A",
+		outcomes: []string{"done\n", "handled\n"},
+	},
 }
 
-// tieSamples is the number of live runs per side, target and tie program.
-const tieSamples = 20
+// tieSamples is the number of runs per side, target and clock that a tie
+// program starts with. When the realized outcome sets differ, the side that
+// lacks an outcome draws tieSamples more at a time, up to its budget
+// (review 6, Optional 1): a Go run is a native process start, a JS run a
+// Node start, so the Go budget is larger.
+const (
+	tieSamples  = 20
+	tieBudgetGo = 2000
+	tieBudgetJS = 400
+)
 
 // virtualHarnessCase runs the program's main as one ef test case: the case's
 // TestScheduler replaces LiveScheduler, and one strong adjustment far past
@@ -514,12 +530,13 @@ func usesLiveTime(source string) bool {
 // original against fixed. Each target is counted on its own: a Go run must
 // emit and build, a JS run must check, emit and run, and a source whose
 // legacy JS check refuses native services is counted apart, never as equal.
-// Evidence is deterministic (review 5, Minor 1): a program that reads no
-// clock runs live once per side; a program that reads wall-clock time runs
-// once per side under the harness's virtual time (virtualHarness); the
-// programs whose output depends on a timing tie (spike134TieTimed) are
-// sampled per side and compared by outcome distribution, apart from the
-// plain count.
+// Evidence is deterministic, or sampled where the program races (review 5,
+// Minor 1; review 6, Minor 1): a program that reads no clock runs live once
+// per side; a program that reads wall-clock time runs once per side under
+// the harness's virtual time (virtualHarness); the programs whose output
+// depends on a scheduling race (spike134TieTimed), with or without a clock,
+// are sampled per side, and their realized outcome sets must be equal. They
+// are counted apart from the plain comparisons.
 func TestSpike134FixPreservesBehaviourOnTheInventory(t *testing.T) {
 	corpus := os.Getenv("EFFRA_SPIKE134_FIX_CORPUS")
 	if corpus == "" {
@@ -669,20 +686,24 @@ func TestSpike134FixPreservesBehaviourOnTheInventory(t *testing.T) {
 }
 
 // prepareInventoryRun emits one program for its run. A program that reads
-// no clock runs live (prepareFixRun). A program that reads wall-clock time
-// runs under virtual time as one ef test case on both sides; a tie program
-// also keeps its live builds for sampling. A program that reads wall-clock
+// no clock runs live (prepareFixRun); a clock-free tie program keeps those
+// builds for live sampling only. A program that reads wall-clock time runs
+// under virtual time as one ef test case on both sides; a tie program also
+// keeps its live builds for sampling. A program that reads wall-clock
 // time but cannot run under virtual time is an error: its single live sample
 // would not be evidence.
 func prepareInventoryRun(t *testing.T, counts map[string]int, file, kind, legacySource string, legacy *Result, fixedSource string, fixedOwned bool, fixed *Result) (fixRun, bool) {
 	t.Helper()
-	tie, isTie := spike134TieTimed[filepath.Base(file)]
+	_, isTie := spike134TieTimed[filepath.Base(file)]
 	if !usesLiveTime(legacySource) {
-		if isTie {
-			t.Errorf("%s: listed as a tie program (%s) but reads no clock", file, tie.race)
-		}
 		run, ok := prepareFixRun(t, counts, file, kind, legacySource, false, legacy, fixedSource, fixedOwned, fixed)
 		run.clock = "no time"
+		if isTie && ok {
+			// A clock-free race (review 6, Minor 1): no virtual builds,
+			// the live builds are sampled.
+			live := run
+			return fixRun{file: file, kind: kind, clock: "tie", live: &live}, true
+		}
 		return run, ok
 	}
 	legacyVirtual, okLegacy := virtualHarness(legacySource)
@@ -750,20 +771,22 @@ func onlyNativeRefusals(r *Result) bool {
 	return true
 }
 
-// sampleTie runs a tie program tieSamples times per side, target and clock
-// (virtual time under the harness, and live). Every outcome must be one the
-// program's race admits, on both sides; the distributions are logged, so
-// equal distributions can be read off the log. The structural argument of
-// note §8.3 is the proof; the samples corroborate it.
+// sampleTie samples a tie program per side, target and clock: under the
+// harness's virtual time when it reads a clock, and live. Every outcome must
+// be one the program's race admits, and the realized outcome sets of the
+// two sides must be equal (review 6, Optional 1). Sampling starts at
+// tieSamples per side; while the sets differ, the side lacking an outcome
+// draws more, up to the target's budget. The structural argument of note
+// §8.3 is the proof; the samples corroborate it.
 func sampleTie(t *testing.T, mu *sync.Mutex, tally map[string]int, run fixRun) {
 	tie := spike134TieTimed[filepath.Base(run.file)]
-	check := func(clock, target string, legacy, fixed map[string]int, errLegacy, errFixed error) {
+	check := func(clock, target string, legacy, fixed map[string]int, err error) {
 		mu.Lock()
 		defer mu.Unlock()
 		label := "tie, " + run.kind + " (" + clock + ", sampled) " + target
-		if errLegacy != nil || errFixed != nil {
+		if err != nil {
 			tally[label+": run error"]++
-			t.Errorf("%s: %s %s sampling error: legacy %v, fixed %v", run.file, clock, target, errLegacy, errFixed)
+			t.Errorf("%s: %s %s sampling error: %v", run.file, clock, target, err)
 			return
 		}
 		admitted := true
@@ -774,18 +797,29 @@ func sampleTie(t *testing.T, mu *sync.Mutex, tally map[string]int, run fixRun) {
 				}
 			}
 		}
-		t.Logf("tie %s %s %s, %d runs per side (%s): legacy %s; fixed %s", filepath.Base(run.file), clock, target, tieSamples, tie.race, distribution(legacy), distribution(fixed))
-		if !admitted {
+		t.Logf("tie %s %s %s (%s): legacy %d runs: %s; fixed %d runs: %s", filepath.Base(run.file), clock, target, tie.race, total(legacy), distribution(legacy), total(fixed), distribution(fixed))
+		switch {
+		case !admitted:
 			tally[label+": outcome outside the race"]++
 			t.Errorf("%s: %s %s outcome outside the race's outcomes %q: legacy %v, fixed %v", run.file, clock, target, tie.outcomes, legacy, fixed)
-			return
+		case !sameOutcomes(legacy, fixed):
+			tally[label+": outcome sets differ"]++
+			t.Errorf("%s: %s %s realized outcome sets differ within the budget: legacy %v, fixed %v", run.file, clock, target, legacy, fixed)
+		default:
+			tally[label+": equal outcome sets, each admitted by the race"]++
 		}
-		tally[label+": every outcome admitted by the race"]++
 	}
 	sample := func(clock string, builds *fixRun, outcome func(string, error) (string, error)) {
-		legacy, errLegacy := sampleGo(builds.legacyGo, tieSamples, outcome)
-		fixed, errFixed := sampleGo(builds.fixedGo, tieSamples, outcome)
-		check(clock, "go", legacy, fixed, errLegacy, errFixed)
+		legacyGo, cleanLegacy, errLegacy := goRunner(builds.legacyGo, outcome)
+		fixedGo, cleanFixed, errFixed := goRunner(builds.fixedGo, outcome)
+		defer cleanLegacy()
+		defer cleanFixed()
+		if err := errors.Join(errLegacy, errFixed); err != nil {
+			check(clock, "go", nil, nil, err)
+		} else {
+			legacy, fixed, err := sampleOutcomeSets(legacyGo, fixedGo, tieBudgetGo)
+			check(clock, "go", legacy, fixed, err)
+		}
 		if builds.legacyJS == "" {
 			return
 		}
@@ -793,14 +827,78 @@ func sampleTie(t *testing.T, mu *sync.Mutex, tally map[string]int, run fixRun) {
 		if clock == "virtual time" {
 			runJS = func(module string) (string, error) { return runJSTests(t, module) }
 		}
-		legacy, errLegacy = sampleJS(runJS, builds.legacyJS, tieSamples, outcome)
-		fixed, errFixed = sampleJS(runJS, builds.fixedJS, tieSamples, outcome)
-		check(clock, "js", legacy, fixed, errLegacy, errFixed)
+		legacyJS := func() (string, error) { return outcome(runJS(builds.legacyJS)) }
+		fixedJS := func() (string, error) { return outcome(runJS(builds.fixedJS)) }
+		legacy, fixed, err := sampleOutcomeSets(legacyJS, fixedJS, tieBudgetJS)
+		check(clock, "js", legacy, fixed, err)
 	}
-	sample("virtual time", &run, harnessOutput)
+	if run.legacyGo != "" {
+		sample("virtual time", &run, harnessOutput)
+	}
 	if run.live != nil {
 		sample("live", run.live, liveOutput)
 	}
+}
+
+// sampleOutcomeSets runs each side tieSamples times, then, while the
+// realized outcome sets differ, runs the side lacking an outcome tieSamples
+// more times, until that side has run budget times.
+func sampleOutcomeSets(legacyRun, fixedRun func() (string, error), budget int) (map[string]int, map[string]int, error) {
+	legacy, fixed := map[string]int{}, map[string]int{}
+	draw := func(side map[string]int, run func() (string, error)) error {
+		for range tieSamples {
+			output, err := run()
+			if err != nil {
+				return err
+			}
+			side[output]++
+		}
+		return nil
+	}
+	if err := errors.Join(draw(legacy, legacyRun), draw(fixed, fixedRun)); err != nil {
+		return nil, nil, err
+	}
+	for !sameOutcomes(legacy, fixed) {
+		progressed := false
+		for _, side := range []struct {
+			mine, other map[string]int
+			run         func() (string, error)
+		}{{legacy, fixed, legacyRun}, {fixed, legacy, fixedRun}} {
+			if lacks(side.mine, side.other) && total(side.mine) < budget {
+				if err := draw(side.mine, side.run); err != nil {
+					return nil, nil, err
+				}
+				progressed = true
+			}
+		}
+		if !progressed {
+			break
+		}
+	}
+	return legacy, fixed, nil
+}
+
+// sameOutcomes reports whether two samples realized the same outcomes.
+func sameOutcomes(a, b map[string]int) bool {
+	return !lacks(a, b) && !lacks(b, a)
+}
+
+// lacks reports whether mine lacks an outcome that other realized.
+func lacks(mine, other map[string]int) bool {
+	for outcome := range other {
+		if mine[outcome] == 0 {
+			return true
+		}
+	}
+	return false
+}
+
+func total(outcomes map[string]int) int {
+	n := 0
+	for _, count := range outcomes {
+		n += count
+	}
+	return n
 }
 
 // distribution renders outcome counts in a stable order, one line each.
@@ -892,36 +990,15 @@ func runJSTests(t *testing.T, module string) (string, error) {
 	return fmt.Sprintf("%s|exit=%v", output, exitStatus(err)), nil
 }
 
-// sampleGo builds the module in dir once and runs it n times, counting each
-// outcome; the directory is removed afterwards.
-func sampleGo(dir string, n int, outcome func(string, error) (string, error)) (map[string]int, error) {
-	defer os.RemoveAll(dir)
+// goRunner builds the module in dir once and returns a function that runs
+// it and reduces the run to its outcome, plus a cleanup that removes dir.
+func goRunner(dir string, outcome func(string, error) (string, error)) (func() (string, error), func(), error) {
+	cleanup := func() { os.RemoveAll(dir) }
 	binary := filepath.Join(dir, "native")
 	if output, err := runGoCommand(dir, "build", "-o", binary, "."); err != nil {
-		return nil, fmt.Errorf("build failed: %v\n%s", err, output)
+		return nil, cleanup, fmt.Errorf("build failed: %v\n%s", err, output)
 	}
-	outcomes := map[string]int{}
-	for range n {
-		output, err := outcome(runBinary(binary))
-		if err != nil {
-			return nil, err
-		}
-		outcomes[output]++
-	}
-	return outcomes, nil
-}
-
-// sampleJS runs an emitted module n times, counting each outcome.
-func sampleJS(run func(string) (string, error), module string, n int, outcome func(string, error) (string, error)) (map[string]int, error) {
-	outcomes := map[string]int{}
-	for range n {
-		output, err := outcome(run(module))
-		if err != nil {
-			return nil, err
-		}
-		outcomes[output]++
-	}
-	return outcomes, nil
+	return func() (string, error) { return outcome(runBinary(binary)) }, cleanup, nil
 }
 
 func runBinary(binary string) (string, error) {
