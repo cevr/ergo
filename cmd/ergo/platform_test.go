@@ -18,7 +18,7 @@ import (
 )
 
 // TestBuildCrossCompilesEveryPlatform: `ergo build --platform OS/ARCH`
-// links the lookup example for each platform of the one target list
+// links the calc example (lookup on main; the linear pin predates it) for each platform of the one target list
 // (gobind.Platforms), from one emitted module, and each executable's file
 // format, machine and build settings name that platform with cgo off. It
 // builds Go because the claim is the go command's cross link (the
@@ -28,12 +28,14 @@ import (
 // only. Each CLI run is bounded by proclimit (RLIMIT_DATA, inherited by
 // the go command it starts).
 func TestBuildCrossCompilesEveryPlatform(t *testing.T) {
-	needsBuild(t)
+	if testing.Short() { // needsBuild(t) on main; the linear pin predates it.
+		t.Skip("builds Go for every platform")
+	}
 	binary := buildTestCLI(t)
-	program := filepath.Join(smokeWorkspace(t, "examples/lookup"), "examples", "lookup", "cmd", "lookup")
+	program := filepath.Join(smokeWorkspace(t, "examples/calc"), "examples", "calc", "cmd", "calc")
 	module := ""
 	for _, p := range gobind.Platforms {
-		output := filepath.Join(t.TempDir(), "lookup")
+		output := filepath.Join(t.TempDir(), "calc")
 		command := exec.Command(binary, "build", "-work", "--platform", p.String(), "-o", output, program)
 		var stdout, stderr bytes.Buffer
 		command.Stdout, command.Stderr = &stdout, &stderr
