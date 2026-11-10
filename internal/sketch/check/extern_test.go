@@ -651,6 +651,7 @@ type Mine {}
 
 func Eprint(_ Mine, text string) {}
 func Eprintln(_ Mine, line string) {}
+func IsTerminal(_ Mine) bool { false }
 
 func use(e io.Stderr) { e.Eprintln("x") }
 
@@ -664,8 +665,25 @@ type Mine {}
 
 func ReadAll(_ Mine) string fails io.ReadFailed { "" }
 func Lines(_ Mine) Seq[string] { io.Input{Text: ""}.Lines() }
+func IsTerminal(_ Mine) bool { false }
 
 func use(i io.Stdin) { _ = i.ReadAll() catch { case io.ReadFailed: "" } }
+
+func main() {
+	use(Mine)
+}
+`,
+	"term.Terminal": `import term
+import io
+
+type Mine {}
+
+func SetMode(_ Mine, m term.Mode) fails term.NotTerminal {}
+func Restore(_ Mine) {}
+func ReadKey(_ Mine) term.Key fails io.ReadFailed { term.EndOfInput }
+func Size(_ Mine) term.Window fails term.NotTerminal { term.Window{Cols: 80, Rows: 24} }
+
+func use(t term.Terminal) { t.Restore() }
 
 func main() {
 	use(Mine)
@@ -850,6 +868,7 @@ var openStd = map[string]bool{
 	"io.Stdout":         true,
 	"io.Stderr":         true,
 	"io.Stdin":          true,
+	"term.Terminal":     true,
 	"exec.Runner":       true,
 	"journal.Journal":   true,
 	"journal.Codec":     true,
