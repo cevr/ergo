@@ -154,15 +154,16 @@ var actorWaitLaws = map[string]bool{"Actor.Send": true, "Actor.Ask": true, "Acto
 // stop and reaches the server as a hang-up.
 // HTTPFetch shares HTTPDo's exchange; TestHTTPNetworkStops also exercises
 // cancellation while following a redirect into a held peer.
-// ExecStart, Running.Lines and Running.Wait (std exec's Start, CU4) wait
-// on a host process's output and end: runtime/v1/exec_start_test.go
-// TestRunningMatchesModel states that a stopped caller's Lines and Wait
-// end with the stop and leave the program to its owner's release, and
-// TestExecStartStopped that a stopped caller's Start starts nothing.
+// ExecStart, Running.Lines, Running.Chunks and Running.Wait (std exec's
+// Start, CU4, CU4c) wait on a host process's output and end:
+// runtime/v1/exec_start_test.go TestRunningMatchesModel states that a
+// stopped caller's Lines, Chunks and Wait end with the stop and leave the
+// program to its owner's release, and TestExecStartStopped that a stopped
+// caller's Start starts nothing.
 // TermReadKey (std term, CU2) waits for a key through io's shared reader:
 // lower TestTermModesRestore stops a program that waits in it and checks
 // that the terminal is restored.
-var hostWaitLaws = map[string]bool{"ExecRun": true, "ExecStart": true, "Running.Lines": true, "Running.Wait": true, "IOReadAll": true, "IOLines": true, "RPCCall": true, "Exchange.Write": true, "HTTPDo": true, "HTTPFetch": true, "TermReadKey": true}
+var hostWaitLaws = map[string]bool{"ExecRun": true, "ExecStart": true, "Running.Lines": true, "Running.Chunks": true, "Running.Wait": true, "IOReadAll": true, "IOLines": true, "RPCCall": true, "Exchange.Write": true, "HTTPDo": true, "HTTPFetch": true, "TermReadKey": true}
 
 // blockingRoutes is the route axis of a binding (runtime.md, I1): the
 // waiting task of a callerWait binding is the task that invokes the call,
