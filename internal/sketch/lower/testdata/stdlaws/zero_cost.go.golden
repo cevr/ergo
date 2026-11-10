@@ -37,12 +37,17 @@ func (a *opsLiveSchedulerAsScheduler) Sleep(t *rt.Task, p time.Duration) {
 	(a.v).Sleep(&Env{task: t}, p)
 }
 
+func (a *opsLiveSchedulerAsScheduler) NewDeadline(t *rt.Task) *ergo.Deadline {
+	return (a.v).NewDeadline(&Env{task: t})
+}
+
 type Console interface {
 	Println(*rt.Task, string)
 }
 
 type Scheduler interface {
 	Sleep(*rt.Task, time.Duration)
+	NewDeadline(*rt.Task) *ergo.Deadline
 }
 
 func Span(name string) span {
@@ -104,6 +109,10 @@ type LiveScheduler struct {
 
 func (s LiveScheduler) Sleep(env *Env, d time.Duration) {
 	ergo.Sleep(env.task, d)
+}
+
+func (s LiveScheduler) NewDeadline(env *Env) *ergo.Deadline {
+	return ergo.LiveDeadline()
 }
 
 type Ambient interface {

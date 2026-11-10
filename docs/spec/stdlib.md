@@ -34,6 +34,31 @@ Out of scope for now: durable workflows.
 
 ## Prelude
 
+The general sealed-std operation-type rule applies in the prelude too:
+the native Deadline is `*v1.Deadline`, as Task is `*v1.Task`. A source
+Scheduler provider implements NewDeadline by choosing a backing provider
+(for example, `manual.NewDeadline()`). This adds no independently implemented
+source Deadline protocol or change to the sealed-extern rule. HTTP's hidden
+Scheduler argument must also supply `NewDeadline(*rt.Task) *v1.Deadline`.
+
+`Scheduler` provides `Sleep(duration)` and `NewDeadline() Deadline`.
+`Deadline` is an owned, initially disarmed resource with `Arm(after duration)`,
+`Rearm(after duration)`, `Wait()`, `Cancel()` and `Close()`. Arm and Rearm
+replace the current deadline and any unread fire, relative to the Scheduler's
+own monotonic now, not a wall-clock instant. A duration of zero or less fires
+at once. Wait ends once per arm, and follows a Rearm made while it waits.
+Cancel discards a pending fire but leaves the resource reusable; a waiter
+then waits for a later arm. Close releases the timer permanently. One task
+waits at a time; its owner stops and joins it before releasing the resource.
+These are ordinary resource and structured-lend rules, not new syntax.
+The manual and auto providers share their existing timeline. The live
+provider owns one Go `time.Timer`, reused through `Reset`, with no task or
+goroutine per arm. The discrete-event property `TestDeadlineAgreesWithModel`
+(runtime/rt) tests earlier/later rearm, cancellation, stale delivery and reuse
+after fire over generated operation sequences. `TestLiveDeadlineReuse` tests
+the host Reset/Stop route without waits on host durations;
+`TestDeadlineWaitAdvancesAutoClock` tests its domain wait.
+
 The prelude is in scope in every package without an import: `Option`, `Range`, `Seq`, `Task`, `Decision`, `Timeout`, `Machine`, `InputMachine`, `Scheduler`, `Random`, `Console`, `Ambient`, `Unsatisfied`, the failure of a refined type's derived parse function ([types.md, Refinements](types.md#refinements) 4), and the codec's event types `Writer` and `Reader` with its shape failures `WireWrongKind`, `WireMissingField` and `WireUnknownTag` ([types.md, Codecs](types.md#codecs)) (`Clock` is `time.Clock` since std-align S2b; [time](#time)). `Ambient` is the authority to choose the host, which only the entry provides ([Host packages](#host-packages)). The function `Unreachable(reason)` states that a path cannot run: its call has the bottom type, and it raises a defect, never a typed failure ([types.md, Unreachable](types.md#unreachable); owner q29). Its functions on slice and Map types, `Append`, `Get` and `Delete` (below, Slices and Maps), are in no scope: they are reached only by the dot form, `xs.Append(x)`, so a package may declare its own function of the same name (check-v1 D-D6, D-D8). The same holds for a prelude function on a prelude type, which is that type's operation (196m): `Sleep` is `LiveScheduler`'s, reached as `s.Sleep(d)` on a `LiveScheduler` value `s` or through a context that binds `Scheduler: NewLiveScheduler()`; `NewLiveScheduler` needs `Ambient` ([Host packages](#host-packages) 6). A bare `Sleep(…)` is S104 naming the dot form, and a program may declare its own Scheduler provider with its own `func Sleep(s Instant, d duration)` (checker-fixes prelude-scope S1). `check.IsPredeclared` reports the names the prelude and the universe predeclare, for tools such as bind-c. The capabilities are ordinary interfaces bound by `context` (decision #102), so a test replaces any of them ([#209](https://github.com/cevr/ergo/issues/209)).
 
 ## v1 packages: task, scope, queue and slice
@@ -387,21 +412,22 @@ streamed (Rm, item 9). TLS and HTTP/2 configuration are outside this core.
    the first byte of the next request, until the whole header is read) by
    `ReadHeaderTimeout`, the body read by `ReadBodyTimeout`, and the wait of
    a kept-alive connection for its next request by `IdleTimeout`. The
-   handler's own time is not bounded here. Each bound is a child task of
-   the serving task that sleeps on the program's `Scheduler`, as the
-   deadline of `timeout.After` does: a test `Scheduler` (`time.Manual`)
-   decides when a phase expires, and Serve arms no host timer of its own.
-   A phase that ends first stops its timer. Each connection has at most
-   one live timer task: Serve joins the old timer before starting the next
-   phase's timer. The timers are sequential children, not one re-armable
-   child. An expired idle or header phase closes the connection with no
+   handler's own time is not bounded here. Each connection owns one
+   `Scheduler.NewDeadline()`, rearmed for every phase; no timer task starts
+   per phase or request. A test Scheduler (`time.Manual`) decides when a
+   phase expires; Serve adds no host timer. A phase that ends first cancels
+   its deadline. Serve's single transport loop selects the dynamic set of
+   deadline channels, and an epoch prevents an old phase from expiring a
+   later one. An expired idle or header phase closes the connection with no
    answer; an expired body phase
    reaches the handler as `BodyReadFailed`, and its answer is the
-   connection's last. A serving stop stops and drains the timers with the
+   connection's last. A serving stop releases the deadlines and drains the
    requests. Go: `http.Server.IdleTimeout` and `ReadHeaderTimeout` (on the
    host clock); Go has no body-only timeout. `TestHTTPPhasesExpireOnTheScheduler`
-   (runtime/v1) holds the three bounds on a test Scheduler and counts live
-   timer tasks without measuring host time.
+   (runtime/v1) holds the three bounds on a test Scheduler, counts one
+   Deadline per connection, zero timer task starts and completed releases,
+   without measuring host time. The dynamic select's cost is unmeasured;
+   no speed or allocation-parity claim follows from the task count.
    *Prior art:* Go `http.Server` deadlines on the connection; Node's
    `server.keepAliveTimeout` (5 s by default) and `headersTimeout`; Bandit
    and Thousand Island's `read_timeout`, one bound for every read; mist
@@ -493,7 +519,7 @@ streamed (Rm, item 9). TLS and HTTP/2 configuration are outside this core.
     provider is `NewClient(origin, limits Limits) Client fails InvalidClient | InvalidLimits needs Ambient`:
     `origin` is `scheme://authority` (http or https, no user, path, query
     or fragment), and `limits` is the required response budget (header
-    and body, both positive; `InvalidClient{Origin, Reason}` otherwise).
+    and body; all five fields are positive or it fails InvalidLimits).
     No request is made until a Send. Send joins `r.Path` (the decoded
     path, which the client escapes) and `r.Query` (in its order) to the
     origin and sends `r.Header` with the `Buffered` body; the Request type

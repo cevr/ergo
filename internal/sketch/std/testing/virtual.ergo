@@ -39,6 +39,9 @@ func Now(c VirtualClock) time.Time {
 // A d of zero or less returns at once; a stop of the task ends the sleep.
 func Sleep(c VirtualClock, d duration) { c.line.Wait(d) }
 
+// NewDeadline makes an owned timer on this clock's timeline.
+func NewDeadline(c VirtualClock) Deadline { c.line.NewDeadline() }
+
 extern go ergo.local/prototype/runtime/v1.NewVirtualTimeline func newLine(sec int64, nsec int64) time.Timeline
 
 // span is a duration of 1ns up to about 18 minutes, drawn from n.

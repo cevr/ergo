@@ -435,6 +435,8 @@ These terms describe the retired `.ef` language, with its `effect fn`, `run`, `r
 
 **Program time**: The time authority under which managed sleeps and deadlines execute. Test program time can advance independently of the watchdog's wall clock.
 
+**Deadline** (SCH1): An owned, reusable timer made by a Scheduler, initially disarmed. Arm or Rearm sets its next fire relative to that Scheduler's own monotonic now; Wait observes the current arm once, Cancel discards it without releasing the resource, and Close releases it permanently. It is not an absolute wall-clock time.
+
 **Virtual clock** (designed): `testing.VirtualClock`, a provider of `Clock` and `Scheduler` whose time jumps to the next timer when every task in the test is blocked.
 
 **Quiescence**: The scheduler state in which no managed fiber is running or runnable. A wake in flight is not idle: a fiber that has been signalled, fired or cancelled but has not run again is runnable. At quiescence, every pending timer that managed work can register without outside input is registered. `Scheduler.awaitRegistration()` returns at quiescence, and `Scheduler.advance` selects each deadline only at quiescence. When several fibers wait for quiescence at once, the order in which they are released is unspecified. Interrupting a waiter is an ordinary interruption. Unmanaged goroutines, host promises and foreign blocking calls are outside it.

@@ -27,6 +27,22 @@ type Ambient {
 // law-exempt: Sleep returns nothing, and a law over Scheduler alone sees no clock, so it cannot observe a sleep; the sleep laws are on time.Manual, which provides Scheduler and time.Clock together (TestManualClockModel).
 type Scheduler {
 	Sleep(d duration),
+	NewDeadline() Deadline,
+}
+
+// Deadline is an owned, initially disarmed timer. Arm and Rearm replace
+// its current deadline and unread fire, relative to its Scheduler's now.
+// Wait follows the current arm, including a Rearm while waiting. Cancel
+// discards a pending fire but keeps the value reusable; Close releases it.
+// One task waits at a time; stop that task before releasing the resource.
+// law-exempt: deadline laws need virtual time; TestDeadlineAgreesWithModel
+// holds generated arm/rearm/cancel/advance sequences against a clock model.
+type Deadline {
+	Arm(after duration),
+	Rearm(after duration),
+	Wait(),
+	Cancel(),
+	Close(),
 }
 
 // LiveScheduler is the host's Scheduler provider: Sleep below is its
@@ -46,6 +62,9 @@ func NewLiveScheduler() LiveScheduler needs Ambient { LiveScheduler{live: liveOn
 
 // Sleep suspends the calling task for d on the host's clock.
 extern go ergo.local/prototype/runtime/rt.Sleep func Sleep(s LiveScheduler, d duration)
+
+// NewDeadline allocates a reusable host timer, released at scope end.
+extern go ergo.local/prototype/runtime/rt.NewLiveDeadline func NewDeadline(s LiveScheduler) Deadline
 
 // Random draws random numbers, with the names and meaning of Go's
 // math/rand/v2 (Effect Random). Uint64 is 64 random bits; IntN(n) is in

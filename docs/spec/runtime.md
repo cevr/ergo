@@ -119,6 +119,18 @@ Status: the runtime body is **implemented** in `runtime/v1` (`OnExit`, rule 5); 
 
 ## Timeouts
 
+**Reusable deadlines (SCH1).** Scheduler also supplies the owned `Deadline`
+resource described in [stdlib.md, Prelude](stdlib.md#prelude). HTTP now
+reuses one per connection. `timeout.After` retains its Sleep child for now:
+its documented contract observes the completion and defects of the bound
+Sleep operation, and its trace and virtual-clock race use that child's
+closed completion channel. Replacing it with a channel receive on a timer
+would silently skip arbitrary user-provider Sleep code and its defects.
+The actor runner likewise retains its entry child: that child owns a
+potentially blocked, bounded-inbox send and the entry's completion/defects,
+not only a timer. Removing it requires a separate admission/lifetime change.
+No native-only fast path changes the meaning for other Scheduler providers.
+
 Status: **lowered** as the library function below (lower-v1 stage 4). `ergo build` calls its `runtime/v1` body, `v1.After`, which takes the caller's `Scheduler` as a hidden argument ([stdlib.md, Hidden arguments](stdlib.md#v1-packages-task-scope-queue-and-slice)). The prototype's name-keyed exception (README Gap 31) is retired with the prototype.
 
 ```go

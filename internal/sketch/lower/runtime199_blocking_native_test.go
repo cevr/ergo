@@ -20,6 +20,8 @@ import (
 // Test-only entry barriers sit inside the primitives, after source entry
 // polls. They also expose queue parking and replace Live's timer with Virtual.
 // No production hook, settling sleep or guessed delay is required.
+// It builds Go because checking a call's type cannot observe stop, mask,
+// resource release or the task used by an invoked method value.
 func TestRuntime199BlockingProperty(t *testing.T) {
 	needsBuild(t)
 	var names []string
@@ -223,6 +225,11 @@ func blockingNative(t *testing.T, name, route string) {
 	case "value Timeline.Wait":
 		maker = "func maker(_ queue.Queue[int]) func(duration) { let m = time.NewManual(0); func(d duration) { m.Sleep(d) } }"
 		param, body = "f func(duration)", "f(1h); 7"
+	case "direct Deadline.Wait":
+		param, body = "_ queue.Queue[int]", "let d = NewLiveScheduler().NewDeadline(); d.Arm(1h); d.Wait(); 7"
+	case "value Deadline.Wait":
+		maker = "func maker(_ queue.Queue[int]) func() { func() { let d = NewLiveScheduler().NewDeadline(); d.Arm(1h); let wait = d.Wait; wait() } }"
+		param, body = "f func()", "f(); 7"
 	default:
 		t.Fatalf("new primitive route %s %s needs its native source and readiness law", route, name)
 	}
@@ -291,6 +298,10 @@ func blockingNative(t *testing.T, name, route string) {
 			from := "func (l *Timeline) Wait(t *rt.Task, d time.Duration) {"
 			data = replace(data, from, from+"\n\tdefer BlockingEnter(\"Timeline.Wait\", t)()")
 			data = replace(data, "return &Timeline{v: rt.NewManual(t, start), start: start}", "return &Timeline{v: rt.BlockingClock, start: start}")
+		case "ergo/runtime/v1/deadline.go":
+			from := "func (d *Deadline) Wait(t *rt.Task) {"
+			data = replace(data, from, from+"\n\tdefer BlockingEnter(\"Deadline.Wait\", t)()")
+			data = replace(data, "rt.NewLiveDeadline()", "rt.BlockingClock.NewDeadline()")
 		case "ergo/runtime/rt/clock.go":
 			data = replace(data, "return liveTimer{time.NewTimer(d)}", "return BlockingClock.NewTimer(d)")
 		case "ergo/runtime/rt/handle.go":
@@ -432,7 +443,7 @@ func parked(t *testing.T, q *ergo.Queue[int], clock *rt.Virtual) {
  t.Helper()
  await(t, func() bool {
   switch primitive {
-  case "Sleep", "Timeline.Wait": return clock.Pending() == 1
+   case "Sleep", "Timeline.Wait", "Deadline.Wait": return clock.Pending() == 1
   case "Task.Wait": return clock.Pending() == 1 && handleParked("Wait")
   case "Task.Stop": return clock.Pending() == 1 && handleParked("Stop")
   default: return ergo.BlockingParked(q) == 1
@@ -492,7 +503,7 @@ func drive(t *testing.T, phase string, masked, moved bool) {
  if actual := receive(t, entered); actual != waiter { t.Fatal("binding received another task") }
  ready := func() {
   switch primitive {
-  case "Sleep", "Timeline.Wait", "Task.Wait", "Task.Stop": clock.Advance(time.Hour)
+   case "Sleep", "Timeline.Wait", "Deadline.Wait", "Task.Wait", "Task.Stop": clock.Advance(time.Hour)
   case "Queue.Push": if v, err := q.Pop(control); err != nil || v != 99 { panic("lost original queue value") }
   default: if err := q.Push(control, 7); err != nil { panic(err) }
   }

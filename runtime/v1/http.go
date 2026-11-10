@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"reflect"
 	"sort"
 	"sync"
 	"sync/atomic"
@@ -272,7 +273,7 @@ type httpConn struct {
 }
 
 // enter moves c to phase p and queues c for the serving goroutine, which
-// stops the timer of the old phase and arms the new one.
+// replaces the deadline of the old phase with the new one.
 func (c *httpConn) enter(p phase) {
 	c.mu.Lock()
 	c.enterLocked(p)
@@ -289,9 +290,7 @@ func (c *httpConn) enterLocked(p phase) {
 	c.queueLocked()
 }
 
-// queueLocked asks the serving goroutine to read c's latest phase. A
-// stopped timer uses it again once joined: interruption does not vacate
-// the timer slot, so a connection never has two live timer tasks.
+// queueLocked asks the serving goroutine to read c's latest phase.
 func (c *httpConn) queueLocked() {
 	if c.queued {
 		return
@@ -377,14 +376,12 @@ func (c *httpConn) take() (phase, uint64) {
 	return c.phase, c.epoch
 }
 
-// phaseTimer bounds one phase of one connection: a child of the serving
-// task that sleeps on the program's Scheduler. Only the serving goroutine
-// touches its fields.
+// phaseTimer owns one reusable Scheduler deadline for a connection. Only
+// the serving goroutine touches it; no timer task is needed at any phase.
 type phaseTimer struct {
-	c         *httpConn
-	epoch     uint64
-	h         *rt.Handle[struct{}]
-	cancelled bool
+	c     *httpConn
+	epoch uint64
+	d     *Deadline
 }
 
 // httpListener wraps each accepted connection, so Serve sees its reads.
@@ -436,12 +433,12 @@ func connState(nc net.Conn, st http.ConnState) {
 // Each connection's read phases are bounded by the Limits timeouts: the
 // header (from the accept, or from the first byte after idle, to the
 // whole header), the body, and the idle wait between requests. A phase
-// timer is a child of t that sleeps on sleeper, the program's Scheduler,
-// so a test Scheduler decides when a phase expires, as for timeout.After;
-// Serve arms no host timer of its own. A phase that ends first stops its
-// timer. An expired idle or header phase closes the connection; an
+// deadline is one reusable value from the program's Scheduler, so a test
+// Scheduler decides when a phase expires. Serve starts no timer task or
+// host timer of its own. A phase that ends first cancels the deadline.
+// An expired idle or header phase closes the connection; an
 // expired body phase reaches the handler as a failed read, and its answer
-// is the connection's last. A stop drains the timers with the requests.
+// is the connection's last. A stop releases deadlines and drains requests.
 //
 //ergo:host
 func HTTPServe(site Site, t *rt.Task, sleeper Sleeper, l *Listener, limits HTTPLimits, handle func(*rt.Task, *Exchange, string, string, []HTTPField, []HTTPField, string, bool, string) HTTPResponse) error {
@@ -461,52 +458,7 @@ func HTTPServe(site Site, t *rt.Task, sleeper Sleeper, l *Listener, limits HTTPL
 	go func() { served <- srv.Serve(httpListener{l.ln, s}) }()
 	ended := make(chan *httpCall)
 	live := map[*httpCall]bool{}
-	fired := make(chan *phaseTimer)
 	timers := map[*phaseTimer]bool{}
-	timerSite := string(site) + " (timeout)"
-	arm := func(c *httpConn, d time.Duration, epoch uint64) {
-		pt := &phaseTimer{c: c, epoch: epoch}
-		holder := rt.NewScope(t)
-		pt.h = rt.Go(&holder, timerSite, func(ct *rt.Task) (struct{}, error) {
-			defer func() { fired <- pt }()
-			return guarded(ct, func(ct *rt.Task) (struct{}, error) {
-				sleeper.Sleep(ct, d)
-				return struct{}{}, nil
-			})
-		})
-		c.timer = pt
-		timers[pt] = true
-	}
-	cancel := func(pt *phaseTimer) {
-		pt.cancelled = true
-		pt.h.Task().Interrupt()
-		// Keep c.timer until settle joins the child, including its cleanup.
-	}
-	// settle ends a timer whose task has ended: a sleep that ran its whole
-	// length expires its phase, if that phase is still current.
-	settle := func(pt *phaseTimer) error {
-		delete(timers, pt)
-		var err error
-		if pt.cancelled {
-			err = pt.h.Stop()
-		} else {
-			_, err = pt.h.Wait()
-			if err == nil {
-				pt.c.expire(pt.epoch)
-			}
-		}
-		if pt.c.timer == pt {
-			pt.c.timer = nil
-		}
-		if pt.cancelled {
-			// A phase change may have been taken while the old child was
-			// stopping. Revisit the latest phase now that its slot is free.
-			pt.c.mu.Lock()
-			pt.c.queueLocked()
-			pt.c.mu.Unlock()
-		}
-		return err
-	}
 	// rearm brings each changed connection's timer to its current phase.
 	rearm := func() {
 		s.dmu.Lock()
@@ -515,11 +467,27 @@ func HTTPServe(site Site, t *rt.Task, sleeper Sleeper, l *Listener, limits HTTPL
 		s.dmu.Unlock()
 		for _, c := range dirty {
 			p, epoch := c.take()
-			if pt := c.timer; pt != nil && pt.epoch != epoch {
-				cancel(pt)
+			pt := c.timer
+			if p == phaseClosed {
+				if pt != nil {
+					pt.d.Close()
+					delete(timers, pt)
+					c.timer = nil
+				}
+				continue
 			}
-			if d := limits.timeout(p); d > 0 && c.timer == nil {
-				arm(c, d, epoch)
+			if pt == nil {
+				pt = &phaseTimer{c: c, d: sleeper.(deadlineScheduler).NewDeadline(t)}
+				c.timer = pt
+				timers[pt] = true
+			}
+			if pt.epoch != epoch {
+				pt.epoch = epoch
+				if d := limits.timeout(p); d > 0 {
+					pt.d.Rearm(d)
+				} else {
+					pt.d.Cancel()
+				}
 			}
 		}
 	}
@@ -536,7 +504,12 @@ func HTTPServe(site Site, t *rt.Task, sleeper Sleeper, l *Listener, limits HTTPL
 		close(c.done)
 		return err
 	}
+	closed := false
 	shutdown := func() error {
+		if closed {
+			return nil
+		}
+		closed = true
 		s.mu.Lock()
 		s.closing = true
 		close(s.quit)
@@ -546,24 +519,49 @@ func HTTPServe(site Site, t *rt.Task, sleeper Sleeper, l *Listener, limits HTTPL
 			c.cancel()
 		}
 		for pt := range timers {
-			cancel(pt)
+			pt.d.Close()
+			delete(timers, pt)
 		}
 		var causes rt.Cause
-		for len(live) > 0 || len(timers) > 0 {
-			select {
-			case c := <-ended:
-				causes.Add(finish(c, true))
-			case pt := <-fired:
-				pt.cancelled = true
-				causes.Add(settle(pt))
-			}
+		for len(live) > 0 {
+			causes.Add(finish(<-ended, true))
 		}
 		s.workers.Wait()
 		return causes.Err()
 	}
+	// A provider's NewDeadline/Rearm/Cancel may defect too. As with a
+	// handler defect, no transport worker or deadline may outlive Serve.
+	defer func() {
+		if p := recover(); p != nil {
+			var causes rt.Cause
+			causes.Add(capture(t, p))
+			if !closed {
+				causes.Add(shutdown())
+				<-served
+			}
+			raise(causes.Err())
+		}
+	}()
 	for {
-		select {
-		case c := <-s.calls:
+		// One serving goroutine selects all provider deadlines. Reflection
+		// is required only because net/http admits a dynamic connection set;
+		// each selected deadline still carries its phase epoch.
+		cases := []reflect.SelectCase{
+			{Dir: reflect.SelectRecv, Chan: reflect.ValueOf(s.calls)},
+			{Dir: reflect.SelectRecv, Chan: reflect.ValueOf(s.wake)},
+			{Dir: reflect.SelectRecv, Chan: reflect.ValueOf(ended)},
+			{Dir: reflect.SelectRecv, Chan: reflect.ValueOf(t.Done())},
+			{Dir: reflect.SelectRecv, Chan: reflect.ValueOf(served)},
+		}
+		var selected []*phaseTimer
+		for pt := range timers {
+			cases = append(cases, reflect.SelectCase{Dir: reflect.SelectRecv, Chan: reflect.ValueOf(pt.d.timer.C())})
+			selected = append(selected, pt)
+		}
+		which, value, _ := reflect.Select(cases)
+		switch which {
+		case 0:
+			c := value.Interface().(*httpCall)
 			holder := rt.NewScope(t)
 			c.h = rt.Go(&holder, string(site), func(ct *rt.Task) (struct{}, error) {
 				defer func() { ended <- c }()
@@ -576,17 +574,10 @@ func HTTPServe(site Site, t *rt.Task, sleeper Sleeper, l *Listener, limits HTTPL
 				})
 			})
 			live[c] = true
-		case <-s.wake:
+		case 1:
 			rearm()
-		case pt := <-fired:
-			if err := settle(pt); err != nil && !rt.OnlyInterruption(err) {
-				var causes rt.Cause
-				causes.Add(err)
-				causes.Add(shutdown())
-				<-served
-				raise(causes.Err())
-			}
-		case c := <-ended:
+		case 2:
+			c := value.Interface().(*httpCall)
 			err := finish(c, false)
 			if err != nil && !rt.OnlyInterruption(err) {
 				var causes rt.Cause
@@ -595,17 +586,21 @@ func HTTPServe(site Site, t *rt.Task, sleeper Sleeper, l *Listener, limits HTTPL
 				<-served
 				raise(causes.Err())
 			}
-		case <-t.Done():
+		case 3:
 			var causes rt.Cause
 			causes.AddInterruption()
 			causes.Add(shutdown())
 			<-served
 			raise(causes.Err())
-		case err := <-served:
+		case 4:
+			err, _ := value.Interface().(error)
 			var causes rt.Cause
 			causes.Add(capture(t, fmt.Errorf("http.Serve: %w", err)))
 			causes.Add(shutdown())
 			raise(causes.Err())
+		default:
+			pt := selected[which-5]
+			pt.c.expire(pt.epoch)
 		}
 	}
 }

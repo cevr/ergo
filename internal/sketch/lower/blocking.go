@@ -73,16 +73,23 @@ func (b runtimeBinding) takesCaller() bool {
 }
 
 var runtimeBindings = map[string]runtimeBinding{
-	"Sleep":        {wait: callerWait, hostTarget: runtimeModule + "/runtime/rt.Sleep", provider: "LiveScheduler"},
-	"Task.Wait":    {wait: handleWait},
-	"Task.Stop":    {wait: drainWait},
-	"Queue.Push":   {wait: callerWait},
-	"Queue.Pop":    {wait: callerWait},
-	"Queue.Values": {wait: callerWait},
-	"Queue.Close":  {},
-	"Queue.Poll":   {},
-	"Queue.Len":    {},
-	"Go":           {},
+	"Sleep":                {wait: callerWait, hostTarget: runtimeModule + "/runtime/rt.Sleep", provider: "LiveScheduler"},
+	"LiveDeadline":         {hostTarget: runtimeModule + "/runtime/rt.NewLiveDeadline", provider: "LiveScheduler"},
+	"Timeline.NewDeadline": {},
+	"Deadline.Arm":         {},
+	"Deadline.Rearm":       {},
+	"Deadline.Cancel":      {},
+	"Deadline.Close":       {},
+	"Deadline.Wait":        {wait: callerWait},
+	"Task.Wait":            {wait: handleWait},
+	"Task.Stop":            {wait: drainWait},
+	"Queue.Push":           {wait: callerWait},
+	"Queue.Pop":            {wait: callerWait},
+	"Queue.Values":         {wait: callerWait},
+	"Queue.Close":          {},
+	"Queue.Poll":           {},
+	"Queue.Len":            {},
+	"Go":                   {},
 	// timeout.After joins its body and deadline children, whichever ends
 	// first, as their parent (runtime.md, Timeouts).
 	"After":        {wait: childWait},
@@ -494,8 +501,14 @@ func (l *lowerer) hostBlockingIntrinsic(f *check.Func) func(*funcCtx, []string) 
 			ice(f.Decl, "host bridge %s has no Go body: %v", target, err)
 		}
 		s := f.Sig
-		if len(s.TParams) != 0 || len(s.Results) != 0 || len(body.Results) != 0 || len(s.Params) != len(body.Params)+1 || !isPreludeType(s.Params[0].Type, binding.provider) {
+		if len(s.TParams) != 0 || len(s.Results) != len(body.Results) || len(s.Results) > 1 || len(s.Params) != len(body.Params)+1 || !isPreludeType(s.Params[0].Type, binding.provider) {
 			return nil
+		}
+		if len(s.Results) == 1 {
+			n, ok := s.Results[0].(*check.Named)
+			if !ok || !check.SealedStd(n) || l.runtimeType(n, f.Decl) != "*"+l.rt()+"."+strings.TrimPrefix(body.Results[0], "*") {
+				return nil
+			}
 		}
 		for i, param := range body.Params {
 			// A provider bridge currently admits duration operands. A new
@@ -505,7 +518,11 @@ func (l *lowerer) hostBlockingIntrinsic(f *check.Func) func(*funcCtx, []string) 
 			}
 		}
 		return func(fc *funcCtx, params []string) string {
-			return "\t" + fc.runtimeCall(name, body, "", "", params[1:], fc.envExpr(fc.site), nil, nil, fc.site) + "\n"
+			prefix := "\t"
+			if len(s.Results) == 1 {
+				prefix += "return "
+			}
+			return prefix + fc.runtimeCall(name, body, "", "", params[1:], fc.envExpr(fc.site), nil, nil, fc.site) + "\n"
 		}
 	}
 	return nil

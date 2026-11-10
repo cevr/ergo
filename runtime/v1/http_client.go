@@ -14,7 +14,7 @@ import (
 )
 
 // HTTPInvalidClient is http.InvalidClient: an origin that is not
-// scheme://authority, or a budget that is not positive.
+// scheme://authority, or an invalid redirect policy.
 type HTTPInvalidClient struct{ Origin, Reason string }
 
 func (e HTTPInvalidClient) Error() string {

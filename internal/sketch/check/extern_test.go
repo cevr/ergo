@@ -423,6 +423,17 @@ func main() {
 }
 `,
 	// std time (S2b): NewManual's extern returns the Timeline.
+	"prelude.Deadline": `type Mine {}
+func Arm(_ Mine, after duration) {}
+func Rearm(_ Mine, after duration) {}
+func Wait(_ Mine) {}
+func Cancel(_ Mine) {}
+func Close(_ Mine) {}
+func use(d Deadline) { d.Cancel() }
+func main() {
+	use(Mine)
+}
+`,
 	"time.Timeline": `import time
 
 type Mine {}
@@ -431,6 +442,7 @@ func Read(_ Mine) time.Reading { time.Reading{Sec: 0, Nsec: 0, Mono: 0} }
 func Wait(_ Mine, d duration) {}
 func Advance(_ Mine, d duration) {}
 func Sleepers(_ Mine) int { 0 }
+func NewDeadline(_ Mine) Deadline { Unreachable("fixture only") }
 
 func use(l time.Timeline) { _ = l.Sleepers() }
 
@@ -477,7 +489,7 @@ func main() {
 `,
 	// Sleep is a prelude name no program redeclares, so the program value
 	// is one of a program operation type.
-	"prelude.Scheduler": `type Mine { Sleep(d duration) }
+	"prelude.Scheduler": `type Mine { Sleep(d duration), NewDeadline() Deadline }
 
 func use(s Scheduler) { s.Sleep(1ms) }
 
@@ -730,6 +742,16 @@ func main() {
 	use(Mine)
 }
 `,
+	"http.Network": `import http
+type Mine {}
+func SendURL(_ Mine, r http.URLRequest) http.Response fails http.RequestFailed | http.OriginRefused | http.RedirectLimit {
+	http.Response{Status: 200, Header: []http.Field{}, Body: ""}
+}
+func use(_ http.Network) {}
+func main() {
+	use(Mine)
+}
+`,
 	// std fs (G1f): OpenRoot's extern returns the HostRoot; Root is open.
 	"fs.HostRoot": `import fs
 
@@ -804,6 +826,7 @@ var openStd = map[string]bool{
 	"fs.Root":           true,
 	"http.Streaming":    true,
 	"http.Net":          true,
+	"http.Network":      true,
 }
 
 // stdOperationTypes lists, as path.Name, every exported operation type

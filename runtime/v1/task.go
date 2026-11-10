@@ -482,6 +482,13 @@ type Sleeper interface {
 	Sleep(t *rt.Task, d time.Duration)
 }
 
+// deadlineScheduler is the source Scheduler's reusable-timer operation.
+// Kept separate from Sleeper because After and actor entry timers still
+// preserve Sleep's defect/trace contract (see docs/spec/runtime.md).
+type deadlineScheduler interface {
+	NewDeadline(t *rt.Task) *Deadline
+}
+
 // After is timeout.After(d) { body } (docs/spec/runtime.md, Timeouts): it
 // runs body as a child of t, the caller's task, and races it against a
 // deadline that the program's Scheduler gives. span, t and s are the

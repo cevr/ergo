@@ -44,12 +44,6 @@ func (l *lowerer) runtimeType(n *check.Named, site syntax.Node) string {
 	if obj.Pkg == nil || !obj.Pkg.Std() || obj.Decl == nil {
 		return "" // a user package's type is a declaration of the program
 	}
-	if obj.Pkg.Path == "prelude" {
-		if obj.Name == "Task" {
-			return "*" + l.rt() + ".Task"
-		}
-		return ""
-	}
 	switch spec := obj.Decl.Spec.(type) {
 	case *syntax.StructType:
 		goName, ok := stdRecord(obj.Pkg.Path, obj.Name)

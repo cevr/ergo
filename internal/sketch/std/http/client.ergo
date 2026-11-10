@@ -5,7 +5,7 @@
 // is no service tag, layer, middleware chain or implicit timeout.
 
 // InvalidClient is an origin that is not scheme://authority (http or
-// https), or a budget that is not positive.
+// https), or an invalid redirect policy. Budgets fail with InvalidLimits.
 type InvalidClient { Origin string, Reason string }
 
 // The causes of a failed request. Refused: nothing accepted the

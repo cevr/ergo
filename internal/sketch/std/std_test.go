@@ -469,7 +469,7 @@ func goType(t check.Type) (string, bool) {
 			e, ok := goType(t.TArgs[0])
 			return "iter.Seq[" + e + "]", ok
 		}
-		if !slices.Contains(v1Packages, pkg) && !isTask(t) {
+		if !slices.Contains(v1Packages, pkg) && !check.SealedStd(t) {
 			return "", false
 		}
 		var args []string

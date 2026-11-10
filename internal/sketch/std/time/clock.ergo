@@ -60,6 +60,7 @@ type Timeline {
 	Advance(d duration),
 	// Sleepers is the number of tasks in Wait.
 	Sleepers() int,
+	NewDeadline() Deadline,
 
 	// AdvanceMovesRead: Advance(d) moves the monotonic reading by d, for a
 	// d of zero or more.
@@ -87,6 +88,9 @@ func Now(m Manual) Time {
 
 // Sleep suspends the calling task until Advance moves the time d past now.
 func Sleep(m Manual, d duration) { m.line.Wait(d) }
+
+// NewDeadline makes an owned timer on this Manual's timeline.
+func NewDeadline(m Manual) Deadline { m.line.NewDeadline() }
 
 // Advance moves the time forward by d, waking each sleeper whose deadline
 // it reaches, one instant at a time. It returns once every task of m's

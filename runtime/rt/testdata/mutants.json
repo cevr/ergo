@@ -1,0 +1,14 @@
+{
+  "about": "SCH1 reusable deadlines: each mutant is unique to rearming or cancellation, which Sleep cannot observe.",
+  "mutants": [
+    {"name":"deadline-host-reset-ignored", "origin":"wf10 SCH1", "file":"runtime/rt/deadline.go", "from":"d.t.Reset(after)", "to":"d.t.Reset(time.Hour)", "rule":"A live deadline may rearm earlier and fire again.", "killers":["runtime/rt:TestLiveDeadlineReuse"]},
+    {"name":"deadline-host-cancel-delivers", "origin":"wf10 SCH1", "file":"runtime/rt/deadline.go", "from":"func (d *liveDeadline) Cancel() { d.Stop() }", "to":"func (d *liveDeadline) Cancel() {}", "rule":"Cancel discards a live timer's pending fire.", "killers":["runtime/rt:TestLiveDeadlineReuse"]},
+    {"name":"deadline-wait-not-parked", "origin":"wf10 SCH1", "file":"runtime/rt/deadline.go", "from":"m := t.member.Load()", "to":"var m *member", "rule":"A Deadline wait is visible to its virtual domain.", "killers":["runtime/rt:TestDeadlineWaitAdvancesAutoClock"]},
+    {"name":"deadline-control-wake-lost", "origin":"wf10 SCH1", "file":"runtime/rt/deadline.go", "from":"close(d.changed)", "to":"", "rule":"A discarded fire never strands a domain waiter runnable on an event that was removed.", "killers":["runtime/rt:TestDeadlineRearmWakesItsWaiter"]},
+    {"name":"deadline-stale-rearm", "origin":"wf10 SCH1", "file":"runtime/rt/deadline.go", "from":"\td.cancelLocked()\n\td.notifyLocked()\n\tv.seq++", "to":"\td.notifyLocked()\n\tv.seq++", "rule":"Rearm replaces the old slot and unread fire.", "killers":["runtime/rt:TestDeadlineAgreesWithModel"]},
+    {"name":"deadline-cancel-delivers", "origin":"wf10 SCH1", "file":"runtime/rt/deadline.go", "from":"func (d *virtualDeadline) Cancel() { d.Stop() }", "to":"func (d *virtualDeadline) Cancel() {}", "rule":"Cancel prevents delivery.", "killers":["runtime/rt:TestDeadlineAgreesWithModel"]},
+    {"name":"deadline-ignores-earlier", "origin":"wf10 SCH1", "file":"runtime/rt/deadline.go", "from":"\td.cancelLocked()\n\td.notifyLocked()\n\tv.seq++", "to":"\tif d.when.After(v.now.Add(after)) { return }; d.cancelLocked()\n\td.notifyLocked()\n\tv.seq++", "rule":"Rearm earlier replaces the old deadline.", "killers":["runtime/rt:TestDeadlineAgreesWithModel"]},
+    {"name":"deadline-ignores-later", "origin":"wf10 SCH1", "file":"runtime/rt/deadline.go", "from":"\td.cancelLocked()\n\td.notifyLocked()\n\tv.seq++", "to":"\tif d.when.Before(v.now.Add(after)) { return }; d.cancelLocked()\n\td.notifyLocked()\n\tv.seq++", "rule":"Rearm later does not fire at the old deadline.", "killers":["runtime/rt:TestDeadlineAgreesWithModel"]},
+    {"name":"deadline-fire-terminal", "origin":"wf10 SCH1", "file":"runtime/rt/deadline.go", "from":"\td.cancelLocked()\n\td.notifyLocked()\n\tv.seq++", "to":"\tif len(d.c) != 0 { return }; d.cancelLocked()\n\td.notifyLocked()\n\tv.seq++", "rule":"Arm after fire replaces even an unread fire.", "killers":["runtime/rt:TestDeadlineAgreesWithModel"]}
+  ]
+}

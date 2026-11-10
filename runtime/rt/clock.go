@@ -19,6 +19,18 @@ type Timer interface {
 	Stop() bool
 }
 
+// Deadline is an initially disarmed reusable timer. Rearm replaces both
+// the old deadline and an unread delivery, relative to this scheduler's
+// now. Cancel discards unread delivery. Close releases it permanently.
+// There is one consumer. A receive completed before Rearm cannot be undone.
+type Deadline interface {
+	Timer
+	Arm(time.Duration)
+	Rearm(time.Duration)
+	Cancel()
+	Close()
+}
+
 // Scheduler is the capability that arms deadlines. Sleep and After use it, so
 // a virtual scheduler drives both without real waiting.
 type Scheduler interface {

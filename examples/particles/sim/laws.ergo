@@ -98,6 +98,8 @@ func Sleep(l lateEvery, d duration) {
 	l.m.Advance(d + late)
 }
 
+func NewDeadline(l lateEvery) Deadline { l.m.NewDeadline() }
+
 // blind is a Screen that draws nothing and counts what it is shown.
 type blind { n sync.Ref[int] }
 

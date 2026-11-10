@@ -157,6 +157,9 @@ func within(t *testing.T, f func()) {
 
 var _ ergo.Sleeper = Scheduler(nil)
 
+func (s *instant) NewDeadline(*rt.Task) *ergo.Deadline { return ergo.LiveDeadline() }
+func (s *never) NewDeadline(*rt.Task) *ergo.Deadline { return ergo.LiveDeadline() }
+
 func TestDeadline(t *testing.T) {
 	s := &instant{}
 	within(t, func() {

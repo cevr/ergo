@@ -38,6 +38,7 @@ func serveLimits(body, header int) HTTPLimits {
 type liveSleeper struct{}
 
 func (liveSleeper) Sleep(t *rt.Task, d time.Duration) { Sleep(t, d) }
+func (liveSleeper) NewDeadline(*rt.Task) *Deadline    { return LiveDeadline() }
 
 func startHTTPLimits(t *testing.T, limits HTTPLimits, handle httpHandler) (*Listener, *Task[struct{}]) {
 	t.Helper()
@@ -278,57 +279,56 @@ func TestHTTPServerMatchesModel(t *testing.T) {
 }
 
 // stepSleeper is a test Scheduler whose time moves only by Advance. Each
-// Sleep reports its duration on armed after its deadline is set, so a
+// Rearm reports its duration on armed after its deadline is set, so a
 // test that receives the report may Advance with no race. A stop of the
 // sleeping task ends the sleep with the interruption.
 type stepSleeper struct {
-	mu      sync.Mutex
-	now     time.Duration
-	waiters map[*stepWait]bool
-	armed   chan time.Duration
-}
-
-type stepWait struct {
-	at   time.Duration
-	done chan struct{}
+	mu              sync.Mutex
+	v               *rt.Virtual
+	created, closed int
+	armed           chan time.Duration
 }
 
 func newStepSleeper() *stepSleeper {
-	return &stepSleeper{waiters: map[*stepWait]bool{}, armed: make(chan time.Duration, 64)}
+	return &stepSleeper{v: rt.NewVirtual(time.Unix(0, 0)), armed: make(chan time.Duration, 64)}
 }
 
 func (s *stepSleeper) Sleep(t *rt.Task, d time.Duration) {
-	w := &stepWait{done: make(chan struct{})}
-	s.mu.Lock()
-	w.at = s.now + d
-	s.waiters[w] = true
-	s.mu.Unlock()
-	s.armed <- d
-	select {
-	case <-w.done:
-	case <-t.Done():
-		s.mu.Lock()
-		delete(s.waiters, w)
-		s.mu.Unlock()
-		raise(rt.Interrupted)
+	if err := rt.Sleep(t, s.v, d); err != nil {
+		raise(err)
 	}
+}
+
+// countedDeadline observes the provider boundary, not the HTTP internals.
+// The property counts allocations/releases and observes each completed arm.
+type countedDeadline struct {
+	rt.Deadline
+	s *stepSleeper
+}
+
+func (s *stepSleeper) NewDeadline(*rt.Task) *Deadline {
+	s.mu.Lock()
+	s.created++
+	s.mu.Unlock()
+	return &Deadline{timer: &countedDeadline{Deadline: s.v.NewDeadline(), s: s}}
+}
+func (d *countedDeadline) Rearm(after time.Duration) {
+	d.Deadline.Rearm(after)
+	d.s.armed <- after
+}
+func (d *countedDeadline) Close() {
+	d.Deadline.Close()
+	d.s.mu.Lock()
+	d.s.closed++
+	d.s.mu.Unlock()
 }
 
 // Advance moves the time by d and ends every sleep it reaches.
 func (s *stepSleeper) Advance(d time.Duration) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.now += d
-	for w := range s.waiters {
-		if w.at <= s.now {
-			close(w.done)
-			delete(s.waiters, w)
-		}
-	}
+	s.v.Advance(d)
 }
 
-// httpTimerCount counts started timer tasks until the owner observes their
-// completed exits. An interruption alone does not vacate the timer slot.
+// httpTimerCount catches a regression to timer children: none may start.
 // The phase property has one connection, so its peak is a per-connection
 // bound, not a bound on how many clients a server can admit.
 type httpTimerCount struct {
@@ -366,9 +366,9 @@ func (c *httpTimerCount) Event(e rt.Event) {
 // keep-alive connection was held open forever), a phase armed with another
 // phase's budget, a header phase that does not start at the next
 // request's first byte, and an expiry that closes the connection in the
-// body phase instead of failing the read. Its task counter also kills
-// http-timers-overlap: starting the next phase before joining the old
-// timer, which the deadline results alone do not detect.
+// body phase instead of failing the read. Its counters also kill
+// http-deadline-per-phase: allocating rather than rearming a connection's
+// deadline, and any regression to per-request timer children.
 func TestHTTPPhasesExpireOnTheScheduler(t *testing.T) {
 	for seed := uint64(1); seed <= 6; seed++ {
 		t.Run(strconv.FormatUint(seed, 10), func(t *testing.T) {
@@ -457,8 +457,13 @@ func TestHTTPPhasesExpireOnTheScheduler(t *testing.T) {
 			server.Stop()
 			count.mu.Lock()
 			defer count.mu.Unlock()
-			if count.peak > 1 || len(count.live) != 0 {
-				t.Fatalf("timer tasks: %d starts, peak %d live, %d left after stop; want peak <= 1 and none left; %s", count.starts, count.peak, len(count.live), replay)
+			if count.starts != 0 || len(count.live) != 0 {
+				t.Fatalf("timer tasks: %d starts, %d left; want zero; %s", count.starts, len(count.live), replay)
+			}
+			sl.mu.Lock()
+			defer sl.mu.Unlock()
+			if sl.created != 1 || sl.closed != sl.created || sl.v.Pending() != 0 {
+				t.Fatalf("deadlines: %d created, %d closed, %d pending; want one per connection and all released; %s", sl.created, sl.closed, sl.v.Pending(), replay)
 			}
 		})
 	}
@@ -536,8 +541,8 @@ func TestHTTPConcurrentRequestsAndStop(t *testing.T) {
 // dropping a request's cleanup defect. A disconnect must end that child
 // without ending the server; a defect then ends Serve with its cause.
 // A connection that never sends its header holds a phase timer on a
-// Scheduler that never moves, so Serve ends only if its defect path stops
-// that timer too (mutant http-stop-leaves-timers).
+// Scheduler that never moves, so Serve's defect path must release that
+// deadline too (mutant http-stop-leaves-timers).
 func TestHTTPDisconnectAndDefects(t *testing.T) {
 	started, ended := make(chan struct{}), make(chan struct{})
 	sl := newStepSleeper()
@@ -584,5 +589,10 @@ func TestHTTPDisconnectAndDefects(t *testing.T) {
 	text := fmt.Sprint(cause)
 	if !strings.Contains(text, "body-http") || !strings.Contains(text, "cleanup-http") {
 		t.Fatalf("lost cause: %v", cause)
+	}
+	sl.mu.Lock()
+	defer sl.mu.Unlock()
+	if sl.closed != sl.created || sl.v.Pending() != 0 {
+		t.Fatalf("Serve defect left deadlines: %d created, %d closed, %d pending", sl.created, sl.closed, sl.v.Pending())
 	}
 }
