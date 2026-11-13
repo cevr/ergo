@@ -421,14 +421,14 @@ func (w *valueWalk) walk(n syntax.Node, loops []syntax.Node) {
 		w.handParams(n, frame)
 	case *syntax.CallExpr:
 		w.refCall(n)
+		if c := w.info.Calls[n]; c != nil && goImportCall(c, w.typeOf) {
+			w.goReads = append(w.goReads, n)
+		}
 		if c := w.info.Calls[n]; c != nil && c.Kind == check.CallFunc && (preludeAppend(c.Func) || preludeMapWrite(c.Func)) {
 			w.calls = append(w.calls, n)
 		} else if c != nil && c.Kind == check.CallFunc && c.Func != nil && c.Func.Decl != nil && c.Func.Decl.Body != nil && c.Func.Decl.Extern == nil {
 			w.ergo = append(w.ergo, n)
 		} else if c != nil && (goImportCall(c, w.typeOf) || goExternCall(c)) {
-			if goImportCall(c, w.typeOf) {
-				w.goReads = append(w.goReads, n)
-			}
 			list := n.Args
 			if c.Recv != nil {
 				list = append([]syntax.Expr{c.Recv}, list...)
