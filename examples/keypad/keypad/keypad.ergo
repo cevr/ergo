@@ -22,8 +22,8 @@ func Tried(p Pad, s Signal) Decision[Pad, Output] {
 	}
 }
 
-// Word names a decision.
-func Word(d Decision[Pad, Output]) string {
+// word names a decision.
+func word(d Decision[Pad, Output]) string {
 	match d {
 	case Enter[Pad]:
 		"enter"
@@ -187,7 +187,7 @@ type Keypad machine[Pad, Signal] {
 	// false exactly for the keys that Step ignores.
 	law GreyedKeysAreIgnored(focus int, keys []Key, k Key) {
 		let p = pressed(focusedOn(focus), keys)
-		(Word(Tried(p, Pressed{Key: k, At: 0s})) == "ignore") == !CanPress(BoardOf(p), k)
+		(word(Tried(p, Pressed{Key: k, At: 0s})) == "ignore") == !CanPress(BoardOf(p), k)
 	},
 
 	// ReturnNeedsMin: Return submits the focused field's text when it holds
