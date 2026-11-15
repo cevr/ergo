@@ -80,6 +80,9 @@ func (d *direct) baseLink(tg *target, all map[string]string, modinfo string) (st
 			d.report.Base = "image wanted once"
 			return "", writeAtomic(seen, nil, d.stage)
 		}
+		if err := d.ensureBaseLink(); err != nil {
+			return "", err
+		}
 		var err error
 		if image, err = d.buildBase(basePkgs, all, baseKey); err != nil {
 			return "", err
@@ -105,11 +108,14 @@ func (d *direct) baseLink(tg *target, all map[string]string, modinfo string) (st
 		}
 		return fields[0], nil
 	}
+	if err := d.ensureBaseLink(); err != nil {
+		return "", err
+	}
 	cfg := d.importcfg(all, modinfo)
 	out := filepath.Join(d.stage, "a.out")
 	args := []string{"-o", out, "-importcfg", cfg, "-buildmode=exe", "-buildid=" + buildID(key, 4), "-s", "-w",
 		"-ergouser=" + d.blob(image[1]), "-ergobase=" + d.blob(image[0]), d.blob(all[tg.main.Module])}
-	if err := d.runLink(d.t.BaseLink, args); err != nil {
+	if err := d.runLink(d.t.BaseLink, args, stage.Links); err != nil {
 		return "", err
 	}
 	digest, err := d.storeMode(out, 0o555)
@@ -169,7 +175,7 @@ func (d *direct) buildBase(basePkgs []string, all map[string]string, baseKey str
 	exe, table := filepath.Join(dir, "base"), filepath.Join(dir, "base.table")
 	args := []string{"-o", exe, "-importcfg", linkCfg, "-buildmode=exe", "-buildid=" + buildID(baseKey, 4), "-s", "-w",
 		"-checklinkname=0", "-ergotable=" + table, stub}
-	if err := d.runLink(d.t.BaseLink, args); err != nil {
+	if err := d.runLink(d.t.BaseLink, args, stage.BaseImages); err != nil {
 		return nil, fmt.Errorf("the base image: %w", err)
 	}
 	exeDigest, err := d.storeMode(exe, 0o555)
@@ -199,17 +205,27 @@ func (d *direct) importcfg(all map[string]string, modinfo string) string {
 	return path
 }
 
-// runLink runs a linker with args in the module's directory.
-func (d *direct) runLink(linker string, args []string) error {
+// runLink runs a linker with args in the module's directory, counted as
+// counter (a link or a base image).
+func (d *direct) runLink(linker string, args []string, counter stage.Counter) error {
 	cmd := exec.Command(linker, args...)
 	cmd.Dir = d.module.Dir
 	cmd.Env = d.toolEnv("")
-	stage.Add(stage.Links, 1)
+	stage.Add(counter, 1)
 	stage.Add(stage.Processes, 1)
 	if output, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("link: %v: %s", err, firstLine(output))
 	}
 	return nil
+}
+
+// ensureBaseLink builds the patched linker when the toolchain cache does
+// not hold it yet: once per Go release and patch.
+func (d *direct) ensureBaseLink() error {
+	if d.t.BuildBaseLink == nil {
+		return nil
+	}
+	return d.t.BuildBaseLink()
 }
 
 func exists(path string) bool {

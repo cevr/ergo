@@ -57,6 +57,9 @@ const (
 	// Go's build cache held it. A plan whose archives come from a pin set
 	// (internal/pinset) takes none.
 	StdExports
+	// BaseImages counts the base images a test build linked (the direct
+	// path's direct_base.go); the program's own link against one is a link.
+	BaseImages
 	numCounters
 )
 
@@ -67,7 +70,7 @@ var names = [numCounters]string{
 	"modules_lowered", "go_bytes_lowered", "modules_reused",
 	"bytes_hashed",
 	"go_compiles", "go_compiles_reused", "links", "links_reused",
-	"go_commands", "processes", "bytes_written", "outputs_placed", "std_exports",
+	"go_commands", "processes", "bytes_written", "outputs_placed", "std_exports", "base_images",
 }
 
 var counts [numCounters]atomic.Int64

@@ -87,7 +87,7 @@ func testLoadedPackage(opts fileOptions, l loaded) error {
 	}
 	// A test binary links its own packages against a base image of the
 	// standard library and the runtime (test-speed FT11b).
-	if tc.BaseLink, err = baseLinker(opts); err != nil {
+	if err := baseLinker(&tc, opts); err != nil {
 		return err
 	}
 	if opts.explore {

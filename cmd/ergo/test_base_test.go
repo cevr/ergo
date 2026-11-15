@@ -1,0 +1,126 @@
+package main
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+)
+
+// TestTestLinksAgainstABaseImage is the counted receipt of FT11b's wiring
+// (test-speed plan §3.6): `ergo test` links a package's test binary in
+// full the first time its base image is wanted, links the image and the
+// program against it the second time, and from then on links the
+// program alone against the image, an edit included; ERGO_LINK=static
+// never uses one. Every run prints what the static link prints.
+// Counted by the stage report (ERGO_STAGE_REPORT): links (the test
+// binary's) and base_images. It builds Go because the claim is about the
+// links of real test builds. Mutants: ft-base-first-sighting (the
+// image is built at the first link: a cold build pays for it) and
+// ft-base-user-key-no-archives (the user link's key leaves out the
+// archives: an edit reuses the old test binary).
+func TestTestLinksAgainstABaseImage(t *testing.T) {
+	if testing.Short() {
+		t.Skip("the counts of real test builds run in the full tier")
+	}
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("the base image is linux/amd64 only")
+	}
+	bin := buildTestCLI(t)
+	root := physicalTempDir(t)
+	smokeWrite(t, root, "ergo.mod", "module based\n")
+	smokeWrite(t, root, "p/p.ergo", "func twice(n int) int { n + n }\n\ntest Twice { assert twice(2) == 4 }\n")
+	type outcome struct {
+		stdout, link      string
+		code              int
+		links, baseImages int64
+	}
+	run := func(env ...string) outcome {
+		t.Helper()
+		report := filepath.Join(t.TempDir(), "stage.json")
+		command := exec.Command(bin, "test", "-work", "--count", "1", "./p")
+		command.Dir = root
+		command.Env = append(append(os.Environ(), "GOFLAGS=", "ERGO_LINK=", "ERGO_STAGE_REPORT="+report), env...)
+		out, stderr, code := runSmokeCommand(t, command)
+		counts := readStageReport(t, report)
+		var link string
+		for line := range strings.Lines(string(stderr)) {
+			if l, ok := strings.CutPrefix(line, "LINK="); ok {
+				link = strings.TrimSpace(l)
+			}
+		}
+		return outcome{stdout: string(out), link: link, code: code, links: counts["links"], baseImages: counts["base_images"]}
+	}
+	steps := []struct {
+		name              string
+		edit              func()
+		links, baseImages int64
+		base              string
+	}{
+		{"first", func() {}, 1, 0, "image wanted once"},
+		{"second", func() {}, 1, 1, "image built"},
+		{"edit", func() {
+			smokeWrite(t, root, "p/p.ergo", "func twice(n int) int { 2 * n }\n\ntest Doubles { assert twice(2) == 4 }\n")
+		}, 1, 0, "image used"},
+	}
+	for _, step := range steps {
+		step.edit()
+		got := run()
+		want := run("ERGO_LINK=static")
+		if want.code != 0 || want.baseImages != 0 || strings.Contains(want.link, "base") {
+			t.Fatalf("%s, ERGO_LINK=static: %+v", step.name, want)
+		}
+		if got.links != step.links || got.baseImages != step.baseImages || !strings.Contains(got.link, "base ("+step.base+")") {
+			t.Errorf("%s run: %d links, %d base images, %q; want %d, %d and base (%s)", step.name, got.links, got.baseImages, got.link, step.links, step.baseImages, step.base)
+		}
+		if got.stdout != want.stdout || got.code != want.code {
+			t.Errorf("%s run printed (exit %d)\n%s\nthe static link (exit %d)\n%s", step.name, got.code, got.stdout, want.code, want.stdout)
+		}
+	}
+}
+
+// baseExamples are example packages whose tests TestBaseImageAgreesOnExamples
+// runs: an interpreter, an HTTP router, a JSON parser, an HTTP/1 codec and
+// a terminal screen, with different standard closures.
+var baseExamples = []string{"calc/eval", "router/cmd/router", "jsonv/json", "deploys/http1", "tui/screen"}
+
+// TestBaseImageAgreesOnExamples: the tests of example packages print, and
+// exit, the same linked against a base image, with the collector at GOGC=1
+// (ERGO_PROGRAM_MEMORY=0 keeps the variable for the test binary), as
+// linked in full (FT11b). It builds Go because the claim is about real
+// test binaries of both links.
+func TestBaseImageAgreesOnExamples(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds and runs the examples' test binaries in the full tier")
+	}
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("the base image is linux/amd64 only")
+	}
+	bin := buildTestCLI(t)
+	examples, err := filepath.Abs(filepath.Join("..", "..", "examples"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, pkg := range baseExamples {
+		t.Run(pkg, func(t *testing.T) {
+			run := func(env ...string) (string, string, int) {
+				t.Helper()
+				command := exec.Command(bin, "test", "-work", "--count", "1", "./"+pkg)
+				command.Dir = examples
+				command.Env = append(append(os.Environ(), "GOFLAGS="), env...)
+				out, stderr, code := runSmokeCommand(t, command)
+				return string(out), string(stderr), code
+			}
+			want, _, wantCode := run("ERGO_LINK=static")
+			got, stderr, code := run("ERGO_LINK=base", "ERGO_PROGRAM_MEMORY=0", "GOGC=1")
+			if !strings.Contains(stderr, "base (image") {
+				t.Fatalf("ERGO_LINK=base linked in full:\n%s", stderr)
+			}
+			if got != want || code != wantCode {
+				t.Errorf("against a base image (exit %d)\n%s\nlinked in full (exit %d)\n%s", code, got, wantCode, want)
+			}
+		})
+	}
+}
