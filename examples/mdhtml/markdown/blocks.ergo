@@ -23,6 +23,40 @@ type Mode =
 // Signal is what the reader reads: a line, or the end of the source.
 type Signal = Got{Raw string} | End{}
 
+// EndIsDone: the end of the source is Done with the open block, in every
+// mode.
+law EndIsDone(ns []int) {
+	let m = after(doc(ns))
+	match Step(m, End) {
+	case Done[[]Block] as d:
+		d.Output == Open(m)
+	case Enter[Mode], Stay[Mode], Emit[Mode, []Block], Ignore, Reject:
+		false
+	}
+}
+
+// pool is lines of every kind.
+let pool = []string{"", "text", "more *em* text", "# head", "### sub", "- a", "* b", "1. one", "2. two", "```", "```go", "---", "  indented", "\\*x\\*", "[l](u)"}
+
+// doc is the lines that ns pick from pool.
+func doc(ns []int) []string {
+	let mut out = []string{}
+	for n in ns {
+		let k = if n < 0 { -(n + 1) } else { n }
+		out = out.Append(pool[k%len(pool)])
+	}
+	out
+}
+
+// after is the mode of the machine after lines.
+func after(lines []string) Mode {
+	let mut m = machines.Initial(Blocks{})
+	for line in lines {
+		m = machines.Next(m, Step(m, Got{Raw: line}))
+	}
+	m
+}
+
 // Blocks reads the lines of a document into its blocks: it starts Idle
 // and moves by Step, one line at a time. A step that closes blocks Emits
 // them, and the end is Done with the open block.
@@ -158,6 +192,41 @@ func Read(lines []string) []Block {
 	case machines.Running[Mode, []Block]:
 		Unreachable("the last signal is End, and Step ends every End with Done")
 	}
+}
+
+// BlankSeparates: outside a fence, a blank line between two texts makes
+// the blocks of the first and then the blocks of the second.
+law BlankSeparates(xs []int, ys []int) {
+	let a = doc(xs)
+	let b = doc(ys)
+	if IsCode(after(a)) {
+		return true
+	}
+	Read(slices.Concat(a.Append(""), b)) == slices.Concat(Read(a), Read(b))
+}
+
+// IsCode reports whether m is inside a fence.
+func IsCode(m Mode) bool {
+	match m {
+	case InCode:
+		true
+	case Idle, InPara, InList:
+		false
+	}
+}
+
+// FenceKeepsLines: the lines inside a fence are the code, as they are,
+// when none of them is a bare fence.
+law FenceKeepsLines(ns []int, extra string) {
+	let lines = doc(ns).Append(extra)
+	let mut src = []string{"```"}
+	for l in lines {
+		if strings.TrimSpace(l) == "```" {
+			return true
+		}
+		src = src.Append(l)
+	}
+	Read(src.Append("```")) == []Block{Code{Info: "", Text: strings.Join(lines, "\n")}}
 }
 
 // Lines is the lines of text, without their line feeds; a final line
