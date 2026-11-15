@@ -102,6 +102,12 @@ func TestTestLinksAgainstABaseImage(t *testing.T) {
 // test builds. Mutants: ft-layer-history-not-written (no layer is ever
 // wanted), ft-layer-key-no-archives (a layer of other archives is taken:
 // the linker refuses it and the build links in full).
+//
+// Without ERGO_LINK (FT11f), in a store of its own, a layer is built as
+// the image is, the second time a link wants it: the first edit of p
+// marks it wanted and links p, q and r against the image; the second
+// builds it; the third uses it. Mutants: ft-layer-first-sighting (a layer
+// is built at the first want), ft-layer-never-built (it never is).
 func TestTestLinksAgainstALayer(t *testing.T) {
 	if testing.Short() {
 		t.Skip("the counts of real test builds run in the full tier")
@@ -110,6 +116,41 @@ func TestTestLinksAgainstALayer(t *testing.T) {
 		t.Skip("the base image is linux/amd64 and linux/arm64 only")
 	}
 	bin := buildTestCLI(t)
+	t.Run("ERGO_LINK=base", func(t *testing.T) {
+		layerLoop(t, bin, "base", nil, []layerStep{
+			{"first", "", 2, 0, ""},
+			{"edit p", "p/p.ergo", 1, 1, "layer built"},
+			{"edit p again", "p/p.ergo", 1, 0, "layer used"},
+			{"edit q", "q/q.ergo", 2, 0, ""},
+			{"edit p after q", "p/p.ergo", 1, 1, "layer built"},
+		})
+	})
+	t.Run("second want", func(t *testing.T) {
+		layerLoop(t, bin, "", []string{"XDG_CACHE_HOME=" + t.TempDir()}, []layerStep{
+			{"first", "", 0, 0, ""},  // the image wanted once: a static link
+			{"second", "", 2, 0, ""}, // the image built; no history yet
+			{"edit p", "p/p.ergo", 2, 0, ""},
+			{"edit p again", "p/p.ergo", 1, 1, "layer built"},
+			{"edit p a third time", "p/p.ergo", 1, 0, "layer used"},
+		})
+	})
+}
+
+// A layerStep is one test build of TestTestLinksAgainstALayer.
+type layerStep struct {
+	name     string
+	edit     string // the file edited before the build, or none
+	packages int64  // user_link_packages: main (p's code and tests) and q, or main alone
+	layers   int64  // layer_images
+	layer    string // in the LINK line
+}
+
+// layerLoop runs steps, each an edit and a test build of p in a fresh
+// module (p calls q through r) under ERGO_LINK=link and env, and checks
+// each build's counts and LINK line, and that it prints what a static
+// link prints.
+func layerLoop(t *testing.T, bin, link string, env []string, steps []layerStep) {
+	t.Helper()
 	root := physicalTempDir(t)
 	smokeWrite(t, root, "ergo.mod", "module layered\n")
 	smokeWrite(t, root, "q/q.ergo", "func Base(n int) int { n * 10 }\n")
@@ -120,7 +161,7 @@ func TestTestLinksAgainstALayer(t *testing.T) {
 		report := filepath.Join(t.TempDir(), "stage.json")
 		command := exec.Command(bin, "test", "-work", "--count", "1", "./p")
 		command.Dir = root
-		command.Env = append(os.Environ(), "GOFLAGS=", "ERGO_LINK="+link, "ERGO_STAGE_REPORT="+report)
+		command.Env = append(append(os.Environ(), "GOFLAGS=", "ERGO_LINK="+link, "ERGO_STAGE_REPORT="+report), env...)
 		out, stderr, code := runSmokeCommand(t, command)
 		if code != 0 {
 			t.Fatalf("ERGO_LINK=%s: exit %d\n%s%s", link, code, out, stderr)
@@ -133,33 +174,16 @@ func TestTestLinksAgainstALayer(t *testing.T) {
 		}
 		return string(out), line, readStageReport(t, report)
 	}
-	edits := 0
-	edit := func(file string) func() {
-		return func() {
-			edits++
-			data, err := os.ReadFile(filepath.Join(root, file))
+	for i, step := range steps {
+		if step.edit != "" {
+			data, err := os.ReadFile(filepath.Join(root, step.edit))
 			if err != nil {
 				t.Fatal(err)
 			}
-			smokeWrite(t, root, file, string(data)+fmt.Sprintf("\nfunc edit%d() int { %d }\n", edits, edits))
+			// An edit of q changes how it computes, not only its archive.
+			smokeWrite(t, root, step.edit, strings.Replace(string(data), "n * 10", "n * 5 * 2", 1)+fmt.Sprintf("\nfunc edit%d() int { %d }\n", i, i))
 		}
-	}
-	steps := []struct {
-		name     string
-		edit     func()
-		packages int64 // user_link_packages: p, q, r and main, or fewer
-		layers   int64
-		layer    string // in the LINK line
-	}{
-		{"first", func() {}, 2, 0, ""},
-		{"edit p", edit("p/p.ergo"), 1, 1, "layer built"},
-		{"edit p again", edit("p/p.ergo"), 1, 0, "layer used"},
-		{"edit q", func() { smokeWrite(t, root, "q/q.ergo", "func Base(n int) int { n * 5 * 2 }\n") }, 2, 0, ""},
-		{"edit p after q", edit("p/p.ergo"), 1, 1, "layer built"},
-	}
-	for _, step := range steps {
-		step.edit()
-		got, line, counts := run("base")
+		got, line, counts := run(link)
 		want, _, _ := run("static")
 		if counts["user_link_packages"] != step.packages || counts["layer_images"] != step.layers || !strings.Contains(line, step.layer) || step.layer == "" && strings.Contains(line, "layer") {
 			t.Errorf("%s: %q, %d packages loaded, %d layers linked; want %d, %d and %q", step.name, line, counts["user_link_packages"], counts["layer_images"], step.packages, step.layers, step.layer)
