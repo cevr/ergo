@@ -85,7 +85,8 @@ build downloads it instead of compiling it (compile-speed plan §3.3, CS3;
      target builds (`go list -export -deps std`), per **target** OS/arch
      and level: objects do not depend on the host.
    - `runtime`: the archive of every Ergo runtime package (`runtime/v1`,
-     `runtime/rt`, `runtime/explore`, `runtime/testgen`), keyed by its
+     `runtime/rt`, `runtime/explore`, `runtime/testgen`, and
+     `runtime/testkit`, the test binary's harness), keyed by its
      compile's inputs as the direct path keys a compile, with the set's
      name in place of the tool. Per target and host: its archives carry
      the direct path's build IDs, which hold the host compile's digest.

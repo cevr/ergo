@@ -77,7 +77,7 @@ func (l *lowerer) genBuilt(n *check.Named, b *check.Builder, r, d, ev string, sc
 	if b.World() {
 		// The case's one value of the builder (rule 4).
 		key := strconv.Quote(f.Pkg.Path + "." + f.Name)
-		call = r + ".built(" + key + ", func() any { return " + call + " }).(" + fc.goType(result) + ")"
+		call = r + ".Built(" + key + ", func() any { return " + call + " }).(" + fc.goType(result) + ")"
 	}
 	body.WriteString("\treturn " + fc.convert(b.Conv, call, site) + "\n")
 }

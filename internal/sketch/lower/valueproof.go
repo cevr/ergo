@@ -152,7 +152,7 @@ func (l *lowerer) valueProof(b *strings.Builder, law *check.Law, label string, p
 			return skip(pr.Why)
 		}
 		b.WriteString(l.helper("fmt") + ".Println(" + strconv.Quote("ok "+label+" (proved: "+pr.How()+")") + ")\n")
-		b.WriteString(l.helper("Record") + "(" + strconv.Quote(label) + ", &" + l.helper("Rand") + "{cases: " + strconv.Itoa(pr.Cases) + ", proved: true, rewrite: true, admitted: " + strconv.Itoa(pr.Cases) + "}, \"\")\n")
+		b.WriteString(l.helper("Record") + "(" + strconv.Quote(label) + ", &" + l.helper("Rand") + "{Cases: " + strconv.Itoa(pr.Cases) + ", Proved: true, Rewrite: true, Admitted: " + strconv.Itoa(pr.Cases) + "}, \"\")\n")
 		return true
 	}
 	params, listable := l.proofLists(law.Params, law.Decl)
@@ -331,7 +331,7 @@ func (l *lowerer) valueProof(b *strings.Builder, law *check.Law, label string, p
 	w("} else {")
 	w(fmt + ".Println(" + strconv.Quote("ok "+label+" (proved: all ") + "+" + conv + ".Itoa(" + cases + ")+\" cases)\")")
 	rec := ns.alloc("rec")
-	w(rec + " := &" + l.helper("Rand") + "{cases: " + cases + ", proved: true, rewrite: true, admitted: " + admitted + "}; " + l.helper("Record") + "(" + strconv.Quote(label) + ", " + rec + ", \"\")")
+	w(rec + " := &" + l.helper("Rand") + "{Cases: " + cases + ", Proved: true, Rewrite: true, Admitted: " + admitted + "}; " + l.helper("Record") + "(" + strconv.Quote(label) + ", " + rec + ", \"\")")
 	w("}")
 	w("}")
 	return true

@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"math/big"
 	"path"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -38,7 +38,7 @@ import (
 //     report (exit 2). The run ends with `PASS (N tests)`, or with
 //     `FAIL (K of N tests)` and exit status 1.
 //
-// An assert lowers to `if !(cond) { ergoAssertFail(pos, text) }`, which
+// An assert lowers to `if !(cond) { testkit.AssertFail(pos, text) }`, which
 // panics with the failed assert; a comparison whose operands have literals
 // binds each operand once and adds them to the text (assertCompare). The frames the panic crosses (a with
 // scope, an exit action, a task boundary) record it as a defect of the
@@ -109,33 +109,35 @@ func newTestLowerer(u Unit) *lowerer {
 	return newBuildLowerer(u, &testLowering{gens: map[pkgKey]bool{}, lits: map[pkgKey]bool{}, instances: u.Instances, posts: u.Posts})
 }
 
-// testHelpers are the harness's package-scope entities: key and preferred
-// name, in the order the naming pass reserves them.
+// testHelpers are the test build's package-scope names in main: key and
+// preferred name, in the order the naming pass reserves them. The harness
+// itself is the runtime package testkit (FT13), which every test binary of
+// a store shares, so main declares none of it.
 var testHelpers = []struct{ key, base string }{
 	{"fmt", "fmt"}, {"os", "os"}, {"sort", "sort"}, {"strconv", "strconv"}, {"strings", "strings"},
-	{"Assertion", "ergoAssertion"}, {"AssertFail", "ergoAssertFail"}, {"AssertDiff", "ergoAssertDiff"}, {"Refuted", "ergoRefuted"},
-	{"Case", "ergoCase"}, {"Asserted", "ergoAsserted"}, {"Where", "ergoWhere"},
-	{"Rand", "ergoRand"}, {"NewRand", "ergoNewRand"},
-	{"GenSlice", "ergoGenSlice"}, {"GenMap", "ergoGenMap"},
-	{"GenIn", "ergoGenIn"}, {"GenStrLen", "ergoGenStrLen"}, {"GenSliceLen", "ergoGenSliceLen"},
-	{"LitFloat", "ergoLitFloat"}, {"LitComplex", "ergoLitComplex"},
-	{"LitDuration", "ergoLitDuration"}, {"LitEntries", "ergoLitEntries"},
-	{"Seed", "ergoSeed"}, {"Tests", "ergoTests"}, {"Only", "ergoOnly"}, {"Want", "ergoWant"},
-	{"Try", "ergoTry"}, {"Prop", "ergoProp"}, {"Receipt", "ergoReceipt"},
-	{"Record", "ergoRecord"}, {"RecordSearch", "ergoRecordSearch"}, {"WriteReceipt", "ergoWriteReceipt"}, {"JSON", "ergoJSON"},
-	{"Graph", "ergoGraph"}, {"Node", "ergoNode"}, {"Explore", "ergoExplore"}, {"Signals", "ergoSignals"}, {"Block", "ergoBlock"},
-	{"ExploreAll", "ergoExploreAll"}, {"ExploreRuns", "ergoExploreRuns"}, {"Trace", "ergoTrace"}, {"Refute", "ergoRefute"},
-	{"States", "ergoStates"}, {"explore", "explore"}, {"Verdict", "ergoVerdict"}, {"Program", "ergoProgram"},
-	{"Goal", "ergoGoal"}, {"Witness", "ergoWitness"}, {"Broken", "ergoBroken"}, {"testgen", "testgen"},
-	{"Flag", "ergoFlag"}, {"Source", "ergoSource"}, {"Replay", "ergoReplay"},
+	{"Tests", "ergoTests"}, {"explore", "explore"}, {"testgen", "testgen"}, {"testkit", "testkit"},
 }
 
-// helper is the Go name of the harness entity key.
+// testkitNames are the harness's entities, each by its name in testkit.
+var testkitNames = []string{
+	"Assertion", "AssertFail", "AssertDiff", "Refuted", "Case", "Asserted", "Where",
+	"Rand", "NewRand", "GenSlice", "GenMap", "GenIn", "GenStrLen", "GenSliceLen",
+	"LitFloat", "LitComplex", "LitDuration", "LitEntries",
+	"Seed", "Only", "Want", "Try", "Prop", "Receipt", "Record", "RecordSearch", "WriteReceipt", "JSON",
+	"Graph", "Node", "Explore", "Signals", "Block", "ExploreAll", "ExploreRuns", "Trace", "Refute",
+	"States", "Verdict", "Program", "Goal", "Witness", "Broken", "Flag", "Source", "Replay",
+}
+
+// helper is the Go name of the test build's entity key: a name of main, or
+// a harness entity qualified by testkit's import name.
 func (l *lowerer) helper(key string) string {
 	for _, h := range testHelpers {
 		if h.key == key {
 			return l.pkgName(pkgKey{"test helper", key}, h.base)
 		}
+	}
+	if slices.Contains(testkitNames, key) {
+		return l.helper("testkit") + "." + key
 	}
 	panic("lower: unknown test helper " + key)
 }
@@ -300,6 +302,7 @@ func (l *lowerer) testImports() []string {
 	}
 	out = append(out, l.helper("explore")+" "+strconv.Quote(runtimeModule+"/runtime/explore"))
 	out = append(out, l.helper("testgen")+" "+strconv.Quote(runtimeModule+"/runtime/testgen"))
+	out = append(out, l.helper("testkit")+" "+strconv.Quote(runtimeModule+"/runtime/testkit"))
 	return out
 }
 
@@ -790,7 +793,7 @@ func (l *lowerer) testRunner() string {
 	b.WriteString(l.testRunnerHead(env, seed))
 	// An explored worker runs the tests once per schedule in one process,
 	// so each run starts its receipt empty: it holds each law run once.
-	b.WriteString("\t" + l.helper("Receipt") + ".laws = nil\n")
+	b.WriteString("\t" + l.helper("Receipt") + ".Laws = nil\n")
 	tests := l.runTests()
 	// --run NAME (X8) selects one test or law by name ($Want); a name that
 	// no test or law of the build has is a usage error that runs nothing.
@@ -888,12 +891,12 @@ func (l *lowerer) testRun(b *strings.Builder, t *check.Test, scope *namer, env, 
 		r, ok, i := inner.alloc("r"), inner.alloc("ok"), inner.alloc("i")
 		b.WriteString("\t{\n")
 		b.WriteString("\t\t" + r + " := " + l.helper("NewRand") + "(" + seed + ", " + strconv.Quote(t.Name) + ")\n")
-		b.WriteString("\t\t" + r + ".env = " + env + "\n")
+		b.WriteString("\t\t" + r + ".Env = " + env + "\n")
 		b.WriteString("\t\t" + ok + " := true\n")
 		b.WriteString("\t\tfor " + i + " := 1; " + ok + " && " + i + " <= " + strconv.Itoa(testCases) + "; " + i + "++ {\n")
 		// The case's size grows with its number (QuickCheck's sized):
 		// case i draws collections of up to i/4 elements at the top.
-		b.WriteString("\t\t\t" + r + ".start(" + i + ")\n")
+		b.WriteString("\t\t\t" + r + ".Start(" + i + ")\n")
 		b.WriteString("\t\t\t" + ok + " = " + l.helper("Prop") + "(" + taskOf(env) + ", " + name + ", " + r + ", func() (func() string, func() error) {\n")
 		args := []string{env}
 		conv := l.helper("strconv")
@@ -1025,10 +1028,10 @@ func (l *lowerer) lawRuns(b *strings.Builder, lr check.LawRun, scope *namer, env
 		}
 		b.WriteString("\t{\n")
 		b.WriteString("\t\t" + r + " := " + l.helper("NewRand") + "(" + seed + ", " + strconv.Quote(tg.label) + ")\n")
-		b.WriteString("\t\t" + r + ".env = " + env + "\n")
+		b.WriteString("\t\t" + r + ".Env = " + env + "\n")
 		b.WriteString("\t\t" + ok + " := true\n")
 		b.WriteString("\t\tfor " + i + " := 1; " + ok + " && " + i + " <= " + strconv.Itoa(cases) + "; " + i + "++ {\n")
-		b.WriteString("\t\t\t" + r + ".start(" + i + ")\n")
+		b.WriteString("\t\t\t" + r + ".Start(" + i + ")\n")
 		b.WriteString("\t\t\t" + ok + " = " + l.helper("Prop") + "(" + taskOf(env) + ", " + name + ", " + r + ", func() (func() string, func() error) {\n")
 		shown := []string{strconv.Quote("case "), conv + ".Itoa(" + i + ")", strconv.Quote(" of " + strconv.Itoa(cases) + ", seed "), conv + ".FormatUint(" + seed + ", 10)", strconv.Quote(", size "), conv + ".Itoa(" + i + " / 4)"}
 		sep := ": "
@@ -1126,7 +1129,7 @@ func (l *lowerer) lawRuns(b *strings.Builder, lr check.LawRun, scope *namer, env
 		b.WriteString("\t\t}\n")
 		okLine := strconv.Quote(fmt.Sprintf("ok %s (%d cases)", tg.label, cases))
 		if l.postRun(law, tg.b) {
-			okLine = strconv.Quote(fmt.Sprintf("ok %s (%d cases, prefixes up to ", tg.label, cases)) + " + " + conv + ".Itoa(" + r + ".deepest) + " + strconv.Quote(" operations)")
+			okLine = strconv.Quote(fmt.Sprintf("ok %s (%d cases, prefixes up to ", tg.label, cases)) + " + " + conv + ".Itoa(" + r + ".Deepest) + " + strconv.Quote(" operations)")
 		}
 		b.WriteString("\t\tif " + ok + " {\n\t\t\t" + fmtPkg + ".Println(" + okLine + ")\n")
 		b.WriteString("\t\t} else {\n\t\t\t" + failed + "++\n")
@@ -1170,627 +1173,19 @@ func lawCounts(r check.LawRun) (runs, skips int) {
 	return runs, skips
 }
 
-// harness is the test build's fixed Go: the assert, the case runner, the
-// generator's source of randomness and the seed flag. Every package name
-// it uses is a reserved helper or one of the two runtime imports ($Runtime,
-// $Task); its locals name nothing else.
+// harness is what the test build's main keeps of its harness: the
+// harness is the runtime package testkit (FT13), so main only uses the
+// imports the test build adds (testImports) that its own code may not:
+// the runner and the laws use them when the program has the forms that
+// need them.
 func (l *lowerer) harness() string {
-	names := map[string]string{"Runtime": l.rt(), "Task": l.taskPkg(), "Depth": strconv.Itoa(testDepth)}
-	for _, h := range testHelpers {
-		names[h.key] = l.helper(h.key)
-	}
-	keys := make([]string, 0, len(names))
-	for k := range names {
-		keys = append(keys, k)
-	}
-	// Replace longer keys first, so no key eats a longer one it begins.
-	sort.Slice(keys, func(i, j int) bool {
-		if len(keys[i]) != len(keys[j]) {
-			return len(keys[i]) > len(keys[j])
-		}
-		return keys[i] < keys[j]
-	})
-	pairs := []string{}
-	for _, k := range keys {
-		pairs = append(pairs, "$"+k, names[k])
-	}
-	return strings.NewReplacer(pairs...).Replace(harnessGo + harnessReachGo)
+	return "var _ = " + l.helper("sort") + ".Ints\nvar _ = " + l.helper("strings") + ".Cut\nvar _ *" +
+		l.helper("explore") + ".Key\nvar _ *" + l.helper("testgen") + ".Stream\n\n"
 }
-
-const harnessGo = `// $Assertion is a failed assert, the panic that ends its case (196l).
-// A refuted law is one too: its what is "law refuted", not "assert failed".
-type $Assertion struct{ at, text, what, declaration string }
-
-func (a $Assertion) String() string {
-	what := a.what
-	if what == "" {
-		what = "assert failed"
-	}
-	text := what + " at " + a.at + ": " + a.text
-	if a.declaration != "" {
-		text += "\n\tlaw declared at " + a.declaration
-	}
-	return text
-}
-
-func $AssertFail(at, text string) { panic($Assertion{at: at, text: text}) }
-
-// $Refuted ends a false law at its failing expression. declaration, when
-// given, is related information, not the primary failure position.
-func $Refuted(at string, declaration ...string) {
-	a := $Assertion{at: at, text: "the law is false", what: "law refuted"}
-	if len(declaration) > 0 { a.declaration = declaration[0] }
-	panic(a)
-}
-
-// $AssertDiff is the line diff of a failed comparison of two strings, when
-// they differ and either holds more than one line: a line feed, then each line of the
-// longest common subsequence of their lines as "  " + line, a line only the
-// left holds as "- " + line and one only the right holds as "+ " + line.
-// One-line strings need none: the two literals show them.
-func $AssertDiff(a, b string) string {
-	if a == b || (!$strings.Contains(a, "\n") && !$strings.Contains(b, "\n")) {
-		return ""
-	}
-	x, y := $strings.Split(a, "\n"), $strings.Split(b, "\n")
-	// lcs[i][j] is the length of the longest common subsequence of x[i:]
-	// and y[j:].
-	lcs := make([][]int, len(x)+1)
-	for i := range lcs {
-		lcs[i] = make([]int, len(y)+1)
-	}
-	for i := len(x) - 1; i >= 0; i-- {
-		for j := len(y) - 1; j >= 0; j-- {
-			if x[i] == y[j] {
-				lcs[i][j] = lcs[i+1][j+1] + 1
-			} else if lcs[i+1][j] >= lcs[i][j+1] {
-				lcs[i][j] = lcs[i+1][j]
-			} else {
-				lcs[i][j] = lcs[i][j+1]
-			}
-		}
-	}
-	var out $strings.Builder
-	out.WriteString("\n--- left\n+++ right")
-	i, j := 0, 0
-	for i < len(x) || j < len(y) {
-		switch {
-		case i < len(x) && j < len(y) && x[i] == y[j]:
-			out.WriteString("\n  " + x[i])
-			i, j = i+1, j+1
-		case j == len(y) || (i < len(x) && lcs[i+1][j] >= lcs[i][j+1]):
-			out.WriteString("\n- " + x[i])
-			i++
-		default:
-			out.WriteString("\n+ " + y[j])
-			j++
-		}
-	}
-	return out.String()
-}
-
-// $Case runs one case of the test name, declared at at, on the task t. A
-// typed failure that escapes the body fails it: it prints a FAIL line that
-// names the failure and the test's site, and returns false. A
-// panic is read as the exit that survived the body's unwinding
-// ($Runtime.Capture): when its reasons are failed asserts, with typed
-// failures beside them, the case fails with the first assert. Any other
-// exit, a defect an exit action raised after an assert began the unwind
-// included, prints a FAIL line and is raised again whole ($Runtime.Raise),
-// so the runtime reports every reason with its Ergo frames and the run
-// stops.
-func $Case(t *$Task.Task, name, at string, args func() string, body func() error) bool {
-	msg, kind, exit := $Try(t, at, body)
-	switch kind {
-	case 0:
-		return true
-	case 3:
-		$fmt.Println("FAIL " + name + $Where(args) + ": a defect, which stops the run")
-		$Runtime.Raise(exit)
-	}
-	$fmt.Println("FAIL " + name + $Where(args) + ": " + msg)
-	return false
-}
-
-// $Try runs one case's body on the task t and says how it ended, printing
-// nothing: kind 0 when it held, 1 for a failed assert or a refuted law
-// (msg is the assert's text), 2 for a typed failure that escaped the body
-// declared at at, 3 for any other exit (a defect), which exit holds.
-func $Try(t *$Task.Task, at string, body func() error) (msg string, kind int, exit error) {
-	done := false
-	defer func() {
-		if done {
-			return
-		}
-		exit = $Runtime.Capture(t, recover())
-		if a, failed := $Asserted(exit); failed {
-			msg, kind, exit = a.String(), 1, nil
-			return
-		}
-		kind = 3
-	}()
-	err := body()
-	done = true
-	if err != nil {
-		return "a failure escaped the test at " + at + ": " + err.Error(), 2, nil
-	}
-	return "", 0, nil
-}
-
-// $Prop runs one drawn case of the property or law name, declared at at:
-// draw draws the case's arguments from r and returns its report text and
-// its body. A case that fails (kind 1 or 2) is shrunk ($Runtime.ShrinkTape,
-// at most 500 replays): its draws are replayed from smaller tapes, quietly,
-// while it fails the same way, and the FAIL line shows the smallest case,
-// then the drawn one and the replay command. A defect is never shrunk: it
-// stops the run as $Case says.
-func $Prop(t *$Task.Task, name, at string, r *$Rand, draw func() (func() string, func() error)) bool {
-	r.stream.Record()
-	r.cases++
-	var args func() string
-	msg, kind, exit := $Try(t, at, func() error {
-		var body func() error
-		args, body = draw()
-		return body()
-	})
-	switch kind {
-	case 0:
-		return true
-	case 3:
-		$fmt.Println("FAIL " + name + $Where(args) + ": a defect, which stops the run")
-		$Runtime.Raise(exit)
-	}
-	drawn := r.stream.Tape()
-	replay := func(c []uint64) (func() string, string, int) {
-		r.stream.Replay(c)
-		var shown func() string
-		m, k, _ := $Try(t, at, func() error {
-			var body func() error
-			shown, body = draw()
-			return body()
-		})
-		return shown, m, k
-	}
-	best, _ := $Runtime.ShrinkTape(drawn, func(c []uint64) bool {
-		_, _, k := replay(c)
-		return k == kind
-	}, 500)
-	shown, smsg, skind := args, msg, kind
-	steps := len(best) != len(drawn)
-	for i := 0; !steps && i < len(best); i++ {
-		steps = best[i] != drawn[i]
-	}
-	if steps {
-		shown, smsg, skind = replay(best)
-		if skind != kind { // not deterministic: report the drawn case
-			shown, smsg, steps = args, msg, false
-		}
-	}
-	r.stream.EndReplay()
-	r.failure = shown()
-	// One line, as an unshrunk FAIL line: the smallest case, the drawn
-	// arguments when they differ, and the replay command when ergo test
-	// named the source. A law's replay is a line of its own, which reruns
-	// the law alone ($Replay, X1b).
-	text := r.failure
-	if drawn := args(); steps && drawn != text {
-		if i := $strings.Index(drawn, ": "); i >= 0 {
-			drawn = drawn[i+2:]
-		}
-		text += "; shrunk from: " + drawn
-	}
-	if $Receipt.source != "" && !$strings.HasPrefix(name, "law ") {
-		text += "; replay: ergo test " + $Receipt.source + " --seed " + $strconv.FormatUint(r.seed, 10)
-	}
-	$fmt.Println("FAIL " + name + " (" + text + "): " + smsg)
-	return false
-}
-
-// $Receipt is the run's law receipt (L10): --receipt names its file, and
-// --source and --revision, which ergo test passes, name what ran. laws
-// holds one JSON object per law run, in report order.
-var $Receipt struct {
-	path, source, revision string
-	laws                   []string
-}
-
-// $Record adds the law run label to the receipt: proved (a listed run that
-// held for every value), tested, refuted with its counterexample (shrunk
-// when drawn), or skipped with why (r nil).
-func $Record(label string, r *$Rand, why string) {
-	rec := "{\"run\": " + $JSON(label)
-	switch {
-	case r == nil:
-		rec += ", \"status\": \"skipped\", \"why\": " + $JSON(why)
-	case r.failure != "":
-		rec += ", \"status\": \"refuted\", \"cases\": " + $strconv.Itoa(r.cases) + ", \"counterexample\": " + $JSON(r.failure)
-	case r.proved:
-		rec += ", \"status\": \"proved\", \"cases\": " + $strconv.Itoa(r.cases)
-	default:
-		rec += ", \"status\": \"tested\", \"cases\": " + $strconv.Itoa(r.cases)
-	}
-	if r != nil && r.rewrite {
-		insts := make([]string, len(r.instances))
-		for i, s := range r.instances {
-			insts[i] = $JSON(s)
-		}
-		rec += ", \"rewrite\": true, \"admitted\": " + $strconv.Itoa(r.admitted) + ", \"deepest\": " + $strconv.Itoa(r.deepest) + ", \"instances\": [" + $strings.Join(insts, ", ") + "]"
-	}
-	$Receipt.laws = append($Receipt.laws, rec+"}")
-}
-
-// $RecordSearch adds a reachability law's run label to the receipt (L10,
-// Machine laws): refuted with the counterexample when it failed, else
-// proved when the search proved it, else tested; search is the search's
-// report, as its ok line shows it.
-func $RecordSearch(label string, held bool, search, where string) {
-	rec := "{\"run\": " + $JSON(label)
-	switch {
-	case !held:
-		rec += ", \"status\": \"refuted\", \"counterexample\": " + $JSON(where)
-	case $strings.HasPrefix(search, "proved"):
-		rec += ", \"status\": \"proved\", \"search\": " + $JSON(search)
-	default:
-		rec += ", \"status\": \"tested\", \"search\": " + $JSON(search)
-	}
-	$Receipt.laws = append($Receipt.laws, rec+"}")
-}
-
-// $WriteReceipt writes the receipt when --receipt asked for one: schema 1,
-// the source, its revision, the seed, the target and the law runs. A
-// drawn law that holds is tested, not proved; only a listed run, which
-// takes every value, is proved.
-func $WriteReceipt(seed uint64) error {
-	if $Receipt.path == "" {
-		return nil
-	}
-	laws := ""
-	if len($Receipt.laws) > 0 {
-		laws = "\n    " + $strings.Join($Receipt.laws, ",\n    ") + "\n  "
-	}
-	text := "{\n  \"schema\": 1,\n  \"source\": " + $JSON($Receipt.source) + ",\n  \"revision\": " + $JSON($Receipt.revision) +
-		",\n  \"seed\": " + $strconv.FormatUint(seed, 10) + ",\n  \"target\": \"go\",\n  \"laws\": [" + laws + "]\n}\n"
-	return $os.WriteFile($Receipt.path, []byte(text), 0o644)
-}
-
-// $JSON is s as a JSON string: quotes, backslashes and control bytes
-// escaped, and a byte that is not UTF-8 written as U+FFFD.
-func $JSON(s string) string {
-	var b $strings.Builder
-	b.WriteByte('"')
-	for _, c := range s {
-		switch {
-		case c == '"' || c == '\\':
-			b.WriteByte('\\')
-			b.WriteRune(c)
-		case c < 0x20:
-			b.WriteString("\\u00")
-			b.WriteByte("0123456789abcdef"[c>>4])
-			b.WriteByte("0123456789abcdef"[c&15])
-		default:
-			b.WriteRune(c)
-		}
-	}
-	b.WriteByte('"')
-	return b.String()
-}
-
-// $Asserted is the first failed assert of exit, when every reason of exit is
-// a failed assert or a typed failure and one is an assert. A failed assert
-// is a defect whose value is an $Assertion: the panic itself, or the record
-// a boundary made of it.
-func $Asserted(exit error) (first $Assertion, failed bool) {
-	c, isCause := exit.(*$Task.Cause)
-	if !isCause || c == nil {
-		return first, false
-	}
-	for _, r := range c.Reasons {
-		switch r.Kind {
-		case $Task.KindFailure:
-		case $Task.KindDefect:
-			v := r.Value
-			if p, isPanic := v.(*$Runtime.Panic); isPanic {
-				v = p.Value
-			}
-			a, isAssert := v.($Assertion)
-			if !isAssert {
-				return first, false
-			}
-			if !failed {
-				first, failed = a, true
-			}
-		default:
-			return first, false
-		}
-	}
-	return first, failed
-}
-
-func $Where(args func() string) string {
-	if args == nil {
-		return ""
-	}
-	return " (" + args() + ")"
-}
-
-// $Rand draws a property's arguments: splitmix64, so a seed replays every
-// case. size is the case's size, set by the runner before each case: case
-// i of 100 has size i/4, so collections grow with the run (QuickCheck's
-// sized). env is the test runner's environment, which a constructor that a
-// generator calls runs in (check/tests.go rule 3): it has no rows, so it
-// reads only the task. world is the case's values of the builders with no
-// parameters (check/builders.go rule 4), by builder.
-//
-// Every draw goes through next, which records it on the case's tape. A
-// shrink ($Prop) replays a case from an edited tape (replay; past its end
-// a draw is 0), and each generator maps a zero draw to its simplest value:
-// 0, 0.0, false, an empty string, slice or Map, a union's first variant.
-// failure and cases are the run's report, which $Record reads, and
-// proved, set by a listed run.
-type $Rand struct {
-	stream  *$testgen.Stream
-	seed    uint64
-	size    int // compatibility with the context runner's case boundary
-	env     any
-	cases   int
-	failure string
-	proved  bool
-	// A rewrite law's run (rewritelaw.go): the cases its guard admitted,
-	// and the site instances among its cases, which its receipt entry
-	// lists.
-	rewrite   bool
-	admitted  int
-	instances []string
-	// deepest is the longest drawn prefix of a rewrite or post law's
-	// run: the depth of the states its cases reached.
-	deepest int
-}
-
-// start begins case i of a run: its size is i/4, and its world is empty,
-// so no case sees another's file system or output.
-func (r *$Rand) start(i int) {
-	r.stream.Start(i)
-	r.size = i / 4
-}
-
-// built is the case's one value of the builder key, which build makes on
-// the case's first use of it.
-func (r *$Rand) built(key string, build func() any) any {
-	return r.stream.Built(key, build)
-}
-
-// $NewRand is the generator of the test name under seed: each property
-// draws its own stream, so adding a test changes no other test's cases.
-func $NewRand(seed uint64, name string) *$Rand {
-	return &$Rand{stream: $testgen.New(seed, name), seed: seed}
-}
-
-// next is a draw of any 64 bits; intn records its draw reduced below n, so
-// a shrink lowering a recorded draw lowers the value it gives.
-func (r *$Rand) next() uint64 {
-	return r.stream.Next()
-}
-
-func (r *$Rand) intn(n int) int { return r.stream.Intn(n) }
-
-func (r *$Rand) bool() bool { return r.stream.Bool() }
-
-// The stream owns the seed mixer, every primitive distribution and the
-// case's tape.
-func (r *$Rand) i64() int64 {
-	return r.stream.I64()
-}
-
-// integer is i64 narrowed to bits (0: int), recorded on the tape as sign
-// and magnitude so a shrink moves toward zero (testgen.Stream.Integer).
-func (r *$Rand) integer(bits uint, signed bool) uint64 {
-	return r.stream.Integer(bits, signed)
-}
-
-// f64 is always finite: a small half-integer half the time.
-func (r *$Rand) f64() float64 {
-	return r.stream.F64()
-}
-
-// str is a string biased to short ones: half the time 0..5 units, else
-// 0..size. Each unit is drawn from a class a codec treats apart, so every
-// class appears in a run: half the time a rune of a fixed set, else a quote, a
-// backslash, a control byte (0x00..0x1F), DEL, a byte that is not UTF-8
-// (a lone continuation byte 0x80..0xBF, or 0xFE or 0xFF), an astral rune
-// (U+10000..U+10FFFF), another BMP rune (no surrogate) or printable ASCII.
-func (r *$Rand) str() string {
-	r.stream.SetSize(r.size)
-	return r.stream.Str()
-}
-
-// $GenIn draws an integer of one of the closed spans of a refinement
-// (types.md, Refinements 9): a span, each as likely, then its low end, its
-// high end, or any value in it, half the time an end. An unsigned type's
-// spans hold its values' bits.
-func $GenIn(r *$Rand, spans [][2]int64) int64 {
-	return r.stream.In(spans)
-}
-
-// $GenStrLen is a string of n bytes, of str's units; a unit that would
-// pass n is cut, as a codec meets a cut rune.
-func $GenStrLen(r *$Rand, n int) string {
-	return r.stream.StrLen(n)
-}
-
-// $GenSliceLen is a slice of n elements.
-func $GenSliceLen[T any](r *$Rand, d int, n int, elem func(*$Rand, int) T) []T {
-	xs := make([]T, n)
-	for i := range xs {
-		xs[i] = elem(r, d-1)
-	}
-	return xs
-}
-
-// limit is the largest collection length at depth d: the case's size at
-// the top ($Depth), halved at each level below it, so nested collections
-// stay small.
-func (r *$Rand) limit(d int) int {
-	r.stream.SetSize(r.size)
-	return r.stream.Limit(d)
-}
-
-func $GenSlice[T any](r *$Rand, d int, elem func(*$Rand, int) T) []T {
-	if d <= 0 {
-		return []T{}
-	}
-	xs := make([]T, r.intn(r.limit(d)+1))
-	for i := range xs {
-		xs[i] = elem(r, d-1)
-	}
-	return xs
-}
-
-func $GenMap[K comparable, V any](r *$Rand, d int, key func(*$Rand, int) K, val func(*$Rand, int) V) map[K]V {
-	m := map[K]V{}
-	if d <= 0 {
-		return m
-	}
-	for n := r.intn(r.limit(d) + 1); n > 0; n-- {
-		m[key(r, d-1)] = val(r, d-1)
-	}
-	return m
-}
-
-// $LitFloat is the shortest text that reads back as v, with a decimal
-// point or an exponent, so it is a float literal in any context.
-func $LitFloat(v float64, bits int) string {
-	s := $strconv.FormatFloat(v, 'g', -1, bits)
-	if !$strings.ContainsAny(s, ".eEnN") {
-		s += ".0"
-	}
-	return s
-}
-
-// $LitComplex is Go's form of a complex value, each part of bits: Ergo has
-// no complex literal.
-func $LitComplex(v complex128, bits int) string {
-	return "complex(" + $LitFloat(real(v), bits) + ", " + $LitFloat(imag(v), bits) + ")"
-}
-
-// $LitDuration writes a duration in its largest exact unit: 1500ms, 2h.
-func $LitDuration(n int64) string {
-	if n == -1<<63 {
-		return "-9223372036854775807ns - 1ns"
-	}
-	units := []struct {
-		suffix string
-		size   int64
-	}{{"h", 3600e9}, {"m", 60e9}, {"s", 1e9}, {"ms", 1e6}, {"us", 1e3}}
-	for _, u := range units {
-		if n != 0 && n%u.size == 0 {
-			return $strconv.FormatInt(n/u.size, 10) + u.suffix
-		}
-	}
-	return $strconv.FormatInt(n, 10) + "ns"
-}
-
-// $LitEntries writes a Map literal of the type typ, its keys sorted: by
-// less when the key type is ordered, else by the keys' text.
-func $LitEntries[K comparable, V any](typ string, m map[K]V, key func(K) string, val func(V) string, less func(a, b K) bool) string {
-	keys := make([]K, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	if less == nil {
-		less = func(a, b K) bool { return key(a) < key(b) }
-	}
-	$sort.Slice(keys, func(i, j int) bool { return less(keys[i], keys[j]) })
-	parts := make([]string, len(keys))
-	for i, k := range keys {
-		parts[i] = key(k) + ": " + val(m[k])
-	}
-	return typ + "{" + $strings.Join(parts, ", ") + "}"
-}
-
-// $Only is the one test or law that --run NAME selects; "" runs every one.
-var $Only string
-
-// $Want reports whether the test or law name runs: every one runs when
-// --run names none.
-func $Want(name string) bool { return $Only == "" || $Only == name }
-
-// $Flag is the value of the test binary's flag --name, given as --name V
-// or --name=V, and whether it is given; given twice, the last value
-// counts. The flags are --seed, --states, --law, --skip-law, --run,
-// --source, --receipt and --revision; any other argument, or a flag with
-// no value, is a usage error (exit 2).
-func $Flag(name string) (string, bool) {
-	value, given := "", false
-	args := $os.Args[1:]
-	for i := 0; i < len(args); i++ {
-		key, v, joined := $strings.Cut(args[i], "=")
-		switch key {
-		case "--seed", "--states", "--law", "--skip-law", "--run", "--source", "--receipt", "--revision":
-		default:
-			$fmt.Fprintln($os.Stderr, "usage: [--seed N] [--states N] [--law NAME] [--skip-law NAME] [--run NAME] [--source PATH] [--receipt FILE] [--revision R], not "+args[i])
-			$os.Exit(2)
-		}
-		if !joined {
-			if i+1 == len(args) {
-				$fmt.Fprintln($os.Stderr, "usage: "+key+" requires a value")
-				$os.Exit(2)
-			}
-			i++
-			v = args[i]
-		}
-		if key == "--"+name {
-			value, given = v, true
-		}
-	}
-	return value, given
-}
-
-// $Seed reads --seed N, N a decimal uint64, the seed of every property;
-// 1 by default. --receipt FILE, --source PATH and --revision R fill
-// $Receipt (L10); --run NAME fills $Only (X8).
-func $Seed() uint64 {
-	$Only, _ = $Flag("run")
-	$Receipt.path, _ = $Flag("receipt")
-	$Receipt.source, _ = $Flag("source")
-	$Receipt.revision, _ = $Flag("revision")
-	v, given := $Flag("seed")
-	if !given {
-		return 1
-	}
-	n, err := $strconv.ParseUint(v, 10, 64)
-	if err != nil {
-		$fmt.Fprintln($os.Stderr, "usage: [--seed N], N a decimal number, not "+v)
-		$os.Exit(2)
-	}
-	return n
-}
-
-// $Source is the source as ergo test was given it (--source), the file or
-// the folder a replay command names; file, the law's own file, when the
-// test binary runs by itself.
-func $Source(file string) string {
-	if v, given := $Flag("source"); given {
-		return v
-	}
-	return file
-}
-
-// $Replay is the line that reruns one law: ergo test on the source, only
-// the law (--law), with the flags of the case (a seed or a budget), none
-// for a law whose values were listed.
-func $Replay(file, law, flags string) string {
-	line := "\treplay: ergo test " + $Source(file) + " --law " + law
-	if flags != "" {
-		line += " " + flags
-	}
-	return line
-}
-
-`
 
 // Generators (rule 3; check/tests.go rule 3 decides which types have one).
 // A basic type, a slice, a Map and a tuple are drawn inline; each named type
-// has one generated Go function, `func ergoGenT(r *ergoRand, d int) T`,
+// has one generated Go function, `func ergoGenT(r *testkit.Rand, d int) T`,
 // keyed by its Go spelling (typeKey), so recursive types call themselves.
 // d is the size left: a union at d <= 0 takes a variant of least rank
 // (check.ValueRanks), which ends every recursion.
@@ -1870,17 +1265,17 @@ func (l *lowerer) genExpr(t check.Type, r, d string, scope *namer, site syntax.N
 	case *check.Basic:
 		switch {
 		case u.Kind == check.Bool:
-			return r + ".bool()"
+			return r + ".Bool()"
 		case u.Kind == check.String:
-			return r + ".str()"
+			return r + ".Str()"
 		case u.Kind == check.Duration:
-			return tc.goType(u) + "(" + r + ".integer(64, true))"
+			return tc.goType(u) + "(" + r + ".Integer(64, true))"
 		case u.Kind == check.Float32 || u.Kind == check.Float64:
-			return u.Name + "(" + r + ".f64())"
+			return u.Name + "(" + r + ".F64())"
 		case u.Kind == check.Complex64:
-			return "complex(float32(" + r + ".f64()), float32(" + r + ".f64()))"
+			return "complex(float32(" + r + ".F64()), float32(" + r + ".F64()))"
 		case u.Kind == check.Complex128:
-			return "complex(" + r + ".f64(), " + r + ".f64())"
+			return "complex(" + r + ".F64(), " + r + ".F64())"
 		case u.Kind >= check.Int && u.Kind <= check.Uintptr:
 			bits := "0" // int, uint and uintptr have the host's width.
 			for _, width := range []string{"8", "16", "32", "64"} {
@@ -1889,7 +1284,7 @@ func (l *lowerer) genExpr(t check.Type, r, d string, scope *namer, site syntax.N
 				}
 			}
 			signed := !strings.HasPrefix(u.Name, "u")
-			return u.Name + "(" + r + ".integer(" + bits + ", " + strconv.FormatBool(signed) + "))"
+			return u.Name + "(" + r + ".Integer(" + bits + ", " + strconv.FormatBool(signed) + "))"
 		}
 	case *check.Slice:
 		return l.helper("GenSlice") + "(" + r + ", " + d + ", " + elem(u.Elem) + ")"
@@ -1991,7 +1386,7 @@ func (l *lowerer) genPick(body *strings.Builder, t check.Type, variants []check.
 			body.WriteString("\t\treturn " + gen(vs[0], depth) + "\n")
 			return
 		}
-		body.WriteString("\t\tswitch " + r + ".intn(" + strconv.Itoa(len(vs)) + ") {\n")
+		body.WriteString("\t\tswitch " + r + ".Intn(" + strconv.Itoa(len(vs)) + ") {\n")
 		for i, v := range vs[:len(vs)-1] {
 			body.WriteString("\t\tcase " + strconv.Itoa(i) + ":\n\t\t\treturn " + gen(v, depth) + "\n")
 		}
@@ -2023,7 +1418,7 @@ func (l *lowerer) genFunc(n *check.Named, site syntax.Node) string {
 		ev := ""
 		if !l.stdBuilt(b, site) {
 			ev = scope.alloc("env")
-			body.WriteString("\t" + ev + ", _ := " + r + ".env.(*" + l.env() + ")\n")
+			body.WriteString("\t" + ev + ", _ := " + r + ".Env.(*" + l.env() + ")\n")
 		}
 		l.genBuilt(n, b, r, d, ev, scope, site, &body)
 		l.gen.WriteString("func " + name + "(" + r + " *" + l.helper("Rand") + ", " + d + " int) " + goType + " {\n" + body.String() + "}\n\n")
@@ -2036,7 +1431,7 @@ func (l *lowerer) genFunc(n *check.Named, site syntax.Node) string {
 		fc := newFuncCtx(l, scope, false)
 		fc.site = site
 		ev := scope.alloc("env")
-		body.WriteString("\t" + ev + ", _ := " + r + ".env.(*" + l.env() + ")\n")
+		body.WriteString("\t" + ev + ", _ := " + r + ".Env.(*" + l.env() + ")\n")
 		args := []string{ev}
 		for _, v := range ctor.Sig.Params {
 			a := scope.alloc(v.Name)

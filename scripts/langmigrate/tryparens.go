@@ -143,7 +143,7 @@ var (
 	column        = regexp.MustCompile(`Column: \d+`)
 	columnText    = regexp.MustCompile(`(\.ergo:\d+):\d+`)
 	inlineCall    = regexp.MustCompile(`\{Call: (\d+),`)
-	assertText    = regexp.MustCompile(`(ergoAssertFail\("[^"]*", )"(?:[^"\\]|\\.)*"`)
+	assertText    = regexp.MustCompile(`(testkit\w*\.AssertFail\("[^"]*", )"(?:[^"\\]|\\.)*"`)
 )
 
 // positionless is lowered Go without what an edit of a line's columns

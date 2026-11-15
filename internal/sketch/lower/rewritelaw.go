@@ -204,8 +204,8 @@ func (l *lowerer) rewriteRuns(b *strings.Builder, law *check.Law, label string, 
 	task := taskOf(env)
 	b.WriteString("\t{\n")
 	b.WriteString("\t\t" + r + " := " + l.helper("NewRand") + "(" + seed + ", " + strconv.Quote(label) + ")\n")
-	b.WriteString("\t\t" + r + ".env = " + env + "\n")
-	b.WriteString("\t\t" + r + ".rewrite = true\n")
+	b.WriteString("\t\t" + r + ".Env = " + env + "\n")
+	b.WriteString("\t\t" + r + ".Rewrite = true\n")
 	for _, in := range insts {
 		var shown []string
 		for k, v := range in.Args {
@@ -213,11 +213,11 @@ func (l *lowerer) rewriteRuns(b *strings.Builder, law *check.Law, label string, 
 				shown = append(shown, law.Params[k].Name+" = "+v.ExactString())
 			}
 		}
-		b.WriteString("\t\t" + r + ".instances = append(" + r + ".instances, " + strconv.Quote(strings.Join(shown, ", ")) + ")\n")
+		b.WriteString("\t\t" + r + ".Instances = append(" + r + ".Instances, " + strconv.Quote(strings.Join(shown, ", ")) + ")\n")
 	}
 	b.WriteString("\t\t" + ok + " := true\n")
 	b.WriteString("\t\tfor " + i + " := 1; " + ok + " && " + i + " <= " + strconv.Itoa(total) + "; " + i + "++ {\n")
-	b.WriteString("\t\t\t" + r + ".start(" + i + ")\n")
+	b.WriteString("\t\t\t" + r + ".Start(" + i + ")\n")
 	b.WriteString("\t\t\t" + ok + " = " + l.helper("Prop") + "(" + task + ", " + name + ", " + r + ", func() (func() string, func() error) {\n")
 	shown := []string{strconv.Quote("case "), conv + ".Itoa(" + i + ")", strconv.Quote(" of " + strconv.Itoa(total) + ", seed "), conv + ".FormatUint(" + seed + ", 10)", strconv.Quote(", size "), conv + ".Itoa(" + i + " / 4)"}
 	fc := newFuncCtx(l, inner, false)
@@ -273,12 +273,12 @@ func (l *lowerer) rewriteRuns(b *strings.Builder, law *check.Law, label string, 
 			if side == 0 {
 				bound = rewritePrefix
 			}
-			w(n + " := " + r + ".intn(" + strconv.Itoa(bound) + ")")
+			w(n + " := " + r + ".Intn(" + strconv.Itoa(bound) + ")")
 			if side == 0 {
-				w("if " + n + " > " + r + ".deepest { " + r + ".deepest = " + n + " }")
+				w("if " + n + " > " + r + ".Deepest { " + r + ".Deepest = " + n + " }")
 			}
 			w("for " + j + " := 0; " + j + " < " + n + "; " + j + "++ {")
-			w("\tswitch " + r + ".intn(" + strconv.Itoa(len(rw.Steps)) + ") {")
+			w("\tswitch " + r + ".Intn(" + strconv.Itoa(len(rw.Steps)) + ") {")
 			for k, m := range rw.Steps {
 				w("\tcase " + strconv.Itoa(k) + ":")
 				var margs, mshown []string
@@ -333,17 +333,17 @@ func (l *lowerer) rewriteRuns(b *strings.Builder, law *check.Law, label string, 
 	left, okL, rgt, okR, k := inner.alloc("left"), inner.alloc("okLeft"), inner.alloc("rgt"), inner.alloc("okRight"), inner.alloc("k")
 	body := left + ", " + okL + " := " + side + "(false); " + rgt + ", " + okR + " := " + side + "(true); " +
 		"if " + okL + " != " + okR + " { " + l.helper("AssertFail") + "(" + at + ", \"the guard reads differently on two fresh providers: the provider is not deterministic\") }; " +
-		"if !" + okL + " { return nil }; " + r + ".admitted++; " +
+		"if !" + okL + " { return nil }; " + r + ".Admitted++; " +
 		"for " + k + " := 0; " + k + " < len(" + left + ") || " + k + " < len(" + rgt + "); " + k + "++ { " +
 		"if " + k + " >= len(" + left + ") || " + k + " >= len(" + rgt + ") || " + left + "[" + k + "] != " + rgt + "[" + k + "] { " +
 		l.helper("AssertFail") + "(" + at + ", \"the sides read differently: left \" + " + l.helper("strings") + ".Join(" + left + ", \", \") + \"; right \" + " + l.helper("strings") + ".Join(" + rgt + ", \", \")) } }; return nil"
 	b.WriteString("\t\t\treturn func() string { return " + strings.Join(shown, " + ") + " }, func() error { " + body + " }\n\t\t\t})\n")
 	b.WriteString("\t\t}\n")
 	why := "no case reaches a state its guard admits"
-	b.WriteString("\t\tif " + ok + " && " + r + ".admitted == 0 {\n\t\t\t" + fmtPkg + ".Println(" + strconv.Quote("skip "+label+": "+why) + ")\n")
+	b.WriteString("\t\tif " + ok + " && " + r + ".Admitted == 0 {\n\t\t\t" + fmtPkg + ".Println(" + strconv.Quote("skip "+label+": "+why) + ")\n")
 	b.WriteString("\t\t\t" + l.helper("Record") + "(" + strconv.Quote(label) + ", nil, " + strconv.Quote(why) + ")\n")
 	b.WriteString("\t\t} else {\n")
-	b.WriteString("\t\t\tif " + ok + " {\n\t\t\t\t" + fmtPkg + ".Println(" + strconv.Quote("ok "+label+" (") + " + " + conv + ".Itoa(" + r + ".admitted) + " + strconv.Quote(" cases, prefixes up to ") + " + " + conv + ".Itoa(" + r + ".deepest) + " + strconv.Quote(" operations)") + ")\n")
+	b.WriteString("\t\t\tif " + ok + " {\n\t\t\t\t" + fmtPkg + ".Println(" + strconv.Quote("ok "+label+" (") + " + " + conv + ".Itoa(" + r + ".Admitted) + " + strconv.Quote(" cases, prefixes up to ") + " + " + conv + ".Itoa(" + r + ".deepest) + " + strconv.Quote(" operations)") + ")\n")
 	b.WriteString("\t\t\t} else {\n\t\t\t\t" + failed + "++\n")
 	b.WriteString("\t\t\t\t" + l.replayLine(law, strconv.Quote("--seed ")+" + "+conv+".FormatUint("+seed+", 10)") + "\n\t\t\t}\n")
 	b.WriteString("\t\t\t" + l.helper("Record") + "(" + strconv.Quote(label) + ", " + r + ", \"\")\n\t\t}\n\t}\n")
@@ -416,10 +416,10 @@ func (l *lowerer) drawPrefix(b *strings.Builder, law *check.Law, p check.LawProv
 	w("var " + list + " []func(" + ops + ") string")
 	w("var " + shownList + " []string")
 	if len(steps) > 0 {
-		w(n + " := " + r + ".intn(" + strconv.Itoa(rewritePrefix) + ")")
-		w("if " + n + " > " + r + ".deepest { " + r + ".deepest = " + n + " }")
+		w(n + " := " + r + ".Intn(" + strconv.Itoa(rewritePrefix) + ")")
+		w("if " + n + " > " + r + ".Deepest { " + r + ".Deepest = " + n + " }")
 		w("for " + j + " := 0; " + j + " < " + n + "; " + j + "++ {")
-		w("\tswitch " + r + ".intn(" + strconv.Itoa(len(steps)) + ") {")
+		w("\tswitch " + r + ".Intn(" + strconv.Itoa(len(steps)) + ") {")
 		for k, m := range steps {
 			w("\tcase " + strconv.Itoa(k) + ":")
 			var margs, mshown []string

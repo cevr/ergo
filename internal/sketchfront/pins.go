@@ -48,7 +48,7 @@ type PinConfig struct {
 var DefaultPinTags = [][]string{nil, {"ergoexplore"}}
 
 // runtimeRoots are the runtime packages a generated module imports.
-var runtimeRoots = []string{"runtime/v1", "runtime/explore", "runtime/testgen"}
+var runtimeRoots = []string{"runtime/v1", "runtime/explore", "runtime/testgen", "runtime/testkit"}
 
 // ProducePins makes the std, runtime and tools sets of c. The std and
 // runtime sets come from one direct build per target and tag set of a

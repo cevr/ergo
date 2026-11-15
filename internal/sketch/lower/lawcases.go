@@ -270,7 +270,7 @@ func (l *lowerer) listedRun(b *strings.Builder, label string, site syntax.Node, 
 		if len(vals) > 0 {
 			cex = describe + "()"
 		}
-		b.WriteString(ind + "\tif !" + ok1 + " {\n" + ind + "\t\t" + rec + ".failure = " + cex + "\n" + ind + "\t}\n")
+		b.WriteString(ind + "\tif !" + ok1 + " {\n" + ind + "\t\t" + rec + ".Failure = " + cex + "\n" + ind + "\t}\n")
 	}
 	b.WriteString(ind + "}\n")
 	for range vals {
@@ -288,7 +288,7 @@ func (l *lowerer) listedRun(b *strings.Builder, label string, site syntax.Node, 
 		if len(vals) > 0 {
 			n = k
 		}
-		b.WriteString("\t\t" + rec + ".cases, " + rec + ".proved = " + n + ", " + ok1 + "\n")
+		b.WriteString("\t\t" + rec + ".Cases, " + rec + ".Proved = " + n + ", " + ok1 + "\n")
 		b.WriteString("\t\t" + l.helper("Record") + "(" + strconv.Quote(label) + ", " + rec + ", \"\")\n")
 	}
 	b.WriteString("\t}\n")
