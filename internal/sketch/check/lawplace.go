@@ -47,11 +47,10 @@ import (
 // the placement. Ergo checks it, since a law is part of its subject's
 // contract (types.md, Laws 12), not a test of it.
 
-// lawPlacementReported turns S115 on in Check. It is off until the
-// repository's laws stand with their subjects: the integrator merges the
-// rule and ergo fix, runs scripts/lawloc-check migrate, then turns it on
-// (LAWLOC).
-const lawPlacementReported = false
+// lawPlacementReported turns S115 on in Check. It was off until the
+// repository's laws stood with their subjects (scripts/lawloc-check
+// migrate, LAWLOC).
+const lawPlacementReported = true
 
 // LawSubject is one subject of a top-level law (Law.Subjects): the name the
 // law (or one of its helpers) uses, and the declaration and file of it.
