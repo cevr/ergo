@@ -109,3 +109,33 @@ func isMarker(c byte) bool {
 	}
 	false
 }
+
+// PlainTextStaysText: s with its markers taken out is one text node of
+// itself.
+law PlainTextStaysText(s string) {
+	let mut kept = []string{}
+	for i in 0..len(s) {
+		if !isMarker(s[i]) {
+			kept = kept.Append(strings.Slice(s, i, i+1))
+		}
+	}
+	let t = strings.Join(kept, "")
+	let ns = Inline(t)
+	if t == "" {
+		return len(ns) == 0
+	}
+	len(ns) == 1 && html.RenderAll(ns) == html.Escape(t)
+}
+
+// EscapedMarkersAreText: a backslash before each marker keeps it as
+// text, so no span starts.
+law EscapedMarkersAreText(s string, ns []int) {
+	let text = s + strings.Join(doc(ns), "")
+	let mut parts = []string{}
+	for i in 0..len(text) {
+		let c = strings.Slice(text, i, i+1)
+		parts = parts.Append(if isMarker(text[i]) { "\\" + c } else { c })
+	}
+	let out = Inline(strings.Join(parts, ""))
+	TextOfAll(out) == text && !strings.Contains(html.RenderAll(out), "<")
+}

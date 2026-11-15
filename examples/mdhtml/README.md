@@ -20,8 +20,8 @@ The program is a module of packages (`ergo.mod`: `module mdhtml`), in the Go lay
 
 | folder | what it holds |
 | --- | --- |
-| `html/` | The output tree. `node.ergo` (the union `Node`; `Element` has unexported fields, so only this package builds one; `El`, `ElAttrs`, `A`, the link target `Url` that only `Href` builds; `Render`, `TextOf`, `Escape`, `Unescape`), `laws.ergo` (`EscapeRoundTrip`, `EscapeHasNoMarkup`, `TextSurvivesRendering`, `HrefIsSafe`), `tests.ergo`. |
-| `markdown/` | The reader. `line.ergo` (the union `Line` and `Classify`, what one line is), `blocks.ergo` (the union `Block`, the machine `Blocks` over the union `Mode`, `Step`, `Read`), `inline.ergo` (`Inline`, the spans of a line), `render.ergo` (the operation type `Highlighter` with the law `KeepsTheText`, its providers `NoColor` and `Keywords`, `Node` and `Render`), `laws.ergo` (`EndIsDone`, `BlankSeparates`, `FenceKeepsLines`, `PlainTextStaysText`, `EscapedMarkersAreText`), `tests.ergo`. |
+| `html/` | The output tree. `node.ergo` (the union `Node`; `Element` has unexported fields, so only this package builds one; `El`, `ElAttrs`, `A`, the link target `Url` that only `Href` builds; `Render`, `TextOf`, `Escape`, `Unescape`), `tests.ergo`. |
+| `markdown/` | The reader. `line.ergo` (the union `Line` and `Classify`, what one line is), `blocks.ergo` (the union `Block`, the machine `Blocks` over the union `Mode`, `Step`, `Read`), `inline.ergo` (`Inline`, the spans of a line), `render.ergo` (the operation type `Highlighter` with the law `KeepsTheText`, its providers `NoColor` and `Keywords`, `Node` and `Render`), `tests.ergo`. |
 | `cmd/mdhtml/` | The binary. `main.ergo` reads the flags and binds the host's streams and files and the `Highlighter` that `-highlight` chooses. Its tests run `run` over an `io.Input`, an `io.Recorder` and an `fstest.Memory` of one file. |
 
 ## What it shows

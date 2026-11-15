@@ -51,7 +51,7 @@ test InlineSpans {
 // The Go keywords keep the text: the law KeepsTheText meets generated
 // Keywords, whose words rarely occur in generated code.
 test GoKeywordsKeepTheText(code string, ns []int) {
-	let text = code + strings.Join(Doc(ns), " func for ")
+	let text = code + strings.Join(doc(ns), " func for ")
 	for info in []string{"go", "sh", ""} {
 		assert with plain { TextOfAll(Highlighter.Highlight(info, text)) } == text
 		assert with colored { TextOfAll(Highlighter.Highlight(info, text)) } == text
