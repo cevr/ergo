@@ -9,6 +9,14 @@ import strings
 // Version is MAJOR.MINOR.PATCH.
 type Version { Major int, Minor int, Patch int }
 
+// TextRoundTrips: a constraint read from its own text holds for the same
+// versions.
+law TextRoundTrips(a Version, b Version, v Version) {
+	let c = try ParseConstraint(">=" + Format(Small(a)) + " ~" + Format(Small(b)))
+	let again = try ParseConstraint(c.Text)
+	Satisfies(again, Small(v)) == Satisfies(c, Small(v))
+}
+
 // BadVersion is a text that is not a version.
 type BadVersion { Text string }
 
@@ -44,6 +52,20 @@ func part(text string, p string) int fails BadVersion {
 // Format is v as MAJOR.MINOR.PATCH.
 func Format(v Version) string { "\(v.Major).\(v.Minor).\(v.Patch)" }
 
+// FormatRoundTrips: a formatted version parses back to itself.
+law FormatRoundTrips(v Version) {
+	let w = Small(v)
+	Compare(try ParseVersion(Format(w)), w) == 0
+}
+
+// Small is v with each part made 0 to 9, so that generated versions meet.
+func Small(v Version) Version { Version{Major: digit(v.Major), Minor: digit(v.Minor), Patch: digit(v.Patch)} }
+
+func digit(n int) int {
+	let m = n % 10
+	if m < 0 { -m } else { m }
+}
+
 // Compare is -1, 0 or 1 as a is older than, the same as, or newer than b.
 func Compare(a Version, b Version) int {
 	if a.Major != b.Major {
@@ -56,4 +78,19 @@ func Compare(a Version, b Version) int {
 		return if a.Patch < b.Patch { -1 } else { 1 }
 	}
 	0
+}
+
+// CompareIsAntisymmetric: a is older than b exactly when b is newer than
+// a.
+law CompareIsAntisymmetric(a Version, b Version) { Compare(Small(a), Small(b)) == -Compare(Small(b), Small(a)) }
+
+// CompareIsTransitive: older than is transitive.
+law CompareIsTransitive(a Version, b Version, c Version) {
+	let x = Small(a)
+	let y = Small(b)
+	let z = Small(c)
+	if Compare(x, y) <= 0 && Compare(y, z) <= 0 {
+		return Compare(x, z) <= 0
+	}
+	true
 }

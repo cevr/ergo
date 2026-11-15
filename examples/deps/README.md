@@ -22,10 +22,10 @@ The program is a module of packages (`ergo.mod`: `module deps`), in the Go layou
 
 | folder | what it holds |
 | --- | --- |
-| `semver/` | Versions and constraints. `version.ergo` (`Version`, `ParseVersion`, `Format`, `Compare`), `constraint.ergo` (the union `Bound`, `Constraint`, `ParseConstraint`, `Holds`, `Satisfies`, `CaretLimit`, `And`), `laws.ergo`, `tests.ergo`. Pure. |
-| `graph/` | A directed graph over any ordered node type. `graph.ergo` (`Graph[N ordered]`, `Of`, `Add`, `Link`, `Order` failing `Cycle[N]` with the cycle's path, `Path`), `laws.ergo`, `tests.ergo`. Pure. |
-| `resolve/` | The resolver and its contract. `index.ergo` (the contract `Index`, an operation type with two laws, and its failures), `resolve.ergo` (`Resolve`, its failures `NoVersion`, `NoPlan`, `TooHard`, `Circular`, and `Why`), `table.ergo` (`Table`, an in-package `Index`, and the generators the laws run over), `laws.ergo`, `tests.ergo`. Pure but for its `Index`. |
-| `manifest/` | The file format. `manifest.ergo` (`Manifest`, `BadLine`, the machine `Reader` whose state is the block being read, `Step`, `Read`), `laws.ergo` (`Format` and two laws), `tests.ergo`. Pure. |
+| `semver/` | Versions and constraints. `version.ergo` (`Version`, `ParseVersion`, `Format`, `Compare`), `constraint.ergo` (the union `Bound`, `Constraint`, `ParseConstraint`, `Holds`, `Satisfies`, `CaretLimit`, `And`), `tests.ergo`. Pure. |
+| `graph/` | A directed graph over any ordered node type. `graph.ergo` (`Graph[N ordered]`, `Of`, `Add`, `Link`, `Order` failing `Cycle[N]` with the cycle's path, `Path`), `tests.ergo`. Pure. |
+| `resolve/` | The resolver and its contract. `index.ergo` (the contract `Index`, an operation type with two laws, and its failures), `resolve.ergo` (`Resolve`, its failures `NoVersion`, `NoPlan`, `TooHard`, `Circular`, and `Why`), `table.ergo` (`Table`, an in-package `Index`, and the generators the laws run over), `tests.ergo`. Pure but for its `Index`. |
+| `manifest/` | The file format. `manifest.ergo` (`Manifest`, `BadLine`, the machine `Reader` whose state is the block being read, `Step`, `Read`), `tests.ergo`. Pure. |
 | `memory/` | `Registry`, the `Index` of a manifest's releases (`NewRegistry`), with tests that it keeps `Index`'s laws and resolves as `resolve.Table` does. |
 | `cmd/deps/` | The binary. `main.ergo` binds the host's `os.Process`, `fs.Files` and `io.Stdout`, and a `memory.Registry` of the manifest, and is the only place that chooses them. Its tests run the commands over an `fstest.Memory`. |
 
