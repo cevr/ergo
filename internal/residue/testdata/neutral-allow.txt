@@ -1,0 +1,5 @@
+# Each reviewed word (neutral-words.txt) a listed example holds stands in
+# one of these phrases: `<phrase of two words or more> | <its technical
+# meaning>`. The phrase is matched as words (JobStore, job store and
+# job_store are one phrase). A line that matches nothing fails, so a grant
+# never outlives its use.

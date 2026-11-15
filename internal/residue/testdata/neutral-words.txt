@@ -1,0 +1,11 @@
+# The neutral rule's words (TestExamplesStayNeutral; plan STORES §7, the
+# owner's neutral rule of 2026-11-09): generic English only. Company,
+# customer, vendor and product names never enter the repository; they are
+# the private list's, read from outside it.
+#
+# refuse: a word no listed example may hold, in any identifier part,
+# comment, string or file name.
+refuse kiosk menu tender tip tips loyalty restaurant diner cashier till shop checkout cart payment payments customer vendor merchant franchise pos
+# review: a word a listed example may hold only inside a phrase of
+# neutral-allow.txt that names its technical meaning.
+review order orders check checks store stores site sites location locations

@@ -103,6 +103,21 @@ A port's goldens come from the original program, never from the port. `go run ./
 
 An original program has no record leg: its goldens come from an independent model or are written by hand, and a review checks them.
 
+## Neutral words
+
+An example reads as a neutral program. `internal/residue` `TestExamplesStayNeutral` checks this in two layers.
+
+1. Over the folders that `internal/residue/testdata/neutral-examples.txt` lists, it reads every tracked file and file name as words. It splits identifiers at case and digit bounds, so `orderId` holds `order`.
+   - A word that `neutral-words.txt` refuses fails.
+   - A word it marks for review must stand in a phrase of `neutral-allow.txt` that names the word's technical meaning, such as `job store | a storage provider`.
+   - An allow line that matches nothing fails.
+2. Over every tracked file under `examples/`, it reads a private list of names, one term a line. The list comes from `$ERGO_NEUTRAL_PRIVATE`, or else `~/.cache/baton/wf10/stores/neutral-private.txt`; it is never in the repository.
+   - A hit is reported as its place and the term's line number, never the term. A path that holds a term is reported by its SHA-256.
+   - A hit passes only as a reviewed line of `neutral-private-allow.txt`.
+   - With no list on the host, this layer does not run.
+
+A new example joins the list when it lands.
+
 ## Ports of Foldkit examples
 
 The `fk-` programs port Foldkit's examples (`conformance/upstream/foldkit-d21db423`, MIT) and `foldkit/foldkit-domains`. A port keeps the upstream behaviour and tests, not Foldkit's shapes: there is no Message union with completion variants, no Command or Subscription records, and no blocks.

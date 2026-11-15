@@ -120,6 +120,118 @@
     {"name":"tempdir-remove-ignored","origin":"wf10 GS18","file":"internal/residue/tempdir_test.go","from":"\t\t\t\t\t\t\tremoved[id.Name] = true\n","to":"\t\t\t\t\t\t\t_ = id\n","rule":"A test function that removes the temporary directory it made (os.RemoveAll of its variable, in a deferred closure too) is no leak.","killers":["internal/residue:TestTempLeakRule"]},
     {"name":"tempdir-place-ignored","origin":"wf10 GS18","file":"internal/residue/tempdir_test.go","from":"&& len(call.Args) > 0 && inSystemTemp(call.Args[0])\n","to":"&& len(call.Args) > 0\n","rule":"Only a file made in the system temporary directory counts; one made under a test's own directory is that directory's.","killers":["internal/residue:TestTempLeakRule"]},
     {"name":"tempdir-any-removal","origin":"wf10 GS18","file":"internal/residue/tempdir_test.go","from":"(m.name != \"\" && m.name != \"_\" && removed[m.name])","to":"len(removed) > 0","rule":"Removing some other directory does not remove the one the function made.","killers":["internal/residue:TestTempLeakRule"]},
-    {"name":"gs18-cmd-cache-kept","origin":"wf10 GS18","file":"cmd/ergo/main_test.go","from":"\t\tdefer os.RemoveAll(cache)\n","to":"\t\t_ = cache\n","rule":"cmd/ergo's tests remove the private cache they make in /tmp (68 GB of leaked directories, 2026-11-13).","killers":["internal/residue:TestTestsRemoveTheirTemporaryFiles"]}
+    {"name":"gs18-cmd-cache-kept","origin":"wf10 GS18","file":"cmd/ergo/main_test.go","from":"\t\tdefer os.RemoveAll(cache)\n","to":"\t\t_ = cache\n","rule":"cmd/ergo's tests remove the private cache they make in /tmp (68 GB of leaked directories, 2026-11-13).","killers":["internal/residue:TestTestsRemoveTheirTemporaryFiles"]},
+    {
+      "name": "neut-skips-comments",
+      "origin": "wf10 STORES NEUT1",
+      "file": "internal/residue/neutral_test.go",
+      "from": "\treturn [][]neutralWord{neutralWords(f.path, 0), neutralWords(f.text, 1)}",
+      "to": "\treturn [][]neutralWord{neutralWords(f.path, 0), neutralWords(strings.Split(f.text, \"//\")[0], 1)}",
+      "rule": "A word in a comment is read like any other: a refused word there is refused.",
+      "killers": [
+        "internal/residue:TestNeutralScanRule"
+      ],
+      "anchor": {
+        "tests": [
+          "internal/residue:TestNeutralScanRule"
+        ]
+      }
+    },
+    {
+      "name": "neut-skips-file-names",
+      "origin": "wf10 STORES NEUT1",
+      "file": "internal/residue/neutral_test.go",
+      "from": "\treturn [][]neutralWord{neutralWords(f.path, 0), neutralWords(f.text, 1)}",
+      "to": "\treturn [][]neutralWord{neutralWords(f.text, 1), neutralWords(f.text, 1)}",
+      "rule": "A file's name is read: a refused word in it is refused.",
+      "killers": [
+        "internal/residue:TestNeutralScanRule"
+      ],
+      "anchor": {
+        "tests": [
+          "internal/residue:TestNeutralScanRule"
+        ]
+      }
+    },
+    {
+      "name": "neut-whole-identifier-only",
+      "origin": "wf10 STORES NEUT1",
+      "file": "internal/residue/neutral_test.go",
+      "from": "\t\tif start >= 0 && neutralBound(runes, i) {",
+      "to": "\t\tif false && neutralBound(runes, i) {",
+      "rule": "An identifier is split at case and digit bounds, so orderId holds order.",
+      "killers": [
+        "internal/residue:TestNeutralScanRule"
+      ],
+      "anchor": {
+        "tests": [
+          "internal/residue:TestNeutralScanRule"
+        ]
+      }
+    },
+    {
+      "name": "neut-stale-allow-passes",
+      "origin": "wf10 STORES NEUT1",
+      "file": "internal/residue/neutral_test.go",
+      "from": "\t\tif !used[k] {",
+      "to": "\t\tif false && !used[k] {",
+      "rule": "An allow line that matches nothing fails: no grant outlives its use.",
+      "killers": [
+        "internal/residue:TestNeutralScanRule"
+      ],
+      "anchor": {
+        "tests": [
+          "internal/residue:TestNeutralScanRule"
+        ]
+      }
+    },
+    {
+      "name": "neut-private-prints-term",
+      "origin": "wf10 STORES NEUT1",
+      "file": "internal/residue/neutral_test.go",
+      "from": "\t\tref := privateRef(f.path, streams[0], terms, byFirst)",
+      "to": "\t\tref := f.path",
+      "rule": "A private hit's report never prints the term, not even in a path that holds it.",
+      "killers": [
+        "internal/residue:TestNeutralScanRule"
+      ],
+      "anchor": {
+        "tests": [
+          "internal/residue:TestNeutralScanRule"
+        ]
+      }
+    },
+    {
+      "name": "neut-private-absent-fails",
+      "origin": "wf10 STORES NEUT1",
+      "file": "internal/residue/neutral_test.go",
+      "from": "\tif errors.Is(err, fs.ErrNotExist) {",
+      "to": "\tif false && errors.Is(err, fs.ErrNotExist) {",
+      "rule": "With no private list on the host, the private layer does not run and passes.",
+      "killers": [
+        "internal/residue:TestNeutralScanRule"
+      ],
+      "anchor": {
+        "tests": [
+          "internal/residue:TestNeutralScanRule"
+        ]
+      }
+    },
+    {
+      "name": "neut-allow-too-wide",
+      "origin": "wf10 STORES NEUT1",
+      "file": "internal/residue/neutral_test.go",
+      "from": "\tif len(a.phrase) < 2 {",
+      "to": "\tif len(a.phrase) < 1 {",
+      "rule": "An allow phrase of one word would grant it everywhere, so it is refused.",
+      "killers": [
+        "internal/residue:TestNeutralScanRule"
+      ],
+      "anchor": {
+        "tests": [
+          "internal/residue:TestNeutralScanRule"
+        ]
+      }
+    }
   ]
 }

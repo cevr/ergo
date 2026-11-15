@@ -1,0 +1,7 @@
+# The example folders (under examples/) the neutral rule's words hold
+# (TestExamplesStayNeutral, layer 1): every tracked file and file name.
+# A new example joins when it lands, an older one when it is re-themed.
+# A listed folder with no tracked text file fails.
+editions
+relay
+wire-config
