@@ -2,6 +2,7 @@ import machines
 import particles/world
 import strings
 import time
+import testing
 
 // Frame is what the screen shows after one frame of the loop: its number,
 // the phase's name and the game.
@@ -19,6 +20,38 @@ type Screen {
 		Show(Frame{N: n, Phase: phase, G: Fresh(world.Blank())})
 		Shown() == before+1
 	},
+}
+
+// StepsFollowTheClock: with no key, the loop steps the box once per Dt of
+// the time that passed, whatever each frame took: the steps are the
+// elapsed time over Dt, rounded down.
+law StepsFollowTheClock(seed uint64, n int, frames int) {
+	let m = time.NewManual(0)
+	let k = if frames < 0 { -(frames % 20) } else { frames % 20 }
+	let g = with context { Scheduler: lateEvery{m: m, every: 3}, time.Clock: m, Screen: recorded() } {
+		Play(box(seed, n), "", k, Pace{Frame: 50ms, Dt: 20ms})
+	}
+	g.Steps == time.Count(m.Now().Sub(time.Unix(0, 0)), 20ms)
+}
+
+// lateEvery is a Scheduler that sleeps on m with no wait, and a quarter
+// longer on each every-th sleep, as a late frame does.
+type lateEvery { m time.Manual, every int }
+
+func Sleep(l lateEvery, d duration) {
+	let n = time.Count(l.m.Now().Sub(time.Unix(0, 0)), d)
+	let late = if n%l.every == l.every-1 { time.Divide(d, 4) } else { 0s }
+	l.m.Advance(d + late)
+}
+
+// recorded is a Screen for the laws and tests: a testing.Script that keeps
+// every frame it is shown (s.Show.Calls()) and answers Shown with their
+// count. The checker derives it from Screen's operations, so no hand fake
+// restates them.
+func recorded() testing.Script[Screen] {
+	let s = testing.Script[Screen]{}
+	s.Shown.Answer(func() int { len(s.Show.Calls()) })
+	s
 }
 
 // Pace is the timing of the loop: a frame lasts Frame on the Scheduler,
