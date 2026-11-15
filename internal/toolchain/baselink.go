@@ -27,18 +27,19 @@ import (
 // baseLinkSchema versions the artifact's key.
 const baseLinkSchema = "ergo-base-link-1"
 
-// BaseLinker returns the patched linker for the release at c.Source,
-// building it first when the cache does not hold it. A release that
-// toolchain/base/lock does not port has none: the error says so, and the
-// build links in full.
-func BaseLinker(c PatchConfig) (string, error) {
+// BaseLinker returns the path of the patched linker for the release at
+// c.Source and the function that builds it there when the cache does not
+// hold it yet: a build calls it only when it links against a base image.
+// A release that toolchain/base/lock does not port has none: the error
+// says so, and the build links in full.
+func BaseLinker(c PatchConfig) (string, func() error, error) {
 	source, err := filepath.Abs(c.Source)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	data, err := os.ReadFile(filepath.Join(source, "VERSION"))
 	if err != nil {
-		return "", fmt.Errorf("the Go at %s has no VERSION file: %w", source, err)
+		return "", nil, fmt.Errorf("the Go at %s has no VERSION file: %w", source, err)
 	}
 	release, _, _ := strings.Cut(string(data), "\n")
 	release = strings.TrimSpace(release)
@@ -48,7 +49,7 @@ func BaseLinker(c PatchConfig) (string, error) {
 	}
 	port, err := portOfLock(lockFS, release, "toolchain/base/lock", "the base image's linker patch")
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	var k keyer
 	k.add("schema", baseLinkSchema)
@@ -57,22 +58,27 @@ func BaseLinker(c PatchConfig) (string, error) {
 	dir := Config{Cache: c.Cache, Version: release}.Dir()
 	out := filepath.Join(dir, "baselink-"+k.sum()[:20])
 	link := filepath.Join(out, "link"+exe())
+	return link, func() error { return buildBaseLinker(c, source, release, port, dir, out, link) }, nil
+}
+
+// buildBaseLinker builds the patched linker at link, under the cache's lock.
+func buildBaseLinker(c PatchConfig, source, release string, port port, dir, out, link string) error {
 	if executable(link) {
-		return link, nil
+		return nil
 	}
 	if !filepath.IsAbs(c.Cache) {
-		return "", fmt.Errorf("toolchain cache %q is not absolute", c.Cache)
+		return fmt.Errorf("toolchain cache %q is not absolute", c.Cache)
 	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return "", err
+		return err
 	}
 	unlock, err := lock(filepath.Join(dir, "lock"), c.waiting)
 	if err != nil {
-		return "", err
+		return err
 	}
 	defer unlock()
 	if executable(link) {
-		return link, nil
+		return nil
 	}
 	os.RemoveAll(out)
 	if c.Log != nil {
@@ -80,7 +86,7 @@ func BaseLinker(c PatchConfig) (string, error) {
 	}
 	tmp, err := os.MkdirTemp(dir, "tmp-")
 	if err != nil {
-		return "", err
+		return err
 	}
 	build := c.build
 	if build == nil {
@@ -104,11 +110,11 @@ func BaseLinker(c PatchConfig) (string, error) {
 	if err != nil {
 		os.RemoveAll(tmp)
 		if executable(link) {
-			return link, nil // another build won the rename (no flock)
+			return nil // another build won the rename (no flock)
 		}
-		return "", fmt.Errorf("build the base image linker for %s: %w", release, err)
+		return fmt.Errorf("build the base image linker for %s: %w", release, err)
 	}
-	return link, nil
+	return nil
 }
 
 // executable reports a regular file at path.

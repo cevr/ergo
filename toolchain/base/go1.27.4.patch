@@ -952,7 +952,7 @@ index 04601b3..26237ad 100644
  			log.Fatalf("%v: reference to nonexistent package %s", r.unit.Lib, pkg)
  		}
 diff --git a/src/cmd/link/internal/loader/symbolbuilder.go b/src/cmd/link/internal/loader/symbolbuilder.go
-index d385dec..acce768 100644
+index d385dec..3968cf8 100644
 --- a/src/cmd/link/internal/loader/symbolbuilder.go
 +++ b/src/cmd/link/internal/loader/symbolbuilder.go
 @@ -40,6 +40,9 @@ func (l *Loader) MakeSymbolUpdater(symIdx Sym) *SymbolBuilder {
@@ -960,7 +960,7 @@ index d385dec..acce768 100644
  		panic("can't update the null symbol")
  	}
 +	if ErgoGuard != nil && ErgoGuard(symIdx) {
-+		panic("FT11a: a user link updates the base symbol " + l.SymName(symIdx))
++		panic("-ergouser: a user link updates the base symbol " + l.SymName(symIdx))
 +	}
  	if !l.IsExternal(symIdx) {
  		// Create a clone with the same name/version/kind etc.
