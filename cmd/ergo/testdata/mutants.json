@@ -240,6 +240,17 @@
       "to": "g.Reason = in.Reason",
       "rule": "ergo inspect shows each derived type with its parse engine, the reason and the counts (patterns.md, Derivation 7).",
       "killers": ["cmd/ergo:TestInspectAPIRoute"]
+    },
+    {
+      "name": "ft8-tools-user-home",
+      "origin": "wf10 FT8 r2",
+      "file": "internal/sketch/build/direct.go",
+      "from": "\tset = append(set, [2]string{\"HOME\", d.home}, [2]string{\"XDG_CONFIG_HOME\", filepath.Join(d.home, \".config\")})\n",
+      "to": "",
+      "rule": "The direct path runs Go's compiler and linker with a HOME of the build's stage whose telemetry mode is off, so a build writes nothing under the user's HOME (toolHome). The killer sees it where the direct path runs: GOFLAGS unset.",
+      "killers": [
+        "cmd/ergo:TestPackageNeverWritesUnderHome"
+      ]
     }
   ]
 }

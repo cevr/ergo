@@ -125,6 +125,7 @@ type direct struct {
 
 	plan    planFile
 	stage   string             // this build's temporary directory
+	home    string             // the tools' HOME, in stage (toolHome)
 	digests map[string]archive // the module's compiled packages
 	now     time.Time
 }
@@ -181,6 +182,9 @@ func (d *direct) build() error {
 		return err
 	}
 	d.stage = stage
+	if d.home, err = toolHome(stage); err != nil {
+		return err
+	}
 	for _, dir := range []string{"plans", "actions", "blobs"} {
 		if err := os.MkdirAll(filepath.Join(d.c.Root, "go", dir), 0o755); err != nil {
 			return err
@@ -516,14 +520,40 @@ func (d *direct) archive(importPath string) (archive, bool) {
 	return a, ok
 }
 
+// toolHome makes the HOME of a build's compiles and links, in its stage:
+// a directory whose Go telemetry mode is off. Go's compiler and linker
+// open telemetry counters in os.UserConfigDir()/go/telemetry
+// (cmd/internal/telemetry/counter; x/telemetry's counter.Open), which is
+// $XDG_CONFIG_HOME or $HOME/.config on Linux and $HOME/Library/Application
+// Support on darwin, unless that directory's mode file says off. Under the
+// user's HOME every compile the direct path runs would write there; under
+// this one it writes nothing, so a build writes only into its cache and
+// output (TestPackageNeverWritesUnderHome). The stage is removed with the
+// build.
+func toolHome(stage string) (string, error) {
+	home := filepath.Join(stage, "home")
+	for _, config := range []string{filepath.Join(home, ".config"), filepath.Join(home, "Library", "Application Support")} {
+		dir := filepath.Join(config, "go", "telemetry")
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return "", err
+		}
+		if err := os.WriteFile(filepath.Join(dir, "mode"), []byte("off"), 0o644); err != nil {
+			return "", err
+		}
+	}
+	return home, nil
+}
+
 // toolEnv is the environment of a compile or link: the process's, with the
-// target and level the plan resolved, and GOROOT as cmd/go sets it.
+// target and level the plan resolved, GOROOT as cmd/go sets it, and the
+// build's own HOME (toolHome).
 func (d *direct) toolEnv(goroot string) []string {
 	env := os.Environ()
 	// PWD is the tool's directory, as cmd/go sets it (base.AppendPWD): the
 	// compiler resolves a relative //line file name against its working
 	// directory, which it reads from PWD when PWD names it.
 	set := [][2]string{{"GOOS", d.plan.GOOS}, {"GOARCH", d.plan.GOARCH}, {"GOEXPERIMENT", d.plan.Experiment}, {"GOROOT", goroot}, {"GOFLAGS", ""}, {"CGO_ENABLED", "0"}, {"PWD", d.module.Dir}}
+	set = append(set, [2]string{"HOME", d.home}, [2]string{"XDG_CONFIG_HOME", filepath.Join(d.home, ".config")})
 	if d.plan.LevelKey != "" {
 		set = append(set, [2]string{d.plan.LevelKey, d.plan.LevelValue})
 	}
