@@ -71,6 +71,10 @@ const (
 	// loaded (the patched linker's -ergostats): the packages the image
 	// lacks, never the image's.
 	UserLinkPackages
+	// UserLinkRSS sums the peak resident bytes of the user links against
+	// an image (FT11g: each runs with the collector off up to a memory
+	// limit); 0 where the host does not say.
+	UserLinkRSS
 	numCounters
 )
 
@@ -81,7 +85,7 @@ var names = [numCounters]string{
 	"modules_lowered", "go_bytes_lowered", "modules_reused",
 	"bytes_hashed",
 	"go_compiles", "go_compiles_reused", "links", "links_reused",
-	"go_commands", "processes", "bytes_written", "outputs_placed", "std_exports", "base_images", "user_link_bytes", "layer_images", "user_link_packages",
+	"go_commands", "processes", "bytes_written", "outputs_placed", "std_exports", "base_images", "user_link_bytes", "layer_images", "user_link_packages", "user_link_rss",
 }
 
 var counts [numCounters]atomic.Int64

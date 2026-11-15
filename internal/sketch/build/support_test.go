@@ -39,10 +39,16 @@ var identityMarker = "ergo-identity-marker-0"
 // CompilerIdentity and prints the identity, the module directory and
 // whether the module is private, as JSON; mode "replace-early" acquires
 // the identity before the replacement.
+// platformHelpers are helper modes that a platform's test files add.
+var platformHelpers = map[string]func() int{}
+
 func helperMain(mode string) int {
 	fail := func(err error) int {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
+	}
+	if helper, ok := platformHelpers[mode]; ok {
+		return helper()
 	}
 	if mode == "sweep-stall" {
 		return sweepStallHelper()

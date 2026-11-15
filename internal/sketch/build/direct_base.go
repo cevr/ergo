@@ -511,12 +511,42 @@ func (d *direct) runLink(linker string, args []string, counter stage.Counter) er
 	cmd := exec.Command(linker, args...)
 	cmd.Dir = d.module.Dir
 	cmd.Env = d.toolEnv("")
+	user := counter == stage.Links
+	if user {
+		// A user link runs with the collector off up to a memory limit
+		// (FT11g): its heap is small, so it never collects, and its
+		// count of instructions is the same every run (a collection's
+		// parallel mark is what varied it); a link that grows past the
+		// limit collects, so none grows without bound.
+		cmd.Env = slices.DeleteFunc(cmd.Env, func(kv string) bool {
+			return strings.HasPrefix(kv, "GOGC=") || strings.HasPrefix(kv, "GOMEMLIMIT=")
+		})
+		cmd.Env = append(cmd.Env, "GOGC=off", "GOMEMLIMIT="+strconv.FormatInt(userLinkLimit(), 10))
+	}
 	stage.Add(counter, 1)
 	stage.Add(stage.Processes, 1)
-	if output, err := cmd.CombinedOutput(); err != nil {
+	output, err := cmd.CombinedOutput()
+	if user && cmd.ProcessState != nil {
+		stage.Add(stage.UserLinkRSS, peakRSS(cmd.ProcessState))
+	}
+	if err != nil {
 		return fmt.Errorf("link: %v: %s", err, firstLine(output))
 	}
 	return nil
+}
+
+// userLinkMemory bounds the heap of a user link: twelve times the peak
+// resident memory of the largest user link of the examples (40 MB:
+// router's first link, before it has a layer, with the collector off).
+var userLinkMemory int64 = 512 << 20
+
+// userLinkLimit is the memory limit (GOMEMLIMIT) of a user link:
+// userLinkMemory, or an eighth of the host's memory when that is less.
+func userLinkLimit() int64 {
+	if m := machineMemory() / 8; m > 0 && m < userLinkMemory {
+		return m
+	}
+	return userLinkMemory
 }
 
 // ensureBaseLink builds the patched linker when the toolchain cache does
