@@ -527,7 +527,7 @@ var bodyTable = []bodyRow{
 	{"UnreachableDefect.String", bodyFact{body: Body{Results: []string{"string"}}}},
 	{"VariantOf", bodyFact{body: Body{TypeParams: []TypeParam{{Name: "T", Constraint: "any"}}, Results: []string{"string"}}}},
 	{"WireKeys", bodyFact{body: Body{TypeParams: []TypeParam{{Name: "K", Constraint: "~string"}, {Name: "V", Constraint: "any"}}, Params: []Param{{Type: "map[K]V"}}, Results: []string{"[]K"}}}},
-	{"WithCapacity", bodyFact{body: Body{TypeParams: []TypeParam{{Name: "T", Constraint: "any"}}, Params: []Param{{Type: "int"}}, Results: []string{"[]T"}, Wait: "none"}}},
+	{"WithCapacity", bodyFact{body: Body{TypeParams: []TypeParam{{Name: "T", Constraint: "any"}}, Params: []Param{{Type: "int"}}, Results: []string{"[]T"}, Pure: true, Wait: "none"}}},
 	{"childLaws.Event", bodyFact{refusal: "runtime/v1: childLaws.Event: the receiver type childLaws is not declared"}},
 	{"deadline.C", bodyFact{refusal: "runtime/v1: deadline.C: the receiver type deadline is not declared"}},
 	{"deadline.Stop", bodyFact{refusal: "runtime/v1: deadline.Stop: the receiver type deadline is not declared"}},
