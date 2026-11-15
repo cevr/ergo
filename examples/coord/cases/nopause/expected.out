@@ -1,0 +1,11 @@
+0ms w1 acquires ledger: token 1 until 500ms
+100ms w2 waits: w1 holds ledger until 500ms
+200ms w3 waits: w1 holds ledger until 500ms
+300ms w1 credits 10 to account-1 with token 1: balance 10; it renews until 800ms
+400ms w2 waits: w1 holds ledger until 800ms
+500ms w3 waits: w1 holds ledger until 800ms
+600ms w1 credits 10 to account-1 with token 1: balance 20; it releases ledger
+700ms w2 acquires ledger: token 2 until 1200ms
+800ms w3 waits: w2 holds ledger until 1200ms
+ledger: account-1 20
+refused stale credits: 0

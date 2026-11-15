@@ -1,0 +1,85 @@
+{
+  "about": "coord's application mutants; each is judged by the example's laws, explore leg and cases (scripts/examples), not by a compiler test.",
+  "mutants": [
+    {
+      "name": "coord-reacquire-mints-a-token", "origin": "wf10 EX1m (Leases.OneHolder)",
+      "file": "examples/coord/lease/machine.ergo",
+      "from": "\t\tHeld{Name: t.Name, By: h.Grant.Owner, Until: h.Grant.Until}",
+      "to": "\t\tif h.Grant.Owner == t.Owner {\n\t\t\tlet g = Grant{..h.Grant, Token: h.Grant.Token + 1}\n\t\t\treturn Emit[Slot, Grant]{Next: Taken{Grant: g}, Output: g}\n\t\t}\n\t\tHeld{Name: t.Name, By: h.Grant.Owner, Until: h.Grant.Until}",
+      "rule": "An acquire of a held lease fails Held, also for its holder; a holder that acquires again would get a second token for one holding. Only OneHolder acquires as the holder.",
+      "anchor": {"tests": ["examples:coord"]}, "killers": ["examples:coord"]
+    },
+    {
+      "name": "lease-token-reset-on-release", "origin": "wf10 EX1m (Leases.TokensRise)",
+      "file": "examples/coord/lease/machine.ergo",
+      "from": "Emit[Slot, Grant]{Next: Free{Last: h.Grant.Token}, Output: h.Grant}",
+      "to": "Emit[Slot, Grant]{Next: Free{Last: 0}, Output: h.Grant}",
+      "rule": "A released slot keeps its last token, so the next grant's token is larger; TokensRise releases and acquires again (the case two too).",
+      "anchor": {"tests": ["examples:coord"]}, "killers": ["examples:coord"]
+    },
+    {
+      "name": "lease-token-reset-on-expiry", "origin": "wf10 plan §8 (Leases.TokensRise)",
+      "file": "examples/coord/lease/machine.ergo",
+      "from": "if now.Before(h.Grant.Until) { s } else { Free{Last: h.Grant.Token} }",
+      "to": "if now.Before(h.Grant.Until) { s } else { Free{Last: 0} }",
+      "rule": "An expired slot keeps its last token; TokensRise waits past expiry and acquires again (the case basic too).",
+      "anchor": {"tests": ["examples:coord"]}, "killers": ["examples:coord"]
+    },
+    {
+      "name": "lease-renew-keeps-until", "origin": "wf10 EX1m (Leases.RenewExtends)",
+      "file": "examples/coord/lease/machine.ergo",
+      "from": "let g = Grant{..h.Grant, Until: x.Now.Add(x.Ttl)}",
+      "to": "let g = h.Grant",
+      "rule": "A renew moves Until to ttl from now; RenewExtends reads Until and the holder just before it.",
+      "anchor": {"tests": ["examples:coord"]}, "killers": ["examples:coord"]
+    },
+    {
+      "name": "lease-renew-ignores-token", "origin": "wf10 EX1m (Leases.RenewOfLostFails)",
+      "file": "examples/coord/lease/machine.ergo",
+      "from": "\t\tif h.Grant != x.Grant {",
+      "to": "\t\tif h.Grant.Name != x.Grant.Name {",
+      "rule": "A renew of a grant that lost its lease fails Lost; renewing by name alone would extend the next holder's grant. Only RenewOfLostFails renews a lost grant while another owner holds the lease.",
+      "anchor": {"tests": ["examples:coord"]}, "killers": ["examples:coord"]
+    },
+    {
+      "name": "lease-release-ignores-token", "origin": "wf10 plan §8 (Leases.ReleaseOfLostFreesNothing)",
+      "file": "examples/coord/lease/machine.ergo",
+      "from": "\t\tif h.Grant != r.Grant {",
+      "to": "\t\tif h.Grant.Name != r.Grant.Name {",
+      "rule": "A release of a grant that lost its lease frees nothing; releasing by name alone frees the next holder's lease.",
+      "anchor": {"tests": ["examples:coord"]}, "killers": ["examples:coord"]
+    },
+    {
+      "name": "memory-one-slot-for-every-name", "origin": "wf10 EX1m (Leases.FollowsTheMachine)",
+      "file": "examples/coord/memory/leases.ergo",
+      "from": "\tlet s = lease.SlotOf(slots, name)",
+      "to": "\tlet s = lease.SlotOf(slots, \"job-1\")",
+      "rule": "The provider keeps one machine per name; FollowsTheMachine is the only law that plays two names.",
+      "anchor": {"tests": ["examples:coord"]}, "killers": ["examples:coord"]
+    },
+    {
+      "name": "ledger-accepts-equal-token-from-other-owner", "origin": "wf10 plan §8 (Ledger.StaleTokenIsRefused)",
+      "file": "examples/coord/ledger/ledger.ergo",
+      "from": "f.Token < seen.Token || (f.Token == seen.Token && f.Owner != seen.Owner)",
+      "to": "f.Token < seen.Token",
+      "rule": "A fence with the newest token and another owner is not the writer of that grant; only StaleTokenIsRefused writes one.",
+      "anchor": {"tests": ["examples:coord"]}, "killers": ["examples:coord"]
+    },
+    {
+      "name": "coord-acquire-reads-then-writes", "origin": "wf10 EX1m (explored OneHolderUnderRace)",
+      "file": "examples/coord/memory/leases.ergo",
+      "from": "\tsync.Modify(m.slots, func(slots Map[string, lease.Slot]) (stepped, Map[string, lease.Slot]) { apply(slots, name, e) })",
+      "to": "\tlet (r, next) = apply(m.slots.Get(), name, e)\n\tm.slots.Set(next)\n\tr",
+      "rule": "A step reads and writes the slots in one operation of the Ref; a read and a later write let two owners both take a free lease. Only the explore leg finds the schedule.",
+      "anchor": {"tests": ["examples:coord"]}, "killers": ["examples:coord"]
+    },
+    {
+      "name": "coord-credit-reads-then-writes", "origin": "wf10 EX1m (explored StaleTokenIsRefusedUnderRace)",
+      "file": "examples/coord/memory/ledger.ergo",
+      "from": "\tlet c = sync.Modify(l.book, func(b book) (credited, book) { credit(b, account, amount, fence) })",
+      "to": "\tlet (c, after) = credit(l.book.Get(), account, amount, fence)\n\tl.book.Set(after)",
+      "rule": "A credit tests the fence and writes in one operation of the Ref; a read and a later write let an older fence overwrite a newer one. Only the explore leg finds the schedule.",
+      "anchor": {"tests": ["examples:coord"]}, "killers": ["examples:coord"]
+    }
+  ]
+}

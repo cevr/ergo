@@ -1,0 +1,60 @@
+// Package ledger is a resource a lease guards: a ledger of credits per
+// account that takes each write with the fence of the writer's grant and
+// refuses a write whose fence is older than one it has taken. So a
+// writer that paused past its lease, and wakes after another owner
+// wrote, changes nothing: the fencing token is tested where the write
+// lands, not by the writer.
+
+import coord/lease
+
+// Fence is the writer's proof of its lease: the owner and the token of
+// its grant.
+type Fence { Owner string, Token int64 }
+
+// Stale is a write whose fence is older than Seen, the newest fence the
+// ledger has taken.
+type Stale { Seen Fence }
+
+// Ledger is the contract of a fenced ledger of credits.
+type Ledger {
+	// Credit adds amount to account's balance under fence and is the new
+	// balance. A fence with a lower token than the newest one taken, or
+	// with its token and another owner, fails Stale and changes nothing.
+	Credit(account string, amount int64, fence Fence) int64 fails Stale | lease.TimedOut | lease.Unavailable,
+	// Balance is account's balance: 0 before its first credit.
+	Balance(account string) int64 fails lease.TimedOut | lease.Unavailable,
+
+	// StaleTokenIsRefused: after a write under one fence, a write under a
+	// fence with a lower token, or with the same token and another owner,
+	// fails Stale naming the first fence, and every balance stays; a
+	// write under a newer fence, or the same one again, is taken.
+	law StaleTokenIsRefused(t1 int, t2 int, same bool, a int, b int) {
+		let first = Fence{Owner: "a", Token: int64(1 + pick(t1, 4))}
+		let second = Fence{Owner: if same { "a" } else { "b" }, Token: int64(1 + pick(t2, 4))}
+		let x = int64(1 + pick(a, 100))
+		let y = int64(1 + pick(b, 100))
+		// The law states the rule again rather than call Older, so a
+		// provider is held to the rule, not to the function it uses.
+		let older = second.Token < first.Token || (second.Token == first.Token && !same)
+		let before = try Credit("account-1", x, first)
+		let after = Credit("account-1", y, second) catch {
+		case Stale as s:
+			return older && s.Seen == first && try Balance("account-1") == before
+		case lease.TimedOut, lease.Unavailable:
+			return false
+		}
+		!older && after == before+y && try Balance("account-1") == after
+	},
+}
+
+// Older reports whether a write under f must be refused once the ledger
+// took seen: a lower token, or seen's token with another owner.
+func Older(f Fence, seen Fence) bool {
+	f.Token < seen.Token || (f.Token == seen.Token && f.Owner != seen.Owner)
+}
+
+// FenceOf is the fence of grant g.
+func FenceOf(g lease.Grant) Fence { Fence{Owner: g.Owner, Token: g.Token} }
+
+// pick is n in 0..m-1, for every n.
+func pick(n int, m int) int { ((n % m) + m) % m }

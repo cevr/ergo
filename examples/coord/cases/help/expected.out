@@ -1,0 +1,14 @@
+Usage of coord run:
+coord run: workers share one lease and write a fenced ledger, on a virtual clock.
+  -pause int
+    	how many of its turns the first worker pauses after its first acquire (default 2)
+  -tick-ms ms
+    	the ms of the clock between two turns (default 100)
+  -ttl-ms ms
+    	the ms a grant or a renew holds the lease (default 500)
+  -turns int
+    	how many turns the workers take, one at a time (default 12)
+  -workers int
+    	how many workers share the lease (default 3)
+  -writes int
+    	how many credits a worker writes before it releases the lease (default 2)

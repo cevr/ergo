@@ -1,0 +1,83 @@
+// Package memory holds the in-memory providers of coord's contracts:
+// Leases, a lease.Lease machine per name, and Ledger, a fenced ledger.
+// Every copy of one is the same provider: its state is in a sync.Ref, so
+// the tasks that call it at once see one state, and each operation is
+// one atomic step.
+
+import coord/lease
+import machines
+import sync
+import time
+
+// Leases is a lease.Leases whose slots, one lease.Lease machine per name,
+// live in memory.
+type Leases { slots sync.Ref[Map[string, lease.Slot]] } implements lease.Leases
+
+// NewLeases is a Leases that holds no lease.
+func NewLeases() Leases { Leases{slots: sync.NewRef[Map[string, lease.Slot]](Map[string, lease.Slot]{})} }
+
+// stepped is what one atomic step of a slot gave.
+type stepped = moved{Grant lease.Grant} | held{Why lease.Held} | lost{Why lease.Lost}
+
+// step steps name's slot by e, in one operation of the Ref: no other
+// step of any slot runs between the read and the write.
+func step(m Leases, name string, e lease.Event) stepped {
+	sync.Modify(m.slots, func(slots Map[string, lease.Slot]) (stepped, Map[string, lease.Slot]) { apply(slots, name, e) })
+}
+
+// apply is e's step of name's slot in slots: what it gave, and the slots
+// after it.
+func apply(slots Map[string, lease.Slot], name string, e lease.Event) (stepped, Map[string, lease.Slot]) {
+	let s = lease.SlotOf(slots, name)
+	let d = lease.Step(s, e) catch {
+	case lease.Held as h:
+		return (held{Why: h}, slots)
+	case lease.Lost as l:
+		return (lost{Why: l}, slots)
+	}
+	let mut next = slots
+	next[name] = machines.Next(s, d)
+	(moved{Grant: lease.Given(d)}, next)
+}
+
+// Acquire grants name to owner for ttl from now.
+func Acquire(m Leases, name string, owner string, ttl duration, now time.Time) lease.Grant fails lease.Held {
+	match step(m, name, lease.Take{Name: name, Owner: owner, Ttl: ttl, Now: now}) {
+	case moved as g:
+		g.Grant
+	case held as h:
+		h.Why
+	case lost:
+		Unreachable("a take never fails Lost")
+	}
+}
+
+// Renew extends g to ttl from now.
+func Renew(m Leases, g lease.Grant, ttl duration, now time.Time) lease.Grant fails lease.Lost {
+	match step(m, g.Name, lease.Extend{Grant: g, Ttl: ttl, Now: now}) {
+	case moved as r:
+		r.Grant
+	case lost as l:
+		l.Why
+	case held:
+		Unreachable("a renew never fails Held")
+	}
+}
+
+// Release frees the lease g holds.
+func Release(m Leases, g lease.Grant, now time.Time) fails lease.Lost {
+	match step(m, g.Name, lease.Give{Grant: g, Now: now}) {
+	case moved:
+	case lost as l:
+		return l.Why
+	case held:
+		Unreachable("a release never fails Held")
+	}
+}
+
+// Holder is the grant that holds name at now, if one does. The contract's
+// Holder may fail; memory never does, but an operation and its provider
+// agree on whether a call can fail at all.
+func Holder(m Leases, name string, now time.Time) Option[lease.Grant] fails lease.Unavailable {
+	lease.HolderAt(lease.SlotOf(m.slots.Get(), name), now)
+}

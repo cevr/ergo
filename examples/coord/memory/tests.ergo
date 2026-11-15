@@ -1,0 +1,56 @@
+// Races on one provider. The contracts' laws run each call alone; these
+// tests start two tasks that call at once, and the program's explored
+// file has the explore leg search every schedule of them (one
+// preemption), so a step that reads and then writes in two operations of
+// its Ref is a failing schedule, not a rare flake (testdata/mutants.json:
+// "acquire reads then writes", "credit reads then writes").
+
+import coord/lease
+import coord/ledger
+import maps
+import task
+import time
+
+// acquired is owner's acquire of job-1 at now, as text.
+func acquired(m Leases, owner string, now time.Time) string {
+	let g = Acquire(m, "job-1", owner, 100ms, now) catch {
+	case lease.Held as h:
+		return "held by \(h.By)"
+	}
+	"granted \(g.Token) to \(g.Owner)"
+}
+
+// Two owners acquire one free lease at one instant: in every schedule one
+// gets token 1 and the other is told that the winner holds it.
+test OneHolderUnderRace {
+	let m = NewLeases()
+	let now = time.Unix(1000, 0)
+	let a = task.Go() { acquired(m, "a", now) }
+	let b = task.Go() { acquired(m, "b", now) }
+	let x = a.Wait()
+	let y = b.Wait()
+	assert (x == "granted 1 to a" && y == "held by a") || (x == "held by b" && y == "granted 1 to b")
+}
+
+// written is a credit of amount under fence, as the amount it added: 0
+// when the write was stale.
+func written(l Ledger, amount int64, fence ledger.Fence) int64 {
+	let _ = Credit(l, "account-1", amount, fence) catch {
+	case ledger.Stale:
+		return 0
+	}
+	amount
+}
+
+// Two writers credit one account at once, under tokens 1 and 2: in every
+// schedule the newer write is taken, the older one only when it came
+// first, and the balance is the sum of the writes taken.
+test StaleTokenIsRefusedUnderRace {
+	let l = NewLedger()
+	let a = task.Go() { written(l, 10, ledger.Fence{Owner: "a", Token: 1}) }
+	let b = task.Go() { written(l, 5, ledger.Fence{Owner: "b", Token: 2}) }
+	let x = a.Wait()
+	let y = b.Wait()
+	assert y == 5
+	assert maps.GetOr(Balances(l), "account-1", 0) == x+y
+}

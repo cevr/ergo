@@ -1,0 +1,305 @@
+// Package lease is the contract of a lease service with fencing tokens:
+// one owner at a time holds a named lease until a time, and each grant of
+// a name carries a token larger than every earlier grant of that name. A
+// resource that a lease guards refuses a write whose token is lower than
+// one it has seen (package ledger), so an owner that paused past its
+// lease cannot write after the lease moved on.
+//
+// Time is a parameter of every operation: the caller reads its clock and
+// passes now, and a provider never reads a clock of its own (the server's
+// time of a remote provider included). So the same laws run on a virtual
+// clock against every provider.
+
+import machines
+import time
+
+// Grant is one holding of the lease Name by Owner, valid while the time
+// is before Until. Token is the fencing token of the grant.
+type Grant { Name string, Owner string, Token int64, Until time.Time }
+
+// Held is an acquire of a lease another grant holds: By holds it until
+// Until.
+type Held { Name string, By string, Until time.Time }
+
+// Lost is a renew or a release of a grant that no longer holds its lease:
+// it expired, or another owner holds the lease now.
+type Lost { Name string, Token int64 }
+
+// TimedOut is a provider that did not answer in time.
+type TimedOut { Op string }
+
+// Unavailable is a provider that cannot answer: Reason says why.
+type Unavailable { Reason string }
+
+// Leases is the contract of a lease service. A grant is held while now is
+// before its Until; at Until it is free.
+type Leases {
+	// Acquire grants name to owner for ttl from now, with a token larger
+	// than every earlier grant of name. A name that a grant holds fails
+	// Held, also for the owner that holds it: Renew extends a grant.
+	Acquire(name string, owner string, ttl duration, now time.Time) Grant fails Held | TimedOut | Unavailable,
+	// Renew extends g, which still holds its lease, to ttl from now. The
+	// token stays.
+	Renew(g Grant, ttl duration, now time.Time) Grant fails Lost | TimedOut | Unavailable,
+	// Release frees the lease g holds. A grant that no longer holds its
+	// lease frees nothing and fails Lost.
+	Release(g Grant, now time.Time) fails Lost | TimedOut | Unavailable,
+	// Holder is the grant that holds name at now, if one does.
+	Holder(name string, now time.Time) Option[Grant] fails TimedOut | Unavailable,
+
+	// OneHolder: while a grant holds a name, an acquire by any owner,
+	// the holder included, fails Held and names the holder.
+	law OneHolder(ttl int, at int, same bool) {
+		let d = span(ttl)
+		let g = try Acquire("job-1", "a", d, t0)
+		let other = if same { "a" } else { "b" }
+		let now = t0.Add(part(d, at))
+		let _ = Acquire("job-1", other, d, now) catch {
+		case Held as h:
+			return h.By == "a" && h.Until == g.Until
+		case TimedOut, Unavailable:
+			return false
+		}
+		false
+	},
+
+	// TokensRise: every grant of a name has a larger token than each
+	// earlier grant of it, across releases, expiries and other owners.
+	law TokensRise(steps []int) {
+		let mut now = t0
+		let mut last = int64(0)
+		let mut held Option[Grant] = None
+		for n in steps {
+			match pick(n, 3) {
+			case 0:
+				let g = Acquire("job-1", owners[pick(n/3, 3)], 100ms, now) catch {
+				case Held:
+					continue
+				case TimedOut, Unavailable:
+					return false
+				}
+				if g.Token <= last {
+					return false
+				}
+				last = g.Token
+				held = Some[Grant]{Value: g}
+			case 1:
+				match held {
+				case Some[Grant] as s:
+					Release(s.Value, now) catch {
+					case Lost:
+					case TimedOut, Unavailable:
+						return false
+					}
+					held = None
+				case None:
+				}
+			case _:
+				now = now.Add(ms(pick(n/3, 250)))
+			}
+		}
+		true
+	},
+
+	// RenewExtends: a renew of a grant that holds its lease keeps the
+	// token and moves Until to ttl from now; the lease is held until then.
+	law RenewExtends(ttl int, at int, ttl2 int) {
+		let g = try Acquire("job-1", "a", span(ttl), t0)
+		let now = t0.Add(part(span(ttl), at))
+		let r = try Renew(g, span(ttl2), now)
+		let before = r.Until.Add(-1ms)
+		r.Token == g.Token && r.Owner == "a" && r.Until == now.Add(span(ttl2)) && try Holder("job-1", before) == Some[Grant]{Value: r}
+	},
+
+	// RenewOfLostFails: a renew of a grant whose lease expired fails Lost,
+	// whether or not another owner acquired it since, and changes nothing.
+	law RenewOfLostFails(ttl int, late int, taken bool) {
+		let g = try Acquire("job-1", "a", span(ttl), t0)
+		let now = g.Until.Add(ms(pick(late, 3)))
+		let holder = if taken { Some[Grant]{Value: try Acquire("job-1", "b", span(ttl), now)} } else { None }
+		let _ = Renew(g, span(ttl), now) catch {
+		case Lost as l:
+			return l.Token == g.Token && try Holder("job-1", now) == holder
+		case TimedOut, Unavailable:
+			return false
+		}
+		false
+	},
+
+	// ReleaseOfLostFreesNothing: after a grant expired and another owner
+	// acquired the lease, the first owner's release fails Lost and the
+	// second owner still holds the lease.
+	law ReleaseOfLostFreesNothing(ttl int, late int) {
+		let g = try Acquire("job-1", "a", span(ttl), t0)
+		let now = g.Until.Add(ms(pick(late, 3)))
+		let second = try Acquire("job-1", "b", span(ttl), now)
+		Release(g, now) catch {
+		case Lost:
+			return try Holder("job-1", now) == Some[Grant]{Value: second}
+		case TimedOut, Unavailable:
+			return false
+		}
+		false
+	},
+
+	// FollowsTheMachine: a generated run of acquires, renews, releases
+	// and waits over two names gives, at each step, the answer the Lease
+	// machine gives, and Holder is the machine's holder after each step.
+	law FollowsTheMachine(steps []int) { Disagreement(steps) == "" },
+}
+
+// Acquire grants name to owner for ttl from the time time.Clock reads.
+func Acquire(name string, owner string, ttl duration) Grant fails Held | TimedOut | Unavailable needs Leases | time.Clock {
+	try Leases.Acquire(name, owner, ttl, time.Clock.Now())
+}
+
+// Renew extends g to ttl from the time time.Clock reads.
+func Renew(g Grant, ttl duration) Grant fails Lost | TimedOut | Unavailable needs Leases | time.Clock {
+	try Leases.Renew(g, ttl, time.Clock.Now())
+}
+
+// Release frees the lease g holds, at the time time.Clock reads.
+func Release(g Grant) fails Lost | TimedOut | Unavailable needs Leases | time.Clock {
+	try Leases.Release(g, time.Clock.Now())
+}
+
+// t0 is the start of every law's time.
+let t0 = time.Unix(1000, 0)
+
+// owners are the owners the generated runs draw from.
+let owners = []string{"a", "b", "c"}
+
+// pick is n in 0..m-1, for every n.
+func pick(n int, m int) int { ((n % m) + m) % m }
+
+// span is a ttl of 1ms to 10s drawn from n.
+func span(n int) duration { ms(1 + pick(n, 10000)) }
+
+// ms is n milliseconds.
+func ms(n int) duration { duration(int64(n) * int64(1ms)) }
+
+// part is a share of d drawn from n: 0 to 999 thousandths of it.
+func part(d duration, n int) duration { duration(int64(d) * int64(pick(n, 1000)) / 1000) }
+
+// Answer is what one step of a generated run gave: a grant, a release,
+// or a refusal.
+type Answer = Granted{Grant Grant} | Freed{} | Refused{Why string}
+
+// move is one step of a generated run: an event for a name, or a wait.
+type move = act{Event Event} | wait{By duration}
+
+// expected is the machine's next slot and answer for one event.
+type expected { Next Slot, Answer Answer }
+
+// Disagreement plays steps against the Leases in the context and against
+// the Lease machine, one machine per name, and is the first step whose
+// answer or holder differs, as text; "" when none does.
+func Disagreement(steps []int) string needs Leases {
+	let names = []string{"job-1", "job-2"}
+	let mut slots = Map[string, Slot]{}
+	let mut grants = []Grant{}
+	let mut now = t0
+	for i, n in steps {
+		let name = names[pick(n, 2)]
+		let ev = match moveOf(n/2, name, grants, now) {
+		case wait as w:
+			now = now.Add(w.By)
+			continue
+		case act as a:
+			a.Event
+		}
+		// A renew or a release names the lease of its grant.
+		let key = match ev {
+		case Take as t:
+			t.Name
+		case Extend as x:
+			x.Grant.Name
+		case Give as r:
+			r.Grant.Name
+		}
+		let want = expect(SlotOf(slots, key), ev)
+		let got = play(ev)
+		if got != want.Answer {
+			return "step \(i) on \(key): the provider and the machine answer differently"
+		}
+		slots[key] = want.Next
+		match got {
+		case Granted as g:
+			grants = grants.Append(g.Grant)
+		case Freed, Refused:
+		}
+		for k in names {
+			let h = Leases.Holder(k, now) catch {
+			case TimedOut, Unavailable:
+				return "step \(i): Holder(\(k)) failed"
+			}
+			if h != HolderAt(SlotOf(slots, k), now) {
+				return "step \(i): Holder(\(k)) differs from the machine's holder"
+			}
+		}
+	}
+	""
+}
+
+// moveOf is the move n draws: an acquire by one of three owners, a renew
+// or a release of a grant seen so far (or of a forged one), or a wait of
+// up to 250ms.
+func moveOf(n int, name string, grants []Grant, now time.Time) move {
+	let seen = if len(grants) == 0 { Grant{Name: name, Owner: "a", Token: 7, Until: now} } else { grants[pick(n/5, len(grants))] }
+	match pick(n, 5) {
+	case 0, 1:
+		act{Event: Take{Name: name, Owner: owners[pick(n/5, 3)], Ttl: ms(1 + pick(n/15, 300)), Now: now}}
+	case 2:
+		act{Event: Extend{Grant: seen, Ttl: ms(1 + pick(n/15, 300)), Now: now}}
+	case 3:
+		act{Event: Give{Grant: seen, Now: now}}
+	case _:
+		wait{By: ms(pick(n/5, 250))}
+	}
+}
+
+// expect is the Lease machine's answer to ev in s.
+func expect(s Slot, ev Event) expected {
+	let d = Step(s, ev) catch {
+	case Held:
+		return expected{Next: s, Answer: Refused{Why: "held"}}
+	case Lost:
+		return expected{Next: s, Answer: Refused{Why: "lost"}}
+	}
+	match ev {
+	case Give:
+		expected{Next: machines.Next(s, d), Answer: Freed}
+	case Take, Extend:
+		expected{Next: machines.Next(s, d), Answer: Granted{Grant: Given(d)}}
+	}
+}
+
+// play is the Leases' answer to ev.
+func play(ev Event) Answer needs Leases {
+	match ev {
+	case Take as t:
+		let g = Leases.Acquire(t.Name, t.Owner, t.Ttl, t.Now) catch {
+		case Held:
+			return Refused{Why: "held"}
+		case TimedOut, Unavailable:
+			return Refused{Why: "unavailable"}
+		}
+		Granted{Grant: g}
+	case Extend as x:
+		let g = Leases.Renew(x.Grant, x.Ttl, x.Now) catch {
+		case Lost:
+			return Refused{Why: "lost"}
+		case TimedOut, Unavailable:
+			return Refused{Why: "unavailable"}
+		}
+		Granted{Grant: g}
+	case Give as r:
+		Leases.Release(r.Grant, r.Now) catch {
+		case Lost:
+			return Refused{Why: "lost"}
+		case TimedOut, Unavailable:
+			return Refused{Why: "unavailable"}
+		}
+		Freed
+	}
+}

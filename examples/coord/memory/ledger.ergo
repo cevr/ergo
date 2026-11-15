@@ -1,0 +1,51 @@
+import coord/lease
+import coord/ledger
+import maps
+import sync
+
+// Ledger is a ledger.Ledger in memory: the balances and the newest fence
+// it took, in one sync.Ref, so a write's fence test and its change are
+// one atomic step.
+type Ledger { book sync.Ref[book] } implements ledger.Ledger
+
+// book is a ledger's state: the newest fence taken and the balances.
+type book { Seen ledger.Fence, Balances Map[string, int64] }
+
+// NewLedger is an empty Ledger that has taken no fence.
+func NewLedger() Ledger {
+	Ledger{book: sync.NewRef[book](book{Seen: ledger.Fence{Owner: "", Token: 0}, Balances: Map[string, int64]{}})}
+}
+
+// credited is what one atomic write found: the new balance, or the fence
+// that makes it stale.
+type credited = balance{Value int64} | stale{Seen ledger.Fence}
+
+// Credit adds amount to account's balance under fence.
+func Credit(l Ledger, account string, amount int64, fence ledger.Fence) int64 fails ledger.Stale {
+	let c = sync.Modify(l.book, func(b book) (credited, book) { credit(b, account, amount, fence) })
+	match c {
+	case balance as v:
+		v.Value
+	case stale as s:
+		ledger.Stale{Seen: s.Seen}
+	}
+}
+
+// credit is a write of amount to account under fence in b: what it found,
+// and the book after it.
+func credit(b book, account string, amount int64, fence ledger.Fence) (credited, book) {
+	if ledger.Older(fence, b.Seen) {
+		return (stale{Seen: b.Seen}, b)
+	}
+	let total = maps.GetOr(b.Balances, account, 0) + amount
+	let mut balances = b.Balances
+	balances[account] = total
+	(balance{Value: total}, book{Seen: fence, Balances: balances})
+}
+
+// Balance is account's balance. Memory never fails; the contract's
+// Balance may (see Leases.Holder).
+func Balance(l Ledger, account string) int64 fails lease.Unavailable { maps.GetOr(l.book.Get().Balances, account, 0) }
+
+// Balances is every account with its balance, by account.
+func Balances(l Ledger) Map[string, int64] { l.book.Get().Balances }
