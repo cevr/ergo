@@ -330,22 +330,10 @@ func imports(pkg *check.Package, e *fileEdit, fileOf map[syntax.Decl]*syntax.Fil
 		if !ok {
 			continue
 		}
-		cut := 0
-		for _, s := range id.Specs {
-			if gone[s] {
-				cut++
-			}
-		}
-		switch {
-		case cut == 0:
-		case cut == len(id.Specs):
+		// The decided parser builds one spec per import (#196): the
+		// declaration goes, with its doc comment.
+		if gone[id.Specs[0]] {
 			e.cuts = append(e.cuts, lineSpan(f.Src, declSpan(f, d)))
-		default:
-			for _, s := range id.Specs {
-				if gone[s] {
-					e.cuts = append(e.cuts, lineSpan(f.Src, span{int(s.Pos()), int(s.End())}))
-				}
-			}
 		}
 	}
 	return nil

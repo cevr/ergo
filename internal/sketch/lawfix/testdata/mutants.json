@@ -32,8 +32,8 @@
       "name": "lawloc-fix-keeps-dead-import",
       "origin": "wf10 LAWLOC",
       "file": "internal/sketch/lawfix/lawfix.go",
-      "from": "\t\tcase cut == len(id.Specs):\n",
-      "to": "\t\tcase false:\n",
+      "from": "\t\t\te.cuts = append(e.cuts, lineSpan(f.Src, declSpan(f, d)))\n\t\t}\n\t}\n\treturn nil",
+      "to": "\t\t}\n\t}\n\treturn nil",
       "rule": "An import that only moved declarations named leaves the file with them (else S110).",
       "killers": ["internal/sketch/lawfix:TestPlanPlacesEveryLaw"]
     }
