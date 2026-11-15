@@ -334,9 +334,9 @@ func (d *direct) layer(tg *target, all map[string]string, baseKey string, image 
 		d.report.Base += ", layer used"
 		return layer, layerKey, nil
 	}
-	seen := filepath.Join(images, layerKey+".seen")
-	if os.Getenv(LinkVariable) != "base" && !exists(seen) {
-		return nil, "", writeAtomic(seen, nil, d.stage)
+	wanted := filepath.Join(images, layerKey+".seen")
+	if os.Getenv(LinkVariable) != "base" && !exists(wanted) {
+		return nil, "", writeAtomic(wanted, nil, d.stage)
 	}
 	var cfgPkgs []string
 	for _, path := range slices.Sorted(mapKeys(all)) {
