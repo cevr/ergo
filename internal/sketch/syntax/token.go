@@ -13,7 +13,7 @@ func (p Pos) IsValid() bool { return p >= 0 }
 // Token is the kind of a lexical token.
 type Token int
 
-// The tokens. Keywords are the 28 of the decided grammar
+// The tokens. Keywords are the 29 of the decided grammar
 // (docs/spec/grammar.md, Keywords) plus `as` (#196, ninth round). The 15 Go
 // keywords Ergo does not use are reserved: they lex as their own tokens, so
 // no name can use them and the parser names the Ergo form for each
@@ -120,6 +120,7 @@ const (
 	TEST
 	LAW
 	ASSERT
+	SKIP
 	EXTERN
 	WITH
 	TAKES
@@ -177,7 +178,7 @@ var tokens = [...]string{
 	FUNC: "func", IF: "if", IMPORT: "import", RETURN: "return", TYPE: "type",
 	TRY: "try", CATCH: "catch", NEEDS: "needs", PROVIDES: "provides", CONTEXT: "context",
 	MACHINE: "machine", LET: "let", MUT: "mut", IN: "in", MATCH: "match",
-	ESCAPING: "escaping", FAILS: "fails", TEST: "test", LAW: "law", ASSERT: "assert",
+	ESCAPING: "escaping", FAILS: "fails", TEST: "test", LAW: "law", ASSERT: "assert", SKIP: "skip",
 	EXTERN: "extern", WITH: "with", TAKES: "takes", AS: "as",
 
 	CHAN: "chan", CONST: "const", DEFAULT: "default", DEFER: "defer", FALLTHROUGH: "fallthrough",
@@ -194,7 +195,7 @@ func (t Token) String() string {
 	return "token(?)"
 }
 
-// IsKeyword reports whether t is one of the language's keywords: the 28 of
+// IsKeyword reports whether t is one of the language's keywords: the 29 of
 // the decided grammar and `as`.
 func (t Token) IsKeyword() bool { return keywordBeg < t && t < keywordEnd }
 
@@ -224,7 +225,7 @@ func IsKeyword(name string) bool {
 	return ok
 }
 
-// Keywords lists the keywords in token order: the 28 of the decided
+// Keywords lists the keywords in token order: the 29 of the decided
 // grammar, then `as`.
 func Keywords() []string {
 	var out []string

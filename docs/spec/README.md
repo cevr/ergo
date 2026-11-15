@@ -109,7 +109,7 @@ The [support table](support.md) lists the exact support of the build, one family
 | --- | --- |
 | P1 traceability and observability | G1 to G3, spans keyed to definitions, release lists in `ergo inspect` |
 | P2 Effect's core guarantees | typed rows, I1/I2, automatic release, exit causes |
-| P3 Go simplicity | Go keywords and spelling, 28 keywords, no lifetime annotations |
+| P3 Go simplicity | Go keywords and spelling, 29 keywords, no lifetime annotations |
 | P4 laws and proofs | laws by name, composition laws in [rows.md](rows.md#composition-laws) |
 | P5 error and dependency tracking | `fails`, `needs`, `provides`, `context`, `with` |
 | P6 agent interpretability | stable diagnostic codes, inlay hints, `ergo inspect`, `ergo ps` |

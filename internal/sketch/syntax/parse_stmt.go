@@ -68,6 +68,27 @@ func (p *parser) parseStmt() Stmt {
 		p.next()
 		s.X = p.parseExpr()
 		return s
+	case SKIP:
+		// skip "reason" (runtime.md, Tests 4): the reason is a string
+		// literal, written in the source.
+		s := &SkipStmt{Skip: p.tok.pos}
+		next := p.peek(1)
+		switch next.tok {
+		case STRING:
+			p.next()
+			s.ReasonPos, s.Reason, s.ReasonEnd = p.tok.pos, p.tok.lit, p.tok.end
+			p.next()
+			return s
+		case STRING_HEAD:
+			p.errorAt(next.pos, int(next.end-next.pos), "skip takes a string literal with no interpolation: its reason is written in the source")
+		case LPAREN, ASSIGN, DEFINE, PERIOD:
+			p.errorf("unexpected %s", p.found())
+		default:
+			p.errorf("skip takes its reason, a string literal, found %s", p.found())
+		}
+		p.next()
+		x := p.parseExpr()
+		return &ExprStmt{X: x}
 	case IF:
 		return p.parseIf()
 	case MATCH:

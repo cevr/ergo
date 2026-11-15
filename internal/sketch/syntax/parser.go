@@ -180,6 +180,10 @@ func (p *parser) found() string {
 		return "end of file"
 	case IDENT, INT, FLOAT, DURATION, STRING, RUNE, PATH, STRING_HEAD:
 		return strconv.Quote(t.lit)
+	case SKIP:
+		// Wherever a name or a value is expected, the message says why
+		// skip is neither.
+		return "\"skip\": " + skipKeywordText
 	}
 	return strconv.Quote(t.tok.String())
 }
@@ -1716,6 +1720,10 @@ func (p *parser) parseType(ctx typeCtx) Expr {
 	p.errorf("expected a type, found %s", p.found())
 	return nil
 }
+
+// skipKeywordText ends the S001 at a name spelled skip: the word is the
+// keyword of a test's run-time skip (runtime.md, Tests 4).
+const skipKeywordText = "skip is a keyword (skip \"reason\" ends a test or law run as skipped) and is not a name; choose another name"
 
 // needsKeywordText ends the S001 at a binder spelled needs (K4,
 // G-ex-d-12): the word is reserved.
