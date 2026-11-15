@@ -597,6 +597,26 @@ func TestUserLinkLoadsOnlyTheProgram(t *testing.T) {
 	}
 }
 
+// TestUserLinkRefusesWithoutAClone: where the output's file system cannot
+// clone the image (tmpfs), the user link fails with the refusal the build
+// reads (it then links in full) and leaves no file: it never writes a copy
+// of the image. Mutant: ft-noclone-copies (the merge copies the image when
+// the clone fails).
+func TestUserLinkRefusesWithoutAClone(t *testing.T) {
+	dir := noCloneDir(t)
+	w := newBaseWork(t, baseLib)
+	image, table := w.baseImage("base")
+	out := filepath.Join(dir, "user")
+	msg, err := w.try(w.patched, "-o", out, "-importcfg", w.cfg, "-buildmode=exe", "-buildid=b", "-s", "-w",
+		"-ergouser="+table, "-ergobase="+image, filepath.Join(w.dir, "main.a"))
+	if err == nil || !strings.Contains(msg, "the file system cannot clone the base image") {
+		t.Errorf("a user link onto tmpfs: err %v\n%s", err, msg)
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
+		t.Errorf("the refused user link left %v", entries)
+	}
+}
+
 // TestUserLinkSharesTheImage: on a file system that clones, a user link's
 // executable holds on disk only the blocks it wrote; the rest it shares
 // with the image. Its own blocks are at most twice the static executable's

@@ -89,6 +89,67 @@ func TestTestLinksAgainstABaseImage(t *testing.T) {
 	}
 }
 
+// TestTestLinksInFullWhereTheStoreCannotClone: with the store on a file
+// system that cannot clone (tmpfs), the first link against a base image
+// is refused, the build links in full, and the store marks itself
+// (go/images/noclone) and keeps no image: from then on every link is the
+// static one (ERGO_LINK=static reuses it), so no executable and no image
+// copy is ever written beside it. Counted by the stage report. It builds
+// Go because the claim is about the links of real test builds. Mutants:
+// ft-noclone-copies (the merge copies the image when the clone fails),
+// ft-noclone-images-kept (the refusal keeps the image) and
+// ft-noclone-unmarked (no mark: the next build links the image again).
+func TestTestLinksInFullWhereTheStoreCannotClone(t *testing.T) {
+	if testing.Short() {
+		t.Skip("the counts of real test builds run in the full tier")
+	}
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("the base image is linux/amd64 only")
+	}
+	xdg := noCloneDir(t)
+	bin := buildTestCLI(t)
+	root := physicalTempDir(t)
+	smokeWrite(t, root, "ergo.mod", "module based\n")
+	smokeWrite(t, root, "p/p.ergo", "func twice(n int) int { n + n }\n\ntest Twice { assert twice(2) == 4 }\n")
+	run := func(link string) (string, string, map[string]int64) {
+		t.Helper()
+		report := filepath.Join(t.TempDir(), "stage.json")
+		command := exec.Command(bin, "test", "-work", "--count", "1", "./p")
+		command.Dir = root
+		command.Env = append(os.Environ(), "GOFLAGS=", "XDG_CACHE_HOME="+xdg, "ERGO_LINK="+link, "ERGO_STAGE_REPORT="+report)
+		out, stderr, code := runSmokeCommand(t, command)
+		if code != 0 {
+			t.Fatalf("ERGO_LINK=%s: exit %d\n%s%s", link, code, out, stderr)
+		}
+		var line string
+		for l := range strings.Lines(string(stderr)) {
+			if l, ok := strings.CutPrefix(l, "LINK="); ok {
+				line = strings.TrimSpace(l)
+			}
+		}
+		return string(out), line, readStageReport(t, report)
+	}
+	images := filepath.Join(xdg, "ergo", "go", "images")
+	// ERGO_LINK=base builds the image at the first sighting.
+	out, line, counts := run("base")
+	if !strings.Contains(line, "cannot clone") || counts["user_link_bytes"] != 0 {
+		t.Errorf("first run: %q, %d bytes written by user links; want the clone refused and none", line, counts["user_link_bytes"])
+	}
+	entries, _ := os.ReadDir(images)
+	if len(entries) != 1 || entries[0].Name() != "noclone" {
+		t.Errorf("go/images holds %v; want the noclone mark alone", entries)
+	}
+	for _, link := range []string{"", "base", "static"} {
+		got, line, counts := run(link)
+		if counts["links"] != 0 || counts["links_reused"] != 1 || counts["base_images"] != 0 {
+			t.Errorf("ERGO_LINK=%s after the refusal: %q, counts %v; want the full link reused", link, line, counts)
+		}
+		if got != out {
+			t.Errorf("ERGO_LINK=%s printed\n%s\nthe first run\n%s", link, got, out)
+		}
+	}
+}
+
 // smallestImage is the size of the smallest base image executable in this
 // test process's ergo cache (build_test.go's private XDG_CACHE_HOME), or
 // the largest int64 when it holds none.

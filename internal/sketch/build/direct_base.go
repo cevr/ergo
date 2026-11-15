@@ -135,8 +135,10 @@ func (d *direct) baseLink(tg *target, all map[string]string, modinfo string) (st
 		"-ergouser=" + d.blob(image[1]), "-ergobase=" + d.blob(image[0]), "-ergostats=" + stats, d.blob(all[tg.main.Module])}
 	if err := d.runLink(d.t.BaseLink, args, stage.Links); err != nil {
 		if strings.Contains(err.Error(), cloneRefused) {
-			// Every later link would copy the image too: link in full.
+			// Every later link would copy the image too: link in full,
+			// and keep no image the store cannot share.
 			_ = writeAtomic(filepath.Join(images, noClone), nil, d.stage)
+			trimImages(d.c.Root, 0, "")
 		}
 		return "", err
 	}
