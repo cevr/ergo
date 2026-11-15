@@ -1,4 +1,5 @@
-// The summary's tests: examples (the laws run in laws.ergo).
+// The summary's tests: examples (the laws sit beside what they are
+// about).
 
 test SummaryOfAKnownList {
 	let s = try Summarize([]float64{2, 4, 4, 4, 5, 5, 7, 9})
@@ -42,7 +43,7 @@ test GeoMeanAtMostMeanOnPositives(xs []int) {
 	for x in xs {
 		pos = pos.Append(1 + (if x < 0 { -(x + 1) } else { x })%400)
 	}
-	let s = try Summarize(Small(pos, 7))
+	let s = try Summarize(small(pos, 7))
 	match s.GeoMean {
 	case Some[float64] as g:
 		assert g.Value <= s.Mean*(1+1e-9)
