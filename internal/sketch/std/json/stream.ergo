@@ -898,7 +898,7 @@ func pass(s *scan) {
 	}
 }
 
-func skip(s *scan) {
+func skipValue(s *scan) {
 	enter(s)
 	pass(s)
 }
@@ -1096,7 +1096,7 @@ func Key(r Stream) string {
 func Skip(r Stream) {
 	let _ = sync.Modify(r.st, func(v scan) (bool, scan) {
 		let mut s = v
-		skip(&s)
+		skipValue(&s)
 		(true, s)
 	})
 }

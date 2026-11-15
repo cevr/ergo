@@ -23,9 +23,9 @@ type builder {
 // where json.Parse fails.
 func Parse(src string) Tree fails json.Malformed {
 	let mut b = builder{src: src, pos: 0, depth: 0, nodes: []Node{}, extras: []NodeId{}, pool: []string{}, stack: []NodeId{}, top: 0}
-	skip(&b)
+	skipSpace(&b)
 	let root = try value(&b)
-	skip(&b)
+	skipSpace(&b)
 	if b.pos < len(b.src) {
 		return fail(&b, b.pos, "expected the end, found "+found(&b))
 	}
@@ -41,7 +41,7 @@ func found(b *builder) string {
 	strconv.Quote(strings.Slice(b.src, b.pos, b.pos+1))
 }
 
-func skip(b *builder) {
+func skipSpace(b *builder) {
 	for b.pos < len(b.src) {
 		let c = b.src[b.pos]
 		if c != ' ' && c != '\n' && c != '\t' && c != '\r' {
@@ -158,7 +158,7 @@ func enter(b *builder) fails json.Malformed {
 		return fail(b, b.pos, "nesting deeper than \(json.MaxDepth)")
 	}
 	b.pos += 1
-	skip(b)
+	skipSpace(b)
 }
 
 func array(b *builder) NodeId fails json.Malformed {
@@ -171,12 +171,12 @@ func array(b *builder) NodeId fails json.Malformed {
 	}
 	for {
 		push(b, try value(b))
-		skip(b)
+		skipSpace(b)
 		if b.pos < len(b.src) {
 			let c = b.src[b.pos]
 			if c == ',' {
 				b.pos += 1
-				skip(b)
+				skipSpace(b)
 				continue
 			}
 			if c == ']' {
@@ -203,19 +203,19 @@ func object(b *builder) NodeId fails json.Malformed {
 			return fail(b, b.pos, "expected a string key, found "+found(b))
 		}
 		push(b, try text(b))
-		skip(b)
+		skipSpace(b)
 		if b.pos >= len(b.src) || b.src[b.pos] != ':' {
 			return fail(b, b.pos, "expected ':', found "+found(b))
 		}
 		b.pos += 1
-		skip(b)
+		skipSpace(b)
 		push(b, try value(b))
-		skip(b)
+		skipSpace(b)
 		if b.pos < len(b.src) {
 			let c = b.src[b.pos]
 			if c == ',' {
 				b.pos += 1
-				skip(b)
+				skipSpace(b)
 				continue
 			}
 			if c == '}' {

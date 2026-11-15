@@ -137,11 +137,11 @@ func shape(t tree.Tree, it tree.Item, o *strings.Builder) {
 		o.WriteString(nd.Family)
 		o.WriteByte('{')
 		for f in nd.Fields {
-			let skip = f.Name == "Doc" || nd.Family == "File" && (f.Name == "Src" || f.Name == "Comments")
+			let omitted = f.Name == "Doc" || nd.Family == "File" && (f.Name == "Src" || f.Name == "Comments")
 			match f.Value {
 			case tree.Position:
 			case _:
-				if !skip {
+				if !omitted {
 					o.WriteString(f.Name)
 					o.WriteByte(':')
 					shape(t, f.Value, o)

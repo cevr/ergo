@@ -15,9 +15,9 @@ type parser { src string, pos int, depth int }
 // around it and nothing else.
 func Parse(src string) Value fails Malformed {
 	let mut p = parser{src: src, pos: 0, depth: 0}
-	skip(&p)
+	skipSpace(&p)
 	let v = try value(&p)
-	skip(&p)
+	skipSpace(&p)
 	if p.pos < len(p.src) {
 		return fail(&p, p.pos, "expected the end, found "+found(&p))
 	}
@@ -47,8 +47,8 @@ func found(p *parser) string {
 	strconv.Quote(strings.Slice(p.src, p.pos, p.pos+1))
 }
 
-// skip moves past whitespace: space, tab, newline and return.
-func skip(p *parser) {
+// skipSpace moves past whitespace: space, tab, newline and return.
+func skipSpace(p *parser) {
 	for p.pos < len(p.src) {
 		let c = p.src[p.pos]
 		if c != ' ' && c != '\n' && c != '\t' && c != '\r' {
@@ -119,7 +119,7 @@ func enter(p *parser) fails Malformed {
 		return fail(p, p.pos, "nesting deeper than \(MaxDepth)")
 	}
 	p.pos += 1
-	skip(p)
+	skipSpace(p)
 }
 
 // array reads an array after its [.
@@ -133,12 +133,12 @@ func array(p *parser) Value fails Malformed {
 	}
 	for {
 		items = items.Append(try value(p))
-		skip(p)
+		skipSpace(p)
 		if p.pos < len(p.src) {
 			let c = p.src[p.pos]
 			if c == ',' {
 				p.pos += 1
-				skip(p)
+				skipSpace(p)
 				continue
 			}
 			if c == ']' {
@@ -165,19 +165,19 @@ func object(p *parser) Value fails Malformed {
 			return fail(p, p.pos, "expected a string key, found "+found(p))
 		}
 		let key = try text(p)
-		skip(p)
+		skipSpace(p)
 		if p.pos >= len(p.src) || p.src[p.pos] != ':' {
 			return fail(p, p.pos, "expected ':', found "+found(p))
 		}
 		p.pos += 1
-		skip(p)
+		skipSpace(p)
 		members = members.Append(Member{Key: key, Val: try value(p)})
-		skip(p)
+		skipSpace(p)
 		if p.pos < len(p.src) {
 			let c = p.src[p.pos]
 			if c == ',' {
 				p.pos += 1
-				skip(p)
+				skipSpace(p)
 				continue
 			}
 			if c == '}' {

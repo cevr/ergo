@@ -225,10 +225,10 @@ func seek(b Buffer, query string, from int, k int, offset int) hit {
 		let p = b.pieces[i]
 		let end = at + p.Size
 		if end > lo {
-			let skip = if lo > at { lo - at } else { 0 }
-			let inside = strings.Index(strings.Slice(source(b, p), p.Start+skip, p.Start+p.Size), query)
+			let lead = if lo > at { lo - at } else { 0 }
+			let inside = strings.Index(strings.Slice(source(b, p), p.Start+lead, p.Start+p.Size), query)
 			if inside >= 0 {
-				return hit{at: at + skip + inside, k: i, offset: at}
+				return hit{at: at + lead + inside, k: i, offset: at}
 			}
 			// No match lies inside the piece, so one that starts in it
 			// ends past it, and starts in the query's length before end.

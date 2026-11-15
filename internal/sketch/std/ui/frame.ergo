@@ -134,7 +134,7 @@ type spec[E] {
 	off     bool,
 	memo    int,
 	same    Option[memoRun[E]],
-	skip    bool,
+	reused  bool,
 	live    bool,
 	first   int,
 	last    int,
@@ -283,7 +283,7 @@ func put[E](f *Frame[E], n Node[E], onText Option[func(t string) E], binds Optio
 	if arena.Has(f.nodes, prev) && kindAt(f, prev) != kindOf(n) {
 		prev = arena.Null[node[E]]()
 	}
-	link(f, spec[E]{node: n, id: id, parent: f.parent, prev: prev, ref: arena.Null[node[E]](), onText: onText, onPoint: None, binds: binds, off: false, memo: 0, same: None, skip: false, live: false, first: -1, last: -1, next: -1, before: -1})
+	link(f, spec[E]{node: n, id: id, parent: f.parent, prev: prev, ref: arena.Null[node[E]](), onText: onText, onPoint: None, binds: binds, off: false, memo: 0, same: None, reused: false, live: false, first: -1, last: -1, next: -1, before: -1})
 }
 
 // link writes sp as the next spec of the pass, the last child of its
@@ -299,7 +299,7 @@ func link[E](f *Frame[E], given spec[E]) int {
 	sp.off = (p >= 0 && f.specs[p].off) || disables(sp.node)
 	sp.memo = memoOf(f, p)
 	sp.same = None
-	sp.skip = false
+	sp.reused = false
 	sp.live = (p < 0 || f.specs[p].live) && arena.Has(f.nodes, sp.prev) && !has(f.held, sp.prev)
 	if i < len(f.specs) {
 		f.specs[i] = sp
@@ -546,7 +546,7 @@ func reconcile[E comparable](f *Frame[E], p int, pr arena.Ref[node[E]]) {
 		for s >= 0 {
 			let r = f.specs[s].prev
 			f.specs[s].ref = r
-			if !f.specs[s].skip {
+			if !f.specs[s].reused {
 				update(f, s, r)
 				reconcile[E](f, s, r)
 			}
@@ -660,14 +660,14 @@ func reconcile[E comparable](f *Frame[E], p int, pr arena.Ref[node[E]]) {
 				})
 			}
 		} else {
-			if !sp.skip {
+			if !sp.reused {
 				update(f, want[j], refs[j])
 			}
 			if !keep[j] {
 				emit(f, Move{Id: id, Parent: parent, Before: before})
 			}
 		}
-		if src[j] < 0 || !sp.skip {
+		if src[j] < 0 || !sp.reused {
 			reconcile[E](f, want[j], refs[j])
 		}
 	}

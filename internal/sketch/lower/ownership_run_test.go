@@ -412,7 +412,7 @@ func side(n int, c int) Side fails Bad {
 	Lo
 }
 
-func skip() {}
+func idle() {}
 
 func boom(n int, c int) {
 	if n > c {
@@ -528,7 +528,7 @@ func orWrite(b *strings.Builder, list []orStmt, depth int, muts map[int]bool) {
 				fmt.Fprintf(b, "%scase Lo:\n", ind)
 				orWrite(b, s.els, depth+1, muts)
 				if s.els == nil {
-					fmt.Fprintf(b, "%s\tskip()\n", ind)
+					fmt.Fprintf(b, "%s\tidle()\n", ind)
 				}
 				fmt.Fprintf(b, "%s}\n", ind)
 				continue

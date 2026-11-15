@@ -12,7 +12,7 @@
     {
       "name": "editor-search-from-the-piece-start", "origin": "wf10 GP2c",
       "file": "examples/editor-gui/piece/piece.ergo",
-      "from": "strings.Slice(source(b, p), p.Start+skip, p.Start+p.Size)",
+      "from": "strings.Slice(source(b, p), p.Start+lead, p.Start+p.Size)",
       "to": "strings.Slice(source(b, p), p.Start, p.Start+p.Size)",
       "rule": "The search starts at from, not at the start of from's piece.",
       "killers": ["examples:editor-gui"]

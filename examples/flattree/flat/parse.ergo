@@ -19,10 +19,10 @@ type reader {
 // fails, with the same failure: the first row of its problems.
 func Parse(src string) Tree fails tree.Malformed {
 	let mut r = reader{t: Empty(src), pos: 0, depth: 0, last: dense.NoID[Node](), problems: dense.New[tree.Malformed]()}
-	skip(&r)
+	skipSpace(&r)
 	value(&r)
 	if ok(r) {
-		skip(&r)
+		skipSpace(&r)
 		if r.pos < len(src) {
 			problem(&r, r.pos, "expected the end, found "+found(r))
 		}
@@ -46,7 +46,7 @@ func found(r reader) string {
 	strconv.Quote(strings.Slice(r.t.src, r.pos, r.pos+1))
 }
 
-func skip(r *reader) {
+func skipSpace(r *reader) {
 	let src = r.t.src
 	for r.pos < len(src) {
 		let c = src[r.pos]
@@ -180,7 +180,7 @@ func enter(r *reader) bool {
 		return false
 	}
 	r.pos += 1
-	skip(r)
+	skipSpace(r)
 	true
 }
 
@@ -202,12 +202,12 @@ func array(r *reader) {
 			return
 		}
 		items = items.Append(last(*r))
-		skip(r)
+		skipSpace(r)
 		if r.pos < len(src) {
 			let c = src[r.pos]
 			if c == ',' {
 				r.pos += 1
-				skip(r)
+				skipSpace(r)
 				continue
 			}
 			if c == ']' {
@@ -245,24 +245,24 @@ func object(r *reader) {
 		case None:
 			return
 		}
-		skip(r)
+		skipSpace(r)
 		if r.pos >= len(src) || src[r.pos] != ':' {
 			problem(r, r.pos, "expected ':', found "+found(*r))
 			return
 		}
 		r.pos += 1
-		skip(r)
+		skipSpace(r)
 		value(r)
 		if !ok(*r) {
 			return
 		}
 		members = members.Append(Member{Key: k, Value: last(*r)})
-		skip(r)
+		skipSpace(r)
 		if r.pos < len(src) {
 			let c = src[r.pos]
 			if c == ',' {
 				r.pos += 1
-				skip(r)
+				skipSpace(r)
 				continue
 			}
 			if c == '}' {

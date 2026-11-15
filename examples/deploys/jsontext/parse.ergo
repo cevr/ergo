@@ -5,17 +5,17 @@ import utf8
 // Parse is the one JSON value of text, with white space around it. Text
 // after the value fails Malformed.
 func Parse(text string) Value fails Malformed {
-	let v, end = try value(text, skip(text, 0))
-	let at = skip(text, end)
+	let v, end = try value(text, skipSpace(text, 0))
+	let at = skipSpace(text, end)
 	if at != len(text) {
 		return Malformed{At: at, Reason: "text after the value"}
 	}
 	v
 }
 
-// skip is the offset of the first byte at or after at that is not JSON
+// skipSpace is the offset of the first byte at or after at that is not JSON
 // white space.
-func skip(text string, at int) int {
+func skipSpace(text string, at int) int {
 	let mut i = at
 	for _ in at..len(text) {
 		let c = text[i]
@@ -65,7 +65,7 @@ func value(text string, at int) (Value, int) fails Malformed {
 // object is the object that starts at the '{' at at.
 func object(text string, at int) (Value, int) fails Malformed {
 	let mut fields = []Field{}
-	let mut i = skip(text, at+1)
+	let mut i = skipSpace(text, at+1)
 	if i < len(text) && text[i] == '}' {
 		return (Obj{Fields: fields}, i + 1)
 	}
@@ -74,15 +74,15 @@ func object(text string, at int) (Value, int) fails Malformed {
 			return Malformed{At: i, Reason: "a member name is missing"}
 		}
 		let name, afterName = try str(text, i)
-		i = skip(text, afterName)
+		i = skipSpace(text, afterName)
 		if i >= len(text) || text[i] != ':' {
 			return Malformed{At: i, Reason: "':' is missing"}
 		}
-		let v, afterValue = try value(text, skip(text, i+1))
+		let v, afterValue = try value(text, skipSpace(text, i+1))
 		fields = fields.Append(Field{Name: name, Value: v})
-		i = skip(text, afterValue)
+		i = skipSpace(text, afterValue)
 		if i < len(text) && text[i] == ',' {
-			i = skip(text, i+1)
+			i = skipSpace(text, i+1)
 			continue
 		}
 		if i < len(text) && text[i] == '}' {
@@ -96,16 +96,16 @@ func object(text string, at int) (Value, int) fails Malformed {
 // array is the array that starts at the '[' at at.
 func array(text string, at int) (Value, int) fails Malformed {
 	let mut items = []Value{}
-	let mut i = skip(text, at+1)
+	let mut i = skipSpace(text, at+1)
 	if i < len(text) && text[i] == ']' {
 		return (Arr{Items: items}, i + 1)
 	}
 	for _ in i..len(text)+1 {
 		let v, after = try value(text, i)
 		items = items.Append(v)
-		i = skip(text, after)
+		i = skipSpace(text, after)
 		if i < len(text) && text[i] == ',' {
-			i = skip(text, i+1)
+			i = skipSpace(text, i+1)
 			continue
 		}
 		if i < len(text) && text[i] == ']' {

@@ -268,7 +268,7 @@ func settle[E](f *Frame[E]) {
 			b = Some{Value: bound[E]{owner: made(f, c.Value.parent), id: c.Value.id}}
 		case None:
 		}
-		if s.skip {
+		if s.reused {
 			// A skipped Same keeps what its last run stored (UC-4).
 			skipped[s.ref] = true
 			f.skips = f.skips + 1
