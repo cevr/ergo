@@ -1,0 +1,394 @@
+// The package mq is the design model of the claim and ack protocol of
+// std mq's Store (docs/spec/stdlib.md, Jobs 2), checked by
+// `ergo test models/mq`: two workers and one job, every interleaving of
+// their claims, acks and crashes with the lock's expiry and the store's
+// recovery, decided by a search of every state in the scope (STORES MQ1;
+// the explorer replaces Quint, q76 to q78).
+//
+// The store keeps the job Waiting, Active under the token of its claim,
+// or Finished. A claim mints the next token and locks the job; the lock ends
+// when time passes it (Expire), and RecoverStalled takes an Active job
+// whose lock ended back to Waiting, ending its claim in the ledger as
+// Stalled. An ack presents the worker's token: the store accepts it only
+// while the job is Active under that token, and ends the claim in the
+// ledger. A worker may crash at any point and restart idle, its claim
+// forgotten; a worker whose lock was recovered does not know it, and acks
+// late. The invariants, checked after each step (a step that breaks one
+// enters Broken with its name):
+//
+//   - ClaimIsExclusive: at most one worker holds a claim whose lock has
+//     not ended (effect-mq invariant 1);
+//   - EachClaimEndsOnce: no claim ends twice in the ledger: a late ack of
+//     a recovered claim is refused (invariant 2, "at least once never
+//     turns into accidentally twice");
+//   - NeverLost: until the job is Finished, the store holds it, Waiting or
+//     Active (invariant 5: a worker that dies leaves a job that a
+//     recovery gives back).
+//
+// The scope: two workers, one job, at most four claims (a claim is not
+// enabled after the fourth). The whole graph is searched, so "proved"
+// means proved in this scope.
+//
+// Mutants, each a machine whose law Breaks must hold, checking only the
+// invariant named:
+//   - AckWithoutToken: the store accepts an ack while the job is Active,
+//     whatever its token (EachClaimEndsOnce);
+//   - ClaimNotAtomic: a claim reads Waiting in one step and locks in
+//     another, so two workers lock it (ClaimIsExclusive);
+//   - RecoverEarly: the recovery takes back an Active job whose lock has
+//     not ended (ClaimIsExclusive);
+//   - ClaimPops: the claim removes the job from the store and the worker
+//     keeps it, as a plain queue does (NeverLost).
+//
+// Witnesses, each a machine whose law Reached must hold, so the
+// invariants are not vacuous: a late ack refused, a job done after a
+// recovery, a job done after its first worker crashed.
+
+// Who is a worker.
+type Who = WorkerA{} | WorkerB{}
+
+// Act is the actions: a worker's claim (and, for ClaimNotAtomic, its
+// read before the lock), ack and crash; the lock's expiry; the store's
+// recovery.
+type Act = Claim{W Who} | Read{W Who} | Ack{W Who} | Crash{W Who} | Expire{} | Recover{}
+
+// World is the store and the workers. Job is 0 Waiting, 1 Active, 2 Finished
+// and 3 held by a worker outside the store (ClaimPops only). Token is the
+// token of the job's claim, Next the next token. Hold is each worker's
+// token (0 for none); Read whether it read Waiting (ClaimNotAtomic).
+// Fresh is the tokens whose lock has not ended; Ended the tokens whose
+// claim ended in the ledger.
+type World {
+	Job     int,
+	Token   int,
+	Next    int,
+	Hold    []int,
+	Read    []bool,
+	Fresh   []int,
+	Ended   []int,
+	Stalls  int,
+	Late    bool,
+	Crashed bool,
+}
+
+// St is the model's state: the world, a broken invariant, or a witness
+// reached (only the witness machines enter Seen).
+type St = Live{W World} | Broken{Why string} | Seen{What string}
+
+// The scope.
+let MaxClaims = 4
+
+let Waiting = 0
+let Active = 1
+let Finished = 2
+let Popped = 3
+
+// The mutants and the design, as the argument of next.
+let NoMutant = 0
+let AckWithoutTokenMutant = 1
+let ClaimNotAtomicMutant = 2
+let RecoverEarlyMutant = 3
+let ClaimPopsMutant = 4
+
+// The invariants, as the argument of broken (All checks them all).
+let All = 0
+let ClaimIsExclusive = 1
+let EachClaimEndsOnce = 2
+let NeverLost = 3
+
+func index(w Who) int {
+	match w {
+	case WorkerA:
+		0
+	case WorkerB:
+		1
+	}
+}
+
+func has(xs []int, x int) bool {
+	for y in xs {
+		if y == x {
+			return true
+		}
+	}
+	false
+}
+
+func without(xs []int, x int) []int {
+	let mut out = []int{}
+	for y in xs {
+		if y != x {
+			out = out.Append(y)
+		}
+	}
+	out
+}
+
+func setInt(xs []int, i int, v int) []int {
+	let mut out = []int{}
+	for k, y in xs {
+		out = out.Append(if k == i { v } else { y })
+	}
+	out
+}
+
+func setBool(xs []bool, i int, v bool) []bool {
+	let mut out = []bool{}
+	for k, y in xs {
+		out = out.Append(if k == i { v } else { y })
+	}
+	out
+}
+
+// first is the start: the job Waiting, both workers idle.
+func first() St {
+	Live{W: World{Job: Waiting, Token: 0, Next: 1, Hold: []int{0, 0}, Read: []bool{false, false}, Fresh: []int{}, Ended: []int{}, Stalls: 0, Late: false, Crashed: false}}
+}
+
+// end is w with the claim t ended in the ledger. A second end of t is the
+// state EachClaimEndsOnce refuses: Ended keeps t twice. The ledger does
+// not end the lock's time: a recovery leaves Fresh as it is, so a lock
+// taken back early is still running for its worker.
+func end(w World, t int) World {
+	World{..w, Ended: w.Ended.Append(t)}
+}
+
+// done is w after an accepted ack of the claim t: ended in the ledger,
+// its lock released.
+func done(w World, t int) World {
+	World{..end(w, t), Job: Finished, Fresh: without(w.Fresh, t)}
+}
+
+// broken is the name of the first invariant w breaks among those only
+// selects (All: all of them), or "".
+func broken(w World, only int) string {
+	if only == All || only == ClaimIsExclusive {
+		let mut running = 0
+		for h in w.Hold {
+			if h > 0 && has(w.Fresh, h) {
+				running = running + 1
+			}
+		}
+		if running > 1 {
+			return "ClaimIsExclusive"
+		}
+	}
+	if only == All || only == EachClaimEndsOnce {
+		for i, t in w.Ended {
+			for k, u in w.Ended {
+				if i < k && t == u {
+					return "EachClaimEndsOnce"
+				}
+			}
+		}
+	}
+	if (only == All || only == NeverLost) && w.Job == Popped && w.Hold[0] == 0 && w.Hold[1] == 0 {
+		return "NeverLost"
+	}
+	""
+}
+
+// lock is w after worker i locked the job under the next token.
+func lock(m int, w World, i int) World {
+	let t = w.Next
+	World{..w,
+		Job:   if m == ClaimPopsMutant { Popped } else { Active },
+		Token: t,
+		Next:  t + 1,
+		Hold:  setInt(w.Hold, i, t),
+		Read:  setBool(w.Read, i, false),
+		Fresh: w.Fresh.Append(t),
+	}
+}
+
+// next is w after the action a under the mutant m (NoMutant is the design),
+// or None when a is not enabled.
+func next(m int, w World, a Act) Option[World] {
+	match a {
+	case Read as r:
+		// ClaimNotAtomic's first step: the worker sees the job Waiting.
+		let i = index(r.W)
+		if m != ClaimNotAtomicMutant || w.Hold[i] != 0 || w.Read[i] || w.Job != Waiting || w.Next > MaxClaims {
+			return None
+		}
+		Some[World]{Value: World{..w, Read: setBool(w.Read, i, true)}}
+	case Claim as c:
+		// One atomic step: the job is Waiting, and the worker locks it.
+		// ClaimNotAtomic locks on what its read saw, whatever the job is
+		// now.
+		let i = index(c.W)
+		if w.Hold[i] != 0 || w.Next > MaxClaims {
+			return None
+		}
+		if m == ClaimNotAtomicMutant {
+			if !w.Read[i] {
+				return None
+			}
+			return Some[World]{Value: lock(m, w, i)}
+		}
+		if w.Job != Waiting {
+			return None
+		}
+		Some[World]{Value: lock(m, w, i)}
+	case Ack as k:
+		// The worker acks its claim as Complete; the store accepts it only
+		// under the job's token, and the worker is idle after.
+		let i = index(k.W)
+		let t = w.Hold[i]
+		if t == 0 {
+			return None
+		}
+		let idle = World{..w, Hold: setInt(w.Hold, i, 0)}
+		if m == ClaimPopsMutant && w.Job == Popped {
+			return Some[World]{Value: done(idle, t)}
+		}
+		let accepted = w.Job == Active && (w.Token == t || m == AckWithoutTokenMutant)
+		if !accepted {
+			return Some[World]{Value: World{..idle, Late: true}}
+		}
+		Some[World]{Value: done(idle, t)}
+	case Crash as c:
+		// The worker dies and restarts idle; the store keeps what it had.
+		let i = index(c.W)
+		if w.Hold[i] == 0 {
+			return None
+		}
+		Some[World]{Value: World{..w, Hold: setInt(w.Hold, i, 0), Read: setBool(w.Read, i, false), Crashed: true}}
+	case Expire:
+		// Time passes the lock of the job's claim.
+		if w.Job != Active || !has(w.Fresh, w.Token) {
+			return None
+		}
+		Some[World]{Value: World{..w, Fresh: without(w.Fresh, w.Token)}}
+	case Recover:
+		// RecoverStalled takes back an Active job whose lock ended, and ends
+		// its claim in the ledger as Stalled. RecoverEarly does not wait for
+		// the lock.
+		if w.Job != Active || (has(w.Fresh, w.Token) && m != RecoverEarlyMutant) {
+			return None
+		}
+		Some[World]{Value: World{..end(World{..w, Job: Waiting}, w.Token), Stalls: w.Stalls + 1}}
+	}
+}
+
+// stepWith is the step of the model under the mutant m, which checks the
+// invariants only selects.
+func stepWith(m int, only int, s St, a Act) Decision[St, string] {
+	match s {
+	case Live as l:
+		match next(m, l.W, a) {
+		case None:
+			Ignore
+		case Some[World] as n:
+			let why = broken(n.Value, only)
+			if why != "" {
+				Enter[St]{Next: Broken{Why: why}}
+			} else {
+				Enter[St]{Next: Live{W: n.Value}}
+			}
+		}
+	case _:
+		Ignore
+	}
+}
+
+func stepDesign(s St, a Act) Decision[St, string]          { stepWith(NoMutant, All, s, a) }
+func stepAckWithoutToken(s St, a Act) Decision[St, string] { stepWith(AckWithoutTokenMutant, EachClaimEndsOnce, s, a) }
+func stepClaimNotAtomic(s St, a Act) Decision[St, string]  { stepWith(ClaimNotAtomicMutant, ClaimIsExclusive, s, a) }
+func stepRecoverEarly(s St, a Act) Decision[St, string]    { stepWith(RecoverEarlyMutant, ClaimIsExclusive, s, a) }
+func stepClaimPops(s St, a Act) Decision[St, string]       { stepWith(ClaimPopsMutant, NeverLost, s, a) }
+
+// The design keeps every invariant in the scope.
+type Design machine[St, Act] {
+	initial: first(),
+	step:    stepDesign,
+
+	law Safe never reaches Broken,
+}
+
+type AckWithoutToken machine[St, Act] {
+	initial: first(),
+	step:    stepAckWithoutToken,
+
+	law Breaks reaches Broken,
+}
+
+type ClaimNotAtomic machine[St, Act] {
+	initial: first(),
+	step:    stepClaimNotAtomic,
+
+	law Breaks reaches Broken,
+}
+
+type RecoverEarly machine[St, Act] {
+	initial: first(),
+	step:    stepRecoverEarly,
+
+	law Breaks reaches Broken,
+}
+
+type ClaimPops machine[St, Act] {
+	initial: first(),
+	step:    stepClaimPops,
+
+	law Breaks reaches Broken,
+}
+
+// The witnesses. Each is the design's step that enters Seen when its
+// witness holds after an action.
+let LateAckWitness = 1
+let DoneAfterRecoveryWitness = 2
+let DoneAfterCrashWitness = 3
+
+func witnessed(k int, w World) bool {
+	if k == LateAckWitness {
+		return w.Late
+	}
+	if k == DoneAfterRecoveryWitness {
+		return w.Job == Finished && w.Stalls > 0
+	}
+	k == DoneAfterCrashWitness && w.Job == Finished && w.Crashed
+}
+
+func stepWitness(k int, s St, a Act) Decision[St, string] {
+	match s {
+	case Live as l:
+		match next(NoMutant, l.W, a) {
+		case None:
+			Ignore
+		case Some[World] as n:
+			if witnessed(k, n.Value) {
+				Enter[St]{Next: Seen{What: "witness"}}
+			} else {
+				Enter[St]{Next: Live{W: n.Value}}
+			}
+		}
+	case _:
+		Ignore
+	}
+}
+
+func stepLateAck(s St, a Act) Decision[St, string]           { stepWitness(LateAckWitness, s, a) }
+func stepDoneAfterRecovery(s St, a Act) Decision[St, string] { stepWitness(DoneAfterRecoveryWitness, s, a) }
+func stepDoneAfterCrash(s St, a Act) Decision[St, string]    { stepWitness(DoneAfterCrashWitness, s, a) }
+
+type LateAck machine[St, Act] {
+	initial: first(),
+	step:    stepLateAck,
+
+	law Reached reaches Seen,
+}
+
+type DoneAfterRecovery machine[St, Act] {
+	initial: first(),
+	step:    stepDoneAfterRecovery,
+
+	law Reached reaches Seen,
+}
+
+type DoneAfterCrash machine[St, Act] {
+	initial: first(),
+	step:    stepDoneAfterCrash,
+
+	law Reached reaches Seen,
+}

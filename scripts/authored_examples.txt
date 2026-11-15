@@ -13,3 +13,4 @@ models/region/region.ergo
 models/runner/runner.ergo
 models/supervise/supervise.ergo
 models/infra/infra.ergo
+models/mq/mq.ergo
