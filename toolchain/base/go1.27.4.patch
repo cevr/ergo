@@ -86,7 +86,7 @@ index c540a8f..b8f5fd2 100644
  		// about yet when dynamically linking.
  		d.reflectSeen = true
 diff --git a/src/cmd/link/internal/ld/decodesym.go b/src/cmd/link/internal/ld/decodesym.go
-index 79d985e..3357d0b 100644
+index 79d985e..35f71f5 100644
 --- a/src/cmd/link/internal/ld/decodesym.go
 +++ b/src/cmd/link/internal/ld/decodesym.go
 @@ -216,6 +216,11 @@ func decodetypeStr(ldr *loader.Loader, arch *sys.Arch, symIdx loader.Sym) string
@@ -101,12 +101,22 @@ index 79d985e..3357d0b 100644
  	if ctxt.loader.SymType(s) == sym.SDYNIMPORT {
  		symData := ctxt.loader.Data(s)
  		addr := decodetypeGcprogShlib(ctxt, symData)
+@@ -268,6 +273,9 @@ func decodeItabType(ldr *loader.Loader, arch *sys.Arch, symIdx loader.Sym) loade
+ // decodeTargetSym finds the symbol pointed to by the pointer slot at offset off in s.
+ func decodeTargetSym(ctxt *Link, arch *sys.Arch, s loader.Sym, off int64) loader.Sym {
+ 	ldr := ctxt.loader
++	if ergoIsBase(ldr, s) && ldr.IsExternal(s) {
++		return ergoTypeAt(ldr, s, off) // Ergo: a base type has no relocations
++	}
+ 	if ldr.SymType(s) == sym.SDYNIMPORT {
+ 		// In this case, relocations are not associated with a
+ 		// particular symbol. Instead, they are all listed together
 diff --git a/src/cmd/link/internal/ld/ergobase.go b/src/cmd/link/internal/ld/ergobase.go
 new file mode 100644
-index 0000000..d3babb3
+index 0000000..de80804
 --- /dev/null
 +++ b/src/cmd/link/internal/ld/ergobase.go
-@@ -0,0 +1,513 @@
+@@ -0,0 +1,537 @@
 +// Copyright 2026 The Ergo Authors. All rights reserved.
 +// Use of this source code is governed by a BSD-style
 +// license that can be found in the LICENSE file.
@@ -357,11 +367,12 @@ index 0000000..d3babb3
 +
 +var (
 +	ergoTab      *ergoTable
-+	ergoExe      *elf.File    // the base executable of a user link
-+	ergoBaseSect *sym.Section // the section every base symbol claims: never laid out
-+	ergoLoaded   int          // packages a user link loaded
-+	ergoFromBase int          // symbols a user link took from the base
-+	ergoWon      int          // of them, defined by the user's objects too
++	ergoExe      *elf.File      // the base executable of a user link
++	ergoBaseSect *sym.Section   // the section every base symbol claims: never laid out
++	ergoLoaded   int            // packages a user link loaded
++	ergoFromBase int            // symbols a user link took from the base
++	ergoWon      int            // of them, defined by the user's objects too
++	ergoTypes    map[uint64]int // a type record by its address (ergoTypeAt)
 +)
 +
 +// ergoIsBase reports a symbol a user link takes from the base.
@@ -427,6 +438,29 @@ index 0000000..d3babb3
 +	ldr.SetSymValue(s, int64(r.Value))
 +	ldr.SetSymSect(s, ergoBaseSect)
 +	ergoFromBase++
++}
++
++// ergoTypeAt is the type descriptor of the base at addr, the target of a
++// pointer in a base type's bytes (decodeTargetSym): a base symbol has no
++// relocations in a user link, its bytes hold the address.
++func ergoTypeAt(ldr *loader.Loader, s loader.Sym, off int64) loader.Sym {
++	if ergoTypes == nil {
++		ergoTypes = map[uint64]int{}
++		for i := range ergoTab.n {
++			if name, r := ergoTab.rec(i); strings.HasPrefix(name, "type:") && !strings.HasPrefix(name, "type:.") {
++				ergoTypes[r.Value] = i
++			}
++		}
++	}
++	addr := binary.LittleEndian.Uint64(ldr.Data(s)[off:])
++	i, ok := ergoTypes[addr]
++	if !ok {
++		Exitf("-ergouser: %s points at %#x, no type of the base image", ldr.SymName(s), addr)
++	}
++	name, r := ergoTab.rec(i)
++	t := ldr.LookupOrCreateSym(name, int(r.Ver))
++	ergoFill(ldr, t, r)
++	return t
 +}
 +
 +// ergoHooks starts a user link: it reads the table and the base, places
