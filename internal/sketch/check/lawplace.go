@@ -21,20 +21,24 @@ import (
 //     holds for it by construction and only a top-level law is judged. A
 //     law the parser derived (a refinement's or a codec pair's) is stated
 //     at its declaration and is not judged either.
-//  2. A law helper is not a subject: a function that is not an operation
-//     of a type (no receiver, and no x.f(…) reaches it), a package let or
-//     a context, other than main, every one of whose users
-//     is a law, a test or another helper. The subjects a helper names are
-//     the law's subjects, at any depth, after the ones the law names itself.
-//     So a helper never pins a law to a file of helpers (a laws file).
+//  2. A law helper is not a subject: an unexported declaration every one
+//     of whose users is a law, a test or another helper. It is a function
+//     other than main with no receiver, a package let or a context, or a
+//     type with no extern, origin or derive, with the functions dot-called
+//     on it; an exported function dot-called on a package type is surface,
+//     never a helper. The subjects a helper names are the law's subjects,
+//     at any depth, after the ones the law names itself. So a helper never
+//     pins a law to a file of helpers (a laws file).
 //  3. A top-level law sits in a file that declares one of its subjects;
 //     else S115 at its name names each subject's file. A law with no
 //     subject in its package (it names only the prelude, std or imports)
-//     is S115 too: it belongs to the package it is about.
+//     is S115 too: it belongs to the package it is about. A package with
+//     another diagnostic gets no S115 (reportLawPlacements).
 //
-// Law.Subjects and Law.Helpers carry the verdict to ergo fix (lawfix),
-// which moves a misplaced law into its first subject's file, and each
-// helper only laws use beside the first law that uses it.
+// Law.Subjects, Law.FixSubjects and Package.LawHelpers carry the verdict
+// to ergo fix (lawfix), which moves a misplaced law beside its main
+// subject (the one its name names, else the first), and each helper beside
+// the first law or test that uses it.
 //
 // Prior art: Go keeps a package's examples and tests in _test files of the
 // package, Rust keeps unit tests in a `mod tests` of the file they test,
@@ -57,10 +61,6 @@ func (l *Law) File() *syntax.File {
 	}
 	return l.file.syntax
 }
-
-// lawPlacementReported turns S115 on once the repository's laws sit with
-// their subjects (LAWLOC: the rule and ergo fix land first, the move next).
-const lawPlacementReported = false
 
 // ImportLocalName is the name an import binds: its alias, else its path's
 // default name (its last element, or a Go package's name).
@@ -389,7 +389,19 @@ func (c *checker) checkLawPlacement() {
 	for _, law := range top {
 		law.Subjects = g.subjects(law.Decl, helper)
 		law.FixSubjects = g.subjects(law.Decl, fixHelper)
-		if lawPlacementReported {
+	}
+}
+
+// reportLawPlacements applies rule 3, after every other pass. A package
+// with another diagnostic gets no S115: an unresolved name is no subject,
+// so where its laws belong is not known yet, and the other diagnostic is
+// the one to fix first.
+func (c *checker) reportLawPlacements() {
+	if len(c.diags) > 0 {
+		return
+	}
+	for _, law := range c.pkg.Laws {
+		if law.Owner == nil && law.Machine == nil && law.Decl.Derived == nil && law.Decl.Pair == nil {
 			c.reportLawPlacement(law)
 		}
 	}
