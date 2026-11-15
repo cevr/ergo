@@ -167,6 +167,9 @@ type funcCtx struct {
 	// thread is the pointer variant being lowered (thread.go): its exits
 	// keep the threaded record in *p.
 	thread *threadFrame
+	// vwalk is the value walk of the function being lowered (thread.go
+	// reads its uses).
+	vwalk *valueWalk
 	// Result positions of control expressions in a law frame. The selected
 	// branch writes its position alongside its value; ordinary subexpressions
 	// do not become the primary site of an enclosing comparison.
@@ -377,6 +380,9 @@ func (fc *funcCtx) stmt(s syntax.Stmt) bool {
 // keeps its one type (196u).
 func (fc *funcCtx) let(d *syntax.VarDecl) {
 	for _, spec := range d.Specs {
+		if fc.threadLet(spec) {
+			continue // thread.go
+		}
 		if spec.Pattern != nil || len(spec.Names) != 1 || len(spec.Values) > 1 {
 			fc.letPattern(spec)
 			continue

@@ -1078,10 +1078,10 @@ func (l *lowerer) emitBody(fd *funcDecl, known bool, sp *specCopy, drop bool) {
 	if thread {
 		// The pointer variant (thread.go): the owned body, its threaded
 		// parameter taken as *T.
-		if tf = l.threadOf(f); tf == nil || known || sp != nil || drop || slot || fd.extern != "" || fd.method != nil || fd.thread == "" {
+		if tf = l.threadOf(f); tf == nil || known || sp != nil || drop || slot || fd.extern != "" || fd.method != nil && (tf.index != 0 || fd.ptr) || fd.thread == "" {
 			ice(site, "the pointer variant of %s is not a plain function", f.Name)
 		}
-		bodyName = fd.thread
+		bodyName, methodName = fd.thread, fd.thread
 	}
 
 	if fd.method != nil {
@@ -1096,10 +1096,15 @@ func (l *lowerer) emitBody(fd *funcDecl, known bool, sp *specCopy, drop bool) {
 		if len(args) > 0 {
 			recv += "[" + strings.Join(args, ", ") + "]"
 		}
-		if fd.ptr {
+		if fd.ptr || tf != nil {
 			recv = "*" + recv
 		}
 		paramNames[0] = name(0)
+		if tf != nil {
+			// The pointer variant of a method: the receiver is the
+			// threaded record (thread.go).
+			fc.locals[tf.held] = "(*" + paramNames[0] + ")"
+		}
 		head.WriteString("func (" + paramNames[0] + " " + recv + ") " + methodName + "(")
 		wrapHead = "func (" + paramNames[0] + " " + recv + ") " + fd.name + "("
 		recvName = paramNames[0]
@@ -1241,7 +1246,7 @@ func (l *lowerer) emitBody(fd *funcDecl, known bool, sp *specCopy, drop bool) {
 		directive = l.directive(f.Decl)
 	}
 	fc.depth = 1
-	l.analyzeValues(f.Decl, f.Pkg.Info)
+	fc.vwalk = l.analyzeValues(f.Decl, f.Pkg.Info)
 	fc.goGeneric = sp == nil && len(own) > 0
 	fc.scalarSet = l.scalarVars(f)
 	if l.ir != nil && !known && sp == nil && !owned && !slot && !thread && !needsFrame && len(own) == 0 {

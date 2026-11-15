@@ -108,7 +108,10 @@ func (l *lowerer) threadFnOf(f *check.Func) *threadFn {
 	if f.Sig.Fallible || len(rowElems(f.Sig.Errors)) > 0 {
 		return nil
 	}
-	if td, _ := l.methodReceiver(f); td != nil {
+	// A function lowered as a Go method on T threads its receiver alone:
+	// its variant is a method on *T.
+	td, ptrRecv := l.methodReceiver(f)
+	if td != nil && ptrRecv {
 		return nil
 	}
 	info := f.Pkg.Info
@@ -139,7 +142,7 @@ func (l *lowerer) threadFnOf(f *check.Func) *threadFn {
 			bound = &op
 		}
 	}
-	if bound == nil || bound.index >= len(f.Sig.Params) {
+	if bound == nil || bound.index >= len(f.Sig.Params) || td != nil && bound.index != 0 {
 		return nil
 	}
 	elem := f.Sig.Params[bound.index].Type
@@ -197,7 +200,7 @@ func (l *lowerer) reserveThreads(pkgs []*check.Package) {
 	}
 	for _, p := range pkgs {
 		for _, f := range l.canon.funcs(p) {
-			if l.threadOf(f) != nil {
+			if td, _ := l.methodReceiver(f); td == nil && l.threadOf(f) != nil {
 				l.pkgName(threadKey(f), f.Name+"Ptr")
 			}
 		}
@@ -210,7 +213,25 @@ func (l *lowerer) threadName(g *check.Func, gd *funcDecl) string {
 	if gd.thread != "" {
 		return gd.thread
 	}
-	gd.thread = l.pkgName(threadKey(g), g.Name+"Ptr")
+	if gd.method != nil {
+		// A method of the same receiver, under a name no field or other
+		// method of the receiver has (as droppedName).
+		taken := map[string]bool{}
+		for _, n := range gd.method.fieldName {
+			taken[n] = true
+		}
+		for _, f := range l.methodsOf(gd.method.tn) {
+			fd := l.funcDecl(f)
+			taken[fd.name], taken[fd.known], taken[fd.dropped] = true, true, true
+		}
+		name := gd.name + "Ptr"
+		for taken[name] {
+			name += "_"
+		}
+		gd.thread = name
+	} else {
+		gd.thread = l.pkgName(threadKey(g), g.Name+"Ptr")
+	}
 	l.pending = append(l.pending, func() {
 		gd.emitThread = true
 		defer func() { gd.emitThread = false }()
@@ -229,15 +250,16 @@ func (fc *funcCtx) threadReady(x *syntax.CallExpr, held *check.Var) (*threadFn, 
 		return nil, nil
 	}
 	c := fc.l.info.Calls[x]
-	if c == nil || c.Kind != check.CallFunc || c.Func == nil || c.Recv != nil || c.StartsTask || c.Site != nil {
+	if c == nil || c.Kind != check.CallFunc || c.Func == nil || c.StartsTask || c.Site != nil {
 		return nil, nil
 	}
 	tf := fc.l.threadOf(c.Func)
-	if tf == nil || tf.index >= len(x.Args) {
+	list := callOperands(x, c)
+	if tf == nil || tf.index >= len(list) {
 		return nil, nil
 	}
 	fd := fc.l.funcDecl(c.Func)
-	if fd.method != nil || fd.extern != "" || fd.fallible {
+	if fd.method != nil && (tf.index != 0 || fd.ptr) || fd.extern != "" || fd.fallible {
 		return nil, nil
 	}
 	// A copied operand keeps the by-value call. The value walk copies a
@@ -245,7 +267,7 @@ func (fc *funcCtx) threadReady(x *syntax.CallExpr, held *check.Var) (*threadFn, 
 	// TestHandoverAgrees), so no program it lowers today copies here; the
 	// check keeps the variant from writing a value someone else holds if
 	// that ever changes.
-	arg := x.Args[tf.index]
+	arg := list[tf.index]
 	id, ok := unparen(arg).(*syntax.Ident)
 	if !ok || fc.l.info.Uses[id] != check.Object(held) || fc.l.vals.clone[arg] || fc.l.vals.clone[id] || fc.scalarOf(held) != nil || fc.l.info.OwnedVars[held] != nil {
 		return nil, nil
@@ -253,7 +275,7 @@ func (fc *funcCtx) threadReady(x *syntax.CallExpr, held *check.Var) (*threadFn, 
 	if !threadPlace(fc.locals[held]) {
 		return nil, nil
 	}
-	for j, a := range x.Args {
+	for j, a := range list {
 		// The held operand is its place's address, never a spill: no
 		// operand after it writes statements or hands a value off (which
 		// would spill it, callArgsOf), and no operand is a part handed to
@@ -289,16 +311,146 @@ func threadPlace(s string) bool {
 // c, with held's address as the threaded operand.
 func (fc *funcCtx) threadText(x *syntax.CallExpr, c *check.Call, tf *threadFn, held *check.Var) string {
 	fd := fc.l.useFunc(c.Func, x)
-	vals := fc.callArgs(x.Args, x)
+	vals := fc.callArgs(callOperands(x, c), x)
 	vals = fc.valueSource(x, c, vals)
 	vals[tf.index] = "&" + fc.locals[held]
+	if fd.method != nil {
+		// A method on *T: the held value's address is the receiver, and
+		// the receiver binds the type arguments.
+		fc.l.took("own-thread")
+		return "(" + vals[0] + ")." + fc.l.threadName(c.Func, fd) + "(" + strings.Join(append(fc.threadLead(x, c, fd), vals[1:]...), ", ") + ")"
+	}
 	head := fc.l.threadName(c.Func, fd) + fc.typeArgs(c.Func.Sig, c.TypeArgs, x)
+	fc.l.took("own-thread")
+	return head + "(" + strings.Join(append(fc.threadLead(x, c, fd), vals...), ", ") + ")"
+}
+
+// threadLead is the operands a call of fd passes before its own: the
+// environment unless fd is pure, then the witnesses, as callText passes
+// them.
+func (fc *funcCtx) threadLead(x *syntax.CallExpr, c *check.Call, fd *funcDecl) []string {
 	lead := fc.witnessArgs(c.Func, fc.l.info.Instances[x], x)
 	if !fd.pure {
 		lead = append(fc.taskDestArgs(x, c, c.Func.Sig), lead...)
 	}
-	fc.l.took("own-thread")
-	return head + "(" + strings.Join(append(lead, vals...), ", ") + ")"
+	return lead
+}
+
+// threadLet lowers `let (x, w) = f(…, u)` to f's pointer variant when it
+// qualifies and nothing reads or writes u after the call, and reports
+// whether it did: x takes the variant's result, and w names u's storage,
+// which holds what the call returned (std cache's `let (l, w) =
+// startLoad(k, u)`). The record is not copied into w.
+func (fc *funcCtx) threadLet(spec *syntax.VarSpec) bool {
+	if len(spec.Values) != 1 || spec.Type != nil {
+		return false
+	}
+	call, ok := unparen(spec.Values[0]).(*syntax.CallExpr)
+	if !ok {
+		return false
+	}
+	var vars [2]*check.Var
+	switch {
+	case spec.Pattern != nil:
+		p := fc.l.info.Patterns[spec.Pattern]
+		if p == nil || p.Kind != check.PatTuple || len(p.Elems) != 2 {
+			return false
+		}
+		for i, e := range p.Elems {
+			switch e.Kind {
+			case check.PatBind:
+				vars[i] = e.Var
+			case check.PatWildcard:
+			default:
+				return false
+			}
+		}
+	case len(spec.Names) == 2:
+		for i, id := range spec.Names {
+			vars[i], _ = fc.l.info.Defs[id].(*check.Var)
+		}
+	default:
+		return false
+	}
+	c := fc.l.info.Calls[call]
+	if c == nil || c.Func == nil {
+		return false
+	}
+	tf := fc.l.threadOf(c.Func)
+	list := callOperands(call, c)
+	if tf == nil || tf.result == nil || tf.index >= len(list) {
+		return false
+	}
+	id, ok := unparen(list[tf.index]).(*syntax.Ident)
+	if !ok {
+		return false
+	}
+	held, _ := fc.l.info.Uses[id].(*check.Var)
+	if held == nil || !fc.threadDeadAfter(held, id) {
+		return false
+	}
+	for _, v := range vars {
+		if v != nil && (fc.l.info.OwnedVars[v] != nil || fc.scalarOf(v) != nil) {
+			return false
+		}
+	}
+	tf, c = fc.threadReady(call, held)
+	if tf == nil {
+		return false
+	}
+	text := fc.threadText(call, c, tf, held)
+	fc.identify(call, c)
+	if x := vars[0]; x != nil {
+		name := fc.declare(x)
+		fc.line("var " + name + " " + fc.goType(x.Type) + " = " + text)
+		if !fc.l.reads[x] {
+			fc.line("_ = " + name)
+		}
+	} else {
+		fc.line("_ = " + text)
+	}
+	if w := vars[1]; w != nil {
+		fc.locals[w] = fc.locals[held]
+	}
+	fc.releaseAt(spec)
+	return true
+}
+
+// threadDeadAfter reports whether held has no use after its operand id:
+// every use and write of held in the body comes before id or lies in
+// another arm of a match or if around it, and no loop
+// around id lies outside held's declaration (a later pass would read it).
+// The value walk copies an owned operand that has any later use (tsplit in
+// TestHandoverAgrees: threadReady refuses it), so no program it lowers
+// today reaches here with a later use; the check keeps w from naming a
+// storage someone writes if that ever changes.
+func (fc *funcCtx) threadDeadAfter(held *check.Var, id *syntax.Ident) bool {
+	w := fc.vwalk
+	if w == nil || w.vars == nil || w.vars[held] == nil {
+		return false
+	}
+	vv := w.vars[held]
+	var at *vocc
+	for _, o := range vv.occs {
+		if o.id == id {
+			at = o
+		}
+	}
+	if at == nil {
+		return false
+	}
+	for _, l := range at.loops {
+		if !containsNode(vv.loops, l) {
+			return false
+		}
+	}
+	for _, o := range append(append([]*vocc{}, vv.occs...), vv.writes...) {
+		// A use in another arm of one match or if never runs after it.
+		if o != at && o.pre > at.pre && !w.exclusive(at.id, o.id) {
+			return false
+		}
+	}
+	return true
 }
 
 // threadAssign lowers `u = f(…, u)` to f's pointer variant when it
@@ -333,7 +485,12 @@ func (fc *funcCtx) threadExit(x syntax.Expr) {
 	ux := unparen(x)
 	isHeld := func(e syntax.Expr) bool {
 		id, ok := unparen(e).(*syntax.Ident)
-		return ok && fc.l.info.Uses[id] == check.Object(held) && !fc.l.vals.clone[e] && !fc.l.vals.clone[id]
+		if !ok || fc.l.vals.clone[e] || fc.l.vals.clone[id] {
+			return false
+		}
+		// u, or a name threadLet bound to u's storage.
+		v, _ := fc.l.info.Uses[id].(*check.Var)
+		return v == held || v != nil && fc.locals[v] != "" && fc.locals[v] == fc.locals[held]
 	}
 	store := func(e syntax.Expr) {
 		fc.line("*" + t.p + " = " + fc.value(e))

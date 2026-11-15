@@ -164,7 +164,22 @@ func (g *handoverGen) stmt() {
 	case 34:
 		// The threaded helpers called on a let mut.
 		g.reached["thread via a call"] = true
-		g.bind(fmt.Sprintf("viaCall(b%d, %d)", i, v), tadd(v, tset(v, src)))
+		u := tadd(v, tset(v, src))
+		u.n += v + 1 // tbump twice
+		// tsplit
+		u.n++
+		w := u.copy()
+		w.n += v
+		n := w.n
+		n1, zb := n+len(w.items), hbag{items: w.items, n: w.n + n}
+		// tpick
+		zb.n++
+		if v%2 == 0 {
+			zb.n += 2 * v
+		} else {
+			zb.n += v + 1
+		}
+		g.bind(fmt.Sprintf("viaCall(b%d, %d)", i, v), hbag{items: zb.items, n: zb.n + n1 + zb.n})
 	case 31:
 		// A let mut of a live slice in a loop that reads it again.
 		g.reached["loop take"] = true
@@ -722,11 +737,54 @@ func viaRef(b Bag, x int) string {
 	"\(a),\(c),\(d)," + dig(e.Items) + ",\(e.N)"
 }
 
+// tbump takes the Bag first, so it lowers to a Go method: its pointer
+// variant is a method on *Bag.
+func tbump(t Bag, x int) Bag {
+	let mut u = t
+	u.N += x
+	u
+}
+
+// tsplit binds a call's result with a let pattern, then overwrites u: the
+// call's operand is a copy and w its own value. viaCall's let of tsplit
+// has u dead after it: w is u's storage.
+func tsplit(x int, t Bag) (int, Bag) {
+	let mut u = t
+	u.N += 1
+	let (n, w) = tfin(x, u)
+	u = Bag{Items: []int{}, N: n}
+	(n + len(w.Items), Bag{Items: w.Items, N: w.N + u.N})
+}
+
+// tpick binds tlast's result with a let pattern in one arm of an if; the
+// other arm uses u later in the source, but never after it: w is u's
+// storage.
+func tlast(x int, t Bag) (int, Bag) {
+	let mut u = t
+	u.N += x * 2
+	(u.N, u)
+}
+
+func tpick(x int, t Bag) (int, Bag) {
+	let mut u = t
+	u.N += 1
+	if x % 2 == 0 {
+		let (n, w) = tlast(x, u)
+		(n, w)
+	} else {
+		tfin(x + 1, u)
+	}
+}
+
 func viaCall(b Bag, x int) Bag {
 	let mut u = b
 	u = tset(x, u)
 	u = tadd(x, u)
-	u
+	u = tbump(u, x)
+	u = u.tbump(1)
+	let (n, w) = tsplit(x, u)
+	let (m, z) = tpick(x, w)
+	Bag{Items: z.Items, N: z.N + n + m}
 }
 
 func run() string {
@@ -790,7 +848,7 @@ func TestHandoverAgrees(t *testing.T) {
 	}
 	// The rule takes every shortcut somewhere: else the property proves
 	// nothing about it.
-	for _, form := range []string{"ergo.LineageAppend(", "ergo.SlicesConcatOwned[", "ringOwned(", "mkOwned(", "ergo.AppendPoison(", "ergo.LineageAppendCheck(", "taddPtr(", "tsetPtr(", "tfinPtr(", "tstepPtr(", "tswapPtr(", "tsharePtr("} {
+	for _, form := range []string{"ergo.LineageAppend(", "ergo.SlicesConcatOwned[", "ringOwned(", "mkOwned(", "ergo.AppendPoison(", "ergo.LineageAppendCheck(", "taddPtr(", "tsetPtr(", "tfinPtr(", "tstepPtr(", "tswapPtr(", "tsharePtr(", "tbumpPtr(", "tsplitPtr(", "tlastPtr(", "tpickPtr("} {
 		found := false
 		for _, p := range programs {
 			if strings.Contains(p.mainGo(), form) {
