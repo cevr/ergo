@@ -1,5 +1,5 @@
 // The domain's tests: examples of each form and failure and a whole
-// build over a fixed Source (the laws run in laws.ergo).
+// build over a fixed Source (the laws sit beside what they are about).
 
 import slices
 import strings
@@ -179,6 +179,6 @@ test FilesKeepTheSourceLaws(path string) {
 }
 
 test SpiceReachesEveryMarkupByte {
-	assert Spice("abz_-") == "<>&\"'"
+	assert spice("abz_-") == "<>&\"'"
 	assert !Inert("<") && !Inert("a & b") && Inert("&lt;&amp;") && Inert("")
 }

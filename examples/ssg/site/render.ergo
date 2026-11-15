@@ -9,6 +9,15 @@ type Value = Text{S string} | Record{Fields Map[string, Value]} | List{Items []V
 // changed in place, so a loop body cannot leak a name.
 type Scope = Top{Vars Map[string, Value]} | Bound{Name string, V Value, Outer Scope}
 
+// RenderingIsDeterministic: one template over one scope renders one text,
+// or fails one failure, every time. A record's fields are a Map, whose
+// order a for over it does not fix, so no rendering may depend on it.
+law RenderingIsDeterministic(s string, items []string) {
+	let source = "{{ for x in xs }}[{{ x }}]{{ end }}{{ r.a }}{{ raw r }}" + spice(s)
+	let scope = scopeOf(spice(s), items)
+	outcome(source, scope) == outcome(source, scope)
+}
+
 // Library is the templates an include can name, by name.
 type Library { Templates Map[string, Template] }
 
