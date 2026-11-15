@@ -52,7 +52,14 @@ import (
 //     the window of every undo row so far while it writes only another
 //     field of the binder, before a push and after a cut of the stack
 //     (storeread.go, keptRead of a view's window, deadFor); the clone of
-//     the window at each step allocated O(n²) bytes.
+//     the window at each step allocated O(n²) bytes;
+//   - testdata/ownarms, fk-chat's step (FK1) on n signals: two arms of one
+//     step extend Online's log by turns, through a runner that reads the
+//     old state after each step (own-lineage); with a token per site
+//     (mutant own-lineage-token-per-site) each change of arm copied the
+//     log, d2/d1 3.68 in bytes, and the head 2.00 (2026-11-15). Its base
+//     size is one where Go's append growth steps give the head near 2.00
+//     (at 4000 they give 2.84).
 //
 // The guard is a ratio of counts, never of time: with d1 = A(2n) - A(n)
 // and d2 = A(4n) - A(2n), for A the heap allocations and, apart, their
@@ -85,7 +92,7 @@ func TestHandoverGrowsLinearly(t *testing.T) {
 	if cli == "" {
 		cli = buildTestCLI(t)
 	}
-	ws := smokeWorkspace(t, "examples/mdhtml", "examples/router", "cmd/ergo/testdata/ownring", "cmd/ergo/testdata/ownvt", "cmd/ergo/testdata/ownedit", "cmd/ergo/testdata/ownwindow", "cmd/ergo/testdata/owncache", "cmd/ergo/testdata/ownsince")
+	ws := smokeWorkspace(t, "examples/mdhtml", "examples/router", "cmd/ergo/testdata/ownring", "cmd/ergo/testdata/ownvt", "cmd/ergo/testdata/ownedit", "cmd/ergo/testdata/ownwindow", "cmd/ergo/testdata/owncache", "cmd/ergo/testdata/ownsince", "cmd/ergo/testdata/ownarms")
 	dir := t.TempDir()
 	type program struct {
 		name string
@@ -128,6 +135,9 @@ func TestHandoverGrowsLinearly(t *testing.T) {
 			return exec.Command(bin, strconv.Itoa(n)), ""
 		}},
 		{"ownsince", filepath.Join(ws, "cmd", "ergo", "testdata", "ownsince", "since.ergo"), 1000, "", func(bin string, n int) (*exec.Cmd, string) {
+			return exec.Command(bin, strconv.Itoa(n)), ""
+		}},
+		{"ownarms", filepath.Join(ws, "cmd", "ergo", "testdata", "ownarms", "arms.ergo"), 1000, "ownarms/arms.ergo:23:15 one extender", func(bin string, n int) (*exec.Cmd, string) {
 			return exec.Command(bin, strconv.Itoa(n)), ""
 		}},
 	}

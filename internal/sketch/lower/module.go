@@ -294,7 +294,7 @@ type lowerer struct {
 	rtName, timeName, taskName string
 	// lineages numbers the one-extender sites, each a Lineage of the
 	// package's array (handover.go, own-lineage).
-	lineages  map[*syntax.CallExpr]int
+	lineages  map[any]int
 	embedName string
 	embedUsed bool
 	// hostImports are the Go packages a lowered call of a user extern

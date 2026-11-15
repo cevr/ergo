@@ -1,0 +1,61 @@
+// ownarms (TestHandoverGrowsLinearly): fk-chat's step (FK1, wf10 corpus
+// FK fk14-row15) cut to its log. Two arms of one step extend the same
+// field, Online's log: a frame from the server and a sent line. The step
+// takes its state from a caller that reads the old state after it, so the
+// log's Appends are one-extender sites (own-lineage), not owned ones. With
+// a token per site, each change of arm copied the whole log: a run that
+// sends every other line was quadratic. Run: ownarms N steps N signals.
+
+import os
+import strconv
+
+type Said { Text string, Mine bool }
+
+type Online { Log []Said, Sent int }
+
+type Signal = Received{Text string} | Sent{Text string}
+
+func step(o Online, sig Signal) Online {
+	match sig {
+	case Received as r:
+		Online{..o, Log: o.Log.Append(Said{Text: r.Text, Mine: false})}
+	case Sent as t:
+		Online{Log: o.Log.Append(Said{Text: t.Text, Mine: true}), Sent: o.Sent + 1}
+	}
+}
+
+// signal is the i-th signal: a frame, then a sent line, by turns.
+func signal(i int) Signal {
+	if i % 2 == 1 {
+		return Sent{Text: "line"}
+	}
+	Received{Text: "frame"}
+}
+
+// run steps s through the signals i to n, as a machine's runner does: it
+// holds one state, and reads the old one after the step (its length here).
+func run(s Online, i int, n int) Online {
+	if i == n {
+		return s
+	}
+	let next = step(s, signal(i))
+	if len(next.Log) != len(s.Log) + 1 {
+		return s
+	}
+	run(next, i + 1, n)
+}
+
+func main() fails os.Exit needs Ambient {
+	let args = os.NewHost().Args()
+	if len(args) != 1 {
+		return os.Exit{Code: 2, Message: "usage: ownarms N"}
+	}
+	let n = strconv.Atoi(args[0]) catch {
+	case strconv.Malformed, strconv.OutOfRange:
+		return os.Exit{Code: 2, Message: "N"}
+	}
+	let s = run(Online{Log: []Said{}, Sent: 0}, 0, n)
+	if len(s.Log) != n || s.Sent != n / 2 {
+		return os.Exit{Code: 1, Message: "lost lines"}
+	}
+}

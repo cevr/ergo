@@ -125,22 +125,23 @@ func valueRule() bool { return valueLowering != "alias" }
 
 // valueFacts are the decisions of the analysis, keyed by syntax node.
 type valueFacts struct {
-	clone    map[syntax.Expr]bool       // values copied where they are lowered
-	inPlace  map[*syntax.CallExpr]bool  // Append, Delete and Put calls that write their source
-	roots    map[syntax.Node]*valueWalk // analyzed bodies
-	fresh    map[*check.Func]int8       // 1 deciding, 2 fresh, 3 not fresh
-	consumed map[syntax.Expr]bool       // arguments an owned parameter takes in place (V5)
-	handed   map[syntax.Expr]bool       // arguments a rebinding hands over to a pure body (V7)
-	from     map[fromKey]int8           // freshFrom: 1 deciding, 2 fresh, 3 not fresh
-	fromAll  map[*check.Func]int8       // freshAll (handover.go): 1 deciding, 2 fresh, 3 not fresh
-	consumes map[*syntax.CallExpr]bool  // calls of a runtime/v1 body's owned form: their first operand is consumed
-	owned    map[*syntax.FuncDecl][]ownedParam
-	ownCall  map[*syntax.CallExpr]bool     // calls that pass owned arguments unshared (V5)
-	refSites map[*syntax.CallExpr]*refSite // Update and Modify calls whose literal owns the held value (V6)
-	goShare  map[syntax.Expr]bool          // Go calls and Go field reads whose Map or slice value only Go takes, as Go holds it (H4, H5)
-	lineage  map[*syntax.CallExpr]bool     // one-extender Append sites (handover.go, own-lineage)
-	field    map[*syntax.CallExpr]bool     // Appends in place on a dead field path (handover.go, own-field)
-	moved    map[syntax.Expr]bool          // reads of a place its next write overwrites whole: a take or a reslice (V7, moves.go)
+	clone     map[syntax.Expr]bool       // values copied where they are lowered
+	inPlace   map[*syntax.CallExpr]bool  // Append, Delete and Put calls that write their source
+	roots     map[syntax.Node]*valueWalk // analyzed bodies
+	fresh     map[*check.Func]int8       // 1 deciding, 2 fresh, 3 not fresh
+	consumed  map[syntax.Expr]bool       // arguments an owned parameter takes in place (V5)
+	handed    map[syntax.Expr]bool       // arguments a rebinding hands over to a pure body (V7)
+	from      map[fromKey]int8           // freshFrom: 1 deciding, 2 fresh, 3 not fresh
+	fromAll   map[*check.Func]int8       // freshAll (handover.go): 1 deciding, 2 fresh, 3 not fresh
+	consumes  map[*syntax.CallExpr]bool  // calls of a runtime/v1 body's owned form: their first operand is consumed
+	owned     map[*syntax.FuncDecl][]ownedParam
+	ownCall   map[*syntax.CallExpr]bool         // calls that pass owned arguments unshared (V5)
+	refSites  map[*syntax.CallExpr]*refSite     // Update and Modify calls whose literal owns the held value (V6)
+	goShare   map[syntax.Expr]bool              // Go calls and Go field reads whose Map or slice value only Go takes, as Go holds it (H4, H5)
+	lineage   map[*syntax.CallExpr]bool         // one-extender Append sites (handover.go, own-lineage)
+	lineageOf map[*syntax.CallExpr]lineageField // their token keys (handover.go)
+	field     map[*syntax.CallExpr]bool         // Appends in place on a dead field path (handover.go, own-field)
+	moved     map[syntax.Expr]bool              // reads of a place its next write overwrites whole: a take or a reslice (V7, moves.go)
 }
 
 // ownedParam is an owned parameter (V5): its index, counting a dot call's
@@ -158,22 +159,23 @@ type ownedParam struct {
 func (l *lowerer) valueFacts() *valueFacts {
 	if l.vals == nil {
 		l.vals = &valueFacts{
-			clone:    map[syntax.Expr]bool{},
-			inPlace:  map[*syntax.CallExpr]bool{},
-			roots:    map[syntax.Node]*valueWalk{},
-			fresh:    map[*check.Func]int8{},
-			consumed: map[syntax.Expr]bool{},
-			handed:   map[syntax.Expr]bool{},
-			from:     map[fromKey]int8{},
-			fromAll:  map[*check.Func]int8{},
-			consumes: map[*syntax.CallExpr]bool{},
-			owned:    map[*syntax.FuncDecl][]ownedParam{},
-			ownCall:  map[*syntax.CallExpr]bool{},
-			refSites: map[*syntax.CallExpr]*refSite{},
-			goShare:  map[syntax.Expr]bool{},
-			lineage:  map[*syntax.CallExpr]bool{},
-			field:    map[*syntax.CallExpr]bool{},
-			moved:    map[syntax.Expr]bool{},
+			clone:     map[syntax.Expr]bool{},
+			inPlace:   map[*syntax.CallExpr]bool{},
+			roots:     map[syntax.Node]*valueWalk{},
+			fresh:     map[*check.Func]int8{},
+			consumed:  map[syntax.Expr]bool{},
+			handed:    map[syntax.Expr]bool{},
+			from:      map[fromKey]int8{},
+			fromAll:   map[*check.Func]int8{},
+			consumes:  map[*syntax.CallExpr]bool{},
+			owned:     map[*syntax.FuncDecl][]ownedParam{},
+			ownCall:   map[*syntax.CallExpr]bool{},
+			refSites:  map[*syntax.CallExpr]*refSite{},
+			goShare:   map[syntax.Expr]bool{},
+			lineage:   map[*syntax.CallExpr]bool{},
+			lineageOf: map[*syntax.CallExpr]lineageField{},
+			field:     map[*syntax.CallExpr]bool{},
+			moved:     map[syntax.Expr]bool{},
 		}
 	}
 	return l.vals

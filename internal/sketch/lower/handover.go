@@ -405,7 +405,21 @@ func (w *valueWalk) lineageSites() {
 			continue
 		}
 		w.vf.lineage[call] = true
+		sel := unparen(w.recvOf(call)).(*syntax.SelectorExpr)
+		w.vf.lineageOf[call] = lineageField{w.typeOf(sel.X).(*check.Named).Obj, sel.Sel.Name}
 	}
+}
+
+// lineageField is the token key of a one-extender site: the record type
+// and the field its receiver reads. The sites that extend one field share
+// a token, so a machine whose steps extend a log from two arms (fk-chat's
+// Received and Sent) appends in place whichever arm made the log last;
+// with a token per site, each change of arm copied the whole log (FK1,
+// fk14-row15). Any sharing is sound: a site appends in place only on the
+// exact slice its token's sites made last (runtime/v1 Lineage).
+type lineageField struct {
+	rec   *check.TypeName
+	field string
 }
 
 // deadField reports an Append on a field path of a local that is dead
@@ -510,15 +524,20 @@ func (fc *funcCtx) handoverAppend(x *syntax.CallExpr, c *check.Call, vals []stri
 }
 
 // lineageToken is the Go text of the token of the one-extender site x: an
-// element of the package's array of Lineages, one per site.
+// element of the package's array of Lineages, one per record field that
+// sites extend (lineageField).
 func (l *lowerer) lineageToken(x *syntax.CallExpr) string {
 	if l.lineages == nil {
-		l.lineages = map[*syntax.CallExpr]int{}
+		l.lineages = map[any]int{}
 	}
-	i, ok := l.lineages[x]
+	var key any = x
+	if k, ok := l.vals.lineageOf[x]; ok {
+		key = k
+	}
+	i, ok := l.lineages[key]
 	if !ok {
 		i = len(l.lineages)
-		l.lineages[x] = i
+		l.lineages[key] = i
 	}
 	return l.pkgName(lineagesKey, "ergoLineages") + "[" + strconv.Itoa(i) + "]"
 }
