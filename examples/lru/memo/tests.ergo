@@ -1,4 +1,4 @@
-// The Memo's tests: examples (the laws run in laws.ergo).
+// The Memo's tests: examples (the laws sit beside what they are about).
 
 import lru/cache
 import strings
@@ -22,14 +22,14 @@ test EvictedResultIsLoadedAgain {
 
 test ForgetDropsOne {
 	let mut m = try New[int, int](3)
-	let _ = m.Get(2, Square)
+	let _ = m.Get(2, square)
 	assert m.Forget(2) && !m.Forget(2)
 	assert m.CountsOf().Size == 0
 }
 
 test FailureIsPassedOn {
 	let mut m = try New[int, int](3)
-	let got = m.Get(7, Never) catch {
+	let got = m.Get(7, never) catch {
 	case Gone as g:
 		-g.Key
 	}
