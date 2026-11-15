@@ -44,7 +44,7 @@
       "to": "func (r *Rand) Integer(bits uint, signed bool) uint64 {\n\treturn uint64(r.stream.I64())\n",
       "rule": "Integer replay uses canonical sign and magnitude, not distribution branches.",
       "killers": ["lower:TestIntegerShrinksReachBoundary"],
-      "anchor": {"text": "Replace(harnessGo + harnessReachGo)"}
+      "anchor": {"file": "internal/sketch/lower/tests.go","text": "strconv.Quote(runtimeModule+\"/runtime/testkit\")"}
     },
     {"name":"cu6-into-hops-lost", "origin":"wf10 CU6", "file":"internal/sketch/std/http/network.ergo", "from":"try fetchInto(n.origins, n.anyOrigin, n.limits, n.hops,", "to":"try fetchInto(n.origins, n.anyOrigin, n.limits, -1,", "rule":"The streamed provider keeps the Network's redirect policy.", "killers":["lower:TestHTTPNetworkRuns"], "anchor":{"tests":["lower:TestHTTPNetworkRuns"]}},
     {"name":"cu6-file-parts-dropped", "origin":"wf10 CU6", "file":"internal/sketch/std/http/network.ergo", "from":"{ try file.Put(part) }", "to":"{ }", "rule":"FetchFile writes every part of the body to its file.", "killers":["lower:TestHTTPNetworkRuns"], "anchor":{"tests":["lower:TestHTTPNetworkRuns"]}},
@@ -451,7 +451,8 @@
         "lower:TestArgumentTextRoundTrips"
       ],
       "anchor": {
-        "text": "Replace(harnessGo + harnessReachGo)"
+        "file": "internal/sketch/lower/tests.go",
+        "text": "strconv.Quote(runtimeModule+\"/runtime/testkit\")"
       }
     },
     {
@@ -465,7 +466,8 @@
         "lower:TestArgumentTextRoundTrips"
       ],
       "anchor": {
-        "text": "Replace(harnessGo + harnessReachGo)"
+        "file": "internal/sketch/lower/tests.go",
+        "text": "strconv.Quote(runtimeModule+\"/runtime/testkit\")"
       }
     },
     {
@@ -479,7 +481,8 @@
         "lower:TestArgumentTextRoundTrips"
       ],
       "anchor": {
-        "text": "Replace(harnessGo + harnessReachGo)"
+        "file": "internal/sketch/lower/tests.go",
+        "text": "strconv.Quote(runtimeModule+\"/runtime/testkit\")"
       }
     },
     {
@@ -493,7 +496,8 @@
         "lower:TestArgumentTextRoundTrips"
       ],
       "anchor": {
-        "text": "Replace(harnessGo + harnessReachGo)"
+        "file": "internal/sketch/lower/tests.go",
+        "text": "strconv.Quote(runtimeModule+\"/runtime/testkit\")"
       }
     },
     {
@@ -507,7 +511,8 @@
         "lower:TestArgumentTextRoundTrips"
       ],
       "anchor": {
-        "text": "Replace(harnessGo + harnessReachGo)"
+        "file": "internal/sketch/lower/tests.go",
+        "text": "strconv.Quote(runtimeModule+\"/runtime/testkit\")"
       }
     },
     {
@@ -521,7 +526,8 @@
         "lower:TestAssertLiteralsReadBack"
       ],
       "anchor": {
-        "text": "Replace(harnessGo + harnessReachGo)"
+        "file": "internal/sketch/lower/tests.go",
+        "text": "strconv.Quote(runtimeModule+\"/runtime/testkit\")"
       }
     },
     {
@@ -535,7 +541,8 @@
         "lower:TestArgumentTextRoundTrips"
       ],
       "anchor": {
-        "text": "Replace(harnessGo + harnessReachGo)"
+        "file": "internal/sketch/lower/tests.go",
+        "text": "strconv.Quote(runtimeModule+\"/runtime/testkit\")"
       }
     },
     {
@@ -549,7 +556,8 @@
         "lower:TestArgumentTextRoundTrips"
       ],
       "anchor": {
-        "text": "Replace(harnessGo + harnessReachGo)"
+        "file": "internal/sketch/lower/tests.go",
+        "text": "strconv.Quote(runtimeModule+\"/runtime/testkit\")"
       }
     },
     {
@@ -566,7 +574,8 @@
         "lower:TestLowerPackages"
       ],
       "anchor": {
-        "text": "Replace(harnessGo + harnessReachGo)"
+        "file": "internal/sketch/lower/tests.go",
+        "text": "strconv.Quote(runtimeModule+\"/runtime/testkit\")"
       }
     },
     {
@@ -580,7 +589,8 @@
         "lower:TestArgumentTextRoundTrips"
       ],
       "anchor": {
-        "text": "Replace(harnessGo + harnessReachGo)"
+        "file": "internal/sketch/lower/tests.go",
+        "text": "strconv.Quote(runtimeModule+\"/runtime/testkit\")"
       }
     },
     {
@@ -607,7 +617,8 @@
         "lower:TestTestRunnerModelPart1"
       ],
       "anchor": {
-        "text": "Replace(harnessGo + harnessReachGo)"
+        "file": "internal/sketch/lower/tests.go",
+        "text": "strconv.Quote(runtimeModule+\"/runtime/testkit\")"
       }
     },
     {
@@ -621,7 +632,8 @@
         "lower:TestArgumentTextRoundTrips"
       ],
       "anchor": {
-        "text": "Replace(harnessGo + harnessReachGo)"
+        "file": "internal/sketch/lower/tests.go",
+        "text": "strconv.Quote(runtimeModule+\"/runtime/testkit\")"
       }
     },
     {
@@ -658,7 +670,8 @@
         "lower:TestArgumentTextRoundTrips"
       ],
       "anchor": {
-        "text": "Replace(harnessGo + harnessReachGo)"
+        "file": "internal/sketch/lower/tests.go",
+        "text": "strconv.Quote(runtimeModule+\"/runtime/testkit\")"
       }
     },
     {
@@ -666,13 +679,13 @@
       "origin": "lower-v1/verify-s4a/mutants-extra.json",
       "file": "runtime/testkit/testkit.go",
       "from": "\tsort.Slice(keys, func(i, j int) bool { return less(keys[i], keys[j]) })\n",
-      "to": "\t_ = less\n",
+      "to": "\t_, _ = less, sort.Slice\n",
       "rule": "$LitEntries: $LitEntries writes a Map literal of the type typ, its keys sorted: by less when the key type is ordered, else by the keys' text.",
-      "killers": [
-        "lower:TestAssertShowsValues"
-      ],
+      "killers": [],
+      "gap": "survived (FT13, 2026-11-15): its only kill was the build failing on main's then-unused sort import; with the harness in runtime/testkit the mutant compiles, and TestAssertShowsValues passes with the keys unsorted",
       "anchor": {
-        "text": "Replace(harnessGo + harnessReachGo)"
+        "file": "internal/sketch/lower/tests.go",
+        "text": "strconv.Quote(runtimeModule+\"/runtime/testkit\")"
       }
     },
     {
@@ -697,7 +710,8 @@
       "killers": [],
       "gap": "survived: no test kills it (runner, 2026-11-09)",
       "anchor": {
-        "text": "Replace(harnessGo + harnessReachGo)"
+        "file": "internal/sketch/lower/tests.go",
+        "text": "strconv.Quote(runtimeModule+\"/runtime/testkit\")"
       }
     },
     {
@@ -929,7 +943,8 @@
         "lower:TestArgumentTextRoundTrips"
       ],
       "anchor": {
-        "text": "Replace(harnessGo + harnessReachGo)"
+        "file": "internal/sketch/lower/tests.go",
+        "text": "strconv.Quote(runtimeModule+\"/runtime/testkit\")"
       }
     },
     {
@@ -943,7 +958,8 @@
         "lower:TestArgumentTextRoundTrips"
       ],
       "anchor": {
-        "text": "Replace(harnessGo + harnessReachGo)"
+        "file": "internal/sketch/lower/tests.go",
+        "text": "strconv.Quote(runtimeModule+\"/runtime/testkit\")"
       }
     },
     {
@@ -957,7 +973,8 @@
         "lower:TestArgumentTextRoundTrips"
       ],
       "anchor": {
-        "text": "Replace(harnessGo + harnessReachGo)"
+        "file": "internal/sketch/lower/tests.go",
+        "text": "strconv.Quote(runtimeModule+\"/runtime/testkit\")"
       }
     },
     {
@@ -971,7 +988,8 @@
         "lower:TestArgumentTextRoundTrips"
       ],
       "anchor": {
-        "text": "Replace(harnessGo + harnessReachGo)"
+        "file": "internal/sketch/lower/tests.go",
+        "text": "strconv.Quote(runtimeModule+\"/runtime/testkit\")"
       }
     },
     {
@@ -985,7 +1003,8 @@
         "lower:TestArgumentTextRoundTrips"
       ],
       "anchor": {
-        "text": "Replace(harnessGo + harnessReachGo)"
+        "file": "internal/sketch/lower/tests.go",
+        "text": "strconv.Quote(runtimeModule+\"/runtime/testkit\")"
       }
     },
     {
@@ -999,7 +1018,8 @@
         "lower:TestArgumentTextRoundTrips"
       ],
       "anchor": {
-        "text": "Replace(harnessGo + harnessReachGo)"
+        "file": "internal/sketch/lower/tests.go",
+        "text": "strconv.Quote(runtimeModule+\"/runtime/testkit\")"
       }
     },
     {
@@ -2227,7 +2247,7 @@
       ],
       "anchor": {
         "file": "internal/sketch/lower/tests.go",
-        "text": "Replace(harnessGo + harnessReachGo)"
+        "text": "strconv.Quote(runtimeModule+\"/runtime/testkit\")"
       }
     },
     {
@@ -2242,7 +2262,7 @@
       ],
       "anchor": {
         "file": "internal/sketch/lower/tests.go",
-        "text": "Replace(harnessGo + harnessReachGo)"
+        "text": "strconv.Quote(runtimeModule+\"/runtime/testkit\")"
       }
     },
     {
@@ -2366,7 +2386,7 @@
       ],
       "anchor": {
         "file": "internal/sketch/lower/tests.go",
-        "text": "Replace(harnessGo + harnessReachGo)"
+        "text": "strconv.Quote(runtimeModule+\"/runtime/testkit\")"
       }
     },
     {
@@ -2403,7 +2423,7 @@
       ],
       "anchor": {
         "file": "internal/sketch/lower/tests.go",
-        "text": "Replace(harnessGo + harnessReachGo)"
+        "text": "strconv.Quote(runtimeModule+\"/runtime/testkit\")"
       }
     },
     {
@@ -2439,7 +2459,7 @@
       "gap": "killed by cmd/ergo TestTestCommand (the CLI passes --source), which is no suite of scripts/mutants",
       "anchor": {
         "file": "internal/sketch/lower/tests.go",
-        "text": "Replace(harnessGo + harnessReachGo)"
+        "text": "strconv.Quote(runtimeModule+\"/runtime/testkit\")"
       }
     },
     {
@@ -3091,7 +3111,7 @@
       ],
       "anchor": {
         "file": "internal/sketch/lower/tests.go",
-        "text": "Replace(harnessGo + harnessReachGo)"
+        "text": "strconv.Quote(runtimeModule+\"/runtime/testkit\")"
       }
     },
     {
@@ -3106,7 +3126,7 @@
       ],
       "anchor": {
         "file": "internal/sketch/lower/tests.go",
-        "text": "Replace(harnessGo + harnessReachGo)"
+        "text": "strconv.Quote(runtimeModule+\"/runtime/testkit\")"
       }
     },
     {
@@ -3121,7 +3141,7 @@
       ],
       "anchor": {
         "file": "internal/sketch/lower/tests.go",
-        "text": "Replace(harnessGo + harnessReachGo)"
+        "text": "strconv.Quote(runtimeModule+\"/runtime/testkit\")"
       }
     },
     {
@@ -3136,7 +3156,7 @@
       ],
       "anchor": {
         "file": "internal/sketch/lower/tests.go",
-        "text": "Replace(harnessGo + harnessReachGo)"
+        "text": "strconv.Quote(runtimeModule+\"/runtime/testkit\")"
       }
     },
     {
