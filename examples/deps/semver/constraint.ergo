@@ -3,6 +3,18 @@ import strings
 // Bound is one condition on a version.
 type Bound = Exact{V Version} | AtLeast{V Version} | Above{V Version} | AtMost{V Version} | Below{V Version} | Caret{V Version} | Tilde{V Version} | AnyVersion{}
 
+// CaretKeepsTheLeadingPart: a version that ^v allows has v's first part
+// that is not zero, and is not older than v.
+law CaretKeepsTheLeadingPart(v Version, w Version) {
+	let x = Small(v)
+	let y = Small(w)
+	if !Holds(Caret{V: x}, y) {
+		return true
+	}
+	let same = if x.Major > 0 { y.Major == x.Major } else if x.Minor > 0 { y.Major == 0 && y.Minor == x.Minor } else { Compare(x, y) == 0 }
+	same && Compare(y, x) >= 0
+}
+
 // Constraint is bounds that must all hold, and the text they were read
 // from.
 type Constraint { Bounds []Bound, Text string }
@@ -121,4 +133,12 @@ func And(a Constraint, b Constraint) Constraint {
 		bounds = bounds.Append(y)
 	}
 	Constraint{Bounds: bounds, Text: a.Text + " " + b.Text}
+}
+
+// AndIsBoth: And(a, b) holds exactly where a and b both hold.
+law AndIsBoth(a Version, b Version, v Version) {
+	let x = Constraint{Bounds: []Bound{Caret{V: Small(a)}}, Text: "^" + Format(Small(a))}
+	let y = Constraint{Bounds: []Bound{Below{V: Small(b)}}, Text: "<" + Format(Small(b))}
+	let w = Small(v)
+	Satisfies(And(x, y), w) == (Satisfies(x, w) && Satisfies(y, w))
 }
