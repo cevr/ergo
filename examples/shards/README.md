@@ -8,7 +8,7 @@ Tag: `default`. It is an original program on the shape of survey E6 (nested chil
 
 - `ergo.mod`: `module shards`.
 - `shards/`: the domain.
-  - `targets.ergo`: the contract `Targets` (`Write`, `Erase`) with the laws `WriteTakesTheSize` and `EraseGivesBack`, and the shares.
+  - `targets.ergo`: the contract `Targets` (`Write`, `Erase`) with the laws `WriteTakesTheSize` and `EraseGivesBack`, `refusing`, a target the laws run against, and the shares.
   - `shards.ergo`: the parent machine `Shards` (`Staging | Writing | RollingBack | Summary`), its step, its summary timer and its work.
   - `runner.ergo`: the child machine `Runner`; its work starts a `Writer` child per share.
   - `writer.ergo`: the grandchild machine `Writer`, with a work that asks the target and a 30 s timer.

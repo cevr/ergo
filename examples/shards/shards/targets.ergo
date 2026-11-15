@@ -109,6 +109,14 @@ type Targets {
 	},
 }
 
+// refusing is a target that refuses every write: the Targets laws run
+// against it.
+type refusing {}
+
+func Write(_ refusing, t Share) Ref fails Refused { Refused{Why: "no"} }
+
+func Erase(_ refusing, r Ref) int { r.Size }
+
 // SizeOf is a share's size.
 func SizeOf(t Share) int {
 	match t {
