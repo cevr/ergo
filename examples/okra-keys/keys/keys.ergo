@@ -5,6 +5,7 @@
 
 import slices
 import strconv
+import strings
 
 // Entry is a provider's stored key.
 type Entry { Name string, Secret string }
@@ -15,6 +16,26 @@ type Entry { Name string, Secret string }
 // first set. Its field is unexported, so only Empty, Set and Remove make
 // one, and the order always holds.
 type Keys { entries []Entry }
+
+// IndexNamesComeFirst: the entries are in a JavaScript object's order:
+// the array indexes first, by value, then the other names.
+law IndexNamesComeFirst(names []string) {
+	InObjectOrder(keysOf(names))
+}
+
+// InObjectOrder reports whether k's entries have every index before
+// every other name, the indexes ascending.
+func InObjectOrder(k Keys) bool {
+	let es = k.Entries()
+	for i in 1..len(es) {
+		let a = es[i-1].Name
+		let b = es[i].Name
+		if IsIndex(b) && (!IsIndex(a) || indexOf(a) >= indexOf(b)) {
+			return false
+		}
+	}
+	true
+}
 
 // Empty is no keys.
 func Empty() Keys { Keys{entries: []Entry{}} }
@@ -56,6 +77,48 @@ func Set(k Keys, name string, secret string) Keys {
 	Keys{entries: out}
 }
 
+// SetThenLookup: a set key is the key that Lookup finds.
+law SetThenLookup(names []string, raw string, secret string) {
+	let name = digits(raw)
+	keysOf(names).Set(name, secret).Lookup(name) == (Some[string]{Value: secret})
+}
+
+// keysOf is the keys with each of names, through Digits, set in order to
+// "v" and its name.
+func keysOf(names []string) Keys {
+	let mut k = Empty()
+	for n in names {
+		k = k.Set(digits(n), "v"+n)
+	}
+	k
+}
+
+// digits maps most of the runes a generated string holds onto digits, so
+// that generated names are often array indexes: a generated string draws
+// from a fixed alphabet with only two digits (G-ex-d-4).
+func digits(s string) string {
+	let mut out = s
+	for pair in []string{"a1", "b2", "z3", "A4", "Z5", " 6", "_7", "-8"} {
+		out = strings.ReplaceAll(out, strings.Slice(pair, 0, 1), strings.Slice(pair, 1, 2))
+	}
+	out
+}
+
+// SetKeepsOthers: a set changes no other provider's key, and adds at
+// most one entry.
+law SetKeepsOthers(names []string, raw string, secret string) {
+	let name = digits(raw)
+	let k = keysOf(names)
+	let after = k.Set(name, secret)
+	for e in k.Entries() {
+		if e.Name != name && after.Lookup(e.Name) != (Some[string]{Value: e.Secret}) {
+			return false
+		}
+	}
+	let added = if k.Lookup(name) == None { 1 } else { 0 }
+	len(after.Entries()) == len(k.Entries())+added
+}
+
 // Remove is k without name's key.
 func Remove(k Keys, name string) Keys {
 	let mut out = []Entry{}
@@ -65,6 +128,17 @@ func Remove(k Keys, name string) Keys {
 		}
 	}
 	Keys{entries: out}
+}
+
+// RemoveUndoesSet: removing a name that was not stored, after setting it,
+// gives the keys back, in their order.
+law RemoveUndoesSet(names []string, raw string, secret string) {
+	let name = digits(raw)
+	let k = keysOf(names)
+	if k.Lookup(name) != None {
+		return true
+	}
+	k.Set(name, secret).Remove(name) == k
 }
 
 // Lookup is name's stored key.

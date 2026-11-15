@@ -37,3 +37,13 @@ func Mask(secret string) string {
 	}
 	strings.Slice(secret, 0, 5) + "…" + strings.Slice(secret, len(secret)-4, len(secret))
 }
+
+// MaskRevealsLittle: a secret of more than eight bytes shows only its
+// first five and last four; a shorter one shows a bullet per byte.
+law MaskRevealsLittle(secret string, pad int) {
+	let s = secret + strings.Repeat("x", ((pad%12)+12)%12)
+	if len(s) <= 8 {
+		return Mask(s) == strings.Repeat("•", len(s))
+	}
+	Mask(s) == strings.Slice(s, 0, 5)+"…"+strings.Slice(s, len(s)-4, len(s))
+}
