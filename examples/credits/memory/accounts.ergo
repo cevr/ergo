@@ -1,0 +1,148 @@
+// Package memory holds Accounts, a credits.Accounts in memory. Every copy
+// of one is the same ledger: its state is in a sync.Ref, so the tasks
+// that call it at once see one state, and each operation is one atomic
+// step: a key's test and its change, a version's test and the hand.
+
+import credits/credits
+import maps
+import sync
+
+// Accounts is a credits.Accounts in memory.
+type Accounts { state sync.Ref[ledger] } implements credits.Accounts
+
+// ledger is the state: the accounts by name, the applied keys with their
+// command and receipt, and the last sequence number.
+type ledger { Accounts Map[string, credits.Account], Applied Map[string, applied], Seq int64 }
+
+// applied is a key's command and the receipt it got.
+type applied { Command credits.Command, Receipt credits.Receipt }
+
+// NewAccounts is an empty ledger.
+func NewAccounts() Accounts {
+	Accounts{state: sync.NewRef[ledger](ledger{Accounts: Map[string, credits.Account]{}, Applied: Map[string, applied]{}, Seq: 0})}
+}
+
+// outcome is what one atomic apply found.
+type outcome = done{Receipt credits.Receipt} | conflict{} | short{Account string, Balance int64} | bad{Amount int64}
+
+// Apply applies c under key once.
+func Apply(m Accounts, key string, c credits.Command) credits.Receipt fails credits.Conflict | credits.Insufficient | credits.BadAmount {
+	let o = sync.Modify(m.state, func(l ledger) (outcome, ledger) { apply(l, key, c) })
+	match o {
+	case done as d:
+		d.Receipt
+	case conflict:
+		credits.Conflict{Key: key}
+	case short as s:
+		credits.Insufficient{Account: s.Account, Balance: s.Balance}
+	case bad as b:
+		credits.BadAmount{Amount: b.Amount}
+	}
+}
+
+// apply is c under key in l: what it found, and the ledger after it.
+func apply(l ledger, key string, c credits.Command) (outcome, ledger) {
+	match l.Applied.Get(key) {
+	case Some[applied] as a:
+		if a.Value.Command == c {
+			return (done{Receipt: a.Value.Receipt}, l)
+		}
+		return (conflict, l)
+	case None:
+	}
+	let mut accounts = l.Accounts
+	let first = match c {
+	case credits.Grant as g:
+		if g.Amount <= 0 {
+			return (bad{Amount: g.Amount}, l)
+		}
+		accounts[g.Account] = credit(accounts, g.Account, g.Amount)
+		g.Account
+	case credits.Spend as s:
+		if s.Amount <= 0 {
+			return (bad{Amount: s.Amount}, l)
+		}
+		let have = balanceOf(accounts, s.Account)
+		if have < s.Amount {
+			return (short{Account: s.Account, Balance: have}, l)
+		}
+		accounts[s.Account] = credit(accounts, s.Account, -s.Amount)
+		s.Account
+	case credits.Transfer as t:
+		if t.Amount <= 0 {
+			return (bad{Amount: t.Amount}, l)
+		}
+		let have = balanceOf(accounts, t.From)
+		if have < t.Amount {
+			return (short{Account: t.From, Balance: have}, l)
+		}
+		accounts[t.From] = credit(accounts, t.From, -t.Amount)
+		accounts[t.To] = credit(accounts, t.To, t.Amount)
+		t.From
+	}
+	let r = credits.Receipt{Key: key, Seq: l.Seq + 1, Balance: balanceOf(accounts, first)}
+	let mut keys = l.Applied
+	keys[key] = applied{Command: c, Receipt: r}
+	(done{Receipt: r}, ledger{Accounts: accounts, Applied: keys, Seq: l.Seq + 1})
+}
+
+// credit is name's account in accounts after amount is added, its version
+// one more; an account no credit made starts at version 0.
+func credit(accounts Map[string, credits.Account], name string, amount int64) credits.Account {
+	let a = maps.GetOr(accounts, name, credits.Account{Name: name, Balance: 0, Version: 0, Holder: ""})
+	credits.Account{..a, Balance: a.Balance + amount, Version: a.Version + 1}
+}
+
+// balanceOf is name's balance, 0 for an account no credit made.
+func balanceOf(accounts Map[string, credits.Account], name string) int64 {
+	match accounts.Get(name) {
+	case Some[credits.Account] as a:
+		a.Value.Balance
+	case None:
+		0
+	}
+}
+
+// Read is the account named account.
+func Read(m Accounts, account string) credits.Account fails credits.Missing {
+	match m.state.Get().Accounts.Get(account) {
+	case Some[credits.Account] as a:
+		a.Value
+	case None:
+		credits.Missing{Account: account}
+	}
+}
+
+// handed is what one atomic hand found.
+type handed = moved{Account credits.Account} | stale{Current int64} | missing{}
+
+// Hand makes to the holder of account when its version is from.
+func Hand(m Accounts, account string, from int64, to string) credits.Account fails credits.Stale | credits.Missing {
+	let h = sync.Modify(m.state, func(l ledger) (handed, ledger) { hand(l, account, from, to) })
+	match h {
+	case moved as v:
+		v.Account
+	case stale as s:
+		credits.Stale{Account: account, Current: s.Current}
+	case missing:
+		credits.Missing{Account: account}
+	}
+}
+
+// hand is the hand of account from version from to to in l: what it
+// found, and the ledger after it.
+func hand(l ledger, account string, from int64, to string) (handed, ledger) {
+	let a = match l.Accounts.Get(account) {
+	case Some[credits.Account] as s:
+		s.Value
+	case None:
+		return (missing, l)
+	}
+	if a.Version != from {
+		return (stale{Current: a.Version}, l)
+	}
+	let next = credits.Account{..a, Version: a.Version + 1, Holder: to}
+	let mut accounts = l.Accounts
+	accounts[account] = next
+	(moved{Account: next}, ledger{..l, Accounts: accounts})
+}

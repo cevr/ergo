@@ -10,6 +10,7 @@ cborpack
 chat
 coord
 counter-gui
+credits
 csvreport
 dash-gui
 download

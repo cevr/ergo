@@ -1,0 +1,61 @@
+{
+  "about": "credits' application mutants; each is judged by the example's laws, explore leg and cases (scripts/examples), not by a compiler test.",
+  "mutants": [
+    {
+      "name": "apply-replay-recomputes", "origin": "wf10 plan §8 (Accounts.SameKeyOneEffect)",
+      "file": "examples/credits/memory/accounts.ergo",
+      "from": "\tcase Some[applied] as a:\n\t\tif a.Value.Command == c {\n\t\t\treturn (done{Receipt: a.Value.Receipt}, l)\n\t\t}\n\t\treturn (conflict, l)\n",
+      "to": "\tcase Some[applied] as a:\n\t\tif a.Value.Command != c {\n\t\t\treturn (conflict, l)\n\t\t}\n",
+      "rule": "A replay of a key's command returns the first receipt and changes nothing; applying it again moves the balance twice (the case basic too).",
+      "anchor": {"tests": ["examples:credits"]}, "killers": ["examples:credits"]
+    },
+    {
+      "name": "apply-replay-ignores-command", "origin": "wf10 EX2m (Accounts.SameKeyOtherCommandConflicts)",
+      "file": "examples/credits/memory/accounts.ergo",
+      "from": "\t\tif a.Value.Command == c {",
+      "to": "\t\tif true {",
+      "rule": "Another command under an applied key fails Conflict; answering it with the first receipt hides a client's bug (the case basic too).",
+      "anchor": {"tests": ["examples:credits"]}, "killers": ["examples:credits"]
+    },
+    {
+      "name": "transfer-to-self-mints-credits", "origin": "wf10 EX2m (Accounts.TransferConserves)",
+      "file": "examples/credits/memory/accounts.ergo",
+      "from": "\t\taccounts[t.To] = credit(accounts, t.To, t.Amount)",
+      "to": "\t\taccounts[t.To] = credit(l.Accounts, t.To, t.Amount)",
+      "rule": "A transfer moves credits, never makes them; crediting To from the state before the debit makes a transfer to the same account add credits. Only TransferConserves draws one.",
+      "anchor": {"tests": ["examples:credits"]}, "killers": ["examples:credits"]
+    },
+    {
+      "name": "hand-stale-names-the-asked-version", "origin": "wf10 EX2m (Accounts.HandIsCompareAndSwap)",
+      "file": "examples/credits/memory/accounts.ergo",
+      "from": "\t\treturn (stale{Current: a.Version}, l)",
+      "to": "\t\treturn (stale{Current: from}, l)",
+      "rule": "A stale hand is told the current version, so the client can read again from it (the case basic too).",
+      "anchor": {"tests": ["examples:credits"]}, "killers": ["examples:credits"]
+    },
+    {
+      "name": "rehand-reuses-stale-read", "origin": "wf10 plan §8 (Accounts.RetryDecidesOnCurrent)",
+      "file": "examples/credits/credits/credits.ergo",
+      "from": "\t\tcase Stale:\n\t\t\ta = try Accounts.Read(account)",
+      "to": "\t\tcase Stale as s:\n\t\t\ta = Account{..a, Version: s.Current}",
+      "rule": "A retry after Stale decides on a fresh read, not on the stale account with a patched version. Only RetryDecidesOnCurrent races Rehand.",
+      "anchor": {"tests": ["examples:credits"]}, "killers": ["examples:credits"]
+    },
+    {
+      "name": "credits-apply-reads-then-writes", "origin": "wf10 EX2m (explored SameKeyOneEffectUnderRace)",
+      "file": "examples/credits/memory/accounts.ergo",
+      "from": "\tlet o = sync.Modify(m.state, func(l ledger) (outcome, ledger) { apply(l, key, c) })",
+      "to": "\tlet (o, after) = apply(m.state.Get(), key, c)\n\tm.state.Set(after)",
+      "rule": "A key's test and its change are one operation of the Ref; a read and a later write let a command and its retry both apply. Only the explore leg finds the schedule.",
+      "anchor": {"tests": ["examples:credits"]}, "killers": ["examples:credits"]
+    },
+    {
+      "name": "credits-hand-reads-then-writes", "origin": "wf10 EX2m (explored OneRacerWins)",
+      "file": "examples/credits/memory/accounts.ergo",
+      "from": "\tlet h = sync.Modify(m.state, func(l ledger) (handed, ledger) { hand(l, account, from, to) })",
+      "to": "\tlet (h, after) = hand(m.state.Get(), account, from, to)\n\tm.state.Set(after)",
+      "rule": "A version's test and the hand are one operation of the Ref; a read and a later write let two clients both win from one version. Only the explore leg finds the schedule.",
+      "anchor": {"tests": ["examples:credits"]}, "killers": ["examples:credits"]
+    }
+  ]
+}

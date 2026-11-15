@@ -1,0 +1,20 @@
+# Grants make two accounts.
+apply g1 grant account-1 100
+apply g2 grant account-2 20
+# A retry of g1 after a lost answer: the first receipt, no second effect.
+apply g1 grant account-1 100
+read account-1
+# g1 again with another command: a conflict.
+apply g1 grant account-1 5
+# Spends and transfers; one is refused for want of credits.
+apply s1 spend account-2 50
+apply t1 transfer account-1 account-2 30
+apply t1 transfer account-1 account-2 30
+read account-2
+apply z1 spend account-1 0
+# Two clients read version 2 of account-2; one hand wins.
+hand account-2 2 client-a
+hand account-2 2 client-b
+read account-2
+rehand account-2 client-b
+read missing-account

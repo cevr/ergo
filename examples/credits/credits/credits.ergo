@@ -1,0 +1,235 @@
+// Package credits is the contract of a ledger of credits with idempotent
+// commands and accounts handed over by compare-and-swap. A client sends
+// each command with a key it chooses; the ledger applies a key at most
+// once, and a command sent again with its key (a retry after a lost
+// answer) gets the first receipt back, whatever happened since. An
+// account has a holder, the client that may act on it now; Hand moves it
+// to another holder only from the version the caller read, so of two
+// clients that read one version, one hand wins and the other is told the
+// current version.
+
+import sync
+
+// Command is what a client asks of the ledger: add credits to an
+// account, take credits from one, or move credits between two.
+type Command = Grant{Account string, Amount int64} | Spend{Account string, Amount int64} | Transfer{From string, To string, Amount int64}
+
+// Receipt is an applied command: its key, the ledger's sequence number of
+// the change (1, 2, 3, ...), and the balance of the command's first
+// account after it (Grant's and Spend's account, Transfer's From).
+type Receipt { Key string, Seq int64, Balance int64 }
+
+// Account is an account as the ledger holds it. Version counts its
+// changes, from 1 when its first credit made it; Holder is the client
+// that holds it, "" before its first hand.
+type Account { Name string, Balance int64, Version int64, Holder string }
+
+// Conflict is a key already applied to another command.
+type Conflict { Key string }
+
+// Insufficient is a spend or a transfer of more than Account holds.
+type Insufficient { Account string, Balance int64 }
+
+// BadAmount is a command whose amount is not above zero.
+type BadAmount { Amount int64 }
+
+// Missing is an account no credit has made yet.
+type Missing { Account string }
+
+// Stale is a hand from a version that is not Current.
+type Stale { Account string, Current int64 }
+
+// TimedOut is a provider that did not answer in time.
+type TimedOut { Op string }
+
+// Unavailable is a provider that cannot answer: Reason says why.
+type Unavailable { Reason string }
+
+// Accounts is the contract of the ledger.
+type Accounts {
+	// Apply applies c under key once. The key's first command is applied
+	// and its receipt kept; the same command again under the key returns
+	// that receipt and changes nothing; another command under the key
+	// fails Conflict. A refused command keeps nothing: its key stays free.
+	Apply(key string, c Command) Receipt fails Conflict | Insufficient | BadAmount | TimedOut | Unavailable,
+	// Read is the account named account.
+	Read(account string) Account fails Missing | TimedOut | Unavailable,
+	// Hand makes to the holder of account when its version is from, and
+	// is the account after it, its version one more. Another version
+	// fails Stale with the current one and changes nothing.
+	Hand(account string, from int64, to string) Account fails Stale | Missing | TimedOut | Unavailable,
+
+	// SameKeyOneEffect: a command applied again and again under its key
+	// changes the balance once, and every replay, also after other
+	// commands changed the balance, returns the first receipt.
+	law SameKeyOneEffect(n int, replays int, others []int) {
+		let c = Grant{Account: "account-1", Amount: int64(1 + pick(n, 100))}
+		let first = try Apply("key-1", c)
+		for _ in 0..pick(replays, 4) {
+			if try Apply("key-1", c) != first {
+				return false
+			}
+		}
+		if (try Read("account-1")).Balance != c.Amount {
+			return false
+		}
+		for i, o in others {
+			let _ = Apply("other-\(i)", commandOf(o)) catch {
+			case Conflict, Insufficient, BadAmount, TimedOut, Unavailable:
+				continue
+			}
+		}
+		try Apply("key-1", c) == first
+	},
+
+	// SameKeyOtherCommandConflicts: under a key already applied, another
+	// command fails Conflict and changes no balance.
+	law SameKeyOtherCommandConflicts(a int, b int) {
+		let first = commandOf(a)
+		let second = commandOf(b)
+		if first == second {
+			return true
+		}
+		try Apply("key-1", Grant{Account: "account-1", Amount: 50})
+		try Apply("key-2", Grant{Account: "account-2", Amount: 50})
+		let _ = Apply("key-3", first) catch {
+		case Insufficient, BadAmount:
+			return true
+		case Conflict, TimedOut, Unavailable:
+			return false
+		}
+		let before = try balances()
+		let _ = Apply("key-3", second) catch {
+		case Conflict as c:
+			return c.Key == "key-3" && try balances() == before
+		case Insufficient, BadAmount, TimedOut, Unavailable:
+			return false
+		}
+		false
+	},
+
+	// TransferConserves: transfers, refused ones included, leave the sum
+	// of the balances as the grants made it.
+	law TransferConserves(grants []int, moves []int) {
+		let mut total = int64(0)
+		for i, g in grants {
+			let amount = int64(1 + pick(g, 100))
+			try Apply("grant-\(i)", Grant{Account: names[pick(g/100, 3)], Amount: amount})
+			total = total + amount
+		}
+		for i, m in moves {
+			let t = Transfer{From: names[pick(m, 3)], To: names[pick(m/3, 3)], Amount: int64(1 + pick(m/9, 150))}
+			let _ = Apply("move-\(i)", t) catch {
+			case Insufficient:
+				continue
+			case Conflict, BadAmount, TimedOut, Unavailable:
+				return false
+			}
+		}
+		let mut sum = int64(0)
+		for b in try balances() {
+			sum = sum + b
+		}
+		sum == total
+	},
+
+	// HandIsCompareAndSwap: a hand from the current version makes to the
+	// holder and bumps the version, balance kept; a second hand from the
+	// same version fails Stale with the new version and changes nothing.
+	law HandIsCompareAndSwap(n int) {
+		try Apply("key-1", Grant{Account: "account-1", Amount: int64(1 + pick(n, 100))})
+		let a = try Read("account-1")
+		let h = try Hand("account-1", a.Version, "client-x")
+		let want = Account{..a, Version: a.Version + 1, Holder: "client-x"}
+		if h != want || try Read("account-1") != h {
+			return false
+		}
+		let _ = Hand("account-1", a.Version, "client-y") catch {
+		case Stale as s:
+			return s.Current == h.Version && try Read("account-1") == h
+		case Missing, TimedOut, Unavailable:
+			return false
+		}
+		false
+	},
+
+	// RetryDecidesOnCurrent: Rehand decides on a fresh read after each
+	// Stale: while racers hand the account first, each decision sees a
+	// newer version than the one before and the racer's hand, and the
+	// last hand is Rehand's.
+	law RetryDecidesOnCurrent(n int) {
+		try Apply("key-1", Grant{Account: "account-1", Amount: 10})
+		let racers = 1 + pick(n, 3)
+		let seen = sync.NewRef[[]Account]([]Account{})
+		let got = try Rehand("account-1", func(a Account) string needs Accounts {
+			seen.Update(func(vs []Account) []Account { vs.Append(a) })
+			if len(seen.Get()) <= racers {
+				// A racer hands the account between this read and its hand.
+				Accounts.Hand("account-1", a.Version, "racer") catch {
+				case Stale, Missing, TimedOut, Unavailable:
+				}
+			}
+			"client-x"
+		})
+		let vs = seen.Get()
+		for i in 1..len(vs) {
+			if vs[i].Version <= vs[i-1].Version || vs[i].Holder != "racer" {
+				return false
+			}
+		}
+		len(vs) == racers+1 && got.Holder == "client-x" && got.Version == vs[len(vs)-1].Version+1
+	},
+}
+
+// Rehand hands account to the holder decide picks from the account as it
+// reads it now. When another hand came first (Stale), it reads the
+// account again and decides again on what it read: a decision never
+// rests on a version older than the last Stale names.
+func Rehand[R](account string, decide func(a Account) string needs R) Account fails Missing | TimedOut | Unavailable needs Accounts | R {
+	let mut a = try Accounts.Read(account)
+	for {
+		let to = decide(a)
+		let h = try Accounts.Hand(account, a.Version, to) catch {
+		case Stale:
+			a = try Accounts.Read(account)
+			continue
+		}
+		return h
+	}
+}
+
+// names are the accounts the generated commands draw from.
+let names = []string{"account-1", "account-2", "account-3"}
+
+// pick is n in 0..m-1, for every n.
+func pick(n int, m int) int { ((n % m) + m) % m }
+
+// commandOf is a command drawn from n: a grant, a spend or a transfer of
+// 1 to 60 credits (0 now and then, which is BadAmount) over three
+// accounts.
+func commandOf(n int) Command {
+	let amount = int64(pick(n/9, 61))
+	match pick(n, 3) {
+	case 0:
+		Grant{Account: names[pick(n/3, 3)], Amount: amount}
+	case 1:
+		Spend{Account: names[pick(n/3, 3)], Amount: amount}
+	case _:
+		Transfer{From: names[pick(n/3, 3)], To: names[pick(n/27, 3)], Amount: amount}
+	}
+}
+
+// balances is the balance of each of names, 0 for an account no credit
+// made.
+func balances() []int64 fails TimedOut | Unavailable needs Accounts {
+	let mut out = []int64{}
+	for name in names {
+		let a = try Accounts.Read(name) catch {
+		case Missing:
+			out = out.Append(0)
+			continue
+		}
+		out = out.Append(a.Balance)
+	}
+	out
+}

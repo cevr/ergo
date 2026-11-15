@@ -1,0 +1,7 @@
+# The explore leg searches these tests' schedules (scripts/examples, explored.go).
+# Two clients hand one account from one version: in every schedule of one
+# preemption one wins (testdata/mutants.json: "hand reads then writes").
+memory OneRacerWins --explore dfs --preempt 1
+# A command and its retry under one key race: in every schedule both get
+# the one receipt (testdata/mutants.json: "apply reads then writes").
+memory SameKeyOneEffectUnderRace --explore dfs --preempt 1
