@@ -48,7 +48,7 @@ func exploreRun(body func(*rt.Task) error, p sched.Picker) explored {
 	s := &strategy{p: p}
 	laws := newChildLaws()
 	res := rt.ExploreTraced(time.Unix(0, 0).UTC(), s, laws, func(t *rt.Task) error {
-		_, err := guarded(t, func(t *rt.Task) (struct{}, error) { return struct{}{}, body(t) })
+		_, err := Guarded(t, func(t *rt.Task) (struct{}, error) { return struct{}{}, body(t) })
 		return err
 	})
 	return explored{res, laws.verdict()}

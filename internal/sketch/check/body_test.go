@@ -34,7 +34,8 @@ func TestBodyFactsFollowTheBody(t *testing.T) {
 	for _, p := range pkgs {
 		for _, f := range p.Funcs {
 			if b := check.BodyOf(f); b.Runtime != "" {
-				stdFacts[b.Runtime] = b
+				path, _ := f.Decl.Extern.Split()
+				stdFacts[path+"."+b.Runtime] = b
 			}
 		}
 		for _, tn := range p.Types {
@@ -63,7 +64,7 @@ func TestBodyFactsFollowTheBody(t *testing.T) {
 	sort.Strings(names)
 	var src strings.Builder
 	for i, name := range names {
-		fmt.Fprintf(&src, "extern go ergo.local/prototype/runtime/v1.%s func body%d()\n", name, i)
+		fmt.Fprintf(&src, "extern go %s func body%d()\n", name, i)
 	}
 	opsOf := map[string][]string{}
 	for k := range stdOps {
@@ -85,7 +86,7 @@ func TestBodyFactsFollowTheBody(t *testing.T) {
 		}
 		seen++
 		if got, want := check.BodyOf(f), stdFacts[names[i]]; !reflect.DeepEqual(got, want) {
-			t.Errorf("a user extern of runtime/v1.%s gets the facts\n\t%+v\nstd's extern of the same body gets\n\t%+v", names[i], got, want)
+			t.Errorf("a user extern of %s gets the facts\n\t%+v\nstd's extern of the same body gets\n\t%+v", names[i], got, want)
 		}
 	}
 	if seen != len(names) {

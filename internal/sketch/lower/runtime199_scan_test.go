@@ -7,12 +7,16 @@ import (
 	"go/parser"
 	"go/token"
 	"go/types"
+	"maps"
 	"os"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
+
+	v1 "ergo.local/prototype/runtime/v1"
 )
 
 // typedSource is a production Go package of this module, parsed and
@@ -24,6 +28,14 @@ type typedSource struct {
 	files []*ast.File
 	info  *types.Info
 	pkg   *types.Package
+	// pkgs are the packages of a typedRuntime: the core (pkg) and its
+	// capability packages; nil for a typedPackage, whose package is pkg.
+	pkgs map[string]*types.Package
+}
+
+// owns reports a package of s: pkg, or one of a typedRuntime's pkgs.
+func (s *typedSource) owns(p *types.Package) bool {
+	return p != nil && (p == s.pkg || s.pkgs[p.Path()] == p)
 }
 
 var typedSources sync.Map // dir -> *typedSource
@@ -54,6 +66,64 @@ func typedPackage(t *testing.T, dir string) *typedSource {
 	if typedImports.importer == nil {
 		typedImports.importer = importer.ForCompiler(typedImports.fset, "source", nil)
 	}
+	src := checkDir(t, dir, "", typedImports.importer)
+	typedSources.Store(dir, src)
+	return src
+}
+
+// runtimeDir199 is runtime/v1's directory, relative to this package.
+const runtimeDir199 = "../../../runtime/v1"
+
+// typedRuntime is runtime/v1 and its capability packages (v1.Packages,
+// FT8) type-checked as one source: each capability package imports the
+// core as the core's own check made it, so an object of the core is one
+// object in every file, and the info and files are the union of theirs. A
+// scan of the runtime reads it, so it sees a body wherever it lives.
+func typedRuntime(t *testing.T) *typedSource {
+	t.Helper()
+	const key = "runtime packages"
+	if v, ok := typedSources.Load(key); ok {
+		return v.(*typedSource)
+	}
+	core := typedPackage(t, runtimeDir199)
+	typedImports.Lock()
+	defer typedImports.Unlock()
+	if v, ok := typedSources.Load(key); ok {
+		return v.(*typedSource)
+	}
+	all := &typedSource{fset: core.fset, pkg: core.pkg, files: slices.Clone(core.files), pkgs: map[string]*types.Package{v1.Packages[0]: core.pkg}, info: &types.Info{
+		Types: maps.Clone(core.info.Types),
+		Defs:  maps.Clone(core.info.Defs),
+		Uses:  maps.Clone(core.info.Uses),
+	}}
+	imp := importerFunc(func(path string) (*types.Package, error) {
+		if path == v1.Packages[0] {
+			return core.pkg, nil
+		}
+		return typedImports.importer.Import(path)
+	})
+	for _, path := range v1.Packages[1:] {
+		src := checkDir(t, runtimeDir199+strings.TrimPrefix(path, v1.Packages[0]), path, imp)
+		all.pkgs[path] = src.pkg
+		all.files = append(all.files, src.files...)
+		maps.Copy(all.info.Types, src.info.Types)
+		maps.Copy(all.info.Defs, src.info.Defs)
+		maps.Copy(all.info.Uses, src.info.Uses)
+	}
+	typedSources.Store(key, all)
+	return all
+}
+
+// importerFunc is a types.Importer as a function.
+type importerFunc func(path string) (*types.Package, error)
+
+func (f importerFunc) Import(path string) (*types.Package, error) { return f(path) }
+
+// checkDir parses and type-checks the non-test files of dir for this
+// host's build, as the package path (its package name when ""), with the
+// importer imp. The caller holds typedImports.
+func checkDir(t *testing.T, dir, path string, imp types.Importer) *typedSource {
+	t.Helper()
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		t.Fatal(err)
@@ -82,12 +152,14 @@ func typedPackage(t *testing.T, dir string) *typedSource {
 		}
 		src.files = append(src.files, f)
 	}
-	conf := types.Config{Importer: typedImports.importer}
-	src.pkg, err = conf.Check(src.files[0].Name.Name, src.fset, src.files, src.info)
+	if path == "" {
+		path = src.files[0].Name.Name
+	}
+	conf := types.Config{Importer: imp}
+	src.pkg, err = conf.Check(path, src.fset, src.files, src.info)
 	if err != nil {
 		t.Fatalf("type-check %s: %v", dir, err)
 	}
-	typedSources.Store(dir, src)
 	return src
 }
 

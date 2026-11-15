@@ -16,6 +16,7 @@ import (
 	"ergo.local/prototype/internal/sketch/check"
 	"ergo.local/prototype/internal/sketch/syntax"
 	runtimefiles "ergo.local/prototype/runtime"
+	v1 "ergo.local/prototype/runtime/v1"
 )
 
 // The emitted module. Its main package is at the root. The runtime package
@@ -42,12 +43,19 @@ type File struct {
 
 // Runtime returns the runtime files every emitted module holds, besides
 // go.mod and main.go: the runtime module's go.mod and the source of
-// runtime/v1 and of runtime/rt, which it imports, and of runtime/explore,
-// which a test build's reachability laws call (machinelaws.go). The lowered main runs
-// under v1.Main, whose defect report names Ergo call sites (#230).
+// runtime/v1 and of runtime/rt, which it imports, of runtime/explore,
+// which a test build's reachability laws call (machinelaws.go), and of
+// runtime/v1's capability packages (v1.Packages), of which main.go imports
+// only those it calls a body of (runtimePkg), so Go compiles and links
+// only those. The lowered main runs under v1.Main, whose defect report
+// names Ergo call sites (#230).
 func Runtime() []File {
 	files := []File{{Path: runtimeDir + "/go.mod", Data: []byte("module " + runtimeModule + "\n\ngo " + goVersion + "\n")}}
-	src, err := runtimefiles.Files("runtime/v1", "runtime/explore", "runtime/testgen")
+	pkgs := []string{"runtime/v1", "runtime/explore", "runtime/testgen"}
+	for _, p := range v1.Packages[1:] {
+		pkgs = append(pkgs, strings.TrimPrefix(p, runtimeModule+"/"))
+	}
+	src, err := runtimefiles.Files(pkgs...)
 	if err != nil {
 		panic("lower: the runtime source is not embedded: " + err.Error())
 	}
@@ -701,6 +709,32 @@ func anchorLines(src []byte) []byte {
 	}
 	b.Write(src[prev:])
 	return []byte(b.String())
+}
+
+// runtimePkg is the name in main.go of the runtime package path (one of
+// v1.Packages): rt's for the core, else the capability package's, which
+// main.go then imports (FT8). The naming pass reserves each name
+// (nameAll), so a program that calls no body of a capability package
+// imports none of it and links none of the Go library it holds.
+func (l *lowerer) runtimePkg(path string) string {
+	if path == runtimeImport {
+		return l.rt()
+	}
+	if !v1.IsRuntimePackage(path) {
+		panic("lower: " + path + " is not a runtime package")
+	}
+	if l.hostImports == nil {
+		l.hostImports = map[string]bool{}
+	}
+	l.hostImports[path] = true
+	return l.pkgName(pkgKey{"import", path}, capabilityBase(path))
+}
+
+// capabilityBase is the base of the import name of the runtime package
+// path: ergo and its last element, capitalised (ergoHttp).
+func capabilityBase(path string) string {
+	last := path[strings.LastIndex(path, "/")+1:]
+	return "ergo" + strings.ToUpper(last[:1]) + last[1:]
 }
 
 // rt is the runtime package's name in main.go.

@@ -1,0 +1,6 @@
+{
+  "about": "The mutant ledger of runtime/v1/redact: edits of its source that one of its own tests must kill. Run it with go run ./scripts/mutants ./runtime/v1/redact; the runner judges it by runtime/v1/redact's own tests (docs/tooling.md, \"Mutant ledger\"). Split out of runtime/v1's ledger by FT8, which moved the package's files out of runtime/v1.",
+  "mutants": [
+    {"name":"s-config-redacted-inline","origin":"wf10 S-config","file":"runtime/v1/redact/redacted.go","from":"type Redacted[T any] struct{ v *T }\n\n// NewRedacted is config.NewRedacted: a secret that holds v.\n//\n//ergo:wait none\nfunc NewRedacted[T any](v T) *Redacted[T] { return &Redacted[T]{v: &v} }\n\n// Reveal is the value the secret holds: the one read of it.\n//\n//ergo:wait none\nfunc (r *Redacted[T]) Reveal() T { return *r.v }","to":"type Redacted[T any] struct{ v T }\n\n// NewRedacted is config.NewRedacted: a secret that holds v.\n//\n//ergo:wait none\nfunc NewRedacted[T any](v T) *Redacted[T] { return &Redacted[T]{v: v} }\n\n// Reveal is the value the secret holds: the one read of it.\n//\n//ergo:wait none\nfunc (r *Redacted[T]) Reveal() T { return r.v }","rule":"A secret's payload sits behind a pointer field, so Go's fmt can only print its address.","killers":["runtime/v1/redact:TestRedactedNeverRenders"]}
+  ]
+}

@@ -5,6 +5,7 @@ import (
 
 	"ergo.local/prototype/internal/sketch/check"
 	"ergo.local/prototype/internal/sketch/syntax"
+	v1 "ergo.local/prototype/runtime/v1"
 )
 
 // A Ref owns its value (V6; owner q46, 2026-11-09; stdlib.md, Sync and
@@ -80,7 +81,7 @@ func (l *lowerer) ownedFormOf(c *check.Call, recv check.Type, site syntax.Node) 
 			return ownedForm{}, false
 		}
 		path, name := f.Decl.Extern.Split()
-		if path != runtimeImport {
+		if !v1.IsRuntimePackage(path) {
 			return ownedForm{}, false
 		}
 		body, owned = name, name+"Owned"

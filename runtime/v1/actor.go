@@ -475,11 +475,11 @@ func machineStart[S, E, D, W any](span Site, t *rt.Task, sl Sleeper, initial S,
 		// A child: t's interruption does not reach it; its owner entry
 		// stops it, in order (rule 13).
 		rt.GoShielded(&holder, a.span, func(at *rt.Task) (struct{}, error) {
-			return a.endRunner(guarded(at, a.runner))
+			return a.endRunner(Guarded(at, a.runner))
 		})
 	} else {
 		rt.Go(&holder, a.span, func(at *rt.Task) (struct{}, error) {
-			return a.endRunner(guarded(at, a.runner))
+			return a.endRunner(Guarded(at, a.runner))
 		})
 	}
 	if rt.Exploring {
@@ -537,7 +537,7 @@ func (a *Actor[S, E, D]) runner(at *rt.Task) (struct{}, error) {
 // open is cleaned up (crash) and followed by the next, from a fresh state.
 func (a *Actor[S, E, D]) supervise(at *rt.Task) (struct{}, error) {
 	for runs := 1; ; runs++ {
-		_, err := guarded(at, func(at *rt.Task) (struct{}, error) {
+		_, err := Guarded(at, func(at *rt.Task) (struct{}, error) {
 			if runs > 1 {
 				a.renew(at)
 			}
@@ -870,7 +870,7 @@ func (a *Actor[S, E, D]) startWork(at *rt.Task, s S) <-chan struct{} {
 			// Closed: the actor ended; the work has no one to tell.
 			_ = a.inbox.Push(wt, envelope[S, E, D]{kind: workSignal, sig: e, epoch: epoch})
 		}
-		_, err := guarded(wt, func(wt *rt.Task) (struct{}, error) {
+		_, err := Guarded(wt, func(wt *rt.Task) (struct{}, error) {
 			run(wt, send)
 			return struct{}{}, nil
 		})
@@ -880,7 +880,7 @@ func (a *Actor[S, E, D]) startWork(at *rt.Task, s S) <-chan struct{} {
 		if err == nil || err == rt.Interrupted {
 			return struct{}{}, nil
 		}
-		_, pushed := guarded(wt, func(wt *rt.Task) (struct{}, error) {
+		_, pushed := Guarded(wt, func(wt *rt.Task) (struct{}, error) {
 			return struct{}{}, a.inbox.Push(wt, envelope[S, E, D]{kind: workDefect, err: err})
 		})
 		if pushed == nil {
@@ -979,7 +979,7 @@ func (r *entryRef[S, E, D]) deliver(t *rt.Task, p E) {
 // task t; false when it could not (the parent's admission closed, or the
 // child is being stopped), and then the stop raises it.
 func (r *entryRef[S, E, D]) report(t *rt.Task, err error) bool {
-	_, pushed := guarded(t, func(t *rt.Task) (struct{}, error) {
+	_, pushed := Guarded(t, func(t *rt.Task) (struct{}, error) {
 		return struct{}{}, r.a.inbox.Push(t, envelope[S, E, D]{kind: workDefect, err: err})
 	})
 	return pushed == nil
@@ -1121,7 +1121,7 @@ func (a *Actor[S, E, D]) arm(at *rt.Task, s S) {
 			cancel()
 			registered() // the child ended without a wait
 		}()
-		return guarded(ct, func(ct *rt.Task) (struct{}, error) {
+		return Guarded(ct, func(ct *rt.Task) (struct{}, error) {
 			a.sleeper.Sleep(ct, d)
 			// Closed: the actor ended; the timer has no one to tell.
 			_ = a.inbox.Push(ct, env)
@@ -1253,7 +1253,7 @@ func (a *Actor[S, E, D]) startFeed(at *rt.Task, id uint64) {
 				panic(rt.Interrupted)
 			}
 		}
-		_, err := guarded(ft, func(ft *rt.Task) (struct{}, error) {
+		_, err := Guarded(ft, func(ft *rt.Task) (struct{}, error) {
 			run(ft, send)
 			return struct{}{}, nil
 		})
@@ -1264,7 +1264,7 @@ func (a *Actor[S, E, D]) startFeed(at *rt.Task, id uint64) {
 		// A defect of the source ends the actor (rule 10's rule): pushed,
 		// never dropped, or, when admission has closed, the feed's exit,
 		// which finish reads.
-		_, pushed := guarded(ft, func(ft *rt.Task) (struct{}, error) {
+		_, pushed := Guarded(ft, func(ft *rt.Task) (struct{}, error) {
 			return struct{}{}, a.inbox.Push(ft, envelope[S, E, D]{kind: workDefect, err: err})
 		})
 		if pushed == nil {

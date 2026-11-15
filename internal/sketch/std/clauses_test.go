@@ -164,7 +164,7 @@ func TestExternArgumentClauses(t *testing.T) {
 	}
 	seen := map[string]bool{}
 	for _, p := range declaredClauses(t) {
-		if p.target != "" && !strings.HasPrefix(p.target, v1Path+".") {
+		if p.target != "" && !runtimeTarget(p.target) {
 			// A Go standard library binding (gobind): its callback clause
 			// is v1.GoSyncCallbacks'.
 			if p.clause == "non-escaping" && v1.GoSyncCallbacks[p.target] == "" {
@@ -189,7 +189,7 @@ func TestExternArgumentClauses(t *testing.T) {
 	if t.Failed() {
 		var all []string
 		for _, p := range declaredClauses(t) {
-			if p.target == "" || strings.HasPrefix(p.target, v1Path+".") {
+			if p.target == "" || runtimeTarget(p.target) {
 				all = append(all, fmt.Sprintf("%s %s", p.key, p.clause))
 			}
 		}

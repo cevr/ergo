@@ -7,6 +7,7 @@ import (
 
 	"ergo.local/prototype/internal/sketch/check"
 	"ergo.local/prototype/internal/sketch/syntax"
+	v1 "ergo.local/prototype/runtime/v1"
 )
 
 // The naming pass. Before any body is lowered, it gives every package-scope
@@ -61,6 +62,9 @@ func (l *lowerer) nameAll() {
 		}
 	}
 	l.pkgName(pkgKey{"import", runtimeImport}, "ergo")
+	for _, path := range v1.Packages[1:] {
+		l.pkgName(pkgKey{"import", path}, capabilityBase(path)) // runtimePkg
+	}
 	l.pkgName(pkgKey{"import", "time"}, "time")
 	l.pkgName(pkgKey{"import", "embed"}, "embed")
 	l.pkgName(pkgKey{"import", "strconv"}, "strconv") // interpolation (interp.go)

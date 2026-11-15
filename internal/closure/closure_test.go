@@ -125,9 +125,18 @@ var declared = map[string][]allowance{
 	// them (runnerPackages) needs no grant.
 	"internal/sketch/std": declare(
 		[]allowance{{"docs/spec/stdlib.md", file, "TestStdLawLedger and the host law runner read the Std laws ledger (std-align S1a, fu-ledger-runner)"}},
+		glob("runtime/v1/digest/*_test.go", "TestStdLawLedger finds the digest law runners and TestStdStrengthsTable its benchmarks (runnerPackages; FT8 split the capability packages out of runtime/v1)"),
+		glob("runtime/v1/exec/*_test.go", "TestStdLawLedger finds the exec law runners and TestStdStrengthsTable its benchmarks (runnerPackages; FT8)"),
+		glob("runtime/v1/http/*_test.go", "TestStdStrengthsTable finds the http benchmarks (FT8 split the capability packages out of runtime/v1)"),
 	),
 	"runtime/v1": {
 		{"docs/spec/stdlib.md", file, "the std law runners of the Go bodies pass their laws to lawledger.Run, which reads the Std laws ledger (fu-ledger-runner)"},
+	},
+	"runtime/v1/digest": {
+		{"docs/spec/stdlib.md", file, "the digest law runner passes its laws to lawledger.Run, which reads the Std laws ledger (fu-ledger-runner)"},
+	},
+	"runtime/v1/exec": {
+		{"docs/spec/stdlib.md", file, "the exec law runners pass their laws to lawledger.Run, which reads the Std laws ledger (fu-ledger-runner)"},
 	},
 	"internal/sketch/syntax": declare(
 		glob("internal/sketch/testdata/*.ergo", "decidedInputs parses every source of the shared corpus"),

@@ -88,7 +88,7 @@ import (
 	"testing"
 
 	rt "ergo.local/prototype/runtime/rt"
-	v1 "ergo.local/prototype/runtime/v1"
+	v1http "ergo.local/prototype/runtime/v1/http"
 )
 
 type pipeListener struct{ conns chan net.Conn; done chan struct{} }
@@ -274,8 +274,8 @@ func BenchmarkRpcUnary(b *testing.B) {
 	if err != nil {
 		b.Fatal(err)
 	}
-	serve := "serve(&Env{task: task}, v1.ListenerOn(l))"
-	if !bytes.Contains(mainGo, []byte("func serve(env *Env, l *ergo.Listener)")) {
+	serve := "serve(&Env{task: task}, v1http.ListenerOn(l))"
+	if !bytes.Contains(mainGo, []byte("func serve(env *Env, l *ergoHttp.Listener)")) {
 		b.Fatalf("the emitted serve is not serve(env, l):\n%s", mainGo)
 	}
 	writeFile(b, filepath.Join(root, "rpc_bench_test.go"), strings.Replace(rpcBenchGo, "SERVE", serve, 1))

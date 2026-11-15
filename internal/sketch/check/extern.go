@@ -236,10 +236,13 @@ func (c *checker) runtimeDoor(f *Func) string {
 		return ""
 	}
 	path, name := f.Decl.Extern.Split()
-	if path != runtimeModule+"/v1" {
-		return fmt.Sprintf("extern go %s: a trusted package binds a body of %s/v1, whose calling convention the lowering reads; %s is the runtime's own (docs/spec/interop.md, Trusted Go)", target, runtimeModule, path)
+	if !v1.IsRuntimePackage(path) {
+		return fmt.Sprintf("extern go %s: a trusted package binds a body of %s/v1 or of one of its capability packages %v, whose calling convention the lowering reads; %s is the runtime's own (docs/spec/interop.md, Trusted Go)", target, runtimeModule, v1.Packages[1:], path)
 	}
 	if !BodyOf(f).Known {
+		if home, ok := runtimeHome(path, name); ok {
+			return fmt.Sprintf("extern go %s: %s is a body of %s, so the target is %s.%s: a target names the package that holds its body, which a program imports to call it (docs/spec/interop.md, Trusted Go)", target, name, home, home, name)
+		}
 		return fmt.Sprintf("extern go %s: runtime/v1 has no body %s that its body table can read (docs/spec/interop.md, Trusted Go)", target, name)
 	}
 	return ""

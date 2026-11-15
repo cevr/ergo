@@ -67,7 +67,7 @@ func shape(err error) string {
 // and returns the frame's exit.
 func runFrame(root *rt.Task, body func(t *rt.Task, s *Scope) error) error {
 	_, err := rt.Run(root, func(t *rt.Task) (struct{}, error) {
-		return guarded(t, func(t *rt.Task) (struct{}, error) {
+		return Guarded(t, func(t *rt.Task) (struct{}, error) {
 			return struct{}{}, frame(t, func(s *Scope) error { return body(t, s) })
 		})
 	})
@@ -145,7 +145,7 @@ func TestTracedReleaseUnwindsOnlyItsCalls(t *testing.T) {
 	var outer, inner uint64
 	_, _ = rt.Run(root, func(t *rt.Task) (struct{}, error) {
 		outer = t.TraceCall("Outer.Op", "r.ergo:1:1")
-		_, err := guarded(t, func(t *rt.Task) (struct{}, error) {
+		_, err := Guarded(t, func(t *rt.Task) (struct{}, error) {
 			return struct{}{}, frame(t, func(s *Scope) error {
 				OnExit(s, func() {
 					inner = t.TraceCall("Inner.Op", "r.ergo:3:5")

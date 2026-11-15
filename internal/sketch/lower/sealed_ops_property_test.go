@@ -11,6 +11,7 @@ import (
 	"ergo.local/prototype/internal/sketch/check"
 	"ergo.local/prototype/internal/sketch/std"
 	"ergo.local/prototype/internal/sketch/syntax"
+	v1 "ergo.local/prototype/runtime/v1"
 )
 
 // stdOpType is an operation type a std file declares, as source text a
@@ -38,6 +39,14 @@ func (o stdOpType) ref(args []string) string {
 }
 
 var identRe = regexp.MustCompile(`\.?\b[A-Za-z_][A-Za-z0-9_]*\b`)
+
+// runtimeTypeTarget reports a type declaration's target that names a Go
+// type of a runtime package (v1.Packages: the core or a capability
+// package, FT8).
+func runtimeTypeTarget(e *syntax.ExternSpec) bool {
+	path, _ := e.Split()
+	return v1.IsRuntimePackage(path)
+}
 
 // stdOpTypes reads every operation type (an interface type with no union)
 // that the prelude and the std packages declare.
@@ -76,7 +85,7 @@ func stdOpTypes(t *testing.T) []stdOpType {
 				td, ok := d.(*syntax.TypeDecl)
 				// A binding's host type is Go's (gostd); a type that names
 				// a runtime Go type (STD-NOPRIV NP4c) is std's own.
-				if !ok || td.Extern != nil && !strings.HasPrefix(td.Extern.Target.Value, runtimeImport+".") {
+				if !ok || td.Extern != nil && !runtimeTypeTarget(td.Extern) {
 					continue
 				}
 				it, ok := td.Spec.(*syntax.InterfaceType)

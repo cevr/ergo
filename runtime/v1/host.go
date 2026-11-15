@@ -192,12 +192,12 @@ func fsErr(path string, err error) error {
 	case errors.Is(err, fs.ErrPermission):
 		return Denied{Path: path}
 	}
-	return Failed{Path: path, Reason: fsReason(err)}
+	return Failed{Path: path, Reason: FSReason(err)}
 }
 
-// fsReason is the host's text for err without the operation and the
+// FSReason is the host's text for err without the operation and the
 // paths: the cause of a *fs.PathError or *os.LinkError, else err's text.
-func fsReason(err error) string {
+func FSReason(err error) string {
 	var pe *fs.PathError
 	if errors.As(err, &pe) {
 		return pe.Err.Error()
@@ -316,6 +316,10 @@ func (e Escapes) Error() string { return "fs.Escapes{Path:" + e.Path + "}" }
 // operation that reads, never by a check before an ordinary read.
 type HostRoot struct{ root *os.Root }
 
+// OSRoot is the directory r holds, for a body of another runtime package
+// that writes below the root (http's BodyFile).
+func (r *HostRoot) OSRoot() *os.Root { return r.root }
+
 // FSOpenRoot is the body of fs.OpenRoot. Acquisition and registration on
 // the caller's frame are one masked step. Until local resource tracking
 // (#197), the handle may be used only while this frame is alive.
@@ -350,9 +354,9 @@ func (r *HostRoot) Name(_ *rt.Task) string { return r.root.Name() }
 // host agreement tests pin it, so a Go release that changes it fails them.
 const rootErrEscapes = "path escapes from parent"
 
-// rootErr is the std fs failure of err at path: Escapes for a step out of
+// RootErr is the std fs failure of err at path: Escapes for a step out of
 // the root, else fsErr's.
-func rootErr(path string, err error) error {
+func RootErr(path string, err error) error {
 	var pe *fs.PathError
 	if errors.As(err, &pe) && pe.Err.Error() == rootErrEscapes {
 		return Escapes{Path: path}
@@ -363,7 +367,7 @@ func rootErr(path string, err error) error {
 // in runs f on the held root. Only the acquisition opens the directory.
 func (r *HostRoot) in(path string, f func(*os.Root) error) error {
 	if err := f(r.root); err != nil {
-		return rootErr(path, err)
+		return RootErr(path, err)
 	}
 	return nil
 }
@@ -593,7 +597,7 @@ func FSMkdirAll(path string) error {
 	case err == nil:
 		return nil
 	case errors.Is(err, fs.ErrNotExist):
-		return Failed{Path: path, Reason: fsReason(err)}
+		return Failed{Path: path, Reason: FSReason(err)}
 	}
 	return fsErr(path, err)
 }
@@ -611,7 +615,7 @@ func FSMkdirAllMode(path string, perm int) error {
 	case err == nil:
 		return nil
 	case errors.Is(err, fs.ErrNotExist):
-		return Failed{Path: path, Reason: fsReason(err)}
+		return Failed{Path: path, Reason: FSReason(err)}
 	}
 	return fsErr(path, err)
 }
@@ -930,12 +934,12 @@ func (l *lineReader) readAll(t *rt.Task) (string, error) {
 	case err == io.EOF:
 		return "", nil
 	case err != nil:
-		return "", ReadFailed{Reason: fsReason(err)}
+		return "", ReadFailed{Reason: FSReason(err)}
 	}
 	// The end of the input follows the rest: take it now, so the next
 	// read starts after it, as the old line loop did.
 	if _, err, _ := l.take(nil, restLen); err != nil && err != io.EOF {
-		return "", ReadFailed{Reason: fsReason(err)}
+		return "", ReadFailed{Reason: FSReason(err)}
 	}
 	return string(rest), nil
 }

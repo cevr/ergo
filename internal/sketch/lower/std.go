@@ -40,10 +40,12 @@ func (l *lowerer) runtimeType(n *check.Named, site syntax.Node) string {
 		return ""
 	}
 	if goName, ok := check.GoTypeOf(n); ok {
+		gt, _ := v1.TypeOf(goName)
+		pkg := l.runtimePkg(gt.Path())
 		if _, isOps := obj.Decl.Spec.(*syntax.InterfaceType); isOps {
-			return "*" + l.rt() + "." + goName
+			return "*" + pkg + "." + goName
 		}
-		return l.rt() + "." + goName
+		return pkg + "." + goName
 	}
 	// Code is checked as an ordinary refinement. At the runtime record
 	// boundary its representation is the existing Go int field of Exit.
@@ -78,7 +80,7 @@ func (l *lowerer) stdBody(fd *funcDecl) (v1.Body, string, bool) {
 		return body, fd.extern, true
 	}
 	i := strings.LastIndex(fd.extern, ".")
-	if i < 0 || fd.extern[:i] != runtimeImport {
+	if i < 0 || !v1.IsRuntimePackage(fd.extern[:i]) {
 		return v1.Body{}, "", false
 	}
 	name := fd.extern[i+1:]

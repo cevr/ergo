@@ -18,6 +18,12 @@ var v1Packages = []string{"cmp", "log", "queue", "scope", "slices", "task", "tra
 
 const v1Path = "ergo.local/prototype/runtime/v1"
 
+// runtimeTarget reports an extern target "path.Name" of a runtime package:
+// runtime/v1 or one of its capability packages (v1.Packages).
+func runtimeTarget(target string) bool {
+	return slices.ContainsFunc(v1.Packages, func(p string) bool { return strings.HasPrefix(target, p+".") })
+}
+
 // unbound are the exported Go methods, of a type a std extern returns,
 // that no Ergo operation binds, each with the reason. A body that binds no
 // declaration and is not listed here fails TestEachExternHasItsGoBody.
@@ -202,7 +208,7 @@ func TestEachExternHasItsGoBody(t *testing.T) {
 			}
 			externs++
 			target, name := f.Decl.Extern.Split()
-			if target != v1Path {
+			if !v1.IsRuntimePackage(target) {
 				t.Errorf("%s.%s binds %s.%s; a v1 package binds %s", path, f.Name, target, name, v1Path)
 				continue
 			}

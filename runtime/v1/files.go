@@ -1,6 +1,7 @@
 package v1
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"go/ast"
@@ -35,6 +36,53 @@ const rtPath = runtimefiles.Module + "/runtime/rt"
 
 // v1Path is this package's import path.
 const v1Path = runtimefiles.Module + "/runtime/v1"
+
+// Packages are the runtime packages whose exported functions and types are
+// bodies, by import path: this one, the core, first, then the capability
+// packages beside it (FT8). A capability package holds the bodies that
+// need a heavy part of Go's library (net/http, os/exec, crypto, log/slog),
+// so a program links that part only when it calls one of its bodies or
+// names one of its types: an extern names its body's package in its
+// target (`extern go …/runtime/v1/http.HTTPFetch`), and the checker holds
+// the target to the package the body is in (BodyIn). Body and type names
+// are unique across the packages, so BodyOf reads one table.
+var Packages = []string{v1Path, v1Path + "/digest", v1Path + "/exec", v1Path + "/http", v1Path + "/redact"}
+
+// IsRuntimePackage reports whether path is one of Packages.
+func IsRuntimePackage(path string) bool { return slices.Contains(Packages, path) }
+
+// sourceOf is the embedded files of the runtime package path.
+func sourceOf(path string) fs.FS {
+	return runtimefiles.Package(strings.TrimPrefix(path, runtimefiles.Module+"/runtime/"))
+}
+
+// parseRuntime parses every package of Packages into one goDecls, each
+// declaration with its package (goDecl.pkg). A capability package's walk
+// for host reach follows its calls of the core (goDecl.core), so a body
+// that reaches the host only through a core helper is still found. It
+// fails on an exported name that two packages declare.
+func parseRuntime() (goDecls, error) {
+	decls := goDecls{}
+	var core *declIndex
+	for _, path := range Packages {
+		d, err := parseDeclsIn(sourceOf(path), path == v1Path)
+		if err != nil {
+			return nil, err
+		}
+		for name, g := range d {
+			if prev, dup := decls[name]; dup {
+				return nil, fmt.Errorf("runtime/v1: %s is declared in %s and in %s; a body's name is unique across the runtime's packages", name, prev.path(), path)
+			}
+			if path == v1Path {
+				core = g.index
+			} else {
+				g.pkg, g.core = path, core
+			}
+			decls[name] = g
+		}
+	}
+	return decls, nil
+}
 
 // Hidden is a hidden parameter of a std extern's Go body: an argument the
 // Ergo signature does not show and the lowering supplies at the call
@@ -121,6 +169,29 @@ type Body struct {
 	// with its first operand a zero-field PROVIDER the call erases (the
 	// host Sleep of LiveScheduler).
 	BridgeTarget, BridgeProvider string
+	// Package is the import path of the capability package that holds
+	// the body (Packages), or "" for the core, runtime/v1.
+	Package string
+}
+
+// Path is the import path of the package that holds b.
+func (b Body) Path() string { return cmp.Or(b.Package, v1Path) }
+
+// BodyIn is BodyOf for an extern whose target is path.name: it fails when
+// the body is in another package of Packages, so an extern's target names
+// the package a program must import to call it.
+func BodyIn(path, name string) (Body, error) {
+	b, err := BodyOf(name)
+	if err != nil {
+		if _, ok := bodyTable[name]; !ok {
+			return Body{}, fmt.Errorf("%s: no exported Go body %s", strings.TrimPrefix(path, runtimefiles.Module+"/"), name)
+		}
+		return Body{}, err
+	}
+	if b.Path() != path {
+		return Body{}, fmt.Errorf("%s: no exported Go body %s; it is in %s", strings.TrimPrefix(path, runtimefiles.Module+"/"), name, b.Path())
+	}
+	return b, nil
 }
 
 // WaitMark, ReleaseMark and BridgeMark start the directive lines of a
@@ -314,7 +385,7 @@ func sourceDecls() (goDecls, error) {
 }
 
 // parsedSource parses Source once per process.
-var parsedSource = sync.OnceValues(func() (goDecls, error) { return parseDecls(Source) })
+var parsedSource = sync.OnceValues(parseRuntime)
 
 // sourceReads counts the reads of the parsed Source in this process.
 var sourceReads atomic.Int64
@@ -339,7 +410,15 @@ type goDecl struct {
 	locals map[string]string
 	values map[string]bool // shared by every goDecl of one parse
 	index  *declIndex      // shared by every goDecl of one parse
+	// pkg is the import path of a capability package's declaration, ""
+	// for the core's (parseRuntime); core is the core's index, which its
+	// calls of the core reach.
+	pkg  string
+	core *declIndex
 }
+
+// path is the import path of g's package.
+func (g goDecl) path() string { return cmp.Or(g.pkg, v1Path) }
 
 // declIndex holds every top-level function and variable of a parsed
 // package, exported or not, by name, with its file's local import names:
@@ -352,6 +431,7 @@ type declIndex struct {
 type reachDecl struct {
 	node   ast.Node
 	locals map[string]string
+	index  *declIndex // the package's, whose names the node's identifiers are
 }
 
 // goDecls are the exported functions, methods and types of a package's
@@ -370,6 +450,19 @@ type GoType struct {
 	// whose field names are Fields, in order.
 	Struct bool
 	Fields []string
+	// Package is the import path of the capability package that holds
+	// the type (Packages), or "" for the core.
+	Package string
+}
+
+// Path is the import path of the package that holds t.
+func (t GoType) Path() string { return cmp.Or(t.Package, v1Path) }
+
+// TypeIn is TypeOf for a declaration whose target is path.name: false
+// when the type is in another package of Packages.
+func TypeIn(path, name string) (GoType, bool) {
+	t, ok := TypeOf(name)
+	return t, ok && t.Path() == path
 }
 
 // TypeOf returns the shape of the exported type name of Source, and
@@ -386,7 +479,7 @@ func (d goDecls) goType(name string) (GoType, bool) {
 	if !ok || g.typ == nil {
 		return GoType{}, false
 	}
-	t := GoType{Arity: g.typ.TypeParams.NumFields()}
+	t := GoType{Arity: g.typ.TypeParams.NumFields(), Package: g.pkg}
 	if fields, err := d.structFieldsOf(name, t.Arity); err == nil {
 		t.Struct = true
 		if len(fields) > 0 {
@@ -503,7 +596,7 @@ func parseDeclsIn(fsys fs.FS, own bool) (goDecls, error) {
 				for _, s := range gd.Specs {
 					for _, n := range s.(*ast.ValueSpec).Names {
 						values[n.Name] = true
-						index.vars[n.Name] = append(index.vars[n.Name], reachDecl{s, locals})
+						index.vars[n.Name] = append(index.vars[n.Name], reachDecl{s, locals, index})
 					}
 				}
 				continue
@@ -514,7 +607,7 @@ func parseDeclsIn(fsys fs.FS, own bool) (goDecls, error) {
 			}
 			if fn.Recv == nil {
 				values[fn.Name.Name] = true
-				index.funcs[fn.Name.Name] = append(index.funcs[fn.Name.Name], reachDecl{fn, locals})
+				index.funcs[fn.Name.Name] = append(index.funcs[fn.Name.Name], reachDecl{fn, locals, index})
 			}
 			if !fn.Name.IsExported() {
 				continue
@@ -606,6 +699,7 @@ func (d goDecls) body(name string) (Body, error) {
 	if err := policy(g.fn, &b); err != nil {
 		return Body{}, fmt.Errorf("runtime/v1: %s: %w", name, err)
 	}
+	b.Package = g.pkg
 	return b, nil
 }
 
@@ -719,7 +813,7 @@ func marked(fn *ast.FuncDecl, directive string) bool {
 // the declaration is the claim there (a Sleeper's Sleep).
 func hostReach(g goDecl) string {
 	seen := map[ast.Node]bool{}
-	queue := []reachDecl{{g.fn, g.locals}}
+	queue := []reachDecl{{g.fn, g.locals, g.index}}
 	via := ""
 	for len(queue) > 0 && via == "" {
 		d := queue[0]
@@ -740,15 +834,20 @@ func hostReach(g goDecl) string {
 						if hostMember(p, x.Sel.Name) {
 							via = p + "." + x.Sel.Name
 						}
+						if p == v1Path && g.core != nil {
+							// A capability package's call of the core.
+							queue = append(queue, g.core.funcs[x.Sel.Name]...)
+							queue = append(queue, g.core.vars[x.Sel.Name]...)
+						}
 						return false
 					}
 				}
 				ast.Inspect(x.X, visit)
 				return false
 			case *ast.Ident:
-				if g.index != nil {
-					queue = append(queue, g.index.funcs[x.Name]...)
-					queue = append(queue, g.index.vars[x.Name]...)
+				if d.index != nil {
+					queue = append(queue, d.index.funcs[x.Name]...)
+					queue = append(queue, d.index.vars[x.Name]...)
 				}
 			}
 			return true

@@ -49,7 +49,7 @@ func TestRuntimeWaitsPark(t *testing.T) {
 	used := map[string]bool{}
 	files := 0
 	for _, name := range strings.Split(strings.TrimSuffix(string(list), "\x00"), "\x00") {
-		if name == "" || strings.HasSuffix(name, "_test.go") || strings.Contains(name, "/testdata/") || filepath.Dir(name) != "runtime/v1" {
+		if name == "" || strings.HasSuffix(name, "_test.go") || strings.Contains(name, "/testdata/") || !strings.HasPrefix(filepath.Dir(name)+"/", "runtime/v1/") {
 			continue
 		}
 		src, err := os.ReadFile(filepath.Join(repo, name))

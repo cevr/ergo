@@ -102,7 +102,7 @@ func TermReadKey(t *rt.Task) (string, error) {
 	case err == io.EOF:
 		return "", nil
 	case err != nil:
-		return "", ReadFailed{Reason: fsReason(err)}
+		return "", ReadFailed{Reason: FSReason(err)}
 	}
 	return keyToken(b), nil
 }

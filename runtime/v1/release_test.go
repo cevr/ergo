@@ -180,7 +180,7 @@ func TestReleaseKeepsStopPending(t *testing.T) {
 					task.Interrupt()
 				}
 				go func() {
-					_, err := guarded(task, func(task *rt.Task) (int, error) {
+					_, err := Guarded(task, func(task *rt.Task) (int, error) {
 						body := func() {
 							task.Check()
 							close(entered)

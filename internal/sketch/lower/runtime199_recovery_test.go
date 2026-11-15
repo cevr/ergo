@@ -16,7 +16,7 @@ import (
 //   - rt's recovery APIs are derived from rt: each rt function or method
 //     whose body, its literals included, calls recover, and each that
 //     reaches one through rt's own calls. v1 enters them only at the edges
-//     below, and each body it hands rt.Run or rt.Go is run by guarded, so v1
+//     below, and each body it hands rt.Run or rt.Go is run by Guarded, so v1
 //     recovers a fresh panic before rt's fallback could;
 //   - in v1, every recover's value flows into capture in the same function:
 //     capture(t, recover()), or p := recover() and capture(…, p);
@@ -25,7 +25,7 @@ import (
 //     runtime/debug.Stack outside defectOf, in a call or a method value.
 func TestRuntime199DefectRecovery(t *testing.T) {
 	rtSrc := typedPackage(t, filepath.Join("..", "..", "..", "runtime", "rt"))
-	v1 := typedPackage(t, filepath.Join("..", "..", "..", "runtime", "v1"))
+	v1 := typedRuntime(t)
 
 	// rt's recovery APIs: a fixpoint over rt's static calls.
 	direct, calls := map[string]bool{}, map[string]map[string]bool{}
@@ -87,32 +87,32 @@ func TestRuntime199DefectRecovery(t *testing.T) {
 
 	// The edges v1 may take into them, and what each must hand rt.
 	allowed := map[string]string{
-		"runOn -> Run":           "guarded",
-		"Go -> Go":               "guarded",
+		"runOn -> Run":           "Guarded",
+		"Go -> Go":               "Guarded",
 		"Scope.end -> Scope.End": "",
 		"release -> Release":     "classify",
 		// timeout.After's body child and its deadline child.
-		"After -> AfterSpan":       "guarded",
-		"deadlines.NewTimer -> Go": "guarded",
+		"After -> AfterSpan":       "Guarded",
+		"deadlines.NewTimer -> Go": "Guarded",
 		// tasks.Transform's children, one per call of f.
-		"TasksTransform -> MapSpan": "guarded",
+		"TasksTransform -> MapSpan": "Guarded",
 		// tasks.Race's children, one per block.
-		"TasksRace -> RaceSpan": "guarded",
+		"TasksRace -> RaceSpan": "Guarded",
 		// tasks.Set's members, one per Go (runtime/v1 set.go).
-		"tasksGo -> Go": "guarded",
+		"tasksGo -> Go": "Guarded",
 		// HTTP's function handler runs on the shared child task boundary.
-		"HTTPServe -> Go": "guarded",
+		"HTTPServe -> Go": "Guarded",
 		// actor.StartMachine's runner task and an entry's timer child (MU3).
-		"machineStart -> Go": "guarded",
+		"machineStart -> Go": "Guarded",
 		// A child actor's runner (MU5), shielded: its owner entry stops it.
-		"machineStart -> GoShielded": "guarded",
-		"Actor[S, E, D].arm -> Go":   "guarded",
+		"machineStart -> GoShielded": "Guarded",
+		"Actor[S, E, D].arm -> Go":   "Guarded",
 		// An entry's work child (MU4).
-		"Actor[S, E, D].startWork -> GoShielded": "guarded",
+		"Actor[S, E, D].startWork -> GoShielded": "Guarded",
 		// A source of Feed (MU10), a child of the runner.
-		"Actor[S, E, D].startFeed -> Go": "guarded",
+		"Actor[S, E, D].startFeed -> Go": "Guarded",
 		// rpc.Answer's task per call (R1, Rm): a defect becomes the call's Die.
-		"rpcRun.start -> Go": "guarded",
+		"rpcRun.start -> Go": "Guarded",
 	}
 	isRT := func(f *types.Func) bool {
 		return f.Pkg() != nil && strings.HasSuffix(f.Pkg().Path(), "/runtime/rt")
@@ -121,7 +121,7 @@ func TestRuntime199DefectRecovery(t *testing.T) {
 		var name string
 		ast.Inspect(e, func(n ast.Node) bool {
 			if id, ok := n.(*ast.Ident); ok {
-				if f, ok := v1.info.Uses[id].(*types.Func); ok && f.Pkg() == v1.pkg && (f.Name() == "guarded" || f.Name() == "classify") {
+				if f, ok := v1.info.Uses[id].(*types.Func); ok && f.Pkg() == v1.pkg && (f.Name() == "Guarded" || f.Name() == "classify") {
 					name = f.Name()
 				}
 			}

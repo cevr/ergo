@@ -69,7 +69,7 @@ func BodyOf(f *Func) Body {
 		return Body{}
 	}
 	path, name := f.Decl.Extern.Split()
-	if path != runtimeModule+"/v1" {
+	if !v1.IsRuntimePackage(path) {
 		if body, ok := ModuleBody(f); ok {
 			// A module's own body: its shape and policy, call-only. Its
 			// purity is not read yet (a follow-up of NP4d): no call of it
@@ -79,7 +79,7 @@ func BodyOf(f *Func) Body {
 		return Body{}
 	}
 	b := Body{Runtime: name, MovesOnly: v1.MovesOnly(name), Inert: v1.Inert(name)}
-	if body, err := v1.BodyOf(name); err == nil {
+	if body, err := v1.BodyIn(path, name); err == nil {
 		b.Known = true
 		b.Pure, b.Host, b.Hidden = body.Pure, body.Host, body.Hidden
 		b.Value = valueBody(body)
@@ -102,6 +102,17 @@ func ModuleBody(f *Func) (v1.Body, bool) {
 	path, name := f.Decl.Extern.Split()
 	b, ok := f.Pkg.goBodies[path+"."+name]
 	return b, ok
+}
+
+// runtimeHome is the runtime package that holds the body name when the
+// target's package path is another one (FT8: a target names the package
+// whose import the call needs), for the diagnostic that names the right
+// target.
+func runtimeHome(path, name string) (string, bool) {
+	if b, err := v1.BodyOf(name); err == nil && b.Path() != path {
+		return b.Path(), true
+	}
+	return "", false
 }
 
 // valueBody reports a body a function value may stand for: no hidden
@@ -169,7 +180,7 @@ func OpBodyOf(t Type, op string) OpBody {
 func bindsRuntime(pkg *Package) bool {
 	for _, f := range pkg.Funcs {
 		if f.Decl != nil && f.Decl.Extern != nil {
-			if path, _ := f.Decl.Extern.Split(); path == runtimeModule+"/v1" {
+			if path, _ := f.Decl.Extern.Split(); v1.IsRuntimePackage(path) {
 				return true
 			}
 		}
@@ -222,12 +233,16 @@ func (c *checker) runtimeTypeRefusal(tn *TypeName) string {
 		return fmt.Sprintf("extern go %s names a Go type of the Ergo runtime, which a package names only when the root module trusts its Go; write the line `trust %s` in the root module's ergo.mod (docs/spec/interop.md, Trusted Go)", target, c.pkg.module)
 	}
 	path, name := tn.Decl.Extern.Split()
-	if path != runtimeModule+"/v1" {
-		return fmt.Sprintf("extern go %s: a type names a Go type of %s/v1 (docs/spec/stdlib.md, The body contract)", target, runtimeModule)
+	if !v1.IsRuntimePackage(path) {
+		return fmt.Sprintf("extern go %s: a type names a Go type of %s/v1 or of one of its capability packages %v (docs/spec/stdlib.md, The body contract)", target, runtimeModule, v1.Packages[1:])
 	}
-	gt, ok := v1.TypeOf(name)
+	gt, ok := v1.TypeIn(path, name)
 	if !ok {
-		return fmt.Sprintf("extern go %s: runtime/v1 has no exported type %s (docs/spec/stdlib.md, The body contract)", target, name)
+		msg := fmt.Sprintf("extern go %s: %s has no exported type %s", target, strings.TrimPrefix(path, runtimeModule+"/"), name)
+		if other, ok := v1.TypeOf(name); ok {
+			msg += "; it is in " + other.Path()
+		}
+		return msg + " (docs/spec/stdlib.md, The body contract)"
 	}
 	n, ok := tn.Type.(*Named)
 	if !ok {
@@ -275,5 +290,5 @@ func GoTypeOf(n *Named) (string, bool) {
 		return "", false
 	}
 	path, name := n.origin().Obj.Decl.Extern.Split()
-	return name, path == runtimeModule+"/v1"
+	return name, v1.IsRuntimePackage(path)
 }

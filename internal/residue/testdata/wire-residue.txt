@@ -335,8 +335,8 @@ internal/sketch/std/codec/laws.ergo	func many[T wire](vs []T) ([]T, Option[T]) f
 internal/sketch/std/json/json.ergo	*
 internal/sketch/std/http/query.ergo	// record follows the codec's rules: a field's key is its wire name, an
 internal/sketch/std/http/query.ergo	func DecodeQuery[T wire](fields []Field) T fails QueryRepeated | wired[T] {
-runtime/v1/http_target_test.go	// this checks the bytes on the wire against it, at a raw loopback
-runtime/v1/testdata/webtarget/gen.mjs	// checks on the wire (S-target). Each row is a generated URL (or a base and
+runtime/v1/http/http_target_test.go	// this checks the bytes on the wire against it, at a raw loopback
+runtime/v1/http/testdata/webtarget/gen.mjs	// checks on the wire (S-target). Each row is a generated URL (or a base and
 docs/spec/stdlib.md	**Typed query** (S-query). `DecodeQuery[T wire](fields) T fails QueryRepeated | wired[T]`
 docs/spec/stdlib.md	follows the codec's one rule: a field's key is its wire name, an
 internal/sketch/std/json/laws.ergo	func viaWriter[T wire](v T) string {
@@ -375,8 +375,8 @@ internal/rpcgen/rpcgen.go	*
 internal/rpcgen/loopback_test.go	*
 internal/rpcgen/held_test.go	*
 internal/sketch/std/rpc/rpc.ergo	*
-runtime/v1/rpc.go	*
-runtime/v1/rpc_test.go	*
+runtime/v1/http/rpc.go	*
+runtime/v1/http/rpc_test.go	*
 docs/spec/rpc.md	*
 docs/decisions.md	- **Effect RPC as a wire projection, not a target
 docs/decisions.md	TypeScript is a peer on the wire

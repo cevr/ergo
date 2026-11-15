@@ -94,7 +94,7 @@ func TestRuntime199BlockingProperty(t *testing.T) {
 // TestActorChildrenAgreeWithTree states that its owner entry stops it,
 // last started first, before the next entry and before the owner ends.
 // RPCExits and RPCExitLines (std rpc, R1, R3b and Rm) run each call on a
-// task below the caller and join it: runtime/v1/rpc_test.go
+// task below the caller and join it: runtime/v1/http/rpc_test.go
 // TestRPCAbortStopsTheCall states that a client's abort stops a served
 // call and its release runs before the answer ends, and
 // TestRPCCallsStopWithTheCaller that a stop of the caller (a Loopback
@@ -130,7 +130,7 @@ var actorWaitLaws = map[string]bool{"Actor.Send": true, "Actor.Ask": true, "Acto
 	"Actor.Drain": true, "ActorExitKind": true, "ActorFeed": true, "ActorLiveState": true, "Host.Get": true}
 
 // hostWaitLaws are the callerWait bindings that wait for a host process
-// (std-align S3c): runtime/v1/exec_test.go TestExecStopModel states their
+// (std-align S3c): runtime/v1/exec/exec_test.go TestExecStopModel states their
 // laws (a stop before the call starts nothing, a stop while the program
 // runs kills its group and returns after the reap, a masked caller runs
 // it to its end), and lower TestExecRuns stops a task that waits in one.
@@ -140,16 +140,16 @@ var actorWaitLaws = map[string]bool{"Actor.Send": true, "Actor.Ask": true, "Acto
 // after a stop stays for the next read); a masked caller's Done is nil, so
 // its read runs to its end; lower TestStdinStopRuns stops a task that waits
 // in Lines. RPCCall (std rpc, R1) waits for a peer's HTTP answer:
-// runtime/v1/rpc_test.go TestRPCAbortStopsTheCall states that a stop of
+// runtime/v1/http/rpc_test.go TestRPCAbortStopsTheCall states that a stop of
 // the caller aborts the request, ends the call with the stop and stops the
 // call on the server. Exchange.Write (std http's streamed body, Rm) waits
-// for the client to take a part: runtime/v1/http_stream_test.go
+// for the client to take a part: runtime/v1/http/http_stream_test.go
 // TestHTTPStreamHangUpStopsTheWriter states that a hang-up stops the
 // request task and the next Write ends with that stop, and
 // TestHTTPStreamFlushesEachPart that a Write returns once its part is
 // flushed.
 // HTTPDo (std http's client, H1) waits for a peer's answer:
-// runtime/v1/http_client_test.go TestHTTPClientRefusedAndStopped states
+// runtime/v1/http/http_client_test.go TestHTTPClientRefusedAndStopped states
 // that a stop of the caller cancels the exchange, ends the call with the
 // stop and reaches the server as a hang-up.
 // HTTPFetch shares HTTPDo's exchange; TestHTTPNetworkStops also exercises
@@ -164,7 +164,7 @@ var actorWaitLaws = map[string]bool{"Actor.Send": true, "Actor.Ask": true, "Acto
 // that the terminal is restored.
 // ExecStart, Running.Lines, Running.Chunks and Running.Wait (std exec's
 // Start, CU4, CU4c) wait on a host process's output and end:
-// runtime/v1/exec_start_test.go TestRunningMatchesModel states that a
+// runtime/v1/exec/exec_start_test.go TestRunningMatchesModel states that a
 // stopped caller's Lines, Chunks and Wait end with the stop and leave the
 // program to its owner's release, and TestExecStartStopped that a stopped
 // caller's Start starts nothing.

@@ -397,7 +397,7 @@ func Go[T any](s *Scope, span Site, body func(*rt.Task) (T, error)) *Task[T] {
 	holder := rt.NewScope(s.s.Task())
 	t := &Task[T]{task: s.s.Task()}
 	t.h = rt.Go(&holder, string(span), func(ct *rt.Task) (T, error) {
-		v, err := guarded(ct, body)
+		v, err := Guarded(ct, body)
 		if err == nil {
 			t.out, t.ended = v, true
 		}
@@ -532,7 +532,7 @@ func After[A any](span Site, t *rt.Task, s Sleeper, rel Releaser[A], d time.Dura
 	var kept A
 	returned := false
 	v, err := rt.AfterSpan(t, deadlines{t: t, s: s, span: string(span) + " (deadline)"}, d, string(span), func(ct *rt.Task) (A, error) {
-		v, err := guarded(ct, body)
+		v, err := Guarded(ct, body)
 		if err == nil {
 			kept, returned = v, true
 		}
@@ -595,7 +595,7 @@ func TasksTransform[A, B any](span Site, t *rt.Task, rel Releaser[[]B], xs []A, 
 	if rel == nil {
 		// B holds no resource: nothing to keep (as fast as before Gap 47).
 		out, err = rt.MapSpan(t, string(span), xs, limit, func(ct *rt.Task, a A) (B, error) {
-			return guarded(ct, func(ct *rt.Task) (B, error) { return f(ct, a) })
+			return Guarded(ct, func(ct *rt.Task) (B, error) { return f(ct, a) })
 		})
 	} else {
 		kept := make([]B, len(xs))
@@ -605,7 +605,7 @@ func TasksTransform[A, B any](span Site, t *rt.Task, rel Releaser[[]B], xs []A, 
 			idx[i] = i
 		}
 		out, err = rt.MapSpan(t, string(span), idx, limit, func(ct *rt.Task, i int) (B, error) {
-			v, err := guarded(ct, func(ct *rt.Task) (B, error) { return f(ct, xs[i]) })
+			v, err := Guarded(ct, func(ct *rt.Task) (B, error) { return f(ct, xs[i]) })
 			if err == nil {
 				kept[i], returned[i] = v, true
 			}
@@ -656,14 +656,14 @@ func TasksRace[T any](span Site, t *rt.Task, rel Releaser[T], blocks []func(*rt.
 	if rel == nil {
 		// T holds no resource: nothing to keep (as fast as before Gap 47).
 		v, err = rt.RaceSpan(t, string(span), n, func(ct *rt.Task, i int) (T, error) {
-			return guarded(ct, func(ct *rt.Task) (T, error) { return f(ct, i) })
+			return Guarded(ct, func(ct *rt.Task) (T, error) { return f(ct, i) })
 		})
 	} else {
 		kept := make([]T, n)
 		returned := make([]bool, n)
 		var w raced[T]
 		w, err = rt.RaceSpan(t, string(span), n, func(ct *rt.Task, i int) (raced[T], error) {
-			v, err := guarded(ct, func(ct *rt.Task) (T, error) { return f(ct, i) })
+			v, err := Guarded(ct, func(ct *rt.Task) (T, error) { return f(ct, i) })
 			if err == nil {
 				kept[i], returned[i] = v, true
 			}
@@ -721,7 +721,7 @@ func (ds deadlines) NewTimer(d time.Duration) rt.Timer {
 	holder := rt.NewScope(ds.t)
 	dl := &deadline{fired: make(chan time.Time)}
 	dl.h = rt.Go(&holder, ds.span, func(ct *rt.Task) (struct{}, error) {
-		return guarded(ct, func(ct *rt.Task) (struct{}, error) {
+		return Guarded(ct, func(ct *rt.Task) (struct{}, error) {
 			defer func() {
 				if !ct.Stopped() {
 					// The race's caller may be parked on this deadline in

@@ -93,12 +93,14 @@ var runtimeBindings = bodyCatalog()
 // uninterruptibly. No extra poll is needed for any of these primitives.
 func (fc *funcCtx) runtimeCall(name string, body v1.Body, typeArgs, recv string, vals []string, env string, x *syntax.CallExpr, c *check.Call, site syntax.Node) string {
 	binding, ok := runtimeBindings[name]
-	pkg := fc.l.rt()
+	var pkg string
 	if i := strings.LastIndex(name, "."); i >= 0 && strings.Contains(name[:i], "/") {
 		// A body of the module's own Go package (check.ModuleBody), named
 		// by its full target: the policy it states, read with its shape.
 		binding, ok = bindingOf(body), body.Wait != ""
 		pkg, name = fc.l.hostPkg(name[:i], site), name[i+1:]
+	} else {
+		pkg = fc.l.runtimePkg(body.Path())
 	}
 	if !ok {
 		ice(site, "runtime binding %s has no waiting policy", name)

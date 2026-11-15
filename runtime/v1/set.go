@@ -180,14 +180,14 @@ func tasksGo(span Site, t *rt.Task, set *Set, prepare func(*rt.Task) *Scope, bod
 	m.h = rt.Go(&holder, string(span), func(ct *rt.Task) (struct{}, error) {
 		var exit error
 		defer func() { set.end(m, exit) }()
-		_, exit = guarded(ct, func(ct *rt.Task) (_ struct{}, err error) {
+		_, exit = Guarded(ct, func(ct *rt.Task) (_ struct{}, err error) {
 			if prepare != nil {
 				root := prepare(ct)
 				defer root.End(&err)
 			}
 			for {
 				m.runs++
-				_, err = guarded(ct, func(t *rt.Task) (struct{}, error) { return struct{}{}, body(t) })
+				_, err = Guarded(ct, func(t *rt.Task) (struct{}, error) { return struct{}{}, body(t) })
 				if !set.restarts(ct, m, err) {
 					return struct{}{}, err
 				}

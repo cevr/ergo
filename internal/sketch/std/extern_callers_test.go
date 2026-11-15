@@ -24,7 +24,7 @@ import (
 // packages 7).
 func hostExtern(f *check.Func) bool {
 	target, name := f.Decl.Extern.Split()
-	if target == v1Path {
+	if v1.IsRuntimePackage(target) {
 		body, err := v1.BodyOf(name)
 		return err != nil || body.Host
 	}
@@ -35,7 +35,7 @@ func hostExtern(f *check.Func) bool {
 // body not marked pure, or a Go package outside the pure allowlist.
 func impureExtern(f *check.Func) bool {
 	target, name := f.Decl.Extern.Split()
-	if target == v1Path {
+	if v1.IsRuntimePackage(target) {
 		body, err := v1.BodyOf(name)
 		return err != nil || !body.Pure
 	}
@@ -245,7 +245,7 @@ func TestStdExternCallersHoldAuthority(t *testing.T) {
 		reached = append(reached, providerExterns(p)...)
 	}
 	for name, f := range externs {
-		if target, body := f.Decl.Extern.Split(); target == v1Path {
+		if target, body := f.Decl.Extern.Split(); v1.IsRuntimePackage(target) {
 			if _, err := v1.BodyOf(body); err != nil {
 				t.Errorf("%s: %v", name, err)
 			}

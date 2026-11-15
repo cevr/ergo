@@ -216,7 +216,7 @@ func TestStdExternsHaveBodies(t *testing.T) {
 				continue // written at its call, Go's builtin (builtinCall)
 			}
 			target, name := f.Decl.Extern.Split()
-			if target != runtimeImport {
+			if !v1.IsRuntimePackage(target) {
 				t.Errorf("%s.%s binds %s.%s, not a runtime/v1 body", path, f.Name, target, name)
 				continue
 			}

@@ -25,20 +25,22 @@ import (
 //go:embed rt/rttrace/encode.go rt/rttrace/jsonl.go rt/rttrace/rttrace.go
 //go:embed v1/context.go v1/data.go v1/exit.go v1/explore_laws.go v1/explore_off.go v1/explore_on.go v1/queue.go v1/runtime.go v1/sealed.go v1/task.go v1/text.go
 //go:embed v1/host.go v1/term.go v1/term_unix.go v1/term_linux.go v1/term_darwin.go
-//go:embed v1/http.go v1/http_client.go v1/http_network.go
 //go:embed v1/embed.go
 //go:embed v1/atomic.go
 //go:embed v1/collections.go
-//go:embed v1/time.go v1/timetext.go v1/wire.go v1/json.go v1/json_append.go v1/toml.go v1/rpc.go
+//go:embed v1/time.go v1/timetext.go v1/wire.go v1/json.go v1/json_append.go v1/toml.go
 //go:embed v1/rand.go
 //go:embed v1/sync.go v1/set.go v1/script.go v1/shrink.go
-//go:embed v1/path.go v1/numbers.go v1/digest.go v1/goerror.go v1/goarg.go v1/gocall.go v1/gocallback.go v1/csv.go
-//go:embed v1/exec.go v1/exec_exit_kqueue.go v1/exec_exit_linux.go v1/exec_spawn.go v1/exec_spawn_darwin.go v1/exec_spawn_linux.go v1/exec_spawn_other.go v1/exec_start.go
+//go:embed v1/path.go v1/numbers.go v1/goerror.go v1/goarg.go v1/gocall.go v1/gocallback.go v1/csv.go
 //go:embed explore/explore.go
 //go:embed testgen/stream.go
 //go:embed v1/moves.go v1/static.go v1/owned.go v1/unchecked.go
-//go:embed v1/redacted.go v1/redacted_text.go v1/config_names.go v1/toml_encode.go
+//go:embed v1/config_names.go v1/toml_encode.go
 //go:embed explore/sched/dfs.go explore/sched/pct.go explore/sched/sched.go explore/sched/token.go explore/sched/worker.go
+//go:embed v1/http/http.go v1/http/http_client.go v1/http/http_network.go v1/http/rpc.go v1/http/sealed.go
+//go:embed v1/exec/exec.go v1/exec/exec_exit_kqueue.go v1/exec/exec_exit_linux.go v1/exec/exec_spawn.go v1/exec/exec_spawn_darwin.go v1/exec/exec_spawn_linux.go v1/exec/exec_spawn_other.go v1/exec/exec_start.go v1/exec/sealed.go
+//go:embed v1/digest/digest.go
+//go:embed v1/redact/redacted.go v1/redact/redacted_text.go v1/redact/sealed.go
 var sources embed.FS
 
 // Module is the path of the runtime's Go module, which an emitted module
@@ -65,8 +67,27 @@ var packages = map[string]pkg{
 		files: []string{"cause.go", "clock.go", "doc.go", "gocontext.go", "handle.go", "idle.go", "machine.go", "regions.go", "run.go", "sched.go", "sched_explore.go", "sched_live.go", "scope.go", "task.go", "tasks.go", "timeout.go", "trace.go", "values.go"},
 	},
 	"runtime/v1": {
-		files:   []string{"actor.go", "actor_host.go", "actor_recover.go", "actor_trace.go", "atomic.go", "collections.go", "config_names.go", "context.go", "csv.go", "data.go", "digest.go", "embed.go", "exec.go", "exec_exit_kqueue.go", "exec_exit_linux.go", "exec_spawn.go", "exec_spawn_darwin.go", "exec_spawn_linux.go", "exec_spawn_other.go", "exec_start.go", "exit.go", "explore_laws.go", "explore_off.go", "explore_on.go", "goarg.go", "gocall.go", "gocallback.go", "goerror.go", "host.go", "http.go", "http_client.go", "http_network.go", "json.go", "json_append.go", "mailbox.go", "moves.go", "numbers.go", "owned.go", "path.go", "queue.go", "rand.go", "redacted.go", "redacted_text.go", "rpc.go", "runtime.go", "script.go", "sealed.go", "set.go", "shrink.go", "static.go", "sync.go", "task.go", "term.go", "term_darwin.go", "term_linux.go", "term_unix.go", "text.go", "time.go", "timetext.go", "toml.go", "toml_encode.go", "trace.go", "unchecked.go", "wire.go"},
+		files:   []string{"actor.go", "actor_host.go", "actor_recover.go", "actor_trace.go", "atomic.go", "collections.go", "config_names.go", "context.go", "csv.go", "data.go", "embed.go", "exit.go", "explore_laws.go", "explore_off.go", "explore_on.go", "goarg.go", "gocall.go", "gocallback.go", "goerror.go", "host.go", "json.go", "json_append.go", "mailbox.go", "moves.go", "numbers.go", "owned.go", "path.go", "queue.go", "rand.go", "runtime.go", "script.go", "sealed.go", "set.go", "shrink.go", "static.go", "sync.go", "task.go", "term.go", "term_darwin.go", "term_linux.go", "term_unix.go", "text.go", "time.go", "timetext.go", "toml.go", "toml_encode.go", "trace.go", "unchecked.go", "wire.go"},
 		imports: []string{"runtime/explore/sched", "runtime/rt", "runtime/rt/rttrace"},
+	},
+	// The capability packages (FT8): a program imports one only when it
+	// calls a body or names a type of it, so the core links no HTTP, no
+	// process, no digest and no slog.
+	"runtime/v1/http": {
+		files:   []string{"http.go", "http_client.go", "http_network.go", "rpc.go", "sealed.go"},
+		imports: []string{"runtime/rt", "runtime/v1"},
+	},
+	"runtime/v1/exec": {
+		files:   []string{"exec.go", "exec_exit_kqueue.go", "exec_exit_linux.go", "exec_spawn.go", "exec_spawn_darwin.go", "exec_spawn_linux.go", "exec_spawn_other.go", "exec_start.go", "sealed.go"},
+		imports: []string{"runtime/rt", "runtime/v1"},
+	},
+	"runtime/v1/digest": {
+		files:   []string{"digest.go"},
+		imports: []string{},
+	},
+	"runtime/v1/redact": {
+		files:   []string{"redacted.go", "redacted_text.go", "sealed.go"},
+		imports: []string{},
 	},
 	// The schedule explorer's strategies and worker transport: the
 	// explored build's runtime/v1 imports it (explore_on.go).

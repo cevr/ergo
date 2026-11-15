@@ -158,10 +158,10 @@ func Raise(err error) {
 	}
 }
 
-// guarded runs body as the body of task t and returns every exit as an
+// Guarded runs body as the body of task t and returns every exit as an
 // error: a panic is recovered here, before rt's own boundary sees it, so a
 // fresh defect keeps its stack and a carried exit merges flat.
-func guarded[T any](t *rt.Task, body func(*rt.Task) (T, error)) (v T, err error) {
+func Guarded[T any](t *rt.Task, body func(*rt.Task) (T, error)) (v T, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			var zero T
@@ -226,7 +226,7 @@ func RegisterInlines(table []struct{ Call, Parent int }) {
 
 // taskEntry starts the traceback line of guarded, the boundary of every
 // task's body (Go, runMain).
-var taskEntry = reflect.TypeFor[Panic]().PkgPath() + ".guarded["
+var taskEntry = reflect.TypeFor[Panic]().PkgPath() + ".Guarded["
 
 // ergoStack is the Ergo call chain of a defect's Go stack, innermost
 // first. Only frames at a position of the program's source (a line
@@ -460,7 +460,7 @@ func runMain(body func(*rt.Task) error) error {
 // exit. A traced root reports as an untraced one does.
 func runOn(root *rt.Task, body func(*rt.Task) error) error {
 	_, err := rt.Run(root, func(t *rt.Task) (struct{}, error) {
-		return guarded(t, func(t *rt.Task) (struct{}, error) { return struct{}{}, body(t) })
+		return Guarded(t, func(t *rt.Task) (struct{}, error) { return struct{}{}, body(t) })
 	})
 	return err
 }

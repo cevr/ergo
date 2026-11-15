@@ -25,7 +25,7 @@ const bodyTablePath = "files_gen.go"
 // bodies-table-stale of the ledger. Rewrite the table with:
 // go test ./runtime/v1 -run TestBodyTableIsCurrent -update-bodies
 func TestBodyTableIsCurrent(t *testing.T) {
-	decls, err := parseDecls(Source)
+	decls, err := parseRuntime()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -114,6 +114,9 @@ func renderBodyTable(decls goDecls) string {
 		if len(t.Fields) > 0 {
 			fields = append(fields, fmt.Sprintf("Fields: %#v", t.Fields))
 		}
+		if t.Package != "" {
+			fields = append(fields, fmt.Sprintf("Package: %q", t.Package))
+		}
 		fmt.Fprintf(&b, "\t%q: {%s},\n", name, strings.Join(fields, ", "))
 	}
 	b.WriteString("}\n")
@@ -179,6 +182,9 @@ func bodyLiteral(b Body) string {
 	}
 	if b.BridgeTarget != "" {
 		fields = append(fields, fmt.Sprintf("BridgeTarget: %q, BridgeProvider: %q", b.BridgeTarget, b.BridgeProvider))
+	}
+	if b.Package != "" {
+		fields = append(fields, fmt.Sprintf("Package: %q", b.Package))
 	}
 	return "Body{" + strings.Join(fields, ", ") + "}"
 }
