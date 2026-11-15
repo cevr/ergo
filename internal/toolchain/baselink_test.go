@@ -567,9 +567,16 @@ func TestStaleBaseImageIsRefused(t *testing.T) {
 // TestUserLinkLoadsOnlyTheProgram is the counted guard of the user link's
 // work (plan §3.6): at two program sizes, a main alone and a main with its
 // library, the user link loads the program's own packages and none of the
-// base's, however many the base holds.
+// base's, however many the base holds, and writes the program's module,
+// never the image: its bytes written stay under the static executable's
+// size while it clones the whole image. Mutant: ft-base-image-copied (the
+// merge writes the image's bytes instead of cloning them).
 func TestUserLinkLoadsOnlyTheProgram(t *testing.T) {
 	w := newBaseWork(t, baseLib)
+	static, err := os.Stat(w.link(w.stock, "static", "-s", "-w"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	image, table := w.baseImage("base")
 	_, two := w.userLink("two", image, table)
 	libImage, libTable := w.baseImage("base-lib", "ex/lib="+filepath.Join(w.dir, "lib.a"))
@@ -579,5 +586,35 @@ func TestUserLinkLoadsOnlyTheProgram(t *testing.T) {
 	}
 	if one["from_base"] == 0 || two["from_base"] == 0 {
 		t.Errorf("no symbol taken from the base: %v %v", one, two)
+	}
+	for name, stats := range map[string]map[string]int{"one": one, "two": two} {
+		if stats["bytes_written"] == 0 || int64(stats["bytes_written"]) >= static.Size() {
+			t.Errorf("%s: the user link wrote %d bytes; the static executable is %d", name, stats["bytes_written"], static.Size())
+		}
+		if int64(stats["bytes_cloned"]) <= static.Size() {
+			t.Errorf("%s: the user link cloned %d bytes, less than the static executable (%d)", name, stats["bytes_cloned"], static.Size())
+		}
+	}
+}
+
+// TestUserLinkSharesTheImage: on a file system that clones, a user link's
+// executable holds on disk only the blocks it wrote; the rest it shares
+// with the image. Its own blocks are at most twice the static executable's
+// size (the disk bound of FT11b r2), read with FIEMAP. Mutant:
+// ft-base-image-copied.
+func TestUserLinkSharesTheImage(t *testing.T) {
+	w := newBaseWork(t, baseLib)
+	static, err := os.Stat(w.link(w.stock, "static", "-s", "-w"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	image, table := w.baseImage("base")
+	user, _ := w.userLink("user", image, table)
+	own, err := ownBytes(user)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if own > 2*static.Size() {
+		t.Errorf("the user link's executable holds %d bytes of its own; the static executable is %d", own, static.Size())
 	}
 }

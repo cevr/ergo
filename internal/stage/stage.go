@@ -60,6 +60,10 @@ const (
 	// BaseImages counts the base images a test build linked (the direct
 	// path's direct_base.go); the program's own link against one is a link.
 	BaseImages
+	// UserLinkBytes counts the bytes the user links against a base image
+	// wrote (the patched linker's -ergostats): the program's module and five
+	// words, never the image, which each executable shares as a clone.
+	UserLinkBytes
 	numCounters
 )
 
@@ -70,7 +74,7 @@ var names = [numCounters]string{
 	"modules_lowered", "go_bytes_lowered", "modules_reused",
 	"bytes_hashed",
 	"go_compiles", "go_compiles_reused", "links", "links_reused",
-	"go_commands", "processes", "bytes_written", "outputs_placed", "std_exports", "base_images",
+	"go_commands", "processes", "bytes_written", "outputs_placed", "std_exports", "base_images", "user_link_bytes",
 }
 
 var counts [numCounters]atomic.Int64

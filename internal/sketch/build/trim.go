@@ -190,8 +190,9 @@ type pass struct {
 }
 
 // trim is one bounded pass from cursor over Root/modules, Root/staging,
-// Root/private and the direct path's Root/go/plans, Root/go/actions and
-// Root/go/blobs, Root/results (results.go) and Root/warm (warm.go), in
+// Root/private and the direct path's Root/go/plans, Root/go/actions,
+// Root/go/blobs and Root/go/images (direct_base.go; its byte bound is
+// trimImages'), Root/results (results.go) and Root/warm (warm.go), in
 // that order, as one sequence of names. It passes over the first cursor
 // names, which earlier passes of this trim examined, then
 // examines at most sweepEntries names and removes at most sweepRemovals
@@ -214,6 +215,7 @@ func (c Cache) trim(now time.Time, cursor int) pass {
 		{filepath.Join(c.Root, "go", "plans"), trimFile},
 		{filepath.Join(c.Root, "go", "actions"), trimFile},
 		{filepath.Join(c.Root, "go", "blobs"), trimFile},
+		{filepath.Join(c.Root, "go", "images"), trimFile},
 		{filepath.Join(c.Root, "results"), c.trimEntry},
 		{filepath.Join(c.Root, "warm"), trimFile},
 	}

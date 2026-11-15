@@ -1,6 +1,7 @@
 package build
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -8,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	"ergo.local/prototype/internal/stage"
@@ -27,13 +29,25 @@ import (
 // linux/amd64, a Go the patch is not ported to, and any failure of the
 // base path link in full (the report says why).
 //
-//	go/actions/BASEKEY        the image's blob digest and its table's
-//	go/actions/BASEKEY.seen   a link wanted this image once
+//	go/images/BASEKEY        the image's blob digest and its table's
+//	go/images/BASEKEY.seen   a link wanted this image once
+//	go/images/noclone        the store's file system cannot clone a file
 //
 // A link builds an image the second time it wants it: a program built
 // once never pays for an image (a cold build links in full, as before),
 // and an edit loop pays once. LinkVariable=base builds it at once,
 // LinkVariable=static never uses one.
+//
+// Disk: a user link's executable is a clone of the image (a reflink, the
+// patched linker's ergomerge.go) with the program's module after it, so
+// it holds on disk only the blocks it writes, about the program's own
+// module, and every executable of one image shares the image's blocks.
+// Where the store's file system cannot clone (the linker says so), the
+// store records noclone and every later link is static: an executable
+// never holds a copy of an image. The images themselves are bounded:
+// after each new image, the least recently used images are removed until
+// they hold at most imageBytes (trimImages), as the gate's Go store is
+// (GS26c).
 
 // LinkVariable selects the link of test builds: "static" never links
 // against a base image, "base" builds the image at the first link.
@@ -70,12 +84,16 @@ func (d *direct) baseLink(tg *target, all map[string]string, modinfo string) (st
 		bk.add("archive", all[path])
 	}
 	baseKey := bk.sum()
-	image, ok := d.cached(baseKey)
-	if ok && (len(image) != 2 || !exists(d.blob(image[1]))) {
-		ok = false
+	images := filepath.Join(d.c.Root, "go", "images")
+	if exists(filepath.Join(images, noClone)) {
+		return "", fmt.Errorf("the store's file system cannot clone the image (%s)", filepath.Join(images, noClone))
 	}
+	image, ok := d.image(baseKey)
 	if !ok {
-		seen := d.action(baseKey) + ".seen"
+		if err := os.MkdirAll(images, 0o755); err != nil {
+			return "", err
+		}
+		seen := filepath.Join(images, baseKey+".seen")
 		if os.Getenv(LinkVariable) != "base" && !exists(seen) {
 			d.report.Base = "image wanted once"
 			return "", writeAtomic(seen, nil, d.stage)
@@ -112,10 +130,23 @@ func (d *direct) baseLink(tg *target, all map[string]string, modinfo string) (st
 	}
 	cfg := d.importcfg(all, modinfo)
 	out := filepath.Join(d.stage, "a.out")
+	stats := filepath.Join(d.stage, "ergostats")
 	args := []string{"-o", out, "-importcfg", cfg, "-buildmode=exe", "-buildid=" + buildID(key, 4), "-s", "-w",
-		"-ergouser=" + d.blob(image[1]), "-ergobase=" + d.blob(image[0]), d.blob(all[tg.main.Module])}
+		"-ergouser=" + d.blob(image[1]), "-ergobase=" + d.blob(image[0]), "-ergostats=" + stats, d.blob(all[tg.main.Module])}
 	if err := d.runLink(d.t.BaseLink, args, stage.Links); err != nil {
+		if strings.Contains(err.Error(), cloneRefused) {
+			// Every later link would copy the image too: link in full.
+			_ = writeAtomic(filepath.Join(images, noClone), nil, d.stage)
+		}
 		return "", err
+	}
+	if data, err := os.ReadFile(stats); err == nil {
+		for line := range strings.Lines(string(data)) {
+			if v, ok := strings.CutPrefix(strings.TrimSpace(line), "bytes_written "); ok {
+				n, _ := strconv.ParseInt(v, 10, 64)
+				stage.Add(stage.UserLinkBytes, n)
+			}
+		}
 	}
 	digest, err := d.storeMode(out, 0o555)
 	if err != nil {
@@ -185,7 +216,117 @@ func (d *direct) buildBase(basePkgs []string, all map[string]string, baseKey str
 	if err != nil {
 		return nil, err
 	}
-	return []string{exeDigest, tableDigest}, d.record(baseKey, exeDigest, tableDigest)
+	images := filepath.Join(d.c.Root, "go", "images")
+	if err := writeAtomic(filepath.Join(images, baseKey), []byte(exeDigest+" "+tableDigest+"\n"), d.stage); err != nil {
+		return nil, err
+	}
+	trimImages(d.c.Root, imageBytes, baseKey)
+	return []string{exeDigest, tableDigest}, nil
+}
+
+// noClone is the mark, in go/images, of a store whose file system cannot
+// clone; cloneRefused is how the patched linker says so (ergomerge.go,
+// ergoCloneError).
+const (
+	noClone      = "noclone"
+	cloneRefused = "the file system cannot clone the base image"
+)
+
+// imageBytes bounds the images of the store: their executables and
+// tables, least recently used removed first.
+var imageBytes int64 = 1 << 30
+
+// image is the record of the image baseKey, when it and both its blobs are
+// present; it marks them used.
+func (d *direct) image(baseKey string) ([]string, bool) {
+	path := filepath.Join(d.c.Root, "go", "images", baseKey)
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, false
+	}
+	fields := strings.Fields(string(data))
+	if len(fields) != 2 {
+		return nil, false
+	}
+	for _, p := range []string{path, d.blob(fields[0]), d.blob(fields[1])} {
+		info, err := os.Stat(p)
+		if err != nil {
+			return nil, false
+		}
+		mark(p, info, d.now)
+	}
+	return fields, true
+}
+
+// trimImages removes the least recently used images of the store at root
+// (go/images: a record and its two blobs) until the rest hold at most
+// bound bytes; it keeps the image keep, the one just built. An executable
+// linked against a removed image keeps its blocks: it is a clone, not a
+// reference. It returns the images it removed.
+func trimImages(root string, bound int64, keep string) int {
+	dir := filepath.Join(root, "go", "images")
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return 0
+	}
+	type image struct {
+		key   string
+		used  int64
+		size  int64
+		blobs []string
+	}
+	var all []image
+	var total int64
+	for _, e := range entries {
+		name := e.Name()
+		if strings.Contains(name, ".") || name == noClone {
+			continue
+		}
+		info, err := e.Info()
+		if err != nil {
+			continue
+		}
+		data, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			continue
+		}
+		im := image{key: name, used: info.ModTime().UnixNano()}
+		for _, digest := range strings.Fields(string(data)) {
+			blob := filepath.Join(root, "go", "blobs", digest)
+			if info, err := os.Stat(blob); err == nil {
+				im.size += info.Size()
+			}
+			im.blobs = append(im.blobs, blob)
+		}
+		total += im.size
+		all = append(all, im)
+	}
+	slices.SortFunc(all, func(a, b image) int {
+		if a.used != b.used {
+			return cmp.Compare(a.used, b.used)
+		}
+		return strings.Compare(a.key, b.key)
+	})
+	removed := 0
+	for _, im := range all {
+		if total <= bound {
+			break
+		}
+		if im.key == keep {
+			continue
+		}
+		// The record first: a reader that finds no record links nothing
+		// against the blobs.
+		if os.Remove(filepath.Join(dir, im.key)) != nil {
+			continue
+		}
+		for _, blob := range im.blobs {
+			os.Remove(blob)
+		}
+		total -= im.size
+		removed++
+	}
+	return removed
 }
 
 // importcfg writes the link's import configuration: every package of all

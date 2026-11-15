@@ -113,10 +113,10 @@ index 79d985e..35f71f5 100644
  		// particular symbol. Instead, they are all listed together
 diff --git a/src/cmd/link/internal/ld/ergobase.go b/src/cmd/link/internal/ld/ergobase.go
 new file mode 100644
-index 0000000..de80804
+index 0000000..0eaf208
 --- /dev/null
 +++ b/src/cmd/link/internal/ld/ergobase.go
-@@ -0,0 +1,537 @@
+@@ -0,0 +1,442 @@
 +// Copyright 2026 The Ergo Authors. All rights reserved.
 +// Use of this source code is governed by a BSD-style
 +// license that can be found in the LICENSE file.
@@ -139,8 +139,9 @@ index 0000000..de80804
 +// the table; a type descriptor or an itab that the user's objects also
 +// define resolves to the base's copy, so type identity stays pointer
 +// equality across the two modules. The user module is laid out above the
-+// base, with its own moduledata, and the output is the base's bytes, the
-+// user's segments and a new program header table. Three words of the
++// base, with its own moduledata, and the output is a clone of the base
++// (ergomerge.go: it shares the base's blocks), the user's segments and a
++// new program header table. Three words of the
 +// base change: runtime.lastmoduledatap names the user's moduledata, so
 +// runtime.main runs the user's inittasks after the base's; main.ergoLink,
 +// a variable of the stub, names it too, and the stub's init chains it in
@@ -558,17 +559,109 @@ index 0000000..de80804
 +		}
 +	})
 +}
+diff --git a/src/cmd/link/internal/ld/ergoclone_linux.go b/src/cmd/link/internal/ld/ergoclone_linux.go
+new file mode 100644
+index 0000000..21b5da6
+--- /dev/null
++++ b/src/cmd/link/internal/ld/ergoclone_linux.go
+@@ -0,0 +1,23 @@
++// Copyright 2026 The Ergo Authors. All rights reserved.
++// Use of this source code is governed by a BSD-style
++// license that can be found in the LICENSE file.
 +
-+// ergoMerge writes the output of a user link: the base's bytes, the user
-+// module's segments after them, a program header table for both at the
-+// end, and the three changed words of the base.
++package ld
++
++import (
++	"os"
++	"syscall"
++)
++
++// ficlone is FICLONE, _IOW(0x94, 9, int): the destination shares every
++// block of the source (btrfs, xfs with reflink, bcachefs).
++const ficlone = 0x40049409
++
++// ergoClone makes dst, an empty file, a clone of src.
++func ergoClone(dst, src *os.File) error {
++	_, _, errno := syscall.Syscall(syscall.SYS_IOCTL, dst.Fd(), ficlone, src.Fd())
++	if errno != 0 {
++		return errno
++	}
++	return nil
++}
+diff --git a/src/cmd/link/internal/ld/ergoclone_other.go b/src/cmd/link/internal/ld/ergoclone_other.go
+new file mode 100644
+index 0000000..25a289e
+--- /dev/null
++++ b/src/cmd/link/internal/ld/ergoclone_other.go
+@@ -0,0 +1,17 @@
++// Copyright 2026 The Ergo Authors. All rights reserved.
++// Use of this source code is governed by a BSD-style
++// license that can be found in the LICENSE file.
++
++//go:build !linux
++
++package ld
++
++import (
++	"errors"
++	"os"
++)
++
++// ergoClone makes dst a clone of src; a host without FICLONE has none.
++func ergoClone(dst, src *os.File) error {
++	return errors.New("no clone on this host")
++}
+diff --git a/src/cmd/link/internal/ld/ergomerge.go b/src/cmd/link/internal/ld/ergomerge.go
+new file mode 100644
+index 0000000..43ca9cd
+--- /dev/null
++++ b/src/cmd/link/internal/ld/ergomerge.go
+@@ -0,0 +1,160 @@
++// Copyright 2026 The Ergo Authors. All rights reserved.
++// Use of this source code is governed by a BSD-style
++// license that can be found in the LICENSE file.
++
++package ld
++
++import (
++	"bytes"
++	"debug/elf"
++	"encoding/binary"
++	"fmt"
++	"os"
++	"path/filepath"
++)
++
++// ergoWrite is bytes a user link writes into its output at a file offset.
++type ergoWrite struct {
++	off  uint64
++	data []byte
++}
++
++// ergoCloneError is the start of the error a user link exits with when
++// the output's file system cannot clone the base image (ergoClone): the
++// caller links in full instead.
++const ergoCloneError = "-ergouser: the file system cannot clone the base image"
++
++// ergoMerge writes the output of a user link. The output starts as a
++// clone of the base image (a reflink: it shares the image's blocks, so a
++// test binary costs the disk its own module, not the image again). Into
++// the clone it writes the user module's segments after the image, a
++// program header table for both at the end, and five words of the image:
++// the header's program table place and count, runtime.lastmoduledatap,
++// main.ergoLink's two words and the jump at the stub's main.main.
 +func ergoMerge(ctxt *Link, out string) {
 +	if ctxt.LinkMode != LinkInternal {
 +		Exitf("-ergouser needs the internal link")
 +	}
 +	ldr := ctxt.loader
 +	le := binary.LittleEndian
-+	base, err := os.ReadFile(*flagErgoExe)
++	base, err := os.Open(*flagErgoExe)
++	if err != nil {
++		Exitf("-ergobase: %v", err)
++	}
++	defer base.Close()
++	info, err := base.Stat()
 +	if err != nil {
 +		Exitf("-ergobase: %v", err)
 +	}
@@ -581,16 +674,20 @@ index 0000000..de80804
 +		Exitf("-ergouser: %v", err)
 +	}
 +	const page = 0x1000
-+	d := (uint64(len(base)) + page - 1) &^ (page - 1)
-+	img := make([]byte, d, d+uint64(len(user))+1024)
-+	copy(img, base)
-+	img = append(img, user...)
-+	for len(img)%8 != 0 {
-+		img = append(img, 0)
++	d := (uint64(info.Size()) + page - 1) &^ (page - 1)
++	var writes []ergoWrite
++	// The user module after the image, page-aligned as its segments are.
++	writes = append(writes, ergoWrite{d, user})
++	newoff := (d + uint64(len(user)) + 7) &^ 7
++	var head [64]byte
++	if _, err := base.ReadAt(head[:], 0); err != nil {
++		Exitf("-ergobase: %v", err)
 +	}
-+	phoff, phnum := le.Uint64(base[0x20:]), int(le.Uint16(base[0x38:]))
-+	newoff := uint64(len(img))
-+	img = append(img, base[phoff:phoff+uint64(phnum)*56]...)
++	phoff, phnum := le.Uint64(head[0x20:]), int(le.Uint16(head[0x38:]))
++	phdrs := make([]byte, phnum*56)
++	if _, err := base.ReadAt(phdrs, int64(phoff)); err != nil {
++		Exitf("-ergobase: %v", err)
++	}
 +	n := phnum
 +	for _, p := range uf.Progs {
 +		if p.Type != elf.PT_LOAD {
@@ -605,20 +702,22 @@ index 0000000..de80804
 +		le.PutUint64(ph[32:], p.Filesz)
 +		le.PutUint64(ph[40:], p.Memsz)
 +		le.PutUint64(ph[48:], p.Align)
-+		img = append(img, ph[:]...)
++		phdrs = append(phdrs, ph[:]...)
 +		n++
 +	}
-+	le.PutUint64(img[0x20:], newoff)
-+	le.PutUint16(img[0x38:], uint16(n))
++	writes = append(writes, ergoWrite{newoff, phdrs})
++	writes = append(writes, ergoWrite{0x20, le.AppendUint64(nil, newoff)})
++	writes = append(writes, ergoWrite{0x38, le.AppendUint16(nil, uint16(n))})
 +
-+	at := func(addr, size uint64) []byte {
++	// fileOff is the image's file offset of a word at addr.
++	fileOff := func(addr, size uint64) uint64 {
 +		for _, p := range ergoExe.Progs {
 +			if p.Type == elf.PT_LOAD && p.Vaddr <= addr && addr+size <= p.Vaddr+p.Filesz {
-+				return img[p.Off+addr-p.Vaddr:][:size]
++				return p.Off + addr - p.Vaddr
 +			}
 +		}
 +		Exitf("-ergouser: the base's word at %#x is not in its file", addr)
-+		return nil
++		return 0
 +	}
 +	rec := func(name string, ver int) ergoRec {
 +		r, ok := ergoTab.lookup(name, ver)
@@ -628,27 +727,51 @@ index 0000000..de80804
 +		return r
 +	}
 +	md := uint64(ldr.SymValue(ctxt.Moduledata))
-+	le.PutUint64(at(rec("runtime.lastmoduledatap", 0).Value, 8), md)
-+	link := at(rec("main.ergoLink", 0).Value, 24)
-+	if le.Uint64(link) != ergoMagic {
++	writes = append(writes, ergoWrite{fileOff(rec("runtime.lastmoduledatap", 0).Value, 8), le.AppendUint64(nil, md)})
++	link := rec("main.ergoLink", 0).Value
++	if le.Uint64(ergoBaseData(link, 8)) != ergoMagic {
 +		Exitf("-ergouser: the base image's main.ergoLink has no magic word")
 +	}
-+	le.PutUint64(link[8:], md)
 +	// moduledata.next is its last field.
-+	le.PutUint64(link[16:], rec("runtime.firstmoduledata", 0).Size-8)
++	words := le.AppendUint64(le.AppendUint64(nil, md), rec("runtime.firstmoduledata", 0).Size-8)
++	writes = append(writes, ergoWrite{fileOff(link+8, 16), words})
 +	um := ldr.Lookup("main.main", abiInternalVer)
 +	if um == 0 || ergoIsBase(ldr, um) {
 +		Exitf("-ergouser: the user's objects define no main.main")
 +	}
 +	bm := rec("main.main", abiInternalVer).Value
-+	jmp := at(bm, 5)
-+	jmp[0] = 0xe9 // JMP rel32
-+	le.PutUint32(jmp[1:], uint32(int32(int64(ldr.SymValue(um))-int64(bm+5))))
-+	if err := os.WriteFile(out, img, 0o755); err != nil {
++	jmp := []byte{0xe9} // JMP rel32
++	jmp = le.AppendUint32(jmp, uint32(int32(int64(ldr.SymValue(um))-int64(bm+5))))
++	writes = append(writes, ergoWrite{fileOff(bm, 5), jmp})
++
++	tmp := filepath.Join(filepath.Dir(out), "."+filepath.Base(out)+".ergo")
++	f, err := os.OpenFile(tmp, os.O_RDWR|os.O_CREATE|os.O_TRUNC, 0o755)
++	if err != nil {
++		Exitf("-ergouser: %v", err)
++	}
++	if err := ergoClone(f, base); err != nil {
++		f.Close()
++		os.Remove(tmp)
++		Exitf("%s: %v", ergoCloneError, err)
++	}
++	written := 0
++	for _, w := range writes {
++		if _, err := f.WriteAt(w.data, int64(w.off)); err != nil {
++			f.Close()
++			os.Remove(tmp)
++			Exitf("-ergouser: %v", err)
++		}
++		written += len(w.data)
++	}
++	if err := f.Close(); err != nil {
++		Exitf("-ergouser: %v", err)
++	}
++	if err := os.Rename(tmp, out); err != nil {
 +		Exitf("-ergouser: %v", err)
 +	}
 +	if *flagErgoStats != "" {
-+		stats := fmt.Sprintf("packages_loaded %d\nsymbols %d\nfrom_base %d\nwon %d\n", ergoLoaded, ldr.NSym(), ergoFromBase, ergoWon)
++		stats := fmt.Sprintf("packages_loaded %d\nsymbols %d\nfrom_base %d\nwon %d\nbytes_written %d\nbytes_cloned %d\n",
++			ergoLoaded, ldr.NSym(), ergoFromBase, ergoWon, written, info.Size())
 +		if err := os.WriteFile(*flagErgoStats, []byte(stats), 0o644); err != nil {
 +			Exitf("-ergostats: %v", err)
 +		}

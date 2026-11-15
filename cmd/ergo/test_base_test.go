@@ -1,6 +1,7 @@
 package main
 
 import (
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,9 +15,11 @@ import (
 // full the first time its base image is wanted, links the image and the
 // program against it the second time, and from then on links the
 // program alone against the image, an edit included; ERGO_LINK=static
-// never uses one. Every run prints what the static link prints.
-// Counted by the stage report (ERGO_STAGE_REPORT): links (the test
-// binary's) and base_images. It builds Go because the claim is about the
+// never uses one. Every run prints what the static link prints, and a
+// user link writes less than a quarter of an image: the program's module,
+// the image being cloned. Counted by the stage report
+// (ERGO_STAGE_REPORT): links (the test binary's), base_images and
+// user_link_bytes. It builds Go because the claim is about the
 // links of real test builds. Mutants: ft-base-first-sighting (the
 // image is built at the first link: a cold build pays for it) and
 // ft-base-user-key-no-archives (the user link's key leaves out the
@@ -36,6 +39,7 @@ func TestTestLinksAgainstABaseImage(t *testing.T) {
 		stdout, link      string
 		code              int
 		links, baseImages int64
+		userLinkBytes     int64
 	}
 	run := func(env ...string) outcome {
 		t.Helper()
@@ -51,7 +55,7 @@ func TestTestLinksAgainstABaseImage(t *testing.T) {
 				link = strings.TrimSpace(l)
 			}
 		}
-		return outcome{stdout: string(out), link: link, code: code, links: counts["links"], baseImages: counts["base_images"]}
+		return outcome{stdout: string(out), link: link, code: code, links: counts["links"], baseImages: counts["base_images"], userLinkBytes: counts["user_link_bytes"]}
 	}
 	steps := []struct {
 		name              string
@@ -75,10 +79,38 @@ func TestTestLinksAgainstABaseImage(t *testing.T) {
 		if got.links != step.links || got.baseImages != step.baseImages || !strings.Contains(got.link, "base ("+step.base+")") {
 			t.Errorf("%s run: %d links, %d base images, %q; want %d, %d and base (%s)", step.name, got.links, got.baseImages, got.link, step.links, step.baseImages, step.base)
 		}
+		// A user link writes the program's module, not the image (a clone).
+		if image := smallestImage(t); step.base != "image wanted once" && (got.userLinkBytes == 0 || 4*got.userLinkBytes > image) {
+			t.Errorf("%s run: the user link wrote %d bytes; the image is %d", step.name, got.userLinkBytes, image)
+		}
 		if got.stdout != want.stdout || got.code != want.code {
 			t.Errorf("%s run printed (exit %d)\n%s\nthe static link (exit %d)\n%s", step.name, got.code, got.stdout, want.code, want.stdout)
 		}
 	}
+}
+
+// smallestImage is the size of the smallest base image executable in this
+// test process's ergo cache (build_test.go's private XDG_CACHE_HOME), or
+// the largest int64 when it holds none.
+func smallestImage(t *testing.T) int64 {
+	t.Helper()
+	root := filepath.Join(os.Getenv("XDG_CACHE_HOME"), "ergo", "go")
+	entries, _ := os.ReadDir(filepath.Join(root, "images"))
+	least := int64(math.MaxInt64)
+	for _, e := range entries {
+		data, err := os.ReadFile(filepath.Join(root, "images", e.Name()))
+		if err != nil || strings.Contains(e.Name(), ".") {
+			continue
+		}
+		fields := strings.Fields(string(data))
+		if len(fields) != 2 {
+			continue
+		}
+		if info, err := os.Stat(filepath.Join(root, "blobs", fields[0])); err == nil && info.Size() < least {
+			least = info.Size()
+		}
+	}
+	return least
 }
 
 // baseExamples are example packages whose tests TestBaseImageAgreesOnExamples
