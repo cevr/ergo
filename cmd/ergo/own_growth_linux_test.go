@@ -48,6 +48,11 @@ import (
 //     The runtime mutant ref-modify-owned-unfresh (each owned Modify
 //     leaves the table shared, so the next one copies it) gives d2/d1
 //     4.00 in bytes, and the head 2.00 (2026-11-15).
+//   - testdata/ownsince, lane C's C0b binder on n steps: each step reads
+//     the window of every undo row so far while it writes only another
+//     field of the binder, before a push and after a cut of the stack
+//     (storeread.go, keptRead of a view's window, deadFor); the clone of
+//     the window at each step allocated O(n²) bytes.
 //
 // The guard is a ratio of counts, never of time: with d1 = A(2n) - A(n)
 // and d2 = A(4n) - A(2n), for A the heap allocations and, apart, their
@@ -80,7 +85,7 @@ func TestHandoverGrowsLinearly(t *testing.T) {
 	if cli == "" {
 		cli = buildTestCLI(t)
 	}
-	ws := smokeWorkspace(t, "examples/mdhtml", "examples/router", "cmd/ergo/testdata/ownring", "cmd/ergo/testdata/ownvt", "cmd/ergo/testdata/ownedit", "cmd/ergo/testdata/ownwindow", "cmd/ergo/testdata/owncache")
+	ws := smokeWorkspace(t, "examples/mdhtml", "examples/router", "cmd/ergo/testdata/ownring", "cmd/ergo/testdata/ownvt", "cmd/ergo/testdata/ownedit", "cmd/ergo/testdata/ownwindow", "cmd/ergo/testdata/owncache", "cmd/ergo/testdata/ownsince")
 	dir := t.TempDir()
 	type program struct {
 		name string
@@ -120,6 +125,9 @@ func TestHandoverGrowsLinearly(t *testing.T) {
 			return exec.Command(bin, strconv.Itoa(n)), ""
 		}},
 		{"owncache", filepath.Join(ws, "cmd", "ergo", "testdata", "owncache", "cache.ergo"), 20000, "", func(bin string, n int) (*exec.Cmd, string) {
+			return exec.Command(bin, strconv.Itoa(n)), ""
+		}},
+		{"ownsince", filepath.Join(ws, "cmd", "ergo", "testdata", "ownsince", "since.ergo"), 1000, "", func(bin string, n int) (*exec.Cmd, string) {
 			return exec.Command(bin, strconv.Itoa(n)), ""
 		}},
 	}

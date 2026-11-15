@@ -100,9 +100,15 @@ func (w *valueWalk) keptRead(vv *vvar, o *vocc) bool {
 	if o.kind != occEscape || !valueOwned() {
 		return false
 	}
+	// The value is o's path, or, for a view's window (o.result: a pure
+	// call keeps o only in its result, alias.go), the call's result.
+	value := unparen(o.path)
+	if o.result && o.call != nil {
+		value = unparen(o.call)
+	}
 	var local *vvar
 	for _, cand := range w.order {
-		if cand.init != nil && unparen(cand.init) == unparen(o.path) {
+		if cand.init != nil && unparen(cand.init) == value {
 			local = cand
 			break
 		}
@@ -116,12 +122,12 @@ func (w *valueWalk) keptRead(vv *vvar, o *vocc) bool {
 		}
 	}
 	read := map[string]bool{}
-	if w.l.reaches(w.typeOf(o.path), read, map[check.Type]bool{}) {
+	if w.l.reaches(w.typeOf(value), read, map[check.Type]bool{}) {
 		return false
 	}
 	written := map[string]bool{}
 	for _, u := range vv.occs {
-		if u == o || w.writesNothing(u) {
+		if u == o || w.writesNothing(u) || w.deadFor(local, u) {
 			continue
 		}
 		if w.storageWritten(u, written) {
@@ -138,6 +144,35 @@ func (w *valueWalk) keptRead(vv *vvar, o *vocc) bool {
 	}
 	w.l.took("own-read")
 	return true
+}
+
+// deadFor reports whether the use u of a root runs while the plain let
+// local, which keeps nothing, is dead (wf10 C0b: the binder's
+// `let us = dense.Since(b.undo, m)` was cloned at every scope close for a
+// StackPush(&b.undo, …) in another arm and the Cut after the last read).
+// local's value lives from the end of its initializer to its last use, in
+// one run of the loops it is bound in: a use of its frame that runs
+// before that or after it, and in no loop of a use of local that its
+// binding is outside (that loop runs local's uses again after u), cannot
+// write what local reads. A use in another frame can run at any time.
+func (w *valueWalk) deadFor(local *vvar, u *vocc) bool {
+	if u.frame != local.frame || len(local.occs) == 0 {
+		return false
+	}
+	// From the start of the initializer: a write in a later operand runs
+	// after the view's operand is read, and the window must not see it
+	// (at(bs, bumps(&bs)), TestKnownCallbacksAgree).
+	born := w.pre[local.init]
+	last := 0
+	for _, r := range local.occs {
+		last = max(last, w.post[r.path])
+		for _, l := range r.loops {
+			if !containsNode(local.loops, l) && containsNode(u.loops, l) {
+				return false
+			}
+		}
+	}
+	return u.pre < born || u.pre >= last
 }
 
 // writesNothing reports a use that writes no storage: a read that keeps

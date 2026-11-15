@@ -1,0 +1,62 @@
+// ownsince (TestHandoverGrowsLinearly): lane C's C0b binder (its undo
+// Stack and dense.Since), cut down. Each step pushes one undo row, takes
+// the window of every row so far (since), and reads it while it writes
+// only the binder's other field (local); the stack is written again only
+// after the window's last read (cut). At 4e360f493 `let us = since(…)` was
+// cloned at each step, because the binder is written in the loop: n steps
+// allocated O(n²) bytes. Run: ownsince N makes N steps.
+
+import os
+import strconv
+
+type undo { name int, prev int }
+
+type stack { items []undo, top int }
+
+type binder { undo stack, local []int }
+
+func since(s stack, m int) []undo {
+	s.items[m:s.top]
+}
+
+func push(s *stack, u undo) {
+	if s.top < len(s.items) {
+		s.items[s.top] = u
+	} else {
+		s.items = s.items.Append(u)
+	}
+	s.top += 1
+}
+
+func cut(s *stack, m int) {
+	s.top = m
+}
+
+func set(l *[]int, k int, v int) {
+	(*l)[k] = v
+}
+
+func main() fails os.Exit needs Ambient {
+	let args = os.NewHost().Args()
+	if len(args) != 1 {
+		return os.Exit{Code: 2, Message: "usage: ownsince N"}
+	}
+	let n = strconv.Atoi(args[0]) catch {
+	case strconv.Malformed, strconv.OutOfRange:
+		return os.Exit{Code: 2, Message: "N"}
+	}
+	let mut b = binder{undo: stack{items: []undo{}, top: 0}, local: []int{0, 0, 0, 0}}
+	for i in 0..n {
+		push(&b.undo, undo{name: i % 4, prev: i})
+		let us = since(b.undo, 0)
+		let mut k = len(us)
+		for k > 0 {
+			k = k - 1
+			set(&b.local, us[k].name, us[k].prev)
+		}
+		cut(&b.undo, b.undo.top)
+	}
+	if n > 4 && b.local[0] != 0 {
+		return os.Exit{Code: 1, Message: "lost a row"}
+	}
+}

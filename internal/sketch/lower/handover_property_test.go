@@ -236,13 +236,21 @@ func (g *handoverGen) stmt() {
 			return
 		}
 		j := g.r.IntN(len(g.store))
-		kind := []string{"Kind", "Item", "Push", "Pass", "Method"}[g.reads%5]
+		kind := []string{"Kind", "Item", "Push", "Pass", "Method", "WinLoop", "WinAround"}[g.reads%7]
 		g.reads++
 		g.reached["peek "+kind] = true
 		g.line(fmt.Sprintf("out = out + peek%s(&st, %d, %d) + \" \"", kind, j, v))
-		b := g.store[j].copy()
 		e := &g.store[j]
+		if kind == "WinAround" && len(e.items) > 0 {
+			e.items[0] = v
+			v++
+		}
+		b := e.copy()
 		switch kind {
+		case "WinLoop":
+			if len(e.items) > 0 {
+				e.items[0] = v + 1
+			}
 		case "Kind":
 			e.n += v
 		case "Push":
@@ -436,6 +444,40 @@ func peekMethod(s *Store, i int, v int) string {
 	show(b)
 }
 
+// head views a bag's items: a pure call that keeps its parameter only in
+// its result, a window (alias.go).
+func head(b Bag) []int {
+	b.Items[0:len(b.Items)]
+}
+
+// The window is read in a loop that writes its slice after the read: the
+// next pass reads it again, so it is copied (storeread.go, deadFor).
+func peekWinLoop(s *Store, i int, v int) string {
+	let w = head(s.bags[i])
+	let mut r = ""
+	for j in 0..2 {
+		r = dig(w)
+		if len(s.bags[i].Items) > 0 {
+			s.bags[i].Items[0] = v + j
+		}
+	}
+	"\(r),\(s.bags[i].N)"
+}
+
+// The slice is written before the window is made and after its last
+// read: the window needs no copy (deadFor; wf10 C0b's binder).
+func peekWinAround(s *Store, i int, v int) string {
+	if len(s.bags[i].Items) > 0 {
+		s.bags[i].Items[0] = v
+	}
+	let w = head(s.bags[i])
+	let r = dig(w)
+	if len(s.bags[i].Items) > 0 {
+		s.bags[i].Items[0] = v + 1
+	}
+	"\(r),\(s.bags[i].N)"
+}
+
 // arm pushes in one of two arms: its result is fresh when b is unshared
 // (freshAll; endingReturn's last values).
 func arm(b Bag, v int) Bag {
@@ -589,7 +631,7 @@ func TestHandoverAgrees(t *testing.T) {
 		}
 		return src[i : i+end]
 	}
-	for name, copies := range map[string]bool{"peekKind": false, "peekItem": true, "peekPass": true, "trim": false} {
+	for name, copies := range map[string]bool{"peekKind": false, "peekItem": true, "peekPass": true, "trim": false, "peekWinLoop": true, "peekWinAround": false} {
 		b := body(programs[0].mainGo(), name)
 		if b == "" || strings.Contains(b, "Clone") != copies {
 			var named []string
@@ -618,7 +660,7 @@ func TestHandoverAgrees(t *testing.T) {
 		}
 	}
 	if *handoverSeed == 0 {
-		for _, s := range []string{"push", "branch", "ring on a live let", "root rings", "inline append on a live let", "grow", "cut", "root takes a push", "root pushes", "concat on a root", "concat on a live let", "concat on a dead local", "store add", "peek Kind", "peek Item", "peek Push", "peek Pass", "peek Method", "root read then write", "root reslices", "root takes a let's cut", "let keeps the root", "trim through a borrow", "root threads arms", "arm on a live let", "root mk", "mk on a live let", "root both", "window kept", "window kept by a call", "window popped", "window read", "window read in flight"} {
+		for _, s := range []string{"push", "branch", "ring on a live let", "root rings", "inline append on a live let", "grow", "cut", "root takes a push", "root pushes", "concat on a root", "concat on a live let", "concat on a dead local", "store add", "peek Kind", "peek Item", "peek Push", "peek Pass", "peek Method", "peek WinLoop", "peek WinAround", "root read then write", "root reslices", "root takes a let's cut", "let keeps the root", "trim through a borrow", "root threads arms", "arm on a live let", "root mk", "mk on a live let", "root both", "window kept", "window kept by a call", "window popped", "window read", "window read in flight"} {
 			if !reached[s] {
 				t.Errorf("seeds %v never write %q", seeds, s)
 			}

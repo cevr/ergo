@@ -252,6 +252,15 @@
       "killers": ["cmd/ergo:TestHandoverGrowsLinearly"]
     },
     {
+      "name": "own-read-root-never",
+      "origin": "wf10 OWN1 (C0b dense Since window)",
+      "file": "internal/sketch/lower/values.go",
+      "from": "\t\tif w.later(vv, o, wr) {\n\t\t\treturn !w.keptRead(vv, o)\n",
+      "to": "\t\tif w.later(vv, o, wr) {\n\t\t\treturn true\n",
+      "rule": "A read of a let mut root kept by a plain let that keeps nothing (an element, or a view's window) takes no copy when no write in the let's life reaches its storage, as through a borrow.",
+      "killers": ["cmd/ergo:TestHandoverGrowsLinearly"]
+    },
+    {
       "name": "b18-home-telemetry-on",
       "origin": "wf10 batch-18 fix-base",
       "file": "cmd/ergo/build_test.go",
