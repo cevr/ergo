@@ -298,6 +298,23 @@ func TestCacheInputs(t *testing.T) {
 				t.Fatal("pins change go build's action")
 			}
 		})
+		t.Run("BaseLink", func(t *testing.T) {
+			// The base image's linker (direct_base.go) links the emitted
+			// module another way on the direct path only: it keys neither
+			// the module nor go build's action. Its own keys are the
+			// direct path's (cmd/ergo TestTestLinksAgainstABaseImage).
+			covered["Toolchain.BaseLink"] = true
+			covered["Toolchain.BuildBaseLink"] = true
+			tc := hostToolchain()
+			tc.BaseLink, tc.BuildBaseLink = "/another/link", func() error { return nil }
+			again, err := Cache{Root: root}.Module(base, emitFor(base, &calls))
+			if err != nil || !again.Reused || calls.Load() != 1 {
+				t.Fatalf("the base linker re-emitted: reused=%v emissions=%d err=%v", again.Reused, calls.Load(), err)
+			}
+			if command := tc.Command(again, "/out/program"); !slices.Equal(command.Args, baseCommand.Args) || !slices.Equal(command.Env, baseCommand.Env) {
+				t.Fatal("the base linker changes go build's action")
+			}
+		})
 		t.Run("Root", func(t *testing.T) {
 			// A managed toolchain's GOROOT is the action's (internal/toolchain):
 			// the action states it and still links the same module.
