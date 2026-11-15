@@ -113,10 +113,10 @@ index 79d985e..35f71f5 100644
  		// particular symbol. Instead, they are all listed together
 diff --git a/src/cmd/link/internal/ld/ergobase.go b/src/cmd/link/internal/ld/ergobase.go
 new file mode 100644
-index 0000000..8f9e83d
+index 0000000..ab2a11f
 --- /dev/null
 +++ b/src/cmd/link/internal/ld/ergobase.go
-@@ -0,0 +1,455 @@
+@@ -0,0 +1,467 @@
 +// Copyright 2026 The Ergo Authors. All rights reserved.
 +// Use of this source code is governed by a BSD-style
 +// license that can be found in the LICENSE file.
@@ -297,7 +297,7 @@ index 0000000..8f9e83d
 +}
 +
 +func ergoReadTable(file string) *ergoTable {
-+	data, err := os.ReadFile(file)
++	data, err := ergoMapFile(file)
 +	if err != nil {
 +		Exitf("-ergouser: %v", err)
 +	}
@@ -351,6 +351,18 @@ index 0000000..8f9e83d
 +	return string(t.names[r.NameOff : r.NameOff+r.NameLen]), r
 +}
 +
++// name is the name of record i, in the table's bytes.
++func (t *ergoTable) name(i int) []byte {
++	b := t.recs[i*ergoRecSize:]
++	off, n := binary.LittleEndian.Uint32(b), binary.LittleEndian.Uint32(b[4:])
++	return t.names[off : off+n]
++}
++
++// ver is the ABI version of record i.
++func (t *ergoTable) ver(i int) int {
++	return int(binary.LittleEndian.Uint32(t.recs[i*ergoRecSize+8:]))
++}
++
 +// lookup finds (name, ver) by binary search.
 +func (t *ergoTable) lookup(name string, ver int) (ergoRec, bool) {
 +	i := t.index(name, ver)
@@ -361,19 +373,18 @@ index 0000000..8f9e83d
 +	return r, true
 +}
 +
-+// index is the record of (name, ver), or -1.
++// index is the record of (name, ver), or -1. Its comparisons read the
++// names in place (a string conversion only compared allocates nothing):
++// a user link looks up every base symbol it names.
 +func (t *ergoTable) index(name string, ver int) int {
 +	i := sort.Search(t.n, func(i int) bool {
-+		n, r := t.rec(i)
-+		if c := strings.Compare(n, name); c != 0 {
-+			return c > 0
++		if n := t.name(i); string(n) != name {
++			return string(n) > name
 +		}
-+		return int(r.Ver) >= ver
++		return t.ver(i) >= ver
 +	})
-+	if i < t.n {
-+		if n, r := t.rec(i); n == name && int(r.Ver) == ver {
-+			return i
-+		}
++	if i < t.n && string(t.name(i)) == name && t.ver(i) == ver {
++		return i
 +	}
 +	return -1
 +}
@@ -460,7 +471,8 @@ index 0000000..8f9e83d
 +	if ergoTypes == nil {
 +		ergoTypes = map[uint64]int{}
 +		for i := range ergoTab.n {
-+			if name, r := ergoTab.rec(i); strings.HasPrefix(name, "type:") && !strings.HasPrefix(name, "type:.") {
++			if name := ergoTab.name(i); bytes.HasPrefix(name, []byte("type:")) && !bytes.HasPrefix(name, []byte("type:.")) {
++				_, r := ergoTab.rec(i)
 +				ergoTypes[r.Value] = i
 +			}
 +		}
@@ -574,10 +586,10 @@ index 0000000..8f9e83d
 +}
 diff --git a/src/cmd/link/internal/ld/ergoclone_linux.go b/src/cmd/link/internal/ld/ergoclone_linux.go
 new file mode 100644
-index 0000000..21b5da6
+index 0000000..27b6e07
 --- /dev/null
 +++ b/src/cmd/link/internal/ld/ergoclone_linux.go
-@@ -0,0 +1,23 @@
+@@ -0,0 +1,41 @@
 +// Copyright 2026 The Ergo Authors. All rights reserved.
 +// Use of this source code is governed by a BSD-style
 +// license that can be found in the LICENSE file.
@@ -601,12 +613,30 @@ index 0000000..21b5da6
 +	}
 +	return nil
 +}
++
++// ergoMapFile maps file read-only: a user link reads a few pages of a
++// table of every base symbol, and copies none of it.
++func ergoMapFile(file string) ([]byte, error) {
++	f, err := os.Open(file)
++	if err != nil {
++		return nil, err
++	}
++	defer f.Close()
++	st, err := f.Stat()
++	if err != nil {
++		return nil, err
++	}
++	if st.Size() == 0 {
++		return nil, nil
++	}
++	return syscall.Mmap(int(f.Fd()), 0, int(st.Size()), syscall.PROT_READ, syscall.MAP_PRIVATE)
++}
 diff --git a/src/cmd/link/internal/ld/ergoclone_other.go b/src/cmd/link/internal/ld/ergoclone_other.go
 new file mode 100644
-index 0000000..25a289e
+index 0000000..f2c139c
 --- /dev/null
 +++ b/src/cmd/link/internal/ld/ergoclone_other.go
-@@ -0,0 +1,17 @@
+@@ -0,0 +1,22 @@
 +// Copyright 2026 The Ergo Authors. All rights reserved.
 +// Use of this source code is governed by a BSD-style
 +// license that can be found in the LICENSE file.
@@ -623,6 +653,11 @@ index 0000000..25a289e
 +// ergoClone makes dst a clone of src; a host without FICLONE has none.
 +func ergoClone(dst, src *os.File) error {
 +	return errors.New("no clone on this host")
++}
++
++// ergoMapFile reads file.
++func ergoMapFile(file string) ([]byte, error) {
++	return os.ReadFile(file)
 +}
 diff --git a/src/cmd/link/internal/ld/ergolayer.go b/src/cmd/link/internal/ld/ergolayer.go
 new file mode 100644
@@ -1002,10 +1037,18 @@ index ccf90b8..ffade31 100644
  			if _, ok := m[s]; ok {
  				continue // already found
 diff --git a/src/cmd/link/internal/ld/lib.go b/src/cmd/link/internal/ld/lib.go
-index cb88f49..f8a14bb 100644
+index cb88f49..012ab57 100644
 --- a/src/cmd/link/internal/ld/lib.go
 +++ b/src/cmd/link/internal/ld/lib.go
-@@ -541,10 +541,18 @@ func (ctxt *Link) loadlib() {
+@@ -536,15 +536,26 @@ func (ctxt *Link) loadlib() {
+ 	default:
+ 		log.Fatalf("invalid -strictdups flag value %d", *FlagStrictDups)
+ 	}
++	if *flagErgoUser != "" {
++		loader.ErgoNameHint = [2]int{8000, 5000}
++	}
+ 	ctxt.loader = loader.NewLoader(flags, &ctxt.ErrorReporter.ErrorReporter)
+ 	ctxt.ErrorReporter.SymName = func(s loader.Sym) string {
  		return ctxt.loader.SymName(s)
  	}
  
@@ -1024,7 +1067,7 @@ index cb88f49..f8a14bb 100644
  		if lib.Shlib == "" {
  			if ctxt.Debugvlog > 1 {
  				ctxt.Logf("autolib: %s (from %s)\n", lib.File, lib.Objref)
-@@ -566,6 +574,9 @@ func (ctxt *Link) loadlib() {
+@@ -566,6 +577,9 @@ func (ctxt *Link) loadlib() {
  	loadinternal(ctxt, "runtime")
  	for ; i < len(ctxt.Library); i++ {
  		lib := ctxt.Library[i]
@@ -1034,7 +1077,7 @@ index cb88f49..f8a14bb 100644
  		if lib.Shlib == "" {
  			loadobjfile(ctxt, lib)
  		}
-@@ -604,6 +615,9 @@ func (ctxt *Link) loadlib() {
+@@ -604,6 +618,9 @@ func (ctxt *Link) loadlib() {
  
  	// Add non-package symbols and references of externally defined symbols.
  	ctxt.loader.LoadSyms(ctxt.Arch)
@@ -1044,7 +1087,7 @@ index cb88f49..f8a14bb 100644
  
  	// Load symbols from shared libraries, after all Go object symbols are loaded.
  	for _, lib := range ctxt.Library {
-@@ -872,7 +886,11 @@ func (ctxt *Link) linksetup() {
+@@ -872,7 +889,11 @@ func (ctxt *Link) linksetup() {
  
  	var moduledata loader.Sym
  	var mdsb *loader.SymbolBuilder
@@ -1058,10 +1101,24 @@ index cb88f49..f8a14bb 100644
  		mdsb = ctxt.loader.MakeSymbolUpdater(moduledata)
  		ctxt.loader.SetAttrLocal(moduledata, true)
 diff --git a/src/cmd/link/internal/ld/main.go b/src/cmd/link/internal/ld/main.go
-index 19ed197..7668423 100644
+index 19ed197..6e67b3e 100644
 --- a/src/cmd/link/internal/ld/main.go
 +++ b/src/cmd/link/internal/ld/main.go
-@@ -443,6 +443,9 @@ func Main(arch *sys.Arch, theArch Arch) {
+@@ -436,6 +436,13 @@ func Main(arch *sys.Arch, theArch Arch) {
+ 	bench.Start("symtab")
+ 	symGroupType := ctxt.symtab(pclnState)
+ 	bench.Start("dodata")
++	if *flagErgoUser != "" {
++		// dodataSect, run in parallel, looks these up; in a user link a
++		// lookup that finds nothing creates the base's symbol, a write:
++		// create them first.
++		ctxt.loader.Lookup("runtime.zerobase", 0)
++		ctxt.loader.Lookup("type:*", 0)
++	}
+ 	ctxt.dodata(symGroupType)
+ 	bench.Start("address")
+ 	order := ctxt.address()
+@@ -443,6 +450,9 @@ func Main(arch *sys.Arch, theArch Arch) {
  	dwarfcompress(ctxt)
  	bench.Start("layout")
  	filesize := ctxt.layout(order)
@@ -1071,7 +1128,7 @@ index 19ed197..7668423 100644
  
  	// Write out the output file.
  	// It is split into two parts (Asmb and Asmb2). The first
-@@ -477,6 +480,10 @@ func Main(arch *sys.Arch, theArch Arch) {
+@@ -477,6 +487,10 @@ func Main(arch *sys.Arch, theArch Arch) {
  
  	bench.Start("Munmap")
  	ctxt.Out.Close() // Close handles Munmapping if necessary.
@@ -1130,10 +1187,10 @@ index e1bddec..3694254 100644
  		lastmoduledatap.SetType(sym.SNOPTRDATA)
 diff --git a/src/cmd/link/internal/loader/ergo.go b/src/cmd/link/internal/loader/ergo.go
 new file mode 100644
-index 0000000..71506ff
+index 0000000..e2ca71c
 --- /dev/null
 +++ b/src/cmd/link/internal/loader/ergo.go
-@@ -0,0 +1,67 @@
+@@ -0,0 +1,71 @@
 +// Copyright 2026 The Ergo Authors. All rights reserved.
 +// Use of this source code is governed by a BSD-style
 +// license that can be found in the LICENSE file.
@@ -1159,6 +1216,10 @@ index 0000000..71506ff
 +	// ErgoGuard reports a symbol of the base, which a user link never
 +	// updates (MakeSymbolUpdater panics).
 +	ErgoGuard func(Sym) bool
++	// ErgoNameHint sizes the loader's two maps of symbols by name (ABI0,
++	// ABI1). A user link names a fraction of a program's symbols, and
++	// sets it smaller: clearing the stock maps' slots outweighs its work.
++	ErgoNameHint = [2]int{80000, 50000}
 +)
 +
 +// ergoPkgIndex is the virtual object index of pkg, a package of the base
@@ -1202,7 +1263,7 @@ index 0000000..71506ff
 +	}
 +}
 diff --git a/src/cmd/link/internal/loader/loader.go b/src/cmd/link/internal/loader/loader.go
-index 04601b3..26237ad 100644
+index 04601b3..21fd792 100644
 --- a/src/cmd/link/internal/loader/loader.go
 +++ b/src/cmd/link/internal/loader/loader.go
 @@ -211,6 +211,9 @@ type Loader struct {
@@ -1215,6 +1276,15 @@ index 04601b3..26237ad 100644
  	anonVersion int // most recently assigned ext static sym pseudo-version
  
  	// Bitmaps and other side structures used to store data used to store
+@@ -321,7 +324,7 @@ func NewLoader(flags uint32, reporter *ErrorReporter) *Loader {
+ 		objs:                 []*oReader{nil, extReader}, // reserve index 0 for nil symbol, 1 for external symbols
+ 		objSyms:              make([]objSym, 1, 1),       // This will get overwritten later.
+ 		extReader:            extReader,
+-		symsByName:           [2]map[string]Sym{make(map[string]Sym, 80000), make(map[string]Sym, 50000)}, // preallocate ~2MB for ABI0 and ~1MB for ABI1 symbols
++		symsByName:           [2]map[string]Sym{make(map[string]Sym, ErgoNameHint[0]), make(map[string]Sym, ErgoNameHint[1])}, // preallocate ~2MB for ABI0 and ~1MB for ABI1 symbols
+ 		objByPkg:             make(map[string]uint32),
+ 		sub:                  make(map[Sym]Sym),
+ 		dynimplib:            make(map[Sym]string),
 @@ -562,7 +565,12 @@ func (l *Loader) newExtSym(name string, ver int) Sym {
  // returning its Sym index if found. If the lookup fails, a new external
  // Sym will be created, entered into the lookup tables, and returned.
