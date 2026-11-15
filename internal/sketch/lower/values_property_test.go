@@ -157,9 +157,14 @@ type valueGen struct {
 	pending []func() // prints of closures and tasks, run at the end
 	turn    int      // the moves written so far, which pick the next one's form (no draw)
 	kturn   int      // the kept-argument calls written so far (KEEP1), likewise
-	rturn   int      // repeatStmt's calls so far, which pick its turns (no draw)
-	aturn   int      // armsStmt's calls so far, which pick its turns (no draw)
-	oturn   int      // the kMaps writes written so far, every third a move over a kept part (moveOver)
+	gturn   int      // genericStmt's turns so far (no draw)
+	gref    string   // genericStmt's Ref of gtab[[]int], once made
+	gmodel  map[int][]int
+	gorder  int
+	gnext   int
+	rturn   int // repeatStmt's calls so far, which pick its turns (no draw)
+	aturn   int // armsStmt's calls so far, which pick its turns (no draw)
+	oturn   int // the kMaps writes written so far, every third a move over a kept part (moveOver)
 	refs    []*vref
 	h       *rand.Rand // the draws of the hand-over statements (values_hand_test.go)
 	hands   []handFn
@@ -310,6 +315,89 @@ let calls = Map[int, int]{}
 // repeatN is a named count of slices.Repeat (PA4): a package let lowered
 // as a Go constant.
 let repeatN = 3
+
+// gtab is a generic table (LWR-REF-GENERIC, genericStmt): the sync.Modify
+// literals of gPut and gGet take it over though their T mentions V.
+type gtab[V] { slots Map[int, V], order []int, next int }
+
+func gNew[V]() sync.Ref[gtab[V]] {
+	sync.NewRef[gtab[V]](gtab[V]{slots: Map[int, V]{}, order: []int{}, next: 0})
+}
+
+// gTouch stores v at k and appends n to the order.
+func gTouch[V](k int, v V, n int, t gtab[V]) gtab[V] {
+	let mut u = t
+	u.slots[k] = v
+	u.order = u.order.Append(n)
+	u.next += 1
+	u
+}
+
+// gStart counts a new key.
+func gStart[V](t gtab[V]) (int, gtab[V]) {
+	let mut u = t
+	u.next += 1
+	(u.next, u)
+}
+
+// gPut stores v at k and returns the value it replaced.
+func gPut[V](r sync.Ref[gtab[V]], k int, v V) Option[V] {
+	sync.Modify(r, func(t gtab[V]) (Option[V], gtab[V]) {
+		let mut u = t
+		match u.slots.Get(k) {
+		case Some[V] as s:
+			u = gTouch(k, v, u.next, u)
+			(Some[V]{Value: s.Value}, u)
+		case None:
+			let (n, w) = gStart(u)
+			(None, gTouch(k, v, n, w))
+		}
+	})
+}
+
+func gGet[V](r sync.Ref[gtab[V]], k int) Option[V] {
+	sync.Modify(r, func(t gtab[V]) (Option[V], gtab[V]) { (t.slots.Get(k), t) })
+}
+
+func gDigest(t gtab[[]int]) int {
+	let mut d = len(t.order) * 1000 + t.next
+	for k in 0..9 {
+		match t.slots.Get(k) {
+		case Some[[]int] as s:
+			d = d * 7 + ds(s.Value)
+		case None:
+		}
+	}
+	d
+}
+
+// pairS, bump and twin: a name of a let pattern is unshared only when the
+// pattern's value is (values.go, whole): pairS's two parts share one
+// array, so bump, which takes b over, writes a copy.
+func pairS(s []int) ([]int, []int) { (s, s) }
+
+func bump(s []int) []int {
+	let mut v = s
+	v[0] = 9
+	v
+}
+
+func twin(n int) int {
+	let mut base = []int{n, n}
+	base[1] = n
+	let (a, b) = pairS(base)
+	let c = bump(b)
+	a[0] * 100 + c[0]
+}
+
+func dOpt(o Option[[]int]) int {
+	match o {
+	case Some[[]int] as s:
+		ds(s.Value)
+	case None:
+		-1
+	}
+}
 
 // next copies the package let and writes the copy: pure.
 func next(n int) int {
@@ -1426,6 +1514,82 @@ func (g *valueGen) repeatStmt() {
 	}
 }
 
+// genericStmt writes one turn over a Ref of a generic table, gtab[[]int]
+// (LWR-REF-GENERIC): the prelude's gPut and gGet are generic bodies whose
+// sync.Modify literal takes the table over (refown.go, a site whose T
+// mentions a type parameter), and gPut's literal hands it on through a
+// let pattern of a call, gStart, and a rebinding that reads u.next in its
+// statement, gTouch. Each turn stores a let mut slice and then writes it,
+// takes a snapshot with Get, writes through the cell, and writes a value
+// gGet returned: no binding sees a write made through the cell, and the
+// cell sees none made to a binding. The first turn also prints twin, a
+// let pattern whose two names share one array. It counts its turns instead of
+// drawing, so the seeds keep their paths. The shared program only, where
+// the turns run in main's own scope.
+func (g *valueGen) genericStmt() {
+	g.gturn++
+	t := g.gturn
+	if g.gref == "" {
+		g.gref = g.fresh()
+		g.line(fmt.Sprintf("let %s = gNew[[]int]()", g.gref))
+		g.gmodel = map[int][]int{}
+		g.printInt("twin(4)", 409)
+	}
+	r, m := g.gref, g.gmodel
+	k, x := t%4, 10+t
+	put := func(k int, v []int) []int {
+		old, had := m[k]
+		m[k] = slices.Clone(v)
+		g.gorder++
+		g.gnext++
+		if !had {
+			g.gnext++
+			return nil
+		}
+		return old
+	}
+	optModel := func(s []int, had bool) int {
+		if !had {
+			return -1
+		}
+		return dsModel(s)
+	}
+	xs := g.fresh()
+	g.line(fmt.Sprintf("let mut %s = []int{%d, %d}", xs, x, x+1))
+	old, had := m[k]
+	put(k, []int{x, x + 1})
+	g.printInt(fmt.Sprintf("dOpt(gPut(%s, %d, %s))", r, k, xs), optModel(old, had))
+	g.line(fmt.Sprintf("%s[0] = 99", xs))
+	g.reached["generic ref put"] = true
+	snap := g.fresh()
+	g.line(fmt.Sprintf("let %s = %s.Get()", snap, r))
+	snapModel := gDigestModel(m, g.gorder, g.gnext)
+	k2 := (t + 1) % 4
+	old2, had2 := m[k2]
+	put(k2, []int{x * 2})
+	g.printInt(fmt.Sprintf("dOpt(gPut(%s, %d, []int{%d}))", r, k2, x*2), optModel(old2, had2))
+	got := g.fresh()
+	g.line(fmt.Sprintf("match gGet(%s, %d) {\n\tcase Some[[]int] as s:\n\t\tlet mut %s = s.Value\n\t\t%s[0] = 55\n\t\tConsole.Println(\"\\(ds(%s))\")\n\tcase None:\n\t\tConsole.Println(\"none\")\n\t}", r, k, got, got, got))
+	w := slices.Clone(m[k])
+	w[0] = 55
+	fmt.Fprintf(&g.want, "%d\n", dsModel(w))
+	g.printInt(fmt.Sprintf("gDigest(%s.Get())", r), gDigestModel(m, g.gorder, g.gnext))
+	g.printInt(fmt.Sprintf("gDigest(%s)", snap), snapModel)
+	g.reached["generic ref snapshot"] = true
+}
+
+// gDigestModel is the prelude's gDigest of a gtab[[]int] whose slots are
+// m, with order entries and next.
+func gDigestModel(m map[int][]int, order, next int) int {
+	d := order*1000 + next
+	for k := range 9 {
+		if s, ok := m[k]; ok {
+			d = d*7 + dsModel(s)
+		}
+	}
+	return d
+}
+
 // printInt prints the int expression x, which the model says is d.
 func (g *valueGen) printInt(x string, d int) {
 	g.line(fmt.Sprintf("Console.Println(\"\\(%s)\")", x))
@@ -1548,6 +1712,9 @@ func valueProgram(seed uint64, shared bool, reached map[string]bool) (src, want 
 		// a write through a Ref changes no binding.
 		for range 30 {
 			g.refStmt()
+		}
+		for range 3 {
+			g.genericStmt()
 		}
 		for _, b := range g.binds {
 			g.print(b.name, b.kind, b.val.digest(b.kind))
@@ -1712,7 +1879,7 @@ var valuePaths = []string{
 	"ref kept", "ref pure read", "ref owned helper", "ref arms", "ref in place", "ref read after the bind", "ref plain update", "ref plain modify",
 	"ref store outside", "ref print",
 	"move take", "move kept", "move other place", "move reslice", "move take borrow", "move reslice borrow", "move reslice root",
-	"move over a kept part", "arms loop", "arms subject", "arms condition", "arms loop return", "arms move", "repeat literal", "repeat binding", "repeat named",
+	"move over a kept part", "arms loop", "arms subject", "arms condition", "arms loop return", "arms move", "repeat literal", "repeat binding", "repeat named", "generic ref put", "generic ref snapshot",
 	"keep none", "keep written in call", "keep held", "keep flush", "keep fn operand", "keep frame write", "keep held impure", "keep stashed", "keep alone",
 	"hand rebind", "hand field", "hand loop", "hand second", "sort live", "sort dead", "hand dot", "hand dot loop",
 }

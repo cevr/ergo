@@ -40,6 +40,14 @@ import (
 //     steps: the stack grows to n, and each step closes a two-item window
 //     of it, kept and read, so the elements copied per step are the
 //     window's, independent of the stack's length (gobody.go, goBodyView).
+//   - testdata/owncache, std cache's shape (OWN1 LWR-REF-GENERIC) on n puts
+//     and n gets: each sync.Modify of a generic body takes the table over
+//     (refown.go, a T with type parameters) and hands it on through a
+//     rebinding that reads u.next and a let pattern of a call (values.go,
+//     plainReadIn, whole); the plain Modify copied the table at each.
+//     The runtime mutant ref-modify-owned-unfresh (each owned Modify
+//     leaves the table shared, so the next one copies it) gives d2/d1
+//     4.15, and the head 1.91 (2026-11-15).
 //
 // The guard is a ratio of counts, never of time: with d1 = I(2n) - I(n)
 // and d2 = I(4n) - I(2n) the user-space instructions of the whole process,
@@ -71,7 +79,7 @@ func TestHandoverGrowsLinearly(t *testing.T) {
 	if cli == "" {
 		cli = buildTestCLI(t)
 	}
-	ws := smokeWorkspace(t, "examples/mdhtml", "examples/router", "cmd/ergo/testdata/ownring", "cmd/ergo/testdata/ownvt", "cmd/ergo/testdata/ownedit", "cmd/ergo/testdata/ownwindow")
+	ws := smokeWorkspace(t, "examples/mdhtml", "examples/router", "cmd/ergo/testdata/ownring", "cmd/ergo/testdata/ownvt", "cmd/ergo/testdata/ownedit", "cmd/ergo/testdata/ownwindow", "cmd/ergo/testdata/owncache")
 	dir := t.TempDir()
 	type program struct {
 		name string
@@ -108,6 +116,9 @@ func TestHandoverGrowsLinearly(t *testing.T) {
 			return exec.Command(bin, strconv.Itoa(n)), ""
 		}},
 		{"ownwindow", filepath.Join(ws, "cmd", "ergo", "testdata", "ownwindow", "window.ergo"), 20000, "", func(bin string, n int) (*exec.Cmd, string) {
+			return exec.Command(bin, strconv.Itoa(n)), ""
+		}},
+		{"owncache", filepath.Join(ws, "cmd", "ergo", "testdata", "owncache", "cache.ergo"), 20000, "", func(bin string, n int) (*exec.Cmd, string) {
 			return exec.Command(bin, strconv.Itoa(n)), ""
 		}},
 	}

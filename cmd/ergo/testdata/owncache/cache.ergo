@@ -1,0 +1,90 @@
+// owncache (TestHandoverGrowsLinearly; OWN1's LWR-REF-GENERIC): the shape
+// of std cache (wf10 std-spike C1, internal/sketch/std/cache), a
+// sync.Ref of a generic table that each operation changes through a
+// sync.Modify literal of a generic body. The literal takes the table
+// over and hands it to helpers that write it in place: through a match
+// of a slot read, a rebinding that reads u.next in its statement, and a
+// let pattern of a call. Run: owncache N, which puts N keys and reads each
+// one back. When each Modify copies the table, user instructions grow
+// with N x N; in place, with N.
+
+import io
+import os
+import strconv
+import sync
+
+type ready[V] { value V, stamp int }
+
+type table[V] { slots Map[int, ready[V]], order []int, next int, hits int }
+
+func touch[V](k int, r ready[V], t table[V]) table[V] {
+	let mut u = t
+	u.slots[k] = r
+	u.order = u.order.Append(k)
+	u.next += 1
+	u
+}
+
+func start[V](t table[V]) (int, table[V]) {
+	let mut u = t
+	u.next += 1
+	(u.next, u)
+}
+
+// put stores v at k and returns whether k was new.
+func put[V](c sync.Ref[table[V]], k int, v V) bool {
+	sync.Modify(c, func(t table[V]) (bool, table[V]) {
+		match t.slots.Get(k) {
+		case Some[ready[V]]:
+			(false, touch(k, ready[V]{value: v, stamp: t.next}, t))
+		case None:
+			let (n, w) = start(t)
+			(true, touch(k, ready[V]{value: v, stamp: n}, w))
+		}
+	})
+}
+
+// get reads k's value and counts a hit.
+func get[V](c sync.Ref[table[V]], k int) Option[V] {
+	sync.Modify(c, func(t table[V]) (Option[V], table[V]) {
+		let mut u = t
+		match u.slots.Get(k) {
+		case Some[ready[V]] as s:
+			let r = s.Value
+			u = touch(k, ready[V]{value: r.value, stamp: u.next}, u)
+			u.hits += 1
+			(Some[V]{Value: r.value}, u)
+		case None:
+			(None, u)
+		}
+	})
+}
+
+func main() fails os.Exit needs Ambient {
+	let args = os.NewHost().Args()
+	if len(args) != 1 {
+		return os.Exit{Code: 2, Message: "usage: owncache N"}
+	}
+	let n = strconv.Atoi(args[0]) catch {
+	case strconv.Malformed, strconv.OutOfRange:
+		return os.Exit{Code: 2, Message: "N"}
+	}
+	let c = sync.NewRef[table[[]int]](table[[]int]{slots: Map[int, ready[[]int]]{}, order: []int{}, next: 0, hits: 0})
+	let mut fresh = 0
+	for i in 0..n {
+		if put(c, i, []int{i}) {
+			fresh += 1
+		}
+	}
+	let mut sum = 0
+	for i in 0..n {
+		match get(c, i) {
+		case Some[[]int] as s:
+			sum += s.Value[0]
+		case None:
+		}
+	}
+	with context { io.Stdout: io.NewHost() } {
+		io.Stdout.Println("\(fresh) \(sum) \(c.Get().hits)")
+	}
+}

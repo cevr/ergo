@@ -256,9 +256,51 @@ func bottoms(bottom int, k int) int {
 	a[0] + a[k % 12]
 }
 
+// etab and ePut are std cache's shape (LWR-REF-GENERIC): a Ref of a
+// generic table, taken over by the Modify literal of a generic body.
+type etab[V] { slots Map[int, V], order []int, next int }
+
+func eTouch[V](k int, v V, n int, t etab[V]) etab[V] {
+	let mut u = t
+	u.slots[k] = v
+	u.order = u.order.Append(n)
+	u.next += 1
+	u
+}
+
+func eStart[V](t etab[V]) (int, etab[V]) {
+	let mut u = t
+	u.next += 1
+	(u.next, u)
+}
+
+func ePut[V](r sync.Ref[etab[V]], k int, v V) Option[V] {
+	sync.Modify(r, func(t etab[V]) (Option[V], etab[V]) {
+		let mut u = t
+		match u.slots.Get(k) {
+		case Some[V] as s:
+			u = eTouch(k, v, u.next, u)
+			(Some[V]{Value: s.Value}, u)
+		case None:
+			let (n, w) = eStart(u)
+			(None, eTouch(k, v, n, w))
+		}
+	})
+}
+
+func eCount(o Option[[]int]) int {
+	match o {
+	case Some[[]int] as s:
+		len(s.Value)
+	case None:
+		0
+	}
+}
+
 func main() needs Console {
 	let mut m = build(3)
 	m[9] = 9
+	Console.Println("\(eCount(ePut(sync.NewRef[etab[[]int]](etab[[]int]{slots: Map[int, []int]{}, order: []int{}, next: 0}), 1, []int{2})))")
 	Console.Println("\(len(m)) \(len(drop(3))) \(len(boxed(2).S)) \(moved(2)[0]) \(kept([]int{4, 4})) \(len(count(9))) \(len(puts(4))) \(len(roomy(3))) \(tally(3)) \(len(runes(3).B)) \(len(bytesTwice(3))) \(joined(3)) \(keptText(1)) \(sortedDown(3)[0]) \(len(tagged(3).S)) \(shelve(sync.NewRef[Map[int, Box]](Map[int, Box]{}), 2)) \(shelveArms(sync.NewRef[Map[int, Box]](Map[int, Box]{}), 2, true)) \(bottoms(-1, 5)) \(bottomsNamed(-1, 5))")
 }
 `
@@ -345,6 +387,15 @@ func TestValueRuleElides(t *testing.T) {
 	// constant length, which Go keeps on the stack (repeat.go).
 	if body := goFunc(t, code, "bottoms"); !strings.Contains(body, ".SlicesFill[int](make([]int, 12), ") {
 		t.Errorf("bottoms does not make its Repeat with a constant length:\n%s", body)
+	}
+	// A generic body's Modify literal takes its table over, and hands it
+	// on with no copy (LWR-REF-GENERIC: refown.go, mayShare, plainReadIn,
+	// whole), so the cell keeps it unshared (fresh, true); the one Clone is
+	// the copy function the cell is given.
+	if at := strings.Index(code, "\nfunc ePut["); at < 0 {
+		t.Errorf("no ePut in:\n%s", firstLines(code, 80))
+	} else if body := code[at : at+regexp.MustCompile(`(?m)^(/\*line [^*]*\*/)?}$`).FindStringIndex(code[at:])[1]]; !strings.Contains(body, "RefModifyOwned[") || !strings.Contains(body, "}, true)") || strings.Count(body, "Clone") != 1 {
+		t.Errorf("ePut does not take its generic table over, unshared and uncopied:\n%s", body)
 	}
 	// So does a count named by a package let (PA4).
 	if body := goFunc(t, code, "bottomsNamed"); !strings.Contains(body, ".SlicesFill[int](make([]int, 12), ") {
