@@ -1,0 +1,40 @@
+// Keys drawn from codes, so a short generated list reaches every key a
+// prompt reads.
+
+import term
+
+// KeyOf is the key of a code, over the keys the prompts read: a few
+// characters (a space, y and n among them), Return, Backspace, Tab, the
+// arrows and the cancel keys. Cancel keys are rare, so a run of keys
+// usually goes on.
+func KeyOf(code int) term.Key {
+	let c = if code < 0 { -(code % 40) } else { code % 40 }
+	if c < 12 {
+		term.Char{Text: charOf(c)}
+	} else if c < 18 {
+		term.Up
+	} else if c < 24 {
+		term.Down
+	} else if c < 28 {
+		term.Backspace
+	} else if c < 31 {
+		term.Return
+	} else if c < 33 {
+		term.Tab
+	} else if c < 35 {
+		term.Left
+	} else if c == 35 {
+		term.Escape
+	} else if c == 36 {
+		term.Interrupt
+	} else if c == 37 {
+		term.EndOfInput
+	} else {
+		term.Other{Bytes: "\x1b[5~"}
+	}
+}
+
+func charOf(c int) string {
+	let chars = []string{"a", "b", " ", "y", "Y", "n", "N", "é", "界", " ", "x", "z"}
+	chars[c]
+}

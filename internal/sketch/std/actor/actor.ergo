@@ -13,6 +13,8 @@
 
 import machines
 import tasks
+import time
+import sync
 
 // Stopped is the failure of Send and Ask on an actor that has ended (Done,
 // a failure after a Send or a timer, a defect, Stop) or whose Stop was
@@ -20,6 +22,81 @@ import tasks
 // the actor ended. An ended actor is a normal end of the protocol, not a
 // stop of the caller.
 type Stopped {}
+
+// RejectKeepsState: an Ask that the step rejects answers Reject and keeps
+// the state.
+law RejectKeepsState(signals []int, n int) {
+	with context { Scheduler: time.NewManual(0) } {
+		rejectKeeps(signals, n)
+	}
+}
+
+// sent is a tally actor that was sent signals; a Send after a Done fails
+// Stopped, which it ignores.
+func sent(signals []int) Actor[int, int, Decision[int, int]] needs Scheduler {
+	let a = StartMachine(tally(), 1, func(o int) {})
+	for e in signals {
+		a.Send(e) catch {
+		case Stopped:
+		}
+	}
+	a
+}
+
+// rejectKeeps: an Ask of a rejected signal answers Reject and keeps the
+// state.
+func rejectKeeps(signals []int, n int) bool needs Scheduler {
+	let a = sent(signals)
+	let before = a.State()
+	let (_, done) = folded(signals)
+	let d = a.Ask(6*(n%1000) + 3) catch {
+	case Stopped:
+		a.Stop()
+		return done
+	}
+	let after = a.State()
+	a.Stop()
+	match d {
+	case Reject:
+		after == before && !done
+	case _:
+		false
+	}
+}
+
+// DoneIsFinal: after an Ask answered Done, the actor steps nothing: Send
+// fails Stopped, and State stays the state the Done saw.
+law DoneIsFinal(signals []int, e int) {
+	with context { Scheduler: time.NewManual(0) } {
+		doneFinal(signals, e)
+	}
+}
+
+// doneFinal: after an Ask answered Done, Send fails Stopped and State is
+// the state the Done saw.
+func doneFinal(signals []int, e int) bool needs Scheduler {
+	let a = sent(signals)
+	let before = a.State()
+	let d = a.Ask(5) catch {
+	case Stopped:
+		a.Stop()
+		return true
+	}
+	let mut final = false
+	match d {
+	case Done[int] as dn:
+		final = dn.Output == before
+	case _:
+	}
+	a.Send(e) catch {
+	case Stopped:
+		final = final && a.State() == before
+		a.Stop()
+		return final
+	}
+	a.Stop()
+	false
+}
 
 // Actor is a running machine with state S, signal E, step decision D and
 // step error row F (StartMachine gives D = Decision[S, O]). Its values are
@@ -127,6 +204,72 @@ func StartMachine[S, E, O, F, R, W](m Machine[S, E, O, F, R, W], capacity int, s
 	launch(m, capacity, sink, func() S { first }, 0)
 }
 
+// SendsStepInOrder: the actor steps a sender's signals in the order it
+// sent them: its State after them is the pure fold's, and a Send fails
+// Stopped only once a Done was stepped.
+law SendsStepInOrder(signals []int) {
+	with context { Scheduler: time.NewManual(0) } {
+		inOrder(signals)
+	}
+}
+
+// tallyStep reaches each Decision by the signal mod 6.
+func tallyStep(s int, e int) Decision[int, int] {
+	match ((e % 6) + 6) % 6 {
+	case 0:
+		Enter[int]{Next: s + e}
+	case 1:
+		Stay[int]{Next: s + 1}
+	case 2:
+		Ignore
+	case 3:
+		Reject
+	case 4:
+		Emit[int, int]{Next: s - 1, Output: s}
+	case _:
+		Done[int]{Output: s}
+	}
+}
+
+func untimed(s int) Option[Timeout[int]] { None }
+
+func unworked(s int) Option[func(send func(e int))] { None }
+
+func tally() Machine[int, int, int] { Machine[int, int, int]{Initial: 0, Step: tallyStep, After: untimed, Work: unworked} }
+
+// folded is the state of tally after signals, as the pure step gives it,
+// up to the first Done, and whether a Done came.
+func folded(signals []int) (int, bool) {
+	let mut s = 0
+	for e in signals {
+		let d = tallyStep(s, e)
+		match d {
+		case Done[int]:
+			return (s, true)
+		case _:
+			s = machines.Next(s, d)
+		}
+	}
+	(s, false)
+}
+
+// inOrder: the State after signals is the pure fold's, and a Send fails
+// Stopped only after a Done.
+func inOrder(signals []int) bool needs Scheduler {
+	let a = StartMachine(tally(), 1, func(o int) {})
+	let mut refused = false
+	for e in signals {
+		a.Send(e) catch {
+		case Stopped:
+			refused = true
+		}
+	}
+	let s = a.State()
+	a.Stop()
+	let (want, done) = folded(signals)
+	s == want && (done || !refused)
+}
+
 // Supervise is StartMachine for an actor that restarts after a defect
 // (MU7; runtime.md, Machines and actors 18), under the policy of
 // tasks.Restart: a defect of a step, a timer, a work, a child or a source
@@ -142,6 +285,88 @@ func StartMachine[S, E, O, F, R, W](m Machine[S, E, O, F, R, W], capacity int, s
 func Supervise[S, E, O, F, R, W](m Machine[S, E, O, F, R, W], capacity int, sink escaping func(o O) needs R, policy tasks.Restart) Actor[S, E, Decision[S, O], F] needs R | W | Scheduler {
 	let first = m.Initial
 	launch(m, capacity, sink, func() S { first }, policy.Limit)
+}
+
+// RestartIsFresh: under Supervise, a defect answers the Ask Stopped and
+// restarts the actor in its initial state, never the last one, while the
+// budget lasts; the defect after it ends the actor (Defected); Done ends
+// it for good; Restarts counts the restarts.
+law RestartIsFresh(signals []int, n int) {
+	with context { Scheduler: time.NewManual(0) } {
+		restarted(signals, n)
+	}
+}
+
+// crashes reports whether the step of e is an injected defect: a signal
+// whose value mod 5 is 4.
+func crashes(e int) bool { ((e % 5) + 5) % 5 == 4 }
+
+// crashStep is tallyStep, with a defect for each signal crashes names.
+func crashStep(s int, e int) Decision[int, int] {
+	if crashes(e) {
+		Unreachable("an injected defect")
+	}
+	tallyStep(s, e)
+}
+
+func crashy() Machine[int, int, int] { Machine[int, int, int]{Initial: 0, Step: crashStep, After: untimed, Work: unworked} }
+
+// supervised asks a supervised crashy actor each signal, with a restart
+// budget of n mod 3, and compares it with the pure fold: a defect restarts
+// the actor in the state fresh gives (0, or the last saved one when kept)
+// while the budget lasts and ends it after, and Done ends it for good.
+// a.State() and Restarts(a) are the fold's, and an actor that the defect
+// ended exits Defected.
+func supervised(a Actor[int, int, Decision[int, int]], signals []int, limit int, kept bool) bool needs Scheduler {
+	let mut s = 0
+	let mut restarts = 0
+	let mut ended = false
+	let mut defected = false
+	for e in signals {
+		let _ = a.Ask(e) catch {
+		case Stopped:
+			Ignore
+		}
+		if !ended {
+			if crashes(e) {
+				if restarts < limit {
+					restarts = restarts + 1
+					if !kept {
+						s = 0
+					}
+				} else {
+					ended = true
+					defected = true
+				}
+			} else {
+				let d = tallyStep(s, e)
+				match d {
+				case Done[int]:
+					ended = true
+				case _:
+					s = machines.Next(s, d)
+				}
+			}
+		}
+	}
+	let same = a.State() == s && Restarts(a) == restarts
+	if defected {
+		match ExitOf(a) {
+		case Defected:
+			return same
+		case _:
+			return false
+		}
+	}
+	a.Stop()
+	same
+}
+
+// restarted is supervised over Supervise: each restart starts in the
+// initial state.
+func restarted(signals []int, n int) bool needs Scheduler {
+	let limit = ((n % 3) + 3) % 3
+	supervised(Supervise(crashy(), 1, func(o int) {}, tasks.Restart{Limit: limit}), signals, limit, false)
 }
 
 // Restarts is how many times a restarted after a defect (Supervise,
@@ -258,6 +483,26 @@ func SuperviseDurable[S, E, O, F, R, W, G](m Machine[S, E, O, F, R, W], capacity
 	try recovering(func() S fails G needs R { try recovered(recover, first) }, func(initial S) Actor[S, E, Decision[S, O], F] needs R | W | Scheduler {
 		launch(durable(m, initial, save), capacity, sink, func() S fails G needs R { try recovered(recover, first) }, policy.Limit)
 	})
+}
+
+// RestartRecovers: under SuperviseDurable, each restart starts in the
+// state recover gives, the last one save kept.
+law RestartRecovers(signals []int, n int) {
+	with context { Scheduler: time.NewManual(0) } {
+		recoveredRun(signals, n)
+	}
+}
+
+// recoveredRun is supervised over SuperviseDurable with a journal of one
+// cell: save keeps the committed state, recover gives it, so each restart
+// starts in the state the crash found.
+func recoveredRun(signals []int, n int) bool needs Scheduler {
+	let limit = ((n % 3) + 3) % 3
+	let cell = sync.NewRef[Option[int]](None)
+	let a = SuperviseDurable(Machine[int, int, int]{Initial: 0, Step: crashStep, After: untimed, Work: unworked}, 1, func(o int) {}, tasks.Restart{Limit: limit}, func() Option[int] { cell.Get() }, func(prev int, next int, sig int) {
+		cell.Set(Some[int]{Value: next})
+	})
+	supervised(a, signals, limit, true)
 }
 
 // recovered is recover's state, or initial on None.
@@ -444,6 +689,52 @@ func Feed[S, E, D, F](a Actor[S, E, D, F], source Seq[E]) fails Stopped {
 	})
 }
 
+// FeedStepsInOrder: the actor steps a source's values in the source's
+// order, each once.
+law FeedStepsInOrder(xs []int) {
+	with context { Scheduler: time.NewManual(0) } {
+		fed(xs)
+	}
+}
+
+// logStep keeps every signal: the state is the list of them, in order.
+func logStep(s []int, e int) Decision[[]int, int] { Stay[[]int]{Next: s.Append(e)} }
+
+func logUntimed(s []int) Option[Timeout[int]] { None }
+
+func logUnworked(s []int) Option[func(send func(e int))] { None }
+
+// fed: a source's values are stepped in its order, each once: the state
+// the actor reaches once it has stepped as many signals is xs.
+func fed(xs []int) bool needs Scheduler {
+	let a = StartMachine(Machine[[]int, int, int]{Initial: []int{}, Step: logStep, After: logUntimed, Work: logUnworked}, 1, func(o int) {})
+	Feed(a, source(xs)) catch {
+	case Stopped:
+		return false
+	}
+	let s = WaitFor(a, func(s []int) bool { len(s) >= len(xs) }) catch {
+	case Stopped:
+		return false
+	}
+	a.Stop()
+	let mut same = len(s) == len(xs)
+	for i in 0..len(s) {
+		same = same && s[i] == xs[i]
+	}
+	same
+}
+
+// source is xs as a Seq.
+func source(xs []int) Seq[int] {
+	Seq[int](func(yield func(v int) bool) {
+		for x in xs {
+			if !yield(x) {
+				return
+			}
+		}
+	})
+}
+
 // live is a State read that fails Stopped when a has ended before it was
 // answered (ActorLiveState).
 extern go ergo.local/prototype/runtime/v1.ActorLiveState func live[S, E, D, F](a Actor[S, E, D, F]) S fails Stopped
@@ -459,6 +750,27 @@ func Can[S, E, O, F](a Actor[S, E, Decision[S, O], F], step func(s S, e E) Decis
 		return false
 	}
 	machines.Can(step, s, e)
+}
+
+// CanIsTheStep: Can answers as the step would in the actor's state, takes
+// nothing, and answers false once the actor has ended.
+law CanIsTheStep(signals []int, e int) {
+	with context { Scheduler: time.NewManual(0) } {
+		can(signals, e)
+	}
+}
+
+// can: Can is the pure step's answer in the actor's state while it runs,
+// and false once it has ended (after a Done among the signals).
+func can(signals []int, e int) bool needs Scheduler {
+	let a = sent(signals)
+	let (_, done) = folded(signals)
+	let s = a.State()
+	let c = Can(a, tallyStep, e)
+	let kept = a.State() == s
+	a.Stop()
+	let after = Can(a, tallyStep, e)
+	kept && !after && (if done { !c } else { c == machines.Can(tallyStep, s, e) })
 }
 
 // Observing an actor (MU12; runtime.md, Machines and actors 13). Each of
@@ -524,9 +836,100 @@ type Failed[F] {
 	Error F,
 }
 
+// FailedIsExit: a step's typed failure after a Send ends the actor, and
+// its exit is Failed with that failure (owner q47), one value for every
+// caller.
+law FailedIsExit(n int) {
+	with context { Scheduler: time.NewManual(0) } {
+		failedExit(n)
+	}
+}
+
+// stepFailure is the typed failure of boomStep: the state at the first negative
+// signal.
+type stepFailure { At int }
+
+func boomStep(s int, e int) Decision[int, int] fails stepFailure {
+	if e < 0 {
+		return stepFailure{At: s}
+	}
+	Enter[int]{Next: s + 1}
+}
+
+func boom() Machine[int, int, int, stepFailure] { Machine[int, int, int, stepFailure]{Initial: 0, Step: boomStep, After: untimed, Work: unworked} }
+
+// failedExit sends n mod 4 signals and then one that fails: the failure
+// ends the actor, and each ExitOf gives it as Failed, with the state the
+// step failed in.
+func failedExit(n int) bool needs Scheduler {
+	let k = ((n % 4) + 4) % 4
+	let a = StartMachine(boom(), 1, func(o int) {})
+	for _ in 0..k {
+		a.Send(1) catch {
+		case Stopped:
+		}
+	}
+	a.Send(-1) catch {
+	case Stopped:
+	}
+	failedAt(k, ExitOf(a)) && failedAt(k, ExitOf(a))
+}
+
+// failedAt is whether x is Failed with the state k.
+func failedAt(k int, x Exit[int, int, stepFailure | stepFailure]) bool {
+	match x {
+	case Failed as f:
+		match f.Error {
+		case stepFailure as b:
+			b.At == k
+		}
+	case _:
+		false
+	}
+}
+
 // Exit is how an actor ended, as Effect's Exit is: done, stopped, failed
 // with a typed failure, or a defect.
 type Exit[S, O, F] = Finished[S, O] | Halted[S] | Failed[F] | Defected
+
+// ExitIsShared: Drain steps every queued signal, and the exit is one
+// value: each ExitOf gives the same, the pure fold's.
+law ExitIsShared(signals []int) {
+	with context { Scheduler: time.NewManual(0) } {
+		drainedExit(signals)
+	}
+}
+
+// exitParts is an exit as its variant (0 Finished, 1 Halted, 2 Defected,
+// 3 Failed), its state and its output.
+func exitParts[F](x Exit[int, int, F]) (int, int, int) {
+	match x {
+	case Finished[int, int] as f:
+		(0, f.State, f.Output)
+	case Halted[int] as h:
+		(1, h.State, 0)
+	case Defected:
+		(2, 0, 0)
+	case Failed[F]:
+		(3, 0, 0)
+	}
+}
+
+// drainedExit: after the signals and a Drain, two ExitOf calls give the
+// same exit, the one the pure fold gives: Finished with the state the
+// Done saw when a Done came, else Halted with the folded state.
+func drainedExit(signals []int) bool needs Scheduler {
+	let a = sent(signals)
+	a.Drain()
+	let (k1, s1, o1) = exitParts(ExitOf(a))
+	let (k2, s2, o2) = exitParts(ExitOf(a))
+	let (want, done) = folded(signals)
+	let mut kind = 1
+	if done {
+		kind = 0
+	}
+	k1 == k2 && s1 == s2 && o1 == o2 && k1 == kind && s1 == want && (!done || o1 == want)
+}
 
 // ExitOf waits until a has ended and is how it ended. The exit is one
 // value: every caller, at any time, gets the same, and Stop and Drain
@@ -572,6 +975,59 @@ func Select[S, T comparable](changes Seq[S], f escaping func(s S) T) Seq[T] {
 	SelectBy(changes, f, func(x T, y T) bool { x == y })
 }
 
+// SelectOncePerChange: Select gives f of each value, with each value
+// equal to the one before it dropped.
+law SelectOncePerChange(xs []int) {
+	let mut want = []int{}
+	for x in xs {
+		if len(want) == 0 || want[len(want)-1] != x % 3 {
+			want = want.Append(x % 3)
+		}
+	}
+	let mut got = []int{}
+	for v in Select(Seq[int](func(yield func(v int) bool) {
+		for x in xs {
+			if !yield(x) {
+				return
+			}
+		}
+	}), func(x int) int { x % 3 }) {
+		got = got.Append(v)
+	}
+	let mut same = len(got) == len(want)
+	for i in 0..len(got) {
+		same = same && got[i] == want[i]
+	}
+	same
+}
+
+// SelectStops: Select is a Seq that stops.
+law SelectStops(xs []int) {
+	selectStops(Select(source(xs), func(x int) int { x % 3 }))
+}
+
+// selectStops: s is a Seq that stops (stdlib.md, Std laws 5): with n the
+// count of its values, a yield that returns false at its k-th call (k
+// from 1 to n+1) is called min(k, n) times.
+func selectStops(s Seq[int]) bool {
+	let mut n = 0
+	s(func(v int) bool {
+		n = n + 1
+		true
+	})
+	for k in 1..n+2 {
+		let mut calls = 0
+		s(func(v int) bool {
+			calls = calls + 1
+			calls < k
+		})
+		if calls != (if k < n { k } else { n }) {
+			return false
+		}
+	}
+	true
+}
+
 // SelectBy is Select with the equality same.
 func SelectBy[S, T](changes Seq[S], f escaping func(s S) T, same escaping func(x T, y T) bool) Seq[T] {
 	Seq[T](func(yield func(v T) bool) {
@@ -587,6 +1043,11 @@ func SelectBy[S, T](changes Seq[S], f escaping func(s S) T, same escaping func(x
 			}
 		}
 	})
+}
+
+// SelectByStops: SelectBy is a Seq that stops.
+law SelectByStops(xs []int) {
+	selectStops(SelectBy(source(xs), func(x int) int { x % 3 }, func(a int, b int) bool { a == b }))
 }
 
 // exitKind waits until a has ended and gives how: 0 Finished, 1 Halted,

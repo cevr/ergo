@@ -8,7 +8,7 @@ import (
 	"ergo.local/prototype/internal/lawledger"
 )
 
-// stdJSONLawsProbe restates the laws of std json's laws.ergo as Ergo
+// stdJSONLawsProbe restates the laws of std json as Ergo
 // property tests (S-json), with the package's private types written out
 // again, and adds one test the std laws cannot state, since std declares
 // no refined type and no by-name pair: JsonFastRefinedPair (a refined

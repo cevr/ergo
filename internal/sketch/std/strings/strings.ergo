@@ -3,6 +3,8 @@
 // strings package; Cut is Ergo over Index and Slice. Lengths and indexes
 // are bytes, as len(s) is.
 
+import utf8
+
 // Split is the parts of s between each sep. An empty sep splits s after
 // each UTF-8 sequence.
 extern go ergo.local/prototype/runtime/v1.StringsSplit func Split(s string, sep string) []string
@@ -74,6 +76,14 @@ extern go ergo.local/prototype/runtime/v1.StringsContainsRune func ContainsRune(
 // replacement, as Go's strings.ToValidUTF8: a run is replaced once, and
 // an empty replacement drops it.
 extern go ergo.local/prototype/runtime/v1.StringsToValidUTF8 func ToValidUTF8(s string, replacement string) string
+
+// ToValidUTF8IsValid: ToValidUTF8 with U+FFFD gives valid UTF-8, leaves a
+// text that is valid as it was, and replaces (never drops) the invalid
+// bytes of one that is not.
+law ToValidUTF8IsValid(s string) {
+	let v = ToValidUTF8(s, "\uFFFD")
+	utf8.ValidString(v) && (!utf8.ValidString(s) || v == s) && (utf8.ValidString(s) || Contains(v, "\uFFFD"))
+}
 
 // Halves is the text before and after a separator.
 type Halves { Before string, After string }

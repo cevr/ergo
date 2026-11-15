@@ -8,7 +8,7 @@ import (
 	"ergo.local/prototype/internal/lawledger"
 )
 
-// stdCodecLawsProbe restates the laws of std codec's laws.ergo as Ergo
+// stdCodecLawsProbe restates the laws of std codec as Ergo
 // property tests over the derived encode and decode (types.md, Codecs;
 // L11), with the package's private types written out again, and adds two
 // tests the std laws cannot state, since std declares no refined type and
