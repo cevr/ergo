@@ -1885,6 +1885,14 @@ func (w *valueWalk) later(vv *vvar, o, wr *vocc) bool {
 	if valueMutant == "elide-escape" {
 		return false
 	}
+	if valueOwned() {
+		// A use in its frame's return statement or last value ends the
+		// frame: a write outside it never runs after the use, not even in
+		// a later pass of a loop (wf10 FLAT-WHY, as in freshPath).
+		if end := w.endingReturn(o); end != nil && (w.pre[wr.id] < w.pre[end] || w.pre[wr.id] >= w.post[end]) {
+			return false
+		}
+	}
 	if wr.at > o.pre && !(valueOwned() && w.exclusive(o.id, wr.id)) {
 		return true
 	}
@@ -2178,7 +2186,12 @@ func (w *valueWalk) freshPath(vv *vvar, id *syntax.Ident, path syntax.Expr) bool
 	// value counts (the two parts would share).
 	ret := w.returnNode(use, use.id)
 	returning := ret != nil
-	if !returning {
+	// A use in its frame's return statement or last value (`return
+	// b.String()` in a loop that writes b) ends the frame as well: no
+	// later pass of the loop runs after it (wf10 FLAT-WHY, flattree's
+	// text). A use of the loop's other passes runs before it, and the
+	// checks below judge it as one.
+	if !returning && !(valueOwned() && w.endingReturn(use) != nil) {
 		for _, l := range use.loops {
 			if !containsNode(loops, l) {
 				return false

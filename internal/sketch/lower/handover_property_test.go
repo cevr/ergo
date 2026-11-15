@@ -117,7 +117,25 @@ func (g *handoverGen) stmt() {
 		}
 		return hbag{items: append(append([]int(nil), b.items...), v), n: b.n}
 	}
-	switch k := g.r.IntN(31); k {
+	switch k := g.r.IntN(33); k {
+	case 31:
+		// A let mut of a live slice in a loop that reads it again.
+		g.reached["loop take"] = true
+		g.line(fmt.Sprintf("out = out + loopTake(b%d.Items, %d) + \" \"", i, v))
+		xs := append(append([]int(nil), src.items...), v)
+		for j := range 2 {
+			g.out.WriteString(hdig(xs) + ";")
+			c := append([]int(nil), xs...)
+			if len(c) > 0 {
+				c[0] = v + j
+			}
+			g.out.WriteString(hdig(c) + ";")
+		}
+		g.out.WriteString(" ")
+	case 32:
+		// A kept read in a return whose later operand writes the root.
+		g.reached["return keeps a read"] = true
+		g.bind(fmt.Sprintf("Bag{N: 0, Items: retKeep(b%d.Items, %d)}", i, v), hbag{items: append([]int(nil), src.items...)})
 	case 26:
 		// A window of the root kept in a let, then the root written.
 		g.reached["window kept"] = true
@@ -478,6 +496,44 @@ func peekWinAround(s *Store, i int, v int) string {
 	"\(r),\(s.bags[i].N)"
 }
 
+// loopTake binds a let mut of xs in a loop that reads xs again on its
+// next pass, before the bind: the bind is not xs's last use, so c is a
+// copy (values.go, freshPath; FLAT-WHY's loop rule is only for a use
+// that ends the frame).
+func loopTake(xs0 []int, v int) string {
+	let mut xs = xs0
+	xs = xs.Append(v)
+	let mut out = ""
+	for j in 0..2 {
+		out = out + dig(xs) + ";"
+		let mut c = xs
+		if len(c) > 0 {
+			c[0] = v + j
+		}
+		out = out + dig(c) + ";"
+	}
+	out
+}
+
+func firstOf(a []int, n int) []int {
+	a
+}
+
+func poke0(p *[]int, v int) int {
+	if len(*p) > 0 {
+		(*p)[0] = v
+	}
+	v
+}
+
+// retKeep returns a kept read of xs whose call's later operand writes
+// xs, all in one return statement: the write runs after the read, so the
+// read is copied (values.go, later).
+func retKeep(xs0 []int, v int) []int {
+	let mut xs = xs0
+	return firstOf(xs, poke0(&xs, v))
+}
+
 // arm pushes in one of two arms: its result is fresh when b is unshared
 // (freshAll; endingReturn's last values).
 func arm(b Bag, v int) Bag {
@@ -555,9 +611,13 @@ func run() string {
 `)
 	g.bags = []hbag{{items: []int{}}}
 	g.m = hbag{items: []int{}}
-	for range 140 {
+	for range 180 {
 		g.stmt()
 	}
+	// The roots are written at least once, whatever the seed drew (the
+	// checker refuses a let mut never reassigned).
+	g.line("doc = doc.Append(0)")
+	g.doc = append(g.doc, 0)
 	for i, b := range g.bags {
 		g.print(fmt.Sprintf("b%d.Items", i), b.items)
 	}
@@ -660,7 +720,7 @@ func TestHandoverAgrees(t *testing.T) {
 		}
 	}
 	if *handoverSeed == 0 {
-		for _, s := range []string{"push", "branch", "ring on a live let", "root rings", "inline append on a live let", "grow", "cut", "root takes a push", "root pushes", "concat on a root", "concat on a live let", "concat on a dead local", "store add", "peek Kind", "peek Item", "peek Push", "peek Pass", "peek Method", "peek WinLoop", "peek WinAround", "root read then write", "root reslices", "root takes a let's cut", "let keeps the root", "trim through a borrow", "root threads arms", "arm on a live let", "root mk", "mk on a live let", "root both", "window kept", "window kept by a call", "window popped", "window read", "window read in flight"} {
+		for _, s := range []string{"push", "branch", "ring on a live let", "root rings", "inline append on a live let", "grow", "cut", "root takes a push", "root pushes", "concat on a root", "concat on a live let", "concat on a dead local", "store add", "peek Kind", "peek Item", "peek Push", "peek Pass", "peek Method", "peek WinLoop", "peek WinAround", "root read then write", "root reslices", "root takes a let's cut", "let keeps the root", "trim through a borrow", "root threads arms", "arm on a live let", "root mk", "mk on a live let", "root both", "window kept", "window kept by a call", "window popped", "window read", "window read in flight", "loop take", "return keeps a read"} {
 			if !reached[s] {
 				t.Errorf("seeds %v never write %q", seeds, s)
 			}
