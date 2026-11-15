@@ -1,0 +1,900 @@
+// Store, the contract of a job store, with effect-mq's driver invariants
+// as its laws, and the reference model that StoreFollowsTheModel runs
+// every provider against.
+
+import task
+import time
+
+// Store keeps jobs for workers. Every operation is atomic: two callers
+// racing one operation never both win (effect-mq invariant 1). An Ack,
+// Release or ExtendLocks presents the token of its claim, and a token
+// that no longer holds the job is LockLost (invariant 2). Each operation
+// that reads the time takes now from its caller (invariant 3). A wake
+// that happens between an empty Claim and AwaitWake is not lost
+// (invariant 4). The store keeps a job until a worker acknowledges it
+// terminally, so a worker that dies between any two operations leaves a
+// job that RecoverStalled gives back (invariant 5: at least once).
+type Store {
+	// Enqueue keeps the job r asks for, Delayed until now plus r.Delay
+	// when r.Delay is above zero, else Waiting. A request whose ID a job
+	// has already changes nothing and is Duplicate.
+	Enqueue(r Request, now time.Time) Enqueued fails Unavailable,
+	// Claim first makes Waiting every Delayed job whose RunAt is now or
+	// earlier, then locks for the caller the best Waiting job of queue
+	// whose name is one of names: the highest Priority, and of those the
+	// one waiting longest. The lock holds until now plus lock. It is
+	// Empty when there is none, or when queue is paused.
+	Claim(queue string, names []string, lock duration, now time.Time) Claim fails Unavailable,
+	// Ack ends the run of a claimed job: it checks the token, counts an
+	// attempt in Made, appends the attempt to the ledger and applies o.
+	// Retry makes the job Waiting again (Delayed when o.At is after now)
+	// behind the jobs waiting already; when a cancel was asked, a Retry
+	// cancels the job instead.
+	Ack(id string, token int64, o Outcome, now time.Time) fails LockLost | NotFound | Unavailable,
+	// Release gives a claimed job back as Waiting, in its old place,
+	// spending no attempt and writing no ledger entry (a worker's
+	// shutdown). When a cancel was asked, it cancels the job instead.
+	Release(id string, token int64, now time.Time) fails LockLost | NotFound | Unavailable,
+	// ExtendLocks moves each lock whose token still holds its job to now
+	// plus lock: the worker's heartbeat. It reports the locks it lost and
+	// the jobs whose cancel was asked, and extends neither.
+	ExtendLocks(locks []Lock, lock duration, now time.Time) Extended fails Unavailable,
+	// RecoverStalled takes back every Active job whose lock ended at now
+	// or before: its token no longer holds it, its Stalls rise by one, a
+	// Stalled attempt is appended, and it is Waiting again, or Failed
+	// when its Stalls are above maxStalls. A job whose cancel was asked
+	// is cancelled instead, and is not in the result.
+	RecoverStalled(maxStalls int, now time.Time) []Recovered fails Unavailable,
+	// Get is the job with the id, if there is one.
+	Get(id string) Option[Record] fails Unavailable,
+	// Attempts is the ledger of the job with the id, oldest first; empty
+	// for an unknown id.
+	Attempts(id string) []Attempt fails Unsupported | Unavailable,
+	// Counts is the number of jobs of queue in each state.
+	Counts(queue string) Counts fails Unsupported | Unavailable,
+	// Cancel ends a Waiting or Delayed job as Cancelled (with a Cancelled
+	// ledger entry), and asks the worker of an Active job to stop it. A
+	// terminal job is NotCancellable.
+	Cancel(id string, now time.Time) fails NotFound | NotCancellable | Unavailable,
+	// Rerun runs a Failed job again: Waiting, behind the jobs waiting
+	// already, with a fresh budget (Made and Stalls at 0). Its ledger
+	// stays, and the next attempt numbers on from it.
+	Rerun(id string, now time.Time) fails NotFound | NotRetryable | Unavailable,
+	// Pause makes every Claim of queue Empty until Resume; Delayed jobs
+	// still become Waiting.
+	Pause(queue string) fails Unavailable,
+	// Resume ends a Pause, and wakes the waiters of queue.
+	Resume(queue string) fails Unavailable,
+	// AwaitWake returns once a change after the Empty claim that gave
+	// wake may have made a job of one of queues runnable: an enqueue, a
+	// retry, a release, a recovery, a rerun or a resume. It returns at
+	// once when such a change came before the call. A wake with no job
+	// to claim is allowed; a lost one is not. A stop of the calling task
+	// ends the wait.
+	AwaitWake(queues []string, wake int64) fails Unavailable,
+
+	// DuplicateIDIsOneJob: a second request with the ID of a job is that
+	// job: Duplicate, its payload unchanged, one job in the queue.
+	law DuplicateIDIsOneJob(a string, b string) {
+		let first = try Enqueue(request("j1", "a", a, 0, 0s), at(0))
+		let second = try Enqueue(request("j1", "a", b, 1, 0s), at(1))
+		let kept = match try Get("j1") {
+		case Some[Record] as r:
+			r.Value.Payload == a
+		case None:
+			false
+		}
+		let counts = try Counts("q") catch {
+		case Unsupported:
+			return !first.Duplicate && second.Duplicate && first.ID == "j1" && second.ID == "j1" && kept
+		}
+		!first.Duplicate && second.Duplicate && first.ID == "j1" && second.ID == "j1" && kept && counts.Waiting == 1
+	},
+	// StoreIDsAreFresh: a request with no ID gets a new id each time.
+	law StoreIDsAreFresh() {
+		let r = Request{ID: None, Name: "a", Queue: "q", Payload: "", Priority: 0, Attempts: 1, Delay: 0s}
+		let first = try Enqueue(r, at(0))
+		let second = try Enqueue(r, at(0))
+		!first.Duplicate && !second.Duplicate && first.ID != second.ID
+	},
+	// DelayedIsNotClaimedEarly: a job delayed by d is not claimed before
+	// d has passed, the Empty claim names its RunAt, and it is claimed at
+	// d.
+	law DelayedIsNotClaimedEarly(d int) {
+		let ms = 1 + within(d, 0, 998)
+		try Enqueue(request("j1", "a", "", 0, millis(ms)), at(0))
+		let early = match try Claim("q", []string{"a"}, 1s, at(ms-1)) {
+		case Empty as e:
+			sameTime(e.Next, at(ms))
+		case Claimed:
+			false
+		}
+		early && claimedID(try Claim("q", []string{"a"}, 1s, at(ms))) == "j1"
+	},
+	// PriorityThenFIFO: claims take the waiting jobs by priority, higher
+	// first, and in enqueue order within a priority.
+	law PriorityThenFIFO(ps []int) {
+		let n = if len(ps) > 8 { 8 } else { len(ps) }
+		for i in 0..n {
+			try Enqueue(request("j\(i)", "a", "", within(ps[i], 0, 2), 0s), at(i))
+		}
+		let mut want = []string{}
+		for p in []int{2, 1, 0} {
+			for i in 0..n {
+				if within(ps[i], 0, 2) == p {
+					want = want.Append("j\(i)")
+				}
+			}
+		}
+		for w in want {
+			if claimedID(try Claim("q", []string{"a"}, 1s, at(n))) != w {
+				return false
+			}
+		}
+		claimedID(try Claim("q", []string{"a"}, 1s, at(n))) == ""
+	},
+	// AckNeedsTheToken: after a job's lock expired, it was recovered and
+	// claimed again, the first claim's token is LockLost, and so is a
+	// token the store never gave; the second claim's token acks it.
+	law AckNeedsTheToken() {
+		try Enqueue(request("j1", "a", "", 0, 0s), at(0))
+		let first = tokenOf(try Claim("q", []string{"a"}, 1s, at(0)))
+		let _ = try RecoverStalled(5, at(1000))
+		let second = tokenOf(try Claim("q", []string{"a"}, 1s, at(1000)))
+		let stale = try ackVerdict("j1", first, Complete{Result: "late"}, at(1001))
+		let forged = try ackVerdict("j1", second+1, Complete{Result: "forged"}, at(1001))
+		let done = try ackVerdict("j1", second, Complete{Result: "done"}, at(1002))
+		stale == "lost" && forged == "lost" && done == "ok" && stateOf(try Get("j1")) == "Completed"
+	},
+	// StalledIsRecoveredOnce: an expired lock is recovered once; a job
+	// that stalls more than maxStalls times is Failed by the store, and
+	// each stall is one Stalled attempt.
+	law StalledIsRecoveredOnce(m int) {
+		let maxStalls = within(m, 0, 2)
+		try Enqueue(request("j1", "a", "", 0, 0s), at(0))
+		let mut now = 0
+		for k in 0..(maxStalls + 1) {
+			let _ = try Claim("q", []string{"a"}, 1s, at(now))
+			if len(try RecoverStalled(maxStalls, at(now+999))) != 0 {
+				return false
+			}
+			let got = try RecoverStalled(maxStalls, at(now+1000))
+			if len(got) != 1 || got[0].ID != "j1" || got[0].Dead != (k == maxStalls) {
+				return false
+			}
+			if len(try RecoverStalled(maxStalls, at(now+2000))) != 0 {
+				return false
+			}
+			now = now + 2000
+		}
+		let ledger = try Attempts("j1") catch {
+		case Unsupported:
+			return stateOf(try Get("j1")) == "Failed"
+		}
+		stateOf(try Get("j1")) == "Failed" && len(ledger) == maxStalls+1 && endings(ledger) == repeat("Stalled", maxStalls+1)
+	},
+	// EveryAttemptIsInTheLedger: each Ack and each stall appends one
+	// attempt, numbered from 1 in order; Made counts the Acks.
+	law EveryAttemptIsInTheLedger(rs []int) {
+		try Enqueue(Request{ID: Some[string]{Value: "j1"}, Name: "a", Queue: "q", Payload: "", Priority: 0, Attempts: 100, Delay: 0s}, at(0))
+		let mut now = 0
+		let mut want = []string{}
+		let mut acks = 0
+		for r in rs {
+			let c = try Claim("q", []string{"a"}, 1s, at(now))
+			let token = tokenOf(c)
+			if token == -1 {
+				break
+			}
+			match within(r, 0, 3) {
+			case 0:
+				try Ack("j1", token, Complete{Result: "ok"}, at(now))
+				want = want.Append("Completed")
+				acks = acks + 1
+			case 1:
+				try Ack("j1", token, Retry{At: at(now), Result: "again"}, at(now))
+				want = want.Append("Retried")
+				acks = acks + 1
+			case 2:
+				try Ack("j1", token, Fail{Result: "no"}, at(now))
+				want = want.Append("Failed")
+				acks = acks + 1
+			case _:
+				let _ = try RecoverStalled(1000, at(now+1000))
+				want = want.Append("Stalled")
+			}
+			now = now + 2000
+		}
+		let ledger = try Attempts("j1") catch {
+		case Unsupported:
+			return true
+		}
+		let mut numbered = true
+		for i, a in ledger {
+			numbered = numbered && a.N == i+1
+		}
+		let made = match try Get("j1") {
+		case Some[Record] as r:
+			r.Value.Made
+		case None:
+			-1
+		}
+		numbered && endings(ledger) == want && made == acks
+	},
+	// WakeAfterEmptyClaimIsNotLost: an enqueue after an Empty claim wakes
+	// AwaitWake with that claim's wake, also when the wait begins after
+	// the enqueue.
+	law WakeAfterEmptyClaimIsNotLost() {
+		let wake = match try Claim("q", []string{"a"}, 1s, at(0)) {
+		case Empty as e:
+			e.Wake
+		case Claimed:
+			return false
+		}
+		try Enqueue(request("j1", "a", "", 0, 0s), at(1))
+		try AwaitWake([]string{"q"}, wake)
+		true
+	},
+	// AwaitWakeWakesAWaiter: a waiter parked before the enqueue is woken.
+	law AwaitWakeWakesAWaiter() {
+		try wakesAWaiter()
+	},
+	// PausedQueueClaimsNothing: a paused queue's claims are Empty, and a
+	// claim after Resume takes the job.
+	law PausedQueueClaimsNothing() {
+		try Enqueue(request("j1", "a", "", 0, 0s), at(0))
+		try Pause("q")
+		let paused = claimedID(try Claim("q", []string{"a"}, 1s, at(1))) == ""
+		try Resume("q")
+		paused && claimedID(try Claim("q", []string{"a"}, 1s, at(2))) == "j1"
+	},
+	// ClaimIsExclusive: two tasks claim n jobs at once; each job is
+	// claimed by exactly one of them.
+	law ClaimIsExclusive(n int) {
+		try claimsAreExclusive(1 + within(n, 0, 15))
+	},
+	// StoreFollowsTheModel: 64 operations drawn from seed give the same
+	// results on the store as on the reference model (model below), and
+	// the jobs agree with the model's after each operation.
+	law StoreFollowsTheModel(seed uint64) {
+		try follows(opsOf(seed, 64))
+	},
+}
+
+// at is the time ms milliseconds after the laws' epoch.
+func at(ms int) time.Time { time.Unix(1700000000, 0).Add(millis(ms)) }
+
+// millis is ms milliseconds.
+func millis(ms int) duration { duration(int64(ms) * int64(1ms)) }
+
+// within is n moved into lo..hi, so a law covers every n.
+func within(n int, lo int, hi int) int {
+	let span = hi - lo + 1
+	let r = n % span
+	if r < 0 { lo + r + span } else { lo + r }
+}
+
+// request is a request for job id of name in queue q, one attempt.
+func request(id string, name string, payload string, priority int, delay duration) Request {
+	Request{ID: Some[string]{Value: id}, Name: name, Queue: "q", Payload: payload, Priority: priority, Attempts: 1, Delay: delay}
+}
+
+func sameTime(o Option[time.Time], t time.Time) bool {
+	match o {
+	case Some[time.Time] as s:
+		s.Value.Equal(t)
+	case None:
+		false
+	}
+}
+
+// claimedID is the id a claim took, or "" for Empty.
+func claimedID(c Claim) string {
+	match c {
+	case Claimed as k:
+		k.Job.ID
+	case Empty:
+		""
+	}
+}
+
+// tokenOf is a claim's token, or -1 for Empty.
+func tokenOf(c Claim) int64 {
+	match c {
+	case Claimed as k:
+		k.Token
+	case Empty:
+		-1
+	}
+}
+
+// ackVerdict acks the job id with token and o: "ok", "lost" or
+// "notfound".
+func ackVerdict(id string, token int64, o Outcome, now time.Time) string fails Unavailable needs Store {
+	try Store.Ack(id, token, o, now) catch {
+	case LockLost:
+		return "lost"
+	case NotFound:
+		return "notfound"
+	}
+	"ok"
+}
+
+// releaseVerdict releases the job id with token: "ok", "lost" or
+// "notfound".
+func releaseVerdict(id string, token int64, now time.Time) string fails Unavailable needs Store {
+	try Store.Release(id, token, now) catch {
+	case LockLost:
+		return "lost"
+	case NotFound:
+		return "notfound"
+	}
+	"ok"
+}
+
+// StateName is the name of a state.
+func StateName(s State) string {
+	match s {
+	case Waiting:
+		"Waiting"
+	case Delayed:
+		"Delayed"
+	case Active:
+		"Active"
+	case Completed:
+		"Completed"
+	case Failed:
+		"Failed"
+	case Cancelled:
+		"Cancelled"
+	}
+}
+
+// EndingName is the name of an ending.
+func EndingName(e Ending) string {
+	match e {
+	case Completed:
+		"Completed"
+	case Retried:
+		"Retried"
+	case Failed:
+		"Failed"
+	case Stalled:
+		"Stalled"
+	case Cancelled:
+		"Cancelled"
+	}
+}
+
+func stateOf(r Option[Record]) string {
+	match r {
+	case Some[Record] as s:
+		StateName(s.Value.State)
+	case None:
+		"none"
+	}
+}
+
+func endings(ledger []Attempt) []string {
+	let mut out = []string{}
+	for a in ledger {
+		out = out.Append(EndingName(a.Ending))
+	}
+	out
+}
+
+func repeat(s string, n int) []string {
+	let mut out = []string{}
+	for _ in 0..n {
+		out = out.Append(s)
+	}
+	out
+}
+
+// wakesAWaiter parks a task in AwaitWake after an Empty claim, then
+// enqueues: the task ends.
+func wakesAWaiter() bool fails Unavailable needs Store {
+	let wake = match try Store.Claim("q", []string{"a"}, 1s, at(0)) {
+	case Empty as e:
+		e.Wake
+	case Claimed:
+		return false
+	}
+	let waiter = task.Go() { try Store.AwaitWake([]string{"q"}, wake) }
+	try Store.Enqueue(request("j1", "a", "", 0, 0s), at(1))
+	try waiter.Wait()
+	true
+}
+
+// claimsAreExclusive enqueues n jobs and lets two tasks claim until each
+// finds the queue Empty: every job is claimed, and by one task.
+func claimsAreExclusive(n int) bool fails Unavailable needs Store {
+	for i in 0..n {
+		try Store.Enqueue(request("j\(i)", "a", "", 0, 0s), at(0))
+	}
+	let a = task.Go() { try claimAll() }
+	let b = task.Go() { try claimAll() }
+	let xs = try a.Wait()
+	let ys = try b.Wait()
+	if len(xs)+len(ys) != n {
+		return false
+	}
+	for i in 0..n {
+		let mut seen = 0
+		for x in xs {
+			if x == "j\(i)" {
+				seen = seen + 1
+			}
+		}
+		for y in ys {
+			if y == "j\(i)" {
+				seen = seen + 1
+			}
+		}
+		if seen != 1 {
+			return false
+		}
+	}
+	true
+}
+
+func claimAll() []string fails Unavailable needs Store {
+	let mut got = []string{}
+	for {
+		let id = claimedID(try Store.Claim("q", []string{"a"}, 1h, at(0)))
+		if id == "" {
+			return got
+		}
+		got = got.Append(id)
+	}
+}
+
+// The reference model of StoreFollowsTheModel: a store as a list, its
+// time in milliseconds after the laws' epoch, its states and endings as
+// names, and the claim that took a job as the number of that claim in
+// place of a token. It is written apart from any provider, as the
+// effect-mq contract reads, so a provider that shares a mistake with
+// another still differs from it.
+
+// mjob is a job of the model.
+type mjob {
+	id      string,
+	name    string,
+	payload string,
+	prio    int,
+	tries   int,
+	seq     int,
+	state   string,
+	runAt   int,
+	made    int,
+	stalls  int,
+	claim   int,
+	until   int,
+	cancel  bool,
+	result  string,
+	ledger  []string,
+}
+
+// model is the reference store: its jobs in enqueue order, the last
+// sequence number, the number of claims, and whether queue q is paused.
+type model { jobs []mjob, seq int, claims int, paused bool }
+
+// hold is a claim the operations made: its job, the store's token and the
+// model's claim number.
+type hold { id string, token int64, claim int }
+
+func terminal(state string) bool { state == "Completed" || state == "Failed" || state == "Cancelled" }
+
+// find is the index of the job id, or -1.
+func find(m model, id string) int {
+	for i, j in m.jobs {
+		if j.id == id {
+			return i
+		}
+	}
+	-1
+}
+
+func put(m model, i int, j mjob) model {
+	let mut jobs = []mjob{}
+	for k, x in m.jobs {
+		jobs = jobs.Append(if k == i { j } else { x })
+	}
+	model{..m, jobs: jobs}
+}
+
+// cancelled is j cancelled at now: a Cancelled ledger entry, no lock.
+func cancelled(j mjob) mjob {
+	mjob{..j, state: "Cancelled", cancel: false, claim: 0, ledger: j.ledger.Append("Cancelled")}
+}
+
+func mEnqueue(m model, id string, name string, payload string, prio int, tries int, delay int, now int) (model, string) {
+	if find(m, id) >= 0 {
+		return (m, "dup")
+	}
+	let state = if delay > 0 { "Delayed" } else { "Waiting" }
+	let j = mjob{id: id, name: name, payload: payload, prio: prio, tries: tries, seq: m.seq + 1, state: state, runAt: now + delay, made: 0, stalls: 0, claim: 0, until: 0, cancel: false, result: "", ledger: []string{}}
+	(model{..m, jobs: m.jobs.Append(j), seq: m.seq + 1}, "new")
+}
+
+// mClaim promotes the due Delayed jobs, then claims the best Waiting job
+// of name a, unless q is paused. It gives the job's index, or -1 and the
+// earliest RunAt of a Delayed job of name a (-1 for none).
+func mClaim(m model, now int, lock int) (model, int, int) {
+	let mut jobs = []mjob{}
+	for j in m.jobs {
+		jobs = jobs.Append(if j.state == "Delayed" && j.runAt <= now { mjob{..j, state: "Waiting"} } else { j })
+	}
+	let promoted = model{..m, jobs: jobs}
+	let mut best = -1
+	let mut next = -1
+	for i, j in jobs {
+		if j.name != "a" {
+			continue
+		}
+		if j.state == "Waiting" && (best < 0 || j.prio > jobs[best].prio || (j.prio == jobs[best].prio && j.seq < jobs[best].seq)) {
+			best = i
+		}
+		if j.state == "Delayed" && (next < 0 || j.runAt < next) {
+			next = j.runAt
+		}
+	}
+	if best < 0 || m.paused {
+		return (promoted, -1, next)
+	}
+	let c = m.claims + 1
+	(put(model{..promoted, claims: c}, best, mjob{..jobs[best], state: "Active", claim: c, until: now + lock}), best, next)
+}
+
+// mAck acknowledges the hold h with the outcome kind (0 Complete, 1
+// Retry at retryAt, 2 Fail, 3 Cancelled).
+func mAck(m model, h hold, kind int, retryAt int, result string, now int) (model, string) {
+	let i = find(m, h.id)
+	if i < 0 {
+		return (m, "notfound")
+	}
+	let j = m.jobs[i]
+	if j.state != "Active" || j.claim != h.claim {
+		return (m, "lost")
+	}
+	let k = mjob{..j, made: j.made + 1, claim: 0}
+	if kind == 0 {
+		return (put(m, i, mjob{..k, state: "Completed", cancel: false, result: result, ledger: k.ledger.Append("Completed")}), "ok")
+	}
+	if kind == 2 {
+		return (put(m, i, mjob{..k, state: "Failed", cancel: false, result: result, ledger: k.ledger.Append("Failed")}), "ok")
+	}
+	if kind == 3 || k.cancel {
+		return (put(m, i, cancelled(k)), "ok")
+	}
+	let later = retryAt > now
+	let retried = mjob{..k, state: if later { "Delayed" } else { "Waiting" }, runAt: if later { retryAt } else { now }, seq: m.seq + 1, ledger: k.ledger.Append("Retried")}
+	(put(model{..m, seq: m.seq + 1}, i, retried), "ok")
+}
+
+func mRelease(m model, h hold) (model, string) {
+	let i = find(m, h.id)
+	if i < 0 {
+		return (m, "notfound")
+	}
+	let j = m.jobs[i]
+	if j.state != "Active" || j.claim != h.claim {
+		return (m, "lost")
+	}
+	if j.cancel {
+		return (put(m, i, cancelled(j)), "ok")
+	}
+	(put(m, i, mjob{..j, state: "Waiting", claim: 0}), "ok")
+}
+
+func mExtend(m model, holds []hold, lock int, now int) (model, string) {
+	let mut out = m
+	let mut lost = ""
+	let mut asked = ""
+	for h in holds {
+		let i = find(out, h.id)
+		if i < 0 || out.jobs[i].state != "Active" || out.jobs[i].claim != h.claim {
+			lost = lost + " " + h.id
+		} else if out.jobs[i].cancel {
+			asked = asked + " " + h.id
+		} else {
+			out = put(out, i, mjob{..out.jobs[i], until: now + lock})
+		}
+	}
+	(out, "lost" + lost + " asked" + asked)
+}
+
+// mRecover recovers the expired locks; its text names the recovered jobs
+// in id order, each with whether it is dead.
+func mRecover(m model, maxStalls int, now int) (model, string) {
+	let mut out = m
+	let mut text = ""
+	for id in []string{"j0", "j1", "j2", "j3"} {
+		let i = find(out, id)
+		if i < 0 {
+			continue
+		}
+		let j = out.jobs[i]
+		if j.state != "Active" || j.until > now {
+			continue
+		}
+		if j.cancel {
+			out = put(out, i, cancelled(j))
+			continue
+		}
+		let k = mjob{..j, claim: 0, stalls: j.stalls + 1, ledger: j.ledger.Append("Stalled")}
+		let dead = k.stalls > maxStalls
+		out = put(out, i, mjob{..k, state: if dead { "Failed" } else { "Waiting" }})
+		text = text + " " + id + if dead { "!" } else { "" }
+	}
+	(out, "recovered" + text)
+}
+
+func mCancel(m model, id string) (model, string) {
+	let i = find(m, id)
+	if i < 0 {
+		return (m, "notfound")
+	}
+	let j = m.jobs[i]
+	if terminal(j.state) {
+		return (m, "notcancellable")
+	}
+	if j.state == "Active" {
+		return (put(m, i, mjob{..j, cancel: true}), "ok")
+	}
+	(put(m, i, cancelled(j)), "ok")
+}
+
+func mRerun(m model, id string, now int) (model, string) {
+	let i = find(m, id)
+	if i < 0 {
+		return (m, "notfound")
+	}
+	let j = m.jobs[i]
+	if j.state != "Failed" {
+		return (m, "notretryable")
+	}
+	(put(model{..m, seq: m.seq + 1}, i, mjob{..j, state: "Waiting", made: 0, stalls: 0, cancel: false, result: "", runAt: now, seq: m.seq + 1}), "ok")
+}
+
+// msOf is t in milliseconds after the laws' epoch.
+func msOf(t time.Time) int { int(int64(t.Sub(at(0))) / int64(1ms)) }
+
+// pick is the hold that n names, for any n: the last one for an even n,
+// so most acks are of the latest claim; with no holds, a hold of a claim
+// that was never made.
+func pick(holds []hold, n int) hold {
+	if len(holds) == 0 {
+		return hold{id: "j0", token: -7, claim: -7}
+	}
+	if n%2 == 0 {
+		return holds[len(holds)-1]
+	}
+	holds[within(n/2, 0, len(holds)-1)]
+}
+
+func idOf(n int) string { "j\(within(n, 0, 3))" }
+
+// mix is SplitMix64's output for the state x.
+func mix(x uint64) uint64 {
+	let mut z = x + 0x9e3779b97f4a7c15
+	z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9
+	z = (z ^ (z >> 27)) * 0x94d049bb133111eb
+	z ^ (z >> 31)
+}
+
+// opsOf is n operations drawn from seed for follows: each is an
+// operation number and an argument, op + 12*arg. Enqueue and Claim are
+// drawn three times as often as the others, so the drawn runs keep jobs
+// to act on.
+func opsOf(seed uint64, n int) []int {
+	let weights = []int{0, 0, 0, 1, 1, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11}
+	let mut out = []int{}
+	for k in 0..n {
+		let r = mix(seed + uint64(k)*0x9e3779b97f4a7c15)
+		out = out.Append(weights[int(r%16)] + 12*int((r>>8)%1000000))
+	}
+	out
+}
+
+// follows runs ops on the context's Store and on the model, operation by
+// operation: an operation is ops[i] mod 12 and its argument the rest. Both
+// give a text for each operation, and after it the store's jobs must equal
+// the model's (agrees). It is false at the first difference.
+func follows(ops []int) bool fails Unavailable needs Store {
+	let mut m = model{jobs: []mjob{}, seq: 0, claims: 0, paused: false}
+	let mut now = 0
+	let mut holds = []hold{}
+	let names = []string{"a"}
+	for i, x in ops {
+		let arg = within(x/12, 0, 1000000)
+		let mut got = ""
+		let mut want = ""
+		match within(x, 0, 11) {
+		case 0:
+			let id = idOf(arg)
+			let name = if id == "j3" { "b" } else { "a" }
+			let prio = within(arg/4, 0, 3) / 3
+			let tries = 1 + within(arg/12, 0, 2)
+			let delay = 100 * within(arg/36, 0, 2)
+			let e = try Store.Enqueue(Request{ID: Some[string]{Value: id}, Name: name, Queue: "q", Payload: "p\(i)", Priority: prio, Attempts: tries, Delay: millis(delay)}, at(now))
+			got = if e.Duplicate { "dup" } else { "new" }
+			let (n, w) = mEnqueue(m, id, name, "p\(i)", prio, tries, delay, now)
+			m = n
+			want = w
+		case 1:
+			let c = try Store.Claim("q", names, 1s, at(now))
+			let (n, best, next) = mClaim(m, now, 1000)
+			m = n
+			want = if best >= 0 { "claim " + m.jobs[best].id } else { "empty \(next)" }
+			match c {
+			case Claimed as k:
+				got = "claim " + k.Job.ID
+				if best >= 0 {
+					holds = holds.Append(hold{id: k.Job.ID, token: k.Token, claim: m.claims})
+				}
+			case Empty as e:
+				got = match e.Next {
+				case Some[time.Time] as t:
+					"empty \(msOf(t.Value))"
+				case None:
+					"empty -1"
+				}
+			}
+		case 2, 3, 4, 5:
+			let h = pick(holds, arg)
+			let kind = within(x, 0, 11) - 2
+			let retryAt = now + 100*within(arg/7, 0, 2)
+			let result = "r\(i)"
+			let o = match kind {
+			case 0:
+				Complete{Result: result}
+			case 1:
+				Retry{At: at(retryAt), Result: result}
+			case 2:
+				Fail{Result: result}
+			case _:
+				Cancelled
+			}
+			got = try ackVerdict(h.id, h.token, o, at(now))
+			let (n, w) = mAck(m, h, kind, retryAt, result, now)
+			m = n
+			want = w
+		case 6:
+			let h = pick(holds, arg)
+			got = try releaseVerdict(h.id, h.token, at(now))
+			let (n, w) = mRelease(m, h)
+			m = n
+			want = w
+		case 7:
+			now = now + 400*(1+within(arg, 0, 2))
+		case 8:
+			let rs = try Store.RecoverStalled(1, at(now))
+			let mut text = ""
+			for id in []string{"j0", "j1", "j2", "j3"} {
+				for r in rs {
+					if r.ID == id {
+						text = text + " " + id + if r.Dead { "!" } else { "" }
+					}
+				}
+			}
+			got = "recovered" + text
+			let (n, w) = mRecover(m, 1, now)
+			m = n
+			want = w
+		case 9:
+			let id = idOf(arg)
+			got = "ok"
+			try Store.Cancel(id, at(now)) catch {
+			case NotFound:
+				got = "notfound"
+			case NotCancellable:
+				got = "notcancellable"
+			}
+			let (n, w) = mCancel(m, id)
+			m = n
+			want = w
+		case 10:
+			let id = idOf(arg)
+			got = "ok"
+			try Store.Rerun(id, at(now)) catch {
+			case NotFound:
+				got = "notfound"
+			case NotRetryable:
+				got = "notretryable"
+			}
+			let (n, w) = mRerun(m, id, now)
+			m = n
+			want = w
+		case _:
+			match within(arg, 0, 2) {
+			case 0:
+				try Store.Pause("q")
+				m = model{..m, paused: true}
+			case 1:
+				try Store.Resume("q")
+				m = model{..m, paused: false}
+			case _:
+				let mut locks = []Lock{}
+				for h in holds {
+					locks = locks.Append(Lock{ID: h.id, Token: h.token})
+				}
+				let e = try Store.ExtendLocks(locks, 1s, at(now))
+				let mut lost = ""
+				let mut asked = ""
+				for id in e.Lost {
+					lost = lost + " " + id
+				}
+				for id in e.CancelAsked {
+					asked = asked + " " + id
+				}
+				got = "lost" + lost + " asked" + asked
+				let (n, w) = mExtend(m, holds, 1000, now)
+				m = n
+				want = w
+			}
+		}
+		if got != want || !(try agrees(m)) {
+			return false
+		}
+	}
+	true
+}
+
+// agrees is whether every job of the model is the store's job of its id,
+// field by field, with the same ledger, and the store's counts of q are
+// the model's.
+func agrees(m model) bool fails Unavailable needs Store {
+	for id in []string{"j0", "j1", "j2", "j3"} {
+		let i = find(m, id)
+		let r = match try Store.Get(id) {
+		case Some[Record] as s:
+			s.Value
+		case None:
+			if i >= 0 {
+				return false
+			}
+			continue
+		}
+		if i < 0 {
+			return false
+		}
+		let j = m.jobs[i]
+		if r.ID != id || r.Name != j.name || r.Queue != "q" || r.Payload != j.payload || r.Priority != j.prio || r.Attempts != j.tries || StateName(r.State) != j.state || msOf(r.RunAt) != j.runAt || r.Made != j.made || r.Stalls != j.stalls || r.CancelAsked != j.cancel || r.Result != j.result {
+			return false
+		}
+		let ledger = try Store.Attempts(id) catch {
+		case Unsupported:
+			continue
+		}
+		let mut numbered = len(ledger) == len(j.ledger)
+		for k, a in ledger {
+			numbered = numbered && a.N == k+1 && k < len(j.ledger) && EndingName(a.Ending) == j.ledger[k]
+		}
+		if !numbered {
+			return false
+		}
+	}
+	let c = try Store.Counts("q") catch {
+	case Unsupported:
+		return true
+	}
+	let mut want = Counts{Waiting: 0, Delayed: 0, Active: 0, Completed: 0, Failed: 0, Cancelled: 0}
+	for j in m.jobs {
+		want = match j.state {
+		case "Waiting":
+			Counts{..want, Waiting: want.Waiting + 1}
+		case "Delayed":
+			Counts{..want, Delayed: want.Delayed + 1}
+		case "Active":
+			Counts{..want, Active: want.Active + 1}
+		case "Completed":
+			Counts{..want, Completed: want.Completed + 1}
+		case "Failed":
+			Counts{..want, Failed: want.Failed + 1}
+		case _:
+			Counts{..want, Cancelled: want.Cancelled + 1}
+		}
+	}
+	c == want
+}

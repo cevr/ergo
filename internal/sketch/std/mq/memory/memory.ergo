@@ -1,0 +1,508 @@
+// Package memory is an mq.Store kept in the process's memory: the
+// reference provider of the mq laws (effect-mq's MemoryJobStore), and a
+// queue for a program whose jobs need not outlive it. Its whole state is
+// one value in a sync.Ref, and each operation is one sync.Modify of it,
+// so each is atomic. A wake-up is pushed to its waiters inside the same
+// Modify as the change that causes it, so no stop can come between them.
+// It never fails: the failure rows are the contract's.
+
+import mq
+import queue
+import scope
+import sync
+import time
+
+// entry is a job and what the store keeps beside it: its place in the
+// order of waiting jobs, the token and end of its lock, the start of its
+// last claim and its ledger.
+type entry {
+	rec     mq.Record,
+	seq     int64,
+	token   int64,
+	until   time.Time,
+	started time.Time,
+	ledger  []mq.Attempt,
+}
+
+// waiter is a task in AwaitWake: the queues it waits for and the queue
+// its wake-up is pushed to.
+type waiter { id int64, queues []string, wake queue.Queue[int] }
+
+// world is the store: the jobs by id, the last sequence number, id and
+// token, the wake count with the count of each queue's last wake, the
+// paused queues and the waiters.
+type world {
+	jobs    Map[string, entry],
+	seq     int64,
+	ids     int64,
+	tokens  int64,
+	version int64,
+	wakes   Map[string, int64],
+	paused  Map[string, bool],
+	waiters []waiter,
+}
+
+// Store is a memory store. Its values are copies of one store: each sees
+// what any of them changed.
+type Store { w sync.Ref[world] } implements mq.Store
+
+// NewStore is an empty store.
+func NewStore() Store {
+	Store{w: sync.NewRef(world{jobs: Map[string, entry]{}, seq: 0, ids: 0, tokens: 0, version: 0, wakes: Map[string, int64]{}, paused: Map[string, bool]{}, waiters: []waiter{}})}
+}
+
+// signal is w after a change that may make a job of queue runnable: the
+// wake count rises, and each waiter of queue is woken and dropped.
+func signal(w world, q string) world {
+	let v = w.version + 1
+	let mut left = []waiter{}
+	for x in w.waiters {
+		if waits(x, q) {
+			x.wake.Push(1) catch {
+			case queue.Closed:
+			}
+		} else {
+			left = left.Append(x)
+		}
+	}
+	world{..w, version: v, wakes: w.wakes.Put(q, v), waiters: left}
+}
+
+func waits(x waiter, q string) bool {
+	for name in x.queues {
+		if name == q {
+			return true
+		}
+	}
+	false
+}
+
+// woken is whether a queue of queues woke after wake.
+func woken(w world, queues []string, wake int64) bool {
+	for q in queues {
+		match w.wakes.Get(q) {
+		case Some[int64] as v:
+			if v.Value > wake {
+				return true
+			}
+		case None:
+		}
+	}
+	false
+}
+
+func zero() time.Time { time.Unix(0, 0) }
+
+// Enqueue keeps the job r asks for, unless its ID is a job's already.
+func Enqueue(s Store, r mq.Request, now time.Time) mq.Enqueued fails mq.Unavailable {
+	sync.Modify(s.w, func(w world) (mq.Enqueued, world) {
+		let mut ids = w.ids
+		let id = match r.ID {
+		case Some[string] as given:
+			match w.jobs.Get(given.Value) {
+			case Some[entry]:
+				return (mq.Enqueued{ID: given.Value, Duplicate: true}, w)
+			case None:
+				given.Value
+			}
+		case None:
+			let mut fresh = ""
+			for {
+				ids = ids + 1
+				fresh = "job-\(ids)"
+				if w.jobs.Get(fresh) == None {
+					break
+				}
+			}
+			fresh
+		}
+		let later = r.Delay > 0s
+		let rec = mq.Record{
+			ID:          id,
+			Name:        r.Name,
+			Queue:       r.Queue,
+			Payload:     r.Payload,
+			Priority:    r.Priority,
+			Attempts:    r.Attempts,
+			Made:        0,
+			Stalls:      0,
+			State:       if later { mq.Delayed } else { mq.Waiting },
+			RunAt:       if later { now.Add(r.Delay) } else { now },
+			Enqueued:    now,
+			CancelAsked: false,
+			Result:      "",
+			Reason:      "",
+		}
+		let e = entry{rec: rec, seq: w.seq + 1, token: 0, until: zero(), started: zero(), ledger: []mq.Attempt{}}
+		(mq.Enqueued{ID: id, Duplicate: false}, signal(world{..w, jobs: w.jobs.Put(id, e), seq: w.seq + 1, ids: ids}, r.Queue))
+	})
+}
+
+func named(names []string, name string) bool {
+	for n in names {
+		if n == name {
+			return true
+		}
+	}
+	false
+}
+
+// better is whether a is claimed before b: higher priority, then earlier.
+func better(a entry, b entry) bool {
+	a.rec.Priority > b.rec.Priority || (a.rec.Priority == b.rec.Priority && a.seq < b.seq)
+}
+
+func isDelayed(s mq.State) bool {
+	match s {
+	case mq.Delayed:
+		true
+	case _:
+		false
+	}
+}
+
+func isWaiting(s mq.State) bool {
+	match s {
+	case mq.Waiting:
+		true
+	case _:
+		false
+	}
+}
+
+func isActive(s mq.State) bool {
+	match s {
+	case mq.Active:
+		true
+	case _:
+		false
+	}
+}
+
+func isTerminal(s mq.State) bool {
+	match s {
+	case mq.Completed, mq.Failed, mq.Cancelled:
+		true
+	case mq.Waiting, mq.Delayed, mq.Active:
+		false
+	}
+}
+
+// Claim promotes the due Delayed jobs, then locks the best Waiting job.
+func Claim(s Store, q string, names []string, lock duration, now time.Time) mq.Claim fails mq.Unavailable {
+	sync.Modify(s.w, func(w world) (mq.Claim, world) {
+		let mut jobs = w.jobs
+		let mut best Option[entry] = None
+		let mut next Option[time.Time] = None
+		for id, e in w.jobs {
+			let mut cur = e
+			if isDelayed(e.rec.State) && !e.rec.RunAt.After(now) {
+				cur = entry{..e, rec: mq.Record{..e.rec, State: mq.Waiting}}
+				jobs = jobs.Put(id, cur)
+			}
+			if cur.rec.Queue != q || !named(names, cur.rec.Name) {
+				continue
+			}
+			if isWaiting(cur.rec.State) {
+				best = match best {
+				case Some[entry] as b:
+					if better(cur, b.Value) { Some[entry]{Value: cur} } else { b }
+				case None:
+					Some[entry]{Value: cur}
+				}
+			}
+			if isDelayed(cur.rec.State) {
+				next = match next {
+				case Some[time.Time] as t:
+					if cur.rec.RunAt.Before(t.Value) { Some[time.Time]{Value: cur.rec.RunAt} } else { t }
+				case None:
+					Some[time.Time]{Value: cur.rec.RunAt}
+				}
+			}
+		}
+		let paused = w.paused.Get(q) == Some[bool]{Value: true}
+		match best {
+		case Some[entry] as b:
+			if paused {
+				return (mq.Empty{Next: next, Wake: w.version}, world{..w, jobs: jobs})
+			}
+			let token = w.tokens + 1
+			let until = now.Add(lock)
+			let claimed = entry{..b.Value, rec: mq.Record{..b.Value.rec, State: mq.Active}, token: token, until: until, started: now}
+			(mq.Claimed{Job: claimed.rec, Token: token, Until: until}, world{..w, jobs: jobs.Put(claimed.rec.ID, claimed), tokens: token})
+		case None:
+			(mq.Empty{Next: next, Wake: w.version}, world{..w, jobs: jobs})
+		}
+	})
+}
+
+// held is the verdict of a token on the job id: "" when it holds the job,
+// else "notfound" or "lost", and the job.
+func held(w world, id string, token int64) (string, entry) {
+	match w.jobs.Get(id) {
+	case Some[entry] as e:
+		if !isActive(e.Value.rec.State) || e.Value.token != token {
+			return ("lost", e.Value)
+		}
+		("", e.Value)
+	case None:
+		("notfound", entry{rec: mq.Record{ID: id, Name: "", Queue: "", Payload: "", Priority: 0, Attempts: 0, Made: 0, Stalls: 0, State: mq.Waiting, RunAt: zero(), Enqueued: zero(), CancelAsked: false, Result: "", Reason: ""}, seq: 0, token: 0, until: zero(), started: zero(), ledger: []mq.Attempt{}})
+	}
+}
+
+// fail is the failure of a verdict of held.
+func fail(verdict string, id string) fails mq.LockLost | mq.NotFound {
+	if verdict == "lost" {
+		return mq.LockLost{ID: id}
+	}
+	if verdict == "notfound" {
+		return mq.NotFound{ID: id}
+	}
+}
+
+// ended is e with an attempt that ended at now appended to its ledger.
+func ended(e entry, ending mq.Ending, result string, now time.Time) entry {
+	entry{..e, token: 0, ledger: e.ledger.Append(mq.Attempt{N: len(e.ledger) + 1, Started: e.started, Finished: now, Ending: ending, Result: result})}
+}
+
+// cancelled is e cancelled at now.
+func cancelled(e entry, now time.Time) entry {
+	let c = ended(e, mq.Cancelled, "", now)
+	entry{..c, rec: mq.Record{..c.rec, State: mq.Cancelled, CancelAsked: false}}
+}
+
+// Ack ends the run that token holds with o.
+func Ack(s Store, id string, token int64, o mq.Outcome, now time.Time) fails mq.LockLost | mq.NotFound | mq.Unavailable {
+	let verdict = sync.Modify(s.w, func(w world) (string, world) {
+		let (v, e) = held(w, id, token)
+		if v != "" {
+			return (v, w)
+		}
+		let spent = entry{..e, rec: mq.Record{..e.rec, Made: e.rec.Made + 1}}
+		match o {
+		case mq.Complete as c:
+			let d = ended(spent, mq.Completed, c.Result, now)
+			("", world{..w, jobs: w.jobs.Put(id, entry{..d, rec: mq.Record{..d.rec, State: mq.Completed, CancelAsked: false, Result: c.Result}})})
+		case mq.Fail as f:
+			let d = ended(spent, mq.Failed, f.Result, now)
+			("", world{..w, jobs: w.jobs.Put(id, entry{..d, rec: mq.Record{..d.rec, State: mq.Failed, CancelAsked: false, Result: f.Result}})})
+		case mq.Cancelled:
+			("", world{..w, jobs: w.jobs.Put(id, cancelled(spent, now))})
+		case mq.Retry as r:
+			if spent.rec.CancelAsked {
+				return ("", world{..w, jobs: w.jobs.Put(id, cancelled(spent, now))})
+			}
+			let d = ended(spent, mq.Retried, r.Result, now)
+			let later = r.At.After(now)
+			let back = entry{..d, seq: w.seq + 1, rec: mq.Record{..d.rec, State: if later { mq.Delayed } else { mq.Waiting }, RunAt: if later { r.At } else { now }}}
+			("", signal(world{..w, jobs: w.jobs.Put(id, back), seq: w.seq + 1}, back.rec.Queue))
+		}
+	})
+	try fail(verdict, id)
+}
+
+// Release gives the job that token holds back as Waiting.
+func Release(s Store, id string, token int64, now time.Time) fails mq.LockLost | mq.NotFound | mq.Unavailable {
+	let verdict = sync.Modify(s.w, func(w world) (string, world) {
+		let (v, e) = held(w, id, token)
+		if v != "" {
+			return (v, w)
+		}
+		if e.rec.CancelAsked {
+			return ("", world{..w, jobs: w.jobs.Put(id, cancelled(e, now))})
+		}
+		let back = entry{..e, token: 0, rec: mq.Record{..e.rec, State: mq.Waiting}}
+		("", signal(world{..w, jobs: w.jobs.Put(id, back)}, back.rec.Queue))
+	})
+	try fail(verdict, id)
+}
+
+// ExtendLocks extends each lock its token still holds.
+func ExtendLocks(s Store, locks []mq.Lock, lock duration, now time.Time) mq.Extended fails mq.Unavailable {
+	sync.Modify(s.w, func(w world) (mq.Extended, world) {
+		let mut jobs = w.jobs
+		let mut lost = []string{}
+		let mut asked = []string{}
+		for l in locks {
+			let (v, e) = held(world{..w, jobs: jobs}, l.ID, l.Token)
+			if v != "" {
+				lost = lost.Append(l.ID)
+			} else if e.rec.CancelAsked {
+				asked = asked.Append(l.ID)
+			} else {
+				jobs = jobs.Put(l.ID, entry{..e, until: now.Add(lock)})
+			}
+		}
+		(mq.Extended{Lost: lost, CancelAsked: asked}, world{..w, jobs: jobs})
+	})
+}
+
+// RecoverStalled takes back the Active jobs whose lock ended.
+func RecoverStalled(s Store, maxStalls int, now time.Time) []mq.Recovered fails mq.Unavailable {
+	sync.Modify(s.w, func(w world) ([]mq.Recovered, world) {
+		let mut out = w
+		let mut got = []mq.Recovered{}
+		for id, e in w.jobs {
+			if !isActive(e.rec.State) || e.until.After(now) {
+				continue
+			}
+			if e.rec.CancelAsked {
+				out = world{..out, jobs: out.jobs.Put(id, cancelled(e, now))}
+				continue
+			}
+			let st = ended(e, mq.Stalled, "", now)
+			let stalls = e.rec.Stalls + 1
+			let dead = stalls > maxStalls
+			let rec = if dead {
+				mq.Record{..st.rec, Stalls: stalls, State: mq.Failed, Reason: "stalled more than \(maxStalls) times"}
+			} else {
+				mq.Record{..st.rec, Stalls: stalls, State: mq.Waiting}
+			}
+			out = world{..out, jobs: out.jobs.Put(id, entry{..st, rec: rec})}
+			if !dead {
+				out = signal(out, rec.Queue)
+			}
+			got = got.Append(mq.Recovered{ID: id, Dead: dead})
+		}
+		(got, out)
+	})
+}
+
+// Get is the job with the id.
+func Get(s Store, id string) Option[mq.Record] fails mq.Unavailable {
+	match s.w.Get().jobs.Get(id) {
+	case Some[entry] as e:
+		Some[mq.Record]{Value: e.Value.rec}
+	case None:
+		None
+	}
+}
+
+// Attempts is the ledger of the job with the id.
+func Attempts(s Store, id string) []mq.Attempt fails mq.Unsupported | mq.Unavailable {
+	match s.w.Get().jobs.Get(id) {
+	case Some[entry] as e:
+		e.Value.ledger
+	case None:
+		[]mq.Attempt{}
+	}
+}
+
+// Counts counts the jobs of q by state.
+func Counts(s Store, q string) mq.Counts fails mq.Unsupported | mq.Unavailable {
+	let mut c = mq.Counts{Waiting: 0, Delayed: 0, Active: 0, Completed: 0, Failed: 0, Cancelled: 0}
+	for _, e in s.w.Get().jobs {
+		if e.rec.Queue != q {
+			continue
+		}
+		c = match e.rec.State {
+		case mq.Waiting:
+			mq.Counts{..c, Waiting: c.Waiting + 1}
+		case mq.Delayed:
+			mq.Counts{..c, Delayed: c.Delayed + 1}
+		case mq.Active:
+			mq.Counts{..c, Active: c.Active + 1}
+		case mq.Completed:
+			mq.Counts{..c, Completed: c.Completed + 1}
+		case mq.Failed:
+			mq.Counts{..c, Failed: c.Failed + 1}
+		case mq.Cancelled:
+			mq.Counts{..c, Cancelled: c.Cancelled + 1}
+		}
+	}
+	c
+}
+
+// Cancel cancels a Waiting or Delayed job, and asks the worker of an
+// Active one to stop it.
+func Cancel(s Store, id string, now time.Time) fails mq.NotFound | mq.NotCancellable | mq.Unavailable {
+	let (verdict, state) = sync.Modify(s.w, func(w world) ((string, mq.State), world) {
+		match w.jobs.Get(id) {
+		case Some[entry] as e:
+			let st = e.Value.rec.State
+			if isTerminal(st) {
+				return (("terminal", st), w)
+			}
+			if isActive(st) {
+				return (("", st), world{..w, jobs: w.jobs.Put(id, entry{..e.Value, rec: mq.Record{..e.Value.rec, CancelAsked: true}})})
+			}
+			(("", st), world{..w, jobs: w.jobs.Put(id, cancelled(e.Value, now))})
+		case None:
+			(("notfound", mq.Waiting), w)
+		}
+	})
+	if verdict == "notfound" {
+		return mq.NotFound{ID: id}
+	}
+	if verdict == "terminal" {
+		return mq.NotCancellable{ID: id, State: state}
+	}
+}
+
+// Rerun runs a Failed job again with a fresh budget.
+func Rerun(s Store, id string, now time.Time) fails mq.NotFound | mq.NotRetryable | mq.Unavailable {
+	let (verdict, state) = sync.Modify(s.w, func(w world) ((string, mq.State), world) {
+		match w.jobs.Get(id) {
+		case Some[entry] as e:
+			let st = e.Value.rec.State
+			match st {
+			case mq.Failed:
+				let back = entry{..e.Value, seq: w.seq + 1, rec: mq.Record{..e.Value.rec, State: mq.Waiting, Made: 0, Stalls: 0, CancelAsked: false, Result: "", Reason: "", RunAt: now}}
+				(("", st), signal(world{..w, jobs: w.jobs.Put(id, back), seq: w.seq + 1}, back.rec.Queue))
+			case _:
+				(("state", st), w)
+			}
+		case None:
+			(("notfound", mq.Waiting), w)
+		}
+	})
+	if verdict == "notfound" {
+		return mq.NotFound{ID: id}
+	}
+	if verdict == "state" {
+		return mq.NotRetryable{ID: id, State: state}
+	}
+}
+
+// Pause pauses q.
+func Pause(s Store, q string) fails mq.Unavailable {
+	s.w.Update(func(w world) world { world{..w, paused: w.paused.Put(q, true)} })
+}
+
+// Resume ends a pause of q and wakes its waiters.
+func Resume(s Store, q string) fails mq.Unavailable {
+	s.w.Update(func(w world) world {
+		if w.paused.Get(q) == None {
+			return w
+		}
+		signal(world{..w, paused: w.paused.Delete(q)}, q)
+	})
+}
+
+// AwaitWake returns once a queue of queues woke after wake.
+func AwaitWake(s Store, queues []string, wake int64) fails mq.Unavailable {
+	let box = queue.New[int](1)
+	let id = sync.Modify(s.w, func(w world) (int64, world) {
+		if woken(w, queues, wake) {
+			return (-1, w)
+		}
+		(w.ids + 1, world{..w, ids: w.ids + 1, waiters: w.waiters.Append(waiter{id: w.ids + 1, queues: queues, wake: box})})
+	})
+	if id < 0 {
+		return
+	}
+	scope.OnExit() {
+		s.w.Update(func(w world) world {
+			let mut left = []waiter{}
+			for x in w.waiters {
+				if x.id != id {
+					left = left.Append(x)
+				}
+			}
+			world{..w, waiters: left}
+		})
+	}
+	box.Pop() catch {
+	case queue.Closed:
+	}
+}

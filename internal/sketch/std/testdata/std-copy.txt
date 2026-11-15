@@ -37,6 +37,8 @@ log	same
 machines	differs	check: S108 a declared machine's Every timer must be std machines.Every (IsStdEvery reads std membership, FKG1)	B20-NP
 maps	same
 math	same
+mq	differs	lower: a union of a user package lowers to the flat form, a std union to an interface (flatunion.go keys on isSourced)	follow-up flat-union-std
+mq/memory	differs	lower: joinResult joins a call into its assignment only in a body with no line directives (std's), so a std body stays small enough for Go to inline	follow-up join-under-directive
 os	same
 prompt	differs	lower: joinResult joins a call into its assignment only in a body with no line directives (std's)	follow-up join-under-directive
 queue	same

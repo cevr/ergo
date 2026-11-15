@@ -1,0 +1,214 @@
+// Package mq is a durable job queue: jobs, the store contract that keeps
+// them, and the producer side (docs/spec/stdlib.md, Jobs). It follows
+// effect-mq (Job, JobStore, Worker, Flow) and Effect's PersistedQueue for
+// the intent: a job survives the process that made it and the worker that
+// runs it; a run that dies is run again (at least once); a worker's late
+// acknowledgement never counts twice. Store is the operation type every
+// backend provides; its laws are effect-mq's driver invariants. The
+// providers live in packages named after what they keep the jobs in:
+// mq/memory (the process's memory), and stores over Redis Streams and SQL
+// in programs that bind those drivers.
+//
+// Time is a parameter: every store operation that reads the time takes
+// now, which its caller read from time.Clock. A store never reads a clock
+// of its own (a server's clock, SQL now(), Redis TIME), so one law suite
+// runs on the virtual clock against memory and against a real server.
+//
+// A store keeps payloads and results as text it never reads: a Job
+// definition encodes them on the producer's side and decodes them on the
+// worker's. The lock token of a claim is minted by the store and rises,
+// so no two claims of one store share one (effect-mq lets the worker
+// choose it).
+//
+// Go control: a hand Go queue over a mutex and a heap; river (Postgres,
+// SKIP LOCKED) and asynq (Redis) are the Go prior art.
+
+import schedule
+import time
+
+// The states of a job. Waiting is runnable now, ordered by priority
+// (higher first) and then by enqueue order; Delayed must not run before
+// its RunAt; Active is claimed by a worker that holds its lock token;
+// Completed, Failed and Cancelled are terminal.
+type Waiting {}
+type Delayed {}
+type Active {}
+type Completed {}
+type Failed {}
+type Cancelled {}
+
+// State is the state of a job.
+type State = Waiting | Delayed | Active | Completed | Failed | Cancelled
+
+// Retried and Stalled end an attempt that left the job to run again: the
+// worker asked to retry it, or its lock expired and RecoverStalled took it
+// back.
+type Retried {}
+type Stalled {}
+
+// Ending is how one attempt of a job ended, as its ledger keeps it.
+type Ending = Completed | Retried | Failed | Stalled | Cancelled
+
+// Record is a job as a store keeps it. Payload and Result are the
+// encoded texts the store never reads. Attempts is the budget, the first
+// run included; Made is the attempts spent in this budget (Rerun resets
+// it); Stalls counts the recoveries of its expired locks. CancelAsked is
+// set by Cancel on an Active job: its worker interrupts the run and acks
+// Cancelled. Reason is the store's own reason for a Failed job it failed
+// itself (too many stalls), else "".
+type Record {
+	ID          string,
+	Name        string,
+	Queue       string,
+	Payload     string,
+	Priority    int,
+	Attempts    int,
+	Made        int,
+	Stalls      int,
+	State       State,
+	RunAt       time.Time,
+	Enqueued    time.Time,
+	CancelAsked bool,
+	Result      string,
+	Reason      string,
+}
+
+// Attempt is one entry of a job's ledger: the N-th run (from 1, rising
+// across Rerun), when its claim began and its attempt ended, how, and the
+// encoded result the worker gave ("" when it gave none).
+type Attempt {
+	N        int,
+	Started  time.Time,
+	Finished time.Time,
+	Ending   Ending,
+	Result   string,
+}
+
+// Request asks a store to keep a job. ID is the caller's id or the job's
+// idempotency key: a second Request with an ID a job has already is that
+// job, unchanged, in any state. None lets the store choose a new id. A
+// Delay above zero makes the job Delayed until now plus Delay.
+type Request {
+	ID       Option[string],
+	Name     string,
+	Queue    string,
+	Payload  string,
+	Priority int,
+	Attempts int,
+	Delay    duration,
+}
+
+// Enqueued is the id of the job a Request made or found: Duplicate when a
+// job had that ID already.
+type Enqueued { ID string, Duplicate bool }
+
+// Claimed is a job a Claim locked for the caller until Until, under Token:
+// every later Ack, Release and ExtendLocks of it presents Token.
+type Claimed { Job Record, Token int64, Until time.Time }
+
+// Empty is a Claim that found no runnable job. Next is the earliest RunAt
+// of a matching Delayed job. Wake is the store's wake count at the claim:
+// AwaitWake(queues, Wake) returns once a change after the claim may have
+// made a job runnable, so a change between the claim and the wait is not
+// lost.
+type Empty { Next Option[time.Time], Wake int64 }
+
+// Claim is the result of Store.Claim.
+type Claim = Claimed | Empty
+
+// Complete, Retry and Fail are how a worker acknowledges a run: the job
+// completed with Result; it failed and runs again at At; it failed and
+// stays Failed. Cancelled acknowledges a run the worker stopped because
+// CancelAsked was set. Each appends one Attempt to the ledger.
+type Complete { Result string }
+type Retry { At time.Time, Result string }
+type Fail { Result string }
+
+// Outcome is a worker's acknowledgement of a run.
+type Outcome = Complete | Retry | Fail | Cancelled
+
+// Lock is a claimed job and the token of its claim, for ExtendLocks.
+type Lock { ID string, Token int64 }
+
+// Extended is the result of a heartbeat: the ids whose lock was not
+// extended because the token no longer holds it (Lost), and the ids whose
+// cancel was asked (CancelAsked), which the worker stops and acks
+// Cancelled. A lock in neither list was extended.
+type Extended { Lost []string, CancelAsked []string }
+
+// Recovered is a job whose lock had expired: back to Waiting, or Failed
+// (Dead) when it stalled more often than the store allows.
+type Recovered { ID string, Dead bool }
+
+// Counts is the number of jobs of a queue in each state.
+type Counts {
+	Waiting   int,
+	Delayed   int,
+	Active    int,
+	Completed int,
+	Failed    int,
+	Cancelled int,
+}
+
+// The failures of a store. LockLost: the token no longer holds the job (it
+// stalled and was recovered, or another claim took it). NotFound: no job
+// has the id. NotRetryable: Rerun of a job that is not Failed.
+// NotCancellable: Cancel of a terminal job. Unsupported: the store cannot
+// serve the operation atomically, so it refuses it rather than scan.
+// Unavailable: the store could not be reached or answered with an error;
+// Reason keeps its text.
+type LockLost { ID string }
+type NotFound { ID string }
+type NotRetryable { ID string, State State }
+type NotCancellable { ID string, State State }
+type Unsupported { Operation string }
+type Unavailable { Reason string }
+
+// Malformed is the failure of a Codec's Parse: Text is no encoding of a
+// value.
+type Malformed { Text string, Reason string }
+
+// Codec encodes a job's payload, result or error as the text a store
+// keeps, and decodes it on the worker's side.
+type Codec[T] {
+	Wire  func(v T) string,
+	Parse func(text string) T fails Malformed,
+}
+
+// Job is the definition of a kind of job: its name and queue, its payload
+// P, its success S and its failure E with their codecs, and its defaults.
+// Attempts is the budget of runs (the first included; below 1 is 1);
+// Backoff is the delay before each retry, decided by schedule.Decide with
+// the runs made so far; Key is the idempotency key of a payload, which
+// becomes the job's id (None: the store chooses one).
+type Job[P, S, E] {
+	Name     string,
+	Queue    string,
+	Priority int,
+	Attempts int,
+	Backoff  schedule.Schedule,
+	Key      func(p P) Option[string],
+	Payload  Codec[P],
+	Success  Codec[S],
+	Error    Codec[E],
+}
+
+// RequestOf is the Request that enqueues p as a job of j after delay.
+func RequestOf[P, S, E](j Job[P, S, E], p P, delay duration) Request {
+	Request{
+		ID:       j.Key(p),
+		Name:     j.Name,
+		Queue:    j.Queue,
+		Payload:  j.Payload.Wire(p),
+		Priority: j.Priority,
+		Attempts: if j.Attempts > 1 { j.Attempts } else { 1 },
+		Delay:    delay,
+	}
+}
+
+// Enqueue keeps p as a job of j in the context's Store, runnable after
+// delay from the context's clock. Producing needs only the store: any
+// task that reaches it may enqueue.
+func Enqueue[P, S, E](j Job[P, S, E], p P, delay duration) Enqueued fails Unavailable needs Store | time.Clock {
+	try Store.Enqueue(RequestOf(j, p, delay), time.Clock.Now())
+}
