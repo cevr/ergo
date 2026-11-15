@@ -158,6 +158,16 @@ func Format(e Expr) string {
 	strings.Join(out, " ")
 }
 
+// FormatParseRoundTrip: the text of an expression parses to it.
+law FormatParseRoundTrip(seed int) {
+	let e, _ = drawn(seed)
+	let back = Parse(Format(e)) catch {
+	case FieldCount, BadValue, OutOfRange, BadStep, BadRange:
+		return false
+	}
+	back == e
+}
+
 // formatField is the text of f within b.
 func formatField(b Bounds, f Field) string {
 	let mut values = []int{}

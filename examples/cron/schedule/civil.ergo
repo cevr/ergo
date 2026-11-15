@@ -11,6 +11,15 @@ import time
 // Instant is a minute: the number of minutes since 1970-01-01 00:00 UTC.
 type Instant int64
 
+// CivilRoundTrip: a minute's calendar reading names the minute again, its
+// day is a day of its month, and the next day is the next weekday.
+law CivilRoundTrip(n int) {
+	let t = Instant(int64(n) % 100000000)
+	let c = CivilOf(t)
+	let d = CivilOf(t + 1440)
+	InstantOf(c) == t && c.Day >= 1 && c.Day <= MonthDays(c.Year, c.Month) && d.Weekday == (c.Weekday+1)%7
+}
+
 // Civil is the calendar reading of an Instant, in the numbers a cron field
 // names: Month is 1 to 12, Day 1 to 31, Hour 0 to 23, Minute 0 to 59, and
 // Weekday 0 (Sunday) to 6.
