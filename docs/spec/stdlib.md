@@ -122,7 +122,7 @@ Std `strings` and `strconv` work on text (wave std-1, unit G5a). They are pure f
 
 ## Slices, maps and cmp
 
-Std `slices`, `maps` and `cmp` (std-align S2a) follow Go's packages of the same names for names, argument order and meaning, and Effect's `Array` and `Order` where Go has no function. The std package `slice` is now `slices`, with no alias. `TestStdSlicesRuns` runs each function; the laws are in `slices/laws.ergo`, `maps/maps.ergo` and `cmp/cmp.ergo`, with their rows in [Std laws](#std-laws).
+Std `slices`, `maps` and `cmp` (std-align S2a) follow Go's packages of the same names for names, argument order and meaning, and Effect's `Array` and `Order` where Go has no function. The std package `slice` is now `slices`, with no alias. `TestStdSlicesRuns` runs each function; the laws are in `slices/slices.ergo`, `maps/maps.ergo` and `cmp/cmp.ergo`, each beside what it is about, with their rows in [Std laws](#std-laws).
 
 | Package | Signatures | Go body |
 | --- | --- | --- |
@@ -150,7 +150,7 @@ Std `slices`, `maps` and `cmp` (std-align S2a) follow Go's packages of the same 
 
 ## time
 
-Std `time` (std-align S2b) follows Go's `time` package for names and meaning, and Effect's `Clock` and `TestClock` for the capability and the test provider. `TestTimeRuns` (lower) runs each function; the laws are in `time/clock.ergo` and `time/laws.ergo`, with their rows in [Std laws](#std-laws).
+Std `time` (std-align S2b) follows Go's `time` package for names and meaning, and Effect's `Clock` and `TestClock` for the capability and the test provider. `TestTimeRuns` (lower) runs each function; the laws are in `time`, each beside what it is about, with their rows in [Std laws](#std-laws).
 
 | Name | Signature | Go body |
 | --- | --- | --- |
@@ -183,7 +183,7 @@ Std `time` (std-align S2b) follows Go's `time` package for names and meaning, an
 
 ## rand
 
-Std `rand` (std-align S2c) follows Go's `math/rand/v2` for names and meaning, and Effect's `Random` for the capability and the seeded provider. The capability is the prelude's `Random`. `TestRandRuns` (lower) runs each function; the laws are in the prelude, `rand/source.ergo` and `rand/laws.ergo`, with their rows in [Std laws](#std-laws).
+Std `rand` (std-align S2c) follows Go's `math/rand/v2` for names and meaning, and Effect's `Random` for the capability and the seeded provider. The capability is the prelude's `Random`. `TestRandRuns` (lower) runs each function; the laws are in the prelude and in `rand`, each beside what it is about, with their rows in [Std laws](#std-laws).
 
 | Name | Signature | Go body |
 | --- | --- | --- |
@@ -1275,7 +1275,7 @@ The exempt types and their reasons are in their doc comments: `Console` and `Amb
 | `codec` | `GenericReplay` | `GenericReplay(vs []state) { let (back, first) = many(vs) catch { case _: return false } let want Option[state] = if len(vs) > 0 { Some{Value: vs[0]} } else { None } back == vs && first == want }` | `TestStdCodecLawsRun` | tested |
 | `codec` | `MissingFieldFails` | `MissingFieldFails() { let empty = []Event{BeginObjectEvent{N: 0}, EndObjectEvent} let _ = decode[up](NewReplay(empty)) catch { case WireMissingField: return true case _: return false } false }` | `TestStdCodecLawsRun` | tested |
 | `codec` | `UnknownTagFails` | `UnknownTagFails(name string) { if name == "up" { return true } if name == "down" { return true } let evs = []Event{BeginObjectEvent{N: 0}, TagEvent{Name: name}, EndObjectEvent} let _ = decode[state](NewReplay(evs)) catch { case WireUnknownTag: return true case _: return false } false }` | `TestStdCodecLawsRun` | tested |
-| `json` | `DepthLimits` | `DepthLimits(k int) { let n = if k < 0 { -(k + 1) } else { k } let depth = n % 64 + 1 let _ = Open(nest(depth), 0, depth) catch { case _: return false } let _ = Open(nest(depth + 1), 0, depth) catch { case Malformed: return true } false }` | `TestStdJSONLawsRun` | tested |
+| `json` | `DepthLimits` | `DepthLimits(k int) { let n = if k < 0 { -(k + 1) } else { k } let depth = n%64 + 1 let _ = Open(nest(depth), 0, depth) catch { case _: return false } let _ = Open(nest(depth+1), 0, depth) catch { case Malformed: return true } false }` | `TestStdJSONLawsRun` | tested |
 | `json` | `FastAgreesWithWriter` | `FastAgreesWithWriter(v fleet) { let t Text = text{comma: false, html: false, out: []byte{}} t.BeginList(3) encode(v, t) t.Int(2) encode(v, t) t.EndList() let w = NewText() w.BeginList(3) encode(v, w) w.Int(2) encode(v, w) w.EndList() let h Text = text{comma: false, html: true, out: []byte{}} encode(v, h) let g = NewHTMLText() encode(v, g) t.Written() == w.Written() && h.Written() == g.Written() && Encode(codec(), v) == viaWriter(v) }` | `TestStdJSONLawsRun` | tested |
 | `json` | `HTMLEscaped` | `HTMLEscaped() { let h = NewHTMLText() h.String("<&>") let t = NewText() t.String("<&>") h.Written() == "\"\\u003c\\u0026\\u003e\"" && t.Written() == "\"<&>\"" }` | `TestStdJSONLawsRun` | tested |
 | `json` | `InvalidBytesEscaped` | `InvalidBytesEscaped() { Encode(Codec[string]{MaxBytes: 0, MaxDepth: 0}, "a\xffb") == "\"a\\udcffb\"" }` | `TestStdJSONLawsRun` | tested |
@@ -1285,7 +1285,7 @@ The exempt types and their reasons are in their doc comments: `Console` and `Amb
 | `json` | `NullableRoundTrips` | `NullableRoundTrips(v Option[int]) { nullableRoundTrips(v) }` | `TestJSONFieldsAgree` | tested |
 | `json` | `NestedRoundTrips` | `NestedRoundTrips(v Option[Option[int]]) { nestedRoundTrips(v) }` | `TestJSONFieldsAgree` | tested |
 | `json` | `ValueRoundTrips` | `ValueRoundTrips(d doc) { valueRoundTrips(d) }` | `TestJSONValueAgrees` | tested |
-| `json` | `TruncatedFails` | `TruncatedFails(v fleet, cut int) { let text = Encode(codec(), v) let n = if cut < 0 { -(cut + 1) } else { cut } let short = text[:n % len(text)] let _ = Decode(codec(), short) catch { case Malformed: return true case _: return false } false }` | `TestStdJSONLawsRun` | tested |
+| `json` | `TruncatedFails` | `TruncatedFails(v fleet, cut int) { let text = Encode(codec(), v) let n = if cut < 0 { -(cut + 1) } else { cut } let short = text[:n%len(text)] let _ = Decode(codec(), short) catch { case Malformed: return true case _: return false } false }` | `TestStdJSONLawsRun` | tested |
 | `json` | `Text.SetCommaSets` | `SetCommaSets(due bool) { setComma(due); commaDue() == due }` | `#162` | checked |
 | `json` | `Text.SepAfterSet` | `SepAfterSet(due bool) { setComma(due); sep() } == { setComma(due); raw(commaText(due)) }` | `#162` | checked |
 | `json` | `Text.RawJoins` | `RawJoins(a string, b string) { raw(a); raw(b) } == { raw(a + b) }` | `#162` | checked |

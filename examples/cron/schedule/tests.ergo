@@ -1,6 +1,6 @@
 // The schedule's tests: the calendar, examples of next firings and of
-// each parse failure, and a run on a virtual clock (the laws run in
-// laws.ergo).
+// each parse failure, and a run on a virtual clock (the laws sit beside
+// what they are about).
 
 import strings
 import testing

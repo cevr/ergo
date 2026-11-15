@@ -1,4 +1,4 @@
-// The Memo's tests: examples (the laws run in laws.ergo).
+// The Memo's tests: examples (the laws sit beside what they are about).
 
 import lru/cache
 import strings

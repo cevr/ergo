@@ -6,7 +6,7 @@ import (
 	"ergo.local/prototype/internal/lawledger"
 )
 
-// stdCSVLawsProbe restates the laws of std csv's laws.ergo as Ergo
+// stdCSVLawsProbe restates the laws of std csv as Ergo
 // property tests, with the package's private helpers (spice, lf, sample,
 // same) written out again.
 const stdCSVLawsProbe = `import csv

@@ -6,7 +6,7 @@ import (
 	"ergo.local/prototype/internal/lawledger"
 )
 
-// stdConfigLawsProbe restates the laws of std config (laws.ergo, the
+// stdConfigLawsProbe restates the laws of std config (its top-level laws, the
 // member laws of Config over Memory, and RevealIsTheValue) as Ergo
 // property tests, with the package's private helpers (loadOne,
 // loadSettings and the record types) written out again.

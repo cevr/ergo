@@ -16,8 +16,9 @@
 //     (stdlib.md, Slices and Maps 8; std-strengths SS5).
 // The externs bind runtime/v1 bodies (collections.go, data.go);
 // Transform, Filter, Fold, IndexFunc, Collect, Sorted, Values, Max, Min,
-// Ascend, Items, Len, At and BinarySearch are Ergo. laws.ergo states the algebra; the ledger in
-// stdlib.md names the Go test that runs each law until #162.
+// Ascend, Items, Len, At and BinarySearch are Ergo. Laws beside them
+// state the algebra; the ledger in stdlib.md names the Go test that runs
+// each law until #162.
 
 // WithCapacity is an empty slice with room for n elements. It makes no
 // element; a negative n is a defect, as Go's make panics.
