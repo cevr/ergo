@@ -465,8 +465,8 @@ func durationTextRoundTrips(t *testing.T, prog *lowered) {
 		lits[i] = strconv.FormatInt(v, 10)
 	}
 	out := filepath.Join(t.TempDir(), "durations.txt")
-	driver := "package main\n\nimport (\n\t\"os\"\n\t\"strings\"\n\t\"testing\"\n)\n\n" +
-		"func TestDurationText(t *testing.T) {\n\tvar b strings.Builder\n\tfor _, v := range []int64{" + strings.Join(lits, ", ") + "} {\n\t\tb.WriteString(ergoLitDuration(v) + \"\\n\")\n\t}\n" +
+	driver := "package main\n\nimport (\n\t\"os\"\n\t\"strings\"\n\t\"testing\"\n\n\t\"" + runtimeModule + "/runtime/testkit\"\n)\n\n" +
+		"func TestDurationText(t *testing.T) {\n\tvar b strings.Builder\n\tfor _, v := range []int64{" + strings.Join(lits, ", ") + "} {\n\t\tb.WriteString(testkit.LitDuration(v) + \"\\n\")\n\t}\n" +
 		"\tif err := os.WriteFile(os.Getenv(\"ERGO_DURATION_TEXT\"), []byte(b.String()), 0o644); err != nil {\n\t\tt.Fatal(err)\n\t}\n}\n"
 	goTestEmitted(t, prog, driver, "ERGO_DURATION_TEXT="+out)
 	data, err := os.ReadFile(out)

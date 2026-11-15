@@ -31,17 +31,17 @@
       "name": "l10b-law-context-keeps-world",
       "origin": "wf10/L10b round 1; db043a7d missing guard",
       "file": "internal/sketch/lower/lawcontexts.go",
-      "from": "+ r + \".start(\" + i + \")\\n\")",
-      "to": "+ r + \".size = \" + i + \" / 4\\n\")",
+      "from": "+ r + \".Start(\" + i + \")\\n\")",
+      "to": "+ \"_ = \" + i + \"\\n\")",
       "rule": "A law run under a context starts each generated case with a fresh builder world.",
       "killers": ["lower:TestLawContextStartsEachCaseFresh"]
     },
     {
       "name": "l10b-integer-branch-tape",
       "origin": "wf10/L10b round 1",
-      "file": "internal/sketch/lower/tests.go",
-      "from": "func (r *$Rand) integer(bits uint, signed bool) uint64 {\n",
-      "to": "func (r *$Rand) integer(bits uint, signed bool) uint64 {\n\treturn uint64(r.i64())\n",
+      "file": "runtime/testkit/testkit.go",
+      "from": "func (r *Rand) Integer(bits uint, signed bool) uint64 {\n",
+      "to": "func (r *Rand) Integer(bits uint, signed bool) uint64 {\n\treturn uint64(r.stream.I64())\n",
       "rule": "Integer replay uses canonical sign and magnitude, not distribution branches.",
       "killers": ["lower:TestIntegerShrinksReachBoundary"],
       "anchor": {"text": "Replace(harnessGo + harnessReachGo)"}
@@ -443,7 +443,7 @@
     {
       "name": "existing-2-unit-h",
       "origin": "lower-v1/verify-s4a/r2/mutants-r2.json",
-      "file": "internal/sketch/lower/tests.go",
+      "file": "runtime/testkit/testkit.go",
       "from": "{\"h\", 3600e9}",
       "to": "{\"hr\", 3600e9}",
       "rule": "$LitDuration: $LitDuration writes a duration in its largest exact unit: 1500ms, 2h.",
@@ -457,7 +457,7 @@
     {
       "name": "existing-3-unit-m",
       "origin": "lower-v1/verify-s4a/r2/mutants-r2.json",
-      "file": "internal/sketch/lower/tests.go",
+      "file": "runtime/testkit/testkit.go",
       "from": "{\"m\", 60e9}",
       "to": "{\"min\", 60e9}",
       "rule": "$LitDuration: $LitDuration writes a duration in its largest exact unit: 1500ms, 2h.",
@@ -471,7 +471,7 @@
     {
       "name": "existing-4-unit-s",
       "origin": "lower-v1/verify-s4a/r2/mutants-r2.json",
-      "file": "internal/sketch/lower/tests.go",
+      "file": "runtime/testkit/testkit.go",
       "from": "{\"s\", 1e9}",
       "to": "{\"sec\", 1e9}",
       "rule": "$LitDuration: $LitDuration writes a duration in its largest exact unit: 1500ms, 2h.",
@@ -485,7 +485,7 @@
     {
       "name": "existing-5-unit-ms",
       "origin": "lower-v1/verify-s4a/r2/mutants-r2.json",
-      "file": "internal/sketch/lower/tests.go",
+      "file": "runtime/testkit/testkit.go",
       "from": "{\"ms\", 1e6}",
       "to": "{\"msec\", 1e6}",
       "rule": "$LitDuration: $LitDuration writes a duration in its largest exact unit: 1500ms, 2h.",
@@ -499,7 +499,7 @@
     {
       "name": "existing-6-unit-us",
       "origin": "lower-v1/verify-s4a/r2/mutants-r2.json",
-      "file": "internal/sketch/lower/tests.go",
+      "file": "runtime/testkit/testkit.go",
       "from": "{\"us\", 1e3}",
       "to": "{\"usec\", 1e3}",
       "rule": "$LitDuration: $LitDuration writes a duration in its largest exact unit: 1500ms, 2h.",
@@ -513,9 +513,9 @@
     {
       "name": "existing-7-unit-ns",
       "origin": "lower-v1/verify-s4a/r2/mutants-r2.json",
-      "file": "internal/sketch/lower/tests.go",
-      "from": "\treturn $strconv.FormatInt(n, 10) + \"ns\"\n",
-      "to": "\treturn $strconv.FormatInt(n, 10) + \"nsec\"\n",
+      "file": "runtime/testkit/testkit.go",
+      "from": "\treturn strconv.FormatInt(n, 10) + \"ns\"\n",
+      "to": "\treturn strconv.FormatInt(n, 10) + \"nsec\"\n",
       "rule": "$LitDuration: $LitDuration writes a duration in its largest exact unit: 1500ms, 2h.",
       "killers": [
         "lower:TestAssertLiteralsReadBack"
@@ -527,7 +527,7 @@
     {
       "name": "existing-8-mixed-truncates",
       "origin": "lower-v1/verify-s4a/r2/mutants-r2.json",
-      "file": "internal/sketch/lower/tests.go",
+      "file": "runtime/testkit/testkit.go",
       "from": "\t\tif n != 0 && n%u.size == 0 {\n",
       "to": "\t\tif n/u.size != 0 {\n",
       "rule": "$LitDuration: $LitDuration writes a duration in its largest exact unit: 1500ms, 2h.",
@@ -541,7 +541,7 @@
     {
       "name": "existing-9-minute-dropped",
       "origin": "lower-v1/verify-s4a/r2/mutants-r2.json",
-      "file": "internal/sketch/lower/tests.go",
+      "file": "runtime/testkit/testkit.go",
       "from": "{\"m\", 60e9}, ",
       "to": "",
       "rule": "$LitDuration: $LitDuration writes a duration in its largest exact unit: 1500ms, 2h.",
@@ -555,7 +555,7 @@
     {
       "name": "existing-10-min-special-dropped",
       "origin": "lower-v1/verify-s4a/r2/mutants-r2.json",
-      "file": "internal/sketch/lower/tests.go",
+      "file": "runtime/testkit/testkit.go",
       "from": "\tif n == -1<<63 {\n",
       "to": "\tif n == 1 && n == 2 {\n",
       "rule": "$LitDuration: $LitDuration writes a duration in its largest exact unit: 1500ms, 2h.",
@@ -572,7 +572,7 @@
     {
       "name": "existing-11-min-special-dropped2",
       "origin": "lower-v1/verify-s4a/r2/mutants-r2b.json",
-      "file": "internal/sketch/lower/tests.go",
+      "file": "runtime/testkit/testkit.go",
       "from": "\tif n == -1<<63 {\n",
       "to": "\tif n == -1<<63+1 {\n",
       "rule": "$LitDuration: $LitDuration writes a duration in its largest exact unit: 1500ms, 2h.",
@@ -597,9 +597,9 @@
     {
       "name": "existing-13-defect-continues",
       "origin": "lower-v1/verify-s4a/mutants-s4a.json",
-      "file": "internal/sketch/lower/tests.go",
-      "from": "\t\t$Runtime.Raise(exit)\n\t}\n\t$fmt.Println(\"FAIL \" + name + $Where(args) + \": \" + msg)\n",
-      "to": "\t\t_ = exit\n\t}\n\t$fmt.Println(\"FAIL \" + name + $Where(args) + \": \" + msg)\n",
+      "file": "runtime/testkit/testkit.go",
+      "from": "\t\tergo.Raise(exit)\n\t}\n\tfmt.Println(\"FAIL \" + name + Where(args) + \": \" + msg)\n",
+      "to": "\t\t_ = exit\n\t}\n\tfmt.Println(\"FAIL \" + name + Where(args) + \": \" + msg)\n",
       "rule": "$Case: $Case runs one case of the test name, declared at at, on the task t.",
       "killers": [
         "lower:TestE3Sweep",
@@ -613,9 +613,9 @@
     {
       "name": "existing-14-assert-stops",
       "origin": "lower-v1/verify-s4a/mutants-s4a.json",
-      "file": "internal/sketch/lower/tests.go",
+      "file": "runtime/testkit/testkit.go",
       "from": "\t\t\tmsg, kind, exit = a.String(), 1, nil\n",
-      "to": "\t\t\t$fmt.Println(\"FAIL \" + a.String())\n\t\t\t$os.Exit(1)\n",
+      "to": "\t\t\tfmt.Println(\"FAIL \" + a.String())\n\t\t\tos.Exit(1)\n",
       "rule": "$Case: $Case runs one case of the test name, declared at at, on the task t.",
       "killers": [
         "lower:TestArgumentTextRoundTrips"
@@ -650,7 +650,7 @@
     {
       "name": "existing-17-v-duration-bad-unit",
       "origin": "lower-v1/verify-s4a/mutants-extra3.json",
-      "file": "internal/sketch/lower/tests.go",
+      "file": "runtime/testkit/testkit.go",
       "from": "}{{\"h\", 3600e9}, {\"m\", 60e9}, {\"s\", 1e9}, {\"ms\", 1e6}, {\"us\", 1e3}}",
       "to": "}{{\"hr\", 3600e9}, {\"min\", 60e9}, {\"sec\", 1e9}, {\"msec\", 1e6}, {\"usec\", 1e3}}",
       "rule": "$LitDuration: $LitDuration writes a duration in its largest exact unit: 1500ms, 2h.",
@@ -664,8 +664,8 @@
     {
       "name": "existing-18-v-map-unsorted",
       "origin": "lower-v1/verify-s4a/mutants-extra.json",
-      "file": "internal/sketch/lower/tests.go",
-      "from": "\t$sort.Slice(keys, func(i, j int) bool { return less(keys[i], keys[j]) })\n",
+      "file": "runtime/testkit/testkit.go",
+      "from": "\tsort.Slice(keys, func(i, j int) bool { return less(keys[i], keys[j]) })\n",
       "to": "\t_ = less\n",
       "rule": "$LitEntries: $LitEntries writes a Map literal of the type typ, its keys sorted: by less when the key type is ordered, else by the keys' text.",
       "killers": [
@@ -690,9 +690,9 @@
     {
       "name": "existing-20-v-map-unsorted2",
       "origin": "lower-v1/verify-s4a/mutants-extra2.json",
-      "file": "internal/sketch/lower/tests.go",
-      "from": "\t$sort.Slice(keys, func(i, j int) bool { return less(keys[i], keys[j]) })\n",
-      "to": "\t$sort.Slice(keys, func(i, j int) bool { return less(keys[i], keys[j]) && false })\n",
+      "file": "runtime/testkit/testkit.go",
+      "from": "\tsort.Slice(keys, func(i, j int) bool { return less(keys[i], keys[j]) })\n",
+      "to": "\tsort.Slice(keys, func(i, j int) bool { return less(keys[i], keys[j]) && false })\n",
       "rule": "$LitEntries: $LitEntries writes a Map literal of the type typ, its keys sorted: by less when the key type is ordered, else by the keys' text.",
       "killers": [],
       "gap": "survived: no test kills it (runner, 2026-11-09)",
@@ -921,7 +921,7 @@
     {
       "name": "existing-38-s4a-r2-duration-h",
       "origin": "lower-v1/receipts/s4/mutants-s4a-r2.json",
-      "file": "internal/sketch/lower/tests.go",
+      "file": "runtime/testkit/testkit.go",
       "from": "{\"h\", 3600e9}, {\"m\", 60e9}",
       "to": "{\"hr\", 3600e9}, {\"m\", 60e9}",
       "rule": "$LitDuration: $LitDuration writes a duration in its largest exact unit: 1500ms, 2h.",
@@ -935,7 +935,7 @@
     {
       "name": "existing-39-s4a-r2-duration-m",
       "origin": "lower-v1/receipts/s4/mutants-s4a-r2.json",
-      "file": "internal/sketch/lower/tests.go",
+      "file": "runtime/testkit/testkit.go",
       "from": "{\"m\", 60e9}, {\"s\", 1e9}",
       "to": "{\"min\", 60e9}, {\"s\", 1e9}",
       "rule": "$LitDuration: $LitDuration writes a duration in its largest exact unit: 1500ms, 2h.",
@@ -949,7 +949,7 @@
     {
       "name": "existing-40-s4a-r2-duration-s",
       "origin": "lower-v1/receipts/s4/mutants-s4a-r2.json",
-      "file": "internal/sketch/lower/tests.go",
+      "file": "runtime/testkit/testkit.go",
       "from": "{\"s\", 1e9}, {\"ms\", 1e6}",
       "to": "{\"sec\", 1e9}, {\"ms\", 1e6}",
       "rule": "$LitDuration: $LitDuration writes a duration in its largest exact unit: 1500ms, 2h.",
@@ -963,7 +963,7 @@
     {
       "name": "existing-41-s4a-r2-duration-ms",
       "origin": "lower-v1/receipts/s4/mutants-s4a-r2.json",
-      "file": "internal/sketch/lower/tests.go",
+      "file": "runtime/testkit/testkit.go",
       "from": "{\"ms\", 1e6}, {\"us\", 1e3}",
       "to": "{\"msec\", 1e6}, {\"us\", 1e3}",
       "rule": "$LitDuration: $LitDuration writes a duration in its largest exact unit: 1500ms, 2h.",
@@ -977,7 +977,7 @@
     {
       "name": "existing-42-s4a-r2-duration-us",
       "origin": "lower-v1/receipts/s4/mutants-s4a-r2.json",
-      "file": "internal/sketch/lower/tests.go",
+      "file": "runtime/testkit/testkit.go",
       "from": "{\"us\", 1e3}}",
       "to": "{\"usec\", 1e3}}",
       "rule": "$LitDuration: $LitDuration writes a duration in its largest exact unit: 1500ms, 2h.",
@@ -991,9 +991,9 @@
     {
       "name": "existing-43-s4a-r2-duration-ns",
       "origin": "lower-v1/receipts/s4/mutants-s4a-r2.json",
-      "file": "internal/sketch/lower/tests.go",
-      "from": "return $strconv.FormatInt(n, 10) + \"ns\"",
-      "to": "return $strconv.FormatInt(n, 10) + \"nsec\"",
+      "file": "runtime/testkit/testkit.go",
+      "from": "return strconv.FormatInt(n, 10) + \"ns\"",
+      "to": "return strconv.FormatInt(n, 10) + \"nsec\"",
       "rule": "$LitDuration: $LitDuration writes a duration in its largest exact unit: 1500ms, 2h.",
       "killers": [
         "lower:TestArgumentTextRoundTrips"
@@ -2218,9 +2218,9 @@
     {
       "name": "x1-harness-runs-ignore-walk",
       "origin": "wf10/explorer/x1",
-      "file": "internal/sketch/lower/machinelaws.go",
-      "from": "\t\t\t\te = g.signals[moves[r.intn(len(moves))]]",
-      "to": "\t\t\t\te = g.signals[r.intn(len(g.signals))]",
+      "file": "runtime/testkit/reach.go",
+      "from": "\t\t\t\te = g.Signals[moves[r.Intn(len(moves))]]",
+      "to": "\t\t\t\te = g.Signals[r.Intn(len(g.Signals))]",
       "rule": "$ExploreRuns: with a key and listed signals, a generated run picks among the signals that change the state.",
       "killers": [
         "lower:TestMachineLawRuns"
@@ -2233,7 +2233,7 @@
     {
       "name": "x1-harness-budget-proved",
       "origin": "wf10/explorer/x1",
-      "file": "internal/sketch/lower/machinelaws.go",
+      "file": "runtime/testkit/reach.go",
       "from": "\tif kind == \"reaches\" {\n\t\treturn \"no run of at most \"",
       "to": "\tif true {\n\t\treturn \"proved: \", true\n\t}\n\tif kind == \"reaches\" {\n\t\treturn \"no run of at most \"",
       "rule": "$ExploreAll: a search the budget stops passes as not proved.",
@@ -2356,7 +2356,7 @@
     {
       "name": "x1b-replay-drops-flags",
       "origin": "wf10/explorer/x1b",
-      "file": "internal/sketch/lower/tests.go",
+      "file": "runtime/testkit/testkit.go",
       "from": "\tif flags != \"\" {\n\t\tline += \" \" + flags",
       "to": "\tif false {\n\t\tline += \" \" + flags",
       "rule": "$Replay: the replay command carries the case's seed or the search's budget.",
@@ -2394,8 +2394,8 @@
     {
       "name": "x1b-reach-no-replay",
       "origin": "wf10/explorer/x1b",
-      "file": "internal/sketch/lower/machinelaws.go",
-      "from": "\" states)\\n\"+$Replay(g.file, $strings.TrimPrefix(name, \"law \"), \"--states \"+itoa(budget)))",
+      "file": "runtime/testkit/reach.go",
+      "from": "\" states)\\n\"+Replay(g.File, strings.TrimPrefix(name, \"law \"), \"--states \"+itoa(budget)))",
       "to": "\" states)\")",
       "rule": "$ExploreAll: a reaches law that no run of the whole graph reaches prints its replay command.",
       "killers": [
@@ -2431,9 +2431,9 @@
     {
       "name": "x1b-source-ignored",
       "origin": "wf10/explorer/x1b",
-      "file": "internal/sketch/lower/tests.go",
-      "from": "\tif v, given := $Flag(\"source\"); given {",
-      "to": "\tif v, given := $Flag(\"source\"); given && false {",
+      "file": "runtime/testkit/testkit.go",
+      "from": "\tif v, given := Flag(\"source\"); given {",
+      "to": "\tif v, given := Flag(\"source\"); given && false {",
       "rule": "$Source: the replay command names the source as ergo test was given it (--source).",
       "killers": [],
       "gap": "killed by cmd/ergo TestTestCommand (the CLI passes --source), which is no suite of scripts/mutants",
@@ -3082,8 +3082,8 @@
     {
       "name": "x2-witness-dropped",
       "origin": "wf10/explorer/x2",
-      "file": "internal/sketch/lower/machinelaws.go",
-      "from": "\t\t\t\ttext += $Witness(g, name, start, g.starts[start], sigs)\n",
+      "file": "runtime/testkit/reach.go",
+      "from": "\t\t\t\ttext += Witness(g, name, start, g.Starts[start], sigs)\n",
       "to": "\t\t\t\ttext += \"\"\n",
       "rule": "types.md Laws 13: a sometimes law's witness prints as an Ergo test after its verdict.",
       "killers": [
@@ -3097,9 +3097,9 @@
     {
       "name": "x2-counterexample-checks-negation",
       "origin": "wf10/explorer/x2",
-      "file": "internal/sketch/lower/machinelaws.go",
-      "from": "\t\tcheck = []string{\"assert \" + g.pred + \"(r.State)\"}\n",
-      "to": "\t\tcheck = []string{\"assert !\" + g.pred + \"(r.State)\"}\n",
+      "file": "runtime/testkit/reach.go",
+      "from": "\t\tcheck = []string{\"assert \" + g.Pred + \"(r.State)\"}\n",
+      "to": "\t\tcheck = []string{\"assert !\" + g.Pred + \"(r.State)\"}\n",
       "rule": "types.md Laws 13: an always law's counterexample test asserts the predicate on the run's last state, so it fails by itself.",
       "killers": [
         "lower:TestMachineLawTables"
@@ -3112,9 +3112,9 @@
     {
       "name": "x2-witness-before-step",
       "origin": "wf10/explorer/x2",
-      "file": "internal/sketch/lower/machinelaws.go",
-      "from": "\t\t\t\t\tfor _, n := range nodes[1 : k+1] {\n\t\t\t\t\t\trun = append(run, n.sig)\n\t\t\t\t\t}\n\t\t\t\t\ttext += $Witness",
-      "to": "\t\t\t\t\tfor _, n := range nodes[1:k] {\n\t\t\t\t\t\trun = append(run, n.sig)\n\t\t\t\t\t}\n\t\t\t\t\ttext += $Witness",
+      "file": "runtime/testkit/reach.go",
+      "from": "\t\t\t\t\tfor _, n := range nodes[1 : k+1] {\n\t\t\t\t\t\trun = append(run, n.sig)\n\t\t\t\t\t}\n\t\t\t\t\ttext += Witness",
+      "to": "\t\t\t\t\tfor _, n := range nodes[1:k] {\n\t\t\t\t\t\trun = append(run, n.sig)\n\t\t\t\t\t}\n\t\t\t\t\ttext += Witness",
       "rule": "types.md Laws 13: a generated witness's test runs the whole run, so its predicate is checked on the state after the last step.",
       "killers": [
         "lower:TestMachineLawRuns"
@@ -3127,8 +3127,8 @@
     {
       "name": "x2-not-found-passes",
       "origin": "wf10/explorer/x2",
-      "file": "internal/sketch/lower/machinelaws.go",
-      "from": "\t\t$Refute(at, \"not found: no generated run reaches \"+$Goal(g, kind)+\"\\n\"+$Replay(g.file, $strings.TrimPrefix(name, \"law \"), replay))\n",
+      "file": "runtime/testkit/reach.go",
+      "from": "\t\tRefute(at, \"not found: no generated run reaches \"+Goal(g, kind)+\"\\n\"+Replay(g.File, strings.TrimPrefix(name, \"law \"), replay))\n",
       "to": "\t\treturn \"100 runs\"\n",
       "rule": "types.md Laws 13: a sometimes law with no witness in a search the budget stopped is not found, and fails.",
       "killers": [
@@ -3151,9 +3151,9 @@
     {
       "name": "native-case-stream-wrong",
       "origin": "wf10/l7-eval/EV3",
-      "file": "internal/sketch/lower/tests.go",
-      "from": "return &$Rand{stream: $testgen.New(seed, name), seed: seed}",
-      "to": "return &$Rand{stream: $testgen.New(seed+1, name), seed: seed}",
+      "file": "runtime/testkit/testkit.go",
+      "from": "return &Rand{stream: testgen.New(seed, name), seed: seed}",
+      "to": "return &Rand{stream: testgen.New(seed+1, name), seed: seed}",
       "rule": "Native and interpreted adapters receive the identical seed and full binding label.",
       "killers": ["lower:TestCasePlansAgreeWithGo"],
       "anchor": {"tests": ["lower:TestCasePlansAgreeWithGo"]}
@@ -3171,9 +3171,9 @@
     {
       "name": "x8-want-ignores-run",
       "origin": "wf10/explorer/x8",
-      "file": "internal/sketch/lower/tests.go",
-      "from": "func $Want(name string) bool { return $Only == \"\" || $Only == name }",
-      "to": "func $Want(name string) bool { return true }",
+      "file": "runtime/testkit/testkit.go",
+      "from": "func Want(name string) bool { return Only == \"\" || Only == name }",
+      "to": "func Want(name string) bool { return true }",
       "rule": "--run NAME runs that test or law alone; the explore leg fails when another verdict line appears.",
       "killers": [
         "examples:fetchpool",
@@ -3189,9 +3189,9 @@
     {
       "name": "x8-want-runs-none",
       "origin": "wf10/explorer/x8",
-      "file": "internal/sketch/lower/tests.go",
-      "from": "func $Want(name string) bool { return $Only == \"\" || $Only == name }",
-      "to": "func $Want(name string) bool { return $Only == \"\" }",
+      "file": "runtime/testkit/testkit.go",
+      "from": "func Want(name string) bool { return Only == \"\" || Only == name }",
+      "to": "func Want(name string) bool { return Only == \"\" }",
       "rule": "--run NAME runs NAME; the explore leg fails when the run printed no verdict of it.",
       "killers": [
         "examples:fetchpool",
@@ -3207,9 +3207,9 @@
     {
       "name": "x8-seed-drops-run",
       "origin": "wf10/explorer/x8",
-      "file": "internal/sketch/lower/tests.go",
-      "from": "\t$Only, _ = $Flag(\"run\")\n",
-      "to": "\t_, _ = $Flag(\"run\")\n",
+      "file": "runtime/testkit/testkit.go",
+      "from": "\tOnly, _ = Flag(\"run\")\n",
+      "to": "\t_, _ = Flag(\"run\")\n",
       "rule": "The test binary reads --run NAME with --seed, in one parser.",
       "killers": [
         "examples:fetchpool",

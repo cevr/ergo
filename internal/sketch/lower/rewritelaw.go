@@ -343,7 +343,7 @@ func (l *lowerer) rewriteRuns(b *strings.Builder, law *check.Law, label string, 
 	b.WriteString("\t\tif " + ok + " && " + r + ".Admitted == 0 {\n\t\t\t" + fmtPkg + ".Println(" + strconv.Quote("skip "+label+": "+why) + ")\n")
 	b.WriteString("\t\t\t" + l.helper("Record") + "(" + strconv.Quote(label) + ", nil, " + strconv.Quote(why) + ")\n")
 	b.WriteString("\t\t} else {\n")
-	b.WriteString("\t\t\tif " + ok + " {\n\t\t\t\t" + fmtPkg + ".Println(" + strconv.Quote("ok "+label+" (") + " + " + conv + ".Itoa(" + r + ".Admitted) + " + strconv.Quote(" cases, prefixes up to ") + " + " + conv + ".Itoa(" + r + ".deepest) + " + strconv.Quote(" operations)") + ")\n")
+	b.WriteString("\t\t\tif " + ok + " {\n\t\t\t\t" + fmtPkg + ".Println(" + strconv.Quote("ok "+label+" (") + " + " + conv + ".Itoa(" + r + ".Admitted) + " + strconv.Quote(" cases, prefixes up to ") + " + " + conv + ".Itoa(" + r + ".Deepest) + " + strconv.Quote(" operations)") + ")\n")
 	b.WriteString("\t\t\t} else {\n\t\t\t\t" + failed + "++\n")
 	b.WriteString("\t\t\t\t" + l.replayLine(law, strconv.Quote("--seed ")+" + "+conv+".FormatUint("+seed+", 10)") + "\n\t\t\t}\n")
 	b.WriteString("\t\t\t" + l.helper("Record") + "(" + strconv.Quote(label) + ", " + r + ", \"\")\n\t\t}\n\t}\n")
