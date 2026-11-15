@@ -120,9 +120,9 @@ func main() needs Console | Ambient {
 }
 
 // moduleDeps is `go list -deps` of the emitted module of o: every package
-// its link holds. It runs the go command, which loads the packages and
-// compiles none, because the closure of Go's standard library is the go
-// command's to compute.
+// its link holds. It builds Go because the closure of Go's standard
+// library is the go command's to compute, and only as far as `go list`
+// does: it loads the packages and compiles none, so it needs no full tier.
 func moduleDeps(t *testing.T, o *lowered) []string {
 	t.Helper()
 	root := t.TempDir()
