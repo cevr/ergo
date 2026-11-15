@@ -108,9 +108,18 @@ func (d *direct) baseLink(tg *target, all map[string]string, modinfo string) (st
 		d.report.Base = "image built"
 	}
 
+	imageKey := baseKey
+	layer, layerKey, err := d.layer(tg, all, baseKey, image)
+	if err != nil {
+		// The base image stands: a layer only spares the link work.
+		d.report.Base += ", no layer: " + err.Error()
+	} else if layer != nil {
+		image, imageKey = layer, layerKey
+	}
+
 	var k keyer
 	k.add("schema", baseSchema+" user link")
-	k.add("image", baseKey)
+	k.add("image", imageKey)
 	k.add("linker", d.t.BaseLink)
 	k.add("modinfo", modinfo)
 	for _, path := range slices.Sorted(mapKeys(all)) {
@@ -134,19 +143,18 @@ func (d *direct) baseLink(tg *target, all map[string]string, modinfo string) (st
 	args := []string{"-o", out, "-importcfg", cfg, "-buildmode=exe", "-buildid=" + buildID(key, 4), "-s", "-w",
 		"-ergouser=" + d.blob(image[1]), "-ergobase=" + d.blob(image[0]), "-ergostats=" + stats, d.blob(all[tg.main.Module])}
 	if err := d.runLink(d.t.BaseLink, args, stage.Links); err != nil {
-		if strings.Contains(err.Error(), cloneRefused) {
-			// Every later link would copy the image too: link in full,
-			// and keep no image the store cannot share.
-			_ = writeAtomic(filepath.Join(images, noClone), nil, d.stage)
-			trimImages(d.c.Root, 0, "")
-		}
+		d.refused(err)
 		return "", err
 	}
 	if data, err := os.ReadFile(stats); err == nil {
 		for line := range strings.Lines(string(data)) {
-			if v, ok := strings.CutPrefix(strings.TrimSpace(line), "bytes_written "); ok {
-				n, _ := strconv.ParseInt(v, 10, 64)
+			name, v, _ := strings.Cut(strings.TrimSpace(line), " ")
+			n, _ := strconv.ParseInt(v, 10, 64)
+			switch name {
+			case "bytes_written":
 				stage.Add(stage.UserLinkBytes, n)
+			case "packages_loaded":
+				stage.Add(stage.UserLinkPackages, n)
 			}
 		}
 	}
@@ -167,25 +175,39 @@ func (d *direct) baseLink(tg *target, all map[string]string, modinfo string) (st
 // buildBase compiles the image's stub main, which imports every package
 // of the image, links the image with its table, and records both.
 func (d *direct) buildBase(basePkgs []string, all map[string]string, baseKey string) ([]string, error) {
-	dir := filepath.Join(d.stage, "base")
+	return d.buildImage("base", basePkgs, basePkgs, all, baseKey, base.Stub, []string{"-checklinkname=0"}, stage.BaseImages)
+}
+
+// buildImage compiles a stub main that imports pkgs (and holds extra, a
+// Go file, when there is one), links it with the patched linker, flags
+// and a table into an image keyed key, and records both. cfgPkgs are the
+// packages of the link's import configuration.
+func (d *direct) buildImage(kind string, pkgs, cfgPkgs []string, all map[string]string, key string, extra []byte, flags []string, counter stage.Counter) ([]string, error) {
+	dir := filepath.Join(d.stage, kind)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, err
 	}
 	var imports strings.Builder
 	imports.WriteString("package main\n\n")
-	for _, path := range basePkgs {
+	for _, path := range pkgs {
 		fmt.Fprintf(&imports, "import _ %q\n", path)
 	}
-	files := []string{filepath.Join(dir, "imports.go"), filepath.Join(dir, "ergolink.go")}
+	if extra == nil {
+		imports.WriteString("\nfunc main() {}\n")
+	}
+	files := []string{filepath.Join(dir, "imports.go")}
 	if err := os.WriteFile(files[0], []byte(imports.String()), 0o644); err != nil {
 		return nil, err
 	}
-	if err := os.WriteFile(files[1], base.Stub, 0o644); err != nil {
-		return nil, err
+	if extra != nil {
+		files = append(files, filepath.Join(dir, "ergolink.go"))
+		if err := os.WriteFile(files[1], extra, 0o644); err != nil {
+			return nil, err
+		}
 	}
 	var cfg strings.Builder
 	cfg.WriteString("# import config\n")
-	for _, path := range basePkgs {
+	for _, path := range cfgPkgs {
 		fmt.Fprintf(&cfg, "packagefile %s=%s\n", path, d.blob(all[path]))
 	}
 	compileCfg := filepath.Join(dir, "importcfg")
@@ -193,22 +215,23 @@ func (d *direct) buildBase(basePkgs []string, all map[string]string, baseKey str
 		return nil, err
 	}
 	stub := filepath.Join(dir, "stub.a")
-	cmd := exec.Command(d.plan.Compile.Path, append([]string{"-o", stub, "-p", "main", "-importcfg", compileCfg, "-pack", "-trimpath=" + dir + "=>ergo/base"}, files...)...)
+	cmd := exec.Command(d.plan.Compile.Path, append([]string{"-o", stub, "-p", "main", "-importcfg", compileCfg, "-pack", "-trimpath=" + dir + "=>ergo/" + kind}, files...)...)
 	cmd.Dir = dir
 	cmd.Env = d.toolEnv("")
 	stage.Add(stage.Processes, 1)
 	if output, err := cmd.CombinedOutput(); err != nil {
-		return nil, fmt.Errorf("compile the base image's stub: %v: %s", err, firstLine(output))
+		return nil, fmt.Errorf("compile the %s image's stub: %v: %s", kind, err, firstLine(output))
 	}
 	linkCfg := filepath.Join(dir, "importcfg.link")
 	if err := os.WriteFile(linkCfg, []byte(cfg.String()+"packagefile main="+stub+"\n"), 0o644); err != nil {
 		return nil, err
 	}
-	exe, table := filepath.Join(dir, "base"), filepath.Join(dir, "base.table")
-	args := []string{"-o", exe, "-importcfg", linkCfg, "-buildmode=exe", "-buildid=" + buildID(baseKey, 4), "-s", "-w",
-		"-checklinkname=0", "-ergotable=" + table, stub}
-	if err := d.runLink(d.t.BaseLink, args, stage.BaseImages); err != nil {
-		return nil, fmt.Errorf("the base image: %w", err)
+	exe, table := filepath.Join(dir, kind), filepath.Join(dir, kind+".table")
+	args := append([]string{"-o", exe, "-importcfg", linkCfg, "-buildmode=exe", "-buildid=" + buildID(key, 4), "-s", "-w"}, flags...)
+	args = append(args, "-ergotable="+table, stub)
+	if err := d.runLink(d.t.BaseLink, args, counter); err != nil {
+		d.refused(err)
+		return nil, fmt.Errorf("the %s image: %w", kind, err)
 	}
 	exeDigest, err := d.storeMode(exe, 0o555)
 	if err != nil {
@@ -219,11 +242,146 @@ func (d *direct) buildBase(basePkgs []string, all map[string]string, baseKey str
 		return nil, err
 	}
 	images := filepath.Join(d.c.Root, "go", "images")
-	if err := writeAtomic(filepath.Join(images, baseKey), []byte(exeDigest+" "+tableDigest+"\n"), d.stage); err != nil {
+	if err := writeAtomic(filepath.Join(images, key), []byte(exeDigest+" "+tableDigest+"\n"), d.stage); err != nil {
 		return nil, err
 	}
-	trimImages(d.c.Root, imageBytes, baseKey)
+	trimImages(d.c.Root, imageBytes, key)
 	return []string{exeDigest, tableDigest}, nil
+}
+
+// refused records, when err is the patched linker's refusal to clone an
+// image, that the store cannot clone, and removes its images: every
+// later link would copy an image too, so they link in full.
+func (d *direct) refused(err error) {
+	if strings.Contains(err.Error(), cloneRefused) {
+		_ = writeAtomic(filepath.Join(d.c.Root, "go", "images", noClone), nil, d.stage)
+		trimImages(d.c.Root, 0, "")
+	}
+}
+
+// A layer (FT11e) is an image of the program's own packages that did not
+// change, linked on the base image: a user link against it loads only the
+// packages that changed, and main. Which packages changed is what the
+// program's last link against this base saw:
+//
+//	go/images/PROGRAM.last   each program package and its archive, at
+//	                         the last link of the program on this base
+//
+// The layer holds the packages whose archives the last link saw too,
+// less every one that imports a package that changed (its code calls the
+// changed package's), so the set is closed under the program's imports.
+// It is keyed by those packages' archives and the base image, and built,
+// as the base is, the second time a link wants it (LinkVariable=base: at
+// once). An edit loop that edits one package then links that package and
+// the packages that import it; the layer is a clone of the base with the
+// layer's module after it, so it costs the disk that module only.
+
+// layer returns the layer of the program's unchanged packages on the base
+// image baseKey (its executable and table digests) and its key, or nil
+// when there is none to link against.
+func (d *direct) layer(tg *target, all map[string]string, baseKey string, image []string) ([]string, string, error) {
+	imports := map[string][]string{}
+	var prog []string
+	for _, p := range tg.packages {
+		if within(p.ImportPath, tg.main.Module) && p.ImportPath != tg.main.Module {
+			prog = append(prog, p.ImportPath)
+			imports[p.ImportPath] = p.Imports
+		}
+	}
+	if len(prog) == 0 {
+		return nil, "", nil
+	}
+	slices.Sort(prog)
+	var hk keyer
+	hk.add("schema", baseSchema+" layer history")
+	hk.add("image", baseKey)
+	for _, path := range prog {
+		hk.add("package", path)
+	}
+	images := filepath.Join(d.c.Root, "go", "images")
+	history := filepath.Join(images, hk.sum()+".last")
+	last := map[string]string{}
+	if data, err := os.ReadFile(history); err == nil {
+		for line := range strings.Lines(string(data)) {
+			if path, archive, ok := strings.Cut(strings.TrimSpace(line), " "); ok {
+				last[path] = archive
+			}
+		}
+	}
+	var now strings.Builder
+	for _, path := range prog {
+		fmt.Fprintf(&now, "%s %s\n", path, all[path])
+	}
+	if err := writeAtomic(history, []byte(now.String()), d.stage); err != nil {
+		return nil, "", err
+	}
+	stable := layerable(prog, imports, all, last)
+	if len(stable) == 0 {
+		return nil, "", nil
+	}
+	var lk keyer
+	lk.add("schema", baseSchema+" layer")
+	lk.add("image", baseKey)
+	for _, path := range stable {
+		lk.add("package", path)
+		lk.add("archive", all[path])
+	}
+	layerKey := lk.sum()
+	if d.report.Base == "" {
+		d.report.Base = "image used"
+	}
+	if layer, ok := d.image(layerKey); ok {
+		d.report.Base += ", layer used"
+		return layer, layerKey, nil
+	}
+	seen := filepath.Join(images, layerKey+".seen")
+	if os.Getenv(LinkVariable) != "base" && !exists(seen) {
+		return nil, "", writeAtomic(seen, nil, d.stage)
+	}
+	var cfgPkgs []string
+	for _, path := range slices.Sorted(mapKeys(all)) {
+		if !within(path, tg.main.Module) || slices.Contains(stable, path) {
+			cfgPkgs = append(cfgPkgs, path)
+		}
+	}
+	layer, err := d.buildImage("layer", stable, cfgPkgs, all, layerKey, nil,
+		[]string{"-ergouser=" + d.blob(image[1]), "-ergobase=" + d.blob(image[0])}, stage.LayerImages)
+	if err != nil {
+		return nil, "", err
+	}
+	d.report.Base += ", layer built"
+	return layer, layerKey, nil
+}
+
+// layerable is the packages of prog whose archives (all) are the ones the
+// program's last link saw (last), less, transitively, every package that
+// imports one of prog that is not: the packages a layer may hold.
+func layerable(prog []string, imports map[string][]string, all, last map[string]string) []string {
+	keep := map[string]bool{}
+	for _, path := range prog {
+		keep[path] = last[path] != "" && last[path] == all[path]
+	}
+	for changed := true; changed; {
+		changed = false
+		for _, path := range prog {
+			if !keep[path] {
+				continue
+			}
+			for _, imp := range imports[path] {
+				if _, ours := imports[imp]; ours && !keep[imp] {
+					keep[path], changed = false, true
+					break
+				}
+			}
+		}
+	}
+	var out []string
+	for _, path := range prog {
+		if keep[path] {
+			out = append(out, path)
+		}
+	}
+	return out
 }
 
 // noClone is the mark, in go/images, of a store whose file system cannot

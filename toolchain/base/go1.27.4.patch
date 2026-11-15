@@ -113,10 +113,10 @@ index 79d985e..35f71f5 100644
  		// particular symbol. Instead, they are all listed together
 diff --git a/src/cmd/link/internal/ld/ergobase.go b/src/cmd/link/internal/ld/ergobase.go
 new file mode 100644
-index 0000000..74507d6
+index 0000000..8f9e83d
 --- /dev/null
 +++ b/src/cmd/link/internal/ld/ergobase.go
-@@ -0,0 +1,442 @@
+@@ -0,0 +1,455 @@
 +// Copyright 2026 The Ergo Authors. All rights reserved.
 +// Use of this source code is governed by a BSD-style
 +// license that can be found in the LICENSE file.
@@ -180,9 +180,7 @@ index 0000000..74507d6
 +	if *flagErgoTable == "" && *flagErgoUser == "" {
 +		return
 +	}
-+	if *flagErgoTable != "" && *flagErgoUser != "" {
-+		Exitf("-ergotable and -ergouser exclude each other")
-+	}
++
 +	if !ctxt.IsELF || !(ctxt.IsAMD64() || ctxt.IsARM64()) || ctxt.BuildMode != BuildModeExe {
 +		Exitf("the Ergo base image needs an internal exe link for linux/amd64 or linux/arm64")
 +	}
@@ -208,6 +206,10 @@ index 0000000..74507d6
 +func ergoWriteTable(ctxt *Link, file string) {
 +	if ctxt.LinkMode != LinkInternal {
 +		Exitf("-ergotable needs the internal link")
++	}
++	if ergoTab != nil {
++		ergoWriteLayerTable(ctxt, file)
++		return
 +	}
 +	ldr := ctxt.loader
 +	le := binary.LittleEndian
@@ -351,6 +353,16 @@ index 0000000..74507d6
 +
 +// lookup finds (name, ver) by binary search.
 +func (t *ergoTable) lookup(name string, ver int) (ergoRec, bool) {
++	i := t.index(name, ver)
++	if i < 0 {
++		return ergoRec{}, false
++	}
++	_, r := t.rec(i)
++	return r, true
++}
++
++// index is the record of (name, ver), or -1.
++func (t *ergoTable) index(name string, ver int) int {
 +	i := sort.Search(t.n, func(i int) bool {
 +		n, r := t.rec(i)
 +		if c := strings.Compare(n, name); c != 0 {
@@ -360,10 +372,10 @@ index 0000000..74507d6
 +	})
 +	if i < t.n {
 +		if n, r := t.rec(i); n == name && int(r.Ver) == ver {
-+			return r, true
++			return i
 +		}
 +	}
-+	return ergoRec{}, false
++	return -1
 +}
 +
 +var (
@@ -546,10 +558,11 @@ index 0000000..74507d6
 +	}
 +}
 +
-+// ergoMarkBase keeps every symbol of every base package (a base link).
++// ergoMarkBase keeps every symbol of every base package (a base link), or
++// of every package but main (a layer link: it loads the layer's alone).
 +func ergoMarkBase(d *deadcodePass) {
 +	d.ldr.ErgoAllDefs(func(pkg string, defs []loader.Sym) {
-+		if !ergoInBase(pkg) {
++		if ergoTab != nil && pkg == "main" || ergoTab == nil && !ergoInBase(pkg) {
 +			return
 +		}
 +		for _, s := range defs {
@@ -611,12 +624,168 @@ index 0000000..25a289e
 +func ergoClone(dst, src *os.File) error {
 +	return errors.New("no clone on this host")
 +}
+diff --git a/src/cmd/link/internal/ld/ergolayer.go b/src/cmd/link/internal/ld/ergolayer.go
+new file mode 100644
+index 0000000..a51b527
+--- /dev/null
++++ b/src/cmd/link/internal/ld/ergolayer.go
+@@ -0,0 +1,150 @@
++// Copyright 2026 The Ergo Authors. All rights reserved.
++// Use of this source code is governed by a BSD-style
++// license that can be found in the LICENSE file.
++
++package ld
++
++// A layer of the base image (FT11e). A layer link is a user link that
++// also writes a table (-ergouser, -ergobase and -ergotable): its root is a
++// stub main that imports the program's packages an edit did not change,
++// it keeps every symbol of them, and its output, a clone of the base with
++// the layer's module after it, is the image of a later user link. Its
++// table is the base's records and the layer's, and each package's
++// fingerprint and records, so a user link resolves to either module as it
++// resolves to the base alone. Three modules then run, chained: the base
++// (its stub's init chains in main.ergoLink[1], the layer's moduledata), the
++// layer, and the user's, which the user link chains after the layer's by
++// the layer's moduledata.next (ergoMerge). A layer is never a layer's base.
++
++import (
++	"cmd/internal/goobj"
++	"cmd/link/internal/loader"
++	"cmd/link/internal/sym"
++	"encoding/binary"
++	"os"
++	"sort"
++)
++
++// ergoLayerMD names, in a layer's table, the layer module's moduledata.
++const ergoLayerMD = "go:ergo.layermoduledata"
++
++// ergoWriteLayerTable writes the table of a layer link: the base's, with
++// the layer's records and packages added.
++func ergoWriteLayerTable(ctxt *Link, file string) {
++	if _, ok := ergoTab.lookup(ergoLayerMD, 0); ok {
++		Exitf("-ergotable: the base image is a layer already")
++	}
++	ldr := ctxt.loader
++	le := binary.LittleEndian
++	type ent struct {
++		name string
++		rec  ergoRec
++		base int        // its record in the base's table, or -1
++		sym  loader.Sym // the layer's symbol, or 0
++	}
++	ents := make([]ent, 0, ergoTab.n)
++	for i := range ergoTab.n {
++		name, r := ergoTab.rec(i)
++		ents = append(ents, ent{name, r, i, 0})
++	}
++	seen := map[loader.Sym]bool{}
++	ldr.ErgoAllDefs(func(pkg string, defs []loader.Sym) {
++		if pkg == "main" {
++			return // the layer's stub: a user link has its own main
++		}
++		for _, s := range defs {
++			if s == 0 || seen[s] || !ldr.AttrReachable(s) || ldr.SymSect(s) == nil || ergoIsBase(ldr, s) {
++				continue
++			}
++			seen[s] = true
++			name, v := ldr.SymName(s), ldr.SymVersion(s)
++			if name == "" || v >= sym.SymVerStatic || ergoTab.index(name, v) >= 0 {
++				continue // unnamed, file-local, or the base's copy stands
++			}
++			ents = append(ents, ent{name, ergoRec{Ver: uint32(v), Kind: uint32(ldr.SymType(s)), Value: uint64(ldr.SymValue(s)), Size: uint64(ldr.SymSize(s))}, -1, s})
++		}
++	})
++	md := ctxt.Moduledata
++	ents = append(ents, ent{ergoLayerMD, ergoRec{Kind: uint32(ldr.SymType(md)), Value: uint64(ldr.SymValue(md)), Size: uint64(ldr.SymSize(md))}, -1, 0})
++	sort.Slice(ents, func(i, j int) bool {
++		if ents[i].name != ents[j].name {
++			return ents[i].name < ents[j].name
++		}
++		return ents[i].rec.Ver < ents[j].rec.Ver
++	})
++	fromBase := make([]int32, ergoTab.n)
++	index := make(map[loader.Sym]int32, len(seen))
++	for i, e := range ents {
++		if e.base >= 0 {
++			fromBase[e.base] = int32(i)
++		} else if e.sym != 0 {
++			index[e.sym] = int32(i)
++		}
++	}
++	type pkgOut struct {
++		path string
++		fp   goobj.FingerprintType
++		defs []int32
++	}
++	var pkgs []pkgOut
++	for path, p := range ergoTab.pkgs {
++		defs := make([]int32, len(p.defs)/4)
++		for j := range defs {
++			if i := int32(le.Uint32(p.defs[4*j:])); i >= 0 {
++				defs[j] = fromBase[i]
++			} else {
++				defs[j] = -1
++			}
++		}
++		pkgs = append(pkgs, pkgOut{path, p.fp, defs})
++	}
++	ldr.ErgoPkgDefs(func(pkg string, fp goobj.FingerprintType, defs []loader.Sym) {
++		if pkg == "main" {
++			return
++		}
++		out := make([]int32, len(defs))
++		for j, s := range defs {
++			out[j] = -1
++			if ergoIsBase(ldr, s) {
++				if b := ergoTab.index(ldr.SymName(s), int(ldr.SymVersion(s))); b >= 0 {
++					out[j] = fromBase[b]
++				}
++			} else if i, ok := index[s]; ok {
++				out[j] = i
++			}
++		}
++		pkgs = append(pkgs, pkgOut{pkg, fp, out})
++	})
++	sort.Slice(pkgs, func(i, j int) bool { return pkgs[i].path < pkgs[j].path })
++
++	var names []byte
++	out := le.AppendUint32(nil, uint32(len(ents)))
++	for _, e := range ents {
++		names = append(names, e.name...)
++	}
++	out = le.AppendUint32(out, uint32(len(names)))
++	out = le.AppendUint32(out, uint32(len(pkgs)))
++	off := 0
++	for _, e := range ents {
++		out = le.AppendUint32(out, uint32(off))
++		out = le.AppendUint32(out, uint32(len(e.name)))
++		out = le.AppendUint32(out, e.rec.Ver)
++		out = le.AppendUint32(out, e.rec.Kind)
++		out = le.AppendUint64(out, e.rec.Value)
++		out = le.AppendUint64(out, e.rec.Size)
++		off += len(e.name)
++	}
++	out = append(out, names...)
++	for _, p := range pkgs {
++		out = le.AppendUint32(out, uint32(len(p.path)))
++		out = append(out, p.path...)
++		out = append(out, p.fp[:]...)
++		out = le.AppendUint32(out, uint32(len(p.defs)))
++		for _, i := range p.defs {
++			out = le.AppendUint32(out, uint32(i))
++		}
++	}
++	if err := os.WriteFile(file, out, 0o644); err != nil {
++		Exitf("-ergotable: %v", err)
++	}
++}
 diff --git a/src/cmd/link/internal/ld/ergomerge.go b/src/cmd/link/internal/ld/ergomerge.go
 new file mode 100644
-index 0000000..56c939d
+index 0000000..d2bf62f
 --- /dev/null
 +++ b/src/cmd/link/internal/ld/ergomerge.go
-@@ -0,0 +1,184 @@
+@@ -0,0 +1,191 @@
 +// Copyright 2026 The Ergo Authors. All rights reserved.
 +// Use of this source code is governed by a BSD-style
 +// license that can be found in the LICENSE file.
@@ -740,8 +909,15 @@ index 0000000..56c939d
 +		Exitf("-ergouser: the base image's main.ergoLink has no magic word")
 +	}
 +	// moduledata.next is its last field.
-+	words := le.AppendUint64(le.AppendUint64(nil, md), rec("runtime.firstmoduledata", 0).Size-8)
-+	writes = append(writes, ergoWrite{fileOff(link+8, 16), words})
++	next := rec("runtime.firstmoduledata", 0).Size - 8
++	if layer, ok := ergoTab.lookup(ergoLayerMD, 0); ok {
++		// The image is a layer (ergolayer.go): main.ergoLink names the
++		// layer's moduledata, whose next names the user's.
++		writes = append(writes, ergoWrite{fileOff(layer.Value+next, 8), le.AppendUint64(nil, md)})
++	} else {
++		words := le.AppendUint64(le.AppendUint64(nil, md), next)
++		writes = append(writes, ergoWrite{fileOff(link+8, 16), words})
++	}
 +	um := ldr.Lookup("main.main", abiInternalVer)
 +	if um == 0 || ergoIsBase(ldr, um) {
 +		Exitf("-ergouser: the user's objects define no main.main")

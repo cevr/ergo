@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"math"
 	"os"
 	"os/exec"
@@ -85,6 +86,86 @@ func TestTestLinksAgainstABaseImage(t *testing.T) {
 		}
 		if got.stdout != want.stdout || got.code != want.code {
 			t.Errorf("%s run printed (exit %d)\n%s\nthe static link (exit %d)\n%s", step.name, got.code, got.stdout, want.code, want.stdout)
+		}
+	}
+}
+
+// TestTestLinksAgainstALayer is the counted receipt of FT11e: in an edit
+// loop with ERGO_LINK=base (images at the first want), a test build of
+// p (lowered into the test binary's main, with its tests), which calls q
+// through r, links against a layer of the program's packages that did not
+// change since its last link, so an edit of p links main alone; an edit of
+// q links q and main against the base, and the next edit of p builds the
+// layer of the new q. Counted by the stage report
+// (user_link_packages, layer_images); every run prints what the static
+// link prints. It builds Go because the claim is about the links of real
+// test builds. Mutants: ft-layer-history-not-written (no layer is ever
+// wanted), ft-layer-key-no-archives (a layer of other archives is taken:
+// the linker refuses it and the build links in full).
+func TestTestLinksAgainstALayer(t *testing.T) {
+	if testing.Short() {
+		t.Skip("the counts of real test builds run in the full tier")
+	}
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" && runtime.GOARCH != "arm64" {
+		t.Skip("the base image is linux/amd64 and linux/arm64 only")
+	}
+	bin := buildTestCLI(t)
+	root := physicalTempDir(t)
+	smokeWrite(t, root, "ergo.mod", "module layered\n")
+	smokeWrite(t, root, "q/q.ergo", "func Base(n int) int { n * 10 }\n")
+	smokeWrite(t, root, "r/r.ergo", "import layered/q\n\nfunc Twice(n int) int { q.Base(n) * 2 }\n")
+	smokeWrite(t, root, "p/p.ergo", "import layered/r\n\nfunc twenty(n int) int { r.Twice(n) }\n\ntest Twenty { assert twenty(1) == 20 }\n")
+	run := func(link string) (string, string, map[string]int64) {
+		t.Helper()
+		report := filepath.Join(t.TempDir(), "stage.json")
+		command := exec.Command(bin, "test", "-work", "--count", "1", "./p")
+		command.Dir = root
+		command.Env = append(os.Environ(), "GOFLAGS=", "ERGO_LINK="+link, "ERGO_STAGE_REPORT="+report)
+		out, stderr, code := runSmokeCommand(t, command)
+		if code != 0 {
+			t.Fatalf("ERGO_LINK=%s: exit %d\n%s%s", link, code, out, stderr)
+		}
+		var line string
+		for l := range strings.Lines(string(stderr)) {
+			if l, ok := strings.CutPrefix(l, "LINK="); ok {
+				line = strings.TrimSpace(l)
+			}
+		}
+		return string(out), line, readStageReport(t, report)
+	}
+	edits := 0
+	edit := func(file string) func() {
+		return func() {
+			edits++
+			data, err := os.ReadFile(filepath.Join(root, file))
+			if err != nil {
+				t.Fatal(err)
+			}
+			smokeWrite(t, root, file, string(data)+fmt.Sprintf("\nfunc edit%d() int { %d }\n", edits, edits))
+		}
+	}
+	steps := []struct {
+		name     string
+		edit     func()
+		packages int64 // user_link_packages: p, q, r and main, or fewer
+		layers   int64
+		layer    string // in the LINK line
+	}{
+		{"first", func() {}, 2, 0, ""},
+		{"edit p", edit("p/p.ergo"), 1, 1, "layer built"},
+		{"edit p again", edit("p/p.ergo"), 1, 0, "layer used"},
+		{"edit q", func() { smokeWrite(t, root, "q/q.ergo", "func Base(n int) int { n * 5 * 2 }\n") }, 2, 0, ""},
+		{"edit p after q", edit("p/p.ergo"), 1, 1, "layer built"},
+	}
+	for _, step := range steps {
+		step.edit()
+		got, line, counts := run("base")
+		want, _, _ := run("static")
+		if counts["user_link_packages"] != step.packages || counts["layer_images"] != step.layers || !strings.Contains(line, step.layer) || step.layer == "" && strings.Contains(line, "layer") {
+			t.Errorf("%s: %q, %d packages loaded, %d layers linked; want %d, %d and %q", step.name, line, counts["user_link_packages"], counts["layer_images"], step.packages, step.layers, step.layer)
+		}
+		if got != want {
+			t.Errorf("%s printed\n%s\nthe static link\n%s", step.name, got, want)
 		}
 	}
 }

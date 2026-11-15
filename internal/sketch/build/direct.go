@@ -77,7 +77,9 @@ type Report struct {
 	Linked           bool
 	// Base says how a build with Toolchain.BaseLink linked: "image used",
 	// "image built", "image wanted once" (a static link), or "full link: "
-	// and why the base path did not link (direct_base.go).
+	// and why the base path did not link (direct_base.go), and then
+	// ", layer used" or ", layer built" when it linked against a layer of
+	// the program's unchanged packages.
 	Base string
 	// Pinned counts the reused compiles taken from a runtime pin set.
 	Pinned int

@@ -58,6 +58,18 @@ var Inited []string
 
 func init() { Inited = append(Inited, "lib") }
 
+// Kept is a pointerful global of the library the collector scans.
+var Kept []*Rect
+
+func Keep(n int) {
+	for i := range n {
+		Kept = append(Kept, &Rect{W: float64(i)})
+	}
+}
+
+// Shapes converts Rect to fmt.Stringer in the library: an itab main makes too.
+func Shapes() []fmt.Stringer { return []fmt.Stringer{Rect{W: 1, H: 1}, Rect{W: 2, H: 2}} }
+
 const Version = 1
 `
 
@@ -94,6 +106,11 @@ var big [1 << 12]struct {
 	e error
 }
 
+// tag is a type of main's module alone with an itab of its own.
+type tag string
+
+func (t tag) String() string { return string(t) }
+
 var order = []string{}
 
 func init() { order = append(order, "main") }
@@ -106,6 +123,17 @@ func here() string {
 
 func main() {
 	fmt.Println("init", lib.Inited, order)
+	lib.Keep(1 << 10)
+	runtime.GC()
+	w := 0.0
+	for _, r := range lib.Kept {
+		w += r.W
+	}
+	shapes := lib.Shapes()
+	fmt.Println("kept", w, shapes, shapes[0] == fmt.Stringer(lib.Rect{W: 1, H: 1}))
+	var st fmt.Stringer = tag("t")
+	var dyn any = tag("t")
+	fmt.Println("itab", st == dyn.(fmt.Stringer), shapes[1] == any(lib.Rect{W: 2, H: 2}).(fmt.Stringer))
 	var s fmt.Stringer = lib.Rect{W: 2, H: 3}
 	fmt.Println(s, reflect.TypeOf(s), reflect.TypeOf(s).NumMethod())
 	var a any = s
@@ -412,6 +440,20 @@ func (w *baseWork) userLink(name, image, table string) (string, map[string]int) 
 	return exe, readStats(w.t, stats)
 }
 
+// layerImage links a layer of ex/lib (lib, its archive) on the base
+// image: a stub main importing it, linked against the image with a table
+// of its own (ergolayer.go). It returns the layer and its table.
+func (w *baseWork) layerImage(name, image, table, lib string) (string, string) {
+	w.t.Helper()
+	cfg := w.importcfg(name+".cfg", "packagefile ex/lib="+lib)
+	stub := w.compilePkg("main", name+"-stub", cfg, map[string]string{"layer.go": "package main\n\nimport _ \"ex/lib\"\n\nfunc main() {}\n"})
+	linkCfg := w.importcfg(name+".link.cfg", "packagefile ex/lib="+lib, "packagefile main="+stub)
+	exe, layerTable := filepath.Join(w.dir, name), filepath.Join(w.dir, name+".table")
+	w.run(w.patched, "-o", exe, "-importcfg", linkCfg, "-buildmode=exe", "-buildid=b", "-s", "-w",
+		"-ergouser="+table, "-ergobase="+image, "-ergotable="+layerTable, stub)
+	return exe, layerTable
+}
+
 func readStats(t *testing.T, file string) map[string]int {
 	t.Helper()
 	data, err := os.ReadFile(file)
@@ -494,6 +536,40 @@ func TestBaseImageAgrees(t *testing.T) {
 			if got != want {
 				t.Errorf("env %q: the user link printed\n%s\nthe static link\n%s", env, got, want)
 			}
+		}
+	})
+}
+
+// TestLayerAgrees: a program linked against a layer of its library on the
+// base image (three modules: the base, the layer with ex/lib, the
+// program's main) does what its static link does, at the default
+// collector and at GOGC=1 with the checkmark check; its user link loads
+// main alone (the counted guard of FT11e: a link against a layer loads
+// only the packages the layer lacks); and a main compiled against another
+// ex/lib than the layer's is refused as a stale image. Mutants:
+// ft-layer-not-chained, ft-layer-itabs-not-added, ft-layer-table-no-pkgs,
+// ft-layer-records-dropped.
+func TestLayerAgrees(t *testing.T) {
+	forBaseArches(t, func(t *testing.T, goarch string) {
+		w := newBaseWork(t, goarch, baseLib)
+		static := w.link(w.stock, "static", "-s", "-w")
+		image, table := w.baseImage("base")
+		layer, layerTable := w.layerImage("layer", image, table, filepath.Join(w.dir, "lib.a"))
+		user, stats := w.userLink("user", layer, layerTable)
+		if stats["packages_loaded"] != 1 {
+			t.Errorf("the user link against the layer loaded %d packages, not main alone", stats["packages_loaded"])
+		}
+		for _, env := range [][]string{nil, {"GOGC=1", "GODEBUG=gccheckmark=1"}} {
+			want, got := w.outcome(static, env...), w.outcome(user, env...)
+			if got != want {
+				t.Errorf("env %q: the user link against a layer printed\n%s\nthe static link\n%s", env, got, want)
+			}
+		}
+		w.compileProgram(strings.Replace(baseLib, "const Version = 1", "const Version = 2\n\nfunc More() int { return Version }", 1))
+		out, err := w.try(w.patched, "-o", filepath.Join(w.dir, "stale"), "-importcfg", w.cfg, "-buildmode=exe", "-buildid=b", "-s", "-w",
+			"-ergouser="+layerTable, "-ergobase="+layer, filepath.Join(w.dir, "main.a"))
+		if err == nil || !strings.Contains(out, "stale base image") {
+			t.Errorf("a user link against a layer of another ex/lib: err %v\n%s", err, out)
 		}
 	})
 }

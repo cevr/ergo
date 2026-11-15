@@ -25,12 +25,14 @@ func lock(l unsafe.Pointer)
 //go:linkname unlock runtime.unlock
 func unlock(l unsafe.Pointer)
 
-// init chains the user module after the base's, as a plugin's load does.
-// It runs after the runtime set up the base's module alone, so the
-// runtime's type deduplication (typelinksinit) saw one module: the user
-// link resolved every type both modules define to the base's. The user
-// link set runtime.lastmoduledatap to the user's moduledata, so
-// runtime.main runs the user module's inittasks next.
+// init chains the user module after the base's, as a plugin's load does,
+// and with it any module the user link chained after that one (a layer's
+// user module: the layer's moduledata.next names it). It runs after the
+// runtime set up the base's module alone, so the runtime's type
+// deduplication (typelinksinit) saw one module: the user link resolved
+// every type the modules share to its first definition. The user link
+// set runtime.lastmoduledatap to the last moduledata, so runtime.main
+// runs the chained modules' inittasks next, in order.
 func init() {
 	md := unsafe.Pointer(ergoLink[1])
 	if md == nil {
@@ -39,7 +41,9 @@ func init() {
 	*(*unsafe.Pointer)(unsafe.Add(unsafe.Pointer(&firstmoduledata), ergoLink[2])) = md
 	modulesinit()
 	lock(unsafe.Pointer(&itabLock))
-	addModuleItabs(md)
+	for ; md != nil; md = *(*unsafe.Pointer)(unsafe.Add(md, ergoLink[2])) {
+		addModuleItabs(md)
+	}
 	unlock(unsafe.Pointer(&itabLock))
 }
 
