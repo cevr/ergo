@@ -1,0 +1,10 @@
+# The patched Go linker of the base image (test-speed plan §3.6, design
+# B1; FT11b). ergo applies the patch to the pristine source of this Go
+# release and builds cmd/link once (internal/toolchain, BaseLinker). The
+# patched linker without its flags (-ergotable, -ergouser) links as the
+# stock one does, byte for byte. A port line names a Go release the patch
+# is ported to and the patch ergo applies to it; a Go without a port line
+# links in full, never against a base image.
+go go1.27.4
+patch go1.27.4.patch sha256:ee857d82c89e62840466482c8480aaa5f9631b734bcb3524f433acd30e7df19c
+port go1.27.4 go1.27.4.patch

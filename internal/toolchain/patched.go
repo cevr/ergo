@@ -185,30 +185,8 @@ func hostTools() string { return runtime.GOOS + "_" + runtime.GOARCH }
 // patched files under tmp/src, links the release into tmp/goroot and
 // builds the patched compile into it.
 func patchInto(tmp, source string, port port, build func(source, overlay, out string) error) error {
-	applied, err := ApplyPatch(source, port.data)
+	overlayFile, err := writeOverlay(tmp, source, port)
 	if err != nil {
-		return err
-	}
-	if len(applied.Rejected) > 0 {
-		return fmt.Errorf("%s does not apply to %s: %s", port.name, source, strings.Join(applied.Rejected, "; "))
-	}
-	overlay := map[string]string{}
-	for _, name := range slices.Sorted(mapKeys(applied.Files)) {
-		file := filepath.Join(tmp, filepath.FromSlash(name))
-		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
-			return err
-		}
-		if err := os.WriteFile(file, applied.Files[name], 0o644); err != nil {
-			return err
-		}
-		overlay[filepath.Join(source, filepath.FromSlash(name))] = file
-	}
-	data, err := json.Marshal(struct{ Replace map[string]string }{overlay})
-	if err != nil {
-		return err
-	}
-	overlayFile := filepath.Join(tmp, "overlay.json")
-	if err := os.WriteFile(overlayFile, data, 0o644); err != nil {
 		return err
 	}
 	goroot := filepath.Join(tmp, "goroot")
@@ -216,6 +194,36 @@ func patchInto(tmp, source string, port port, build func(source, overlay, out st
 		return err
 	}
 	return build(source, overlayFile, filepath.Join(goroot, "pkg", "tool", hostTools(), "compile"+exe()))
+}
+
+// writeOverlay applies the port's patch to the release at source, writes
+// the patched files under tmp/src and the go command's overlay naming them
+// to tmp/overlay.json, and returns that file.
+func writeOverlay(tmp, source string, port port) (string, error) {
+	applied, err := ApplyPatch(source, port.data)
+	if err != nil {
+		return "", err
+	}
+	if len(applied.Rejected) > 0 {
+		return "", fmt.Errorf("%s does not apply to %s: %s", port.name, source, strings.Join(applied.Rejected, "; "))
+	}
+	overlay := map[string]string{}
+	for _, name := range slices.Sorted(mapKeys(applied.Files)) {
+		file := filepath.Join(tmp, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+			return "", err
+		}
+		if err := os.WriteFile(file, applied.Files[name], 0o644); err != nil {
+			return "", err
+		}
+		overlay[filepath.Join(source, filepath.FromSlash(name))] = file
+	}
+	data, err := json.Marshal(struct{ Replace map[string]string }{overlay})
+	if err != nil {
+		return "", err
+	}
+	overlayFile := filepath.Join(tmp, "overlay.json")
+	return overlayFile, os.WriteFile(overlayFile, data, 0o644)
 }
 
 func mapKeys[V any](m map[string]V) func(func(string) bool) {
@@ -284,7 +292,13 @@ func buildCompileFor(goos, goarch string) func(source, overlay, out string) erro
 }
 
 func runBuildCompile(source, overlay, out string, target []string) error {
-	cmd := exec.Command(filepath.Join(source, "bin", "go"+exe()), "build", "-trimpath", "-overlay="+overlay, "-o", out, "cmd/compile")
+	return runBuildTool(source, overlay, out, target, "cmd/compile")
+}
+
+// runBuildTool builds the release's tool (cmd/compile, cmd/link) with the
+// overlay's patched files into out.
+func runBuildTool(source, overlay, out string, target []string, tool string) error {
+	cmd := exec.Command(filepath.Join(source, "bin", "go"+exe()), "build", "-trimpath", "-overlay="+overlay, "-o", out, tool)
 	cmd.Dir = filepath.Join(source, "src")
 	env := slices.DeleteFunc(os.Environ(), func(kv string) bool {
 		name, _, _ := strings.Cut(kv, "=")
@@ -298,7 +312,7 @@ func runBuildCompile(source, overlay, out string, target []string) error {
 	stage.Add(stage.GoCommands, 1)
 	stage.Add(stage.Processes, 1)
 	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("go build cmd/compile: %v\n%s", err, stderr.String())
+		return fmt.Errorf("go build %s: %v\n%s", tool, err, stderr.String())
 	}
 	return nil
 }
@@ -432,6 +446,11 @@ type port struct {
 // portOf reads the lock: the port line of release, and the patch it names,
 // whose content must be the lock's digest.
 func portOf(lockFS fs.FS, release string) (port, error) {
+	return portOfLock(lockFS, release, "toolchain/ir/lock", "the IR compiler patch")
+}
+
+// portOfLock is portOf for the lock at lockName, of the patch what.
+func portOfLock(lockFS fs.FS, release, lockName, what string) (port, error) {
 	data, err := fs.ReadFile(lockFS, "lock")
 	if err != nil {
 		return port{}, err
@@ -452,7 +471,7 @@ func portOf(lockFS fs.FS, release string) (port, error) {
 		}
 	}
 	if name == "" {
-		return port{}, fmt.Errorf("Go %s has no port of the IR compiler patch (toolchain/ir/lock ports %s); build with one of those (ERGO_GO)", release, strings.Join(ported, ", "))
+		return port{}, fmt.Errorf("Go %s has no port of %s (%s ports %s); build with one of those (ERGO_GO)", release, what, lockName, strings.Join(ported, ", "))
 	}
 	patch, err := fs.ReadFile(lockFS, name)
 	if err != nil {
@@ -461,7 +480,7 @@ func portOf(lockFS fs.FS, release string) (port, error) {
 	sum := sha256.Sum256(patch)
 	digest := hex.EncodeToString(sum[:])
 	if digests[name] != digest {
-		return port{}, fmt.Errorf("toolchain/ir/lock does not lock %s at its content (sha256:%s)", name, digest)
+		return port{}, fmt.Errorf("%s does not lock %s at its content (sha256:%s)", lockName, name, digest)
 	}
 	return port{name: name, digest: digest, data: patch}, nil
 }

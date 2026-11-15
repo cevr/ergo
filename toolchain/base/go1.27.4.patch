@@ -1,0 +1,933 @@
+diff --git a/src/cmd/link/internal/ld/data.go b/src/cmd/link/internal/ld/data.go
+index 4a27db5..a299a20 100644
+--- a/src/cmd/link/internal/ld/data.go
++++ b/src/cmd/link/internal/ld/data.go
+@@ -494,7 +494,13 @@ func (st *relocSymState) relocsym(s loader.Sym, P []byte) {
+ 
+ 			// The method offset tables using this relocation expect the offset to be relative
+ 			// to the start of the first text section, even if there are multiple.
+-			if sect.Name == ".text" {
++			if ergoBaseSect != nil && sect == ergoBaseSect {
++				// Ergo: an offset into the base, from the user module's types.
++				if rst == sym.STEXT {
++					st.err.Errorf(s, "-ergouser: a text offset into the base image: %s", ldr.SymName(rs))
++				}
++				o = ldr.SymValue(rs) - int64(ldr.SymSect(ldr.Lookup("runtime.types", 0)).Vaddr) + r.Add()
++			} else if sect.Name == ".text" {
+ 				o = ldr.SymValue(rs) - int64(Segtext.Sections[0].Vaddr) + r.Add()
+ 				if target.IsWasm() {
+ 					// On Wasm, textoff (e.g. in the method table) is just the function index,
+diff --git a/src/cmd/link/internal/ld/deadcode.go b/src/cmd/link/internal/ld/deadcode.go
+index c540a8f..b8f5fd2 100644
+--- a/src/cmd/link/internal/ld/deadcode.go
++++ b/src/cmd/link/internal/ld/deadcode.go
+@@ -42,7 +42,7 @@ func (d *deadcodePass) init() {
+ 	if buildcfg.Experiment.FieldTrack {
+ 		d.ldr.Reachparent = make([]loader.Sym, d.ldr.NSym())
+ 	}
+-	d.dynlink = d.ctxt.DynlinkingGo()
++	d.dynlink = d.ctxt.DynlinkingGo() || *flagErgoUser != ""
+ 
+ 	if d.ctxt.BuildMode == BuildModeShared {
+ 		// Mark all symbols defined in this library as reachable when
+@@ -66,7 +66,7 @@ func (d *deadcodePass) init() {
+ 
+ 	// In a normal binary, start at main.main and the init
+ 	// functions and mark what is reachable from there.
+-	if d.ctxt.linkShared && (d.ctxt.BuildMode == BuildModeExe || d.ctxt.BuildMode == BuildModePIE) {
++	if *flagErgoUser != "" || d.ctxt.linkShared && (d.ctxt.BuildMode == BuildModeExe || d.ctxt.BuildMode == BuildModePIE) {
+ 		names = append(names, "main.main", "main..inittask")
+ 	} else {
+ 		// The external linker refers main symbol directly.
+@@ -124,6 +124,9 @@ func (d *deadcodePass) init() {
+ 		d.mark(s, 0)
+ 	}
+ 
++	if *flagErgoTable != "" {
++		ergoMarkBase(d)
++	}
+ 	d.mapinitnoop = d.ldr.Lookup("runtime.mapinitnoop", abiInternalVer)
+ 	if d.mapinitnoop == 0 {
+ 		panic("could not look up runtime.mapinitnoop")
+@@ -163,7 +166,7 @@ func (d *deadcodePass) flood() {
+ 				// When build with "-linkshared", we can't tell if the
+ 				// interface method in itab will be used or not.
+ 				// Ignore the weak attribute.
+-				if d.ctxt.linkShared && d.ldr.IsItab(symIdx) {
++				if (d.ctxt.linkShared || *flagErgoUser != "") && d.ldr.IsItab(symIdx) {
+ 					convertWeakToStrong = true
+ 				}
+ 				// If the program uses plugins, we can no longer treat
+@@ -218,7 +221,7 @@ func (d *deadcodePass) flood() {
+ 					// means "the Type field of that itab".
+ 					rs = decodeItabType(d.ldr, d.ctxt.Arch, rs)
+ 				}
+-				if !d.ldr.IsGoType(rs) && !d.ctxt.linkShared {
++				if !d.ldr.IsGoType(rs) && !d.ctxt.linkShared && *flagErgoUser == "" {
+ 					panic(fmt.Sprintf("R_USEIFACE in %s references %s which is not a type or itab", d.ldr.SymName(symIdx), d.ldr.SymName(rs)))
+ 				}
+ 				if !d.ldr.AttrUsedInIface(rs) {
+@@ -233,7 +236,7 @@ func (d *deadcodePass) flood() {
+ 				// R_USEIFACEMETHOD is a marker relocation that marks an interface
+ 				// method as used.
+ 				rs := r.Sym()
+-				if d.ctxt.linkShared && (d.ldr.SymType(rs) == sym.SDYNIMPORT || d.ldr.SymType(rs) == sym.Sxxx) {
++				if ergoIsBase(d.ldr, rs) || d.ctxt.linkShared && (d.ldr.SymType(rs) == sym.SDYNIMPORT || d.ldr.SymType(rs) == sym.Sxxx) {
+ 					// Don't decode symbol from shared library (we'll mark all exported methods anyway).
+ 					// We check for both SDYNIMPORT and Sxxx because name-mangled symbols haven't
+ 					// been resolved at this point.
+@@ -446,7 +449,7 @@ func deadcode(ctxt *Link) {
+ 	d.init()
+ 	d.flood()
+ 
+-	if ctxt.DynlinkingGo() {
++	if ctxt.DynlinkingGo() || *flagErgoUser != "" {
+ 		// Exported methods may satisfy interfaces we don't know
+ 		// about yet when dynamically linking.
+ 		d.reflectSeen = true
+diff --git a/src/cmd/link/internal/ld/decodesym.go b/src/cmd/link/internal/ld/decodesym.go
+index 79d985e..3357d0b 100644
+--- a/src/cmd/link/internal/ld/decodesym.go
++++ b/src/cmd/link/internal/ld/decodesym.go
+@@ -216,6 +216,11 @@ func decodetypeStr(ldr *loader.Loader, arch *sys.Arch, symIdx loader.Sym) string
+ }
+ 
+ func decodetypeGcmask(ctxt *Link, s loader.Sym) []byte {
++	if ergoIsBase(ctxt.loader, s) && ctxt.loader.IsExternal(s) { // Ergo: a base type's mask is in the base's bytes
++		symData := ctxt.loader.Data(s)
++		bits := decodetypePtrdata(ctxt.Arch, symData) / int64(ctxt.Arch.PtrSize)
++		return ergoBaseData(decodetypeGcprogShlib(ctxt, symData), uint64((bits+7)/8))
++	}
+ 	if ctxt.loader.SymType(s) == sym.SDYNIMPORT {
+ 		symData := ctxt.loader.Data(s)
+ 		addr := decodetypeGcprogShlib(ctxt, symData)
+diff --git a/src/cmd/link/internal/ld/ergobase.go b/src/cmd/link/internal/ld/ergobase.go
+new file mode 100644
+index 0000000..d3babb3
+--- /dev/null
++++ b/src/cmd/link/internal/ld/ergobase.go
+@@ -0,0 +1,513 @@
++// Copyright 2026 The Ergo Authors. All rights reserved.
++// Use of this source code is governed by a BSD-style
++// license that can be found in the LICENSE file.
++
++package ld
++
++// Ergo's base image (Ergo's toolchain/base patch; design B1 of its
++// test-speed plan, §3.6). Two modes, each under one flag; without them the
++// linker is stock.
++//
++// A base link (-ergotable=FILE) links a stub main that imports every
++// package of the base. Dead code keeps every symbol of every package but
++// main, so any user module can resolve against it, and the link writes a
++// table beside the executable: every placed symbol, sorted by name and ABI
++// version, with its kind, address and size; and per package, the
++// fingerprint of its object and its package symbols in index order.
++//
++// A user link (-ergouser=TABLE -ergobase=EXE) loads only the packages the
++// table does not have. A reference into a base package resolves through
++// the table; a type descriptor or an itab that the user's objects also
++// define resolves to the base's copy, so type identity stays pointer
++// equality across the two modules. The user module is laid out above the
++// base, with its own moduledata, and the output is the base's bytes, the
++// user's segments and a new program header table. Three words of the
++// base change: runtime.lastmoduledatap names the user's moduledata, so
++// runtime.main runs the user's inittasks after the base's; main.ergoLink,
++// a variable of the stub, names it too, and the stub's init chains it in
++// as a plugin's load does (it runs after the runtime set up the base's
++// module alone); and the stub's main.main jumps to the user's.
++//
++// Linux, amd64 only (ELF). Everything else refuses.
++
++import (
++	"bytes"
++	"cmd/internal/goobj"
++	"cmd/internal/obj"
++	"cmd/link/internal/loader"
++	"cmd/link/internal/sym"
++	"debug/elf"
++	"encoding/binary"
++	"flag"
++	"fmt"
++	"os"
++	"sort"
++	"strings"
++)
++
++var (
++	flagErgoTable = flag.String("ergotable", "", "Ergo: link a base image and write its symbol table to `file`")
++	flagErgoUser  = flag.String("ergouser", "", "Ergo: link the user's packages against the base image whose table is `file`")
++	flagErgoExe   = flag.String("ergobase", "", "Ergo: the base image `executable` of a user link")
++	flagErgoStats = flag.String("ergostats", "", "Ergo: write the counts of a user link to `file`")
++)
++
++// ergoMagic is main.ergoLink[0] in the stub: "ergolink".
++const ergoMagic = 0x6572676f6c696e6b
++
++// ergoCheckFlags refuses a mode on a target it does not support.
++func ergoCheckFlags(ctxt *Link) {
++	if *flagErgoTable == "" && *flagErgoUser == "" {
++		return
++	}
++	if *flagErgoTable != "" && *flagErgoUser != "" {
++		Exitf("-ergotable and -ergouser exclude each other")
++	}
++	if !ctxt.IsELF || !ctxt.IsAMD64() || ctxt.BuildMode != BuildModeExe {
++		Exitf("the Ergo base image needs an internal exe link for linux/amd64")
++	}
++	if *flagErgoUser != "" && *flagErgoExe == "" {
++		Exitf("-ergouser needs -ergobase")
++	}
++}
++
++// ergoRec is one record of the table.
++type ergoRec struct {
++	NameOff, NameLen uint32
++	Ver, Kind        uint32
++	Value, Size      uint64
++}
++
++const ergoRecSize = 32
++
++// ergoWriteTable writes the table of a base link.
++//
++//	u32 records, u32 name bytes, u32 packages
++//	records (32 bytes each), names
++//	per package: u32 len, path, 32-byte fingerprint, u32 n, n × u32 record (or ^0)
++func ergoWriteTable(ctxt *Link, file string) {
++	if ctxt.LinkMode != LinkInternal {
++		Exitf("-ergotable needs the internal link")
++	}
++	ldr := ctxt.loader
++	le := binary.LittleEndian
++	type ent struct {
++		name string
++		sym  loader.Sym
++		rec  ergoRec
++	}
++	var ents []ent
++	for s := loader.Sym(1); s < loader.Sym(ldr.NSym()); s++ {
++		if !ldr.AttrReachable(s) || ldr.SymSect(s) == nil {
++			continue
++		}
++		name := ldr.SymName(s)
++		v := ldr.SymVersion(s)
++		if name == "" || v >= sym.SymVerStatic {
++			continue // unnamed or file-local: no user object names it
++		}
++		ents = append(ents, ent{name, s, ergoRec{Ver: uint32(v), Kind: uint32(ldr.SymType(s)), Value: uint64(ldr.SymValue(s)), Size: uint64(ldr.SymSize(s))}})
++	}
++	sort.Slice(ents, func(i, j int) bool {
++		if ents[i].name != ents[j].name {
++			return ents[i].name < ents[j].name
++		}
++		return ents[i].rec.Ver < ents[j].rec.Ver
++	})
++	index := make(map[loader.Sym]int32, len(ents))
++	for i, e := range ents {
++		index[e.sym] = int32(i)
++	}
++	var pkgs []byte
++	npkg := 0
++	ldr.ErgoPkgDefs(func(pkg string, fp goobj.FingerprintType, defs []loader.Sym) {
++		if pkg == "main" {
++			return // the stub: a user link has its own main
++		}
++		npkg++
++		pkgs = le.AppendUint32(pkgs, uint32(len(pkg)))
++		pkgs = append(pkgs, pkg...)
++		pkgs = append(pkgs, fp[:]...)
++		pkgs = le.AppendUint32(pkgs, uint32(len(defs)))
++		for _, s := range defs {
++			i, ok := index[s]
++			if !ok {
++				i = -1
++			}
++			pkgs = le.AppendUint32(pkgs, uint32(i))
++		}
++	})
++	var names bytes.Buffer
++	out := le.AppendUint32(nil, uint32(len(ents)))
++	for _, e := range ents {
++		names.WriteString(e.name)
++	}
++	out = le.AppendUint32(out, uint32(names.Len()))
++	out = le.AppendUint32(out, uint32(npkg))
++	off := 0
++	for _, e := range ents {
++		out = le.AppendUint32(out, uint32(off))
++		out = le.AppendUint32(out, uint32(len(e.name)))
++		out = le.AppendUint32(out, e.rec.Ver)
++		out = le.AppendUint32(out, e.rec.Kind)
++		out = le.AppendUint64(out, e.rec.Value)
++		out = le.AppendUint64(out, e.rec.Size)
++		off += len(e.name)
++	}
++	out = append(out, names.Bytes()...)
++	out = append(out, pkgs...)
++	if err := os.WriteFile(file, out, 0o644); err != nil {
++		Exitf("-ergotable: %v", err)
++	}
++}
++
++// ergoTable is the table of the base a user link resolves against.
++type ergoTable struct {
++	n     int
++	recs  []byte
++	names []byte
++	pkgs  map[string]ergoPkg
++}
++
++type ergoPkg struct {
++	fp   goobj.FingerprintType
++	defs []byte // 4 bytes per package symbol: its record, or ^0
++}
++
++func ergoReadTable(file string) *ergoTable {
++	data, err := os.ReadFile(file)
++	if err != nil {
++		Exitf("-ergouser: %v", err)
++	}
++	t, err := ergoParseTable(data)
++	if err != nil {
++		Exitf("-ergouser: %s: %v", file, err)
++	}
++	return t
++}
++
++func ergoParseTable(data []byte) (t *ergoTable, err error) {
++	defer func() {
++		if recover() != nil {
++			t, err = nil, fmt.Errorf("a truncated table")
++		}
++	}()
++	le := binary.LittleEndian
++	n, nnames, npkg := int(le.Uint32(data)), int(le.Uint32(data[4:])), int(le.Uint32(data[8:]))
++	at := 12
++	t = &ergoTable{n: n, recs: data[at : at+n*ergoRecSize], pkgs: make(map[string]ergoPkg, npkg)}
++	at += n * ergoRecSize
++	t.names = data[at : at+nnames]
++	at += nnames
++	for range npkg {
++		l := int(le.Uint32(data[at:]))
++		pkg := string(data[at+4 : at+4+l])
++		at += 4 + l
++		var p ergoPkg
++		copy(p.fp[:], data[at:at+len(p.fp)])
++		at += len(p.fp)
++		nd := int(le.Uint32(data[at:]))
++		at += 4
++		p.defs = data[at : at+4*nd]
++		at += 4 * nd
++		t.pkgs[pkg] = p
++	}
++	if at != len(data) {
++		return nil, fmt.Errorf("%d bytes after the last package", len(data)-at)
++	}
++	return t, nil
++}
++
++func (t *ergoTable) rec(i int) (string, ergoRec) {
++	le := binary.LittleEndian
++	b := t.recs[i*ergoRecSize:]
++	r := ergoRec{
++		NameOff: le.Uint32(b), NameLen: le.Uint32(b[4:]),
++		Ver: le.Uint32(b[8:]), Kind: le.Uint32(b[12:]),
++		Value: le.Uint64(b[16:]), Size: le.Uint64(b[24:]),
++	}
++	return string(t.names[r.NameOff : r.NameOff+r.NameLen]), r
++}
++
++// lookup finds (name, ver) by binary search.
++func (t *ergoTable) lookup(name string, ver int) (ergoRec, bool) {
++	i := sort.Search(t.n, func(i int) bool {
++		n, r := t.rec(i)
++		if c := strings.Compare(n, name); c != 0 {
++			return c > 0
++		}
++		return int(r.Ver) >= ver
++	})
++	if i < t.n {
++		if n, r := t.rec(i); n == name && int(r.Ver) == ver {
++			return r, true
++		}
++	}
++	return ergoRec{}, false
++}
++
++var (
++	ergoTab      *ergoTable
++	ergoExe      *elf.File    // the base executable of a user link
++	ergoBaseSect *sym.Section // the section every base symbol claims: never laid out
++	ergoLoaded   int          // packages a user link loaded
++	ergoFromBase int          // symbols a user link took from the base
++	ergoWon      int          // of them, defined by the user's objects too
++)
++
++// ergoIsBase reports a symbol a user link takes from the base.
++func ergoIsBase(ldr *loader.Loader, s loader.Sym) bool {
++	return ergoBaseSect != nil && ldr.SymSect(s) == ergoBaseSect
++}
++
++// ergoInBase reports whether a user link takes pkg from the base. In a
++// base link it reports the packages whose every symbol stays.
++func ergoInBase(pkg string) bool {
++	if ergoTab != nil {
++		_, ok := ergoTab.pkgs[pkg]
++		return ok
++	}
++	return pkg != "main"
++}
++
++// ergoSkipLib reports whether a user link leaves lib to the base, after
++// checking that the user's objects were compiled against the same object.
++func ergoSkipLib(lib *sym.Library) bool {
++	if *flagErgoUser == "" {
++		return false
++	}
++	p, ok := ergoTab.pkgs[lib.Pkg]
++	if !ok {
++		ergoLoaded++
++		return false
++	}
++	if !lib.Fingerprint.IsZero() && lib.Fingerprint != p.fp {
++		Exitf("-ergouser: the base image's %s is not the package %s was compiled against (a stale base image)", lib.Pkg, lib.Srcref)
++	}
++	return true
++}
++
++// ergoBaseData reads size bytes at addr from the base executable.
++func ergoBaseData(addr, size uint64) []byte {
++	for _, p := range ergoExe.Progs {
++		if p.Type == elf.PT_LOAD && p.Vaddr <= addr && addr+size <= p.Vaddr+p.Filesz {
++			b := make([]byte, size)
++			if _, err := p.ReadAt(b, int64(addr-p.Vaddr)); err != nil {
++				Exitf("-ergobase: %v", err)
++			}
++			return b
++		}
++	}
++	return nil
++}
++
++// ergoFill gives s, a symbol of the base, the table's record r. A type
++// descriptor gets its bytes (relocated) for the decodetype functions.
++func ergoFill(ldr *loader.Loader, s loader.Sym, r ergoRec) {
++	if ldr.SymType(s) != 0 {
++		return
++	}
++	su := ldr.MakeSymbolUpdater(s)
++	su.SetType(sym.SymKind(r.Kind))
++	su.SetSize(int64(r.Size))
++	if name := ldr.SymName(s); strings.HasPrefix(name, "type:") && !strings.HasPrefix(name, "type:.") {
++		su.SetData(ergoBaseData(r.Value, r.Size))
++	}
++	ldr.SetAttrSpecial(s, true)
++	ldr.SetAttrReachable(s, true)
++	ldr.SetSymValue(s, int64(r.Value))
++	ldr.SetSymSect(s, ergoBaseSect)
++	ergoFromBase++
++}
++
++// ergoHooks starts a user link: it reads the table and the base, places
++// the user module above the base, and sets the loader's callbacks.
++func ergoHooks(ctxt *Link) {
++	ergoTab = ergoReadTable(*flagErgoUser)
++	f, err := elf.Open(*flagErgoExe)
++	if err != nil {
++		Exitf("-ergobase: %v", err)
++	}
++	ergoExe = f
++	ergoBaseSect = ctxt.loader.NewSection()
++	ergoBaseSect.Name = ".ergobase"
++	var end uint64
++	for _, p := range ergoExe.Progs {
++		if p.Type == elf.PT_LOAD && p.Vaddr+p.Memsz > end {
++			end = p.Vaddr + p.Memsz
++		}
++	}
++	*FlagTextAddr = int64(end+0xfffff)&^0xfffff + int64(HEADR)
++	loader.ErgoGuard = func(s loader.Sym) bool { return ergoIsBase(ctxt.loader, s) }
++	loader.ErgoPkgSym = func(pkg string, idx uint32) loader.Sym {
++		p, ok := ergoTab.pkgs[pkg]
++		if !ok || int(idx)*4 >= len(p.defs) {
++			Exitf("-ergouser: symbol %d of %s is not in the base image", idx, pkg)
++		}
++		i := int32(binary.LittleEndian.Uint32(p.defs[idx*4:]))
++		if i < 0 {
++			Exitf("-ergouser: symbol %d of %s is not placed in the base image", idx, pkg)
++		}
++		name, r := ergoTab.rec(int(i))
++		s := ctxt.loader.LookupOrCreateSym(name, int(r.Ver))
++		ergoFill(ctxt.loader, s, r)
++		return s
++	}
++	loader.ErgoLookup = func(name string, ver int) loader.Sym {
++		r, ok := ergoTab.lookup(name, ver)
++		if !ok {
++			return 0
++		}
++		s := ctxt.loader.LookupOrCreateSym(name, ver)
++		ergoFill(ctxt.loader, s, r)
++		return s
++	}
++	loader.ErgoBuiltin = func(name string, abi int) loader.Sym {
++		v := sym.ABIToVersion(obj.ABI(abi))
++		s := ctxt.loader.LookupOrCreateSym(name, v)
++		if r, ok := ergoTab.lookup(name, v); ok {
++			ergoFill(ctxt.loader, s, r)
++		}
++		return s
++	}
++}
++
++// ergoResolve, after the user's objects are loaded, gives every symbol
++// they reference and do not define the base's record, and resolves a type
++// descriptor or itab that both modules define to the base's ("base
++// wins"). A symbol the table lacks stays undefined: the link fails.
++func ergoResolve(ctxt *Link) {
++	ldr := ctxt.loader
++	for s := loader.Sym(1); s < loader.Sym(ldr.NSym()); s++ {
++		if ldr.SymType(s) == 0 {
++			if r, ok := ergoTab.lookup(ldr.SymName(s), ldr.SymVersion(s)); ok {
++				ergoFill(ldr, s, r)
++			}
++			continue
++		}
++		if !ldr.AttrDuplicateOK(s) || ldr.IsExternal(s) || ldr.SymVersion(s) != 0 {
++			continue
++		}
++		name := ldr.SymName(s)
++		if !(strings.HasPrefix(name, "type:") && !strings.HasPrefix(name, "type:.") || strings.HasPrefix(name, "go:itab.")) {
++			continue
++		}
++		if r, ok := ergoTab.lookup(name, 0); ok {
++			ldr.SetAttrSpecial(s, true)
++			ldr.SetSymValue(s, int64(r.Value))
++			ldr.SetSymSect(s, ergoBaseSect)
++			ergoFromBase++
++			ergoWon++
++		}
++	}
++}
++
++// ergoMarkBase keeps every symbol of every base package (a base link).
++func ergoMarkBase(d *deadcodePass) {
++	d.ldr.ErgoAllDefs(func(pkg string, defs []loader.Sym) {
++		if !ergoInBase(pkg) {
++			return
++		}
++		for _, s := range defs {
++			if s != 0 && d.ldr.SymType(s) != sym.Sxxx {
++				d.mark(s, 0)
++			}
++		}
++	})
++}
++
++// ergoMerge writes the output of a user link: the base's bytes, the user
++// module's segments after them, a program header table for both at the
++// end, and the three changed words of the base.
++func ergoMerge(ctxt *Link, out string) {
++	if ctxt.LinkMode != LinkInternal {
++		Exitf("-ergouser needs the internal link")
++	}
++	ldr := ctxt.loader
++	le := binary.LittleEndian
++	base, err := os.ReadFile(*flagErgoExe)
++	if err != nil {
++		Exitf("-ergobase: %v", err)
++	}
++	user, err := os.ReadFile(out)
++	if err != nil {
++		Exitf("-ergouser: %v", err)
++	}
++	uf, err := elf.NewFile(bytes.NewReader(user))
++	if err != nil {
++		Exitf("-ergouser: %v", err)
++	}
++	const page = 0x1000
++	d := (uint64(len(base)) + page - 1) &^ (page - 1)
++	img := make([]byte, d, d+uint64(len(user))+1024)
++	copy(img, base)
++	img = append(img, user...)
++	for len(img)%8 != 0 {
++		img = append(img, 0)
++	}
++	phoff, phnum := le.Uint64(base[0x20:]), int(le.Uint16(base[0x38:]))
++	newoff := uint64(len(img))
++	img = append(img, base[phoff:phoff+uint64(phnum)*56]...)
++	n := phnum
++	for _, p := range uf.Progs {
++		if p.Type != elf.PT_LOAD {
++			continue
++		}
++		var ph [56]byte
++		le.PutUint32(ph[0:], uint32(elf.PT_LOAD))
++		le.PutUint32(ph[4:], uint32(p.Flags))
++		le.PutUint64(ph[8:], p.Off+d)
++		le.PutUint64(ph[16:], p.Vaddr)
++		le.PutUint64(ph[24:], p.Paddr)
++		le.PutUint64(ph[32:], p.Filesz)
++		le.PutUint64(ph[40:], p.Memsz)
++		le.PutUint64(ph[48:], p.Align)
++		img = append(img, ph[:]...)
++		n++
++	}
++	le.PutUint64(img[0x20:], newoff)
++	le.PutUint16(img[0x38:], uint16(n))
++
++	at := func(addr, size uint64) []byte {
++		for _, p := range ergoExe.Progs {
++			if p.Type == elf.PT_LOAD && p.Vaddr <= addr && addr+size <= p.Vaddr+p.Filesz {
++				return img[p.Off+addr-p.Vaddr:][:size]
++			}
++		}
++		Exitf("-ergouser: the base's word at %#x is not in its file", addr)
++		return nil
++	}
++	rec := func(name string, ver int) ergoRec {
++		r, ok := ergoTab.lookup(name, ver)
++		if !ok {
++			Exitf("-ergouser: the base image has no %s", name)
++		}
++		return r
++	}
++	md := uint64(ldr.SymValue(ctxt.Moduledata))
++	le.PutUint64(at(rec("runtime.lastmoduledatap", 0).Value, 8), md)
++	link := at(rec("main.ergoLink", 0).Value, 24)
++	if le.Uint64(link) != ergoMagic {
++		Exitf("-ergouser: the base image's main.ergoLink has no magic word")
++	}
++	le.PutUint64(link[8:], md)
++	// moduledata.next is its last field.
++	le.PutUint64(link[16:], rec("runtime.firstmoduledata", 0).Size-8)
++	um := ldr.Lookup("main.main", abiInternalVer)
++	if um == 0 || ergoIsBase(ldr, um) {
++		Exitf("-ergouser: the user's objects define no main.main")
++	}
++	bm := rec("main.main", abiInternalVer).Value
++	jmp := at(bm, 5)
++	jmp[0] = 0xe9 // JMP rel32
++	le.PutUint32(jmp[1:], uint32(int32(int64(ldr.SymValue(um))-int64(bm+5))))
++	if err := os.WriteFile(out, img, 0o755); err != nil {
++		Exitf("-ergouser: %v", err)
++	}
++	if *flagErgoStats != "" {
++		stats := fmt.Sprintf("packages_loaded %d\nsymbols %d\nfrom_base %d\nwon %d\n", ergoLoaded, ldr.NSym(), ergoFromBase, ergoWon)
++		if err := os.WriteFile(*flagErgoStats, []byte(stats), 0o644); err != nil {
++			Exitf("-ergostats: %v", err)
++		}
++	}
++}
+diff --git a/src/cmd/link/internal/ld/inittask.go b/src/cmd/link/internal/ld/inittask.go
+index ccf90b8..ffade31 100644
+--- a/src/cmd/link/internal/ld/inittask.go
++++ b/src/cmd/link/internal/ld/inittask.go
+@@ -63,7 +63,7 @@ func (ctxt *Link) inittasks() {
+ 	// If the runtime is one of the packages we are building,
+ 	// initialize the runtime_inittasks variable.
+ 	ldr := ctxt.loader
+-	if ldr.Lookup("runtime.runtime_inittasks", 0) != 0 {
++	if *flagErgoUser == "" && ldr.Lookup("runtime.runtime_inittasks", 0) != 0 {
+ 		t := ctxt.inittaskSym([]string{"runtime..inittask"}, "go:runtime.inittasks")
+ 
+ 		// This slice header is already defined in runtime/proc.go, so we update it here with new contents.
+@@ -130,8 +130,11 @@ func (ctxt *Link) inittaskSym(rootNames []string, symName string) loader.Sym {
+ 			if r.Type() != objabi.R_INITORDER {
+ 				continue
+ 			}
+-			ndeps++
+ 			s := r.Sym()
++			if ergoIsBase(ldr, s) {
++				continue // Ergo: the base image runs its own
++			}
++			ndeps++
+ 			edges = append(edges, edge{from: x, to: s})
+ 			if _, ok := m[s]; ok {
+ 				continue // already found
+diff --git a/src/cmd/link/internal/ld/lib.go b/src/cmd/link/internal/ld/lib.go
+index cb88f49..f8a14bb 100644
+--- a/src/cmd/link/internal/ld/lib.go
++++ b/src/cmd/link/internal/ld/lib.go
+@@ -541,10 +541,18 @@ func (ctxt *Link) loadlib() {
+ 		return ctxt.loader.SymName(s)
+ 	}
+ 
++	ergoCheckFlags(ctxt)
++	if *flagErgoUser != "" {
++		ergoHooks(ctxt)
++	}
++
+ 	// ctxt.Library grows during the loop, so not a range loop.
+ 	i := 0
+ 	for ; i < len(ctxt.Library); i++ {
+ 		lib := ctxt.Library[i]
++		if ergoSkipLib(lib) {
++			continue
++		}
+ 		if lib.Shlib == "" {
+ 			if ctxt.Debugvlog > 1 {
+ 				ctxt.Logf("autolib: %s (from %s)\n", lib.File, lib.Objref)
+@@ -566,6 +574,9 @@ func (ctxt *Link) loadlib() {
+ 	loadinternal(ctxt, "runtime")
+ 	for ; i < len(ctxt.Library); i++ {
+ 		lib := ctxt.Library[i]
++		if ergoSkipLib(lib) {
++			continue
++		}
+ 		if lib.Shlib == "" {
+ 			loadobjfile(ctxt, lib)
+ 		}
+@@ -604,6 +615,9 @@ func (ctxt *Link) loadlib() {
+ 
+ 	// Add non-package symbols and references of externally defined symbols.
+ 	ctxt.loader.LoadSyms(ctxt.Arch)
++	if *flagErgoUser != "" {
++		ergoResolve(ctxt)
++	}
+ 
+ 	// Load symbols from shared libraries, after all Go object symbols are loaded.
+ 	for _, lib := range ctxt.Library {
+@@ -872,7 +886,11 @@ func (ctxt *Link) linksetup() {
+ 
+ 	var moduledata loader.Sym
+ 	var mdsb *loader.SymbolBuilder
+-	if ctxt.BuildMode == BuildModePlugin {
++	if *flagErgoUser != "" {
++		moduledata = ctxt.loader.LookupOrCreateSym("local.ergousermoduledata", 0)
++		mdsb = ctxt.loader.MakeSymbolUpdater(moduledata)
++		ctxt.loader.SetAttrLocal(moduledata, true)
++	} else if ctxt.BuildMode == BuildModePlugin {
+ 		moduledata = ctxt.loader.LookupOrCreateSym("local.pluginmoduledata", 0)
+ 		mdsb = ctxt.loader.MakeSymbolUpdater(moduledata)
+ 		ctxt.loader.SetAttrLocal(moduledata, true)
+diff --git a/src/cmd/link/internal/ld/main.go b/src/cmd/link/internal/ld/main.go
+index 19ed197..7668423 100644
+--- a/src/cmd/link/internal/ld/main.go
++++ b/src/cmd/link/internal/ld/main.go
+@@ -443,6 +443,9 @@ func Main(arch *sys.Arch, theArch Arch) {
+ 	dwarfcompress(ctxt)
+ 	bench.Start("layout")
+ 	filesize := ctxt.layout(order)
++	if *flagErgoTable != "" {
++		ergoWriteTable(ctxt, *flagErgoTable)
++	}
+ 
+ 	// Write out the output file.
+ 	// It is split into two parts (Asmb and Asmb2). The first
+@@ -477,6 +480,10 @@ func Main(arch *sys.Arch, theArch Arch) {
+ 
+ 	bench.Start("Munmap")
+ 	ctxt.Out.Close() // Close handles Munmapping if necessary.
++	if *flagErgoUser != "" {
++		bench.Start("ergoMerge")
++		ergoMerge(ctxt, *flagOutfile)
++	}
+ 
+ 	bench.Start("hostlink")
+ 	ctxt.hostlink()
+diff --git a/src/cmd/link/internal/ld/pcln.go b/src/cmd/link/internal/ld/pcln.go
+index 08c4d4d..31dc30e 100644
+--- a/src/cmd/link/internal/ld/pcln.go
++++ b/src/cmd/link/internal/ld/pcln.go
+@@ -210,7 +210,7 @@ func genInlTreeSym(ctxt *Link, cu *sym.CompilationUnit, fi loader.FuncInfo, arch
+ 		if inlFunc.Valid() {
+ 			funcID = inlFunc.FuncID()
+ 			startLine = inlFunc.StartLine()
+-		} else if !ctxt.linkShared {
++		} else if !ctxt.linkShared && *flagErgoUser == "" { // Ergo: an inlined base function (the table has no FuncInfo)
+ 			// Inlined functions are always Go functions, and thus
+ 			// must have FuncInfo.
+ 			//
+@@ -479,6 +479,9 @@ func (state *pclntab) generatePctab(ctxt *Link, funcs []loader.Sym) {
+ 	// Walk the functions, finding offset to store each pcdata.
+ 	seen := make(map[loader.Sym]struct{})
+ 	saveOffset := func(pcSym loader.Sym) {
++		if pcSym == 0 {
++			return // Ergo: a base link keeps a function with no pc table
++		}
+ 		if _, ok := seen[pcSym]; !ok {
+ 			datSize := ldr.SymSize(pcSym)
+ 			if datSize != 0 {
+diff --git a/src/cmd/link/internal/ld/symtab.go b/src/cmd/link/internal/ld/symtab.go
+index e1bddec..3694254 100644
+--- a/src/cmd/link/internal/ld/symtab.go
++++ b/src/cmd/link/internal/ld/symtab.go
+@@ -771,7 +771,7 @@ func (ctxt *Link) symtab(pcln *pclntab) []sym.SymKind {
+ 	}
+ 
+ 	hasmain := ctxt.BuildMode == BuildModeExe || ctxt.BuildMode == BuildModePIE
+-	if hasmain {
++	if hasmain && *flagErgoUser == "" { // Ergo: the base image is the main module
+ 		moduledata.AddUint8(1)
+ 	} else {
+ 		moduledata.AddUint8(0)
+@@ -785,6 +785,9 @@ func (ctxt *Link) symtab(pcln *pclntab) []sym.SymKind {
+ 	moduledata.SetSize(decodetypeSize(ctxt.Arch, ldr.Data(moduledatatype)))
+ 	moduledata.Grow(moduledata.Size())
+ 
++	if *flagErgoUser != "" {
++		return symGroupType // Ergo: the merge sets the base's (ergoMerge)
++	}
+ 	lastmoduledatap := ldr.CreateSymForUpdate("runtime.lastmoduledatap", 0)
+ 	if lastmoduledatap.Type() != sym.SDYNIMPORT {
+ 		lastmoduledatap.SetType(sym.SNOPTRDATA)
+diff --git a/src/cmd/link/internal/loader/ergo.go b/src/cmd/link/internal/loader/ergo.go
+new file mode 100644
+index 0000000..71506ff
+--- /dev/null
++++ b/src/cmd/link/internal/loader/ergo.go
+@@ -0,0 +1,67 @@
++// Copyright 2026 The Ergo Authors. All rights reserved.
++// Use of this source code is governed by a BSD-style
++// license that can be found in the LICENSE file.
++
++package loader
++
++import (
++	"cmd/internal/goobj"
++	"sort"
++)
++
++// Ergo's base image (cmd/link/internal/ld/ergobase.go). In a user link the
++// packages the base image has are not loaded: an indexed reference into
++// one resolves through ErgoPkgSym (the base's table), a builtin through
++// ErgoBuiltin, and a lookup by name that finds nothing through
++// ErgoLookup. All are nil outside a user link, and the loader is stock.
++const ergoVirtual = 1 << 31
++
++var (
++	ErgoPkgSym  func(pkg string, idx uint32) Sym
++	ErgoBuiltin func(name string, abi int) Sym
++	ErgoLookup  func(name string, ver int) Sym
++	// ErgoGuard reports a symbol of the base, which a user link never
++	// updates (MakeSymbolUpdater panics).
++	ErgoGuard func(Sym) bool
++)
++
++// ergoPkgIndex is the virtual object index of pkg, a package of the base
++// that a user object references by index.
++func (l *Loader) ergoPkgIndex(pkg string) uint32 {
++	if l.ergoPkgIdx == nil {
++		l.ergoPkgIdx = map[string]uint32{}
++	}
++	v, ok := l.ergoPkgIdx[pkg]
++	if !ok {
++		v = ergoVirtual + uint32(len(l.ergoPkgs))
++		l.ergoPkgs = append(l.ergoPkgs, pkg)
++		l.ergoPkgIdx[pkg] = v
++	}
++	return v
++}
++
++// ErgoPkgDefs calls f with each package's path, the fingerprint of its Go
++// object and its package symbols in index order, the packages sorted by
++// path (the base's table).
++func (l *Loader) ErgoPkgDefs(f func(pkg string, fp goobj.FingerprintType, defs []Sym)) {
++	pkgs := make([]string, 0, len(l.objByPkg))
++	for pkg := range l.objByPkg {
++		pkgs = append(pkgs, pkg)
++	}
++	sort.Strings(pkgs)
++	for _, pkg := range pkgs {
++		r := l.objs[l.objByPkg[pkg]]
++		f(pkg, r.Fingerprint(), r.syms[:r.ndef])
++	}
++}
++
++// ErgoAllDefs calls f with each Go object's package path and every symbol
++// it defines (package, hashed and non-package).
++func (l *Loader) ErgoAllDefs(f func(pkg string, defs []Sym)) {
++	for _, r := range l.objs[1:] {
++		if r == nil || r.Reader == nil {
++			continue
++		}
++		f(r.unit.Lib.Pkg, r.syms[:r.NAlldef()])
++	}
++}
+diff --git a/src/cmd/link/internal/loader/loader.go b/src/cmd/link/internal/loader/loader.go
+index 04601b3..26237ad 100644
+--- a/src/cmd/link/internal/loader/loader.go
++++ b/src/cmd/link/internal/loader/loader.go
+@@ -211,6 +211,9 @@ type Loader struct {
+ 
+ 	objByPkg map[string]uint32 // map package path to the index of its Go object reader
+ 
++	ergoPkgs   []string // Ergo: base packages referenced by index (ergo.go)
++	ergoPkgIdx map[string]uint32
++
+ 	anonVersion int // most recently assigned ext static sym pseudo-version
+ 
+ 	// Bitmaps and other side structures used to store data used to store
+@@ -562,7 +565,12 @@ func (l *Loader) newExtSym(name string, ver int) Sym {
+ // returning its Sym index if found. If the lookup fails, a new external
+ // Sym will be created, entered into the lookup tables, and returned.
+ func (l *Loader) LookupOrCreateSym(name string, ver int) Sym {
+-	i := l.Lookup(name, ver)
++	var i Sym
++	if ver >= sym.SymVerStatic || ver < 0 {
++		i = l.extStaticSyms[nameVer{name, ver}]
++	} else {
++		i = l.symsByName[ver][name]
++	}
+ 	if i != 0 {
+ 		return i
+ 	}
+@@ -710,11 +718,20 @@ func (l *Loader) resolve(r *oReader, s goobj.SymRef) Sym {
+ 		if bi := l.builtinSyms[s.SymIdx]; bi != 0 {
+ 			return bi
+ 		}
++		if ErgoBuiltin != nil {
++			name, abi := goobj.BuiltinName(int(s.SymIdx))
++			bi := ErgoBuiltin(name, abi)
++			l.builtinSyms[s.SymIdx] = bi
++			return bi
++		}
+ 		l.reportMissingBuiltin(int(s.SymIdx), r.unit.Lib.Pkg)
+ 		return 0
+ 	case goobj.PkgIdxSelf:
+ 		rr = r
+ 	default:
++		if o := r.pkg[p]; o >= ergoVirtual {
++			return ErgoPkgSym(l.ergoPkgs[o-ergoVirtual], s.SymIdx)
++		}
+ 		rr = l.objs[r.pkg[p]]
+ 	}
+ 	return l.toGlobal(rr, s.SymIdx)
+@@ -750,7 +767,10 @@ func (l *Loader) Lookup(name string, ver int) Sym {
+ 	if ver >= sym.SymVerStatic || ver < 0 {
+ 		return l.extStaticSyms[nameVer{name, ver}]
+ 	}
+-	return l.symsByName[ver][name]
++	if s := l.symsByName[ver][name]; s != 0 || ErgoLookup == nil {
++		return s
++	}
++	return ErgoLookup(name, ver)
+ }
+ 
+ // Check that duplicate symbols have same contents.
+@@ -2390,6 +2410,9 @@ func loadObjRefs(l *Loader, r *oReader, arch *sys.Arch) {
+ 	for i := 1; i < npkg; i++ { // PkgIdx 0 is a dummy invalid package
+ 		pkg := r.Pkg(i)
+ 		objidx, ok := l.objByPkg[pkg]
++		if !ok && ErgoPkgSym != nil {
++			objidx, ok = l.ergoPkgIndex(pkg), true
++		}
+ 		if !ok {
+ 			log.Fatalf("%v: reference to nonexistent package %s", r.unit.Lib, pkg)
+ 		}
+diff --git a/src/cmd/link/internal/loader/symbolbuilder.go b/src/cmd/link/internal/loader/symbolbuilder.go
+index d385dec..acce768 100644
+--- a/src/cmd/link/internal/loader/symbolbuilder.go
++++ b/src/cmd/link/internal/loader/symbolbuilder.go
+@@ -40,6 +40,9 @@ func (l *Loader) MakeSymbolUpdater(symIdx Sym) *SymbolBuilder {
+ 	if symIdx == 0 {
+ 		panic("can't update the null symbol")
+ 	}
++	if ErgoGuard != nil && ErgoGuard(symIdx) {
++		panic("FT11a: a user link updates the base symbol " + l.SymName(symIdx))
++	}
+ 	if !l.IsExternal(symIdx) {
+ 		// Create a clone with the same name/version/kind etc.
+ 		l.cloneToExternal(symIdx)

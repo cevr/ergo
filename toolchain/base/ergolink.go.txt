@@ -1,0 +1,46 @@
+package main
+
+import "unsafe"
+
+// ergoLink is written by a user link (cmd/link's ergoMerge): [0] is a
+// magic word, [1] the address of the user module's moduledata, [2] the
+// offset of moduledata.next. [1] is 0 in the base image alone.
+var ergoLink = [3]uintptr{0x6572676f6c696e6b, 0, 0}
+
+//go:linkname firstmoduledata runtime.firstmoduledata
+var firstmoduledata byte
+
+//go:linkname itabLock runtime.itabLock
+var itabLock byte
+
+//go:linkname modulesinit runtime.modulesinit
+func modulesinit()
+
+//go:linkname addModuleItabs runtime.addModuleItabs
+func addModuleItabs(md unsafe.Pointer)
+
+//go:linkname lock runtime.lock
+func lock(l unsafe.Pointer)
+
+//go:linkname unlock runtime.unlock
+func unlock(l unsafe.Pointer)
+
+// init chains the user module after the base's, as a plugin's load does.
+// It runs after the runtime set up the base's module alone, so the
+// runtime's type deduplication (typelinksinit) saw one module: the user
+// link resolved every type both modules define to the base's. The user
+// link set runtime.lastmoduledatap to the user's moduledata, so
+// runtime.main runs the user module's inittasks next.
+func init() {
+	md := unsafe.Pointer(ergoLink[1])
+	if md == nil {
+		return
+	}
+	*(*unsafe.Pointer)(unsafe.Add(unsafe.Pointer(&firstmoduledata), ergoLink[2])) = md
+	modulesinit()
+	lock(unsafe.Pointer(&itabLock))
+	addModuleItabs(md)
+	unlock(unsafe.Pointer(&itabLock))
+}
+
+func main() {}
