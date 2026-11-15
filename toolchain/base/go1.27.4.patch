@@ -626,10 +626,10 @@ index 0000000..25a289e
 +}
 diff --git a/src/cmd/link/internal/ld/ergolayer.go b/src/cmd/link/internal/ld/ergolayer.go
 new file mode 100644
-index 0000000..a51b527
+index 0000000..9de65e4
 --- /dev/null
 +++ b/src/cmd/link/internal/ld/ergolayer.go
-@@ -0,0 +1,150 @@
+@@ -0,0 +1,148 @@
 +// Copyright 2026 The Ergo Authors. All rights reserved.
 +// Use of this source code is governed by a BSD-style
 +// license that can be found in the LICENSE file.
@@ -734,14 +734,12 @@ index 0000000..a51b527
 +		if pkg == "main" {
 +			return
 +		}
++		// A def the base won (a type or an itab, both modules define it)
++		// stays -1: a user object names those by name, never by index.
 +		out := make([]int32, len(defs))
 +		for j, s := range defs {
 +			out[j] = -1
-+			if ergoIsBase(ldr, s) {
-+				if b := ergoTab.index(ldr.SymName(s), int(ldr.SymVersion(s))); b >= 0 {
-+					out[j] = fromBase[b]
-+				}
-+			} else if i, ok := index[s]; ok {
++			if i, ok := index[s]; ok {
 +				out[j] = i
 +			}
 +		}
