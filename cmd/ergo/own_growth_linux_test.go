@@ -6,11 +6,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/opcount"
 	"ergo.local/prototype/internal/proclimit"
 )
 
@@ -47,34 +47,35 @@ import (
 //     plainReadIn, whole); the plain Modify copied the table at each.
 //     The runtime mutant ref-modify-owned-unfresh (each owned Modify
 //     leaves the table shared, so the next one copies it) gives d2/d1
-//     4.15, and the head 1.91 (2026-11-15).
+//     4.00 in bytes, and the head 2.00 (2026-11-15).
 //
-// The guard is a ratio of counts, never of time: with d1 = I(2n) - I(n)
-// and d2 = I(4n) - I(2n) the user-space instructions of the whole process,
-// linear work gives d2/d1 near 2 and quadratic work near 4; the bound is
-// 3.0, on the medians of 3 rounds. The collector's marking of a larger
-// heap moved router's linear ratio between 1.7 and 2.4 across runs, and
-// the copying reference's lowest ratio is 3.41. It builds Go because the claim is about
-// the machine work of the built program, which no in-process check of the
+// The guard is a ratio of counts, never of time: with d1 = A(2n) - A(n)
+// and d2 = A(4n) - A(2n), for A the heap allocations and, apart, their
+// bytes, that the program's own code makes (ownHook), linear growth gives
+// d2/d1 near 2 and a copy per step near 4; the bound is 3.0. The count is
+// exact: the program runs with the collector off and one P, and a second
+// run at n must count the same, or the test fails. It counted user-space
+// instructions before (2026-11-15): the collector's pacer reads the
+// clock, so one size counted 31.3M or 34.8M from run to run, and a row
+// read 3.00 under load. It builds Go because the claim is about
+// the allocations of the built program, which no in-process check of the
 // lowered Go shows. Each program runs bounded by proclimit, and the test
-// waits for its exit. A host with no counter of user-space instructions
-// skips it and says why.
+// waits for its exit. A quadratic loop that allocates nothing is outside
+// this guard: the hand-over's failure is a copy, and a copy allocates.
 //
 // Red on the reference: OWN_GROWTH_CLI=<an ergo binary> runs the guard on
-// that binary's builds; an ergo built with
+// that binary's builds, and OWN_GROWTH_ROWS=<names, comma-separated> runs
+// only those rows; an ergo built with
 // -ldflags=-X=ergo.local/prototype/internal/sketch/lower.valueLowering=copy
-// (the copying lowering, which takes no hand-over) gives d2/d1 5.34
-// (mdhtml), 4.75 (router) and 3.41 (ownring), and the head 2.03, 1.96 and
-// 2.08 (2026-11-13). The mutant it alone catches: a hand-over that keeps
+// (the copying lowering, which takes no hand-over) gives d2/d1 in bytes
+// 3.96 (mdhtml), 3.84 (router) and 4.00 (ownring), and the head 2.09, 2.36
+// and 1.96 (2026-11-15). The mutant it alone catches: a hand-over that keeps
 // values right but copies anyway (own-lineage or own-consume never taken,
 // fieldOwned never owning), which no value property sees. It builds with
 // -report copies and checks the growing site's line, so a silent copy
 // report fails too (mutant own-copy-report-silent).
 func TestHandoverGrowsLinearly(t *testing.T) {
 	needsBuild(t)
-	if err := opcount.Available(); err != nil {
-		t.Skipf("no hardware counter of user-space instructions: %v", err)
-	}
 	cli := os.Getenv("OWN_GROWTH_CLI")
 	if cli == "" {
 		cli = buildTestCLI(t)
@@ -122,43 +123,167 @@ func TestHandoverGrowsLinearly(t *testing.T) {
 			return exec.Command(bin, strconv.Itoa(n)), ""
 		}},
 	}
+	rows := os.Getenv("OWN_GROWTH_ROWS")
 	for _, p := range programs {
-		bin := filepath.Join(dir, p.name)
-		build := exec.Command(cli, "build", "-report", "copies", "-o", bin, p.path)
+		if rows != "" && !slices.Contains(strings.Split(rows, ","), p.name) {
+			continue
+		}
+		build := exec.Command(cli, "build", "-report", "copies", "-work", "-o", filepath.Join(dir, p.name+"-plain"), p.path)
 		var out bytes.Buffer
 		build.Stdout, build.Stderr = &out, &out
 		if err := proclimit.Run(build, 4<<30); err != nil {
 			t.Fatalf("ergo build %s: %v\n%s", p.path, err, out.Bytes())
 		}
+		bin := ownHooked(t, out.String(), dir, p.name)
 		// The copy report names the growing site's form (a report that
 		// lists no site, or the wrong form, fails here).
 		if p.site != "" && !strings.Contains(out.String(), p.site) {
 			t.Errorf("ergo build -report copies %s: no line with %q in\n%s", p.name, p.site, out.Bytes())
 		}
-		const rounds = 3
-		var d1s, d2s []float64
-		for range rounds {
-			var counts [3]uint64
-			for k, n := range []int{p.base, 2 * p.base, 4 * p.base} {
-				cmd, stdin := p.run(bin, n)
-				counts[k] = ownCount(t, cmd, stdin)
-			}
-			d1s = append(d1s, float64(counts[1])-float64(counts[0]))
-			d2s = append(d2s, float64(counts[2])-float64(counts[1]))
+		var counts [3]ownAllocs
+		for k, n := range []int{p.base, 2 * p.base, 4 * p.base} {
+			cmd, stdin := p.run(bin, n)
+			counts[k] = ownCount(t, cmd, stdin)
 		}
-		d1, d2 := brcMedian(d1s), brcMedian(d2s)
-		ratio := d2 / d1
-		t.Logf("%s at %d, %d, %d: d1 %.0f, d2 %.0f instructions; d2/d1 %.2f", p.name, p.base, 2*p.base, 4*p.base, d1, d2, ratio)
-		if d1 <= 0 || ratio > 3.0 {
-			t.Errorf("%s grows faster than linearly: d2/d1 = %.2f (d1 %.0f, d2 %.0f), want at most 3.0", p.name, ratio, d1, d2)
+		// The self-check: the count is the program's own, so a second run
+		// at n counts the same allocations and bytes, exactly, whatever
+		// the host's load.
+		cmd, stdin := p.run(bin, p.base)
+		if again := ownCount(t, cmd, stdin); again != counts[0] {
+			t.Errorf("%s at %d counts %+v, then %+v: the count is not deterministic", p.name, p.base, counts[0], again)
+		}
+		for _, m := range []struct {
+			what string
+			of   func(ownAllocs) uint64
+		}{{"allocations", func(a ownAllocs) uint64 { return a.objects }}, {"bytes", func(a ownAllocs) uint64 { return a.bytes }}} {
+			d1 := float64(m.of(counts[1])) - float64(m.of(counts[0]))
+			d2 := float64(m.of(counts[2])) - float64(m.of(counts[1]))
+			ratio := d2 / d1
+			t.Logf("%s at %d, %d, %d: d1 %.0f, d2 %.0f %s; d2/d1 %.2f", p.name, p.base, 2*p.base, 4*p.base, d1, d2, m.what, ratio)
+			// A row whose count stops growing (d1 and d2 near 0, as
+			// ownring's allocations) passes; growth past 3 d1 fails.
+			if d2 > 0 && d2 > 3.0*d1 {
+				t.Errorf("%s grows faster than linearly in %s: d2/d1 = %.2f (d1 %.0f, d2 %.0f), want at most 3.0", p.name, m.what, ratio, d1, d2)
+			}
 		}
 	}
 }
 
-// ownCount runs cmd with stdin under the instructions counter
-// (internal/opcount), with GOMAXPROCS=1, and returns its user-space
-// instructions; a refused or failed run fails the test.
-func ownCount(t *testing.T, cmd *exec.Cmd, stdin string) uint64 {
+// ownAllocs is what a growth row counts of one run: the heap allocations,
+// and their bytes, made by the program's own code (ownHook).
+type ownAllocs struct{ objects, bytes uint64 }
+
+// ownHookFile and ownHook are the growth rows' exit hook, added to the
+// emitted package main by a go build overlay (ownHooked). It profiles
+// every allocation (MemProfileRate 1 from its init) and at exit sums the
+// records whose stack has a frame of the program (package main or the
+// Ergo runtime), so neither the Go runtime's own work nor the hook's
+// counts. Two kinds of record vary run to run and are left out:
+//   - the Go runtime's allocations before and beside main (its background
+//     workers; ownring at 1000 counted 484, 485 or 491 whole);
+//   - internal/sync's HashTrieMap nodes (a sync.Map such as runtime/v1's
+//     task owners): the trie's depth follows a hash seeded per process,
+//     so router at 2000 counted 22,644 to 22,646, and the diff of the
+//     records was those nodes alone.
+//
+// What is left is exact: two runs at the same size count the same, and the
+// test checks that. It must be built with -ldflags=-checklinkname=0.
+const ownHookFile = "zz_growth_hook.go"
+
+const ownHook = `package main
+
+import (
+	"fmt"
+	"os"
+	"runtime"
+	"strings"
+	_ "unsafe"
+)
+
+type growthExitHook struct {
+	F            func()
+	RunOnFailure bool
+}
+
+//go:linkname growthExithookAdd internal/runtime/exithook.Add
+func growthExithookAdd(h growthExitHook)
+
+func init() {
+	out := os.Getenv("GROWTH_COUNTS")
+	if out == "" {
+		return
+	}
+	runtime.MemProfileRate = 1
+	growthExithookAdd(growthExitHook{F: func() {
+		// The profile shows the allocations as of the last completed
+		// cycle but one: two cycles publish every allocation made so far.
+		runtime.GC()
+		runtime.GC()
+		n, _ := runtime.MemProfile(nil, true)
+		recs := make([]runtime.MemProfileRecord, n+64)
+		n, _ = runtime.MemProfile(recs, true)
+		var objects, bytes int64
+		for _, r := range recs[:n] {
+			ours, seeded := false, false
+			frames := runtime.CallersFrames(r.Stack())
+			for {
+				f, more := frames.Next()
+				ours = ours || strings.HasPrefix(f.Function, "main.") || strings.HasPrefix(f.Function, "ergo.local/")
+				seeded = seeded || strings.HasPrefix(f.Function, "internal/sync.(*HashTrieMap")
+				if !more {
+					break
+				}
+			}
+			if ours && !seeded {
+				objects += r.AllocObjects
+				bytes += r.AllocBytes
+			}
+		}
+		os.WriteFile(out, []byte(fmt.Sprintf("allocs %d\nalloc_bytes %d\n", objects, bytes)), 0o644)
+	}})
+}
+`
+
+// ownHooked builds the module ergo build -work emitted (its WORK= line in
+// out) again with the growth hook (ownHook) added by a go build
+// overlay, as scripts/opcount does, so neither the checkout nor the
+// emission cache is written, and returns the binary.
+func ownHooked(t *testing.T, out, dir, name string) string {
+	t.Helper()
+	work := ""
+	for _, line := range strings.Split(out, "\n") {
+		if v, ok := strings.CutPrefix(line, "WORK="); ok {
+			work = v
+		}
+	}
+	if work == "" {
+		t.Fatalf("ergo build -work %s printed no WORK= line:\n%s", name, out)
+	}
+	hook := filepath.Join(dir, "hook-"+name+".go")
+	if err := os.WriteFile(hook, []byte(ownHook), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	overlay := filepath.Join(dir, "overlay-"+name+".json")
+	data := fmt.Sprintf(`{"Replace":{%q:%q}}`, filepath.Join(work, ownHookFile), hook)
+	if err := os.WriteFile(overlay, []byte(data), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	bin := filepath.Join(dir, name)
+	build := exec.Command("go", "build", "-trimpath", "-mod=readonly", "-buildvcs=false", "-ldflags=-checklinkname=0", "-overlay", overlay, "-o", bin, ".")
+	build.Dir = work
+	build.Env = append(os.Environ(), "GOWORK=off", "GOPROXY=off")
+	var b bytes.Buffer
+	build.Stdout, build.Stderr = &b, &b
+	if err := proclimit.Run(build, 4<<30); err != nil {
+		t.Fatalf("go build the hooked %s: %v\n%s", name, err, b.Bytes())
+	}
+	return bin
+}
+
+// ownCount runs cmd, a hooked build (ownHooked), with stdin, and returns
+// the allocations the hook writes at its exit; a failed run, or one past
+// its memory bound, fails the test.
+func ownCount(t *testing.T, cmd *exec.Cmd, stdin string) ownAllocs {
 	t.Helper()
 	dir := t.TempDir()
 	in := filepath.Join(dir, "in")
@@ -175,17 +300,37 @@ func ownCount(t *testing.T, cmd *exec.Cmd, stdin string) uint64 {
 		t.Fatal(err)
 	}
 	defer out.Close()
-	cmd.Env = append(os.Environ(), "GOMAXPROCS=1")
+	// GOGC=off: a collection allocates in the runtime itself (its
+	// workers start at the first cycle), and its cycles start by a pacer
+	// that reads the clock, so with the collector on the count would move
+	// with the load. Each program at 4n stays under 81 MB without it.
+	// GOMEMLIMIT collects a copying reference, whose garbage grows as n²,
+	// before the run's memory bound refuses it. GOMAXPROCS=1 runs the
+	// tasks in one order.
+	counts := filepath.Join(dir, "counts")
+	cmd.Env = append(os.Environ(), "GOMAXPROCS=1", "GOGC=off", "GOMEMLIMIT=1GiB", "GROWTH_COUNTS="+counts)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = f, out, out
-	r, err := opcount.Count(cmd, 2<<30)
-	if err == nil {
-		if id, why := r.Refusal(); id != "" {
-			err = fmt.Errorf("refused %s: %s", id, why)
-		}
-	}
-	if err != nil {
+	if err := proclimit.Run(cmd, 2<<30); err != nil {
 		b, _ := os.ReadFile(out.Name())
 		t.Fatalf("%v: %v\n%.2000s", cmd.Args, err, b)
 	}
-	return r.Instructions
+	data, err := os.ReadFile(counts)
+	if err != nil {
+		t.Fatalf("%v wrote no counts: %v", cmd.Args, err)
+	}
+	var a ownAllocs
+	for _, line := range strings.Split(string(data), "\n") {
+		name, v, _ := strings.Cut(line, " ")
+		n, _ := strconv.ParseUint(v, 10, 64)
+		switch name {
+		case "allocs":
+			a.objects = n
+		case "alloc_bytes":
+			a.bytes = n
+		}
+	}
+	if a.objects == 0 {
+		t.Fatalf("%v counted no allocation:\n%s", cmd.Args, data)
+	}
+	return a
 }
