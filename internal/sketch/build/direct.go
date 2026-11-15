@@ -75,6 +75,10 @@ type Report struct {
 	// reused.
 	Compiled, Reused int
 	Linked           bool
+	// Base says how a build with Toolchain.BaseLink linked: "image used",
+	// "image built", "image wanted once" (a static link), or "full link: "
+	// and why the base path did not link (direct_base.go).
+	Base string
 	// Pinned counts the reused compiles taken from a runtime pin set.
 	Pinned int
 	// Sets are the pin sets a Pins.Produce build makes.
@@ -90,7 +94,11 @@ func (r Report) String() string {
 	if !r.Direct {
 		return "go build (" + r.Refused + ")"
 	}
-	return fmt.Sprintf("direct (planned %t, compiled %d, reused %d, linked %t)", r.Planned, r.Compiled, r.Reused, r.Linked)
+	s := fmt.Sprintf("direct (planned %t, compiled %d, reused %d, linked %t)", r.Planned, r.Compiled, r.Reused, r.Linked)
+	if r.Base != "" {
+		s += " base (" + r.Base + ")"
+	}
+	return s
 }
 
 // Build links the module's root package to output. With t.GoBuild it runs
@@ -783,6 +791,15 @@ func (d *direct) link(tg *target) error {
 	}
 	for path, a := range d.plan.Std {
 		all[path] = a.Digest
+	}
+	if d.t.BaseLink != "" && os.Getenv(LinkVariable) != "static" {
+		digest, err := d.baseLink(tg, all, modinfo)
+		if err != nil {
+			d.report.Base = "full link: " + err.Error()
+		} else if digest != "" {
+			d.report.Executable = digest
+			return d.c.PlaceExecutable(digest, d.output)
+		}
 	}
 	var k keyer
 	k.add("schema", directSchema+" link")

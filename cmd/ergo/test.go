@@ -85,6 +85,11 @@ func testLoadedPackage(opts fileOptions, l loaded) error {
 	if err != nil {
 		return err
 	}
+	// A test binary links its own packages against a base image of the
+	// standard library and the runtime (test-speed FT11b).
+	if tc.BaseLink, err = baseLinker(opts); err != nil {
+		return err
+	}
 	if opts.explore {
 		// The tag chooses the runtime's controlled scheduler at link
 		// time; the emitted module is the one a plain `ergo test` uses
@@ -117,6 +122,7 @@ func testLoadedPackage(opts fileOptions, l loaded) error {
 	// The direct path links nothing for an unchanged module (its action
 	// store holds the executable, build/direct.go); a cached passing
 	// result skips even that.
+	var report build.Report
 	module, err := sketchfront.Build(l.analysis, sketchfront.BuildRequest{
 		Mode:   build.ModeTest,
 		Source: l.source.Admitted(),
@@ -133,9 +139,11 @@ func testLoadedPackage(opts fileOptions, l loaded) error {
 		Toolchain: tc,
 		IR:        true,
 		Stderr:    os.Stderr,
+		Report:    &report,
 	})
 	if opts.work && module.Dir != "" {
 		fmt.Fprintf(os.Stderr, "WORK=%s\n", module.Dir)
+		fmt.Fprintf(os.Stderr, "LINK=%s\n", report)
 	}
 	if err != nil {
 		return err

@@ -119,6 +119,13 @@ func buildSource(opts fileOptions, place func(name, output string) string) (rece
 	if err != nil {
 		return receipt.Location{}, err
 	}
+	// `ergo run` is the edit loop: it links against a base image as a test
+	// build does; `ergo build` links in full, the release path.
+	if opts.command == "run" {
+		if tc.BaseLink, err = baseLinker(opts); err != nil {
+			return receipt.Location{}, err
+		}
+	}
 	stderr := &quiet{w: os.Stderr}
 	module, err := sketchfront.Build(l.analysis, sketchfront.BuildRequest{
 		Mode:      build.ModeBuild,
@@ -219,6 +226,41 @@ func buildAction(opts fileOptions) (build.Toolchain, error) {
 	tc.GOOS, tc.GOARCH = opts.platform.GOOS, opts.platform.GOARCH
 	tc.Pins = build.Pins{Source: pins, Patch: patched.Digest}
 	return tc, nil
+}
+
+// baseLinker is the base image's patched linker for a test build of opts
+// (test-speed FT11b; internal/sketch/build, direct_base.go), built once
+// into ergo's cache, or "" when the test binary links in full: a target
+// other than linux/amd64 on a linux/amd64 host, ERGO_LINK=static, or a Go
+// release toolchain/base does not port. ERGO_LINK=base makes the last an
+// error instead.
+func baseLinker(opts fileOptions) (string, error) {
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" || opts.platform.GOOS != "linux" || opts.platform.GOARCH != "amd64" {
+		return "", nil
+	}
+	mode := os.Getenv(build.LinkVariable)
+	if mode == "static" {
+		return "", nil
+	}
+	root, err := build.DefaultRoot()
+	if err != nil {
+		return "", err
+	}
+	selected, err := goCommand()
+	if err != nil {
+		return "", err
+	}
+	source, err := sketchfront.ReleaseSource(selected, root)
+	if err == nil {
+		var link string
+		if link, err = toolchain.BaseLinker(toolchain.PatchConfig{Cache: root, Source: source, Log: os.Stderr}); err == nil {
+			return link, nil
+		}
+	}
+	if mode == "base" {
+		return "", err
+	}
+	return "", nil
 }
 
 // pinSource is the pin archive sets of ergo's cache (docs/spec/build.md,

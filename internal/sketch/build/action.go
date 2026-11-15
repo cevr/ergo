@@ -47,6 +47,11 @@ type Toolchain struct {
 	// Pins are the pin archive sets the direct path may take std's and
 	// the runtime's archives from (pin.go); the zero value is none.
 	Pins Pins
+	// BaseLink is the base image's patched linker (internal/toolchain,
+	// BaseLinker); when set, the direct path links the program's own
+	// packages against a base image of the rest (direct_base.go). Empty
+	// links in full: every build but a test build.
+	BaseLink string
 }
 
 // stripFlags is the GOFLAGS word of a stripped link, quoted as the go
