@@ -242,6 +242,14 @@ func shelveArms(r sync.Ref[Map[int, Box]], k int, deny bool) int {
 	})
 }
 
+let openers = 12
+
+func bottomsNamed(bottom int, k int) int {
+	let mut a = slices.Repeat([]int{bottom}, openers)
+	a[k % openers] = k
+	a[0] + a[k % openers]
+}
+
 func bottoms(bottom int, k int) int {
 	let mut a = slices.Repeat([]int{bottom}, 12)
 	a[k % 12] = k
@@ -251,7 +259,7 @@ func bottoms(bottom int, k int) int {
 func main() needs Console {
 	let mut m = build(3)
 	m[9] = 9
-	Console.Println("\(len(m)) \(len(drop(3))) \(len(boxed(2).S)) \(moved(2)[0]) \(kept([]int{4, 4})) \(len(count(9))) \(len(puts(4))) \(len(roomy(3))) \(tally(3)) \(len(runes(3).B)) \(len(bytesTwice(3))) \(joined(3)) \(keptText(1)) \(sortedDown(3)[0]) \(len(tagged(3).S)) \(shelve(sync.NewRef[Map[int, Box]](Map[int, Box]{}), 2)) \(shelveArms(sync.NewRef[Map[int, Box]](Map[int, Box]{}), 2, true)) \(bottoms(-1, 5))")
+	Console.Println("\(len(m)) \(len(drop(3))) \(len(boxed(2).S)) \(moved(2)[0]) \(kept([]int{4, 4})) \(len(count(9))) \(len(puts(4))) \(len(roomy(3))) \(tally(3)) \(len(runes(3).B)) \(len(bytesTwice(3))) \(joined(3)) \(keptText(1)) \(sortedDown(3)[0]) \(len(tagged(3).S)) \(shelve(sync.NewRef[Map[int, Box]](Map[int, Box]{}), 2)) \(shelveArms(sync.NewRef[Map[int, Box]](Map[int, Box]{}), 2, true)) \(bottoms(-1, 5)) \(bottomsNamed(-1, 5))")
 }
 `
 
@@ -337,6 +345,10 @@ func TestValueRuleElides(t *testing.T) {
 	// constant length, which Go keeps on the stack (repeat.go).
 	if body := goFunc(t, code, "bottoms"); !strings.Contains(body, ".SlicesFill[int](make([]int, 12), ") {
 		t.Errorf("bottoms does not make its Repeat with a constant length:\n%s", body)
+	}
+	// So does a count named by a package let (PA4).
+	if body := goFunc(t, code, "bottomsNamed"); !strings.Contains(body, ".SlicesFill[int](make([]int, 12), ") {
+		t.Errorf("bottomsNamed does not make its Repeat of a named count with a constant length:\n%s", body)
 	}
 	// m = maps.Update(m, k, bump) is inlined at its site (inline.go):
 	// Update's body takes the Map as it is passed, unshared, and calls

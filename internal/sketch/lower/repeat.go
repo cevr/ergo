@@ -2,7 +2,6 @@ package lower
 
 import (
 	"strconv"
-	"strings"
 
 	"ergo.local/prototype/internal/sketch/check"
 	"ergo.local/prototype/internal/sketch/syntax"
@@ -12,8 +11,9 @@ import (
 // processEmphasis, `let mut a = slices.Repeat([]int{bottom}, 12)`, 11% of
 // mdhtml's allocated objects against the hand control's `var
 // openersBottom [12]int`). A call slices.Repeat(lit, n) whose first
-// operand is a slice literal of m elements and whose count is an integer
-// literal makes its result in the caller, with Go's make of the constant
+// operand is a slice literal of m elements and whose count is a constant
+// (a literal, a constant expression, or a package let lowered as a Go
+// constant: PA4) makes its result in the caller, with Go's make of the constant
 // length m*n, and fills it with v1.SlicesFill:
 //
 //	ergo.SlicesFill[int](make([]int, 12), []int{bottom})
@@ -60,12 +60,11 @@ func (fc *funcCtx) repeatFill(x *syntax.CallExpr, args []syntax.Expr) (string, b
 			return "", false
 		}
 	}
-	b, ok := unparen(args[1]).(*syntax.BasicLit)
-	if !ok || b.Kind != syntax.INT {
-		return "", false
-	}
-	n, err := strconv.ParseInt(strings.ReplaceAll(b.Value, "_", ""), 0, 64)
-	if err != nil || n < 0 || n*int64(len(lit.Elts)) > repeatFillLimit {
+	// The count is a constant: a literal, a constant expression, or a
+	// package let lowered as a Go constant (constOf, bounds.go), so it
+	// has no effect to order and the make's length is known here.
+	n, ok := fc.constOf(args[1])
+	if !ok || n < 0 || n*int64(len(lit.Elts)) > repeatFillLimit {
 		return "", false
 	}
 	s, ok := underEqual(fc.typeOf(x)).(*check.Slice)
