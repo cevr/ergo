@@ -1,5 +1,6 @@
-// Run's tests drive the command line over a memory.Board, an io.Input and
-// an io.Recorder, with no host (the laws run in laws.ergo).
+// Run's tests drive the command line over a memory.Board, an io.Input
+// and an io.Recorder, with no host (the laws sit beside what they are
+// about).
 
 import io
 import os
