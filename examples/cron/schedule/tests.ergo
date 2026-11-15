@@ -1,6 +1,6 @@
 // The schedule's tests: the calendar, examples of next firings and of
-// each parse failure, and a run on a virtual clock (the laws run in
-// laws.ergo).
+// each parse failure, and a run on a virtual clock (the laws sit beside
+// what they are about).
 
 import strings
 import testing
@@ -99,7 +99,7 @@ test FormatIsCanonical {
 test DrawnExpressionsFireInTheWindow {
 	let mut within = 0
 	for seed in 0..200 {
-		let e, t = Drawn(seed)
+		let e, t = drawn(seed)
 		match Brute(e, t, Window) {
 		case Some[Instant]:
 			within = within + 1
