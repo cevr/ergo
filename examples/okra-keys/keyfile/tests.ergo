@@ -1,5 +1,5 @@
 // The codec's tests: texts written by the original (okra v0.13.0); the
-// laws run in laws.ergo.
+// laws sit beside what they are about.
 
 import okrakeys/keys
 

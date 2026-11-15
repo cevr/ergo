@@ -6,6 +6,7 @@
 
 import json
 import okrakeys/keys
+import strings
 
 // Decode is the keys of text, or None when text is not a JSON object
 // whose values are all strings: the original then treats the store as
@@ -20,6 +21,35 @@ func Decode(text string) Option[keys.Keys] {
 	case WireWrongKind:
 		None
 	}
+}
+
+// DecodeInvertsEncode: the text Encode writes decodes to the same keys,
+// in the same order.
+law DecodeInvertsEncode(names []string, secrets []string) {
+	let k = spiced(names, secrets)
+	match Decode(Encode(k)) {
+	case Some[keys.Keys] as back:
+		back.Value == k
+	case None:
+		false
+	}
+}
+
+// spice maps the bytes a generated string can hold onto the bytes the
+// codec escapes: a generated string never holds a quote, a backslash or
+// a control byte other than a line feed (G-ex-d-4).
+func spice(s string) string {
+	strings.ReplaceAll(strings.ReplaceAll(strings.ReplaceAll(strings.ReplaceAll(s, "z", "\u0001"), "_", "\""), "-", "\\"), "A", "\t")
+}
+
+// spiced is keys with each name and secret spiced, in order.
+func spiced(names []string, secrets []string) keys.Keys {
+	let mut k = keys.Empty()
+	for i, n in names {
+		let secret = if i < len(secrets) { secrets[i] } else { n }
+		k = k.Set(spice(n), spice(secret))
+	}
+	k
 }
 
 // read is the object r holds, member by member.
@@ -48,9 +78,38 @@ func Encode(k keys.Keys) string {
 	t.Written()
 }
 
+// EncodeEscapesEveryControl: the text Encode writes has no control byte,
+// so it is one line.
+law EncodeEscapesEveryControl(names []string, secrets []string) {
+	let text = Encode(spiced(names, secrets))
+	for i in 0..len(text) {
+		if text[i] < 32 {
+			return false
+		}
+	}
+	true
+}
+
 // Quote is s as a JSON string.
 func Quote(s string) string {
 	let t = json.NewText()
 	t.String(s)
 	t.Written()
+}
+
+// LastValueFirstPlace: a name given twice keeps its first place and its
+// last value, as JSON.parse reads it.
+law LastValueFirstPlace(name string, other string, a string, b string) {
+	if name == other {
+		return true
+	}
+	let n = Quote(spice(name))
+	let text = "{" + n + ":" + Quote(spice(a)) + "," + Quote(spice(other)) + ":\"o\"," + n + ":" + Quote(spice(b)) + "}"
+	match Decode(text) {
+	case Some[keys.Keys] as k:
+		let want = keys.Empty().Set(spice(name), spice(b)).Set(spice(other), "o")
+		k.Value == want
+	case None:
+		false
+	}
 }

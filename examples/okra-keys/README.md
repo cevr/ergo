@@ -10,8 +10,8 @@ The program is a module of packages (`ergo.mod`: `module okrakeys`), in the Go l
 
 | folder | what it holds |
 | --- | --- |
-| `keys/` | The domain. `keys.ergo` (`Keys` in a JavaScript object's order, `Set`, `Remove`, `Lookup`, `Names`, `IsIndex`), `store.ergo` (the contract `Store`, an operation type with the law `LoadSeesSave`; `StoreFailed`; `Mask`), `commands.ergo` (the union `Cmd`, `Parse`, `Usage`), `help.ergo` (effect/cli's help texts), `run.ergo` (`Run`, `EnvVar`, `NotFound`, `InvalidInput`), `laws.ergo`, `tests.ergo`. |
-| `keyfile/` | The file's text, over std json's `Open`, `Reader` and `Text`. `codec.ergo` (`Decode` as `JSON.parse` reads an object of strings, its members in order, `Encode` as `JSON.stringify` writes it), `laws.ergo`, `tests.ergo`. Pure. |
+| `keys/` | The domain. `keys.ergo` (`Keys` in a JavaScript object's order, `Set`, `Remove`, `Lookup`, `Names`, `IsIndex`), `store.ergo` (the contract `Store`, an operation type with the law `LoadSeesSave`; `StoreFailed`; `Mask`), `commands.ergo` (the union `Cmd`, `Parse`, `Usage`), `help.ergo` (effect/cli's help texts), `run.ergo` (`Run`, `EnvVar`, `NotFound`, `InvalidInput`), `tests.ergo`. |
+| `keyfile/` | The file's text, over std json's `Open`, `Reader` and `Text`. `codec.ergo` (`Decode` as `JSON.parse` reads an object of strings, its members in order, `Encode` as `JSON.stringify` writes it), `tests.ergo`. Pure. |
 | `files/` | `Home`, the host's `Store`: `.okra/keys.json` under the home directory, through the `fs.Files` and `fs.Writes` it holds. `tests.ergo` drives it over an `fstest.Memory`. |
 | `memory/` | `Vault`, the in-memory `Store` for tests. |
 | `cmd/okra-keys/` | The binary. `main.ergo` binds the host's `os.Process`, the standard streams and a `files.Home`, and is the only place that chooses them; it turns each failure into okra's report. Its tests run the commands over a `memory.Vault` and a process of their own. |

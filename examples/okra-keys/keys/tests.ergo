@@ -1,5 +1,5 @@
 // The domain's tests: examples of the order, the parser and the help
-// (the laws run in laws.ergo).
+// (the laws sit beside what they are about).
 
 import strings
 
