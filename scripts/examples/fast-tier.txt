@@ -8,6 +8,7 @@ adventure
 catalog
 cborpack
 chat
+coord
 counter-gui
 csvreport
 dash-gui
