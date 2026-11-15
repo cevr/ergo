@@ -6,5 +6,5 @@
 # is ported to and the patch ergo applies to it; a Go without a port line
 # links in full, never against a base image.
 go go1.27.4
-patch go1.27.4.patch sha256:d3969d875f3de38275b74e1225165425646d5127b28cd07f0a112fc7094875cd
+patch go1.27.4.patch sha256:93866dcb147078d17c3fed856043c7c599fafb62fc2593560a29c8152a2b2940
 port go1.27.4 go1.27.4.patch

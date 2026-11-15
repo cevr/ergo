@@ -113,10 +113,10 @@ index 79d985e..35f71f5 100644
  		// particular symbol. Instead, they are all listed together
 diff --git a/src/cmd/link/internal/ld/ergobase.go b/src/cmd/link/internal/ld/ergobase.go
 new file mode 100644
-index 0000000..ab2a11f
+index 0000000..b136629
 --- /dev/null
 +++ b/src/cmd/link/internal/ld/ergobase.go
-@@ -0,0 +1,467 @@
+@@ -0,0 +1,469 @@
 +// Copyright 2026 The Ergo Authors. All rights reserved.
 +// Use of this source code is governed by a BSD-style
 +// license that can be found in the LICENSE file.
@@ -469,11 +469,13 @@ index 0000000..ab2a11f
 +// relocations in a user link, its bytes hold the address.
 +func ergoTypeAt(ldr *loader.Loader, s loader.Sym, off int64) loader.Sym {
 +	if ergoTypes == nil {
-+		ergoTypes = map[uint64]int{}
-+		for i := range ergoTab.n {
-+			if name := ergoTab.name(i); bytes.HasPrefix(name, []byte("type:")) && !bytes.HasPrefix(name, []byte("type:.")) {
-+				_, r := ergoTab.rec(i)
-+				ergoTypes[r.Value] = i
++		// The table is sorted by name: its types are one run of records.
++		lo := sort.Search(ergoTab.n, func(i int) bool { return string(ergoTab.name(i)) >= "type:" })
++		hi := lo + sort.Search(ergoTab.n-lo, func(i int) bool { return !bytes.HasPrefix(ergoTab.name(lo+i), []byte("type:")) })
++		ergoTypes = make(map[uint64]int, hi-lo)
++		for i := lo; i < hi; i++ {
++			if !bytes.HasPrefix(ergoTab.name(i), []byte("type:.")) {
++				ergoTypes[binary.LittleEndian.Uint64(ergoTab.recs[i*ergoRecSize+16:])] = i
 +			}
 +		}
 +	}
