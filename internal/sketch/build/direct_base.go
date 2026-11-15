@@ -26,7 +26,7 @@ import (
 // function of the image and the program's archives, so two user links of
 // the same inputs are byte-equal, and an edit links as a clean build does.
 // The static link stays the reference: a release build, any target but
-// linux/amd64, a Go the patch is not ported to, and any failure of the
+// linux/amd64 and linux/arm64, a Go the patch is not ported to, and any failure of the
 // base path link in full (the report says why).
 //
 //	go/images/BASEKEY        the image's blob digest and its table's
@@ -61,7 +61,7 @@ const baseSchema = "ergo-base-image-1"
 // digest, or "" with a nil error when this link is to be static.
 func (d *direct) baseLink(tg *target, all map[string]string, modinfo string) (string, error) {
 	switch {
-	case d.plan.GOOS != "linux" || d.plan.GOARCH != "amd64" || d.plan.pie():
+	case d.plan.GOOS != "linux" || d.plan.GOARCH != "amd64" && d.plan.GOARCH != "arm64" || d.plan.pie():
 		return "", fmt.Errorf("no base image for %s/%s", d.plan.GOOS, d.plan.GOARCH)
 	case d.plan.Experiment != "":
 		return "", fmt.Errorf("no base image with GOEXPERIMENT=%s", d.plan.Experiment)

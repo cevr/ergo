@@ -113,7 +113,7 @@ index 79d985e..35f71f5 100644
  		// particular symbol. Instead, they are all listed together
 diff --git a/src/cmd/link/internal/ld/ergobase.go b/src/cmd/link/internal/ld/ergobase.go
 new file mode 100644
-index 0000000..0eaf208
+index 0000000..74507d6
 --- /dev/null
 +++ b/src/cmd/link/internal/ld/ergobase.go
 @@ -0,0 +1,442 @@
@@ -148,7 +148,7 @@ index 0000000..0eaf208
 +// as a plugin's load does (it runs after the runtime set up the base's
 +// module alone); and the stub's main.main jumps to the user's.
 +//
-+// Linux, amd64 only (ELF). Everything else refuses.
++// Linux (ELF), amd64 and arm64. Everything else refuses.
 +
 +import (
 +	"bytes"
@@ -183,8 +183,8 @@ index 0000000..0eaf208
 +	if *flagErgoTable != "" && *flagErgoUser != "" {
 +		Exitf("-ergotable and -ergouser exclude each other")
 +	}
-+	if !ctxt.IsELF || !ctxt.IsAMD64() || ctxt.BuildMode != BuildModeExe {
-+		Exitf("the Ergo base image needs an internal exe link for linux/amd64")
++	if !ctxt.IsELF || !(ctxt.IsAMD64() || ctxt.IsARM64()) || ctxt.BuildMode != BuildModeExe {
++		Exitf("the Ergo base image needs an internal exe link for linux/amd64 or linux/arm64")
 +	}
 +	if *flagErgoUser != "" && *flagErgoExe == "" {
 +		Exitf("-ergouser needs -ergobase")
@@ -613,10 +613,10 @@ index 0000000..25a289e
 +}
 diff --git a/src/cmd/link/internal/ld/ergomerge.go b/src/cmd/link/internal/ld/ergomerge.go
 new file mode 100644
-index 0000000..43ca9cd
+index 0000000..56c939d
 --- /dev/null
 +++ b/src/cmd/link/internal/ld/ergomerge.go
-@@ -0,0 +1,160 @@
+@@ -0,0 +1,184 @@
 +// Copyright 2026 The Ergo Authors. All rights reserved.
 +// Use of this source code is governed by a BSD-style
 +// license that can be found in the LICENSE file.
@@ -673,10 +673,17 @@ index 0000000..43ca9cd
 +	if err != nil {
 +		Exitf("-ergouser: %v", err)
 +	}
-+	const page = 0x1000
-+	d := (uint64(info.Size()) + page - 1) &^ (page - 1)
++	// The user module after the image, at an offset its segments' file
++	// offsets stay congruent to their addresses by (4K on amd64, 64K on
++	// arm64).
++	align := uint64(0x1000)
++	for _, p := range uf.Progs {
++		if p.Type == elf.PT_LOAD && p.Align > align {
++			align = p.Align
++		}
++	}
++	d := (uint64(info.Size()) + align - 1) &^ (align - 1)
 +	var writes []ergoWrite
-+	// The user module after the image, page-aligned as its segments are.
 +	writes = append(writes, ergoWrite{d, user})
 +	newoff := (d + uint64(len(user)) + 7) &^ 7
 +	var head [64]byte
@@ -740,9 +747,8 @@ index 0000000..43ca9cd
 +		Exitf("-ergouser: the user's objects define no main.main")
 +	}
 +	bm := rec("main.main", abiInternalVer).Value
-+	jmp := []byte{0xe9} // JMP rel32
-+	jmp = le.AppendUint32(jmp, uint32(int32(int64(ldr.SymValue(um))-int64(bm+5))))
-+	writes = append(writes, ergoWrite{fileOff(bm, 5), jmp})
++	jmp := ergoJump(ctxt, bm, uint64(ldr.SymValue(um)))
++	writes = append(writes, ergoWrite{fileOff(bm, uint64(len(jmp))), jmp})
 +
 +	tmp := filepath.Join(filepath.Dir(out), "."+filepath.Base(out)+".ergo")
 +	f, err := os.OpenFile(tmp, os.O_RDWR|os.O_CREATE|os.O_TRUNC, 0o755)
@@ -776,6 +782,24 @@ index 0000000..43ca9cd
 +			Exitf("-ergostats: %v", err)
 +		}
 +	}
++}
++
++// ergoJump is the instruction at from, the base stub's main.main, that
++// jumps to to, the user's: JMP rel32 on amd64, B imm26 on arm64.
++func ergoJump(ctxt *Link, from, to uint64) []byte {
++	le := binary.LittleEndian
++	rel := int64(to) - int64(from)
++	if ctxt.IsARM64() {
++		if rel%4 != 0 || rel < -1<<27 || rel >= 1<<27 {
++			Exitf("-ergouser: the user's main.main at %#x is out of a branch's reach from %#x", to, from)
++		}
++		return le.AppendUint32(nil, 0x14000000|uint32(rel>>2)&0x03ffffff)
++	}
++	rel -= 5
++	if rel < -1<<31 || rel >= 1<<31 {
++		Exitf("-ergouser: the user's main.main at %#x is out of a jump's reach from %#x", to, from)
++	}
++	return le.AppendUint32([]byte{0xe9}, uint32(int32(rel)))
 +}
 diff --git a/src/cmd/link/internal/ld/inittask.go b/src/cmd/link/internal/ld/inittask.go
 index ccf90b8..ffade31 100644

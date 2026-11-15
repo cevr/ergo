@@ -3,6 +3,7 @@ package toolchain
 import (
 	"bytes"
 	"crypto/sha256"
+	"debug/elf"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -174,21 +175,48 @@ func main() {
 // import configuration of every package it links.
 type baseWork struct {
 	t                       *testing.T
+	goarch                  string // the target: amd64 or arm64
 	source, dir             string
 	stock, patched, compile string
 	std                     map[string]string // the standard packages it links → their archives
 	cfg                     string            // the link's importcfg
 }
 
+// baseArches are the targets of the base image (ELF): every test of the
+// patched linker runs on each, a cross link where it is not the host's.
+var baseArches = []string{"amd64", "arm64"}
+
+// forBaseArches runs f as a subtest for each of baseArches.
+func forBaseArches(t *testing.T, f func(t *testing.T, goarch string)) {
+	for _, goarch := range baseArches {
+		t.Run(goarch, func(t *testing.T) { f(t, goarch) })
+	}
+}
+
+// emulator is the user-mode emulator that runs a program of goarch on this
+// host, qemu-<arch> or qemu-<arch>-static on PATH; the test is skipped
+// without one (a link-only host: its links are checked, not run).
+func emulator(t *testing.T, goarch string) string {
+	t.Helper()
+	arch := map[string]string{"arm64": "aarch64", "amd64": "x86_64"}[goarch]
+	for _, name := range []string{"qemu-" + arch, "qemu-" + arch + "-static"} {
+		if path, err := exec.LookPath(name); err == nil {
+			return path
+		}
+	}
+	t.Skipf("no qemu-%s on PATH: %s programs are linked, not run, here", arch, goarch)
+	return ""
+}
+
 // newBaseWork builds the base image's linker for the managed release and
 // compiles baseMain (with its library, of version) into a new directory.
-func newBaseWork(t *testing.T, lib string) *baseWork {
+func newBaseWork(t *testing.T, goarch, lib string) *baseWork {
 	t.Helper()
 	if testing.Short() {
 		t.Skip("full tier: builds and runs Go")
 	}
-	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
-		t.Skip("the base image is linux/amd64 only")
+	if runtime.GOOS != "linux" {
+		t.Skip("the base image is linux only")
 	}
 	cache, err := ergoCacheDir()
 	if err != nil {
@@ -227,7 +255,7 @@ func newBaseWork(t *testing.T, lib string) *baseWork {
 		t.Fatal(err)
 	}
 	tools := filepath.Join(source, "pkg", "tool", hostTools())
-	w := &baseWork{t: t, source: source, dir: t.TempDir(), patched: link,
+	w := &baseWork{t: t, goarch: goarch, source: source, dir: t.TempDir(), patched: link,
 		stock: filepath.Join(tools, "link"+exe()), compile: filepath.Join(tools, "compile"+exe())}
 	w.std = w.listStd()
 	w.compileProgram(lib)
@@ -252,7 +280,7 @@ func ergoCacheDir() (string, error) {
 func (w *baseWork) listStd() map[string]string {
 	imports := []string{"encoding/json", "errors", "fmt", "io/fs", "os", "reflect", "runtime", "sort", "strings", "sync"}
 	cmd := exec.Command(filepath.Join(w.source, "bin", "go"+exe()), append([]string{"list", "-export", "-deps", "-json=ImportPath,Export"}, imports...)...)
-	cmd.Env = append(os.Environ(), "GOROOT="+w.source, "GOTOOLCHAIN=local", "GOFLAGS=", "CGO_ENABLED=0", "GOWORK=off")
+	cmd.Env = append(os.Environ(), "GOROOT="+w.source, "GOTOOLCHAIN=local", "GOFLAGS=", "CGO_ENABLED=0", "GOWORK=off", "GOOS=linux", "GOARCH="+w.goarch)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
@@ -334,7 +362,7 @@ func (w *baseWork) run(tool string, args ...string) string {
 func (w *baseWork) try(tool string, args ...string) (string, error) {
 	cmd := exec.Command(tool, args...)
 	cmd.Dir = w.dir
-	cmd.Env = append(os.Environ(), "GOROOT="+w.source)
+	cmd.Env = append(os.Environ(), "GOROOT="+w.source, "GOOS=linux", "GOARCH="+w.goarch)
 	out, err := cmd.CombinedOutput()
 	return string(out), err
 }
@@ -407,6 +435,9 @@ func readStats(t *testing.T, file string) map[string]int {
 func (w *baseWork) outcome(exe string, env ...string) string {
 	w.t.Helper()
 	cmd := exec.Command(exe)
+	if w.goarch != runtime.GOARCH {
+		cmd = exec.Command(emulator(w.t, w.goarch), exe)
+	}
 	cmd.Env = append(os.Environ(), env...)
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
@@ -424,20 +455,22 @@ func (w *baseWork) outcome(exe string, env ...string) string {
 // link (the reference and the release path) could use either. Mutant: a
 // hunk of the patch active without its flags (ft-base-active-without-flags).
 func TestBaseImageLinkerIsStockWithoutItsFlags(t *testing.T) {
-	w := newBaseWork(t, baseLib)
-	for _, flags := range [][]string{{"-s", "-w"}, nil} {
-		stock, err := os.ReadFile(w.link(w.stock, "stock", flags...))
-		if err != nil {
-			t.Fatal(err)
+	forBaseArches(t, func(t *testing.T, goarch string) {
+		w := newBaseWork(t, goarch, baseLib)
+		for _, flags := range [][]string{{"-s", "-w"}, nil} {
+			stock, err := os.ReadFile(w.link(w.stock, "stock", flags...))
+			if err != nil {
+				t.Fatal(err)
+			}
+			patched, err := os.ReadFile(w.link(w.patched, "patched", flags...))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(stock, patched) {
+				t.Errorf("flags %q: the patched linker wrote another executable (%d bytes) than the stock one (%d)", flags, len(patched), len(stock))
+			}
 		}
-		patched, err := os.ReadFile(w.link(w.patched, "patched", flags...))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !bytes.Equal(stock, patched) {
-			t.Errorf("flags %q: the patched linker wrote another executable (%d bytes) than the stock one (%d)", flags, len(patched), len(stock))
-		}
-	}
+	})
 }
 
 // TestBaseImageAgrees: a program linked against a base image does what
@@ -451,16 +484,18 @@ func TestBaseImageLinkerIsStockWithoutItsFlags(t *testing.T) {
 // ft-user-init-before-base, ft-main-fixup-missing,
 // ft-user-pc-table-missing, ft-user-bss-not-mapped.
 func TestBaseImageAgrees(t *testing.T) {
-	w := newBaseWork(t, baseLib)
-	static := w.link(w.stock, "static", "-s", "-w")
-	image, table := w.baseImage("base")
-	user, _ := w.userLink("user", image, table)
-	for _, env := range [][]string{nil, {"GOGC=1", "GODEBUG=gccheckmark=1"}} {
-		want, got := w.outcome(static, env...), w.outcome(user, env...)
-		if got != want {
-			t.Errorf("env %q: the user link printed\n%s\nthe static link\n%s", env, got, want)
+	forBaseArches(t, func(t *testing.T, goarch string) {
+		w := newBaseWork(t, goarch, baseLib)
+		static := w.link(w.stock, "static", "-s", "-w")
+		image, table := w.baseImage("base")
+		user, _ := w.userLink("user", image, table)
+		for _, env := range [][]string{nil, {"GOGC=1", "GODEBUG=gccheckmark=1"}} {
+			want, got := w.outcome(static, env...), w.outcome(user, env...)
+			if got != want {
+				t.Errorf("env %q: the user link printed\n%s\nthe static link\n%s", env, got, want)
+			}
 		}
-	}
+	})
 }
 
 // TestUserLinkIsDeterministic: two user links of the same archives
@@ -468,73 +503,89 @@ func TestBaseImageAgrees(t *testing.T) {
 // The direct path keeps the executable under a key of its inputs
 // (direct_base.go), which holds only when the link is a function of them.
 func TestUserLinkIsDeterministic(t *testing.T) {
-	w := newBaseWork(t, baseLib)
-	image, table := w.baseImage("base")
-	first, _ := w.userLink("user1", image, table)
-	second, _ := w.userLink("user2", image, table)
-	a, err := os.ReadFile(first)
-	if err != nil {
-		t.Fatal(err)
-	}
-	b, err := os.ReadFile(second)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.Equal(a, b) {
-		t.Errorf("two user links differ: sha256 %x and %x", sha256.Sum256(a), sha256.Sum256(b))
-	}
+	forBaseArches(t, func(t *testing.T, goarch string) {
+		w := newBaseWork(t, goarch, baseLib)
+		image, table := w.baseImage("base")
+		first, _ := w.userLink("user1", image, table)
+		second, _ := w.userLink("user2", image, table)
+		a, err := os.ReadFile(first)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := os.ReadFile(second)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(a, b) {
+			t.Errorf("two user links differ: sha256 %x and %x", sha256.Sum256(a), sha256.Sum256(b))
+		}
+	})
 }
 
 // TestBaseImageIsUntouched: a user link leaves the image's file as it was,
 // and its output is the image's bytes but five words (the program
 // header's place and count, main.ergoLink's two words, the runtime's
-// lastmoduledatap and main.main's jump), then the user module. Mutant:
-// ft-base-bytes-modified (the merge also writes the base's
-// firstmoduledata.next, a word of the runtime's).
+// lastmoduledatap and main.main's jump), then the user module, whose
+// segments keep their file offsets congruent to their addresses by their
+// alignment (64K on arm64), as a kernel of that page size maps them.
+// Mutants: ft-base-bytes-modified (the merge also writes the base's
+// firstmoduledata.next, a word of the runtime's) and
+// ft-user-segments-misaligned (the user module placed at a 4K boundary).
 func TestBaseImageIsUntouched(t *testing.T) {
-	w := newBaseWork(t, baseLib)
-	image, table := w.baseImage("base")
-	before, err := os.ReadFile(image)
-	if err != nil {
-		t.Fatal(err)
-	}
-	user, _ := w.userLink("user", image, table)
-	a, err := os.ReadFile(user)
-	if err != nil {
-		t.Fatal(err)
-	}
-	after, err := os.ReadFile(image)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.Equal(before, after) {
-		t.Fatal("the user link changed the base image's file")
-	}
-	if len(a) < len(before) {
-		t.Fatalf("the user link (%d bytes) is shorter than its image (%d)", len(a), len(before))
-	}
-	// The changed bytes, in regions: a run of changes with gaps of less
-	// than 8 bytes. Each of the five words is a region of at most 16 bytes
-	// (two may share one).
-	var regions [][2]int
-	for i := range before {
-		if a[i] == before[i] {
-			continue
+	forBaseArches(t, func(t *testing.T, goarch string) {
+		w := newBaseWork(t, goarch, baseLib)
+		image, table := w.baseImage("base")
+		before, err := os.ReadFile(image)
+		if err != nil {
+			t.Fatal(err)
 		}
-		if n := len(regions); n > 0 && i-regions[n-1][1] < 8 {
-			regions[n-1][1] = i
-		} else {
-			regions = append(regions, [2]int{i, i})
+		user, _ := w.userLink("user", image, table)
+		a, err := os.ReadFile(user)
+		if err != nil {
+			t.Fatal(err)
 		}
-	}
-	for _, r := range regions {
-		if r[1]-r[0] >= 16 {
-			t.Errorf("the user link changed the image's bytes %#x to %#x, more than one word", r[0], r[1])
+		after, err := os.ReadFile(image)
+		if err != nil {
+			t.Fatal(err)
 		}
-	}
-	if len(regions) > 5 {
-		t.Errorf("the user link changed %d regions of the image's bytes (%#x); five words are its to change", len(regions), regions)
-	}
+		if !bytes.Equal(before, after) {
+			t.Fatal("the user link changed the base image's file")
+		}
+		if len(a) < len(before) {
+			t.Fatalf("the user link (%d bytes) is shorter than its image (%d)", len(a), len(before))
+		}
+		f, err := elf.NewFile(bytes.NewReader(a))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, p := range f.Progs {
+			if p.Type == elf.PT_LOAD && p.Off%p.Align != p.Vaddr%p.Align {
+				t.Errorf("a segment at %#x is at file offset %#x, not congruent by its alignment %#x", p.Vaddr, p.Off, p.Align)
+			}
+		}
+		// The changed bytes, in regions: a run of changes with gaps of less
+		// than 8 bytes. Each of the five words is a region of at most 16 bytes
+		// (two may share one).
+		var regions [][2]int
+		for i := range before {
+			if a[i] == before[i] {
+				continue
+			}
+			if n := len(regions); n > 0 && i-regions[n-1][1] < 8 {
+				regions[n-1][1] = i
+			} else {
+				regions = append(regions, [2]int{i, i})
+			}
+		}
+		for _, r := range regions {
+			if r[1]-r[0] >= 16 {
+				t.Errorf("the user link changed the image's bytes %#x to %#x, more than one word", r[0], r[1])
+			}
+		}
+		if len(regions) > 5 {
+			t.Errorf("the user link changed %d regions of the image's bytes (%#x); five words are its to change", len(regions), regions)
+		}
+	})
 }
 
 // TestStaleBaseImageIsRefused: a user link whose objects were compiled
@@ -542,26 +593,28 @@ func TestBaseImageIsUntouched(t *testing.T) {
 // (a stale base image), so the build links in full instead of running the
 // program against the wrong package. Mutant: ft-stale-base-accepted.
 func TestStaleBaseImageIsRefused(t *testing.T) {
-	w := newBaseWork(t, baseLib)
-	oldLib := filepath.Join(w.dir, "lib.a")
-	kept := filepath.Join(w.dir, "lib-v1.a")
-	if err := os.Rename(oldLib, kept); err != nil {
-		t.Fatal(err)
-	}
-	image, table := w.baseImage("base", "ex/lib="+kept)
-	user, stats := w.userLink("fresh", image, table)
-	if stats["packages_loaded"] != 1 {
-		t.Errorf("a user link of main against an image with ex/lib loaded %d packages, not main alone", stats["packages_loaded"])
-	}
-	if got := w.outcome(user); !strings.Contains(got, "init [lib] [main]") {
-		t.Errorf("the user link against an image that holds ex/lib printed\n%s", got)
-	}
-	w.compileProgram(strings.Replace(baseLib, "const Version = 1", "const Version = 2\n\nfunc More() int { return Version }", 1))
-	out, err := w.try(w.patched, "-o", filepath.Join(w.dir, "stale"), "-importcfg", w.cfg, "-buildmode=exe", "-buildid=b", "-s", "-w",
-		"-ergouser="+table, "-ergobase="+image, filepath.Join(w.dir, "main.a"))
-	if err == nil || !strings.Contains(out, "stale base image") {
-		t.Errorf("a user link against an image of another ex/lib: err %v\n%s", err, out)
-	}
+	forBaseArches(t, func(t *testing.T, goarch string) {
+		w := newBaseWork(t, goarch, baseLib)
+		oldLib := filepath.Join(w.dir, "lib.a")
+		kept := filepath.Join(w.dir, "lib-v1.a")
+		if err := os.Rename(oldLib, kept); err != nil {
+			t.Fatal(err)
+		}
+		image, table := w.baseImage("base", "ex/lib="+kept)
+		user, stats := w.userLink("fresh", image, table)
+		if stats["packages_loaded"] != 1 {
+			t.Errorf("a user link of main against an image with ex/lib loaded %d packages, not main alone", stats["packages_loaded"])
+		}
+		if got := w.outcome(user); !strings.Contains(got, "init [lib] [main]") {
+			t.Errorf("the user link against an image that holds ex/lib printed\n%s", got)
+		}
+		w.compileProgram(strings.Replace(baseLib, "const Version = 1", "const Version = 2\n\nfunc More() int { return Version }", 1))
+		out, err := w.try(w.patched, "-o", filepath.Join(w.dir, "stale"), "-importcfg", w.cfg, "-buildmode=exe", "-buildid=b", "-s", "-w",
+			"-ergouser="+table, "-ergobase="+image, filepath.Join(w.dir, "main.a"))
+		if err == nil || !strings.Contains(out, "stale base image") {
+			t.Errorf("a user link against an image of another ex/lib: err %v\n%s", err, out)
+		}
+	})
 }
 
 // TestUserLinkLoadsOnlyTheProgram is the counted guard of the user link's
@@ -572,29 +625,31 @@ func TestStaleBaseImageIsRefused(t *testing.T) {
 // size while it clones the whole image. Mutant: ft-base-image-copied (the
 // merge writes the image's bytes instead of cloning them).
 func TestUserLinkLoadsOnlyTheProgram(t *testing.T) {
-	w := newBaseWork(t, baseLib)
-	static, err := os.Stat(w.link(w.stock, "static", "-s", "-w"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	image, table := w.baseImage("base")
-	_, two := w.userLink("two", image, table)
-	libImage, libTable := w.baseImage("base-lib", "ex/lib="+filepath.Join(w.dir, "lib.a"))
-	_, one := w.userLink("one", libImage, libTable)
-	if one["packages_loaded"] != 1 || two["packages_loaded"] != 2 {
-		t.Errorf("packages loaded: %d with ex/lib in the image (want 1), %d without (want 2), of %d standard packages", one["packages_loaded"], two["packages_loaded"], len(w.std))
-	}
-	if one["from_base"] == 0 || two["from_base"] == 0 {
-		t.Errorf("no symbol taken from the base: %v %v", one, two)
-	}
-	for name, stats := range map[string]map[string]int{"one": one, "two": two} {
-		if stats["bytes_written"] == 0 || int64(stats["bytes_written"]) >= static.Size() {
-			t.Errorf("%s: the user link wrote %d bytes; the static executable is %d", name, stats["bytes_written"], static.Size())
+	forBaseArches(t, func(t *testing.T, goarch string) {
+		w := newBaseWork(t, goarch, baseLib)
+		static, err := os.Stat(w.link(w.stock, "static", "-s", "-w"))
+		if err != nil {
+			t.Fatal(err)
 		}
-		if int64(stats["bytes_cloned"]) <= static.Size() {
-			t.Errorf("%s: the user link cloned %d bytes, less than the static executable (%d)", name, stats["bytes_cloned"], static.Size())
+		image, table := w.baseImage("base")
+		_, two := w.userLink("two", image, table)
+		libImage, libTable := w.baseImage("base-lib", "ex/lib="+filepath.Join(w.dir, "lib.a"))
+		_, one := w.userLink("one", libImage, libTable)
+		if one["packages_loaded"] != 1 || two["packages_loaded"] != 2 {
+			t.Errorf("packages loaded: %d with ex/lib in the image (want 1), %d without (want 2), of %d standard packages", one["packages_loaded"], two["packages_loaded"], len(w.std))
 		}
-	}
+		if one["from_base"] == 0 || two["from_base"] == 0 {
+			t.Errorf("no symbol taken from the base: %v %v", one, two)
+		}
+		for name, stats := range map[string]map[string]int{"one": one, "two": two} {
+			if stats["bytes_written"] == 0 || int64(stats["bytes_written"]) >= static.Size() {
+				t.Errorf("%s: the user link wrote %d bytes; the static executable is %d", name, stats["bytes_written"], static.Size())
+			}
+			if int64(stats["bytes_cloned"]) <= static.Size() {
+				t.Errorf("%s: the user link cloned %d bytes, less than the static executable (%d)", name, stats["bytes_cloned"], static.Size())
+			}
+		}
+	})
 }
 
 // TestUserLinkRefusesWithoutAClone: where the output's file system cannot
@@ -603,18 +658,20 @@ func TestUserLinkLoadsOnlyTheProgram(t *testing.T) {
 // of the image. Mutant: ft-noclone-copies (the merge copies the image when
 // the clone fails).
 func TestUserLinkRefusesWithoutAClone(t *testing.T) {
-	dir := noCloneDir(t)
-	w := newBaseWork(t, baseLib)
-	image, table := w.baseImage("base")
-	out := filepath.Join(dir, "user")
-	msg, err := w.try(w.patched, "-o", out, "-importcfg", w.cfg, "-buildmode=exe", "-buildid=b", "-s", "-w",
-		"-ergouser="+table, "-ergobase="+image, filepath.Join(w.dir, "main.a"))
-	if err == nil || !strings.Contains(msg, "the file system cannot clone the base image") {
-		t.Errorf("a user link onto tmpfs: err %v\n%s", err, msg)
-	}
-	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
-		t.Errorf("the refused user link left %v", entries)
-	}
+	forBaseArches(t, func(t *testing.T, goarch string) {
+		dir := noCloneDir(t)
+		w := newBaseWork(t, goarch, baseLib)
+		image, table := w.baseImage("base")
+		out := filepath.Join(dir, "user")
+		msg, err := w.try(w.patched, "-o", out, "-importcfg", w.cfg, "-buildmode=exe", "-buildid=b", "-s", "-w",
+			"-ergouser="+table, "-ergobase="+image, filepath.Join(w.dir, "main.a"))
+		if err == nil || !strings.Contains(msg, "the file system cannot clone the base image") {
+			t.Errorf("a user link onto tmpfs: err %v\n%s", err, msg)
+		}
+		if entries, _ := os.ReadDir(dir); len(entries) != 0 {
+			t.Errorf("the refused user link left %v", entries)
+		}
+	})
 }
 
 // TestUserLinkSharesTheImage: on a file system that clones, a user link's
@@ -623,18 +680,20 @@ func TestUserLinkRefusesWithoutAClone(t *testing.T) {
 // size (the disk bound of FT11b r2), read with FIEMAP. Mutant:
 // ft-base-image-copied.
 func TestUserLinkSharesTheImage(t *testing.T) {
-	w := newBaseWork(t, baseLib)
-	static, err := os.Stat(w.link(w.stock, "static", "-s", "-w"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	image, table := w.baseImage("base")
-	user, _ := w.userLink("user", image, table)
-	own, err := ownBytes(user)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if own > 2*static.Size() {
-		t.Errorf("the user link's executable holds %d bytes of its own; the static executable is %d", own, static.Size())
-	}
+	forBaseArches(t, func(t *testing.T, goarch string) {
+		w := newBaseWork(t, goarch, baseLib)
+		static, err := os.Stat(w.link(w.stock, "static", "-s", "-w"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		image, table := w.baseImage("base")
+		user, _ := w.userLink("user", image, table)
+		own, err := ownBytes(user)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if own > 2*static.Size() {
+			t.Errorf("the user link's executable holds %d bytes of its own; the static executable is %d", own, static.Size())
+		}
+	})
 }

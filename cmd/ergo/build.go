@@ -231,11 +231,12 @@ func buildAction(opts fileOptions) (build.Toolchain, error) {
 // baseLinker gives tc the base image's patched linker for a build of opts
 // (test-speed FT11b; internal/sketch/build, direct_base.go), built once
 // into ergo's cache when a link first needs it. tc keeps none, and the
-// executable links in full, for a target or host other than linux/amd64,
-// ERGO_LINK=static, or a Go release toolchain/base does not port;
+// executable links in full, for a host other than linux, a target other
+// than linux/amd64 and linux/arm64, ERGO_LINK=static, or a Go release
+// toolchain/base does not port;
 // ERGO_LINK=base makes the last an error instead.
 func baseLinker(tc *build.Toolchain, opts fileOptions) error {
-	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" || opts.platform.GOOS != "linux" || opts.platform.GOARCH != "amd64" {
+	if runtime.GOOS != "linux" || opts.platform.GOOS != "linux" || opts.platform.GOARCH != "amd64" && opts.platform.GOARCH != "arm64" {
 		return nil
 	}
 	mode := os.Getenv(build.LinkVariable)
