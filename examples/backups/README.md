@@ -12,7 +12,7 @@ The binary reads a script on standard input, one command per line: `plan BACKUP 
 
 | package | what it is |
 | --- | --- |
-| `backup/` | The aggregate. `backup.ergo` (`Command`, `Event`, `State`, the five rejections), `decide.ergo` (`Decide`, a `match` over (state, command); `Evolve`, total; `Replay`), `backups.ergo` (`Backups`, the contract the service needs, with the laws `RejectedCommandEmitsNothing`, `AcceptedCommandIsRecorded` and `ReplayRebuildsState`; `Simulate`, the reference), `draw.ergo` (`Script`, seeded command scripts), `laws.ergo` (`StoreIsTheTotal`, `FreedIsTheStored`), `tests.ergo`. Nothing in it needs a capability. |
+| `backup/` | The aggregate. `backup.ergo` (`Command`, `Event`, `State`, the five rejections), `decide.ergo` (`Decide`, a `match` over (state, command); `Evolve`, total; `Replay`), `backups.ergo` (`Backups`, the contract the service needs, with the laws `RejectedCommandEmitsNothing`, `AcceptedCommandIsRecorded` and `ReplayRebuildsState`; `Simulate`, the reference), `draw.ergo` (`Script`, seeded command scripts), `tests.ergo`. Nothing in it needs a capability. |
 | `usage/` | The view: `Project` folds events into `Usage`; the law `SizeIsWhatBackupsHold` holds it to the replayed backups. |
 | `keeper/` | The policy and the saga. `saga.ergo` (`Starts`, the policy: a `Planned` event starts a saga; `Keeper`, a machine whose input is the backup planned: a store emits `Verify` and waits for the verify, a deadline ends it with `Abort`); `desk.ergo` (`Submit` and `Advance`, which need only `backup.Backups`); `tests.ergo` (`EveryBackupSettles`). |
 | `memory/` | The provider of `backup.Backups`: a stream per backup and a snapshot of its state, so a command is decided without a replay. Its tests run the contract's laws. |
