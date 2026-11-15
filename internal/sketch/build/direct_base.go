@@ -95,7 +95,6 @@ func (d *direct) baseLink(tg *target, all map[string]string, modinfo string) (st
 	k.add("image", baseKey)
 	k.add("linker", d.t.BaseLink)
 	k.add("modinfo", modinfo)
-	k.add("main", all[tg.main.Module])
 	for _, path := range slices.Sorted(mapKeys(all)) {
 		k.add("package", path)
 		k.add("archive", all[path])
