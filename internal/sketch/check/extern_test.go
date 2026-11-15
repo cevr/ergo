@@ -815,6 +815,26 @@ func main() {
 	use(Mine)
 }
 `,
+	// std exec (IA2b): open, as no std extern's result names it; the
+	// memory Processes is the std's test provider of it.
+	"exec.Spawner": `import exec
+
+type Mine {} implements exec.Spawner
+
+func Spawn(_ Mine, c exec.Command, s exec.Streams) exec.Detached fails exec.NotFound | exec.Denied | exec.Failed {
+	exec.Detached{Pid: 1, Start: 1, Name: c.Name}
+}
+
+func Alive(_ Mine, d exec.Detached) bool { false }
+
+func Kill(_ Mine, d exec.Detached, grace duration) {}
+
+func use(s exec.Spawner) { _ = s.Alive(exec.Detached{Pid: 1, Start: 1, Name: "x"}) }
+
+func main() {
+	use(Mine)
+}
+`,
 	// exec.Running (CU4): the Script's and the Host's Start externs
 	// return it, so it is sealed.
 	"exec.Running": `import exec
@@ -1002,6 +1022,7 @@ var openStd = map[string]bool{
 	"io.Stderr":         true,
 	"io.Stdin":          true,
 	"exec.Runner":       true,
+	"exec.Spawner":      true,
 	"journal.Journal":   true,
 	"journal.Codec":     true,
 	"http.Streaming":    true,
