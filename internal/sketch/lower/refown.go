@@ -359,7 +359,13 @@ func (fc *funcCtx) ownedRefCall(x *syntax.CallExpr, c *check.Call, s *refSite, l
 		ice(x, "the owned body %s is not readable: %v", name, err)
 	}
 	var vals []string
-	if ip, inName, inBody := fc.inPlaceOf(s); ip != nil {
+	if inName, inBody, lam, ok := fc.threadLit(s, x); ok {
+		// The literal is one call of a pointer variant (thread.go): its
+		// callback is that variant on the held value's address.
+		vals = fc.callArgs(append(append([]syntax.Expr{}, list[:s.form.cb]...), list[s.form.cb+1:]...), x)
+		vals = append(vals[:s.form.cb], append([]string{lam()}, vals[s.form.cb:]...)...)
+		name, body = inName, inBody
+	} else if ip, inName, inBody := fc.inPlaceOf(s); ip != nil {
 		if fc.l.inPlace == nil {
 			fc.l.inPlace = map[syntax.Node]*inPlaceLit{}
 		}

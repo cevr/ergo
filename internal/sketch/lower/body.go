@@ -164,6 +164,9 @@ type funcCtx struct {
 	// inPlaceTail is the last value of an in-place literal, s or (x, s)
 	// (refown.go, inPlaceLit): it returns x, or nothing.
 	inPlaceTail syntax.Expr
+	// thread is the pointer variant being lowered (thread.go): its exits
+	// keep the threaded record in *p.
+	thread *threadFrame
 	// Result positions of control expressions in a law frame. The selected
 	// branch writes its position alongside its value; ordinary subexpressions
 	// do not become the primary site of an enclosing comparison.
@@ -473,6 +476,9 @@ func (fc *funcCtx) assign(s *syntax.AssignStmt) {
 		fc.discard(s.Rhs[0]) // forms.go
 		return
 	}
+	if op == "" && fc.threadAssign(s) {
+		return // thread.go
+	}
 	rhsEmits := fc.emits(s.Rhs[0])
 	target := fc.target(s.Lhs[0], rhsEmits)
 	if op == "" {
@@ -684,6 +690,10 @@ func (fc *funcCtx) failureValue(x syntax.Expr) bool {
 // The source expression is retained so calls and directives keep their site.
 func (fc *funcCtx) retExpr(x syntax.Expr) {
 	f := fc.frame
+	if fc.thread != nil && fc.thread.frame == f {
+		fc.threadExit(x) // a pointer variant (thread.go)
+		return
+	}
 	if fc.inPlaceTail != nil && x == fc.inPlaceTail {
 		// The cell keeps what s holds (refown.go, inPlaceLit).
 		if f.result == nil {

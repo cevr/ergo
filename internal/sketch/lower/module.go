@@ -202,6 +202,8 @@ type lowerer struct {
 	// inPlace is the in-place form of the owned literal being lowered
 	// (refown.go, inPlaceLit).
 	inPlace map[syntax.Node]*inPlaceLit
+	// threads is each function's pointer variant, or nil (thread.go).
+	threads map[*check.Func]*threadFn
 	// Root registration callbacks for repeated moving task bodies (R12).
 	captureRoots map[syntax.Node]string
 	libs         []*check.Package // the libraries the program reaches (libraries)

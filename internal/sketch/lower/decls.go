@@ -96,6 +96,10 @@ type funcDecl struct {
 	slot     string
 	slotOK   int8
 	emitSlot bool // emitBody writes the slot variant
+	// thread is the Go name of the pointer variant once it is queued, and
+	// emitThread is set while emitBody writes it (thread.go).
+	thread     string
+	emitThread bool
 }
 
 // declareNames gives every package-level declaration of the user package its
@@ -953,6 +957,7 @@ func (l *lowerer) emitFuncBody(fd *funcDecl) { l.emitBody(fd, false, nil, false)
 // pointers, its tag returned.
 func (l *lowerer) emitBody(fd *funcDecl, known bool, sp *specCopy, drop bool) {
 	slot := fd.emitSlot
+	thread := fd.emitThread
 	l.bodies++
 	f := fd.fn
 	l.readsOf(f)
@@ -1035,7 +1040,7 @@ func (l *lowerer) emitBody(fd *funcDecl, known bool, sp *specCopy, drop bool) {
 	// own and keeps f's name for a wrapper that copies them (values.go, V5).
 	bodyName, wrapHead, wrapParams := fd.name, "", ""
 	var typeArgs, args []string
-	owned := !known && sp == nil && !drop && fd.extern == "" && len(l.ownedParams(f)) > 0
+	owned := !known && sp == nil && !drop && fd.extern == "" && len(l.ownedParams(f)) > 0 && !thread
 	if owned {
 		bodyName = l.pkgName(ownedKey(f), f.Name+"Owned")
 	}
@@ -1068,6 +1073,15 @@ func (l *lowerer) emitBody(fd *funcDecl, known bool, sp *specCopy, drop bool) {
 			ice(site, "the slot variant of %s is not a plain function", f.Name)
 		}
 		bodyName = fd.slot
+	}
+	var tf *threadFn
+	if thread {
+		// The pointer variant (thread.go): the owned body, its threaded
+		// parameter taken as *T.
+		if tf = l.threadOf(f); tf == nil || known || sp != nil || drop || slot || fd.extern != "" || fd.method != nil || fd.thread == "" {
+			ice(site, "the pointer variant of %s is not a plain function", f.Name)
+		}
+		bodyName = fd.thread
 	}
 
 	if fd.method != nil {
@@ -1144,6 +1158,10 @@ func (l *lowerer) emitBody(fd *funcDecl, known bool, sp *specCopy, drop bool) {
 		paramNames[i] = name(i)
 		if s, ok := p.Type.(*check.Signature); ok && known {
 			parts = append(parts, paramNames[i]+" "+fc.plainFuncType(s))
+		} else if tf != nil && i == tf.index {
+			// The threaded record by address: u is (*p) (thread.go).
+			parts = append(parts, paramNames[i]+" *"+fc.goType(p.Type))
+			fc.locals[tf.held] = "(*" + paramNames[i] + ")"
 		} else if sp != nil && sp.prov != nil && i == sp.param {
 			// A copy for a known provider (provider.go): the adapter.
 			parts = append(parts, paramNames[i]+" *"+l.pkgNames[pkgKey{"adapter", sp.prov.key}])
@@ -1174,6 +1192,9 @@ func (l *lowerer) emitBody(fd *funcDecl, known bool, sp *specCopy, drop bool) {
 		// The variant with no result (forms.go, droppedName) returns
 		// nothing: each return evaluates its value for its effects alone.
 		fc.frame.result = f.Sig.Results[0]
+	}
+	if tf != nil {
+		fc.frame.result = tf.result
 	}
 	if fd.extern != "" {
 		if isClose(f) {
@@ -1223,7 +1244,7 @@ func (l *lowerer) emitBody(fd *funcDecl, known bool, sp *specCopy, drop bool) {
 	l.analyzeValues(f.Decl, f.Pkg.Info)
 	fc.goGeneric = sp == nil && len(own) > 0
 	fc.scalarSet = l.scalarVars(f)
-	if l.ir != nil && !known && sp == nil && !owned && !slot && !needsFrame && len(own) == 0 {
+	if l.ir != nil && !known && sp == nil && !owned && !slot && !thread && !needsFrame && len(own) == 0 {
 		// LowerIR only (irspike_experimental.go): a body in the spike's
 		// subset leaves its Go declaration without a body.
 		if l.ir.body(fc, fd, params) {
@@ -1254,6 +1275,12 @@ func (l *lowerer) emitBody(fd *funcDecl, known bool, sp *specCopy, drop bool) {
 		default:
 			fc.entryPoll(f.Pkg.Info, f.Decl)
 		}
+		if tf != nil {
+			// The let that binds u is not written: u is (*p).
+			fc.thread = &threadFrame{fn: tf, p: paramNames[tf.index], frame: fc.frame}
+			fc.body(f.Decl.Body.List[1:])
+			return
+		}
 		fc.body(f.Decl.Body.List)
 	})
 	if fc.frame.static != nil {
@@ -1261,7 +1288,7 @@ func (l *lowerer) emitBody(fd *funcDecl, known bool, sp *specCopy, drop bool) {
 		fc.out.Reset()
 		fc.out.WriteString(body)
 	}
-	if !known && sp == nil && !drop && !slot {
+	if !known && sp == nil && !drop && !slot && !thread {
 		fd.lowered, fd.readsEnv = true, fc.env != "" && namesIdent(fc.out.String(), fc.env)
 	}
 	body := fc.out.String()

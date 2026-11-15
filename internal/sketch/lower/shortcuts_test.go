@@ -110,6 +110,37 @@ test Pop {
 	assert len(s.xs) == 1
 }
 `,
+	"own-thread": `import sync
+
+type Tab { Seen []int, N int }
+
+func add(x int, t Tab) Tab {
+	let mut u = t
+	u.Seen = u.Seen.Append(x)
+	u.N += 1
+	u
+}
+
+func step(x int, t Tab) (int, Tab) {
+	let mut u = t
+	u = add(x, u)
+	(u.N, u)
+}
+
+func bump(r sync.Ref[Tab], x int) int {
+	sync.Modify(r, func(t Tab) (int, Tab) { step(x, t) })
+}
+
+func main() needs Console {
+	let r = sync.NewRef[Tab](Tab{Seen: []int{}, N: 0})
+	Console.Println("\(bump(r, 3))")
+}
+
+test Bump {
+	let r = sync.NewRef[Tab](Tab{Seen: []int{}, N: 0})
+	assert bump(r, 3) == 1
+}
+`,
 	"own-ref-in-place": `import sync
 
 type Tally { Seen []int, N int }

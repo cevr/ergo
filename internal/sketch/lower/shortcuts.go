@@ -139,6 +139,15 @@ var shortcuts = []shortcut{
 		referenced: func() bool { return !valueOwned() },
 	},
 	{
+		name:       "own-thread",
+		class:      valueClass,
+		admission:  "threadReady",
+		reference:  "threadLowering=off",
+		agreement:  "TestHandoverAgrees",
+		mutant:     "thread-exit-store-never",
+		referenced: func() bool { return !valueOwned() || threadLowering == "off" },
+	},
+	{
 		name:       "uni-slot",
 		class:      valueClass,
 		admission:  "slotAdmit",

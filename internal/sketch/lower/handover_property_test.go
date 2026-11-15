@@ -117,7 +117,54 @@ func (g *handoverGen) stmt() {
 		}
 		return hbag{items: append(append([]int(nil), b.items...), v), n: b.n}
 	}
-	switch k := g.r.IntN(33); k {
+	// The threaded helpers (thread.go) on the model.
+	tadd := func(x int, b hbag) hbag {
+		return hbag{items: append(append([]int(nil), b.items...), x), n: b.n + 1}
+	}
+	tset := func(x int, b hbag) hbag {
+		b = b.copy()
+		if len(b.items) > 0 {
+			b.items[0] = x
+		}
+		return b
+	}
+	tstep := func(x int, b hbag) (int, hbag) {
+		if x%3 == 0 {
+			return b.n, b
+		}
+		b = tadd(x, b)
+		if x%3 == 1 {
+			return len(b.items), b
+		}
+		b.n += x
+		return b.n, b
+	}
+	tswap := func(x int, b hbag) (int, hbag) {
+		b.n++
+		return b.n, hbag{items: append(append([]int(nil), b.items...), x), n: b.n * 10}
+	}
+	tshare := func(x int, b hbag) (int, hbag) {
+		f := -1
+		if len(b.items) > 0 {
+			f = b.items[0]
+		}
+		return f, tset(x, b)
+	}
+	switch k := g.r.IntN(35); k {
+	case 33:
+		// The threaded helpers as Modify and Update literals.
+		g.reached["thread via a Ref"] = true
+		g.line(fmt.Sprintf("out = out + viaRef(b%d, %d) + \" \"", i, v))
+		b := src.copy()
+		a, b := tstep(v, b)
+		c, b := tswap(v, b)
+		d, b := tshare(v+1, b)
+		b = tadd(v, b)
+		g.out.WriteString(fmt.Sprintf("%d,%d,%d,%s,%d ", a, c, d, hdig(b.items), b.n))
+	case 34:
+		// The threaded helpers called on a let mut.
+		g.reached["thread via a call"] = true
+		g.bind(fmt.Sprintf("viaCall(b%d, %d)", i, v), tadd(v, tset(v, src)))
 	case 31:
 		// A let mut of a live slice in a loop that reads it again.
 		g.reached["loop take"] = true
@@ -371,6 +418,7 @@ func (g *handoverGen) stmt() {
 func handoverProgram(seed uint64, reached map[string]bool) (string, string) {
 	g := &handoverGen{r: rand.New(rand.NewPCG(seed, 0x6f776e31)), reached: reached}
 	g.b.WriteString(`import slices
+import sync
 
 type Bag { Items []int, N int }
 
@@ -602,6 +650,85 @@ func trim(b *Bag) {
 	}
 }
 
+// tadd and its kin thread a Bag through a let mut (thread.go): a call
+// takes the pointer variant where its caller's Bag is unshared.
+func tadd(x int, t Bag) Bag {
+	let mut u = t
+	u.Items = u.Items.Append(x)
+	u.N += 1
+	u
+}
+
+func tset(x int, t Bag) Bag {
+	let mut u = t
+	if len(u.Items) > 0 {
+		u.Items[0] = x
+	}
+	u
+}
+
+func tfin(x int, t Bag) (int, Bag) {
+	let mut u = t
+	u.N += x
+	(u.N, u)
+}
+
+// tstep exits three ways: early with u, after a pointer call, and by a
+// tail call on u.
+func tstep(x int, t Bag) (int, Bag) {
+	let mut u = t
+	if x % 3 == 0 {
+		return (u.N, u)
+	}
+	u = tadd(x, u)
+	if x % 3 == 1 {
+		return (len(u.Items), u)
+	}
+	tfin(x, u)
+}
+
+// tswap's exit is a new Bag, stored through the pointer.
+func tswap(x int, t Bag) (int, Bag) {
+	let mut u = t
+	u.N += 1
+	(u.N, Bag{Items: u.Items.Append(x), N: u.N * 10})
+}
+
+func first(xs []int) int {
+	if len(xs) > 0 {
+		return xs[0]
+	}
+	-1
+}
+
+// tshare keeps u's items in another let before a call on u: the call's
+// operand is a copy, so keep still holds the old first item.
+func tshare(x int, t Bag) (int, Bag) {
+	let mut u = t
+	let keep = u.Items
+	u = tset(x, u)
+	(first(keep), u)
+}
+
+// viaRef runs the threaded helpers as the literals of a Modify and an
+// Update: the cell's in-place body calls their pointer variants.
+func viaRef(b Bag, x int) string {
+	let r = sync.NewRef[Bag](b)
+	let a = sync.Modify(r, func(t Bag) (int, Bag) { tstep(x, t) })
+	let c = sync.Modify(r, func(t Bag) (int, Bag) { tswap(x, t) })
+	let d = sync.Modify(r, func(t Bag) (int, Bag) { tshare(x + 1, t) })
+	r.Update(func(t Bag) Bag { tadd(x, t) })
+	let e = r.Get()
+	"\(a),\(c),\(d)," + dig(e.Items) + ",\(e.N)"
+}
+
+func viaCall(b Bag, x int) Bag {
+	let mut u = b
+	u = tset(x, u)
+	u = tadd(x, u)
+	u
+}
+
 func run() string {
 	let mut out = ""
 	let mut st = Store{bags: []Bag{}}
@@ -663,7 +790,7 @@ func TestHandoverAgrees(t *testing.T) {
 	}
 	// The rule takes every shortcut somewhere: else the property proves
 	// nothing about it.
-	for _, form := range []string{"ergo.LineageAppend(", "ergo.SlicesConcatOwned[", "ringOwned(", "mkOwned(", "ergo.AppendPoison(", "ergo.LineageAppendCheck("} {
+	for _, form := range []string{"ergo.LineageAppend(", "ergo.SlicesConcatOwned[", "ringOwned(", "mkOwned(", "ergo.AppendPoison(", "ergo.LineageAppendCheck(", "taddPtr(", "tsetPtr(", "tfinPtr(", "tstepPtr(", "tswapPtr(", "tsharePtr("} {
 		found := false
 		for _, p := range programs {
 			if strings.Contains(p.mainGo(), form) {
@@ -720,7 +847,7 @@ func TestHandoverAgrees(t *testing.T) {
 		}
 	}
 	if *handoverSeed == 0 {
-		for _, s := range []string{"push", "branch", "ring on a live let", "root rings", "inline append on a live let", "grow", "cut", "root takes a push", "root pushes", "concat on a root", "concat on a live let", "concat on a dead local", "store add", "peek Kind", "peek Item", "peek Push", "peek Pass", "peek Method", "peek WinLoop", "peek WinAround", "root read then write", "root reslices", "root takes a let's cut", "let keeps the root", "trim through a borrow", "root threads arms", "arm on a live let", "root mk", "mk on a live let", "root both", "window kept", "window kept by a call", "window popped", "window read", "window read in flight", "loop take", "return keeps a read"} {
+		for _, s := range []string{"push", "branch", "ring on a live let", "root rings", "inline append on a live let", "grow", "cut", "root takes a push", "root pushes", "concat on a root", "concat on a live let", "concat on a dead local", "store add", "peek Kind", "peek Item", "peek Push", "peek Pass", "peek Method", "peek WinLoop", "peek WinAround", "root read then write", "root reslices", "root takes a let's cut", "let keeps the root", "trim through a borrow", "root threads arms", "arm on a live let", "root mk", "mk on a live let", "root both", "window kept", "window kept by a call", "window popped", "window read", "window read in flight", "loop take", "return keeps a read", "thread via a Ref", "thread via a call"} {
 			if !reached[s] {
 				t.Errorf("seeds %v never write %q", seeds, s)
 			}
