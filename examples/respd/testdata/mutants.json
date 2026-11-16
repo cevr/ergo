@@ -44,9 +44,9 @@
     {
       "name": "memory-lease-keeps-the-old-slot", "origin": "RS1C respd on coord's Leases",
       "file": "examples/respd/memory/engine.ergo",
-      "from": "\t\tnext[name] = machines.Next(s, d)\n",
-      "to": "\t\tnext[name] = s\n",
-      "rule": "A lease step keeps the slot the machine moves to: a provider that keeps the old slot grants a held name again. coord's laws OneHolder, TokensRise and FollowsTheMachine, run against respd's Engine, refute it.",
+      "from": "\t\t(moved{Grant: lease.Given(d)}, next)\n",
+      "to": "\t\t(moved{Grant: lease.Given(d)}, m)\n",
+      "rule": "A lease step keeps the slots the machine moves to: a provider that keeps the old slots grants a held name again. coord's laws OneHolder, TokensRise and FollowsTheMachine, run against respd's Engine, refute it.",
       "anchor": {"tests": ["examples:respd"]}, "killers": ["examples:respd"]
     },
     {
