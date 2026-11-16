@@ -24,9 +24,14 @@ Method (plan §8, LAWFFI §4): `scripts/opcount -control -rounds 3`. It counts u
 
 What the numbers say:
 
-- **coord misses its target** ("no more instructions, no more allocations"). The control allocates nothing per turn. The Ergo turn makes 6 allocations, and its instructions are 3.1 times the control's with the collector off, so most of the gap is not the collector. That gap goes to IR2. Where the 6 allocations come from has not been measured.
+- **coord misses its target** ("no more instructions, no more allocations"). The control allocates nothing per turn. The Ergo turn makes 6 allocations, and its instructions are 3.1 times the control's with the collector off, so most of the gap is not the collector. All 6 allocations are union boxes, two per lease operation, measured with an allocation profile at `MemProfileRate=1`:
+  - the prelude's `Decision` (`Emit`), which is generic;
+  - the `Lease` machine's state (`Taken` on acquire, `Free` on release), since a machine's state is never flat;
+  - the provider's `stepped` result, a union carried through `sync.Modify`'s function literal that is over the 32-byte register bound (types.md, Types 6).
+
+  Of the instructions, 60% are the lowered code (matches over these interface unions and 64-byte `Grant` copies) and 13% are allocation. 9% is `RefModifyOwned`'s frame, three per turn, and 7% is a context clock read per operation, where the control passes one `now`.
 - **credits** allocates as much as the control, and fewer bytes. With the collector on, Ergo runs fewer instructions than the control, because its runtime collects less often (1 cycle to the control's 9 over the run). With the collector off, it runs 18% more instructions.
-- **outbox** makes 6 more allocations per change (34 to 28) and 528 more bytes. With the collector off, it runs 44% more instructions. The control computes the backoff with a shift, and Ergo's `schedule.Decide` uses `math.Pow` on a float, which accounts for part of this [inferred, not measured].
+- **outbox** makes 6 more allocations per change (34 to 28) and 528 more bytes. With the collector off, it runs 44% more instructions. Five of the six extra allocations are whole-state copies. `Due` reads the book with `Ref.Get`, and that leaves the cell shared, so the next `Settle`'s `sync.Modify` clones the book: its `Docs` map on each of the three settles and its `Entries` once. The sink's plan map is cloned the same way. The sixth comes from the per-change `with context`: it boxes two operation adapters, and the sink keeps a third `Ref` that the control does not. The extra instructions are the lowered code and seven `Modify` frames per change. The backoff (`schedule.Decide`, `math.Pow`) never runs here, because no send fails.
 - **Peak memory.** The Ergo side's peak resident set is about 68 MB higher on every workload, also on coord, which keeps almost nothing. It runs fewer GC cycles. That is the Ergo runtime's collector setting, not the program's data [inferred from the cycle counts].
 
 ## Found while building the workloads

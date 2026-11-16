@@ -40,7 +40,7 @@ go run ./scripts/examples coord
 
 ## Receipt
 
-`coord bench N` runs N turns against memory's providers: acquire, a fenced credit, release (`workload`). `benchmarks/stores/coord` is its hand Go control, a mutex and a map per provider, held to these cases by `TestControlAgrees`. Measured (`benchmarks/stores/README.md`): 4,908 user instructions and 6 allocations per turn, to the control's 1,513 and 0. That misses the target of no more instructions and no more allocations, and the gap goes to IR2.
+`coord bench N` runs N turns against memory's providers: acquire, a fenced credit, release (`workload`). `benchmarks/stores/coord` is its hand Go control, a mutex and a map per provider, held to these cases by `TestControlAgrees`. Measured (`benchmarks/stores/README.md`): 4,908 user instructions and 6 allocations per turn, to the control's 1,513 and 0. That misses the target of no more instructions and no more allocations. The 6 allocations are union boxes: the machine's `Slot`, the prelude's `Decision` and the provider's `stepped`, two per lease operation.
 
 ## Limits found
 
