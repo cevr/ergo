@@ -8,15 +8,17 @@ import (
 
 // definedFuncs are GenerateDefined's functions: each gets an IR body in
 // every seed (F7 lane B, "type defined over a non-basic type").
-var definedFuncs = []string{"atq", "usePick", "pass", "feed"}
+var definedFuncs = []string{"atq", "usePick", "pass", "feed", "wrap", "quad", "blank", "trio"}
 
 // GenerateDefined is a program of values of types defined over a type that
-// is not basic: Quad, an array, read by index; Pick, a function type,
-// called; and the prelude's Seq[int], an instance of a generic function
-// type, passed on and called with the caller's yield. Each function folds
+// is not basic: Quad, an array, read by index and built by literals of
+// every element and of none; Pick, a function type, called; and the
+// prelude's Seq[int], an instance of a generic function type, passed on,
+// called with the caller's yield, and made by converting a function
+// literal. A [3]int literal is read back by index. Each function folds
 // what it reads with seeded weights, and main prints it all, so an element
-// read at another position, a call of another value or a Seq whose yield
-// is dropped changes the output.
+// read or written at another position, a call of another value or a Seq
+// whose yield is dropped changes the output.
 func GenerateDefined(seed uint64) string {
 	g := &ggen{r: rand.New(rand.NewPCG(seed, seed^0x3c6ef372fe94f82b))}
 	var b strings.Builder
@@ -29,6 +31,12 @@ func GenerateDefined(seed uint64) string {
 	b.WriteString("func pass(s Seq[int]) Seq[int] {\n\ts\n}\n\n")
 	// feed: a Seq[int] called with the yield of the Seq that wraps it.
 	b.WriteString("func feed(s Seq[int], yield func(v int) bool) {\n\ts(yield)\n}\n\n")
+	// wrap: a function literal converted to Seq[int].
+	b.WriteString("func wrap(s Seq[int]) Seq[int] {\n\tSeq[int](func(yield func(v int) bool) { feed(s, yield) })\n}\n\n")
+	// quad, blank, trio: array literals, of every element and of none.
+	fmt.Fprintf(&b, "func quad(a int, c int) Quad {\n\tQuad{a, c, a + c, a * c, %d}\n}\n\n", g.n(30))
+	b.WriteString("func blank() Quad {\n\tQuad{}\n}\n\n")
+	fmt.Fprintf(&b, "func trio(a int) int {\n\tlet t = [3]int{a, %d, a * 2}\n\tt[0] * 100 + t[1] * 10 + t[2]\n}\n\n", g.n(10))
 	b.WriteString("func main() needs Console {\n")
 	ops := []string{"+", "-", "*"}
 	for k := 0; k < 3; k++ {
@@ -43,9 +51,10 @@ func GenerateDefined(seed uint64) string {
 		fmt.Fprintf(&b, "\tlet p%d = Pick(func(a int) int { a %s %d })\n", k, ops[g.n(3)], 1+g.n(7))
 		fmt.Fprintf(&b, "\tlet xs%d = []int{%s}\n", k, strings.Join(xs[:1+g.n(5)], ", "))
 		fmt.Fprintf(&b, "\tlet s%d = pass(slices.Values(xs%d))\n", k, k)
-		fmt.Fprintf(&b, "\tlet ys%d = slices.Collect(Seq[int](func(yield func(v int) bool) { feed(s%d, yield) }))\n", k, k)
+		fmt.Fprintf(&b, "\tlet ys%d = slices.Collect(wrap(s%d))\n", k, k)
 		fmt.Fprintf(&b, "\tlet mut t%d = len(ys%d)\n\tfor y in ys%d {\n\t\tt%d = t%d * 3 + y\n\t}\n", k, k, k, k, k)
 		fmt.Fprintf(&b, "\tConsole.Println(\"%d: \\(atq(q%d, %d)) \\(usePick(p%d, %d)) \\(t%d)\")\n", k, k, g.n(9), k, g.n(11)-3, k)
+		fmt.Fprintf(&b, "\tConsole.Println(\"%d: \\(atq(quad(%d, %d), %d)) \\(atq(blank(), %d)) \\(trio(%d))\")\n", k, g.n(13)-4, g.n(9), g.n(9), g.n(9), g.n(15)-5)
 	}
 	b.WriteString("}\n")
 	return b.String()
