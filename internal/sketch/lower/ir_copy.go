@@ -17,13 +17,15 @@ func (b *irBuilder) valueCopy(x syntax.Expr, e *irExpr) *irExpr {
 	if b.l.vals == nil || !b.l.vals.clone[x] {
 		return e
 	}
+	// Deep for Go (V8), as the emitter's expr1: cloneDeep, else cloneValue.
+	deep := b.l.vals.deep[x] || !entryRule()
 	t := b.fc.typeOf(x)
 	if !b.l.holdsValue(t) {
 		return e
 	}
 	switch u := underEqual(t).(type) {
 	case *check.Map:
-		if !b.l.holdsValue(u.Elem) || valueMutant == "shallow" {
+		if !deep && !b.l.entryWritten(t) || !b.l.holdsValue(u.Elem) || valueMutant == "shallow" {
 			k, v := b.goType(u.Key, x), b.goType(u.Elem, x)
 			m := "map[" + k + "]" + v
 			if b.goType(t, x) != m {
@@ -47,7 +49,7 @@ func (b *irBuilder) valueCopy(x syntax.Expr, e *irExpr) *irExpr {
 		}
 	}
 	b.goType(t, x)
-	name, free := b.l.cloneFunc(t, x)
+	name, free := b.l.cloneFunc(t, x, deep)
 	args := make([]string, len(free))
 	for i, tp := range free {
 		args[i] = b.goType(tp, x)

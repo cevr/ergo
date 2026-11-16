@@ -18,8 +18,11 @@ import (
 //
 // It builds Go because a copy left out shows only when the compiled
 // program's append or Put writes the caller's array or map.
+//
+// A Map of slices copies by maps.Clone on the flip line (V8: a Map's
+// entries have no write path), so no ergoCloneMap is called.
 func TestIRCopiesMatchSource(t *testing.T) {
-	lyProperty(t, "TestIRCopiesMatchSource", GenerateCopy, []string{"slices.Clone", "maps.Clone", "ergoCloneSlice", "ergoCloneMap", "ergoCloneBox"},
+	lyProperty(t, "TestIRCopiesMatchSource", GenerateCopy, []string{"slices.Clone", "maps.Clone", "ergoCloneSlice", "ergoCloneBox"},
 		"copySlice", "copyMap", "copyBoxes", "copyLists", "Box.copyBox", "copyAny")
 }
 
