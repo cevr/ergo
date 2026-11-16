@@ -202,7 +202,7 @@ var reasonUnits = []struct{ prefix, unit string }{
 	{"variant with no result", "G4"}, // drop.go's variant of a function whose result a call discards
 	{"call without a value", "G4"},
 	{"call without a Calls entry", "G4"},
-	{"value copy", "G4"}, // the value rule's copy (values.go)
+	{"value copy of a *", "G4"}, // a value rule copy at a defined slice or Map type (ir_copy.go)
 	// G5: std bodies.
 	// A library body takes an IR body as a sourced one does (IRG5).
 	// An extern's body is the lowerer's Go text (Append, Get, Put,
