@@ -252,4 +252,5 @@ var reasonUnits = []struct{ prefix, unit string }{
 	{"call of a function value *", "G6"},
 	{"call of a value of a named function type", "G6"},
 	{"call of a known callback", "G4"}, // known.go's plain variant
+	{"same-place call of another form", "G1"}, // the update form's rebinding (ir_forms_update.go, IRF-4)
 }
