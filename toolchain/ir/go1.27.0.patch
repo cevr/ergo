@@ -2115,10 +2115,10 @@ index 0000000..187bd29
 +}
 diff --git a/src/cmd/compile/internal/noder/ergoir_text.go b/src/cmd/compile/internal/noder/ergoir_text.go
 new file mode 100644
-index 0000000..8724b4c
+index 0000000..4345c4e
 --- /dev/null
 +++ b/src/cmd/compile/internal/noder/ergoir_text.go
-@@ -0,0 +1,638 @@
+@@ -0,0 +1,674 @@
 +// Copyright 2026 The Go Authors. All rights reserved.
 +// Use of this source code is governed by a BSD-style
 +// license that can be found in the LICENSE file.
@@ -2227,8 +2227,12 @@ index 0000000..8724b4c
 +		p.reads = ergoReads(info, fd.Body)
 +		p.block(fd.Body.List, 1)
 +		// The lines after the body keep their positions.
-+		p.b.WriteString(fmt.Sprintf("}\n//line %s:%d", end.RelFilename(), end.RelLine()+1))
-+		bodies[int(end.Line())-1] = p.b.String()
++		// EndPos of a struct or interface result is its last field, not
++		// its closing brace: the signature ends on the line where its
++		// brackets balance.
++		last := ergoSignatureEnd(lines, int(fd.Pos().Line())-1, int(end.Line())-1)
++		p.b.WriteString(fmt.Sprintf("}\n//line %s:%d", end.RelFilename(), end.RelLine()+uint(last-(int(end.Line())-1))+1))
++		bodies[last] = p.b.String()
 +	}
 +	var out strings.Builder
 +	for i, l := range lines {
@@ -2247,6 +2251,32 @@ index 0000000..8724b4c
 +		}
 +	}
 +	return out.String(), nil
++}
++
++// ergoSignatureEnd is the index of the line that ends the signature which
++// starts on line first and whose last element is on line end: the first
++// line from end on where the signature's parentheses and braces balance
++// (a bodiless declaration's text has no strings in its type).
++func ergoSignatureEnd(lines []string, first, end int) int {
++	depth := 0
++	for i := first; i < len(lines); i++ {
++		l := lines[i]
++		if j := strings.Index(l, "//"); j >= 0 {
++			l = l[:j]
++		}
++		for _, c := range l {
++			switch c {
++			case '(', '{', '[':
++				depth++
++			case ')', '}', ']':
++				depth--
++			}
++		}
++		if i >= end && depth <= 0 {
++			return i
++		}
++	}
++	return end
 +}
 +
 +// ergoPrinter prints typed syntax as Go text.
@@ -2647,7 +2677,13 @@ index 0000000..8724b4c
 +		for i, e := range x.ElemList {
 +			elems[i] = p.expr(e)
 +		}
-+		return p.typeOperand(tv.Type) + "{" + strings.Join(elems, ", ") + "}"
++		lt := p.typeOperand(tv.Type)
++		// A struct type stands bare before its literal's braces too (a
++		// tuple's struct, the result of a function with several).
++		if _, isStruct := types2.Unalias(tv.Type).(*types2.Struct); isStruct {
++			lt = p.typ(tv.Type)
++		}
++		return lt + "{" + strings.Join(elems, ", ") + "}"
 +	case *syntax.KeyValueExpr:
 +		return p.expr(x.Key) + ": " + p.expr(x.Value)
 +	case *syntax.FuncLit:

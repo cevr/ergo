@@ -1,0 +1,17 @@
+// The smallest repro of a function with several results whose Go text did
+// not build (FLIP OPC, flag's unquote in calc): its Go result is a struct
+// the source emitter writes over several lines, and the text view put the
+// body before the struct's closing brace and parenthesized the struct's
+// type before its literal.
+
+func split(s string, n int) (string, string) {
+	if n < 0 {
+		return ("", s)
+	}
+	(s, "")
+}
+
+func main() needs Console {
+	let (a, b) = split("ab", 1)
+	Console.Println(a + b)
+}

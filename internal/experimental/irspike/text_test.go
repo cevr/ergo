@@ -71,12 +71,15 @@ func textCheckOn(t *testing.T, target exampleTarget) {
 //     (mutant ir-loop-poll-after-terminating-body);
 //   - negfloat (IRFIX-FLOAT): the decoder compiled -1e-12 rounded to
 //     float64, where Go keeps the exact -1/10^12 on the negation its
-//     text spells (derivative mutant M8, the ledger's about).
+//     text spells (derivative mutant M8, the ledger's about);
+//   - tupleresult (FLIP OPC): a function with several results printed its
+//     body inside its multi-line struct result type, and its struct
+//     literal's type in parentheses, so the text did not build.
 //
 // It builds Go for the reason TestIRTextChecks does.
 func TestIRTextRepros(t *testing.T) {
 	src, ir := needsBuild(t)
-	for _, r := range []struct{ name, fn string }{{"duplocals", "two"}, {"shadow", "shadow"}, {"pollend", "firstOf"}, {"negfloat", "near"}} {
+	for _, r := range []struct{ name, fn string }{{"duplocals", "two"}, {"shadow", "shadow"}, {"pollend", "firstOf"}, {"negfloat", "near"}, {"tupleresult", "split"}} {
 		t.Run(r.name, func(t *testing.T) {
 			u, err := Load(filepath.Join("testdata", r.name+".ergo"))
 			if err != nil {
