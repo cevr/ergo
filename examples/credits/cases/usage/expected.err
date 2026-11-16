@@ -1,1 +1,1 @@
-usage: credits < SCRIPT (apply, read, hand and rehand lines)
+usage: credits < SCRIPT (apply, read, hand and rehand lines) | credits bench N

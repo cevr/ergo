@@ -28,14 +28,14 @@ func step(m Leases, name string, e lease.Event) stepped {
 // apply is e's step of name's slot in slots: what it gave, and the slots
 // after it.
 func apply(slots Map[string, lease.Slot], name string, e lease.Event) (stepped, Map[string, lease.Slot]) {
-	let s = lease.SlotOf(slots, name)
+	let mut next = slots
+	let s = lease.SlotOf(next, name)
 	let d = lease.Step(s, e) catch {
 	case lease.Held as h:
-		return (held{Why: h}, slots)
+		return (held{Why: h}, next)
 	case lease.Lost as l:
-		return (lost{Why: l}, slots)
+		return (lost{Why: l}, next)
 	}
-	let mut next = slots
 	next[name] = machines.Next(s, d)
 	(moved{Grant: lease.Given(d)}, next)
 }

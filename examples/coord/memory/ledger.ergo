@@ -34,11 +34,12 @@ func Credit(l Ledger, account string, amount int64, fence ledger.Fence) int64 fa
 // credit is a write of amount to account under fence in b: what it found,
 // and the book after it.
 func credit(b book, account string, amount int64, fence ledger.Fence) (credited, book) {
-	if ledger.Older(fence, b.Seen) {
-		return (stale{Seen: b.Seen}, b)
-	}
-	let total = maps.GetOr(b.Balances, account, 0) + amount
 	let mut balances = b.Balances
+	let seen = b.Seen
+	if ledger.Older(fence, seen) {
+		return (stale{Seen: seen}, book{Seen: seen, Balances: balances})
+	}
+	let total = maps.GetOr(balances, account, 0) + amount
 	balances[account] = total
 	(balance{Value: total}, book{Seen: fence, Balances: balances})
 }

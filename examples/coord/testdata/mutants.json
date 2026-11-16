@@ -52,8 +52,8 @@
     {
       "name": "memory-one-slot-for-every-name", "origin": "wf10 EX1m (Leases.FollowsTheMachine)",
       "file": "examples/coord/memory/leases.ergo",
-      "from": "\tlet s = lease.SlotOf(slots, name)",
-      "to": "\tlet s = lease.SlotOf(slots, \"job-1\")",
+      "from": "\tlet s = lease.SlotOf(next, name)",
+      "to": "\tlet s = lease.SlotOf(next, \"job-1\")",
       "rule": "The provider keeps one machine per name; FollowsTheMachine is the only law that plays two names.",
       "anchor": {"tests": ["examples:coord"]}, "killers": ["examples:coord"]
     },
@@ -79,6 +79,14 @@
       "from": "\tlet c = sync.Modify(l.book, func(b book) (credited, book) { credit(b, account, amount, fence) })",
       "to": "\tlet (c, after) = credit(l.book.Get(), account, amount, fence)\n\tl.book.Set(after)",
       "rule": "A credit tests the fence and writes in one operation of the Ref; a read and a later write let an older fence overwrite a newer one. Only the explore leg finds the schedule.",
+      "anchor": {"tests": ["examples:coord"]}, "killers": ["examples:coord"]
+    },
+    {
+      "name": "bench-keeps-the-lease", "origin": "wf10 EX5 (the case bench)",
+      "file": "examples/coord/cmd/coord/main.ergo",
+      "from": "\t\ttry lease.Release(g) catch {\n\t\tcase lease.Lost:\n\t\t\trefused = refused + 1\n\t\t}\n\t\tlast = g.Token",
+      "to": "\t\tlast = g.Token",
+      "rule": "The receipt's turn releases the lease it took; a turn that keeps it measures a refused acquire instead. Only the case bench runs Bench.",
       "anchor": {"tests": ["examples:coord"]}, "killers": ["examples:coord"]
     }
   ]

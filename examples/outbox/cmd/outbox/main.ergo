@@ -148,10 +148,60 @@ func Run(lines []Line, sink memory.Sink, clock time.Manual) []string fails outbo
 	out
 }
 
+// Usage is the text of a usage failure.
+let Usage = "usage: outbox < SCRIPT (commit, refuse, deliver, wait and list lines) | outbox bench N"
+
+// Bench is n changes, each against a new outbox and sink: it commits
+// doc-1 with three notifications and runs one delivery pass, which sends
+// all three. It is the summary of the changes, the workload of the
+// receipt (workload; benchmarks/stores/outbox is its hand Go control).
+func Bench(n int) string fails outbox.TimedOut | outbox.Unavailable needs time.Clock {
+	let drafts = []outbox.Draft{outbox.Draft{Topic: "t1", Body: "b"}, outbox.Draft{Topic: "t2", Body: "b"}, outbox.Draft{Topic: "t3", Body: "b"}}
+	let change = outbox.Change{Document: "doc-1", Version: 0, Text: "b"}
+	let mut taken = 0
+	let mut lines = 0
+	for _ in 0..n {
+		let sink = memory.NewPlannedSink(0)
+		let sent = with context { outbox.Outbox: memory.NewOutbox(), notify.Sink: sink } {
+			try outbox.Outbox.Commit(change, drafts, time.Clock.Now()) catch {
+			case outbox.Rejected:
+				Unreachable("a new outbox takes version 0")
+			}
+			try outbox.Deliver(3)
+		}
+		lines = lines + len(sent)
+		taken = taken + len(memory.Taken(sink))
+	}
+	"changes \(n): delivery lines \(lines), taken by the sinks \(taken)"
+}
+
+// bench runs Bench for the count text spells.
+func bench(text string) string fails os.Exit {
+	let n = match whole(text) {
+	case Some[int] as v:
+		v.Value
+	case None:
+		return os.Exit{Code: 2, Message: Usage}
+	}
+	with context { time.Clock: time.NewManual(0) } {
+		Bench(n) catch {
+		case outbox.TimedOut as t:
+			return os.Exit{Code: 1, Message: "outbox: \(t.Op) timed out"}
+		case outbox.Unavailable as u:
+			return os.Exit{Code: 1, Message: "outbox: \(u.Reason)"}
+		}
+	}
+}
+
 func main() fails os.Exit needs Ambient {
 	with context { os.Process: os.NewHost(), io.Stdout: io.NewHost(), io.Stdin: io.NewStdin() } {
-		if len(os.Process.Args()) != 0 {
-			return os.Exit{Code: 2, Message: "usage: outbox < SCRIPT (commit, refuse, deliver, wait and list lines)"}
+		let args = os.Process.Args()
+		if len(args) == 2 && args[0] == "bench" {
+			io.Stdout.Println(try bench(args[1]))
+			return
+		}
+		if len(args) != 0 {
+			return os.Exit{Code: 2, Message: Usage}
 		}
 		let text = io.Stdin.ReadAll() catch {
 		case io.ReadFailed as r:

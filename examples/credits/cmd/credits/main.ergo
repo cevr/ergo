@@ -138,10 +138,62 @@ func answer(l Line) string fails credits.TimedOut | credits.Unavailable needs cr
 	}
 }
 
+// Names are the accounts bench spreads its commands over.
+let Names = []string{"account-1", "account-2", "account-3", "account-4"}
+
+// Bench applies n commands, each under a key of its own, and is their
+// summary: the i-th grants 10 to an account, spends 3 of one or
+// transfers 2 to the next, by i. It is the workload of the receipt
+// (workload; benchmarks/stores/credits is its hand Go control).
+func Bench(n int) string fails credits.TimedOut | credits.Unavailable needs credits.Accounts {
+	let mut refused = 0
+	let mut seq = int64(0)
+	for i in 0..n {
+		let a = Names[i%4]
+		let c credits.Command = if i%3 == 0 { credits.Grant{Account: a, Amount: 10} } else if i%3 == 1 { credits.Spend{Account: a, Amount: 3} } else { credits.Transfer{From: a, To: Names[(i+1)%4], Amount: 2} }
+		let r = try credits.Accounts.Apply("k\(i)", c) catch {
+		case credits.Conflict, credits.Insufficient, credits.BadAmount:
+			refused = refused + 1
+			continue
+		}
+		seq = r.Seq
+	}
+	let mut balances = []string{}
+	for a in Names {
+		let acct = try credits.Accounts.Read(a) catch {
+		case credits.Missing:
+			balances = balances.Append("0")
+			continue
+		}
+		balances = balances.Append("\(acct.Balance)")
+	}
+	"applied \(n): seq \(seq), refused \(refused), balances \(strings.Join(balances, " "))"
+}
+
+// Usage is the text of a usage failure.
+let Usage = "usage: credits < SCRIPT (apply, read, hand and rehand lines) | credits bench N"
+
 func main() fails os.Exit needs Ambient {
 	with context { os.Process: os.NewHost(), io.Stdout: io.NewHost(), io.Stdin: io.NewStdin(), credits.Accounts: memory.NewAccounts() } {
-		if len(os.Process.Args()) != 0 {
-			return os.Exit{Code: 2, Message: "usage: credits < SCRIPT (apply, read, hand and rehand lines)"}
+		let args = os.Process.Args()
+		if len(args) == 2 && args[0] == "bench" {
+			let n = match amountOf(args[1]) {
+			case Some[int64] as v:
+				v.Value
+			case None:
+				return os.Exit{Code: 2, Message: Usage}
+			}
+			let out = Bench(int(n)) catch {
+			case credits.TimedOut as t:
+				return os.Exit{Code: 1, Message: "credits: \(t.Op) timed out"}
+			case credits.Unavailable as u:
+				return os.Exit{Code: 1, Message: "credits: \(u.Reason)"}
+			}
+			io.Stdout.Println(out)
+			return
+		}
+		if len(args) != 0 {
+			return os.Exit{Code: 2, Message: Usage}
 		}
 		let text = io.Stdin.ReadAll() catch {
 		case io.ReadFailed as r:

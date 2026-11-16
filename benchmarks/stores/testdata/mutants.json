@@ -1,0 +1,32 @@
+{
+  "about": "The hand Go controls of the stores examples (wf10 STORES EX5). Each control must print its Ergo program's goldens; a control that drifts from the program's contract makes a receipt compare unequal work. Each mutant breaks one control's contract and its drift test kills it.",
+  "mutants": [
+    {
+      "name": "control-credits-replay-conflicts", "origin": "wf10 EX5",
+      "file": "benchmarks/stores/credits/model.go",
+      "from": "\t\tif a.command == c {\n\t\t\treturn a.receipt, Accepted, \"\"",
+      "to": "\t\tif a.command == c && a.receipt.Seq < 0 {\n\t\t\treturn a.receipt, Accepted, \"\"",
+      "rule": "The credits control answers a replay with the first receipt, as credits.Accounts does (the case basic).",
+      "killers": ["benchmarks/stores/credits:TestControlAgrees"],
+      "anchor": {"tests": ["benchmarks/stores/credits:TestControlAgrees"]}
+    },
+    {
+      "name": "control-coord-lease-outlives-its-ttl", "origin": "wf10 EX5",
+      "file": "benchmarks/stores/coord/model.go",
+      "from": "\tif s.taken && !now.Before(s.grant.Until) {",
+      "to": "\tif s.taken && now.After(s.grant.Until) {",
+      "rule": "The coord control frees a lease at its Until, as lease.Live does (the case basic: w3 acquires at 500ms).",
+      "killers": ["benchmarks/stores/coord:TestControlAgrees"],
+      "anchor": {"tests": ["benchmarks/stores/coord:TestControlAgrees"]}
+    },
+    {
+      "name": "control-outbox-backoff-starts-at-200ms", "origin": "wf10 EX5",
+      "file": "benchmarks/stores/outbox/model.go",
+      "from": "\t\t\tdelay := 100 * time.Millisecond << (e.Attempts - 1)",
+      "to": "\t\t\tdelay := 100 * time.Millisecond << e.Attempts",
+      "rule": "The outbox control waits the delay outbox.Backoff decides: 100ms after the first failure (the case basic).",
+      "killers": ["benchmarks/stores/outbox:TestControlAgrees"],
+      "anchor": {"tests": ["benchmarks/stores/outbox:TestControlAgrees"]}
+    }
+  ]
+}

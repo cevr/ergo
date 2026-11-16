@@ -1,0 +1,8 @@
+# scripts/opcount: `coord bench N` runs N turns against memory's
+# providers: acquire the lease, credit 1 under its fence, release it. The
+# cost of one turn is the slope between the two sizes. The control is the
+# hand Go program with a mutex and a map per provider (wf10 STORES EX5).
+unit turn
+sizes 200000 1200000
+args bench {n}
+control benchmarks/stores/coord

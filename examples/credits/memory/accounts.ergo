@@ -40,50 +40,53 @@ func Apply(m Accounts, key string, c credits.Command) credits.Receipt fails cred
 	}
 }
 
-// apply is c under key in l: what it found, and the ledger after it.
+// apply is c under key in l: what it found, and the ledger after it. It
+// takes l over by its fields and never reads l again, so its maps are
+// written in place, not copied (types.md, Values 2: an owned parameter).
 func apply(l ledger, key string, c credits.Command) (outcome, ledger) {
-	match l.Applied.Get(key) {
+	let mut accounts = l.Accounts
+	let mut keys = l.Applied
+	let seq = l.Seq
+	match keys.Get(key) {
 	case Some[applied] as a:
 		if a.Value.Command == c {
-			return (done{Receipt: a.Value.Receipt}, l)
+			return (done{Receipt: a.Value.Receipt}, ledger{Accounts: accounts, Applied: keys, Seq: seq})
 		}
-		return (conflict, l)
+		return (conflict, ledger{Accounts: accounts, Applied: keys, Seq: seq})
 	case None:
 	}
-	let mut accounts = l.Accounts
 	let first = match c {
 	case credits.Grant as g:
 		if g.Amount <= 0 {
-			return (bad{Amount: g.Amount}, l)
+			return (bad{Amount: g.Amount}, ledger{Accounts: accounts, Applied: keys, Seq: seq})
 		}
 		accounts[g.Account] = credit(accounts, g.Account, g.Amount)
 		g.Account
 	case credits.Spend as s:
 		if s.Amount <= 0 {
-			return (bad{Amount: s.Amount}, l)
+			return (bad{Amount: s.Amount}, ledger{Accounts: accounts, Applied: keys, Seq: seq})
 		}
 		let have = balanceOf(accounts, s.Account)
 		if have < s.Amount {
-			return (short{Account: s.Account, Balance: have}, l)
+			return (short{Account: s.Account, Balance: have}, ledger{Accounts: accounts, Applied: keys, Seq: seq})
 		}
 		accounts[s.Account] = credit(accounts, s.Account, -s.Amount)
 		s.Account
 	case credits.Transfer as t:
 		if t.Amount <= 0 {
-			return (bad{Amount: t.Amount}, l)
+			return (bad{Amount: t.Amount}, ledger{Accounts: accounts, Applied: keys, Seq: seq})
 		}
 		let have = balanceOf(accounts, t.From)
 		if have < t.Amount {
-			return (short{Account: t.From, Balance: have}, l)
+			return (short{Account: t.From, Balance: have}, ledger{Accounts: accounts, Applied: keys, Seq: seq})
 		}
 		accounts[t.From] = credit(accounts, t.From, -t.Amount)
 		accounts[t.To] = credit(accounts, t.To, t.Amount)
 		t.From
 	}
-	let r = credits.Receipt{Key: key, Seq: l.Seq + 1, Balance: balanceOf(accounts, first)}
-	let mut keys = l.Applied
+	let r = credits.Receipt{Key: key, Seq: seq + 1, Balance: balanceOf(accounts, first)}
 	keys[key] = applied{Command: c, Receipt: r}
-	(done{Receipt: r}, ledger{Accounts: accounts, Applied: keys, Seq: l.Seq + 1})
+	(done{Receipt: r}, ledger{Accounts: accounts, Applied: keys, Seq: seq + 1})
 }
 
 // credit is name's account in accounts after amount is added, its version
@@ -132,17 +135,19 @@ func Hand(m Accounts, account string, from int64, to string) credits.Account fai
 // hand is the hand of account from version from to to in l: what it
 // found, and the ledger after it.
 func hand(l ledger, account string, from int64, to string) (handed, ledger) {
-	let a = match l.Accounts.Get(account) {
+	let mut accounts = l.Accounts
+	let keys = l.Applied
+	let seq = l.Seq
+	let a = match accounts.Get(account) {
 	case Some[credits.Account] as s:
 		s.Value
 	case None:
-		return (missing, l)
+		return (missing, ledger{Accounts: accounts, Applied: keys, Seq: seq})
 	}
 	if a.Version != from {
-		return (stale{Current: a.Version}, l)
+		return (stale{Current: a.Version}, ledger{Accounts: accounts, Applied: keys, Seq: seq})
 	}
 	let next = credits.Account{..a, Version: a.Version + 1, Holder: to}
-	let mut accounts = l.Accounts
 	accounts[account] = next
-	(moved{Account: next}, ledger{..l, Accounts: accounts})
+	(moved{Account: next}, ledger{Accounts: accounts, Applied: keys, Seq: seq})
 }

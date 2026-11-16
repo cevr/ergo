@@ -1,1 +1,1 @@
-usage: outbox < SCRIPT (commit, refuse, deliver, wait and list lines)
+usage: outbox < SCRIPT (commit, refuse, deliver, wait and list lines) | outbox bench N

@@ -18,6 +18,7 @@ import coord/memory
 import flag
 import io
 import os
+import strconv
 import time
 
 let Workers = flag.Int("workers", 3, "how many workers share the lease")
@@ -138,9 +139,62 @@ func Run(c Config, clock time.Manual) []string fails lease.TimedOut | lease.Unav
 	lines.Append("refused stale credits: \(refused)")
 }
 
+// Owners are the workers bench takes turns between.
+let Owners = []string{"w1", "w2", "w3"}
+
+// Bench is n turns of one worker at a time: it acquires the lease,
+// credits 1 under its fence and releases the lease, all at the clock's
+// one instant (a released lease is free at once, so the clock need not
+// move). It is the summary of the turns, the workload of the receipt
+// (workload; benchmarks/stores/coord is its hand Go control).
+func Bench(n int) string fails lease.TimedOut | lease.Unavailable needs lease.Leases | ledger.Ledger | time.Clock {
+	let mut last = int64(0)
+	let mut refused = 0
+	for i in 0..n {
+		let g = try lease.Acquire(name, Owners[i%3], 500ms) catch {
+		case lease.Held:
+			refused = refused + 1
+			continue
+		}
+		let _ = try ledger.Ledger.Credit(account, 1, ledger.FenceOf(g)) catch {
+		case ledger.Stale:
+			refused = refused + 1
+			0
+		}
+		try lease.Release(g) catch {
+		case lease.Lost:
+			refused = refused + 1
+		}
+		last = g.Token
+	}
+	"turns \(n): last token \(last), refused \(refused), \(account) \(try ledger.Ledger.Balance(account))"
+}
+
+// bench runs Bench for the count text spells, against memory's providers.
+func bench(text string) string fails os.Exit {
+	let n = strconv.Atoi(text) catch {
+	case strconv.Malformed, strconv.OutOfRange:
+		return os.Exit{Code: 2, Message: "usage: coord bench N"}
+	}
+	let clock = time.NewManual(0)
+	with context { lease.Leases: memory.NewLeases(), ledger.Ledger: memory.NewLedger(), time.Clock: clock } {
+		Bench(n) catch {
+		case lease.TimedOut as t:
+			return os.Exit{Code: 1, Message: "coord: \(t.Op) timed out"}
+		case lease.Unavailable as u:
+			return os.Exit{Code: 1, Message: "coord: \(u.Reason)"}
+		}
+	}
+}
+
 func main() fails os.Exit needs Ambient {
 	with context { os.Process: os.NewHost(), io.Stdout: io.NewHost() } {
-		let c = match try read(os.Process.Args()) {
+		let args = os.Process.Args()
+		if len(args) == 2 && args[0] == "bench" {
+			io.Stdout.Println(try bench(args[1]))
+			return
+		}
+		let c = match try read(args) {
 		case Some[Config] as s:
 			s.Value
 		case None:

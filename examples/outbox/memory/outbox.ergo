@@ -35,27 +35,30 @@ func Commit(o Outbox, c outbox.Change, drafts []outbox.Draft, now time.Time) []o
 }
 
 // commit is c with drafts in b: what it found, and the book after it.
+// It takes b over by its fields and never reads b again, so the book is
+// written in place, not copied (types.md, Values 2: an owned parameter).
 func commit(b book, c outbox.Change, drafts []outbox.Draft, now time.Time) (committed, book) {
-	let current = match b.Docs.Get(c.Document) {
+	let mut docs = b.Docs
+	let mut entries = b.Entries
+	let count = b.Made
+	let current = match docs.Get(c.Document) {
 	case Some[outbox.Doc] as d:
 		d.Value.Version
 	case None:
 		0
 	}
 	if c.Version != current {
-		return (rejected{Current: current}, b)
+		return (rejected{Current: current}, book{Docs: docs, Entries: entries, Made: count})
 	}
-	let mut docs = b.Docs
 	docs[c.Document] = outbox.Doc{Name: c.Document, Version: current + 1, Text: c.Text}
 	let mut made = []outbox.Entry{}
 	for i, d in drafts {
-		made = made.Append(outbox.Entry{ID: "e\(b.Made + i + 1)", Topic: d.Topic, Body: d.Body, Created: now, State: outbox.Pending})
+		made = made.Append(outbox.Entry{ID: "e\(count + i + 1)", Topic: d.Topic, Body: d.Body, Created: now, State: outbox.Pending})
 	}
-	let mut entries = b.Entries
 	for e in made {
 		entries = entries.Append(e)
 	}
-	(kept{Entries: made}, book{Docs: docs, Entries: entries, Made: b.Made + len(drafts)})
+	(kept{Entries: made}, book{Docs: docs, Entries: entries, Made: count + len(drafts)})
 }
 
 // Due is at most limit entries to send at now, oldest first.
@@ -87,23 +90,27 @@ func Settle(o Outbox, id string, a outbox.Attempt) outbox.Entry fails outbox.Los
 }
 
 // settle is entry id's step by a in b: what it found, and the book after.
+// It takes b over by its fields, as commit does.
 func settle(b book, id string, a outbox.Attempt) (settled, book) {
-	for i, e in b.Entries {
+	let docs = b.Docs
+	let mut entries = b.Entries
+	let count = b.Made
+	for i in 0..len(entries) {
+		let e = entries[i]
 		if e.ID != id {
 			continue
 		}
 		let d = outbox.Step(e.State, a)
 		match d {
 		case Reject:
-			return (lost, b)
+			return (lost, book{Docs: docs, Entries: entries, Made: count})
 		case Enter[outbox.Delivery], Stay[outbox.Delivery], Ignore:
 		}
 		let next = outbox.Entry{..e, State: machines.Next(e.State, d)}
-		let mut entries = b.Entries
 		entries[i] = next
-		return (stepped{Entry: next}, book{..b, Entries: entries})
+		return (stepped{Entry: next}, book{Docs: docs, Entries: entries, Made: count})
 	}
-	(lost, b)
+	(lost, book{Docs: docs, Entries: entries, Made: count})
 }
 
 // Entries is every committed entry, oldest first.

@@ -36,8 +36,8 @@
     {
       "name": "rejected-commit-keeps-the-change", "origin": "wf10 plan §8 (Outbox.CommitIsAtomic)",
       "file": "examples/outbox/memory/outbox.ergo",
-      "from": "\tif c.Version != current {\n\t\treturn (rejected{Current: current}, b)\n\t}\n\tlet mut docs = b.Docs\n\tdocs[c.Document] = outbox.Doc{Name: c.Document, Version: current + 1, Text: c.Text}\n",
-      "to": "\tlet mut docs = b.Docs\n\tdocs[c.Document] = outbox.Doc{Name: c.Document, Version: current + 1, Text: c.Text}\n\tif c.Version != current {\n\t\treturn (rejected{Current: current}, book{..b, Docs: docs})\n\t}\n",
+      "from": "\tif c.Version != current {\n\t\treturn (rejected{Current: current}, book{Docs: docs, Entries: entries, Made: count})\n\t}\n\tdocs[c.Document] = outbox.Doc{Name: c.Document, Version: current + 1, Text: c.Text}\n",
+      "to": "\tdocs[c.Document] = outbox.Doc{Name: c.Document, Version: current + 1, Text: c.Text}\n\tif c.Version != current {\n\t\treturn (rejected{Current: current}, book{Docs: docs, Entries: entries, Made: count})\n\t}\n",
       "rule": "A rejected change keeps neither the change nor its entries (the case basic too).",
       "anchor": {"tests": ["examples:outbox"]}, "killers": ["examples:outbox"]
     },
@@ -63,6 +63,14 @@
       "from": "\tlet r = sync.Modify(o.state, func(b book) (committed, book) { commit(b, c, drafts, now) })",
       "to": "\tlet (r, after) = commit(o.state.Get(), c, drafts, now)\n\to.state.Set(book{..after, Entries: o.state.Get().Entries})\n\to.state.Set(after)",
       "rule": "The change and its entries are one operation of the Ref; a reader between two writes sees the change with no entries. Only the explore leg finds the schedule.",
+      "anchor": {"tests": ["examples:outbox"]}, "killers": ["examples:outbox"]
+    },
+    {
+      "name": "bench-delivers-one", "origin": "wf10 EX5 (the case bench)",
+      "file": "examples/outbox/cmd/outbox/main.ergo",
+      "from": "\t\t\ttry outbox.Deliver(3)",
+      "to": "\t\t\ttry outbox.Deliver(1)",
+      "rule": "The receipt's delivery pass sends all three entries of the change. Only the case bench runs Bench.",
       "anchor": {"tests": ["examples:outbox"]}, "killers": ["examples:outbox"]
     }
   ]
