@@ -596,6 +596,8 @@ type irBuilder struct {
 	// fuse is the fused match whose callee body is being built: its
 	// results jump to the match's arms (ir_forms_match.go).
 	fuse *fuseSite
+	// updates are the update forms of the body's literals (ir_forms_update.go).
+	updates map[*irExpr]updateFact
 }
 
 // gate stops the body for reason; a census records it and goes on.
@@ -679,6 +681,7 @@ func (st *irState) body(fc *funcCtx, fd *funcDecl, params []*check.Var, gates []
 			census = name + " (" + g + ")"
 		}
 	}
+	defer st.updateWorker(b, fd, params, gates, drop, &ok) // ir_forms_update.go: after finish
 	defer st.finish(b, pkg, census, f.Decl, f.Pkg.Std(), &ok)
 	if drop {
 		defer func() {

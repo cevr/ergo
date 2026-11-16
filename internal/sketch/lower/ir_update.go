@@ -74,5 +74,6 @@ func (b *irBuilder) updateLit(x *syntax.CompositeLit, t check.Type, p irPos) *ir
 		lit.Keys = append(lit.Keys, name)
 		lit.Elems = append(lit.Elems, &irExpr{K: "field", Pos: p, Name: name, X: base})
 	}
+	b.markUpdate(lit, base, x, td) // ir_forms_update.go
 	return lit
 }

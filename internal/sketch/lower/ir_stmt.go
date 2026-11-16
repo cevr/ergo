@@ -412,6 +412,9 @@ func (b *irBuilder) stmt(s syntax.Stmt) []*irStmt {
 		if !ok || !known {
 			irNo("assignment to a non-local")
 		}
+		if out, done := b.updateForm(s, v, i, op); done {
+			return out // ir_forms_update.go
+		}
 		if op != "" {
 			b.operator(op, b.l.info.Types[s.Lhs[0]], s)
 		}

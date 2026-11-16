@@ -113,6 +113,7 @@ func (l *lowerer) nameAll() {
 	}
 	l.markEntryWrites(append([]*check.Package{l.pkg}, libs...))                   // moveout.go, V9: before any copy is decided
 	l.reserveOwned(append([]*check.Package{l.pkg}, libs...))                      // values.go, V5
+	l.reserveInPlace(append([]*check.Package{l.pkg}, libs...))                    // ir_forms_update.go
 	l.reserveKnown(append([]*check.Package{l.pkg}, libs...))                      // known.go
 	l.reserveDropped(append([]*check.Package{l.pkg}, libs...))                    // drop.go
 	l.reserveSlots(append([]*check.Package{l.pkg}, libs...))                      // slot.go
