@@ -42,6 +42,10 @@
 //     keeps it, as a plain queue does (AtLeastOnce).
 //   - RetryInWorkerMemory: a failed run's retry is kept in the worker's
 //     memory, not in the store, so a crash loses it (AtLeastOnce; MQ2).
+//   - ExtendWithoutToken: the heartbeat of a worker whose lock was taken
+//     back extends it anyway, so its run and the new claim both hold a
+//     live lock (ClaimIsExclusive; MQ2 round 2: a run that keeps going
+//     after its lock is lost).
 //
 // Witnesses, each a machine whose law Reached must hold, so the
 // invariants are not vacuous: a late ack refused, a job done after a
@@ -54,9 +58,10 @@ type Who = WorkerA{} | WorkerB{}
 // Act is the actions: a worker's claim (and, for ClaimNotAtomic, its
 // read before the lock), ack of a run that completed (Ack) or failed
 // (Fail: the worker's run machine acks Retry while the budget lasts, then
-// Fail), and crash; the lock's expiry; the store's
+// Fail), its heartbeat (Extend: the lock of its token runs again), and
+// crash; the lock's expiry; the store's
 // recovery.
-type Act = Claim{W Who} | Read{W Who} | Ack{W Who} | Fail{W Who} | Crash{W Who} | Expire{} | Recover{}
+type Act = Claim{W Who} | Read{W Who} | Ack{W Who} | Fail{W Who} | Extend{W Who} | Crash{W Who} | Expire{} | Recover{}
 
 // World is the store and the workers. Job is 0 Waiting, 1 Active, 2 Finished
 // and 3 held by a worker outside the store (ClaimPops and RetryInWorkerMemory only). Token is the
@@ -102,6 +107,7 @@ let ClaimNotAtomicMutant = 2
 let RecoverEarlyMutant = 3
 let ClaimPopsMutant = 4
 let RetryInWorkerMutant = 5
+let ExtendWithoutTokenMutant = 6
 
 // The invariants, as the argument of broken (All checks them all).
 let All = 0
@@ -283,6 +289,21 @@ func next(m int, w World, a Act) Option[World] {
 		let made = w.Made + 1
 		let next = if made >= Budget { Dead } else { Waiting }
 		Some[World]{Value: World{..end(idle, t), Job: next, Made: made, Fresh: without(w.Fresh, t)}}
+	case Extend as x:
+		// The heartbeat: the store makes the lock of the worker's token
+		// live again only while that token holds the Active job. A worker
+		// whose lock was taken back keeps running, and its heartbeat is
+		// refused (ExtendLocks reports it Lost).
+		let i = index(x.W)
+		let t = w.Hold[i]
+		if t == 0 || has(w.Fresh, t) {
+			return None
+		}
+		let holds = w.Job == Active && w.Token == t
+		if !holds && m != ExtendWithoutTokenMutant {
+			return None
+		}
+		Some[World]{Value: World{..w, Fresh: w.Fresh.Append(t)}}
 	case Crash as c:
 		// The worker dies and restarts idle; the store keeps what it had.
 		let i = index(c.W)
@@ -328,12 +349,13 @@ func stepWith(m int, only int, s St, a Act) Decision[St, string] {
 	}
 }
 
-func stepDesign(s St, a Act) Decision[St, string]          { stepWith(NoMutant, All, s, a) }
-func stepAckWithoutToken(s St, a Act) Decision[St, string] { stepWith(AckWithoutTokenMutant, EachClaimEndsOnce, s, a) }
-func stepClaimNotAtomic(s St, a Act) Decision[St, string]  { stepWith(ClaimNotAtomicMutant, ClaimIsExclusive, s, a) }
-func stepRecoverEarly(s St, a Act) Decision[St, string]    { stepWith(RecoverEarlyMutant, ClaimIsExclusive, s, a) }
-func stepClaimPops(s St, a Act) Decision[St, string]       { stepWith(ClaimPopsMutant, AtLeastOnce, s, a) }
-func stepRetryInWorker(s St, a Act) Decision[St, string]   { stepWith(RetryInWorkerMutant, AtLeastOnce, s, a) }
+func stepDesign(s St, a Act) Decision[St, string]             { stepWith(NoMutant, All, s, a) }
+func stepAckWithoutToken(s St, a Act) Decision[St, string]    { stepWith(AckWithoutTokenMutant, EachClaimEndsOnce, s, a) }
+func stepClaimNotAtomic(s St, a Act) Decision[St, string]     { stepWith(ClaimNotAtomicMutant, ClaimIsExclusive, s, a) }
+func stepRecoverEarly(s St, a Act) Decision[St, string]       { stepWith(RecoverEarlyMutant, ClaimIsExclusive, s, a) }
+func stepClaimPops(s St, a Act) Decision[St, string]          { stepWith(ClaimPopsMutant, AtLeastOnce, s, a) }
+func stepRetryInWorker(s St, a Act) Decision[St, string]      { stepWith(RetryInWorkerMutant, AtLeastOnce, s, a) }
+func stepExtendWithoutToken(s St, a Act) Decision[St, string] { stepWith(ExtendWithoutTokenMutant, ClaimIsExclusive, s, a) }
 
 // The design keeps every invariant in the scope.
 type Design machine[St, Act] {
@@ -374,6 +396,13 @@ type ClaimPops machine[St, Act] {
 type RetryInWorkerMemory machine[St, Act] {
 	initial: first(),
 	step:    stepRetryInWorker,
+
+	law Breaks reaches Broken,
+}
+
+type ExtendWithoutToken machine[St, Act] {
+	initial: first(),
+	step:    stepExtendWithoutToken,
 
 	law Breaks reaches Broken,
 }
