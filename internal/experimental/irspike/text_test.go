@@ -130,6 +130,24 @@ func TestIRTextChecks(t *testing.T) {
 		}
 		check("duplocals", "duplocals", files, rep)
 	}
+	// The smallest repro of a negative float64 constant (IRFIX-FLOAT, and
+	// jsonv's -1.7976931348623157e308 in IRFIX-FLOAT2): the decoder compiled
+	// it rounded to float64, where Go keeps the exact value on the negation
+	// its text spells (derivative mutant M8, the ledger's about).
+	if only == "" || only == "negfloat" {
+		u, err := Load(filepath.Join("testdata", "negfloat.ergo"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		files, rep, err := lower.LowerIRTests(u)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Contains(rep.IR, "near") {
+			t.Fatalf("negfloat: near has no IR body: %v", rep.Fallback)
+		}
+		check("negfloat", "negfloat", files, rep)
+	}
 	if checked != withIR || funcs != wantFuncs || (only == "" && funcs == 0) {
 		t.Fatalf("checked %d of %d targets with IR bodies, %d of %d IR functions", checked, withIR, funcs, wantFuncs)
 	}
