@@ -153,6 +153,7 @@ var reasonUnits = []struct{ prefix, unit string }{
 	{"row conversion", "G3b"},
 	{"type defined over a non-basic type", "G3b"},
 	{"record field of a converted value", "G3b"}, // B-CONVFIELD (ir_field.go): a difference neither a conversion nor a row explains
+	{"literal of a defined *", "G3b"},            // Point{…} of `type Point [8]int32` (F7 lane B)
 	{"value of a type defined over a flat union", "G3b"},
 	{"value of another type", "G3b"},
 	{"match on a value that is no union", "G3b"},

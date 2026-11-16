@@ -58,8 +58,20 @@ func (b *irBuilder) admitNamed(t *check.Named, depth int) {
 		}
 		return
 	case kindDefined:
-		if _, basic := td.defined.(*check.Basic); basic {
-			b.admit(td.defined, depth+1)
+		switch d := t.Defined().(type) {
+		case *check.Basic:
+			b.admit(d, depth+1)
+			return
+		case *check.Signature, *check.Array:
+			// Go's `type N T` over a function type (Seq[T]) or an array
+			// (a Point of [8]int32), an instance's T with its arguments
+			// (Named.Defined): its values move as N, and a call or an
+			// index reads T (definedSig, ir_closure.go; indexOther,
+			// ir_index.go). Once per declaration, so a type that holds
+			// itself through T ends.
+			if !b.admitOnce(t.Obj) { // ir_pkg.go
+				b.admit(d, depth+1)
+			}
 			return
 		}
 		irNo("type defined over a non-basic type")

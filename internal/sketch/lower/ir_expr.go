@@ -327,7 +327,12 @@ func (b *irBuilder) exprOf(x syntax.Expr) *irExpr {
 			if td.kind == kindMachine {
 				return b.machineLit(x, lit) // ir_machine.go
 			}
-			s := tt.Underlying().(*check.Struct)
+			s, ok := tt.Underlying().(*check.Struct)
+			if !ok {
+				// A literal of a type defined over an array, Point{…}, as
+				// an array's own ("literal of *check.Array").
+				irNo("literal of a defined %T", tt.Underlying())
+			}
 			if len(x.Elts) != len(s.Fields) {
 				irNo("record literal without every field")
 			}

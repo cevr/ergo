@@ -199,10 +199,11 @@ func irLiterals(s *irStmt, f func(*irExpr)) {
 
 // valueCall is the call x of a function value (CallFuncValue): the value,
 // then the environment and the operands, its (value, error) pair as it
-// is. A value of a named function type, a known callback's direct call
-// and a task's destination stay the emitter's.
+// is. A value of a defined function type (Seq[T]) calls through its
+// signature, as Go calls it and as the emitter does. A known callback's
+// direct call and a task's destination stay the emitter's.
 func (b *irBuilder) valueCall(x *syntax.CallExpr, c *check.Call, p irPos) ([]*irStmt, *irExpr) {
-	if _, ok := b.l.info.Types[x.Fun].(*check.Signature); !ok {
+	if definedSig(b.l.info.Types[x.Fun]) == nil {
 		irNo("call of a value of a named function type")
 	}
 	if id, ok := unparen(x.Fun).(*syntax.Ident); ok {
@@ -219,6 +220,16 @@ func (b *irBuilder) valueCall(x *syntax.CallExpr, c *check.Call, p irPos) ([]*ir
 	pre, vals := b.operands(append([]syntax.Expr{x.Fun}, x.Args...))
 	args := append([]*irExpr{{K: "local", Pos: p, I: b.env}}, vals[1:]...)
 	return pre, &irExpr{K: "vcall", Pos: p, X: vals[0], Args: args}
+}
+
+// definedSig is the signature of t, a function type or a type defined over
+// one (`type Seq[T] func(…)`, an instance's with its arguments), else nil.
+func definedSig(t check.Type) *check.Signature {
+	if n, ok := t.(*check.Named); ok && n.Obj.Decl != nil && n.Alias() == nil {
+		t = n.Defined()
+	}
+	sig, _ := t.(*check.Signature)
+	return sig
 }
 
 // valueResult binds the pair of the function value call e, the call x,
