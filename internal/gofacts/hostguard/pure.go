@@ -16,7 +16,7 @@ import (
 // The determinism guard of the reviewed table v1.PureImports (LAWFFI
 // LF2c, LF2d; plan-r1 §1, pure: "call twice under two ambient states
 // (working directory, environment, time zone, GOMAXPROCS) and compare").
-// members_gen.go, generated from the pinned toolchain's source
+// puremembers.Members (puremembers/members_gen.go), generated from the pinned toolchain's source
 // (TestMembersCurrent), holds every exported function of the packages with
 // no type parameter, minus v1.PureImportsExcept; the guard calls each
 // whose parameters it can draw. It finds a member that reads host state

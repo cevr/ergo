@@ -16,6 +16,7 @@ import (
 	"sync"
 
 	"ergo.local/prototype/internal/gofacts"
+	"ergo.local/prototype/internal/gofacts/puremembers"
 	v1 "ergo.local/prototype/runtime/v1"
 )
 
@@ -64,7 +65,7 @@ func Entries(toolchain string) []gofacts.Entry {
 	for target, reason := range v1.GoSyncCallbacks {
 		out = append(out, gofacts.Entry{Key: gofacts.SyncKey(target), Verdict: verdict(Sync(target)), By: "guard", With: toolchain, Digest: gofacts.SyncDigest(target, reason, toolchain)})
 	}
-	diffs := Pure(members)
+	diffs := Pure(puremembers.Members)
 	for _, path := range v1.PureImports {
 		var err error
 		for _, d := range diffs {
