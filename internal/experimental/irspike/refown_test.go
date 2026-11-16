@@ -32,7 +32,7 @@ func TestIRRefOwnedMatchSource(t *testing.T) {
 		if a != b {
 			t.Fatalf("the paths differ\nsource: %+v\nir:     %+v\n%s\n%s", a, b, replay, text)
 		}
-		for _, f := range []string{"tally", "keep"} {
+		for _, f := range []string{"tally", "keep", "fill", "generic"} {
 			if !slices.Contains(rep.IR, f) {
 				t.Errorf("seed %d: %s has no IR body (IR bodies: %v, fallbacks: %v)\n%s", seed, f, rep.IR, rep.Fallback, text)
 			}
@@ -84,14 +84,15 @@ func TestIRRefSitesTakeTheValueOver(t *testing.T) {
 			}
 		}
 	}
-	for _, fn := range ir.Funcs {
-		if fn.Name == "tally" {
-			walk(fn.Body)
+	for _, want := range []struct{ fn, form string }{{"tally", "RefUpdateOwned"}, {"tally", "RefModifyOwned"}, {"fill", "RefUpdateOwned"}} {
+		got = map[string]bool{}
+		for _, fn := range ir.Funcs {
+			if fn.Name == want.fn {
+				walk(fn.Body)
+			}
 		}
-	}
-	for _, form := range []string{"RefUpdateOwned", "RefModifyOwned"} {
-		if !got[form] {
-			t.Errorf("tally's IR does not call %s (its calls: %v)\n%s", form, got, text)
+		if !got[want.form] {
+			t.Errorf("%s's IR does not call %s (its calls: %v)\n%s", want.fn, want.form, got, text)
 		}
 	}
 }
