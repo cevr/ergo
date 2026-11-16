@@ -86,38 +86,36 @@ func count(n int, word string) int fails BadLine {
 // and the screen and the pool after it.
 type Seen { Before engine.Mode, Mode engine.Mode, Held int, Booted int }
 
-// Play plays lines on a live screen with a fresh pool on clock, moving
-// clock to each line's time first (so a boot due by then has ended), and
-// gives what is seen after each press, then after end once the screen has
-// stopped: every engine is back by then.
-func Play(lines []Line, end duration, clock time.Manual) []Seen needs Scheduler {
-	let pool = memory.OnClock(clock, BootTakes())
-	with context { engine.Engines: pool } {
-		let screen = actor.StartMachine(engine.Panel{}, 4, func(n Never) {})
-		let mut out = []Seen{}
-		let mut now = 0s
-		for l in lines {
-			time.Advance(clock, l.At-now)
-			now = l.At
-			let before = screen.State()
-			match l.Press {
-			case Start:
-				ask(screen, engine.Start)
-			case Stop:
-				ask(screen, engine.Stop)
-			case Compute:
-				ask(screen, engine.Compute)
-			case Fault:
-				memory.Fault(pool)
-			}
-			out = out.Append(Seen{Before: before, Mode: screen.State(), Held: memory.Held(pool), Booted: memory.Booted(pool)})
+// Play plays lines on a live screen with a fresh pool on clock, which the
+// caller binds as engine.Engines, moving clock to each line's time first
+// (so a boot due by then has ended), and gives what is seen after each
+// press, then after end once the screen has stopped: every engine is back
+// by then.
+func Play(lines []Line, end duration, clock time.Manual, pool memory.Pool) []Seen needs Scheduler | engine.Engines {
+	let screen = actor.StartMachine(engine.Panel{}, 4, func(n Never) {})
+	let mut out = []Seen{}
+	let mut now = 0s
+	for l in lines {
+		time.Advance(clock, l.At-now)
+		now = l.At
+		let before = screen.State()
+		match l.Press {
+		case Start:
+			ask(screen, engine.Start)
+		case Stop:
+			ask(screen, engine.Stop)
+		case Compute:
+			ask(screen, engine.Compute)
+		case Fault:
+			memory.Fault(pool)
 		}
-		time.Advance(clock, end-now)
-		let last = screen.State()
-		screen.Stop()
-		let _ = actor.ExitOf(screen)
-		out.Append(Seen{Before: last, Mode: last, Held: memory.Held(pool), Booted: memory.Booted(pool)})
+		out = out.Append(Seen{Before: before, Mode: screen.State(), Held: memory.Held(pool), Booted: memory.Booted(pool)})
 	}
+	time.Advance(clock, end-now)
+	let last = screen.State()
+	screen.Stop()
+	let _ = actor.ExitOf(screen)
+	out.Append(Seen{Before: last, Mode: last, Held: memory.Held(pool), Booted: memory.Booted(pool)})
 }
 
 // ask steps s on the screen and waits for it: the screen never ends

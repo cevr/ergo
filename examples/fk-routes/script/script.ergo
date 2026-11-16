@@ -268,7 +268,7 @@ func act(p Program, h *Host, line string) bool fails Bad | actor.Stopped | ui.Ba
 }
 
 // show prints the lines of now that differ from shown, and is now.
-func show(shown []string, now []string) []string {
+func show(shown []string, now []string) []string needs Console {
 	for k, l in now {
 		if k >= len(shown) || shown[k] != l {
 			Console.Println("  " + l)
