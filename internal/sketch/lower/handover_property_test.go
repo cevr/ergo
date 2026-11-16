@@ -828,8 +828,9 @@ func viaShelf(b Bag, x int) string {
 }
 
 // settle is EX5a's credits step in its natural form (V6): a refusal
-// returns b whole, before and after a let mut takes b.Items, and the end
-// is an update of b. b is owned, so a caller passes it unshared.
+// returns b whole, before and after a let mut takes b.Items, a loop reads
+// the scalar b.N, and the end is an update of b. b is owned, so a caller
+// passes it unshared.
 func settle(b Bag, x int) (int, Bag) {
 	if x % 5 == 0 {
 		return (0, b)
@@ -842,7 +843,12 @@ func settle(b Bag, x int) (int, Bag) {
 		items[0] = x
 	}
 	items = items.Append(x)
-	(b.N, Bag{..b, Items: items})
+	// A read of a scalar field in a loop, as outbox's settle searches.
+	let mut k = 0
+	for _ in 0..2 {
+		k = k + b.N
+	}
+	(k / 2, Bag{..b, Items: items})
 }
 
 // viaSettle runs settle on a live b and on a fresh literal.

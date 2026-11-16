@@ -214,8 +214,17 @@ func (w *valueWalk) fieldOwned(f *check.Func, vv *vvar) bool {
 	}
 	first, binds := -1, false
 	for _, o := range vv.occs {
-		if o.frame != w.root || len(o.loops) > 0 {
+		if o.frame != w.root {
 			return false
+		}
+		if len(o.loops) > 0 {
+			// In a loop, only a read of a field that holds no Map or
+			// slice (outbox's settle reads b.Made in its search loop):
+			// it keeps nothing a take could share.
+			if !w.scalarField(o) {
+				return false
+			}
+			continue
 		}
 		if r, ok := w.returnNode(o, o.id).(*syntax.ReturnStmt); ok && len(r.Results) == 1 && unparen(r.Results[0]) == syntax.Expr(o.id) {
 			// `return d` hands the whole value back: the frame ends, so
@@ -256,6 +265,21 @@ func (w *valueWalk) fieldOwned(f *check.Func, vv *vvar) bool {
 		return false
 	}
 	return len(rowElems(f.Sig.Errors)) == 0 || !w.failsAfter(f, first)
+}
+
+// scalarField reports a use o of a parameter that is a chain of field
+// reads ending in a value that holds no Map or slice.
+func (w *valueWalk) scalarField(o *vocc) bool {
+	cur := syntax.Expr(o.id)
+	for {
+		up, ok := w.parent[cur].(*syntax.SelectorExpr)
+		if !ok || syntax.Expr(up.X) != cur || w.dotCall(cur) != nil {
+			break
+		}
+		cur = up
+	}
+	_, method := w.typeOf(cur).(*check.Signature)
+	return cur != syntax.Expr(o.id) && !method && w.dotCall(cur) == nil && !w.l.holdsValue(w.typeOf(cur))
 }
 
 // wholeHandedBack reports a use o of the whole parameter vv that a
