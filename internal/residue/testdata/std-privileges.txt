@@ -62,8 +62,6 @@ debt	internal/sketch/eval/natives.go:readsOf	decides by std membership or a std 
 debt	internal/sketch/eval/natives.go:registerNatives	decides by std membership or a std name; came with a unit developed beside the rule (batch 20 integration)	B20-NP
 debt	internal/sketch/eval/natives.go:shares	decides by std membership or a std name; came with a unit developed beside the rule (batch 20 integration)	B20-NP
 debt	internal/sketch/eval/nativesembed.go:newEmbedFS	decides by std membership or a std name; came with a unit developed beside the rule (batch 20 integration)	B20-NP
-debt	internal/sketch/eval/nativesgo.go:goNativeOf	decides by std membership or a std name; came with a unit developed beside the rule (batch 20 integration)	B20-NP
-debt	internal/sketch/eval/nativesgo.go:goNatives	decides by std membership or a std name; came with a unit developed beside the rule (batch 20 integration)	B20-NP
 debt	internal/sketch/eval/process.go:runMainOrdered	decides by std membership or a std name; came with a unit developed beside the rule (batch 20 integration)	B20-NP
 debt	internal/sketch/lower/handover.go:funcCtx.ownedFormAt	decides by std membership or a std name; came with a unit developed beside the rule (batch 20 integration)	B20-NP
 debt	internal/sketch/lower/handover.go:lowerer.checkedOwnedForm	decides by std membership or a std name; came with a unit developed beside the rule (batch 20 integration)	B20-NP

@@ -13,12 +13,10 @@ import (
 // TestPureGoCallsActOnlyOnTheLedger: a pure Go call runs at check time
 // only on its package's guard line, current and validated, in the ledger
 // the checker reads: a program's extern of strings.IndexByte (a guarded
-// member) and std strings.IndexByte (a pure runtime/v1 body whose file
-// imports strings) both run with the shipped ledger, and both skip when
-// the ledger has no line for strings.
+// member) runs with the shipped ledger and skips when the ledger has no
+// line for strings.
 //
-// Mutants it alone catches: evnative-member-gate-ignored,
-// evnative-body-imports-ungated.
+// Mutant it alone catches: evnative-member-gate-ignored.
 func TestPureGoCallsActOnlyOnTheLedger(t *testing.T) {
 	saved := check.FactLedger
 	t.Cleanup(func() { check.FactLedger = saved })
@@ -33,13 +31,9 @@ func TestPureGoCallsActOnlyOnTheLedger(t *testing.T) {
 		}
 	}
 	missing := strings.Join(kept, "\n")
-	src := `import strings
-
-extern go strings.IndexByte func indexByte(s string, c byte) int
+	src := `extern go strings.IndexByte func indexByte(s string, c byte) int
 
 law Member(s string) { indexByte(s, 0) < len(s) }
-
-law Body(s string) { strings.IndexByte(s, 0) < len(s) }
 `
 	f, err := syntax.Parse(src)
 	if err != nil {
@@ -67,8 +61,8 @@ law Body(s string) { strings.IndexByte(s, 0) < len(s) }
 				t.Errorf("%s ledger: %s is %s (%s), want %s", c.name, res.Name, res.Status, res.Reason, c.want)
 			}
 		}
-		if len(r.Results) != 2 {
-			t.Errorf("%s ledger: %d results, want the two laws", c.name, len(r.Results))
+		if len(r.Results) != 1 {
+			t.Errorf("%s ledger: %d results, want the law", c.name, len(r.Results))
 		}
 	}
 }

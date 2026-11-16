@@ -3,12 +3,10 @@ package eval
 import (
 	"reflect"
 	"sync"
-	"unsafe"
 
 	"ergo.local/prototype/internal/gofacts/puremembers"
 	"ergo.local/prototype/internal/sketch/check"
 	"ergo.local/prototype/internal/sketch/syntax"
-	"ergo.local/prototype/runtime/v1/purebodies"
 )
 
 // A pure Go call at check time (MX-EVNATIVE; ORACLE O20; interop.md,
@@ -19,29 +17,26 @@ import (
 // acts (check.PureActs: current and validated), the same gate under which
 // ergo bind go writes the member in the pure tier. There is no hand list:
 // a member the guard has not validated, or one whose package's line is
-// missing, stale or refuted, stays a skip. A std extern of a pure
-// runtime/v1 body (purebodies.Bodies: v1.Body.Pure, no hidden and no type
-// parameter) runs the same way when its file imports only packages of
-// v1.PureImports, each with a line that acts; a body whose file imports a
-// package with no guard line (time, encoding/csv) stays a skip. A
-// hand-written native (natives.go) still comes first. The call converts each argument
-// to the Go parameter's type and each result to the extern's Ergo type; a
-// member with a parameter or result the evaluator does not hold as a Go
-// value (a function, an interface, a pointer, an error, a map) is not
-// run, and neither is an extern with a needs or fails row.
+// missing, stale or refuted, stays a skip. A std extern of a runtime/v1
+// body is not such a member: the evaluator is held against those bodies
+// (ORACLE O4, TestEvalSharesNoLowering), so it runs a hand-written native
+// of one (natives.go) or skips. The call converts each argument to the Go
+// parameter's type and each result to the extern's Ergo type; a member
+// with a parameter or result the evaluator does not hold as a Go value (a
+// function, an interface, a pointer, an error, a map) is not run, and
+// neither is an extern with a needs or fails row.
 
-// pureCache is each extern's native, nil when it does not run: the gate
-// and the signature are read once per extern and ledger text (a run that
-// installs another ledger, scripts/stdlaws, reads them again).
-var pureCache sync.Map // pureKey -> pureEntry
+// pureCache is each extern's native, nil when it does not run, with the
+// ledger text it was read under: the gate and the signature are read once
+// per extern and ledger (a run that installs another ledger,
+// scripts/stdlaws, reads them again). Comparing the same text is a
+// pointer comparison.
+var pureCache sync.Map // *check.Func -> pureEntry
 
-type pureKey struct {
-	fn     *check.Func
-	ledger *byte // the ledger text's bytes: its identity, not its hash
-	n      int
+type pureEntry struct {
+	ledger string
+	n      native
 }
-
-type pureEntry struct{ n native }
 
 // pureGoOf is the native of fn, an extern of a guarded pure Go member, or
 // nil.
@@ -52,39 +47,18 @@ func pureGoOf(fn *check.Func) native {
 		return nil
 	}
 	l := check.FactLedger()
-	key := pureKey{fn, unsafe.StringData(l), len(l)}
-	if e, ok := pureCache.Load(key); ok {
+	if e, ok := pureCache.Load(fn); ok && e.(pureEntry).ledger == l {
 		return e.(pureEntry).n
 	}
 	path, name := fn.Decl.Extern.Split()
 	n := pureNative(fn, path, path+"."+name)
-	pureCache.Store(key, pureEntry{n})
+	pureCache.Store(fn, pureEntry{l, n})
 	return n
 }
 
-// pureFunc is the Go function of target when it runs at check time: a
-// guarded member of a package whose guard line acts, or a pure runtime/v1
-// body whose file imports only packages of v1.PureImports, each with a
-// line that acts.
-func pureFunc(path, target string) (any, bool) {
-	if g, ok := puremembers.Members[target]; ok {
-		return g, check.PureActs(path)
-	}
-	b, ok := purebodies.Bodies[target]
-	if !ok {
-		return nil, false
-	}
-	for _, p := range b.Imports {
-		if !check.PureActs(p) {
-			return nil, false
-		}
-	}
-	return b.Fn, true
-}
-
 func pureNative(fn *check.Func, path, target string) native {
-	g, ok := pureFunc(path, target)
-	if !ok || !rowless(fn) {
+	g, ok := puremembers.Members[target]
+	if !ok || !check.PureActs(path) || !rowless(fn) {
 		return nil
 	}
 	gv := reflect.ValueOf(g)
