@@ -271,11 +271,17 @@ func readStdCopy(t *testing.T) map[string]stdCopyRow {
 // bench, dense, lint, ui and ui/layout joined with the batch-19/20
 // integration, units developed beside the rule (flat-union-std,
 // join-under-directive; lint is LINT4's). mq and mq/memory (STORES MQ1)
-// joined for the same two open follow-ups: their copies differ only by
-// the flat union form and the join of a call into its assignment, and
-// move to same when those land.
+// joined by the orchestrator's ruling, each with the follow-up that
+// removes it: they move to same when it lands.
 var stdCopyBaseline = []string{
-	"bench", "dense", "lint", "ui", "ui/layout", "mq", "mq/memory",
+	"bench", "dense", "lint", "ui", "ui/layout",
+	// mq: follow-up flat-union-std (lane G's std-unions work): a std union
+	// lowers to an interface, a user one to the flat form.
+	"mq",
+	// mq/memory: follow-up join-under-directive (no unit owns it yet): a
+	// std body joins a call into its assignment, a user body keeps the
+	// temporary.
+	"mq/memory",
 	"actor", "arena", "atomic", "base64", "bits", "cmp", "codec", "config",
 	"crc32", "csv", "embed", "exec", "explore", "filepath", "flag", "fs",
 	"fstest", "hex", "http", "io", "journal", "journal/memory", "json",
