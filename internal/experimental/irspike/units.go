@@ -125,6 +125,9 @@ var reasonUnits = []struct{ prefix, unit string }{
 	{"match on a scalar-form local", "G3b"},
 	{"match subject with an implicit conversion", "G3b"},
 	{"shared arm binding", "G3b"},
+	// F1's admission of a type parameter (ir_types.go) outside the body's
+	// own: std's actor.ExitOf binds `case err:` of its row parameter F.
+	{"type parameter outside its declaration", "G4"},
 	{"break inside a match", "G3b"}, // Go's break leaves the switch: a labelled loop
 	{"interpolated value of type *", "G3b"},
 	{"machine conversion", "G3b"},
