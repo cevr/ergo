@@ -1,0 +1,585 @@
+// The worker side of mq: Serve claims the jobs of one Job definition from
+// the context's Store and runs a handler on each (effect-mq's Worker,
+// Oban's queue producers). A worker holds nothing a store does not hold:
+// a retry waits in the store as a Delayed job, a lock is the store's, and
+// a worker that dies leaves a job RecoverStalled gives back. So a
+// worker's state is the run of each claimed job, a machine of its own
+// (Run, below), and the tasks that drive it.
+
+import queue
+import schedule
+import scope
+import sync
+import task
+import tasks
+import testing
+import time
+import timeout
+
+// Options shapes a worker. Concurrency is the number of taker tasks, each
+// claiming and running one job at a time (below 1 is 1). Lock is how long
+// a claim's lock lasts; every Heartbeat the worker extends the locks of
+// its runs (ExtendLocks), and learns of their cancels. Every Sweep it
+// takes back the jobs whose locks ended (RecoverStalled), failing a job
+// that stalled more than MaxStalls times. Timeout bounds one run of the
+// handler (0s: no bound). Poll is the longest wait after an empty claim
+// before the worker claims again; a wake from the store ends it sooner.
+type Options {
+	Concurrency int,
+	Lock        duration,
+	Heartbeat   duration,
+	Sweep       duration,
+	MaxStalls   int,
+	Timeout     duration,
+	Poll        duration,
+}
+
+// Defaults are effect-mq's: one taker, a 30s lock renewed every 15s, a
+// sweep every 30s, one stall allowed, no run timeout, a 5s poll.
+func Defaults() Options {
+	Options{Concurrency: 1, Lock: 30s, Heartbeat: 15s, Sweep: 30s, MaxStalls: 1, Timeout: 0s, Poll: 5s}
+}
+
+// The states of the run of one claimed job. Claimed: the store locked it
+// for this worker. Running: its handler runs. Then one end: Completed;
+// Retrying, the Attempt-th attempt failed and the job runs again at At;
+// Dead, the job failed for good (its budget spent, its failure not
+// retryable, its schedule stopped, or its payload malformed); Cancelled,
+// its cancel was asked and its handler stopped; Released, the worker
+// stopped and gave the job back.
+type Running { Job Record }
+type Retrying { Attempt int, At time.Time }
+type Dead { Reason string }
+type Released {}
+
+// Run is the state of the run of one claimed job.
+type Run = Claimed | Running | Completed | Retrying | Dead | Cancelled | Released
+
+// The events of a run. Started: the handler began. Succeeded: it gave a
+// value, encoded as Result. Raised: it failed with Reason, which
+// may be retried when Retryable (a Transient failure). TimedOut: it ran past Options.Timeout.
+// Malformed is the payload's decode failure (job.ergo). CancelSeen: the
+// store asked to cancel the job. Stopping: the worker stops.
+type Started {}
+type Succeeded { Result string }
+type Raised { Reason string, Retryable bool }
+type TimedOut {}
+type CancelSeen {}
+type Stopping {}
+
+// Event is what happens to a run.
+type Event = Started | Succeeded | Raised | TimedOut | Malformed | CancelSeen | Stopping
+
+// Step is the run r after the event e at now, for a job whose backoff is
+// backoff: the machine of one claimed job. The attempt of a run is the
+// job's Made plus one; a failure retries while an attempt of the budget
+// is left and the schedule continues, with the delay the schedule gives
+// for that attempt, and is Dead otherwise. A cancel or a stop ends a run
+// that has not ended; an ended run takes no event, and an event that
+// cannot happen in a state (a handler's end before it started) leaves
+// the state as it is.
+func Step(r Run, e Event, backoff schedule.Schedule, now time.Time) Run {
+	match r {
+	case Claimed as c:
+		match e {
+		case Started:
+			Running{Job: c.Job}
+		case Malformed as m:
+			Dead{Reason: "malformed payload: \(m.Reason)"}
+		case CancelSeen:
+			Cancelled
+		case Stopping:
+			Released
+		case Succeeded, Raised, TimedOut:
+			r
+		}
+	case Running as g:
+		match e {
+		case Succeeded:
+			Completed
+		case Raised as f:
+			if f.Retryable { retry(g.Job, backoff, now) } else { Dead{Reason: "not retryable"} }
+		case TimedOut:
+			retry(g.Job, backoff, now)
+		case CancelSeen:
+			Cancelled
+		case Stopping:
+			Released
+		case Started, Malformed:
+			r
+		}
+	case Completed, Retrying, Dead, Cancelled, Released:
+		r
+	}
+}
+
+// retry is the end of a failed attempt of job (its Made plus one):
+// Retrying when the budget and the schedule allow another attempt, else
+// Dead. The schedule decides by the attempts made and the time since the
+// job was enqueued.
+func retry(job Record, backoff schedule.Schedule, now time.Time) Run {
+	let attempt = job.Made + 1
+	if attempt >= job.Attempts {
+		return Dead{Reason: "attempts spent"}
+	}
+	match schedule.Decide(backoff, attempt, now.Sub(job.Enqueued)) {
+	case schedule.Continue as c:
+		Retrying{Attempt: attempt, At: now.Add(c.After)}
+	case schedule.Stop:
+		Dead{Reason: "schedule stopped"}
+	}
+}
+
+// serveFailed is the failure of Serve's tasks, which none raises: each
+// catches its store's failures and goes on.
+type serveFailed {}
+
+// flight is a run the heartbeat keeps the lock of: its token, and the
+// queue its cancel is pushed to (once: Asked).
+type flight { id string, token int64, cancel queue.Queue[int], asked bool }
+
+// Serve runs handle on the jobs of j, from the context's Store, until the
+// calling task stops. Each run decodes the payload with j.Payload and
+// acknowledges the run's end: Complete with the result encoded by
+// j.Success; Retry, with the failure's reason, at the time the run's machine
+// gives; Fail with the reason. An Unrecoverable failure skips the rest
+// of the budget. A stop of Serve stops each handler,
+// waits for its exit actions, and releases its job, spending no attempt.
+// A cancel the heartbeat learns of stops the handler, waits for its exit
+// actions and acks Cancelled. A store that cannot be reached fails no
+// run: the worker waits Poll and goes on, and the job's lock ends and
+// RecoverStalled gives it back.
+func Serve[P, S, R](j Job[P, S], o Options, handle own func(p P) S fails Transient | Unrecoverable needs R) needs Store | Scheduler | time.Clock | R {
+	let flights = sync.NewRef[[]flight]([]flight{})
+	let set = tasks.NewSet[serveFailed](tasks.LogFailures)
+	let takers = if o.Concurrency > 1 { o.Concurrency } else { 1 }
+	for _ in 0..takers {
+		tasks.Go(set, func() needs Store | Scheduler | time.Clock | R {
+			for {
+				take(j, o, handle, flights)
+			}
+		}) catch {
+		case tasks.Closed:
+		}
+	}
+	tasks.Go(set, func() needs Store | Scheduler | time.Clock {
+		for {
+			Scheduler.Sleep(o.Heartbeat)
+			beat(o, flights)
+		}
+	}) catch {
+	case tasks.Closed:
+	}
+	tasks.Go(set, func() needs Store | Scheduler | time.Clock {
+		for {
+			Scheduler.Sleep(o.Sweep)
+			let _ = Store.RecoverStalled(o.MaxStalls, time.Clock.Now()) catch {
+			case Unavailable:
+				[]Recovered{}
+			}
+		}
+	}) catch {
+	case tasks.Closed:
+	}
+	set.Wait() catch {
+	case serveFailed:
+	}
+}
+
+// beat extends the locks of the runs in flights, and pushes each cancel
+// the store asked for to its run, once.
+func beat(o Options, flights sync.Ref[[]flight]) needs Store | time.Clock {
+	let mut locks = []Lock{}
+	for f in flights.Get() {
+		locks = locks.Append(Lock{ID: f.id, Token: f.token})
+	}
+	if len(locks) == 0 {
+		return
+	}
+	let got = Store.ExtendLocks(locks, o.Lock, time.Clock.Now()) catch {
+	case Unavailable:
+		return
+	}
+	for id in got.CancelAsked {
+		let push = sync.Modify(flights, func(fs []flight) (Option[queue.Queue[int]], []flight) {
+			let mut out = []flight{}
+			let mut found Option[queue.Queue[int]] = None
+			for f in fs {
+				if f.id == id && !f.asked {
+					found = Some[queue.Queue[int]]{Value: f.cancel}
+					out = out.Append(flight{..f, asked: true})
+				} else {
+					out = out.Append(f)
+				}
+			}
+			(found, out)
+		})
+		match push {
+		case Some[queue.Queue[int]] as q:
+			q.Value.Push(1) catch {
+			case queue.Closed:
+			}
+		case None:
+		}
+	}
+}
+
+// take claims one job of j and runs it, or waits for a wake, a delayed
+// job's time, or Poll.
+func take[P, S, R](j Job[P, S], o Options, handle own func(p P) S fails Transient | Unrecoverable needs R, flights sync.Ref[[]flight]) needs Store | Scheduler | time.Clock | R {
+	let c = Store.Claim(j.Queue, []string{j.Name}, o.Lock, time.Clock.Now()) catch {
+	case Unavailable:
+		Scheduler.Sleep(o.Poll)
+		return
+	}
+	match c {
+	case Empty as e:
+		let wait = match e.Next {
+		case Some[time.Time] as t:
+			let d = t.Value.Sub(time.Clock.Now())
+			if d < o.Poll { d } else { o.Poll }
+		case None:
+			o.Poll
+		}
+		tasks.Race([]func() bool needs Store | Scheduler{
+			func() bool needs Store | Scheduler {
+				Store.AwaitWake([]string{j.Queue}, e.Wake) catch {
+				case Unavailable:
+					Scheduler.Sleep(o.Poll)
+				}
+				true
+			},
+			func() bool needs Store | Scheduler {
+				Scheduler.Sleep(wait)
+				true
+			},
+		})
+	case Claimed as k:
+		runOne(j, o, handle, flights, k)
+	}
+}
+
+// runOne runs the claimed job k and acknowledges its end. An exit before
+// the acknowledgement (the worker stops) releases the job.
+func runOne[P, S, R](j Job[P, S], o Options, handle own func(p P) S fails Transient | Unrecoverable needs R, flights sync.Ref[[]flight], k Claimed) needs Store | Scheduler | time.Clock | R {
+	let id = k.Job.ID
+	let cancel = queue.New[int](1)
+	let settled = sync.NewRef(false)
+	flights.Update(func(fs []flight) []flight { fs.Append(flight{id: id, token: k.Token, cancel: cancel, asked: false}) })
+	scope.OnExit() {
+		flights.Update(func(fs []flight) []flight {
+			let mut out = []flight{}
+			for f in fs {
+				if f.id != id {
+					out = out.Append(f)
+				}
+			}
+			out
+		})
+		if !settled.Get() {
+			let _ = settle(id, k.Token, Released, "") catch {
+			case LockLost, NotFound, Unavailable:
+				false
+			}
+		}
+	}
+	let payload = j.Payload.Parse(k.Job.Payload) catch {
+	case Malformed as m:
+		let dead = Step(k, m, j.Backoff, time.Clock.Now())
+		settled.Set(true)
+		let _ = settle(id, k.Token, dead, m.Text) catch {
+		case LockLost, NotFound, Unavailable:
+			false
+		}
+		return
+	}
+	let event = tasks.Race([]func() Event needs Scheduler | R{
+		func() Event needs Scheduler | R { attempt(j, o, handle, payload) },
+		func() Event needs Scheduler | R {
+			let _ = cancel.Pop() catch {
+			case queue.Closed:
+				0
+			}
+			CancelSeen
+		},
+	})
+	let result = match event {
+	case Succeeded as s:
+		s.Result
+	case Raised as f:
+		f.Reason
+	case Started, TimedOut, Malformed, CancelSeen, Stopping:
+		""
+	}
+	let running = Step(k, Started, j.Backoff, time.Clock.Now())
+	let next = Step(running, event, j.Backoff, time.Clock.Now())
+	settled.Set(true)
+	let _ = settle(id, k.Token, next, result) catch {
+	case LockLost, NotFound, Unavailable:
+		false
+	}
+}
+
+// attempt runs handle on p once, under the run timeout, as an Event.
+func attempt[P, S, R](j Job[P, S], o Options, handle own func(p P) S fails Transient | Unrecoverable needs R, p P) Event needs Scheduler | R {
+	if o.Timeout <= 0s {
+		return outcomeOf(j, handle, p)
+	}
+	timeout.After(o.Timeout) { outcomeOf(j, handle, p) } catch {
+	case timeout.Expired:
+		TimedOut
+	}
+}
+
+// outcomeOf is handle's end on p as an Event.
+func outcomeOf[P, S, R](j Job[P, S], handle own func(p P) S fails Transient | Unrecoverable needs R, p P) Event needs R {
+	let v = handle(p) catch {
+	case err:
+		return match err {
+		case Transient as t:
+			Raised{Reason: t.Reason, Retryable: true}
+		case Unrecoverable as u:
+			Raised{Reason: u.Reason, Retryable: false}
+		}
+	}
+	Succeeded{Result: j.Success.Wire(v)}
+}
+
+// settle acknowledges the end r of the run of id under token: true when
+// r is an end the store was told of.
+func settle(id string, token int64, r Run, result string) bool fails LockLost | NotFound | Unavailable needs Store | time.Clock {
+	let now = time.Clock.Now()
+	match r {
+	case Completed:
+		try Store.Ack(id, token, Complete{Result: result}, now)
+		true
+	case Retrying as t:
+		try Store.Ack(id, token, Retry{At: t.At, Result: result}, now)
+		true
+	case Dead:
+		try Store.Ack(id, token, Fail{Result: result}, now)
+		true
+	case Cancelled:
+		try Store.Ack(id, token, Cancelled, now)
+		true
+	case Released:
+		try Store.Release(id, token, now)
+		true
+	case Claimed, Running:
+		false
+	}
+}
+
+// The worker laws' parts (the laws are Store's, store.ergo: they run on
+// every provider).
+
+func textCodec() Codec[string] {
+	Codec[string]{Wire: func(v string) string { v }, Parse: func(t string) string fails Malformed { t }}
+}
+
+// lawJob is a job "w" of queue "q" with the id "j1", a budget of
+// attempts and the backoff.
+func lawJob(attempts int, backoff schedule.Schedule) Job[string, string] {
+	Job[string, string]{
+		Name:     "w",
+		Queue:    "q",
+		Priority: 0,
+		Attempts: attempts,
+		Backoff:  backoff,
+		Key:      func(p string) Option[string] { Some[string]{Value: "j1"} },
+		Payload:  textCodec(),
+		Success:  textCodec(),
+	}
+}
+
+// lawOptions: a 10s lock renewed every 3s, a sweep every second.
+func lawOptions() Options {
+	Options{Concurrency: 1, Lock: 10s, Heartbeat: 3s, Sweep: 1s, MaxStalls: 1, Timeout: 0s, Poll: 1s}
+}
+
+// awaitJob is j1 once done holds of it, checked every 100ms of the
+// clock, or after 100000 checks the job as it is then.
+func awaitJob(done func(r Record) bool) Option[Record] fails Unavailable needs Store | Scheduler {
+	for _ in 0..100000 {
+		match try Store.Get("j1") {
+		case Some[Record] as r:
+			if done(r.Value) {
+				return r
+			}
+		case None:
+		}
+		Scheduler.Sleep(100ms)
+	}
+	try Store.Get("j1")
+}
+
+func isStateNamed(name string) func(r Record) bool { func(r Record) bool { StateName(r.State) == name } }
+
+func isEnded(r Record) bool {
+	match r.State {
+	case Completed, Failed, Cancelled:
+		true
+	case Waiting, Delayed, Active:
+		false
+	}
+}
+
+// failing is a handler that counts its runs in calls and fails each,
+// Transient when retryable, else Unrecoverable.
+func failing(calls sync.Ref[int], retryable bool) func(p string) string fails Transient | Unrecoverable {
+	func(p string) string fails Transient | Unrecoverable {
+		let n = sync.Modify(calls, func(v int) (int, int) { (v + 1, v + 1) })
+		if !retryable {
+			return Unrecoverable{Reason: "run \(n)"}
+		}
+		Transient{Reason: "run \(n)"}
+	}
+}
+
+// failsThrough serves lawJob(attempts, backoff) with a handler
+// that always fails, until j1 ends: the record, its ledger and the runs.
+func failsThrough(attempts int, backoff schedule.Schedule, retryable bool) (Option[Record], []Attempt, int) fails Unavailable | Unsupported needs Store {
+	let c = testing.NewVirtualClock(1700000000)
+	let calls = sync.NewRef(0)
+	with context { Scheduler: c, time.Clock: c } {
+		let j = lawJob(attempts, backoff)
+		let _ = try Enqueue(j, "p", 0s)
+		let handle = failing(calls, retryable)
+		let t = task.Go() { Serve(j, lawOptions(), handle) }
+		let r = try awaitJob(isEnded)
+		t.Stop()
+		(r, try Store.Attempts("j1"), calls.Get())
+	}
+}
+
+func retriesFollowTheSchedule(attempts int) bool fails Unavailable needs Store {
+	let backoff = schedule.Exponential(1s, 2.0, 1m)
+	let (r, ledger, calls) = try failsThrough(attempts, backoff, true) catch {
+	case Unsupported:
+		return true
+	}
+	let want = repeat("Retried", attempts-1).Append("Failed")
+	let mut ok = stateOf(r) == "Failed" && calls == attempts && endings(ledger) == want
+	for i, a in ledger {
+		if i > 0 {
+			let before = ledger[i-1]
+			match schedule.Decide(backoff, i, before.Finished.Sub(time.Unix(1700000000, 0))) {
+			case schedule.Continue as d:
+				ok = ok && a.Started.Sub(before.Finished) == d.After
+			case schedule.Stop:
+				ok = false
+			}
+		}
+	}
+	ok
+}
+
+func deadAfterTheBudget(attempts int) bool fails Unavailable needs Store {
+	let (r, ledger, calls) = try failsThrough(attempts, schedule.Spaced(1s), true) catch {
+	case Unsupported:
+		return true
+	}
+	let made = match r {
+	case Some[Record] as x:
+		x.Value.Made
+	case None:
+		-1
+	}
+	stateOf(r) == "Failed" && calls == attempts && made == attempts && len(ledger) == attempts
+}
+
+func unrecoverableSkipsTheBudget(attempts int) bool fails Unavailable needs Store {
+	let (r, ledger, calls) = try failsThrough(attempts, schedule.Spaced(1s), false) catch {
+	case Unsupported:
+		return true
+	}
+	stateOf(r) == "Failed" && calls == 1 && endings(ledger) == []string{"Failed"}
+}
+
+// sleeper is a handler that marks released in an exit action and sleeps
+// an hour.
+func sleeper(released sync.Ref[bool]) func(p string) string fails Transient | Unrecoverable needs Scheduler {
+	func(p string) string fails Transient | Unrecoverable needs Scheduler {
+		scope.OnExit() { released.Set(true) }
+		Scheduler.Sleep(1h)
+		"slept"
+	}
+}
+
+func shutdownSpendsNoAttempt() bool fails Unavailable needs Store {
+	let c = testing.NewVirtualClock(1700000000)
+	let released = sync.NewRef(false)
+	with context { Scheduler: c, time.Clock: c } {
+		let j = lawJob(3, schedule.Spaced(1s))
+		let _ = try Enqueue(j, "p", 0s)
+		let handle = sleeper(released)
+		let t = task.Go() { Serve(j, lawOptions(), handle) }
+		let _ = try awaitJob(isStateNamed("Active"))
+		let start = time.Clock.Now()
+		t.Stop()
+		let r = try Store.Get("j1")
+		let made = match r {
+		case Some[Record] as x:
+			x.Value.Made
+		case None:
+			-1
+		}
+		let ledger = try Store.Attempts("j1") catch {
+		case Unsupported:
+			[]Attempt{}
+		}
+		stateOf(r) == "Waiting" && made == 0 && len(ledger) == 0 && released.Get() && time.Clock.Now().Sub(start) < 1h
+	}
+}
+
+func cancelInterruptsTheHandler() bool fails Unavailable needs Store {
+	let c = testing.NewVirtualClock(1700000000)
+	let released = sync.NewRef(false)
+	with context { Scheduler: c, time.Clock: c } {
+		let j = lawJob(3, schedule.Spaced(1s))
+		let _ = try Enqueue(j, "p", 0s)
+		let handle = sleeper(released)
+		let t = task.Go() { Serve(j, lawOptions(), handle) }
+		let _ = try awaitJob(isStateNamed("Active"))
+		let start = time.Clock.Now()
+		try Store.Cancel("j1", start) catch {
+		case NotFound, NotCancellable:
+			return false
+		}
+		let r = try awaitJob(isEnded)
+		let took = time.Clock.Now().Sub(start)
+		let ran = released.Get()
+		t.Stop()
+		let ledger = try Store.Attempts("j1") catch {
+		case Unsupported:
+			[]Attempt{Attempt{N: 1, Started: start, Finished: start, Ending: Cancelled, Result: ""}}
+		}
+		stateOf(r) == "Cancelled" && ran && endings(ledger) == []string{"Cancelled"} && took < lawOptions().Lock
+	}
+}
+
+func heartbeatKeepsALongRun() bool fails Unavailable needs Store {
+	let c = testing.NewVirtualClock(1700000000)
+	with context { Scheduler: c, time.Clock: c } {
+		let j = lawJob(3, schedule.Spaced(1s))
+		let _ = try Enqueue(j, "p", 0s)
+		let handle = func(p string) string fails Transient | Unrecoverable needs Scheduler {
+			Scheduler.Sleep(1m)
+			"done"
+		}
+		let t = task.Go() { Serve(j, lawOptions(), handle) }
+		let r = try awaitJob(isEnded)
+		t.Stop()
+		let stalls = match r {
+		case Some[Record] as x:
+			x.Value.Stalls
+		case None:
+			-1
+		}
+		let ledger = try Store.Attempts("j1") catch {
+		case Unsupported:
+			[]Attempt{Attempt{N: 1, Started: time.Unix(0, 0), Finished: time.Unix(0, 0), Ending: Completed, Result: "done"}}
+		}
+		stateOf(r) == "Completed" && stalls == 0 && endings(ledger) == []string{"Completed"}
+	}
+}

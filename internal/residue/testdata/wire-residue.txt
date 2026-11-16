@@ -39,6 +39,10 @@ internal/sketch/std/http/query.ergo	func DecodeQuery[T wire](fields []Field) T f
 internal/sketch/std/json/laws.ergo	func viaWriter[T wire](v T) string needs wired[T] {
 internal/sketch/std/toml/toml.ergo	func Decode[T wire](c json.Codec[T], text string) T fails Malformed | wired[T] needs wired[T] {
 internal/sketch/std/toml/toml.ergo	func Encode[T wire](v T) string fails Unrepresentable needs wired[T] {
+internal/sketch/std/mq/job.ergo	Wire  func(v T) string,
+internal/sketch/std/mq/job.ergo	Payload:  j.Payload.Wire(p),
+internal/sketch/std/mq/worker.ergo	Succeeded{Result: j.Success.Wire(v)}
+internal/sketch/std/mq/worker.ergo	Codec[string]{Wire: func(v string) string { v }, Parse: func(t string) string fails Malformed { t }}
 cmd/ergo/tsmap.go	*
 internal/residue/testdata/std-privileges.txt	*
 internal/tsproj/accept_test.go	*

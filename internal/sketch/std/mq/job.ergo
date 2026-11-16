@@ -175,13 +175,25 @@ type Codec[T] {
 	Parse func(text string) T fails Malformed,
 }
 
+// Transient and Unrecoverable are the failures of a job's handler: the
+// run failed with Reason, and the job runs again within its budget
+// (Transient), or fails at once, skipping the rest of the budget
+// (Unrecoverable; effect-mq's unrecoverable mark, Oban's discard). A
+// handler maps its own failures to one of them with a total catch, so
+// the choice is the handler's, case by case, and a store keeps only the
+// reason's text.
+type Transient { Reason string }
+type Unrecoverable { Reason string }
+
 // Job is the definition of a kind of job: its name and queue, its payload
-// P, its success S and its failure E with their codecs, and its defaults.
-// Attempts is the budget of runs (the first included; below 1 is 1);
-// Backoff is the delay before each retry, decided by schedule.Decide with
-// the runs made so far; Key is the idempotency key of a payload, which
-// becomes the job's id (None: the store chooses one).
-type Job[P, S, E] {
+// P and its success S with their codecs, and its defaults. Attempts is
+// the budget of runs (the first included; below 1 is 1); Backoff is the
+// delay before each retry, decided by schedule.Decide with the runs made
+// so far and the time since the job was enqueued; Key is the idempotency
+// key of a payload, which becomes the job's id (None: the store chooses
+// one). P is often a union of the kinds of work of one queue, which its
+// handler matches exhaustively.
+type Job[P, S] {
 	Name     string,
 	Queue    string,
 	Priority int,
@@ -190,11 +202,10 @@ type Job[P, S, E] {
 	Key      func(p P) Option[string],
 	Payload  Codec[P],
 	Success  Codec[S],
-	Error    Codec[E],
 }
 
 // RequestOf is the Request that enqueues p as a job of j after delay.
-func RequestOf[P, S, E](j Job[P, S, E], p P, delay duration) Request {
+func RequestOf[P, S](j Job[P, S], p P, delay duration) Request {
 	Request{
 		ID:       j.Key(p),
 		Name:     j.Name,
@@ -209,6 +220,6 @@ func RequestOf[P, S, E](j Job[P, S, E], p P, delay duration) Request {
 // Enqueue keeps p as a job of j in the context's Store, runnable after
 // delay from the context's clock. Producing needs only the store: any
 // task that reaches it may enqueue.
-func Enqueue[P, S, E](j Job[P, S, E], p P, delay duration) Enqueued fails Unavailable needs Store | time.Clock {
+func Enqueue[P, S](j Job[P, S], p P, delay duration) Enqueued fails Unavailable needs Store | time.Clock {
 	try Store.Enqueue(RequestOf(j, p, delay), time.Clock.Now())
 }

@@ -259,6 +259,42 @@ type Store {
 	law StoreFollowsTheModel(seed uint64) {
 		try follows(opsOf(seed, 64))
 	},
+
+	// The worker's laws (worker.ergo), on this store and a VirtualClock.
+	// RetriesFollowTheJobsSchedule: a job whose handler always fails runs
+	// its whole budget, and each retry starts exactly the delay the job's
+	// backoff gives after the attempt before ended: the retry waits in
+	// the store, Delayed, not in the worker.
+	law RetriesFollowTheJobsSchedule(k int) {
+		try retriesFollowTheSchedule(2 + within(k, 0, 4))
+	},
+	// DeadAfterTheBudget: a job whose handler always fails is Failed
+	// after exactly its Attempts runs.
+	law DeadAfterTheBudget(k int) {
+		try deadAfterTheBudget(1 + within(k, 0, 4))
+	},
+	// UnrecoverableSkipsTheBudget: a failure that is not retryable fails
+	// the job after one run, whatever its budget.
+	law UnrecoverableSkipsTheBudget(k int) {
+		try unrecoverableSkipsTheBudget(2 + within(k, 0, 4))
+	},
+	// ShutdownSpendsNoAttempt: a worker stopped while its handler runs
+	// stops the handler, runs its exit actions, and gives the job back
+	// Waiting, with no attempt spent and no ledger entry.
+	law ShutdownSpendsNoAttempt() {
+		try shutdownSpendsNoAttempt()
+	},
+	// CancelInterruptsTheHandlerAndRunsItsReleases: a cancel of a running
+	// job stops its handler at the next heartbeat, runs its exit actions,
+	// and the job ends Cancelled.
+	law CancelInterruptsTheHandlerAndRunsItsReleases() {
+		try cancelInterruptsTheHandler()
+	},
+	// HeartbeatKeepsALongRun: a run longer than the lock keeps its lock,
+	// so the sweep never takes it back; it completes once.
+	law HeartbeatKeepsALongRun() {
+		try heartbeatKeepsALongRun()
+	},
 }
 
 // at is the time ms milliseconds after the laws' epoch.
