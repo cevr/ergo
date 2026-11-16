@@ -33,7 +33,7 @@ func TestIROwnedParamsMatchSource(t *testing.T) {
 		if a != b {
 			t.Fatalf("the paths differ\nsource: %+v\nir:     %+v\n%s\n%s", a, b, replay, text)
 		}
-		for _, f := range []string{"putOwned", "grow", "fork", "through"} {
+		for _, f := range []string{"putOwned", "grow", "fork", "through", "retOwned", "tailOwned", "paramOwned", "keptOwned"} {
 			if !slices.Contains(rep.IR, f) {
 				t.Errorf("seed %d: %s has no IR body (IR bodies: %v, fallbacks: %v)\n%s", seed, f, rep.IR, rep.Fallback, text)
 			}
@@ -66,30 +66,30 @@ func TestIROwnedCallsCallOwnedBody(t *testing.T) {
 			}
 		}
 	}
-	var calls []string
-	var walk func(any)
-	walk = func(v any) {
+	// calls are each function's callees.
+	calls := map[string]map[string]bool{}
+	var walk func(fn string, v any)
+	walk = func(fn string, v any) {
 		switch v := v.(type) {
 		case map[string]any:
 			if v["k"] == "call" {
-				calls = append(calls, fmt.Sprint(v["name"]))
+				calls[fn][fmt.Sprint(v["name"])] = true
 			}
 			for _, w := range v {
-				walk(w)
+				walk(fn, w)
 			}
 		case []any:
 			for _, w := range v {
-				walk(w)
+				walk(fn, w)
 			}
 		}
 	}
 	for _, fn := range ir.Funcs {
-		if fn.Name == "grow" {
-			walk(fn.Body)
-		}
+		calls[fn.Name] = map[string]bool{}
+		walk(fn.Name, fn.Body)
 	}
-	if !slices.Contains(calls, "putOwned") {
-		t.Fatalf("grow's IR does not call put's owned body (its calls: %v)\n%s", calls, text)
+	if !calls["grow"]["putOwned"] {
+		t.Fatalf("grow's IR does not call put's owned body (its calls: %v)\n%s", calls["grow"], text)
 	}
 }
 

@@ -10,7 +10,9 @@ import (
 // parameter is owned, so it lowers to an owned body and a wrapper that
 // copies. grow hands its Map over on each rebinding m = put(m, k); fork
 // passes a Map it reads again (the call copies it); through calls put as
-// a function value, its wrapper. Each prints what the Map it passed still
+// a function value, its wrapper. ret and tail return an owned call of
+// their let mut (handed over), param of its parameter and kept of a local
+// a literal reads (both copied). Each prints what the Map it passed still
 // holds, with seeded keys, so a write through to a shared Map changes the
 // output.
 func GenerateOwnedParam(seed uint64) string {
@@ -21,11 +23,21 @@ func GenerateOwnedParam(seed uint64) string {
 	fmt.Fprintf(&b, "func grow(n int) int {\n\tlet mut m = Map[int, int]{}\n\tfor i in 0..n {\n\t\tm = put(m, i * %d)\n\t}\n\tlen(m)\n}\n\n", 1+g.n(3))
 	fmt.Fprintf(&b, "func fork(m Map[int, int], k int) int {\n\tlet a = put(m, k + %d)\n\tlen(a) * 10 + len(m)\n}\n\n", 50+g.n(9))
 	b.WriteString("func through(m Map[int, int], f func(Map[int, int], int) Map[int, int]) int {\n\tlet a = f(m, 99)\n\tlen(a) * 10 + len(m)\n}\n\n")
+	// Returned owned calls (IR-OWN, return f(u) as an assignment back):
+	// ret and tail hand their let mut u over, as u = put(u, k); u does;
+	// param and kept must not: param's m is the caller's, and kept's u is
+	// read by a literal, another frame.
+	fmt.Fprintf(&b, "func ret(m Map[int, int], k int) Map[int, int] {\n\tlet mut u = m\n\tif k > %d {\n\t\tu = u.Put(k + 1, 1)\n\t}\n\treturn put(u, k)\n}\n\n", 20+g.n(9))
+	fmt.Fprintf(&b, "func tail(m Map[int, int], k int) Map[int, int] {\n\tlet mut u = m\n\tif k > %d {\n\t\tu = u.Put(k * 3, 2)\n\t}\n\tput(u, k)\n}\n\n", g.n(5))
+	b.WriteString("func param(m Map[int, int], k int) Map[int, int] {\n\tput(m, k)\n}\n\n")
+	b.WriteString("func kept(m Map[int, int], k int) Map[int, int] {\n\tlet mut u = m\n\tu = u.Put(k, 0)\n\tlet size = func() int { len(u) }\n\tlet s = size()\n\tput(u, k + s)\n}\n\n")
 	b.WriteString("func main() needs Console {\n")
 	fmt.Fprintf(&b, "\tConsole.Println(\"\\(grow(%d))\")\n", 2+g.n(5))
 	for k := 0; k < 4; k++ {
 		fmt.Fprintf(&b, "\tlet mut m%d = Map[int, int]{}\n\tfor i in 0..%d {\n\t\tm%d[i * 2] = i\n\t}\n", k, 2+g.n(4), k)
 		fmt.Fprintf(&b, "\tConsole.Println(\"%d: \\(fork(m%d, %d)) \\(through(m%d, put)) \\(len(m%d))\")\n", k, k, g.n(4), k, k)
+		fmt.Fprintf(&b, "\tlet r%d = ret(m%d, %d)\n\tlet t%d = tail(m%d, %d)\n\tlet p%d = param(m%d, %d)\n", k, k, g.n(9), k, k, g.n(9), k, k, 30+g.n(9))
+		fmt.Fprintf(&b, "\tConsole.Println(\"%d: \\(len(r%d)) \\(len(t%d)) \\(len(p%d)) \\(len(kept(m%d, %d))) \\(len(m%d))\")\n", k, k, k, k, k, 40+g.n(9), k)
 	}
 	b.WriteString("}\n")
 	return b.String()
