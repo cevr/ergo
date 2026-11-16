@@ -154,7 +154,13 @@ func (b *irBuilder) assert(s *syntax.AssertStmt) []*irStmt {
 		// stays inline): the comparison and the failure text read them.
 		b.plain(x)
 		op := x.Op.String()
-		b.operator(op, l.info.Types[x.X], x)
+		// == and != on a type that is not basic compare as the
+		// expression's do (ir_equal.go): Go's == or the type's equality
+		// function, over the operands' locals (B-ASSERTEQ).
+		other := b.otherEquality(x)
+		if !other {
+			b.operator(op, l.info.Types[x.X], x)
+		}
 		var vals []*irExpr
 		// A try that starts the assert covers the whole comparison: its
 		// operands are built under it (the emitter's assert, q105).
@@ -170,11 +176,15 @@ func (b *irBuilder) assert(s *syntax.AssertStmt) []*irStmt {
 			if vals[k].K == "const" || vals[k].K == "local" {
 				continue
 			}
-			t := b.temp("arg", b.goType(l.info.Types[e], e), vals[k].Pos)
+			t := b.temp("arg", b.goType(b.operandType(e), e), vals[k].Pos)
 			pre = append(pre, &irStmt{K: "def", Pos: vals[k].Pos, Local: t, X: vals[k]})
 			vals[k] = &irExpr{K: "local", Pos: vals[k].Pos, I: t}
 		}
-		cond = &irExpr{K: "bin", Pos: b.pos(x, x.OpPos), Op: op, X: vals[0], Y: vals[1]}
+		if other {
+			cond = b.equalityOf(x, b.pos(x, x.OpPos), vals)
+		} else {
+			cond = &irExpr{K: "bin", Pos: b.pos(x, x.OpPos), Op: op, X: vals[0], Y: vals[1]}
+		}
 		show := &irExpr{K: "call", Pos: p, Name: l.assertShowFunc(s, lt, rt, x), Args: vals}
 		text = &irExpr{K: "bin", Pos: p, Op: "+", X: text, Y: show}
 	} else {
@@ -190,8 +200,18 @@ func (b *irBuilder) assert(s *syntax.AssertStmt) []*irStmt {
 // `: left L, right R`, each an Ergo literal of its type, and the line
 // diff of two strings. It is emitted once per assert s, whose name the
 // naming pass reserves (nameTests, under LowerIR and CensusIR only).
-func (l *lowerer) assertShowFunc(s *syntax.AssertStmt, lt, rt check.Type, site syntax.Node) string {
+func (l *lowerer) assertShowFunc(s *syntax.AssertStmt, lt, rt check.Type, site *syntax.BinaryExpr) string {
 	tc := &typeCtx{l: l, site: site}
+	// Each parameter has its operand's value's type: a variant compared
+	// with its union is the union (operandType), which prints it as the
+	// variant's literal.
+	valueType := func(e syntax.Expr, t check.Type) check.Type {
+		if conv, ok := l.info.Implicit[e]; ok && conv.To != nil {
+			return conv.To
+		}
+		return t
+	}
+	lt, rt = valueType(site.X, lt), valueType(site.Y, rt)
 	lg, rg := tc.goType(lt), tc.goType(rt)
 	key := assertShowKey(s)
 	name := l.pkgName(key, "ergoAssertShow")

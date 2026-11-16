@@ -27,18 +27,41 @@ import (
 // type is known to be a primitive. Here the type is always known, so the
 // call is the per-type function, as Rust's derive(PartialEq) is.
 func (b *irBuilder) binaryOther(x *syntax.BinaryExpr, p irPos) *irExpr {
+	return b.equalityOf(x, p, nil)
+}
+
+// otherEquality reports x as == or != on operands of a type that is not
+// basic: the comparison binaryOther and equalityOf take.
+func (b *irBuilder) otherEquality(x *syntax.BinaryExpr) bool {
 	op := x.Op.String()
 	if op != "==" && op != "!=" {
-		return nil
+		return false
 	}
 	lt, rt := b.l.info.Types[x.X], b.l.info.Types[x.Y]
-	if lt == nil || rt == nil || b.scalarBasic(lt) != nil && b.scalarBasic(rt) != nil {
+	return lt != nil && rt != nil && (b.scalarBasic(lt) == nil || b.scalarBasic(rt) == nil)
+}
+
+// equalityOf is binaryOther's comparison of x; vals, when not nil, are
+// its operands' values already built, in order (an assert's locals,
+// ir_assert.go), else each operand is built here.
+func (b *irBuilder) equalityOf(x *syntax.BinaryExpr, p irPos, vals []*irExpr) *irExpr {
+	if !b.otherEquality(x) {
 		return nil
 	}
+	op := x.Op.String()
+	lt, rt := b.l.info.Types[x.X], b.l.info.Types[x.Y]
 	t := b.fc.equalType(x)
 	gt := b.goType(t, x)
 	operand := func(e syntax.Expr, et check.Type) *irExpr {
-		v := b.expr(e) // with its implicit conversion
+		var v *irExpr
+		switch {
+		case vals == nil:
+			v = b.expr(e) // with its implicit conversion
+		case e == x.X:
+			v = vals[0]
+		default:
+			v = vals[1]
+		}
 		if conv, ok := b.l.info.Implicit[e]; ok && conv.Kind == check.ConvVariant {
 			et = conv.To
 		}
