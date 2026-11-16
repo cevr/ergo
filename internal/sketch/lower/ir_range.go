@@ -89,7 +89,7 @@ func (b *irBuilder) seqRange(s *syntax.RangeStmt, lp *check.Loop) []*irStmt {
 	}
 	lit := &irExpr{K: "func", Pos: p, T: "func(" + envType + ", " + elem + ") (bool, error)", Params: []int{envParam, v}, Body: body, End: &end}
 	call := &irExpr{K: "vcall", Pos: p, X: x, Args: []*irExpr{{K: "local", Pos: p, I: b.env}, lit}}
-	unit := b.temp("unit", "struct{}", p)
+	unit := b.temp("unit", irUnitType, p)
 	err := b.temp("err", "error", p)
 	return []*irStmt{{K: "def2", Pos: p, Local: unit, Val: &err, X: call}}
 }
@@ -129,3 +129,6 @@ func seqBody(list []*irStmt, next func(irPos) []*irStmt) []*irStmt {
 	}
 	return walk(list, 0)
 }
+
+// irUnitType is the Go type a function value with no value returns first.
+const irUnitType = "struct{}"

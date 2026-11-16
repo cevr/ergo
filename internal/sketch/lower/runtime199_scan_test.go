@@ -210,6 +210,7 @@ func TestRuntime199EnvTypeReaders(t *testing.T) {
 		"irBuilder.closureLit":     "the IR's function literal: its *Env parameter, a local of the IR body; the derivative writes the closure (ir_closure.go, IRG6 r2)",
 		"lowerer.envCopier":        "the copier interface and join of a held row: method headers copyEnv(d *Env, s Env), no closure (inforce.go)",
 		"lowerer.capsType":         "a capability set's copier type: a method header copyEnv(d *Env, s Env), no closure (inforce.go)",
+		"irBuilder.seqRange":       "the IR's Seq loop: a function literal of the uniform shape whose *Env parameter is a local of the IR body; the derivative writes the closure (ir_range.go, FLIP F7)",
 	}
 	for _, owner := range sortedKeys(readers) {
 		if _, ok := classified[owner]; !ok {
