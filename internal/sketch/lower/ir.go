@@ -187,6 +187,9 @@ func lowerIRModule(u Unit, tests *testLowering) ([]File, map[string]*check.Packa
 	l := newBuildLowerer(u, tests)
 	l.ir = &irState{files: map[string]int{}, report: IRReport{Fallback: map[string]int{}}}
 	code, err := l.program()
+	if u.Copies != nil {
+		u.Copies.Sites = copyReport(l.stats.Copies) // as Lower's: the IR bodies' sites too (ir_lineage.go noted)
+	}
 	if err != nil {
 		return nil, nil, irModule{}, nil, err
 	}
@@ -324,6 +327,7 @@ type irBuilder struct {
 	result check.Type
 	// reasons are a census's reasons for this body, distinct, in order.
 	reasons []string
+	notes   []func() // records kept until the body is built (ir_lineage.go noted)
 	// loops is the depth of loops around the statement being built.
 	loops int
 	// tries counts the try expressions being built (ir_fail.go): inside
@@ -543,6 +547,9 @@ func (st *irState) finish(b *irBuilder, pkg, name string, decl syntax.Node, std 
 		}
 		st.census.Funcs = append(st.census.Funcs, IRCensusFunc{Pkg: pkg, Name: name, File: file, Std: std, Reasons: b.reasons})
 		*ok = false
+	}
+	if *ok {
+		b.notesDone() // ir_lineage.go
 	}
 }
 
