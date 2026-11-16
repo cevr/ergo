@@ -147,6 +147,7 @@ var reasonUnits = []struct{ prefix, unit string }{
 	{"machine *", "G3b"}, // ir_machine.go's refusals (a literal with fields, a second Machine type)
 	{"row conversion", "G3b"},
 	{"type defined over a non-basic type", "G3b"},
+	{"literal of a defined *", "G3b"}, // Point{…} of `type Point [8]int32` (F7 lane B)
 	{"value of a type defined over a flat union", "G3b"},
 	{"value of another type", "G3b"},
 	{"match on a value that is no union", "G3b"},
