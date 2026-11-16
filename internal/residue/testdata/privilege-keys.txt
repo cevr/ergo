@@ -1,0 +1,597 @@
+# The compiler's privilege keys (TestNoNewPrivilegeKeys; owner, 2026-11-12
+# and 2026-11-16: the standard library has no privileges over user space).
+# A row is one key, not one function:
+# `class<TAB>file:function<TAB>kind<TAB>key<TAB>reason<TAB>until`.
+# kind: mark, flag, name, built, runtime or table; key: a quoted Go string.
+# class: language (a reader of a predeclared name, listed in
+# docs/spec/stdlib.md, Std is ordinary), seam (a file of that section's
+# seam list), contract (a body-contract file), provider (a file of the
+# section's provider list, reading runtime/v1), go-boundary (a reviewed
+# fact about a Go library function; until LF0 or LF2), debt (until names
+# the unit that removes it; its reason is its own). until is - for the
+# first four. A debt or go-boundary row the file did not hold when it was
+# first committed needs a line of docs/decisions.md:
+# `Privilege admitted: <file:function> <key>, <date>, <who>: <reason>`.
+contract	internal/sketch/check/body.go:OpBodyOf	built	"."	an operation's body is Type.Op, the body contract's name for an operation of a runtime type	-
+contract	internal/sketch/check/body.go:checker.runtimeTypeRefusal	mark	".trusted"	a type may name a runtime/v1 Go type only in a trusted package (the door, body contract)	-
+debt	internal/mcpgen/mcpgen.go:stdJSON	mark	"Std()"	mcpgen.stdJSON: the MCP generator knows std json's types by name (audit P11e)	NP7
+debt	internal/mcpgen/mcpgen.go:stdJSON	name	"json"	mcpgen.stdJSON: the MCP generator knows std json's types by name (audit P11e)	NP7
+debt	internal/sketch/check/decl.go:checker.typExpr	flag	"IsMappedText"	checker.typExpr: a type expression of std fs.Text is the mapped borrow (audit P7)	SP8
+debt	internal/sketch/check/entry.go:IsStdEvery	mark	".std"	IsStdEvery: a machine's timer must be std machines.Every, by name and std membership (audit P11a)	NP6
+debt	internal/sketch/check/entry.go:IsStdEvery	name	"Every"	IsStdEvery: a machine's timer must be std machines.Every, by name and std membership (audit P11a)	NP6
+debt	internal/sketch/check/entry.go:IsStdEvery	name	"machines"	IsStdEvery: a machine's timer must be std machines.Every, by name and std membership (audit P11a)	NP6
+debt	internal/sketch/check/entry.go:checker.checkMachineAfter	flag	"machineAfterEvery"	checker.checkMachineAfter: checks a machine's after clause through the machines.Every name test	NP6
+debt	internal/sketch/check/entry.go:checker.checkMachineAfter	flag	"machineAfterShape"	checker.checkMachineAfter: checks a machine's after clause through the machines.Every name test	NP6
+debt	internal/sketch/check/entry.go:checker.machineAfter	flag	"machineAfterShape"	checker.machineAfter: reads the after clause's shape through the machines.Every name test	NP6
+debt	internal/sketch/check/entry.go:checker.machineAfterEvery	flag	"IsStdEvery"	checker.machineAfterEvery: the after clause's timer is std machines.Every	NP6
+debt	internal/sketch/check/entry.go:checker.machineAfterShape	flag	"machineAfterEvery"	checker.machineAfterShape: the after clause's shape rests on the machines.Every name test	NP6
+debt	internal/sketch/check/entry.go:checker.machineValue	flag	"machineAfterEvery"	checker.machineValue: a machine value's timer is told by the machines.Every name test	NP6
+debt	internal/sketch/check/escaping.go:escWalk.borrowUse	flag	"IsMappedText"	escWalk.borrowUse: a use of std fs.Text is a borrow, by its std name (audit P7)	SP8
+debt	internal/sketch/check/escaping.go:holdsBorrow	flag	"IsMappedText"	holdsBorrow: a value holds a borrow when its type is std fs.Text (audit P7)	SP8
+debt	internal/sketch/check/extern.go:checker.moduleDoor	mark	".trusted"	checker.moduleDoor: only a trusted module's own Go bodies are read, under narrower rules than runtime/v1's (audit P1)	SP6
+debt	internal/sketch/check/extern.go:checker.moduleDoor	runtime	"v1.Body"	checker.moduleDoor: only a trusted module's own Go bodies are read, under narrower rules than runtime/v1's (audit P1)	SP6
+debt	internal/sketch/check/extern.go:checker.moduleDoor	runtime	"v1.ReadBodies"	checker.moduleDoor: only a trusted module's own Go bodies are read, under narrower rules than runtime/v1's (audit P1)	SP6
+debt	internal/sketch/check/extern.go:checker.runtimeDoor	flag	"predeclaredExtern"	checker.runtimeDoor: only a trusted package (std, or a module with trust go) binds runtime/v1 bodies (audit P1)	SP6
+debt	internal/sketch/check/extern.go:checker.runtimeDoor	mark	".trusted"	checker.runtimeDoor: only a trusted package (std, or a module with trust go) binds runtime/v1 bodies (audit P1)	SP6
+debt	internal/sketch/check/extern.go:checker.runtimeDoor	runtime	"v1.Owns"	checker.runtimeDoor: only a trusted package (std, or a module with trust go) binds runtime/v1 bodies (audit P1)	SP6
+debt	internal/sketch/check/extern.go:moduleShape	runtime	"v1.ResultRelease"	moduleShape: a module's own body may not state a release route, which a runtime/v1 body may (audit P1)	SP6
+debt	internal/sketch/check/extern.go:runtimeTarget	name	"ergo.local/prototype/runtime"	runtimeTarget: an extern whose Go path is in the runtime module is a runtime binding, by path (audit P1, K4)	SP6
+debt	internal/sketch/check/extern.go:runtimeTarget	name	"ergo.local/prototype/runtime/"	runtimeTarget: an extern whose Go path is in the runtime module is a runtime binding, by path (audit P1, K4)	SP6
+debt	internal/sketch/check/lintfacts.go:IsSchedulerSleep	flag	"isStdObj"	IsSchedulerSleep: lint knows std's scheduler sleep by name	NP7
+debt	internal/sketch/check/lintfacts.go:IsSchedulerSleep	mark	"std.PreludePath"	IsSchedulerSleep: lint knows std's scheduler sleep by name	NP7
+debt	internal/sketch/check/lintfacts.go:IsSchedulerSleep	name	"Sleep"	IsSchedulerSleep: lint knows std's scheduler sleep by name	NP7
+debt	internal/sketch/check/lintfacts.go:IsTimeoutExpired	flag	"isStdObj"	IsTimeoutExpired: lint knows std timeout's Expired by name	NP7
+debt	internal/sketch/check/lintfacts.go:IsTimeoutPackage	mark	"Std()"	IsTimeoutPackage: lint knows std timeout by path and std membership	NP7
+debt	internal/sketch/check/lintfacts.go:IsTimeoutPackage	name	"timeout"	IsTimeoutPackage: lint knows std timeout by path and std membership	NP7
+debt	internal/sketch/check/lintfacts.go:ProgramType	mark	"Std()"	ProgramType: lint tells a program's type from std's by membership	NP7
+debt	internal/sketch/check/lintfacts.go:RoleOf	mark	"Std()"	RoleOf: lint's justifier roles of std objects, by membership	NP7
+debt	internal/sketch/check/lintfacts.go:isStdObj	mark	"Std()"	isStdObj: lint asks whether an object is std's by membership and path	NP7
+debt	internal/sketch/check/lintfacts.go:stdRoles	mark	"std.PreludePath"	stdRoles: lint's table of std objects by path and name	NP7
+debt	internal/sketch/check/mappedtext.go:IsMappedText	mark	"Std()"	IsMappedText: fs.Text is the mapped borrow when std fs declares it (audit P7)	SP8
+debt	internal/sketch/check/mappedtext.go:IsMappedText	name	"Text"	IsMappedText: fs.Text is the mapped borrow when std fs declares it (audit P7)	SP8
+debt	internal/sketch/check/mappedtext.go:IsMappedText	name	"fs"	IsMappedText: fs.Text is the mapped borrow when std fs declares it (audit P7)	SP8
+debt	internal/sketch/check/mappedtext.go:checker.textPlacement	mark	"Std()"	checker.textPlacement: a text may be placed only where std fs's borrow rule allows (audit P7)	SP8
+debt	internal/sketch/check/mappedtext.go:checker.textPlacement	name	"fs"	checker.textPlacement: a text may be placed only where std fs's borrow rule allows (audit P7)	SP8
+debt	internal/sketch/check/mappedtext.go:escWalk.checkMappedText	flag	"IsMappedText"	escWalk.checkMappedText: the mapped text's escape rule applies to std fs.Text only (audit P7)	SP8
+debt	internal/sketch/check/mappedtext.go:escWalk.checkMappedText	flag	"textPlace"	escWalk.checkMappedText: the mapped text's escape rule applies to std fs.Text only (audit P7)	SP8
+debt	internal/sketch/check/mappedtext.go:escWalk.endsBeforeReturn	mark	"Std()"	escWalk.endsBeforeReturn: a std body's release ends running code by runtime/v1's EndsRunsBeforeReturn table (audit P7, P10)	SP8
+debt	internal/sketch/check/mappedtext.go:escWalk.endsBeforeReturn	runtime	"v1.EndsRunsBeforeReturn"	escWalk.endsBeforeReturn: a std body's release ends running code by runtime/v1's EndsRunsBeforeReturn table (audit P7, P10)	SP8
+debt	internal/sketch/check/mappedtext.go:escWalk.endsBeforeReturn	runtime	"v1.Owns"	escWalk.endsBeforeReturn: a std body's release ends running code by runtime/v1's EndsRunsBeforeReturn table (audit P7, P10)	SP8
+debt	internal/sketch/check/mappedtext.go:escWalk.textOwner	flag	"isMapped"	escWalk.textOwner: the owner of a std fs.Text is its Mapped (audit P7)	SP8
+debt	internal/sketch/check/mappedtext.go:escWalk.textOwner	name	"Text"	escWalk.textOwner: the owner of a std fs.Text is its Mapped (audit P7)	SP8
+debt	internal/sketch/check/mappedtext.go:escWalk.textPlace	flag	"IsMappedText"	escWalk.textPlace: where a std fs.Text may flow (audit P7)	SP8
+debt	internal/sketch/check/mappedtext.go:isMapped	mark	"Std()"	isMapped: std fs.Mapped is the mapping owner, by name and membership (audit P7)	SP8
+debt	internal/sketch/check/mappedtext.go:isMapped	name	"Mapped"	isMapped: std fs.Mapped is the mapping owner, by name and membership (audit P7)	SP8
+debt	internal/sketch/check/mappedtext.go:isMapped	name	"fs"	isMapped: std fs.Mapped is the mapping owner, by name and membership (audit P7)	SP8
+debt	internal/sketch/check/mappedtext.go:ownWalk.letText	flag	"IsMappedText"	ownWalk.letText: a let of std fs.Text borrows its owner (audit P7)	SP8
+debt	internal/sketch/check/mappedtext.go:ownWalk.textLoan	flag	"IsMappedText"	ownWalk.textLoan: a std fs.Text holds a loan of its Mapped (audit P7)	SP8
+debt	internal/sketch/check/mappedtext.go:ownWalk.textRootOf	flag	"isMapped"	ownWalk.textRootOf: the root of a std fs.Text's loan (audit P7)	SP8
+debt	internal/sketch/check/mappedtext.go:ownWalk.textRootOf	name	"Text"	ownWalk.textRootOf: the root of a std fs.Text's loan (audit P7)	SP8
+debt	internal/sketch/check/mappedtext.go:textTemporary	flag	"isMapped"	textTemporary: a temporary std fs.Text, by its std name (audit P7)	SP8
+debt	internal/sketch/check/mappedtext.go:textTemporary	name	"Text"	textTemporary: a temporary std fs.Text, by its std name (audit P7)	SP8
+debt	internal/sketch/eval/expr.go:interp.callOf	flag	"IsUnreachable"	interp.callOf: the evaluator runs a std extern natively and skips a user's (audit P9)	SP10
+debt	internal/sketch/eval/expr.go:interp.callOf	mark	"Std()"	interp.callOf: the evaluator runs a std extern natively and skips a user's (audit P9)	SP10
+debt	internal/sketch/eval/machine.go:interp.machineLaw	mark	"Std()"	interp.machineLaw: a machine law is skipped when its state holds a std type	NP7
+debt	internal/sketch/eval/natives.go:nativeOf	mark	"Std()"	nativeOf: the evaluator's native of a std extern, by std membership and pkg.Name (audit P9)	SP10
+debt	internal/sketch/eval/natives.go:readsOf	table	"strings.HasPrefix"	readsOf: the reads of a native, by its Go name	SP10
+debt	internal/sketch/eval/natives.go:readsOf	table	"strings.HasSuffix"	readsOf: the reads of a native, by its Go name	SP10
+debt	internal/sketch/eval/natives.go:readsOf	table	"strings.Slice"	readsOf: the reads of a native, by its Go name	SP10
+debt	internal/sketch/eval/natives.go:readsOf	table	"strings.TrimPrefix"	readsOf: the reads of a native, by its Go name	SP10
+debt	internal/sketch/eval/natives.go:readsOf	table	"strings.TrimSuffix"	readsOf: the reads of a native, by its Go name	SP10
+debt	internal/sketch/eval/natives.go:registerNatives	name	"strconv.ParseBool"	registerNatives: the hand table of std natives, keyed by name (audit P9)	SP10
+debt	internal/sketch/eval/natives.go:registerNatives	name	"strconv.ParseFloat"	registerNatives: the hand table of std natives, keyed by name (audit P9)	SP10
+debt	internal/sketch/eval/natives.go:registerNatives	name	"strconv.Unquote"	registerNatives: the hand table of std natives, keyed by name (audit P9)	SP10
+debt	internal/sketch/eval/natives.go:shares	table	"strings.Slice"	shares: which natives share their argument's storage, by Go name	SP10
+debt	internal/sketch/eval/natives.go:shares	table	"strings.TrimPrefix"	shares: which natives share their argument's storage, by Go name	SP10
+debt	internal/sketch/eval/natives.go:shares	table	"strings.TrimSuffix"	shares: which natives share their argument's storage, by Go name	SP10
+debt	internal/sketch/eval/nativesembed.go:newEmbedFS	name	"NotFound"	newEmbedFS: the evaluator's std embed natives know fs.Stat and fs.NotFound by name	SP10
+debt	internal/sketch/eval/nativesembed.go:newEmbedFS	name	"Stat"	newEmbedFS: the evaluator's std embed natives know fs.Stat and fs.NotFound by name	SP10
+debt	internal/sketch/eval/nativesgo.go:goNativeOf	mark	"Std()"	goNativeOf: a program's extern runs natively only for the three listed Go functions (audit P9)	SP10
+debt	internal/sketch/eval/nativesgo.go:goNatives	table	"math.Exp"	goNatives: the three Go functions a program's extern may run at check time, by Go name	SP10
+debt	internal/sketch/eval/nativesgo.go:goNatives	table	"math.Log"	goNatives: the three Go functions a program's extern may run at check time, by Go name	SP10
+debt	internal/sketch/eval/nativesgo.go:goNatives	table	"strings.TrimRight"	goNatives: the three Go functions a program's extern may run at check time, by Go name	SP10
+debt	internal/sketch/eval/process.go:runMainOrdered	name	"Ambient"	runMainOrdered: the evaluator's main knows std os.Exit and the prelude's Console by name	SP10
+debt	internal/sketch/eval/process.go:runMainOrdered	name	"Console"	runMainOrdered: the evaluator's main knows std os.Exit and the prelude's Console by name	SP10
+debt	internal/sketch/eval/process.go:runMainOrdered	name	"Exit"	runMainOrdered: the evaluator's main knows std os.Exit and the prelude's Console by name	SP10
+debt	internal/sketch/eval/process.go:runMainOrdered	name	"os"	runMainOrdered: the evaluator's main knows std os.Exit and the prelude's Console by name	SP10
+debt	internal/sketch/eval/process.go:runMainOrdered	name	"prelude"	runMainOrdered: the evaluator's main knows std os.Exit and the prelude's Console by name	SP10
+debt	internal/sketch/lint/facts.go:Facts	flag	"programUnit"	lint.Facts: the lint facts leave out std's units	NP7
+debt	internal/sketch/lint/facts.go:extractor.unit	mark	"Std()"	extractor.unit: lint extracts no unit of a std package	NP7
+debt	internal/sketch/lint/facts.go:programUnit	mark	"Std()"	programUnit: lint's program unit excludes std, by membership	NP7
+debt	internal/sketch/lint/rule_banned_words.go:checkBannedWords	mark	"Std()"	checkBannedWords: the banned-words rule skips std	NP7
+debt	internal/sketch/lint/rule_complexity.go:checkCap	mark	"Std()"	checkCap: the complexity cap skips std	NP7
+debt	internal/sketch/lint/rule_concept_file_names.go:checkConceptFileNames	mark	"Std()"	checkConceptFileNames: the concept file-name rule skips std	NP7
+debt	internal/sketch/lint/rule_deprecated.go:checkDeprecated	mark	"Std()"	checkDeprecated: the deprecation rule skips std	NP7
+debt	internal/sketch/lint/rule_foreign_error_public.go:checkForeignErrorPublic	mark	"Std()"	checkForeignErrorPublic: the foreign-error rule skips std	NP7
+debt	internal/sketch/lint/rule_foreign_where_std.go:checkForeignWhereStd	mark	"Std()"	checkForeignWhereStd: the rule points at std's coverage of a Go package	NP7
+debt	internal/sketch/lint/rule_foreign_where_std.go:checkForeignWhereStd	mark	"std.CoveredBy"	checkForeignWhereStd: the rule points at std's coverage of a Go package	NP7
+debt	internal/sketch/lint/rule_known_value_widening.go:checkKnownValueWidening	mark	"Std()"	checkKnownValueWidening: the widening rule skips std	NP7
+debt	internal/sketch/lint/rule_race_for_timeout.go:checkRaceForTimeout	mark	"Std()"	checkRaceForTimeout: the race-for-timeout rule skips std	NP7
+debt	internal/sketch/lint/rule_race_for_timeout.go:failsExpired	flag	"IsTimeoutExpired"	failsExpired: the rule knows std timeout's Expired failure by name	NP7
+debt	internal/sketch/lint/rule_race_for_timeout.go:sleeperOf	flag	"IsSchedulerSleep"	sleeperOf: the rule knows std's scheduler sleep by name	NP7
+debt	internal/sketch/lint/rule_race_for_timeout.go:timeoutFixOf	flag	"IsTimeoutPackage"	timeoutFixOf: the rule's fix imports std timeout by path	NP7
+debt	internal/sketch/lint/rule_unbounded_collect.go:checkUnboundedCollect	mark	"Std()"	checkUnboundedCollect: the unbounded-collect rule skips std	NP7
+debt	internal/sketch/lint/rule_with_at_entry.go:checkWithAtEntry	flag	"ProgramType"	checkWithAtEntry: the with-at-entry rule skips std	NP7
+debt	internal/sketch/lint/rule_with_at_entry.go:checkWithAtEntry	mark	"Std()"	checkWithAtEntry: the with-at-entry rule skips std	NP7
+debt	internal/sketch/lint/rule_with_at_entry.go:contextPick	flag	"ProgramType"	contextPick: the rule picks a program type, not std's	NP7
+debt	internal/sketch/lower/body.go:funcCtx.at	flag	"directives"	funcCtx.at: a //line directive only in a sourced body (positions)	NP8
+debt	internal/sketch/lower/body.go:funcCtx.atSite	flag	"directives"	funcCtx.atSite: a site's //line directive only in a sourced body (positions)	NP8
+debt	internal/sketch/lower/body.go:funcCtx.innerFuncCtx	flag	"directives"	funcCtx.innerFuncCtx: an inner body inherits the no-directive mark of a std body	NP8
+debt	internal/sketch/lower/body.go:funcCtx.joinResult	flag	"directives"	joinResult: joins a call into its assignment only in a body with no directive, so std bodies stay small enough for Go to inline (audit P5)	SP2
+debt	internal/sketch/lower/bounds.go:isGoString	flag	"IsMappedText"	isGoString: std fs.Text lowers to a Go string (audit P7)	SP8
+debt	internal/sketch/lower/calls.go:funcCtx.buildProvider	flag	"directives"	a std provider has no line directive and its own Info	NP8
+debt	internal/sketch/lower/calls.go:funcCtx.buildProvider	mark	"Std()"	a std provider has no line directive and its own Info	NP8
+debt	internal/sketch/lower/calls.go:funcCtx.identify	flag	"directives"	funcCtx.identify: an identifier's position directive only in a sourced body	NP8
+debt	internal/sketch/lower/calls.go:funcCtx.with	flag	"declaredContext"	funcCtx.with: a with block lowers a declared context, told from std's by stdContext	NP8
+debt	internal/sketch/lower/calls.go:lowerer.declaredContext	flag	"stdContext"	lowerer.declaredContext: a context is declared by the program unless it is std's	NP8
+debt	internal/sketch/lower/calls.go:lowerer.emitContext	flag	"declaredContext"	lowerer.emitContext: a std context's builder is emitted as a std body	NP8
+debt	internal/sketch/lower/calls.go:lowerer.emitContext	flag	"stdContext"	lowerer.emitContext: a std context's builder is emitted as a std body	NP8
+debt	internal/sketch/lower/calls.go:lowerer.hostImportNames	name	"time"	std time is imported by the runtime already	NP4c
+debt	internal/sketch/lower/calls.go:lowerer.localContext	flag	"declaredContext"	lowerer.localContext: a local context is the program's, never std's	NP8
+debt	internal/sketch/lower/calls.go:lowerer.stdContext	mark	"Std()"	a std context's builder is a std body	NP8
+debt	internal/sketch/lower/canon.go:canonicalize	flag	"sourced"	canonicalize: marks the packages whose sources the unit holds; every other is lowered as std	NP8
+debt	internal/sketch/lower/context.go:contextNamespace	mark	"Std()"	the context namespace std:path	NP8
+debt	internal/sketch/lower/contextvalues.go:funcCtx.contextValue	flag	"declaredContext"	funcCtx.contextValue: a context value's provider is read through declaredContext	NP8
+debt	internal/sketch/lower/decls.go:lowerer.addInit	flag	"stdLets"	lowerer.addInit: a std let's initializer goes to the std init, with no directive	NP8
+debt	internal/sketch/lower/decls.go:lowerer.emitBody	flag	"isSourced"	lowerer.emitBody: a body has directives only when sourced; an unsourced body is lowered with its package's Info	NP8
+debt	internal/sketch/lower/decls.go:lowerer.emitBody	flag	"readsEnv"	lowerer.emitBody: a body has directives only when sourced; an unsourced body is lowered with its package's Info	NP8
+debt	internal/sketch/lower/decls.go:lowerer.emitType	flag	"isSourced"	lowerer.emitType: an unsourced type is written to the generated buffer with no directive	NP8
+debt	internal/sketch/lower/decls.go:lowerer.letDecl	flag	"stdLets"	lowerer.letDecl: a std let is lowered as std's	NP8
+debt	internal/sketch/lower/decls.go:lowerer.packagePattern	flag	"stdLets"	lowerer.packagePattern: a std let's pattern is lowered as std's	NP8
+debt	internal/sketch/lower/decls.go:lowerer.packageVar	flag	"stdLets"	lowerer.packageVar: a std package variable is lowered as std's	NP8
+debt	internal/sketch/lower/decls.go:lowerer.recordLet	flag	"stdLets"	lowerer.recordLet: a std record let is lowered as std's	NP8
+debt	internal/sketch/lower/embed.go:lowerer.assetFiles	flag	"isSourced"	lowerer.assetFiles: an unsourced package's assets are all written, a sourced one's only when reached	NP8
+debt	internal/sketch/lower/flatunion.go:lowerer.flatShape	flag	"isSourced"	flatShape: a union of an unsourced (std) package never takes the flat form (audit P6)	SP3
+debt	internal/sketch/lower/flatunion.go:lowerer.layoutOf	flag	"isSourced"	layoutOf: an unsourced record has no flat layout (audit P6)	SP3
+debt	internal/sketch/lower/gobody.go:goBodies	runtime	"v1.Source"	goBodies: the body-form reader parses runtime/v1's Go source only (audit P3e)	SP5
+debt	internal/sketch/lower/gobody.go:lowerer.madeResult	runtime	"v1.Owns"	madeResult: a fresh result is read only for a runtime/v1 body (audit P3e)	SP5
+debt	internal/sketch/lower/gobody.go:lowerer.pureV1	runtime	"v1.Owns"	pureV1: a body's form is read only when it is in runtime/v1 (audit P3e)	SP5
+debt	internal/sketch/lower/gobody.go:viewExtern	mark	"Std()"	viewExtern: the zero-copy view only for a std extern of runtime/v1 (audit P3e)	SP5
+debt	internal/sketch/lower/gobody.go:viewExtern	name	"ergo.local/prototype/runtime/v1"	viewExtern: the zero-copy view only for a std extern of runtime/v1 (audit P3e)	SP5
+debt	internal/sketch/lower/handover.go:funcCtx.ownedFormAt	runtime	"v1.BodyOf"	ownedFormAt: a call's owned form is a runtime/v1 body's //ergo:owned mark (audit P3d)	SP5
+debt	internal/sketch/lower/handover.go:lowerer.checkedOwnedForm	runtime	"v1.BodyOf"	checkedOwnedForm: an owned form's checking form is a runtime/v1 body's //ergo:check mark (audit P3d)	SP5
+debt	internal/sketch/lower/inline.go:funcCtx.closeInline	flag	"directives"	funcCtx.closeInline: an inlined Close keeps the no-directive mark of a std body	NP8
+debt	internal/sketch/lower/inline.go:funcCtx.closeInline	flag	"iface"	funcCtx.closeInline: an inlined Close keeps the no-directive mark of a std body	NP8
+debt	internal/sketch/lower/inline.go:funcCtx.inlineCall	flag	"directives"	funcCtx.inlineCall: an inlined body has directives only when its package is sourced	NP8
+debt	internal/sketch/lower/inline.go:funcCtx.inlineCall	flag	"iface"	funcCtx.inlineCall: an inlined body has directives only when its package is sourced	NP8
+debt	internal/sketch/lower/inline.go:funcCtx.inlineCall	flag	"isSourced"	funcCtx.inlineCall: an inlined body has directives only when its package is sourced	NP8
+debt	internal/sketch/lower/inline.go:funcCtx.inlineLit	flag	"directives"	funcCtx.inlineLit: an inlined literal keeps the no-directive mark of a std body	NP8
+debt	internal/sketch/lower/inline.go:funcCtx.inlineLit	flag	"iface"	funcCtx.inlineLit: an inlined literal keeps the no-directive mark of a std body	NP8
+debt	internal/sketch/lower/inline.go:funcCtx.site0	flag	"directives"	funcCtx.site0: an inlined site's position only in a sourced body	NP8
+debt	internal/sketch/lower/ir.go:irState.body	mark	"Std()"	irState.body: the IR tier takes a std extern's body and refuses a user's (audit P4)	SP4
+debt	internal/sketch/lower/ir.go:irState.intrinsic	mark	"Std()"	irState.intrinsic: the IR tier's intrinsics are std externs (audit P4)	SP4
+debt	internal/sketch/lower/ir.go:irState.reachAll	mark	"Std()"	irState.reachAll: the IR tier reaches std bodies by membership (audit P4)	SP4
+debt	internal/sketch/lower/ir_assert.go:irState.lawBody	mark	"Std()"	irState.lawBody: a law's IR body is taken for std by membership (audit P4)	SP4
+debt	internal/sketch/lower/ir_call.go:irBuilder.callParts	flag	"directives"	irBuilder.callParts: a std extern call stays on the IR path, a user extern call drops the body to text (audit P4)	SP4
+debt	internal/sketch/lower/ir_call.go:irBuilder.callParts	mark	"Std()"	irBuilder.callParts: a std extern call stays on the IR path, a user extern call drops the body to text (audit P4)	SP4
+debt	internal/sketch/lower/ir_pkg.go:irBuilder.stdCall	runtime	"v1.PackageOf"	irBuilder.stdCall: an IR call of a std extern names its runtime/v1 package (audit P4)	SP4
+debt	internal/sketch/lower/ir_with.go:irBuilder.withOperand	flag	"declaredContext"	irBuilder.withOperand: the IR with operand is a declared context, not std's	NP8
+debt	internal/sketch/lower/ledger.go:lowerer.evidenceFor	flag	"isSourced"	evidenceFor: a provider's law evidence is the shipped ledger for an unsourced package (audit §5: correct, to become ergo test on std)	NP5
+debt	internal/sketch/lower/machine.go:everyOption	flag	"IsStdEvery"	everyOption: a machine's every option rests on the machines.Every name test	NP6
+debt	internal/sketch/lower/machine.go:funcCtx.machineAfter	flag	"everyOption"	funcCtx.machineAfter: lowers a machine's after clause through the machines.Every name test	NP6
+debt	internal/sketch/lower/machine.go:lowerer.machineInit	flag	"isSourced"	lowerer.machineInit: a std machine's initial value is lowered as a std let's	NP8
+debt	internal/sketch/lower/machine.go:lowerer.machineInit	flag	"stdLets"	lowerer.machineInit: a std machine's initial value is lowered as a std let's	NP8
+debt	internal/sketch/lower/machine.go:lowerer.machinePlan	flag	"isSourced"	lowerer.machinePlan: a machine's plan reads its package's Info when unsourced	NP8
+debt	internal/sketch/lower/machine.go:lowerer.machinePlan	flag	"machinePure"	lowerer.machinePlan: a machine's plan reads its package's Info when unsourced	NP8
+debt	internal/sketch/lower/machine.go:lowerer.variantName	runtime	"rt.TypeName"	lowerer.variantName: a variant's name is the runtime's rt.TypeName of it	NP8
+debt	internal/sketch/lower/machine.go:machinePure	flag	"readsEnv"	machinePure: a machine is pure when its body reads no environment, read from a std body's facts	NP8
+debt	internal/sketch/lower/module.go:lowerer.readVars	flag	"sourced"	lowerer.readVars: the reads of a sourced body are computed here, a std body's from its facts	NP8
+debt	internal/sketch/lower/module.go:lowerer.readsOf	flag	"sourced"	lowerer.readsOf: an unsourced function's reads are computed from its embedded body	NP8
+debt	internal/sketch/lower/reach.go:reach.typeName	flag	"isSourced"	reach.typeName: an unsourced type's functions are not reached from it	NP8
+debt	internal/sketch/lower/record.go:funcCtx.inlineField	flag	"directives"	funcCtx.inlineField: an inlined field keeps the no-directive mark of a std body	NP8
+debt	internal/sketch/lower/refown.go:funcCtx.inPlaceOf	built	"InPlace"	inPlaceOf: the in-place form is the runtime/v1 body named Name minus Owned plus InPlace (audit P3d)	SP5
+debt	internal/sketch/lower/refown.go:funcCtx.inPlaceOf	built	"Owned"	inPlaceOf: the in-place form is the runtime/v1 body named Name minus Owned plus InPlace (audit P3d)	SP5
+debt	internal/sketch/lower/refown.go:funcCtx.inPlaceOf	runtime	"v1.Body"	inPlaceOf: the in-place form is the runtime/v1 body named Name minus Owned plus InPlace (audit P3d)	SP5
+debt	internal/sketch/lower/refown.go:funcCtx.inPlaceOf	runtime	"v1.BodyOf"	inPlaceOf: the in-place form is the runtime/v1 body named Name minus Owned plus InPlace (audit P3d)	SP5
+debt	internal/sketch/lower/refown.go:lowerer.ownedFormOf	built	"."	ownedFormOf: the owned form is the runtime/v1 body named Name plus Owned (audit P3d)	SP5
+debt	internal/sketch/lower/refown.go:lowerer.ownedFormOf	built	"Owned"	ownedFormOf: the owned form is the runtime/v1 body named Name plus Owned (audit P3d)	SP5
+debt	internal/sketch/lower/refown.go:lowerer.ownedFormOf	name	"ergo.local/prototype/runtime/v1"	ownedFormOf: the owned form is the runtime/v1 body named Name plus Owned (audit P3d)	SP5
+debt	internal/sketch/lower/release.go:glueGen.parts	built	"."	glueGen.parts: a release glue's body is named Type.Op by the runtime convention	SP6
+debt	internal/sketch/lower/rewritelaw.go:lowerer.rewriteFunc	flag	"isSourced"	lowerer.rewriteFunc: a rewrite law's function reads its package's Info when unsourced	NP8
+debt	internal/sketch/lower/sealedops.go:funcCtx.sealedMethod	built	"."	funcCtx.sealedMethod: a sealed operation's body is named Type.Op by the runtime convention (audit P1)	SP6
+debt	internal/sketch/lower/sources.go:lowerer.isSourced	flag	"sourced"	lowerer.isSourced: the sourced mark, which flat-union eligibility keys on (std-copy.txt, follow-up flat-union-std)	SP3
+debt	internal/sketch/lower/std.go:funcCtx.adaptFunc	runtime	"v1.CallerTask"	funcCtx.adaptFunc: adapts a function argument to a runtime body's task convention (audit P1)	SP6
+debt	internal/sketch/lower/std.go:funcCtx.adaptFuncs	runtime	"v1.CallerTask"	funcCtx.adaptFuncs: adapts function arguments to a runtime body's task convention (audit P1)	SP6
+debt	internal/sketch/lower/std.go:funcCtx.adaptTaskFunc	runtime	"v1.CallerTask"	funcCtx.adaptTaskFunc: adapts a task function to a runtime body's convention (audit P1)	SP6
+debt	internal/sketch/lower/std.go:funcCtx.graphArg	runtime	"v1.BodyOf"	graphArg: the hidden Graph argument matches type parameters to the Go body's by name (audit P11b)	SP6
+debt	internal/sketch/lower/std.go:funcCtx.hiddenArgs	runtime	"v1.CallSite"	funcCtx.hiddenArgs: the hidden-argument convention of a runtime/v1 body, learned from runtime source (audit P1)	SP6
+debt	internal/sketch/lower/std.go:funcCtx.hiddenArgs	runtime	"v1.CallerScheduler"	funcCtx.hiddenArgs: the hidden-argument convention of a runtime/v1 body, learned from runtime source (audit P1)	SP6
+debt	internal/sketch/lower/std.go:funcCtx.hiddenArgs	runtime	"v1.CallerTask"	funcCtx.hiddenArgs: the hidden-argument convention of a runtime/v1 body, learned from runtime source (audit P1)	SP6
+debt	internal/sketch/lower/std.go:funcCtx.hiddenArgs	runtime	"v1.Frame"	funcCtx.hiddenArgs: the hidden-argument convention of a runtime/v1 body, learned from runtime source (audit P1)	SP6
+debt	internal/sketch/lower/std.go:funcCtx.hiddenArgs	runtime	"v1.Graph"	funcCtx.hiddenArgs: the hidden-argument convention of a runtime/v1 body, learned from runtime source (audit P1)	SP6
+debt	internal/sketch/lower/std.go:funcCtx.hiddenArgs	runtime	"v1.ReadingPackage"	funcCtx.hiddenArgs: the hidden-argument convention of a runtime/v1 body, learned from runtime source (audit P1)	SP6
+debt	internal/sketch/lower/std.go:funcCtx.hiddenArgs	runtime	"v1.ResultRelease"	funcCtx.hiddenArgs: the hidden-argument convention of a runtime/v1 body, learned from runtime source (audit P1)	SP6
+debt	internal/sketch/lower/std.go:funcCtx.opCall	built	"."	funcCtx.opCall: an operation call's body is named Type.Op by the runtime convention (audit P1)	SP6
+debt	internal/sketch/lower/std.go:funcCtx.stdResult	runtime	"v1.Frame"	funcCtx.stdResult: a runtime body's result through its frame (audit P1)	SP6
+debt	internal/sketch/lower/std.go:lowerer.needsFrame	runtime	"v1.Frame"	lowerer.needsFrame: whether a runtime body takes the hidden frame (audit P1)	SP6
+debt	internal/sketch/lower/std.go:lowerer.runtimeType	mark	"Std()"	lowerer.runtimeType: std fs.Text's Go form is a string (audit P7)	SP8
+debt	internal/sketch/lower/std.go:lowerer.runtimeType	name	"Text"	lowerer.runtimeType: std fs.Text's Go form is a string (audit P7)	SP8
+debt	internal/sketch/lower/std.go:lowerer.runtimeType	name	"fs"	lowerer.runtimeType: std fs.Text's Go form is a string (audit P7)	SP8
+debt	internal/sketch/lower/std.go:lowerer.stdBody	runtime	"v1.Body"	lowerer.stdBody: a std extern's body is runtime/v1's, read by std membership (audit P1)	SP6
+debt	internal/sketch/lower/std.go:lowerer.stdBody	runtime	"v1.BodyIn"	lowerer.stdBody: a std extern's body is runtime/v1's, read by std membership (audit P1)	SP6
+debt	internal/sketch/lower/std.go:lowerer.stdBody	runtime	"v1.Owns"	lowerer.stdBody: a std extern's body is runtime/v1's, read by std membership (audit P1)	SP6
+debt	internal/sketch/lower/std.go:opBody	built	"."	opBody: an operation's runtime body is named Type.Op, its release form Type.Release (audit P1)	SP6
+debt	internal/sketch/lower/tests.go:lowerer.lawDecl	flag	"isSourced"	lowerer.lawDecl: a std law is lowered with std's Info and no directive, by its Go runner	NP5
+debt	internal/sketch/lower/types.go:lowerer.foreignOwner	mark	"Std()"	the std package that owns a runtime type	NP4c
+debt	internal/sketch/lower/types.go:lowerer.foreignOwner	name	"prelude"	the std package that owns a runtime type	NP4c
+debt	internal/sketch/lower/uigroup.go:funcCtx.uiGroup	mark	"Std()"	funcCtx.uiGroup: component calls are memoized only through std ui's group (audit P8)	SP9
+debt	internal/sketch/lower/uigroup.go:groupFrame	mark	"Std()"	groupFrame: the frame type must be a std type with a group function (audit P8)	SP9
+debt	internal/sketch/lower/values.go:lowerer.ownedForm	runtime	"v1.BodyOf"	lowerer.ownedForm: an owned form is read by v1.BodyOf outside the body contract (audit P3d)	SP5
+debt	internal/sketchfront/inspect.go:InspectGo	flag	"ergoBody"	InspectGo: inspect skips std's Go	NP5
+debt	internal/sketchfront/inspect.go:InspectGo	mark	"Std()"	InspectGo: inspect skips std's Go	NP5
+debt	internal/sketchfront/inspect.go:ergoBody	mark	"Std()"	ergoBody: inspect shows no Ergo body of std	NP5
+debt	internal/sketchfront/inspect.go:reachWalker.reaches	flag	"ergoBody"	reachWalker.reaches: inspect's reach stops at std bodies	NP5
+debt	internal/sketchfront/rewrite.go:FreshStdLedger	mark	"std.Package"	std's ledger is written by a std-only path	NP5
+debt	internal/sketchfront/rewrite.go:FreshStdLedger	mark	"std.Packages"	std's ledger is written by a std-only path	NP5
+debt	internal/tsproj/http.go:httpFailureStatuses	mark	"Std()"	http.FailureStatus by name	NP7
+debt	internal/tsproj/http.go:httpFailureStatuses	name	"FailureStatus"	http.FailureStatus by name	NP7
+debt	internal/tsproj/http.go:httpFailureStatuses	name	"http"	http.FailureStatus by name	NP7
+debt	internal/tsproj/http.go:httpTables	mark	"Std()"	http.Route by name	NP7
+debt	internal/tsproj/http.go:httpTables	name	"Route"	http.Route by name	NP7
+debt	internal/tsproj/http.go:httpTables	name	"http"	http.Route by name	NP7
+debt	internal/tsproj/project.go:stdJSON	mark	"Std()"	json's wire forms by name	NP7
+debt	internal/tsproj/project.go:stdJSON	name	"json"	json's wire forms by name	NP7
+debt	runtime/v1/files.go:hostTextUsers	table	"MachineChild"	hostTextUsers: the runtime bodies that need host text, by body name (audit P10)	SP7
+debt	runtime/v1/files.go:hostTextUsers	table	"MachineStart"	hostTextUsers: the runtime bodies that need host text, by body name (audit P10)	SP7
+debt	runtime/v1/files.go:hostTextUsers	table	"MachineSupervise"	hostTextUsers: the runtime bodies that need host text, by body name (audit P10)	SP7
+debt	runtime/v1/files.go:hostTextUsers	table	"MachineTimerNotPositive"	hostTextUsers: the runtime bodies that need host text, by body name (audit P10)	SP7
+debt	runtime/v1/files.go:hostWalkUsers	table	"NewHost"	hostWalkUsers: the runtime bodies that need the host walk, by body name (audit P10)	SP7
+debt	runtime/v1/moves.go:movesOnly	table	"After"	movesOnly: the runtime bodies that may hold a resource, by body name (audit P10)	SP7
+debt	runtime/v1/moves.go:movesOnly	table	"Append"	movesOnly: the runtime bodies that may hold a resource, by body name (audit P10)	SP7
+debt	runtime/v1/moves.go:movesOnly	table	"Go"	movesOnly: the runtime bodies that may hold a resource, by body name (audit P10)	SP7
+debt	runtime/v1/moves.go:movesOnly	table	"MapTake"	movesOnly: the runtime bodies that may hold a resource, by body name (audit P10)	SP7
+debt	runtime/v1/moves.go:movesOnly	table	"New"	movesOnly: the runtime bodies that may hold a resource, by body name (audit P10)	SP7
+debt	runtime/v1/moves.go:movesOnly	table	"SlicesTake"	movesOnly: the runtime bodies that may hold a resource, by body name (audit P10)	SP7
+debt	runtime/v1/moves.go:movesOnly	table	"TasksRace"	movesOnly: the runtime bodies that may hold a resource, by body name (audit P10)	SP7
+debt	runtime/v1/moves.go:movesOnly	table	"TasksTransform"	movesOnly: the runtime bodies that may hold a resource, by body name (audit P10)	SP7
+debt	runtime/v1/moves.go:movesOnly	table	"WithCapacity"	movesOnly: the runtime bodies that may hold a resource, by body name (audit P10)	SP7
+debt	runtime/v1/moves.go:running	table	"Set.Close"	running: the runtime operations whose release stops running code, by body name (audit P10)	SP7
+debt	runtime/v1/moves.go:running	table	"Task.Close"	running: the runtime operations whose release stops running code, by body name (audit P10)	SP7
+go-boundary	internal/gobind/map.go:mapper.funcDecl	runtime	"v1.GoArgLent"	mapper.funcDecl: a bound Go function's lent arguments and synchronous callbacks come from runtime/v1's reviewed Go tables, by Go name	LF0
+go-boundary	internal/gobind/map.go:mapper.funcDecl	runtime	"v1.GoSyncCallbacks"	mapper.funcDecl: a bound Go function's lent arguments and synchronous callbacks come from runtime/v1's reviewed Go tables, by Go name	LF0
+go-boundary	internal/gobind/map.go:mapper.pure	runtime	"v1.PureImports"	mapper.pure: a Go package's purity comes from runtime/v1's PureImports list, by Go path	LF2
+go-boundary	internal/gobind/map.go:mapper.pure	runtime	"v1.PureImportsExcept"	mapper.pure: a Go package's purity comes from runtime/v1's PureImports list, by Go path	LF2
+go-boundary	internal/gobind/map.go:mapper.typeDecl	runtime	"v1.GoArgLent"	mapper.typeDecl: a bound Go method's lent receiver comes from runtime/v1's GoArgLent table, by Go name	LF0
+go-boundary	internal/sketch/check/extern.go:PureGoPackage	runtime	"v1.PureImports"	PureGoPackage: a Go package is pure when runtime/v1's PureImports lists it, by Go path (audit P2)	LF2
+go-boundary	internal/sketch/check/extern.go:PureGoPackages	runtime	"v1.PureImports"	PureGoPackages: the pure Go packages are runtime/v1's PureImports list (audit P2)	LF2
+go-boundary	internal/sketch/check/hostclauses.go:checker.hostClauses	runtime	"v1.GoArgLent"	checker.hostClauses: a Go call's lent arguments and non-escaping callbacks come from runtime/v1's tables, by Go name (audit P10)	LF2
+go-boundary	internal/sketch/check/hostclauses.go:checker.hostClauses	runtime	"v1.GoSyncCallbacks"	checker.hostClauses: a Go call's lent arguments and non-escaping callbacks come from runtime/v1's tables, by Go name (audit P10)	LF2
+go-boundary	internal/sketch/lower/gocall.go:freshGoResults	table	"bytes.Split"	freshGoResults: the Go library functions whose results are fresh, by Go name (audit P3b)	LF2
+go-boundary	internal/sketch/lower/gocall.go:freshGoResults	table	"regexp.Regexp.FindAllString"	freshGoResults: the Go library functions whose results are fresh, by Go name (audit P3b)	LF2
+go-boundary	internal/sketch/lower/gocall.go:freshGoResults	table	"regexp.Regexp.FindAllStringSubmatch"	freshGoResults: the Go library functions whose results are fresh, by Go name (audit P3b)	LF2
+go-boundary	internal/sketch/lower/gocall.go:freshGoResults	table	"regexp.Regexp.FindStringSubmatch"	freshGoResults: the Go library functions whose results are fresh, by Go name (audit P3b)	LF2
+go-boundary	internal/sketch/lower/gocall.go:freshGoResults	table	"regexp.Regexp.Split"	freshGoResults: the Go library functions whose results are fresh, by Go name (audit P3b)	LF2
+go-boundary	internal/sketch/lower/gocall.go:freshGoResults	table	"regexp.Regexp.SubexpNames"	freshGoResults: the Go library functions whose results are fresh, by Go name (audit P3b)	LF2
+go-boundary	internal/sketch/lower/gocall.go:freshGoResults	table	"strings.Fields"	freshGoResults: the Go library functions whose results are fresh, by Go name (audit P3b)	LF2
+go-boundary	internal/sketch/lower/gocall.go:freshGoResults	table	"strings.FieldsFunc"	freshGoResults: the Go library functions whose results are fresh, by Go name (audit P3b)	LF2
+go-boundary	internal/sketch/lower/gocall.go:freshGoResults	table	"strings.Split"	freshGoResults: the Go library functions whose results are fresh, by Go name (audit P3b)	LF2
+go-boundary	internal/sketch/lower/gocall.go:freshGoResults	table	"strings.SplitAfter"	freshGoResults: the Go library functions whose results are fresh, by Go name (audit P3b)	LF2
+go-boundary	internal/sketch/lower/gocall.go:freshGoResults	table	"strings.SplitN"	freshGoResults: the Go library functions whose results are fresh, by Go name (audit P3b)	LF2
+go-boundary	runtime/v1/goarg.go:GoArgClauses	table	"bufio.NewReader"	GoArgClauses: Go library functions' lent arguments, by Go name (audit P10)	LF0
+go-boundary	runtime/v1/goarg.go:GoArgClauses	table	"bufio.NewReaderSize"	GoArgClauses: Go library functions' lent arguments, by Go name (audit P10)	LF0
+go-boundary	runtime/v1/goarg.go:GoArgClauses	table	"bufio.NewWriter"	GoArgClauses: Go library functions' lent arguments, by Go name (audit P10)	LF0
+go-boundary	runtime/v1/goarg.go:GoArgClauses	table	"bufio.NewWriterSize"	GoArgClauses: Go library functions' lent arguments, by Go name (audit P10)	LF0
+go-boundary	runtime/v1/goarg.go:GoArgClauses	table	"io.ReadAll"	GoArgClauses: Go library functions' lent arguments, by Go name (audit P10)	LF0
+go-boundary	runtime/v1/goarg.go:GoArgClauses	table	"io.ReadAtLeast"	GoArgClauses: Go library functions' lent arguments, by Go name (audit P10)	LF0
+go-boundary	runtime/v1/goarg.go:GoArgClauses	table	"io.ReadFull"	GoArgClauses: Go library functions' lent arguments, by Go name (audit P10)	LF0
+go-boundary	runtime/v1/goarg.go:GoArgClauses	table	"io.WriteString"	GoArgClauses: Go library functions' lent arguments, by Go name (audit P10)	LF0
+go-boundary	runtime/v1/goarg.go:GoArgClauses	table	"os.File.Name"	GoArgClauses: Go library functions' lent arguments, by Go name (audit P10)	LF0
+go-boundary	runtime/v1/goarg.go:GoArgClauses	table	"os.File.Read"	GoArgClauses: Go library functions' lent arguments, by Go name (audit P10)	LF0
+go-boundary	runtime/v1/goarg.go:GoArgClauses	table	"os.File.ReadAt"	GoArgClauses: Go library functions' lent arguments, by Go name (audit P10)	LF0
+go-boundary	runtime/v1/goarg.go:GoArgClauses	table	"os.File.ReadDir"	GoArgClauses: Go library functions' lent arguments, by Go name (audit P10)	LF0
+go-boundary	runtime/v1/goarg.go:GoArgClauses	table	"os.File.Readdir"	GoArgClauses: Go library functions' lent arguments, by Go name (audit P10)	LF0
+go-boundary	runtime/v1/goarg.go:GoArgClauses	table	"os.File.Readdirnames"	GoArgClauses: Go library functions' lent arguments, by Go name (audit P10)	LF0
+go-boundary	runtime/v1/goarg.go:GoArgClauses	table	"os.File.Seek"	GoArgClauses: Go library functions' lent arguments, by Go name (audit P10)	LF0
+go-boundary	runtime/v1/goarg.go:GoArgClauses	table	"os.File.Stat"	GoArgClauses: Go library functions' lent arguments, by Go name (audit P10)	LF0
+go-boundary	runtime/v1/goarg.go:GoArgClauses	table	"os.File.Sync"	GoArgClauses: Go library functions' lent arguments, by Go name (audit P10)	LF0
+go-boundary	runtime/v1/goarg.go:GoArgClauses	table	"os.File.Truncate"	GoArgClauses: Go library functions' lent arguments, by Go name (audit P10)	LF0
+go-boundary	runtime/v1/goarg.go:GoArgClauses	table	"os.File.Write"	GoArgClauses: Go library functions' lent arguments, by Go name (audit P10)	LF0
+go-boundary	runtime/v1/goarg.go:GoArgClauses	table	"os.File.WriteAt"	GoArgClauses: Go library functions' lent arguments, by Go name (audit P10)	LF0
+go-boundary	runtime/v1/goarg.go:GoArgClauses	table	"os.File.WriteString"	GoArgClauses: Go library functions' lent arguments, by Go name (audit P10)	LF0
+go-boundary	runtime/v1/gocallback.go:GoSyncCallbacks	table	"bytes.ContainsFunc"	GoSyncCallbacks: Go library functions whose callbacks run only during the call, by Go name (audit P10)	LF2
+go-boundary	runtime/v1/gocallback.go:GoSyncCallbacks	table	"bytes.FieldsFunc"	GoSyncCallbacks: Go library functions whose callbacks run only during the call, by Go name (audit P10)	LF2
+go-boundary	runtime/v1/gocallback.go:GoSyncCallbacks	table	"bytes.IndexFunc"	GoSyncCallbacks: Go library functions whose callbacks run only during the call, by Go name (audit P10)	LF2
+go-boundary	runtime/v1/gocallback.go:GoSyncCallbacks	table	"bytes.LastIndexFunc"	GoSyncCallbacks: Go library functions whose callbacks run only during the call, by Go name (audit P10)	LF2
+go-boundary	runtime/v1/gocallback.go:GoSyncCallbacks	table	"bytes.Map"	GoSyncCallbacks: Go library functions whose callbacks run only during the call, by Go name (audit P10)	LF2
+go-boundary	runtime/v1/gocallback.go:GoSyncCallbacks	table	"bytes.TrimFunc"	GoSyncCallbacks: Go library functions whose callbacks run only during the call, by Go name (audit P10)	LF2
+go-boundary	runtime/v1/gocallback.go:GoSyncCallbacks	table	"bytes.TrimLeftFunc"	GoSyncCallbacks: Go library functions whose callbacks run only during the call, by Go name (audit P10)	LF2
+go-boundary	runtime/v1/gocallback.go:GoSyncCallbacks	table	"bytes.TrimRightFunc"	GoSyncCallbacks: Go library functions whose callbacks run only during the call, by Go name (audit P10)	LF2
+go-boundary	runtime/v1/gocallback.go:GoSyncCallbacks	table	"expvar.Do"	GoSyncCallbacks: Go library functions whose callbacks run only during the call, by Go name (audit P10)	LF2
+go-boundary	runtime/v1/gocallback.go:GoSyncCallbacks	table	"flag.FlagSet.Visit"	GoSyncCallbacks: Go library functions whose callbacks run only during the call, by Go name (audit P10)	LF2
+go-boundary	runtime/v1/gocallback.go:GoSyncCallbacks	table	"flag.FlagSet.VisitAll"	GoSyncCallbacks: Go library functions whose callbacks run only during the call, by Go name (audit P10)	LF2
+go-boundary	runtime/v1/gocallback.go:GoSyncCallbacks	table	"flag.Visit"	GoSyncCallbacks: Go library functions whose callbacks run only during the call, by Go name (audit P10)	LF2
+go-boundary	runtime/v1/gocallback.go:GoSyncCallbacks	table	"flag.VisitAll"	GoSyncCallbacks: Go library functions whose callbacks run only during the call, by Go name (audit P10)	LF2
+go-boundary	runtime/v1/gocallback.go:GoSyncCallbacks	table	"go/ast.Inspect"	GoSyncCallbacks: Go library functions whose callbacks run only during the call, by Go name (audit P10)	LF2
+go-boundary	runtime/v1/gocallback.go:GoSyncCallbacks	table	"io/fs.WalkDir"	GoSyncCallbacks: Go library functions whose callbacks run only during the call, by Go name (audit P10)	LF2
+go-boundary	runtime/v1/gocallback.go:GoSyncCallbacks	table	"log/slog.Record.Attrs"	GoSyncCallbacks: Go library functions whose callbacks run only during the call, by Go name (audit P10)	LF2
+go-boundary	runtime/v1/gocallback.go:GoSyncCallbacks	table	"maps.DeleteFunc"	GoSyncCallbacks: Go library functions whose callbacks run only during the call, by Go name (audit P10)	LF2
+go-boundary	runtime/v1/gocallback.go:GoSyncCallbacks	table	"maps.EqualFunc"	GoSyncCallbacks: Go library functions whose callbacks run only during the call, by Go name (audit P10)	LF2
+go-boundary	runtime/v1/gocallback.go:GoSyncCallbacks	table	"math/rand.Rand.Shuffle"	GoSyncCallbacks: Go library functions whose callbacks run only during the call, by Go name (audit P10)	LF2
+go-boundary	runtime/v1/gocallback.go:GoSyncCallbacks	table	"math/rand.Shuffle"	GoSyncCallbacks: Go library functions whose callbacks run only during the call, by Go name (audit P10)	LF2
+go-boundary	runtime/v1/gocallback.go:GoSyncCallbacks	table	"math/rand/v2.Rand.Shuffle"	GoSyncCallbacks: Go library functions whose callbacks run only during the call, by Go name (audit P10)	LF2
+go-boundary	runtime/v1/gocallback.go:GoSyncCallbacks	table	"math/rand/v2.Shuffle"	GoSyncCallbacks: Go library functions whose callbacks run only during the call, by Go name (audit P10)	LF2
+go-boundary	runtime/v1/gocallback.go:GoSyncCallbacks	table	"os.Expand"	GoSyncCallbacks: Go library functions whose callbacks run only during the call, by Go name (audit P10)	LF2
+go-boundary	runtime/v1/gocallback.go:GoSyncCallbacks	table	"path/filepath.Walk"	GoSyncCallbacks: Go library functions whose callbacks run only during the call, by Go name (audit P10)	LF2
+go-boundary	runtime/v1/gocallback.go:GoSyncCallbacks	table	"path/filepath.WalkDir"	GoSyncCallbacks: Go library functions whose callbacks run only during the call, by Go name (audit P10)	LF2
+go-boundary	runtime/v1/gocallback.go:GoSyncCallbacks	table	"regexp.Regexp.ReplaceAllFunc"	GoSyncCallbacks: Go library functions whose callbacks run only during the call, by Go name (audit P10)	LF2
+go-boundary	runtime/v1/gocallback.go:GoSyncCallbacks	table	"regexp.Regexp.ReplaceAllStringFunc"	GoSyncCallbacks: Go library functions whose callbacks run only during the call, by Go name (audit P10)	LF2
+go-boundary	runtime/v1/gocallback.go:GoSyncCallbacks	table	"slices.BinarySearchFunc"	GoSyncCallbacks: Go library functions whose callbacks run only during the call, by Go name (audit P10)	LF2
+go-boundary	runtime/v1/gocallback.go:GoSyncCallbacks	table	"slices.CompactFunc"	GoSyncCallbacks: Go library functions whose callbacks run only during the call, by Go name (audit P10)	LF2
+go-boundary	runtime/v1/gocallback.go:GoSyncCallbacks	table	"slices.CompareFunc"	GoSyncCallbacks: Go library functions whose callbacks run only during the call, by Go name (audit P10)	LF2
+go-boundary	runtime/v1/gocallback.go:GoSyncCallbacks	table	"slices.ContainsFunc"	GoSyncCallbacks: Go library functions whose callbacks run only during the call, by Go name (audit P10)	LF2
+go-boundary	runtime/v1/gocallback.go:GoSyncCallbacks	table	"slices.DeleteFunc"	GoSyncCallbacks: Go library functions whose callbacks run only during the call, by Go name (audit P10)	LF2
+go-boundary	runtime/v1/gocallback.go:GoSyncCallbacks	table	"slices.EqualFunc"	GoSyncCallbacks: Go library functions whose callbacks run only during the call, by Go name (audit P10)	LF2
+go-boundary	runtime/v1/gocallback.go:GoSyncCallbacks	table	"slices.IndexFunc"	GoSyncCallbacks: Go library functions whose callbacks run only during the call, by Go name (audit P10)	LF2
+go-boundary	runtime/v1/gocallback.go:GoSyncCallbacks	table	"slices.IsSortedFunc"	GoSyncCallbacks: Go library functions whose callbacks run only during the call, by Go name (audit P10)	LF2
+go-boundary	runtime/v1/gocallback.go:GoSyncCallbacks	table	"slices.MaxFunc"	GoSyncCallbacks: Go library functions whose callbacks run only during the call, by Go name (audit P10)	LF2
+go-boundary	runtime/v1/gocallback.go:GoSyncCallbacks	table	"slices.MinFunc"	GoSyncCallbacks: Go library functions whose callbacks run only during the call, by Go name (audit P10)	LF2
+go-boundary	runtime/v1/gocallback.go:GoSyncCallbacks	table	"slices.SortFunc"	GoSyncCallbacks: Go library functions whose callbacks run only during the call, by Go name (audit P10)	LF2
+go-boundary	runtime/v1/gocallback.go:GoSyncCallbacks	table	"slices.SortStableFunc"	GoSyncCallbacks: Go library functions whose callbacks run only during the call, by Go name (audit P10)	LF2
+go-boundary	runtime/v1/gocallback.go:GoSyncCallbacks	table	"slices.SortedFunc"	GoSyncCallbacks: Go library functions whose callbacks run only during the call, by Go name (audit P10)	LF2
+go-boundary	runtime/v1/gocallback.go:GoSyncCallbacks	table	"slices.SortedStableFunc"	GoSyncCallbacks: Go library functions whose callbacks run only during the call, by Go name (audit P10)	LF2
+go-boundary	runtime/v1/gocallback.go:GoSyncCallbacks	table	"sort.Find"	GoSyncCallbacks: Go library functions whose callbacks run only during the call, by Go name (audit P10)	LF2
+go-boundary	runtime/v1/gocallback.go:GoSyncCallbacks	table	"sort.Search"	GoSyncCallbacks: Go library functions whose callbacks run only during the call, by Go name (audit P10)	LF2
+go-boundary	runtime/v1/gocallback.go:GoSyncCallbacks	table	"strings.ContainsFunc"	GoSyncCallbacks: Go library functions whose callbacks run only during the call, by Go name (audit P10)	LF2
+go-boundary	runtime/v1/gocallback.go:GoSyncCallbacks	table	"strings.FieldsFunc"	GoSyncCallbacks: Go library functions whose callbacks run only during the call, by Go name (audit P10)	LF2
+go-boundary	runtime/v1/gocallback.go:GoSyncCallbacks	table	"strings.IndexFunc"	GoSyncCallbacks: Go library functions whose callbacks run only during the call, by Go name (audit P10)	LF2
+go-boundary	runtime/v1/gocallback.go:GoSyncCallbacks	table	"strings.LastIndexFunc"	GoSyncCallbacks: Go library functions whose callbacks run only during the call, by Go name (audit P10)	LF2
+go-boundary	runtime/v1/gocallback.go:GoSyncCallbacks	table	"strings.Map"	GoSyncCallbacks: Go library functions whose callbacks run only during the call, by Go name (audit P10)	LF2
+go-boundary	runtime/v1/gocallback.go:GoSyncCallbacks	table	"strings.TrimFunc"	GoSyncCallbacks: Go library functions whose callbacks run only during the call, by Go name (audit P10)	LF2
+go-boundary	runtime/v1/gocallback.go:GoSyncCallbacks	table	"strings.TrimLeftFunc"	GoSyncCallbacks: Go library functions whose callbacks run only during the call, by Go name (audit P10)	LF2
+go-boundary	runtime/v1/gocallback.go:GoSyncCallbacks	table	"strings.TrimRightFunc"	GoSyncCallbacks: Go library functions whose callbacks run only during the call, by Go name (audit P10)	LF2
+go-boundary	runtime/v1/gocallback.go:GoSyncCallbacks	table	"sync.Once.Do"	GoSyncCallbacks: Go library functions whose callbacks run only during the call, by Go name (audit P10)	LF2
+language	internal/cligen/cligen.go:gen.importOf	mark	"std.PreludePath"	a prelude name, written unqualified	-
+language	internal/cligen/cligen.go:gen.importOf	name	"prelude"	a prelude name, written unqualified	-
+language	internal/cligen/cligen.go:optionOf	mark	"std.PreludePath"	`Option`	-
+language	internal/cligen/cligen.go:optionOf	name	"Option"	`Option`	-
+language	internal/cligen/cligen.go:optionOf	name	"prelude"	`Option`	-
+language	internal/gobind/binding.go:closer.decls	name	"io.Closer"	`io.Closer`, Go's release contract in a binding	-
+language	internal/mcpgen/mcpgen.go:gen.importOf	mark	"std.PreludePath"	a prelude name, written unqualified	-
+language	internal/mcpgen/mcpgen.go:gen.importOf	name	"prelude"	a prelude name, written unqualified	-
+language	internal/mcpgen/mcpgen.go:pairOf	name	"Wire"	`Wire`, the codec's conversion protocol	-
+language	internal/mcpgen/mcpgen.go:pairOf	name	"wire"	`Wire`, the codec's conversion protocol	-
+language	internal/rpcgen/rpcgen.go:gen.importOf	mark	"std.PreludePath"	a prelude name is written unqualified	-
+language	internal/rpcgen/rpcgen.go:gen.importOf	name	"prelude"	a prelude name is written unqualified	-
+language	internal/rpcgen/rpcgen.go:pairOf	name	"Wire"	Wire, the codec's conversion protocol	-
+language	internal/rpcgen/rpcgen.go:pairOf	name	"wire"	Wire, the codec's conversion protocol	-
+language	internal/sketch/check/authority.go:authorityText	mark	"std.PreludePath"	a prelude constructor is named unqualified in a diagnostic	-
+language	internal/sketch/check/authority.go:authorityText	name	"prelude"	a prelude constructor is named unqualified in a diagnostic	-
+language	internal/sketch/check/authority.go:isAmbient	mark	"std.PreludePath"	Ambient, the host authority	-
+language	internal/sketch/check/authority.go:isAmbient	name	"Ambient"	Ambient, the host authority	-
+language	internal/sketch/check/authority.go:isAmbient	name	"prelude"	Ambient, the host authority	-
+language	internal/sketch/check/call.go:IsInForce	mark	"std.PreludePath"	`InForce`	-
+language	internal/sketch/check/call.go:IsInForce	name	"InForce"	`InForce`	-
+language	internal/sketch/check/call.go:IsInForce	name	"prelude"	`InForce`	-
+language	internal/sketch/check/call.go:IsUnreachable	flag	"isUnreachable"	`Unreachable`	-
+language	internal/sketch/check/call.go:checker.builtin	name	"decode"	`encode`, `decode`, `embedded`, `wired`, the codec builtins	-
+language	internal/sketch/check/call.go:checker.builtin	name	"embedded"	`encode`, `decode`, `embedded`, `wired`, the codec builtins	-
+language	internal/sketch/check/call.go:checker.builtin	name	"encode"	`encode`, `decode`, `embedded`, `wired`, the codec builtins	-
+language	internal/sketch/check/call.go:checker.builtin	name	"wired"	`encode`, `decode`, `embedded`, `wired`, the codec builtins	-
+language	internal/sketch/check/call.go:checker.callOf	flag	"isUnreachable"	`with`, `Unreachable`	-
+language	internal/sketch/check/call.go:checker.callOf	name	"with"	`with`, `Unreachable`	-
+language	internal/sketch/check/call.go:checker.collFuncs	mark	"std.PreludePath"	the prelude collection functions Append, Get, Delete and Put	-
+language	internal/sketch/check/call.go:checker.collFuncs	name	"prelude"	the prelude collection functions Append, Get, Delete and Put	-
+language	internal/sketch/check/call.go:checker.preludeOp	mark	"std.PreludePath"	a prelude operation reached by the dot form	-
+language	internal/sketch/check/call.go:checker.preludeOp	name	"prelude"	a prelude operation reached by the dot form	-
+language	internal/sketch/check/call.go:checker.unreachableCall	flag	"isUnreachable"	`Unreachable`	-
+language	internal/sketch/check/call.go:isUnreachable	mark	"std.PreludePath"	Unreachable	-
+language	internal/sketch/check/call.go:isUnreachable	name	"Unreachable"	Unreachable	-
+language	internal/sketch/check/call.go:isUnreachable	name	"prelude"	Unreachable	-
+language	internal/sketch/check/clausefix.go:checker.spellName	name	"go"	`go`, the universe's Go package in a written clause	-
+language	internal/sketch/check/close.go:checker.closeFacts	name	"Close"	Close, the release operation	-
+language	internal/sketch/check/close.go:checker.closeTakes	name	"Close"	Close, the release operation	-
+language	internal/sketch/check/context.go:checker.contextEntry	flag	"isAmbient"	`Ambient`	-
+language	internal/sketch/check/contextvalues.go:contextRow	mark	"std.PreludePath"	Context, the predeclared row value	-
+language	internal/sketch/check/contextvalues.go:contextRow	name	"Context"	Context, the predeclared row value	-
+language	internal/sketch/check/contextvalues.go:contextRow	name	"prelude"	Context, the predeclared row value	-
+language	internal/sketch/check/decl.go:checker.collectSelfFuncs	mark	"std.PreludePath"	the prelude's ownership declarations	-
+language	internal/sketch/check/decl.go:checker.collectSelfFuncs	name	"prelude"	the prelude's ownership declarations	-
+language	internal/sketch/check/decl.go:checker.resolveNamed	flag	"emptyUnion"	`Never`, the prelude's empty union	-
+language	internal/sketch/check/drop.go:keepsOf	name	"drain"	`drain`, the operation of the prelude's `Keeping`	-
+language	internal/sketch/check/durable.go:pureSeer.step	name	"Step"	Machine, a machine literal whose Step a pure parameter sees	-
+language	internal/sketch/check/durable.go:pureSeer.stepValue	name	"Step"	Machine's Step	-
+language	internal/sketch/check/entry.go:checker.checkErrorMethods	name	"Error"	Error, the method of a failure type	-
+language	internal/sketch/check/expr.go:checker.index	name	"decode"	`encode`, `decode`, `embedded`, `go.As`	-
+language	internal/sketch/check/expr.go:checker.index	name	"embedded"	`encode`, `decode`, `embedded`, `go.As`	-
+language	internal/sketch/check/expr.go:checker.index	name	"go.As"	`encode`, `decode`, `embedded`, `go.As`	-
+language	internal/sketch/check/expr.go:checker.selector	name	"go"	`go`, the universe's Go package	-
+language	internal/sketch/check/extern.go:IsGoError	name	"Error"	go.Error of the Go boundary	-
+language	internal/sketch/check/extern.go:IsGoForeign	name	"Foreign"	`go.Foreign`	-
+language	internal/sketch/check/extern.go:externTargetRefusal	name	"unsafe"	`unsafe`, the Go package no extern may name (q112)	-
+language	internal/sketch/check/extern.go:externValue	flag	"predeclaredExtern"	the prelude's externs, intrinsics whose bodies the lowering writes	-
+language	internal/sketch/check/extern.go:predeclaredExtern	mark	"std.PreludePath"	the prelude's externs are intrinsics the lowering writes	-
+language	internal/sketch/check/extern.go:predeclaredExtern	name	"prelude"	the prelude's externs are intrinsics the lowering writes	-
+language	internal/sketch/check/footprint.go:preludeCollection	mark	"std.PreludePath"	the prelude collection functions	-
+language	internal/sketch/check/footprint.go:preludeCollection	name	"Append"	the prelude collection functions	-
+language	internal/sketch/check/footprint.go:preludeCollection	name	"Delete"	the prelude collection functions	-
+language	internal/sketch/check/footprint.go:preludeCollection	name	"Get"	the prelude collection functions	-
+language	internal/sketch/check/footprint.go:preludeCollection	name	"Put"	the prelude collection functions	-
+language	internal/sketch/check/footprint.go:preludeCollection	name	"prelude"	the prelude collection functions	-
+language	internal/sketch/check/goerror.go:checker.goErrorCall	name	"go.As"	`go.Is`, `go.As`	-
+language	internal/sketch/check/goerror.go:checker.goErrorCall	name	"go.Is"	`go.Is`, `go.As`	-
+language	internal/sketch/check/goerror.go:goErrorBuiltin	name	"go.As"	`go.Is`, `go.As`	-
+language	internal/sketch/check/goerror.go:goErrorBuiltin	name	"go.Is"	`go.Is`, `go.As`	-
+language	internal/sketch/check/hostres.go:checker.hostCloseFunc	name	"Close"	Close, the release operation of a host resource	-
+language	internal/sketch/check/implements.go:checker.implementsClause	mark	"std.PreludePath"	a prelude type that a package's own type of its name hides	-
+language	internal/sketch/check/implements.go:checker.implementsClause	name	"prelude"	a prelude type that a package's own type of its name hides	-
+language	internal/sketch/check/implements.go:checker.preludeContract	mark	"std.PreludePath"	Closer and Keeping, the prelude's contracts	-
+language	internal/sketch/check/implements.go:checker.preludeContract	name	"prelude"	Closer and Keeping, the prelude's contracts	-
+language	internal/sketch/check/implements.go:checker.recordLegacyReleases	mark	"std.PreludePath"	Closer, the release contract (ergo fix)	-
+language	internal/sketch/check/implements.go:checker.recordLegacyReleases	name	"prelude"	Closer, the release contract (ergo fix)	-
+language	internal/sketch/check/implements.go:isGoCloser	name	"Closer"	io.Closer, Go's release contract in a binding	-
+language	internal/sketch/check/implements.go:isGoCloser	name	"io"	io.Closer, Go's release contract in a binding	-
+language	internal/sketch/check/laws.go:lawClosures	mark	"std.PreludePath"	the prelude's providers in a law	-
+language	internal/sketch/check/laws.go:lawClosures	name	"prelude"	the prelude's providers in a law	-
+language	internal/sketch/check/loops.go:checker.preludeOrigin	mark	"std.PreludePath"	Range and Seq, the iteration forms	-
+language	internal/sketch/check/loops.go:checker.preludeOrigin	name	"prelude"	Range and Seq, the iteration forms	-
+language	internal/sketch/check/match.go:patResolver.pattern0	flag	"reusableBinderName"	`Decision`	-
+language	internal/sketch/check/match.go:reusableBinderName	mark	"std.PreludePath"	Decision, the machine result	-
+language	internal/sketch/check/match.go:reusableBinderName	name	"prelude"	Decision, the machine result	-
+language	internal/sketch/check/never.go:IsNever	mark	"std.PreludePath"	`Never`, the prelude's empty union (FKG2)	-
+language	internal/sketch/check/never.go:IsNever	name	"Never"	`Never`, the prelude's empty union (FKG2)	-
+language	internal/sketch/check/never.go:IsNever	name	"prelude"	`Never`, the prelude's empty union (FKG2)	-
+language	internal/sketch/check/never.go:checker.emptyUnion	mark	"std.PreludePath"	`Never`, the prelude's empty union (FKG2)	-
+language	internal/sketch/check/never.go:checker.emptyUnion	name	"Never"	`Never`, the prelude's empty union (FKG2)	-
+language	internal/sketch/check/never.go:checker.emptyUnion	name	"prelude"	`Never`, the prelude's empty union (FKG2)	-
+language	internal/sketch/check/ownership.go:checker.checkOwnership	name	"Close"	Close, the release operation	-
+language	internal/sketch/check/refine_pattern.go:isMatchesCall	name	"matches"	`matches`	-
+language	internal/sketch/check/refs.go:refWalker.expr	name	"with"	`with`	-
+language	internal/sketch/check/releaseneeds.go:checker.releaseWider	name	"Close"	Close, the release operation	-
+language	internal/sketch/check/stmt.go:checker.isErrorValue	name	"Error"	go.Error of the Go boundary	-
+language	internal/sketch/check/tails.go:checker.yieldExpr	flag	"unreachableCall"	`Unreachable`	-
+language	internal/sketch/check/takes.go:checker.takesPass	name	"Close"	Close, the release operation	-
+language	internal/sketch/check/wirecall.go:builtinKind	name	"decode"	`encode`, `decode`, `embedded`, the codec builtins	-
+language	internal/sketch/check/wirecall.go:builtinKind	name	"embedded"	`encode`, `decode`, `embedded`, the codec builtins	-
+language	internal/sketch/check/wirecall.go:builtinKind	name	"encode"	`encode`, `decode`, `embedded`, the codec builtins	-
+language	internal/sketch/check/wirecall.go:checker.wiredElem	name	"wired"	`wired`	-
+language	internal/sketch/derive/eval.go:evaluator.callee	name	"Of"	Of, the derive plan's constructor	-
+language	internal/sketch/derive/expand.go:isPlanFunc	name	"FieldPlan"	`TypePlan`, `FieldPlan`, the derive plan's constructors	-
+language	internal/sketch/derive/expand.go:isPlanFunc	name	"TypePlan"	`TypePlan`, `FieldPlan`, the derive plan's constructors	-
+language	internal/sketch/eval/arguments.go:interp.argumentType	name	"prelude"	prelude types are the program's	-
+language	internal/sketch/eval/codecwalk.go:wireWalk.decode	name	"WireNull"	`WireNull`, the codec's null variant kind	-
+language	internal/sketch/eval/expr.go:interp.collectionCall	name	"Append"	the prelude collection functions	-
+language	internal/sketch/eval/expr.go:interp.collectionCall	name	"Delete"	the prelude collection functions	-
+language	internal/sketch/eval/expr.go:interp.collectionCall	name	"Get"	the prelude collection functions	-
+language	internal/sketch/eval/expr.go:interp.collectionCall	name	"Put"	the prelude collection functions	-
+language	internal/sketch/eval/expr.go:preludeCollection	mark	"std.PreludePath"	the prelude collection functions	-
+language	internal/sketch/eval/expr.go:preludeCollection	name	"Append"	the prelude collection functions	-
+language	internal/sketch/eval/expr.go:preludeCollection	name	"Delete"	the prelude collection functions	-
+language	internal/sketch/eval/expr.go:preludeCollection	name	"Get"	the prelude collection functions	-
+language	internal/sketch/eval/expr.go:preludeCollection	name	"Put"	the prelude collection functions	-
+language	internal/sketch/eval/expr.go:preludeCollection	name	"prelude"	the prelude collection functions	-
+language	internal/sketch/eval/machine.go:interp.machineStep	name	"Done"	Enter, Stay, Emit, Done and Next of a machine	-
+language	internal/sketch/eval/machine.go:interp.machineStep	name	"Emit"	Enter, Stay, Emit, Done and Next of a machine	-
+language	internal/sketch/eval/machine.go:interp.machineStep	name	"Enter"	Enter, Stay, Emit, Done and Next of a machine	-
+language	internal/sketch/eval/machine.go:interp.machineStep	name	"Next"	Enter, Stay, Emit, Done and Next of a machine	-
+language	internal/sketch/eval/machine.go:interp.machineStep	name	"Stay"	Enter, Stay, Emit, Done and Next of a machine	-
+language	internal/sketch/eval/machine.go:interp.machineStep	name	"Tell"	Enter, Stay, Emit, Done and Next of a machine	-
+language	internal/sketch/eval/machine.go:interp.machineStep	name	"prelude"	Enter, Stay, Emit, Done and Next of a machine	-
+language	internal/sketch/eval/machinevalue.go:interp.machineOption	name	"Some"	`Some`	-
+language	internal/sketch/eval/preflight.go:preflight.body	flag	"IsUnreachable"	`Unreachable`	-
+language	internal/sketch/eval/stmt.go:interp.handover	name	"Get"	the prelude Get	-
+language	internal/sketch/fix/edit.go:editor.spell	mark	"std.PreludePath"	a prelude name, written unqualified	-
+language	internal/sketch/fix/edit.go:editor.spell	name	"prelude"	a prelude name, written unqualified	-
+language	internal/sketch/format/nodes.go:printer.expr1	name	"with"	`with`	-
+language	internal/sketch/lower/builders.go:lowerer.builtText	mark	"std.PreludePath"	a prelude constructor is written unqualified	-
+language	internal/sketch/lower/builders.go:lowerer.builtText	name	"prelude"	a prelude constructor is written unqualified	-
+language	internal/sketch/lower/calls.go:funcCtx.call	flag	"IsInForce"	`InForce`, `Unreachable`	-
+language	internal/sketch/lower/calls.go:funcCtx.call	flag	"IsUnreachable"	`InForce`, `Unreachable`	-
+language	internal/sketch/lower/calls.go:funcCtx.callee	name	"prelude"	a prelude function is written unqualified in the call table	-
+language	internal/sketch/lower/catch_plain.go:funcCtx.goFailing	flag	"IsUnreachable"	`Unreachable`	-
+language	internal/sketch/lower/catch_plain.go:funcCtx.plainCatch	flag	"goFailing"	`Unreachable`	-
+language	internal/sketch/lower/decls.go:isPreludeType	name	"prelude"	Option, Some and None	-
+language	internal/sketch/lower/decls.go:lowerer.intrinsic	name	"Append"	the prelude collection functions	-
+language	internal/sketch/lower/decls.go:lowerer.intrinsic	name	"InForce"	the prelude collection functions	-
+language	internal/sketch/lower/decls.go:lowerer.intrinsic	name	"Put"	the prelude collection functions	-
+language	internal/sketch/lower/decls.go:lowerer.intrinsic	name	"Take"	the prelude collection functions	-
+language	internal/sketch/lower/decls.go:lowerer.intrinsic	name	"prelude"	the prelude collection functions	-
+language	internal/sketch/lower/defect.go:funcCtx.unreachableCall	flag	"IsUnreachable"	`Unreachable`	-
+language	internal/sketch/lower/expr.go:funcCtx.catch	flag	"plainCatch"	`Unreachable`	-
+language	internal/sketch/lower/forms.go:funcCtx.catchAlias	flag	"leaves"	`Unreachable`	-
+language	internal/sketch/lower/forms.go:funcCtx.leaves	flag	"IsUnreachable"	`Unreachable`	-
+language	internal/sketch/lower/forms.go:funcCtx.soleFailure	flag	"IsUnreachable"	`Unreachable`	-
+language	internal/sketch/lower/getmatch.go:getPattern	name	"Value"	Some's Value, the comma-ok form of Get	-
+language	internal/sketch/lower/getmatch.go:preludeGet	name	"Get"	the prelude Get	-
+language	internal/sketch/lower/getmatch.go:preludeGet	name	"prelude"	the prelude Get	-
+language	internal/sketch/lower/gocall.go:funcCtx.goErrorCall	name	"go.Is"	`go.Is`	-
+language	internal/sketch/lower/gocall.go:isOptionType	name	"Option"	Option at the Go boundary	-
+language	internal/sketch/lower/gocall.go:isOptionType	name	"prelude"	Option at the Go boundary	-
+language	internal/sketch/lower/inforce.go:lowerer.held	flag	"IsInForce"	`InForce`	-
+language	internal/sketch/lower/known.go:lowerer.knownBodyCall	flag	"IsUnreachable"	`Unreachable`	-
+language	internal/sketch/lower/library.go:hostProvides	name	"Ambient"	Console and Ambient at the entry	-
+language	internal/sketch/lower/library.go:hostProvides	name	"Console"	Console and Ambient at the entry	-
+language	internal/sketch/lower/library.go:hostProvides	name	"prelude"	Console and Ambient at the entry	-
+language	internal/sketch/lower/literal.go:lowerer.ergoType	mark	"std.PreludePath"	a prelude type is written unqualified	-
+language	internal/sketch/lower/literal.go:lowerer.ergoType	name	"prelude"	a prelude type is written unqualified	-
+language	internal/sketch/lower/module.go:lowerer.hostFields	name	"Ambient"	Console and Ambient at the entry	-
+language	internal/sketch/lower/module.go:lowerer.hostFields	name	"Console"	Console and Ambient at the entry	-
+language	internal/sketch/lower/module.go:lowerer.hostFields	name	"prelude"	Console and Ambient at the entry	-
+language	internal/sketch/lower/tests.go:lowerer.genExpr	name	"u"	`u`, the prefix of Go's unsigned integer types	-
+language	internal/sketch/lower/values.go:preludeAppend	name	"Append"	the prelude Append	-
+language	internal/sketch/lower/values.go:preludeAppend	name	"prelude"	the prelude Append	-
+language	internal/sketch/lower/values.go:preludeMapWrite	name	"Delete"	the prelude Delete and Put	-
+language	internal/sketch/lower/values.go:preludeMapWrite	name	"Put"	the prelude Delete and Put	-
+language	internal/sketch/lower/values.go:preludeMapWrite	name	"prelude"	the prelude Delete and Put	-
+language	internal/sketch/machinegraph/graph.go:reader.edgesOf	name	"Next"	`Next`, a machine step's transition	-
+language	internal/sketch/machinegraph/graph.go:reader.some	name	"Some"	`Some`	-
+language	internal/sketch/machinegraph/graph.go:reader.someOrNone	name	"None"	`Some`, `None`	-
+language	internal/tsproj/project.go:emitter.declare	name	"Wire"	Wire, the codec's conversion protocol	-
+language	internal/tsproj/project.go:emitter.schema	mark	"std.PreludePath"	Option	-
+language	internal/tsproj/project.go:emitter.schema	name	"Option"	Option	-
+language	internal/tsproj/project.go:emitter.schema	name	"prelude"	Option	-
+provider	internal/sketch/lower/blocking.go:funcCtx.runtimeCall	runtime	"v1.CallerTask"	the call of a runtime body passes its hidden arguments: the caller's task and the reading package	-
+provider	internal/sketch/lower/blocking.go:funcCtx.runtimeCall	runtime	"v1.ReadingPackage"	the call of a runtime body passes its hidden arguments: the caller's task and the reading package	-
+provider	internal/sketch/lower/module.go:Runtime	runtime	"v1.HostText"	the runtime files the build ships, with the host text and host walk they need	-
+provider	internal/sketch/lower/module.go:Runtime	runtime	"v1.HostWalk"	the runtime files the build ships, with the host text and host walk they need	-
+provider	internal/sketch/lower/module.go:Runtime	runtime	"v1.Leaves"	the runtime files the build ships, with the host text and host walk they need	-
+provider	internal/sketch/lower/module.go:lowerer.program	runtime	"v1.HostText"	the program's main writes the host text and walk the runtime needs	-
+provider	internal/sketch/lower/module.go:lowerer.program	runtime	"v1.HostWalk"	the program's main writes the host text and walk the runtime needs	-
+provider	internal/sketch/lower/module.go:lowerer.rtRef	runtime	"v1.NeedsHostText"	a reference to a runtime package's member, with the host text and walk it needs	-
+provider	internal/sketch/lower/module.go:lowerer.rtRef	runtime	"v1.NeedsHostWalk"	a reference to a runtime package's member, with the host text and walk it needs	-
+provider	internal/sketch/lower/module.go:lowerer.rtRef	runtime	"v1.PackageOf"	a reference to a runtime package's member, with the host text and walk it needs	-
+seam	internal/cligen/cligen.go:Generate	table	"flag"	the generated CLI's import list names std flag, strconv and rpc: it writes source, decides nothing	-
+seam	internal/cligen/cligen.go:Generate	table	"rpc"	the generated CLI's import list names std flag, strconv and rpc: it writes source, decides nothing	-
+seam	internal/cligen/cligen.go:Generate	table	"strconv"	the generated CLI's import list names std flag, strconv and rpc: it writes source, decides nothing	-
+seam	internal/experimental/irspike/census.go:StdFuncs	mark	"std.Packages"	the IR spike's census lists std's functions: it counts, decides nothing	-
+seam	internal/experimental/irspike/gen_std.go:GenerateStd	table	"base64.StdEncoding"	the IR spike's generator writes calls of std base64: it writes source, decides nothing	-
+seam	internal/experimental/irspike/gen_std.go:GenerateStd	table	"base64.URLEncoding"	the IR spike's generator writes calls of std base64: it writes source, decides nothing	-
+seam	internal/rpcgen/rpcgen.go:Generate	table	"rpc"	the generated RPC package imports std rpc: it writes source, decides nothing	-
+seam	internal/sketch/check/check.go:StdFixture	mark	".std"	a test fixture checked as std (no Ergo source reaches it)	-
+seam	internal/sketch/check/check.go:StdFixture	mark	".trusted"	a test fixture checked as std (no Ergo source reaches it)	-
+seam	internal/sketch/check/check.go:check	mark	".trusted"	the loader's trust line marks the package trusted; std is trusted by the toolchain	-
+seam	internal/sketch/check/check.go:prelude	mark	".std"	loads the embedded prelude and marks it std	-
+seam	internal/sketch/check/check.go:prelude	mark	".trusted"	loads the embedded prelude and marks it std	-
+seam	internal/sketch/check/check.go:prelude	mark	"std.Prelude"	loads the embedded prelude and marks it std	-
+seam	internal/sketch/check/check.go:prelude	mark	"std.PreludePath"	loads the embedded prelude and marks it std	-
+seam	internal/sketch/check/check.go:stdImporter.load	mark	".std"	loads an embedded std package and marks it std	-
+seam	internal/sketch/check/check.go:stdImporter.load	mark	".trusted"	loads an embedded std package and marks it std	-
+seam	internal/sketch/check/check.go:stdImporter.load	mark	"std.Package"	loads an embedded std package and marks it std	-
+seam	internal/sketch/check/check.go:stdImporter.testOf	mark	"std.Package"	finds the std package a std test package tests	-
+seam	internal/sketch/check/decl.go:checker.importSpec	mark	"std.Package"	a std path always names std (no shadowing)	-
+seam	internal/sketch/check/decl.go:checker.run	mark	".std"	the second check of a package keeps its std mark	-
+seam	internal/sketch/check/decl.go:checker.run	mark	".trusted"	the second check of a package keeps its std mark	-
+seam	internal/sketch/check/export.go:ExportSnapshot	mark	"Std()"	writes the checked snapshot of std and of required modules' packages; a module segment is never a std package	-
+seam	internal/sketch/check/export.go:ExportSnapshot	mark	"std.Packages"	writes the checked snapshot of std and of required modules' packages; a module segment is never a std package	-
+seam	internal/sketch/check/export.go:stdSnapshotNow	mark	"std.PreludePath"	finds, ships or names std (a seam file); it decides nothing (batch 21 integration)	-
+seam	internal/sketch/check/export_gen.go:decoder.decFieldsPackage	mark	".std"	reads a package's std mark from the snapshot	-
+seam	internal/sketch/check/export_gen.go:decoder.decFieldsPackage	mark	".trusted"	reads a package's std mark from the snapshot	-
+seam	internal/sketch/check/export_gen.go:decoder.decT213	runtime	"v1.Hidden"	the checked std snapshot decodes a body's hidden arguments	-
+seam	internal/sketch/check/export_gen.go:decoder.decV1_Hidden	runtime	"v1.Hidden"	the checked std snapshot decodes a body's hidden arguments	-
+seam	internal/sketch/check/export_gen.go:encoder.encFieldsPackage	mark	".std"	writes a package's std mark into the snapshot	-
+seam	internal/sketch/check/export_gen.go:encoder.encFieldsPackage	mark	".trusted"	writes a package's std mark into the snapshot	-
+seam	internal/sketch/check/export_user.go:NewUserExport	mark	"std.Packages"	a module's export snapshot leaves out the std packages the compiler ships	-
+seam	internal/sketch/check/info.go:Package.Std	mark	".std"	the accessor of the std mark	-
+seam	internal/sketch/check/info.go:Package.Trusted	mark	".trusted"	the accessor of the trust mark	-
+seam	internal/sketch/fix/fix.go:Run	flag	"stdFile"	ergo fix rewrites a module's files, never std's	-
+seam	internal/sketch/fix/fix.go:Run	mark	"std.Packages"	ergo fix rewrites a module's files, never std's	-
+seam	internal/sketch/fix/fix.go:Run	mark	"std.PreludePath"	ergo fix rewrites a module's files, never std's	-
+seam	internal/sketch/fix/fix.go:stdFile	mark	"std.Packages"	ergo fix tells a std file from a module's to leave it alone	-
+seam	internal/sketch/lower/gomodule.go:RuntimeGoModule	name	"ergo/"	the runtime's Go module file and its paths	-
+seam	internal/sketch/lower/lower.go:Unit.Validate	mark	"Std()"	a std package has no unit: its sources ship in the compiler	-
+seam	internal/sketch/lower/naming.go:lowerer.nameAll	flag	"isSourced"	names a std package's lets and context builders, which have no unit	-
+seam	internal/sketch/lower/naming.go:lowerer.nameAll	flag	"stdContext"	names a std package's lets and context builders, which have no unit	-
+seam	internal/sketch/lower/naming.go:lowerer.nameAll	mark	"Std()"	names a std package's lets and context builders, which have no unit	-
+seam	internal/sketch/lower/naming.go:lowerer.nameAll	runtime	"v1.Leaves"	names a std package's lets and context builders, which have no unit	-
+seam	internal/sketch/lower/pkgsplit.go:lowerer.stdOrigins	mark	"Std()"	the package split places std's declarations in its own Go packages (compile caching only)	-
+seam	internal/sketch/lower/pkgsplit.go:stdImports	mark	"Std()"	the package split's std Go packages (compile caching only)	-
+seam	internal/sketch/lower/sources.go:lowerer.enter	flag	"isSourced"	a declaration's position comes from the embedded file of an unsourced package	-
+seam	internal/sketch/lower/sources.go:lowerer.inStdPkg	flag	"stdLets"	a std let is lowered with its package's Info and positions	-
+seam	internal/sketch/lower/sources.go:lowerer.missingImport	flag	"isSourced"	a reached user package needs a unit; std ships in the compiler	-
+seam	internal/sketch/lower/sources.go:lowerer.missingImport	mark	"Std()"	a reached user package needs a unit; std ships in the compiler	-
+seam	internal/sketch/lower/sources.go:lowerer.sourcedLibs	flag	"isSourced"	the libraries whose sources the unit holds	-
+seam	internal/sketch/lower/sources.go:lowerer.stdFileOf	mark	"Std()"	finds, ships or names std (a seam file); it decides nothing (batch 21 integration)	-
+seam	internal/sketch/lower/sources.go:lowerer.stdFileOf	mark	"std.PreludePath"	finds, ships or names std (a seam file); it decides nothing (batch 21 integration)	-
+seam	internal/sketch/lower/sources.go:lowerer.stdFileOf	name	"prelude"	finds, ships or names std (a seam file); it decides nothing (batch 21 integration)	-
+seam	internal/sketch/lower/sources.go:lowerer.stdLetPkgs	flag	"isSourced"	the std packages whose lets the program initializes	-
+seam	internal/sketch/lower/sources.go:lowerer.stdLetPkgs	mark	"Std()"	the std packages whose lets the program initializes	-
+seam	internal/sketch/lower/sources.go:shippedLedger	mark	"std.Ledger"	std's law ledger ships with its sources: the ledger of the module the compiler ships	-
+seam	internal/sketchfront/load.go:isStdPath	mark	"std.Package"	a std path names std: the loader reads no module package for it (no shadowing, C30)	-
+seam	internal/sketchfront/load.go:isStdPath	mark	"std.PreludePath"	a std path names std: the loader reads no module package for it (no shadowing, C30)	-
+seam	internal/sketchfront/load.go:loader.read	flag	"isStdPath"	std paths resolve to the embedded std	-
+seam	internal/sketchfront/load.go:modulePathProblem	mark	"std.Package"	a module path may not take a std package's name	-
+seam	internal/sketchfront/load.go:modulePathProblem	mark	"std.PreludePath"	a module path may not take a std package's name	-
+seam	internal/sketchfront/load.go:shippedImport	mark	"std.Package"	std paths resolve to the embedded std first	-
+seam	internal/sketchfront/sketchfront.go:stdDependencies	mark	"std.Package"	the digest of std's sources in the build key	-
+seam	internal/sketchfront/sketchfront.go:stdDependencies	mark	"std.Packages"	the digest of std's sources in the build key	-
+seam	internal/sketchfront/sketchfront.go:stdDependencies	mark	"std.Prelude"	the digest of std's sources in the build key	-
+seam	internal/sketchfront/sketchfront.go:stdDependencies	mark	"std.PreludePath"	the digest of std's sources in the build key	-

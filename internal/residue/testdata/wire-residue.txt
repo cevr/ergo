@@ -40,7 +40,7 @@ internal/sketch/std/json/laws.ergo	func viaWriter[T wire](v T) string needs wire
 internal/sketch/std/toml/toml.ergo	func Decode[T wire](c json.Codec[T], text string) T fails Malformed | wired[T] needs wired[T] {
 internal/sketch/std/toml/toml.ergo	func Encode[T wire](v T) string fails Unrepresentable needs wired[T] {
 cmd/ergo/tsmap.go	*
-internal/residue/testdata/std-privileges.txt	*
+internal/residue/testdata/privilege-keys.txt	*
 internal/tsproj/accept_test.go	*
 internal/tsproj/project.go	*
 internal/tsproj/project_test.go	*
@@ -497,6 +497,7 @@ docs/spec/stdlib.md	an operation type has no wire form, [types.md, Codecs](types
 docs/spec/stdlib.md	module-level `WeakMap` (W19: the type has no text and no wire form, so the
 docs/spec/stdlib.md	which has no text and no wire form, so the checker refuses it ([config](#config))
 docs/spec/stdlib.md	| `internal/rpcgen/rpcgen.go:pairOf` | `Wire`, the codec's conversion protocol |
+docs/spec/stdlib.md	| `internal/mcpgen/mcpgen.go:pairOf` | `Wire`, the codec's conversion protocol |
 docs/spec/stdlib.md	| `internal/tsproj/project.go:emitter.declare` | `Wire` |
 GLOSSARY.md	or an operation name of a language protocol (`Close`, `Wire`)
 internal/sketch/lower/std_config_redacted_test.go	(the record has a wire form, so json.Encode of it is accepted).

@@ -1629,7 +1629,7 @@ The table has one row per std package, the prelude included. The Effect module i
 
 ## Std is ordinary
 
-The standard library is an ordinary set of packages ([NORTH_STAR.md](../../NORTH_STAR.md#owner-rules); [decision](../decisions.md#owner-direction-2026-11-12)). Anything a std package can do, any module can do through the same written mechanism: a declaration in its source that the compiler reads. No checker rule, lowering, optimizer, cache or tool decides by a std name or by std membership, with two exceptions, both written here:
+The standard library is an ordinary set of packages ([NORTH_STAR.md](../../NORTH_STAR.md#owner-rules); [decision](../decisions.md#owner-direction-2026-11-12)). Anything a std package can do, any module can do through the same written mechanism: a declaration in its source that the compiler reads. No checker rule, lowering, optimizer, cache or tool decides by a std name or by std membership, with three exceptions, all written here:
 
 1. **The seam.** The compiler may know that std exists to find it, ship it, cache it and name it. These files hold that knowledge, and they change no meaning:
    - `internal/sketch/check/check.go`: loads the embedded prelude and std packages and marks them std.
@@ -1639,6 +1639,11 @@ The standard library is an ordinary set of packages ([NORTH_STAR.md](../../NORTH
    - `internal/sketchfront/load.go`: std paths resolve to the embedded std, and a module path does not take a std package's name.
    - `internal/sketchfront/sketchfront.go`: the digest of std's sources is part of every build key.
    - `internal/sketch/lower/lower.go`, `internal/sketch/lower/naming.go` and `internal/sketch/lower/sources.go`: a std package ships in the compiler, so the lowering names its declarations and positions from the embedded files, not from a unit, and its law ledger ships beside them. Which ledger answers for a provider's laws is chosen by the module that declares it, in one function of the lowering (`evidenceFor`): the build's module's `ergo.laws` for its packages, the shipped ledger for the shipped ones.
+   - `internal/sketch/check/export_user.go`: a module's export snapshot leaves out the std packages the compiler ships.
+   - `internal/sketch/lower/pkgsplit.go`: the package split places std's declarations in Go packages of their own, for compile caching only.
+   - `internal/sketch/lower/gomodule.go`: the runtime's Go module file.
+   - `internal/sketch/fix/fix.go`: `ergo fix` rewrites a module's files, never std's.
+   - `internal/cligen/cligen.go`, `internal/rpcgen/rpcgen.go`, `internal/experimental/irspike/census.go` and `internal/experimental/irspike/gen_std.go`: generators that write source importing std, or count std's functions.
 2. **The predeclared names.** The language gives a meaning to some names that the prelude declares, and to the operation names of its protocols. These functions read such a name:
 
 | Reader | Predeclared name |
@@ -1692,10 +1697,62 @@ The standard library is an ordinary set of packages ([NORTH_STAR.md](../../NORTH
 | `internal/sketch/lower/values.go:preludeMapWrite` | `Delete`, `Put` |
 | `internal/tsproj/project.go:emitter.declare` | `Wire` |
 | `internal/tsproj/project.go:emitter.schema` | `Option` |
+| `internal/cligen/cligen.go:gen.importOf` | a prelude name, written unqualified |
+| `internal/cligen/cligen.go:optionOf` | `Option` |
+| `internal/gobind/binding.go:closer.decls` | `io.Closer`, Go's release contract in a binding |
+| `internal/mcpgen/mcpgen.go:gen.importOf` | a prelude name, written unqualified |
+| `internal/mcpgen/mcpgen.go:pairOf` | `Wire`, the codec's conversion protocol |
+| `internal/sketch/check/call.go:IsInForce` | `InForce` |
+| `internal/sketch/check/call.go:IsUnreachable` | `Unreachable` |
+| `internal/sketch/check/call.go:checker.builtin` | `encode`, `decode`, `embedded`, `wired`, the codec builtins |
+| `internal/sketch/check/call.go:checker.callOf` | `with`, `Unreachable` |
+| `internal/sketch/check/call.go:checker.unreachableCall` | `Unreachable` |
+| `internal/sketch/check/clausefix.go:checker.spellName` | `go`, the universe's Go package in a written clause |
+| `internal/sketch/check/context.go:checker.contextEntry` | `Ambient` |
+| `internal/sketch/check/decl.go:checker.resolveNamed` | `Never`, the prelude's empty union |
+| `internal/sketch/check/drop.go:keepsOf` | `drain`, the operation of the prelude's `Keeping` |
+| `internal/sketch/check/expr.go:checker.index` | `encode`, `decode`, `embedded`, `go.As` |
+| `internal/sketch/check/expr.go:checker.selector` | `go`, the universe's Go package |
+| `internal/sketch/check/extern.go:IsGoForeign` | `go.Foreign` |
+| `internal/sketch/check/extern.go:externTargetRefusal` | `unsafe`, the Go package no extern may name (q112) |
+| `internal/sketch/check/extern.go:externValue` | the prelude's externs, intrinsics whose bodies the lowering writes |
+| `internal/sketch/check/goerror.go:checker.goErrorCall` | `go.Is`, `go.As` |
+| `internal/sketch/check/goerror.go:goErrorBuiltin` | `go.Is`, `go.As` |
+| `internal/sketch/check/match.go:patResolver.pattern0` | `Decision` |
+| `internal/sketch/check/never.go:IsNever` | `Never`, the prelude's empty union (FKG2) |
+| `internal/sketch/check/never.go:checker.emptyUnion` | `Never`, the prelude's empty union (FKG2) |
+| `internal/sketch/check/refine_pattern.go:isMatchesCall` | `matches` |
+| `internal/sketch/check/refs.go:refWalker.expr` | `with` |
+| `internal/sketch/check/tails.go:checker.yieldExpr` | `Unreachable` |
+| `internal/sketch/check/wirecall.go:builtinKind` | `encode`, `decode`, `embedded`, the codec builtins |
+| `internal/sketch/check/wirecall.go:checker.wiredElem` | `wired` |
+| `internal/sketch/derive/expand.go:isPlanFunc` | `TypePlan`, `FieldPlan`, the derive plan's constructors |
+| `internal/sketch/eval/codecwalk.go:wireWalk.decode` | `WireNull`, the codec's null variant kind |
+| `internal/sketch/eval/machinevalue.go:interp.machineOption` | `Some` |
+| `internal/sketch/eval/preflight.go:preflight.body` | `Unreachable` |
+| `internal/sketch/fix/edit.go:editor.spell` | a prelude name, written unqualified |
+| `internal/sketch/format/nodes.go:printer.expr1` | `with` |
+| `internal/sketch/lower/calls.go:funcCtx.call` | `InForce`, `Unreachable` |
+| `internal/sketch/lower/catch_plain.go:funcCtx.goFailing` | `Unreachable` |
+| `internal/sketch/lower/catch_plain.go:funcCtx.plainCatch` | `Unreachable` |
+| `internal/sketch/lower/defect.go:funcCtx.unreachableCall` | `Unreachable` |
+| `internal/sketch/lower/expr.go:funcCtx.catch` | `Unreachable` |
+| `internal/sketch/lower/forms.go:funcCtx.catchAlias` | `Unreachable` |
+| `internal/sketch/lower/forms.go:funcCtx.leaves` | `Unreachable` |
+| `internal/sketch/lower/forms.go:funcCtx.soleFailure` | `Unreachable` |
+| `internal/sketch/lower/gocall.go:funcCtx.goErrorCall` | `go.Is` |
+| `internal/sketch/lower/inforce.go:lowerer.held` | `InForce` |
+| `internal/sketch/lower/known.go:lowerer.knownBodyCall` | `Unreachable` |
+| `internal/sketch/lower/tests.go:lowerer.genExpr` | `u`, the prefix of Go's unsigned integer types |
+| `internal/sketch/machinegraph/graph.go:reader.edgesOf` | `Next`, a machine step's transition |
+| `internal/sketch/machinegraph/graph.go:reader.some` | `Some` |
+| `internal/sketch/machinegraph/graph.go:reader.someOrNone` | `Some`, `None` |
+
+3. **The runtime provider boundary.** The runtime's primitives are the first provider of NORTH_STAR's lawful userland providers, and the build ships their Go. These files hold the calling convention of a runtime body and the runtime files a build ships, and read `runtime/v1` for them: `internal/sketch/lower/module.go` and `internal/sketch/lower/blocking.go`.
 
 The reviewed facts of a Go body (pure, host, inert, its hidden arguments, moves only, a moving callback and its keeper, a release that stops running code, an operation that drains lends) are read in one place, `check.BodyOf` and `check.OpBodyOf`, by the body the extern's declaration names. An extern of any package that binds the same body gets the same facts; the declaring package is never read (`TestBodyFactsFollowTheBody`). Whether a package may bind the runtime at all is the extern rule's question, not the facts'.
 
-Every other read of std membership or a std name is debt, listed with the change that removes it in `internal/residue/testdata/std-privileges.txt`; the list only shrinks. `TestCompilerReadsNoStdMembership` holds the source to these lists. The proof is the copy: a std package copied into a user module checks, lowers and counts the same (`TestStdCopyAgrees`, with the packages that still differ and why in `internal/sketch/std/testdata/std-copy.txt`).
+Every key by which the compiler can tell one package from another other than by what its source declares (a std or trust mark, a flag derived from one, a name compared with a constant, a body name built from a convention, a read of `runtime/v1` or `runtime/rt`, a table keyed by names) is a row of `internal/residue/testdata/privilege-keys.txt`, one row per key, with its class: language, seam or provider as listed here, contract (the body-contract files), go-boundary (a reviewed fact about a Go library function, until LAWFFI's LF0 or LF2 makes it a fact row any module writes), or debt, with the unit that removes it. `TestNoNewPrivilegeKeys` holds the source to these lists. A debt or go-boundary row that the file did not hold when it was first committed is admitted only by a dated line of `docs/decisions.md` (Privilege admitted). The proof is the copy: a std package copied into a user module checks, lowers and counts the same (`TestStdCopyAgrees`, with the packages that still differ and why in `internal/sketch/std/testdata/std-copy.txt`).
 
 ## The body contract
 
