@@ -65,9 +65,19 @@ func DecodeAll(text string) []tasks.Task fails Corrupt {
 // EncodeAll is the text of a file of items, each line ending in a line
 // feed.
 func EncodeAll(items []tasks.Task) string {
-	let mut out = ""
+	let mut lines = []string{}
 	for t in items {
-		out = out + Encode(t) + "\n"
+		lines = lines.Append(Encode(t))
 	}
-	out
+	Joined(lines)
+}
+
+// Joined is the text of a file of lines, each ending in a line feed. The
+// lines are joined once: adding each to the text so far would copy that
+// text again for every line, work quadratic in the file.
+func Joined(lines []string) string {
+	if len(lines) == 0 {
+		return ""
+	}
+	strings.Join(lines, "\n") + "\n"
 }

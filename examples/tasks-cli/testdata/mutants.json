@@ -1,0 +1,21 @@
+{
+  "about": "tasks-cli's application mutants; each is judged by the example's laws, tests and cases (scripts/examples), not by a compiler test.",
+  "mutants": [
+    {
+      "name": "kvlinear-close-line-stale", "origin": "wf10 MX-KVLINEAR",
+      "file": "examples/tasks-cli/file/board.ergo",
+      "from": "\tlines[id-1] = Encode(closed)\n",
+      "to": "",
+      "rule": "Board's kept lines are the encoding of its items: a close re-encodes its line, so the file says closed (test TheFileForm).",
+      "anchor": {"tests": ["examples:tasks-cli"]}, "killers": ["examples:tasks-cli"]
+    },
+    {
+      "name": "kvlinear-create-line-dropped", "origin": "wf10 MX-KVLINEAR",
+      "file": "examples/tasks-cli/file/board.ergo",
+      "from": "lines: sheet.lines.Append(Encode(t))})\n",
+      "to": "lines: sheet.lines})\n",
+      "rule": "A create adds its item's line to the file (test TheFileForm, law tasks.Board.CreateNumbersInOrder for Board).",
+      "anchor": {"tests": ["examples:tasks-cli"]}, "killers": ["examples:tasks-cli"]
+    }
+  ]
+}

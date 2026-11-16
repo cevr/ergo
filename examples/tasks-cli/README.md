@@ -27,6 +27,7 @@ The program is a module of packages (`ergo.mod`: `module taskscli`; `module task
 
 ## What it shows
 
+- **A file store that keeps what it read.** `file.Board` reads its file once and keeps the items and their lines in a `sync.Ref`; a create encodes one new line and a close re-encodes one, and a save joins the lines once (`Joined`). So an operation is linear in the file, not a decode and an encode of every item again, and the `tasks.Board` laws on it run at check time under the default step budget. The kept sheet changes only when a save lands.
 - **A command line as a union.** `Cmd = List | Create | Close | Completion`: `flag.ParseCommand` builds one, and `exec` matches every variant. `ArgsRoundTrip` is its law: the command line `Args` writes for any `Cmd` parses back to it.
 - **Typed failures with their exit codes in one place.** `exec` fails `NotFound | AlreadyClosed | Broken | Declined`; `Run` catches each by name and gives it its message and status, so a new failure stops the build until `Run` tells it.
 - **One contract, two providers, one set of checks.** `tasks.Board` states `CreateNumbersInOrder`, `CloseClosesOnlyIt`, `CloseIsOnce` and `CloseOfNoTaskIsNotFound`; `memory.Board` and `file.Board` run the same check functions.
