@@ -1,0 +1,21 @@
+{
+  "about": "kvstore's application mutants; each is judged by the example's laws, tests and cases (scripts/examples), not by a compiler test.",
+  "mutants": [
+    {
+      "name": "kvlinear-index-before-write", "origin": "wf10 MX-KVLINEAR",
+      "file": "examples/kvstore/file/log.ergo",
+      "from": "\tl.writes.AppendFile(l.path, Encode(r)+\"\\n\") catch {\n",
+      "to": "\tl.index.Update() func(index Option[Map[string, string]]) Option[Map[string, string]] { kept(index, r) }\n\tl.writes.AppendFile(l.path, Encode(r)+\"\\n\") catch {\n",
+      "rule": "Log's index changes only when a write lands: a failed put leaves what the store reads as it was (law FailedWriteKeepsTheStore).",
+      "anchor": {"tests": ["examples:kvstore"]}, "killers": ["examples:kvstore"]
+    },
+    {
+      "name": "kvlinear-index-ignores-delete", "origin": "wf10 MX-KVLINEAR",
+      "file": "examples/kvstore/file/log.ergo",
+      "from": "\t\t\tSome[Map[string, string]]{Value: read.Value.Delete(u.Key)}\n",
+      "to": "\t\t\tSome[Map[string, string]]{Value: read.Value}\n",
+      "rule": "Log's index keeps each landed record, a delete too, so it is the entries a replay of the file gives (law kv.Store.DeleteRemoves for Log, LogAgreesWithTable).",
+      "anchor": {"tests": ["examples:kvstore"]}, "killers": ["examples:kvstore"]
+    }
+  ]
+}

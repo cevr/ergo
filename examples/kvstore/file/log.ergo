@@ -4,13 +4,24 @@ import kvstore/kv
 import slices
 import strings
 import maps
+import sync
 
 // Log is a kv.Store in the file Name in the directory Dir. It holds the
 // file system it reads and writes as values, given by Open's caller: a
 // provider's operation cannot need a capability that kv.Store's
 // operations do not write (rows.md, Context 2), so Log reads the disk
 // through the values it holds, as a Go type holds an fs.FS.
-type Log { path string, files fs.Files, writes fs.Writes } implements kv.Store
+//
+// index is the entries the log leaves, as Bitcask keeps its keydir: the
+// first read replays the file once, and each write that lands keeps it,
+// so a get, a delete or Keys reads the map, not the whole log again. It
+// is a sync.Ref, which every copy of the Log shares. The file stays the
+// store: a second Log over the same disk replays it (TheLogIsTheFile),
+// and one Log owns the file while it runs, as one kvstore run does.
+type Log { path string, files fs.Files, writes fs.Writes, index sync.Ref[Option[Map[string, string]]] } implements kv.Store
+
+// unread is the index of a Log that has not read its file yet.
+func unread() sync.Ref[Option[Map[string, string]]] { sync.NewRef[Option[Map[string, string]]](None) }
 
 // Name is the name of the log file in its directory.
 let Name = "kv.log"
@@ -46,14 +57,14 @@ func Open(dir string, files fs.Files, writes fs.Writes) Log fails kv.Broken {
 			return kv.Broken{Reason: f.Path + ": " + f.Reason}
 		}
 	}
-	Log{path: filepath.Join([]string{dir, Name}), files: files, writes: writes}
+	Log{path: filepath.Join([]string{dir, Name}), files: files, writes: writes, index: unread()}
 }
 
 // NewLog is the Log in the working directory, which is always there, so
 // it makes no directory and cannot fail. It is Log's constructor: ergo
 // test builds each Log a kv.Store law runs on with it, over the case's own
 // fstest.Memory (one per case, for files and writes alike).
-func NewLog(files fs.Files, writes fs.Writes) Log { Log{path: Name, files: files, writes: writes} }
+func NewLog(files fs.Files, writes fs.Writes) Log { Log{path: Name, files: files, writes: writes, index: unread()} }
 
 // Path is the log file of l.
 func Path(l Log) string { l.path }
@@ -84,11 +95,36 @@ func write(l Log, text string) fails kv.Broken {
 	}
 }
 
-// entries is the entries the log leaves.
+// entries is the entries the log leaves: the index, or the file replayed
+// once when the index is not read yet. A corrupt log keeps no index, so
+// every read names its line again.
 func entries(l Log) Map[string, string] fails kv.Broken {
-	Replay(try l.text()) catch {
+	match l.index.Get() {
+	case Some[Map[string, string]] as read:
+		return read.Value
+	case None:
+	}
+	let read = Replay(try l.text()) catch {
 	case Corrupt as c:
 		return kv.Broken{Reason: "\(l.path):\(c.Line): not a record: \(c.Text)"}
+	}
+	l.index.Set(Some[Map[string, string]]{Value: read})
+	read
+}
+
+// kept is the index after r lands in the log: none while the log is
+// unread, which its first read replays with r in it.
+func kept(index Option[Map[string, string]], r Record) Option[Map[string, string]] {
+	match index {
+	case Some[Map[string, string]] as read:
+		match r {
+		case Set as s:
+			Some[Map[string, string]]{Value: read.Value.Put(s.Key, s.Value)}
+		case Unset as u:
+			Some[Map[string, string]]{Value: read.Value.Delete(u.Key)}
+		}
+	case None:
+		None
 	}
 }
 
@@ -105,6 +141,7 @@ func add(l Log, r Record) fails kv.Broken {
 	case fs.Failed as f:
 		return kv.Broken{Reason: f.Path + ": " + f.Reason}
 	}
+	l.index.Update() func(index Option[Map[string, string]]) Option[Map[string, string]] { kept(index, r) }
 }
 
 // Get is the value of key: the last put of it, when no delete follows.

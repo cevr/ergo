@@ -70,13 +70,27 @@ func Replay(text string) Map[string, string] fails Corrupt {
 
 // Compacted is the log of entries: one put per key, in key order.
 func Compacted(entries Map[string, string]) string {
-	let mut out = ""
+	let mut lines = []Record{}
 	for k in slices.Sorted(maps.Keys(entries)) {
 		match entries.Get(k) {
 		case Some[string] as v:
-			out = out + Encode(Set{Key: k, Value: v.Value}) + "\n"
+			lines = lines.Append(Set{Key: k, Value: v.Value})
 		case None:
 		}
 	}
-	out
+	Lines(lines)
+}
+
+// Lines is the log of records, each line ending in a line feed. The
+// lines are joined once: adding each to the text so far would copy that
+// text again for every line, work quadratic in the log.
+func Lines(records []Record) string {
+	if len(records) == 0 {
+		return ""
+	}
+	let mut lines = []string{}
+	for r in records {
+		lines = lines.Append(Encode(r))
+	}
+	strings.Join(lines, "\n") + "\n"
 }
