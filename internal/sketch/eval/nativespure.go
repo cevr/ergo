@@ -58,7 +58,13 @@ func pureGoOf(fn *check.Func) native {
 
 func pureNative(fn *check.Func, path, target string) native {
 	g, ok := puremembers.Members[target]
-	if !ok || !check.PureActs(path) || !rowless(fn) {
+	if !ok || !check.PureActs(path) {
+		return nil
+	}
+	if n := goNatives[target]; n != nil {
+		return n // its cost model (nativesgo.go)
+	}
+	if !rowless(fn) {
 		return nil
 	}
 	gv := reflect.ValueOf(g)

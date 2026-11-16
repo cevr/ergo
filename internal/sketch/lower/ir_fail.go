@@ -95,6 +95,15 @@ func (b *irBuilder) retOf(x syntax.Expr, p irPos) []*irStmt {
 			pre, _ := b.try(call)
 			return append(pre, &irStmt{K: "ret", Pos: p})
 		}
+		if b.hostFails(call) {
+			// A Go call's error becomes go.Error (bind) before it
+			// leaves, then the value returns.
+			pre, v := b.try(call)
+			if v == nil {
+				return append(pre, &irStmt{K: "ret", Pos: p})
+			}
+			return append(pre, &irStmt{K: "ret", Pos: p, X: v})
+		}
 		pre, e := b.rawCall(call)
 		return append(pre, &irStmt{K: "ret", Pos: p, X: e})
 	}
@@ -245,11 +254,36 @@ func (b *irBuilder) bind(call *syntax.CallExpr) (pre []*irStmt, v, e int) {
 		u := b.temp("unit", "struct{}", p)
 		return append(pre, &irStmt{K: "def2", Pos: p, Local: u, Val: &e, X: x}), -1, e
 	}
+	v = -1
 	if t == nil || isNoValue(t) {
-		return append(pre, &irStmt{K: "def", Pos: p, Local: e, X: x}), -1, e
+		pre = append(pre, &irStmt{K: "def", Pos: p, Local: e, X: x})
+	} else {
+		v = b.temp("v", b.goType(t, call), p)
+		pre = append(pre, &irStmt{K: "def2", Pos: p, Local: v, Val: &e, X: x})
 	}
-	v = b.temp("v", b.goType(t, call), p)
-	return append(pre, &irStmt{K: "def2", Pos: p, Local: v, Val: &e, X: x}), v, e
+	if b.hostFails(call) {
+		// A Go call's error is go.Error: the emitter's hostFallible and
+		// goErrorOf (v1.GoErrorOf; the eager form in the reference).
+		name := "GoErrorOf"
+		if goErrorEager {
+			name = "GoErrorEagerOf"
+		}
+		b.keepImport("var _ = " + b.l.rt() + "." + name)
+		conv := &irExpr{K: "pcall", Pos: p, T: runtimeImport, Name: name, Args: []*irExpr{{K: "local", Pos: p, I: e}}}
+		pre = append(pre, &irStmt{K: "set", Pos: p, Local: e, X: conv})
+	}
+	return pre, v, e
+}
+
+// hostFails reports the call x of a Go function that fails go.Error (a
+// user extern or import go): its Go error is converted where it is bound
+// (bind), never passed on raw (SP4).
+func (b *irBuilder) hostFails(x *syntax.CallExpr) bool {
+	c := b.l.info.Calls[x]
+	if c == nil || c.Kind != check.CallFunc || c.Func == nil || !c.Func.Sig.Fallible {
+		return false
+	}
+	return userExtern(c.Func) || c.Func.Pkg != nil && c.Func.Pkg.Host()
 }
 
 // isNoValue reports the type of a call with no value.
@@ -473,16 +507,22 @@ func (b *irBuilder) operands(list []syntax.Expr) ([]*irStmt, []*irExpr) {
 			p := vals[i].Pos
 			// The temporary has the operand's type after its implicit
 			// conversion, which operand applied.
-			at := b.l.info.Types[a]
-			if conv, ok := b.l.info.Implicit[a]; ok && conv.Kind != 0 && conv.To != nil {
-				at = conv.To
-			}
-			t := b.temp("arg", b.goType(at, a), p)
+			t := b.temp("arg", b.goType(b.operandType(a), a), p)
 			pre = append(pre, &irStmt{K: "def", Pos: p, Local: t, X: vals[i]})
 			vals[i] = &irExpr{K: "local", Pos: p, I: t}
 		}
 	}
 	return pre, vals
+}
+
+// operandType is the type of operand a's value: its implicit
+// conversion's target when it has one (value applies it), else its own.
+// A variant passed as its union spills into a local of the union.
+func (b *irBuilder) operandType(a syntax.Expr) check.Type {
+	if conv, ok := b.l.info.Implicit[a]; ok && conv.To != nil {
+		return conv.To
+	}
+	return b.l.info.Types[a]
 }
 
 // hoist binds an effectful call's value to a temporary, so it runs here,
@@ -498,32 +538,26 @@ func (b *irBuilder) hoist(pre []*irStmt, x *irExpr, call *syntax.CallExpr) ([]*i
 }
 
 // loopPoll is the back-edge poll that ends each iteration of a loop in a
-// polling frame (the emitter's loopBody). A continue would skip it.
-func (b *irBuilder) loopPoll(s syntax.Stmt, body *syntax.BlockStmt) []*irStmt {
-	if b.env < 0 || !b.fc.frame.polls {
+// polling frame (the emitter's loopBody). A continue polls before it
+// leaves the iteration (continueStmt), so it skips no poll.
+func (b *irBuilder) loopPoll(s syntax.Stmt) []*irStmt {
+	if !b.loopPolls() {
 		return nil
-	}
-	if b.fc.containsContinue(body) {
-		b.gate("continue in a polling loop")
 	}
 	return []*irStmt{b.poll(s)}
 }
 
-// containsContinue reports a continue in body, outside a function
-// literal: a nested loop's counts too (conservative: a labelled continue
-// may leave the nested loop).
-func (fc *funcCtx) containsContinue(body *syntax.BlockStmt) bool {
-	found := false
-	syntax.Inspect(body, func(n syntax.Node) bool {
-		switch n := n.(type) {
-		case *syntax.FuncLit:
-			return false
-		case *syntax.BranchStmt:
-			if n.Tok == syntax.CONTINUE {
-				found = true
-			}
-		}
-		return !found
-	})
-	return found
+// loopPolls reports a frame whose loops end each iteration in a poll.
+func (b *irBuilder) loopPolls() bool { return b.env >= 0 && b.fc.frame.polls }
+
+// continueStmt is continue: in a polling frame, the back-edge poll and
+// then Go's continue. The emitter's continue jumps to the poll that ends
+// the iteration (body.go branch); the poll then the next iteration is the
+// same path, and needs no label.
+func (b *irBuilder) continueStmt(s *syntax.BranchStmt) []*irStmt {
+	var out []*irStmt
+	if b.loopPolls() {
+		out = append(out, b.poll(s))
+	}
+	return append(out, &irStmt{K: "continue", Pos: b.pos(s, s.Pos())})
 }

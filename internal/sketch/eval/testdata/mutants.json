@@ -1052,8 +1052,8 @@
       "name": "oracle-o1-native-split-empty-sep",
       "origin": "wf10 ORACLE O1",
       "file": "internal/sketch/eval/natives.go",
-      "from": "\tpure(\"strings.Split\", func(a []Value) Value { return list(strings.Split(str(a[0]), str(a[1]))) })",
-      "to": "\tpure(\"strings.Split\", func(a []Value) Value {\n\t\tif str(a[1]) == \"\" {\n\t\t\treturn list([]string{str(a[0])})\n\t\t}\n\t\treturn list(strings.Split(str(a[0]), str(a[1])))\n\t})",
+      "from": "\tgoPure(\"strings.Split\", func(a []Value) Value { return list(strings.Split(str(a[0]), str(a[1]))) })",
+      "to": "\tgoPure(\"strings.Split\", func(a []Value) Value {\n\t\tif str(a[1]) == \"\" {\n\t\t\treturn list([]string{str(a[0])})\n\t\t}\n\t\treturn list(strings.Split(str(a[0]), str(a[1])))\n\t})",
       "rule": "strings.Split with an empty separator splits after each UTF-8 sequence, as Go's does.",
       "killers": ["internal/sketch/eval:TestNativesAgreeWithRuntime"]
     },
@@ -1467,9 +1467,9 @@
       "name": "oracle-o12-ones-count-is-len",
       "origin": "wf10 ORACLE O12",
       "file": "internal/sketch/eval/nativesbits.go",
-      "from": "\tpure(\"bits.OnesCount64\", func(a []Value) Value { return int64(bits.OnesCount64(u(a[0]))) })\n",
-      "to": "\tpure(\"bits.OnesCount64\", func(a []Value) Value { return int64(bits.Len64(u(a[0]))) })\n",
-      "rule": "std bits.OnesCount64 is Go's math/bits.OnesCount64 (stdlib.md; std bits).",
+      "from": "\tgoPure(\"OnesCount64\", func(a []Value) Value { return int64(bits.OnesCount64(u(a[0]))) })\n",
+      "to": "\tgoPure(\"OnesCount64\", func(a []Value) Value { return int64(bits.Len64(u(a[0]))) })\n",
+      "rule": "std bits.OnesCount64 is Go's math/bits.OnesCount64, bound through import go (stdlib.md; std bits).",
       "killers": ["internal/sketch/eval:TestEvalAgreesWithLowering"]
     },
     {
@@ -1601,8 +1601,17 @@
       "rule": "The builder is the one the checked package sees, as the Go build asks the package it lowers.",
       "killers": ["internal/sketch/eval:TestCaseProviderIdentity"]
     },
-    {"name":"evnative-member-gate-ignored","origin":"wf10 MX-EVNATIVE","file":"internal/sketch/eval/nativespure.go","from":"\tif !ok || !check.PureActs(path) || !rowless(fn) {\n","to":"\tif !ok || !rowless(fn) {\n","rule":"A guarded pure Go member runs at check time only on its package's guard line, current and validated (interop.md, Foreign facts 7).","killers":["internal/sketch/eval:TestPureGoCallsActOnlyOnTheLedger"]},
-    {"name":"evnative-no-pure-path","origin":"wf10 MX-EVNATIVE","file":"internal/sketch/eval/nativesgo.go","from":"func goNativeOf(fn *check.Func) native { return pureGoOf(fn) }\n","to":"func goNativeOf(fn *check.Func) native { return nil }\n","rule":"An extern of a guarded pure Go function runs at check time, with no hand list (ORACLE O20).","killers":["internal/sketch/eval:TestCasePlansRun"]},
-    {"name":"evnative-concat-pairwise","origin":"wf10 MX-EVNATIVE","file":"internal/sketch/eval/expr.go","from":"\tif x.Op == syntax.ADD && in.sym == nil && concatChained(x) {\n","to":"\tif false && x.Op == syntax.ADD && in.sym == nil && concatChained(x) {\n","rule":"A chain of string + is one concatenation, as Go's: its work is the result's length, not each partial sum again.","killers":["internal/sketch/eval:TestConcatChainCopiesOnce"]}
+    {"name":"evnative-member-gate-ignored","origin":"wf10 MX-EVNATIVE","file":"internal/sketch/eval/nativespure.go","from":"\tif !ok || !check.PureActs(path) {\n","to":"\tif !ok {\n","rule":"A guarded pure Go member runs at check time only on its package's guard line, current and validated (interop.md, Foreign facts 7).","killers":["internal/sketch/eval:TestPureGoCallsActOnlyOnTheLedger"]},
+    {"name":"evnative-no-pure-path","origin":"wf10 MX-EVNATIVE","file":"internal/sketch/eval/nativesgo.go","from":"\treturn pureGoOf(fn)\n","to":"\treturn goNatives[fn.Decl.Extern.Target.Value]\n","rule":"A Go function runs at check time when it is a guarded member whose package's line acts (LF2d's fact table), not only when goNatives lists it (ORACLE O20).","killers":["internal/sketch/eval:TestCasePlansRun"]},
+    {"name":"evnative-concat-pairwise","origin":"wf10 MX-EVNATIVE","file":"internal/sketch/eval/expr.go","from":"\tif x.Op == syntax.ADD && in.sym == nil && concatChained(x) {\n","to":"\tif false && x.Op == syntax.ADD && in.sym == nil && concatChained(x) {\n","rule":"A chain of string + is one concatenation, as Go's: its work is the result's length, not each partial sum again.","killers":["internal/sketch/eval:TestConcatChainCopiesOnce"]},
+    {
+      "name": "np4f1-eval-skips-import-go",
+      "origin": "wf10 NP4f-1",
+      "file": "internal/sketch/eval/nativesgo.go",
+      "from": "fn.Pkg == nil || fn.Pkg.Std() {",
+      "to": "fn.Pkg == nil || fn.Pkg.Std() || fn.Pkg.Host() {",
+      "rule": "The evaluator runs a listed Go function a package reaches through import go, as std's bodies now do (NP4f).",
+      "killers": ["internal/sketch/eval:TestEvalAgreesWithLowering"]
+    }
   ]
 }
