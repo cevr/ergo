@@ -65,7 +65,7 @@
   count: Showing 3 of 22 dinosaurs
   rows: Brachiosaurus (Jurassic, Herbivore, 26 m, 56,000 kg); Stegosaurus (Jurassic, Herbivore, 9 m, 3,500 kg); Diplodocus (Jurassic, Herbivore, 25 m, 12,000 kg)
 > visit /oops
-  address: /oops (1 behind)
+  address: /oops (0 behind)
   page: # 404 — Page Not Found | The path "/oops" was not found. | <← Back to Dinosaur Explorer>
   controls: gone
   sorting: gone
@@ -73,14 +73,14 @@
   rows: gone
 > link ← Back to Dinosaur Explorer
   asks: push /
-  address: / (2 behind)
+  address: / (1 behind)
   page: # Dinosaur Explorer
   controls: search "", diet All Diets, period All Periods
   sorting: unsorted
   count: Showing 22 of 22 dinosaurs
   rows: Tyrannosaurus Rex (Cretaceous, Carnivore, 12.3 m, 8,400 kg); Triceratops (Cretaceous, Herbivore, 9 m, 6,000 kg); Velociraptor (Cretaceous, Carnivore, 2 m, 15 kg); Brachiosaurus (Jurassic, Herbivore, 26 m, 56,000 kg); Stegosaurus (Jurassic, Herbivore, 9 m, 3,500 kg); Ankylosaurus (Cretaceous, Herbivore, 6.5 m, 6,000 kg); Spinosaurus (Cretaceous, Carnivore, 15 m, 7,000 kg); Allosaurus (Jurassic, Carnivore, 9.7 m, 2,300 kg); Diplodocus (Jurassic, Herbivore, 25 m, 12,000 kg); Parasaurolophus (Cretaceous, Herbivore, 9.5 m, 2,500 kg); Compsognathus (Jurassic, Carnivore, 1 m, 3 kg); Pachycephalosaurus (Cretaceous, Herbivore, 4.5 m, 450 kg); Dilophosaurus (Jurassic, Carnivore, 7 m, 400 kg); Iguanodon (Cretaceous, Herbivore, 10 m, 3,500 kg); Gallimimus (Cretaceous, Omnivore, 6 m, 440 kg); Therizinosaurus (Cretaceous, Herbivore, 10 m, 5,000 kg); Carnotaurus (Cretaceous, Carnivore, 7.5 m, 1,300 kg); Oviraptor (Cretaceous, Omnivore, 1.6 m, 33 kg); Baryonyx (Cretaceous, Carnivore, 10 m, 1,700 kg); Coelophysis (Triassic, Carnivore, 3 m, 20 kg); Plateosaurus (Triassic, Herbivore, 8 m, 700 kg); Herrerasaurus (Triassic, Carnivore, 6 m, 350 kg)
 > back
-  address: /oops (1 behind)
+  address: /oops (0 behind)
   page: # 404 — Page Not Found | The path "/oops" was not found. | <← Back to Dinosaur Explorer>
   controls: gone
   sorting: gone
