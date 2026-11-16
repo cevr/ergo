@@ -506,6 +506,11 @@ func (in *interp) binary(fr *frame, x *syntax.BinaryExpr, f *facts) (Value, *abr
 		}
 		return in.exprK(fr, x.Y, in.kid(fr, f, 1, x.Y))
 	}
+	if x.Op == syntax.ADD && in.sym == nil && concatChained(x) {
+		if b := basicOf(fr.typeOf(x)); b != nil && b.Kind == check.String {
+			return in.concatChain(fr, x, f)
+		}
+	}
 	a, ab := in.exprK(fr, x.X, in.kid(fr, f, 0, x.X))
 	if ab != nil {
 		return nil, ab
@@ -528,6 +533,53 @@ func (in *interp) binary(fr *frame, x *syntax.BinaryExpr, f *facts) (Value, *abr
 		return r, nil
 	}
 	return in.binop(fr, x, x.Op, a, b)
+}
+
+// concatChained reports a + whose operand is itself a +: a chain the Go
+// target writes as one concatenation.
+func concatChained(x *syntax.BinaryExpr) bool {
+	l, okl := x.X.(*syntax.BinaryExpr)
+	r, okr := x.Y.(*syntax.BinaryExpr)
+	return okl && l.Op == syntax.ADD || okr && r.Op == syntax.ADD
+}
+
+// concatChain is a chain of string + (a + b + c): its operands evaluated
+// left to right, then joined once, as Go joins a chain of string + in one
+// concatenation (runtime concatstrings) that copies each operand once. Its
+// work is the result's length, not each partial sum's again
+// (MX-EVNATIVE: a loop's out = out + line + "\n" paid for out twice).
+func (in *interp) concatChain(fr *frame, x *syntax.BinaryExpr, f *facts) (Value, *abrupt) {
+	var parts []string
+	var walk func(e syntax.Expr, ef *facts) *abrupt
+	walk = func(e syntax.Expr, ef *facts) *abrupt {
+		if b, ok := e.(*syntax.BinaryExpr); ok && b.Op == syntax.ADD {
+			if ab := walk(b.X, in.kid(fr, ef, 0, b.X)); ab != nil {
+				return ab
+			}
+			return walk(b.Y, in.kid(fr, ef, 1, b.Y))
+		}
+		v, ab := in.exprK(fr, e, ef)
+		if ab != nil {
+			return ab
+		}
+		s, ok := v.(string)
+		if !ok {
+			ice("a string + operand of %T", v)
+		}
+		parts = append(parts, s)
+		return nil
+	}
+	if ab := walk(x, f); ab != nil {
+		return nil, ab
+	}
+	var n int64
+	for _, s := range parts {
+		n += int64(len(s))
+	}
+	if ab := in.build(fr, x, n, 0, n); ab != nil {
+		return nil, ab
+	}
+	return strings.Join(parts, ""), nil
 }
 
 func (in *interp) unary(fr *frame, x *syntax.UnaryExpr, xf *facts) (Value, *abrupt) {
