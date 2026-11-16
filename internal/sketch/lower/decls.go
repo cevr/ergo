@@ -1259,14 +1259,20 @@ func (l *lowerer) emitBody(fd *funcDecl, known bool, sp *specCopy, drop bool) {
 		for _, g := range []struct {
 			on     bool
 			reason string
-		}{{known, "known-callback variant"}, {sp != nil, "copy for a known record"}, {drop, "variant with no result"}, {isClose(f), "checked Close (closeBody masks it)"}, {owned, "owned parameters"}, {needsFrame, "body that needs a frame"}} {
+		}{{known, "known-callback variant"}, {sp != nil, "copy for a known record"}, {drop, "variant with no result"}, {isClose(f), "checked Close (closeBody masks it)"}, {needsFrame, "body that needs a frame"}} {
 			if g.on {
 				gates = append(gates, g.reason)
 			}
 		}
-		if l.ir.body(fc, fd, params, gates, drop) {
+		// An owned body is the IR body of its own name; the wrapper that
+		// copies its owned parameters stays Go text, as a copy function does
+		// (ir_ownparam.go, IR-OWN).
+		if l.ir.body(fc, fd, bodyName, params, gates, drop) {
 			fd.lowered, fd.readsEnv = true, fc.env != ""
 			b.WriteString(directive + head.String() + "\n\n")
+			if owned {
+				l.gen.WriteString(fc.ownedWrapper(f, wrapHead, wrapParams, results, bodyName, typeArgs, args, recvName, site))
+			}
 			return
 		}
 	}

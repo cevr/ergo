@@ -397,10 +397,10 @@ func (b *irBuilder) part(f func()) {
 // got one. The caller has written fd's Go head. drop is set for fd's
 // variant with no result (drop.go), which the census names by its own Go
 // name (a gate keeps it a Go body).
-func (st *irState) body(fc *funcCtx, fd *funcDecl, params []*check.Var, gates []string, drop bool) (ok bool) {
+func (st *irState) body(fc *funcCtx, fd *funcDecl, goName string, params []*check.Var, gates []string, drop bool) (ok bool) {
 	f := fd.fn
 	b := &irBuilder{fc: fc, l: fc.l, st: st, locals: map[*check.Var]int{}, env: -1, result: fc.frame.result}
-	name := fd.name
+	name := goName // fd.name, or its owned body's (decls.go, V5)
 	if drop {
 		name = fd.dropped
 	}
