@@ -1,0 +1,138 @@
+import machines
+import schedule
+import time
+
+// Delivery is where an entry is: waiting for its first send, waiting to
+// be sent again at At after Attempts failed sends, delivered after
+// Attempts sends, or dead after Attempts failed sends, the last one for
+// Reason. Every committed entry is in exactly one of them.
+type Delivery = Pending{} | Retrying{Attempts int, At time.Time} | Delivered{Attempts int} | Dead{Attempts int, Reason string}
+
+// Attempt is the end of one send: it went through, or it failed for
+// Reason at Now, Elapsed after the entry was committed.
+type Attempt = Sent{} | Failed{Reason string, Now time.Time, Elapsed duration}
+
+// Backoff is the retry policy: after the n-th failed send, wait 100ms
+// doubled n-1 times, at most 1s, and send again; after Budget failed
+// retries, the entry is dead. It is a std schedule, not a loop of its
+// own: schedule.Decide is the whole policy.
+let Backoff = schedule.And(schedule.Exponential(100ms, 2.0, 1s), schedule.Recurs(Budget))
+
+// Budget is how many times a failed entry is sent again.
+let Budget = 3
+
+// Step is the delivery rule. A send that went through delivers the entry;
+// a failed one waits for the time Backoff decides, or ends the entry dead
+// when Backoff stops. A delivered or dead entry takes no attempt.
+func Step(s Delivery, a Attempt) Decision[Delivery, Never] {
+	match (s, a) {
+	case (Pending, Sent):
+		Enter[Delivery]{Next: Delivered{Attempts: 1}}
+	case (Retrying as r, Sent):
+		Enter[Delivery]{Next: Delivered{Attempts: r.Attempts + 1}}
+	case (Pending, Failed as f):
+		Enter[Delivery]{Next: after(1, f)}
+	case (Retrying as r, Failed as f):
+		Enter[Delivery]{Next: after(r.Attempts+1, f)}
+	case (Delivered, Sent), (Delivered, Failed), (Dead, Sent), (Dead, Failed):
+		Reject
+	}
+}
+
+// after is where an entry goes after its n-th send failed with f.
+func after(n int, f Failed) Delivery {
+	match schedule.Decide(Backoff, n, f.Elapsed) {
+	case schedule.Continue as c:
+		Retrying{Attempts: n, At: f.Now.Add(c.After)}
+	case schedule.Stop:
+		Dead{Attempts: n, Reason: f.Reason}
+	}
+}
+
+// Final reports whether s takes no attempt.
+func Final(s Delivery) bool {
+	match s {
+	case Delivered, Dead:
+		true
+	case Pending, Retrying:
+		false
+	}
+}
+
+// DueAt reports whether an entry in s is to be sent at now.
+func DueAt(s Delivery, now time.Time) bool {
+	match s {
+	case Pending:
+		true
+	case Retrying as r:
+		!now.Before(r.At)
+	case Delivered, Dead:
+		false
+	}
+}
+
+// Lifecycle is one entry's delivery as a machine.
+type Lifecycle machine[Delivery, Attempt] {
+	initial: Pending,
+	step:    Step,
+
+	// FinalIsFinal: a delivered or dead entry rejects every attempt.
+	law FinalIsFinal(n int, sent bool) {
+		let s Delivery = if pick(n, 2) == 0 { Delivered{Attempts: 1 + pick(n, 5)} } else { Dead{Attempts: 1 + pick(n, 5), Reason: "down"} }
+		let a Attempt = if sent { Sent } else { Failed{Reason: "down", Now: t0, Elapsed: 0s} }
+		Step(s, a) == Reject
+	},
+
+	// DeadOnlyAfterBudget: after n failed sends an entry is dead exactly
+	// when n is more than Budget; it died at send Budget+1, for that
+	// send's reason, and a later failure changes nothing.
+	law DeadOnlyAfterBudget(k int) {
+		let n = 1 + pick(k, Budget+3)
+		let s = failures(n)
+		match s {
+		case Dead as d:
+			n > Budget && d.Attempts == Budget+1 && d.Reason == "down \(Budget + 1)"
+		case Retrying as r:
+			n <= Budget && r.Attempts == n
+		case Pending, Delivered:
+			false
+		}
+	},
+
+	// RetryWaitsTheBackoff: after the n-th failed send, an entry that is
+	// not dead waits exactly the delay Backoff decides for n.
+	law RetryWaitsTheBackoff(k int) {
+		let n = 1 + pick(k, Budget)
+		match failures(n) {
+		case Retrying as r:
+			match schedule.Decide(Backoff, n, ms(int64(100*n))) {
+			case schedule.Continue as c:
+				r.At == t0.Add(ms(int64(100*n))).Add(c.After)
+			case schedule.Stop:
+				false
+			}
+		case Pending, Delivered, Dead:
+			false
+		}
+	},
+}
+
+// failures is an entry after n failed sends, the i-th at 100*i ms after
+// t0 with the reason "down i".
+func failures(n int) Delivery {
+	let mut s Delivery = Pending
+	for i in 1..n+1 {
+		let at = ms(int64(100 * i))
+		s = machines.Next(s, Step(s, Failed{Reason: "down \(i)", Now: t0.Add(at), Elapsed: at}))
+	}
+	s
+}
+
+// t0 is the start of the laws' time.
+let t0 = time.Unix(1000, 0)
+
+// ms is n milliseconds.
+func ms(n int64) duration { duration(n * int64(1ms)) }
+
+// pick is n in 0..m-1, for every n.
+func pick(n int, m int) int { ((n % m) + m) % m }

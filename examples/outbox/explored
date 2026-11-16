@@ -1,0 +1,5 @@
+# The explore leg searches these tests' schedules (scripts/examples, explored.go).
+# A reader races a commit: in every schedule of one preemption, a reader
+# that sees the change sees its entries (testdata/mutants.json: "outbox
+# entries written after the change").
+memory CommitIsAtomicUnderRace --explore dfs --preempt 1

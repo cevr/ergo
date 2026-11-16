@@ -1,0 +1,18 @@
+0ms commit doc-1 to version 1: e1 mail, e2 feed
+0ms deliver e1 mail: retrying at 100ms after 1 failed
+0ms deliver e2 feed: delivered after 1 sends
+50ms deliver: nothing is due
+100ms deliver e1 mail: retrying at 300ms after 2 failed
+300ms deliver e1 mail: delivered after 3 sends
+300ms commit doc-1 from 0: refused: the version is 1
+300ms commit doc-1 to version 2: e3 mail
+300ms deliver e3 mail: retrying at 400ms after 1 failed
+400ms deliver e3 mail: retrying at 600ms after 2 failed
+600ms deliver e3 mail: retrying at 1000ms after 3 failed
+1000ms deliver e3 mail: dead after 4 sends: mail is down
+1800ms deliver: nothing is due
+2800ms deliver: nothing is due
+2800ms e1 mail: delivered after 3 sends
+2800ms e2 feed: delivered after 1 sends
+2800ms e3 mail: dead after 4 sends: mail is down
+2800ms taken by the sink: 2

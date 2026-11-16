@@ -1,0 +1,205 @@
+// Package outbox is a transactional outbox: a change to a document and
+// the notifications it causes are committed in one step, so a change is
+// never kept without its notifications, nor a notification without its
+// change. Delivery runs after the commit, outside it: Deliver sends the
+// due entries to a notify.Sink and settles each by the Lifecycle machine,
+// which retries a failed send by a std schedule and ends it dead after
+// its budget. No entry is dropped: each committed entry is pending,
+// retrying, delivered or dead.
+//
+// Time is a parameter of every operation: the caller reads its clock and
+// passes now; a provider reads no clock of its own.
+
+import outbox/notify
+import time
+
+// Doc is a document: its text and the version that counts its changes.
+type Doc { Name string, Version int64, Text string }
+
+// Change sets Document's text to Text when its version is Version (0 for
+// a document no change made yet).
+type Change { Document string, Version int64, Text string }
+
+// Draft is a notification a change causes.
+type Draft { Topic string, Body string }
+
+// Entry is a committed notification: its ID, its topic and body, when it
+// was committed, and where its delivery is.
+type Entry { ID string, Topic string, Body string, Created time.Time, State Delivery }
+
+// Rejected is a change from a version that is not Current.
+type Rejected { Document string, Current int64 }
+
+// Lost is a settle of an entry that is not waiting for one: no entry has
+// the ID, or it is delivered or dead.
+type Lost { ID string }
+
+// TimedOut is a provider that did not answer in time.
+type TimedOut { Op string }
+
+// Unavailable is a provider that cannot answer: Reason says why.
+type Unavailable { Reason string }
+
+// Outbox is the contract of a set of documents with an outbox.
+type Outbox {
+	// Commit applies c and keeps one pending entry per draft, in one
+	// step, and is the entries. A change from another version fails
+	// Rejected and keeps nothing.
+	Commit(c Change, drafts []Draft, now time.Time) []Entry fails Rejected | TimedOut | Unavailable,
+	// Due is at most limit entries to send at now, oldest first: pending
+	// ones, and retrying ones whose At is not after now.
+	Due(limit int, now time.Time) []Entry fails TimedOut | Unavailable,
+	// Settle steps the entry id by the end of its send, and is the entry
+	// after it. An entry that is not waiting for a send fails Lost.
+	Settle(id string, a Attempt) Entry fails Lost | TimedOut | Unavailable,
+	// Entries is every committed entry, oldest first.
+	Entries() []Entry fails TimedOut | Unavailable,
+	// Read is the document named name, if a change made it.
+	Read(name string) Option[Doc] fails TimedOut | Unavailable,
+
+	// CommitIsAtomic: a change from the document's version keeps it and
+	// one pending entry per draft; a change from another version fails
+	// Rejected, keeps neither and leaves the document as it was.
+	law CommitIsAtomic(n int, off int) {
+		let drafts = draftsOf(n)
+		let first = try Commit(Change{Document: "doc-1", Version: 0, Text: "a"}, drafts, t0)
+		let before = try Entries()
+		let wrong = int64(2 + pick(off, 5))
+		let _ = Commit(Change{Document: "doc-1", Version: wrong, Text: "b"}, drafts, t0) catch {
+		case Rejected as r:
+			let doc = try Read("doc-1")
+			return r.Current == 1 && try Entries() == before && doc == Some[Doc]{Value: Doc{Name: "doc-1", Version: 1, Text: "a"}} && len(first) == len(drafts) && allPending(first, drafts, t0)
+		case TimedOut, Unavailable:
+			return false
+		}
+		false
+	},
+
+	// NothingIsDropped: after any run of commits, sends that go through
+	// or fail, and waits, every committed entry is listed once, in one of
+	// the four states, and Due never gives a delivered or dead entry.
+	law NothingIsDropped(steps []int) {
+		let mut now = t0
+		let mut version = int64(0)
+		let mut committed = []string{}
+		for n in steps {
+			match pick(n, 4) {
+			case 0:
+				let es = try Commit(Change{Document: "doc-1", Version: version, Text: "v\(version)"}, draftsOf(n/4), now)
+				version = version + 1
+				for e in es {
+					committed = committed.Append(e.ID)
+				}
+			case 1, 2:
+				for e in try Due(1+pick(n/4, 3), now) {
+					if Final(e.State) {
+						return false
+					}
+					let a Attempt = if pick(n/16, 2) == 0 { Sent } else { Failed{Reason: "down", Now: now, Elapsed: now.Sub(e.Created)} }
+					let _ = try Settle(e.ID, a)
+				}
+			case _:
+				now = now.Add(ms(int64(pick(n/4, 700))))
+			}
+		}
+		let all = try Entries()
+		if len(all) != len(committed) {
+			return false
+		}
+		for i, e in all {
+			if e.ID != committed[i] {
+				return false
+			}
+		}
+		true
+	},
+
+	// DueFollowsTheBackoff: an entry whose send failed is not due until
+	// the At its delay sets, and is due from then on.
+	law DueFollowsTheBackoff(k int) {
+		let es = try Commit(Change{Document: "doc-1", Version: 0, Text: "a"}, []Draft{Draft{Topic: "t", Body: "b"}}, t0)
+		let mut e = es[0]
+		for _ in 0..1+pick(k, Budget) {
+			let now = match e.State {
+			case Retrying as r:
+				r.At
+			case Pending, Delivered, Dead:
+				t0
+			}
+			e = try Settle(e.ID, Failed{Reason: "down", Now: now, Elapsed: now.Sub(t0)})
+			match e.State {
+			case Retrying as r:
+				if len(try Due(10, r.At.Add(-1ms))) != 0 || len(try Due(10, r.At)) != 1 {
+					return false
+				}
+			case Pending, Delivered, Dead:
+				return false
+			}
+		}
+		true
+	},
+}
+
+// Deliver sends at most limit due entries to the sink in the context, at
+// the time time.Clock reads, and settles each by the end of its send. It
+// is one pass; a caller runs it again when it wants to.
+func Deliver(limit int) []string fails TimedOut | Unavailable needs Outbox | notify.Sink | time.Clock {
+	let now = time.Clock.Now()
+	let mut lines = []string{}
+	for e in try Outbox.Due(limit, now) {
+		let m = notify.Message{ID: e.ID, Topic: e.Topic, Body: e.Body}
+		let a = sendOf(m, now, now.Sub(e.Created))
+		let after = try Outbox.Settle(e.ID, a) catch {
+		case Lost:
+			lines = lines.Append("\(e.ID) was settled by another delivery")
+			continue
+		}
+		lines = lines.Append("\(e.ID) \(e.Topic): \(StateText(after.State))")
+	}
+	lines
+}
+
+// sendOf is the end of m's send to the sink.
+func sendOf(m notify.Message, now time.Time, elapsed duration) Attempt needs notify.Sink {
+	notify.Sink.Send(m) catch {
+	case notify.Refused as r:
+		return Failed{Reason: r.Reason, Now: now, Elapsed: elapsed}
+	case notify.TimedOut:
+		return Failed{Reason: "timed out", Now: now, Elapsed: elapsed}
+	}
+	Sent
+}
+
+// StateText is s as a line shows it; times are milliseconds since Unix 0.
+func StateText(s Delivery) string {
+	match s {
+	case Pending:
+		"pending"
+	case Retrying as r:
+		"retrying at \(int64(r.At.Sub(time.Unix(0, 0))) / int64(1ms))ms after \(r.Attempts) failed"
+	case Delivered as d:
+		"delivered after \(d.Attempts) sends"
+	case Dead as d:
+		"dead after \(d.Attempts) sends: \(d.Reason)"
+	}
+}
+
+// draftsOf is 0 to 3 drafts drawn from n.
+func draftsOf(n int) []Draft {
+	let mut out = []Draft{}
+	for i in 0..pick(n, 4) {
+		out = out.Append(Draft{Topic: "topic-\(pick(n/4+i, 3))", Body: "body \(i)"})
+	}
+	out
+}
+
+// allPending reports whether es are drafts' entries, pending since now.
+func allPending(es []Entry, drafts []Draft, now time.Time) bool {
+	for i, e in es {
+		let pending Delivery = Pending
+		if e.Topic != drafts[i].Topic || e.Body != drafts[i].Body || e.Created != now || e.State != pending {
+			return false
+		}
+	}
+	true
+}

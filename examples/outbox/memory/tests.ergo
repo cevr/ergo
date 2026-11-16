@@ -1,0 +1,55 @@
+// A race on one outbox. The contract's laws run each call alone; this
+// test reads the outbox while a commit runs, and the program's explored
+// file has the explore leg search every schedule of it (one preemption),
+// so a commit that keeps the change and its entries in two steps is a
+// failing schedule, not a rare flake (testdata/mutants.json: "entries
+// written after the change").
+
+import outbox/outbox
+import task
+import time
+
+// Seen is what a reader saw: the document's version (0 for none) and the
+// number of entries, read in that sequence.
+type Seen { Version int64, Entries int }
+
+// look reads the document, then the entries.
+func look(o Outbox) Seen {
+	let doc = Read(o, "doc-1") catch {
+	case outbox.Unavailable:
+		return Seen{Version: -1, Entries: -1}
+	}
+	let version = match doc {
+	case Some[outbox.Doc] as d:
+		d.Value.Version
+	case None:
+		0
+	}
+	let es = Entries(o) catch {
+	case outbox.Unavailable:
+		return Seen{Version: -1, Entries: -1}
+	}
+	Seen{Version: version, Entries: len(es)}
+}
+
+// commitCount is the number of entries a commit of doc-1 from version 0
+// kept, 0 when it was rejected.
+func commitCount(o Outbox, drafts []outbox.Draft) int {
+	let es = Commit(o, outbox.Change{Document: "doc-1", Version: 0, Text: "a"}, drafts, time.Unix(0, 0)) catch {
+	case outbox.Rejected:
+		return 0
+	}
+	len(es)
+}
+
+// A reader that sees the change sees its two entries, in every schedule
+// of the commit and the reads.
+test CommitIsAtomicUnderRace {
+	let o = NewOutbox()
+	let drafts = []outbox.Draft{outbox.Draft{Topic: "t1", Body: "b1"}, outbox.Draft{Topic: "t2", Body: "b2"}}
+	let w = task.Go() { commitCount(o, drafts) }
+	let r = task.Go() { look(o) }
+	assert w.Wait() == 2
+	let s = r.Wait()
+	assert s.Version == 0 || s.Entries == 2
+}

@@ -1,0 +1,32 @@
+// Package notify is the contract of the place an outbox delivers to: a
+// sink of notifications, which may refuse a message or not answer in
+// time. A sink is outside the outbox's transaction, so a send can fail
+// after the change is committed; the outbox keeps the entry and sends it
+// again.
+
+// Message is one notification: the outbox entry's ID, its topic and body.
+type Message { ID string, Topic string, Body string }
+
+// Refused is a message the sink would not take now, for Reason.
+type Refused { ID string, Reason string }
+
+// TimedOut is a send the sink did not answer in time.
+type TimedOut { ID string }
+
+// Sink is the contract of a sink of notifications.
+type Sink {
+	// Send hands m to the sink.
+	Send(m Message) fails Refused | TimedOut,
+
+	// FailureNamesTheMessage: a send that fails names the message it was,
+	// so the outbox settles the right entry.
+	law FailureNamesTheMessage(id string, topic string) {
+		Send(Message{ID: id, Topic: topic, Body: "body"}) catch {
+		case Refused as r:
+			return r.ID == id
+		case TimedOut as t:
+			return t.ID == id
+		}
+		true
+	},
+}

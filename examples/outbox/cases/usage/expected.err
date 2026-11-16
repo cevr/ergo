@@ -1,0 +1,1 @@
+usage: outbox < SCRIPT (commit, refuse, deliver, wait and list lines)
