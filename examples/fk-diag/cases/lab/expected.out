@@ -53,7 +53,7 @@
   #1 Update exceeded 4 signals: 8; trigger Run update work
 > frame
 > stats
-  signals 0, written 36, committed 36, ops 0, fetches 0
+  signals 0, written 36, committed 36, ops 3, fetches 0
 > warnings
   #4 Subscription dependencies exceeded 4 fetches: 8; trigger Run dependency extraction
   #3 Patch exceeded 100 patch ops: 4002; trigger Run patch work
