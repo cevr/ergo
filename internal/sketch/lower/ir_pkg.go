@@ -422,6 +422,9 @@ func (b *irBuilder) conversion(x *syntax.CallExpr, c *check.Call, p irPos) ([]*i
 	}
 	from, to := b.scalarBasic(b.l.info.Types[x.Args[0]]), b.scalarBasic(c.Type)
 	if from == nil || to == nil {
+		if pre, v, ok := b.funcConversion(x, c, p); ok { // ir_defined.go
+			return pre, v, false
+		}
 		irNo("conversion of a non-scalar")
 	}
 	if to.Kind == check.String && isInteger(from) {

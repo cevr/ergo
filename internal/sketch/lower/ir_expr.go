@@ -319,7 +319,13 @@ func (b *irBuilder) exprOf(x syntax.Expr) *irExpr {
 			}
 		case *check.Map:
 			lit.Elems = b.mapLit(x) // ir_pkg.go
+		case *check.Array:
+			lit.Elems = b.arrayLit(x, tt) // ir_defined.go
 		case *check.Named:
+			if a, ok := tt.Defined().(*check.Array); ok {
+				lit.Elems = b.arrayLit(x, a) // ir_defined.go
+				break
+			}
 			td := b.l.typeDecl(tt.Obj, x) // queued by goType, as above
 			if td.goError {
 				return b.goErrorLit(x, t, p) // ir_golib.go

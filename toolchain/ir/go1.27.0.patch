@@ -726,12 +726,65 @@ index 0000000..2995f1c
 +	q.block(x.Body.List, depth+1)
 +	return "func(" + strings.Join(params, ", ") + ")" + res + " {\n" + q.b.String() + strings.Repeat("\t", depth) + "}"
 +}
+diff --git a/src/cmd/compile/internal/ergoir/ergoir_defined.go b/src/cmd/compile/internal/ergoir/ergoir_defined.go
+new file mode 100644
+index 0000000..633d14a
+--- /dev/null
++++ b/src/cmd/compile/internal/ergoir/ergoir_defined.go
+@@ -0,0 +1,47 @@
++// Copyright 2026 The Go Authors. All rights reserved.
++// Use of this source code is governed by a BSD-style
++// license that can be found in the LICENSE file.
++
++// Ergo IR decoder: values of types defined over a function type or an
++// array (FLIP F7 lane B). See ergoir.go.
++//
++// A "conv" between a function type and a type defined over it (Seq[T] of
++// a function literal) is Go's conversion of identical underlying types.
++// A "lit" of an array type ([N]T, or a type defined over one) gives every
++// element in order, or none for the zero value.
++
++package ergoir
++
++import (
++	"cmd/compile/internal/syntax"
++	"cmd/compile/internal/types2"
++)
++
++// ergoFuncConv reports whether a value of type from converts to t as a
++// function value: both are function types, or types defined over one,
++// with identical signatures.
++func ergoFuncConv(t, from types2.Type) bool {
++	ts, ok := types2.CoreType(t).(*types2.Signature)
++	if !ok {
++		return false
++	}
++	fs, ok := types2.CoreType(from).(*types2.Signature)
++	return ok && types2.Identical(ts, fs)
++}
++
++// arrayLit fills lit, a literal of the array type t (u its core), with the
++// elements x gives: all u.Len() of them, in order, or none.
++func (c *ergoChecker) arrayLit(x *ergoExpr, lit *syntax.CompositeLit, t types2.Type, u *types2.Array) bool {
++	if len(x.Keys) != 0 || len(x.Elems) != 0 && int64(len(x.Elems)) != u.Len() {
++		c.errorf(x.Pos, "ergoir: %v literal with %d of %d elements", t, len(x.Elems), u.Len())
++		return false
++	}
++	for _, ex := range x.Elems {
++		e, et := c.expr(ex)
++		if e == nil || !c.assignable(ex.Pos, "element", et, u.Elem()) {
++			return false
++		}
++		lit.ElemList = append(lit.ElemList, e)
++	}
++	return true
++}
 diff --git a/src/cmd/compile/internal/ergoir/ergoir_expr.go b/src/cmd/compile/internal/ergoir/ergoir_expr.go
 new file mode 100644
 index 0000000..ca3e2a9
 --- /dev/null
 +++ b/src/cmd/compile/internal/ergoir/ergoir_expr.go
-@@ -0,0 +1,496 @@
+@@ -0,0 +1,500 @@
 +// Copyright 2026 The Go Authors. All rights reserved.
 +// Use of this source code is governed by a BSD-style
 +// license that can be found in the LICENSE file.
@@ -974,7 +1027,7 @@ index 0000000..ca3e2a9
 +		if t == nil || e0 == nil {
 +			return nil, nil
 +		}
-+		if !(ergoIsNumeric(t) && ergoIsNumeric(et) || ergoIsString(t) && ergoIsString(et) || ergoIsBool(t) && ergoIsBool(et)) {
++		if !(ergoIsNumeric(t) && ergoIsNumeric(et) || ergoIsString(t) && ergoIsString(et) || ergoIsBool(t) && ergoIsBool(et) || ergoFuncConv(t, et)) { // ergoir_defined.go
 +			c.errorf(x.Pos, "ergoir: conversion of %v to %v", et, t)
 +			return nil, nil
 +		}
@@ -1131,6 +1184,10 @@ index 0000000..ca3e2a9
 +				lit.ElemList = append(lit.ElemList, kv)
 +			}
 +			lit.NKeys = len(x.Keys)
++		case *types2.Array:
++			if !c.arrayLit(x, lit, t, u) { // ergoir_defined.go
++				return nil, nil
++			}
 +		case *types2.Slice:
 +			for _, ex := range x.Elems {
 +				e, et := c.expr(ex)
