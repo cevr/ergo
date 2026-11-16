@@ -412,13 +412,17 @@ func (w *valueWalk) appendSite(call *syntax.CallExpr) bool {
 // field path not rooted at a let mut or a borrow that V3's rebinding
 // pattern does not take in place: a one-extender site (own-lineage) whose
 // result is never fresh. deadField then takes back the sites whose source
-// is dead.
+// is dead. An extern of Go's builtin append is no such site: the emitter
+// writes the builtin itself (builtinCall), never LineageAppend, so an
+// unclipped source would be appended to in place while another value
+// holds it (B-LINEAGE: `extern go append func grow`, push(s, 100) and
+// push(s, 200) wrote one array).
 func (w *valueWalk) lineageSites() {
 	if !valueOwned() {
 		return
 	}
 	for _, call := range w.calls {
-		if w.vf.inPlace[call] || !w.appendSite(call) {
+		if w.vf.inPlace[call] || !w.appendSite(call) || check.GoBuiltin(w.info.Calls[call].Func) != "" {
 			continue
 		}
 		id := w.fieldPath(w.recvOf(call))

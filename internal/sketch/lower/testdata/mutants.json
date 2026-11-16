@@ -6367,6 +6367,7 @@
       "killers": [
         "internal/sketch/lower:TestLinkedRuntimeHoldsEveryImport"
       ]
-    }
+    },
+    {"name":"b-lineage-builtin-site","origin":"wf10 B-LINEAGE (lane B)","file":"internal/sketch/lower/handover.go","from":"\t\tif w.vf.inPlace[call] || !w.appendSite(call) || check.GoBuiltin(w.info.Calls[call].Func) != \"\" {\n","to":"\t\tif w.vf.inPlace[call] || !w.appendSite(call) {\n","rule":"An extern of Go's builtin append is no one-extender site: the emitter writes the builtin, so its source keeps the value rule's clip and a second extender of one value copies","killers":["lower:TestHandoverAgrees"]}
   ]
 }
