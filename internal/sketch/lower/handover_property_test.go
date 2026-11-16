@@ -227,6 +227,9 @@ func (g *handoverGen) stmt() {
 		lt2 := sum(held)
 		held[len(held)-1] = 700 + v
 		g.out.WriteString(fmt.Sprintf("%d,%d,%d,%s,%s ", lt1, lt2, sum(held), hdig(snapped), hdig(src.items)))
+		// And reads that keep a part of the cell stay plain (V6).
+		g.line(fmt.Sprintf("out = out + viaKept(%d) + \" \"", v))
+		g.out.WriteString(fmt.Sprintf("%s,%s ", hdig([]int{v, v}), hdig([]int{v})))
 	case 34:
 		// The threaded helpers called on a let mut.
 		g.reached["thread via a call"] = true
@@ -913,6 +916,58 @@ func viaLend(b Bag, x int) string {
 	"\(t1),\(t2),\(t3)," + dig(s.Items) + "," + dig(b.Items)
 }
 
+// lastRow keeps an element of its range: the element holds a slice, so
+// the read stays a plain Get.
+func lastRow(r sync.Ref[[][]int]) []int {
+	let mut keep = []int{}
+	for row in r.Get() {
+		keep = row
+	}
+	keep
+}
+
+// pick keeps the result of a pure call on its read, which holds a slice:
+// the read stays a plain Get.
+func pick(r sync.Ref[Map[string, []int]]) []int {
+	match r.Get().Get("k") {
+	case Some as s:
+		s.Value
+	case None:
+		[]int{}
+	}
+}
+
+// viaKept writes each cell in place after a read kept a part of it.
+func viaKept(x int) string {
+	let rows = sync.NewRef[[][]int]([][]int{[]int{1, 2}})
+	rows.Update(func(t [][]int) [][]int { t.Append([]int{x, x}) })
+	let kept = lastRow(rows)
+	rows.Update(func(t [][]int) [][]int {
+		let mut u = t
+		u[len(u) - 1][0] = 900 + x
+		u
+	})
+	let m = sync.NewRef[Map[string, []int]](Map[string, []int]{"k": []int{x}})
+	m.Update(func(t Map[string, []int]) Map[string, []int] {
+		let mut u = t
+		u["j"] = []int{0}
+		u
+	})
+	let p = pick(m)
+	m.Update(func(t Map[string, []int]) Map[string, []int] {
+		let mut u = t
+		match u.Get("k") {
+		case Some as s:
+			let mut xs = s.Value
+			xs[0] = 900 + x
+			u["k"] = xs
+		case None:
+		}
+		u
+	})
+	dig(kept) + "," + dig(p)
+}
+
 type Pair { A []int, B []int }
 
 // viaSpread updates a live let: the update keeps B, which shares b's
@@ -1109,6 +1164,17 @@ func TestHandoverAgrees(t *testing.T) {
 	// total's read of the cell is lent (V6).
 	if !strings.Contains(programs[0].mainGo(), "RefGetLent(") {
 		t.Errorf("the rule lends no read of a cell")
+	}
+	// pick keeps a Map value the pure Get returns, a union that holds a
+	// slice, and lastRow keeps a row of its range: their reads stay plain.
+	// The owned Updates of viaKept copy the row and the Map value they
+	// write (a write through a part of a held value copies that part), so
+	// the value law cannot see a lent read here; this is the promised fact
+	// (mutants v6-lent-pure-result-any, v6-lent-range-elem-any).
+	for _, name := range []string{"pick", "lastRow"} {
+		if b := body(programs[0].mainGo(), name); b == "" || strings.Contains(b, "RefGetLent(") {
+			t.Errorf("the rule lends %s's read, whose result it keeps:\n%s", name, b)
+		}
 	}
 	// settle owns its b through its returns (V6).
 	if !strings.Contains(programs[0].mainGo(), "settleOwned(") {

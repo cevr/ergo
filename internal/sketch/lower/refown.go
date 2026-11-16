@@ -200,10 +200,10 @@ func (w *valueWalk) handParams(lit *syntax.FuncLit, f *vframe) {
 // and the entries). A call of an operation N.Op whose runtime/v1 body has
 // a lent form (the function N+Op+"Lent", which returns the value and a
 // v1.Lend) lowers to that form when every use of its result keeps nothing:
-// the chain of field reads from the call ends in a value that holds no Map
-// or slice (a copy), in len, in a call of a pure runtime body whose
-// result holds none, or in the range of a for whose element and key hold
-// none. The function defers the Lend's End, so the read ends before any
+// the chain of field reads from the call ends in plain data (plainData:
+// no Map, slice, pointer or function, in a union's variants too), in len,
+// in a call of a pure runtime body whose result is plain data, or in the
+// range of a for whose element and key are plain data. The function defers the Lend's End, so the read ends before any
 // later call can see the value. The cell copies on an owned call only
 // while a read is out (Ref.held); the reader of another task is still
 // covered. A call in a loop keeps the plain read, so no defer piles up.
@@ -245,17 +245,18 @@ func (w *valueWalk) lentGets() {
 }
 
 // keepsNothing reports whether the value of x, a read of a cell, reaches
-// no binding: through field reads, to a copy of a part that holds no Map
-// or slice, a len, a pure runtime body that reads it, or a for's range.
+// no binding: through field reads, to a copy of a part that is plain data
+// (plainData), a len, a pure runtime body whose result is plain data, or
+// a for's range whose key and element are.
 func (w *valueWalk) keepsNothing(x syntax.Expr) bool {
 	cur := syntax.Node(x)
 	for {
-		if e, ok := cur.(syntax.Expr); ok && !w.l.holdsValue(w.typeOf(e)) {
+		if e, ok := cur.(syntax.Expr); ok && plainData(w.typeOf(e)) {
 			return true
 		}
 		if call := w.dotCall(cur); call != nil {
 			c := w.info.Calls[call]
-			return c != nil && c.Kind == check.CallFunc && pureRead(c.Func) && !w.l.holdsValue(w.typeOf(call))
+			return c != nil && c.Kind == check.CallFunc && pureRead(c.Func) && plainData(w.typeOf(call))
 		}
 		parent, child := w.unparenParent(cur)
 		switch p := parent.(type) {
@@ -271,8 +272,18 @@ func (w *valueWalk) keepsNothing(x syntax.Expr) bool {
 			if syntax.Node(p.X) != child {
 				return false
 			}
-			for _, v := range []syntax.Expr{p.Key, p.Value} {
-				if v != nil && w.l.holdsValue(w.typeOf(v)) {
+			// The key and element types of the ranged value: a binding
+			// declared by the range has no type of its own in Uses.
+			t := w.typeOf(cur.(syntax.Expr))
+			if n, ok := t.(*check.Named); ok {
+				t = n.Underlying()
+			}
+			parts := []check.Type{elemOf(t)}
+			if m, ok := t.(*check.Map); ok {
+				parts = append(parts, m.Key)
+			}
+			for _, pt := range parts {
+				if !plainData(pt) {
 					return false
 				}
 			}
@@ -281,6 +292,56 @@ func (w *valueWalk) keepsNothing(x syntax.Expr) bool {
 			return false
 		}
 	}
+}
+
+// plainData reports a type whose values reach no storage another value
+// may share: a basic type, or a record, tuple, array, union or machine
+// made of such. Stricter than holdsValue, which does not look into a
+// union's variants (Option[[]int] holds a slice) and passes a function or
+// a pointer: a lent read keeps no part of any of these.
+func plainData(t check.Type) bool {
+	return plainDataSeen(t, map[check.Type]bool{})
+}
+
+func plainDataSeen(t check.Type, seen map[check.Type]bool) bool {
+	if t == nil {
+		return false
+	}
+	if seen[t] {
+		return true
+	}
+	seen[t] = true
+	if n, ok := t.(*check.Named); ok {
+		t = n.Underlying()
+	}
+	all := func(ts ...check.Type) bool {
+		for _, e := range ts {
+			if !plainDataSeen(e, seen) {
+				return false
+			}
+		}
+		return true
+	}
+	switch u := t.(type) {
+	case *check.Basic:
+		return true
+	case *check.Array:
+		return all(u.Elem)
+	case *check.Tuple:
+		return all(u.Types...)
+	case *check.Union:
+		return u.Row == nil && all(u.Variants...)
+	case *check.MachineType:
+		return all(u.State)
+	case *check.Struct:
+		for _, f := range u.Fields {
+			if !plainDataSeen(f.Type, seen) {
+				return false
+			}
+		}
+		return true
+	}
+	return false
 }
 
 // pureRead reports a function whose Go body is a runtime/v1 body marked
