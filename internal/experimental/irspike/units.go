@@ -286,4 +286,5 @@ var reasonUnits = []struct{ prefix, unit string }{
 	{"function type with several results", "G6"},
 	{"call of a function value *", "G6"},
 	{"call of a value of a named function type", "G6"},
+	{"same-place call of another form", "G1"}, // the update form's rebinding (ir_forms_update.go, IRF-4)
 }
