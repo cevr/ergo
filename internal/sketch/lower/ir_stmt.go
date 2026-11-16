@@ -324,6 +324,9 @@ func (b *irBuilder) stmt(s syntax.Stmt) []*irStmt {
 		if lp != nil && lp.Domain == check.LoopRange {
 			return b.countLoop(s, lp) // ir_pkg.go
 		}
+		if lp != nil && lp.Domain == check.LoopSeq {
+			return b.seqRange(s, lp) // ir_range.go
+		}
 		if lp == nil || !goRange(lp.Domain) { // ir_pkg.go
 			b.gate("for-in over a non-slice")
 		}
