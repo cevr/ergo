@@ -117,13 +117,15 @@ func (g *fgen) orderDecls() {
 	// the error row E: the row's Go error, no Go type parameter.
 	g.b.WriteString("type Calm {}\n\ntype Failed[F] { Failure F }\n\ntype Crash[F] = Calm | Failed[F]\n\n")
 	g.b.WriteString("func calm[E](n int, f func(int) int fails E) int fails E {\n\tlet c Crash[E] = Calm\n\tmatch c {\n\tcase Calm:\n\t\t(try f(n)) + 4\n\tcase Failed[E]:\n\t\tn\n\t}\n}\n\n")
-	// tagged takes the length and a byte of a named type over string
-	// (std fs.Text's form).
-	g.b.WriteString("type Tag string\n\nfunc tagged(n int) int {\n\tlet t = Tag(\"ab\\(n)c\")\n\tlen(t)*100 + int(t[len(t)-2])\n}\n\n")
+	// tagged takes the length, a byte and a cut of a named type over
+	// string (std fs.Text's form).
+	g.b.WriteString("type Tag string\n\nfunc tagged(n int) int {\n\tlet t = Tag(\"ab\\(n)c\")\n\tlet u = t[1:len(t)-1]\n\tlen(t)*100 + int(t[len(t)-2]) + len(u)*7 + int(u[0])\n}\n\n")
 	// cut takes slices of a slice: both bounds, each one left out, three
 	// indices (whose cap the append sees), a slice changed after it is
-	// cut, and a low bound that can pass the end (a defect).
-	g.b.WriteString("func cut(n int) int {\n\tlet xs = []int{n, n + 1, n + 2, n + 3, n + 4}\n\tlet a = xs[1:4]\n\tlet b = xs[:n%4+1]\n\tlet c = xs[n%3:]\n\tlet d = a[1:2:3]\n\tlet g = d.Append(7)\n\tlet mut e = xs[1:3]\n\te[0] = 99\n\tlen(a)*100000 + a[2]*10000 + len(b)*1000 + c[0]*100 + len(g)*10 + xs[1] + e[0] + len(xs[n%7:])\n}\n\n")
+	// cut, and a low bound that can pass the end (a defect). Then the same
+	// of a string (FLIP F4), whose two-byte é a cut by byte offset can
+	// split: a sub-string is bytes, never runes.
+	g.b.WriteString("func cut(n int) int {\n\tlet xs = []int{n, n + 1, n + 2, n + 3, n + 4}\n\tlet a = xs[1:4]\n\tlet b = xs[:n%4+1]\n\tlet c = xs[n%3:]\n\tlet d = a[1:2:3]\n\tlet g = d.Append(7)\n\tlet mut e = xs[1:3]\n\te[0] = 99\n\tlet s = \"\u00e9\\(n)xyz\"\n\tlet h = s[1:4]\n\tlet k = s[:n%4+1]\n\tlet m = s[n%3+2:]\n\tlet strs = len(h)*7 + int(h[0]) + len(k)*3 + int(m[0]) + len(s[n%11:])\n\tlen(a)*100000 + a[2]*10000 + len(b)*1000 + c[0]*100 + len(g)*10 + xs[1] + e[0] + len(xs[n%7:]) + strs\n}\n\n")
 	// here's last parameter is the call's site, which a call leaves out.
 	g.b.WriteString("func here(n int, at CallSite) int {\n\tn + at.Line*1000 + at.Column*7 + len(at.File) % 5\n}\n\n")
 	g.b.WriteString("func settled(n int) int {\n\tmatch settle(n) {\n\tcase Enter[Pt] as d:\n\t\td.Next.A * 3\n\tcase Stay[Pt] as d:\n\t\td.Next.B - 7\n\tcase Ignore:\n\t\t5\n\tcase Reject:\n\t\t11\n\t}\n}\n\n")
