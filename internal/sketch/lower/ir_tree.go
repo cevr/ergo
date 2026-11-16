@@ -27,8 +27,9 @@ package lower
 //
 // The tree visits arms in the order its tests decide, not in source
 // order, and the compiler's DWARF scopes must open at positions that do
-// not decrease (dwarfgen's marker): monotone moves a scope's position up
-// to the last one written before it.
+// not decrease (dwarfgen's marker): irScopesIncrease (ir_end.go) moves a
+// scope's position up to the last one written before it, in the tree as
+// in the rest of the body.
 //
 // A scalar-form local as a subject is gathered first, as the emitter's
 // headerValue does (ir_scalar.go). Not yet: a match the tree leaves to the
@@ -199,8 +200,6 @@ func (t *treeIR) write(cols []treeHead, alts [][]*check.Pattern, ep irPos) []*ir
 		}
 		out = []*irStmt{{K: "block", Pos: p, End: ep, Body: body}}
 	}
-	cur := p
-	monotone(out, &cur)
 	return out
 }
 
@@ -390,60 +389,4 @@ func noCase(b *irBuilder, s syntax.Stmt, p irPos) *irStmt {
 	}
 	msg := &irExpr{K: "const", Pos: p, T: "string", V: "ergo: defect: no case of the match at " + at + " matched"}
 	return &irStmt{K: "panic", Pos: p, X: msg}
-}
-
-// monotone moves the scope positions of list up, in the order the
-// compiler marks them, so that none comes before the one marked before
-// it: a switch's position, each case's, its default's (ElsePos), its end;
-// an if's position, its then block, its end, its else block; a loop's
-// position, body and end. cur is the last position marked.
-func monotone(list []*irStmt, cur *irPos) {
-	up := func(p *irPos) {
-		if *p == (irPos{}) {
-			return
-		}
-		if posBefore(*p, *cur) {
-			*p = *cur
-		}
-		*cur = *p
-	}
-	for _, s := range list {
-		switch s.K {
-		case "switch", "tswitch":
-			up(&s.Pos)
-			for _, c := range s.Cases {
-				up(&c.Pos)
-				monotone(c.Body, cur)
-			}
-			if len(s.Else) > 0 {
-				up(&s.ElsePos)
-				monotone(s.Else, cur)
-			}
-			up(&s.End)
-		case "if":
-			up(&s.Pos)
-			monotone(s.Then, cur)
-			up(&s.End)
-			if len(s.Else) > 0 {
-				up(&s.ElsePos)
-				monotone(s.Else, cur)
-				up(&s.ElseEnd)
-			}
-		default:
-			if s.End != (irPos{}) {
-				up(&s.Pos)
-				monotone(s.Then, cur)
-				monotone(s.Body, cur)
-				up(&s.End)
-			}
-		}
-	}
-}
-
-// posBefore reports a before b in one file.
-func posBefore(a, b irPos) bool {
-	if a[0] != b[0] {
-		return false
-	}
-	return a[1] < b[1] || a[1] == b[1] && a[2] < b[2]
 }
