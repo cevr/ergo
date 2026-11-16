@@ -227,6 +227,11 @@ func (b *irBuilder) callParts(x *syntax.CallExpr, stmt bool) ([]*irStmt, *irExpr
 		} else {
 			pre, irArgs = b.operands(args)
 		}
+		if fd.method == nil && intrinsic {
+			if e := b.handoverAppend(x, c, irArgs, p); e != nil {
+				return pre, e, false // a hand-over Append (ir_lineage.go)
+			}
+		}
 		b.valueSource(x, c, args, irArgs) // ir_pkg.go
 		if x.Trailing != nil {
 			irArgs = append(irArgs, b.closureLit(nil, x)) // ir_closure.go

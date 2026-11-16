@@ -928,7 +928,8 @@ func (b *irBuilder) consumedForm(x *syntax.CallExpr, body v1.Body, name string) 
 	if b.l.vals == nil || !b.l.vals.consumes[x] || body.Owned == "" {
 		return name
 	}
-	form := b.fc.ownedFormAt(x, body)
+	var form string
+	b.noted(func() { form = b.fc.ownedFormAt(x, body) }) // ir_lineage.go: recorded once the body is built
 	if _, bound := runtimeBindings()[form]; !bound {
 		irNo("std call with no runtime binding")
 	}
