@@ -268,6 +268,9 @@ type irBuilder struct {
 	// the innermost loop: a break there would leave the switch, not the
 	// loop (ir_match.go).
 	switches int
+	// at, when set, is the position of every node built: a view's body
+	// built at its match site takes the site's (ir_view.go).
+	at *irPos
 }
 
 // gate stops the body for reason; a census records it and goes on.
@@ -423,6 +426,9 @@ func (st *irState) intrinsic(f *check.Func) {
 // pos is n's position as the IR spells it. A census also walks bodies
 // outside the program's sources (std); their positions are not needed.
 func (b *irBuilder) pos(n syntax.Node, p syntax.Pos) irPos {
+	if b.at != nil {
+		return *b.at
+	}
 	if _, ok := b.l.sourceOf(n); !ok {
 		if b.st.census != nil {
 			return irPos{}
