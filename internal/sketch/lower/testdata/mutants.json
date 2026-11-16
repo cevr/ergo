@@ -776,24 +776,11 @@
       "name": "existing-27-pure-too-wide",
       "origin": "lower-v1/verify-s5abc/mutants.json",
       "file": "internal/sketch/lower/pure.go",
-      "from": "s := f.Sig\n\tif len(rowElems(s.Errors)) > 0 || len(rowElems(s.Uses)) > 0 {",
-      "to": "s := f.Sig\n\tif len(rowElems(s.Errors)) > 0 {",
+      "from": "\tif len(rowElems(s.Uses)) > 0 {",
+      "to": "\tif len(rowElems(s.Uses)) > 0 && false {",
       "rule": "pureCandidate: pureCandidate reports whether f meets every rule of a pure function but the last's fixed point, with the Ergo-bodied functions its body calls, of any package; info is f's own package's Info.",
       "killers": [],
       "gap": "Equivalent in behaviour: a function whose needs row its body does not use has an empty footprint (the prelude's NewLiveScheduler, needs Ambient), so as a pure function it takes no Env and its output, failures and defects are the same (measured on the std-laws program, wf10 OPT4a r2; survived in the 16d merge, m7b.log). Its only killer was the golden of TestStdLawsAddNoGo, which pinned the Go text; the text is no promise (AGENTS.md Tests)."
-    },
-    {
-      "name": "existing-28-pure-too-wide",
-      "origin": "lower-v1/receipts/s5/mutants-s5c.json",
-      "file": "internal/sketch/lower/pure.go",
-      "from": "\ts := f.Sig\n\tif len(rowElems(s.Errors)) > 0 || len(rowElems(s.Uses)) > 0 {",
-      "to": "\ts := f.Sig\n\tif len(rowElems(s.Uses)) > 0 && len(rowElems(s.Errors)) == 0 {\n\t\treturn nil, true\n\t}\n\tif len(rowElems(s.Errors)) > 0 || len(rowElems(s.Uses)) > 0 {",
-      "rule": "pureCandidate: pureCandidate reports whether f meets every rule of a pure function but the last's fixed point, with the Ergo-bodied functions its body calls, of any package; info is f's own package's Info.",
-      "killers": [
-        "lower:TestStdLawsAddNoGo",
-        "lower:TestErgoRunDefaultMapIsWritable",
-        "lower:TestErgoRunAssignability"
-      ]
     },
     {
       "name": "existing-29-protocol-name-only",
@@ -1506,8 +1493,8 @@
       "name": "t0-pure-ignores-capability-row",
       "origin": "wf10 T0 ts-mutant-ledger (rule of lower pure_test.go TestPureFunctionsTakeNoEnv)",
       "file": "internal/sketch/lower/pure.go",
-      "from": "\tif len(rowElems(s.Errors)) > 0 || len(rowElems(s.Uses)) > 0 {",
-      "to": "\tif len(rowElems(s.Errors)) > 0 {",
+      "from": "\tif len(rowElems(s.Uses)) > 0 {",
+      "to": "\tif false {",
       "rule": "pureCandidate: a function with a capability row is not pure and keeps its environment (spec D5; pure_test.go TestPureFunctionsTakeNoEnv, the needs variant)",
       "killers": [],
       "gap": "Equivalent in behaviour: a function whose needs row its body does not use has an empty footprint (the prelude's NewLiveScheduler, needs Ambient), so as a pure function it takes no Env and its output, failures and defects are the same (measured on the std-laws program, wf10 OPT4a r2; survived in the 16d merge, m7b.log). Its only killer was the golden of TestStdLawsAddNoGo, which pinned the Go text; the text is no promise (AGENTS.md Tests)."
@@ -5814,6 +5801,9 @@
         "lower:TestFloatProductsRound"
       ]
     },
-    {"name":"i20-group-cut-kept","origin":"wf10 I20 (P-ui x H8a)","file":"internal/sketch/std/ui/group.ergo","from":"\tif len(f.groups) <= n {","to":"\tif true {","rule":"A cut (a boundary's body stopped, H8a) takes back the component groups written since its mark: a group whose specs the cut gave back is never kept.","killers":["lower:TestUISkipAgrees"]}
+    {"name":"i20-group-cut-kept","origin":"wf10 I20 (P-ui x H8a)","file":"internal/sketch/std/ui/group.ergo","from":"\tif len(f.groups) <= n {","to":"\tif true {","rule":"A cut (a boundary's body stopped, H8a) takes back the component groups written since its mark: a group whose specs the cut gave back is never kept.","killers":["lower:TestUISkipAgrees"]},
+    {"name":"env-pure-error-row-impure","origin":"wf10 ENV-PURE","file":"internal/sketch/lower/pure.go","from":"\tif len(rowElems(s.Uses)) > 0 {","to":"\tif len(rowElems(s.Errors)) > 0 || len(rowElems(s.Uses)) > 0 {","rule":"pureCandidate: an error row needs no environment, so a failing body with an empty footprint takes none (ENV-PURE)","killers":["lower:TestFailingPureBodyTakesNoEnv"]},
+    {"name":"env-pure-tabulates-failing","origin":"wf10 ENV-PURE","file":"internal/sketch/lower/tabulate.go","from":" || len(rowElems(f.Sig.Errors)) > 0 || !l.isPure(f) {","to":" || !l.isPure(f) {","rule":"findTab: a failing pure body is never tabulated: a failure is no table entry (ENV-PURE)","killers":["lower:TestRefusedFamiliesHaveWitnesses"]},
+    {"name":"env-pure-failing-fact-pure","origin":"wf10 ENV-PURE","file":"internal/sketch/lower/decls.go","from":"fc.entryFacts(f, fd.pure && !fd.fallible)","to":"fc.entryFacts(f, fd.pure)","rule":"entryFacts: a failing pure body exports no fact-pure, so the fact export keeps its model (ENV-PURE)","killers":["lower:TestAssumptionsAgree"]}
   ]
 }

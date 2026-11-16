@@ -11,7 +11,8 @@ import (
 // Tabulated decisions (VI1). A pure function over a finite domain, each
 // parameter an enum (a union whose variants have no fields), a bool or a
 // byte, whose body decides (an if or a match) and whose result holds no
-// reference (no slice, Map, function, pointer or operation value), is
+// reference (no slice, Map, function, pointer or operation value), and
+// that fails with nothing (a failing result is no table entry), is
 // called through a table of its results by the index of its arguments:
 // a parser's Next(state, class) or ClassOf(byte), a switch Go compiles to
 // jumps and compares, becomes one load. The table holds at most tabMax
@@ -79,7 +80,7 @@ func (l *lowerer) findTab(f *check.Func) *tabInfo {
 	if d == nil || d.Body == nil || d.Extern != nil || d.Recv != nil || f.Pkg == nil || f.Pkg.Info == nil || f.Name == "main" || isClose(f) {
 		return nil
 	}
-	if len(f.Sig.TParams) > 0 || len(f.Sig.Results) != 1 || len(f.Sig.Params) == 0 || !l.isPure(f) {
+	if len(f.Sig.TParams) > 0 || len(f.Sig.Results) != 1 || len(f.Sig.Params) == 0 || len(rowElems(f.Sig.Errors)) > 0 || !l.isPure(f) {
 		return nil
 	}
 	if !refFree(f.Sig.Results[0], map[check.Type]bool{}) {

@@ -87,3 +87,52 @@ func checkEnvParams(t *testing.T, m pureModel, code string) {
 	check(m.pure, false)
 	check(m.impure, true)
 }
+
+// TestFailingPureBodyTakesNoEnv (ENV-PURE; np4f-plan item 6): a failing
+// body whose footprint is empty, such as an Atoi written in Ergo, is Go's
+// func(s string) (int, error), with no environment parameter, and so are
+// a body that passes its failure on with try and one that catches it. The
+// environment parameter is the promised form, so the test reads it from
+// the emitted Go in process. Mutant env-pure-error-row-impure (an error
+// row makes a body impure again) fails it.
+func TestFailingPureBodyTakesNoEnv(t *testing.T) {
+	const src = `type Bad { Text string }
+
+func digit(s string, i int) int fails Bad {
+	let d = int(s[i]) - 48
+	if d < 0 || d > 9 {
+		return Bad{Text: s}
+	}
+	d
+}
+
+func atoi(s string) int fails Bad {
+	let mut n = 0
+	for i in 0..len(s) {
+		let d = try digit(s, i)
+		n = n * 10 + d
+	}
+	n
+}
+
+func orZero(s string) int {
+	atoi(s) catch {
+	case Bad:
+		0
+	}
+}
+
+func main() needs Console {
+	Console.Println("\(orZero("12")) \(orZero("x"))")
+}
+`
+	o := lowerSource("envpure", src, false)
+	if len(o.diags) != 0 || o.err != nil || o.panicked != nil {
+		t.Fatalf("lower: %v %v %v", o.diags, o.err, o.panicked)
+	}
+	checkEnvParams(t, pureModel{
+		name:   "envpure",
+		pure:   []string{"digit", "atoi", "orZero"},
+		impure: []string{"main"},
+	}, o.mainGo())
+}

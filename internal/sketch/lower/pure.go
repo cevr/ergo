@@ -18,10 +18,14 @@ import (
 //     (the generated Go main runs it in the root task's environment), and
 //     it is not a checked Close (a release masks its own body in its task,
 //     release.go);
-//   - its checked signature has no error row, no capability row, no
-//     witnessed type parameter, and no Task in its result (a row type
-//     parameter, such as flag.CommandUsage's E, changes nothing: only a
-//     row that holds it, or a call whose row holds it, makes f impure);
+//   - its checked signature has no capability row, no witnessed type
+//     parameter, and no Task in its result; an error row is allowed, since
+//     a typed failure is a returned Go error and needs no environment
+//     (ENV-PURE: a failing body with an empty footprint, such as an Atoi,
+//     is Go's func(s string) (int, error)), though such a body is neither
+//     tabulated nor exported as fact-pure. A row type parameter, such as
+//     flag.CommandUsage's E, changes nothing: only a capability row that
+//     holds it, or a call whose row holds it, makes f impure;
 //   - its frame's footprint is empty (Info.Footprints: no capability, no
 //     task start, no opaque call), so it has no interruption point
 //     (runtime.md, I1);
@@ -139,7 +143,9 @@ func pureCandidate(info *check.Info, f *check.Func) ([]*check.Func, bool) {
 		return nil, false
 	}
 	s := f.Sig
-	if len(rowElems(s.Errors)) > 0 || len(rowElems(s.Uses)) > 0 {
+	// A failure row needs no environment: a typed failure is a returned
+	// Go error (ENV-PURE), so only a capability row makes f impure.
+	if len(rowElems(s.Uses)) > 0 {
 		return nil, false
 	}
 	// A row type parameter by itself decides nothing: a row of f's own
