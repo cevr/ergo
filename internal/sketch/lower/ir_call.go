@@ -3,6 +3,8 @@ package lower
 // IR builder: calls, operation calls and polls. See ir.go.
 
 import (
+	"go/constant"
+
 	"ergo.local/prototype/internal/sketch/check"
 	"ergo.local/prototype/internal/sketch/syntax"
 )
@@ -164,6 +166,12 @@ func (b *irBuilder) callParts(x *syntax.CallExpr, stmt bool) ([]*irStmt, *irExpr
 			// runtime's `type Text string`): Go's len of its bytes.
 			if bt := b.scalarBasic(t); bt == nil || bt.Kind != check.String {
 				irNo("len of a non-slice")
+			}
+			if cv, ok := b.l.info.Values[x.Args[0]]; ok && cv.Kind() == constant.String {
+				// Go's len of a constant string is a constant, which
+				// the emitter's len(Digits) folds to (FLIP F4: fk-board's
+				// mid, under the text check's shape).
+				return nil, b.constant(c.Type, constant.MakeInt64(int64(len(constant.StringVal(cv)))), x, p), false
 			}
 		}
 		return nil, &irExpr{K: "len", Pos: p, X: b.expr(x.Args[0])}, false
