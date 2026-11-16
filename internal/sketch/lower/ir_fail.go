@@ -266,6 +266,9 @@ func (b *irBuilder) catch(x *syntax.CatchExpr, partial bool) ([]*irStmt, *irExpr
 	if call == nil {
 		irNo("catch of a non-call")
 	}
+	if b.catchHasPatterns(x) {
+		return b.patternCatch(x, m, partial) // ir_pattern.go
+	}
 	type arm struct {
 		types []string
 		as    *check.Var

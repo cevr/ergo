@@ -102,7 +102,6 @@ var reasonUnits = []struct{ prefix, unit string }{
 	{"call that passes witnesses", "G4"},
 	{"call with a call site", "G4"},
 	{"call that captures owners", "G4"},
-	{"catch with patterns", "G3b"},        // record patterns, case err, case _: the match tree's
 	{"catch value of another type", "G3"}, // a flat union the arms join to
 	// G3: unions, match, machines; the lowering's representation decides.
 	{"named type that is not a record", "G3"},
@@ -117,7 +116,15 @@ var reasonUnits = []struct{ prefix, unit string }{
 	// A loop-carried union local in tag-and-slots form (scalar.go): a
 	// union representation decision.
 	{"scalar-form local", "G3b"},
-	{"match with patterns", "G3b"},  // the decision tree (matchtree.go)
+	// The decision tree on the IR (ir_pattern.go, FLIP F7 patterns): the
+	// shapes it keeps the source body for.
+	{"match tree *", "G3b"},
+	{"match the tree does not take", "G3b"},
+	{"match column *", "G3b"},
+	{"match case *", "G3b"},
+	{"match on a scalar-form local", "G3b"},
+	{"match subject with an implicit conversion", "G3b"},
+	{"shared arm binding", "G3b"},
 	{"break inside a match", "G3b"}, // Go's break leaves the switch: a labelled loop
 	{"interpolated value of type *", "G3b"},
 	{"machine conversion", "G3b"},

@@ -18,8 +18,9 @@ package lower
 // that has no case _ gets the emitter's defect default (noCase); a
 // checked match is total, so no value reaches it.
 //
-// Not yet: a match the decision tree lowers (patterns other than type
-// tests, several subjects), a match on a scalar-form local or on m.Get(k).
+// A match with other patterns (records, constants, bindings, several
+// subjects) lowers through the decision tree (ir_pattern.go). Not yet: a
+// match on a scalar-form local or on m.Get(k).
 
 import (
 	"strconv"
@@ -60,7 +61,7 @@ func (b *irBuilder) matchValue(s syntax.Expr) ([]*irStmt, *irExpr) {
 // typeMatch is the match s on one subject of a union.
 func (b *irBuilder) typeMatch(s *syntax.TypeSwitchStmt, ret bool, to *yieldTo) []*irStmt {
 	if !b.fc.simpleTypeMatch(s) {
-		irNo("match with patterns")
+		return b.patternMatch(s, ret, to) // ir_pattern.go
 	}
 	x := s.Subjects[0].X
 	if call, ok := unparen(x).(*syntax.CallExpr); ok {
