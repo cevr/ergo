@@ -99,7 +99,9 @@ var reasonUnits = []struct{ prefix, unit string }{
 	{"call of a pointer-receiver method", "G4"},
 	{"call of an extern function", "G4"},
 	{"call that passes owned values", "G4"},
-	{"call that passes witnesses", "G4"},
+	{"call that passes witnesses", "G4"}, // a method with witnesses (ir_witness.go)
+	{"call that passes the caller's witness", "G4"},
+	{"witness without its reserved name", "G4"},
 	{"call with a call site", "G4"},
 	{"call that captures owners", "G4"},
 	{"catch with patterns", "G3b"},        // record patterns, case err, case _: the match tree's

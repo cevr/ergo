@@ -121,7 +121,7 @@ func (b *irBuilder) callParts(x *syntax.CallExpr, stmt bool) ([]*irStmt, *irExpr
 			irNo("call of a pointer-receiver method on a value")
 		case len(b.l.ownedParams(f)) > 0:
 			irNo("call that passes owned values")
-		case len(witnessParams(f.Sig)) > 0:
+		case len(witnessParams(f.Sig)) > 0 && fd.method != nil:
 			irNo("call that passes witnesses")
 		case c.Site != nil:
 			irNo("call with a call site")
@@ -152,6 +152,14 @@ func (b *irBuilder) callParts(x *syntax.CallExpr, stmt bool) ([]*irStmt, *irExpr
 				at = 1
 			}
 			irArgs = append(irArgs[:at:at], append([]*irExpr{env}, irArgs[at:]...)...)
+		}
+		if wits := b.witnessArgs(f, x, p); len(wits) > 0 { // ir_witness.go
+			// After the environment, before the operands (witnessArgs).
+			at := 0
+			if !fd.pure {
+				at = 1
+			}
+			irArgs = append(irArgs[:at:at], append(wits, irArgs[at:]...)...)
 		}
 		if fd.method != nil {
 			return pre, &irExpr{K: "mcall", Pos: p, Name: fd.name, X: irArgs[0], Args: irArgs[1:]}, !fd.pure
