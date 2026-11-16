@@ -1,0 +1,199 @@
+// The laws of a Cache (docs/spec/stdlib.md, Cache). Each runs on a
+// time.Manual that is both the clock and the Scheduler, with a lookup that
+// counts its runs, so a law sees how many lookups ran.
+
+import sync
+import task
+import time
+
+// missing is the failure of the laws' lookup.
+type missing {}
+
+// counting is a lookup that counts each run of it in calls, sleeps
+// pause on the context's Scheduler when pause is above 0, fails missing
+// while failing holds, and gives k*2.
+func counting(calls sync.Ref[int], failing sync.Ref[bool], pause duration) func(k int) int fails missing needs Scheduler {
+	func(k int) int fails missing needs Scheduler {
+		calls.Update(func(n int) int { n + 1 })
+		if pause > 0s {
+			Scheduler.Sleep(pause)
+		}
+		if failing.Get() {
+			return missing
+		}
+		k * 2
+	}
+}
+
+// OneLookupPerKeyInFlight: four Gets of a key while its lookup runs share
+// it: the lookup runs once, each Get gives its value, and a later Get
+// finds it stored. The law waits until each later Get either waits for the
+// lookup or runs one of its own, so a cache that starts a second lookup
+// fails the count rather than hanging.
+law OneLookupPerKeyInFlight(k int) {
+	let m = time.NewManual(0)
+	let calls = sync.NewRef[int](0)
+	with context { Scheduler: m, time.Clock: m } {
+		let c = New[int, int](4, 1h)
+		let look = counting(calls, sync.NewRef[bool](false), 1s)
+		let first = task.Go() { try Get(c, k, look) }
+		for m.Sleepers() == 0 {
+		}
+		let a = task.Go() { try Get(c, k, look) }
+		let b = task.Go() { try Get(c, k, look) }
+		let d = task.Go() { try Get(c, k, look) }
+		for Waiters(c, k)+calls.Get() < 4 {
+		}
+		let shared = InFlight(c) == 1
+		m.Advance(1s)
+		let got = try first.Wait() == k*2 && try a.Wait() == k*2 && try b.Wait() == k*2 && try d.Wait() == k*2
+		shared && got && calls.Get() == 1 && try Get(c, k, look) == k*2 && calls.Get() == 1
+	}
+}
+
+// ExpiresAtTTL: a value stored at time 0 with a ttl of 1 to 5 seconds is
+// a hit until just before the ttl, and gone at it, so the next Get runs
+// the lookup again.
+law ExpiresAtTTL(t int, k int) {
+	let ttl = duration(int64(1+(t%5+5)%5) * int64(1s))
+	let m = time.NewManual(0)
+	let calls = sync.NewRef[int](0)
+	with context { Scheduler: m, time.Clock: m } {
+		let c = New[int, int](4, ttl)
+		let look = counting(calls, sync.NewRef[bool](false), 0s)
+		let stored = try Get(c, k, look) == k*2 && calls.Get() == 1
+		m.Advance(ttl - 1ns)
+		let kept = try Get(c, k, look) == k*2 && calls.Get() == 1 && Peek(c, k) == Some[int]{Value: k * 2}
+		m.Advance(1ns)
+		let gone = Peek(c, k) == None
+		stored && kept && gone && try Get(c, k, look) == k*2 && calls.Get() == 2
+	}
+}
+
+// NeverOverCapacity: after each Get of keys 0 to 7, the cache holds what a
+// model of least-recently-used eviction holds, never more than its
+// capacity, and the lookup ran once per Get of a key the model lacked.
+law NeverOverCapacity(keys []int, n int) {
+	let capacity = 1 + (n%4+4)%4
+	let m = time.NewManual(0)
+	let calls = sync.NewRef[int](0)
+	with context { Scheduler: m, time.Clock: m } {
+		let c = New[int, int](capacity, 1h)
+		let look = counting(calls, sync.NewRef[bool](false), 0s)
+		let mut order = []int{}
+		let mut misses = 0
+		let mut ok = true
+		for raw in keys {
+			let k = (raw%8 + 8) % 8
+			let mut rest = []int{}
+			for o in order {
+				if o != k {
+					rest = rest.Append(o)
+				}
+			}
+			if len(rest) == len(order) {
+				misses = misses + 1
+			}
+			rest = rest.Append(k)
+			let from = if len(rest) > capacity { len(rest) - capacity } else { 0 }
+			let mut next = []int{}
+			for i in from..len(rest) {
+				next = next.Append(rest[i])
+			}
+			order = next
+			ok = ok && try Get(c, k, look) == k*2 && calls.Get() == misses
+			ok = ok && Len(c) == len(order) && Len(c) <= capacity
+			for o in order {
+				ok = ok && Peek(c, o) == Some[int]{Value: o * 2}
+			}
+		}
+		ok
+	}
+}
+
+// InterruptedWaiterLeavesTheLookup: a Get stopped while it waits for
+// another Get's lookup stops waiting, and the lookup runs on: its Get
+// gives the value, and it is stored, after one run.
+law InterruptedWaiterLeavesTheLookup(k int) {
+	let m = time.NewManual(0)
+	let calls = sync.NewRef[int](0)
+	with context { Scheduler: m, time.Clock: m } {
+		let c = New[int, int](4, 1h)
+		let look = counting(calls, sync.NewRef[bool](false), 1s)
+		let first = task.Go() { try Get(c, k, look) }
+		for m.Sleepers() == 0 {
+		}
+		let w = task.Go() { try Get(c, k, look) }
+		for Waiters(c, k) == 0 {
+		}
+		w.Stop()
+		let left = Waiters(c, k) == 0 && InFlight(c) == 1
+		m.Advance(1s)
+		left && try first.Wait() == k*2 && calls.Get() == 1 && Peek(c, k) == Some[int]{Value: k * 2}
+	}
+}
+
+// LeaderStopHandsOver: when the Get that runs a lookup is stopped, nothing
+// is stored, and a Get that waited for it runs the lookup itself.
+law LeaderStopHandsOver(k int) {
+	let m = time.NewManual(0)
+	let calls = sync.NewRef[int](0)
+	with context { Scheduler: m, time.Clock: m } {
+		let c = New[int, int](4, 1h)
+		let look = counting(calls, sync.NewRef[bool](false), 1s)
+		let first = task.Go() { try Get(c, k, look) }
+		for m.Sleepers() == 0 {
+		}
+		let w = task.Go() { try Get(c, k, look) }
+		for Waiters(c, k) == 0 {
+		}
+		first.Stop()
+		for calls.Get() < 2 || m.Sleepers() == 0 {
+		}
+		m.Advance(1s)
+		try w.Wait() == k*2 && calls.Get() == 2 && Len(c) == 1
+	}
+}
+
+// FailureIsNotCached: a failed lookup is the Get's failure and stores
+// nothing, so the next Get runs the lookup again; its value is stored.
+law FailureIsNotCached(k int) {
+	let m = time.NewManual(0)
+	let calls = sync.NewRef[int](0)
+	let failing = sync.NewRef[bool](true)
+	with context { Scheduler: m, time.Clock: m } {
+		let c = New[int, int](4, 1h)
+		let look = counting(calls, failing, 0s)
+		let got = Get(c, k, look) catch {
+		case missing:
+			-1
+		}
+		let none = got == -1 && Len(c) == 0 && InFlight(c) == 0 && Peek(c, k) == None
+		failing.Set(false)
+		none && try Get(c, k, look) == k*2 && calls.Get() == 2 && try Get(c, k, look) == k*2 && calls.Get() == 2
+	}
+}
+
+// InvalidateDropsTheFlight: a lookup in flight when its key is invalidated
+// gives its Get the value but stores nothing, and the next Get runs a new
+// lookup.
+law InvalidateDropsTheFlight(k int) {
+	let m = time.NewManual(0)
+	let calls = sync.NewRef[int](0)
+	with context { Scheduler: m, time.Clock: m } {
+		let c = New[int, int](4, 1h)
+		let look = counting(calls, sync.NewRef[bool](false), 1s)
+		let first = task.Go() { try Get(c, k, look) }
+		for m.Sleepers() == 0 {
+		}
+		Invalidate(c, k)
+		let dropped = InFlight(c) == 0
+		m.Advance(1s)
+		let gave = try first.Wait() == k*2 && Len(c) == 0
+		let next = task.Go() { try Get(c, k, look) }
+		for m.Sleepers() == 0 {
+		}
+		m.Advance(1s)
+		dropped && gave && try next.Wait() == k*2 && calls.Get() == 2 && Len(c) == 1
+	}
+}

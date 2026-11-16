@@ -30,6 +30,7 @@ var (
 	_ = declarePrograms("TestStdTextLawsRun", testBuildProgram("stdtext", stdTextLawsProbe))
 	_ = declarePrograms("TestSyncLaws", testBuildProgram("synclaws", syncLawsProbe))
 	_ = declarePrograms("TestStdPubsubLawsRun", testBuildProgram("stdpubsub", stdPubsubLawsProbe))
+	_ = declarePrograms("TestStdCacheLawsRun", testBuildProgram("stdcache", stdCacheLawsProbe))
 	_ = declarePrograms("TestStdTimeLawsRun", testBuildProgram("stdtime", stdTimeLawsProbe))
 	_ = declarePrograms("TestExecLaws", testBuildProgram("execlaws", execLawsProbe))
 	_ = declarePrograms("TestFlagLaws", testBuildProgram("flaglaws", flagLawTests))

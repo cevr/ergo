@@ -1,0 +1,228 @@
+// Package cache memoizes lookups by key (Effect's Cache; docs/spec/
+// stdlib.md, Cache). A Get of a key the cache holds gives the stored
+// value; a Get of a key it lacks runs its lookup once, and every other Get
+// of that key while the lookup runs waits for it and shares its value
+// (stampede protection; Go's x/sync/singleflight, whose Do also takes the
+// function per call). A value lives until its
+// time to live passes on the context's time.Clock; the cache holds at most
+// its capacity of values and drops the least recently used first.
+//
+// A failed lookup is not stored: its failure is the Get's that ran it, and
+// each Get that waited for it runs the lookup again, one at a time (rows
+// have no value form, so a failure is not handed to another caller). A
+// lookup whose Get is stopped stores nothing either; a Get that waited for
+// it takes the lookup over. A Get that waits and is stopped leaves the
+// lookup running for the others.
+//
+// It is Ergo over std sync, with no runtime body. Every copy of a Cache is
+// the same cache.
+
+import scope
+import sync
+import time
+
+// Cache holds values of V by key. Its fields are unexported, so only New
+// makes one.
+type Cache[K comparable, V] { state sync.Ref[table[K, V]], capacity int, ttl duration }
+
+// table is the cache's state: the stored values, the lookups in flight,
+// the use counter that orders values by their last use, and the next
+// flight's id.
+type table[K comparable, V] { values Map[K, slot[V]], flights Map[K, flight[V]], tick int, next int }
+
+// slot is a stored value, when it expires and when it was last used.
+type slot[V] { value V, expires time.Time, used int }
+
+// flight is a lookup in flight: its id, the value it gives its waiters
+// (None: it stored nothing, so a waiter runs the lookup again) and how many
+// Gets wait for it.
+type flight[V] { id int, done sync.Deferred[Option[V]], waiters sync.Ref[int] }
+
+// step is what a Get does: give a stored value, wait for a lookup in
+// flight, or run the lookup itself.
+type step[V] = hit[V] | join[V] | lead[V]
+
+type hit[V] { value V }
+
+type join[V] { f flight[V] }
+
+type lead[V] { f flight[V] }
+
+// New is an empty cache that keeps each value for ttl and holds at most
+// capacity values. A capacity below 1 is a defect. A ttl of 0 or less
+// keeps nothing, so each Get runs its lookup, though Gets at once still
+// share one.
+func New[K comparable, V](capacity int, ttl duration) Cache[K, V] {
+	if capacity < 1 {
+		Unreachable("cache.New: the capacity is 1 or more")
+	}
+	Cache[K, V]{state: sync.NewRef[table[K, V]](table[K, V]{values: Map[K, slot[V]]{}, flights: Map[K, flight[V]]{}, tick: 0, next: 0}), capacity: capacity, ttl: ttl}
+}
+
+// Get gives the value of k: the stored one while it has not expired, else
+// the value of the lookup in flight for k, else the value of lookup(k),
+// which it runs and stores. It fails with lookup's failure when it ran
+// lookup and lookup failed. The lookups of one key are expected to agree:
+// a Get that waits takes the value of the lookup another Get passed.
+// Waiting for another Get's lookup is an interruption point.
+func Get[K comparable, V, F, R](c Cache[K, V], k K, lookup func(k K) V fails F needs R) V fails F needs R | time.Clock {
+	for {
+		let now = time.Clock.Now()
+		let s = sync.Modify(c.state, func(t table[K, V]) (step[V], table[K, V]) { claim(t, k, now) })
+		match s {
+		case hit[V] as h:
+			return h.value
+		case join[V] as j:
+			match await(j.f) {
+			case Some[V] as v:
+				return v.Value
+			case None:
+			}
+		case lead[V] as l:
+			return try run(c, k, l.f, lookup)
+		}
+	}
+}
+
+// claim is Get's step on the table at now.
+func claim[K comparable, V](t table[K, V], k K, now time.Time) (step[V], table[K, V]) {
+	match t.values.Get(k) {
+	case Some[slot[V]] as s:
+		if now.Before(s.Value.expires) {
+			let used = slot[V]{value: s.Value.value, expires: s.Value.expires, used: t.tick}
+			return (hit[V]{value: s.Value.value}, table[K, V]{values: t.values.Put(k, used), flights: t.flights, tick: t.tick + 1, next: t.next})
+		}
+	case None:
+	}
+	match t.flights.Get(k) {
+	case Some[flight[V]] as f:
+		return (join[V]{f: f.Value}, t)
+	case None:
+	}
+	let f = flight[V]{id: t.next, done: sync.NewDeferred[Option[V]](), waiters: sync.NewRef[int](0)}
+	(lead[V]{f: f}, table[K, V]{values: t.values.Delete(k), flights: t.flights.Put(k, f), tick: t.tick, next: t.next + 1})
+}
+
+// await waits for f's value, counted among f's waiters while it waits.
+func await[V](f flight[V]) Option[V] {
+	f.waiters.Update(func(n int) int { n + 1 })
+	scope.OnExit() {
+		f.waiters.Update(func(n int) int { n - 1 })
+	}
+	sync.Wait(f.done)
+}
+
+// run is the lookup of k as f: on success it stores the value, unless an
+// Invalidate dropped f, and gives it to f's waiters. When it fails or its
+// task stops, its exit action stores nothing and tells the waiters to run
+// the lookup again.
+func run[K comparable, V, F, R](c Cache[K, V], k K, f flight[V], lookup func(k K) V fails F needs R) V fails F needs R | time.Clock {
+	scope.OnExit() {
+		match sync.Peek(f.done) {
+		case None:
+			settle(c, k, f, None)
+		case Some[Option[V]]:
+		}
+	}
+	let v = try lookup(k)
+	settle(c, k, f, Some[V]{Value: v})
+	v
+}
+
+// settle ends f: it leaves the table when it is still k's flight, its
+// value is stored as of the clock's reading now, and its waiters wake with
+// its result.
+func settle[K comparable, V](c Cache[K, V], k K, f flight[V], result Option[V]) needs time.Clock {
+	let now = time.Clock.Now()
+	c.state.Update(func(t table[K, V]) table[K, V] {
+		match t.flights.Get(k) {
+		case Some[flight[V]] as g:
+			if g.Value.id != f.id {
+				return t
+			}
+		case None:
+			return t
+		}
+		match result {
+		case Some[V] as v:
+			let stored = slot[V]{value: v.Value, expires: now.Add(c.ttl), used: t.tick}
+			evict(table[K, V]{values: t.values.Put(k, stored), flights: t.flights.Delete(k), tick: t.tick + 1, next: t.next}, c.capacity)
+		case None:
+			table[K, V]{values: t.values, flights: t.flights.Delete(k), tick: t.tick, next: t.next}
+		}
+	})
+	let _ = sync.Complete(f.done, result)
+}
+
+// evict drops the least recently used values of t until it holds at most
+// capacity. Each drop scans the values once.
+func evict[K comparable, V](t table[K, V], capacity int) table[K, V] {
+	let mut values = t.values
+	for len(values) > capacity {
+		let mut least = t.tick
+		let mut victim Option[K] = None
+		for k, s in values {
+			if s.used < least {
+				least = s.used
+				victim = Some[K]{Value: k}
+			}
+		}
+		match victim {
+		case Some[K] as v:
+			values = values.Delete(v.Value)
+		case None:
+			Unreachable("cache: a stored value was used before the counter's reading")
+		}
+	}
+	table[K, V]{values: values, flights: t.flights, tick: t.tick, next: t.next}
+}
+
+// Peek is the stored value of k while it has not expired, and None
+// otherwise. It never waits, never runs the lookup and does not count as
+// a use.
+func Peek[K comparable, V](c Cache[K, V], k K) Option[V] needs time.Clock {
+	let now = time.Clock.Now()
+	match c.state.Get().values.Get(k) {
+	case Some[slot[V]] as s:
+		if now.Before(s.Value.expires) {
+			return Some[V]{Value: s.Value.value}
+		}
+		None
+	case None:
+		None
+	}
+}
+
+// Invalidate drops the value of k. A lookup of k in flight still gives its
+// value to the Gets that wait for it, but stores nothing, and the next Get
+// runs a new lookup.
+func Invalidate[K comparable, V](c Cache[K, V], k K) {
+	c.state.Update(func(t table[K, V]) table[K, V] {
+		table[K, V]{values: t.values.Delete(k), flights: t.flights.Delete(k), tick: t.tick, next: t.next}
+	})
+}
+
+// InvalidateAll drops every value, as Invalidate of each key.
+func InvalidateAll[K comparable, V](c Cache[K, V]) {
+	c.state.Update(func(t table[K, V]) table[K, V] {
+		table[K, V]{values: Map[K, slot[V]]{}, flights: Map[K, flight[V]]{}, tick: t.tick, next: t.next}
+	})
+}
+
+// Len is how many values the cache holds, expired ones that no Get has
+// dropped yet included.
+func Len[K comparable, V](c Cache[K, V]) int { len(c.state.Get().values) }
+
+// InFlight is how many lookups run now.
+func InFlight[K comparable, V](c Cache[K, V]) int { len(c.state.Get().flights) }
+
+// Waiters is how many Gets wait for the lookup of k in flight; 0 when none
+// runs.
+func Waiters[K comparable, V](c Cache[K, V], k K) int {
+	match c.state.Get().flights.Get(k) {
+	case Some[flight[V]] as f:
+		f.Value.waiters.Get()
+	case None:
+		0
+	}
+}
