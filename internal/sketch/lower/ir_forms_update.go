@@ -150,16 +150,47 @@ func (b *irBuilder) updateAssign(s *syntax.AssignStmt, v *check.Var, i int) ([]*
 func inPlaceKey(f *check.Func) pkgKey { return pkgKey{"in place", f} }
 
 // reserveInPlace gives, in the naming pass, the name of the worker of
-// each same-place function of pkgs.
+// each same-place function of pkgs that a rebinding x = f(…x…) in pkgs
+// calls: a function no rebinding calls gets no worker (inPlaceOf).
 func (l *lowerer) reserveInPlace(pkgs []*check.Package) {
 	if l.ir == nil || !updateFormOn() {
 		return
 	}
+	param := map[*check.Func]int{}
 	for _, p := range pkgs {
-		for _, f := range l.canon.funcs(p) {
-			if inPlaceParam(f) >= 0 {
-				l.pkgName(inPlaceKey(f), f.Name+"InPlace")
+		for _, g := range l.canon.funcs(p) {
+			if g.Decl == nil || g.Decl.Body == nil || g.Pkg == nil || g.Pkg.Info == nil {
+				continue
 			}
+			info := g.Pkg.Info
+			syntax.Inspect(g.Decl.Body, func(n syntax.Node) bool {
+				s, ok := n.(*syntax.AssignStmt)
+				if !ok || s.Tok != syntax.ASSIGN || len(s.Lhs) != 1 || len(s.Rhs) != 1 {
+					return true
+				}
+				lhs, isID := s.Lhs[0].(*syntax.Ident)
+				call, isCall := unparen(s.Rhs[0]).(*syntax.CallExpr)
+				if !isID || !isCall {
+					return true
+				}
+				c := info.Calls[call]
+				if c == nil || c.Kind != check.CallFunc || c.Func == nil {
+					return true
+				}
+				f := c.Func
+				j, seen := param[f]
+				if !seen {
+					j = inPlaceParam(f)
+					param[f] = j
+				}
+				if j < 0 {
+					return true
+				}
+				if id, ok := unparen(argOf(call, c, j)).(*syntax.Ident); ok && info.Uses[id] != nil && info.Uses[id] == info.Uses[lhs] {
+					l.pkgName(inPlaceKey(f), f.Name+"InPlace")
+				}
+				return true
+			})
 		}
 	}
 }
@@ -277,11 +308,11 @@ func samePlaceReturns(body *syntax.BlockStmt, of func(syntax.Expr) bool) bool {
 }
 
 // inPlaceOf is the parameter index of fd's worker and its Go name, or -1:
-// a same-place function of the program's own bodies whose Go form takes
+// a same-place function whose Go form takes
 // the parameter where a pointer can stand (a function's parameter, or a
 // method's value receiver).
 func (l *lowerer) inPlaceOf(fd *funcDecl) (int, string) {
-	if l.ir == nil || !updateFormOn() || fd == nil || fd.extern != "" || fd.library || fd.fallible || fd.ptr {
+	if l.ir == nil || !updateFormOn() || fd == nil || fd.extern != "" || fd.fallible || fd.ptr {
 		return -1, ""
 	}
 	f := fd.fn
@@ -289,7 +320,11 @@ func (l *lowerer) inPlaceOf(fd *funcDecl) (int, string) {
 	if j < 0 || len(l.ownedParams(f)) > 0 || (fd.method != nil && j != 0) {
 		return -1, ""
 	}
-	return j, l.pkgName(inPlaceKey(f), f.Name+"InPlace")
+	name, called := l.pkgNames[inPlaceKey(f)] // reserveInPlace: a rebinding calls it
+	if !called {
+		return -1, ""
+	}
+	return j, name
 }
 
 // updateCall is the IR of x = call, x the local i of v, when call is a
