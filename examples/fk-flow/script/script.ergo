@@ -248,7 +248,7 @@ func actsOf(line string) []Step fails Bad {
 // show prints the lines of now whose part (the words before the first
 // ": ") was absent from shown or read otherwise, and names the parts of
 // shown that are gone; it is now.
-func show(shown []string, now []string) []string {
+func show(shown []string, now []string) []string needs Console {
 	for l in now {
 		let mut same = false
 		for s in shown {

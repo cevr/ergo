@@ -83,6 +83,8 @@ func after(b Box, d Decision[Box, []Effect]) Box {
 	match d {
 	case Emit[Box, []Effect] as e:
 		e.Next
+	case Tell[Box, []Effect] as t:
+		t.Next
 	case Enter[Box] as e:
 		e.Next
 	case Stay[Box] as s:
@@ -135,7 +137,7 @@ law OnlyAPickSelects(size int where 1 <= size && size <= 6, ops []int) {
 		let out = match d {
 		case Emit[Box, []Effect] as e:
 			e.Output
-		case Enter[Box], Stay[Box], Ignore, Reject, Done[[]Effect]:
+		case Enter[Box], Stay[Box], Tell[Box, []Effect], Ignore, Reject, Done[[]Effect]:
 			[]Effect{}
 		}
 		let want = match sig {

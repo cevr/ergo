@@ -2,6 +2,7 @@
 // computes, boot faults and clock moves.
 
 import fkengine/engine
+import fkengine/memory
 import fkengine/screen
 import time
 

@@ -218,7 +218,7 @@ func press(name string) ui.Act {
 
 // show prints the lines of now whose part (the words before the first
 // ": ") was absent from shown or read otherwise, and is now.
-func show(shown []string, now []string) []string {
+func show(shown []string, now []string) []string needs Console {
 	for l in now {
 		let mut same = false
 		for s in shown {

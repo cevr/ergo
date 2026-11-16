@@ -113,7 +113,7 @@ func timing(d Desk) Option[machines.Work[Signal, time.Clock | Scheduler]] {
 	if slices.IndexFunc(d.Rows, sending) < 0 {
 		return None
 	}
-	Some{machines.Work{Listen: func(send func(s Signal)) needs time.Clock | Scheduler {
+	Some{machines.Work[Signal, time.Clock | Scheduler]{Start: func(send entry func(s Signal)) needs time.Clock | Scheduler {
 		let now = time.Clock.Now()
 		let mut first Option[due] = None
 		for r in d.Rows {

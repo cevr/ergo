@@ -98,6 +98,8 @@ func Step(p Page, sig Signal) Decision[Page, []Command] {
 		let (b, effects) = match d {
 		case Emit[listbox.Box, []listbox.Effect] as e:
 			(e.Next, e.Output)
+		case Tell[listbox.Box, []listbox.Effect] as t:
+			(t.Next, t.Output)
 		case Stay[listbox.Box] as s:
 			(s.Next, []listbox.Effect{})
 		case Enter[listbox.Box] as e:
@@ -142,6 +144,8 @@ func fromTable(p Page, d Decision[query.Route, table.Replace]) Decision[Page, []
 	match d {
 	case Emit[query.Route, table.Replace] as e:
 		Emit[Page, []Command]{Next: Page{..p, Route: e.Next}, Output: []Command{Replace{Path: e.Output.Path}}}
+	case Tell[query.Route, table.Replace] as t:
+		Tell[Page, []Command]{Next: Page{..p, Route: t.Next}, Output: []Command{Replace{Path: t.Output.Path}}}
 	case Enter[query.Route] as e:
 		Enter[Page]{Next: Page{..p, Route: e.Next}}
 	case Stay[query.Route] as s:
@@ -159,6 +163,8 @@ func commandsOf(d Decision[query.Route, table.Replace]) []Command {
 	match d {
 	case Emit[query.Route, table.Replace] as e:
 		[]Command{Replace{Path: e.Output.Path}}
+	case Tell[query.Route, table.Replace] as t:
+		[]Command{Replace{Path: t.Output.Path}}
 	case Enter[query.Route], Stay[query.Route], Ignore, Reject, Done[table.Replace]:
 		[]Command{}
 	}
@@ -175,6 +181,8 @@ func Commands(d Decision[Page, []Command]) []Command {
 	match d {
 	case Emit[Page, []Command] as e:
 		e.Output
+	case Tell[Page, []Command] as t:
+		t.Output
 	case Enter[Page], Stay[Page], Ignore, Reject, Done[[]Command]:
 		[]Command{}
 	}
@@ -192,7 +200,7 @@ law AListChoiceIsTheTableChoice(q query.Query, diet bool, i int where 0 <= i && 
 	let opened = match Step(p, OnList{Filter: f, Signal: listbox.Pressed{Selected: 0}}) {
 	case Stay[Page] as s:
 		s.Next
-	case Emit[Page, []Command], Enter[Page], Ignore, Reject, Done[[]Command]:
+	case Emit[Page, []Command], Tell[Page, []Command], Enter[Page], Ignore, Reject, Done[[]Command]:
 		return false
 	}
 	let d = Step(opened, OnList{Filter: f, Signal: listbox.Picked{Index: i}})
@@ -201,7 +209,7 @@ law AListChoiceIsTheTableChoice(q query.Query, diet bool, i int where 0 <= i && 
 	let after = match d {
 	case Emit[Page, []Command] as e:
 		e.Next
-	case Enter[Page], Stay[Page], Ignore, Reject, Done[[]Command]:
+	case Enter[Page], Stay[Page], Tell[Page, []Command], Ignore, Reject, Done[[]Command]:
 		return false
 	}
 	Commands(d) == want && !Box(after, f).Open && after.Route == p.Route

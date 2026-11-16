@@ -9,8 +9,6 @@
 // clock: a time.Manual, so a script of minutes takes no wall time. With
 // -stats it also prints the work of each press.
 
-import fkengine/engine
-import fkengine/memory
 import fkengine/script
 import flag
 import io

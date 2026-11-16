@@ -96,7 +96,7 @@ func flowView(f *ui.Frame[app.Signal], fl flow.Field) {
 // whose press at x asks for the value at x of the range (the scene keeps
 // it in range and on its step). A move is no press: the Area cannot tell
 // a drag from a hover, so only a press sets the value (gap FK12-g1).
-func slider(f *ui.Frame[app.Signal], label string, value float64, lo float64, hi float64, set escaping func(v float64) scene.Signal) {
+func slider(f *ui.Frame[app.Signal], label string, value float64, lo float64, hi float64, set own func(v float64) scene.Signal) {
 	ui.Area(f, label, ui.Plain(), func(e ui.PointerEvent) Option[app.Signal] {
 		match e.Phase {
 		case ui.Down:
