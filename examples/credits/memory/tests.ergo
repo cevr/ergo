@@ -36,28 +36,31 @@ test OneRacerWins {
 	assert (x == "client-a at 2" && y == "stale at 2") || (x == "stale at 2" && y == "client-b at 2")
 }
 
-// applied10 is a grant of 10 to account-1 under key-1, as text.
-func applied10(m Accounts) string {
-	let r = Apply(m, "key-1", credits.Grant{Account: "account-1", Amount: 10}) catch {
+// grantText is a grant of amount to account-1 under key, as its receipt's
+// text.
+func grantText(m Accounts, key string, amount int64) string {
+	let r = Apply(m, key, credits.Grant{Account: "account-1", Amount: amount}) catch {
 	case credits.Conflict, credits.Insufficient, credits.BadAmount:
 		return "refused"
 	}
-	"seq \(r.Seq) balance \(r.Balance)"
+	"seq \(r.Seq)"
 }
 
-// Two clients send one command under one key at once (a retry that races
-// the first try): in every schedule both get the one receipt and the
-// balance moves once.
+// A command races its retry, and the retry's client sends another
+// command first: in every schedule both tries of key-1 get one receipt,
+// and the balance holds key-1's grant once and key-2's.
 test SameKeyOneEffectUnderRace {
 	let m = NewAccounts()
-	let a = task.Go() { applied10(m) }
-	let b = task.Go() { applied10(m) }
-	assert a.Wait() == "seq 1 balance 10"
-	assert b.Wait() == "seq 1 balance 10"
+	let a = task.Go() { grantText(m, "key-1", 10) }
+	let b = task.Go() {
+		let _ = grantText(m, "key-2", 5)
+		grantText(m, "key-1", 10)
+	}
+	assert a.Wait() == b.Wait()
 	let acct = Read(m, "account-1") catch {
 	case credits.Missing:
 		assert false
 		return
 	}
-	assert acct.Balance == 10
+	assert acct.Balance == 15
 }
