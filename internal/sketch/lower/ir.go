@@ -371,6 +371,8 @@ type irBuilder struct {
 	params  map[int]bool
 	hoisted map[hoistKey]int
 	entry   []*irStmt
+	// updates are the update forms of the body's literals (ir_forms_update.go).
+	updates map[*irExpr]updateFact
 }
 
 // gate stops the body for reason; a census records it and goes on.
@@ -445,6 +447,7 @@ func (st *irState) body(fc *funcCtx, fd *funcDecl, params []*check.Var, gates []
 			census = name + " (" + g + ")"
 		}
 	}
+	defer st.updateWorker(b, fd, params, gates, drop, &ok) // ir_forms_update.go: after finish
 	defer st.finish(b, pkg, census, f.Decl, f.Pkg.Std(), &ok)
 	// A library body (a std body the program reaches, written with no
 	// //line directive) takes an IR body as a sourced one does: its
