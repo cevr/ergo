@@ -190,7 +190,7 @@ var reasonUnits = []struct{ prefix, unit string }{
 	{"type argument with no value", "G4"}, // a task's T bound by a block with no value
 	{"type *check.TypeParam", "G4"},
 	{"for-in over a non-slice", "G4"},
-	{"Seq loop *", "G4"}, // F7-range (ir_range.go): the Seq loops it leaves
+	{"Seq loop *", "G4"},  // F7-range (ir_range.go): the Seq loops it leaves
 	{"call kind 1", "G4"}, // CallOp: an operation-type value's operation
 	{"call kind 4", "G4"}, // CallConversion
 	{"Go type spelling *", "G4"},
