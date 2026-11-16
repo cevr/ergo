@@ -63,6 +63,7 @@ type handoverGen struct {
 	doc     []int           // the root doc
 	store   []hbag          // the root st's bags
 	reads   int             // the lets r1, r2, … of the store's reads
+	keeps   int             // the lets kc0, kc1, … the catch arms keep or yield
 	reached map[string]bool
 }
 
@@ -117,7 +118,78 @@ func (g *handoverGen) stmt() {
 		}
 		return hbag{items: append(append([]int(nil), b.items...), v), n: b.n}
 	}
-	switch k := g.r.IntN(31); k {
+	ow := func(xs []int, v int) []int {
+		t := append([]int(nil), xs...)
+		if len(t) > 0 {
+			t[0] = v
+		}
+		return append(t, v)
+	}
+	switch k := g.r.IntN(35); k {
+	case 31, 32, 33:
+		// A hand-over across a handled failure (REUSE RU2, own-catch):
+		// m = capped(m, …) catch { … }, whose callee fails before it
+		// writes its owned parameter. The arm yields a fresh value (31),
+		// m itself (32), m after keeping it in kc<n>, or a live let kc<n>,
+		// which the join must copy (33).
+		cap := g.r.IntN(len(g.m.items) + 2)
+		fails := len(g.m.items) >= cap
+		arm := fmt.Sprintf("Bag{Items: []int{%d}, N: 0}", v)
+		name := map[int]string{31: "root catch fresh", 32: "root catch yields itself", 33: "root catch arm keeps it"}[k]
+		other := k == 33 && g.keeps%2 == 1
+		if other {
+			name = "root catch yields another binding"
+		}
+		g.reached[name] = true
+		kc := ""
+		var kept hbag
+		switch k {
+		case 32:
+			arm = "m"
+		case 33:
+			kc = fmt.Sprintf("kc%d", g.keeps)
+			g.keeps++
+			if other {
+				g.line(fmt.Sprintf("let %s = Bag{Items: []int{%d, %d}, N: 0}", kc, v+1, v+2))
+				kept = hbag{items: []int{v + 1, v + 2}}
+				arm = kc
+			} else {
+				g.line(fmt.Sprintf("let mut %s = Bag{Items: []int{}, N: 0}", kc))
+				arm = kc + " = m\n\t\tm"
+			}
+		}
+		g.line(fmt.Sprintf("m = capped(m, %d, %d) catch {\n\tcase Full:\n\t\t%s\n\t}", v, cap, arm))
+		switch {
+		case !fails:
+			g.m = hbag{items: ow(g.m.items, v), n: g.m.n}
+		case k == 31:
+			g.m = hbag{items: []int{v}}
+		case other:
+			g.m = kept.copy()
+		case k == 33:
+			kept = g.m.copy()
+		}
+		if len(g.m.items) > 0 {
+			g.line(fmt.Sprintf("m.Items[0] = %d", v+5))
+			g.m.items[0] = v + 5
+		}
+		if kc != "" {
+			g.print(kc+".Items", kept.items)
+		}
+	case 34:
+		// cappedLate fails after it writes through ow, a nested owning
+		// call: it does not own b, so the arm yields m as it was.
+		g.reached["root catch late failure"] = true
+		cap := g.r.IntN(len(g.m.items) + 2)
+		g.line(fmt.Sprintf("m = cappedLate(m, %d, %d) catch {\n\tcase Full:\n\t\tm\n\t}", v, cap))
+		if t := ow(g.m.items, v); len(t) <= cap {
+			g.m = hbag{items: t, n: g.m.n}
+		}
+		g.print("m.Items", g.m.items)
+		if len(g.m.items) > 0 {
+			g.line(fmt.Sprintf("m.Items[0] = %d", v+6))
+			g.m.items[0] = v + 6
+		}
 	case 26:
 		// A window of the root kept in a let, then the root written.
 		g.reached["window kept"] = true
@@ -497,6 +569,37 @@ func digAfter(xs []int, v int) string {
 	dig(xs)
 }
 
+type Full { Cap int }
+
+// ow writes its owned xs's first item, then appends.
+func ow(xs []int, v int) []int {
+	let mut t = xs
+	if len(t) > 0 {
+		t[0] = v
+	}
+	t.Append(v)
+}
+
+// capped fails before it writes its owned b (RU2, own-catch).
+func capped(b Bag, v int, cap int) Bag fails Full {
+	if len(b.Items) >= cap {
+		return Full{Cap: cap}
+	}
+	let mut t = b
+	t.Items = ow(t.Items, v)
+	t
+}
+
+// cappedLate writes, then may fail: it does not own b.
+func cappedLate(b Bag, v int, cap int) Bag fails Full {
+	let mut t = b
+	t.Items = ow(t.Items, v)
+	if len(t.Items) > cap {
+		return Full{Cap: cap}
+	}
+	t
+}
+
 // trim reslices a borrowed field into itself: no copy (own-reslice).
 func trim(b *Bag) {
 	if len(b.Items) > 0 {
@@ -618,7 +721,7 @@ func TestHandoverAgrees(t *testing.T) {
 		}
 	}
 	if *handoverSeed == 0 {
-		for _, s := range []string{"push", "branch", "ring on a live let", "root rings", "inline append on a live let", "grow", "cut", "root takes a push", "root pushes", "concat on a root", "concat on a live let", "concat on a dead local", "store add", "peek Kind", "peek Item", "peek Push", "peek Pass", "peek Method", "root read then write", "root reslices", "root takes a let's cut", "let keeps the root", "trim through a borrow", "root threads arms", "arm on a live let", "root mk", "mk on a live let", "root both", "window kept", "window kept by a call", "window popped", "window read", "window read in flight"} {
+		for _, s := range []string{"push", "branch", "ring on a live let", "root rings", "inline append on a live let", "grow", "cut", "root takes a push", "root pushes", "concat on a root", "concat on a live let", "concat on a dead local", "store add", "peek Kind", "peek Item", "peek Push", "peek Pass", "peek Method", "root read then write", "root reslices", "root takes a let's cut", "let keeps the root", "trim through a borrow", "root threads arms", "arm on a live let", "root mk", "mk on a live let", "root both", "window kept", "window kept by a call", "window popped", "window read", "window read in flight", "root catch fresh", "root catch yields itself", "root catch arm keeps it", "root catch yields another binding", "root catch late failure"} {
 			if !reached[s] {
 				t.Errorf("seeds %v never write %q", seeds, s)
 			}

@@ -141,6 +141,34 @@ test Pop {
 	assert len(s.xs) == 1
 }
 `,
+	"own-catch": `type Full { Cap int }
+
+type Set { xs []int }
+
+func InsertCapped(s Set, x int, cap int) Set fails Full {
+	if len(s.xs) >= cap {
+		return Full{Cap: cap}
+	}
+	let mut t = s
+	t.xs = t.xs.Append(x)
+	t
+}
+
+func fill(n int) int {
+	let mut a = Set{xs: []int{}}
+	for i in 0..n {
+		a = InsertCapped(a, i, 3) catch {
+		case Full:
+			a
+		}
+	}
+	len(a.xs)
+}
+
+func main() needs Console {
+	Console.Println("\(fill(5))")
+}
+`,
 	"own-ref-in-place": `import sync
 
 type Tally { Seen []int, N int }

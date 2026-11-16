@@ -220,6 +220,15 @@ var shortcuts = []shortcut{
 		mutant:     "own-ref-in-place-cloned-init",
 		referenced: func() bool { return !valueOwned() },
 	},
+	{
+		name:       "own-catch",
+		class:      valueClass,
+		admission:  "catchTaken",
+		reference:  "valueLowering=copy",
+		agreement:  "TestHandoverAgrees",
+		mutant:     "reuse-catch-arm-shares",
+		referenced: func() bool { return !valueOwned() },
+	},
 }
 
 // shortcutNamed is the registry's row named name.
