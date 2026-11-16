@@ -1,6 +1,7 @@
 package lower
 
 import (
+	"slices"
 	"strings"
 
 	"ergo.local/prototype/internal/sketch/check"
@@ -1294,7 +1295,8 @@ func (w *valueWalk) consumes() {
 // consumedUse is the one use of the parameter vv of f that a call
 // consumes (types.md, Bindings 2, consumed arguments), or nil: vv is read
 // once, in the body's own frame and outside any loop, as an operand of a
-// call, itself or a field path of it, at a position the call consumes
+// call, itself, a field path of it or a literal that holds it, at a
+// position the call consumes
 // (consumedAt); and f cannot fail after that read. Such a parameter is
 // owned (V5): its callers pass it unshared, so the call it reaches takes
 // it over.
@@ -1328,6 +1330,18 @@ func (w *valueWalk) consumedUse(f *check.Func, vv *vvar) syntax.Expr {
 				return nil
 			}
 			x = p
+		case *syntax.KeyValueExpr:
+			// A field value of a literal (V5).
+			if p.Value != x {
+				return nil
+			}
+			x = p
+		case *syntax.CompositeLit:
+			// The literal holds x, and is stored whole where it goes.
+			if p.Base == x || !slices.Contains(p.Elts, x) {
+				return nil
+			}
+			x = p
 		case *syntax.CallExpr:
 			if use = w.consumedAt(p, x); use == nil {
 				return nil
@@ -1344,8 +1358,8 @@ func (w *valueWalk) consumedUse(f *check.Func, vv *vvar) syntax.Expr {
 
 // consumedAt is x when it is the operand of call at a position the call
 // consumes, or nil: the first operand of a std function whose runtime/v1
-// body has an owned form (v1.Body.Owned), or an owned parameter (V5) of a
-// function with an Ergo body.
+// body has an owned form (v1.Body.Owned), the element of an Append, or an
+// owned parameter (V5) of a function with an Ergo body.
 func (w *valueWalk) consumedAt(call *syntax.CallExpr, x syntax.Expr) syntax.Expr {
 	c := w.info.Calls[call]
 	if c == nil || c.Kind != check.CallFunc || c.Func == nil || call.Trailing != nil {
@@ -1362,6 +1376,11 @@ func (w *valueWalk) consumedAt(call *syntax.CallExpr, x syntax.Expr) syntax.Expr
 	case at < 0:
 		return nil
 	case at == 0 && w.l.ownedForm(c.Func) != "":
+		return x
+	case at == 1 && preludeAppend(c.Func) && len(ops) == 2 && !w.spreads(call, x):
+		// The element of an Append, which the result stores (V5):
+		// ui.Fill's p.ops = p.ops.Append(FillOp{Path: path, …}) takes
+		// path over (LY P-ui-flow §3 2a).
 		return x
 	}
 	for _, p := range w.l.ownedParams(c.Func) {

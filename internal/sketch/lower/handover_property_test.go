@@ -187,6 +187,13 @@ func (g *handoverGen) stmt() {
 			g.out.WriteString("," + hdig(alive))
 		}
 		g.out.WriteString(" ")
+		// And a store through a borrow of an owned parameter (V5).
+		g.line(fmt.Sprintf("out = out + viaShelf(b%d, %d) + \" \"", i, v))
+		box0, box1 := append([]int(nil), src.items...), []int{800 + v, v + 1}
+		if len(box0) > 0 {
+			box0[0] = 700 + v
+		}
+		g.out.WriteString(fmt.Sprintf("%s,%s,%s ", hdig(src.items), hdig(box0), hdig(box1)))
 	case 34:
 		// The threaded helpers called on a let mut.
 		g.reached["thread via a call"] = true
@@ -763,6 +770,30 @@ func viaRef(b Bag, x int) string {
 	"\(a),\(c),\(d)," + dig(e.Items) + ",\(e.N)"
 }
 
+// A shelf stores bags through a borrow: shelve's b is read once, as a
+// field of the literal its Append stores, so b is owned (V5) and a caller
+// copies only an argument it keeps (LY's ui.Fill).
+type Box { B Bag }
+
+type Shelf { boxes []Box }
+
+func shelve(s *Shelf, b Bag) {
+	s.boxes = s.boxes.Append(Box{B: b})
+}
+
+// viaShelf shelves a live b and a fresh literal, then writes each stored
+// bag: b must not change.
+func viaShelf(b Bag, x int) string {
+	let mut s = Shelf{boxes: []Box{}}
+	shelve(&s, b)
+	shelve(&s, Bag{Items: []int{x, x + 1}, N: 0})
+	if len(s.boxes[0].B.Items) > 0 {
+		s.boxes[0].B.Items[0] = 700 + x
+	}
+	s.boxes[1].B.Items[0] = 800 + x
+	dig(b.Items) + "," + dig(s.boxes[0].B.Items) + "," + dig(s.boxes[1].B.Items)
+}
+
 type Pair { A []int, B []int }
 
 // viaSpread updates a live let: the update keeps B, which shares b's
@@ -951,6 +982,10 @@ func TestHandoverAgrees(t *testing.T) {
 	// that only len reads again with no copy (V1).
 	if b := body(programs[0].mainGo(), "viaSpread"); b == "" || strings.Contains(b, "ergoClonePair(") || strings.Contains(b, "Clone(alive)") {
 		t.Errorf("the rule's viaSpread copies the whole base or alive:\n%s", b)
+	}
+	// shelve owns its b, so a fresh argument reaches its body uncopied (V5).
+	if !strings.Contains(programs[0].mainGo(), "shelveOwned(") {
+		t.Errorf("the rule does not own shelve's b")
 	}
 	for name, copies := range map[string]bool{"peekKind": false, "peekItem": true, "peekPass": true, "trim": false, "peekWinLoop": true, "peekWinAround": false} {
 		b := body(programs[0].mainGo(), name)
