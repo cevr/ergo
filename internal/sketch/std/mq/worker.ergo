@@ -156,7 +156,7 @@ func Serve[P, S, R](j Job[P, S], o Options, handle own func(p P) S fails Transie
 	for _ in 0..takers {
 		tasks.Go(set, func() needs Store | Scheduler | time.Clock | R {
 			for {
-				take(j, o, handle, flights)
+				take(j, o, flights, handle)
 			}
 		}) catch {
 		case tasks.Closed:
@@ -226,7 +226,7 @@ func beat(o Options, flights sync.Ref[[]flight]) needs Store | time.Clock {
 
 // take claims one job of j and runs it, or waits for a wake, a delayed
 // job's time, or Poll.
-func take[P, S, R](j Job[P, S], o Options, handle own func(p P) S fails Transient | Unrecoverable needs R, flights sync.Ref[[]flight]) needs Store | Scheduler | time.Clock | R {
+func take[P, S, R](j Job[P, S], o Options, flights sync.Ref[[]flight], handle own func(p P) S fails Transient | Unrecoverable needs R) needs Store | Scheduler | time.Clock | R {
 	let c = Store.Claim(j.Queue, []string{j.Name}, o.Lock, time.Clock.Now()) catch {
 	case Unavailable:
 		Scheduler.Sleep(o.Poll)
@@ -255,13 +255,13 @@ func take[P, S, R](j Job[P, S], o Options, handle own func(p P) S fails Transien
 			},
 		})
 	case Claimed as k:
-		runOne(j, o, handle, flights, k)
+		runOne(j, o, flights, k, handle)
 	}
 }
 
 // runOne runs the claimed job k and acknowledges its end. An exit before
 // the acknowledgement (the worker stops) releases the job.
-func runOne[P, S, R](j Job[P, S], o Options, handle own func(p P) S fails Transient | Unrecoverable needs R, flights sync.Ref[[]flight], k Claimed) needs Store | Scheduler | time.Clock | R {
+func runOne[P, S, R](j Job[P, S], o Options, flights sync.Ref[[]flight], k Claimed, handle own func(p P) S fails Transient | Unrecoverable needs R) needs Store | Scheduler | time.Clock | R {
 	let id = k.Job.ID
 	let cancel = queue.New[int](1)
 	let settled = sync.NewRef(false)
@@ -294,7 +294,7 @@ func runOne[P, S, R](j Job[P, S], o Options, handle own func(p P) S fails Transi
 		return
 	}
 	let event = tasks.Race([]func() Event needs Scheduler | R{
-		func() Event needs Scheduler | R { attempt(j, o, handle, payload) },
+		func() Event needs Scheduler | R { attempt(j, o, payload, handle) },
 		func() Event needs Scheduler | R {
 			let _ = cancel.Pop() catch {
 			case queue.Closed:
@@ -321,18 +321,18 @@ func runOne[P, S, R](j Job[P, S], o Options, handle own func(p P) S fails Transi
 }
 
 // attempt runs handle on p once, under the run timeout, as an Event.
-func attempt[P, S, R](j Job[P, S], o Options, handle own func(p P) S fails Transient | Unrecoverable needs R, p P) Event needs Scheduler | R {
+func attempt[P, S, R](j Job[P, S], o Options, p P, handle own func(p P) S fails Transient | Unrecoverable needs R) Event needs Scheduler | R {
 	if o.Timeout <= 0s {
-		return outcomeOf(j, handle, p)
+		return outcomeOf(j, p, handle)
 	}
-	timeout.After(o.Timeout) { outcomeOf(j, handle, p) } catch {
+	timeout.After(o.Timeout) { outcomeOf(j, p, handle) } catch {
 	case timeout.Expired:
 		TimedOut
 	}
 }
 
 // outcomeOf is handle's end on p as an Event.
-func outcomeOf[P, S, R](j Job[P, S], handle own func(p P) S fails Transient | Unrecoverable needs R, p P) Event needs R {
+func outcomeOf[P, S, R](j Job[P, S], p P, handle own func(p P) S fails Transient | Unrecoverable needs R) Event needs R {
 	let v = handle(p) catch {
 	case err:
 		return match err {
