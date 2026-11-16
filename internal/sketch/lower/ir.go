@@ -288,6 +288,7 @@ func lowerIRModule(u Unit, tests *testLowering, formsOff bool) ([]File, map[stri
 	if err != nil {
 		return nil, nil, irModule{}, nil, err
 	}
+	code = l.ir.flatEnd(l, code) // ir_forms_flat.go
 	if err := l.ir.refuseFallbacks(); err != nil { // ir_fallback.go
 		return nil, nil, irModule{}, nil, err
 	}
@@ -334,6 +335,10 @@ type irState struct {
 	// builder stopped at, with their reasons (ir_fallback.go).
 	noFallback bool
 	fallbacks  []IRCensusFunc
+	// flat is each function's flat convention, nil for none, and
+	// flatType its struct's Go name (ir_forms_flat.go).
+	flat     map[*check.Func]*flatRes
+	flatType string
 }
 
 // restart empties st for a lowering that runs again from the start
@@ -598,6 +603,8 @@ type irBuilder struct {
 	// fuse is the fused match whose callee body is being built: its
 	// results jump to the match's arms (ir_forms_match.go).
 	fuse *fuseSite
+	// flatRets are the forms of the body's returns (ir_forms_flat.go).
+	flatRets map[*irStmt]string
 }
 
 // gate stops the body for reason; a census records it and goes on.
@@ -745,6 +752,7 @@ func (st *irState) body(fc *funcCtx, fd *funcDecl, params []*check.Var, gates []
 		b.part(func() { b.goType(b.result, f.Decl) })
 	}
 	b.ops = &irOpBody{f: f, env: b.env} // ir_forms_op.go
+	slots := b.next // the Go parameters' (ir_forms_flat.go)
 	b.fn = &irFunc{Name: name, Pos: b.pos(f.Decl, f.Decl.Pos()), End: b.pos(f.Decl, f.Decl.Body.Rbrace)}
 	b.names = b.tempNames(f.Decl.Body)            // ir_fail.go
 	b.strVars = strBufVars(b.l.info, f.Decl.Body) // strbuf.go
@@ -772,7 +780,8 @@ func (st *irState) body(fc *funcCtx, fd *funcDecl, params []*check.Var, gates []
 	if st.census != nil {
 		return false
 	}
-	b.ownDone(name) // ir_own.go
+	b.flatSplit(f, name, slots) // ir_forms_flat.go
+	b.ownDone(name)             // ir_own.go
 	st.out.Funcs = append(st.out.Funcs, *b.fn)
 	st.inlineCallee(b, fd, params) // ir_forms_inline.go
 	st.report.IR = append(st.report.IR, name)
