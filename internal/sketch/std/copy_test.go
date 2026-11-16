@@ -278,7 +278,7 @@ var stdCopyBaseline = []string{
 	// mq: follow-up flat-union-std (lane G's std-unions work): a std union
 	// lowers to an interface, a user one to the flat form.
 	"mq",
-	// mq/memory: follow-up join-under-directive (no unit owns it yet): a
+	// mq/memory: follow-up join-under-directive (IR2's): a
 	// std body joins a call into its assignment, a user body keeps the
 	// temporary.
 	"mq/memory",
