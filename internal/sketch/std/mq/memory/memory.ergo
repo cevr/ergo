@@ -2,10 +2,12 @@
 // reference provider of the mq laws (effect-mq's MemoryJobStore), and a
 // queue for a program whose jobs need not outlive it. Its whole state is
 // one value in a sync.Ref, and each operation is one sync.Modify of it,
-// so each is atomic. A wake-up ends its waiters' queues inside the same
-// Modify as the change that causes it, so no stop can come between them;
-// End never waits and is no stop point, where a Push is one, and a stop
-// inside a Modify would leave the Ref poisoned.
+// so each is atomic. A Modify's function is pure: it runs no queue
+// operation and holds no interruption point, so a stop of the caller
+// never lands inside it (a stop there would leave the Ref poisoned). A
+// change that wakes waiters moves them to the store's woken list in its
+// Modify; the operation ends their queues in an exit action, which runs
+// masked even when the caller is stopped, so no wake is lost.
 // It never fails: the failure rows are the contract's.
 
 import mq
@@ -32,7 +34,8 @@ type waiter { id int64, queues []string, wake queue.Queue[int] }
 
 // world is the store: the jobs by id, the last sequence number, id and
 // token, the wake count with the count of each queue's last wake, the
-// paused queues and the waiters.
+// paused queues, the waiters, and the woken waiters whose queues an
+// exit action of the operation that woke them ends (flush).
 type world {
 	jobs    Map[string, entry],
 	seq     int64,
@@ -42,6 +45,7 @@ type world {
 	wakes   Map[string, int64],
 	paused  Map[string, bool],
 	waiters []waiter,
+	woken   []waiter,
 }
 
 // Store is a memory store. Its values are copies of one store: each sees
@@ -50,22 +54,32 @@ type Store { w sync.Ref[world] } implements mq.Store
 
 // NewStore is an empty store.
 func NewStore() Store {
-	Store{w: sync.NewRef(world{jobs: Map[string, entry]{}, seq: 0, ids: 0, tokens: 0, version: 0, wakes: Map[string, int64]{}, paused: Map[string, bool]{}, waiters: []waiter{}})}
+	Store{w: sync.NewRef(world{jobs: Map[string, entry]{}, seq: 0, ids: 0, tokens: 0, version: 0, wakes: Map[string, int64]{}, paused: Map[string, bool]{}, waiters: []waiter{}, woken: []waiter{}})}
 }
 
 // signal is w after a change that may make a job of queue runnable: the
-// wake count rises, and each waiter of queue is woken and dropped.
+// wake count rises, and each waiter of queue moves to woken.
 func signal(w world, q string) world {
 	let v = w.version + 1
 	let mut left = []waiter{}
+	let mut woke = w.woken
 	for x in w.waiters {
 		if waits(x, q) {
-			x.wake.End()
+			woke = woke.Append(x)
 		} else {
 			left = left.Append(x)
 		}
 	}
-	world{..w, version: v, wakes: w.wakes.Put(q, v), waiters: left}
+	world{..w, version: v, wakes: w.wakes.Put(q, v), waiters: left, woken: woke}
+}
+
+// flush ends the queues of the woken waiters. Each operation that may
+// signal runs it in an exit action.
+func flush(s Store) {
+	let woke = sync.Modify(s.w, func(w world) ([]waiter, world) { (w.woken, world{..w, woken: []waiter{}}) })
+	for x in woke {
+		x.wake.End()
+	}
 }
 
 func waits(x waiter, q string) bool {
@@ -95,6 +109,7 @@ func zero() time.Time { time.Unix(0, 0) }
 
 // Enqueue keeps the job r asks for, unless its ID is a job's already.
 func Enqueue(s Store, r mq.Request, now time.Time) mq.Enqueued fails mq.Unavailable {
+	scope.OnExit() { flush(s) }
 	sync.Modify(s.w, func(w world) (mq.Enqueued, world) {
 		let mut ids = w.ids
 		let id = match r.ID {
@@ -273,6 +288,7 @@ func cancelled(e entry, now time.Time) entry {
 
 // Ack ends the run that token holds with o.
 func Ack(s Store, id string, token int64, o mq.Outcome, now time.Time) fails mq.LockLost | mq.NotFound | mq.Unavailable {
+	scope.OnExit() { flush(s) }
 	let verdict = sync.Modify(s.w, func(w world) (string, world) {
 		let (v, e) = held(w, id, token)
 		if v != "" {
@@ -303,6 +319,7 @@ func Ack(s Store, id string, token int64, o mq.Outcome, now time.Time) fails mq.
 
 // Release gives the job that token holds back as Waiting.
 func Release(s Store, id string, token int64, now time.Time) fails mq.LockLost | mq.NotFound | mq.Unavailable {
+	scope.OnExit() { flush(s) }
 	let verdict = sync.Modify(s.w, func(w world) (string, world) {
 		let (v, e) = held(w, id, token)
 		if v != "" {
@@ -339,6 +356,7 @@ func ExtendLocks(s Store, locks []mq.Lock, lock duration, now time.Time) mq.Exte
 
 // RecoverStalled takes back the Active jobs whose lock ended.
 func RecoverStalled(s Store, maxStalls int, now time.Time) []mq.Recovered fails mq.Unavailable {
+	scope.OnExit() { flush(s) }
 	sync.Modify(s.w, func(w world) ([]mq.Recovered, world) {
 		let mut out = w
 		let mut got = []mq.Recovered{}
@@ -441,6 +459,7 @@ func Cancel(s Store, id string, now time.Time) fails mq.NotFound | mq.NotCancell
 
 // Rerun runs a Failed job again with a fresh budget.
 func Rerun(s Store, id string, now time.Time) fails mq.NotFound | mq.NotRetryable | mq.Unavailable {
+	scope.OnExit() { flush(s) }
 	let (verdict, state) = sync.Modify(s.w, func(w world) ((string, mq.State), world) {
 		match w.jobs.Get(id) {
 		case Some[entry] as e:
@@ -471,6 +490,7 @@ func Pause(s Store, q string) fails mq.Unavailable {
 
 // Resume ends a pause of q and wakes its waiters.
 func Resume(s Store, q string) fails mq.Unavailable {
+	scope.OnExit() { flush(s) }
 	s.w.Update(func(w world) world {
 		if w.paused.Get(q) == None {
 			return w
