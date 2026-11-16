@@ -1,7 +1,7 @@
 # scripts/opcount: `credits bench N` applies N commands under N keys to
 # memory's ledger (grants, spends, transfers). The cost of one apply is the
 # slope between the two sizes. The control is the hand Go program with one
-# mutex over two maps (wf10 STORES EX5).
+# mutex over two maps (wf10 EX5).
 unit apply
 sizes 200000 1200000
 args bench {n}

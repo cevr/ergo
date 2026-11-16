@@ -2,7 +2,7 @@
 # memory outbox and sink: one commit with three entries, then one delivery
 # pass that sends and settles the three. The cost of one change is the
 # slope between the two sizes. The control is the hand Go program with one
-# mutex over a map and a slice (wf10 STORES EX5).
+# mutex over a map and a slice (wf10 EX5).
 unit change
 sizes 50000 300000
 args bench {n}
