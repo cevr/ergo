@@ -195,6 +195,13 @@ var reasonUnits = []struct{ prefix, unit string }{
 	{"Go type spelling *", "G4"},
 	{"witness parameter", "G4"},
 	{"generic body", "G4"},
+	// F2's (59b5a95fa) new refusals, unowned on flip: TestIRCoverage was
+	// red there (FLIP OPC, round 2).
+	{"type parameter outside its declaration", "G4"},
+	{"type parameter in another package's generic type *", "G4"},
+	{"runtime leaf's generic function in a generic body", "G4"},
+	{"record field of a converted value", "G1"},
+	{"literal of *", "G1"},
 	{"owned parameters", "G4"},
 	{"known-callback variant", "G4"},
 	{"copy for a known record", "G4"},

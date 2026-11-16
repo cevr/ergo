@@ -208,6 +208,7 @@ func TestRuntime199EnvTypeReaders(t *testing.T) {
 		"irBuilder.opsConv":        "the IR's operations adapter: a nil *Env where no environment is bound, no closure (ir_with.go, IRG6)",
 		"irBuilder.sigType":        "the IR's function type, typeCtx.funcType's uniform shape: no body (ir_closure.go, IRG6 r2)",
 		"irBuilder.closureLit":     "the IR's function literal: its *Env parameter, a local of the IR body; the derivative writes the closure (ir_closure.go, IRG6 r2)",
+		"irBuilder.adaptOperand":   "the IR's adapter of a std body's function parameter: a task block's Env copy, a local of the adapter, as envClosure's childEnv; the derivative writes the closure (ir_adapt.go, FLIP OPC-adapt)",
 		"lowerer.envCopier":        "the copier interface and join of a held row: method headers copyEnv(d *Env, s Env), no closure (inforce.go)",
 		"lowerer.capsType":         "a capability set's copier type: a method header copyEnv(d *Env, s Env), no closure (inforce.go)",
 	}
@@ -225,6 +226,9 @@ func TestRuntime199EnvTypeReaders(t *testing.T) {
 	otherClosure := map[string]string{
 		"lowerer.rootTask": "a root task's body takes the task and builds the root Env inside",
 		"lowerer.initOnce": "the Once.Do body and its recover take no parameter; they run in the caller's task, on ergoInitRun's env",
+		// The IR adapter's strings are Go type spellings (func(…) T,
+		// struct{}) of an IR literal, not closure text.
+		"irBuilder.adaptOperand": "an IR function literal of the std body's Go parameter type: it takes the runner's task or the body's own parameters, never an Env (ir_adapt.go)",
 	}
 	src.owners(func(owner string, decl ast.Decl) {
 		if !readers[owner] || owner == "funcCtx.envClosure" || otherClosure[owner] != "" {
