@@ -47,9 +47,9 @@
       "file": "internal/sketch/lower/expr.go",
       "from": "func (fc *funcCtx) typeOf(x syntax.Expr) check.Type {\n",
       "to": "func (fc *funcCtx) typeOf(x syntax.Expr) check.Type {\n\t_ = fc.l.pkg.Std()\n",
-      "rule": "The standard library gets no special treatment: a new read of std membership in the compiler has no row of std-privileges.txt.",
-      "killers": ["internal/residue:TestCompilerReadsNoStdMembership"],
-      "anchor": {"tests": ["internal/residue:TestCompilerReadsNoStdMembership"]}
+      "rule": "The standard library gets no special treatment: a new read of std membership in the compiler has no row of privilege-keys.txt.",
+      "killers": ["internal/residue:TestNoNewPrivilegeKeys"],
+      "anchor": {"tests": ["internal/residue:TestNoNewPrivilegeKeys"]}
     },
     {
       "name": "residue-name-through-constant",
@@ -58,8 +58,8 @@
       "from": "// typeOf is x's checked type.\n",
       "to": "const mutantQueue = \"queue\"\n\nfunc mutantIsQueue(p *check.Package) bool { return p.Path == mutantQueue }\n\n// typeOf is x's checked type.\n",
       "rule": "A comparison with a std package path through a package-level constant is a comparison with the path.",
-      "killers": ["internal/residue:TestCompilerReadsNoStdMembership"],
-      "anchor": {"tests": ["internal/residue:TestCompilerReadsNoStdMembership"]}
+      "killers": ["internal/residue:TestNoNewPrivilegeKeys"],
+      "anchor": {"tests": ["internal/residue:TestNoNewPrivilegeKeys"]}
     },
     {
       "name": "residue-table-key",
@@ -68,28 +68,128 @@
       "from": "// typeOf is x's checked type.\n",
       "to": "var mutantTable = map[string]bool{\"queue.Queue\": true}\n\n// typeOf is x's checked type.\n",
       "rule": "A table keyed by a std name is a decision by name.",
-      "killers": ["internal/residue:TestCompilerReadsNoStdMembership"],
-      "anchor": {"tests": ["internal/residue:TestCompilerReadsNoStdMembership"]}
+      "killers": ["internal/residue:TestNoNewPrivilegeKeys"],
+      "anchor": {"tests": ["internal/residue:TestNoNewPrivilegeKeys"]}
     },
     {
       "name": "residue-debt-grows",
       "origin": "wf10 STD-NOPRIV NP1",
-      "file": "internal/residue/testdata/std-privileges.txt",
-      "from": "language\tinternal/sketch/lower/values.go:preludeAppend\tthe prelude Append\t-\n",
-      "to": "debt\tinternal/sketch/lower/values.go:preludeAppend\tthe prelude Append\tNP6\n",
-      "rule": "The debt list only shrinks: a row may not join it.",
-      "killers": ["internal/residue:TestCompilerReadsNoStdMembership"],
-      "anchor": {"tests": ["internal/residue:TestCompilerReadsNoStdMembership"]}
+      "file": "internal/residue/testdata/privilege-keys.txt",
+      "from": "language\tinternal/sketch/lower/values.go:preludeAppend\tname\t\"Append\"\tthe prelude Append\t-\n",
+      "to": "debt\tinternal/sketch/lower/values.go:preludeAppend\tname\t\"Append\"\tthe prelude Append\tNP6\n",
+      "rule": "The debt list only shrinks: a row may not join it without a dated decision line.",
+      "killers": ["internal/residue:TestNoNewPrivilegeKeys"],
+      "anchor": {"tests": ["internal/residue:TestNoNewPrivilegeKeys"]}
     },
     {
       "name": "residue-scan-skips-package",
       "origin": "wf10 STD-NOPRIV NP1",
-      "file": "internal/residue/std_membership_test.go",
-      "from": "\"internal/sketch/format\", \"internal/sketchfront\", \"internal/tsproj\",\n",
-      "to": "\"internal/sketch/format\", \"internal/sketchfront\",\n",
+      "file": "internal/residue/privilege_keys_test.go",
+      "from": "\"internal/sketch/eval\", \"internal/sketch/exportgen\", \"internal/sketch/facts\",\n",
+      "to": "\"internal/sketch/eval\", \"internal/sketch/exportgen\",\n",
       "rule": "The rule reads every compiler package: a package left out of the scan would hide its reads.",
-      "killers": ["internal/residue:TestCompilerReadsNoStdMembership"],
-      "anchor": {"tests": ["internal/residue:TestCompilerReadsNoStdMembership"]}
+      "killers": ["internal/residue:TestNoNewPrivilegeKeys"],
+      "anchor": {"tests": ["internal/residue:TestNoNewPrivilegeKeys"]}
+    },
+    {
+      "name": "key-second-name-in-listed-function",
+      "origin": "wf10 std-priv SP0",
+      "file": "internal/sketch/check/mappedtext.go",
+      "from": "n.Obj.Name == \"Text\" && n.Obj.Pkg != nil && n.Obj.Pkg.Path == \"fs\" && n.Obj.Pkg.Std()\n",
+      "to": "n.Obj.Name == \"Text\" && n.Obj.Pkg != nil && n.Obj.Pkg.Path == \"fs\" && n.Obj.Pkg.Std() || ok && n.Obj != nil && n.Obj.Pkg != nil && n.Obj.Pkg.Path == \"http\"\n",
+      "rule": "The inventory is keyed by the constant: a second name inside a listed function is a new key.",
+      "killers": ["internal/residue:TestNoNewPrivilegeKeys"],
+      "anchor": {"tests": ["internal/residue:TestNoNewPrivilegeKeys"]}
+    },
+    {
+      "name": "key-through-derived-flag",
+      "origin": "wf10 std-priv SP0",
+      "file": "internal/sketch/lower/expr.go",
+      "from": "// typeOf is x's checked type.\n",
+      "to": "func (fc *funcCtx) mutantFast(f *check.Func) string {\n\tif fc.l.isSourced(f.Pkg) {\n\t\treturn \"fast\"\n\t}\n\treturn \"\"\n}\n\n// typeOf is x's checked type.\n",
+      "rule": "A decision through a flag derived from membership (isSourced) is a privilege key.",
+      "killers": ["internal/residue:TestNoNewPrivilegeKeys"],
+      "anchor": {"tests": ["internal/residue:TestNoNewPrivilegeKeys"]}
+    },
+    {
+      "name": "key-new-derived-flag",
+      "origin": "wf10 std-priv SP0",
+      "file": "internal/sketch/lower/expr.go",
+      "from": "// typeOf is x's checked type.\n",
+      "to": "func (l *lowerer) shipped(p *check.Package) bool { return p.Std() }\n\nfunc (l *lowerer) mutantShipped(p *check.Package) string {\n\tif l.shipped(p) {\n\t\treturn \"std\"\n\t}\n\treturn \"\"\n}\n\n// typeOf is x's checked type.\n",
+      "rule": "A new bool function over the std mark joins the derived flags, and its callers are keys.",
+      "killers": ["internal/residue:TestNoNewPrivilegeKeys"],
+      "anchor": {"tests": ["internal/residue:TestNoNewPrivilegeKeys"]}
+    },
+    {
+      "name": "key-trust-as-membership",
+      "origin": "wf10 std-priv SP0",
+      "file": "internal/sketch/lower/inline.go",
+      "from": "func (fc *funcCtx) inlineCall(x *syntax.CallExpr, c *check.Call, fd *funcDecl, list []syntax.Expr, lits map[int]*syntax.FuncLit, funs map[int]*check.Func) operand {\n",
+      "to": "func (fc *funcCtx) inlineCall(x *syntax.CallExpr, c *check.Call, fd *funcDecl, list []syntax.Expr, lits map[int]*syntax.FuncLit, funs map[int]*check.Func) operand {\n\tif fd != nil && fd.fn != nil && fd.fn.Pkg.Trusted() {\n\t\t_ = x\n\t}\n",
+      "rule": "The trust mark, true for std with no line, is a mark: a speed decision on it is the old privilege under a new name (audit risk 2).",
+      "killers": ["internal/residue:TestNoNewPrivilegeKeys"],
+      "anchor": {"tests": ["internal/residue:TestNoNewPrivilegeKeys"]}
+    },
+    {
+      "name": "key-built-body-name",
+      "origin": "wf10 std-priv SP0",
+      "file": "internal/sketch/lower/values.go",
+      "from": "func preludeAppend(f *check.Func) bool {\n",
+      "to": "func mutantFastBody(f *check.Func) bool {\n\t_, err := runtimeBody(f.Name + \"Fast\")\n\treturn err == nil\n}\n\nfunc preludeAppend(f *check.Func) bool {\n",
+      "rule": "A runtime body name built from a declaration's name and a convention is a privilege key.",
+      "killers": ["internal/residue:TestNoNewPrivilegeKeys"],
+      "anchor": {"tests": ["internal/residue:TestNoNewPrivilegeKeys"]}
+    },
+    {
+      "name": "key-prefix-match",
+      "origin": "wf10 std-priv SP0",
+      "file": "internal/sketch/lower/calls.go",
+      "from": "func (l *lowerer) hostImportNames(pkgs []*check.Package) {\n",
+      "to": "func mutantErgoLocal(f *check.Func) bool {\n\treturn f.Decl != nil && f.Decl.Extern != nil && strings.HasPrefix(f.Decl.Extern.Target.Value, \"ergo.local/\")\n}\n\nfunc (l *lowerer) hostImportNames(pkgs []*check.Package) {\n",
+      "rule": "A prefix test of an extern's Go target against the module path is a name key.",
+      "killers": ["internal/residue:TestNoNewPrivilegeKeys"],
+      "anchor": {"tests": ["internal/residue:TestNoNewPrivilegeKeys"]}
+    },
+    {
+      "name": "key-unlisted-v1-read",
+      "origin": "wf10 std-priv SP0",
+      "file": "internal/sketch/lower/values.go",
+      "from": "func preludeAppend(f *check.Func) bool {\n",
+      "to": "func mutantLent(target string) bool { return v1.GoArgLent(target, 0) }\n\nfunc preludeAppend(f *check.Func) bool {\n",
+      "rule": "Every read of runtime/v1 outside the body-contract files is a key, not only a listed few.",
+      "killers": ["internal/residue:TestNoNewPrivilegeKeys"],
+      "anchor": {"tests": ["internal/residue:TestNoNewPrivilegeKeys"]}
+    },
+    {
+      "name": "key-go-name-row",
+      "origin": "wf10 std-priv SP0",
+      "file": "internal/sketch/lower/gocall.go",
+      "from": "\"strings.FieldsFunc\": true, \"bytes.Split\": false,\n",
+      "to": "\"strings.FieldsFunc\": true, \"bytes.Split\": false, \"bytes.Fields\": true,\n",
+      "rule": "A new row of a table keyed by a Go library name is a new key.",
+      "killers": ["internal/residue:TestNoNewPrivilegeKeys"],
+      "anchor": {"tests": ["internal/residue:TestNoNewPrivilegeKeys"]}
+    },
+    {
+      "name": "key-scan-skips-package",
+      "origin": "wf10 std-priv SP0",
+      "file": "internal/residue/privilege_keys_test.go",
+      "from": "\"internal/mcpgen\", \"internal/rpcgen\", \"internal/sketch/api\",\n",
+      "to": "\"internal/rpcgen\", \"internal/sketch/api\",\n",
+      "rule": "A package that imports the checker is scanned, or the test refuses it.",
+      "killers": ["internal/residue:TestNoNewPrivilegeKeys"],
+      "anchor": {"tests": ["internal/residue:TestNoNewPrivilegeKeys"]}
+    },
+    {
+      "name": "key-baseline-edited",
+      "origin": "wf10 std-priv SP0",
+      "file": "internal/residue/testdata/privilege-keys.txt",
+      "from": "debt\tinternal/sketch/eval/nativesgo.go:goNatives\ttable\t\"math.Exp\"\tgoNatives: the three Go functions a program's extern may run at check time, by Go name\tSP10\n",
+      "to": "go-boundary\tinternal/sketch/eval/nativesgo.go:goNatives\ttable\t\"math.Exp\"\tgoNatives: the three Go functions a program's extern may run at check time, by Go name\tLF2\n",
+      "rule": "A go-boundary row joins only by a dated line of docs/decisions.md, not by an edit of the inventory.",
+      "killers": ["internal/residue:TestNoNewPrivilegeKeys"],
+      "anchor": {"tests": ["internal/residue:TestNoNewPrivilegeKeys"]}
     },
     {
       "name": "spec1a-glossary-status-label",
