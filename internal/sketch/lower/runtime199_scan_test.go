@@ -206,6 +206,7 @@ func TestRuntime199EnvTypeReaders(t *testing.T) {
 		"lowerer.genFunc":          "a generator's assertion of the runner's Env that a constructor or a builder runs in (fu6a, fu7a)",
 		"irBuilder.sigType":        "the IR's function type, typeCtx.funcType's uniform shape: no body (ir_closure.go, IRG6 r2)",
 		"irBuilder.closureLit":     "the IR's function literal: its *Env parameter, a local of the IR body; the derivative writes the closure (ir_closure.go, IRG6 r2)",
+		"irBuilder.seqRange":       "the IR's Seq loop: a function literal of the uniform shape whose *Env parameter is a local of the IR body; the derivative writes the closure (ir_range.go, FLIP F7)",
 	}
 	for _, owner := range sortedKeys(readers) {
 		if _, ok := classified[owner]; !ok {
