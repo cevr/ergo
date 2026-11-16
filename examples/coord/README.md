@@ -36,10 +36,16 @@ go run ./scripts/examples coord
 
 ## Cases
 
-`basic` (the defaults: one refused stale credit), `two` (two workers, a short ttl, a longer pause), `nopause` (no pause: no credit is refused), `help`, `badflag` and `usage` (exit 2).
+`basic` (the defaults: one refused stale credit), `two` (two workers, a short ttl, a longer pause), `nopause` (no pause: no credit is refused), `help`, `badflag` and `usage` (exit 2), and `bench` (`coord bench 100`).
+
+## Receipt
+
+`coord bench N` runs N turns against memory's providers: acquire, a fenced credit, release (`workload`). `benchmarks/stores/coord` is its hand Go control, a mutex and a map per provider, held to these cases by `TestControlAgrees`. Measured (`benchmarks/stores/README.md`): 4,908 user instructions and 6 allocations per turn, to the control's 1,513 and 0. That misses the target of no more instructions and no more allocations, and the gap goes to IR2.
 
 ## Limits found
 
 - A provider's operation and the contract's agree on whether it can fail at all: `Leases.Holder` and `Ledger.Balance` may fail for a remote provider, so the memory provider's functions name `lease.Unavailable` in their rows, though they never fail.
 - The token bucket of the plan (`bucket/`) waits for std `ratelimit`: the example does not write a limiter of its own (`examples/limiter` keeps the single-process bucket).
+- `time.Manual.Advance` allocates about 1.5 KB per call and keeps about 450 B, so `bench` runs its turns at one instant (`benchmarks/stores/README.md`).
+- The memory providers take their state over by its fields before they read it (`let mut next = slots` first). A read of the parameter after the bind makes the lowering clone the map on every call.
 - The Redis provider waits for the units that let an Ergo program call go-redis with no hand binding.

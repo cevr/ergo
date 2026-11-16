@@ -34,10 +34,15 @@ go run ./scripts/examples credits
 
 ## Cases
 
-`basic` (grants, a retry, a conflict, a refused spend, a transfer and its retry, a bad amount, two hands from one version, a rehand, a missing account), `badline` and `usage` (exit 2).
+`basic` (grants, a retry, a conflict, a refused spend, a transfer and its retry, a bad amount, two hands from one version, a rehand, a missing account), `badline` and `usage` (exit 2), and `bench` (`credits bench 100`).
+
+## Receipt
+
+`credits bench N` applies N commands under N keys (`workload`). `benchmarks/stores/credits` is its hand Go control, one mutex over two maps, held to these cases by `TestControlAgrees`. Measured (`benchmarks/stores/README.md`): 2,881 user instructions per apply to the control's 3,926 (2,646 to 2,248 with the collector off), and 2.01 allocations on each side.
 
 ## Limits found
 
 - A provider's operation and the contract's agree on whether it can fail at all, so `memory.Read` names `Missing` only, while the contract's `Read` also names `TimedOut` and `Unavailable`: a narrower row is allowed, a missing row is not.
 - The binary reads a script rather than one command per run: the memory provider lives as long as the process. The Mongo and SQL providers of a later unit keep the ledger between runs.
+- `apply` and `hand` take the ledger over by its fields first (`let mut accounts = l.Accounts`, `let mut keys = l.Applied`, `let seq = l.Seq`) and never read `l` again. Written the natural way, with `l` read after the bind and returned on a refusal, the lowering cloned both maps on every `Apply`. 40,000 applies then took 33 s, and they take 0.04 s in this form.
 - Cache-aside reads (`cache/`) wait for std `cache`: the example does not write a cache of its own.

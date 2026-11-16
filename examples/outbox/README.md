@@ -36,7 +36,11 @@ go run ./scripts/examples outbox
 
 ## Cases
 
-`basic` (a commit with two notifications, a sink down for two sends, backoff 100ms then 200ms, a rejected change, an entry that ends dead after its budget, the list), `badline` and `usage` (exit 2).
+`basic` (a commit with two notifications, a sink down for two sends, backoff 100ms then 200ms, a rejected change, an entry that ends dead after its budget, the list), `badline` and `usage` (exit 2), and `bench` (`outbox bench 5`).
+
+## Receipt
+
+`outbox bench N` runs N changes, each against a new outbox and sink: one commit with three entries, then one delivery pass (`workload`). `benchmarks/stores/outbox` is its hand Go control, held to these cases by `TestControlAgrees`. Measured (`benchmarks/stores/README.md`): 22,361 user instructions and 34 allocations per change, to the control's 21,172 and 28 (19,978 to 13,869 with the collector off).
 
 ## Limits found
 
