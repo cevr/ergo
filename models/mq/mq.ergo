@@ -21,9 +21,10 @@
 //   - EachClaimEndsOnce: no claim ends twice in the ledger: a late ack of
 //     a recovered claim is refused (invariant 2, "at least once never
 //     turns into accidentally twice");
-//   - NeverLost: until the job is Finished, the store holds it, Waiting or
-//     Active (invariant 5: a worker that dies leaves a job that a
-//     recovery gives back).
+//   - AtLeastOnce: until the job is Finished or Dead, the store holds it,
+//     Waiting or Active (invariant 5: a worker that dies leaves a job that
+//     a recovery gives back; STORES MQ2: kill a worker at each point, and
+//     the job still ends Finished or Dead).
 //
 // The scope: two workers, one job, at most four claims (a claim is not
 // enabled after the fourth). The whole graph is searched, so "proved"
@@ -38,26 +39,32 @@
 //   - RecoverEarly: the recovery takes back an Active job whose lock has
 //     not ended (ClaimIsExclusive);
 //   - ClaimPops: the claim removes the job from the store and the worker
-//     keeps it, as a plain queue does (NeverLost).
+//     keeps it, as a plain queue does (AtLeastOnce).
+//   - RetryInWorkerMemory: a failed run's retry is kept in the worker's
+//     memory, not in the store, so a crash loses it (AtLeastOnce; MQ2).
 //
 // Witnesses, each a machine whose law Reached must hold, so the
 // invariants are not vacuous: a late ack refused, a job done after a
-// recovery, a job done after its first worker crashed.
+// recovery, a job done after its first worker crashed, a job Dead after
+// its budget with a crash on the way (MQ2).
 
 // Who is a worker.
 type Who = WorkerA{} | WorkerB{}
 
 // Act is the actions: a worker's claim (and, for ClaimNotAtomic, its
-// read before the lock), ack and crash; the lock's expiry; the store's
+// read before the lock), ack of a run that completed (Ack) or failed
+// (Fail: the worker's run machine acks Retry while the budget lasts, then
+// Fail), and crash; the lock's expiry; the store's
 // recovery.
-type Act = Claim{W Who} | Read{W Who} | Ack{W Who} | Crash{W Who} | Expire{} | Recover{}
+type Act = Claim{W Who} | Read{W Who} | Ack{W Who} | Fail{W Who} | Crash{W Who} | Expire{} | Recover{}
 
 // World is the store and the workers. Job is 0 Waiting, 1 Active, 2 Finished
-// and 3 held by a worker outside the store (ClaimPops only). Token is the
+// and 3 held by a worker outside the store (ClaimPops and RetryInWorkerMemory only). Token is the
 // token of the job's claim, Next the next token. Hold is each worker's
 // token (0 for none); Read whether it read Waiting (ClaimNotAtomic).
 // Fresh is the tokens whose lock has not ended; Ended the tokens whose
-// claim ended in the ledger.
+// claim ended in the ledger; Made the attempts spent. Job 4 is Dead (the
+// store's Failed: the budget is spent).
 type World {
 	Job     int,
 	Token   int,
@@ -69,6 +76,7 @@ type World {
 	Stalls  int,
 	Late    bool,
 	Crashed bool,
+	Made    int,
 }
 
 // St is the model's state: the world, a broken invariant, or a witness
@@ -82,6 +90,10 @@ let Waiting = 0
 let Active = 1
 let Finished = 2
 let Popped = 3
+let Dead = 4
+
+// Budget is the job's attempts.
+let Budget = 2
 
 // The mutants and the design, as the argument of next.
 let NoMutant = 0
@@ -89,12 +101,13 @@ let AckWithoutTokenMutant = 1
 let ClaimNotAtomicMutant = 2
 let RecoverEarlyMutant = 3
 let ClaimPopsMutant = 4
+let RetryInWorkerMutant = 5
 
 // The invariants, as the argument of broken (All checks them all).
 let All = 0
 let ClaimIsExclusive = 1
 let EachClaimEndsOnce = 2
-let NeverLost = 3
+let AtLeastOnce = 3
 
 func index(w Who) int {
 	match w {
@@ -142,7 +155,7 @@ func setBool(xs []bool, i int, v bool) []bool {
 
 // first is the start: the job Waiting, both workers idle.
 func first() St {
-	Live{W: World{Job: Waiting, Token: 0, Next: 1, Hold: []int{0, 0}, Read: []bool{false, false}, Fresh: []int{}, Ended: []int{}, Stalls: 0, Late: false, Crashed: false}}
+	Live{W: World{Job: Waiting, Token: 0, Next: 1, Hold: []int{0, 0}, Read: []bool{false, false}, Fresh: []int{}, Ended: []int{}, Stalls: 0, Late: false, Crashed: false, Made: 0}}
 }
 
 // end is w with the claim t ended in the ledger. A second end of t is the
@@ -182,8 +195,8 @@ func broken(w World, only int) string {
 			}
 		}
 	}
-	if (only == All || only == NeverLost) && w.Job == Popped && w.Hold[0] == 0 && w.Hold[1] == 0 {
-		return "NeverLost"
+	if (only == All || only == AtLeastOnce) && w.Job == Popped && w.Hold[0] == 0 && w.Hold[1] == 0 {
+		return "AtLeastOnce"
 	}
 	""
 }
@@ -239,7 +252,7 @@ func next(m int, w World, a Act) Option[World] {
 			return None
 		}
 		let idle = World{..w, Hold: setInt(w.Hold, i, 0)}
-		if m == ClaimPopsMutant && w.Job == Popped {
+		if (m == ClaimPopsMutant || m == RetryInWorkerMutant) && w.Job == Popped {
 			return Some[World]{Value: done(idle, t)}
 		}
 		let accepted = w.Job == Active && (w.Token == t || m == AckWithoutTokenMutant)
@@ -247,6 +260,29 @@ func next(m int, w World, a Act) Option[World] {
 			return Some[World]{Value: World{..idle, Late: true}}
 		}
 		Some[World]{Value: done(idle, t)}
+	case Fail as f:
+		// The run failed: the store accepts the ack under the job's token,
+		// spends an attempt, and the job waits again (Retry), or is Dead
+		// once the budget is spent (Fail).
+		let i = index(f.W)
+		let t = w.Hold[i]
+		if t == 0 {
+			return None
+		}
+		let idle = World{..w, Hold: setInt(w.Hold, i, 0)}
+		let back = (m == ClaimPopsMutant || m == RetryInWorkerMutant) && w.Job == Popped
+		let accepted = back || (w.Job == Active && (w.Token == t || m == AckWithoutTokenMutant))
+		if !accepted {
+			return Some[World]{Value: World{..idle, Late: true}}
+		}
+		if m == RetryInWorkerMutant && !back {
+			// The worker keeps the retry in its memory: the store ends the
+			// claim and lets go of the job, which the worker holds.
+			return Some[World]{Value: World{..end(w, t), Job: Popped, Made: w.Made + 1}}
+		}
+		let made = w.Made + 1
+		let next = if made >= Budget { Dead } else { Waiting }
+		Some[World]{Value: World{..end(idle, t), Job: next, Made: made, Fresh: without(w.Fresh, t)}}
 	case Crash as c:
 		// The worker dies and restarts idle; the store keeps what it had.
 		let i = index(c.W)
@@ -296,7 +332,8 @@ func stepDesign(s St, a Act) Decision[St, string]          { stepWith(NoMutant, 
 func stepAckWithoutToken(s St, a Act) Decision[St, string] { stepWith(AckWithoutTokenMutant, EachClaimEndsOnce, s, a) }
 func stepClaimNotAtomic(s St, a Act) Decision[St, string]  { stepWith(ClaimNotAtomicMutant, ClaimIsExclusive, s, a) }
 func stepRecoverEarly(s St, a Act) Decision[St, string]    { stepWith(RecoverEarlyMutant, ClaimIsExclusive, s, a) }
-func stepClaimPops(s St, a Act) Decision[St, string]       { stepWith(ClaimPopsMutant, NeverLost, s, a) }
+func stepClaimPops(s St, a Act) Decision[St, string]       { stepWith(ClaimPopsMutant, AtLeastOnce, s, a) }
+func stepRetryInWorker(s St, a Act) Decision[St, string]   { stepWith(RetryInWorkerMutant, AtLeastOnce, s, a) }
 
 // The design keeps every invariant in the scope.
 type Design machine[St, Act] {
@@ -334,11 +371,19 @@ type ClaimPops machine[St, Act] {
 	law Breaks reaches Broken,
 }
 
+type RetryInWorkerMemory machine[St, Act] {
+	initial: first(),
+	step:    stepRetryInWorker,
+
+	law Breaks reaches Broken,
+}
+
 // The witnesses. Each is the design's step that enters Seen when its
 // witness holds after an action.
 let LateAckWitness = 1
 let DoneAfterRecoveryWitness = 2
 let DoneAfterCrashWitness = 3
+let DeadAfterTheBudgetWitness = 4
 
 func witnessed(k int, w World) bool {
 	if k == LateAckWitness {
@@ -347,7 +392,10 @@ func witnessed(k int, w World) bool {
 	if k == DoneAfterRecoveryWitness {
 		return w.Job == Finished && w.Stalls > 0
 	}
-	k == DoneAfterCrashWitness && w.Job == Finished && w.Crashed
+	if k == DoneAfterCrashWitness {
+		return w.Job == Finished && w.Crashed
+	}
+	k == DeadAfterTheBudgetWitness && w.Job == Dead && w.Crashed
 }
 
 func stepWitness(k int, s St, a Act) Decision[St, string] {
@@ -368,9 +416,10 @@ func stepWitness(k int, s St, a Act) Decision[St, string] {
 	}
 }
 
-func stepLateAck(s St, a Act) Decision[St, string]           { stepWitness(LateAckWitness, s, a) }
-func stepDoneAfterRecovery(s St, a Act) Decision[St, string] { stepWitness(DoneAfterRecoveryWitness, s, a) }
-func stepDoneAfterCrash(s St, a Act) Decision[St, string]    { stepWitness(DoneAfterCrashWitness, s, a) }
+func stepLateAck(s St, a Act) Decision[St, string]            { stepWitness(LateAckWitness, s, a) }
+func stepDoneAfterRecovery(s St, a Act) Decision[St, string]  { stepWitness(DoneAfterRecoveryWitness, s, a) }
+func stepDoneAfterCrash(s St, a Act) Decision[St, string]     { stepWitness(DoneAfterCrashWitness, s, a) }
+func stepDeadAfterTheBudget(s St, a Act) Decision[St, string] { stepWitness(DeadAfterTheBudgetWitness, s, a) }
 
 type LateAck machine[St, Act] {
 	initial: first(),
@@ -389,6 +438,13 @@ type DoneAfterRecovery machine[St, Act] {
 type DoneAfterCrash machine[St, Act] {
 	initial: first(),
 	step:    stepDoneAfterCrash,
+
+	law Reached reaches Seen,
+}
+
+type DeadAfterTheBudget machine[St, Act] {
+	initial: first(),
+	step:    stepDeadAfterTheBudget,
 
 	law Reached reaches Seen,
 }
