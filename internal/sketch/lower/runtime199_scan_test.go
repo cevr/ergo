@@ -208,6 +208,7 @@ func TestRuntime199EnvTypeReaders(t *testing.T) {
 		"irBuilder.opsConv":        "the IR's operations adapter: a nil *Env where no environment is bound, no closure (ir_with.go, IRG6)",
 		"irBuilder.sigType":        "the IR's function type, typeCtx.funcType's uniform shape: no body (ir_closure.go, IRG6 r2)",
 		"irBuilder.closureLit":     "the IR's function literal: its *Env parameter, a local of the IR body; the derivative writes the closure (ir_closure.go, IRG6 r2)",
+		"irBuilder.adaptOperand":   "the IR's adapter literal of a std callback: its Env is the caller's local or its copy (childEnv); the derivative writes the closure (ir_adapt.go, OPC)",
 		"lowerer.envCopier":        "the copier interface and join of a held row: method headers copyEnv(d *Env, s Env), no closure (inforce.go)",
 		"lowerer.capsType":         "a capability set's copier type: a method header copyEnv(d *Env, s Env), no closure (inforce.go)",
 		"irBuilder.seqRange":       "the IR's Seq loop: a function literal of the uniform shape whose *Env parameter is a local of the IR body; the derivative writes the closure (ir_range.go, FLIP F7)",
@@ -224,8 +225,9 @@ func TestRuntime199EnvTypeReaders(t *testing.T) {
 	}
 	// A reader that writes a Go closure whose parameter is not an Env.
 	otherClosure := map[string]string{
-		"lowerer.rootTask": "a root task's body takes the task and builds the root Env inside",
-		"lowerer.initOnce": "the Once.Do body and its recover take no parameter; they run in the caller's task, on ergoInitRun's env",
+		"lowerer.rootTask":       "a root task's body takes the task and builds the root Env inside",
+		"lowerer.initOnce":       "the Once.Do body and its recover take no parameter; they run in the caller's task, on ergoInitRun's env",
+		"irBuilder.adaptOperand": "the IR's adapter literal takes the std callback's Go parameters, not an Env (ir_adapt.go, OPC)",
 	}
 	src.owners(func(owner string, decl ast.Decl) {
 		if !readers[owner] || owner == "funcCtx.envClosure" || otherClosure[owner] != "" {
