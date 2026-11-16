@@ -54,6 +54,7 @@ shards
 stars-gui
 starter
 sudoku
+tasks-cli
 tidewalk-replay
 timetable
 todo-gui
