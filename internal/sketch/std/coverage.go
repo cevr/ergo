@@ -44,7 +44,7 @@ var coverage = map[string][]string{
 // counterpart outside the standard library (errgroup, x/term).
 var coversNone = []string{
 	"actor", "arena", "bench", "cache", "codec", "config", "dense", "explore", "io", "journal", "journal/file",
-	"journal/memory", "lint", "machines", "prompt", "pubsub", "queue", "rpc", "schedule", "scope",
+	"journal/memory", "lint", "machines", "prompt", "pubsub", "queue", "ratelimit", "ratelimit/memory", "rpc", "schedule", "scope",
 	"task", "tasks", "term", "text", "timeout", "toml", "trace", "ui", "ui/layout",
 }
 

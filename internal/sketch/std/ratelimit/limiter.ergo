@@ -1,0 +1,28 @@
+import time
+
+// Limiter takes the tokens of keys from a Store under one Bucket or one
+// Window, at the context's time.Clock. Two limiters over one store share
+// each key's tokens. Its fields are unexported, so only NewBucket and
+// NewWindow make one.
+type Limiter { store Store, bucket Bucket, window Window, windowed bool }
+
+// NewBucket is a limiter over store whose keys each have bucket b.
+func NewBucket(store Store, b Bucket) Limiter {
+	Limiter{store: store, bucket: b, window: Window{Limit: 0, Size: 0s}, windowed: false}
+}
+
+// NewWindow is a limiter over store whose keys each have window w.
+func NewWindow(store Store, w Window) Limiter {
+	Limiter{store: store, bucket: Bucket{Capacity: 0, Refill: 0s}, window: w, windowed: true}
+}
+
+// Take takes n tokens of key now, all or none, and gives how many key has
+// left. It fails with Limited, taking none, when key has fewer than n; the
+// failure says when to retry. It reads the clock once.
+func Take(l Limiter, key string, n int) int fails Limited | Unavailable needs time.Clock {
+	let now = time.Clock.Now()
+	if l.windowed {
+		return try l.store.TakeWindow(key, n, l.window, now)
+	}
+	try l.store.TakeBucket(key, n, l.bucket, now)
+}

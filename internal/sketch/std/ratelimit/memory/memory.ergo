@@ -1,0 +1,117 @@
+// Package memory is a ratelimit.Store kept in the process's memory (STORES
+// SB4; docs/spec/stdlib.md, Rate limits). Every copy of a Store is the same
+// store, so limiters of one process share it; processes that must share
+// limits use a store they all reach, such as the coord example's Redis
+// store, under the same laws.
+
+import ratelimit
+import sync
+import time
+
+// Store keeps every key's tokens in one sync.Ref, so a take is atomic. Its
+// field is unexported, so only New makes one.
+type Store { state sync.Ref[held] } implements ratelimit.Store
+
+// held is what the store keeps: each key's bucket and each key's window. A
+// key's bucket and its window are apart.
+type held { buckets Map[string, bucketHeld], windows Map[string, windowHeld] }
+
+// bucketHeld is a bucket's tokens and the time its refill counts from.
+type bucketHeld { tokens int, last time.Time }
+
+// windowHeld is a window's count and its start.
+type windowHeld { count int, start time.Time }
+
+// outcome is a take's result: granted, with the tokens left, or refused,
+// with when to retry.
+type outcome { granted bool, left int, after duration }
+
+// New is an empty store: each key starts with its policy's full tokens.
+func New() Store {
+	Store{state: sync.NewRef(held{buckets: Map[string, bucketHeld]{}, windows: Map[string, windowHeld]{}})}
+}
+
+// TakeBucket takes n tokens of key's bucket b at now, all or none (the
+// contract's TakeBucket). It never fails with Unavailable.
+func TakeBucket(s Store, key string, n int, b ratelimit.Bucket, now time.Time) int fails ratelimit.Limited | ratelimit.Unavailable {
+	if n < 1 || n > b.Capacity {
+		Unreachable("ratelimit: a take is of 1 to the bucket's Capacity tokens")
+	}
+	try settle(sync.Modify(s.state, func(h held) (outcome, held) {
+		let (o, k) = bucketStep(h.buckets.Get(key), n, b, now)
+		(o, held{buckets: h.buckets.Put(key, k), windows: h.windows})
+	}))
+}
+
+// TakeWindow takes n tokens of key's window w at now, all or none (the
+// contract's TakeWindow). It never fails with Unavailable.
+func TakeWindow(s Store, key string, n int, w ratelimit.Window, now time.Time) int fails ratelimit.Limited | ratelimit.Unavailable {
+	if n < 1 || n > w.Limit {
+		Unreachable("ratelimit: a take is of 1 to the window's Limit tokens")
+	}
+	try settle(sync.Modify(s.state, func(h held) (outcome, held) {
+		let (o, k) = windowStep(h.windows.Get(key), n, w, now)
+		(o, held{buckets: h.buckets, windows: h.windows.Put(key, k)})
+	}))
+}
+
+// settle is a take's outcome as its result or its failure.
+func settle(o outcome) int fails ratelimit.Limited {
+	if !o.granted {
+		return ratelimit.Limited{RetryAfter: o.after}
+	}
+	o.left
+}
+
+// Keys is how many keys the store holds a bucket or a window for, a key
+// with both counted twice.
+func Keys(s Store) int {
+	let h = s.state.Get()
+	len(h.buckets) + len(h.windows)
+}
+
+// bucketStep is a bucket take on a key's prior bucket.
+func bucketStep(prior Option[bucketHeld], n int, b ratelimit.Bucket, now time.Time) (outcome, bucketHeld) {
+	let before = match prior {
+	case Some[bucketHeld] as p:
+		p.Value
+	case None:
+		bucketHeld{tokens: b.Capacity, last: now}
+	}
+	let s = refill(before, b, now)
+	if s.tokens >= n {
+		return (outcome{granted: true, left: s.tokens - n, after: 0s}, bucketHeld{tokens: s.tokens - n, last: s.last})
+	}
+	(outcome{granted: false, left: s.tokens, after: time.Times(b.Refill, n-s.tokens) - now.Sub(s.last)}, s)
+}
+
+// windowStep is a window take on a key's prior window.
+func windowStep(prior Option[windowHeld], n int, w ratelimit.Window, now time.Time) (outcome, windowHeld) {
+	let fresh = windowHeld{count: 0, start: now}
+	let before = match prior {
+	case Some[windowHeld] as p:
+		p.Value
+	case None:
+		fresh
+	}
+	let s = if now.Before(before.start.Add(w.Size)) { before } else { fresh }
+	if s.count+n <= w.Limit {
+		return (outcome{granted: true, left: w.Limit - s.count - n, after: 0s}, windowHeld{count: s.count + n, start: s.start})
+	}
+	(outcome{granted: false, left: w.Limit - s.count, after: s.start.Add(w.Size).Sub(now)}, s)
+}
+
+// refill adds the tokens of the whole Refills passed since s.last, up to
+// the Capacity. A full bucket counts its refill from now; a partial one
+// keeps the part of a Refill already passed.
+func refill(s bucketHeld, b ratelimit.Bucket, now time.Time) bucketHeld {
+	let passed = now.Sub(s.last)
+	if passed <= 0s {
+		return s
+	}
+	let add = time.Count(passed, b.Refill)
+	if s.tokens+add >= b.Capacity {
+		return bucketHeld{tokens: b.Capacity, last: now}
+	}
+	bucketHeld{tokens: s.tokens + add, last: s.last.Add(time.Times(b.Refill, add))}
+}

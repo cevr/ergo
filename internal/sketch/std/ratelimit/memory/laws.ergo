@@ -1,0 +1,41 @@
+import ratelimit
+import time
+
+// limiter is a limiter over store of a Window of size tokens in 3s, or of
+// a Bucket of size tokens that refills one each 700ms.
+func limiter(store Store, window bool, size int) ratelimit.Limiter {
+	if window {
+		return ratelimit.NewWindow(store, ratelimit.Window{Limit: size, Size: 3s})
+	}
+	ratelimit.NewBucket(store, ratelimit.Bucket{Capacity: size, Refill: 700ms})
+}
+
+// TwoLimitersOneStoreShare: two limiters over one store take from the
+// same tokens of a key: takes through either, in any order, at one time,
+// are granted exactly the policy's size in all; another key keeps its own.
+law TwoLimitersOneStoreShare(c int, picks []bool, window bool) {
+	let size = 1 + (c%4+4)%4
+	let store = New()
+	let m = time.NewManual(1000)
+	with context { time.Clock: m } {
+		let a = limiter(store, window, size)
+		let b = limiter(store, window, size)
+		let mut granted = 0
+		for pick in picks {
+			let l = if pick { a } else { b }
+			let _ = l.Take("k", 1) catch {
+			case ratelimit.Limited:
+				continue
+			case ratelimit.Unavailable:
+				return false
+			}
+			granted = granted + 1
+		}
+		let left = b.Take("other", 1) catch {
+		case ratelimit.Limited, ratelimit.Unavailable:
+			-1
+		}
+		let want = if len(picks) < size { len(picks) } else { size }
+		granted == want && left == size-1
+	}
+}

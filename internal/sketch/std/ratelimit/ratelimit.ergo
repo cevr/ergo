@@ -1,0 +1,169 @@
+// Package ratelimit bounds how often a key may act (Effect's RateLimiter;
+// docs/spec/stdlib.md, Rate limits). A key's tokens follow a Bucket, of
+// Capacity tokens that refills one token each Refill, or a Window, of at
+// most Limit tokens in each Size of time from its first take. A Store
+// keeps each key's tokens and takes them atomically; it is an operation
+// type, so a store shared by processes (the coord example's Redis store)
+// and the process's own (ratelimit/memory) keep the same laws. A Limiter
+// is a Store and a Bucket or a Window, read on the context's time.Clock.
+//
+// The store takes the time as a parameter, not from a clock of its own: a
+// limiter reads the clock once per take, so a test drives it on a
+// time.Manual, and a shared store judges every process by the times they
+// pass.
+
+import time
+
+// Limited is the failure of a take that found too few tokens: none were
+// taken, and the same take succeeds after RetryAfter if nothing else takes
+// the key's tokens first (laws RetryAfterIsExact, WindowRetryIsItsEnd).
+type Limited { RetryAfter duration }
+
+// Unavailable is the failure of a store that could not take: Reason is
+// the provider's text, such as a connection error. The memory store never
+// fails with it.
+type Unavailable { Reason string }
+
+// Bucket is a token bucket: a key starts with Capacity tokens and gets one
+// more each Refill, up to Capacity; a full bucket counts its next Refill
+// from when it was last full (Go's x/time/rate with a burst of Capacity;
+// Effect's token-bucket).
+type Bucket { Capacity int, Refill duration }
+
+// Window is a fixed window: a key may take Limit tokens in each Size of
+// time from the first take of the window (Effect's fixed-window).
+type Window { Limit int, Size duration }
+
+// Store keeps the tokens of each key and takes them atomically. Each
+// operation takes n tokens of key at now, all or none, and gives how many
+// tokens key has left; it fails with Limited when key has fewer than n,
+// taking none. A take of fewer than 1 token, or of more than the policy
+// ever holds, is a defect. Takes of one key see each other's tokens,
+// whichever limiter made them (law TwoLimitersOneStoreShare).
+type Store {
+	// TakeBucket takes from key's bucket b.
+	TakeBucket(key string, n int, b Bucket, now time.Time) int fails Limited | Unavailable,
+	// TakeWindow takes from key's window w.
+	TakeWindow(key string, n int, w Window, now time.Time) int fails Limited | Unavailable,
+
+	// NeverOverdraws: one-token takes of a bucket at times that never go
+	// back take at most its Capacity plus one token per Refill passed
+	// since the first take.
+	law NeverOverdraws(c int, gaps []int) {
+		let b = Bucket{Capacity: 1 + (c%4+4)%4, Refill: 1s}
+		let start = time.Unix(1000, 0)
+		let mut now = start
+		let mut taken = 0
+		let mut ok = true
+		for g in gaps {
+			now = now.Add(duration(int64((g%1500+1500)%1500) * int64(1ms)))
+			let _ = TakeBucket("k", 1, b, now) catch {
+			case Limited:
+				continue
+			case Unavailable:
+				return true
+			}
+			taken = taken + 1
+			ok = ok && taken <= b.Capacity+time.Count(now.Sub(start), b.Refill)
+		}
+		ok
+	},
+
+	// RetryAfterIsExact: a bucket's take refused with RetryAfter r is
+	// refused again 1ns before r has passed and granted once it has.
+	law RetryAfterIsExact(c int, n int, wait int) {
+		let b = Bucket{Capacity: 1 + (c%4+4)%4, Refill: 700ms}
+		let want = 1 + (n%b.Capacity+b.Capacity)%b.Capacity
+		let mut now = time.Unix(1000, 0)
+		for _ in 0..b.Capacity {
+			let _ = TakeBucket("k", 1, b, now) catch {
+			case Limited, Unavailable:
+				return true
+			}
+		}
+		now = now.Add(duration(int64((wait%900+900)%900) * int64(1ms)))
+		let mut r = 0s
+		let mut refused = false
+		TakeBucket("k", want, b, now) catch {
+		case Limited as l:
+			r = l.RetryAfter
+			refused = true
+		case Unavailable:
+			return true
+		}
+		if !refused {
+			return true
+		}
+		let early = TakeBucket("k", want, b, now.Add(r - 1ns)) catch {
+		case Limited:
+			-1
+		case Unavailable:
+			return true
+		}
+		let later = TakeBucket("k", want, b, now.Add(r)) catch {
+		case Limited, Unavailable:
+			-1
+		}
+		r > 0s && early < 0 && later >= 0
+	},
+
+	// WindowRetryIsItsEnd: a window's take refused for want of tokens is
+	// told to retry at the window's end, exactly: refused 1ns before it,
+	// granted at it.
+	law WindowRetryIsItsEnd(c int, n int, wait int) {
+		let w = Window{Limit: 1 + (c%4+4)%4, Size: 3s}
+		let want = 1 + (n%w.Limit+w.Limit)%w.Limit
+		let start = time.Unix(1000, 0)
+		for _ in 0..w.Limit {
+			let _ = TakeWindow("k", 1, w, start) catch {
+			case Limited, Unavailable:
+				return true
+			}
+		}
+		let now = start.Add(duration(int64((wait%3000+3000)%3000) * int64(1ms)))
+		let mut r = 0s
+		TakeWindow("k", want, w, now) catch {
+		case Limited as l:
+			r = l.RetryAfter
+		case Unavailable:
+			return true
+		}
+		let early = TakeWindow("k", want, w, now.Add(r - 1ns)) catch {
+		case Limited:
+			-1
+		case Unavailable:
+			return true
+		}
+		let later = TakeWindow("k", want, w, now.Add(r)) catch {
+		case Limited, Unavailable:
+			-1
+		}
+		now.Add(r).Equal(start.Add(w.Size)) && early < 0 && later == w.Limit - want
+	},
+
+	// RefillIsLinear: k Refills after a bucket is drained, a key can take
+	// exactly the least of k and Capacity tokens, one at a time.
+	law RefillIsLinear(c int, k int) {
+		let b = Bucket{Capacity: 1 + (c%4+4)%4, Refill: 250ms}
+		let periods = (k%7 + 7) % 7
+		let start = time.Unix(1000, 0)
+		for _ in 0..b.Capacity {
+			let _ = TakeBucket("k", 1, b, start) catch {
+			case Limited, Unavailable:
+				return true
+			}
+		}
+		let at = start.Add(time.Times(b.Refill, periods))
+		let mut got = 0
+		for _ in 0..b.Capacity + 1 {
+			TakeBucket("k", 1, b, at) catch {
+			case Limited:
+				break
+			case Unavailable:
+				return true
+			}
+			got = got + 1
+		}
+		got == if periods < b.Capacity { periods } else { b.Capacity }
+	},
+}
