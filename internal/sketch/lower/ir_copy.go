@@ -18,8 +18,12 @@ func (b *irBuilder) valueCopy(x syntax.Expr, e *irExpr) *irExpr {
 		return e
 	}
 	// Deep for Go (V8), as the emitter's expr1: cloneDeep, else cloneValue.
-	deep := b.l.vals.deep[x] || !entryRule()
-	t := b.fc.typeOf(x)
+	return b.copyAs(b.fc.typeOf(x), b.l.vals.deep[x] || !entryRule(), e, x)
+}
+
+// copyAs is a copy of e, a value of type t, deep or not, as the emitter's
+// cloneOf writes it (an owned site's clone function, ir_refown.go, too).
+func (b *irBuilder) copyAs(t check.Type, deep bool, e *irExpr, x syntax.Node) *irExpr {
 	if !b.l.holdsValue(t) {
 		return e
 	}
