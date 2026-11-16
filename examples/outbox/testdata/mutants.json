@@ -13,7 +13,7 @@
       "name": "dead-after-budget-plus-one", "origin": "wf10 plan §8 (Lifecycle.DeadOnlyAfterBudget)",
       "file": "examples/outbox/outbox/delivery.ergo",
       "from": "schedule.Recurs(Budget))",
-      "to": "schedule.Recurs(Budget + 1))",
+      "to": "schedule.Recurs(Budget+1))",
       "rule": "An entry is dead after Budget failed retries, not one more (the case basic too).",
       "anchor": {"tests": ["examples:outbox"]}, "killers": ["examples:outbox"]
     },
