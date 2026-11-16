@@ -36,9 +36,6 @@ func (b *irBuilder) admit(t check.Type, depth int) {
 	case *check.Pointer:
 		b.admit(t.Elem, depth+1) // a *T receiver (IRG4b r2)
 		return
-	case *check.Union:
-		b.admitRow(t, depth) // ir_pattern.go
-		return
 	case *check.TypeParam:
 		// A type parameter of the generic body (F1): the decoder resolves
 		// its Go name among the function's (and its receiver's) type

@@ -262,7 +262,7 @@ func (b *irBuilder) patternTree(site syntax.Node, expr syntax.Expr, locals []int
 				if _, dup := b.locals[bd.v]; dup {
 					irNo("local declared twice")
 				}
-				i := b.temp(bd.v.Name, b.goType(bd.v.Type, site), at)
+				i := b.temp(bd.v.Name, t.bindType(bd.v.Type), at)
 				b.locals[bd.v] = i
 				out = append(out, &irStmt{K: "var", Pos: at, Local: i})
 			}
@@ -309,15 +309,16 @@ func (b *irBuilder) patternTree(site syntax.Node, expr syntax.Expr, locals []int
 	return append(out, chain...)
 }
 
-// admitRow admits the row value of `case err:` (D-C3), a Go error holding
-// one of its failure types: its variants.
-func (b *irBuilder) admitRow(t *check.Union, depth int) {
-	if b.fc.goType(t) != "error" {
-		irNo("type %T", t)
+// bindType is the Go type of a tree binding of type t. The row value of
+// `case err:` (D-C3) is the caught Go error itself: it is admitted here,
+// and only here, because the tree binds the error the catch already holds
+// (a row value elsewhere needs a conversion into it the IR has no form
+// for: a record field of a row type keeps the source body).
+func (t *patTree) bindType(vt check.Type) string {
+	if u, ok := vt.(*check.Union); ok && t.b.fc.goType(u) == "error" {
+		return "error"
 	}
-	for _, v := range t.Variants {
-		b.admit(v, depth+1)
-	}
+	return t.b.goType(vt, t.site)
 }
 
 // body is arm a's statements. Their scopes (blocks) open where the
@@ -524,7 +525,7 @@ func (t *patTree) leaf(lf *mleaf) []*irStmt {
 		if _, dup := b.locals[bd.v]; dup {
 			irNo("local declared twice")
 		}
-		l := b.temp(bd.v.Name, b.goType(bd.v.Type, t.site), p)
+		l := b.temp(bd.v.Name, t.bindType(bd.v.Type), p)
 		b.locals[bd.v] = l
 		out = append(out, &irStmt{K: "def", Pos: p, Local: l, X: t.path(bd.val, p)})
 	}
