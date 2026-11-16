@@ -82,6 +82,9 @@ func R(t Twin) int { t.N + 1 }
 type Pair { Sum() int, law Apart() { Sum() == 1 } }
 type Two { l Left, r Right } implements Pair
 func Sum(t Two) int { t.l.L() + t.r.R() }
+extern go strings.IndexByte func indexByte(s string, c byte) int
+extern go math.Hypot func hypot(x float64, y float64) float64
+law GoIndex(s string, c byte) { indexByte(s, c) < len(s) && hypot(3.0, 4.0) == 5.0 }
 `, n, cap, p, s, h)
 	return Program{Source: strings.TrimSpace(src) + "\n", First: first}
 }
