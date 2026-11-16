@@ -583,3 +583,62 @@ func heartbeatKeepsALongRun() bool fails Unavailable needs Store {
 		stateOf(r) == "Completed" && stalls == 0 && endings(ledger) == []string{"Completed"}
 	}
 }
+
+func runTimeoutRetries(attempts int) bool fails Unavailable needs Store {
+	let c = testing.NewVirtualClock(1700000000)
+	with context { Scheduler: c, time.Clock: c } {
+		let j = lawJob(attempts, schedule.Spaced(1s))
+		let _ = try Enqueue(j, "p", 0s)
+		let handle = func(p string) string fails Transient | Unrecoverable needs Scheduler {
+			Scheduler.Sleep(1h)
+			"late"
+		}
+		let start = time.Clock.Now()
+		let t = task.Go() { Serve(j, Options{..lawOptions(), Timeout: 5s}, handle) }
+		let r = try awaitJob(isEnded)
+		let took = time.Clock.Now().Sub(start)
+		t.Stop()
+		let ledger = try Store.Attempts("j1") catch {
+		case Unsupported:
+			return stateOf(r) == "Failed" && took < 1h
+		}
+		let mut each = true
+		for a in ledger {
+			each = each && a.Finished.Sub(a.Started) == 5s
+		}
+		stateOf(r) == "Failed" && each && took < 1h && endings(ledger) == repeat("Retried", attempts-1).Append("Failed")
+	}
+}
+
+func lostLockRunIsRefused() bool fails Unavailable needs Store {
+	let c = testing.NewVirtualClock(1700000000)
+	with context { Scheduler: c, time.Clock: c } {
+		let j = lawJob(3, schedule.Spaced(1s))
+		let _ = try Enqueue(j, "p", 0s)
+		let handle = func(p string) string fails Transient | Unrecoverable needs Scheduler {
+			Scheduler.Sleep(1m)
+			Unrecoverable{Reason: "late"}
+		}
+		// No heartbeat comes before the lock ends, so the sweep takes the
+		// job back while the handler runs, and this law claims it.
+		let t = task.Go() { Serve(j, Options{..lawOptions(), Heartbeat: 1h}, handle) }
+		let _ = try awaitJob(isStateNamed("Active"))
+		let _ = try awaitJob(isStateNamed("Waiting"))
+		let mine = tokenOf(try Store.Claim("q", []string{"w"}, 1h, time.Clock.Now()))
+		Scheduler.Sleep(2m)
+		let held = try Store.Get("j1")
+		let ledger = try Store.Attempts("j1") catch {
+		case Unsupported:
+			[]Attempt{Attempt{N: 1, Started: time.Unix(0, 0), Finished: time.Unix(0, 0), Ending: Stalled, Result: ""}}
+		}
+		let made = match held {
+		case Some[Record] as x:
+			x.Value.Made
+		case None:
+			-1
+		}
+		let acked = try ackVerdict("j1", mine, Complete{Result: "mine"}, time.Clock.Now())
+		t.Stop()
+		mine > 0 && stateOf(held) == "Active" && made == 0 && endings(ledger) == []string{"Stalled"} && acked == "ok" && stateOf(try Store.Get("j1")) == "Completed"
+	}
+}

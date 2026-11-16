@@ -295,6 +295,19 @@ type Store {
 	law HeartbeatKeepsALongRun() {
 		try heartbeatKeepsALongRun()
 	},
+	// RunTimeoutRetries: a run past Options.Timeout is stopped at the
+	// timeout and counts as a Transient failure: each attempt lasts the
+	// timeout, and the job is Failed after its budget.
+	law RunTimeoutRetries(k int) {
+		try runTimeoutRetries(1 + within(k, 0, 3))
+	},
+	// LostLockRunIsRefused: a run whose lock ended and was taken back
+	// keeps going, and its end counts nothing: the store refuses its ack
+	// by its token, so the job stays with the claim that holds it, which
+	// acks it.
+	law LostLockRunIsRefused() {
+		try lostLockRunIsRefused()
+	},
 }
 
 // at is the time ms milliseconds after the laws' epoch.
