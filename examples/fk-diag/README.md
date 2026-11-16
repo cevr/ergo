@@ -25,7 +25,7 @@ Upstream's workloads burn CPU for some milliseconds, and the runtime times each 
 | Workload | Its work | Counter, bound | Count |
 | --- | --- | --- | --- |
 | Run update work | 8 animations, so one frame steps a burst of 8 signals | `Signals`, 4 | 8 |
-| Run view work | 5,250 nodes in a group that then stops (`ui.Boundary`), so they reach no patch | `Written`, 5,000 | 5,273 |
+| Run view work | 5,250 nodes in a group that then stops (`ui.Boundary`), so they reach no patch | `Written`, 5,000 | 5,277 |
 | Run patch work | mounts 4,000 keyed rows, kept from pass to pass by a `ui.Same` keyed by the mount (upstream's lazy rows) | `Ops`, 100 | 4,002 |
 | Run dependency extraction | 8 loads, one per dependency | `Fetches`, 4 | 8 |
 
@@ -33,7 +33,7 @@ Each workload is over one bound only. The patch's rows fit the view's bound, and
 
 Differences from upstream:
 
-- **The view work is counted in nodes.** Upstream burns CPU for some milliseconds; here the view work writes more nodes than the view's bound allows, and that bound is set above the 4,026 nodes the patch's 4,000 rows write, so each workload is over one bound only.
+- **The view work is counted in nodes.** Upstream burns CPU for some milliseconds; here the view work writes more nodes than the view's bound allows, and that bound is set above the 4,030 nodes the patch's 4,000 rows write, so each workload is over one bound only.
 - **The update work needs a frame.** A step cannot report its own work, so the update work is a burst of signals in one frame.
 - **The crash view shows where the defect was raised.** A defect's reason is the runtime's text, which starts with the position of the `Unreachable` (`unreachable at crash.ergo:19:2: This is a simulated crash!`). Upstream shows the thrown error's message only.
 - **No browser report.** Upstream's report logs to the console. Here it adds a line to a log that the script prints.

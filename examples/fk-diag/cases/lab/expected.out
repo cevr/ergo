@@ -23,16 +23,16 @@
   found
 > tap Run view work
 > stats
-  signals 1, written 5273, committed 23, ops 0, fetches 0
+  signals 1, written 5277, committed 27, ops 0, fetches 0
 > settle
 > warnings
-  #2 View exceeded 5000 nodes written: 5273; trigger Run view work
+  #2 View exceeded 5000 nodes written: 5277; trigger Run view work
   #1 Update exceeded 4 signals: 8; trigger Run update work
 > find Patch row 1
   absent
 > tap Run patch work
 > stats
-  signals 1, written 4026, committed 4026, ops 4002, fetches 0
+  signals 1, written 4030, committed 4030, ops 4002, fetches 0
 > settle
 > find Patch row 1
   found
@@ -40,7 +40,7 @@
   found
 > warnings
   #3 Patch exceeded 100 patch ops: 4002; trigger Run patch work
-  #2 View exceeded 5000 nodes written: 5273; trigger Run view work
+  #2 View exceeded 5000 nodes written: 5277; trigger Run view work
   #1 Update exceeded 4 signals: 8; trigger Run update work
 > tap Run dependency extraction
 > stats
@@ -49,7 +49,7 @@
 > warnings
   #4 Subscription dependencies exceeded 4 fetches: 8; trigger Run dependency extraction
   #3 Patch exceeded 100 patch ops: 4002; trigger Run patch work
-  #2 View exceeded 5000 nodes written: 5273; trigger Run view work
+  #2 View exceeded 5000 nodes written: 5277; trigger Run view work
   #1 Update exceeded 4 signals: 8; trigger Run update work
 > frame
 > stats
@@ -57,7 +57,7 @@
 > warnings
   #4 Subscription dependencies exceeded 4 fetches: 8; trigger Run dependency extraction
   #3 Patch exceeded 100 patch ops: 4002; trigger Run patch work
-  #2 View exceeded 5000 nodes written: 5273; trigger Run view work
+  #2 View exceeded 5000 nodes written: 5277; trigger Run view work
   #1 Update exceeded 4 signals: 8; trigger Run update work
 > tap Clear
 > find Run a workload to record a warning.
