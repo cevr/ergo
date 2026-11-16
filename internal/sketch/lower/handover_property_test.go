@@ -285,8 +285,15 @@ func (g *handoverGen) stmt() {
 		g.reached["branch"] = true
 		i = len(g.bags) - 1
 		src = g.bags[i]
-		g.bind(fmt.Sprintf("push(b%d, %d)", i, v), push(src, v))
-		g.bind(fmt.Sprintf("push(b%d, %d)", i, v+1), push(src, v+1))
+		f := "push"
+		if v%2 == 0 {
+			// The same through an extern of Go's append (B-LINEAGE: no
+			// one-extender site, so its source is clipped).
+			g.reached["branch through Go's append"] = true
+			f = "bpush"
+		}
+		g.bind(fmt.Sprintf("%s(b%d, %d)", f, i, v), push(src, v))
+		g.bind(fmt.Sprintf("%s(b%d, %d)", f, i, v+1), push(src, v+1))
 	case 0, 1, 2:
 		g.reached["push"] = true
 		g.bind(fmt.Sprintf("push(b%d, %d)", i, v), push(src, v))
@@ -359,6 +366,13 @@ func dig(xs []int) string {
 // push extends a parameter's field: a one-extender site.
 func push(b Bag, v int) Bag {
 	Bag{Items: b.Items.Append(v), N: b.N + 1}
+}
+
+extern go append func goAppend[T](xs []T, x T) []T
+
+// bpush is push through Go's builtin append.
+func bpush(b Bag, v int) Bag {
+	Bag{Items: goAppend(b.Items, v), N: b.N + 1}
 }
 
 // grow extends a field of its own copy, dead after the Append.
@@ -618,7 +632,7 @@ func TestHandoverAgrees(t *testing.T) {
 		}
 	}
 	if *handoverSeed == 0 {
-		for _, s := range []string{"push", "branch", "ring on a live let", "root rings", "inline append on a live let", "grow", "cut", "root takes a push", "root pushes", "concat on a root", "concat on a live let", "concat on a dead local", "store add", "peek Kind", "peek Item", "peek Push", "peek Pass", "peek Method", "root read then write", "root reslices", "root takes a let's cut", "let keeps the root", "trim through a borrow", "root threads arms", "arm on a live let", "root mk", "mk on a live let", "root both", "window kept", "window kept by a call", "window popped", "window read", "window read in flight"} {
+		for _, s := range []string{"push", "branch", "branch through Go's append", "ring on a live let", "root rings", "inline append on a live let", "grow", "cut", "root takes a push", "root pushes", "concat on a root", "concat on a live let", "concat on a dead local", "store add", "peek Kind", "peek Item", "peek Push", "peek Pass", "peek Method", "root read then write", "root reslices", "root takes a let's cut", "let keeps the root", "trim through a borrow", "root threads arms", "arm on a live let", "root mk", "mk on a live let", "root both", "window kept", "window kept by a call", "window popped", "window read", "window read in flight"} {
 			if !reached[s] {
 				t.Errorf("seeds %v never write %q", seeds, s)
 			}
