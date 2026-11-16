@@ -26,22 +26,6 @@
       "anchor": {"tests": ["examples:respd"]}, "killers": ["examples:respd"]
     },
     {
-      "name": "lease-release-ignores-token", "origin": "wf10 plan §8 (verifier must see it killed by a law)",
-      "file": "examples/respd/store/lease.ergo",
-      "from": "\t\t\tif t.Token != g.Lease.Token {\n",
-      "to": "\t\t\tif t.Owner != g.Lease.Owner {\n",
-      "rule": "A release frees a name only with the grant's token: an owner whose lease expired and who acquired the name again must not free the new grant with the old lease. ReleaseNeedsTheToken refutes it.",
-      "anchor": {"tests": ["examples:respd"]}, "killers": ["examples:respd"]
-    },
-    {
-      "name": "lease-token-reset-on-expiry", "origin": "wf10 plan §8 (verifier must see it killed by a law)",
-      "file": "examples/respd/store/lease.ergo",
-      "from": "\t\tFree{Last: t.Token}\n",
-      "to": "\t\tFree{Last: 0}\n",
-      "rule": "An expired grant keeps its token as the name's last, so the next grant's token is greater. TokensRise refutes a counter that starts again.",
-      "anchor": {"tests": ["examples:respd"]}, "killers": ["examples:respd"]
-    },
-    {
       "name": "memory-expiry-holds-at-its-time", "origin": "RS1 memory engine",
       "file": "examples/respd/memory/engine.ergo",
       "from": "\t\tnow.Before(u.Value)\n",
@@ -55,6 +39,22 @@
       "from": "\tif start == n || (text[start] == '0' && (n > start+1 || negative)) {\n",
       "to": "\tif start == n {\n",
       "rule": "Incr reads a value as Redis does: no leading zero and no -0. DecimalReadsItsText refutes a reader that takes 07.",
+      "anchor": {"tests": ["examples:respd"]}, "killers": ["examples:respd"]
+    },
+    {
+      "name": "memory-lease-keeps-the-old-slot", "origin": "RS1C respd on coord's Leases",
+      "file": "examples/respd/memory/engine.ergo",
+      "from": "\t\tnext[name] = machines.Next(s, d)\n",
+      "to": "\t\tnext[name] = s\n",
+      "rule": "A lease step keeps the slot the machine moves to: a provider that keeps the old slot grants a held name again. coord's laws OneHolder, TokensRise and FollowsTheMachine, run against respd's Engine, refute it.",
+      "anchor": {"tests": ["examples:respd"]}, "killers": ["examples:respd"]
+    },
+    {
+      "name": "command-renew-ignores-token", "origin": "RS1C respd on coord's Leases",
+      "file": "examples/respd/command/run.ergo",
+      "from": "if g.Value.Owner == owner && g.Value.Token == token { h } else { None }",
+      "to": "if g.Value.Owner == owner { h } else { None }",
+      "rule": "A client names a grant by owner and token; a renew or a release with a token the holder does not have is LOST. The session case (LEASE.RENEW jobs a 2 → -LOST jobs 2) refutes a holder check that ignores the token.",
       "anchor": {"tests": ["examples:respd"]}, "killers": ["examples:respd"]
     }
   ]

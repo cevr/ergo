@@ -8,6 +8,7 @@
 // the providers: the engine, the clock and the standard streams.
 
 import flag
+import coord/lease
 import io
 import os
 import respd/command
@@ -31,11 +32,11 @@ func run(args []string, host time.Host) fails os.Exit needs io.Stdout | io.Sourc
 	let engine = memory.NewEngine()
 	match atFlag.Get(v) {
 	case Some[int] as at:
-		with context { time.Clock: time.NewManual(int64(at.Value)), store.Engine: engine, store.Leases: engine } {
+		with context { time.Clock: time.NewManual(int64(at.Value)), store.Engine: engine, lease.Leases: engine } {
 			try serve()
 		}
 	case None:
-		with context { time.Clock: host, store.Engine: engine, store.Leases: engine } {
+		with context { time.Clock: host, store.Engine: engine, lease.Leases: engine } {
 			try serve()
 		}
 	}
@@ -45,7 +46,7 @@ func run(args []string, host time.Host) fails os.Exit needs io.Stdout | io.Sourc
 // writes the replies to each chunk's requests at once. Bytes that are not
 // RESP get a protocol error and end the run with status 1, as Redis
 // closes such a connection; so does input that ends inside a request.
-func serve() fails os.Exit needs io.Stdout | io.Source | store.Engine | store.Leases | time.Clock {
+func serve() fails os.Exit needs io.Stdout | io.Source | store.Engine | lease.Leases | time.Clock {
 	let mut r = resp.NewReader()
 	let mut s = command.NewSession()
 	for {
@@ -77,7 +78,7 @@ func serve() fails os.Exit needs io.Stdout | io.Source | store.Engine | store.Le
 type Answers { Out []byte, Broken Option[resp.Malformed] }
 
 // answer is the replies to every whole request r holds, in s.
-func answer(r *resp.Reader, s *command.Session) Answers needs store.Engine | store.Leases | time.Clock {
+func answer(r *resp.Reader, s *command.Session) Answers needs store.Engine | lease.Leases | time.Clock {
 	let mut out = []byte{}
 	for {
 		let v = r.Next() catch {

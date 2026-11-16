@@ -1,3 +1,4 @@
+import coord/lease
 import respd/resp
 import respd/store
 import time
@@ -11,7 +12,7 @@ func NewSession() Session { Session{Protocol: resp.Resp2} }
 
 // Run is the reply to c in session s. It reads the clock once and gives
 // that time to every operation of the engine and the leases.
-func Run(s *Session, c Command) resp.Value needs store.Engine | store.Leases | time.Clock {
+func Run(s *Session, c Command) resp.Value needs store.Engine | lease.Leases | time.Clock {
 	let now = time.Clock.Now()
 	match c {
 	case Ping as p:
@@ -109,23 +110,39 @@ func Run(s *Session, c Command) resp.Value needs store.Engine | store.Leases | t
 		s.Protocol = if version == 3 { resp.Resp3 } else { resp.Resp2 }
 		resp.Dict{Pairs: []resp.Pair{field("server", resp.Bulk{Data: "respd"}), field("version", resp.Bulk{Data: Version}), field("proto", resp.Integer{N: version})}}
 	case Acquire as a:
-		let l = store.Leases.Acquire(a.Name, a.Owner, now.Add(time.Times(1ms, int(a.Ms))), now) catch {
-		case store.Held as h:
-			return resp.Fault{Text: "HELD \(h.Owner) \(time.Count(h.Until.Sub(now), 1ms))"}
+		let l = lease.Leases.Acquire(a.Name, a.Owner, time.Times(1ms, int(a.Ms)), now) catch {
+		case lease.Held as h:
+			return resp.Fault{Text: "HELD \(h.By) \(time.Count(h.Until.Sub(now), 1ms))"}
+		case lease.TimedOut, lease.Unavailable:
+			return Down
 		}
 		grant(l)
 	case Renew as r:
-		let lease = store.Lease{Name: r.Name, Owner: r.Owner, Token: r.Token, Until: now}
-		let l = store.Leases.Renew(lease, now.Add(time.Times(1ms, int(r.Ms))), now) catch {
-		case store.Lost:
+		let g = match holding(r.Name, r.Owner, r.Token, now) {
+		case Some[lease.Grant] as found:
+			found.Value
+		case None:
 			return lost(r.Name, r.Token)
+		}
+		let l = lease.Leases.Renew(g, time.Times(1ms, int(r.Ms)), now) catch {
+		case lease.Lost:
+			return lost(r.Name, r.Token)
+		case lease.TimedOut, lease.Unavailable:
+			return Down
 		}
 		grant(l)
 	case Release as r:
-		let lease = store.Lease{Name: r.Name, Owner: r.Owner, Token: r.Token, Until: now}
-		store.Leases.Release(lease, now) catch {
-		case store.Lost:
+		let g = match holding(r.Name, r.Owner, r.Token, now) {
+		case Some[lease.Grant] as found:
+			found.Value
+		case None:
 			return lost(r.Name, r.Token)
+		}
+		lease.Leases.Release(g, now) catch {
+		case lease.Lost:
+			return lost(r.Name, r.Token)
+		case lease.TimedOut, lease.Unavailable:
+			return Down
 		}
 		OK
 	case Invalid as i:
@@ -150,10 +167,29 @@ func field(name string, v resp.Value) resp.Pair { resp.Pair{Key: resp.Bulk{Data:
 
 // grant is the reply of a granted lease: its token and the milliseconds
 // of Unix time it ends at.
-func grant(l store.Lease) resp.Value {
+func grant(l lease.Grant) resp.Value {
 	let ms = l.Until.UnixSeconds()*1000 + l.Until.Nanosecond()/1000000
 	resp.Array{Items: []resp.Value{resp.Integer{N: l.Token}, resp.Integer{N: ms}}}
 }
+
+// holding is the grant that holds name at now, when owner holds it with
+// token: a client names a grant by its owner and token, and coord's
+// Leases renews or releases the whole grant it gave.
+func holding(name string, owner string, token int64, now time.Time) Option[lease.Grant] needs lease.Leases {
+	let h = lease.Leases.Holder(name, now) catch {
+	case lease.TimedOut, lease.Unavailable:
+		return None
+	}
+	match h {
+	case Some[lease.Grant] as g:
+		if g.Value.Owner == owner && g.Value.Token == token { h } else { None }
+	case None:
+		None
+	}
+}
+
+// Down is the reply of a lease command whose provider did not answer.
+let Down = resp.Fault{Text: "TRYAGAIN the lease service did not answer"}
 
 // lost is the reply of a renewal or a release of a lease that is not its
 // name's grant.
@@ -161,7 +197,7 @@ func lost(name string, token int64) resp.Value { resp.Fault{Text: "LOST \(name) 
 
 // Answer is the bytes of the reply to c, in the protocol s speaks after
 // it: HELLO's reply is in the protocol it asks for.
-func Answer(out []byte, s *Session, c Command) []byte needs store.Engine | store.Leases | time.Clock {
+func Answer(out []byte, s *Session, c Command) []byte needs store.Engine | lease.Leases | time.Clock {
 	let v = Run(s, c)
 	resp.Append(out, v, s.Protocol)
 }

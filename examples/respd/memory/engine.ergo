@@ -1,4 +1,5 @@
-// Package memory holds Engine, a store.Engine and store.Leases whose keys
+// Package memory holds Engine, a store.Engine and a lease.Leases (coord's
+// contract) whose keys
 // and leases live in memory. The keys are split into shards by a hash of
 // the key, each a Map behind its own sync.Ref, so two connections that
 // write different keys rarely wait for each other, and one operation on
@@ -7,6 +8,8 @@
 // value and compared with the now each operation is given: there is no
 // timer per key, and an expired key is dropped when it is next written.
 
+import coord/lease
+import machines
 import respd/store
 import sync
 import time
@@ -17,9 +20,9 @@ type Entry { Value string, Until Option[time.Time] }
 // Shards is how many shards an Engine splits its keys into.
 let Shards = 16
 
-// Engine is a store.Engine and store.Leases in memory. Every copy of an
+// Engine is a store.Engine and a lease.Leases in memory. Every copy of an
 // Engine is the same engine: its shards and its leases are sync.Refs.
-type Engine { shards []sync.Ref[Map[string, Entry]], leases sync.Ref[Map[string, store.Slot]] } implements store.Engine, store.Leases
+type Engine { shards []sync.Ref[Map[string, Entry]], leases sync.Ref[Map[string, lease.Slot]] } implements store.Engine, lease.Leases
 
 // NewEngine is an empty Engine.
 func NewEngine() Engine {
@@ -27,7 +30,7 @@ func NewEngine() Engine {
 	for _ in 0..Shards {
 		shards = shards.Append(sync.NewRef[Map[string, Entry]](Map[string, Entry]{}))
 	}
-	Engine{shards: shards, leases: sync.NewRef[Map[string, store.Slot]](Map[string, store.Slot]{})}
+	Engine{shards: shards, leases: sync.NewRef[Map[string, lease.Slot]](Map[string, lease.Slot]{})}
 }
 
 // shard is the shard of key: FNV-1a of its bytes.
@@ -174,73 +177,67 @@ func Incr(e Engine, key string, by int64, now time.Time) int64 fails store.NotIn
 	}
 }
 
-// ask is the answer of name's slot to a, under the leases' Ref: the slot's
-// Step, its next state kept.
-func ask(e Engine, name string, a store.Ask) store.Answer {
-	sync.Modify(e.leases) func(m Map[string, store.Slot]) (store.Answer, Map[string, store.Slot]) {
-		let s = match m.Get(name) {
-		case Some[store.Slot] as found:
-			found.Value
-		case None:
-			store.Free{Last: 0}
+// stepped is what one step of a lease's slot gave.
+type stepped = moved{Grant lease.Grant} | held{Why lease.Held} | lost{Why lease.Lost}
+
+// step steps name's slot by ev with coord's Lease machine, in one Modify of
+// the leases' Ref: no other step runs between its read and its write.
+func step(e Engine, name string, ev lease.Event) stepped {
+	sync.Modify(e.leases) func(m Map[string, lease.Slot]) (stepped, Map[string, lease.Slot]) {
+		let s = lease.SlotOf(m, name)
+		let d = lease.Step(s, ev) catch {
+		case lease.Held as h:
+			return (held{Why: h}, m)
+		case lease.Lost as l:
+			return (lost{Why: l}, m)
 		}
-		match store.Step(s, a) {
-		case Emit[store.Slot, store.Answer] as d:
-			(d.Output, m.Put(name, d.Next))
-		case Tell[store.Slot, store.Answer] as d:
-			(d.Output, m.Put(name, d.Next))
-		case Enter[store.Slot] as d:
-			(store.Gone, m.Put(name, d.Next))
-		case Stay[store.Slot] as d:
-			(store.Gone, m.Put(name, d.Next))
-		case Done[store.Answer] as d:
-			(d.Output, m)
-		case Ignore:
-			(store.Gone, m)
-		case Reject:
-			(store.Gone, m)
-		}
+		let mut next = m
+		next[name] = machines.Next(s, d)
+		(moved{Grant: lease.Given(d)}, next)
 	}
 }
 
-// Acquire grants name to owner until until, when no grant holds it.
-func Acquire(e Engine, name string, owner string, until time.Time, now time.Time) store.Lease fails store.Held {
-	match ask(e, name, store.Take{Name: name, Owner: owner, Until: until, Now: now}) {
-	case store.Granted as g:
-		g.Lease
-	case store.Refused as r:
-		store.Held{Name: name, Owner: r.Owner, Until: r.Until}
-	case store.Gone:
-		store.Held{Name: name, Owner: "", Until: now}
-	case store.Freed:
-		store.Held{Name: name, Owner: "", Until: now}
+// Acquire grants name to owner for ttl from now, when no grant holds it.
+func Acquire(e Engine, name string, owner string, ttl duration, now time.Time) lease.Grant fails lease.Held {
+	match step(e, name, lease.Take{Name: name, Owner: owner, Ttl: ttl, Now: now}) {
+	case moved as g:
+		g.Grant
+	case held as h:
+		h.Why
+	case lost:
+		Unreachable("a take never fails Lost")
 	}
 }
 
-// Renew moves the end of lease to until, when it is its name's grant.
-func Renew(e Engine, lease store.Lease, until time.Time, now time.Time) store.Lease fails store.Lost {
-	match ask(e, lease.Name, store.Extend{Lease: lease, Until: until, Now: now}) {
-	case store.Granted as g:
-		g.Lease
-	case store.Refused:
-		store.Lost{Name: lease.Name, Token: lease.Token}
-	case store.Gone:
-		store.Lost{Name: lease.Name, Token: lease.Token}
-	case store.Freed:
-		store.Lost{Name: lease.Name, Token: lease.Token}
+// Renew moves the end of g to ttl from now, when g still holds its name.
+func Renew(e Engine, g lease.Grant, ttl duration, now time.Time) lease.Grant fails lease.Lost {
+	match step(e, g.Name, lease.Extend{Grant: g, Ttl: ttl, Now: now}) {
+	case moved as r:
+		r.Grant
+	case lost as l:
+		l.Why
+	case held:
+		Unreachable("a renew never fails Held")
 	}
 }
 
-// Release frees lease's name, when it is its grant.
-func Release(e Engine, lease store.Lease, now time.Time) fails store.Lost {
-	match ask(e, lease.Name, store.Give{Lease: lease, Now: now}) {
-	case store.Freed:
-		return
-	case store.Granted:
-		store.Lost{Name: lease.Name, Token: lease.Token}
-	case store.Refused:
-		store.Lost{Name: lease.Name, Token: lease.Token}
-	case store.Gone:
-		store.Lost{Name: lease.Name, Token: lease.Token}
+// Release frees g's name, when g still holds it.
+func Release(e Engine, g lease.Grant, now time.Time) fails lease.Lost {
+	match step(e, g.Name, lease.Give{Grant: g, Now: now}) {
+	case moved:
+	case lost as gone:
+		try fail(gone.Why)
+	case held:
+		Unreachable("a release never fails Held")
 	}
 }
+
+// Holder is the grant that holds name at now, if one does. Memory never
+// fails; the row keeps one failure so the operation and its provider
+// agree that a call can fail.
+func Holder(e Engine, name string, now time.Time) Option[lease.Grant] fails lease.Unavailable {
+	lease.HolderAt(lease.SlotOf(e.leases.Get(), name), now)
+}
+
+// fail fails with l.
+func fail(l lease.Lost) fails lease.Lost { l }
