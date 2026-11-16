@@ -1,0 +1,162 @@
+// coord runs workers that share one lease and write a fenced ledger
+// under it, on a virtual clock, and prints what each worker did. Package
+// lease is the lease contract and its machine, ledger the fenced ledger,
+// memory their in-memory providers. This binary is the only place that
+// chooses them: it binds memory's providers and a manual clock, so a run
+// is the same on every host.
+//
+// The workers take turns, one every -tick-ms. A worker with no grant
+// acquires the lease; one with a grant credits the ledger, then renews
+// its grant, or releases it after -writes credits. The first worker
+// pauses for -pause of its turns after its first acquire, as a process
+// paused by its host does: its lease expires, another worker takes it,
+// and the first worker's late credit is refused by the ledger's fence.
+
+import coord/lease
+import coord/ledger
+import coord/memory
+import flag
+import io
+import os
+import time
+
+let Workers = flag.Int("workers", 3, "how many workers share the lease")
+let Turns = flag.Int("turns", 12, "how many turns the workers take, one at a time")
+let TickMs = flag.Int("tick-ms", 100, "the `ms` of the clock between two turns")
+let TtlMs = flag.Int("ttl-ms", 500, "the `ms` a grant or a renew holds the lease")
+let Writes = flag.Int("writes", 2, "how many credits a worker writes before it releases the lease")
+let Pause = flag.Int("pause", 2, "how many of its turns the first worker pauses after its first acquire")
+
+// Set is the command line's flags.
+func Set() flag.Set {
+	flag.Set{Name: "coord run", Usage: "coord run: workers share one lease and write a fenced ledger, on a virtual clock.", Flags: []flag.Flag{Workers, Turns, TickMs, TtlMs, Writes, Pause}, Args: []flag.ArgSpec{}}
+}
+
+// Config is the command line, read.
+type Config { Workers int, Turns int, Tick duration, Ttl duration, Writes int, Pause int }
+
+// ms is n milliseconds.
+func ms(n int) duration { duration(int64(n) * int64(1ms)) }
+
+// read is the config of args, None after help, or the end of the program.
+func read(args []string) Option[Config] fails os.Exit needs io.Stdout {
+	if len(args) == 0 || args[0] != "run" {
+		return os.Exit{Code: 2, Message: "usage: coord run [flags]; coord run -h lists the flags"}
+	}
+	let set = Set()
+	let v = flag.Parse(set, args[1:]) catch {
+	case err:
+		try flag.Exit(err, flag.Usage(set))
+		return None
+	}
+	if Workers.Get(v) < 1 || Turns.Get(v) < 0 || TickMs.Get(v) < 1 || TtlMs.Get(v) < 1 || Writes.Get(v) < 1 || Pause.Get(v) < 0 {
+		return os.Exit{Code: 2, Message: "coord: -workers, -tick-ms, -ttl-ms and -writes are at least 1; -turns and -pause are not negative"}
+	}
+	Some[Config]{Value: Config{Workers: Workers.Get(v), Turns: Turns.Get(v), Tick: ms(TickMs.Get(v)), Ttl: ms(TtlMs.Get(v)), Writes: Writes.Get(v), Pause: Pause.Get(v)}}
+}
+
+// Worker is one worker between its turns: idle, or holding a grant with
+// the credits it wrote under it and the turns it still pauses.
+type Worker = Idle{} | Holding{Grant lease.Grant, Wrote int, Pause int}
+
+// Outcome is what one turn did, and the worker after it.
+type Outcome { Line string, Next Worker, Refused bool }
+
+// start is the time the run starts at: Unix 0.
+let start = time.Unix(0, 0)
+
+// at is t as milliseconds since the start.
+func at(t time.Time) string { "\(int64(t.Sub(start)) / int64(1ms))ms" }
+
+// The account every worker credits.
+let account = "account-1"
+
+// The name of the lease the workers share.
+let name = "ledger"
+
+// turn is one turn of worker who, in state w, at the time time.Clock
+// reads. first is whether who is the first worker, which pauses after its
+// first acquire, c.Pause turns.
+func turn(c Config, who string, w Worker, first bool) Outcome fails lease.TimedOut | lease.Unavailable needs lease.Leases | ledger.Ledger | time.Clock {
+	match w {
+	case Idle:
+		let g = try lease.Acquire(name, who, c.Ttl) catch {
+		case lease.Held as h:
+			return Outcome{Line: "\(who) waits: \(h.By) holds \(name) until \(at(h.Until))", Next: w, Refused: false}
+		}
+		let pause = if first && g.Token == 1 { c.Pause } else { 0 }
+		Outcome{Line: "\(who) acquires \(name): token \(g.Token) until \(at(g.Until))", Next: Holding{Grant: g, Wrote: 0, Pause: pause}, Refused: false}
+	case Holding as h:
+		if h.Pause > 0 {
+			return Outcome{Line: "\(who) is paused", Next: Holding{..h, Pause: h.Pause - 1}, Refused: false}
+		}
+		let balance = try ledger.Ledger.Credit(account, 10, ledger.FenceOf(h.Grant)) catch {
+		case ledger.Stale as s:
+			let why = "\(who) credit refused: token \(h.Grant.Token) is older than token \(s.Seen.Token) of \(s.Seen.Owner)"
+			try lease.Release(h.Grant) catch {
+			case lease.Lost:
+				return Outcome{Line: why + "; its release is refused: lease lost", Next: Idle, Refused: true}
+			}
+			return Outcome{Line: why + "; it releases \(name)", Next: Idle, Refused: true}
+		}
+		let wrote = "\(who) credits 10 to \(account) with token \(h.Grant.Token): balance \(balance)"
+		if h.Wrote+1 >= c.Writes {
+			try lease.Release(h.Grant) catch {
+			case lease.Lost:
+				return Outcome{Line: wrote + "; its release is refused: lease lost", Next: Idle, Refused: false}
+			}
+			return Outcome{Line: wrote + "; it releases \(name)", Next: Idle, Refused: false}
+		}
+		let r = try lease.Renew(h.Grant, c.Ttl) catch {
+		case lease.Lost:
+			return Outcome{Line: wrote + "; its renew is refused: lease lost", Next: Idle, Refused: false}
+		}
+		Outcome{Line: wrote + "; it renews until \(at(r.Until))", Next: Holding{Grant: r, Wrote: h.Wrote + 1, Pause: 0}, Refused: false}
+	}
+}
+
+// Run plays c's turns, the clock moving c.Tick after each, and is the
+// lines it prints.
+func Run(c Config, clock time.Manual) []string fails lease.TimedOut | lease.Unavailable needs lease.Leases | ledger.Ledger | time.Clock {
+	let mut workers = []Worker{}
+	for _ in 0..c.Workers {
+		workers = workers.Append(Idle)
+	}
+	let mut lines = []string{}
+	let mut refused = 0
+	for k in 0..c.Turns {
+		let i = k % c.Workers
+		let o = try turn(c, "w\(i + 1)", workers[i], i == 0)
+		lines = lines.Append("\(at(time.Clock.Now())) \(o.Line)")
+		workers[i] = o.Next
+		if o.Refused {
+			refused = refused + 1
+		}
+		clock.Advance(c.Tick)
+	}
+	lines = lines.Append("ledger: \(account) \(try ledger.Ledger.Balance(account))")
+	lines.Append("refused stale credits: \(refused)")
+}
+
+func main() fails os.Exit needs Ambient {
+	with context { os.Process: os.NewHost(), io.Stdout: io.NewHost() } {
+		let c = match try read(os.Process.Args()) {
+		case Some[Config] as s:
+			s.Value
+		case None:
+			return
+		}
+		let clock = time.NewManual(0)
+		let lines = with context { lease.Leases: memory.NewLeases(), ledger.Ledger: memory.NewLedger(), time.Clock: clock } {
+			Run(c, clock) catch {
+			case lease.TimedOut as t:
+				return os.Exit{Code: 1, Message: "coord: \(t.Op) timed out"}
+			case lease.Unavailable as u:
+				return os.Exit{Code: 1, Message: "coord: \(u.Reason)"}
+			}
+		}
+		for l in lines {
+			io.Stdout.Println(l)
+		}
+	}
+}

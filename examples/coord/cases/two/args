@@ -1,0 +1,9 @@
+run
+-workers
+2
+-turns
+16
+-ttl-ms
+250
+-pause
+3

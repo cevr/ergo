@@ -1,0 +1,106 @@
+import time
+
+// Slot is one name's lease as a machine's state: Free since its last
+// grant, whose token was Last (0 before the first), or Taken by a grant.
+// A free slot keeps the last token, so the next grant's token is larger
+// than every earlier one, across expiries and releases.
+type Slot = Free{Last int64} | Taken{Grant Grant}
+
+// Event is what moves a slot: an acquire, a renew of a grant, a release
+// of a grant. Each carries the time it happens at; a taken slot whose
+// grant's Until is not after that time is free.
+type Event = Take{Name string, Owner string, Ttl duration, Now time.Time} | Extend{Grant Grant, Ttl duration, Now time.Time} | Give{Grant Grant, Now time.Time}
+
+// Step is the lease rule. A take of a free slot grants the next token; a
+// take of a taken slot fails Held. A renew or a release of the grant that
+// holds the slot extends or frees it; of any other grant, or of an
+// expired one, it fails Lost and changes nothing.
+func Step(s Slot, e Event) Decision[Slot, Grant] fails Held | Lost {
+	match (Live(s, NowOf(e)), e) {
+	case (Free as f, Take as t):
+		let g = Grant{Name: t.Name, Owner: t.Owner, Token: f.Last + 1, Until: t.Now.Add(t.Ttl)}
+		Emit[Slot, Grant]{Next: Taken{Grant: g}, Output: g}
+	case (Taken as h, Take as t):
+		Held{Name: t.Name, By: h.Grant.Owner, Until: h.Grant.Until}
+	case (Taken as h, Extend as x):
+		if h.Grant != x.Grant {
+			return Lost{Name: x.Grant.Name, Token: x.Grant.Token}
+		}
+		let g = Grant{..h.Grant, Until: x.Now.Add(x.Ttl)}
+		Tell[Slot, Grant]{Next: Taken{Grant: g}, Output: g}
+	case (Taken as h, Give as r):
+		if h.Grant != r.Grant {
+			return Lost{Name: r.Grant.Name, Token: r.Grant.Token}
+		}
+		Emit[Slot, Grant]{Next: Free{Last: h.Grant.Token}, Output: h.Grant}
+	case (Free, Extend as x):
+		Lost{Name: x.Grant.Name, Token: x.Grant.Token}
+	case (Free, Give as r):
+		Lost{Name: r.Grant.Name, Token: r.Grant.Token}
+	}
+}
+
+// Live is s at now: a taken slot whose grant expired by now is free, with
+// the grant's token as the last one.
+func Live(s Slot, now time.Time) Slot {
+	match s {
+	case Taken as h:
+		if now.Before(h.Grant.Until) { s } else { Free{Last: h.Grant.Token} }
+	case Free:
+		s
+	}
+}
+
+// NowOf is the time e happens at.
+func NowOf(e Event) time.Time {
+	match e {
+	case Take as t:
+		t.Now
+	case Extend as x:
+		x.Now
+	case Give as r:
+		r.Now
+	}
+}
+
+// Given is the grant a step that did not fail gives: Step answers each
+// event with an Emit, a Tell or a failure.
+func Given(d Decision[Slot, Grant]) Grant {
+	match d {
+	case Emit[Slot, Grant] as e:
+		e.Output
+	case Tell[Slot, Grant] as t:
+		t.Output
+	case Enter[Slot], Stay[Slot], Ignore, Reject, Done[Grant]:
+		Unreachable("lease.Step answers with Emit, Tell or a failure")
+	}
+}
+
+// HolderAt is the grant that holds s at now, if one does.
+func HolderAt(s Slot, now time.Time) Option[Grant] {
+	match Live(s, now) {
+	case Taken as h:
+		Some[Grant]{Value: h.Grant}
+	case Free:
+		None
+	}
+}
+
+// SlotOf is name's slot in slots: free with no token before its first
+// grant.
+func SlotOf(slots Map[string, Slot], name string) Slot {
+	match slots.Get(name) {
+	case Some[Slot] as s:
+		s.Value
+	case None:
+		Free{Last: 0}
+	}
+}
+
+// Lease is one name's lease as a machine. A provider keeps one per name
+// (package memory holds them in a sync.Ref); the Leases law
+// FollowsTheMachine holds every provider to it.
+type Lease machine[Slot, Event] {
+	initial: Free{Last: 0},
+	step:    Step,
+}

@@ -1,0 +1,18 @@
+0ms w1 acquires ledger: token 1 until 250ms
+100ms w2 waits: w1 holds ledger until 250ms
+200ms w1 is paused
+300ms w2 acquires ledger: token 2 until 550ms
+400ms w1 is paused
+500ms w2 credits 10 to account-1 with token 2: balance 10; it renews until 750ms
+600ms w1 is paused
+700ms w2 credits 10 to account-1 with token 2: balance 20; it releases ledger
+800ms w1 credit refused: token 1 is older than token 2 of w2; its release is refused: lease lost
+900ms w2 acquires ledger: token 3 until 1150ms
+1000ms w1 waits: w2 holds ledger until 1150ms
+1100ms w2 credits 10 to account-1 with token 3: balance 30; it renews until 1350ms
+1200ms w1 waits: w2 holds ledger until 1350ms
+1300ms w2 credits 10 to account-1 with token 3: balance 40; it releases ledger
+1400ms w1 acquires ledger: token 4 until 1650ms
+1500ms w2 waits: w1 holds ledger until 1650ms
+ledger: account-1 40
+refused stale credits: 1

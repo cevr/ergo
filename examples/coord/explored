@@ -1,0 +1,8 @@
+# The explore leg searches these tests' schedules (scripts/examples, explored.go).
+# Two owners acquire one lease at once: in every schedule of one preemption
+# one owner holds it (testdata/mutants.json: "acquire reads then writes").
+memory OneHolderUnderRace --explore dfs --preempt 1
+# Two writers credit the fenced ledger at once: in every schedule the
+# older fence is refused once the newer one is taken (testdata/mutants.json:
+# "credit reads then writes").
+memory StaleTokenIsRefusedUnderRace --explore dfs --preempt 1

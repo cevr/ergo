@@ -1,0 +1,1 @@
+coord: -workers, -tick-ms, -ttl-ms and -writes are at least 1; -turns and -pause are not negative
