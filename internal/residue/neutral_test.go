@@ -203,7 +203,7 @@ func neutralScan(files []neutralFile, rules neutralRules) []string {
 
 // privateScan is layer 2 over files: each occurrence of a term that allow
 // does not hold, as its place and the term's number (its line in the
-// list), never the term; and every hit's key, `place #N`.
+// list), never the term; and every hit's key (privateKey).
 func privateScan(files []neutralFile, terms [][]string, allow map[string]bool) (out []string, hits map[string]bool) {
 	byFirst := map[string][]int{}
 	for n, term := range terms {
@@ -215,23 +215,37 @@ func privateScan(files []neutralFile, terms [][]string, allow map[string]bool) (
 	for _, f := range files {
 		streams := neutralStreams(f)
 		ref := privateRef(f.path, streams[0], terms, byFirst)
+		lines := strings.Split(f.text, "\n")
 		for _, s := range streams {
 			for i, w := range s {
 				for _, n := range byFirst[w.text] {
 					if !neutralMatch(s, i, terms[n]) {
 						continue
 					}
-					at := neutralAt(ref, w.line)
-					key := fmt.Sprintf("%s #%d", at, n+1)
+					text := f.path
+					if w.line > 0 {
+						text = lines[w.line-1]
+					}
+					key := privateKey(ref, n+1, text)
 					hits[key] = true
 					if !allow[key] {
-						out = append(out, fmt.Sprintf("%s: private term #%d: rename it, or review the hit into testdata/neutral-private-allow.txt", at, n+1))
+						out = append(out, fmt.Sprintf("%s: private term #%d: rename it, or review the hit into testdata/neutral-private-allow.txt as %s | <reason>", neutralAt(ref, w.line), n+1, key))
 					}
 				}
 			}
 		}
 	}
 	return out, hits
+}
+
+// privateKey is a hit's allow key: the file, the term's number and the
+// first 12 hex digits of the SHA-256 of the hit line's trimmed text (of the
+// path, for a hit in a file's name). An edit elsewhere in the file keeps
+// the key; an edit of the hit line changes it, so the hit is reviewed
+// again. The key prints no term.
+func privateKey(ref string, n int, line string) string {
+	sum := sha256.Sum256([]byte(strings.TrimSpace(line)))
+	return fmt.Sprintf("%s #%d line:%s", ref, n, hex.EncodeToString(sum[:6]))
 }
 
 // privateRef is how a report names a file: its path, unless the path holds
@@ -398,7 +412,10 @@ func TestExamplesStayNeutral(t *testing.T) {
 // line with no occurrence fails; a private term is reported at its place
 // by its number, never its text, and passes when its hit is reviewed. A
 // one-word allow line is refused, and a missing private list is no list.
-// It catches neut-skips-comments, neut-skips-file-names,
+// A reviewed hit stays reviewed when its file changes elsewhere and needs
+// a new review when its own line changes. It catches
+// neut-private-key-ignores-line, neut-private-key-by-line-number,
+// neut-skips-comments, neut-skips-file-names,
 // neut-whole-identifier-only, neut-stale-allow-passes,
 // neut-private-prints-term, neut-private-absent-fails and
 // neut-allow-too-wide.
@@ -541,7 +558,18 @@ func neutralCase(t *testing.T, seed uint64, rules neutralRules) {
 		sum := sha256.Sum256([]byte(secret.path))
 		ref = "examples file sha256:" + hex.EncodeToString(sum[:6])
 	}
-	want = []string{fmt.Sprintf("%s: private term #%d: rename it, or review the hit into testdata/neutral-private-allow.txt", neutralAt(ref, line), n+1)}
+	// The model of the key: the file, the number, and the SHA-256 of the
+	// hit line's trimmed text (the path's, for a name).
+	keyOf := func(f neutralFile, ref string) string {
+		text := f.path
+		if line > 0 {
+			text = strings.Split(f.text, "\n")[line-1]
+		}
+		sum := sha256.Sum256([]byte(strings.TrimSpace(text)))
+		return fmt.Sprintf("%s #%d line:%x", ref, n+1, sum[:6])
+	}
+	key := keyOf(secret, ref)
+	want = []string{fmt.Sprintf("%s: private term #%d: rename it, or review the hit into testdata/neutral-private-allow.txt as %s | <reason>", neutralAt(ref, line), n+1, key)}
 	got, hits := privateScan([]neutralFile{secret}, terms, nil)
 	if !slices.Equal(got, want) {
 		fail("a private term", secret, want, got)
@@ -553,11 +581,28 @@ func neutralCase(t *testing.T, seed uint64, rules neutralRules) {
 			}
 		}
 	}
-	key := fmt.Sprintf("%s #%d", neutralAt(ref, line), n+1)
 	if !hits[key] {
 		fail("the hit's key "+key, secret, want, got)
 	}
-	if got, _ := privateScan([]neutralFile{secret}, terms, map[string]bool{key: true}); len(got) != 0 {
+	allowed := map[string]bool{key: true}
+	if got, _ := privateScan([]neutralFile{secret}, terms, allowed); len(got) != 0 {
 		fail("a reviewed private hit", secret, nil, got)
+	}
+	// A line added above the hit moves it, and it stays reviewed.
+	moved := neutralFile{path: secret.path, text: "// " + word() + "\n" + secret.text}
+	if got, _ := privateScan([]neutralFile{moved}, terms, allowed); len(got) != 0 {
+		fail("a reviewed hit after an edit elsewhere in its file", moved, nil, got)
+	}
+	// An edit of the hit's own line (or name) needs a new review.
+	edited := secret
+	if line > 0 {
+		lines := strings.Split(secret.text, "\n")
+		lines[line-1] += " // " + word()
+		edited.text = strings.Join(lines, "\n")
+	} else {
+		edited.path = strings.TrimSuffix(secret.path, ".ergo") + "_" + word() + ".ergo"
+	}
+	if got, _ := privateScan([]neutralFile{edited}, terms, allowed); len(got) != 1 {
+		fail("a reviewed hit whose line was edited", edited, []string{"one hit to review again"}, got)
 	}
 }

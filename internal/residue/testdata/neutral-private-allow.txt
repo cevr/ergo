@@ -1,77 +1,78 @@
 # Reviewed hits of the private list (TestExamplesStayNeutral, layer 2):
-# `<path>:<line> #<N> | <why the hit is the ordinary word>`, where N is the
-# term's line in the private list and line is `name` for a file name. The
-# reason never names the term. Checked only on a host that has the list;
-# a line that matches no hit there fails.
-examples/draw-gui/canvas/grid.ergo:1 #114 | an existing hit, pending the list owner's review (NEUT1 round 1)
-examples/fk-engine/README.md:18 #1 | an existing hit, pending the list owner's review (NEUT1 round 1)
-examples/fk-engine/engine/engine.ergo:13 #114 | an existing hit, pending the list owner's review (NEUT1 round 1)
-examples/fk-engine/engine/engine.ergo:14 #114 | an existing hit, pending the list owner's review (NEUT1 round 1)
-examples/fk-engine/engine/panel.ergo:37 #114 | an existing hit, pending the list owner's review (NEUT1 round 1)
-examples/fk-engine/testdata/mutants.json:29 #114 | an existing hit, pending the list owner's review (NEUT1 round 1)
-examples/fk-engine/testdata/mutants.json:31 #114 | an existing hit, pending the list owner's review (NEUT1 round 1)
-examples/fk-engine/testdata/mutants.json:32 #114 | an existing hit, pending the list owner's review (NEUT1 round 1)
-examples/fk-routes/origin/tests.txt:26 #61 | an existing hit, pending the list owner's review (NEUT1 round 1)
-examples/fk-table/cases/badscript/expected.out:5 #91 | an existing hit, pending the list owner's review (NEUT1 round 1)
-examples/fk-table/cases/tour/expected.out:52 #91 | an existing hit, pending the list owner's review (NEUT1 round 1)
-examples/fk-table/cases/tour/expected.out:66 #91 | an existing hit, pending the list owner's review (NEUT1 round 1)
-examples/fk-table/cases/tour/expected.out:67 #91 | an existing hit, pending the list owner's review (NEUT1 round 1)
-examples/fk-table/cases/tour/expected.out:68 #91 | an existing hit, pending the list owner's review (NEUT1 round 1)
-examples/fk-table/cases/tour/expected.out:70 #91 | an existing hit, pending the list owner's review (NEUT1 round 1)
-examples/fk-table/cases/tour/stdin:20 #91 | an existing hit, pending the list owner's review (NEUT1 round 1)
-examples/fk-table/dino/dino.ergo:16 #91 | an existing hit, pending the list owner's review (NEUT1 round 1)
-examples/fk-table/dino/dino.ergo:27 #91 | an existing hit, pending the list owner's review (NEUT1 round 1)
-examples/fk-table/dino/dino.ergo:28 #91 | an existing hit, pending the list owner's review (NEUT1 round 1)
-examples/fk-table/dino/dino.ergo:5 #91 | an existing hit, pending the list owner's review (NEUT1 round 1)
-examples/fk-table/dino/dino.ergo:60 #91 | an existing hit, pending the list owner's review (NEUT1 round 1)
-examples/fk-table/dino/dino.ergo:63 #91 | an existing hit, pending the list owner's review (NEUT1 round 1)
-examples/fk-table/script/script.ergo:105 #91 | an existing hit, pending the list owner's review (NEUT1 round 1)
-examples/forge/README.md:3 #12 | an existing hit, pending the list owner's review (NEUT1 round 1)
-examples/forge/light/light.ergo:4 #12 | an existing hit, pending the list owner's review (NEUT1 round 1)
-examples/gointerop/stats/stats.ergo:1 #114 | an existing hit, pending the list owner's review (NEUT1 round 1)
-examples/jobs/api/queue.ergo:8 #25 | an existing hit, pending the list owner's review (NEUT1 round 1)
-examples/lru/memo/laws.ergo:10 #114 | an existing hit, pending the list owner's review (NEUT1 round 1)
-examples/lru/memo/laws.ergo:2 #114 | an existing hit, pending the list owner's review (NEUT1 round 1)
-examples/lru/memo/laws.ergo:36 #114 | an existing hit, pending the list owner's review (NEUT1 round 1)
-examples/lru/memo/laws.ergo:41 #114 | an existing hit, pending the list owner's review (NEUT1 round 1)
-examples/lru/memo/laws.ergo:54 #114 | an existing hit, pending the list owner's review (NEUT1 round 1)
-examples/lru/memo/laws.ergo:65 #114 | an existing hit, pending the list owner's review (NEUT1 round 1)
-examples/lru/memo/laws.ergo:67 #114 | an existing hit, pending the list owner's review (NEUT1 round 1)
-examples/lru/memo/laws.ergo:72 #114 | an existing hit, pending the list owner's review (NEUT1 round 1)
-examples/lru/memo/laws.ergo:83 #114 | an existing hit, pending the list owner's review (NEUT1 round 1)
-examples/lru/memo/laws.ergo:9 #114 | an existing hit, pending the list owner's review (NEUT1 round 1)
-examples/lru/memo/tests.ergo:25 #114 | an existing hit, pending the list owner's review (NEUT1 round 1)
-examples/markup/render/render.ergo:6 #114 | an existing hit, pending the list owner's review (NEUT1 round 1)
-examples/mdhtml/markdown/entities.ergo:26 #114 | an existing hit, pending the list owner's review (NEUT1 round 1)
-examples/mdhtml/markdown/entities.ergo:265 #114 | an existing hit, pending the list owner's review (NEUT1 round 1)
-examples/mdhtml/markdown/entities.ergo:28 #114 | an existing hit, pending the list owner's review (NEUT1 round 1)
-examples/mdhtml/markdown/entities.ergo:29 #114 | an existing hit, pending the list owner's review (NEUT1 round 1)
-examples/mdhtml/markdown/entities.ergo:63 #114 | an existing hit, pending the list owner's review (NEUT1 round 1)
-examples/mdhtml/markdown/entities.ergo:64 #114 | an existing hit, pending the list owner's review (NEUT1 round 1)
-examples/mdhtml/markdown/entities.ergo:85 #114 | an existing hit, pending the list owner's review (NEUT1 round 1)
-examples/mdhtml/markdown/entities.ergo:86 #114 | an existing hit, pending the list owner's review (NEUT1 round 1)
-examples/mdhtml/testdata/commonmark-spec-9103e341/spec.txt:7469 #114 | an existing hit, pending the list owner's review (NEUT1 round 1)
-examples/mdhtml/testdata/commonmark-spec-9103e341/spec.txt:7530 #114 | an existing hit, pending the list owner's review (NEUT1 round 1)
-examples/mdhtml/testdata/commonmark-spec-9103e341/spec.txt:7970 #114 | an existing hit, pending the list owner's review (NEUT1 round 1)
-examples/mdhtml/testdata/commonmark-spec-9103e341/spec.txt:7971 #114 | an existing hit, pending the list owner's review (NEUT1 round 1)
-examples/mdhtml/testdata/commonmark-spec-9103e341/spec.txt:7972 #114 | an existing hit, pending the list owner's review (NEUT1 round 1)
-examples/raytrace/testdata/mutants.json:65 #114 | an existing hit, pending the list owner's review (NEUT1 round 1)
-examples/stackvm/README.md:16 #114 | an existing hit, pending the list owner's review (NEUT1 round 1)
-examples/stackvm/expr/expr.ergo:127 #114 | an existing hit, pending the list owner's review (NEUT1 round 1)
-examples/stackvm/expr/expr.ergo:14 #114 | an existing hit, pending the list owner's review (NEUT1 round 1)
-examples/stackvm/expr/expr.ergo:60 #114 | an existing hit, pending the list owner's review (NEUT1 round 1)
-examples/stackvm/expr/expr.ergo:70 #114 | an existing hit, pending the list owner's review (NEUT1 round 1)
-examples/stackvm/expr/expr.ergo:75 #114 | an existing hit, pending the list owner's review (NEUT1 round 1)
-examples/stackvm/expr/expr.ergo:82 #114 | an existing hit, pending the list owner's review (NEUT1 round 1)
-examples/stackvm/expr/laws.ergo:17 #114 | an existing hit, pending the list owner's review (NEUT1 round 1)
-examples/stackvm/expr/tests.ergo:11 #114 | an existing hit, pending the list owner's review (NEUT1 round 1)
-examples/stackvm/expr/tests.ergo:53 #114 | an existing hit, pending the list owner's review (NEUT1 round 1)
-examples/stackvm/expr/tests.ergo:54 #114 | an existing hit, pending the list owner's review (NEUT1 round 1)
-examples/stackvm/expr/tests.ergo:6 #114 | an existing hit, pending the list owner's review (NEUT1 round 1)
-examples/stars-gui/catalog/gen.ergo:9 #39 | an existing hit, pending the list owner's review (NEUT1 round 1)
-examples/tomlparse/testdata/toml-test-96fd0884/invalid/table/array-implicit.toml:11 #75 | an existing hit, pending the list owner's review (NEUT1 round 1)
-examples/tomlparse/testdata/toml-test-96fd0884/valid/table/array-implicit.json:3 #75 | an existing hit, pending the list owner's review (NEUT1 round 1)
-examples/tomlparse/testdata/toml-test-96fd0884/valid/table/array-implicit.toml:2 #75 | an existing hit, pending the list owner's review (NEUT1 round 1)
-examples/tomlparse/testdata/toml-test-96fd0884/valid/table/array-nest.json:18 #75 | an existing hit, pending the list owner's review (NEUT1 round 1)
-examples/tomlparse/testdata/toml-test-96fd0884/valid/table/array-nest.toml:14 #75 | an existing hit, pending the list owner's review (NEUT1 round 1)
-examples/uitree/layout/pass.ergo:6 #114 | an existing hit, pending the list owner's review (NEUT1 round 1)
+# `<file> #<N> line:<hash> | <why the hit is the ordinary word>`, where N
+# is the term's line in the private list and hash is the first 12 hex
+# digits of the SHA-256 of the hit line's trimmed text (of the path, for a
+# hit in a file's name). An edit elsewhere in the file keeps the key; an
+# edit of the hit line changes it, so the hit is reviewed again. A failing
+# run prints each hit's key. The reason never names the term. Checked only
+# on a host that has the list; a line that matches no hit there fails.
+examples/draw-gui/canvas/grid.ergo #114 line:4f2bb01ba2a0 | reviewed by the list holder 2026-11-16: ordinary word in this context
+examples/fk-engine/README.md #1 line:5a43a62e6cd7 | reviewed by the list holder 2026-11-16: ordinary word in this context
+examples/fk-engine/engine/engine.ergo #114 line:b6e6ecc95dca | reviewed by the list holder 2026-11-16: ordinary word in this context
+examples/fk-engine/engine/engine.ergo #114 line:ff6cddc0e11a | reviewed by the list holder 2026-11-16: ordinary word in this context
+examples/fk-engine/engine/panel.ergo #114 line:2b44fd42e76b | reviewed by the list holder 2026-11-16: ordinary word in this context
+examples/fk-engine/testdata/mutants.json #114 line:0eabe510f18a | reviewed by the list holder 2026-11-16: ordinary word in this context
+examples/fk-engine/testdata/mutants.json #114 line:34b9e38d8fd0 | reviewed by the list holder 2026-11-16: ordinary word in this context
+examples/fk-engine/testdata/mutants.json #114 line:85daf5969aa2 | reviewed by the list holder 2026-11-16: ordinary word in this context
+examples/fk-routes/origin/tests.txt #61 line:4e08f7ddd6a5 | reviewed by the list holder 2026-11-16: ordinary word in this context
+examples/fk-table/cases/badscript/expected.out #91 line:2ce0fbf5190e | reviewed by the list holder 2026-11-16: ordinary word in this context
+examples/fk-table/cases/tour/expected.out #91 line:3e6668638689 | reviewed by the list holder 2026-11-16: ordinary word in this context
+examples/fk-table/cases/tour/expected.out #91 line:49454056e1cc | reviewed by the list holder 2026-11-16: ordinary word in this context
+examples/fk-table/cases/tour/expected.out #91 line:56ddf1352e55 | reviewed by the list holder 2026-11-16: ordinary word in this context
+examples/fk-table/cases/tour/expected.out #91 line:6117f20bb1e7 | reviewed by the list holder 2026-11-16: ordinary word in this context
+examples/fk-table/cases/tour/expected.out #91 line:bbdca062ae3d | reviewed by the list holder 2026-11-16: ordinary word in this context
+examples/fk-table/cases/tour/stdin #91 line:c4ed5a70bf3c | reviewed by the list holder 2026-11-16: ordinary word in this context
+examples/fk-table/dino/dino.ergo #91 line:151ca3aae2cb | reviewed by the list holder 2026-11-16: ordinary word in this context
+examples/fk-table/dino/dino.ergo #91 line:608b99a3e571 | reviewed by the list holder 2026-11-16: ordinary word in this context
+examples/fk-table/dino/dino.ergo #91 line:661f6a2c3061 | reviewed by the list holder 2026-11-16: ordinary word in this context
+examples/fk-table/dino/dino.ergo #91 line:bff53d5dc8bd | reviewed by the list holder 2026-11-16: ordinary word in this context
+examples/fk-table/dino/dino.ergo #91 line:ca1acc7de40b | reviewed by the list holder 2026-11-16: ordinary word in this context
+examples/fk-table/dino/dino.ergo #91 line:d739f65a989d | reviewed by the list holder 2026-11-16: ordinary word in this context
+examples/fk-table/script/script.ergo #91 line:ef1f47850bfe | reviewed by the list holder 2026-11-16: ordinary word in this context
+examples/forge/README.md #12 line:ac2af9593330 | reviewed by the list holder 2026-11-16: ordinary word in this context
+examples/forge/light/light.ergo #12 line:0d2f3d67592c | reviewed by the list holder 2026-11-16: ordinary word in this context
+examples/gointerop/stats/stats.ergo #114 line:3d6b0c19d64f | reviewed by the list holder 2026-11-16: ordinary word in this context
+examples/jobs/api/queue.ergo #25 line:7b1dd7caa509 | reviewed by the list holder 2026-11-16: ordinary word in this context
+examples/lru/memo/laws.ergo #114 line:12aefab583d0 | reviewed by the list holder 2026-11-16: ordinary word in this context
+examples/lru/memo/laws.ergo #114 line:148ad445b3b3 | reviewed by the list holder 2026-11-16: ordinary word in this context
+examples/lru/memo/laws.ergo #114 line:19b162a7ff5a | reviewed by the list holder 2026-11-16: ordinary word in this context
+examples/lru/memo/laws.ergo #114 line:26d98ced316e | reviewed by the list holder 2026-11-16: ordinary word in this context
+examples/lru/memo/laws.ergo #114 line:39409f5f8a5e | reviewed by the list holder 2026-11-16: ordinary word in this context
+examples/lru/memo/laws.ergo #114 line:64c8393f630f | reviewed by the list holder 2026-11-16: ordinary word in this context
+examples/lru/memo/laws.ergo #114 line:81f0755268c7 | reviewed by the list holder 2026-11-16: ordinary word in this context
+examples/lru/memo/laws.ergo #114 line:a2c255631221 | reviewed by the list holder 2026-11-16: ordinary word in this context
+examples/lru/memo/laws.ergo #114 line:d4b38f93a351 | reviewed by the list holder 2026-11-16: ordinary word in this context
+examples/lru/memo/tests.ergo #114 line:47b02f7f754d | reviewed by the list holder 2026-11-16: ordinary word in this context
+examples/markup/render/render.ergo #114 line:9dcd1edc267e | reviewed by the list holder 2026-11-16: ordinary word in this context
+examples/mdhtml/markdown/entities.ergo #114 line:0dca149ef456 | reviewed by the list holder 2026-11-16: ordinary word in this context
+examples/mdhtml/markdown/entities.ergo #114 line:1a3417b0a2c0 | reviewed by the list holder 2026-11-16: ordinary word in this context
+examples/mdhtml/markdown/entities.ergo #114 line:20072fc9a127 | reviewed by the list holder 2026-11-16: ordinary word in this context
+examples/mdhtml/markdown/entities.ergo #114 line:33a6113622ca | reviewed by the list holder 2026-11-16: ordinary word in this context
+examples/mdhtml/markdown/entities.ergo #114 line:6ed52c636e7e | reviewed by the list holder 2026-11-16: ordinary word in this context
+examples/mdhtml/markdown/entities.ergo #114 line:961daffac766 | reviewed by the list holder 2026-11-16: ordinary word in this context
+examples/mdhtml/markdown/entities.ergo #114 line:a079cff3a897 | reviewed by the list holder 2026-11-16: ordinary word in this context
+examples/mdhtml/markdown/entities.ergo #114 line:eecfdffd1330 | reviewed by the list holder 2026-11-16: ordinary word in this context
+examples/mdhtml/testdata/commonmark-spec-9103e341/spec.txt #114 line:5b89b7fcaa7d | reviewed by the list holder 2026-11-16: ordinary word in this context
+examples/mdhtml/testdata/commonmark-spec-9103e341/spec.txt #114 line:7f1e2a530a4e | reviewed by the list holder 2026-11-16: ordinary word in this context
+examples/mdhtml/testdata/commonmark-spec-9103e341/spec.txt #114 line:90ac47fa0dc2 | reviewed by the list holder 2026-11-16: ordinary word in this context
+examples/mdhtml/testdata/commonmark-spec-9103e341/spec.txt #114 line:9589f7953d3b | reviewed by the list holder 2026-11-16: ordinary word in this context
+examples/mdhtml/testdata/commonmark-spec-9103e341/spec.txt #114 line:b33af64869e9 | reviewed by the list holder 2026-11-16: ordinary word in this context
+examples/raytrace/testdata/mutants.json #114 line:58987277812c | reviewed by the list holder 2026-11-16: ordinary word in this context
+examples/stackvm/README.md #114 line:d2b04591ba37 | reviewed by the list holder 2026-11-16: ordinary word in this context
+examples/stackvm/expr/expr.ergo #114 line:68ef9aaa8d42 | reviewed by the list holder 2026-11-16: ordinary word in this context
+examples/stackvm/expr/expr.ergo #114 line:bdab947f6ff7 | reviewed by the list holder 2026-11-16: ordinary word in this context
+examples/stackvm/expr/expr.ergo #114 line:d07f6f98f8b0 | reviewed by the list holder 2026-11-16: ordinary word in this context
+examples/stackvm/expr/expr.ergo #114 line:d2467787f509 | reviewed by the list holder 2026-11-16: ordinary word in this context
+examples/stackvm/expr/expr.ergo #114 line:fad8b6c8365f | reviewed by the list holder 2026-11-16: ordinary word in this context
+examples/stackvm/expr/laws.ergo #114 line:8735c7b4428e | reviewed by the list holder 2026-11-16: ordinary word in this context
+examples/stackvm/expr/tests.ergo #114 line:89e439a0ba30 | reviewed by the list holder 2026-11-16: ordinary word in this context
+examples/stackvm/expr/tests.ergo #114 line:b188b72df83b | reviewed by the list holder 2026-11-16: ordinary word in this context
+examples/stackvm/expr/tests.ergo #114 line:b92adbd55aec | reviewed by the list holder 2026-11-16: ordinary word in this context
+examples/stackvm/expr/tests.ergo #114 line:ed4cd4e9160a | reviewed by the list holder 2026-11-16: ordinary word in this context
+examples/stars-gui/catalog/gen.ergo #39 line:24c4845482e4 | reviewed by the list holder 2026-11-16: ordinary word in this context
+examples/tomlparse/testdata/toml-test-96fd0884/invalid/table/array-implicit.toml #75 line:a2e300f9f7f4 | reviewed by the list holder 2026-11-16: ordinary word in this context
+examples/tomlparse/testdata/toml-test-96fd0884/valid/table/array-implicit.json #75 line:c3591f763db9 | reviewed by the list holder 2026-11-16: ordinary word in this context
+examples/tomlparse/testdata/toml-test-96fd0884/valid/table/array-implicit.toml #75 line:a2e300f9f7f4 | reviewed by the list holder 2026-11-16: ordinary word in this context
+examples/tomlparse/testdata/toml-test-96fd0884/valid/table/array-nest.json #75 line:c3591f763db9 | reviewed by the list holder 2026-11-16: ordinary word in this context
+examples/tomlparse/testdata/toml-test-96fd0884/valid/table/array-nest.toml #75 line:a2e300f9f7f4 | reviewed by the list holder 2026-11-16: ordinary word in this context
+examples/uitree/layout/pass.ergo #114 line:6315a4c0f4e1 | reviewed by the list holder 2026-11-16: ordinary word in this context

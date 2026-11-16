@@ -232,6 +232,38 @@
           "internal/residue:TestNeutralScanRule"
         ]
       }
+    },
+    {
+      "name": "neut-private-key-ignores-line",
+      "origin": "wf10 STORES NEUT1 r2",
+      "file": "internal/residue/neutral_test.go",
+      "from": "\tsum := sha256.Sum256([]byte(strings.TrimSpace(line)))\n\treturn fmt.Sprintf(\"%s #%d line:%s\"",
+      "to": "\tsum := sha256.Sum256([]byte(strings.TrimSpace(line[:0])))\n\treturn fmt.Sprintf(\"%s #%d line:%s\"",
+      "rule": "A private hit's key holds its line's text: a hit line edited without a new review fails.",
+      "killers": [
+        "internal/residue:TestNeutralScanRule"
+      ],
+      "anchor": {
+        "tests": [
+          "internal/residue:TestNeutralScanRule"
+        ]
+      }
+    },
+    {
+      "name": "neut-private-key-by-line-number",
+      "origin": "wf10 STORES NEUT1 r2",
+      "file": "internal/residue/neutral_test.go",
+      "from": "\t\t\t\t\t\ttext = lines[w.line-1]",
+      "to": "\t\t\t\t\t\ttext = lines[w.line-1] + fmt.Sprint(w.line)",
+      "rule": "A private hit's key is its line's text, not its number: an edit elsewhere in the file keeps it reviewed.",
+      "killers": [
+        "internal/residue:TestNeutralScanRule"
+      ],
+      "anchor": {
+        "tests": [
+          "internal/residue:TestNeutralScanRule"
+        ]
+      }
     }
   ]
 }

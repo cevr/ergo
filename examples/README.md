@@ -113,7 +113,7 @@ An example reads as a neutral program. `internal/residue` `TestExamplesStayNeutr
    - An allow line that matches nothing fails.
 2. Over every tracked file under `examples/`, it reads a private list of names, one term a line. The list comes from `$ERGO_NEUTRAL_PRIVATE`, or else `~/.cache/baton/wf10/stores/neutral-private.txt`; it is never in the repository.
    - A hit is reported as its place and the term's line number, never the term. A path that holds a term is reported by its SHA-256.
-   - A hit passes only as a reviewed line of `neutral-private-allow.txt`.
+   - A hit passes only as a reviewed line of `neutral-private-allow.txt`. The line is keyed by the file, the term's number and a hash of the hit line's text. An edit elsewhere in the file keeps the review; an edit of the hit line needs a new one.
    - With no list on the host, this layer does not run.
 
 A new example joins the list when it lands.
