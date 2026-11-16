@@ -2,8 +2,10 @@
 // reference provider of the mq laws (effect-mq's MemoryJobStore), and a
 // queue for a program whose jobs need not outlive it. Its whole state is
 // one value in a sync.Ref, and each operation is one sync.Modify of it,
-// so each is atomic. A wake-up is pushed to its waiters inside the same
-// Modify as the change that causes it, so no stop can come between them.
+// so each is atomic. A wake-up ends its waiters' queues inside the same
+// Modify as the change that causes it, so no stop can come between them;
+// End never waits and is no stop point, where a Push is one, and a stop
+// inside a Modify would leave the Ref poisoned.
 // It never fails: the failure rows are the contract's.
 
 import mq
@@ -25,7 +27,7 @@ type entry {
 }
 
 // waiter is a task in AwaitWake: the queues it waits for and the queue
-// its wake-up is pushed to.
+// whose End wakes it.
 type waiter { id int64, queues []string, wake queue.Queue[int] }
 
 // world is the store: the jobs by id, the last sequence number, id and
@@ -58,9 +60,7 @@ func signal(w world, q string) world {
 	let mut left = []waiter{}
 	for x in w.waiters {
 		if waits(x, q) {
-			x.wake.Push(1) catch {
-			case queue.Closed:
-			}
+			x.wake.End()
 		} else {
 			left = left.Append(x)
 		}
