@@ -142,6 +142,7 @@ type valueFacts struct {
 	lineage   map[*syntax.CallExpr]bool         // one-extender Append sites (handover.go, own-lineage)
 	lineageOf map[*syntax.CallExpr]lineageField // their token keys (handover.go)
 	baseParts map[*syntax.CompositeLit][]string // record updates whose base is copied field by field (V1)
+	lent      map[*syntax.CallExpr]bool         // reads of a cell lent to the function (V6, refown.go)
 	field     map[*syntax.CallExpr]bool         // Appends in place on a dead field path (handover.go, own-field)
 	moved     map[syntax.Expr]bool              // reads of a place its next write overwrites whole: a take or a reslice (V7, moves.go)
 }
@@ -177,6 +178,7 @@ func (l *lowerer) valueFacts() *valueFacts {
 			lineage:   map[*syntax.CallExpr]bool{},
 			lineageOf: map[*syntax.CallExpr]lineageField{},
 			baseParts: map[*syntax.CompositeLit][]string{},
+			lent:      map[*syntax.CallExpr]bool{},
 			field:     map[*syntax.CallExpr]bool{},
 			moved:     map[syntax.Expr]bool{},
 		}
@@ -320,6 +322,7 @@ type valueWalk struct {
 	goArgs   []syntax.Expr             // operands of Go calls of import go that hold a Map or slice (gocall.go)
 	sites    []*refSite                // owned Ref sites (V6, refown.go)
 	handOver map[*syntax.FuncLit]bool  // their literals
+	lents    []*syntax.CallExpr        // reads of a cell that may be lent (refown.go, lentGets)
 	cells    []syntax.Expr             // values that move into a provider cell (cells.go)
 }
 
@@ -415,6 +418,7 @@ func (w *valueWalk) walk(n syntax.Node, loops []syntax.Node) {
 		w.handParams(n, frame)
 	case *syntax.CallExpr:
 		w.refCall(n)
+		w.lentCandidate(n, loops)
 		if c := w.info.Calls[n]; c != nil && c.Kind == check.CallFunc && (preludeAppend(c.Func) || preludeMapWrite(c.Func)) {
 			w.calls = append(w.calls, n)
 		} else if c != nil && c.Kind == check.CallFunc && c.Func != nil && c.Func.Decl != nil && c.Func.Decl.Body != nil && c.Func.Decl.Extern == nil {
@@ -929,6 +933,7 @@ func (w *valueWalk) decide() {
 	}
 	// Owned Ref sites (V6), once every copy is decided.
 	w.decideSites()
+	w.lentGets()
 	// Consumed operands of owned runtime/v1 forms, likewise.
 	w.consumes()
 	w.settleLineage()

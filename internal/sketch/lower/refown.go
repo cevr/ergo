@@ -193,6 +193,112 @@ func (w *valueWalk) handParams(lit *syntax.FuncLit, f *vframe) {
 	}
 }
 
+// A lent read (V6; EX5a's outbox, split.md): a Get marks the value it
+// hands out shared for good, so the next owned Update or Modify copies the
+// whole value first, though the reader is long done with it (outbox's Due
+// read the book with Get, and each Settle after it copied the documents
+// and the entries). A call of an operation N.Op whose runtime/v1 body has
+// a lent form (the function N+Op+"Lent", which returns the value and a
+// v1.Lend) lowers to that form when every use of its result keeps nothing:
+// the chain of field reads from the call ends in a value that holds no Map
+// or slice (a copy), in len, in a call of a pure runtime body whose
+// result holds none, or in the range of a for whose element and key hold
+// none. The function defers the Lend's End, so the read ends before any
+// later call can see the value. The cell copies on an owned call only
+// while a read is out (Ref.held); the reader of another task is still
+// covered. A call in a loop keeps the plain read, so no defer piles up.
+
+// lentForm is the Go name of the lent form of the operation op of the
+// runtime type n.
+func lentForm(n *check.Named, op *check.Method) string {
+	return n.Obj.Name + op.Name + "Lent"
+}
+
+// lentCandidate records call, at loops, when it is a call of an
+// operation whose body has a lent form.
+func (w *valueWalk) lentCandidate(call *syntax.CallExpr, loops []syntax.Node) {
+	if !valueOwned() || len(loops) > 0 {
+		return
+	}
+	c := w.info.Calls[call]
+	if c == nil || c.Kind != check.CallOp || c.Op == nil || c.Recv == nil || len(call.Args) > 0 {
+		return
+	}
+	n, ok := w.typeOf(c.Recv).(*check.Named)
+	if !ok || w.l.runtimeType(n, call) == "" || !w.l.holdsValue(w.typeOf(call)) {
+		return
+	}
+	b, err := v1.BodyOf(lentForm(n, c.Op))
+	if err != nil || len(b.Params) != 1 || len(b.Results) != 2 || b.Results[1] != "Lend" {
+		return
+	}
+	w.lents = append(w.lents, call)
+}
+
+// lentGets decides the candidates: a read whose every use keeps nothing.
+func (w *valueWalk) lentGets() {
+	for _, call := range w.lents {
+		if w.keepsNothing(call) {
+			w.vf.lent[call] = true
+		}
+	}
+}
+
+// keepsNothing reports whether the value of x, a read of a cell, reaches
+// no binding: through field reads, to a copy of a part that holds no Map
+// or slice, a len, a pure runtime body that reads it, or a for's range.
+func (w *valueWalk) keepsNothing(x syntax.Expr) bool {
+	cur := syntax.Node(x)
+	for {
+		if e, ok := cur.(syntax.Expr); ok && !w.l.holdsValue(w.typeOf(e)) {
+			return true
+		}
+		if call := w.dotCall(cur); call != nil {
+			c := w.info.Calls[call]
+			return c != nil && c.Kind == check.CallFunc && pureRead(c.Func) && !w.l.holdsValue(w.typeOf(call))
+		}
+		parent, child := w.unparenParent(cur)
+		switch p := parent.(type) {
+		case *syntax.SelectorExpr:
+			if _, method := w.typeOf(p).(*check.Signature); syntax.Node(p.X) != child || method {
+				return false
+			}
+			cur = p
+		case *syntax.CallExpr:
+			c := w.info.Calls[p]
+			return c != nil && c.Kind == check.CallLen
+		case *syntax.RangeStmt:
+			if syntax.Node(p.X) != child {
+				return false
+			}
+			for _, v := range []syntax.Expr{p.Key, p.Value} {
+				if v != nil && w.l.holdsValue(w.typeOf(v)) {
+					return false
+				}
+			}
+			return true
+		default:
+			return false
+		}
+	}
+}
+
+// pureRead reports a function whose Go body is a runtime/v1 body marked
+// pure (Body.Pure: it runs no capability and calls no unknown code), such
+// as the Map's Get: its plain body writes no operand in place, so, with a
+// result that holds no Map or slice, it keeps nothing of them.
+func pureRead(f *check.Func) bool {
+	if f == nil || f.Decl == nil || f.Decl.Extern == nil {
+		return false
+	}
+	path, name := f.Decl.Extern.Split()
+	if path != runtimeImport {
+		return false
+	}
+	b, err := v1.BodyOf(name)
+	return err == nil && b.Pure
+}
+
 // decideSites proves, for each owned site, whether its literal returns
 // only unshared values, once every copy of the body is decided.
 func (w *valueWalk) decideSites() {

@@ -194,6 +194,39 @@ func (g *handoverGen) stmt() {
 			box0[0] = 700 + v
 		}
 		g.out.WriteString(fmt.Sprintf("%s,%s,%s ", hdig(src.items), hdig(box0), hdig(box1)))
+		// And EX5a's natural step, owned through its returns (V6).
+		g.line(fmt.Sprintf("out = out + viaSettle(b%d, %d) + \" \"", i, v))
+		settle := func(b hbag, x int) (int, hbag) {
+			if x%5 == 0 {
+				return 0, b.copy()
+			}
+			if x%7 == 0 {
+				return 1, b.copy()
+			}
+			items := append([]int(nil), b.items...)
+			if len(items) > 0 {
+				items[0] = x
+			}
+			return b.n, hbag{items: append(items, x), n: b.n}
+		}
+		sk, sc := settle(src, v)
+		sk2, sd := settle(hbag{items: []int{v, v + 1}, n: 2}, v+1)
+		g.out.WriteString(fmt.Sprintf("%s,%d,%s,%d,%s ", hdig(src.items), sk, hdig(sc.items), sk2, hdig(sd.items)))
+		// And a cell read lent and plain between owned Updates (V6).
+		g.line(fmt.Sprintf("out = out + viaLend(b%d, %d) + \" \"", i, v))
+		sum := func(xs []int) int {
+			s := 0
+			for _, x := range xs {
+				s += x
+			}
+			return s
+		}
+		held := append(append([]int(nil), src.items...), v)
+		lt1, snapped := sum(held), append([]int(nil), held...)
+		held[0] = 900 + v
+		lt2 := sum(held)
+		held[len(held)-1] = 700 + v
+		g.out.WriteString(fmt.Sprintf("%d,%d,%d,%s,%s ", lt1, lt2, sum(held), hdig(snapped), hdig(src.items)))
 	case 34:
 		// The threaded helpers called on a let mut.
 		g.reached["thread via a call"] = true
@@ -794,6 +827,86 @@ func viaShelf(b Bag, x int) string {
 	dig(b.Items) + "," + dig(s.boxes[0].B.Items) + "," + dig(s.boxes[1].B.Items)
 }
 
+// settle is EX5a's credits step in its natural form (V6): a refusal
+// returns b whole, before and after a let mut takes b.Items, and the end
+// is an update of b. b is owned, so a caller passes it unshared.
+func settle(b Bag, x int) (int, Bag) {
+	if x % 5 == 0 {
+		return (0, b)
+	}
+	let mut items = b.Items
+	if x % 7 == 0 {
+		return (1, b)
+	}
+	if len(items) > 0 {
+		items[0] = x
+	}
+	items = items.Append(x)
+	(b.N, Bag{..b, Items: items})
+}
+
+// viaSettle runs settle on a live b and on a fresh literal.
+func viaSettle(b Bag, x int) string {
+	let (k, c) = settle(b, x)
+	let (k2, d) = settle(Bag{Items: []int{x, x + 1}, N: 2}, x + 1)
+	dig(b.Items) + ",\(k)," + dig(c.Items) + ",\(k2)," + dig(d.Items)
+}
+
+// total reads the cell through a lent read (V6, refown.go): its range
+// keeps nothing of the value.
+func total(r sync.Ref[Bag]) int {
+	let mut s = 0
+	for y in r.Get().Items {
+		s = s + y
+	}
+	s
+}
+
+// snap returns the value it reads: a plain Get, which the cell marks
+// shared.
+func snap(r sync.Ref[Bag]) Bag {
+	r.Get()
+}
+
+// scan writes the cell in place while its lent read still ranges over the
+// value: the owned Update must copy first.
+func scan(r sync.Ref[Bag], x int) int {
+	let mut s = 0
+	let mut first = true
+	for y in r.Get().Items {
+		if first {
+			first = false
+			r.Update(func(t Bag) Bag {
+				let mut u = t
+				if len(u.Items) > 0 {
+					u.Items[len(u.Items) - 1] = 700 + x
+				}
+				u
+			})
+		}
+		s = s + y
+	}
+	s
+}
+
+// viaLend reads a cell lent and plain between owned Updates.
+func viaLend(b Bag, x int) string {
+	let r = sync.NewRef[Bag](b)
+	r.Update(func(t Bag) Bag { Bag{Items: t.Items.Append(x), N: t.N} })
+	let t1 = total(r)
+	let s = snap(r)
+	r.Update(func(t Bag) Bag {
+		let mut u = t
+		if len(u.Items) > 0 {
+			u.Items[0] = 900 + x
+		}
+		u
+	})
+	let t2 = scan(r, x)
+	let t3 = total(r)
+	"\(t1),\(t2),\(t3)," + dig(s.Items) + "," + dig(b.Items)
+}
+
 type Pair { A []int, B []int }
 
 // viaSpread updates a live let: the update keeps B, which shares b's
@@ -986,6 +1099,14 @@ func TestHandoverAgrees(t *testing.T) {
 	// shelve owns its b, so a fresh argument reaches its body uncopied (V5).
 	if !strings.Contains(programs[0].mainGo(), "shelveOwned(") {
 		t.Errorf("the rule does not own shelve's b")
+	}
+	// total's read of the cell is lent (V6).
+	if !strings.Contains(programs[0].mainGo(), "RefGetLent(") {
+		t.Errorf("the rule lends no read of a cell")
+	}
+	// settle owns its b through its returns (V6).
+	if !strings.Contains(programs[0].mainGo(), "settleOwned(") {
+		t.Errorf("the rule does not own settle's b")
 	}
 	for name, copies := range map[string]bool{"peekKind": false, "peekItem": true, "peekPass": true, "trim": false, "peekWinLoop": true, "peekWinAround": false} {
 		b := body(programs[0].mainGo(), name)

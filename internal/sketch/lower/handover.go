@@ -222,6 +222,9 @@ func (w *valueWalk) fieldOwned(f *check.Func, vv *vvar) bool {
 			// no other use runs after it (GP2b's Make).
 			continue
 		}
+		if w.wholeHandedBack(o) {
+			continue
+		}
 		sel, ok := w.parent[o.id].(*syntax.SelectorExpr)
 		if !ok || syntax.Node(sel.X) != syntax.Node(o.id) || w.dotCall(o.id) != nil || w.fieldPath(sel) == nil {
 			return false
@@ -253,6 +256,53 @@ func (w *valueWalk) fieldOwned(f *check.Func, vv *vvar) bool {
 		return false
 	}
 	return len(rowElems(f.Sig.Errors)) == 0 || !w.failsAfter(f, first)
+}
+
+// wholeHandedBack reports a use o of the whole parameter vv that a
+// returned value holds as it is (V6; EX5a's credits): an element of the
+// tuple a return or last value gives, `return (conflict, l)` on a
+// refusal, or the base of a record update in one, `(moved{…},
+// ledger{..l, Accounts: accounts})`. The frame ends there, as at `return
+// d`. Owning only makes the parameter an unshared local of the body: each
+// use of it still copies when another use keeps it (freshPath), so a
+// refusal after a let mut took a field, or a return that holds the
+// parameter twice, gets a copy, never storage the body writes.
+func (w *valueWalk) wholeHandedBack(o *vocc) bool {
+	ret := w.returnNode(o, o.id)
+	if ret == nil {
+		return false
+	}
+	x := syntax.Expr(o.id)
+	switch p := w.parent[x].(type) {
+	case *syntax.CompositeLit:
+		if p.Base != x {
+			return false
+		}
+		x = p
+	}
+	for {
+		p, ok := w.parent[x].(*syntax.ParenExpr)
+		if !ok {
+			break
+		}
+		x = p
+	}
+	if t, ok := w.parent[x].(*syntax.TupleExpr); ok {
+		x = t
+	}
+	return w.isReturned(ret, x)
+}
+
+// isReturned reports whether x is the whole value the return node ret
+// gives: its one result, or the last value itself.
+func (w *valueWalk) isReturned(ret syntax.Node, x syntax.Expr) bool {
+	if r, ok := ret.(*syntax.ReturnStmt); ok {
+		return len(r.Results) == 1 && unparen(r.Results[0]) == unparen(x)
+	}
+	if e, ok := ret.(syntax.Expr); ok {
+		return unparen(e) == unparen(x)
+	}
+	return false
 }
 
 // takenField reports a field path that is the source of an Append

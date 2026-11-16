@@ -67,6 +67,68 @@ type Ref[T any] struct {
 	v      T
 	shared bool
 	poison bool
+	// lent counts the reads RefGetLent handed out of the value held since
+	// epoch began that have not ended (Lend.End); an owned call copies
+	// while one is out, then starts a new epoch, whose value no read
+	// holds.
+	lent  int
+	epoch uint64
+}
+
+// Lend is one read of a Ref's value that RefGetLent handed out: End says
+// the reader holds no part of it any more.
+type Lend struct {
+	r     lender
+	epoch uint64
+}
+
+// lender is a Ref of any T, as a Lend ends it.
+type lender interface{ endLend(epoch uint64) }
+
+// End ends the read l. A read of an earlier epoch ends nothing: the owned
+// call that began the new epoch copied the value it read.
+func (l Lend) End() {
+	l.r.endLend(l.epoch)
+}
+
+func (r *Ref[T]) endLend(epoch uint64) {
+	r.mu.Lock()
+	if epoch == r.epoch && r.lent > 0 {
+		r.lent--
+	}
+	r.mu.Unlock()
+}
+
+// RefGetLent is Get for a read the lowering proves keeps nothing of the
+// value past the end of its function (V6; lower/refown.go, lentGets):
+// every use of the result reads it in place or copies a part that holds
+// no Map or slice. The value stays unshared: an owned Update or Modify
+// copies it only while the read is out (lent), not after its End, which
+// the function defers. Get marks the value shared for good, so each owned
+// call after a Get copied the whole value first (EX5a: outbox's Due
+// before each Settle).
+func RefGetLent[T any](r *Ref[T]) (T, Lend) {
+	rt.PointRunning(rt.Op{Kind: rt.OpRead, On: r})
+	r.mu.Lock()
+	if r.poison {
+		r.mu.Unlock()
+		panic(refPoisoned)
+	}
+	r.lent++
+	v, l := r.v, Lend{r: r, epoch: r.epoch}
+	r.mu.Unlock()
+	return v, l
+}
+
+// held reports whether a binding outside the cell may reach the value r
+// holds, so an owned call copies it first; the caller holds r.mu. A copy
+// begins a new epoch: no read holds the new value.
+func (r *Ref[T]) held() bool {
+	if !r.shared && r.lent == 0 {
+		return false
+	}
+	r.lent, r.epoch = 0, r.epoch+1
+	return true
 }
 
 // refPoisoned is the defect an operation of a poisoned Ref raises.
@@ -158,7 +220,7 @@ func RefUpdateOwned[T any](r *Ref[T], f func(v T) T, clone func(v T) T, fresh bo
 	defer r.end(&done)
 	r.check()
 	v := r.v
-	if r.shared {
+	if r.held() {
 		v = clone(v)
 	}
 	r.v = f(v)
@@ -179,7 +241,7 @@ func RefModifyOwned[T, R any](r *Ref[T], f func(v T) struct {
 	defer r.end(&done)
 	r.check()
 	v := r.v
-	if r.shared {
+	if r.held() {
 		v = clone(v)
 	}
 	out := f(v)
@@ -199,7 +261,7 @@ func RefUpdateInPlace[T any](r *Ref[T], f func(p *T), clone func(v T) T, fresh b
 	done := false
 	defer r.end(&done)
 	r.check()
-	if r.shared {
+	if r.held() {
 		r.v = clone(r.v)
 	}
 	f(&r.v)
@@ -215,7 +277,7 @@ func RefModifyInPlace[T, R any](r *Ref[T], f func(p *T) R, clone func(v T) T, fr
 	done := false
 	defer r.end(&done)
 	r.check()
-	if r.shared {
+	if r.held() {
 		r.v = clone(r.v)
 	}
 	x := f(&r.v)

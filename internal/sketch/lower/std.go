@@ -364,6 +364,19 @@ func (fc *funcCtx) opCallExpr(x *syntax.CallExpr, c *check.Call, args []syntax.E
 		}
 		return fc.ownedRefCall(x, c, s, append([]syntax.Expr{c.Recv}, args...), "["+strings.Join(targs, ", ")+"]", c.Op != nil && c.Op.Sig != nil && len(c.Op.Sig.Results) > 0)
 	}
+	if fc.l.vals != nil && fc.l.vals.lent[x] {
+		// A read that keeps nothing past the function (refown.go,
+		// lentGets): the lent form, ended when the function returns.
+		n, ok := fc.typeOf(c.Recv).(*check.Named)
+		if !ok {
+			ice(x, "a lent read on a receiver of no named type")
+		}
+		recv := fc.value(c.Recv)
+		v, l := fc.temp("v"), fc.temp("lend")
+		fc.line(v + ", " + l + " := " + fc.l.rt() + "." + lentForm(n, c.Op) + "(" + recv + ")")
+		fc.line("defer " + l + ".End()")
+		return v, true, false
+	}
 	if text, result, ok := fc.cellOpCall(x, c, args); ok {
 		return text, result, false
 	}

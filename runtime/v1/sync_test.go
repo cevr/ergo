@@ -218,6 +218,42 @@ func TestRefOwnsItsValue(t *testing.T) {
 	}
 }
 
+// TestRefLentReadEndsOnlyItsEpoch: a lent read (RefGetLent, V6) keeps the
+// value unshared, so an owned Update copies only while a read is out, and
+// a read the copy left behind ends nothing of a later one. The mutant
+// lend-end-any-epoch (End ignores the epoch) lets a stale End end the
+// later read, and the next owned Update writes the value that read holds;
+// only this test runs an End of an earlier epoch while a later read is
+// out, which one task's deferred Ends, last in first out, never do.
+func TestRefLentReadEndsOnlyItsEpoch(t *testing.T) {
+	clones := 0
+	clone := func(m map[int]int) map[int]int {
+		clones++
+		return maps.Clone(m)
+	}
+	r := NewRef(map[int]int{0: 0})
+	own := func(k int) {
+		RefUpdateOwned(r, func(m map[int]int) map[int]int {
+			m[k] = k
+			return m
+		}, clone, true)
+	}
+	own(1)
+	a, la := RefGetLent(r)
+	own(2)
+	b, lb := RefGetLent(r)
+	la.End()
+	own(3)
+	if len(a) != 2 || len(b) != 3 {
+		t.Errorf("an owned Update wrote a value a lent read holds: %v, %v", a, b)
+	}
+	lb.End()
+	own(4)
+	if clones != 3 {
+		t.Errorf("owned Updates made %d copies, want 3: after NewRef and while each read was out, none after the reads ended", clones)
+	}
+}
+
 // TestRefOwnedSharedByTasks: owned Updates and Gets from several
 // goroutines at once lose no Update and never write a value a Get
 // returned. A copy made outside the lock (the mutant) loses Updates.

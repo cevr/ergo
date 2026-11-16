@@ -1,0 +1,151 @@
+// ownledger (TestHandoverGrowsLinearly): EX5a's credits ledger (wf10
+// stores, Found 1) in the natural form its step functions had before EX5
+// took the state over by its fields. apply reads l.Applied, returns l
+// whole on a refusal, then takes l.Accounts into a let mut, reads l.Seq
+// and takes l.Applied; hand returns l on a refusal and ends with the
+// update ledger{..l, Accounts: accounts}. Each ran under sync.Modify and
+// copied every map of the ledger per call: 40,000 applies took 33 s. Run:
+// ownledger N applies N grants under distinct keys, a repeat and a
+// refused spend every tenth, then hands an account N/10 times.
+
+import os
+import strconv
+import sync
+
+type Account { Name string, Balance int64, Version int64, Holder string }
+
+type Command = Grant{Account string, Amount int64} | Spend{Account string, Amount int64}
+
+type Receipt { Key string, Seq int64, Balance int64 }
+
+type applied { Command Command, Receipt Receipt }
+
+type ledger { Accounts Map[string, Account], Applied Map[string, applied], Seq int64 }
+
+type outcome = done{Receipt Receipt} | conflict{} | short{Balance int64} | bad{Amount int64}
+
+type handed = moved{Account Account} | stale{Current int64} | missing{}
+
+func credit(accounts Map[string, Account], name string, amount int64) Account {
+	let a = match accounts.Get(name) {
+	case Some[Account] as s:
+		s.Value
+	case None:
+		Account{Name: name, Balance: 0, Version: 0, Holder: ""}
+	}
+	Account{..a, Balance: a.Balance + amount, Version: a.Version + 1}
+}
+
+func balanceOf(accounts Map[string, Account], name string) int64 {
+	match accounts.Get(name) {
+	case Some[Account] as a:
+		a.Value.Balance
+	case None:
+		0
+	}
+}
+
+// apply is c under key in l, in the natural form.
+func apply(l ledger, key string, c Command) (outcome, ledger) {
+	match l.Applied.Get(key) {
+	case Some[applied] as a:
+		if a.Value.Command == c {
+			return (done{Receipt: a.Value.Receipt}, l)
+		}
+		return (conflict, l)
+	case None:
+	}
+	let mut accounts = l.Accounts
+	let first = match c {
+	case Grant as g:
+		if g.Amount <= 0 {
+			return (bad{Amount: g.Amount}, l)
+		}
+		accounts[g.Account] = credit(accounts, g.Account, g.Amount)
+		g.Account
+	case Spend as s:
+		let have = balanceOf(accounts, s.Account)
+		if have < s.Amount {
+			return (short{Balance: have}, l)
+		}
+		accounts[s.Account] = credit(accounts, s.Account, -s.Amount)
+		s.Account
+	}
+	let r = Receipt{Key: key, Seq: l.Seq + 1, Balance: balanceOf(accounts, first)}
+	let mut keys = l.Applied
+	keys[key] = applied{Command: c, Receipt: r}
+	(done{Receipt: r}, ledger{Accounts: accounts, Applied: keys, Seq: l.Seq + 1})
+}
+
+// hand gives account at version from to to, in the natural form.
+func hand(l ledger, account string, from int64, to string) (handed, ledger) {
+	let a = match l.Accounts.Get(account) {
+	case Some[Account] as s:
+		s.Value
+	case None:
+		return (missing, l)
+	}
+	if a.Version != from {
+		return (stale{Current: a.Version}, l)
+	}
+	let next = Account{..a, Version: a.Version + 1, Holder: to}
+	let mut accounts = l.Accounts
+	accounts[account] = next
+	(moved{Account: next}, ledger{..l, Accounts: accounts})
+}
+
+func main() fails os.Exit needs Ambient {
+	let args = os.NewHost().Args()
+	if len(args) != 1 {
+		return os.Exit{Code: 2, Message: "usage: ownledger N"}
+	}
+	let n = strconv.Atoi(args[0]) catch {
+	case strconv.Malformed, strconv.OutOfRange:
+		return os.Exit{Code: 2, Message: "N"}
+	}
+	let state = sync.NewRef[ledger](ledger{Accounts: Map[string, Account]{}, Applied: Map[string, applied]{}, Seq: 0})
+	let mut refused = 0
+	for i in 0..n {
+		let key = "k" + strconv.Itoa(i)
+		let c = Grant{Account: "a" + strconv.Itoa(i % 50), Amount: 5}
+		let o = sync.Modify(state, func(l ledger) (outcome, ledger) { apply(l, key, c) })
+		if i % 10 == 0 {
+			let again = sync.Modify(state, func(l ledger) (outcome, ledger) { apply(l, key, c) })
+			let spent = sync.Modify(state, func(l ledger) (outcome, ledger) { apply(l, "s" + key, Spend{Account: "none", Amount: 1}) })
+			match spent {
+			case short:
+				refused += 1
+			case done, conflict, bad:
+			}
+			match again {
+			case done:
+			case conflict, short, bad:
+				return os.Exit{Code: 1, Message: "a repeat was not done"}
+			}
+		}
+		match o {
+		case done:
+		case conflict, short, bad:
+			return os.Exit{Code: 1, Message: "a grant was refused"}
+		}
+	}
+	let mut version = match state.Get().Accounts.Get("a0") {
+	case Some[Account] as a:
+		a.Value.Version
+	case None:
+		int64(0)
+	}
+	for _ in 0..n / 10 {
+		let h = sync.Modify(state, func(l ledger) (handed, ledger) { hand(l, "a0", version, "h") })
+		match h {
+		case moved as m:
+			version = m.Account.Version
+		case stale, missing:
+			return os.Exit{Code: 1, Message: "a hand failed"}
+		}
+	}
+	let end = state.Get()
+	if end.Seq != int64(n) || refused != (n + 9) / 10 {
+		return os.Exit{Code: 1, Message: "lost applies"}
+	}
+}
