@@ -496,11 +496,24 @@ func unrecoverableSkipsTheBudget(attempts int) bool fails Unavailable needs Stor
 	stateOf(r) == "Failed" && calls == 1 && endings(ledger) == []string{"Failed"}
 }
 
-// sleeper is a handler that marks released in an exit action and sleeps
-// an hour.
-func sleeper(released sync.Ref[bool]) func(p string) string fails Transient | Unrecoverable needs Scheduler {
+// awaitStarted waits until the sleeper's handler has started. A claim
+// makes the job Active before the run starts its handler, so a law that
+// stops or cancels a running handler waits for this, not for Active.
+func awaitStarted(phase sync.Ref[int]) needs Scheduler {
+	for _ in 0..100000 {
+		if phase.Get() > 0 {
+			return
+		}
+		Scheduler.Sleep(100ms)
+	}
+}
+
+// sleeper is a handler that sets phase to 1 when it starts and to 2 in an
+// exit action, and sleeps an hour.
+func sleeper(phase sync.Ref[int]) func(p string) string fails Transient | Unrecoverable needs Scheduler {
 	func(p string) string fails Transient | Unrecoverable needs Scheduler {
-		scope.OnExit() { released.Set(true) }
+		phase.Set(1)
+		scope.OnExit() { phase.Set(2) }
 		Scheduler.Sleep(1h)
 		"slept"
 	}
@@ -508,13 +521,13 @@ func sleeper(released sync.Ref[bool]) func(p string) string fails Transient | Un
 
 func shutdownSpendsNoAttempt() bool fails Unavailable needs Store {
 	let c = testing.NewVirtualClock(1700000000)
-	let released = sync.NewRef(false)
+	let phase = sync.NewRef(0)
 	with context { Scheduler: c, time.Clock: c } {
 		let j = lawJob(3, schedule.Spaced(1s))
 		let _ = try Enqueue(j, "p", 0s)
-		let handle = sleeper(released)
+		let handle = sleeper(phase)
 		let t = task.Go() { Serve(j, lawOptions(), handle) }
-		let _ = try awaitJob(isStateNamed("Active"))
+		awaitStarted(phase)
 		let start = time.Clock.Now()
 		t.Stop()
 		let r = try Store.Get("j1")
@@ -528,19 +541,19 @@ func shutdownSpendsNoAttempt() bool fails Unavailable needs Store {
 		case Unsupported:
 			[]Attempt{}
 		}
-		stateOf(r) == "Waiting" && made == 0 && len(ledger) == 0 && released.Get() && time.Clock.Now().Sub(start) < 1h
+		stateOf(r) == "Waiting" && made == 0 && len(ledger) == 0 && phase.Get() == 2 && time.Clock.Now().Sub(start) < 1h
 	}
 }
 
 func cancelInterruptsTheHandler() bool fails Unavailable needs Store {
 	let c = testing.NewVirtualClock(1700000000)
-	let released = sync.NewRef(false)
+	let phase = sync.NewRef(0)
 	with context { Scheduler: c, time.Clock: c } {
 		let j = lawJob(3, schedule.Spaced(1s))
 		let _ = try Enqueue(j, "p", 0s)
-		let handle = sleeper(released)
+		let handle = sleeper(phase)
 		let t = task.Go() { Serve(j, lawOptions(), handle) }
-		let _ = try awaitJob(isStateNamed("Active"))
+		awaitStarted(phase)
 		let start = time.Clock.Now()
 		try Store.Cancel("j1", start) catch {
 		case NotFound, NotCancellable:
@@ -548,7 +561,7 @@ func cancelInterruptsTheHandler() bool fails Unavailable needs Store {
 		}
 		let r = try awaitJob(isEnded)
 		let took = time.Clock.Now().Sub(start)
-		let ran = released.Get()
+		let ran = phase.Get() == 2
 		t.Stop()
 		let ledger = try Store.Attempts("j1") catch {
 		case Unsupported:
