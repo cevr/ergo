@@ -36,11 +36,22 @@ func registerNativesgo() {
 			return f(args[0].(float64), args[1].(float64)), in.charge(fr, at, 1)
 		}
 	}
+	// IndexByte's work is the bytes it reads: up to and with the first c,
+	// or all of s. Charging all of s every call made a loop that takes one
+	// line at a time (std strings.Lines) quadratic in the text
+	// (MX-EVNATIVE: kvstore's three laws that stopped at the step budget
+	// spent most of their steps here).
 	goNatives["strings.IndexByte"] = func(in *interp, fr *frame, at syntax.Node, fn *check.Func, args []Value) (Value, *abrupt) {
-		if ab := in.charge(fr, at, 1+argWork(args)); ab != nil {
+		s := args[0].(string)
+		i := strings.IndexByte(s, args[1].(uint8))
+		read := int64(len(s))
+		if i >= 0 {
+			read = int64(i) + 1
+		}
+		if ab := in.charge(fr, at, 1+read); ab != nil {
 			return nil, ab
 		}
-		return int64(strings.IndexByte(args[0].(string), args[1].(uint8))), nil
+		return int64(i), nil
 	}
 	goNatives["math.Pow"] = two(math.Pow)
 	goNatives["math.Mod"] = two(math.Mod)

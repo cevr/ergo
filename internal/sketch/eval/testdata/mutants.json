@@ -1612,6 +1612,7 @@
       "to": "fn.Pkg == nil || fn.Pkg.Std() || fn.Pkg.Host() {",
       "rule": "The evaluator runs a listed Go function a package reaches through import go, as std's bodies now do (NP4f).",
       "killers": ["internal/sketch/eval:TestEvalAgreesWithLowering"]
-    }
+    },
+    {"name":"evnative-indexbyte-reads-all","origin":"wf10 MX-EVNATIVE","file":"internal/sketch/eval/nativesgo.go","from":"\t\tif i >= 0 {\n\t\t\tread = int64(i) + 1\n\t\t}\n","to":"","rule":"strings.IndexByte's work is the bytes it reads up to the first match, so a line-at-a-time walk is linear, not quadratic.","killers":["internal/sketch/eval:TestLinesWorkIsLinear"]}
   ]
 }

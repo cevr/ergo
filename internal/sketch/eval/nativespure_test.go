@@ -1,6 +1,7 @@
 package eval
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 
@@ -64,6 +65,50 @@ law Member(s string) { indexByte(s, 0) < len(s) }
 		if len(r.Results) != 1 {
 			t.Errorf("%s ledger: %d results, want the law", c.name, len(r.Results))
 		}
+	}
+}
+
+// TestLinesWorkIsLinear: std strings.Lines takes a line at a time with
+// strings.IndexByte, whose work is the bytes it reads, not the whole rest
+// of the text each call: four times the lines cost about four times the
+// steps, not sixteen. It counts steps at small sizes, never time.
+//
+// Mutant it alone catches: evnative-indexbyte-reads-all.
+func TestLinesWorkIsLinear(t *testing.T) {
+	steps := func(n int) int64 {
+		src := `import strings
+
+func count(n int) int {
+	let text = strings.Repeat("abcdefgh\n", n)
+	let mut k = 0
+	for _ in strings.Lines(text) {
+		k = k + 1
+	}
+	k
+}
+
+test Counts { assert count(` + strconv.Itoa(n) + `) == ` + strconv.Itoa(n) + ` }
+`
+		f, err := syntax.Parse(src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pkg, ds := check.Check("main", []*syntax.File{f}, nil)
+		if len(ds) != 0 {
+			t.Fatal(ds)
+		}
+		r, err := Run(pkg, DefaultBudget())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(r.Results) != 1 || r.Results[0].Status != Passed {
+			t.Fatalf("%+v", r.Results)
+		}
+		return r.Results[0].Steps
+	}
+	small, big := steps(100), steps(400)
+	if big > 6*small {
+		t.Errorf("400 lines took %d steps, 100 lines %d: the line walk is not linear", big, small)
 	}
 }
 
