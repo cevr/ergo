@@ -787,6 +787,7 @@ func (fc *funcCtx) update(x *syntax.CompositeLit, t check.Type, td *typeDecl) st
 	}
 	u := fc.temp("u")
 	fc.line(u + " := " + fc.value(x.Base))
+	fc.cloneBaseParts(x, u, t, td)
 	var keys []string
 	var values []syntax.Expr
 	for _, e := range x.Elts {
@@ -817,6 +818,39 @@ func (fc *funcCtx) update(x *syntax.CompositeLit, t check.Type, td *typeDecl) st
 		fc.line(u + "." + keys[i] + " = " + vals[i])
 	}
 	return u
+}
+
+// cloneBaseParts copies, in the copy u of the base of the record update x,
+// each kept field the value rule copies (valueFacts.baseParts, V1), right
+// after the base is read, so the copy is the base's value before any field
+// value runs.
+func (fc *funcCtx) cloneBaseParts(x *syntax.CompositeLit, u string, t check.Type, td *typeDecl) {
+	if fc.l.vals == nil {
+		return
+	}
+	parts, ok := fc.l.vals.baseParts[x]
+	if !ok {
+		return
+	}
+	var st *check.Struct
+	if n, isNamed := t.(*check.Named); isNamed {
+		st, _ = n.Underlying().(*check.Struct)
+	}
+	for _, name := range parts {
+		var ft check.Type
+		if st != nil {
+			for _, f := range st.Fields {
+				if f.Name == name {
+					ft = f.Type
+				}
+			}
+		}
+		goName, found := td.fieldName[name]
+		if ft == nil || !found {
+			ice(x, "a record update's kept field %s has no Go field", name)
+		}
+		fc.line(u + "." + goName + " = " + fc.cloneValue(ft, u+"."+goName, x))
+	}
 }
 
 // spread lowers a spread `T{..s, F: v}` whose base s has another record

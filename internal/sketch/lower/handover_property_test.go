@@ -161,6 +161,32 @@ func (g *handoverGen) stmt() {
 		d, b := tshare(v+1, b)
 		b = tadd(v, b)
 		g.out.WriteString(fmt.Sprintf("%d,%d,%d,%s,%d ", a, c, d, hdig(b.items), b.n))
+		// And the record update and the length reads of viaSpread (V1),
+		// with no draw, so every other case keeps its seeds.
+		g.reached["spread keeps a part"] = true
+		helper := "viaSpread"
+		if v%2 == 1 {
+			helper = "viaSpreadRead"
+		}
+		g.line(fmt.Sprintf("out = out + %s(b%d, %d) + \" \"", helper, i, v))
+		pa := append([]int(nil), src.items...)
+		pb := append(append([]int(nil), src.items...), v)
+		var alive []int
+		for _, y := range pa {
+			alive = append(alive, y+v)
+		}
+		qa, qb := append([]int(nil), alive...), append([]int(nil), pb...)
+		if len(qb) > 0 {
+			qb[0] = 900 + v
+		}
+		if len(qa) > 0 {
+			qa[0] = 800 + v
+		}
+		g.out.WriteString(fmt.Sprintf("%s,%s,%s,%s,%d,1,2", hdig(pa), hdig(pb), hdig(qa), hdig(qb), len(alive)))
+		if v%2 == 1 {
+			g.out.WriteString("," + hdig(alive))
+		}
+		g.out.WriteString(" ")
 	case 34:
 		// The threaded helpers called on a let mut.
 		g.reached["thread via a call"] = true
@@ -737,6 +763,51 @@ func viaRef(b Bag, x int) string {
 	"\(a),\(c),\(d)," + dig(e.Items) + ",\(e.N)"
 }
 
+type Pair { A []int, B []int }
+
+// viaSpread updates a live let: the update keeps B, which shares b's
+// array, and copies it alone (V1, valueFacts.baseParts), and replaces A
+// with a let mut that only a later len reads (lengthRead), so q takes it
+// with no copy. A Map taken by a root that writes it is read after by
+// len, which a Put through the root would change.
+func viaSpread(b Bag, x int) string {
+	let p = Pair{A: b.Items, B: b.Items.Append(x)}
+	let mut alive = []int{}
+	for y in p.A {
+		alive = alive.Append(y + x)
+	}
+	let mut q = Pair{..p, A: alive}
+	if len(q.B) > 0 {
+		q.B[0] = 900 + x
+	}
+	if len(q.A) > 0 {
+		q.A[0] = 800 + x
+	}
+	let mut ms = Map[int, int]{}
+	ms[1] = x
+	let mut mw = ms
+	mw[2] = x
+	dig(p.A) + "," + dig(p.B) + "," + dig(q.A) + "," + dig(q.B) + ",\(len(alive)),\(len(ms)),\(len(mw))"
+}
+
+// viaSpreadRead is viaSpread whose let mut is read again by dig, which
+// sees the write through q.A unless q took a copy.
+func viaSpreadRead(b Bag, x int) string {
+	let p = Pair{A: b.Items, B: b.Items.Append(x)}
+	let mut alive = []int{}
+	for y in p.A {
+		alive = alive.Append(y + x)
+	}
+	let mut q = Pair{..p, A: alive}
+	if len(q.B) > 0 {
+		q.B[0] = 900 + x
+	}
+	if len(q.A) > 0 {
+		q.A[0] = 800 + x
+	}
+	dig(p.A) + "," + dig(p.B) + "," + dig(q.A) + "," + dig(q.B) + ",\(len(alive)),1,2," + dig(alive)
+}
+
 // tbump takes the Bag first, so it lowers to a Go method: its pointer
 // variant is a method on *Bag.
 func tbump(t Bag, x int) Bag {
@@ -876,6 +947,11 @@ func TestHandoverAgrees(t *testing.T) {
 		}
 		return src[i : i+end]
 	}
+	// The record update copies its kept part alone, and takes the let mut
+	// that only len reads again with no copy (V1).
+	if b := body(programs[0].mainGo(), "viaSpread"); b == "" || strings.Contains(b, "ergoClonePair(") || strings.Contains(b, "Clone(alive)") {
+		t.Errorf("the rule's viaSpread copies the whole base or alive:\n%s", b)
+	}
 	for name, copies := range map[string]bool{"peekKind": false, "peekItem": true, "peekPass": true, "trim": false, "peekWinLoop": true, "peekWinAround": false} {
 		b := body(programs[0].mainGo(), name)
 		if b == "" || strings.Contains(b, "Clone") != copies {
@@ -905,7 +981,7 @@ func TestHandoverAgrees(t *testing.T) {
 		}
 	}
 	if *handoverSeed == 0 {
-		for _, s := range []string{"push", "branch", "ring on a live let", "root rings", "inline append on a live let", "grow", "cut", "root takes a push", "root pushes", "concat on a root", "concat on a live let", "concat on a dead local", "store add", "peek Kind", "peek Item", "peek Push", "peek Pass", "peek Method", "peek WinLoop", "peek WinAround", "root read then write", "root reslices", "root takes a let's cut", "let keeps the root", "trim through a borrow", "root threads arms", "arm on a live let", "root mk", "mk on a live let", "root both", "window kept", "window kept by a call", "window popped", "window read", "window read in flight", "loop take", "return keeps a read", "thread via a Ref", "thread via a call"} {
+		for _, s := range []string{"push", "branch", "ring on a live let", "root rings", "inline append on a live let", "grow", "cut", "root takes a push", "root pushes", "concat on a root", "concat on a live let", "concat on a dead local", "store add", "peek Kind", "peek Item", "peek Push", "peek Pass", "peek Method", "peek WinLoop", "peek WinAround", "root read then write", "root reslices", "root takes a let's cut", "let keeps the root", "trim through a borrow", "root threads arms", "arm on a live let", "root mk", "mk on a live let", "root both", "window kept", "window kept by a call", "window popped", "window read", "window read in flight", "loop take", "return keeps a read", "thread via a Ref", "spread keeps a part", "thread via a call"} {
 			if !reached[s] {
 				t.Errorf("seeds %v never write %q", seeds, s)
 			}

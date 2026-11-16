@@ -140,6 +140,7 @@ type valueFacts struct {
 	goShare   map[syntax.Expr]bool              // Go calls and Go field reads whose Map or slice value only Go takes, as Go holds it (H4, H5)
 	lineage   map[*syntax.CallExpr]bool         // one-extender Append sites (handover.go, own-lineage)
 	lineageOf map[*syntax.CallExpr]lineageField // their token keys (handover.go)
+	baseParts map[*syntax.CompositeLit][]string // record updates whose base is copied field by field (V1)
 	field     map[*syntax.CallExpr]bool         // Appends in place on a dead field path (handover.go, own-field)
 	moved     map[syntax.Expr]bool              // reads of a place its next write overwrites whole: a take or a reslice (V7, moves.go)
 }
@@ -174,6 +175,7 @@ func (l *lowerer) valueFacts() *valueFacts {
 			goShare:   map[syntax.Expr]bool{},
 			lineage:   map[*syntax.CallExpr]bool{},
 			lineageOf: map[*syntax.CallExpr]lineageField{},
+			baseParts: map[*syntax.CompositeLit][]string{},
 			field:     map[*syntax.CallExpr]bool{},
 			moved:     map[syntax.Expr]bool{},
 		}
@@ -2022,7 +2024,9 @@ func (w *valueWalk) freshen(e syntax.Expr) {
 		w.freshen(x.X)
 		return
 	case *syntax.CompositeLit:
-		if x.Base != nil {
+		if parts, ok := w.baseParts(x); ok {
+			w.vf.baseParts[x] = parts
+		} else if x.Base != nil {
 			w.freshen(x.Base)
 		}
 		for _, el := range x.Elts {
@@ -2040,6 +2044,70 @@ func (w *valueWalk) freshen(e syntax.Expr) {
 		return
 	}
 	w.vf.clone[e] = true
+}
+
+// baseParts is the copy of the base of a record update x = T{..b, F: v}
+// that enters a root while b is not fresh (V1): the fields of b that x
+// keeps and that hold a Map or slice, each copied after u := b, never the
+// fields x replaces. The whole copy of b copied F's value too, which the
+// update then dropped (LY P-ui-flow §3 2b: fk-flow's Field{..f,
+// Particles: alive} copied each particle's trail). ok is false when the
+// whole base is copied: a spread (another record type), or b fresh.
+func (w *valueWalk) baseParts(x *syntax.CompositeLit) (parts []string, ok bool) {
+	if !valueOwned() || x.Base == nil || w.fresh(x.Base) {
+		return nil, false
+	}
+	if _, spread := w.info.Spreads[x]; spread {
+		return nil, false
+	}
+	n, isNamed := w.typeOf(x).(*check.Named)
+	if !isNamed {
+		return nil, false
+	}
+	st, isStruct := n.Underlying().(*check.Struct)
+	if !isStruct {
+		return nil, false
+	}
+	replaced := map[string]bool{}
+	for _, el := range x.Elts {
+		kv, isKV := el.(*syntax.KeyValueExpr)
+		if !isKV {
+			return nil, false
+		}
+		id, isID := kv.Key.(*syntax.Ident)
+		if !isID {
+			return nil, false
+		}
+		replaced[id.Name] = true
+	}
+	parts = []string{}
+	for _, f := range st.Fields {
+		if !replaced[f.Name] && w.l.holdsValue(f.Type) {
+			parts = append(parts, f.Name)
+		}
+	}
+	return parts, true
+}
+
+// lengthRead reports a use o that only reads a slice's length: the operand
+// of len, a read that keeps nothing (fk-flow's len(alive) after alive
+// went into the record a let mut holds). Another binding of the array
+// writes its elements, or appends past its own length, and neither
+// changes the length this binding holds. A Map's len is no such read: a
+// Put through another binding of the map changes it.
+func (w *valueWalk) lengthRead(o *vocc) bool {
+	if o.kind != occRead || o.path != nil && o.path != syntax.Expr(o.id) {
+		return false
+	}
+	call, ok := w.parent[o.id].(*syntax.CallExpr)
+	if !ok || len(call.Args) != 1 || call.Args[0] != syntax.Expr(o.id) {
+		return false
+	}
+	if c := w.info.Calls[call]; c == nil || c.Kind != check.CallLen {
+		return false
+	}
+	_, slice := w.typeOf(o.id).(*check.Slice)
+	return slice
 }
 
 // fresh reports whether no other live binding reaches a Map or slice of
@@ -2070,7 +2138,7 @@ func (w *valueWalk) fresh(e syntax.Expr) bool {
 		}
 		return false
 	case *syntax.CompositeLit:
-		if x.Base != nil && !w.fresh(x.Base) {
+		if _, parted := w.vf.baseParts[x]; x.Base != nil && !parted && !w.fresh(x.Base) {
 			return false
 		}
 		for _, el := range x.Elts {
@@ -2236,6 +2304,11 @@ func (w *valueWalk) freshPath(vv *vvar, id *syntax.Ident, path syntax.Expr) bool
 				return false
 			}
 		} else if o.pre > use.pre {
+			if valueOwned() && w.lengthRead(o) {
+				// len of a slice reads the binding's own header, which
+				// no write through another binding changes (V1).
+				continue
+			}
 			if end := w.endingReturn(use); valueOwned() && end != nil && (o.pre < w.pre[end] || o.pre >= w.post[end]) {
 				// The use's return statement ends the frame: o, outside
 				// it, never runs after the use (handover.go).
