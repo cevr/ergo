@@ -170,9 +170,6 @@ func (b *irBuilder) admitArgs(t *check.Named, depth int) {
 // is not generic.
 func (b *irBuilder) typeArgs(c *check.Call, site syntax.Node) string {
 	var out []string
-	if b.l.hasGoRow(c.Func.Sig) {
-		irNo("call of a function with a Go row") // its row is a Go type argument too (rowslot.go; LY-FIX)
-	}
 	for i, tp := range c.Func.Sig.TParams {
 		if !b.l.goParam(tp) {
 			continue
@@ -698,6 +695,8 @@ func (b *irBuilder) hidden(body v1.Body, x *syntax.CallExpr, c *check.Call, p ir
 			// rt.Site is a defined string type: Site("…") is a conversion
 			// of the constant (spelling keeps the import).
 			out = append(out, &irExpr{K: "conv", Pos: p, T: b.spelling(b.l.rt() + ".Site"), X: &irExpr{K: "const", Pos: p, T: "string", V: site}})
+		case v1.Frame:
+			out = append(out, b.frameArg(p)) // ir_own.go (GP-FRAME)
 		default:
 			irNo("std call with hidden argument %s", h)
 		}

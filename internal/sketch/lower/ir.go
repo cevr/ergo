@@ -431,6 +431,9 @@ type irBuilder struct {
 	// loop and their fold loop (ir_collectfold.go).
 	folds map[*syntax.RangeStmt]*foldPlan
 	ops   *irOpBody // the body's known capability providers (ir_forms_op.go)
+	// frame is 1 + the local of the body's frame scope (ir_own.go
+	// openScope), or 0; frameArg reads it (GP-FRAME; OPC-TASK's hook).
+	frame int
 }
 
 // gate stops the body for reason; a census records it and goes on.
@@ -518,9 +521,6 @@ func (st *irState) body(fc *funcCtx, fd *funcDecl, params []*check.Var, gates []
 	}
 	if len(fc.witness) > 0 {
 		b.gate("witness parameter")
-	}
-	if b.l.hasGoRow(f.Sig) {
-		b.gate("Go row parameter") // rowslot.go: F is a Go type parameter the IR spells error (LY-FIX)
 	}
 	if f.Decl.Body == nil {
 		irNo("no body")

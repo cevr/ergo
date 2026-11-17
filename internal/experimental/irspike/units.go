@@ -168,7 +168,6 @@ var reasonUnits = []struct{ prefix, unit string }{
 	// G4: generics, packages, tasks, references, function values.
 	{"generic or declared-elsewhere type", "G4"},
 	{"generic or task call", "G4"}, // a generic std body
-	{"task call", "G4"},
 	{"generic call kind *", "G4"},
 	{"generic call without its type arguments", "G4"},
 	{"generic call with a row type argument of the caller", "G4"},
@@ -224,8 +223,6 @@ var reasonUnits = []struct{ prefix, unit string }{
 	// LY-FIX: a monomorphic, provider or witness copy keeps its emitter
 	// body; a function with a Go row (rowslot.go) and its calls too.
 	{"copy for an instance", "G4"},
-	{"Go row parameter", "G4"},
-	{"call of a function with a Go row", "G4"},
 	{"variant with no result", "G4"}, // drop.go's variant of a function whose result a call discards
 	{"call without a value", "G4"},
 	{"call without a Calls entry", "G4"},

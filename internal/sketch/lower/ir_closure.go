@@ -111,13 +111,15 @@ func (b *irBuilder) closureLit(x *syntax.FuncLit, site *syntax.CallExpr) *irExpr
 	inner.env = "env"
 	inner.frame = newFrame(result, true, framePolls(l.info, n))
 	inner.frame.unit = result == nil
-	fc, env, res, loops, tries, switches, label, law, memos := b.fc, b.env, b.result, b.loops, b.tries, b.switches, b.label, b.law, b.memos
+	fc, env, res, loops, tries, switches, label, law, memos, frame := b.fc, b.env, b.result, b.loops, b.tries, b.switches, b.label, b.law, b.memos, b.frame
 	defer func() {
-		b.fc, b.env, b.result, b.loops, b.tries, b.switches, b.label, b.law, b.memos = fc, env, res, loops, tries, switches, label, law, memos
+		b.fc, b.env, b.result, b.loops, b.tries, b.switches, b.label, b.law, b.memos, b.frame = fc, env, res, loops, tries, switches, label, law, memos, frame
 	}()
 	// The literal's body is a frame of its own: no loop of the maker's
-	// memoizes a call of it (ir_memo.go).
+	// memoizes a call of it (ir_memo.go), and it has no frame scope,
+	// refused above when it needs one (GP-FRAME's frameArg).
 	b.memos = nil
+	b.frame = 0
 	envLocal := b.temp("env", "*"+l.env(), p)
 	lit := &irExpr{K: "func", Pos: p, T: typ, Params: []int{envLocal}}
 	for i, v := range params {
