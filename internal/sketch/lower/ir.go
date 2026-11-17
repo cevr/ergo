@@ -42,8 +42,11 @@ type IRReport struct {
 	Merge int `json:"merge,omitempty"`
 	// Fold counts the pure Go calls on constants computed at compile
 	// time (ir_fold.go).
-	Fold int    `json:"fold,omitempty"`
-	Hash string `json:"hash"`
+	Fold int `json:"fold,omitempty"`
+	// TailReturn counts the calls returned directly, not through the
+	// local a def bound (ir_tailret.go).
+	TailReturn int    `json:"tailReturn,omitempty"`
+	Hash       string `json:"hash"`
 	// Forms counts the IR forms the bodies held before erasure, by
 	// kind and layout ("match/flat"; ir_forms.go): in memory only.
 	Forms map[string]int `json:"-"`
@@ -404,6 +407,9 @@ type irBuilder struct {
 	// source local keeps its spelling unless Go's scope or one of these
 	// has it (ir_stmt.go, localName).
 	given map[string]bool
+	// types are the Go types of the locals declare declared, by index
+	// (ir_tailret.go reads them).
+	types map[int]string
 	// law is the law whose body is built (ir_assert.go), nil in any
 	// other body and inside a function literal: each value it returns is
 	// checked where it is returned.
@@ -585,7 +591,9 @@ func (st *irState) body(fc *funcCtx, fd *funcDecl, params []*check.Var, gates []
 	b.fn.Body = b.withEntry(b.fn.Body, n)                           // ir_hoist.go
 	b.fn.Body = append(b.fn.Body, b.bodyEnd(b.fn.Body, b.fn.End)...)
 	b.part(func() { b.fn.Body = b.closeMasked(f, b.fn.Body) }) // ir_own.go
-	b.fn.Body = irScopesIncrease(irUseLocals(b.fn.Body))       // ir_end.go
+	var tails int
+	b.fn.Body, tails = tailReturns(b.fn.Body, b.types)   // ir_tailret.go
+	b.fn.Body = irScopesIncrease(irUseLocals(b.fn.Body)) // ir_end.go
 	if st.census != nil {
 		return false
 	}
@@ -595,6 +603,7 @@ func (st *irState) body(fc *funcCtx, fd *funcDecl, params []*check.Var, gates []
 	st.report.Memo += b.memoSites
 	st.report.Merge += b.mergeSites
 	st.report.Fold += b.foldSites
+	st.report.TailReturn += tails
 	st.report.FormSites = append(st.report.FormSites, b.forms...) // ir_forms_report.go
 	return true
 }

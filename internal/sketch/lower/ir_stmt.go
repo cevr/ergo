@@ -69,6 +69,10 @@ func (b *irBuilder) declare(name, typ string, p irPos) int {
 		b.given = map[string]bool{}
 	}
 	b.given[name] = true
+	if b.types == nil {
+		b.types = map[int]string{}
+	}
+	b.types[i] = typ
 	return i
 }
 
