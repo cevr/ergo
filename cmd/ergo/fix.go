@@ -28,6 +28,15 @@ DIR is under a PATH. --go also reads the Ergo programs that .go files hold
 in string literals, each as a program of its own, and edits the literals.
 It prints what it wrote and each pair it could not write, with the repair.
 
+Then it writes the one spelling of a generic record or variant: the type
+arguments its context fixes are dropped (` + "`Some[int]{Value: 1}`" + ` where an
+Option[int] is expected is ` + "`Some{Value: 1}`" + `; ` + "`case Some[T] as s:`" + ` is
+` + "`case Some as s:`" + `), and an Option arm whose binder is read only as
+s.Value binds the payload instead (` + "`case Some{Value: s}:`" + `, each s.Value
+read as s). Each program is checked again after the change, and a change
+that would give a site another type, or a diagnostic, is not made. It
+prints each change.
+
 Then, for each PATH that is a .ergo file or a folder holding .ergo files,
 it writes the fails, needs and takes clauses that the signatures of the
 file, or of the package in the folder and the local packages it imports,
@@ -37,7 +46,8 @@ adds a catch. It prints one line per widened signature, public contracts
 first. Other diagnostics are printed, and the exit status is then 1.
 
   --dry-run  write nothing
-  --check    write nothing; exit 1 when a signature would change
+  --check    write nothing; exit 1 when a signature or a spelling would
+             change
   --json     print the clause results as JSON
   --lint     then apply the safe lint fixes (race-for-timeout) of each
              program's lint configuration, until none is left; a fix
@@ -115,6 +125,21 @@ func fixCommand(args []string) error {
 		}
 		fmt.Fprint(out, text)
 	}
+	// One spelling of a generic record or variant (OPTION-ONE): the type
+	// arguments the context fixes go, and an Option arm read only as its
+	// payload binds the payload. Checked: a change that alters a type is
+	// not made.
+	spell, err := fix.RunSpelling(fix.Options{Paths: paths, Write: write})
+	if err != nil {
+		return exitStatusError{code: 1, message: "ergo fix: " + err.Error()}
+	}
+	if text := spell.Text(); text != "" {
+		out := os.Stdout
+		if asJSON {
+			out = os.Stderr // stdout holds only the JSON
+		}
+		fmt.Fprint(out, text)
+	}
 	rep := fixReport{Changed: []fix.Change{}, Remaining: []fix.Diagnostic{}}
 	for _, path := range paths {
 		if !fixProgram(path) {
@@ -168,6 +193,8 @@ func fixCommand(args []string) error {
 		return exitStatusError{code: 1, message: "fix: signatures would change", handled: true}
 	case check && len(rep.Linted) > 0:
 		return exitStatusError{code: 1, message: "fix: lint fixes would apply", handled: true}
+	case check && len(spell.Sites) > 0:
+		return exitStatusError{code: 1, message: "fix: long spellings would change", handled: true}
 	}
 	return nil
 }
