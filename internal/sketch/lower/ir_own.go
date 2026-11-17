@@ -71,10 +71,10 @@ type irSlot struct {
 // body that starts a task, registers an exit action or receives a Task).
 // A fallible one has named results (namedResults); its exit settles on
 // the error result's address ("result", the emitter's End(&err)). A
-// plain frame not in the static form (owned values in the list form) is
-// the emitter's.
+// plain frame not in the static form owns its values in the list form
+// (ir_ownlist.go, OPC-LIST2).
 func irFrame(fc *funcCtx) bool {
-	return fc.frame != nil && (fc.frame.static != nil || !fc.frame.plain && frameScopeLowering != "off")
+	return fc.frame != nil && (fc.frame.static != nil || frameScopeLowering != "off")
 }
 
 // frameScopeLowering selects the frame scope on the IR: "" builds it,
@@ -125,12 +125,10 @@ func (b *irBuilder) openOwn(f *check.Func, params []*check.Var) []*irStmt {
 // deferred End on the error result's address, or nil with no error row
 // (the emitter's openFrame). A std call that takes the frame passes the
 // local's address (frameArg). The scope's owned values are the emitter's
-// list form: a taken parameter stops the body here, and an owned local
-// or temporary where it is bound (ownable, releaseAt).
+// list form (ir_ownlist.go): a taken parameter registers here, an owned
+// local where it is bound (ownable, releaseAt). A plain frame, which opens
+// its scope only for its owned values, opens v1.NewOwnerScope.
 func (b *irBuilder) openScope(f *check.Func, params []*check.Var) []*irStmt {
-	if b.fc.frame.plain || b.l.ownsParams(params) {
-		irNo("owned local") // owned values in a frame scope: the list form
-	}
 	if b.env < 0 {
 		irNo("body that needs a frame") // the checker gives a frame a task
 	}
@@ -148,11 +146,11 @@ func (b *irBuilder) openScope(f *check.Func, params []*check.Var) []*irStmt {
 		}
 		errArg = &irExpr{K: "addr", Pos: p, X: &irExpr{K: "result", Pos: p, I: last}}
 	}
-	return []*irStmt{
+	return append([]*irStmt{
 		{K: "var", Pos: p, Local: fs},
-		{K: "set", Pos: p, Local: fs, X: &irExpr{K: "pcall", Pos: p, T: runtimeImport, Name: "NewScope", Args: []*irExpr{task}}},
+		{K: "set", Pos: p, Local: fs, X: &irExpr{K: "pcall", Pos: p, T: runtimeImport, Name: listScope(b.fc.frame), Args: []*irExpr{task}}},
 		{K: "defer", Pos: p, X: &irExpr{K: "mcall", Pos: p, Name: "End", X: b.addrOf(fs, p), Args: []*irExpr{errArg}}},
-	}
+	}, b.listParams(f, params)...) // ir_ownlist.go (OPC-LIST2)
 }
 
 // frameArg is the hidden frame argument of a std call (v1.Frame): the
