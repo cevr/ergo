@@ -13,8 +13,8 @@
     {
       "file": "facts.md",
       "heading": "Value-tied facts",
-      "status": "designed",
-      "text": ": no compiler support yet. The parser refuses the clauses `given`, `gives` and `keeps`, and a `where` after a record type, with S001.",
+      "status": "held",
+      "text": ": not built and not queued (owner q224, 2026-11-17). A receipt that names a gap only a value-tied fact closes starts it, as the smaller design of [Held](#held): `given` alone, and laws for the rest. The parser refuses the clauses `given`, `gives` and `keeps`, and a `where` after a record type, with S001.",
       "witnesses": []
     },
     {
@@ -613,8 +613,8 @@
     },
     {
       "construct": "Value-tied facts: `given`, `gives`, `keeps`; record invariants `type T { … } where P(it)`",
-      "status": "designed",
-      "cell": "Designed, not yet implemented: the parser refuses the clauses and a `where` after a record type with S001",
+      "status": "held",
+      "cell": "Held, not queued (owner q224, 2026-11-17): if built, `given` alone and laws for the rest; the parser refuses the clauses and a `where` after a record type with S001",
       "section": "[facts](facts.md)",
       "witnesses": []
     },
