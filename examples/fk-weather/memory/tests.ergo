@@ -1,0 +1,5 @@
+import fkweather/weather
+
+// Instant is a Slow whose wait returns at once: the law runner cannot make
+// a func(), so the contract laws of Slow run under this binding (FK3b).
+let Instant = context { weather.Forecast: Slow{Wait: func() {}} }

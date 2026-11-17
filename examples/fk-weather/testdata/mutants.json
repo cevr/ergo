@@ -176,6 +176,12 @@
       "to": "\ttry fetchStation(zip)\n",
       "rule": "A slow station answers after the script moves the clock, so the screen shows the lookup loading (case scenes).",
       "anchor": {"tests": ["examples:fk-weather"]}, "killers": ["examples:fk-weather"]
+    },
+    {
+      "name": "fk3b-slow-asks-another-zip", "origin": "wf10 UC FK3b", "file": "examples/fk-weather/memory/slow.ergo",
+      "from": "\ttry fetchStation(zip)\n", "to": "\ttry fetchStation(\"90210\")\n",
+      "rule": "Slow answers for the zip asked (law ReportIsForTheZip under Instant).",
+      "anchor": {"tests": ["examples:fk-weather"]}, "killers": ["examples:fk-weather"]
     }
   ]
 }
