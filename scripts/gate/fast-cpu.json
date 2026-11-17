@@ -27,5 +27,6 @@
   "ergo.local/prototype/scripts/examples": 11.6,
   "ergo.local/prototype/scripts/gs25-move-std-api": 0.9,
   "ergo.local/prototype/scripts/mutants": 0.4,
+  "ergo.local/prototype/scripts/opcount": 0.7,
   "examples (default)": 115.8
 }
