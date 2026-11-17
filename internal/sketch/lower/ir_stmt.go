@@ -427,10 +427,23 @@ func (b *irBuilder) stmt(s syntax.Stmt) []*irStmt {
 		if lp != nil && lp.Domain == check.LoopRange {
 			return b.memoLoop(s, func() []*irStmt { return b.countLoop(s, lp) }) // ir_pkg.go, ir_memo.go
 		}
-		if lp == nil || !goRange(lp.Domain) { // ir_pkg.go
+		var view syntax.Expr // ir_seqview.go: the plain loop a std view Seq wraps
+		keys := false
+		if lp != nil && lp.Domain == check.LoopSeq {
+			if a, k, ok := b.seqView(s.X); ok {
+				view, keys = a, k
+			}
+		}
+		if view == nil && (lp == nil || !goRange(lp.Domain)) { // ir_pkg.go
 			b.gate("for-in over a non-slice")
 		}
-		pre, x := b.foldRangeValue(s) // ir_collectfold.go: rangeValue (ir_order.go), run once before the loop, unless fused
+		var pre []*irStmt
+		var x *irExpr
+		if view != nil {
+			pre, x = b.rangeValue(view) // ir_order.go: the view's argument, once before the loop
+		} else {
+			pre, x = b.foldRangeValue(s) // ir_collectfold.go: rangeValue (ir_order.go), run once before the loop, unless fused
+		}
 		st := &irStmt{K: "range", Pos: b.pos(s, s.Pos()), X: x, End: b.pos(s.Body, s.Body.Rbrace)}
 		bind := func(e syntax.Expr) *int {
 			if !bound(e) {
@@ -452,8 +465,12 @@ func (b *irBuilder) stmt(s syntax.Stmt) []*irStmt {
 			}
 			return &i
 		}
-		b.part(func() { st.Key = bind(s.Key) })
-		b.part(func() { st.Val = bind(s.Value) })
+		if keys { // maps.Keys: the Seq's one binding is the map's key
+			b.part(func() { st.Key = bind(s.Value) })
+		} else {
+			b.part(func() { st.Key = bind(s.Key) })
+			b.part(func() { st.Val = bind(s.Value) })
+		}
 		loop := b.memoLoop(s, func() []*irStmt { // ir_memo.go
 			b.loopBody(st, s, s.Body)
 			return []*irStmt{st}
