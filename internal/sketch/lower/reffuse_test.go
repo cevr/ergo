@@ -17,7 +17,9 @@ import (
 // fact taken false) fails the second; f7r-fused-refused fails the first;
 // f7r-pure-import-starts (every Go package taken to start a task) fails
 // the pure Go case, and f7r-go-import-quiet (no Go package taken to)
-// the other.
+// the other; f7r-plain-refused (a plain value's site never fused) fails
+// every case that fuses, and f7r-plain-starts (plainSite's fusion past
+// taskLocalOK) the ones that start a task.
 // The fused form's run-time agreement with the locked call is
 // irspike's seeded TestIROwnedSitesMatchSource (copy, fresh, poison).
 func TestRefFusesOnlyWithoutTasks(t *testing.T) {
@@ -27,9 +29,17 @@ func put(r sync.Ref[Map[string, int]], k string, v int) {
 	r.Update() func(m Map[string, int]) Map[string, int] { m.Put(k, v) }
 }
 
+type P { N int, M int }
+
+func roll(q sync.Ref[P], k int) int {
+	sync.Modify(q) func(v P) (int, P) { (v.N + k, P{N: v.N * 3 + k, M: v.M ^ v.N}) }
+}
+
 func main() needs Console%s {
 	let r = sync.NewRef[Map[string, int]](Map[string, int]{})
+	let q = sync.NewRef(P{N: 1, M: 2})
 	put(r, "a", 1)
+	Console.Println("\(roll(q, 2))")
 %s	Console.Println("\(len(r.Get()))")
 }
 `
@@ -57,12 +67,17 @@ func main() needs Console%s {
 		if err != nil {
 			t.Fatalf("%s: %v", c.name, err)
 		}
-		fused := false
+		// Both sites fuse or neither: put's (an owned site) and roll's (a
+		// plain value's, plainSite).
+		held, want := 0, 0
 		for _, f := range files {
-			fused = fused || bytes.Contains(f.Data, []byte(`"RefHold"`))
+			held += bytes.Count(f.Data, []byte(`"RefHold"`))
 		}
-		if fused != c.fused {
-			t.Errorf("%s: fused %v, want %v\n%s", c.name, fused, c.fused, src)
+		if c.fused {
+			want = 2
+		}
+		if held != want {
+			t.Errorf("%s: %d sites fused, want %d\n%s", c.name, held, want, src)
 		}
 	}
 }

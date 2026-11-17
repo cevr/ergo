@@ -224,6 +224,56 @@ func (b *irBuilder) taskLocalOK(s *refSite, ip *inPlaceLit, list []syntax.Expr) 
 	return true
 }
 
+// plainSite is the call x as a site of the fused form when it is no owned
+// site because its held value holds no Map or slice (holdsValue: a number,
+// a record of numbers, GB's PCG state): an Update or a Modify whose
+// callback is a literal written at the call. Nothing in such a value is
+// shared, so its result is fresh and the copy RefHold takes copies the
+// value. A held type with a type parameter is no plain site: an instance
+// may hold a Map. The value analysis records no such site (refSites), so
+// the locked call stays the text path's and the IR's ordinary one.
+func (b *irBuilder) plainSite(x *syntax.CallExpr, c *check.Call) *refSite {
+	l := b.l
+	var recv check.Type
+	if c.Recv != nil {
+		recv = l.info.Types[c.Recv]
+	}
+	form, ok := l.ownedFormOf(c, recv, x)
+	list := callOperands(x, c)
+	if !ok || form.cb >= len(list) {
+		return nil
+	}
+	lit, ok := unparen(list[form.cb]).(*syntax.FuncLit)
+	if !ok {
+		return nil
+	}
+	sig, ok := l.info.Types[lit].(*check.Signature)
+	if !ok || len(sig.Params) != 1 {
+		return nil
+	}
+	elem := sig.Params[0].Type
+	if elem == nil || l.holdsValue(elem) || len(freeTypeParams(elem)) > 0 {
+		return nil
+	}
+	return &refSite{lit: lit, call: x, elem: elem, form: form, fresh: true}
+}
+
+// fusedPlain is the plain site x (plainSite) fused at the call, when the
+// program starts no task (taskLocalOK), or false: the call then lowers as
+// any other.
+func (b *irBuilder) fusedPlain(x *syntax.CallExpr, c *check.Call, p irPos) ([]*irStmt, *irExpr, bool, bool) {
+	s := b.plainSite(x, c)
+	if s == nil || failsHere(c) {
+		return nil, nil, false, false
+	}
+	list := callOperands(x, c)
+	if !b.taskLocalOK(s, nil, list) {
+		return nil, nil, false, false
+	}
+	pre, e, eff := b.fusedSite(s, nil, list, x, p)
+	return pre, e, eff, true
+}
+
 // programStarts reports whether a package the program reaches may start a
 // task (check.StartsTasks): the root, each library it reaches, or a Go
 // package (import go) that is not pure.

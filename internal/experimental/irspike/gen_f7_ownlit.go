@@ -43,6 +43,13 @@ func GenerateOwnLit(seed uint64) string {
 	fmt.Fprintf(&b, "func push(r sync.Ref[S], k int) {\n\tr.Update() func(v S) S {\n\t\tlet mut s = v\n\t\ts.Items = s.Items.Append(k)\n\t\ts.N = s.N + %d\n\t\ts\n\t}\n}\n\n", 1+g.n(4))
 	b.WriteString("func bump(s *S, k int) int {\n\ts.N = s.N * 2 + k\n\ts.N\n}\n\n")
 	b.WriteString("func bumpn(r sync.Ref[S], k int) int {\n\tsync.Modify(r, func(v S) (int, S) {\n\t\tlet mut s = v\n\t\tlet x = bump(&s, k)\n\t\t(x + len(s.Items), s)\n\t})\n}\n\n")
+	// A plain value's site (FORK-REFFUSE plainSite): P holds no Map or
+	// slice, so its Modify is no owned site, and fuses all the same.
+	fmt.Fprintf(&b, "type P { N int, M int }\n\nfunc roll(q sync.Ref[P], k int) int {\n\tsync.Modify(q) func(v P) (int, P) { (v.N + k, P{N: v.N * %d + k, M: v.M ^ v.N}) }\n}\n\n", 2+g.n(5))
+	// A generic site: its held T is a Map here, so it is no plain site;
+	// fused with a fresh result, it would mark the Map unshared after a
+	// Get, and the next put would write the value that Get gave back.
+	b.WriteString("func keep[T](r sync.Ref[T]) {\n\tr.Update() func(v T) T { v }\n}\n\n")
 	b.WriteString("func at(m Map[string, int], k string) int {\n\tmatch m.Get(k) {\n\tcase Some[int] as v:\n\t\tv.Value\n\tcase None:\n\t\t-1\n\t}\n}\n\n")
 	b.WriteString("func mtext(m Map[string, int]) string {\n\t\"a=\\(at(m, \"a\")) b=\\(at(m, \"b\")) c=\\(at(m, \"c\"))\"\n}\n\n")
 	b.WriteString("func stext(s S) string {\n\tlet mut out = \"\\(s.N):\"\n\tfor x in s.Items {\n\t\tout = out + \" \\(x)\"\n\t}\n\tout\n}\n\n")
@@ -54,6 +61,9 @@ func GenerateOwnLit(seed uint64) string {
 	b.WriteString("func main() needs Console {\n")
 	fmt.Fprintf(&b, "\tlet m = sync.NewRef[Map[string, int]](Map[string, int]{\"a\": %d})\n", g.n(9))
 	fmt.Fprintf(&b, "\tlet s = sync.NewRef[S](S{Items: []int{%d}, N: 0})\n", g.n(9))
+	fmt.Fprintf(&b, "\tlet q = sync.NewRef(P{N: %d, M: %d})\n", g.n(9), g.n(9))
+	fmt.Fprintf(&b, "\tConsole.Println(\"roll \\(roll(q, %d))\")\n", g.n(9))
+	fmt.Fprintf(&b, "\tlet kg = m.Get()\n\tkeep(m)\n\tput(m, \"g\", %d)\n", 10+g.n(90))
 	// Each site runs at least once, so each function is lowered.
 	fmt.Fprintf(&b, "\tput(m, \"b\", %d)\n\tgrow(s, %d)\n", 10+g.n(90), g.n(99))
 	if OwnLitStarts(seed) {
@@ -62,9 +72,11 @@ func GenerateOwnLit(seed uint64) string {
 	}
 	fmt.Fprintf(&b, "\tlet k0s = s.Get()\n\tpush(s, %d)\n\tConsole.Println(\"bump \\(bumpn(s, %d))\")\n", g.n(99), g.n(9))
 	fmt.Fprintf(&b, "\tlet k = alias(m)\n\tConsole.Println(\"take \\(take(m, %q))\")\n", keys[g.n(3)])
-	kept := []string{"mtext(k)", "stext(k0s)"}
+	kept := []string{"mtext(k)", "stext(k0s)", "len(kg)"}
 	for i := 0; i < 8+g.n(5); i++ {
-		switch g.n(6) {
+		switch g.n(7) {
+		case 6:
+			fmt.Fprintf(&b, "\tConsole.Println(\"roll \\(roll(q, %d))\")\n", g.n(9))
 		case 0, 1:
 			fmt.Fprintf(&b, "\tput(m, %q, %d)\n", keys[g.n(3)], 10+g.n(90))
 		case 2:

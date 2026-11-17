@@ -330,6 +330,9 @@ func (b *irBuilder) opCall(x *syntax.CallExpr, c *check.Call, p irPos) ([]*irStm
 	if s := b.fc.refSiteOf(x); s != nil {
 		return b.ownedSiteCall(x, c, s, append([]syntax.Expr{c.Recv}, x.Args...), n, p) // ir_ownlit.go
 	}
+	if pre, e, eff, ok := b.fusedPlain(x, c, p); ok {
+		return pre, e, eff // ir_ownlit.go: a plain value's site, fused
+	}
 	if b.l.runtimeType(n, x) != "" {
 		return b.stdOpCall(x, c, n, p)
 	}
@@ -498,6 +501,11 @@ func (b *irBuilder) stdCall(x *syntax.CallExpr, c *check.Call, f *check.Func, p 
 		irNo("dot call of a std function")
 	case b.fc.refSiteOf(x) != nil:
 		return b.ownedSiteCall(x, c, b.fc.refSiteOf(x), x.Args, nil, p) // ir_ownlit.go
+	}
+	if pre, e, eff, ok := b.fusedPlain(x, c, p); ok {
+		return pre, e, eff // ir_ownlit.go: a plain value's site, fused
+	}
+	switch {
 	case defersCall(body) || commaOk(body):
 		irNo("std call with an adapted result")
 	case len(body.Params) != len(x.Args)+trailing(x):
