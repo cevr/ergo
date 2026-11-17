@@ -11,9 +11,10 @@ import (
 )
 
 // TestIRFillsMatchSource is the seeded property over slices built by a
-// count loop of one-value appends to an empty slice (B-FILL,
-// GenerateFill): the IR makes them at their final length and fills them
-// by index, the source path appends (the reference). Each program prints
+// count loop or a for-in loop over a slice (B-TRANSFORM) of one-value
+// appends to an empty slice (B-FILL, GenerateFill): the IR makes them at
+// their final length and fills them by index, the source path appends
+// (the reference), and a let's spilled WithCapacity call is gone. Each program prints
 // the same under both lowerings; the functions GenerateFill presizes hold
 // v1.SliceOfLen in their IR bodies, and its look-alikes do not. A failing
 // seed prints the Ergo source, both outcomes and its replay command.
@@ -39,9 +40,16 @@ func TestIRFillsMatchSource(t *testing.T) {
 		}
 		bodies := irBodies(t, files)
 		for _, f := range fillFuncs {
-			if !strings.Contains(bodies[f], `"SliceOfLen"`) {
+			// A fallible function's body may be its flat variant's, which
+			// the function calls (checked, checkedFlat).
+			if !strings.Contains(bodies[f], `"SliceOfLen"`) && !strings.Contains(bodies[f+"Flat"], `"SliceOfLen"`) {
 				t.Errorf("seed %d: %s's slice is not presized\n%s", seed, f, text)
 			}
+		}
+		// The presized let's empty slice is never made: its spilled call
+		// is gone (B-TRANSFORM).
+		if strings.Contains(bodies["capped"], `"name":"WithCapacity"`) {
+			t.Errorf("seed %d: capped still makes the empty slice it presizes\n%s", seed, text)
 		}
 		for _, f := range sameFuncs {
 			if strings.Contains(bodies[f], `"SliceOfLen"`) {
