@@ -9,16 +9,20 @@ import (
 	"ergo.local/prototype/internal/sketch/lower"
 )
 
-// listForms are FORK's static-form generators, lowered here with every
-// plain frame in the list form (lower.SetReleaseLoweringForTest("scope"),
-// the emitter's B1 reference): the same programs then run the frame
-// scope's list (OPC-LIST2) where they ran the static bit set.
+// listForms are the programs lowered here with every plain frame in the
+// list form (lower.SetReleaseLoweringForTest("scope"), the emitter's B1
+// reference), so they run the frame scope's list (OPC-LIST2):
+// GenerateListOwn's frames, whose releases depend on the path, and FORK's
+// GenerateOwn, which the default lowering runs in the static form: its
+// returned locals (give, guarded: v1.Returned), its generic Box (a
+// generic Close) and the defect in a Close at its last call.
 var listForms = []struct {
 	name  string
 	gen   func(uint64) string
 	funcs []string
 }{
 	{"list-own", GenerateListOwn, listOwnFuncs},
+	{"own", GenerateOwn, append([]string{"ow0", "ow1", "ow2"}, ownFuncs...)},
 }
 
 // inListForm runs f with every plain frame in the list form.
@@ -38,10 +42,13 @@ func inListForm(t *testing.T, f func()) {
 // It builds Go because what a frame releases, when and in which order is
 // what the built program's scope does at run time; only a run shows it.
 //
-// Mutant opc-list2-owner-scope: a plain frame opens v1.NewScope, whose end
-// is an interruption point, instead of v1.NewOwnerScope. Mutant
-// opc-list2-param-unregistered: a taken parameter is never registered, so
-// the frame's end leaves it unreleased.
+// Mutant opc-list2-owning-dropped: an owned local or taken parameter is
+// never registered (v1.Owning), so the frame's end leaves it unreleased.
+// Mutant opc-list2-returned-handed: a returned local leaves its entry
+// (v1.Hand), so the defect in a later Close of its frame no longer
+// releases it. Mutant opc-list2-keys-unchecked: a body whose catch arm
+// owns a value (GenerateOwn's caught) is built though no release is
+// written at the arm's end, so the value is released at the exit, late.
 func TestIRListFramesMatchSource(t *testing.T) {
 	inListForm(t, func() {
 		for _, g := range listForms {
@@ -53,6 +60,9 @@ func TestIRListFramesMatchSource(t *testing.T) {
 // TestIRListFramesHaveBodies checks in process, on LowerIR's report, that
 // the plain frames of listForms' programs have IR bodies in the list form.
 //
+// Mutant opc-list2-try-refused: a try whose failure leaves the frame is
+// refused again (tried). Mutant opc-list2-generic-refused: a generic Close
+// is refused again (GenerateOwn's bodies that own a Box).
 // Mutant opc-list2-plain-gated: irFrame refuses a plain frame again, so
 // the gate keeps their source bodies ("body that needs a frame").
 func TestIRListFramesHaveBodies(t *testing.T) {

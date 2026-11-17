@@ -8,7 +8,7 @@ import (
 
 // listOwnFuncs are GenerateListOwn's functions with a plain frame in the
 // list form, each with an IR body (FLIP OPC-LIST2).
-var listOwnFuncs = []string{"maybe", "Res.took", "looped", "early"}
+var listOwnFuncs = []string{"maybe", "Res.took", "looped", "early", "tried"}
 
 // GenerateListOwn is a program of plain frames, which open their scope
 // only for owned values, that the static form declines because a release
@@ -19,7 +19,9 @@ var listOwnFuncs = []string{"maybe", "Res.took", "looped", "early"}
 //     and hands it on only for even k;
 //   - looped owns one per iteration and hands off some: each iteration's
 //     end releases what it kept;
-//   - early owns two and returns before the second is used on large k.
+//   - early owns two and returns before the second is used on large k;
+//   - tried owns one across a try whose failure leaves the frame (the
+//     scope's End releases it from the list), then a second.
 //
 // Close prints the id it releases, so a value released twice, never, out
 // of order (last acquired first) or after a hand-off changes the output.
@@ -48,12 +50,22 @@ func keep(r own Res) needs Console {
 	Console.Println("keep \(r.id)")
 }
 
+type Oops { code int }
+
+func risky(k int) int fails Oops needs Console {
+	if k > 2 {
+		return Oops{code: k}
+	}
+	k
+}
+
 `)
 	m := 2 + r.IntN(3)
 	fmt.Fprintf(&b, "func maybe(k int) int needs Console {\n\tlet a = open(1)\n\tlet c = open(2)\n\tif k %% %d == 0 {\n\t\tkeep(a)\n\t}\n\tuse(c) + k\n}\n\n", m)
 	b.WriteString("func took(r own Res, k int) int needs Console {\n\tlet u = use(r)\n\tif k % 2 == 0 {\n\t\tkeep(r)\n\t}\n\tu + k\n}\n\n")
 	fmt.Fprintf(&b, "func looped(n int) int needs Console {\n\tlet mut s = 0\n\tfor i in 0..n {\n\t\tlet x = open(10 + i)\n\t\tif i %% %d == 1 {\n\t\t\tkeep(x)\n\t\t} else {\n\t\t\ts = s + use(x)\n\t\t}\n\t}\n\ts\n}\n\n", m)
 	fmt.Fprintf(&b, "func early(k int) int needs Console {\n\tlet a = open(20)\n\tif k > %d {\n\t\tkeep(a)\n\t}\n\tlet c = open(21)\n\tif k > %d {\n\t\treturn -k\n\t}\n\tuse(c)\n}\n\n", 1+r.IntN(3), 3+r.IntN(3))
+	b.WriteString("func tried(k int) int fails Oops needs Console {\n\tlet a = open(40)\n\tlet x = try risky(k)\n\tlet c = open(41)\n\tuse(a) + use(c) + x\n}\n\n")
 	b.WriteString("func main() needs Console {\n")
 	for i, n := 0, 3+r.IntN(3); i < n; i++ {
 		k := r.IntN(7)
@@ -61,6 +73,7 @@ func keep(r own Res) needs Console {
 		fmt.Fprintf(&b, "\tConsole.Println(\"took \\(took(open(%d), %d))\")\n", 30+i, k)
 		fmt.Fprintf(&b, "\tConsole.Println(\"looped \\(looped(%d))\")\n", r.IntN(5))
 		fmt.Fprintf(&b, "\tConsole.Println(\"early \\(early(%d))\")\n", k)
+		fmt.Fprintf(&b, "\tlet t%d = tried(%d) catch {\n\tcase Oops as o:\n\t\t-o.code\n\t}\n\tConsole.Println(\"tried \\(t%d)\")\n", i, k, i)
 	}
 	b.WriteString("}\n")
 	return b.String()
