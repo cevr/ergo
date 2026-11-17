@@ -12,7 +12,9 @@ import "testing"
 // values. The sorts are Go functions that write their slice in place
 // (GBX2, GB-CALLBACK-2): their variants' IR passes Go the operand the
 // value rule gives and takes the written slice as the value, so a kept
-// argument prints unchanged. A failing seed prints the Ergo source, both
+// argument prints unchanged. joined passes a live []string to Go's
+// strings.Join and its variadic filepath.Join (the operand spread, the
+// decoder's dots), and prints it after. A failing seed prints the Ergo source, both
 // outcomes and its replay command.
 //
 // It builds Go because the decoder instantiates each Go function at the
@@ -24,8 +26,8 @@ import "testing"
 // Mutants only it kills (testdata/mutants.json): gbcb-known-host-refused,
 // gbcb-host-targs-fixed, gbcb-host-callback-adapted,
 // gbcb-text-plain-adapted, gbcb2-ir-writes-refused,
-// gbcb2-ir-writes-value-unwritten.
+// gbcb2-ir-writes-value-unwritten, gbcb2-owned-variant-refused.
 func TestIRHostCallbacksMatchSource(t *testing.T) {
 	known := []string{"findKnown", "hasKnown", "inOrderKnown", "mostKnown", "leastKnown", "sameKnown", "orderKnown", "searchKnown", "sortedKnown", "stableKnown"}
-	lyProperty(t, "TestIRHostCallbacksMatchSource", GenerateHostCallback, known, known...)
+	lyProperty(t, "TestIRHostCallbacksMatchSource", GenerateHostCallback, append(known, "joined"), append(known, "joined")...)
 }
