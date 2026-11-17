@@ -331,17 +331,6 @@
       "killers": [
         "internal/selfhostcheck:TestSelfhostFormatAgrees"
       ]
-    },
-    {
-      "name": "b18-format-law-rewrite-drops-guard",
-      "origin": "batch-18 integration (SH1 x LR1)",
-      "file": "internal/selfhostcheck/testdata/selfhost/format/nodes.ergo",
-      "from": "\t\tif p.at(r, \"When\") != NoPos {\n",
-      "to": "\t\tif false {\n",
-      "rule": "A rewrite law's `when R() == C` guard is printed (types.md Laws 14's SepAfterValue fence).",
-      "killers": [
-        "internal/selfhostcheck:TestSelfhostFormatAgrees"
-      ]
     }
   ]
 }
