@@ -83,6 +83,16 @@ func GenerateIRFUpdate(seed uint64) string {
 	fmt.Fprintf(&b, "\tlet mut s = R{A: %d, B: %d, C: %d, D: %d, E: %d}\n", r.IntN(9), r.IntN(9), r.IntN(9), r.IntN(9), r.IntN(9))
 	fmt.Fprintf(&b, "\tlet mut u = R{A: %d, B: %d, C: %d, D: %d, E: %d}\n", r.IntN(9), r.IntN(9), r.IntN(9), r.IntN(9), r.IntN(9))
 	b.WriteString("\tu = fresh(u, 0)\n")
+	// One rebinding of each: every same-place function gets its worker, so
+	// each call below whose argument is not the record it rebinds meets a
+	// function that has one.
+	for i := range nf {
+		if recv[i] {
+			fmt.Fprintf(&b, "\ts = same%d(s, 0)\n", i)
+		} else {
+			fmt.Fprintf(&b, "\ts = same%d(0, s)\n", i)
+		}
+	}
 	fmt.Fprintf(&b, "\tfor i in 0..%d {\n", 4+r.IntN(5))
 	for k, m := 0, 3+r.IntN(4); k < m; k++ {
 		switch r.IntN(5) {

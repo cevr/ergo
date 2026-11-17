@@ -39,9 +39,6 @@ func TestIRFUpdateMatchSource(t *testing.T) {
 			t.Fatalf("seed %d: main has no IR body (fallback %v)\n%s\n%s", seed, rep.Fallback, replay, text)
 		}
 		for i := 0; strings.Contains(text, fmt.Sprintf("func same%d(", i)); i++ {
-			if !strings.Contains(text, fmt.Sprintf("\ts = same%d(", i)) {
-				continue // no rebinding calls it: no worker
-			}
 			want := fmt.Sprintf("same%dInPlace", i)
 			if !strings.Contains(strings.Join(rep.IR, " "), want) {
 				t.Fatalf("seed %d: no IR worker %s (IR %v, fallback %v)\n%s\n%s", seed, want, rep.IR, rep.Fallback, replay, text)
