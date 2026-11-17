@@ -1,0 +1,48 @@
+// slicebound is SLICE-LEN's probe: a window of a slice whose high bound
+// no fact proves, so the lowering checks it against the slice's length
+// (v1.SliceBound), called once per unit. Its hand Go twin in
+// ../../testdata/control cuts the same window with Go's own check (against
+// the capacity); a workload per kind in ../../KIND (go run ./scripts/opcount
+// -control -rounds 5 benchmarks/slicebound/KIND).
+//
+//	slicebound bench KIND N
+
+import os
+import strconv
+
+// window is the first element and the length of xs[i:i+3].
+func window(xs []int, i int) int {
+	let w = xs[i:i + 3]
+	w[0] + len(w)
+}
+
+func benchWindow(n int) int {
+	let xs = []int{1, 2, 3, 4, 5, 6, 7, 8}
+	let mut s = 0
+	for i in 0..n {
+		s = s + window(xs, i & 3)
+	}
+	s
+}
+
+func run(kind string, n int) int {
+	if kind == "window" {
+		benchWindow(n)
+	} else {
+		-1
+	}
+}
+
+func main() fails os.Exit needs Console | Ambient {
+	with context { os.Process: os.NewHost() } {
+		let args = os.Process.Args()
+		if len(args) != 3 {
+			return os.Exit{Code: 2, Message: "usage: slicebound bench KIND N"}
+		}
+		let n = strconv.Atoi(args[2]) catch {
+		case strconv.Malformed, strconv.OutOfRange:
+			return os.Exit{Code: 2, Message: "slicebound: N is not a count"}
+		}
+		Console.Println("\(run(args[1], n))")
+	}
+}

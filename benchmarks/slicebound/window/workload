@@ -1,0 +1,8 @@
+# scripts/opcount: `slicebound bench window N` cuts a window xs[i:i+3]
+# of a slice whose high bound no fact proves, N times (SLICE-LEN): the
+# cost of one call is the slope between the two sizes. The control cuts it
+# with Go's own check.
+unit call
+sizes 409600 2457600
+args bench window {n}
+control benchmarks/slicebound/testdata/control
