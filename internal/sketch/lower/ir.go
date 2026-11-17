@@ -38,6 +38,8 @@ type IRReport struct {
 	// Forms counts the IR forms the bodies held before erasure, by
 	// kind and layout ("match/flat"; ir_forms.go): in memory only.
 	Forms map[string]int `json:"-"`
+	// Known counts the empty-row variants built (ir_forms_known.go).
+	Known int `json:"-"`
 }
 
 // LowerIR is Lower with the IR bodies. The report's Hash names the IR
@@ -242,6 +244,7 @@ type irState struct {
 	flatType string
 	// formsOff builds no IR form (LowerIRReference; ir_forms.go).
 	formsOff bool
+	pureVars map[*check.Func]string // each function's empty-row variant, "" for none (ir_forms_known.go)
 }
 
 // restart empties st for a lowering that runs again from the start
@@ -404,6 +407,7 @@ type irBuilder struct {
 	entry   []*irStmt
 	// flatRets are the forms of the body's returns (ir_forms_flat.go).
 	flatRets map[*irStmt]string
+	known    *irKnown // the known calls' plain literals and calls (ir_forms_known.go)
 }
 
 // gate stops the body for reason; a census records it and goes on.

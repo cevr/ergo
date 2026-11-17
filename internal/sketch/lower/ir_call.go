@@ -35,7 +35,7 @@ func (b *irBuilder) call(x *syntax.CallExpr, stmt bool) ([]*irStmt, *irExpr) {
 		return pre, v
 	}
 	pre, e, effect := b.callParts(x, stmt)
-	if e != nil && (e.K == "vcall" || b.dropsErr[e] && !stmt) {
+	if e != nil && (e.K == "vcall" && !b.plainVcall(e) || b.dropsErr[e] && !stmt) {
 		// A function value returns its (value, error) pair (ir_closure.go),
 		// as a fallible function does where its row is empty (dropErr): the
 		// value is bound and the error, nil, dropped. A statement keeps the
@@ -161,6 +161,9 @@ func (b *irBuilder) callParts(x *syntax.CallExpr, stmt bool) ([]*irStmt, *irExpr
 		intrinsic := b.l.intrinsic(f) != nil
 		if f.Pkg.Std() && f.Decl != nil && f.Decl.Extern != nil && !intrinsic {
 			return b.stdCall(x, c, f, p)
+		}
+		if pre, e, ok := b.pureCall(x, c, p); ok { // the empty-row variant (ir_forms_known.go)
+			return pre, e, false
 		}
 		fd := b.l.useFunc(f, x)
 		switch {

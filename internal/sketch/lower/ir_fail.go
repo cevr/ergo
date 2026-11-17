@@ -57,7 +57,7 @@ func (b *irBuilder) fallibleCall(x syntax.Expr) *syntax.CallExpr {
 		return nil
 	}
 	c := b.l.info.Calls[call]
-	if c == nil || !failsHere(c) {
+	if c == nil || !failsHere(c) || b.plainCallbackCall(call) { // ir_forms_known.go
 		return nil
 	}
 	return call
