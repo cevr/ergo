@@ -70,8 +70,10 @@ func stringOf(p unsafe.Pointer, n int) string {
 
 // AddrAt is &xs[i] with no bounds check; 0 <= i < len(xs) holds. The
 // lowering reads the element through it, *AddrAt(xs, i), which is Go's
-// xs[i] as an operand and as an addressable place.
-func AddrAt[T any](xs []T, i int) *T {
+// xs[i] as an operand and as an addressable place. S is xs's own slice
+// type, so a defined one (a refined Table) passes as it is: the Go IR
+// takes an argument only of its parameter's identical type.
+func AddrAt[S ~[]T, T any](xs S, i int) *T {
 	p := unsafe.SliceData(xs)
 	return (*T)(unsafe.Add(unsafe.Pointer(p), uintptr(i)*unsafe.Sizeof(*p)))
 }

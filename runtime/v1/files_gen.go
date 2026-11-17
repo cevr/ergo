@@ -35,7 +35,7 @@ var bodyTable = []bodyRow{
 	{"ActorSaveDefect.String", bodyFact{body: Body{Results: []string{"string"}, Package: Path}}},
 	{"ActorShown", bodyFact{body: Body{TypeParams: []TypeParam{{Name: "S", Constraint: "any"}, {Name: "E", Constraint: "any"}, {Name: "D", Constraint: "any"}}, Params: []Param{{Type: "*Actor[S, E, D]"}}, Results: []string{"S", "int"}, Wait: "none", Package: Path}}},
 	{"ActorStopped.Error", bodyFact{body: Body{Results: []string{"string"}, Package: Path}}},
-	{"AddrAt", bodyFact{body: Body{TypeParams: []TypeParam{{Name: "T", Constraint: "any"}}, Params: []Param{{Type: "[]T"}, {Type: "int"}}, Results: []string{"*T"}, Package: Path}}},
+	{"AddrAt", bodyFact{body: Body{TypeParams: []TypeParam{{Name: "S", Constraint: "~[]T"}, {Name: "T", Constraint: "any"}}, Params: []Param{{Type: "S"}, {Type: "int"}}, Results: []string{"*T"}, Package: Path}}},
 	{"After", bodyFact{body: Body{TypeParams: []TypeParam{{Name: "A", Constraint: "any"}}, Hidden: []Hidden{"site", "task", "scheduler", "release"}, Params: []Param{{Type: "time.Duration"}, {Type: "func(*rt.Task) (A, error)", Func: &Body{Hidden: []Hidden{"task"}, Results: []string{"A", "error"}}}}, Results: []string{"A", "error"}, Wait: "child", Package: Path}}},
 	{"Append", bodyFact{body: Body{TypeParams: []TypeParam{{Name: "T", Constraint: "any"}}, Params: []Param{{Type: "[]T"}, {Type: "T"}}, Results: []string{"[]T"}, Pure: true, Package: Path}}},
 	{"AppendPoison", bodyFact{body: Body{TypeParams: []TypeParam{{Name: "T", Constraint: "any"}}, Params: []Param{{Type: "[]T"}, {Type: "T"}}, Results: []string{"[]T"}, Package: Path}}},
