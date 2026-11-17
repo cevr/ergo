@@ -1466,7 +1466,7 @@ new file mode 100644
 index 0000000..9f94f09
 --- /dev/null
 +++ b/src/cmd/compile/internal/ergoir/ergoir_fail.go
-@@ -0,0 +1,308 @@
+@@ -0,0 +1,343 @@
 +// Copyright 2026 The Go Authors. All rights reserved.
 +// Use of this source code is governed by a BSD-style
 +// license that can be found in the LICENSE file.
@@ -1508,9 +1508,19 @@ index 0000000..9f94f09
 +
 +func ergoError() types2.Type { return types2.Universe.Lookup("error").Type() }
 +
-+// ergoSigOK admits a signature: at most one result, or the failure ABI.
++// ergoSigOK admits a signature: at most one result, the failure ABI, or
++// an option worker's pair (ergoPair).
 +func ergoSigOK(sig *types2.Signature) bool {
-+	return sig.Results().Len() <= 1 || sig.Results().Len() == 2 && ergoFallible(sig)
++	return sig.Results().Len() <= 1 || sig.Results().Len() == 2 && (ergoFallible(sig) || ergoPair(sig))
++}
++
++// ergoPair reports an option worker's signature (IR2-FLIP B-OPTRES): a
++// value and a bool that holds where the value is there, as Go's comma-ok.
++// A worker returns both ("ret" with X and Y) and its caller binds both
++// ("tdef" of its call).
++func ergoPair(sig *types2.Signature) bool {
++	res := sig.Results()
++	return res.Len() == 2 && !ergoFallible(sig) && types2.Identical(res.At(1).Type(), types2.Typ[types2.Bool])
 +}
 +
 +// nilOf is the zero value of t, spelled as the untyped nil the writer
@@ -1573,6 +1583,9 @@ index 0000000..9f94f09
 +		}
 +		return r
 +	}
++	if ergoPair(c.sig) {
++		return c.retPair(r, s)
++	}
 +	x, t := c.expr(s.X)
 +	if x == nil {
 +		return nil
@@ -1599,6 +1612,28 @@ index 0000000..9f94f09
 +		return nil
 +	}
 +	r.Results = x
++	return r
++}
++
++// retPair is an option worker's return (ergoPair): X, the value, and Y,
++// whether it is there.
++func (c *ergoChecker) retPair(r *syntax.ReturnStmt, s *ergoStmt) syntax.Stmt {
++	res := c.sig.Results()
++	if s.Y == nil {
++		c.errorf(s.Pos, "ergoir: a pair's return without its flag")
++		return nil
++	}
++	x, t := c.expr(s.X)
++	y, u := c.expr(s.Y)
++	if x == nil || y == nil {
++		return nil
++	}
++	if !c.assignable(s.Pos, "return", t, res.At(0).Type()) || !c.assignable(s.Pos, "return", u, res.At(1).Type()) {
++		return nil
++	}
++	l := &syntax.ListExpr{ElemList: []syntax.Expr{x, y}}
++	l.SetPos(c.pos(s.Pos))
++	r.Results = l
 +	return r
 +}
 +
@@ -4002,9 +4037,9 @@ index 0000000..4d8201c
 +// An Ergo tuple is an unnamed struct, spelled as Go spells it,
 +// "struct{F0 T0; F1 T1}": "lit" builds one and "field" reads one, as for
 +// a named record. "tdef" binds the results of a call with several
-+// results (of a function of a package or of this one, a Go method or a
-+// function value) to locals, in order: l0, l1, … := f(…); a local of -1
-+// is Go's blank.
++// results (of a function of a package or of this one, a Go method, a
++// function value, or an option worker: its value and flag) to locals, in
++// order: l0, l1, … := f(…); a local of -1 is Go's blank.
 +
 +package ergoir
 +
