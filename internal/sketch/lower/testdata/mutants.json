@@ -6367,6 +6367,7 @@
       "killers": [
         "internal/sketch/lower:TestLinkedRuntimeHoldsEveryImport"
       ]
-    }
+    },
+    {"name":"poll-entry-tail-temp","origin":"wf10 REUSE POLL-ENTRY","file":"internal/sketch/lower/body.go","from":"func (fc *funcCtx) tailCall(mark int) {\n\tif fc.directives {","to":"func (fc *funcCtx) tailCall(mark int) {\n\tif true {","rule":"A std body returns its tail call directly, not through a temporary (Go's inline budget)","killers":["internal/sketch/lower:TestStdTailCallsReturnDirectly"]}
   ]
 }

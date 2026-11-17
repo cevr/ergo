@@ -644,6 +644,54 @@ func (fc *funcCtx) joinResult(mark int, val string) string {
 	return at + strings.TrimSuffix(call, "\n")
 }
 
+// tailCall rewrites a return written since mark as `t := f(x)` then
+// `return t` (or `return t, nil`) into `return f(x)` (`return f(x),
+// nil`): the same call, in the same order, with nothing between, in a body
+// with no //line directives (a std body). Go's inliner charges the
+// temporary 5 more: Ergo's atomic Bool.Swap costs 25 with it and 20
+// without, and a big caller inlines only callees of cost 20 or less
+// (REUSE POLL-ENTRY; the runtime/v1 body it replaces writes the return
+// directly).
+func (fc *funcCtx) tailCall(mark int) {
+	if fc.directives {
+		return
+	}
+	all := fc.out.String()
+	lines := strings.SplitAfter(all[mark:], "\n")
+	if len(lines) != 3 || lines[2] != "" {
+		return
+	}
+	ind := strings.Repeat("\t", fc.depth)
+	def, ok := strings.CutPrefix(lines[0], ind)
+	if !ok {
+		return
+	}
+	name, call, ok := strings.Cut(def, " := ")
+	if !ok || !isGoIdent(name) {
+		return
+	}
+	rest, ok := strings.CutPrefix(lines[1], ind+"return "+name)
+	if !ok || rest != "\n" && rest != ", nil\n" {
+		return
+	}
+	fc.out.Reset()
+	fc.out.WriteString(all[:mark])
+	fc.out.WriteString(ind + "return " + strings.TrimSuffix(call, "\n") + rest)
+}
+
+// isGoIdent reports a Go identifier of letters, digits and underscores.
+func isGoIdent(s string) bool {
+	if s == "" || s[0] >= '0' && s[0] <= '9' {
+		return false
+	}
+	for _, c := range s {
+		if !(c == '_' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9') {
+			return false
+		}
+	}
+	return true
+}
+
 // fixedName reports a name no assignment can change (a parameter or a
 // plain let), so a later operand cannot move a place it picks and it needs
 // no temporary: `t.out = f(t.out)` on a borrowed t stays one statement,
@@ -809,6 +857,8 @@ func (fc *funcCtx) retExpr(x syntax.Expr) {
 	if id, ok := unparen(x).(*syntax.Ident); ok {
 		fc.returned = id
 	}
+	mark := fc.out.Len()
+	defer fc.tailCall(mark)
 	val := fc.assigned(x)
 	fc.returned = nil
 	val = fc.returnedTemp(check.ReturnedKey(x), val)
