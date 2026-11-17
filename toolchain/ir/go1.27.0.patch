@@ -2795,10 +2795,10 @@ index 0000000..4345c4e
 +}
 diff --git a/src/cmd/compile/internal/noder/ergoir_text_shape.go b/src/cmd/compile/internal/noder/ergoir_text_shape.go
 new file mode 100644
-index 0000000..ddc9139
+index 0000000..722a79a
 --- /dev/null
 +++ b/src/cmd/compile/internal/noder/ergoir_text_shape.go
-@@ -0,0 +1,475 @@
+@@ -0,0 +1,497 @@
 +// Copyright 2026 The Go Authors. All rights reserved.
 +// Use of this source code is governed by a BSD-style
 +// license that can be found in the LICENSE file.
@@ -2891,7 +2891,29 @@ index 0000000..ddc9139
 +	if b, ok := t.(*types2.Basic); ok {
 +		t = types2.Typ[b.Kind()]
 +	}
++	// A function value's type is shaped without its parameters' names:
++	// the text's literal names them, the IR's spelling does not, and a
++	// method value's type keeps its declaration's names on one side only
++	// (TypeString does not print a receiver).
++	// A call's result tuple is shaped without names too: an instance's
++	// substituted results are named (#rv1) in one build and not the other.
++	if tup, ok := t.(*types2.Tuple); ok {
++		t = ergoUnnamed(tup)
++	}
++	if sig, ok := t.(*types2.Signature); ok && sig.TypeParams().Len() == 0 {
++		t = types2.NewSignatureType(nil, nil, nil, ergoUnnamed(sig.Params()), ergoUnnamed(sig.Results()), sig.Variadic())
++	}
 +	return types2.TypeString(t, nil)
++}
++
++// ergoUnnamed is the tuple t with its variables' names dropped.
++func ergoUnnamed(t *types2.Tuple) *types2.Tuple {
++	vars := make([]*types2.Var, t.Len())
++	for i := range vars {
++		v := t.At(i)
++		vars[i] = types2.NewParam(v.Pos(), v.Pkg(), "", v.Type())
++	}
++	return types2.NewTuple(vars...)
 +}
 +
 +// ergoInstanceName is the name a function's instance is recorded at: x

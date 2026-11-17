@@ -1,0 +1,14 @@
+// The smallest repro of a function value's type whose shape named its
+// parameters on one side only (FLIP OPC: cron, draw-gui, fk-domains,
+// downloads): the text's function literal names them where the IR's
+// spelling does not, so the text check found the text not what was
+// compiled.
+
+func apply(k int) int {
+	let f = func(x int) int { x + 1 }
+	f(k)
+}
+
+func main() needs Console {
+	Console.Println("\(apply(2))")
+}

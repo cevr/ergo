@@ -74,12 +74,15 @@ func textCheckOn(t *testing.T, target exampleTarget) {
 //     text spells (derivative mutant M8, the ledger's about);
 //   - tupleresult (FLIP OPC): a function with several results printed its
 //     body inside its multi-line struct result type, and its struct
-//     literal's type in parentheses, so the text did not build.
+//     literal's type in parentheses, so the text did not build;
+//   - funcnames (FLIP OPC): a function value's type was shaped with its
+//     parameters' names on one side only, so the text was not what was
+//     compiled.
 //
 // It builds Go for the reason TestIRTextChecks does.
 func TestIRTextRepros(t *testing.T) {
 	src, ir := needsBuild(t)
-	for _, r := range []struct{ name, fn string }{{"duplocals", "two"}, {"shadow", "shadow"}, {"pollend", "firstOf"}, {"negfloat", "near"}, {"tupleresult", "split"}} {
+	for _, r := range []struct{ name, fn string }{{"duplocals", "two"}, {"shadow", "shadow"}, {"pollend", "firstOf"}, {"negfloat", "near"}, {"tupleresult", "split"}, {"funcnames", "apply"}} {
 		t.Run(r.name, func(t *testing.T) {
 			u, err := Load(filepath.Join("testdata", r.name+".ergo"))
 			if err != nil {
