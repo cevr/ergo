@@ -434,6 +434,7 @@ type irBuilder struct {
 	// frame is 1 + the local of the body's frame scope (ir_own.go
 	// openScope), or 0; frameArg reads it (GP-FRAME; OPC-TASK's hook).
 	frame int
+	list  *irList // the frame scope's owned locals (ir_ownlist.go), or nil
 }
 
 // gate stops the body for reason; a census records it and goes on.
@@ -572,6 +573,7 @@ func (st *irState) body(fc *funcCtx, fd *funcDecl, params []*check.Var, gates []
 		b.params[l] = true
 	}
 	b.part(func() { b.fn.Body = append(b.fn.Body, b.openOwn(f, params)...) }) // ir_own.go
+	b.part(func() { b.openList(f) })                                          // ir_ownlist.go: a frame scope's owned locals (OPC-LIST)
 	// A known variant has no entry poll (known.go): fc.plain marks one.
 	if b.env >= 0 && frameFootprint(f.Pkg.Info, f.Decl).EntryPoll && !b.l.knownClosed(f) && fc.frame.polls && fc.plain == nil {
 		b.fn.Body = append(b.fn.Body, b.poll(f.Decl))
@@ -582,6 +584,7 @@ func (st *irState) body(fc *funcCtx, fd *funcDecl, params []*check.Var, gates []
 	b.fn.Body = b.mergeCalls(b.fn.Body)                             // ir_merge.go
 	b.fn.Body = eraseForms(b.fn.Body, b.st.sawForm)                 // ir_forms_erase.go
 	b.part(b.ownVisited)                                            // ir_own.go
+	b.part(b.listVisited)                                           // ir_ownlist.go
 	b.fn.Body = b.withEntry(b.fn.Body, n)                           // ir_hoist.go
 	b.fn.Body = append(b.fn.Body, b.bodyEnd(b.fn.Body, b.fn.End)...)
 	b.part(func() { b.fn.Body = b.closeMasked(f, b.fn.Body) }) // ir_own.go
