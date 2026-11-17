@@ -3389,6 +3389,11 @@
       "killers": [
         "internal/sketchfront:TestStdSnapshotIsCurrent"
       ]
-    }
+    },
+    {"name":"poll-entry-inert-polls","origin":"wf10 REUSE POLL-ENTRY","file":"internal/sketch/check/footprint.go","from":"(recursive || wf.Opaque && !wf.Inert)","to":"(recursive || wf.Opaque)","rule":"A frame whose only unknown code is inert Go code (memory-only, no function, go.New) has no entry poll unless it is recursive","killers":["internal/sketch/check:TestEntryPollAgreesWithModel"]},
+    {"name":"poll-entry-inert-hides-opaque","origin":"wf10 REUSE POLL-ENTRY","file":"internal/sketch/check/footprint.go","from":"wf.Inert = acc.inert && !acc.opaque && len(w.cur) == 0 && wf.Opaque","to":"wf.Inert = acc.inert && len(w.cur) == 0 && wf.Opaque","rule":"A frame that also runs unknown code that is not inert (a function value's call) is not inert, and polls at entry","killers":["internal/sketch/check:TestEntryPollAgreesWithModel"]},
+    {"name":"poll-entry-gonew-opaque","origin":"wf10 REUSE POLL-ENTRY","file":"internal/sketch/check/footprint.go","from":"memory-only call is, and inert (Footprint.Inert).\n\t\t\tn.inert = true","to":"memory-only call is, and inert (Footprint.Inert).\n\t\t\tn.opaque = true","rule":"go.New is inert: it calls no Ergo code and cannot wait","killers":["internal/sketch/check:TestEntryPollAgreesWithModel"]},
+    {"name":"poll-entry-memory-only-opaque","origin":"wf10 REUSE POLL-ENTRY","file":"internal/sketch/check/footprint.go","from":"\tcase inertGo(f):\n\t\tn.inert = true\n","to":"\tcase inertGo(f):\n\t\tn.opaque = true\n","rule":"A memory-only Go call that takes no function is inert","killers":["internal/sketch/check:TestEntryPollAgreesWithModel"]},
+    {"name":"poll-entry-recursive-inert","origin":"wf10 REUSE POLL-ENTRY","file":"internal/sketch/check/footprint.go","from":"(recursive || wf.Opaque && !wf.Inert)","to":"(recursive && !wf.Inert || wf.Opaque && !wf.Inert)","rule":"A recursive impure frame polls at entry, inert or not","killers":["internal/sketch/check:TestEntryPollAgreesWithModel"]}
   ]
 }
