@@ -208,7 +208,11 @@ func virtualRun(prog [][]vop) map[vkey]vstamp {
 	out := map[vkey]vstamp{}
 	stamp := func(i, k int, expired bool) {
 		r := line.Read()
-		steps := line.v.Steps()
+		// A bubble's timeline counts no moves: Go's runtime moves it.
+		steps := -1
+		if line.v != nil {
+			steps = line.v.Steps()
+		}
 		mu.Lock()
 		out[vkey{i, k}] = vstamp{r.Mono / int64(time.Second), steps, expired}
 		mu.Unlock()

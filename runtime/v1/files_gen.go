@@ -489,6 +489,7 @@ var bodyTable = []bodyRow{
 	{"VariantOf", bodyFact{body: Body{TypeParams: []TypeParam{{Name: "T", Constraint: "any"}}, Results: []string{"string"}, Package: Path}}},
 	{"ViewDefect.Error", bodyFact{body: Body{Results: []string{"string"}, Package: Path}}},
 	{"ViewDefect.String", bodyFact{body: Body{Results: []string{"string"}, Package: Path}}},
+	{"VirtualInBubble", bodyFact{body: Body{Wait: "none", Package: Path}}},
 	{"WireKeys", bodyFact{body: Body{TypeParams: []TypeParam{{Name: "K", Constraint: "~string"}, {Name: "V", Constraint: "any"}}, Params: []Param{{Type: "map[K]V"}}, Results: []string{"[]K"}, Package: Path}}},
 	{"WithCapacity", bodyFact{body: Body{TypeParams: []TypeParam{{Name: "T", Constraint: "any"}}, Params: []Param{{Type: "int"}}, Results: []string{"[]T"}, Wait: "none", Package: Path}}},
 	{"childLaws.Event", bodyFact{refusal: "runtime/v1: childLaws.Event: the receiver type childLaws is not declared"}},
@@ -636,7 +637,7 @@ var typeTable = []typeRow{
 	{"TasksClosed", GoType{Struct: true, Package: Path}},
 	{"TermNotTerminal", GoType{Struct: true, Package: Path}},
 	{"TermWindow", GoType{Struct: true, Fields: []string{"Cols", "Rows"}, Package: Path}},
-	{"Timeline", GoType{Struct: true, Fields: []string{"v", "start"}, Package: Path}},
+	{"Timeline", GoType{Struct: true, Fields: []string{"v", "b", "start"}, Package: Path}},
 	{"UnreachableDefect", GoType{Struct: true, Fields: []string{"Reason", "At"}, Package: Path}},
 	{"ViewDefect", GoType{Struct: true, Fields: []string{"Func", "Param", "At", "Verb", "Cause"}, Package: Path}},
 }

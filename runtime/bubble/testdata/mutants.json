@@ -1,0 +1,8 @@
+{
+  "about": "The mutant ledger of runtime/bubble: edits of the bubble's choice that runtime/bubble's own tests must kill. Run it with go run ./scripts/mutants runtime/bubble/testdata/mutants.json. Seeded in RT-SYNCTEST.",
+  "mutants": [
+    {"name":"bubble-env-ignored","origin":"wf10 RT-SYNCTEST","file":"runtime/bubble/bubble.go","from":"return !exploring && !goTest && clock != \"rt\"","to":"return !exploring && !goTest","rule":"ERGO_TEST_CLOCK=rt selects the reference rt auto clock for a test build.","killers":["runtime/bubble:TestBubbleChoice"]},
+    {"name":"bubble-explore-bubbled","origin":"wf10 RT-SYNCTEST","file":"runtime/bubble/bubble.go","from":"return !exploring && !goTest && clock != \"rt\"","to":"return !goTest && clock != \"rt\"","rule":"An explored build keeps the rt clock: its scheduler decides every step.","killers":["runtime/bubble:TestBubbleChoice"]},
+    {"name":"bubble-gotest-bubbled","origin":"wf10 RT-SYNCTEST","file":"runtime/bubble/bubble.go","from":"return !exploring && !goTest && clock != \"rt\"","to":"return !exploring && clock != \"rt\"","rule":"A go test binary keeps the rt clock: a bubble would nest in its runner.","killers":["runtime/bubble:TestBubbleChoice"]}
+  ]
+}

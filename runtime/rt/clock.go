@@ -61,6 +61,25 @@ type liveTimer struct {
 func (l liveTimer) C() <-chan Instant { return l.c }
 func (l liveTimer) Stop() bool        { return l.stop() }
 
+// Bubble is the clock of a testing/synctest bubble as a test's virtual
+// clock reads it (runtime/bubble; testing.VirtualClock in a test build):
+// start, plus the bubble's time since the clock was made. Inside a bubble,
+// Go's time is the bubble's: it moves only when every goroutine of the
+// bubble is durably blocked, to the next timer, so it is no host state.
+// Its timers are the bubble's, not pooled as Live's sleeps are, so no
+// timer of a bubble outlives the wait that armed it (a bubble's timer used
+// outside it panics).
+type Bubble struct{ start, origin time.Time }
+
+// NewBubble is a Bubble that reads start now. Call it inside the bubble.
+func NewBubble(start time.Time) *Bubble { return &Bubble{start: start, origin: time.Now()} }
+
+// Now is start plus the bubble's time since NewBubble.
+func (b *Bubble) Now() Instant { return Instant(b.start.Add(time.Since(b.origin)).UnixNano()) }
+
+// NewTimer arms one of the bubble's timers.
+func (b *Bubble) NewTimer(d Span) Timer { return newLiveTimer(d) }
+
 // Virtual is a deterministic clock and scheduler. Time moves only by Advance,
 // which fires each due timer in deadline order, ties in arming order. Tests
 // call AwaitTimers to know a task has armed its deadline before advancing.

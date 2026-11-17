@@ -1,6 +1,7 @@
 package v1
 
 import (
+	"sync/atomic"
 	"time"
 
 	"ergo.local/prototype/runtime/rt"
@@ -50,10 +51,27 @@ func TimeHostMono() int64 { return int64(time.Since(hostStart)) }
 // only by Advance, and the sleepers waiting on it. Sleepers wake in
 // deadline order, ties in the order they slept (rt.Virtual). It is a
 // pointer, so every copy of a Manual shares one timeline.
+//
+// A testing.VirtualClock made inside a synctest bubble (VirtualInBubble)
+// has an rt.Bubble instead of an rt.Virtual: its time is the bubble's and
+// its sleeps are the bubble's timers, so it moves when every goroutine of
+// the bubble is durably blocked (runtime/bubble).
 type Timeline struct {
 	v     *rt.Virtual
+	b     *rt.Bubble
 	start time.Time
 }
+
+// inBubble is set once the test build's root runs inside a synctest
+// bubble (runtime/bubble): every later NewVirtualTimeline is the bubble's.
+var inBubble atomic.Bool
+
+// VirtualInBubble marks the process as running inside a synctest bubble,
+// so testing.VirtualClock reads and waits on the bubble's time. Only
+// runtime/bubble calls it, from inside the bubble, before the root task.
+//
+//ergo:wait none
+func VirtualInBubble() { inBubble.Store(true) }
 
 // NewTimeline is time.Manual's timeline: a manual clock (rt.NewManual)
 // that reads time.Unix(sec, nsec). t, the calling task, is the first
@@ -73,6 +91,9 @@ func NewTimeline(t *rt.Task, sec int64, nsec int64) *Timeline {
 //ergo:wait member
 func NewVirtualTimeline(t *rt.Task, sec int64, nsec int64) *Timeline {
 	start := time.Unix(sec, nsec).UTC()
+	if inBubble.Load() {
+		return &Timeline{b: rt.NewBubble(start), start: start}
+	}
 	return &Timeline{v: rt.NewAuto(t, start), start: start}
 }
 
@@ -80,7 +101,13 @@ func NewVirtualTimeline(t *rt.Task, sec int64, nsec int64) *Timeline {
 //
 //ergo:wait none
 func (l *Timeline) Read() Reading {
-	n := time.Unix(0, int64(l.v.Now()))
+	var now rt.Instant
+	if l.b != nil {
+		now = l.b.Now()
+	} else {
+		now = l.v.Now()
+	}
+	n := time.Unix(0, int64(now))
 	return Reading{Sec: n.Unix(), Nsec: int64(n.Nanosecond()), Mono: int64(n.Sub(l.start))}
 }
 
@@ -91,7 +118,11 @@ func (l *Timeline) Read() Reading {
 //
 //ergo:wait caller
 func (l *Timeline) Wait(t *rt.Task, d time.Duration) {
-	if err := rt.Sleep(t, l.v, d); err != nil {
+	var s rt.Scheduler = l.v
+	if l.b != nil {
+		s = l.b
+	}
+	if err := rt.Sleep(t, s, d); err != nil {
 		raise(err)
 	}
 }
