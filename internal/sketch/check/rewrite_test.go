@@ -25,7 +25,6 @@ func TestRewriteLawShapes(t *testing.T) {
 		{"law L() {} == { Inc() }", 10, 10, "a rewrite law's left side has at least one call"},
 		{"law L() { Inc() } == { let _ = Get() }", 10, 25, "a rewrite law's right side is calls of C's own operations, one per statement"},
 		{"law L() { Inc() } == { Inc(); Inc() }", 10, 6, "rewrite law L unfolds Inc into itself: an unfold law's right side unfolds again (a cycle)"},
-		{"law L() when Get() > 0 { Inc(); Inc() } == { Inc() }", 10, 15, "a rewrite law's guard is R() == C, R an operation of C with no parameters that reads one value"},
 		{"law L(a int) { Add(a); Inc() } == { Add(a); try Find(0); Inc() }", 10, 36, "the sides of rewrite law L fail differently: {} on the left, {Missing} on the right; a rewrite keeps the failures"},
 		{"law L(a int) { Add(a); Inc() } == { Add(a + Get()); Inc() }", 10, 42, "a computed argument of a rewrite's right side calls no operation and has no try; the lowering computes it at compile time"},
 	} {

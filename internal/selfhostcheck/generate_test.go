@@ -464,7 +464,7 @@ func (g *gen) decl() {
 		// prints one variant per line.
 		g.w("type ", g.name(), " = ", g.name(), " | ", g.name(), "{X int,\n\tY ", g.typeName(), "}", g.pick("", " | Z", " | W{}"))
 	default:
-		g.w("func ", g.pick("", "(p *Point) "), g.name(), g.pick("", "[T any, U comparable]"), "(")
+		g.w("func ", g.pick("", "(p *Point) "), g.name(), g.pick("", "[U comparable, T]"), "(")
 		g.list(func() { g.w(g.name(), " ", g.typeName()) })
 		g.w(")", g.pick("", " int", " (int, string)", " int fails A | B", " int fails A needs B | go.Foreign", " func() int"), " {")
 		g.block()
