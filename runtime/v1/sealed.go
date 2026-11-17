@@ -6,8 +6,6 @@ package v1
 func (*Task[T]) runtimeOnly()        {}
 func (*Queue[T]) runtimeOnly()       {}
 func (*Ref[T]) runtimeOnly()         {}
-func (*Int64) runtimeOnly()          {}
-func (*Bool) runtimeOnly()           {}
 func (*GroupArgs) runtimeOnly()      {}
 func (*FS) runtimeOnly()             {}
 func (*Cursor) runtimeOnly()         {}
