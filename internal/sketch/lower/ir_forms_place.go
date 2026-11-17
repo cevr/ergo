@@ -80,6 +80,7 @@ type irPlace struct {
 // parameter, the caller's locals they read, and where they were written.
 type placedCopy struct {
 	lits       map[*check.Var]*syntax.FuncLit
+	inline     map[*check.Var]bool // written in place of their call (placedTry)
 	caps       []*check.Var
 	info       *check.Info
 	owner      string
@@ -305,7 +306,6 @@ func (b *irBuilder) litCaptures(lit *syntax.FuncLit) (caps []*check.Var, ok bool
 // writes a copy's, and its IR body. It is "" when the IR cannot build it.
 func (b *irBuilder) buildPlaced(g *check.Func, c *check.Call, lits map[int]*syntax.FuncLit, caps []*check.Var) string {
 	l, caller := b.l, b.fc
-	fd0 := l.funcDecl(g)
 	base := l.pkgNames[placeKey(g)]
 	typeArgs := map[*check.TypeParam]string{}
 	bound := map[*check.TypeParam]check.Type{}
@@ -334,8 +334,92 @@ func (b *irBuilder) buildPlaced(g *check.Func, c *check.Call, lits map[int]*synt
 		return ""
 	}
 	l.names.used[name] = true
-
 	l.readsOf(g)
+	if inline := l.inlinePlaces(g, lits, pc.info); inline != nil {
+		pc.inline = inline
+		if b.buildPlacedAs(g, name, typeArgs, bound, capTypes, lits, pc) {
+			return name
+		}
+		pc.inline = nil // the literals as closures of the copy
+	}
+	if b.buildPlacedAs(g, name, typeArgs, bound, capTypes, lits, pc) {
+		return name
+	}
+	return ""
+}
+
+// inlinePlaces is the callback parameters of g whose literal the copy
+// writes in place of the call (placedTry), or nil: each is used once in
+// g's body, as the callee of a call under try that no literal of g's body
+// holds, and its literal has one result. A literal is then statements of
+// the copy: its returns set the call's value and jump past it, and its
+// failures are the copy's, as the try would make them. Any other use keeps
+// the literal a closure of the copy (placedLits).
+func (l *lowerer) inlinePlaces(g *check.Func, lits map[int]*syntax.FuncLit, callerInfo *check.Info) map[*check.Var]bool {
+	if placeLowering == "closure" {
+		return nil
+	}
+	info := g.Pkg.Info
+	params := paramVars(g)
+	want := map[*check.Var]bool{}
+	for i, lit := range lits {
+		sig := callerInfo.Literals[lit]
+		if sig == nil || len(sig.Results) != 1 || lit.Body == nil {
+			return nil
+		}
+		want[params[i]] = true
+	}
+	uses := map[*check.Var]int{}
+	tried := map[*syntax.Ident]bool{}
+	ok := true
+	var walk func(n syntax.Node, inLit bool)
+	walk = func(n syntax.Node, inLit bool) {
+		syntax.Inspect(n, func(m syntax.Node) bool {
+			if !ok {
+				return false
+			}
+			switch m := m.(type) {
+			case *syntax.FuncLit:
+				if m != n {
+					walk(m.Body, true)
+					return false
+				}
+			case *syntax.TryExpr:
+				if x, isCall := unparen(m.X).(*syntax.CallExpr); isCall && !inLit {
+					if id, isID := unparen(x.Fun).(*syntax.Ident); isID {
+						tried[id] = true
+					}
+				}
+			case *syntax.Ident:
+				if v, isVar := info.Uses[m].(*check.Var); isVar && want[v] {
+					uses[v]++
+					if !tried[m] {
+						ok = false
+					}
+				}
+			}
+			return ok
+		})
+	}
+	walk(g.Decl.Body, false)
+	if !ok {
+		return nil
+	}
+	for v := range want {
+		if uses[v] != 1 {
+			return nil
+		}
+	}
+	return want
+}
+
+// buildPlacedAs builds the copy name of g, its literals as pc says.
+func (b *irBuilder) buildPlacedAs(g *check.Func, name string, typeArgs map[*check.TypeParam]string, bound map[*check.TypeParam]check.Type, capTypes []string, lits map[int]*syntax.FuncLit, pc *placedCopy) bool {
+	l := b.l
+	fd0 := l.funcDecl(g)
+	params := paramVars(g)
+	pl := l.ir.places()
+	caps := pc.caps
 	directives := l.isSourced(g.Pkg)
 	defer l.leave(l.enter(g.Decl.Name, g.Pkg))
 	if !directives && g.Pkg.Info != l.info {
@@ -377,7 +461,7 @@ func (b *irBuilder) buildPlaced(g *check.Func, c *check.Call, lits map[int]*synt
 	pl.copies[fc] = pc
 	defer delete(pl.copies, fc)
 	if !l.ir.body(fc, &fd, params, nil, false) {
-		return ""
+		return false
 	}
 	head := "func " + name + "(" + strings.Join(parts, ", ") + ")" + fc.resultList(result, fd0.fallible)
 	out := &l.gen
@@ -387,7 +471,7 @@ func (b *irBuilder) buildPlaced(g *check.Func, c *check.Call, lits map[int]*synt
 	}
 	out.WriteString(head + "\n\n")
 	l.ir.report.Placed++
-	return name
+	return true
 }
 
 // closedPlace reports a copy that runs no unknown code and exercises no
@@ -491,7 +575,7 @@ func (b *irBuilder) placedLits(f *check.Func, params []*check.Var, pc *placedCop
 	var out []*irStmt
 	for _, v := range params {
 		lit := pc.lits[v]
-		if v == nil || lit == nil {
+		if v == nil || lit == nil || pc.inline[v] {
 			continue
 		}
 		e := b.placedLit(lit, pc)
@@ -501,6 +585,135 @@ func (b *irBuilder) placedLits(f *check.Func, params []*check.Var, pc *placedCop
 		}
 		slot := b.local(v, id)
 		out = append(out, &irStmt{K: "def", Pos: b.pos(id, id.Pos()), Local: slot, X: e})
+	}
+	return out
+}
+
+// placedTry is `try f(args)` in a placed copy, f a callback the copy
+// writes in place (inlinePlaces), or ok false: the operands bound to the
+// literal's parameters, then its body, built in the caller's facts, whose
+// returns set the call's value and jump past it. Its failures fail the
+// copy's frame, where the try would have sent the closure's error; its
+// defects keep their lines. No closure and no (value, error) pair is made.
+func (b *irBuilder) placedTry(call *syntax.CallExpr) (_ []*irStmt, _ *irExpr, ok bool) {
+	pc := b.st.placing(b.fc)
+	if pc == nil || len(pc.inline) == 0 {
+		return nil, nil, false
+	}
+	id, isID := unparen(call.Fun).(*syntax.Ident)
+	if !isID {
+		return nil, nil, false
+	}
+	v, _ := b.l.info.Uses[id].(*check.Var)
+	if v == nil || !pc.inline[v] {
+		return nil, nil, false
+	}
+	lit := pc.lits[v]
+	l := b.l
+	p := b.pos(call, call.Pos())
+	pre, vals := b.operands(call.Args)
+	s := l.enter(lit, nil)
+	defer l.leave(s)
+	l.info = pc.info
+	owner, directives := b.fc.owner, b.fc.directives
+	b.fc.owner, b.fc.directives = pc.owner, pc.directives
+	defer func() { b.fc.owner, b.fc.directives = owner, directives }()
+	sig := l.info.Literals[lit]
+	var params []*check.Var
+	var ids []*syntax.Ident
+	if lit.Type != nil && lit.Type.Params != nil {
+		for _, field := range lit.Type.Params.List {
+			for _, pid := range field.Names {
+				pv, _ := l.info.Defs[pid].(*check.Var)
+				if pv == nil || pid.Name == "_" {
+					irNo("function literal with an unnamed parameter")
+				}
+				params, ids = append(params, pv), append(ids, pid)
+			}
+		}
+	}
+	if sig == nil || len(sig.Results) != 1 || len(params) != len(vals) || l.bodyNeedsFrame(lit.Body.List) || l.ownsParams(params) {
+		irNo("placed literal form")
+	}
+	result := sig.Results[0]
+	r := b.temp("r", b.goType(result, lit), p)
+	var body []*irStmt
+	for i, pv := range params {
+		slot := b.local(pv, ids[i])
+		body = append(body, &irStmt{K: "def", Pos: b.pos(ids[i], ids[i].Pos()), Local: slot, X: vals[i]})
+	}
+	if frameFootprint(l.info, lit).EntryPoll && b.env >= 0 {
+		body = append(body, b.poll(lit))
+	}
+	inner := b.fc.innerFuncCtx()
+	inner.env = b.fc.env
+	inner.frame = newFrame(result, b.fc.frame.fallible, framePolls(l.info, lit))
+	fc, res, loops, tries, switches, label, law := b.fc, b.result, b.loops, b.tries, b.switches, b.label, b.law
+	b.fc, b.result, b.loops, b.tries, b.switches, b.label, b.law = inner, result, 0, 0, 0, "", nil
+	stmts := b.bodyStmts(lit.Body.List) // ir_fail.go
+	e := b.pos(lit.Body, lit.Body.Rbrace)
+	stmts = append(stmts, b.bodyEnd(stmts, e)...)
+	b.fc, b.result, b.loops, b.tries, b.switches, b.label, b.law = fc, res, loops, tries, switches, label, law
+	b.labels++
+	end := "placed" + strconv.Itoa(b.labels)
+	jumps := 0
+	stmts = placeReturns(stmts, r, end, &jumps)
+	body = append(body, stmts...)
+	// Go's DWARF scopes must increase in the copy, whose positions are
+	// g's file: each scope the literal opens takes the site's position.
+	// Its expressions keep theirs, so a defect names the literal's line.
+	placeScopes(body, p)
+	out := append(pre, &irStmt{K: "var", Pos: p, Local: r}, &irStmt{K: "block", Pos: p, End: p, Body: body})
+	if jumps > 0 {
+		out = append(out, &irStmt{K: "block", Pos: p, End: p, Label: end})
+	}
+	return out, &irExpr{K: "local", Pos: p, I: r}, true
+}
+
+// placeScopes sets the scope positions of list's statements (those
+// irScopesIncrease reads), not inside a function literal, to p.
+func placeScopes(list []*irStmt, p irPos) {
+	for _, s := range list {
+		switch s.K {
+		case "if", "switch", "tswitch", "match", "while", "count", "range", "block":
+			s.Pos, s.End = p, p
+			if s.ElsePos != (irPos{}) || len(s.Else) > 0 {
+				s.ElsePos, s.ElseEnd = p, p
+			}
+			for _, c := range s.Cases {
+				c.Pos = p
+			}
+		}
+		placeScopes(s.Then, p)
+		placeScopes(s.Else, p)
+		placeScopes(s.Body, p)
+		for _, c := range s.Cases {
+			placeScopes(c.Body, p)
+		}
+	}
+}
+
+// placeReturns is list with each return of a placed literal's body (not
+// of a function literal inside it) a write of its value to r and a jump
+// to end; jumps counts them.
+func placeReturns(list []*irStmt, r int, end string, jumps *int) []*irStmt {
+	var out []*irStmt
+	for _, s := range list {
+		if s.K == "ret" {
+			if s.X == nil {
+				irNo("placed literal return without a value")
+			}
+			*jumps++
+			out = append(out, &irStmt{K: "set", Pos: s.Pos, Local: r, X: s.X}, &irStmt{K: "goto", Pos: s.Pos, Label: end})
+			continue
+		}
+		s.Then = placeReturns(s.Then, r, end, jumps)
+		s.Else = placeReturns(s.Else, r, end, jumps)
+		s.Body = placeReturns(s.Body, r, end, jumps)
+		for _, c := range s.Cases {
+			c.Body = placeReturns(c.Body, r, end, jumps)
+		}
+		out = append(out, s)
 	}
 	return out
 }

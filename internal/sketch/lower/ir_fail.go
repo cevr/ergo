@@ -230,6 +230,9 @@ func (b *irBuilder) failExpr(x syntax.Expr) ([]*irStmt, *irExpr) {
 
 // try is try call: its value, after a failure leaves the frame.
 func (b *irBuilder) try(call *syntax.CallExpr) ([]*irStmt, *irExpr) {
+	if pre, v, ok := b.placedTry(call); ok { // a literal written in its placed copy (ir_forms_place.go)
+		return pre, v
+	}
 	if fl := b.flatCall(call); fl != nil {
 		if _, with := b.isWith(call); !with {
 			return b.flatTry(call, fl) // ir_forms_flat.go
