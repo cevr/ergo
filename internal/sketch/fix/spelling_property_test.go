@@ -27,7 +27,7 @@ var spellElems = []spellElem{
 
 // spellCase is one generated site: its declarations, and the texts its
 // function holds after the fix (want) and does not (gone). fixed names
-// the case for the reach check; "" when the context does not fix it.
+// the case for the reach check.
 type spellCase struct {
 	decls      string
 	want, gone []string
@@ -60,22 +60,14 @@ func spellSite(r *rand.Rand, k int, e spellElem) spellCase {
 	case 6:
 		return spellCase{fmt.Sprintf("func %s(o Option[%s]) bool {\n\to == %s{Value: %s}\n}\n", f, t, some, v), short, long, "operand of =="}
 	case 7:
-		c := spellCase{decls: fmt.Sprintf("func %s() int {\n\tlet x = %s{Value: %s}\n\tlet _ = keep(x)\n\t0\n}\n", f, some, v)}
-		if t == "int64" {
-			// 1 alone is an int: the short form is a Some[int], which
-			// checks here too.
-			c.want = []string{some + "{Value: 1}"}
-			c.fixed = ""
-		}
-		return c
+		// An int64 payload with no expected type: 1 alone is an int, so
+		// the short form is a Some[int], which checks here too. Only the
+		// type check keeps it long.
+		return spellCase{fmt.Sprintf("func %s() int {\n\tlet x = Some[int64]{Value: 1}\n\tlet _ = keep(x)\n\t0\n}\n", f), []string{"Some[int64]{Value: 1}"}, nil, "kept long: another type"}
 	case 13:
-		c := spellCase{decls: fmt.Sprintf("func %s() Option[%s] {\n\tlet x = %s{Value: %s}\n\tx\n}\n", f, t, some, v)}
-		if t == "int64" {
-			// The short form is a Some[int], which the result refuses:
-			// the change is undone in this function alone.
-			c.want = []string{some + "{Value: 1}"}
-		}
-		return c
+		// The short form is a Some[int], which the result refuses: the
+		// change is undone in this function alone.
+		return spellCase{fmt.Sprintf("func %s() Option[int64] {\n\tlet x = Some[int64]{Value: 1}\n\tx\n}\n", f), []string{"Some[int64]{Value: 1}"}, nil, "kept long: refused"}
 	case 14:
 		// The binder names a package function, which an as binder may
 		// reuse and a pattern name may not: the field form is refused,
@@ -182,16 +174,13 @@ func TestSpellingKeepsTypes(t *testing.T) {
 			if ok && c.fixed != "" {
 				reached[c.fixed]++
 			}
-			if ok && c.fixed == "" && len(c.want) > 0 {
-				reached["kept long"]++
-			}
 		}
 		if again, sites, _ := Spell(out); len(sites) > 0 || again != out {
 			t.Errorf("seed %d: fix twice is not fix once: %d more changes\n%s", s, len(sites), replay)
 		}
 	}
 	if *spellSeed == 0 {
-		for _, what := range []string{"return", "tail", "typed let", "argument", "field", "slice element", "operand of ==", "field pattern", "arm read whole", "variant arm", "record pattern", "variants listed", "field form refused", "kept long"} {
+		for _, what := range []string{"return", "tail", "typed let", "argument", "field", "slice element", "operand of ==", "field pattern", "arm read whole", "variant arm", "record pattern", "variants listed", "field form refused", "kept long: another type", "kept long: refused"} {
 			if reached[what] == 0 {
 				t.Errorf("no seed reached %q: %v", what, reached)
 			}
