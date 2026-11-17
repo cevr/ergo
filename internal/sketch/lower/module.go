@@ -410,6 +410,10 @@ type lowerer struct {
 	stdLetOf     map[*check.Var]stdLet
 	stdLetQueued map[*syntax.VarDecl]bool
 	stdLetInits  int
+	// libLetOf is the declaration and source of each variable of a
+	// reached let of a sourced library, which, as a std let, is lowered
+	// only once a lowered body reads it (reachStdLet; PACE-COPY).
+	libLetOf map[*check.Var]libLet
 	// initEnvArg is the entry's environment variable, which its call of
 	// ergoInit passes (initSlot).
 	initEnvArg string
@@ -596,9 +600,11 @@ func (l *lowerer) program() ([]byte, error) {
 		l.ir.reachAll(l) // CensusStd only (ir.go)
 	}
 	// Every initializer of every reached declaration of a sourced package
-	// is lowered here: a library's lets, and its machines' initial values
-	// (F13). A library's other declarations are lowered where they are
-	// used, and so is a std package's let (reachStdLet, wf10 defects D6),
+	// is lowered here: a library's machines' initial values (F13), and its
+	// lets when the build lowers every declaration (lazyLibLets). A
+	// library's other declarations are lowered where they are used, and so
+	// are its lets otherwise, as a std package's let is (reachStdLet, wf10
+	// defects D6; PACE-COPY),
 	// so the entry leaves a slot for the call of ergoInit, filled once
 	// every body is lowered.
 	for _, p := range l.sourcedLibs() {
@@ -608,7 +614,11 @@ func (l *lowerer) program() ([]byte, error) {
 			}
 			switch d := d.(type) {
 			case *syntax.VarDecl:
-				l.packageLet(d)
+				if l.lazyLibLets() {
+					l.nameLibLet(l.cur, d) // lowered at its first read
+				} else {
+					l.packageLet(d)
+				}
 			case *syntax.TypeDecl:
 				if _, ok := d.Spec.(*syntax.MachineType); ok {
 					tn, ok := p.Info.Defs[d.Name].(*check.TypeName)

@@ -351,6 +351,10 @@ func (l *lowerer) nameStdLet(s stdLet) {
 // whose build runs no such law. The first read of each std let queues its
 // declaration; initOrder keeps Go's order whatever the order of reads.
 func (l *lowerer) reachStdLet(v *check.Var) {
+	if ll, ok := l.libLetOf[v]; ok {
+		l.reachLibLet(ll)
+		return
+	}
 	s, ok := l.stdLetOf[v]
 	if !ok || l.stdLetQueued[s.decl] {
 		return
@@ -364,6 +368,61 @@ func (l *lowerer) reachStdLet(v *check.Var) {
 			l.stdLetInits++
 			l.packageLet(s.decl)
 		})
+	})
+}
+
+// libLet is a let of a sourced library and the source that declares it.
+type libLet struct {
+	src  int
+	decl *syntax.VarDecl
+}
+
+// lazyLibLets reports whether a reached library let waits for a read
+// (nameLibLet) rather than being lowered with its package: when the build
+// computes reachability and has an entry. A library's reach set holds
+// every function whose first parameter is a reached type (reach.go), more
+// than the build lowers, so a let read only by such an unlowered function
+// would be lowered from a copy of a std package and not from std, whose
+// lets wait for a read (TestStdCopyAgrees; PACE2's pace.MaxSpan).
+func (l *lowerer) lazyLibLets() bool {
+	return l.reached != nil && l.lib == ""
+}
+
+// nameLibLet records d, a reached let of the sourced library of source i,
+// as the declaration of its variables, so the first read lowers it.
+func (l *lowerer) nameLibLet(i int, d *syntax.VarDecl) {
+	if l.libLetOf == nil {
+		l.libLetOf = map[*check.Var]libLet{}
+	}
+	info := l.srcs[i].pkg.Info
+	ll := libLet{src: i, decl: d}
+	for _, spec := range d.Specs {
+		for _, id := range spec.Names {
+			if v, ok := info.Defs[id].(*check.Var); ok {
+				l.libLetOf[v] = ll
+			}
+		}
+		if spec.Pattern != nil {
+			for _, v := range patternVars(info.Patterns[spec.Pattern], nil) {
+				l.libLetOf[v] = ll
+			}
+		}
+	}
+}
+
+// reachLibLet queues the first read library let's declaration, lowered in
+// its source as its package's eager loop would (program).
+func (l *lowerer) reachLibLet(ll libLet) {
+	if l.stdLetQueued[ll.decl] {
+		return
+	}
+	if l.stdLetQueued == nil {
+		l.stdLetQueued = map[*syntax.VarDecl]bool{}
+	}
+	l.stdLetQueued[ll.decl] = true
+	l.pending = append(l.pending, func() {
+		defer l.leave(l.within(ll.src))
+		l.packageLet(ll.decl)
 	})
 }
 
