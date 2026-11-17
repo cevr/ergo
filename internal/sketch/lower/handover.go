@@ -272,18 +272,26 @@ func (w *valueWalk) fieldOwned(f *check.Func, vv *vvar) bool {
 	return len(rowElems(f.Sig.Errors)) == 0 || !w.failsAfter(f, first)
 }
 
+// consumedTaken reports whether call consumes cx at a position that is not
+// a failing owner's (FILTER-OWN): a field handed to a failing owner stays
+// copied, since the callee may fail after it writes.
+func (w *valueWalk) consumedTaken(call *syntax.CallExpr, cx syntax.Expr) bool {
+	use, failing := w.consumedAt(call, cx)
+	return use != nil && !failing
+}
+
 // takenField reports a field path that is the source of an Append
 // (taken) or the whole value of a let mut (taken and bound).
 func (w *valueWalk) takenField(x syntax.Expr) (taken, bound bool) {
 	parent, child := w.unparenParent(x)
 	if call := w.dotCall(x); call != nil {
-		if w.consumedAt(call, x) != nil {
+		if w.consumedTaken(call, x) {
 			return true, w.partsTaken()
 		}
 		return w.appendSite(call), w.appendSite(call) && w.partsTaken()
 	}
 	if call, ok := parent.(*syntax.CallExpr); ok {
-		if cx, ok := child.(syntax.Expr); ok && w.consumedAt(call, cx) != nil {
+		if cx, ok := child.(syntax.Expr); ok && w.consumedTaken(call, cx) {
 			return true, w.partsTaken()
 		}
 		taken := w.appendSite(call) && w.recvOf(call) == child

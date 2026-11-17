@@ -227,7 +227,16 @@ type ownedParam struct {
 	// rather than one a let mut takes: bind is that call's operand, and
 	// the body's analysis reads v as an unshared local.
 	consumed bool
-	v        *check.Var
+	// failing reports an owner whose body can fail after it takes the
+	// value (FILTER-OWN; types.md, Bindings 2): a let mut bind followed by
+	// a call that can fail at its site, or a consumed use at another
+	// failing owner's position. Its callers pass the argument in place
+	// only when it is fresh or a local dead after the call; a rebinding's
+	// old value (consumable) is copied, so a failure after a write leaves
+	// no caller's value half-written: not a let mut's, not a borrowed
+	// place's.
+	failing bool
+	v       *check.Var
 }
 
 func (l *lowerer) valueFacts() *valueFacts {
@@ -893,7 +902,7 @@ func (w *valueWalk) decide() {
 		for _, p := range owned {
 			if arg := argOf(call, c, p.index); arg != nil {
 				w.args = append(w.args, arg)
-				if w.consumable(call, arg) {
+				if !p.failing && w.consumable(call, arg) {
 					vf.consumed[arg] = true
 				}
 			}
@@ -1663,9 +1672,11 @@ func (w *valueWalk) handedArg(call *syntax.CallExpr) syntax.Expr {
 // whose value holds a slice or Map and that f's body takes into a let mut
 // local once, at a bind in the body's own frame and outside any loop, and
 // otherwise only reads, before the bind, in uses that keep nothing. After
-// the bind no failure can leave f: no call that can fail at its site, and
-// no returned value of an error type, so a caller never sees a value f
-// wrote and then failed on. f lowers as a Go function, not a method.
+// the bind a failure may leave f (a call that can fail at its site, or a
+// returned value of an error type) only when the parameter is failing
+// (ownedParam.failing): such a parameter's callers hand it over only what
+// no one reads again, so a caller never sees a value f wrote and then
+// failed on. f lowers as a Go function, not a method.
 //
 // Such an f lowers twice (emitFuncBody): its body, under the name
 // ownedName, whose bind copies nothing, and a wrapper under f's own name
@@ -1711,10 +1722,10 @@ func (l *lowerer) ownedParams(fn *check.Func) []ownedParam {
 		for _, id := range names {
 			if id != nil {
 				if v, ok := info.Defs[id].(*check.Var); ok && w.vars[v] != nil && l.holdsValue(v.Type) {
-					if bind := w.ownedBind(f, w.vars[v]); bind != nil {
-						out = append(out, ownedParam{index: i, bind: bind, v: v})
-					} else if use := w.consumedUse(f, w.vars[v]); use != nil && valueMutant != "consume-blind" {
-						out = append(out, ownedParam{index: i, bind: use, consumed: true, v: v})
+					if bind, failing := w.ownedBind(f, w.vars[v]); bind != nil {
+						out = append(out, ownedParam{index: i, bind: bind, failing: failing, v: v})
+					} else if use, failing := w.consumedUse(f, w.vars[v]); use != nil && valueMutant != "consume-blind" {
+						out = append(out, ownedParam{index: i, bind: use, consumed: true, failing: failing, v: v})
 					} else if w.fieldOwned(f, w.vars[v]) {
 						// Taken over through its fields (handover.go).
 						out = append(out, ownedParam{index: i, consumed: true, v: v})
@@ -1774,79 +1785,86 @@ func (w *valueWalk) consumes() {
 // itself or a field path of it, at a position the call consumes
 // (consumedAt); and f cannot fail after that read. Such a parameter is
 // owned (V5): its callers pass it unshared, so the call it reaches takes
-// it over. The use given is the first.
-func (w *valueWalk) consumedUse(f *check.Func, vv *vvar) syntax.Expr {
+// it over. The use given is the first. It is failing (ownedParam.failing)
+// when a use's position is a failing owner's: the callee may fail after it
+// writes the value, so f may too.
+func (w *valueWalk) consumedUse(f *check.Func, vv *vvar) (syntax.Expr, bool) {
 	if vv.ptr || vv.local || len(vv.occs) == 0 {
-		return nil
+		return nil, false
 	}
 	var first syntax.Expr
+	failing := false
 	for i, o := range vv.occs {
 		for _, prev := range vv.occs[:i] {
 			if !w.exclusive(prev.id, o.id) {
-				return nil
+				return nil, false
 			}
 		}
-		use := w.consumedOcc(f, o)
+		use, fails := w.consumedOcc(f, o)
 		if use == nil {
-			return nil
+			return nil, false
 		}
 		if first == nil {
 			first = use
 		}
+		failing = failing || fails
 	}
-	return first
+	return first, failing
 }
 
 // consumedOcc is the operand a call consumes at the use o of a parameter
-// of f (consumedUse), or nil.
-func (w *valueWalk) consumedOcc(f *check.Func, o *vocc) syntax.Expr {
+// of f (consumedUse), or nil, and whether its position is a failing
+// owner's.
+func (w *valueWalk) consumedOcc(f *check.Func, o *vocc) (syntax.Expr, bool) {
 	if o.frame != w.root || len(o.loops) > 0 {
-		return nil
+		return nil, false
 	}
 	x := syntax.Expr(o.id)
 	var use syntax.Expr
+	failing := false
 	for use == nil {
 		switch p := w.parentOf(x).(type) {
 		case *syntax.ParenExpr:
 			x = p
 		case *syntax.SelectorExpr:
 			if p.X != x {
-				return nil
+				return nil, false
 			}
 			if call, ok := w.parentOf(p).(*syntax.CallExpr); ok && call.Fun == syntax.Expr(p) {
 				// A dot call: x is its receiver.
-				use = w.consumedAt(call, x)
+				use, failing = w.consumedAt(call, x)
 				if use == nil {
-					return nil
+					return nil, false
 				}
 				continue
 			}
 			if _, field := w.typeOf(p.X).(*check.Named); !field {
-				return nil
+				return nil, false
 			}
 			x = p
 		case *syntax.CallExpr:
-			if use = w.consumedAt(p, x); use == nil {
-				return nil
+			if use, failing = w.consumedAt(p, x); use == nil {
+				return nil, false
 			}
 		default:
-			return nil
+			return nil, false
 		}
 	}
 	if len(rowElems(f.Sig.Errors)) > 0 && w.failsAfter(f, o.pre) {
-		return nil
+		return nil, false
 	}
-	return use
+	return use, failing
 }
 
 // consumedAt is x when it is the operand of call at a position the call
 // consumes, or nil: the first operand of a std function whose runtime/v1
 // body has an owned form (v1.Body.Owned), or an owned parameter (V5) of a
-// function with an Ergo body.
-func (w *valueWalk) consumedAt(call *syntax.CallExpr, x syntax.Expr) syntax.Expr {
+// function with an Ergo body; and whether that parameter is failing
+// (ownedParam.failing).
+func (w *valueWalk) consumedAt(call *syntax.CallExpr, x syntax.Expr) (syntax.Expr, bool) {
 	c := w.info.Calls[call]
 	if c == nil || c.Kind != check.CallFunc || c.Func == nil || call.Trailing != nil {
-		return nil
+		return nil, false
 	}
 	ops := callOperands(call, c)
 	at := -1
@@ -1857,16 +1875,16 @@ func (w *valueWalk) consumedAt(call *syntax.CallExpr, x syntax.Expr) syntax.Expr
 	}
 	switch {
 	case at < 0:
-		return nil
+		return nil, false
 	case at == 0 && w.l.ownedForm(c.Func) != "":
-		return x
+		return x, false
 	}
 	for _, p := range w.l.ownedParams(c.Func) {
 		if p.index == at {
-			return x
+			return x, p.failing
 		}
 	}
-	return nil
+	return nil, false
 }
 
 // ownedForm is the owned form of the runtime/v1 body that the std
@@ -1884,10 +1902,10 @@ func (l *lowerer) ownedForm(f *check.Func) string {
 }
 
 // ownedBind is the value of the one bind that takes the parameter vv of f
-// (ownedParams), or nil.
-func (w *valueWalk) ownedBind(f *check.Func, vv *vvar) syntax.Expr {
+// (ownedParams), or nil, and whether f can fail after it (failing).
+func (w *valueWalk) ownedBind(f *check.Func, vv *vvar) (syntax.Expr, bool) {
 	if vv.ptr || vv.local {
-		return nil
+		return nil, false
 	}
 	var bind *vocc
 	var value syntax.Expr
@@ -1897,7 +1915,7 @@ func (w *valueWalk) ownedBind(f *check.Func, vv *vvar) syntax.Expr {
 			continue
 		}
 		if bind != nil || !o.root.local || !o.root.mut || o.root.ptr {
-			return nil
+			return nil, false
 		}
 		for _, oc := range vv.occs {
 			if oc.id == id {
@@ -1907,7 +1925,7 @@ func (w *valueWalk) ownedBind(f *check.Func, vv *vvar) syntax.Expr {
 		value = o.value
 	}
 	if bind == nil || bind.frame != w.root || len(bind.loops) > 0 {
-		return nil
+		return nil, false
 	}
 	for _, o := range vv.occs {
 		if o == bind {
@@ -1917,17 +1935,14 @@ func (w *valueWalk) ownedBind(f *check.Func, vv *vvar) syntax.Expr {
 			continue
 		}
 		if o.frame != w.root && !w.joinedBefore(o.frame) || o.pre > bind.pre && valueMutant != "own-live" {
-			return nil
+			return nil, false
 		}
 		w.classify(vv, o)
 		if o.kind != occRead {
-			return nil
+			return nil, false
 		}
 	}
-	if len(rowElems(f.Sig.Errors)) > 0 && w.failsAfter(f, bind.pre) {
-		return nil
-	}
-	return value
+	return value, len(rowElems(f.Sig.Errors)) > 0 && w.failsAfter(f, bind.pre)
 }
 
 // joinedBefore reports whether the frame f, nested in the root, has ended
