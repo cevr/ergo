@@ -6,6 +6,7 @@ import (
 	"go/parser"
 	"go/token"
 	"go/types"
+	"slices"
 	"strings"
 	"testing"
 
@@ -245,6 +246,20 @@ func TestJoinsTakeNoCopy(t *testing.T) {
 		t.Errorf("the test build compares %d Join operands after the call, want 2:\n%s", n, text(test))
 	}
 	typecheckGo(t, []*lowered{run, test})
+	// On the IR path (GB-CALLBACK-2) both is an IR body: Go's Join and its
+	// variadic filepath.Join (the operand spread) take parts as it is.
+	files, rep, err := LowerIR(u)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(rep.IR, "both") {
+		t.Errorf("both has no IR body: IR %v, fallback %v", rep.IR, rep.Fallback)
+	}
+	for _, f := range files {
+		if f.Path == IRFileName && bytes.Contains(f.Data, []byte(`"Clone"`)) {
+			t.Errorf("the IR copies a Join operand:\n%s", f.Data)
+		}
+	}
 }
 
 // readsProgram calls Go functions whose bindings carry a `reads` fact
