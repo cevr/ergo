@@ -299,7 +299,7 @@ new file mode 100644
 index 0000000..d16dcaa
 --- /dev/null
 +++ b/src/cmd/compile/internal/ergoir/ergoir_builtin.go
-@@ -0,0 +1,122 @@
+@@ -0,0 +1,151 @@
 +// Copyright 2026 The Go Authors. All rights reserved.
 +// Use of this source code is governed by a BSD-style
 +// license that can be found in the LICENSE file.
@@ -321,6 +321,9 @@ index 0000000..d16dcaa
 +// one element is the kind "append". A call with no result (delete,
 +// clear) is void, and only an expression statement takes it.
 +func (c *ergoChecker) builtinExpr(x *ergoExpr) (syntax.Expr, types2.Type) {
++	if x.Name == "new" {
++		return c.newExpr(x)
++	}
 +	pos := c.pos(x.Pos)
 +	var args []syntax.Expr
 +	var ts []types2.Type
@@ -421,6 +424,32 @@ index 0000000..d16dcaa
 +	}
 +	ergoValue(call, res, nil)
 +	return call, res
++}
++
++// newExpr is new(T), T the type x.T: Ergo's go.New[T](), a fresh zero
++// value of a Go type held by its address. It takes no operand.
++func (c *ergoChecker) newExpr(x *ergoExpr) (syntax.Expr, types2.Type) {
++	pos := c.pos(x.Pos)
++	if len(x.Args) != 0 {
++		c.errorf(x.Pos, "ergoir: new of %d operands", len(x.Args))
++		return nil, nil
++	}
++	te, t := c.typeNameExpr(x.Pos, x.T)
++	if te == nil {
++		return nil, nil
++	}
++	ptr := types2.NewPointer(t)
++	fun := syntax.NewName(pos, "new")
++	c.info.Uses[fun] = types2.Universe.Lookup("new")
++	tv := syntax.TypeAndValue{Type: types2.NewSignatureType(nil, nil, nil,
++		types2.NewTuple(types2.NewParam(pos, nil, "", t)),
++		types2.NewTuple(types2.NewParam(pos, nil, "", ptr)), false)}
++	tv.SetIsBuiltin()
++	fun.SetTypeInfo(tv)
++	call := &syntax.CallExpr{Fun: fun, ArgList: []syntax.Expr{te}}
++	call.SetPos(pos)
++	ergoValue(call, ptr, nil)
++	return call, ptr
 +}
 diff --git a/src/cmd/compile/internal/ergoir/ergoir_call.go b/src/cmd/compile/internal/ergoir/ergoir_call.go
 new file mode 100644

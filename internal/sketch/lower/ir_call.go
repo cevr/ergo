@@ -111,7 +111,7 @@ func (b *irBuilder) callParts(x *syntax.CallExpr, stmt bool) ([]*irStmt, *irExpr
 	if c.StartsTask {
 		irNo("task call")
 	}
-	if len(c.TypeArgs) > 0 && c.Kind != check.CallFunc {
+	if len(c.TypeArgs) > 0 && c.Kind != check.CallFunc && c.Kind != check.CallGoError {
 		irNo("generic call kind %d", c.Kind)
 	}
 	if !stmt && b.l.info.Types[x] == nil {
@@ -247,6 +247,14 @@ func (b *irBuilder) callParts(x *syntax.CallExpr, stmt bool) ([]*irStmt, *irExpr
 			return pre, mark(&irExpr{K: "call", Pos: p, Name: sp, Args: irArgs}), !fd.pure
 		}
 		return pre, mark(&irExpr{K: "call", Pos: p, Name: b.ownedCallName(x, f, fd.name), T: b.typeArgs(c, x), Args: irArgs}), !fd.pure
+	case check.CallGoError:
+		if c.Name != "go.New" || len(x.Args) != 0 {
+			irNo("call of %s", c.Name)
+		}
+		// go.New[T]() is Go's new(T), as the emitter writes it
+		// (gocall.go goErrorCall; GBX1): a fresh zero T at each call.
+		// It charges go.Foreign, so it is no pure call.
+		return nil, &irExpr{K: "builtin", Pos: p, Name: "new", T: b.goType(c.Type, x)}, true
 	case check.CallOp:
 		return b.opCall(x, c, p) // ir_pkg.go
 	case check.CallConversion:

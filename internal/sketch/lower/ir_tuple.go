@@ -155,8 +155,11 @@ func readsTdef(e *irExpr, def *irStmt) bool {
 // their statements; it refuses a call outside the plain domain.
 func (b *irBuilder) hostTarget(x *syntax.CallExpr, c *check.Call, f *check.Func, p irPos) ([]*irStmt, *irExpr) {
 	ge := check.GoExternOf(f)
+	if c.Recv != nil {
+		return b.hostMethod(x, c, f, p)
+	}
 	switch {
-	case c.Recv != nil || f.Decl == nil || f.Decl.Extern == nil || f.Decl.Extern.Target == nil,
+	case f.Decl == nil || f.Decl.Extern == nil || f.Decl.Extern.Target == nil,
 		len(f.Sig.TParams) > 0, check.GoVariadic(f), check.GoContext(f),
 		len(x.Args) != len(f.Sig.Params),
 		ge != nil && ge.Adapter != check.AdaptSame:
@@ -177,6 +180,39 @@ func (b *irBuilder) hostTarget(x *syntax.CallExpr, c *check.Call, f *check.Func,
 	b.keepImport("var _ = " + name + "." + goName)
 	pre, args := b.operands(x.Args) // ir_fail.go
 	return pre, &irExpr{K: "pcall", Pos: p, T: path, Name: goName, Args: args}
+}
+
+// hostMethod is the call x of f, a method of a Go type of import go, on a
+// go.Ref receiver: Go's call of the method on the pointer, an "mcall", as
+// the emitter's goCall writes it (recv.M(args)). The domain is
+// hostTarget's: basic operands and results, nothing to adapt. A receiver
+// that is a Go value or a borrow, which Go would take the address of,
+// stays with the emitter (Counter, G4).
+func (b *irBuilder) hostMethod(x *syntax.CallExpr, c *check.Call, f *check.Func, p irPos) ([]*irStmt, *irExpr) {
+	ge := check.GoExternOf(f)
+	switch {
+	case f.Decl == nil || f.Decl.Extern == nil || f.Decl.Extern.Target == nil,
+		len(f.Sig.TParams) > 0, check.GoVariadic(f), check.GoContext(f),
+		len(x.Args) != len(f.Sig.Params),
+		ge != nil && ge.Adapter != check.AdaptSame:
+		irNo("call of a Go method")
+	}
+	if _, ok := check.GoRefElem(b.l.info.Types[c.Recv]); !ok {
+		irNo("call of a Go method on a value")
+	}
+	for _, q := range f.Sig.Params {
+		if !hostBasic(q.Type) {
+			irNo("call of a Go method")
+		}
+	}
+	for _, r := range hostResults(f) {
+		if !hostBasic(r) {
+			irNo("call of a Go method")
+		}
+	}
+	_, _, m := f.Decl.Extern.SplitMethod()
+	pre, args := b.operands(append([]syntax.Expr{c.Recv}, x.Args...)) // ir_fail.go
+	return pre, &irExpr{K: "mcall", Pos: p, Name: m, X: args[0], Args: args[1:]}
 }
 
 // letTuple lowers `let (a, b) = x` and `let a, b = x` of the tuple x:

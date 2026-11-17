@@ -90,6 +90,21 @@ func (b *irBuilder) admit(t check.Type, depth int) {
 			b.keepImport("var _ " + b.l.rt() + ".GoError")
 			return
 		}
+		if elem, ok := check.GoRefElem(t); ok {
+			// go.Ref[T] is Go's *T (types.go goType; GBX1): a pointer to
+			// the Go value, T a Go type of import go (Counter, G4).
+			b.admit(elem, depth+1)
+			return
+		}
+		if t.Obj.Pkg != nil && t.Obj.Pkg.Host() {
+			// A Go type of import go is Go's own type (types.go goType),
+			// which the IR names by its import path (spelling): Go
+			// declares it, so there is nothing of it to admit (G4).
+			if len(t.TArgs) > 0 {
+				irNo("generic Go type")
+			}
+			return
+		}
 		if len(t.TParams) > 0 || t.Obj.Decl == nil {
 			irNo("generic or declared-elsewhere type")
 		}
