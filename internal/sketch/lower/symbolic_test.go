@@ -32,7 +32,6 @@ type symCall struct {
 type symLaw struct {
 	params   []string // "string" or "bool"
 	lhs, rhs []symCall
-	guard    bool
 	// want is "proved" or "unproved" for a planted law, "" for a drawn one.
 	want string
 	// row is a text the not-proved line must hold, for the three rows.
@@ -148,9 +147,6 @@ func (l symLaw) modelHolds() (bool, string) {
 				r /= 2
 			}
 		}
-		if l.guard && !st.c {
-			continue
-		}
 		ls, lr := l.modelRun(st, strs, bools, l.lhs)
 		rs, rr := l.modelRun(st, strs, bools, l.rhs)
 		if ls != rs || fmt.Sprint(lr) != fmt.Sprint(rr) {
@@ -232,11 +228,7 @@ func (l symLaw) source(i int) string {
 		}
 		return "{ " + strings.Join(stmts, "; ") + " }"
 	}
-	guard := ""
-	if l.guard {
-		guard = " when C" + sfx + "() == true"
-	}
-	fmt.Fprintf(&b, "\tlaw L(%s)%s %s == %s,\n}\n", strings.Join(decl, ", "), guard, side(l.lhs), side(l.rhs))
+	fmt.Fprintf(&b, "\tlaw L(%s) %s == %s,\n}\n", strings.Join(decl, ", "), side(l.lhs), side(l.rhs))
 	return b.String()
 }
 
@@ -259,7 +251,6 @@ func plantedSymLaws() []symLaw {
 		{params: []string{"bool", "string"}, lhs: []symCall{call("SetC", par(0)), call("Raw", par(1))}, rhs: []symCall{call("Raw", par(1)), call("SetC", par(0))}, want: "proved"},
 		{params: s2, lhs: []symCall{call("Wrap", par(0)), call("Raw", par(1))}, rhs: []symCall{call("Raw", joinArg(symPart{param: 0, up: true}, symPart{param: 1}))}, want: "proved"},
 		{params: []string{"bool", "bool"}, lhs: []symCall{call("SetC", par(0)), call("SetC", par(1))}, rhs: []symCall{call("SetC", par(1))}, want: "proved"},
-		{guard: true, lhs: []symCall{call("Sep")}, rhs: []symCall{call("Raw", strArg(","))}, want: "proved"},
 		{params: []string{"string"}, lhs: []symCall{call("C"), call("Raw", par(0))}, rhs: []symCall{call("Raw", par(0)), call("C")}, want: "proved"},
 		// A swap across a read of c.
 		{params: []string{"bool"}, lhs: []symCall{call("SetC", par(0)), call("Sep")}, rhs: []symCall{call("Sep"), call("SetC", par(0))}, want: "unproved"},
@@ -274,9 +265,7 @@ func plantedSymLaws() []symLaw {
 		// A branch on the symbol: false only at the empty string.
 		{lhs: []symCall{call("Empty")}, want: "unproved", row: "Empty%s branches on t.out at "},
 		{lhs: []symCall{call("Long")}, want: "unproved", row: "Long%s computes with t.out at "},
-		// A constant moved across a symbol: true only when a is empty.
-		{guard: true, params: []string{"string"}, lhs: []symCall{call("Sep"), call("Raw", par(0)), call("Sep")}, rhs: []symCall{call("Sep"), call("Sep"), call("Raw", par(0))}, want: "unproved"},
-		// Without its guard, Sep is no comma.
+		// Sep is a comma only in some states.
 		{lhs: []symCall{call("Sep")}, rhs: []symCall{call("Raw", strArg(","))}, want: "unproved"},
 	}
 }
@@ -338,7 +327,6 @@ func drawSymLaw(rng *rand.Rand) symLaw {
 	for range 1 + rng.Intn(3) {
 		l.lhs = append(l.lhs, draw(true, nil))
 	}
-	l.guard = rng.Intn(4) == 0
 	if len(l.lhs) > 1 && rng.Intn(2) == 0 {
 		// Derive the right side from the left: a swap of two neighbors, or
 		// a join of a Raw or Wrap with the Raw after it. Many such laws are

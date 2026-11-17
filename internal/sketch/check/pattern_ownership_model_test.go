@@ -292,7 +292,7 @@ func ofGenericRoutes(t *testing.T, seed uint64) {
 		}
 	case 5, 6, 10:
 		queueB = ofQueueBound(r, escapes)
-		tp, q = "[T any, Q QB[T]]", "Q"
+		tp, q = "[Q QB[T], T]", "Q"
 		if route == 6 {
 			tp, et = "[Q QB["+inst+"]]", inst
 		}
@@ -323,7 +323,7 @@ func ofGenericRoutes(t *testing.T, seed uint64) {
 		helper = "func vals" + tp + "(q " + q + ") Seq[" + et + "] { q.Values() }\n"
 		esc = forIn("vals(q)")
 		if route == 5 || route == 10 {
-			esc = forIn("vals[T, Q](q)")
+			esc = forIn("vals[Q, T](q)")
 		}
 	case 5:
 		esc = "let g = func() Seq[" + et + "] { q.Values() }\n" + forIn("g()")
@@ -341,7 +341,7 @@ func ofGenericRoutes(t *testing.T, seed uint64) {
 	case 3:
 		call = "let hv = h[" + inst + "]\nhv(q)"
 	case 5:
-		call = "h[" + inst + ", queue.Queue[" + inst + "]](q)"
+		call = "h[queue.Queue[" + inst + "], " + inst + "](q)"
 	case 7:
 		params, call = "q "+q+", x T", "h(q, TaggedC{R: open(3)})"
 		extra = "let tg Tag = x\nlet _ = tg.Mark()\n"
@@ -358,8 +358,8 @@ func ofGenericRoutes(t *testing.T, seed uint64) {
 		call = "outer(q)"
 	case 10:
 		// The bound reaches h through outer's own type parameter P.
-		helper += "func outer[U any, P QB[U]](q P) {\nh[U, P](q)\n}\n"
-		call = "outer[" + inst + ", queue.Queue[" + inst + "]](q)"
+		helper += "func outer[P QB[U], U](q P) {\nh[P, U](q)\n}\n"
+		call = "outer[queue.Queue[" + inst + "], " + inst + "](q)"
 	case 11:
 		lit := map[string]string{"Tagged": "Tagged{R: open(3)}", "TaggedC": "TaggedC{R: open(4)}", "Num": "Num{n: 1}"}[inst]
 		call += "\nlet b B = " + lit + "\nlet _ = b.Mark()"

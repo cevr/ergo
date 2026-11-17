@@ -17,7 +17,6 @@ var updateSupport = flag.Bool("update-support", false, "rewrite docs/spec/suppor
 // ownerText says what each open owner that a refusal may name builds
 // (openOwners, stage4_refusals_test.go).
 var ownerText = map[string]string{
-	"196b": "the context header, `provides` and `needs` on a context",
 	"#197": "further resource ownership",
 	"#199": "the runtime",
 	"#57":  "the actor library and its machine runner",
@@ -98,8 +97,8 @@ func supportTable() string {
 	return b.String()
 }
 
-// ownerLink is an owner as a Markdown link to its issue. 196b is a part of
-// #196.
+// ownerLink is an owner as a Markdown link to its issue; an owner that is
+// a stage of #196 links #196.
 func ownerLink(o string) string {
 	if strings.HasPrefix(o, "#") {
 		return "[" + o + "](https://github.com/cevr/ergo/issues/" + o[1:] + ")"
