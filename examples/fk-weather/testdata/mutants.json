@@ -4,7 +4,7 @@
     {
       "name": "fk3-edit-reenters", "origin": "wf10/fk3a",
       "file": "examples/fk-weather/weather/lookup.ergo",
-      "from": "\t\tStay[Lookup]{Next: Lookup{..l, Draft: e.Text}}\n",
+      "from": "\t\tStay{Next: Lookup{..l, Draft: e.Text}}\n",
       "to": "\t\tEnter[Lookup]{Next: Lookup{..l, Draft: e.Text}}\n",
       "rule": "An edit keeps the entry, so typing during a fetch does not restart it (law EditOnlyChangesTheDraft; a fold cannot see it).",
       "anchor": {"tests": ["examples:fk-weather"]}, "killers": ["examples:fk-weather"]

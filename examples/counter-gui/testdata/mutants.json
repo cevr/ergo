@@ -25,8 +25,8 @@
       "name": "x-gui-reset-forgets-the-step",
       "origin": "X-gui",
       "file": "examples/counter-gui/counter/counter.ergo",
-      "from": "Enter[Count]{Next: Count{Value: 0, By: c.By}}",
-      "to": "Enter[Count]{Next: Count{Value: 0, By: 1}}",
+      "from": "\t\tEnter{Next: Count{Value: 0, By: c.By}}\n",
+      "to": "\t\tEnter{Next: Count{Value: 0, By: 1}}\n",
       "rule": "ResetKeepsTheStep: Reset keeps the step the user picked.",
       "anchor": {"tests": ["examples:counter-gui"]},
       "killers": ["examples:counter-gui"]

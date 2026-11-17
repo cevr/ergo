@@ -4,7 +4,7 @@
     {
       "name": "fk6-stop-stays", "origin": "wf10/fk6a",
       "file": "examples/fk-engine/engine/panel.ergo",
-      "from": "\tcase (Booting, Stop), (Ready, Stop):\n\t\tEnter[Mode]{Next: Off}\n",
+      "from": "\tcase (Booting, Stop), (Ready, Stop):\n\t\tEnter{Next: Off}\n",
       "to": "\tcase (Booting, Stop), (Ready, Stop):\n\t\tStay[Mode]{Next: Off}\n",
       "rule": "A stop ends the entry that holds the lease, so the engine is released (law ReleasesEqualAcquires).",
       "anchor": {"tests": ["examples:fk-engine"]}, "killers": ["examples:fk-engine"]
@@ -12,7 +12,7 @@
     {
       "name": "fk6-started-enters", "origin": "wf10/fk6a",
       "file": "examples/fk-engine/engine/panel.ergo",
-      "from": "\t\tStay[Mode]{Next: Ready{Engine: st.Engine, Computed: 0, Last: None}}\n",
+      "from": "\t\tStay{Next: Ready{Engine: st.Engine, Computed: 0, Last: None}}\n",
       "to": "\t\tEnter[Mode]{Next: Ready{Engine: st.Engine, Computed: 0, Last: None}}\n",
       "rule": "Ready keeps the boot's entry, and with it the lease (law ReleasesEqualAcquires).",
       "anchor": {"tests": ["examples:fk-engine"]}, "killers": ["examples:fk-engine"]

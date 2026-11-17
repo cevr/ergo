@@ -12,8 +12,8 @@
     {
       "name": "fk10-period-not-encoded", "origin": "wf10/fk10a",
       "file": "examples/fk-table/query/query.ergo",
-      "from": "\t\tparams = params.Append(\"period=\" + dino.PeriodName(p.Value))\n",
-      "to": "\t\tparams = params.Append(\"period=\" + dino.PeriodName(p.Value)[0:0])\n",
+      "from": "\t\tparams = params.Append(\"period=\" + dino.PeriodName(p))\n",
+      "to": "\t\tparams = params.Append(\"period=\" + dino.PeriodName(p)[0:0])\n",
       "rule": "Encode writes the period filter (law EncodeDecodeRoundTrips).",
       "anchor": {"tests": ["examples:fk-table"]}, "killers": ["examples:fk-table"]
     },
@@ -44,16 +44,16 @@
     {
       "name": "fk10-last-param-counts", "origin": "wf10/fk10a",
       "file": "examples/fk-table/query/query.ergo",
-      "from": "\t\t\tif h.Value.Before == name {\n",
-      "to": "\t\t\tif h.Value.Before == name && false {\n",
+      "from": "\t\t\tif h.Before == name {\n",
+      "to": "\t\t\tif h.Before == name && false {\n",
       "rule": "Decode reads the parameters (law EncodeDecodeRoundTrips).",
       "anchor": {"tests": ["examples:fk-table"]}, "killers": ["examples:fk-table"]
     },
     {
       "name": "fk10-plus-not-a-space", "origin": "wf10/fk10a",
       "file": "examples/fk-table/query/query.ergo",
-      "from": "Unescape(strings.ReplaceAll(h.Value.After, \"+\", \" \"))",
-      "to": "Unescape(h.Value.After)",
+      "from": "\t\t\t\treturn Some{Value: Unescape(strings.ReplaceAll(h.After, \"+\", \" \"))}\n",
+      "to": "\t\t\t\treturn Some{Value: Unescape(h.After)}\n",
       "rule": "A + in the query is a space (case tour: search=a+b).",
       "anchor": {"tests": ["examples:fk-table"]}, "killers": ["examples:fk-table"]
     },
@@ -84,8 +84,8 @@
     {
       "name": "fk10-diet-filter-ignored", "origin": "wf10/fk10a",
       "file": "examples/fk-table/table/table.ergo",
-      "from": "\t\tif d.Diet != w.Value {\n",
-      "to": "\t\tif d.Diet != w.Value && false {\n",
+      "from": "\t\tif d.Diet != w {\n",
+      "to": "\t\tif d.Diet != w && false {\n",
       "rule": "The diet filter keeps that diet only (cases tour and badscript; RowsAreTheMatches reads Matches, so it cannot see this).",
       "anchor": {"tests": ["examples:fk-table"]}, "killers": ["examples:fk-table"]
     },
@@ -116,8 +116,8 @@
     {
       "name": "fk10-control-moves-state", "origin": "wf10/fk10a",
       "file": "examples/fk-table/table/table.ergo",
-      "from": "Emit[query.Route, Replace]{Next: r, Output: Replace{Path: query.Encode(query.Query{..q, Search: s.Text})}}",
-      "to": "Emit[query.Route, Replace]{Next: query.Browse{Query: query.Query{..q, Search: s.Text}}, Output: Replace{Path: query.Encode(query.Query{..q, Search: s.Text})}}",
+      "from": "\t\tEmit{Next: r, Output: Replace{Path: query.Encode(query.Query{..q, Search: s.Text})}}\n",
+      "to": "\t\tEmit{Next: query.Browse{Query: query.Query{..q, Search: s.Text}}, Output: Replace{Path: query.Encode(query.Query{..q, Search: s.Text})}}\n",
       "rule": "A control changes nothing itself; the address does (law UrlIsAFunctionOfTheControls).",
       "anchor": {"tests": ["examples:fk-table"]}, "killers": ["examples:fk-table"]
     }

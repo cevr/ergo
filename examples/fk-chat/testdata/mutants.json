@@ -12,7 +12,7 @@
     {
       "name": "fk14-open-ends-the-entry", "origin": "wf10/fk14a",
       "file": "examples/fk-chat/talk/session.ergo",
-      "from": "\t\tStay[Session]{Next: Session{..s, Link: Online{Log: []Said{}, Out: []string{}}}}\n",
+      "from": "\t\tStay{Next: Session{..s, Link: Online{Log: []Said{}, Out: []string{}}}}\n",
       "to": "\t\tEnter[Session]{Next: Session{..s, Link: Online{Log: []Said{}, Out: []string{}}}}\n",
       "rule": "Opening is a Stay, so the entry that holds the line lasts through Online (case tour: the line is held, and a send gets its echo).",
       "anchor": {"tests": ["examples:fk-chat"]}, "killers": ["examples:fk-chat"]
@@ -36,8 +36,8 @@
     {
       "name": "fk14-close-is-a-failure", "origin": "wf10/fk14a",
       "file": "examples/fk-chat/talk/session.ergo",
-      "from": "\tcase (Online, Closed):\n\t\tEnter[Session]{Next: Session{..s, Link: Offline}}\n",
-      "to": "\tcase (Online, Closed):\n\t\tEnter[Session]{Next: Session{..s, Link: Broken{Why: \"closed\"}}}\n",
+      "from": "\tcase (Online, Closed):\n\t\tEnter{Next: Session{..s, Link: Offline}}\n",
+      "to": "\tcase (Online, Closed):\n\t\tEnter{Next: Session{..s, Link: Broken{Why: \"closed\"}}}\n",
       "rule": "The server's close leaves Offline (law DisconnectReleasesTheConnection).",
       "anchor": {"tests": ["examples:fk-chat"]}, "killers": ["examples:fk-chat"]
     },

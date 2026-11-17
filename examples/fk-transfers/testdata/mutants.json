@@ -4,7 +4,7 @@
     {
       "name": "fk4-cancel-ignored", "origin": "wf10/fk4a",
       "file": "examples/fk-transfers/transfer/transfer.ergo",
-      "from": "\tcase (Sending as x, Cancel):\n\t\tEnter[Transfer]{Next: Cancelled{MB: x.MB}}\n",
+      "from": "\tcase (Sending as x, Cancel):\n\t\tEnter{Next: Cancelled{MB: x.MB}}\n",
       "to": "\tcase (Sending as x, Cancel):\n\t\tStay[Transfer]{Next: x}\n",
       "rule": "A cancel ends a sending transfer's entry, and with it the transfer.",
       "anchor": {"tests": ["examples:fk-transfers"]}, "killers": ["examples:fk-transfers"]
@@ -20,8 +20,8 @@
     {
       "name": "fk4-timer-one-mb-late", "origin": "wf10/fk4a",
       "file": "examples/fk-transfers/transfer/transfer.ergo",
-      "from": "Some{Timeout[Signal]{In: Took(x.MB), Signal: Arrived}}",
-      "to": "Some{Timeout[Signal]{In: Took(x.MB + 1), Signal: Arrived}}",
+      "from": "\t\tSome{Timeout{In: Took(x.MB), Signal: Arrived}}\n",
+      "to": "\t\tSome{Timeout{In: Took(x.MB + 1), Signal: Arrived}}\n",
       "rule": "A transfer arrives after its whole file, PerMB a megabyte (law ArrivesAfterTheWholeFile).",
       "anchor": {"tests": ["examples:fk-transfers"]}, "killers": ["examples:fk-transfers"]
     },

@@ -68,8 +68,8 @@
     {
       "name": "draw-move-keeps-the-old-cells", "origin": "wf10 GP3a",
       "file": "examples/draw-gui/canvas/drawing.ergo",
-      "from": "Grid:   Index(Unindex(out.Grid, id, p.Value.Shape), id, moved),",
-      "to": "Grid:   out.Grid,",
+      "from": "\t\t\t\tGrid:   Index(Unindex(out.Grid, id, p.Shape), id, moved),\n",
+      "to": "\t\t\t\tGrid:   out.Grid,\n",
       "rule": "A moved shape is found where it now is.",
       "killers": ["cmd/ergo:TestDrawGuiAgreesWithControl"]
     },

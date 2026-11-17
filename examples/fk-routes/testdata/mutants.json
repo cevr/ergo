@@ -4,8 +4,8 @@
     {
       "name": "fk8-print-search-unescaped", "origin": "wf10/fk8a",
       "file": "examples/fk-routes/route/route.ergo",
-      "from": "\"/people?searchText=\" + Escape(s.Value)",
-      "to": "\"/people?searchText=\" + s.Value",
+      "from": "\t\t\t\"/people?searchText=\" + Escape(s)\n",
+      "to": "\t\t\t\"/people?searchText=\" + s\n",
       "rule": "Print escapes the search, so Parse reads it back (case tour: a search with a space; law ParsePrintRoundTrips samples it).",
       "anchor": {"tests": ["examples:fk-routes"]}, "killers": ["examples:fk-routes"]
     },
@@ -44,8 +44,8 @@
     {
       "name": "fk8-plus-not-a-space", "origin": "wf10/fk8a",
       "file": "examples/fk-routes/route/route.ergo",
-      "from": "Unescape(strings.ReplaceAll(h.Value.After, \"+\", \" \"))",
-      "to": "Unescape(h.Value.After)",
+      "from": "\t\t\t\treturn Some{Value: Unescape(strings.ReplaceAll(h.After, \"+\", \" \"))}\n",
+      "to": "\t\t\t\treturn Some{Value: Unescape(h.After)}\n",
       "rule": "A + in the query is a space (case tour: searchText=bob+smith).",
       "anchor": {"tests": ["examples:fk-routes"]}, "killers": ["examples:fk-routes"]
     },
@@ -124,7 +124,7 @@
     {
       "name": "fk8-other-route-restarts", "origin": "wf10/fk8a",
       "file": "examples/fk-routes/app/router.ergo",
-      "from": "\t\t\tStay[App]{Next: App{..a, Route: r}}\n",
+      "from": "\t\t\tStay{Next: App{..a, Route: r}}\n",
       "to": "\t\t\tEnter[App]{Next: App{..a, Route: r}}\n",
       "rule": "A route other than People keeps the entry, so a search under way keeps its timer (law NavigationSetsTheRoute).",
       "anchor": {"tests": ["examples:fk-routes"]}, "killers": ["examples:fk-routes"]
@@ -132,8 +132,8 @@
     {
       "name": "fk8-people-keeps-field", "origin": "wf10/fk8a",
       "file": "examples/fk-routes/app/router.ergo",
-      "from": "Enter[App]{Next: App{Route: r, Page: Page{Input: s,",
-      "to": "Enter[App]{Next: App{Route: r, Page: Page{Input: a.Page.Input,",
+      "from": "\t\t\tEnter{Next: App{Route: r, Page: Page{Input: s, History: people.Remember(a.Page.History, s), Results: Loading{Query: s}}}}\n",
+      "to": "\t\t\tEnter{Next: App{Route: r, Page: Page{Input: a.Page.Input, History: people.Remember(a.Page.History, s), Results: Loading{Query: s}}}}\n",
       "rule": "A People address sets the field to its search (law NavigationSetsTheRoute).",
       "anchor": {"tests": ["examples:fk-routes"]}, "killers": ["examples:fk-routes"]
     },
@@ -148,8 +148,8 @@
     {
       "name": "fk8-typing-records", "origin": "wf10/fk8a",
       "file": "examples/fk-routes/app/router.ergo",
-      "from": "Stay[App]{Next: App{..a, Page: Page{..a.Page, Input: t.Text}}}",
-      "to": "Stay[App]{Next: App{..a, Page: Page{..a.Page, Input: t.Text, History: people.Remember(a.Page.History, t.Text)}}}",
+      "from": "\t\tStay{Next: App{..a, Page: Page{..a.Page, Input: t.Text}}}\n",
+      "to": "\t\tStay{Next: App{..a, Page: Page{..a.Page, Input: t.Text, History: people.Remember(a.Page.History, t.Text)}}}\n",
       "rule": "Typing changes only the field: no history (law TypingOnlyEdits).",
       "anchor": {"tests": ["examples:fk-routes"]}, "killers": ["examples:fk-routes"]
     },

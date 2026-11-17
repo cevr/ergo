@@ -28,8 +28,8 @@
     {
       "name": "px1-board-keeps-retried", "origin": "wf10/domain PX1",
       "file": "examples/pipeline/board/board.ergo",
-      "from": "\tcase run.Started, run.Retried:\n\t\tSome[Column]{Value: InRun}\n",
-      "to": "\tcase run.Started:\n\t\tSome[Column]{Value: InRun}\n\tcase run.Retried:\n\t\tNone\n",
+      "from": "\tcase run.Started, run.Retried:\n\t\tSome{Value: InRun}\n",
+      "to": "\tcase run.Started:\n\t\tSome{Value: InRun}\n\tcase run.Retried:\n\t\tNone\n",
       "rule": "A retried run runs again: BoardIsFoldOfEvents.",
       "anchor": {"tests": ["examples:pipeline"]}, "killers": ["examples:pipeline"]
     },
@@ -52,8 +52,8 @@
     {
       "name": "px1-retry-timer-half", "origin": "wf10/domain PX1",
       "file": "examples/pipeline/retry/retry.ergo",
-      "from": "Timeout[Signal]{In: Delay(b.P, b.Try), Signal: Due}",
-      "to": "Timeout[Signal]{In: duration(int64(Delay(b.P, b.Try)) / 2), Signal: Due}",
+      "from": "\t\tSome{Value: Timeout{In: Delay(b.P, b.Try), Signal: Due}}\n",
+      "to": "\t\tSome{Value: Timeout{In: duration(int64(Delay(b.P, b.Try)) / 2), Signal: Due}}\n",
       "rule": "The next try is ordered when its whole wait ends: WaitsItsBackoff.",
       "anchor": {"tests": ["examples:pipeline"]}, "killers": ["examples:pipeline"]
     },
@@ -100,8 +100,8 @@
     {
       "name": "px1-desk-last-first", "origin": "wf10/domain PX1",
       "file": "examples/pipeline/pipeline/desk.ergo",
-      "from": "\t\treturn Enter[Desk]{Next: try apply(d, b.Queue[0], run.Start)}\n",
-      "to": "\t\treturn Enter[Desk]{Next: try apply(d, b.Queue[len(b.Queue)-1], run.Start)}\n",
+      "from": "\t\treturn Enter{Next: try apply(d, b.Queue[0], run.Start)}\n",
+      "to": "\t\treturn Enter{Next: try apply(d, b.Queue[len(b.Queue)-1], run.Start)}\n",
       "rule": "Runs start in the order they were submitted: SceneAgreesWithStory.",
       "anchor": {"tests": ["examples:pipeline"]}, "killers": ["examples:pipeline"]
     },
@@ -212,7 +212,7 @@
     {
       "name": "dk5-evolve-failure-keeps-busy", "origin": "wf10/domain DK5",
       "file": "examples/pipeline/pipeline/log.ergo",
-      "from": "\t\tcase Enter[retry.Attempt] as n:\n\t\t\tWaiting{Book: b, Job: Job{..j, Attempt: n.Next}}\n",
+      "from": "\t\tcase Enter as n:\n\t\t\tWaiting{Book: b, Job: Job{..j, Attempt: n.Next}}\n",
       "to": "\t\tcase Enter[retry.Attempt]:\n\t\t\twithin(d, b)\n",
       "rule": "A failed try the saga retries waits: RecoverAgrees.",
       "anchor": {"tests": ["examples:pipeline"]}, "killers": ["examples:pipeline"]

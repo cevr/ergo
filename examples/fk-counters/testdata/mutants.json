@@ -44,8 +44,8 @@
     {
       "name": "fk2-counter-decrement-adds", "origin": "wf10/fk2a",
       "file": "examples/fk-counters/counter/counter.ergo",
-      "from": "Stay[Count]{Next: Count{N: c.N - 1}}",
-      "to": "Stay[Count]{Next: Count{N: c.N + 1}}",
+      "from": "\t\tStay{Next: Count{N: c.N - 1}}\n",
+      "to": "\t\tStay{Next: Count{N: c.N + 1}}\n",
       "rule": "Decrement is one less (law Counter.UndoesItself).",
       "anchor": {"tests": ["examples:fk-counters"]}, "killers": ["examples:fk-counters"]
     }

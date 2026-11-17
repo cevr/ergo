@@ -137,7 +137,7 @@
       "name": "dt2-style-never-freed",
       "origin": "wf10/dod/DT2",
       "file": "examples/vt/screen/styles.ergo",
-      "from": "\t\tt.Release(held.Value)\n",
+      "from": "\t\tt.Release(held)\n",
       "to": "\t\tlet _ = held\n",
       "rule": "release gives the set its Release, so a style whose count falls to 0 leaves it (the set's own rule is dense's ReleaseThenReuse). Killed by law screen.StylesAreCounted.",
       "killers": [
@@ -247,7 +247,7 @@
       "name": "dt2-free-id-stale-style",
       "origin": "wf10/dod/DT2",
       "file": "examples/vt/screen/styles.ergo",
-      "from": "\t\tdense.Member(t, held.Value)\n",
+      "from": "\t\tdense.Member(t, held)\n",
       "to": "\t\tlet _ = held\n\t\tvt.Default\n",
       "rule": "A cell shows the style its id names (a reused id's new style is dense's ReleaseThenReuse). Killed by law screen.ScreenMatchesPlain.",
       "killers": [

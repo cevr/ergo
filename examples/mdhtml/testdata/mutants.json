@@ -104,8 +104,8 @@
       "name": "mdhtml-tag-block-keeps-the-blank",
       "origin": "wf10 PA3",
       "file": "examples/mdhtml/markdown/rawhtml.ergo",
-      "from": "case TagBlock, LoneTag:\n\t\t\tDone[Ending]{Output: Before}",
-      "to": "case TagBlock, LoneTag:\n\t\t\tDone[Ending]{Output: With}",
+      "from": "\t\tcase TagBlock, LoneTag:\n\t\t\tDone{Output: Before}\n",
+      "to": "\t\tcase TagBlock, LoneTag:\n\t\t\tDone{Output: With}\n",
       "rule": "A blank line ends a TagBlock or a LoneTag before it (law HtmlBlock.TagsEndAtABlankLine).",
       "killers": ["examples:mdhtml"]
     },
@@ -113,8 +113,8 @@
       "name": "mdhtml-marker-ends-before",
       "origin": "wf10 PA3",
       "file": "examples/mdhtml/markdown/rawhtml.ergo",
-      "from": "if ends { Done[Ending]{Output: With} }",
-      "to": "if ends { Done[Ending]{Output: Before} }",
+      "from": "\t\tif ends { Done{Output: With} } else { Stay{Next: e} }\n",
+      "to": "\t\tif ends { Done{Output: Before} } else { Stay{Next: e} }\n",
       "rule": "The line with the end marker is the block's (law HtmlBlock.MarkersEndWithTheLine).",
       "killers": ["examples:mdhtml"]
     },

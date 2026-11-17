@@ -12,16 +12,16 @@
     {
       "name": "fk13-clear-unmounts", "origin": "wf10/fk13a",
       "file": "examples/fk-diag/lab/lab.ergo",
-      "from": "Enter[Lab]{Next: Lab{..s, Active: Idle, Warnings: []Warning{}}}",
-      "to": "Enter[Lab]{Next: Lab{..s, Active: Idle, Warnings: []Warning{}, PatchRows: 0}}",
+      "from": "\t\tEnter{Next: Lab{..s, Active: Idle, Warnings: []Warning{}}}\n",
+      "to": "\t\tEnter{Next: Lab{..s, Active: Idle, Warnings: []Warning{}, PatchRows: 0}}\n",
       "rule": "A clear keeps the patch surface (upstream's ClickedClearWarnings story; law StepFollowsTheModel, case lab).",
       "anchor": {"tests": ["examples:fk-diag"]}, "killers": ["examples:fk-diag"]
     },
     {
       "name": "fk13-clear-keeps-busy", "origin": "wf10/fk13a",
       "file": "examples/fk-diag/lab/lab.ergo",
-      "from": "Enter[Lab]{Next: Lab{..s, Active: Idle, Warnings: []Warning{}}}",
-      "to": "Enter[Lab]{Next: Lab{..s, Warnings: []Warning{}}}",
+      "from": "\t\tEnter{Next: Lab{..s, Active: Idle, Warnings: []Warning{}}}\n",
+      "to": "\t\tEnter{Next: Lab{..s, Warnings: []Warning{}}}\n",
       "rule": "A clear stops the workload (law StepFollowsTheModel).",
       "anchor": {"tests": ["examples:fk-diag"]}, "killers": ["examples:fk-diag"]
     },

@@ -124,8 +124,8 @@
     {
       "name": "fk12-boost-never-fades", "origin": "wf10/fk12a",
       "file": "examples/fk-flow/flow/flow.ergo",
-      "from": "blend(a.Value, fieldWise, 1.0-b)",
-      "to": "blend(a.Value, fieldWise, b)",
+      "from": "\t\tblend(a, fieldWise, 1.0-b)\n",
+      "to": "\t\tblend(a, fieldWise, b)\n",
       "rule": "A burst particle turns from its heading to the field as its boost fades (case tour: press 480 300 then frames).",
       "anchor": {"tests": ["examples:fk-flow"]}, "killers": ["examples:fk-flow"]
     },

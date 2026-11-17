@@ -44,8 +44,8 @@
     {
       "name": "stars-app-swallows-the-refusal", "origin": "wf10 GP1b",
       "file": "examples/stars-gui/screen/app.ergo",
-      "from": "case catalog.Refused as r:\n\t\t\treturn Emit[catalog.State, catalog.Refused]{Next: s, Output: r}",
-      "to": "case catalog.Refused:\n\t\t\treturn Stay[catalog.State]{Next: s}",
+      "from": "\t\tcase catalog.Refused as r:\n\t\t\treturn Emit{Next: s, Output: r}\n",
+      "to": "\t\tcase catalog.Refused:\n\t\t\treturn Stay[catalog.State]{Next: s}\n",
       "rule": "A refused edit is the app's output, which the window shows.",
       "killers": ["examples:stars-gui", "cmd/ergo:TestStarsGuiAgreesWithControl"]
     },
@@ -148,16 +148,16 @@
     {
       "name": "stars-edit-is-never-opened", "origin": "wf10 GP1a",
       "file": "examples/stars-gui/catalog/table.ergo",
-      "from": "Enter[State]{Next: Editing{G: g, Row: id.Value, Column: e.Column, Draft: CellText(CellOf(g.Rows[id.Value], e.Column))}}",
-      "to": "Enter[State]{Next: Filtering{G: g, Before: CellText(CellOf(g.Rows[id.Value], e.Column))}}",
+      "from": "\t\t\tEnter{Next: Editing{G: g, Row: id, Column: e.Column, Draft: CellText(CellOf(g.Rows[id], e.Column))}}\n",
+      "to": "\t\t\tEnter{Next: Filtering{G: g, Before: CellText(CellOf(g.Rows[id], e.Column))}}\n",
       "rule": "Edit opens the draft of the cell under the cursor.",
       "killers": ["examples:stars-gui"]
     },
     {
       "name": "stars-filter-is-never-started", "origin": "wf10 GP1a",
       "file": "examples/stars-gui/catalog/table.ergo",
-      "from": "Enter[State]{Next: Filtering{G: g, Before: g.Filter}}",
-      "to": "Reject",
+      "from": "\t\tEnter{Next: Filtering{G: g, Before: g.Filter}}\n",
+      "to": "\t\tReject\n",
       "rule": "Filter starts a filter from browsing.",
       "killers": ["examples:stars-gui"]
     },
@@ -180,16 +180,16 @@
     {
       "name": "stars-edit-leaves-the-cursor", "origin": "wf10 GP1a",
       "file": "examples/stars-gui/catalog/table.ergo",
-      "from": "Cursor: follow(view, Some[int]{Value: e.Row}, g.Cursor)",
-      "to": "Cursor: g.Cursor",
+      "from": "\t\tEnter{Next: Browsing{G: Settle(Grid{..g, Rows: rows, View: view, Whole: kept(g.Filter, view), Cursor: follow(view, Some{Value: e.Row}, g.Cursor)})}}\n",
+      "to": "\t\tEnter{Next: Browsing{G: Settle(Grid{..g, Rows: rows, View: view, Whole: kept(g.Filter, view), Cursor: g.Cursor})}}\n",
       "rule": "After an edit moves a row, the cursor stays on that row.",
       "killers": ["cmd/ergo:TestStarsGuiAgreesWithControl"]
     },
     {
       "name": "stars-cancel-clears-the-filter", "origin": "wf10 GP1a; GP1x moved Cancel to refilter",
       "file": "examples/stars-gui/catalog/table.ergo",
-      "from": "Enter[State]{Next: Browsing{G: refilter(g, f.Before)}}",
-      "to": "Enter[State]{Next: Browsing{G: refilter(g, \"\")}}",
+      "from": "\t\tEnter{Next: Browsing{G: refilter(g, f.Before)}}\n",
+      "to": "\t\tEnter{Next: Browsing{G: refilter(g, \"\")}}\n",
       "rule": "Cancel of a filter restores the filter it started from.",
       "killers": ["cmd/ergo:TestStarsGuiAgreesWithControl"]
     },

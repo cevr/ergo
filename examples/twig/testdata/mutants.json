@@ -20,8 +20,8 @@
     {
       "name": "twig-backslash-never-escapes", "origin": "wf10 PA4",
       "file": "examples/twig/syntax/quote.ergo",
-      "from": "Enter[Quote]{Next: Escape}",
-      "to": "Enter[Quote]{Next: Body}",
+      "from": "\t\tEnter{Next: Escape}\n",
+      "to": "\t\tEnter{Next: Body}\n",
       "rule": "A backslash in a string literal starts an escape, which goes back to the body (law syntax.Quoting.EscapesReturn).",
       "killers": ["examples:twig"]
     },

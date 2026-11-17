@@ -52,8 +52,8 @@
     {
       "name": "fk7-edit-clears-grant", "origin": "wf10/fk7a",
       "file": "examples/fk-wizard/permit/permit.ergo",
-      "from": "\t\tcase NoCode, Granted:\n\t\t\tStay[Stage]{Next: r}\n",
-      "to": "\t\tcase NoCode, Granted:\n\t\t\tStay[Stage]{Next: Review{..r, Pass: NoCode}}\n",
+      "from": "\t\tcase NoCode, Granted:\n\t\t\tStay{Next: r}\n",
+      "to": "\t\tcase NoCode, Granted:\n\t\t\tStay{Next: Review{..r, Pass: NoCode}}\n",
       "rule": "Editing the code keeps an allowance granted (law EditClearsOnlyARefusal).",
       "anchor": {"tests": ["examples:fk-wizard"]}, "killers": ["examples:fk-wizard"]
     },
@@ -84,8 +84,8 @@
     {
       "name": "fk7-filing-never-answered", "origin": "wf10/fk7a",
       "file": "examples/fk-wizard/permit/permit.ergo",
-      "from": "\t\tEnter[Stage]{Next: Confirmed{Overnight: f.Overnight, Allowance: f.Allowance, ID: IDFor(f.Overnight)}}\n",
-      "to": "\t\tEnter[Stage]{Next: Filing{Overnight: f.Overnight, Allowance: f.Allowance}}\n",
+      "from": "\t\tEnter{Next: Confirmed{Overnight: f.Overnight, Allowance: f.Allowance, ID: IDFor(f.Overnight)}}\n",
+      "to": "\t\tEnter{Next: Filing{Overnight: f.Overnight, Allowance: f.Allowance}}\n",
       "rule": "Some run confirms the permit (law Wizard.Confirms).",
       "anchor": {"tests": ["examples:fk-wizard"]}, "killers": ["examples:fk-wizard"]
     },
@@ -108,8 +108,8 @@
     {
       "name": "fk7-ignored-ends-the-entry", "origin": "wf10/fk7a",
       "file": "examples/fk-wizard/desk/desk.ergo",
-      "from": "\t\tStay[Desk]{Next: Logged(d, ",
-      "to": "\t\tEnter[Desk]{Next: Logged(d, ",
+      "from": "\t\tStay{Next: Logged(d, \"\\(SignalName(sig)) ignored in \\(StageName(d.Stage))\")}\n",
+      "to": "\t\tEnter[Desk]{Next: Logged(d, \"\\(SignalName(sig)) ignored in \\(StageName(d.Stage))\")}\n",
       "rule": "An ignored signal keeps the stage's entry, so the filing's timer runs on (case tour: a cancel while filing).",
       "anchor": {"tests": ["examples:fk-wizard"]}, "killers": ["examples:fk-wizard"]
     },

@@ -36,16 +36,16 @@
     {
       "name": "editor-copy-takes-to-the-caret", "origin": "wf10 GP2c",
       "file": "examples/editor-gui/edit/editor.ergo",
-      "from": "Emit[State, Output]{Next: l, Output: Copied{Text: piece.Slice(d.Buf, lo, hi)}}",
-      "to": "Emit[State, Output]{Next: l, Output: Copied{Text: piece.Slice(d.Buf, l.Anchor, d.Caret)}}",
+      "from": "\t\tEmit{Next: l, Output: Copied{Text: piece.Slice(d.Buf, lo, hi)}}\n",
+      "to": "\t\tEmit{Next: l, Output: Copied{Text: piece.Slice(d.Buf, l.Anchor, d.Caret)}}\n",
       "rule": "A copy takes the selection, whichever way it was made.",
       "killers": ["examples:editor-gui"]
     },
     {
       "name": "editor-cut-keeps-the-text", "origin": "wf10 GP2c",
       "file": "examples/editor-gui/edit/editor.ergo",
-      "from": "Emit[State, Output]{Next: Editing{D: Erase(d, lo, hi)}, Output: Copied",
-      "to": "Emit[State, Output]{Next: Editing{D: d}, Output: Copied",
+      "from": "\t\tEmit{Next: Editing{D: Erase(d, lo, hi)}, Output: Copied{Text: piece.Slice(d.Buf, lo, hi)}}\n",
+      "to": "\t\tEmit{Next: Editing{D: d}, Output: Copied{Text: piece.Slice(d.Buf, lo, hi)}}\n",
       "rule": "A cut takes the selection out, as one change.",
       "killers": ["examples:editor-gui"]
     },
@@ -124,8 +124,8 @@
     {
       "name": "editor-failed-save-counts-as-saved", "origin": "wf10 GP2b",
       "file": "examples/editor-gui/screen/app.ergo",
-      "from": "Emit[Window, Note]{Next: Window{..w, Writing: None}, Output: CannotSave",
-      "to": "Emit[Window, Note]{Next: Window{..w, Ed: edit.After(w.Ed, edit.Saved), Writing: None}, Output: CannotSave",
+      "from": "\t\tEmit{Next: Window{..w, Writing: None}, Output: CannotSave{Name: w.Name, Reason: x.Reason}}\n",
+      "to": "\t\tEmit{Next: Window{..w, Ed: edit.After(w.Ed, edit.Saved), Writing: None}, Output: CannotSave{Name: w.Name, Reason: x.Reason}}\n",
       "rule": "A save that fails leaves the edits unsaved.",
       "killers": ["examples:editor-gui"]
     },
@@ -220,16 +220,16 @@
     {
       "name": "editor-search-escape-keeps-the-match", "origin": "wf10 GP2a",
       "file": "examples/editor-gui/edit/editor.ergo",
-      "from": "Enter[State]{Next: Editing{D: Doc{..d, Caret: f.Origin}}}",
-      "to": "Enter[State]{Next: Editing{D: d}}",
+      "from": "\t\tEnter{Next: Editing{D: Doc{..d, Caret: f.Origin}}}\n",
+      "to": "\t\tEnter{Next: Editing{D: d}}\n",
       "rule": "Escape from a search puts the caret back where the search started.",
       "killers": ["examples:editor-gui"]
     },
     {
       "name": "editor-selection-escape-stays", "origin": "wf10 GP2a",
       "file": "examples/editor-gui/edit/editor.ergo",
-      "from": "\t\tEnter[State]{Next: Editing{D: d}}\n\tcase Saved:\n\t\tStay[State]{Next: Selecting",
-      "to": "\t\tStay[State]{Next: Selecting{D: d, Anchor: l.Anchor}}\n\tcase Saved:\n\t\tStay[State]{Next: Selecting",
+      "from": "\t\tEnter{Next: Editing{D: d}}\n\tcase Saved:\n\t\tStay{Next: Selecting{D: Doc{..d, Dirty: false}, Anchor: l.Anchor}}\n",
+      "to": "\t\tStay[State]{Next: Selecting{D: d, Anchor: l.Anchor}}\n\tcase Saved:\n\t\tStay{Next: Selecting{D: Doc{..d, Dirty: false}, Anchor: l.Anchor}}\n",
       "rule": "Escape ends a selection.",
       "killers": ["examples:editor-gui"]
     },
@@ -324,8 +324,8 @@
     {
       "name": "editor-saved-stays-dirty", "origin": "wf10 GP2a",
       "file": "examples/editor-gui/edit/editor.ergo",
-      "from": "Stay[State]{Next: Editing{D: Doc{..d, Dirty: false}}}",
-      "to": "Stay[State]{Next: Editing{D: d}}",
+      "from": "\t\tStay{Next: Editing{D: Doc{..d, Dirty: false}}}\n",
+      "to": "\t\tStay{Next: Editing{D: d}}\n",
       "rule": "A saved document is not dirty.",
       "killers": ["cmd/ergo:TestEditorGuiAgreesWithControl"]
     },

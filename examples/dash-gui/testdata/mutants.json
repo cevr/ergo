@@ -44,8 +44,8 @@
     {
       "name": "dash-resume-leaves-it-paused", "origin": "wf10 GP4a",
       "file": "examples/dash-gui/panel/feed.ergo",
-      "from": "Enter[State]{Next: Live{P: p.P}}",
-      "to": "Stay[State]{Next: Paused{P: p.P}}",
+      "from": "\t\t\tEnter{Next: Live{P: p.P}}\n",
+      "to": "\t\t\tStay[State]{Next: Paused{P: p.P}}\n",
       "rule": "A resume ends a pause.",
       "killers": ["examples:dash-gui"]
     },
@@ -116,8 +116,8 @@
     {
       "name": "dash-stale-cannot-pause", "origin": "wf10 GP4a",
       "file": "examples/dash-gui/panel/feed.ergo",
-      "from": "Enter[State]{Next: Paused{P: t.P}}",
-      "to": "Reject",
+      "from": "\t\t\tEnter{Next: Paused{P: t.P}}\n",
+      "to": "\t\t\tReject\n",
       "rule": "A stale panel can be paused.",
       "killers": ["cmd/ergo:TestDashGuiAgreesWithControl"]
     },

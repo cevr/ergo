@@ -12,7 +12,7 @@
     {
       "name": "fk11-insert-key-ignores-next", "origin": "wf10/fk11a",
       "file": "examples/fk-board/board/board.ergo",
-      "from": "\tlet hi Option[string] = if i == len(c.Cards) { None } else { Some[string]{Value: c.Cards[i].Key} }\n",
+      "from": "\tlet hi Option[string] = if i == len(c.Cards) { None } else { Some{Value: c.Cards[i].Key} }\n",
       "to": "\tlet hi Option[string] = None\n",
       "rule": "A card's key is below the next card's, so keys keep the column's order (law SortKeysStrictlyIncrease).",
       "anchor": {"tests": ["examples:fk-board"]}, "killers": ["examples:fk-board"]
@@ -116,7 +116,7 @@
     {
       "name": "fk11-shelf-forgets", "origin": "wf10/fk11a",
       "file": "examples/fk-board/memory/shelf.ergo",
-      "from": "\ts.saved.Set(Some[[]board.Column]{Value: columns})\n",
+      "from": "\ts.saved.Set(Some{Value: columns})\n",
       "to": "",
       "rule": "A load gives the last save (law board.Store.LoadGivesTheLastSave for Shelf).",
       "anchor": {"tests": ["examples:fk-board"]}, "killers": ["examples:fk-board"]
