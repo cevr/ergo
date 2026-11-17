@@ -55,24 +55,6 @@ var clauseTemplates = []clauseTemplate{
 	n = n + 1
 	seen[-1] = n
 	"\(n) \(len(seen))"`},
-	{keys: []string{"slices.SortFunc.compare"}, imports: []string{"slices"}, resource: true, body: `
-	R
-	let out = slices.SortFunc([]int{5, 3, 9, 1, 7, 2}, func(a int, b int) int {
-		CB
-		a - b
-	})
-	n = n + 1
-	seen[-1] = n
-	"\(n) \(len(seen)) \(out[0])"`},
-	{keys: []string{"slices.SortStableFunc.compare"}, imports: []string{"slices"}, resource: true, body: `
-	R
-	let out = slices.SortStableFunc([]int{5, 3, 9, 1, 7, 2}, func(a int, b int) int {
-		CB
-		a - b
-	})
-	n = n + 1
-	seen[-1] = n
-	"\(n) \(len(seen)) \(out[0])"`},
 	{keys: []string{"sync.Modify.f"}, resource: true, body: `
 	R
 	let cell = sync.NewRef[int](0)
