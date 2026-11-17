@@ -1017,9 +1017,9 @@ func (c *checker) constraintExpr(f *syntax.Field) syntax.Expr {
 		return nil
 	}
 	if id, ok := f.Type.(*syntax.Ident); ok && id.Name == "any" && c.lookupType("any", nil) == nil {
-		// The parser took every `any` a constrained group follows
-		// (Field.Any); this one gives nothing (types.md, Generics 2).
-		c.errorf(f.Type, CodeUnknown, "Ergo has no any; a parameter without a constraint is written bare, [T], and any only ends such a group before a constrained one, [E any, K comparable] (types.md, Generics 2)")
+		// No exception: `[E any, K comparable]` too (q226; types.md,
+		// Generics 2).
+		c.errorf(f.Type, CodeUnknown, "Ergo has no any; a parameter without a constraint is written bare, [T], after the constrained ones: [K comparable, E] (types.md, Generics 2)")
 		return nil
 	}
 	return f.Type
@@ -1202,15 +1202,14 @@ func (c *checker) unionType(n *Named, spec *syntax.InterfaceType, ctx *typeCtx) 
 // typeCtx is the context of a type expression: the type parameters in scope
 // and the rules for unbound one-letter names (rows-and-constraints §3).
 type typeCtx struct {
-	params   map[string]*TypeParam // bracket and receiver parameters (196g: every parameter is declared)
-	method   bool                  // a method or interface method: no type parameters of its own (D6)
-	hostRecv string                // a binding method's receiver name, usable in takes
-	decl     bool                  // a type declaration: bracket parameters only
-	field    bool                  // a struct field: *T is not a field type (types.md, Borrows 1)
-	param    bool                  // a parameter or receiver: *T allowed
-	textTop  syntax.Expr           // a parameter's whole type: fs.Text allowed there (mappedtext.go)
-	scope    *Scope
-	lit      *litParams // a function literal's signature: its untyped parameters (D-E1)
+	params  map[string]*TypeParam // bracket and receiver parameters (196g: every parameter is declared)
+	method  bool                  // a method or interface method: no type parameters of its own (D6)
+	decl    bool                  // a type declaration: bracket parameters only
+	field   bool                  // a struct field: *T is not a field type (types.md, Borrows 1)
+	param   bool                  // a parameter or receiver: *T allowed
+	textTop syntax.Expr           // a parameter's whole type: fs.Text allowed there (mappedtext.go)
+	scope   *Scope
+	lit     *litParams // a function literal's signature: its untyped parameters (D-E1)
 }
 
 // litParams carries a function literal's expected function type into its
@@ -1369,9 +1368,7 @@ func (c *checker) typExpr0(x syntax.Expr, ctx *typeCtx) Type {
 	case *syntax.FuncType:
 		// A parameter written own may outlive the call it is passed to or
 		// run on another task (196e; ESC1; q168); only a parameter's type is
-		// non-escaping without it (writtenParamType). The retired word
-		// escaping is S108 naming own; it keeps its fact so that one
-		// diagnostic says it.
+		// non-escaping without it (writtenParamType).
 		inner := typeCtx{}
 		if ctx != nil {
 			inner = *ctx
@@ -1382,13 +1379,6 @@ func (c *checker) typExpr0(x syntax.Expr, ctx *typeCtx) Type {
 			c.errorIn(x, x.EntryPos, x.EntryPos+syntax.Pos(len("entry")), CodeType, "entry func(…) is written only as a parameter's type: the send a work is given lives no longer than the call that got it (runtime.md, Machines and actors 14)")
 		}
 		inner.field, inner.param = false, false
-		if x.Escaping.IsValid() && !c.escapingSeen[x] {
-			if c.escapingSeen == nil {
-				c.escapingSeen = map[*syntax.FuncType]bool{}
-			}
-			c.escapingSeen[x] = true
-			c.errorf(x, CodeType, "escaping is gone: write own before the parameter's function type, as in f own func() int; ergo fix rewrites it")
-		}
 		sig := c.signature(x, &inner)
 		// A written function type's parameter names declare its
 		// parameters (Info.Defs), as an operation's do (defParams); a
@@ -2180,11 +2170,11 @@ func (c *checker) slotKinds(head syntax.Expr) []Kind {
 
 // writtenParamType is the type of the parameter field whose type is
 // written as x and resolves to t: a parameter written as a function type
-// without `escaping` or `own` is non-escaping (196e; escaping.go), a
+// without `own` is non-escaping (196e; escaping.go), a
 // function's and a law's alike. A named function type is escaping, as a
 // field's is.
 func writtenParamType(field *syntax.Field, t Type) Type {
-	if ft, ok := unparen(field.Type).(*syntax.FuncType); ok && !ft.Escaping.IsValid() && field.Own == nil {
+	if ft, ok := unparen(field.Type).(*syntax.FuncType); ok && field.Own == nil {
 		if s, ok := t.(*Signature); ok {
 			ne := *s
 			ne.NonEscaping = true
@@ -2250,9 +2240,6 @@ func (c *checker) signature(ft *syntax.FuncType, ctx *typeCtx) *Signature {
 	if ft.Needs != nil {
 		sig.Uses = c.rowExpr(ft.Needs.Names, KindUses, &rctx)
 	}
-	if ft.Takes != nil {
-		c.takesClause(ft.Takes, sig, ctx.method, ctx.hostRecv)
-	}
 	return sig
 }
 
@@ -2276,7 +2263,6 @@ func (c *checker) funcSig(f *Func) *Signature {
 	d := f.Decl
 	ctx := &typeCtx{params: map[string]*TypeParam{}}
 	if c.pkg.Host() && d.Recv != nil && len(d.Recv.List) > 0 && len(d.Recv.List[0].Names) > 0 {
-		ctx.hostRecv = d.Recv.List[0].Names[0].Name
 		ctx.method = true
 	}
 	ownRecv := c.pkg.Host() && d.Recv != nil && len(d.Recv.List) > 0 && d.Recv.List[0].Own != nil

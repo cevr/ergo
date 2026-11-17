@@ -3,7 +3,6 @@ package lower
 import (
 	"slices"
 	"sort"
-	"strconv"
 	"strings"
 
 	"ergo.local/prototype/internal/sketch/check"
@@ -93,21 +92,14 @@ func RewriteChecksCached(u Unit, run func(files []File, laws []string) (string, 
 		}
 		laws, insts = append(laws, ev.asked...), append(insts, ev.askedInsts...)
 		t := u
-		t.Rewrite, t.Instances, t.Posts = nil, insts, nil
+		t.Rewrite, t.Instances = nil, insts
 		t.ImportLaws = importLawRuns(u, laws)
-		for _, law := range laws {
-			if law.Rewrite == nil {
-				// A post law's fact holds after its operation from every
-				// state, so its check starts from a drawn one.
-				t.Posts = append(t.Posts, law)
-			}
-		}
 		var titles []string
 		keys := map[string]string{}
 		var out string
 		for _, law := range laws {
 			title := law.Title(u.Package)
-			if key, ok := checkRunKey(u.Package, law, insts, slices.Contains(t.Posts, law)); ok {
+			if key, ok := checkRunKey(u.Package, law, insts); ok {
 				if text, hit := store.Get(key); hit {
 					out += text
 					continue
@@ -178,11 +170,12 @@ func RewriteChecksCached(u Unit, run func(files []File, laws []string) (string, 
 // checkRunKey is the store's key of the check run of law in the check
 // build of pkg (lawcache): the law's title, each binding's label and
 // TargetDigest, in order, the site instances of the law the build takes,
-// in order, whether it runs as a post law, and the seed; for each named
-// context it runs under, the context, why it does not run, and its
-// ContextDigest.
-func checkRunKey(pkg *check.Package, law *check.Law, insts []RewriteInstance, post bool) (string, bool) {
-	parts := []string{"check run", law.Title(pkg), RewriteCheckSeed, strconv.FormatBool(post)}
+// in order, and the seed; for each named context it runs under, the
+// context, why it does not run, and its ContextDigest. The fourth part is
+// "false", where a post law (gone with the rewrite guard, SIMPLIFY U6) wrote
+// "true": the keys of the ledgers already written stay the same.
+func checkRunKey(pkg *check.Package, law *check.Law, insts []RewriteInstance) (string, bool) {
+	parts := []string{"check run", law.Title(pkg), RewriteCheckSeed, "false"}
 	found := false
 	for _, r := range pkg.LawRuns {
 		if r.Law != law {
@@ -260,7 +253,7 @@ func importRules(u Unit) map[*check.Named][]rwRule {
 }
 
 // HasRewriteLaws reports whether u's build may rewrite: its package or
-// an import declares a rewrite or post law a provider's run checks. A
+// an import declares a rewrite law a provider's run checks. A
 // unit with none reads no ledger.
 func HasRewriteLaws(u Unit) bool {
 	return len(newRewriter(u.Package, nil).rules) > 0 || len(importRules(u)) > 0

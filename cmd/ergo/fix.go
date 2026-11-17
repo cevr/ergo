@@ -28,12 +28,11 @@ DIR is under a PATH. --go also reads the Ergo programs that .go files hold
 in string literals, each as a program of its own, and edits the literals.
 It prints what it wrote and each pair it could not write, with the repair.
 
-Then it respells the old modes: takes and escaping become own, and the
-borrow *T written outside a Go binding becomes mut T (with --go, in the
-Go string literals too).
+Then it respells the borrow *T written outside a Go binding as mut T
+(with --go, in the Go string literals too).
 
 Then, for each PATH that is a .ergo file or a folder holding .ergo files,
-it writes the fails, needs and takes clauses that the signatures of the
+it writes the fails and needs clauses and the own words that the signatures of the
 file, or of the package in the folder and the local packages it imports,
 are missing (q137: every function writes its clauses). It only adds clause
 elements and the imports they need; it never removes an element and never
@@ -105,22 +104,9 @@ func fixCommand(args []string) error {
 		}
 		fmt.Fprint(out, impl.Text())
 	}
-	// The keep mode's old spellings (takes, escaping) become own (EXM1).
-	// Syntactic: it reads every file under the paths, bindings included,
-	// so the clause pass below checks the new spelling.
-	modes, err := fix.RunModes(fix.Options{Paths: paths, Write: write, Go: goLits})
-	if err != nil {
-		return exitStatusError{code: 1, message: "ergo fix: " + err.Error()}
-	}
-	if text := modes.Text(); text != "" {
-		out := os.Stdout
-		if asJSON {
-			out = os.Stderr // stdout holds only the JSON
-		}
-		fmt.Fprint(out, text)
-	}
 	// The borrow *T becomes the mode word mut T outside a Go binding
-	// (MODES-1; q169). Syntactic, like the keep mode's pass above.
+	// (MODES-1; q169). Syntactic: it reads every file under the paths,
+	// bindings included, so the clause pass below checks the new spelling.
 	muts, err := fix.RunMut(fix.Options{Paths: paths, Write: write, Go: goLits})
 	if err != nil {
 		return exitStatusError{code: 1, message: "ergo fix: " + err.Error()}

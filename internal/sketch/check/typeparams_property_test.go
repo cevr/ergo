@@ -17,9 +17,8 @@ var typeParamsSeed = flag.Uint64("typeparams.seed", 0, "run TestTypeParamGroups 
 // TestTypeParamGroups (fu8b) is a seeded property of the one grouping rule
 // of a type parameter list (grammar.md, Declarations 3): a constraint
 // applies to the names written before it, back to the previous constraint;
-// names at the end without one have none; and `any` ends an unconstrained
-// group only where a constrained group follows it, anywhere else it is
-// S104. A generator writes lists of 1 to 5 groups of 1 to 3 names, each
+// names at the end without one have none; and `any` is S104 everywhere
+// (q226 deleted the group marker). A generator writes lists of 1 to 5 groups of 1 to 3 names, each
 // followed by nothing, any, comparable, ordered or number, in a type or a
 // function declaration. A model reads the same words in order and gives
 // each name its constraint and each `any` its verdict. The checker's
@@ -29,8 +28,8 @@ var typeParamsSeed = flag.Uint64("typeparams.seed", 0, "run TestTypeParamGroups 
 // source.
 //
 // A declared function f is then called from a generic g that declares
-// the same names in a shuffled order, each in a group of its own with f's
-// constraint or none (the GP report: a call of show[S, E comparable, …]
+// the same names in a shuffled order, each with f's constraint in a group
+// of its own, or bare after them (the GP report: a call of show[S, E comparable, …]
 // from [E comparable, S, …]). The call is inferred, or goes through the
 // uncalled written instance f[T0, T1, …], whose arguments bind f's
 // parameters by position, each to g's parameter of the same name. Either
@@ -49,7 +48,7 @@ func TestTypeParamGroups(t *testing.T) {
 		seeds = []uint64{*typeParamsSeed}
 	}
 	words := []string{"", "any", "comparable", "ordered", "number"}
-	admitted, refused := 0, 0
+	refused := 0
 	checked, refusedCalls, hinted, hintedInstance := 0, 0, 0, 0
 	for _, seed := range seeds {
 		r := rand.New(rand.NewPCG(seed, 0x7b))
@@ -88,19 +87,10 @@ func TestTypeParamGroups(t *testing.T) {
 		for i, s := range seq {
 			if s[0] == '=' {
 				if s == "=any" {
-					next := ""
-					for _, u := range seq[i+1:] {
-						if u[0] == '=' {
-							next = u
-							break
-						}
-					}
-					if next == "" || next == "=any" {
-						wantDiags = append(wantDiags, "S104:1")
-						refused++
-					} else {
-						admitted++
-					}
+					// No exception (q226): every any is S104, and the
+					// names it follows have no constraint.
+					wantDiags = append(wantDiags, "S104:1")
+					refused++
 				}
 				continue
 			}
@@ -186,12 +176,12 @@ func TestTypeParamGroups(t *testing.T) {
 			}
 		}
 	}
-	t.Logf("seeds %d..%d: %d any admitted, %d refused; calls from a shuffled list: %d checked, %d refused, %d with the group hint (%d through a written instance)", seeds[0], seeds[len(seeds)-1], admitted, refused, checked, refusedCalls, hinted, hintedInstance)
+	t.Logf("seeds %d..%d: %d any refused; calls from a shuffled list: %d checked, %d refused, %d with the group hint (%d through a written instance)", seeds[0], seeds[len(seeds)-1], refused, checked, refusedCalls, hinted, hintedInstance)
 	if *typeParamsSeed == 0 && (hintedInstance == 0 || hintedInstance == hinted) {
 		t.Errorf("%d of %d hinted calls go through a written instance: both forms must occur", hintedInstance, hinted)
 	}
-	if *typeParamsSeed == 0 && (admitted == 0 || refused == 0) {
-		t.Errorf("the generator wrote %d admitted and %d refused any: it must write both", admitted, refused)
+	if *typeParamsSeed == 0 && refused == 0 {
+		t.Errorf("the generator wrote no any: it must write some")
 	}
 	if *typeParamsSeed == 0 && (checked == 0 || refusedCalls == hinted || hinted == 0) {
 		t.Errorf("the calls reach %d checked, %d refused and %d hinted: each verdict must occur", checked, refusedCalls, hinted)
@@ -209,18 +199,18 @@ func callerOf(r *rand.Rand, names []string, want map[string]string) (string, map
 	for _, n := range order {
 		kept[n] = want[n] != "" && r.IntN(3) > 0
 	}
-	var list, params, args []string
+	// The constrained names first, each in a group of its own; the bare
+	// ones after them, since a bare name before a constraint would take it.
+	var list, bare, params, args []string
 	for i, n := range order {
-		switch {
-		case kept[n]:
+		if kept[n] {
 			list = append(list, n+" "+want[n])
-		case i+1 < len(order) && kept[order[i+1]]:
-			list = append(list, n+" any") // ends an unconstrained group before a constrained one
-		default:
-			list = append(list, n)
+		} else {
+			bare = append(bare, n)
 		}
 		params = append(params, fmt.Sprintf("q%d %s", i, n))
 	}
+	list = append(list, bare...)
 	for _, n := range names {
 		args = append(args, fmt.Sprintf("q%d", slices.Index(order, n)))
 	}
@@ -242,10 +232,8 @@ func callerModel(names []string, want map[string]string, kept map[string]bool, g
 		}
 		hint, cons, members := "", want[n], groupOf[n]
 		if i := slices.Index(members, n); i < len(members)-1 {
-			fix := n + " any, " + strings.Join(members[i+1:], ", ") + " " + cons
-			if i > 0 {
-				fix = strings.Join(members[:i], ", ") + " " + cons + ", " + fix
-			}
+			rest := append(slices.Clone(members[:i]), members[i+1:]...)
+			fix := strings.Join(rest, ", ") + " " + cons + ", " + n
 			hint = fmt.Sprintf("; [%s %s] constrains %s as it does %s: write [%s] to leave %s unconstrained", strings.Join(members, ", "), cons, n, members[len(members)-1], fix, n)
 		}
 		return fmt.Sprintf("S108 %s does not satisfy the constraint %s of f's %s: %s is not %s%s (types.md, Generics 2)", n, cons, n, n, cons, hint)

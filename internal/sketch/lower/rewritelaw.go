@@ -10,10 +10,9 @@ import (
 	"ergo.local/prototype/internal/sketch/syntax"
 )
 
-// A rewrite law (types.md, Laws 14; check.Rewrite) `law L(params) [when
-// R() == C] { lhs } == { rhs }` holds for a provider P when, from
-// every state a drawn prefix of the owner's operations reaches (and the
-// guard admits), `prefix; lhs; cont` and `prefix; rhs; cont` read the same:
+// A rewrite law (types.md, Laws 14; check.Rewrite) `law L(params) { lhs }
+// == { rhs }` holds for a provider P when, from every state a drawn prefix
+// of the owner's operations reaches, `prefix; lhs; cont` and `prefix; rhs; cont` read the same:
 // every result of a drawn continuation cont, then every read operation (no
 // parameters, one result). Each side runs on its own fresh provider, which
 // P's constructor builds from the case's arguments, so P must be
@@ -39,7 +38,7 @@ const rewriteSteps = 5
 
 // rewritePrefix bounds a case's drawn prefix, zero to rewritePrefix-1
 // operations, and rewriteCases is the number of drawn cases of a rewrite
-// law's run and of a post law's run in the build's check. A law that may
+// law's run in the build's check. A law that may
 // drive code is checked from deep states: the audit's rwdeep law, false only at the state nine
 // operations of Inc (+1), Twice (+2) and Read reach, is refuted in a case
 // with chance 0.0436 at these bounds (counted exactly: the prefix length
@@ -64,22 +63,14 @@ func (l *lowerer) rewriteSide(law *check.Law, right bool) string {
 	return l.pkgName(pkgKey{kind, law}, l.lawFunc(law)+suffix)
 }
 
-func (l *lowerer) rewriteGuard(law *check.Law) string {
-	return l.pkgName(pkgKey{"rewriteguard", law}, l.lawFunc(law)+"When")
-}
-
 // rewriteDecl lowers a rewrite law's sides to Go functions of the test
-// build, `func ergoLawTLLeft(env *Env, params...) ([]string, error)` and its Right, and
-// its guard, when it has one, to `func ergoLawTLWhen(env *Env) (bool,
-// error)`. A side's bare operation calls call the provider the case binds
-// into env, as a member law's do.
+// build, `func ergoLawTLLeft(env *Env, params...) ([]string, error)` and
+// its Right. A side's bare operation calls call the provider the case
+// binds into env, as a member law's do.
 func (l *lowerer) rewriteDecl(law *check.Law) {
 	lhs, rhs := law.Decl.RewriteSides()
 	l.rewriteFunc(law, l.rewriteSide(law, false), lhs.List, nil, true)
 	l.rewriteFunc(law, l.rewriteSide(law, true), rhs.List, nil, true)
-	if law.Decl.RewriteGuard() != nil {
-		l.rewriteFunc(law, l.rewriteGuard(law), law.Decl.Body.List[:1], check.Typ[check.Bool], false)
-	}
 }
 
 func (l *lowerer) rewriteFunc(law *check.Law, name string, list []syntax.Stmt, result check.Type, params bool) {
@@ -184,12 +175,9 @@ func (l *lowerer) constGo(t check.Type, v constant.Value, site syntax.Node) stri
 // the runner b (see the top of this file). A case draws the constructor's
 // arguments, the law's parameters (a site instance case sets its constant
 // ones), a prefix and a continuation, and runs each side on a provider of
-// its own: the prefix, the guard (a case it refuses counts as not
-// admitted), the side's function, then the continuation and the reads,
-// whose results it shows as Ergo literals. Two sides that read differently
-// refute the law; a guard that reads differently on the two fresh
-// providers says the provider is not deterministic. A run no case of which
-// the guard admits is a skip, never a pass.
+// its own: the prefix, the side's function, then the continuation and the
+// reads, whose results it shows as Ergo literals. Two sides that read
+// differently refute the law.
 func (l *lowerer) rewriteRuns(b *strings.Builder, law *check.Law, label string, p check.LawProvider, scope *namer, env, seed, failed, at string) {
 	if l.valueProof(b, law, label, p, scope, env, failed, at) {
 		return
@@ -332,24 +320,20 @@ func (l *lowerer) rewriteCompare(b *strings.Builder, law *check.Law, label strin
 		}
 		shown = append(shown, strconv.Quote(", "+what+" = ["), l.helper("strings")+".Join("+shownList+", \", \")", strconv.Quote("]"))
 	}
-	// The side: a fresh provider, the prefix, the guard, the side, the
-	// continuation and the reads.
+	// The side: a fresh provider, the prefix, the side, the continuation
+	// and the reads.
 	side, right := inner.alloc("side"), inner.alloc("right")
-	obs, admitted, e, err := inner.alloc("obs"), inner.alloc("admitted"), inner.alloc("e"), inner.alloc("err")
+	obs, e, err := inner.alloc("obs"), inner.alloc("e"), inner.alloc("err")
 	field := e + "." + l.envField(law.Owner.Type.(*check.Named))
-	w(side + " := func(" + right + " bool) (" + obs + " []string, " + admitted + " bool) {")
+	w(side + " := func(" + right + " bool) (" + obs + " []string) {")
 	w("\t" + e + " := *" + env)
 	src.bind(w, fc, inner, e, field)
 	s := inner.alloc("s")
 	w("\tfor _, " + s + " := range " + steps[0] + " { " + s + "(" + field + ") }")
-	if rw.Guard != nil {
-		g := inner.alloc("g")
-		w("\tif " + g + ", " + err + " := " + l.rewriteGuard(law) + "(&" + e + "); " + err + " != nil || !" + g + " { return nil, false }")
-	}
 	callArgs := strings.Join(append([]string{"&" + e}, args...), ", ")
 	w("\tvar " + err + " error")
 	w("\tif " + right + " { " + obs + ", " + err + " = " + l.rewriteSide(law, true) + "(" + callArgs + ") } else { " + obs + ", " + err + " = " + l.rewriteSide(law, false) + "(" + callArgs + ") }")
-	w("\tif " + err + " != nil { return []string{\"fails \" + " + err + ".Error()}, true }")
+	w("\tif " + err + " != nil { return []string{\"fails \" + " + err + ".Error()} }")
 	w("\tfor _, " + s + " := range " + steps[1] + " { " + obs + " = append(" + obs + ", " + s + "(" + field + ")) }")
 	it := law.Owner.Type.(*check.Named).Underlying().(*check.Interface)
 	for _, m := range it.Methods {
@@ -358,25 +342,19 @@ func (l *lowerer) rewriteCompare(b *strings.Builder, law *check.Law, label strin
 			w("\t" + obs + " = append(" + obs + ", func(" + pr + " " + ops + ") string { " + l.rewriteObserve(m, pr, task, nil, law.Decl) + " }(" + field + "))")
 		}
 	}
-	w("\treturn " + obs + ", true")
+	w("\treturn " + obs)
 	w("}")
-	left, okL, rgt, okR, k := inner.alloc("left"), inner.alloc("okLeft"), inner.alloc("rgt"), inner.alloc("okRight"), inner.alloc("k")
-	body := left + ", " + okL + " := " + side + "(false); " + rgt + ", " + okR + " := " + side + "(true); " +
-		"if " + okL + " != " + okR + " { " + l.helper("AssertFail") + "(" + at + ", \"the guard reads differently on two fresh providers: the provider is not deterministic\") }; " +
-		"if !" + okL + " { return nil }; " + r + ".admitted++; " +
+	left, rgt, k := inner.alloc("left"), inner.alloc("rgt"), inner.alloc("k")
+	body := left + " := " + side + "(false); " + rgt + " := " + side + "(true); " + r + ".admitted++; " +
 		"for " + k + " := 0; " + k + " < len(" + left + ") || " + k + " < len(" + rgt + "); " + k + "++ { " +
 		"if " + k + " >= len(" + left + ") || " + k + " >= len(" + rgt + ") || " + left + "[" + k + "] != " + rgt + "[" + k + "] { " +
 		l.helper("AssertFail") + "(" + at + ", \"the sides read differently: left \" + " + l.helper("strings") + ".Join(" + left + ", \", \") + \"; right \" + " + l.helper("strings") + ".Join(" + rgt + ", \", \")) } }; return nil"
 	b.WriteString("\t\t\treturn func() string { return " + strings.Join(shown, " + ") + " }, func() error { " + body + " }\n\t\t\t})\n")
 	b.WriteString("\t\t}\n")
-	why := "no case reaches a state its guard admits"
-	b.WriteString("\t\tif " + ok + " && " + r + ".admitted == 0 {\n\t\t\t" + fmtPkg + ".Println(" + strconv.Quote("skip "+label+": "+why) + ")\n")
-	b.WriteString("\t\t\t" + l.helper("Record") + "(" + strconv.Quote(label) + ", nil, " + strconv.Quote(why) + ")\n")
-	b.WriteString("\t\t} else {\n")
-	b.WriteString("\t\t\tif " + ok + " {\n\t\t\t\t" + fmtPkg + ".Println(" + strconv.Quote("ok "+label+" (") + " + " + conv + ".Itoa(" + r + ".admitted) + " + strconv.Quote(" cases, prefixes up to ") + " + " + conv + ".Itoa(" + r + ".deepest) + " + strconv.Quote(" operations)") + ")\n")
-	b.WriteString("\t\t\t} else {\n\t\t\t\t" + failed + "++\n")
-	b.WriteString("\t\t\t\t" + l.replayLine(law, strconv.Quote("--seed ")+" + "+conv+".FormatUint("+seed+", 10)") + "\n\t\t\t}\n")
-	b.WriteString("\t\t\t" + l.helper("Record") + "(" + strconv.Quote(label) + ", " + r + ", \"\")\n\t\t}\n\t}\n")
+	b.WriteString("\t\tif " + ok + " {\n\t\t\t" + fmtPkg + ".Println(" + strconv.Quote("ok "+label+" (") + " + " + conv + ".Itoa(" + r + ".admitted) + " + strconv.Quote(" cases, prefixes up to ") + " + " + conv + ".Itoa(" + r + ".deepest) + " + strconv.Quote(" operations)") + ")\n")
+	b.WriteString("\t\t} else {\n\t\t\t" + failed + "++\n")
+	b.WriteString("\t\t\t" + l.replayLine(law, strconv.Quote("--seed ")+" + "+conv+".FormatUint("+seed+", 10)") + "\n\t\t}\n")
+	b.WriteString("\t\t" + l.helper("Record") + "(" + strconv.Quote(label) + ", " + r + ", \"\")\n\t}\n")
 }
 
 // rewriteObserve is the Go body of a closure over the provider pv that
@@ -405,71 +383,4 @@ func (l *lowerer) rewriteObserve(m *check.Method, pv, task string, args []string
 		return "if err := " + call + "; err != nil { return \"fails \" + err.Error() }; return \"\""
 	}
 	return call + "; return \"\""
-}
-
-// postRun reports a post law the unit runs from reached states
-// (Unit.Posts): one slot, its owner's, built by a constructor.
-func (l *lowerer) postRun(law *check.Law, b []check.LawProvider) bool {
-	if len(b) != 1 || b[0].Ctor == nil || len(law.Slots) != 1 || law.Slots[0].Param >= 0 || lawGenericOwner(law) != nil {
-		return false
-	}
-	for _, p := range l.tests.posts {
-		if p == law {
-			return true
-		}
-	}
-	return false
-}
-
-// drawPrefix writes the draw of a case's prefix, zero to rewritePrefix-1
-// operations of the law's owner whose parameters are basic, each a
-// closure over its drawn arguments that calls it on a provider of p's
-// slot, adds the prefix to shown, and returns the list's Go name.
-func (l *lowerer) drawPrefix(b *strings.Builder, law *check.Law, p check.LawProvider, r, task string, inner *namer, shown *[]string) string {
-	tc := &typeCtx{l: l, site: law.Decl}
-	ops := tc.goType(p.Slot)
-	w := func(s string) { b.WriteString("\t\t\t" + s + "\n") }
-	var steps []*check.Method
-	for _, m := range p.Slot.Underlying().(*check.Interface).Methods {
-		basic := true
-		for _, prm := range m.Sig.Params {
-			if _, ok := underlying(prm.Type).(*check.Basic); !ok {
-				basic = false
-			}
-		}
-		if basic {
-			steps = append(steps, m)
-		}
-	}
-	list, shownList, n, j := inner.alloc("prefix"), inner.alloc("prefixShown"), inner.alloc("n"), inner.alloc("j")
-	depth := strconv.Itoa(testDepth)
-	w("var " + list + " []func(" + ops + ") string")
-	w("var " + shownList + " []string")
-	if len(steps) > 0 {
-		w(n + " := " + r + ".intn(" + strconv.Itoa(rewritePrefix) + ")")
-		w("if " + n + " > " + r + ".deepest { " + r + ".deepest = " + n + " }")
-		w("for " + j + " := 0; " + j + " < " + n + "; " + j + "++ {")
-		w("\tswitch " + r + ".intn(" + strconv.Itoa(len(steps)) + ") {")
-		for k, m := range steps {
-			w("\tcase " + strconv.Itoa(k) + ":")
-			var margs, mshown []string
-			for _, prm := range m.Sig.Params {
-				a := inner.alloc("a")
-				w("\t\t" + a + " := " + l.genExpr(prm.Type, r, depth, inner, law.Decl))
-				margs = append(margs, a)
-				mshown = append(mshown, l.litExpr(prm.Type, a, law.Decl))
-			}
-			text := strconv.Quote(m.Name + "(")
-			if len(mshown) > 0 {
-				text += " + " + strings.Join(mshown, ` + ", " + `)
-			}
-			w("\t\t" + shownList + " = append(" + shownList + ", " + text + " + \")\")")
-			pv := inner.alloc("p")
-			w("\t\t" + list + " = append(" + list + ", func(" + pv + " " + ops + ") string { " + l.rewriteObserve(m, pv, task, margs, law.Decl) + " })")
-		}
-		w("\t}")
-		w("}")
-	}
-	*shown = append(*shown, strconv.Quote(", prefix = ["), l.helper("strings")+".Join("+shownList+", \", \")", strconv.Quote("]"))
-	return list
 }

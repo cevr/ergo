@@ -5,18 +5,14 @@ import (
 )
 
 // Rewrite is the checked form of a rewrite law (types.md, Laws 14):
-// `law L(params) [when R() == C] rewrite { lhs } to { rhs }`. Lhs and Rhs
-// are straight-line calls of the owner's own operations. Const marks, by
-// parameter index, the parameters that Rhs uses inside a computed
-// expression: a site must pass a constant for each, which the lowering
-// computes the expression from. Every other parameter passes through.
+// `law L(params) { lhs } == { rhs }`. Lhs and Rhs are straight-line calls
+// of the owner's own operations. Const marks, by parameter index, the
+// parameters that Rhs uses inside a computed expression: a site must pass
+// a constant for each, which the lowering computes the expression from.
+// Every other parameter passes through.
 type Rewrite struct {
-	// Guard is the read operation R of `when R() == C`, nil without a
-	// guard; GuardValue is C.
-	Guard      *Method
-	GuardValue syntax.Expr
-	Lhs, Rhs   []RewriteCall
-	Const      []bool
+	Lhs, Rhs []RewriteCall
+	Const    []bool
 	// Steps are the owner's operations a run draws into a case's prefix
 	// and continuation: each whose parameters have generators, in order.
 	Steps []*Method
@@ -46,7 +42,7 @@ const (
 	maxRewriteRhs = 8
 )
 
-// rewriteLaw checks the guard and both sides of a rewrite law in the
+// rewriteLaw checks both sides of a rewrite law in the
 // law's frame, then its shape (rewriteShape). Each side is a block of its
 // own, so a side's locals do not reach the other; each side's escaping
 // failures are its own row, and the two rows must be equal.
@@ -59,9 +55,6 @@ func (c *checker) rewriteLaw(law *Law, tg *target) {
 			c.errorf(law.Decl.Name, CodeType, "a rewrite law is a member of an operation type, not of a machine")
 		}
 		return
-	}
-	if g := law.Decl.RewriteGuard(); g != nil {
-		c.condition(g)
 	}
 	tg.errors = newRow()
 	c.block(lhsB)
@@ -80,8 +73,6 @@ func (c *checker) rewriteLaw(law *Law, tg *target) {
 
 // rewriteShape checks the shape rules of a rewrite law and returns its
 // checked form, or nil after a diagnostic:
-//   - the guard is `R() == C`, R a read operation of the owner with no
-//     parameters, C a closed expression (no parameter, no call);
 //   - each side is a list of calls of the owner's operations, `Op(…)` or
 //     `try Op(…)`: one to maxRewriteLhs on the left, at most maxRewriteRhs
 //     on the right;
@@ -112,27 +103,6 @@ func (c *checker) rewriteShape(law *Law) *Rewrite {
 		return i, ok
 	}
 	ok := true
-	if g := d.RewriteGuard(); g != nil {
-		b, isEq := unparen(g).(*syntax.BinaryExpr)
-		var read *Method
-		if isEq && b.Op == syntax.EQL {
-			if call, isCall := unparen(b.X).(*syntax.CallExpr); isCall && len(call.Args) == 0 {
-				if info := c.pkg.Info.Calls[call]; info != nil && info.Kind == CallLawOp && len(info.Op.Sig.Params) == 0 && len(info.Op.Sig.Results) == 1 && info.Op.Sig.Errors.Empty() {
-					read = info.Op
-				}
-			}
-		}
-		switch {
-		case read == nil:
-			c.errorf(g, CodeType, "a rewrite law's guard is R() == C, R an operation of %s with no parameters that reads one value", law.Owner.Name)
-			ok = false
-		case !c.closedExpr(b.Y, param):
-			c.errorf(b.Y, CodeType, "a rewrite law's guard compares R() with a constant: no parameter, no call")
-			ok = false
-		default:
-			rw.Guard, rw.GuardValue = read, b.Y
-		}
-	}
 	side := func(b *syntax.BlockStmt, what string, max int) ([]RewriteCall, bool) {
 		var out []RewriteCall
 		good := true
@@ -251,34 +221,14 @@ func sideCall(s syntax.Stmt) (*syntax.CallExpr, bool) {
 	return call, try
 }
 
-// closedExpr reports whether x names no parameter and calls nothing: a
-// constant of its type, a guard's C.
-func (c *checker) closedExpr(x syntax.Expr, param map[*Var]int) bool {
-	closed := true
-	syntax.Inspect(x, func(n syntax.Node) bool {
-		switch n := n.(type) {
-		case *syntax.CallExpr:
-			if info := c.pkg.Info.Calls[n]; info == nil || info.Kind != CallConversion {
-				closed = false
-			}
-		case *syntax.Ident:
-			if _, isVar := c.pkg.Info.Uses[n].(*Var); isVar {
-				closed = false
-			}
-		}
-		return closed
-	})
-	return closed
-}
-
 // checkUnfoldCycles is S108 at a rewrite law of an operation type whose
-// unfold laws (no guard, one left call) unfold again: an operation reaches
+// unfold laws (one left call) unfold again: an operation reaches
 // itself through the operations their right sides call (types.md, Laws 14).
 func (c *checker) checkUnfoldCycles() {
 	byOwner := map[*TypeName][]*Law{}
 	var owners []*TypeName
 	for _, law := range c.pkg.Laws {
-		if law.Rewrite == nil || law.Rewrite.Guard != nil || len(law.Rewrite.Lhs) != 1 {
+		if law.Rewrite == nil || len(law.Rewrite.Lhs) != 1 {
 			continue
 		}
 		if byOwner[law.Owner] == nil {

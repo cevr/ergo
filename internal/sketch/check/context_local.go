@@ -181,7 +181,6 @@ func (c *checker) localContextLet(d *syntax.VarDecl, spec *syntax.VarSpec, lit *
 	sum := &target{name: t.name, errors: newRow(), uses: newRow(), resultKnown: true}
 	c.fn.t = sum
 	c.fn.branches = append(c.fn.branches, branch{kind: brBarrier})
-	c.contextHeader(lit)
 	c.contextBody(lit.Body, w)
 	c.fn.branches = c.fn.branches[:len(c.fn.branches)-1]
 	c.fn.t = t

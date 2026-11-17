@@ -46,7 +46,7 @@ import (
 // function literal is an escaping frame.
 //
 // Function types compare with the marker: func(g func()) and
-// func(g escaping func()) are distinct types (intern.go, mayBeIdentical),
+// func(g own func()) are distinct types (intern.go, mayBeIdentical),
 // so a function value cannot launder a non-escaping argument through a
 // parameter that keeps it.
 //

@@ -69,13 +69,12 @@ const (
 	Import                        // an import of the package
 	Needs                         // a capability in a needs row
 	Fails                         // a failure in a fails row
-	Provides                      // a capability a context provides
 	Binds                         // a capability a context entry binds
 	Handles                       // a failure a catch arm handles
 	siteKindEnd
 )
 
-var siteKindNames = [...]string{"", "def", "read", "write", "call", "typeuse", "construct", "match", "import", "needs", "fails", "provides", "binds", "handles"}
+var siteKindNames = [...]string{"", "def", "read", "write", "call", "typeuse", "construct", "match", "import", "needs", "fails", "binds", "handles"}
 
 func (k SiteKind) String() string {
 	if k < siteKindEnd {
