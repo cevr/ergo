@@ -215,6 +215,7 @@ func TestRuntime199EnvTypeReaders(t *testing.T) {
 		"irBuilder.adaptOperand":   "the IR's adapter of a std body's function parameter: the task block's Env copy, a local of the literal, as childEnv's (ir_adapt.go, FLIP OPC-adapt)",
 		"irBuilder.releaseFuncs":   "the IR release helpers' headers, func xRelease(env *Env, ...) and xFree(env *Env, slot *T), with no body: their bodies are IR (ir_own.go, RELEASE-IR)",
 		"irState.updateWorker":     "a same-place function's worker header, func fInPlace(s *T, env *Env, ...), with no body: its body is IR (ir_forms_update.go, IRF-4)",
+		"irState.readWorker":       "a read worker's header, func fRead(env *Env, ..., w *T, ...), with no body: its body is IR (ir_read.go, REUSE RU9)",
 	}
 	for _, owner := range sortedKeys(readers) {
 		if _, ok := classified[owner]; !ok {

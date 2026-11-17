@@ -194,6 +194,12 @@ func (b *irBuilder) callParts(x *syntax.CallExpr, stmt bool) ([]*irStmt, *irExpr
 			pre, irArgs = b.operands(args)
 		}
 		b.valueSource(x, c, args, irArgs) // ir_pkg.go
+		callName := b.ownedCallName(x, f, fd.name)
+		if !b.addrRecv(c) && !intrinsic {
+			if rn := b.readCall(x, c, fd, irArgs); rn != "" { // ir_read.go
+				callName = rn
+			}
+		}
 		if x.Trailing != nil {
 			irArgs = append(irArgs, b.closureLit(nil, x)) // ir_closure.go
 		}
@@ -208,7 +214,7 @@ func (b *irBuilder) callParts(x *syntax.CallExpr, stmt bool) ([]*irStmt, *irExpr
 			irArgs = append(irArgs[:at:at], append([]*irExpr{env}, irArgs[at:]...)...)
 		}
 		if fd.method != nil {
-			return pre, mark(&irExpr{K: "mcall", Pos: p, Name: b.ownedCallName(x, f, fd.name), X: irArgs[0], Args: irArgs[1:]}), !fd.pure
+			return pre, mark(&irExpr{K: "mcall", Pos: p, Name: callName, X: irArgs[0], Args: irArgs[1:]}), !fd.pure
 		}
 		// Append is Go's builtin append on the value rule's operands
 		// (FLIP F3): Go then sees a place appended back to itself.
@@ -221,7 +227,7 @@ func (b *irBuilder) callParts(x *syntax.CallExpr, stmt bool) ([]*irStmt, *irExpr
 			// The copy for the known record: one instance (ir_known.go).
 			return pre, mark(&irExpr{K: "call", Pos: p, Name: sp, Args: irArgs}), !fd.pure
 		}
-		return pre, mark(&irExpr{K: "call", Pos: p, Name: b.ownedCallName(x, f, fd.name), T: b.typeArgs(c, x), Args: irArgs}), !fd.pure
+		return pre, mark(&irExpr{K: "call", Pos: p, Name: callName, T: b.typeArgs(c, x), Args: irArgs}), !fd.pure
 	case check.CallOp:
 		return b.opCall(x, c, p) // ir_pkg.go
 	case check.CallConversion:
