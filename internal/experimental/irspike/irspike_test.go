@@ -35,13 +35,24 @@ func needsBuild(t *testing.T) (src, ir Toolchain) {
 		t.Skip("full tier: builds Go")
 	}
 	src, ir, ok := Toolchains()
-	if !ok {
-		tcs, err := ergoToolchains()
-		if err != nil {
-			t.Fatalf("the IR tests' toolchains: %v", err)
-		}
-		src, ir = tcs[0], tcs[1]
+	if ok {
+		probeBounds(t, src)
+		return src, ir
 	}
+	tcs, err := ergoToolchains()
+	if err != nil {
+		t.Fatalf("the IR tests' toolchains: %v", err)
+	}
+	probeBounds(t, tcs[0])
+	return tcs[0], tcs[1]
+}
+
+// probeBounds asks once per test process whether the source path's
+// toolchain reports bounds-panic values exactly (reported). It builds Go
+// because toolchain.BoundsValuesExact asks what a compile's machine code
+// prints; no in-process check reaches it.
+func probeBounds(t *testing.T, src Toolchain) {
+	t.Helper()
 	boundsOnce.Do(func() {
 		boundsExact, boundsErr = toolchain.BoundsValuesExact(src.GOROOT, func(cmd *exec.Cmd) error {
 			_, err := MeasureBounded(cmd, programMemory)
@@ -51,7 +62,6 @@ func needsBuild(t *testing.T) (src, ir Toolchain) {
 	if boundsErr != nil {
 		t.Fatal(boundsErr)
 	}
-	return src, ir
 }
 
 // The source path's toolchain is the stock release, which on arm64, ppc64,

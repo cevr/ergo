@@ -430,6 +430,8 @@ func sameReport(t testing.TB, a, b string) bool {
 
 // boundsValuesExact is toolchain.BoundsValuesExact for the go command on
 // PATH, which buildAll builds with, asked once per test process.
+// It builds Go because the question is what the compile's machine code
+// prints for a bounds panic; no in-process check reaches it.
 func boundsValuesExact(t testing.TB) bool {
 	t.Helper()
 	boundsExactOnce.Do(func() {
