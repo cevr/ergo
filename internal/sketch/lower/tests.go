@@ -138,7 +138,7 @@ var testHelpers = []struct{ key, base string }{
 	{"Graph", "ergoGraph"}, {"Node", "ergoNode"}, {"Explore", "ergoExplore"}, {"Signals", "ergoSignals"}, {"Block", "ergoBlock"},
 	{"ExploreAll", "ergoExploreAll"}, {"ExploreRuns", "ergoExploreRuns"}, {"Trace", "ergoTrace"}, {"Refute", "ergoRefute"},
 	{"States", "ergoStates"}, {"explore", "explore"}, {"Verdict", "ergoVerdict"}, {"Program", "ergoProgram"},
-	{"Goal", "ergoGoal"}, {"Witness", "ergoWitness"}, {"Broken", "ergoBroken"}, {"testgen", "testgen"},
+	{"Goal", "ergoGoal"}, {"Witness", "ergoWitness"}, {"Broken", "ergoBroken"}, {"testgen", "testgen"}, {"bubble", "bubble"},
 	{"Flag", "ergoFlag"}, {"Source", "ergoSource"}, {"Replay", "ergoReplay"},
 	{"Cached", "ergoCached"}, {"CachedRun", "ergoCachedRun"},
 }
@@ -332,6 +332,7 @@ func (l *lowerer) testImports() []string {
 	}
 	out = append(out, l.helper("explore")+" "+strconv.Quote(runtimeModule+"/runtime/explore"))
 	out = append(out, l.helper("testgen")+" "+strconv.Quote(runtimeModule+"/runtime/testgen"))
+	out = append(out, l.helper("bubble")+" "+strconv.Quote(runtimeModule+"/runtime/bubble"))
 	return out
 }
 
@@ -808,7 +809,9 @@ func (l *lowerer) testEntry(b *strings.Builder) {
 	// The harness writes its report through Go's os.Stdout, so a test's
 	// host output stays direct and in order with it (stdlib.md io 11).
 	b.WriteString("\t" + rt + ".StdoutDirect()\n")
-	b.WriteString("\t" + rt + ".Main(" + l.rootTask(locals, "error", nil, func(env string) string {
+	// The root runs in a synctest bubble unless ERGO_TEST_CLOCK=rt
+	// (runtime/bubble): testing.VirtualClock moves on the bubble's time.
+	b.WriteString("\t" + l.helper("bubble") + ".Main(" + l.rootTask(locals, "error", nil, func(env string) string {
 		s := l.initSlot(env)
 		return s + "\t\treturn " + l.helper("Tests") + "(" + env + ", " + seed + ")\n"
 	}) + ")\n}\n\n")

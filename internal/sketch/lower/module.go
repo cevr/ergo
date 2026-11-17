@@ -52,7 +52,7 @@ func Runtime() []File {
 	// the leaves it calls (rtRef), and the Go linker reads only imported
 	// packages, so a leaf it does not import costs it no byte. The gofmt
 	// and hostwalk leaves (v1.HostText, v1.HostWalk) are copied as well.
-	pkgs := []string{"runtime/v1", "runtime/explore", "runtime/testgen"}
+	pkgs := []string{"runtime/v1", "runtime/explore", "runtime/testgen", "runtime/bubble"}
 	for _, leaf := range v1.Leaves {
 		pkgs = append(pkgs, "runtime/v1/"+leaf)
 	}

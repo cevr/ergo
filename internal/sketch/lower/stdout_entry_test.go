@@ -14,7 +14,8 @@ import (
 // go.Foreign and the test build, whose harness reports through Go, call
 // v1.StdoutDirect before v1.Main; a main without go.Foreign does not. It reads the lowered
 // Go's main function, the one promised fact. Mutants sb8-foreign-buffered,
-// sb8-every-main-direct and sb8-test-buffered.
+// sb8-every-main-direct and sb8-test-buffered. The test build's entry
+// also runs its root under bubble.Main (mutant bubble-entry-plain-main).
 func TestEntryKeepsStdoutDirect(t *testing.T) {
 	const plain = "func main() needs Console {\n\tConsole.Println(\"hi\")\n}\n"
 	const foreign = "import go strings\n\nfunc main() needs Console | go.Foreign {\n\tConsole.Println(strings.ToUpper(\"hi\"))\n}\n"
@@ -45,8 +46,15 @@ func TestEntryKeepsStdoutDirect(t *testing.T) {
 	}
 	for _, file := range files {
 		if file.Path == "main.go" {
-			if e := entry(string(file.Data)); !strings.Contains(e, ".StdoutDirect()") {
+			e := entry(string(file.Data))
+			if !strings.Contains(e, ".StdoutDirect()") {
 				t.Errorf("the test build does not keep standard output direct:\n%s", e)
+			}
+			// The test build's root runs under runtime/bubble's Main, so
+			// testing.VirtualClock moves on a synctest bubble's time
+			// (RT-SYNCTEST; mutant bubble-entry-plain-main).
+			if !strings.Contains(e, "\tbubble.Main(") {
+				t.Errorf("the test build's root does not run under bubble.Main:\n%s", e)
 			}
 			return
 		}
