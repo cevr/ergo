@@ -25,9 +25,19 @@
       "name": "spec1a-designed-with-witness",
       "origin": "wf10 lang-2 SPEC1a",
       "file": "internal/residue/spec_status_test.go",
-      "from": "if status == \"designed\" && len(witnesses) > 0 {",
-      "to": "if false && status == \"designed\" && len(witnesses) > 0 {",
+      "from": "if unbuilt(status) && len(witnesses) > 0 {",
+      "to": "if false && unbuilt(status) && len(witnesses) > 0 {",
       "rule": "A part that names a witness test is built: it cannot stay designed.",
+      "killers": ["internal/residue:TestSpecStatusRules"],
+      "anchor": {"tests": ["internal/residue:TestSpecStatusRules"]}
+    },
+    {
+      "name": "simp-docs-held-with-witness",
+      "origin": "wf10 SIMP-DOCS",
+      "file": "internal/residue/spec_status_test.go",
+      "from": "func unbuilt(status string) bool { return status == \"designed\" || status == \"held\" }",
+      "to": "func unbuilt(status string) bool { return status == \"designed\" }",
+      "rule": "A held part is not built: it names no witness test.",
       "killers": ["internal/residue:TestSpecStatusRules"],
       "anchor": {"tests": ["internal/residue:TestSpecStatusRules"]}
     },

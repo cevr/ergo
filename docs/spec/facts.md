@@ -30,7 +30,7 @@ for more(&c) && peek(&c) == ' ' { c.pos += 1 }   // the write kills more(c) at t
 
 ## Held
 
-The owner held this design on 2026-11-17 (q224: "Hold"; [decisions](../decisions.md#owner-direction-2026-11-17)). The rules below are the full design of 2026-11-11, kept as the record. They are not built and not queued.
+The owner held this design on 2026-11-17 ([decisions](../decisions.md#owner-direction-2026-11-17)). The rules below are the full design of 2026-11-11, kept as the record. They are not built and not queued.
 
 1. **What starts the work.** A receipt that names a gap that only a value-tied fact closes: a bounds check, a re-check or an `Unreachable` arm that no refined type, construction authority or lowering fact removes. The lru instruction target that the design was made for (800 per operation) was met on the frozen text path at 796.4 with no fact clause.
 2. **The smaller design.** If the work starts, it builds less than the rules below:
