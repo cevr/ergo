@@ -282,7 +282,10 @@ func Transform[T, U, E, R](xs []T, f func(x T) U fails E needs R) []U fails E ne
 // is filtered in place, as hand Go's ys := xs[:0] does, and one read again
 // is copied first. keep can fail after a move, so xs is a failing owner:
 // a rebinding's old value is copied too, and a failure leaves no caller's
-// slice half-moved.
+// slice half-moved. The storage past the result keeps none of the dropped
+// elements, as Go's slices.DeleteFunc clears it: with no zero value of T,
+// each such slot holds the first kept element, which the result holds
+// anyway, and a result that keeps none is a new empty slice.
 func Filter[T, E, R](xs []T, keep func(x T) bool fails E needs R) []T fails E needs R {
 	let mut out = xs
 	let mut k = 0
@@ -292,6 +295,13 @@ func Filter[T, E, R](xs []T, keep func(x T) bool fails E needs R) []T fails E ne
 			out[k] = x
 			k = k + 1
 		}
+	}
+	if k == 0 {
+		return []T{}
+	}
+	let first = out[0]
+	for i in k..len(out) {
+		out[i] = first
 	}
 	out[0:k]
 }
