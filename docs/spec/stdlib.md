@@ -410,7 +410,7 @@ streamed (Rm, item 9). TLS and HTTP/2 configuration are outside this core.
    port zero is valid, and `l.Addr()` reports the bound address. The
    transport has no HTTP policy. `l.Close()` releases an unused listener.
    Every server protocol shares it: `rpc.Serve` takes an `http.Listener`.
-2. `Serve[R](l, limits Limits, handle escaping func(Request) Response needs R | Streaming)`
+2. `Serve[R](l, limits Limits, handle own func(Request) Response needs R | Streaming)`
    has `fails InvalidLimits needs R | Scheduler`. Serve binds the request's `Streaming`
    provider around each invocation, so a handler that does not stream is a
    function of a narrower row and passes unchanged. `Limits{MaxBodyBytes,
@@ -1834,7 +1834,7 @@ Std `bench` is the referee of `ergo bench` ([specs/bench.md](../specs/bench.md))
 
 | Declaration | Meaning | Go body |
 | --- | --- | --- |
-| `func Transform[A, B, E, R](xs []A, limit int, f escaping func(x A) B fails E needs R) []B fails E needs R` | `f` of each element, each call on a task of its own, at most `limit` at once, the results in the order of `xs` (batch 12, C2; built). `f` is escaping: its calls run at the same time ([types.md](types.md#function-values), Function values 2; ESC1). | `TasksTransform(span Site, t *rt.Task, rel Releaser[[]B], xs []A, limit int, f func(*rt.Task, A) (B, error)) ([]B, error)` (task.go), over `rt.MapSpan` (rt tasks.go) |
+| `func Transform[A, B, E, R](xs []A, limit int, f own func(x A) B fails E needs R) []B fails E needs R` | `f` of each element, each call on a task of its own, at most `limit` at once, the results in the order of `xs` (batch 12, C2; built). `f` is escaping: its calls run at the same time ([types.md](types.md#function-values), Function values 2; ESC1). | `TasksTransform(span Site, t *rt.Task, rel Releaser[[]B], xs []A, limit int, f func(*rt.Task, A) (B, error)) ([]B, error)` (task.go), over `rt.MapSpan` (rt tasks.go) |
 | `func Race[T, E, R](blocks []func() T fails E needs R) T fails E needs R` | Each block on a task of its own; the first to end decides, and the rest are stopped and waited for (batch 12, C4; built). | `TasksRace(span Site, t *rt.Task, rel Releaser[T], blocks []func(*rt.Task) (T, error)) (T, error)` (task.go), over `rt.RaceSpan` (rt tasks.go) |
 | `law TransformEqualsLoop(xs []int, k int)`, `law TransformKeepsOrder(xs []int, k int)`, `law LimitHolds(xs []int, k int)`, `law EarliestWins(ds []int)`, `law LosersStopped(n int)` | The laws ([Std laws](#std-laws)). | `TestTasksLaws` (runtime/v1) |
 
@@ -1862,7 +1862,7 @@ Std `bench` is the referee of `ergo bench` ([specs/bench.md](../specs/bench.md))
 | --- | --- | --- |
 | `type Policy = FailFast \| LogFailures \| Restart`, `type Restart { Limit int }`, `type Closed {}` | What a member's failure or defect does to its Set; the failure of `Go` on a Set that admits no more tasks. | `tasks.Closed` is `TasksClosed` (set.go); the policy records are the program's |
 | `type Set[E] { Wait() fails E, Stop(), Len() int }`, `func NewSet[E](p Policy) Set[E]` | An owner of any number of tasks, which the calling frame owns. | `*Set` (set.go); `NewSet`'s Ergo body matches the policy and calls `newSet`, whose body is `TasksNewSet(s *Scope, kind, limit int) *Set`; `Wait(t *rt.Task) error`, `Stop(t *rt.Task)`, `Len() int`, `Move(to *Scope) *Set` |
-| `func Go[E, R](set Set[E], body escaping func() fails E needs R) fails Closed needs R` | Starts `body` as a member. | `TasksGo(span Site, t *rt.Task, set *Set, body func(*rt.Task) error) error` (set.go) |
+| `func Go[E, R](set Set[E], body own func() fails E needs R) fails Closed needs R` | Starts `body` as a member. | `TasksGo(span Site, t *rt.Task, set *Set, body func(*rt.Task) error) error` (set.go) |
 | `law NoMemberOutlivesItsFrame(n int)`, `law FinishedAreDropped(n int)`, `law FailFastStopsTheRest(n int)`, `law RestartRunsAgain(n int)`, `Set`'s `law StopEndsEveryMember()` | The laws ([Std laws](#std-laws)). | `TestTasksLaws` (runtime/v1) |
 
 *Intent.* A program that serves (a listener's connections, a supervisor's actors) starts tasks for as long as it runs. It keeps no `Task` per started task: each should end on its own and be forgotten, and none may outlive the code that started it. Effect's `FiberSet` serves this purpose (a fiber leaves the set when it ends; the scope's close interrupts the rest; `join` fails with the first failure), and so does Go's `errgroup.Group` (`Go`, then `Wait` for the first error; `WithContext` cancels the rest). Erlang/OTP's `one_for_one` supervisor adds restarts within an intensity limit.
