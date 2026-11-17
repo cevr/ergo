@@ -14,10 +14,11 @@ import "testing"
 // inline, RefRelease), against the source path's locked call. Each program
 // prints the same under both lowerings, and put, take, alias, grow, push,
 // bumpn and poke have IR bodies. Mutants f7i-inplace-refused and
-// f7i-body-past-let fail it too. Mutants f7o-copy-none (the copy function
-// returns its operand) and f7o-fresh-always (the flag is always true) fail
-// it, and f7r-copy-none and f7r-fresh-always, their fused forms: a later
-// write in place reaches a value Get or an aliasing Modify gave back.
+// f7i-body-past-let fail it too. Mutant f7o-copy-none (the copy function
+// returns its operand) fails it, and f7r-copy-none and f7r-fresh-always
+// (the fused release's flag is always true): a later write in place
+// reaches a value Get or an aliasing Modify gave back. The plain owned
+// form's flag is IR-OWN's (ir-own-ref-fresh-always).
 // Mutant f7r-poison-none (the fused form never poisons) fails it at poke's
 // defect, whose exit action then reads the Ref. A failing seed prints the
 // Ergo source, both outcomes and its replay command.
