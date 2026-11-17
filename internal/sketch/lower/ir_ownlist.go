@@ -4,8 +4,9 @@ package lower
 // OPC-LIST; the split with FORK is run-dir OPC-LIST/fork-hook.md).
 //
 // A body whose frame is a frame scope (GP-FRAME's openScope: it starts a
-// task, registers an exit action or receives a Task) owns its values in
-// the scope's list, as the emitter's own, owning and ownRelease write
+// task, registers an exit action or receives a Task; or a plain frame,
+// v1.NewOwnerScope, that the static form declines, OPC-LIST2) owns its
+// values in the scope's list, as the emitter's own, owning and ownRelease write
 // them (release.go): each owned local gets its handle from the scope,
 //
 //	h := (&fs).Owner()
@@ -47,7 +48,7 @@ type irList struct {
 // scope: the body's checks are FORK's static ones (ownBodyChecks), and the
 // uses a return hands off are recorded.
 func (b *irBuilder) openList(f *check.Func) {
-	if b.frame == 0 || b.own != nil {
+	if b.frame == 0 || b.own != nil || b.list != nil {
 		return
 	}
 	b.list = &irList{owner: map[*check.Var]int{}, pending: map[*check.Var]bool{}, returned: map[*syntax.Ident]bool{}}
@@ -70,6 +71,38 @@ func (b *irBuilder) openList(f *check.Func) {
 		}
 		return true
 	})
+}
+
+// listScope is the runtime constructor of a frame scope: a plain frame,
+// which opens it only for its owned values, opens an owner scope, whose
+// end is no interruption point (the emitter's openFrame).
+func listScope(fr *frame) string {
+	if fr.plain {
+		return "NewOwnerScope"
+	}
+	return "NewScope"
+}
+
+// listParams opens the list form of f's body and registers its taken
+// parameters, params, each in its own entry, before the body runs (the
+// emitter's ownVar on a parameter).
+func (b *irBuilder) listParams(f *check.Func, params []*check.Var) []*irStmt {
+	if !b.l.ownsParams(params) {
+		return nil
+	}
+	b.openList(f)
+	var out []*irStmt
+	for _, v := range params {
+		if v == nil || b.l.info.OwnedVars[v] == nil {
+			continue
+		}
+		i, ok := b.locals[v]
+		if !ok {
+			irNo("owned parameters")
+		}
+		out = append(out, b.listLet(v, i, f.Decl)...)
+	}
+	return out
 }
 
 // listPending records an owned local bound in a frame scope.
