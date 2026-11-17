@@ -18,7 +18,10 @@ import (
 // paths (methods/declarations and the three closure forms) share a site.
 // A pure trailing literal passed to a non-escaping callback is a known
 // callback (known.go): plainLit opens its frame, reached by the trailing
-// class with the pure effect.
+// class with the pure effect. On the IR, a pure literal at a call of an
+// empty-row variant opens its frame in plainClosure (trailing class), and
+// the variant's body in buildPureVariant (decl class); this text harness
+// does not reach them, TestIRKnownCallsMatchSource does (IRF-3a).
 // A context/initializer has only an expression body, so its nested statements
 // run in an immediately called literal. The outer frame is tested too.
 type i1FrameKind struct {
@@ -31,7 +34,7 @@ type i1FrameKind struct {
 }
 
 var i1FrameKinds = []i1FrameKind{
-	{name: "decl", goClass: "decl", params: true, sites: map[string]int{"emitBody": 1}, program: func(ps, row, _ string, body string) string {
+	{name: "decl", goClass: "decl", params: true, sites: map[string]int{"emitBody": 1, "buildPureVariant": 1}, program: func(ps, row, _ string, body string) string {
 		return "func subject(" + ps + ") int" + row + " {\n" + body + "}\n"
 	}},
 	{name: "literal", goClass: "lit", params: true, sites: map[string]int{"funcLitClosure": 1, "closureLit": 1}, program: func(ps, row, attempt string, body string) string {
@@ -44,7 +47,7 @@ var i1FrameKinds = []i1FrameKind{
 	}, wrap: func(d int, body string) string {
 		return "let t" + i1Depth(d) + " = task.Go() {\n" + body + "}\nt" + i1Depth(d) + ".Wait()\n"
 	}},
-	{name: "trailing", goClass: "lit", params: true, sites: map[string]int{"funcLitClosure": 1, "plainLit": 1, "closureLit": 1}, program: func(ps, row, attempt string, body string) string {
+	{name: "trailing", goClass: "lit", params: true, sites: map[string]int{"funcLitClosure": 1, "plainLit": 1, "closureLit": 1, "plainClosure": 1}, program: func(ps, row, attempt string, body string) string {
 		return "func run(f func() int" + row + ") int" + row + " { " + attempt + "f() }\nfunc subject(" + ps + ") int" + row + " {\n" + attempt + "run() {\n" + body + "}\n}\n"
 	}, wrap: func(_ int, body string) string { return "run() {\n" + body + "}\n" }},
 	{name: "provider", goClass: "decl", sites: map[string]int{"emitBody": 1}, program: func(_, _, _ string, body string) string {
