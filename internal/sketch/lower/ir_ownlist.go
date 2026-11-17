@@ -19,8 +19,8 @@ package lower
 // last registered first.
 //
 // Not built yet, refused as before: a value whose release is generated
-// from its parts (glue), a generic Close, a returned owned local (R10's
-// Returned), a reassigned one, and what FORK's ownBodyChecks refuses.
+// from its parts (glue), a reassigned owned local, and
+// what FORK's ownBodyChecks refuses but a try's failure exit.
 //
 // Prior art: Swift's and Rust's drops are static, per scope, as the
 // static form is; a frame that starts tasks needs a dynamic list because
@@ -39,38 +39,39 @@ import (
 type irList struct {
 	owner   map[*check.Var]int  // each registered local's *v1.Owned local
 	pending map[*check.Var]bool // bound and not yet registered (listLet)
-	// returned are the uses that a return hands off, which this form does
-	// not build (R10).
-	returned map[*syntax.Ident]bool
+	// keys are the places with planned releases (Info.Releases) the
+	// builder has not reached yet (releaseAt deletes each).
+	keys map[syntax.Node]bool
+	// ret is the local the return being built hands off (listReturning),
+	// kept in its entry until the exit (R10; the emitter's fc.returned).
+	ret *syntax.Ident
 }
 
 // openList starts the list form of f's body when its frame is a frame
-// scope: the body's checks are FORK's static ones (ownBodyChecks), and the
-// uses a return hands off are recorded.
+// scope: the body's checks are FORK's static ones (ownBodyChecks), but
+// for a try's failure exit, which the scope's End releases from the list.
 func (b *irBuilder) openList(f *check.Func) {
 	if b.frame == 0 || b.own != nil || b.list != nil {
 		return
 	}
-	b.list = &irList{owner: map[*check.Var]int{}, pending: map[*check.Var]bool{}, returned: map[*syntax.Ident]bool{}}
-	b.ownBodyChecks(f.Decl.Body, &irOwn{keys: map[syntax.Node]bool{}})
-	mark := func(x syntax.Expr) {
-		if id, ok := unparen(x).(*syntax.Ident); ok {
-			b.list.returned[id] = true
-		}
+	b.list = &irList{owner: map[*check.Var]int{}, pending: map[*check.Var]bool{}, keys: map[syntax.Node]bool{}}
+	b.ownBodyChecks(f.Decl.Body, &irOwn{keys: b.list.keys})
+	// The body's own scope ends at the frame's exit: the scope's End
+	// releases its values, in the same order (last registered first).
+	delete(b.list.keys, f.Decl.Body)
+}
+
+// listReturning marks x, when it is a local, as the value the return
+// being built hands off (ret, a return or a tail: the emitter's
+// fc.returned); the result undoes the mark.
+func (b *irBuilder) listReturning(x syntax.Expr) func() {
+	l := b.list
+	if l == nil {
+		return func() {}
 	}
-	syntax.Inspect(f.Decl.Body, func(n syntax.Node) bool {
-		switch n := n.(type) {
-		case *syntax.FuncLit:
-			return false
-		case *syntax.ReturnStmt:
-			for _, x := range n.Results {
-				mark(x)
-			}
-		case *syntax.ExprStmt:
-			mark(n.X) // a tail that yields the local
-		}
-		return true
-	})
+	prev := l.ret
+	l.ret, _ = unparen(x).(*syntax.Ident)
+	return func() { l.ret = prev }
 }
 
 // listScope is the runtime constructor of a frame scope: a plain frame,
@@ -141,11 +142,21 @@ func (b *irBuilder) listLet(v *check.Var, i int, site syntax.Node) []*irStmt {
 	}
 }
 
+// ownSite is the owning frame's declaration, where a generic Close's type
+// arguments are read (closeCall): the static frame's, or the list form's
+// body's.
+func (b *irBuilder) ownSite() syntax.Node {
+	if b.own != nil {
+		return b.own.site
+	}
+	return b.fc.site
+}
+
 // listReleaseFunc is the Go function literal that releases a value of v's
 // type, typ, with its checked Close (the emitter's ownRelease and
 // providerRelease): a std operation type's runtime Close, given the
 // caller's task when it takes one (a Task, a Set), or a program's own
-// non-generic Close.
+// Close, a generic one with the value's type arguments (closeCall).
 func (b *irBuilder) listReleaseFunc(d *check.Drop, t check.Type, typ string, site syntax.Node, p irPos) *irExpr {
 	cl := d.Close
 	if d.Glue() || cl == nil || cl.HostClose() {
@@ -175,7 +186,7 @@ func (b *irBuilder) listReleaseFunc(d *check.Drop, t check.Type, typ string, sit
 			args = append(args, &irExpr{K: "field", Pos: p, Name: envTask, X: &irExpr{K: "local", Pos: p, I: b.env}})
 		}
 		call = &irExpr{K: "mcall", Pos: p, Name: memberName(cl.Op.Name), X: &irExpr{K: "local", Pos: p, I: x}, Args: args}
-	case cl.Func != nil && len(cl.Func.Sig.TParams) == 0:
+	case cl.Func != nil:
 		px := b.temp("ownedAt", "*"+typ, p)
 		c, ok := b.closeCall(irSlot{t: t, d: d}, b.env, px, p)
 		if !ok || b.env < 0 {
@@ -195,17 +206,26 @@ func (b *irBuilder) listReleaseFunc(d *check.Drop, t check.Type, typ string, sit
 
 // listHand is the read e of id, a use of the owned local v that hands it
 // off: the entry is given up first (v1.Hand), so the scope's End does not
-// release a value another owner took (the emitter's handoff).
+// release a value another owner took; a returned local is kept in it
+// until the exit (v1.Returned, R10), so a defect in a later release of the
+// frame releases it too (the emitter's handoff).
 func (b *irBuilder) listHand(id *syntax.Ident, v *check.Var, e *irExpr) *irExpr {
 	l := b.list
 	if l == nil {
 		irNo("owned local")
 	}
 	h, ok := l.owner[v]
-	if !ok || l.returned[id] || b.l.info.ReturnedTemps[id] {
-		irNo("owned local") // not registered on this path, or returned (R10)
+	if !ok {
+		irNo("owned local") // not registered on this path
 	}
-	return b.ownCall("Hand", b.goType(v.Type, id), e.Pos, &irExpr{K: "local", Pos: e.Pos, I: h}, e)
+	name := "Hand"
+	switch {
+	case id == l.ret:
+		name = "Returned"
+	case b.l.info.ReturnedTemps[id]:
+		irNo("owned local") // an arm's tail of a returned if or match
+	}
+	return b.ownCall(name, b.goType(v.Type, id), e.Pos, &irExpr{K: "local", Pos: e.Pos, I: h}, e)
 }
 
 // listRelease releases v's entry where its scope ends inside the frame
@@ -222,9 +242,18 @@ func (b *irBuilder) listRelease(v *check.Var, p irPos) *irStmt {
 	return &irStmt{K: "expr", Pos: p, X: &irExpr{K: "mcall", Pos: p, Name: "Release", X: &irExpr{K: "local", Pos: p, I: h}}}
 }
 
-// listVisited stops a body that left an owned local unregistered.
+// listVisited stops a body that left an owned local unregistered, or a
+// place with planned releases unreached (a scope the builder does not
+// release yet, such as a catch arm's: its values would wait for the
+// frame's exit), as the static form's ownVisited does.
 func (b *irBuilder) listVisited() {
-	if b.list != nil && len(b.reasons) == 0 && len(b.list.pending) > 0 {
+	if b.list == nil || len(b.reasons) > 0 {
+		return
+	}
+	if len(b.list.keys) > 0 {
+		irNo("statement that releases owned values")
+	}
+	if len(b.list.pending) > 0 {
 		irNo("owned local")
 	}
 }
