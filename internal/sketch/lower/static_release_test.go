@@ -7,11 +7,13 @@ import (
 	"os/exec"
 	"strings"
 	"testing"
+
+	"ergo.local/prototype/internal/sketch/lower/ownrun"
 )
 
 // TestStaticReleaseAgrees is P-L8's equality property (owner rule
 // 2026-11-08: a speed lowering keeps the old one selectable and proves the
-// two equal). Each seed of B1's generator (genOwnRun: acquisitions,
+// two equal). Each seed of B1's generator (ownrun.Generate: acquisitions,
 // lends, moves, explicit Close, a taking call, reassignment, temporaries,
 // if/else, loops with break and continue, a failing try, defects in the
 // body and in a Close, a stop at a generated point) is lowered twice: in
@@ -42,7 +44,7 @@ func TestStaticReleaseAgrees(t *testing.T) {
 	var programs []*lowered
 	reached := map[string]bool{}
 	for seed := first; seed < first+n; seed++ {
-		src, want := genOwnRun(seed)
+		src, want := ownrun.Generate(seed)
 		static := mustLower(t, fmt.Sprintf("static_%d", seed), src)
 		prev := SetReleaseLoweringForTest("scope")
 		list := mustLower(t, fmt.Sprintf("list_%d", seed), src)

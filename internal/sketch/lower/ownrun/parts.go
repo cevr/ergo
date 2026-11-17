@@ -1,4 +1,4 @@
-package lower
+package ownrun
 
 import (
 	"fmt"
@@ -6,7 +6,7 @@ import (
 )
 
 // Partly built values and owned loop elements in TestOwnershipRunModel's
-// generator (genOwnRun), and so in TestStaticReleaseAgrees under both
+// generator (Generate), and so in TestStaticReleaseAgrees under both
 // release lowerings (16a fix r1; resources R35, R43, Q7).
 //
 // An orAgg statement builds a value of parts left to right: a tuple (also
