@@ -646,16 +646,13 @@ func (fc *funcCtx) joinResult(mark int, val string) string {
 
 // tailCall rewrites a return written since mark as `t := f(x)` then
 // `return t` (or `return t, nil`) into `return f(x)` (`return f(x),
-// nil`): the same call, in the same order, with nothing between, in a body
-// with no //line directives (a std body). Go's inliner charges the
-// temporary 5 more: Ergo's atomic Bool.Swap costs 25 with it and 20
-// without, and a big caller inlines only callees of cost 20 or less
-// (REUSE POLL-ENTRY; the runtime/v1 body it replaces writes the return
-// directly).
+// nil`): the same call, in the same order, with nothing between, not even
+// a //line directive. Go's inliner charges the temporary 5 more: Ergo's
+// atomic Bool.Swap costs 25 with it and 20 without, and a big caller
+// inlines only callees of cost 20 or less (REUSE POLL-ENTRY; the
+// runtime/v1 body it replaces writes the return directly). It applies to
+// every body, std or not (std is ordinary: TestStdCopyAgrees).
 func (fc *funcCtx) tailCall(mark int) {
-	if fc.directives {
-		return
-	}
 	all := fc.out.String()
 	lines := strings.SplitAfter(all[mark:], "\n")
 	if len(lines) != 3 || lines[2] != "" {
