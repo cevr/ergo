@@ -52,7 +52,10 @@ func GenerateSeqViews(seed uint64) string {
 	// The other Seqs: a user function's and one held in a local keep
 	// their closures (no view), and must still run.
 	b.WriteString("func evens(xs []int) Seq[int] {\n\tSeq[int](func(yield func(v int) bool) {\n\t\tfor x in xs {\n\t\t\tif x % 2 == 0 && !yield(x) {\n\t\t\t\treturn\n\t\t\t}\n\t\t}\n\t})\n}\n\n")
-	b.WriteString("func userSeq(xs []int) int {\n\tlet mut h = 3\n\tfor v in evens(xs) {\n\t\th = h * 31 + v\n\t}\n\tlet s = slices.Values(xs)\n\tfor v in s {\n\t\th = h * 7 + v\n\t}\n\tlet f = evens\n\tfor v in f(xs) {\n\t\th = h * 5 + v\n\t}\n\th\n}\n\n")
+	// Each in its own function, so the others' fallbacks do not hide it.
+	b.WriteString("func userCall(xs []int) int {\n\tlet mut h = 3\n\tfor v in evens(xs) {\n\t\th = h * 31 + v\n\t}\n\th\n}\n\n")
+	b.WriteString("func userLocal(xs []int) int {\n\tlet mut h = 3\n\tlet s = slices.Values(xs)\n\tfor v in s {\n\t\th = h * 7 + v\n\t}\n\th\n}\n\n")
+	b.WriteString("func userValue(xs []int) int {\n\tlet mut h = 3\n\tlet f = evens\n\tfor v in f(xs) {\n\t\th = h * 5 + v\n\t}\n\th\n}\n\n")
 	b.WriteString("func main() needs Console {\n")
 	for k := 0; k < 3; k++ {
 		xs, ys := g.ints(), g.ints()
@@ -70,7 +73,9 @@ func GenerateSeqViews(seed uint64) string {
 		fmt.Fprintf(&b, "\tConsole.Println(\"\\(mapHasKey(%d, %d, %d))\")\n", n, m, g.n(3*n+3))
 		fmt.Fprintf(&b, "\tConsole.Println(\"\\(mapGrow(%d, %d))\")\n", n, m)
 		fmt.Fprintf(&b, "\tConsole.Println(\"\\(mapKeysBreak(%d, %d, %d))\")\n", n, m, 1+g.n(n+2))
-		fmt.Fprintf(&b, "\tConsole.Println(\"\\(userSeq(%s))\")\n", xs)
+		for _, f := range []string{"userCall", "userLocal", "userValue"} {
+			fmt.Fprintf(&b, "\tConsole.Println(\"\\(%s(%s))\")\n", f, xs)
+		}
 	}
 	b.WriteString("}\n")
 	return b.String()
