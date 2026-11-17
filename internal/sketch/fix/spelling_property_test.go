@@ -44,7 +44,7 @@ func spellSite(r *rand.Rand, k int, e spellElem) spellCase {
 	some := "Some[" + t + "]"
 	short := []string{"Some{Value: " + v + "}"}
 	long := []string{some + "{"}
-	switch r.Intn(14) {
+	switch r.Intn(15) {
 	case 0:
 		return spellCase{fmt.Sprintf("func %s() Option[%s] {\n\treturn %s{Value: %s}\n}\n", f, t, some, v), short, long, "return"}
 	case 1:
@@ -76,6 +76,12 @@ func spellSite(r *rand.Rand, k int, e spellElem) spellCase {
 			c.want = []string{some + "{Value: 1}"}
 		}
 		return c
+	case 14:
+		// The binder names a package function, which an as binder may
+		// reuse and a pattern name may not: the field form is refused,
+		// and the arm only drops its type arguments.
+		h := fmt.Sprintf("hit%d", k)
+		return spellCase{fmt.Sprintf("func %s() int {\n\t0\n}\n\nfunc %s(o Option[%s]) %s {\n\tmatch o {\n\tcase %s as %s:\n\t\t%s.Value\n\tcase None:\n\t\t%s\n\t}\n}\n", h, f, t, t, some, h, h, z), []string{"case Some as " + h + ":", h + ".Value"}, []string{some}, "field form refused"}
 	case 8:
 		return spellCase{fmt.Sprintf("func %s(o Option[%s]) %s {\n\tmatch o {\n\tcase %s as s:\n\t\ts.Value\n\tcase None:\n\t\t%s\n\t}\n}\n", f, t, t, some, z), []string{"case Some{Value: s}:\n\t\ts\n"}, []string{some, "s.Value"}, "field pattern"}
 	case 9:
@@ -117,12 +123,15 @@ func main() {
 // and in one that does not (an untyped let of an int64 payload). Checked:
 // the fixed program checks; every literal and every arm pattern of every
 // function has the type it had, in order; each fixed site is written
-// short and an Option arm read only as s.Value binds the payload; the
-// site whose short form would be another type stays long; fix twice is
-// fix once. Mutants (testdata/mutants.json, option-one-*): the type check
-// of a change skipped, the diagnostic check skipped, an arm list's
-// variants not shortened, a record pattern not shortened, the payload
-// reads not rewritten, an edit's shift not counted.
+// short and an Option arm read only as s.Value binds the payload, unless
+// its binder names a package function (a pattern name may not), where the
+// arm only drops its type arguments; the site whose short form would be
+// another type stays long; fix twice is fix once. Mutants
+// (testdata/mutants.json, option-one-*): the type check of a change
+// skipped, a diagnostic undoing every change, an arm list's variants not
+// shortened, a record pattern not shortened, the payload reads not
+// rewritten, an edit's shift not counted, the refused field form's
+// fallback dropped.
 func TestSpellingKeepsTypes(t *testing.T) {
 	seeds, first := 40, int64(1)
 	if *spellSeed != 0 {
@@ -182,7 +191,7 @@ func TestSpellingKeepsTypes(t *testing.T) {
 		}
 	}
 	if *spellSeed == 0 {
-		for _, what := range []string{"return", "tail", "typed let", "argument", "field", "slice element", "operand of ==", "field pattern", "arm read whole", "variant arm", "record pattern", "variants listed", "kept long"} {
+		for _, what := range []string{"return", "tail", "typed let", "argument", "field", "slice element", "operand of ==", "field pattern", "arm read whole", "variant arm", "record pattern", "variants listed", "field form refused", "kept long"} {
 			if reached[what] == 0 {
 				t.Errorf("no seed reached %q: %v", what, reached)
 			}
