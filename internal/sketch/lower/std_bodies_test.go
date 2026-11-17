@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"ergo.local/prototype/internal/sketch/check"
 )
 
 // The comparing law of an NP4f move (np4f-plan §6.1): a std function that
@@ -29,6 +31,9 @@ type bodyCase struct {
 	decls   string
 	lits    []string
 	wants   []string
+	// trusted checks the program as a trusted module's root, whose decls
+	// may bind runtime/v1 with extern go (a test-only view, v1.Storage).
+	trusted bool
 }
 
 // bodyRows erases a typed case: edges first, then n values of gen from the
@@ -127,7 +132,16 @@ func bodyDisagreements(cases []bodyCase, out string) []string {
 func compareBodies(t *testing.T, test string, seed uint64, cases []bodyCase) {
 	t.Helper()
 	src := bodyProgram(cases)
-	o := mustLower(t, "bodies", src)
+	var imp check.Importer
+	for _, c := range cases {
+		if c.trusted {
+			imp = trustingImporter{} // door_test.go
+		}
+	}
+	o := lowerSourceWith("bodies", src, true, imp)
+	if o.err != nil || len(o.diags) > 0 || o.panicked != nil || len(o.refused) > 0 {
+		t.Fatalf("the comparing program does not lower: %v %v %v %+v\n%s", o.err, o.diags, o.panicked, o.refused, src)
+	}
 	exes := buildAll(t, []*lowered{o}, true)
 	if exes == nil {
 		t.Fatal("the comparing program does not build")

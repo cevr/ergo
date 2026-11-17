@@ -18,10 +18,11 @@ type filterInput struct {
 // filtered) and a fresh one dead after the call (filtered in place), and
 // reads the storage past each result up to the input's length: no slot
 // there may hold an element Filter dropped (as Go's slices.DeleteFunc
-// clears it), so a Filter that leaves its tail as it was differs. The read
-// past a result's length relies on a slice expression reaching into the
-// storage past it (Follow-ups: capacity is observable); a result with no
-// element has none to read.
+// clears it), so a Filter that leaves its tail as it was differs. A slice
+// expression is bounded by the length (SLICE-LEN), so the read past a
+// result's length goes through the test-only view v1.Storage, which the
+// program binds as a trusted module (trusted); a result with no element
+// has none to read.
 func stdGoFilterCases(r *rand.Rand, n int) []bodyCase {
 	ints := func(xs []int) string {
 		parts := make([]string, len(xs))
@@ -55,7 +56,10 @@ func stdGoFilterCases(r *rand.Rand, n int) []bodyCase {
 		return ints(kept) + " | 0 | " + ints(kept) + " | 0 | " + ints(in.xs)
 	}
 	c := bodyRows("slices.Filter", []string{"slices"}, "xs []int, lim int", "foFilter(xs, lim)", edges, n, r, gen, lit, ref)
-	c.decls = `func foInts(xs []int) string {
+	c.trusted = true
+	c.decls = `extern go ergo.local/prototype/runtime/v1.Storage func foStorage[T](xs []T, n int) []T
+
+func foInts(xs []int) string {
 	let mut out = ""
 	for i, x in xs {
 		if i > 0 {
@@ -67,12 +71,12 @@ func stdGoFilterCases(r *rand.Rand, n int) []bodyCase {
 }
 
 // foDropped counts the slots of r's storage past its length, up to n, that
-// hold no element of r.
+// hold no element of r (foStorage, the test-only view).
 func foDropped(r []int, n int) int {
 	if len(r) == 0 {
 		return 0
 	}
-	let all = r[0:n]
+	let all = foStorage(r, n)
 	let mut c = 0
 	for i in len(r)..n {
 		if !slices.Contains(r, all[i]) {
