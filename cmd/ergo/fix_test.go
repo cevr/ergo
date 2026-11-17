@@ -40,4 +40,22 @@ func TestFixCheckWritesNothing(t *testing.T) {
 	if err := command([]string{"fix", path, "--check", "--json"}); err != nil {
 		t.Fatalf("fix --check after fix: %v", err)
 	}
+	// A long spelling alone (OPTION-ONE) is a change --check reports.
+	// Mutant: --check passes a spelling change (option-one-check-exit).
+	const long = "func one() Option[int] {\n\tSome[int]{Value: 1}\n}\n\nfunc main() {}\n"
+	if err := os.WriteFile(path, []byte(long), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err, ok := command([]string{"fix", path, "--check", "--json"}).(exitStatusError); !ok || err.code != 1 {
+		t.Fatalf("fix --check of a long spelling: %v, want exit 1", err)
+	}
+	if err := command([]string{"fix", path, "--json"}); err != nil {
+		t.Fatalf("fix: %v", err)
+	}
+	if got, want := read(), "func one() Option[int] {\n\tSome{Value: 1}\n}\n\nfunc main() {}\n"; got != want {
+		t.Fatalf("fix wrote:\n%s\nwant:\n%s", got, want)
+	}
+	if err := command([]string{"fix", path, "--check", "--json"}); err != nil {
+		t.Fatalf("fix --check after the spelling: %v", err)
+	}
 }
