@@ -75,8 +75,6 @@ var ArgClauses = []ArgClause{
 	{"rpc.exitLines", "handle", "escaping", "RPCExitLines runs handle on a child task per Request, many at once (rpcCalls), while the caller's task collects their ends"},
 	{"rpc.exitLines", "emit", "non-escaping", "RPCExitLines calls emit only on the caller's task (rpcCalls' each, in its select loop), one line at a time, before it returns; it keeps nothing"},
 	{"scope.OnExit", "body", "non-escaping", "OnExit registers body on the caller's frame, which runs it masked when that frame ends, on the same task, before the frame returns (runtime.md, Exit actions); the checker's frame rules (frames.go, withown.go) hold its captures to that frame"},
-	{"slices.SortFunc", "compare", "non-escaping", "SlicesSortFunc calls Go's slices.SortFunc on the caller's goroutine, which calls compare only during the call (v1.GoSyncCallbacks lists it)"},
-	{"slices.SortStableFunc", "compare", "non-escaping", "SlicesSortStableFunc calls Go's slices.SortStableFunc on the caller's goroutine, which calls compare only during the call (v1.GoSyncCallbacks lists it)"},
 	{"sync.Modify", "f", "non-escaping", "RefModify calls f once, under r's lock, on the caller's goroutine, and keeps nothing"},
 	{"sync.Ref.Update", "f", "non-escaping", "Ref.Update (and RefUpdateOwned) call f once, under the Ref's lock, on the caller's goroutine, and keep nothing"},
 	{"task.Go", "body", "escaping", "Go starts body on a task of its own that runs after Go returned, until Wait, Stop or Close"},

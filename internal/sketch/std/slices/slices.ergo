@@ -17,11 +17,13 @@
 // The externs bind runtime/v1 bodies (collections.go, data.go);
 // Transform, Filter, Fold, IndexFunc, Collect, Sorted, Values, Max, Min,
 // Ascend, Items, Len, At, BinarySearch, Contains, Index and Equal are Ergo
-// (NP4f), and Take and Slice are the slice operations xs.TakeAt(i) and
+// (NP4f), SortFunc and SortStableFunc are Go's own through import go,
+// sorting in place a slice the caller no longer reads (NP4f-13), and Take and Slice are the slice operations xs.TakeAt(i) and
 // xs.Slice(i, j) (PRIM-4). laws.ergo states the algebra; the ledger in
 // stdlib.md names the Go test that runs each law until #162.
 
 import cmp
+import go slices
 
 // WithCapacity is an empty slice with room for n elements. It makes no
 // element; a negative n is a defect, as Go's make panics.
@@ -42,11 +44,11 @@ extern go ergo.local/prototype/runtime/v1.SlicesSort func Sort[T ordered](xs []T
 // number when a is before b, a positive number when a is after b, and zero
 // otherwise. compare must be a strict weak order, as Go's SortFunc needs;
 // the order of equal elements is not kept.
-extern go ergo.local/prototype/runtime/v1.SlicesSortFunc func SortFunc[T](xs []T, compare func(a T, b T) int) []T
+func SortFunc[T](xs []T, compare func(a T, b T) int) []T { slices.SortFunc(xs, compare) }
 
 // SortStableFunc is SortFunc that keeps equal elements in their order in
 // xs.
-extern go ergo.local/prototype/runtime/v1.SlicesSortStableFunc func SortStableFunc[T](xs []T, compare func(a T, b T) int) []T
+func SortStableFunc[T](xs []T, compare func(a T, b T) int) []T { slices.SortStableFunc(xs, compare) }
 
 // Contains reports whether x is in xs.
 func Contains[T comparable](xs []T, x T) bool {

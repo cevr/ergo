@@ -206,8 +206,6 @@ rpc	request	computation	NP4f-7
 scope	OnExit	provider
 slices	Reverse	computation	OWN1: the owned in-place form (//ergo:owned SlicesReverseOwned) must come from OWN1's rules on an Ergo body
 slices	Sort	library	GBX2: Go's slices.Sort writes its argument, and import go lowers it to a sort of a clone that is dropped
-slices	SortFunc	library	GBX2: Go's slices.SortFunc writes its argument, and import go lowers it to a sort of a clone that is dropped
-slices	SortStableFunc	library	GBX2: Go's slices.SortStableFunc writes its argument, and import go lowers it to a sort of a clone that is dropped
 strconv	AppendFloat	library	FK2 appender fact: a []byte argument to import go's appender is cloned in and its result cloned out (strconv.AppendInt(slices.Clone(out), …), probe NP4f-5); the body appends in place
 strconv	AppendInt	library	FK2 appender fact: a []byte argument to import go's appender is cloned in and its result cloned out (strconv.AppendInt(slices.Clone(out), …), probe NP4f-5); the body appends in place
 strconv	AppendUint	library	FK2 appender fact: a []byte argument to import go's appender is cloned in and its result cloned out (strconv.AppendInt(slices.Clone(out), …), probe NP4f-5); the body appends in place
