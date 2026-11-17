@@ -157,26 +157,53 @@ func (b *irBuilder) hostTarget(x *syntax.CallExpr, c *check.Call, f *check.Func,
 	ge := check.GoExternOf(f)
 	switch {
 	case c.Recv != nil || f.Decl == nil || f.Decl.Extern == nil || f.Decl.Extern.Target == nil,
-		len(f.Sig.TParams) > 0, check.GoVariadic(f), check.GoContext(f),
+		check.GoVariadic(f), check.GoContext(f),
 		len(x.Args) != len(f.Sig.Params),
 		ge != nil && ge.Adapter != check.AdaptSame:
 		irNo("call of a Go package function")
 	}
-	for _, q := range f.Sig.Params {
-		if !hostBasic(q.Type) {
+	for i, q := range f.Sig.Params {
+		if _, ok := q.Type.(*check.Signature); ok {
+			// GB-CALLBACK: a known variant's callback parameter is Go's
+			// plain func(…) R already (known.go knownHostCall); any other
+			// function value needs the source form's adapter.
+			if !b.fc.plainHostOperand(x.Args[i]) {
+				irNo("call of a Go package function with a callback")
+			}
+			continue
+		}
+		if !hostOperandType(q.Type) {
 			irNo("call of a Go package function")
 		}
 	}
 	for _, r := range hostResults(f) {
-		if !hostBasic(r) {
+		if !plainGoType(r) {
 			irNo("call of a Go package function")
 		}
 	}
 	path, goName := f.Decl.Extern.Split()
 	name := b.l.hostPkg(path, x)
-	b.keepImport("var _ = " + name + "." + goName)
+	targs := ""
+	if len(f.Sig.TParams) > 0 {
+		targs = b.hostTypeArgs(f, c, x, false) // ir_hostcb.go
+		// The import is kept used at one fixed instance: the call's may
+		// name the body's type parameters, which package scope does not.
+		b.keepImport("var _ = " + name + "." + goName + "[" + b.hostTypeArgs(f, c, x, true) + "]")
+	} else {
+		b.keepImport("var _ = " + name + "." + goName)
+	}
 	pre, args := b.operands(x.Args) // ir_fail.go
-	return pre, &irExpr{K: "pcall", Pos: p, T: path, Name: goName, Args: args}
+	return pre, &irExpr{K: "pcall", Pos: p, T: path, Name: goName, V: targs, Args: args}
+}
+
+// hostOperandType reports a parameter type of a Go call the IR passes
+// with no conversion: a basic type, a type parameter, or a slice of
+// either (Go's S ~[]E at the call's instance).
+func hostOperandType(t check.Type) bool {
+	if s, ok := t.(*check.Slice); ok {
+		return plainGoType(s.Elem)
+	}
+	return plainGoType(t)
 }
 
 // letTuple lowers `let (a, b) = x` and `let a, b = x` of the tuple x:
