@@ -36,7 +36,7 @@ import (
 // Comparisons, logical operators and shifts are not folded, as the reader
 // did not fold them. int and uint are 64 bits wide (the reader's bounds).
 //
-// The reference is constFoldLowering "off": no fold, the reader folds as
+// The reference is constOpsLowering "off": no fold, the reader folds as
 // before this unit.
 //
 // Prior art: every compiler to a host folds before the host where it can:
@@ -46,20 +46,20 @@ import (
 // Erlang compiler's sys_core_fold. Ergo folds with the host's typed
 // constant rules so the result is the one gc would have computed.
 
-// constFoldLowering selects the fold: "" (on) or "off" (the reference),
+// constOpsLowering selects the fold: "" (on) or "off" (the reference),
 // set by
-// -ldflags=-X=ergo.local/prototype/internal/sketch/lower.constFoldLowering=off.
-var constFoldLowering string
+// -ldflags=-X=ergo.local/prototype/internal/sketch/lower.constOpsLowering=off.
+var constOpsLowering string
 
-// ConstFoldOn reports that the fold is on, for the property that checks
+// ConstOpsOn reports that the fold is on, for the property that checks
 // its reach.
-func ConstFoldOn() bool { return constFoldLowering != "off" }
+func ConstOpsOn() bool { return constOpsLowering != "off" }
 
 // irConsts are the values of a body's IR constants.
 type irConsts map[*irExpr]constant.Value
 
-// constValue records v as the value of the IR constant e (constant).
-func (b *irBuilder) constValue(e *irExpr, v constant.Value) *irExpr {
+// constOpValue records v as the value of the IR constant e (constant).
+func (b *irBuilder) constOpValue(e *irExpr, v constant.Value) *irExpr {
 	if b.consts == nil {
 		b.consts = irConsts{}
 	}
@@ -67,36 +67,36 @@ func (b *irBuilder) constValue(e *irExpr, v constant.Value) *irExpr {
 	return e
 }
 
-// foldConst is e, the IR of x, folded into one constant when x is an
+// constOpFold is e, the IR of x, folded into one constant when x is an
 // operation or a conversion of constants that Go folds (above); else e.
-func (b *irBuilder) foldConst(x syntax.Expr, e *irExpr) *irExpr {
-	if constFoldLowering == "off" || e == nil || b.consts == nil {
+func (b *irBuilder) constOpFold(x syntax.Expr, e *irExpr) *irExpr {
+	if constOpsLowering == "off" || e == nil || b.consts == nil {
 		return e
 	}
 	var v constant.Value
 	switch e.K {
 	case "bin":
-		v = foldBin(e.Op, b.consts[e.X], b.consts[e.Y], b.scalarBasic(b.l.info.Types[x]))
+		v = constOpBin(e.Op, b.consts[e.X], b.consts[e.Y], b.scalarBasic(b.l.info.Types[x]))
 	case "un":
-		v = foldUn(e.Op, b.consts[e.X], b.scalarBasic(b.l.info.Types[x]))
+		v = constOpUn(e.Op, b.consts[e.X], b.scalarBasic(b.l.info.Types[x]))
 	case "conv":
-		v = foldConv(b.consts[e.X], b.scalarBasic(b.l.info.Types[x]))
+		v = constOpConv(b.consts[e.X], b.scalarBasic(b.l.info.Types[x]))
 	}
 	if v == nil {
 		return e
 	}
-	b.st.report.ConstFolds++
+	b.st.report.ConstOps++
 	return b.constant(b.l.info.Types[x], v, x, e.Pos)
 }
 
-var foldTokens = map[string]token.Token{
+var constOpTokens = map[string]token.Token{
 	"+": token.ADD, "-": token.SUB, "*": token.MUL, "/": token.QUO, "%": token.REM,
 	"&": token.AND, "|": token.OR, "^": token.XOR, "&^": token.AND_NOT,
 }
 
-// foldBin is l op r of the basic type t, or nil.
-func foldBin(op string, l, r constant.Value, t *check.Basic) constant.Value {
-	tok, ok := foldTokens[op]
+// constOpBin is l op r of the basic type t, or nil.
+func constOpBin(op string, l, r constant.Value, t *check.Basic) constant.Value {
+	tok, ok := constOpTokens[op]
 	if l == nil || r == nil || t == nil || !ok {
 		return nil
 	}
@@ -106,7 +106,7 @@ func foldBin(op string, l, r constant.Value, t *check.Basic) constant.Value {
 			return nil
 		}
 		return constant.BinaryOp(l, tok, r)
-	case foldInteger(t):
+	case constOpInteger(t):
 		if l.Kind() != constant.Int || r.Kind() != constant.Int {
 			return nil
 		}
@@ -116,7 +116,7 @@ func foldBin(op string, l, r constant.Value, t *check.Basic) constant.Value {
 		if tok == token.QUO {
 			tok = token.QUO_ASSIGN // integer division
 		}
-		return foldFit(constant.BinaryOp(l, tok, r), t)
+		return constOpFit(constant.BinaryOp(l, tok, r), t)
 	case t.Kind == check.Float32 || t.Kind == check.Float64:
 		switch tok {
 		case token.ADD, token.SUB, token.MUL:
@@ -127,42 +127,42 @@ func foldBin(op string, l, r constant.Value, t *check.Basic) constant.Value {
 		default:
 			return nil
 		}
-		return foldFit(constant.BinaryOp(constant.ToFloat(l), tok, constant.ToFloat(r)), t)
+		return constOpFit(constant.BinaryOp(constant.ToFloat(l), tok, constant.ToFloat(r)), t)
 	}
 	return nil
 }
 
-// foldUn is op x of the basic type t, or nil.
-func foldUn(op string, x constant.Value, t *check.Basic) constant.Value {
+// constOpUn is op x of the basic type t, or nil.
+func constOpUn(op string, x constant.Value, t *check.Basic) constant.Value {
 	if x == nil || t == nil {
 		return nil
 	}
 	switch {
 	case op == "!" && t.Kind == check.Bool && x.Kind() == constant.Bool:
 		return constant.UnaryOp(token.NOT, x, 0)
-	case (op == "-" || op == "+") && (foldInteger(t) || t.Kind == check.Float32 || t.Kind == check.Float64):
+	case (op == "-" || op == "+") && (constOpInteger(t) || t.Kind == check.Float32 || t.Kind == check.Float64):
 		tok := token.SUB
 		if op == "+" {
 			tok = token.ADD
 		}
-		return foldFit(constant.UnaryOp(tok, x, 0), t)
+		return constOpFit(constant.UnaryOp(tok, x, 0), t)
 	}
 	return nil
 }
 
-// foldConv is t(x), or nil.
-func foldConv(x constant.Value, t *check.Basic) constant.Value {
+// constOpConv is t(x), or nil.
+func constOpConv(x constant.Value, t *check.Basic) constant.Value {
 	if x == nil || t == nil {
 		return nil
 	}
 	switch {
-	case foldInteger(t):
+	case constOpInteger(t):
 		if v := constant.ToInt(x); v.Kind() == constant.Int {
-			return foldFit(v, t)
+			return constOpFit(v, t)
 		}
 	case t.Kind == check.Float32 || t.Kind == check.Float64:
 		if v := constant.ToFloat(x); v.Kind() == constant.Float || v.Kind() == constant.Int {
-			return foldFit(v, t)
+			return constOpFit(v, t)
 		}
 	case t.Kind == check.String && x.Kind() == constant.String, t.Kind == check.Bool && x.Kind() == constant.Bool:
 		return x
@@ -170,14 +170,14 @@ func foldConv(x constant.Value, t *check.Basic) constant.Value {
 	return nil
 }
 
-// foldInteger reports an integer basic type, a Duration's int64 among them.
-func foldInteger(t *check.Basic) bool {
+// constOpInteger reports an integer basic type, a Duration's int64 among them.
+func constOpInteger(t *check.Basic) bool {
 	return t.Kind >= check.Int && t.Kind <= check.Uintptr || t.Kind == check.Duration
 }
 
-// foldFit is v as a constant of t: an integer that t holds, a float
+// constOpFit is v as a constant of t: an integer that t holds, a float
 // rounded to t's precision; nil when t cannot hold it.
-func foldFit(v constant.Value, t *check.Basic) constant.Value {
+func constOpFit(v constant.Value, t *check.Basic) constant.Value {
 	if v == nil || v.Kind() == constant.Unknown {
 		return nil
 	}

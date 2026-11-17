@@ -50,9 +50,9 @@ type IRReport struct {
 	// FormSites are the decisions of the passes over the IR bodies, by
 	// position (ir_forms_report.go): ergo inspect forms.
 	FormSites []FormSite `json:"formSites,omitempty"`
-	// ConstFolds counts the operations of constants folded into one
-	// (ir_constfold.go).
-	ConstFolds int `json:"-"`
+	// ConstOps counts the operations of constants folded into one
+	// (ir_constops.go).
+	ConstOps int `json:"-"`
 }
 
 // LowerIR is Lower with the IR bodies. The report's Hash names the IR
@@ -434,7 +434,7 @@ type irBuilder struct {
 	// loop and their fold loop (ir_collectfold.go).
 	folds  map[*syntax.RangeStmt]*foldPlan
 	ops    *irOpBody // the body's known capability providers (ir_forms_op.go)
-	consts irConsts  // each IR constant's value (ir_constfold.go)
+	consts irConsts  // each IR constant's value (ir_constops.go)
 }
 
 // gate stops the body for reason; a census records it and goes on.
