@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"math"
 	"math/bits"
-	"math/rand/v2"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -22,8 +21,8 @@ import (
 // Natives are the std functions with no Ergo body (`extern go`) that the
 // evaluator runs with its own Go code, keyed by the std package path and
 // the Ergo name. They are written from the std's spec text (each extern's
-// doc comment: "strings.Split is Go's strings.Split", "Seeded(seed) is
-// rand.NewPCG(seed, RandSeedHi)"), with Go's standard library, and never
+// doc comment: "strings.Split is Go's strings.Split"), with Go's standard
+// library, and never
 // call runtime/v1: the evaluator is the reference the built program is
 // held to, so it shares no body with it (ORACLE O1). TestNativesAgree
 // holds each one to runtime/v1's on generated inputs. Any other extern,
@@ -352,12 +351,6 @@ func registerNatives() {
 		r.v = t.elems[1]
 		return t.elems[0], nil
 	}
-	natives["rand.newStream"] = func(in *interp, fr *frame, at syntax.Node, fn *check.Func, args []Value) (Value, *abrupt) {
-		if ab := in.build(fr, at, 1, 4, 0); ab != nil {
-			return nil, ab
-		}
-		return &streamV{r: rand.New(rand.NewPCG(args[0].(uint64), randSeedHi))}, nil
-	}
 }
 
 // randSeedHi is the second word of every seeded PCG, the text "ErgoRand"
@@ -590,30 +583,5 @@ func (r *refV) opCall(in *interp, fr *frame, at syntax.Node, name string, args [
 		return unit{}, nil
 	}
 	ice("the Ref operation %s", name)
-	return nil, nil
-}
-
-// streamV is a rand.Stream: Go's rand.Rand over a PCG source.
-type streamV struct{ r *rand.Rand }
-
-func (s *streamV) describe() string { return "a rand.Stream" }
-
-func (s *streamV) opCall(in *interp, fr *frame, at syntax.Node, name string, args []Value) (Value, *abrupt) {
-	if ab := in.charge(fr, at, 1); ab != nil {
-		return nil, ab
-	}
-	switch name {
-	case "Uint64":
-		return s.r.Uint64(), nil
-	case "IntN":
-		n := args[0].(int64)
-		if n <= 0 {
-			return nil, fr.defect(at, "invalid argument to IntN")
-		}
-		return int64(s.r.IntN(int(n))), nil
-	case "Float64":
-		return s.r.Float64(), nil
-	}
-	ice("the rand.Stream operation %s", name)
 	return nil, nil
 }

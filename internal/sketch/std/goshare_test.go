@@ -43,10 +43,10 @@ func TestStdGoShareOnlyFalls(t *testing.T) {
 var stdGoShareCeiling = map[string]int{
 	"provider":    53,
 	"host":        19,
-	"library":     66,
+	"library":     65,
 	"language":    1,
 	"computation": 48,
-	"type":        75,
+	"type":        74,
 }
 
 // stdGoShareClasses are the classes a row may name; the true ones need a

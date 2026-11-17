@@ -1004,15 +1004,6 @@
       "killers": ["internal/sketch/eval:TestNativesAgreeWithRuntime"]
     },
     {
-      "name": "oracle-o1-native-intn-modulo",
-      "origin": "wf10 ORACLE O1",
-      "file": "internal/sketch/eval/natives.go",
-      "from": "\t\treturn int64(s.r.IntN(int(n))), nil",
-      "to": "\t\treturn int64(s.r.Uint64() % uint64(n)), nil",
-      "rule": "rand.Seeded's stream is Go's rand.New(rand.NewPCG(seed, \"ErgoRand\")), draw for draw: IntN is Go's IntN.",
-      "killers": ["internal/sketch/eval:TestNativesAgreeWithRuntime"]
-    },
-    {
       "name": "oracle-o1-native-splitn-count",
       "origin": "wf10 ORACLE O1",
       "file": "internal/sketch/eval/natives.go",
@@ -1564,6 +1555,42 @@
       "to": "fn.Pkg == nil || fn.Pkg.Std() || fn.Pkg.Host() {",
       "rule": "The evaluator runs a listed Go function a package reaches through import go, as std's bodies now do (NP4f).",
       "killers": ["internal/sketch/eval:TestEvalAgreesWithLowering"]
+    },
+    {
+      "name": "lock-pcg-reject",
+      "origin": "wf10 LOCK",
+      "file": "internal/sketch/std/rand/source.ergo",
+      "from": "\t\tfor l < thresh {",
+      "to": "\t\tfor l < thresh && false {",
+      "rule": "stdlib.md rand: a seeded IntN is Go's draw, rejection included (uint64n).",
+      "killers": ["internal/sketch/eval:TestSeededPCGIsGos"]
+    },
+    {
+      "name": "lock-pcg-mask",
+      "origin": "wf10 LOCK",
+      "file": "internal/sketch/std/rand/source.ergo",
+      "from": "\t\treturn (x & (n - 1), t)",
+      "to": "\t\treturn ((x >> 1) & (n - 1), t)",
+      "rule": "stdlib.md rand: a seeded IntN of a power of two is Go's masked draw.",
+      "killers": ["internal/sketch/eval:TestSeededPCGIsGos"]
+    },
+    {
+      "name": "lock-pcg-float",
+      "origin": "wf10 LOCK",
+      "file": "internal/sketch/std/rand/source.ergo",
+      "from": "float64(x << 11 >> 11)",
+      "to": "float64(x << 12 >> 12)",
+      "rule": "stdlib.md rand: a seeded Float64 is Go's draw.",
+      "killers": ["internal/sketch/eval:TestSeededPCGIsGos"]
+    },
+    {
+      "name": "lock-native-mul64-swapped",
+      "origin": "wf10 LOCK",
+      "file": "internal/sketch/eval/nativesbits.go",
+      "from": "\t\treturn tuple{elems: []Value{hi, lo}}",
+      "to": "\t\treturn tuple{elems: []Value{lo, hi}}",
+      "rule": "The evaluator's math/bits.Mul64 is Go's: the high word first.",
+      "killers": ["internal/sketch/eval:TestSeededPCGIsGos"]
     }
   ]
 }

@@ -40,6 +40,15 @@ func registerNativesbits() {
 	goPure("Len64", func(a []Value) Value { return int64(bits.Len64(u(a[0]))) })
 	goPure("RotateLeft32", func(a []Value) Value { return bits.RotateLeft32(a[0].(uint32), int(a[1].(int64))) })
 	goPure("RotateLeft64", func(a []Value) Value { return bits.RotateLeft64(u(a[0]), int(a[1].(int64))) })
+	// std rand's PCG (LOCK) steps with Mul64 and Add64; each returns a pair.
+	goPure("Mul64", func(a []Value) Value {
+		hi, lo := bits.Mul64(u(a[0]), u(a[1]))
+		return tuple{elems: []Value{hi, lo}}
+	})
+	goPure("Add64", func(a []Value) Value {
+		sum, carry := bits.Add64(u(a[0]), u(a[1]), u(a[2]))
+		return tuple{elems: []Value{sum, carry}}
+	})
 	natives["slices.Repeat"] = func(in *interp, fr *frame, at syntax.Node, fn *check.Func, args []Value) (Value, *abrupt) {
 		xs, n := args[0].(sliceV), args[1].(int64)
 		// The work and the bytes are paid before the copy; a count Go

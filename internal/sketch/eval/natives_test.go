@@ -17,14 +17,13 @@ import (
 	"ergo.local/prototype/internal/sketch/syntax"
 	v1 "ergo.local/prototype/runtime/v1"
 	v1digest "ergo.local/prototype/runtime/v1/digest"
-	v1rand "ergo.local/prototype/runtime/v1/rand"
 )
 
 // TestNativesAgreeWithRuntime holds each native of the evaluator
 // (natives.go) to the runtime/v1 body the built program calls, on
 // generated inputs: texts with multi-byte and invalid UTF-8, empty
 // separators, negative and huge counts, every strconv base and bit size,
-// NaN and -0 in sorts, and the seeded rand stream draw for draw. The
+// NaN and -0 in sorts. The
 // natives are written from Go's standard library and the std's spec, never
 // by calling runtime/v1, so this is two implementations agreeing, value
 // for value, failure for failure (record and text) and defect for defect
@@ -33,7 +32,7 @@ import (
 //
 // Mutants only it kills (testdata/mutants.json): oracle-o1-native-pad-bytes,
 // oracle-o1-native-parse-range, oracle-o1-native-times-wraps,
-// oracle-o1-native-intn-modulo, oracle-o1-native-splitn-count,
+// oracle-o1-native-splitn-count,
 // oracle-o1-native-split-empty-sep.
 // The tests read natives directly; a run loads them on first lookup.
 func init() { loadNatives() }
@@ -78,28 +77,6 @@ func TestNativesAgreeWithRuntime(t *testing.T) {
 			if got != want && !(c.anyDefect && isDefect(got) && isDefect(want)) {
 				t.Fatalf("seed %d: %s%s: the evaluator gives %s, runtime/v1 %s\nreplay: ERGO_EVAL_NATIVE_SEED=%d go test -run TestNativesAgreeWithRuntime ./internal/sketch/eval",
 					seed, c.name, describeArgs(c.args), got, want, seed)
-			}
-		}
-		// The rand stream, draw for draw.
-		s := r.Uint64N(1 << 20)
-		st, _ := natives["rand.newStream"](in, fr, fr.decl, nil, []Value{s})
-		ref := v1rand.NewStream(s)
-		for k := 0; k < 20; k++ {
-			var got, want string
-			switch r.IntN(3) {
-			case 0:
-				got = outcome(func() (Value, *abrupt) { return st.(opObject).opCall(in, fr, fr.decl, "Uint64", nil) })
-				want = describe(ref.Uint64())
-			case 1:
-				m := int64(r.IntN(40)) + 1
-				got = outcome(func() (Value, *abrupt) { return st.(opObject).opCall(in, fr, fr.decl, "IntN", []Value{m}) })
-				want = describe(int64(ref.IntN(int(m))))
-			default:
-				got = outcome(func() (Value, *abrupt) { return st.(opObject).opCall(in, fr, fr.decl, "Float64", nil) })
-				want = describe(ref.Float64())
-			}
-			if got != want {
-				t.Fatalf("seed %d: rand stream %d draw %d: the evaluator gives %s, runtime/v1 %s", seed, s, k, got, want)
 			}
 		}
 	}

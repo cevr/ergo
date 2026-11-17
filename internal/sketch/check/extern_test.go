@@ -530,21 +530,6 @@ func main() {
 	use(Mine)
 }
 `,
-	// std rand (S2c): Seeded's extern returns the Stream.
-	"rand.Stream": `import rand
-
-type Mine {} implements Random
-
-func Uint64(_ Mine) uint64 { 0 }
-func IntN(_ Mine, n int) int { 0 }
-func Float64(_ Mine) float64 { 0.5 }
-
-func use(s rand.Stream) { _ = s.Uint64() }
-
-func main() {
-	use(Mine)
-}
-`,
 	"prelude.Closer": `type Mine {} implements Closer
 
 func Close(_ Mine) {}

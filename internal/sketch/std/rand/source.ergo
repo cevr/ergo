@@ -1,51 +1,107 @@
 // The providers of Random: a seeded one for tests and replays, and the
 // host's (std-align S2c).
 
-// Stream is the state of a PCG provider: Go's *rand.Rand over a PCG
-// source, behind a lock, so tasks that share one provider draw from one
-// stream. Only Seeded makes one.
-extern go ergo.local/prototype/runtime/v1/rand.Stream type Stream {
-	runtimeOnly(),
-	// Uint64 is 64 random bits.
-	Uint64() uint64,
-	// IntN is in 0..n-1. An n of zero or less is a defect.
-	IntN(n int) int,
-	// Float64 is in [0, 1).
-	Float64() float64,
+import go math/bits
+import sync
 
-	// IntNInRange: a draw of IntN(n) is in 0..n-1, for each n above zero.
-	law IntNInRange(n int) {
-		if n <= 0 {
-			return true
-		}
-		let x = IntN(n)
-		x >= 0 && x < n
-	},
-}
+// seedHi is the second word of every seeded PCG: Seeded(seed) is Go's
+// rand.NewPCG(seed, seedHi) (runtime/v1/rand.RandSeedHi, "ErgoRand"). It
+// is fixed, so one seed names one stream in every build, and a Go program
+// reproduces an Ergo stream with it.
+let seedHi = uint64(0x4572676f52616e64)
+
+// pcgState is the 128-bit state of Go's rand.PCG: hi and lo.
+type pcgState { hi uint64, lo uint64 }
 
 // PCG is a deterministic Random provider: the stream of Go's
-// rand.New(rand.NewPCG(seed, v1.RandSeedHi)) for its seed, call for call
-// (runtime/v1/rand.go). It
-// needs no Ambient, because it reads no host state: a test or a replay
-// binds it, `context { Random: rand.Seeded(7) }`. Every copy of a PCG
-// shares one stream: `let b = a` draws on from where a is, and never
-// replays it. Two PCGs of one seed replay one stream (SeedReplays).
-type PCG { src Stream } implements Random
+// rand.New(rand.NewPCG(seed, seedHi)) for its seed, call for call. Its
+// state is an Ergo value in a sync.Ref, so every copy of a PCG shares one
+// stream: `let b = a` draws on from where a is, and never replays it. Each
+// draw is one sync.Modify, which is atomic (sync's UpdateIsAtomic), so
+// tasks that share one provider take each value once; and it charges no
+// go.Foreign, since math/bits is a pure Go package (LOCK). In a program
+// that starts no task, the IR fuses the draw with no lock (FORK-REFFUSE).
+// Two PCGs of one seed replay one stream
+// (SeedReplays). It needs no Ambient, because it reads no host state: a
+// test or a replay binds it, `context { Random: rand.Seeded(7) }`.
+type PCG { src sync.Ref[pcgState] } implements Random
 
 // Seeded is the PCG provider of seed.
-func Seeded(seed uint64) PCG { PCG{src: newStream(seed)} }
+func Seeded(seed uint64) PCG { PCG{src: sync.NewRef(pcgState{hi: seed, lo: seedHi})} }
 
-// Uint64 is the next 64 bits of p's stream.
-func Uint64(p PCG) uint64 { p.src.Uint64() }
+// step is Go's PCG.Uint64 (math/rand/v2, pcg.go), line for line: the next
+// state, an LCG step of 128 bits, and its DXSM output.
+func step(s pcgState) (uint64, pcgState) {
+	let (h0, l0) = bits.Mul64(s.lo, 4865540595714422341)
+	let h1 = h0 + s.hi*4865540595714422341 + s.lo*2549297995355413924
+	let (lo, c) = bits.Add64(l0, 1442695040888963407, 0)
+	let (hi, _) = bits.Add64(h1, 6364136223846793005, c)
+	let mut x = hi
+	x = x ^ (x >> 32)
+	x = x * 0xda942042e4dd58b5
+	x = x ^ (x >> 48)
+	x = x * (lo | 1)
+	(x, pcgState{hi: hi, lo: lo})
+}
 
-// IntN is the next draw of p's stream in 0..n-1, as Go's r.IntN(n). An n
-// of zero or less is a defect, as Go's IntN panics.
-func IntN(p PCG, n int) int { p.src.IntN(n) }
+// below is Go's (*rand.Rand).uint64n on a 64-bit platform (Lemire's
+// multiply and reject), line for line: a draw in 0..n-1 for n above zero,
+// and the state after it.
+func below(s pcgState, n uint64) (uint64, pcgState) {
+	if n & (n - 1) == 0 {
+		// n is a power of two: a mask.
+		let (x, t) = step(s)
+		return (x & (n - 1), t)
+	}
+	let (x, t) = step(s)
+	let (hi, lo) = bits.Mul64(x, n)
+	let mut h = hi
+	let mut l = lo
+	let mut next = t
+	if l < n {
+		let thresh = (0 - n) % n
+		for l < thresh {
+			let (y, u) = step(next)
+			let (h2, l2) = bits.Mul64(y, n)
+			h = h2
+			l = l2
+			next = u
+		}
+	}
+	(h, next)
+}
 
-// Float64 is the next draw of p's stream in [0, 1), as Go's r.Float64().
-func Float64(p PCG) float64 { p.src.Float64() }
+// Uint64 is the next 64 bits of p's stream, as Go's r.Uint64().
+func Uint64(p PCG) uint64 {
+	sync.Modify(p.src) func(s pcgState) (uint64, pcgState) {
+		let (x, next) = step(s)
+		(x, next)
+	}
+}
 
-extern go ergo.local/prototype/runtime/v1/rand.NewStream func newStream(seed uint64) Stream
+// IntN is the next draw of p's stream in 0..n-1, as Go's r.IntN(n) on a
+// 64-bit platform. An n of zero or less is a defect, as Go's IntN panics;
+// the stream is not drawn.
+func IntN(p PCG, n int) int {
+	if n <= 0 {
+		Unreachable("invalid argument to IntN")
+	}
+	let m = uint64(n)
+	int(sync.Modify(p.src) func(s pcgState) (uint64, pcgState) {
+		let (x, next) = below(s, m)
+		(x, next)
+	})
+}
+
+// Float64 is the next draw of p's stream in [0, 1), as Go's r.Float64():
+// the low 53 bits of a Uint64 over 2^53.
+func Float64(p PCG) float64 {
+	let x = sync.Modify(p.src) func(s pcgState) (uint64, pcgState) {
+		let (x, next) = step(s)
+		(x, next)
+	}
+	float64(x << 11 >> 11) / 9007199254740992.0
+}
 
 // Host is the host's Random provider: Go's global math/rand/v2 functions,
 // seeded by the runtime (ChaCha8 per thread), with no stream to replay.
