@@ -116,7 +116,6 @@ A construct that the checker refuses never reaches the build. Its diagnostic is 
 
 A refusal names one of these owners.
 
-- [196b](https://github.com/cevr/ergo/issues/196): the context header, `provides` and `needs` on a context.
 - [#197](https://github.com/cevr/ergo/issues/197): further resource ownership.
 - [#199](https://github.com/cevr/ergo/issues/199): the runtime.
 - [#57](https://github.com/cevr/ergo/issues/57): the actor library and its machine runner.
