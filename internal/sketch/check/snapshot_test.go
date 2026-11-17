@@ -4,11 +4,37 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"runtime/debug"
+	"sync"
 	"testing"
 	"unsafe"
 
 	"ergo.local/prototype/internal/sketch/stdlib"
 )
+
+// stdExport is one export of std by a fresh checker, made once per test
+// process and shared by the tests that need only its bytes: each of them
+// paid a whole check of std for the same bytes (I22 Q11b; two fresh checks
+// export the same bytes, TestExportIsDeterministic). It leaves the checker
+// reset, as each of those tests left it before its install.
+var stdExport struct {
+	sync.Once
+	data []byte
+	err  error
+}
+
+// freshStdExport returns a copy of stdExport's bytes.
+func freshStdExport(t *testing.T) []byte {
+	t.Helper()
+	stdExport.Do(func() {
+		ResetStdForTest()
+		stdExport.data, stdExport.err = ExportStd()
+		ResetStdForTest()
+	})
+	if stdExport.err != nil {
+		t.Fatal(stdExport.err)
+	}
+	return bytes.Clone(stdExport.data)
+}
 
 // stdFreeProgram imports no std package.
 const stdFreeProgram = `func main() needs Console {
@@ -34,10 +60,7 @@ const stdFreeProgram = `func main() needs Console {
 func TestStdDecodeGrowsWithImports(t *testing.T) {
 	ResetStdForTest()
 	defer ResetStdForTest()
-	data, err := ExportStd()
-	if err != nil {
-		t.Fatal(err)
-	}
+	data := freshStdExport(t)
 	snap, _, err := openSnapshot(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
 		t.Fatal(err)
@@ -99,10 +122,7 @@ func TestStdDecodeGrowsWithImports(t *testing.T) {
 func TestInstallGrowsTheStackOnce(t *testing.T) {
 	ResetStdForTest()
 	defer ResetStdForTest()
-	data, err := ExportStd()
-	if err != nil {
-		t.Fatal(err)
-	}
+	data := freshStdExport(t)
 	ResetStdForTest()
 	defer debug.SetGCPercent(debug.SetGCPercent(-1))
 	type result struct {
@@ -167,7 +187,7 @@ func TestExportIsDeterministic(t *testing.T) {
 			t.Errorf("%s: %d and %d bytes, first difference at byte %d", what, len(a), len(b), at)
 		}
 	}
-	first := export("the first export")
+	first := freshStdExport(t)
 	ResetStdForTest()
 	second := export("the export of a second check")
 	same("two checks of std export different bytes", first, second)
@@ -188,10 +208,7 @@ func TestExportIsDeterministic(t *testing.T) {
 func TestStdSnapshotInstall(t *testing.T) {
 	ResetStdForTest()
 	defer ResetStdForTest()
-	data, err := ExportStd()
-	if err != nil {
-		t.Fatal(err)
-	}
+	data := freshStdExport(t)
 	ResetStdForTest()
 	snap, _, err := openSnapshot(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
