@@ -429,7 +429,7 @@ func (g *gen) leaf(c *command, t check.Type, name, path, acc string, seen map[*c
 		if k := basicElem(elem); k == "string" || k == "int" {
 			ctor := map[string]string{"string": "OptionalString", "int": "OptionalInt"}[k]
 			c.decls = append(c.decls, fmt.Sprintf("let %s = flag.%s(%q, %q)", f, ctor, name, usage))
-			c.print = append(c.print, fmt.Sprintf("match %s {\ncase Some[%s] as s:\nout = out.Append(\"-%s=\\(s.Value)\")\ncase None:\n}", acc, k, name))
+			c.print = append(c.print, fmt.Sprintf("match %s {\ncase Some{Value: s}:\nout = out.Append(\"-%s=\\(s)\")\ncase None:\n}", acc, name))
 			return f + ".Get(v)"
 		}
 	}
@@ -532,14 +532,14 @@ func (g *gen) file(pkgName string, ops []rpcgen.Op, cmds []*command) string {
 		for _, d := range c.decls {
 			b.WriteString(d + "\n")
 		}
-		fmt.Fprintf(&b, "flag.Command[Request]{Name: %q, Usage: %q, Set: flag.Set{Name: %q, Usage: %q, Flags: []flag.Flag{%s}, Args: []flag.ArgSpec{%s}}, Build: func(v flag.Values) Request fails flag.Failure {\n", c.name, usage, c.name, usage, strings.Join(flags, ", "), strings.Join(c.args, ", "))
+		fmt.Fprintf(&b, "flag.Command{Name: %q, Usage: %q, Set: flag.Set{Name: %q, Usage: %q, Flags: []flag.Flag{%s}, Args: []flag.ArgSpec{%s}}, Build: func(v flag.Values) Request fails flag.Failure {\n", c.name, usage, c.name, usage, strings.Join(flags, ", "), strings.Join(c.args, ", "))
 		for _, l := range c.build {
 			b.WriteString(l + "\n")
 		}
 		fmt.Fprintf(&b, "%s\n}, Commands: []flag.Command[Request]{}}\n}\n", c.variant)
 	}
 
-	b.WriteString("\n// argText is the text of a positional argument that Parse has checked.\nfunc argText(a flag.ArgSpec, v flag.Values) string {\nmatch a.Get(v) {\ncase Some[string] as s:\ns.Value\ncase None:\n\"\"\n}\n}\n")
+	b.WriteString("\n// argText is the text of a positional argument that Parse has checked.\nfunc argText(a flag.ArgSpec, v flag.Values) string {\nmatch a.Get(v) {\ncase Some{Value: s}:\ns\ncase None:\n\"\"\n}\n}\n")
 
 	fmt.Fprintf(&b, "\n// Parse reads args as a command line of %s: a command and its\n// flags and arguments.\n", capName)
 	fmt.Fprintf(&b, "func Parse(args []string) Request fails flag.Failure {\ntry flag.ParseCommand(%q, %q, Commands(), args)\n}\n", pkgName, capName+" on a command line")

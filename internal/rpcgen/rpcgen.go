@@ -256,6 +256,25 @@ func (g *gen) importOf(p *check.Package) string {
 }
 
 // expr is t written in source of the generated package.
+// head is t as a pattern or a literal whose context fixes its type
+// arguments spells it: expr without them.
+func (g *gen) head(t check.Type) string {
+	if n, ok := t.(*check.Named); ok && n.Alias() == nil && len(n.TArgs) > 0 {
+		name := n.Obj.Name
+		if q := g.importOf(n.Obj.Pkg); q != "" {
+			name = q + "." + name
+		}
+		return name
+	}
+	return g.expr(t)
+}
+
+// isSome reports the prelude's Some (of any payload).
+func isSome(t check.Type) bool {
+	n, ok := t.(*check.Named)
+	return ok && n.Obj != nil && n.Obj.Name == "Some" && n.Obj.Pkg != nil && n.Obj.Pkg.Path == std.PreludePath
+}
+
 func (g *gen) expr(t check.Type) string {
 	switch u := t.(type) {
 	case *check.Basic:
@@ -483,19 +502,30 @@ func (g *gen) walkerOf(t check.Type) *walker {
 			}
 		case *check.Union:
 			b.WriteString("match v {\n")
+			// An arm names its variant without type arguments, which the
+			// subject fixes, and Some's arm binds the payload: the one
+			// spelling (OPTION-ONE), so ergo fix leaves the file as it is.
 			for _, vt := range u.Variants {
 				var inner strings.Builder
+				some := isSome(vt)
 				if vn, ok := vt.(*check.Named); ok {
 					if fields, ok := vn.Underlying().(*check.Struct); ok {
 						for _, f := range fields.Fields {
-							at(&inner, "x."+f.Name, f.Type, quote(check.WireFieldName(f)))
+							x := "x." + f.Name
+							if some {
+								x = "x"
+							}
+							at(&inner, x, f.Type, quote(check.WireFieldName(f)))
 						}
 					}
 				}
-				if inner.Len() > 0 {
-					fmt.Fprintf(&b, "case %s as x:\n%s", g.expr(vt), inner.String())
-				} else {
-					fmt.Fprintf(&b, "case %s:\n", g.expr(vt))
+				switch {
+				case inner.Len() > 0 && some:
+					fmt.Fprintf(&b, "case Some{Value: x}:\n%s", inner.String())
+				case inner.Len() > 0:
+					fmt.Fprintf(&b, "case %s as x:\n%s", g.head(vt), inner.String())
+				default:
+					fmt.Fprintf(&b, "case %s:\n", g.head(vt))
 				}
 			}
 			b.WriteString("}\n")
