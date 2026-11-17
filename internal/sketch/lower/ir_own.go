@@ -440,6 +440,10 @@ func (b *irBuilder) ownable(v *check.Var) {
 	if b.l.info.OwnedVars[v] == nil {
 		return
 	}
+	if b.own == nil && b.frame != 0 {
+		b.listPending(v) // the frame scope's list form (ir_ownlist.go, OPC-LIST)
+		return
+	}
 	if b.own == nil {
 		irNo("owned local")
 	}
@@ -467,6 +471,10 @@ func (b *irBuilder) releaseAt(key syntax.Node, p irPos) []*irStmt {
 			continue
 		}
 		if b.l.info.OwnedVars[r.Var] == nil {
+			continue
+		}
+		if o == nil && b.frame != 0 {
+			out = append(out, b.listRelease(r.Var, p)) // ir_ownlist.go (OPC-LIST)
 			continue
 		}
 		if o == nil {
@@ -547,6 +555,9 @@ func (b *irBuilder) ownLet(v *check.Var, i int, site syntax.Node) []*irStmt {
 		return nil
 	}
 	o := b.own
+	if o == nil && b.frame != 0 {
+		return b.listLet(v, i, site) // ir_ownlist.go (OPC-LIST)
+	}
 	if o == nil {
 		irNo("owned local")
 	}
@@ -579,6 +590,9 @@ func (b *irBuilder) handoff(id *syntax.Ident, e *irExpr) *irExpr {
 		return e
 	}
 	o := b.own
+	if o == nil && b.frame != 0 {
+		return b.listHand(id, v, e) // ir_ownlist.go (OPC-LIST)
+	}
 	if o == nil {
 		irNo("owned local")
 	}
