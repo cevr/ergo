@@ -382,6 +382,18 @@ func run(kind string, n int) string fails os.Exit {
 		for i in 0..n {
 			acc += len(strings.PadRight(words[i & 7], i & 15, ' '))
 		}
+	case "slices.Filter":
+		for i in 0..n {
+			let ys = slices.Filter(ints, func(x int) bool { x > (i & 7) })
+			acc += len(ys) + ys[0]
+		}
+	case "slices.FilterDead":
+		for i in 0..n {
+			let mut xs = ints.Clone()
+			xs[0] = i & 31
+			let ys = slices.Filter(xs, func(x int) bool { x > 2 })
+			acc += len(ys) + ys[0]
+		}
 	case "slices.Contains":
 		for i in 0..n {
 			if slices.Contains(ints, i & 31) {
