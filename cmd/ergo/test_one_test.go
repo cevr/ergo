@@ -163,6 +163,7 @@ func TestModuleTestMatchesEachPackage(t *testing.T) {
 				reached[branch] = true
 			}
 			xdg, tmp := filepath.Join(t.TempDir(), "xdg"), t.TempDir()
+			warmIRCompiler(bin, append(os.Environ(), "XDG_CACHE_HOME="+xdg, "TMPDIR="+tmp))
 			fail := func(format string, args ...any) {
 				t.Helper()
 				t.Fatalf("seed %d: %s\n%sreplay: go test ./cmd/ergo -count=1 -run '^TestModuleTestMatchesEachPackage/%d$'", seed, fmt.Sprintf(format, args...), m.sources, seed)
@@ -203,7 +204,7 @@ func TestModuleTestMatchesEachPackage(t *testing.T) {
 			if out != wantOut.String() || code != wantCode {
 				fail("ergo test ./...: exit %d, want %d\n--- stdout\n%s--- each package\n%s", code, wantCode, out, wantOut.String())
 			}
-			if withoutBuildNote(errText) != withoutBuildNote(wantErr.String()) {
+			if errText != wantErr.String() {
 				fail("ergo test ./...: stderr\n%s--- each package\n%s", errText, wantErr.String())
 			}
 			if log, err := os.ReadFile(calls); err != nil || strings.Count(string(log), "\n") != 1 {

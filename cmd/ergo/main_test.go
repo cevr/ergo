@@ -22,6 +22,7 @@ import (
 // repeated an identical link.
 var testCLI struct {
 	once        sync.Once
+	warm        sync.Once // warmIRCompiler of the process's cache
 	environment []string
 	dir         string
 	path        string
@@ -103,7 +104,31 @@ func buildTestCLI(t *testing.T) string {
 	if testCLI.err != nil {
 		t.Fatalf("build CLI: %v\n%s", testCLI.err, testCLI.output)
 	}
+	testCLI.warm.Do(func() { warmIRCompiler(testCLI.path, os.Environ()) })
 	return testCLI.path
+}
+
+// warmIRCompiler runs binary once on an empty program with env, so the IR
+// compiler is in env's emission cache before a test's commands run. The
+// first build in a cache builds the compiler and writes toolchain.BuildNote
+// to stderr; without this, which command saw that line depended on the
+// order the tests ran in (COLDCACHE2). buildTestCLI warms the process's
+// private cache; a test that gives its commands a cache of its own warms
+// that one. Its output is not checked: a failed build fails the next
+// command, with that command's output.
+func warmIRCompiler(binary string, env []string) {
+	dir, err := os.MkdirTemp("", "ergo-cmd-warm-")
+	if err != nil {
+		return
+	}
+	defer os.RemoveAll(dir)
+	if err := os.WriteFile(filepath.Join(dir, "main.ergo"), []byte("func main() {}\n"), 0o600); err != nil {
+		return
+	}
+	command := exec.Command(binary, "run", dir)
+	command.Dir = dir
+	command.Env = env
+	_, _ = command.CombinedOutput()
 }
 
 func runTestCLI(t *testing.T, binary string, args ...string) ([]byte, []byte, int) {
