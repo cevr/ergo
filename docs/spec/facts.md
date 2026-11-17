@@ -1,6 +1,6 @@
 # Value-tied facts
 
-Status: **designed**: no compiler support yet. The parser refuses the clauses `given`, `gives` and `keeps`, and a `where` after a record type, with S001.
+Status: **held**: not built and not queued (owner q224, 2026-11-17). A receipt that names a gap only a value-tied fact closes starts it, as the smaller design of [Held](#held): `given` alone, and laws for the rest. The parser refuses the clauses `given`, `gives` and `keeps`, and a `where` after a record type, with S001.
 
 A [fact](../../GLOSSARY.md#constructs-contracts-and-laws) ties a checked condition to the values it names, so a later call can rely on it with no second check. A function asks for a fact with `given`, a function that makes one says so with `gives`, and a function that writes a value and leaves a fact true says so with `keeps`. A record type states a fact about every one of its values with `where` ([record invariants](#record-invariants)). Each fact that is not checked in the body is a law that `ergo test` runs, the test build checks every fact where it is used, and the run build emits no code for a fact. Only a checked or proved fact changes the code that the run build emits; a tested fact is reported and never acted on ([Evidence](#evidence)). The owner put value-tied facts in v1 ([decisions](../decisions.md#owner-direction-2026-11-11)).
 
@@ -27,6 +27,21 @@ func more(c *cursor) bool { c.pos < len(c.text) }
 func peek(c *cursor) byte given more(c) { c.text[c.pos] }
 for more(&c) && peek(&c) == ' ' { c.pos += 1 }   // the write kills more(c) at the loop head
 ```
+
+## Held
+
+The owner held this design on 2026-11-17 (q224: "Hold"; [decisions](../decisions.md#owner-direction-2026-11-17)). The rules below are the full design of 2026-11-11, kept as the record. They are not built and not queued.
+
+1. **What starts the work.** A receipt that names a gap that only a value-tied fact closes: a bounds check, a re-check or an `Unreachable` arm that no refined type, construction authority or lowering fact removes. The lru instruction target that the design was made for (800 per operation) was met on the frozen text path at 796.4 with no fact clause.
+2. **The smaller design.** If the work starts, it builds less than the rules below:
+   - `given` is the one new clause. It is a real duty of the caller, so it belongs in the signature ([Facts](#facts) 4).
+   - `gives` and `keeps` are not built. What they promise is a law written beside the function ([Laws](types.md#laws)), and the checker reads the fact from that law. Rule 7 below already derives a law from each of them; the smaller design writes the law and derives the fact.
+   - `keeps … when` is not built, so `when` is not a word of the language.
+   - A record `where` ([Record invariants](#record-invariants)) waits for the same decision, because it uses the same engine.
+3. **What to use first.** A refined type (`type Port int where …`, [Refinements](types.md#refinements)) and construction authority ([types](types.md#structs)) carry a checked fact inside a value with no new word.
+4. **The backlog.** These counts are the backlog the design was for. They were measured at the design (2026-11-11, by building every example with Go's bounds-check report) and are counted again when the work starts:
+   - **316** bounds checks that Go keeps at example `.ergo` lines (232 index, 84 slice), in 45 of 53 example binaries;
+   - **12** `Unreachable` arms that check again a fact that an earlier check gave: lru 7 (a stale link), routecli 1 and download 1 (a required flag that `Parse` checked), logstat 1, calc 2 (`Eval` after `typing.Check`).
 
 ## Facts
 
