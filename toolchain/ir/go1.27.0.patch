@@ -427,7 +427,7 @@ new file mode 100644
 index 0000000..a5cd3fc
 --- /dev/null
 +++ b/src/cmd/compile/internal/ergoir/ergoir_call.go
-@@ -0,0 +1,64 @@
+@@ -0,0 +1,67 @@
 +// Copyright 2026 The Go Authors. All rights reserved.
 +// Use of this source code is governed by a BSD-style
 +// license that can be found in the LICENSE file.
@@ -463,11 +463,14 @@ index 0000000..a5cd3fc
 +func (c *ergoChecker) call(x *ergoExpr, fun syntax.Expr, sig *types2.Signature) (syntax.Expr, types2.Type) {
 +	// A package function may return several values, which only a tdef
 +	// binds (ergoir_tuple.go).
-+	if sig.Variadic() || sig.Params().Len() != len(x.Args) || !ergoSigOK(sig) && x.K != "pcall" {
++	// A pcall of a variadic Go function passes its last operand, a
++	// slice, spread (Op "..."): Go's variadic parameter is that slice.
++	dots := x.K == "pcall" && x.Op == "..."
++	if sig.Variadic() != dots || sig.Params().Len() != len(x.Args) || !ergoSigOK(sig) && x.K != "pcall" {
 +		c.errorf(x.Pos, "ergoir: call of %s with %d arguments", x.Name, len(x.Args))
 +		return nil, nil
 +	}
-+	call := &syntax.CallExpr{Fun: fun}
++	call := &syntax.CallExpr{Fun: fun, HasDots: dots}
 +	call.SetPos(c.pos(x.Pos))
 +	for i, a := range x.Args {
 +		e, t := c.expr(a)

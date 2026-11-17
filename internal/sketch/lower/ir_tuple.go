@@ -172,7 +172,7 @@ func (b *irBuilder) hostTarget(x *syntax.CallExpr, c *check.Call, f *check.Func,
 	ge := check.GoExternOf(f)
 	switch {
 	case c.Recv != nil || f.Decl == nil || f.Decl.Extern == nil || f.Decl.Extern.Target == nil,
-		check.GoVariadic(f), check.GoContext(f),
+		check.GoContext(f),
 		len(x.Args) != len(f.Sig.Params),
 		ge != nil && ge.Adapter != check.AdaptSame:
 		irNo("call of a Go package function")
@@ -212,7 +212,17 @@ func (b *irBuilder) hostTarget(x *syntax.CallExpr, c *check.Call, f *check.Func,
 		b.keepImport("var _ = " + name + "." + goName)
 	}
 	pre, args := b.operands(x.Args) // ir_fail.go
-	return pre, &irExpr{K: "pcall", Pos: p, T: path, Name: goName, V: targs, Args: args}
+	call := &irExpr{K: "pcall", Pos: p, T: path, Name: goName, V: targs, Args: args}
+	if check.GoVariadic(f) {
+		// A variadic Go function takes its last operand, a slice, spread
+		// (goCall's "..."): Go's variadic parameter is that slice itself,
+		// so Go reads the operand Ergo passes (GB-CALLBACK-2).
+		if len(args) == 0 {
+			irNo("call of a Go package function")
+		}
+		call.Op = "..."
+	}
+	return pre, call
 }
 
 // hostOperandType reports a parameter type of a Go call the IR passes
