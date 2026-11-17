@@ -51,7 +51,7 @@ code and changes no lowering or optimization path.
 
 ## Forms
 
-Status: **implemented** for the passes on the line today: the memo, merge and fold passes (IR-FORMS IRF-6). Unlike the API view, this view lowers the program to the IR in process; it runs no Go tool.
+Status: **implemented** for the passes on the line today: the memo, merge and fold passes (IR-FORMS IRF-6) and the bounds pass (LAW-UNSAFE). Unlike the API view, this view lowers the program to the IR in process; it runs no Go tool.
 
 ```
 ergo inspect forms FILE|DIR [--json]
@@ -122,6 +122,22 @@ ergo inspect forms FILE|DIR [--json]
      `let mut`, an interpolation or any other value the IR does not hold
      as a constant;
    - `the Go that builds the program is not the Go the compiler runs on`.
+
+   The bounds pass (form `index`; LAW-UNSAFE) reads an element of a
+   refined slice type whose `where` bounds its length from below with no
+   bounds check, through runtime/v1's reviewed `AddrAt`, when the index is
+   proved inside that length: the index is of a refined integer type within
+   it, or it is a `let` of a call of a pure function whose range law
+   (`law N(p…) { lo <= f(p…) && f(p…) < hi }`, a top-level law over f's own
+   parameter types) the ledger holds proved and current. The view reads the
+   ledger as the build does; a test build, and the reference
+   `-X …lower.factLowering=checked`, keep Go's check and list no site. It
+   looks at each index of such a slice whose index has such a proof to
+   offer. Its reasons:
+   - fired: `unchecked: the index is proved inside the slice's length`;
+   - `the range law is not proved and current in the ledger; run ergo test`:
+     the law's entry is missing, stale or not proved (a tested law, over a
+     domain too large to list, never changes code).
 4. `--json` lists the same sites with `file`, `line`, `column`, `func`,
    `form`, `pass`, `fired` and `reason`. Exit 0 when the package checks, 1
    when it does not, 2 on an invalid invocation.

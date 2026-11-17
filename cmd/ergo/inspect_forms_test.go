@@ -42,6 +42,23 @@ func Get(b Box) int {
 
 `
 
+// formsSuffix follows main, so it moves no row's line: the bounds rows'
+// refined slice and index types, and a range law that no ledger proves
+// (lower/rangelaw.go).
+const formsSuffix = `
+type Table []int where len(it) >= 1
+
+type Slot int where 0 <= it && it <= 0
+
+func slot(b bool) int {
+	0
+}
+
+law SlotFits(b bool) {
+	0 <= slot(b) && slot(b) < 1
+}
+`
+
 // formsRows are the concrete rows of ergo inspect forms (IR-FORMS IRF-6):
 // one program per reason a pass gives, the loop body that gives it, and
 // the line the command prints for its site.
@@ -68,6 +85,8 @@ var formsRows = []struct {
 	{"the Go that builds the program is not the Go the compiler runs on", "let s = strconv.Quote(\"lit\")\n\t\tacc = acc + len(s)", ":29:11  call  fold  not fired  f  (the Go that builds the program is not the Go the compiler runs on)", "go1.26.0"},
 	{"the call folds to a constant", "let s = strconv.Quote(\"lit\")\n\t\tacc = acc + len(s)", ":29:11  call  memo  not fired  f  (the call folds to a constant)", ""},
 	{"the call folds to a constant", "let s = quoted()\n\t\tacc = acc + len(s)", ":29:11  call  memo  not fired  f  (the call folds to a constant)", ""},
+	{"unchecked: the index is proved inside the slice's length", "let t = ParseTable([]int{k}) catch {\n\t\tcase Unsatisfied:\n\t\t\treturn acc\n\t\t}\n\t\tlet j Slot = 0\n\t\tacc = acc + t[j]", ":34:15  index  bounds  fired  f  (unchecked: the index is proved inside the slice's length)", ""},
+	{"the range law is not proved and current in the ledger; run ergo test", "let t = ParseTable([]int{k}) catch {\n\t\tcase Unsatisfied:\n\t\t\treturn acc\n\t\t}\n\t\tlet j = slot(k > 1)\n\t\tacc = acc + t[j]", ":34:15  index  bounds  not fired  f  (the range law is not proved and current in the ledger; run ergo test)", ""},
 }
 
 // TestInspectFormsRows holds ergo inspect forms: for each reason a pass
@@ -98,7 +117,7 @@ func TestInspectFormsRows(t *testing.T) {
 	}
 	dir := t.TempDir()
 	for i, row := range formsRows {
-		src := formsPrelude + "func f(n int, k int) int needs Console {\n\tlet mut acc = 0\n\tfor i in 0..n {\n\t\t" + row.body + "\n\t\tacc = acc + i\n\t}\n\tacc\n}\n\nfunc main() needs Console {\n\tConsole.Println(\"\\(f(3, 2))\")\n}\n"
+		src := formsPrelude + "func f(n int, k int) int needs Console {\n\tlet mut acc = 0\n\tfor i in 0..n {\n\t\t" + row.body + "\n\t\tacc = acc + i\n\t}\n\tacc\n}\n\nfunc main() needs Console {\n\tConsole.Println(\"\\(f(3, 2))\")\n}\n" + formsSuffix
 		path := filepath.Join(dir, "row"+string(rune('a'+i))+".ergo")
 		if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
 			t.Fatal(err)

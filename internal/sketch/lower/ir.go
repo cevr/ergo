@@ -435,6 +435,10 @@ type irBuilder struct {
 	// loop and their fold loop (ir_collectfold.go).
 	folds map[*syntax.RangeStmt]*foldPlan
 	ops   *irOpBody // the body's known capability providers (ir_forms_op.go)
+	// lets are the body's lets, by variable, with their values: an index
+	// by one never reassigned may take the range law of its call
+	// (rangelaw.go).
+	lets map[*check.Var]syntax.Expr
 }
 
 // gate stops the body for reason; a census records it and goes on.
@@ -580,6 +584,7 @@ func (st *irState) body(fc *funcCtx, fd *funcDecl, params []*check.Var, gates []
 	if b.env >= 0 && frameFootprint(f.Pkg.Info, f.Decl).EntryPoll && !b.l.knownClosed(f) && fc.frame.polls && fc.plain == nil {
 		b.fn.Body = append(b.fn.Body, b.poll(f.Decl))
 	}
+	b.part(func() { b.refinedFlows(f.Decl.Body, b.result) }) // rangelaw.go
 	n := len(b.fn.Body)
 	b.fn.Body = append(b.fn.Body, b.bodyStmts(f.Decl.Body.List)...) // ir_fail.go
 	b.fn.Body = b.foldCalls(b.fn.Body)                              // ir_fold.go

@@ -219,11 +219,14 @@ func (b *irBuilder) exprOf(x syntax.Expr) *irExpr {
 		if len(x.Indices) != 1 {
 			irNo("index form")
 		}
-		if _, ok := b.l.info.Types[x.X].(*check.Slice); !ok {
+		if _, ok := underEqual(b.l.info.Types[x.X]).(*check.Slice); !ok {
 			return b.indexOther(x, p) // ir_index.go
 		}
+		if e := b.lawIndex(x, p); e != nil {
+			return e // rangelaw.go: an index proved in range
+		}
 		xs := b.inOrder([]syntax.Expr{x.X, x.Indices[0]}) // ir_order.go
-		return &irExpr{K: "index", Pos: p, X: xs[0], Y: xs[1]}
+		return &irExpr{K: "index", Pos: p, X: xs[0], Y: b.intIndex(x.Indices[0], xs[1])}
 	case *syntax.SliceExpr:
 		return b.sliceOf(x, p) // ir_slice.go
 	case *syntax.CompositeLit:

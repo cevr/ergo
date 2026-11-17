@@ -252,12 +252,19 @@ func (n LedgerNames) Of(p *check.Package) string {
 	return p.Path
 }
 
-// law and provider are the entry's names: package-qualified.
+// law and provider are the entry's names: package-qualified. A top-level
+// law (a range law, rangelaw.go) has no owner and no provider: "".
 func (n LedgerNames) law(law *check.Law) string {
+	if law.Owner == nil {
+		return n.Of(law.Pkg) + "." + law.Name
+	}
 	return n.Of(law.Pkg) + "." + law.Owner.Name + "." + law.Name
 }
 
 func (n LedgerNames) provider(p *check.Named) string {
+	if p == nil {
+		return ""
+	}
 	if p.Obj.Pkg == nil {
 		return p.Obj.Name
 	}
@@ -294,21 +301,28 @@ func instanceText(in RewriteInstance) string {
 // changes no token of one, moves one, or touches a declaration the law
 // does not reach leaves it as it was. keys adds the foreign key of each Go
 // package whose function an `extern go` the walk reached names
-// (foreignkey.go): with is their shown forms, the line's with field.
+// (foreignkey.go): with is their shown forms, the line's with field. A
+// top-level law has no provider (prov nil): its digest is its own
+// declaration's and what it reaches, the function a range law bounds
+// among them (rangelaw.go), as TargetDigest's.
 func LawDigest(law *check.Law, prov *check.Named, conv check.Conversion, ctor *check.Func, inst string, keys ForeignKeys) (digest, with string) {
 	d := newDigester()
-	d.typ(law.Owner)
-	d.typ(prov.Obj)
-	roots := tableFuncs(conv)
-	if ctor != nil {
-		roots = append(roots, ctor)
-	}
-	for _, f := range roots {
-		d.fn(f)
-	}
 	closed := "closed"
-	if constructionOpen(prov, ctor, conv) != nil {
-		closed = "open"
+	if prov == nil {
+		d.decl("law "+law.Pkg.Path+"."+law.Name, law.Pkg, law.Decl)
+	} else {
+		d.typ(law.Owner)
+		d.typ(prov.Obj)
+		roots := tableFuncs(conv)
+		if ctor != nil {
+			roots = append(roots, ctor)
+		}
+		for _, f := range roots {
+			d.fn(f)
+		}
+		if constructionOpen(prov, ctor, conv) != nil {
+			closed = "open"
+		}
 	}
 	decls := make([]string, 0, len(d.decls))
 	for k := range d.decls {
@@ -836,6 +850,16 @@ func admitView(verdict, by string) bool {
 // own (law-rewrite-foreign).
 const lawRewriteClass = valueClass
 
+// lawClass is the trust class of what a law admits: a law rewrite's for a
+// provider's law; for a range law (no provider), an unchecked index's,
+// memory (rangelaw.go), so only a proved entry admits it.
+func lawClass(prov *check.Named) trust {
+	if prov == nil {
+		return memoryClass
+	}
+	return lawRewriteClass
+}
+
 // LedgerEvidence is the run build's evidence: the ledger's entries. Admit
 // admits a law at a site when the entry for the law, the provider and the
 // site's constants is current (its digest is the one the sources and the
@@ -896,7 +920,7 @@ func (e *LedgerEvidence) Admit(law *check.Law, prov *check.Named, in RewriteInst
 	if found {
 		e.read[key] = true
 	}
-	ok := state == "current" && admitLevel(entry.Verdict, entry.By, lawRewriteClass)
+	ok := state == "current" && admitLevel(entry.Verdict, entry.By, lawClass(prov))
 	file, line, col := e.file, e.line, e.col
 	site := fmt.Sprintf("%s:%d:%d %s", file, line, col, key)
 	if s := e.sites[site]; s == nil {
@@ -911,7 +935,7 @@ func (e *LedgerEvidence) Admit(law *check.Law, prov *check.Named, in RewriteInst
 		e.notes[site] = note
 		e.order = append(e.order, site)
 	}
-	if ok && law.Rewrite != nil {
+	if ok && (law.Rewrite != nil || prov == nil) {
 		e.sites[site].Applied = true
 	}
 	switch {
@@ -928,9 +952,11 @@ func (e *LedgerEvidence) Admit(law *check.Law, prov *check.Named, in RewriteInst
 	if entry.Verdict == "validated" {
 		why = "law " + key + " is validated with no run named: a validated law changes code only with the run that licensed it"
 	}
-	r := e.rule(law, prov)
-	if open := constructionWhy(prov, r.ctor, r.conv, (*openConstruction).at); open != "" {
-		why += "; " + open
+	if prov != nil {
+		r := e.rule(law, prov)
+		if open := constructionWhy(prov, r.ctor, r.conv, (*openConstruction).at); open != "" {
+			why += "; " + open
+		}
 	}
 	e.sites[site].Why = why
 	return false, why
@@ -946,6 +972,11 @@ func orNone(with string) string {
 func (e *LedgerEvidence) digest(key string, law *check.Law, prov *check.Named, inst string) (string, string) {
 	if d, ok := e.digests[key]; ok {
 		return d[0], d[1]
+	}
+	if prov == nil {
+		d, with := LawDigest(law, nil, check.Conversion{}, nil, inst, e.keys)
+		e.digests[key] = [2]string{d, with}
+		return d, with
 	}
 	r := e.rule(law, prov)
 	d, with := LawDigest(law, prov, r.conv, r.ctor, inst, e.keys)
@@ -1093,6 +1124,23 @@ func LedgerEntries(u Unit, names LedgerNames, ev RewriteEvidence, keys ForeignKe
 				out = append(out, LedgerEntry{Law: names.law(r.law), Provider: names.provider(prov), Instance: inst, Verdict: verdict, By: by, With: with, Digest: d})
 			}
 		}
+	}
+	// The range laws (rangelaw.go): a top-level law, no provider, no
+	// instance.
+	for _, r := range unitRangeLaws(u) {
+		if !c.ran[r.law] {
+			continue
+		}
+		verdict := c.verdict[evidenceKey(r.law.Title(u.Package), "")]
+		if verdict == "" {
+			continue
+		}
+		by := "native"
+		if verdict == "skipped" {
+			by = ""
+		}
+		d, with := LawDigest(r.law, nil, check.Conversion{}, nil, "", keys)
+		out = append(out, LedgerEntry{Law: names.law(r.law), Verdict: verdict, By: by, With: with, Digest: d})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Key() < out[j].Key() })
 	return out

@@ -600,7 +600,7 @@ func (e *shippedEvidence) Admit(law *check.Law, prov *check.Named, in RewriteIns
 	if d != entry.Digest {
 		return false, "the std law ledger's " + key + " is stale"
 	}
-	if !admitLevel(entry.Verdict, entry.By, lawRewriteClass) {
+	if !admitLevel(entry.Verdict, entry.By, lawClass(prov)) {
 		return false, "law " + key + " is " + entry.Verdict + ", not proved: only proved laws change code"
 	}
 	return true, ""

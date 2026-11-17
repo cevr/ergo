@@ -88,6 +88,15 @@ func RewriteChecksCached(u Unit, run func(files []File, laws []string) (string, 
 			}
 			sort.Slice(ev.asked, func(i, j int) bool { return ev.asked[i].Title(u.Package) < ev.asked[j].Title(u.Package) })
 		}
+		if len(laws) == 0 {
+			// Every range law (rangelaw.go): the probe lowers the source
+			// path, which asks for none, and an IR site may ask for each.
+			for _, r := range unitRangeLaws(u) {
+				if !ev.lawAsked(r.law) {
+					ev.asked = append(ev.asked, r.law)
+				}
+			}
+		}
 		if len(ev.asked)+len(ev.askedInsts) == 0 {
 			break
 		}
@@ -96,7 +105,7 @@ func RewriteChecksCached(u Unit, run func(files []File, laws []string) (string, 
 		t.Rewrite, t.Instances, t.Posts = nil, insts, nil
 		t.ImportLaws = importLawRuns(u, laws)
 		for _, law := range laws {
-			if law.Rewrite == nil {
+			if law.Rewrite == nil && law.Owner != nil {
 				// A post law's fact holds after its operation from every
 				// state, so its check starts from a drawn one.
 				t.Posts = append(t.Posts, law)
@@ -147,8 +156,13 @@ func RewriteChecksCached(u Unit, run func(files []File, laws []string) (string, 
 			if !ok {
 				continue
 			}
-			title, prov, _ := strings.Cut(rest, " for ")
+			title, prov, found := strings.Cut(rest, " for ")
 			prov, how, _ := strings.Cut(prov, " ")
+			if !found {
+				// A top-level law's line names no provider.
+				title, how, _ = strings.Cut(rest, " ")
+				title = strings.TrimSuffix(title, ":")
+			}
 			if strings.HasPrefix(how, "(proved") {
 				label = "proved"
 			}
@@ -260,10 +274,10 @@ func importRules(u Unit) map[*check.Named][]rwRule {
 }
 
 // HasRewriteLaws reports whether u's build may rewrite: its package or
-// an import declares a rewrite or post law a provider's run checks. A
-// unit with none reads no ledger.
+// an import declares a rewrite or post law a provider's run checks, or a
+// range law (rangelaw.go). A unit with none reads no ledger.
 func HasRewriteLaws(u Unit) bool {
-	return len(newRewriter(u.Package, nil).rules) > 0 || len(importRules(u)) > 0
+	return len(newRewriter(u.Package, nil).rules) > 0 || len(importRules(u)) > 0 || len(unitRangeLaws(u)) > 0
 }
 
 // importLawRuns are the law runs of u's imported units whose law is one
@@ -356,12 +370,21 @@ func (e *checkedEvidence) instAsked(in RewriteInstance) bool {
 }
 
 // evidenceKey keys a verdict by its law and its provider: evidence is per
-// provider, so one lawful provider never admits a law for another.
-func evidenceKey(law, prov string) string { return law + " for " + prov }
+// provider, so one lawful provider never admits a law for another. A
+// top-level law has no provider ("").
+func evidenceKey(law, prov string) string {
+	if prov == "" {
+		return law
+	}
+	return law + " for " + prov
+}
 
 // provTitle is the provider's title in a report of pkg's test build
 // (lowerer.providerTitle).
 func provTitle(pkg *check.Package, p *check.Named) string {
+	if p == nil {
+		return ""
+	}
 	if q := p.Obj.Pkg; q != nil && q != pkg {
 		return q.Name + "." + p.Obj.Name
 	}

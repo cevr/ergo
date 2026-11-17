@@ -101,14 +101,27 @@ func InspectFacts(a Analysis, source string) ([]lower.Fact, error) {
 // pass over the IR decided, the form, the pass, and whether it fired or
 // the reason it did not. It lowers the program in process and runs no Go
 // tool, so it needs no patched toolchain; source anchors a program of one
-// source text.
-func InspectForms(a Analysis, source string) ([]lower.FormSite, error) {
+// source text. It reads the ledger at ledger as the run build does, so a
+// site a law decides (a range law's index, lower/rangelaw.go) shows what
+// the build does.
+func InspectForms(a Analysis, source, ledger string) ([]lower.FormSite, error) {
 	if len(a.Diagnostics) > 0 || (a.file == nil && a.program == nil) || a.pkg == nil {
 		return nil, &BuildError{Diagnostics: a.Diagnostics}
 	}
 	unit, err := analysisUnit(a, source)
 	if err != nil {
 		return nil, err
+	}
+	if lower.HasRewriteLaws(unit) {
+		text, err := ledgerText(nil, ledger)
+		if err != nil {
+			return nil, err
+		}
+		ev, err := ledgerEvidence(a, unit, text, nil)
+		if err != nil {
+			return nil, err
+		}
+		unit.Rewrite = ev
 	}
 	_, rep, err := lower.LowerIR(unit)
 	if err != nil {

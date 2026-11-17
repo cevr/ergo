@@ -217,7 +217,7 @@ func inspectFormsCommand(args []string) error {
 	if !l.result.Checked || l.analysis.Checked() == nil {
 		return refuseUnchecked(l, opts)
 	}
-	sites, err := sketchfront.InspectForms(l.analysis, l.source.Admitted())
+	sites, err := sketchfront.InspectForms(l.analysis, l.source.Admitted(), ledgerPath(opts.file))
 	if err != nil {
 		return err
 	}

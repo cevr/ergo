@@ -51,11 +51,22 @@ var (
 	memoStatements = &FormReason{"call", "memo", false, "statements run before the call"}
 )
 
+// The bounds pass (rangelaw.go, LAW-UNSAFE): an index of a refined slice
+// type read with no bounds check when its index is proved in range.
+// One fired reason serves both proofs (a refined index type, a proved
+// range law): the read is the same, and `ergo inspect rewrites` names the
+// law and its ledger entry.
+var (
+	boundsFired       = &FormReason{"index", "bounds", true, "unchecked: the index is proved inside the slice's length"}
+	boundsLawUnproved = &FormReason{"index", "bounds", false, "the range law is not proved and current in the ledger; run ergo test"}
+)
+
 // formReasons is every reason a pass may give, by pass, in the order the
 // docs list them (docs/spec/inspect.md, Forms).
 var formReasons = []*FormReason{memoFired, memoImpure, memoKind, memoNotBasic, memoVariant, memoStatements,
 	mergeFired, mergeWritten, mergeNotValue, mergeNotFirst, // ir_merge.go
-	foldFired, foldOtherGo, foldNotConst, memoFolds} // ir_fold.go
+	foldFired, foldOtherGo, foldNotConst, memoFolds, // ir_fold.go
+	boundsFired, boundsLawUnproved} // rangelaw.go
 
 // FormReasons is every reason a pass may give: the vocabulary of
 // `ergo inspect forms`.

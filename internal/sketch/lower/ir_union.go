@@ -61,9 +61,20 @@ func (b *irBuilder) admitNamed(t *check.Named, depth int) {
 		}
 		return
 	case kindDefined:
-		if _, basic := td.defined.(*check.Basic); basic {
+		switch td.defined.(type) {
+		case *check.Basic:
 			b.admit(td.defined, depth+1)
 			return
+		case *check.Slice:
+			// A refined slice type, `type Table []int where len(it) ==
+			// 64`, is its Go defined type, whose values and index are its
+			// base's (rangelaw.go). No operator or slice expression
+			// takes a value out of it (types.md, Refinements 7). Other
+			// defined slice types wait for their own unit.
+			if check.RefinementOf(t) != nil {
+				b.admit(td.defined, depth+1)
+				return
+			}
 		}
 		irNo("type defined over a non-basic type")
 	case kindAlias:

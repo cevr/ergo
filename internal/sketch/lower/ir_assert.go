@@ -38,7 +38,8 @@ func (st *irState) testBody(fc *funcCtx, d *syntax.TestDecl, name string, params
 		b.next++
 	}
 	b.fn = &irFunc{Name: name, Pos: b.pos(d, d.Pos()), End: b.pos(d, d.Body.Rbrace)}
-	b.names = b.tempNames(d.Body) // ir_fail.go
+	b.names = b.tempNames(d.Body)                  // ir_fail.go
+	b.part(func() { b.refinedFlows(d.Body, nil) }) // rangelaw.go
 	if frameFootprint(l.info, d).EntryPoll && fc.frame.polls {
 		b.fn.Body = append(b.fn.Body, b.poll(d))
 	}
@@ -77,7 +78,8 @@ func (st *irState) lawBody(fc *funcCtx, law *check.Law, name string, needsFrame 
 		b.next++
 	}
 	b.fn = &irFunc{Name: name, Pos: b.pos(d, d.Pos()), End: b.pos(d, d.Body.Rbrace)}
-	b.names = b.tempNames(d.Body) // ir_fail.go
+	b.names = b.tempNames(d.Body)                  // ir_fail.go
+	b.part(func() { b.refinedFlows(d.Body, nil) }) // rangelaw.go
 	if frameFootprint(l.info, d).EntryPoll && fc.frame.polls {
 		b.fn.Body = append(b.fn.Body, b.poll(d))
 	}

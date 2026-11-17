@@ -178,6 +178,17 @@ func (s ledgerSource) declares(e lower.LedgerEntry) bool {
 		// A fact line is its guard run's (LF2): this writer keeps it.
 		return true
 	}
+	if e.Provider == "" {
+		// A top-level law (a range law; lower/rangelaw.go): <pkg>.<Law>.
+		i := strings.LastIndex(e.Law, ".")
+		if i < 0 {
+			return true
+		}
+		p, known := s.pkg(e.Law[:i])
+		return !known || p != nil && slices.ContainsFunc(p.Laws, func(l *check.Law) bool {
+			return l.Owner == nil && l.Machine == nil && l.Name == e.Law[i+1:]
+		})
+	}
 	lawPkg, law := e.LawPackage()
 	provPkg, prov := e.ProviderPackage()
 	if p, known := s.pkg(lawPkg); known && (p == nil || !slices.ContainsFunc(p.Laws, func(l *check.Law) bool {
