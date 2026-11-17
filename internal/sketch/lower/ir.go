@@ -357,6 +357,8 @@ type irBuilder struct {
 	reasons []string
 	// loops is the depth of loops around the statement being built.
 	loops int
+	// fills are the fill form's facts (ir_fill.go).
+	fills fillState
 	// tries counts the try expressions being built (ir_fail.go): inside
 	// one, a fallible call fails the frame too.
 	tries int

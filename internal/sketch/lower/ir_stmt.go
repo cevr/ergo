@@ -96,6 +96,7 @@ func (b *irBuilder) tailTo(list []syntax.Stmt, ret bool, to *yieldTo) []*irStmt 
 	defer func(saved bool) { b.voidTail = saved }(b.voidTail)
 	for i, s := range list {
 		last := i == len(list)-1
+		b.fillPrev(list, i) // ir_fill.go
 		// Only the tail's own branches stay in the tail (failureTail).
 		b.voidTail = voidTail && last && isBranchStmt(s)
 		b.part(func() {
@@ -331,11 +332,16 @@ func (b *irBuilder) stmt(s syntax.Stmt) []*irStmt {
 			if i < 0 {
 				b.reserve(v)
 			}
-			out = append(out, &irStmt{K: "def", Pos: b.pos(s.Decl, s.Decl.Pos()), Local: i, X: x})
+			def := &irStmt{K: "def", Pos: b.pos(s.Decl, s.Decl.Pos()), Local: i, X: x}
+			b.fillLet(v, spec.Values[0], def) // ir_fill.go
+			out = append(out, def)
 			b.part(func() { out = append(append(out, b.ownLet(v, i, id)...), b.releaseAt(spec, b.pos(id, id.Pos()))...) }) // ir_own.go: the let's temporaries (R43)
 		}
 		return out
 	case *syntax.AssignStmt:
+		if out, ok := b.fillStore(s); ok { // ir_fill.go
+			return out
+		}
 		if len(s.Lhs) != 1 || len(s.Rhs) != 1 {
 			irNo("assignment form several")
 		}
