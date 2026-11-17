@@ -104,7 +104,7 @@ func (p *printer) decl(d syntax.Decl) {
 		p.space()
 		p.synth("=")
 		p.space()
-		p.context(d.Context, d.Provides, d.Needs, d.Body)
+		p.context(d.Context, d.Body)
 	case *syntax.TestDecl:
 		p.token(d.Test, "test")
 		p.space()
@@ -315,10 +315,6 @@ func (p *printer) fieldList(l *syntax.FieldList, open, close string) {
 	p.list(l.Opening, open, nodes(l.List), func(i int) {
 		f := l.List[i]
 		p.identList(f.Names, !p.listIndented)
-		if f.Any > 0 {
-			p.space()
-			p.token(f.Any, "any")
-		}
 		if f.Lent > 0 {
 			p.space()
 			p.token(f.Lent, "lent")
@@ -360,14 +356,6 @@ func (p *printer) signature(t *syntax.FuncType) {
 	if t.Needs != nil {
 		p.space()
 		p.needs(t.Needs)
-	}
-	if t.Takes != nil {
-		p.space()
-		p.token(t.Takes.Takes, "takes")
-		if len(t.Takes.Names) > 0 {
-			p.space()
-			p.identList(t.Takes.Names, true)
-		}
 	}
 }
 
@@ -628,12 +616,6 @@ func (p *printer) memberLaw(l *syntax.LawDecl) {
 	if r := l.Rewrite; r != nil {
 		lhs, rhs := l.RewriteSides()
 		// The rewrite form (types.md, Laws 14): its Body is synthetic.
-		if g := l.RewriteGuard(); g != nil {
-			p.token(r.When, "when")
-			p.space()
-			p.expr(g)
-			p.space()
-		}
 		p.lawBody(lhs)
 		p.space()
 		p.token(r.Eq, "==")
@@ -644,18 +626,9 @@ func (p *printer) memberLaw(l *syntax.LawDecl) {
 	p.lawBody(l.Body)
 }
 
-// context prints `context [provides …] [needs …] { entries }`.
-func (p *printer) context(pos syntax.Pos, provides *syntax.ProvidesClause, needs *syntax.NeedsClause, b *syntax.ContextBody) {
+// context prints `context { entries }`.
+func (p *printer) context(pos syntax.Pos, b *syntax.ContextBody) {
 	p.token(pos, "context")
-	if provides != nil {
-		p.space()
-		p.token(provides.Provides, "provides")
-		p.row(provides.Names)
-	}
-	if needs != nil {
-		p.space()
-		p.needs(needs)
-	}
 	p.space()
 	var list []member
 	for _, e := range b.Entries {
@@ -1099,7 +1072,7 @@ func (p *printer) expr1(x syntax.Expr, depth int) {
 			p.caseHead(a.Case, written(a.Types, a.Written), a.Colon)
 		}, func(i int) []syntax.Stmt { return x.Arms[i].Body }, x.Rbrace)
 	case *syntax.ContextLit:
-		p.context(x.Context, x.Provides, x.Needs, x.Body)
+		p.context(x.Context, x.Body)
 	case *syntax.IfStmt:
 		p.ifStmt(x, p.sameLine(x))
 	case *syntax.SwitchStmt, *syntax.TypeSwitchStmt:
@@ -1141,10 +1114,6 @@ func (p *printer) expr1(x syntax.Expr, depth int) {
 }
 
 func (p *printer) funcType(t *syntax.FuncType) {
-	if t.Escaping.IsValid() {
-		p.token(t.Escaping, "escaping")
-		p.space()
-	}
 	if t.Entry {
 		p.token(t.EntryPos, "entry")
 		p.space()

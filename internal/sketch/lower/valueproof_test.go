@@ -131,10 +131,10 @@ func provedModel(t *testing.T) {
 	}
 	rng := rand.New(rand.NewSource(seed))
 	type model struct {
-		n, initial                                  int
-		bounded, ctor, handle, unlisted, bad, guard bool
-		resultBad, foreign, open                    bool
-		want                                        string
+		n, initial                           int
+		bounded, ctor, handle, unlisted, bad bool
+		resultBad, foreign, open             bool
+		want                                 string
 	}
 	ms := []model{
 		{bounded: true, ctor: true},
@@ -146,7 +146,6 @@ func provedModel(t *testing.T) {
 		{bounded: true, ctor: true, unlisted: true, bad: true},
 		{bounded: true, ctor: true, unlisted: true},
 		{},
-		{bounded: true, ctor: true, bad: true, guard: true},
 		{bounded: true, ctor: true, resultBad: true},
 		{bounded: true, ctor: true, foreign: true},
 		// A literal outside the constructor opens the construction (v1
@@ -185,9 +184,6 @@ func provedModel(t *testing.T) {
 		}
 		same := true
 		for s := range reachable {
-			if m.guard && s == m.n-1 {
-				continue
-			}
 			q := (s + 2) % m.n
 			if m.bad && s == m.n-1 {
 				q = 0
@@ -264,9 +260,6 @@ func provedModel(t *testing.T) {
 			src.WriteString("Touch(n int),\n")
 		}
 		src.WriteString("law Same()")
-		if m.guard {
-			src.WriteString(" when Ready() == true")
-		}
 		if m.resultBad {
 			src.WriteString(" { Read() } == { Other() }, }\n")
 			fmt.Fprintf(&src, "func Other(_ %s) int { 1 }\n", p)

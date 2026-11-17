@@ -586,26 +586,6 @@ func ProveSymbolic(law *check.Law, p check.LawProvider) (out SymbolicProof) {
 		for i, v := range law.Params {
 			fr.bind(v, params[i])
 		}
-		if g := law.Rewrite.Guard; g != nil {
-			c := &cell{s: &slot{v: state}}
-			got, why := in.symCall(fr, p, c, g, &syntax.CallExpr{Fun: law.Decl.Name}, nil)
-			if why != "" {
-				return no("%s", why)
-			}
-			want, ab := in.expr(fr, law.Rewrite.GuardValue)
-			if ab != nil {
-				return no("%s", ab.msg)
-			}
-			if symbolic(got) || symbolic(want) {
-				return no("the guard reads a symbol")
-			}
-			if !symEqual(c.s.v, state) {
-				return no("the guard changes the provider state")
-			}
-			if !symEqual(got, want) {
-				continue
-			}
-		}
 		admitted++
 		lres, lend, why := in.symSide(fr, p, state, law.Rewrite.Lhs, params)
 		if why != "" {

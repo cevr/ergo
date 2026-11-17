@@ -73,7 +73,6 @@ const rwSpot = 7700001
 type rwLaw struct {
 	name     string
 	params   []string
-	guard    string // "", "true" or "false": when Even() == guard
 	lhs, rhs []rwOp
 	instance bool // the test injects the site instance k = rwSpot
 }
@@ -114,9 +113,6 @@ func (l rwLaw) text() string {
 		ps[i] = p + " int"
 	}
 	s := "law " + l.name + "(" + strings.Join(ps, ", ") + ") "
-	if l.guard != "" {
-		s += "when Even() == " + l.guard + " "
-	}
 	return s + sideText(l.lhs) + " == " + sideText(l.rhs)
 }
 
@@ -186,8 +182,8 @@ func (t rwType) equivalent() [4][4]bool {
 	return eq
 }
 
-// verdict is the reference verdict of the law l: "refuted" when a state
-// the guard admits, a residue of each parameter (or the injected
+// verdict is the reference verdict of the law l: "refuted" when a state,
+// a residue of each parameter (or the injected
 // instance) and a continuation tell its sides apart, else "tested"; and
 // the share of the searched points that refute it.
 func (t rwType) verdict(l rwLaw) (string, float64) {
@@ -218,9 +214,6 @@ func (t rwType) verdict(l rwLaw) (string, float64) {
 	}
 	for _, vals := range points {
 		for s := range int64(4) {
-			if l.guard != "" && (s&1 == 0) != (l.guard == "true") {
-				continue
-			}
 			total++
 			if !eq[run(s, l.lhs, vals)][run(s, l.rhs, vals)] {
 				bad++
@@ -248,12 +241,11 @@ func (t rwType) verdict(l rwLaw) (string, float64) {
 
 // simulate estimates, by 4000 simulated cases drawn as the runner draws
 // them (a prefix and a continuation of zero to four of the six
-// operations, residues for Add's arguments and the parameters), the share
-// of cases the guard admits, and whether the runner's cases tell the
-// sides apart often enough to refute the law surely: a share of at least
+// operations, residues for Add's arguments and the parameters), whether
+// the runner's cases tell the sides apart often enough to refute the law surely: a share of at least
 // a tenth of the drawn cases (0.9^100 is under 3e-5), or of a quarter of
 // the site instance's cases (0.75^40 is under 1e-5).
-func (t rwType) simulate(l rwLaw, rng *rand.Rand) (admit float64, detect bool) {
+func (t rwType) simulate(l rwLaw, rng *rand.Rand) (detect bool) {
 	steps := []string{"Add", "Inc", "Halve", "Clear", "Read", "Even"}
 	seq := func(bound int) []rwOp {
 		var out []rwOp
@@ -266,14 +258,11 @@ func (t rwType) simulate(l rwLaw, rng *rand.Rand) (admit float64, detect bool) {
 		}
 		return out
 	}
-	differs := func(vals map[string]int64) (bool, bool) {
+	differs := func(vals map[string]int64) bool {
 		pre, cont := seq(rewritePrefix), seq(rewriteSteps)
 		s := int64(0)
 		for _, o := range pre {
 			s = t.step(s, o, nil)
-		}
-		if l.guard != "" && (s&1 == 0) != (l.guard == "true") {
-			return false, false
 		}
 		a, b := s, s
 		for _, o := range l.lhs {
@@ -284,33 +273,29 @@ func (t rwType) simulate(l rwLaw, rng *rand.Rand) (admit float64, detect bool) {
 		}
 		for _, o := range cont {
 			if (o.name == "Read" || o.name == "Even") && a&1 != b&1 {
-				return true, true
+				return true
 			}
 			a, b = t.step(a, o, nil), t.step(b, o, nil)
 		}
-		return true, a&1 != b&1
+		return a&1 != b&1
 	}
 	const n = 4000
-	admitted, drawn, spot := 0, 0, 0
+	drawn, spot := 0, 0
 	for range n {
 		vals := map[string]int64{}
 		for _, p := range l.params {
 			vals[p] = int64(rng.Intn(4)) + 4000
 		}
-		ok, d := differs(vals)
-		if ok {
-			admitted++
-		}
-		if d {
+		if differs(vals) {
 			drawn++
 		}
 		if l.instance {
-			if _, d := differs(map[string]int64{"k": rwSpot}); d {
+			if differs(map[string]int64{"k": rwSpot}) {
 				spot++
 			}
 		}
 	}
-	return float64(admitted) / n, float64(drawn)/n >= 0.1 || float64(spot)/n >= 0.25
+	return float64(drawn)/n >= 0.1 || float64(spot)/n >= 0.25
 }
 
 // rwName is a fresh name: the runner reads no name (identity-blind).
@@ -324,15 +309,12 @@ func rwName(rng *rand.Rand, prefix string) string {
 }
 
 // randomLaw draws a law of one to three left calls whose right side is
-// drawn too; an unguarded law of one left call unfolds only into
+// drawn too; a law of one left call unfolds only into
 // operations after its own in the order Add, Inc, Halve, Clear, so no
 // unfold cycles.
 func randomLaw(rng *rand.Rand, name string) rwLaw {
 	order := []string{"Add", "Inc", "Halve", "Clear"}
 	l := rwLaw{name: name}
-	if rng.Intn(3) == 0 {
-		l.guard = []string{"true", "false"}[rng.Intn(2)]
-	}
 	n := 1 + rng.Intn(3)
 	for range n {
 		o := rwOp{name: order[rng.Intn(4)]}
@@ -344,7 +326,7 @@ func randomLaw(rng *rand.Rand, name string) rwLaw {
 		l.lhs = append(l.lhs, o)
 	}
 	lowest := 0
-	if n == 1 && l.guard == "" {
+	if n == 1 {
 		for i, o := range order {
 			if o == l.lhs[0].name {
 				lowest = i + 1
@@ -400,10 +382,8 @@ func genRwTypes(rng *rand.Rand) []rwType {
 			{name: rwName(rng, "J"), params: []string{"a", "b"}, lhs: []rwOp{add("a"), add("b")}, rhs: []rwOp{{name: "Add", arg: rwExpr{params: []string{"a", "b"}}}}},
 			// False only in the high bit: a continuation's Halve shows it.
 			{name: rwName(rng, "L"), params: []string{"a", "b"}, lhs: []rwOp{add("a"), add("b")}, rhs: []rwOp{{name: "Add", arg: rwExpr{params: []string{"a", "b"}, add: late}}}},
-			// True only under its guard: Clear is the identity on even states.
-			{name: rwName(rng, "G"), guard: "true", lhs: []rwOp{{name: "Clear"}}},
 			// False, but true at the fresh state 0: a prefix shows it at 2.
-			{name: rwName(rng, "F"), guard: "true", lhs: []rwOp{{name: "Halve"}}},
+			{name: rwName(rng, "F"), lhs: []rwOp{{name: "Halve"}}},
 			// False at the one constant k = rwSpot: only a site instance
 			// refutes it, and half the types inject one.
 			{name: rwName(rng, "S"), params: []string{"k"}, lhs: []rwOp{add("k"), {name: "Inc"}}, rhs: []rwOp{{name: "Add", arg: rwExpr{params: []string{"k"}, spot: "k"}}, {name: "Inc"}}, instance: i%2 == 0},
@@ -456,10 +436,9 @@ func rwProgram(types []rwType) string {
 
 // TestRewriteLawVerdicts: the runner's verdict on each generated rewrite
 // law equals the reference model's: tested when its sides read alike from
-// every state the guard admits, refuted otherwise, and refuted by an
-// injected site instance at the one constant where it is false. The anchor
-// laws of each type pin the continuation, the drawn prefix, the guard and
-// the site instances; the random laws reach the rest. Each type has a
+// every state, refuted otherwise, and refuted by an injected site
+// instance at the one constant where it is false. The anchor laws of each
+// type pin the continuation, the drawn prefix and the site instances; the random laws reach the rest. Each type has a
 // named context that binds it to a drawn provider, so each law also runs
 // under the context, and its verdict there is that provider's
 // (mutant rw-context-calls-law-func: a rewrite law under a context calls
@@ -552,13 +531,10 @@ func TestRewriteLawVerdicts(t *testing.T) {
 					want = "skipped"
 				}
 				// A false law the runner's cases tell apart too rarely
-				// (detects) may be tested; a guard its cases rarely admit
-				// may be a skip. Never may a true law be refuted.
-				admit, detect := prov.simulate(l, rng)
+				// (detects) may be tested. Never may a true law be refuted.
+				detect := prov.simulate(l, rng)
 				fine := got[title] == want
 				switch {
-				case want == "tested" && admit < 0.1:
-					fine = got[title] == "tested" || got[title] == "skipped"
 				case want == "refuted" && !detect:
 					fine = got[title] == "tested" || got[title] == "refuted" || got[title] == "skipped"
 				}

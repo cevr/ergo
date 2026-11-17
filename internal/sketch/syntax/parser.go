@@ -551,17 +551,11 @@ func (p *parser) parseTypeDecl(doc *CommentGroup) *TypeDecl {
 // keyword: a name `implements` stays a name everywhere else.
 func (p *parser) atImplements() bool { return p.tok.tok == IDENT && p.tok.lit == "implements" }
 
-// isAny reports the constraint name any.
-func isAny(x Expr) bool {
-	id, ok := x.(*Ident)
-	return ok && id.Name == "any"
-}
-
-// parseTypeParams parses `[T ordered]`, `[A, B]`, `[K comparable, V]`,
-// `[T lent Counter]` or
-// `[E any, K comparable]` with Go's grouping: names before a constraint
-// share it, names at the end without one have none, and `any` gives a group
-// none where a constrained group follows it.
+// parseTypeParams parses `[T ordered]`, `[A, B]`, `[K comparable, V]` or
+// `[T lent Counter]` with Go's grouping: names before a constraint share
+// it, and names at the end without one have none. `any` is a constraint
+// name like any other, so `[E any, K comparable]` is the checker's "Ergo
+// has no any" (types.md, Generics 2; q226 deleted the group marker).
 func (p *parser) parseTypeParams() *FieldList {
 	l := &FieldList{Opening: p.want(LBRACK)}
 	var pending []*Ident
@@ -584,14 +578,6 @@ func (p *parser) parseTypeParams() *FieldList {
 	}
 	if len(pending) > 0 {
 		l.List = append(l.List, &Field{Names: pending})
-	}
-	// `any` ends a group of unconstrained parameters before a constrained
-	// group: `[E any, K comparable]`. Anywhere else it is the checker's
-	// "Ergo has no any" (types.md, Generics 2).
-	for i, f := range l.List[:max(len(l.List)-1, 0)] {
-		if isAny(f.Type) && l.List[i+1].Type != nil && !isAny(l.List[i+1].Type) {
-			f.Any, f.Type = f.Type.Pos(), nil
-		}
 	}
 	if p.tok.tok != RBRACK {
 		p.errorf("expected \"]\" or \",\", found %s", p.found())
@@ -791,7 +777,7 @@ func (p *parser) parseFieldDecl() *Field {
 // field group: another name, or the group's type.
 func (p *parser) groupsName(t Token) bool {
 	switch t {
-	case COMMA, IDENT, LBRACK, MUL, FUNC, ESCAPING, LPAREN:
+	case COMMA, IDENT, LBRACK, MUL, FUNC, LPAREN:
 		return true
 	case GO:
 		return true
@@ -1096,54 +1082,32 @@ func (p *parser) parseLawDecl(doc *CommentGroup, top bool) *LawDecl {
 		p.errorAt(p.tok.pos, 1, "a law has no type parameters; state it at concrete types, or as a member of the protocol's operation type")
 	}
 	d.Params = p.parseParameters(paramPlain, true)
-	r := &LawRewrite{When: NoPos, Eq: NoPos}
-	var guard Expr
-	if p.tok.tok == IDENT && p.tok.lit == "when" {
-		// The guard of a rewrite law: `when` is a word only here, and
-		// the guard parses as a control clause, so `C { … }` is C and
-		// the left block.
-		r.When = p.tok.pos
-		p.next()
-		saved := p.exprLev
-		p.exprLev = -1
-		guard = p.parseExpr()
-		p.exprLev = saved
-	}
 	d.Body = p.parseBlock()
-	if p.tok.tok != EQL && r.When == NoPos {
+	if p.tok.tok != EQL {
 		return d
 	}
-	p.parseLawRewrite(d, r, guard, top)
+	p.parseLawRewrite(d, top)
 	return d
 }
 
 // parseLawRewrite parses the rest of a rewrite law (types.md, Laws 14),
-// `law L(params) [when R() == C] { lhs } == { rhs }`, after its left
-// block: a law whose body is two blocks joined by == is a rewrite law,
-// the left block the pattern and the right the replacement. Its Body then
-// holds the guard, lhs and rhs (LawDecl.Rewrite). A top-level rewrite law
-// is S108: a rewrite is of an operation type's own operations.
-func (p *parser) parseLawRewrite(d *LawDecl, r *LawRewrite, guard Expr, top bool) {
+// `law L(params) { lhs } == { rhs }`, after its left block: a law whose
+// body is two blocks joined by == is a rewrite law, the left block the
+// pattern and the right the replacement. Its Body then holds lhs and rhs
+// (LawDecl.Rewrite). A rewrite law has no guard (q117; the `when` guard
+// was deleted with no use): a guarded rewrite writes an if in both
+// blocks. A top-level rewrite law is S108: a rewrite is of an operation
+// type's own operations.
+func (p *parser) parseLawRewrite(d *LawDecl, top bool) {
 	lhs := d.Body
-	var rhs *BlockStmt
 	if top {
 		p.errorAt(d.Law, 3, "a rewrite law is a member of an operation type; a top-level law has no operations to rewrite")
 	}
-	if p.tok.tok != EQL {
-		p.errorAt(p.tok.pos, 1, "expected == { … } after a guarded law's block; a law with when is a rewrite law, { lhs } == { rhs }")
-		rhs = &BlockStmt{Lbrace: lhs.Rbrace, Rbrace: lhs.Rbrace}
-	} else {
-		r.Eq = p.tok.pos
-		p.next()
-		rhs = p.parseBlock()
-	}
-	var list []Stmt
-	if guard != nil {
-		list = append(list, &ExprStmt{X: guard})
-	}
-	list = append(list, lhs, rhs)
+	r := &LawRewrite{Eq: p.tok.pos}
+	p.next()
+	rhs := p.parseBlock()
 	d.Rewrite = r
-	d.Body = &BlockStmt{Lbrace: lhs.Lbrace, List: list, Rbrace: rhs.Rbrace}
+	d.Body = &BlockStmt{Lbrace: lhs.Lbrace, List: []Stmt{lhs, rhs}, Rbrace: rhs.Rbrace}
 }
 
 // parseLetDecl parses `let [mut] Pattern {, Pattern} [Type] [= e]`. At
@@ -1186,7 +1150,7 @@ func (p *parser) parseLetDecl(doc *CommentGroup, top bool) Decl {
 		p.next()
 		if top && d.Mut == NoPos && len(s.Names) == 1 && s.Type == nil && p.tok.tok == CONTEXT {
 			w := p.parseContextLit()
-			return &ContextDecl{Doc: doc, Let: d.Var, Context: w.Context, Name: s.Names[0], Provides: w.Provides, Needs: w.Needs, Body: w.Body}
+			return &ContextDecl{Doc: doc, Let: d.Var, Context: w.Context, Name: s.Names[0], Body: w.Body}
 		}
 		s.Values = []Expr{p.parseExpr()}
 	}
@@ -1225,7 +1189,7 @@ const (
 
 // parseSignature parses `Params [Type] [fails …] [needs …]`.
 func (p *parser) parseSignature(funcPos Pos, ctx typeCtx) *FuncType {
-	t := &FuncType{Escaping: NoPos, Func: funcPos}
+	t := &FuncType{Func: funcPos}
 	t.Params = p.parseParameters(paramPlain, ctx == ctxDecl)
 	var results []*Field
 	if p.startsType() {
@@ -1240,31 +1204,49 @@ func (p *parser) parseSignature(funcPos Pos, ctx typeCtx) *FuncType {
 	if p.tok.tok == NEEDS {
 		t.Needs = p.parseNeeds(ctx)
 	}
-	if p.tok.tok == TAKES {
-		t.Takes = p.parseTakes(ctx)
+	if p.oldTakes() {
+		p.skipOldTakes(ctx)
 	}
 	return t
 }
 
-// parseTakes parses `takes [a, b]`. The names are optional: a bare takes
-// names the value an operation is called on (the checker refuses it
-// elsewhere). A comma continues the clause in a declaration, and in a
-// member unless the next member starts (`Name(`); in a list a comma ends
-// the element, as after a needs row.
-func (p *parser) parseTakes(ctx typeCtx) *TakesClause {
-	u := &TakesClause{Takes: p.want(TAKES)}
+// The S001 texts of the two spellings own replaced (q168). takes and
+// escaping are no keywords; the parser knows them only in their old
+// positions, to say what to write.
+const (
+	oldTakesText    = "takes is gone: write own before the type of each parameter the callee keeps, as in r own Res, and before an operation that keeps its receiver, as in own Close()"
+	oldEscapingText = "escaping is gone: write own before a parameter's function type, as in f own func() int; a field's or a result's function type is kept already, so write it bare"
+)
+
+// oldTakes reports the retired `takes` clause after a signature's rows:
+// no name can follow a signature there, so a name takes stays a name
+// everywhere else.
+func (p *parser) oldTakes() bool { return p.tok.tok == IDENT && p.tok.lit == "takes" }
+
+// oldEscaping reports the retired `escaping func(…)` where a type starts;
+// anywhere else escaping is a name.
+func (p *parser) oldEscaping() bool {
+	return p.tok.tok == IDENT && p.tok.lit == "escaping" && p.peek(1).tok == FUNC
+}
+
+// skipOldTakes reports the retired `takes [a, b]` and skips it, so the
+// parse goes on after it. A comma continues the clause in a declaration,
+// and in a member unless the next member starts (`Name(`); in a list a
+// comma ends the element, as after a needs row.
+func (p *parser) skipOldTakes(ctx typeCtx) {
+	p.errorAt(p.tok.pos, len("takes"), oldTakesText)
+	p.next()
 	if p.tok.tok != IDENT {
-		return u
+		return
 	}
-	u.Names = append(u.Names, p.parseIdent())
+	p.next()
 	for p.tok.tok == COMMA && p.peek(1).tok == IDENT {
 		if ctx == ctxList || ctx == ctxMember && p.peek(2).tok == LPAREN {
 			break
 		}
 		p.next()
-		u.Names = append(u.Names, p.parseIdent())
+		p.next()
 	}
-	return u
 }
 
 // parseResultType parses the one result type. A tuple ending in `error` is
@@ -1293,7 +1275,7 @@ func (p *parser) parseFails() *ErrorRow {
 // startsType reports whether the current token can start a type.
 func (p *parser) startsType() bool {
 	switch p.tok.tok {
-	case IDENT, LBRACK, MUL, FUNC, ESCAPING, LPAREN:
+	case IDENT, LBRACK, MUL, FUNC, LPAREN:
 		return true
 	case GO:
 		return p.peek(1).tok == PERIOD
@@ -1302,17 +1284,6 @@ func (p *parser) startsType() bool {
 		return true
 	}
 	return false
-}
-
-// parseProvides parses a context's `provides A | B`. A comma after it is
-// never the header going on, so it is the comma spelling of the row.
-func (p *parser) parseProvides() *ProvidesClause {
-	u := &ProvidesClause{Provides: p.want(PROVIDES)}
-	u.Names = p.parseRow("provides")
-	if p.tok.tok == COMMA {
-		p.rowComma(p.tok.pos, "provides")
-	}
-	return u
 }
 
 // parseNeeds parses `needs A | B`. A comma after the row is its comma
@@ -1519,7 +1490,7 @@ func (p *parser) atOwn() bool {
 		return false
 	}
 	switch p.peek(1).tok {
-	case IDENT, LBRACK, MUL, FUNC, ESCAPING, LPAREN:
+	case IDENT, LBRACK, MUL, FUNC, LPAREN:
 		return true
 	case GO:
 		return p.peek(2).tok == PERIOD
@@ -1587,7 +1558,7 @@ func (p *parser) pureClause() (Pos, bool) {
 		return 0, false
 	}
 	switch next := p.peek(1); next.tok {
-	case IDENT, FUNC, ESCAPING, LPAREN:
+	case IDENT, FUNC, LPAREN:
 	case GO:
 		if p.peek(2).tok != PERIOD {
 			return 0, false
@@ -1632,6 +1603,11 @@ func (p *parser) parseType(ctx typeCtx) Expr {
 		t.Entry, t.EntryPos = true, pos
 		return t
 	}
+	if p.oldEscaping() {
+		p.errorAt(p.tok.pos, len("escaping"), oldEscapingText)
+		p.next()
+		return p.parseFuncType(ctx)
+	}
 	switch p.tok.tok {
 	case IDENT, GO:
 		if p.tok.tok == GO && p.peek(1).tok != PERIOD {
@@ -1674,15 +1650,6 @@ func (p *parser) parseType(ctx typeCtx) Expr {
 		star := p.tok.pos
 		p.next()
 		return &StarExpr{Star: star, X: p.parseType(ctx)}
-	case ESCAPING:
-		pos := p.tok.pos
-		p.next()
-		if p.tok.tok != FUNC {
-			p.errorf("expected \"func\" after escaping, found %s", p.found())
-		}
-		t := p.parseFuncType(ctx)
-		t.Escaping = pos
-		return t
 	case FUNC:
 		return p.parseFuncType(ctx)
 	case LPAREN:
@@ -1813,15 +1780,10 @@ func (p *parser) parseTypeArg() Expr {
 
 // ---------------------------------------------------------------- contexts
 
-// parseContextLit parses `context [provides …] [needs …] { entries }`.
+// parseContextLit parses `context { entries }`. A context has no header
+// and exposes every entry (q225 deleted `provides` and the header).
 func (p *parser) parseContextLit() *ContextLit {
 	w := &ContextLit{Context: p.want(CONTEXT)}
-	if p.tok.tok == PROVIDES {
-		w.Provides = p.parseProvides()
-	}
-	if p.tok.tok == NEEDS {
-		w.Needs = p.parseNeeds(ctxDecl)
-	}
 	if p.tok.tok != LBRACE {
 		p.errorf("expected \"{\" after context, found %s", p.found())
 	}

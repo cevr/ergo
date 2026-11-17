@@ -2,7 +2,6 @@ package lower
 
 import (
 	"go/constant"
-	"go/token"
 	"strconv"
 	"strings"
 
@@ -27,12 +26,8 @@ import (
 // drops or repeats the evaluation of a user expression.
 //
 // The engine runs the window's rules to a fixpoint in a fixed order:
-// unfold laws (no guard, one left call), then guarded laws, then every
-// other (joins and sinks), and again from the start while one applied. A
-// guard `R() == C` holds at a position when a post law fact says so: a
-// post law is an ordinary law `{ Op(params); R() == X }`, and after a call
-// of Op the read R is X there. Any other call forgets every fact. A
-// computed argument of a right side is computed with the check-time
+// unfold laws (one left call), then every other (joins and sinks), and
+// again from the start while one applied. A computed argument of a right side is computed with the check-time
 // evaluator (eval.Fold) from the site's constants. The engine counts its
 // work (rewriter.work); a window whose work passes rewriteWorkPerCall per
 // call keeps the reference lowering.
@@ -50,8 +45,7 @@ var rewriteLowering = ""
 
 // RewriteEvidence is what the build knows of the law runs: Admit reports
 // whether the run of law against the provider passed with the site
-// instance in among its cases, and why not. A post law's instance has no
-// arguments.
+// instance in among its cases, and why not.
 type RewriteEvidence interface {
 	Admit(law *check.Law, provider *check.Named, in RewriteInstance) (bool, string)
 }
@@ -65,7 +59,7 @@ const rewriteWorkPerCall = 64
 var rewriteFoldBudget = eval.Budget{Steps: 100_000, Depth: 64}
 
 // rewriter holds the rules of the run build: by provider, each rewrite
-// law and post law whose run the build reads.
+// law whose run the build reads.
 type rewriter struct {
 	ev    RewriteEvidence
 	rules map[*check.Named][]rwRule
@@ -77,24 +71,12 @@ type rewriter struct {
 }
 
 // rwRule is a law the provider's run checks: conv is the provider's
-// conversion into the law's owner, post the post-law form or nil.
+// conversion into the law's owner.
 type rwRule struct {
 	law  *check.Law
 	conv check.Conversion
-	post *postLaw
 	// ctor is the provider's constructor, when its run calls one.
 	ctor *check.Func
-}
-
-// postLaw is `{ Op(params); R() == X }`: args are Op's arguments as the
-// law's parameter indexes, and X is the constant value, or the parameter
-// param (value nil).
-type postLaw struct {
-	op    *check.Method
-	args  []int
-	read  *check.Method
-	value constant.Value
-	param int
 }
 
 // newRewriter collects the rules the root package's law runs give each
@@ -103,83 +85,17 @@ func newRewriter(pkg *check.Package, ev RewriteEvidence) *rewriter {
 	rw := &rewriter{ev: ev, rules: map[*check.Named][]rwRule{}}
 	for _, run := range pkg.LawRuns {
 		law := run.Law
-		if law.Owner == nil || law.Unrun != "" {
+		if law.Owner == nil || law.Unrun != "" || law.Rewrite == nil {
 			continue
-		}
-		var post *postLaw
-		if law.Rewrite == nil {
-			if post = postForm(law); post == nil {
-				continue
-			}
 		}
 		for _, b := range run.Bindings {
 			if len(b) != 1 || b[0].Unrun != "" || b[0].Type == nil || b[0].Conv.Kind != check.ConvOperations || b[0].Slot != law.Owner.Type {
 				continue
 			}
-			rw.rules[b[0].Type] = append(rw.rules[b[0].Type], rwRule{law: law, conv: b[0].Conv, post: post, ctor: b[0].Ctor})
+			rw.rules[b[0].Type] = append(rw.rules[b[0].Type], rwRule{law: law, conv: b[0].Conv, ctor: b[0].Ctor})
 		}
 	}
 	return rw
-}
-
-// postForm is the post-law form of law, nil when it has another.
-func postForm(law *check.Law) *postLaw {
-	d := law.Decl
-	if d == nil || d.Rewrite != nil || d.Body == nil || len(d.Body.List) != 2 || law.Pkg == nil {
-		return nil
-	}
-	info := law.Pkg.Info
-	param := func(x syntax.Expr) int {
-		id, ok := unparen(x).(*syntax.Ident)
-		if !ok {
-			return -1
-		}
-		for i, v := range law.Params {
-			if info.Uses[id] == check.Object(v) {
-				return i
-			}
-		}
-		return -1
-	}
-	call, try := sideCall(d.Body.List[0])
-	if call == nil || try {
-		return nil
-	}
-	c := info.Calls[call]
-	if c == nil || c.Kind != check.CallLawOp || c.Op == nil {
-		return nil
-	}
-	p := &postLaw{op: c.Op, param: -1}
-	for _, a := range call.Args {
-		i := param(a)
-		if i < 0 {
-			return nil
-		}
-		p.args = append(p.args, i)
-	}
-	es, ok := d.Body.List[1].(*syntax.ExprStmt)
-	if !ok {
-		return nil
-	}
-	b, ok := unparen(es.X).(*syntax.BinaryExpr)
-	if !ok || b.Op != syntax.EQL {
-		return nil
-	}
-	rc, ok := unparen(b.X).(*syntax.CallExpr)
-	if !ok || len(rc.Args) != 0 {
-		return nil
-	}
-	ri := info.Calls[rc]
-	if ri == nil || ri.Kind != check.CallLawOp || ri.Op == nil || len(ri.Op.Sig.Results) != 1 {
-		return nil
-	}
-	p.read = ri.Op
-	if v, ok := info.Values[b.Y]; ok {
-		p.value = v
-	} else if p.param = param(b.Y); p.param < 0 {
-		return nil
-	}
-	return p
 }
 
 // sideCall is the call of a statement `Op(…)` or `try Op(…)`, or nil.
@@ -468,26 +384,19 @@ func (rw *rewriter) run(prov *check.Named, window []rwCall) ([]rwCall, bool) {
 			}
 		}
 	}
-	var phases [3][]rwRule
+	var phases [2][]rwRule
 	for _, r := range rw.rules[prov] {
-		if r.post != nil {
-			continue
-		}
-		switch {
-		case r.law.Rewrite.Guard == nil && len(r.law.Rewrite.Lhs) == 1:
+		if len(r.law.Rewrite.Lhs) == 1 {
 			phases[0] = append(phases[0], r)
-		case r.law.Rewrite.Guard != nil:
+		} else {
 			phases[1] = append(phases[1], r)
-		default:
-			phases[2] = append(phases[2], r)
 		}
 	}
 	// back is how far a scan steps back after a change at i: a match that
-	// starts before i-back cannot reach the change, and the facts before
-	// a call are those of the call before it.
+	// starts before i-back cannot reach the change.
 	back := 1
 	for _, r := range rw.rules[prov] {
-		if r.post == nil && len(r.law.Rewrite.Lhs) > back {
+		if len(r.law.Rewrite.Lhs) > back {
 			back = len(r.law.Rewrite.Lhs)
 		}
 	}
@@ -524,13 +433,12 @@ func (rw *rewriter) run(prov *check.Named, window []rwCall) ([]rwCall, bool) {
 						continue
 					}
 				}
-				facts := rw.factsAt(prov, calls, i)
 				applied := false
 				for _, r := range rules {
 					if !spend() {
 						return nil, false
 					}
-					if next, ok := rw.try(prov, r, calls, i, facts); ok {
+					if next, ok := rw.try(prov, r, calls, i); ok {
 						calls, applied, progressed, changed = next, true, true, true
 						break
 					}
@@ -549,50 +457,9 @@ func (rw *rewriter) run(prov *check.Named, window []rwCall) ([]rwCall, bool) {
 	return calls, changed
 }
 
-// rwFact is a read's known value at a position: read the provider's
-// function of the read operation.
-type rwFact struct {
-	read  *check.Func
-	value constant.Value
-}
-
-// factsAt are the facts before call i of calls: none at the window's
-// start; after a call, those its post laws give, and no other.
-func (rw *rewriter) factsAt(prov *check.Named, calls []rwCall, i int) []rwFact {
-	if i == 0 {
-		return nil
-	}
-	c := calls[i-1]
-	var next []rwFact
-	for _, r := range rw.rules[prov] {
-		p := r.post
-		if p == nil || r.conv.Table[p.op.Name] != c.fn || len(p.args) != len(c.args) {
-			continue
-		}
-		v := p.value
-		if v == nil {
-			// X is a parameter: the argument the call binds to it, when
-			// that is a constant.
-			for j, k := range p.args {
-				if k == p.param {
-					v = c.args[j].c
-				}
-			}
-		}
-		if v == nil {
-			continue
-		}
-		if ok, _ := rw.ev.Admit(r.law, prov, RewriteInstance{Law: r.law}); !ok {
-			continue
-		}
-		next = append(next, rwFact{read: r.conv.Table[p.read.Name], value: v})
-	}
-	return next
-}
-
-// try applies the rule r at position i of calls, whose facts before i are
-// facts, and returns the rewritten calls.
-func (rw *rewriter) try(prov *check.Named, r rwRule, calls []rwCall, i int, facts []rwFact) ([]rwCall, bool) {
+// try applies the rule r at position i of calls and returns the rewritten
+// calls.
+func (rw *rewriter) try(prov *check.Named, r rwRule, calls []rwCall, i int) ([]rwCall, bool) {
 	law, w := r.law, r.law.Rewrite
 	if i+len(w.Lhs) > len(calls) {
 		return nil, false
@@ -618,22 +485,6 @@ func (rw *rewriter) try(prov *check.Named, r rwRule, calls []rwCall, i int, fact
 		}
 		in.Args[p] = bound[p].c
 		binds[law.Params[p]] = bound[p].c
-	}
-	if w.Guard != nil {
-		want, why := eval.Fold(law.Pkg, law.Decl, w.GuardValue, nil, rewriteFoldBudget)
-		if why != "" {
-			return nil, false
-		}
-		read := r.conv.Table[w.Guard.Name]
-		held := false
-		for _, f := range facts {
-			if f.read == read && constant.Compare(f.value, token.EQL, want) {
-				held = true
-			}
-		}
-		if !held {
-			return nil, false
-		}
 	}
 	var rhs []rwCall
 	for _, rc := range w.Rhs {

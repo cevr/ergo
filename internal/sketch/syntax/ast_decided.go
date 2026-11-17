@@ -121,22 +121,11 @@ func (d *LawDecl) End() Pos {
 }
 func (*LawDecl) declNode() {}
 
-// LawRewrite is the rewrite form of a law (LawDecl.Rewrite). When is the
-// position of `when`, else NoPos; Eq is the position of the == between
-// the blocks (NoPos after a parse error). The guard and the blocks are
-// statements of the law's Body (RewriteGuard, RewriteSides), so every
-// walk of the law sees them once.
+// LawRewrite is the rewrite form of a law (LawDecl.Rewrite). Eq is the
+// position of the == between the blocks. The blocks are statements of the
+// law's Body (RewriteSides), so every walk of the law sees them once.
 type LawRewrite struct {
-	When Pos
-	Eq   Pos
-}
-
-// RewriteGuard is the `R() == C` of a rewrite law's `when`, nil without one.
-func (d *LawDecl) RewriteGuard() Expr {
-	if d.Rewrite == nil || d.Rewrite.When == NoPos {
-		return nil
-	}
-	return d.Body.List[0].(*ExprStmt).X
+	Eq Pos
 }
 
 // RewriteSides are the left and right blocks of a rewrite law.

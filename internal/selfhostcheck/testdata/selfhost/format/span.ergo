@@ -123,8 +123,8 @@ let tokens = []string{
 	"(", "[", "{", ",", ".", ")", "]", "}", ";", ":",
 	"",
 	"break", "case", "continue", "else", "for", "func", "if", "import", "return", "type",
-	"try", "catch", "needs", "provides", "context", "machine", "let", "mut", "in", "match",
-	"escaping", "fails", "test", "law", "assert", "extern", "with", "takes", "as",
+	"try", "catch", "needs", "context", "machine", "let", "mut", "in", "match",
+	"fails", "test", "law", "assert", "extern", "with", "as",
 	"",
 	"",
 	"chan", "const", "default", "defer", "fallthrough", "go", "goto", "interface", "map", "package",
@@ -223,10 +223,6 @@ func posOf(t tree.Tree, id int) int {
 		if o >= 0 { o } else { posOf(t, kids(t, id, "List")[0]) }
 	case "NeedsClause":
 		pos(t, id, "Needs")
-	case "TakesClause":
-		pos(t, id, "Takes")
-	case "ProvidesClause":
-		pos(t, id, "Provides")
 	case "MachineEntry":
 		pos(t, id, "NamePos")
 	case "CatchArm", "CaseClause":
@@ -260,9 +256,7 @@ func posOf(t tree.Tree, id int) int {
 	case "MapType":
 		pos(t, id, "Map")
 	case "FuncType":
-		if pos(t, id, "Escaping") >= 0 {
-			pos(t, id, "Escaping")
-		} else if pos(t, id, "Func") >= 0 {
+		if pos(t, id, "Func") >= 0 {
 			pos(t, id, "Func")
 		} else {
 			posOf(t, kid(t, id, "Params"))
@@ -356,8 +350,6 @@ func endOf(t tree.Tree, id int) int {
 	case "Field":
 		if has(t, id, "Key") {
 			endOf(t, kid(t, id, "Key"))
-		} else if pos(t, id, "Any") > 0 {
-			pos(t, id, "Any") + 3
 		} else if has(t, id, "Where") {
 			endOf(t, kid(t, id, "Where"))
 		} else if !has(t, id, "Type") {
@@ -368,11 +360,8 @@ func endOf(t tree.Tree, id int) int {
 	case "FieldList":
 		let c = pos(t, id, "Closing")
 		if c >= 0 { c + 1 } else { endOf(t, last(kids(t, id, "List"))) }
-	case "NeedsClause", "ProvidesClause":
+	case "NeedsClause":
 		endOf(t, last(kids(t, id, "Names")))
-	case "TakesClause":
-		let names = kids(t, id, "Names")
-		if len(names) == 0 { pos(t, id, "Takes") + 5 } else { endOf(t, last(names)) }
 	case "MachineEntry", "KeyValueExpr":
 		endOf(t, kid(t, id, "Value"))
 	case "CatchArm", "CaseClause":
@@ -480,10 +469,9 @@ func isDerived(t tree.Tree, id int) bool {
 }
 
 // skipped are the fields syntax.Inspect does not walk: comments, and the
-// derived declarations and the takes clause's names, which are not
-// expressions of the node.
+// derived declarations, which are not expressions of the node.
 func skipped(fam string, name string) bool {
-	name == "Doc" || name == "Comments" || name == "Derived" || name == "Pair" || fam == "TakesClause" && name == "Names"
+	name == "Doc" || name == "Comments" || name == "Derived" || name == "Pair"
 }
 
 // forcesBreak reports whether node id prints on several lines even when

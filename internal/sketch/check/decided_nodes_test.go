@@ -11,7 +11,7 @@ var decidedFamilies = []string{
 	"import path", "import go", "import std",
 	"let", "let mut", "let without value", "let pattern", "let tuple pattern",
 	"package let pattern", "package let tuple pattern",
-	"context declaration", "context header", "context literal", "inline context header", "context entries",
+	"context declaration", "context literal", "context entries",
 	"with", "with parentheses", "with several contexts",
 	"record type", "operation type", "law", "union", "variant in place", "machine",
 	"defined type", "refinement", "type parameters", "ordered constraint",
@@ -118,14 +118,6 @@ let W = context { Ticker: Fixed{t: 1} }
 func f() int64 { return with W { Ticker.Now() } }
 func main() {}
 `, nil},
-	{"context header", "a named context's provides and needs", `
-type Ticker { Now() int64 }
-type Log { Write(s string) }
-type Fixed { t int64 } implements Ticker
-func Now(f Fixed) int64 { return f.t }
-let W = context provides Ticker needs Log { Ticker: Fixed{t: 1} }
-func main() {}
-`, []string{"S109:6", "S109:6"}},
 	{"context literal", "a local context (E5): checked at its let, built at its with; a literal elsewhere is S108, with no cascade", `
 type Ticker { Now() int64 }
 type Fixed { t int64 } implements Ticker
@@ -138,13 +130,6 @@ func g() int64 { return use(context { Ticker: Fixed{t: 2} }) }
 func use(n int64) int64 { n }
 func main() {}
 `, []string{"S108:9"}},
-	{"inline context header", "an inline context's provides", `
-type Ticker { Now() int64 }
-type Fixed { t int64 } implements Ticker
-func Now(f Fixed) int64 { return f.t }
-func f() int64 { return with context provides Ticker { Ticker: Fixed{t: 1} } { Ticker.Now() } }
-func main() {}
-`, []string{"S109:5"}},
 	{"context entries", "an entry of two keys, an embedding and a replace", `
 type Ticker { Now() int64 }
 type Timer { Now() int64 }
@@ -288,13 +273,6 @@ func f() int fails Bang needs Log {
 }
 func main() {}
 `, nil},
-	{"fails and needs", "a retired takes clause names own (#197, q168)", `
-type R {} implements Closer
-func Close(r R) {}
-type Holder { r R }
-func keep(r R) Holder takes r { Holder{r: r} }
-func main() {}
-`, []string{"S108:5"}},
 	{"fails and needs", "the mode word own (EXM1, q168)", `
 type R {} implements Closer
 func Close(r own R) {}
@@ -302,10 +280,6 @@ type Holder { r R }
 func keep(r own R) Holder { Holder{r: r} }
 func main() {}
 `, nil},
-	{"escaping", "a retired escaping names own (196e, q168)", `
-func f(g escaping func(int) int) int { return g(1) }
-func main() {}
-`, []string{"S108:2"}},
 	{"escaping", "own before a parameter's function type (196e, q168)", `
 func f(g own func(int) int) int { return g(1) }
 func main() {}
@@ -778,14 +752,6 @@ func main() {}
 type Opt[T] = Has[T]{ V T } | Empty{}
 func main() {}
 `, nil},
-	{"inline context header", "an inline context's provides and needs", `
-type Ticker { Now() int64 }
-type Log { Write(s string) }
-type Fixed { t int64 } implements Ticker
-func Now(f Fixed) int64 { return f.t }
-func f() int64 needs Log { return with context provides Ticker needs Log { Ticker: Fixed{t: 1} } { Ticker.Now() } }
-func main() {}
-`, []string{"S109:6", "S109:6"}},
 	{"refinement", "a refined type and a law parameter's where", `
 type Port int where 1 <= it && it <= 65535
 law DivMod(a int, b int where b != 0) { (a / b) * b + a % b == a }
@@ -814,11 +780,10 @@ type Monoid {
 }
 func main() {}
 `, nil},
-	{"law", "a rewrite law with a guard (types.md, Laws 14)", `
+	{"law", "a rewrite law (types.md, Laws 14)", `
 type Counter {
 	Add(n int),
-	Even() bool,
-	law Joins(a int, b int) when Even() == true { Add(a); Add(b) } == { Add(a + b) },
+	law Joins(a int, b int) { Add(a); Add(b) } == { Add(a + b) },
 }
 func main() {}
 `, nil},
