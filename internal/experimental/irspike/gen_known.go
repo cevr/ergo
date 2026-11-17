@@ -52,7 +52,7 @@ func GenerateKnownCall(seed uint64) string {
 	// copy of it is placed. placedSum's literal fails and reads a
 	// parameter of its caller: its Fold is a placed copy that takes lim.
 	b.WriteString("func walkDown[E, R](n int, f func(x int) int fails E needs R) int fails E needs R {\n\tif n <= 0 {\n\t\treturn 0\n\t}\n\ttry f(n) + try walkDown(n - 1, func(x int) int fails E needs R { try f(x) + 1 })\n}\n\n")
-	b.WriteString("func placedSum(xs []int, lim int) int fails Bad {\n\ttry slices.Fold(xs, 0, func(acc int, x int) int fails Bad {\n\t\tif x == lim {\n\t\t\treturn Bad{at: x}\n\t\t}\n\t\tacc + x\n\t})\n}\n\n")
+	b.WriteString("func placedSum(xs []int, lim int) int fails Bad {\n\ttry slices.Fold(xs, 0, func(acc int, x int) int fails Bad {\n\t\tif x == lim {\n\t\t\treturn Bad{at: x}\n\t\t}\n\t\tif x % 5 == 0 {\n\t\t\treturn acc * 2\n\t\t}\n\t\tacc + x\n\t})\n}\n\n")
 	b.WriteString("func main() needs Console {\n")
 	for i := 0; i < 2; i++ {
 		var xs []string
