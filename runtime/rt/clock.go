@@ -66,10 +66,13 @@ func (l liveTimer) Stop() bool        { return l.stop() }
 // start, plus the bubble's time since the clock was made. Inside a bubble,
 // Go's time is the bubble's: it moves only when every goroutine of the
 // bubble is durably blocked, to the next timer, so it is no host state.
-// Its timers are the bubble's, not pooled as Live's sleeps are, so no
-// timer of a bubble outlives the wait that armed it (a bubble's timer used
-// outside it panics).
-type Bubble struct{ start, origin time.Time }
+// Its sleeps reuse the timers of ended sleeps, as Live's do, but from a
+// pool of the Bubble's own, not the process's: a bubble's timer used
+// outside the bubble panics, and a Bubble lives in the bubble that made it.
+type Bubble struct {
+	start, origin time.Time
+	timers        sync.Pool
+}
 
 // NewBubble is a Bubble that reads start now. Call it inside the bubble.
 func NewBubble(start time.Time) *Bubble { return &Bubble{start: start, origin: time.Now()} }
@@ -319,8 +322,8 @@ func Sleep(t *Task, s Scheduler, d time.Duration) error {
 	if _, ok := s.(Live); ok {
 		return sleepLive(t, d)
 	}
-	if _, ok := s.(*Bubble); ok {
-		return sleepBubble(t, d)
+	if b, ok := s.(*Bubble); ok {
+		return b.sleep(t, d)
 	}
 	timer := s.NewTimer(Span(d))
 	select {
@@ -332,17 +335,30 @@ func Sleep(t *Task, s Scheduler, d time.Duration) error {
 	}
 }
 
-// sleepBubble is Sleep on a Bubble: one Go timer of the bubble, received
-// directly, as a time.Sleep in the bubble waits (the floor), with no
-// AfterFunc goroutine and no channel of its own (newLiveTimer). It is not
-// pooled, so no timer of a bubble outlives the sleep that armed it.
-func sleepBubble(t *Task, d time.Duration) error {
-	timer := time.NewTimer(d)
+// sleep is Sleep on a Bubble: one Go timer of the bubble, received
+// directly beside the task's stop, with no AfterFunc goroutine and no
+// channel of its own (newLiveTimer). It reuses a timer of an ended sleep
+// of b (sleepLive's rule: since Go 1.23 a timer that Stop or a receive
+// ended keeps no stale tick, so Reset arms it as a new one).
+func (b *Bubble) sleep(t *Task, d time.Duration) error {
+	timer, _ := b.timers.Get().(*time.Timer)
+	if timer == nil {
+		timer = time.NewTimer(d)
+	} else {
+		timer.Reset(d)
+	}
 	select {
 	case <-timer.C:
+		b.timers.Put(timer)
 		return nil
 	case <-t.Done():
-		timer.Stop()
+		if !timer.Stop() {
+			select {
+			case <-timer.C:
+			default:
+			}
+		}
+		b.timers.Put(timer)
 		return Interrupted
 	}
 }
