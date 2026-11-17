@@ -528,12 +528,13 @@ func (l *lowerer) closedPlace(g *check.Func, lits map[int]*syntax.FuncLit, calle
 	return true
 }
 
-// closedExtern reports a std extern that runs no Ergo code and needs and
-// fails nothing (std's WithCapacity): no function parameter, empty rows,
-// no Task result. The checker counts a host body as unknown code; this one
-// cannot call back, so it cannot re-enter a frame.
+// closedExtern reports an extern function (any module's; std's
+// WithCapacity) that runs no Ergo code and needs and fails nothing: its
+// parameters and results plain data, its rows empty. The checker counts a
+// host body as unknown code; this one cannot call back, so it cannot
+// re-enter a frame.
 func closedExtern(f *check.Func) bool {
-	if f.Pkg == nil || !f.Pkg.Std() || f.Decl == nil || f.Decl.Extern == nil || f.Sig == nil {
+	if f.Decl == nil || f.Decl.Extern == nil || f.Sig == nil {
 		return false
 	}
 	s := f.Sig
