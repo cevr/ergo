@@ -55,7 +55,7 @@ func GenerateSeqViews(seed uint64) string {
 	// Each in its own function, so the others' fallbacks do not hide it.
 	b.WriteString("func userCall(xs []int) int {\n\tlet mut h = 3\n\tfor v in evens(xs) {\n\t\th = h * 31 + v\n\t}\n\th\n}\n\n")
 	b.WriteString("func userLocal(xs []int) int {\n\tlet mut h = 3\n\tlet s = slices.Values(xs)\n\tfor v in s {\n\t\th = h * 7 + v\n\t}\n\th\n}\n\n")
-	b.WriteString("func userValue(xs []int) int {\n\tlet mut h = 3\n\tlet f = evens\n\tfor v in f(xs) {\n\t\th = h * 5 + v\n\t}\n\th\n}\n\n")
+	b.WriteString("func userValue(f func(xs []int) Seq[int], xs []int) int {\n\tlet mut h = 3\n\tfor v in f(xs) {\n\t\th = h * 5 + v\n\t}\n\th\n}\n\n")
 	b.WriteString("func main() needs Console {\n")
 	for k := 0; k < 3; k++ {
 		xs, ys := g.ints(), g.ints()
@@ -73,9 +73,10 @@ func GenerateSeqViews(seed uint64) string {
 		fmt.Fprintf(&b, "\tConsole.Println(\"\\(mapHasKey(%d, %d, %d))\")\n", n, m, g.n(3*n+3))
 		fmt.Fprintf(&b, "\tConsole.Println(\"\\(mapGrow(%d, %d))\")\n", n, m)
 		fmt.Fprintf(&b, "\tConsole.Println(\"\\(mapKeysBreak(%d, %d, %d))\")\n", n, m, 1+g.n(n+2))
-		for _, f := range []string{"userCall", "userLocal", "userValue"} {
+		for _, f := range []string{"userCall", "userLocal"} {
 			fmt.Fprintf(&b, "\tConsole.Println(\"\\(%s(%s))\")\n", f, xs)
 		}
+		fmt.Fprintf(&b, "\tConsole.Println(\"\\(userValue(evens, %s))\")\n", xs)
 	}
 	b.WriteString("}\n")
 	return b.String()
