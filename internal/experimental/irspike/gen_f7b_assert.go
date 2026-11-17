@@ -8,13 +8,15 @@ import (
 
 // assertEqualBodies is the number of tests GenerateAssertEqual writes:
 // each gets an IR body in every seed (B-ASSERTEQ).
-const assertEqualBodies = 5
+const assertEqualBodies = 6
 
 // GenerateAssertEqual is a program of tests whose asserts compare values
 // of types that are not basic and show their operands when they fail
 // (B-ASSERTEQ): a record Go compares (==), a record with a slice field,
 // which its equality function compares, a union against one of its
-// variants, either side, and two values of a union, each with == and !=.
+// variants, either side, and two values of a union, each with == and !=;
+// and a test that drops the value of a generic fallible call whose row is
+// empty at its site.
 // The seed decides which asserts hold, so a run reports passes and
 // failures, with their texts.
 func GenerateAssertEqual(seed uint64) string {
@@ -51,6 +53,11 @@ func GenerateAssertEqual(seed uint64) string {
 	fmt.Fprintf(&b, "test VariantRight {\n\tlet e = end(%d)\n\tassert e == %s\n}\n\n", m, pick(right, wrong))
 	fmt.Fprintf(&b, "test VariantLeft {\n\tassert %s != end(%d)\n}\n\n", pick(wrong, right), m)
 	fmt.Fprintf(&b, "test Unions {\n\tassert end(%d) %s end(%d)\n}\n\n", r.IntN(5), pick("==", "!="), r.IntN(5))
+	// A test whose fallible call has an empty row at its site and whose
+	// value is dropped: Go's (value, error) pair bound and dropped
+	// (lru's memo tests).
+	b.WriteString("func apply[E](n int, f func(n int) int fails E) int fails E {\n\ttry f(n)\n}\n\n")
+	fmt.Fprintf(&b, "test Dropped {\n\tlet _ = apply(%d, func(n int) int { n + 1 })\n\tassert point(apply(%d, func(n int) int { n * 2 })) == %s\n}\n\n", x, x, pick(fmt.Sprintf("Point{X: %d, Name: \"p\"}", 2*x*k), fmt.Sprintf("Point{X: %d, Name: \"q\"}", 2*x*k)))
 	b.WriteString("func main() needs Console {\n\tConsole.Println(\"\\(point(2).X)\")\n}\n")
 	return b.String()
 }

@@ -35,11 +35,14 @@ func (b *irBuilder) call(x *syntax.CallExpr, stmt bool) ([]*irStmt, *irExpr) {
 		return pre, v
 	}
 	pre, e, effect := b.callParts(x, stmt)
-	if e != nil && (e.K == "vcall" || b.dropsErr[e] && !stmt) {
+	if e != nil && (e.K == "vcall" || b.dropsErr[e] && (!stmt || b.hasValue(x))) {
 		// A function value returns its (value, error) pair (ir_closure.go),
 		// as a fallible function does where its row is empty (dropErr): the
-		// value is bound and the error, nil, dropped. A statement keeps the
-		// Go call, whose results Go drops.
+		// value is bound and the error, nil, dropped; a statement binds and
+		// drops both (`_, _ = f(…)`), as the decoder takes no call of two
+		// results as a statement (B-ASSERTEQ: lru's `let _ = m.Get(…)`). A
+		// statement of a call with no value keeps the Go call: its one
+		// result is the error, which Go drops.
 		vpre, v := b.valueResult(x, e, stmt)
 		return append(pre, vpre...), v
 	}
@@ -47,6 +50,13 @@ func (b *irBuilder) call(x *syntax.CallExpr, stmt bool) ([]*irStmt, *irExpr) {
 		return b.hoist(pre, e, x)
 	}
 	return pre, e
+}
+
+// hasValue reports a call x with a value, whose Go form returns it
+// beside the error (valueResult's own test).
+func (b *irBuilder) hasValue(x *syntax.CallExpr) bool {
+	t := b.l.info.Types[x]
+	return !(t == nil || isNoValue(t) || b.fc.noValue(x))
 }
 
 // dropErr marks e, a call whose Go form returns an error where the row at
