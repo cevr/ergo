@@ -59,6 +59,24 @@ func (b *irBuilder) openList(f *check.Func) {
 	// The body's own scope ends at the frame's exit: the scope's End
 	// releases its values, in the same order (last registered first).
 	delete(b.list.keys, f.Decl.Body)
+	// A place whose plan names no owned local or owned temporary (a for
+	// header's plain temporaries) has nothing for releaseAt to write.
+	for k := range b.list.keys {
+		if !b.listReleases(b.l.info.Releases[k]) {
+			delete(b.list.keys, k)
+		}
+	}
+}
+
+// listReleases reports a plan rs with a value releaseAt releases or
+// refuses: an owned local, or an owned temporary.
+func (b *irBuilder) listReleases(rs []check.Release) bool {
+	for _, r := range rs {
+		if r.Var != nil && b.l.info.OwnedVars[r.Var] != nil || r.Var == nil && b.l.info.OwnedTemps[r.Temp] != nil {
+			return true
+		}
+	}
+	return false
 }
 
 // listReturning marks x, when it is a local, as the value the return
