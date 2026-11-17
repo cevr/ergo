@@ -35,6 +35,7 @@ const cliVariable = "ERGO_TEST_CLI"
 // included, an input of this package (internal/closure).
 var testCLI struct {
 	once        sync.Once
+	warm        sync.Once // warmIRCompiler, once per test process
 	environment []string
 	given       string
 	dir         string
@@ -101,7 +102,31 @@ func ergoCLI(t *testing.T) string {
 	if testCLI.err != nil {
 		t.Fatalf("build the ergo CLI: %v\n%s", testCLI.err, testCLI.output)
 	}
+	testCLI.warm.Do(warmIRCompiler)
 	return testCLI.path
+}
+
+// warmIRCompiler runs the CLI once on an empty program, so the IR compiler
+// is in the process's cache (testinputs gives each test process its own)
+// before any test runs a program. Without it, the first ergo run of the
+// process builds the compiler and writes toolchain.BuildNote to stderr, so
+// whichever test ran first saw a line its comparison does not expect
+// (COLDCACHE: TestCloseFormsRelease, TestIncludedRecordFlattens,
+// TestSpreadMatchesModel and TestTimeoutAfterLowers each failed only when
+// first). Its output is not checked: a failure here fails the test that
+// runs a program next, with that program's output.
+func warmIRCompiler() {
+	dir, err := os.MkdirTemp("", "ergo-lower-warm-")
+	if err != nil {
+		return
+	}
+	defer os.RemoveAll(dir)
+	if err := os.WriteFile(filepath.Join(dir, "main.ergo"), []byte("func main() {}\n"), 0o600); err != nil {
+		return
+	}
+	command := exec.Command(testCLI.path, "run", dir)
+	command.Dir = dir
+	_, _ = command.CombinedOutput()
 }
 
 // givenCLI resolves the value of cliVariable to an absolute path and

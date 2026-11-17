@@ -41,7 +41,6 @@ func TestDefectReportNamesErgoCallSites(t *testing.T) {
 	if err == nil {
 		t.Fatalf("the program did not fail:\n%s", out)
 	}
-	out = withoutBuildNote(out)
 	want := "middle\npanic: runtime error: index out of range [5] with length 2\n" +
 		"\tpick at pick.ergo:2\n" +
 		"\tmiddle calls pick at pick.ergo:7:2\n" +
