@@ -4,7 +4,8 @@ package lower
 // FORK-OWNLIT). sync.Modify, or a Ref's Update, given a function literal
 // written at the call, hands the literal the held value: the call is the
 // owned form of its runtime body (RefModifyOwned, RefUpdateOwned), as the
-// emitter's ownedRefCall writes it,
+// emitter's ownedRefCall writes it (on the IR, IR-OWN's ownedRefCall,
+// ir_refown.go, which FORK-OWNLIT's form merged into at milestone 9),
 //
 //	rt.RefModifyOwned[T, R](r, <adapted literal>, func(v T) T { return <copy of v> }, fresh)
 //
@@ -33,8 +34,12 @@ import (
 )
 
 // ownedSiteCall is the call x, the owned site s, of a std function (c's
-// Func) or of an operation of a std runtime type (c.Recv's).
-func (b *irBuilder) ownedSiteCall(x *syntax.CallExpr, c *check.Call, s *refSite, p irPos) ([]*irStmt, *irExpr, bool) {
+// Func) or of an operation of a std runtime type (c.Recv's, recv): list is
+// its operands, the receiver first for an operation. It takes the fused
+// form (fusedSite) in a program that starts no task, else the in-place
+// form (inPlaceLit), else the owned form, which IR-OWN's ownedRefCall
+// writes (ir_refown.go).
+func (b *irBuilder) ownedSiteCall(x *syntax.CallExpr, c *check.Call, s *refSite, list []syntax.Expr, recv *check.Named, p irPos) ([]*irStmt, *irExpr, bool) {
 	if s.lit == nil {
 		irNo("owning site of a function value") // the mutant hand-nonliteral
 	}
@@ -47,7 +52,9 @@ func (b *irBuilder) ownedSiteCall(x *syntax.CallExpr, c *check.Call, s *refSite,
 	if ip != nil {
 		name, owned = ipName, ipBody // the in-place form (inPlaceLit)
 	}
-	list := x.Args
+	if len(b.fc.captureOwners(x)) > 0 {
+		irNo("call that captures owners")
+	}
 	var targs string
 	var subst map[string]string
 	if c.Kind == check.CallOp {
@@ -64,7 +71,6 @@ func (b *irBuilder) ownedSiteCall(x *syntax.CallExpr, c *check.Call, s *refSite,
 			subst[owned.TypeParams[i].Name] = b.fc.goType(a)
 		}
 		targs = strings.Join(ts, ", ")
-		list = append([]syntax.Expr{c.Recv}, x.Args...)
 	} else {
 		targs, subst = b.stdTypeArgs(owned, c, x)
 	}
@@ -86,25 +92,15 @@ func (b *irBuilder) ownedSiteCall(x *syntax.CallExpr, c *check.Call, s *refSite,
 	if b.taskLocalOK(s, ip, list) {
 		return b.fusedSite(s, ip, list, x, p)
 	}
-	var pre []*irStmt
-	var args []*irExpr
-	if ip != nil {
-		// The literal is built in the callback's own shape, func(p *T) R:
-		// it has no statements of its own, so the other operands keep
-		// their order around it.
-		rest := append(append([]syntax.Expr{}, list[:cb]...), list[cb+1:]...)
-		pre, args = b.operands(rest)
-		args = append(args[:cb:cb], append([]*irExpr{b.inPlaceLit(s, ip, p)}, args[cb:]...)...)
-	} else {
-		pre, args = b.operands(list)
-		t := b.l.info.Types[list[cb]]
-		if n, ok := t.(*check.Named); ok {
-			t = n.Underlying()
-		}
-		sig, _ := t.(*check.Signature)
-		bind, fn := b.adaptOperand(sig, list[cb], args[cb], owned.Params[cb], p) // ir_adapt.go
-		pre, args[cb] = append(pre, bind...), fn
+	if ip == nil {
+		return b.ownedRefCall(x, c, s, list, recv, p) // ir_refown.go (IR-OWN)
 	}
+	// The literal is built in the callback's own shape, func(p *T) R: it
+	// has no statements of its own, so the other operands keep their order
+	// around it.
+	rest := append(append([]syntax.Expr{}, list[:cb]...), list[cb+1:]...)
+	pre, args := b.operands(rest)
+	args = append(args[:cb:cb], append([]*irExpr{b.inPlaceLit(s, ip, p)}, args[cb:]...)...)
 	args = append(args, b.cellCopy(s, p), &irExpr{K: "const", Pos: p, T: "bool", V: strconv.FormatBool(s.fresh)})
 	if targs != "" {
 		b.keepImport("var _ " + b.l.rt() + ".Site") // the instance's types may name the body's type parameters
@@ -164,6 +160,15 @@ func (b *irBuilder) inPlaceLit(s *refSite, ip *inPlaceLit, p irPos) *irExpr {
 // the source path does. Set by a test, or by
 // -ldflags=-X=ergo.local/prototype/internal/sketch/lower.refLowering=locked.
 var refLowering string
+
+// SetRefLowering sets refLowering for a test of another package (IR-OWN's
+// properties hold the locked owned form, which ref-task-local bypasses in
+// their programs) and returns the function that restores it.
+func SetRefLowering(v string) (restore func()) {
+	old := refLowering
+	refLowering = v
+	return func() { refLowering = old }
+}
 
 // taskLocalOK is the admission of the shortcut ref-task-local
 // (FORK-REFFUSE): the owned site s, whose operands are list (the Ref, then
