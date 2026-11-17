@@ -20,24 +20,66 @@ let Size = 32
 // hmac.New(sha256.New, key) after Write(message) gives Sum(nil):
 // SHA-256 of (key' xor opad) and SHA-256 of (key' xor ipad) and message,
 // where key' is key, hashed when it is longer than BlockSize, padded with
-// zero bytes to BlockSize.
-//
-// Each hash reads one buffer, sized before it is written: the key's
-// bytes xor the pad, the rest of the pad sliced from a constant (a zero
-// byte xor the pad is the pad), then the message or the inner hash.
+// zero bytes to BlockSize. It is Keyed(key).Mac(message), with the inner
+// block and the message in one buffer, sized before it is written.
 func Sum(key string, message string) string {
-	let k = if len(key) > BlockSize { sha256.Sum(key) } else { key }
+	let k = shortKey(key)
 	let mut inner = strings.NewBuilder()
 	inner.Grow(BlockSize + len(message))
+	writePad(&inner, k, 0x36, ipad)
+	inner.WriteString(message)
 	let mut outer = strings.NewBuilder()
 	outer.Grow(BlockSize + Size)
+	writePad(&outer, k, 0x5c, opad)
+	outer.WriteString(sha256.Sum(inner.String()))
+	sha256.Sum(outer.String())
+}
+
+// shortKey is key, hashed when it is longer than BlockSize.
+func shortKey(key string) string { if len(key) > BlockSize { sha256.Sum(key) } else { key } }
+
+// writePad writes a pad block to b: the bytes of k xor x, then the rest
+// of pad, the bytes x repeated, sliced from the constant (a zero byte xor
+// x is x).
+func writePad(b *strings.Builder, k string, x byte, pad string) {
 	for i in 0..len(k) {
-		inner.WriteByte(k[i] ^ 0x36)
-		outer.WriteByte(k[i] ^ 0x5c)
+		b.WriteByte(k[i] ^ x)
 	}
-	inner.WriteString(ipad[len(k):])
-	outer.WriteString(opad[len(k):])
+	b.WriteString(pad[len(k):])
+}
+
+// Key is a key ready to mac many messages, as a cookie signer's secret
+// is: its two pad blocks, key' xor ipad and key' xor opad, built once.
+// Only Keyed builds one. A mac still compresses each pad block: Go's
+// hmac, reset, restores the SHA-256 states it saved after them, which no
+// std function can yet (an Ergo compression counted 4.3x these blocks).
+type Key { inner string, outer string }
+
+// Keyed is key ready for Mac: each pad block one buffer, sized before
+// it is written.
+func Keyed(key string) Key {
+	let k = shortKey(key)
+	let mut inner = strings.NewBuilder()
+	inner.Grow(BlockSize)
+	writePad(&inner, k, 0x36, ipad)
+	let mut outer = strings.NewBuilder()
+	outer.Grow(BlockSize)
+	writePad(&outer, k, 0x5c, opad)
+	Key{inner: inner.String(), outer: outer.String()}
+}
+
+// Mac is the HMAC-SHA-256 of message under the key k was made from (law
+// KeyedMacIsSum):
+// SHA-256 of the outer block and SHA-256 of the inner block and message,
+// each read from one buffer sized before it is written.
+func Mac(k Key, message string) string {
+	let mut inner = strings.NewBuilder()
+	inner.Grow(BlockSize + len(message))
+	inner.WriteString(k.inner)
 	inner.WriteString(message)
+	let mut outer = strings.NewBuilder()
+	outer.Grow(BlockSize + Size)
+	outer.WriteString(k.outer)
 	outer.WriteString(sha256.Sum(inner.String()))
 	sha256.Sum(outer.String())
 }
@@ -46,6 +88,13 @@ func Sum(key string, message string) string {
 // of 0x5c (a backslash).
 let ipad = "6666666666666666666666666666666666666666666666666666666666666666"
 let opad = "\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\"
+
+// KeyedMacIsSum: a Key macs what Sum macs under its key, for keys on
+// both sides of BlockSize.
+law KeyedMacIsSum(key string, message string, long bool) {
+	let k = if long { strings.Repeat(key+"k", 70) } else { key }
+	Keyed(k).Mac(message) == Sum(k, message)
+}
 
 // Equal is whether a and b are the same bytes, as Go's hmac.Equal. Its
 // work depends on their lengths alone, never on where they differ: it

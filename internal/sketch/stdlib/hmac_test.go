@@ -47,6 +47,7 @@ func TestStdHmacLaws(t *testing.T) {
 	lawledger.Run(t, map[string]lawledger.Law{
 		"hmac Rfc4231":          {Statement: `Rfc4231(pick int) { rfc4231(pick) }`, Check: passed("Rfc4231")},
 		"hmac EqualIsSameBytes": {Statement: `EqualIsSameBytes(s string, at int, by int) { equalIsSameBytes(s, at, by) }`, Check: passed("EqualIsSameBytes")},
+		"hmac KeyedMacIsSum":    {Statement: `KeyedMacIsSum(key string, message string, long bool) { let k = if long { strings.Repeat(key+"k", 70) } else { key } Keyed(k).Mac(message) == Sum(k, message) }`, Check: passed("KeyedMacIsSum")},
 	})
 }
 
