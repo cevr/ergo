@@ -85,7 +85,7 @@ func execBounded(t *testing.T, argv []string, cwd string, env []string, stdin st
 	if ctx.Err() != nil {
 		t.Fatalf("%v hung until the test's deadline (killed)", argv)
 	}
-	o := outcome{stdout: out.String(), stderr: defectText(errb.String())}
+	o := outcome{stdout: out.String(), stderr: reported(defectText(errb.String()))}
 	var ee *exec.ExitError
 	if errors.As(err, &ee) {
 		o.exit = ee.ExitCode()

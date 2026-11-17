@@ -98,7 +98,7 @@ func lyRun(t *testing.T, bin, replay, text string) outcome {
 	if ctx.Err() != nil {
 		t.Fatalf("%s hung until the test's deadline (killed): a stop did not end what it interrupts (stdout so far %q)\n%s\n%s", filepath.Base(bin), out.String(), replay, text)
 	}
-	o := outcome{stdout: out.String(), stderr: firstLine(errb.String())}
+	o := outcome{stdout: out.String(), stderr: reported(firstLine(errb.String()))}
 	if ee, ok := err.(*exec.ExitError); ok {
 		o.exit = ee.ExitCode()
 	} else if err != nil {

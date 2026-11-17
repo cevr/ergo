@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"sort"
 	"strconv"
@@ -15,6 +16,7 @@ import (
 	"testing"
 
 	"ergo.local/prototype/internal/sketch/lower"
+	"ergo.local/prototype/internal/toolchain"
 )
 
 // programMemory bounds every program a test runs (the kernel enforces it).
@@ -33,14 +35,50 @@ func needsBuild(t *testing.T) (src, ir Toolchain) {
 		t.Skip("full tier: builds Go")
 	}
 	src, ir, ok := Toolchains()
-	if ok {
-		return src, ir
+	if !ok {
+		tcs, err := ergoToolchains()
+		if err != nil {
+			t.Fatalf("the IR tests' toolchains: %v", err)
+		}
+		src, ir = tcs[0], tcs[1]
 	}
-	tcs, err := ergoToolchains()
-	if err != nil {
-		t.Fatalf("the IR tests' toolchains: %v", err)
+	boundsOnce.Do(func() {
+		boundsExact, boundsErr = toolchain.BoundsValuesExact(src.GOROOT, func(cmd *exec.Cmd) error {
+			_, err := MeasureBounded(cmd, programMemory)
+			return err
+		})
+	})
+	if boundsErr != nil {
+		t.Fatal(boundsErr)
 	}
-	return tcs[0], tcs[1]
+	return src, ir
+}
+
+// The source path's toolchain is the stock release, which on arm64, ppc64,
+// riscv64 and s390x misreports the value of a bounds panic whose index is
+// a constant outside 0..31 (golang/go#83150); the IR path's patched
+// compile carries the fix (toolchain/ir/hooks, GOBOUNDS). Where the stock
+// release misreports (toolchain.BoundsValuesExact, probed once in
+// needsBuild), an outcome's stderr leaves that bracketed value out, so the
+// fix alone does not part the two paths; the panic's kind, length and
+// exit status still have to agree. Elsewhere it is compared exactly.
+var (
+	boundsOnce  sync.Once
+	boundsExact bool
+	boundsErr   error
+)
+
+// boundsValue is the bracketed value of a bounds panic's message: the
+// "[-3]" of "index out of range [-3] with length 8", the "[2:1]" of
+// "slice bounds out of range [2:1]".
+var boundsValue = regexp.MustCompile(`out of range \[[^\]]*\]`)
+
+// reported is a program's stderr text as the paths compare it.
+func reported(s string) string {
+	if boundsExact {
+		return s
+	}
+	return boundsValue.ReplaceAllString(s, "out of range [?]")
 }
 
 // ergoToolchains is ErgoToolchains once per test process: the parts of a
@@ -87,7 +125,7 @@ func run(t *testing.T, bin string, env ...string) outcome {
 	var out, errb bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errb
 	_, err := MeasureBounded(cmd, programMemory)
-	o := outcome{stdout: out.String(), stderr: firstLine(errb.String())}
+	o := outcome{stdout: out.String(), stderr: reported(firstLine(errb.String()))}
 	if ee, ok := err.(*exec.ExitError); ok {
 		o.exit = ee.ExitCode()
 	} else if err != nil {
