@@ -5856,6 +5856,8 @@
       "rule": "A Go function's written slice argument is a consumed position (GBX2-OWN): a std body that hands its parameter to it owns the parameter, so a dead argument is sorted in place with no copy.",
       "anchor": {"tests":["lower:TestValueRuleElides"]},
       "killers": ["lower:TestValueRuleElides"]
-    }
+    },
+    {"name":"join-reads-strings-dropped","origin":"wf10 lawffi JOIN","file":"internal/sketch/std/gostd/src/strings/strings.ergo","from":"// ergo:reads elems (vouched: Go reports only that an element string flows to the result (leaking param: elems to result level=1): the slice's array is neither written nor kept, and a string is immutable)\n","to":"","rule":"interop.md Foreign facts 7 (JOIN): strings.Join only reads elems: a live []string goes to it with no copy.","killers":["lower:TestJoinsTakeNoCopy"]},
+    {"name":"join-reads-filepath-dropped","origin":"wf10 lawffi JOIN","file":"internal/sketch/std/gostd/src/path/filepath/filepath.ergo","from":"// ergo:reads elem (vouched: it is join(elem), which reslices elem and passes it to strings.Join (a reads row); Go's mutation verdict comes from the inlined Clean of the joined string, which is immutable)\n","to":"","rule":"interop.md Foreign facts 7 (JOIN): path/filepath.Join only reads elem: a live []string goes to it with no copy.","killers":["lower:TestJoinsTakeNoCopy"]}
   ]
 }
