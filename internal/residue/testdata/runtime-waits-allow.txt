@@ -12,7 +12,6 @@ runtime/v1/actor.go	Actor.openFirst	handshake: the runner waits until the first 
 runtime/v1/gocall.go	Call	handshake: a Go caller's Call waits for the cancel watcher it started (context.AfterFunc), which only interrupts the task and returns; Call runs on a Go goroutine, not a task
 runtime/v1/actor.go	Actor.arm	handshake: the runner waits until the timer child armed its sleep (rt.WhenWaiting) or ended
 runtime/v1/net/net.go	deadline.set	handshake: a deadline's timer fired, and its function only closes cancel, which the wait receives
-runtime/v1/net/net.go	waitOn	follow-up NET-PARK: a task's wait on an in-memory pipe (nettest.Pipe) does not park yet, so a manual clock's Advance waits for it; the pipe's write and close are to wake it (rt.Wake)
 
 # a send that never waits
 runtime/v1/actor.go	replySlot.give	no wait: the reply channel has room for its one answer; the asker is unparked first

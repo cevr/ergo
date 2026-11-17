@@ -342,6 +342,7 @@ type PipeNet struct {
 	listeners map[string]*Listener
 	ports     int // the last port given for a port 0
 	changed   chan struct{}
+	domain    []*rt.Task // waiting tasks parked in a clock's domain (wait)
 }
 
 // half is one direction of a pipe connection: the bytes written and not
@@ -365,6 +366,11 @@ func NetNewPipe() *PipeNet {
 
 // signal wakes every wait on p. Call it with p.mu held.
 func (p *PipeNet) signal() {
+	// A waiting task of a clock's domain is unparked first (rt.Waking),
+	// so no window shows it parked while it can run.
+	for _, w := range p.domain {
+		rt.Waking(w, p).Done()
+	}
 	close(p.changed)
 	p.changed = make(chan struct{})
 }
@@ -431,19 +437,56 @@ var errClosed = NetFailed{Reason: "use of closed network connection"}
 // errListenerClosed is an Accept on a closed pipe listener.
 var errListenerClosed = NetFailed{Reason: "use of closed listener"}
 
-// waitOn waits for the next change of the pipe after ch was taken, or for
-// stop to close (errStopped).
-func waitOn(ch, stop <-chan struct{}) error {
+// wait releases p.mu, held by the caller, until the next change of the
+// pipe or until stop closes (errStopped). t is the waiting task, nil for a
+// Go caller (pipeConn, pipeListener), which no task holds. A task of a
+// clock's domain parks on p under p.mu, as a queue's waiter does, so the
+// next signal, which also runs under p.mu, unparks it before it wakes it:
+// an auto clock moves and a manual clock's Advance settles while the task
+// waits on the pipe, and no window shows it parked while it can run
+// (runtime.md, Machines and actors 11.16; NET-PARK).
+func (p *PipeNet) wait(t *rt.Task, stop <-chan struct{}) error {
+	ch := p.changed
+	var pk rt.Parked
+	parks := t != nil && t.InDomain()
+	if parks {
+		pk = rt.Park(t, p, stop, nil)
+		p.domain = append(p.domain, t)
+	}
+	p.mu.Unlock()
+	if t != nil {
+		rt.Block(t)
+	}
+	var err error
 	select {
 	case <-ch:
-		return nil
 	case <-stop:
-		return errStopped
+		err = errStopped
+	}
+	if t != nil {
+		rt.Unblock(t)
+	}
+	if parks {
+		p.mu.Lock()
+		pk.Unpark()
+		p.dropDomain(t)
+		p.mu.Unlock()
+	}
+	return err
+}
+
+// dropDomain removes t from the parked waiters. p.mu is held.
+func (p *PipeNet) dropDomain(t *rt.Task) {
+	for i, w := range p.domain {
+		if w == t {
+			p.domain = append(p.domain[:i], p.domain[i+1:]...)
+			return
+		}
 	}
 }
 
 func (l *Listener) pipeAccept(t *rt.Task) (*Conn, error) {
-	c, err := l.pipeAcceptOn(t.Done())
+	c, err := l.pipeAcceptOn(t, t.Done())
 	if err == errStopped {
 		t.Check()
 	}
@@ -452,7 +495,7 @@ func (l *Listener) pipeAccept(t *rt.Task) (*Conn, error) {
 
 // pipeAcceptOn takes the oldest dialed connection, waiting until there is
 // one, l closes, or stop closes.
-func (l *Listener) pipeAcceptOn(stop <-chan struct{}) (*Conn, error) {
+func (l *Listener) pipeAcceptOn(t *rt.Task, stop <-chan struct{}) (*Conn, error) {
 	p := l.pipe
 	for {
 		p.mu.Lock()
@@ -466,9 +509,7 @@ func (l *Listener) pipeAcceptOn(stop <-chan struct{}) (*Conn, error) {
 			p.mu.Unlock()
 			return nil, errListenerClosed
 		}
-		ch := p.changed
-		p.mu.Unlock()
-		if err := waitOn(ch, stop); err != nil {
+		if err := p.wait(t, stop); err != nil {
 			return nil, err
 		}
 	}
@@ -492,7 +533,7 @@ func (l *Listener) pipeClose() {
 
 func (c *Conn) pipeRead(t *rt.Task) (string, error) {
 	var s string
-	_, err := c.pipeReadOn(t.Done(), func(b []byte) int {
+	_, err := c.pipeReadOn(t, t.Done(), func(b []byte) int {
 		n := min(len(b), readMax)
 		s = string(b[:n])
 		return n
@@ -509,7 +550,7 @@ func (c *Conn) pipeRead(t *rt.Task) (string, error) {
 // pipeReadOn waits until c has bytes to read, then gives them to take,
 // which returns how many it took; or until the peer's end (io.EOF), a
 // reset, c's own close, or a close of stop.
-func (c *Conn) pipeReadOn(stop <-chan struct{}, take func([]byte) int) (int, error) {
+func (c *Conn) pipeReadOn(t *rt.Task, stop <-chan struct{}, take func([]byte) int) (int, error) {
 	p := c.pipe
 	for {
 		p.mu.Lock()
@@ -533,16 +574,14 @@ func (c *Conn) pipeReadOn(stop <-chan struct{}, take func([]byte) int) (int, err
 			p.mu.Unlock()
 			return 0, io.EOF
 		}
-		ch := p.changed
-		p.mu.Unlock()
-		if err := waitOn(ch, stop); err != nil {
+		if err := p.wait(t, stop); err != nil {
 			return 0, err
 		}
 	}
 }
 
 func (c *Conn) pipeWrite(t *rt.Task, data string) error {
-	_, err := c.pipeWriteOn(t.Done(), data)
+	_, err := c.pipeWriteOn(t, t.Done(), data)
 	if err == errStopped {
 		t.Check()
 	}
@@ -552,7 +591,7 @@ func (c *Conn) pipeWrite(t *rt.Task, data string) error {
 // pipeWriteOn writes data, waiting while the peer's buffer is full, and
 // returns how many bytes it wrote: all of data, or fewer with the failure
 // (the peer gone, c's own close) or errStopped.
-func (c *Conn) pipeWriteOn(stop <-chan struct{}, data string) (int, error) {
+func (c *Conn) pipeWriteOn(t *rt.Task, stop <-chan struct{}, data string) (int, error) {
 	p := c.pipe
 	wrote := 0
 	for {
@@ -576,9 +615,7 @@ func (c *Conn) pipeWriteOn(stop <-chan struct{}, data string) (int, error) {
 			p.mu.Unlock()
 			return wrote, nil
 		}
-		ch := p.changed
-		p.mu.Unlock()
-		if err := waitOn(ch, stop); err != nil {
+		if err := p.wait(t, stop); err != nil {
 			return wrote, err
 		}
 	}
@@ -618,7 +655,7 @@ func (c *Conn) reset() {
 type pipeListener struct{ l *Listener }
 
 func (pl pipeListener) Accept() (gonet.Conn, error) {
-	c, err := pl.l.pipeAcceptOn(nil) // Close ends the wait
+	c, err := pl.l.pipeAcceptOn(nil, nil) // Close ends the wait
 	if err != nil {
 		return nil, goErr(err)
 	}
@@ -652,7 +689,7 @@ func (pc *pipeConn) Read(b []byte) (int, error) {
 	if closed(stop) {
 		return 0, os.ErrDeadlineExceeded
 	}
-	n, err := pc.c.pipeReadOn(stop, func(in []byte) int { return copy(b, in) })
+	n, err := pc.c.pipeReadOn(nil, stop, func(in []byte) int { return copy(b, in) })
 	return n, goErr(err)
 }
 
@@ -661,7 +698,7 @@ func (pc *pipeConn) Write(b []byte) (int, error) {
 	if closed(stop) {
 		return 0, os.ErrDeadlineExceeded
 	}
-	n, err := pc.c.pipeWriteOn(stop, string(b))
+	n, err := pc.c.pipeWriteOn(nil, stop, string(b))
 	return n, goErr(err)
 }
 
