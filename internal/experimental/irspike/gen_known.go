@@ -23,7 +23,12 @@ import (
 //     combinator over a Seq, which has no variant);
 //   - in each even seed, a literal that indexes past a table's end, so
 //     the program ends in a defect inside the variant's closure (its last
-//     element, 1, indexes one past the end).
+//     element, 1, indexes one past the end);
+//   - (IRF-3b, placed copies) a literal that fails and reads its caller's
+//     parameter (placedSum: a placed copy of std's Fold), a literal that
+//     fails and writes a captured `let mut` (no placed copy), a recursive
+//     callee that passes a literal to itself (walkDown: no placed copy),
+//     and in each odd seed a defect inside a placed literal.
 func GenerateKnownCall(seed uint64) string {
 	g := &ggen{r: rand.New(rand.NewPCG(seed, seed^0x6b6e6f776e63616c))}
 	var b strings.Builder
@@ -43,6 +48,11 @@ func GenerateKnownCall(seed uint64) string {
 	fmt.Fprintf(&b, "func pipeline(xs []int) int {\n\tlet ys = mapAll(xs, func(x int) int { x * %d + 1 })\n\tlet zs = keepAll(ys, func(x int) bool { x %% %d != 0 })\n\tsumBy(zs, 0, func(acc int, x int) int { acc + x %% 7 })\n}\n\n", k, m)
 	fmt.Fprintf(&b, "func stdPipeline(xs []int) int {\n\tlet ys = slices.Transform(xs, func(x int) int { x + %d })\n\tlet zs = slices.Filter(ys, func(x int) bool { x %% 2 == 0 })\n\tslices.Fold(zs, 1, func(acc int, x int) int { acc * 3 + x })\n}\n\n", k)
 	fmt.Fprintf(&b, "func checked(xs []int) []int fails Bad {\n\ttry mapAll(xs, func(x int) int fails Bad {\n\t\tif x == %d {\n\t\t\treturn Bad{at: x}\n\t\t}\n\t\tx - 1\n\t})\n}\n\n", lim)
+	// IRF-3b: walkDown is recursive and passes a literal to itself: no
+	// copy of it is placed. placedSum's literal fails and reads a
+	// parameter of its caller: its Fold is a placed copy that takes lim.
+	b.WriteString("func walkDown[E, R](n int, f func(x int) int fails E needs R) int fails E needs R {\n\tif n <= 0 {\n\t\treturn 0\n\t}\n\ttry f(n) + try walkDown(n - 1, func(x int) int fails E needs R { try f(x) + 1 })\n}\n\n")
+	b.WriteString("func placedSum(xs []int, lim int) int fails Bad {\n\ttry slices.Fold(xs, 0, func(acc int, x int) int fails Bad {\n\t\tif x == lim {\n\t\t\treturn Bad{at: x}\n\t\t}\n\t\tacc + x\n\t})\n}\n\n")
 	b.WriteString("func main() needs Console {\n")
 	for i := 0; i < 2; i++ {
 		var xs []string
@@ -57,6 +67,20 @@ func GenerateKnownCall(seed uint64) string {
 		fmt.Fprintf(&b, "\tlet loud%d = mapAll(xs%d, func(x int) int {\n\t\tConsole.Println(\"saw \\(x)\")\n\t\tx\n\t})\n", i, i)
 		fmt.Fprintf(&b, "\tConsole.Println(\"%d: \\(pipeline(xs%d)) \\(stdPipeline(xs%d)) \\(seen%d) \\(len(ws%d)) \\(at%d) \\(c%d) \\(len(loud%d)) \\(firstOver(xs%d, %d)) \\(sumBy(mapTwice(xs%d, func(x int) int { x * 2 + 1 }), 0, func(acc int, x int) int { acc + x }))\")\n", i, i, i, i, i, i, i, i, i, g.n(50), i)
 		fmt.Fprintf(&b, "\tlet r%d = checked(xs%d) catch {\n\tcase Bad as e:\n\t\tConsole.Println(\"bad \\(e.at)\")\n\t\t[]int{}\n\t}\n\tConsole.Println(\"checked \\(len(r%d))\")\n", i, i, i)
+	}
+	// IRF-3b: a literal that can fail and writes a captured `let mut` (no
+	// placed copy: it would write a copy of tally), a recursive callee,
+	// and a placed literal that reads its caller's parameter.
+	fmt.Fprintf(&b, "\tlet mut tally = 0\n\tlet tl = mapAll(xs1, func(x int) int fails Bad {\n\t\tif x == %d {\n\t\t\treturn Bad{at: x}\n\t\t}\n\t\ttally = tally + x\n\t\tx\n\t}) catch {\n\tcase Bad as e:\n\t\t[]int{e.at}\n\t}\n", lim)
+	fmt.Fprintf(&b, "\tlet wd = walkDown(len(xs0), func(x int) int fails Bad {\n\t\tif x == %d {\n\t\t\treturn Bad{at: x}\n\t\t}\n\t\tx * 2\n\t}) catch {\n\tcase Bad as e:\n\t\t0 - e.at\n\t}\n", 1+g.n(6))
+	fmt.Fprintf(&b, "\tlet ps = placedSum(xs0, %d) catch {\n\tcase Bad as e:\n\t\t0 - e.at\n\t}\n", g.n(50))
+	b.WriteString("\tConsole.Println(\"placed \\(tally) \\(len(tl)) \\(wd) \\(ps)\")\n")
+	if seed%2 == 1 {
+		// A defect inside a placed literal (IRF-3b): it can fail, so the
+		// call goes to mapAll's placed copy, and an element not divisible
+		// by 3 indexes past the table's end.
+		fmt.Fprintf(&b, "\tlet tbl2 = []int{%s}\n", strings.Repeat("1, ", m-1)+"1")
+		fmt.Fprintf(&b, "\tlet d = mapAll(xs0.Append(1), func(x int) int fails Bad {\n\t\tif x == 1000 {\n\t\t\treturn Bad{at: x}\n\t\t}\n\t\ttbl2[x %% 3 + %d]\n\t}) catch {\n\tcase Bad:\n\t\t[]int{}\n\t}\n\tConsole.Println(\"d \\(len(d))\")\n", m-1)
 	}
 	if seed%2 == 0 {
 		// A defect inside the variant's closure: the table has m entries,

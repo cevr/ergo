@@ -21,5 +21,10 @@ func TestIRKnownCallsMatchSource(t *testing.T) {
 	if lower.KnownCallsOn() {
 		texts = []string{"mapAllPure", "keepAllPure", "sumByPure", "findIdxPure", "TransformPure", "FilterPure", "FoldPure"}
 	}
-	lyProperty(t, "TestIRKnownCallsMatchSource", GenerateKnownCall, texts, "pipeline", "stdPipeline", "mapAllPure", "sumByPure")
+	if lower.PlacedCallsOn() {
+		// IRF-3b: the literals that fail or need Console go to placed
+		// copies (FoldAt_i1 is placedSum's); a recursive callee has none.
+		texts = append(texts, "mapAllAt_i", "FoldAt_i", "!walkDownAt_i")
+	}
+	lyProperty(t, "TestIRKnownCallsMatchSource", GenerateKnownCall, texts, "pipeline", "stdPipeline", "mapAllPure", "sumByPure", "placedSum")
 }
