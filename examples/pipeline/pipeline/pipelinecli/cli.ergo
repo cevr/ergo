@@ -28,7 +28,7 @@ func commandSubmit() flag.Command[Request] {
 	let f0 = flag.RequiredString("id", "c.ID (string)")
 	let f1 = flag.RequiredString("run", "c.Run (string)")
 	let f2 = flag.RequiredInt("stages", "c.Stages (int)")
-	flag.Command{Name: "submit", Usage: "Submit(c pipeline.SubmitRun) pipeline.Receipt fails run.WrongState | run.WrongStage | run.Closed | run.BadLength | pipeline.NoSuchRun | pipeline.Unavailable", Set: flag.Set{Name: "submit", Usage: "Submit(c pipeline.SubmitRun) pipeline.Receipt fails run.WrongState | run.WrongStage | run.Closed | run.BadLength | pipeline.NoSuchRun | pipeline.Unavailable", Flags: []flag.Flag{f0, f1, f2}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
+	flag.Command[Request]{Name: "submit", Usage: "Submit(c pipeline.SubmitRun) pipeline.Receipt fails run.WrongState | run.WrongStage | run.Closed | run.BadLength | pipeline.NoSuchRun | pipeline.Unavailable", Set: flag.Set{Name: "submit", Usage: "Submit(c pipeline.SubmitRun) pipeline.Receipt fails run.WrongState | run.WrongStage | run.Closed | run.BadLength | pipeline.NoSuchRun | pipeline.Unavailable", Flags: []flag.Flag{f0, f1, f2}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
 		pipelinerpc.SubmitRequest{C: pipeline.SubmitRun{ID: f0.Get(v), Run: f1.Get(v), Stages: f2.Get(v)}}
 	}, Commands: []flag.Command[Request]{}}
 }
@@ -38,7 +38,7 @@ func commandCancel() flag.Command[Request] {
 	let f0 = flag.RequiredString("id", "c.ID (string)")
 	let f1 = flag.RequiredString("run", "c.Run (string)")
 	let f2 = flag.RequiredString("why", "c.Why (string)")
-	flag.Command{Name: "cancel", Usage: "Cancel(c pipeline.CancelRun) pipeline.Receipt fails run.WrongState | run.WrongStage | run.Closed | run.BadLength | pipeline.NoSuchRun | pipeline.Unavailable", Set: flag.Set{Name: "cancel", Usage: "Cancel(c pipeline.CancelRun) pipeline.Receipt fails run.WrongState | run.WrongStage | run.Closed | run.BadLength | pipeline.NoSuchRun | pipeline.Unavailable", Flags: []flag.Flag{f0, f1, f2}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
+	flag.Command[Request]{Name: "cancel", Usage: "Cancel(c pipeline.CancelRun) pipeline.Receipt fails run.WrongState | run.WrongStage | run.Closed | run.BadLength | pipeline.NoSuchRun | pipeline.Unavailable", Set: flag.Set{Name: "cancel", Usage: "Cancel(c pipeline.CancelRun) pipeline.Receipt fails run.WrongState | run.WrongStage | run.Closed | run.BadLength | pipeline.NoSuchRun | pipeline.Unavailable", Flags: []flag.Flag{f0, f1, f2}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
 		pipelinerpc.CancelRequest{C: pipeline.CancelRun{ID: f0.Get(v), Run: f1.Get(v), Why: f2.Get(v)}}
 	}, Commands: []flag.Command[Request]{}}
 }
@@ -48,14 +48,14 @@ func commandRetry() flag.Command[Request] {
 	let f0 = flag.RequiredString("id", "c.ID (string)")
 	let f1 = flag.RequiredString("run", "c.Run (string)")
 	let f2 = flag.RequiredInt("stage", "c.Stage (int)")
-	flag.Command{Name: "retry", Usage: "Retry(c pipeline.RetryRun) pipeline.Receipt fails run.WrongState | run.WrongStage | run.Closed | run.BadLength | pipeline.NoSuchRun | pipeline.Unavailable", Set: flag.Set{Name: "retry", Usage: "Retry(c pipeline.RetryRun) pipeline.Receipt fails run.WrongState | run.WrongStage | run.Closed | run.BadLength | pipeline.NoSuchRun | pipeline.Unavailable", Flags: []flag.Flag{f0, f1, f2}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
+	flag.Command[Request]{Name: "retry", Usage: "Retry(c pipeline.RetryRun) pipeline.Receipt fails run.WrongState | run.WrongStage | run.Closed | run.BadLength | pipeline.NoSuchRun | pipeline.Unavailable", Set: flag.Set{Name: "retry", Usage: "Retry(c pipeline.RetryRun) pipeline.Receipt fails run.WrongState | run.WrongStage | run.Closed | run.BadLength | pipeline.NoSuchRun | pipeline.Unavailable", Flags: []flag.Flag{f0, f1, f2}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
 		pipelinerpc.RetryRequest{C: pipeline.RetryRun{ID: f0.Get(v), Run: f1.Get(v), Stage: f2.Get(v)}}
 	}, Commands: []flag.Command[Request]{}}
 }
 
 // commandBoard is the command of Board.
 func commandBoard() flag.Command[Request] {
-	flag.Command{Name: "board", Usage: "Board() board.View", Set: flag.Set{Name: "board", Usage: "Board() board.View", Flags: []flag.Flag{}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
+	flag.Command[Request]{Name: "board", Usage: "Board() board.View", Set: flag.Set{Name: "board", Usage: "Board() board.View", Flags: []flag.Flag{}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
 		pipelinerpc.BoardRequest
 	}, Commands: []flag.Command[Request]{}}
 }
@@ -63,7 +63,7 @@ func commandBoard() flag.Command[Request] {
 // commandRunOf is the command of RunOf.
 func commandRunOf() flag.Command[Request] {
 	let a0 = flag.Arg("id", "id (string)")
-	flag.Command{Name: "run-of", Usage: "RunOf(id string) run.Run fails pipeline.NoSuchRun", Set: flag.Set{Name: "run-of", Usage: "RunOf(id string) run.Run fails pipeline.NoSuchRun", Flags: []flag.Flag{}, Args: []flag.ArgSpec{a0}}, Build: func(v flag.Values) Request fails flag.Failure {
+	flag.Command[Request]{Name: "run-of", Usage: "RunOf(id string) run.Run fails pipeline.NoSuchRun", Set: flag.Set{Name: "run-of", Usage: "RunOf(id string) run.Run fails pipeline.NoSuchRun", Flags: []flag.Flag{}, Args: []flag.ArgSpec{a0}}, Build: func(v flag.Values) Request fails flag.Failure {
 		let t1 = argText(a0, v)
 		pipelinerpc.RunOfRequest{Id: t1}
 	}, Commands: []flag.Command[Request]{}}
@@ -72,8 +72,8 @@ func commandRunOf() flag.Command[Request] {
 // argText is the text of a positional argument that Parse has checked.
 func argText(a flag.ArgSpec, v flag.Values) string {
 	match a.Get(v) {
-	case Some{Value: s}:
-		s
+	case Some[string] as s:
+		s.Value
 	case None:
 		""
 	}

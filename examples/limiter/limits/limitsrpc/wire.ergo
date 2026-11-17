@@ -63,8 +63,8 @@ func exactLimitsBadCost(v limits.BadCost) fails rpc.Unrepresentable {
 
 func exactOptionLimitsLevel(v Option[limits.Level]) fails rpc.Unrepresentable {
 	match v {
-	case Some{Value: x}:
-		exactLimitsLevel(x) catch {
+	case Some[limits.Level] as x:
+		exactLimitsLevel(x.Value) catch {
 		case rpc.Unrepresentable as u:
 			return rpc.Under("value", u)
 		}

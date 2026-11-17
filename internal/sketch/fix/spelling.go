@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 
@@ -84,7 +85,9 @@ func displayRel(path string) string {
 
 // RunSpelling applies Spelling to every program under opts.Paths: each
 // package of a module, and each other .ergo file as a program of its own.
-// Files under a gostd folder are never edited. It writes the files when
+// Files under a gostd folder are never edited, nor a generated file (Go's
+// `// Code generated … DO NOT EDIT.` line): its generator owns its text,
+// and its staleness check compares the bytes. It writes the files when
 // opts.Write.
 func RunSpelling(opts Options) (SpellReport, error) {
 	rep := SpellReport{Files: map[string]string{}}
@@ -100,7 +103,7 @@ func RunSpelling(opts Options) (SpellReport, error) {
 			}
 			done[file] = true
 			src, err := os.ReadFile(file)
-			if err != nil {
+			if err != nil || generated(string(src)) {
 				return
 			}
 			spellProgram(&rep, []string{file}, map[string]string{file: string(src)}, sourceChecker(file))
@@ -128,7 +131,7 @@ func RunSpelling(opts Options) (SpellReport, error) {
 					}
 					done[abs] = true
 					src, err := os.ReadFile(abs)
-					if err != nil {
+					if err != nil || generated(string(src)) {
 						continue
 					}
 					files = append(files, abs)
@@ -166,6 +169,13 @@ func RunSpelling(opts Options) (SpellReport, error) {
 		}
 	}
 	return rep, nil
+}
+
+// generatedLine is Go's mark of a generated file (go help generate).
+var generatedLine = regexp.MustCompile(`(?m)^// Code generated .* DO NOT EDIT\.$`)
+
+func generated(src string) bool {
+	return generatedLine.MatchString(src)
 }
 
 // Spell is Spelling on one source text read as a program of its own: the

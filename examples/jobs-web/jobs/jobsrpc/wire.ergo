@@ -92,8 +92,8 @@ func exactJobsState(v jobs.State) fails rpc.Unrepresentable {
 
 func exactOptionJobsJob(v Option[jobs.Job]) fails rpc.Unrepresentable {
 	match v {
-	case Some{Value: x}:
-		exactJobsJob(x) catch {
+	case Some[jobs.Job] as x:
+		exactJobsJob(x.Value) catch {
 		case rpc.Unrepresentable as u:
 			return rpc.Under("value", u)
 		}
