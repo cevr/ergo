@@ -3901,6 +3901,7 @@ func (e *encoder) encFieldsFootprint(v *Footprint) {
 	e.encT14(v.EntryPoll)
 	e.encT117(v.Params)
 	e.encT14(v.OpaqueRest)
+	e.encT14(v.Inert)
 }
 
 func (e *encoder) encFootprint(v Footprint) { e.encFieldsFootprint(&v) }
@@ -7555,6 +7556,7 @@ func (e *encoder) encFieldsfpNode(v *fpNode) {
 	e.encT264(v.caps)
 	e.encT14(v.tasks)
 	e.encT14(v.opaque)
+	e.encT14(v.inert)
 	e.encT261(v.edges)
 	e.encT14(v.walked)
 	e.encT256(v.holes)
@@ -15063,6 +15065,7 @@ func (d *decoder) decFieldsFootprint(v *Footprint) {
 	v.EntryPoll = d.decT14()
 	v.Params = d.decT117()
 	v.OpaqueRest = d.decT14()
+	v.Inert = d.decT14()
 }
 
 func (d *decoder) decFootprint() (v Footprint) {
@@ -19440,6 +19443,7 @@ func (d *decoder) decFieldsfpNode(v *fpNode) {
 	v.caps = d.decT264()
 	v.tasks = d.decT14()
 	v.opaque = d.decT14()
+	v.inert = d.decT14()
 	v.edges = d.decT261()
 	v.walked = d.decT14()
 	v.holes = d.decT256()

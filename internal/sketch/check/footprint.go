@@ -67,6 +67,14 @@ type Footprint struct {
 	// Opaque is OpaqueRest or a nonempty Params, or, for a function
 	// literal, a call of a parameter of the function it is written in.
 	OpaqueRest bool
+	// Inert reports a frame whose only unknown code is inert Go code: a
+	// memory-only Go call (GBX6) that takes no function, and go.New
+	// (GBX1b). Inert code calls no Ergo code back and cannot wait, so it
+	// cannot re-enter the frame: an inert frame that is not recursive has
+	// no entry poll (POLL-ENTRY), as a //ergo:wait none runtime body has
+	// none, and Go may inline it. Inert implies Opaque, and nothing else
+	// makes it so.
+	Inert bool
 }
 
 // Empty reports a pure frame: no capability, no task start and no opaque
@@ -78,7 +86,8 @@ type fpNode struct {
 	key    syntax.Node // the frame's Footprints key; nil for a context entry
 	caps   map[*TypeName]Type
 	tasks  bool
-	opaque bool
+	opaque bool // runs unknown code that is not inert
+	inert  bool // runs inert Go code (Footprint.Inert)
 	edges  []*fpNode
 	walked bool // only bodies actually visited may publish a footprint
 
@@ -129,7 +138,26 @@ func (n *fpNode) join(f Footprint) {
 		}
 	}
 	n.tasks = n.tasks || f.Tasks
-	n.opaque = n.opaque || f.Opaque
+	if f.Inert {
+		n.inert = true
+	} else {
+		n.opaque = n.opaque || f.Opaque
+	}
+}
+
+// inertGo reports a memory-only Go function or method (GBX6) of import go
+// with no capability row that takes no function: Go code that touches
+// only memory its operands reach, calls no Ergo code back and cannot wait.
+func inertGo(f *Func) bool {
+	if f == nil || f.Pkg == nil || !f.Pkg.Host() || f.Sig == nil || !f.Sig.Uses.Empty() || !GoEffect(f) {
+		return false
+	}
+	for _, p := range f.Sig.Params {
+		if _, ok := under(p.Type).(*Signature); ok {
+			return false
+		}
+	}
+	return true
 }
 
 type footprinter struct {
@@ -358,6 +386,7 @@ func (fp *footprinter) foreignEntry(n *fpNode, e *ContextEntry, p *Package) {
 	}
 	n.tasks = n.tasks || m.tasks
 	n.opaque = n.opaque || m.opaque || len(m.edges) > 0
+	n.inert = n.inert || m.inert
 }
 
 // overridden are the entries w's replaces override that w's builder does
@@ -590,8 +619,8 @@ func (fp *footprinter) call(n *fpNode, x *syntax.CallExpr, c *Call) {
 		if c.Name == "go.New" {
 			// go.New makes a Go value with identity, which no pure frame
 			// may create; with no row (GBX1b) it is opaque as a
-			// memory-only call is.
-			n.opaque = true
+			// memory-only call is, and inert (Footprint.Inert).
+			n.inert = true
 		}
 	case CallConversion, CallLen, CallPrelude, CallEmbed, CallPattern:
 		// These calls add no footprint of their own. CallPrelude is
@@ -674,6 +703,8 @@ func (fp *footprinter) runs(n *fpNode, f *Func, taskResult bool) {
 		// wf10 DH1). Its Go body reads its task, so it is not pureStd: the
 		// lowering's pure-call walk keeps the environment of each frame
 		// that calls it (lower/pure.go).
+	case inertGo(f):
+		n.inert = true
 	case f.Decl.Extern != nil || f.Decl.Body == nil:
 		n.opaque = true
 		n.tasks = n.tasks || taskResult
@@ -757,7 +788,7 @@ func (fp *footprinter) importedFunc(f *Func, g Footprint) *fpNode {
 			m.addCap(nt)
 		}
 	}
-	m.tasks, m.opaque = g.Tasks, g.OpaqueRest
+	m.tasks, m.opaque, m.inert = g.Tasks, g.OpaqueRest && !g.Inert, g.Inert
 	m.holes = map[*Var]bool{}
 	for _, i := range g.Params {
 		if i < len(m.params) && m.params[i] != nil {
@@ -987,6 +1018,7 @@ func (fp *footprinter) solve() {
 			}
 			acc.tasks = acc.tasks || w.tasks
 			acc.opaque = acc.opaque || w.opaque
+			acc.inert = acc.inert || w.inert
 			w.cur = maps.Clone(w.holes)
 			if w.cur == nil {
 				w.cur = map[*Var]bool{}
@@ -1005,7 +1037,7 @@ func (fp *footprinter) solve() {
 				}
 			}
 		}
-		f := Footprint{Tasks: acc.tasks, OpaqueRest: acc.opaque}
+		f := Footprint{Tasks: acc.tasks, OpaqueRest: acc.opaque || acc.inert}
 		for _, t := range acc.caps {
 			f.Caps = append(f.Caps, t)
 		}
@@ -1032,7 +1064,9 @@ func (fp *footprinter) solve() {
 					wf.Params = append(wf.Params, i)
 				}
 			}
-			wf.EntryPoll = !wf.Empty() && (recursive || wf.Opaque)
+			// Inert: the frame's only unknown code is inert Go code.
+			wf.Inert = acc.inert && !acc.opaque && len(w.cur) == 0 && wf.Opaque
+			wf.EntryPoll = !wf.Empty() && (recursive || wf.Opaque && !wf.Inert)
 			w.final = wf
 		}
 	}
@@ -1067,7 +1101,11 @@ func fillHoles(root, acc, w, t *fpNode, args []*fpArg) bool {
 			}
 		}
 		acc.tasks = acc.tasks || t.final.Tasks
-		acc.opaque = acc.opaque || t.final.OpaqueRest
+		if t.final.Inert {
+			acc.inert = true
+		} else {
+			acc.opaque = acc.opaque || t.final.OpaqueRest
+		}
 	}
 	for h := range t.cur {
 		i := slices.Index(t.params, h)
