@@ -35,13 +35,37 @@ func (b *irBuilder) sliceOf(x *syntax.SliceExpr, p irPos) *irExpr {
 		}
 	}
 	vals := b.inOrder(list) // ir_order.go
+	if (x.High != nil || x.Max != nil) && vals[0].K != "local" {
+		// The bound checks read the operand's length (sliceBound): it is
+		// read once, into a temporary, before the indices, as Go reads it.
+		t := b.temp("xs", b.goType(b.l.info.Types[x.X], x.X), p)
+		b.runFirst([]*irStmt{{K: "def", Pos: p, Local: t, X: vals[0]}})
+		vals[0] = &irExpr{K: "local", Pos: p, I: t}
+	}
 	s := &irExpr{K: "slice", Pos: p, X: vals[0], Args: make([]*irExpr, len(idx))}
 	k := 1
 	for i, e := range idx {
 		if e != nil {
 			s.Args[i] = vals[k]
+			if i > 0 {
+				s.Args[i] = b.sliceBound(x, e, vals[0], vals[k], p)
+			}
 			k++
 		}
 	}
 	return s
+}
+
+// sliceBound is v, the high or max bound e of the slice expression x,
+// checked against the length of xs, x's operand (a local): Ergo bounds a
+// slice by its length, where Go bounds it by its capacity (SLICE-LEN,
+// runtime/v1 slicelen.go). A bound that is len of the operand itself, or
+// one the bounds facts prove (the emitter's boundInLen), is left as is.
+func (b *irBuilder) sliceBound(x *syntax.SliceExpr, e syntax.Expr, xs, v *irExpr, p irPos) *irExpr {
+	if b.fc.boundInLen(x, e) {
+		return v
+	}
+	b.keepImport("var _ = " + b.l.rt() + ".SliceBound")
+	n := &irExpr{K: "len", Pos: p, X: xs}
+	return &irExpr{K: "pcall", Pos: p, T: runtimeImport, Name: "SliceBound", Args: []*irExpr{v, n}}
 }

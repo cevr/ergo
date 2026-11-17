@@ -439,6 +439,7 @@ func (in *interp) sliceExpr(fr *frame, x *syntax.SliceExpr) (Value, *abrupt) {
 		ice("a slice of %T", base)
 	}
 	bounds := []int{0, length, length}
+	var lowPast uint64 // a slice's low bound past its length, or 0
 	for i, e := range []syntax.Expr{x.Low, x.High, x.Max} {
 		if e == nil {
 			continue
@@ -454,10 +455,19 @@ func (in *interp) sliceExpr(fr *frame, x *syntax.SliceExpr) (Value, *abrupt) {
 		if negative {
 			return nil, fr.defect(e, "slice bounds out of range [%s]", describe(v))
 		}
-		if n > uint64(length) {
-			if s, isSlice := base.(sliceV); isSlice && !s.array {
-				return nil, fr.unsupported(e, "a slice bound past the length, which reads the Go target's capacity")
+		if s, isSlice := base.(sliceV); isSlice && !s.array {
+			// A slice is bounded by its length (SLICE-LEN; runtime/v1
+			// SliceBound): a high or max bound past it is the defect
+			// SliceBound raises as it is read; a low one is Go's lo <= hi
+			// check, after the other bounds (below).
+			if i > 0 && n > uint64(length) {
+				return nil, fr.defect(e, "slice bounds out of range [:%d] with length %d", n, length)
 			}
+			if i == 0 && n > uint64(length) {
+				lowPast = n
+				continue
+			}
+		} else if n > uint64(length) {
 			return nil, fr.defect(e, "slice bounds out of range [%d] with length %d", n, length)
 		}
 		bounds[i] = int(n)
@@ -466,6 +476,21 @@ func (in *interp) sliceExpr(fr *frame, x *syntax.SliceExpr) (Value, *abrupt) {
 		}
 	}
 	lo, hi, mx := bounds[0], bounds[1], bounds[2]
+	if s, isSlice := base.(sliceV); isSlice && !s.array {
+		// Go's own order checks of a slice, with its texts.
+		switch {
+		case x.Slice3 && hi > mx:
+			return nil, fr.defect(x, "slice bounds out of range [:%d:%d]", hi, mx)
+		case lowPast > 0 && x.Slice3:
+			return nil, fr.defect(x, "slice bounds out of range [%d:%d:]", lowPast, hi)
+		case lowPast > 0:
+			return nil, fr.defect(x, "slice bounds out of range [%d:%d]", lowPast, hi)
+		case lo > hi && x.Slice3:
+			return nil, fr.defect(x, "slice bounds out of range [%d:%d:]", lo, hi)
+		case lo > hi:
+			return nil, fr.defect(x, "slice bounds out of range [%d:%d]", lo, hi)
+		}
+	}
 	if lo > hi || hi > mx {
 		return nil, fr.defect(x, "slice bounds out of range [%d:%d:%d]", lo, hi, mx)
 	}

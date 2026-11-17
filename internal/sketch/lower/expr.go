@@ -1137,10 +1137,48 @@ func (fc *funcCtx) sliceExpr(x *syntax.SliceExpr) string {
 		// another binding, as it copies a slice of a slice.
 		parts[0] = fc.spill(parts[0])
 	}
+	mx := part(x.Max)
+	if _, isSlice := underEqual(fc.typeOf(x.X)).(*check.Slice); isSlice && (high != "" || mx != "") {
+		// A slice's bounds are its length, not Go's capacity (SLICE-LEN,
+		// runtime/v1 slicelen.go): an explicit high or max bound passes
+		// through SliceBound, with the operand's length, read from a name.
+		if !goIdent(parts[0]) {
+			parts[0] = fc.spill(parts[0])
+		}
+		n := "len(" + parts[0] + ")"
+		if high != "" && !fc.boundInLen(x, x.High) {
+			high = fc.l.rt() + ".SliceBound(" + high + ", " + n + ")"
+		}
+		if mx != "" && !fc.boundInLen(x, x.Max) {
+			mx = fc.l.rt() + ".SliceBound(" + mx + ", " + n + ")"
+		}
+	}
 	if x.Slice3 {
-		return parts[0] + "[" + low + ":" + high + ":" + part(x.Max) + "]"
+		return parts[0] + "[" + low + ":" + high + ":" + mx + "]"
 	}
 	return parts[0] + "[" + low + ":" + high + "]"
+}
+
+// boundInLen reports whether e, the high or max bound of the slice
+// expression x, is proved at most the length of x's operand: len of the
+// operand itself, or a bound the bounds facts (bounds.go) prove.
+func (fc *funcCtx) boundInLen(x *syntax.SliceExpr, e syntax.Expr) bool {
+	s, ok := fc.subject(x.X)
+	if !ok {
+		return false
+	}
+	if c, ok := unparen(e).(*syntax.CallExpr); ok && len(c.Args) == 1 {
+		if id, ok := unparen(c.Fun).(*syntax.Ident); ok && id.Name == "len" {
+			if a, ok := unparen(c.Args[0]).(*syntax.Ident); ok && fc.l.info.Uses[a] == s {
+				return true
+			}
+		}
+	}
+	if !fc.proving() || len(fc.bounds) == 0 {
+		return false
+	}
+	sp, ok := fc.spanOf(e)
+	return ok && within(sp, s, 0)
 }
 
 // try lowers try e: e's value, or a failure of the current frame (rows.md,
