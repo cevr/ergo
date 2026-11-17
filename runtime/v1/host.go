@@ -882,7 +882,11 @@ const ioDefaultChunk = 65536
 // one at a time (reading), so the waiting task can leave on a stop while
 // the read goes on: the bytes it lands go to buf, and the next read takes
 // them first, so no byte is lost and the order holds. A read that buf
-// already holds whole takes it in place, since it cannot wait. Its lock
+// already holds whole takes it in place, since it cannot wait. A read the
+// host can answer now (a regular file; a pipe or terminal with bytes or
+// its end waiting: readyNow) runs on the caller, with no goroutine and no
+// channel, since it cannot wait either (IO-STDIN: a goroutine and a
+// channel per 64 KiB read woke the scheduler at every read). Its lock
 // makes each read whole when two tasks read at once. Prior art: Go's
 // reader goroutine with a select on its channel and ctx.Done(); Effect's
 // Terminal.readInput, a stream that interruption ends.
@@ -897,6 +901,7 @@ type lineReader struct {
 	err     error         // the read error after buf (io.EOF at the end), taken once
 	reading bool          // a read goroutine is out
 	landed  chan struct{} // closed when the read out lands
+	goReads int           // the read goroutines started (a test's counter)
 }
 
 // readChunk is the most one read of the host takes. A terminal or a pipe
@@ -940,8 +945,21 @@ func (l *lineReader) take(t *rt.Task, cut func(b []byte, end bool) int) (item []
 		if !asked && t != nil {
 			stop, asked = t.Done(), true
 		}
+		if !l.reading && readyNow(l.r) {
+			// A stop between two reads ends the take as a stop while it
+			// waits does: what it read stays in buf.
+			select {
+			case <-stop:
+				return nil, nil, false
+			default:
+			}
+			n, err := l.r.Read(l.chunk)
+			l.land(n, err)
+			continue
+		}
 		if !l.reading {
 			l.reading = true
+			l.goReads++
 			l.landed = make(chan struct{})
 			go l.read()
 		}
@@ -962,6 +980,15 @@ func (l *lineReader) take(t *rt.Task, cut func(b []byte, end bool) int) (item []
 func (l *lineReader) read() {
 	n, err := l.r.Read(l.chunk)
 	l.mu.Lock()
+	l.land(n, err)
+	l.reading = false
+	close(l.landed)
+	l.mu.Unlock()
+}
+
+// land puts the n bytes a read of chunk gave, and its error, where the
+// next read takes them: the waiting ReadAll's text, or buf. Hold l.mu.
+func (l *lineReader) land(n int, err error) {
 	if l.sink != nil {
 		growWrite(l.sink, l.chunk[:n])
 	} else {
@@ -970,9 +997,6 @@ func (l *lineReader) read() {
 	if err != nil {
 		l.err = err
 	}
-	l.reading = false
-	close(l.landed)
-	l.mu.Unlock()
 }
 
 // growWrite writes p to b, growing b by doubling (append's growth is 1.25
@@ -1042,6 +1066,7 @@ func (l *lineReader) readAll(t *rt.Task) (string, error) {
 	l.buf = nil
 	l.sink = &all
 	defer func() { l.sink = nil }()
+	stop := t.Done()
 	for {
 		if l.err != nil {
 			err := l.err
@@ -1051,8 +1076,24 @@ func (l *lineReader) readAll(t *rt.Task) (string, error) {
 			}
 			return all.String(), nil
 		}
+		if !l.reading && readyNow(l.r) {
+			// A stop between two reads ends the ReadAll as a stop while
+			// it waits does: what it read goes back to buf.
+			select {
+			case <-stop:
+				if all.Len() > 0 {
+					l.buf = []byte(all.String())
+				}
+				panic(rt.Interrupted)
+			default:
+			}
+			n, err := l.r.Read(l.chunk)
+			l.land(n, err)
+			continue
+		}
 		if !l.reading {
 			l.reading = true
+			l.goReads++
 			l.landed = make(chan struct{})
 			go l.read()
 		}
@@ -1061,7 +1102,7 @@ func (l *lineReader) readAll(t *rt.Task) (string, error) {
 		select {
 		case <-landed:
 			l.mu.Lock()
-		case <-t.Done():
+		case <-stop:
 			// Every landed read went to all, so buf is empty: what this
 			// ReadAll read is the whole buffer again (the deferred
 			// funcs drop the sink, then unlock).
