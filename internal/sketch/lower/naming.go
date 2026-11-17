@@ -121,6 +121,7 @@ func (l *lowerer) nameAll() {
 		l.pkgName(lineagesKey, "ergoLineages") // handover.go, own-lineage
 	}
 	l.reserveMono(append([]*check.Package{l.pkg}, libs...))     // mono.go
+	l.reservePlaced(append([]*check.Package{l.pkg}, libs...))   // ir_forms_place.go
 	l.reserveWitSpecs(append([]*check.Package{l.pkg}, libs...)) // witspec.go
 	l.reserveTabs(append([]*check.Package{l.pkg}, libs...))     // tabulate.go
 	l.reserveHeld()                                             // inforce.go

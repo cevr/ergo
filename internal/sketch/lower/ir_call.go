@@ -165,6 +165,9 @@ func (b *irBuilder) callParts(x *syntax.CallExpr, stmt bool) ([]*irStmt, *irExpr
 		if pre, e, ok := b.pureCall(x, c, p); ok { // the empty-row variant (ir_forms_known.go)
 			return pre, e, false
 		}
+		if pre, e, ok := b.placeCall(x, c, p); ok { // a known function argument placed (ir_forms_place.go)
+			return pre, e, true
+		}
 		fd := b.l.useFunc(f, x)
 		switch {
 		case fd.extern != "" && !intrinsic:

@@ -40,6 +40,9 @@ type IRReport struct {
 	Forms map[string]int `json:"-"`
 	// Known counts the empty-row variants built (ir_forms_known.go).
 	Known int `json:"-"`
+	// Placed counts the copies with a known function argument placed in
+	// them (ir_forms_place.go).
+	Placed int `json:"-"`
 }
 
 // LowerIR is Lower with the IR bodies. The report's Hash names the IR
@@ -245,6 +248,7 @@ type irState struct {
 	// formsOff builds no IR form (LowerIRReference; ir_forms.go).
 	formsOff bool
 	pureVars map[*check.Func]string // each function's empty-row variant, "" for none (ir_forms_known.go)
+	place    *irPlace               // the placed copies (ir_forms_place.go)
 }
 
 // restart empties st for a lowering that runs again from the start
@@ -500,7 +504,16 @@ func (st *irState) body(fc *funcCtx, fd *funcDecl, params []*check.Var, gates []
 		irNo("no body")
 	}
 	// Go parameter order: receiver, environment, parameters (emitBody).
+	pl := st.placing(fc) // a placed copy's callbacks and captures (ir_forms_place.go)
 	for i, v := range params {
+		if v != nil && pl != nil && pl.lits[v] != nil {
+			// A placed callback is no parameter: a local of the copy.
+			if i == 0 && !fd.pure {
+				b.env = b.next
+				b.next++
+			}
+			continue
+		}
 		if v == nil {
 			// An unnamed parameter (`_ T`) has its slot; no body reads it.
 			if i == 0 && !fd.pure && fd.method == nil {
@@ -535,6 +548,12 @@ func (st *irState) body(fc *funcCtx, fd *funcDecl, params []*check.Var, gates []
 		b.env = b.next
 		b.next++
 	}
+	if pl != nil {
+		for _, v := range pl.caps {
+			b.locals[v] = b.next // the copy's last parameters
+			b.next++
+		}
+	}
 	if b.result != nil {
 		b.part(func() { b.goType(b.result, f.Decl) })
 	}
@@ -548,6 +567,9 @@ func (st *irState) body(fc *funcCtx, fd *funcDecl, params []*check.Var, gates []
 	b.part(func() { b.fn.Body = append(b.fn.Body, b.openOwn(f, params)...) }) // ir_own.go
 	if b.env >= 0 && frameFootprint(f.Pkg.Info, f.Decl).EntryPoll && !b.l.knownClosed(f) && fc.frame.polls {
 		b.fn.Body = append(b.fn.Body, b.poll(f.Decl))
+	}
+	if pl != nil {
+		b.fn.Body = append(b.fn.Body, b.placedLits(f, params, pl)...) // ir_forms_place.go
 	}
 	n := len(b.fn.Body)
 	b.fn.Body = append(b.fn.Body, b.bodyStmts(f.Decl.Body.List)...) // ir_fail.go
