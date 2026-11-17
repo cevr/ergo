@@ -261,22 +261,10 @@ func (c *checker) withArg(arg syntax.Expr) (*capSet, bool, *Context, *ContextBin
 // is false when it embeds an unknown context (reported) or its summary was
 // refused (contextsum.go).
 func (c *checker) contextLit(w *syntax.ContextLit) (binds *capSet, known bool, context *Context) {
-	c.contextHeader(w)
 	context = &Context{Name: "inline", Pos: w.Pos(), Lit: w, file: c.cur, pkg: c.pkg}
 	binds, known = c.contextBody(w.Body, context)
 	context.binds, context.unknown = binds, !known
 	return binds, known, context
-}
-
-// contextHeader refuses the header of an inline or a local context as a
-// named context's is (checkContexts): never read partly (rows.md, Context 8).
-func (c *checker) contextHeader(w *syntax.ContextLit) {
-	if w.Provides != nil {
-		c.errorf(w.Provides, CodeOutside, "a context's provides clause is #196 stage b's (the context header, rows.md Context 8); it is not checked yet")
-	}
-	if w.Needs != nil {
-		c.errorf(w.Needs, CodeOutside, "a context's needs clause is #196 stage b's (the context header, rows.md Context 8); it is not checked yet")
-	}
 }
 
 // contextBody checks the body of a named, an inline or a local context, w,
@@ -627,14 +615,6 @@ func (c *checker) checkContexts() {
 	for _, w := range contexts {
 		c.cur = w.file
 		d := w.Decl
-		// The context header (#217) is checked by #196's second stage; until
-		// then it is refused, never read partly (rows.md, Context 8).
-		if d.Provides != nil {
-			c.errorf(d.Provides, CodeOutside, "a context's provides clause is #196 stage b's (the context header, rows.md Context 8); it is not checked yet")
-		}
-		if d.Needs != nil {
-			c.errorf(d.Needs, CodeOutside, "a context's needs clause is #196 stage b's (the context header, rows.md Context 8); it is not checked yet")
-		}
 		t := &target{name: "context " + w.Name, declErrors: newRow(), declUses: newRow(), context: true}
 		// The context's providers may use what the context binds (Context 4).
 		t.internal = c.contextBinds(w)

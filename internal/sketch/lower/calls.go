@@ -1226,14 +1226,6 @@ func (l *lowerer) contextBuilder(w *check.With, site syntax.Node) string {
 	return name
 }
 
-// context checks a named context declaration. Its builders are written at the
-// withs that use it.
-func (l *lowerer) context(w *check.Context, site syntax.Node) {
-	if w.Decl.Provides != nil || w.Decl.Needs != nil {
-		refuse(w.Decl, "a context header with provides or needs is checked by 196b")
-	}
-}
-
 // emitContext writes the builder name for the with w. A with that owns a
 // resource passes its builder the environment outside the with and its
 // scope: right after the builder builds a provider with a checked Close,

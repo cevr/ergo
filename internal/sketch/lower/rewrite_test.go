@@ -16,7 +16,7 @@ import (
 // The rewrite property (types.md, Laws 14; rewrite.go). Each generated
 // program declares operation types of the rewrite-law property's model
 // (rewrite_law_test.go) under fresh names, with true and false rewrite
-// laws and post laws, a lawful provider and, for the first type, a second
+// laws, a lawful provider and, for the first type, a second
 // provider for which one law is false. Its sites call the providers in
 // windows broken by opaque statements. The program is lowered twice: with
 // the evidence of its check run (RewriteChecks) and with the reference
@@ -28,12 +28,10 @@ var agreeOps = []string{"Add", "Inc", "Halve", "Clear", "Read", "Even"}
 var agreeOpRe = regexp.MustCompile(`\b(Add|Inc|Halve|Clear|Read|Even)\(`)
 
 // agreeType is a generated operation type: its model, the fresh names of
-// its operations, its post laws (in the model's names) and the second
-// provider's name and increment, "" when it has none.
+// its operations and the second provider's name and increment, "" when it has none.
 type agreeType struct {
 	rwType
 	ops   map[string]string
-	posts []string
 	other string
 	od    int64
 }
@@ -47,11 +45,6 @@ func (a agreeType) source(values bool) string {
 		return a.valueSource()
 	}
 	src := a.rwType.source()
-	head, rest, _ := strings.Cut(src, "}\n\n")
-	for _, p := range a.posts {
-		head += "\t" + p + ",\n"
-	}
-	src = head + "}\n\n" + rest
 	if a.other != "" {
 		q := rwType{name: "X", prov: a.other, c: a.c, d: a.od}.source()
 		_, provider, _ := strings.Cut(q, "}\n\n")
@@ -81,20 +74,18 @@ func genAgreeTypes(rng *rand.Rand) []agreeType {
 			// join, so a build that ignored the evidence would use it.
 			{name: rwName(rng, "L"), params: []string{"a", "b"}, lhs: []rwOp{add("a"), add("b")}, rhs: []rwOp{{name: "Add", arg: rwExpr{params: []string{"a", "b"}, add: late}}}},
 			{name: rwName(rng, "J"), params: []string{"a", "b"}, lhs: []rwOp{add("a"), add("b")}, rhs: []rwOp{{name: "Add", arg: rwExpr{params: []string{"a", "b"}}}}},
-			{name: rwName(rng, "G"), guard: "true", lhs: []rwOp{{name: "Clear"}}},
-			{name: rwName(rng, "F"), guard: "true", lhs: []rwOp{{name: "Halve"}}},
+			// False, but true at the fresh state 0: no build may use them.
+			{name: rwName(rng, "G"), lhs: []rwOp{{name: "Clear"}}},
+			{name: rwName(rng, "F"), lhs: []rwOp{{name: "Halve"}}},
 			{name: rwName(rng, "U"), lhs: []rwOp{{name: "Inc"}}, rhs: []rwOp{{name: "Add", arg: rwExpr{add: k}}}},
 		}
 		for len(a.laws) < 7 {
 			l := randomLaw(rng, rwName(rng, "R"))
-			if v, _ := t.verdict(l); v != "tested" || l.guard == "" && len(l.lhs) == 1 && (l.lhs[0].name == "Add" || l.lhs[0].name == "Halve") {
+			if v, _ := t.verdict(l); v != "tested" || len(l.lhs) == 1 && (l.lhs[0].name == "Add" || l.lhs[0].name == "Halve") {
 				continue // false, or an unfold of Add (U unfolds into it) or of Halve (a fixed site needs it)
 			}
 			a.laws = append(a.laws, l)
 		}
-		// A true post law, and a false one: Halve does not make every
-		// state even.
-		a.posts = []string{"law " + rwName(rng, "Q") + "() { Clear(); Even() == true }", "law " + rwName(rng, "Q") + "() { Halve(); Even() == true }"}
 		if i == 0 {
 			a.other, a.od = rwName(rng, "P"), 2
 			if t.d == 2 {
@@ -182,10 +173,8 @@ func digit(n int) Digit {
 			}
 		}
 	}
-	// Two fixed sites per type: a Clear after a Halve, which no passing
-	// post law makes even (the false post law on Halve says it does), and
-	// a Clear after an Add, which no post law speaks of, so the first
-	// Clear's fact is gone.
+	// Two fixed sites per type: a Clear after a Halve and a Clear after an
+	// Add, windows where the false laws G and F would apply.
 	var fixed []string
 	for _, a := range types {
 		for _, mid := range []string{"c.Halve()", "c.Add(1)"} {
@@ -244,9 +233,6 @@ func (a agreeType) valueSource() string {
 			right = append(right, "Add("+arg+")")
 		}
 		fmt.Fprintf(&b, "%s == { %s },\n", head, strings.Join(right, "; "))
-	}
-	for _, post := range a.posts {
-		b.WriteString(post + ",\n")
 	}
 	b.WriteString("}\n")
 	for _, provider := range []struct {

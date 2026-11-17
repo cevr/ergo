@@ -3,6 +3,7 @@ package check
 import (
 	"fmt"
 	"go/constant"
+	"slices"
 	"strings"
 
 	"ergo.local/prototype/internal/sketch/std"
@@ -1231,13 +1232,10 @@ func groupedConstraint(f *Func, tp *TypeParam) string {
 				names[j] = n.Name
 			}
 			cons := exprText(field.Type)
-			// The repair keeps the order (type arguments are written by
-			// position): the names before tp keep the constraint, tp ends an
-			// unconstrained group, and the names after it keep theirs.
-			fix := tp.Name + " any, " + strings.Join(names[i+1:], ", ") + " " + cons
-			if i > 0 {
-				fix = strings.Join(names[:i], ", ") + " " + cons + ", " + fix
-			}
+			// The repair moves tp after the group, bare: Ergo has no any to
+			// end an unconstrained group before a constrained one (q226).
+			rest := append(slices.Clone(names[:i]), names[i+1:]...)
+			fix := strings.Join(rest, ", ") + " " + cons + ", " + tp.Name
 			return fmt.Sprintf("; [%s %s] constrains %s as it does %s: write [%s] to leave %s unconstrained", strings.Join(names, ", "), cons, tp.Name, names[len(names)-1], fix, tp.Name)
 		}
 	}

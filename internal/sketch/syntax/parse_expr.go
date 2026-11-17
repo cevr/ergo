@@ -347,8 +347,6 @@ func (p *parser) parseOperand() Expr {
 			p.errorAt(pos, int(end-pos), notAValue)
 		}
 		return t
-	case ESCAPING:
-		p.errorf(notAValue)
 	case IF:
 		return p.parseIf()
 	case MATCH:
@@ -446,7 +444,7 @@ const notAValue = "a type is not a value; write a literal or a conversion"
 // expression's, so its nesting is counted as every expression's is.
 func (p *parser) parseIndexValue() Expr {
 	switch {
-	case p.tok.tok == MUL, p.tok.tok == LBRACK, p.tok.tok == FUNC, p.tok.tok == ESCAPING, p.tok.tok == LPAREN:
+	case p.tok.tok == MUL, p.tok.tok == LBRACK, p.tok.tok == FUNC, p.tok.tok == LPAREN:
 	case p.tok.tok == IDENT && p.tok.lit == "Map" && p.peek(1).tok == LBRACK:
 	default:
 		return p.parseExpr()

@@ -276,8 +276,6 @@ func (e *encoder) encFieldsContextDecl(v *ContextDecl) {
 	e.encPos(v.Let)
 	e.encPos(v.Context)
 	e.encPtrIdent(v.Name)
-	e.encPtrProvidesClause(v.Provides)
-	e.encPtrNeedsClause(v.Needs)
 	e.encPtrContextBody(v.Body)
 }
 
@@ -313,8 +311,6 @@ func (e *encoder) encPtrContextEntry(v *ContextEntry) {
 
 func (e *encoder) encFieldsContextLit(v *ContextLit) {
 	e.encPos(v.Context)
-	e.encPtrProvidesClause(v.Provides)
-	e.encPtrNeedsClause(v.Needs)
 	e.encPtrContextBody(v.Body)
 }
 
@@ -392,7 +388,6 @@ func (e *encoder) encFieldsField(v *Field) {
 	e.encT8(v.Names)
 	e.encExpr(v.Type)
 	e.encPtrBasicLit(v.Key)
-	e.encPos(v.Any)
 	e.encPos(v.Lent)
 	e.encT4(v.Include)
 	e.encPos(v.Dots)
@@ -502,14 +497,12 @@ func (e *encoder) encPtrFuncLit(v *FuncLit) {
 }
 
 func (e *encoder) encFieldsFuncType(v *FuncType) {
-	e.encPos(v.Escaping)
 	e.encT4(v.Entry)
 	e.encPos(v.EntryPos)
 	e.encPos(v.Func)
 	e.encPtrFieldList(v.Params)
 	e.encPtrFieldList(v.Results)
 	e.encPtrNeedsClause(v.Needs)
-	e.encPtrTakesClause(v.Takes)
 }
 
 func (e *encoder) encFuncType(v FuncType) { e.encFieldsFuncType(&v) }
@@ -806,21 +799,6 @@ func (e *encoder) encPtrParenExpr(v *ParenExpr) {
 	e.uint(e.id(v))
 }
 
-func (e *encoder) encFieldsProvidesClause(v *ProvidesClause) {
-	e.encPos(v.Provides)
-	e.encT2(v.Names)
-}
-
-func (e *encoder) encProvidesClause(v ProvidesClause) { e.encFieldsProvidesClause(&v) }
-
-func (e *encoder) encPtrProvidesClause(v *ProvidesClause) {
-	if v == nil {
-		e.uint(0)
-		return
-	}
-	e.uint(e.id(v))
-}
-
 func (e *encoder) encFieldsRangeStmt(v *RangeStmt) {
 	e.encPos(v.For)
 	e.encExpr(v.Key)
@@ -949,21 +927,6 @@ func (e *encoder) encFieldsSwitchStmt(v *SwitchStmt) {
 func (e *encoder) encSwitchStmt(v SwitchStmt) { e.encFieldsSwitchStmt(&v) }
 
 func (e *encoder) encPtrSwitchStmt(v *SwitchStmt) {
-	if v == nil {
-		e.uint(0)
-		return
-	}
-	e.uint(e.id(v))
-}
-
-func (e *encoder) encFieldsTakesClause(v *TakesClause) {
-	e.encPos(v.Takes)
-	e.encT8(v.Names)
-}
-
-func (e *encoder) encTakesClause(v TakesClause) { e.encFieldsTakesClause(&v) }
-
-func (e *encoder) encPtrTakesClause(v *TakesClause) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -1332,7 +1295,6 @@ func (e *encoder) encT15(v []*BasicLit) {
 }
 
 func (e *encoder) encFieldsLawRewrite(v *LawRewrite) {
-	e.encPos(v.When)
 	e.encPos(v.Eq)
 }
 
@@ -1508,48 +1470,44 @@ func objTag(x any) uint64 {
 		return 46
 	case *ParenExpr:
 		return 47
-	case *ProvidesClause:
-		return 48
 	case *RangeStmt:
-		return 49
+		return 48
 	case *ReturnStmt:
-		return 50
+		return 49
 	case *SelectorExpr:
-		return 51
+		return 50
 	case *SkipStmt:
-		return 52
+		return 51
 	case *SliceExpr:
-		return 53
+		return 52
 	case *StarExpr:
-		return 54
+		return 53
 	case *StructType:
-		return 55
+		return 54
 	case *SwitchStmt:
-		return 56
-	case *TakesClause:
-		return 57
+		return 55
 	case *TestDecl:
-		return 58
+		return 56
 	case *TryExpr:
-		return 59
+		return 57
 	case *TupleExpr:
-		return 60
+		return 58
 	case *TypeDecl:
-		return 61
+		return 59
 	case *TypeGuard:
-		return 62
+		return 60
 	case *TypeSwitchStmt:
-		return 63
+		return 61
 	case *UnaryExpr:
-		return 64
+		return 62
 	case *VarDecl:
-		return 65
+		return 63
 	case *VarSpec:
-		return 66
+		return 64
 	case *VariantSpec:
-		return 67
+		return 65
 	case *Word:
-		return 68
+		return 66
 	}
 	return 0
 }
@@ -1651,8 +1609,6 @@ func (e *encoder) encObj(x any) {
 		e.encFieldsOrPattern(x)
 	case *ParenExpr:
 		e.encFieldsParenExpr(x)
-	case *ProvidesClause:
-		e.encFieldsProvidesClause(x)
 	case *RangeStmt:
 		e.encFieldsRangeStmt(x)
 	case *ReturnStmt:
@@ -1669,8 +1625,6 @@ func (e *encoder) encObj(x any) {
 		e.encFieldsStructType(x)
 	case *SwitchStmt:
 		e.encFieldsSwitchStmt(x)
-	case *TakesClause:
-		e.encFieldsTakesClause(x)
 	case *TestDecl:
 		e.encFieldsTestDecl(x)
 	case *TryExpr:
@@ -2017,8 +1971,6 @@ func (d *decoder) decFieldsContextDecl(v *ContextDecl) {
 	v.Let = d.decPos()
 	v.Context = d.decPos()
 	v.Name = d.decPtrIdent()
-	v.Provides = d.decPtrProvidesClause()
-	v.Needs = d.decPtrNeedsClause()
 	v.Body = d.decPtrContextBody()
 }
 
@@ -2060,8 +2012,6 @@ func (d *decoder) decPtrContextEntry() *ContextEntry {
 
 func (d *decoder) decFieldsContextLit(v *ContextLit) {
 	v.Context = d.decPos()
-	v.Provides = d.decPtrProvidesClause()
-	v.Needs = d.decPtrNeedsClause()
 	v.Body = d.decPtrContextBody()
 }
 
@@ -2154,7 +2104,6 @@ func (d *decoder) decFieldsField(v *Field) {
 	v.Names = d.decT8()
 	v.Type = d.decExpr()
 	v.Key = d.decPtrBasicLit()
-	v.Any = d.decPos()
 	v.Lent = d.decPos()
 	v.Include = d.decT4()
 	v.Dots = d.decPos()
@@ -2282,14 +2231,12 @@ func (d *decoder) decPtrFuncLit() *FuncLit {
 }
 
 func (d *decoder) decFieldsFuncType(v *FuncType) {
-	v.Escaping = d.decPos()
 	v.Entry = d.decT4()
 	v.EntryPos = d.decPos()
 	v.Func = d.decPos()
 	v.Params = d.decPtrFieldList()
 	v.Results = d.decPtrFieldList()
 	v.Needs = d.decPtrNeedsClause()
-	v.Takes = d.decPtrTakesClause()
 }
 
 func (d *decoder) decFuncType() (v FuncType) {
@@ -2637,24 +2584,6 @@ func (d *decoder) decPtrParenExpr() *ParenExpr {
 	return x.(*ParenExpr)
 }
 
-func (d *decoder) decFieldsProvidesClause(v *ProvidesClause) {
-	v.Provides = d.decPos()
-	v.Names = d.decT2()
-}
-
-func (d *decoder) decProvidesClause() (v ProvidesClause) {
-	d.decFieldsProvidesClause(&v)
-	return v
-}
-
-func (d *decoder) decPtrProvidesClause() *ProvidesClause {
-	x := d.obj(d.uint())
-	if x == nil {
-		return nil
-	}
-	return x.(*ProvidesClause)
-}
-
 func (d *decoder) decFieldsRangeStmt(v *RangeStmt) {
 	v.For = d.decPos()
 	v.Key = d.decExpr()
@@ -2812,24 +2741,6 @@ func (d *decoder) decPtrSwitchStmt() *SwitchStmt {
 		return nil
 	}
 	return x.(*SwitchStmt)
-}
-
-func (d *decoder) decFieldsTakesClause(v *TakesClause) {
-	v.Takes = d.decPos()
-	v.Names = d.decT8()
-}
-
-func (d *decoder) decTakesClause() (v TakesClause) {
-	d.decFieldsTakesClause(&v)
-	return v
-}
-
-func (d *decoder) decPtrTakesClause() *TakesClause {
-	x := d.obj(d.uint())
-	if x == nil {
-		return nil
-	}
-	return x.(*TakesClause)
 }
 
 func (d *decoder) decFieldsTestDecl(v *TestDecl) {
@@ -3239,7 +3150,6 @@ func (d *decoder) decT15() []*BasicLit {
 }
 
 func (d *decoder) decFieldsLawRewrite(v *LawRewrite) {
-	v.When = d.decPos()
 	v.Eq = d.decPos()
 }
 
@@ -3424,46 +3334,42 @@ func newObj(tag uint64) any {
 	case 47:
 		return new(ParenExpr)
 	case 48:
-		return new(ProvidesClause)
-	case 49:
 		return new(RangeStmt)
-	case 50:
+	case 49:
 		return new(ReturnStmt)
-	case 51:
+	case 50:
 		return new(SelectorExpr)
-	case 52:
+	case 51:
 		return new(SkipStmt)
-	case 53:
+	case 52:
 		return new(SliceExpr)
-	case 54:
+	case 53:
 		return new(StarExpr)
-	case 55:
+	case 54:
 		return new(StructType)
-	case 56:
+	case 55:
 		return new(SwitchStmt)
-	case 57:
-		return new(TakesClause)
-	case 58:
+	case 56:
 		return new(TestDecl)
-	case 59:
+	case 57:
 		return new(TryExpr)
-	case 60:
+	case 58:
 		return new(TupleExpr)
-	case 61:
+	case 59:
 		return new(TypeDecl)
-	case 62:
+	case 60:
 		return new(TypeGuard)
-	case 63:
+	case 61:
 		return new(TypeSwitchStmt)
-	case 64:
+	case 62:
 		return new(UnaryExpr)
-	case 65:
+	case 63:
 		return new(VarDecl)
-	case 66:
+	case 64:
 		return new(VarSpec)
-	case 67:
+	case 65:
 		return new(VariantSpec)
-	case 68:
+	case 66:
 		return new(Word)
 	}
 	return nil
@@ -3566,8 +3472,6 @@ func (d *decoder) decObj(x any) {
 		d.decFieldsOrPattern(x)
 	case *ParenExpr:
 		d.decFieldsParenExpr(x)
-	case *ProvidesClause:
-		d.decFieldsProvidesClause(x)
 	case *RangeStmt:
 		d.decFieldsRangeStmt(x)
 	case *ReturnStmt:
@@ -3584,8 +3488,6 @@ func (d *decoder) decObj(x any) {
 		d.decFieldsStructType(x)
 	case *SwitchStmt:
 		d.decFieldsSwitchStmt(x)
-	case *TakesClause:
-		d.decFieldsTakesClause(x)
 	case *TestDecl:
 		d.decFieldsTestDecl(x)
 	case *TryExpr:

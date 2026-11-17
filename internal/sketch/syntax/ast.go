@@ -3,7 +3,7 @@ package syntax
 // The AST follows go/ast: types are expressions, every node has Pos and End,
 // and comments live in File.Comments in source order with a Doc group on the
 // nodes that carry documentation. Ergo's constructs have dedicated nodes
-// (ErrorRow, NeedsClause, ProvidesClause, TryExpr, CatchExpr,
+// (ErrorRow, NeedsClause, TryExpr, CatchExpr,
 // TypeSwitchStmt, MachineType, ContextDecl, ContextLit,
 // CallExpr.Trailing). The parser resolves no names: with(…) and
 // timeout.After(…) are ordinary calls.
@@ -193,21 +193,15 @@ type FuncDecl struct {
 	Derived *TypeDecl
 }
 
-// ContextDecl is `context Name [provides A | B] [needs C | D] { entries }`.
-// Provides lists the capabilities the context exposes; the entries it builds
-// and does not list stay private to its build. Needs lists the capabilities
-// its providers require from the with site. Either clause may be nil.
-//
-// The decided spelling is `let Name = context [provides …] [needs …] { … }` at
-// package level (#196); Let is the position of `let`.
+// ContextDecl is a named context, `let Name = context { entries }` at
+// package level (#196); Let is the position of `let`. A context has no
+// header: it exposes every entry (q225).
 type ContextDecl struct {
-	Doc      *CommentGroup
-	Let      Pos
-	Context  Pos
-	Name     *Ident
-	Provides *ProvidesClause
-	Needs    *NeedsClause
-	Body     *ContextBody
+	Doc     *CommentGroup
+	Let     Pos
+	Context Pos
+	Name    *Ident
+	Body    *ContextBody
 }
 
 func (d *ImportDecl) Pos() Pos { return d.Import }
@@ -337,10 +331,8 @@ func (e *ContextEntry) End() Pos {
 
 // Field is a parameter, result, receiver, struct field, type parameter or
 // interface method. Names is empty for a type-only parameter. Type is nil
-// for type parameters written without a constraint (`type Attempt[T]`), and
-// for a group of them that `any` ends before a constrained group (`[E any,
-// K comparable]`), whose `any` is at Any (grammar.md, Declarations). Any is 0
-// when there is none: an `any` never starts a file. For a method of a
+// for type parameters written without a constraint (`type Attempt[T]`).
+// For a method of a
 // capability interface, Names holds the method name and Type is its
 // *FuncType. A record member `..R` that includes the fields of the record R
 // (types.md, Structs 7) has Include set, Dots at its `..`, no Names, and R
@@ -350,7 +342,6 @@ type Field struct {
 	Names []*Ident
 	Type  Expr
 	Key   *BasicLit // optional record field key, independent of the codec format
-	Any   Pos
 	// Lent is the position of a type parameter's `lent` written before
 	// its constraint, `[T lent Counter]` (types.md, Borrows 7), or NoPos.
 	Lent    Pos
@@ -394,9 +385,6 @@ func (f *Field) End() Pos {
 	if f.Key != nil {
 		return f.Key.End()
 	}
-	if f.Any > 0 {
-		return f.Any + Pos(len("any"))
-	}
 	if f.Where != nil {
 		return f.Where.End()
 	}
@@ -439,13 +427,10 @@ func (u *NeedsClause) Pos() Pos { return u.Needs }
 func (u *NeedsClause) End() Pos { return u.Names[len(u.Names)-1].End() }
 
 // WritesTakes reports whether the signature t writes which parameters it
-// takes: a takes clause, or the mode word own on a parameter that is not
-// written as a function type (own on a function type keeps the function,
-// as escaping does, and takes nothing; q168).
+// takes: the mode word own on a parameter that is not written as a
+// function type (own on a function type keeps the function and takes
+// nothing; q168).
 func WritesTakes(t *FuncType) bool {
-	if t.Takes != nil {
-		return true
-	}
 	if t.Params != nil {
 		for _, f := range t.Params.List {
 			if _, fn := unparenType(f.Type).(*FuncType); f.Own != nil && !fn {
@@ -466,34 +451,6 @@ func unparenType(x Expr) Expr {
 		x = p.X
 	}
 }
-
-// TakesClause is `takes a, b` after a signature's rows (#197, resources.md
-// R19): the parameters the call hands off. Names is empty for a bare
-// `takes` in an operation type, which names the value the operation is
-// called on. The names are binders' references, not expressions: Inspect
-// does not visit them.
-type TakesClause struct {
-	Takes Pos
-	Names []*Ident
-}
-
-func (u *TakesClause) Pos() Pos { return u.Takes }
-func (u *TakesClause) End() Pos {
-	if len(u.Names) == 0 {
-		return u.Takes + Pos(len("takes"))
-	}
-	return u.Names[len(u.Names)-1].End()
-}
-
-// ProvidesClause is a context's exposure: `provides A | B`, the same kind of
-// row as a needs clause (196n).
-type ProvidesClause struct {
-	Provides Pos
-	Names    []Expr
-}
-
-func (u *ProvidesClause) Pos() Pos { return u.Provides }
-func (u *ProvidesClause) End() Pos { return u.Names[len(u.Names)-1].End() }
 
 // ---------------------------------------------------------------- expressions and types
 
@@ -635,13 +592,10 @@ type (
 		Rbrace Pos
 	}
 
-	// ContextLit is a context literal `context [provides …] [needs …] { … }`; either
-	// clause may be nil.
+	// ContextLit is a context literal `context { … }`.
 	ContextLit struct {
-		Context  Pos
-		Provides *ProvidesClause
-		Needs    *NeedsClause
-		Body     *ContextBody
+		Context Pos
+		Body    *ContextBody
 	}
 
 	// ArrayType is the slice type `[]T`, or the fixed array type `[N]T`
@@ -671,7 +625,6 @@ type (
 	// and, after it, the failures as one Field of type *ErrorRow. Escaping
 	// is the position of `escaping`, or NoPos.
 	FuncType struct {
-		Escaping Pos
 		// Entry marks `entry func(…)`, the type of an entry's send
 		// (grammar.md, Types; runtime.md, Machines and actors 14), written
 		// at EntryPos. EntryPos means nothing without Entry, so a FuncType
@@ -682,7 +635,6 @@ type (
 		Params   *FieldList
 		Results  *FieldList
 		Needs    *NeedsClause
-		Takes    *TakesClause
 	}
 
 	// StructType is the record of `type T { fields }`: Fields holds the
@@ -830,8 +782,6 @@ func (x *MapType) End() Pos {
 }
 func (x *FuncType) Pos() Pos {
 	switch {
-	case x.Escaping.IsValid():
-		return x.Escaping
 	case x.Entry:
 		return x.EntryPos
 	case x.Func.IsValid():
@@ -841,8 +791,6 @@ func (x *FuncType) Pos() Pos {
 }
 func (x *FuncType) End() Pos {
 	switch {
-	case x.Takes != nil:
-		return x.Takes.End()
 	case x.Needs != nil:
 		return x.Needs.End()
 	case x.Results != nil:

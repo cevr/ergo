@@ -188,7 +188,7 @@ func (l *lowerer) valueProof(b *strings.Builder, law *check.Law, label string, p
 			return symbolic()
 		}
 	}
-	// Helpers in computed RHS arguments and the guard are proof inputs too.
+	// Helpers in computed RHS arguments are proof inputs too.
 	why := ""
 	syntax.Inspect(law.Decl.Body, func(n syntax.Node) bool {
 		if c, ok := n.(*syntax.CallExpr); ok {
@@ -267,14 +267,8 @@ func (l *lowerer) valueProof(b *strings.Builder, law *check.Law, label string, p
 		w(e + " := *" + env)
 		field := e + "." + l.envField(law.Owner.Type.(*check.Named))
 		w(field + " = " + fc.lawProvider(p, a, law.Decl))
-		g := "true"
-		if law.Rewrite.Guard != nil {
-			g = ns.alloc("guard")
-			w(g + ", " + err + " := " + l.rewriteGuard(law) + "(&" + e + "); if " + err + " != nil { " + held + " = false }")
-			w("if " + key + "(" + a + ") != " + key + "(" + state + ") { " + stop + " = \"the guard changes the provider state\"; " + complete + " = false }")
-		}
 		w(cases + "++")
-		w("if " + g + " && " + held + " && " + complete + " {")
+		w("if " + held + " && " + complete + " {")
 		w(admitted + "++")
 		callargs := strings.Join(append([]string{"&" + e}, args...), ", ")
 		leftResults, rightResults, rightError := ns.alloc("leftResults"), ns.alloc("rightResults"), ns.alloc("rightError")
@@ -327,7 +321,7 @@ func (l *lowerer) valueProof(b *strings.Builder, law *check.Law, label string, p
 	w("} else if !" + complete + " {")
 	w(fmt + ".Println(" + strconv.Quote("skip "+label+" (not proved: explored ") + "+" + conv + ".Itoa(len(" + states + "))+\" states, depth \"+ " + conv + ".Itoa(" + depths + "[len(" + depths + ")-1])+\")\")")
 	w("} else if " + admitted + " == 0 {")
-	w(fmt + ".Println(" + strconv.Quote("skip "+label+": no case reaches a state its guard admits") + ")")
+	w(fmt + ".Println(" + strconv.Quote("skip "+label+": no case ran") + ")")
 	w("} else {")
 	w(fmt + ".Println(" + strconv.Quote("ok "+label+" (proved: all ") + "+" + conv + ".Itoa(" + cases + ")+\" cases)\")")
 	rec := ns.alloc("rec")

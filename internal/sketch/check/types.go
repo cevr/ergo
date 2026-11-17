@@ -250,10 +250,10 @@ type Signature struct {
 	Errors   *Row
 	Uses     *Row
 	// NonEscaping marks the type of a parameter written as a function
-	// type without `escaping` (196e; types.md, Function values 2): a value
+	// type without `own` (196e, q168; types.md, Function values 2): a value
 	// of it lives no longer than the call that received it (escaping.go).
 	// It is part of the type's identity, so func(g func()) and
-	// func(g escaping func()) are distinct types; assignability ignores it
+	// func(g own func()) are distinct types; assignability ignores it
 	// at the top level and escaping.go refuses the use instead. Added in
 	// check-v1 stage E2 (additive).
 	NonEscaping bool
@@ -263,10 +263,10 @@ type Signature struct {
 	// since a value of another function type is not assignable to it
 	// (assignability). It is part of the type's identity.
 	Entry bool
-	// Takes lists the parameters a written `takes` clause names, by index
-	// into Params, in the clause's order; TakesSelf is a bare `takes` of an
-	// operation: the value the operation is called on (#197 A1; resources
-	// R19). Function-type identity reads them in A3 (Gap 39).
+	// Takes lists the parameters written `own` that the callee keeps, by
+	// index into Params; TakesSelf is an operation written `own`: it keeps
+	// the value it is called on (#197 A1, q168; resources R19).
+	// Function-type identity reads them in A3 (Gap 39).
 	Takes     []int
 	TakesSelf bool
 }

@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -539,6 +540,11 @@ func TestPreviewDecidedBlocksCanonical(t *testing.T) {
 // AltPattern is FK7a's nested alternatives (orpattern.go).
 var laterProductions = []string{"PatternCore", "ArrayType", "CapName", "Implements", "AltPattern"}
 
+// retiredProductions are the productions of the preview's decided sketch
+// that grammar.md dropped: ProvidesClause went with the context header
+// (q225).
+var retiredProductions = []string{"ProvidesClause"}
+
 // TestGrammarStatesTheSketch: the syntactic productions of
 // docs/spec/grammar.md are the 62 of the preview's decided sketch plus
 // laterProductions, so the specification and the sketch cannot drift.
@@ -590,7 +596,7 @@ func sketchProductions(t *testing.T) []string {
 	if len(names) != 62 {
 		t.Fatalf("%d productions in the decided sketch, want 62", len(names))
 	}
-	return names
+	return slices.DeleteFunc(names, func(n string) bool { return slices.Contains(retiredProductions, n) })
 }
 
 // TestGrammarFixtures: every production of the preview's decided sketch,

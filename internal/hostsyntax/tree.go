@@ -20,7 +20,7 @@ func init() {
 		syntax.Comment{}, syntax.CommentGroup{}, syntax.File{}, syntax.ImportDecl{}, syntax.ImportSpec{},
 		syntax.VarDecl{}, syntax.VarSpec{}, syntax.TypeDecl{}, syntax.FuncDecl{}, syntax.ContextDecl{},
 		syntax.ContextBody{}, syntax.ContextEntry{}, syntax.Field{}, syntax.FieldList{}, syntax.NeedsClause{},
-		syntax.TakesClause{}, syntax.ProvidesClause{}, syntax.Ident{}, syntax.BasicLit{}, syntax.CompositeLit{},
+		syntax.Ident{}, syntax.BasicLit{}, syntax.CompositeLit{},
 		syntax.KeyValueExpr{}, syntax.FuncLit{}, syntax.ParenExpr{}, syntax.SelectorExpr{}, syntax.IndexExpr{},
 		syntax.SliceExpr{}, syntax.TypeGuard{}, syntax.CallExpr{}, syntax.StarExpr{}, syntax.UnaryExpr{},
 		syntax.BinaryExpr{}, syntax.TryExpr{}, syntax.CatchExpr{}, syntax.ContextLit{}, syntax.ArrayType{},

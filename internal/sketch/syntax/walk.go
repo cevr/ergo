@@ -91,7 +91,7 @@ func Inspect(n Node, f func(Node) bool) {
 			}
 		}
 	case *ContextDecl:
-		walk(n.Name, n.Provides, n.Needs, n.Body)
+		walk(n.Name, n.Body)
 	case *ContextBody:
 		for _, e := range n.Entries {
 			Inspect(e, f)
@@ -105,11 +105,7 @@ func Inspect(n Node, f func(Node) bool) {
 		walk(n.Type, n.Key, n.Where)
 	case *FieldList:
 		fields(n)
-	case *TakesClause:
-		// The names refer to the signature's parameters: not visited.
 	case *NeedsClause:
-		exprs(n.Names)
-	case *ProvidesClause:
 		exprs(n.Names)
 	case *CompositeLit:
 		walk(n.Type, n.Base)
@@ -150,13 +146,13 @@ func Inspect(n Node, f func(Node) bool) {
 		exprs(n.Types)
 		stmts(n.Body)
 	case *ContextLit:
-		walk(n.Provides, n.Needs, n.Body)
+		walk(n.Body)
 	case *ArrayType:
 		walk(n.Elt)
 	case *MapType:
 		walk(n.Key, n.Value)
 	case *FuncType:
-		walk(n.Params, n.Results, n.Needs, n.Takes)
+		walk(n.Params, n.Results, n.Needs)
 	case *StructType:
 		walk(n.Fields)
 	case *InterfaceType:
@@ -228,11 +224,7 @@ func isNilNode(n Node) bool {
 		return n == nil
 	case *FieldList:
 		return n == nil
-	case *TakesClause:
-		return n == nil
 	case *NeedsClause:
-		return n == nil
-	case *ProvidesClause:
 		return n == nil
 	case *BlockStmt:
 		return n == nil

@@ -84,9 +84,6 @@ type testLowering struct {
 	lawPkgs map[*check.Package]bool
 	// instances are the unit's site instances of rewrite laws.
 	instances []RewriteInstance
-	// posts are the unit's post laws that run from drawn reached states
-	// (Unit.Posts, postRun).
-	posts []*check.Law
 	// importLaws are the imported packages' law runs the build runs
 	// beside the root's (Unit.ImportLaws).
 	importLaws []check.LawRun
@@ -118,7 +115,7 @@ func lowerTestParts(u Unit) ([]byte, []File, error) {
 
 // newTestLowerer is the lowerer of u's test binary.
 func newTestLowerer(u Unit) *lowerer {
-	return newBuildLowerer(u, &testLowering{gens: map[pkgKey]bool{}, lits: map[pkgKey]bool{}, instances: u.Instances, posts: u.Posts, importLaws: u.ImportLaws})
+	return newBuildLowerer(u, &testLowering{gens: map[pkgKey]bool{}, lits: map[pkgKey]bool{}, instances: u.Instances, importLaws: u.ImportLaws})
 }
 
 // testHelpers are the harness's package-scope entities: key and preferred
@@ -193,9 +190,6 @@ func (l *lowerer) nameTests() {
 						}
 					}
 				}
-			}
-			if r.Law.Rewrite.Guard != nil {
-				l.rewriteGuard(r.Law)
 			}
 		}
 	}
@@ -1112,9 +1106,6 @@ func (l *lowerer) lawTarget(b *strings.Builder, law *check.Law, label string, bd
 		r, ok, i := inner.alloc("r"), inner.alloc("ok"), inner.alloc("i")
 		name := strconv.Quote(tg.label) + ", " + at
 		cases := testCases
-		if l.postRun(law, tg.b) {
-			cases = rewriteCases // from deep reached states (rewritePrefix)
-		}
 		b.WriteString("\t{\n")
 		b.WriteString("\t\t" + r + " := " + l.helper("NewRand") + "(" + seed + ", " + strconv.Quote(tg.label) + ")\n")
 		b.WriteString("\t\t" + r + ".env = " + env + "\n")
@@ -1209,22 +1200,11 @@ func (l *lowerer) lawTarget(b *strings.Builder, law *check.Law, label string, bd
 			shown = append(shown, strconv.Quote(sep+v.Name+" = "), l.litExpr(vt, a, law.Decl))
 			sep = ", "
 		}
-		prefix := ""
-		if l.postRun(law, tg.b) {
-			// A post law of the check build runs from a reached state
-			// (Unit.Posts): a drawn prefix on the case's provider first.
-			list := l.drawPrefix(b, law, tg.b[0], r, taskOf(env), inner, &shown)
-			s := inner.alloc("s")
-			prefix = "for _, " + s + " := range " + list + " { " + s + "(" + e + "." + l.envField(tg.b[0].Slot) + ") }; "
-		}
-		body := e + " := *" + env + "; " + strings.Join(append(bind, ""), "; ") + prefix +
+		body := e + " := *" + env + "; " + strings.Join(append(bind, ""), "; ") +
 			held + ", " + err + " := " + callee + "(" + strings.Join(args, ", ") + "); if " + err + " != nil { return " + err + " }; if !" + held + " { " + l.helper("Refuted") + "(" + at + ") }; return nil"
 		b.WriteString("\t\t\treturn func() string { return " + strings.Join(shown, " + ") + " }, func() error { " + body + " }\n\t\t\t})\n")
 		b.WriteString("\t\t}\n")
 		okLine := strconv.Quote(fmt.Sprintf("ok %s (%d cases)", tg.label, cases))
-		if l.postRun(law, tg.b) {
-			okLine = strconv.Quote(fmt.Sprintf("ok %s (%d cases, prefixes up to ", tg.label, cases)) + " + " + conv + ".Itoa(" + r + ".deepest) + " + strconv.Quote(" operations)")
-		}
 		b.WriteString("\t\tif " + ok + " {\n\t\t\t" + fmtPkg + ".Println(" + okLine + ")\n")
 		b.WriteString("\t\t} else {\n\t\t\t" + failed + "++\n")
 		b.WriteString("\t\t\t" + l.replayLine(law, strconv.Quote("--seed ")+" + "+conv+".FormatUint("+seed+", 10)") + "\n\t\t}\n")

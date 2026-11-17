@@ -1105,13 +1105,6 @@ func (w *refWalker) expr(x syntax.Expr) {
 			w.pop()
 		}
 	case *syntax.ContextLit:
-		// A header names capabilities: no value reference.
-		if x.Provides != nil {
-			w.typ(x.Provides)
-		}
-		if x.Needs != nil {
-			w.typ(x.Needs)
-		}
 		w.contextBody(x.Body)
 	case *syntax.ParenExpr:
 		w.expr(x.X)

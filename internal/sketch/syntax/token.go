@@ -108,21 +108,18 @@ const (
 	TRY
 	CATCH
 	NEEDS
-	PROVIDES
 	CONTEXT
 	MACHINE
 	LET
 	MUT
 	IN
 	MATCH
-	ESCAPING
 	FAILS
 	TEST
 	LAW
 	ASSERT
 	EXTERN
 	WITH
-	TAKES
 	AS
 	keywordEnd
 
@@ -175,10 +172,10 @@ var tokens = [...]string{
 
 	BREAK: "break", CASE: "case", CONTINUE: "continue", ELSE: "else", FOR: "for",
 	FUNC: "func", IF: "if", IMPORT: "import", RETURN: "return", TYPE: "type",
-	TRY: "try", CATCH: "catch", NEEDS: "needs", PROVIDES: "provides", CONTEXT: "context",
+	TRY: "try", CATCH: "catch", NEEDS: "needs", CONTEXT: "context",
 	MACHINE: "machine", LET: "let", MUT: "mut", IN: "in", MATCH: "match",
-	ESCAPING: "escaping", FAILS: "fails", TEST: "test", LAW: "law", ASSERT: "assert",
-	EXTERN: "extern", WITH: "with", TAKES: "takes", AS: "as",
+	FAILS: "fails", TEST: "test", LAW: "law", ASSERT: "assert",
+	EXTERN: "extern", WITH: "with", AS: "as",
 
 	CHAN: "chan", CONST: "const", DEFAULT: "default", DEFER: "defer", FALLTHROUGH: "fallthrough",
 	GO: "go", GOTO: "goto", INTERFACE: "interface", MAP: "map", PACKAGE: "package",
@@ -194,8 +191,11 @@ func (t Token) String() string {
 	return "token(?)"
 }
 
-// IsKeyword reports whether t is one of the language's keywords: the 28 of
-// the decided grammar and `as`.
+// IsKeyword reports whether t is one of the language's keywords: the 25 of
+// the decided grammar and `as`. `takes` and `escaping` (retired for own,
+// q168) and `provides` (deleted with the context header, q225) are names;
+// the parser still reads the first two in their old positions to say what
+// to write (oldTakes, oldEscaping).
 func (t Token) IsKeyword() bool { return keywordBeg < t && t < keywordEnd }
 
 // IsReserved reports whether t is one of the 15 Go keywords Ergo does not
@@ -224,7 +224,7 @@ func IsKeyword(name string) bool {
 	return ok
 }
 
-// Keywords lists the keywords in token order: the 28 of the decided
+// Keywords lists the keywords in token order: the 25 of the decided
 // grammar, then `as`.
 func Keywords() []string {
 	var out []string
