@@ -322,7 +322,7 @@ func (b *irBuilder) closeCall(s irSlot, env, slot int, p irPos) (*irExpr, bool) 
 	// Close method takes them from its receiver.
 	var targs []string
 	if len(cl.Func.Sig.TParams) > 0 {
-		args := closeTypeArgs(cl, b.own.site)
+		args := closeTypeArgs(cl, b.ownSite()) // ir_ownlist.go (OPC-LIST2)
 		for i, tp := range cl.Func.Sig.TParams {
 			if b.l.goParam(tp) {
 				targs = append(targs, b.spelling(b.fc.goArg(tp, args[i])))
@@ -372,7 +372,9 @@ func (b *irBuilder) ownBodyChecks(body *syntax.BlockStmt, o *irOwn) {
 		}
 		switch n := n.(type) {
 		case *syntax.TryExpr:
-			if len(info.TryReleases[n]) > 0 {
+			// The list form releases a failure exit from the scope's list
+			// at its End (ir_ownlist.go, OPC-LIST2).
+			if len(info.TryReleases[n]) > 0 && b.list == nil {
 				irNo("statement that releases owned values")
 			}
 		case *syntax.CaseClause:
@@ -459,6 +461,8 @@ func (b *irBuilder) releaseAt(key syntax.Node, p irPos) []*irStmt {
 	o := b.own
 	if o != nil {
 		delete(o.keys, key)
+	} else if b.list != nil {
+		delete(b.list.keys, key) // ir_ownlist.go (OPC-LIST2)
 	}
 	var out []*irStmt
 	for _, r := range rs {
@@ -618,7 +622,7 @@ func (b *irBuilder) handoff(id *syntax.Ident, e *irExpr) *irExpr {
 func (b *irBuilder) returning(x syntax.Expr) func() {
 	o := b.own
 	if o == nil {
-		return func() {}
+		return b.listReturning(x) // ir_ownlist.go (OPC-LIST2)
 	}
 	prev := o.returned
 	o.returned, _ = unparen(x).(*syntax.Ident)
