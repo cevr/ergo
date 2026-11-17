@@ -36,9 +36,10 @@ func (b *irBuilder) call(x *syntax.CallExpr, stmt bool) ([]*irStmt, *irExpr) {
 	}
 	pre, e, effect := b.callParts(x, stmt)
 	b.markPure(x, e) // ir_merge.go
-	if e != nil && (e.K == "vcall" && !b.plainCallee(x) || b.dropsErr[e] && (!stmt || b.hasValue(x))) {
+	if e != nil && (e.K == "vcall" && !b.plainCallee(x) && !b.plainVcall(e) || b.dropsErr[e] && (!stmt || b.hasValue(x))) {
 		// A function value returns its (value, error) pair (ir_closure.go;
-		// a known callback's is plain, ir_kcb.go),
+		// a known callback's is plain, ir_kcb.go, as is an empty-row
+		// variant's plain callback, ir_forms_known.go),
 		// as a fallible function does where its row is empty (dropErr): the
 		// value is bound and the error, nil, dropped. A statement binds
 		// both to blanks, as the emitter's `_, _ = f(…)` does: Go reads
@@ -176,6 +177,12 @@ func (b *irBuilder) callParts(x *syntax.CallExpr, stmt bool) ([]*irStmt, *irExpr
 		intrinsic := b.l.intrinsic(f) != nil
 		if externFunc(f) && !intrinsic {
 			return b.stdCall(x, c, f, p)
+		}
+		if pre, e, ok := b.pureCall(x, c, p); ok { // the empty-row variant (ir_forms_known.go)
+			return pre, e, false
+		}
+		if pre, e, ok := b.placeCall(x, c, p); ok { // a known function argument placed (ir_forms_place.go)
+			return pre, e, true
 		}
 		fd := b.l.useFunc(f, x)
 		switch {

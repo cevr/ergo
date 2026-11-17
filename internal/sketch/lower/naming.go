@@ -114,12 +114,14 @@ func (l *lowerer) nameAll() {
 	l.markEntryWrites(append([]*check.Package{l.pkg}, libs...))                   // moveout.go, V9: before any copy is decided
 	l.reserveOwned(append([]*check.Package{l.pkg}, libs...))                      // values.go, V5
 	l.reserveKnown(append([]*check.Package{l.pkg}, libs...))                      // known.go
+	l.reservePure(append([]*check.Package{l.pkg}, libs...))                       // ir_forms_known.go
 	l.reserveDropped(append([]*check.Package{l.pkg}, libs...))                    // drop.go
 	l.reserveSpecs(append([]*check.Package{l.pkg}, libs...), l.sourcedMachines()) // record.go
 	if valueOwned() {
 		l.pkgName(lineagesKey, "ergoLineages") // handover.go, own-lineage
 	}
 	l.reserveMono(append([]*check.Package{l.pkg}, libs...))     // mono.go
+	l.reservePlaced(append([]*check.Package{l.pkg}, libs...))   // ir_forms_place.go
 	l.reserveWitSpecs(append([]*check.Package{l.pkg}, libs...)) // witspec.go
 	l.reserveTabs(append([]*check.Package{l.pkg}, libs...))     // tabulate.go
 	l.reserveHeld()                                             // inforce.go

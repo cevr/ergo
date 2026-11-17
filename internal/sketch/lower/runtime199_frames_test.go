@@ -31,10 +31,14 @@ type i1FrameKind struct {
 }
 
 var i1FrameKinds = []i1FrameKind{
-	{name: "decl", goClass: "decl", params: true, sites: map[string]int{"emitBody": 1}, program: func(ps, row, _ string, body string) string {
+	// A placed copy (ir_forms_place.go) and an empty-row variant
+	// (ir_forms_known.go) are the declaration's body again, its frame.
+	{name: "decl", goClass: "decl", params: true, sites: map[string]int{"emitBody": 1, "buildPlacedAs": 1, "buildPureVariant": 1}, program: func(ps, row, _ string, body string) string {
 		return "func subject(" + ps + ") int" + row + " {\n" + body + "}\n"
 	}},
-	{name: "literal", goClass: "lit", params: true, sites: map[string]int{"funcLitClosure": 1, "closureLit": 1}, program: func(ps, row, attempt string, body string) string {
+	// placedTry writes a literal in its placed copy, plainClosure an
+	// empty-row variant's literal: the literal's frame.
+	{name: "literal", goClass: "lit", params: true, sites: map[string]int{"funcLitClosure": 1, "closureLit": 1, "placedTry": 1, "plainClosure": 1}, program: func(ps, row, attempt string, body string) string {
 		return "func subject(" + ps + ") int" + row + " {\nlet local = func() int" + row + " {\n" + body + "}\n" + attempt + "local()\n}\n"
 	}, wrap: func(d int, body string) string {
 		return "let local" + i1Depth(d) + " = func() int {\n" + body + "}\nlocal" + i1Depth(d) + "()\n"

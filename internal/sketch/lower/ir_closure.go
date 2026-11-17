@@ -52,6 +52,9 @@ func hasSig(t check.Type) bool {
 // parameter, a body that needs a frame) or that a known callback takes
 // stays the emitter's.
 func (b *irBuilder) closureLit(x *syntax.FuncLit, site *syntax.CallExpr) *irExpr {
+	if b.plainLit(x) {
+		return b.plainClosure(x) // an empty-row variant's operand (ir_forms_known.go)
+	}
 	l := b.l
 	var n syntax.Node = x
 	var list []syntax.Stmt
@@ -209,6 +212,9 @@ func (b *irBuilder) valueCall(x *syntax.CallExpr, c *check.Call, p irPos) ([]*ir
 		if v, ok := b.l.info.Uses[id].(*check.Var); ok && b.fc.plain[v] {
 			return b.plainCall(x, p) // ir_kcb.go
 		}
+	}
+	if pre, e := b.plainCallback(x, c, p); e != nil {
+		return pre, e // a plain callback of the empty-row variant (ir_forms_known.go)
 	}
 	if b.env < 0 {
 		irNo("call of a function value from a pure function")

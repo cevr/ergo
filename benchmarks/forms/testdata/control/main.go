@@ -186,6 +186,53 @@ func benchPipe(n int) int {
 	return acc
 }
 
+// ---- pipefail ----
+
+// benchPipeFail is pipefail as a person writes it for speed with the same
+// guarantee: each stage sees every element before the next stage starts,
+// so the failure reported is the first of the first stage that fails, as
+// the probe's Transform, Filter and Fold give. One slice for the mapped
+// values, filtered in place; no closure. The checks never fail at these
+// sizes, as in the probe.
+func benchPipeFail(n int) int {
+	xs := make([]int, 0, n)
+	for i := 0; i < n; i++ {
+		xs = append(xs, i)
+	}
+	r, bad := pipeFail(xs, n)
+	if bad {
+		return -r
+	}
+	return r
+}
+
+func pipeFail(xs []int, n int) (int, bool) {
+	ys := make([]int, len(xs))
+	for i, x := range xs {
+		if x > n {
+			return x, true
+		}
+		ys[i] = x*3 + 1
+	}
+	zs := ys[:0]
+	for _, y := range ys {
+		if y < 0 {
+			return y, true
+		}
+		if y%4 != 0 {
+			zs = append(zs, y)
+		}
+	}
+	acc := 0
+	for _, z := range zs {
+		if z == n*5 {
+			return z, true
+		}
+		acc += z % 7
+	}
+	return acc, false
+}
+
 // ---- update ----
 
 type stats struct{ a, b, c, d, e, f int }
@@ -318,6 +365,8 @@ func main() {
 		out = benchFail(n)
 	case "pipe", "pipeloops", "pipefused":
 		out = benchPipe(n)
+	case "pipefail":
+		out = benchPipeFail(n)
 	case "update", "updatefields":
 		out = benchUpdate(n)
 	case "ctxdirect":

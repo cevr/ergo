@@ -172,6 +172,45 @@ func benchPipe(n int) int {
 	slices.Fold(zs, 0, func(acc int, x int) int { acc + x % 7 })
 }
 
+// ---- pipefail: the pipe with literals that can fail (IRF-3b) ----
+
+// Its rows are not empty at the instance, so the empty-row variant
+// (IRF-3a) does not take it: the literals are uniform closures, called
+// through the (value, error) pair, unless placement puts each in its
+// callee's body at the site.
+func benchPipeFail(n int) int {
+	let mut xs = slices.WithCapacity[int](n)
+	for i in 0..n {
+		xs = xs.Append(i)
+	}
+	let r = pipeFail(xs, n) catch {
+	case Bad as b:
+		0 - b.At
+	}
+	r
+}
+
+func pipeFail(xs []int, n int) int fails Bad {
+	let ys = try slices.Transform(xs, func(x int) int fails Bad {
+		if x > n {
+			return Bad{At: x}
+		}
+		x * 3 + 1
+	})
+	let zs = try slices.Filter(ys, func(x int) bool fails Bad {
+		if x < 0 {
+			return Bad{At: x}
+		}
+		x % 4 != 0
+	})
+	try slices.Fold(zs, 0, func(acc int, x int) int fails Bad {
+		if x == n * 5 {
+			return Bad{At: x}
+		}
+		acc + x % 7
+	})
+}
+
 // ---- update: a record update of a six-field record, in a loop ----
 
 type Stats { A int, B int, C int, D int, E int, F int }
@@ -389,6 +428,8 @@ func run(kind string, n int) int {
 		benchFail(n)
 	} else if kind == "pipe" {
 		benchPipe(n)
+	} else if kind == "pipefail" {
+		benchPipeFail(n)
 	} else if kind == "update" {
 		benchUpdate(n)
 	} else if kind == "viewlocal" {

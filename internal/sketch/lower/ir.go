@@ -50,6 +50,11 @@ type IRReport struct {
 	// FormSites are the decisions of the passes over the IR bodies, by
 	// position (ir_forms_report.go): ergo inspect forms.
 	FormSites []FormSite `json:"formSites,omitempty"`
+	// Known counts the empty-row variants built (ir_forms_known.go).
+	Known int `json:"-"`
+	// Placed counts the copies with a known function argument placed in
+	// them (ir_forms_place.go).
+	Placed int `json:"-"`
 }
 
 // LowerIR is Lower with the IR bodies. The report's Hash names the IR
@@ -219,6 +224,7 @@ func lowerIRModule(u Unit, tests *testLowering, formsOff bool) ([]File, map[stri
 	if err != nil {
 		return nil, nil, irModule{}, nil, err
 	}
+	code = l.ir.flatEnd(l, code)                 // ir_forms_flat.go
 	if err := irNoForms(&l.ir.out); err != nil { // ir_forms_erase.go
 		return nil, nil, irModule{}, nil, err
 	}
@@ -248,9 +254,15 @@ type irState struct {
 	// reached are the census bodies reachAll has queued: a restart
 	// queues them again.
 	reached []*check.Func
+	// flat is each function's flat convention, nil for none, and
+	// flatType its struct's Go name (ir_forms_flat.go).
+	flat     map[*check.Func]*flatRes
+	flatType string
 	// formsOff builds no IR form (LowerIRReference; ir_forms.go).
 	formsOff bool
-	ops      *opFacts // the capability bindings (ir_forms_op.go)
+	ops      *opFacts               // the capability bindings (ir_forms_op.go)
+	pureVars map[*check.Func]string // each function's empty-row variant, "" for none (ir_forms_known.go)
+	place    *irPlace               // the placed copies (ir_forms_place.go)
 }
 
 // restart empties st for a lowering that runs again from the start
@@ -431,6 +443,9 @@ type irBuilder struct {
 	// loop and their fold loop (ir_collectfold.go).
 	folds map[*syntax.RangeStmt]*foldPlan
 	ops   *irOpBody // the body's known capability providers (ir_forms_op.go)
+	// flatRets are the forms of the body's returns (ir_forms_flat.go).
+	flatRets map[*irStmt]string
+	known    *irKnown // the known calls' plain literals and calls (ir_forms_known.go)
 }
 
 // gate stops the body for reason; a census records it and goes on.
@@ -526,7 +541,16 @@ func (st *irState) body(fc *funcCtx, fd *funcDecl, params []*check.Var, gates []
 		irNo("no body")
 	}
 	// Go parameter order: receiver, environment, parameters (emitBody).
+	pl := st.placing(fc) // a placed copy's callbacks and captures (ir_forms_place.go)
 	for i, v := range params {
+		if v != nil && pl != nil && pl.lits[v] != nil {
+			// A placed callback is no parameter: a local of the copy.
+			if i == 0 && !fd.pure {
+				b.env = b.next
+				b.next++
+			}
+			continue
+		}
 		if v == nil {
 			// An unnamed parameter (`_ T`) has its slot; no body reads it.
 			if i == 0 && !fd.pure && fd.method == nil {
@@ -561,10 +585,17 @@ func (st *irState) body(fc *funcCtx, fd *funcDecl, params []*check.Var, gates []
 		b.env = b.next
 		b.next++
 	}
+	if pl != nil {
+		for _, v := range pl.caps {
+			b.locals[v] = b.next // the copy's last parameters
+			b.next++
+		}
+	}
 	if b.result != nil {
 		b.part(func() { b.goType(b.result, f.Decl) })
 	}
 	b.ops = &irOpBody{f: f, env: b.env} // ir_forms_op.go
+	slots := b.next                     // the Go parameters' (ir_forms_flat.go)
 	b.fn = &irFunc{Name: name, Pos: b.pos(f.Decl, f.Decl.Pos()), End: b.pos(f.Decl, f.Decl.Body.Rbrace)}
 	b.names = b.tempNames(f.Decl.Body) // ir_fail.go
 	b.params = map[int]bool{}          // ir_hoist.go: the parameters' locals, before openOwn's
@@ -575,6 +606,9 @@ func (st *irState) body(fc *funcCtx, fd *funcDecl, params []*check.Var, gates []
 	// A known variant has no entry poll (known.go): fc.plain marks one.
 	if b.env >= 0 && frameFootprint(f.Pkg.Info, f.Decl).EntryPoll && !b.l.knownClosed(f) && fc.frame.polls && fc.plain == nil {
 		b.fn.Body = append(b.fn.Body, b.poll(f.Decl))
+	}
+	if pl != nil {
+		b.fn.Body = append(b.fn.Body, b.placedLits(f, params, pl)...) // ir_forms_place.go
 	}
 	n := len(b.fn.Body)
 	b.fn.Body = append(b.fn.Body, b.bodyStmts(f.Decl.Body.List)...) // ir_fail.go
@@ -589,7 +623,8 @@ func (st *irState) body(fc *funcCtx, fd *funcDecl, params []*check.Var, gates []
 	if st.census != nil {
 		return false
 	}
-	b.ownDone(name) // ir_own.go
+	b.flatSplit(f, name, slots) // ir_forms_flat.go
+	b.ownDone(name)             // ir_own.go
 	st.out.Funcs = append(st.out.Funcs, *b.fn)
 	st.report.IR = append(st.report.IR, name)
 	st.report.Memo += b.memoSites

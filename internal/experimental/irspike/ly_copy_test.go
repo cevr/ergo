@@ -68,6 +68,13 @@ func lyProperty(t *testing.T, name string, gen func(uint64) string, texts []stri
 		if len(texts) > 0 {
 			calls := lyIRCalls(t, filepath.Join(dir, "ir", lower.IRFileName))
 			for _, s := range texts {
+				if absent, ok := strings.CutPrefix(s, "!"); ok {
+					// "!name": the IR must not call it.
+					if calls[absent] {
+						t.Errorf("seed %d: the IR calls %s (it calls %v)\n%s", seed, absent, calls, text)
+					}
+					continue
+				}
 				if !calls[s] {
 					t.Errorf("seed %d: the IR calls no %s (it calls %v)\n%s", seed, s, calls, text)
 				}
