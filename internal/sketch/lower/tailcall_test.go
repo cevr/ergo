@@ -11,12 +11,13 @@ import (
 var tempReturn = regexp.MustCompile(`(?m)^(\t+)(\w+) := .*\n(\t+)return (\w+)(, nil)?\n`)
 
 // TestStdTailCallsReturnDirectly (REUSE POLL-ENTRY) checks the promised
-// form of tailCall (body.go): no std body (no //line directives) returns a
-// temporary it bound on the line before; it returns the call itself. The
-// form is the spec here: Go's inliner charges the temporary, and a std
-// body of one Go call must stay within the budget a large caller inlines
-// (atomic's Bool.Swap costs 25 with it and 20 without). The program
-// imports std packages whose bodies end in a value call.
+// form of tailCall (body.go): no body returns a temporary it bound on the
+// line before; it returns the call itself. The form is the spec here: Go's
+// inliner charges the temporary, and a body of one Go call must stay
+// within the budget a large caller inlines (atomic's Bool.Swap costs 25
+// with it and 20 without). The program imports std packages whose bodies
+// end in a value call; std is ordinary, so a user copy lowers the same
+// (TestStdCopyAgrees).
 //
 // Mutant: poll-entry-tail-temp (tailCall keeps the temporary).
 func TestStdTailCallsReturnDirectly(t *testing.T) {
