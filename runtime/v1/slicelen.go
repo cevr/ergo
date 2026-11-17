@@ -13,9 +13,9 @@ import "strconv"
 
 // SliceBound is i, a slice expression's high or max bound, checked against
 // n, the sliced slice's length: past it, the defect Go raises for a string
-// sliced past its length. A negative i is left to Go's own check.
-//
-//ergo:wait none
+// sliced past its length. A negative i is left to Go's own check. A
+// lowering helper, as StringAt is: no Ergo declaration binds it, so it
+// states no waiting policy.
 func SliceBound(i, n int) int {
 	if i > n {
 		panicSliceBound(i, n)

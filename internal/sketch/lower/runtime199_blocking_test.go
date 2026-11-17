@@ -287,6 +287,9 @@ func TestRuntime199BlockingOwner(t *testing.T) {
 		// GX2: an append loop's room (reserve.go), Go's slices.Grow; no
 		// wait, no release.
 		"Reserve": true,
+		// SLICE-LEN: a slice bound checked against the length
+		// (slicelen.go); a compare, and a panic past it, no wait.
+		"SliceBound": true,
 		// CK-rowarg part 3: a held context's install checks that its
 		// owning with has not ended (a panic value, no wait), then calls
 		// the generated copier of its row, a method of the program's own.
