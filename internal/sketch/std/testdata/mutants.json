@@ -617,6 +617,16 @@
       "rule": "Filter's result ends at the last accepted element.",
       "anchor": {"tests":["lower:TestStdSlicesLawsRun"]},
       "killers": ["lower:TestStdSlicesLawsRun"]
+    },
+    {
+      "name": "filterown-tail-kept",
+      "origin": "wf10 FILTER-OWN r2",
+      "file": "internal/sketch/std/slices/slices.ergo",
+      "from": "\tlet first = out[0]\n\tfor i in k..len(out) {\n\t\tout[i] = first\n\t}\n",
+      "to": "",
+      "rule": "Filter leaves none of the dropped elements in the storage past its result, as Go's slices.DeleteFunc clears it.",
+      "anchor": {"tests":["lower:TestStdMatchesGo"]},
+      "killers": ["lower:TestStdMatchesGo"]
     }
   ]
 }
