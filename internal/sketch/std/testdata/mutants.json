@@ -647,6 +647,16 @@
       "rule": "crc32.Update carries the checksum crc over s.",
       "anchor": {"tests":["lower:TestStdMatchesGo"]},
       "killers": ["lower:TestStdMatchesGo"]
+    },
+    {
+      "name": "np4f10-sort-reverses",
+      "origin": "wf10 NP4f-10",
+      "file": "internal/sketch/std/slices/slices.ergo",
+      "from": "func Sort[T ordered](xs []T) []T { slices.Sort(xs) }",
+      "to": "func Sort[T ordered](xs []T) []T { slices.Reverse(xs) }",
+      "rule": "slices.Sort sorts ascending.",
+      "anchor": {"tests":["lower:TestStdMatchesGo"]},
+      "killers": ["lower:TestStdMatchesGo"]
     }
   ]
 }
