@@ -1,0 +1,7 @@
+# scripts/opcount: `reffuse bench pcg N` draws N values from a PCG whose
+# state a Ref holds (GB's LOCK Design A); the control is Go's PCG behind a
+# mutex.
+unit op
+sizes 409600 2457600
+args bench pcg {n}
+control benchmarks/reffuse/testdata/control

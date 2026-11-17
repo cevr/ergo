@@ -1,0 +1,6 @@
+# scripts/opcount: `reffuse bench mapputfloor N` is mapput against the
+# single-task floor: the control writes a plain Go map, with no lock.
+unit op
+sizes 409600 2457600
+args bench mapputfloor {n}
+control benchmarks/reffuse/testdata/control

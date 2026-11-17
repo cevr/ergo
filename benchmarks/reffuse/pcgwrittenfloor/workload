@@ -1,0 +1,6 @@
+# scripts/opcount: `reffuse bench pcgwrittenfloor N` is pcgwritten against
+# the single-task floor: the control draws from Go's PCG with no lock.
+unit op
+sizes 409600 2457600
+args bench pcgwrittenfloor {n}
+control benchmarks/reffuse/testdata/control

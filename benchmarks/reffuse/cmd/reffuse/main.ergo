@@ -1,0 +1,103 @@
+// reffuse holds FORK-REFFUSE's probes: a sync.Ref updated by an owning
+// literal in a program that starts no task, which the IR fuses at the call
+// with no lock (ref-task-local). Each probe has a hand Go twin in
+// ../../testdata/control: a mutex (a library's cell, which may be shared)
+// for KIND, no lock at all (the single-task floor) for KINDfloor. Count
+// the locked reference with an ergo built with
+// -ldflags=-X=ergo.local/prototype/internal/sketch/lower.refLowering=locked.
+//
+//	reffuse bench KIND N
+//	go run ./scripts/opcount -control -rounds 5 benchmarks/reffuse/KIND
+
+import go math/bits
+import os
+import strconv
+import sync
+
+// ---- mapput: a Map held in a Ref, one Put per unit ----
+
+func put(r sync.Ref[Map[string, int]], k string, v int) {
+	r.Update() func(m Map[string, int]) Map[string, int] { m.Put(k, v) }
+}
+
+func benchMapPut(n int) int {
+	let r = sync.NewRef[Map[string, int]](Map[string, int]{"a": 1})
+	let keys = []string{"a", "b", "c", "d"}
+	for i in 0..n {
+		put(r, keys[i & 3], i)
+	}
+	len(r.Get())
+}
+
+// ---- pcg: GB's LOCK Design A, Go's PCG in Ergo, its state in a Ref ----
+
+type pcgState { hi uint64, lo uint64 }
+
+// step is Go's PCG.Uint64: the next state and its DXSM output.
+func step(s pcgState) (uint64, pcgState) {
+	let (h0, l0) = bits.Mul64(s.lo, 4865540595714422341)
+	let h1 = h0 + s.hi*4865540595714422341 + s.lo*2549297995355413924
+	let (lo, c) = bits.Add64(l0, 1442695040888963407, 0)
+	let (hi, _) = bits.Add64(h1, 6364136223846793005, c)
+	let mut x = hi
+	x = x ^ (x >> 32)
+	x = x * 0xda942042e4dd58b5
+	x = x ^ (x >> 48)
+	x = x * (lo | 1)
+	(x, pcgState{hi: hi, lo: lo})
+}
+
+// draw is one Uint64 of a PCG a Ref holds, the literal written at the
+// call with its tuple spelled out (a plain value's site, plainSite).
+func draw(r sync.Ref[pcgState]) uint64 {
+	sync.Modify(r) func(s pcgState) (uint64, pcgState) {
+		let (x, next) = step(s)
+		(x, next)
+	}
+}
+
+func benchPCG(n int) uint64 {
+	let r = sync.NewRef(pcgState{hi: 7, lo: 0x4572676f52616e64})
+	let mut total uint64 = 0
+	for _ in 0..n {
+		total = total ^ draw(r)
+	}
+	total
+}
+
+// benchPCGWritten is GB's LOCK Design A as written: Modify given step
+// itself, a function value, which no fused form takes yet (REFFUSE-2).
+func benchPCGWritten(n int) uint64 {
+	let r = sync.NewRef(pcgState{hi: 7, lo: 0x4572676f52616e64})
+	let mut total uint64 = 0
+	for _ in 0..n {
+		total = total ^ sync.Modify(r, step)
+	}
+	total
+}
+
+func run(kind string, n int) string {
+	if kind == "mapput" || kind == "mapputfloor" {
+		"\(benchMapPut(n))"
+	} else if kind == "pcg" || kind == "pcgfloor" {
+		"\(benchPCG(n))"
+	} else if kind == "pcgwritten" || kind == "pcgwrittenfloor" {
+		"\(benchPCGWritten(n))"
+	} else {
+		"?"
+	}
+}
+
+func main() fails os.Exit needs Console | Ambient {
+	with context { os.Process: os.NewHost() } {
+		let args = os.Process.Args()
+		if len(args) != 3 {
+			return os.Exit{Code: 2, Message: "usage: reffuse bench KIND N"}
+		}
+		let n = strconv.Atoi(args[2]) catch {
+		case strconv.Malformed, strconv.OutOfRange:
+			return os.Exit{Code: 2, Message: "reffuse: N is not a count"}
+		}
+		Console.Println(run(args[1], n))
+	}
+}

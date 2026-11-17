@@ -1,0 +1,6 @@
+# scripts/opcount: `reffuse bench mapput N` runs N Puts on a Map a Ref
+# holds; the control takes a mutex per Put (a library's cell).
+unit op
+sizes 409600 2457600
+args bench mapput {n}
+control benchmarks/reffuse/testdata/control

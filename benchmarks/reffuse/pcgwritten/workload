@@ -1,0 +1,7 @@
+# scripts/opcount: `reffuse bench pcgwritten N` is pcg as GB wrote it,
+# sync.Modify(r, step) with a function value; the control is Go's PCG
+# behind a mutex.
+unit op
+sizes 409600 2457600
+args bench pcgwritten {n}
+control benchmarks/reffuse/testdata/control
