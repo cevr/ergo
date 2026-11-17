@@ -509,6 +509,10 @@ func (st *irState) body(fc *funcCtx, fd *funcDecl, params []*check.Var, gates []
 		}
 	}
 	defer st.finish(b, pkg, census, f.Decl, f.Pkg.Std(), &ok)
+	// The bounds facts name the builder's locals while it builds; the
+	// emitter's body, when this one fails, starts from none (ir_bounds.go).
+	fc.irVars = &b.locals
+	defer func() { fc.irVars, fc.bounds = nil, nil }()
 	// A library body (a std body the program reaches, written with no
 	// //line directive) takes an IR body as a sourced one does: its
 	// positions name its std file (pos), so its lines and its defects'

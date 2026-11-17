@@ -198,7 +198,9 @@ func (b *irBuilder) yield(s syntax.Stmt, to *yieldTo) []*irStmt {
 // says its branches yield, into to or as the result.
 func (b *irBuilder) ifWith(s *syntax.IfStmt, cond *irExpr, ret bool, to *yieldTo) *irStmt {
 	st := &irStmt{K: "if", Pos: b.pos(s, s.Pos()), X: cond, End: b.pos(s.Body, s.Body.Rbrace)}
-	st.Then = b.scoped(s.Body, b.tailTo(s.Body.List, ret && to == nil, to), b.pos(s.Body, s.Body.Rbrace)) // ir_own.go
+	b.assuming(s.Cond, func() { // ir_bounds.go: the facts the condition gives its body
+		st.Then = b.scoped(s.Body, b.tailTo(s.Body.List, ret && to == nil, to), b.pos(s.Body, s.Body.Rbrace)) // ir_own.go
+	})
 	switch e := s.Else.(type) {
 	case nil:
 	case *syntax.BlockStmt:
@@ -285,6 +287,9 @@ func (b *irBuilder) discard(x syntax.Expr) []*irStmt {
 }
 
 func (b *irBuilder) stmt(s syntax.Stmt) []*irStmt {
+	if a, ok := s.(*syntax.AssignStmt); ok {
+		defer b.fc.killAssigned(a) // bounds.go: the write ends the facts over its root, after its value
+	}
 	switch s := s.(type) {
 	case *syntax.AssertStmt:
 		return b.assert(s) // ir_assert.go
@@ -333,6 +338,9 @@ func (b *irBuilder) stmt(s syntax.Stmt) []*irStmt {
 				b.reserve(v)
 			}
 			out = append(out, &irStmt{K: "def", Pos: b.pos(s.Decl, s.Decl.Pos()), Local: i, X: x})
+			if i >= 0 {
+				b.fc.assumeLet(v, spec.Values[0]) // bounds.go
+			}
 			b.part(func() { out = append(append(out, b.ownLet(v, i, id)...), b.releaseAt(spec, b.pos(id, id.Pos()))...) }) // ir_own.go: the let's temporaries (R43)
 		}
 		return out
@@ -454,6 +462,8 @@ func (b *irBuilder) stmt(s syntax.Stmt) []*irStmt {
 		}
 		b.part(func() { st.Key = bind(s.Key) })
 		b.part(func() { st.Val = bind(s.Value) })
+		// bounds.go, as rangeStmt: the body's writes end their facts here.
+		b.fc.killWritten(s.Body)
 		loop := b.memoLoop(s, func() []*irStmt { // ir_memo.go
 			b.loopBody(st, s, s.Body)
 			return []*irStmt{st}

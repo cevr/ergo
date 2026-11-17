@@ -219,6 +219,9 @@ func (b *irBuilder) exprOf(x syntax.Expr) *irExpr {
 		if len(x.Indices) != 1 {
 			irNo("index form")
 		}
+		if e := b.provedIndexIR(x, p); e != nil {
+			return e // ir_bounds.go
+		}
 		if _, ok := b.l.info.Types[x.X].(*check.Slice); !ok {
 			return b.indexOther(x, p) // ir_index.go
 		}

@@ -127,13 +127,21 @@ func (b *irBuilder) ifStmts(s *syntax.IfStmt, ret bool, to *yieldTo) []*irStmt {
 //
 // A continue reaches the top, so it runs them again.
 func (b *irBuilder) whileStmt(s *syntax.ForStmt) []*irStmt {
+	// ir_bounds.go, as the emitter's forStmt: a write in the body ends, at
+	// the head, the facts over what it writes; the condition's facts hold
+	// in the body.
+	b.fc.killWritten(s.Body)
 	var pre []*irStmt
 	var cond *irExpr
 	if s.Cond != nil {
 		pre, cond = b.condOf(s.Cond)
 	}
 	loop := &irStmt{K: "while", Pos: b.pos(s, s.Pos()), X: cond, End: b.pos(s.Body, s.Body.Rbrace)}
-	b.loopBody(loop, s, s.Body) // ir_stmt.go
+	if s.Cond != nil {
+		b.assuming(s.Cond, func() { b.loopBody(loop, s, s.Body) }) // ir_stmt.go
+	} else {
+		b.loopBody(loop, s, s.Body) // ir_stmt.go
+	}
 	if len(pre) > 0 {
 		p := past(b.pos(s.Cond, s.Cond.Pos()), pre)
 		loop.X = nil

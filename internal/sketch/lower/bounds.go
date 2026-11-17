@@ -358,7 +358,11 @@ func (fc *funcCtx) stable(v *check.Var) bool {
 	if v == nil {
 		return false
 	}
-	if _, local := fc.locals[v]; !local {
+	_, local := fc.locals[v]
+	if !local && fc.irVars != nil {
+		_, local = (*fc.irVars)[v] // an IR builder's local (ir_bounds.go)
+	}
+	if !local {
 		return false
 	}
 	return !v.Mut() || !fc.l.unstableVars()[v]

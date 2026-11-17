@@ -258,6 +258,13 @@ func (b *irBuilder) viewOf(s *syntax.TypeSwitchStmt) *viewSite {
 
 // viewSwitch builds the match s on the view v as one switch.
 func (b *irBuilder) viewSwitch(s *syntax.TypeSwitchStmt, v *viewSite, ret bool, to *yieldTo) []*irStmt {
+	// ir_bounds.go: a view's body, inlined here, starts with no fact (its
+	// parameters are bound again, so a fact over one would not hold), and
+	// the arms with it; after the switch, its writes end the facts over
+	// what they write.
+	fc, facts := b.fc, b.fc.bounds
+	fc.bounds = nil
+	defer func() { fc.bounds = facts; fc.killWritten(s) }()
 	p := b.pos(s, s.Pos())
 	end := b.pos(s, s.Rbrace)
 	b.at = &p

@@ -13,10 +13,9 @@ package lower
 // s[lo:hi] of a string, or of a named type over one (std fs.Text), is
 // the same kind (FLIP F4): Go's sub-string, by byte offset, checked at the
 // expression's position, which is the emitter's form for a cut it does not
-// prove in range. A proved cut is the emitter's unchecked rt.StringAt or
-// rt.StringN; the IR proves no bounds yet (FLIP F5), so it keeps Go's check,
-// whose value is the same. An array, which Go slices only as a place,
-// keeps its reason.
+// prove in range. A cut the bounds facts prove is the emitter's unchecked
+// rt.StringAt or rt.StringN, on IR too (FLIP F5, ir_bounds.go). An array,
+// which Go slices only as a place, keeps its reason.
 
 import (
 	"ergo.local/prototype/internal/sketch/check"
@@ -29,6 +28,9 @@ func (b *irBuilder) sliceOf(x *syntax.SliceExpr, p irPos) *irExpr {
 	if _, ok := underEqual(t).(*check.Slice); !ok {
 		if bt := b.scalarBasic(t); bt == nil || bt.Kind != check.String || x.Slice3 {
 			irNo("expression %T", x)
+		}
+		if e := b.provedCutIR(x, p); e != nil {
+			return e // ir_bounds.go
 		}
 	}
 	idx := []syntax.Expr{x.Low, x.High}
