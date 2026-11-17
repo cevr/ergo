@@ -1,6 +1,8 @@
 {
   "about": "The mutant ledger of runtime/v1/digest: edits of the leaf's source that its own tests must kill. Its rows moved from runtime/v1's ledger when BS8 moved the code into this leaf. Run it with go run ./scripts/mutants ./runtime/v1/digest (docs/tooling.md, \"Mutant ledger\").",
   "mutants": [
-    {"name":"crc-copies","origin":"wf10/FD1-g3","file":"runtime/v1/digest/digest.go","from":"\t\tcrc = crc32.Update(crc, crc32.IEEETable, buf[:n])\n","to":"\t\tcrc = crc32.Update(crc, crc32.IEEETable, []byte(s[:n]))\n","rule":"Crc32Update does not copy its string to a new slice (FD1-g3).","killers":["runtime/v1/digest:TestCrc32UpdateDoesNotCopy"]}
+    {"name":"crc-copies","origin":"wf10/FD1-g3","file":"runtime/v1/digest/digest.go","from":"\t\tcrc = crc32.Update(crc, crc32.IEEETable, buf[:n])\n","to":"\t\tcrc = crc32.Update(crc, crc32.IEEETable, []byte(s[:n]))\n","rule":"Crc32Update does not copy its string to a new slice (FD1-g3).","killers":["runtime/v1/digest:TestCrc32UpdateDoesNotCopy"]},
+    {"name":"web3c-write-drops-data","origin":"wf10 WEB3c","file":"runtime/v1/digest/digest.go","from":"\td.Write(buf[len(state):])\n\tb, _ := d.AppendBinary(buf[:0])","to":"\tb, _ := d.AppendBinary(buf[:0])","rule":"stdlib.md, Encodings and digests 3: a State's Write adds its data (laws CloneThenWrite, DigestKeepsState).","killers":["runtime/v1/digest:TestStdDigestLaws"]},
+    {"name":"web3c-finish-ignores-data","origin":"wf10 WEB3c","file":"runtime/v1/digest/digest.go","from":"\td.Write(buf[len(state):])\n\treturn string(d.Sum(buf[:0]))","to":"\treturn string(d.Sum(buf[:0]))","rule":"stdlib.md, Encodings and digests 3: Finish is Write then Digest (law DigestKeepsState).","killers":["runtime/v1/digest:TestStdDigestLaws"]}
   ]
 }

@@ -11,3 +11,55 @@ extern go ergo.local/prototype/runtime/v1/digest.Sha256Sum func Sum(s string) st
 
 // SumIs32Bytes: every digest is 32 bytes.
 law SumIs32Bytes(s string) { len(Sum(s)) == 32 }
+
+// State is a SHA-256 digest part way through its input, as Go's
+// sha256.New after some Writes: the 108 bytes Go's crypto/sha256 saves
+// itself as (its chaining words, the partial block and the length). It is
+// a value, so a copy is a clone: a Write to one never reaches the other.
+// A key's state after a block, as std hmac.Keyed keeps two, is computed
+// once and restored per use, as Go's hmac does on Reset. Only New and
+// Write build one.
+type State { saved string }
+
+// New is the state of an empty input.
+func New() State { State{saved: start()} }
+
+// Write adds the bytes of data at the end of s's input.
+func Write(s *State, data string) { s.saved = write(s.saved, data) }
+
+// Clone is a copy of s: a Write to either leaves the other as it was.
+func Clone(s State) State { s }
+
+// Digest is the SHA-256 digest of s's input so far, 32 raw bytes; s is
+// unchanged, so it may be written further (law DigestKeepsState).
+func Digest(s State) string { finish(s.saved, "") }
+
+// Finish is the digest of s's input followed by data: Write then Digest,
+// with one restore of the state.
+func Finish(s State, data string) string { finish(s.saved, data) }
+
+extern go ergo.local/prototype/runtime/v1/digest.Sha256Start func start() string
+
+extern go ergo.local/prototype/runtime/v1/digest.Sha256Write func write(state string, data string) string
+
+extern go ergo.local/prototype/runtime/v1/digest.Sha256Finish func finish(state string, data string) string
+
+// CloneThenWrite: a clone of the state after p, written q, has the digest
+// of p + q, and the state it was cloned from still has p's.
+law CloneThenWrite(p string, q string) {
+	let mut a = New()
+	a.Write(p)
+	let mut b = a.Clone()
+	b.Write(q)
+	b.Digest() == Sum(p+q) && a.Digest() == Sum(p)
+}
+
+// DigestKeepsState: reading the digest leaves the state, so writing on
+// after it gives the digest of the whole input.
+law DigestKeepsState(p string, q string) {
+	let mut a = New()
+	a.Write(p)
+	let d = a.Digest()
+	a.Write(q)
+	d == Sum(p) && a.Digest() == Sum(p+q) && a.Finish(q) == Sum(p+q+q)
+}

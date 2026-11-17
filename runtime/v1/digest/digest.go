@@ -116,6 +116,73 @@ func Sha256Sum(s string) string {
 	return string(d[:])
 }
 
+// sha256Digest is what Go's sha256.New returns beyond hash.Hash: its
+// state saved as bytes and restored from them (encoding.BinaryAppender
+// and BinaryUnmarshaler, named here as a local interface, since a pure
+// body's file imports neither hash nor encoding).
+type sha256Digest interface {
+	Write(p []byte) (int, error)
+	Sum(b []byte) []byte
+	AppendBinary(b []byte) ([]byte, error)
+	UnmarshalBinary(b []byte) error
+}
+
+// Sha256Start is the saved state of an empty SHA-256 digest: the 108
+// bytes Go's crypto/sha256 marshals itself to (a magic, the 8 chaining
+// words, the partial block and the length), std sha256.New's State.
+//
+//ergo:pure
+//ergo:wait none
+func Sha256Start() string {
+	b, _ := sha256.New().(sha256Digest).AppendBinary(make([]byte, 0, 108))
+	return string(b)
+}
+
+// Sha256Write is the saved state after the bytes of data follow those
+// of state.
+//
+//ergo:pure
+//ergo:wait none
+func Sha256Write(state, data string) string {
+	// Restore: a new digest in the saved state, then data. The state and
+	// data share one buffer, whose room the saved state reuses; a pure body calls no
+	// helper of its package, so Sha256Write and Sha256Finish each spell it.
+	// The state is one std sha256.State made by these bodies, so a restore
+	// never fails; one that does is a defect.
+	buf := make([]byte, len(state)+len(data), max(len(state)+len(data), len(state)+sha256.Size))
+	copy(buf, state)
+	copy(buf[len(state):], data)
+	d := sha256.New().(sha256Digest)
+	if err := d.UnmarshalBinary(buf[:len(state)]); err != nil {
+		panic("sha256.State: " + err.Error())
+	}
+	d.Write(buf[len(state):])
+	b, _ := d.AppendBinary(buf[:0])
+	return string(b)
+}
+
+// Sha256Finish is the digest, 32 raw bytes, of the bytes of state
+// followed by data: Write then Sum with one restore.
+//
+//ergo:pure
+//ergo:wait none
+func Sha256Finish(state, data string) string {
+	// Restore: a new digest in the saved state, then data. The state and
+	// data share one buffer, whose room the sum reuses; a pure body calls no
+	// helper of its package, so Sha256Write and Sha256Finish each spell it.
+	// The state is one std sha256.State made by these bodies, so a restore
+	// never fails; one that does is a defect.
+	buf := make([]byte, len(state)+len(data), max(len(state)+len(data), len(state)+sha256.Size))
+	copy(buf, state)
+	copy(buf[len(state):], data)
+	d := sha256.New().(sha256Digest)
+	if err := d.UnmarshalBinary(buf[:len(state)]); err != nil {
+		panic("sha256.State: " + err.Error())
+	}
+	d.Write(buf[len(state):])
+	return string(d.Sum(buf[:0]))
+}
+
 // Crc32Checksum is crc32.ChecksumIEEE of the bytes of s.
 //
 //ergo:pure

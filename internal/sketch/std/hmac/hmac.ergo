@@ -49,40 +49,33 @@ func writePad(b *strings.Builder, k string, x byte, pad string) {
 }
 
 // Key is a key ready to mac many messages, as a cookie signer's secret
-// is: its two pad blocks, key' xor ipad and key' xor opad, built once.
-// Only Keyed builds one. A mac still compresses each pad block: Go's
-// hmac, reset, restores the SHA-256 states it saved after them, which no
-// std function can yet (an Ergo compression counted 4.3x these blocks).
-type Key { inner string, outer string }
+// is: the SHA-256 states after its two pad blocks, key' xor ipad and
+// key' xor opad, computed once, as Go's hmac saves them for Reset. Only
+// Keyed builds one; a mac restores each state and compresses only what
+// follows it.
+type Key { inner sha256.State, outer sha256.State }
 
 // Keyed is key ready for Mac: each pad block one buffer, sized before
-// it is written.
+// it is written, hashed into its state.
 func Keyed(key string) Key {
 	let k = shortKey(key)
-	let mut inner = strings.NewBuilder()
-	inner.Grow(BlockSize)
-	writePad(&inner, k, 0x36, ipad)
-	let mut outer = strings.NewBuilder()
-	outer.Grow(BlockSize)
-	writePad(&outer, k, 0x5c, opad)
-	Key{inner: inner.String(), outer: outer.String()}
+	let mut ib = strings.NewBuilder()
+	ib.Grow(BlockSize)
+	writePad(&ib, k, 0x36, ipad)
+	let mut inner = sha256.New()
+	inner.Write(ib.String())
+	let mut ob = strings.NewBuilder()
+	ob.Grow(BlockSize)
+	writePad(&ob, k, 0x5c, opad)
+	let mut outer = sha256.New()
+	outer.Write(ob.String())
+	Key{inner: inner, outer: outer}
 }
 
 // Mac is the HMAC-SHA-256 of message under the key k was made from (law
-// KeyedMacIsSum):
-// SHA-256 of the outer block and SHA-256 of the inner block and message,
-// each read from one buffer sized before it is written.
-func Mac(k Key, message string) string {
-	let mut inner = strings.NewBuilder()
-	inner.Grow(BlockSize + len(message))
-	inner.WriteString(k.inner)
-	inner.WriteString(message)
-	let mut outer = strings.NewBuilder()
-	outer.Grow(BlockSize + Size)
-	outer.WriteString(k.outer)
-	outer.WriteString(sha256.Sum(inner.String()))
-	sha256.Sum(outer.String())
-}
+// KeyedMacIsSum): the outer state finished with the inner state finished
+// with message.
+func Mac(k Key, message string) string { k.outer.Finish(k.inner.Finish(message)) }
 
 // ipad and opad are RFC 2104's pads, BlockSize bytes of 0x36 ("6") and
 // of 0x5c (a backslash).

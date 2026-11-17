@@ -2,6 +2,8 @@ package eval
 
 import (
 	"crypto/sha256"
+	"encoding"
+	"hash"
 	"math/bits"
 	"slices"
 
@@ -44,6 +46,27 @@ func registerNativesbits() {
 		d := sha256.Sum256([]byte(a[0].(string)))
 		return string(d[:])
 	})
+	// std sha256's State (SSR WEB3c): Go's digest saved as its 108 bytes,
+	// restored, written and saved again, written from Go's crypto/sha256
+	// and encoding interfaces, not by calling runtime/v1/digest.
+	restored := func(state, data string) sha256State {
+		d := sha256.New().(sha256State)
+		if err := d.UnmarshalBinary([]byte(state)); err != nil {
+			panic("sha256.State: " + err.Error())
+		}
+		d.Write([]byte(data))
+		return d
+	}
+	saved := func(d sha256State) string {
+		b, err := d.MarshalBinary()
+		if err != nil {
+			panic("sha256.State: " + err.Error())
+		}
+		return string(b)
+	}
+	pure("sha256.start", func(a []Value) Value { return saved(sha256.New().(sha256State)) })
+	pure("sha256.write", func(a []Value) Value { return saved(restored(a[0].(string), a[1].(string))) })
+	pure("sha256.finish", func(a []Value) Value { return string(restored(a[0].(string), a[1].(string)).Sum(nil)) })
 	natives["slices.Repeat"] = func(in *interp, fr *frame, at syntax.Node, fn *check.Func, args []Value) (Value, *abrupt) {
 		xs, n := args[0].(sliceV), args[1].(int64)
 		// The work and the bytes are paid before the copy; a count Go
@@ -62,4 +85,11 @@ func registerNativesbits() {
 		}
 		return out, nil
 	}
+}
+
+// sha256State is a Go SHA-256 digest that saves and restores its state.
+type sha256State interface {
+	hash.Hash
+	encoding.BinaryMarshaler
+	encoding.BinaryUnmarshaler
 }
