@@ -30,7 +30,14 @@ const (
 	orAgg                  // a value built of parts, a later one may leave (parts.go)
 	orReturn               // if n > cond { return n }
 	orQLoop                // for rV in qK.Values() { … }: each element owned (Q7)
+	orOnExit               // scope.OnExit() { … }: an exit action on run's frame (Guarantees only)
 )
+
+// exitSpin is the count of the polling loop an exit action or a Close
+// runs before it prints, in Guarantees' programs: more than one poll
+// period of an amortized back edge (POLL-AMORT polls once per 1024), so
+// the loop reaches a poll while a stop is pending, which its mask ignores.
+const exitSpin = 5000
 
 type orStmt struct {
 	kind      orKind
@@ -73,7 +80,11 @@ type orGen struct {
 	depth    int
 	queues   []orStmt // the queue loops, by queue number (no stop case has one)
 	stopCase bool
-	n        int // run's argument
+	n        int  // run's argument
+	guar     bool // Guarantees: exit actions, spins and polling releases
+	kinds    int  // the statement kinds a draw picks from
+	spin     int  // Guarantees: the stop case's spin shape (spinShapes)
+	exits    int  // Guarantees: exit actions placed at depth 1
 }
 
 func (g *orGen) owned() []int {
@@ -145,7 +156,7 @@ func (g *orGen) stmt() orStmt {
 		}
 	}
 	for {
-		switch k := orKind(g.r.IntN(15)); k {
+		switch k := orKind(g.r.IntN(g.kinds)); k {
 		case orAgg:
 			return orStmt{kind: orAgg, agg: g.aggregate()}
 		case orReturn:
@@ -231,19 +242,60 @@ func (g *orGen) stmt() orStmt {
 			if !g.stop || g.depth != 1 {
 				continue
 			}
+			if g.guar && len(g.owned()) == 0 && g.exits == 0 {
+				continue // Guarantees' stop releases something (I2)
+			}
 			g.stop = false
+			if g.guar {
+				// The task spins in a loop only the stop ends (spin).
+				return orStmt{kind: orStop, cond: g.spin}
+			}
 			return orStmt{kind: orStop}
+		case orOnExit:
+			if !g.guar || g.depth > 3 {
+				continue
+			}
+			if g.depth == 1 {
+				g.exits++
+			}
+			s := orStmt{kind: orOnExit, id: g.id(), bad: g.bad()}
+			if g.r.IntN(2) == 0 {
+				s.loops = exitSpin
+			}
+			return s
 		}
 	}
 }
 
 // Generate is the program of one seed and its expected output.
-func Generate(seed int) (string, string) {
+func Generate(seed int) (string, string) { return generate(seed, false) }
+
+// Guarantees is Generate's program with the dynamic guarantees that the
+// IR must keep beside the releases (irspike TestIRGuaranteeModel): an
+// exit action at any depth, registered on run's frame (one last-first
+// list with its owned values, runtime.md Exit actions), some raising a
+// defect and some running a polling loop first; a Close that runs a
+// polling loop before it prints; and a stop point whose task then spins
+// in a loop that only the stop ends, in one of four shapes (spinShapes).
+// A release that runs while the stop is pending runs masked to its end
+// (I2), and the stop is seen at a back edge (I1).
+func Guarantees(seed int) (string, string) { return generate(seed, true) }
+
+func generate(seed int, guar bool) (string, string) {
+	kinds := 15
+	if guar {
+		kinds = 16
+	}
 	for sub := 0; ; sub++ {
 		r := rand.New(rand.NewPCG(uint64(seed), uint64(sub)))
 		stop := r.IntN(3) == 0
+		spin := 0
+		if guar {
+			// Half of Guarantees' seeds stop, each spin shape in turn.
+			stop, spin = seed%2 == 0, 1+(seed/2)%4
+		}
 		n := 1 + r.IntN(4)
-		g := &orGen{r: r, state: map[int]int{}, mut: map[int]bool{}, stop: stop, stopCase: stop, n: n}
+		g := &orGen{r: r, state: map[int]int{}, mut: map[int]bool{}, stop: stop, stopCase: stop, n: n, guar: guar, kinds: kinds, spin: spin}
 		body := g.block(3 + r.IntN(6))
 		if stop && g.stop {
 			continue // no stop point was placed
@@ -259,7 +311,7 @@ func Generate(seed int) (string, string) {
 			// programs.
 			continue
 		}
-		return orSource(body, n, stop, g.queues), want
+		return orSource(body, n, stop, g.queues, guar), want
 	}
 }
 
@@ -329,14 +381,103 @@ func boom(n int, c int) {
 
 `
 
-func orSource(body []orStmt, n int, stop bool, queues []orStmt) string {
+// preludeClose is orPrelude's Close; guarClose is Guarantees' Close: it runs a
+// polling loop before it prints, so a release that runs while a stop is
+// pending prints its line only when its mask holds (I2).
+const preludeClose = `func Close(r Res) needs Console {
+	Console.Println("close \(r.id)")
+`
+
+var guarClose = fmt.Sprintf(`func Close(r Res) needs Console {
+	let mut j = 0
+	for _ in 0..%d {
+		j = (j * 31 + r.id) %% 1000003
+	}
+	if j >= 0 {
+		Console.Println("close \(r.id)")
+	}
+`, exitSpin)
+
+// spinShapes are the loops a stopped task spins in, spinK for the stop
+// point's cond K: one that only a stop ends, each in a frame that polls
+// (it needs Console). Their iterations end: spin1 in an if whose arm
+// breaks (the back-edge poll follows the if), spin2 in a continue (the
+// poll precedes the continue; the body's last statement is a break),
+// spin3 in a plain statement of a counted loop, spin4 in an if whose arm
+// returns (an if with no else does not terminate, ir_end.go).
+const spinShapes = `func spin1(n int) needs Console {
+	let mut k = n
+	for {
+		k = k + 1
+		if k < 0 {
+			break
+		}
+	}
+	Console.Println("spun \(k)")
+}
+
+func spin2(n int) needs Console {
+	let mut k = n
+	for {
+		k = k + 1
+		if k > 0 {
+			continue
+		}
+		break
+	}
+	Console.Println("spun \(k)")
+}
+
+func spin3(n int) needs Console {
+	let mut k = n
+	for i in 0..4611686018427387904 {
+		k = (k * 31 + i) % 1000003
+	}
+	Console.Println("spun \(k)")
+}
+
+func spin4(n int) needs Console {
+	let mut k = n
+	for {
+		k = k + 1
+		if k < 0 {
+			Console.Println("spun \(k)")
+			return
+		}
+	}
+}
+
+`
+
+// orHasExit reports an exit action in list.
+func orHasExit(list []orStmt) bool {
+	for _, s := range list {
+		if s.kind == orOnExit || orHasExit(s.body) || orHasExit(s.els) {
+			return true
+		}
+	}
+	return false
+}
+
+func orSource(body []orStmt, n int, stop bool, queues []orStmt, guar bool) string {
 	var b strings.Builder
 	if stop {
-		b.WriteString("import queue\nimport task\n\n")
+		b.WriteString("import queue\nimport task\n")
 	} else if len(queues) > 0 {
-		b.WriteString("import queue\n\n")
+		b.WriteString("import queue\n")
 	}
-	b.WriteString(orPrelude)
+	if orHasExit(body) {
+		b.WriteString("import scope\n")
+	}
+	if stop || len(queues) > 0 || orHasExit(body) {
+		b.WriteString("\n")
+	}
+	if guar {
+		b.WriteString(strings.Replace(orPrelude, preludeClose, guarClose, 1))
+		b.WriteString(spinShapes)
+	} else {
+		b.WriteString(orPrelude)
+	}
 	b.WriteString(orPartsPrelude)
 	if len(queues) > 0 {
 		b.WriteString(orQueuePrelude)
@@ -470,7 +611,24 @@ func orWrite(b *strings.Builder, list []orStmt, depth int, muts map[int]bool) {
 		case orBoom:
 			fmt.Fprintf(b, "%sboom(n, %d)\n", ind, s.cond)
 		case orStop:
+			if s.cond > 0 {
+				// "stopping" before the push: main waits in Pop, so no stop is
+				// pending yet, and every line after it runs after the stop.
+				fmt.Fprintf(b, "%sConsole.Println(\"stopping\")\n%stry q.Push(1)\n%sspin%d(n)\n", ind, ind, ind, s.cond)
+				continue
+			}
 			fmt.Fprintf(b, "%stry q.Push(1)\n%slet _ = try hang.Pop()\n", ind, ind)
+		case orOnExit:
+			fmt.Fprintf(b, "%sscope.OnExit() {\n", ind)
+			if s.loops > 0 {
+				fmt.Fprintf(b, "%s\tlet mut j = 0\n%s\tfor _ in 0..%d {\n%s\t\tj = (j * 31 + %d) %% 1000003\n%s\t}\n%s\tif j >= 0 {\n%s\t\tConsole.Println(\"exit %d\")\n%s\t}\n", ind, ind, s.loops, ind, s.id, ind, ind, ind, s.id, ind)
+			} else {
+				fmt.Fprintf(b, "%s\tConsole.Println(\"exit %d\")\n", ind, s.id)
+			}
+			if s.bad {
+				fmt.Fprintf(b, "%s\tUnreachable(\"exit %d\")\n", ind, s.id)
+			}
+			fmt.Fprintf(b, "%s}\n", ind)
 		case orAgg:
 			s.agg.write(b, ind)
 		case orReturn:
@@ -499,6 +657,10 @@ type orModel struct {
 	// replaced is set when an assignment replaced a value still owned
 	// (R41): the run releases the old value at the assignment.
 	replaced bool
+	// top is the scope of run's body: an exit action registers on run's
+	// frame, whose list is that scope's, last first with its owned values
+	// (runtime.md Exit actions 5).
+	top int
 }
 
 type orEntry struct {
@@ -511,6 +673,8 @@ type orEntry struct {
 	// silent marks a value whose release writes no line (a Snk: only its
 	// defect shows).
 	silent bool
+	// exit marks an exit action (Guarantees): its run writes "exit ID".
+	exit bool
 }
 
 // orExit is how a statement list ends.
@@ -537,7 +701,10 @@ func (m *orModel) release(e *orEntry) bool {
 		}
 		return bad
 	}
-	if !e.silent {
+	switch {
+	case e.exit:
+		m.say("exit %d", e.id)
+	case !e.silent:
 		m.say("close %d", e.id)
 	}
 	if e.bad {
@@ -592,6 +759,7 @@ func (m *orModel) run(body []orStmt, stop bool) (string, bool) {
 		}
 		m.left = append(m.left, append([]orEntry(nil), q.elems...))
 	}
+	m.top = m.nextSc + 1 // the scope m.block opens next
 	x := m.block(body)
 	reached := x == exStop
 	// The frame's End: every entry left, last first.
@@ -733,7 +901,15 @@ func (m *orModel) stmt(s orStmt, sc int) orExit {
 			return exDefect
 		}
 	case orStop:
+		if s.cond > 0 {
+			m.say("stopping")
+		}
 		return exStop
+	case orOnExit:
+		// Registered on run's frame wherever it stands; it runs when run
+		// ends, on every exit, masked (a defect in it joins the exit, and
+		// the rest of the list still runs).
+		m.push(&orEntry{id: s.id, bad: s.bad, scope: m.top, exit: true})
 	case orAgg:
 		return m.aggregate(s.agg, sc)
 	case orReturn:
@@ -759,5 +935,5 @@ func Reassign() (string, string) {
 		{kind: orUse, w: 1},
 	}
 	want, _ := (&orModel{n: 1}).run(body, false)
-	return orSource(body, 1, false, nil), want
+	return orSource(body, 1, false, nil, false), want
 }
