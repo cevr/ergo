@@ -8,7 +8,6 @@ import (
 	"slices"
 
 	"ergo.local/prototype/internal/sketch/build"
-	"ergo.local/prototype/internal/sketchfront"
 	"ergo.local/prototype/internal/toolchain"
 )
 
@@ -33,7 +32,7 @@ func HookedBuild(work, overlay, bin string) (*exec.Cmd, error) {
 	if err != nil {
 		return nil, err
 	}
-	patched, err := sketchfront.PinnedRelease(selected, root, &pins, io.Discard)
+	patched, err := toolchain.PinnedRelease(selected, root, &pins, io.Discard)
 	if err != nil {
 		return nil, err
 	}

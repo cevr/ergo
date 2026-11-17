@@ -62,7 +62,6 @@ import (
 	"ergo.local/prototype/internal/opcount"
 	"ergo.local/prototype/internal/proclimit"
 	"ergo.local/prototype/internal/sketch/build"
-	"ergo.local/prototype/internal/sketchfront"
 	"ergo.local/prototype/internal/toolchain"
 )
 
@@ -634,7 +633,7 @@ func patchedRelease(log io.Writer) (toolchain.Patched, error) {
 	if err != nil {
 		return toolchain.Patched{}, err
 	}
-	return sketchfront.PinnedRelease(selected, root, &pins, log)
+	return toolchain.PinnedRelease(selected, root, &pins, log)
 }
 
 var goLinePattern = regexp.MustCompile(`(?m)^go [0-9.]+$`)

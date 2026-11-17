@@ -13,6 +13,7 @@ import (
 
 	"ergo.local/prototype/internal/sketch/check"
 	"ergo.local/prototype/internal/sketch/syntax"
+	"ergo.local/prototype/internal/toolchain"
 	runtimefiles "ergo.local/prototype/runtime"
 	v1 "ergo.local/prototype/runtime/v1"
 )
@@ -29,7 +30,7 @@ const (
 	runtimeDir    = "ergo"
 	runtimeImport = runtimeModule + "/runtime/v1"
 	taskImport    = runtimeModule + "/runtime/rt"
-	goVersion     = "1.27"
+	goVersion     = toolchain.GoVersion
 )
 
 // File is one file of the emitted Go module, at a slash-separated path
@@ -45,7 +46,7 @@ type File struct {
 // which a test build's reachability laws call (machinelaws.go). The lowered main runs
 // under v1.Main, whose defect report names Ergo call sites (#230).
 func Runtime() []File {
-	files := []File{{Path: runtimeDir + "/go.mod", Data: []byte("module " + runtimeModule + "\n\ngo " + goVersion + "\n")}}
+	files := []File{{Path: runtimeDir + "/go.mod", Data: toolchain.RuntimeGoMod()}}
 	// Every leaf of runtime/v1 is copied with it: a program imports only
 	// the leaves it calls (rtRef), and the Go linker reads only imported
 	// packages, so a leaf it does not import costs it no byte. The gofmt

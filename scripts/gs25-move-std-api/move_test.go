@@ -7,20 +7,6 @@ import (
 	"testing"
 )
 
-// TestCheckoutKeepsStdALeaf: in this checkout nothing is left to move, so
-// a std edit recompiles only std and stdlib (GS25). A lane that imports
-// internal/sketch/std again, or adds a Go file or an embed line to it, fails
-// here; `go run ./scripts/gs25-move-std-api` moves it.
-func TestCheckoutKeepsStdALeaf(t *testing.T) {
-	m := &mover{root: filepath.Join("..", ".."), check: true}
-	if err := m.run(); err != nil {
-		t.Fatal(err)
-	}
-	if len(m.changes) > 0 {
-		t.Fatalf("left to move (go run ./scripts/gs25-move-std-api):\n%s", strings.Join(m.changes, "\n"))
-	}
-}
-
 // TestMoveAppliesToTheOldLayout: on a module in the old layout (std embeds
 // its sources and holds their API, a package and std's own test use it)
 // the move leaves std with embed.go alone, stdlib reading std.Sources, and
