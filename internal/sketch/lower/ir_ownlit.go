@@ -225,15 +225,15 @@ func (b *irBuilder) taskLocalOK(s *refSite, ip *inPlaceLit, list []syntax.Expr) 
 }
 
 // programStarts reports whether a package the program reaches may start a
-// task (check.StartsTasks): the root, each library it reaches, or any Go
-// package (import go).
+// task (check.StartsTasks): the root, each library it reaches, or a Go
+// package (import go) that is not pure.
 func (b *irBuilder) programStarts() bool {
 	l := b.l
 	libs := l.libraries() // fills l.goPkgs too
-	if len(l.goPkgs) > 0 || check.StartsTasks(l.pkg) {
+	if check.StartsTasks(l.pkg) {
 		return true
 	}
-	for _, p := range libs {
+	for _, p := range append(libs, l.goPkgs...) {
 		if check.StartsTasks(p) {
 			return true
 		}

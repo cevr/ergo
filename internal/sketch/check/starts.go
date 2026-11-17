@@ -1,10 +1,14 @@
 package check
 
-import v1 "ergo.local/prototype/runtime/v1"
+import (
+	"slices"
+
+	v1 "ergo.local/prototype/runtime/v1"
+)
 
 // StartsTasks reports whether code of p may start a task: a goroutine that
 // runs while the task that started it goes on (FORK-REFFUSE). A Go package
-// (import go) may; so may a package with an extern whose runtime body may
+// (import go) may, unless it is pure (pureGoPackage); so may a package with an extern whose runtime body may
 // start a goroutine (v1.StartsTasks: the reviewed table of runtime/rt,
 // runtime/v1 and its leaves) or whose body was not reviewed (a module's
 // own body, a user extern of a Go package's function). A Go builtin
@@ -20,7 +24,7 @@ func StartsTasks(p *Package) bool {
 		return false
 	}
 	if p.Host() {
-		return true
+		return !pureGoPackage(p.Path)
 	}
 	for _, f := range p.Funcs {
 		if f.Decl == nil || f.Decl.Extern == nil {
@@ -35,4 +39,13 @@ func StartsTasks(p *Package) bool {
 		}
 	}
 	return false
+}
+
+// pureGoPackage reports whether the Go package path is pure (v1.PureImports:
+// math/bits, strings, …): it computes on values and starts no goroutine.
+// Follow-up: POLL-ENTRY's per-function fact (Footprint.Inert, MAPCOPY
+// 492e4045d: a Go call that is memory-only and takes no function) answers
+// this for any Go package, with no list.
+func pureGoPackage(path string) bool {
+	return slices.Contains(v1.PureImports, path)
 }

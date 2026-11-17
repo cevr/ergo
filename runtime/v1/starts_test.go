@@ -97,6 +97,7 @@ func TestTaskStartersAreListed(t *testing.T) {
 		{Path, "Ref.Get", false, true},
 		{rtPath, "Sleep", false, true},
 		{"example.com/m", "Go", true, false},
+		{"math/bits", "Mul64", false, true},
 	} {
 		if starts, known := StartsTasks(c.path, c.name); starts != c.starts || known != c.known {
 			t.Errorf("StartsTasks(%q, %q) = %v, %v; want %v, %v", c.path, c.name, starts, known, c.starts, c.known)

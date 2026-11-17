@@ -455,6 +455,8 @@ func StartsTasks(path, name string) (starts, known bool) {
 		return taskStarters["rt."+name], true
 	case Owns(path):
 		return taskStarters[name], true
+	case slices.Contains(PureImports, path):
+		return false, true // a pure Go package computes on values
 	}
 	return true, false
 }
