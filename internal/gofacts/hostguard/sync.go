@@ -91,7 +91,22 @@ func syncGuard(target string, call func(p *probe)) error {
 	return nil
 }
 
-var probeFlag sync.Once
+var probeFlag sync.Mutex
+
+// commandLineFlag defines and sets one flag of the command line, when the
+// command line has none of that name, so the guards of flag.Visit (set
+// flags) and flag.VisitAll (defined flags) have a flag to call back on
+// whichever process runs them: a test binary defines the testing flags,
+// and go run ./scripts/stdlaws defines none, so without it VisitAll's
+// verdict depended on the process (HG-VISITALL).
+func commandLineFlag() {
+	probeFlag.Lock()
+	defer probeFlag.Unlock()
+	if flag.Lookup("gofacts.probe") == nil {
+		flag.Bool("gofacts.probe", false, "set by the sync guards of flag.Visit and flag.VisitAll")
+		_ = flag.Set("gofacts.probe", "true")
+	}
+}
 
 func syncCalls() map[string]func(p *probe) {
 	rf := func(p *probe) func(rune) bool { return func(rune) bool { p.hit(); return false } }
@@ -163,14 +178,8 @@ func syncCalls() map[string]func(p *probe) {
 		"regexp.Regexp.ReplaceAllStringFunc": func(p *probe) {
 			regexp.MustCompile("a").ReplaceAllStringFunc("aa", func(s string) string { p.hit(); return s })
 		},
-		"flag.Visit": func(p *probe) {
-			probeFlag.Do(func() {
-				flag.Bool("gofacts.probe", false, "set by the sync guard of flag.Visit")
-				_ = flag.Set("gofacts.probe", "true")
-			})
-			flag.Visit(visit(p))
-		},
-		"flag.VisitAll":         func(p *probe) { flag.VisitAll(visit(p)) },
+		"flag.Visit":            func(p *probe) { commandLineFlag(); flag.Visit(visit(p)) },
+		"flag.VisitAll":         func(p *probe) { commandLineFlag(); flag.VisitAll(visit(p)) },
 		"flag.FlagSet.Visit":    func(p *probe) { flagSet().Visit(visit(p)) },
 		"flag.FlagSet.VisitAll": func(p *probe) { flagSet().VisitAll(visit(p)) },
 		"go/ast.Inspect": func(p *probe) {

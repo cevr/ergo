@@ -20,6 +20,15 @@
     {"name":"ffi-effect-bind-unguarded","origin":"wf10 np4f GBX6","file":"internal/gobind/map.go","from":"needs != \"\" && !sm.ctx && effectActs(target) {","to":"needs != \"\" && !sm.ctx {","rule":"interop.md Purity and authority, memory-only (GBX6): ergo bind go writes a memory-only row only on its guard line current and validated.","killers":["internal/gobind:TestEffectTierActsOnlyValidated"]},
     {"name":"ffi-effect-guard-one-state","origin":"wf10 np4f GBX6","file":"internal/gofacts/hostguard/effect.go","from":"\tfor i, s := range []ambient{a, b} {\n\t\trestore, err := s.enter()\n\t\tif err != nil {\n\t\t\treturn []EffectDiff","to":"\tfor i, s := range []ambient{a, a} {\n\t\t_ = b\n\t\trestore, err := s.enter()\n\t\tif err != nil {\n\t\t\treturn []EffectDiff","rule":"interop.md Purity and authority, memory-only (GBX6): the memory-only guard runs each row under two host states.","killers":["internal/gofacts/hostguard:TestEffectsHold"]},
     {"name":"ffi-effect-row-unguarded","origin":"wf10 np4f GBX6","file":"internal/gofacts/hostguard/effect.go","from":"\t\t\"sync/atomic.Int64.Or\": func(r *rand.Rand) effectRun {","to":"\t\t\"sync/atomic.Int64.Or-gone\": func(r *rand.Rand) effectRun {","rule":"interop.md Purity and authority, memory-only (GBX6): every memory-only row has a guarded call.","killers":["internal/gofacts/hostguard:TestEffectsHold"]},
-    {"name":"ffi-effect-stale-source","origin":"wf10 np4f GBX6","file":"internal/gofacts/effect.go","from":"Source: \"f55e2110ad02\"","to":"Source: \"000000000000\"","rule":"interop.md Purity and authority, memory-only (GBX6): a memory-only row holds its declaration's hash; another hash is reviewed again.","killers":["internal/gofacts:TestVouchedRowsReviewed"]}
+    {"name":"ffi-effect-stale-source","origin":"wf10 np4f GBX6","file":"internal/gofacts/effect.go","from":"Source: \"f55e2110ad02\"","to":"Source: \"000000000000\"","rule":"interop.md Purity and authority, memory-only (GBX6): a memory-only row holds its declaration's hash; another hash is reviewed again.","killers":["internal/gofacts:TestVouchedRowsReviewed"]},
+    {
+      "name": "hg-visitall-needs-a-flag",
+      "origin": "wf10 HG-VISITALL",
+      "file": "internal/gofacts/hostguard/sync.go",
+      "from": "func(p *probe) { commandLineFlag(); flag.VisitAll(visit(p)) },",
+      "to": "func(p *probe) { flag.VisitAll(visit(p)) },",
+      "rule": "interop.md Foreign facts 7: a guard's verdict is a function of the Go code it guards, not of the process that runs it: flag.VisitAll's guard defines the flag it calls back on, so go run ./scripts/stdlaws and a test binary agree.",
+      "killers": ["internal/gofacts/hostguard:TestSyncCallbacksHold"]
+    }
   ]
 }

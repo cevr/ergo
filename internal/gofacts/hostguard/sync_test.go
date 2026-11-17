@@ -1,6 +1,7 @@
 package hostguard
 
 import (
+	"flag"
 	"strings"
 	"testing"
 
@@ -13,7 +14,8 @@ import (
 // goroutine and one that keeps it for its next call, are refuted.
 //
 // Mutants it alone catches: ffi-sync-row-unguarded (a row with no guarded
-// call), ffi-sync-guard-goroutine-blind, ffi-sync-guard-one-call.
+// call), ffi-sync-guard-goroutine-blind, ffi-sync-guard-one-call, and
+// hg-visitall-needs-a-flag (VisitAll's guard takes the process's flags).
 func TestSyncCallbacksHold(t *testing.T) {
 	calls := syncCalls()
 	for target, reason := range v1.GoSyncCallbacks {
@@ -54,6 +56,17 @@ func TestSyncCallbacksHold(t *testing.T) {
 	} {
 		if err := syncGuard(name, c.call); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("a planted false row %s passes the sync guard: %v, want %q", name, err, c.want)
+		}
+	}
+	// The command line's guards hold in a process that defines no flag,
+	// as go run ./scripts/stdlaws is, not only in a test binary, which
+	// defines the testing flags (HG-VISITALL).
+	saved := flag.CommandLine
+	defer func() { flag.CommandLine = saved }()
+	for _, target := range []string{"flag.Visit", "flag.VisitAll"} {
+		flag.CommandLine = flag.NewFlagSet("noflags", flag.ContinueOnError)
+		if err := syncGuard(target, calls[target]); err != nil {
+			t.Errorf("with no flag defined: %v", err)
 		}
 	}
 }
