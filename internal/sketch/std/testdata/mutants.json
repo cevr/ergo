@@ -607,6 +607,36 @@
       "rule": "time.Times saturates a negative product at the smallest duration and a positive one at the largest.",
       "anchor": {"tests":["lower:TestStdMatchesGo"]},
       "killers": ["lower:TestStdMatchesGo"]
+    },
+    {
+      "name": "np4f13-sortfunc-reversed",
+      "origin": "wf10 NP4f-13",
+      "file": "internal/sketch/std/slices/slices.ergo",
+      "from": "func SortFunc[T](xs []T, compare func(a T, b T) int) []T { slices.SortFunc(xs, compare) }",
+      "to": "func SortFunc[T](xs []T, compare func(a T, b T) int) []T { slices.SortFunc(xs, func(a T, b T) int { compare(b, a) }) }",
+      "rule": "slices.SortFunc orders by compare as given, as Go's SortFunc does.",
+      "anchor": {"tests":["lower:TestStdMatchesGo"]},
+      "killers": ["lower:TestStdMatchesGo"]
+    },
+    {
+      "name": "np4f13-stable-is-unstable",
+      "origin": "wf10 NP4f-13",
+      "file": "internal/sketch/std/slices/slices.ergo",
+      "from": "func SortStableFunc[T](xs []T, compare func(a T, b T) int) []T { slices.SortStableFunc(xs, compare) }",
+      "to": "func SortStableFunc[T](xs []T, compare func(a T, b T) int) []T { slices.SortFunc(xs, compare) }",
+      "rule": "slices.SortStableFunc keeps equal elements in their order in xs.",
+      "anchor": {"tests":["lower:TestStdMatchesGo"]},
+      "killers": ["lower:TestStdMatchesGo"]
+    },
+    {
+      "name": "np4f13-stable-reversed",
+      "origin": "wf10 NP4f-13",
+      "file": "internal/sketch/std/slices/slices.ergo",
+      "from": "func SortStableFunc[T](xs []T, compare func(a T, b T) int) []T { slices.SortStableFunc(xs, compare) }",
+      "to": "func SortStableFunc[T](xs []T, compare func(a T, b T) int) []T { slices.SortStableFunc(xs, func(a T, b T) int { compare(b, a) }) }",
+      "rule": "slices.SortStableFunc orders by compare as given.",
+      "anchor": {"tests":["lower:TestStdMatchesGo"]},
+      "killers": ["lower:TestStdMatchesGo"]
     }
   ]
 }
