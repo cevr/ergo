@@ -20,9 +20,7 @@ import "testing"
 // indices yields the values), seqview-pos-binding (the position slot's
 // view binds the value slot), seqview-sense-unchecked (a loop that stops
 // when yield says go on is a view), seqview-param-unchecked (a loop over
-// a package let is a view of the parameter), seqview-call-unchecked (a
-// Seq from an operation, a queue's Values, reaches the view's test
-// without a function).
+// a package let is a view of the parameter).
 func TestIRSeqViewsMatchSource(t *testing.T) {
 	f7Property(t, "TestIRSeqViewsMatchSource", GenerateSeqViews, seqViewFuncs...)
 }

@@ -64,7 +64,9 @@ func GenerateSeqViews(seed uint64) string {
 	b.WriteString("let base = []int{5, 6, 7}\n\n")
 	b.WriteString("func firstOnly(xs []int) Seq[int] {\n\tSeq[int](func(yield func(v int) bool) {\n\t\tfor x in xs {\n\t\t\tif yield(x) {\n\t\t\t\treturn\n\t\t\t}\n\t\t}\n\t})\n}\n\n")
 	b.WriteString("func fixed(xs []int) Seq[int] {\n\tSeq[int](func(yield func(v int) bool) {\n\t\tfor x in base {\n\t\t\tif !yield(x) {\n\t\t\t\treturn\n\t\t\t}\n\t\t}\n\t})\n}\n\n")
-	b.WriteString("func nearViews(xs []int) int {\n\tlet mut h = 9\n\tfor v in firstOnly(xs) {\n\t\th = h * 31 + v\n\t}\n\tfor v in fixed(xs) {\n\t\th = h * 7 + v\n\t}\n\th\n}\n\n")
+	// Each in its own function, so the other's fallback does not hide it.
+	b.WriteString("func nearFirst(xs []int) int {\n\tlet mut h = 9\n\tfor v in firstOnly(xs) {\n\t\th = h * 31 + v\n\t}\n\th\n}\n\n")
+	b.WriteString("func nearFixed(xs []int) int {\n\tlet mut h = 9\n\tfor v in fixed(xs) {\n\t\th = h * 7 + v\n\t}\n\th\n}\n\n")
 	// The other Seqs: a user function's, one held in a local and a queue's keep
 	// their closures (no view), and must still run.
 	b.WriteString("func evens(xs []int) Seq[int] {\n\tSeq[int](func(yield func(v int) bool) {\n\t\tfor x in xs {\n\t\t\tif x % 2 == 0 && !yield(x) {\n\t\t\t\treturn\n\t\t\t}\n\t\t}\n\t})\n}\n\n")
@@ -96,7 +98,8 @@ func GenerateSeqViews(seed uint64) string {
 		}
 		fmt.Fprintf(&b, "\tConsole.Println(\"\\(drain(try fill(%d)))\")\n", n)
 		fmt.Fprintf(&b, "\tConsole.Println(\"\\(userViews(%s, %d))\")\n", xs, g.n(10))
-		fmt.Fprintf(&b, "\tConsole.Println(\"\\(nearViews(%s))\")\n", xs)
+		fmt.Fprintf(&b, "\tConsole.Println(\"\\(nearFirst(%s))\")\n", xs)
+		fmt.Fprintf(&b, "\tConsole.Println(\"\\(nearFixed(%s))\")\n", xs)
 	}
 	b.WriteString("}\n")
 	return b.String()
