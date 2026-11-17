@@ -35,11 +35,11 @@ type Conflict { Id int, State string, Asked string }
 func Step(s State, sig Signal) Decision[State, State] {
 	match (s, sig) {
 	case (Queued, Start):
-		Enter[State]{Next: Running}
+		Enter{Next: Running}
 	case (Queued | Running, Cancel):
-		Enter[State]{Next: Cancelled}
+		Enter{Next: Cancelled}
 	case (Running, Finish):
-		Enter[State]{Next: Done}
+		Enter{Next: Done}
 	case (Queued, Finish), (Running, Start):
 		Ignore
 	case (Done, Start), (Done, Finish), (Done, Cancel):
@@ -54,9 +54,9 @@ func Step(s State, sig Signal) Decision[State, State] {
 func Timer(s State) Option[Timeout[Signal]] {
 	match s {
 	case Queued:
-		Some[Timeout[Signal]]{Value: Timeout[Signal]{In: QueueFor, Signal: Start}}
+		Some{Value: Timeout{In: QueueFor, Signal: Start}}
 	case Running:
-		Some[Timeout[Signal]]{Value: Timeout[Signal]{In: RunFor, Signal: Finish}}
+		Some{Value: Timeout{In: RunFor, Signal: Finish}}
 	case Done, Cancelled:
 		None
 	}
@@ -78,13 +78,13 @@ func Settle(j Job, now time.Time) Job {
 		match Timer(at.State) {
 		case None:
 			return at
-		case Some[Timeout[Signal]] as t:
-			let due = at.Since.Add(t.Value.In)
+		case Some{Value: t}:
+			let due = at.Since.Add(t.In)
 			if now.Before(due) {
 				return at
 			}
-			match Step(at.State, t.Value.Signal) {
-			case Enter[State] as e:
+			match Step(at.State, t.Signal) {
+			case Enter as e:
 				at = Job{..at, State: e.Next, Since: due}
 			case _:
 				return at
@@ -98,7 +98,7 @@ func Settle(j Job, now time.Time) Job {
 func Apply(j Job, sig Signal, now time.Time) Job fails Conflict {
 	let settled = Settle(j, now)
 	match Step(settled.State, sig) {
-	case Enter[State] as e:
+	case Enter as e:
 		Job{..settled, State: e.Next, Since: now}
 	case Reject:
 		Conflict{Id: j.Id, State: Name(settled.State), Asked: SignalName(sig)}

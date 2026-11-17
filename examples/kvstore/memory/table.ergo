@@ -20,8 +20,8 @@ func NewTable() Table { Table{entries: sync.NewRef[Map[string, string]](Map[stri
 // Get is the value of key.
 func Get(t Table, key string) string fails kv.Missing | kv.Broken {
 	match t.entries.Get().Get(key) {
-	case Some[string] as v:
-		v.Value
+	case Some{Value: v}:
+		v
 	case None:
 		kv.Missing{Key: key}
 	}

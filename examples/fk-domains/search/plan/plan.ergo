@@ -105,7 +105,7 @@ func Next(st Input) Planned {
 		}
 	case NotLoaded:
 		if st.NeedsWhole {
-			return Planned{Next: Some[Range]{Value: Range{Offset: 0, Limit: st.Size}}, Steps: 1}
+			return Planned{Next: Some{Value: Range{Offset: 0, Limit: st.Size}}, Steps: 1}
 		}
 	}
 	let mut steps = 1
@@ -115,7 +115,7 @@ func Next(st Input) Planned {
 		match st.Ranges[k] {
 		case Loaded:
 		case NotLoaded:
-			return Planned{Next: Some[Range]{Value: RangeAt(st.Size, k)}, Steps: steps}
+			return Planned{Next: Some{Value: RangeAt(st.Size, k)}, Steps: steps}
 		case Loading, Failed:
 			return Planned{Next: None, Steps: steps}
 		}

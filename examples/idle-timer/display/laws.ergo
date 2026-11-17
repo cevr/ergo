@@ -28,9 +28,9 @@ func timed(trace []machines.Timed[Signal], end duration) Run needs time.Clock | 
 		return Run{Last: Suspended{P: Standard()}, Told: []Event{}}
 	}
 	match o {
-	case machines.Running[Display, Event] as r:
+	case machines.Running as r:
 		Run{Last: r.State, Told: r.Emitted}
-	case machines.Finished[Display, Event] as f:
+	case machines.Finished as f:
 		Run{Last: f.State, Told: f.Emitted}
 	}
 }
@@ -39,7 +39,7 @@ func pick(n int, count int) int { ((n % count) + count) % count }
 
 func ms(n int) duration { duration(int64(n) * 1000000) }
 
-func at(t duration, s Signal) machines.Timed[Signal] { machines.Timed[Signal]{At: t, Signal: s} }
+func at(t duration, s Signal) machines.Timed[Signal] { machines.Timed{At: t, Signal: s} }
 
 // Count is how many of es are the event the word names.
 func Count(es []Event, word string) int {
@@ -68,17 +68,17 @@ func Count(es []Event, word string) int {
 // to Suspended is an Emit, which tells its event.
 func endsTold(d Decision[Display, Event]) bool {
 	match d {
-	case Emit[Display, Event], Tell[Display, Event]:
+	case Emit, Tell:
 		true
-	case Enter[Display] as e:
+	case Enter as e:
 		Name(e.Next) != "suspended"
-	case Stay[Display] as st:
+	case Stay as st:
 		Name(st.Next) != "suspended"
 	case Ignore:
 		true
 	case Reject:
 		true
-	case Done[Event]:
+	case Done:
 		false
 	}
 }

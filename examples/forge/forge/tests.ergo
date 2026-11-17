@@ -43,8 +43,8 @@ test OresExtendTheWait {
 	let end, _ = Run(Start(Rack()), []Signal{Ore{At: 1s, Worth: 25}, Ore{At: 20s, Worth: 25}, Tick{At: 40s}})
 	assert CreditOf(end) == 50
 	match Deadline(end) {
-	case Some[duration] as d:
-		assert d.Value == 50s
+	case Some{Value: d}:
+		assert d == 50s
 	case None:
 		assert false
 	}

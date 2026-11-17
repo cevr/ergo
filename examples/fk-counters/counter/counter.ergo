@@ -16,9 +16,9 @@ func Initial() Count { Count{N: 0} }
 func Step(c Count, s Signal) Decision[Count, Never] {
 	match s {
 	case Increment:
-		Stay[Count]{Next: Count{N: c.N + 1}}
+		Stay{Next: Count{N: c.N + 1}}
 	case Decrement:
-		Stay[Count]{Next: Count{N: c.N - 1}}
+		Stay{Next: Count{N: c.N - 1}}
 	}
 }
 

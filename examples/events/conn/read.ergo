@@ -7,8 +7,8 @@ func Count(e json.Elements[Event]) Tally fails json.Malformed | io.ReadFailed | 
 	let mut t = Empty
 	for {
 		match try e.Next() {
-		case Some[Event] as s:
-			t = Add(t, s.Value)
+		case Some{Value: s}:
+			t = Add(t, s)
 		case None:
 			return t
 		}

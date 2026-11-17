@@ -23,8 +23,8 @@ func intern(t *dense.Counted[vt.Style], st vt.Style) dense.Opt[vt.Style] {
 // retain counts one more holder of id.
 func retain(t *dense.Counted[vt.Style], id dense.Opt[vt.Style]) {
 	match dense.Unpack(id) {
-	case Some[dense.ID[vt.Style]] as held:
-		t.Use(held.Value)
+	case Some{Value: held}:
+		t.Use(held)
 	case None:
 	}
 }
@@ -32,8 +32,8 @@ func retain(t *dense.Counted[vt.Style], id dense.Opt[vt.Style]) {
 // release counts one holder of id less; at 0 its style leaves the set.
 func release(t *dense.Counted[vt.Style], id dense.Opt[vt.Style]) {
 	match dense.Unpack(id) {
-	case Some[dense.ID[vt.Style]] as held:
-		t.Release(held.Value)
+	case Some{Value: held}:
+		t.Release(held)
 	case None:
 	}
 }
@@ -41,8 +41,8 @@ func release(t *dense.Counted[vt.Style], id dense.Opt[vt.Style]) {
 // styleAt is the style of id.
 func styleAt(t dense.Counted[vt.Style], id dense.Opt[vt.Style]) vt.Style {
 	match dense.Unpack(id) {
-	case Some[dense.ID[vt.Style]] as held:
-		dense.Member(t, held.Value)
+	case Some{Value: held}:
+		dense.Member(t, held)
 	case None:
 		vt.Default
 	}

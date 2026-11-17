@@ -96,8 +96,8 @@ func Reported(c canvas.Canvas, o canvas.Output) string {
 	match o {
 	case canvas.Added as a:
 		match c.Pic.Shapes.Get(a.Id) {
-		case Some[canvas.Placed] as p:
-			"added " + canvas.Paint(c.View, p.Value)
+		case Some{Value: p}:
+			"added " + canvas.Paint(c.View, p)
 		case None:
 			"added \(a.Id)"
 		}

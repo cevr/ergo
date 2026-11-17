@@ -5,9 +5,9 @@ import okrakeys/keys
 
 func names(text string) string {
 	match Decode(text) {
-	case Some[keys.Keys] as k:
+	case Some{Value: k}:
 		let mut out = ""
-		for e in k.Value.Entries() {
+		for e in k.Entries() {
 			out = out + e.Name + "=" + e.Secret + ";"
 		}
 		out

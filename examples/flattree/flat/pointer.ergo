@@ -20,8 +20,8 @@ func step(t Tree, id dense.ID[Node], tok string, prefix string) dense.ID[Node] f
 	match ViewOf(t, id) {
 	case Object as o:
 		let k = match Lookup(t, tok) {
-		case Some[dense.ID[Key]] as k:
-			k.Value
+		case Some{Value: k}:
+			k
 		case None:
 			return tree.NoValue{At: prefix}
 		}

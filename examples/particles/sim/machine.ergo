@@ -56,19 +56,19 @@ func Advance(g Game) Game {
 func Step(p Phase, i Input) Decision[Phase, Game] {
 	match (p, i) {
 	case (Running as r, Tick):
-		Stay[Phase]{Next: Running{G: Advance(r.G)}}
+		Stay{Next: Running{G: Advance(r.G)}}
 	case (Paused, Tick):
 		Ignore
 	case (Running as r, Pause):
-		Enter[Phase]{Next: Paused{G: r.G}}
+		Enter{Next: Paused{G: r.G}}
 	case (Paused, Pause):
 		Ignore
 	case (Paused as s, Resume):
-		Enter[Phase]{Next: Running{G: s.G}}
+		Enter{Next: Running{G: s.G}}
 	case (Running, Resume):
 		Ignore
 	case (_, Quit):
-		Done[Game]{Output: GameOf(p)}
+		Done{Output: GameOf(p)}
 	}
 }
 
@@ -83,11 +83,11 @@ type Sim machine[Phase, Input] {
 func Key(k string) Option[Input] {
 	match k {
 	case "p":
-		Some[Input]{Value: Pause}
+		Some{Value: Pause}
 	case "r":
-		Some[Input]{Value: Resume}
+		Some{Value: Resume}
 	case "q":
-		Some[Input]{Value: Quit}
+		Some{Value: Quit}
 	case _:
 		None
 	}

@@ -48,7 +48,7 @@ func read(args []string) Option[Options] fails os.Exit needs io.Stdout {
 		try flag.Exit(err, flag.Usage(set))
 		return None
 	}
-	Some[Options]{Value: Options{Seed: Seed.Get(v), Count: Count.Get(v), Width: Width.Get(v), Height: Height.Get(v), Loss: Loss.Get(v), Frames: Frames.Get(v), Keys: Keys.Get(v), Live: Live.Get(v)}}
+	Some{Value: Options{Seed: Seed.Get(v), Count: Count.Get(v), Width: Width.Get(v), Height: Height.Get(v), Loss: Loss.Get(v), Frames: Frames.Get(v), Keys: Keys.Get(v), Live: Live.Get(v)}}
 }
 
 // spawn is the box of o, or the end of the program with the reason.
@@ -66,8 +66,8 @@ func spawn(o Options) world.World fails os.Exit {
 func main() fails os.Exit needs Console | Ambient {
 	with context { os.Process: os.NewHost(), io.Stdout: io.NewHost() } {
 		let o = match try read(os.Process.Args()) {
-		case Some[Options] as s:
-			s.Value
+		case Some{Value: s}:
+			s
 		case None:
 			return
 		}
@@ -106,8 +106,8 @@ func session(args []string) string {
 // game is the summary of a game of args, shown on out.
 func game(args []string, out io.Stdout) string fails os.Exit needs io.Stdout {
 	let o = match try read(args) {
-	case Some[Options] as s:
-		s.Value
+	case Some{Value: s}:
+		s
 	case None:
 		return "help"
 	}

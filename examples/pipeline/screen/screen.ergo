@@ -129,7 +129,7 @@ func ask(sh Shown, r Request) Screen {
 	case pipelinerpc.BoardRequest:
 		Showing{Shown: Shown{..sh, Board: ui.Loading, Version: sh.Version + 1}}
 	case pipelinerpc.RunOfRequest as x:
-		Showing{Shown: Shown{..sh, Picked: Some[string]{Value: x.Id}, Run: ui.Loading, Version: sh.Version + 1}}
+		Showing{Shown: Shown{..sh, Picked: Some{Value: x.Id}, Run: ui.Loading, Version: sh.Version + 1}}
 	}
 }
 
@@ -139,21 +139,21 @@ func Step(s Screen, e Signal) Decision[Screen, Reply] {
 	let sh = ShownOf(s)
 	match (s, e) {
 	case (_, Typed as t):
-		Stay[Screen]{Next: holding(s, Shown{..sh, Form: typed(sh.Form, t.Field, t.Text)})}
+		Stay{Next: holding(s, Shown{..sh, Form: typed(sh.Form, t.Field, t.Text)})}
 	case (Showing, Ask as a):
-		Enter[Screen]{Next: ask(sh, a.Req)}
+		Enter{Next: ask(sh, a.Req)}
 	case (Asking, Ask):
 		Ignore
 	case (Asking, Replied as r):
-		Enter[Screen]{Next: Showing{Shown: Shown{..sh, Notice: Said{Reply: r.Reply}, Version: sh.Version + 1}}}
+		Enter{Next: Showing{Shown: Shown{..sh, Notice: Said{Reply: r.Reply}, Version: sh.Version + 1}}}
 	case (Showing, Replied):
 		Ignore
 	case (_, Loaded as l):
-		Stay[Screen]{Next: holding(s, Shown{..sh, Board: ui.Ready[Lines]{Value: l.Board}})}
+		Stay{Next: holding(s, Shown{..sh, Board: ui.Ready{Value: l.Board}})}
 	case (_, RunLoaded as l):
-		Stay[Screen]{Next: holding(s, Shown{..sh, Run: ui.Ready[run.Run]{Value: l.Run}})}
+		Stay{Next: holding(s, Shown{..sh, Run: ui.Ready{Value: l.Run}})}
 	case (_, RunMissing as m):
-		Stay[Screen]{Next: holding(s, Shown{..sh, Run: ui.Failed[pipeline.NoSuchRun]{Error: m.Err}})}
+		Stay{Next: holding(s, Shown{..sh, Run: ui.Failed{Error: m.Err}})}
 	}
 }
 

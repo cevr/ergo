@@ -92,20 +92,20 @@ func idle(c Canvas, sig Signal) Decision[State, Output] {
 		let w = World(c.View, d.At)
 		match c.Tool {
 		case PenTool, RectTool, EllipseTool, LineTool:
-			Enter[State]{Next: Drawing{C: c, Points: []Point{w}}}
+			Enter{Next: Drawing{C: c, Points: []Point{w}}}
 		case SelectTool:
 			match Top(c.Pic, w) {
-			case Some[int] as hit:
-				let sel = if slices.Contains(c.Selected, hit.Value) { c.Selected } else { []int{hit.Value} }
-				Enter[State]{Next: Dragging{C: Canvas{..c, Selected: sel}, From: w, Moved: Point{X: 0, Y: 0}}}
+			case Some{Value: hit}:
+				let sel = if slices.Contains(c.Selected, hit) { c.Selected } else { []int{hit} }
+				Enter{Next: Dragging{C: Canvas{..c, Selected: sel}, From: w, Moved: Point{X: 0, Y: 0}}}
 			case None:
-				Enter[State]{Next: Selecting{C: Canvas{..c, Selected: []int{}}, From: w, To: w}}
+				Enter{Next: Selecting{C: Canvas{..c, Selected: []int{}}, From: w, To: w}}
 			}
 		}
 	case Drag, Up:
 		Ignore
 	case Pick as p:
-		Stay[State]{Next: Idle{C: Canvas{..c, Tool: p.Tool}}}
+		Stay{Next: Idle{C: Canvas{..c, Tool: p.Tool}}}
 	case Delete:
 		if len(c.Selected) == 0 {
 			return Reject
@@ -114,25 +114,25 @@ func idle(c Canvas, sig Signal) Decision[State, Output] {
 		for id in c.Selected {
 			pic = Remove(pic, id)
 		}
-		Emit[State, Output]{Next: Idle{C: Canvas{..c, Pic: pic, Selected: []int{}}}, Output: Removed{Ids: c.Selected}}
+		Emit{Next: Idle{C: Canvas{..c, Pic: pic, Selected: []int{}}}, Output: Removed{Ids: c.Selected}}
 	case OnLayer as l:
 		if l.N < 0 || l.N >= Layers {
 			return Reject
 		}
-		Stay[State]{Next: Idle{C: Canvas{..c, Layer: l.N}}}
+		Stay{Next: Idle{C: Canvas{..c, Layer: l.N}}}
 	case Pan as p:
 		let at = Point{X: Clamp(c.View.Pan.X+p.By.X, -Limit, Limit), Y: Clamp(c.View.Pan.Y+p.By.Y, -Limit, Limit)}
-		Stay[State]{Next: Idle{C: Canvas{..c, View: View{..c.View, Pan: at}}}}
+		Stay{Next: Idle{C: Canvas{..c, View: View{..c.View, Pan: at}}}}
 	case Zoom as z:
 		if z.Percent < 25 || z.Percent > 400 {
 			return Reject
 		}
-		Stay[State]{Next: Idle{C: Canvas{..c, View: View{..c.View, Zoom: z.Percent}}}}
+		Stay{Next: Idle{C: Canvas{..c, View: View{..c.View, Zoom: z.Percent}}}}
 	case Escape:
 		if len(c.Selected) == 0 {
 			return Reject
 		}
-		Stay[State]{Next: Idle{C: Canvas{..c, Selected: []int{}}}}
+		Stay{Next: Idle{C: Canvas{..c, Selected: []int{}}}}
 	}
 }
 
@@ -140,18 +140,18 @@ func drawing(d Drawing, sig Signal) Decision[State, Output] {
 	let c = d.C
 	match sig {
 	case Drag as m:
-		Stay[State]{Next: Drawing{C: c, Points: follow(c.Tool, d.Points, World(c.View, m.At))}}
+		Stay{Next: Drawing{C: c, Points: follow(c.Tool, d.Points, World(c.View, m.At))}}
 	case Up as u:
 		let points = follow(c.Tool, d.Points, World(c.View, u.At))
 		match Finish(c.Tool, points) {
-		case Some[Shape] as s:
-			let (pic, id) = Add(c.Pic, c.Layer, s.Value)
-			Emit[State, Output]{Next: Idle{C: Canvas{..c, Pic: pic}}, Output: Added{Id: id}}
+		case Some{Value: s}:
+			let (pic, id) = Add(c.Pic, c.Layer, s)
+			Emit{Next: Idle{C: Canvas{..c, Pic: pic}}, Output: Added{Id: id}}
 		case None:
-			Enter[State]{Next: Idle{C: c}}
+			Enter{Next: Idle{C: c}}
 		}
 	case Escape:
-		Enter[State]{Next: Idle{C: c}}
+		Enter{Next: Idle{C: c}}
 	case Down, Pick, Delete, OnLayer, Pan, Zoom:
 		Reject
 	}
@@ -177,12 +177,12 @@ func Finish(tool Kind, points []Point) Option[Shape] {
 	let b = points[len(points)-1]
 	match tool {
 	case PenTool:
-		Some[Shape]{Value: Stroke{Points: Simplify(points)}}
+		Some{Value: Stroke{Points: Simplify(points)}}
 	case RectTool:
 		if a == b {
 			return None
 		}
-		Some[Shape]{Value: Rect{At: Point{X: least(a.X, b.X), Y: least(a.Y, b.Y)}, W: abs(b.X - a.X), H: abs(b.Y - a.Y)}}
+		Some{Value: Rect{At: Point{X: least(a.X, b.X), Y: least(a.Y, b.Y)}, W: abs(b.X - a.X), H: abs(b.Y - a.Y)}}
 	case EllipseTool:
 		if a == b {
 			return None
@@ -191,12 +191,12 @@ func Finish(tool Kind, points []Point) Option[Shape] {
 		// of the world.
 		let rx = least(abs(b.X-a.X), Limit-abs(a.X))
 		let ry = least(abs(b.Y-a.Y), Limit-abs(a.Y))
-		Some[Shape]{Value: Ellipse{Center: a, RX: rx, RY: ry}}
+		Some{Value: Ellipse{Center: a, RX: rx, RY: ry}}
 	case LineTool:
 		if a == b {
 			return None
 		}
-		Some[Shape]{Value: Line{From: a, To: b}}
+		Some{Value: Line{From: a, To: b}}
 	case SelectTool:
 		None
 	}
@@ -208,13 +208,13 @@ func dragging(g Dragging, sig Signal) Decision[State, Output] {
 	let c = g.C
 	match sig {
 	case Drag as m:
-		Stay[State]{Next: dragTo(g, World(c.View, m.At))}
+		Stay{Next: dragTo(g, World(c.View, m.At))}
 	case Up as u:
 		let moved = dragTo(g, World(c.View, u.At))
-		Enter[State]{Next: Idle{C: moved.C}}
+		Enter{Next: Idle{C: moved.C}}
 	case Escape:
 		let back = Point{X: -g.Moved.X, Y: -g.Moved.Y}
-		Enter[State]{Next: Idle{C: Canvas{..c, Pic: Move(c.Pic, c.Selected, back)}}}
+		Enter{Next: Idle{C: Canvas{..c, Pic: Move(c.Pic, c.Selected, back)}}}
 	case Down, Pick, Delete, OnLayer, Pan, Zoom:
 		Reject
 	}
@@ -237,12 +237,12 @@ func selecting(l Selecting, sig Signal) Decision[State, Output] {
 	let c = l.C
 	match sig {
 	case Drag as m:
-		Stay[State]{Next: Selecting{C: c, From: l.From, To: World(c.View, m.At)}}
+		Stay{Next: Selecting{C: c, From: l.From, To: World(c.View, m.At)}}
 	case Up as u:
 		let to = World(c.View, u.At)
-		Enter[State]{Next: Idle{C: Canvas{..c, Selected: Within(c.Pic, BoxBetween(l.From, to))}}}
+		Enter{Next: Idle{C: Canvas{..c, Selected: Within(c.Pic, BoxBetween(l.From, to))}}}
 	case Escape:
-		Enter[State]{Next: Idle{C: c}}
+		Enter{Next: Idle{C: c}}
 	case Down, Pick, Delete, OnLayer, Pan, Zoom:
 		Reject
 	}

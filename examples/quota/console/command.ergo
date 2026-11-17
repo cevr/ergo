@@ -25,8 +25,8 @@ func Gigabytes(hundredths int64) string {
 // type, so the program reads its own.
 func Size(text string) int64 fails strconv.Malformed | strconv.OutOfRange {
 	let whole, part = match strings.Cut(text, ".") {
-	case Some[strings.Halves] as h:
-		(h.Value.Before, h.Value.After)
+	case Some{Value: h}:
+		(h.Before, h.After)
 	case None:
 		(text, "")
 	}
@@ -80,8 +80,8 @@ func ParseAll(text string) []Command fails BadCommand {
 	let mut out = []Command{}
 	for i, raw in strings.Split(text, "\n") {
 		let line = match strings.Cut(raw, "#") {
-		case Some[strings.Halves] as h:
-			h.Value.Before
+		case Some{Value: h}:
+			h.Before
 		case None:
 			raw
 		}

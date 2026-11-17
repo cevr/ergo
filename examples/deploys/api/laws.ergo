@@ -43,8 +43,8 @@ func CreateThenShowHolds(store deploys.Store, d deploys.Draft) bool {
 			return created.Status == 422
 		}
 		match HeaderOf(created.Headers, "Location") {
-		case Some[string] as at:
-			let shown = Handle(Request{Method: "GET", Path: at.Value, Headers: []Header{}, Body: ""})
+		case Some{Value: at}:
+			let shown = Handle(Request{Method: "GET", Path: at, Headers: []Header{}, Body: ""})
 			created.Status == 201 && shown.Status == 200 && shown.Body == created.Body
 		case None:
 			false

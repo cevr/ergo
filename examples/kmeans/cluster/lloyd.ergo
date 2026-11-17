@@ -21,11 +21,11 @@ func LloydStep(l Lloyd, r Round) Decision[Lloyd, Ending] {
 	match (l, r) {
 	case (Iterating as it, Stepped as s):
 		if !s.Moved {
-			Done[Ending]{Output: Converged{Rounds: it.Round}}
+			Done{Output: Converged{Rounds: it.Round}}
 		} else if it.Round >= it.Max {
-			Done[Ending]{Output: Stopped{Rounds: it.Round}}
+			Done{Output: Stopped{Rounds: it.Round}}
 		} else {
-			Stay[Lloyd]{Next: Iterating{Round: it.Round + 1, Max: it.Max}}
+			Stay{Next: Iterating{Round: it.Round + 1, Max: it.Max}}
 		}
 	}
 }
@@ -50,9 +50,9 @@ type Iteration machine[Lloyd, Round] {
 			return false
 		}
 		match o {
-		case machines.Finished[Lloyd, Ending] as f:
+		case machines.Finished as f:
 			f.Output == Stopped{Rounds: n}
-		case machines.Running[Lloyd, Ending]:
+		case machines.Running:
 			false
 		}
 	},
@@ -72,9 +72,9 @@ type Iteration machine[Lloyd, Round] {
 			return false
 		}
 		match o {
-		case machines.Finished[Lloyd, Ending] as f:
+		case machines.Finished as f:
 			f.Output == Converged{Rounds: m + 1}
-		case machines.Running[Lloyd, Ending]:
+		case machines.Running:
 			false
 		}
 	},
@@ -98,9 +98,9 @@ func Run(points []Point, k int, max int, workers int, seed uint64) Result {
 		let d = LloydStep(l, Stepped{Inertia: s.Inertia, Moved: next != cents})
 		cents = next
 		match d {
-		case Done[Ending] as e:
+		case Done as e:
 			return Result{Inertias: inertias, End: e.Output, Centroids: cents}
-		case Enter[Lloyd], Stay[Lloyd], Emit[Lloyd, Ending], Tell[Lloyd, Ending], Ignore, Reject:
+		case Enter, Stay, Emit, Tell, Ignore, Reject:
 		}
 		l = machines.Next(l, d)
 	}

@@ -94,7 +94,7 @@ func Unrouted(t Table, topic string) Table {
 func DestOf(t Table, topic string) Option[string] {
 	for r in t.Routes {
 		if r.Topic == topic {
-			return Some[string]{Value: r.Dest}
+			return Some{Value: r.Dest}
 		}
 	}
 	None

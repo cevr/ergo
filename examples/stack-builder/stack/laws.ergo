@@ -42,9 +42,9 @@ func basketOf(ns []int) []Unit {
 
 func screenAfter(d Decision[Hub, Plan]) Option[Screen] {
 	match d {
-	case Enter[Hub] as x:
+	case Enter as x:
 		Some{x.Next.Screen}
-	case Stay[Hub] as x:
+	case Stay as x:
 		Some{x.Next.Screen}
 	case _:
 		None
@@ -53,9 +53,9 @@ func screenAfter(d Decision[Hub, Plan]) Option[Screen] {
 
 func basketAfter(d Decision[Hub, Plan]) []Unit {
 	match d {
-	case Enter[Hub] as x:
+	case Enter as x:
 		x.Next.Units
-	case Stay[Hub] as x:
+	case Stay as x:
 		x.Next.Units
 	case _:
 		[]Unit{}
@@ -86,11 +86,11 @@ law HistoryRestores(page int, i int, query string, fromSearch bool, add bool) {
 		m.Pages[small(page)%2]
 	}
 	match screenAfter(Step(h, Open{Index: small(i)})) {
-	case Some[Screen] as s:
+	case Some{Value: s}:
 		let ending HubSignal = if add { UnitAdded{L: lineOf(i)} } else { EditorBack }
-		match screenAfter(Step(Hub{..h, Screen: s.Value}, ending)) {
-		case Some[Screen] as after:
-			sameScreen(after.Value, from)
+		match screenAfter(Step(Hub{..h, Screen: s}, ending)) {
+		case Some{Value: after}:
+			sameScreen(after, from)
 		case None:
 			false
 		}
@@ -123,7 +123,7 @@ law NestedPartsInsideParent(picks []int, count int) {
 	for k, slot in composite.Slots {
 		let c = if k < len(picks) { small(picks[k]) % len(slot.Choices) } else { 0 }
 		match editStep(s, Choose{Index: c}) {
-		case Enter[Edit] as x:
+		case Enter as x:
 			s = x.Next
 		case _:
 			return false
@@ -131,7 +131,7 @@ law NestedPartsInsideParent(picks []int, count int) {
 		let sub = UnitOf(slot.Choices[c], 1+small(k+count), []Unit{})
 		subs = subs.Append(sub)
 		match editStep(s, SubAdded{L: sub}) {
-		case Enter[Edit] as x:
+		case Enter as x:
 			s = x.Next
 		case _:
 			return false
@@ -139,14 +139,14 @@ law NestedPartsInsideParent(picks []int, count int) {
 	}
 	for _ in 0..small(count) {
 		match editStep(s, More) {
-		case Stay[Edit] as x:
+		case Stay as x:
 			s = x.Next
 		case _:
 			return false
 		}
 	}
 	match editStep(s, Add) {
-	case Done[EditOut] as d:
+	case Done as d:
 		match d.Output {
 		case Added as a:
 			len(a.L.Subs) == len(composite.Slots) && a.L.Size == composite.Size+Total(subs) && a.L.Count == small(count)+1
@@ -197,8 +197,8 @@ law EditorOpensOnlyFromAList(n int, m int, text string) {
 	match (s, screenAfter(Step(h, e))) {
 	case (Editing, _):
 		true
-	case (_, Some[Screen] as next):
-		match next.Value {
+	case (_, Some{Value: next}):
+		match next {
 		case Editing:
 			match e {
 			case Open:

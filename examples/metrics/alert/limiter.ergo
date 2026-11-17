@@ -45,14 +45,14 @@ func Step(s State, sig Signal) Decision[State, Event] {
 	case (Quiet as q, Breach as b):
 		let sent = recent(q.Sent, b.At, q.Policy.Window)
 		if len(sent) >= q.Policy.Limit {
-			Emit[State, Event]{Next: Quiet{..q, Sent: sent, Muted: q.Muted + 1}, Output: Muted{At: b.At}}
+			Emit{Next: Quiet{..q, Sent: sent, Muted: q.Muted + 1}, Output: Muted{At: b.At}}
 		} else {
-			Emit[State, Event]{Next: Firing{Policy: q.Policy, Since: b.At, Sent: sent.Append(b.At), Muted: q.Muted}, Output: Alerted{At: b.At, Value: b.Value}}
+			Emit{Next: Firing{Policy: q.Policy, Since: b.At, Sent: sent.Append(b.At), Muted: q.Muted}, Output: Alerted{At: b.At, Value: b.Value}}
 		}
 	case (Firing, Breach):
 		Ignore
 	case (Firing as f, Calm as c):
-		Emit[State, Event]{Next: Quiet{Policy: f.Policy, Sent: f.Sent, Muted: f.Muted}, Output: Resolved{At: c.At, Since: f.Since}}
+		Emit{Next: Quiet{Policy: f.Policy, Sent: f.Sent, Muted: f.Muted}, Output: Resolved{At: c.At, Since: f.Since}}
 	case (Quiet, Calm):
 		Ignore
 	}
@@ -73,9 +73,9 @@ func Drive(p Policy, signals []Signal) []Event {
 	for sig in signals {
 		let d = m.Step(s, sig)
 		match d {
-		case Emit[State, Event] as e:
+		case Emit as e:
 			out = out.Append(e.Output)
-		case Enter[State], Stay[State], Tell[State, Event], Ignore, Reject, Done[Event]:
+		case Enter, Stay, Tell, Ignore, Reject, Done:
 			out = out.Append(Nothing)
 		}
 		s = machines.Next(s, d)

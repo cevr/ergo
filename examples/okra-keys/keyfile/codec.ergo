@@ -31,7 +31,7 @@ func read(r json.Reader) Option[keys.Keys] fails WireWrongKind {
 		k = k.Set(name, try r.String())
 	}
 	r.End()
-	Some[keys.Keys]{Value: k}
+	Some{Value: k}
 }
 
 // Encode is k as JSON.stringify writes it: compact, in k's order, each

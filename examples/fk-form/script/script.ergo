@@ -105,11 +105,11 @@ func nameSaid(v subscribe.Verdict[subscribe.Name, subscribe.TooShort]) string {
 	match v {
 	case subscribe.Unchecked:
 		""
-	case subscribe.Checking[subscribe.Name]:
+	case subscribe.Checking:
 		" checking..."
-	case subscribe.Valid[subscribe.Name]:
+	case subscribe.Valid:
 		" ok"
-	case subscribe.Invalid[subscribe.TooShort] as i:
+	case subscribe.Invalid as i:
 		" (\(subscribe.NameSaid(i.Why)))"
 	}
 }
@@ -118,11 +118,11 @@ func emailSaid(v subscribe.Verdict[subscribe.Email, subscribe.EmailWhy]) string 
 	match v {
 	case subscribe.Unchecked:
 		""
-	case subscribe.Checking[subscribe.Email]:
+	case subscribe.Checking:
 		" checking..."
-	case subscribe.Valid[subscribe.Email]:
+	case subscribe.Valid:
 		" ok"
-	case subscribe.Invalid[subscribe.EmailWhy] as i:
+	case subscribe.Invalid as i:
 		" (\(subscribe.EmailSaid(i.Why)))"
 	}
 }

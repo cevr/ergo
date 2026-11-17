@@ -16,9 +16,9 @@ func Run() Ending needs Console | io.Stdin {
 		}
 		tell(Say(s, line, d))
 		match d {
-		case Done[Ending] as done:
+		case Done as done:
 			return done.Output
-		case Enter[State], Stay[State], Emit[State, Ending], Tell[State, Ending], Ignore, Reject:
+		case Enter, Stay, Emit, Tell, Ignore, Reject:
 		}
 		s = machines.Next(s, d)
 	}

@@ -30,9 +30,9 @@ func ParseCommand(line string) Command fails Unknown | BadNumber | MissingText {
 	let mut word = text
 	let mut rest = ""
 	match strings.Cut(text, " ") {
-	case Some[strings.Halves] as h:
-		word = h.Value.Before
-		rest = strings.TrimSpace(h.Value.After)
+	case Some{Value: h}:
+		word = h.Before
+		rest = strings.TrimSpace(h.After)
 	case None:
 	}
 	match word {

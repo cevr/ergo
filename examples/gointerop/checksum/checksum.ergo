@@ -51,11 +51,11 @@ func Parse(text string) []Entry fails BadLine {
 		}
 		let halves = strings.Cut(l, "  ")
 		match halves {
-		case Some[strings.Halves] as h:
-			if !IsHex(h.Value.Before) || h.Value.Before == "" || h.Value.After == "" {
+		case Some{Value: h}:
+			if !IsHex(h.Before) || h.Before == "" || h.After == "" {
 				return BadLine{Line: n + 1, Text: l}
 			}
-			out = out.Append(Entry{Digest: h.Value.Before, Name: h.Value.After})
+			out = out.Append(Entry{Digest: h.Before, Name: h.After})
 		case None:
 			return BadLine{Line: n + 1, Text: l}
 		}
@@ -69,8 +69,8 @@ type Verdict = Matches{} | Differs{Got string} | Missing{}
 // Check is the verdict of e against the text of its file, if there is one.
 func Check(e Entry, text Option[string]) Verdict needs Hasher {
 	match text {
-	case Some[string] as t:
-		let got = Hasher.Sum(t.Value)
+	case Some{Value: t}:
+		let got = Hasher.Sum(t)
 		if got == e.Digest { Matches } else { Differs{Got: got} }
 	case None:
 		Missing

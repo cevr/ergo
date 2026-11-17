@@ -9,8 +9,8 @@ import slices
 law PercentileIsASampleValue(xs []int, p int) {
 	for pc in []int{p, Percent(p)} {
 		match Percentile(slices.Ascend(xs), pc) {
-		case Some as v:
-			if !slices.Contains(xs, v.Value) {
+		case Some{Value: v}:
+			if !slices.Contains(xs, v) {
 				return false
 			}
 		case None:
@@ -35,14 +35,14 @@ law PercentileIsMonotone(xs []int, p int, q int) {
 law PercentileCovers(xs []int, p int) {
 	for pc in []int{Percent(p), 100} {
 		match Percentile(slices.Ascend(xs), pc) {
-		case Some as v:
+		case Some{Value: v}:
 			let mut at = 0
 			for x in xs {
-				if x <= v.Value {
+				if x <= v {
 					at += 1
 				}
 			}
-			if at*100 < pc*len(xs) || (pc == 100 && slices.Max(xs) != Some{Value: v.Value}) {
+			if at*100 < pc*len(xs) || (pc == 100 && slices.Max(xs) != Some{Value: v}) {
 				return false
 			}
 		case None:

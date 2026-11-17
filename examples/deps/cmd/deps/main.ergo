@@ -27,21 +27,21 @@ let fileFlag = flag.String("f", "deps.txt", "read the manifest from `file`")
 let nameArg = flag.Arg("package", "the package to explain")
 
 let commands = []flag.Command[Cmd]{
-	flag.Command[Cmd]{
+	flag.Command{
 		Name:     "resolve",
 		Commands: []flag.Command[Cmd]{},
 		Usage:    "print each package and its version, in the order to build them",
 		Set:      flag.Set{Name: "deps resolve", Usage: "", Flags: []flag.Flag{fileFlag}, Args: []flag.ArgSpec{}},
 		Build:    func(v flag.Values) Cmd { Resolve{File: fileFlag.Get(v)} },
 	},
-	flag.Command[Cmd]{
+	flag.Command{
 		Name:     "why",
 		Commands: []flag.Command[Cmd]{},
 		Usage:    "print the shortest chain of needs from the project to a package",
 		Set:      flag.Set{Name: "deps why", Usage: "", Flags: []flag.Flag{fileFlag}, Args: []flag.ArgSpec{nameArg}},
 		Build:    buildWhy,
 	},
-	flag.Command[Cmd]{
+	flag.Command{
 		Name:     "graph",
 		Commands: []flag.Command[Cmd]{},
 		Usage:    "print each need between the chosen packages",
@@ -52,8 +52,8 @@ let commands = []flag.Command[Cmd]{
 
 func buildWhy(v flag.Values) Cmd {
 	let name = match nameArg.Get(v) {
-	case Some[string] as n:
-		n.Value
+	case Some{Value: n}:
+		n
 	case None:
 		""
 	}
@@ -81,9 +81,9 @@ func answer(c Cmd, m manifest.Manifest) string fails resolve.NoVersion | resolve
 		strings.Join(lines, "\n")
 	case Why as w:
 		match resolve.Why(p, m.Root, w.Name) {
-		case Some[[]resolve.Pin] as chain:
+		case Some{Value: chain}:
 			let mut parts = []string{m.Project}
-			for pin in chain.Value {
+			for pin in chain {
 				parts = parts.Append(pinText(pin))
 			}
 			strings.Join(parts, " -> ")
@@ -99,8 +99,8 @@ func answer(c Cmd, m manifest.Manifest) string fails resolve.NoVersion | resolve
 		for pin in p.Pins {
 			for to in p.Needs.Needs(pin.Name) {
 				let v = match versions.Get(to) {
-				case Some[string] as t:
-					t.Value
+				case Some{Value: t}:
+					t
 				case None:
 					"?"
 				}

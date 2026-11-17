@@ -43,7 +43,7 @@ func ChoiceOf(set Set, a Answer) Option[Choice] {
 	if a.Choice < 0 || a.Choice >= len(q.Choices) {
 		return None
 	}
-	Some[Choice]{Value: q.Choices[a.Choice]}
+	Some{Value: q.Choices[a.Choice]}
 }
 
 // Left is the items of set that every answer keeps, in catalogue order.
@@ -54,8 +54,8 @@ func Left(set Set, answers []Answer) []Item {
 		let mut kept = true
 		for a in answers {
 			match ChoiceOf(set, a) {
-			case Some[Choice] as c:
-				if !Keeps(c.Value, it) {
+			case Some{Value: c}:
+				if !Keeps(c, it) {
 					kept = false
 				}
 			case None:

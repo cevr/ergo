@@ -51,17 +51,17 @@ func Step(s Lab, e Signal) Decision[Lab, Never] {
 	case Run as r:
 		match r.Phase {
 		case PatchPhase:
-			Enter[Lab]{Next: Lab{..s, Active: Busy{Phase: r.Phase}, PatchRows: PatchRowCount, PatchRun: s.PatchRun + 1}}
+			Enter{Next: Lab{..s, Active: Busy{Phase: r.Phase}, PatchRows: PatchRowCount, PatchRun: s.PatchRun + 1}}
 		case UpdatePhase, ViewPhase, DependencyPhase:
-			Enter[Lab]{Next: Lab{..s, Active: Busy{Phase: r.Phase}}}
+			Enter{Next: Lab{..s, Active: Busy{Phase: r.Phase}}}
 		}
 	case Clear:
-		Enter[Lab]{Next: Lab{..s, Active: Idle, Warnings: []Warning{}}}
+		Enter{Next: Lab{..s, Active: Idle, Warnings: []Warning{}}}
 	case Recorded as x:
 		match PhaseOf(x.Slow.Counter) {
-		case Some[Phase] as p:
-			let w = Warning{ID: s.NextID, Phase: p.Value, Count: x.Slow.Count, Bound: x.Slow.Bound, Trigger: Trigger(s.Active), Details: Details(p.Value)}
-			Enter[Lab]{Next: Lab{..s, Active: Idle, NextID: s.NextID + 1, Warnings: Newest(w, s.Warnings)}}
+		case Some{Value: p}:
+			let w = Warning{ID: s.NextID, Phase: p, Count: x.Slow.Count, Bound: x.Slow.Bound, Trigger: Trigger(s.Active), Details: Details(p)}
+			Enter{Next: Lab{..s, Active: Idle, NextID: s.NextID + 1, Warnings: Newest(w, s.Warnings)}}
 		case None:
 			Ignore
 		}

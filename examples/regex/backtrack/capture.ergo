@@ -19,8 +19,8 @@ func ParseCaptures(p syntax.Pattern, text string) Option[[]syntax.Event] {
 		None
 	})
 	match r {
-	case Some[ended] as s:
-		Some{Value: syntax.Events(s.Value.H)}
+	case Some{Value: s}:
+		Some{Value: syntax.Events(s.H)}
 	case None:
 		None
 	}
@@ -34,8 +34,8 @@ func FindCaptures(p syntax.Pattern, text string) Option[syntax.Found] {
 			Some{Value: ended{End: j, H: h}}
 		})
 		match r {
-		case Some[ended] as s:
-			return Some{Value: syntax.Found{Start: start, End: s.Value.End, Events: syntax.Events(s.Value.H)}}
+		case Some{Value: s}:
+			return Some{Value: syntax.Found{Start: start, End: s.End, Events: syntax.Events(s.H)}}
 		case None:
 		}
 	}
@@ -86,7 +86,7 @@ func trace(n syntax.Node, text string, i int, h syntax.History, k func(j int, h 
 // either is first, or else what second makes.
 func either(first Option[ended], second func() Option[ended]) Option[ended] {
 	match first {
-	case Some[ended]:
+	case Some:
 		first
 	case None:
 		second()

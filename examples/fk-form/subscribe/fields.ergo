@@ -39,26 +39,26 @@ type Field[T, W] { Text string, Verdict Verdict[T, W] }
 // text is Unchecked; a text of one byte is TooShort.
 func NameField(text string) Field[Name, TooShort] {
 	if text == "" {
-		return Field[Name, TooShort]{Text: text, Verdict: Unchecked}
+		return Field{Text: text, Verdict: Unchecked}
 	}
 	let n = ParseName(text) catch {
 	case Unsatisfied:
-		return Field[Name, TooShort]{Text: text, Verdict: Invalid[TooShort]{Why: TooShort}}
+		return Field{Text: text, Verdict: Invalid{Why: TooShort}}
 	}
-	Field[Name, TooShort]{Text: text, Verdict: Valid[Name]{Value: n}}
+	Field{Text: text, Verdict: Valid{Value: n}}
 }
 
 // EmailField is the email field for text: a valid address is Checking,
 // until the subscribers answer; else it is invalid.
 func EmailField(text string) Field[Email, EmailWhy] {
 	if text == "" {
-		return Field[Email, EmailWhy]{Text: text, Verdict: Invalid[EmailWhy]{Why: Required}}
+		return Field{Text: text, Verdict: Invalid{Why: Required}}
 	}
 	let e = ParseEmail(text) catch {
 	case Unsatisfied:
-		return Field[Email, EmailWhy]{Text: text, Verdict: Invalid[EmailWhy]{Why: Malformed}}
+		return Field{Text: text, Verdict: Invalid{Why: Malformed}}
 	}
-	Field[Email, EmailWhy]{Text: text, Verdict: Checking[Email]{Value: e}}
+	Field{Text: text, Verdict: Checking{Value: e}}
 }
 
 // NameSaid and EmailSaid are upstream's texts of the reasons.

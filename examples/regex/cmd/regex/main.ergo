@@ -87,11 +87,11 @@ func groups(o Options, p syntax.Pattern) fails os.Exit needs io.Stdin | io.Stdou
 	let mut n = 0
 	for line in io.Stdin.Lines() {
 		match capture(o, c, p, line) {
-		case Some[syntax.Found] as f:
+		case Some{Value: f}:
 			n += 1
 			io.Stdout.Println(line)
 			for name in names {
-				io.Stdout.Println("\t" + name + " " + occurrences(line, f.Value.Events, name))
+				io.Stdout.Println("\t" + name + " " + occurrences(line, f.Events, name))
 			}
 		case None:
 		}
@@ -108,8 +108,8 @@ func capture(o Options, c nfa.Capturing, p syntax.Pattern, line string) Option[s
 	case engine.Whole:
 		let r = if o.UseReference { backtrack.ParseCaptures(p, line) } else { c.ParseCaptures(line) }
 		match r {
-		case Some[[]syntax.Event] as s:
-			Some{Value: syntax.Found{Start: 0, End: len(line), Events: s.Value}}
+		case Some{Value: s}:
+			Some{Value: syntax.Found{Start: 0, End: len(line), Events: s}}
 		case None:
 			None
 		}

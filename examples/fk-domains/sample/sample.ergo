@@ -39,8 +39,8 @@ func listing(label string, tld string) domains.Listing {
 		return domains.Unavailable{Name: name, TLD: tld}
 	}
 	let price = match prices.Get(tld) {
-	case Some as p:
-		p.Value
+	case Some{Value: p}:
+		p
 	case None:
 		otherPrice()
 	}
@@ -51,13 +51,13 @@ func listing(label string, tld string) domains.Listing {
 // listings; it builds only the listings it answers.
 func SearchDomains(s Sample, label domains.Label, offset json.Optional[domains.Offset], limit json.Optional[domains.Limit]) []domains.Listing fails domains.Down {
 	let from = match offset {
-	case json.Present[domains.Offset] as o:
+	case json.Present as o:
 		int(o.Value)
 	case json.Absent:
 		0
 	}
 	let count = match limit {
-	case json.Present[domains.Limit] as n:
+	case json.Present as n:
 		int(n.Value)
 	case json.Absent:
 		len(domains.Catalog)

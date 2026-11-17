@@ -84,17 +84,17 @@ func signalOf(n int, text string) Signal {
 // enters is the state a decision moves to, if it moves.
 func enters(d Decision[Flow, Result]) Option[Flow] {
 	match d {
-	case Enter[Flow] as x:
+	case Enter as x:
 		Some{x.Next}
-	case Stay[Flow] as x:
+	case Stay as x:
 		Some{x.Next}
-	case Emit[Flow, Result] as x:
+	case Emit as x:
 		Some{x.Next}
-	case Ignore, Tell[Flow, Result]:
+	case Ignore, Tell:
 		None
 	case Reject:
 		None
-	case Done[Result]:
+	case Done:
 		None
 	}
 }
@@ -106,15 +106,15 @@ func fold(s Flow, signals []Signal) (Flow, Option[Result]) {
 	let mut at = s
 	for e in signals {
 		match Step(at, e) {
-		case Done[Result] as d:
+		case Done as d:
 			return (at, Some{d.Output})
-		case Enter[Flow] as x:
+		case Enter as x:
 			at = x.Next
-		case Stay[Flow] as x:
+		case Stay as x:
 			at = x.Next
-		case Emit[Flow, Result] as x:
+		case Emit as x:
 			at = x.Next
-		case Ignore, Tell[Flow, Result]:
+		case Ignore, Tell:
 		case Reject:
 		}
 	}
@@ -142,13 +142,13 @@ func methodsIn(s Flow) Methods {
 // CancelAlwaysEnds: Cancel ends the flow with Cancelled from every state.
 law CancelAlwaysEnds(n int, digits []int, text string) {
 	match Step(sample(n, digits, text), Cancel) {
-	case Done[Result] as d:
+	case Done as d:
 		d.Output == Cancelled
-	case Enter[Flow]:
+	case Enter:
 		false
-	case Stay[Flow]:
+	case Stay:
 		false
-	case Emit[Flow, Result], Tell[Flow, Result]:
+	case Emit, Tell:
 		false
 	case Ignore:
 		false
@@ -173,8 +173,8 @@ law CodeOnlyAfterSend(n int, digits []int, text string) {
 // comes from a sent code, a wrong code, or a key on the pad.
 func codeOpensRightly(s Flow, e Signal) bool {
 	match enters(Step(s, e)) {
-	case Some[Flow] as next:
-		match next.Value {
+	case Some{Value: next}:
+		match next {
 		case EnteringCode:
 			match (s, e) {
 			case (SendingCode, CodeSent):
@@ -198,7 +198,7 @@ func codeOpensRightly(s Flow, e Signal) bool {
 // verifies the tag at once, whatever was typed.
 law TagSkipsSerial(n int, digits []int, tag string) {
 	let s = sample(n, digits, tag)
-	!Waits(s) || !methodsIn(s).Tag || enters(Step(s, Tapped{Tag: tag})) == Some[Flow]{Verifying{On: methodsIn(s), Via: ByTag{Tag: tag}}}
+	!Waits(s) || !methodsIn(s).Tag || enters(Step(s, Tapped{Tag: tag})) == Some{Verifying{On: methodsIn(s), Via: ByTag{Tag: tag}}}
 }
 
 // presses is n digit presses, from digits and then 1s.
@@ -230,8 +230,8 @@ law ThreeStrikes(n int, serial []int, code []int) {
 	let _, early = fold(Start(on), script)
 	let _, end = fold(Start(on), slices.Concat(script, attempt))
 	match (early, end) {
-	case (None, Some[Result] as r):
-		match r.Value {
+	case (None, Some{Value: r}):
+		match r {
 		case Locked:
 			true
 		case Paired:
@@ -271,8 +271,8 @@ law FailedReturns(n int, why string) {
 	let on = methodsOf(n)
 	let f = Failed{On: on, Why: why}
 	match timer(f) {
-	case Some[Timeout[Signal]] as t:
-		t.Value.In == 30s && enters(Step(f, t.Value.Signal)) == Some[Flow]{Start(on)}
+	case Some{Value: t}:
+		t.In == 30s && enters(Step(f, t.Signal)) == Some{Start(on)}
 	case None:
 		false
 	}

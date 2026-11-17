@@ -26,7 +26,7 @@ func exactSearchDomainsRequest(v SearchDomainsRequest) fails rpc.Unrepresentable
 func exactJsonOptionalDomainsOffset(v json.Optional[domains.Offset]) fails rpc.Unrepresentable {
 	match v {
 	case json.Absent:
-	case json.Present[domains.Offset] as x:
+	case json.Present as x:
 		exactDomainsOffset(x.Value) catch {
 		case rpc.Unrepresentable as u:
 			return rpc.Under("value", u)
@@ -41,7 +41,7 @@ func exactDomainsOffset(v domains.Offset) fails rpc.Unrepresentable {
 func exactJsonOptionalDomainsLimit(v json.Optional[domains.Limit]) fails rpc.Unrepresentable {
 	match v {
 	case json.Absent:
-	case json.Present[domains.Limit] as x:
+	case json.Present as x:
 		exactDomainsLimit(x.Value) catch {
 		case rpc.Unrepresentable as u:
 			return rpc.Under("value", u)

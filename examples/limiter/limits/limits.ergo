@@ -50,14 +50,14 @@ func key(pick int) Option[string] needs Limiter {
 	if len(keys) == 0 {
 		return None
 	}
-	Some[string]{Value: keys[((pick%len(keys))+len(keys))%len(keys)]}
+	Some{Value: keys[((pick%len(keys))+len(keys))%len(keys)]}
 }
 
 // NeverOverdraws takes each cost from one bucket and checks every grant.
 func NeverOverdraws(pick int, costs []int) bool needs Limiter {
 	let k = match key(pick) {
-	case Some[string] as s:
-		s.Value
+	case Some{Value: s}:
+		s
 	case None:
 		return true
 	}
@@ -77,8 +77,8 @@ func NeverOverdraws(pick int, costs []int) bool needs Limiter {
 // waits one millisecond less than it was told, and then the last one.
 func RetryAfterIsExact(pick int, cost int) bool needs Limiter {
 	let k = match key(pick) {
-	case Some[string] as s:
-		s.Value
+	case Some{Value: s}:
+		s
 	case None:
 		return true
 	}
@@ -112,8 +112,8 @@ func RetryAfterIsExact(pick int, cost int) bool needs Limiter {
 // LimitedTakesNothing compares the level before and after a refused take.
 func LimitedTakesNothing(pick int, cost int) bool needs Limiter {
 	let k = match key(pick) {
-	case Some[string] as s:
-		s.Value
+	case Some{Value: s}:
+		s
 	case None:
 		return true
 	}

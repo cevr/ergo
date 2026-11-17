@@ -48,8 +48,8 @@ test LastKeyWins {
 	match v {
 	case json.Object as o:
 		match Get(o, "a") {
-		case Some[json.Value] as found:
-			assert Compact(found.Value) == "2"
+		case Some{Value: found}:
+			assert Compact(found) == "2"
 		case None:
 			assert false
 		}

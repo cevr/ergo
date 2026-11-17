@@ -50,12 +50,12 @@ type search { steps int, clash Option[Clash] }
 func Resolve(root []Requirement) Plan fails NoVersion | NoPlan | TooHard | Circular | UnknownPackage | UnknownVersion needs Index {
 	let mut s = search{steps: 0, clash: None}
 	match try solve(&s, root, Map[string, semver.Version]{}) {
-	case Some[Map[string, semver.Version]] as pins:
-		try plan(pins.Value)
+	case Some{Value: pins}:
+		try plan(pins)
 	case None:
 		match s.clash {
-		case Some[Clash] as c:
-			NoVersion{Name: c.Value.Name, Wants: c.Value.Wants}
+		case Some{Value: c}:
+			NoVersion{Name: c.Name, Wants: c.Wants}
 		case None:
 			NoPlan
 		}
@@ -73,7 +73,7 @@ func solve(s *search, root []Requirement, pins Map[string, semver.Version]) Opti
 	let names = slices.Sorted(maps.Keys(wants))
 	for name in names {
 		match pins.Get(name) {
-		case Some[semver.Version] as v:
+		case Some as v:
 			if !keepsAll(wantsOf(wants, name), v.Value) {
 				try note(s, name, wantsOf(wants, name))
 				return None
@@ -110,7 +110,7 @@ func solve(s *search, root []Requirement, pins Map[string, semver.Version]) Opti
 // version of name keeps every want.
 func note(s *search, name string, wants []Want) fails UnknownPackage needs Index {
 	match s.clash {
-	case Some[Clash]:
+	case Some:
 		return
 	case None:
 	}
@@ -119,7 +119,7 @@ func note(s *search, name string, wants []Want) fails UnknownPackage needs Index
 			return
 		}
 	}
-	s.clash = Some[Clash]{Value: Clash{Name: name, Wants: wants}}
+	s.clash = Some{Value: Clash{Name: name, Wants: wants}}
 }
 
 // pinned is pins with name at v. A Map is a value, so each step of the
@@ -148,7 +148,7 @@ func gather(root []Requirement, pins Map[string, semver.Version]) Map[string, []
 		}
 		done = done.Append(name)
 		match pins.Get(name) {
-		case Some[semver.Version] as v:
+		case Some as v:
 			for r in try Index.Needs(name, v.Value) {
 				wants[r.Name] = wantsOf(wants, r.Name).Append(Want{By: name + " " + semver.Format(v.Value), Want: r.Want})
 				queue = queue.Append(r.Name)
@@ -188,7 +188,7 @@ func plan(pins Map[string, semver.Version]) Plan fails Circular | UnknownPackage
 
 func versionOf(pins Map[string, semver.Version], name string) semver.Version {
 	match pins.Get(name) {
-	case Some[semver.Version] as v:
+	case Some as v:
 		v.Value
 	case None:
 		semver.Version{Major: 0, Minor: 0, Patch: 0}
@@ -209,10 +209,10 @@ func Why(p Plan, root []Requirement, name string) Option[[]Pin] {
 	let mut best Option[[]string] = None
 	for r in root {
 		match p.Needs.Path(r.Name, name) {
-		case Some[[]string] as path:
+		case Some as path:
 			match best {
-			case Some[[]string] as b:
-				if len(path.Value) < len(b.Value) {
+			case Some{Value: b}:
+				if len(path.Value) < len(b) {
 					best = path
 				}
 			case None:
@@ -222,12 +222,12 @@ func Why(p Plan, root []Requirement, name string) Option[[]Pin] {
 		}
 	}
 	match best {
-	case Some[[]string] as b:
+	case Some{Value: b}:
 		let mut pins = Map[string, semver.Version]{}
 		for pin in p.Pins {
 			pins[pin.Name] = pin.V
 		}
-		Some[[]Pin]{Value: pinsOf(pins, b.Value)}
+		Some{Value: pinsOf(pins, b)}
 	case None:
 		None
 	}

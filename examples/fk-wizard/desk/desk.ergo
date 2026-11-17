@@ -89,12 +89,12 @@ func Track(d Desk, sig permit.Signal) Decision[Desk, Never] {
 	let next = machines.Next(d.Stage, dec)
 	let moved = Logged(Desk{..d, Stage: next}, "\(StageName(d.Stage)) -> \(StageName(next)) on \(SignalName(sig))")
 	match dec {
-	case Enter[permit.Stage]:
-		Enter[Desk]{Next: moved}
-	case Stay[permit.Stage]:
-		Stay[Desk]{Next: moved}
+	case Enter:
+		Enter{Next: moved}
+	case Stay:
+		Stay{Next: moved}
 	case Ignore, Reject:
-		Stay[Desk]{Next: Logged(d, "\(SignalName(sig)) ignored in \(StageName(d.Stage))")}
+		Stay{Next: Logged(d, "\(SignalName(sig)) ignored in \(StageName(d.Stage))")}
 	}
 }
 

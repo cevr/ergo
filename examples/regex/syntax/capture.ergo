@@ -58,8 +58,8 @@ func ShowEvents(events []Event) string {
 // "match" and its events.
 func ShowParse(r Option[[]Event]) string {
 	match r {
-	case Some[[]Event] as s:
-		"match" + ShowEvents(s.Value)
+	case Some{Value: s}:
+		"match" + ShowEvents(s)
 	case None:
 		"none"
 	}
@@ -69,8 +69,8 @@ func ShowParse(r Option[[]Event]) string {
 // events.
 func ShowFound(r Option[Found]) string {
 	match r {
-	case Some[Found] as s:
-		"found \(s.Value.Start)-\(s.Value.End)" + ShowEvents(s.Value.Events)
+	case Some{Value: s}:
+		"found \(s.Start)-\(s.End)" + ShowEvents(s.Events)
 	case None:
 		"none"
 	}

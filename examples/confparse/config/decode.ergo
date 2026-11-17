@@ -67,15 +67,15 @@ func start() toml.Pos { toml.Pos{Line: 1, Column: 1} }
 func find(src Source, key string) Found {
 	let name = EnvName(src.name, key)
 	match src.env.Get(name) {
-	case Some as v:
-		return FromEnv{Name: name, Text: v.Value}
+	case Some{Value: v}:
+		return FromEnv{Name: name, Text: v}
 	case None:
 	}
 	match src.table {
-	case Some as t:
-		match toml.Lookup(t.Value, key) {
-		case Some as e:
-			FromFile{Value: e.Value.Value, At: e.Value.At}
+	case Some{Value: t}:
+		match toml.Lookup(t, key) {
+		case Some{Value: e}:
+			FromFile{Value: e.Value, At: e.At}
 		case None:
 			Absent
 		}
@@ -88,8 +88,8 @@ func find(src Source, key string) Found {
 // header, or at the start of the file.
 func missing(src Source, key string) MissingKey {
 	let at = match src.table {
-	case Some as t:
-		t.Value.At
+	case Some{Value: t}:
+		t.At
 	case None:
 		start()
 	}
@@ -111,8 +111,8 @@ func text(src Source, key string, def Option[string]) string fails MissingKey | 
 		}
 	case Absent:
 		match def {
-		case Some as d:
-			d.Value
+		case Some{Value: d}:
+			d
 		case None:
 			missing(src, key)
 		}
@@ -145,8 +145,8 @@ func whole(src Source, key string) Option[(int, Origin)] fails WrongType {
 // Port's where derives, is the only range check.
 func port(src Source, key string) Port fails MissingKey | WrongType | OutOfRange {
 	match try whole(src, key) {
-	case Some as w:
-		let (n, from) = w.Value
+	case Some{Value: w}:
+		let (n, from) = w
 		ParsePort(n) catch {
 		case Unsatisfied as u:
 			return OutOfRange{From: from, Key: key, N: n, Type: u.Type, Where: u.Where}
@@ -159,8 +159,8 @@ func port(src Source, key string) Port fails MissingKey | WrongType | OutOfRange
 // weight is the Weight of key in src, 1 when src does not have it.
 func weight(src Source, key string) Weight fails WrongType | OutOfRange {
 	match try whole(src, key) {
-	case Some as w:
-		let (n, from) = w.Value
+	case Some{Value: w}:
+		let (n, from) = w
 		ParseWeight(n) catch {
 		case Unsatisfied as u:
 			return OutOfRange{From: from, Key: key, N: n, Type: u.Type, Where: u.Where}

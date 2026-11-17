@@ -171,7 +171,7 @@ func burstOne(f Field, x float64, y float64, angle float64, anchor float64) Fiel
 	let speed, s6 = seed.Between(s5, speedMin, speedMax)
 	let scale, s7 = seed.Between(s6, burstScaleMin, burstScaleMax)
 	let hue = mod(anchor+offset+hueMax, hueMax)
-	let p = Particle{ID: 0, Trail: []Point{Point{X: x + jx, Y: y + jy}}, BaseHue: hue, HueDrift: drift, AgeMs: 0.0, LifespanMs: life, Speed: speed, BornAt: 0.0, InitialAngle: Some[float64]{Value: angle}, InitialSpeedScale: scale}
+	let p = Particle{ID: 0, Trail: []Point{Point{X: x + jx, Y: y + jy}}, BaseHue: hue, HueDrift: drift, AgeMs: 0.0, LifespanMs: life, Speed: speed, BornAt: 0.0, InitialAngle: Some{Value: angle}, InitialSpeedScale: scale}
 	add(Field{..f, Seed: s7}, p)
 }
 
@@ -189,7 +189,7 @@ func Burst(f Field, x float64, y float64) Field {
 }
 
 // PointAt is f with the pointer at (x, y).
-func PointAt(f Field, x float64, y float64) Field { Field{..f, Pointer: Some[Point]{Value: Point{X: x, Y: y}}} }
+func PointAt(f Field, x float64, y float64) Field { Field{..f, Pointer: Some{Value: Point{X: x, Y: y}}} }
 
 // Reset is f with no particles and no pointer; the numbering, the time
 // and the stream go on.
@@ -227,9 +227,9 @@ func swirl(angle float64, at Point, pointer Option[Point]) float64 {
 	match pointer {
 	case None:
 		angle
-	case Some[Point] as m:
-		let dx = at.X - m.Value.X
-		let dy = at.Y - m.Value.Y
+	case Some{Value: m}:
+		let dx = at.X - m.X
+		let dy = at.Y - m.Y
 		let distance = hypot(dx, dy)
 		if distance > pointerRadius {
 			return angle
@@ -255,8 +255,8 @@ func step(p Particle, seconds float64, f Field, elapsed float64) Option[Particle
 	let angle = match p.InitialAngle {
 	case None:
 		fieldWise
-	case Some[float64] as a:
-		blend(a.Value, fieldWise, 1.0-b)
+	case Some{Value: a}:
+		blend(a, fieldWise, 1.0-b)
 	}
 	let speed = p.Speed * (1.0 + (p.InitialSpeedScale-1.0)*b)
 	let next = Point{X: at.X + cos(angle)*speed*seconds, Y: at.Y + sin(angle)*speed*seconds}
@@ -266,7 +266,7 @@ func step(p Particle, seconds float64, f Field, elapsed float64) Option[Particle
 	}
 	let trail = p.Trail.Append(next)
 	let kept = if len(trail) > trailLength { trail[len(trail)-trailLength:] } else { trail }
-	Some[Particle]{Value: Particle{..p, Trail: kept, AgeMs: age}}
+	Some{Value: Particle{..p, Trail: kept, AgeMs: age}}
 }
 
 // Advance is f after a frame of ms milliseconds (at most 50 count): its
@@ -278,8 +278,8 @@ func Advance(f Field, ms float64) Field {
 	let mut alive = []Particle{}
 	for p in f.Particles {
 		match step(p, seconds, f, elapsed) {
-		case Some[Particle] as q:
-			alive = alive.Append(q.Value)
+		case Some{Value: q}:
+			alive = alive.Append(q)
 		case None:
 		}
 	}

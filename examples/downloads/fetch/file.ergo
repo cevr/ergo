@@ -152,7 +152,7 @@ func fetching(s File) Option[machines.Work[Signal, Source]] {
 func Timer(s File) Option[Timeout[Signal]] {
 	match s {
 	case Waiting as w:
-		Some[Timeout[Signal]]{Value: Timeout[Signal]{In: Backoff(w.Try), Signal: Retry}}
+		Some{Value: Timeout{In: Backoff(w.Try), Signal: Retry}}
 	case Queued:
 		None
 	case Fetching:
@@ -168,11 +168,11 @@ func Timer(s File) Option[Timeout[Signal]] {
 func Step(s File, sig Signal) Decision[File, End] {
 	match sig {
 	case Cancel:
-		Done[End]{Output: Cancelled{Url: UrlOf(s), Got: GotOf(s)}}
+		Done{Output: Cancelled{Url: UrlOf(s), Got: GotOf(s)}}
 	case Begin:
 		match s {
 		case Queued as q:
-			Enter[File]{Next: Fetching{Url: q.Url, Got: 0, Try: 0}}
+			Enter{Next: Fetching{Url: q.Url, Got: 0, Try: 0}}
 		case Fetching:
 			Ignore
 		case Waiting:
@@ -182,9 +182,9 @@ func Step(s File, sig Signal) Decision[File, End] {
 		match s {
 		case Fetching as f:
 			if g.Chunk.Last {
-				Done[End]{Output: Saved{Url: f.Url, Bytes: f.Got + g.Chunk.Bytes}}
+				Done{Output: Saved{Url: f.Url, Bytes: f.Got + g.Chunk.Bytes}}
 			} else {
-				Enter[File]{Next: Fetching{Url: f.Url, Got: f.Got + g.Chunk.Bytes, Try: f.Try}}
+				Enter{Next: Fetching{Url: f.Url, Got: f.Got + g.Chunk.Bytes, Try: f.Try}}
 			}
 		case Queued:
 			Ignore
@@ -194,7 +194,7 @@ func Step(s File, sig Signal) Decision[File, End] {
 	case NotFound as n:
 		match s {
 		case Fetching:
-			Done[End]{Output: Failed{Url: n.Url, Why: "not found"}}
+			Done{Output: Failed{Url: n.Url, Why: "not found"}}
 		case Queued:
 			Ignore
 		case Waiting:
@@ -204,9 +204,9 @@ func Step(s File, sig Signal) Decision[File, End] {
 		match s {
 		case Fetching as f:
 			if f.Try >= Budget {
-				Done[End]{Output: Failed{Url: f.Url, Why: "\(Budget + 1) timeouts"}}
+				Done{Output: Failed{Url: f.Url, Why: "\(Budget + 1) timeouts"}}
 			} else {
-				Enter[File]{Next: Waiting{Url: f.Url, Got: f.Got, Try: f.Try + 1}}
+				Enter{Next: Waiting{Url: f.Url, Got: f.Got, Try: f.Try + 1}}
 			}
 		case Queued:
 			Ignore
@@ -216,7 +216,7 @@ func Step(s File, sig Signal) Decision[File, End] {
 	case Retry:
 		match s {
 		case Waiting as w:
-			Enter[File]{Next: Fetching{Url: w.Url, Got: w.Got, Try: w.Try}}
+			Enter{Next: Fetching{Url: w.Url, Got: w.Got, Try: w.Try}}
 		case Queued:
 			Ignore
 		case Fetching:

@@ -26,8 +26,8 @@ func read(v stdjson.Value, path string) Schema fails BadSchema {
 			return Anything
 		}
 		let kind = match json.Get(o, "type") {
-		case Some[stdjson.Value] as t:
-			match t.Value {
+		case Some{Value: t}:
+			match t {
 			case stdjson.Str as name:
 				name.Value
 			case _:
@@ -63,8 +63,8 @@ func typed(o stdjson.Object, kind string, path string) Schema fails BadSchema {
 	case "array":
 		try only(o, path, []string{"type", "items", "minItems"})
 		let items = match json.Get(o, "items") {
-		case Some[stdjson.Value] as i:
-			try read(i.Value, Member(path, "items"))
+		case Some{Value: i}:
+			try read(i, Member(path, "items"))
 		case None:
 			Anything
 		}
@@ -72,8 +72,8 @@ func typed(o stdjson.Object, kind string, path string) Schema fails BadSchema {
 	case "object":
 		try only(o, path, []string{"type", "properties", "required", "additionalProperties"})
 		let closed = match json.Get(o, "additionalProperties") {
-		case Some[stdjson.Value] as a:
-			match a.Value {
+		case Some{Value: a}:
+			match a {
 			case stdjson.Boolean as b:
 				!b.Value
 			case _:
@@ -100,8 +100,8 @@ func only(o stdjson.Object, path string, allowed []string) fails BadSchema {
 func props(o stdjson.Object, path string) []Prop fails BadSchema {
 	let at = Member(path, "properties")
 	match json.Get(o, "properties") {
-	case Some[stdjson.Value] as p:
-		match p.Value {
+	case Some{Value: p}:
+		match p {
 		case stdjson.Object as members:
 			let mut out = []Prop{}
 			for m in members.Members {
@@ -123,8 +123,8 @@ func props(o stdjson.Object, path string) []Prop fails BadSchema {
 func names(o stdjson.Object, key string, path string) []string fails BadSchema {
 	let at = Member(path, key)
 	match json.Get(o, key) {
-	case Some[stdjson.Value] as v:
-		match v.Value {
+	case Some{Value: v}:
+		match v {
 		case stdjson.Array as a:
 			let mut out = []string{}
 			for i, item in a.Items {
@@ -147,8 +147,8 @@ func names(o stdjson.Object, key string, path string) []string fails BadSchema {
 // count is the integer member key of o, at least 0, or 0.
 func count(o stdjson.Object, key string, path string) int fails BadSchema {
 	match json.Get(o, key) {
-	case Some[stdjson.Value] as v:
-		match v.Value {
+	case Some{Value: v}:
+		match v {
 		case stdjson.Num as n:
 			let c = strconv.Atoi(json.Spelling(n)) catch {
 			case strconv.Malformed, strconv.OutOfRange:
@@ -169,10 +169,10 @@ func count(o stdjson.Object, key string, path string) int fails BadSchema {
 // bound is the number member key of o.
 func bound(o stdjson.Object, key string, path string) Option[float64] fails BadSchema {
 	match json.Get(o, key) {
-	case Some[stdjson.Value] as v:
-		match v.Value {
+	case Some{Value: v}:
+		match v {
 		case stdjson.Num as n:
-			Some[float64]{Value: valueOf(json.Spelling(n))}
+			Some{Value: valueOf(json.Spelling(n))}
 		case _:
 			BadSchema{Path: Member(path, key), Reason: "want a number"}
 		}
@@ -203,13 +203,13 @@ func ToJSON(s Schema) stdjson.Value {
 	case IsNumber as n:
 		let mut ms = []stdjson.Member{kindMember(if n.Integer { "integer" } else { "number" })}
 		match n.Min {
-		case Some[float64] as min:
-			ms = ms.Append(stdjson.Member{Key: "minimum", Value: numberOf(min.Value)})
+		case Some{Value: min}:
+			ms = ms.Append(stdjson.Member{Key: "minimum", Value: numberOf(min)})
 		case None:
 		}
 		match n.Max {
-		case Some[float64] as max:
-			ms = ms.Append(stdjson.Member{Key: "maximum", Value: numberOf(max.Value)})
+		case Some{Value: max}:
+			ms = ms.Append(stdjson.Member{Key: "maximum", Value: numberOf(max)})
 		case None:
 		}
 		stdjson.Object{Members: ms}

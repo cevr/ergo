@@ -51,8 +51,8 @@ law GeoMeanAtMostMean(xs []int, extra int) {
 		return false
 	}
 	match s.GeoMean {
-	case Some[float64] as g:
-		s.Min > 0 && g.Value <= s.Mean*(1+1e-9)
+	case Some{Value: g}:
+		s.Min > 0 && g <= s.Mean*(1+1e-9)
 	case None:
 		s.Min <= 0
 	}

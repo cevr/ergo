@@ -17,11 +17,11 @@ func Encode(s Summary) string {
 	t.Key("bytes")
 	t.Int(int64(s.Bytes))
 	match s.Span {
-	case Some as sp:
+	case Some{Value: sp}:
 		t.Key("from")
-		t.String(time.Format(sp.Value.First, time.RFC3339))
+		t.String(time.Format(sp.First, time.RFC3339))
 		t.Key("to")
-		t.String(time.Format(sp.Value.Last, time.RFC3339))
+		t.String(time.Format(sp.Last, time.RFC3339))
 	case None:
 		t.Key("from")
 		t.Null()
@@ -33,9 +33,9 @@ func Encode(s Summary) string {
 	t.Key("micros")
 	t.BeginObject(len(s.Latency) + 1)
 	match s.Mean {
-	case Some as m:
+	case Some{Value: m}:
 		t.Key("mean")
-		t.Int(int64(m.Value))
+		t.Int(int64(m))
 	case None:
 	}
 	for q in s.Latency {

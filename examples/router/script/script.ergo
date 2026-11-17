@@ -104,8 +104,8 @@ func count(n int, word string) int fails BadLine {
 func Recover(j journal.Journal[route.Router, route.Signal]) route.Router fails journal.Failed {
 	let log = try j.Load()
 	let from = match log.Snapshot {
-	case Some[route.Router] as s:
-		s.Value
+	case Some{Value: s}:
+		s
 	case None:
 		route.Initial
 	}
@@ -114,9 +114,9 @@ func Recover(j journal.Journal[route.Router, route.Signal]) route.Router fails j
 		return journal.Failed{Reason: "signal \(r.At) of the journal is rejected"}
 	}
 	match o {
-	case machines.Running[route.Router, route.Output] as r:
+	case machines.Running as r:
 		r.State
-	case machines.Finished[route.Router, route.Output]:
+	case machines.Finished:
 		journal.Failed{Reason: "the journal ends the router"}
 	}
 }
@@ -128,7 +128,7 @@ func Recover(j journal.Journal[route.Router, route.Signal]) route.Router fails j
 // questions.
 func Open(j journal.Journal[route.Router, route.Signal], sink own func(o route.Output)) actor.Actor[route.Router, route.Signal, Decision[route.Router, route.Output]] fails journal.Failed needs route.Registry | Scheduler {
 	try actor.SuperviseDurable(route.Routing{}, 8, sink, tasks.Restart{Limit: Budget}, func() Option[route.Router] fails journal.Failed {
-		Some[route.Router]{Value: try Recover(j)}
+		Some{Value: try Recover(j)}
 	}, func(prev route.Router, next route.Router, sig route.Signal) fails journal.Failed {
 		try j.Append(sig)
 	})
@@ -207,8 +207,8 @@ func Play(cmds []Command, j journal.Journal[route.Router, route.Signal], drop fu
 		let mut more = true
 		for more {
 			match said.Poll() {
-			case Some[route.Output] as o:
-				lines = lines.Append(OutputText(o.Value))
+			case Some{Value: o}:
+				lines = lines.Append(OutputText(o))
 			case None:
 				more = false
 			}
@@ -227,8 +227,8 @@ func Play(cmds []Command, j journal.Journal[route.Router, route.Signal], drop fu
 	// new couriers in the hosts the replay made.
 	let post = func(topic string, body string) {
 		let lane = match route.LaneOf(a.State(), topic) {
-		case Some[route.Lane] as l:
-			l.Value
+		case Some{Value: l}:
+			l
 		case None:
 			lines = lines.Append("  ? no route for \(topic)")
 			return

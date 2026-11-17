@@ -145,12 +145,12 @@ func seconds(f field) int fails BadNumber {
 			return bad
 		}
 		1000000 * try digits(f, "time taken")
-	case Some as h:
-		let frac = h.Value.After
-		if h.Value.Before == "" || len(h.Value.Before) > 9 || frac == "" || len(frac) > 6 {
+	case Some{Value: h}:
+		let frac = h.After
+		if h.Before == "" || len(h.Before) > 9 || frac == "" || len(frac) > 6 {
 			return bad
 		}
-		let whole = digits(field{text: h.Value.Before, column: f.column}, "time taken") catch {
+		let whole = digits(field{text: h.Before, column: f.column}, "time taken") catch {
 		case BadNumber:
 			return bad
 		}

@@ -35,7 +35,7 @@ func Initial() Lookup { Lookup{Draft: "", Panel: Blank} }
 func Step(l Lookup, s Signal) Decision[Lookup, Never] {
 	match (l.Panel, s) {
 	case (_, Edited as e):
-		Stay[Lookup]{Next: Lookup{..l, Draft: e.Text}}
+		Stay{Next: Lookup{..l, Draft: e.Text}}
 	case (Loading, Submitted):
 		Ignore
 	case (_, Submitted):
@@ -55,7 +55,7 @@ func Step(l Lookup, s Signal) Decision[Lookup, Never] {
 	}
 }
 
-func show(l Lookup, p Panel) Decision[Lookup, Never] { Enter[Lookup]{Next: Lookup{..l, Panel: p}} }
+func show(l Lookup, p Panel) Decision[Lookup, Never] { Enter{Next: Lookup{..l, Panel: p}} }
 
 // fetch is the work of each state: Loading fetches its zip from the
 // Forecast. The runner starts it when the entry opens and interrupts it

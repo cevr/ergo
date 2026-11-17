@@ -36,7 +36,7 @@ func Load(s Sheet) Option[[]board.Column] fails board.Broken {
 	case fs.Failed as f:
 		return board.Broken{Why: f.Path + ": " + f.Reason}
 	}
-	Some[[]board.Column]{Value: try Decode(s.path, text)}
+	Some{Value: try Decode(s.path, text)}
 }
 
 // Save writes columns as the file.
@@ -55,7 +55,7 @@ func Save(s Sheet, columns []board.Column) fails board.Broken {
 type saved { Columns []board.Column }
 
 // codec reads a file of up to a megabyte; a board nests four deep.
-func codec() json.Codec[saved] { json.Codec[saved]{MaxBytes: 1 << 20, MaxDepth: 8} }
+func codec() json.Codec[saved] { json.Codec{MaxBytes: 1 << 20, MaxDepth: 8} }
 
 // Encode is the file's text for columns.
 func Encode(columns []board.Column) string { json.Encode(codec(), saved{Columns: columns}) + "\n" }

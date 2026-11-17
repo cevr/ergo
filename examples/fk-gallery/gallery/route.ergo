@@ -17,23 +17,23 @@ type Route = Home{} | Gallery{} | Painting{ID int} | Studio{} | NotFound{Path st
 func Parse(url string) Route {
 	let mut path = url
 	match strings.Cut(path, "://") {
-	case Some as h:
-		path = match strings.Cut(h.Value.After, "/") {
-		case Some as p:
-			"/" + p.Value.After
+	case Some{Value: h}:
+		path = match strings.Cut(h.After, "/") {
+		case Some{Value: p}:
+			"/" + p.After
 		case None:
 			"/"
 		}
 	case None:
 	}
 	match strings.Cut(path, "#") {
-	case Some as h:
-		path = h.Value.Before
+	case Some{Value: h}:
+		path = h.Before
 	case None:
 	}
 	match strings.Cut(path, "?") {
-	case Some as h:
-		path = h.Value.Before
+	case Some{Value: h}:
+		path = h.Before
 	case None:
 	}
 	let mut parts = []string{}

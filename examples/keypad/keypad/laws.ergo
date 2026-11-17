@@ -25,17 +25,17 @@ func Tried(p Pad, s Signal) Decision[Pad, Output] {
 // Word names a decision.
 func Word(d Decision[Pad, Output]) string {
 	match d {
-	case Enter[Pad]:
+	case Enter:
 		"enter"
-	case Stay[Pad]:
+	case Stay:
 		"stay"
-	case Emit[Pad, Output], Tell[Pad, Output]:
+	case Emit, Tell:
 		"emit"
 	case Ignore:
 		"ignore"
 	case Reject:
 		"reject"
-	case Done[Output]:
+	case Done:
 		"done"
 	}
 }
@@ -208,7 +208,7 @@ type Keypad machine[Pad, Signal] {
 			return false
 		}
 		match d {
-		case Emit[Pad, Output] as e:
+		case Emit as e:
 			match e.Output {
 			case Submitted as s:
 				len(f.Chars) >= f.Spec.Min && s.ID == f.Spec.ID && s.Text == Text(f)
@@ -217,15 +217,15 @@ type Keypad machine[Pad, Signal] {
 			case Closed:
 				false
 			}
-		case Enter[Pad]:
+		case Enter:
 			false
-		case Stay[Pad], Tell[Pad, Output]:
+		case Stay, Tell:
 			false
 		case Ignore:
 			false
 		case Reject:
 			false
-		case Done[Output]:
+		case Done:
 			false
 		}
 	},

@@ -203,8 +203,8 @@ func owns(owners Map[string, int], env Envelope) bool {
 		true
 	case _:
 		match owners.Get(speaker(env.Signal)) {
-		case Some[int] as o:
-			o.Value == env.Client
+		case Some{Value: o}:
+			o == env.Client
 		case None:
 			true
 		}

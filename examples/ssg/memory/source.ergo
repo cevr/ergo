@@ -25,8 +25,8 @@ func ReadTemplate(s Source, name string) string fails site.Unreadable { try read
 
 func read(m Map[string, string], key string) string fails site.Unreadable {
 	match m.Get(key) {
-	case Some[string] as t:
-		t.Value
+	case Some{Value: t}:
+		t
 	case None:
 		site.Unreadable{Path: key, Reason: "no such file"}
 	}

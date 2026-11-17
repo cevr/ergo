@@ -11,17 +11,17 @@ type Ring[T] { items []T, head int, cap int }
 
 // NewRing is an empty ring that keeps the last cap values (at least 1).
 func NewRing[T](cap int) Ring[T] {
-	Ring[T]{items: slices.WithCapacity[T](if cap < 1 { 1 } else { cap }), head: 0, cap: if cap < 1 { 1 } else { cap }}
+	Ring{items: slices.WithCapacity[T](if cap < 1 { 1 } else { cap }), head: 0, cap: if cap < 1 { 1 } else { cap }}
 }
 
 // Push is r with v as its newest value; past Cap the oldest is dropped.
 func Push[T](r Ring[T], v T) Ring[T] {
 	if len(r.items) < r.cap {
-		return Ring[T]{items: r.items.Append(v), head: r.head, cap: r.cap}
+		return Ring{items: r.items.Append(v), head: r.head, cap: r.cap}
 	}
 	let mut items = r.items
 	items[r.head] = v
-	Ring[T]{items: items, head: (r.head + 1) % r.cap, cap: r.cap}
+	Ring{items: items, head: (r.head + 1) % r.cap, cap: r.cap}
 }
 
 // Len is how many values r holds.

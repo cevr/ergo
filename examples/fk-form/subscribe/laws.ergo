@@ -59,15 +59,15 @@ law StaleCheckIsDropped(f Form, k int, text string, taken bool) {
 	case Editing, Sent, Refused:
 		match edit(k, text) {
 		case EmailEdited:
-			d == Enter[Form]{Next: machines.Next(f, d)}
+			d == Enter{Next: machines.Next(f, d)}
 		case _:
-			d == Stay[Form]{Next: machines.Next(f, d)}
+			d == Stay{Next: machines.Next(f, d)}
 		}
 	}
 	let stray = match f.Email.Verdict {
-	case Checking[Email]:
+	case Checking:
 		true
-	case Unchecked, Valid[Email], Invalid[EmailWhy]:
+	case Unchecked, Valid, Invalid:
 		Step(f, Checked{Taken: taken}) == Ignore
 	}
 	entry && stray
@@ -94,7 +94,7 @@ law SubmitOnlyWhenAllValid(n int, name string, e int, email string, settled bool
 	let sending = ((stage%4)+4)%4 == 1
 	let d = Step(f, Submitted)
 	if !sending && nameOK && emailOK {
-		d == Enter[Form]{Next: Form{..f, Stage: Sending}}
+		d == Enter{Next: Form{..f, Stage: Sending}}
 	} else {
 		d == Ignore
 	}

@@ -75,8 +75,8 @@ func rebuild(s Search) Search {
 // names).
 func taken(s Search, p int) bool {
 	match ListingAt(s, p) {
-	case Some[domains.Listing] as l:
-		match l.Value {
+	case Some{Value: l}:
+		match l {
 		case domains.Unavailable:
 			true
 		case domains.Available:
@@ -93,8 +93,8 @@ type rank { Group int, Price float64 }
 
 func rankOf(s Search, p int) rank {
 	match ListingAt(s, p) {
-	case Some[domains.Listing] as l:
-		match l.Value {
+	case Some{Value: l}:
+		match l {
 		case domains.Available as a:
 			rank{Group: 0, Price: a.Price}
 		case domains.Unavailable:

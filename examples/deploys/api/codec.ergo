@@ -27,7 +27,7 @@ func DeployJSON(o deploys.Deploy) jsontext.Value {
 
 // draftCodec reads a draft's body. Its limits refuse a body longer than
 // 1 MiB or nested deeper than 32: a draft is two levels deep.
-func draftCodec() json.Codec[deploys.Draft] { json.Codec[deploys.Draft]{MaxBytes: 1 << 20, MaxDepth: 32} }
+func draftCodec() json.Codec[deploys.Draft] { json.Codec{MaxBytes: 1 << 20, MaxDepth: 32} }
 
 // DraftOf is the draft that the JSON body text describes:
 // {"service": "…", "units": [{"image": "…", "replicas": n, "mem": n}]}.

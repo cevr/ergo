@@ -96,8 +96,8 @@ func Churn(ops int) int {
 		x = (x*1103515245 + 12345) % 2147483648
 		let k = (x / 65536) % 4096
 		match c.Get(k) {
-		case Some[int] as v:
-			sum += v.Value
+		case Some{Value: v}:
+			sum += v
 		case None:
 			let _ = c.Put(k, i)
 		}

@@ -60,8 +60,8 @@ func Parse(text string) Doc fails Problem {
 		let e = try entry(&c)
 		try lineEnd(&c)
 		match Lookup(cur, e.Key) {
-		case Some as first:
-			return Duplicate{At: e.KeyAt, Key: e.Key, First: first.Value.KeyAt}
+		case Some{Value: first}:
+			return Duplicate{At: e.KeyAt, Key: e.Key, First: first.KeyAt}
 		case None:
 		}
 		cur = Table{..cur, Entries: cur.Entries.Append(e)}

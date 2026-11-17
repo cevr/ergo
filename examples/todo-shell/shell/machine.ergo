@@ -11,7 +11,7 @@ func Step(m Mode, s Signal) Decision[Mode, todo.List] fails Unknown | BadNumber 
 	case Typed as t:
 		Apply(m, try Decide(m, t.Line))
 	case Ended:
-		Done[todo.List]{Output: ListOf(m)}
+		Done{Output: ListOf(m)}
 	}
 }
 
@@ -35,7 +35,7 @@ func Apply(m Mode, es []Event) Decision[Mode, todo.List] {
 	for e in es {
 		match e {
 		case Quitted:
-			return Done[todo.List]{Output: ListOf(m)}
+			return Done{Output: ListOf(m)}
 		case Shown:
 		case Helped:
 		case Added:
@@ -62,8 +62,8 @@ func Apply(m Mode, es []Event) Decision[Mode, todo.List] {
 		next = Evolve(next, e)
 	}
 	if moved {
-		Enter[Mode]{Next: next}
+		Enter{Next: next}
 	} else {
-		Stay[Mode]{Next: next}
+		Stay{Next: next}
 	}
 }

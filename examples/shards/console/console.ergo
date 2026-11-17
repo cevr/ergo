@@ -32,12 +32,12 @@ func share(word string) Option[shards.Share] {
 		return None
 	}
 	match numeral(parts[2]) {
-	case Some[int] as n:
+	case Some{Value: n}:
 		match parts[0] {
 		case "disk":
-			Some[shards.Share]{shards.Disk{Device: parts[1], Size: n.Value}}
+			Some{shards.Disk{Device: parts[1], Size: n}}
 		case "tape":
-			Some[shards.Share]{shards.Tape{Label: parts[1], Size: n.Value}}
+			Some{shards.Tape{Label: parts[1], Size: n}}
 		case _:
 			None
 		}
@@ -58,8 +58,8 @@ func Parse(line string) Command {
 			return Unknown{Line: line}
 		}
 		match numeral(words[2]) {
-		case Some[int] as n:
-			Send{S: shards.Add{Name: words[1], Size: n.Value}}
+		case Some{Value: n}:
+			Send{S: shards.Add{Name: words[1], Size: n}}
 		case None:
 			Unknown{Line: line}
 		}
@@ -67,8 +67,8 @@ func Parse(line string) Command {
 		let mut shares = []shards.Share{}
 		for i in 1..len(words) {
 			match share(words[i]) {
-			case Some[shards.Share] as t:
-				shares = shares.Append(t.Value)
+			case Some{Value: t}:
+				shares = shares.Append(t)
 			case None:
 				return Unknown{Line: line}
 			}
@@ -128,11 +128,11 @@ func Told(r shards.Result) string {
 // Its Failed arm stays for a write whose step fails: this one never does.
 func Ending[F](e actor.Exit[shards.Job, shards.Result, F]) string {
 	match e {
-	case actor.Failed[F]:
+	case actor.Failed:
 		"failed"
-	case actor.Finished[shards.Job, shards.Result] as f:
+	case actor.Finished as f:
 		Told(f.Output)
-	case actor.Halted[shards.Job] as h:
+	case actor.Halted as h:
 		"left at: \(Show(h.State))"
 	case actor.Defected:
 		"defect"
@@ -195,7 +195,7 @@ func Run(clock time.Manual) needs Console | io.Stdin | shards.Targets | Schedule
 				Console.Println("(refused)")
 			case Ignore:
 				Console.Println("(ignored)")
-			case Done[shards.Result] as r:
+			case Done as r:
 				Console.Println(Told(r.Output))
 				ended = true
 			case _:

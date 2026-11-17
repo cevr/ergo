@@ -73,7 +73,7 @@ func PlaceFood(w int, h int, body []Point) Option[Point] needs Random {
 	if len(free) == 0 {
 		return None
 	}
-	Some[Point]{Value: free[Random.IntN(len(free))]}
+	Some{Value: free[Random.IntN(len(free))]}
 }
 
 // Moved is body with its head at head: the head first, then every

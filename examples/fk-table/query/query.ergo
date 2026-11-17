@@ -58,13 +58,13 @@ func Encode(q Query) string {
 	case Unsorted:
 	}
 	match q.Diet {
-	case Some[dino.Diet] as d:
-		params = params.Append("diet=" + dino.DietName(d.Value))
+	case Some{Value: d}:
+		params = params.Append("diet=" + dino.DietName(d))
 	case None:
 	}
 	match q.Period {
-	case Some[dino.Period] as p:
-		params = params.Append("period=" + dino.PeriodName(p.Value))
+	case Some{Value: p}:
+		params = params.Append("period=" + dino.PeriodName(p))
 	case None:
 	}
 	if len(params) == 0 {
@@ -80,17 +80,17 @@ func Decode(path string) Route {
 	let mut at = path
 	let mut query = ""
 	match strings.Cut(path, "?") {
-	case Some[strings.Halves] as h:
-		at = h.Value.Before
-		query = h.Value.After
+	case Some{Value: h}:
+		at = h.Before
+		query = h.After
 	case None:
 	}
 	if at != "/" && at != "" {
 		return NotFound{Path: path}
 	}
 	let search = match param(query, "search") {
-	case Some[string] as s:
-		s.Value
+	case Some{Value: s}:
+		s
 	case None:
 		""
 	}
@@ -102,9 +102,9 @@ func Decode(path string) Route {
 func param(query string, name string) Option[string] {
 	for pair in strings.Split(query, "&") {
 		match strings.Cut(pair, "=") {
-		case Some[strings.Halves] as h:
-			if h.Value.Before == name {
-				return Some[string]{Value: Unescape(strings.ReplaceAll(h.Value.After, "+", " "))}
+		case Some{Value: h}:
+			if h.Before == name {
+				return Some{Value: Unescape(strings.ReplaceAll(h.After, "+", " "))}
 			}
 		case None:
 		}
@@ -114,8 +114,8 @@ func param(query string, name string) Option[string] {
 
 func sortingOf(v Option[string]) Sorting {
 	let text = match v {
-	case Some[string] as s:
-		s.Value
+	case Some{Value: s}:
+		s
 	case None:
 		return Unsorted
 	}
@@ -140,10 +140,10 @@ func sortingOf(v Option[string]) Sorting {
 
 func dietOf(v Option[string]) Option[dino.Diet] {
 	match v {
-	case Some[string] as s:
+	case Some{Value: s}:
 		for d in dino.Diets {
-			if dino.DietName(d) == s.Value {
-				return Some[dino.Diet]{Value: d}
+			if dino.DietName(d) == s {
+				return Some{Value: d}
 			}
 		}
 		None
@@ -154,10 +154,10 @@ func dietOf(v Option[string]) Option[dino.Diet] {
 
 func periodOf(v Option[string]) Option[dino.Period] {
 	match v {
-	case Some[string] as s:
+	case Some{Value: s}:
 		for p in dino.Periods {
-			if dino.PeriodName(p) == s.Value {
-				return Some[dino.Period]{Value: p}
+			if dino.PeriodName(p) == s {
+				return Some{Value: p}
 			}
 		}
 		None

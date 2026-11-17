@@ -17,8 +17,8 @@ func main() fails os.Exit needs Ambient | Console {
 		return os.Exit{Code: 2, Message: flag.Describe(err)}
 	}
 	let p = match cli.FromFlags(v) {
-	case Some[plan.Plan] as given:
-		given.Value
+	case Some{Value: given}:
+		given
 	case None:
 		with context { term.Terminal: term.NewHost(), io.Stderr: io.NewErrors() } { terminal.Interview("demo") } catch {
 		case prompt.NotInteractive:

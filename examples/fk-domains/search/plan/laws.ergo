@@ -57,8 +57,8 @@ law PlanCoversWindow(n int where 1 <= n && n <= 20000, start int where 0 <= star
 		match Next(st).Next {
 		case None:
 			break
-		case Some[Range] as r:
-			st = settle(st, r.Value)
+		case Some{Value: r}:
+			st = settle(st, r)
 		}
 	}
 	for i in wanted {
@@ -78,10 +78,10 @@ law FirstIsFourThenFiftySix(n int where 61 <= n && n <= 100000, count int where 
 	let st = fresh(n, rows(n, 0, count), false)
 	let first = Next(st).Next
 	let want = Range{Offset: 0, Limit: 4}
-	if first != (Some[Range]{Value: want}) {
+	if first != (Some{Value: want}) {
 		return false
 	}
-	Next(settle(st, want)).Next == Some[Range]{Value: Range{Offset: 4, Limit: 56}}
+	Next(settle(st, want)).Next == Some{Value: Range{Offset: 4, Limit: 56}}
 }
 
 // PriceOrderLoadsWhole: a price order or the available filter asks for
@@ -96,7 +96,7 @@ law PriceOrderLoadsWhole(order int, availableOnly bool, n int where 5 <= n && n 
 		availableOnly
 	}
 	let next = Next(fresh(n, rows(n, 0, 10), whole)).Next
-	whole == expected && next == Some[Range]{Value: if whole { Range{Offset: 0, Limit: n} } else { Range{Offset: 0, Limit: 4} }}
+	whole == expected && next == Some{Value: if whole { Range{Offset: 0, Limit: n} } else { Range{Offset: 0, Limit: 4} }}
 }
 
 func pick[T](xs []T, n int) T { xs[((n%len(xs))+len(xs))%len(xs)] }
@@ -114,14 +114,14 @@ law PlanEnds(n int where 1 <= n && n <= 20000, step int where 1 <= step && step 
 			match Next(st).Next {
 			case None:
 				break
-			case Some[Range] as r:
-				match st.Ranges[IndexOf(r.Value.Offset)] {
+			case Some{Value: r}:
+				match st.Ranges[IndexOf(r.Offset)] {
 				case NotLoaded:
 				case Loaded, Loading, Failed:
 					return false
 				}
 				asked = asked + 1
-				st = settle(st, r.Value)
+				st = settle(st, r)
 			}
 		}
 		at = at + step

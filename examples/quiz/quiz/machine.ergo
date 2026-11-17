@@ -107,7 +107,7 @@ func AnswersOf(q Quiz) []Answer {
 func LeftOf(q Quiz) []Item { Left(SetOf(q), AnswersOf(q)) }
 
 // enter is the decision to enter the state that c settles to.
-func enter(c Calculating) Decision[Quiz, Picked] { Enter[Quiz]{Next: AsQuiz(Settle(c))} }
+func enter(c Calculating) Decision[Quiz, Picked] { Enter{Next: AsQuiz(Settle(c))} }
 
 // Step is the picker's transition, on the settled state of q. Choose
 // answers the question and calculates the next one; its guards are tried
@@ -148,7 +148,7 @@ func Step(q Quiz, s Signal) Decision[Quiz, Picked] fails NoSuchChoice | NoMatch 
 			if p.Item < 1 || p.Item > len(left) {
 				return NoSuchItem{Item: p.Item, Count: len(left)}
 			}
-			Done[Picked]{Output: Picked{Name: left[p.Item-1].Name, Answers: Labels(set, answers)}}
+			Done{Output: Picked{Name: left[p.Item-1].Name, Answers: Labels(set, answers)}}
 		case Asking:
 			NotShowing
 		}
@@ -160,8 +160,8 @@ func Labels(set Set, answers []Answer) []string {
 	let mut out = []string{}
 	for a in answers {
 		match ChoiceOf(set, a) {
-		case Some[Choice] as c:
-			out = out.Append(c.Value.Label)
+		case Some{Value: c}:
+			out = out.Append(c.Label)
 		case None:
 		}
 	}

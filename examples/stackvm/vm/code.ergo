@@ -62,8 +62,8 @@ func Encode(program []Instr) []int {
 			out = out.Append(p.N)
 		case Jump, JumpIf, JumpIfNot, Call:
 			match Target(i) {
-			case Some[int] as t:
-				out = out.Append(t.Value)
+			case Some{Value: t}:
+				out = out.Append(t)
 			case None:
 			}
 		case Pop, Dup, Swap, Over, Add, Sub, Mul, Div, Mod, Less, Same, Not, Ret, Print, Halt:

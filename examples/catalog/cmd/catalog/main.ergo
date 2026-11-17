@@ -66,9 +66,9 @@ func check() fails os.Exit needs catalog.Feed | io.Stdin | io.Stdout {
 	io.Stdout.Println("  \(n.Listed) listed (\(n.Units) units), \(n.SoldOut) sold out, \(n.Draft) draft, \(n.Retired) retired")
 }
 
-func xmlCodec() xml.Codec[catalog.Catalog] { xml.Codec[catalog.Catalog]{Root: "catalog", MaxBytes: 0, MaxDepth: 0} }
+func xmlCodec() xml.Codec[catalog.Catalog] { xml.Codec{Root: "catalog", MaxBytes: 0, MaxDepth: 0} }
 
-func jsonCodec() json.Codec[catalog.Catalog] { json.Codec[catalog.Catalog]{MaxBytes: 0, MaxDepth: 0} }
+func jsonCodec() json.Codec[catalog.Catalog] { json.Codec{MaxBytes: 0, MaxDepth: 0} }
 
 func xmlText(c catalog.Catalog) string { xml.Encode(xmlCodec(), c) }
 

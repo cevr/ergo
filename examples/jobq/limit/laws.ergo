@@ -20,8 +20,8 @@ func Taken(burst int, every duration, ts []duration) []duration {
 	let mut out = []duration{}
 	for t in ts {
 		match Take(b, t) {
-		case Some[Bucket] as next:
-			b = next.Value
+		case Some{Value: next}:
+			b = next
 			out = out.Append(t)
 		case None:
 		}
@@ -62,8 +62,8 @@ law NeverOverBurst(b int, e int, ns []int) {
 			return false
 		}
 		match Take(k, t) {
-		case Some[Bucket] as next:
-			k = next.Value
+		case Some{Value: next}:
+			k = next
 		case None:
 		}
 	}
@@ -76,8 +76,8 @@ law NextAtHasAToken(b int, e int, ns []int) {
 	let mut k = Full(burst, every, 0s)
 	for t in Times(ns) {
 		match Take(k, NextAt(k, t)) {
-		case Some[Bucket] as next:
-			k = next.Value
+		case Some{Value: next}:
+			k = next
 		case None:
 			return false
 		}

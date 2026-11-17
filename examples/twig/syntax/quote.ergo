@@ -46,27 +46,27 @@ func MarkOf(c byte) Mark {
 func QuoteStep(q Quote, m Mark) Decision[Quote, Piece] {
 	match (q, m) {
 	case (Body, Close):
-		Done[Piece]{Output: Closed}
+		Done{Output: Closed}
 	case (Body, Backslash):
-		Enter[Quote]{Next: Escape}
+		Enter{Next: Escape}
 	case (Body, Newline):
-		Done[Piece]{Output: Broken{Why: "a string ends on the line where it starts"}}
+		Done{Output: Broken{Why: "a string ends on the line where it starts"}}
 	case (Body, Plain as p):
-		Emit[Quote, Piece]{Next: Body, Output: Char{C: p.C}}
+		Emit{Next: Body, Output: Char{C: p.C}}
 	case (Escape, Close):
-		Emit[Quote, Piece]{Next: Body, Output: Char{C: '"'}}
+		Emit{Next: Body, Output: Char{C: '"'}}
 	case (Escape, Backslash):
-		Emit[Quote, Piece]{Next: Body, Output: Char{C: '\\'}}
+		Emit{Next: Body, Output: Char{C: '\\'}}
 	case (Escape, Newline):
-		Done[Piece]{Output: Broken{Why: "a string ends on the line where it starts"}}
+		Done{Output: Broken{Why: "a string ends on the line where it starts"}}
 	case (Escape, Plain as p):
 		match p.C {
 		case 'n':
-			Emit[Quote, Piece]{Next: Body, Output: Char{C: '\n'}}
+			Emit{Next: Body, Output: Char{C: '\n'}}
 		case 't':
-			Emit[Quote, Piece]{Next: Body, Output: Char{C: '\t'}}
+			Emit{Next: Body, Output: Char{C: '\t'}}
 		case _:
-			Done[Piece]{Output: Broken{Why: "unknown escape \\" + escaped(p.C)}}
+			Done{Output: Broken{Why: "unknown escape \\" + escaped(p.C)}}
 		}
 	}
 }
@@ -100,9 +100,9 @@ type Quoting machine[Quote, Mark] {
 		match MarkOf(c) {
 		case Plain:
 			match QuoteStep(Body, MarkOf(c)) {
-			case Emit[Quote, Piece] as e:
+			case Emit as e:
 				e.Output == Char{C: c} && e.Next == Body
-			case Enter[Quote], Stay[Quote], Tell[Quote, Piece], Ignore, Reject, Done[Piece]:
+			case Enter, Stay, Tell, Ignore, Reject, Done:
 				false
 			}
 		case Close, Backslash, Newline:
@@ -126,9 +126,9 @@ type Quoting machine[Quote, Mark] {
 			return false
 		}
 		match o {
-		case machines.Running[Quote, Piece] as r:
+		case machines.Running as r:
 			r.State == Body
-		case machines.Finished[Quote, Piece]:
+		case machines.Finished:
 			false
 		}
 	},

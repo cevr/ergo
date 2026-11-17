@@ -38,15 +38,15 @@ func Step(r query.Route, sig Signal) Decision[query.Route, Replace] {
 	let q = Controls(r)
 	match sig {
 	case Navigated as n:
-		Enter[query.Route]{Next: query.Decode(n.Path)}
+		Enter{Next: query.Decode(n.Path)}
 	case Searched as s:
-		Emit[query.Route, Replace]{Next: r, Output: Replace{Path: query.Encode(query.Query{..q, Search: s.Text})}}
+		Emit{Next: r, Output: Replace{Path: query.Encode(query.Query{..q, Search: s.Text})}}
 	case Clicked as c:
-		Emit[query.Route, Replace]{Next: r, Output: Replace{Path: query.Encode(query.Query{..q, Sorting: query.Next(q.Sorting, c.Column)})}}
+		Emit{Next: r, Output: Replace{Path: query.Encode(query.Query{..q, Sorting: query.Next(q.Sorting, c.Column)})}}
 	case ChoseDiet as d:
-		Emit[query.Route, Replace]{Next: r, Output: Replace{Path: query.Encode(query.Query{..q, Diet: d.Diet})}}
+		Emit{Next: r, Output: Replace{Path: query.Encode(query.Query{..q, Diet: d.Diet})}}
 	case ChosePeriod as p:
-		Emit[query.Route, Replace]{Next: r, Output: Replace{Path: query.Encode(query.Query{..q, Period: p.Period})}}
+		Emit{Next: r, Output: Replace{Path: query.Encode(query.Query{..q, Period: p.Period})}}
 	}
 }
 
@@ -63,15 +63,15 @@ func Matches(q query.Query, d dino.Dinosaur) bool {
 		return false
 	}
 	match q.Diet {
-	case Some[dino.Diet] as w:
-		if d.Diet != w.Value {
+	case Some{Value: w}:
+		if d.Diet != w {
 			return false
 		}
 	case None:
 	}
 	match q.Period {
-	case Some[dino.Period] as p:
-		if d.Period != p.Value {
+	case Some{Value: p}:
+		if d.Period != p {
 			return false
 		}
 	case None:

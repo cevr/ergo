@@ -30,8 +30,8 @@ func run(args []string) fails os.Exit needs io.Stdout | fs.Files | fs.Writes {
 		return
 	}
 	let root = match siteArg.Get(v) {
-	case Some[string] as s:
-		s.Value
+	case Some{Value: s}:
+		s
 	case None:
 		"."
 	}

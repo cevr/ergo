@@ -71,8 +71,8 @@ func Parse(line string) Command fails BadLine {
 			return BadLine{Text: line, Want: "a tool: pen rect ellipse line select"}
 		}
 		match canvas.ToolNamed(words[1]) {
-		case Some[canvas.Kind] as k:
-			Send{Signal: canvas.Pick{Tool: k.Value}}
+		case Some{Value: k}:
+			Send{Signal: canvas.Pick{Tool: k}}
 		case None:
 			BadLine{Text: line, Want: "a tool: pen rect ellipse line select"}
 		}
@@ -125,8 +125,8 @@ func Play(s canvas.State, name string, lines Seq[string]) canvas.State needs can
 		case Hit as h:
 			let cv = canvas.CanvasOf(at)
 			match canvas.Top(cv.Pic, canvas.World(cv.View, h.At)) {
-			case Some[int] as id:
-				io.Stdout.Println("hit \(h.At.X),\(h.At.Y) = \(id.Value)")
+			case Some{Value: id}:
+				io.Stdout.Println("hit \(h.At.X),\(h.At.Y) = \(id)")
 			case None:
 				io.Stdout.Println("hit \(h.At.X),\(h.At.Y) = none")
 			}
@@ -140,17 +140,17 @@ func Play(s canvas.State, name string, lines Seq[string]) canvas.State needs can
 // step is the state after sig, with what the tool reports written.
 func step(s canvas.State, sig canvas.Signal) canvas.State needs io.Stdout {
 	match canvas.Step(s, sig) {
-	case Enter[canvas.State] as e:
+	case Enter as e:
 		e.Next
-	case Stay[canvas.State] as t:
+	case Stay as t:
 		t.Next
-	case Emit[canvas.State, canvas.Output] as m:
+	case Emit as m:
 		let c = canvas.CanvasOf(m.Next)
 		match m.Output {
 		case canvas.Added as a:
 			match c.Pic.Shapes.Get(a.Id) {
-			case Some[canvas.Placed] as p:
-				io.Stdout.Println("added " + canvas.Paint(c.View, p.Value))
+			case Some{Value: p}:
+				io.Stdout.Println("added " + canvas.Paint(c.View, p))
 			case None:
 			}
 		case canvas.Removed as r:
@@ -161,7 +161,7 @@ func step(s canvas.State, sig canvas.Signal) canvas.State needs io.Stdout {
 			io.Stdout.Println("removed " + strings.Join(ids, ","))
 		}
 		m.Next
-	case Ignore, Tell[canvas.State, canvas.Output], Reject, Done[canvas.Output]:
+	case Ignore, Tell, Reject, Done:
 		s
 	}
 }

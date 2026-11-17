@@ -89,8 +89,8 @@ func run(args []string, store edit.Store, clip ui.Clipboard) fails os.Exit needs
 // open is the name v names and its document's text.
 func open(v flag.Values) (string, string) fails os.Exit needs edit.Store {
 	let name = match fileArg.Get(v) {
-	case Some[string] as a:
-		a.Value
+	case Some{Value: a}:
+		a
 	case None:
 		return os.Exit{Code: 2, Message: Usage}
 	}

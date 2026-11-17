@@ -47,15 +47,15 @@ func Parse(unit string) Command {
 		ToHub{S: stack.Deploy}
 	case "open":
 		match index(arg) {
-		case Some[int] as i:
-			ToHub{S: stack.Open{Index: i.Value}}
+		case Some{Value: i}:
+			ToHub{S: stack.Open{Index: i}}
 		case None:
 			Unknown{Line: unit}
 		}
 	case "choose":
 		match index(arg) {
-		case Some[int] as i:
-			ToEditor{S: stack.Choose{Index: i.Value}}
+		case Some{Value: i}:
+			ToEditor{S: stack.Choose{Index: i}}
 		case None:
 			Unknown{Line: unit}
 		}
@@ -188,9 +188,9 @@ func Run(library stack.Library) needs Console | io.Stdin | Scheduler | stack.Clu
 		let mut going = true
 		for going {
 			match next {
-			case Some[stack.EditActor] as a:
-				chain = chain.Append(a.Value)
-				next = subOf(a.Value.State())
+			case Some{Value: a}:
+				chain = chain.Append(a)
+				next = subOf(a.State())
 			case None:
 				going = false
 			}
@@ -205,7 +205,7 @@ func Run(library stack.Library) needs Console | io.Stdin | Scheduler | stack.Clu
 				Ignore
 			}
 			match d {
-			case Done[stack.Plan] as o:
+			case Done as o:
 				Console.Println("plan: \(Fixed(o.Output.Total))")
 				for l in o.Output.Units {
 					Console.Println("  \(unitText(l))")
@@ -233,7 +233,7 @@ func Run(library stack.Library) needs Console | io.Stdin | Scheduler | stack.Clu
 					Ignore
 				}
 				match d {
-				case Done[stack.EditOut]:
+				case Done:
 					// The editor ended: wait for its parent to take its end.
 					if len(chain) == 1 {
 						actor.WaitFor(hub, func(x stack.Hub) bool { !editing(x) }) catch {
@@ -269,8 +269,8 @@ func view(hub stack.HubActor) needs Console {
 	let mut going = true
 	for going {
 		match next {
-		case Some[stack.EditActor] as a:
-			let st = a.Value.State()
+		case Some{Value: a}:
+			let st = a.State()
 			Console.Println("\(strings.Repeat("  ", depth))\(EditText(st))")
 			depth = depth + 1
 			next = subOf(st)

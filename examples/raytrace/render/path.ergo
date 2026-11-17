@@ -30,12 +30,12 @@ func PathStep(p Path, e Event) Decision[Path, Ended] {
 	match (p, e) {
 	case (Bouncing as b, Scattered):
 		if b.Bounce+1 >= MaxBounces {
-			Done[Ended]{Output: Over{Bounces: b.Bounce + 1}}
+			Done{Output: Over{Bounces: b.Bounce + 1}}
 		} else {
-			Stay[Path]{Next: Bouncing{Bounce: b.Bounce + 1}}
+			Stay{Next: Bouncing{Bounce: b.Bounce + 1}}
 		}
 	case (Bouncing as b, Escaped), (Bouncing as b, Emitted), (Bouncing as b, Absorbed):
-		Done[Ended]{Output: Over{Bounces: b.Bounce + 1}}
+		Done{Output: Over{Bounces: b.Bounce + 1}}
 	}
 }
 
@@ -59,9 +59,9 @@ type Bounces machine[Path, Event] {
 			return false
 		}
 		match o {
-		case machines.Finished[Path, Ended] as f:
+		case machines.Finished as f:
 			f.Output == Over{Bounces: MaxBounces}
-		case machines.Running[Path, Ended]:
+		case machines.Running:
 			false
 		}
 	},
@@ -79,9 +79,9 @@ type Bounces machine[Path, Event] {
 			return false
 		}
 		match o {
-		case machines.Finished[Path, Ended] as f:
+		case machines.Finished as f:
 			f.Output == Over{Bounces: k + 1}
-		case machines.Running[Path, Ended]:
+		case machines.Running:
 			false
 		}
 	},
@@ -114,9 +114,9 @@ func Trace(sc Scene, r geom.Ray, s *Stream) geom.Vec {
 		case Absorbed, Scattered:
 		}
 		match PathStep(p, e) {
-		case Stay[Path] as st:
+		case Stay as st:
 			p = st.Next
-		case Done[Ended], Enter[Path], Emit[Path, Ended], Tell[Path, Ended], Ignore, Reject:
+		case Done, Enter, Emit, Tell, Ignore, Reject:
 			return color
 		}
 	}
@@ -130,9 +130,9 @@ func bounce(sc Scene, ray *geom.Ray, through *geom.Vec, s *Stream) Event {
 	case None:
 		let t = 0.5 * (geom.Unit(r.Dir).Y + 1.0)
 		Escaped{Sky: geom.Add(geom.Scale(geom.V(1.0, 1.0, 1.0), 1.0-t), geom.Scale(geom.V(0.5, 0.7, 1.0), t))}
-	case Some[geom.Hit] as h:
-		let shape = sc.Tree.Shapes[h.Value.Shape]
-		let at = geom.At(r, h.Value.T)
+	case Some{Value: h}:
+		let shape = sc.Tree.Shapes[h.Shape]
+		let at = geom.At(r, h.T)
 		let outward = geom.Normal(shape, at)
 		let front = geom.Dot(r.Dir, outward) < 0.0
 		let mut n = outward

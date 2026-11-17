@@ -47,8 +47,8 @@ func shapes(n int, typed bool) Map[string, int] {
 
 func count(m Map[string, int], k string) int {
 	match m.Get(k) {
-	case Some as n:
-		n.Value
+	case Some{Value: n}:
+		n
 	case None:
 		0
 	}

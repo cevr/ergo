@@ -16,6 +16,6 @@ test AListingOfEachKind {
 }
 
 test PriorityNamesRoundTrip(p Priority) {
-	assert PriorityNamed(PriorityName(p)) == Some[Priority]{Value: p}
+	assert PriorityNamed(PriorityName(p)) == Some{Value: p}
 	assert PriorityNamed("soon") == None
 }

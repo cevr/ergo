@@ -26,8 +26,8 @@ func ParsePage(path string, text string) Page fails BadFrontMatter {
 			return Page{Path: path, Meta: meta, Body: strings.Join(rest, "\n")}
 		}
 		match strings.Cut(line, ":") {
-		case Some[strings.Halves] as h:
-			meta[strings.TrimSpace(h.Value.Before)] = strings.TrimSpace(h.Value.After)
+		case Some{Value: h}:
+			meta[strings.TrimSpace(h.Before)] = strings.TrimSpace(h.After)
 		case None:
 			return BadFrontMatter{Path: path, Line: i + 1, Text: line}
 		}

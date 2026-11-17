@@ -52,8 +52,8 @@ func Replace(l Table, o deploys.Deploy) fails deploys.NotFound {
 // Find is the deploy of id.
 func Find(l Table, id string) deploys.Deploy fails deploys.NotFound {
 	match l.cell.Get().byID.Get(id) {
-	case Some[deploys.Deploy] as o:
-		o.Value
+	case Some{Value: o}:
+		o
 	case None:
 		deploys.NotFound{ID: id}
 	}
@@ -65,8 +65,8 @@ func All(l Table) []deploys.Deploy {
 	let mut out = []deploys.Deploy{}
 	for id in e.order {
 		match e.byID.Get(id) {
-		case Some[deploys.Deploy] as o:
-			out = out.Append(o.Value)
+		case Some{Value: o}:
+			out = out.Append(o)
 		case None:
 		}
 	}

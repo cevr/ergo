@@ -127,7 +127,7 @@ func Nearest(t Tree, r Ray, lo float64, hi float64) Option[Hit] {
 	if shape < 0 {
 		return None
 	}
-	Some[Hit]{Value: Hit{T: best, Shape: shape}}
+	Some{Value: Hit{T: best, Shape: shape}}
 }
 
 // BruteForce is Nearest by testing every shape in order: the reference
@@ -145,5 +145,5 @@ func BruteForce(shapes []Shape, r Ray, lo float64, hi float64) Option[Hit] {
 	if shape < 0 {
 		return None
 	}
-	Some[Hit]{Value: Hit{T: best, Shape: shape}}
+	Some{Value: Hit{T: best, Shape: shape}}
 }

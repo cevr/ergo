@@ -9,14 +9,14 @@
 
 import machines
 
-func at(t duration, b Button) machines.Timed[Button] { machines.Timed[Button]{At: t, Signal: b} }
+func at(t duration, b Button) machines.Timed[Button] { machines.Timed{At: t, Signal: b} }
 
 // armed reports whether the entry of w arms the tick: after TickEvery, a
 // Ticked at the reading it fires at.
 func armed(w Watch) bool {
 	match tick(w) {
-	case Some[machines.Every[Signal]] as t:
-		t.Value.In == TickEvery && t.Value.Signal(reading(ms(7))) == Ticked{At: reading(ms(7))}
+	case Some{Value: t}:
+		t.In == TickEvery && t.Signal(reading(ms(7))) == Ticked{At: reading(ms(7))}
 	case None:
 		false
 	}
@@ -25,7 +25,7 @@ func armed(w Watch) bool {
 test StartEntersRunningFromTheShownTime {
 	// ClickedStart fires DetermineStartTime with current elapsed time.
 	let n = Running{Before: 2s, Since: reading(0s), Elapsed: 2s}
-	assert Step(Stopped{Elapsed: 2s}, Pressed{Button: Start, At: reading(0s)}) == Enter[Watch]{Next: n} && armed(n)
+	assert Step(Stopped{Elapsed: 2s}, Pressed{Button: Start, At: reading(0s)}) == Enter{Next: n} && armed(n)
 }
 
 test StartRunsTheWatchOnTheClock {
@@ -61,7 +61,7 @@ test TickShowsTheClockTimeAndArmsTheNext {
 	// after the start, late, shows 37ms more, not one interval.
 	let w = Running{Before: 5s, Since: reading(0s), Elapsed: 5s}
 	let n = Running{Before: 5s, Since: reading(0s), Elapsed: ms(5037)}
-	assert Step(w, Ticked{At: reading(ms(37))}) == Enter[Watch]{Next: n} && armed(n)
+	assert Step(w, Ticked{At: reading(ms(37))}) == Enter{Next: n} && armed(n)
 }
 
 test TicksStoreTheElapsedTime {

@@ -27,11 +27,11 @@ func Step(s Scan, sig Signal) Decision[Scan, bool] {
 	case (Live as l, Read as r):
 		let next = advance(l.P, l.At, r.C)
 		if len(next) == 0 {
-			return Done[bool]{Output: false}
+			return Done{Output: false}
 		}
-		Enter[Scan]{Next: Live{P: l.P, At: next}}
+		Enter{Next: Live{P: l.P, At: next}}
 	case (Live as l, End):
-		Done[bool]{Output: accepts(l.P, l.At)}
+		Done{Output: accepts(l.P, l.At)}
 	}
 }
 
@@ -129,16 +129,16 @@ func Matches(c Compiled, text string) bool {
 	for i in 0..len(text) {
 		let d = m.Step(s, Read{C: text[i]})
 		match d {
-		case Done[bool] as o:
+		case Done as o:
 			return o.Output
-		case Enter[Scan], Stay[Scan], Emit[Scan, bool], Tell[Scan, bool], Ignore, Reject:
+		case Enter, Stay, Emit, Tell, Ignore, Reject:
 		}
 		s = machines.Next(s, d)
 	}
 	match m.Step(s, End) {
-	case Done[bool] as o:
+	case Done as o:
 		o.Output
-	case Enter[Scan], Stay[Scan], Emit[Scan, bool], Tell[Scan, bool], Ignore, Reject:
+	case Enter, Stay, Emit, Tell, Ignore, Reject:
 		Unreachable("Step is Done at the End of every text")
 	}
 }

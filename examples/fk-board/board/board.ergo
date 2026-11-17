@@ -22,7 +22,7 @@ func Remove(c Column, id string) Removed {
 	let mut found Option[Card] = None
 	for card in c.Cards {
 		if card.ID == id {
-			found = Some[Card]{Value: card}
+			found = Some{Value: card}
 		} else {
 			cards = cards.Append(card)
 		}
@@ -36,8 +36,8 @@ func Remove(c Column, id string) Removed {
 // order.)
 func Insert(c Column, card Card, at int) Column {
 	let i = if at < 0 { 0 } else if at > len(c.Cards) { len(c.Cards) } else { at }
-	let lo Option[string] = if i == 0 { None } else { Some[string]{Value: c.Cards[i-1].Key} }
-	let hi Option[string] = if i == len(c.Cards) { None } else { Some[string]{Value: c.Cards[i].Key} }
+	let lo Option[string] = if i == 0 { None } else { Some{Value: c.Cards[i-1].Key} }
+	let hi Option[string] = if i == len(c.Cards) { None } else { Some{Value: c.Cards[i].Key} }
 	let placed = Card{..card, Key: sortkey.Between(lo, hi)}
 	let mut cards = []Card{}
 	for j in 0..len(c.Cards) {
@@ -66,8 +66,8 @@ func Reorder(columns []Column, item string, from string, to string, at int) []Co
 		}
 	}
 	let moving = match card {
-	case Some[Card] as m:
-		m.Value
+	case Some{Value: m}:
+		m
 	case None:
 		return columns
 	}
@@ -141,7 +141,7 @@ func Where(columns []Column, id string) Option[Spot] {
 	for c in columns {
 		for i, card in c.Cards {
 			if card.ID == id {
-				return Some[Spot]{Value: Spot{Column: c.ID, Index: i}}
+				return Some{Value: Spot{Column: c.ID, Index: i}}
 			}
 		}
 	}

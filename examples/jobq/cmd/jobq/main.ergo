@@ -50,7 +50,7 @@ func read(args []string) Option[Options] fails os.Exit needs io.Stdout {
 		return os.Exit{Code: 2, Message: "jobq: -workers, -attempts and -burst are at least 1, the times are not negative, and -max-ms is at least -backoff-ms"}
 	}
 	let c = sched.Config{Workers: Workers.Get(v), Policy: jobs.Policy{Attempts: Attempts.Get(v), Base: ms(BackoffMs.Get(v)), Max: ms(MaxMs.Get(v))}, Burst: Burst.Get(v), Every: ms(EveryMs.Get(v))}
-	Some[Options]{Value: Options{C: c, Live: Live.Get(v)}}
+	Some{Value: Options{C: c, Live: Live.Get(v)}}
 }
 
 // BadJob is a line of input that is not a job.
@@ -63,8 +63,8 @@ func Parse(text string) []jobs.Job fails BadJob {
 	let mut out = []jobs.Job{}
 	for i, raw in strings.Split(text, "\n") {
 		let line = match strings.Cut(raw, "#") {
-		case Some[strings.Halves] as h:
-			h.Value.Before
+		case Some{Value: h}:
+			h.Before
 		case None:
 			raw
 		}
@@ -106,8 +106,8 @@ func main() fails os.Exit needs Ambient {
 // the tests.
 func run(args []string) fails os.Exit needs io.Stdout | io.Stdin | jobs.Worker | Scheduler {
 	let o = match try read(args) {
-	case Some[Options] as s:
-		s.Value
+	case Some{Value: s}:
+		s
 	case None:
 		return
 	}

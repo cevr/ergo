@@ -60,41 +60,41 @@ func ClassOf(c byte) Class {
 func NumberStep(p Part, c Class) Decision[Part, Verdict] {
 	match (p, c) {
 	case (Start, Dash):
-		Enter[Part]{Next: Minus}
+		Enter{Next: Minus}
 	case (Start, Nought), (Minus, Nought):
-		Enter[Part]{Next: Zero}
+		Enter{Next: Zero}
 	case (Start, Digit), (Minus, Digit):
-		Enter[Part]{Next: Whole}
+		Enter{Next: Whole}
 	case (Start, _):
-		Done[Verdict]{Output: Broken{Why: "a number needs a digit"}}
+		Done{Output: Broken{Why: "a number needs a digit"}}
 	case (Minus, _):
-		Done[Verdict]{Output: Broken{Why: "a number needs a digit after '-'"}}
+		Done{Output: Broken{Why: "a number needs a digit after '-'"}}
 	case (Zero, Dot), (Whole, Dot):
-		Enter[Part]{Next: Point}
+		Enter{Next: Point}
 	case (Zero, Exponent), (Whole, Exponent), (Fraction, Exponent):
-		Enter[Part]{Next: Mark}
+		Enter{Next: Mark}
 	case (Whole, Nought), (Whole, Digit):
-		Stay[Part]{Next: Whole}
+		Stay{Next: Whole}
 	case (Zero, _), (Whole, _):
-		Done[Verdict]{Output: Ended}
+		Done{Output: Ended}
 	case (Point, Nought), (Point, Digit):
-		Enter[Part]{Next: Fraction}
+		Enter{Next: Fraction}
 	case (Point, _):
-		Done[Verdict]{Output: Broken{Why: "a number needs a digit after '.'"}}
+		Done{Output: Broken{Why: "a number needs a digit after '.'"}}
 	case (Fraction, Nought), (Fraction, Digit):
-		Stay[Part]{Next: Fraction}
+		Stay{Next: Fraction}
 	case (Fraction, _):
-		Done[Verdict]{Output: Ended}
+		Done{Output: Ended}
 	case (Mark, Dash), (Mark, Plus):
-		Enter[Part]{Next: Sign}
+		Enter{Next: Sign}
 	case (Mark, Nought), (Mark, Digit), (Sign, Nought), (Sign, Digit):
-		Enter[Part]{Next: Power}
+		Enter{Next: Power}
 	case (Mark, _), (Sign, _):
-		Done[Verdict]{Output: Broken{Why: "a number needs a digit in its exponent"}}
+		Done{Output: Broken{Why: "a number needs a digit in its exponent"}}
 	case (Power, Nought), (Power, Digit):
-		Stay[Part]{Next: Power}
+		Stay{Next: Power}
 	case (Power, _):
-		Done[Verdict]{Output: Ended}
+		Done{Output: Ended}
 	}
 }
 
@@ -116,9 +116,9 @@ type Numeral machine[Part, Class] {
 		match ClassOf(c) {
 		case Nought, Digit:
 			match NumberStep(Zero, ClassOf(c)) {
-			case Done[Verdict] as d:
+			case Done as d:
 				d.Output == Ended
-			case Enter[Part], Stay[Part], Emit[Part, Verdict], Tell[Part, Verdict], Ignore, Reject:
+			case Enter, Stay, Emit, Tell, Ignore, Reject:
 				false
 			}
 		case Dash, Plus, Dot, Exponent, Other:
@@ -135,20 +135,20 @@ func Scan(text string) (int, Option[string]) {
 	for {
 		let c = if i < len(text) { ClassOf(text[i]) } else { Other }
 		match NumberStep(p, c) {
-		case Enter[Part] as e:
+		case Enter as e:
 			p = e.Next
 			i += 1
-		case Stay[Part] as s:
+		case Stay as s:
 			p = s.Next
 			i += 1
-		case Done[Verdict] as d:
+		case Done as d:
 			match d.Output {
 			case Ended:
 				return (i, None)
 			case Broken as b:
 				return (i, Some{Value: b.Why})
 			}
-		case Emit[Part, Verdict], Tell[Part, Verdict], Ignore, Reject:
+		case Emit, Tell, Ignore, Reject:
 			return (i, Some{Value: "a number the grammar cannot read"})
 		}
 	}

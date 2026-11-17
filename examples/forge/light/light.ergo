@@ -55,11 +55,11 @@ func SinceOf(l Light) duration {
 func Deadline(l Light) Option[duration] {
 	match l {
 	case Red as r:
-		Some[duration]{Value: r.Since + RedFor}
+		Some{Value: r.Since + RedFor}
 	case Green as g:
-		Some[duration]{Value: g.Since + (if g.Asked { MinGreen } else { MaxGreen })}
+		Some{Value: g.Since + (if g.Asked { MinGreen } else { MaxGreen })}
 	case Yellow as y:
-		Some[duration]{Value: y.Since + YellowFor}
+		Some{Value: y.Since + YellowFor}
 	case Flashing:
 		None
 	}
@@ -87,21 +87,21 @@ func after(l Light, end duration) Light {
 func Step(l Light, c Cue) Decision[Light, Never] {
 	match (l, c) {
 	case (Flashing, Repair as r):
-		Enter[Light]{Next: Red{Since: r.At}}
+		Enter{Next: Red{Since: r.At}}
 	case (Flashing, _):
 		Ignore
 	case (_, Fault as f):
-		Enter[Light]{Next: Flashing{Since: f.At}}
+		Enter{Next: Flashing{Since: f.At}}
 	case (_, Repair):
 		Ignore
 	case (Green as g, Button):
-		if g.Asked { Ignore } else { Stay[Light]{Next: Green{..g, Asked: true}} }
+		if g.Asked { Ignore } else { Stay{Next: Green{..g, Asked: true}} }
 	case (_, Button):
 		Ignore
 	case (_, Tick as t):
 		match Deadline(l) {
-		case Some[duration] as d:
-			if t.At >= d.Value { Enter[Light]{Next: after(l, d.Value)} } else { Ignore }
+		case Some{Value: d}:
+			if t.At >= d { Enter{Next: after(l, d)} } else { Ignore }
 		case None:
 			Ignore
 		}

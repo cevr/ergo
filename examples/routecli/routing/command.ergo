@@ -13,14 +13,14 @@ func Describe(c Command) string {
 		let note = match a.Note {
 		case None:
 			"absent"
-		case Some as n:
-			strconv.Quote(n.Value)
+		case Some{Value: n}:
+			strconv.Quote(n)
 		}
 		let priority = match a.Priority {
 		case None:
 			"absent"
-		case Some as n:
-			strconv.Itoa(n.Value)
+		case Some{Value: n}:
+			strconv.Itoa(n)
 		}
 		"add " + a.Name + " note=" + note + " priority=" + priority + " targets=" + strings.Join(a.Targets, ",")
 	}

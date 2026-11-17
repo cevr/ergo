@@ -19,7 +19,7 @@ type Signal = NameEdited{Text string} | EmailEdited{Text string} | NoteEdited{Te
 
 // Initial is the empty form.
 func Initial() Form {
-	Form{Name: NameField(""), Email: Field[Email, EmailWhy]{Text: "", Verdict: Unchecked}, Note: "", Stage: Editing}
+	Form{Name: NameField(""), Email: Field{Text: "", Verdict: Unchecked}, Note: "", Stage: Editing}
 }
 
 // Step is the transition. While a submit is under way the form takes no
@@ -35,29 +35,29 @@ func Step(f Form, s Signal) Decision[Form, Never] {
 	case (Sending, NameEdited), (Sending, EmailEdited), (Sending, NoteEdited), (Sending, Submitted):
 		Ignore
 	case (_, NameEdited as e):
-		Stay[Form]{Next: Form{..f, Name: NameField(e.Text)}}
+		Stay{Next: Form{..f, Name: NameField(e.Text)}}
 	case (_, NoteEdited as e):
-		Stay[Form]{Next: Form{..f, Note: e.Text}}
+		Stay{Next: Form{..f, Note: e.Text}}
 	case (_, EmailEdited as e):
-		Enter[Form]{Next: Form{..f, Email: EmailField(e.Text)}}
+		Enter{Next: Form{..f, Email: EmailField(e.Text)}}
 	case (_, Checked as c):
 		match f.Email.Verdict {
-		case Checking[Email] as k:
-			let v Verdict[Email, EmailWhy] = if c.Taken { Invalid[EmailWhy]{Why: Taken} } else { Valid[Email]{Value: k.Value} }
-			Enter[Form]{Next: Form{..f, Email: Field[Email, EmailWhy]{Text: f.Email.Text, Verdict: v}}}
+		case Checking as k:
+			let v Verdict[Email, EmailWhy] = if c.Taken { Invalid{Why: Taken} } else { Valid{Value: k.Value} }
+			Enter{Next: Form{..f, Email: Field{Text: f.Email.Text, Verdict: v}}}
 		case _:
 			Ignore
 		}
 	case (_, Submitted):
 		if Ready(f) {
-			Enter[Form]{Next: Form{..f, Stage: Sending}}
+			Enter{Next: Form{..f, Stage: Sending}}
 		} else {
 			Ignore
 		}
 	case (Sending, Joined):
-		Enter[Form]{Next: Form{..f, Stage: Sent{Text: Welcome(f.Name.Text)}}}
+		Enter{Next: Form{..f, Stage: Sent{Text: Welcome(f.Name.Text)}}}
 	case (Sending, JoinFailed):
-		Enter[Form]{Next: Form{..f, Stage: Refused}}
+		Enter{Next: Form{..f, Stage: Refused}}
 	case (_, Joined), (_, JoinFailed):
 		Ignore
 	}
@@ -67,15 +67,15 @@ func Step(f Form, s Signal) Decision[Form, Never] {
 // and the email is valid (its check has answered that it is not taken).
 func Ready(f Form) bool {
 	let name = match f.Name.Verdict {
-	case Unchecked, Valid[Name]:
+	case Unchecked, Valid:
 		true
-	case Checking[Name], Invalid[TooShort]:
+	case Checking, Invalid:
 		false
 	}
 	let email = match f.Email.Verdict {
-	case Valid[Email]:
+	case Valid:
 		true
-	case Unchecked, Checking[Email], Invalid[EmailWhy]:
+	case Unchecked, Checking, Invalid:
 		false
 	}
 	name && email
@@ -92,7 +92,7 @@ func Welcome(name string) string {
 // the entry opens and interrupts it when the entry ends.
 func work(f Form) Option[machines.Work[Signal, Subscribers]] {
 	match (f.Stage, f.Email.Verdict) {
-	case (Sending, Valid[Email] as v):
+	case (Sending, Valid as v):
 		let s = Subscription{Name: f.Name.Text, Email: v.Value, Note: f.Note}
 		Some{machines.Attempt(func() Signal fails JoinFailed needs Subscribers {
 			try Subscribers.Join(s)
@@ -103,7 +103,7 @@ func work(f Form) Option[machines.Work[Signal, Subscribers]] {
 		})}
 	case (Sending, _):
 		None
-	case (_, Checking[Email] as k):
+	case (_, Checking as k):
 		Some{machines.Do(func() Signal needs Subscribers { Checked{Taken: Subscribers.Taken(k.Value)} })}
 	case (_, _):
 		None
@@ -118,7 +118,7 @@ func Busy(f Form) bool {
 	match (f.Stage, f.Email.Verdict) {
 	case (Sending, _):
 		true
-	case (_, Checking[Email]):
+	case (_, Checking):
 		true
 	case (_, _):
 		false

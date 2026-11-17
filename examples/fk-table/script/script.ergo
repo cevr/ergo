@@ -67,10 +67,10 @@ func Run() int needs Console | io.Stdin {
 		case table.Searched, table.Clicked, table.ChoseDiet, table.ChosePeriod:
 		}
 		match d {
-		case Emit[query.Route, table.Replace] as e:
+		case Emit as e:
 			address = e.Output.Path
 			r = machines.Next(r, table.Step(r, table.Navigated{Path: address}))
-		case Enter[query.Route], Stay[query.Route], Tell[query.Route, table.Replace], Ignore, Reject, Done[table.Replace]:
+		case Enter, Stay, Tell, Ignore, Reject, Done:
 		}
 		shown = show(shown, view(address, r))
 	}
@@ -99,7 +99,7 @@ func signalOf(line string) table.Signal fails Bad {
 		}
 		for d in dino.Diets {
 			if dino.DietName(d) == arg {
-				return table.ChoseDiet{Diet: Some[dino.Diet]{Value: d}}
+				return table.ChoseDiet{Diet: Some{Value: d}}
 			}
 		}
 		Bad{Why: "a diet is Carnivore, Herbivore, Omnivore or all"}
@@ -109,7 +109,7 @@ func signalOf(line string) table.Signal fails Bad {
 		}
 		for p in dino.Periods {
 			if dino.PeriodName(p) == arg {
-				return table.ChosePeriod{Period: Some[dino.Period]{Value: p}}
+				return table.ChosePeriod{Period: Some{Value: p}}
 			}
 		}
 		Bad{Why: "a period is Triassic, Jurassic, Cretaceous or all"}
@@ -143,8 +143,8 @@ func sortingText(s query.Sorting) string {
 
 func dietText(d Option[dino.Diet]) string {
 	match d {
-	case Some[dino.Diet] as v:
-		dino.DietName(v.Value)
+	case Some{Value: v}:
+		dino.DietName(v)
 	case None:
 		"all"
 	}
@@ -152,8 +152,8 @@ func dietText(d Option[dino.Diet]) string {
 
 func periodText(p Option[dino.Period]) string {
 	match p {
-	case Some[dino.Period] as v:
-		dino.PeriodName(v.Value)
+	case Some{Value: v}:
+		dino.PeriodName(v)
 	case None:
 		"all"
 	}

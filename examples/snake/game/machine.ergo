@@ -29,8 +29,8 @@ func Start(w int, h int) World needs Random {
 	let y = h / 2
 	let body = []Point{Point{X: 2, Y: y}, Point{X: 1, Y: y}, Point{X: 0, Y: y}}
 	let food = match PlaceFood(w, h, body) {
-	case Some[Point] as p:
-		p.Value
+	case Some{Value: p}:
+		p
 	case None:
 		Point{X: w - 1, Y: 0}
 	}
@@ -43,13 +43,13 @@ func Start(w int, h int) World needs Random {
 func Step(m Mode, s Signal) Decision[Mode, int] needs Random {
 	match (m, s) {
 	case (_, Quit):
-		Done[int]{Output: ScoreOf(m)}
+		Done{Output: ScoreOf(m)}
 	case (Title as t, Begin):
-		Enter[Mode]{Next: Playing{W: Start(t.Width, t.Height)}}
+		Enter{Next: Playing{W: Start(t.Width, t.Height)}}
 	case (Title, _):
 		Ignore
 	case (Playing as p, Tick):
-		Enter[Mode]{Next: Advance(p.W)}
+		Enter{Next: Advance(p.W)}
 	case (Playing as p, Turn as t):
 		if Opposite(t.To, p.W.Moved) {
 			return Reject
@@ -57,13 +57,13 @@ func Step(m Mode, s Signal) Decision[Mode, int] needs Random {
 		if t.To == p.W.Heading {
 			return Ignore
 		}
-		Enter[Mode]{Next: Playing{W: World{..p.W, Heading: t.To}}}
+		Enter{Next: Playing{W: World{..p.W, Heading: t.To}}}
 	case (Playing as p, Pause):
-		Enter[Mode]{Next: Paused{W: p.W}}
+		Enter{Next: Paused{W: p.W}}
 	case (Playing, Begin):
 		Ignore
 	case (Paused as p, Pause):
-		Enter[Mode]{Next: Playing{W: p.W}}
+		Enter{Next: Playing{W: p.W}}
 	case (Paused, Turn):
 		Reject
 	case (Paused, _):
@@ -93,8 +93,8 @@ func Advance(w World) Mode needs Random {
 		return Playing{W: next}
 	}
 	match PlaceFood(w.Width, w.Height, body) {
-	case Some[Point] as p:
-		Playing{W: World{..next, Food: p.Value}}
+	case Some{Value: p}:
+		Playing{W: World{..next, Food: p}}
 	case None:
 		Over{W: next, Why: Filled}
 	}

@@ -121,7 +121,7 @@ law HandleFoldsItsEvents(stages int, oks []bool) {
 			return s == Fold(Unsubmitted, log)
 		}
 		match d {
-		case Emit[Run, []Event] as e:
+		case Emit as e:
 			s = e.Next
 			log = slices.Concat(log, e.Output)
 		case _:

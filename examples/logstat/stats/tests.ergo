@@ -4,8 +4,8 @@ import slices
 
 func at(xs []int, p int) int {
 	match Percentile(slices.Ascend(xs), p) {
-	case Some as v:
-		v.Value
+	case Some{Value: v}:
+		v
 	case None:
 		-1
 	}
@@ -33,7 +33,7 @@ test PercentilesKeepTheirOrder {
 }
 
 test MeanRoundsDown {
-	assert Mean([]int{1, 2}) == Some[int]{Value: 1}
+	assert Mean([]int{1, 2}) == Some{Value: 1}
 	assert Mean([]int{}) == None
 }
 

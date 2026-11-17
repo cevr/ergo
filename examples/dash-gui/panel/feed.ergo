@@ -84,14 +84,14 @@ func Step(s State, e Event) Decision[State, Note] {
 			if len(m.Values) == 0 {
 				return Ignore
 			}
-			Stay[State]{Next: Live{P: take(l.P, m)}}
+			Stay{Next: Live{P: take(l.P, m)}}
 		case Tick as t:
 			if t.Frame-l.P.Seen > StaleAfter {
-				return Emit[State, Note]{Next: Stale{P: l.P}, Output: WentStale{Frame: t.Frame}}
+				return Emit{Next: Stale{P: l.P}, Output: WentStale{Frame: t.Frame}}
 			}
 			Ignore
 		case Pause:
-			Enter[State]{Next: Paused{P: l.P}}
+			Enter{Next: Paused{P: l.P}}
 		case Resume:
 			Reject
 		}
@@ -101,11 +101,11 @@ func Step(s State, e Event) Decision[State, Note] {
 			if len(m.Values) == 0 {
 				return Ignore
 			}
-			Emit[State, Note]{Next: Live{P: take(t.P, m)}, Output: CameBack{Frame: m.Frame}}
+			Emit{Next: Live{P: take(t.P, m)}, Output: CameBack{Frame: m.Frame}}
 		case Tick:
 			Ignore
 		case Pause:
-			Enter[State]{Next: Paused{P: t.P}}
+			Enter{Next: Paused{P: t.P}}
 		case Resume:
 			Reject
 		}
@@ -114,7 +114,7 @@ func Step(s State, e Event) Decision[State, Note] {
 		case Samples, Tick:
 			Ignore
 		case Resume:
-			Enter[State]{Next: Live{P: p.P}}
+			Enter{Next: Live{P: p.P}}
 		case Pause:
 			Reject
 		}
@@ -200,13 +200,13 @@ type Feed machine[State, Event] {
 // After is the state after e: an ignored or rejected event leaves it.
 func After(s State, e Event) State {
 	match Step(s, e) {
-	case Enter[State] as n:
+	case Enter as n:
 		n.Next
-	case Stay[State] as t:
+	case Stay as t:
 		t.Next
-	case Emit[State, Note] as m:
+	case Emit as m:
 		m.Next
-	case Ignore, Tell[State, Note], Reject, Done[Note]:
+	case Ignore, Tell, Reject, Done:
 		s
 	}
 }

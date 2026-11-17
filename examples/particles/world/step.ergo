@@ -82,8 +82,8 @@ func Step(w World) (World, []Event) {
 	for i, p in moved {
 		let cell = p.Y*w.width + p.X
 		match groupOf.Get(cell) {
-		case Some[int] as g:
-			groups[g.Value] = groups[g.Value].Append(i)
+		case Some{Value: g}:
+			groups[g] = groups[g].Append(i)
 		case None:
 			groupOf[cell] = len(groups)
 			groups = groups.Append([]int{i})

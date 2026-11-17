@@ -104,6 +104,6 @@ test ReplaysReachTheWallAndEat {
 			}
 		}
 	}
-	let yes = Some[bool]{Value: true}
+	let yes = Some{Value: true}
 	assert ends.Get("wall") == yes && best >= 2
 }

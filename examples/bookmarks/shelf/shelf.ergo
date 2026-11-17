@@ -52,9 +52,9 @@ func List(marks []Bookmark, q Query) []Bookmark {
 	for i >= 0 && len(out) < q.Limit {
 		let m = marks[i]
 		match q.Tag {
-		case Some as t:
+		case Some{Value: t}:
 			for each in m.Tags {
-				if each == t.Value {
+				if each == t {
 					out = out.Append(m)
 					break
 				}

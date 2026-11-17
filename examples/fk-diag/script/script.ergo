@@ -58,7 +58,7 @@ func Read(text []string) Script fails BadLine {
 				return BadLine{Line: n, Why: "the first line is app crash or app lab"}
 			}
 			continue
-		case Some[App]:
+		case Some:
 		}
 		let rest = strings.TrimSpace(strings.TrimPrefix(t, words[0]))
 		let cmd = match words[0] {
@@ -86,8 +86,8 @@ func Read(text []string) Script fails BadLine {
 		lines = lines.Append(Line{N: n, Text: t, Cmd: cmd})
 	}
 	match app {
-	case Some[App] as a:
-		Script{App: a.Value, Lines: lines}
+	case Some{Value: a}:
+		Script{App: a, Lines: lines}
 	case None:
 		BadLine{Line: len(text) + 1, Why: "the script names no app"}
 	}
@@ -209,8 +209,8 @@ func run[E comparable, S, D, F](h *ui.TestHost[S, E, D, F], c Cmd) []string fail
 	match c {
 	case Tap as t:
 		match ui.Find(h, t.Label) {
-		case Some[ui.Id[E]] as id:
-			try ui.Tap(h, id.Value)
+		case Some{Value: id}:
+			try ui.Tap(h, id)
 		case None:
 			return ui.NoNode{Label: t.Label}
 		}

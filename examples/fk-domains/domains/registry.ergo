@@ -40,7 +40,7 @@ func labelOf(pick int) Label {
 }
 
 func page(l Label, offset Offset, limit Limit) []Listing fails Down needs Registry {
-	try Registry.SearchDomains(l, json.Present[Offset]{Value: offset}, json.Present[Limit]{Value: limit})
+	try Registry.SearchDomains(l, json.Present{Value: offset}, json.Present{Value: limit})
 }
 
 func whole(l Label) []Listing fails Down needs Registry {

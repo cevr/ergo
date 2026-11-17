@@ -82,7 +82,7 @@ func ToolName(k Kind) string {
 func ToolNamed(name string) Option[Kind] {
 	for k in []Kind{PenTool, RectTool, EllipseTool, LineTool, SelectTool} {
 		if ToolName(k) == name {
-			return Some[Kind]{Value: k}
+			return Some{Value: k}
 		}
 	}
 	None

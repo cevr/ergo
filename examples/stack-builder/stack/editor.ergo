@@ -74,34 +74,34 @@ func UnitOf(it Part, count int, subs []Unit) Unit {
 func editStep(s Edit, e EditSignal) Decision[Edit, EditOut] {
 	match (s, e) {
 	case (Choosing as c, More):
-		Stay[Edit]{Next: Choosing{..c, Count: c.Count + 1}}
+		Stay{Next: Choosing{..c, Count: c.Count + 1}}
 	case (Choosing as c, Less):
 		if c.Count > 1 {
-			Stay[Edit]{Next: Choosing{..c, Count: c.Count - 1}}
+			Stay{Next: Choosing{..c, Count: c.Count - 1}}
 		} else {
 			Reject
 		}
 	case (Choosing as c, Add):
-		Done[EditOut]{Output: Added{L: UnitOf(c.Part, c.Count, c.Subs)}}
+		Done{Output: Added{L: UnitOf(c.Part, c.Count, c.Subs)}}
 	case (Choosing, Back):
-		Done[EditOut]{Output: WentBack}
+		Done{Output: WentBack}
 	case (Choosing, _):
 		Ignore
 	case (Picking as p, Choose as ch):
 		let choices = p.Part.Slots[len(p.Subs)].Choices
 		if ch.Index >= 0 && ch.Index < len(choices) {
-			Enter[Edit]{Next: Nested{Part: p.Part, Count: p.Count, Subs: p.Subs, Choice: choices[ch.Index], Sub: actor.NewHost[EditActor]()}}
+			Enter{Next: Nested{Part: p.Part, Count: p.Count, Subs: p.Subs, Choice: choices[ch.Index], Sub: actor.NewHost[EditActor]()}}
 		} else {
 			Reject
 		}
 	case (Picking, Back):
-		Done[EditOut]{Output: WentBack}
+		Done{Output: WentBack}
 	case (Picking, _):
 		Ignore
 	case (Nested as n, SubAdded as a):
-		Enter[Edit]{Next: settle(Choosing{Part: n.Part, Count: n.Count, Subs: n.Subs.Append(a.L)})}
+		Enter{Next: settle(Choosing{Part: n.Part, Count: n.Count, Subs: n.Subs.Append(a.L)})}
 	case (Nested as n, SubBack):
-		Enter[Edit]{Next: Picking{Part: n.Part, Count: n.Count, Subs: n.Subs}}
+		Enter{Next: Picking{Part: n.Part, Count: n.Count, Subs: n.Subs}}
 	case (Nested, _):
 		Ignore
 	}

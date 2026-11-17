@@ -13,11 +13,11 @@ func Run() todo.List needs Console | io.Stdin | io.Stdout {
 	for line in io.Stdin.Lines() {
 		let d = turn(m, line)
 		match d {
-		case Done[todo.List] as done:
+		case Done as done:
 			return done.Output
-		case Enter[Mode]:
-		case Stay[Mode]:
-		case Emit[Mode, todo.List], Tell[Mode, todo.List]:
+		case Enter:
+		case Stay:
+		case Emit, Tell:
 		case Ignore:
 		case Reject:
 		}

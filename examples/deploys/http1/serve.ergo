@@ -37,8 +37,8 @@ func Serve(text string) int needs deploys.Store | io.Stdout {
 // Connection: close header.
 func WantsClose(r api.Request) bool {
 	match api.HeaderOf(r.Headers, "Connection") {
-	case Some[string] as c:
-		strings.EqualFold(strings.TrimSpace(c.Value), "close")
+	case Some{Value: c}:
+		strings.EqualFold(strings.TrimSpace(c), "close")
 	case None:
 		false
 	}

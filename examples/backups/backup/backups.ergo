@@ -45,8 +45,8 @@ func Simulate(script []Command) []Event {
 	let mut log = []Event{}
 	for c in script {
 		let s = match states.Get(BackupOf(c)) {
-		case Some[State] as found:
-			found.Value
+		case Some{Value: found}:
+			found
 		case None:
 			Absent
 		}

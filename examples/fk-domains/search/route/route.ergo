@@ -67,8 +67,8 @@ func inCatalog(tld string) bool {
 // first is the first value of the query parameter name, "" when absent.
 func first(fields []http.Field, name string) string {
 	match http.Query(fields, name) {
-	case Some as v:
-		v.Value
+	case Some{Value: v}:
+		v
 	case None:
 		""
 	}
@@ -81,14 +81,14 @@ func first(fields []http.Field, name string) string {
 // and an unknown parameter is ignored.
 func Parse(url string) Route {
 	let noFragment = match strings.Cut(url, "#") {
-	case Some as h:
-		h.Value.Before
+	case Some{Value: h}:
+		h.Before
 	case None:
 		url
 	}
 	let (path, query) = match strings.Cut(noFragment, "?") {
-	case Some as h:
-		(h.Value.Before, h.Value.After)
+	case Some{Value: h}:
+		(h.Before, h.After)
 	case None:
 		(noFragment, "")
 	}

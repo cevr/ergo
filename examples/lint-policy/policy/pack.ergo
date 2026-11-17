@@ -64,8 +64,8 @@ func nameOf(s lint.Snapshot, identity string) string {
 	match lint.CallableOf(s, identity) {
 	case None:
 		identity
-	case Some[lint.Callable] as c:
-		c.Value.Package + "." + c.Value.Name
+	case Some{Value: c}:
+		c.Package + "." + c.Name
 	}
 }
 

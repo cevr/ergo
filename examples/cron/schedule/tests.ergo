@@ -31,8 +31,8 @@ func next(expr string, after string) string {
 		return "bad time"
 	}
 	match Next(e, t) {
-	case Some[Instant] as n:
-		Text(n.Value)
+	case Some{Value: n}:
+		Text(n)
 	case None:
 		"never"
 	}
@@ -101,7 +101,7 @@ test DrawnExpressionsFireInTheWindow {
 	for seed in 0..200 {
 		let e, t = Drawn(seed)
 		match Brute(e, t, Window) {
-		case Some[Instant]:
+		case Some:
 			within = within + 1
 		case None:
 		}

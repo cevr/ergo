@@ -26,7 +26,7 @@ func typed(gaps []int) script.Script {
 		if i > 0 {
 			at = at + gap(g)
 		}
-		trace = trace.Append(machines.Timed[search.Signal]{At: millis(at), Signal: search.Key{Text: strings.Slice(word, i, i+1)}})
+		trace = trace.Append(machines.Timed{At: millis(at), Signal: search.Key{Text: strings.Slice(word, i, i+1)}})
 	}
 	script.Script{Trace: trace, End: millis(at + 1000)}
 }

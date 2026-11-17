@@ -25,7 +25,7 @@ func Create(b Board, title string, p tasks.Priority) tasks.Task fails tasks.Brok
 func Close(b Board, id int) tasks.Task fails tasks.NotFound | tasks.AlreadyClosed | tasks.Broken {
 	let found = sync.Modify(b.items, func(items Map[int, tasks.Task]) (Option[tasks.Task], Map[int, tasks.Task]) {
 		match items.Get(id) {
-		case Some[tasks.Task] as t:
+		case Some as t:
 			let mut next = items
 			next[id] = tasks.Task{..t.Value, State: tasks.Closed}
 			(t, next)
@@ -34,11 +34,11 @@ func Close(b Board, id int) tasks.Task fails tasks.NotFound | tasks.AlreadyClose
 		}
 	})
 	match found {
-	case Some[tasks.Task] as t:
-		if !tasks.IsOpen(t.Value) {
+	case Some{Value: t}:
+		if !tasks.IsOpen(t) {
 			return tasks.AlreadyClosed{ID: id}
 		}
-		tasks.Task{..t.Value, State: tasks.Closed}
+		tasks.Task{..t, State: tasks.Closed}
 	case None:
 		tasks.NotFound{ID: id}
 	}
@@ -50,8 +50,8 @@ func All(b Board) []tasks.Task fails tasks.Broken {
 	let mut out = []tasks.Task{}
 	for id in 1..len(items)+1 {
 		match items.Get(id) {
-		case Some[tasks.Task] as t:
-			out = out.Append(t.Value)
+		case Some{Value: t}:
+			out = out.Append(t)
 		case None:
 		}
 	}

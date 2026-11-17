@@ -51,8 +51,8 @@ func searchOf(r route.Route) string {
 	match r {
 	case route.People as p:
 		match p.Search {
-		case Some[string] as s:
-			s.Value
+		case Some{Value: s}:
+			s
 		case None:
 			""
 		}
@@ -82,21 +82,21 @@ func Step(a App, sig Signal) Decision[App, Go] {
 		match r {
 		case route.People:
 			let s = searchOf(r)
-			Enter[App]{Next: App{Route: r, Page: Page{Input: s, History: people.Remember(a.Page.History, s), Results: Loading{Query: s}}}}
+			Enter{Next: App{Route: r, Page: Page{Input: s, History: people.Remember(a.Page.History, s), Results: Loading{Query: s}}}}
 		case route.Home, route.Nested, route.Person, route.FilesIndex, route.Files, route.NotFound:
-			Stay[App]{Next: App{..a, Route: r}}
+			Stay{Next: App{..a, Route: r}}
 		}
 	case Pressed as p:
-		Emit[App, Go]{Next: a, Output: Go{Path: route.Print(Target(p.Key))}}
+		Emit{Next: a, Output: Go{Path: route.Print(Target(p.Key))}}
 	case Typed as t:
-		Stay[App]{Next: App{..a, Page: Page{..a.Page, Input: t.Text}}}
+		Stay{Next: App{..a, Page: Page{..a.Page, Input: t.Text}}}
 	case Submit:
-		let search = if a.Page.Input == "" { None } else { Some[string]{Value: a.Page.Input} }
-		Emit[App, Go]{Next: a, Output: Go{Path: route.Print(route.People{Search: search})}}
+		let search = if a.Page.Input == "" { None } else { Some{Value: a.Page.Input} }
+		Emit{Next: a, Output: Go{Path: route.Print(route.People{Search: search})}}
 	case Fetched:
 		match a.Page.Results {
 		case Loading as l:
-			Stay[App]{Next: App{..a, Page: Page{..a.Page, Results: Loaded{Query: l.Query, Found: people.Search(l.Query)}}}}
+			Stay{Next: App{..a, Page: Page{..a.Page, Results: Loaded{Query: l.Query, Found: people.Search(l.Query)}}}}
 		case Loaded:
 			Ignore
 		}
@@ -108,7 +108,7 @@ func Step(a App, sig Signal) Decision[App, Go] {
 func Timer(a App) Option[Timeout[Signal]] {
 	match a.Page.Results {
 	case Loading:
-		Some[Timeout[Signal]]{Value: Timeout[Signal]{In: SearchTakes, Signal: Fetched}}
+		Some{Value: Timeout{In: SearchTakes, Signal: Fetched}}
 	case Loaded:
 		None
 	}

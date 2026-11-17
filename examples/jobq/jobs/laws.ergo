@@ -44,9 +44,9 @@ func Lived(p Policy, results []Result, cost duration) (Outcome, int) {
 			let res = if len(results) == 0 { Ok } else if r.N <= len(results) { results[r.N-1] } else { results[len(results)-1] }
 			let d = Step(phase, Finish{At: r.Ends, R: res, P: p})
 			match d {
-			case Done[Outcome] as done:
+			case Done as done:
 				return (done.Output, tries)
-			case Enter[Phase], Stay[Phase], Emit[Phase, Outcome], Tell[Phase, Outcome]:
+			case Enter, Stay, Emit, Tell:
 				phase = machines.Next(phase, d)
 			case Ignore:
 				return (GaveUp{N: r.N, At: r.Ends, Why: "ignored"}, tries)
@@ -89,11 +89,11 @@ law RetryWaitsItsBackoff(p Policy, at int) {
 	let end = duration(int64(ms) * int64(1ms))
 	let r = Running{N: 1, Ends: end}
 	match Step(r, Finish{At: end, R: Transient{Reason: "busy"}, P: q}) {
-	case Enter[Phase] as e:
+	case Enter as e:
 		Step(e.Next, Start{At: end + Backoff(q, 1) - 1ns, Takes: 1s}) == Reject || Backoff(q, 1) == 0s
-	case Done[Outcome]:
+	case Done:
 		q.Attempts == 1
-	case Stay[Phase], Emit[Phase, Outcome], Tell[Phase, Outcome], Ignore, Reject:
+	case Stay, Emit, Tell, Ignore, Reject:
 		false
 	}
 }

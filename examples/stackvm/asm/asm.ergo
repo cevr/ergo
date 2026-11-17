@@ -79,35 +79,35 @@ func Mnemonic(i vm.Instr) string {
 func plain(op string) Option[vm.Instr] {
 	match op {
 	case "pop":
-		Some[vm.Instr]{vm.Pop}
+		Some{vm.Pop}
 	case "dup":
-		Some[vm.Instr]{vm.Dup}
+		Some{vm.Dup}
 	case "swap":
-		Some[vm.Instr]{vm.Swap}
+		Some{vm.Swap}
 	case "over":
-		Some[vm.Instr]{vm.Over}
+		Some{vm.Over}
 	case "add":
-		Some[vm.Instr]{vm.Add}
+		Some{vm.Add}
 	case "sub":
-		Some[vm.Instr]{vm.Sub}
+		Some{vm.Sub}
 	case "mul":
-		Some[vm.Instr]{vm.Mul}
+		Some{vm.Mul}
 	case "div":
-		Some[vm.Instr]{vm.Div}
+		Some{vm.Div}
 	case "mod":
-		Some[vm.Instr]{vm.Mod}
+		Some{vm.Mod}
 	case "lt":
-		Some[vm.Instr]{vm.Less}
+		Some{vm.Less}
 	case "eq":
-		Some[vm.Instr]{vm.Same}
+		Some{vm.Same}
 	case "not":
-		Some[vm.Instr]{vm.Not}
+		Some{vm.Not}
 	case "ret":
-		Some[vm.Instr]{vm.Ret}
+		Some{vm.Ret}
 	case "print":
-		Some[vm.Instr]{vm.Print}
+		Some{vm.Print}
 	case "halt":
-		Some[vm.Instr]{vm.Halt}
+		Some{vm.Halt}
 	case _:
 		None
 	}
@@ -125,24 +125,24 @@ func Assemble(text string) []vm.Instr fails Bad {
 	for n, raw in strings.Split(text, "\n") {
 		let mut rest = raw
 		match strings.Cut(rest, ";") {
-		case Some[strings.Halves] as h:
-			rest = h.Value.Before
+		case Some{Value: h}:
+			rest = h.Before
 		case None:
 		}
 		match strings.Cut(rest, ":") {
-		case Some[strings.Halves] as h:
-			let label = strings.TrimSpace(h.Value.Before)
+		case Some{Value: h}:
+			let label = strings.TrimSpace(h.Before)
 			if !isLabel(label) {
 				return Bad{Line: n + 1, Text: raw, Why: BadLabel{Label: label}}
 			}
 			match where.Get(label) {
-			case Some[int] as first:
-				return Bad{Line: n + 1, Text: raw, Why: Duplicate{Label: label, First: first.Value}}
+			case Some{Value: first}:
+				return Bad{Line: n + 1, Text: raw, Why: Duplicate{Label: label, First: first}}
 			case None:
 			}
 			labels[label] = len(lines)
 			where[label] = n + 1
-			rest = h.Value.After
+			rest = h.After
 		case None:
 		}
 		let fields = strings.Fields(rest)
@@ -172,7 +172,7 @@ type parsed { instr vm.Instr, target string }
 func parse(fields []string, n int, raw string) parsed fails Bad {
 	let op = fields[0]
 	match plain(op) {
-	case Some[vm.Instr] as i:
+	case Some as i:
 		if len(fields) > 1 {
 			return Bad{Line: n, Text: raw, Why: ExtraOperand{Op: op}}
 		}
@@ -201,7 +201,7 @@ func parse(fields []string, n int, raw string) parsed fails Bad {
 		return Bad{Line: n, Text: raw, Why: ExtraOperand{Op: op}}
 	}
 	match jump {
-	case Some[vm.Instr] as j:
+	case Some as j:
 		parsed{instr: j.Value, target: fields[1]}
 	case None:
 		parsed{instr: vm.Push{N: try integer(fields[1], n, raw)}, target: ""}
@@ -212,8 +212,8 @@ func parse(fields []string, n int, raw string) parsed fails Bad {
 // number it spells.
 func resolve(labels Map[string, int], l line) int fails Bad {
 	match labels.Get(l.target) {
-	case Some[int] as at:
-		at.Value
+	case Some{Value: at}:
+		at
 	case None:
 		if isLabel(l.target) {
 			return Bad{Line: l.at, Text: l.text, Why: Undefined{Label: l.target}}

@@ -108,8 +108,8 @@ func drain(q queue.Queue[int]) []int {
 	let mut values = []int{}
 	for {
 		match q.Poll() {
-		case Some[int] as v:
-			values = values.Append(v.Value)
+		case Some{Value: v}:
+			values = values.Append(v)
 		case None:
 			break
 		}
@@ -127,14 +127,14 @@ func Shown(b Board, f int, data [][]int, dropped []int) Step {
 		let mut s = b.Panels[i]
 		for e in []panel.Event{panel.Samples{Frame: f, Values: values}, panel.Tick{Frame: f}} {
 			match panel.Step(s, e) {
-			case Enter[panel.State] as n:
+			case Enter as n:
 				s = n.Next
-			case Stay[panel.State] as t:
+			case Stay as t:
 				s = t.Next
-			case Emit[panel.State, panel.Note] as m:
+			case Emit as m:
 				s = m.Next
 				notes = notes.Append(Notice{Panel: i, Note: m.Output})
-			case Ignore, Tell[panel.State, panel.Note], Reject, Done[panel.Note]:
+			case Ignore, Tell, Reject, Done:
 			}
 		}
 		panels = panels.Append(s)
@@ -153,15 +153,15 @@ func Send(b Board, i int, e panel.Event) Sent {
 		return Sent{Board: b, Ok: false}
 	}
 	match panel.Step(b.Panels[i], e) {
-	case Enter[panel.State] as n:
+	case Enter as n:
 		Sent{Board: Board{..b, Panels: replace(b.Panels, i, n.Next)}, Ok: true}
-	case Stay[panel.State] as t:
+	case Stay as t:
 		Sent{Board: Board{..b, Panels: replace(b.Panels, i, t.Next)}, Ok: true}
-	case Emit[panel.State, panel.Note] as m:
+	case Emit as m:
 		Sent{Board: Board{..b, Panels: replace(b.Panels, i, m.Next)}, Ok: true}
-	case Ignore, Tell[panel.State, panel.Note]:
+	case Ignore, Tell:
 		Sent{Board: b, Ok: true}
-	case Reject, Done[panel.Note]:
+	case Reject, Done:
 		Sent{Board: b, Ok: false}
 	}
 }

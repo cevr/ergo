@@ -25,15 +25,15 @@ func ballsStep(b Balls, sig Signal) Decision[Scene, Never] {
 		if !b.Running {
 			return Ignore
 		}
-		Stay[Scene]{Next: Balls{..b, Field: balls.Advance(b.Field, t.Ms)}}
+		Stay{Next: Balls{..b, Field: balls.Advance(b.Field, t.Ms)}}
 	case Pressed as p:
-		Stay[Scene]{Next: Balls{..b, Field: balls.Drop(b.Field, p.X, p.Y)}}
+		Stay{Next: Balls{..b, Field: balls.Drop(b.Field, p.X, p.Y)}}
 	case Toggled:
-		Stay[Scene]{Next: Balls{..b, Running: !b.Running}}
+		Stay{Next: Balls{..b, Running: !b.Running}}
 	case Cleared:
-		Stay[Scene]{Next: Balls{..b, Field: balls.Clear(b.Field)}}
+		Stay{Next: Balls{..b, Field: balls.Clear(b.Field)}}
 	case ShowFlow:
-		Enter[Scene]{Next: Flow{Field: flow.New(b.Field.Seed)}}
+		Enter{Next: Flow{Field: flow.New(b.Field.Seed)}}
 	case Moved, SetStrength, SetScale, ShowBalls:
 		Ignore
 	}
@@ -45,21 +45,21 @@ func flowStep(f Flow, sig Signal) Decision[Scene, Never] {
 		if !f.Field.Running {
 			return Ignore
 		}
-		Stay[Scene]{Next: Flow{Field: flow.Advance(f.Field, t.Ms)}}
+		Stay{Next: Flow{Field: flow.Advance(f.Field, t.Ms)}}
 	case Pressed as p:
-		Stay[Scene]{Next: Flow{Field: flow.Burst(f.Field, p.X, p.Y)}}
+		Stay{Next: Flow{Field: flow.Burst(f.Field, p.X, p.Y)}}
 	case Moved as m:
-		Stay[Scene]{Next: Flow{Field: flow.PointAt(f.Field, m.X, m.Y)}}
+		Stay{Next: Flow{Field: flow.PointAt(f.Field, m.X, m.Y)}}
 	case Toggled:
-		Stay[Scene]{Next: Flow{Field: flow.Toggle(f.Field)}}
+		Stay{Next: Flow{Field: flow.Toggle(f.Field)}}
 	case Cleared:
-		Stay[Scene]{Next: Flow{Field: flow.Reset(f.Field)}}
+		Stay{Next: Flow{Field: flow.Reset(f.Field)}}
 	case SetStrength as v:
-		Stay[Scene]{Next: Flow{Field: flow.SetStrength(f.Field, v.Value)}}
+		Stay{Next: Flow{Field: flow.SetStrength(f.Field, v.Value)}}
 	case SetScale as v:
-		Stay[Scene]{Next: Flow{Field: flow.SetScale(f.Field, v.Value)}}
+		Stay{Next: Flow{Field: flow.SetScale(f.Field, v.Value)}}
 	case ShowBalls:
-		Enter[Scene]{Next: Balls{Field: balls.New(f.Field.Seed), Running: true}}
+		Enter{Next: Balls{Field: balls.New(f.Field.Seed), Running: true}}
 	case ShowFlow:
 		Ignore
 	}

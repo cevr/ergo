@@ -38,8 +38,8 @@ func parse(args []string) Query fails flag.Help | flag.Unknown | flag.NeedsValue
 		keeps = keeps.Append(report.AtLeast{Hours: minFlag.Get(v)})
 	}
 	let file = match fileArg.Get(v) {
-	case Some[string] as f:
-		f.Value
+	case Some{Value: f}:
+		f
 	case None:
 		""
 	}

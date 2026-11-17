@@ -66,8 +66,8 @@ type Unsupported { Type string }
 // there is one, is application/json, with any parameters.
 func draftOf(r Request) deploys.Draft fails Unsupported | json.Malformed | BadBody {
 	match HeaderOf(r.Headers, "Content-Type") {
-	case Some[string] as t:
-		let media = strings.TrimSpace(strings.Split(t.Value, ";")[0])
+	case Some{Value: t}:
+		let media = strings.TrimSpace(strings.Split(t, ";")[0])
 		if !strings.EqualFold(media, "application/json") {
 			return Unsupported{Type: media}
 		}

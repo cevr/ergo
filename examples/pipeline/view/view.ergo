@@ -110,9 +110,9 @@ func RunLine(id string, r ui.Async[run.Run, pipeline.NoSuchRun]) string {
 	match r {
 	case ui.Loading:
 		"\(id): loading"
-	case ui.Ready[run.Run] as x:
+	case ui.Ready as x:
 		"\(id): " + runText(x.Value)
-	case ui.Failed[pipeline.NoSuchRun]:
+	case ui.Failed:
 		"no run \(id)"
 	}
 }
@@ -153,8 +153,8 @@ func Board(f *ui.Frame[screen.Signal], s screen.Screen, api pipeline.Pipeline) {
 	let sh = screen.ShownOf(s)
 	ui.Load(f, ui.ByInt(sh.Version), func() screen.Signal { screen.Loaded{Board: screen.LinesOf(api.Board())} })
 	match sh.Picked {
-	case Some[string] as p:
-		let id = p.Value
+	case Some{Value: p}:
+		let id = p
 		ui.Load(f, ui.ByText("\(id)@\(sh.Version)"), func() screen.Signal {
 			let r = api.RunOf(id) catch {
 			case pipeline.NoSuchRun as e:
@@ -191,16 +191,16 @@ func Board(f *ui.Frame[screen.Signal], s screen.Screen, api pipeline.Pipeline) {
 		match sh.Board {
 		case ui.Loading:
 			ui.Text(f, "loading the board")
-		case ui.Ready[screen.Lines] as b:
+		case ui.Ready as b:
 			for line in Columns(b.Value) {
 				ui.Text(f, line)
 			}
-		case ui.Failed[pipeline.Unavailable]:
+		case ui.Failed:
 			ui.Text(f, "the pipeline does not run")
 		}
 		match sh.Picked {
-		case Some[string] as p:
-			ui.Text(f, RunLine(p.Value, sh.Run))
+		case Some{Value: p}:
+			ui.Text(f, RunLine(p, sh.Run))
 		case None:
 		}
 	}

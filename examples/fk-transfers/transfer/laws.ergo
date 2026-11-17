@@ -36,7 +36,7 @@ law RestartOnlyFromCancelled(t Transfer, s Signal) {
 law ArrivesAfterTheWholeFile(n int, c int) {
 	let mb = 1 + pick(n, 100)
 	let at = time.Times(1ms, pick(c, 12000))
-	let cancelled = last(mb, []machines.Timed[Signal]{machines.Timed[Signal]{At: at, Signal: Cancel}}, 20s)
+	let cancelled = last(mb, []machines.Timed[Signal]{machines.Timed{At: at, Signal: Cancel}}, 20s)
 	let sent = last(mb, []machines.Timed[Signal]{}, Took(mb))
 	let early = last(mb, []machines.Timed[Signal]{}, Took(mb)-1ns)
 	(Word(cancelled) == "sent") == (at > Took(mb)) && Word(sent) == "sent" && Word(early) == "sending"

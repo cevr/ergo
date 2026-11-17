@@ -92,7 +92,7 @@ func Step(s State, sig Signal) Decision[State, []Event] fails NameTaken | NotMem
 	for e in events {
 		next = Evolve(next, e)
 	}
-	Emit[State, []Event]{Next: next, Output: events}
+	Emit{Next: next, Output: events}
 }
 
 // Room is the chat room as a machine.

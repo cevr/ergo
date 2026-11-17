@@ -98,7 +98,7 @@ func Waits(s Flow) bool {
 }
 
 // into enters next, settled.
-func into(next Flow) Decision[Flow, Result] { Enter[Flow]{Next: Settle(next)} }
+func into(next Flow) Decision[Flow, Result] { Enter{Next: Settle(next)} }
 
 // tap is a tag tap in a state that waits for the operator: it skips the
 // serial and verifies the tag, when the screen takes tags.
@@ -115,7 +115,7 @@ func wrong(v Verifying) Decision[Flow, Result] {
 	match v.Via {
 	case ByCode as b:
 		if b.Tries+1 >= MaxTries() {
-			Done[Result]{Output: Locked{Serial: b.Serial}}
+			Done{Output: Locked{Serial: b.Serial}}
 		} else {
 			into(EnteringCode{On: v.On, Serial: b.Serial, Pad: pad.Empty(CodeDigits()), Tries: b.Tries + 1})
 		}
@@ -129,7 +129,7 @@ func wrong(v Verifying) Decision[Flow, Result] {
 func Step(s Flow, e Signal) Decision[Flow, Result] {
 	match (s, e) {
 	case (_, Cancel):
-		Done[Result]{Output: Cancelled}
+		Done{Output: Cancelled}
 	case (Options as o, UseSerial):
 		if o.On.Serial {
 			into(EnteringSerial{On: o.On, Pad: pad.Empty(SerialDigits())})
@@ -141,7 +141,7 @@ func Step(s Flow, e Signal) Decision[Flow, Result] {
 	case (Options, _):
 		Ignore
 	case (EnteringSerial as p, Press as k):
-		Stay[Flow]{Next: EnteringSerial{..p, Pad: pad.Press(p.Pad, k.Key)}}
+		Stay{Next: EnteringSerial{..p, Pad: pad.Press(p.Pad, k.Key)}}
 	case (EnteringSerial as p, Submit):
 		if pad.Full(p.Pad) {
 			into(SendingCode{On: p.On, Serial: p.Pad.Text})
@@ -159,7 +159,7 @@ func Step(s Flow, e Signal) Decision[Flow, Result] {
 	case (SendingCode, _):
 		Ignore
 	case (EnteringCode as c, Press as k):
-		Stay[Flow]{Next: EnteringCode{..c, Pad: pad.Press(c.Pad, k.Key)}}
+		Stay{Next: EnteringCode{..c, Pad: pad.Press(c.Pad, k.Key)}}
 	case (EnteringCode as c, Submit):
 		if pad.Full(c.Pad) {
 			into(Verifying{On: c.On, Via: ByCode{Serial: c.Serial, Code: c.Pad.Text, Tries: c.Tries}})
@@ -171,7 +171,7 @@ func Step(s Flow, e Signal) Decision[Flow, Result] {
 	case (EnteringCode, _):
 		Ignore
 	case (Verifying, Accepted as a):
-		Done[Result]{Output: Paired{Who: a.Who}}
+		Done{Output: Paired{Who: a.Who}}
 	case (Verifying as v, WrongCode):
 		wrong(v)
 	case (Verifying as v, UnknownTag):
@@ -193,7 +193,7 @@ func Step(s Flow, e Signal) Decision[Flow, Result] {
 func timer(s Flow) Option[Timeout[Signal]] {
 	match s {
 	case Failed:
-		Some{Timeout[Signal]{In: 30s, Signal: Back}}
+		Some{Timeout{In: 30s, Signal: Back}}
 	case Options:
 		None
 	case EnteringSerial:

@@ -25,13 +25,13 @@ func Bump(s Store, b string, c string) int {
 		let mut m = all
 		let mut k = fresh()
 		match m.Get(b) {
-		case Some[Bucket] as v:
-			k = v.Value
+		case Some{Value: v}:
+			k = v
 		case None:
 		}
 		let n = match k.counts.Get(c) {
-		case Some[int] as x:
-			x.Value + 1
+		case Some{Value: x}:
+			x + 1
 		case None:
 			1
 		}
@@ -44,10 +44,10 @@ func Bump(s Store, b string, c string) int {
 // Count is counter c of bucket b, 0 when it was never bumped.
 func Count(s Store, b string, c string) int {
 	match s.cell.Get().Get(b) {
-	case Some[Bucket] as v:
-		match v.Value.counts.Get(c) {
-		case Some[int] as x:
-			x.Value
+	case Some{Value: v}:
+		match v.counts.Get(c) {
+		case Some{Value: x}:
+			x
 		case None:
 			0
 		}

@@ -41,8 +41,8 @@ func Run() int needs Console | io.Stdin | board.Store {
 		None
 	}
 	let columns = match start {
-	case Some[[]board.Column] as s:
-		s.Value
+	case Some{Value: s}:
+		s
 	case None:
 		board.Defaults
 	}
@@ -94,7 +94,7 @@ func read(b kanban.Board, line string, raw string) kanban.Signal fails Unread {
 			return Unread{Why: "move is move X Y COLUMN INDEX or move X Y off"}
 		}
 		let p = drag.Point{X: try num(w[1]), Y: try num(w[2])}
-		let target Option[drag.Target] = if len(w) == 5 { Some[drag.Target]{Value: drag.Target{Container: w[3], Index: try num(w[4])}} } else { None }
+		let target Option[drag.Target] = if len(w) == 5 { Some{Value: drag.Target{Container: w[3], Index: try num(w[4])}} } else { None }
 		kanban.Dragging{Signal: drag.Moved{Screen: p, Client: p, Target: target}}
 	case "release":
 		kanban.Dragging{Signal: drag.Released}
@@ -141,8 +141,8 @@ func spot(b kanban.Board, w []string) board.Spot fails Unread {
 		return Unread{Why: "\(w[0]) needs a card"}
 	}
 	match board.Where(b.Columns, w[1]) {
-	case Some[board.Spot] as s:
-		s.Value
+	case Some{Value: s}:
+		s
 	case None:
 		Unread{Why: "the board has no card \(w[1])"}
 	}
@@ -214,8 +214,8 @@ func Phase(s drag.State) string {
 		"pressed \(p.Item)"
 	case drag.Dragging as g:
 		let over = match g.Target {
-		case Some[drag.Target] as t:
-			"over \(t.Value.Container) \(t.Value.Index)"
+		case Some{Value: t}:
+			"over \(t.Container) \(t.Index)"
 		case None:
 			"over nothing"
 		}
@@ -228,8 +228,8 @@ func Phase(s drag.State) string {
 // Form is how the add-card form shows.
 func Form(b kanban.Board) string {
 	match b.Adding {
-	case Some[string] as c:
-		"open on \(c.Value), title \"\(b.Title)\""
+	case Some{Value: c}:
+		"open on \(c), title \"\(b.Title)\""
 	case None:
 		"shut"
 	}

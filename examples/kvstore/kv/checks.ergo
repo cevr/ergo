@@ -12,14 +12,14 @@ import slices
 // GetAfterPutHolds checks the law GetAfterPut.
 func GetAfterPutHolds(key string, value string) bool fails Broken needs Store {
 	try Store.Put(key, value)
-	try Lookup(key) == Some[string]{Value: value}
+	try Lookup(key) == Some{Value: value}
 }
 
 // PutOverwritesHolds checks the law PutOverwrites.
 func PutOverwritesHolds(key string, first string, second string) bool fails Broken needs Store {
 	try Store.Put(key, first)
 	try Store.Put(key, second)
-	try Lookup(key) == Some[string]{Value: second}
+	try Lookup(key) == Some{Value: second}
 }
 
 // DeleteRemovesHolds checks the law DeleteRemoves.
@@ -50,7 +50,7 @@ func PutKeepsOthersHolds(key string, other string, a string, b string) bool fail
 	}
 	try Store.Put(other, a)
 	try Store.Put(key, b)
-	try Lookup(other) == Some[string]{Value: a}
+	try Lookup(other) == Some{Value: a}
 }
 
 // KeysAreSortedAndDistinctHolds checks the law KeysAreSortedAndDistinct.

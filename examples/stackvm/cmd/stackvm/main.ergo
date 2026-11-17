@@ -96,8 +96,8 @@ func BenchProgram(rounds int) []vm.Instr {
 	let mut program = []vm.Instr{vm.Push{N: rounds}}
 	for i in loop {
 		program = program.Append(vm.Retarget(i, match vm.Target(i) {
-		case Some[int] as t:
-			t.Value + 1
+		case Some{Value: t}:
+			t + 1
 		case None:
 			0
 		}))

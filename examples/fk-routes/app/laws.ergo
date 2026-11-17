@@ -17,14 +17,14 @@ law NavigationSetsTheRoute(from int, to int, typed string) {
 	match r {
 	case route.People as p:
 		let s = match p.Search {
-		case Some[string] as v:
-			v.Value
+		case Some{Value: v}:
+			v
 		case None:
 			""
 		}
-		d == Enter[App]{Next: App{Route: r, Page: Page{Input: s, History: people.Remember(a.Page.History, s), Results: Loading{Query: s}}}}
+		d == Enter{Next: App{Route: r, Page: Page{Input: s, History: people.Remember(a.Page.History, s), Results: Loading{Query: s}}}}
 	case route.Home, route.Nested, route.Person, route.FilesIndex, route.Files, route.NotFound:
-		d == Stay[App]{Next: App{..a, Route: r}}
+		d == Stay{Next: App{..a, Route: r}}
 	}
 }
 
@@ -42,14 +42,14 @@ law ShortcutsNavigate(k Key, from int) {
 	case GN:
 		"/nested/route/is/very/nested"
 	}
-	Step(a, Pressed{Key: k}) == Emit[App, Go]{Next: a, Output: Go{Path: want}}
+	Step(a, Pressed{Key: k}) == Emit{Next: a, Output: Go{Path: want}}
 }
 
 // TypingOnlyEdits: typing in the search field changes the field and
 // nothing else: no search and no history.
 law TypingOnlyEdits(from int, text string) {
 	let a = Open(addressOf(from))
-	Step(a, Typed{Text: text}) == Stay[App]{Next: App{..a, Page: Page{..a.Page, Input: text}}}
+	Step(a, Typed{Text: text}) == Stay{Next: App{..a, Page: Page{..a.Page, Input: text}}}
 }
 
 // SearchGoesToItsAddress: Search asks the host for the People address of
@@ -58,11 +58,11 @@ law TypingOnlyEdits(from int, text string) {
 law SearchGoesToItsAddress(from int, text string) {
 	let a0 = Open(addressOf(from))
 	let a = App{..a0, Page: Page{..a0.Page, Input: text}}
-	let search = if text == "" { None } else { Some[string]{Value: text} }
+	let search = if text == "" { None } else { Some{Value: text} }
 	match Step(a, Submit) {
-	case Emit[App, Go] as e:
+	case Emit as e:
 		e.Next == a && route.Parse(e.Output.Path) == route.People{Search: search}
-	case Enter[App], Stay[App], Tell[App, Go], Ignore, Reject, Done[Go]:
+	case Enter, Stay, Tell, Ignore, Reject, Done:
 		false
 	}
 }

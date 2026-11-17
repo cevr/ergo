@@ -68,8 +68,8 @@ func SumAll(files []string) fails os.Exit needs Console | checksum.Hasher | fs.F
 	let names = if len(files) == 0 { []string{"-"} } else { files }
 	for name in names {
 		match textOf(name) {
-		case Some[string] as t:
-			Console.Println(checksum.Line(checksum.Entry{Digest: checksum.Hasher.Sum(t.Value), Name: name}))
+		case Some{Value: t}:
+			Console.Println(checksum.Line(checksum.Entry{Digest: checksum.Hasher.Sum(t), Name: name}))
 		case None:
 			return os.Exit{Code: 1, Message: "gointerop: \(name): cannot be read"}
 		}
@@ -79,8 +79,8 @@ func SumAll(files []string) fails os.Exit needs Console | checksum.Hasher | fs.F
 // CheckAll checks each entry of the list file.
 func CheckAll(list string) fails os.Exit needs Console | checksum.Hasher | fs.Files | io.Stdin {
 	let text = match textOf(list) {
-	case Some[string] as t:
-		t.Value
+	case Some{Value: t}:
+		t
 	case None:
 		return os.Exit{Code: 1, Message: "gointerop: \(list): cannot be read"}
 	}

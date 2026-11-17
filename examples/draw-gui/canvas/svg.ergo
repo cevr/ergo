@@ -116,9 +116,9 @@ func shapeOf(line string, n int, layer int) Placed fails BadSvg {
 	let body = strings.Split(strings.TrimSuffix(strings.Slice(line, len(tag)+1, len(line)), "/>"), "\" ")
 	for a in body {
 		match strings.Cut(strings.TrimSuffix(a, "\""), "=\"") {
-		case Some[strings.Halves] as h:
-			names = names.Append(h.Value.Before)
-			values = values.Append(h.Value.After)
+		case Some{Value: h}:
+			names = names.Append(h.Before)
+			values = values.Append(h.After)
 		case None:
 			return BadSvg{Line: n, Want: "name=\"value\" attributes"}
 		}
@@ -129,8 +129,8 @@ func shapeOf(line string, n int, layer int) Placed fails BadSvg {
 		let mut pts = []Point{}
 		for xy in strings.Split(values[1], " ") {
 			match strings.Cut(xy, ",") {
-			case Some[strings.Halves] as h:
-				pts = pts.Append(Point{X: try coord(h.Value.Before, n), Y: try coord(h.Value.After, n)})
+			case Some{Value: h}:
+				pts = pts.Append(Point{X: try coord(h.Before, n), Y: try coord(h.After, n)})
 			case None:
 				return BadSvg{Line: n, Want: "points X,Y"}
 			}

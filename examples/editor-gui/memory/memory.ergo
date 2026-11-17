@@ -13,8 +13,8 @@ func NewShelf() Shelf { Shelf{docs: sync.NewRef[Map[string, string]](Map[string,
 // Load is the document named name.
 func Load(s Shelf, name string) string fails edit.Missing | edit.Unreadable {
 	match s.docs.Get().Get(name) {
-	case Some[string] as t:
-		t.Value
+	case Some{Value: t}:
+		t
 	case None:
 		return edit.Missing{Name: name}
 	}

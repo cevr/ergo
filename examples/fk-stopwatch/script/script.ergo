@@ -51,7 +51,7 @@ func Read(lines []string) Script fails BadLine {
 		case _:
 			return BadLine{Line: n, Why: "unknown word \(words[1])"}
 		}
-		trace = trace.Append(machines.Timed[watch.Button]{At: t, Signal: s})
+		trace = trace.Append(machines.Timed{At: t, Signal: s})
 	}
 	BadLine{Line: len(lines) + 1, Why: "the script has no @MS end line"}
 }

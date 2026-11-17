@@ -17,8 +17,8 @@ func NewRegistry(releases []resolve.Release) Registry {
 	let mut byName = Map[string, []resolve.Release]{}
 	for r in releases {
 		let have = match byName.Get(r.Name) {
-		case Some[[]resolve.Release] as rs:
-			rs.Value
+		case Some{Value: rs}:
+			rs
 		case None:
 			[]resolve.Release{}
 		}
@@ -39,8 +39,8 @@ func NewRegistry(releases []resolve.Release) Registry {
 
 func releases(r Registry, name string) []resolve.Release fails resolve.UnknownPackage {
 	match r.byName.Get(name) {
-	case Some[[]resolve.Release] as rs:
-		rs.Value
+	case Some{Value: rs}:
+		rs
 	case None:
 		resolve.UnknownPackage{Name: name}
 	}

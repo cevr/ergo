@@ -71,8 +71,8 @@ func Step(d Drag, sig Signal) Decision[Drag, []Effect] {
 			to(d, Idle, []Effect{})
 		case Dragging as g:
 			match g.Target {
-			case Some[Target] as t:
-				to(d, Idle, []Effect{Reordered{Item: g.Item, From: g.From, FromIndex: g.FromIndex, To: t.Value.Container, ToIndex: t.Value.Index}})
+			case Some{Value: t}:
+				to(d, Idle, []Effect{Reordered{Item: g.Item, From: g.From, FromIndex: g.FromIndex, To: t.Container, ToIndex: t.Index}})
 			case None:
 				to(d, Idle, []Effect{Cancelled})
 			}
@@ -107,7 +107,7 @@ func Step(d Drag, sig Signal) Decision[Drag, []Effect] {
 	case Arrow as w:
 		match d.State {
 		case Lifted as l:
-			Emit[Drag, []Effect]{Next: d, Output: []Effect{Resolve{Item: l.Item, Container: l.To, Index: l.ToIndex, Way: w.Way}}}
+			Emit{Next: d, Output: []Effect{Resolve{Item: l.Item, Container: l.To, Index: l.ToIndex, Way: w.Way}}}
 		case Idle, Pending, Dragging:
 			Ignore
 		}
@@ -120,17 +120,17 @@ func Step(d Drag, sig Signal) Decision[Drag, []Effect] {
 func to(d Drag, s State, out []Effect) Decision[Drag, []Effect] {
 	let next = Drag{..d, State: s}
 	if len(out) == 0 {
-		return Stay[Drag]{Next: next}
+		return Stay{Next: next}
 	}
-	Emit[Drag, []Effect]{Next: next, Output: out}
+	Emit{Next: next, Output: out}
 }
 
 // Effects is what the decision gives.
 func Effects(dec Decision[Drag, []Effect]) []Effect {
 	match dec {
-	case Emit[Drag, []Effect] as e:
+	case Emit as e:
 		e.Output
-	case Enter[Drag], Stay[Drag], Tell[Drag, []Effect], Ignore, Reject, Done[[]Effect]:
+	case Enter, Stay, Tell, Ignore, Reject, Done:
 		[]Effect{}
 	}
 }
@@ -138,13 +138,13 @@ func Effects(dec Decision[Drag, []Effect]) []Effect {
 // After is the drag after the decision.
 func After(d Drag, dec Decision[Drag, []Effect]) Drag {
 	match dec {
-	case Emit[Drag, []Effect] as e:
+	case Emit as e:
 		e.Next
-	case Enter[Drag] as e:
+	case Enter as e:
 		e.Next
-	case Stay[Drag] as s:
+	case Stay as s:
 		s.Next
-	case Ignore, Tell[Drag, []Effect], Reject, Done[[]Effect]:
+	case Ignore, Tell, Reject, Done:
 		d
 	}
 }
@@ -153,11 +153,11 @@ func After(d Drag, dec Decision[Drag, []Effect]) Drag {
 func Item(s State) Option[string] {
 	match s {
 	case Pending as p:
-		Some[string]{Value: p.Item}
+		Some{Value: p.Item}
 	case Dragging as g:
-		Some[string]{Value: g.Item}
+		Some{Value: g.Item}
 	case Lifted as l:
-		Some[string]{Value: l.Item}
+		Some{Value: l.Item}
 	case Idle:
 		None
 	}

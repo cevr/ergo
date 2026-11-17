@@ -39,8 +39,8 @@ func viewOf(id int, e Entry, now int64) View {
 	let age = now - e.Created
 	let v = View{Id: id, Name: e.Name, Priority: e.Priority, State: "queued", Created: stampAt(e.Created), Ended: json.Null}
 	match e.Cancelled {
-	case Some[int64] as c:
-		View{..v, State: "cancelled", Ended: json.NonNull{Value: stampAt(c.Value)}}
+	case Some{Value: c}:
+		View{..v, State: "cancelled", Ended: json.NonNull{Value: stampAt(c)}}
 	case None:
 		if age >= finished {
 			View{..v, State: "done", Ended: json.NonNull{Value: stampAt(e.Created + finished)}}
@@ -64,13 +64,13 @@ func answerOf(r http.Response) Answer {
 func AnswerText(a Answer) string {
 	let mut text = "\(a.Status)"
 	match a.Location {
-	case Some[string] as l:
-		text = text + " Location: " + l.Value
+	case Some{Value: l}:
+		text = text + " Location: " + l
 	case None:
 	}
 	match a.Allow {
-	case Some[string] as l:
-		text = text + " Allow: " + l.Value
+	case Some{Value: l}:
+		text = text + " Allow: " + l
 	case None:
 	}
 	text + " " + a.Body
@@ -148,8 +148,8 @@ func Expect(model Model, r http.Request) (Answer, Model) {
 			let mut views = []View{}
 			for id in 1..model.Last+1 {
 				match model.Entries.Get(id) {
-				case Some[Entry] as e:
-					views = views.Append(viewOf(id, e.Value, model.Now))
+				case Some{Value: e}:
+					views = views.Append(viewOf(id, e, model.Now))
 				case None:
 				}
 			}
@@ -172,7 +172,7 @@ func Expect(model Model, r http.Request) (Answer, Model) {
 			}
 			// The model's own rule for a missing priority, not PriorityOf.
 			let priority = match d.Priority {
-			case json.Present[int] as p:
+			case json.Present as p:
 				p.Value
 			case json.Absent:
 				0
@@ -205,8 +205,8 @@ func Expect(model Model, r http.Request) (Answer, Model) {
 		return (refusal(404, "no job "+text), model)
 	}
 	let e = match model.Entries.Get(id) {
-	case Some[Entry] as found:
-		found.Value
+	case Some{Value: found}:
+		found
 	case None:
 		return (failed(404, contractFailure{Error: jobs.NotFound{Id: id}}), model)
 	}

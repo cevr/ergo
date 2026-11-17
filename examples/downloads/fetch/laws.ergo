@@ -36,14 +36,14 @@ func Fold(moves []int) Trace {
 		let sig = signal(m)
 		let d = Step(s, sig)
 		match d {
-		case Done[End] as e:
+		case Done as e:
 			match (s, sig) {
 			case (Fetching, Got as g):
 				took = took + g.Chunk.Bytes
 			case (_, _):
 			}
-			return Trace{Last: s, End: Some[End]{Value: e.Output}, MostTry: most, Took: took}
-		case Enter[File] as e:
+			return Trace{Last: s, End: Some{Value: e.Output}, MostTry: most, Took: took}
+		case Enter as e:
 			match (s, sig) {
 			case (Fetching, Got as g):
 				took = took + g.Chunk.Bytes
@@ -75,8 +75,8 @@ law RetryWithinBudget(moves []int) {
 		return false
 	}
 	match t.End {
-	case Some[End] as e:
-		match e.Value {
+	case Some{Value: e}:
+		match e {
 		case Failed as f:
 			f.Why == "not found" || (f.Why == "\(Budget + 1) timeouts" && tries(t.Last) == Budget)
 		case _:
@@ -103,8 +103,8 @@ func tries(s File) int {
 law BytesAddUp(moves []int) {
 	let t = Fold(moves)
 	match t.End {
-	case Some[End] as e:
-		match e.Value {
+	case Some{Value: e}:
+		match e {
 		case Saved as s:
 			s.Bytes == t.Took
 		case Failed:
@@ -125,7 +125,7 @@ law CancelAlwaysEnds(moves []int) {
 		return true
 	}
 	match Step(t.Last, Cancel) {
-	case Done[End] as d:
+	case Done as d:
 		d.Output == Cancelled{Url: UrlOf(t.Last), Got: GotOf(t.Last)}
 	case _:
 		false
@@ -140,13 +140,13 @@ law BudgetIsExact(n int) {
 	let mut s File = Fetching{Url: "x", Got: 0, Try: 0}
 	for _ in 0..k {
 		match Step(s, TimedOut{Url: "x"}) {
-		case Enter[File] as e:
+		case Enter as e:
 			s = e.Next
 		case _:
 			return false
 		}
 		match Step(s, Retry) {
-		case Enter[File] as e:
+		case Enter as e:
 			s = e.Next
 		case _:
 			return false
@@ -154,9 +154,9 @@ law BudgetIsExact(n int) {
 	}
 	let last = Step(s, TimedOut{Url: "x"})
 	match last {
-	case Done[End] as d:
+	case Done as d:
 		k == Budget && d.Output == Failed{Url: "x", Why: "\(Budget + 1) timeouts"}
-	case Enter[File] as e:
+	case Enter as e:
 		k < Budget && tries(e.Next) == k+1
 	case _:
 		false
@@ -235,15 +235,15 @@ func FoldManager(moves []int) ManagerTrace {
 			t = ManagerTrace{..t, Drained: true}
 		}
 		match d {
-		case Done[Report] as r:
-			return ManagerTrace{..t, Last: s, Report: Some[Report]{Value: r.Output}}
-		case Enter[Manager] as e:
+		case Done as r:
+			return ManagerTrace{..t, Last: s, Report: Some{Value: r.Output}}
+		case Enter as e:
 			s = e.Next
 			let u = runningUrl(s)
 			if u != "" {
 				t = ManagerTrace{..t, Started: t.Started.Append(u)}
 			}
-		case Stay[Manager] as e:
+		case Stay as e:
 			s = e.Next
 		case _:
 		}
@@ -264,8 +264,8 @@ law AddsRunInOrder(moves []int) {
 		}
 	}
 	let ends = match t.Report {
-	case Some[Report] as r:
-		r.Value.Ends
+	case Some{Value: r}:
+		r.Ends
 	case None:
 		EndsOf(t.Last)
 	}
@@ -288,8 +288,8 @@ law DrainRefusesAdds(moves []int) { FoldManager(moves).LateTook == 0 }
 law DrainFinishesTheQueue(moves []int) {
 	let t = FoldManager(moves)
 	match t.Report {
-	case Some[Report] as r:
-		t.Drained && len(r.Value.Ends) == len(t.Took)
+	case Some{Value: r}:
+		t.Drained && len(r.Ends) == len(t.Took)
 	case None:
 		!t.Drained || len(t.Sent) < len(t.Took)
 	}

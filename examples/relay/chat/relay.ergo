@@ -6,14 +6,14 @@ import strings
 // Capabilities 7).
 func Read(frame string) Event fails Malformed needs Codec[Note] | Codec[Join] {
 	match strings.Cut(frame, " ") {
-	case Some[strings.Halves] as h:
-		match h.Value.Before {
+	case Some{Value: h}:
+		match h.Before {
 		case "note":
-			try Codec[Note].Decode(h.Value.After)
+			try Codec[Note].Decode(h.After)
 		case "join":
-			try Codec[Join].Decode(h.Value.After)
+			try Codec[Join].Decode(h.After)
 		case _:
-			Malformed{Frame: frame, Why: "unknown kind " + h.Value.Before}
+			Malformed{Frame: frame, Why: "unknown kind " + h.Before}
 		}
 	case None:
 		Malformed{Frame: frame, Why: "no kind"}

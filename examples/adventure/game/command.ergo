@@ -24,8 +24,8 @@ func Parse(line string) Command fails Unknown | Missing | NoWay {
 	let verb = words[0]
 	let object = strings.Join(rest(words), " ")
 	match world.ParseDir(verb) {
-	case Some[world.Dir] as d:
-		return Go{Way: d.Value}
+	case Some{Value: d}:
+		return Go{Way: d}
 	case None:
 	}
 	match verb {
@@ -34,8 +34,8 @@ func Parse(line string) Command fails Unknown | Missing | NoWay {
 			return Missing{Verb: verb}
 		}
 		match world.ParseDir(object) {
-		case Some[world.Dir] as d:
-			Go{Way: d.Value}
+		case Some{Value: d}:
+			Go{Way: d}
 		case None:
 			NoWay{Word: object}
 		}

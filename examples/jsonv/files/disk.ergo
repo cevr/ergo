@@ -24,8 +24,8 @@ func New(files fs.Files, stdin io.Stdin) Disk {
 func Read(d Disk, name string) string fails app.NoDocument | app.Unreadable {
 	if name == "-" {
 		match d.kept.Get() {
-		case Some[string] as t:
-			return t.Value
+		case Some{Value: t}:
+			return t
 		case None:
 		}
 		let text = d.stdin.ReadAll() catch {

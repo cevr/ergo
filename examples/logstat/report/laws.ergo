@@ -8,8 +8,8 @@ import strings
 // KeyNameReadsBack: the name of a key reads back as the key.
 law KeyNameReadsBack(k Key) {
 	match KeyNamed(KeyName(k)) {
-	case Some as back:
-		KeyName(back.Value) == KeyName(k)
+	case Some{Value: back}:
+		KeyName(back) == KeyName(k)
 	case None:
 		false
 	}

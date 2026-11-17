@@ -62,8 +62,8 @@ func Run(clock time.Manual) int needs Console | io.Stdin | Scheduler {
 			ask(clerk, permit.Edited)
 		case "apply":
 			match permit.ParseCode(field) {
-			case Some[permit.Allowance] as a:
-				ask(clerk, permit.Applied{Allowance: a.Value})
+			case Some{Value: a}:
+				ask(clerk, permit.Applied{Allowance: a})
 			case None:
 				ask(clerk, permit.Unknown)
 			}
@@ -168,8 +168,8 @@ func yes(b bool, what string) string {
 
 func allowance(a Option[permit.Allowance]) string {
 	match a {
-	case Some[permit.Allowance] as g:
-		"\(permit.Code(g.Value)), \(permit.Percent(g.Value))% off"
+	case Some{Value: g}:
+		"\(permit.Code(g)), \(permit.Percent(g))% off"
 	case None:
 		"no allowance"
 	}

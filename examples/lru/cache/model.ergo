@@ -48,7 +48,7 @@ func Step(m Model, op Op) (Model, Outcome) {
 	match op {
 	case PutOp as p:
 		let rest = m.without(p.Key)
-		let mut out = []Entry[int, int]{Entry[int, int]{Key: p.Key, Value: p.Value}}
+		let mut out = []Entry[int, int]{Entry{Key: p.Key, Value: p.Value}}
 		let mut evicted Option[Entry[int, int]] = None
 		for i, e in rest {
 			if i+1 < m.capacity {
@@ -69,8 +69,8 @@ func Step(m Model, op Op) (Model, Outcome) {
 			}
 		}
 		match found {
-		case Some[int] as v:
-			let mut out = []Entry[int, int]{Entry[int, int]{Key: g.Key, Value: v.Value}}
+		case Some{Value: v}:
+			let mut out = []Entry[int, int]{Entry{Key: g.Key, Value: v}}
 			for e in m.without(g.Key) {
 				out = out.Append(e)
 			}

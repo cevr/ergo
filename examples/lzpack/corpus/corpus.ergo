@@ -12,13 +12,13 @@ type Kind = Prose{} | Records{} | Zeros{} | Noise{}
 func KindOf(name string) Option[Kind] {
 	match name {
 	case "text":
-		Some[Kind]{Value: Prose}
+		Some{Value: Prose}
 	case "binary":
-		Some[Kind]{Value: Records}
+		Some{Value: Records}
 	case "zeros":
-		Some[Kind]{Value: Zeros}
+		Some{Value: Zeros}
 	case "random":
-		Some[Kind]{Value: Noise}
+		Some{Value: Noise}
 	case _:
 		None
 	}

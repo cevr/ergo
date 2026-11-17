@@ -63,8 +63,8 @@ func checked(text string) syntax.Pattern fails syntax.SyntaxError | syntax.Captu
 // events is the events of a parse that matched, or none.
 func events(r Option[[]syntax.Event]) []syntax.Event {
 	match r {
-	case Some[[]syntax.Event] as s:
-		s.Value
+	case Some{Value: s}:
+		s
 	case None:
 		[]syntax.Event{}
 	}

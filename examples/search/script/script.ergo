@@ -46,7 +46,7 @@ func Read(lines []string) Script fails BadLine {
 			return Script{Trace: trace, End: t}
 		}
 		let s = try signalOf(n, words)
-		trace = trace.Append(machines.Timed[search.Signal]{At: t, Signal: s})
+		trace = trace.Append(machines.Timed{At: t, Signal: s})
 	}
 	BadLine{Line: len(lines) + 1, Why: "the script has no @MS end line"}
 }
@@ -172,7 +172,7 @@ func Play(s Script, clock time.Manual) []string needs Scheduler | search.Index {
 			break
 		}
 		match d {
-		case Done[search.Output]:
+		case Done:
 			over = true
 		case _:
 		}
@@ -203,8 +203,8 @@ func drain(q queue.Queue[Event]) []Event {
 	let mut more = true
 	for more {
 		match q.Poll() {
-		case Some[Event] as e:
-			out = out.Append(e.Value)
+		case Some{Value: e}:
+			out = out.Append(e)
 		case None:
 			more = false
 		}

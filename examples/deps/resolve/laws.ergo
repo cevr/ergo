@@ -7,7 +7,7 @@ import slices
 func pinOf(p Plan, name string) Option[semver.Version] {
 	for pin in p.Pins {
 		if pin.Name == name {
-			return Some[semver.Version]{Value: pin.V}
+			return Some{Value: pin.V}
 		}
 	}
 	None
@@ -16,7 +16,7 @@ func pinOf(p Plan, name string) Option[semver.Version] {
 // Keeps reports whether p pins r's package to a version that keeps r.
 func Keeps(p Plan, r Requirement) bool {
 	match pinOf(p, r.Name) {
-	case Some[semver.Version] as v:
+	case Some as v:
 		semver.Satisfies(r.Want, v.Value)
 	case None:
 		false

@@ -20,20 +20,20 @@ func FrameStep(f Frame, p Part) Decision[Frame, Reason] {
 	match (f, p) {
 	case (Header, Opened as o):
 		if o.Ok {
-			Enter[Frame]{Next: Body{Total: 0}}
+			Enter{Next: Body{Total: 0}}
 		} else {
-			Done[Reason]{Output: BadMagic}
+			Done{Output: BadMagic}
 		}
 	case (Body as b, Block as k):
 		if k.Raw > BlockMax {
-			Done[Reason]{Output: BlockTooLong}
+			Done{Output: BlockTooLong}
 		} else {
-			Stay[Frame]{Next: Body{Total: b.Total + k.Raw}}
+			Stay{Next: Body{Total: b.Total + k.Raw}}
 		}
 	case (Body as b, EndMark):
-		Enter[Frame]{Next: Ended{Total: b.Total}}
+		Enter{Next: Ended{Total: b.Total}}
 	case (Ended, Extra):
-		Done[Reason]{Output: Trailing}
+		Done{Output: Trailing}
 	case (Header, Block), (Header, EndMark), (Header, Extra), (Body, Opened), (Body, Extra), (Ended, Opened), (Ended, Block), (Ended, EndMark):
 		Reject
 	}
@@ -66,9 +66,9 @@ type Framing machine[Frame, Part] {
 			return false
 		}
 		match o {
-		case machines.Running[Frame, Reason] as r:
+		case machines.Running as r:
 			r.State == Ended{Total: sum}
-		case machines.Finished[Frame, Reason]:
+		case machines.Finished:
 			false
 		}
 	},
@@ -82,9 +82,9 @@ type Framing machine[Frame, Part] {
 			return false
 		}
 		match o {
-		case machines.Finished[Frame, Reason] as f:
+		case machines.Finished as f:
 			f.Output == BlockTooLong
-		case machines.Running[Frame, Reason]:
+		case machines.Running:
 			false
 		}
 	},

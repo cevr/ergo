@@ -96,8 +96,8 @@ func Empty(src string) Tree {
 // a defect, which Parse never returns.
 func Root(t Tree) dense.ID[Node] {
 	match dense.Unpack(t.root) {
-	case Some[dense.ID[Node]] as id:
-		id.Value
+	case Some{Value: id}:
+		id
 	case None:
 		Unreachable("flat: an empty tree has no root")
 	}
@@ -109,8 +109,8 @@ func Size(t Tree) int { dense.Len(t.ids) }
 // Intern is the id of text in t's keys, put there when it is new.
 func Intern(t *Tree, text string) dense.ID[Key] {
 	match t.keys.ids.Get(text) {
-	case Some[dense.ID[Key]] as id:
-		id.Value
+	case Some{Value: id}:
+		id
 	case None:
 		let id = dense.Put(&t.keys.texts, Key{Text: text})
 		t.keys.ids = t.keys.ids.Put(text, id)

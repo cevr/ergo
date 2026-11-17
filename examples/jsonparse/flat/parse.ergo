@@ -121,8 +121,8 @@ func numeral(b *builder) NodeId fails json.Malformed {
 	let start = b.pos
 	let (n, broken) = json.Scan(strings.Slice(b.src, start, len(b.src)))
 	match broken {
-	case Some[string] as why:
-		fail(b, start+n, why.Value)
+	case Some{Value: why}:
+		fail(b, start+n, why)
 	case None:
 		b.pos = start + n
 		add(b, Node{Kind: Number, A: int32(start), B: int32(n)})

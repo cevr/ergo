@@ -72,7 +72,7 @@ law GetAfterPut(n int, keys []int, seed int, k int, v int) {
 // as many as fit.
 law MostRecentKept(n int, keys []int, seed int) {
 	for ks in [][]int{keys, KeysOf(seed)} {
-		let want = slices.Transform(Recent(ks, SizeOf(n)), func(k int) Entry[int, int] { Entry[int, int]{Key: k, Value: 2 * k} })
+		let want = slices.Transform(Recent(ks, SizeOf(n)), func(k int) Entry[int, int] { Entry{Key: k, Value: 2 * k} })
 		let mut c = Filled(n, ks)
 		if c.Entries() != want {
 			return false
@@ -90,8 +90,8 @@ law EvictsTheLeastRecent(n int, keys []int, seed int, k int) {
 		let full = c.Len() == c.Capacity()
 		let fresh = c.Peek(k) == None
 		let ok = match c.Put(k, 0) {
-		case Some[Entry[int, int]] as out:
-			full && fresh && out.Value == before[len(before)-1]
+		case Some{Value: out}:
+			full && fresh && out == before[len(before)-1]
 		case None:
 			!full || !fresh
 		}

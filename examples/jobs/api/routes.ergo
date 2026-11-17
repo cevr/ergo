@@ -20,7 +20,7 @@ type Jobs {
 	// DraftOf already refuses an empty name before Handle calls Jobs, so the
 	// HTTP model cannot catch a provider that forgets this validation.
 	law EmptyNameIsBadBody(priority int) {
-		SubmitJob(Draft{Name: "", Priority: json.Present[int]{Value: priority}}) catch {
+		SubmitJob(Draft{Name: "", Priority: json.Present{Value: priority}}) catch {
 		case BadBody as bad:
 			return bad.Field == "name"
 		}

@@ -45,22 +45,22 @@ func Step(s Server, sig Signal) Decision[Server, Event] {
 		match sig {
 		case Begin:
 			if v.InFlight < MaxInFlight {
-				Enter[Server]{Next: Serving{Gen: v.Gen, InFlight: v.InFlight + 1}}
+				Enter{Next: Serving{Gen: v.Gen, InFlight: v.InFlight + 1}}
 			} else {
 				Reject
 			}
 		case End:
 			if v.InFlight > 0 {
-				Enter[Server]{Next: Serving{Gen: v.Gen, InFlight: v.InFlight - 1}}
+				Enter{Next: Serving{Gen: v.Gen, InFlight: v.InFlight - 1}}
 			} else {
 				Ignore
 			}
 		case Reload:
-			Enter[Server]{Next: Reloading{Gen: v.Gen, InFlight: v.InFlight}}
+			Enter{Next: Reloading{Gen: v.Gen, InFlight: v.InFlight}}
 		case Loaded:
 			Ignore
 		case Drain:
-			Enter[Server]{Next: Draining{InFlight: v.InFlight}}
+			Enter{Next: Draining{InFlight: v.InFlight}}
 		case Halt:
 			Reject
 		}
@@ -68,22 +68,22 @@ func Step(s Server, sig Signal) Decision[Server, Event] {
 		match sig {
 		case Begin:
 			if r.InFlight < MaxInFlight {
-				Enter[Server]{Next: Reloading{Gen: r.Gen, InFlight: r.InFlight + 1}}
+				Enter{Next: Reloading{Gen: r.Gen, InFlight: r.InFlight + 1}}
 			} else {
 				Reject
 			}
 		case End:
 			if r.InFlight > 0 {
-				Enter[Server]{Next: Reloading{Gen: r.Gen, InFlight: r.InFlight - 1}}
+				Enter{Next: Reloading{Gen: r.Gen, InFlight: r.InFlight - 1}}
 			} else {
 				Ignore
 			}
 		case Reload:
 			Ignore
 		case Loaded:
-			Emit[Server, Event]{Next: Serving{Gen: other(r.Gen), InFlight: r.InFlight}, Output: Swapped{Gen: other(r.Gen)}}
+			Emit{Next: Serving{Gen: other(r.Gen), InFlight: r.InFlight}, Output: Swapped{Gen: other(r.Gen)}}
 		case Drain:
-			Enter[Server]{Next: Draining{InFlight: r.InFlight}}
+			Enter{Next: Draining{InFlight: r.InFlight}}
 		case Halt:
 			Reject
 		}
@@ -93,7 +93,7 @@ func Step(s Server, sig Signal) Decision[Server, Event] {
 			Reject
 		case End:
 			if d.InFlight > 0 {
-				Enter[Server]{Next: Draining{InFlight: d.InFlight - 1}}
+				Enter{Next: Draining{InFlight: d.InFlight - 1}}
 			} else {
 				Ignore
 			}
@@ -105,7 +105,7 @@ func Step(s Server, sig Signal) Decision[Server, Event] {
 			Ignore
 		case Halt:
 			if d.InFlight == 0 {
-				Emit[Server, Event]{Next: Stopped, Output: Closed}
+				Emit{Next: Stopped, Output: Closed}
 			} else {
 				Reject
 			}

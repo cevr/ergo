@@ -19,8 +19,8 @@ func main() needs Ambient | Console {
 		return
 	}
 	let url = match urlArg.Get(values) {
-	case Some as u:
-		u.Value
+	case Some{Value: u}:
+		u
 	case None:
 		Unreachable("Parse checked the URL argument")
 	}
@@ -40,8 +40,8 @@ func main() needs Ambient | Console {
 	}
 	let report = with context { domain.Downloader: network.New(net, root) } {
 		match out.Get(values) {
-		case Some as path:
-			domain.Store(url, path.Value)
+		case Some{Value: path}:
+			domain.Store(url, path)
 		case None:
 			domain.Run(url)
 		}

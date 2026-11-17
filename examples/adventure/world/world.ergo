@@ -51,7 +51,7 @@ func ParseDir(word string) Option[Dir] {
 	for d in Dirs {
 		let name = DirName(d)
 		if word == name || word == strings.Slice(name, 0, 1) {
-			return Some[Dir]{Value: d}
+			return Some{Value: d}
 		}
 	}
 	None
@@ -78,7 +78,7 @@ type World { Rooms []Room, Exits []Exit, Items []Place, Start string, Goal strin
 func RoomOf(w World, name string) Option[Room] {
 	for r in w.Rooms {
 		if r.Name == name {
-			return Some[Room]{Value: r}
+			return Some{Value: r}
 		}
 	}
 	None
@@ -88,7 +88,7 @@ func RoomOf(w World, name string) Option[Room] {
 func ExitOf(w World, room string, way Dir) Option[Exit] {
 	for e in w.Exits {
 		if e.From == room && e.Way == way {
-			return Some[Exit]{Value: e}
+			return Some{Value: e}
 		}
 	}
 	None

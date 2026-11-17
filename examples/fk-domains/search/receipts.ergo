@@ -100,8 +100,8 @@ test ChoosingAnOrderMakesOneRequestAndOneSort {
 	let mut takenSeen = false
 	for i in 0..Rows(done.S.Index) {
 		match ListingAt(done.S, At(done.S.Index, i)) {
-		case Some[domains.Listing] as l:
-			match l.Value {
+		case Some{Value: l}:
+			match l {
 			case domains.Available as a:
 				assert !takenSeen && a.Price >= last
 				last = a.Price

@@ -77,8 +77,8 @@ func small(steps int, failAt int) Spec {
 // stateOf is job id's state, or None.
 func stateOf(id int) Option[State] needs Jobs {
 	match Jobs.Status(id) {
-	case Some[Job] as j:
-		Some[State]{Value: j.Value.State}
+	case Some{Value: j}:
+		Some{Value: j.State}
 	case None:
 		None
 	}
@@ -93,8 +93,8 @@ func CancelOfTerminalFails(steps int, failAt int) bool needs Jobs {
 	}
 	Jobs.Work(s.Steps + 1)
 	let ended = match stateOf(id) {
-	case Some[State] as e:
-		e.Value
+	case Some{Value: e}:
+		e
 	case None:
 		return false
 	}
@@ -103,7 +103,7 @@ func CancelOfTerminalFails(steps int, failAt int) bool needs Jobs {
 	}
 	Jobs.Cancel(id) catch {
 	case AlreadyDone as a:
-		return a.State == ended && a.ID == id && stateOf(id) == Some[State]{Value: ended}
+		return a.State == ended && a.ID == id && stateOf(id) == Some{Value: ended}
 	case NoSuchJob:
 		return false
 	}
@@ -121,8 +121,8 @@ func ProgressMonotone(steps int, failAt int, works []int) bool needs Jobs {
 	for w in works {
 		Jobs.Work(((w % 3) + 3) % 3)
 		let now = match stateOf(id) {
-		case Some[State] as s:
-			Rank(s.Value)
+		case Some{Value: s}:
+			Rank(s)
 		case None:
 			return false
 		}

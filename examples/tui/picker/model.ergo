@@ -66,19 +66,19 @@ func Step(m Mode, k keys.Key) Decision[Mode, Choice] {
 		if len(shown) == 0 {
 			return Reject
 		}
-		Done[Choice]{Output: Picked{Item: shown[b.View.Cursor]}}
+		Done{Output: Picked{Item: shown[b.View.Cursor]}}
 	case (Filtering as f, keys.Return):
-		Enter[Mode]{Next: Browsing{View: f.View}}
+		Enter{Next: Browsing{View: f.View}}
 	case (Browsing, keys.Escape), (Browsing, keys.Interrupt), (Filtering, keys.Interrupt):
-		Done[Choice]{Output: Cancelled}
+		Done{Output: Cancelled}
 	case (Filtering as f, keys.Escape):
-		Enter[Mode]{Next: Browsing{View: View{..f.View, Filter: "", Cursor: 0}}}
+		Enter{Next: Browsing{View: View{..f.View, Filter: "", Cursor: 0}}}
 	case (Browsing as b, keys.Char as c):
 		match c.Text {
 		case "/":
-			Enter[Mode]{Next: Filtering{View: b.View}}
+			Enter{Next: Filtering{View: b.View}}
 		case "q":
-			Done[Choice]{Output: Cancelled}
+			Done{Output: Cancelled}
 		case "k":
 			browse(b.View, -1)
 		case "j":
@@ -87,14 +87,14 @@ func Step(m Mode, k keys.Key) Decision[Mode, Choice] {
 			Ignore
 		}
 	case (Filtering as f, keys.Char as c):
-		Stay[Mode]{Next: Filtering{View: View{..f.View, Filter: f.View.Filter + c.Text, Cursor: 0}}}
+		Stay{Next: Filtering{View: View{..f.View, Filter: f.View.Filter + c.Text, Cursor: 0}}}
 	case (Browsing, keys.Backspace):
 		Ignore
 	case (Filtering as f, keys.Backspace):
 		if f.View.Filter == "" {
 			return Ignore
 		}
-		Stay[Mode]{Next: Filtering{View: View{..f.View, Filter: dropLast(f.View.Filter), Cursor: 0}}}
+		Stay{Next: Filtering{View: View{..f.View, Filter: dropLast(f.View.Filter), Cursor: 0}}}
 	}
 }
 
@@ -109,8 +109,8 @@ type Picker machine[Mode, keys.Key] {
 // browse is Browsing with the cursor moved by, or Ignore.
 func browse(v View, by int) Decision[Mode, Choice] {
 	match moved(v, by) {
-	case Some[View] as to:
-		Stay[Mode]{Next: Browsing{View: to.Value}}
+	case Some{Value: to}:
+		Stay{Next: Browsing{View: to}}
 	case None:
 		Ignore
 	}
@@ -119,8 +119,8 @@ func browse(v View, by int) Decision[Mode, Choice] {
 // filter is Filtering with the cursor moved by, or Ignore.
 func filter(v View, by int) Decision[Mode, Choice] {
 	match moved(v, by) {
-	case Some[View] as to:
-		Stay[Mode]{Next: Filtering{View: to.Value}}
+	case Some{Value: to}:
+		Stay{Next: Filtering{View: to}}
 	case None:
 		Ignore
 	}
@@ -133,7 +133,7 @@ func moved(v View, by int) Option[View] {
 	if to < 0 || to >= len(Visible(v)) {
 		return None
 	}
-	Some[View]{Value: View{..v, Cursor: to}}
+	Some{Value: View{..v, Cursor: to}}
 }
 
 // dropLast is text without its last character.

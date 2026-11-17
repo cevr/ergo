@@ -55,8 +55,8 @@ func Group(readings []Reading, k Key) []Summary {
 	for s in readings {
 		let key = KeyOf(k, s)
 		let t = match by.Get(key) {
-		case Some[Summary] as found:
-			found.Value
+		case Some{Value: found}:
+			found
 		case None:
 			Summary{Key: key, Readings: 0, Hours: 0, Energy: 0}
 		}

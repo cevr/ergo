@@ -34,15 +34,15 @@ func ReadRequest(text string, at int) (api.Request, int) fails Garbled {
 			break
 		}
 		match strings.Cut(h, ":") {
-		case Some[strings.Halves] as kv:
-			headers = headers.Append(api.Header{Name: kv.Value.Before, Value: strings.TrimSpace(kv.Value.After)})
+		case Some{Value: kv}:
+			headers = headers.Append(api.Header{Name: kv.Before, Value: strings.TrimSpace(kv.After)})
 		case None:
 			return Garbled{At: i, Reason: "a header with no ':'"}
 		}
 	}
 	let length = match api.HeaderOf(headers, "Content-Length") {
-	case Some[string] as n:
-		strconv.Atoi(n.Value) catch {
+	case Some{Value: n}:
+		strconv.Atoi(n) catch {
 		case strconv.Malformed, strconv.OutOfRange:
 			return Garbled{At: i, Reason: "Content-Length is not a number"}
 		}
@@ -53,8 +53,8 @@ func ReadRequest(text string, at int) (api.Request, int) fails Garbled {
 		return Garbled{At: i, Reason: "the body is shorter than its Content-Length"}
 	}
 	let path = match strings.Cut(words[1], "?") {
-	case Some[strings.Halves] as q:
-		q.Value.Before
+	case Some{Value: q}:
+		q.Before
 	case None:
 		words[1]
 	}

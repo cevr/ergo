@@ -22,8 +22,8 @@ law BoardIsFoldOfEvents(acts []Act) {
 	for a in acts {
 		let id = nameOf(a.Pick)
 		let s = match runs.Get(id) {
-		case Some[run.Run] as r:
-			r.Value
+		case Some{Value: r}:
+			r
 		case None:
 			run.Unsubmitted
 		}
@@ -35,7 +35,7 @@ law BoardIsFoldOfEvents(acts []Act) {
 		for e in es {
 			v = Apply(v, id, e)
 			match moved(e) {
-			case Some[Column]:
+			case Some:
 				order = without(order, id).Append(id)
 			case None:
 			}

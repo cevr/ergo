@@ -9,8 +9,8 @@ type Texts { Catalogues Map[string, string] } implements catalog.Shelf
 // Text is the catalogue named name.
 func Text(t Texts, name string) string fails catalog.Unreadable {
 	match t.Catalogues.Get(name) {
-	case Some[string] as s:
-		s.Value
+	case Some{Value: s}:
+		s
 	case None:
 		return catalog.Unreadable{Name: name, Reason: "no such catalogue"}
 	}

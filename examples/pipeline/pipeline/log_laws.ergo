@@ -21,7 +21,7 @@ func played(acts []Act, from int, flaky []int, log domain.Log[Entry]) Option[Pla
 	let s = testing.Script[Runner]{}
 	s.Run.Answer(func(id string, stage int, attempt int) bool fails Offline {
 		match answerOf(flaky, stage, attempt) {
-		case Some[bool] as a:
+		case Some as a:
 			a.Value
 		case None:
 			Offline{Why: "down"}
@@ -43,14 +43,14 @@ func played(acts []Act, from int, flaky []int, log domain.Log[Entry]) Option[Pla
 law RecoverAgrees(acts []Act, flaky []int) {
 	let log = memory.New[Entry]()
 	match played(acts, 0, flaky, log) {
-	case Some[Played] as p:
+	case Some{Value: p}:
 		let l = Recovered(log).Recover() catch {
 		case domain.Conflict, domain.Reused, domain.Unkept:
 			return false
 		}
 		match l {
-		case Some[Ledger] as r:
-			r.Value.State == p.Value.Desk
+		case Some{Value: r}:
+			r.State == p.Desk
 		case None:
 			false
 		}
@@ -84,13 +84,13 @@ func restarted(acts []Act, flaky []int, cut int) bool {
 	let at = ((cut % k) + k) % k
 	let log = memory.New[Entry]()
 	match played(acts[0:at], 0, flaky, log) {
-	case Some[Played]:
+	case Some:
 	case None:
 		return false
 	}
 	match played(acts[at:len(acts)], at, flaky, log) {
-	case Some[Played] as p:
-		Normal(p.Value.Desk) == Normal(Story(acts, flaky))
+	case Some{Value: p}:
+		Normal(p.Desk) == Normal(Story(acts, flaky))
 	case None:
 		false
 	}
@@ -100,12 +100,12 @@ func restarted(acts []Act, flaky []int, cut int) bool {
 // the desk's entries.
 law BoardFollowsTheLog(acts []Act, flaky []int) {
 	match played(acts, 0, flaky, memory.New[Entry]()) {
-	case Some[Played] as p:
+	case Some{Value: p}:
 		let mut v = board.Empty
-		for e in BookOf(p.Value.Desk).Log {
+		for e in BookOf(p.Desk).Log {
 			v = board.Apply(v, e.Run, e.Event)
 		}
-		p.Value.Board == v
+		p.Board == v
 	case None:
 		false
 	}

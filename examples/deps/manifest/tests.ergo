@@ -36,19 +36,19 @@ test StepUsesEveryDecision {
 		assert false
 	}
 	let inProject = match try Step(top, Line{No: 1, Text: "project app"}) {
-	case Enter[Block] as e:
+	case Enter as e:
 		e.Next
 	case _:
 		top
 	}
 	match try Step(inProject, Line{No: 2, Text: "  needs web"}) {
-	case Stay[Block] as s:
+	case Stay as s:
 		assert len(ManifestOf(s.Next).Root) == 1
 	case _:
 		assert false
 	}
 	match try Step(inProject, End) {
-	case Done[Manifest] as d:
+	case Done as d:
 		assert d.Output.Project == "app"
 	case _:
 		assert false

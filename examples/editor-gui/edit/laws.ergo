@@ -99,10 +99,10 @@ type Editor machine[State, Signal] {
 		let s = After(After(Open(text), Find), Type{Text: query})
 		let r = Step(s, Replace{With: by})
 		match r {
-		case Enter[State] as e:
+		case Enter as e:
 			let d = DocOf(e.Next)
 			Text(d) == strings.ReplaceAll(text, query, by) && len(d.Undo) == 1
-		case Stay[State], Emit[State, Output], Tell[State, Output], Ignore, Reject, Done[Output]:
+		case Stay, Emit, Tell, Ignore, Reject, Done:
 			!strings.Contains(text, query)
 		}
 	},
@@ -148,9 +148,9 @@ law CopyIsTheSelection(text string, signals []Signal, a int, b int) {
 		let lo = if l.Anchor < d.Caret { l.Anchor } else { d.Caret }
 		let hi = if l.Anchor < d.Caret { d.Caret } else { l.Anchor }
 		match Step(s, Copy) {
-		case Emit[State, Output] as e:
+		case Emit as e:
 			e.Next == s && e.Output == Copied{Text: piece.Slice(d.Buf, lo, hi)}
-		case Enter[State], Stay[State], Tell[State, Output], Ignore, Reject, Done[Output]:
+		case Enter, Stay, Tell, Ignore, Reject, Done:
 			false
 		}
 	case Editing, Searching:
@@ -169,7 +169,7 @@ law CutThenPasteRestores(text string, signals []Signal, a int, b int) {
 		let lo = if l.Anchor < d.Caret { l.Anchor } else { d.Caret }
 		let hi = if l.Anchor < d.Caret { d.Caret } else { l.Anchor }
 		match Step(s, Cut) {
-		case Emit[State, Output] as e:
+		case Emit as e:
 			let cut = DocOf(e.Next)
 			let copied = match e.Output {
 			case Copied as c:
@@ -179,7 +179,7 @@ law CutThenPasteRestores(text string, signals []Signal, a int, b int) {
 			}
 			let undos = if lo < hi { len(d.Undo) + 1 } else { len(d.Undo) }
 			copied == piece.Slice(d.Buf, lo, hi) && len(cut.Undo) == undos && Text(DocOf(After(e.Next, Type{Text: copied}))) == Text(d)
-		case Enter[State], Stay[State], Tell[State, Output], Ignore, Reject, Done[Output]:
+		case Enter, Stay, Tell, Ignore, Reject, Done:
 			false
 		}
 	case Editing, Searching:
@@ -199,13 +199,13 @@ func Run(s State, signals []Signal) State {
 // After is the state after sig: a rejected signal leaves it as it was.
 func After(s State, sig Signal) State {
 	match Step(s, sig) {
-	case Enter[State] as e:
+	case Enter as e:
 		e.Next
-	case Stay[State] as t:
+	case Stay as t:
 		t.Next
-	case Emit[State, Output] as m:
+	case Emit as m:
 		m.Next
-	case Ignore, Tell[State, Output], Reject, Done[Output]:
+	case Ignore, Tell, Reject, Done:
 		s
 	}
 }

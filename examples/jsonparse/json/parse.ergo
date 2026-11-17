@@ -104,8 +104,8 @@ func numeral(p *parser) Value fails Malformed {
 	let start = p.pos
 	let (n, broken) = Scan(strings.Slice(p.src, start, len(p.src)))
 	match broken {
-	case Some[string] as why:
-		fail(p, start+n, why.Value)
+	case Some{Value: why}:
+		fail(p, start+n, why)
 	case None:
 		p.pos = start + n
 		Number{Text: strings.Slice(p.src, start, start+n)}

@@ -34,7 +34,7 @@ func Search(text string) []Person {
 func Find(id int) Option[Person] {
 	for p in All {
 		if p.ID == id {
-			return Some[Person]{Value: p}
+			return Some{Value: p}
 		}
 	}
 	None

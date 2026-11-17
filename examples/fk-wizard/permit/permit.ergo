@@ -33,7 +33,7 @@ func ParseCode(text string) Option[Allowance] {
 	let code = strings.ToUpper(strings.TrimSpace(text))
 	for a in []Allowance{Ranger, Winter} {
 		if Code(a) == code {
-			return Some[Allowance]{Value: a}
+			return Some{Value: a}
 		}
 	}
 	None
@@ -98,7 +98,7 @@ func IDFor(overnight bool) string {
 func granted(p Pass) Option[Allowance] {
 	match p {
 	case Granted as g:
-		Some[Allowance]{Value: g.Allowance}
+		Some{Value: g.Allowance}
 	case NoCode, Refused:
 		None
 	}
@@ -112,53 +112,53 @@ func granted(p Pass) Option[Allowance] {
 func Step(s Stage, sig Signal) Decision[Stage, Never] {
 	match (s, sig) {
 	case (Plan, Chose as c):
-		Stay[Stage]{Next: Plan{Overnight: c.Overnight}}
+		Stay{Next: Plan{Overnight: c.Overnight}}
 	case (Plan as p, Continue):
 		if p.Overnight {
-			return Enter[Stage]{Next: Supplies{Overnight: p.Overnight}}
+			return Enter{Next: Supplies{Overnight: p.Overnight}}
 		}
-		Enter[Stage]{Next: Permit{Leader: false, Overnight: p.Overnight}}
+		Enter{Next: Permit{Leader: false, Overnight: p.Overnight}}
 	case (Supplies as p, Continue):
-		Enter[Stage]{Next: Permit{Leader: false, Overnight: p.Overnight}}
+		Enter{Next: Permit{Leader: false, Overnight: p.Overnight}}
 	case (Supplies as p, Back):
-		Enter[Stage]{Next: Plan{Overnight: p.Overnight}}
+		Enter{Next: Plan{Overnight: p.Overnight}}
 	case (Permit as p, Led as l):
-		Stay[Stage]{Next: Permit{..p, Leader: l.On}}
+		Stay{Next: Permit{..p, Leader: l.On}}
 	case (Permit as p, Continue):
-		Enter[Stage]{Next: Review{Leader: p.Leader, Overnight: p.Overnight, Agreed: false, Pass: NoCode}}
+		Enter{Next: Review{Leader: p.Leader, Overnight: p.Overnight, Agreed: false, Pass: NoCode}}
 	case (Permit as p, Back):
 		if p.Overnight {
-			return Enter[Stage]{Next: Supplies{Overnight: p.Overnight}}
+			return Enter{Next: Supplies{Overnight: p.Overnight}}
 		}
-		Enter[Stage]{Next: Plan{Overnight: p.Overnight}}
+		Enter{Next: Plan{Overnight: p.Overnight}}
 	case (Review as r, Led as l):
-		Stay[Stage]{Next: Review{..r, Leader: l.On}}
+		Stay{Next: Review{..r, Leader: l.On}}
 	case (Review as r, Agreed as a):
-		Stay[Stage]{Next: Review{..r, Agreed: a.On}}
+		Stay{Next: Review{..r, Agreed: a.On}}
 	case (Review as r, Edited):
 		match r.Pass {
 		case Refused:
-			Stay[Stage]{Next: Review{..r, Pass: NoCode}}
+			Stay{Next: Review{..r, Pass: NoCode}}
 		case NoCode, Granted:
-			Stay[Stage]{Next: r}
+			Stay{Next: r}
 		}
 	case (Review as r, Applied as a):
-		Stay[Stage]{Next: Review{..r, Pass: Granted{Allowance: a.Allowance}}}
+		Stay{Next: Review{..r, Pass: Granted{Allowance: a.Allowance}}}
 	case (Review as r, Unknown):
-		Stay[Stage]{Next: Review{..r, Pass: Refused}}
+		Stay{Next: Review{..r, Pass: Refused}}
 	case (Review as r, File):
 		if !(r.Leader && r.Agreed) {
 			return Ignore
 		}
-		Enter[Stage]{Next: Filing{Overnight: r.Overnight, Allowance: granted(r.Pass)}}
+		Enter{Next: Filing{Overnight: r.Overnight, Allowance: granted(r.Pass)}}
 	case (Review as r, Back):
-		Enter[Stage]{Next: Permit{Leader: r.Leader, Overnight: r.Overnight}}
+		Enter{Next: Permit{Leader: r.Leader, Overnight: r.Overnight}}
 	case (Filing as f, Filed):
-		Enter[Stage]{Next: Confirmed{Overnight: f.Overnight, Allowance: f.Allowance, ID: IDFor(f.Overnight)}}
+		Enter{Next: Confirmed{Overnight: f.Overnight, Allowance: f.Allowance, ID: IDFor(f.Overnight)}}
 	case (Plan, Cancel), (Supplies, Cancel), (Permit, Cancel), (Review, Cancel):
-		Enter[Stage]{Next: Cancelled{Overnight: Overnight(s)}}
+		Enter{Next: Cancelled{Overnight: Overnight(s)}}
 	case (Confirmed, StartOver), (Cancelled, StartOver):
-		Enter[Stage]{Next: Plan{Overnight: Overnight(s)}}
+		Enter{Next: Plan{Overnight: Overnight(s)}}
 	case (Plan, _), (Supplies, _), (Permit, _), (Review, _), (Filing, _), (Confirmed, _), (Cancelled, _):
 		Ignore
 	}
@@ -169,7 +169,7 @@ func Step(s Stage, sig Signal) Decision[Stage, Never] {
 func Timer(s Stage) Option[Timeout[Signal]] {
 	match s {
 	case Filing:
-		Some[Timeout[Signal]]{Value: Timeout[Signal]{In: FilingTakes, Signal: Filed}}
+		Some{Value: Timeout{In: FilingTakes, Signal: Filed}}
 	case Plan, Supplies, Permit, Review, Confirmed, Cancelled:
 		None
 	}

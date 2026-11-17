@@ -35,12 +35,12 @@ func Decode(_ JoinText, s string) chat.Join fails chat.Malformed {
 // header reads the number before the first colon of s, and the rest.
 func header(s string) (int, string) fails chat.Malformed {
 	match strings.Cut(s, ":") {
-	case Some[strings.Halves] as h:
-		let n = strconv.Atoi(h.Value.Before) catch {
+	case Some{Value: h}:
+		let n = strconv.Atoi(h.Before) catch {
 		case _:
 			return chat.Malformed{Frame: s, Why: "no number before the colon"}
 		}
-		(n, h.Value.After)
+		(n, h.After)
 	case None:
 		chat.Malformed{Frame: s, Why: "no colon"}
 	}

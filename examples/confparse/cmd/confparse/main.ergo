@@ -28,9 +28,9 @@ func set(name string, args []flag.ArgSpec) flag.Set {
 }
 
 let commands = []flag.Command[Cmd]{
-	flag.Command[Cmd]{Name: "check", Usage: "decode the file, with the CONFPARSE_ variables over it, and print it", Set: set("check", []flag.ArgSpec{fileArg}), Build: buildCheck, Commands: []flag.Command[Cmd]{}},
-	flag.Command[Cmd]{Name: "get", Usage: "print the value of one key as the file writes it", Set: set("get", []flag.ArgSpec{fileArg, keyArg}), Build: buildGet, Commands: []flag.Command[Cmd]{}},
-	flag.Command[Cmd]{Name: "fmt", Usage: "print the file in canonical form", Set: set("fmt", []flag.ArgSpec{fileArg}), Build: buildFmt, Commands: []flag.Command[Cmd]{}},
+	flag.Command{Name: "check", Usage: "decode the file, with the CONFPARSE_ variables over it, and print it", Set: set("check", []flag.ArgSpec{fileArg}), Build: buildCheck, Commands: []flag.Command[Cmd]{}},
+	flag.Command{Name: "get", Usage: "print the value of one key as the file writes it", Set: set("get", []flag.ArgSpec{fileArg, keyArg}), Build: buildGet, Commands: []flag.Command[Cmd]{}},
+	flag.Command{Name: "fmt", Usage: "print the file in canonical form", Set: set("fmt", []flag.ArgSpec{fileArg}), Build: buildFmt, Commands: []flag.Command[Cmd]{}},
 }
 
 let usage = "confparse reads the configuration of a reverse proxy."
@@ -40,8 +40,8 @@ let usage = "confparse reads the configuration of a reverse proxy."
 // with no invented value.
 func arg(a flag.ArgSpec, name string, v flag.Values) string fails flag.Missing {
 	match a.Get(v) {
-	case Some as s:
-		s.Value
+	case Some{Value: s}:
+		s
 	case None:
 		flag.Missing{Name: name}
 	}
@@ -81,8 +81,8 @@ func environ() Map[string, string] needs os.Process {
 	let mut env Map[string, string] = Map[string, string]{}
 	for name in config.Overridable {
 		match os.Process.Getenv(name) {
-		case Some as v:
-			env[name] = v.Value
+		case Some{Value: v}:
+			env[name] = v
 		case None:
 		}
 	}
@@ -103,26 +103,26 @@ func Value(d toml.Doc, key string) Option[toml.Value] {
 	let parts = strings.Split(key, ".")
 	let found (Option[toml.Table], string) = match len(parts) {
 	case 1:
-		(Some[toml.Table]{Value: d.Root}, parts[0])
+		(Some{Value: d.Root}, parts[0])
 	case 2:
 		let ts = toml.Named(d, parts[0])
-		(if len(ts) == 1 && !ts[0].Many { Some[toml.Table]{Value: ts[0]} } else { None }, parts[1])
+		(if len(ts) == 1 && !ts[0].Many { Some{Value: ts[0]} } else { None }, parts[1])
 	case 3:
 		let ts = toml.Named(d, parts[0])
 		let n = strconv.Atoi(parts[1]) catch {
 		case strconv.Malformed, strconv.OutOfRange:
 			-1
 		}
-		(if n >= 0 && n < len(ts) && ts[n].Many { Some[toml.Table]{Value: ts[n]} } else { None }, parts[2])
+		(if n >= 0 && n < len(ts) && ts[n].Many { Some{Value: ts[n]} } else { None }, parts[2])
 	case _:
 		(None, "")
 	}
 	let (table, name) = found
 	match table {
-	case Some as t:
-		match toml.Lookup(t.Value, name) {
-		case Some as e:
-			Some{Value: e.Value.Value}
+	case Some{Value: t}:
+		match toml.Lookup(t, name) {
+		case Some{Value: e}:
+			Some{Value: e.Value}
 		case None:
 			None
 		}
@@ -148,8 +148,8 @@ func run(args []string) fails os.Exit needs io.Stdout | fs.Files | os.Process {
 	case Get as g:
 		let doc = try load(g.File)
 		match Value(doc, g.Key) {
-		case Some as v:
-			io.Stdout.Println(toml.PrintValue(v.Value))
+		case Some{Value: v}:
+			io.Stdout.Println(toml.PrintValue(v))
 		case None:
 			return os.Exit{Code: 1, Message: "confparse: \(g.File) has no key \(g.Key)"}
 		}

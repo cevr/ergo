@@ -33,8 +33,8 @@ func OpenScope(t *Table, s int, parent int) Opened {
 // open.
 func Declare(t *Table, s int, name string, value int) bool {
 	match t.scopes.Get(s) {
-	case Some[Map[string, int]] as m:
-		let mut names = m.Value
+	case Some{Value: m}:
+		let mut names = m
 		names[name] = value
 		t.scopes[s] = names
 		true
@@ -52,10 +52,10 @@ func Resolve(t *Table, s int, name string) Resolved {
 	let mut at = s
 	for out in 0..len(t.parents)+1 {
 		match t.scopes.Get(at) {
-		case Some[Map[string, int]] as m:
-			match m.Value.Get(name) {
-			case Some[int] as v:
-				return Bound{Value: v.Value, Out: out}
+		case Some{Value: m}:
+			match m.Get(name) {
+			case Some{Value: v}:
+				return Bound{Value: v, Out: out}
 			case None:
 			}
 		case None:
@@ -65,8 +65,8 @@ func Resolve(t *Table, s int, name string) Resolved {
 			return Unbound
 		}
 		match t.parents.Get(at) {
-		case Some[int] as p:
-			at = p.Value
+		case Some{Value: p}:
+			at = p
 		case None:
 			return Unbound
 		}

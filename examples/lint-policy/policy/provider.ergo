@@ -28,8 +28,8 @@ func providerBoundary(s lint.Snapshot, options json.Value) []lint.Finding fails 
 	let provider = match lint.TypeNamed(s, o.Provider) {
 	case None:
 		return configured("provider", o.Provider)
-	case Some[lint.TypeDecl] as t:
-		t.Value.Identity
+	case Some{Value: t}:
+		t.Identity
 	}
 	let allowed = functions(s, o.Allow) catch {
 	case Unselected as u:
@@ -62,11 +62,11 @@ func entryPlace(entry lint.ContextEntry, outer lint.Span) []lint.Related {
 	match entry.Span {
 	case None:
 		[]lint.Related{}
-	case Some[lint.Span] as s:
-		if within(s.Value, outer) {
+	case Some{Value: s}:
+		if within(s, outer) {
 			[]lint.Related{}
 		} else {
-			[]lint.Related{lint.Related{Message: "the context entry that binds it", Span: s.Value}}
+			[]lint.Related{lint.Related{Message: "the context entry that binds it", Span: s}}
 		}
 	}
 }

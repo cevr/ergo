@@ -27,8 +27,8 @@ func Parse(text string) []ui.Act fails BadLine {
 		// \r go
 		let line = strings.TrimSuffix(strings.TrimLeft(raw, " \t"), "\r")
 		let (verb, rest) = match strings.Cut(line, " ") {
-		case Some[strings.Halves] as c:
-			(c.Value.Before, c.Value.After)
+		case Some{Value: c}:
+			(c.Before, c.After)
 		case None:
 			(line, "")
 		}
@@ -37,8 +37,8 @@ func Parse(text string) []ui.Act fails BadLine {
 			out = out.Append(ui.TapOn{Label: rest})
 		case "type":
 			match strings.Cut(rest, "\t") {
-			case Some[strings.Halves] as c:
-				out = out.Append(ui.TypeInto{Label: c.Value.Before, Text: c.Value.After})
+			case Some{Value: c}:
+				out = out.Append(ui.TypeInto{Label: c.Before, Text: c.After})
 			case None:
 				return BadLine{Line: i + 1, Text: raw}
 			}

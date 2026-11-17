@@ -43,8 +43,8 @@ func Parse(args []string) Command fails os.Exit {
 		return usage("")
 	}
 	let kind = match corpus.KindOf(args[1]) {
-	case Some[corpus.Kind] as k:
-		k.Value
+	case Some{Value: k}:
+		k
 	case None:
 		return usage("KIND is text, binary, zeros or random")
 	}

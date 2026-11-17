@@ -9,8 +9,8 @@ type Texts { Inputs Map[string, string] } implements lz.Source
 // Bytes is the input named path.
 func Bytes(t Texts, path string) string fails lz.Unreadable {
 	match t.Inputs.Get(path) {
-	case Some[string] as s:
-		s.Value
+	case Some{Value: s}:
+		s
 	case None:
 		return lz.Unreadable{Path: path, Reason: "no such input"}
 	}

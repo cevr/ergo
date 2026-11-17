@@ -22,9 +22,9 @@ func fetched(m Sim, i int, label string, offset int, limit int) bool {
 // effectsOf is what the machine tells for sig from m's state.
 func effectsOf(m Sim, sig Signal) []Effect {
 	match with context { time.Clock: m.Clock } { Step(m.S, sig) } {
-	case Emit[Search, []Effect] as e:
+	case Emit as e:
 		e.Output
-	case Enter[Search], Stay[Search], Tell[Search, []Effect], Ignore, Reject, Done[[]Effect]:
+	case Enter, Stay, Tell, Ignore, Reject, Done:
 		[]Effect{}
 	}
 }
@@ -341,8 +341,8 @@ test NameOrdersSortAtOnceAndRetryTheVisibleRange {
 // ListingsAt is the listings shown for range k.
 func ListingsAt(s Search, k int) []domains.Listing {
 	match s.Pages.Get(k) {
-	case Some[[]domains.Listing] as p:
-		p.Value
+	case Some{Value: p}:
+		p
 	case None:
 		[]domains.Listing{}
 	}

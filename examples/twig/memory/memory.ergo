@@ -9,8 +9,8 @@ type Texts { Sources Map[string, string] } implements script.Sources
 // Read is the source named path.
 func Read(t Texts, path string) string fails script.Unreadable {
 	match t.Sources.Get(path) {
-	case Some[string] as s:
-		s.Value
+	case Some{Value: s}:
+		s
 	case None:
 		script.Unreadable{Path: path, Reason: "no such source"}
 	}

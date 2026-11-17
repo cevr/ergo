@@ -44,8 +44,8 @@ test GeoMeanAtMostMeanOnPositives(xs []int) {
 	}
 	let s = try Summarize(Small(pos, 7))
 	match s.GeoMean {
-	case Some[float64] as g:
-		assert g.Value <= s.Mean*(1+1e-9)
+	case Some{Value: g}:
+		assert g <= s.Mean*(1+1e-9)
 	case None:
 		assert false
 	}

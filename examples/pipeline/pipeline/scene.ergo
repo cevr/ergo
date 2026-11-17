@@ -31,13 +31,13 @@ func small(n int) int { ((n % 3) + 3) % 3 }
 // is a multiple of 5 the runner is offline (None) for the first one.
 func answerOf(flaky []int, stage int, attempt int) Option[bool] {
 	if len(flaky) == 0 {
-		return Some[bool]{Value: true}
+		return Some{Value: true}
 	}
 	let f = flaky[stage%len(flaky)]
 	if f%5 == 0 && attempt == 1 {
 		return None
 	}
-	Some[bool]{Value: attempt > ((f%4)+4)%4}
+	Some{Value: attempt > ((f%4)+4)%4}
 }
 
 // envelopeOf is the command of the act a, named by its place i.
@@ -45,11 +45,11 @@ func envelopeOf(i int, a Act) Option[Envelope] {
 	let id = "c\(i)"
 	match a {
 	case Submits as p:
-		Some[Envelope]{Value: Envelope{ID: id, Run: nameOf(p.Pick), Command: run.Submit{Stages: 1 + small(p.Stages)}}}
+		Some{Value: Envelope{ID: id, Run: nameOf(p.Pick), Command: run.Submit{Stages: 1 + small(p.Stages)}}}
 	case Cancels as s:
-		Some[Envelope]{Value: Envelope{ID: id, Run: nameOf(s.Pick), Command: run.Cancel{Why: "stop"}}}
+		Some{Value: Envelope{ID: id, Run: nameOf(s.Pick), Command: run.Cancel{Why: "stop"}}}
 	case Retries as g:
-		Some[Envelope]{Value: Envelope{ID: id, Run: nameOf(g.Pick), Command: run.Retry{Stage: small(g.Stage)}}}
+		Some{Value: Envelope{ID: id, Run: nameOf(g.Pick), Command: run.Retry{Stage: small(g.Stage)}}}
 	case Waits:
 		None
 	}
@@ -67,15 +67,15 @@ func record(b Book, id string, c run.Command) Option[Book] {
 	for e in es {
 		log = log.Append(Entry{Run: id, Event: e})
 	}
-	Some[Book]{Value: Book{..b, Runs: b.Runs.Put(id, run.Fold(s, es)), Log: log}}
+	Some{Value: Book{..b, Runs: b.Runs.Put(id, run.Fold(s, es)), Log: log}}
 }
 
 // must is the book that record gives for a command the story knows the
 // run takes.
 func must(o Option[Book]) Book {
 	match o {
-	case Some[Book] as b:
-		b.Value
+	case Some{Value: b}:
+		b
 	case None:
 		Unreachable("the story sent a command its run refuses")
 	}
@@ -124,8 +124,8 @@ func told(d Desk, env Envelope) Desk {
 		return d
 	}
 	let taken = match record(b, env.Run, env.Command) {
-	case Some[Book] as t:
-		t.Value
+	case Some{Value: t}:
+		t
 	case None:
 		return d
 	}
@@ -166,8 +166,8 @@ func drive(d Desk, flaky []int) Desk {
 			return at
 		}
 		let ok = match answerOf(flaky, j.Stage, retry.TryOf(j.Attempt)) {
-		case Some[bool] as a:
-			a.Value
+		case Some{Value: a}:
+			a
 		case None:
 			false
 		}
@@ -194,8 +194,8 @@ func Story(acts []Act, flaky []int) Desk {
 	let mut d Desk = Fresh
 	for i, a in acts {
 		match envelopeOf(i, a) {
-		case Some[Envelope] as e:
-			d = told(d, e.Value)
+		case Some{Value: e}:
+			d = told(d, e)
 		case None:
 			d = waited(d, flaky)
 		}
@@ -236,8 +236,8 @@ func sceneOn(acts []Act, from int, clock time.Manual, log domain.Log[Entry]) (De
 	let m = try Open(log)
 	for i, a in acts {
 		match envelopeOf(from+i, a) {
-		case Some[Envelope] as e:
-			let _ = send(m, e.Value) catch {
+		case Some{Value: e}:
+			let _ = send(m, e) catch {
 			case run.WrongState, run.WrongStage, run.Closed, run.BadLength, NoSuchRun:
 				Receipt{Command: "", Position: 0}
 			case Unavailable:
@@ -261,7 +261,7 @@ law SceneAgreesWithStory(acts []Act, flaky []int) {
 	let s = testing.Script[Runner]{}
 	s.Run.Answer(func(id string, stage int, attempt int) bool fails Offline {
 		match answerOf(flaky, stage, attempt) {
-		case Some[bool] as a:
+		case Some as a:
 			a.Value
 		case None:
 			Offline{Why: "down"}

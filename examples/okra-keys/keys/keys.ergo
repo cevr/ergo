@@ -71,7 +71,7 @@ func Remove(k Keys, name string) Keys {
 func Lookup(k Keys, name string) Option[string] {
 	for e in k.entries {
 		if e.Name == name {
-			return Some[string]{Value: e.Secret}
+			return Some{Value: e.Secret}
 		}
 	}
 	None

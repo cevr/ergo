@@ -72,8 +72,8 @@ func readFile(path string) Batch fails os.Exit needs fs.Files | io.Stderr {
 // report.Keys, so None cannot happen.
 func key(name string) report.Key {
 	match report.KeyNamed(name) {
-	case Some as k:
-		k.Value
+	case Some{Value: k}:
+		k
 	case None:
 		Unreachable("-by admits only the names of report.Keys")
 	}

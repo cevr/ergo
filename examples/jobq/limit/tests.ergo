@@ -11,8 +11,8 @@ test ABurstThenOneEach {
 test NextAtWaitsForTheToken {
 	let mut b = Full(1, 100ms, 0s)
 	match Take(b, 0s) {
-	case Some[Bucket] as next:
-		b = next.Value
+	case Some{Value: next}:
+		b = next
 	case None:
 		assert false
 	}

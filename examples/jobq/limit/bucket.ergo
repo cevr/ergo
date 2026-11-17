@@ -35,13 +35,13 @@ func Refill(b Bucket, now duration) Bucket {
 // Take is b after one token is taken at now, or None when it has none.
 func Take(b Bucket, now duration) Option[Bucket] {
 	if b.Every <= 0s {
-		return Some[Bucket]{Value: b}
+		return Some{Value: b}
 	}
 	let r = Refill(b, now)
 	if r.tokens == 0 {
 		return None
 	}
-	Some[Bucket]{Value: Bucket{..r, tokens: r.tokens - 1}}
+	Some{Value: Bucket{..r, tokens: r.tokens - 1}}
 }
 
 // NextAt is the first time at or after now when b has a token.

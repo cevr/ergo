@@ -38,7 +38,7 @@ test ParseNamesEachRefusal {
 
 test ParseReadsEachCommand {
 	assert try Parse([]string{"keys"}) == Nothing
-	assert try Parse([]string{"keys", "set", "p", "--stdin", "x"}) == SetKey{Provider: "p", Key: Some[string]{Value: "x"}, Stdin: true}
+	assert try Parse([]string{"keys", "set", "p", "--stdin", "x"}) == SetKey{Provider: "p", Key: Some{Value: "x"}, Stdin: true}
 	assert try Parse([]string{"keys", "rm", "p"}) == RemoveKey{Provider: "p"}
 }
 

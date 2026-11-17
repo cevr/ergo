@@ -17,8 +17,8 @@ import taskscli/tasks
 // directory.
 func path() string needs os.Process {
 	match os.Process.Getenv("TASKS_FILE") {
-	case Some[string] as p:
-		p.Value
+	case Some{Value: p}:
+		p
 	case None:
 		"tasks.txt"
 	}

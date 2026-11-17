@@ -19,7 +19,7 @@ test ReadRequestReadsAPost {
 	let text = "POST /deploys?x=1 HTTP/1.1\r\nHost: example\r\nContent-Length: 2\r\n\r\n{}GET / HTTP/1.1\r\n\r\n"
 	let r, end = try ReadRequest(text, 0)
 	assert r.Method == "POST" && r.Path == "/deploys" && r.Body == "{}"
-	assert api.HeaderOf(r.Headers, "host") == Some[string]{Value: "example"}
+	assert api.HeaderOf(r.Headers, "host") == Some{Value: "example"}
 	assert strings.Slice(text, end, len(text)) == "GET / HTTP/1.1\r\n\r\n"
 }
 

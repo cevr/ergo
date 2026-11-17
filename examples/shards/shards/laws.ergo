@@ -98,17 +98,17 @@ func signalOf(n int, shareSizes []int, text string) Signal {
 // moved is the state a decision enters or stays in, if any.
 func moved(d Decision[Job, Result]) Option[Job] {
 	match d {
-	case Enter[Job] as x:
+	case Enter as x:
 		Some{x.Next}
-	case Stay[Job] as x:
+	case Stay as x:
 		Some{x.Next}
-	case Emit[Job, Result] as x:
+	case Emit as x:
 		Some{x.Next}
-	case Ignore, Tell[Job, Result]:
+	case Ignore, Tell:
 		None
 	case Reject:
 		None
-	case Done[Result]:
+	case Done:
 		None
 	}
 }
@@ -129,8 +129,8 @@ law SharesCoverExactly(partSizes []int, shareSizes []int, exact bool) {
 	let shares = if exact && len(parts) > 0 { split(Total(parts), shareSizes) } else { sharesOf(shareSizes) }
 	let d = Step(Staging{Parts: parts, Note: ""}, Place{Shares: shares})
 	match moved(d) {
-	case Some[Job] as s:
-		match s.Value {
+	case Some{Value: s}:
+		match s {
 		case Writing as p:
 			Sum(p.Shares) == Total(parts) && len(parts) > 0
 		case _:
@@ -147,8 +147,8 @@ law SummaryOnlyAfterWritten(n int, m int, partSizes []int, shareSizes []int, tex
 	let s = sample(n, partSizes, shareSizes, text)
 	let e = signalOf(m, shareSizes, text)
 	match moved(Step(s, e)) {
-	case Some[Job] as next:
-		match next.Value {
+	case Some{Value: next}:
+		match next {
 		case Summary:
 			match (s, e) {
 			case (Writing, SharesWritten):
@@ -180,8 +180,8 @@ law TakenWritesAreErased(partSizes []int, ids []string, why string) {
 	}
 	let reason = "lost: \(why)"
 	match moved(Step(Writing{Parts: partsOf(partSizes), Shares: []Share{}}, SharesLost{Refs: refs, Why: reason})) {
-	case Some[Job] as s:
-		match s.Value {
+	case Some{Value: s}:
+		match s {
 		case RollingBack as v:
 			len(refs) > 0 && len(v.Refs) == len(refs)
 		case Staging as b:
@@ -242,9 +242,9 @@ law RunnerWaitsForAll(shareSizes []int, order int) {
 	let mut s = running(sharesOf(shareSizes))
 	for i, a in answers {
 		match runStep(s, Answered{A: a}) {
-		case Stay[Run] as x:
+		case Stay as x:
 			s = x.Next
-		case Done[Outcome]:
+		case Done:
 			return i == len(answers)-1
 		case _:
 			return false
@@ -268,13 +268,13 @@ law WriteAlwaysAnswers(i int, disk string, size int, m int) {
 		NoAnswer
 	}
 	let timed = match writeTimer(s) {
-	case Some[Timeout[WriteSignal]] as t:
-		t.Value.In == WriteWait()
+	case Some{Value: t}:
+		t.In == WriteWait()
 	case None:
 		false
 	}
 	match writeStep(s, e) {
-	case Done[Answer] as d:
+	case Done as d:
 		timed && match d.Output {
 		case Taken as t:
 			t.Index == i && k%3 == 0
@@ -291,18 +291,18 @@ law WriteAlwaysAnswers(i int, disk string, size int, m int) {
 law SummaryTouchRestarts(partSizes []int, id string) {
 	let r = Summary{Parts: partsOf(partSizes), Refs: []Ref{Ref{ID: id, Size: 1}}}
 	let reentered = match Step(r, Touch) {
-	case Enter[Job]:
+	case Enter:
 		true
 	case _:
 		false
 	}
 	let closes = match timer(r) {
-	case Some[Timeout[Signal]] as t:
-		match Step(r, t.Value.Signal) {
-		case Done[Result] as d:
+	case Some{Value: t}:
+		match Step(r, t.Signal) {
+		case Done as d:
 			match d.Output {
 			case Stored as s:
-				s.Total == Total(r.Parts) && t.Value.In == SummaryWait()
+				s.Total == Total(r.Parts) && t.In == SummaryWait()
 			case Cancelled:
 				false
 			}

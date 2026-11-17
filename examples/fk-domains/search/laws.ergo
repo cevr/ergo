@@ -63,8 +63,8 @@ func Small() []string { domains.Catalog[0:130] }
 
 func arm(s Search, now int) Option[int] {
 	match Timer(s) {
-	case Some[Timeout[Signal]] as t:
-		Some[int]{Value: now + time.Count(t.Value.In, 1ms)}
+	case Some{Value: t}:
+		Some{Value: now + time.Count(t.In, 1ms)}
 	case None:
 		None
 	}
@@ -82,7 +82,7 @@ func Feed(m Sim, sig Signal) Sim {
 	let took = match d {
 	case Ignore, Reject:
 		false
-	case Enter[Search], Emit[Search, []Effect], Tell[Search, []Effect], Stay[Search], Done[[]Effect]:
+	case Enter, Emit, Tell, Stay, Done:
 		true
 	}
 	match sig {
@@ -96,13 +96,13 @@ func Feed(m Sim, sig Signal) Sim {
 	case Quiet, Loaded, Failed, Scrolled, Resized, Ordered, FilteredTLD, FilteredAvailable, Retry, Added, Removed:
 	}
 	match d {
-	case Enter[Search] as e:
+	case Enter as e:
 		check(Sim{..at, S: e.Next, Due: arm(e.Next, now)}, m.S, now)
-	case Emit[Search, []Effect] as em:
+	case Emit as em:
 		check(tell(Sim{..at, S: em.Next, Due: arm(em.Next, now)}, em.Output, now), m.S, now)
-	case Stay[Search] as st:
+	case Stay as st:
 		check(Sim{..at, S: st.Next}, m.S, now)
-	case Ignore, Tell[Search, []Effect], Reject, Done[[]Effect]:
+	case Ignore, Tell, Reject, Done:
 		check(at, m.S, now)
 	}
 }
@@ -168,7 +168,7 @@ func check(m Sim, before Search, now int) Sim {
 	for k in 0..plan.Count(len(s.Catalog)) {
 		match s.Pages.Get(k) {
 		case None:
-		case Some[[]domains.Listing] as page:
+		case Some as page:
 			if label == "" {
 				at = broke(at, "ShownBelongs")
 			}
@@ -180,7 +180,7 @@ func check(m Sim, before Search, now int) Sim {
 			let v = versionOf(page.Value)
 			let key = "\(label)/\(k)"
 			match best.Get(key) {
-			case Some[int] as b:
+			case Some as b:
 				if v >= 0 && v < b.Value {
 					at = broke(at, "ShownMonotone")
 				}
@@ -188,7 +188,7 @@ func check(m Sim, before Search, now int) Sim {
 			}
 			if v >= 0 {
 				match best.Get(key) {
-				case Some[int] as b:
+				case Some as b:
 					if v > b.Value {
 						best[key] = v
 					}
@@ -199,7 +199,7 @@ func check(m Sim, before Search, now int) Sim {
 			let changed = match before.Pages.Get(k) {
 			case None:
 				true
-			case Some[[]domains.Listing] as was:
+			case Some as was:
 				sign(was.Value) != sign(page.Value)
 			}
 			if changed && now-servedOf(page.Value) >= Freshness() {
@@ -322,9 +322,9 @@ func Wait(m Sim, d int) Sim {
 	let mut at = m
 	for _ in 0..4 {
 		match at.Due {
-		case Some[int] as due:
-			if due.Value <= end {
-				at.Clock.Advance(time.Times(1ms, due.Value-Ms(at)))
+		case Some{Value: due}:
+			if due <= end {
+				at.Clock.Advance(time.Times(1ms, due-Ms(at)))
 				at = Feed(Sim{..at, Due: None}, Quiet)
 			}
 		case None:
@@ -393,14 +393,14 @@ func Show(m Sim) string {
 		ranges = ranges + loadText(l)
 	}
 	let inFlight = match m.S.InFlight {
-	case Some[Key] as k:
-		keyText(k.Value)
+	case Some{Value: k}:
+		keyText(k)
 	case None:
 		"-"
 	}
 	let failedKey = match m.S.Failed {
-	case Some[Key] as k:
-		keyText(k.Value)
+	case Some{Value: k}:
+		keyText(k)
 	case None:
 		"-"
 	}

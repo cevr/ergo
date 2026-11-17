@@ -99,9 +99,9 @@ func ParseHundredths(text string) int64 fails NotFixed {
 	let mut whole = text
 	let mut frac = ""
 	match cut {
-	case Some[strings.Halves] as h:
-		whole = h.Value.Before
-		frac = h.Value.After
+	case Some{Value: h}:
+		whole = h.Before
+		frac = h.After
 		if len(frac) == 0 || len(frac) > 2 {
 			return NotFixed
 		}

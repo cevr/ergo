@@ -16,7 +16,7 @@ law OppositeIsAnInvolution(n int) {
 // to it.
 law ParseDirReadsDirName(n int) {
 	let d = DirOf(n)
-	let back = Some[Dir]{Value: d}
+	let back = Some{Value: d}
 	ParseDir(DirName(d)) == back && ParseDir(strings.Slice(DirName(d), 0, 1)) == back
 }
 
@@ -26,8 +26,8 @@ law EveryExitHasAWayBack(n int) {
 	let w = Castle()
 	let e = w.Exits[((n%len(w.Exits))+len(w.Exits))%len(w.Exits)]
 	match ExitOf(w, e.To, Opposite(e.Way)) {
-	case Some[Exit] as back:
-		back.Value.To == e.From && back.Value.Key == e.Key
+	case Some{Value: back}:
+		back.To == e.From && back.Key == e.Key
 	case None:
 		false
 	}

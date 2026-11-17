@@ -53,8 +53,8 @@ type cancelled = Stopped{} | Missing{} | Ended{State jobs.State}
 func Cancel(m Memory, id int) fails jobs.NoSuchJob | jobs.AlreadyDone {
 	let found = sync.Modify(m.runs, func(rs Map[int, job.Run]) (cancelled, Map[int, job.Run]) {
 		let r = match rs.Get(id) {
-		case Some[job.Run] as s:
-			s.Value
+		case Some{Value: s}:
+			s
 		case None:
 			return (Missing, rs)
 		}
@@ -62,7 +62,7 @@ func Cancel(m Memory, id int) fails jobs.NoSuchJob | jobs.AlreadyDone {
 		match d {
 		case Reject:
 			(Ended{State: r.State}, rs)
-		case Emit[job.Run, jobs.State], Tell[job.Run, jobs.State], Enter[job.Run], Stay[job.Run], Ignore, Done[jobs.State]:
+		case Emit, Tell, Enter, Stay, Ignore, Done:
 			let mut next = rs
 			next[id] = machines.Next(r, d)
 			(Stopped, next)
@@ -80,8 +80,8 @@ func Cancel(m Memory, id int) fails jobs.NoSuchJob | jobs.AlreadyDone {
 // Status is job id, or None.
 func Status(m Memory, id int) Option[jobs.Job] {
 	match m.runs.Get().Get(id) {
-	case Some[job.Run] as s:
-		Some[jobs.Job]{Value: job.View(id, s.Value)}
+	case Some{Value: s}:
+		Some{Value: job.View(id, s)}
 	case None:
 		None
 	}
@@ -93,8 +93,8 @@ func List(m Memory) []jobs.Job {
 	let mut out = []jobs.Job{}
 	for id in slices.Sorted(maps.Keys(rs)) {
 		match rs.Get(id) {
-		case Some[job.Run] as s:
-			out = out.Append(job.View(id, s.Value))
+		case Some{Value: s}:
+			out = out.Append(job.View(id, s))
 		case None:
 		}
 	}
@@ -108,8 +108,8 @@ func Work(m Memory, ticks int) {
 			let mut next = rs
 			for id in maps.Keys(rs) {
 				match rs.Get(id) {
-				case Some[job.Run] as s:
-					next[id] = machines.Next(s.Value, job.Step(s.Value, job.Tick))
+				case Some{Value: s}:
+					next[id] = machines.Next(s, job.Step(s, job.Tick))
 				case None:
 				}
 			}

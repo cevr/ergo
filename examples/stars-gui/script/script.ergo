@@ -117,8 +117,8 @@ func Line(c Command) string {
 // split is the first word of line and the rest after one space.
 func split(line string) (string, string) {
 	match strings.Cut(line, " ") {
-	case Some[strings.Halves] as h:
-		(h.Value.Before, h.Value.After)
+	case Some{Value: h}:
+		(h.Before, h.After)
 	case None:
 		(line, "")
 	}
@@ -143,8 +143,8 @@ func count(line string, rest string) int fails BadLine {
 
 func column(line string, rest string) catalog.Column fails BadLine {
 	match catalog.ColumnOf(rest) {
-	case Some[catalog.Column] as c:
-		c.Value
+	case Some{Value: c}:
+		c
 	case None:
 		BadLine{Text: line, Want: "a column: name constellation magnitude distance class ascension declination planets"}
 	}
@@ -185,13 +185,13 @@ func step(s catalog.State, sig catalog.Signal) catalog.State needs io.Stdout {
 		return s
 	}
 	match d {
-	case Enter[catalog.State] as e:
+	case Enter as e:
 		e.Next
-	case Stay[catalog.State] as t:
+	case Stay as t:
 		t.Next
-	case Emit[catalog.State, catalog.Refused] as m:
+	case Emit as m:
 		m.Next
-	case Ignore, Tell[catalog.State, catalog.Refused], Reject, Done[catalog.Refused]:
+	case Ignore, Tell, Reject, Done:
 		s
 	}
 }

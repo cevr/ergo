@@ -92,9 +92,9 @@ law PausedTickIsIdentity(n uint64, codes []int, ms int) {
 	match Step(s, frame) {
 	case Ignore:
 		!running(s)
-	case Stay[Scene] as t:
+	case Stay as t:
 		running(s) && running(t.Next) == running(s) && look(t.Next)[0] == look(s)[0]
-	case Enter[Scene], Reject:
+	case Enter, Reject:
 		false
 	}
 }
@@ -113,7 +113,7 @@ law ActsReachTheShownScene(n uint64, codes []int) {
 	for sig in ignored {
 		match Step(s, sig) {
 		case Ignore:
-		case Stay[Scene], Enter[Scene], Reject:
+		case Stay, Enter, Reject:
 			return false
 		}
 	}
@@ -124,14 +124,14 @@ law ActsReachTheShownScene(n uint64, codes []int) {
 		ShowBalls
 	}
 	match Step(s, other) {
-	case Enter[Scene] as e:
+	case Enter as e:
 		match e.Next {
 		case Balls as b:
 			b.Running && len(b.Field.Balls) == 0 && b.Field.NextID == 0
 		case Flow as f:
 			f.Field.Running && len(f.Field.Particles) == 45 && f.Field.Elapsed == 0.0
 		}
-	case Stay[Scene], Ignore, Reject:
+	case Stay, Ignore, Reject:
 		false
 	}
 }

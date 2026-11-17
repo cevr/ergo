@@ -61,13 +61,13 @@ func Timer(k Display) Option[Timeout[Signal]] {
 	case Suspended:
 		None
 	case Waiting as w:
-		Some[Timeout[Signal]]{Value: Timeout[Signal]{In: WaitFor(w.P, w.S), Signal: Idle}}
+		Some{Value: Timeout{In: WaitFor(w.P, w.S), Signal: Idle}}
 	case Prompt as p:
-		Some[Timeout[Signal]]{Value: Timeout[Signal]{In: p.P.PromptFor, Signal: Expired}}
+		Some{Value: Timeout{In: p.P.PromptFor, Signal: Expired}}
 	case Tapping as t:
-		Some[Timeout[Signal]]{Value: Timeout[Signal]{In: t.P.TapWindow, Signal: WindowClosed}}
+		Some{Value: Timeout{In: t.P.TapWindow, Signal: WindowClosed}}
 	case Admin as a:
-		Some[Timeout[Signal]]{Value: Timeout[Signal]{In: a.P.AdminFor, Signal: AdminIdle}}
+		Some{Value: Timeout{In: a.P.AdminFor, Signal: AdminIdle}}
 	}
 }
 
@@ -90,9 +90,9 @@ func Step(k Display, s Signal) Decision[Display, Event] {
 	}
 }
 
-func enter(k Display) Decision[Display, Event] { Enter[Display]{Next: k} }
+func enter(k Display) Decision[Display, Event] { Enter{Next: k} }
 
-func emit(k Display, e Event) Decision[Display, Event] { Emit[Display, Event]{Next: k, Output: e} }
+func emit(k Display, e Event) Decision[Display, Event] { Emit{Next: k, Output: e} }
 
 func suspended(z Suspended, s Signal) Decision[Display, Event] {
 	let home = Session{Screen: Home, Assist: false}
@@ -162,7 +162,7 @@ func prompting(p Prompt, s Signal) Decision[Display, Event] {
 	case CornerTap:
 		enter(Waiting{P: p.P, S: p.S})
 	case Tick:
-		Stay[Display]{Next: Prompt{..p, Left: if p.Left > 0 { p.Left - 1 } else { 0 }}}
+		Stay{Next: Prompt{..p, Left: if p.Left > 0 { p.Left - 1 } else { 0 }}}
 	case Finish:
 		emit(Suspended{P: p.P}, Ended)
 	case Leave:

@@ -68,22 +68,22 @@ func StepTags(s Tags, sig Signal) Decision[Tags, Tagged] {
 		match next {
 		case Running as n:
 			if len(n.Threads) == 0 {
-				return Done[Tagged]{Output: Tagged{Match: n.Best, Work: n.Work}}
+				return Done{Output: Tagged{Match: n.Best, Work: n.Work}}
 			}
 		}
-		Enter[Tags]{Next: next}
+		Enter{Next: next}
 	case (Running as r, End):
 		if r.B.Find {
-			return Done[Tagged]{Output: Tagged{Match: r.Best, Work: r.Work}}
+			return Done{Output: Tagged{Match: r.Best, Work: r.Work}}
 		}
 		for t in r.Threads {
 			match r.B.P.insts[t.Pc] {
 			case Accept:
-				return Done[Tagged]{Output: Tagged{Match: Some{Value: Best{End: r.At, H: t.H}}, Work: r.Work}}
+				return Done{Output: Tagged{Match: Some{Value: Best{End: r.At, H: t.H}}, Work: r.Work}}
 			case _:
 			}
 		}
-		Done[Tagged]{Output: Tagged{Match: None, Work: r.Work}}
+		Done{Output: Tagged{Match: None, Work: r.Work}}
 	}
 }
 
@@ -155,16 +155,16 @@ func runTags(p Program, text string, start int, find bool) Tagged {
 	for i in start..len(text) {
 		let d = m.Step(s, Read{C: text[i]})
 		match d {
-		case Done[Tagged] as o:
+		case Done as o:
 			return o.Output
-		case Enter[Tags], Stay[Tags], Emit[Tags, Tagged], Tell[Tags, Tagged], Ignore, Reject:
+		case Enter, Stay, Emit, Tell, Ignore, Reject:
 		}
 		s = machines.Next(s, d)
 	}
 	match m.Step(s, End) {
-	case Done[Tagged] as o:
+	case Done as o:
 		o.Output
-	case Enter[Tags], Stay[Tags], Emit[Tags, Tagged], Tell[Tags, Tagged], Ignore, Reject:
+	case Enter, Stay, Emit, Tell, Ignore, Reject:
 		Unreachable("StepTags is Done at the End of every text")
 	}
 }
@@ -173,8 +173,8 @@ func runTags(p Program, text string, start int, find bool) Tagged {
 // None when it does not match.
 func ParseCaptures(c Capturing, text string) Option[[]syntax.Event] {
 	match runTags(c.program, text, 0, false).Match {
-	case Some[Best] as b:
-		Some{Value: syntax.Events(b.Value.H)}
+	case Some{Value: b}:
+		Some{Value: syntax.Events(b.H)}
 	case None:
 		None
 	}
@@ -186,8 +186,8 @@ func ParseCaptures(c Capturing, text string) Option[[]syntax.Event] {
 func FindCaptures(c Capturing, text string) Option[syntax.Found] {
 	for start in 0..len(text)+1 {
 		match runTags(c.program, text, start, true).Match {
-		case Some[Best] as b:
-			return Some{Value: syntax.Found{Start: start, End: b.Value.End, Events: syntax.Events(b.Value.H)}}
+		case Some{Value: b}:
+			return Some{Value: syntax.Found{Start: start, End: b.End, Events: syntax.Events(b.H)}}
 		case None:
 		}
 	}

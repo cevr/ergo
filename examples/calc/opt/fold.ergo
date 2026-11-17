@@ -77,8 +77,8 @@ func fold(e ast.Expr, k Consts) ast.Expr {
 		e
 	case ast.Var as v:
 		match known(k, v.Name) {
-		case Some as lit:
-			lit.Value
+		case Some{Value: lit}:
+			lit
 		case None:
 			e
 		}
@@ -144,8 +144,8 @@ func foldBin(op ast.Op, l ast.Expr, r ast.Expr) ast.Expr {
 func constant(op ast.Op, l ast.Expr, r ast.Expr) ast.Expr {
 	let keep = ast.Bin{Op: op, L: l, R: r}
 	match (valueOf(l), valueOf(r)) {
-	case (Some[eval.Value] as a, Some[eval.Value] as b):
-		let v = eval.Apply(op, a.Value, b.Value) catch {
+	case (Some{Value: a}, Some{Value: b}):
+		let v = eval.Apply(op, a, b) catch {
 		case eval.DivByZero, eval.Stuck:
 			return keep
 		}

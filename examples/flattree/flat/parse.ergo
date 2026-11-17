@@ -64,8 +64,8 @@ func push(r *reader, id dense.ID[Node]) { r.last = dense.OptOf(id) }
 // one, and a caller asks only then.
 func last(r reader) dense.ID[Node] {
 	match dense.Unpack(r.last) {
-	case Some[dense.ID[Node]] as id:
-		id.Value
+	case Some{Value: id}:
+		id
 	case None:
 		Unreachable("flat: no value was read")
 	}
@@ -114,8 +114,8 @@ func numeral(r *reader) {
 	let start = r.pos
 	let (n, broken) = tree.Scan(strings.Slice(r.t.src, start, len(r.t.src)))
 	match broken {
-	case Some[string] as why:
-		problem(r, start+n, why.Value)
+	case Some{Value: why}:
+		problem(r, start+n, why)
 	case None:
 		r.pos = start + n
 		push(r, put(&r.t, cell{kind: kNumber, a: uint32(start), b: uint32(n)}))
@@ -133,7 +133,7 @@ func text(r *reader) Option[cell] {
 		let c = src[i]
 		if c == '"' {
 			r.pos = i + 1
-			return Some[cell]{Value: cell{kind: kSpan, a: uint32(start), b: uint32(i - start)}}
+			return Some{Value: cell{kind: kSpan, a: uint32(start), b: uint32(i - start)}}
 		}
 		if c == '\\' || c < 0x20 || c >= 0x80 {
 			break
@@ -147,13 +147,13 @@ func text(r *reader) Option[cell] {
 	}
 	r.pos = d.End
 	let k = Intern(&r.t, d.Text)
-	Some[cell]{Value: cell{kind: kText, a: uint32(dense.Index(k)), b: 0}}
+	Some{Value: cell{kind: kText, a: uint32(dense.Index(k)), b: 0}}
 }
 
 func str(r *reader) {
 	match text(r) {
-	case Some[cell] as row:
-		push(r, put(&r.t, row.Value))
+	case Some{Value: row}:
+		push(r, put(&r.t, row))
 	case None:
 	}
 }
@@ -161,12 +161,12 @@ func str(r *reader) {
 // key reads a member's key and is its interned id.
 func key(r *reader) Option[dense.ID[Key]] {
 	match text(r) {
-	case Some[cell] as row:
-		if row.Value.kind == kText {
-			return Some[dense.ID[Key]]{Value: dense.IDOf(r.t.keys.texts, int(row.Value.a))}
+	case Some{Value: row}:
+		if row.kind == kText {
+			return Some{Value: dense.IDOf(r.t.keys.texts, int(row.a))}
 		}
-		let s = strings.Slice(r.t.src, int(row.Value.a), int(row.Value.a)+int(row.Value.b))
-		Some[dense.ID[Key]]{Value: Intern(&r.t, s)}
+		let s = strings.Slice(r.t.src, int(row.a), int(row.a)+int(row.b))
+		Some{Value: Intern(&r.t, s)}
 	case None:
 		None
 	}
@@ -240,8 +240,8 @@ func object(r *reader) {
 			return
 		}
 		let k = match key(r) {
-		case Some[dense.ID[Key]] as k:
-			k.Value
+		case Some{Value: k}:
+			k
 		case None:
 			return
 		}

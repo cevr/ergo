@@ -52,17 +52,17 @@ func work(w int, js queue.Queue[jobs.Job], tokens queue.Queue[token], out queue.
 				q.N
 			}
 			match jobs.Step(phase, jobs.Finish{At: now, R: jobs.Worker.Do(j, n), P: p}) {
-			case Done[jobs.Outcome] as d:
+			case Done as d:
 				try out.Push(Report{ID: j.ID, Worker: w, Out: d.Output})
 				break
-			case Enter[jobs.Phase] as e:
+			case Enter as e:
 				phase = e.Next
 				let wait = jobs.Backoff(p, n)
 				Scheduler.Sleep(wait)
 				now = now + wait
-			case Emit[jobs.Phase, jobs.Outcome], Tell[jobs.Phase, jobs.Outcome]:
+			case Emit, Tell:
 				Unreachable("jobs.Step never emits")
-			case Stay[jobs.Phase], Ignore, Reject:
+			case Stay, Ignore, Reject:
 				try out.Push(Report{ID: j.ID, Worker: w, Out: jobs.GaveUp{N: n, At: now, Why: "the queue sent a wrong signal"}})
 				break
 			}

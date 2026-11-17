@@ -12,14 +12,14 @@ func trace(q Quiz, signals []Signal) string {
 	for s in signals {
 		let d = Tried(at, s)
 		match d {
-		case Done[Picked] as done:
+		case Done as done:
 			out = out.Append("picked " + done.Output.Name)
 			return strings.Join(out, "; ")
-		case Enter[Quiz] as e:
+		case Enter as e:
 			out = out.Append(Key(e.Next))
-		case Stay[Quiz]:
+		case Stay:
 			out = out.Append("stay")
-		case Emit[Quiz, Picked], Tell[Quiz, Picked]:
+		case Emit, Tell:
 			out = out.Append("emit")
 		case Ignore:
 			out = out.Append("ignore")
@@ -58,9 +58,9 @@ test PlantsRun {
 	// that begins at Begin(set). The refused signals are left out: a
 	// refusal fails the step, which ends a run.
 	match try machines.Run(machines.Start(Picker{}, Plants()), []Signal{Choose{Choice: 3}, Choose{Choice: 1}, Choose{Choice: 1}, Pick{Item: 1}}) {
-	case machines.Finished[Quiz, Picked] as f:
+	case machines.Finished as f:
 		assert f.Output.Name == "cactus" && strings.Join(f.Output.Answers, ",") == "a lot,rarely,yes"
-	case machines.Running[Quiz, Picked]:
+	case machines.Running:
 		assert false
 	}
 }

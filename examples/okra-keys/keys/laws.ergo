@@ -26,7 +26,7 @@ func Digits(s string) string {
 // SetThenLookup: a set key is the key that Lookup finds.
 law SetThenLookup(names []string, raw string, secret string) {
 	let name = Digits(raw)
-	KeysOf(names).Set(name, secret).Lookup(name) == (Some[string]{Value: secret})
+	KeysOf(names).Set(name, secret).Lookup(name) == (Some{Value: secret})
 }
 
 // SetKeepsOthers: a set changes no other provider's key, and adds at
@@ -36,7 +36,7 @@ law SetKeepsOthers(names []string, raw string, secret string) {
 	let k = KeysOf(names)
 	let after = k.Set(name, secret)
 	for e in k.Entries() {
-		if e.Name != name && after.Lookup(e.Name) != (Some[string]{Value: e.Secret}) {
+		if e.Name != name && after.Lookup(e.Name) != (Some{Value: e.Secret}) {
 			return false
 		}
 	}

@@ -42,11 +42,11 @@ func Step(a Attempt, s Signal) Decision[Attempt, Order] {
 	match (a, s) {
 	case (Trying as t, Failed):
 		if t.Try >= t.P.Attempts {
-			return Done[Order]{Output: GiveUp{Tries: t.Try}}
+			return Done{Output: GiveUp{Tries: t.Try}}
 		}
-		Enter[Attempt]{Next: Backoff{P: t.P, Try: t.Try}}
+		Enter{Next: Backoff{P: t.P, Try: t.Try}}
 	case (Backoff as b, Due):
-		Emit[Attempt, Order]{Next: Trying{P: b.P, Try: b.Try + 1}, Output: Again{Try: b.Try + 1}}
+		Emit{Next: Trying{P: b.P, Try: b.Try + 1}, Output: Again{Try: b.Try + 1}}
 	case (Trying, Due):
 		Ignore
 	case (Backoff, Failed):
@@ -58,7 +58,7 @@ func Step(a Attempt, s Signal) Decision[Attempt, Order] {
 func Timer(a Attempt) Option[Timeout[Signal]] {
 	match a {
 	case Backoff as b:
-		Some[Timeout[Signal]]{Value: Timeout[Signal]{In: Delay(b.P, b.Try), Signal: Due}}
+		Some{Value: Timeout{In: Delay(b.P, b.Try), Signal: Due}}
 	case Trying:
 		None
 	}

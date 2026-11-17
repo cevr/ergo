@@ -135,9 +135,9 @@ func ask(p Program, history memory.History, sig app.Signal) {
 		return
 	}
 	match d {
-	case Emit[app.App, app.Go] as e:
+	case Emit as e:
 		navigate(p, history, e.Output.Path)
-	case Enter[app.App], Stay[app.App], Tell[app.App, app.Go], Ignore, Reject, Done[app.Go]:
+	case Enter, Stay, Tell, Ignore, Reject, Done:
 	}
 }
 
@@ -184,8 +184,8 @@ func Screen(a app.App) string {
 		"People"
 	case route.Person as p:
 		match people.Find(p.ID) {
-		case Some[people.Person] as q:
-			"person \(p.ID): \(q.Value.Name), \(q.Value.Role)"
+		case Some{Value: q}:
+			"person \(p.ID): \(q.Name), \(q.Role)"
 		case None:
 			"person \(p.ID): not found"
 		}
@@ -194,8 +194,8 @@ func Screen(a app.App) string {
 	case route.Files as f:
 		let at = "files/" + strings.Join(f.Path, "/")
 		match files.Find(files.Tree, f.Path) {
-		case Some[files.Entry] as e:
-			match e.Value {
+		case Some{Value: e}:
+			match e {
 			case files.Dir as d:
 				"\(at): \(entries(d.Entries))"
 			case files.File as x:

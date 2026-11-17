@@ -78,8 +78,8 @@ func nodes(lib Library, chain []string, ns []Node, scope Scope) string fails Unb
 				}
 			}
 			let t = match lib.Templates.Get(inc.Name) {
-			case Some[Template] as found:
-				found.Value
+			case Some{Value: found}:
+				found
 			case None:
 				return MissingTemplate{Template: name, Line: inc.Line, Name: inc.Name}
 			}
@@ -97,8 +97,8 @@ func lookup(template string, line int, scope Scope, path []string) Value fails U
 		match v {
 		case Record as r:
 			match r.Fields.Get(path[i]) {
-			case Some[Value] as f:
-				v = f.Value
+			case Some{Value: f}:
+				v = f
 			case None:
 				return Unbound{Template: template, Line: line, Name: strings.Join(path, ".")}
 			}
@@ -121,8 +121,8 @@ func find(template string, line int, scope Scope, name string) Value fails Unbou
 		try find(template, line, b.Outer, name)
 	case Top as t:
 		match t.Vars.Get(name) {
-		case Some[Value] as v:
-			v.Value
+		case Some{Value: v}:
+			v
 		case None:
 			Unbound{Template: template, Line: line, Name: name}
 		}

@@ -119,8 +119,8 @@ func repetition(p *parser) Node fails nested {
 			n = Quest{Of: n}
 		case '{':
 			match p.counted() {
-			case Some[bounds] as s:
-				let b = s.Value
+			case Some{Value: s}:
+				let b = s
 				let copies = if b.Max == -1 { b.Min + 1 } else { b.Max }
 				if b.Min > maxRepeat || b.Max > maxRepeat || (b.Max >= 0 && b.Max < b.Min) || Size(n)*copies > maxNodes {
 					return BadRepeat{At: p.at, Text: p.src[p.at:b.End]}
@@ -221,8 +221,8 @@ func atom(p *parser) Node fails nested {
 	case '{':
 		p.at = start
 		match p.counted() {
-		case Some[bounds] as s:
-			p.at = s.Value.End
+		case Some{Value: s}:
+			p.at = s.End
 			NothingToRepeat{At: start, Op: p.src[start:p.at]}
 		case None:
 			p.at = start + 1

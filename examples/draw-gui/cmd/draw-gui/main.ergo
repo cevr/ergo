@@ -65,8 +65,8 @@ func run(args []string) fails os.Exit needs canvas.Store | io.Stdout | io.Stdin 
 			return
 		}
 		let name = match fileArg.Get(v) {
-		case Some[string] as a:
-			a.Value
+		case Some{Value: a}:
+			a
 		case None:
 			return os.Exit{Code: 2, Message: Usage}
 		}
@@ -84,8 +84,8 @@ func run(args []string) fails os.Exit needs canvas.Store | io.Stdout | io.Stdin 
 			return
 		}
 		let name = match fileArg.Get(v) {
-		case Some[string] as a:
-			a.Value
+		case Some{Value: a}:
+			a
 		case None:
 			return os.Exit{Code: 2, Message: Usage}
 		}

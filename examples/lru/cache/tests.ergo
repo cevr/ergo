@@ -20,7 +20,7 @@ test EvictsInRecencyOrder {
 	assert c.Put("a", 1) == None
 	assert c.Put("b", 2) == None
 	assert c.Get("a") == Some{1}
-	assert c.Put("c", 3) == Some{Entry[string, int]{Key: "b", Value: 2}}
+	assert c.Put("c", 3) == Some{Entry{Key: "b", Value: 2}}
 	assert c.Peek("b") == None && c.Len() == 2
 	let keys = slices.Transform(c.Entries(), func(e Entry[string, int]) string { e.Key })
 	assert keys == []string{"c", "a"}
@@ -39,7 +39,7 @@ test PeekKeepsRecency {
 	let _ = c.Put(1, 1)
 	let _ = c.Put(2, 2)
 	assert c.Peek(1) == Some{1}
-	assert c.Put(3, 3) == Some{Entry[int, int]{Key: 1, Value: 1}}
+	assert c.Put(3, 3) == Some{Entry{Key: 1, Value: 1}}
 }
 
 test RemoveFreesASlot {

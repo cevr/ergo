@@ -57,26 +57,26 @@ func Step(s Site, sig Signal) Decision[Site, []Command] {
 	case Clicked as c:
 		match c.Link {
 		case Internal as i:
-			Emit[Site, []Command]{Next: s, Output: []Command{Push{URL: i.URL}}}
+			Emit{Next: s, Output: []Command{Push{URL: i.URL}}}
 		case External as e:
-			Emit[Site, []Command]{Next: s, Output: []Command{Leave{Href: e.Href}}}
+			Emit{Next: s, Output: []Command{Leave{Href: e.Href}}}
 		}
 	case CatalogLoaded:
-		Stay[Site]{Next: Site{..s, Catalog: Ready}}
+		Stay{Next: Site{..s, Catalog: Ready}}
 	case PaintingLoaded as p:
 		match s.Painting {
 		case LoadingPainting as l:
 			if l.ID != p.ID {
 				return Ignore
 			}
-			Stay[Site]{Next: Site{..s, Painting: ReadyPainting{ID: p.ID}}}
+			Stay{Next: Site{..s, Painting: ReadyPainting{ID: p.ID}}}
 		case NoPainting, ReadyPainting:
 			Ignore
 		}
 	case Drafted as d:
-		Stay[Site]{Next: Site{..s, Draft: d.Text}}
+		Stay{Next: Site{..s, Draft: d.Text}}
 	case DraftSaved as d:
-		Stay[Site]{Next: Site{..s, Saved: Some[string]{Value: d.Draft}}}
+		Stay{Next: Site{..s, Saved: Some{Value: d.Draft}}}
 	}
 }
 
@@ -90,13 +90,13 @@ func arrive(s Site, next Route) Decision[Site, []Command] {
 			log = log.Append(l)
 		}
 	}
-	let mut at = Site{..s, Route: Some[Route]{Value: next}, Log: log}
+	let mut at = Site{..s, Route: Some{Value: next}, Log: log}
 	let mut out = []Command{}
 	// A cold load comes from no page; as a path the site does not have, it
 	// enters every page of the site.
 	let before = match s.Route {
-	case Some[Route] as r:
-		r.Value
+	case Some{Value: r}:
+		r
 	case None:
 		NotFound{Path: ""}
 	}
@@ -127,17 +127,17 @@ func arrive(s Site, next Route) Decision[Site, []Command] {
 		out = out.Append(SaveDraft{Draft: s.Draft})
 	}
 	if len(out) == 0 {
-		return Enter[Site]{Next: at}
+		return Enter{Next: at}
 	}
-	Emit[Site, []Command]{Next: at, Output: out}
+	Emit{Next: at, Output: out}
 }
 
 // exitsStudio is whether a navigation from before to next leaves the
 // studio.
 func exitsStudio(before Option[Route], next Route) bool {
 	match before {
-	case Some[Route] as r:
-		match (r.Value, next) {
+	case Some{Value: r}:
+		match (r, next) {
 		case (Studio, Studio):
 			false
 		case (Studio, Home), (Studio, Gallery), (Studio, Painting), (Studio, NotFound):
@@ -162,11 +162,11 @@ func paintingID(r Route) int {
 // Commands is what the decision d asks the host to do.
 func Commands(d Decision[Site, []Command]) []Command {
 	match d {
-	case Emit[Site, []Command] as e:
+	case Emit as e:
 		e.Output
-	case Tell[Site, []Command] as t:
+	case Tell as t:
 		t.Output
-	case Enter[Site], Stay[Site], Ignore, Reject, Done[[]Command]:
+	case Enter, Stay, Ignore, Reject, Done:
 		[]Command{}
 	}
 }
@@ -174,15 +174,15 @@ func Commands(d Decision[Site, []Command]) []Command {
 // After is the site after the decision d from s.
 func After(s Site, d Decision[Site, []Command]) Site {
 	match d {
-	case Emit[Site, []Command] as e:
+	case Emit as e:
 		e.Next
-	case Enter[Site] as e:
+	case Enter as e:
 		e.Next
-	case Stay[Site] as st:
+	case Stay as st:
 		st.Next
-	case Tell[Site, []Command] as t:
+	case Tell as t:
 		t.Next
-	case Ignore, Reject, Done[[]Command]:
+	case Ignore, Reject, Done:
 		s
 	}
 }

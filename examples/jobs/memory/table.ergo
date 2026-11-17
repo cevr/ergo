@@ -32,8 +32,8 @@ func Add(t Table, name string, priority int, at time.Time) jobs.Job {
 // Get is the job of id.
 func Get(t Table, id int) jobs.Job fails jobs.NotFound {
 	match t.shelf.Get().Jobs.Get(id) {
-	case Some[jobs.Job] as j:
-		j.Value
+	case Some{Value: j}:
+		j
 	case None:
 		jobs.NotFound{Id: id}
 	}
@@ -47,8 +47,8 @@ func All(t Table) []jobs.Job {
 	let mut all = slices.WithCapacity[jobs.Job](len(s.Jobs))
 	for id in slices.Sorted(maps.Keys(s.Jobs)) {
 		match s.Jobs.Get(id) {
-		case Some[jobs.Job] as j:
-			all = all.Append(j.Value)
+		case Some{Value: j}:
+			all = all.Append(j)
 		case None:
 		}
 	}
@@ -61,8 +61,8 @@ type Held = Same{} | Other{} | Gone{}
 // held is what s holds under old.Id, against old.
 func held(s Shelf, old jobs.Job) Held {
 	match s.Jobs.Get(old.Id) {
-	case Some[jobs.Job] as j:
-		if j.Value == old { Same } else { Other }
+	case Some{Value: j}:
+		if j == old { Same } else { Other }
 	case None:
 		Gone
 	}

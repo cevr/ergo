@@ -150,17 +150,17 @@ func Told(r pair.Result) string {
 // answer is the word for the step's decision of a signal.
 func answer(d Decision[pair.Flow, pair.Result]) string {
 	match d {
-	case Enter[pair.Flow]:
+	case Enter:
 		""
-	case Stay[pair.Flow]:
+	case Stay:
 		""
-	case Emit[pair.Flow, pair.Result], Tell[pair.Flow, pair.Result]:
+	case Emit, Tell:
 		""
 	case Ignore:
 		"(ignored)"
 	case Reject:
 		"(refused)"
-	case Done[pair.Result] as r:
+	case Done as r:
 		Told(r.Output)
 	}
 }
@@ -214,8 +214,8 @@ func Run(clock time.Manual) needs Console | io.Stdin | Scheduler | pair.Devices 
 			}
 			a.State()
 			match actor.Latest(a) {
-			case Some[Decision[pair.Flow, pair.Result]] as d:
-				match d.Value {
+			case Some{Value: d}:
+				match d {
 				case Reject:
 					Console.Println("(refused)")
 				case _:
@@ -230,7 +230,7 @@ func Run(clock time.Manual) needs Console | io.Stdin | Scheduler | pair.Devices 
 					break
 				}
 				match d {
-				case Done[pair.Result]:
+				case Done:
 					ended = true
 				case _:
 				}
@@ -275,11 +275,11 @@ func Run(clock time.Manual) needs Console | io.Stdin | Scheduler | pair.Devices 
 // Its Failed arm stays for a flow whose step fails: this one never does.
 func Ending[F](e actor.Exit[pair.Flow, pair.Result, F]) string {
 	match e {
-	case actor.Failed[F]:
+	case actor.Failed:
 		"failed"
-	case actor.Finished[pair.Flow, pair.Result] as f:
+	case actor.Finished as f:
 		Told(f.Output)
-	case actor.Halted[pair.Flow] as h:
+	case actor.Halted as h:
 		"left at: \(Show(h.State))"
 	case actor.Defected:
 		"defect"

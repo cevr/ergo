@@ -15,9 +15,9 @@ func loadEntities(table string) Map[string, string] {
 	let mut m = Map[string, string]{}
 	for entry in strings.Split(table, ",") {
 		match strings.Cut(entry, ":") {
-		case Some as h:
+		case Some{Value: h}:
 			let mut b = strings.NewBuilder()
-			for code in strings.Split(h.Value.After, "+") {
+			for code in strings.Split(h.After, "+") {
 				let r = strconv.ParseInt(code, 16, 32) catch {
 				case strconv.Malformed, strconv.OutOfRange:
 					Unreachable("the table holds hex code points")
@@ -25,7 +25,7 @@ func loadEntities(table string) Map[string, string] {
 				}
 				b.WriteString(utf8.RuneText(rune(r)))
 			}
-			m = m.Put(h.Value.Before, b.String())
+			m = m.Put(h.Before, b.String())
 		case None:
 		}
 	}
@@ -56,7 +56,7 @@ func EntityAt(s string) Option[Entity] {
 			return None
 		}
 		let r = if v == 0 || v > 0x10FFFF || (v >= 0xD800 && v <= 0xDFFF) { '\uFFFD' } else { rune(v) }
-		return Some[Entity]{Value: Entity{Len: i + 1, Text: utf8.RuneText(r)}}
+		return Some{Value: Entity{Len: i + 1, Text: utf8.RuneText(r)}}
 	}
 	let mut i = 1
 	for i < len(s) && asciiAlnum(s[i]) && i <= 33 {
@@ -66,8 +66,8 @@ func EntityAt(s string) Option[Entity] {
 		return None
 	}
 	match entities.Get(strings.Slice(s, 1, i)) {
-	case Some as t:
-		Some[Entity]{Value: Entity{Len: i + 1, Text: t.Value}}
+	case Some{Value: t}:
+		Some{Value: Entity{Len: i + 1, Text: t}}
 	case None:
 		None
 	}

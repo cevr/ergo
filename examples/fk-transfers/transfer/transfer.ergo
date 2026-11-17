@@ -44,11 +44,11 @@ type Signal = Cancel{} | Restart{} | Arrived{}
 func Step(t Transfer, s Signal) Decision[Transfer, Never] {
 	match (t, s) {
 	case (Sending as x, Cancel):
-		Enter[Transfer]{Next: Cancelled{MB: x.MB}}
+		Enter{Next: Cancelled{MB: x.MB}}
 	case (Sending as x, Arrived):
-		Enter[Transfer]{Next: Sent{MB: x.MB}}
+		Enter{Next: Sent{MB: x.MB}}
 	case (Cancelled as x, Restart):
-		Enter[Transfer]{Next: Sending{MB: x.MB}}
+		Enter{Next: Sending{MB: x.MB}}
 	case (Sending, Restart), (Sent, _), (Cancelled, Cancel), (Cancelled, Arrived):
 		Ignore
 	}
@@ -58,7 +58,7 @@ func Step(t Transfer, s Signal) Decision[Transfer, Never] {
 func timer(t Transfer) Option[Timeout[Signal]] {
 	match t {
 	case Sending as x:
-		Some{Timeout[Signal]{In: Took(x.MB), Signal: Arrived}}
+		Some{Timeout{In: Took(x.MB), Signal: Arrived}}
 	case Sent, Cancelled:
 		None
 	}

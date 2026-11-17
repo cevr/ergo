@@ -26,13 +26,13 @@ func Step(d Dash, e Signal) Decision[Dash, []feed.Notice] fails queue.Closed nee
 	case Next:
 		let s = try feed.Frame(d.Board)
 		if len(s.Notes) == 0 {
-			return Stay[Dash]{Next: Dash{Board: s.Board}}
+			return Stay{Next: Dash{Board: s.Board}}
 		}
-		Emit[Dash, []feed.Notice]{Next: Dash{Board: s.Board}, Output: s.Notes}
+		Emit{Next: Dash{Board: s.Board}, Output: s.Notes}
 	case Toggle as t:
-		Stay[Dash]{Next: Dash{Board: feed.Toggle(d.Board, t.Panel)}}
+		Stay{Next: Dash{Board: feed.Toggle(d.Board, t.Panel)}}
 	case Swap as w:
-		Stay[Dash]{Next: Dash{Board: feed.Swap(d.Board, w.Panel)}}
+		Stay{Next: Dash{Board: feed.Swap(d.Board, w.Panel)}}
 	}
 }
 

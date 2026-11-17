@@ -9,17 +9,17 @@ import time
 // Word names a decision.
 func Word(d Decision[Phase, Game]) string {
 	match d {
-	case Enter[Phase]:
+	case Enter:
 		"enter"
-	case Stay[Phase]:
+	case Stay:
 		"stay"
-	case Emit[Phase, Game], Tell[Phase, Game]:
+	case Emit, Tell:
 		"emit"
 	case Ignore:
 		"ignore"
 	case Reject:
 		"reject"
-	case Done[Game]:
+	case Done:
 		"done"
 	}
 }
@@ -43,9 +43,9 @@ law PausedIgnoresTicks(seed uint64, n int) {
 law RunningTicksStay(seed uint64, n int) {
 	let g = Fresh(box(seed, n))
 	match Step(Running{G: g}, Tick) {
-	case Stay[Phase] as s:
+	case Stay as s:
 		GameOf(s.Next).Steps == 1 && Name(s.Next) == "running"
-	case Enter[Phase], Emit[Phase, Game], Tell[Phase, Game], Ignore, Reject, Done[Game]:
+	case Enter, Emit, Tell, Ignore, Reject, Done:
 		false
 	}
 }
@@ -55,11 +55,11 @@ law QuitIsDone(seed uint64, n int) {
 	let g = Advance(Fresh(box(seed, n)))
 	for p in []Phase{Running{G: g}, Paused{G: g}} {
 		match Step(p, Quit) {
-		case Done[Game] as d:
+		case Done as d:
 			if d.Output.W != g.W || d.Output.Steps != 1 {
 				return false
 			}
-		case Enter[Phase], Stay[Phase], Emit[Phase, Game], Tell[Phase, Game], Ignore, Reject:
+		case Enter, Stay, Emit, Tell, Ignore, Reject:
 			return false
 		}
 	}

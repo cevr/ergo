@@ -33,12 +33,12 @@ func fresh(key int) Row { Row{Key: key, Counter: counter.Initial()} }
 func Step(r Rows, s Signal) Decision[Rows, Never] {
 	match s {
 	case Add:
-		Stay[Rows]{Next: Rows{Items: r.Items.Append(fresh(r.Next)), Next: r.Next + 1}}
+		Stay{Next: Rows{Items: r.Items.Append(fresh(r.Next)), Next: r.Next + 1}}
 	case Remove as rm:
 		if !has(r, rm.Key) {
 			return Ignore
 		}
-		Stay[Rows]{Next: Rows{Items: slices.Filter(r.Items, func(x Row) bool { x.Key != rm.Key }), Next: r.Next}}
+		Stay{Next: Rows{Items: slices.Filter(r.Items, func(x Row) bool { x.Key != rm.Key }), Next: r.Next}}
 	case At as at:
 		if !has(r, at.Key) {
 			return Ignore
@@ -49,7 +49,7 @@ func Step(r Rows, s Signal) Decision[Rows, Never] {
 			}
 			Row{Key: x.Key, Counter: machines.Next(x.Counter, counter.Step(x.Counter, at.Sig))}
 		}
-		Stay[Rows]{Next: Rows{Items: slices.Transform(r.Items, step), Next: r.Next}}
+		Stay{Next: Rows{Items: slices.Transform(r.Items, step), Next: r.Next}}
 	}
 }
 

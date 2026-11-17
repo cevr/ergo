@@ -131,8 +131,8 @@ func namesOf(table string) []string {
 	let mut out = []string{}
 	for entry in strings.Split(table, ",") {
 		match strings.Cut(entry, ":") {
-		case Some as h:
-			out = out.Append(h.Value.Before)
+		case Some{Value: h}:
+			out = out.Append(h.Before)
 		case None:
 		}
 	}
@@ -144,8 +144,8 @@ func namesOf(table string) []string {
 law EntitiesAreTheirText(pick int, n int) {
 	let name = entityNames[index(pick, len(entityNames))]
 	let text = match entities.Get(name) {
-	case Some as t:
-		t.Value
+	case Some{Value: t}:
+		t
 	case None:
 		""
 	}

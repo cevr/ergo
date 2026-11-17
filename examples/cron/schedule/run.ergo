@@ -23,9 +23,9 @@ func Run[R](jobs []Job, until Instant, fire func(f Firing) needs R) needs time.C
 		let mut due = until + 1
 		for j in jobs {
 			match Next(j.When, cursor) {
-			case Some[Instant] as n:
-				if n.Value < due {
-					due = n.Value
+			case Some{Value: n}:
+				if n < due {
+					due = n
 				}
 			case None:
 			}
@@ -39,7 +39,7 @@ func Run[R](jobs []Job, until Instant, fire func(f Firing) needs R) needs time.C
 		}
 		let woke = MinuteOf(time.Clock.Now())
 		for j in jobs {
-			if Next(j.When, cursor) == (Some[Instant]{Value: due}) {
+			if Next(j.When, cursor) == (Some{Value: due}) {
 				fire(Firing{Job: j.Name, Due: due, Woke: woke})
 			}
 		}

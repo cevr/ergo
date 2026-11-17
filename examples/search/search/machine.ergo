@@ -64,7 +64,7 @@ func find(s Search) Option[machines.Work[Signal, Index | Scheduler]] {
 func Timer(s Search) Option[Timeout[Signal]] {
 	match s {
 	case Typing:
-		Some[Timeout[Signal]]{Value: Timeout[Signal]{In: Pause, Signal: Paused}}
+		Some{Value: Timeout{In: Pause, Signal: Paused}}
 	case Idle:
 		None
 	case Searching:
@@ -125,7 +125,7 @@ func QueryOf(s Search) string {
 	}
 }
 
-func enter(s Search) Decision[Search, Output] { Enter[Search]{Next: s} }
+func enter(s Search) Decision[Search, Output] { Enter{Next: s} }
 
 // typed is the decision of the key k in s: a key always enters Typing
 // with the longer query, so it restarts the pause and stops any running
@@ -144,7 +144,7 @@ func pinned(w Showing, c Pin) Decision[Search, Output] fails NoSuchHit {
 		return enter(Problem{Query: w.Query, Hits: w.Hits, Pins: w.Pins, Message: "the pins are full"})
 	}
 	let entry = w.Hits[c.Hit-1]
-	Emit[Search, Output]{Next: Showing{..w, Pins: w.Pins.Append(entry)}, Output: Pinned{Name: entry.Name}}
+	Emit{Next: Showing{..w, Pins: w.Pins.Append(entry)}, Output: Pinned{Name: entry.Name}}
 }
 
 // Start is the machine's start function: the pins it begins with are its
@@ -175,7 +175,7 @@ func Step(s Search, sig Signal) Decision[Search, Output] fails NoSuchHit {
 			enter(Idle{Pins: pins})
 		}
 	case Open:
-		Done[Output]{Output: Opened{Entries: pins}}
+		Done{Output: Opened{Entries: pins}}
 	case Paused:
 		match s {
 		case Typing as t:
@@ -192,7 +192,7 @@ func Step(s Search, sig Signal) Decision[Search, Output] fails NoSuchHit {
 	case Found as f:
 		match s {
 		case Searching as q:
-			Emit[Search, Output]{Next: Showing{Query: q.Query, Hits: f.Hits, Pins: pins}, Output: Shown{Query: q.Query, Count: len(f.Hits)}}
+			Emit{Next: Showing{Query: q.Query, Hits: f.Hits, Pins: pins}, Output: Shown{Query: q.Query, Count: len(f.Hits)}}
 		case Idle:
 			Ignore
 		case Typing:

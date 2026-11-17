@@ -56,7 +56,7 @@ func ColumnName(c Column) string {
 func ColumnOf(name string) Option[Column] {
 	for c in Columns() {
 		if ColumnName(c) == name {
-			return Some[Column]{Value: c}
+			return Some{Value: c}
 		}
 	}
 	None

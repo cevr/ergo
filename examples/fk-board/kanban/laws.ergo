@@ -89,7 +89,7 @@ law NewCardFollowsTheForm(ops []int) {
 			adding = ""
 			title = ""
 		}
-		let open Option[string] = if adding == "" { None } else { Some[string]{Value: adding} }
+		let open Option[string] = if adding == "" { None } else { Some{Value: adding} }
 		if r.Board.Adding != open || r.Board.Title != title || r.Board.Columns != lists || r.Saves != want.Saves {
 			return false
 		}
@@ -109,7 +109,7 @@ func dragSignal(b Board, o int) drag.Signal {
 		return drag.Pressed{Item: item, Container: col.ID, Index: index, Screen: drag.Point{X: 100, Y: 100}}
 	}
 	if op == 1 || op == 2 {
-		let target Option[drag.Target] = if op == 1 { Some[drag.Target]{Value: drag.Target{Container: col.ID, Index: index}} } else { None }
+		let target Option[drag.Target] = if op == 1 { Some{Value: drag.Target{Container: col.ID, Index: index}} } else { None }
 		return drag.Moved{Screen: drag.Point{X: 100 + index*3, Y: 100 + index*7}, Client: drag.Point{X: 1, Y: 1}, Target: target}
 	}
 	if op == 3 {
@@ -156,15 +156,15 @@ law CancelRestoresTheBoard(ops []int) {
 law KeyboardDropEqualsPointerDrop(card int where 1 <= card && card <= 17, to int where 0 <= to && to <= 2, index int where 0 <= index && index <= 7) {
 	let id = "card-\(card)"
 	let from = match board.Where(board.Defaults, id) {
-	case Some[board.Spot] as s:
-		s.Value
+	case Some{Value: s}:
+		s
 	case None:
 		return false
 	}
 	let target = drag.Target{Container: columnIDs[to], Index: index}
 	let mut p = fresh()
 	p = feed(p, Dragging{Signal: drag.Pressed{Item: id, Container: from.Column, Index: from.Index, Screen: drag.Point{X: 100, Y: 100}}})
-	p = feed(p, Dragging{Signal: drag.Moved{Screen: drag.Point{X: 100, Y: 200}, Client: drag.Point{X: 100, Y: 200}, Target: Some[drag.Target]{Value: target}}})
+	p = feed(p, Dragging{Signal: drag.Moved{Screen: drag.Point{X: 100, Y: 200}, Client: drag.Point{X: 100, Y: 200}, Target: Some{Value: target}}})
 	p = feed(p, Dragging{Signal: drag.Released})
 	let mut k = fresh()
 	k = feed(k, Dragging{Signal: drag.Activated{Item: id, Container: from.Column, Index: from.Index}})

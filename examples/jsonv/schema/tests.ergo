@@ -81,6 +81,6 @@ test JoinOfObjectsKeepsCommonRequired {
 
 test BoundsRoundTrip(min float64, n int) {
 	let count = if n < 0 { -(n + 1) } else { n }
-	let s = IsArray{Items: IsNumber{Integer: false, Min: Some[float64]{Value: min}, Max: None}, MinItems: count}
+	let s = IsArray{Items: IsNumber{Integer: false, Min: Some{Value: min}, Max: None}, MinItems: count}
 	assert try FromJSON(ToJSON(s)) == s
 }

@@ -28,8 +28,8 @@ func Standard() Ores { NewOres(Map[string, int]{"tin": 5, "copper": 10, "iron": 
 // ore.
 func Value(c Ores, ore string) int fails forge.Slag {
 	match c.values.Get(ore) {
-	case Some[int] as v:
-		v.Value
+	case Some{Value: v}:
+		v
 	case None:
 		forge.Slag{Name: ore}
 	}

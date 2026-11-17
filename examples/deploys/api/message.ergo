@@ -22,7 +22,7 @@ type Response { Status int, Headers []Header, Body string }
 func HeaderOf(headers []Header, name string) Option[string] {
 	for h in headers {
 		if strings.EqualFold(h.Name, name) {
-			return Some[string]{Value: h.Value}
+			return Some{Value: h.Value}
 		}
 	}
 	None

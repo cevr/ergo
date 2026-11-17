@@ -25,8 +25,8 @@ func In(e ast.Expr, s ast.Scope) ast.Type fails Failure {
 		ast.BoolT
 	case ast.Var as v:
 		match ast.Lookup(s, v.Name) {
-		case Some as t:
-			t.Value
+		case Some{Value: t}:
+			t
 		case None:
 			Unbound{Name: v.Name}
 		}

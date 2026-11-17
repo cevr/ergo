@@ -26,7 +26,7 @@ let countFlag = flag.Int("n", 5, "how many times to print")
 let liveFlag = flag.Bool("live", false, "fire on the host's clock, waiting for each minute")
 
 let commands = []flag.Command[Cmd]{
-	flag.Command[Cmd]{
+	flag.Command{
 		Name:     "next",
 		Commands: []flag.Command[Cmd]{},
 		Usage:    "print the next times an expression fires",
@@ -35,7 +35,7 @@ let commands = []flag.Command[Cmd]{
 			NextCmd{Expr: argOf(exprArg, v), From: fromFlag.Get(v), Count: countFlag.Get(v)}
 		},
 	},
-	flag.Command[Cmd]{
+	flag.Command{
 		Name:     "run",
 		Commands: []flag.Command[Cmd]{},
 		Usage:    "fire the jobs of a table and print each firing",
@@ -49,8 +49,8 @@ let commands = []flag.Command[Cmd]{
 // argOf is the value of a required argument, which Parse has checked.
 func argOf(a flag.ArgSpec, v flag.Values) string {
 	match a.Get(v) {
-	case Some[string] as s:
-		s.Value
+	case Some{Value: s}:
+		s
 	case None:
 		""
 	}

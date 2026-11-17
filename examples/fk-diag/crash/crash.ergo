@@ -42,7 +42,7 @@ func CrashView[F](f *ui.Frame[Signal], c ui.Crash[F]) {
 	match c {
 	case ui.DefectCrash:
 		ui.Text(f, "A defect ended the app.")
-	case ui.FailureCrash[F]:
+	case ui.FailureCrash:
 		ui.Text(f, "The app's step failed.")
 	}
 	ui.Pressable(f, "Reload", ClickedReload) {
@@ -68,7 +68,7 @@ func Crashes(r Reports) ui.Crashes[Signal] {
 
 // crashes is Crashes for a step's failure row F (the app's is empty).
 func crashes[F](r Reports) ui.Crashes[Signal, F] {
-	ui.Crashes[Signal, F]{View: CrashView[F], Report: report[F](r)}
+	ui.Crashes{View: CrashView[F], Report: report[F](r)}
 }
 
 // report logs a crash in r.
@@ -82,8 +82,8 @@ func report[F](r Reports) func(c ui.Crash[F]) {
 // and how.
 func State[F](c Option[ui.Crash[F]]) string {
 	match c {
-	case Some[ui.Crash[F]] as x:
-		"crashed: \(Kind(x.Value))"
+	case Some{Value: x}:
+		"crashed: \(Kind(x))"
 	case None:
 		"running"
 	}
@@ -94,7 +94,7 @@ func Kind[F](c ui.Crash[F]) string {
 	match c {
 	case ui.DefectCrash:
 		"a defect"
-	case ui.FailureCrash[F]:
+	case ui.FailureCrash:
 		"a failure"
 	}
 }

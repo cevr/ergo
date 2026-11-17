@@ -46,8 +46,8 @@ func ParseScript(text string) []Item fails BadLine {
 	let mut last = 0s
 	for n, raw in strings.Split(text, "\n") {
 		let line = strings.TrimSpace(match strings.Cut(raw, "#") {
-		case Some[strings.Halves] as h:
-			h.Value.Before
+		case Some{Value: h}:
+			h.Before
 		case None:
 			raw
 		})

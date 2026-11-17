@@ -73,8 +73,8 @@ func Compacted(entries Map[string, string]) string {
 	let mut out = ""
 	for k in slices.Sorted(maps.Keys(entries)) {
 		match entries.Get(k) {
-		case Some[string] as v:
-			out = out + Encode(Set{Key: k, Value: v.Value}) + "\n"
+		case Some{Value: v}:
+			out = out + Encode(Set{Key: k, Value: v}) + "\n"
 		case None:
 		}
 	}

@@ -247,8 +247,8 @@ func Answer(sig gallery.Signal) string {
 // (its title once loaded), the draft and the draft saved.
 func Page(s gallery.Site) string {
 	let route = match s.Route {
-	case Some[gallery.Route] as r:
-		gallery.Label(r.Value)
+	case Some{Value: r}:
+		gallery.Label(r)
 	case None:
 		"blank"
 	}
@@ -267,15 +267,15 @@ func Page(s gallery.Site) string {
 		"\(p.ID) loading"
 	case gallery.ReadyPainting as p:
 		match gallery.Find(p.ID) {
-		case Some[gallery.Work] as w:
-			"\(p.ID) \"\(w.Value.Title)\" by \(w.Value.Artist)"
+		case Some{Value: w}:
+			"\(p.ID) \"\(w.Title)\" by \(w.Artist)"
 		case None:
 			"\(p.ID) not in the gallery"
 		}
 	}
 	let saved = match s.Saved {
-	case Some[string] as d:
-		"\"\(d.Value)\""
+	case Some{Value: d}:
+		"\"\(d)\""
 	case None:
 		"none"
 	}
@@ -288,8 +288,8 @@ func Log(s gallery.Site) string {
 	for i in 0..len(s.Log) {
 		let l = s.Log[len(s.Log)-1-i]
 		let from = match l.From {
-		case Some[gallery.Route] as r:
-			gallery.Label(r.Value)
+		case Some{Value: r}:
+			gallery.Label(r)
 		case None:
 			"cold"
 		}

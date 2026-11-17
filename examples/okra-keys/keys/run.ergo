@@ -16,8 +16,8 @@ let envVars = Map[string, string]{"openai": "OPENAI_API_KEY"}
 // provider's, or OKRA_KEY_ and the name in upper case.
 func EnvVar(provider string) string {
 	match envVars.Get(provider) {
-	case Some[string] as v:
-		v.Value
+	case Some{Value: v}:
+		v
 	case None:
 		"OKRA_KEY_" + strings.ToUpper(provider)
 	}
@@ -47,17 +47,17 @@ func Run(args []string) fails Usage | NotFound | InvalidInput | StoreFailed need
 	case GetKey as g:
 		let v = EnvVar(g.Provider)
 		match os.Process.Getenv(v) {
-		case Some[string] as e:
-			if e.Value != "" {
-				io.Stdout.Println("\(Mask(e.Value)) (env \(v))")
+		case Some{Value: e}:
+			if e != "" {
+				io.Stdout.Println("\(Mask(e)) (env \(v))")
 				return
 			}
 		case None:
 		}
 		match try Store.Load().Lookup(g.Provider) {
-		case Some[string] as stored:
-			if stored.Value != "" {
-				io.Stdout.Println("\(Mask(stored.Value)) (stored)")
+		case Some{Value: stored}:
+			if stored != "" {
+				io.Stdout.Println("\(Mask(stored)) (stored)")
 				return
 			}
 		case None:
@@ -66,7 +66,7 @@ func Run(args []string) fails Usage | NotFound | InvalidInput | StoreFailed need
 	case RemoveKey as r:
 		let k = try Store.Load()
 		match k.Lookup(r.Provider) {
-		case Some[string]:
+		case Some:
 			let _ = try Store.Save(k.Remove(r.Provider))
 			io.Stderr.Eprintln("Removed \"\(r.Provider)\" key.")
 		case None:
@@ -85,8 +85,8 @@ func keyOf(s SetKey) string fails InvalidInput needs io.Stdin {
 		}
 	}
 	match s.Key {
-	case Some[string] as k:
-		k.Value
+	case Some{Value: k}:
+		k
 	case None:
 		InvalidInput{Message: "No key provided. Pass it as an argument or pipe it with --stdin."}
 	}

@@ -37,8 +37,8 @@ type Due = ForgeDue{At duration} | LightDue{At duration} | NoneDue{}
 // within is o when it is at or before upto.
 func within(o Option[duration], upto duration) Option[duration] {
 	match o {
-	case Some[duration] as d:
-		if d.Value <= upto { o } else { None }
+	case Some{Value: d}:
+		if d <= upto { o } else { None }
 	case None:
 		None
 	}
@@ -48,12 +48,12 @@ func within(o Option[duration], upto duration) Option[duration] {
 // goes first, so a run is the same each time.
 func due(b Both, upto duration) Due {
 	match (within(forge.Deadline(b.Forge), upto), within(light.Deadline(b.Light), upto)) {
-	case (Some[duration] as v, Some[duration] as l):
-		if v.Value <= l.Value { ForgeDue{At: v.Value} } else { LightDue{At: l.Value} }
-	case (Some[duration] as v, None):
-		ForgeDue{At: v.Value}
-	case (None, Some[duration] as l):
-		LightDue{At: l.Value}
+	case (Some{Value: v}, Some{Value: l}):
+		if v <= l { ForgeDue{At: v} } else { LightDue{At: l} }
+	case (Some{Value: v}, None):
+		ForgeDue{At: v}
+	case (None, Some{Value: l}):
+		LightDue{At: l}
 	case (None, None):
 		NoneDue
 	}
@@ -162,9 +162,9 @@ func toLight(b Both, c light.Cue) (Both, []Line) {
 	let d = light.Step(b.Light, c)
 	let next = Both{..b, Light: machines.Next(b.Light, d), Now: at}
 	match d {
-	case Enter[light.Light] as e:
+	case Enter as e:
 		(next, []Line{Line{At: at, Who: "light", Text: lightText(e.Next)}})
-	case Stay[light.Light] as s:
+	case Stay as s:
 		(next, []Line{Line{At: at, Who: "light", Text: lightText(s.Next)}})
 	case Ignore:
 		(next, []Line{Line{At: at, Who: "light", Text: "ignored, still \(light.Colour(b.Light))"}})

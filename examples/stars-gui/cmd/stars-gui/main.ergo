@@ -87,8 +87,8 @@ func run(args []string) fails os.Exit needs catalog.Shelf | io.Stdout | io.Stdin
 // load reads the catalogue that v names.
 func load(v flag.Values) []catalog.Star fails os.Exit needs catalog.Shelf {
 	let name = match catalogueArg.Get(v) {
-	case Some[string] as a:
-		a.Value
+	case Some{Value: a}:
+		a
 	case None:
 		return os.Exit{Code: 2, Message: Usage}
 	}

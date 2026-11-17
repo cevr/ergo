@@ -42,8 +42,8 @@ func send(m Model, env Envelope) Receipt fails run.WrongState | run.WrongStage |
 		return e
 	}
 	match domain.ReceiptOf(m.desk.State(), domain.CommandID(env.ID)) {
-	case Some[domain.Receipt] as r:
-		Receipt{Command: env.ID, Position: r.Value.Position}
+	case Some{Value: r}:
+		Receipt{Command: env.ID, Position: r.Position}
 	case None:
 		Unavailable
 	}
@@ -67,8 +67,8 @@ func Board(m Model) board.View { m.board.Follow(m.log) }
 
 func RunOf(m Model, id string) run.Run fails NoSuchRun {
 	match BookOf(m.desk.State().State).Runs.Get(id) {
-	case Some[run.Run] as r:
-		r.Value
+	case Some{Value: r}:
+		r
 	case None:
 		NoSuchRun{Run: id}
 	}

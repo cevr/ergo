@@ -68,27 +68,27 @@ func Step(s Job, e Signal) Decision[Job, Result] {
 	match (s, e) {
 	case (Staging as b, Add as a):
 		if a.Size > 0 {
-			Stay[Job]{Next: Staging{..b, Parts: b.Parts.Append(Part{Name: a.Name, Size: a.Size}), Note: ""}}
+			Stay{Next: Staging{..b, Parts: b.Parts.Append(Part{Name: a.Name, Size: a.Size}), Note: ""}}
 		} else {
 			Reject
 		}
 	case (Staging as b, Place as p):
 		if placeable(b.Parts, p.Shares) {
-			Enter[Job]{Next: Writing{Parts: b.Parts, Shares: p.Shares}}
+			Enter{Next: Writing{Parts: b.Parts, Shares: p.Shares}}
 		} else {
 			Reject
 		}
 	case (Staging, Cancel):
-		Done[Result]{Output: Cancelled}
+		Done{Output: Cancelled}
 	case (Staging, _):
 		Ignore
 	case (Writing as p, SharesWritten as t):
-		Enter[Job]{Next: Summary{Parts: p.Parts, Refs: t.Refs}}
+		Enter{Next: Summary{Parts: p.Parts, Refs: t.Refs}}
 	case (Writing as p, SharesLost as d):
 		if len(d.Refs) == 0 {
-			Enter[Job]{Next: Staging{Parts: p.Parts, Note: d.Why}}
+			Enter{Next: Staging{Parts: p.Parts, Note: d.Why}}
 		} else {
-			Enter[Job]{Next: RollingBack{Parts: p.Parts, Refs: d.Refs, Why: d.Why}}
+			Enter{Next: RollingBack{Parts: p.Parts, Refs: d.Refs, Why: d.Why}}
 		}
 	case (Writing, Cancel):
 		// A write in flight is never abandoned: a write may be taken.
@@ -96,14 +96,14 @@ func Step(s Job, e Signal) Decision[Job, Result] {
 	case (Writing, _):
 		Ignore
 	case (RollingBack as v, Erased):
-		Enter[Job]{Next: Staging{Parts: v.Parts, Note: "\(v.Why); \(len(v.Refs)) erased"}}
+		Enter{Next: Staging{Parts: v.Parts, Note: "\(v.Why); \(len(v.Refs)) erased"}}
 	case (RollingBack, _):
 		Ignore
 	case (Summary as r, Touch):
 		// A touch re-enters the summary, so its timer starts again.
-		Enter[Job]{Next: r}
+		Enter{Next: r}
 	case (Summary as r, Idle):
-		Done[Result]{Output: Stored{Total: Total(r.Parts), Refs: r.Refs}}
+		Done{Output: Stored{Total: Total(r.Parts), Refs: r.Refs}}
 	case (Summary, _):
 		Ignore
 	}
@@ -112,7 +112,7 @@ func Step(s Job, e Signal) Decision[Job, Result] {
 func timer(s Job) Option[Timeout[Signal]] {
 	match s {
 	case Summary:
-		Some{Timeout[Signal]{In: SummaryWait(), Signal: Idle}}
+		Some{Timeout{In: SummaryWait(), Signal: Idle}}
 	case Staging:
 		None
 	case Writing:

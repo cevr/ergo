@@ -35,8 +35,8 @@ test QuoteWritesJSONEscapes {
 // Value, which holds slices, so == does not compare it.
 func found(v Option[Value]) string {
 	match v {
-	case Some[Value] as s:
-		Encode(s.Value)
+	case Some{Value: s}:
+		Encode(s)
 	case None:
 		"none"
 	}
@@ -46,6 +46,6 @@ test MemberAndInt {
 	let o = Obj{Fields: []Field{Field{Name: "n", Value: Number{Text: "42"}}, Field{Name: "f", Value: Number{Text: "4.2"}}}}
 	assert found(Member(o, "n")) == "42"
 	assert found(Member(o, "x")) == "none"
-	assert Int(Number{Text: "42"}) == Some[int]{Value: 42}
+	assert Int(Number{Text: "42"}) == Some{Value: 42}
 	assert Int(Number{Text: "4.2"}) == None
 }

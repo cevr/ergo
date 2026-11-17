@@ -47,11 +47,11 @@ func parseLine(at int, line string) memory.Step fails BadLine {
 		return memory.HangUp{Client: strings.TrimSuffix(line, "!")}
 	}
 	match strings.Cut(line, "> ") {
-	case Some[strings.Halves] as h:
-		if h.Value.Before == "" {
+	case Some{Value: h}:
+		if h.Before == "" {
 			return BadLine{Number: at, Text: line}
 		}
-		memory.Speak{Client: h.Value.Before, Line: h.Value.After}
+		memory.Speak{Client: h.Before, Line: h.After}
 	case None:
 		BadLine{Number: at, Text: line}
 	}

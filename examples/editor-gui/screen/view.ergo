@@ -24,15 +24,15 @@ func Viewer(store edit.Store, clip ui.Clipboard) func(f *ui.Frame[Signal], w Win
 func view(f *ui.Frame[Signal], w Window, store edit.Store, clip ui.Clipboard) {
 	ui.OnKey(f, func(k ui.KeyPress) Option[Signal] { Keyed(k) })
 	match w.Writing {
-	case Some[string] as t:
+	case Some{Value: t}:
 		let name = w.Name
-		let text = t.Value
+		let text = t
 		ui.Load(f, ui.IntKey{Value: w.Saves}, func() Signal { written(store, name, text) })
 	case None:
 	}
 	match w.Clipping {
-	case Some[Clip] as c:
-		let job = c.Value
+	case Some{Value: c}:
+		let job = c
 		ui.Load(f, ui.IntKey{Value: w.Clips}, func() Signal { clipped(clip, job) })
 	case None:
 	}

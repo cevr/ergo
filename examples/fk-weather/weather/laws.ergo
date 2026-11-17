@@ -13,7 +13,7 @@ let beverly = Report{Zip: "90210", Temperature: 72, Description: "Clear sky", Hu
 // nothing else, and keeps the entry (Stay), so a fetch under way is not
 // restarted by typing.
 law EditOnlyChangesTheDraft(l Lookup, text string) {
-	Step(l, Edited{Text: text}) == Stay[Lookup]{Next: Lookup{..l, Draft: text}}
+	Step(l, Edited{Text: text}) == Stay{Next: Lookup{..l, Draft: text}}
 }
 
 // ReadyShowsLatestAsk: over generated edits, submits and answers, the

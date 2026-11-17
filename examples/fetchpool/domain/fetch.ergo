@@ -56,11 +56,11 @@ type Signal = Start{} | Loaded{Body string} | Rejected{Reason string}
 func Step(s State, sig Signal) Decision[State, int] {
 	match (s, sig) {
 	case (Queued as q, Start):
-		Enter[State]{Next: Fetching{ID: q.ID}}
+		Enter{Next: Fetching{ID: q.ID}}
 	case (Fetching as f, Loaded as l):
-		Enter[State]{Next: Done{ID: f.ID, Body: l.Body}}
+		Enter{Next: Done{ID: f.ID, Body: l.Body}}
 	case (Fetching as f, Rejected as r):
-		Enter[State]{Next: Failed{ID: f.ID, Reason: r.Reason}}
+		Enter{Next: Failed{ID: f.ID, Reason: r.Reason}}
 	case (Queued, Loaded), (Queued, Rejected), (Fetching, Start), (Done, _), (Failed, _):
 		Reject
 	}

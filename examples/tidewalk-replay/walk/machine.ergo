@@ -13,7 +13,7 @@ func Step(g Game, m Move) Decision[Game, Never] {
 		for e in Decide(g, m) {
 			next = Evolve(next, e)
 		}
-		return Enter[Game]{Next: next}
+		return Enter{Next: next}
 	case Won:
 		return Ignore
 	case Drowned:
@@ -30,9 +30,9 @@ type Tidewalk machine[Game, Move] {
 // Word names a decision.
 func Word(d Decision[Game, Never]) string {
 	match d {
-	case Enter[Game]:
+	case Enter:
 		return "enter"
-	case Stay[Game]:
+	case Stay:
 		return "stay"
 	case Ignore:
 		return "ignore"

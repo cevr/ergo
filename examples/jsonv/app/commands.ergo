@@ -19,28 +19,28 @@ let schemaArg = flag.Arg("schema", "the schema document")
 let Usage = "usage: jsonv fmt [-indent n | -tab] [file] | jsonv min [file] | jsonv check schema [file] | jsonv infer [file]"
 
 let commands = []flag.Command[Cmd, BadIndent]{
-	flag.Command[Cmd, BadIndent]{
+	flag.Command{
 		Name:     "fmt",
 		Commands: []flag.Command[Cmd, BadIndent]{},
 		Usage:    "print the document indented, one member or item per line",
 		Set:      flag.Set{Name: "jsonv fmt", Usage: "", Flags: []flag.Flag{indentFlag, tabFlag}, Args: []flag.ArgSpec{docArg}},
 		Build:    buildFormat,
 	},
-	flag.Command[Cmd, BadIndent]{
+	flag.Command{
 		Name:     "min",
 		Commands: []flag.Command[Cmd, BadIndent]{},
 		Usage:    "print the document on one line, with no white space",
 		Set:      flag.Set{Name: "jsonv min", Usage: "", Flags: []flag.Flag{}, Args: []flag.ArgSpec{docArg}},
 		Build:    func(v flag.Values) Cmd { Minify{Doc: docOf(v)} },
 	},
-	flag.Command[Cmd, BadIndent]{
+	flag.Command{
 		Name:     "check",
 		Commands: []flag.Command[Cmd, BadIndent]{},
 		Usage:    "check the document against the schema and name every violation",
 		Set:      flag.Set{Name: "jsonv check", Usage: "", Flags: []flag.Flag{}, Args: []flag.ArgSpec{schemaArg, docArg}},
 		Build:    buildValidate,
 	},
-	flag.Command[Cmd, BadIndent]{
+	flag.Command{
 		Name:     "infer",
 		Commands: []flag.Command[Cmd, BadIndent]{},
 		Usage:    "print the narrowest schema that the document keeps",
@@ -67,8 +67,8 @@ func buildFormat(v flag.Values) Cmd fails BadIndent {
 
 func buildValidate(v flag.Values) Cmd {
 	let schema = match schemaArg.Get(v) {
-	case Some[string] as s:
-		s.Value
+	case Some{Value: s}:
+		s
 	case None:
 		""
 	}
@@ -78,8 +78,8 @@ func buildValidate(v flag.Values) Cmd {
 // docOf is the document argument, or "-".
 func docOf(v flag.Values) string {
 	match docArg.Get(v) {
-	case Some[string] as d:
-		d.Value
+	case Some{Value: d}:
+		d
 	case None:
 		"-"
 	}

@@ -25,8 +25,8 @@ func Spiced(names []string, secrets []string) keys.Keys {
 law DecodeInvertsEncode(names []string, secrets []string) {
 	let k = Spiced(names, secrets)
 	match Decode(Encode(k)) {
-	case Some[keys.Keys] as back:
-		back.Value == k
+	case Some{Value: back}:
+		back == k
 	case None:
 		false
 	}
@@ -53,9 +53,9 @@ law LastValueFirstPlace(name string, other string, a string, b string) {
 	let n = Quote(Spice(name))
 	let text = "{" + n + ":" + Quote(Spice(a)) + "," + Quote(Spice(other)) + ":\"o\"," + n + ":" + Quote(Spice(b)) + "}"
 	match Decode(text) {
-	case Some[keys.Keys] as k:
+	case Some{Value: k}:
 		let want = keys.Empty().Set(Spice(name), Spice(b)).Set(Spice(other), "o")
-		k.Value == want
+		k == want
 	case None:
 		false
 	}

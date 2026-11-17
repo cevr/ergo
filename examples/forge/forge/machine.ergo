@@ -76,9 +76,9 @@ func CreditOf(s State) int {
 func Deadline(s State) Option[duration] {
 	match s {
 	case Heating as c:
-		Some[duration]{Value: c.Until}
+		Some{Value: c.Until}
 	case Forging as v:
-		Some[duration]{Value: v.Until}
+		Some{Value: v.Until}
 	case Idle:
 		None
 	case Cold:
@@ -229,9 +229,9 @@ func Apply(s State, at duration, es []Event) Decision[State, []Slot] {
 		next = Evolve(next, at, e)
 	}
 	if Name(next) == Name(s) {
-		Stay[State]{Next: next}
+		Stay{Next: next}
 	} else {
-		Enter[State]{Next: next}
+		Enter{Next: next}
 	}
 }
 

@@ -54,7 +54,7 @@ func search(args []string) fails os.Exit needs Console | domains.Registry {
 		case Unsatisfied:
 			return os.Exit{Code: 1, Message: "fk-domains: the offset is 0 to \(len(domains.Catalog) - 1)"}
 		}
-		offset = json.Present[domains.Offset]{Value: o}
+		offset = json.Present{Value: o}
 	}
 	let mut limit json.Optional[domains.Limit] = json.Absent
 	if len(args) > 2 {
@@ -62,7 +62,7 @@ func search(args []string) fails os.Exit needs Console | domains.Registry {
 		case Unsatisfied:
 			return os.Exit{Code: 1, Message: "fk-domains: the limit is 1 to \(len(domains.Catalog))"}
 		}
-		limit = json.Present[domains.Limit]{Value: n}
+		limit = json.Present{Value: n}
 	}
 	let listings = domains.Registry.SearchDomains(label, offset, limit) catch {
 	case domains.Down:

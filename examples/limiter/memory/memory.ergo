@@ -107,8 +107,8 @@ type taken = Told{T bucket.Told} | Unknown{} | Bad{Capacity int}
 func Take(m Memory, key string, cost int) limits.Grant fails limits.Limited | limits.UnknownBucket | limits.BadCost {
 	let t = sync.Modify(m.buckets, func(bs Map[string, bucket.Bucket]) (taken, Map[string, bucket.Bucket]) {
 		let b = match bs.Get(key) {
-		case Some[bucket.Bucket] as s:
-			s.Value
+		case Some{Value: s}:
+			s
 		case None:
 			return (Unknown, bs)
 		}
@@ -116,9 +116,9 @@ func Take(m Memory, key string, cost int) limits.Grant fails limits.Limited | li
 		let mut next = bs
 		next[key] = machines.Next(b, d)
 		match d {
-		case Emit[bucket.Bucket, bucket.Told] as e:
+		case Emit as e:
 			(Told{T: e.Output}, next)
-		case Enter[bucket.Bucket], Stay[bucket.Bucket], Tell[bucket.Bucket, bucket.Told], Ignore, Reject, Done[bucket.Told]:
+		case Enter, Stay, Tell, Ignore, Reject, Done:
 			(Bad{Capacity: b.Capacity}, bs)
 		}
 	})
@@ -140,8 +140,8 @@ func Take(m Memory, key string, cost int) limits.Grant fails limits.Limited | li
 // Peek is key's level, or None for an unknown key.
 func Peek(m Memory, key string) Option[limits.Level] {
 	match m.buckets.Get().Get(key) {
-	case Some[bucket.Bucket] as s:
-		Some[limits.Level]{Value: bucket.LevelOf(s.Value)}
+	case Some{Value: s}:
+		Some{Value: bucket.LevelOf(s)}
 	case None:
 		None
 	}

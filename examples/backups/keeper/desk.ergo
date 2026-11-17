@@ -45,8 +45,8 @@ func drain(d Desk, queued []backup.Command) (Desk, []Outcome) needs backup.Backu
 			for e in r.Events {
 				let mut running = desk.Running
 				match Starts(e, desk.Now) {
-				case Some[Running] as s:
-					running = running.Append(s.Value)
+				case Some{Value: s}:
+					running = running.Append(s)
 				case None:
 				}
 				let still, sends = Feed(running, Saw{E: e})

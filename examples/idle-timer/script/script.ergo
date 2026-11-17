@@ -44,7 +44,7 @@ func Read(lines []string) Script fails BadLine {
 			return Script{Trace: trace, End: t}
 		}
 		let s = try signalOf(n, words)
-		trace = trace.Append(machines.Timed[display.Signal]{At: t, Signal: s})
+		trace = trace.Append(machines.Timed{At: t, Signal: s})
 	}
 	BadLine{Line: len(lines) + 1, Why: "the script has no @MS end line"}
 }
@@ -111,7 +111,7 @@ func WithTicks(s Script) []machines.Timed[display.Signal] {
 			out = out.Append(s.Trace[i])
 			i = i + 1
 		}
-		out = out.Append(machines.Timed[display.Signal]{At: t, Signal: display.Tick})
+		out = out.Append(machines.Timed{At: t, Signal: display.Tick})
 		t = t + 1s
 	}
 	for i < len(s.Trace) {
@@ -137,9 +137,9 @@ func Upto(m Machine[display.Display, display.Signal, display.Event], trace []mac
 		return View{State: m.Initial, Told: []display.Event{}}
 	}
 	match o {
-	case machines.Running[display.Display, display.Event] as r:
+	case machines.Running as r:
 		View{State: r.State, Told: r.Emitted}
-	case machines.Finished[display.Display, display.Event] as f:
+	case machines.Finished as f:
 		View{State: f.State, Told: f.Emitted}
 	}
 }

@@ -22,15 +22,15 @@ type Placed = At{Slot int, Depth int} | NoParent{}
 func Place(p *Pass, parent int, id int) Placed {
 	let mut path = []int{}
 	match p.paths.Get(parent) {
-	case Some[[]int] as q:
-		path = q.Value
+	case Some{Value: q}:
+		path = q
 	case None:
 		return NoParent
 	}
 	let mut sib = Map[int, int]{}
 	match p.siblings.Get(parent) {
-	case Some[Map[int, int]] as m:
-		sib = m.Value
+	case Some{Value: m}:
+		sib = m
 	case None:
 	}
 	let slot = len(sib)
@@ -44,8 +44,8 @@ func Place(p *Pass, parent int, id int) Placed {
 // Path is the slots from the root to node id, empty when it is not placed.
 func Path(p Pass, id int) []int {
 	match p.paths.Get(id) {
-	case Some[[]int] as q:
-		q.Value
+	case Some{Value: q}:
+		q
 	case None:
 		[]int{}
 	}
@@ -54,8 +54,8 @@ func Path(p Pass, id int) []int {
 // Children is the number of nodes placed under parent.
 func Children(p Pass, parent int) int {
 	match p.siblings.Get(parent) {
-	case Some[Map[int, int]] as m:
-		len(m.Value)
+	case Some{Value: m}:
+		len(m)
 	case None:
 		0
 	}

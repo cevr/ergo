@@ -62,8 +62,8 @@ func ReportLines(samples []series.Sample, width int64) []string fails series.Bad
 		let p50 = series.Percentile(b.Values, 50)
 		let p95 = series.Percentile(b.Values, 95)
 		match (p50, p95) {
-		case (Some[float64] as m, Some[float64] as h):
-			out = out.Append("\(b.Start) count \(b.Count) sum \(Num(b.Sum)) min \(Num(b.Min)) max \(Num(b.Max)) p50 \(Num(m.Value)) p95 \(Num(h.Value))")
+		case (Some{Value: m}, Some{Value: h}):
+			out = out.Append("\(b.Start) count \(b.Count) sum \(Num(b.Sum)) min \(Num(b.Min)) max \(Num(b.Max)) p50 \(Num(m)) p95 \(Num(h))")
 		case (_, _):
 		}
 	}
@@ -81,8 +81,8 @@ func Checks(samples []series.Sample, threshold float64) []alert.Signal {
 	for s in samples {
 		w.Add(s)
 		let mean = match w.Mean() {
-		case Some[float64] as m:
-			m.Value
+		case Some{Value: m}:
+			m
 		case None:
 			0.0
 		}

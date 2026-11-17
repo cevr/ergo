@@ -17,7 +17,7 @@ type Cycle[N] { Path []N }
 type Edge[N] { From N, To N }
 
 // Empty is the graph with no nodes.
-func Empty[N ordered]() Graph[N] { Graph[N]{nodes: []N{}, edges: Map[N, []N]{}} }
+func Empty[N ordered]() Graph[N] { Graph{nodes: []N{}, edges: Map[N, []N]{}} }
 
 // Of is the graph of nodes and edges; a node an edge names is added.
 func Of[N ordered](nodes []N, edges []Edge[N]) Graph[N] {
@@ -38,7 +38,7 @@ func Add[N ordered](g Graph[N], n N) Graph[N] {
 	}
 	let mut edges = g.edges
 	edges[n] = []N{}
-	Graph[N]{nodes: slices.Sort(g.nodes.Append(n)), edges: edges}
+	Graph{nodes: slices.Sort(g.nodes.Append(n)), edges: edges}
 }
 
 // Link is g with the edge from → to, and both nodes.
@@ -50,7 +50,7 @@ func Link[N ordered](g Graph[N], from N, to N) Graph[N] {
 	}
 	let mut edges = h.edges
 	edges[from] = slices.Sort(out.Append(to))
-	Graph[N]{nodes: h.nodes, edges: edges}
+	Graph{nodes: h.nodes, edges: edges}
 }
 
 // Nodes is every node of g, sorted.
@@ -59,8 +59,8 @@ func Nodes[N ordered](g Graph[N]) []N { g.nodes }
 // Needs is the nodes n has an edge to, sorted.
 func Needs[N ordered](g Graph[N], n N) []N {
 	match g.edges.Get(n) {
-	case Some[[]N] as out:
-		out.Value
+	case Some{Value: out}:
+		out
 	case None:
 		[]N{}
 	}
@@ -71,7 +71,7 @@ func Edges[N ordered](g Graph[N]) []Edge[N] {
 	let mut out = []Edge[N]{}
 	for n in g.nodes {
 		for m in g.Needs(n) {
-			out = out.Append(Edge[N]{From: n, To: m})
+			out = out.Append(Edge{From: n, To: m})
 		}
 	}
 	out
@@ -89,8 +89,8 @@ func Order[N ordered](g Graph[N]) []N fails Cycle[N] {
 		waiting[n] = len(g.Needs(n))
 		for m in g.Needs(n) {
 			let before = match users.Get(m) {
-			case Some[[]N] as u:
-				u.Value
+			case Some{Value: u}:
+				u
 			case None:
 				[]N{}
 			}
@@ -110,8 +110,8 @@ func Order[N ordered](g Graph[N]) []N fails Cycle[N] {
 		ready = rest(sorted)
 		order = order.Append(n)
 		let us = match users.Get(n) {
-		case Some[[]N] as u:
-			u.Value
+		case Some{Value: u}:
+			u
 		case None:
 			[]N{}
 		}
@@ -124,15 +124,15 @@ func Order[N ordered](g Graph[N]) []N fails Cycle[N] {
 		}
 	}
 	if len(order) < len(g.nodes) {
-		return Cycle[N]{Path: cycleIn(g, order)}
+		return Cycle{Path: cycleIn(g, order)}
 	}
 	order
 }
 
 func count[N comparable](m Map[N, int], k N) int {
 	match m.Get(k) {
-	case Some[int] as n:
-		n.Value
+	case Some{Value: n}:
+		n
 	case None:
 		0
 	}
@@ -207,12 +207,12 @@ func Path[N ordered](g Graph[N], a N, b N) Option[[]N] {
 			}
 		}
 		if slices.Contains(seen, b) {
-			return Some[[]N]{Value: back(from, a, b)}
+			return Some{Value: back(from, a, b)}
 		}
 		frontier = next
 	}
 	if a == b {
-		return Some[[]N]{Value: []N{a}}
+		return Some{Value: []N{a}}
 	}
 	None
 }
@@ -223,8 +223,8 @@ func back[N ordered](from Map[N, N], a N, b own N) []N {
 	let mut at = b
 	for at != a {
 		match from.Get(at) {
-		case Some[N] as p:
-			at = p.Value
+		case Some{Value: p}:
+			at = p
 			path = path.Append(at)
 		case None:
 			return slices.Reverse(path)

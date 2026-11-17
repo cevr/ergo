@@ -38,7 +38,7 @@ func Next(e Expr, t Instant) Option[Instant] {
 		} else if !Has(e.Minute, c.Minute) {
 			at = at + 1
 		} else {
-			return Some[Instant]{Value: at}
+			return Some{Value: at}
 		}
 	}
 	None
@@ -51,7 +51,7 @@ func Upcoming(e Expr, t Instant, n int) []Instant {
 	let mut at = t
 	for len(out) < n {
 		match Next(e, at) {
-		case Some[Instant] as next:
+		case Some as next:
 			out = out.Append(next.Value)
 			at = next.Value
 		case None:

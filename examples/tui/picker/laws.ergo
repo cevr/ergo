@@ -78,8 +78,8 @@ law APickIsVisible(items []string, ks []keys.Key) { pickIsVisible(items, ks) && 
 func pickIsVisible(items []string, ks []keys.Key) bool {
 	let o = Run(Start(items), ks)
 	match o.Choice {
-	case Some[Choice] as c:
-		match c.Value {
+	case Some{Value: c}:
+		match c {
 		case Picked as p:
 			let v = ViewOf(Last(o))
 			let shown = Visible(v)
@@ -96,11 +96,11 @@ func pickIsVisible(items []string, ks []keys.Key) bool {
 law InterruptCancels(v View) {
 	for m in []Mode{Browsing{View: v}, Filtering{View: v}} {
 		match Step(m, keys.Interrupt) {
-		case Done[Choice] as d:
+		case Done as d:
 			if d.Output != Cancelled {
 				return false
 			}
-		case Enter[Mode], Stay[Mode], Emit[Mode, Choice], Tell[Mode, Choice], Ignore, Reject:
+		case Enter, Stay, Emit, Tell, Ignore, Reject:
 			return false
 		}
 	}

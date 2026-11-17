@@ -30,21 +30,21 @@ type Event = Publish{} | SellOut{} | Restock{} | Retire{}
 func Step(s Status, e Event) Decision[Status, Status] {
 	match (s, e) {
 	case (Draft, Publish):
-		Enter[Status]{Next: Listed}
+		Enter{Next: Listed}
 	case (Draft, SellOut), (Draft, Restock):
 		Reject
 	case (Listed, Publish), (Listed, Restock):
 		Ignore
 	case (Listed, SellOut):
-		Enter[Status]{Next: SoldOut}
+		Enter{Next: SoldOut}
 	case (SoldOut, Restock):
-		Enter[Status]{Next: Listed}
+		Enter{Next: Listed}
 	case (SoldOut, SellOut):
 		Ignore
 	case (SoldOut, Publish):
 		Reject
 	case (Draft, Retire), (Listed, Retire), (SoldOut, Retire):
-		Enter[Status]{Next: Retired}
+		Enter{Next: Retired}
 	case (Retired, Publish), (Retired, SellOut), (Retired, Restock), (Retired, Retire):
 		Reject
 	}

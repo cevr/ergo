@@ -23,8 +23,8 @@ func Parse(text string) []ui.Act fails BadLine {
 			continue
 		}
 		let (verb, rest) = match strings.Cut(line, " ") {
-		case Some[strings.Halves] as c:
-			(c.Value.Before, c.Value.After)
+		case Some{Value: c}:
+			(c.Before, c.After)
 		case None:
 			(line, "")
 		}

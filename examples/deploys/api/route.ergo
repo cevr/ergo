@@ -39,12 +39,12 @@ func RouteOf(method string, path string) Route {
 		}
 	case 4:
 		match deploys.EventNamed(parts[3]) {
-		case Some[deploys.Event] as e:
+		case Some{Value: e}:
 			if parts[2] == "" {
 				return Nowhere
 			}
 			if method == "POST" {
-				Act{ID: parts[2], Event: e.Value}
+				Act{ID: parts[2], Event: e}
 			} else {
 				Wrong{Allow: "POST"}
 			}

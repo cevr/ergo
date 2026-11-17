@@ -21,15 +21,15 @@ func Parse(line string) Option[quiz.Signal] fails BadLine {
 	if len(words) == 1 {
 		match words[0] {
 		case "back":
-			return Some[quiz.Signal]{Value: quiz.Back}
+			return Some{Value: quiz.Back}
 		case "restart":
-			return Some[quiz.Signal]{Value: quiz.Restart}
+			return Some{Value: quiz.Restart}
 		case _:
-			return Some[quiz.Signal]{Value: quiz.Choose{Choice: try intOf(text, words[0])}}
+			return Some{Value: quiz.Choose{Choice: try intOf(text, words[0])}}
 		}
 	}
 	if len(words) == 2 && words[0] == "pick" {
-		return Some[quiz.Signal]{Value: quiz.Pick{Item: try intOf(text, words[1])}}
+		return Some{Value: quiz.Pick{Item: try intOf(text, words[1])}}
 	}
 	BadLine{Text: text}
 }
@@ -75,20 +75,20 @@ func Run() int needs Console | io.Stdin | quiz.Sets {
 			continue
 		}
 		let s = match parsed {
-		case Some[quiz.Signal] as v:
-			v.Value
+		case Some{Value: v}:
+			v
 		case None:
 			continue
 		}
 		let d = turn(q, s)
 		match d {
-		case Done[quiz.Picked] as done:
+		case Done as done:
 			Console.Println("picked \(done.Output.Name) (\(strings.Join(done.Output.Answers, ", ")))")
 			return 0
-		case Enter[quiz.Quiz] as e:
+		case Enter as e:
 			Show(e.Next)
-		case Stay[quiz.Quiz]:
-		case Emit[quiz.Quiz, quiz.Picked], Tell[quiz.Quiz, quiz.Picked]:
+		case Stay:
+		case Emit, Tell:
 		case Ignore:
 		case Reject:
 		}

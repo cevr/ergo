@@ -87,16 +87,16 @@ func quoted(src string, from int, at Pos) (string, int) fails LexError {
 		let d = QuoteStep(q, MarkOf(src[i]))
 		i += 1
 		match d {
-		case Emit[Quote, Piece] as e:
+		case Emit as e:
 			q = e.Next
 			match e.Output {
 			case Char as ch:
 				value.WriteByte(ch.C)
 			case Closed, Broken:
 			}
-		case Enter[Quote] as e:
+		case Enter as e:
 			q = e.Next
-		case Done[Piece] as e:
+		case Done as e:
 			match e.Output {
 			case Closed:
 				return (value.String(), i)
@@ -104,7 +104,7 @@ func quoted(src string, from int, at Pos) (string, int) fails LexError {
 				return LexError{At: at, Msg: b.Why}
 			case Char:
 			}
-		case Stay[Quote], Tell[Quote, Piece], Ignore, Reject:
+		case Stay, Tell, Ignore, Reject:
 		}
 	}
 	LexError{At: at, Msg: "a string has no closing quote"}

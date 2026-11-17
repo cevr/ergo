@@ -40,11 +40,11 @@ func Unpack(packed string) string fails Corrupt {
 func advance(f Frame, p Part, at int) Frame fails Corrupt {
 	let d = FrameStep(f, p)
 	match d {
-	case Done[Reason] as r:
+	case Done as r:
 		return Corrupt{Offset: at, Reason: r.Output}
 	case Reject:
 		Unreachable("the decoder reads the parts of a frame in order")
-	case Enter[Frame], Stay[Frame], Emit[Frame, Reason], Tell[Frame, Reason], Ignore:
+	case Enter, Stay, Emit, Tell, Ignore:
 	}
 	machines.Next(f, d)
 }

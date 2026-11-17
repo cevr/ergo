@@ -16,8 +16,8 @@ let Digits = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
 // before hi, and both must be keys (Valid).
 func Between(lo Option[string], hi Option[string]) string {
 	let a = match lo {
-	case Some[string] as l:
-		l.Value
+	case Some{Value: l}:
+		l
 	case None:
 		""
 	}
@@ -32,8 +32,8 @@ func After(lo string) string { mid(lo, None) }
 // it, and differ in the first digit after it.
 func mid(a string, b Option[string]) string {
 	match b {
-	case Some[string] as hb:
-		let hi = hb.Value
+	case Some{Value: hb}:
+		let hi = hb
 		let mut n = 0
 		let mut same = true
 		for same && n < len(hi) {
@@ -45,14 +45,14 @@ func mid(a string, b Option[string]) string {
 		}
 		if n > 0 {
 			let rest = if n < len(a) { a[n:] } else { "" }
-			return hi[0:n] + mid(rest, Some[string]{Value: hi[n:]})
+			return hi[0:n] + mid(rest, Some{Value: hi[n:]})
 		}
 	case None:
 	}
 	let da = digitAt(a, 0)
 	let db = match b {
-	case Some[string] as hb:
-		digitAt(hb.Value, 0)
+	case Some{Value: hb}:
+		digitAt(hb, 0)
 	case None:
 		len(Digits)
 	}
@@ -60,9 +60,9 @@ func mid(a string, b Option[string]) string {
 		return digit((da + db) / 2)
 	}
 	match b {
-	case Some[string] as hb:
-		if len(hb.Value) > 1 {
-			return hb.Value[0:1]
+	case Some{Value: hb}:
+		if len(hb) > 1 {
+			return hb[0:1]
 		}
 	case None:
 	}

@@ -40,7 +40,7 @@ func Step(w Watch, s Signal) Decision[Watch, Never] {
 	case (_, Pressed as p):
 		press(w, p.Button, p.At)
 	case (Running as r, Ticked as t):
-		Enter[Watch]{Next: Running{Before: r.Before, Since: r.Since, Elapsed: r.Before + t.At.Sub(r.Since)}}
+		Enter{Next: Running{Before: r.Before, Since: r.Since, Elapsed: r.Before + t.At.Sub(r.Since)}}
 	case (Stopped, Ticked):
 		Ignore
 	}
@@ -50,11 +50,11 @@ func Step(w Watch, s Signal) Decision[Watch, Never] {
 func press(w Watch, b Button, at time.Time) Decision[Watch, Never] {
 	match (w, b) {
 	case (Stopped as st, Start):
-		Enter[Watch]{Next: Running{Before: st.Elapsed, Since: at, Elapsed: st.Elapsed}}
+		Enter{Next: Running{Before: st.Elapsed, Since: at, Elapsed: st.Elapsed}}
 	case (Running as r, Stop):
-		Enter[Watch]{Next: Stopped{Elapsed: r.Before + at.Sub(r.Since)}}
+		Enter{Next: Stopped{Elapsed: r.Before + at.Sub(r.Since)}}
 	case (_, Reset):
-		Enter[Watch]{Next: Initial()}
+		Enter{Next: Initial()}
 	case (Running, Start), (Stopped, Stop):
 		Ignore
 	}
@@ -65,7 +65,7 @@ func press(w Watch, b Button, at time.Time) Decision[Watch, Never] {
 func tick(w Watch) Option[machines.Every[Signal]] {
 	match w {
 	case Running:
-		Some{machines.Every[Signal]{In: TickEvery, Signal: tickedAt}}
+		Some{machines.Every{In: TickEvery, Signal: tickedAt}}
 	case Stopped:
 		None
 	}
@@ -85,7 +85,7 @@ func Replay(trace []machines.Timed[Button], end duration) Watch needs time.Clock
 	let start = time.Clock.Now()
 	let mut signals = []machines.Timed[Signal]{}
 	for p in trace {
-		signals = signals.Append(machines.Timed[Signal]{At: p.At, Signal: Pressed{Button: p.Signal, At: start.Add(p.At)}})
+		signals = signals.Append(machines.Timed{At: p.At, Signal: Pressed{Button: p.Signal, At: start.Add(p.At)}})
 	}
 	let o = machines.RunTimed(Stopwatch{}, signals, end) catch {
 	case machines.Rejected:

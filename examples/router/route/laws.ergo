@@ -61,9 +61,9 @@ func applied(t Table, change Change) Table {
 func current(s Router) Option[Request] {
 	match s {
 	case Confirming as a:
-		Some[Request]{Value: a.Current}
+		Some{Value: a.Current}
 	case Applying as c:
-		Some[Request]{Value: c.Current}
+		Some{Value: c.Current}
 	case Idle:
 		None
 	}
@@ -77,13 +77,13 @@ func Fold(moves []int) Run {
 		let sig = move(s, m)
 		let d = Step(s, sig)
 		let next = match d {
-		case Enter[Router] as e:
+		case Enter as e:
 			e.Next
-		case Stay[Router] as st:
+		case Stay as st:
 			st.Next
-		case Emit[Router, Output] as em:
+		case Emit as em:
 			em.Next
-		case Tell[Router, Output] as tl:
+		case Tell as tl:
 			tl.Next
 		case _:
 			s
@@ -113,12 +113,12 @@ func Fold(moves []int) Run {
 			}
 		}
 		match (current(s), current(next)) {
-		case (Some[Request] as was, Some[Request] as now):
-			if was.Value.ID != now.Value.ID {
-				run = Run{..run, Served: run.Served.Append(now.Value.ID)}
+		case (Some{Value: was}, Some{Value: now}):
+			if was.ID != now.ID {
+				run = Run{..run, Served: run.Served.Append(now.ID)}
 			}
-		case (None, Some[Request] as now):
-			run = Run{..run, Served: run.Served.Append(now.Value.ID)}
+		case (None, Some{Value: now}):
+			run = Run{..run, Served: run.Served.Append(now.ID)}
 		case (_, _):
 		}
 		match next {
@@ -172,8 +172,8 @@ law AnsweredOnce(moves []int) {
 			}
 		}
 		let served = match current(run.Final) {
-		case Some[Request] as r:
-			if r.Value.ID == id { 1 } else { 0 }
+		case Some{Value: r}:
+			if r.ID == id { 1 } else { 0 }
 		case None:
 			0
 		}
@@ -210,8 +210,8 @@ law AbortNeverCommits(moves []int) {
 	let run = Fold(moves)
 	for id in run.Aborted {
 		match AnswerOf(run.Final, id) {
-		case Some[Answer] as a:
-			match a.Value {
+		case Some{Value: a}:
+			match a {
 			case Cancelled:
 			case Applied:
 				return false

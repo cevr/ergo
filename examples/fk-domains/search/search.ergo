@@ -158,7 +158,7 @@ func Normalize(query string) Option[string] {
 	case Unsatisfied:
 		return None
 	}
-	Some[string]{Value: string(l)}
+	Some{Value: string(l)}
 }
 
 // phaseOf is the phase a query starts: Landing for none, Invalid for a
@@ -170,8 +170,8 @@ func phaseOf(query string) Phase {
 	match Normalize(query) {
 	case None:
 		Invalid{Query: query}
-	case Some as l:
-		Debouncing{Label: l.Value}
+	case Some{Value: l}:
+		Debouncing{Label: l}
 	}
 }
 
@@ -192,7 +192,7 @@ func LabelOf(p Phase) string {
 func Timer(s Search) Option[Timeout[Signal]] {
 	match s.Phase {
 	case Debouncing:
-		Some[Timeout[Signal]]{Value: Timeout[Signal]{In: Debounce(), Signal: Quiet}}
+		Some{Value: Timeout{In: Debounce(), Signal: Quiet}}
 	case Landing, Invalid, Showing:
 		None
 	}
@@ -228,9 +228,9 @@ func Step(s Search, sig Signal) Decision[Search, []Effect] needs time.Clock {
 		case Debouncing as d:
 			let started = advance(Search{..s, Phase: Showing{Label: d.Label}}, Now())
 			if len(started.Effects) > 0 {
-				return Emit[Search, []Effect]{Next: started.State, Output: started.Effects}
+				return Emit{Next: started.State, Output: started.Effects}
 			}
-			Enter[Search]{Next: started.State}
+			Enter{Next: started.State}
 		case Landing, Invalid, Showing:
 			Ignore
 		}
@@ -262,7 +262,7 @@ func Step(s Search, sig Signal) Decision[Search, []Effect] needs time.Clock {
 				return Ignore
 			}
 		}
-		Stay[Search]{Next: Search{..s, Cart: s.Cart.Append(a.Domain)}}
+		Stay{Next: Search{..s, Cart: s.Cart.Append(a.Domain)}}
 	case Removed as rm:
 		let mut kept = []domains.Available{}
 		for d in s.Cart {
@@ -273,7 +273,7 @@ func Step(s Search, sig Signal) Decision[Search, []Effect] needs time.Clock {
 		if len(kept) == len(s.Cart) {
 			return Ignore
 		}
-		Stay[Search]{Next: Search{..s, Cart: kept}}
+		Stay{Next: Search{..s, Cart: kept}}
 	}
 }
 
@@ -284,9 +284,9 @@ type Planned { State Search, Effects []Effect }
 // unless it told the host something.
 func told(p Planned) Decision[Search, []Effect] {
 	if len(p.Effects) > 0 {
-		return Emit[Search, []Effect]{Next: p.State, Output: p.Effects}
+		return Emit{Next: p.State, Output: p.Effects}
 	}
-	Stay[Search]{Next: p.State}
+	Stay{Next: p.State}
 }
 
 // then is a's effects followed by b's, in b's state.
@@ -310,9 +310,9 @@ func cut(s Search) Planned {
 	match s.InFlight {
 	case None:
 		Planned{State: s, Effects: []Effect{}}
-	case Some[Key] as k:
-		let ck = cacheKey(k.Value.Label, k.Value.Offset, k.Value.Limit)
-		Planned{State: Search{..s, Cache: cache.Cut(s.Cache, ck), InFlight: None}, Effects: []Effect{Cancel{Key: k.Value}}}
+	case Some{Value: k}:
+		let ck = cacheKey(k.Label, k.Offset, k.Limit)
+		Planned{State: Search{..s, Cache: cache.Cut(s.Cache, ck), InFlight: None}, Effects: []Effect{Cancel{Key: k}}}
 	}
 }
 
@@ -357,7 +357,7 @@ func typed(s Search, text string) Decision[Search, []Effect] {
 	if text == "" {
 		effects = effects.Append(ScrollToTop)
 	}
-	Emit[Search, []Effect]{Next: restart(c.State, r), Output: effects}
+	Emit{Next: restart(c.State, r), Output: effects}
 }
 
 // navigated is a URL the host went to. The same route changes nothing;
@@ -387,9 +387,9 @@ func navigated(s Search, url string) Decision[Search, []Effect] needs time.Clock
 	}
 	let p = then(effects, advance(showing, Now()))
 	if len(p.Effects) == 0 {
-		return Enter[Search]{Next: p.State}
+		return Enter{Next: p.State}
 	}
-	Emit[Search, []Effect]{Next: p.State, Output: p.Effects}
+	Emit{Next: p.State, Output: p.Effects}
 }
 
 // criteria is a change of the order or a filter: the URL follows, the
@@ -400,7 +400,7 @@ func criteria(s Search, r route.Route) Decision[Search, []Effect] needs time.Clo
 		return Ignore
 	}
 	let p = then([]Effect{Replace{URL: route.Print(r)}}, advance(rebuild(Search{..s, Route: r}), Now()))
-	Emit[Search, []Effect]{Next: p.State, Output: p.Effects}
+	Emit{Next: p.State, Output: p.Effects}
 }
 
 // retry asks again for what failed, and only what the page shows: every
@@ -450,7 +450,7 @@ func loaded(s Search, k Key, listings []domains.Listing) Decision[Search, []Effe
 	let ck = cacheKey(k.Label, k.Offset, k.Limit)
 	let settled = Search{..s, Cache: cache.Settle(s.Cache, ck, k.Gen, listings, t), InFlight: None}
 	if k.Label != LabelOf(s.Phase) {
-		return Stay[Search]{Next: settled}
+		return Stay{Next: settled}
 	}
 	let filled = rebuild(fill(settled, plan.Range{Offset: k.Offset, Limit: k.Limit}, listings))
 	told(advance(filled, t))
@@ -464,12 +464,12 @@ func failed(s Search, k Key) Decision[Search, []Effect] needs time.Clock {
 		return Ignore
 	}
 	let ck = cacheKey(k.Label, k.Offset, k.Limit)
-	let next = Search{..s, Cache: cache.Cut(s.Cache, ck), InFlight: None, Failed: Some[Key]{Value: k}}
+	let next = Search{..s, Cache: cache.Cut(s.Cache, ck), InFlight: None, Failed: Some{Value: k}}
 	if k.Label != LabelOf(s.Phase) {
-		return Stay[Search]{Next: Search{..next, Failed: None}}
+		return Stay{Next: Search{..next, Failed: None}}
 	}
 	if isWhole(next, plan.Range{Offset: k.Offset, Limit: k.Limit}) {
-		return Stay[Search]{Next: Search{..next, Whole: plan.Failed}}
+		return Stay{Next: Search{..next, Whole: plan.Failed}}
 	}
 	let mut ranges = next.Ranges
 	ranges[plan.IndexOf(k.Offset)] = plan.Failed
@@ -479,11 +479,11 @@ func failed(s Search, k Key) Decision[Search, []Effect] needs time.Clock {
 // live is whether k is the load the cache waits on.
 func live(s Search, k Key) bool {
 	match cache.Holds(s.Cache, cacheKey(k.Label, k.Offset, k.Limit)) {
-	case Some[cache.Entry[[]domains.Listing]] as e:
-		match e.Value {
+	case Some{Value: e}:
+		match e {
 		case cache.Pending as p:
 			p.Gen == k.Gen
-		case cache.Settled[[]domains.Listing]:
+		case cache.Settled:
 			false
 		}
 	case None:
@@ -535,14 +535,14 @@ func request(s Search, r plan.Range, t int) Planned {
 	let got = cache.Get(s.Cache, ck, t)
 	let at = Search{..s, Cache: got.Cache}
 	match got.Look {
-	case cache.Fresh[[]domains.Listing] as f:
+	case cache.Fresh as f:
 		Planned{State: fill(at, r, f.Value), Effects: []Effect{}}
 	case cache.Waiting as w:
-		Planned{State: loading(Search{..at, InFlight: Some[Key]{Value: Key{Label: label, Offset: r.Offset, Limit: r.Limit, Gen: w.Gen}}}, r), Effects: []Effect{}}
-	case cache.Stale[[]domains.Listing], cache.Missing:
+		Planned{State: loading(Search{..at, InFlight: Some{Value: Key{Label: label, Offset: r.Offset, Limit: r.Limit, Gen: w.Gen}}}, r), Effects: []Effect{}}
+	case cache.Stale, cache.Missing:
 		let b = cache.Begin(at.Cache, ck)
 		let k = Key{Label: label, Offset: r.Offset, Limit: r.Limit, Gen: b.Gen}
-		Planned{State: loading(Search{..at, Cache: b.Cache, InFlight: Some[Key]{Value: k}}, r), Effects: []Effect{Fetch{Key: k}}}
+		Planned{State: loading(Search{..at, Cache: b.Cache, InFlight: Some{Value: k}}, r), Effects: []Effect{Fetch{Key: k}}}
 	}
 }
 
@@ -575,8 +575,8 @@ func advance(s Search, t int) Planned {
 		match plan.Next(Input(at)).Next {
 		case None:
 			done = true
-		case Some[plan.Range] as r:
-			let asked = request(at, r.Value, t)
+		case Some{Value: r}:
+			let asked = request(at, r, t)
 			for e in asked.Effects {
 				effects = effects.Append(e)
 			}
@@ -635,7 +635,7 @@ func ListingAt(s Search, p int) Option[domains.Listing] {
 	match s.Pages.Get(k) {
 	case None:
 		None
-	case Some[[]domains.Listing] as page:
+	case Some as page:
 		let i = p - plan.RangeAt(len(s.Catalog), k).Offset
 		if i < 0 || i >= len(page.Value) {
 			return None

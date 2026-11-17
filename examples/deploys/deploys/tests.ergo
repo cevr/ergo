@@ -40,5 +40,5 @@ test TheLifecycleTable {
 }
 
 test EventNamesRoundTrip(e Event) {
-	assert EventNamed(EventName(e)) == Some[Event]{Value: e}
+	assert EventNamed(EventName(e)) == Some{Value: e}
 }

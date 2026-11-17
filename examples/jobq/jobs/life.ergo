@@ -20,7 +20,7 @@ func Fresh(at duration) Phase { Queued{N: 1, Ready: at} }
 func Step(p Phase, s Signal) Decision[Phase, Outcome] {
 	match (p, s) {
 	case (Queued as q, Start as st):
-		if st.At < q.Ready { Reject } else { Enter[Phase]{Next: Running{N: q.N, Ends: st.At + st.Takes}} }
+		if st.At < q.Ready { Reject } else { Enter{Next: Running{N: q.N, Ends: st.At + st.Takes}} }
 	case (Running, Start):
 		Reject
 	case (Queued, Finish):
@@ -31,14 +31,14 @@ func Step(p Phase, s Signal) Decision[Phase, Outcome] {
 		}
 		match f.R {
 		case Ok:
-			Done[Outcome]{Output: Succeeded{N: r.N, At: f.At}}
+			Done{Output: Succeeded{N: r.N, At: f.At}}
 		case Fatal as e:
-			Done[Outcome]{Output: GaveUp{N: r.N, At: f.At, Why: e.Reason}}
+			Done{Output: GaveUp{N: r.N, At: f.At, Why: e.Reason}}
 		case Transient as t:
 			if r.N >= f.P.Attempts {
-				Done[Outcome]{Output: GaveUp{N: r.N, At: f.At, Why: "\(t.Reason); no tries left"}}
+				Done{Output: GaveUp{N: r.N, At: f.At, Why: "\(t.Reason); no tries left"}}
 			} else {
-				Enter[Phase]{Next: Queued{N: r.N + 1, Ready: f.At + Backoff(f.P, r.N)}}
+				Enter{Next: Queued{N: r.N + 1, Ready: f.At + Backoff(f.P, r.N)}}
 			}
 		}
 	}

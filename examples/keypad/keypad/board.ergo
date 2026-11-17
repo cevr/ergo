@@ -196,10 +196,10 @@ func Step(p Pad, s Signal) Decision[Pad, Output] fails NoSuchField | LastField |
 		if f.ID == b.Focus {
 			return Ignore
 		}
-		Enter[Pad]{Next: Board{..b, Focus: f.ID}}
+		Enter{Next: Board{..b, Focus: f.ID}}
 	case Add as a:
 		try checkSpec(b, a.Spec)
-		Stay[Pad]{Next: Board{..b, Fields: appended(b.Fields, Field{Spec: a.Spec, Chars: []string{}})}}
+		Stay{Next: Board{..b, Fields: appended(b.Fields, Field{Spec: a.Spec, Chars: []string{}})}}
 	case Remove as r:
 		let at = indexOf(b, r.ID)
 		if at < 0 {
@@ -210,14 +210,14 @@ func Step(p Pad, s Signal) Decision[Pad, Output] fails NoSuchField | LastField |
 		}
 		let rest = without(b.Fields, at)
 		if r.ID != b.Focus {
-			return Stay[Pad]{Next: Board{..b, Fields: rest}}
+			return Stay{Next: Board{..b, Fields: rest}}
 		}
 		// The focus moves to the field that took the removed one's place,
 		// or to the one before it when it was the last.
 		let next = if at < len(rest) { rest[at].Spec.ID } else { rest[at-1].Spec.ID }
-		Enter[Pad]{Next: Board{..b, Fields: rest, Focus: next}}
+		Enter{Next: Board{..b, Fields: rest, Focus: next}}
 	case Close:
-		Done[Output]{Output: Closed{Fields: b.Fields}}
+		Done{Output: Closed{Fields: b.Fields}}
 	}
 }
 
@@ -233,19 +233,19 @@ func press(b Board, k Key, at duration) Decision[Pad, Output] fails TooShort {
 		}
 		let typed = Field{..f, Chars: appended(f.Chars, Cap(b.Mode, c.Cap))}
 		let mode = machines.Next(b.Mode, ShiftStep(b.Mode, Typed))
-		Emit[Pad, Output]{Next: Board{..b, Fields: replaced(b.Fields, typed), Mode: mode}, Output: Published{ID: f.Spec.ID, Text: Text(typed)}}
+		Emit{Next: Board{..b, Fields: replaced(b.Fields, typed), Mode: mode}, Output: Published{ID: f.Spec.ID, Text: Text(typed)}}
 	case Backspace:
 		if len(f.Chars) == 0 {
 			return Ignore
 		}
 		let erased = Field{..f, Chars: without(f.Chars, len(f.Chars)-1)}
-		Emit[Pad, Output]{Next: Board{..b, Fields: replaced(b.Fields, erased)}, Output: Published{ID: f.Spec.ID, Text: Text(erased)}}
+		Emit{Next: Board{..b, Fields: replaced(b.Fields, erased)}, Output: Published{ID: f.Spec.ID, Text: Text(erased)}}
 	case Shift:
-		Stay[Pad]{Next: Board{..b, Mode: machines.Next(b.Mode, ShiftStep(b.Mode, ShiftTap{At: at}))}}
+		Stay{Next: Board{..b, Mode: machines.Next(b.Mode, ShiftStep(b.Mode, ShiftTap{At: at}))}}
 	case Return:
 		if len(f.Chars) < f.Spec.Min {
 			return TooShort{ID: f.Spec.ID, Need: f.Spec.Min, Has: len(f.Chars)}
 		}
-		Emit[Pad, Output]{Next: b, Output: Submitted{ID: f.Spec.ID, Text: Text(f)}}
+		Emit{Next: b, Output: Submitted{ID: f.Spec.ID, Text: Text(f)}}
 	}
 }

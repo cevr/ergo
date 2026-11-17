@@ -113,14 +113,14 @@ func parseBinary(p *parser, min int) ast.Expr fails Unexpected | TooBig {
 		match opOf(peek(p)) {
 		case None:
 			return left
-		case Some as o:
-			let prec = ast.Prec(o.Value)
+		case Some{Value: o}:
+			let prec = ast.Prec(o)
 			if prec < min {
 				return left
 			}
 			let _ = next(p)
 			let right = try parseBinary(p, prec+1)
-			left = ast.Bin{Op: o.Value, L: left, R: right}
+			left = ast.Bin{Op: o, L: left, R: right}
 		}
 	}
 }

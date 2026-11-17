@@ -11,7 +11,7 @@ law FinalTakesNoEvent(s Status, e Event) {
 	match Step(s, e) {
 	case Reject:
 		true
-	case Enter[Status], Stay[Status], Ignore:
+	case Enter, Stay, Ignore:
 		false
 	}
 }
@@ -20,9 +20,9 @@ law FinalTakesNoEvent(s Status, e Event) {
 // lifecycle only moves forward (Pending, Approved, then Live or Cancelled).
 law NoWayBack(s Status, e Event) {
 	match Step(s, e) {
-	case Enter[Status] as n:
+	case Enter as n:
 		Rank(n.Next) > Rank(s)
-	case Stay[Status] as n:
+	case Stay as n:
 		Rank(n.Next) == Rank(s)
 	case Ignore, Reject:
 		true
@@ -38,9 +38,9 @@ law ApproveIsIdempotent(s Status) {
 // LiveWasApproved: only an approved deploy is live.
 law LiveWasApproved(s Status) {
 	match Step(s, Release) {
-	case Enter[Status]:
+	case Enter:
 		Name(s) == "approved"
-	case Stay[Status], Ignore, Reject:
+	case Stay, Ignore, Reject:
 		true
 	}
 }

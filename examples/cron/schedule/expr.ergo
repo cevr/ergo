@@ -86,9 +86,9 @@ func field(b Bounds, text string) Field fails BadValue | OutOfRange | BadStep | 
 		let mut base = part
 		let mut step = 1
 		match strings.Cut(part, "/") {
-		case Some[strings.Halves] as h:
-			base = h.Value.Before
-			step = strconv.Atoi(h.Value.After) catch {
+		case Some{Value: h}:
+			base = h.Before
+			step = strconv.Atoi(h.After) catch {
 			case strconv.Malformed, strconv.OutOfRange:
 				return BadStep{Field: b.Name, Text: part}
 			}
@@ -101,9 +101,9 @@ func field(b Bounds, text string) Field fails BadValue | OutOfRange | BadStep | 
 		let mut to = b.Max
 		if base != "*" {
 			match strings.Cut(base, "-") {
-			case Some[strings.Halves] as r:
-				from = try value(b, r.Value.Before)
-				to = try value(b, r.Value.After)
+			case Some{Value: r}:
+				from = try value(b, r.Before)
+				to = try value(b, r.After)
 			case None:
 				from = try value(b, base)
 				to = if step > 1 { b.Max } else { from }

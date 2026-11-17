@@ -8,8 +8,8 @@ law BetweenIsStrictlyBetween(at []int) {
 	let mut keys = []string{}
 	for x in at {
 		let i = ((x % (len(keys) + 1)) + len(keys) + 1) % (len(keys) + 1)
-		let lo Option[string] = if i == 0 { None } else { Some[string]{Value: keys[i-1]} }
-		let hi Option[string] = if i == len(keys) { None } else { Some[string]{Value: keys[i]} }
+		let lo Option[string] = if i == 0 { None } else { Some{Value: keys[i-1]} }
+		let hi Option[string] = if i == len(keys) { None } else { Some{Value: keys[i]} }
 		let k = Between(lo, hi)
 		if !Valid(k) {
 			return false

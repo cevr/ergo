@@ -48,8 +48,8 @@ func Ends(es []Event) Map[int, int] {
 // count is m[k], or 0.
 func count(m Map[int, int], k int) int {
 	match m.Get(k) {
-	case Some[int] as v:
-		v.Value
+	case Some{Value: v}:
+		v
 	case None:
 		0
 	}
@@ -159,8 +159,8 @@ law RetriesWait(c int, ns []int) {
 			until[r.ID] = r.Until
 		case Started as s:
 			match until.Get(s.ID) {
-			case Some[duration] as u:
-				if s.At < u.Value {
+			case Some{Value: u}:
+				if s.At < u {
 					return false
 				}
 			case None:

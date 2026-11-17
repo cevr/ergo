@@ -96,8 +96,8 @@ func Text(x float64) string {
 // Lines is the report of s.
 func Lines(s Summary) []string {
 	let geo = match s.GeoMean {
-	case Some[float64] as g:
-		Text(g.Value)
+	case Some{Value: g}:
+		Text(g)
 	case None:
 		"none (a number is not positive)"
 	}

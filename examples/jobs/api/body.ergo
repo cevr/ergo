@@ -34,7 +34,7 @@ type BadBody { Field string, Reason string }
 // draft codec reads.
 let MaxBody = 1 << 16
 
-func draftCodec() json.Codec[Draft] { json.Codec[Draft]{MaxBytes: MaxBody, MaxDepth: 4} }
+func draftCodec() json.Codec[Draft] { json.Codec{MaxBytes: MaxBody, MaxDepth: 4} }
 
 // Stamp is the JSON form of a time: RFC 3339, in UTC.
 func Stamp(t time.Time) string { t.Format(time.RFC3339) }
@@ -80,7 +80,7 @@ func PriorityOf(d Draft) int {
 	match d.Priority {
 	case json.Absent:
 		0
-	case json.Present[int] as p:
+	case json.Present as p:
 		p.Value
 	}
 }

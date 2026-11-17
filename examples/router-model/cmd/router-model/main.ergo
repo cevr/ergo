@@ -38,11 +38,11 @@ func signalOf(n int, word string) route.Signal fails BadLine {
 func methodOf(word string) Option[route.Method] {
 	match word {
 	case "get":
-		Some[route.Method]{Value: route.Get}
+		Some{Value: route.Get}
 	case "put":
-		Some[route.Method]{Value: route.Put}
+		Some{Value: route.Put}
 	case "delete":
-		Some[route.Method]{Value: route.Delete}
+		Some{Value: route.Delete}
 	case _:
 		None
 	}
@@ -51,22 +51,22 @@ func methodOf(word string) Option[route.Method] {
 // told is what the step d prints.
 func told(d Decision[route.Server, route.Event]) string {
 	match d {
-	case Enter[route.Server] as e:
+	case Enter as e:
 		route.Text(e.Next)
-	case Stay[route.Server] as s:
+	case Stay as s:
 		route.Text(s.Next)
-	case Emit[route.Server, route.Event] as e:
+	case Emit as e:
 		match e.Output {
 		case route.Swapped as w:
 			"\(route.Text(e.Next)) (swapped to \(route.GenText(w.Gen)))"
 		case route.Closed:
 			"\(route.Text(e.Next)) (closed)"
 		}
-	case Ignore, Tell[route.Server, route.Event]:
+	case Ignore, Tell:
 		"ignored"
 	case Reject:
 		"rejected"
-	case Done[route.Event]:
+	case Done:
 		"done"
 	}
 }
@@ -83,11 +83,11 @@ func play(lines []string) []string fails BadLine {
 			continue
 		}
 		match methodOf(words[0]) {
-		case Some[route.Method] as m:
+		case Some{Value: m}:
 			if len(words) != 2 {
 				return BadLine{Line: n, Why: "a request is METHOD PATH"}
 			}
-			out = out.Append("\(route.MethodText(m.Value)) \(words[1]) \(route.LookupText(route.Match(route.Table, m.Value, words[1])))")
+			out = out.Append("\(route.MethodText(m)) \(words[1]) \(route.LookupText(route.Match(route.Table, m, words[1])))")
 		case None:
 			if len(words) != 1 {
 				return BadLine{Line: n, Why: "a signal is one word"}

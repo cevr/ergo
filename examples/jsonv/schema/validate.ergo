@@ -70,16 +70,16 @@ func validate(w *report, s Schema, v stdjson.Value, path string) {
 			}
 			let f = valueOf(json.Spelling(n))
 			match num.Min {
-			case Some[float64] as min:
-				if f < min.Value {
-					add(w, BelowMinimum{Path: path, Min: min.Value, Got: json.Spelling(n)})
+			case Some{Value: min}:
+				if f < min {
+					add(w, BelowMinimum{Path: path, Min: min, Got: json.Spelling(n)})
 				}
 			case None:
 			}
 			match num.Max {
-			case Some[float64] as max:
-				if f > max.Value {
-					add(w, AboveMaximum{Path: path, Max: max.Value, Got: json.Spelling(n)})
+			case Some{Value: max}:
+				if f > max {
+					add(w, AboveMaximum{Path: path, Max: max, Got: json.Spelling(n)})
 				}
 			case None:
 			}
@@ -103,8 +103,8 @@ func validate(w *report, s Schema, v stdjson.Value, path string) {
 		case stdjson.Object as o:
 			for p in obj.Props {
 				match json.Get(o, p.Name) {
-				case Some[stdjson.Value] as m:
-					validate(w, p.S, m.Value, Member(path, p.Name))
+				case Some{Value: m}:
+					validate(w, p.S, m, Member(path, p.Name))
 				case None:
 				}
 			}
@@ -119,7 +119,7 @@ func validate(w *report, s Schema, v stdjson.Value, path string) {
 			}
 			for r in obj.Required {
 				match json.Get(o, r) {
-				case Some[stdjson.Value]:
+				case Some:
 				case None:
 					add(w, MissingMember{Path: path, Name: r})
 				}

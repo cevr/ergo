@@ -112,8 +112,8 @@ func isBare(word string) bool {
 // split is the first word of line and the rest after one space.
 func split(line string) (string, string) {
 	match strings.Cut(line, " ") {
-	case Some[strings.Halves] as h:
-		(h.Value.Before, h.Value.After)
+	case Some{Value: h}:
+		(h.Before, h.After)
 	case None:
 		(line, "")
 	}
@@ -164,11 +164,11 @@ func Play(s edit.State, name string, lines Seq[string]) edit.State needs edit.St
 // step is the state after sig, with its save or its copy performed.
 func step(s edit.State, name string, sig edit.Signal) edit.State needs edit.Store | ui.Clipboard | io.Stdout {
 	match edit.Step(s, sig) {
-	case Enter[edit.State] as e:
+	case Enter as e:
 		e.Next
-	case Stay[edit.State] as t:
+	case Stay as t:
 		t.Next
-	case Emit[edit.State, edit.Output] as m:
+	case Emit as m:
 		match m.Output {
 		case edit.Write as w:
 			edit.Store.Save(name, w.Text) catch {
@@ -182,7 +182,7 @@ func step(s edit.State, name string, sig edit.Signal) edit.State needs edit.Stor
 			ui.Clipboard.Write(c.Text)
 			m.Next
 		}
-	case Ignore, Tell[edit.State, edit.Output], Reject, Done[edit.Output]:
+	case Ignore, Tell, Reject, Done:
 		s
 	}
 }

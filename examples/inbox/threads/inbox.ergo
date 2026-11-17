@@ -29,8 +29,8 @@ func File(b *Inbox, m Msg) Filed {
 	}
 	let mut msgs = []Msg{}
 	match b.threads.Get(m.Thread) {
-	case Some[[]Msg] as t:
-		msgs = t.Value
+	case Some{Value: t}:
+		msgs = t
 	case None:
 	}
 	let opened = len(msgs) == 0
@@ -51,8 +51,8 @@ func File(b *Inbox, m Msg) Filed {
 func Forward(b *Inbox, to string, m Msg) int {
 	b.threads = maps.Update(b.threads, to, func(old Option[[]Msg]) []Msg {
 		match old {
-		case Some[[]Msg] as t:
-			t.Value.Append(m)
+		case Some{Value: t}:
+			t.Append(m)
 		case None:
 			[]Msg{m}
 		}
@@ -64,8 +64,8 @@ func Forward(b *Inbox, to string, m Msg) int {
 // none.
 func Thread(b Inbox, name string) []Msg {
 	match b.threads.Get(name) {
-	case Some[[]Msg] as t:
-		t.Value
+	case Some{Value: t}:
+		t
 	case None:
 		[]Msg{}
 	}
@@ -74,8 +74,8 @@ func Thread(b Inbox, name string) []Msg {
 // Unread is the number of messages of a thread not yet read.
 func Unread(b Inbox, name string) int {
 	match b.unread.Get(name) {
-	case Some[int] as n:
-		n.Value
+	case Some{Value: n}:
+		n
 	case None:
 		0
 	}

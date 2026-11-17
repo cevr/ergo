@@ -146,17 +146,17 @@ type Picker machine[Quiz, Signal] {
 		let q = walk(set, steps)
 		let d = Tried(q, Choose{Choice: pick(c, 4) + 1})
 		match d {
-		case Enter[Quiz] as e:
+		case Enter as e:
 			Key(machines.Next(e.Next, Tried(e.Next, Back))) == Key(q)
-		case Stay[Quiz]:
+		case Stay:
 			false
-		case Emit[Quiz, Picked], Tell[Quiz, Picked]:
+		case Emit, Tell:
 			false
 		case Ignore:
 			false
 		case Reject:
 			true
-		case Done[Picked]:
+		case Done:
 			false
 		}
 	},
@@ -205,18 +205,18 @@ type Picker machine[Quiz, Signal] {
 		}
 		for c in 1..5 {
 			match Tried(q, Choose{Choice: c}) {
-			case Enter[Quiz] as e:
+			case Enter as e:
 				if len(LeftOf(e.Next)) == 0 {
 					return false
 				}
-			case Stay[Quiz]:
+			case Stay:
 				return false
-			case Emit[Quiz, Picked], Tell[Quiz, Picked]:
+			case Emit, Tell:
 				return false
 			case Ignore:
 				return false
 			case Reject:
-			case Done[Picked]:
+			case Done:
 				return false
 			}
 		}
@@ -230,13 +230,13 @@ type Picker machine[Quiz, Signal] {
 		let q = walk(set, steps)
 		let n = pick(i, 3) + 1
 		match Tried(q, Pick{Item: n}) {
-		case Done[Picked] as d:
+		case Done as d:
 			d.Output.Name == LeftOf(q)[n-1].Name && strings.Join(d.Output.Answers, ",") == strings.Join(Labels(set, AnswersOf(q)), ",") && len(d.Output.Answers) == len(AnswersOf(q))
-		case Enter[Quiz]:
+		case Enter:
 			false
-		case Stay[Quiz]:
+		case Stay:
 			false
-		case Emit[Quiz, Picked], Tell[Quiz, Picked]:
+		case Emit, Tell:
 			false
 		case Ignore:
 			false

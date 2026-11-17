@@ -16,14 +16,14 @@ func Run(m Mode, ks []keys.Key) Outcome {
 	for k in ks {
 		let d = Step(now, k)
 		match d {
-		case Enter[Mode], Stay[Mode], Emit[Mode, Choice], Tell[Mode, Choice]:
+		case Enter, Stay, Emit, Tell:
 			now = machines.Next(now, d)
 			frames = frames.Append(now)
 		case Ignore:
 		case Reject:
 			rejected = rejected + 1
-		case Done[Choice] as e:
-			return Outcome{Frames: frames, Rejected: rejected, Choice: Some[Choice]{Value: e.Output}}
+		case Done as e:
+			return Outcome{Frames: frames, Rejected: rejected, Choice: Some{Value: e.Output}}
 		}
 	}
 	Outcome{Frames: frames, Rejected: rejected, Choice: None}

@@ -21,13 +21,13 @@ let Keys = []string{"path", "addr", "status", "method"}
 func KeyNamed(name string) Option[Key] {
 	match name {
 	case "path":
-		Some[Key]{Value: ByPath}
+		Some{Value: ByPath}
 	case "addr":
-		Some[Key]{Value: ByAddr}
+		Some{Value: ByAddr}
 	case "status":
-		Some[Key]{Value: ByStatus}
+		Some{Value: ByStatus}
 	case "method":
-		Some[Key]{Value: ByMethod}
+		Some{Value: ByMethod}
 	case _:
 		None
 	}
@@ -131,8 +131,8 @@ func inClassOrder(m Map[string, int]) []stats.Count {
 	for c in access.Classes {
 		let name = access.ClassName(c)
 		match m.Get(name) {
-		case Some as n:
-			out = out.Append(stats.Count{Key: name, N: n.Value})
+		case Some{Value: n}:
+			out = out.Append(stats.Count{Key: name, N: n})
 		case None:
 		}
 	}

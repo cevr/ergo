@@ -442,20 +442,20 @@ func inlineTarget(q *inlines) Option[Target] {
 	q.pos += 1
 	spnl(q)
 	match linkDestination(q) {
-	case Some as d:
+	case Some{Value: d}:
 		spnl(q)
 		let mut title = ""
 		if q.pos > 0 && isSpace(q.subject[q.pos-1]) {
 			match linkTitle(q) {
-			case Some as t:
-				title = t.Value
+			case Some{Value: t}:
+				title = t
 			case None:
 			}
 		}
 		spnl(q)
 		if peek(q) == ')' {
 			q.pos += 1
-			return Some[Target]{Value: Target{Dest: d.Value, Title: title}}
+			return Some{Value: Target{Dest: d, Title: title}}
 		}
 	case None:
 	}
@@ -487,8 +487,8 @@ func closeBracket(q *inlines, root int) {
 		}
 		if label != "" {
 			match q.refs.Get(NormalizeLabel(label)) {
-			case Some as r:
-				target = Some[Target]{Value: Target{Dest: r.Value.Dest, Title: r.Value.Title}}
+			case Some{Value: r}:
+				target = Some{Value: Target{Dest: r.Dest, Title: r.Title}}
 			case None:
 			}
 		}
@@ -498,10 +498,10 @@ func closeBracket(q *inlines, root int) {
 		popBracket(q)
 		q.pos = start
 		addText(q, root, "]")
-	case Some as t:
+	case Some{Value: t}:
 		let link = newNode(q, if opener.image { Image } else { Link }, "")
-		q.nodes[link].dest = t.Value.Dest
-		q.nodes[link].title = t.Value.Title
+		q.nodes[link].dest = t.Dest
+		q.nodes[link].title = t.Title
 		let mut k = q.nodes[opener.node].next
 		for k >= 0 {
 			let next = q.nodes[k].next
@@ -552,7 +552,7 @@ func linkDestination(q *inlines) Option[string] {
 			if c == '>' {
 				let d = NormalizeURI(UnescapeString(strings.Slice(s, q.pos+1, i)))
 				q.pos = i + 1
-				return Some[string]{Value: d}
+				return Some{Value: d}
 			}
 			if c == '<' || c == '\n' {
 				return None
@@ -589,7 +589,7 @@ func linkDestination(q *inlines) Option[string] {
 		q.pos = start
 		return None
 	}
-	Some[string]{Value: NormalizeURI(UnescapeString(strings.Slice(s, start, q.pos)))}
+	Some{Value: NormalizeURI(UnescapeString(strings.Slice(s, start, q.pos)))}
 }
 
 // linkTitle reads a link title in "", '' or ().
@@ -613,7 +613,7 @@ func linkTitle(q *inlines) Option[string] {
 		if c == closing {
 			let t = UnescapeString(strings.Slice(s, q.pos+1, i))
 			q.pos = i + 1
-			return Some[string]{Value: t}
+			return Some{Value: t}
 		}
 		if opening == '(' && c == '(' {
 			return None
@@ -774,9 +774,9 @@ func htmlInline(q *inlines, root int) bool {
 
 func entityInline(q *inlines, root int) bool {
 	match EntityAt(strings.Slice(q.subject, q.pos, len(q.subject))) {
-	case Some as e:
-		addText(q, root, e.Value.Text)
-		q.pos += e.Value.Len
+	case Some{Value: e}:
+		addText(q, root, e.Text)
+		q.pos += e.Len
 		true
 	case None:
 		false
@@ -799,9 +799,9 @@ func UnescapeString(s string) string {
 		}
 		if c == '&' {
 			match EntityAt(strings.Slice(s, i, len(s))) {
-			case Some as e:
-				b.WriteString(e.Value.Text)
-				i += e.Value.Len
+			case Some{Value: e}:
+				b.WriteString(e.Text)
+				i += e.Len
 				continue
 			case None:
 			}
@@ -864,7 +864,7 @@ func ParseReference(s string) Option[Def] {
 	match linkDestination(&q) {
 	case None:
 		None
-	case Some as d:
+	case Some{Value: d}:
 		let beforeTitle = q.pos
 		spnl(&q)
 		let mut title Option[string] = None
@@ -889,12 +889,12 @@ func ParseReference(s string) Option[Def] {
 			return None
 		}
 		let t = match title {
-		case Some as v:
-			v.Value
+		case Some{Value: v}:
+			v
 		case None:
 			""
 		}
-		Some[Def]{Value: Def{Len: q.pos, Key: key, Ref: Ref{Dest: d.Value, Title: t}}}
+		Some{Value: Def{Len: q.pos, Key: key, Ref: Ref{Dest: d, Title: t}}}
 	}
 }
 

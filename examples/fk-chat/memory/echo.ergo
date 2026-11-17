@@ -29,15 +29,15 @@ func NewEcho() Echo {
 // The line's release closes it and frees it.
 func Dial(e Echo) talk.Line fails talk.Refused {
 	match e.refuse.Get() {
-	case Some[string] as r:
+	case Some{Value: r}:
 		e.refuse.Set(None)
-		return talk.Refused{Why: r.Value}
+		return talk.Refused{Why: r}
 	case None:
 	}
 	let id = e.dialed.Get() + 1
 	e.dialed.Set(id)
 	let frames = queue.New[Frame](64)
-	e.open.Set(Some[OpenLine]{Value: OpenLine{ID: id, Frames: frames}})
+	e.open.Set(Some{Value: OpenLine{ID: id, Frames: frames}})
 	e.out.Set(e.out.Get() + 1)
 	talk.NewLine(id, func() string fails talk.Hangup | talk.Broke {
 		let f = frames.Pop() catch {
@@ -55,8 +55,8 @@ func Dial(e Echo) talk.Line fails talk.Refused {
 	}, func() {
 		e.out.Set(e.out.Get() - 1)
 		match e.open.Get() {
-		case Some[OpenLine] as w:
-			if w.Value.ID == id {
+		case Some{Value: w}:
+			if w.ID == id {
 				e.open.Set(None)
 			}
 		case None:
@@ -71,7 +71,7 @@ func Dial(e Echo) talk.Line fails talk.Refused {
 func Send(e Echo, text string) fails talk.Unavailable {
 	if e.hold.Get() {
 		match e.open.Get() {
-		case Some[OpenLine]:
+		case Some:
 			e.pending.Set(e.pending.Get().Append(Text{Value: text}))
 			return
 		case None:
@@ -105,8 +105,8 @@ func Vanish(e Echo) { e.open.Set(None) }
 // put puts f on the open line.
 func put(e Echo, f Frame) fails talk.Unavailable {
 	match e.open.Get() {
-	case Some[OpenLine] as w:
-		w.Value.Frames.Push(f) catch {
+	case Some{Value: w}:
+		w.Frames.Push(f) catch {
 		case queue.Closed:
 			return talk.Unavailable
 		}
@@ -125,7 +125,7 @@ func Hangup(e Echo) fails talk.Unavailable { try put(e, Bye) }
 func Break(e Echo, why string) fails talk.Unavailable { try put(e, Fault{Why: why}) }
 
 // Refuse makes the next dial fail with why.
-func Refuse(e Echo, why string) { e.refuse.Set(Some[string]{Value: why}) }
+func Refuse(e Echo, why string) { e.refuse.Set(Some{Value: why}) }
 
 // Held is how many lines are open and not yet released.
 func Held(e Echo) int { e.out.Get() }

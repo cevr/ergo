@@ -36,8 +36,8 @@ func Decode(text string, n int) tasks.Task fails Corrupt {
 		return bad
 	}
 	let priority = match tasks.PriorityNamed(fields[2]) {
-	case Some[tasks.Priority] as p:
-		p.Value
+	case Some{Value: p}:
+		p
 	case None:
 		return bad
 	}

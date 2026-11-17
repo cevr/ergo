@@ -58,7 +58,7 @@ law UrlIsAFunctionOfTheControls(q query.Query, lost bool, sig Signal) {
 	let shown = if lost { query.Default } else { q }
 	let want = match sig {
 	case Navigated as n:
-		return Step(r, sig) == Enter[query.Route]{Next: query.Decode(n.Path)}
+		return Step(r, sig) == Enter{Next: query.Decode(n.Path)}
 	case Searched as s:
 		query.Query{..shown, Search: s.Text}
 	case Clicked as c:
@@ -69,9 +69,9 @@ law UrlIsAFunctionOfTheControls(q query.Query, lost bool, sig Signal) {
 		query.Query{..shown, Period: p.Period}
 	}
 	match Step(r, sig) {
-	case Emit[query.Route, Replace] as e:
+	case Emit as e:
 		e.Next == r && query.Decode(e.Output.Path) == query.Browse{Query: want}
-	case Enter[query.Route], Stay[query.Route], Tell[query.Route, Replace], Ignore, Reject, Done[Replace]:
+	case Enter, Stay, Tell, Ignore, Reject, Done:
 		false
 	}
 }

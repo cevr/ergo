@@ -166,19 +166,19 @@ func send(id string, o Order) Option[string] needs pipeline.Pipeline {
 		return None
 	} catch {
 	case run.WrongState as e:
-		return Some[string]{Value: "  refused: the run is \(e.Status), which takes no \(e.Command)"}
+		return Some{Value: "  refused: the run is \(e.Status), which takes no \(e.Command)"}
 	case run.WrongStage as e:
-		return Some[string]{Value: "  refused: the run is at stage \(e.Expected + 1), not \(e.Got + 1)"}
+		return Some{Value: "  refused: the run is at stage \(e.Expected + 1), not \(e.Got + 1)"}
 	case run.Closed as e:
-		return Some[string]{Value: "  refused: the run has ended (\(e.Status))"}
+		return Some{Value: "  refused: the run has ended (\(e.Status))"}
 	case run.BadLength as e:
-		return Some[string]{Value: "  refused: a run has 1 to \(run.MaxStages) stages, not \(e.Stages)"}
+		return Some{Value: "  refused: a run has 1 to \(run.MaxStages) stages, not \(e.Stages)"}
 	case pipeline.NoSuchRun as e:
-		return Some[string]{Value: "  refused: no run is named \(e.Run)"}
+		return Some{Value: "  refused: no run is named \(e.Run)"}
 	case pipeline.Unavailable:
-		return Some[string]{Value: "  refused: the pipeline does not run"}
+		return Some{Value: "  refused: the pipeline does not run"}
 	}
-	Some[string]{Value: "  taken as \(receipt.Command) at log position \(receipt.Position)"}
+	Some{Value: "  taken as \(receipt.Command) at log position \(receipt.Position)"}
 }
 
 // Play runs the orders against the context m, line by line, and is what
@@ -191,8 +191,8 @@ func Play(lines []string, orders Map[int, Order], m pipeline.Model, log domain.L
 	for i, line in lines {
 		let n = i + 1
 		let o = match orders.Get(n) {
-		case Some[Order] as v:
-			v.Value
+		case Some{Value: v}:
+			v
 		case None:
 			continue
 		}
@@ -200,10 +200,10 @@ func Play(lines []string, orders Map[int, Order], m pipeline.Model, log domain.L
 		match o {
 		case Resending as r:
 			match orders.Get(r.Line) {
-			case Some[Order] as first:
-				match send("c\(r.Line)", first.Value) {
-				case Some[string] as said:
-					out = out.Append(said.Value)
+			case Some{Value: first}:
+				match send("c\(r.Line)", first) {
+				case Some{Value: said}:
+					out = out.Append(said)
 				case None:
 					out = out.Append("  line \(r.Line) is no command")
 				}
@@ -228,8 +228,8 @@ func Play(lines []string, orders Map[int, Order], m pipeline.Model, log domain.L
 			out = out.Append(column("stopped", v.Stopped))
 		case Submitting, Cancelling, Retrying:
 			match send("c\(n)", o) {
-			case Some[string] as said:
-				out = out.Append(said.Value)
+			case Some{Value: said}:
+				out = out.Append(said)
 			case None:
 			}
 		}
@@ -272,11 +272,11 @@ func remoteOf(args []string) Option[Remote] {
 	}
 	for prefix in []string{"--server=", "-server="} {
 		if strings.HasPrefix(args[0], prefix) {
-			return Some[Remote]{Value: Remote{URL: strings.TrimPrefix(args[0], prefix), Command: args[1:]}}
+			return Some{Value: Remote{URL: strings.TrimPrefix(args[0], prefix), Command: args[1:]}}
 		}
 	}
 	if len(args) >= 2 && (args[0] == "--server" || args[0] == "-server") {
-		return Some[Remote]{Value: Remote{URL: args[1], Command: args[2:]}}
+		return Some{Value: Remote{URL: args[1], Command: args[2:]}}
 	}
 	None
 }
@@ -307,8 +307,8 @@ func call(r Remote) fails os.Exit needs Ambient | Console {
 func main() fails os.Exit needs Ambient | Console {
 	let args = with context { os.Process: os.NewHost() } { os.Process.Args() }
 	match remoteOf(args) {
-	case Some[Remote] as r:
-		try call(r.Value)
+	case Some{Value: r}:
+		try call(r)
 		return
 	case None:
 	}

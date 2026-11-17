@@ -263,14 +263,14 @@ func expr(p *parser, min int) Expr fails ParseError {
 		match binOp(t) {
 		case None:
 			return left
-		case Some as o:
-			let power = Power(o.Value)
+		case Some{Value: o}:
+			let power = Power(o)
 			if power < min {
 				return left
 			}
 			let _ = next(p)
 			let right = try expr(p, power+1)
-			left = Binary{Op: o.Value, L: left, R: right, At: t.At}
+			left = Binary{Op: o, L: left, R: right, At: t.At}
 		}
 	}
 }

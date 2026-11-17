@@ -33,12 +33,12 @@ test HaltStopsTheLoop {
 }
 
 test TrapsAreTyped {
-	assert whyOf([]Instr{Add}) == Some[Cause]{Underflow}
-	assert whyOf([]Instr{Push{N: 1}, Push{N: 0}, Mod}) == Some[Cause]{DivideByZero}
-	assert whyOf([]Instr{Jump{To: 9}}) == Some[Cause]{BadTarget{To: 9}}
-	assert whyOf([]Instr{Ret}) == Some[Cause]{NoFrame}
-	assert whyOf([]Instr{Call{To: 0}}) == Some[Cause]{TooDeep}
-	assert whyOf([]Instr{Jump{To: 0}}) == Some[Cause]{OutOfFuel}
+	assert whyOf([]Instr{Add}) == Some{Underflow}
+	assert whyOf([]Instr{Push{N: 1}, Push{N: 0}, Mod}) == Some{DivideByZero}
+	assert whyOf([]Instr{Jump{To: 9}}) == Some{BadTarget{To: 9}}
+	assert whyOf([]Instr{Ret}) == Some{NoFrame}
+	assert whyOf([]Instr{Call{To: 0}}) == Some{TooDeep}
+	assert whyOf([]Instr{Jump{To: 0}}) == Some{OutOfFuel}
 	assert whyOf([]Instr{Jump{To: 1}}) == None
 }
 

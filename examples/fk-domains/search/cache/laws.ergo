@@ -79,9 +79,9 @@ func looks(l Look[int]) string {
 		"missing"
 	case Waiting as w:
 		"waiting \(w.Gen)"
-	case Fresh[int] as f:
+	case Fresh as f:
 		"fresh \(f.Value)"
-	case Stale[int] as s:
+	case Stale as s:
 		"stale \(s.Value)"
 	}
 }
@@ -91,11 +91,11 @@ func holds(c Cache[int, int], k int) string {
 	match Holds(c, k) {
 	case None:
 		"missing"
-	case Some[Entry[int]] as e:
-		match e.Value {
+	case Some{Value: e}:
+		match e {
 		case Pending as p:
 			"waiting \(p.Gen)"
-		case Settled[int] as s:
+		case Settled as s:
 			"settled \(s.Value) at \(s.At)"
 		}
 	}

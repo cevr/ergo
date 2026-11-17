@@ -107,15 +107,15 @@ func finish(es []Entry, now duration, p jobs.Policy) ([]Entry, []Event) needs jo
 				if r.Ends <= now {
 					let res = jobs.Worker.Do(e.Job, r.N)
 					match jobs.Step(l.P, jobs.Finish{At: now, R: res, P: p}) {
-					case Done[jobs.Outcome] as d:
+					case Done as d:
 						out = replaced(out, i, Entry{..e, S: Over{O: d.Output}})
 						log = log.Append(ended(e.Job.ID, d.Output))
-					case Enter[jobs.Phase] as n:
+					case Enter as n:
 						out = replaced(out, i, Entry{..e, S: Live{P: n.Next, Worker: 0}})
 						log = log.Append(Retrying{At: now, ID: e.Job.ID, N: r.N, Until: readyOf(n.Next)})
-					case Emit[jobs.Phase, jobs.Outcome], Tell[jobs.Phase, jobs.Outcome]:
+					case Emit, Tell:
 						Unreachable("jobs.Step never emits")
-					case Stay[jobs.Phase]:
+					case Stay:
 					case Ignore:
 					case Reject:
 					}
@@ -159,8 +159,8 @@ func start(es []Entry, now duration, workers int, b limit.Bucket) ([]Entry, limi
 			break
 		}
 		let taken = match limit.Take(bucket, now) {
-		case Some[limit.Bucket] as t:
-			t.Value
+		case Some{Value: t}:
+			t
 		case None:
 			break
 		}
@@ -169,12 +169,12 @@ func start(es []Entry, now duration, workers int, b limit.Bucket) ([]Entry, limi
 		match e.S {
 		case Live as l:
 			match jobs.Step(l.P, jobs.Start{At: now, Takes: e.Job.Takes}) {
-			case Enter[jobs.Phase] as n:
+			case Enter as n:
 				out = replaced(out, i, Entry{..e, S: Live{P: n.Next, Worker: w}})
 				log = log.Append(Started{At: now, ID: e.Job.ID, N: tryOf(n.Next), Worker: w})
-			case Emit[jobs.Phase, jobs.Outcome], Tell[jobs.Phase, jobs.Outcome]:
+			case Emit, Tell:
 				Unreachable("jobs.Step never emits")
-			case Stay[jobs.Phase], Ignore, Reject, Done[jobs.Outcome]:
+			case Stay, Ignore, Reject, Done:
 				break
 			}
 		case Over:
@@ -224,10 +224,10 @@ func next(es []Entry, now duration, workers int, b limit.Bucket) Option[duration
 // earlier is the earlier of o and t.
 func earlier(o Option[duration], t duration) Option[duration] {
 	match o {
-	case Some[duration] as s:
-		if s.Value <= t { o } else { Some[duration]{Value: t} }
+	case Some{Value: s}:
+		if s <= t { o } else { Some{Value: t} }
 	case None:
-		Some[duration]{Value: t}
+		Some{Value: t}
 	}
 }
 
@@ -254,8 +254,8 @@ func Run(c Config, js []jobs.Job) []Event needs jobs.Worker {
 			log = log.Append(e)
 		}
 		match next(es, now, workers, bucket) {
-		case Some[duration] as t:
-			now = t.Value
+		case Some{Value: t}:
+			now = t
 		case None:
 			break
 		}

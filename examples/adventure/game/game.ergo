@@ -68,12 +68,12 @@ func Step(s State, sig Signal) Decision[State, Ending] fails Refusal {
 	let g = GameOf(s)
 	match (s, sig) {
 	case (_, Ended):
-		Done[Ending]{Output: Stopped{Moves: g.Moves, At: g.At}}
+		Done{Output: Stopped{Moves: g.Moves, At: g.At}}
 	case (Asking, Said as said):
 		if IsYes(said.Line) {
-			return Done[Ending]{Output: Stopped{Moves: g.Moves, At: g.At}}
+			return Done{Output: Stopped{Moves: g.Moves, At: g.At}}
 		}
-		Enter[State]{Next: Exploring{G: g}}
+		Enter{Next: Exploring{G: g}}
 	case (Exploring, Said as said):
 		try explore(g, try Parse(said.Line))
 	}
@@ -90,31 +90,31 @@ func explore(g Game, c Command) Decision[State, Ending] fails NoExit | Barred | 
 	case Go as m:
 		let next = try Moved(g, m.Way)
 		if next.At == g.World.Goal {
-			return Done[Ending]{Output: Won{Moves: next.Moves}}
+			return Done{Output: Won{Moves: next.Moves}}
 		}
-		Enter[State]{Next: Exploring{G: next}}
+		Enter{Next: Exploring{G: next}}
 	case Take as t:
 		if Where(g, t.Item) != g.At {
 			return NotHere{Item: t.Item}
 		}
-		Stay[State]{Next: Exploring{G: Placed(g, t.Item, world.Carried)}}
+		Stay{Next: Exploring{G: Placed(g, t.Item, world.Carried)}}
 	case Drop as d:
 		if Where(g, d.Item) != world.Carried {
 			return NotCarried{Item: d.Item}
 		}
-		Stay[State]{Next: Exploring{G: Placed(g, d.Item, g.At)}}
+		Stay{Next: Exploring{G: Placed(g, d.Item, g.At)}}
 	case Quit:
-		Enter[State]{Next: Asking{G: g}}
+		Enter{Next: Asking{G: g}}
 	case Look, Inventory, Help, Blank:
-		Stay[State]{Next: Exploring{G: g}}
+		Stay{Next: Exploring{G: g}}
 	}
 }
 
 // Moved is g after a move way: in the next room, one move on.
 func Moved(g Game, way world.Dir) Game fails NoExit | Barred {
 	match world.ExitOf(g.World, g.At, way) {
-	case Some[world.Exit] as e:
-		let exit = e.Value
+	case Some{Value: e}:
+		let exit = e
 		if exit.Key != "" && Where(g, exit.Key) != world.Carried {
 			return Barred{Way: way, Key: exit.Key, Text: exit.Barred}
 		}

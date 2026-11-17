@@ -48,9 +48,9 @@ func Step(u Uploads, s Signal) Decision[Uploads, []Command] {
 	case Begin:
 		let f = transfer.FileFor(u.Next)
 		let e = Entry{ID: u.Next, File: f, Status: Uploading}
-		Emit[Uploads, []Command]{Next: Uploads{Items: u.Items.Append(e), Next: u.Next + 1}, Output: []Command{StartUpload{ID: e.ID, MB: f.MB}}}
+		Emit{Next: Uploads{Items: u.Items.Append(e), Next: u.Next + 1}, Output: []Command{StartUpload{ID: e.ID, MB: f.MB}}}
 	case CancelOne as c:
-		Emit[Uploads, []Command]{Next: u, Output: []Command{Interrupt{ID: c.ID}}}
+		Emit{Next: u, Output: []Command{Interrupt{ID: c.ID}}}
 	case CancelEvery:
 		let mut out = []Command{}
 		for e in u.Items {
@@ -61,19 +61,19 @@ func Step(u Uploads, s Signal) Decision[Uploads, []Command] {
 		if len(out) == 0 {
 			return Ignore
 		}
-		Emit[Uploads, []Command]{Next: u, Output: out}
+		Emit{Next: u, Output: out}
 	case RestartOne as r:
 		let i = slices.IndexFunc(u.Items, func(e Entry) bool { e.ID == r.ID && e.Status == Stopped })
 		if i < 0 {
 			return Ignore
 		}
-		Emit[Uploads, []Command]{Next: setStatus(u, r.ID, Uploading), Output: []Command{StartUpload{ID: r.ID, MB: u.Items[i].File.MB}}}
+		Emit{Next: setStatus(u, r.ID, Uploading), Output: []Command{StartUpload{ID: r.ID, MB: u.Items[i].File.MB}}}
 	case Succeeded as d:
-		Stay[Uploads]{Next: setStatus(u, d.ID, Complete)}
+		Stay{Next: setStatus(u, d.ID, Complete)}
 	case Answered as a:
 		match a.Outcome {
 		case Interrupted:
-			Stay[Uploads]{Next: setStatus(u, a.ID, Stopped)}
+			Stay{Next: setStatus(u, a.ID, Stopped)}
 		case NotFound:
 			Ignore
 		}

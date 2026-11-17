@@ -74,8 +74,8 @@ test HTTPFailureFails {
 test NoPlaceIsNotFound {
 	// fetchWeather returns FailedFetchWeather when no results found
 	match failure(fixture(), "00000") {
-	case Some[weather.Why] as w:
-		assert weather.Said(w.Value) == "Location not found"
+	case Some{Value: w}:
+		assert weather.Said(w) == "Location not found"
 	case None:
 		assert false
 	}

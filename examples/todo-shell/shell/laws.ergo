@@ -22,17 +22,17 @@ func Tried(m Mode, s Signal) Decision[Mode, todo.List] {
 // Word names a decision.
 func Word(d Decision[Mode, todo.List]) string {
 	match d {
-	case Enter[Mode]:
+	case Enter:
 		"enter"
-	case Stay[Mode]:
+	case Stay:
 		"stay"
-	case Emit[Mode, todo.List], Tell[Mode, todo.List]:
+	case Emit, Tell:
 		"emit"
 	case Ignore:
 		"ignore"
 	case Reject:
 		"reject"
-	case Done[todo.List]:
+	case Done:
 		"done"
 	}
 }
@@ -47,13 +47,13 @@ law BlankIsIgnored(texts []string, n int) {
 law QuitIsDone(texts []string) {
 	let l = todo.Of(texts)
 	match Tried(Listing{L: l}, Typed{Line: "quit"}) {
-	case Done[todo.List] as d:
+	case Done as d:
 		d.Output == l
-	case Enter[Mode]:
+	case Enter:
 		false
-	case Stay[Mode]:
+	case Stay:
 		false
-	case Emit[Mode, todo.List], Tell[Mode, todo.List]:
+	case Emit, Tell:
 		false
 	case Ignore:
 		false
@@ -67,15 +67,15 @@ law EndIsDone(texts []string, title string) {
 	let l = todo.Of(texts)
 	for m in []Mode{Listing{L: l}, Composing{L: l, Title: title, Lines: []string{}}, Confirming{L: l}} {
 		match Tried(m, Ended) {
-		case Done[todo.List] as d:
+		case Done as d:
 			if d.Output != l {
 				return false
 			}
-		case Enter[Mode]:
+		case Enter:
 			return false
-		case Stay[Mode]:
+		case Stay:
 			return false
-		case Emit[Mode, todo.List], Tell[Mode, todo.List]:
+		case Emit, Tell:
 			return false
 		case Ignore:
 			return false

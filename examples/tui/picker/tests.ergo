@@ -8,8 +8,8 @@ import tui/keys
 // picked is the choice of a run of the script over langs, as text.
 func picked(script []keys.Key) string {
 	match Run(Start(langs), script).Choice {
-	case Some[Choice] as c:
-		match c.Value {
+	case Some{Value: c}:
+		match c {
 		case Picked as p:
 			"picked " + p.Item
 		case Cancelled:

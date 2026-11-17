@@ -251,13 +251,13 @@ func touch(b *builder, parent int, seg Seg, u Use, shown string) int fails Dupli
 	let mut id = -1
 	let mut s Shape = Absent
 	match b.index.Get(at) {
-	case Some[int] as f:
-		id = f.Value
+	case Some{Value: f}:
+		id = f
 		s = b.nodes[id].shape
 	case None:
 	}
 	match DefineStep(s, u) {
-	case Enter[Shape] as e:
+	case Enter as e:
 		if id < 0 {
 			let form = match u {
 			case Append:
@@ -274,8 +274,8 @@ func touch(b *builder, parent int, seg Seg, u Use, shown string) int fails Dupli
 			n.shape = e.Next
 			b.nodes[id] = n
 		}
-	case Stay[Shape]:
-	case Done[Refusal] as d:
+	case Stay:
+	case Done as d:
 		let where = Locate(b.src, seg.At, "")
 		match d.Output {
 		case Twice:
@@ -283,7 +283,7 @@ func touch(b *builder, parent int, seg Seg, u Use, shown string) int fails Dupli
 		case Conflict as c:
 			return Clash{Offset: seg.At, Line: where.Line, Col: where.Col, Key: shown, Why: c.Why}
 		}
-	case Emit[Shape, Refusal], Tell[Shape, Refusal], Ignore, Reject:
+	case Emit, Tell, Ignore, Reject:
 		Unreachable("the machine Definition neither emits, ignores nor rejects")
 	}
 	match u {

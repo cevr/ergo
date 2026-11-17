@@ -51,9 +51,9 @@ func HtmlStep(e HtmlEnd, s Seen) Decision[HtmlEnd, Ending] {
 	case Blank:
 		match e {
 		case TagBlock, LoneTag:
-			Done[Ending]{Output: Before}
+			Done{Output: Before}
 		case RawText, Comment, Instruction, Declaration, CData:
-			Stay[HtmlEnd]{Next: e}
+			Stay{Next: e}
 		}
 	case Line as l:
 		let ends = match e {
@@ -71,7 +71,7 @@ func HtmlStep(e HtmlEnd, s Seen) Decision[HtmlEnd, Ending] {
 		case TagBlock, LoneTag:
 			false
 		}
-		if ends { Done[Ending]{Output: With} } else { Stay[HtmlEnd]{Next: e} }
+		if ends { Done{Output: With} } else { Stay{Next: e} }
 	}
 }
 
@@ -88,11 +88,11 @@ type HtmlBlock machine[HtmlEnd, Seen] {
 		let e = kinds[index(pick, len(kinds))]
 		let tags = e == TagBlock || e == LoneTag
 		match HtmlStep(e, Blank) {
-		case Done[Ending] as d:
+		case Done as d:
 			tags && d.Output == Before
-		case Stay[HtmlEnd] as s:
+		case Stay as s:
 			!tags && s.Next == e
-		case Enter[HtmlEnd], Emit[HtmlEnd, Ending], Tell[HtmlEnd, Ending], Ignore, Reject:
+		case Enter, Emit, Tell, Ignore, Reject:
 			false
 		}
 	},
@@ -104,9 +104,9 @@ type HtmlBlock machine[HtmlEnd, Seen] {
 		let ofKind = []HtmlEnd{RawText, RawText, RawText, RawText, Comment, Instruction, Declaration, CData}
 		let i = index(pick, len(markers))
 		match HtmlStep(ofKind[i], Line{Text: before + markers[i] + after}) {
-		case Done[Ending] as d:
+		case Done as d:
 			d.Output == With
-		case Enter[HtmlEnd], Stay[HtmlEnd], Emit[HtmlEnd, Ending], Tell[HtmlEnd, Ending], Ignore, Reject:
+		case Enter, Stay, Emit, Tell, Ignore, Reject:
 			false
 		}
 	},
@@ -116,9 +116,9 @@ type HtmlBlock machine[HtmlEnd, Seen] {
 	law NoMarkerStays(pick int, s string) {
 		let e = kinds[index(pick, len(kinds))]
 		match HtmlStep(e, Line{Text: strings.ReplaceAll(s, ">", "")}) {
-		case Stay[HtmlEnd] as st:
+		case Stay as st:
 			st.Next == e
-		case Enter[HtmlEnd], Done[Ending], Emit[HtmlEnd, Ending], Tell[HtmlEnd, Ending], Ignore, Reject:
+		case Enter, Done, Emit, Tell, Ignore, Reject:
 			false
 		}
 	},
@@ -135,9 +135,9 @@ func index(pick int, n int) int {
 // EndsBefore says whether a blank line ends a block of kind e.
 func EndsBefore(e HtmlEnd) bool {
 	match HtmlStep(e, Blank) {
-	case Done[Ending]:
+	case Done:
 		true
-	case Enter[HtmlEnd], Stay[HtmlEnd], Emit[HtmlEnd, Ending], Tell[HtmlEnd, Ending], Ignore, Reject:
+	case Enter, Stay, Emit, Tell, Ignore, Reject:
 		false
 	}
 }
@@ -145,9 +145,9 @@ func EndsBefore(e HtmlEnd) bool {
 // EndsWith says whether the line text ends a block of kind e with it.
 func EndsWith(e HtmlEnd, text string) bool {
 	match HtmlStep(e, Line{Text: text}) {
-	case Done[Ending] as d:
+	case Done as d:
 		d.Output == With
-	case Enter[HtmlEnd], Stay[HtmlEnd], Emit[HtmlEnd, Ending], Tell[HtmlEnd, Ending], Ignore, Reject:
+	case Enter, Stay, Emit, Tell, Ignore, Reject:
 		false
 	}
 }
@@ -164,31 +164,31 @@ func HtmlStart(s string) Option[HtmlEnd] {
 	}
 	let e = tagName(s, 1)
 	if oneOf(strings.ToLower(strings.Slice(s, 1, e)), rawTags) && (e == len(s) || isSpace(s[e]) || s[e] == '>') {
-		return Some[HtmlEnd]{Value: RawText}
+		return Some{Value: RawText}
 	}
 	if strings.HasPrefix(s, "<!--") {
-		return Some[HtmlEnd]{Value: Comment}
+		return Some{Value: Comment}
 	}
 	if strings.HasPrefix(s, "<?") {
-		return Some[HtmlEnd]{Value: Instruction}
+		return Some{Value: Instruction}
 	}
 	if len(s) > 2 && s[1] == '!' && asciiLetter(s[2]) {
-		return Some[HtmlEnd]{Value: Declaration}
+		return Some{Value: Declaration}
 	}
 	if strings.HasPrefix(s, "<![CDATA[") {
-		return Some[HtmlEnd]{Value: CData}
+		return Some{Value: CData}
 	}
 	let i = if s[1] == '/' { 2 } else { 1 }
 	let f = tagName(s, i)
 	if oneOf(strings.ToLower(strings.Slice(s, i, f)), blockTags) && (f == len(s) || isSpace(s[f]) || s[f] == '>' || strings.HasPrefix(strings.Slice(s, f, len(s)), "/>")) {
-		return Some[HtmlEnd]{Value: TagBlock}
+		return Some{Value: TagBlock}
 	}
 	let mut n = openTag(s)
 	if n == 0 {
 		n = closeTag(s)
 	}
 	if n > 0 && isBlank(strings.Slice(s, n, len(s))) {
-		return Some[HtmlEnd]{Value: LoneTag}
+		return Some{Value: LoneTag}
 	}
 	None
 }

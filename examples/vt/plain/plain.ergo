@@ -289,12 +289,12 @@ func Save(s *Screen) {
 // Restore brings back what Save kept.
 func Restore(s *Screen) {
 	match s.saved {
-	case Some[Saved] as k:
-		s.cur.Row = k.Value.Row
-		s.cur.Col = k.Value.Col
-		s.pen = k.Value.Pen
-		s.cur.Origin = k.Value.Origin
-		s.cur.Pending = k.Value.Pending
+	case Some{Value: k}:
+		s.cur.Row = k.Row
+		s.cur.Col = k.Col
+		s.pen = k.Pen
+		s.cur.Origin = k.Origin
+		s.cur.Pending = k.Pending
 	case None:
 		s.cur.Row = 0
 		s.cur.Col = 0

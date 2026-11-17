@@ -25,16 +25,16 @@ type Signal = Start{} | Stop{} | Compute{} | Started{Engine Engine} | Refused{Wh
 func Step(m Mode, s Signal) Decision[Mode, Never] {
 	match (m, s) {
 	case (Off, Start), (Failed, Start):
-		Enter[Mode]{Next: Booting}
+		Enter{Next: Booting}
 	case (Booting, Started as st):
-		Stay[Mode]{Next: Ready{Engine: st.Engine, Computed: 0, Last: None}}
+		Stay{Next: Ready{Engine: st.Engine, Computed: 0, Last: None}}
 	case (Booting, Refused as r):
-		Enter[Mode]{Next: Failed{Why: r.Why}}
+		Enter{Next: Failed{Why: r.Why}}
 	case (Booting, Stop), (Ready, Stop):
-		Enter[Mode]{Next: Off}
+		Enter{Next: Off}
 	case (Ready as r, Compute):
 		let n = r.Computed + 1
-		Stay[Mode]{Next: Ready{Engine: r.Engine, Computed: n, Last: Some{Square(r.Engine, n)}}}
+		Stay{Next: Ready{Engine: r.Engine, Computed: n, Last: Some{Square(r.Engine, n)}}}
 	case (Off, _), (Failed, _), (Booting, Start), (Booting, Compute), (Ready, Start), (Ready, Started), (Ready, Refused):
 		Ignore
 	}
@@ -46,7 +46,7 @@ func Step(m Mode, s Signal) Decision[Mode, Never] {
 func hold(m Mode) Option[machines.Work[Signal, Engines]] {
 	match m {
 	case Booting:
-		Some{machines.Work[Signal, Engines]{Start: func(send entry func(s Signal)) needs Engines {
+		Some{machines.Work{Start: func(send entry func(s Signal)) needs Engines {
 			let lease = Engines.Boot() catch {
 			case BootFailed as b:
 				send(Refused{Why: b.Why})
@@ -77,7 +77,7 @@ type Panel machine[Mode, Signal] {
 		match m {
 		case Ready as r:
 			let n = r.Computed + 1
-			d == Stay[Mode]{Next: Ready{Engine: r.Engine, Computed: n, Last: Some{n * n}}}
+			d == Stay{Next: Ready{Engine: r.Engine, Computed: n, Last: Some{n * n}}}
 		case Off, Booting, Failed:
 			d == Ignore
 		}
@@ -105,8 +105,8 @@ func Word(m Mode) string {
 		"booting"
 	case Ready as r:
 		match r.Last {
-		case Some[int] as v:
-			"ready \(r.Engine.ID), \(r.Computed) computed, last \(v.Value)"
+		case Some{Value: v}:
+			"ready \(r.Engine.ID), \(r.Computed) computed, last \(v)"
 		case None:
 			"ready \(r.Engine.ID), \(r.Computed) computed"
 		}

@@ -11,8 +11,8 @@ import strings
 law NextIsAfter(seed int) {
 	let e, t = Drawn(seed)
 	match Next(e, t) {
-	case Some[Instant] as n:
-		n.Value > t
+	case Some{Value: n}:
+		n > t
 	case None:
 		true
 	}
@@ -22,8 +22,8 @@ law NextIsAfter(seed int) {
 law NextFires(seed int) {
 	let e, t = Drawn(seed)
 	match Next(e, t) {
-	case Some[Instant] as n:
-		Matches(e, n.Value)
+	case Some{Value: n}:
+		Matches(e, n)
 	case None:
 		true
 	}
@@ -36,7 +36,7 @@ law NextIsTheSmallest(seed int) {
 	let e, t = Drawn(seed)
 	let found = Brute(e, t, Window)
 	match Next(e, t) {
-	case Some[Instant] as n:
+	case Some as n:
 		if n.Value-t <= Window {
 			return found == n
 		}
@@ -73,7 +73,7 @@ let Window Instant = 57600
 func Brute(e Expr, t Instant, window Instant) Option[Instant] {
 	for at in t+1..t+window+1 {
 		if Matches(e, at) {
-			return Some[Instant]{Value: at}
+			return Some{Value: at}
 		}
 	}
 	None

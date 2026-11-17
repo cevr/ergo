@@ -41,7 +41,7 @@ func read(args []string) Option[Options] fails os.Exit needs io.Stdout {
 	if o.Stock < 0 {
 		return os.Exit{Code: 2, Message: "forge: a stock of \(o.Stock) is less than none"}
 	}
-	Some[Options]{Value: o}
+	Some{Value: o}
 }
 
 func main() fails os.Exit needs Ambient {
@@ -52,8 +52,8 @@ func main() fails os.Exit needs Ambient {
 // over a recorder and catch its exit.
 func run(args []string) fails os.Exit needs io.Stdout | io.Stdin | forge.Assayer {
 	let o = match try read(args) {
-	case Some[Options] as s:
-		s.Value
+	case Some{Value: s}:
+		s
 	case None:
 		return
 	}

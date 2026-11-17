@@ -39,7 +39,7 @@ test RendersEveryEvent {
 
 test StepEmitsItsEvents {
 	match try Step(Start(), Join{Name: "ada"}) {
-	case Emit[State, []Event] as e:
+	case Emit as e:
 		assert Members(e.Next) == []string{"ada"}
 		assert e.Output == []Event{Joined{Name: "ada"}}
 	case _:

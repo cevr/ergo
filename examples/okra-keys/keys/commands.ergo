@@ -35,7 +35,7 @@ func Parse(args []string) Cmd fails Usage {
 	match sub {
 	case "set":
 		let provider = try needed(sub, words, 2)
-		let key Option[string] = if len(words) > 1 { Some[string]{Value: words[1]} } else { None }
+		let key Option[string] = if len(words) > 1 { Some{Value: words[1]} } else { None }
 		SetKey{Provider: provider, Key: key, Stdin: stdin}
 	case "list":
 		let _ = try needed(sub, words, 0)

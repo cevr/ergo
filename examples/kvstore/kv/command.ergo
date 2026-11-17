@@ -47,8 +47,8 @@ func Parse(line string) Command fails Unknown | Usage {
 // text and "" when it has no space.
 func split(text string) (string, string) {
 	match strings.Cut(text, " ") {
-	case Some[strings.Halves] as h:
-		(h.Value.Before, strings.TrimSpace(h.Value.After))
+	case Some{Value: h}:
+		(h.Before, strings.TrimSpace(h.After))
 	case None:
 		(text, "")
 	}

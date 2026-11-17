@@ -13,9 +13,9 @@ func Disassemble(program []vm.Instr) string {
 	let mut targets = Map[int, bool]{}
 	for i in program {
 		match vm.Target(i) {
-		case Some[int] as t:
-			if t.Value >= 0 && t.Value <= len(program) {
-				targets[t.Value] = true
+		case Some{Value: t}:
+			if t >= 0 && t <= len(program) {
+				targets[t] = true
 			}
 		case None:
 		}
@@ -38,8 +38,8 @@ func text(i vm.Instr, targets Map[int, bool]) string {
 		"push \(p.N)"
 	case vm.Jump, vm.JumpIf, vm.JumpIfNot, vm.Call:
 		let to = match vm.Target(i) {
-		case Some[int] as t:
-			t.Value
+		case Some{Value: t}:
+			t
 		case None:
 			0
 		}

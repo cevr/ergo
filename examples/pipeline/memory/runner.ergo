@@ -24,8 +24,8 @@ func NewFlaky() Flaky { Flaky{failing: Map[int, int]{}, rest: 1, ran: sync.NewRe
 func Run(f Flaky, id string, stage int, attempt int) bool fails pipeline.Offline {
 	f.ran.Update() func(n int) int { n + 1 }
 	let n = match f.failing.Get(stage) {
-	case Some[int] as v:
-		v.Value
+	case Some{Value: v}:
+		v
 	case None:
 		f.rest
 	}

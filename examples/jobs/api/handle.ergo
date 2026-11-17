@@ -86,8 +86,8 @@ func answer(r http.Request) http.Response fails http.NotFound | WrongMethod | ht
 // idOf is the job id of f's path.
 func idOf(f http.Found[Endpoint]) int fails BadId {
 	let text = match f.Params.Get("id") {
-	case Some[string] as s:
-		s.Value
+	case Some{Value: s}:
+		s
 	case None:
 		""
 	}

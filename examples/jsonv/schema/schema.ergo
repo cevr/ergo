@@ -94,7 +94,7 @@ func Join(a Schema, b Schema) Schema {
 // lower is the lower of two minimums, None when either has none.
 func lower(a Option[float64], b Option[float64]) Option[float64] {
 	match (a, b) {
-	case (Some[float64] as x, Some[float64] as y):
+	case (Some as x, Some as y):
 		if x.Value < y.Value { x } else { y }
 	case _:
 		None
@@ -104,7 +104,7 @@ func lower(a Option[float64], b Option[float64]) Option[float64] {
 // upper is the higher of two maximums, None when either has none.
 func upper(a Option[float64], b Option[float64]) Option[float64] {
 	match (a, b) {
-	case (Some[float64] as x, Some[float64] as y):
+	case (Some as x, Some as y):
 		if x.Value > y.Value { x } else { y }
 	case _:
 		None

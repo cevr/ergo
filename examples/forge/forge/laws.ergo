@@ -128,7 +128,7 @@ law ForgeTakesOne(slots []Slot, credit int, name string, n int) {
 func forged(slots []Slot, credit int, name string, refused bool) bool {
 	let s = Heating{Slots: slots, Credit: credit, Until: 30s}
 	match Tried(s, Select{At: 1s, Slot: name}) {
-	case Enter[State] as e:
+	case Enter as e:
 		let before = find(slots, name) catch {
 		case NoSuchSlot:
 			return false
@@ -140,7 +140,7 @@ func forged(slots []Slot, credit int, name string, refused bool) bool {
 		before.Count > 0 && after.Count == before.Count-1 && before.Cost <= credit
 	case Reject:
 		refused
-	case Stay[State], Emit[State, []Slot], Tell[State, []Slot], Ignore, Done[[]Slot]:
+	case Stay, Emit, Tell, Ignore, Done:
 		false
 	}
 }

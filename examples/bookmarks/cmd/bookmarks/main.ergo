@@ -30,28 +30,28 @@ let onlyFlag = flag.OptionalString("tag", "show only the bookmarks with `tag`")
 let remoteFlag = flag.OptionalString("remote", "the server to sync with")
 
 let commands = []flag.Command[Cmd]{
-	flag.Command[Cmd]{
+	flag.Command{
 		Name:     "add",
 		Commands: []flag.Command[Cmd]{},
 		Usage:    "keep a web address",
 		Set:      flag.Set{Name: "bookmarks add", Usage: "", Flags: []flag.Flag{titleFlag, tagFlag}, Args: []flag.ArgSpec{urlArg}},
 		Build:    buildAdd,
 	},
-	flag.Command[Cmd]{
+	flag.Command{
 		Name:     "list",
 		Commands: []flag.Command[Cmd]{},
 		Usage:    "show the bookmarks, newest first",
 		Set:      flag.Set{Name: "bookmarks list", Usage: "", Flags: []flag.Flag{limitFlag, onlyFlag}, Args: []flag.ArgSpec{}},
 		Build:    func(v flag.Values) Cmd { ListCmd{Flags: config.FromFlags(v)} },
 	},
-	flag.Command[Cmd]{
+	flag.Command{
 		Name:     "sync",
 		Commands: []flag.Command[Cmd]{},
 		Usage:    "sign the shelf for the server with the user's token",
 		Set:      flag.Set{Name: "bookmarks sync", Usage: "", Flags: []flag.Flag{remoteFlag}, Args: []flag.ArgSpec{}},
 		Build:    func(v flag.Values) Cmd { SyncCmd{Flags: config.FromFlags(v)} },
 	},
-	flag.Command[Cmd]{
+	flag.Command{
 		Name:     "config",
 		Commands: []flag.Command[Cmd]{},
 		Usage:    "show the configuration in effect",
@@ -62,8 +62,8 @@ let commands = []flag.Command[Cmd]{
 
 func buildAdd(v flag.Values) Cmd {
 	let url = match urlArg.Get(v) {
-	case Some[string] as u:
-		u.Value
+	case Some{Value: u}:
+		u
 	case None:
 		""
 	}
@@ -109,8 +109,8 @@ func token() config.Redacted[settings.Credentials] fails os.Exit needs config.Co
 		return exit(1, p.Text)
 	}
 	match configured {
-	case Some as c:
-		c.Value
+	case Some{Value: c}:
+		c
 	case None:
 		let typed = prompt.Secret("Token") catch {
 		case prompt.NotInteractive:

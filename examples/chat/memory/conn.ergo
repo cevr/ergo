@@ -80,8 +80,8 @@ func Received(c Client) []string {
 	let mut out = []string{}
 	for {
 		match c.outbound.Poll() {
-		case Some[string] as l:
-			out = out.Append(l.Value)
+		case Some{Value: l}:
+			out = out.Append(l)
 		case None:
 			return out
 		}

@@ -62,8 +62,8 @@ law ABurstFansOut(n uint64, acts []int, x int, y int) {
 		let p = g.Particles[len(f.Particles)+i]
 		let head = p.Trail[0]
 		let heading = match p.InitialAngle {
-		case Some[float64] as a:
-			a.Value
+		case Some{Value: a}:
+			a
 		case None:
 			-1.0
 		}

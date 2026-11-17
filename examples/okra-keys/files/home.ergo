@@ -20,8 +20,8 @@ func New(files fs.Files, writes fs.Writes, home Option[string]) Home {
 // path is the store's file, as Node's path.join writes it.
 func path(h Home) string fails keys.StoreFailed {
 	match h.home {
-	case Some[string] as d:
-		filepath.Join([]string{d.Value, ".okra", "keys.json"})
+	case Some{Value: d}:
+		filepath.Join([]string{d, ".okra", "keys.json"})
 	case None:
 		keys.StoreFailed{Message: "HOME environment variable is not set"}
 	}
@@ -36,8 +36,8 @@ func Load(h Home) keys.Keys fails keys.StoreFailed {
 		return keys.Empty()
 	}
 	match keyfile.Decode(text) {
-	case Some[keys.Keys] as k:
-		k.Value
+	case Some{Value: k}:
+		k
 	case None:
 		keys.Empty()
 	}

@@ -17,7 +17,7 @@ func Set() flag.Set {
 // then a person is asked.
 func FromFlags(v flag.Values) Option[plan.Plan] {
 	match name.Get(v) {
-	case Some[string] as n:
+	case Some{Value: n}:
 		let mut chosen = []plan.Feature{}
 		for f in features.Get(v) {
 			for each in plan.Features {
@@ -32,7 +32,7 @@ func FromFlags(v flag.Values) Option[plan.Plan] {
 				l = each
 			}
 		}
-		Some[plan.Plan]{Value: plan.Plan{Name: n.Value, License: l, Features: chosen, Git: git.Get(v)}}
+		Some{Value: plan.Plan{Name: n, License: l, Features: chosen, Git: git.Get(v)}}
 	case None:
 		None
 	}

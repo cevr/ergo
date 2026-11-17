@@ -49,8 +49,8 @@ func MonthDays(y int64, m int64) int64 {
 // month is the month numbered n, 1 to 12.
 func month(n int64) time.Month {
 	match time.MonthOf(int(n)) {
-	case Some[time.Month] as m:
-		m.Value
+	case Some{Value: m}:
+		m
 	case None:
 		Unreachable("a cron month is 1 to 12")
 	}

@@ -23,9 +23,9 @@ func Text(s Summary) string {
 	let mut lines = []string{}
 	lines = lines.Append(row("requests", "\(s.Requests)"+if s.Bad == 0 { "" } else { " (" + BadLines(s.Bad) + ")" }))
 	match s.Span {
-	case Some as sp:
-		lines = lines.Append(row("from", time.Format(sp.Value.First, time.RFC3339)))
-		lines = lines.Append(row("to", time.Format(sp.Value.Last, time.RFC3339)))
+	case Some{Value: sp}:
+		lines = lines.Append(row("from", time.Format(sp.First, time.RFC3339)))
+		lines = lines.Append(row("to", time.Format(sp.Last, time.RFC3339)))
 	case None:
 	}
 	lines = lines.Append(row("bytes", "\(s.Bytes)"))
@@ -37,8 +37,8 @@ func Text(s Summary) string {
 		lines = lines.Append(row("status", strings.Join(classes, "  ")))
 	}
 	match s.Mean {
-	case Some as m:
-		let mut parts = []string{"mean " + access.Seconds(m.Value)}
+	case Some{Value: m}:
+		let mut parts = []string{"mean " + access.Seconds(m)}
 		for q in s.Latency {
 			parts = parts.Append("p\(q.P) " + access.Seconds(q.Value))
 		}

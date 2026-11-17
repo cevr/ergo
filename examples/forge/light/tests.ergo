@@ -21,7 +21,7 @@ test ButtonEndsGreenAtMinGreen {
 	let mut l = machines.Next(Start(), Step(Start(), Tick{At: 31s}))
 	assert Colour(l) == "green" && SinceOf(l) == 30s
 	l = machines.Next(l, Step(l, Button{At: 35s}))
-	assert Deadline(l) == Some[duration]{Value: 50s}
+	assert Deadline(l) == Some{Value: 50s}
 	l = machines.Next(l, Step(l, Tick{At: 49s}))
 	assert Colour(l) == "green"
 	l = machines.Next(l, Step(l, Tick{At: 57s}))

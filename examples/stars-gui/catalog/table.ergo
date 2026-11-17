@@ -92,32 +92,32 @@ func Step(s State, sig Signal) Decision[State, Refused] fails Refused {
 func browse(g Grid, sig Signal) Decision[State, Refused] {
 	match sig {
 	case Move as m:
-		Stay[State]{Next: Browsing{G: Settle(Grid{..g, Cursor: g.Cursor + m.By})}}
+		Stay{Next: Browsing{G: Settle(Grid{..g, Cursor: g.Cursor + m.By})}}
 	case Page as p:
 		let by = if p.Down { g.Height } else { -g.Height }
-		Stay[State]{Next: Browsing{G: Settle(Grid{..g, Cursor: g.Cursor + by, Top: g.Top + by})}}
+		Stay{Next: Browsing{G: Settle(Grid{..g, Cursor: g.Cursor + by, Top: g.Top + by})}}
 	case Home:
-		Stay[State]{Next: Browsing{G: Settle(Grid{..g, Cursor: 0})}}
+		Stay{Next: Browsing{G: Settle(Grid{..g, Cursor: 0})}}
 	case End:
-		Stay[State]{Next: Browsing{G: Settle(Grid{..g, Cursor: len(g.View) - 1})}}
+		Stay{Next: Browsing{G: Settle(Grid{..g, Cursor: len(g.View) - 1})}}
 	case SortBy as k:
 		let key = if k.Column == g.Key.Column { SortKey{Column: k.Column, Descending: !g.Key.Descending} } else { SortKey{Column: k.Column, Descending: false} }
 		let at = idAt(g)
 		let view = Sorted(g.Rows, g.View, key)
-		Stay[State]{Next: Browsing{G: Settle(Grid{..g, View: view, Whole: kept(g.Filter, view), Key: key, Cursor: follow(view, at, g.Cursor)})}}
+		Stay{Next: Browsing{G: Settle(Grid{..g, View: view, Whole: kept(g.Filter, view), Key: key, Cursor: follow(view, at, g.Cursor)})}}
 	case StartFilter:
-		Enter[State]{Next: Filtering{G: g, Before: g.Filter}}
+		Enter{Next: Filtering{G: g, Before: g.Filter}}
 	case Mark:
 		match idAt(g) {
-		case Some[int] as id:
-			Stay[State]{Next: Browsing{G: Grid{..g, Anchor: Some[int]{Value: id.Value}}}}
+		case Some{Value: id}:
+			Stay{Next: Browsing{G: Grid{..g, Anchor: Some{Value: id}}}}
 		case None:
 			Reject
 		}
 	case Extend:
 		match g.Anchor {
-		case Some[int] as a:
-			let from = slices.Index(g.View, a.Value)
+		case Some{Value: a}:
+			let from = slices.Index(g.View, a)
 			if from < 0 || len(g.View) == 0 {
 				return Reject
 			}
@@ -127,19 +127,19 @@ func browse(g Grid, sig Signal) Decision[State, Refused] {
 			for i in lo..hi+1 {
 				picked = picked.Append(g.View[i])
 			}
-			Stay[State]{Next: Browsing{G: Grid{..g, Selected: slices.Sort(picked)}}}
+			Stay{Next: Browsing{G: Grid{..g, Selected: slices.Sort(picked)}}}
 		case None:
 			Reject
 		}
 	case Edit as e:
 		match idAt(g) {
-		case Some[int] as id:
-			Enter[State]{Next: Editing{G: g, Row: id.Value, Column: e.Column, Draft: CellText(CellOf(g.Rows[id.Value], e.Column))}}
+		case Some{Value: id}:
+			Enter{Next: Editing{G: g, Row: id, Column: e.Column, Draft: CellText(CellOf(g.Rows[id], e.Column))}}
 		case None:
 			Reject
 		}
 	case Cancel:
-		Stay[State]{Next: Browsing{G: Grid{..g, Anchor: None, Selected: []int{}}}}
+		Stay{Next: Browsing{G: Grid{..g, Anchor: None, Selected: []int{}}}}
 	case Type, Backspace, Commit:
 		Reject
 	}
@@ -151,18 +151,18 @@ func filtering(f Filtering, sig Signal) Decision[State, Refused] {
 	case Type as t:
 		let next = g.Filter + t.Text
 		if Narrows(g.Filter, next) {
-			return Stay[State]{Next: Filtering{G: Settle(Grid{..g, Filter: next, View: Narrow(g.Rows, g.View, next), Cursor: 0, Top: 0}), Before: f.Before}}
+			return Stay{Next: Filtering{G: Settle(Grid{..g, Filter: next, View: Narrow(g.Rows, g.View, next), Cursor: 0, Top: 0}), Before: f.Before}}
 		}
-		Stay[State]{Next: Filtering{G: refilter(g, next), Before: f.Before}}
+		Stay{Next: Filtering{G: refilter(g, next), Before: f.Before}}
 	case Backspace:
 		if g.Filter == "" {
 			return Reject
 		}
-		Stay[State]{Next: Filtering{G: refilter(g, dropLast(g.Filter)), Before: f.Before}}
+		Stay{Next: Filtering{G: refilter(g, dropLast(g.Filter)), Before: f.Before}}
 	case Commit:
-		Enter[State]{Next: Browsing{G: g}}
+		Enter{Next: Browsing{G: g}}
 	case Cancel:
-		Enter[State]{Next: Browsing{G: refilter(g, f.Before)}}
+		Enter{Next: Browsing{G: refilter(g, f.Before)}}
 	case Move, Page, Home, End, SortBy, StartFilter, Mark, Extend, Edit:
 		Reject
 	}
@@ -172,20 +172,20 @@ func editing(e Editing, sig Signal) Decision[State, Refused] fails Refused {
 	let g = e.G
 	match sig {
 	case Type as t:
-		Stay[State]{Next: Editing{..e, Draft: e.Draft + t.Text}}
+		Stay{Next: Editing{..e, Draft: e.Draft + t.Text}}
 	case Backspace:
 		if e.Draft == "" {
 			return Reject
 		}
-		Stay[State]{Next: Editing{..e, Draft: dropLast(e.Draft)}}
+		Stay{Next: Editing{..e, Draft: dropLast(e.Draft)}}
 	case Commit:
 		let cell = try ParseCell(e.Column, e.Draft)
 		let mut rows = g.Rows
 		rows[e.Row] = Set(rows[e.Row], e.Column, cell)
 		let view = Order(rows, g.Filter, g.Key)
-		Enter[State]{Next: Browsing{G: Settle(Grid{..g, Rows: rows, View: view, Whole: kept(g.Filter, view), Cursor: follow(view, Some[int]{Value: e.Row}, g.Cursor)})}}
+		Enter{Next: Browsing{G: Settle(Grid{..g, Rows: rows, View: view, Whole: kept(g.Filter, view), Cursor: follow(view, Some{Value: e.Row}, g.Cursor)})}}
 	case Cancel:
-		Enter[State]{Next: Browsing{G: g}}
+		Enter{Next: Browsing{G: g}}
 	case Move, Page, Home, End, SortBy, StartFilter, Mark, Extend, Edit:
 		Reject
 	}
@@ -197,8 +197,8 @@ func editing(e Editing, sig Signal) Decision[State, Refused] fails Refused {
 // that widens costs a filter of the catalogue, not a sort.
 func refilter(g Grid, filter string) Grid {
 	let all = match g.Whole {
-	case Some[[]int] as w:
-		w.Value
+	case Some{Value: w}:
+		w
 	case None:
 		Order(g.Rows, "", g.Key)
 	}
@@ -253,14 +253,14 @@ func idAt(g Grid) Option[int] {
 	if len(g.View) == 0 {
 		return None
 	}
-	Some[int]{Value: g.View[g.Cursor]}
+	Some{Value: g.View[g.Cursor]}
 }
 
 // follow is the position of id in view, or cursor when id is not there.
 func follow(view []int, id Option[int], cursor int) int {
 	match id {
-	case Some[int] as i:
-		let at = slices.Index(view, i.Value)
+	case Some{Value: i}:
+		let at = slices.Index(view, i)
 		if at < 0 { cursor } else { at }
 	case None:
 		cursor
@@ -360,8 +360,8 @@ type Table machine[State, Signal] {
 			s = After(s, sig)
 			let g = GridOf(s)
 			match g.Whole {
-			case Some[[]int] as w:
-				if w.Value != Order(g.Rows, "", g.Key) {
+			case Some{Value: w}:
+				if w != Order(g.Rows, "", g.Key) {
 					return false
 				}
 			case None:
@@ -382,13 +382,13 @@ func After(s State, sig Signal) State {
 		return s
 	}
 	match d {
-	case Enter[State] as e:
+	case Enter as e:
 		e.Next
-	case Stay[State] as t:
+	case Stay as t:
 		t.Next
-	case Emit[State, Refused] as m:
+	case Emit as m:
 		m.Next
-	case Ignore, Tell[State, Refused], Reject, Done[Refused]:
+	case Ignore, Tell, Reject, Done:
 		s
 	}
 }

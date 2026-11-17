@@ -57,12 +57,12 @@ func Run() int needs Console | io.Stdin | keypad.Forms {
 		}
 		let d = turn(p, s)
 		match d {
-		case Done[keypad.Output] as done:
+		case Done as done:
 			tell(done.Output)
 			return 0
-		case Enter[keypad.Pad]:
-		case Stay[keypad.Pad]:
-		case Emit[keypad.Pad, keypad.Output], Tell[keypad.Pad, keypad.Output]:
+		case Enter:
+		case Stay:
+		case Emit, Tell:
 		case Ignore:
 		case Reject:
 		}
@@ -112,12 +112,12 @@ func turn(p keypad.Pad, s keypad.Signal) Decision[keypad.Pad, keypad.Output] nee
 	case Ignore:
 		Console.Println("  greyed: \(Signal(s))")
 	case Reject:
-	case Done[keypad.Output]:
-	case Enter[keypad.Pad]:
+	case Done:
+	case Enter:
 		Console.Println("focus \(next.Focus)")
-	case Stay[keypad.Pad], Tell[keypad.Pad, keypad.Output]:
+	case Stay, Tell:
 		Console.Println("\(Signal(s)): \(Fields(after))")
-	case Emit[keypad.Pad, keypad.Output] as e:
+	case Emit as e:
 		tell(e.Output)
 	}
 	d

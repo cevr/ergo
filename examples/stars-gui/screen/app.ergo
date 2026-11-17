@@ -27,7 +27,7 @@ func Step(s catalog.State, e Signal) Decision[catalog.State, catalog.Refused] {
 	case Do as d:
 		let next = catalog.Step(s, d.Signal) catch {
 		case catalog.Refused as r:
-			return Emit[catalog.State, catalog.Refused]{Next: s, Output: r}
+			return Emit{Next: s, Output: r}
 		}
 		next
 	case Retext as r:
@@ -35,7 +35,7 @@ func Step(s catalog.State, e Signal) Decision[catalog.State, catalog.Refused] {
 		case catalog.Browsing:
 			Reject
 		case catalog.Filtering, catalog.Editing:
-			Stay[catalog.State]{Next: Retyped(s, r.Text)}
+			Stay{Next: Retyped(s, r.Text)}
 		}
 	}
 }

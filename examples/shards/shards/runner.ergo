@@ -24,9 +24,9 @@ func runStep(s Run, e RunSignal) Decision[Run, Outcome] {
 	case (Running as r, Answered as a):
 		let answers = r.Answers.Append(a.A)
 		if len(answers) < len(r.Shares) {
-			Stay[Run]{Next: Running{..r, Answers: answers}}
+			Stay{Next: Running{..r, Answers: answers}}
 		} else {
-			Done[Outcome]{Output: OutcomeOf(answers)}
+			Done{Output: OutcomeOf(answers)}
 		}
 	}
 }

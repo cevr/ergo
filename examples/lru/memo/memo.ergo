@@ -14,7 +14,7 @@ type Counts { Hits int, Misses int, Size int }
 
 // New is a Memo that remembers at most capacity results.
 func New[K comparable, V](capacity int) Memo[K, V] fails cache.BadCapacity {
-	Memo[K, V]{results: try cache.New[K, V](capacity), hits: 0, misses: 0}
+	Memo{results: try cache.New[K, V](capacity), hits: 0, misses: 0}
 }
 
 // Get is the result of load(k): the remembered one, or else load's,
@@ -22,9 +22,9 @@ func New[K comparable, V](capacity int) Memo[K, V] fails cache.BadCapacity {
 // so the next Get runs load again.
 func Get[K comparable, V, E, R](m *Memo[K, V], k K, load func(k K) V fails E needs R) V fails E needs R {
 	match m.results.Get(k) {
-	case Some[V] as v:
+	case Some{Value: v}:
 		m.hits += 1
-		v.Value
+		v
 	case None:
 		m.misses += 1
 		let v = try load(k)

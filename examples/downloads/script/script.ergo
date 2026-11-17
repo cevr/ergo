@@ -164,7 +164,7 @@ func watch(m ManagerActor, at int, cancel bool, clock time.Manual, now duration)
 		// A wait with no timer would never end: watch says so and
 		// cancels the file, instead of waiting for ever.
 		let timed = match fetch.Timer(f.State()) {
-		case Some[Timeout[fetch.Signal]]:
+		case Some:
 			true
 		case None:
 			false
@@ -220,11 +220,11 @@ func endAt(m ManagerActor, at int) string {
 // reported is the end at position at of the manager's report.
 func reported[F](e actor.Exit[fetch.Manager, fetch.Report, F], at int) string {
 	match e {
-	case actor.Finished[fetch.Manager, fetch.Report] as f:
+	case actor.Finished as f:
 		if at < len(f.Output.Ends) { fetch.EndText(f.Output.Ends[at]) } else { "?? no end" }
-	case actor.Halted[fetch.Manager]:
+	case actor.Halted:
 		"stopped"
-	case actor.Failed[F]:
+	case actor.Failed:
 		"failed"
 	case actor.Defected:
 		"defected"

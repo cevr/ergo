@@ -14,13 +14,13 @@ func told(p Pad, signals []Signal) []string {
 		let d = Tried(at, s)
 		at = machines.Next(at, d)
 		match d {
-		case Done[Output] as done:
+		case Done as done:
 			out = out.Append(said(done.Output))
 			return out
-		case Emit[Pad, Output] as e:
+		case Emit as e:
 			out = out.Append(said(e.Output))
-		case Enter[Pad]:
-		case Stay[Pad], Tell[Pad, Output]:
+		case Enter:
+		case Stay, Tell:
 		case Ignore:
 			out = out.Append("ignore")
 		case Reject:
@@ -63,13 +63,13 @@ test CodeFormRun {
 	// machines.From keeps every Emit's output, in order.
 	let accepted = []Signal{keys[0], keys[2], keys[3], keys[4], keys[5], keys[6], keys[8]}
 	match try machines.From(Keypad{}, start, accepted) {
-	case machines.Finished[Pad, Output] as f:
+	case machines.Finished as f:
 		let mut emitted = []string{}
 		for o in f.Emitted {
 			emitted = emitted.Append(said(o))
 		}
 		assert strings.Join(emitted, ",") == "code=4,code=42,code=429,code=42,submit code=42" && said(f.Output) == "closed code=42"
-	case machines.Running[Pad, Output]:
+	case machines.Running:
 		assert false
 	}
 }

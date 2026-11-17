@@ -86,13 +86,13 @@ func Audit(s *Screen) bool {
 	}
 	for c in cells {
 		match dense.Unpack(c) {
-		case Some[dense.ID[vt.Style]] as id:
-			seen[id.Value] = maps.GetOr(seen, id.Value, 0) + 1
+		case Some{Value: id}:
+			seen[id] = maps.GetOr(seen, id, 0) + 1
 		case None:
 		}
 	}
 	for id, n in seen {
-		if dense.Uses(s.styles, id) != n || dense.Find(s.styles, dense.Member(s.styles, id)) != (Some[dense.ID[vt.Style]]{Value: id}) {
+		if dense.Uses(s.styles, id) != n || dense.Find(s.styles, dense.Member(s.styles, id)) != (Some{Value: id}) {
 			return false
 		}
 	}

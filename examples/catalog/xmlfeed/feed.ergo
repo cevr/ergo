@@ -13,7 +13,7 @@ func NewFeed() Feed { Feed }
 
 // codec is the catalog's XML form; a feed of more than 64 MiB or nested
 // deeper than 64 elements is not read.
-func codec() xml.Codec[catalog.Catalog] { xml.Codec[catalog.Catalog]{Root: "catalog", MaxBytes: 64 << 20, MaxDepth: 64} }
+func codec() xml.Codec[catalog.Catalog] { xml.Codec{Root: "catalog", MaxBytes: 64 << 20, MaxDepth: 64} }
 
 func Publish(_ Feed, c catalog.Catalog) string { xml.Encode(codec(), c) }
 

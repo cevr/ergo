@@ -31,7 +31,7 @@ func read(args []string) Option[string] fails os.Exit needs io.Stdout {
 		try flag.Exit(err, flag.Usage(set))
 		return None
 	}
-	Some[string]{Value: Journal.Get(v)}
+	Some{Value: Journal.Get(v)}
 }
 
 func main() fails os.Exit needs Ambient {
@@ -44,8 +44,8 @@ func main() fails os.Exit needs Ambient {
 // gives an fstest.Memory.
 func run(args []string, disk fs.Files, writes fs.Writes) fails os.Exit needs io.Stdout | io.Stdin {
 	let path = match try read(args) {
-	case Some[string] as s:
-		s.Value
+	case Some{Value: s}:
+		s
 	case None:
 		return
 	}

@@ -52,8 +52,8 @@ func requestOf(c recordedCase) http.Request {
 
 func headerText(h []http.Field, name string) string {
 	match http.Header(h, name) {
-	case Some as v:
-		v.Value
+	case Some{Value: v}:
+		v
 	case None:
 		""
 	}
@@ -61,7 +61,7 @@ func headerText(h []http.Field, name string) string {
 
 func nullableText(v json.Nullable[string]) string {
 	match v {
-	case json.NonNull[string] as s:
+	case json.NonNull as s:
 		s.Value
 	case json.Null:
 		""

@@ -141,7 +141,7 @@ func applied(r Router, id int) bool {
 		return false
 	}
 	match route.LaneOf(s, "logs") {
-	case Some[route.Lane]:
+	case Some:
 		true
 	case None:
 		false
@@ -163,8 +163,8 @@ law HostSeesItsEntry(n int) {
 			return false
 		}
 		let old = match route.LaneOf(d.State(), "logs") {
-		case Some[route.Lane] as l:
-			l.Value
+		case Some{Value: l}:
+			l
 		case None:
 			return false
 		}
@@ -183,8 +183,8 @@ law HostSeesItsEntry(n int) {
 			return false
 		}
 		let fresh = match route.LaneOf(d.State(), "logs") {
-		case Some[route.Lane] as l:
-			l.Value
+		case Some{Value: l}:
+			l
 		case None:
 			return false
 		}
@@ -205,12 +205,12 @@ law HostSeesItsEntry(n int) {
 			}
 			match o {
 			case route.Delivered as m:
-				carried = Some[route.Delivered]{Value: m}
+				carried = Some{Value: m}
 			case route.Question:
 			}
 		}
 		d.Stop()
-		carried == Some[route.Delivered]{Value: route.Delivered{Topic: "logs", Dest: "disk", Body: "x"}}
+		carried == Some{Value: route.Delivered{Topic: "logs", Dest: "disk", Body: "x"}}
 	}
 }
 

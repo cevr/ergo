@@ -44,24 +44,24 @@ func running(url string, queue []string, ends []End, open bool) Running {
 func StepManager(m Manager, o Order) Decision[Manager, Report] fails Closed {
 	match (m, o) {
 	case (Idle as i, Add as a):
-		Enter[Manager]{Next: running(a.Url, []string{}, i.Ends, true)}
+		Enter{Next: running(a.Url, []string{}, i.Ends, true)}
 	case (Running as r, Add as a):
 		if !r.Open {
 			return Closed{Url: a.Url}
 		}
-		Stay[Manager]{Next: Running{..r, Queue: r.Queue.Append(a.Url)}}
+		Stay{Next: Running{..r, Queue: r.Queue.Append(a.Url)}}
 	case (Idle as i, Drain):
-		Done[Report]{Output: Report{Ends: i.Ends}}
+		Done{Output: Report{Ends: i.Ends}}
 	case (Running as r, Drain):
-		Stay[Manager]{Next: Running{..r, Open: false}}
+		Stay{Next: Running{..r, Open: false}}
 	case (Running as r, Ended as e):
 		let ends = r.Ends.Append(e.End)
 		if len(r.Queue) > 0 {
-			Enter[Manager]{Next: running(r.Queue[0], r.Queue[1:], ends, r.Open)}
+			Enter{Next: running(r.Queue[0], r.Queue[1:], ends, r.Open)}
 		} else if r.Open {
-			Enter[Manager]{Next: Idle{Ends: ends}}
+			Enter{Next: Idle{Ends: ends}}
 		} else {
-			Done[Report]{Output: Report{Ends: ends}}
+			Done{Output: Report{Ends: ends}}
 		}
 	case (Idle, Ended):
 		Ignore

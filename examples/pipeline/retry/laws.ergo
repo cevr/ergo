@@ -23,10 +23,10 @@ func run(trace []machines.Timed[Signal], end duration) Told needs time.Clock | S
 		return Told{Orders: []Order{}, Last: None, At: First(Standard)}
 	}
 	match o {
-	case machines.Running[Attempt, Order] as r:
+	case machines.Running as r:
 		Told{Orders: r.Emitted, Last: None, At: r.State}
-	case machines.Finished[Attempt, Order] as f:
-		Told{Orders: f.Emitted, Last: Some[Order]{Value: f.Output}, At: f.State}
+	case machines.Finished as f:
+		Told{Orders: f.Emitted, Last: Some{Value: f.Output}, At: f.State}
 	}
 }
 
@@ -41,7 +41,7 @@ law GivesUpAfterAttempts(gaps []int) {
 	let mut at = 0s
 	for n in 1..(Standard.Attempts + 1) {
 		let gap = 1ms + (if n-1 < len(gaps) { ms(gaps[n-1]) } else { 0s })
-		trace = trace.Append(machines.Timed[Signal]{At: at + gap, Signal: Failed})
+		trace = trace.Append(machines.Timed{At: at + gap, Signal: Failed})
 		at = at + gap + Delay(Standard, n)
 	}
 	let t = timed(trace, at+1s)
@@ -49,13 +49,13 @@ law GivesUpAfterAttempts(gaps []int) {
 	for n in 2..(Standard.Attempts + 1) {
 		want = want.Append(Again{Try: n})
 	}
-	t.Orders == want && t.Last == Some[Order]{Value: GiveUp{Tries: Standard.Attempts}}
+	t.Orders == want && t.Last == Some{Value: GiveUp{Tries: Standard.Attempts}}
 }
 
 // WaitsItsBackoff: after a failed try the next is ordered exactly when
 // its wait ends: not a moment before.
 law WaitsItsBackoff(early int) {
-	let fail = []machines.Timed[Signal]{machines.Timed[Signal]{At: 0s, Signal: Failed}}
+	let fail = []machines.Timed[Signal]{machines.Timed{At: 0s, Signal: Failed}}
 	let wait = Delay(Standard, 1)
 	let before = timed(fail, wait-1ms-ms(early))
 	let after = timed(fail, wait)

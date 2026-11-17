@@ -50,9 +50,9 @@ func Played(script []Command) State {
 			Reject
 		}
 		match d {
-		case Done[Ending]:
+		case Done:
 			return s
-		case Enter[State], Stay[State], Emit[State, Ending], Tell[State, Ending], Ignore, Reject:
+		case Enter, Stay, Emit, Tell, Ignore, Reject:
 		}
 		s = machines.Next(s, d)
 	}
@@ -116,8 +116,8 @@ law BarredIsTheKey(codes []int, way int) {
 	let g = GameOf(Played(ScriptOf(codes)))
 	let d = world.DirOf(way)
 	match world.ExitOf(g.World, g.At, d) {
-	case Some[world.Exit] as e:
-		let locked = e.Value.Key != "" && Where(g, e.Value.Key) != world.Carried
+	case Some{Value: e}:
+		let locked = e.Key != "" && Where(g, e.Key) != world.Carried
 		let barred = IsBarred(g, d)
 		locked == barred
 	case None:
@@ -146,9 +146,9 @@ law EndIsStopped(codes []int, asking bool) {
 		return false
 	}
 	match d {
-	case Done[Ending] as done:
+	case Done as done:
 		done.Output == Stopped{Moves: g.Moves, At: g.At}
-	case Enter[State], Stay[State], Emit[State, Ending], Tell[State, Ending], Ignore, Reject:
+	case Enter, Stay, Emit, Tell, Ignore, Reject:
 		false
 	}
 }

@@ -96,8 +96,8 @@ func follow[D, F](h *ui.TestHost[catalog.State, screen.Signal, D, F], was Window
 
 func found[D, F](h *ui.TestHost[catalog.State, screen.Signal, D, F], label string) ui.Id[screen.Signal] fails ui.BadPatch {
 	match ui.Find(h, label) {
-	case Some[ui.Id[screen.Signal]] as id:
-		id.Value
+	case Some{Value: id}:
+		id
 	case None:
 		ui.BadPatch{Why: "stars-gui: the window has no " + label}
 	}

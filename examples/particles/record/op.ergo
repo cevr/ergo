@@ -22,7 +22,7 @@ type NoArgs {}
 // NewOp is an Op with no answer and no calls; the recorder's literal makes
 // one per operation.
 func NewOp[A, G]() Op[A, G] {
-	Op[A, G]{calls: sync.NewRef[[]A]([]A{}), answer: sync.NewRef[Option[G]](None)}
+	Op{calls: sync.NewRef[[]A]([]A{}), answer: sync.NewRef[Option[G]](None)}
 }
 
 // Answer makes f the operation's answer from now on.

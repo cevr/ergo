@@ -84,8 +84,8 @@ func Summarize(text fs.Text, workers int) []Station fails Malformed | TooManySta
 				let s = c.Slots[h]
 				let name = fs.Clone(text[s.Start : s.Start+s.Len])
 				let had = match total.Get(name) {
-				case Some[Stats] as v:
-					v.Value
+				case Some{Value: v}:
+					v
 				case None:
 					Empty()
 				}

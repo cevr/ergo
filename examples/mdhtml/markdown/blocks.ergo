@@ -479,14 +479,14 @@ func start(p *parser, s int, container int) int {
 	} else if s == 3 {
 		if !p.indented && at(p, p.nextNonspace) == '<' {
 			match HtmlStart(r) {
-			case Some as e:
+			case Some{Value: e}:
 				let lazy = !p.allClosed && !p.blank && p.blocks[p.tip].kind == Para
-				if !Interrupts(e.Value) && (p.blocks[container].kind == Para || lazy) {
+				if !Interrupts(e) && (p.blocks[container].kind == Para || lazy) {
 					return 0
 				}
 				closeUnmatched(p)
 				let id = addChild(p, RawHtml)
-				p.blocks[id].ends = e.Value
+				p.blocks[id].ends = e
 				return 2
 			case None:
 			}
@@ -516,15 +516,15 @@ func start(p *parser, s int, container int) int {
 	} else if s == 6 {
 		if !p.indented || p.blocks[container].kind == ListBlock {
 			match listMarker(p, container) {
-			case Some as d:
+			case Some{Value: d}:
 				closeUnmatched(p)
 				let t = p.blocks[p.tip]
-				if t.kind != ListBlock || !listsMatch(t.list, d.Value) {
+				if t.kind != ListBlock || !listsMatch(t.list, d) {
 					let l = addChild(p, ListBlock)
-					p.blocks[l].list = d.Value
+					p.blocks[l].list = d
 				}
 				let id = addChild(p, Item)
-				p.blocks[id].list = d.Value
+				p.blocks[id].list = d
 				return 1
 			case None:
 			}
@@ -712,7 +712,7 @@ func listMarker(p *parser, container int) Option[listData] {
 	} else {
 		data.padding = n + spaces
 	}
-	Some[listData]{Value: data}
+	Some{Value: data}
 }
 
 // blankFrom says whether s holds only spaces and tabs from i on.
@@ -815,11 +815,11 @@ func readDefinitions(p *parser, content string) Definitions {
 	let mut more = true
 	for more && len(s) > 0 && s[0] == '[' {
 		match ParseReference(s) {
-		case Some as d:
-			if p.refs.Get(d.Value.Key) == None {
-				p.refs = p.refs.Put(d.Value.Key, d.Value.Ref)
+		case Some{Value: d}:
+			if p.refs.Get(d.Key) == None {
+				p.refs = p.refs.Put(d.Key, d.Ref)
 			}
-			s = strings.Slice(s, d.Value.Len, len(s))
+			s = strings.Slice(s, d.Len, len(s))
 			read = true
 		case None:
 			more = false

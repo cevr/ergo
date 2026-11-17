@@ -41,8 +41,8 @@ func run(args []string) fails os.Exit needs io.Stdout | io.Stdin {
 		}
 	}
 	match o.Choice {
-	case Some[picker.Choice] as c:
-		match c.Value {
+	case Some{Value: c}:
+		match c {
 		case picker.Picked as p:
 			io.Stdout.Println(p.Item)
 		case picker.Cancelled:

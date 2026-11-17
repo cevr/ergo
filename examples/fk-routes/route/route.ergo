@@ -22,8 +22,8 @@ func Print(r Route) string {
 		NestedPath
 	case People as p:
 		match p.Search {
-		case Some[string] as s:
-			"/people?searchText=" + Escape(s.Value)
+		case Some{Value: s}:
+			"/people?searchText=" + Escape(s)
 		case None:
 			"/people"
 		}
@@ -49,9 +49,9 @@ func Parse(path string) Route {
 	let mut rest = path
 	let mut query = ""
 	match strings.Cut(path, "?") {
-	case Some[strings.Halves] as h:
-		rest = h.Value.Before
-		query = h.Value.After
+	case Some{Value: h}:
+		rest = h.Before
+		query = h.After
 	case None:
 	}
 	let mut segs = []string{}
@@ -94,9 +94,9 @@ func Parse(path string) Route {
 func searchOf(query string) Option[string] {
 	for pair in strings.Split(query, "&") {
 		match strings.Cut(pair, "=") {
-		case Some[strings.Halves] as h:
-			if h.Value.Before == "searchText" {
-				return Some[string]{Value: Unescape(strings.ReplaceAll(h.Value.After, "+", " "))}
+		case Some{Value: h}:
+			if h.Before == "searchText" {
+				return Some{Value: Unescape(strings.ReplaceAll(h.After, "+", " "))}
 			}
 		case None:
 		}

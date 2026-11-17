@@ -29,7 +29,7 @@ func Carried(s Courier, sig Carry) Decision[Courier, Delivered] {
 	if m.Body == "crash" {
 		Unreachable("the courier of \(c.Route.Topic) crashed")
 	}
-	Emit[Courier, Delivered]{Next: Open{..c, Sent: c.Sent + 1}, Output: Delivered{Topic: c.Route.Topic, Dest: c.Route.Dest, Body: m.Body}}
+	Emit{Next: Open{..c, Sent: c.Sent + 1}, Output: Delivered{Topic: c.Route.Topic, Dest: c.Route.Dest, Body: m.Body}}
 }
 
 func courierOf(r Route) Courier { Open{Route: r, Sent: 0} }
@@ -60,7 +60,7 @@ func LaneOf(s Router, topic string) Option[Lane] {
 	case Idle as i:
 		for l in i.Lanes {
 			if l.Route.Topic == topic {
-				return Some[Lane]{Value: l}
+				return Some{Value: l}
 			}
 		}
 		None

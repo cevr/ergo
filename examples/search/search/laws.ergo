@@ -16,9 +16,9 @@ law PinsHoldRoom(n int) {
 		return false
 	}
 	match d {
-	case Emit[Search, Output] as e:
+	case Emit as e:
 		have < Room && len(PinsOf(e.Next)) == have+1 && e.Output == Pinned{Name: "Pear.md"}
-	case Enter[Search] as en:
+	case Enter as en:
 		match en.Next {
 		case Problem as p:
 			have >= Room && len(p.Pins) == have

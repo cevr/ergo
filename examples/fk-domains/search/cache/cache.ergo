@@ -26,7 +26,7 @@ type Cache[K comparable, V] { entries Map[K, Entry[V]], recent []K, next int, fr
 // New is an empty cache whose entries are fresh for fresh units of time,
 // and that keeps at most capacity settled entries.
 func New[K comparable, V](fresh int, capacity int) Cache[K, V] {
-	Cache[K, V]{entries: Map[K, Entry[V]]{}, recent: []K{}, next: 0, fresh: fresh, capacity: capacity}
+	Cache{entries: Map[K, Entry[V]]{}, recent: []K{}, next: 0, fresh: fresh, capacity: capacity}
 }
 
 // Look is what a read finds: nothing, a fresh value, a stale one (to show
@@ -58,16 +58,16 @@ func without[K comparable](keys []K, k K) []K {
 func Get[K comparable, V](c Cache[K, V], k K, now int) Got[K, V] {
 	match c.entries.Get(k) {
 	case None:
-		Got[K, V]{Cache: c, Look: Missing}
-	case Some[Entry[V]] as e:
-		match e.Value {
+		Got{Cache: c, Look: Missing}
+	case Some{Value: e}:
+		match e {
 		case Pending as p:
-			Got[K, V]{Cache: c, Look: Waiting{Gen: p.Gen}}
-		case Settled[V] as s:
+			Got{Cache: c, Look: Waiting{Gen: p.Gen}}
+		case Settled as s:
 			if now-s.At < c.fresh {
-				return Got[K, V]{Cache: Cache[K, V]{..c, recent: without(c.recent, k).Append(k)}, Look: Fresh[V]{Value: s.Value}}
+				return Got{Cache: Cache{..c, recent: without(c.recent, k).Append(k)}, Look: Fresh{Value: s.Value}}
 			}
-			Got[K, V]{Cache: c, Look: Stale[V]{Value: s.Value}}
+			Got{Cache: c, Look: Stale{Value: s.Value}}
 		}
 	}
 }
@@ -77,7 +77,7 @@ func Get[K comparable, V](c Cache[K, V], k K, now int) Got[K, V] {
 func Begin[K comparable, V](c Cache[K, V], k K) Begun[K, V] {
 	let mut entries = c.entries
 	entries[k] = Pending{Gen: c.next}
-	Begun[K, V]{Cache: Cache[K, V]{..c, entries: entries, recent: without(c.recent, k), next: c.next + 1}, Gen: c.next}
+	Begun{Cache: Cache{..c, entries: entries, recent: without(c.recent, k), next: c.next + 1}, Gen: c.next}
 }
 
 // Settle takes the answer v of the load gen of k at the time now, when
@@ -86,11 +86,11 @@ func Begin[K comparable, V](c Cache[K, V], k K) Begun[K, V] {
 // more than the capacity are settled.
 func Settle[K comparable, V](c Cache[K, V], k K, gen int, v V, now int) Cache[K, V] {
 	let live = match c.entries.Get(k) {
-	case Some[Entry[V]] as e:
-		match e.Value {
+	case Some{Value: e}:
+		match e {
 		case Pending as p:
 			p.Gen == gen
-		case Settled[V]:
+		case Settled:
 			false
 		}
 	case None:
@@ -100,24 +100,24 @@ func Settle[K comparable, V](c Cache[K, V], k K, gen int, v V, now int) Cache[K,
 		return c
 	}
 	let mut entries = c.entries
-	entries[k] = Settled[V]{Value: v, At: now}
+	entries[k] = Settled{Value: v, At: now}
 	let mut recent = c.recent.Append(k)
 	for len(recent) > c.capacity {
 		entries = entries.Delete(recent[0])
 		recent = recent[1:]
 	}
-	Cache[K, V]{..c, entries: entries, recent: recent}
+	Cache{..c, entries: entries, recent: recent}
 }
 
 // Cut ends the load of k: a pending entry goes, so its answer, when it
 // comes, is not taken. A settled entry stays.
 func Cut[K comparable, V](c Cache[K, V], k K) Cache[K, V] {
 	match c.entries.Get(k) {
-	case Some[Entry[V]] as e:
-		match e.Value {
+	case Some{Value: e}:
+		match e {
 		case Pending:
-			Cache[K, V]{..c, entries: c.entries.Delete(k)}
-		case Settled[V]:
+			Cache{..c, entries: c.entries.Delete(k)}
+		case Settled:
 			c
 		}
 	case None:

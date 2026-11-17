@@ -27,17 +27,17 @@ func ColumnOf(r run.Run) Option[Column] {
 	case run.Unsubmitted:
 		None
 	case run.Queued:
-		Some[Column]{Value: InQueue}
+		Some{Value: InQueue}
 	case run.Running:
-		Some[Column]{Value: InRun}
+		Some{Value: InRun}
 	case run.Failing:
-		Some[Column]{Value: InFailure}
+		Some{Value: InFailure}
 	case run.Done as d:
 		match d.Outcome {
 		case run.Passed:
-			Some[Column]{Value: InPassed}
+			Some{Value: InPassed}
 		case run.GaveUp, run.Cancelled:
-			Some[Column]{Value: InStopped}
+			Some{Value: InStopped}
 		}
 	}
 }
@@ -47,15 +47,15 @@ func ColumnOf(r run.Run) Option[Column] {
 func moved(e run.Event) Option[Column] {
 	match e {
 	case run.Submitted:
-		Some[Column]{Value: InQueue}
+		Some{Value: InQueue}
 	case run.Started, run.Retried:
-		Some[Column]{Value: InRun}
+		Some{Value: InRun}
 	case run.StageFailed:
-		Some[Column]{Value: InFailure}
+		Some{Value: InFailure}
 	case run.Finished:
-		Some[Column]{Value: InPassed}
+		Some{Value: InPassed}
 	case run.Abandoned, run.Stopped:
-		Some[Column]{Value: InStopped}
+		Some{Value: InStopped}
 	case run.StagePassed:
 		None
 	}
@@ -91,9 +91,9 @@ func put(v View, c Column, id string) View {
 // run takes it out of its column and puts it last in the new one.
 func Apply(v View, id string, e run.Event) View {
 	match moved(e) {
-	case Some[Column] as c:
+	case Some{Value: c}:
 		let out = View{Queued: without(v.Queued, id), Running: without(v.Running, id), Failing: without(v.Failing, id), Passed: without(v.Passed, id), Stopped: without(v.Stopped, id)}
-		put(out, c.Value, id)
+		put(out, c, id)
 	case None:
 		v
 	}
@@ -105,14 +105,14 @@ func Of(order []string, runs Map[string, run.Run]) View {
 	let mut v = Empty
 	for id in order {
 		let r = match runs.Get(id) {
-		case Some[run.Run] as s:
-			s.Value
+		case Some{Value: s}:
+			s
 		case None:
 			continue
 		}
 		match ColumnOf(r) {
-		case Some[Column] as c:
-			v = put(v, c.Value, id)
+		case Some{Value: c}:
+			v = put(v, c, id)
 		case None:
 		}
 	}

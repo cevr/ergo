@@ -55,37 +55,37 @@ type Twice {}
 func DefineStep(s Shape, u Use) Decision[Shape, Refusal] {
 	match (s, u) {
 	case (Absent, Pass):
-		Enter[Shape]{Next: Implicit}
+		Enter{Next: Implicit}
 	case (Absent, Open):
-		Enter[Shape]{Next: Header}
+		Enter{Next: Header}
 	case (Absent, Append):
-		Enter[Shape]{Next: Tables}
+		Enter{Next: Tables}
 	case (Absent, Dot):
-		Enter[Shape]{Next: Dotted}
+		Enter{Next: Dotted}
 	case (Absent, Set):
-		Enter[Shape]{Next: Closed}
+		Enter{Next: Closed}
 	case (_, Set):
-		Done[Refusal]{Output: Twice}
+		Done{Output: Twice}
 	case (Implicit, Pass), (Header, Pass), (Dotted, Pass), (Tables, Pass), (Tables, Append), (Dotted, Dot):
-		Stay[Shape]{Next: s}
+		Stay{Next: s}
 	case (Implicit, Open):
-		Enter[Shape]{Next: Header}
+		Enter{Next: Header}
 	case (Implicit, Dot):
-		Enter[Shape]{Next: Dotted}
+		Enter{Next: Dotted}
 	case (Header, Open):
-		Done[Refusal]{Output: Twice}
+		Done{Output: Twice}
 	case (Implicit, Append), (Header, Append), (Dotted, Append):
-		Done[Refusal]{Output: Conflict{Why: "is a table, not an array of tables"}}
+		Done{Output: Conflict{Why: "is a table, not an array of tables"}}
 	case (Header, Dot):
-		Done[Refusal]{Output: Conflict{Why: "is a table a header defined, which dotted keys cannot extend"}}
+		Done{Output: Conflict{Why: "is a table a header defined, which dotted keys cannot extend"}}
 	case (Dotted, Open):
-		Done[Refusal]{Output: Conflict{Why: "is a table dotted keys defined, which a header cannot define"}}
+		Done{Output: Conflict{Why: "is a table dotted keys defined, which a header cannot define"}}
 	case (Tables, Open):
-		Done[Refusal]{Output: Conflict{Why: "is an array of tables, not a table"}}
+		Done{Output: Conflict{Why: "is an array of tables, not a table"}}
 	case (Tables, Dot):
-		Done[Refusal]{Output: Conflict{Why: "is an array of tables, which dotted keys cannot extend"}}
+		Done{Output: Conflict{Why: "is an array of tables, which dotted keys cannot extend"}}
 	case (Closed, Open), (Closed, Append), (Closed, Pass), (Closed, Dot):
-		Done[Refusal]{Output: Conflict{Why: "is a value, so nothing can be added to it"}}
+		Done{Output: Conflict{Why: "is a value, so nothing can be added to it"}}
 	}
 }
 
@@ -105,9 +105,9 @@ type Definition machine[Shape, Use] {
 		let uses = []Use{Pass, Open, Append, Dot, Set}
 		let u = uses[if pick < 0 { -(pick % 5) } else { pick % 5 }]
 		match DefineStep(Closed, u) {
-		case Done[Refusal]:
+		case Done:
 			true
-		case Enter[Shape], Stay[Shape], Emit[Shape, Refusal], Tell[Shape, Refusal], Ignore, Reject:
+		case Enter, Stay, Emit, Tell, Ignore, Reject:
 			false
 		}
 	},
@@ -117,9 +117,9 @@ type Definition machine[Shape, Use] {
 		let shapes = []Shape{Implicit, Header, Dotted, Tables, Closed}
 		let s = shapes[if pick < 0 { -(pick % 5) } else { pick % 5 }]
 		match DefineStep(s, Set) {
-		case Done[Refusal] as d:
+		case Done as d:
 			d.Output == Twice
-		case Enter[Shape], Stay[Shape], Emit[Shape, Refusal], Tell[Shape, Refusal], Ignore, Reject:
+		case Enter, Stay, Emit, Tell, Ignore, Reject:
 			false
 		}
 	},

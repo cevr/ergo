@@ -102,8 +102,8 @@ law StepFollowsTheModel(seed int, steps int) {
 			}
 		}
 		match fresh {
-		case Some[Warning] as w:
-			if s.Warnings[0] != w.Value {
+		case Some{Value: w}:
+			if s.Warnings[0] != w {
 				return false
 			}
 		case None:

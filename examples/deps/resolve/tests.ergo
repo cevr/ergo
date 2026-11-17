@@ -81,8 +81,8 @@ test WhyIsTheShortestChain {
 	with context { Index: registry } {
 		let p = try Resolve(root)
 		match Why(p, root, "log") {
-		case Some[[]Pin] as chain:
-			assert len(chain.Value) == 2 && chain.Value[0].Name == "web" && chain.Value[1].Name == "log"
+		case Some{Value: chain}:
+			assert len(chain) == 2 && chain[0].Name == "web" && chain[1].Name == "log"
 		case None:
 			assert false
 		}

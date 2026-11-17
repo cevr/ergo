@@ -86,7 +86,7 @@ test IncludeCycleNamesTheChain {
 
 test FrontMatterIsRead {
 	let p = try ParsePage("a.md", "---\ntitle: Hello: world\nlayout: post\n---\n# Hi\n")
-	assert TitleOf(p) == "Hello: world" && p.Meta.Get("layout") == (Some[string]{Value: "post"}) && p.Body == "# Hi\n"
+	assert TitleOf(p) == "Hello: world" && p.Meta.Get("layout") == (Some{Value: "post"}) && p.Body == "# Hi\n"
 	let plain = try ParsePage("b.md", "no front matter")
 	assert TitleOf(plain) == "b.md" && plain.Body == "no front matter"
 }
@@ -123,8 +123,8 @@ func ReadTemplate(f files, name string) string fails Unreadable { try read(f.tem
 
 func read(m Map[string, string], key string) string fails Unreadable {
 	match m.Get(key) {
-	case Some[string] as t:
-		t.Value
+	case Some{Value: t}:
+		t
 	case None:
 		Unreadable{Path: key, Reason: "no such file"}
 	}

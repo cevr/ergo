@@ -15,17 +15,17 @@ type Conflict { ID string, Status string, Event string }
 func Step(s Status, e Event) Decision[Status, Never] {
 	match (s, e) {
 	case (Pending, Approve):
-		Enter[Status]{Next: Approved}
+		Enter{Next: Approved}
 	case (Pending, Cancel):
-		Enter[Status]{Next: Cancelled}
+		Enter{Next: Cancelled}
 	case (Pending, Release):
 		Reject
 	case (Approved, Approve):
 		Ignore
 	case (Approved, Release):
-		Enter[Status]{Next: Live}
+		Enter{Next: Live}
 	case (Approved, Cancel):
-		Enter[Status]{Next: Cancelled}
+		Enter{Next: Cancelled}
 	case (Live | Cancelled, Approve | Release | Cancel):
 		Reject
 	}
@@ -90,11 +90,11 @@ func EventName(e Event) string {
 func EventNamed(name string) Option[Event] {
 	match name {
 	case "approve":
-		Some[Event]{Value: Approve}
+		Some{Value: Approve}
 	case "release":
-		Some[Event]{Value: Release}
+		Some{Value: Release}
 	case "cancel":
-		Some[Event]{Value: Cancel}
+		Some{Value: Cancel}
 	case _:
 		None
 	}

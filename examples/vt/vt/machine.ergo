@@ -69,7 +69,7 @@ func completed(k Counts) Counts {
 // transition's action.
 func Step(p Parse, c Class) Decision[Parse, Act] {
 	let t, k = Advance(p, c)
-	Emit[Parse, Act]{Next: Parse{At: t.To, Counts: k}, Output: t.Do}
+	Emit{Next: Parse{At: t.To, Counts: k}, Output: t.Do}
 }
 
 // Parser is the VT parser as a machine. Its states and its byte classes

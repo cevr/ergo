@@ -90,18 +90,18 @@ law PercentileIsARank(seed int, p int) {
 	}
 	let q = 1 + (if p < 0 { -(p + 1) } else { p })%100
 	match (Percentile(values, q), Percentile(values, if q < 100 { q + 1 } else { 100 })) {
-	case (Some[float64] as v, Some[float64] as w):
+	case (Some{Value: v}, Some{Value: w}):
 		let mut below = 0
 		let mut found = false
 		for x in values {
-			if x <= v.Value {
+			if x <= v {
 				below += 1
 			}
-			if x == v.Value {
+			if x == v {
 				found = true
 			}
 		}
-		found && below*100 >= q*len(values) && v.Value <= w.Value
+		found && below*100 >= q*len(values) && v <= w
 	case (_, _):
 		false
 	}

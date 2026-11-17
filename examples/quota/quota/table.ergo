@@ -64,7 +64,7 @@ func Empty() Table {
 // Open is b with the volume id, at zero, which may go down to floor.
 func Open(b Table, id string, floor int64) Table fails VolumeExists | BadFloor {
 	match b.floors.Get(id) {
-	case Some[int64]:
+	case Some:
 		return VolumeExists{ID: id}
 	case None:
 	}
@@ -81,8 +81,8 @@ func Open(b Table, id string, floor int64) Table fails VolumeExists | BadFloor {
 // SizeOf is the size of id in b.
 func SizeOf(b Table, id string) int64 fails UnknownVolume {
 	match b.sizes.Get(id) {
-	case Some[int64] as v:
-		v.Value
+	case Some{Value: v}:
+		v
 	case None:
 		UnknownVolume{ID: id}
 	}
@@ -91,8 +91,8 @@ func SizeOf(b Table, id string) int64 fails UnknownVolume {
 // floor is the lowest size id may have in b.
 func floor(b Table, id string) int64 fails UnknownVolume {
 	match b.floors.Get(id) {
-	case Some[int64] as v:
-		v.Value
+	case Some{Value: v}:
+		v
 	case None:
 		UnknownVolume{ID: id}
 	}
@@ -109,11 +109,11 @@ func Same(r Record, t Move) bool {
 // volumes, and the floor of From.
 func Apply(b Table, t Move) (Table, Record) fails KeyReused | BadSize | SameVolume | UnknownVolume | NoSpace {
 	match b.records.Get(t.Key) {
-	case Some[Record] as r:
-		if Same(r.Value, t) {
-			return (b, r.Value)
+	case Some{Value: r}:
+		if Same(r, t) {
+			return (b, r)
 		}
-		return KeyReused{Key: t.Key, Was: r.Value}
+		return KeyReused{Key: t.Key, Was: r}
 	case None:
 	}
 	if t.Size <= 0 {

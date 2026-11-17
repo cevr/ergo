@@ -44,9 +44,9 @@ func Turned(m game.Mode, signals []game.Signal) (game.Mode, bool) needs Random {
 	for s in signals.Append(game.Tick) {
 		let d = game.Step(at, s)
 		match d {
-		case Done[int]:
+		case Done:
 			return (at, true)
-		case Enter[game.Mode], Stay[game.Mode], Emit[game.Mode, int], Tell[game.Mode, int], Ignore, Reject:
+		case Enter, Stay, Emit, Tell, Ignore, Reject:
 		}
 		at = machines.Next(at, d)
 	}
@@ -97,8 +97,8 @@ func Live(w int, h int, period duration) game.Mode needs io.Stdin | io.Stdout | 
 		let mut waiting = []game.Signal{}
 		for {
 			match keys.Poll() {
-			case Some[game.Signal] as s:
-				waiting = waiting.Append(s.Value)
+			case Some{Value: s}:
+				waiting = waiting.Append(s)
 			case None:
 				break
 			}

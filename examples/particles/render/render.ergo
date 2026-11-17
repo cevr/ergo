@@ -25,8 +25,8 @@ func Box(w world.World) []string {
 	for p in w.Particles() {
 		let cell = p.Y*w.Width() + p.X
 		let n = match counts.Get(cell) {
-		case Some[int] as c:
-			c.Value
+		case Some{Value: c}:
+			c
 		case None:
 			0
 		}
@@ -38,8 +38,8 @@ func Box(w world.World) []string {
 		let mut row = "|"
 		for x in 0..w.Width() {
 			let n = match counts.Get(y*w.Width() + x) {
-			case Some[int] as c:
-				c.Value
+			case Some{Value: c}:
+				c
 			case None:
 				0
 			}

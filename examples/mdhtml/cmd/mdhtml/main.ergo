@@ -36,8 +36,8 @@ let set = flag.Set{
 // source is the Markdown text: the file, or standard input.
 func source(file Option[string]) string fails os.Exit needs fs.Files | io.Stdin {
 	match file {
-	case Some as f:
-		fs.Files.ReadFile(f.Value) catch {
+	case Some{Value: f}:
+		fs.Files.ReadFile(f) catch {
 		case fs.NotFound as n:
 			return os.Exit{Code: 1, Message: "mdhtml: no file \(n.Path)"}
 		case fs.Denied as d:

@@ -36,7 +36,7 @@ func New[K comparable, V](capacity int) Cache[K, V] fails BadCapacity {
 		return BadCapacity{Capacity: capacity}
 	}
 	let none = arena.Null[node[K, V]]()
-	Cache[K, V]{capacity: capacity, index: Map[K, arena.Ref[node[K, V]]]{}, nodes: arena.New[node[K, V]](), head: none, tail: none}
+	Cache{capacity: capacity, index: Map[K, arena.Ref[node[K, V]]]{}, nodes: arena.New[node[K, V]](), head: none, tail: none}
 }
 
 // Capacity is the most entries c holds.
@@ -48,9 +48,9 @@ func Len[K comparable, V](c Cache[K, V]) int { len(c.index) }
 // Get is the value of k, and makes k the most recently used entry.
 func Get[K comparable, V](c *Cache[K, V], k K) Option[V] {
 	match c.index.Get(k) {
-	case Some[arena.Ref[node[K, V]]] as at:
-		let n = c.nodeAt(at.Value)
-		c.touch(at.Value, n.prev, n.next)
+	case Some{Value: at}:
+		let n = c.nodeAt(at)
+		c.touch(at, n.prev, n.next)
 		Some{n.value}
 	case None:
 		None
@@ -61,8 +61,8 @@ func Get[K comparable, V](c *Cache[K, V], k K) Option[V] {
 // because an arena read does (std arena.Get).
 func Peek[K comparable, V](c *Cache[K, V], k K) Option[V] {
 	match c.index.Get(k) {
-	case Some[arena.Ref[node[K, V]]] as at:
-		Some{c.nodeAt(at.Value).value}
+	case Some{Value: at}:
+		Some{c.nodeAt(at).value}
 	case None:
 		None
 	}
@@ -73,13 +73,13 @@ func Peek[K comparable, V](c *Cache[K, V], k K) Option[V] {
 // returns it.
 func Put[K comparable, V](c *Cache[K, V], k K, v V) Option[Entry[K, V]] {
 	match c.index.Get(k) {
-	case Some[arena.Ref[node[K, V]]] as at:
-		let n = c.nodeAt(at.Value)
-		c.nodes.Update(at.Value, func(p *node[K, V]) { p.value = v }) catch {
+	case Some{Value: at}:
+		let n = c.nodeAt(at)
+		c.nodes.Update(at, func(p *node[K, V]) { p.value = v }) catch {
 		case arena.Stale:
 			Unreachable("the cache holds a link to a freed node")
 		}
-		c.touch(at.Value, n.prev, n.next)
+		c.touch(at, n.prev, n.next)
 		return None
 	case None:
 	}
@@ -87,9 +87,9 @@ func Put[K comparable, V](c *Cache[K, V], k K, v V) Option[Entry[K, V]] {
 	if len(c.index) == c.capacity {
 		let old = c.release(c.tail)
 		c.index = c.index.Delete(old.key)
-		evicted = Some{Entry[K, V]{Key: old.key, Value: old.value}}
+		evicted = Some{Entry{Key: old.key, Value: old.value}}
 	}
-	let at = c.nodes.Put(node[K, V]{key: k, value: v, prev: arena.Null[node[K, V]](), next: c.head})
+	let at = c.nodes.Put(node{key: k, value: v, prev: arena.Null[node[K, V]](), next: c.head})
 	c.index[k] = at
 	c.pushed(at)
 	evicted
@@ -98,8 +98,8 @@ func Put[K comparable, V](c *Cache[K, V], k K, v V) Option[Entry[K, V]] {
 // Remove drops k from c, and reports whether it was there.
 func Remove[K comparable, V](c *Cache[K, V], k K) bool {
 	match c.index.Get(k) {
-	case Some[arena.Ref[node[K, V]]] as at:
-		let _ = c.release(at.Value)
+	case Some{Value: at}:
+		let _ = c.release(at)
 		c.index = c.index.Delete(k)
 		true
 	case None:
@@ -113,7 +113,7 @@ func Entries[K comparable, V](c *Cache[K, V]) []Entry[K, V] {
 	let mut at = c.head
 	for at != arena.Null[node[K, V]]() {
 		let n = c.nodeAt(at)
-		out = out.Append(Entry[K, V]{Key: n.key, Value: n.value})
+		out = out.Append(Entry{Key: n.key, Value: n.value})
 		at = n.next
 	}
 	out

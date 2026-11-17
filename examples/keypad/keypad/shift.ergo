@@ -24,22 +24,22 @@ func ShiftStep(m Mode, t Tap) Decision[Mode, Never] {
 	case ShiftTap as s:
 		match m {
 		case Lower:
-			Enter[Mode]{Next: ShiftOnce{At: s.At}}
+			Enter{Next: ShiftOnce{At: s.At}}
 		case ShiftOnce as o:
 			if s.At >= o.At && s.At-o.At <= CapsWindow {
-				Enter[Mode]{Next: Caps}
+				Enter{Next: Caps}
 			} else {
-				Enter[Mode]{Next: Lower}
+				Enter{Next: Lower}
 			}
 		case Caps:
-			Enter[Mode]{Next: Lower}
+			Enter{Next: Lower}
 		}
 	case Typed:
 		match m {
 		case Lower:
 			Ignore
 		case ShiftOnce:
-			Enter[Mode]{Next: Lower}
+			Enter{Next: Lower}
 		case Caps:
 			Ignore
 		}

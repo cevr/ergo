@@ -13,11 +13,11 @@ import time
 law ReviewGatesFile(leader bool, overnight bool, agreed bool, pass Pass) {
 	let r = Review{Leader: leader, Overnight: overnight, Agreed: agreed, Pass: pass}
 	match Step(r, File) {
-	case Enter[Stage] as e:
+	case Enter as e:
 		leader && agreed && e.Next == Filing{Overnight: overnight, Allowance: granted(pass)}
 	case Ignore:
 		!(leader && agreed)
-	case Stay[Stage], Reject:
+	case Stay, Reject:
 		false
 	}
 }
@@ -26,11 +26,11 @@ law ReviewGatesFile(leader bool, overnight bool, agreed bool, pass Pass) {
 // and keeps the trip's kind; a stage that is not open ignores it.
 law CancelFromEveryOpenStep(s Stage) {
 	match Step(s, Cancel) {
-	case Enter[Stage] as e:
+	case Enter as e:
 		Open(s) && e.Next == Cancelled{Overnight: Overnight(s)}
 	case Ignore:
 		!Open(s)
-	case Stay[Stage], Reject:
+	case Stay, Reject:
 		false
 	}
 }
@@ -53,7 +53,7 @@ law EditClearsOnlyARefusal(leader bool, agreed bool, pass Pass) {
 law CodesIgnoreCaseAndSpace(a Allowance, pad int where 0 <= pad && pad <= 3, lower bool) {
 	let spaces = strings.Repeat(" ", pad)
 	let typed = if lower { strings.ToLower(Code(a)) } else { Code(a) }
-	ParseCode(spaces+typed+spaces) == Some[Allowance]{Value: a} && ParseCode(Code(a)+"X") == None
+	ParseCode(spaces+typed+spaces) == Some{Value: a} && ParseCode(Code(a)+"X") == None
 }
 
 // FilingTakesASecond: a filed permit is confirmed when the office answers,
@@ -81,7 +81,7 @@ func filedAt(end duration) Stage needs time.Clock | Scheduler {
 	let filing = []Signal{Chose{Overnight: false}, Continue, Led{On: true}, Continue, Agreed{On: true}, File}
 	let mut trace = []machines.Timed[Signal]{}
 	for sig in filing {
-		trace = trace.Append(machines.Timed[Signal]{At: 0s, Signal: sig})
+		trace = trace.Append(machines.Timed{At: 0s, Signal: sig})
 	}
 	let o = machines.RunTimed(Wizard{}, trace, end) catch {
 	case machines.Rejected:

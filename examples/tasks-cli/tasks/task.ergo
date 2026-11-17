@@ -45,13 +45,13 @@ func PriorityName(p Priority) string {
 func PriorityNamed(name string) Option[Priority] {
 	match name {
 	case "low":
-		Some[Priority]{Value: Low}
+		Some{Value: Low}
 	case "medium":
-		Some[Priority]{Value: Medium}
+		Some{Value: Medium}
 	case "high":
-		Some[Priority]{Value: High}
+		Some{Value: High}
 	case "urgent":
-		Some[Priority]{Value: Urgent}
+		Some{Value: Urgent}
 	case _:
 		None
 	}

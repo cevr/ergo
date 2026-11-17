@@ -67,7 +67,7 @@ func Step(b Block, s Signal) Decision[Block, Manifest] fails BadLine {
 		if m.Project == "" {
 			return BadLine{No: 0, Text: "", Reason: "the manifest has no project line"}
 		}
-		Done[Manifest]{Output: m}
+		Done{Output: m}
 	case Line as l:
 		try line(b, l)
 	}
@@ -89,7 +89,7 @@ func line(b Block, l Line) Decision[Block, Manifest] fails BadLine {
 		if m.Project != "" {
 			return BadLine{No: l.No, Text: l.Text, Reason: "a second project line"}
 		}
-		Enter[Block]{Next: InProject{M: Manifest{..m, Project: words[1]}}}
+		Enter{Next: InProject{M: Manifest{..m, Project: words[1]}}}
 	case ("package", false):
 		if len(words) != 3 {
 			return BadLine{No: l.No, Text: l.Text, Reason: "write package NAME VERSION"}
@@ -104,7 +104,7 @@ func line(b Block, l Line) Decision[Block, Manifest] fails BadLine {
 			}
 		}
 		let release = resolve.Release{Name: words[1], V: v, Needs: []resolve.Requirement{}}
-		Enter[Block]{Next: InRelease{M: Manifest{..m, Releases: m.Releases.Append(release)}}}
+		Enter{Next: InRelease{M: Manifest{..m, Releases: m.Releases.Append(release)}}}
 	case ("needs", true):
 		if len(words) < 2 {
 			return BadLine{No: l.No, Text: l.Text, Reason: "write needs NAME [CONSTRAINT]"}
@@ -118,9 +118,9 @@ func line(b Block, l Line) Decision[Block, Manifest] fails BadLine {
 		case Top:
 			BadLine{No: l.No, Text: l.Text, Reason: "a needs line belongs under a project or package line"}
 		case InProject:
-			Stay[Block]{Next: InProject{M: Manifest{..m, Root: m.Root.Append(r)}}}
+			Stay{Next: InProject{M: Manifest{..m, Root: m.Root.Append(r)}}}
 		case InRelease:
-			Stay[Block]{Next: InRelease{M: withNeed(m, r)}}
+			Stay{Next: InRelease{M: withNeed(m, r)}}
 		}
 	case (_, true):
 		BadLine{No: l.No, Text: l.Text, Reason: "an indented line is a needs line"}
@@ -132,8 +132,8 @@ func line(b Block, l Line) Decision[Block, Manifest] fails BadLine {
 // stripComment is text up to a #.
 func stripComment(text string) string {
 	match strings.Cut(text, "#") {
-	case Some[strings.Halves] as h:
-		h.Value.Before
+	case Some{Value: h}:
+		h.Before
 	case None:
 		text
 	}
@@ -159,9 +159,9 @@ func Read(text string) Manifest fails BadLine {
 		Unreachable("Step never rejects: a bad line fails BadLine")
 	}
 	match o {
-	case machines.Finished[Block, Manifest] as f:
+	case machines.Finished as f:
 		f.Output
-	case machines.Running[Block, Manifest]:
+	case machines.Running:
 		Unreachable("the last signal is End, and Step ends every End with Done or BadLine")
 	}
 }

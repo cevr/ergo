@@ -15,9 +15,9 @@ let HelpText = []string{
 func Describe(g Game) []string {
 	let mut lines = []string{}
 	match world.RoomOf(g.World, g.At) {
-	case Some[world.Room] as r:
-		lines = lines.Append("== " + r.Value.Name + " ==")
-		lines = lines.Append(r.Value.Text)
+	case Some{Value: r}:
+		lines = lines.Append("== " + r.Name + " ==")
+		lines = lines.Append(r.Text)
 	case None:
 		lines = lines.Append("== " + g.At + " ==")
 	}
@@ -28,7 +28,7 @@ func Describe(g Game) []string {
 	let mut ways = []string{}
 	for d in world.Dirs {
 		match world.ExitOf(g.World, g.At, d) {
-		case Some[world.Exit]:
+		case Some:
 			ways = ways.Append(world.DirName(d))
 		case None:
 		}
@@ -80,9 +80,9 @@ func Failure(r Refusal) string {
 // Say is what the player is told after line moved s by d.
 func Say(s State, line string, d Decision[State, Ending]) []string {
 	match d {
-	case Done[Ending] as done:
+	case Done as done:
 		[]string{EndText(done.Output)}
-	case Enter[State] as e:
+	case Enter as e:
 		match (s, e.Next) {
 		case (_, Asking):
 			[]string{"Really quit? (y/n)"}
@@ -91,7 +91,7 @@ func Say(s State, line string, d Decision[State, Ending]) []string {
 		case (Exploring, Exploring as x):
 			Describe(x.G)
 		}
-	case Stay[State] as st:
+	case Stay as st:
 		let g = GameOf(st.Next)
 		let c = Parse(line) catch {
 		case Unknown, Missing, NoWay:
@@ -111,7 +111,7 @@ func Say(s State, line string, d Decision[State, Ending]) []string {
 		case Go, Quit, Blank:
 			[]string{}
 		}
-	case Emit[State, Ending], Tell[State, Ending]:
+	case Emit, Tell:
 		Unreachable("Step never emits: what a step tells is worked out here")
 	case Ignore, Reject:
 		[]string{}

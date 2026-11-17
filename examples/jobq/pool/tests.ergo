@@ -73,6 +73,6 @@ test AgreesWithTheVirtualRun(c int, ns []int) {
 		}
 	}
 	for r in rs {
-		assert want.Get(r.ID) == Some[string]{Value: kind(r.Out)}
+		assert want.Get(r.ID) == Some{Value: kind(r.Out)}
 	}
 }
