@@ -248,12 +248,14 @@ func (b *irBuilder) callParts(x *syntax.CallExpr, stmt bool) ([]*irStmt, *irExpr
 		}
 		return pre, mark(&irExpr{K: "call", Pos: p, Name: b.ownedCallName(x, f, fd.name), T: b.typeArgs(c, x), Args: irArgs}), !fd.pure
 	case check.CallGoError:
-		if c.Name != "go.New" || len(x.Args) != 0 {
-			irNo("call of %s", c.Name)
+		// go.New[T]() is the go qualifier's call whose value is a
+		// go.Ref[T] (go.Is is a bool, go.As an Option): Go's new(T), as
+		// the emitter writes it (gocall.go goErrorCall; GBX1), a fresh
+		// zero T at each call. It charges go.Foreign, so it is no pure
+		// call.
+		if _, isRef := check.GoRefElem(b.l.info.Types[x]); !isRef || len(x.Args) != 0 {
+			irNo("call of a go qualifier function")
 		}
-		// go.New[T]() is Go's new(T), as the emitter writes it
-		// (gocall.go goErrorCall; GBX1): a fresh zero T at each call.
-		// It charges go.Foreign, so it is no pure call.
 		return nil, &irExpr{K: "builtin", Pos: p, Name: "new", T: b.goType(c.Type, x)}, true
 	case check.CallOp:
 		return b.opCall(x, c, p) // ir_pkg.go
