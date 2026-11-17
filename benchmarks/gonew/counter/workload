@@ -1,0 +1,6 @@
+# scripts/opcount: `gonew bench counter N` makes N Go atomic counters with
+# go.New, adds to each and sums them; the control does it with new.
+unit op
+sizes 409600 2457600
+args bench counter {n}
+control benchmarks/gonew/testdata/control

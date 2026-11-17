@@ -1,0 +1,6 @@
+# scripts/opcount: `gonew bench counterfloor N` is counter against the
+# floor: the control sums a plain int64 per counter, with no atomic.
+unit op
+sizes 409600 2457600
+args bench counterfloor {n}
+control benchmarks/gonew/testdata/control

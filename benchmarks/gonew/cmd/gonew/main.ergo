@@ -1,0 +1,44 @@
+// gonew makes N Go atomic counters through a constructor with no row
+// (GBX1b), adds to each and sums them: the receipt of go.New and of a Go
+// type of import go on the IR (Counter, G4). Its hand Go twin is
+// ../../testdata/control: new(atomic.Int64) per counter for `counter`,
+// and a plain int64 with no atomic for `counterfloor` (the floor: one
+// task, no counter shared).
+//
+//	gonew bench counter N
+//	go run ./scripts/opcount -control -rounds 5 benchmarks/gonew/counter
+
+import go sync/atomic
+import os
+import strconv
+
+// Counter is a new Go atomic counter. It charges go.Foreign until GBX1b's
+// memory-only rule reaches this line.
+func Counter() go.Ref[atomic.Int64] needs go.Foreign {
+	go.New[atomic.Int64]()
+}
+
+// sum makes n counters, adds i to the i-th and sums their loads.
+func sum(n int) int64 needs go.Foreign {
+	let mut total int64 = 0
+	for i in 0..n {
+		let c = Counter()
+		c.Add(int64(i))
+		total = total + c.Load()
+	}
+	total
+}
+
+func main() fails os.Exit needs Console | Ambient | go.Foreign {
+	with context { os.Process: os.NewHost() } {
+		let args = os.Process.Args()
+		if len(args) != 3 || args[0] != "bench" || (args[1] != "counter" && args[1] != "counterfloor") {
+			return os.Exit{Code: 2, Message: "usage: gonew bench counter|counterfloor N"}
+		}
+		let n = strconv.Atoi(args[2]) catch {
+		case strconv.Malformed, strconv.OutOfRange:
+			return os.Exit{Code: 2, Message: "gonew: N is not a count"}
+		}
+		Console.Println("\(sum(n))")
+	}
+}
