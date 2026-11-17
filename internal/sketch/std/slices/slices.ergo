@@ -277,15 +277,23 @@ func Transform[T, U, E, R](xs []T, f func(x T) U fails E needs R) []U fails E ne
 }
 
 // Filter is the elements of xs that keep accepts, in order (Effect
-// Array.filter).
+// Array.filter). It moves each accepted element down over xs's own
+// storage, so it owns xs (types.md, Bindings 2): a slice dead at the call
+// is filtered in place, as hand Go's ys := xs[:0] does, and one read again
+// is copied first. keep can fail after a move, so xs is a failing owner:
+// a rebinding's old value is copied too, and a failure leaves no caller's
+// slice half-moved.
 func Filter[T, E, R](xs []T, keep func(x T) bool fails E needs R) []T fails E needs R {
-	let mut out = []T{}
-	for x in xs {
+	let mut out = xs
+	let mut k = 0
+	for i in 0..len(out) {
+		let x = out[i]
 		if try keep(x) {
-			out = out.Append(x)
+			out[k] = x
+			k = k + 1
 		}
 	}
-	out
+	out[0:k]
 }
 
 // TransformFilter is the values f gives the elements of xs that keep
