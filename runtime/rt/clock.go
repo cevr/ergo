@@ -319,9 +319,27 @@ func Sleep(t *Task, s Scheduler, d time.Duration) error {
 	if _, ok := s.(Live); ok {
 		return sleepLive(t, d)
 	}
+	if _, ok := s.(*Bubble); ok {
+		return sleepBubble(t, d)
+	}
 	timer := s.NewTimer(Span(d))
 	select {
 	case <-timer.C():
+		return nil
+	case <-t.Done():
+		timer.Stop()
+		return Interrupted
+	}
+}
+
+// sleepBubble is Sleep on a Bubble: one Go timer of the bubble, received
+// directly, as a time.Sleep in the bubble waits (the floor), with no
+// AfterFunc goroutine and no channel of its own (newLiveTimer). It is not
+// pooled, so no timer of a bubble outlives the sleep that armed it.
+func sleepBubble(t *Task, d time.Duration) error {
+	timer := time.NewTimer(d)
+	select {
+	case <-timer.C:
 		return nil
 	case <-t.Done():
 		timer.Stop()
