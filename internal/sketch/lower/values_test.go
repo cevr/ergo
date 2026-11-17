@@ -171,8 +171,9 @@ func joined(n int) string {
 	b.String()
 }
 
-// sortedDown's slice is dead at slices.Sort, which sorts it in place
-// (Sort's owned form).
+// sortedDown's slice is dead at slices.Sort, which hands it to Go's
+// slices.Sort to sort in place (GBX2-OWN: the written argument is a
+// consumed position, so Sort's parameter is owned).
 func sortedDown(n int) []int {
 	let mut xs = []int{}
 	for i in 0..n {
@@ -305,6 +306,14 @@ func main() needs Console {
 // the Go text tells this rule from the one that copies everywhere and from
 // the copying lowering "copy" (the mutant "never elide"); the
 // zero-allocation claims of BenchmarkValueRule rest on it.
+// sortsInPlace reports whether the Go body of a function that sorts a
+// slice it owns calls Go's slices.Sort, or Sort's owned copy SortOwned,
+// with no copy of the slice (GBX2-OWN).
+func sortsInPlace(body string) bool {
+	return (strings.Contains(body, "slices.Sort(") || strings.Contains(body, "SortOwned[")) &&
+		!strings.Contains(body, "Clone") && !strings.Contains(body, "Clip(")
+}
+
 func TestValueRuleElides(t *testing.T) {
 	p := lowerValueMode(t, "velide", valueElideSource, true)
 	code := p.mainGo()
@@ -326,7 +335,7 @@ func TestValueRuleElides(t *testing.T) {
 	if body := goFunc(t, code, "joined"); !strings.Contains(body, ".StringOwned(") || strings.Contains(body, "Clone") {
 		t.Errorf("joined does not hand its dead builder to String:\n%s", body)
 	}
-	if body := goFunc(t, code, "sortedDown"); !strings.Contains(body, "SlicesSortOwned[") {
+	if body := goFunc(t, code, "sortedDown"); !sortsInPlace(body) {
 		t.Errorf("sortedDown does not sort its dead slice in place:\n%s", body)
 	}
 	// Reverse's owned form (SB4), and Sorted's Sort of the fresh slice
@@ -334,7 +343,7 @@ func TestValueRuleElides(t *testing.T) {
 	if body := goFunc(t, code, "reversedDown"); !strings.Contains(body, "SlicesReverseOwned[") {
 		t.Errorf("reversedDown does not reverse its dead slice in place:\n%s", body)
 	}
-	if body := regexp.MustCompile(`(?s)\nfunc Sorted\[.*?\n}\n`).FindString(code); !strings.Contains(body, "SlicesSortOwned[") || strings.Contains(body, "Clone") {
+	if body := regexp.MustCompile(`(?s)\nfunc Sorted\[.*?\n}\n`).FindString(code); !sortsInPlace(body) {
 		t.Errorf("slices.Sorted does not sort the slice it collects in place:\n%s", body)
 	}
 	if body := goFunc(t, code, "keptText"); strings.Count(body, "ergoCloneBuilder(") != 1 {
