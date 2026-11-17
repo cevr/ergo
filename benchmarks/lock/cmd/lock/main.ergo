@@ -1,0 +1,37 @@
+// lock draws from std rand's seeded provider, rand.Seeded(7): LOCK's
+// receipt. The PCG is Ergo code, its state in a sync.Ref, and this program
+// starts no task, so the IR fuses each draw with no lock (FORK-REFFUSE).
+// Its hand Go twins are benchmarks/reffuse's control: a mutex around Go's
+// PCG for `pcg` (a library's provider, which tasks may share), and Go's
+// PCG with no lock for `pcgfloor` (the single-task floor).
+//
+//	lock bench pcg N
+//	lock bench pcgfloor N
+//	go run ./scripts/opcount -control -rounds 5 benchmarks/lock/seeded
+
+import os
+import rand
+import strconv
+
+func draws(n int) uint64 {
+	let r = rand.Seeded(7)
+	let mut total uint64 = 0
+	for _ in 0..n {
+		total = total ^ r.Uint64()
+	}
+	total
+}
+
+func main() fails os.Exit needs Console | Ambient {
+	with context { os.Process: os.NewHost() } {
+		let args = os.Process.Args()
+		if len(args) != 3 || args[0] != "bench" || (args[1] != "pcg" && args[1] != "pcgfloor") {
+			return os.Exit{Code: 2, Message: "usage: lock bench pcg|pcgfloor N"}
+		}
+		let n = strconv.Atoi(args[2]) catch {
+		case strconv.Malformed, strconv.OutOfRange:
+			return os.Exit{Code: 2, Message: "lock: N is not a count"}
+		}
+		Console.Println("\(draws(n))")
+	}
+}

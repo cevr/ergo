@@ -1,0 +1,6 @@
+# scripts/opcount: `lock bench pcg N` draws N values from rand.Seeded(7),
+# std rand's Ergo PCG (LOCK); the control is Go's PCG behind a mutex.
+unit op
+sizes 409600 2457600
+args bench pcg {n}
+control benchmarks/reffuse/testdata/control

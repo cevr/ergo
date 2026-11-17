@@ -1,0 +1,6 @@
+# scripts/opcount: `lock bench pcgfloor N` is seeded against the
+# single-task floor: the control draws from Go's PCG with no lock.
+unit op
+sizes 409600 2457600
+args bench pcgfloor {n}
+control benchmarks/reffuse/testdata/control
