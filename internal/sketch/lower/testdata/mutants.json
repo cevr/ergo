@@ -6367,6 +6367,16 @@
       "killers": [
         "internal/sketch/lower:TestLinkedRuntimeHoldsEveryImport"
       ]
+    },
+    {
+      "name": "np4f10-gowrites-not-consumed",
+      "origin": "wf10 NP4f-10 (GBX2-OWN)",
+      "file": "internal/sketch/lower/values.go",
+      "from": "\tif i, ok := check.GoWrites(c.Func); ok && i == at {\n\t\treturn x\n\t}\n",
+      "to": "",
+      "rule": "A Go function's written slice argument is a consumed position (GBX2-OWN): a std body that hands its parameter to it owns the parameter, so a dead argument is sorted in place with no copy.",
+      "anchor": {"tests":["lower:TestValueRuleElides"]},
+      "killers": ["lower:TestValueRuleElides"]
     }
   ]
 }
