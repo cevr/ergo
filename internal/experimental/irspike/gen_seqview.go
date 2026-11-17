@@ -6,14 +6,17 @@ import (
 	"strings"
 )
 
-// seqViewFuncs are GenerateSeqViews' functions whose for over a std view
-// Seq (slices.Values, maps.Values, maps.Keys) has an IR body in every
-// seed (SEQ-COST): the loop is the plain loop the view wraps.
+// seqViewFuncs are GenerateSeqViews' functions whose fors over views'
+// Seqs (std's slices.Values, maps.Values and maps.Keys, and a user's each
+// and indices) have IR bodies in every seed (SEQ-COST): each loop is the
+// plain loop its view wraps.
 var seqViewFuncs = []string{"sliceHash", "sliceBreak", "sliceFind", "sliceWords", "sliceMarks",
-	"sliceGrow", "sliceNested", "sliceOnce", "mapValueSum", "mapKeySum", "mapHasKey", "mapGrow", "mapKeysBreak"}
+	"sliceGrow", "sliceNested", "sliceOnce", "mapValueSum", "mapKeySum", "mapHasKey", "mapGrow", "mapKeysBreak",
+	"userViews"}
 
-// GenerateSeqViews is a program of fors over the std view Seqs beside fors
-// over other Seqs (a user function's, one held in a local and a queue's
+// GenerateSeqViews is a program of fors over views' Seqs beside fors over
+// other Seqs (near views whose bodies differ from a view's by one part, a
+// user function's that filters, one held in a local and a queue's
 // Values), which keep their closures. Each view loop's result shows a
 // wrong lowering:
 //
@@ -50,6 +53,18 @@ func GenerateSeqViews(seed uint64) string {
 	b.WriteString("func mapHasKey(n int, k int, t int) int {\n\tlet m = mapOf(n, k)\n\tfor key in maps.Keys(m) {\n\t\tif key == t {\n\t\t\treturn key * 2\n\t\t}\n\t}\n\t-1\n}\n\n")
 	b.WriteString("func mapGrow(n int, k int) int {\n\tlet mut m = mapOf(n, k)\n\tlet mut c = 0\n\tfor key in maps.Keys(m) {\n\t\tm[key + 1000] = key\n\t\tc = c + 1\n\t}\n\tfor v in maps.Values(m) {\n\t\tm[v + 5000] = v\n\t\tc = c + 1\n\t}\n\tc * 10000 + len(m)\n}\n\n")
 	b.WriteString("func mapKeysBreak(n int, k int, lim int) int {\n\tlet m = mapOf(n, k)\n\tlet mut c = 0\n\tfor _ in maps.Keys(m) {\n\t\tc = c + 1\n\t\tif c >= lim {\n\t\t\tbreak\n\t\t}\n\t}\n\tc\n}\n\n")
+	// A user's views, by their bodies alone: each yields the elements,
+	// indices the positions (the index slot).
+	b.WriteString("func each(xs []int) Seq[int] {\n\tSeq[int](func(yield func(v int) bool) {\n\t\tfor x in xs {\n\t\t\tif !yield(x) {\n\t\t\t\treturn\n\t\t\t}\n\t\t}\n\t})\n}\n\n")
+	b.WriteString("func indices(xs []int) Seq[int] {\n\tSeq[int](func(yield func(i int) bool) {\n\t\tfor i, _ in xs {\n\t\t\tif !yield(i) {\n\t\t\t\treturn\n\t\t\t}\n\t\t}\n\t})\n}\n\n")
+	b.WriteString("func userViews(xs []int, t int) int {\n\tlet mut h = 5\n\tfor v in each(xs) {\n\t\tif v > t {\n\t\t\tbreak\n\t\t}\n\t\th = h * 31 + v\n\t}\n\tfor i in indices(xs) {\n\t\th = h * 7 + i\n\t}\n\th\n}\n\n")
+	// Near views, which keep their closures: firstOnly stops when yield
+	// says go on (so it yields one element), fixed walks a package let,
+	// not its parameter.
+	b.WriteString("let base = []int{5, 6, 7}\n\n")
+	b.WriteString("func firstOnly(xs []int) Seq[int] {\n\tSeq[int](func(yield func(v int) bool) {\n\t\tfor x in xs {\n\t\t\tif yield(x) {\n\t\t\t\treturn\n\t\t\t}\n\t\t}\n\t})\n}\n\n")
+	b.WriteString("func fixed(xs []int) Seq[int] {\n\tSeq[int](func(yield func(v int) bool) {\n\t\tfor x in base {\n\t\t\tif !yield(x) {\n\t\t\t\treturn\n\t\t\t}\n\t\t}\n\t})\n}\n\n")
+	b.WriteString("func nearViews(xs []int) int {\n\tlet mut h = 9\n\tfor v in firstOnly(xs) {\n\t\th = h * 31 + v\n\t}\n\tfor v in fixed(xs) {\n\t\th = h * 7 + v\n\t}\n\th\n}\n\n")
 	// The other Seqs: a user function's, one held in a local and a queue's keep
 	// their closures (no view), and must still run.
 	b.WriteString("func evens(xs []int) Seq[int] {\n\tSeq[int](func(yield func(v int) bool) {\n\t\tfor x in xs {\n\t\t\tif x % 2 == 0 && !yield(x) {\n\t\t\t\treturn\n\t\t\t}\n\t\t}\n\t})\n}\n\n")
@@ -80,6 +95,8 @@ func GenerateSeqViews(seed uint64) string {
 			fmt.Fprintf(&b, "\tConsole.Println(\"\\(%s(%s))\")\n", f, xs)
 		}
 		fmt.Fprintf(&b, "\tConsole.Println(\"\\(drain(try fill(%d)))\")\n", n)
+		fmt.Fprintf(&b, "\tConsole.Println(\"\\(userViews(%s, %d))\")\n", xs, g.n(10))
+		fmt.Fprintf(&b, "\tConsole.Println(\"\\(nearViews(%s))\")\n", xs)
 	}
 	b.WriteString("}\n")
 	return b.String()
