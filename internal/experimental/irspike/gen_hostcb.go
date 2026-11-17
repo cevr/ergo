@@ -31,6 +31,8 @@ func GenerateHostCallback(seed uint64) string {
 	b.WriteString("func same[A, B](xs []A, ys []B, eq func(a A, b B) bool) bool { slices.EqualFunc(xs, ys, eq) }\n\n")
 	b.WriteString("func order[A, B](xs []A, ys []B, cmp func(a A, b B) int) int { slices.CompareFunc(xs, ys, cmp) }\n\n")
 	b.WriteString("func search(xs []int, t int, cmp func(a int, b int) int) int {\n\tlet (i, ok) = slices.BinarySearchFunc(xs, t, cmp)\n\tif ok {\n\t\ti\n\t} else {\n\t\t-1 - i\n\t}\n}\n\n")
+	b.WriteString("func sorted[T](xs []T, cmp func(a T, b T) int) []T { slices.SortFunc(xs, cmp) }\n\n")
+	b.WriteString("func stable[T](xs []T, cmp func(a T, b T) int) []T { slices.SortStableFunc(xs, cmp) }\n\n")
 	b.WriteString("func main() needs Console {\n")
 	for i := 0; i < 3; i++ {
 		n := 1 + g.n(8)
@@ -58,7 +60,13 @@ func GenerateHostCallback(seed uint64) string {
 		fmt.Fprintf(&b, "\tlet u%d = find(xs%d, bound%d)\n", i, i, i)
 		fmt.Fprintf(&b, "\tlet near%d = func(p int, q int) int { q - p }\n", i)
 		fmt.Fprintf(&b, "\tlet w%d = least(xs%d, near%d)\n", i, i, i)
+		// Go writes the slice in place (GBX2): a kept argument (xs, printed
+		// below) is sorted as a copy, a dead fresh one where it is.
+		fmt.Fprintf(&b, "\tlet g%d = sorted(xs%d, func(p int, q int) int { (p %% %d) - (q %% %d) })\n", i, i, m, m)
+		fmt.Fprintf(&b, "\tlet z%d = stable([]int{%s}, func(p int, q int) int { (p - k%d) %% %d - (q - k%d) %% %d })\n", i, strings.Join(xs, ", "), i, m, i, m)
+		fmt.Fprintf(&b, "\tlet y%d = stable(ws%d, func(p string, q string) int { len(p) - len(q) })\n", i, i)
 		fmt.Fprintf(&b, "\tConsole.Println(\"%d: \\(a%d) \\(c%d) \\(d%d) \\(e%d) \\(f%d) \\(h%d) \\(o%d) \\(s%d) \\(u%d) \\(w%d)\")\n", i, i, i, i, i, i, i, i, i, i, i)
+		fmt.Fprintf(&b, "\tConsole.Println(\"%d: \\(g%d[0]) \\(g%d[len(g%d) - 1]) \\(z%d[0]) \\(z%d[len(z%d) - 1]) \\(y%d[0]) \\(len(g%d) + len(z%d))\")\n", i, i, i, i, i, i, i, i, i, i)
 		fmt.Fprintf(&b, "\tConsole.Println(\"%d: \\(xs%d[0]) \\(xs%d[len(xs%d) - 1]) \\(ws%d[0]) \\(ss%d[0])\")\n", i, i, i, i, i, i)
 	}
 	b.WriteString("}\n")
