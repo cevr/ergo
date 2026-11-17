@@ -10,19 +10,26 @@ package lower
 // (ir_order.go), and Go checks the bounds at the expression's position.
 // The value rule's copy of the result is expr's, as for any value.
 //
-// A string keeps its reason until its proved-bounds forms (rt.StringAt,
-// rt.StringN) are built on the same kind (IR2's F4); an array, which Go
-// slices only as a place, keeps it too.
+// s[lo:hi] of a string, or of a named type over one (std fs.Text), is
+// the same kind (FLIP F4): Go's sub-string, by byte offset, checked at the
+// expression's position, which is the emitter's form for a cut it does not
+// prove in range. A proved cut is the emitter's unchecked rt.StringAt or
+// rt.StringN; the IR proves no bounds yet (FLIP F5), so it keeps Go's check,
+// whose value is the same. An array, which Go slices only as a place,
+// keeps its reason.
 
 import (
 	"ergo.local/prototype/internal/sketch/check"
 	"ergo.local/prototype/internal/sketch/syntax"
 )
 
-// sliceOf is the slice expression x of a slice.
+// sliceOf is the slice expression x of a slice or a string.
 func (b *irBuilder) sliceOf(x *syntax.SliceExpr, p irPos) *irExpr {
-	if _, ok := underEqual(b.l.info.Types[x.X]).(*check.Slice); !ok {
-		irNo("expression %T", x)
+	t := b.l.info.Types[x.X]
+	if _, ok := underEqual(t).(*check.Slice); !ok {
+		if bt := b.scalarBasic(t); bt == nil || bt.Kind != check.String || x.Slice3 {
+			irNo("expression %T", x)
+		}
 	}
 	idx := []syntax.Expr{x.Low, x.High}
 	if x.Slice3 {
