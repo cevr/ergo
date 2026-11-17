@@ -413,6 +413,40 @@ func Owns(path string) bool {
 	return path == Path || ok && slices.Contains(Leaves, leaf)
 }
 
+// taskStarters are the exported bodies of runtime/rt (named "rt.F"),
+// runtime/v1 and its leaves whose code may start a goroutine: a go
+// statement, or rt.Go and the task spawn it reaches.
+// TestTaskStartersAreListed holds the table against the typed call graph
+// of runtime/rt, runtime/v1 and the leaves. It errs toward a longer table:
+// only a goroutine its review found runs no program code (the stdin
+// reader, quietGoroutines) is left out; a reader of a child process's
+// output still counts. The table serves the compiler only (FORK-REFFUSE),
+// so it lives here, outside the runtime a program links.
+var taskStarters = map[string]bool{
+	"After": true, "ExecReplay": true, "ExecRun": true, "ExecSpawn": true, "ExecStart": true, "ExecWaitFor": true, "Go": true,
+	"HTTPDo": true, "HTTPDoInto": true, "HTTPFetch": true, "HTTPFetchInto": true, "HTTPFetchLocal": true, "HTTPFetchLocalInto": true, "HTTPServe": true,
+	"MachineChild": true, "MachineStart": true, "MachineSupervise": true,
+	"RPCCall": true, "RPCExitLines": true, "RPCExits": true, "TasksGo": true, "TasksGoOwned": true, "TasksRace": true, "TasksTransform": true,
+	"rt.After": true, "rt.AfterSpan": true, "rt.Go": true, "rt.GoMasked": true, "rt.GoShielded": true, "rt.MapSpan": true, "rt.RaceSpan": true,
+}
+
+// StartsTasks reports whether the body name of the runtime package path
+// ("Go", "Queue.Push"; runtime/rt's, as the prelude's Sleep binds) may
+// start a goroutine (taskStarters). known is false for a path that is not
+// the runtime's: its body was not reviewed, and starts is true. A program
+// none of whose packages binds such a body runs its code on one task
+// (check.StartsTasks), so no sync.Ref of it is reached from two goroutines
+// at once.
+func StartsTasks(path, name string) (starts, known bool) {
+	switch {
+	case path == rtPath:
+		return taskStarters["rt."+name], true
+	case Owns(path):
+		return taskStarters[name], true
+	}
+	return true, false
+}
+
 // PackageOf returns the import path of the package of runtime/v1 or its
 // leaves that declares the exported Go declaration name ("HexEncode",
 // "Stream.IntN", "HexMalformed"), or "" when none does.

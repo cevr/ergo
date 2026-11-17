@@ -241,6 +241,36 @@ func RefModifyInPlace[T, R any](r *Ref[T], f func(p *T) R, clone func(v T) T, fr
 	return x
 }
 
+// RefHold begins the fused form of an owned Update or Modify (FORK-REFFUSE)
+// in a program that starts no task (check.StartsTasks), whose Ref no other
+// goroutine reaches: no lock is taken. It raises refPoisoned on a poisoned
+// r, copies a shared value with clone, marks r poisoned until RefRelease,
+// so a defect in the literal's body, inlined at the call site, leaves r
+// poisoned as the locked forms' end does, and returns the held value's
+// address: the body writes the value in place.
+//
+//ergo:wait none
+func RefHold[T any](r *Ref[T], clone func(v T) T) *T {
+	rt.PointRunning(rt.Op{Kind: rt.OpWrite, On: r})
+	if r.poison {
+		panic(refPoisoned)
+	}
+	if r.shared {
+		r.v = clone(r.v)
+	}
+	r.poison = true
+	return &r.v
+}
+
+// RefRelease ends RefHold's fused form: the body finished, so r is not
+// poisoned, and the value it holds is shared unless fresh proves the
+// body's result unshared.
+//
+//ergo:wait none
+func RefRelease[T any](r *Ref[T], fresh bool) {
+	r.poison, r.shared = false, !fresh
+}
+
 // check raises refPoisoned when r is poisoned, with r locked; end unlocks
 // it.
 func (r *Ref[T]) check() {
