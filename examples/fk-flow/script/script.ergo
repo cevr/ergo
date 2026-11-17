@@ -12,7 +12,8 @@
 //	move X Y           move the pointer over the canvas to (X, Y)
 //	click NAME         click a button: Balls, Flow, Pause, Play, Clear, Reset
 //	strength V         press the Turbulence slider where it reads V
-//	scale V            press the Noise scale slider where it reads V
+//	strength V to W    press it at V, drag to W and let go
+//	scale V [to W]     the same on the Noise scale slider
 //
 // A blank line or one that starts with # is skipped.
 
@@ -223,6 +224,13 @@ func pressAt(label string, x float64, y float64) []Step {
 	[]Step{Do{Act: ui.PointOn{Label: label, Pointer: pointer(ui.Down, x, y)}}, Do{Act: ui.PointOn{Label: label, Pointer: pointer(ui.Up, x, y)}}}
 }
 
+// dragAt presses the Area label at (x0, y), moves the pointer to (x1, y)
+// with it held, and lets go there. The host sends the move as a plain
+// move; std ui makes it a Drag, since the Down went to the same Area.
+func dragAt(label string, x0 float64, x1 float64, y float64) []Step {
+	[]Step{Do{Act: ui.PointOn{Label: label, Pointer: pointer(ui.Down, x0, y)}}, Do{Act: ui.PointOn{Label: label, Pointer: pointer(ui.Moved, x1, y)}}, Do{Act: ui.PointOn{Label: label, Pointer: pointer(ui.Up, x1, y)}}}
+}
+
 // along is where on a slider's track of range lo to hi it reads v.
 func along(v float64, lo float64, hi float64) float64 { (v - lo) / (hi - lo) * screen.SliderWidth }
 
@@ -254,16 +262,15 @@ func actsOf(line string) []Step fails Bad {
 			return Bad{Why: "click NAME"}
 		}
 		[]Step{Do{Act: ui.ClickOn{At: ui.WithRole{Role: ui.Button, Name: words[1]}}}}
-	case "strength":
-		if !want(2) {
-			return Bad{Why: "strength V"}
+	case "strength", "scale":
+		let (label, what, lo, hi) = if words[0] == "strength" { ("Turbulence", "a strength", flow.StrengthMin, flow.StrengthMax) } else { ("Noise scale", "a scale", flow.ScaleMin, flow.ScaleMax) }
+		if want(2) {
+			return pressAt(label, along(try amount(words[1], what), lo, hi), 4.0)
 		}
-		pressAt("Turbulence", along(try amount(words[1], "a strength"), flow.StrengthMin, flow.StrengthMax), 4.0)
-	case "scale":
-		if !want(2) {
-			return Bad{Why: "scale V"}
+		if want(4) && words[2] == "to" {
+			return dragAt(label, along(try amount(words[1], what), lo, hi), along(try amount(words[3], what), lo, hi), 4.0)
 		}
-		pressAt("Noise scale", along(try amount(words[1], "a scale"), flow.ScaleMin, flow.ScaleMax), 4.0)
+		Bad{Why: "\(words[0]) V [to W]"}
 	case "seed":
 		Bad{Why: "seed is the first line only"}
 	case _:

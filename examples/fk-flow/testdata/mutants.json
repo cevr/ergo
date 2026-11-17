@@ -264,6 +264,14 @@
       "to": "for step in 0..3 {",
       "rule": "The vignette is four steps of four strips (cases: 20 fills on an empty flow).",
       "anchor": {"tests": ["examples:fk-flow"]}, "killers": ["examples:fk-flow"]
+    },
+    {
+      "name": "fk21up-slider-drag-ignored", "origin": "wf10/fk21up (FK12-g1)",
+      "file": "examples/fk-flow/screen/screen.ergo",
+      "from": "\t\tcase ui.Down, ui.Drag:\n\t\t\tSome[app.Signal]{Value: app.On{Signal: set(lo + (hi-lo)*e.X/SliderWidth)}}\n\t\tcase ui.Moved, ui.Up, ui.Wheel:",
+      "to": "\t\tcase ui.Down:\n\t\t\tSome[app.Signal]{Value: app.On{Signal: set(lo + (hi-lo)*e.X/SliderWidth)}}\n\t\tcase ui.Moved, ui.Drag, ui.Up, ui.Wheel:",
+      "rule": "A drag on a slider sets the value where it lets go, not only a press (case scenes: strength 0.5 to 2).",
+      "anchor": {"tests": ["examples:fk-flow"]}, "killers": ["examples:fk-flow"]
     }
   ]
 }

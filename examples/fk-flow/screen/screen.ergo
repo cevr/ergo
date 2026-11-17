@@ -48,7 +48,7 @@ func ballsView(f *ui.Frame[app.Signal], b scene.Balls) {
 		match e.Phase {
 		case ui.Down:
 			Some[app.Signal]{Value: app.On{Signal: scene.Pressed{X: e.X, Y: e.Y}}}
-		case ui.Moved, ui.Up, ui.Wheel:
+		case ui.Moved, ui.Drag, ui.Up, ui.Wheel:
 			None
 		}
 	}) {
@@ -73,7 +73,7 @@ func flowView(f *ui.Frame[app.Signal], fl flow.Field) {
 		match e.Phase {
 		case ui.Down:
 			Some[app.Signal]{Value: app.On{Signal: scene.Pressed{X: e.X, Y: e.Y}}}
-		case ui.Moved:
+		case ui.Moved, ui.Drag:
 			Some[app.Signal]{Value: app.On{Signal: scene.Moved{X: e.X, Y: e.Y}}}
 		case ui.Up, ui.Wheel:
 			None
@@ -93,13 +93,13 @@ func flowView(f *ui.Frame[app.Signal], fl flow.Field) {
 }
 
 // slider is a labelled track that shows its value: an Area named label,
-// whose press at x asks for the value at x of the range (the scene keeps
-// it in range and on its step). A move is no press: the Area cannot tell
-// a drag from a hover, so only a press sets the value (gap FK12-g1).
+// whose press or drag at x asks for the value at x of the range (the
+// scene keeps it in range and on its step). A hover (Moved) sets nothing:
+// std ui makes a move a Drag only after a Down on the track (FK12-g1).
 func slider(f *ui.Frame[app.Signal], label string, value float64, lo float64, hi float64, set own func(v float64) scene.Signal) {
 	ui.Area(f, label, ui.Plain(), func(e ui.PointerEvent) Option[app.Signal] {
 		match e.Phase {
-		case ui.Down:
+		case ui.Down, ui.Drag:
 			Some[app.Signal]{Value: app.On{Signal: set(lo + (hi-lo)*e.X/SliderWidth)}}
 		case ui.Moved, ui.Up, ui.Wheel:
 			None

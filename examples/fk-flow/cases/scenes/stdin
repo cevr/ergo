@@ -28,5 +28,8 @@ strength 0.25
 scale 2.4
 strength 1.62
 scale 1.05
+# A drag on a slider sets the value where it lets go (FK12-g1).
+strength 0.5 to 2
+scale 0.6 to 2.2
 # A click on a button the screen does not show is no node.
 click Clear
