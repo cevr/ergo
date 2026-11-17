@@ -35,11 +35,13 @@ func (b *irBuilder) call(x *syntax.CallExpr, stmt bool) ([]*irStmt, *irExpr) {
 		return pre, v
 	}
 	pre, e, effect := b.callParts(x, stmt)
-	if e != nil && (e.K == "vcall" || b.dropsErr[e] && !stmt) {
+	if e != nil && (e.K == "vcall" || b.dropsErr[e] && (!stmt || !b.noResult(x))) {
 		// A function value returns its (value, error) pair (ir_closure.go),
 		// as a fallible function does where its row is empty (dropErr): the
-		// value is bound and the error, nil, dropped. A statement keeps the
-		// Go call, whose results Go drops.
+		// value is bound and the error, nil, dropped; a statement binds and
+		// drops both (the derivative refuses a call statement that drops
+		// an error). A statement of a call with no value keeps the Go
+		// call, whose one result, the nil error, Go drops.
 		vpre, v := b.valueResult(x, e, stmt)
 		return append(pre, vpre...), v
 	}
@@ -58,6 +60,13 @@ func (b *irBuilder) dropErr(e *irExpr) *irExpr {
 	}
 	b.dropsErr[e] = true
 	return e
+}
+
+// noResult reports a call with no value: its Go form returns the error
+// alone (valueResult's unit).
+func (b *irBuilder) noResult(x *syntax.CallExpr) bool {
+	t := b.l.info.Types[x]
+	return t == nil || isNoValue(t) || b.fc.noValue(x)
 }
 
 // opResult is e, the call of c's operation: an operation declared with
