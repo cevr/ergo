@@ -83,6 +83,9 @@ func (b *irBuilder) typeMatch(s *syntax.TypeSwitchStmt, ret bool, to *yieldTo) [
 	if out, ok := b.viewMatch(s, ret, to); ok { // ir_view.go
 		return out
 	}
+	if out, ok := b.optMatch(s, ret, to); ok { // ir_optres.go
+		return out
+	}
 	st := b.l.info.Types[x]
 	if st == nil {
 		irNo("expression without a type")

@@ -620,36 +620,46 @@ func (st *irState) flatEnd(l *lowerer, code []byte) []byte {
 // flatHead is the worker's Go head, written from the wrapper's in src,
 // and the wrapper's parameter names.
 func flatHead(src string, fl *flatRes) (string, map[string]bool, bool) {
-	re := regexp.MustCompile(`(?m)^(/\*line [^\n]*?\*/)?func ` + regexp.QuoteMeta(fl.name) + `\(.*$`)
-	line := re.FindString(src)
-	if line == "" {
+	lead, params, names, ok := wrapperHead(src, fl.name)
+	if !ok {
 		return "", nil, false
 	}
-	at := strings.Index(line, "func "+fl.name+"(")
+	out := freeName("out", names)
+	if params != "" {
+		params += ", "
+	}
+	return lead + "func " + fl.worker + "(" + params + out + " *" + fl.text + ") bool", names, true
+}
+
+// wrapperHead reads the Go head of the function name in src: what comes
+// before its func keyword on the line (a //line directive), its parameter
+// list's text and its parameter names.
+func wrapperHead(src, name string) (lead, params string, names map[string]bool, ok bool) {
+	re := regexp.MustCompile(`(?m)^(/\*line [^\n]*?\*/)?func ` + regexp.QuoteMeta(name) + `\(.*$`)
+	line := re.FindString(src)
+	if line == "" {
+		return "", "", nil, false
+	}
+	at := strings.Index(line, "func "+name+"(")
 	text := strings.TrimSuffix(strings.TrimSpace(line[at:]), "{")
 	fset := token.NewFileSet()
 	file, err := parser.ParseFile(fset, "", "package p\n"+text+" {}\n", 0)
 	if err != nil || len(file.Decls) != 1 {
-		return "", nil, false
+		return "", "", nil, false
 	}
-	fd, ok := file.Decls[0].(*ast.FuncDecl)
-	if !ok {
-		return "", nil, false
+	fd, isFunc := file.Decls[0].(*ast.FuncDecl)
+	if !isFunc {
+		return "", "", nil, false
 	}
 	off := len("package p\n")
 	from, to := fset.Position(fd.Type.Params.Opening).Offset-off, fset.Position(fd.Type.Params.Closing).Offset-off
-	names := map[string]bool{}
+	names = map[string]bool{}
 	for _, f := range fd.Type.Params.List {
 		for _, n := range f.Names {
 			names[n.Name] = true
 		}
 	}
-	out := freeName("out", names)
-	params := strings.TrimSpace(text[from+1 : to])
-	if params != "" {
-		params += ", "
-	}
-	return line[:at] + "func " + fl.worker + "(" + params + out + " *" + fl.text + ") bool", names, true
+	return line[:at], strings.TrimSpace(text[from+1 : to]), names, true
 }
 
 // freeName is base, or base_N, not in taken; it takes it.
