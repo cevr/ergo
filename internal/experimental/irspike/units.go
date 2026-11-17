@@ -47,7 +47,18 @@ var reasonUnits = []struct{ prefix, unit string }{
 	{"expression *syntax.StarExpr", "G1"},
 	{"selector on a non-record", "G1"},
 	// F7 select (ir_select.go): the qualified names it leaves.
-	{"package function as a value", "G6"},
+	// F7-cs-fnname (ir_fnname.go): the function values funcValue writes
+	// another way than a closure that calls the function.
+	{"function value without a function type", "G6"},
+	{"Go function as a value", "G6"},
+	{"user extern as a value", "G6"},
+	{"method as a value", "G6"},
+	{"function that takes witnesses as a value", "G4"},
+	{"function value of another arity", "G6"},
+	{"std extern as a value", "G6"},
+	{"extern as a value", "G6"},
+	{"generic function as a value", "G4"},
+	{"function value whose result differs from its function's", "G6"},
 	{"Go package variable", "G4"},
 	{"package let without a Go name", "G1"},
 	{"package type name as a value", "G1"},
@@ -202,7 +213,11 @@ var reasonUnits = []struct{ prefix, unit string }{
 	// parameters (ir_pkg.go), F1's generic bodies.
 	{"runtime leaf's generic function in a generic body", "G4"},
 	{"owned parameters", "G4"},
-	{"known-callback variant", "G4"},
+	// LY-FIX: a monomorphic, provider or witness copy keeps its emitter
+	// body; a function with a Go row (rowslot.go) and its calls too.
+	{"copy for an instance", "G4"},
+	{"Go row parameter", "G4"},
+	{"call of a function with a Go row", "G4"},
 	{"variant with no result", "G4"}, // drop.go's variant of a function whose result a call discards
 	{"call without a value", "G4"},
 	{"call without a Calls entry", "G4"},
@@ -231,7 +246,6 @@ var reasonUnits = []struct{ prefix, unit string }{
 	{"function type with several results", "G6"},
 	{"call of a function value *", "G6"},
 	{"call of a value of a named function type", "G6"},
-	{"call of a known callback", "G4"},          // known.go's plain variant
 	{"string constant that is not UTF-8", "G6"}, // the IR file is JSON (IRG6 r3)
 	// IRG6 r4 lowers law bodies; these stay the emitter's.
 	{"law of a generic operation type", "G6"},
@@ -251,5 +265,4 @@ var reasonUnits = []struct{ prefix, unit string }{
 	{"function type with several results", "G6"},
 	{"call of a function value *", "G6"},
 	{"call of a value of a named function type", "G6"},
-	{"call of a known callback", "G4"}, // known.go's plain variant
 }

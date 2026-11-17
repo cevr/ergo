@@ -171,6 +171,9 @@ func (b *irBuilder) admitArgs(t *check.Named, depth int) {
 // is not generic.
 func (b *irBuilder) typeArgs(c *check.Call, site syntax.Node) string {
 	var out []string
+	if b.l.hasGoRow(c.Func.Sig) {
+		irNo("call of a function with a Go row") // its row is a Go type argument too (rowslot.go; LY-FIX)
+	}
 	for i, tp := range c.Func.Sig.TParams {
 		if !b.l.goParam(tp) {
 			continue
@@ -604,6 +607,7 @@ func (b *irBuilder) stdCall(x *syntax.CallExpr, c *check.Call, f *check.Func, p 
 		b.keepImport("var _ = " + b.l.rtRef(name))
 	case targs != "":
 		b.keepImport("var _ " + b.l.rt() + ".Site")
+		_ = b.l.rtRef(name) // the leaf it needs linked (NewHost: hostwalk; LY-FIX)
 	default:
 		b.keepImport("var _ = " + b.l.rtRef(name))
 	}
@@ -722,22 +726,14 @@ func (b *irBuilder) hidden(body v1.Body, x *syntax.CallExpr, c *check.Call, p ir
 				irNo("std call with hidden arguments: a context read without its package")
 			}
 			out = append(out, &irExpr{K: "const", Pos: p, T: "string", V: contextNamespace(c.Func.Pkg)})
-		case v1.Frame:
-			// The frame scope of the body (the emitter's frameScope): a
-			// call outside one is S108, so a body the IR opens no frame
-			// for keeps its source body.
-			if b.frame == nil {
-				irNo("std call with hidden argument %s", h)
-			}
-			fs := *b.frame
-			fs.Pos = p
-			out = append(out, &fs)
 		case v1.CallSite:
 			src, line, column := b.l.locate(x, x.Pos())
 			site := fmt.Sprintf("%s calls %s at %s:%d:%d", b.fc.owner, b.fc.callee(x, c), src, line, column)
 			// rt.Site is a defined string type: Site("…") is a conversion
 			// of the constant (spelling keeps the import).
 			out = append(out, &irExpr{K: "conv", Pos: p, T: b.spelling(b.l.rt() + ".Site"), X: &irExpr{K: "const", Pos: p, T: "string", V: site}})
+		case v1.Frame:
+			out = append(out, b.frameArg(p)) // ir_own.go (GP-FRAME)
 		default:
 			irNo("std call with hidden argument %s", h)
 		}
