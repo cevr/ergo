@@ -27,6 +27,7 @@ var coverage = map[string][]string{
 	"http":     {"net/http"},
 	"json":     {"encoding/json"},
 	"log":      {"log", "log/slog"},
+	"hmac":     {"crypto/hmac"},
 	"maps":     {"maps"},
 	"math":     {"math"},
 	"os":       {"os"},

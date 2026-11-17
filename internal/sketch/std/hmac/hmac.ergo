@@ -1,0 +1,109 @@
+// Package hmac authenticates text with HMAC-SHA-256 (RFC 2104, FIPS
+// 198-1; docs/spec/stdlib.md, encodings and digests; SSR WEB3): the mac a
+// signed cookie or a sealed form value carries. It is plain Ergo over std
+// sha256 (owner q202: computation in Ergo), and its strings hold bytes
+// (types.md, Strings 1). Go's crypto/hmac computes the same bytes; Effect
+// has no mac, and Gleam's gleam/crypto (hmac) and Elixir's :crypto.mac/4
+// bind the host's, as Go's does.
+
+import hex
+import sha256
+import strings
+
+// BlockSize is SHA-256's block: a key longer than it is hashed first.
+let BlockSize = 64
+
+// Size is the length of a mac, SHA-256's digest: 32 bytes.
+let Size = 32
+
+// Sum is the HMAC-SHA-256 of message under key, 32 raw bytes, as Go's
+// hmac.New(sha256.New, key) after Write(message) gives Sum(nil):
+// SHA-256 of (key' xor opad) and SHA-256 of (key' xor ipad) and message,
+// where key' is key, hashed when it is longer than BlockSize, padded with
+// zero bytes to BlockSize.
+//
+// Each hash reads one buffer, sized before it is written: the key's
+// bytes xor the pad, the rest of the pad sliced from a constant (a zero
+// byte xor the pad is the pad), then the message or the inner hash.
+func Sum(key string, message string) string {
+	let k = if len(key) > BlockSize { sha256.Sum(key) } else { key }
+	let mut inner = strings.NewBuilder()
+	inner.Grow(BlockSize + len(message))
+	let mut outer = strings.NewBuilder()
+	outer.Grow(BlockSize + Size)
+	for i in 0..len(k) {
+		inner.WriteByte(k[i] ^ 0x36)
+		outer.WriteByte(k[i] ^ 0x5c)
+	}
+	inner.WriteString(ipad[len(k):])
+	outer.WriteString(opad[len(k):])
+	inner.WriteString(message)
+	outer.WriteString(sha256.Sum(inner.String()))
+	sha256.Sum(outer.String())
+}
+
+// ipad and opad are RFC 2104's pads, BlockSize bytes of 0x36 ("6") and
+// of 0x5c (a backslash).
+let ipad = "6666666666666666666666666666666666666666666666666666666666666666"
+let opad = "\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\"
+
+// Equal is whether a and b are the same bytes, as Go's hmac.Equal. Its
+// work depends on their lengths alone, never on where they differ: it
+// reads every byte of both, so its time tells a caller nothing of a mac
+// it does not know. Check a mac with Equal, never with ==.
+func Equal(a string, b string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	let mut diff = byte(0)
+	for i in 0..len(a) {
+		diff = diff | (a[i] ^ b[i])
+	}
+	diff == 0
+}
+
+// Rfc4231: the mac of each of RFC 4231's seven test cases is the RFC's
+// (case 5 compares the first 16 bytes, as the RFC truncates it); cases 6
+// and 7 have a key longer than BlockSize.
+law Rfc4231(pick int) { rfc4231(pick) }
+
+func rfc4231(pick int) bool {
+	let n = ((pick % 7) + 7) % 7
+	let v = vectors()[n]
+	let mac = hex.Encode(Sum(v.Key, v.Data))
+	if n == 4 { strings.Slice(mac, 0, 32) == v.Mac } else { mac == v.Mac }
+}
+
+// vector is one of RFC 4231's test cases, its mac in lower-case hex.
+type vector { Key string, Data string, Mac string }
+
+func vectors() []vector {
+	let seq = strings.FromBytes([]byte{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25})
+	let aa = strings.FromBytes([]byte{0xaa})
+	[]vector{
+		vector{Key: strings.Repeat(strings.FromBytes([]byte{0x0b}), 20), Data: "Hi There", Mac: "b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7"},
+		vector{Key: "Jefe", Data: "what do ya want for nothing?", Mac: "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843"},
+		vector{Key: strings.Repeat(aa, 20), Data: strings.Repeat(strings.FromBytes([]byte{0xdd}), 50), Mac: "773ea91e36800e46854db8ebd09181a72959098b3ef8c122d9635514ced565fe"},
+		vector{Key: seq, Data: strings.Repeat(strings.FromBytes([]byte{0xcd}), 50), Mac: "82558a389a443c0ea4cc819899f2083a85f0faa3e578f8077a2e3ff46729665b"},
+		vector{Key: strings.Repeat(strings.FromBytes([]byte{0x0c}), 20), Data: "Test With Truncation", Mac: "a3b6167473100ee06e0c796c2955552b"},
+		vector{Key: strings.Repeat(aa, 131), Data: "Test Using Larger Than Block-Size Key - Hash Key First", Mac: "60e431591ee0b67f0d8a26aacbf5b77f8e0bc6213728c5140546040f0ee37f54"},
+		vector{Key: strings.Repeat(aa, 131), Data: "This is a test using a larger than block-size key and a larger than block-size data. The key needs to be hashed before being used by the HMAC algorithm.", Mac: "9b09ffa71b942fcb27635fbcd5b0e944bfdc63644f0713938a7f51535c3a35e2"},
+	}
+}
+
+// EqualIsSameBytes: Equal is == on bytes: a text equals itself, and a
+// text with one byte changed, or one byte longer, does not equal it.
+law EqualIsSameBytes(s string, at int, by int) {
+	equalIsSameBytes(s, at, by)
+}
+
+func equalIsSameBytes(s string, at int, by int) bool {
+	let t = s + "x"
+	if len(s) == 0 {
+		return Equal(s, s) && !Equal(s, t)
+	}
+	let i = ((at % len(s)) + len(s)) % len(s)
+	let d = byte((((by % 255) + 255) % 255) + 1)
+	let changed = strings.Slice(s, 0, i) + strings.FromBytes([]byte{s[i] ^ d}) + strings.Slice(s, i+1, len(s))
+	Equal(s, s) && !Equal(s, changed) && !Equal(s, t)
+}
