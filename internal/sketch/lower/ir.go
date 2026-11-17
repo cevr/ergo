@@ -598,6 +598,9 @@ type irBuilder struct {
 	fuse *fuseSite
 	// updates are the update forms of the body's literals (ir_forms_update.go).
 	updates map[*irExpr]updateFact
+	// reads are the addresses the body passes to read workers (ir_read.go):
+	// a read worker's pass keeps them as its pointer.
+	readAddrs map[*irExpr]bool
 }
 
 // gate stops the body for reason; a census records it and goes on.
@@ -681,6 +684,7 @@ func (st *irState) body(fc *funcCtx, fd *funcDecl, params []*check.Var, gates []
 			census = name + " (" + g + ")"
 		}
 	}
+	defer st.readWorker(b, fd, params, gates, drop, &ok)   // ir_read.go: after finish
 	defer st.updateWorker(b, fd, params, gates, drop, &ok) // ir_forms_update.go: after finish
 	defer st.finish(b, pkg, census, f.Decl, f.Pkg.Std(), &ok)
 	if drop {

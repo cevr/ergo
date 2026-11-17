@@ -217,6 +217,7 @@ func TestRuntime199EnvTypeReaders(t *testing.T) {
 		"irBuilder.releaseFuncs":   "the IR release helpers' headers, func xRelease(env *Env, ...) and xFree(env *Env, slot *T), with no body: their bodies are IR (ir_own.go, RELEASE-IR)",
 		"irBuilder.spawnLocalType": "the IR's type of a GoWith capture field: *Env for the environment local, a type, no closure (ir_spawn.go, GP-SPAWN2)",
 		"irState.updateWorker":     "a same-place function's worker header, func fInPlace(s *T, env *Env, ...), with no body: its body is IR (ir_forms_update.go, IRF-4)",
+		"irState.readWorker":       "a read worker's header, func fRead(env *Env, ..., w *T, ...), with no body: its body is IR (ir_read.go, REUSE RU9)",
 	}
 	for _, owner := range sortedKeys(readers) {
 		if _, ok := classified[owner]; !ok {
