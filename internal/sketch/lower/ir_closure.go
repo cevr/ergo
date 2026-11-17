@@ -112,8 +112,11 @@ func (b *irBuilder) closureLit(x *syntax.FuncLit, site *syntax.CallExpr) *irExpr
 	inner.frame = newFrame(result, true, framePolls(l.info, n))
 	inner.frame.unit = result == nil
 	fc, env, res, loops, tries, switches, label, law := b.fc, b.env, b.result, b.loops, b.tries, b.switches, b.label, b.law
+	amort, sites := b.amort, b.pollSites
+	b.amort, b.pollSites = nil, nil // a frame of its own: its nests count apart (ir_poll.go)
 	defer func() {
 		b.fc, b.env, b.result, b.loops, b.tries, b.switches, b.label, b.law = fc, env, res, loops, tries, switches, label, law
+		b.amort, b.pollSites = amort, sites
 	}()
 	envLocal := b.temp("env", "*"+l.env(), p)
 	lit := &irExpr{K: "func", Pos: p, T: typ, Params: []int{envLocal}}
