@@ -11,9 +11,11 @@ import (
 // body is marked //ergo:pure is transparent in a footprint. A function that
 // calls strings.TrimSpace has the footprint of one that calls nothing, an
 // Ergo std function over pure externs (strings.Cut) is pure too, and a
-// capability the function calls stays in its footprint. A std extern whose
-// body is not marked (slices.WithCapacity) and a user extern of the same Go
-// function stay opaque: purity is a reviewed fact of std only.
+// capability the function calls stays in its footprint. slices.WithCapacity
+// is marked (SL2b), so a function that calls it is pure. A std extern whose
+// body is not marked (strings.Borrow, which takes a buffer from a shared
+// pool) and a user extern of the same Go function stay opaque: purity is a
+// reviewed fact of std only.
 func TestFootprintsPureStd(t *testing.T) {
 	src := `import strings
 import strconv
@@ -38,6 +40,7 @@ func loops(s string, n int) string {
 	loops(strings.TrimSpace(s), n - 1)
 }
 func makes() []int { slices.WithCapacity[int](4) }
+func borrows() []byte { strings.Borrow(16) }
 func userTrim(s string) string { hostTrim(s) }
 ` + preludeCollectionFuncs
 	file, err := syntax.Parse(src)
@@ -66,7 +69,8 @@ func userTrim(s string) string { hostTrim(s) }
 		"parses":   "pure",
 		"reads":    "Env",
 		"loops":    "pure",
-		"makes":    "opaque",
+		"makes":    "pure",
+		"borrows":  "opaque",
 		"userTrim": "opaque",
 		// lw-pure-prelude: the prelude's Append, Get, Delete and Put are
 		// marked pure in runtime/v1 (data.go).
