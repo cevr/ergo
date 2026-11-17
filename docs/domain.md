@@ -235,9 +235,9 @@ type Runner {
 // run takes it out of its column and puts it last in the new one.
 func Apply(v View, id string, e run.Event) View {
 	match moved(e) {
-	case Some[Column] as c:
+	case Some{Value: c}:
 		let out = View{Queued: without(v.Queued, id), Running: without(v.Running, id), Failing: without(v.Failing, id), Passed: without(v.Passed, id), Stopped: without(v.Stopped, id)}
-		put(out, c.Value, id)
+		put(out, c, id)
 	case None:
 		v
 	}
@@ -256,8 +256,8 @@ law BoardIsFoldOfEvents(acts []Act) {
 	for a in acts {
 		let id = nameOf(a.Pick)
 		let s = match runs.Get(id) {
-		case Some[run.Run] as r:
-			r.Value
+		case Some{Value: r}:
+			r
 		case None:
 			run.Unsubmitted
 		}
@@ -269,7 +269,7 @@ law BoardIsFoldOfEvents(acts []Act) {
 		for e in es {
 			v = Apply(v, id, e)
 			match moved(e) {
-			case Some[Column]:
+			case Some:
 				order = without(order, id).Append(id)
 			case None:
 			}
@@ -316,13 +316,13 @@ func restarted(acts []Act, flaky []int, cut int) bool {
 	let at = ((cut % k) + k) % k
 	let log = memory.New[Entry]()
 	match played(acts[0:at], 0, flaky, log) {
-	case Some[Played]:
+	case Some:
 	case None:
 		return false
 	}
 	match played(acts[at:len(acts)], at, flaky, log) {
-	case Some[Played] as p:
-		Normal(p.Value.Desk) == Normal(Story(acts, flaky))
+	case Some{Value: p}:
+		Normal(p.Desk) == Normal(Story(acts, flaky))
 	case None:
 		false
 	}
@@ -354,7 +354,7 @@ law SceneAgreesWithStory(acts []Act, flaky []int) {
 	let s = testing.Script[Runner]{}
 	s.Run.Answer(func(id string, stage int, attempt int) bool fails Offline {
 		match answerOf(flaky, stage, attempt) {
-		case Some[bool] as a:
+		case Some as a:
 			a.Value
 		case None:
 			Offline{Why: "down"}
