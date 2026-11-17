@@ -245,7 +245,6 @@ sha512	Sum	library	I22-B22CLASS: crypto/sha512.Sum through import go (batch-22 e
 slices	Delete	library	I22-B22CLASS: Go's slices.Delete through import go (batch-22 extern, first class by I22; lane B confirms)
 slices	Insert	library	I22-B22CLASS: Go's slices.Insert through import go (batch-22 extern, first class by I22; lane B confirms)
 slices	Reverse	computation	OWN1: the owned in-place form (//ergo:owned SlicesReverseOwned) must come from OWN1's rules on an Ergo body
-slices	Sort	library	GBX2-OWN: through import go, Sort is slices.Clone then Go's Sort, and a caller whose argument is dead still pays the clone, where this body's owned form SlicesSortOwned sorts in place: 1.119x on a dead argument (0.990x on a kept one; NP4f-9 receipt-1)
 slices	SortFunc	library	GB-CALLBACK: the Ergo compare crosses to Go as an adapter closure around func(*Env, T, T) (int, error), one more indirect call per comparison: 1.350x (NP4f-9 receipt-1)
 slices	SortStableFunc	library	GB-CALLBACK: the Ergo compare crosses to Go as an adapter closure around func(*Env, T, T) (int, error), one more indirect call per comparison: 1.277x (NP4f-9 receipt-1)
 strconv	AppendFloat	library	FK2 appender fact: a []byte argument to import go's appender is cloned in and its result cloned out (strconv.AppendInt(slices.Clone(out), …), probe NP4f-5); the body appends in place

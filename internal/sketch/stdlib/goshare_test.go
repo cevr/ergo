@@ -43,7 +43,7 @@ func TestStdGoShareOnlyFalls(t *testing.T) {
 var stdGoShareCeiling = map[string]int{
 	"provider":    79, // I-FLIP: +1 prelude.AsWritten (LF6w, a runtime mark: the call tree kept as written); I22: +25 batch-22 externs
 	"host":        33, // I22: +14 batch-22 externs
-	"library":     77, // I22: +14 batch-22 externs (I22-B22CLASS rows)
+	"library":     76, // I22: +14 batch-22 externs (I22-B22CLASS rows); NP4f-10: -1 slices.Sort
 	"language":    3,  // I22: +2 batch-22 externs
 	"computation": 53, // I22: +5 batch-22 externs
 	"type":        79, // I22: +4 batch-22 externs

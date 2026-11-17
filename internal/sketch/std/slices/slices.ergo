@@ -22,6 +22,7 @@
 // stdlib.md names the Go test that runs each law until #162.
 
 import cmp
+import go slices
 
 // WithCapacity is an empty slice with room for n elements. It makes no
 // element; a negative n is a defect, as Go's make panics.
@@ -36,7 +37,7 @@ func Take[T](xs own []T, i int) (T, []T) { xs.TakeAt(i) }
 
 // Sort is a copy of xs in ascending order. A float NaN sorts first, as in
 // Go.
-extern go ergo.local/prototype/runtime/v1.SlicesSort func Sort[T ordered](xs []T) []T
+func Sort[T ordered](xs []T) []T { slices.Sort(xs) }
 
 // SortFunc is a copy of xs sorted by compare, which returns a negative
 // number when a is before b, a positive number when a is after b, and zero
