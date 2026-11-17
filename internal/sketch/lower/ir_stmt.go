@@ -362,7 +362,7 @@ func (b *irBuilder) stmt(s syntax.Stmt) []*irStmt {
 				b.reserve(v)
 			}
 			def := &irStmt{K: "def", Pos: b.pos(s.Decl, s.Decl.Pos()), Local: i, X: x}
-			b.fillLet(v, spec.Values[0], def) // ir_fill.go
+			b.fillLet(v, spec.Values[0], pre, def) // ir_fill.go
 			out = append(out, def)
 			b.part(func() {
 				out = append(append(out, b.ownLet(v, i, id, spec.Values[0])...), b.releaseAt(spec, b.pos(id, id.Pos()))...)
@@ -509,10 +509,12 @@ func (b *irBuilder) stmt(s syntax.Stmt) []*irStmt {
 		}
 		b.part(func() { st.Key = bind(s.Key) })
 		b.part(func() { st.Val = bind(s.Value) })
+		filled := b.fillRange(s, st, st.Pos)         // ir_fill.go
 		loop := b.memoLoop(first, func() []*irStmt { // ir_memo.go
 			b.loopBody(st, s, s.Body)
 			return []*irStmt{st}
 		})
+		filled()
 		st.Pos = past(st.Pos, pre) // ir_match.go
 		return append(pre, loop...)
 	}
