@@ -6,6 +6,7 @@
 //	irforms bench KIND N
 
 import irforms/view
+import maps
 import os
 import slices
 import strconv
@@ -355,6 +356,76 @@ func benchLoop(n int) int {
 	s
 }
 
+// ---- seq: a std Seq iteration against the plain loop (SEQ-COST) ----
+
+// seqData is the 1,024 elements every seq probe walks: element i is i.
+func seqData() []int {
+	let mut xs = []int{}
+	for i in 0..1024 {
+		xs = xs.Append(i)
+	}
+	xs
+}
+
+// seqMap is the 1,024 entries every map probe walks: key i to i & 7.
+func seqMap() Map[int, int] {
+	let mut m = Map[int, int]{}
+	for i in 0..1024 {
+		m[i] = i & 7
+	}
+	m
+}
+
+// benchSeqPlain sums (v & 7) over n elements, 1,024 at a time, with the
+// plain slice loop: the floor of the Seq probes.
+func benchSeqPlain(n int) int {
+	let xs = seqData()
+	let mut s = 0
+	for _ in 0..n / 1024 {
+		for v in xs {
+			s = s + (v & 7)
+		}
+	}
+	s
+}
+
+// benchSeqValues is benchSeqPlain through slices.Values.
+func benchSeqValues(n int) int {
+	let xs = seqData()
+	let mut s = 0
+	for _ in 0..n / 1024 {
+		for v in slices.Values(xs) {
+			s = s + (v & 7)
+		}
+	}
+	s
+}
+
+// benchMapPlain sums the values of a 1,024-entry map n / 1,024 times with
+// the plain map loop.
+func benchMapPlain(n int) int {
+	let m = seqMap()
+	let mut s = 0
+	for _ in 0..n / 1024 {
+		for _, v in m {
+			s = s + v
+		}
+	}
+	s
+}
+
+// benchMapValues is benchMapPlain through maps.Values.
+func benchMapValues(n int) int {
+	let m = seqMap()
+	let mut s = 0
+	for _ in 0..n / 1024 {
+		for v in maps.Values(m) {
+			s = s + v
+		}
+	}
+	s
+}
+
 func benchUpdateFields(n int) int {
 	let mut a = 0
 	let mut e = 0
@@ -379,6 +450,14 @@ func run(kind string, n int) int {
 		totalDirect(Plain{Scale: 3}, n)
 	} else if kind == "loop" {
 		benchLoop(n)
+	} else if kind == "seqplain" {
+		benchSeqPlain(n)
+	} else if kind == "seqvalues" {
+		benchSeqValues(n)
+	} else if kind == "mapplain" {
+		benchMapPlain(n)
+	} else if kind == "mapvalues" {
+		benchMapValues(n)
 	} else if kind == "updatefields" {
 		benchUpdateFields(n)
 	} else if kind == "step" {

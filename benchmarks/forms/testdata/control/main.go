@@ -5,7 +5,9 @@ package main
 
 import (
 	"fmt"
+	"maps"
 	"os"
+	"slices"
 	"strconv"
 	"sync"
 )
@@ -299,6 +301,70 @@ func benchLoop(n int) int {
 	return s
 }
 
+// seqData and seqMap are the seq probes' data, as the Ergo probe builds it.
+func seqData() []int {
+	xs := make([]int, 0, 1024)
+	for i := 0; i < 1024; i++ {
+		xs = append(xs, i)
+	}
+	return xs
+}
+
+func seqMap() map[int]int {
+	m := map[int]int{}
+	for i := 0; i < 1024; i++ {
+		m[i] = i & 7
+	}
+	return m
+}
+
+// benchSeqPlain is the plain range loop (SEQ-COST's floor).
+func benchSeqPlain(n int) int {
+	xs := seqData()
+	s := 0
+	for r := 0; r < n/1024; r++ {
+		for _, v := range xs {
+			s += v & 7
+		}
+	}
+	return s
+}
+
+// benchSeqValues is the same loop over Go's slices.Values, as a Go
+// programmer writes it (Go inlines the iterator and its yield).
+func benchSeqValues(n int) int {
+	xs := seqData()
+	s := 0
+	for r := 0; r < n/1024; r++ {
+		for v := range slices.Values(xs) {
+			s += v & 7
+		}
+	}
+	return s
+}
+
+func benchMapPlain(n int) int {
+	m := seqMap()
+	s := 0
+	for r := 0; r < n/1024; r++ {
+		for _, v := range m {
+			s += v
+		}
+	}
+	return s
+}
+
+func benchMapValues(n int) int {
+	m := seqMap()
+	s := 0
+	for r := 0; r < n/1024; r++ {
+		for v := range maps.Values(m) {
+			s += v
+		}
+	}
+	return s
+}
+
 func main() {
 	if len(os.Args) != 4 {
 		fmt.Fprintln(os.Stderr, "usage: control bench KIND N")
@@ -324,6 +390,14 @@ func main() {
 		out = benchCtx(n)
 	case "loop":
 		out = benchLoop(n)
+	case "seqplain":
+		out = benchSeqPlain(n)
+	case "seqvalues":
+		out = benchSeqValues(n)
+	case "mapplain":
+		out = benchMapPlain(n)
+	case "mapvalues":
+		out = benchMapValues(n)
 	case "viewlocal", "viewcross":
 		out = benchView(n)
 	case "ctx":

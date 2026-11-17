@@ -1,0 +1,6 @@
+# scripts/opcount: `irforms bench seqvalues N` sums N slice elements through
+# slices.Values (SEQ-COST); one unit is one element.
+unit element
+sizes 409600 2457600
+args bench seqvalues {n}
+control benchmarks/forms/testdata/control

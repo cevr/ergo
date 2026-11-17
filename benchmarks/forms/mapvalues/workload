@@ -1,0 +1,6 @@
+# scripts/opcount: `irforms bench mapvalues N` sums N map values through
+# maps.Values (SEQ-COST); one unit is one entry.
+unit entry
+sizes 409600 2457600
+args bench mapvalues {n}
+control benchmarks/forms/testdata/control
