@@ -8,17 +8,23 @@ import "testing"
 // their runtime body, RefUpdateOwned or RefModifyOwned, with the copy
 // function of the held type and the value walk's fresh flag; push and
 // bumpn take the in-place form (FORK-INPLACE: RefUpdateInPlace,
-// RefModifyInPlace, the held local written through *p). Each program
-// prints the same under both lowerings, and put, take, alias, grow, push
-// and bumpn have IR bodies. Mutants f7i-inplace-refused and
-// f7i-body-past-let fail it too. Mutants f7o-copy-none (the copy function returns its operand)
-// and f7o-fresh-always (the flag is always true) fail it: a later write in
-// place reaches a value Get or an aliasing Modify gave back. A failing seed
-// prints the Ergo source, both outcomes and its replay command.
+// RefModifyInPlace, the held local written through *p). In a program that
+// starts no task (two seeds in three, OwnLitStarts), each site runs fused
+// instead (FORK-REFFUSE, ref-task-local: RefHold, the literal's body
+// inline, RefRelease), against the source path's locked call. Each program
+// prints the same under both lowerings, and put, take, alias, grow, push,
+// bumpn and poke have IR bodies. Mutants f7i-inplace-refused and
+// f7i-body-past-let fail it too. Mutants f7o-copy-none (the copy function
+// returns its operand) and f7o-fresh-always (the flag is always true) fail
+// it, and f7r-copy-none and f7r-fresh-always, their fused forms: a later
+// write in place reaches a value Get or an aliasing Modify gave back.
+// Mutant f7r-poison-none (the fused form never poisons) fails it at poke's
+// defect, whose exit action then reads the Ref. A failing seed prints the
+// Ergo source, both outcomes and its replay command.
 //
-// It builds Go because the copy and the flag act only inside the runtime's
-// cell when the compiled program runs: no in-process check sees a write
-// in place reach a value given back earlier.
+// It builds Go because the copy, the flag and the poison act only inside
+// the runtime's cell when the compiled program runs: no in-process check
+// sees a write in place reach a value given back earlier.
 func TestIROwnedSitesMatchSource(t *testing.T) {
-	f7Property(t, "TestIROwnedSitesMatchSource", GenerateOwnLit, "put", "take", "alias", "grow", "push", "bumpn")
+	f7Property(t, "TestIROwnedSitesMatchSource", GenerateOwnLit, "put", "take", "alias", "grow", "push", "bumpn", "poke")
 }

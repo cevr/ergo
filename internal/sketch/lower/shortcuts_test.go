@@ -141,6 +141,25 @@ test Pop {
 	assert len(s.xs) == 1
 }
 `,
+	// The fused Ref site is the IR builder's (irWitness).
+	"ref-task-local": `import sync
+
+func put(r sync.Ref[Map[string, int]], k string, v int) {
+	r.Update() func(m Map[string, int]) Map[string, int] { m.Put(k, v) }
+}
+
+func main() needs Console {
+	let r = sync.NewRef[Map[string, int]](Map[string, int]{})
+	put(r, "a", 1)
+	Console.Println("\(len(r.Get()))")
+}
+
+test Put {
+	let r = sync.NewRef[Map[string, int]](Map[string, int]{})
+	put(r, "a", 1)
+	assert len(r.Get()) == 1
+}
+`,
 	"own-ref-in-place": `import sync
 
 type Tally { Seen []int, N int }
@@ -246,6 +265,10 @@ test Port {
 //
 // Mutant it alone catches: assert-test-build-takes-shortcut (takes keeps a
 // shortcut on in a test build); and a registered shortcut with no witness.
+// irWitness are the shortcuts only the IR builder takes: their witness
+// lowers by LowerIR and LowerIRTests.
+var irWitness = map[string]bool{"ref-task-local": true}
+
 func TestTestBuildsTakeNoShortcut(t *testing.T) {
 	saved := statsHook
 	defer func() { statsHook = saved }()
@@ -272,7 +295,17 @@ func TestTestBuildsTakeNoShortcut(t *testing.T) {
 		u := Unit{Package: pkg, Files: []*syntax.File{file}, Sources: []Source{{Path: testSourcePath, Text: src}}}
 		for _, tests := range []bool{false, true} {
 			stats = knownStats{}
-			mustLowerUnit(t, s.name, u, tests)
+			if irWitness[s.name] {
+				lowering := LowerIR
+				if tests {
+					lowering = LowerIRTests
+				}
+				if _, _, err := lowering(u); err != nil {
+					t.Fatalf("%s: %v", s.name, err)
+				}
+			} else {
+				mustLowerUnit(t, s.name, u, tests)
+			}
 			n := stats.Taken[s.name]
 			switch {
 			case !tests && n == 0:

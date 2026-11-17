@@ -220,6 +220,21 @@ var shortcuts = []shortcut{
 		mutant:     "own-ref-in-place-cloned-init",
 		referenced: func() bool { return !valueOwned() },
 	},
+	// FORK-REFFUSE: an owned Ref site of a program that starts no task
+	// (check.StartsTasks) runs its literal inline, with no lock.
+	{
+		name:      "ref-task-local",
+		class:     memoryClass,
+		admission: "taskLocalOK",
+		reference: "refLowering=locked",
+		agreement: "TestRefFusesOnlyWithoutTasks",
+		mutant:    "f7r-starts-ignored",
+		// RefHold and RefRelease use no package unsafe, so unsafe.txt may
+		// not list them (TestUnsafeBodiesListed: a stale line); the row
+		// names them as its consumer instead.
+		consumer:   "runtime/v1/sync.go RefHold and RefRelease: a Ref written with no lock, by the program's one task",
+		referenced: func() bool { return refLowering == "locked" },
+	},
 }
 
 // shortcutNamed is the registry's row named name.

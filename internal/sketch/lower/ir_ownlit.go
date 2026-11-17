@@ -83,6 +83,9 @@ func (b *irBuilder) ownedSiteCall(x *syntax.CallExpr, c *check.Call, s *refSite,
 	if goValue(owned) && !b.sameGo(b.l.info.Types[x], owned.Results[0]) && !b.sameRT(b.l.info.Types[x], owned.Results[0], subst) {
 		irNo("std call with a converted result")
 	}
+	if b.taskLocalOK(s, ip, list) {
+		return b.fusedSite(s, ip, list, x, p)
+	}
 	var pre []*irStmt
 	var args []*irExpr
 	if ip != nil {
@@ -154,6 +157,169 @@ func (b *irBuilder) inPlaceLit(s *refSite, ip *inPlaceLit, p irPos) *irExpr {
 		out.T += " " + b.goType(ip.result, lit)
 	}
 	return out
+}
+
+// refLowering "locked" selects the reference lowering of ref-task-local:
+// every owned site calls its locked runtime body (RefUpdateOwned, …), as
+// the source path does. Set by a test, or by
+// -ldflags=-X=ergo.local/prototype/internal/sketch/lower.refLowering=locked.
+var refLowering string
+
+// taskLocalOK is the admission of the shortcut ref-task-local
+// (FORK-REFFUSE): the owned site s, whose operands are list (the Ref, then
+// the literal), runs fused, with no lock, when the program starts no task
+// (programStarts) and its literal can run inline at the call: one named
+// parameter, no effect (an empty footprint, so no poll and no capability),
+// no error row, no return, function literal, trailing block, try or catch,
+// no frame of its own, nothing it captures by copy or hands a task, and a
+// last value an Update stores or a Modify's tuple (x, v) written out.
+func (b *irBuilder) taskLocalOK(s *refSite, ip *inPlaceLit, list []syntax.Expr) bool {
+	l, lit := b.l, s.lit
+	if !l.takes("ref-task-local") || lit == nil || len(list) != 2 || s.form.cb != 1 || l.lib != "" {
+		return false
+	}
+	if !frameFootprint(l.info, lit).Empty() || l.info.TaskCaptures[lit] != nil || len(l.info.ValueCaptures[lit]) > 0 {
+		return false
+	}
+	if sig := l.info.Literals[lit]; sig == nil || len(rowElems(sig.Errors)) > 0 {
+		return false
+	}
+	leaves := false
+	syntax.Inspect(lit.Body, func(n syntax.Node) bool {
+		switch n := n.(type) {
+		case *syntax.ReturnStmt, *syntax.FuncLit, *syntax.TryExpr, *syntax.CatchExpr:
+			leaves = true
+		case *syntax.CallExpr:
+			leaves = leaves || n.Trailing != nil
+		}
+		return !leaves
+	})
+	if leaves || len(lit.Body.List) == 0 || l.bodyNeedsFrame(lit.Body.List) {
+		return false
+	}
+	if ip == nil {
+		v, _ := b.litParam(lit)
+		if v == nil || l.ownsParams([]*check.Var{v}) {
+			return false
+		}
+		last, ok := lit.Body.List[len(lit.Body.List)-1].(*syntax.ExprStmt)
+		if !ok {
+			return false
+		}
+		if strings.HasPrefix(s.form.name, "RefModify") {
+			if t, ok := unparen(last.X).(*syntax.TupleExpr); !ok || len(t.Elts) != 2 {
+				return false
+			}
+		}
+	}
+	if b.programStarts() {
+		return false
+	}
+	l.took("ref-task-local")
+	return true
+}
+
+// programStarts reports whether a package the program reaches may start a
+// task (check.StartsTasks): the root, each library it reaches, or any Go
+// package (import go).
+func (b *irBuilder) programStarts() bool {
+	l := b.l
+	libs := l.libraries() // fills l.goPkgs too
+	if len(l.goPkgs) > 0 || check.StartsTasks(l.pkg) {
+		return true
+	}
+	for _, p := range libs {
+		if check.StartsTasks(p) {
+			return true
+		}
+	}
+	return false
+}
+
+// litParam is the one named parameter of the literal lit, or nil.
+func (b *irBuilder) litParam(lit *syntax.FuncLit) (*check.Var, *syntax.Ident) {
+	if lit.Type == nil || lit.Type.Params == nil {
+		return nil, nil
+	}
+	var v *check.Var
+	var at *syntax.Ident
+	for _, field := range lit.Type.Params.List {
+		for _, id := range field.Names {
+			if v != nil || id.Name == "_" {
+				return nil, nil
+			}
+			v, _ = b.l.info.Defs[id].(*check.Var)
+			at = id
+		}
+	}
+	return v, at
+}
+
+// fusedSite is the owned site s fused at the call (ref-task-local): with no
+// lock, the literal's body runs inline on the held value,
+//
+//	r := <the Ref>
+//	p := rt.RefHold[T](r, <copy of T>)      // poisoned until the release
+//	<the literal's statements>             // the held local is *p (in place),
+//	*p = <its stored value>                // or the parameter is a copy of *p
+//	rt.RefRelease[T](r, fresh)
+//
+// and a Modify's value is the first element of the literal's tuple, put in
+// a local before the store. A defect in the body leaves the Ref poisoned,
+// as the locked forms do; a Get of the same Ref inside the body raises the
+// poisoned defect where the locked forms would wait on their own lock.
+func (b *irBuilder) fusedSite(s *refSite, ip *inPlaceLit, list []syntax.Expr, x *syntax.CallExpr, p irPos) ([]*irStmt, *irExpr, bool) {
+	lit := s.lit
+	gt := b.goType(s.elem, lit)
+	pre, args := b.operands(list[:1])
+	ref := b.temp("r", b.goType(b.l.info.Types[list[0]], x), p)
+	pre = append(pre, &irStmt{K: "def", Pos: p, Local: ref, X: args[0]})
+	refx := func() *irExpr { return &irExpr{K: "local", Pos: p, I: ref} }
+	ptr := b.temp("p", "*"+gt, p)
+	b.keepImport("var _ " + b.l.rt() + ".Site")
+	pre = append(pre, &irStmt{K: "def", Pos: p, Local: ptr, X: &irExpr{K: "pcall", Pos: p, T: runtimeImport, Name: "RefHold", V: gt, Args: []*irExpr{refx(), b.cellCopy(s, p)}}})
+	held := func() *irExpr { return &irExpr{K: "deref", Pos: p, X: &irExpr{K: "local", Pos: p, I: ptr}} }
+	stmts := lit.Body.List
+	var body []syntax.Stmt
+	var tail syntax.Expr
+	if ip != nil {
+		if b.held == nil {
+			b.held = map[*check.Var]int{}
+		}
+		b.held[ip.held] = ptr
+		defer delete(b.held, ip.held)
+		body, tail = stmts[1:len(stmts)-1], ip.tail
+	} else {
+		v, id := b.litParam(lit)
+		pre = append(pre, &irStmt{K: "def", Pos: b.pos(id, id.Pos()), Local: b.local(v, id), X: held()})
+		body, tail = stmts[:len(stmts)-1], stmts[len(stmts)-1].(*syntax.ExprStmt).X
+	}
+	law := b.law
+	b.law = nil
+	defer func() { b.law = law }()
+	pre = append(pre, b.tail(body, false)...) // ir_stmt.go
+	var out *irExpr
+	stored := tail
+	if t, ok := unparen(tail).(*syntax.TupleExpr); ok && strings.HasPrefix(s.form.name, "RefModify") {
+		x0 := t.Elts[0]
+		xp, xv := b.value(x0)
+		rt := b.l.info.Types[x]       // the Modify's R: x0 joins it (a variant its union)
+		xv = b.assignedTo(x0, xv, rt) // ir_union.go
+		r := b.temp("x", b.goType(rt, x), p)
+		pre = append(append(pre, xp...), &irStmt{K: "def", Pos: p, Local: r, X: xv})
+		out, stored = &irExpr{K: "local", Pos: p, I: r}, t.Elts[1]
+	}
+	if ip == nil {
+		sp, sv := b.value(stored)
+		sv = b.assignedTo(stored, sv, s.elem) // ir_union.go
+		pre = append(append(pre, sp...), &irStmt{K: "store", Pos: p, X: held(), Y: sv})
+	}
+	fresh := strconv.FormatBool(s.fresh)
+	release := &irExpr{K: "pcall", Pos: p, T: runtimeImport, Name: "RefRelease", V: gt, Args: []*irExpr{refx(), {K: "const", Pos: p, T: "bool", V: fresh}}}
+	if out == nil {
+		return pre, release, true
+	}
+	return append(pre, &irStmt{K: "expr", Pos: p, X: release}), out, true
 }
 
 // cellCopy is the copy function the owned body calls on a shared held
