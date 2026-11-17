@@ -5848,6 +5848,16 @@
     {"name":"gb2-any-gotype","origin":"wf10 GB2","file":"internal/sketch/lower/types.go","from":"\t\t\treturn \"any\" // GB2: Go's empty interface","to":"\t\t\treturn \"interface{ M() }\"","rule":"go.Any is Go's empty interface.","killers":["lower:TestValuesIntoGoAny"]},
     {"name":"gb2-clone-callback-sig","origin":"wf10 GB2","file":"internal/sketch/lower/values.go","from":"\t\tif s, ok := t.(*check.Signature); ok && !walked[t] {","to":"\t\tif s, ok := t.(*check.Signature); false && ok && !walked[t] {","rule":"The naming pass reserves the copy functions a callback's Go operands and result need (testing/slogtest.TestHandler).","killers":["lower:TestEveryGoBoundFunctionLowers"]},
     {"name":"gb2-as-assert","origin":"wf10 GB2","file":"internal/sketch/lower/gocall.go","from":"\tif check.IsGoAny(fc.typeOf(x.Args[0])) {","to":"\tif false && check.IsGoAny(fc.typeOf(x.Args[0])) {","rule":"go.As[T] on a go.Any is Go's type assertion, not errors.As.","killers":["lower:TestValuesIntoGoAny"]},
-    {"name":"gb1-ref-pattern-ice","origin":"wf10 GB1","file":"internal/sketch/lower/body.go","from":"\tif !ok || isGoRef(n) || fc.l.runtimeNamed(n, fc.site) {","to":"\tif !ok || fc.l.runtimeNamed(n, fc.site) {","rule":"A record pattern Some{Value: h} over a fresh Option[go.Ref[T]] lowers: go.Ref[T] is Go's *T, no interface.","killers":["lower:TestOptionRefPatternLowers"]}
+    {"name":"gb1-ref-pattern-ice","origin":"wf10 GB1","file":"internal/sketch/lower/body.go","from":"\tif !ok || isGoRef(n) || fc.l.runtimeNamed(n, fc.site) {","to":"\tif !ok || fc.l.runtimeNamed(n, fc.site) {","rule":"A record pattern Some{Value: h} over a fresh Option[go.Ref[T]] lowers: go.Ref[T] is Go's *T, no interface.","killers":["lower:TestOptionRefPatternLowers"]},
+    {
+      "name": "pacecopy-lib-lets-eager",
+      "origin": "wf10 PACE-COPY",
+      "file": "internal/sketch/lower/module.go",
+      "from": "\t\t\t\tif l.lazyLibLets() {\n",
+      "to": "\t\t\t\tif false {\n",
+      "rule": "A reached let of a sourced library is lowered at its first read, as a std let is, so a copy of a std package lowers the same lets as std (TestStdCopyAgrees; PACE2's pace.MaxSpan).",
+      "anchor": {"tests":["internal/sketch/std:TestStdCopyAgrees"]},
+      "killers": ["internal/sketch/std:TestStdCopyAgrees"]
+    }
   ]
 }

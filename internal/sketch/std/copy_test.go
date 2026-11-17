@@ -203,6 +203,22 @@ func Label(n int64) string {
 	}
 	return "n=\(n)"
 }
+
+// Span's Clamp reads the let Most; NewSpan does not. A caller of NewSpan
+// alone reaches the type Span, and a copy must not lower Most for it when
+// std does not (PACE2: pace.NewAtEdges and MaxSpan).
+let Most = int64(256)
+
+type Span { n int64 }
+
+func NewSpan(n int64) Span { Span{n: n} }
+
+func Clamp(s Span) int64 {
+	if s.n > Most {
+		return Most
+	}
+	return s.n
+}
 `
 
 // copyVerdictT is a package's measured verdict.
