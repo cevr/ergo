@@ -9,6 +9,24 @@ import (
 	"ergo.local/prototype/internal/sketch/syntax"
 )
 
+// sourceConst is x's value when the IR writes x as a constant (exprOf): a
+// constant expression, or a package let lowered as a Go constant.
+func (b *irBuilder) sourceConst(x syntax.Expr) (constant.Value, bool) {
+	x = unparen(x)
+	if v, ok := b.l.info.Values[x]; ok {
+		return v, true
+	}
+	if id, ok := x.(*syntax.Ident); ok {
+		if o, ok := b.l.info.Uses[id].(*check.Var); ok && b.l.consts[o] {
+			if _, local := b.locals[o]; !local {
+				v, ok := b.l.constVals[o]
+				return v, ok
+			}
+		}
+	}
+	return nil, false
+}
+
 func (b *irBuilder) poll(site syntax.Node) *irStmt {
 	p := b.pos(site, site.Pos())
 	task := &irExpr{K: "field", Pos: p, Name: envTask, X: &irExpr{K: "local", Pos: p, I: b.env}}
@@ -167,7 +185,7 @@ func (b *irBuilder) callParts(x *syntax.CallExpr, stmt bool) ([]*irStmt, *irExpr
 			if bt := b.scalarBasic(t); bt == nil || bt.Kind != check.String {
 				irNo("len of a non-slice")
 			}
-			if cv, ok := b.l.info.Values[x.Args[0]]; ok && cv.Kind() == constant.String {
+			if cv, ok := b.sourceConst(x.Args[0]); ok && cv.Kind() == constant.String {
 				// Go's len of a constant string is a constant, which
 				// the emitter's len(Digits) folds to (FLIP F4: fk-board's
 				// mid, under the text check's shape).
