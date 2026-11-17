@@ -21,7 +21,7 @@ import "testing"
 // seqview-slice-dropped (slices.Values is no view), seqview-key-binding
 // (the Keys loop binds the value slot), seqview-any-call (every call's Seq
 // is a view of its first argument), seqview-call-unchecked (a Seq from an
-// operation or a function value reaches the view's test).
+// operation, a queue's Values, reaches the view's test without a function).
 func TestIRSeqViewsMatchSource(t *testing.T) {
 	f7Property(t, "TestIRSeqViewsMatchSource", GenerateSeqViews, seqViewFuncs...)
 }
