@@ -324,6 +324,7 @@ func lowerIRModule(u Unit, tests *testLowering, formsOff bool) ([]File, map[stri
 		ims = next
 	}
 	code = l.ir.flatEnd(l, code) // ir_forms_flat.go
+	code = l.ir.optEnd(l, code)  // ir_optres.go
 	// The last round's bodies alone: an earlier round's fallbacks were
 	// the conflicts it lowered again for (intmap.go).
 	if err := l.ir.refuseFallbacks(); err != nil { // ir_fallback.go
@@ -377,6 +378,9 @@ type irState struct {
 	// flatType its struct's Go name (ir_forms_flat.go).
 	flat     map[*check.Func]*flatRes
 	flatType string
+	// opt is each function's option-result convention, nil for none
+	// (ir_optres.go).
+	opt map[*check.Func]*optRes
 }
 
 // restart empties st for a lowering that runs again from the start
@@ -844,6 +848,7 @@ func (st *irState) body(fc *funcCtx, fd *funcDecl, params []*check.Var, gates []
 		return false
 	}
 	b.flatSplit(f, name, slots) // ir_forms_flat.go
+	b.optSplit(f, name, slots)  // ir_optres.go
 	b.ownDone(name)             // ir_own.go
 	st.out.Funcs = append(st.out.Funcs, *b.fn)
 	st.inlineCallee(b, fd, params) // ir_forms_inline.go
