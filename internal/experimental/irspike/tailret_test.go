@@ -61,8 +61,8 @@ func TestIRTailReturnCounts(t *testing.T) {
 // (the reference: the IR without the pass). A failing seed prints the
 // Ergo source, both outcomes and its replay command.
 //
-// Mutant it alone catches: tail-ret-other-local (a def's call is returned
-// in place of another local the return reads).
+// Mutant it alone catches: tail-ret-call-twice (the returned call's def
+// stays, so the call runs twice).
 //
 // It builds Go because the claim is about what the IR bodies do when they
 // run, which only the patched compile's machine code shows.
