@@ -12,4 +12,12 @@
 #
 # file | +added -deleted | the hunk's first changed line | why gc must call us there
 src/cmd/compile/internal/noder/unified.go | +1 -0 | ergoStub(m, pkg, info, noders) | the one call into the reader: after types2 checked the package and before the unified writer encodes it, the IR bodies are attached as typed syntax and the text and shape views are written (ergoStub, noder/ergoir_hook.go, calls package ergoir's Stub; the -ergoir flags are registered in ergoir/ergoir_flags.go: PATCH-MIN M1, M2 and M4)
-total +1 -0
+#
+# Correctness fixes, not hooks: Go's own bugs, carried until a Go release
+# has the fix, then dropped (each names its upstream issue; ports.md lists
+# them under "Temporary fixes").
+src/cmd/compile/internal/arm64/ssa.go | +1 -0 | xIsReg = true | GOBOUNDS, golang/go#83150: LoweredPanicBoundsCR moves a constant index outside 0..31 into a register without setting xIsReg, so the runtime reports the register's number as the index; temporary until a Go release has the fix
+src/cmd/compile/internal/ppc64/ssa.go | +1 -0 | xIsReg = true | GOBOUNDS, golang/go#83150: the same LoweredPanicBoundsCR fix as arm64; temporary until a Go release has it
+src/cmd/compile/internal/riscv64/ssa.go | +1 -0 | xIsReg = true | GOBOUNDS, golang/go#83150: the same LoweredPanicBoundsCR fix as arm64; temporary until a Go release has it
+src/cmd/compile/internal/s390x/ssa.go | +1 -0 | xIsReg = true | GOBOUNDS, golang/go#83150: the same LoweredPanicBoundsCR fix as arm64; temporary until a Go release has it
+total +5 -0

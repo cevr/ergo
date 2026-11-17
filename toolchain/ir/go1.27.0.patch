@@ -1,3 +1,15 @@
+diff --git a/src/cmd/compile/internal/arm64/ssa.go b/src/cmd/compile/internal/arm64/ssa.go
+index 44bf01d..26839cc 100644
+--- a/src/cmd/compile/internal/arm64/ssa.go
++++ b/src/cmd/compile/internal/arm64/ssa.go
+@@ -1788,6 +1788,7 @@ func ssaGenValue(s *ssagen.State, v *ssa.Value) {
+ 				xVal = int(c)
+ 			} else {
+ 				// Move constant to a register
++				xIsReg = true
+ 				if xVal == yVal {
+ 					xVal = 1
+ 				}
 diff --git a/src/cmd/compile/internal/ergoir/ergoir.go b/src/cmd/compile/internal/ergoir/ergoir.go
 new file mode 100644
 index 0000000..4327a15
@@ -4633,3 +4645,39 @@ index 9ec2e40..f02b73d 100644
  
  	pw := newPkgWriter(m, pkg, info, otherInfo)
  
+diff --git a/src/cmd/compile/internal/ppc64/ssa.go b/src/cmd/compile/internal/ppc64/ssa.go
+index a0d81d3..629e972 100644
+--- a/src/cmd/compile/internal/ppc64/ssa.go
++++ b/src/cmd/compile/internal/ppc64/ssa.go
+@@ -1964,6 +1964,7 @@ func ssaGenValue(s *ssagen.State, v *ssa.Value) {
+ 				xVal = int(c)
+ 			} else {
+ 				// Move constant to a register
++				xIsReg = true
+ 				if xVal == yVal {
+ 					xVal = 1
+ 				}
+diff --git a/src/cmd/compile/internal/riscv64/ssa.go b/src/cmd/compile/internal/riscv64/ssa.go
+index f01f1bb..f9a5502 100644
+--- a/src/cmd/compile/internal/riscv64/ssa.go
++++ b/src/cmd/compile/internal/riscv64/ssa.go
+@@ -563,6 +563,7 @@ func ssaGenValue(s *ssagen.State, v *ssa.Value) {
+ 				xVal = int(c)
+ 			} else {
+ 				// Move constant to a register
++				xIsReg = true
+ 				if xVal == yVal {
+ 					xVal = 1
+ 				}
+diff --git a/src/cmd/compile/internal/s390x/ssa.go b/src/cmd/compile/internal/s390x/ssa.go
+index f34e02f..d93c850 100644
+--- a/src/cmd/compile/internal/s390x/ssa.go
++++ b/src/cmd/compile/internal/s390x/ssa.go
+@@ -628,6 +628,7 @@ func ssaGenValue(s *ssagen.State, v *ssa.Value) {
+ 				xVal = int(c)
+ 			} else {
+ 				// Move constant to a register
++				xIsReg = true
+ 				if xVal == yVal {
+ 					xVal = 1
+ 				}

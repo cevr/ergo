@@ -20,5 +20,16 @@ A port that passes adds the line `port <release> <patch>` to `lock`: ergo builds
 |---|---|---:|---|---|---|---|---|
 | go1.27.4 (2026-11-12, IRT0b; the pin) | 0 of 10 hunks rejected | 1960 | 10: base/flag.go, noder/ergoir.go, noder/ergoir_call.go, noder/ergoir_expr.go, noder/ergoir_fail.go, noder/ergoir_stmt.go, noder/ergoir_text.go, noder/ergoir_text_shape.go, noder/ergoir_types.go, noder/unified.go | pkgbits V5 | ok | 55 of 55 examples | the full tier's IR tests (IRT0b r2) |
 | go1.27.4 (2026-11-15, batch 21 integration: IRG6 r4's patch; the pin) | 0 hunks rejected (git apply --check) | 3245 | 14: base/flag.go, noder/ergoir.go, noder/ergoir_call.go, noder/ergoir_closure.go, noder/ergoir_expr.go, noder/ergoir_fail.go, noder/ergoir_fold.go, noder/ergoir_label.go, noder/ergoir_stmt.go, noder/ergoir_text.go, noder/ergoir_text_shape.go, noder/ergoir_types.go, noder/ergoir_union.go, noder/unified.go | pkgbits V5 | not run | not run | the full tier's IR tests at the batch-21 head |
+| go1.27.4 (2026-11-17, GOBOUNDS: golang/go#83150's fix, temporary) | 0 hunks rejected (git apply --check on go1.27.0 and go1.27.4) | 4683 | 29: the patch's 25 files before GOBOUNDS, and arm64/ssa.go, ppc64/ssa.go, riscv64/ssa.go, s390x/ssa.go (+1 each) | pkgbits V5 | not run | not run on arm64, ppc64, riscv64, s390x (the fix changes their objects); unchanged on amd64 | see the request of wf10 GOBOUNDS r1 |
+
+## Temporary fixes
+
+The patch carries fixes of Go's own bugs in Go's own files, each until a Go release that ergo pins has the fix upstream. Each is a line of `hooks` under "Correctness fixes". A port to a release that has the fix drops its hunks and its line, and the line of its row here.
+
+| fix | Go files | upstream | drop when |
+|---|---|---|---|
+| GOBOUNDS: `LoweredPanicBoundsCR` sets `xIsReg` when it moves a constant index outside 0..31 into a register, so a bounds panic reports the index, not the register's number | arm64, ppc64, riscv64, s390x `ssa.go` (+1 each) | [golang/go#83150](https://github.com/golang/go/issues/83150) | the pinned release has the fix: `TestBoundsValuesExact` (internal/toolchain) then fails on arm64, since stock Go no longer misreports there |
+
+Without `-ergoir`, the patched compile is the stock one except for these fixes. On arm64, ppc64, riscv64 and s390x it writes another object than the stock compile for a function that panics on such an index, while it prints the stock `-V=full` line, so Go's build cache can hand either compile's object to the other's build. Only the bracketed value of that panic's message differs.
 
 ergo supports one release, the pin (`toolchain.Version`, go.mod's `toolchain` line, which `TestGoModPinsTheRelease` keeps equal): the rows of go1.27.0, go1.27.2 and go1.27.3 and their port lines are gone (IRT0b r2, owner: "use same version on both mac and here"); git history holds them.
