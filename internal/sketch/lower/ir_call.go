@@ -92,9 +92,12 @@ func (b *irBuilder) callParts(x *syntax.CallExpr, stmt bool) ([]*irStmt, *irExpr
 	if x.Trailing != nil && (c.Kind != check.CallFunc || c.Func == nil || c.Func.Pkg.Host()) {
 		irNo("trailing block")
 	}
-	if c.StartsTask {
-		irNo("task call")
-	}
+	// A call that starts a task (c.StartsTask: task.Go, tasks.NewSet, a
+	// function returning a Task) is a call like any other, as the
+	// emitter writes it: the result's owner is the binding's (ir_own.go),
+	// and a std body that takes the frame gets it as a hidden argument
+	// (hidden, ir_pkg.go). Only the optimizations that would duplicate or
+	// drop the call skip it (ir_known.go, ir_view.go).
 	if len(c.TypeArgs) > 0 && c.Kind != check.CallFunc {
 		irNo("generic call kind %d", c.Kind)
 	}

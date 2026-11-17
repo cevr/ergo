@@ -722,6 +722,16 @@ func (b *irBuilder) hidden(body v1.Body, x *syntax.CallExpr, c *check.Call, p ir
 				irNo("std call with hidden arguments: a context read without its package")
 			}
 			out = append(out, &irExpr{K: "const", Pos: p, T: "string", V: contextNamespace(c.Func.Pkg)})
+		case v1.Frame:
+			// The frame scope of the body (the emitter's frameScope): a
+			// call outside one is S108, so a body the IR opens no frame
+			// for keeps its source body.
+			if b.frame == nil {
+				irNo("std call with hidden argument %s", h)
+			}
+			fs := *b.frame
+			fs.Pos = p
+			out = append(out, &fs)
 		case v1.CallSite:
 			src, line, column := b.l.locate(x, x.Pos())
 			site := fmt.Sprintf("%s calls %s at %s:%d:%d", b.fc.owner, b.fc.callee(x, c), src, line, column)

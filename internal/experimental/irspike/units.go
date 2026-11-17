@@ -152,7 +152,6 @@ var reasonUnits = []struct{ prefix, unit string }{
 	// G4: generics, packages, tasks, references, function values.
 	{"generic or declared-elsewhere type", "G4"},
 	{"generic or task call", "G4"}, // a generic std body
-	{"task call", "G4"},
 	{"generic call kind *", "G4"},
 	{"generic call without its type arguments", "G4"},
 	{"generic call with a row type argument of the caller", "G4"},

@@ -14,7 +14,10 @@ import (
 // own) and of GenerateAdaptBlock (tasks.Retry and tasks.Repeat, std
 // functions with Ergo bodies, given a trailing block) prints the same
 // under both lowerings, and the functions that make the calls have IR
-// bodies. Mutants: opc-adapt2-std-trailing-gated (a std function's
+// bodies; GenerateAdaptTask's main (main_1, its Go name), which makes its Set (tasks.NewSet, a
+// call that starts a task and takes no frame) and owns it, does too.
+// Mutants: opc-task-call-refused (a call that starts a task refused
+// again, so main has no IR body), opc-adapt2-std-trailing-gated (a std function's
 // trailing block refused again, so retried has no IR body),
 // opc-adapt-params-reversed (the
 // adapter passes its parameters to the value in the other order, so a
@@ -33,7 +36,7 @@ func TestIRAdaptersMatchSource(t *testing.T) {
 		funcs []string
 	}{
 		{GenerateAdapt, []string{"order", "orderBy", "bump"}},
-		{GenerateAdaptTask, []string{"quiet", "loud", "block"}},
+		{GenerateAdaptTask, []string{"quiet", "loud", "block", "main_1"}},
 		{GenerateAdaptBlock, []string{"retried", "repeated"}},
 	}
 	for seed := first; seed < first+count; seed++ {

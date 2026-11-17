@@ -353,6 +353,14 @@ type irBuilder struct {
 	// checked where it is returned.
 	law *check.Law
 	own *irOwn // the static frame of owned values (ir_own.go), or nil
+	// frame is the frame scope of the body being built, the *rt.Scope a
+	// std body's hidden Frame argument takes (task.Go, scope.OnExit,
+	// tasks.NewSet's newSet; the emitter's frameScope), or nil where the
+	// IR opens none: a call that needs one is then refused (ir_pkg.go,
+	// hidden). The frame's opening sets it (GP-FRAME), and a with block
+	// that opens a scope on the frame sets its own; a function literal is
+	// a frame of its own and starts with none (ir_closure.go).
+	frame *irExpr
 	// pending collects the statements an operand inside an expression
 	// runs first (ir_order.go); nil where no value collects them.
 	pending *[]*irStmt

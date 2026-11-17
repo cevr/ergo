@@ -111,10 +111,11 @@ func (b *irBuilder) closureLit(x *syntax.FuncLit, site *syntax.CallExpr) *irExpr
 	inner.env = "env"
 	inner.frame = newFrame(result, true, framePolls(l.info, n))
 	inner.frame.unit = result == nil
-	fc, env, res, loops, tries, switches, label, law := b.fc, b.env, b.result, b.loops, b.tries, b.switches, b.label, b.law
+	fc, env, res, loops, tries, switches, label, law, frame := b.fc, b.env, b.result, b.loops, b.tries, b.switches, b.label, b.law, b.frame
 	defer func() {
-		b.fc, b.env, b.result, b.loops, b.tries, b.switches, b.label, b.law = fc, env, res, loops, tries, switches, label, law
+		b.fc, b.env, b.result, b.loops, b.tries, b.switches, b.label, b.law, b.frame = fc, env, res, loops, tries, switches, label, law, frame
 	}()
+	b.frame = nil // the literal's own frame (refused above when its body needs one)
 	envLocal := b.temp("env", "*"+l.env(), p)
 	lit := &irExpr{K: "func", Pos: p, T: typ, Params: []int{envLocal}}
 	for i, v := range params {
