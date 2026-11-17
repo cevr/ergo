@@ -38,6 +38,8 @@ type IRReport struct {
 	// Forms counts the IR forms the bodies held before erasure, by
 	// kind and layout ("match/flat"; ir_forms.go): in memory only.
 	Forms map[string]int `json:"-"`
+	// Known counts the empty-row variants built (ir_forms_known.go).
+	Known int `json:"-"`
 }
 
 // LowerIR is Lower with the IR bodies. The report's Hash names the IR
@@ -207,6 +209,7 @@ func lowerIRModule(u Unit, tests *testLowering, formsOff bool) ([]File, map[stri
 	if err != nil {
 		return nil, nil, irModule{}, nil, err
 	}
+	code = l.ir.flatEnd(l, code)                 // ir_forms_flat.go
 	if err := irNoForms(&l.ir.out); err != nil { // ir_forms_erase.go
 		return nil, nil, irModule{}, nil, err
 	}
@@ -235,8 +238,13 @@ type irState struct {
 	// reached are the census bodies reachAll has queued: a restart
 	// queues them again.
 	reached []*check.Func
+	// flat is each function's flat convention, nil for none, and
+	// flatType its struct's Go name (ir_forms_flat.go).
+	flat     map[*check.Func]*flatRes
+	flatType string
 	// formsOff builds no IR form (LowerIRReference; ir_forms.go).
 	formsOff bool
+	pureVars map[*check.Func]string // each function's empty-row variant, "" for none (ir_forms_known.go)
 }
 
 // restart empties st for a lowering that runs again from the start
@@ -397,6 +405,9 @@ type irBuilder struct {
 	params  map[int]bool
 	hoisted map[hoistKey]int
 	entry   []*irStmt
+	// flatRets are the forms of the body's returns (ir_forms_flat.go).
+	flatRets map[*irStmt]string
+	known    *irKnown // the known calls' plain literals and calls (ir_forms_known.go)
 }
 
 // gate stops the body for reason; a census records it and goes on.
@@ -527,6 +538,7 @@ func (st *irState) body(fc *funcCtx, fd *funcDecl, params []*check.Var, gates []
 	if b.result != nil {
 		b.part(func() { b.goType(b.result, f.Decl) })
 	}
+	slots := b.next // the Go parameters' (ir_forms_flat.go)
 	b.fn = &irFunc{Name: name, Pos: b.pos(f.Decl, f.Decl.Pos()), End: b.pos(f.Decl, f.Decl.Body.Rbrace)}
 	b.names = b.tempNames(f.Decl.Body) // ir_fail.go
 	b.params = map[int]bool{}          // ir_hoist.go: the parameters' locals, before openOwn's
@@ -548,7 +560,8 @@ func (st *irState) body(fc *funcCtx, fd *funcDecl, params []*check.Var, gates []
 	if st.census != nil {
 		return false
 	}
-	b.ownDone(name) // ir_own.go
+	b.flatSplit(f, name, slots) // ir_forms_flat.go
+	b.ownDone(name)             // ir_own.go
 	st.out.Funcs = append(st.out.Funcs, *b.fn)
 	st.report.IR = append(st.report.IR, name)
 	return true
