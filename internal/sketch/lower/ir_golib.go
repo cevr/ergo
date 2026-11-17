@@ -27,7 +27,8 @@ import (
 // type, a Go type, or an Option of a go.Ref, whose pointer is the niche).
 func (b *irBuilder) goTarget(x *syntax.CallExpr, c *check.Call, f *check.Func, p irPos) ([]*irStmt, *irExpr) {
 	switch {
-	case f.Decl == nil || f.Decl.Extern == nil || f.Decl.Extern.Target == nil, hostGeneric(f), // ir_gocall.go
+	case f.Decl == nil || f.Decl.Extern == nil || f.Decl.Extern.Target == nil,
+		hostGeneric(f) && c.Recv != nil, // ir_gocall.go
 		len(x.Args) != len(f.Sig.Params):
 		irNo("call of a Go package function")
 	case f.Sig.Fallible && !failsHere(c):
@@ -38,7 +39,7 @@ func (b *irBuilder) goTarget(x *syntax.CallExpr, c *check.Call, f *check.Func, p
 		irNo("Go context call from a pure function")
 	}
 	for _, r := range hostResults(f) { // ir_tuple.go
-		if !b.hostValue(r) && !isOptionType(r) && !freshSlice(f, r) {
+		if !b.hostValue(r) && !isOptionType(r) && !freshSlice(f, r) && !(hostGeneric(f) && plainGoType(r)) {
 			irNo("Go call with a result of another type")
 		}
 	}
@@ -57,8 +58,18 @@ func (b *irBuilder) goTarget(x *syntax.CallExpr, c *check.Call, f *check.Func, p
 		return pre, &irExpr{K: "mcall", Pos: p, Name: m, Op: spread, X: recv, Args: args}
 	}
 	path, goName := f.Decl.Extern.Split()
-	b.keepImport("var _ = " + b.l.hostPkg(path, x) + "." + goName)
-	return pre, &irExpr{K: "pcall", Pos: p, T: path, Name: goName, Op: spread, Args: args}
+	name := b.l.hostPkg(path, x)
+	if !hostGeneric(f) {
+		b.keepImport("var _ = " + name + "." + goName)
+		return pre, &irExpr{K: "pcall", Pos: p, T: path, Name: goName, Op: spread, Args: args}
+	}
+	// GB-CALLBACK: a generic Go function gets Go's type arguments
+	// (ir_hostcb.go). The import is kept used at one fixed instance: the
+	// call's may name the body's type parameters, which package scope
+	// does not.
+	targs := b.hostTypeArgs(f, c, x, false)
+	b.keepImport("var _ = " + name + "." + goName + "[" + b.hostTypeArgs(f, c, x, true) + "]")
+	return pre, &irExpr{K: "pcall", Pos: p, T: path, Name: goName, V: targs, Op: spread, Args: args}
 }
 
 // freshSlice reports r, a result of f that is a slice of basic values

@@ -33,6 +33,11 @@ func (b *irBuilder) hostArgs(x *syntax.CallExpr, c *check.Call, f *check.Func, p
 	fails := make([]*check.Signature, len(f.Sig.Params))
 	for i, q := range f.Sig.Params {
 		if cb, ok := q.Type.(*check.Signature); ok {
+			if b.fc.plainHostOperand(x.Args[i]) {
+				// GB-CALLBACK: a known variant's callback parameter is
+				// Go's plain func(…) R already (known.go knownHostCall).
+				continue
+			}
 			if b.fc.hostFuncRef(x.Args[i]) != nil {
 				irNo("Go function passed to a Go package function")
 			}
@@ -43,7 +48,7 @@ func (b *irBuilder) hostArgs(x *syntax.CallExpr, c *check.Call, f *check.Func, p
 			shapes[i] = b.callbackShape(cb, x)
 			continue
 		}
-		if !b.hostValue(q.Type) && !isGoErrorArg(q.Type) && !basicSlice(q.Type) { // ir_golib.go
+		if !b.hostValue(q.Type) && !isGoErrorArg(q.Type) && !basicSlice(q.Type) && !(hostGeneric(f) && hostOperandType(q.Type)) { // ir_golib.go
 			irNo("call of a Go package function")
 		}
 	}

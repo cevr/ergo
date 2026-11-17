@@ -395,6 +395,9 @@ func (l *lowerer) knownBodyCall(info *check.Info, x *syntax.CallExpr, plain map[
 	if check.IsUnreachable(c) || pureStdBody(f) {
 		return true
 	}
+	if f.Pkg != nil && f.Pkg.Host() {
+		return knownHostCall(info, x, c, plain, allowed)
+	}
 	if f.Decl == nil || f.Decl.Body == nil || f.Decl.Extern != nil || f.Pkg == nil || f.Pkg.Info == nil {
 		return false
 	}
@@ -415,6 +418,81 @@ func (l *lowerer) knownBodyCall(info *check.Info, x *syntax.CallExpr, plain map[
 		return true
 	}
 	return l.knownClosed(f)
+}
+
+// knownHostCall reports whether the call x of c, a Go function of import
+// go, is one a known variant or a closed frame may make (GB-CALLBACK),
+// and marks the callback parameters it passes in allowed. Its footprint
+// holds no capability (knownBody: a go.Foreign call is refused there), so
+// Go runs only its own code and the callbacks it is given. Each callback
+// operand must be a callback parameter of the variant: its value is
+// already Go's plain func(…) R, so Go calls it directly, with no adapter
+// (gocallback.go, plainHostOperand). The binding's callback must be
+// non-escaping (Go keeps it no longer than the call), not fallible (no Go
+// error to carry an Ergo failure through), and of a plain Go shape: each
+// parameter and result a type parameter or a basic type, which Ergo and
+// Go spell alike, so no value needs converting on the way.
+//
+// Prior art: Rust passes a closure to a generic `impl Fn` parameter with
+// no wrapper, monomorphized; GHC's worker/wrapper unboxes a known
+// function argument. Gleam and Elixir pass a fun to an Erlang function as
+// it is (BEAM funs have one calling convention); ReScript passes a
+// function to a JavaScript one uncurried (@uncurry), its one adapter
+// removed when the arity is known.
+func knownHostCall(info *check.Info, x *syntax.CallExpr, c *check.Call, plain map[*check.Var]bool, allowed map[*syntax.Ident]bool) bool {
+	f := c.Func
+	if c.Recv != nil || f.Sig.Fallible || check.GoVariadic(f) || check.GoContext(f) || len(x.Args) != len(f.Sig.Params) {
+		return false
+	}
+	var ids []*syntax.Ident
+	for i, p := range f.Sig.Params {
+		cb, ok := p.Type.(*check.Signature)
+		if !ok {
+			continue
+		}
+		if cb.Fallible || !cb.NonEscaping || !plainGoShape(cb) {
+			return false
+		}
+		id, ok := unparen(x.Args[i]).(*syntax.Ident)
+		if !ok {
+			return false
+		}
+		if v, ok := info.Uses[id].(*check.Var); !ok || !plain[v] {
+			return false
+		}
+		ids = append(ids, id)
+	}
+	for _, id := range ids {
+		allowed[id] = true
+	}
+	return true
+}
+
+// plainGoShape reports a Go callback type whose parameters and result are
+// each a type parameter or a basic type with one spelling in Ergo and Go
+// (hostBasic), with at most one result.
+func plainGoShape(cb *check.Signature) bool {
+	if len(cb.Results) > 1 {
+		return false
+	}
+	for _, t := range cb.Params {
+		if !plainGoType(t.Type) {
+			return false
+		}
+	}
+	for _, t := range cb.Results {
+		if !plainGoType(t) {
+			return false
+		}
+	}
+	return true
+}
+
+func plainGoType(t check.Type) bool {
+	if _, ok := t.(*check.TypeParam); ok {
+		return true
+	}
+	return hostBasic(t)
 }
 
 // callOperands are the operands of the call x, a dot call's receiver

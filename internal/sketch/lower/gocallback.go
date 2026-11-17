@@ -25,8 +25,8 @@ func (fc *funcCtx) goCallbacks(sig *check.Signature, args []syntax.Expr, vals []
 		if !ok {
 			continue
 		}
-		if fc.goDirect[unparen(args[i])] {
-			continue // D2: already in Go's own calling convention.
+		if fc.goDirect[unparen(args[i])] || fc.plainHostOperand(args[i]) {
+			continue // D2, GB-CALLBACK: already in Go's own calling convention.
 		}
 		tunnels = tunnels || cb.Fallible
 		if !cb.NonEscaping {
@@ -39,6 +39,23 @@ func (fc *funcCtx) goCallbacks(sig *check.Signature, args []syntax.Expr, vals []
 		vals[i] = fc.spill(fc.goCallback(fc.bindFunc(vals[i]), fc.argSig(args[i], site), cb.Fallible, site))
 	}
 	return tunnels
+}
+
+// plainHostOperand reports an operand that is a callback parameter of the
+// known variant fc lowers: a plain Go function value, which Go calls as it
+// is (known.go, knownHostCall admits the call). The IR passes it so
+// (ir_tuple.go hostTarget); the source form here is the fallback of a
+// variant body the IR refuses, which must compile, not a new form.
+func (fc *funcCtx) plainHostOperand(x syntax.Expr) bool {
+	if fc.plain == nil {
+		return false
+	}
+	id, ok := unparen(x).(*syntax.Ident)
+	if !ok {
+		return false
+	}
+	v, ok := fc.l.info.Uses[id].(*check.Var)
+	return ok && fc.plain[v]
 }
 
 // goCallback adapts fv, an Ergo function value of the uniform shape
