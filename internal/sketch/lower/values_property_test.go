@@ -120,6 +120,14 @@ func dsModel(s []int) int {
 	return t
 }
 
+func dssModel(xs [][]int) int {
+	t := len(xs) * 1000
+	for i, s := range xs {
+		t += (i + 1) * dsModel(s)
+	}
+	return t
+}
+
 func (v mval) digest(k vkind) int {
 	switch k {
 	case kMap:
@@ -156,6 +164,7 @@ type valueGen struct {
 	pending []func() // prints of closures and tasks, run at the end
 	turn    int      // the moves written so far, which pick the next one's form (no draw)
 	kturn   int      // the kept-argument calls written so far (KEEP1), likewise
+	oturn   int      // the seed, then one more for each overwrite move written (V7 overwrite), likewise
 	refs    []*vref
 	h       *rand.Rand // the draws of the hand-over statements (values_hand_test.go)
 	hands   []handFn
@@ -577,6 +586,37 @@ func dms(ms []Map[int, int]) int {
 	t
 }
 
+func dss(xs [][]int) int {
+	let mut t = len(xs) * 1000
+	for i, s in xs {
+		t = t + (i + 1) * ds(s)
+	}
+	t
+}
+
+// contours splits xs at each negative value, which starts the next part
+// with its negation. Each part leaves cur for out as cur's last use
+// before cur's overwrite (V7 overwrite): no copy.
+func contours(xs []int) [][]int {
+	let mut out = [][]int{}
+	let mut cur = []int{}
+	for x in xs {
+		if x < 0 {
+			if len(cur) > 0 {
+				out = out.Append(cur)
+			}
+			let n = 0 - x
+			cur = []int{n}
+		} else {
+			cur = cur.Append(x)
+		}
+	}
+	if len(cur) > 0 {
+		out = out.Append(cur)
+	}
+	out
+}
+
 `
 
 func (g *valueGen) line(s string) { g.b.WriteString("\t" + s + "\n") }
@@ -992,6 +1032,7 @@ func (g *valueGen) write() {
 			b.val.s[i] = v
 			g.reached["write slice"] = true
 			g.moveSlice(b, v)
+			g.overSlice(v)
 			g.keepSlice(b, v)
 		case 1:
 			g.line(fmt.Sprintf("for i in 0..3 {\n\t\t%s = %s.Append(i + %d)\n\t}", b.name, b.name, v))
@@ -999,6 +1040,7 @@ func (g *valueGen) write() {
 				b.val.s = append(b.val.s, i+v)
 			}
 			g.reached["append in place"] = true
+			g.overSlice(v)
 		default:
 			x, nv, how := g.reassignSource(b)
 			g.line(b.name + " = " + x)
@@ -1079,6 +1121,60 @@ func (g *valueGen) moveSlice(b *vbind, v int) {
 		b.val.s = slices.Clone(b.val.s[from:])
 		g.reached["move reslice root"] = true
 	}
+}
+
+// overSlice reads a new let mut slice s whole as its last use before its
+// overwrite (V7 overwrite), in turn: with a print between, from an if
+// arm, or not a move: a write between, a continue before the overwrite,
+// the read in a loop whose next run writes s. s is the program's own, so
+// no capture or other use of it changes the rule's choice; it is written
+// after each, so a shared read would show. The shared program only (the
+// alias reference shares the read).
+func (g *valueGen) overSlice(v int) {
+	if !g.shared {
+		return
+	}
+	turn := g.oturn
+	g.oturn++
+	t, s := g.fresh(), g.fresh()
+	old := []int{v, v + 1, v + 2}
+	g.line(fmt.Sprintf("let mut %s = []int{%d, %d, %d}", s, v, v+1, v+2))
+	switch turn % 5 {
+	case 0:
+		g.line(fmt.Sprintf("let %s = %s", t, s))
+		g.printInt(fmt.Sprint(v*3), v*3)
+		g.line(fmt.Sprintf("%s = []int{%d, %d}", s, v, v+1))
+		g.reached["move overwrite"] = true
+	case 1:
+		g.line(fmt.Sprintf("let mut %s = []int{}", t))
+		g.line(fmt.Sprintf("if len(%s) > 0 {\n\t\t%s = %s\n\t}", s, t, s))
+		g.line(fmt.Sprintf("%s = []int{%d}", s, v))
+		g.reached["move overwrite arm"] = true
+	case 2:
+		// Not a move: the write between reaches the old value.
+		g.line(fmt.Sprintf("let %s = %s", t, s))
+		g.line(fmt.Sprintf("%s[0] = %d", s, v+7))
+		g.line(fmt.Sprintf("%s = []int{%d}", s, v))
+		g.reached["move overwrite written"] = true
+	case 3:
+		// Not a move: the continue skips the overwrite, and the next
+		// run writes the old value.
+		g.line(fmt.Sprintf("let mut %s = []int{}", t))
+		g.line(fmt.Sprintf("for i in 0..2 {\n\t\t%s[0] = %d + i\n\t\tif i == 0 {\n\t\t\t%s = %s\n\t\t\tcontinue\n\t\t}\n\t\t%s = []int{%d}\n\t}", s, v, t, s, s, v))
+		old[0] = v
+		g.reached["move overwrite continue"] = true
+	default:
+		// Not a move: the overwrite is after the loop, whose next run
+		// writes the old value.
+		g.line(fmt.Sprintf("let mut %s = []int{}", t))
+		g.line(fmt.Sprintf("for i in 0..2 {\n\t\t%s[0] = %d + i\n\t\tif i == 0 {\n\t\t\t%s = %s\n\t\t}\n\t}", s, v, t, s))
+		g.line(fmt.Sprintf("%s = []int{%d}", s, v))
+		old[0] = v
+		g.reached["move overwrite loop"] = true
+	}
+	// A write to s's new value, which t must not see either.
+	g.line(fmt.Sprintf("%s[0] = %d", s, v+9))
+	g.later(t, old)
 }
 
 // moveField takes the slice field of the Box binding b, with a write
@@ -1266,7 +1362,7 @@ func valueProgram(seed uint64, shared bool, reached map[string]bool) (src, want 
 	if shared {
 		salt++
 	}
-	g := &valueGen{r: rand.New(rand.NewPCG(seed, salt)), shared: shared, reached: reached, h: rand.New(rand.NewPCG(seed, salt+0x68))}
+	g := &valueGen{r: rand.New(rand.NewPCG(seed, salt)), shared: shared, reached: reached, h: rand.New(rand.NewPCG(seed, salt+0x68)), oturn: int(seed)}
 	hands := ""
 	if shared {
 		hands = g.handFuncs()
@@ -1282,6 +1378,8 @@ func valueProgram(seed uint64, shared bool, reached map[string]bool) (src, want 
 		g.line("let mut two = Two{A: []int{}, B: []int{1, 2, 3}}")
 		g.line("Console.Println(\"\\(crossS(&two))\")")
 		fmt.Fprintf(&g.want, "%d\n", 22)
+		g.line("Console.Println(\"\\(dss(contours([]int{1, 2, -3, 4, -5, 6})))\")")
+		fmt.Fprintf(&g.want, "%d\n", dssModel([][]int{{1, 2}, {3, 4}, {5, 6}}))
 		// The Refs (V6), then every binding and Ref as the model has it:
 		// a write through a Ref changes no binding.
 		for range 30 {
@@ -1404,7 +1502,7 @@ func TestValueRuleAgrees(t *testing.T) {
 	// The promised form of a move: no copy at the take or the reslice
 	// through a borrow; the copying reference copies at both.
 	for i, p := range programs[:2] {
-		for _, fn := range []string{"takeS", "dropS"} {
+		for _, fn := range []string{"takeS", "dropS", "contours"} {
 			if copied := strings.Contains(goFunc(t, p.mainGo(), fn), "Clone("); copied != (i == 1) {
 				t.Errorf("%s: %s copies %v, want %v (V7):\n%s", p.name, fn, copied, i == 1, goFunc(t, p.mainGo(), fn))
 			}
@@ -1450,6 +1548,7 @@ var valuePaths = []string{
 	"ref kept", "ref pure read", "ref owned helper", "ref arms", "ref in place", "ref read after the bind", "ref plain update", "ref plain modify",
 	"ref store outside", "ref print",
 	"move take", "move kept", "move other place", "move reslice", "move take borrow", "move reslice borrow", "move reslice root",
+	"move overwrite", "move overwrite arm", "move overwrite written", "move overwrite continue", "move overwrite loop",
 	"keep none", "keep written in call", "keep held", "keep flush", "keep fn operand", "keep frame write", "keep held impure", "keep stashed", "keep alone",
 	"hand rebind", "hand field", "hand loop", "hand second", "sort live", "sort dead", "hand dot", "hand dot loop",
 	"move take", "move kept", "move other place", "move reslice", "move take borrow", "move reslice borrow", "move reslice root",

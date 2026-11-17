@@ -57,12 +57,150 @@ func (w *valueWalk) decideMoves() {
 			if o.kind != occEscape {
 				continue
 			}
-			if w.takeOf(vv, o) || w.reslices(o.path, vv) {
+			take := w.takeOf(vv, o) || w.reslices(o.path, vv)
+			over := !take && w.overwrittenAfter(vv, o)
+			if take || over {
 				w.vf.moved[o.path] = true
+				if over {
+					w.vf.over[o.path] = true
+				}
 				w.l.stats.Moves++
 			}
 		}
 	}
+}
+
+// overwriteLowering selects the overwrite move (V7, MAPCOPY RU10): "" is
+// the rule, "copy" the reference, which copies the read as before. Set by
+// a test or by a build with
+// -ldflags=-X=ergo.local/prototype/internal/sketch/lower.overwriteLowering=copy.
+// TestValueRuleAgrees holds both to the value model.
+var overwriteLowering string
+
+// overwrittenAfter reports o, a kept read of the whole local let mut vv,
+// that is vv's last use before vv is overwritten whole: on the straight
+// line from the read, through the statements after it, out of the
+// if-arms and match-arms around it (never out of a loop or a function
+// literal), the first statement that names vv is `vv = e`, e names no
+// variable vv, and no break or continue comes first. So vv's old value
+// is read nowhere after o and written nowhere: the overwrite leaves it to
+// o alone, as a take does, with any statements between
+// (`out = out.Append(cur); at = p; cur = []pt{f(at)}`, flatten's contour).
+// The overwrite's own value enters vv under V1, fresh or copied.
+func (w *valueWalk) overwrittenAfter(vv *vvar, o *vocc) bool {
+	if overwriteLowering == "copy" {
+		return false
+	}
+	if !vv.mut || vv.ptr || !vv.local || o.path != syntax.Expr(o.id) || o.frame != vv.frame {
+		return false
+	}
+	for _, x := range vv.occs {
+		if x.frame != vv.frame {
+			return false
+		}
+	}
+	// The statement of o: the node under a statement list that holds it.
+	var stmt syntax.Node = o.id
+	for {
+		p := w.parent[stmt]
+		if p == nil {
+			return false
+		}
+		if _, ok := p.(*syntax.FuncLit); ok {
+			return false
+		}
+		if _, ok := p.(*syntax.BlockStmt); ok {
+			break
+		}
+		if _, ok := p.(*syntax.CaseClause); ok {
+			if _, isStmt := stmt.(syntax.Stmt); isStmt {
+				break
+			}
+		}
+		stmt = p
+	}
+	if w.usesOf(stmt, vv.v) != 1 || w.branches(stmt) {
+		return false
+	}
+	for {
+		var list []syntax.Stmt
+		switch p := w.parent[stmt].(type) {
+		case *syntax.BlockStmt:
+			list = p.List
+		case *syntax.CaseClause:
+			list = p.Body
+		default:
+			return false
+		}
+		after := false
+		for _, s := range list {
+			if !after {
+				after = s == stmt
+				continue
+			}
+			if as, ok := s.(*syntax.AssignStmt); ok && as.Tok == syntax.ASSIGN && len(as.Lhs) == 1 && len(as.Rhs) == 1 {
+				if id, ok := unparen(as.Lhs[0]).(*syntax.Ident); ok && w.info.Uses[id] == vv.v && w.usesOf(as.Rhs[0], vv.v) == 0 {
+					return true
+				}
+			}
+			if w.usesOf(s, vv.v) > 0 || w.branches(s) {
+				return false
+			}
+		}
+		// Out of the arm: the arm's block or clause ends, and the if or
+		// match around it goes on with the statement after it.
+		up := w.parent[stmt]
+		if _, ok := up.(*syntax.CaseClause); ok {
+			up = w.parent[up]
+			switch up.(type) {
+			case *syntax.SwitchStmt, *syntax.TypeSwitchStmt:
+			default:
+				return false
+			}
+		} else {
+			b := up
+			up = w.parent[b]
+			switch up.(type) {
+			case *syntax.IfStmt:
+				for {
+					next, ok := w.parent[up].(*syntax.IfStmt)
+					if !ok || next.Else != up {
+						break
+					}
+					up = next
+				}
+			case *syntax.BlockStmt:
+				up = b // a block statement in a list
+			default:
+				return false // a loop's body, a literal's, the function's
+			}
+		}
+		stmt = up
+	}
+}
+
+// usesOf counts the uses of v in n.
+func (w *valueWalk) usesOf(n syntax.Node, v *check.Var) int {
+	count := 0
+	syntax.Inspect(n, func(x syntax.Node) bool {
+		if id, ok := x.(*syntax.Ident); ok && w.info.Uses[id] == v {
+			count++
+		}
+		return true
+	})
+	return count
+}
+
+// branches reports a break or continue in n.
+func (w *valueWalk) branches(n syntax.Node) bool {
+	found := false
+	syntax.Inspect(n, func(x syntax.Node) bool {
+		if _, ok := x.(*syntax.BranchStmt); ok {
+			found = true
+		}
+		return !found
+	})
+	return found
 }
 
 // placeOf reports x as a place: a variable, its fields, or a pointee,

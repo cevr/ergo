@@ -193,6 +193,7 @@ type valueFacts struct {
 	refSites map[*syntax.CallExpr]*refSite // Update and Modify calls whose literal owns the held value (V6)
 	goShare  map[syntax.Expr]bool          // Go calls and Go field reads whose Map or slice value only Go takes, as Go holds it (H4, H5)
 	moved    map[syntax.Expr]bool          // reads whose source is overwritten next, so they take its value with no copy: a take or a reslice (V7, moves.go), and the bind of an entry move-out (V9, moveout.go)
+	over     map[syntax.Expr]bool          // the moved reads that are an overwrite (V7, moves.go overwrittenAfter): the binding holds none of their storage after them
 	lineage  map[*syntax.CallExpr]bool     // one-extender Append sites (handover.go, own-lineage)
 	byName   map[*check.Func]bool          // functions the program names as a value (handover.go, passedByName)
 	field    map[*syntax.CallExpr]bool     // Appends in place on a dead field path (handover.go, own-field)
@@ -237,6 +238,7 @@ func (l *lowerer) valueFacts() *valueFacts {
 			refSites: map[*syntax.CallExpr]*refSite{},
 			goShare:  map[syntax.Expr]bool{},
 			moved:    map[syntax.Expr]bool{},
+			over:     map[syntax.Expr]bool{},
 			lineage:  map[*syntax.CallExpr]bool{},
 			field:    map[*syntax.CallExpr]bool{},
 			deep:     map[syntax.Expr]bool{},
@@ -2743,8 +2745,10 @@ func (w *valueWalk) freshPath(vv *vvar, id *syntax.Ident, path syntax.Expr) bool
 		}
 		if o.kind == occEscape || o.kind == occReturn {
 			// A copied read shares nothing; nor does a handed one (V7),
-			// whose storage only the binding's new value holds.
-			if !w.vf.clone[o.path] && !w.vf.handed[o.path] {
+			// whose storage only the binding's new value holds, nor an
+			// overwrite (V7), whose storage left the binding when the
+			// binding was overwritten.
+			if !w.vf.clone[o.path] && !w.vf.handed[o.path] && !w.vf.over[o.path] {
 				return false
 			}
 		}
