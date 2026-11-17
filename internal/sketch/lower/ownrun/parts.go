@@ -893,20 +893,25 @@ func orWriteQueueLoop(b *strings.Builder, s orStmt, depth int, muts map[int]bool
 // released at the iteration's end, a continue or a break, or by the
 // frame's End when the body leaves it.
 func (m *orModel) queueLoop(s orStmt) orExit {
-	for i := 0; len(m.left[s.q]) > 0; i++ {
+	// The source tests the element's id (orWriteQueueLoop), not its
+	// position: a loop that runs again, inside a for, sees the queue's
+	// later elements and none of those ids.
+	at := func(k int) bool { return k >= 0 && s.elems[k].id == m.left[s.q][0].id }
+	for len(m.left[s.q]) > 0 {
+		cont, brk := at(s.contAt), at(s.breakAt)
 		e := m.left[s.q][0]
 		m.left[s.q] = m.left[s.q][1:]
 		m.nextSc++
 		isc := m.nextSc
 		m.acquire(s.v, e.id, e.bad, isc)
 		m.say("use %d", e.id)
-		if i == s.contAt {
+		if cont {
 			if m.endScope(isc) {
 				return exDefect
 			}
 			continue
 		}
-		if i == s.breakAt {
+		if brk {
 			if m.endScope(isc) {
 				return exDefect
 			}
