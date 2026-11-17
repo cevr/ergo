@@ -1861,6 +1861,12 @@ func (w *valueWalk) consumedAt(call *syntax.CallExpr, x syntax.Expr) syntax.Expr
 	case at == 0 && w.l.ownedForm(c.Func) != "":
 		return x
 	}
+	// A Go function that writes its slice argument in place (GBX2,
+	// check/gowrites.go) takes that operand over as an owned form does:
+	// Go writes it, and the call's value is what Go wrote (GBX2-OWN).
+	if i, ok := check.GoWrites(c.Func); ok && i == at {
+		return x
+	}
 	for _, p := range w.l.ownedParams(c.Func) {
 		if p.index == at {
 			return x
