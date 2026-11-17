@@ -607,6 +607,16 @@
       "rule": "time.Times saturates a negative product at the smallest duration and a positive one at the largest.",
       "anchor": {"tests":["lower:TestStdMatchesGo"]},
       "killers": ["lower:TestStdMatchesGo"]
+    },
+    {
+      "name": "filterown-filter-keeps-rejected",
+      "origin": "wf10 FILTER-OWN",
+      "file": "internal/sketch/std/slices/slices.ergo",
+      "from": "\tout[0:k]\n}",
+      "to": "\tout\n}",
+      "rule": "Filter's result ends at the last accepted element.",
+      "anchor": {"tests":["lower:TestStdSlicesLawsRun"]},
+      "killers": ["lower:TestStdSlicesLawsRun"]
     }
   ]
 }
