@@ -39,6 +39,11 @@ func (b *irBuilder) goTarget(x *syntax.CallExpr, c *check.Call, f *check.Func, p
 		irNo("Go context call from a pure function")
 	}
 	for _, r := range hostResults(f) { // ir_tuple.go
+		if _, written := check.GoWrites(f); written {
+			// GBX2: a Go function that writes its slice in place returns
+			// nothing in Go; its Ergo result is that operand (hostCall).
+			break
+		}
 		if !b.hostValue(r) && !isOptionType(r) && !freshSlice(f, r) && !(hostGeneric(f) && plainGoType(r)) {
 			irNo("Go call with a result of another type")
 		}

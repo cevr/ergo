@@ -42,7 +42,9 @@ import (
 // A function has a known variant (knownVariant) when it has an Ergo body,
 // takes the environment (a pure function calls no function value), has no
 // capability, task start, with, Seq loop or context value in its body, no
-// owned parameter (V5), no witness and no Task result, and every call in
+// witness and no Task result (an owned parameter, V5, makes the variant
+// its owned body, which every direct call reaches as an owned call, as
+// drop.go's variant is), and every call in
 // its body is a built-in, a pure std body, a function with an empty
 // footprint, a call of one of its callback parameters, or a call of a
 // function with a known variant that passes its callback parameters on.
@@ -307,7 +309,12 @@ func (l *lowerer) knownBody(g *check.Func, closed bool) bool {
 	if !ok || fp.Empty() || len(fp.Caps) > 0 || fp.Tasks {
 		return false
 	}
-	if l.isPure(g) || len(l.ownedParams(g)) > 0 {
+	// A variant of a function with owned parameters (V5) is its owned
+	// body: a known site goes to it only where the value analysis passes
+	// the owned arguments unshared (knownSite, vals.ownCall), as the call
+	// of the owned body does (GB-CALLBACK-2: a sort through Go writes its
+	// parameter, GBX2-OWN).
+	if l.isPure(g) || closed && len(l.ownedParams(g)) > 0 {
 		return false
 	}
 	vars := paramVars(g)
@@ -581,7 +588,9 @@ func (fc *funcCtx) knownSite(x *syntax.CallExpr, c *check.Call) bool {
 	if callbackLowering == "opaque" || c.Kind != check.CallFunc || c.Func == nil || c.StartsTask {
 		return false
 	}
-	if fc.l.vals != nil && fc.l.vals.ownCall[x] {
+	// The variant of a function with owned parameters is its owned body
+	// (knownBody): only a call that passes them unshared reaches it.
+	if len(fc.l.ownedParams(c.Func)) > 0 && (fc.l.vals == nil || !fc.l.vals.ownCall[x]) {
 		return false
 	}
 	info := fc.l.info

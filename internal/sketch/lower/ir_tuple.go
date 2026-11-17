@@ -102,6 +102,21 @@ func (b *irBuilder) hostCall(x *syntax.CallExpr, c *check.Call, f *check.Func, p
 	pre, call := b.hostTarget(x, c, f, p)
 	results := hostResults(f)
 	effect := len(rowElems(f.Sig.Uses)) > 0 // the foreign tier
+	if i, ok := check.GoWrites(f); ok && i < len(call.Args) && !f.Sig.Fallible {
+		// A Go function that writes its slice argument in place (GBX2,
+		// goCall's written): Go gets the operand the value rule gave (a
+		// copy, or the dead local itself) in a local, and the call's value
+		// is that local, which Go wrote.
+		t := b.l.info.Types[x] // the operand's type at this site
+		if t == nil {
+			irNo("call of a Go package function")
+		}
+		w := b.temp("w", b.goType(t, x), p)
+		pre = append(pre, &irStmt{K: "def", Pos: p, Local: w, X: call.Args[i]})
+		call.Args[i] = &irExpr{K: "local", Pos: p, I: w}
+		pre = append(pre, &irStmt{K: "expr", Pos: p, X: call})
+		return pre, &irExpr{K: "local", Pos: p, I: w}, false
+	}
 	if f.Sig.Fallible {
 		// Go's results are the value and the error, which the fail
 		// forms bind and convert to go.Error (ir_fail.go bind).
