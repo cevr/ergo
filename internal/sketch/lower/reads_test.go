@@ -328,3 +328,89 @@ func TestReadsCallTakesNoCopy(t *testing.T) {
 	}
 	typecheckGo(t, []*lowered{run, test})
 }
+
+// genericReadsProgram passes a live slice to Go's generic slices
+// functions with a pure callback: through generic Ergo wrappers whose
+// element is a type parameter (the GB-CALLBACK count probe's least and
+// find), and directly with a record element.
+const genericReadsProgram = `import go slices
+
+type Pt { x int, name string }
+
+func least[T](xs []T, cmp func(a T, b T) int) T { slices.MinFunc(xs, cmp) }
+
+func find[T](xs []T, f func(x T) bool) int { slices.IndexFunc(xs, f) }
+
+func near(ps []Pt, k int) int {
+	slices.IndexFunc(ps, func(p Pt) bool { p.x == k }) + len(ps)
+}
+
+func probe(xs []int, k int) int {
+	least(xs, func(a int, b int) int { (a + k) % 17 - (b + k) % 17 }) + find(xs, func(x int) bool { x == k }) + len(xs)
+}
+
+func main() needs Console {
+	Console.Println("\(probe([]int{3, 1, 2}, 1) + near([]Pt{Pt{x: 1, name: "a"}}, 1))")
+}
+`
+
+// TestGenericReadsTakeNoCopy: Go's generic slices.MinFunc and IndexFunc
+// only read their slice (gofacts' vouched reads rows, validated in std's
+// ledger), and a pure callback that does not escape cannot reach it, so
+// the run build passes a live slice of type-parameter or record elements
+// with no copy, and the test build compares each after its call with a
+// deep compare (GB-READS-GENERIC: the copies cost the count probe two
+// allocations a call). The lowered text is the check because the absence
+// of the copy is the promise.
+//
+// Mutants it alone catches: grg-reads-minfunc-dropped and
+// grg-reads-indexfunc-dropped (a binding without its reads line),
+// grg-callback-refused (any callback stops the skip), grg-elem-basic-only
+// (only scalar elements skip) and grg-deep-compare-off (the test build
+// compares no type-parameter element).
+func TestGenericReadsTakeNoCopy(t *testing.T) {
+	file, err := syntax.Parse(genericReadsProgram)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pkg, diags := check.Check("main", []*syntax.File{file}, nil)
+	if len(diags) > 0 {
+		t.Fatal(diags)
+	}
+	u := Unit{Package: pkg, Files: []*syntax.File{file}, Sources: []Source{{Path: testSourcePath, Text: genericReadsProgram}}}
+	text := func(o *lowered) string {
+		out := ""
+		for _, f := range o.files {
+			if strings.HasSuffix(f.Path, ".go") {
+				out += string(f.Data)
+			}
+		}
+		return out
+	}
+	run := mustLowerUnit(t, "greads_run", u, false)
+	if s := text(run); strings.Contains(s, "Clone(") {
+		t.Errorf("the run build copies a generic slices operand:\n%s", s)
+	}
+	test := mustLowerUnit(t, "greads_test", u, true)
+	if n := strings.Count(text(test), ".GoReadsCheckDeep("); n < 3 {
+		t.Errorf("the test build deep-compares %d generic slices operands after the call, want one at each of the 3 calls:\n%s", n, text(test))
+	}
+	typecheckGo(t, []*lowered{run, test})
+	files, rep, err := LowerIR(u)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// On the IR, a call with known pure literals goes to the known
+	// variants (GB-CALLBACK-2); their bodies take xs as it is. A body
+	// with an opaque callback (least, find, near) is not an IR body yet.
+	for _, f := range []string{"leastKnown", "findKnown"} {
+		if !slices.Contains(rep.IR, f) {
+			t.Errorf("%s has no IR body: IR %v, fallback %v", f, rep.IR, rep.Fallback)
+		}
+	}
+	for _, f := range files {
+		if f.Path == IRFileName && bytes.Contains(f.Data, []byte(`"Clone"`)) {
+			t.Errorf("the IR copies a generic slices operand:\n%s", f.Data)
+		}
+	}
+}
