@@ -30,6 +30,7 @@ seam	internal/sketchfront/load.go:modulePathProblem	a module path may not take a
 seam	internal/sketchfront/sketchfront.go:stdDependencies	the digest of std's sources in the build key	-
 language	internal/rpcgen/rpcgen.go:gen.importOf	a prelude name is written unqualified	-
 language	internal/rpcgen/rpcgen.go:pairOf	Wire, the codec's conversion protocol	-
+language	internal/rpcgen/rpcgen.go:isSome	the prelude's Some, whose arm binds its payload (one spelling, OPTION-ONE-2)	-
 language	internal/sketch/check/authority.go:authorityText	a prelude constructor is named unqualified in a diagnostic	-
 language	internal/sketch/check/authority.go:isAmbient	Ambient, the host authority	-
 language	internal/sketch/check/call.go:checker.preludeOp	a prelude operation reached by the dot form	-

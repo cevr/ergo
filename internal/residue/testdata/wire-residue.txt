@@ -109,8 +109,8 @@ docs/spec/stdlib.md	{ try ParseImportKind(x.Wire()) == x }
 docs/spec/stdlib.md	{ try ParseSeverity(x.Wire()) == x }
 docs/spec/stdlib.md	{ try ParseOptionType(x.Wire()) == x }
 docs/spec/stdlib.md	with its name pair (`ParseCallKind`, `Wire`), matched exhaustively
-internal/sketch/lower/testdata/mutants.json	"file":"internal/sketch/std/lint/wire.ergo","from":"\t\tcase json.Present[string] as p:
-internal/sketch/lower/testdata/mutants.json	"file":"internal/sketch/std/lint/wire.ergo","from":"\tcase json.Present[Span] as p:
+internal/sketch/lower/testdata/mutants.json	"file":"internal/sketch/std/lint/wire.ergo","from":"\t\tcase json.Present as p:
+internal/sketch/lower/testdata/mutants.json	"file":"internal/sketch/std/lint/wire.ergo","from":"\tcase json.Present as p:
 internal/sketch/lower/std_lint_test.go	*
 internal/sketch/lower/catch_wired_test.go	*
 internal/sketch/std/laws_test.go	*
@@ -377,7 +377,7 @@ internal/sketch/lower/types.go	// wires names the codec witness of each wire typ
 internal/sketch/lower/witness.go	// isWireParam reports a type parameter under wire, whose witness is its
 internal/sketch/std/codec/codec.ergo	*
 internal/sketch/std/json/elements.ergo	type Elements[T wire] { r Stream, seq bool, at sync.Ref[int] }
-internal/sketch/std/json/elements.ergo	func NewElements[T wire](r Stream) Elements[T] { Elements[T]{r: r, seq: sequence(r), at: sync.NewRef[int](eStart)} }
+internal/sketch/std/json/elements.ergo	func NewElements[T wire](r Stream) Elements[T] { Elements{r: r, seq: sequence(r), at: sync.NewRef[int](eStart)} }
 internal/sketch/std/json/elements.ergo	func finish[T wire](e Elements[T], close bool) Option[T] fails Malformed | io.ReadFailed {
 internal/sketch/std/json/json.ergo	*
 internal/sketch/std/http/query.ergo	// record follows the codec's rules: a field's key is its wire name, an

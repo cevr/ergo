@@ -1653,6 +1653,7 @@ The standard library is an ordinary set of packages ([NORTH_STAR.md](../../NORTH
 | --- | --- |
 | `internal/rpcgen/rpcgen.go:gen.importOf` | a prelude name, written unqualified |
 | `internal/rpcgen/rpcgen.go:pairOf` | `Wire`, the codec's conversion protocol |
+| `internal/rpcgen/rpcgen.go:isSome` | `Some`, whose arm binds its payload (`case Some{Value: x}`) |
 | `internal/sketch/check/authority.go:authorityText` | a prelude constructor, named unqualified |
 | `internal/sketch/check/authority.go:isAmbient` | `Ambient` |
 | `internal/sketch/check/call.go:checker.preludeOp` | a prelude operation, reached by the dot form |
