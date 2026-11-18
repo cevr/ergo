@@ -28,6 +28,9 @@ This file is the dated log of the owner's decisions for Ergo, newest first. A de
   - *A type parameter's value is S108 until `printable`* (DTF2: one witness function, explicit signatures).
   - *Per-type IR functions that append to a buffer, on the IR path only* (fewest calls, no indirect dispatch; the text emitter is frozen, so a body that keeps its source body and prints a literal is S109).
   - *The name `literal` is taken*: the example and test functions named `literal` were renamed (calc `exprOf`, confparse and tomlparse `literalString`, regex's `lit`).
+- **The runner's text on the same functions (DTF4, #49; planner DTF, implementor OPC).**
+  - *On the IR path, a failed assert's operands, a refuted property's arguments and a law's counterexample call DTF1's IR text functions in a runner mode* (one writer for one form, so the runner and `literal` cannot drift). The mode keeps the runner's replay text, the constructor call (`litByConstructor`) and an operation value's builder call. Reverse: call the emitter's `litFunc` again; `lower/literal.go` stays as the text emitter's own.
+  - *A complex value, and a site the naming pass did not reach, keep the emitter's text* (no IR leaf for a value with no literal; a name the naming pass did not reserve cannot be taken later). Reverse: a complex leaf in the IR.
 
 ## Owner direction, 2026-11-15
 
