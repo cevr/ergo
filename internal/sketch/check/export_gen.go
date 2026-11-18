@@ -6320,6 +6320,7 @@ func (e *encoder) encFieldsBody(v *Body) {
 	e.encT2(v.Runtime)
 	e.encT12(v.Known)
 	e.encT12(v.Pure)
+	e.encT12(v.CallbacksOnly)
 	e.encT12(v.Host)
 	e.encT12(v.Inert)
 	e.encT215(v.Hidden)
@@ -7257,6 +7258,7 @@ func (e *encoder) encFieldsfootprinter(v *footprinter) {
 	e.encT252(v.trimmed)
 	e.encT12(v.foreign)
 	e.encT246(v.holeVars)
+	e.encT253(v.callbacks)
 }
 
 func (e *encoder) encfootprinter(v footprinter) { e.encFieldsfootprinter(&v) }
@@ -7284,7 +7286,7 @@ func (e *encoder) encPtrfpArg(v *fpArg) {
 
 func (e *encoder) encFieldsfpCall(v *fpCall) {
 	e.encPtrfpNode(v.to)
-	e.encT253(v.args)
+	e.encT254(v.args)
 }
 
 func (e *encoder) encfpCall(v fpCall) { e.encFieldsfpCall(&v) }
@@ -7298,13 +7300,13 @@ func (e *encoder) encPtrfpCall(v *fpCall) {
 
 func (e *encoder) encFieldsfpNode(v *fpNode) {
 	e.encSyntax_Node(v.key)
-	e.encT254(v.caps)
+	e.encT255(v.caps)
 	e.encT12(v.tasks)
 	e.encT12(v.opaque)
 	e.encT251(v.edges)
 	e.encT12(v.walked)
 	e.encT246(v.holes)
-	e.encT255(v.calls)
+	e.encT256(v.calls)
 	e.encT130(v.params)
 	e.encT1(v.index)
 	e.encT1(v.low)
@@ -7378,9 +7380,9 @@ func (e *encoder) encPtrguardedUse(v *guardedUse) {
 func (e *encoder) encFieldshand(v *hand) {
 	e.encSyntax_Node(v.at)
 	e.encT2(v.how)
-	e.encT256(v.lend)
+	e.encT257(v.lend)
 	e.encT12(v.yieldRoot)
-	e.encT257(v.failed)
+	e.encT258(v.failed)
 	e.encT12(v.provider)
 	e.encT12(v.root)
 	e.encT12(v.endLoans)
@@ -7510,8 +7512,8 @@ func (e *encoder) encPtrlendPoint(v *lendPoint) {
 
 func (e *encoder) encFieldslendWalk(v *lendWalk) {
 	e.encT88(v.parent)
-	e.encT258(v.points)
-	e.encT259(v.loans)
+	e.encT259(v.points)
+	e.encT260(v.loans)
 }
 
 func (e *encoder) enclendWalk(v lendWalk) { e.encFieldslendWalk(&v) }
@@ -7587,9 +7589,9 @@ func (e *encoder) encPtrlocalBinding(v *localBinding) {
 
 func (e *encoder) encFieldsmatrixSolver(v *matrixSolver) {
 	e.encPtrpatSpace(v.patSpace)
-	e.encT260(v.memo)
+	e.encT261(v.memo)
 	e.encT148(v.rowIDs)
-	e.encT261(v.rowRefs)
+	e.encT262(v.rowRefs)
 	e.encT1(v.steps)
 	e.encT1(v.cells)
 	e.encT1(v.budget)
@@ -7609,7 +7611,7 @@ func (e *encoder) encPtrmatrixSolver(v *matrixSolver) {
 func (e *encoder) encFieldsmentioner(v *mentioner) {
 	e.encPtrPackage(v.from)
 	e.encT6(v.out)
-	e.encT262(v.seen)
+	e.encT263(v.seen)
 }
 
 func (e *encoder) encmentioner(v mentioner) { e.encFieldsmentioner(&v) }
@@ -7623,7 +7625,7 @@ func (e *encoder) encPtrmentioner(v *mentioner) {
 
 func (e *encoder) encFieldsminter(v *minter) {
 	e.encPtrPackage(v.pkg)
-	e.encT263(v.out)
+	e.encT264(v.out)
 }
 
 func (e *encoder) encminter(v minter) { e.encFieldsminter(&v) }
@@ -7692,7 +7694,7 @@ func (e *encoder) encPtrmutEvent(v *mutEvent) {
 }
 
 func (e *encoder) encFieldsnfaBuilder(v *nfaBuilder) {
-	e.encT264(v.states)
+	e.encT265(v.states)
 }
 
 func (e *encoder) encnfaBuilder(v nfaBuilder) { e.encFieldsnfaBuilder(&v) }
@@ -7720,7 +7722,7 @@ func (e *encoder) encPtrnfaState(v *nfaState) {
 }
 
 func (e *encoder) encFieldsnodeKey(v *nodeKey) {
-	e.encT265(v.kind)
+	e.encT266(v.kind)
 	e.encT163(v.ref)
 	e.encT143(v.n)
 	e.encT2(v.s)
@@ -7738,7 +7740,7 @@ func (e *encoder) encPtrnodeKey(v *nodeKey) {
 
 func (e *encoder) encFieldsobjTable(v *objTable) {
 	e.encT240(v.starts)
-	e.encT266(v.segs)
+	e.encT267(v.segs)
 }
 
 func (e *encoder) encobjTable(v objTable) { e.encFieldsobjTable(&v) }
@@ -7778,7 +7780,7 @@ func (e *encoder) encPtroperand(v *operand) {
 
 func (e *encoder) encFieldsownCatch(v *ownCatch) {
 	e.encT1(v.first)
-	e.encT267(v.fails)
+	e.encT268(v.fails)
 }
 
 func (e *encoder) encownCatch(v ownCatch) { e.encFieldsownCatch(&v) }
@@ -7807,13 +7809,13 @@ func (e *encoder) encPtrownDiag(v *ownDiag) {
 }
 
 func (e *encoder) encFieldsownFrameSave(v *ownFrameSave) {
-	e.encT268(v.loops)
-	e.encT269(v.catches)
+	e.encT269(v.loops)
+	e.encT270(v.catches)
 	e.encT1(v.first)
 	e.encT2(v.name)
 	e.encT2(v.nested)
 	e.encownTail(v.tail)
-	e.encT257(v.onFailure)
+	e.encT258(v.onFailure)
 }
 
 func (e *encoder) encownFrameSave(v ownFrameSave) { e.encFieldsownFrameSave(&v) }
@@ -7877,8 +7879,8 @@ func (e *encoder) encPtrownLocal(v *ownLocal) {
 
 func (e *encoder) encFieldsownLoop(v *ownLoop) {
 	e.encT1(v.first)
-	e.encT267(v.breaks)
-	e.encT267(v.cont)
+	e.encT268(v.breaks)
+	e.encT268(v.cont)
 }
 
 func (e *encoder) encownLoop(v ownLoop) { e.encFieldsownLoop(&v) }
@@ -7893,7 +7895,7 @@ func (e *encoder) encPtrownLoop(v *ownLoop) {
 func (e *encoder) encFieldsownLoopMemo(v *ownLoopMemo) {
 	e.encownState(v.entry)
 	e.encownState(v.out)
-	e.encT270(v.diags)
+	e.encT271(v.diags)
 }
 
 func (e *encoder) encownLoopMemo(v ownLoopMemo) { e.encFieldsownLoopMemo(&v) }
@@ -7923,11 +7925,11 @@ func (e *encoder) encFieldsownSlot(v *ownSlot) {
 	e.encownSt(v.st)
 	e.encSyntax_Node(v.at)
 	e.encT2(v.how)
-	e.encT271(v.callLoans)
+	e.encT272(v.callLoans)
 	e.encT211(v.fields)
 	e.encT211(v.maybe)
 	e.encSyntax_Node(v.fieldAt)
-	e.encT272(v.loans)
+	e.encT273(v.loans)
 }
 
 func (e *encoder) encownSlot(v ownSlot) { e.encFieldsownSlot(&v) }
@@ -7941,7 +7943,7 @@ func (e *encoder) encPtrownSlot(v *ownSlot) {
 
 func (e *encoder) encFieldsownState(v *ownState) {
 	e.encT12(v.reached)
-	e.encT273(v.slots)
+	e.encT274(v.slots)
 }
 
 func (e *encoder) encownState(v ownState) { e.encFieldsownState(&v) }
@@ -7958,9 +7960,9 @@ func (e *encoder) encFieldsownTail(v *ownTail) {
 	e.encT2(v.how)
 	e.encT1(v.slot)
 	e.encT1(v.first)
-	e.encT256(v.lend)
+	e.encT257(v.lend)
 	e.encT12(v.yieldRoot)
-	e.encT257(v.failed)
+	e.encT258(v.failed)
 	e.encT12(v.frame)
 	e.encSyntax_Expr(v.form)
 }
@@ -7979,26 +7981,26 @@ func (e *encoder) encFieldsownWalk(v *ownWalk) {
 	e.encPtrInfo(v.info)
 	e.encownState(v.st)
 	e.encSyntax_Expr(v.fresh)
-	e.encT274(v.vars)
+	e.encT275(v.vars)
 	e.encT243(v.slot)
 	e.encT1(v.depth)
 	e.encT1(v.first)
 	e.encT2(v.name)
 	e.encT2(v.nested)
-	e.encT275(v.scopes)
-	e.encT268(v.loops)
-	e.encT269(v.catches)
-	e.encT276(v.loopMemo)
-	e.encT270(v.diags)
+	e.encT276(v.scopes)
+	e.encT269(v.loops)
+	e.encT270(v.catches)
+	e.encT277(v.loopMemo)
+	e.encT271(v.diags)
 	e.encownTail(v.tail)
-	e.encT257(v.onFailure)
+	e.encT258(v.onFailure)
 	e.encT12(v.infer)
 	e.encPtrFunc(v.fn)
 	e.encPtrSyntax_BlockStmt(v.top)
 	e.encT227(v.promote)
-	e.encT277(v.copies)
-	e.encT278(v.borrow)
-	e.encT278(v.textRoots)
+	e.encT278(v.copies)
+	e.encT279(v.borrow)
+	e.encT279(v.textRoots)
 	e.encPtrlendWalk(v.lending)
 	e.encSyntax_Node(v.lendFrame)
 	e.encSyntax_Expr(v.ranged)
@@ -8075,7 +8077,7 @@ func (e *encoder) encPtrpatParser(v *patParser) {
 func (e *encoder) encFieldspatResolver(v *patResolver) {
 	e.encPtrchecker(v.c)
 	e.encPtrpatSpace(v.sp)
-	e.encT279(v.info)
+	e.encT280(v.info)
 	e.encPtrlookupSteps(v.resolve)
 	e.encT223(v.binds)
 	e.encT73(v.bound)
@@ -8096,9 +8098,9 @@ func (e *encoder) encPtrpatResolver(v *patResolver) {
 }
 
 func (e *encoder) encFieldspatSpace(v *patSpace) {
-	e.encT280(v.cols)
-	e.encT281(v.child)
-	e.encT282(v.pats)
+	e.encT281(v.cols)
+	e.encT282(v.child)
+	e.encT283(v.pats)
 	e.encT148(v.patKey)
 	e.encT1(v.work)
 	e.encT1(v.cells)
@@ -8187,7 +8189,7 @@ func (e *encoder) encPtrpendingSelf(v *pendingSelf) {
 func (e *encoder) encFieldsplace(v *place) {
 	e.encSyntax_Expr(v.expr)
 	e.encObject(v.root)
-	e.encT283(v.steps)
+	e.encT284(v.steps)
 }
 
 func (e *encoder) encplace(v place) { e.encFieldsplace(&v) }
@@ -8216,7 +8218,7 @@ func (e *encoder) encPtrplaceStep(v *placeStep) {
 func (e *encoder) encFieldspnode(v *pnode) {
 	e.encpkind(v.kind)
 	e.encT212(v.ranges)
-	e.encT284(v.subs)
+	e.encT285(v.subs)
 	e.encT1(v.min)
 	e.encT1(v.max)
 }
@@ -8258,7 +8260,7 @@ func (e *encoder) encPtrpureArg(v *pureArg) {
 func (e *encoder) encFieldspureBinding(v *pureBinding) {
 	e.encPtrInfo(v.info)
 	e.encSyntax_Expr(v.x)
-	e.encT285(v.env)
+	e.encT286(v.env)
 }
 
 func (e *encoder) encpureBinding(v pureBinding) { e.encFieldspureBinding(&v) }
@@ -8286,17 +8288,17 @@ func (e *encoder) encPtrpureSeer(v *pureSeer) {
 
 func (e *encoder) encFieldsrefWalker(v *refWalker) {
 	e.encPtrchecker(v.c)
-	e.encT286(v.scopes)
+	e.encT287(v.scopes)
 	e.encT164(v.refs)
 	e.encT165(v.values)
-	e.encT287(v.frames)
+	e.encT288(v.frames)
 	e.encT75(v.callees)
-	e.encT288(v.argRows)
+	e.encT289(v.argRows)
 	e.encT73(v.tparams)
 	e.encT1(v.ops)
-	e.encT289(v.pending)
-	e.encT290(v.retired)
-	e.encT291(v.idents)
+	e.encT290(v.pending)
+	e.encT291(v.retired)
+	e.encT292(v.idents)
 	e.encT122(v.nameIdents)
 	e.encT122(v.binders)
 	e.encT122(v.undecided)
@@ -8365,7 +8367,7 @@ func (e *encoder) encPtrrelSeed(v *relSeed) {
 func (e *encoder) encFieldsresWalk(v *resWalk) {
 	e.encPtrchecker(v.c)
 	e.encT12(v.generic)
-	e.encT292(v.nodes)
+	e.encT293(v.nodes)
 	e.encT174(v.stack)
 	e.encT1(v.next)
 }
@@ -8435,11 +8437,11 @@ func (e *encoder) encPtrrowRef(v *rowRef) {
 
 func (e *encoder) encFieldsrowSet(v *rowSet) {
 	e.encPtrmatrixSolver(v.s)
-	e.encT293(v.rows)
+	e.encT294(v.rows)
 	e.encT183(v.dead)
-	e.encT294(v.byCell)
-	e.encT294(v.byFirst)
-	e.encT295(v.byColumn)
+	e.encT295(v.byCell)
+	e.encT295(v.byFirst)
+	e.encT296(v.byColumn)
 	e.encT110(v.empty)
 	e.encT1(v.cover)
 }
@@ -8480,7 +8482,7 @@ func (e *encoder) encFieldssegment(v *segment) {
 	e.encT216(v.data)
 	e.encT211(v.off)
 	e.encT211(v.size)
-	e.encT296(v.sum)
+	e.encT297(v.sum)
 }
 
 func (e *encoder) encsegment(v segment) { e.encFieldssegment(&v) }
@@ -8498,10 +8500,10 @@ func (e *encoder) encFieldssink(v *sink) {
 	e.encT20(v.tuple)
 	e.encT12(v.discard)
 	e.encT12(v.ret)
-	e.encT297(v.pass)
+	e.encT298(v.pass)
 	e.encT2(v.what)
-	e.encT298(v.missing)
-	e.encT299(v.noElse)
+	e.encT299(v.missing)
+	e.encT300(v.noElse)
 	e.encT12(v.optional)
 	e.encT12(v.none)
 	e.encType(v.hint)
@@ -8610,7 +8612,7 @@ func (e *encoder) encPtrtryCover(v *tryCover) {
 }
 
 func (e *encoder) encFieldstypeCtx(v *typeCtx) {
-	e.encT300(v.params)
+	e.encT301(v.params)
 	e.encT12(v.method)
 	e.encT2(v.hostRecv)
 	e.encT12(v.decl)
@@ -8633,7 +8635,7 @@ func (e *encoder) encPtrtypeCtx(v *typeCtx) {
 func (e *encoder) encFieldstypeEnv(v *typeEnv) {
 	e.encPtrfileInfo(v.file)
 	e.encT73(v.params)
-	e.encT301(v.local)
+	e.encT302(v.local)
 }
 
 func (e *encoder) enctypeEnv(v typeEnv) { e.encFieldstypeEnv(&v) }
@@ -8646,10 +8648,10 @@ func (e *encoder) encPtrtypeEnv(v *typeEnv) {
 }
 
 func (e *encoder) encFieldstypeWalker(v *typeWalker) {
-	e.encT302(v.f)
-	e.encT303(v.slots)
-	e.encT304(v.index)
-	e.encT305(v.maps)
+	e.encT303(v.f)
+	e.encT304(v.slots)
+	e.encT305(v.index)
+	e.encT306(v.maps)
 }
 
 func (e *encoder) enctypeWalker(v typeWalker) { e.encFieldstypeWalker(&v) }
@@ -8699,7 +8701,7 @@ func (e *encoder) encPtruseSite(v *useSite) {
 }
 
 func (e *encoder) encFieldsvalueFrame(v *valueFrame) {
-	e.encT306(v.mode)
+	e.encT307(v.mode)
 	e.encSyntax_Pos(v.at)
 	e.encT2(v.via)
 }
@@ -8728,10 +8730,10 @@ func (e *encoder) encPtrvcand(v *vcand) {
 }
 
 func (e *encoder) encFieldsvnode(v *vnode) {
-	e.encT307(v.next)
-	e.encT308(v.vars)
-	e.encT309(v.rows)
-	e.encT310(v.rowList)
+	e.encT308(v.next)
+	e.encT309(v.vars)
+	e.encT310(v.rows)
+	e.encT311(v.rowList)
 	e.encPtrvnode(v.wild)
 	e.encT110(v.leaves)
 }
@@ -8767,7 +8769,7 @@ func (e *encoder) encPtrvrow(v *vrow) {
 }
 
 func (e *encoder) encFieldsvsym(v *vsym) {
-	e.encT265(v.kind)
+	e.encT266(v.kind)
 	e.encT163(v.ref)
 	e.encT143(v.n)
 	e.encT2(v.s)
@@ -8826,7 +8828,7 @@ func (e *encoder) encFieldswithFrame(v *withFrame) {
 	e.encT12(v.unknown)
 	e.encwithScope(v.outer)
 	e.encT1(v.depth)
-	e.encT311(v.at)
+	e.encT312(v.at)
 	e.encT20(v.caps)
 	e.encT128(v.entries)
 }
@@ -8870,7 +8872,7 @@ func (e *encoder) encPtrwithSite(v *withSite) {
 
 func (e *encoder) encFieldsworklist(v *worklist) {
 	e.encbodyHeap(v.h)
-	e.encT312(v.member)
+	e.encT313(v.member)
 	e.encT1(v.steps)
 }
 
@@ -8936,7 +8938,7 @@ func (e *encoder) encT197(v map[*vnode]map[int32][]*vnode) {
 		return &keys[i], &x
 	}) {
 		e.encPtrvnode(keys[i])
-		e.encT313(v[keys[i]])
+		e.encT314(v[keys[i]])
 	}
 }
 
@@ -9145,7 +9147,7 @@ func (e *encoder) encT216(v []byte) {
 	}
 	e.uint(uint64(len(v)) + 1)
 	for _, x := range v {
-		e.encT265(x)
+		e.encT266(x)
 	}
 }
 
@@ -9222,7 +9224,7 @@ func (e *encoder) encT222(v []syntax.Node) {
 
 func (e *encoder) encbranchKind(v branchKind) { e.int(int64(v)) }
 
-func (e *encoder) encsolverRow(v solverRow) { e.encT314([]cell(v)) }
+func (e *encoder) encsolverRow(v solverRow) { e.encT315([]cell(v)) }
 
 func (e *encoder) encT223(v []patBinding) {
 	if v == nil {
@@ -9548,7 +9550,7 @@ func (e *encoder) encT244(v map[*Var][]mutEvent) {
 		return &keys[i], &x
 	}) {
 		e.encPtrVar(keys[i])
-		e.encT315(v[keys[i]])
+		e.encT316(v[keys[i]])
 	}
 }
 
@@ -9643,7 +9645,7 @@ func (e *encoder) encT249(v map[*Var][]litUse) {
 		return &keys[i], &x
 	}) {
 		e.encPtrVar(keys[i])
-		e.encT316(v[keys[i]])
+		e.encT317(v[keys[i]])
 	}
 }
 
@@ -9698,11 +9700,30 @@ func (e *encoder) encT252(v map[*Context][]trimmedNode) {
 		return &keys[i], &x
 	}) {
 		e.encPtrContext(keys[i])
-		e.encT317(v[keys[i]])
+		e.encT318(v[keys[i]])
 	}
 }
 
-func (e *encoder) encT253(v []*fpArg) {
+func (e *encoder) encT253(v map[*Func]*fpNode) {
+	if v == nil {
+		e.uint(0)
+		return
+	}
+	e.uint(uint64(len(v)) + 1)
+	keys := make([]*Func, 0, len(v))
+	for k := range v {
+		keys = append(keys, k)
+	}
+	for _, i := range e.entryOrder(len(keys), func(i int) (any, any) {
+		x := v[keys[i]]
+		return &keys[i], &x
+	}) {
+		e.encPtrFunc(keys[i])
+		e.encPtrfpNode(v[keys[i]])
+	}
+}
+
+func (e *encoder) encT254(v []*fpArg) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -9713,7 +9734,7 @@ func (e *encoder) encT253(v []*fpArg) {
 	}
 }
 
-func (e *encoder) encT254(v map[*TypeName]Type) {
+func (e *encoder) encT255(v map[*TypeName]Type) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -9732,7 +9753,7 @@ func (e *encoder) encT254(v map[*TypeName]Type) {
 	}
 }
 
-func (e *encoder) encT255(v []fpCall) {
+func (e *encoder) encT256(v []fpCall) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -9743,19 +9764,19 @@ func (e *encoder) encT255(v []fpCall) {
 	}
 }
 
-func (e *encoder) encT256(v func(int, *syntax.Ident)) {
+func (e *encoder) encT257(v func(int, *syntax.Ident)) {
 	if v != nil {
 		e.failf("a function value of type %T is not exported", v)
 	}
 }
 
-func (e *encoder) encT257(v func()) {
+func (e *encoder) encT258(v func()) {
 	if v != nil {
 		e.failf("a function value of type %T is not exported", v)
 	}
 }
 
-func (e *encoder) encT258(v map[*Var]lendPoint) {
+func (e *encoder) encT259(v map[*Var]lendPoint) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -9774,7 +9795,7 @@ func (e *encoder) encT258(v map[*Var]lendPoint) {
 	}
 }
 
-func (e *encoder) encT259(v map[syntax.Node][]resourceLoan) {
+func (e *encoder) encT260(v map[syntax.Node][]resourceLoan) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -9789,13 +9810,13 @@ func (e *encoder) encT259(v map[syntax.Node][]resourceLoan) {
 		return &keys[i], &x
 	}) {
 		e.encSyntax_Node(keys[i])
-		e.encT272(v[keys[i]])
+		e.encT273(v[keys[i]])
 	}
 }
 
 func (e *encoder) enclitKind(v litKind) { e.uint(uint64(v)) }
 
-func (e *encoder) encT260(v map[string]missingResult) {
+func (e *encoder) encT261(v map[string]missingResult) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -9814,7 +9835,7 @@ func (e *encoder) encT260(v map[string]missingResult) {
 	}
 }
 
-func (e *encoder) encT261(v map[rowRef]int) {
+func (e *encoder) encT262(v map[rowRef]int) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -9833,7 +9854,7 @@ func (e *encoder) encT261(v map[rowRef]int) {
 	}
 }
 
-func (e *encoder) encT262(v map[Type]bool) {
+func (e *encoder) encT263(v map[Type]bool) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -9852,7 +9873,7 @@ func (e *encoder) encT262(v map[Type]bool) {
 	}
 }
 
-func (e *encoder) encT263(v []Mint) {
+func (e *encoder) encT264(v []Mint) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -9863,9 +9884,9 @@ func (e *encoder) encT263(v []Mint) {
 	}
 }
 
-func (e *encoder) encwitness(v witness) { e.encT295(map[int]int(v)) }
+func (e *encoder) encwitness(v witness) { e.encT296(map[int]int(v)) }
 
-func (e *encoder) encT264(v []nfaState) {
+func (e *encoder) encT265(v []nfaState) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -9876,9 +9897,9 @@ func (e *encoder) encT264(v []nfaState) {
 	}
 }
 
-func (e *encoder) encT265(v byte) { e.uint(uint64(v)) }
+func (e *encoder) encT266(v byte) { e.uint(uint64(v)) }
 
-func (e *encoder) encT266(v [][]any) {
+func (e *encoder) encT267(v [][]any) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -9891,7 +9912,7 @@ func (e *encoder) encT266(v [][]any) {
 
 func (e *encoder) encopMode(v opMode) { e.int(int64(v)) }
 
-func (e *encoder) encT267(v []ownState) {
+func (e *encoder) encT268(v []ownState) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -9902,7 +9923,7 @@ func (e *encoder) encT267(v []ownState) {
 	}
 }
 
-func (e *encoder) encT268(v []*ownLoop) {
+func (e *encoder) encT269(v []*ownLoop) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -9913,7 +9934,7 @@ func (e *encoder) encT268(v []*ownLoop) {
 	}
 }
 
-func (e *encoder) encT269(v []*ownCatch) {
+func (e *encoder) encT270(v []*ownCatch) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -9924,7 +9945,7 @@ func (e *encoder) encT269(v []*ownCatch) {
 	}
 }
 
-func (e *encoder) encT270(v []ownDiag) {
+func (e *encoder) encT271(v []ownDiag) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -9937,7 +9958,7 @@ func (e *encoder) encT270(v []ownDiag) {
 
 func (e *encoder) encownSt(v ownSt) { e.uint(uint64(v)) }
 
-func (e *encoder) encT271(v []ownLoan) {
+func (e *encoder) encT272(v []ownLoan) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -9948,7 +9969,7 @@ func (e *encoder) encT271(v []ownLoan) {
 	}
 }
 
-func (e *encoder) encT272(v []resourceLoan) {
+func (e *encoder) encT273(v []resourceLoan) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -9959,7 +9980,7 @@ func (e *encoder) encT272(v []resourceLoan) {
 	}
 }
 
-func (e *encoder) encT273(v []ownSlot) {
+func (e *encoder) encT274(v []ownSlot) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -9972,7 +9993,7 @@ func (e *encoder) encT273(v []ownSlot) {
 
 func (e *encoder) encownMode(v ownMode) { e.uint(uint64(v)) }
 
-func (e *encoder) encT274(v []ownLocal) {
+func (e *encoder) encT275(v []ownLocal) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -9983,7 +10004,7 @@ func (e *encoder) encT274(v []ownLocal) {
 	}
 }
 
-func (e *encoder) encT275(v []ownScope) {
+func (e *encoder) encT276(v []ownScope) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -9994,7 +10015,7 @@ func (e *encoder) encT275(v []ownScope) {
 	}
 }
 
-func (e *encoder) encT276(v map[syntax.Node]*ownLoopMemo) {
+func (e *encoder) encT277(v map[syntax.Node]*ownLoopMemo) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -10013,7 +10034,7 @@ func (e *encoder) encT276(v map[syntax.Node]*ownLoopMemo) {
 	}
 }
 
-func (e *encoder) encT277(v map[*TypeParam]CopySite) {
+func (e *encoder) encT278(v map[*TypeParam]CopySite) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -10032,7 +10053,7 @@ func (e *encoder) encT277(v map[*TypeParam]CopySite) {
 	}
 }
 
-func (e *encoder) encT278(v map[*Var]*Var) {
+func (e *encoder) encT279(v map[*Var]*Var) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -10051,7 +10072,7 @@ func (e *encoder) encT278(v map[*Var]*Var) {
 	}
 }
 
-func (e *encoder) encT279(v []colInfo) {
+func (e *encoder) encT280(v []colInfo) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -10062,7 +10083,7 @@ func (e *encoder) encT279(v []colInfo) {
 	}
 }
 
-func (e *encoder) encT280(v []column) {
+func (e *encoder) encT281(v []column) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -10073,7 +10094,7 @@ func (e *encoder) encT280(v []column) {
 	}
 }
 
-func (e *encoder) encT281(v map[[3]int]int) {
+func (e *encoder) encT282(v map[[3]int]int) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -10087,12 +10108,12 @@ func (e *encoder) encT281(v map[[3]int]int) {
 		x := v[keys[i]]
 		return &keys[i], &x
 	}) {
-		e.encT318(keys[i])
+		e.encT319(keys[i])
 		e.encT1(v[keys[i]])
 	}
 }
 
-func (e *encoder) encT282(v []patNode) {
+func (e *encoder) encT283(v []patNode) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -10103,7 +10124,7 @@ func (e *encoder) encT282(v []patNode) {
 	}
 }
 
-func (e *encoder) encT283(v []placeStep) {
+func (e *encoder) encT284(v []placeStep) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -10116,7 +10137,7 @@ func (e *encoder) encT283(v []placeStep) {
 
 func (e *encoder) encpkind(v pkind) { e.int(int64(v)) }
 
-func (e *encoder) encT284(v []*pnode) {
+func (e *encoder) encT285(v []*pnode) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -10127,7 +10148,7 @@ func (e *encoder) encT284(v []*pnode) {
 	}
 }
 
-func (e *encoder) encT285(v map[string]*pureBinding) {
+func (e *encoder) encT286(v map[string]*pureBinding) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -10146,18 +10167,18 @@ func (e *encoder) encT285(v map[string]*pureBinding) {
 	}
 }
 
-func (e *encoder) encT286(v []map[string]*localBinding) {
+func (e *encoder) encT287(v []map[string]*localBinding) {
 	if v == nil {
 		e.uint(0)
 		return
 	}
 	e.uint(uint64(len(v)) + 1)
 	for _, x := range v {
-		e.encT319(x)
+		e.encT320(x)
 	}
 }
 
-func (e *encoder) encT287(v []valueFrame) {
+func (e *encoder) encT288(v []valueFrame) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -10168,7 +10189,7 @@ func (e *encoder) encT287(v []valueFrame) {
 	}
 }
 
-func (e *encoder) encT288(v map[syntax.Node][2]bool) {
+func (e *encoder) encT289(v map[syntax.Node][2]bool) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -10187,7 +10208,7 @@ func (e *encoder) encT288(v map[syntax.Node][2]bool) {
 	}
 }
 
-func (e *encoder) encT289(v []pendingSelf) {
+func (e *encoder) encT290(v []pendingSelf) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -10198,7 +10219,7 @@ func (e *encoder) encT289(v []pendingSelf) {
 	}
 }
 
-func (e *encoder) encT290(v []*syntax.SelectorExpr) {
+func (e *encoder) encT291(v []*syntax.SelectorExpr) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -10209,7 +10230,7 @@ func (e *encoder) encT290(v []*syntax.SelectorExpr) {
 	}
 }
 
-func (e *encoder) encT291(v map[*syntax.Ident]any) {
+func (e *encoder) encT292(v map[*syntax.Ident]any) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -10228,7 +10249,7 @@ func (e *encoder) encT291(v map[*syntax.Ident]any) {
 	}
 }
 
-func (e *encoder) encT292(v map[int32]*taskNode) {
+func (e *encoder) encT293(v map[int32]*taskNode) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -10247,7 +10268,7 @@ func (e *encoder) encT292(v map[int32]*taskNode) {
 	}
 }
 
-func (e *encoder) encT293(v []solverRow) {
+func (e *encoder) encT294(v []solverRow) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -10258,7 +10279,7 @@ func (e *encoder) encT293(v []solverRow) {
 	}
 }
 
-func (e *encoder) encT294(v map[[2]int][]int) {
+func (e *encoder) encT295(v map[[2]int][]int) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -10272,12 +10293,12 @@ func (e *encoder) encT294(v map[[2]int][]int) {
 		x := v[keys[i]]
 		return &keys[i], &x
 	}) {
-		e.encT320(keys[i])
+		e.encT321(keys[i])
 		e.encT110(v[keys[i]])
 	}
 }
 
-func (e *encoder) encT295(v map[int]int) {
+func (e *encoder) encT296(v map[int]int) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -10296,31 +10317,31 @@ func (e *encoder) encT295(v map[int]int) {
 	}
 }
 
-func (e *encoder) encT296(v [32]byte) {
+func (e *encoder) encT297(v [32]byte) {
 	for _, x := range v {
-		e.encT265(x)
+		e.encT266(x)
 	}
 }
 
-func (e *encoder) encT297(v func(*operand)) {
+func (e *encoder) encT298(v func(*operand)) {
 	if v != nil {
 		e.failf("a function value of type %T is not exported", v)
 	}
 }
 
-func (e *encoder) encT298(v func(end syntax.Pos)) {
+func (e *encoder) encT299(v func(end syntax.Pos)) {
 	if v != nil {
 		e.failf("a function value of type %T is not exported", v)
 	}
 }
 
-func (e *encoder) encT299(v func(s *syntax.IfStmt)) {
+func (e *encoder) encT300(v func(s *syntax.IfStmt)) {
 	if v != nil {
 		e.failf("a function value of type %T is not exported", v)
 	}
 }
 
-func (e *encoder) encT300(v map[string]*TypeParam) {
+func (e *encoder) encT301(v map[string]*TypeParam) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -10339,43 +10360,43 @@ func (e *encoder) encT300(v map[string]*TypeParam) {
 	}
 }
 
-func (e *encoder) encT301(v func(name string) bool) {
+func (e *encoder) encT302(v func(name string) bool) {
 	if v != nil {
 		e.failf("a function value of type %T is not exported", v)
 	}
 }
 
-func (e *encoder) encT302(v func(*syntax.Ident, Kind)) {
+func (e *encoder) encT303(v func(*syntax.Ident, Kind)) {
 	if v != nil {
 		e.failf("a function value of type %T is not exported", v)
 	}
 }
 
-func (e *encoder) encT303(v func(head syntax.Expr) []Kind) {
+func (e *encoder) encT304(v func(head syntax.Expr) []Kind) {
 	if v != nil {
 		e.failf("a function value of type %T is not exported", v)
 	}
 }
 
-func (e *encoder) encT304(v func(ix *syntax.IndexExpr) bool) {
+func (e *encoder) encT305(v func(ix *syntax.IndexExpr) bool) {
 	if v != nil {
 		e.failf("a function value of type %T is not exported", v)
 	}
 }
 
-func (e *encoder) encT305(v func(m *syntax.MapType) syntax.Expr) {
+func (e *encoder) encT306(v func(m *syntax.MapType) syntax.Expr) {
 	if v != nil {
 		e.failf("a function value of type %T is not exported", v)
 	}
 }
 
-func (e *encoder) encT306(v [2]frameMode) {
+func (e *encoder) encT307(v [2]frameMode) {
 	for _, x := range v {
 		e.encframeMode(x)
 	}
 }
 
-func (e *encoder) encT307(v map[vsym]*vnode) {
+func (e *encoder) encT308(v map[vsym]*vnode) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -10394,7 +10415,7 @@ func (e *encoder) encT307(v map[vsym]*vnode) {
 	}
 }
 
-func (e *encoder) encT308(v map[*TypeParam]*vnode) {
+func (e *encoder) encT309(v map[*TypeParam]*vnode) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -10413,7 +10434,7 @@ func (e *encoder) encT308(v map[*TypeParam]*vnode) {
 	}
 }
 
-func (e *encoder) encT309(v map[int32]*vrow) {
+func (e *encoder) encT310(v map[int32]*vrow) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -10432,7 +10453,7 @@ func (e *encoder) encT309(v map[int32]*vrow) {
 	}
 }
 
-func (e *encoder) encT310(v []*vrow) {
+func (e *encoder) encT311(v []*vrow) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -10443,7 +10464,7 @@ func (e *encoder) encT310(v []*vrow) {
 	}
 }
 
-func (e *encoder) encT311(v map[capKey]int) {
+func (e *encoder) encT312(v map[capKey]int) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -10464,13 +10485,13 @@ func (e *encoder) encT311(v map[capKey]int) {
 
 func (e *encoder) encbodyHeap(v bodyHeap) { e.encT221([]*bodyNode(v)) }
 
-func (e *encoder) encT312(v func(*bodyNode) bool) {
+func (e *encoder) encT313(v func(*bodyNode) bool) {
 	if v != nil {
 		e.failf("a function value of type %T is not exported", v)
 	}
 }
 
-func (e *encoder) encT313(v map[int32][]*vnode) {
+func (e *encoder) encT314(v map[int32][]*vnode) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -10485,13 +10506,13 @@ func (e *encoder) encT313(v map[int32][]*vnode) {
 		return &keys[i], &x
 	}) {
 		e.encT162(keys[i])
-		e.encT321(v[keys[i]])
+		e.encT322(v[keys[i]])
 	}
 }
 
 func (e *encoder) encV1_Hidden(v v1.Hidden) { e.string(string(v)) }
 
-func (e *encoder) encT314(v []cell) {
+func (e *encoder) encT315(v []cell) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -10509,7 +10530,7 @@ func (e *encoder) encFieldspathRef(v *pathRef) {
 
 func (e *encoder) encpathRef(v pathRef) { e.encFieldspathRef(&v) }
 
-func (e *encoder) encT315(v []mutEvent) {
+func (e *encoder) encT316(v []mutEvent) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -10520,7 +10541,7 @@ func (e *encoder) encT315(v []mutEvent) {
 	}
 }
 
-func (e *encoder) encT316(v []litUse) {
+func (e *encoder) encT317(v []litUse) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -10531,7 +10552,7 @@ func (e *encoder) encT316(v []litUse) {
 	}
 }
 
-func (e *encoder) encT317(v []trimmedNode) {
+func (e *encoder) encT318(v []trimmedNode) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -10542,13 +10563,13 @@ func (e *encoder) encT317(v []trimmedNode) {
 	}
 }
 
-func (e *encoder) encT318(v [3]int) {
+func (e *encoder) encT319(v [3]int) {
 	for _, x := range v {
 		e.encT1(x)
 	}
 }
 
-func (e *encoder) encT319(v map[string]*localBinding) {
+func (e *encoder) encT320(v map[string]*localBinding) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -10567,7 +10588,7 @@ func (e *encoder) encT319(v map[string]*localBinding) {
 	}
 }
 
-func (e *encoder) encT320(v [2]int) {
+func (e *encoder) encT321(v [2]int) {
 	for _, x := range v {
 		e.encT1(x)
 	}
@@ -10575,7 +10596,7 @@ func (e *encoder) encT320(v [2]int) {
 
 func (e *encoder) encframeMode(v frameMode) { e.uint(uint64(v)) }
 
-func (e *encoder) encT321(v []*vnode) {
+func (e *encoder) encT322(v []*vnode) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -16920,6 +16941,7 @@ func (d *decoder) decFieldsBody(v *Body) {
 	v.Runtime = d.decT2()
 	v.Known = d.decT12()
 	v.Pure = d.decT12()
+	v.CallbacksOnly = d.decT12()
 	v.Host = d.decT12()
 	v.Inert = d.decT12()
 	v.Hidden = d.decT215()
@@ -18485,6 +18507,7 @@ func (d *decoder) decFieldsfootprinter(v *footprinter) {
 	v.trimmed = d.decT252()
 	v.foreign = d.decT12()
 	v.holeVars = d.decT246()
+	v.callbacks = d.decT253()
 }
 
 func (d *decoder) decfootprinter() (v footprinter) {
@@ -18532,7 +18555,7 @@ func (d *decoder) decPtrfpArg() *fpArg {
 
 func (d *decoder) decFieldsfpCall(v *fpCall) {
 	v.to = d.decPtrfpNode()
-	v.args = d.decT253()
+	v.args = d.decT254()
 }
 
 func (d *decoder) decfpCall() (v fpCall) {
@@ -18556,13 +18579,13 @@ func (d *decoder) decPtrfpCall() *fpCall {
 
 func (d *decoder) decFieldsfpNode(v *fpNode) {
 	v.key = d.decSyntax_Node()
-	v.caps = d.decT254()
+	v.caps = d.decT255()
 	v.tasks = d.decT12()
 	v.opaque = d.decT12()
 	v.edges = d.decT251()
 	v.walked = d.decT12()
 	v.holes = d.decT246()
-	v.calls = d.decT255()
+	v.calls = d.decT256()
 	v.params = d.decT130()
 	v.index = d.decT1()
 	v.low = d.decT1()
@@ -18683,9 +18706,9 @@ func (d *decoder) decPtrguardedUse() *guardedUse {
 func (d *decoder) decFieldshand(v *hand) {
 	v.at = d.decSyntax_Node()
 	v.how = d.decT2()
-	v.lend = d.decT256()
+	v.lend = d.decT257()
 	v.yieldRoot = d.decT12()
-	v.failed = d.decT257()
+	v.failed = d.decT258()
 	v.provider = d.decT12()
 	v.root = d.decT12()
 	v.endLoans = d.decT12()
@@ -18899,8 +18922,8 @@ func (d *decoder) decPtrlendPoint() *lendPoint {
 
 func (d *decoder) decFieldslendWalk(v *lendWalk) {
 	v.parent = d.decT88()
-	v.points = d.decT258()
-	v.loans = d.decT259()
+	v.points = d.decT259()
+	v.loans = d.decT260()
 }
 
 func (d *decoder) declendWalk() (v lendWalk) {
@@ -19026,9 +19049,9 @@ func (d *decoder) decPtrlocalBinding() *localBinding {
 
 func (d *decoder) decFieldsmatrixSolver(v *matrixSolver) {
 	v.patSpace = d.decPtrpatSpace()
-	v.memo = d.decT260()
+	v.memo = d.decT261()
 	v.rowIDs = d.decT148()
-	v.rowRefs = d.decT261()
+	v.rowRefs = d.decT262()
 	v.steps = d.decT1()
 	v.cells = d.decT1()
 	v.budget = d.decT1()
@@ -19058,7 +19081,7 @@ func (d *decoder) decPtrmatrixSolver() *matrixSolver {
 func (d *decoder) decFieldsmentioner(v *mentioner) {
 	v.from = d.decPtrPackage()
 	v.out = d.decT6()
-	v.seen = d.decT262()
+	v.seen = d.decT263()
 }
 
 func (d *decoder) decmentioner() (v mentioner) {
@@ -19082,7 +19105,7 @@ func (d *decoder) decPtrmentioner() *mentioner {
 
 func (d *decoder) decFieldsminter(v *minter) {
 	v.pkg = d.decPtrPackage()
-	v.out = d.decT263()
+	v.out = d.decT264()
 }
 
 func (d *decoder) decminter() (v minter) {
@@ -19198,7 +19221,7 @@ func (d *decoder) decPtrmutEvent() *mutEvent {
 }
 
 func (d *decoder) decFieldsnfaBuilder(v *nfaBuilder) {
-	v.states = d.decT264()
+	v.states = d.decT265()
 }
 
 func (d *decoder) decnfaBuilder() (v nfaBuilder) {
@@ -19246,7 +19269,7 @@ func (d *decoder) decPtrnfaState() *nfaState {
 }
 
 func (d *decoder) decFieldsnodeKey(v *nodeKey) {
-	v.kind = d.decT265()
+	v.kind = d.decT266()
 	v.ref = d.decT163()
 	v.n = d.decT143()
 	v.s = d.decT2()
@@ -19274,7 +19297,7 @@ func (d *decoder) decPtrnodeKey() *nodeKey {
 
 func (d *decoder) decFieldsobjTable(v *objTable) {
 	v.starts = d.decT240()
-	v.segs = d.decT266()
+	v.segs = d.decT267()
 }
 
 func (d *decoder) decobjTable() (v objTable) {
@@ -19334,7 +19357,7 @@ func (d *decoder) decPtroperand() *operand {
 
 func (d *decoder) decFieldsownCatch(v *ownCatch) {
 	v.first = d.decT1()
-	v.fails = d.decT267()
+	v.fails = d.decT268()
 }
 
 func (d *decoder) decownCatch() (v ownCatch) {
@@ -19383,13 +19406,13 @@ func (d *decoder) decPtrownDiag() *ownDiag {
 }
 
 func (d *decoder) decFieldsownFrameSave(v *ownFrameSave) {
-	v.loops = d.decT268()
-	v.catches = d.decT269()
+	v.loops = d.decT269()
+	v.catches = d.decT270()
 	v.first = d.decT1()
 	v.name = d.decT2()
 	v.nested = d.decT2()
 	v.tail = d.decownTail()
-	v.onFailure = d.decT257()
+	v.onFailure = d.decT258()
 }
 
 func (d *decoder) decownFrameSave() (v ownFrameSave) {
@@ -19493,8 +19516,8 @@ func (d *decoder) decPtrownLocal() *ownLocal {
 
 func (d *decoder) decFieldsownLoop(v *ownLoop) {
 	v.first = d.decT1()
-	v.breaks = d.decT267()
-	v.cont = d.decT267()
+	v.breaks = d.decT268()
+	v.cont = d.decT268()
 }
 
 func (d *decoder) decownLoop() (v ownLoop) {
@@ -19519,7 +19542,7 @@ func (d *decoder) decPtrownLoop() *ownLoop {
 func (d *decoder) decFieldsownLoopMemo(v *ownLoopMemo) {
 	v.entry = d.decownState()
 	v.out = d.decownState()
-	v.diags = d.decT270()
+	v.diags = d.decT271()
 }
 
 func (d *decoder) decownLoopMemo() (v ownLoopMemo) {
@@ -19569,11 +19592,11 @@ func (d *decoder) decFieldsownSlot(v *ownSlot) {
 	v.st = d.decownSt()
 	v.at = d.decSyntax_Node()
 	v.how = d.decT2()
-	v.callLoans = d.decT271()
+	v.callLoans = d.decT272()
 	v.fields = d.decT211()
 	v.maybe = d.decT211()
 	v.fieldAt = d.decSyntax_Node()
-	v.loans = d.decT272()
+	v.loans = d.decT273()
 }
 
 func (d *decoder) decownSlot() (v ownSlot) {
@@ -19597,7 +19620,7 @@ func (d *decoder) decPtrownSlot() *ownSlot {
 
 func (d *decoder) decFieldsownState(v *ownState) {
 	v.reached = d.decT12()
-	v.slots = d.decT273()
+	v.slots = d.decT274()
 }
 
 func (d *decoder) decownState() (v ownState) {
@@ -19624,9 +19647,9 @@ func (d *decoder) decFieldsownTail(v *ownTail) {
 	v.how = d.decT2()
 	v.slot = d.decT1()
 	v.first = d.decT1()
-	v.lend = d.decT256()
+	v.lend = d.decT257()
 	v.yieldRoot = d.decT12()
-	v.failed = d.decT257()
+	v.failed = d.decT258()
 	v.frame = d.decT12()
 	v.form = d.decSyntax_Expr()
 }
@@ -19655,26 +19678,26 @@ func (d *decoder) decFieldsownWalk(v *ownWalk) {
 	v.info = d.decPtrInfo()
 	v.st = d.decownState()
 	v.fresh = d.decSyntax_Expr()
-	v.vars = d.decT274()
+	v.vars = d.decT275()
 	v.slot = d.decT243()
 	v.depth = d.decT1()
 	v.first = d.decT1()
 	v.name = d.decT2()
 	v.nested = d.decT2()
-	v.scopes = d.decT275()
-	v.loops = d.decT268()
-	v.catches = d.decT269()
-	v.loopMemo = d.decT276()
-	v.diags = d.decT270()
+	v.scopes = d.decT276()
+	v.loops = d.decT269()
+	v.catches = d.decT270()
+	v.loopMemo = d.decT277()
+	v.diags = d.decT271()
 	v.tail = d.decownTail()
-	v.onFailure = d.decT257()
+	v.onFailure = d.decT258()
 	v.infer = d.decT12()
 	v.fn = d.decPtrFunc()
 	v.top = d.decPtrSyntax_BlockStmt()
 	v.promote = d.decT227()
-	v.copies = d.decT277()
-	v.borrow = d.decT278()
-	v.textRoots = d.decT278()
+	v.copies = d.decT278()
+	v.borrow = d.decT279()
+	v.textRoots = d.decT279()
 	v.lending = d.decPtrlendWalk()
 	v.lendFrame = d.decSyntax_Node()
 	v.ranged = d.decSyntax_Expr()
@@ -19805,7 +19828,7 @@ func (d *decoder) decPtrpatParser() *patParser {
 func (d *decoder) decFieldspatResolver(v *patResolver) {
 	v.c = d.decPtrchecker()
 	v.sp = d.decPtrpatSpace()
-	v.info = d.decT279()
+	v.info = d.decT280()
 	v.resolve = d.decPtrlookupSteps()
 	v.binds = d.decT223()
 	v.bound = d.decT73()
@@ -19836,9 +19859,9 @@ func (d *decoder) decPtrpatResolver() *patResolver {
 }
 
 func (d *decoder) decFieldspatSpace(v *patSpace) {
-	v.cols = d.decT280()
-	v.child = d.decT281()
-	v.pats = d.decT282()
+	v.cols = d.decT281()
+	v.child = d.decT282()
+	v.pats = d.decT283()
 	v.patKey = d.decT148()
 	v.work = d.decT1()
 	v.cells = d.decT1()
@@ -19984,7 +20007,7 @@ func (d *decoder) decPtrpendingSelf() *pendingSelf {
 func (d *decoder) decFieldsplace(v *place) {
 	v.expr = d.decSyntax_Expr()
 	v.root = d.decObject()
-	v.steps = d.decT283()
+	v.steps = d.decT284()
 }
 
 func (d *decoder) decplace() (v place) {
@@ -20033,7 +20056,7 @@ func (d *decoder) decPtrplaceStep() *placeStep {
 func (d *decoder) decFieldspnode(v *pnode) {
 	v.kind = d.decpkind()
 	v.ranges = d.decT212()
-	v.subs = d.decT284()
+	v.subs = d.decT285()
 	v.min = d.decT1()
 	v.max = d.decT1()
 }
@@ -20106,7 +20129,7 @@ func (d *decoder) decPtrpureArg() *pureArg {
 func (d *decoder) decFieldspureBinding(v *pureBinding) {
 	v.info = d.decPtrInfo()
 	v.x = d.decSyntax_Expr()
-	v.env = d.decT285()
+	v.env = d.decT286()
 }
 
 func (d *decoder) decpureBinding() (v pureBinding) {
@@ -20154,17 +20177,17 @@ func (d *decoder) decPtrpureSeer() *pureSeer {
 
 func (d *decoder) decFieldsrefWalker(v *refWalker) {
 	v.c = d.decPtrchecker()
-	v.scopes = d.decT286()
+	v.scopes = d.decT287()
 	v.refs = d.decT164()
 	v.values = d.decT165()
-	v.frames = d.decT287()
+	v.frames = d.decT288()
 	v.callees = d.decT75()
-	v.argRows = d.decT288()
+	v.argRows = d.decT289()
 	v.tparams = d.decT73()
 	v.ops = d.decT1()
-	v.pending = d.decT289()
-	v.retired = d.decT290()
-	v.idents = d.decT291()
+	v.pending = d.decT290()
+	v.retired = d.decT291()
+	v.idents = d.decT292()
 	v.nameIdents = d.decT122()
 	v.binders = d.decT122()
 	v.undecided = d.decT122()
@@ -20277,7 +20300,7 @@ func (d *decoder) decPtrrelSeed() *relSeed {
 func (d *decoder) decFieldsresWalk(v *resWalk) {
 	v.c = d.decPtrchecker()
 	v.generic = d.decT12()
-	v.nodes = d.decT292()
+	v.nodes = d.decT293()
 	v.stack = d.decT174()
 	v.next = d.decT1()
 }
@@ -20394,11 +20417,11 @@ func (d *decoder) decPtrrowRef() *rowRef {
 
 func (d *decoder) decFieldsrowSet(v *rowSet) {
 	v.s = d.decPtrmatrixSolver()
-	v.rows = d.decT293()
+	v.rows = d.decT294()
 	v.dead = d.decT183()
-	v.byCell = d.decT294()
-	v.byFirst = d.decT294()
-	v.byColumn = d.decT295()
+	v.byCell = d.decT295()
+	v.byFirst = d.decT295()
+	v.byColumn = d.decT296()
 	v.empty = d.decT110()
 	v.cover = d.decT1()
 }
@@ -20459,7 +20482,7 @@ func (d *decoder) decFieldssegment(v *segment) {
 	v.data = d.decT216()
 	v.off = d.decT211()
 	v.size = d.decT211()
-	v.sum = d.decT296()
+	v.sum = d.decT297()
 }
 
 func (d *decoder) decsegment() (v segment) {
@@ -20487,10 +20510,10 @@ func (d *decoder) decFieldssink(v *sink) {
 	v.tuple = d.decT20()
 	v.discard = d.decT12()
 	v.ret = d.decT12()
-	v.pass = d.decT297()
+	v.pass = d.decT298()
 	v.what = d.decT2()
-	v.missing = d.decT298()
-	v.noElse = d.decT299()
+	v.missing = d.decT299()
+	v.noElse = d.decT300()
 	v.optional = d.decT12()
 	v.none = d.decT12()
 	v.hint = d.decType()
@@ -20670,7 +20693,7 @@ func (d *decoder) decPtrtryCover() *tryCover {
 }
 
 func (d *decoder) decFieldstypeCtx(v *typeCtx) {
-	v.params = d.decT300()
+	v.params = d.decT301()
 	v.method = d.decT12()
 	v.hostRecv = d.decT2()
 	v.decl = d.decT12()
@@ -20703,7 +20726,7 @@ func (d *decoder) decPtrtypeCtx() *typeCtx {
 func (d *decoder) decFieldstypeEnv(v *typeEnv) {
 	v.file = d.decPtrfileInfo()
 	v.params = d.decT73()
-	v.local = d.decT301()
+	v.local = d.decT302()
 }
 
 func (d *decoder) dectypeEnv() (v typeEnv) {
@@ -20726,10 +20749,10 @@ func (d *decoder) decPtrtypeEnv() *typeEnv {
 }
 
 func (d *decoder) decFieldstypeWalker(v *typeWalker) {
-	v.f = d.decT302()
-	v.slots = d.decT303()
-	v.index = d.decT304()
-	v.maps = d.decT305()
+	v.f = d.decT303()
+	v.slots = d.decT304()
+	v.index = d.decT305()
+	v.maps = d.decT306()
 }
 
 func (d *decoder) dectypeWalker() (v typeWalker) {
@@ -20813,7 +20836,7 @@ func (d *decoder) decPtruseSite() *useSite {
 }
 
 func (d *decoder) decFieldsvalueFrame(v *valueFrame) {
-	v.mode = d.decT306()
+	v.mode = d.decT307()
 	v.at = d.decSyntax_Pos()
 	v.via = d.decT2()
 }
@@ -20862,10 +20885,10 @@ func (d *decoder) decPtrvcand() *vcand {
 }
 
 func (d *decoder) decFieldsvnode(v *vnode) {
-	v.next = d.decT307()
-	v.vars = d.decT308()
-	v.rows = d.decT309()
-	v.rowList = d.decT310()
+	v.next = d.decT308()
+	v.vars = d.decT309()
+	v.rows = d.decT310()
+	v.rowList = d.decT311()
 	v.wild = d.decPtrvnode()
 	v.leaves = d.decT110()
 }
@@ -20928,7 +20951,7 @@ func (d *decoder) decPtrvrow() *vrow {
 }
 
 func (d *decoder) decFieldsvsym(v *vsym) {
-	v.kind = d.decT265()
+	v.kind = d.decT266()
 	v.ref = d.decT163()
 	v.n = d.decT143()
 	v.s = d.decT2()
@@ -21024,7 +21047,7 @@ func (d *decoder) decFieldswithFrame(v *withFrame) {
 	v.unknown = d.decT12()
 	v.outer = d.decwithScope()
 	v.depth = d.decT1()
-	v.at = d.decT311()
+	v.at = d.decT312()
 	v.caps = d.decT20()
 	v.entries = d.decT128()
 }
@@ -21106,7 +21129,7 @@ func (d *decoder) decPtrwithSite() *withSite {
 
 func (d *decoder) decFieldsworklist(v *worklist) {
 	v.h = d.decbodyHeap()
-	v.member = d.decT312()
+	v.member = d.decT313()
 	v.steps = d.decT1()
 }
 
@@ -21163,7 +21186,7 @@ func (d *decoder) decT197() map[*vnode]map[int32][]*vnode {
 	v := make(map[*vnode]map[int32][]*vnode, n-1)
 	for range n - 1 {
 		k := d.decPtrvnode()
-		v[k] = d.decT313()
+		v[k] = d.decT314()
 	}
 	return v
 }
@@ -21382,7 +21405,7 @@ func (d *decoder) decT216() []byte {
 	}
 	v := make([]byte, n-1)
 	for i := range v {
-		v[i] = d.decT265()
+		v[i] = d.decT266()
 	}
 	return v
 }
@@ -21465,7 +21488,7 @@ func (d *decoder) decT222() []syntax.Node {
 
 func (d *decoder) decbranchKind() branchKind { return branchKind(d.int()) }
 
-func (d *decoder) decsolverRow() solverRow { return solverRow(d.decT314()) }
+func (d *decoder) decsolverRow() solverRow { return solverRow(d.decT315()) }
 
 func (d *decoder) decT223() []patBinding {
 	n := d.uint()
@@ -21708,7 +21731,7 @@ func (d *decoder) decT244() map[*Var][]mutEvent {
 	v := make(map[*Var][]mutEvent, n-1)
 	for range n - 1 {
 		k := d.decPtrVar()
-		v[k] = d.decT315()
+		v[k] = d.decT316()
 	}
 	return v
 }
@@ -21773,7 +21796,7 @@ func (d *decoder) decT249() map[*Var][]litUse {
 	v := make(map[*Var][]litUse, n-1)
 	for range n - 1 {
 		k := d.decPtrVar()
-		v[k] = d.decT316()
+		v[k] = d.decT317()
 	}
 	return v
 }
@@ -21813,12 +21836,25 @@ func (d *decoder) decT252() map[*Context][]trimmedNode {
 	v := make(map[*Context][]trimmedNode, n-1)
 	for range n - 1 {
 		k := d.decPtrContext()
-		v[k] = d.decT317()
+		v[k] = d.decT318()
 	}
 	return v
 }
 
-func (d *decoder) decT253() []*fpArg {
+func (d *decoder) decT253() map[*Func]*fpNode {
+	n := d.uint()
+	if n == 0 {
+		return nil
+	}
+	v := make(map[*Func]*fpNode, n-1)
+	for range n - 1 {
+		k := d.decPtrFunc()
+		v[k] = d.decPtrfpNode()
+	}
+	return v
+}
+
+func (d *decoder) decT254() []*fpArg {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -21830,7 +21866,7 @@ func (d *decoder) decT253() []*fpArg {
 	return v
 }
 
-func (d *decoder) decT254() map[*TypeName]Type {
+func (d *decoder) decT255() map[*TypeName]Type {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -21843,7 +21879,7 @@ func (d *decoder) decT254() map[*TypeName]Type {
 	return v
 }
 
-func (d *decoder) decT255() []fpCall {
+func (d *decoder) decT256() []fpCall {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -21855,11 +21891,11 @@ func (d *decoder) decT255() []fpCall {
 	return v
 }
 
-func (d *decoder) decT256() func(int, *syntax.Ident) { return nil }
+func (d *decoder) decT257() func(int, *syntax.Ident) { return nil }
 
-func (d *decoder) decT257() func() { return nil }
+func (d *decoder) decT258() func() { return nil }
 
-func (d *decoder) decT258() map[*Var]lendPoint {
+func (d *decoder) decT259() map[*Var]lendPoint {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -21872,7 +21908,7 @@ func (d *decoder) decT258() map[*Var]lendPoint {
 	return v
 }
 
-func (d *decoder) decT259() map[syntax.Node][]resourceLoan {
+func (d *decoder) decT260() map[syntax.Node][]resourceLoan {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -21880,14 +21916,14 @@ func (d *decoder) decT259() map[syntax.Node][]resourceLoan {
 	v := make(map[syntax.Node][]resourceLoan, n-1)
 	for range n - 1 {
 		k := d.decSyntax_Node()
-		v[k] = d.decT272()
+		v[k] = d.decT273()
 	}
 	return v
 }
 
 func (d *decoder) declitKind() litKind { return litKind(d.uint()) }
 
-func (d *decoder) decT260() map[string]missingResult {
+func (d *decoder) decT261() map[string]missingResult {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -21900,7 +21936,7 @@ func (d *decoder) decT260() map[string]missingResult {
 	return v
 }
 
-func (d *decoder) decT261() map[rowRef]int {
+func (d *decoder) decT262() map[rowRef]int {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -21913,7 +21949,7 @@ func (d *decoder) decT261() map[rowRef]int {
 	return v
 }
 
-func (d *decoder) decT262() map[Type]bool {
+func (d *decoder) decT263() map[Type]bool {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -21926,7 +21962,7 @@ func (d *decoder) decT262() map[Type]bool {
 	return v
 }
 
-func (d *decoder) decT263() []Mint {
+func (d *decoder) decT264() []Mint {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -21938,9 +21974,9 @@ func (d *decoder) decT263() []Mint {
 	return v
 }
 
-func (d *decoder) decwitness() witness { return witness(d.decT295()) }
+func (d *decoder) decwitness() witness { return witness(d.decT296()) }
 
-func (d *decoder) decT264() []nfaState {
+func (d *decoder) decT265() []nfaState {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -21952,9 +21988,9 @@ func (d *decoder) decT264() []nfaState {
 	return v
 }
 
-func (d *decoder) decT265() byte { return byte(d.uint()) }
+func (d *decoder) decT266() byte { return byte(d.uint()) }
 
-func (d *decoder) decT266() [][]any {
+func (d *decoder) decT267() [][]any {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -21968,7 +22004,7 @@ func (d *decoder) decT266() [][]any {
 
 func (d *decoder) decopMode() opMode { return opMode(d.int()) }
 
-func (d *decoder) decT267() []ownState {
+func (d *decoder) decT268() []ownState {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -21980,7 +22016,7 @@ func (d *decoder) decT267() []ownState {
 	return v
 }
 
-func (d *decoder) decT268() []*ownLoop {
+func (d *decoder) decT269() []*ownLoop {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -21992,7 +22028,7 @@ func (d *decoder) decT268() []*ownLoop {
 	return v
 }
 
-func (d *decoder) decT269() []*ownCatch {
+func (d *decoder) decT270() []*ownCatch {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -22004,7 +22040,7 @@ func (d *decoder) decT269() []*ownCatch {
 	return v
 }
 
-func (d *decoder) decT270() []ownDiag {
+func (d *decoder) decT271() []ownDiag {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -22018,7 +22054,7 @@ func (d *decoder) decT270() []ownDiag {
 
 func (d *decoder) decownSt() ownSt { return ownSt(d.uint()) }
 
-func (d *decoder) decT271() []ownLoan {
+func (d *decoder) decT272() []ownLoan {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -22030,7 +22066,7 @@ func (d *decoder) decT271() []ownLoan {
 	return v
 }
 
-func (d *decoder) decT272() []resourceLoan {
+func (d *decoder) decT273() []resourceLoan {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -22042,7 +22078,7 @@ func (d *decoder) decT272() []resourceLoan {
 	return v
 }
 
-func (d *decoder) decT273() []ownSlot {
+func (d *decoder) decT274() []ownSlot {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -22056,7 +22092,7 @@ func (d *decoder) decT273() []ownSlot {
 
 func (d *decoder) decownMode() ownMode { return ownMode(d.uint()) }
 
-func (d *decoder) decT274() []ownLocal {
+func (d *decoder) decT275() []ownLocal {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -22068,7 +22104,7 @@ func (d *decoder) decT274() []ownLocal {
 	return v
 }
 
-func (d *decoder) decT275() []ownScope {
+func (d *decoder) decT276() []ownScope {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -22080,7 +22116,7 @@ func (d *decoder) decT275() []ownScope {
 	return v
 }
 
-func (d *decoder) decT276() map[syntax.Node]*ownLoopMemo {
+func (d *decoder) decT277() map[syntax.Node]*ownLoopMemo {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -22093,7 +22129,7 @@ func (d *decoder) decT276() map[syntax.Node]*ownLoopMemo {
 	return v
 }
 
-func (d *decoder) decT277() map[*TypeParam]CopySite {
+func (d *decoder) decT278() map[*TypeParam]CopySite {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -22106,7 +22142,7 @@ func (d *decoder) decT277() map[*TypeParam]CopySite {
 	return v
 }
 
-func (d *decoder) decT278() map[*Var]*Var {
+func (d *decoder) decT279() map[*Var]*Var {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -22119,7 +22155,7 @@ func (d *decoder) decT278() map[*Var]*Var {
 	return v
 }
 
-func (d *decoder) decT279() []colInfo {
+func (d *decoder) decT280() []colInfo {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -22131,7 +22167,7 @@ func (d *decoder) decT279() []colInfo {
 	return v
 }
 
-func (d *decoder) decT280() []column {
+func (d *decoder) decT281() []column {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -22143,20 +22179,20 @@ func (d *decoder) decT280() []column {
 	return v
 }
 
-func (d *decoder) decT281() map[[3]int]int {
+func (d *decoder) decT282() map[[3]int]int {
 	n := d.uint()
 	if n == 0 {
 		return nil
 	}
 	v := make(map[[3]int]int, n-1)
 	for range n - 1 {
-		k := d.decT318()
+		k := d.decT319()
 		v[k] = d.decT1()
 	}
 	return v
 }
 
-func (d *decoder) decT282() []patNode {
+func (d *decoder) decT283() []patNode {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -22168,7 +22204,7 @@ func (d *decoder) decT282() []patNode {
 	return v
 }
 
-func (d *decoder) decT283() []placeStep {
+func (d *decoder) decT284() []placeStep {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -22182,7 +22218,7 @@ func (d *decoder) decT283() []placeStep {
 
 func (d *decoder) decpkind() pkind { return pkind(d.int()) }
 
-func (d *decoder) decT284() []*pnode {
+func (d *decoder) decT285() []*pnode {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -22194,7 +22230,7 @@ func (d *decoder) decT284() []*pnode {
 	return v
 }
 
-func (d *decoder) decT285() map[string]*pureBinding {
+func (d *decoder) decT286() map[string]*pureBinding {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -22207,19 +22243,19 @@ func (d *decoder) decT285() map[string]*pureBinding {
 	return v
 }
 
-func (d *decoder) decT286() []map[string]*localBinding {
+func (d *decoder) decT287() []map[string]*localBinding {
 	n := d.uint()
 	if n == 0 {
 		return nil
 	}
 	v := make([]map[string]*localBinding, n-1)
 	for i := range v {
-		v[i] = d.decT319()
+		v[i] = d.decT320()
 	}
 	return v
 }
 
-func (d *decoder) decT287() []valueFrame {
+func (d *decoder) decT288() []valueFrame {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -22231,7 +22267,7 @@ func (d *decoder) decT287() []valueFrame {
 	return v
 }
 
-func (d *decoder) decT288() map[syntax.Node][2]bool {
+func (d *decoder) decT289() map[syntax.Node][2]bool {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -22244,7 +22280,7 @@ func (d *decoder) decT288() map[syntax.Node][2]bool {
 	return v
 }
 
-func (d *decoder) decT289() []pendingSelf {
+func (d *decoder) decT290() []pendingSelf {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -22256,7 +22292,7 @@ func (d *decoder) decT289() []pendingSelf {
 	return v
 }
 
-func (d *decoder) decT290() []*syntax.SelectorExpr {
+func (d *decoder) decT291() []*syntax.SelectorExpr {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -22268,7 +22304,7 @@ func (d *decoder) decT290() []*syntax.SelectorExpr {
 	return v
 }
 
-func (d *decoder) decT291() map[*syntax.Ident]any {
+func (d *decoder) decT292() map[*syntax.Ident]any {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -22281,7 +22317,7 @@ func (d *decoder) decT291() map[*syntax.Ident]any {
 	return v
 }
 
-func (d *decoder) decT292() map[int32]*taskNode {
+func (d *decoder) decT293() map[int32]*taskNode {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -22294,7 +22330,7 @@ func (d *decoder) decT292() map[int32]*taskNode {
 	return v
 }
 
-func (d *decoder) decT293() []solverRow {
+func (d *decoder) decT294() []solverRow {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -22306,20 +22342,20 @@ func (d *decoder) decT293() []solverRow {
 	return v
 }
 
-func (d *decoder) decT294() map[[2]int][]int {
+func (d *decoder) decT295() map[[2]int][]int {
 	n := d.uint()
 	if n == 0 {
 		return nil
 	}
 	v := make(map[[2]int][]int, n-1)
 	for range n - 1 {
-		k := d.decT320()
+		k := d.decT321()
 		v[k] = d.decT110()
 	}
 	return v
 }
 
-func (d *decoder) decT295() map[int]int {
+func (d *decoder) decT296() map[int]int {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -22332,20 +22368,20 @@ func (d *decoder) decT295() map[int]int {
 	return v
 }
 
-func (d *decoder) decT296() (v [32]byte) {
+func (d *decoder) decT297() (v [32]byte) {
 	for i := range v {
-		v[i] = d.decT265()
+		v[i] = d.decT266()
 	}
 	return v
 }
 
-func (d *decoder) decT297() func(*operand) { return nil }
+func (d *decoder) decT298() func(*operand) { return nil }
 
-func (d *decoder) decT298() func(end syntax.Pos) { return nil }
+func (d *decoder) decT299() func(end syntax.Pos) { return nil }
 
-func (d *decoder) decT299() func(s *syntax.IfStmt) { return nil }
+func (d *decoder) decT300() func(s *syntax.IfStmt) { return nil }
 
-func (d *decoder) decT300() map[string]*TypeParam {
+func (d *decoder) decT301() map[string]*TypeParam {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -22358,24 +22394,24 @@ func (d *decoder) decT300() map[string]*TypeParam {
 	return v
 }
 
-func (d *decoder) decT301() func(name string) bool { return nil }
+func (d *decoder) decT302() func(name string) bool { return nil }
 
-func (d *decoder) decT302() func(*syntax.Ident, Kind) { return nil }
+func (d *decoder) decT303() func(*syntax.Ident, Kind) { return nil }
 
-func (d *decoder) decT303() func(head syntax.Expr) []Kind { return nil }
+func (d *decoder) decT304() func(head syntax.Expr) []Kind { return nil }
 
-func (d *decoder) decT304() func(ix *syntax.IndexExpr) bool { return nil }
+func (d *decoder) decT305() func(ix *syntax.IndexExpr) bool { return nil }
 
-func (d *decoder) decT305() func(m *syntax.MapType) syntax.Expr { return nil }
+func (d *decoder) decT306() func(m *syntax.MapType) syntax.Expr { return nil }
 
-func (d *decoder) decT306() (v [2]frameMode) {
+func (d *decoder) decT307() (v [2]frameMode) {
 	for i := range v {
 		v[i] = d.decframeMode()
 	}
 	return v
 }
 
-func (d *decoder) decT307() map[vsym]*vnode {
+func (d *decoder) decT308() map[vsym]*vnode {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -22388,7 +22424,7 @@ func (d *decoder) decT307() map[vsym]*vnode {
 	return v
 }
 
-func (d *decoder) decT308() map[*TypeParam]*vnode {
+func (d *decoder) decT309() map[*TypeParam]*vnode {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -22401,7 +22437,7 @@ func (d *decoder) decT308() map[*TypeParam]*vnode {
 	return v
 }
 
-func (d *decoder) decT309() map[int32]*vrow {
+func (d *decoder) decT310() map[int32]*vrow {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -22414,7 +22450,7 @@ func (d *decoder) decT309() map[int32]*vrow {
 	return v
 }
 
-func (d *decoder) decT310() []*vrow {
+func (d *decoder) decT311() []*vrow {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -22426,7 +22462,7 @@ func (d *decoder) decT310() []*vrow {
 	return v
 }
 
-func (d *decoder) decT311() map[capKey]int {
+func (d *decoder) decT312() map[capKey]int {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -22441,9 +22477,9 @@ func (d *decoder) decT311() map[capKey]int {
 
 func (d *decoder) decbodyHeap() bodyHeap { return bodyHeap(d.decT221()) }
 
-func (d *decoder) decT312() func(*bodyNode) bool { return nil }
+func (d *decoder) decT313() func(*bodyNode) bool { return nil }
 
-func (d *decoder) decT313() map[int32][]*vnode {
+func (d *decoder) decT314() map[int32][]*vnode {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -22451,14 +22487,14 @@ func (d *decoder) decT313() map[int32][]*vnode {
 	v := make(map[int32][]*vnode, n-1)
 	for range n - 1 {
 		k := d.decT162()
-		v[k] = d.decT321()
+		v[k] = d.decT322()
 	}
 	return v
 }
 
 func (d *decoder) decV1_Hidden() v1.Hidden { return v1.Hidden(d.string()) }
 
-func (d *decoder) decT314() []cell {
+func (d *decoder) decT315() []cell {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -22480,7 +22516,7 @@ func (d *decoder) decpathRef() (v pathRef) {
 	return v
 }
 
-func (d *decoder) decT315() []mutEvent {
+func (d *decoder) decT316() []mutEvent {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -22492,7 +22528,7 @@ func (d *decoder) decT315() []mutEvent {
 	return v
 }
 
-func (d *decoder) decT316() []litUse {
+func (d *decoder) decT317() []litUse {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -22504,7 +22540,7 @@ func (d *decoder) decT316() []litUse {
 	return v
 }
 
-func (d *decoder) decT317() []trimmedNode {
+func (d *decoder) decT318() []trimmedNode {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -22516,14 +22552,14 @@ func (d *decoder) decT317() []trimmedNode {
 	return v
 }
 
-func (d *decoder) decT318() (v [3]int) {
+func (d *decoder) decT319() (v [3]int) {
 	for i := range v {
 		v[i] = d.decT1()
 	}
 	return v
 }
 
-func (d *decoder) decT319() map[string]*localBinding {
+func (d *decoder) decT320() map[string]*localBinding {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -22536,7 +22572,7 @@ func (d *decoder) decT319() map[string]*localBinding {
 	return v
 }
 
-func (d *decoder) decT320() (v [2]int) {
+func (d *decoder) decT321() (v [2]int) {
 	for i := range v {
 		v[i] = d.decT1()
 	}
@@ -22545,7 +22581,7 @@ func (d *decoder) decT320() (v [2]int) {
 
 func (d *decoder) decframeMode() frameMode { return frameMode(d.uint()) }
 
-func (d *decoder) decT321() []*vnode {
+func (d *decoder) decT322() []*vnode {
 	n := d.uint()
 	if n == 0 {
 		return nil
