@@ -373,6 +373,7 @@ var collNatives = map[check.CollOp]string{
 	check.CollConcat:     "slices.Concat",
 	check.CollRepeat:     "slices.Repeat",
 	check.CollSubstring:  "strings.Slice",
+	check.CollBytes:      "strings.stringsBytes",
 	check.CollText:       "strings.builderText",
 	check.CollRuneText:   "utf8.RuneText",
 	check.CollMakeSlice:  "slices.WithCapacity",

@@ -2,6 +2,7 @@ package eval
 
 import (
 	"crypto/sha256"
+	"encoding/base64"
 	"hash/crc32"
 	"math"
 	"strings"
@@ -60,6 +61,17 @@ func registerNativesgo() {
 		}
 		return newSlice(out), nil
 	}
+	// encoding/base64's EncodeToString on one of its four package
+	// encodings (goVars): std base64's Encode binds it (NP4f-9), and a
+	// program's import go of encoding/base64 reaches the same entry.
+	goNatives["encoding/base64.Encoding.EncodeToString"] = func(in *interp, fr *frame, at syntax.Node, fn *check.Func, args []Value) (Value, *abrupt) {
+		v, ok := args[0].(goVar)
+		enc := goEncodings[v.name]
+		if !ok || enc == nil {
+			return nil, fr.unsupported(at, "%s on a Go value the evaluator does not hold", fn.Name)
+		}
+		return goBytes(func(b []byte) Value { return enc.EncodeToString(b) })(in, fr, at, fn, args[1:])
+	}
 	goNatives["math.Pow"] = two(math.Pow)
 	goNatives["math.Mod"] = two(math.Mod)
 	goNatives["math.FMA"] = func(in *interp, fr *frame, at syntax.Node, fn *check.Func, args []Value) (Value, *abrupt) {
@@ -79,6 +91,30 @@ func registerNativesgo() {
 	}
 }
 
+// goVar is a package variable of Go's standard library that the evaluator
+// holds by its Go path and name ("encoding/base64.StdEncoding"): a value
+// only the listed natives read, as a receiver. A program reads one through
+// an import go package (expr.go).
+type goVar struct{ name string }
+
+// goEncodings are encoding/base64's package encodings, read through goVar.
+var goEncodings = map[string]*base64.Encoding{
+	"encoding/base64.StdEncoding":    base64.StdEncoding,
+	"encoding/base64.URLEncoding":    base64.URLEncoding,
+	"encoding/base64.RawStdEncoding": base64.RawStdEncoding,
+	"encoding/base64.RawURLEncoding": base64.RawURLEncoding,
+}
+
+// goVarOf is the Go variable name of the import go package p, when the
+// evaluator holds it.
+func goVarOf(p *check.Package, name string) (Value, bool) {
+	key := p.Path + "." + name
+	if goEncodings[key] != nil {
+		return goVar{key}, true
+	}
+	return nil, false
+}
+
 // goNativeOf is the native of fn when it is a listed Go function: a
 // program's extern of one, or a function of an import go package. A std
 // extern binds runtime/v1, not Go's library, so it has none here.
@@ -86,6 +122,9 @@ func goNativeOf(fn *check.Func) native {
 	if fn.Decl == nil || fn.Decl.Extern == nil || fn.Pkg == nil || fn.Pkg.Std() {
 		return nil
 	}
+	// The natives registerNativesgo adds load with the rest: a preflight
+	// may ask before any native ran.
+	loadNatives()
 	path, name := fn.Decl.Extern.Split()
 	return goNatives[path+"."+name]
 }

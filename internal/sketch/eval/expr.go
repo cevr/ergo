@@ -307,6 +307,8 @@ func (in *interp) peekPath(fr *frame, x syntax.Expr, path *[]step) (Value, *slot
 				var member check.Object
 				if pn := fr.info.Uses[id].(*check.PkgName); !pn.Pkg.Host() {
 					member = in.memberOf(pn.Pkg, x.Sel.Name)
+				} else if v, ok := goVarOf(pn.Pkg, x.Sel.Name); ok {
+					return v, nil, nil // a Go library variable a native reads
 				}
 				switch o := member.(type) {
 				case *check.Var:
