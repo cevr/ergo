@@ -10,13 +10,13 @@ Std `rpc` serves and calls an operation type over Effect RPC's HTTP protocol, so
 | `Serve` | `Serve[R](l http.Listener, limits http.Limits, mount string, handle …) fails http.InvalidLimits needs R \| Scheduler` | Ergo: `http.Serve` with `Answer` |
 | `Dial` | `Dial(url string) Conn needs Ambient` | Ergo |
 | `Loopback` | `Loopback(handle escaping func(tag string, payload string) string fails Failed) Conn`: `handle` served in this process | Ergo: `Answer` under `http.NewRecorder()` |
-| `Call` | `Call(c Conn, tag string, payload string) string fails Failed \| Unrepresentable \| Transport` | Ergo: the id and `Request` body; `RPCCall` posts it (Dial) or `Answer` answers it (Loopback) |
+| `Call` | `Call(c Conn, tag string, payload string) string fails Failed \| Unrepresentable \| Transport` | Ergo counts the id; `RPCRequest` writes the `Request`; `RPCCall` posts it (Dial) or `Answer` answers it (Loopback) |
 | `Failed` | `Failed { Text string }`: a typed failure's tagged JSON | `RPCFailed` |
 | `Transport` | `Transport { Reason string }`: a call the wire did not carry | `RPCTransport` |
 | `Malformed`, `Envelope` | a body that is not Effect RPC's (its defect name and reason); one parsed envelope | `RPCMalformed`, `RPCEnvelope` |
 | `Unrepresentable` | `Unrepresentable { Path string, Value string }` | `RPCUnrepresentable` |
 | `Encode`, `Decode` | `Encode[T wire](v T) string`; `Decode[T wire](what string, text string) T fails Transport` (a text that is not a `T`) | Ergo over `json` |
-| `Tagged`, `TagOf` | `Tagged(tag, object string) string` adds `"_tag"`; `TagOf(text string) string` reads it | Ergo over `json` (`Tagged`); `RPCTagOf` |
+| `Tagged`, `TagOf` | `Tagged(tag, object string) string` adds `"_tag"`; `TagOf(text string) string` reads it | `RPCTagged`; Ergo over `json` (`TagOf`, as encoding/json reads a string field) |
 | `Exact`, `ExactUint`, `Under`, `Refuse` | the int rule (below) | Ergo; `RPCRefuse` |
 | `Lost` | `Lost[T](t Transport) T`: the defect `RpcClientError` with `t.Reason` | Ergo |
 | `Die` | `Die[T](name, message string) T`: a defect Effect reads as `{name, message}` | `RPCDie` |

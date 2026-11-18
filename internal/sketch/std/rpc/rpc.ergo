@@ -181,9 +181,7 @@ let ids = atomic.NewInt64(0)
 func nextID() string { "\(ids.Add(1) - 1)" }
 
 // request is the body of one Request for tag with payload.
-func request(id string, tag string, payload string) string {
-	"{\"_tag\":\"Request\",\"id\":" + id + ",\"tag\":" + Encode(tag) + ",\"payload\":" + payload + ",\"headers\":[]}"
-}
+extern go ergo.local/prototype/runtime/v1/rpc.RPCRequest func request(id string, tag string, payload string) string
 
 // readExit finds the Exit of request id in an answer and is its outcome,
 // as Call says; a status other than 200 is Transport.
@@ -207,22 +205,43 @@ func Call(c Conn, tag string, payload string) string fails Failed | Unrepresenta
 extern go ergo.local/prototype/runtime/v1/rpc.RPCCall func call(url string, id string, body string) string fails Failed | Unrepresentable | Transport
 
 // Tagged is object, a JSON object's text, with "_tag": tag as its first
-// member: the wire form of a typed failure and of a request. A text that
-// is not an object is the defect RpcError.
-func Tagged(tag string, object string) string {
-	let rest = strings.TrimSpace(object)
-	if len(rest) < 2 || rest[0] != 123 {
-		return Die[string]("RpcError", "rpc.Tagged: not an object: " + object)
-	}
-	let inner = strings.TrimSpace(rest[1:])
-	if inner == "}" {
-		return "{\"_tag\":" + Encode(tag) + "}"
-	}
-	"{\"_tag\":" + Encode(tag) + "," + inner
-}
+// member: the wire form of a typed failure and of a request.
+extern go ergo.local/prototype/runtime/v1/rpc.RPCTagged func Tagged(tag string, object string) string
 
 // TagOf is the "_tag" member of a JSON object's text, "" when it has none.
-extern go ergo.local/prototype/runtime/v1/rpc.RPCTagOf func TagOf(text string) string
+// As encoding/json reads it into a string field: the key matches under
+// case folding, the last such member wins, a null leaves it as it was, and
+// a text that is not JSON, not an object or whose "_tag" is not a string
+// or null has none.
+func TagOf(text string) string {
+	let r = json.Open(text, 0, 0) catch {
+	case json.Malformed:
+		return ""
+	}
+	r.BeginObject() catch {
+	case WireWrongKind:
+		return ""
+	}
+	let mut tag = ""
+	for r.More() {
+		if !strings.EqualFold(r.Key(), "_tag") {
+			r.Skip()
+			continue
+		}
+		match r.Peek() {
+		case WireString:
+			tag = r.String() catch {
+			case WireWrongKind:
+				return ""
+			}
+		case WireNull:
+			r.Skip()
+		case _:
+			return ""
+		}
+	}
+	tag
+}
 
 // Die raises the defect {name, message}: a server answers a call that
 // raised it with a Die cause of that name and message.

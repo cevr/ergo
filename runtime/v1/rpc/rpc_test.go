@@ -266,7 +266,7 @@ func TestRPCCallsStopWithTheCaller(t *testing.T) {
 	ended := make(chan any, 1)
 	go func() {
 		defer func() { ended <- recover() }()
-		envs, _ := RPCParse(testRequest("0", "Wait", `{}`), false)
+		envs, _ := RPCParse(RPCRequest("0", "Wait", `{}`), false)
 		_ = RPCExits("rpc loopback test", caller, envs, handle)
 	}()
 	select {
@@ -309,7 +309,7 @@ func TestRPCFailedEmitStopsTheCallsLeft(t *testing.T) {
 		<-held // the Hold is running before the Echo's line is emitted
 		return payload, nil
 	}
-	body := testRequest("0", "Hold", `{}`) + "\n" + testRequest("1", "Echo", `{}`) + "\n"
+	body := RPCRequest("0", "Hold", `{}`) + "\n" + RPCRequest("1", "Echo", `{}`) + "\n"
 	envs, err := RPCParse(body, true)
 	if err != nil {
 		t.Fatal(err)
@@ -336,14 +336,8 @@ func TestRPCFailedEmitStopsTheCallsLeft(t *testing.T) {
 // testIDs numbers the test's Requests, as rpc's nextID numbers a program's.
 var testIDs atomic.Uint64
 
-// testRequest is the body of one Request id for tag with payload, as std
-// rpc's request (Ergo) writes it.
-func testRequest(id, tag, payload string) string {
-	return `{"_tag":"Request","id":` + id + `,"tag":` + string(v1.JSONAppendString(nil, tag)) + `,"payload":` + payload + `,"headers":[]}`
-}
-
 // testCall is a Dial's Call: the next id and its Request posted to url.
 func testCall(t *rt.Task, url, tag, payload string) (string, error) {
 	id := strconv.FormatUint(testIDs.Add(1)-1, 10)
-	return RPCCall(t, url, id, testRequest(id, tag, payload))
+	return RPCCall(t, url, id, RPCRequest(id, tag, payload))
 }

@@ -45,7 +45,7 @@ var stdGoShareCeiling = map[string]int{
 	"host":        19,
 	"library":     63,
 	"language":    1,
-	"computation": 43,
+	"computation": 44,
 	"type":        75,
 }
 

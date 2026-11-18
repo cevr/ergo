@@ -94,23 +94,31 @@ func RPCRefuse[T any](u RPCUnrepresentable) T {
 	panic(rpcDefect{Name: rpcWideName, Message: "the int " + u.Value + " at " + u.Path + " is beyond +-(2^53-1), which a JavaScript number holds exactly", Wide: &u})
 }
 
+// RPCTagged is object, a JSON object's text, with "_tag": tag as its first
+// member: the encoded form of a Schema.TaggedError and of a union variant.
+//
+//ergo:wait none
+func RPCTagged(tag string, object string) string {
+	b := make([]byte, 0, len(object)+len(tag)+12)
+	b = append(b, `{"_tag":`...)
+	b = v1.JSONAppendString(b, tag)
+	rest := strings.TrimSpace(object)
+	if len(rest) < 2 || rest[0] != '{' {
+		panic(rpcDefect{Name: "RpcError", Message: "rpc.Tagged: not an object: " + object})
+	}
+	if inner := strings.TrimSpace(rest[1:]); inner != "}" {
+		b = append(b, ',')
+		b = append(b, inner...)
+	} else {
+		b = append(b, '}')
+	}
+	return string(b)
+}
+
 // rpcRefused are the Die names a server's rpc layer gives a call it could
 // not read (the generated Handle's request decode): a checking client
 // reads such a Die as Transport, not as the server's defect.
 const rpcRefused = "RpcError"
-
-// RPCTagOf is the "_tag" member of the object text, "" when it has none.
-//
-//ergo:wait none
-func RPCTagOf(text string) string {
-	var m struct {
-		Tag string `json:"_tag"`
-	}
-	if json.Unmarshal([]byte(text), &m) != nil {
-		return ""
-	}
-	return m.Tag
-}
 
 // RPCMalformed is rpc.Malformed: a request body that is not Effect RPC's.
 // Name is the defect's name: SyntaxError for a text that is not JSON (the
@@ -274,6 +282,21 @@ func RPCExitLines(span v1.Site, t *rt.Task, envs []RPCEnvelope, handle func(*rt.
 		line.WriteByte('\n')
 		return emit(t, line.String())
 	})
+}
+
+// RPCRequest is the body of one Request id for tag with payload.
+//
+//ergo:wait none
+func RPCRequest(id, tag, payload string) string {
+	b := make([]byte, 0, len(payload)+len(tag)+64)
+	b = append(b, `{"_tag":"Request","id":`...)
+	b = append(b, id...)
+	b = append(b, `,"tag":`...)
+	b = v1.JSONAppendString(b, tag)
+	b = append(b, `,"payload":`...)
+	b = append(b, payload...)
+	b = append(b, `,"headers":[]}`...)
+	return string(b)
 }
 
 // RPCReadExit finds the Exit of request id in an answer of status and
