@@ -140,13 +140,17 @@ func (m *LiteralModule) Files(body string) map[string]string {
 	}
 }
 
-// PrintBody is main's body that prints, per value, literal(A), then, for a
-// type that is not basic, "\(A)", then, for a kinds type, kinds' text.
+// PrintBody is main's body that prints, per value, literal(A), then
+// "\(A)": for a type that is not basic, the literal again; for a basic
+// type, its plain text, quoted by literal so a string's newline stays on
+// its line. Then, for a kinds type, kinds' text.
 func (m *LiteralModule) PrintBody() string {
 	var b strings.Builder
 	for i, v := range m.Values {
 		fmt.Fprintf(&b, "\tlet v%d %s = %s\n\tConsole.Println(literal(v%d))\n", i, v.Type, v.A, i)
-		if !v.Basic {
+		if v.Basic {
+			fmt.Fprintf(&b, "\tConsole.Println(literal(\"\\(v%d)\"))\n", i)
+		} else {
 			fmt.Fprintf(&b, "\tConsole.Println(\"\\(v%d)\")\n", i)
 		}
 		if v.Kinds != "" {
@@ -158,14 +162,29 @@ func (m *LiteralModule) PrintBody() string {
 
 // PrintLines is the number of lines PrintBody's main prints for value i.
 func (v LiteralValue) PrintLines() int {
-	n := 1
-	if !v.Basic {
-		n++
-	}
+	n := 2
 	if v.Kinds != "" {
 		n++
 	}
 	return n
+}
+
+// LiteralProgram is one module that prints what each module of ms prints
+// (PrintBody), each in a function of its own after a line "seed N", so
+// one build runs every seed. The modules share kinds and app's
+// declarations; only main's body differs.
+func LiteralProgram(ms []*LiteralModule) map[string]string {
+	var b strings.Builder
+	var calls strings.Builder
+	for _, m := range ms {
+		fmt.Fprintf(&b, "\nfunc seed%d() needs Console {\n%s}\n", m.Seed, m.PrintBody())
+		fmt.Fprintf(&calls, "\tConsole.Println(\"seed %d\")\n\tseed%d()\n", m.Seed, m.Seed)
+	}
+	return map[string]string{
+		"ergo.mod":         "module m\n",
+		"kinds/kinds.ergo": LiteralKinds,
+		"app/main.ergo":    literalDecls + b.String() + "\nfunc main() needs Console {\n" + calls.String() + "}\n",
+	}
 }
 
 // LawBody is main's body that checks the laws on texts, the evaluator's
