@@ -245,7 +245,7 @@ func TestLawIndexAgreesWithModel(t *testing.T) {
 // Mutants it alone catches: lawindex-entry-unwritten (LedgerEntries
 // writes no range law's entry), lawindex-digest-law-only (the digest
 // does not reach g's body), lawindex-topline-unparsed (the check run's
-// line of a top-level law keys no verdict).
+// line of a law at the package's top level keys no verdict).
 func TestRangeLawEntry(t *testing.T) {
 	src := "func g(b bool) int {\n\t0\n}\n\nlaw GFits(b bool) {\n\t0 <= g(b) && g(b) < 1\n}\n\nfunc main() needs Console {\n\tConsole.Println(\"\\(g(true))\")\n}\n"
 	u := factsUnit(t, src)
