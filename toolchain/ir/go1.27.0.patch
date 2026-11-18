@@ -4681,3 +4681,47 @@ index f34e02f..d93c850 100644
  				if xVal == yVal {
  					xVal = 1
  				}
+diff --git a/src/cmd/internal/objabi/ergo_identity.go b/src/cmd/internal/objabi/ergo_identity.go
+new file mode 100644
+index 0000000..7c15ac7
+--- /dev/null
++++ b/src/cmd/internal/objabi/ergo_identity.go
+@@ -0,0 +1,26 @@
++// Copyright 2026 The Go Authors. All rights reserved.
++// Use of this source code is governed by a BSD-style
++// license that can be found in the LICENSE file.
++
++package objabi
++
++import "internal/buildcfg"
++
++// ergoIdentity is what Ergo's patched compile adds to its -V line. The go
++// command keys every compile action on a release's -V=full line, so a
++// compile that writes what the stock one writes may print the stock line
++// and share the stock build cache. On the targets where the patch's bounds
++// fix (golang/go#83150: arm64, ppc64, riscv64 and s390x ssa.go) changes
++// what the compile writes, the line names the fix, so the build cache
++// keeps the two compiles' objects apart. Every other tool and every other
++// target prints the stock line. Drop it with the fix's hunks.
++func ergoIdentity(tool string) string {
++	if tool != "compile" {
++		return ""
++	}
++	switch buildcfg.GOARCH {
++	case "arm64", "ppc64", "ppc64le", "riscv64", "s390x":
++		return " ergo-bounds-83150"
++	}
++	return ""
++}
+diff --git a/src/cmd/internal/objabi/flag.go b/src/cmd/internal/objabi/flag.go
+index ae56e2b..49b03d8 100644
+--- a/src/cmd/internal/objabi/flag.go
++++ b/src/cmd/internal/objabi/flag.go
+@@ -234,6 +234,7 @@ func (versionFlag) Set(s string) error {
+ 		}
+ 	}
+ 
++	p += ergoIdentity(name) // Ergo: the patched compile's identity (ergo_identity.go)
+ 	fmt.Printf("%s version %s%s\n", name, buildcfg.Version, p)
+ 	os.Exit(0)
+ 	return nil

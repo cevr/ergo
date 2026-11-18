@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -26,7 +27,9 @@ var inertPackages = []string{"fmt", "slices", "encoding/json", "go/types", "ergo
 // same -V=full line. That is what lets Go's build cache share every
 // package without -ergoir between stock and patched builds (the patched
 // compile keeps the stock -V=full line; docs/tooling.md, The patched
-// compile). The release is the go command on PATH's; the patch is the one
+// compile). On the targets of the bounds fix (boundsMisreported) the line
+// names the fix instead and the objects may differ, so the cache keeps
+// them apart (TestPatchedIdentityKeysTheCache) and no object is compared. The release is the go command on PATH's; the patch is the one
 // toolchain/ir/lock ports to it, built here into a new cache.
 //
 // It builds Go because the question is what two compiler binaries write;
@@ -58,8 +61,19 @@ func TestPatchedCompileIsInertWithoutErgoIR(t *testing.T) {
 		t.Helper()
 		return runTool(t, source, compile, dir, args...)
 	}
-	if a, b := runCompile(t, stock, "", "-V=full"), runCompile(t, ours, "", "-V=full"); a != b {
-		t.Errorf("-V=full: stock %q, patched %q", a, b)
+	target := os.Getenv("GOARCH")
+	if target == "" {
+		target = runtime.GOARCH
+	}
+	want := runCompile(t, stock, "", "-V=full")
+	if boundsMisreported[target] {
+		want = strings.TrimSuffix(want, "\n") + " ergo-bounds-83150\n"
+	}
+	if got := runCompile(t, ours, "", "-V=full"); got != want {
+		t.Errorf("-V=full: patched %q, want %q", got, want)
+	}
+	if boundsMisreported[target] {
+		return
 	}
 	pkgs := listExport(t, source)
 	work := t.TempDir()

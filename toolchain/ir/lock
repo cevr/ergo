@@ -8,5 +8,5 @@
 # toolchain line); the go line is the release the patch was written on.
 go go1.27.0
 base 413adc6245e6dab11e09ca0ecd56c1a07cab7f09
-patch go1.27.0.patch sha256:c5731a9d4685d068dd3431e0449e3877e77cd691440cc40abf8802aec0606e7c
+patch go1.27.0.patch sha256:94be4c379d4a621997da3ed151e1f8977846960ab5bb979213d6b76abd2bef07
 port go1.27.4 go1.27.0.patch

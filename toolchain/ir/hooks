@@ -20,4 +20,5 @@ src/cmd/compile/internal/arm64/ssa.go | +1 -0 | xIsReg = true | GOBOUNDS, golang
 src/cmd/compile/internal/ppc64/ssa.go | +1 -0 | xIsReg = true | GOBOUNDS, golang/go#83150: the same LoweredPanicBoundsCR fix as arm64; temporary until a Go release has it
 src/cmd/compile/internal/riscv64/ssa.go | +1 -0 | xIsReg = true | GOBOUNDS, golang/go#83150: the same LoweredPanicBoundsCR fix as arm64; temporary until a Go release has it
 src/cmd/compile/internal/s390x/ssa.go | +1 -0 | xIsReg = true | GOBOUNDS, golang/go#83150: the same LoweredPanicBoundsCR fix as arm64; temporary until a Go release has it
-total +5 -0
+src/cmd/internal/objabi/flag.go | +1 -0 | p += ergoIdentity(name) | GOBOUNDS identity: the go command keys a release's compile actions on its -V=full line, so the patched compile names the bounds fix there on the targets where the fix changes its output (ergoIdentity, objabi/ergo_identity.go); temporary, dropped with the four bounds hunks
+total +6 -0

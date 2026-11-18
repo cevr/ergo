@@ -40,7 +40,9 @@ import (
 // The patched compile without -ergoir compiles exactly as the stock one
 // does (stock equivalence, checked for every port by scripts/irport), and
 // prints the stock -V=full line, so Go's build cache shares the standard
-// library between them. A compile with -ergoir is keyed by its flag and its
+// library between them. On the targets where the patch's bounds fix
+// (golang/go#83150) changes what it writes, the line names the fix, so the
+// cache keeps them apart there (TestPatchedIdentityKeysTheCache). A compile with -ergoir is keyed by its flag and its
 // files: the direct path keys every compile on the compile's content.
 
 // Patched is a Go release with ergo's patched compile.
