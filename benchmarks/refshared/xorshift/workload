@@ -1,0 +1,7 @@
+# scripts/opcount: `refshared bench xorshift N` draws N values from a
+# xorshift64* generator whose state a shared Ref holds; the control is the
+# same generator behind a sync.Mutex.
+unit op
+sizes 409600 2457600
+args bench xorshift {n}
+control benchmarks/refshared/testdata/control

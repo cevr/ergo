@@ -1,0 +1,128 @@
+// refshared holds FORK REF-SHARED's probes: a sync.Ref updated by an
+// owning literal in a program that starts a task, so the Ref may be shared
+// and its lock is kept. A literal that cannot raise a defect runs inline
+// between RefEnter and RefLeave (ref-shared-inline); one that may keeps
+// the locked call. Each probe has a hand Go twin in testdata/control: the
+// same cell behind a sync.Mutex. Count the locked reference with an ergo
+// built with
+// -ldflags=-X=ergo.local/prototype/internal/sketch/lower.refLowering=locked.
+//
+//	refshared bench KIND N
+//	go run ./scripts/opcount -control -rounds 5 benchmarks/refshared/KIND
+
+import go math/bits
+import os
+import strconv
+import sync
+import task
+
+// ---- counter: a shared id counter, one Modify per unit ----
+
+func next(r sync.Ref[int]) int {
+	sync.Modify(r) func(v int) (int, int) { (v, v + 1) }
+}
+
+func benchCounter(n int) int {
+	let r = sync.NewRef(0)
+	let t = task.Go() { _ = next(r) }
+	t.Wait()
+	let mut total = 0
+	for _ in 0..n {
+		total = total + next(r)
+	}
+	total
+}
+
+// ---- xorshift: a defect-free generator (Marsaglia's xorshift64*), its
+// state in a shared Ref ----
+
+type xsState { s uint64 }
+
+func xs(v xsState) (uint64, xsState) {
+	let mut x = v.s
+	x = x ^ (x >> 12)
+	x = x ^ (x << 25)
+	x = x ^ (x >> 27)
+	(x * 0x2545F4914F6CDD1D, xsState{s: x})
+}
+
+func drawXS(r sync.Ref[xsState]) uint64 {
+	sync.Modify(r) func(v xsState) (uint64, xsState) {
+		let (x, next) = xs(v)
+		(x, next)
+	}
+}
+
+func benchXS(n int) uint64 {
+	let r = sync.NewRef(xsState{s: 0x4572676f52616e64})
+	let t = task.Go() { _ = drawXS(r) }
+	t.Wait()
+	let mut total uint64 = 0
+	for _ in 0..n {
+		total = total ^ drawXS(r)
+	}
+	total
+}
+
+// ---- pcg: GB's rand draw (Go's PCG in Ergo) in a program that starts a
+// task. Its step calls math/bits, which the lowering has no fact that it
+// cannot panic for, so the site keeps the locked call ----
+
+type pcgState { hi uint64, lo uint64 }
+
+func step(s pcgState) (uint64, pcgState) {
+	let (h0, l0) = bits.Mul64(s.lo, 4865540595714422341)
+	let h1 = h0 + s.hi*4865540595714422341 + s.lo*2549297995355413924
+	let (lo, c) = bits.Add64(l0, 1442695040888963407, 0)
+	let (hi, _) = bits.Add64(h1, 6364136223846793005, c)
+	let mut x = hi
+	x = x ^ (x >> 32)
+	x = x * 0xda942042e4dd58b5
+	x = x ^ (x >> 48)
+	x = x * (lo | 1)
+	(x, pcgState{hi: hi, lo: lo})
+}
+
+func drawPCG(r sync.Ref[pcgState]) uint64 {
+	sync.Modify(r) func(s pcgState) (uint64, pcgState) {
+		let (x, next) = step(s)
+		(x, next)
+	}
+}
+
+func benchPCG(n int) uint64 {
+	let r = sync.NewRef(pcgState{hi: 7, lo: 0x4572676f52616e64})
+	let t = task.Go() { _ = drawPCG(r) }
+	t.Wait()
+	let mut total uint64 = 0
+	for _ in 0..n {
+		total = total ^ drawPCG(r)
+	}
+	total
+}
+
+func run(kind string, n int) string {
+	if kind == "counter" {
+		"\(benchCounter(n))"
+	} else if kind == "xorshift" {
+		"\(benchXS(n))"
+	} else if kind == "pcg" {
+		"\(benchPCG(n))"
+	} else {
+		"?"
+	}
+}
+
+func main() fails os.Exit needs Console | Ambient {
+	with context { os.Process: os.NewHost() } {
+		let args = os.Process.Args()
+		if len(args) != 3 {
+			return os.Exit{Code: 2, Message: "usage: refshared bench KIND N"}
+		}
+		let n = strconv.Atoi(args[2]) catch {
+		case strconv.Malformed, strconv.OutOfRange:
+			return os.Exit{Code: 2, Message: "refshared: N is not a count"}
+		}
+		Console.Println(run(args[1], n))
+	}
+}

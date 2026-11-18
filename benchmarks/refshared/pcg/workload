@@ -1,0 +1,7 @@
+# scripts/opcount: `refshared bench pcg N` is GB's rand draw (Go's PCG in
+# Ergo) from a shared Ref; its step calls math/bits, so it keeps the locked
+# call. The control is Go's PCG behind a sync.Mutex.
+unit op
+sizes 409600 2457600
+args bench pcg {n}
+control benchmarks/refshared/testdata/control

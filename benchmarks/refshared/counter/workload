@@ -1,0 +1,7 @@
+# scripts/opcount: `refshared bench counter N` takes N ids from a counter a
+# shared Ref holds (a task has run on it); the control is an int behind a
+# sync.Mutex.
+unit op
+sizes 409600 2457600
+args bench counter {n}
+control benchmarks/refshared/testdata/control
