@@ -941,11 +941,21 @@ func (fc *funcCtx) rangeStmt(s *syntax.RangeStmt) bool {
 	if l == nil {
 		ice(s, "a for-in with no Loops entry")
 	}
-	x := fc.headerValue(s.X)
-	if l.Domain == check.LoopRange || l.Domain == check.LoopSeq {
+	// A for over a view's call is the plain loop the view wraps
+	// (check/views.go): over its argument, its one binding in the slot the
+	// view's loop yields.
+	dom, over, key, val, posType := l.Domain, s.X, s.Key, s.Value, l.Pos
+	if v := l.View; v != nil {
+		dom, over = v.Domain, v.Arg
+		if v.Pos {
+			key, val, posType = s.Value, nil, l.Elem
+		}
+	}
+	x := fc.headerValue(over)
+	if dom == check.LoopRange || dom == check.LoopSeq {
 		x = fc.spill(x)
 	}
-	if target := fc.reserveTarget(s, l.Domain); target != "" {
+	if target := fc.reserveTarget(s, dom); target != "" {
 		count := "len(" + x + ")"
 		if l.Domain == check.LoopRange {
 			count = fc.rangeCount(s.X, x)
@@ -969,13 +979,13 @@ func (fc *funcCtx) rangeStmt(s *syntax.RangeStmt) bool {
 	saved := fc.out
 	fc.out = &strings.Builder{}
 	pos, elem := "_", "_"
-	if bound(s.Key) {
+	if bound(key) {
 		pos = fc.temp("k")
 	}
-	if bound(s.Value) {
+	if bound(val) {
 		elem = fc.temp("v")
 	}
-	switch l.Domain {
+	switch dom {
 	case check.LoopSlice, check.LoopMap, check.LoopString:
 		// A string is Go's range over its runes, at byte offsets (L4).
 		switch {
@@ -1019,8 +1029,8 @@ func (fc *funcCtx) rangeStmt(s *syntax.RangeStmt) bool {
 	fc.depth++
 	// The bindings receive the element first; the poll ends the iteration
 	// (loopBody).
-	fc.loopBind(s.Key, pos, l.Pos)
-	fc.loopBind(s.Value, elem, l.Elem)
+	fc.loopBind(key, pos, posType)
+	fc.loopBind(val, elem, l.Elem)
 	fc.depth--
 	fc.loopBody(s, loop, s.Body)
 	fc.line("}")

@@ -121,6 +121,8 @@ func (c *checker) runOnce(files []*syntax.File) *Package {
 		c.checkWireNeeds,
 		c.checkWireWrites,
 		c.finishInfo,
+		// After every body: a view's body is final (views.go).
+		c.recordViews,
 		c.closeFacts,
 		c.recordLegacyReleases,
 		// After closeFacts: every Close and failure row is final.

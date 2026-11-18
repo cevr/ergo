@@ -906,6 +906,9 @@ type Loop struct {
 	Elem, Pos Type
 	// Bindings are the loop's binding objects, in source order.
 	Bindings []*Var
+	// View is set on a for over a view's call (views.go): the loop runs
+	// as the plain loop the view wraps, so it calls no unknown code.
+	View *View
 }
 
 // With is one with site. Its size is bounded by its body, never by its

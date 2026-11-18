@@ -327,7 +327,7 @@ func (l *lowerer) knownBody(g *check.Func, closed bool) bool {
 			}
 			ok = false
 		case *syntax.RangeStmt:
-			if lp := info.Loops[n]; lp == nil || lp.Domain == check.LoopSeq {
+			if lp := info.Loops[n]; lp == nil || lp.Domain == check.LoopSeq && lp.View == nil {
 				ok = false
 			}
 		case *syntax.Ident:

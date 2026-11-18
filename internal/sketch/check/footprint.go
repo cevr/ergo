@@ -557,8 +557,10 @@ func (fp *footprinter) walk(n *fpNode, root syntax.Node) {
 			}
 		case *syntax.RangeStmt:
 			// A for-in over a Seq calls the Seq, a function value, which
-			// calls the body back: unknown code runs here.
-			if l := fp.info.Loops[x]; l == nil || l.Domain == LoopSeq {
+			// calls the body back: unknown code runs here. A for over a
+			// view's call runs the plain loop the view wraps (views.go):
+			// the call and the body are walked as any others.
+			if l := fp.info.Loops[x]; l == nil || l.Domain == LoopSeq && l.View == nil {
 				n.opaque = true
 			}
 		case *syntax.CallExpr:

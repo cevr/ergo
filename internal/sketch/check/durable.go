@@ -442,7 +442,7 @@ func impureCall(role string, step *Func, fp Footprint) string {
 		}
 		switch n := n.(type) {
 		case *syntax.RangeStmt:
-			if l := info.Loops[n]; l == nil || l.Domain == LoopSeq {
+			if l := info.Loops[n]; l == nil || l.Domain == LoopSeq && l.View == nil {
 				found, why = n, "a for over a Seq, which calls unknown code"
 			}
 		case *syntax.CallExpr:

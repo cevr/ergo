@@ -427,12 +427,10 @@ func (b *irBuilder) stmt(s syntax.Stmt) []*irStmt {
 		if lp != nil && lp.Domain == check.LoopRange {
 			return b.memoLoop(s, func() []*irStmt { return b.countLoop(s, lp) }) // ir_pkg.go, ir_memo.go
 		}
-		var view syntax.Expr // ir_seqview.go: the plain loop a view's Seq wraps
+		var view syntax.Expr // check/views.go: the plain loop a view's Seq wraps
 		pos := false
-		if lp != nil && lp.Domain == check.LoopSeq {
-			if a, p, ok := b.seqView(s.X); ok {
-				view, pos = a, p
-			}
+		if lp != nil && lp.View != nil {
+			view, pos = lp.View.Arg, lp.View.Pos
 		}
 		if view == nil && (lp == nil || !goRange(lp.Domain)) { // ir_pkg.go
 			b.gate("for-in over a non-slice")
