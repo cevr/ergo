@@ -24,6 +24,7 @@ This file is the dated log of the owner's decisions for Ergo, newest first. A de
   - *A type parameter's part is written as the package that binds it writes it; the rest as the body that prints* (the witness is built at the call; eval follows each type argument to the package that wrote it, so the two agree). Reverse: one asking package for the whole text.
   - *Interpolation of a type parameter's value stays S108 even under `printable`* (planner's decision 10: one witness function, one meaning per site). Reverse: widening is compatible.
   - *No copy for a known printable witness* (a copy's body is the emitter's, which has no `literal`; MONO1 makes no copy of a function with a witness parameter either). A call costs one indirect call per printed value of the parameter. Reverse: once copies take IR bodies (G4), the copy calls the argument's function directly.
+  - *`ergo fix` writes `printable` only after a type parameter written first in a group with no constraint* (the fix inserts and never rewrites; after a later name it would constrain the names before it, and after `any` it would not parse). Reverse: a replacing edit.
   - *A Map whose key names a type parameter keeps its source body* (its keys sort by the argument's rule, by value for a basic key, which the witness does not carry; the evaluator's order is the argument's). Reverse: a Less in the witness.
 
 ## Owner direction, 2026-11-15

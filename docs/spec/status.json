@@ -179,7 +179,7 @@
     {
       "construct": "Text forms: `literal(v)` and the interpolation of a composite value",
       "status": "implemented",
-      "cell": "Checked; runs on the IR path. A type parameter's value under `printable` prints through its witness (DTF2); `ergo fix` does not write the clause yet",
+      "cell": "Checked; runs on the IR path. A type parameter's value under `printable` prints through its witness, and `ergo fix` writes `[T printable]` (DTF2)",
       "section": "[types](types.md#text-forms)",
       "witnesses": [
         "internal/sketch/check:TestInterpolationDomain",
