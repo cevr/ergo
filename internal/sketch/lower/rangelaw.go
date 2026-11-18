@@ -245,13 +245,20 @@ func intSpan(t check.Type) (lo, hi *big.Int, ok bool) {
 // basic ones. A place of the value's base slice type ([]int, as Go spells
 // it) takes it through runtime/v1's SliceBase (LU-CONV: toBase, sliceBase),
 // so the derived where law's `let it []int = v` and a call of a function
-// over []int keep their IR body; any other place (a generic parameter,
-// another defined type) gates the body, which keeps its source form. The
-// places that take the value as it is:
+// over []int keep their IR body; so does a generic function's parameter
+// []T or T at the call's type arguments (LU-CONV-2: count[int](t) takes
+// a []int, first[Table](t) a Table). Any other place (another defined
+// type) gates the body, which keeps its source form. The places that take
+// the value as it is:
 // an index's or a range's operand, len's argument, a parameter, a let, an
 // assignment, a return or a body's last expression of the same Go type;
 // a catch, a try or parentheses pass their place on to their operand.
-// A function literal or trailing block that holds one is gated whole.
+// A function literal or a trailing block is walked by the same rule, with
+// its own result for its last expression (LU-CONV-2): a closure that
+// captures a Table reads it as its body does. A return in a function
+// literal returns its result; one in a trailing block (a with's: no other
+// trailing block holds a return, grammar.md Expressions 9) returns the
+// enclosing function's.
 func (b *irBuilder) refinedFlows(body *syntax.BlockStmt, result check.Type) {
 	info := b.l.info
 	refined := func(x syntax.Expr) bool {
@@ -295,73 +302,132 @@ func (b *irBuilder) refinedFlows(body *syntax.BlockStmt, result check.Type) {
 		}
 	}
 	var flows []syntax.Expr
-	if n := len(body.List); n > 0 {
-		if s, ok := body.List[n-1].(*syntax.ExprStmt); ok {
-			takes(s.X, result)
-		}
-	}
-	syntax.Inspect(body, func(n syntax.Node) bool {
-		if x, ok := n.(syntax.Expr); ok && refined(x) {
-			flows = append(flows, x)
-		}
-		switch n := n.(type) {
-		case *syntax.FuncLit:
-			if holds(n.Body) {
+	var walk func(body *syntax.BlockStmt, result, ret check.Type)
+	// literal walks a function literal's or a trailing block's body, n
+	// being the node its signature is recorded at, with its own result;
+	// ret is its returns' type, nil for the literal's own result.
+	literal := func(n syntax.Node, body *syntax.BlockStmt, ret check.Type) {
+		sig := info.Literals[n]
+		if sig == nil || len(sig.Results) > 1 {
+			if holds(body) {
 				b.gate("value of a refined slice type in a function literal")
 			}
-			return false
-		case *syntax.CatchExpr:
-			same[n.X] = same[n] // the caught call's value is the catch's
-		case *syntax.TryExpr:
-			same[n.X] = same[n]
-		case *syntax.ParenExpr:
-			same[n.X] = same[n]
-		case *syntax.IndexExpr:
-			same[n.X] = true
-		case *syntax.RangeStmt:
-			same[n.X] = true
-		case *syntax.VarSpec:
-			for i, id := range n.Names {
-				if v, ok := info.Defs[id].(*check.Var); ok && i < len(n.Values) && len(n.Names) == len(n.Values) {
-					takes(n.Values[i], v.Type)
+			return
+		}
+		var result check.Type
+		if len(sig.Results) == 1 {
+			result = sig.Results[0]
+		}
+		if ret == nil {
+			ret = result
+		}
+		walk(body, result, ret)
+	}
+	trailing := map[*syntax.BlockStmt]*syntax.CallExpr{}
+	walk = func(body *syntax.BlockStmt, result, ret check.Type) {
+		if n := len(body.List); n > 0 {
+			if s, ok := body.List[n-1].(*syntax.ExprStmt); ok {
+				takes(s.X, result)
+			}
+		}
+		syntax.Inspect(body, func(n syntax.Node) bool {
+			if x, ok := n.(syntax.Expr); ok && refined(x) {
+				flows = append(flows, x)
+			}
+			switch n := n.(type) {
+			case *syntax.FuncLit:
+				literal(n, n.Body, nil)
+				return false
+			case *syntax.BlockStmt:
+				if site := trailing[n]; site != nil && n != body {
+					literal(site.Trailing, n, ret)
+					return false
 				}
-			}
-		case *syntax.AssignStmt:
-			for i, x := range n.Lhs {
-				if n.Tok == syntax.ASSIGN && len(n.Lhs) == len(n.Rhs) {
-					takes(n.Rhs[i], info.Types[x])
+			case *syntax.CatchExpr:
+				same[n.X] = same[n] // the caught call's value is the catch's
+			case *syntax.TryExpr:
+				same[n.X] = same[n]
+			case *syntax.ParenExpr:
+				same[n.X] = same[n]
+			case *syntax.IndexExpr:
+				same[n.X] = true
+			case *syntax.RangeStmt:
+				same[n.X] = true
+			case *syntax.VarSpec:
+				for i, id := range n.Names {
+					if v, ok := info.Defs[id].(*check.Var); ok && i < len(n.Values) && len(n.Names) == len(n.Values) {
+						takes(n.Values[i], v.Type)
+					}
 				}
-			}
-		case *syntax.ReturnStmt:
-			if len(n.Results) == 1 {
-				takes(n.Results[0], result)
-			}
-		case *syntax.CallExpr:
-			if n.Trailing != nil && holds(n.Trailing) {
-				b.gate("value of a refined slice type in a trailing block")
-			}
-			switch c := info.Calls[n]; {
-			case c == nil:
-			case c.Kind == check.CallLen:
-				for _, a := range n.Args {
-					same[a] = true
+			case *syntax.AssignStmt:
+				for i, x := range n.Lhs {
+					if n.Tok == syntax.ASSIGN && len(n.Lhs) == len(n.Rhs) {
+						takes(n.Rhs[i], info.Types[x])
+					}
 				}
-			case c.Kind == check.CallFunc && c.Func != nil && c.Recv == nil && len(c.Func.Sig.TParams) == 0:
-				for i, a := range n.Args {
-					if i < len(c.Func.Sig.Params) {
-						takes(a, c.Func.Sig.Params[i].Type)
+			case *syntax.ReturnStmt:
+				if len(n.Results) == 1 {
+					takes(n.Results[0], ret)
+				}
+			case *syntax.CallExpr:
+				if n.Trailing != nil {
+					trailing[n.Trailing] = n
+				}
+				switch c := info.Calls[n]; {
+				case c == nil:
+				case c.Kind == check.CallLen:
+					for _, a := range n.Args {
+						same[a] = true
+					}
+				case c.Kind == check.CallFunc && c.Func != nil && c.Recv == nil:
+					for i, a := range n.Args {
+						if i < len(c.Func.Sig.Params) {
+							takes(a, instParam(c.Func.Sig, c.TypeArgs, c.Func.Sig.Params[i].Type))
+						}
 					}
 				}
 			}
-		}
-		return true
-	})
+			return true
+		})
+	}
+	walk(body, result, result)
 	for _, x := range flows {
 		if !same[x] {
 			b.gate("value of a refined slice type where another type is wanted")
 			return
 		}
 	}
+}
+
+// instParam is t, a parameter type of sig, at the type arguments targs:
+// t itself when sig is not generic, a type parameter's argument for T,
+// and a slice of it for []T (LU-CONV-2); nil for any other generic
+// shape, a place refinedFlows does not take a refined slice to.
+func instParam(sig *check.Signature, targs []check.Type, t check.Type) check.Type {
+	if len(sig.TParams) == 0 {
+		return t
+	}
+	arg := func(t check.Type) check.Type {
+		p, ok := t.(*check.TypeParam)
+		if !ok {
+			return nil
+		}
+		for i, q := range sig.TParams {
+			if q == p && i < len(targs) {
+				return targs[i]
+			}
+		}
+		return nil
+	}
+	if a := arg(t); a != nil {
+		return a
+	}
+	if s, ok := t.(*check.Slice); ok {
+		if a := arg(s.Elem); a != nil {
+			return &check.Slice{Elem: a}
+		}
+	}
+	return nil
 }
 
 // refinedElem is the element type of t, a refined slice type.

@@ -11,8 +11,10 @@ import (
 
 // rangeLawRunProgram is LAW-UNSAFE's example as a user writes it: a
 // 64-slot table read at slot(k), which the law SlotFits proves in range
-// over every Key, beside a function that passes the table where a []int
-// is wanted (its IR passes it through SliceBase; LU-CONV).
+// over every Key, beside functions that pass the table where a []int
+// is wanted (its IR passes it through SliceBase; LU-CONV): directly, to a
+// generic []T at int, and from a function literal and a trailing block
+// that capture it (LU-CONV-2).
 const rangeLawRunProgram = `type Table []int where len(it) == 64
 
 type Key int where 0 <= it && it <= 255
@@ -42,6 +44,23 @@ func total(t Table) int {
 	size(t)
 }
 
+func count[T](xs []T) int {
+	len(xs)
+}
+
+func twice(f func() int) int {
+	f() + f()
+}
+
+func captured(t Table) int {
+	let h = func() int {
+		size(t)
+	}
+	count[int](t) + h() + twice() {
+		size(t)
+	}
+}
+
 func main() needs Console {
 	let mut xs = []int{}
 	for i in 0..64 {
@@ -59,7 +78,7 @@ func main() needs Console {
 		}
 		data = data.Append(k)
 	}
-	Console.Println("\(score(t, data)) \(total(t))")
+	Console.Println("\(score(t, data)) \(total(t)) \(captured(t))")
 }
 `
 
@@ -80,6 +99,10 @@ func main() needs Console {
 // lawindex-addrat-base-instance (AddrAt is instantiated at the base
 // []int, which the decoder refuses for a Table argument) and
 // lu-conv-base-instance (SliceBase is, in total's IR, for the same reason).
+// LU-CONV-2's rows: lu-conv2-generic-gated, lu-conv2-literal-gated (its
+// in-process twins in TestLawIndexAgreesWithModel), and this test's
+// decoder check that captured's IR (a generic call, a closure and a
+// trailing block) builds.
 func TestRangeLawProgramRuns(t *testing.T) {
 	needsBuild(t)
 	dir := t.TempDir()
@@ -116,7 +139,7 @@ func TestRangeLawProgramRuns(t *testing.T) {
 	for k := range 256 {
 		score += 3 * ((k*37 + 11) % 64)
 	}
-	want := fmt.Sprintf("%d 64\n", score)
+	want := fmt.Sprintf("%d 64 256\n", score)
 	if out, stderr, code := runExe(t, exe); out != want || code != 0 {
 		t.Fatalf("the program prints %q (exit %d)\n%s\nwant %q", out, code, firstLines(stderr, 5), want)
 	}
