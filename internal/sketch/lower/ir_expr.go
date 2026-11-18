@@ -254,6 +254,8 @@ func (b *irBuilder) exprOf(x syntax.Expr) *irExpr {
 				}
 			}
 			lit.Elems = b.inOrder(x.Elts) // ir_order.go
+		case *check.Array:
+			return b.arrayLit(x, tt, p) // ir_literal.go (DTF1)
 		case *check.Map:
 			lit.Elems = b.mapLit(x) // ir_pkg.go
 		case *check.Named:

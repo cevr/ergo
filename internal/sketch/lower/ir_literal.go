@@ -1,0 +1,774 @@
+package lower
+
+// IR builder: literal(v) and the interpolation of a composite value
+// (types.md, Text forms; DTF1). The text of a value is its Ergo literal,
+// derived from its type; the evaluator's literal (eval/arguments.go) is
+// the reference model.
+//
+// The lowering adds, per printed type and asking package, one IR function
+// with no source declaration (as the machine value functions,
+// ir_machine.go), which appends the text of a value to a buffer:
+//
+//	func ergoLiteralT(b []byte, v T) []byte
+//
+// Its constant segments are constants; a basic leaf is strconv's Append
+// function (a float's ".0" rule and a duration's unit are IR); a record
+// appends field by field, a slice or an array by a loop, a union through
+// the IR match form (so a flat union and a sealed interface both work, and
+// the form is erased as any match is), a Map by collecting its keys and
+// sorting them (by value for a basic key, else by their text). A part that
+// is not data is its marker, a constant. literal(v) is
+// string(f(buf[:0], v)), buf a local array. Nothing here is Go text but the
+// functions' headers; nothing calls the test harness's helpers, which the
+// run build has not.
+//
+// A body that calls literal, or interpolates a composite, and keeps its
+// source body (the IR builder gave it up) is refused (literalFallback):
+// the text emitter has no literal (IR-ONLY).
+//
+// Prior art: Rust's #[derive(Debug)] and OCaml's ppx_deriving show write a
+// function per type at build; Haskell's derived showsPrec appends to an
+// accumulator (ShowS), as these functions append to b. Go's %#v and
+// Gleam's string.inspect walk the value by reflection instead.
+
+import (
+	"strconv"
+	"strings"
+
+	"ergo.local/prototype/internal/sketch/check"
+	"ergo.local/prototype/internal/sketch/std"
+	"ergo.local/prototype/internal/sketch/syntax"
+)
+
+// literalKey is the package-scope key of the text function of t that the
+// package ask's bodies call.
+func (l *lowerer) literalKey(t check.Type, ask *check.Package) pkgKey {
+	return pkgKey{"ir literal", l.typeKey(t) + " @" + ask.Path}
+}
+
+// literalBase is the preferred Go name of t's text function.
+func literalBase(t check.Type) string {
+	switch u := t.(type) {
+	case *check.Named:
+		return "ergoLiteral" + u.Obj.Name
+	case *check.Slice:
+		return "ergoLiteralSlice"
+	case *check.Array:
+		return "ergoLiteralArray"
+	case *check.Map:
+		return "ergoLiteralMap"
+	case *check.Tuple:
+		return "ergoLiteralTuple"
+	}
+	return "ergoLiteralRow"
+}
+
+// literalMarker is the text of a value of t that is not data, a constant:
+// `<func>` for a function, `<T>` for an operation-type value, a go.Ref, a
+// borrow or a machine. ok is false for data. eval's literalMarker is its
+// reference.
+func literalMarker(t check.Type, ask *check.Package) (string, bool) {
+	switch u := t.(type) {
+	case *check.Signature:
+		return "<func>", true
+	case *check.Pointer, *check.MachineType:
+		return "<" + literalTypeText(t, ask) + ">", true
+	case *check.Named:
+		switch u.Underlying().(type) {
+		case *check.Signature:
+			return "<func>", true
+		case *check.Interface, *check.Pointer, *check.MachineType:
+			return "<" + literalTypeText(t, ask) + ">", true
+		}
+	}
+	return "", false
+}
+
+// literalTypeText is t as the package ask writes it (eval's typeText): a
+// type of ask or of the prelude by its name, any other as pkg.Name, the
+// declaring package's name; a trailing empty row argument is left out.
+func literalTypeText(t check.Type, ask *check.Package) string {
+	join := func(ts []check.Type, sep string) string {
+		parts := make([]string, len(ts))
+		for i, e := range ts {
+			parts[i] = literalTypeText(e, ask)
+		}
+		return strings.Join(parts, sep)
+	}
+	switch u := t.(type) {
+	case *check.Named:
+		n := u.Obj.Name
+		if p := u.Obj.Pkg; p != nil && p != ask && p.Path != std.PreludePath {
+			n = p.Name + "." + n
+		}
+		args := u.TArgs
+		for len(args) > 0 {
+			ra, ok := args[len(args)-1].(*check.RowArg)
+			if !ok || len(ra.Row.Elems()) > 0 {
+				break
+			}
+			args = args[:len(args)-1]
+		}
+		if len(args) > 0 {
+			n += "[" + join(args, ", ") + "]"
+		}
+		return n
+	case *check.RowArg:
+		return join(u.Row.Elems(), " | ")
+	case *check.Slice:
+		return "[]" + literalTypeText(u.Elem, ask)
+	case *check.Array:
+		return "[" + strconv.FormatInt(u.Len, 10) + "]" + literalTypeText(u.Elem, ask)
+	case *check.Map:
+		return "Map[" + literalTypeText(u.Key, ask) + ", " + literalTypeText(u.Elem, ask) + "]"
+	case *check.Tuple:
+		return "(" + join(u.Types, ", ") + ")"
+	case *check.Pointer:
+		return "*" + literalTypeText(u.Elem, ask)
+	case *check.Union:
+		return join(u.Variants, " | ")
+	}
+	return t.String()
+}
+
+// literalOwn reports a type whose text is a function of its own (data
+// that is not a basic type).
+func literalOwn(t check.Type) bool {
+	if _, marker := literalMarker(t, nil); marker {
+		return false
+	}
+	_, basic := t.(*check.Basic)
+	return !basic
+}
+
+// literalParts calls visit on each type t's text reaches directly.
+func literalParts(t check.Type, visit func(check.Type)) {
+	if _, marker := literalMarker(t, nil); marker {
+		return
+	}
+	switch u := t.(type) {
+	case *check.Slice:
+		visit(u.Elem)
+	case *check.Array:
+		visit(u.Elem)
+	case *check.Map:
+		visit(u.Key)
+		visit(u.Elem)
+	case *check.Tuple:
+		for _, e := range u.Types {
+			visit(e)
+		}
+	case *check.Union:
+		for _, v := range u.Variants {
+			visit(v)
+		}
+	case *check.Named:
+		switch under := u.Underlying().(type) {
+		case *check.Struct:
+			for _, f := range under.Fields {
+				visit(f.Type)
+			}
+		case *check.Union:
+			for _, v := range under.Variants {
+				visit(v)
+			}
+		default:
+			visit(under)
+		}
+	}
+}
+
+// literalTypes calls visit on t and each type its text reaches that has a
+// function of its own, each once (by key).
+func (l *lowerer) literalTypes(t check.Type, seen map[string]bool, visit func(check.Type)) {
+	if !literalOwn(t) {
+		literalParts(t, func(e check.Type) { l.literalTypes(e, seen, visit) })
+		return
+	}
+	k := l.typeKey(t)
+	if seen[k] {
+		return
+	}
+	seen[k] = true
+	visit(t)
+	literalParts(t, func(e check.Type) { l.literalTypes(e, seen, visit) })
+}
+
+// literalRoots calls visit on the type of each value a declaration of p
+// prints as a literal: literal's argument, an interpolated composite.
+func literalRoots(info *check.Info, d syntax.Node, visit func(syntax.Node, check.Type)) {
+	syntax.Inspect(d, func(n syntax.Node) bool {
+		switch n := n.(type) {
+		case *syntax.CallExpr:
+			if c := info.Calls[n]; c != nil && c.Kind == check.CallLiteral && c.Type != nil {
+				visit(n, c.Type)
+			}
+		case *syntax.InterpolatedString:
+			for _, e := range n.Exprs {
+				if t := info.Types[e]; t != nil && literalInterpolated(t) {
+					visit(e, t)
+				}
+			}
+		}
+		return true
+	})
+}
+
+// literalInterpolated reports an interpolated value of type t whose text
+// is its literal: any type not defined over a basic type (check textForm).
+func literalInterpolated(t check.Type) bool {
+	_, basic := underlying(t).(*check.Basic)
+	return !basic
+}
+
+// reserveLiterals names, in the naming pass, the text function of each
+// type a sourced package's bodies print, and each type that text reaches.
+// Reserving one the lowering does not emit only renames a local.
+func (l *lowerer) reserveLiterals(add func(key pkgKey, base, sort string)) {
+	for _, p := range l.sourcedPkgs() {
+		seen := map[string]bool{}
+		l.eachDecl(p, func(d syntax.Decl) {
+			literalRoots(p.Info, d, func(_ syntax.Node, t check.Type) {
+				if len(freeTypeParams(t)) > 0 {
+					return
+				}
+				l.literalTypes(t, seen, func(t check.Type) {
+					key := l.literalKey(t, p)
+					add(key, literalBase(t), "literal "+key.obj.(string))
+				})
+			})
+		})
+	}
+}
+
+// literalFallback refuses f, whose body keeps its source body, when the
+// body prints a value as a literal: literal lowers on the IR path only.
+// The refusal names the reason the IR builder (st) gave up, or that the
+// lowering has no IR path (st nil).
+func (l *lowerer) literalFallback(info *check.Info, body syntax.Node, name string, st *irState) {
+	why := ""
+	if st != nil {
+		if st.census != nil {
+			return // a census builds nothing
+		}
+		why = st.lastFallback
+	}
+	var at syntax.Node
+	literalRoots(info, body, func(n syntax.Node, _ check.Type) {
+		if at == nil {
+			at = n
+		}
+	})
+	if at == nil {
+		return
+	}
+	if why == "" {
+		why = "this build has no IR path"
+	}
+	refuse(at, "literal lowers on the IR path only; %s keeps its source body because %s (FLIP, #49)", name, why)
+}
+
+// literalAsk is the package whose body is being built: the asking
+// package of the text it prints.
+func (b *irBuilder) literalAsk() *check.Package {
+	for _, p := range b.l.sourcedPkgs() {
+		if p.Info == b.l.info {
+			return p
+		}
+	}
+	irNo("literal in a package with no source")
+	return nil
+}
+
+// literalCall is literal(v): string(f(buf[:0], v)), buf a local array.
+func (b *irBuilder) literalCall(x *syntax.CallExpr, c *check.Call, p irPos) ([]*irStmt, *irExpr) {
+	if len(x.Args) != 1 || c.Type == nil {
+		irNo("literal form")
+	}
+	pre, args := b.operands(x.Args) // ir_fail.go
+	return pre, b.literalOf(c.Type, args[0], x, p)
+}
+
+// literalOf is the text of v, a value of type t, as a string.
+func (b *irBuilder) literalOf(t check.Type, v *irExpr, site syntax.Node, p irPos) *irExpr {
+	if len(freeTypeParams(t)) > 0 {
+		irNo("literal of a type that holds type parameters") // printable (DTF2)
+	}
+	ask := b.literalAsk()
+	if m, ok := literalMarker(t, ask); ok {
+		return &irExpr{K: "const", Pos: p, T: "string", V: irString(m)}
+	}
+	if !literalOwn(t) {
+		// A basic value: its leaf, into a buffer of its own.
+		buf := b.temp("lb", "[]byte", p)
+		b.runFirst([]*irStmt{{K: "var", Pos: p, Local: buf}})
+		h := &literalBody{b: b, ask: ask, site: site, p: p}
+		b.runFirst(h.leaf(t, v, buf))
+		return &irExpr{K: "conv", Pos: p, T: "string", X: &irExpr{K: "local", Pos: p, I: buf}}
+	}
+	name := b.literalFunc(t, ask, site)
+	arr := b.temp("lbuf", "[64]byte", p)
+	b.runFirst([]*irStmt{{K: "var", Pos: p, Local: arr}})
+	zero := &irExpr{K: "const", Pos: p, T: "int", V: "0"}
+	buf := &irExpr{K: "slice", Pos: p, X: &irExpr{K: "local", Pos: p, I: arr}, Args: []*irExpr{nil, zero}}
+	return &irExpr{K: "conv", Pos: p, T: "string", X: &irExpr{K: "call", Pos: p, Name: name, Args: []*irExpr{buf, v}}}
+}
+
+// arrayLit is the array literal x, of type t: the IR has no array "lit"
+// (the decoder's lit takes a record, a slice and a Map), so it is a zero
+// local whose elements are stored in order, which Go's [N]T{a, b} is (an
+// element not given stays zero). A literal's text writes one (DTF1).
+func (b *irBuilder) arrayLit(x *syntax.CompositeLit, t *check.Array, p irPos) *irExpr {
+	for _, e := range x.Elts {
+		if _, kv := e.(*syntax.KeyValueExpr); kv {
+			irNo("keyed array literal")
+		}
+	}
+	if int64(len(x.Elts)) > t.Len {
+		irNo("array literal longer than its type")
+	}
+	elems := b.inOrder(x.Elts) // ir_order.go
+	a := b.temp("arr", b.goType(t, x), p)
+	pre := []*irStmt{{K: "var", Pos: p, Local: a}}
+	for i, e := range elems {
+		at := &irExpr{K: "index", Pos: p, X: &irExpr{K: "local", Pos: p, I: a}, Y: &irExpr{K: "const", Pos: p, T: "int", V: strconv.Itoa(i)}}
+		pre = append(pre, &irStmt{K: "store", Pos: p, X: at, Y: e})
+	}
+	b.runFirst(pre)
+	return &irExpr{K: "local", Pos: p, I: a}
+}
+
+// literalPending are the text functions one literalFunc call builds: they
+// are written together once the outermost succeeds, so a function that a
+// failed build began is never called.
+type literalPending struct {
+	keys    []pkgKey
+	funcs   []irFunc
+	headers []string
+}
+
+// literalFunc is the name of t's text function asked by ask, built once
+// with the functions its text reaches.
+func (b *irBuilder) literalFunc(t check.Type, ask *check.Package, site syntax.Node) string {
+	st, l := b.st, b.l
+	key := l.literalKey(t, ask)
+	name := l.pkgName(key, literalBase(t))
+	if st.literals == nil {
+		st.literals = map[pkgKey]bool{}
+	}
+	if st.literals[key] {
+		return name
+	}
+	outer := st.literalPending == nil
+	if outer {
+		st.literalPending = &literalPending{}
+		defer func() {
+			pend := st.literalPending
+			st.literalPending = nil
+			if r := recover(); r != nil {
+				for _, k := range pend.keys {
+					delete(st.literals, k)
+				}
+				panic(r)
+			}
+			if st.census != nil {
+				return
+			}
+			for i, f := range pend.funcs {
+				l.gen.WriteString(pend.headers[i])
+				st.out.Funcs = append(st.out.Funcs, f)
+				st.report.IR = append(st.report.IR, f.Name)
+			}
+		}()
+	}
+	st.literals[key] = true
+	ok := false
+	defer func() {
+		if !ok {
+			delete(st.literals, key)
+		}
+	}()
+	scope := newNamer(l.names)
+	fc := newFuncCtx(l, scope, false)
+	fc.site = site
+	bn, vn := scope.alloc("b"), scope.alloc("v")
+	h := &irBuilder{fc: fc, l: l, st: st, locals: map[*check.Var]int{}, env: -1}
+	h.names = newNamer(scope)
+	h.next = 2 // b, v
+	p := b.pos(site, site.Pos())
+	h.at = &p
+	h.fn = &irFunc{Name: name, Pos: p, End: p}
+	lb := &literalBody{b: h, ask: ask, site: site, p: p}
+	body := lb.value(t, &irExpr{K: "local", Pos: p, I: 1}, 0)
+	body = append(body, &irStmt{K: "ret", Pos: p, X: &irExpr{K: "local", Pos: p, I: 0}})
+	h.fn.Body = irScopesIncrease(irUseLocals(body)) // ir_end.go
+	header := "func " + name + "(" + bn + " []byte, " + vn + " " + fc.goType(t) + ") []byte\n\n"
+	st.literalPending.keys = append(st.literalPending.keys, key)
+	st.literalPending.funcs = append(st.literalPending.funcs, *h.fn)
+	st.literalPending.headers = append(st.literalPending.headers, header)
+	ok = true
+	return name
+}
+
+// literalBody builds the statements of a text function, which append to
+// the local buf.
+type literalBody struct {
+	b    *irBuilder
+	ask  *check.Package
+	site syntax.Node
+	p    irPos
+}
+
+func (h *literalBody) local(i int) *irExpr { return &irExpr{K: "local", Pos: h.p, I: i} }
+
+func (h *literalBody) num(n int, t string) *irExpr {
+	return &irExpr{K: "const", Pos: h.p, T: t, V: strconv.Itoa(n)}
+}
+
+// text appends the constant s to buf.
+func (h *literalBody) text(buf int, s string) *irStmt {
+	p := h.p
+	return &irStmt{K: "set", Pos: p, Local: buf, X: &irExpr{K: "builtin", Pos: p, Name: "append", Args: []*irExpr{h.local(buf), {K: "const", Pos: p, T: "string", V: irString(s)}}}}
+}
+
+// appendStr appends the string value s to buf.
+func (h *literalBody) appendStr(buf int, s *irExpr) *irStmt {
+	p := h.p
+	return &irStmt{K: "set", Pos: p, Local: buf, X: &irExpr{K: "builtin", Pos: p, Name: "append", Args: []*irExpr{h.local(buf), s}}}
+}
+
+// strconv appends with strconv's Append function name.
+func (h *literalBody) strconv(buf int, name string, args ...*irExpr) *irStmt {
+	p := h.p
+	sc := h.b.l.strconvPkg()
+	h.b.keepImport("var _ = " + sc + ".Itoa")
+	return &irStmt{K: "set", Pos: p, Local: buf, X: &irExpr{K: "pcall", Pos: p, T: "strconv", Name: name, Args: append([]*irExpr{h.local(buf)}, args...)}}
+}
+
+func (h *literalBody) bin(op string, x, y *irExpr) *irExpr {
+	return &irExpr{K: "bin", Pos: h.p, Op: op, X: x, Y: y}
+}
+
+// spill binds e to a new local of Go type typ: its statements and the
+// local's expression.
+func (h *literalBody) spill(name, typ string, e *irExpr) ([]*irStmt, *irExpr) {
+	i := h.b.temp(name, typ, h.p)
+	return []*irStmt{{K: "def", Pos: h.p, Local: i, X: e}}, h.local(i)
+}
+
+// part appends the text of v, of type t, to the buffer local 0 of a text
+// function: a call of t's own function, or a leaf or a marker inline.
+func (h *literalBody) part(t check.Type, v *irExpr) []*irStmt {
+	if m, ok := literalMarker(t, h.ask); ok {
+		return []*irStmt{h.text(0, m)}
+	}
+	if !literalOwn(t) {
+		return h.leaf(t, v, 0)
+	}
+	name := h.b.literalFunc(t, h.ask, h.site)
+	return []*irStmt{{K: "set", Pos: h.p, Local: 0, X: &irExpr{K: "call", Pos: h.p, Name: name, Args: []*irExpr{h.local(0), v}}}}
+}
+
+// leaf appends the text of v, of the basic type t, to buf.
+func (h *literalBody) leaf(t check.Type, v *irExpr, buf int) []*irStmt {
+	bt, ok := t.(*check.Basic)
+	if !ok {
+		irNo("literal leaf of type %s", t)
+	}
+	p := h.p
+	conv := func(goType string) *irExpr { return &irExpr{K: "conv", Pos: p, T: goType, X: v} }
+	switch {
+	case bt.Kind == check.Bool:
+		return []*irStmt{h.strconv(buf, "AppendBool", conv("bool"))}
+	case bt.Kind == check.String:
+		return []*irStmt{h.strconv(buf, "AppendQuote", conv("string"))}
+	case bt.Kind == check.Duration:
+		return h.duration(buf, conv("int64"))
+	case bt.Kind >= check.Int && bt.Kind <= check.Int64:
+		return []*irStmt{h.strconv(buf, "AppendInt", conv("int64"), h.num(10, "int"))}
+	case bt.Kind >= check.Uint && bt.Kind <= check.Uintptr:
+		return []*irStmt{h.strconv(buf, "AppendUint", conv("uint64"), h.num(10, "int"))}
+	case bt.Kind == check.Float32, bt.Kind == check.Float64:
+		bits := 64
+		if bt.Kind == check.Float32 {
+			bits = 32
+		}
+		return h.float(buf, conv("float64"), bits)
+	}
+	irNo("literal of a %s", t) // complex: Ergo has no literal for it
+	return nil
+}
+
+// float appends f's shortest text at bits, with ".0" when it holds none
+// of ".eEnN" (eval's floatText).
+func (h *literalBody) float(buf int, f *irExpr, bits int) []*irStmt {
+	p := h.p
+	out, n0 := h.spill("n0", "int", &irExpr{K: "len", Pos: p, X: h.local(buf)})
+	out = append(out, h.strconv(buf, "AppendFloat", f, h.num('g', "uint8"), h.num(-1, "int"), h.num(bits, "int")))
+	point := h.b.temp("point", "bool", p)
+	k := h.b.temp("k", "int", p)
+	out = append(out,
+		&irStmt{K: "def", Pos: p, Local: point, X: &irExpr{K: "const", Pos: p, T: "bool", V: "false"}},
+		&irStmt{K: "def", Pos: p, Local: k, X: n0})
+	c := &irExpr{K: "index", Pos: p, X: h.local(buf), Y: h.local(k)}
+	var is *irExpr
+	for _, ch := range ".eEnN" {
+		eq := h.bin("==", c, h.num(int(ch), "uint8"))
+		if is == nil {
+			is = eq
+		} else {
+			is = h.bin("||", is, eq)
+		}
+	}
+	out = append(out, &irStmt{K: "while", Pos: p, End: p, X: h.bin("<", h.local(k), &irExpr{K: "len", Pos: p, X: h.local(buf)}), Body: []*irStmt{
+		{K: "if", Pos: p, End: p, X: is, Then: []*irStmt{{K: "set", Pos: p, Local: point, X: &irExpr{K: "const", Pos: p, T: "bool", V: "true"}}}},
+		{K: "set", Pos: p, Local: k, Op: "+", X: h.num(1, "int")},
+	}})
+	out = append(out, &irStmt{K: "if", Pos: p, End: p, X: &irExpr{K: "un", Pos: p, Op: "!", X: h.local(point)}, Then: []*irStmt{h.text(buf, ".0")}})
+	return out
+}
+
+// duration appends d, a duration's int64, in its largest exact unit of h
+// m s ms us ns; zero is 0ns, the least value its difference form (eval's
+// argument).
+func (h *literalBody) duration(buf int, d *irExpr) []*irStmt {
+	p := h.p
+	out, dv := h.spill("d", "int64", d)
+	i64 := func(n int64) *irExpr { return &irExpr{K: "const", Pos: p, T: "int64", V: strconv.FormatInt(n, 10)} }
+	ns := []*irStmt{h.strconv(buf, "AppendInt", dv, h.num(10, "int")), h.text(buf, "ns")}
+	chain := ns
+	units := []struct {
+		s string
+		n int64
+	}{{"h", 3600e9}, {"m", 60e9}, {"s", 1e9}, {"ms", 1e6}, {"us", 1e3}}
+	for i := len(units) - 1; i >= 0; i-- {
+		u := units[i]
+		cond := h.bin("&&", h.bin("!=", dv, i64(0)), h.bin("==", h.bin("%", dv, i64(u.n)), i64(0)))
+		chain = []*irStmt{{K: "if", Pos: p, End: p, ElsePos: p, ElseEnd: p, X: cond,
+			Then: []*irStmt{h.strconv(buf, "AppendInt", h.bin("/", dv, i64(u.n)), h.num(10, "int")), h.text(buf, u.s)},
+			Else: chain}}
+	}
+	least := &irStmt{K: "if", Pos: p, End: p, ElsePos: p, ElseEnd: p, X: h.bin("==", dv, &irExpr{K: "const", Pos: p, T: "int64", V: "-9223372036854775808"}),
+		Then: []*irStmt{h.text(buf, "-9223372036854775807ns - 1ns")}, Else: chain}
+	return append(out, least)
+}
+
+// value is the body of t's text function: the text of v, the parameter,
+// appended to b, local 0.
+func (h *literalBody) value(t check.Type, v *irExpr, depth int) []*irStmt {
+	b, p := h.b, h.p
+	switch u := t.(type) {
+	case *check.Slice:
+		return h.list(literalTypeText(t, h.ask), u.Elem, v)
+	case *check.Array:
+		return h.list(literalTypeText(t, h.ask), u.Elem, v)
+	case *check.Tuple:
+		out := []*irStmt{h.text(0, "(")}
+		for i, e := range u.Types {
+			if i > 0 {
+				out = append(out, h.text(0, ", "))
+			}
+			out = append(out, h.part(e, &irExpr{K: "field", Pos: p, Name: tupleField(i), X: v})...)
+		}
+		return append(out, h.text(0, ")"))
+	case *check.Map:
+		return h.mapText(t, u, v)
+	case *check.Union:
+		return h.union(t, u.Variants, v)
+	case *check.Named:
+		switch under := u.Underlying().(type) {
+		case *check.Struct:
+			name := literalTypeText(t, h.ask)
+			if len(under.Fields) == 0 {
+				return []*irStmt{h.text(0, name)}
+			}
+			td := b.l.typeDecl(u.Obj, h.site)
+			out := []*irStmt{}
+			for i, f := range under.Fields {
+				field, ok := td.fieldName[f.Name]
+				if !ok {
+					irNo("literal of a record field with no Go name")
+				}
+				sep := ", "
+				if i == 0 {
+					sep = name + "{"
+				}
+				out = append(out, h.text(0, sep+f.Name+": "))
+				out = append(out, h.part(f.Type, &irExpr{K: "field", Pos: p, Name: field, X: v})...)
+			}
+			return append(out, h.text(0, "}"))
+		case *check.Union:
+			return h.union(t, under.Variants, v)
+		default:
+			// A defined type: a conversion of its value.
+			out := []*irStmt{h.text(0, literalTypeText(t, h.ask)+"(")}
+			gt := b.goType(under, h.site)
+			out = append(out, h.part(under, &irExpr{K: "conv", Pos: p, T: gt, X: v})...)
+			return append(out, h.text(0, ")"))
+		}
+	}
+	irNo("literal of a %s", t)
+	return nil
+}
+
+// list appends `T{a, b}`, the elements of the slice or array v.
+func (h *literalBody) list(name string, elem check.Type, v *irExpr) []*irStmt {
+	b, p := h.b, h.p
+	i := b.temp("i", "int", p)
+	e := b.temp("e", b.goType(elem, h.site), p)
+	ki, ve := i, e
+	body := []*irStmt{{K: "if", Pos: p, End: p, X: h.bin(">", h.local(i), h.num(0, "int")), Then: []*irStmt{h.text(0, ", ")}}}
+	body = append(body, h.part(elem, h.local(e))...)
+	return []*irStmt{
+		h.text(0, name+"{"),
+		{K: "range", Pos: p, End: p, X: v, Key: &ki, Val: &ve, Body: body},
+		h.text(0, "}"),
+	}
+}
+
+// union appends the text of v's variant: a match on v, a flat union's
+// tag or a sealed interface's type, each case the variant's text.
+func (h *literalBody) union(t check.Type, variants []check.Type, v *irExpr) []*irStmt {
+	b, p := h.b, h.p
+	if v.K != "local" {
+		irNo("literal of a union that is not a local")
+	}
+	subj := v.I
+	fu := b.flatOf(t)
+	sw := &irStmt{K: "tswitch", Pos: p, End: p}
+	layout := layoutIface
+	switch {
+	case fu != nil:
+		sw.K, sw.X, layout = "switch", b.flatTag(fu, subj, p, h.site), layoutFlat
+	case b.fc.isInterface(t):
+		sw.X = v
+	default:
+		irNo("literal of a union in a runtime layout")
+	}
+	var arms []irArm
+	for _, vt := range variants {
+		c := &irCase{Pos: p}
+		var arm irArm
+		var val *irExpr
+		if fu != nil {
+			k := fu.tagOf(vt)
+			if k < 0 {
+				irNo("literal of a variant the flat union has no tag for")
+			}
+			arm.Tags = []int{k}
+			c.Vals = []*irExpr{{K: "const", Pos: p, T: "uint8", V: strconv.Itoa(k)}}
+			val = b.narrow(fu, subj, k, p, h.site)
+		} else {
+			arm.Tags = []int{unionTag(t, vt)}
+			c.Types = []string{b.goType(vt, h.site)}
+			val = &irExpr{K: "assert", Pos: p, T: b.goType(vt, h.site), X: v}
+		}
+		x := b.temp("x", b.goType(vt, h.site), p)
+		arm.Bind = &irStmt{K: "def", Pos: p, Local: x, X: val}
+		c.Body = append([]*irStmt{arm.Bind}, h.part(vt, h.local(x))...)
+		sw.Cases = append(sw.Cases, c)
+		arms = append(arms, arm)
+	}
+	return []*irStmt{b.matchForm(sw, layout, subj, arms)} // ir_forms.go
+}
+
+// mapText appends `Map[K, V]{k: v, …}`, its keys sorted: by value for a
+// basic key other than bool and complex, else by their text, bytewise.
+func (h *literalBody) mapText(t check.Type, u *check.Map, v *irExpr) []*irStmt {
+	b, p := h.b, h.p
+	kt := b.goType(u.Key, h.site)
+	keys := b.temp("keys", "[]"+kt, p)
+	k := b.temp("k", kt, p)
+	kk := k
+	out := []*irStmt{
+		h.text(0, literalTypeText(t, h.ask)+"{"),
+		{K: "var", Pos: p, Local: keys},
+		{K: "range", Pos: p, End: p, X: v, Key: &kk, Body: []*irStmt{
+			{K: "set", Pos: p, Local: keys, X: &irExpr{K: "append", Pos: p, Args: []*irExpr{h.local(keys), h.local(k)}}},
+		}},
+	}
+	byValue := false
+	if bt, ok := u.Key.(*check.Basic); ok && bt.Kind != check.Bool && bt.Kind != check.Complex64 && bt.Kind != check.Complex128 {
+		byValue = true
+	}
+	texts := -1
+	if !byValue {
+		// Each key's text, once, sorted with its key.
+		texts = b.temp("texts", "[]string", p)
+		j := b.temp("j", "int", p)
+		kv := b.temp("kv", kt, p)
+		jj, kvv := j, kv
+		kb := b.temp("kb", "[]byte", p)
+		keyText := []*irStmt{{K: "var", Pos: p, Local: kb}}
+		lk := &literalBody{b: b, ask: h.ask, site: h.site, p: p}
+		keyText = append(keyText, lk.into(kb, u.Key, h.local(kv))...)
+		keyText = append(keyText, &irStmt{K: "set", Pos: p, Local: texts, X: &irExpr{K: "append", Pos: p, Args: []*irExpr{h.local(texts), {K: "conv", Pos: p, T: "string", X: h.local(kb)}}}})
+		out = append(out, &irStmt{K: "var", Pos: p, Local: texts},
+			&irStmt{K: "range", Pos: p, End: p, X: h.local(keys), Key: &jj, Val: &kvv, Body: keyText})
+	}
+	out = append(out, h.sort(keys, texts, kt)...)
+	i := b.temp("i", "int", p)
+	key := b.temp("key", kt, p)
+	ii, kyy := i, key
+	body := []*irStmt{{K: "if", Pos: p, End: p, X: h.bin(">", h.local(i), h.num(0, "int")), Then: []*irStmt{h.text(0, ", ")}}}
+	if texts >= 0 {
+		body = append(body, h.appendStr(0, &irExpr{K: "index", Pos: p, X: h.local(texts), Y: h.local(i)}))
+	} else {
+		body = append(body, h.part(u.Key, h.local(key))...)
+	}
+	body = append(body, h.text(0, ": "))
+	val := b.temp("val", b.goType(u.Elem, h.site), p)
+	body = append(body, &irStmt{K: "def", Pos: p, Local: val, X: &irExpr{K: "index", Pos: p, X: v, Y: h.local(key)}})
+	body = append(body, h.part(u.Elem, h.local(val))...)
+	out = append(out, &irStmt{K: "range", Pos: p, End: p, X: h.local(keys), Key: &ii, Val: &kyy, Body: body})
+	return append(out, h.text(0, "}"))
+}
+
+// into appends the text of v, of type t, to the buffer local buf.
+func (h *literalBody) into(buf int, t check.Type, v *irExpr) []*irStmt {
+	if m, ok := literalMarker(t, h.ask); ok {
+		return []*irStmt{h.text(buf, m)}
+	}
+	if !literalOwn(t) {
+		return h.leaf(t, v, buf)
+	}
+	name := h.b.literalFunc(t, h.ask, h.site)
+	return []*irStmt{{K: "set", Pos: h.p, Local: buf, X: &irExpr{K: "call", Pos: h.p, Name: name, Args: []*irExpr{h.local(buf), v}}}}
+}
+
+// sort sorts keys by insertion: by value, or with texts >= 0 by the texts
+// beside them, swapped together.
+func (h *literalBody) sort(keys, texts int, kt string) []*irStmt {
+	b, p := h.b, h.p
+	i := b.temp("si", "int", p)
+	j := b.temp("sj", "int", p)
+	at := func(s, k int) *irExpr { return &irExpr{K: "index", Pos: p, X: h.local(s), Y: h.local(k)} }
+	prev := func(s int) *irExpr {
+		return &irExpr{K: "index", Pos: p, X: h.local(s), Y: h.bin("-", h.local(j), h.num(1, "int"))}
+	}
+	less := h.bin("<", at(keys, j), prev(keys))
+	if texts >= 0 {
+		less = h.bin("<", at(texts, j), prev(texts))
+	}
+	swap := func(s int, typ string) []*irStmt {
+		tmp := b.temp("t", typ, p)
+		return []*irStmt{
+			{K: "def", Pos: p, Local: tmp, X: at(s, j)},
+			{K: "store", Pos: p, X: at(s, j), Y: prev(s)},
+			{K: "store", Pos: p, X: prev(s), Y: h.local(tmp)},
+		}
+	}
+	inner := swap(keys, kt)
+	if texts >= 0 {
+		inner = append(inner, swap(texts, "string")...)
+	}
+	inner = append(inner, &irStmt{K: "set", Pos: p, Local: j, Op: "-", X: h.num(1, "int")})
+	return []*irStmt{
+		{K: "def", Pos: p, Local: i, X: h.num(1, "int")},
+		{K: "while", Pos: p, End: p, X: h.bin("<", h.local(i), &irExpr{K: "len", Pos: p, X: h.local(keys)}), Body: []*irStmt{
+			{K: "def", Pos: p, Local: j, X: h.local(i)},
+			{K: "while", Pos: p, End: p, X: h.bin("&&", h.bin(">", h.local(j), h.num(0, "int")), less), Body: inner},
+			{K: "set", Pos: p, Local: i, Op: "+", X: h.num(1, "int")},
+		}},
+	}
+}

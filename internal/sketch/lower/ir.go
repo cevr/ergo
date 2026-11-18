@@ -257,6 +257,14 @@ type irState struct {
 	// formsOff builds no IR form (LowerIRReference; ir_forms.go).
 	formsOff bool
 	ops      *opFacts // the capability bindings (ir_forms_op.go)
+	// literals are the text functions built or being built, and
+	// literalPending those one outermost build writes when it succeeds
+	// (ir_literal.go, DTF1).
+	literals       map[pkgKey]bool
+	literalPending *literalPending
+	// lastFallback is the reason the last body that gave up stopped at
+	// (literalFallback).
+	lastFallback string
 }
 
 // restart empties st for a lowering that runs again from the start
@@ -655,6 +663,7 @@ func (st *irState) finish(b *irBuilder, pkg, name string, decl syntax.Node, std 
 			panic(r)
 		}
 		st.report.Fallback[u.reason]++
+		st.lastFallback = u.reason
 		b.note(u.reason)
 		*ok = false
 		st.rewritesDone(b, false, u.reason) // ir_rewrite.go
