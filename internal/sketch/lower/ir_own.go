@@ -144,7 +144,7 @@ func (b *irBuilder) openScope(f *check.Func, params []*check.Var) []*irStmt {
 		}
 		errArg = &irExpr{K: "addr", Pos: p, X: &irExpr{K: "result", Pos: p, I: last}}
 	}
-	if b.l.staticExits(f.Decl.Body.List) {
+	if !b.l.ownsParams(params) && b.l.staticExits(f.Decl.Body.List) { // taken parameters: the list form (OPC-LIST2)
 		return b.openExits(p, task, errArg) // ir_exits.go (STATIC-EXIT)
 	}
 	fs := b.temp("fs", b.spelling(b.l.rt()+".Scope"), p)
