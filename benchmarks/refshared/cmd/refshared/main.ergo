@@ -3,8 +3,10 @@
 // and its lock is kept. A literal that cannot raise a defect runs inline
 // between RefEnter and RefLeave (ref-shared-inline); one that may keeps
 // the locked call. Each probe has a hand Go twin in testdata/control: the
-// same cell behind a sync.Mutex. Count the locked reference with an ergo
-// built with
+// same cell behind a sync.Mutex. Each loop is a function of its own: the
+// function that starts the task needs a frame, so it lowers by the text
+// path, which writes the site's locked call into its own body. Count the
+// locked reference with an ergo built with
 // -ldflags=-X=ergo.local/prototype/internal/sketch/lower.refLowering=locked.
 //
 //	refshared bench KIND N
@@ -22,15 +24,19 @@ func next(r sync.Ref[int]) int {
 	sync.Modify(r) func(v int) (int, int) { (v, v + 1) }
 }
 
-func benchCounter(n int) int {
-	let r = sync.NewRef(0)
-	let t = task.Go() { _ = next(r) }
-	t.Wait()
+func loopCounter(r sync.Ref[int], n int) int {
 	let mut total = 0
 	for _ in 0..n {
 		total = total + next(r)
 	}
 	total
+}
+
+func benchCounter(n int) int {
+	let r = sync.NewRef(0)
+	let t = task.Go() { _ = next(r) }
+	t.Wait()
+	loopCounter(r, n)
 }
 
 // ---- xorshift: a defect-free generator (Marsaglia's xorshift64*), its
@@ -53,15 +59,19 @@ func drawXS(r sync.Ref[xsState]) uint64 {
 	}
 }
 
-func benchXS(n int) uint64 {
-	let r = sync.NewRef(xsState{s: 0x4572676f52616e64})
-	let t = task.Go() { _ = drawXS(r) }
-	t.Wait()
+func loopXS(r sync.Ref[xsState], n int) uint64 {
 	let mut total uint64 = 0
 	for _ in 0..n {
 		total = total ^ drawXS(r)
 	}
 	total
+}
+
+func benchXS(n int) uint64 {
+	let r = sync.NewRef(xsState{s: 0x4572676f52616e64})
+	let t = task.Go() { _ = drawXS(r) }
+	t.Wait()
+	loopXS(r, n)
 }
 
 // ---- pcg: GB's rand draw (Go's PCG in Ergo) in a program that starts a
@@ -90,15 +100,19 @@ func drawPCG(r sync.Ref[pcgState]) uint64 {
 	}
 }
 
-func benchPCG(n int) uint64 {
-	let r = sync.NewRef(pcgState{hi: 7, lo: 0x4572676f52616e64})
-	let t = task.Go() { _ = drawPCG(r) }
-	t.Wait()
+func loopPCG(r sync.Ref[pcgState], n int) uint64 {
 	let mut total uint64 = 0
 	for _ in 0..n {
 		total = total ^ drawPCG(r)
 	}
 	total
+}
+
+func benchPCG(n int) uint64 {
+	let r = sync.NewRef(pcgState{hi: 7, lo: 0x4572676f52616e64})
+	let t = task.Go() { _ = drawPCG(r) }
+	t.Wait()
+	loopPCG(r, n)
 }
 
 func run(kind string, n int) string {
