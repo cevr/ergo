@@ -59,8 +59,8 @@ func TestCompilerInferAgreesWithChecker(t *testing.T) {
 		}
 		folders++
 		compared += len(want)
-		_, ext := goKinds(pkg)
-		_, foreign := goTypes(pkg)
+		_, ext := goKindsAll(pkg)
+		_, foreign := goTypesAll(pkg)
 		writeLines(t, e, ext)
 		writeLines(t, f, foreign)
 		got := comparableOnly(want, runDump(t, ctx, bin, append([]string{e, f}, ergoFiles(t, dir)...)...))
@@ -121,8 +121,8 @@ func TestCompilerInferProperty(t *testing.T) {
 				reach[name]++
 			}
 		}
-		_, ext := goKinds(pkg)
-		_, foreign := goTypes(pkg)
+		_, ext := goKindsAll(pkg)
+		_, foreign := goTypesAll(pkg)
 		writeLines(t, e, ext)
 		writeLines(t, f, foreign)
 		writeLines(t, file, []string{src})

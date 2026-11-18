@@ -78,8 +78,8 @@ func TestCompilerExprAgreesWithChecker(t *testing.T) {
 					continue
 				}
 				want, forms := goExprTypes(pkg, "")
-				_, ext := goKinds(pkg)
-				_, foreign := goTypes(pkg)
+				_, ext := goKindsAll(pkg)
+				_, foreign := goTypesAll(pkg)
 				sides[i] = goSide{ok: true, path: importPath(dirs[i], pkg), want: dropChargedTypes(want), wantCalls: goCallArgs(pkg, ""), forms: forms, ext: ext, foreign: foreign}
 			}
 		})

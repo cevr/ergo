@@ -190,7 +190,7 @@ func write(b *strings.Builder, u Unit, d Typed, calls bool, prefix string) {
 	let s = s0
 	let k = d.k
 	let text = func(ty dense.ID[store.TKey], fn int) string {
-		if ty == none { "no value" } else { types.Text(s, types.Names{Params: k.Fns[fn].Params, Foreign: u.tab.foreign, Pkg: u.tab.pkgName}, ty) }
+		if ty == none { "no value" } else { types.Text(s, types.Names{Params: k.Fns[fn].Params, Foreign: u.tab.foreign, Pkg: u.tab.pkgName, Deps: []types.Iface{}}, ty) }
 	}
 	if calls {
 		for c in d.t.Insts {

@@ -136,7 +136,7 @@ func declared(s *store.Store, env types.Env, p syntax.Parsed, file int, decl den
 // parameters: each operation a field of its signature's type.
 func opTypes(s *store.Store, p syntax.Parsed, parsed []syntax.Parsed, kinds types.Kinds, ext []types.Ext, foreign []types.Foreign, recs []Rec) []Rec {
 	let mut out = recs
-	let env = types.NewEnv(*s, parsed, p, []string{}, kinds, ext, foreign)
+	let env = types.NewEnv(*s, parsed, p, []string{}, kinds, ext, foreign, []types.Iface{})
 	match syntax.ViewOf(p.Tree, syntax.Root(p.Tree)) {
 	case syntax.File as root:
 		for i in 0..syntax.Len(root.Decls) {
@@ -245,7 +245,7 @@ func Load(s *store.Store, files []bind.File, u bind.Uses, ps bind.Parents, ext [
 		let p = parsed[f.File]
 		match syntax.ViewOf(p.Tree, f.Decl) {
 		case syntax.FuncDecl as fd:
-			let env = types.NewEnv(*s, parsed, p, f.Params, kinds, ext, foreign)
+			let env = types.NewEnv(*s, parsed, p, f.Params, kinds, ext, foreign, []types.Iface{})
 			if writesWired(p, fd.Type) && types.WiredOfType(*s, env, fd.Type) {
 				continue
 			}
@@ -262,7 +262,7 @@ func Load(s *store.Store, files []bind.File, u bind.Uses, ps bind.Parents, ext [
 		if p.Failed {
 			continue
 		}
-		let env = types.NewEnv(*s, parsed, p, []string{}, kinds, ext, foreign)
+		let env = types.NewEnv(*s, parsed, p, []string{}, kinds, ext, foreign, []types.Iface{})
 		match syntax.ViewOf(p.Tree, syntax.Root(p.Tree)) {
 		case syntax.File as root:
 			for i in 0..syntax.Len(root.Decls) {
@@ -286,7 +286,7 @@ func Load(s *store.Store, files []bind.File, u bind.Uses, ps bind.Parents, ext [
 			continue
 		}
 		for r in types.Records(p, prelude) {
-			let env = types.NewEnv(*s, parsed, p, r.Params, kinds, ext, foreign)
+			let env = types.NewEnv(*s, parsed, p, r.Params, kinds, ext, foreign, []types.Iface{})
 			recs = recs.Append(Rec{Name: r.Name, Params: r.Params, Fields: fieldsOf(s, env, p, r.Fields), Op: false})
 		}
 		recs = opTypes(s, p, parsed, kinds, ext, foreign, recs)

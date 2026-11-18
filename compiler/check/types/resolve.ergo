@@ -86,7 +86,7 @@ func parentDecl(p syntax.Parsed, node int) dense.Opt[syntax.Node] {
 // A non-generic one also has its text and its sort key as the Go
 // checker prints them (an alias's are its target's), and, when it is a
 // union, its variants, as indices of the table.
-type Foreign { Qual string, Name string, Arity int, Path string, Print string, Key string }
+type Foreign { Qual string, Name string, Arity int, Path string, Print string, Key string, Variants []int }
 
 // Env is what resolving one declaration's type expressions reads: the
 // file, the declaration's bracket parameter names in order, the solved
@@ -450,6 +450,19 @@ func wiredFields(s store.Store, e Env, l dense.ID[syntax.Node]) bool {
 // not expanded yet.
 func members(s *store.Store, e Env, t dense.ID[store.TKey]) []dense.ID[store.TKey] {
 	let k = store.KindOfType(*s, t)
+	// A union of the foreign table (check/expr's imports, which read no
+	// interfaces) lists its variants there.
+	if k == store.KForeign {
+		let f = e.foreign[store.ArgOf(*s, t)]
+		if len(f.Variants) == 0 {
+			return []dense.ID[store.TKey]{t}
+		}
+		let mut out = []dense.ID[store.TKey]{}
+		for v in f.Variants {
+			out = out.Append(store.TForeign(s, v))
+		}
+		return out
+	}
 	// An Ergo import's union is an instance of no arguments whose origin
 	// is an XRef; its variants are in the import's interface.
 	if k == store.KInstance && len(store.OperandsOf(*s, t)) == 0 {

@@ -238,7 +238,7 @@ func run(args []string) fails os.Exit needs fs.Files | io.Stdout {
 		let p = parsed[f.File]
 		match syntax.ViewOf(p.Tree, f.Decl) {
 		case syntax.FuncDecl as fd:
-			let env = types.NewEnv(s, parsed, p, f.Params, kinds, tab.ext, tab.foreign)
+			let env = types.NewEnv(s, parsed, p, f.Params, kinds, tab.ext, tab.foreign, []types.Iface{})
 			if types.WiredOfType(s, env, fd.Type) {
 				continue
 			}
@@ -371,14 +371,14 @@ func run(args []string) fails os.Exit needs fs.Files | io.Stdout {
 			if !known {
 				continue
 			}
-			let env = types.NewEnv(s, parsed, p, from.params, kinds, tab.ext, tab.foreign)
+			let env = types.NewEnv(s, parsed, p, from.params, kinds, tab.ext, tab.foreign, []types.Iface{})
 			let mut explicit = []dense.ID[store.TKey]{}
 			for w in written {
 				explicit = explicit.Append(types.Resolve(&s, env, w))
 			}
 			match infer.Infer(&s, &frame, infer.Callee{Params: params, Rows: to.rows, Base: m}, explicit, inArgs) {
 			case Some[[]dense.ID[store.TKey]] as targs:
-				let names = types.Names{Params: from.params, Foreign: tab.foreign, Pkg: tab.pkgName}
+				let names = types.Names{Params: from.params, Foreign: tab.foreign, Pkg: tab.pkgName, Deps: []types.Iface{}}
 				let none = infer.NoValue(&s)
 				let mut texts = []string{}
 				for t in targs.Value {

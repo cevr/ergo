@@ -360,7 +360,7 @@ func run(args0 []string) fails os.Exit needs fs.Files | io.Stdout {
 		case _:
 			0
 		}
-		foreign = foreign.Append(types.Foreign{Qual: parts[0], Name: parts[1], Arity: n, Path: parts[3], Print: strings.ReplaceAll(parts[4], "^", " "), Key: parts[5]})
+		foreign = foreign.Append(types.Foreign{Qual: parts[0], Name: parts[1], Arity: n, Path: parts[3], Print: strings.ReplaceAll(parts[4], "^", " "), Key: parts[5], Variants: []int{}})
 	}
 	let mut files = []bind.File{}
 	let mut parsed = []syntax.Parsed{}

@@ -63,8 +63,8 @@ func TestCompilerExprProperty(t *testing.T) {
 		ran++
 		want, forms := goExprTypes(pkg, "p.ergo")
 		wantCalls := goCallArgs(pkg, "p.ergo")
-		_, ext := goKinds(pkg)
-		_, foreign := goTypes(pkg)
+		_, ext := goKindsAll(pkg)
+		_, foreign := goTypesAll(pkg)
 		writeLines(t, e, ext)
 		writeLines(t, f, foreign)
 		writeLines(t, file, []string{src})

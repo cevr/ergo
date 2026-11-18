@@ -309,8 +309,10 @@ func paramKinds(n *check.Named) string {
 // and that typedump does not resolve itself: the prelude's and the
 // universe's (qualifier "-") and a Go import's (its local name). An Ergo
 // import's types are XRefs into the import's interface, which typedump
-// computes from the import's source (-std).
-func visible(pkg *check.Package, f func(qual, name string, tn *check.TypeName)) {
+// computes from the import's source (-std). With ergo, an Ergo import's
+// types are listed too, as the foreign table check/expr and check/infer
+// read lists them (goKindsAll, goTypesAll).
+func visible(pkg *check.Package, ergo bool, f func(qual, name string, tn *check.TypeName)) {
 	own, parent := scopeNames(pkg.Scope)
 	for s := parent; s != nil; {
 		ns, next := scopeNames(s)
@@ -330,7 +332,7 @@ func visible(pkg *check.Package, f func(qual, name string, tn *check.TypeName)) 
 		if !ok || pn.Pkg == nil || seen[id.Name] {
 			continue
 		}
-		if spec, _ := fieldOf(reflect.ValueOf(pn), "spec").Interface().(*syntax.ImportSpec); spec != nil && spec.Kind != syntax.ImportGo {
+		if spec, _ := fieldOf(reflect.ValueOf(pn), "spec").Interface().(*syntax.ImportSpec); !ergo && spec != nil && spec.Kind != syntax.ImportGo {
 			continue
 		}
 		seen[id.Name] = true
@@ -346,7 +348,10 @@ func visible(pkg *check.Package, f func(qual, name string, tn *check.TypeName)) 
 // goKinds is the Go checker's kinds in typedump -kinds' form, "NAME KIND,…" per
 // generic type declaration of pkg, and the EXT table: "HEAD KIND,…" per
 // generic type pkg can name that is not its own.
-func goKinds(pkg *check.Package) (local, ext []string) {
+func goKinds(pkg *check.Package) (local, ext []string) { return goKindsOf(pkg, false) }
+
+// goKindsOf is goKinds, with every import's generic types in EXT when ergo.
+func goKindsOf(pkg *check.Package, ergo bool) (local, ext []string) {
 	for _, tn := range pkg.Types {
 		if n, ok := tn.Type.(*check.Named); ok && len(n.TParams) > 0 {
 			local = append(local, tn.Name+" "+paramKinds(n))
@@ -361,7 +366,7 @@ func goKinds(pkg *check.Package) (local, ext []string) {
 			local = append(local, "func "+f.Name+" "+strings.Join(ws, ","))
 		}
 	}
-	visible(pkg, func(qual, name string, tn *check.TypeName) {
+	visible(pkg, ergo, func(qual, name string, tn *check.TypeName) {
 		n, ok := tn.Type.(*check.Named)
 		if !ok || len(n.TParams) == 0 {
 			return
@@ -384,7 +389,12 @@ func goKinds(pkg *check.Package) (local, ext []string) {
 // pkg can name that is not its own, PRINT and KEY with spaces as ^: the
 // type's text and sort key as a use of the name gives them (an alias's are
 // its target's).
-func goTypes(pkg *check.Package) (fields, foreign []string) {
+func goTypes(pkg *check.Package) (fields, foreign []string) { return goTypesOf(pkg, false) }
+
+// goTypesOf is goTypes; with ergo, FOREIGN lists every import's types and
+// "@union QUAL NAME V,…" per union among them whose variants are its own
+// package's records.
+func goTypesOf(pkg *check.Package, ergo bool) (fields, foreign []string) {
 	for _, tn := range pkg.Types {
 		n, ok := tn.Type.(*check.Named)
 		if !ok {
@@ -422,7 +432,7 @@ func goTypes(pkg *check.Package) (fields, foreign []string) {
 		}
 	}
 	fields = dropCharged(fields)
-	visible(pkg, func(qual, name string, tn *check.TypeName) {
+	visible(pkg, ergo, func(qual, name string, tn *check.TypeName) {
 		arity, path := 0, "-"
 		if n, ok := tn.Type.(*check.Named); ok {
 			arity = len(n.TParams)
@@ -432,6 +442,9 @@ func goTypes(pkg *check.Package) (fields, foreign []string) {
 		}
 		foreign = append(foreign, fmt.Sprintf("%s %s %d %s %s", qual, name, arity, path, printKey(tn)))
 	})
+	if ergo {
+		foreign = append(foreign, unionLines(pkg)...)
+	}
 	sort.Strings(fields)
 	sort.Strings(foreign)
 	qual := "1"
