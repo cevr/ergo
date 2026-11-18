@@ -53,6 +53,7 @@ sudoku
 tidewalk-replay
 todo-gui
 tomlparse
+triage
 tui
 twig
 vt
