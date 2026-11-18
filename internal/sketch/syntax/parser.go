@@ -558,7 +558,7 @@ func isAny(x Expr) bool {
 }
 
 // parseTypeParams parses `[T ordered]`, `[A, B]`, `[K comparable, V]`,
-// `[T lent Counter]` or
+// `[T lent Counter]`, `[K printable comparable]` or
 // `[E any, K comparable]` with Go's grouping: names before a constraint
 // share it, names at the end without one have none, and `any` gives a group
 // none where a constrained group follows it.
@@ -574,6 +574,12 @@ func (p *parser) parseTypeParams() *FieldList {
 			// 7). `lent` alone is the predeclared constraint.
 			if id, ok := f.Type.(*Ident); ok && id.Name == "lent" && p.tok.tok != COMMA && p.tok.tok != RBRACK {
 				f.Lent, f.Type = id.Pos(), p.parseTypeName("a constraint")
+			}
+			// `printable` before a constraint joins it: the parameter
+			// takes both, `[K printable comparable]` (types.md, Text forms
+			// 6). `printable` alone is the predeclared constraint.
+			if id, ok := f.Type.(*Ident); ok && id.Name == "printable" && p.tok.tok != COMMA && p.tok.tok != RBRACK {
+				f.Printable, f.Type = id.Pos(), p.parseTypeName("a constraint")
 			}
 			l.List = append(l.List, f)
 			pending = nil

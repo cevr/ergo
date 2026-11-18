@@ -334,6 +334,10 @@ func (p *printer) fieldList(l *syntax.FieldList, open, close string) {
 			p.space()
 			p.token(f.Lent, "lent")
 		}
+		if f.Printable > 0 {
+			p.space()
+			p.token(f.Printable, "printable")
+		}
 		if f.Pure {
 			p.space()
 			p.token(f.PurePos, "pure")

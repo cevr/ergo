@@ -151,8 +151,12 @@ func CheckSource(src string) (*Package, []Diagnostic) {
 }
 
 type checker struct {
-	opts   Options
-	derive *derive.Package // the package's derive record (derive.go)
+	opts Options
+	// printableJoins are the constraints that a written printable joins,
+	// [K printable comparable], each to its printable (constraintExpr;
+	// DTF2b).
+	printableJoins map[syntax.Expr]syntax.Node
+	derive         *derive.Package // the package's derive record (derive.go)
 	// neverOrigins caches, per union origin, whether a variant holds a
 	// Never (switchUnion.mayHoldNever; types.md, Never).
 	neverOrigins map[*Union]bool

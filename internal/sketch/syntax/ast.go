@@ -353,9 +353,13 @@ type Field struct {
 	Any   Pos
 	// Lent is the position of a type parameter's `lent` written before
 	// its constraint, `[T lent Counter]` (types.md, Borrows 7), or NoPos.
-	Lent    Pos
-	Include bool
-	Dots    Pos
+	Lent Pos
+	// Printable is the position of a type parameter's `printable` written
+	// before its constraint, `[K printable comparable]` (types.md, Text
+	// forms 6), or NoPos.
+	Printable Pos
+	Include   bool
+	Dots      Pos
 	// WherePos and Where are a law parameter's `where P` (types.md,
 	// Refinements), or NoPos and nil.
 	WherePos Pos

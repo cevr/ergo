@@ -1025,6 +1025,13 @@ func (c *checker) constraintExpr(f *syntax.Field) syntax.Expr {
 		c.errorf(f.Type, CodeUnknown, "Ergo has no any; a parameter without a constraint is written bare, [T], and any only ends such a group before a constrained one, [E any, K comparable] (types.md, Generics 2)")
 		return nil
 	}
+	if f.Printable > 0 {
+		// constraint joins printable to it (DTF2b).
+		if c.printableJoins == nil {
+			c.printableJoins = map[syntax.Expr]syntax.Node{}
+		}
+		c.printableJoins[f.Type] = &syntax.Ident{NamePos: f.Printable, Name: "printable"}
+	}
 	return f.Type
 }
 
@@ -1635,6 +1642,18 @@ func (c *checker) constraint(x syntax.Expr, ctx *typeCtx) Type {
 	}
 	if it.Set == SetAll && len(it.Methods) == 0 {
 		return nil
+	}
+	if at, ok := c.printableJoins[x]; ok {
+		// [K printable comparable]: printable joins comparable, ordered
+		// or number, whose witness is none (types.md, Text forms 6).
+		switch {
+		case it.Set >= SetComparable && it.Printable:
+			return t
+		case it.Set >= SetComparable && len(it.Methods) == 0:
+			return &Interface{Set: it.Set, Printable: true}
+		}
+		c.errorf(at, CodeType, "printable joins comparable, ordered or number, not %s (types.md, Text forms 6)", t)
+		return t
 	}
 	return t
 }

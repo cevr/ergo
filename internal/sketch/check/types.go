@@ -138,6 +138,10 @@ type Interface struct {
 	Methods []*Method
 	index   map[string]*Method
 	Set     TypeSet // the predeclared constraint's type set; SetAll for a method set
+	// Printable is set on a predeclared constraint that `printable`
+	// joins, `[K printable comparable]` (types.md, Text forms 6): the
+	// type set is Set's, and the parameter's text is a witness too.
+	Printable bool
 	// byName holds the methods sorted by name, once, when the type is
 	// resolved (go/types NewInterfaceType): identity reads it and never
 	// sorts (round 11 M3).
@@ -461,6 +465,9 @@ func (t *Struct) String() string {
 	return "{ " + strings.Join(parts, ", ") + " }"
 }
 func (t *Interface) String() string {
+	if t.Printable {
+		return "printable " + t.Set.String()
+	}
 	if t.Set != SetAll || len(t.Methods) == 0 {
 		return t.Set.String()
 	}

@@ -186,11 +186,11 @@ func (c *checker) literalCall(x *syntax.CallExpr) operand {
 // function type and an operation type print as a marker, which reads no
 // type parameter it is built from beyond its name.
 func (c *checker) textOfType(e syntax.Expr, t Type, printableOK bool) bool {
-	p := typeParamOf(t, func(tp *TypeParam) bool { return !printableOK || typeSet(tp) != SetPrintable })
+	p := typeParamOf(t, func(tp *TypeParam) bool { return !printableOK || !IsPrintable(tp) })
 	if p == nil {
 		return true
 	}
-	if typeSet(p) == SetPrintable {
+	if IsPrintable(p) {
 		c.errorf(e, CodeType, "the text of a %s depends on its argument; write \\(literal(v)) (types.md, Text forms)", c.localTypeText(p))
 		return false
 	}
@@ -205,9 +205,10 @@ func (c *checker) textOfType(e syntax.Expr, t Type, printableOK bool) bool {
 // printableFix is ergo fix's edit that declares p printable (DTF2): " printable"
 // after p's name, when p is a type parameter of a function of the file
 // being checked written first in a group with no constraint (`[T]`,
-// `[T, U]`), so the constraint is p's alone. Nil otherwise: a group that
-// ends in a constraint or in any, or p of a generic type, is the author's
-// to rewrite.
+// `[T, U]`), so the constraint is p's alone; "printable " before the
+// group's comparable, ordered or number, which it joins (DTF2b). Nil
+// otherwise: a group that ends in another constraint or in any, or p of
+// a generic type, is the author's to rewrite.
 func (c *checker) printableFix(p *TypeParam) *ClauseFix {
 	fi := c.cur
 	if fi == nil || fi.syntax == nil {
@@ -221,6 +222,11 @@ func (c *checker) printableFix(p *TypeParam) *ClauseFix {
 		for _, field := range fd.TypeParams.List {
 			if len(field.Names) == 0 || field.Names[0].Pos() != p.Pos {
 				continue
+			}
+			if it := asInterface(p.Constraint); field.Type != nil && field.Any == 0 && field.Lent == 0 && field.Printable == 0 && it != nil && it.Set >= SetComparable && len(it.Methods) == 0 {
+				fix := &ClauseFix{File: fi.index, Clause: "constraint", Function: fd.Name.Name, Row: []string{"printable"}, InsertAt: int(field.Type.Pos()), Text: "printable "}
+				fix.Signature = signatureText(fi.syntax.Src, fd, fix)
+				return fix
 			}
 			if field.Type != nil || field.Any > 0 || field.Lent > 0 {
 				return nil
@@ -236,7 +242,7 @@ func (c *checker) printableFix(p *TypeParam) *ClauseFix {
 // printableParamOf is the first type parameter t's text reaches that does
 // not carry its text (printable), or nil.
 func printableParamOf(t Type) *TypeParam {
-	return typeParamOf(t, func(tp *TypeParam) bool { return typeSet(tp) != SetPrintable })
+	return typeParamOf(t, func(tp *TypeParam) bool { return !IsPrintable(tp) })
 }
 
 // typeParamOf is the first type parameter t's text reaches for which
@@ -284,4 +290,12 @@ func orderedBasic(t Type) bool {
 		return false
 	}
 	return true
+}
+
+// IsPrintable reports a type parameter whose text is a witness (types.md,
+// Text forms 6): under printable, or a constraint printable joins,
+// [K printable comparable] (DTF2b).
+func IsPrintable(tp *TypeParam) bool {
+	it := asInterface(tp.Constraint)
+	return it != nil && (it.Set == SetPrintable || it.Printable)
 }

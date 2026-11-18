@@ -90,7 +90,7 @@ func (c *checker) subst(t Type, m map[*TypeParam]Type) Type {
 		}
 		return s
 	case *Interface:
-		it := &Interface{Set: t.Set, Methods: make([]*Method, len(t.Methods)), obj: t.obj}
+		it := &Interface{Set: t.Set, Printable: t.Printable, Methods: make([]*Method, len(t.Methods)), obj: t.obj}
 		newOf := make(map[*Method]*Method, len(t.Methods))
 		for i, mt := range t.Methods {
 			it.Methods[i] = &Method{Name: mt.Name, Sig: c.subst(mt.Sig, m).(*Signature), Pos: mt.Pos, pkg: mt.pkg}
@@ -1109,6 +1109,9 @@ func (c *checker) satisfies(t Type, constraint Type) string {
 	if it.Set != SetAll {
 		if !inSet(t, it.Set) {
 			return fmt.Sprintf("%s is not %s", t, it.Set)
+		}
+		if it.Printable && !inSet(t, SetPrintable) {
+			return fmt.Sprintf("%s is not printable", t)
 		}
 		return ""
 	}
