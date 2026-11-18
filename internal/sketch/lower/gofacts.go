@@ -184,11 +184,12 @@ func (w *valueWalk) callReadsWhy(op goOperand) string {
 // (GB-READS-GENERIC): Go keeps it no longer than the call (the binding's
 // parameter is non-escaping); its rows are empty, so it runs no
 // capability and no Go code that could share their memory; and it is
-// known. A literal is known when it assigns no binding of an enclosing
-// frame and borrows nothing (a write it makes stays its own); a binding
-// (a parameter of the enclosing function, say) is known because its
-// caller's value rule already keeps its arguments apart from what the
-// callback writes.
+// known: a literal or a binding. What a known callback writes cannot be
+// an operand that skips its copy: a callback writes only a `let mut` it
+// captures, which is a local, and readsOK leaves a local's copy to the
+// value rule (fresh, freshen), which copies it when it is read after the
+// call, as the write in the callback reads it; a parameter, the operand
+// that does skip, cannot be assigned.
 func (w *valueWalk) pureCallback(fn *check.Func, i int, b syntax.Expr, sig *check.Signature) bool {
 	if i >= len(fn.Sig.Params) {
 		return false
@@ -204,38 +205,9 @@ func (w *valueWalk) pureCallback(fn *check.Func, i int, b syntax.Expr, sig *chec
 		_, ok := w.info.Uses[b].(*check.Var)
 		return ok
 	case *syntax.FuncLit:
-		return b.Body != nil && !w.litWritesOut(b)
+		return b.Body != nil
 	}
 	return false
-}
-
-// litWritesOut reports whether the literal lit assigns a binding it does
-// not declare, or borrows anything.
-func (w *valueWalk) litWritesOut(lit *syntax.FuncLit) bool {
-	own := map[*check.Var]bool{}
-	syntax.Inspect(lit, func(n syntax.Node) bool {
-		if id, ok := n.(*syntax.Ident); ok {
-			if v, ok := w.info.Defs[id].(*check.Var); ok {
-				own[v] = true
-			}
-		}
-		return true
-	})
-	out := false
-	syntax.Inspect(lit.Body, func(n syntax.Node) bool {
-		switch n := n.(type) {
-		case *syntax.UnaryExpr:
-			out = out || n.Op == syntax.AND
-		case *syntax.AssignStmt:
-			for _, l := range n.Lhs {
-				id := pathRoot(l)
-				v, ok := w.info.Uses[id].(*check.Var)
-				out = out || id == nil || !ok || !own[v]
-			}
-		}
-		return !out
-	})
-	return out
 }
 
 // readsElem reports an element type the test build's compare after a Go
