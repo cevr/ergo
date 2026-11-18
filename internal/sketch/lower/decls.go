@@ -554,7 +554,7 @@ func sameGoConstraint(a, b *check.TypeParam) bool {
 	bs, bm := setOf(b)
 	// wire takes its codec as a witness (wire.go), printable its text
 	// (ir_literal.go).
-	return as == bs && !am && !bm && as != check.SetWire && as != check.SetPrintable
+	return as == bs && !am && !bm && as != check.SetWire && !check.IsPrintable(a) && !check.IsPrintable(b)
 }
 
 // typeSetDecl is the Go name of the interface that lowers the predeclared
@@ -1145,7 +1145,7 @@ func (l *lowerer) emitBody(fd *funcDecl, known bool, sp *specCopy, drop bool) {
 		if (fd.method != nil && sp.rec != nil) || owned || known {
 			ice(site, "the copy of %s is not a plain function", f.Name)
 		}
-		fc.params, fc.mono, fc.bound = sp.typeArgs, true, sp.bound
+		fc.params, fc.mono, fc.bound, fc.asks = sp.typeArgs, true, sp.bound, sp.asks
 		head.WriteString("func " + sp.name + "(")
 	} else {
 		list, tps := l.typeParams(own, scope, site)
@@ -1274,7 +1274,7 @@ func (l *lowerer) emitBody(fd *funcDecl, known bool, sp *specCopy, drop bool) {
 		for _, g := range []struct {
 			on     bool
 			reason string
-		}{{irInstanceCopy(sp), "copy for an instance"}, {drop, "variant with no result"}, {needsFrame && !irFrame(fc), "body that needs a frame"}} {
+		}{{irInstanceCopy(sp) && !printableCopy(sp), "copy for an instance"}, {drop, "variant with no result"}, {needsFrame && !irFrame(fc), "body that needs a frame"}} {
 			if g.on {
 				gates = append(gates, g.reason)
 			}

@@ -152,6 +152,7 @@ func (fc *funcCtx) monoFor(f *check.Func, args []check.Type) *specCopy {
 	}
 	typeArgs := map[*check.TypeParam]string{}
 	bound := map[*check.TypeParam]check.Type{}
+	asks := map[*check.TypeParam]*check.Package{}
 	var spelled []string
 	for i, tp := range f.Sig.TParams {
 		if tp.Kind != check.KindType {
@@ -168,6 +169,12 @@ func (fc *funcCtx) monoFor(f *check.Func, args []check.Type) *specCopy {
 		spelled = append(spelled, g)
 		if t := fc.boundType(args[i]); !mentionsTypeParam(t) {
 			bound[tp] = t
+			if ask := fc.printableAsk(tp, args[i]); ask != nil {
+				// The copy prints a value of tp by its text function
+				// asked by ask, so the copy is ask's (DTF2b).
+				asks[tp] = ask
+				spelled = append(spelled, "ask "+ask.Path)
+			}
 		}
 	}
 	if len(spelled) == 0 {
@@ -187,11 +194,30 @@ func (fc *funcCtx) monoFor(f *check.Func, args []check.Type) *specCopy {
 		ice(f.Decl.Name, "the copy name %s is a reserved package name", name)
 	}
 	l.names.used[name] = true
-	sp := &specCopy{f: f, fd: fd, name: name, param: -1, typeArgs: typeArgs, bound: bound}
+	sp := &specCopy{f: f, fd: fd, name: name, param: -1, typeArgs: typeArgs, bound: bound, asks: asks}
 	l.monos[key] = sp
 	l.took("mono-instance")
 	l.pending = append(l.pending, func() { l.emitBody(fd, false, sp, false) })
 	return sp
+}
+
+// printableAsk is the package that binds the printable parameter tp to
+// arg at a call that goes to a copy: the copy's own binding package when
+// arg is the copy's parameter, else the calling package. Nil for any
+// other parameter.
+func (fc *funcCtx) printableAsk(tp *check.TypeParam, arg check.Type) *check.Package {
+	if !isPrintableParam(tp) {
+		return nil
+	}
+	if own, ok := arg.(*check.TypeParam); ok {
+		return fc.asks[own]
+	}
+	for _, p := range fc.l.sourcedPkgs() {
+		if p.Info == fc.l.info {
+			return p
+		}
+	}
+	return nil
 }
 
 // isMonoName reports a name of the form base_iN for a reserved copy base:

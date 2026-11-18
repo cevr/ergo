@@ -29,7 +29,7 @@ func witnessParams(sig *check.Signature) []*check.TypeParam {
 		if tp.Kind != check.KindType {
 			continue
 		}
-		if it := constraintOf(tp); it != nil && (len(it.Methods) > 0 || it.Set == check.SetWire || it.Set == check.SetPrintable) {
+		if it := constraintOf(tp); it != nil && (len(it.Methods) > 0 || it.Set == check.SetWire || check.IsPrintable(tp)) {
 			out = append(out, tp)
 		}
 	}
@@ -46,8 +46,7 @@ func isWireParam(tp *check.TypeParam) bool {
 // isPrintableParam reports a type parameter under printable, whose
 // witness is its argument's text (ir_literal.go, DTF2).
 func isPrintableParam(tp *check.TypeParam) bool {
-	it := constraintOf(tp)
-	return it != nil && it.Set == check.SetPrintable
+	return check.IsPrintable(tp)
 }
 
 // witnessType is the Go type of the witness of tp's constraint for the

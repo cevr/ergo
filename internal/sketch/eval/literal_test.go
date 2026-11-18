@@ -121,7 +121,24 @@ func literalSeed(t *testing.T, m *sketchtest.LiteralModule) {
 			if !strings.HasPrefix(steps, "[]Step[") || !strings.HasSuffix(steps, "]{From: "+text+", To: "+text+"}}") {
 				fail("value %d (%s): ShowSteps prints %q for %q", i, v.Type, steps, text)
 			}
-			next += 4
+			// Show([]T{v}) inside a generic function: the witness of an
+			// open composite, built from T's (DTF2b).
+			typ, _, _ := strings.Cut(strings.TrimPrefix(steps, "[]Step["), "]{Step[")
+			list := "[]" + typ + "{" + text + "}"
+			want := list + " []Step[[]" + typ + "]{Step[[]" + typ + "]{From: " + list + ", To: " + list + "}}"
+			if all := lines[next+4]; all != want {
+				fail("value %d (%s): ShowAll prints %q, want %q", i, v.Type, all, want)
+			}
+			next += 5
+			if v.Basic {
+				// Keyed(A, B): a Map keyed by a type parameter, its keys
+				// in the order of the type it is bound to (DTF2b).
+				keyed := lines[next]
+				if !strings.HasPrefix(keyed, "Map["+typ+", int]{") || !strings.Contains(keyed, text+": ") {
+					fail("value %d (%s): Keyed prints %q for %q", i, v.Type, keyed, text)
+				}
+				next++
+			}
 		}
 		if v.Shows && !strings.Contains(text, "<func>") && !strings.Contains(text, "<Store>") || strings.Contains(text, "Mem") {
 			fail("value %d (%s): %q prints no marker, or follows one", i, v.Type, text)

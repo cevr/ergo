@@ -78,6 +78,10 @@ func Show[T printable](v T) string { literal(v) }
 
 func Twice[T printable](v T) string { Show(v) }
 
+func ShowAll[T printable](v T) string { "\(Show([]T{v})) \(ShowSteps([]Step[[]T]{Step[[]T]{From: []T{v}, To: []T{v}}}))" }
+
+func Keyed[K printable comparable](a K, b K) string { literal(Map[K, int]{a: 1, b: 2}) }
+
 func Pairs[K printable, V printable](k K, v V) string { "\(literal(k)) -> \(literal(v))" }
 
 type Step[S] { From S, To S }
@@ -146,6 +150,9 @@ func GenerateLiteral(seed uint64, n int) *LiteralModule {
 		}
 		if v.Generic {
 			m.Rows["through a type parameter"] = true
+			if v.Basic {
+				m.Rows["a Map keyed by a type parameter"] = true
+			}
 		}
 		switch t.spell {
 		case "kinds.KRec":
@@ -181,7 +188,10 @@ func (m *LiteralModule) Files(body string) map[string]string {
 // its line. Then, for a kinds type, kinds' text. Then, for a Const value,
 // literal(A) of the constant itself. Then, for a Generic
 // value, kinds.Show(A), kinds.Twice(A), kinds.Pairs(A, 1) and
-// kinds.ShowSteps of one Step from A to A.
+// kinds.ShowSteps of one Step from A to A, then kinds.ShowAll(A), Show of
+// []T{A} inside a generic function, and ShowSteps of a Step of []T,
+// and for a basic type
+// kinds.Keyed(A, B), a Map keyed by a type parameter.
 func (m *LiteralModule) PrintBody() string {
 	var b strings.Builder
 	for i, v := range m.Values {
@@ -201,6 +211,10 @@ func (m *LiteralModule) PrintBody() string {
 		if v.Generic {
 			fmt.Fprintf(&b, "\tConsole.Println(kinds.Show(v%d))\n\tConsole.Println(kinds.Twice(v%d))\n\tConsole.Println(kinds.Pairs(v%d, 1))\n", i, i, i)
 			fmt.Fprintf(&b, "\tConsole.Println(kinds.ShowSteps([]kinds.Step[%s]{kinds.Step[%s]{From: v%d, To: v%d}}))\n", v.Type, v.Type, i, i)
+			fmt.Fprintf(&b, "\tConsole.Println(kinds.ShowAll(v%d))\n", i)
+			if v.Basic {
+				fmt.Fprintf(&b, "\tlet k%d %s = %s\n\tConsole.Println(kinds.Keyed(v%d, k%d))\n", i, v.Type, v.B, i, i)
+			}
 		}
 	}
 	return b.String()
@@ -219,7 +233,10 @@ func (v LiteralValue) PrintLines() int {
 		n++
 	}
 	if v.Generic {
-		n += 4
+		n += 5
+		if v.Basic {
+			n++
+		}
 	}
 	return n
 }
@@ -686,6 +703,6 @@ var LiteralRows = []string{
 	"a tuple", "a slice", "an array", "a Map with a basic key", "a Map with a key sorted by its text",
 	"a type defined over a basic type", "a type defined over slice", "a type defined over tuple", "a type defined over map", "a refined type",
 	"a function: <func>", "an operation value: <T>", "a type of another package", "asked by its own package", "a recursive type",
-	"a union whose variants have no fields", "a constant",
+	"a union whose variants have no fields", "a constant", "a Map keyed by a type parameter",
 	"through a type parameter",
 }

@@ -305,13 +305,19 @@ func (l *lowerer) reserveLiterals(add func(key pkgKey, base, sort string)) {
 			})
 		})
 		// Each printable witness a call of p passes: its argument's own
-		// function, a leaf's and a marker's too (printableWitness).
+		// function, a leaf's and a marker's too (printableWitness), and
+		// the generic function of a composite that names the caller's
+		// type parameters (openPrintableWitness, DTF2b). A type parameter
+		// passes the caller's witness.
 		for _, inst := range p.Info.Instances {
 			if inst == nil || inst.Func == nil {
 				continue
 			}
 			for i, tp := range inst.Func.Sig.TParams {
-				if !isPrintableParam(tp) || i >= len(inst.TypeArgs) || len(freeTypeParams(inst.TypeArgs[i])) > 0 {
+				if !isPrintableParam(tp) || i >= len(inst.TypeArgs) {
+					continue
+				}
+				if _, own := inst.TypeArgs[i].(*check.TypeParam); own {
 					continue
 				}
 				arg := inst.TypeArgs[i]
@@ -330,7 +336,15 @@ func (l *lowerer) reserveLiterals(add func(key pkgKey, base, sort string)) {
 // type self: its text function, and its type as the binding package
 // writes it, which a composite that holds it prints (Step[Meter]).
 func printableWitnessType(self string) string {
-	return "struct{ Text func([]byte, " + self + ") []byte; Name string }"
+	return "struct{ Text func([]byte, " + self + ") []byte; Name string; Less func(" + self + ", " + self + ") bool }"
+}
+
+// sortsByValue reports a Map key type whose keys sort by value, with <:
+// a basic type other than bool and complex (eval's order); any other key
+// sorts by its text.
+func sortsByValue(t check.Type) bool {
+	bt, ok := t.(*check.Basic)
+	return ok && bt.Kind != check.Bool && bt.Kind != check.Complex64 && bt.Kind != check.Complex128
 }
 
 // printableWitness is the witness a call passes for tp, a parameter under
@@ -371,7 +385,13 @@ func (fc *funcCtx) printableWitness(tp *check.TypeParam, arg check.Type, site sy
 	}()
 	b := &irBuilder{fc: newFuncCtx(l, newNamer(l.names), false), l: l, st: l.ir, locals: map[*check.Var]int{}, env: -1}
 	name := b.literalFunc(arg, ask, false, site)
-	return fc.witnessType(tp, arg) + "{Text: " + name + ", Name: " + strconv.Quote(literalTypeText(arg, ask)) + "}"
+	less := ""
+	if sortsByValue(arg) {
+		// A Map keyed by tp sorts its keys by value (mapText, DTF2b).
+		g := fc.goType(arg)
+		less = ", Less: func(a, b " + g + ") bool { return a < b }"
+	}
+	return fc.witnessType(tp, arg) + "{Text: " + name + ", Name: " + strconv.Quote(literalTypeText(arg, ask)) + less + "}"
 }
 
 // literalFallback refuses f, whose body keeps its source body, when the
@@ -620,7 +640,13 @@ func (b *irBuilder) literalFunc(t check.Type, ask *check.Package, runner bool, s
 	for _, tp := range ps {
 		n := scope.alloc(tp.Name)
 		fc.params[tp] = n
-		tparams = append(tparams, n+" any")
+		// A comparable parameter may key a Map (DTF2b): Go's map type
+		// needs it; the text needs no other operation.
+		cons := " any"
+		if it := constraintOf(tp); it != nil && it.Set >= check.SetComparable {
+			cons = " comparable"
+		}
+		tparams = append(tparams, n+cons)
 	}
 	bn, vn := scope.alloc("b"), scope.alloc("v")
 	h := &irBuilder{fc: fc, l: l, st: st, locals: map[*check.Var]int{}, env: -1}
@@ -646,7 +672,9 @@ func (b *irBuilder) literalFunc(t check.Type, ask *check.Package, runner bool, s
 	if len(tparams) > 0 {
 		generic = "[" + strings.Join(tparams, ", ") + "]"
 	}
-	header := "func " + name + generic + "(" + bn + " []byte, " + vn + " " + fc.goType(t) + strings.Join(wparams, "") + ") []byte\n\n"
+	// A generic one takes the placeholder body types2 needs
+	// (ir_placeholder.go).
+	header := "func " + name + generic + "(" + bn + " []byte, " + vn + " " + fc.goType(t) + strings.Join(wparams, "") + ") []byte" + irHeadEnd(len(tparams) > 0) + "\n\n"
 	st.literalPending.keys = append(st.literalPending.keys, key)
 	st.literalPending.funcs = append(st.literalPending.funcs, *h.fn)
 	st.literalPending.headers = append(st.literalPending.headers, header)
@@ -685,7 +713,8 @@ func (h *literalBody) typeText(t check.Type) string {
 }
 
 // typeTextIn appends before, t's text and after to buf: a type parameter's
-// part is its witness's Name (DTF2).
+// part is its witness's Name (DTF2), or in a monomorphic copy the name
+// of the type it is bound to, as its binding package writes it (DTF2b).
 func (h *literalBody) typeTextIn(buf int, before string, t check.Type, after string) []*irStmt {
 	if h.runner {
 		return []*irStmt{h.text(buf, before+h.typeText(t)+after)}
@@ -696,7 +725,11 @@ func (h *literalBody) typeTextIn(buf int, before string, t check.Type, after str
 	var out []*irStmt
 	for i, s := range segs {
 		if i > 0 {
-			out = append(out, h.appendStr(buf, &irExpr{K: "field", Pos: h.p, Name: "Name", X: h.wit(ps[i-1])}))
+			if known, ask, ok := h.known(ps[i-1]); ok {
+				s = literalTypeText(known, ask) + s
+			} else {
+				out = append(out, h.appendStr(buf, &irExpr{K: "field", Pos: h.p, Name: "Name", X: h.wit(ps[i-1])}))
+			}
 		}
 		if s != "" {
 			out = append(out, h.text(buf, s))
@@ -721,6 +754,12 @@ func (h *literalBody) wit(tp *check.TypeParam) *irExpr {
 func (h *literalBody) textCall(buf *irExpr, t check.Type, v *irExpr) *irExpr {
 	p := h.p
 	if tp, ok := t.(*check.TypeParam); ok {
+		if known, ask, ok := h.known(tp); ok {
+			// A monomorphic copy: the concrete function, called directly.
+			direct := *h
+			direct.ask, direct.runner = ask, false
+			return direct.textCall(buf, known, v)
+		}
 		fn := &irExpr{K: "field", Pos: p, Name: "Text", X: h.wit(tp)}
 		return &irExpr{K: "vcall", Pos: p, X: fn, Args: []*irExpr{buf, v}}
 	}
@@ -735,6 +774,20 @@ func (h *literalBody) textCall(buf *irExpr, t check.Type, v *irExpr) *irExpr {
 		call.T = strings.Join(targs, ", ")
 	}
 	return call
+}
+
+// known is the type and binding package of the printable parameter tp in
+// a monomorphic copy (mono.go): its value prints by that type's text
+// function, called directly, and its name is a constant (DTF2b). ok is
+// false outside a copy, or when tp is bound to a type that names a type
+// parameter.
+func (h *literalBody) known(tp *check.TypeParam) (check.Type, *check.Package, bool) {
+	ask := h.b.fc.asks[tp]
+	t := h.b.fc.boundType(tp)
+	if ask == nil || t == check.Type(tp) || len(freeTypeParams(t)) > 0 {
+		return nil, nil, false
+	}
+	return t, ask, true
 }
 
 func (h *literalBody) local(i int) *irExpr { return &irExpr{K: "local", Pos: h.p, I: i} }
@@ -1003,14 +1056,11 @@ func (h *literalBody) unionArms(t check.Type, variants []check.Type, v *irExpr, 
 }
 
 // mapText appends `Map[K, V]{k: v, …}`, its keys sorted: by value for a
-// basic key other than bool and complex, else by their text, bytewise.
+// basic key other than bool and complex, else by their text, bytewise. A
+// key of a type parameter sorts by its argument's rule: by the witness's
+// Less when it has one, else by the text (DTF2b).
 func (h *literalBody) mapText(t check.Type, u *check.Map, v *irExpr) []*irStmt {
 	b, p := h.b, h.p
-	if len(freeTypeParams(u.Key)) > 0 {
-		// Its keys sort by their type argument's rule, which the witness
-		// does not carry (DTF2).
-		irNo("literal of a Map whose key names a type parameter")
-	}
 	kt := b.goType(u.Key, h.site)
 	keys := b.temp("keys", "[]"+kt, p)
 	k := b.temp("k", kt, p)
@@ -1021,10 +1071,7 @@ func (h *literalBody) mapText(t check.Type, u *check.Map, v *irExpr) []*irStmt {
 			{K: "set", Pos: p, Local: keys, X: &irExpr{K: "append", Pos: p, Args: []*irExpr{h.local(keys), h.local(k)}}},
 		}},
 	}...)
-	byValue := false
-	if bt, ok := u.Key.(*check.Basic); ok && bt.Kind != check.Bool && bt.Kind != check.Complex64 && bt.Kind != check.Complex128 {
-		byValue = true
-	}
+	byValue := sortsByValue(u.Key)
 	texts := -1
 	if !byValue {
 		// Each key's text, once, sorted with its key. On the floor
@@ -1046,7 +1093,11 @@ func (h *literalBody) mapText(t check.Type, u *check.Map, v *irExpr) []*irStmt {
 		out = append(out, &irStmt{K: "var", Pos: p, Local: texts},
 			&irStmt{K: "range", Pos: p, End: p, X: h.local(keys), Key: &jj, Val: &kvv, Body: keyText})
 	}
-	out = append(out, h.sort(keys, texts, kt)...)
+	var wit *irExpr
+	if tp, ok := u.Key.(*check.TypeParam); ok {
+		wit = h.wit(tp)
+	}
+	out = append(out, h.sort(keys, texts, kt, wit)...)
 	i := b.temp("i", "int", p)
 	key := b.temp("key", kt, p)
 	ii, kyy := i, key
@@ -1076,8 +1127,9 @@ func (h *literalBody) into(buf int, t check.Type, v *irExpr) []*irStmt {
 }
 
 // sort sorts keys by insertion: by value, or with texts >= 0 by the texts
-// beside them, swapped together.
-func (h *literalBody) sort(keys, texts int, kt string) []*irStmt {
+// beside them, swapped together. With wit, the printable witness of the
+// keys' type parameter, its Less decides when it has one (DTF2b).
+func (h *literalBody) sort(keys, texts int, kt string, wit *irExpr) []*irStmt {
 	b, p := h.b, h.p
 	i := b.temp("si", "int", p)
 	j := b.temp("sj", "int", p)
@@ -1088,6 +1140,12 @@ func (h *literalBody) sort(keys, texts int, kt string) []*irStmt {
 	less := h.bin("<", at(keys, j), prev(keys))
 	if texts >= 0 {
 		less = h.bin("<", at(texts, j), prev(texts))
+	}
+	if wit != nil {
+		fn := &irExpr{K: "field", Pos: p, Name: "Less", X: wit}
+		none := &irExpr{K: "nil", Pos: p, T: "func(" + kt + ", " + kt + ") bool"}
+		byLess := h.bin("&&", h.bin("!=", fn, none), &irExpr{K: "vcall", Pos: p, X: fn, Args: []*irExpr{at(keys, j), prev(keys)}})
+		less = h.bin("||", byLess, h.bin("&&", h.bin("==", fn, none), less))
 	}
 	swap := func(s int, typ string) []*irStmt {
 		tmp := b.temp("t", typ, p)
@@ -1356,3 +1414,51 @@ func (l *lowerer) boundOfVariants(variants []check.Type, ask *check.Package, see
 	}
 	return n
 }
+
+// openPrintableWitness is the printable witness the call site passes for
+// tp bound to arg, a type that names the calling function's type
+// parameters, such as []T (DTF2b): its Text calls arg's generic text
+// function with the caller's witnesses, and its Name joins arg's text
+// with theirs. A type argument that names no type parameter passes its
+// package variable (witnessArgs); this one is built at the call.
+func (b *irBuilder) openPrintableWitness(tp *check.TypeParam, arg check.Type, site syntax.Node, p irPos) *irExpr {
+	ask := b.literalAsk()
+	h := &literalBody{b: b, ask: ask, site: site, p: p}
+	gt := b.goType(arg, site)
+	buf := b.temp("wb", "[]byte", p)
+	val := b.temp("wv", gt, p)
+	fn := &irExpr{K: "func", Pos: p, T: "func([]byte, " + gt + ") []byte", Params: []int{buf, val}, End: &p,
+		Body: []*irStmt{{K: "ret", Pos: p, X: h.textCall(h.local(buf), arg, h.local(val))}}}
+	segs, params := literalTypePieces(arg, ask)
+	name := &irExpr{K: "const", Pos: p, T: "string", V: irString(segs[0])}
+	for i, q := range params {
+		name = h.bin("+", name, &irExpr{K: "field", Pos: p, Name: "Name", X: h.wit(q)})
+		if segs[i+1] != "" {
+			name = h.bin("+", name, &irExpr{K: "const", Pos: p, T: "string", V: irString(segs[i+1])})
+		}
+	}
+	return &irExpr{K: "lit", Pos: p, T: b.fc.witnessType(tp, arg), Keys: []string{"Text", "Name"}, Elems: []*irExpr{fn, name}}
+}
+
+// printableMono is the monomorphic copy (mono.go) the call x of f goes to
+// when f takes a printable witness and the call's type arguments are
+// known: in the copy a value of the parameter prints by its type's text
+// function, called directly (textCall, known), as literal of that type
+// does (DTF2b). The witness is still passed. Nil for any other call,
+// which takes the generic function.
+func (b *irBuilder) printableMono(x *syntax.CallExpr, c *check.Call, f *check.Func) *specCopy {
+	printable := false
+	for _, tp := range witnessParams(f.Sig) {
+		printable = printable || isPrintableParam(tp)
+	}
+	if !printable || b.fc.knownSite(x, c) {
+		return nil
+	}
+	return b.fc.monoAt(x, c, f, c.TypeArgs)
+}
+
+// printableCopy reports a monomorphic copy that prints a value of a
+// printable parameter (specCopy.asks): the IR builds its body, under the
+// copy's name (monoName), since the emitter has no literal (IR-ONLY;
+// DTF2b). Other instance copies keep their emitter body (LY-FIX).
+func printableCopy(sp *specCopy) bool { return sp != nil && len(sp.asks) > 0 }

@@ -84,6 +84,10 @@ type specCopy struct {
 	// bound is each type parameter's type argument, when the call names
 	// one with no type parameter of its own (scalar.go reads it).
 	bound map[*check.TypeParam]check.Type
+	// asks is, for each printable type parameter of a monomorphic copy
+	// bound to a type with no type parameter, the package that binds it,
+	// which asks its text (mono.go; DTF2b).
+	asks map[*check.TypeParam]*check.Package
 }
 
 // recordParam is the index of f's record parameter that its body calls a

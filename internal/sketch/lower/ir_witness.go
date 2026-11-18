@@ -125,7 +125,7 @@ func (b *irBuilder) witnessArgs(f *check.Func, x *syntax.CallExpr, p irPos) []*i
 		}
 	}
 	if open {
-		return b.passedWitnesses(f, inst, params, p)
+		return b.passedWitnesses(f, inst, params, x, p)
 	}
 	texts := b.fc.witnessArgs(f, inst, x)
 	out := make([]*irExpr, len(texts))
@@ -149,11 +149,19 @@ func (b *irBuilder) witnessArgs(f *check.Func, x *syntax.CallExpr, p irPos) []*i
 // own witness local, when the type argument is the caller's type
 // parameter itself and the callee's witness type for it is the caller's
 // (the emitter's literal of the caller's fields would be the same
-// struct). Any other passes a literal the IR does not build yet.
-func (b *irBuilder) passedWitnesses(f *check.Func, inst *check.Instance, params []*check.TypeParam, p irPos) []*irExpr {
+// struct). A printable parameter bound to a composite that names the
+// caller's type parameters, Show([]T), passes a witness built from the
+// caller's (openPrintableWitness, ir_literal.go; DTF2b). Any other passes
+// a literal the IR does not build yet.
+func (b *irBuilder) passedWitnesses(f *check.Func, inst *check.Instance, params []*check.TypeParam, x *syntax.CallExpr, p irPos) []*irExpr {
 	out := make([]*irExpr, len(params))
 	for i, tp := range params {
-		own, isParam := instArg(f, inst, tp, f.Decl).(*check.TypeParam)
+		arg := instArg(f, inst, tp, f.Decl)
+		if _, isParam := arg.(*check.TypeParam); !isParam && isPrintableParam(tp) {
+			out[i] = b.openPrintableWitness(tp, arg, x, p)
+			continue
+		}
+		own, isParam := arg.(*check.TypeParam)
 		l, has := b.wits[own]
 		if !isParam || !has || isWireParam(tp) || b.fc.witnessType(tp, own) != b.fc.witnessType(own, own) {
 			irNo("call that passes the caller's witness")

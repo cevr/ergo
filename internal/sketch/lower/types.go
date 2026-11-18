@@ -25,6 +25,9 @@ type typeCtx struct {
 	// bound is the checked type each type parameter of a copy stands for
 	// (record.go), where it names no type parameter itself.
 	bound map[*check.TypeParam]check.Type
+	// asks is the package that binds each printable type parameter of a
+	// monomorphic copy (specCopy.asks).
+	asks map[*check.TypeParam]*check.Package
 }
 
 // boundType is t with a type parameter that bound names replaced by its
