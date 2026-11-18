@@ -46,6 +46,10 @@ func literalRun(t *testing.T, cli, dir string) string {
 
 // literalCLI is the ergo CLI built with unionLowering set to layout; the
 // default layout is the tests' CLI (ergoCLI).
+//
+// It builds Go because the union layout is a link-time setting of the CLI
+// (unionLowering, set by -ldflags -X), and the IR path runs only in the
+// CLI's build, through the patched compile.
 func literalCLI(t *testing.T, layout string) string {
 	t.Helper()
 	if layout == "" {
