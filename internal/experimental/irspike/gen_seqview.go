@@ -3,6 +3,7 @@ package irspike
 import (
 	"fmt"
 	"math/rand/v2"
+	"regexp"
 	"strings"
 )
 
@@ -102,5 +103,45 @@ func GenerateSeqViews(seed uint64) string {
 		fmt.Fprintf(&b, "\tConsole.Println(\"\\(nearFixed(%s))\")\n", xs)
 	}
 	b.WriteString("}\n")
-	return b.String()
+	return withPlainTwins(b.String())
+}
+
+// The views' loops, and the plain loop each runs (FOOTPRINT-VIEW): the
+// twin of a view function writes its loops over the arguments themselves.
+var (
+	twinKeys   = regexp.MustCompile(`for (\w+) in (?:maps\.Keys|indices)\((.*)\) \{`)
+	twinValues = regexp.MustCompile(`for (\w+) in (?:slices\.Values|maps\.Values|each)\((.*)\) \{`)
+	twinCall   = regexp.MustCompile(`(?m)^\tConsole\.Println\("\\\((\w+)\((.*)\)\)"\)$`)
+)
+
+// withPlainTwins adds to prog a twin of each function of seqViewFuncs,
+// NAMEPlain, whose loops are the plain loops its views wrap, and after
+// each print of NAME(ARGS) in main a check that prints "MISMATCH NAME"
+// when the two differ: the reference the views must equal on both paths,
+// which a wrong view fact shared by both paths cannot hide.
+func withPlainTwins(prog string) string {
+	views := map[string]bool{}
+	var twins strings.Builder
+	for _, name := range seqViewFuncs {
+		views[name] = true
+		start := strings.Index(prog, "func "+name+"(")
+		end := start + strings.Index(prog[start:], "\n}\n") + 3
+		twin := strings.Replace(prog[start:end], "func "+name+"(", "func "+name+"Plain(", 1)
+		twin = twinKeys.ReplaceAllStringFunc(twin, func(s string) string {
+			m := twinKeys.FindStringSubmatch(s)
+			if m[1] == "_" {
+				return "for _ in " + m[2] + " {"
+			}
+			return "for " + m[1] + ", _ in " + m[2] + " {"
+		})
+		twins.WriteString(twinValues.ReplaceAllString(twin, "for $1 in $2 {") + "\n")
+	}
+	prog = twinCall.ReplaceAllStringFunc(prog, func(s string) string {
+		m := twinCall.FindStringSubmatch(s)
+		if !views[m[1]] {
+			return s
+		}
+		return s + "\n\tif " + m[1] + "(" + m[2] + ") != " + m[1] + "Plain(" + m[2] + ") {\n\t\tConsole.Println(\"MISMATCH " + m[1] + "\")\n\t}"
+	})
+	return prog + "\n" + twins.String()
 }
