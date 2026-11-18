@@ -1,0 +1,7 @@
+# scripts/opcount: `gomethod bench new N` makes N cells with NewInt64
+# (go.New, then Store) and Adds each once; the control is Go's
+# new(atomic.Int64).
+unit op
+sizes 409600 2457600
+args bench new {n}
+control benchmarks/gomethod/testdata/control

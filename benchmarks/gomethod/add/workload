@@ -1,0 +1,6 @@
+# scripts/opcount: `gomethod bench add N` calls Int64.Add N times, an Ergo
+# body over a go.Ref[atomic.Int64]; the control is Go's atomic.Int64.Add.
+unit op
+sizes 409600 2457600
+args bench add {n}
+control benchmarks/gomethod/testdata/control

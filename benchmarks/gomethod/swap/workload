@@ -1,0 +1,6 @@
+# scripts/opcount: `gomethod bench swap N` calls Bool.Swap N times, an Ergo
+# body over a go.Ref[atomic.Bool]; the control is Go's atomic.Bool.Swap.
+unit op
+sizes 409600 2457600
+args bench swap {n}
+control benchmarks/gomethod/testdata/control

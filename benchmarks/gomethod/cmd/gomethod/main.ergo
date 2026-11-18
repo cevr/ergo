@@ -1,0 +1,86 @@
+// gomethod is IR-GOMETHOD's receipt: std atomic's Ergo bodies (SQ's
+// NP4f-11, `Int64 { cell go.Ref[atomic.Int64] }`), written here as a
+// program's own, so the IR path's Go method calls on a go.Ref and go.New
+// are counted on the I-FLIP line before std's move lands there. Its hand
+// Go twin, testdata/control, is the floor: Go's sync/atomic itself.
+//
+//	gomethod bench add N    N Int64.Add calls on one counter
+//	gomethod bench swap N   N Bool.Swap calls on one flag
+//	gomethod bench new N    N NewInt64 cells, each Added once
+//	go run ./scripts/opcount -control -rounds 5 benchmarks/gomethod/add
+
+import go sync/atomic
+import os
+import strconv
+
+type Int64 { cell go.Ref[atomic.Int64] }
+
+type Bool { cell go.Ref[atomic.Bool] }
+
+func NewInt64(value int64) Int64 {
+	let cell = go.New[atomic.Int64]()
+	cell.Store(value)
+	Int64{cell: cell}
+}
+
+func NewBool(value bool) Bool {
+	let cell = go.New[atomic.Bool]()
+	cell.Store(value)
+	Bool{cell: cell}
+}
+
+func Load(c Int64) int64 { c.cell.Load() }
+
+func Add(c Int64, delta int64) int64 { c.cell.Add(delta) }
+
+func Swap(f Bool, value bool) bool { f.cell.Swap(value) }
+
+func adds(n int) int64 {
+	let c = NewInt64(0)
+	for _ in 0..n {
+		_ = c.Add(3)
+	}
+	c.Load()
+}
+
+func swaps(n int) int {
+	let f = NewBool(false)
+	let mut seen = 0
+	for _ in 0..n {
+		if f.Swap(seen % 2 == 0) {
+			seen = seen + 1
+		}
+	}
+	seen
+}
+
+func news(n int) int64 {
+	let mut total int64 = 0
+	for _ in 0..n {
+		let c = NewInt64(total)
+		total = c.Add(1)
+	}
+	total
+}
+
+func main() fails os.Exit needs Console | Ambient {
+	with context { os.Process: os.NewHost() } {
+		let args = os.Process.Args()
+		if len(args) != 3 || args[0] != "bench" {
+			return os.Exit{Code: 2, Message: "usage: gomethod bench add|swap|new N"}
+		}
+		let n = strconv.Atoi(args[2]) catch {
+		case strconv.Malformed, strconv.OutOfRange:
+			return os.Exit{Code: 2, Message: "gomethod: N is not a count"}
+		}
+		if args[1] == "add" {
+			Console.Println("\(adds(n))")
+		} else if args[1] == "swap" {
+			Console.Println("\(swaps(n))")
+		} else if args[1] == "new" {
+			Console.Println("\(news(n))")
+		} else {
+			return os.Exit{Code: 2, Message: "usage: gomethod bench add|swap|new N"}
+		}
+	}
+}
