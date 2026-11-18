@@ -190,7 +190,7 @@ An entry defines a term and carries no status; a construct's status is in [docs/
 
 **Interruption point**: A place where a task checks for interruption: a capability call, a channel operation, `Wait`, `Sleep` or a loop back-edge in a function with a footprint (I1).
 
-**Literal text**: The text of a value as the Ergo expression that writes it, derived by the compiler from the value's type and written as the asking package writes its types: `literal(v)`, and `"\(v)"` of a value whose type is not basic ([types](docs/spec/types.md#text-forms), Text forms). Read back, it gives an equal value; equal values have one text. Not a codec, whose wire form a program chooses.
+**Literal text**: The text of a value as the Ergo expression that writes it, derived by the compiler from the value's type and written as the asking package writes its types: `literal(v)`, and `"\(v)"` of a value whose type is not basic ([types](docs/spec/types.md#text-forms), Text forms). Read back, it gives an equal value; equal values have one text. Not a codec's encoding, which a program chooses.
 
 **Marker**: The literal text of a part of a value that is not data, which is never followed: `<func>` for a function, `<T>` for an operation value, a pointer or a machine of type `T` ([types](docs/spec/types.md#text-forms), Text forms 3).
 
