@@ -1,0 +1,149 @@
+package eval_test
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+
+	"ergo.local/prototype/internal/sketch/eval"
+	"ergo.local/prototype/internal/sketch/sketchtest"
+	"ergo.local/prototype/internal/sketchfront"
+)
+
+// TestLiteralRoundTrips is the text of a value, literal(v), against its
+// laws (types.md, Text forms; DTF1), on seeded modules of two packages
+// whose values reach every row of the text table (sketchtest
+// GenerateLiteral):
+//
+//   - LiteralRoundTrips: the text, read back where its type is expected
+//     (`let w T = <text>`), equals the value;
+//   - LiteralIsCanonical: two values are equal exactly when their texts
+//     are, a Map built in two orders included;
+//   - a composite interpolates as its literal, a basic one as before;
+//   - a type of another package is qualified, and the same value printed
+//     by its own package is not;
+//   - a value that is not data prints as its marker.
+//
+// The evaluator is the reference model: the IR lowering is checked
+// against it (lower TestLiteralIRAgreesWithEval). ERGO_SEED=<n> replays
+// one seed; a failure prints the module, the texts and the replay command.
+func TestLiteralRoundTrips(t *testing.T) {
+	seeds := []uint64{}
+	if s := os.Getenv("ERGO_SEED"); s != "" {
+		n, err := strconv.ParseUint(s, 10, 64)
+		if err != nil {
+			t.Fatal(err)
+		}
+		seeds = append(seeds, n)
+	} else {
+		for s := uint64(1); s <= 40; s++ {
+			seeds = append(seeds, s)
+		}
+	}
+	rows := map[string]bool{}
+	for _, seed := range seeds {
+		m := sketchtest.GenerateLiteral(seed, 8)
+		for r := range m.Rows {
+			rows[r] = true
+		}
+		literalSeed(t, m)
+	}
+	if len(seeds) > 1 {
+		for _, r := range sketchtest.LiteralRows {
+			if !rows[r] {
+				t.Errorf("no seed reached the row %q", r)
+			}
+		}
+	}
+}
+
+// literalSeed checks the laws on one module.
+func literalSeed(t *testing.T, m *sketchtest.LiteralModule) {
+	t.Helper()
+	files := m.Files(m.PrintBody())
+	fail := func(format string, args ...any) {
+		t.Helper()
+		t.Fatalf("seed %d (replay: ERGO_SEED=%d go test -run TestLiteralRoundTrips ./internal/sketch/eval): %s\n%s", m.Seed, m.Seed, fmt.Sprintf(format, args...), files["app/main.ergo"])
+	}
+	out, why := runLiteralModule(t, files)
+	if why != "" {
+		fail("%s", why)
+	}
+	lines := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
+	texts := make([]string, len(m.Values))
+	at := 0
+	for i, v := range m.Values {
+		if at+v.PrintLines() > len(lines) {
+			fail("%d lines printed, fewer than the values need:\n%s", len(lines), out)
+		}
+		text := lines[at]
+		texts[i] = text
+		next := at + 1
+		if !v.Basic {
+			if lines[next] != text {
+				fail("value %d (%s): \\(v) is %q, literal(v) %q", i, v.Type, lines[next], text)
+			}
+			next++
+		}
+		if v.Kinds != "" {
+			own := lines[next]
+			if !strings.Contains(text, "kinds.") || strings.ReplaceAll(text, "kinds.", "") != own {
+				fail("value %d (%s): app prints %q, kinds prints %q: only app qualifies kinds' types", i, v.Type, text, own)
+			}
+			next++
+		}
+		if v.Shows && !strings.Contains(text, "<func>") && !strings.Contains(text, "<Store>") || strings.Contains(text, "Mem") {
+			fail("value %d (%s): %q prints no marker, or follows one", i, v.Type, text)
+		}
+		at = next
+	}
+	files = m.Files(m.LawBody(texts))
+	out, why = runLiteralModule(t, files)
+	if why != "" {
+		fail("the laws' program: %s", why)
+	}
+	for i, l := range strings.Split(strings.TrimSuffix(out, "\n"), "\n") {
+		if l != "true" && l != "" {
+			fail("law line %d is %q; the texts:\n%s", i, l, strings.Join(texts, "\n"))
+		}
+	}
+}
+
+// runLiteralModule checks the module files and runs app's main: its
+// stdout, or why it did not run.
+func runLiteralModule(t *testing.T, files map[string]string) (string, string) {
+	t.Helper()
+	dir := t.TempDir()
+	for name, text := range files {
+		p := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a, err := sketchfront.CheckDir(filepath.Join(dir, "app"))
+	if err != nil {
+		return "", err.Error()
+	}
+	if len(a.Diagnostics) > 0 {
+		var b strings.Builder
+		for _, d := range a.Diagnostics {
+			fmt.Fprintf(&b, "%s:%d:%d %s %s\n", d.File, d.Span.Line, d.Span.Column, d.Code, d.Message)
+		}
+		return "", "check:\n" + b.String()
+	}
+	pkgs := a.Checked()
+	got, err := eval.RunMain(pkgs[len(pkgs)-1], eval.DefaultBudget(), eval.Process{})
+	if err != nil {
+		return "", err.Error()
+	}
+	if got.Skipped != "" || got.Incomplete != "" || got.Status != 0 {
+		return "", fmt.Sprintf("skipped %q, incomplete %q, status %d, stderr %s", got.Skipped, got.Incomplete, got.Status, got.Stderr)
+	}
+	return got.Stdout, ""
+}
