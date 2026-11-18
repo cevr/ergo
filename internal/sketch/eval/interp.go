@@ -352,7 +352,7 @@ func (in *interp) callResolved(fr *frame, at *syntax.CallExpr, fn *check.Func, t
 			ice("the generic call of %s has %d type arguments for %d parameters", fn.Name, len(targs), len(fn.Sig.TParams))
 		}
 		n := len(targs)
-		callee.env = &tenv{tps: fn.Sig.TParams[:n:n], args: targs[:n:n]} // full slices: a bind appends to neither
+		callee.env = &tenv{tps: fn.Sig.TParams[:n:n], args: targs[:n:n], ask: fr.pkg} // full slices: a bind appends to neither
 	}
 	params := in.paramsOf(fn)
 	if len(params) != len(args) {

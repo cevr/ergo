@@ -18,6 +18,10 @@ type tenv struct {
 	// generic declaration has few, so a scan finds one (ORACLE O33).
 	tps  []*check.TypeParam
 	args []rtype
+	// ask is the package whose code wrote args (the caller's): a value of
+	// a type parameter prints its type as that package writes it (types.md,
+	// Text forms 6; DTF2). Nil for a substitution no call made.
+	ask *check.Package
 }
 
 // bind makes tp stand for r.

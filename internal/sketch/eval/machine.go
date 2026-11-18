@@ -157,10 +157,10 @@ func (in *interp) machineLaw(law *check.Law, res Result) (out Result) {
 	std := ""
 	keyless := testplan.KeyWhy(m.state, func(n *check.Named) bool {
 		if p := n.Obj.Pkg; p != nil && p.Std() && std == "" {
-			std = in.argumentType(n)
+			std = in.argumentType(rtype{t: n})
 		}
 		return false
-	}, in.argumentType)
+	}, func(t check.Type) string { return in.argumentType(rtype{t: t}) })
 	if std != "" {
 		return skip("the machine's state holds the std type " + std + ", whose key the test build may take from its runtime value")
 	}
@@ -295,7 +295,7 @@ func (l *machineRun) text(start Value, sigs []Value) string {
 	for i, e := range sigs {
 		parts[i] = l.in.argument(l.fr, l.m.signal, e)
 	}
-	return "from " + l.in.argument(l.fr, l.m.state, start) + " with []" + l.in.argumentType(l.m.signal) + "{" + strings.Join(parts, ", ") + "}"
+	return "from " + l.in.argument(l.fr, l.m.state, start) + " with []" + l.in.argumentType(rtype{l.m.signal, l.fr.env}) + "{" + strings.Join(parts, ", ") + "}"
 }
 
 func (l *machineRun) counters(r explore.Result) {
