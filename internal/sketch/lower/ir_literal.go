@@ -127,14 +127,33 @@ func literalMarker(t check.Type, ask *check.Package) (string, bool) {
 // type of ask or of the prelude by its name, any other as pkg.Name, the
 // declaring package's name; a trailing empty row argument is left out.
 func literalTypeText(t check.Type, ask *check.Package) string {
+	return writeTypeText(t, ask, nil)
+}
+
+// literalTypePieces is t's text split at each type parameter it names, in
+// order: len(segs) == len(params)+1. A type parameter's text is its
+// witness's Name, as the package that bound it writes it (DTF2).
+func literalTypePieces(t check.Type, ask *check.Package) (segs []string, params []*check.TypeParam) {
+	s := writeTypeText(t, ask, &params)
+	return strings.Split(s, "\x00"), params
+}
+
+// writeTypeText is literalTypeText; with ps set, a type parameter is
+// written as a NUL byte and appended to *ps.
+func writeTypeText(t check.Type, ask *check.Package, ps *[]*check.TypeParam) string {
 	join := func(ts []check.Type, sep string) string {
 		parts := make([]string, len(ts))
 		for i, e := range ts {
-			parts[i] = literalTypeText(e, ask)
+			parts[i] = writeTypeText(e, ask, ps)
 		}
 		return strings.Join(parts, sep)
 	}
 	switch u := t.(type) {
+	case *check.TypeParam:
+		if ps != nil {
+			*ps = append(*ps, u)
+			return "\x00"
+		}
 	case *check.Named:
 		n := u.Obj.Name
 		if p := u.Obj.Pkg; p != nil && p != ask && p.Path != std.PreludePath {
@@ -155,15 +174,15 @@ func literalTypeText(t check.Type, ask *check.Package) string {
 	case *check.RowArg:
 		return join(u.Row.Elems(), " | ")
 	case *check.Slice:
-		return "[]" + literalTypeText(u.Elem, ask)
+		return "[]" + writeTypeText(u.Elem, ask, ps)
 	case *check.Array:
-		return "[" + strconv.FormatInt(u.Len, 10) + "]" + literalTypeText(u.Elem, ask)
+		return "[" + strconv.FormatInt(u.Len, 10) + "]" + writeTypeText(u.Elem, ask, ps)
 	case *check.Map:
-		return "Map[" + literalTypeText(u.Key, ask) + ", " + literalTypeText(u.Elem, ask) + "]"
+		return "Map[" + writeTypeText(u.Key, ask, ps) + ", " + writeTypeText(u.Elem, ask, ps) + "]"
 	case *check.Tuple:
 		return "(" + join(u.Types, ", ") + ")"
 	case *check.Pointer:
-		return "*" + literalTypeText(u.Elem, ask)
+		return "*" + writeTypeText(u.Elem, ask, ps)
 	case *check.Union:
 		return join(u.Variants, " | ")
 	}
@@ -179,8 +198,12 @@ func (l *lowerer) literalOwn(t check.Type, runner bool) bool {
 	if _, marker := literalMarker(t, nil); marker {
 		return false
 	}
-	_, basic := t.(*check.Basic)
-	return !basic
+	switch t.(type) {
+	case *check.Basic, *check.TypeParam:
+		// A leaf, or the witness's Text (DTF2).
+		return false
+	}
+	return true
 }
 
 // literalParts calls visit on each type t's text reaches directly.
@@ -274,16 +297,80 @@ func (l *lowerer) reserveLiterals(add func(key pkgKey, base, sort string)) {
 		seen := map[string]bool{}
 		l.eachDecl(p, func(d syntax.Decl) {
 			literalRoots(p.Info, d, func(_ syntax.Node, t check.Type) {
-				if len(freeTypeParams(t)) > 0 {
-					return
-				}
 				l.literalTypes(t, false, seen, func(t check.Type) {
 					key := l.literalKey(t, p, false)
 					add(key, literalBase(t, false), "literal "+key.obj.(string))
 				})
 			})
 		})
+		// Each printable witness a call of p passes: its argument's own
+		// function, a leaf's and a marker's too (printableWitness).
+		for _, inst := range p.Info.Instances {
+			if inst == nil || inst.Func == nil {
+				continue
+			}
+			for i, tp := range inst.Func.Sig.TParams {
+				if !isPrintableParam(tp) || i >= len(inst.TypeArgs) || len(freeTypeParams(inst.TypeArgs[i])) > 0 {
+					continue
+				}
+				arg := inst.TypeArgs[i]
+				key := l.literalKey(arg, p, false)
+				add(key, literalBase(arg, false), "literal "+key.obj.(string))
+				l.literalTypes(arg, false, seen, func(t check.Type) {
+					key := l.literalKey(t, p, false)
+					add(key, literalBase(t, false), "literal "+key.obj.(string))
+				})
+			}
+		}
 	}
+}
+
+// printableWitnessType is the Go type of a printable witness for the Go
+// type self: its text function, and its type as the binding package
+// writes it, which a composite that holds it prints (Step[Meter]).
+func printableWitnessType(self string) string {
+	return "struct{ Text func([]byte, " + self + ") []byte; Name string }"
+}
+
+// printableWitness is the witness a call passes for tp, a parameter under
+// printable, bound to arg (DTF2): the caller's own when arg is its type
+// parameter, else arg's text function asked by the calling package, and
+// arg's name as that package writes it. Only the IR builds the function.
+func (fc *funcCtx) printableWitness(tp *check.TypeParam, arg check.Type, site syntax.Node) (out string) {
+	l := fc.l
+	if own, ok := arg.(*check.TypeParam); ok {
+		if w, has := fc.witness[own]; has && isPrintableParam(own) {
+			return w
+		}
+		ice(site, "the type parameter %s passes a printable witness it has none of", own.Name)
+	}
+	if len(freeTypeParams(arg)) > 0 {
+		refuse(site, "the text of %s, built from a type parameter, is not passed as a printable witness yet (#49)", l.ergoType(arg))
+	}
+	if l.ir == nil {
+		refuse(site, "printable lowers on the IR path only; this build has no IR path (FLIP, #49)")
+	}
+	var ask *check.Package
+	for _, p := range l.sourcedPkgs() {
+		if p.Info == l.info {
+			ask = p
+		}
+	}
+	if ask == nil {
+		refuse(site, "a printable witness in a package with no source (#49)")
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			no, ok := r.(irUnsupported)
+			if !ok {
+				panic(r)
+			}
+			refuse(site, "the text of %s does not lower on the IR path: %s (#49)", l.ergoType(arg), no.reason)
+		}
+	}()
+	b := &irBuilder{fc: newFuncCtx(l, newNamer(l.names), false), l: l, st: l.ir, locals: map[*check.Var]int{}, env: -1}
+	name := b.literalFunc(arg, ask, false, site)
+	return fc.witnessType(tp, arg) + "{Text: " + name + ", Name: " + strconv.Quote(literalTypeText(arg, ask)) + "}"
 }
 
 // literalFallback refuses f, whose body keeps its source body, when the
@@ -408,14 +495,11 @@ func (b *irBuilder) literalCall(x *syntax.CallExpr, c *check.Call, p irPos) ([]*
 
 // literalOf is the text of v, a value of type t, as a string.
 func (b *irBuilder) literalOf(t check.Type, v *irExpr, site syntax.Node, p irPos) *irExpr {
-	if len(freeTypeParams(t)) > 0 {
-		irNo("literal of a type that holds type parameters") // printable (DTF2)
-	}
 	ask := b.literalAsk()
 	if m, ok := literalMarker(t, ask); ok {
 		return &irExpr{K: "const", Pos: p, T: "string", V: irString(m)}
 	}
-	if !b.l.literalOwn(t, false) {
+	if _, isParam := t.(*check.TypeParam); !isParam && !b.l.literalOwn(t, false) {
 		// A basic value: its leaf, into a buffer of its own.
 		buf := b.temp("lb", "[]byte", p)
 		b.runFirst([]*irStmt{{K: "var", Pos: p, Local: buf}})
@@ -423,12 +507,12 @@ func (b *irBuilder) literalOf(t check.Type, v *irExpr, site syntax.Node, p irPos
 		b.runFirst(h.leaf(t, v, buf))
 		return &irExpr{K: "conv", Pos: p, T: "string", X: &irExpr{K: "local", Pos: p, I: buf}}
 	}
-	name := b.literalFunc(t, ask, false, site)
+	h := &literalBody{b: b, ask: ask, site: site, p: p}
 	arr := b.temp("lbuf", "[64]byte", p)
 	b.runFirst([]*irStmt{{K: "var", Pos: p, Local: arr}})
 	zero := &irExpr{K: "const", Pos: p, T: "int", V: "0"}
 	buf := &irExpr{K: "slice", Pos: p, X: &irExpr{K: "local", Pos: p, I: arr}, Args: []*irExpr{nil, zero}}
-	return &irExpr{K: "conv", Pos: p, T: "string", X: &irExpr{K: "call", Pos: p, Name: name, Args: []*irExpr{buf, v}}}
+	return &irExpr{K: "conv", Pos: p, T: "string", X: h.textCall(buf, t, v)}
 }
 
 // arrayLit is the array literal x, of type t: the IR has no array "lit"
@@ -508,10 +592,28 @@ func (b *irBuilder) literalFunc(t check.Type, ask *check.Package, runner bool, s
 	scope := newNamer(l.names)
 	fc := newFuncCtx(l, scope, false)
 	fc.site = site
+	// A type that names type parameters (DTF2) has a generic function, a
+	// Go type parameter and a printable witness for each.
+	ps := freeTypeParams(t)
+	var tparams []string
+	for _, tp := range ps {
+		n := scope.alloc(tp.Name)
+		fc.params[tp] = n
+		tparams = append(tparams, n+" any")
+	}
 	bn, vn := scope.alloc("b"), scope.alloc("v")
 	h := &irBuilder{fc: fc, l: l, st: st, locals: map[*check.Var]int{}, env: -1}
 	h.names = newNamer(scope)
 	h.next = 2 // b, v
+	var wparams []string
+	for _, tp := range ps {
+		if h.wits == nil {
+			h.wits = map[*check.TypeParam]int{}
+		}
+		h.wits[tp] = h.next
+		h.next++
+		wparams = append(wparams, ", "+scope.alloc("w")+" "+printableWitnessType(fc.goType(tp)))
+	}
 	p := b.pos(site, site.Pos())
 	h.at = &p
 	h.fn = &irFunc{Name: name, Pos: p, End: p}
@@ -519,7 +621,11 @@ func (b *irBuilder) literalFunc(t check.Type, ask *check.Package, runner bool, s
 	body := lb.value(t, &irExpr{K: "local", Pos: p, I: 1}, 0)
 	body = append(body, &irStmt{K: "ret", Pos: p, X: &irExpr{K: "local", Pos: p, I: 0}})
 	h.fn.Body = irScopesIncrease(irUseLocals(body)) // ir_end.go
-	header := "func " + name + "(" + bn + " []byte, " + vn + " " + fc.goType(t) + ") []byte\n\n"
+	generic := ""
+	if len(tparams) > 0 {
+		generic = "[" + strings.Join(tparams, ", ") + "]"
+	}
+	header := "func " + name + generic + "(" + bn + " []byte, " + vn + " " + fc.goType(t) + strings.Join(wparams, "") + ") []byte\n\n"
 	st.literalPending.keys = append(st.literalPending.keys, key)
 	st.literalPending.funcs = append(st.literalPending.funcs, *h.fn)
 	st.literalPending.headers = append(st.literalPending.headers, header)
@@ -549,12 +655,65 @@ func (h *literalBody) constText(t check.Type) (string, bool) {
 	return literalMarker(t, h.ask)
 }
 
-// typeText is t as the text writes it.
+// typeText is t as the text writes it, when it names no type parameter.
 func (h *literalBody) typeText(t check.Type) string {
 	if h.runner {
 		return h.b.l.ergoType(t) // literal.go
 	}
 	return literalTypeText(t, h.ask)
+}
+
+// typeTextIn appends before, t's text and after to buf: a type parameter's
+// part is its witness's Name (DTF2).
+func (h *literalBody) typeTextIn(buf int, before string, t check.Type, after string) []*irStmt {
+	if h.runner {
+		return []*irStmt{h.text(buf, before+h.typeText(t)+after)}
+	}
+	segs, ps := literalTypePieces(t, h.ask)
+	segs[0] = before + segs[0]
+	segs[len(segs)-1] += after
+	var out []*irStmt
+	for i, s := range segs {
+		if i > 0 {
+			out = append(out, h.appendStr(buf, &irExpr{K: "field", Pos: h.p, Name: "Name", X: h.wit(ps[i-1])}))
+		}
+		if s != "" {
+			out = append(out, h.text(buf, s))
+		}
+	}
+	return out
+}
+
+// wit is the printable witness of tp in the function being built.
+func (h *literalBody) wit(tp *check.TypeParam) *irExpr {
+	i, ok := h.b.wits[tp]
+	if !ok || !isPrintableParam(tp) {
+		irNo("literal of the type parameter %s with no printable witness here", tp.Name)
+	}
+	return h.local(i)
+}
+
+// textCall is the call that appends the text of v, of type t, to buf and
+// returns it: t's own function, with a Go type argument and the printable
+// witness of each type parameter t names (DTF2), or for a type parameter
+// its witness's Text.
+func (h *literalBody) textCall(buf *irExpr, t check.Type, v *irExpr) *irExpr {
+	p := h.p
+	if tp, ok := t.(*check.TypeParam); ok {
+		fn := &irExpr{K: "field", Pos: p, Name: "Text", X: h.wit(tp)}
+		return &irExpr{K: "vcall", Pos: p, X: fn, Args: []*irExpr{buf, v}}
+	}
+	name := h.b.literalFunc(t, h.ask, h.runner, h.site)
+	call := &irExpr{K: "call", Pos: p, Name: name, Args: []*irExpr{buf, v}}
+	if ps := freeTypeParams(t); len(ps) > 0 {
+		targs := make([]string, len(ps))
+		for i, tp := range ps {
+			targs[i] = h.b.goType(tp, h.site)
+			call.Args = append(call.Args, h.wit(tp))
+		}
+		call.T = strings.Join(targs, ", ")
+	}
+	return call
 }
 
 func (h *literalBody) local(i int) *irExpr { return &irExpr{K: "local", Pos: h.p, I: i} }
@@ -600,11 +759,10 @@ func (h *literalBody) part(t check.Type, v *irExpr) []*irStmt {
 	if m, ok := h.constText(t); ok {
 		return []*irStmt{h.text(0, m)}
 	}
-	if !h.b.l.literalOwn(t, h.runner) {
+	if _, isParam := t.(*check.TypeParam); !isParam && !h.b.l.literalOwn(t, h.runner) {
 		return h.leaf(t, v, 0)
 	}
-	name := h.b.literalFunc(t, h.ask, h.runner, h.site)
-	return []*irStmt{{K: "set", Pos: h.p, Local: 0, X: &irExpr{K: "call", Pos: h.p, Name: name, Args: []*irExpr{h.local(0), v}}}}
+	return []*irStmt{{K: "set", Pos: h.p, Local: 0, X: h.textCall(h.local(0), t, v)}}
 }
 
 // leaf appends the text of v, of the basic type t, to buf.
@@ -695,15 +853,19 @@ func (h *literalBody) duration(buf int, d *irExpr) []*irStmt {
 // appended to b, local 0.
 func (h *literalBody) value(t check.Type, v *irExpr, depth int) []*irStmt {
 	b, p := h.b, h.p
+	if m, ok := h.constText(t); ok {
+		// A marker's own function: a printable witness's (DTF2).
+		return []*irStmt{h.text(0, m)}
+	}
 	switch u := t.(type) {
 	case *check.Basic:
 		// A basic type's own function: the runner's text of a basic
-		// operand (runnerText).
+		// operand (runnerText), or a printable witness's (DTF2).
 		return h.leaf(t, v, 0)
 	case *check.Slice:
-		return h.list(h.typeText(t), u.Elem, v)
+		return h.list(t, u.Elem, v)
 	case *check.Array:
-		return h.list(h.typeText(t), u.Elem, v)
+		return h.list(t, u.Elem, v)
 	case *check.Tuple:
 		out := []*irStmt{h.text(0, "(")}
 		for i, e := range u.Types {
@@ -720,9 +882,8 @@ func (h *literalBody) value(t check.Type, v *irExpr, depth int) []*irStmt {
 	case *check.Named:
 		switch under := u.Underlying().(type) {
 		case *check.Struct:
-			name := h.typeText(t)
 			if len(under.Fields) == 0 {
-				return []*irStmt{h.text(0, name)}
+				return h.typeTextIn(0, "", t, "")
 			}
 			td := b.l.typeDecl(u.Obj, h.site)
 			out := []*irStmt{}
@@ -731,11 +892,11 @@ func (h *literalBody) value(t check.Type, v *irExpr, depth int) []*irStmt {
 				if !ok {
 					irNo("literal of a record field with no Go name")
 				}
-				sep := ", "
 				if i == 0 {
-					sep = name + "{"
+					out = append(out, h.typeTextIn(0, "", t, "{"+f.Name+": ")...)
+				} else {
+					out = append(out, h.text(0, ", "+f.Name+": "))
 				}
-				out = append(out, h.text(0, sep+f.Name+": "))
 				out = append(out, h.part(f.Type, &irExpr{K: "field", Pos: p, Name: field, X: v})...)
 			}
 			return append(out, h.text(0, "}"))
@@ -743,7 +904,7 @@ func (h *literalBody) value(t check.Type, v *irExpr, depth int) []*irStmt {
 			return h.union(t, under.Variants, v)
 		default:
 			// A defined type: a conversion of its value.
-			out := []*irStmt{h.text(0, h.typeText(t)+"(")}
+			out := h.typeTextIn(0, "", t, "(")
 			gt := b.goType(under, h.site)
 			out = append(out, h.part(under, &irExpr{K: "conv", Pos: p, T: gt, X: v})...)
 			return append(out, h.text(0, ")"))
@@ -753,19 +914,17 @@ func (h *literalBody) value(t check.Type, v *irExpr, depth int) []*irStmt {
 	return nil
 }
 
-// list appends `T{a, b}`, the elements of the slice or array v.
-func (h *literalBody) list(name string, elem check.Type, v *irExpr) []*irStmt {
+// list appends `T{a, b}`, the elements of the slice or array v of type t.
+func (h *literalBody) list(t check.Type, elem check.Type, v *irExpr) []*irStmt {
 	b, p := h.b, h.p
 	i := b.temp("i", "int", p)
 	e := b.temp("e", b.goType(elem, h.site), p)
 	ki, ve := i, e
 	body := []*irStmt{{K: "if", Pos: p, End: p, X: h.bin(">", h.local(i), h.num(0, "int")), Then: []*irStmt{h.text(0, ", ")}}}
 	body = append(body, h.part(elem, h.local(e))...)
-	return []*irStmt{
-		h.text(0, name+"{"),
-		{K: "range", Pos: p, End: p, X: v, Key: &ki, Val: &ve, Body: body},
-		h.text(0, "}"),
-	}
+	return append(h.typeTextIn(0, "", t, "{"),
+		&irStmt{K: "range", Pos: p, End: p, X: v, Key: &ki, Val: &ve, Body: body},
+		h.text(0, "}"))
 }
 
 // union appends the text of v's variant: a match on v, a flat union's
@@ -818,17 +977,21 @@ func (h *literalBody) union(t check.Type, variants []check.Type, v *irExpr) []*i
 // basic key other than bool and complex, else by their text, bytewise.
 func (h *literalBody) mapText(t check.Type, u *check.Map, v *irExpr) []*irStmt {
 	b, p := h.b, h.p
+	if len(freeTypeParams(u.Key)) > 0 {
+		// Its keys sort by their type argument's rule, which the witness
+		// does not carry (DTF2).
+		irNo("literal of a Map whose key names a type parameter")
+	}
 	kt := b.goType(u.Key, h.site)
 	keys := b.temp("keys", "[]"+kt, p)
 	k := b.temp("k", kt, p)
 	kk := k
-	out := []*irStmt{
-		h.text(0, h.typeText(t)+"{"),
+	out := append(h.typeTextIn(0, "", t, "{"), []*irStmt{
 		{K: "var", Pos: p, Local: keys},
 		{K: "range", Pos: p, End: p, X: v, Key: &kk, Body: []*irStmt{
 			{K: "set", Pos: p, Local: keys, X: &irExpr{K: "append", Pos: p, Args: []*irExpr{h.local(keys), h.local(k)}}},
 		}},
-	}
+	}...)
 	byValue := false
 	if bt, ok := u.Key.(*check.Basic); ok && bt.Kind != check.Bool && bt.Kind != check.Complex64 && bt.Kind != check.Complex128 {
 		byValue = true
@@ -871,11 +1034,10 @@ func (h *literalBody) into(buf int, t check.Type, v *irExpr) []*irStmt {
 	if m, ok := h.constText(t); ok {
 		return []*irStmt{h.text(buf, m)}
 	}
-	if !h.b.l.literalOwn(t, h.runner) {
+	if _, isParam := t.(*check.TypeParam); !isParam && !h.b.l.literalOwn(t, h.runner) {
 		return h.leaf(t, v, buf)
 	}
-	name := h.b.literalFunc(t, h.ask, h.runner, h.site)
-	return []*irStmt{{K: "set", Pos: h.p, Local: buf, X: &irExpr{K: "call", Pos: h.p, Name: name, Args: []*irExpr{h.local(buf), v}}}}
+	return []*irStmt{{K: "set", Pos: h.p, Local: buf, X: h.textCall(h.local(buf), t, v)}}
 }
 
 // sort sorts keys by insertion: by value, or with texts >= 0 by the texts

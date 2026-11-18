@@ -29,7 +29,7 @@ func witnessParams(sig *check.Signature) []*check.TypeParam {
 		if tp.Kind != check.KindType {
 			continue
 		}
-		if it := constraintOf(tp); it != nil && (len(it.Methods) > 0 || it.Set == check.SetWire) {
+		if it := constraintOf(tp); it != nil && (len(it.Methods) > 0 || it.Set == check.SetWire || it.Set == check.SetPrintable) {
 			out = append(out, tp)
 		}
 	}
@@ -43,11 +43,21 @@ func isWireParam(tp *check.TypeParam) bool {
 	return it != nil && it.Set == check.SetWire
 }
 
+// isPrintableParam reports a type parameter under printable, whose
+// witness is its argument's text (ir_literal.go, DTF2).
+func isPrintableParam(tp *check.TypeParam) bool {
+	it := constraintOf(tp)
+	return it != nil && it.Set == check.SetPrintable
+}
+
 // witnessType is the Go type of the witness of tp's constraint for the
 // type self: in the generic function, self is tp itself.
 func (tc *typeCtx) witnessType(tp *check.TypeParam, self check.Type) string {
 	if isWireParam(tp) {
 		return tc.wireCodecType(self)
+	}
+	if isPrintableParam(tp) {
+		return printableWitnessType(tc.goType(self))
 	}
 	it := constraintOf(tp)
 	fields := make([]string, len(it.Methods))
@@ -79,6 +89,10 @@ func (fc *funcCtx) witnessArgs(f *check.Func, inst *check.Instance, site syntax.
 	for i, tp := range params {
 		if isWireParam(tp) {
 			out[i] = fc.wireWitness(instArg(f, inst, tp, site), site)
+			continue
+		}
+		if isPrintableParam(tp) {
+			out[i] = fc.printableWitness(tp, instArg(f, inst, tp, site), site) // ir_literal.go
 			continue
 		}
 		var w *check.Witness

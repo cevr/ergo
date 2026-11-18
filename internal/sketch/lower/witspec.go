@@ -68,7 +68,9 @@ func (l *lowerer) witSpecParam(f *check.Func) *check.TypeParam {
 		}
 	}
 	ws := witnessParams(f.Sig)
-	if len(own) != 1 || len(ws) != 1 || ws[0] != own[0] || isWireParam(ws[0]) {
+	// A printable parameter has no copy: a copy's body is the emitter's,
+	// which has no literal (ir_literal.go, DTF2).
+	if len(own) != 1 || len(ws) != 1 || ws[0] != own[0] || isWireParam(ws[0]) || isPrintableParam(ws[0]) {
 		return nil
 	}
 	return ws[0]
