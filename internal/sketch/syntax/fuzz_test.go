@@ -63,7 +63,7 @@ func FuzzParse(f *testing.F) {
 
 // lookaheadSeeds are sources that end in a lexical error after a parser
 // lookahead has started (#226). Their verdicts are compiler/syntax's
-// tests in lexerror.ergo (TestCompilerSyntaxTestsPass); here they seed
+// tests in lexerror.ergo (the gate step ergo tests compiler/...); here they seed
 // the fuzzer.
 var lookaheadSeeds = []string{
 	`func A(){match A{"`, `func A(){with A{"0`, "func A(){with A{`0", `func A(){match A{'`,
