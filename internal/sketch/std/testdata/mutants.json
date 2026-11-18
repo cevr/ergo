@@ -647,6 +647,56 @@
       "rule": "crc32.Update carries the checksum crc over s.",
       "anchor": {"tests":["lower:TestStdMatchesGo"]},
       "killers": ["lower:TestStdMatchesGo"]
+    },
+    {
+      "name": "np4f14-exact-bound-open",
+      "origin": "wf10 NP4f-14",
+      "file": "internal/sketch/std/rpc/rpc.ergo",
+      "from": "\tif n > 9007199254740991 || n < -9007199254740991 {",
+      "to": "\tif n > 9007199254740992 || n < -9007199254740991 {",
+      "rule": "rpc.md rule 5: Exact refuses an int beyond +-(2^53-1); 2^53 is refused.",
+      "anchor": {"tests":["lower:TestStdMatchesGo"]},
+      "killers": ["lower:TestStdMatchesGo"]
+    },
+    {
+      "name": "np4f14-exactuint-bound",
+      "origin": "wf10 NP4f-14",
+      "file": "internal/sketch/std/rpc/rpc.ergo",
+      "from": "\tif n > 9007199254740991 {",
+      "to": "\tif n >= 9007199254740991 {",
+      "rule": "rpc.md rule 5: ExactUint admits 2^53-1.",
+      "anchor": {"tests":["lower:TestStdMatchesGo"]},
+      "killers": ["lower:TestStdMatchesGo"]
+    },
+    {
+      "name": "np4f14-tagof-first-wins",
+      "origin": "wf10 NP4f-14",
+      "file": "internal/sketch/std/rpc/rpc.ergo",
+      "from": "\t\t\ttag = r.String() catch {",
+      "to": "\t\t\tif tag != \"\" {\n\t\t\t\tr.Skip()\n\t\t\t\tcontinue\n\t\t\t}\n\t\t\ttag = r.String() catch {",
+      "rule": "TagOf reads \"_tag\" as encoding/json does: the last member wins.",
+      "anchor": {"tests":["lower:TestStdMatchesGo"]},
+      "killers": ["lower:TestStdMatchesGo"]
+    },
+    {
+      "name": "np4f14-tagof-exact-key",
+      "origin": "wf10 NP4f-14",
+      "file": "internal/sketch/std/rpc/rpc.ergo",
+      "from": "\t\tif !strings.EqualFold(r.Key(), \"_tag\") {",
+      "to": "\t\tif r.Key() != \"_tag\" {",
+      "rule": "TagOf matches the key under case folding, as encoding/json does.",
+      "anchor": {"tests":["lower:TestStdMatchesGo"]},
+      "killers": ["lower:TestStdMatchesGo"]
+    },
+    {
+      "name": "np4f14-tagof-nonstring",
+      "origin": "wf10 NP4f-14",
+      "file": "internal/sketch/std/rpc/rpc.ergo",
+      "from": "\t\tcase _:\n\t\t\treturn \"\"\n\t\t}\n\t}\n\ttag\n}",
+      "to": "\t\tcase _:\n\t\t\tr.Skip()\n\t\t}\n\t}\n\ttag\n}",
+      "rule": "TagOf has no tag when \"_tag\" is neither a string nor null, as encoding/json's read fails.",
+      "anchor": {"tests":["lower:TestStdMatchesGo"]},
+      "killers": ["lower:TestStdMatchesGo"]
     }
   ]
 }
