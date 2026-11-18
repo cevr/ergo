@@ -29,7 +29,7 @@ func allocatedBy(f func()) uint64 {
 func TestRPCExitsWriteTheValueOnce(t *testing.T) {
 	value := `"` + strings.Repeat("x", 1<<20) + `"`
 	handle := func(*rt.Task, string, string) (string, error) { return value, nil }
-	envs, err := RPCParse(RPCRequest("0", "Big", `{}`), false)
+	envs, err := RPCParse(testRequest("0", "Big", `{}`), false)
 	if err != nil {
 		t.Fatal(err)
 	}

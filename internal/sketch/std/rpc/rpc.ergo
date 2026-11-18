@@ -15,6 +15,7 @@
 // what a JavaScript number holds exactly, +-(2^53-1); the generated code
 // refuses a larger one with Unrepresentable, at encode and at decode.
 
+import atomic
 import http
 import json
 import strings
@@ -141,7 +142,10 @@ type Conn { post func(tag string, payload string) string fails Failed | Unrepres
 // Dial is the server at url, the URL its mount answers (no request is
 // made until a Call).
 func Dial(url string) Conn needs Ambient {
-	Conn{post: func(tag string, payload string) string fails Failed | Unrepresentable | Transport { try call(url, tag, payload) }}
+	Conn{post: func(tag string, payload string) string fails Failed | Unrepresentable | Transport {
+		let id = nextID()
+		try call(url, id, request(id, tag, payload))
+	}}
 }
 
 // Loopback is handle served in this process, as Serve serves it: each
@@ -168,12 +172,18 @@ func Loopback(handle own func(tag string, payload string) string fails Failed) C
 	}}
 }
 
+// ids numbers the Requests of this process's clients, from 0, as
+// Effect's default id generator does.
+let ids = atomic.NewInt64(0)
+
 // nextID is the id of this process's next Request, from 0, as Effect's
 // default id generator counts; Dial's calls count on the same counter.
-extern go ergo.local/prototype/runtime/v1/rpc.RPCNextID func nextID() string
+func nextID() string { "\(ids.Add(1) - 1)" }
 
 // request is the body of one Request for tag with payload.
-extern go ergo.local/prototype/runtime/v1/rpc.RPCRequest func request(id string, tag string, payload string) string
+func request(id string, tag string, payload string) string {
+	"{\"_tag\":\"Request\",\"id\":" + id + ",\"tag\":" + Encode(tag) + ",\"payload\":" + payload + ",\"headers\":[]}"
+}
 
 // readExit finds the Exit of request id in an answer and is its outcome,
 // as Call says; a status other than 200 is Transport.
@@ -192,11 +202,24 @@ func Call(c Conn, tag string, payload string) string fails Failed | Unrepresenta
 	try c.post(tag, payload)
 }
 
-extern go ergo.local/prototype/runtime/v1/rpc.RPCCall func call(url string, tag string, payload string) string fails Failed | Unrepresentable | Transport
+// call posts body, the Request id, to url and is the outcome of its Exit,
+// as Call says.
+extern go ergo.local/prototype/runtime/v1/rpc.RPCCall func call(url string, id string, body string) string fails Failed | Unrepresentable | Transport
 
 // Tagged is object, a JSON object's text, with "_tag": tag as its first
-// member: the wire form of a typed failure and of a request.
-extern go ergo.local/prototype/runtime/v1/rpc.RPCTagged func Tagged(tag string, object string) string
+// member: the wire form of a typed failure and of a request. A text that
+// is not an object is the defect RpcError.
+func Tagged(tag string, object string) string {
+	let rest = strings.TrimSpace(object)
+	if len(rest) < 2 || rest[0] != 123 {
+		return Die[string]("RpcError", "rpc.Tagged: not an object: " + object)
+	}
+	let inner = strings.TrimSpace(rest[1:])
+	if inner == "}" {
+		return "{\"_tag\":" + Encode(tag) + "}"
+	}
+	"{\"_tag\":" + Encode(tag) + "," + inner
+}
 
 // TagOf is the "_tag" member of a JSON object's text, "" when it has none.
 extern go ergo.local/prototype/runtime/v1/rpc.RPCTagOf func TagOf(text string) string
@@ -205,11 +228,20 @@ extern go ergo.local/prototype/runtime/v1/rpc.RPCTagOf func TagOf(text string) s
 // raised it with a Die cause of that name and message.
 extern go ergo.local/prototype/runtime/v1/rpc.RPCDie func Die[T](name string, message string) T
 
-// Exact fails Unrepresentable when n is outside +-(2^53-1).
-extern go ergo.local/prototype/runtime/v1/rpc.RPCExact func Exact(path string, n int64) fails Unrepresentable
+// Exact fails Unrepresentable when n is outside +-(2^53-1), the integers
+// a JavaScript number (an Effect Schema.Int) holds exactly.
+func Exact(path string, n int64) fails Unrepresentable {
+	if n > 9007199254740991 || n < -9007199254740991 {
+		return Unrepresentable{Path: path, Value: "\(n)"}
+	}
+}
 
 // ExactUint fails Unrepresentable when n is above 2^53-1.
-extern go ergo.local/prototype/runtime/v1/rpc.RPCExactUint func ExactUint(path string, n uint64) fails Unrepresentable
+func ExactUint(path string, n uint64) fails Unrepresentable {
+	if n > 9007199254740991 {
+		return Unrepresentable{Path: path, Value: "\(n)"}
+	}
+}
 
 // Under is u found at path inside the value at prefix.
 func Under(prefix string, u Unrepresentable) Unrepresentable {

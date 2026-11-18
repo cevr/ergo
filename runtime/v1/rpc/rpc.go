@@ -7,9 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"strconv"
 	"strings"
-	"sync/atomic"
 
 	"ergo.local/prototype/runtime/rt"
 	v1 "ergo.local/prototype/runtime/v1"
@@ -100,51 +98,6 @@ func RPCRefuse[T any](u RPCUnrepresentable) T {
 // not read (the generated Handle's request decode): a checking client
 // reads such a Die as Transport, not as the server's defect.
 const rpcRefused = "RpcError"
-
-// rpcMaxSafe is 2^53-1, JavaScript's Number.MAX_SAFE_INTEGER: the largest
-// integer an Effect Schema.Int holds exactly.
-const rpcMaxSafe = 1<<53 - 1
-
-// RPCExact fails Unrepresentable when n is outside +-(2^53-1).
-//
-//ergo:wait none
-func RPCExact(path string, n int64) error {
-	if n > rpcMaxSafe || n < -rpcMaxSafe {
-		return RPCUnrepresentable{Path: path, Value: strconv.FormatInt(n, 10)}
-	}
-	return nil
-}
-
-// RPCExactUint fails Unrepresentable when n is above 2^53-1.
-//
-//ergo:wait none
-func RPCExactUint(path string, n uint64) error {
-	if n > rpcMaxSafe {
-		return RPCUnrepresentable{Path: path, Value: strconv.FormatUint(n, 10)}
-	}
-	return nil
-}
-
-// RPCTagged is object, a JSON object's text, with "_tag": tag as its first
-// member: the encoded form of a Schema.TaggedError and of a union variant.
-//
-//ergo:wait none
-func RPCTagged(tag string, object string) string {
-	b := make([]byte, 0, len(object)+len(tag)+12)
-	b = append(b, `{"_tag":`...)
-	b = v1.JSONAppendString(b, tag)
-	rest := strings.TrimSpace(object)
-	if len(rest) < 2 || rest[0] != '{' {
-		panic(rpcDefect{Name: "RpcError", Message: "rpc.Tagged: not an object: " + object})
-	}
-	if inner := strings.TrimSpace(rest[1:]); inner != "}" {
-		b = append(b, ',')
-		b = append(b, inner...)
-	} else {
-		b = append(b, '}')
-	}
-	return string(b)
-}
 
 // RPCTagOf is the "_tag" member of the object text, "" when it has none.
 //
@@ -321,27 +274,6 @@ func RPCExitLines(span v1.Site, t *rt.Task, envs []RPCEnvelope, handle func(*rt.
 		line.WriteByte('\n')
 		return emit(t, line.String())
 	})
-}
-
-// RPCNextID is the id of this process's next Request, from 0, as
-// Effect's default id generator counts.
-//
-//ergo:wait none
-func RPCNextID() string { return strconv.FormatUint(rpcIDs.Add(1)-1, 10) }
-
-// RPCRequest is the body of one Request id for tag with payload.
-//
-//ergo:wait none
-func RPCRequest(id, tag, payload string) string {
-	b := make([]byte, 0, len(payload)+len(tag)+64)
-	b = append(b, `{"_tag":"Request","id":`...)
-	b = append(b, id...)
-	b = append(b, `,"tag":`...)
-	b = v1.JSONAppendString(b, tag)
-	b = append(b, `,"payload":`...)
-	b = append(b, payload...)
-	b = append(b, `,"headers":[]}`...)
-	return string(b)
 }
 
 // RPCReadExit finds the Exit of request id in an answer of status and
@@ -524,28 +456,22 @@ func RPCParse(text string, framed bool) ([]RPCEnvelope, error) {
 	return envs, nil
 }
 
-// rpcIDs numbers the Requests of this process's clients, from 0, as
-// Effect's default id generator does.
-var rpcIDs atomic.Uint64
-
 // rpcClient is the HTTP client of every Call: no timeout of its own, since
 // a stop of the calling task ends a call.
 var rpcClient = &http.Client{}
 
-// RPCCall posts one Request for the operation tag with payload, a JSON
-// object's text, to url, and returns the Success value's text, as
-// rpcReadExit reads it. A URL the request cannot be made of and a lost
-// or refused connection are Transport. A stop of t aborts the request and
-// ends the call with the stop.
+// RPCCall posts body, the Request id (rpc's request), to url, and returns
+// the Success value's text, as rpcReadExit reads it. A URL the request
+// cannot be made of and a lost or refused connection are Transport. A stop
+// of t aborts the request and ends the call with the stop.
 //
 //ergo:host
 //ergo:wait caller
-func RPCCall(t *rt.Task, url string, tag string, payload string) (string, error) {
+func RPCCall(t *rt.Task, url string, id string, body string) (string, error) {
 	t.Check()
-	id := RPCNextID()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimSuffix(url, "/")+"/", strings.NewReader(RPCRequest(id, tag, payload)))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimSuffix(url, "/")+"/", strings.NewReader(body))
 	if err != nil {
 		return "", RPCTransport{Reason: err.Error()}
 	}

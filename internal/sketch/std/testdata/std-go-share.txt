@@ -185,22 +185,17 @@ rand	hostUint64	library	host state: Go's global rand.Uint64 reads the runtime's 
 rand	newStream	library	LOCK: a Stream is shared by tasks behind a lock, and Go's PCG.Uint64 (memory-only) is not safe for two goroutines; sync.Mutex.Lock waits, so it charges go.Foreign
 rpc	Die	computation	NP4f-7
 rpc	Envelope	type
-rpc	Exact	computation	NP4f-7
-rpc	ExactUint	computation	NP4f-7
 rpc	Failed	type
 rpc	Malformed	type
 rpc	Refuse	computation	NP4f-7
 rpc	TagOf	computation	NP4f-7
-rpc	Tagged	computation	NP4f-7
 rpc	Transport	type
 rpc	Unrepresentable	type
 rpc	call	library	GB3, GB4 (stores, not on this base) and HOST-ROW: an HTTP POST through net/http's client, as http.send
 rpc	exitLines	computation	NP4f-7
 rpc	exits	computation	NP4f-7
-rpc	nextID	computation	NP4f-7
 rpc	parse	computation	NP4f-7
 rpc	readExit	computation	NP4f-7
-rpc	request	computation	NP4f-7
 scope	OnExit	provider
 slices	Reverse	computation	OWN1: the owned in-place form (//ergo:owned SlicesReverseOwned) must come from OWN1's rules on an Ergo body
 slices	Sort	library	GBX2-OWN: through import go, Sort is slices.Clone then Go's Sort, and a caller whose argument is dead still pays the clone, where this body's owned form SlicesSortOwned sorts in place: 1.119x on a dead argument (0.990x on a kept one; NP4f-9 receipt-1)

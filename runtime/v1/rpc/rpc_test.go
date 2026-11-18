@@ -5,6 +5,7 @@ import (
 	"context"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -161,10 +162,10 @@ func TestRPCWireFacts(t *testing.T) {
 	}
 	// The client side of the same facts: a value, a Fail, a Die.
 	task := rt.Root("rpc client")
-	if v, err := RPCCall(task, h.url, "Echo", `{"k":"v"}`); err != nil || v != `{"k":"v"}` {
+	if v, err := testCall(task, h.url, "Echo", `{"k":"v"}`); err != nil || v != `{"k":"v"}` {
 		t.Errorf("Call Echo = %q, %v", v, err)
 	}
-	if _, err := RPCCall(task, h.url, "Fail", `{}`); err != (RPCFailed{Text: `{"_tag":"Nope","n":1}`}) {
+	if _, err := testCall(task, h.url, "Fail", `{}`); err != (RPCFailed{Text: `{"_tag":"Nope","n":1}`}) {
 		t.Errorf("Call Fail = %v, want Failed with the tagged error", err)
 	}
 	func() {
@@ -173,12 +174,12 @@ func TestRPCWireFacts(t *testing.T) {
 				t.Errorf("Call Die raised %v, want the server's defect", p)
 			}
 		}()
-		_, _ = RPCCall(task, h.url, "Die", `{}`)
+		_, _ = testCall(task, h.url, "Die", `{}`)
 	}()
 	// A Die the server's rpc layer raises for a call it cannot read
 	// (RpcError) is the wire's failure, Transport, not the server's defect
 	// (R-chk mutant rchk-m1: no other test sends a call a server refuses).
-	if _, err := RPCCall(task, h.url, "Nope", `{}`); err == nil || err.Error() != (RPCTransport{Reason: "the server refused the call: no operation Nope"}).Error() {
+	if _, err := testCall(task, h.url, "Nope", `{}`); err == nil || err.Error() != (RPCTransport{Reason: "the server refused the call: no operation Nope"}).Error() {
 		t.Errorf("Call Nope = %v, want Transport", err)
 	}
 }
@@ -222,7 +223,7 @@ func TestRPCAbortStopsTheCall(t *testing.T) {
 	ended := make(chan any, 1)
 	go func() {
 		defer func() { ended <- recover() }()
-		_, _ = RPCCall(caller, h.url, "Wait", `{}`)
+		_, _ = testCall(caller, h.url, "Wait", `{}`)
 	}()
 	select {
 	case <-h.started:
@@ -265,7 +266,7 @@ func TestRPCCallsStopWithTheCaller(t *testing.T) {
 	ended := make(chan any, 1)
 	go func() {
 		defer func() { ended <- recover() }()
-		envs, _ := RPCParse(RPCRequest("0", "Wait", `{}`), false)
+		envs, _ := RPCParse(testRequest("0", "Wait", `{}`), false)
 		_ = RPCExits("rpc loopback test", caller, envs, handle)
 	}()
 	select {
@@ -308,7 +309,7 @@ func TestRPCFailedEmitStopsTheCallsLeft(t *testing.T) {
 		<-held // the Hold is running before the Echo's line is emitted
 		return payload, nil
 	}
-	body := RPCRequest("0", "Hold", `{}`) + "\n" + RPCRequest("1", "Echo", `{}`) + "\n"
+	body := testRequest("0", "Hold", `{}`) + "\n" + testRequest("1", "Echo", `{}`) + "\n"
 	envs, err := RPCParse(body, true)
 	if err != nil {
 		t.Fatal(err)
@@ -330,4 +331,19 @@ func TestRPCFailedEmitStopsTheCallsLeft(t *testing.T) {
 	case <-testwait.After(t):
 		t.Fatal("RPCExitLines did not end after its emit failed")
 	}
+}
+
+// testIDs numbers the test's Requests, as rpc's nextID numbers a program's.
+var testIDs atomic.Uint64
+
+// testRequest is the body of one Request id for tag with payload, as std
+// rpc's request (Ergo) writes it.
+func testRequest(id, tag, payload string) string {
+	return `{"_tag":"Request","id":` + id + `,"tag":` + string(v1.JSONAppendString(nil, tag)) + `,"payload":` + payload + `,"headers":[]}`
+}
+
+// testCall is a Dial's Call: the next id and its Request posted to url.
+func testCall(t *rt.Task, url, tag, payload string) (string, error) {
+	id := strconv.FormatUint(testIDs.Add(1)-1, 10)
+	return RPCCall(t, url, id, testRequest(id, tag, payload))
 }
