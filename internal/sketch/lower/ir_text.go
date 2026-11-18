@@ -8,7 +8,8 @@ import (
 )
 
 // text is the interpolated string x: its literal segments and the text of
-// each value, joined by +, as the emitter's interpolated writes it. A
+// each value, joined by +, as the emitter's interpolated writes it; a
+// composite value's text is its literal (literalOf, DTF1). A
 // value's text is the emitter's rule (funcCtx.text): a string itself, a
 // duration its String, a bool strconv.FormatBool, an integer FormatInt or
 // FormatUint, a float FormatFloat(v, 'g', -1, bits). The emitter appends a
@@ -19,7 +20,9 @@ func (b *irBuilder) text(x *syntax.InterpolatedString, p irPos) *irExpr {
 		irNo("interpolated string form")
 	}
 	for _, e := range x.Exprs {
-		b.textType(e)
+		if !literalInterpolated(b.l.info.Types[e]) {
+			b.textType(e)
+		}
 	}
 	vals := b.inOrder(x.Exprs) // ir_order.go: the values in order, as interp.go spills them
 	var parts []*irExpr
@@ -28,6 +31,11 @@ func (b *irBuilder) text(x *syntax.InterpolatedString, p irPos) *irExpr {
 			parts = append(parts, irStringConst(b.pos(seg, seg.Pos()), "string", s))
 		}
 		if i < len(x.Exprs) {
+			if t := b.l.info.Types[x.Exprs[i]]; literalInterpolated(t) {
+				// A composite is its literal (ir_literal.go, DTF1).
+				parts = append(parts, b.literalOf(t, vals[i], x.Exprs[i], vals[i].Pos))
+				continue
+			}
 			parts = append(parts, b.textOf(x.Exprs[i], vals[i]))
 		}
 	}

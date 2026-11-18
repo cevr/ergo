@@ -334,6 +334,14 @@ type irState struct {
 	// builder stopped at, with their reasons (ir_fallback.go).
 	noFallback bool
 	fallbacks  []IRCensusFunc
+	// literals are the text functions built or being built, and
+	// literalPending those one outermost build writes when it succeeds
+	// (ir_literal.go, DTF1).
+	literals       map[pkgKey]bool
+	literalPending *literalPending
+	// lastFallback is the reason the last body that gave up stopped at
+	// (literalFallback).
+	lastFallback string
 }
 
 // restart empties st for a lowering that runs again from the start
@@ -790,6 +798,7 @@ func (st *irState) finish(b *irBuilder, pkg, name string, decl syntax.Node, std 
 			panic(r)
 		}
 		st.report.Fallback[u.reason]++
+		st.lastFallback = u.reason
 		b.note(u.reason)
 		*ok = false
 		if st.noFallback {

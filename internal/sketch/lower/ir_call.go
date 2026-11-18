@@ -153,6 +153,9 @@ func (b *irBuilder) callParts(x *syntax.CallExpr, stmt bool) ([]*irStmt, *irExpr
 		return b.unreachableValue(x) // ir_defect.go
 	}
 	switch c.Kind {
+	case check.CallLiteral:
+		pre, e := b.literalCall(x, c, p) // ir_literal.go (DTF1)
+		return pre, e, false
 	case check.CallLen:
 		if len(x.Args) != 1 {
 			irNo("len form")

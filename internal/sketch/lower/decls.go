@@ -1315,6 +1315,7 @@ func (l *lowerer) emitBody(fd *funcDecl, known bool, sp *specCopy, drop bool) {
 			return
 		}
 	}
+	l.literalFallback(f.Pkg.Info, f.Decl.Body, f.Name, l.ir) // ir_literal.go (DTF1): literal has no source body
 	closeRecv := ""
 	if len(paramNames) > 0 {
 		closeRecv = paramNames[0]

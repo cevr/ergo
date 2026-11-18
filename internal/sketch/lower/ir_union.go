@@ -58,7 +58,13 @@ func (b *irBuilder) admitNamed(t *check.Named, depth int) {
 		}
 		return
 	case kindDefined:
-		if _, basic := td.defined.(*check.Basic); basic {
+		switch td.defined.(type) {
+		case *check.Basic:
+			b.admit(td.defined, depth+1)
+			return
+		case *check.Slice, *check.Array, *check.Map, *check.Tuple:
+			// Go's own defined type over its composite, `type IDs []int`
+			// (DTF1: the literal IDs([]int{1, 2}), ir_pkg.go conversion).
 			b.admit(td.defined, depth+1)
 			return
 		}

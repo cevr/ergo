@@ -543,6 +543,7 @@ func (l *lowerer) lawDecl(law *check.Law) {
 		l.user.WriteString(head + "\n\n")
 		return
 	}
+	l.literalFallback(l.info, d.Body, "law "+law.Name, l.ir) // ir_literal.go (DTF1)
 	if needsFrame {
 		fc.site = d
 		fc.openFrame(frameErr)
@@ -615,6 +616,7 @@ func (l *lowerer) testDecl(d *syntax.TestDecl) {
 		l.user.WriteString(l.directive(d) + head + "\n\n")
 		return
 	}
+	l.literalFallback(l.info, d.Body, "test "+t.Name, l.ir) // ir_literal.go (DTF1)
 	l.user.WriteString(l.directive(d))
 	l.user.WriteString(head + " {\n")
 	if needsFrame {

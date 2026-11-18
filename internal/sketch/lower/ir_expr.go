@@ -317,6 +317,8 @@ func (b *irBuilder) exprOf(x syntax.Expr) *irExpr {
 				b.seedSites++
 				return &irExpr{K: "append", Pos: p, Args: []*irExpr{room, lit.Elems[0]}}
 			}
+		case *check.Array:
+			return b.arrayLit(x, tt, p) // ir_literal.go (DTF1)
 		case *check.Map:
 			lit.Elems = b.mapLit(x) // ir_pkg.go
 		case *check.Named:

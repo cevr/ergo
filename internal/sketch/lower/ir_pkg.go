@@ -72,6 +72,12 @@ func (b *irBuilder) spelling(s string) string {
 			case s[i] == '[' && i > 0 && isSpellingName(s[i-1]), s[i] == ']':
 				out.WriteByte(s[i])
 				i++
+			case strings.Contains(s, "struct{") && strings.IndexByte("{}; ", s[i]) >= 0:
+				// A tuple's struct, its field names and types spelled as
+				// any other (DTF1: a tuple of named types in a Map or a
+				// generic instance, Box[struct{ F0 Box[uint8]; F1 T }]).
+				out.WriteByte(s[i])
+				i++
 			default:
 				irNo("Go type spelling %s", s)
 			}
@@ -418,6 +424,17 @@ func (b *irBuilder) conversion(x *syntax.CallExpr, c *check.Call, p irPos) ([]*i
 		irNo("conversion form")
 	}
 	from, to := b.scalarBasic(b.l.info.Types[x.Args[0]]), b.scalarBasic(c.Type)
+	if from == nil && to == nil {
+		// A composite literal converted to a type defined over its type,
+		// IDs([]int{1, 2}): the literal of the target type, as Go reads
+		// IDs{1, 2} (DTF1: a literal's text writes one).
+		pre, v := b.value(x.Args[0])
+		if v.K != "lit" {
+			irNo("conversion of a non-scalar")
+		}
+		v.T = b.goType(c.Type, x)
+		return pre, v, false
+	}
 	if from == nil || to == nil {
 		irNo("conversion of a non-scalar")
 	}
