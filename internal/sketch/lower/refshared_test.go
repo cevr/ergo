@@ -18,8 +18,8 @@ import (
 // reference, refLowering=locked, takes none; a program that starts no
 // task takes ref-task-local's RefHold instead.
 //
-// Mutants: f7s-defect-free-division (a division by a variable taken as
-// defect-free) fails "divides"; f7s-shared-refused (the admission always
+// Mutants: f7s-defect-free-division (a division by a variable taken to
+// raise no defect) fails "divides"; f7s-shared-refused (the admission always
 // false) fails every case that enters; f7s-call-unread (a callee's body
 // not read) fails "calls an indexer".
 func TestRefSharedInlinesDefectFree(t *testing.T) {
