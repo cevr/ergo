@@ -457,12 +457,13 @@ func (m *mapper) funcDecl(f *types.Func, recv *types.Named) (string, bool, bool,
 		}
 	}
 	// A generic function's escape verdict is printed per instance shape,
-	// not per declaration, so it gets no fact (LAWFFI risk 3).
-	if sig.TypeParams().Len() == 0 && (recv == nil || recv.TypeParams().Len() == 0) {
-		for i, p := range params {
-			if v := sig.Params().At(i + first); readsShape(v.Type()) {
-				m.readable = append(m.readable, readable{v.Name(), p.name})
-			}
+	// not per declaration, so it gets no derived fact (LAWFFI risk 3):
+	// each of its parameters is readable for a reviewed row only
+	// (gofacts' generic rows, GB-READS-GENERIC; Decl.reads).
+	generic := sig.TypeParams().Len() > 0 || recv != nil && recv.TypeParams().Len() > 0
+	for i, p := range params {
+		if v := sig.Params().At(i + first); generic || readsShape(v.Type()) {
+			m.readable = append(m.readable, readable{v.Name(), p.name})
 		}
 	}
 	b.WriteString(f.Name())

@@ -52,6 +52,9 @@ type Row struct {
 	// CallStrings is Call for a []string operand (a reads row of a
 	// function of string slices).
 	CallStrings func(r *rand.Rand, p []string)
+	// CallInts is Call for a generic function, instantiated at []int
+	// (a reads row of a generic slices function, generic.go).
+	CallInts func(r *rand.Rand, p []int)
 	// Result draws the operands of one call from r and returns the call,
 	// whose result is a []string or a [][]string (a fresh row, LF2c).
 	Result func(r *rand.Rand) func() any
@@ -66,9 +69,13 @@ type Row struct {
 // <param>`.
 func (r Row) Key() string { return "go " + r.Target + " " + r.Fact + " " + r.Param }
 
-// Rows is the table. Each row's gain is counted in LF2's request (a row
+// Rows is the table: the rows below, then the generic slices functions'
+// (generic.go). Each row's gain is counted in its unit's request (a row
 // with no gain is not a row).
-var Rows = []Row{
+var Rows = slices.Concat(rows, genericRows)
+
+// rows are the rows of non-generic functions.
+var rows = []Row{
 	{Target: "bytes.IndexByte", Fact: "reads", Param: "b", Reason: "its body is bytealg.IndexByte, assembly that only loads from b", Source: "9cb4c150b9d9", Call: func(r *rand.Rand, p []byte) { bytes.IndexByte(p, byte(r.IntN(256))) }},
 	{Target: "bytes.Index", Fact: "reads", Param: "s", Reason: "it reaches bytealg.Index, IndexByte and Equal, assembly that only loads, and a Rabin-Karp loop that only reads", Source: "711d86f96509", Call: func(r *rand.Rand, p []byte) { bytes.Index(p, draw(r, r.IntN(4))) }},
 	{Target: "bytes.Index", Fact: "reads", Param: "sep", Reason: "it reaches bytealg.Index, IndexByte and Equal, assembly that only loads, and a Rabin-Karp loop that only reads", Source: "711d86f96509", Call: func(r *rand.Rand, p []byte) { bytes.Index(draw(r, r.IntN(64)), p) }},
@@ -184,6 +191,9 @@ func (r Row) Guard(seed uint64) error {
 	}
 	if r.Fact == "reads" && r.CallStrings != nil {
 		return r.stringsGuard(seed)
+	}
+	if r.Fact == "reads" && r.CallInts != nil {
+		return r.intsGuard(seed)
 	}
 	if r.Fact != "reads" || r.Call == nil {
 		return fmt.Errorf("%s: no guard for the fact %s", r.Target, r.Fact)
