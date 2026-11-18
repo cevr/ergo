@@ -48,8 +48,12 @@ func GenerateViewPolls(seed uint64) (string, map[string]bool) {
 			}
 		}
 		impure[name] = w
+		head := heads[g.n(len(heads))]
+		if i < len(heads) {
+			head = heads[i] // every head once: each import is used
+		}
 		fmt.Fprintf(&b, "func %s(xs []int, m Map[int, int], q queue.Queue[int], t int) int%s {\n\tlet mut h = 1\n\tfor v in %s {\n\t\t%s\n\t}\n\th\n}\n\n",
-			name, row, heads[g.n(len(heads))], strings.Join(body, "\n\t\t"))
+			name, row, head, strings.Join(body, "\n\t\t"))
 		calls = append(calls, call)
 	}
 	b.WriteString("func main() fails queue.Closed needs Console {\n\tlet q = queue.New[int](64)\n\tfor i in 0..64 {\n\t\ttry q.Push(i)\n\t}\n\tlet m = Map[int, int]{1: 2, 3: 4}\n")
