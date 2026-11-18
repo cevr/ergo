@@ -128,7 +128,7 @@ func (l *lowerer) lawContextRun(b *strings.Builder, law *check.Law, lc check.Law
 		a := inner.alloc(base)
 		b.WriteString("\t\t\t" + a + " := " + l.genExpr(vt, r, strconv.Itoa(testDepth), inner, law.Decl) + "\n")
 		args = append(args, a)
-		shown = append(shown, strconv.Quote(sep+v.Name+" = "), l.litExpr(vt, a, law.Decl))
+		shown = append(shown, strconv.Quote(sep+v.Name+" = "), l.runnerText(vt, a, law.Decl))
 		sep = ", "
 	}
 	b.WriteString("\t\t\treturn func() string { return " + strings.Join(shown, " + ") + " }, func() error { " + body(inner, args) + " }\n\t\t\t})\n")

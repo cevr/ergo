@@ -264,7 +264,7 @@ func (l *lowerer) listedRun(b *strings.Builder, label string, site syntax.Node, 
 		if i == 0 {
 			sep = ": "
 		}
-		shown = append(shown, strconv.Quote(sep+v.name+" = "), l.litExpr(v.t, a, site))
+		shown = append(shown, strconv.Quote(sep+v.name+" = "), l.runnerText(v.t, a, site))
 	}
 	body := call(inner, bound)
 	// The first refuted case ends the run; the cases after it are skipped.

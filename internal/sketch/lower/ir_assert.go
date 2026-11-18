@@ -231,7 +231,7 @@ func (l *lowerer) assertShowFunc(s *syntax.AssertStmt, lt, rt check.Type, site s
 	l.tests.lits[key] = true
 	scope := newNamer(l.names)
 	a, c := scope.alloc("left"), scope.alloc("right")
-	text := strconv.Quote(": left ") + " + " + l.litExpr(lt, a, site) + " + " + strconv.Quote(", right ") + " + " + l.litExpr(rt, c, site)
+	text := strconv.Quote(": left ") + " + " + l.runnerText(lt, a, site) + " + " + strconv.Quote(", right ") + " + " + l.runnerText(rt, c, site)
 	if isStringLike(lt) && isStringLike(rt) {
 		text += " + " + l.helper("AssertDiff") + "(string(" + a + "), string(" + c + "))"
 	}

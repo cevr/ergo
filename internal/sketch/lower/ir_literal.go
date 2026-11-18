@@ -41,26 +41,65 @@ import (
 )
 
 // literalKey is the package-scope key of the text function of t that the
-// package ask's bodies call.
-func (l *lowerer) literalKey(t check.Type, ask *check.Package) pkgKey {
-	return pkgKey{"ir literal", l.typeKey(t) + " @" + ask.Path}
+// package ask's bodies call; runner selects the runner's text (DTF4).
+func (l *lowerer) literalKey(t check.Type, ask *check.Package, runner bool) pkgKey {
+	k := l.typeKey(t) + " @" + ask.Path
+	if runner {
+		k += " runner"
+	}
+	return pkgKey{"ir literal", k}
 }
 
-// literalBase is the preferred Go name of t's text function.
-func literalBase(t check.Type) string {
+// literalBase is the preferred Go name of t's text function: ergoLiteralT,
+// or ergoTextT for the runner's text.
+func literalBase(t check.Type, runner bool) string {
+	prefix := "ergoLiteral"
+	if runner {
+		prefix = "ergoText"
+	}
 	switch u := t.(type) {
 	case *check.Named:
-		return "ergoLiteral" + u.Obj.Name
+		return prefix + u.Obj.Name
+	case *check.Basic:
+		return prefix + "Basic"
 	case *check.Slice:
-		return "ergoLiteralSlice"
+		return prefix + "Slice"
 	case *check.Array:
-		return "ergoLiteralArray"
+		return prefix + "Array"
 	case *check.Map:
-		return "ergoLiteralMap"
+		return prefix + "Map"
 	case *check.Tuple:
-		return "ergoLiteralTuple"
+		return prefix + "Tuple"
 	}
-	return "ergoLiteralRow"
+	return prefix + "Row"
+}
+
+// runnerConst reports a type whose runner text is a constant, not its
+// value's literal (lower/literal.go litFunc, the reference): an operation
+// type's value is the call of its builder, and a value built by its
+// generator's constructor is that call (litByConstructor).
+func (l *lowerer) runnerConst(t check.Type) bool {
+	n, ok := t.(*check.Named)
+	return ok && (isOps(n) || litByConstructor(n))
+}
+
+// runnerConstText is the constant text of runnerConst's t.
+func (l *lowerer) runnerConstText(t check.Type, site syntax.Node) string {
+	n := t.(*check.Named)
+	if isOps(n) {
+		return l.builtText(n, l.opBuilder(n, site)) // builders.go
+	}
+	text := l.ergoType(t)
+	if i := strings.LastIndex(text, "."); i >= 0 {
+		text = text[:i+1]
+	} else {
+		text = ""
+	}
+	args := "()"
+	if len(genConstructor(n).Sig.Params) > 0 {
+		args = "(…)"
+	}
+	return text + genConstructor(n).Name + args
 }
 
 // literalMarker is the text of a value of t that is not data, a constant:
@@ -132,8 +171,11 @@ func literalTypeText(t check.Type, ask *check.Package) string {
 }
 
 // literalOwn reports a type whose text is a function of its own (data
-// that is not a basic type).
-func literalOwn(t check.Type) bool {
+// that is not a basic type), in the runner's text when runner is set.
+func (l *lowerer) literalOwn(t check.Type, runner bool) bool {
+	if runner && l.runnerConst(t) {
+		return false
+	}
 	if _, marker := literalMarker(t, nil); marker {
 		return false
 	}
@@ -142,7 +184,10 @@ func literalOwn(t check.Type) bool {
 }
 
 // literalParts calls visit on each type t's text reaches directly.
-func literalParts(t check.Type, visit func(check.Type)) {
+func (l *lowerer) literalParts(t check.Type, runner bool, visit func(check.Type)) {
+	if runner && l.runnerConst(t) {
+		return
+	}
 	if _, marker := literalMarker(t, nil); marker {
 		return
 	}
@@ -180,9 +225,9 @@ func literalParts(t check.Type, visit func(check.Type)) {
 
 // literalTypes calls visit on t and each type its text reaches that has a
 // function of its own, each once (by key).
-func (l *lowerer) literalTypes(t check.Type, seen map[string]bool, visit func(check.Type)) {
-	if !literalOwn(t) {
-		literalParts(t, func(e check.Type) { l.literalTypes(e, seen, visit) })
+func (l *lowerer) literalTypes(t check.Type, runner bool, seen map[string]bool, visit func(check.Type)) {
+	if !l.literalOwn(t, runner) {
+		l.literalParts(t, runner, func(e check.Type) { l.literalTypes(e, runner, seen, visit) })
 		return
 	}
 	k := l.typeKey(t)
@@ -191,7 +236,7 @@ func (l *lowerer) literalTypes(t check.Type, seen map[string]bool, visit func(ch
 	}
 	seen[k] = true
 	visit(t)
-	literalParts(t, func(e check.Type) { l.literalTypes(e, seen, visit) })
+	l.literalParts(t, runner, func(e check.Type) { l.literalTypes(e, runner, seen, visit) })
 }
 
 // literalRoots calls visit on the type of each value a declaration of p
@@ -232,9 +277,9 @@ func (l *lowerer) reserveLiterals(add func(key pkgKey, base, sort string)) {
 				if len(freeTypeParams(t)) > 0 {
 					return
 				}
-				l.literalTypes(t, seen, func(t check.Type) {
-					key := l.literalKey(t, p)
-					add(key, literalBase(t), "literal "+key.obj.(string))
+				l.literalTypes(t, false, seen, func(t check.Type) {
+					key := l.literalKey(t, p, false)
+					add(key, literalBase(t, false), "literal "+key.obj.(string))
 				})
 			})
 		})
@@ -268,6 +313,78 @@ func (l *lowerer) literalFallback(info *check.Info, body syntax.Node, name strin
 	refuse(at, "literal lowers on the IR path only; %s keeps its source body because %s (FLIP, #49)", name, why)
 }
 
+// The runner's text (DTF4). A failed assert's operands, a refuted
+// property's arguments and a law's counterexample print each value as the
+// Ergo literal a reader pastes to replay the case (lower/literal.go, the
+// text emitter's own, is the reference). On the IR path they call the text
+// functions above in the runner's mode, which differs from literal(v) in
+// two ways only: a value built by its generator's constructor, and an
+// operation value, print as the call that builds them (the replay text),
+// and type names are the lowered package's (ergoType). An array prints, as
+// literal's does (types.md, Arrays 7).
+
+// reserveRunnerText names, in the naming pass of a test build on the IR
+// path, the runner text functions of t and of each type its text reaches.
+func (l *lowerer) reserveRunnerText(t check.Type) {
+	if l.ir == nil || l.runnerConst(t) || len(freeTypeParams(t)) > 0 {
+		return
+	}
+	if _, basic := t.(*check.Basic); basic {
+		l.pkgName(l.literalKey(t, l.pkg, true), literalBase(t, true))
+		return
+	}
+	l.literalTypes(t, true, map[string]bool{}, func(t check.Type) {
+		l.pkgName(l.literalKey(t, l.pkg, true), literalBase(t, true))
+	})
+}
+
+// holdsComplex reports a complex value in t's text, which the IR text
+// functions do not print (Ergo has no complex literal).
+func (l *lowerer) holdsComplex(t check.Type, seen map[string]bool) bool {
+	if b, ok := t.(*check.Basic); ok {
+		return b.Kind == check.Complex64 || b.Kind == check.Complex128
+	}
+	k := l.typeKey(t)
+	if seen[k] {
+		return false
+	}
+	seen[k] = true
+	found := false
+	l.literalParts(t, true, func(e check.Type) { found = found || l.holdsComplex(e, seen) })
+	return found
+}
+
+// runnerText is the Go expression of the runner's text of val, of type t.
+// On the IR path it is the call of t's runner text function,
+// string(ergoTextT(nil, val)); a type that function cannot print (a
+// complex value, which has no IR leaf; a type parameter) and a build with
+// no IR path keep the text emitter's literal (litExpr).
+func (l *lowerer) runnerText(t check.Type, val string, site syntax.Node) (out string) {
+	if l.ir == nil || len(freeTypeParams(t)) > 0 || l.holdsComplex(t, map[string]bool{}) {
+		return l.litExpr(t, val, site)
+	}
+	if l.runnerConst(t) {
+		return strconv.Quote(l.runnerConstText(t, site))
+	}
+	if _, named := l.pkgNames[l.literalKey(t, l.pkg, true)]; !named && l.prenamed {
+		// The naming pass reached no text function for t (a site
+		// reserveRunnerText does not walk, as a law of another package's
+		// assert): the emitter's literal, which the same pass named.
+		return l.litExpr(t, val, site)
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			if _, no := r.(irUnsupported); !no {
+				panic(r)
+			}
+			out = l.litExpr(t, val, site)
+		}
+	}()
+	b := &irBuilder{fc: newFuncCtx(l, newNamer(l.names), false), l: l, st: l.ir, locals: map[*check.Var]int{}, env: -1}
+	name := b.literalFunc(t, l.pkg, true, site)
+	return "string(" + name + "(nil, " + val + "))"
+}
+
 // literalAsk is the package whose body is being built: the asking
 // package of the text it prints.
 func (b *irBuilder) literalAsk() *check.Package {
@@ -298,7 +415,7 @@ func (b *irBuilder) literalOf(t check.Type, v *irExpr, site syntax.Node, p irPos
 	if m, ok := literalMarker(t, ask); ok {
 		return irStringConst(p, "string", m)
 	}
-	if !literalOwn(t) {
+	if !b.l.literalOwn(t, false) {
 		// A basic value: its leaf, into a buffer of its own.
 		buf := b.temp("lb", "[]byte", p)
 		b.runFirst([]*irStmt{{K: "var", Pos: p, Local: buf}})
@@ -306,7 +423,7 @@ func (b *irBuilder) literalOf(t check.Type, v *irExpr, site syntax.Node, p irPos
 		b.runFirst(h.leaf(t, v, buf))
 		return &irExpr{K: "conv", Pos: p, T: "string", X: &irExpr{K: "local", Pos: p, I: buf}}
 	}
-	name := b.literalFunc(t, ask, site)
+	name := b.literalFunc(t, ask, false, site)
 	arr := b.temp("lbuf", "[64]byte", p)
 	b.runFirst([]*irStmt{{K: "var", Pos: p, Local: arr}})
 	zero := &irExpr{K: "const", Pos: p, T: "int", V: "0"}
@@ -348,11 +465,11 @@ type literalPending struct {
 }
 
 // literalFunc is the name of t's text function asked by ask, built once
-// with the functions its text reaches.
-func (b *irBuilder) literalFunc(t check.Type, ask *check.Package, site syntax.Node) string {
+// with the functions its text reaches; runner selects the runner's text.
+func (b *irBuilder) literalFunc(t check.Type, ask *check.Package, runner bool, site syntax.Node) string {
 	st, l := b.st, b.l
-	key := l.literalKey(t, ask)
-	name := l.pkgName(key, literalBase(t))
+	key := l.literalKey(t, ask, runner)
+	name := l.pkgName(key, literalBase(t, runner))
 	if st.literals == nil {
 		st.literals = map[pkgKey]bool{}
 	}
@@ -398,7 +515,7 @@ func (b *irBuilder) literalFunc(t check.Type, ask *check.Package, site syntax.No
 	p := b.pos(site, site.Pos())
 	h.at = &p
 	h.fn = &irFunc{Name: name, Pos: p, End: p}
-	lb := &literalBody{b: h, ask: ask, site: site, p: p}
+	lb := &literalBody{b: h, ask: ask, runner: runner, site: site, p: p}
 	body := lb.value(t, &irExpr{K: "local", Pos: p, I: 1}, 0)
 	body = append(body, &irStmt{K: "ret", Pos: p, X: &irExpr{K: "local", Pos: p, I: 0}})
 	h.fn.Body = irScopesIncrease(irUseLocals(body), p) // ir_end.go
@@ -413,10 +530,31 @@ func (b *irBuilder) literalFunc(t check.Type, ask *check.Package, site syntax.No
 // literalBody builds the statements of a text function, which append to
 // the local buf.
 type literalBody struct {
-	b    *irBuilder
-	ask  *check.Package
-	site syntax.Node
-	p    irPos
+	b   *irBuilder
+	ask *check.Package
+	// runner writes the runner's text (DTF4): an operation value and a
+	// value its constructor builds are the calls that build them, and
+	// types are written as the lowered package writes them (ergoType).
+	runner bool
+	site   syntax.Node
+	p      irPos
+}
+
+// constText is the constant text of a value of t, if it has one: the
+// runner's constant (runnerConst), else a marker.
+func (h *literalBody) constText(t check.Type) (string, bool) {
+	if h.runner && h.b.l.runnerConst(t) {
+		return h.b.l.runnerConstText(t, h.site), true
+	}
+	return literalMarker(t, h.ask)
+}
+
+// typeText is t as the text writes it.
+func (h *literalBody) typeText(t check.Type) string {
+	if h.runner {
+		return h.b.l.ergoType(t) // literal.go
+	}
+	return literalTypeText(t, h.ask)
 }
 
 func (h *literalBody) local(i int) *irExpr { return &irExpr{K: "local", Pos: h.p, I: i} }
@@ -459,13 +597,13 @@ func (h *literalBody) spill(name, typ string, e *irExpr) ([]*irStmt, *irExpr) {
 // part appends the text of v, of type t, to the buffer local 0 of a text
 // function: a call of t's own function, or a leaf or a marker inline.
 func (h *literalBody) part(t check.Type, v *irExpr) []*irStmt {
-	if m, ok := literalMarker(t, h.ask); ok {
+	if m, ok := h.constText(t); ok {
 		return []*irStmt{h.text(0, m)}
 	}
-	if !literalOwn(t) {
+	if !h.b.l.literalOwn(t, h.runner) {
 		return h.leaf(t, v, 0)
 	}
-	name := h.b.literalFunc(t, h.ask, h.site)
+	name := h.b.literalFunc(t, h.ask, h.runner, h.site)
 	return []*irStmt{{K: "set", Pos: h.p, Local: 0, X: &irExpr{K: "call", Pos: h.p, Name: name, Args: []*irExpr{h.local(0), v}}}}
 }
 
@@ -558,10 +696,14 @@ func (h *literalBody) duration(buf int, d *irExpr) []*irStmt {
 func (h *literalBody) value(t check.Type, v *irExpr, depth int) []*irStmt {
 	b, p := h.b, h.p
 	switch u := t.(type) {
+	case *check.Basic:
+		// A basic type's own function: the runner's text of a basic
+		// operand (runnerText).
+		return h.leaf(t, v, 0)
 	case *check.Slice:
-		return h.list(literalTypeText(t, h.ask), u.Elem, v)
+		return h.list(h.typeText(t), u.Elem, v)
 	case *check.Array:
-		return h.list(literalTypeText(t, h.ask), u.Elem, v)
+		return h.list(h.typeText(t), u.Elem, v)
 	case *check.Tuple:
 		out := []*irStmt{h.text(0, "(")}
 		for i, e := range u.Types {
@@ -578,7 +720,7 @@ func (h *literalBody) value(t check.Type, v *irExpr, depth int) []*irStmt {
 	case *check.Named:
 		switch under := u.Underlying().(type) {
 		case *check.Struct:
-			name := literalTypeText(t, h.ask)
+			name := h.typeText(t)
 			if len(under.Fields) == 0 {
 				return []*irStmt{h.text(0, name)}
 			}
@@ -601,7 +743,7 @@ func (h *literalBody) value(t check.Type, v *irExpr, depth int) []*irStmt {
 			return h.union(t, under.Variants, v)
 		default:
 			// A defined type: a conversion of its value.
-			out := []*irStmt{h.text(0, literalTypeText(t, h.ask)+"(")}
+			out := []*irStmt{h.text(0, h.typeText(t)+"(")}
 			gt := b.goType(under, h.site)
 			out = append(out, h.part(under, &irExpr{K: "conv", Pos: p, T: gt, X: v})...)
 			return append(out, h.text(0, ")"))
@@ -681,7 +823,7 @@ func (h *literalBody) mapText(t check.Type, u *check.Map, v *irExpr) []*irStmt {
 	k := b.temp("k", kt, p)
 	kk := k
 	out := []*irStmt{
-		h.text(0, literalTypeText(t, h.ask)+"{"),
+		h.text(0, h.typeText(t)+"{"),
 		{K: "var", Pos: p, Local: keys},
 		{K: "range", Pos: p, End: p, X: v, Key: &kk, Body: []*irStmt{
 			{K: "set", Pos: p, Local: keys, X: &irExpr{K: "append", Pos: p, Args: []*irExpr{h.local(keys), h.local(k)}}},
@@ -700,7 +842,7 @@ func (h *literalBody) mapText(t check.Type, u *check.Map, v *irExpr) []*irStmt {
 		jj, kvv := j, kv
 		kb := b.temp("kb", "[]byte", p)
 		keyText := []*irStmt{{K: "var", Pos: p, Local: kb}}
-		lk := &literalBody{b: b, ask: h.ask, site: h.site, p: p}
+		lk := &literalBody{b: b, ask: h.ask, runner: h.runner, site: h.site, p: p}
 		keyText = append(keyText, lk.into(kb, u.Key, h.local(kv))...)
 		keyText = append(keyText, &irStmt{K: "set", Pos: p, Local: texts, X: &irExpr{K: "append", Pos: p, Args: []*irExpr{h.local(texts), {K: "conv", Pos: p, T: "string", X: h.local(kb)}}}})
 		out = append(out, &irStmt{K: "var", Pos: p, Local: texts},
@@ -726,13 +868,13 @@ func (h *literalBody) mapText(t check.Type, u *check.Map, v *irExpr) []*irStmt {
 
 // into appends the text of v, of type t, to the buffer local buf.
 func (h *literalBody) into(buf int, t check.Type, v *irExpr) []*irStmt {
-	if m, ok := literalMarker(t, h.ask); ok {
+	if m, ok := h.constText(t); ok {
 		return []*irStmt{h.text(buf, m)}
 	}
-	if !literalOwn(t) {
+	if !h.b.l.literalOwn(t, h.runner) {
 		return h.leaf(t, v, buf)
 	}
-	name := h.b.literalFunc(t, h.ask, h.site)
+	name := h.b.literalFunc(t, h.ask, h.runner, h.site)
 	return []*irStmt{{K: "set", Pos: h.p, Local: buf, X: &irExpr{K: "call", Pos: h.p, Name: name, Args: []*irExpr{h.local(buf), v}}}}
 }
 

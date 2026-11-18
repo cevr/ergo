@@ -35,7 +35,7 @@ func (l *lowerer) proofStateText(t check.Type, val string, site syntax.Node) str
 			return strings.Join(append(parts, strconv.Quote("}")), " + ")
 		}
 	}
-	return l.litExpr(t, val, site)
+	return l.runnerText(t, val, site)
 }
 
 // proofBodyWhy rejects foreign or open behavior transitively, including in

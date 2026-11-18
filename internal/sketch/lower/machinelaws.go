@@ -126,7 +126,7 @@ func (l *lowerer) reachRuns(b *strings.Builder, law *check.Law, scope *namer, en
 				calls[i] = sfd.callText(sfd.envLead(env), c)
 				parts := []string{strconv.Quote(mq + ".Start(" + machineText)}
 				for j, v := range c {
-					parts = append(parts, "\", \"", l.litExpr(types[j], v, site))
+					parts = append(parts, "\", \"", l.runnerText(types[j], v, site))
 				}
 				texts[i] = strings.Join(append(parts, "\")\""), " + ")
 			}
@@ -225,8 +225,8 @@ func (l *lowerer) reachRuns(b *strings.Builder, law *check.Law, scope *namer, en
 	} else {
 		target = l.ergoType(law.Targets[0])
 	}
-	show := "func(" + s + " " + state + ") string { return " + l.litExpr(md.state, s, site) + " }"
-	showE := "func(" + e + " " + signal + ") string { return " + l.litExpr(md.signal, e, site) + " }"
+	show := "func(" + s + " " + state + ") string { return " + l.runnerText(md.state, s, site) + " }"
+	showE := "func(" + e + " " + signal + ") string { return " + l.runnerText(md.signal, e, site) + " }"
 
 	// The key of the state, or why it has none.
 	key, keyless := "nil", l.keyWhy(md.state)
