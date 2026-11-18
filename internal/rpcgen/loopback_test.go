@@ -8,12 +8,15 @@ import (
 	"io"
 	"math/rand/v2"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"ergo.local/prototype/internal/proclimit"
@@ -107,6 +110,12 @@ func loopback(t *testing.T, seed uint64) {
 	refused := runOnce(t, exe, "checked", "http://"+srv.addr+"/nope")
 	srv.stop(t)
 	lost := runOnce(t, exe, "checked", "http://"+srv.addr+"/rpc")
+	// The ids a process's calls send count from 0, as Effect's default id
+	// generator does (rpc.md rule 4; np4f14-nextid-from-one): a recorder
+	// that refuses every call reads them off the wire.
+	if ids := wireIDs(t, exe); len(ids) == 0 || !slices.Equal(ids, countFrom0(len(ids))) {
+		t.Errorf("seed %d: the checked run's Request ids are %v, not 0, 1, 2, ...\n%s", seed, ids, replay)
+	}
 	// Servers that answer what no contract holds: a failure the row does
 	// not name, and a value that is not the operation's.
 	liar := startServer(t, exe, "lie-fail")
@@ -553,6 +562,40 @@ func limit(t testing.TB) uint64 {
 }
 
 // runOnce runs the program to its end under the memory bound.
+// wireIDs runs the checked script against a recorder that answers every
+// post 404 and is the id token of each Request it read, in order.
+func wireIDs(t *testing.T, exe string) []string {
+	t.Helper()
+	var mu sync.Mutex
+	var ids []string
+	rec := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			ID json.RawMessage `json:"id"`
+		}
+		body, _ := io.ReadAll(r.Body)
+		if json.Unmarshal(body, &req) == nil {
+			mu.Lock()
+			ids = append(ids, string(req.ID))
+			mu.Unlock()
+		}
+		http.NotFound(w, r)
+	}))
+	defer rec.Close()
+	runOnce(t, exe, "checked", rec.URL+"/rpc")
+	mu.Lock()
+	defer mu.Unlock()
+	return slices.Clone(ids)
+}
+
+// countFrom0 is the id tokens 0 to n-1.
+func countFrom0(n int) []string {
+	out := make([]string, n)
+	for i := range out {
+		out[i] = strconv.Itoa(i)
+	}
+	return out
+}
+
 func runOnce(t *testing.T, exe string, args ...string) outcome {
 	t.Helper()
 	arg := strings.Join(args, " ")
@@ -1086,7 +1129,7 @@ func (p *program) contractSource(c *contract) string {
 	b.WriteString(`// Ref is the reference provider: it notes each call's arguments and
 // gives the outcome the sequence planned for its count; with a wide key
 // ("w3"), the outcome of that wide call.
-type Ref { log sync.Ref[[]string], n sync.Ref[int], wide string }
+type Ref { log sync.Ref[[]string], n sync.Ref[int], wide string } implements Svc
 
 func NewRef(wide string) Ref { Ref{log: sync.NewRef[[]string]([]string{}), n: sync.NewRef[int](0), wide: wide} }
 
