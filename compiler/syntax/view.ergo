@@ -50,7 +50,7 @@ type View =
 		Type       dense.ID[Node],
 		Body       dense.Opt[Node],
 	}
-	| ContextDecl{Doc int, Let int, Context int, Name dense.ID[Node], Provides dense.Opt[Node], Needs dense.Opt[Node], Body dense.ID[Node]}
+	| ContextDecl{Doc int, Let int, Context int, Name dense.ID[Node], Body dense.ID[Node]}
 	| TestDecl{Doc int, Test int, Name dense.ID[Node], Params dense.Opt[Node], Body dense.ID[Node]}
 	| LawDecl{
 		Doc     int,
@@ -60,7 +60,6 @@ type View =
 		Body    dense.Opt[Node],
 		Reach   dense.Opt[Node],
 		Rewrite bool,
-		When    int,
 		Eq      int,
 	}
 	| LawReach{Never int, Word int, Path bool, Lbrack int, Targets List, Rbrack int, Invariant bool, Pred dense.Opt[Node]}
@@ -72,7 +71,6 @@ type View =
 		Names    List,
 		Type     dense.Opt[Node],
 		Key      dense.Opt[Node],
-		Any      dense.Opt[Node],
 		Lent     dense.Opt[Node],
 		Dots     int,
 		Where    dense.Opt[Node],
@@ -82,8 +80,6 @@ type View =
 	}
 	| FieldList{Opening int, List List, Closing int}
 	| NeedsClause{Needs int, Names List}
-	| TakesClause{Takes int, Names List}
-	| ProvidesClause{Provides int, Names List}
 	| MachineEntry{Doc int, Name int, Value dense.ID[Node]}
 	| CatchArm{Case int, Types List, Colon int, Body List}
 	| CaseClause{Case int, List List, Colon int, Body List}
@@ -103,17 +99,15 @@ type View =
 	| BinaryExpr{X dense.ID[Node], Op int, Y dense.ID[Node]}
 	| TryExpr{Try int, X dense.ID[Node]}
 	| CatchExpr{X dense.ID[Node], Catch int, Arms List, Rbrace int}
-	| ContextLit{Context int, Provides dense.Opt[Node], Needs dense.Opt[Node], Body dense.ID[Node]}
+	| ContextLit{Context int, Body dense.ID[Node]}
 	| ArrayType{Lbrack int, Len int, Elt dense.ID[Node]}
 	| MapType{X dense.ID[Node], Lbrack int, Key dense.ID[Node], Value dense.ID[Node], Rbrack int}
 	| FuncType{
-		Escaping int,
-		Entry    int,
-		Func     int,
-		Params   dense.ID[Node],
-		Results  dense.Opt[Node],
-		Needs    dense.Opt[Node],
-		Takes    dense.Opt[Node],
+		Entry   int,
+		Func    int,
+		Params  dense.ID[Node],
+		Results dense.Opt[Node],
+		Needs   dense.Opt[Node],
 	}
 	| StructType{Fields dense.ID[Node]}
 	| InterfaceType{Lbrace int, Members List, Rbrace int}
@@ -329,12 +323,6 @@ func ViewOf(t Tree, id dense.ID[Node]) View {
 	if k == KNeedsClause {
 		return NeedsClauseOf(t, id)
 	}
-	if k == KTakesClause {
-		return TakesClauseOf(t, id)
-	}
-	if k == KProvidesClause {
-		return ProvidesClauseOf(t, id)
-	}
 	if k == KMachineEntry {
 		return MachineEntryOf(t, id)
 	}
@@ -408,11 +396,11 @@ func Put(t mut Tree, v View) dense.ID[Node] {
 	case FuncDecl as x:
 		mkFuncDecl(t, m, wtok(x.Doc), wopt(x.Extern), x.Func, wopt(x.Recv), wid(x.Name), wopt(x.TypeParams), wid(x.Type), wopt(x.Body))
 	case ContextDecl as x:
-		mkContextDecl(t, m, wtok(x.Doc), x.Let, x.Context, wid(x.Name), wopt(x.Provides), wopt(x.Needs), wid(x.Body))
+		mkContextDecl(t, m, wtok(x.Doc), x.Let, x.Context, wid(x.Name), none, none, wid(x.Body))
 	case TestDecl as x:
 		mkTestDecl(t, m, wtok(x.Doc), x.Test, wid(x.Name), wopt(x.Params), wid(x.Body))
 	case LawDecl as x:
-		mkLawDecl(t, m, wtok(x.Doc), x.Law, wid(x.Name), wopt(x.Params), wopt(x.Body), wopt(x.Reach), x.Rewrite, wtok(x.When), wtok(x.Eq))
+		mkLawDecl(t, m, wtok(x.Doc), x.Law, wid(x.Name), wopt(x.Params), wopt(x.Body), wopt(x.Reach), x.Rewrite, none, wtok(x.Eq))
 	case LawReach as x:
 		pushList(t, x.Targets)
 		mkLawReach(t, m, wtok(x.Never), x.Word, x.Path, wtok(x.Lbrack), wtok(x.Rbrack), x.Invariant, wopt(x.Pred))
@@ -426,19 +414,13 @@ func Put(t mut Tree, v View) dense.ID[Node] {
 		mkContextEntry(t, m, wtok(x.Doc), wtok(x.Replace), wid(x.Key), wtok(x.Assign), wopt(x.Value))
 	case Field as x:
 		pushList(t, x.Names)
-		mkField(t, m, wtok(x.Doc), wopt(x.Type), wopt(x.Key), wopt(x.Any), wopt(x.Lent), wtok(x.Dots), wopt(x.Where), wtok(x.WherePos), wtok(x.PurePos), wtok(x.Own))
+		mkField(t, m, wtok(x.Doc), wopt(x.Type), wopt(x.Key), none, wopt(x.Lent), wtok(x.Dots), wopt(x.Where), wtok(x.WherePos), wtok(x.PurePos), wtok(x.Own))
 	case FieldList as x:
 		pushList(t, x.List)
 		mkFieldList(t, m, wtok(x.Opening), wtok(x.Closing))
 	case NeedsClause as x:
 		pushList(t, x.Names)
 		rec(t, KNeedsClause, uint32(x.Needs), m)
-	case TakesClause as x:
-		pushList(t, x.Names)
-		rec(t, KTakesClause, uint32(x.Takes), m)
-	case ProvidesClause as x:
-		pushList(t, x.Names)
-		rec(t, KProvidesClause, uint32(x.Provides), m)
 	case MachineEntry as x:
 		row(t, KMachineEntry, uint32(x.Name), wid(x.Value), wtok(x.Doc))
 	case CatchArm as x:
@@ -486,7 +468,7 @@ func Put(t mut Tree, v View) dense.ID[Node] {
 		pushList(t, x.Arms)
 		mkCatch(t, m, wid(x.X), x.Catch, x.Rbrace)
 	case ContextLit as x:
-		mkContextLit(t, m, x.Context, wopt(x.Provides), wopt(x.Needs), wid(x.Body))
+		mkContextLit(t, m, x.Context, none, none, wid(x.Body))
 	case ArrayType as x:
 		row(t, KArrayType, uint32(x.Lbrack), wid(x.Elt), wtok(x.Len))
 	case MapType as x:
@@ -494,7 +476,7 @@ func Put(t mut Tree, v View) dense.ID[Node] {
 		pushW(t, wid(x.Value))
 		mkIndex(t, m, KMapType, wid(x.X), x.Lbrack, x.Rbrack)
 	case FuncType as x:
-		mkFuncType(t, m, wtok(x.Escaping), wtok(x.Entry), wtok(x.Func), wid(x.Params), wopt(x.Results), wopt(x.Needs), wopt(x.Takes))
+		mkFuncType(t, m, none, wtok(x.Entry), wtok(x.Func), wid(x.Params), wopt(x.Results), wopt(x.Needs), none)
 	case StructType as x:
 		row(t, KStructType, uint32(0), wid(x.Fields), uint32(0))
 	case InterfaceType as x:

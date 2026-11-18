@@ -796,7 +796,6 @@ func walk(b mut binder, x dense.ID[syntax.Node]) {
 						release(b, pm)
 						opt(b, ft.Results)
 						opt(b, ft.Needs)
-						opt(b, ft.Takes)
 					case _:
 						walk(b, t.Value)
 					}
@@ -833,10 +832,7 @@ func walk(b mut binder, x dense.ID[syntax.Node]) {
 		release(b, pm)
 		opt(b, ft.Results)
 		opt(b, ft.Needs)
-		opt(b, ft.Takes)
 	case syntax.ContextDecl as d:
-		opt(b, d.Provides)
-		opt(b, d.Needs)
 		walk(b, d.Body)
 	case syntax.CallExpr as e:
 		// with E, F { body } is the call with(E, F) { body }: with is no

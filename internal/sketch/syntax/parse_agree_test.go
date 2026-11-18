@@ -126,8 +126,6 @@ func (d *dumper) node(depth int, n Node) {
 	case *ContextDecl:
 		d.line(depth, "ContextDecl %s doc=%d Let=%d Context=%d", at, d.doc(x.Doc), x.Let, x.Context)
 		d.node(c, x.Name)
-		d.node(c, x.Provides)
-		d.node(c, x.Needs)
 		d.node(c, x.Body)
 	case *TestDecl:
 		d.line(depth, "TestDecl %s doc=%d Test=%d", at, d.doc(x.Doc), x.Test)
@@ -135,11 +133,11 @@ func (d *dumper) node(depth int, n Node) {
 		d.node(c, x.Params)
 		d.node(c, x.Body)
 	case *LawDecl:
-		when, eq := NoPos, NoPos
+		eq := NoPos
 		if x.Rewrite != nil {
-			when, eq = x.Rewrite.When, x.Rewrite.Eq
+			eq = x.Rewrite.Eq
 		}
-		d.line(depth, "LawDecl %s doc=%d Law=%d Rewrite=%d When=%d Eq=%d", at, d.doc(x.Doc), x.Law, b01(x.Rewrite != nil), when, eq)
+		d.line(depth, "LawDecl %s doc=%d Law=%d Rewrite=%d Eq=%d", at, d.doc(x.Doc), x.Law, b01(x.Rewrite != nil), eq)
 		d.node(c, x.Name)
 		d.node(c, x.Params)
 		d.node(c, x.Body)
@@ -176,15 +174,11 @@ func (d *dumper) node(depth int, n Node) {
 		if x.Include {
 			dots = x.Dots
 		}
-		anyPos := NoPos
-		if x.Any > 0 {
-			anyPos = x.Any
-		}
 		lent := NoPos
 		if x.Lent > 0 {
 			lent = x.Lent
 		}
-		d.line(depth, "Field %s doc=%d Any=%d Lent=%d Include=%d Dots=%d WherePos=%d Pure=%d PurePos=%d Own=%d", at, d.doc(x.Doc), anyPos, lent, b01(x.Include), dots, x.WherePos, b01(x.Pure), purePos, own)
+		d.line(depth, "Field %s doc=%d Lent=%d Include=%d Dots=%d WherePos=%d Pure=%d PurePos=%d Own=%d", at, d.doc(x.Doc), lent, b01(x.Include), dots, x.WherePos, b01(x.Pure), purePos, own)
 		d.list(c, idents(x.Names))
 		d.node(c, x.Type)
 		d.node(c, x.Key)
@@ -194,12 +188,6 @@ func (d *dumper) node(depth int, n Node) {
 		d.list(c, exprs(x.List))
 	case *NeedsClause:
 		d.line(depth, "NeedsClause %s Needs=%d", at, x.Needs)
-		d.list(c, exprs(x.Names))
-	case *TakesClause:
-		d.line(depth, "TakesClause %s Takes=%d", at, x.Takes)
-		d.list(c, idents(x.Names))
-	case *ProvidesClause:
-		d.line(depth, "ProvidesClause %s Provides=%d", at, x.Provides)
 		d.list(c, exprs(x.Names))
 	case *MachineEntry:
 		d.line(depth, "MachineEntry %s doc=%d NamePos=%d Name=%s Colon=%d", at, d.doc(x.Doc), x.NamePos, x.Name, x.Colon)
@@ -290,8 +278,6 @@ func (d *dumper) node(depth int, n Node) {
 		d.list(c, exprs(x.Arms))
 	case *ContextLit:
 		d.line(depth, "ContextLit %s Context=%d", at, x.Context)
-		d.node(c, x.Provides)
-		d.node(c, x.Needs)
 		d.node(c, x.Body)
 	case *ArrayType:
 		ln := x.Len
@@ -309,11 +295,10 @@ func (d *dumper) node(depth int, n Node) {
 		if x.Entry {
 			entry = x.EntryPos
 		}
-		d.line(depth, "FuncType %s Escaping=%d Entry=%d Func=%d", at, x.Escaping, entry, x.Func)
+		d.line(depth, "FuncType %s Entry=%d Func=%d", at, entry, x.Func)
 		d.node(c, x.Params)
 		d.node(c, x.Results)
 		d.node(c, x.Needs)
-		d.node(c, x.Takes)
 	case *StructType:
 		d.line(depth, "StructType %s", at)
 		d.node(c, x.Fields)

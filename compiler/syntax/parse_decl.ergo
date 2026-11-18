@@ -240,7 +240,7 @@ func identText(p mut parser, x uint32) string {
 }
 
 // parseTypeParams parses `[T ordered]`, `[A, B]`, `[K comparable, V]`,
-// `[T lent Counter]` or `[E any, K comparable]` with Go's grouping.
+// or `[T lent Counter]` with Go's grouping.
 func parseTypeParams(p mut parser) uint32 {
 	let open = want(p, LBrack)
 	let lm = mark(p.t)
@@ -268,18 +268,6 @@ func parseTypeParams(p mut parser) uint32 {
 	}
 	if p.failed {
 		return noNode
-	}
-	// `any` ends a group of unconstrained parameters before a constrained
-	// group: `[E any, K comparable]`.
-	for j in lm..mark(p.t)-1 {
-		let f = p.t.stack[j]
-		let g = p.t.stack[j+1]
-		let ft = fixed(p.t, f, 10, 1)
-		let gt = fixed(p.t, g, 10, 1)
-		if ft != none && identIs(p, ft-uint32(1), "any") && gt != none && !identIs(p, gt-uint32(1), "any") {
-			setFixed(&p.t, f, 10, 3, ft)
-			setFixed(&p.t, f, 10, 1, none)
-		}
 	}
 	if p.tk != RBrack {
 		expected(p, "expected \"]\" or \",\", found ")
@@ -518,7 +506,7 @@ func parseFieldDecl(p mut parser, doc uint32) uint32 {
 }
 
 func groupsName(k uint8) bool {
-	k == Comma || k == Ident || k == LBrack || k == Mul || k == Func || k == Escaping || k == LParen || k == Go
+	k == Comma || k == Ident || k == LBrack || k == Mul || k == Func || k == LParen || k == Go
 }
 
 // parseMembersType parses the braced body of `type T { … }`: a record of
@@ -883,8 +871,8 @@ func parseTestDecl(p mut parser, doc uint32) uint32 {
 }
 
 // parseLawDecl parses `law Name(params) { body }`, top-level (top) or a
-// member of an operation type, and the rewrite form `law L(params) [when
-// R() == C] { lhs } == { rhs }`, whose body holds the guard, lhs and rhs.
+// member of an operation type, and the rewrite form `law L(params) { lhs }
+// == { rhs }`, whose body holds lhs and rhs.
 func parseLawDecl(p mut parser, doc uint32, top bool) uint32 {
 	let lawTok = want(p, Law)
 	let name = parseIdent(p)
@@ -892,26 +880,12 @@ func parseLawDecl(p mut parser, doc uint32, top bool) uint32 {
 		errorAt(p, pos(p), 1, "a law has no type parameters; state it at concrete types, or as a member of the protocol's operation type")
 	}
 	let params = parseParameters(p, true, false)
-	let mut when = none
-	let mut guard = noNode
-	if isWord(p, "when") {
-		when = someTok(p.i)
-		next(p)
-		let saved = p.exprLev
-		p.exprLev = -1
-		guard = parseExpr(p)
-		p.exprLev = saved
-	}
 	let lhs = parseBlock(p)
-	if p.tk != Eql && when == none {
+	if p.tk != Eql {
 		return mkLawDecl(&p.t, mark(p.t), doc, lawTok, name, some(params), some(lhs), none, false, none, none)
 	}
 	if top {
 		errorAt(p, tpos(p, lawTok), 3, "a rewrite law is a member of an operation type; a top-level law has no operations to rewrite")
-	}
-	if p.tk != Eql {
-		errorAt(p, pos(p), 1, "expected == { … } after a guarded law's block; a law with when is a rewrite law, { lhs } == { rhs }")
-		return noNode
 	}
 	let eq = someTok(p.i)
 	next(p)
@@ -920,13 +894,10 @@ func parseLawDecl(p mut parser, doc uint32, top bool) uint32 {
 		return noNode
 	}
 	let bm = mark(p.t)
-	if guard != noNode {
-		pushW(&p.t, row(&p.t, KExprStmt, uint32(0), guard, none))
-	}
 	pushW(&p.t, lhs)
 	pushW(&p.t, rhs)
 	let body = mkBlock(&p.t, bm, int(p.t.tok[int(lhs)]), int(fixed(p.t, rhs, 1, 0)))
-	mkLawDecl(&p.t, mark(p.t), doc, lawTok, name, some(params), some(body), none, true, when, eq)
+	mkLawDecl(&p.t, mark(p.t), doc, lawTok, name, some(params), some(body), none, true, none, eq)
 }
 
 // parseLetDecl parses `let [mut] Pattern {, Pattern} [Type] [= e]`. At
@@ -977,13 +948,11 @@ func parseLetDecl(p mut parser, doc uint32, top bool) uint32 {
 			}
 			// The literal's parts move to the declaration, and its row goes.
 			let ctxTok = int(p.t.tok[int(w)])
-			let prov = fixed(p.t, w, 3, 0)
-			let nds = fixed(p.t, w, 3, 1)
 			let body = fixed(p.t, w, 3, 2)
 			dropLast(&p.t)
 			let name = p.t.stack[pm]
 			cutStack(&p.t, pm)
-			return mkContextDecl(&p.t, pm, doc, letTok, ctxTok, name, prov, nds, body)
+			return mkContextDecl(&p.t, pm, doc, letTok, ctxTok, name, none, none, body)
 		}
 		value = some(parseExpr(p))
 	}

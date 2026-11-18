@@ -246,7 +246,7 @@ func CatchExprOf(t Tree, id dense.ID[Node]) CatchExpr {
 func ContextLitOf(t Tree, id dense.ID[Node]) ContextLit {
 	let i = uint32(dense.Index(id))
 	let tok = t.tok[int(i)]
-	ContextLit{Context: int(tok), Provides: onid(t, fixed(t, i, 3, 0)), Needs: onid(t, fixed(t, i, 3, 1)), Body: nid(t, fixed(t, i, 3, 2))}
+	ContextLit{Context: int(tok), Body: nid(t, fixed(t, i, 3, 2))}
 }
 
 // ArrayTypeOf reads a row of kind KArrayType.
@@ -261,7 +261,7 @@ func ArrayTypeOf(t Tree, id dense.ID[Node]) ArrayType {
 // FuncTypeOf reads a row of kind KFuncType.
 func FuncTypeOf(t Tree, id dense.ID[Node]) FuncType {
 	let i = uint32(dense.Index(id))
-	FuncType{Escaping: otok(fixed(t, i, 7, 0)), Entry: otok(fixed(t, i, 7, 1)), Func: otok(fixed(t, i, 7, 2)), Params: nid(t, fixed(t, i, 7, 3)), Results: onid(t, fixed(t, i, 7, 4)), Needs: onid(t, fixed(t, i, 7, 5)), Takes: onid(t, fixed(t, i, 7, 6))}
+	FuncType{Entry: otok(fixed(t, i, 7, 1)), Func: otok(fixed(t, i, 7, 2)), Params: nid(t, fixed(t, i, 7, 3)), Results: onid(t, fixed(t, i, 7, 4)), Needs: onid(t, fixed(t, i, 7, 5))}
 }
 
 // StructTypeOf reads a row of kind KStructType.
@@ -326,7 +326,6 @@ func FieldOf(t Tree, id dense.ID[Node]) Field {
 		Names:    listAt(t, i, 0, items(t, i, 10)),
 		Type:     onid(t, fixed(t, i, 10, 1)),
 		Key:      onid(t, fixed(t, i, 10, 2)),
-		Any:      onid(t, fixed(t, i, 10, 3)),
 		Lent:     onid(t, fixed(t, i, 10, 4)),
 		Dots:     otok(fixed(t, i, 10, 5)),
 		Where:    onid(t, fixed(t, i, 10, 6)),
@@ -347,20 +346,6 @@ func NeedsClauseOf(t Tree, id dense.ID[Node]) NeedsClause {
 	let i = uint32(dense.Index(id))
 	let tok = t.tok[int(i)]
 	NeedsClause{Needs: int(tok), Names: listAt(t, i, 0, items(t, i, 0))}
-}
-
-// TakesClauseOf reads a row of kind KTakesClause.
-func TakesClauseOf(t Tree, id dense.ID[Node]) TakesClause {
-	let i = uint32(dense.Index(id))
-	let tok = t.tok[int(i)]
-	TakesClause{Takes: int(tok), Names: listAt(t, i, 0, items(t, i, 0))}
-}
-
-// ProvidesClauseOf reads a row of kind KProvidesClause.
-func ProvidesClauseOf(t Tree, id dense.ID[Node]) ProvidesClause {
-	let i = uint32(dense.Index(id))
-	let tok = t.tok[int(i)]
-	ProvidesClause{Provides: int(tok), Names: listAt(t, i, 0, items(t, i, 0))}
 }
 
 // MachineEntryOf reads a row of kind KMachineEntry.
@@ -471,7 +456,7 @@ func FuncDeclOf(t Tree, id dense.ID[Node]) FuncDecl {
 func ContextDeclOf(t Tree, id dense.ID[Node]) ContextDecl {
 	let i = uint32(dense.Index(id))
 	let tok = t.tok[int(i)]
-	ContextDecl{Doc: otok(fixed(t, i, 6, 0)), Let: int(tok), Context: int(fixed(t, i, 6, 1)), Name: nid(t, fixed(t, i, 6, 2)), Provides: onid(t, fixed(t, i, 6, 3)), Needs: onid(t, fixed(t, i, 6, 4)), Body: nid(t, fixed(t, i, 6, 5))}
+	ContextDecl{Doc: otok(fixed(t, i, 6, 0)), Let: int(tok), Context: int(fixed(t, i, 6, 1)), Name: nid(t, fixed(t, i, 6, 2)), Body: nid(t, fixed(t, i, 6, 5))}
 }
 
 // TestDeclOf reads a row of kind KTestDecl.
@@ -493,7 +478,6 @@ func LawDeclOf(t Tree, id dense.ID[Node]) LawDecl {
 		Body:    onid(t, fixed(t, i, 8, 3)),
 		Reach:   onid(t, fixed(t, i, 8, 4)),
 		Rewrite: flag(fixed(t, i, 8, 5)),
-		When:    otok(fixed(t, i, 8, 6)),
 		Eq:      otok(fixed(t, i, 8, 7)),
 	}
 }

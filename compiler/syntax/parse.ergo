@@ -232,6 +232,14 @@ func dropCR(s string) string {
 }
 
 // isWord reports the current token an identifier spelled w.
+// The S001 texts of the two spellings own replaced (q168): takes and
+// escaping are no keywords, and the parser knows them only in their old
+// positions, to say what to write (the Go parser's oldTakesText and
+// oldEscapingText).
+let oldTakesText = "takes is gone: write own before the type of each parameter the callee keeps, as in r own Res, and before an operation that keeps its receiver, as in own Close()"
+
+let oldEscapingText = "escaping is gone: write own before a parameter's function type, as in f own func() int; a field's or a result's function type is kept already, so write it bare"
+
 func isWord(p mut parser, w string) bool {
 	if p.tk != Ident {
 		return false

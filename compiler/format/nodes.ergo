@@ -318,10 +318,6 @@ func fieldList(p mut Printer, l int, open string, close string) {
 		let f = fields[i]
 		let names = p.ks(f, "Names")
 		p.identList(names, !p.ListIndented)
-		if p.at(f, "Any") > 0 {
-			p.space()
-			p.token(p.at(f, "Any"), "any")
-		}
 		if p.at(f, "Lent") > 0 {
 			p.space()
 			p.token(p.at(f, "Lent"), "lent")
@@ -352,7 +348,7 @@ func fieldList(p mut Printer, l int, open string, close string) {
 	}, p.at(l, "Closing"), close)
 }
 
-// signature prints `(params) [Result] [fails …] [needs …] [takes …]`.
+// signature prints `(params) [Result] [fails …] [needs …]`.
 func signature(p mut Printer, ft int) {
 	p.fieldList(p.k(ft, "Params"), "(", ")")
 	if p.hasK(ft, "Results") {
@@ -364,16 +360,6 @@ func signature(p mut Printer, ft int) {
 	if p.hasK(ft, "Needs") {
 		p.space()
 		p.needsClause(p.k(ft, "Needs"))
-	}
-	if p.hasK(ft, "Takes") {
-		let tk = p.k(ft, "Takes")
-		p.space()
-		p.token(p.at(tk, "Takes"), "takes")
-		let names = p.ks(tk, "Names")
-		if len(names) > 0 {
-			p.space()
-			p.identList(names, true)
-		}
 	}
 }
 
@@ -636,16 +622,10 @@ func memberLaw(p mut Printer, l int) {
 	p.space()
 	if p.hasK(l, "Rewrite") {
 		// The rewrite form (types.md, Laws 14): its Body is synthetic, the
-		// guard (when written) then the left and right blocks.
+		// left and right blocks.
 		let r = p.k(l, "Rewrite")
 		let stmts = p.ks(p.k(l, "Body"), "List")
 		let n = len(stmts)
-		if p.at(r, "When") != NoPos {
-			p.token(p.at(r, "When"), "when")
-			p.space()
-			p.expr(p.k(stmts[0], "X"))
-			p.space()
-		}
 		p.lawBody(stmts[n-2])
 		p.space()
 		p.token(p.at(r, "Eq"), "==")
@@ -656,20 +636,10 @@ func memberLaw(p mut Printer, l int) {
 	p.lawBody(p.k(l, "Body"))
 }
 
-// printContext prints `context [provides …] [needs …] { entries }` of owner, a
-// context declaration or literal.
+// printContext prints `context { entries }` of owner, a context
+// declaration or literal.
 func printContext(p mut Printer, contextPos int, owner int) {
 	p.token(contextPos, "context")
-	if p.hasK(owner, "Provides") {
-		let pr = p.k(owner, "Provides")
-		p.space()
-		p.token(p.at(pr, "Provides"), "provides")
-		p.row(p.ks(pr, "Names"))
-	}
-	if p.hasK(owner, "Needs") {
-		p.space()
-		p.needsClause(p.k(owner, "Needs"))
-	}
 	p.space()
 	let b = p.k(owner, "Body")
 	let entries = p.ks(b, "Entries")
@@ -1156,10 +1126,6 @@ func call(p mut Printer, x int, depth int) {
 }
 
 func funcType(p mut Printer, t int) {
-	if p.at(t, "Escaping") >= 0 {
-		p.token(p.at(t, "Escaping"), "escaping")
-		p.space()
-	}
 	if p.fl(t, "Entry") {
 		p.token(p.at(t, "EntryPos"), "entry")
 		p.space()

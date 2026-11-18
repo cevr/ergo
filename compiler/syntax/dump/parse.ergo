@@ -156,8 +156,6 @@ func node(d mut dumper, depth int, id dense.ID[syntax.Node]) {
 	case syntax.ContextDecl as x:
 		line(d, depth, "ContextDecl "+a+" doc="+itoa(x.Doc)+" Let="+itoa(tp(d, x.Let))+" Context="+itoa(tp(d, x.Context)))
 		node(d, c, x.Name)
-		opt(d, c, x.Provides)
-		opt(d, c, x.Needs)
 		node(d, c, x.Body)
 	case syntax.TestDecl as x:
 		line(d, depth, "TestDecl "+a+" doc="+itoa(x.Doc)+" Test="+itoa(tp(d, x.Test)))
@@ -165,7 +163,7 @@ func node(d mut dumper, depth int, id dense.ID[syntax.Node]) {
 		opt(d, c, x.Params)
 		node(d, c, x.Body)
 	case syntax.LawDecl as x:
-		line(d, depth, "LawDecl "+a+" doc="+itoa(x.Doc)+" Law="+itoa(tp(d, x.Law))+" Rewrite="+b01(x.Rewrite)+" When="+itoa(tp(d, x.When))+" Eq="+itoa(tp(d, x.Eq)))
+		line(d, depth, "LawDecl "+a+" doc="+itoa(x.Doc)+" Law="+itoa(tp(d, x.Law))+" Rewrite="+b01(x.Rewrite)+" Eq="+itoa(tp(d, x.Eq)))
 		node(d, c, x.Name)
 		opt(d, c, x.Params)
 		opt(d, c, x.Body)
@@ -188,7 +186,7 @@ func node(d mut dumper, depth int, id dense.ID[syntax.Node]) {
 		list(d, c, x.Keys)
 		opt(d, c, x.Value)
 	case syntax.Field as x:
-		line(d, depth, "Field "+a+" doc="+itoa(x.Doc)+" Any="+itoa(optPos(d, x.Any))+" Lent="+itoa(optPos(d, x.Lent))+" Include="+b01(x.Dots >= 0)+" Dots="+itoa(tp(d, x.Dots))+" WherePos="+itoa(zp(d, x.WherePos))+" Pure="+b01(x.PurePos >= 0)+" PurePos="+itoa(tp(d, x.PurePos))+" Own="+itoa(tp(d, x.Own)))
+		line(d, depth, "Field "+a+" doc="+itoa(x.Doc)+" Lent="+itoa(optPos(d, x.Lent))+" Include="+b01(x.Dots >= 0)+" Dots="+itoa(tp(d, x.Dots))+" WherePos="+itoa(zp(d, x.WherePos))+" Pure="+b01(x.PurePos >= 0)+" PurePos="+itoa(tp(d, x.PurePos))+" Own="+itoa(tp(d, x.Own)))
 		list(d, c, x.Names)
 		opt(d, c, x.Type)
 		opt(d, c, x.Key)
@@ -198,12 +196,6 @@ func node(d mut dumper, depth int, id dense.ID[syntax.Node]) {
 		list(d, c, x.List)
 	case syntax.NeedsClause as x:
 		line(d, depth, "NeedsClause "+a+" Needs="+itoa(tp(d, x.Needs)))
-		list(d, c, x.Names)
-	case syntax.TakesClause as x:
-		line(d, depth, "TakesClause "+a+" Takes="+itoa(tp(d, x.Takes)))
-		list(d, c, x.Names)
-	case syntax.ProvidesClause as x:
-		line(d, depth, "ProvidesClause "+a+" Provides="+itoa(tp(d, x.Provides)))
 		list(d, c, x.Names)
 	case syntax.MachineEntry as x:
 		line(d, depth, "MachineEntry "+a+" doc="+itoa(x.Doc)+" NamePos="+itoa(tp(d, x.Name))+" Name="+syntax.TokText(d.p, x.Name)+" Colon="+itoa(tp(d, x.Name+1)))
@@ -279,8 +271,6 @@ func node(d mut dumper, depth int, id dense.ID[syntax.Node]) {
 		list(d, c, x.Arms)
 	case syntax.ContextLit as x:
 		line(d, depth, "ContextLit "+a+" Context="+itoa(tp(d, x.Context)))
-		opt(d, c, x.Provides)
-		opt(d, c, x.Needs)
 		node(d, c, x.Body)
 	case syntax.ArrayType as x:
 		let ln = if x.Len < 0 { "-" } else { syntax.TokText(d.p, x.Len) }
@@ -292,11 +282,10 @@ func node(d mut dumper, depth int, id dense.ID[syntax.Node]) {
 		node(d, c, x.Key)
 		node(d, c, x.Value)
 	case syntax.FuncType as x:
-		line(d, depth, "FuncType "+a+" Escaping="+itoa(tp(d, x.Escaping))+" Entry="+itoa(tp(d, x.Entry))+" Func="+itoa(tp(d, x.Func)))
+		line(d, depth, "FuncType "+a+" Entry="+itoa(tp(d, x.Entry))+" Func="+itoa(tp(d, x.Func)))
 		node(d, c, x.Params)
 		opt(d, c, x.Results)
 		opt(d, c, x.Needs)
-		opt(d, c, x.Takes)
 	case syntax.StructType as x:
 		line(d, depth, "StructType "+a)
 		node(d, c, x.Fields)
