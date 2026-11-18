@@ -123,10 +123,10 @@ test SamplesMatchSometimes {
 // SearchSkipsImpossibleStarts catches R1-literal-machine: Boolean-only
 // agreement cannot see a correct but unaccelerated literal search.
 test SearchSkipsImpossibleStarts {
-	let literal = NewSearchCompiled(syntax.Literal("cat"))
-	let yes = literal.Measure("the cat sat")
+	let lit = NewSearchCompiled(syntax.Literal("cat"))
+	let yes = lit.Measure("the cat sat")
 	assert yes.Matched && yes.Starts == 0 && yes.Transitions == 0
-	let no = literal.Measure("the dog sat")
+	let no = lit.Measure("the dog sat")
 	assert !no.Matched && no.Starts == 0 && no.Transitions == 0
 	let partial = NewSearchCompiled(try syntax.Parse("cat[sz]"))
 	let absent = partial.Measure("the dog sat")

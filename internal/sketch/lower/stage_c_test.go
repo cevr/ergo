@@ -50,7 +50,7 @@ func TestErgoRunFunctionTails(t *testing.T) {
 func value() int { 42 }
 func small() int8 { -128 }
 func early(n int) int { if n < 0 { return 0 }; n }
-func literal() int { let f = func() int { 7 }; f() }
+func viaLiteral() int { let f = func() int { 7 }; f() }
 func n123() int { 123 }
 func ignored() { n123() }
 func id[T](v T) T { return v }
@@ -60,7 +60,7 @@ func through() int fails Failed { fail() }
 func main() needs Console {
 	ignored()
 	ignoredFunction()
-	if value() == 42 && int(small()) == -128 && early(3) == 3 && literal() == 7 {
+	if value() == 42 && int(small()) == -128 && early(3) == 3 && viaLiteral() == 7 {
 		Console.Println("tails")
 	}
 	let n = through() catch { case Failed: 9 }

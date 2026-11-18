@@ -122,14 +122,14 @@ law ProgramIsLinear(seed int) {
 // Reuse the matcher after another text; it must hold no scan workspace.
 law SearchAgreesWithReferences(seed int, text string) {
 	let p = syntax.Sample(seed)
-	let literal = syntax.Literal(syntax.SampleText(seed))
+	let lit = syntax.Literal(syntax.SampleText(seed))
 	let head = syntax.Literal("aa")
 	for pattern in []syntax.Node{
-		p, literal,
+		p, lit,
 		syntax.Cat{Parts: []syntax.Node{head, p}},
 		syntax.Alt{Left: syntax.Cat{Parts: []syntax.Node{head, p}}, Right: syntax.Cat{Parts: []syntax.Node{syntax.Literal("ab"), p}}},
-		syntax.Quest{Of: literal},
-		syntax.Plus{Of: literal},
+		syntax.Quest{Of: lit},
+		syntax.Plus{Of: lit},
 		syntax.Cat{Parts: []syntax.Node{syntax.Quest{Of: head}, p}},
 	} {
 		let fast = NewSearchCompiled(pattern)
