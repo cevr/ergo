@@ -111,17 +111,29 @@ func viewCase(r *rand.Rand, k int, ieeeCurrent bool) (string, bool) {
 // hostViewLowering "copy" take neither. A failing seed prints the program and
 // the replay command.
 //
+// Each site is a function of its own, so the IR path (VIEW-IR) takes each
+// one it can: LowerIR's run build takes a view, in its IR or in a body it
+// keeps in source form, exactly where the model admits one, and its test
+// build takes the guarded copies in source form (the IR refuses a guarded
+// operand); some site of some seed must take its view in an IR body.
+//
 // Mutants it alone catches: view-on-assumed (a stale guard line acts),
 // view-on-unmarked-row (a vouched row with no View takes one),
 // view-in-test-build, view-switch-ignored and view-not-whole-operand (a
-// call with no view form takes one).
+// call with no view form takes one), view-ir-copies (the IR's host call
+// passes a view site's slice operand as the walk's copy, not BytesView)
+// and view-ir-slice-refused (the IR refuses a slice parameter, so no view
+// is in an IR body).
 func TestHostViewAgrees(t *testing.T) {
 	var ieee gofacts.Row
 	for _, r := range gofacts.Of("hash/crc32.ChecksumIEEE") {
 		ieee = r
 	}
-	saved := shippedLedger
-	t.Cleanup(func() { shippedLedger = saved })
+	saved, savedInline := shippedLedger, inlineLowering
+	t.Cleanup(func() { shippedLedger, inlineLowering = saved, savedInline })
+	// Each site is a function of its own; Ergo's inliner would copy a
+	// site into its caller, and the model counts sites.
+	inlineLowering = "call"
 	count := func(o *lowered, s string) int {
 		n := 0
 		for _, f := range o.files {
@@ -131,6 +143,7 @@ func TestHostViewAgrees(t *testing.T) {
 		}
 		return n
 	}
+	irViews := 0
 	for _, seed := range importGoSeeds(1, 2, 3, 4) {
 		r := rand.New(rand.NewPCG(seed, 0x71e3))
 		ieeeCurrent := seed%2 == 0 // half the seeds make ChecksumIEEE's line stale
@@ -146,12 +159,14 @@ func TestHostViewAgrees(t *testing.T) {
 		shippedLedger = func() string { return FormatLedger(entries) }
 		var body, result strings.Builder
 		want := 0
+		viewAt := map[string]bool{}
 		for k := range 8 {
 			line, view := viewCase(r, k, ieeeCurrent)
-			body.WriteString(line)
-			fmt.Fprintf(&result, `\(v%d)`, k)
+			fmt.Fprintf(&body, "func f%d(s string) string needs go.Foreign {\n%s\t\"\\(v%d)\"\n}\n\n", k, line, k)
+			fmt.Fprintf(&result, `\(f%d(s))`, k)
 			if view {
 				want++
+				viewAt[fmt.Sprintf("f%d", k)] = true
 			}
 		}
 		var imports strings.Builder
@@ -160,7 +175,7 @@ func TestHostViewAgrees(t *testing.T) {
 				imports.WriteString("import " + p + "\n")
 			}
 		}
-		src := imports.String() + "\nfunc f(s string) string needs go.Foreign {\n" + body.String() + "\t\"" + result.String() + "\"\n}\n\nfunc main() needs Console | go.Foreign {\n\tConsole.Println(f(\"ab\"))\n}\n"
+		src := imports.String() + "\n" + body.String() + "func f(s string) string needs go.Foreign {\n\t\"" + result.String() + "\"\n}\n\nfunc main() needs Console | go.Foreign {\n\tConsole.Println(f(\"ab\"))\n}\n"
 		replay := fmt.Sprintf("seed %d (go test -run TestHostViewAgrees -importgo.seed %d ./internal/sketch/lower); ChecksumIEEE's line current: %v\n%s", seed, seed, ieeeCurrent, src)
 		file, err := syntax.Parse(src)
 		if err != nil {
@@ -193,5 +208,46 @@ func TestHostViewAgrees(t *testing.T) {
 			t.Errorf("the reference takes %d views\n%s", n, replay)
 		}
 		typecheckGo(t, []*lowered{run, test})
+		// The IR path: views in its IR and in the bodies it keeps.
+		irCount := func(tests bool) (views, guards int, ir map[string]bool) {
+			lower := LowerIR
+			if tests {
+				lower = LowerIRTests
+			}
+			files, rep, err := lower(u)
+			if err != nil {
+				t.Fatalf("%v\n%s", err, replay)
+			}
+			ir = map[string]bool{}
+			for _, name := range rep.IR {
+				ir[name] = true
+			}
+			for _, f := range files {
+				switch {
+				case f.Path == IRFileName:
+					views += bytes.Count(f.Data, []byte(`"BytesView"`))
+					guards += bytes.Count(f.Data, []byte(`"GuardBytes"`))
+				case strings.HasSuffix(f.Path, ".go"):
+					views += bytes.Count(f.Data, []byte(".BytesView("))
+					guards += bytes.Count(f.Data, []byte(".GuardBytes("))
+				}
+			}
+			return views, guards, ir
+		}
+		if v, g, ir := irCount(false); v != want || g != 0 {
+			t.Errorf("the IR path's run build takes %d views and %d guarded copies; the model %d and 0\n%s", v, g, want, replay)
+		} else {
+			for name := range viewAt {
+				if ir[name] {
+					irViews++
+				}
+			}
+		}
+		if v, g, _ := irCount(true); v != 0 || g != want {
+			t.Errorf("the IR path's test build takes %d views and %d guarded copies; the model 0 and %d\n%s", v, g, want, replay)
+		}
+	}
+	if irViews == 0 {
+		t.Error("no seed takes a view in an IR body: the property does not reach the IR's view form")
 	}
 }

@@ -9,8 +9,15 @@ package lower
 //
 // A call of a Go function of import go (gocall.go) is a call of its Go
 // target by its import path ("pcall"), as goCall writes it, when every
-// parameter and result is a Go basic type: no copy, no adapter, no error
-// and no poll (a host call is not an interruption point; runtime.md). A Go
+// parameter is a Go basic type or a slice of one and every result a Go
+// basic type: no adapter, no error and no poll (a host call is not an
+// interruption point; runtime.md). A slice operand is the value walk's
+// (values.go): Go's slices.Clone where the value rule copies it, none
+// where a reads fact or freshness spares the copy, and host-view's view
+// of a string's bytes in a run build (VIEW-IR; view.go). A test build's
+// guarded operand, a view's guarded copy or a reads operand's compare
+// after the call, keeps the body's source form, which writes the compare
+// (gocall.go compareReads). A Go
 // function with several results is bound by one "tdef", Go's own
 // `a, b := f(…)`: a let that destructures it binds its names there, and
 // any other use reads the results into the tuple's struct.
@@ -22,6 +29,7 @@ package lower
 // writes.
 
 import (
+	"slices"
 	"strings"
 
 	"ergo.local/prototype/internal/sketch/check"
@@ -163,7 +171,7 @@ func (b *irBuilder) hostTarget(x *syntax.CallExpr, c *check.Call, f *check.Func,
 		irNo("call of a Go package function")
 	}
 	for _, q := range f.Sig.Params {
-		if !hostBasic(q.Type) {
+		if !hostBasic(q.Type) && !b.hostSlice(q.Type, x) {
 			irNo("call of a Go package function")
 		}
 	}
@@ -175,8 +183,48 @@ func (b *irBuilder) hostTarget(x *syntax.CallExpr, c *check.Call, f *check.Func,
 	path, goName := f.Decl.Extern.Split()
 	name := b.l.hostPkg(path, x)
 	b.keepImport("var _ = " + name + "." + goName)
-	pre, args := b.operands(x.Args) // ir_fail.go
+	pre, args := b.hostOperands(x.Args, p)
 	return pre, &irExpr{K: "pcall", Pos: p, T: path, Name: goName, Args: args}
+}
+
+// hostSlice reports a slice of a Go basic type that Go spells as its own
+// type: []T, not a defined slice type.
+func (b *irBuilder) hostSlice(t check.Type, site syntax.Node) bool {
+	s, ok := t.(*check.Slice)
+	return ok && hostBasic(s.Elem) && b.goType(t, site) == "[]"+b.goType(s.Elem, site)
+}
+
+// hostOperands are a Go call's operands, after their statements: each as
+// operands lowers it, except a view site (the value walk's viewOK), whose
+// string the run build passes as runtime/v1's BytesView, the string's own
+// bytes (view.go viewOperand). A test build's guarded operand is refused
+// (see the top of the file).
+func (b *irBuilder) hostOperands(list []syntax.Expr, p irPos) ([]*irStmt, []*irExpr) {
+	if b.l.vals == nil {
+		return b.operands(list) // ir_fail.go
+	}
+	lowered := slices.Clone(list)
+	views := make([]bool, len(list))
+	for i, a := range list {
+		if _, ok := b.l.vals.reads[a]; ok {
+			irNo("Go operand compared after the call (test build)")
+		}
+		site, ok := b.l.vals.view[a]
+		if !ok {
+			continue
+		}
+		if site.guard {
+			irNo("Go operand compared after the call (test build)")
+		}
+		lowered[i], views[i] = site.str, true
+	}
+	pre, args := b.operands(lowered) // ir_fail.go
+	for i, v := range views {
+		if v {
+			args[i] = &irExpr{K: "pcall", Pos: p, T: runtimeImport, Name: "BytesView", Args: []*irExpr{args[i]}}
+		}
+	}
+	return pre, args
 }
 
 // letTuple lowers `let (a, b) = x` and `let a, b = x` of the tuple x:
