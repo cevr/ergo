@@ -48,7 +48,14 @@ func GenerateGoCalls(seed uint64) string {
 	hk := 1 + r.IntN(3)
 	fmt.Fprintf(&b, "func hold(f own go.Ref[os.File], k int) int needs Console | go.Foreign {\n\tConsole.Println(\"held \\(k)\")\n\tif k > %d {\n\t\treturn k\n\t}\n\tk + %d\n}\n\n", hk, hk)
 	b.WriteString("func opened(k int) int fails go.Error needs Console | go.Foreign {\n\tlet f = try os.Open(\"/dev/null\")\n\thold(f, k)\n}\n\n")
+	// Go cells by address (IR-GOMETHOD): go.New is Go's new(T), each
+	// call a cell of its own, the one in the loop's body a new cell each
+	// iteration; the methods are sync/atomic's on the go.Ref. A cell
+	// shared across iterations, or a lost Add or Swap, changes the sum.
+	ck := 2 + r.IntN(5)
+	fmt.Fprintf(&b, "func cells(n int) int64 {\n\tlet first = go.New[atomic.Int64]()\n\tlet flag = go.New[atomic.Bool]()\n\tlet mut total int64 = 0\n\tfor _ in 0..n {\n\t\tlet c = go.New[atomic.Int64]()\n\t\t_ = c.Add(%d)\n\t\t_ = first.Add(1)\n\t\tif flag.Swap(true) {\n\t\t\ttotal = total + 1000\n\t\t}\n\t\ttotal = total + c.Load()\n\t}\n\ttotal * 100 + first.Load()\n}\n\n", ck)
 	b.WriteString("func main() needs Console | go.Foreign {\n")
+	b.WriteString("\tConsole.Println(\"cells \\(cells(3)) \\(cells(0))\")\n")
 	for k := 0; k < 4; k += 1 + r.IntN(2) {
 		fmt.Fprintf(&b, "\tlet h%d = opened(%d) catch {\n\tcase go.Error:\n\t\t0\n\t}\n\tConsole.Println(\"hold \\(h%d)\")\n", k, k, k)
 	}
@@ -67,5 +74,6 @@ func GenerateGoCalls(seed uint64) string {
 			head.WriteString("import go " + pkg + "\n")
 		}
 	}
+	head.WriteString("import go sync/atomic\n")
 	return head.String() + "\n" + b.String()
 }

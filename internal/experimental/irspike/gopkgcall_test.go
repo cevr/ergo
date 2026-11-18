@@ -17,9 +17,11 @@ import (
 // (sort.Search, strings.Map, strings.IndexFunc) all run from the IR. A
 // failing seed prints the Ergo source, both outcomes and its replay
 // command. hold, a frame that owns a Go resource, gets an IR body and an
-// IR release helper (Go's Close). Mutants f7g-callback-refused (the
-// adapter refused) and f7g-host-close-text (a Go value's Close left to Go
-// text) fail it. (I-FLIP: FORK's TestIRGoCallsMatchSource, renamed beside
+// IR release helper (Go's Close). cells makes Go cells with go.New, one
+// a loop iteration, and calls sync/atomic's methods on them: an IR body
+// too (IR-GOMETHOD). Mutants f7g-callback-refused (the adapter refused),
+// f7g-host-close-text (a Go value's Close left to Go text) and
+// f7m-gonew-refused (go.New left to the emitter) fail it. (I-FLIP: FORK's TestIRGoCallsMatchSource, renamed beside
 // SP4's test of that name.)
 //
 // It builds Go for the reason needsBuild gives: the question is what the
@@ -45,7 +47,7 @@ func TestIRGoPackageCallsMatchSource(t *testing.T) {
 		if a != b {
 			t.Fatalf("seed %d: the paths differ\nsource: %+v\nir:     %+v\n%s\n%s", seed, a, b, replay, text)
 		}
-		want := []string{"hold"}
+		want := []string{"hold", "cells"}
 		for i := 0; strings.Contains(text, fmt.Sprintf("func go%d(", i)); i++ {
 			want = append(want, fmt.Sprintf("go%d", i))
 		}
