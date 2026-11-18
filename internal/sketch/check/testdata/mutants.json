@@ -3389,6 +3389,7 @@
       "killers": [
         "internal/sketchfront:TestStdSnapshotIsCurrent"
       ]
-    }
+    },
+    {"name":"dtf-typeparam-admitted","origin":"wf10 DTF1","file":"internal/sketch/check/builtin.go","from":"\t\tcase *TypeParam:\n\t\t\tp = u\n\t\t\treturn\n","to":"\t\tcase *TypeParam:\n\t\t\t_ = u\n\t\t\treturn\n","rule":"types.md Text forms: the text of a type parameter's value depends on its argument: S108, write \\(literal(v)) with [T printable] (DTF2).","killers":["check:TestInterpolationDomain"]}
   ]
 }

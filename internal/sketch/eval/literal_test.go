@@ -82,12 +82,10 @@ func literalSeed(t *testing.T, m *sketchtest.LiteralModule) {
 		text := lines[at]
 		texts[i] = text
 		next := at + 1
-		if !v.Basic {
-			if lines[next] != text {
-				fail("value %d (%s): \\(v) is %q, literal(v) %q", i, v.Type, lines[next], text)
-			}
-			next++
+		if !v.Basic && lines[next] != text {
+			fail("value %d (%s): \\(v) is %q, literal(v) %q", i, v.Type, lines[next], text)
 		}
+		next++
 		if v.Kinds != "" {
 			own := lines[next]
 			if !strings.Contains(text, "kinds.") || strings.ReplaceAll(text, "kinds.", "") != own {
