@@ -1688,7 +1688,7 @@ The standard library is an ordinary set of packages ([NORTH_STAR.md](../../NORTH
 | `internal/sketch/lower/getmatch.go:getPattern` | `Some`'s `Value`, the comma-ok form of `Get` |
 | `internal/sketch/lower/gocall.go:isOptionType` | `Option` |
 | `internal/sketch/lower/library.go:hostProvides` | `Console`, `Ambient` |
-| `internal/sketch/lower/ir_literal.go:literalTypeText` | a prelude type, written unqualified in a literal's text |
+| `internal/sketch/lower/ir_literal.go:writeTypeText` | a prelude type, written unqualified in a literal's text |
 | `internal/sketch/lower/literal.go:lowerer.ergoType` | a prelude type, written unqualified |
 | `internal/sketch/lower/module.go:lowerer.hostFields` | `Console`, `Ambient` |
 | `internal/tsproj/project.go:emitter.declare` | `Wire` |
