@@ -18,7 +18,7 @@ func assigned(xs []string) Names {
 	ns
 }
 
-func literal() Names {
+func built() Names {
 	Names{"a"} // want S108
 }
 

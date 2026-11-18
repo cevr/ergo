@@ -9,7 +9,7 @@ func unsorted() Option[int] {
 	slices.BinarySearch([]int{3, 1, 2}, 1) // want S108
 }
 
-func literal() slices.Ascending[int] {
+func built() slices.Ascending[int] {
 	slices.Ascending[int]{} // want S114
 }
 

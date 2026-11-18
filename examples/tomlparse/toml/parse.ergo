@@ -196,7 +196,7 @@ func key(b *builder) []Seg fails Malformed {
 			if strings.HasPrefix(strings.Slice(b.src, b.pos, len(b.src)), "'''") {
 				return fail(b, b.pos, "a key cannot be a multi-line string")
 			}
-			segs = segs.Append(Seg{Name: try literal(b), At: at})
+			segs = segs.Append(Seg{Name: try literalString(b), At: at})
 		} else if bare(c) {
 			let mut i = b.pos
 			for i < len(b.src) && bare(b.src[i]) {
@@ -353,7 +353,7 @@ func value(b *builder, id int, shown string) fails Malformed | Duplicate | Clash
 	case '"':
 		leaf(b, id, Str{S: try basic(b)})
 	case '\'':
-		leaf(b, id, Str{S: try literal(b)})
+		leaf(b, id, Str{S: try literalString(b)})
 	case '[':
 		try array(b, id, shown)
 	case '{':

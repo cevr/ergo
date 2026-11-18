@@ -181,9 +181,9 @@ func multiBasic(b *builder) string fails Malformed {
 	fail(b, len(b.src), "a multi-line string has no closing quotes")
 }
 
-// literal reads a literal string at its opening quote: its text as
+// literalString reads a literal string at its opening quote: its text as
 // written.
-func literal(b *builder) string fails Malformed {
+func literalString(b *builder) string fails Malformed {
 	if strings.HasPrefix(strings.Slice(b.src, b.pos, len(b.src)), "'''") {
 		return try multiLiteral(b)
 	}

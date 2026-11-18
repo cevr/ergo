@@ -157,7 +157,7 @@ func value(c *cursor) Value fails Unexpected | Unterminated | BadEscape | TooBig
 		return Str{S: try basic(c)}
 	}
 	if b == '\'' {
-		return Str{S: try literal(c)}
+		return Str{S: try literalString(c)}
 	}
 	if b == '[' {
 		return try array(c)
@@ -216,8 +216,8 @@ func basic(c *cursor) string fails Unterminated | BadEscape {
 	strings.Join(parts, "")
 }
 
-// literal reads '…', which has no escapes.
-func literal(c *cursor) string fails Unterminated {
+// literalString reads '…', which has no escapes.
+func literalString(c *cursor) string fails Unterminated {
 	let start = at(c)
 	c.pos += 1
 	let from = c.pos

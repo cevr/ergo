@@ -149,7 +149,7 @@ func constant(op ast.Op, l ast.Expr, r ast.Expr) ast.Expr {
 		case eval.DivByZero, eval.Stuck:
 			return keep
 		}
-		literal(v)
+		exprOf(v)
 	case (_, _):
 		keep
 	}
@@ -167,8 +167,8 @@ func valueOf(e ast.Expr) Option[eval.Value] {
 	}
 }
 
-// literal is the literal of v.
-func literal(v eval.Value) ast.Expr {
+// exprOf is the literal expression of v.
+func exprOf(v eval.Value) ast.Expr {
 	match v {
 	case eval.IntV as i:
 		ast.Num{V: i.N}
