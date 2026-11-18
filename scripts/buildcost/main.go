@@ -117,7 +117,7 @@ func mapKeys[V any](m map[string]V) []string {
 var shown = []string{
 	"files_read", "bytes_read", "files_parsed", "std_files_parsed", "packages_checked",
 	"std_packages_decoded", "modules_lowered", "go_bytes_lowered", "modules_reused", "bytes_hashed",
-	"go_compiles", "go_compiles_reused", "links", "links_reused", "go_commands", "processes", "bytes_written", "std_exports",
+	"go_compiles", "go_compiles_reused", "links", "links_reused", "go_commands", "processes", "bytes_written", "std_exports", "go_packages", "splits_refused",
 }
 
 type runner struct {

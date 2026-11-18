@@ -49,12 +49,15 @@ type irSplit struct {
 	uses map[int]map[string]bool
 	// groupOf is the group of each package-scope name of main.go.
 	groupOf map[string]int
+	// vars are, by package, the variables of other packages its IR
+	// bodies use, each with its qualified spelling (path.Name).
+	vars map[int]map[string]string
 }
 
 // newIRSplit reads the references of ir's bodies; groupOf is the group
 // of each package-scope name of main.go.
 func newIRSplit(ir *irFile, groupOf map[string]int) (*irSplit, string) {
-	s := &irSplit{ir: ir, uses: map[int]map[string]bool{}, groupOf: groupOf}
+	s := &irSplit{ir: ir, uses: map[int]map[string]bool{}, groupOf: groupOf, vars: map[int]map[string]string{}}
 	for i := range ir.Funcs {
 		fn := &ir.Funcs[i]
 		recv, method, isMethod := strings.Cut(fn.Name, ".")
@@ -103,20 +106,23 @@ func (d splitDefs) add(name string, n ast.Node, i int) {
 // of the names its IR bodies use from other packages: text spells a part
 // of a declaration as a package spells it, qualified a name of another
 // package. It reports why it cannot, "" when it can.
-func (s *irSplit) foreignDecls(defs splitDefs, taken map[string]bool, text func(k, decl int, n ast.Node) string, qualified func(k int, name string) string, extra []bytes.Buffer) string {
+//
+// A variable is no declaration: varRef is its qualified spelling,
+// path.Name, which files writes into the bodies of package k.
+func (s *irSplit) foreignDecls(defs splitDefs, taken map[string]bool, text func(k, decl int, n ast.Node) string, qualified func(k int, name string) string, varRef func(name string) string, extra []bytes.Buffer) string {
 	for _, k := range slices.Sorted(maps.Keys(s.uses)) {
 		for _, name := range slices.Sorted(maps.Keys(s.uses[k])) {
 			decl := defs.decl[name]
 			switch n := defs.node[name].(type) {
 			case *ast.TypeSpec:
-				if n.TypeParams != nil {
-					return "an IR body uses the generic type " + name + " of another package"
-				}
-				extra[k].WriteString("\ntype " + name + " = " + qualified(k, name) + "\n")
+				// A generic type is a generic alias (Go 1.24), instantiated
+				// with its own parameters: type Option[T any] = q.Option[T]
+				// (GP-SPLIT-OWN).
+				extra[k].WriteString("\ntype " + name + tparamsText(k, decl, n.TypeParams, text) + " = " + qualified(k, name) + tparamNames(n.TypeParams) + "\n")
 			case *ast.FuncDecl:
-				if n.Type.TypeParams != nil {
-					return "an IR body calls the generic function " + name + " of another package"
-				}
+				// A generic function calls its instance at its own type
+				// parameters.
+				tps, targs := tparamsText(k, decl, n.Type.TypeParams, text), tparamNames(n.Type.TypeParams)
 				var params, args []string
 				for _, field := range n.Type.Params.List {
 					typ := text(k, decl, field.Type)
@@ -134,13 +140,43 @@ func (s *irSplit) foreignDecls(defs splitDefs, taken map[string]bool, text func(
 				if n.Type.Results != nil {
 					results, ret = " "+text(k, decl, n.Type.Results), "return "
 				}
-				extra[k].WriteString("\nfunc " + name + "(" + strings.Join(params, ", ") + ")" + results + " {\n\t" + ret + qualified(k, name) + "(" + strings.Join(args, ", ") + ")\n}\n")
+				extra[k].WriteString("\nfunc " + name + tps + "(" + strings.Join(params, ", ") + ")" + results + " {\n\t" + ret + qualified(k, name) + targs + "(" + strings.Join(args, ", ") + ")\n}\n")
 			default:
-				return "an IR body uses the variable " + name + " of another package"
+				// A variable has no alias in Go: the body spells it
+				// qualified, by the Go import path of its package, which
+				// the body's package imports blank (GP-SPLIT-OWN).
+				if s.vars[k] == nil {
+					s.vars[k] = map[string]string{}
+				}
+				s.vars[k][name] = varRef(name)
 			}
 		}
 	}
 	return ""
+}
+
+// tparamsText is a type parameter list as package k spells it, with its
+// brackets; "" for none.
+func tparamsText(k, decl int, l *ast.FieldList, text func(k, decl int, n ast.Node) string) string {
+	if l == nil || len(l.List) == 0 {
+		return ""
+	}
+	return text(k, decl, l)
+}
+
+// tparamNames are a type parameter list's names as type arguments,
+// [T, U]; "" for none.
+func tparamNames(l *ast.FieldList) string {
+	if l == nil || len(l.List) == 0 {
+		return ""
+	}
+	var names []string
+	for _, f := range l.List {
+		for _, n := range f.Names {
+			names = append(names, n.Name)
+		}
+	}
+	return "[" + strings.Join(names, ", ") + "]"
 }
 
 // importPaths are, by package, the Go import paths (keys of local) that
@@ -208,6 +244,10 @@ func (s *irSplit) files(pkgOf func(i int) int, rename map[string]string, plan *s
 			// A name of another package keeps its spelling: its alias or
 			// forwarding function in p has it. A name of no declaration
 			// of main.go (int, error) is no package-scope name.
+			if q, ok := s.vars[p][*n]; ok {
+				*n = q
+				return
+			}
 			if _, declared := s.groupOf[*n]; declared && !s.uses[p][*n] {
 				renamed(n)
 			}

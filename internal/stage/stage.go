@@ -57,6 +57,11 @@ const (
 	// Go's build cache held it. A plan whose archives come from a pin set
 	// (internal/pinset) takes none.
 	StdExports
+	// GoPackages counts the Go packages of the modules the package split
+	// lowered (SplitReport.Packages), and SplitsRefused the lowerings it
+	// left one Go package for a reason (SplitReport.Reason; GP-SPLIT-OWN).
+	GoPackages
+	SplitsRefused
 	numCounters
 )
 
@@ -68,6 +73,7 @@ var names = [numCounters]string{
 	"bytes_hashed",
 	"go_compiles", "go_compiles_reused", "links", "links_reused",
 	"go_commands", "processes", "bytes_written", "outputs_placed", "std_exports",
+	"go_packages", "splits_refused",
 }
 
 var counts [numCounters]atomic.Int64

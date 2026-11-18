@@ -563,12 +563,28 @@ func emission(a Analysis, req BuildRequest) (lower.Unit, func(lower.Unit) ([]low
 // IR bodies when ir (CS10).
 func splitLowerer(test, ir bool) func(lower.Unit) ([]lower.File, error) {
 	return func(u lower.Unit) ([]lower.File, error) {
+		var files []lower.File
+		var rep lower.SplitReport
+		var err error
 		if ir {
-			files, _, _, err := lower.LowerIRSplit(u, test)
-			return files, err
+			files, _, rep, err = lower.LowerIRSplit(u, test)
+		} else {
+			files, rep, err = lower.LowerSplit(u, test)
 		}
-		files, _, err := lower.LowerSplit(u, test)
+		if err == nil {
+			countSplit(rep)
+		}
 		return files, err
+	}
+}
+
+// countSplit counts a split's Go packages, and a split it refused
+// (stage go_packages, splits_refused): a refusal leaves the program one
+// Go package, which a build's report then shows.
+func countSplit(rep lower.SplitReport) {
+	stage.Add(stage.GoPackages, int64(rep.Packages))
+	if rep.Reason != "" {
+		stage.Add(stage.SplitsRefused, 1)
 	}
 }
 

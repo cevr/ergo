@@ -725,10 +725,10 @@ index 0000000..2995f1c
 +}
 diff --git a/src/cmd/compile/internal/ergoir/ergoir_expr.go b/src/cmd/compile/internal/ergoir/ergoir_expr.go
 new file mode 100644
-index 0000000..4798b5a
+index 0000000..e8c5d5d
 --- /dev/null
 +++ b/src/cmd/compile/internal/ergoir/ergoir_expr.go
-@@ -0,0 +1,470 @@
+@@ -0,0 +1,485 @@
 +// Copyright 2026 The Go Authors. All rights reserved.
 +// Use of this source code is governed by a BSD-style
 +// license that can be found in the LICENSE file.
@@ -972,6 +972,21 @@ index 0000000..4798b5a
 +		ergoValue(call, t, ergoFoldConv(e0, t))
 +		return call, t
 +	case "global":
++		if i := strings.LastIndex(x.Name, "."); i >= 0 {
++			// path.Name, an exported variable of an imported package (a
++			// split program's other package, GP-SPLIT-OWN).
++			pkg := c.imported(x.Pos, x.Name[:i])
++			if pkg == nil {
++				return nil, nil
++			}
++			v, ok := pkg.Scope().Lookup(x.Name[i+1:]).(*types2.Var)
++			if !ok || !v.Exported() {
++				c.errorf(x.Pos, "ergoir: %s is not an exported variable", x.Name)
++				return nil, nil
++			}
++			sel := c.name(x.Pos, v, false)
++			return c.qualified(x.Pos, pkg, sel, sel.GetTypeInfo()), v.Type()
++		}
 +		v, ok := c.pkg.Scope().Lookup(x.Name).(*types2.Var)
 +		if !ok {
 +			c.errorf(x.Pos, "ergoir: %s is not a variable of the package", x.Name)
@@ -4071,10 +4086,10 @@ index 0000000..882ee23
 +}
 diff --git a/src/cmd/compile/internal/ergoir/ergoir_types.go b/src/cmd/compile/internal/ergoir/ergoir_types.go
 new file mode 100644
-index 0000000..f32141c
+index 0000000..21f0db0
 --- /dev/null
 +++ b/src/cmd/compile/internal/ergoir/ergoir_types.go
-@@ -0,0 +1,399 @@
+@@ -0,0 +1,411 @@
 +// Copyright 2026 The Go Authors. All rights reserved.
 +// Use of this source code is governed by a BSD-style
 +// license that can be found in the LICENSE file.
@@ -4183,8 +4198,20 @@ index 0000000..f32141c
 +	if gen == nil {
 +		return nil
 +	}
-+	named, ok := gen.(*types2.Named)
-+	if !ok || named.TypeParams().Len() == 0 {
++	// A generic alias (a split program's alias of another package's
++	// generic type, GP-SPLIT-OWN) instantiates as Go source's does.
++	var orig types2.Type
++	switch g := gen.(type) {
++	case *types2.Named:
++		if g.TypeParams().Len() > 0 {
++			orig = g.Origin()
++		}
++	case *types2.Alias:
++		if g.TypeParams().Len() > 0 {
++			orig = g.Origin()
++		}
++	}
++	if orig == nil {
 +		c.errorf(p, "ergoir: %s is not a generic type", name)
 +		return nil
 +	}
@@ -4192,7 +4219,7 @@ index 0000000..f32141c
 +	if targs == nil {
 +		return nil
 +	}
-+	t, err := types2.Instantiate(c.context(), named.Origin(), targs, true)
++	t, err := types2.Instantiate(c.context(), orig, targs, true)
 +	if err != nil {
 +		c.errorf(p, "ergoir: %s[%s]: %v", name, args, err)
 +		return nil
