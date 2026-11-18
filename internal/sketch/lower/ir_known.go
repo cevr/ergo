@@ -34,7 +34,11 @@ import (
 // for it would take f's name and f's Go declaration, a second body for f
 // at the instance's types (a461a6b13's "Fold is not declared in the Go
 // source"). The emitter writes their bodies.
-func irInstanceCopy(sp *specCopy) bool { return sp != nil && sp.rec == nil }
+func irInstanceCopy(sp *specCopy) bool {
+	// A copy for an instance (mono.go) has neither: its body is the IR's
+	// (ir_instance.go).
+	return sp != nil && sp.rec == nil && (sp.prov != nil || sp.wit != nil)
+}
 
 // copyName is the Go name of the copy for a known record that the body of
 // f being built is, or "" when it is f itself.
