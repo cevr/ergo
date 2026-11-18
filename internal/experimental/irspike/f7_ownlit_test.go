@@ -20,7 +20,11 @@ import "testing"
 // reaches a value Get or an aliasing Modify gave back. The plain owned
 // form's flag is IR-OWN's (ir-own-ref-fresh-always).
 // Mutant f7r-poison-none (the fused form never poisons) fails it at poke's
-// defect, whose exit action then reads the Ref. A failing seed prints the
+// defect, whose exit action then reads the Ref. In a program that starts a
+// task, roll and peek run inline under RefEnter and RefLeave (FORK
+// REF-SHARED, ref-shared-inline: their bodies cannot raise a defect), and
+// the other sites keep the locked call; f7s-enter-skips-poison (RefEnter
+// reads no poison) fails it at peek in the exit action. A failing seed prints the
 // Ergo source, both outcomes and its replay command.
 //
 // It builds Go because the copy, the flag and the poison act only inside

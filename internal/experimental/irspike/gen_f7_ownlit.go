@@ -57,7 +57,11 @@ func GenerateOwnLit(seed uint64) string {
 	// poisons the Ref, so the exit action's Get raises the poisoned defect
 	// and prints nothing; a fused form that forgot the poison would print.
 	b.WriteString("func poke(r sync.Ref[S], k int) {\n\tr.Update() func(v S) S {\n\t\tlet mut s = v\n\t\ts.N = s.N / k\n\t\ts\n\t}\n}\n\n")
-	b.WriteString("func guarded(r sync.Ref[S], k int) needs Console {\n\tscope.OnExit() { Console.Println(\"after: \\(stext(r.Get()))\") }\n\tpoke(r, k)\n}\n\n")
+	// peek is a defect-free Modify (FORK REF-SHARED): in a program that
+	// starts a task it runs inline under RefEnter, which must raise the
+	// poison too, so the exit action prints nothing before Get either.
+	b.WriteString("func peek(r sync.Ref[S]) int {\n\tsync.Modify(r) func(v S) (int, S) { (v.N + 1, v) }\n}\n\n")
+	b.WriteString("func guarded(r sync.Ref[S], k int) needs Console {\n\tscope.OnExit() {\n\t\tConsole.Println(\"peek: \\(peek(r))\")\n\t\tConsole.Println(\"after: \\(stext(r.Get()))\")\n\t}\n\tpoke(r, k)\n}\n\n")
 	b.WriteString("func main() needs Console {\n")
 	fmt.Fprintf(&b, "\tlet m = sync.NewRef[Map[string, int]](Map[string, int]{\"a\": %d})\n", g.n(9))
 	fmt.Fprintf(&b, "\tlet s = sync.NewRef[S](S{Items: []int{%d}, N: 0})\n", g.n(9))
