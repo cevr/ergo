@@ -59,6 +59,17 @@ func (b *irBuilder) openList(f *check.Func) {
 	// The body's own scope ends at the frame's exit: the scope's End
 	// releases its values, in the same order (last registered first).
 	delete(b.list.keys, f.Decl.Body)
+	// A field taken in place (Info.FieldTakes, R39) leaves its record's
+	// entry through v1.Owned.TakeField, which this form does not write:
+	// the generated release would release the field again.
+	syntax.Inspect(f.Decl.Body, func(n syntax.Node) bool {
+		if sel, ok := n.(*syntax.SelectorExpr); ok {
+			if _, taken := b.l.info.FieldTakes[sel]; taken {
+				irNo("owned local")
+			}
+		}
+		return true
+	})
 	// A place whose plan names no owned local or owned temporary (a for
 	// header's plain temporaries) has nothing for releaseAt to write.
 	for k := range b.list.keys {
@@ -156,7 +167,7 @@ func (b *irBuilder) listLet(v *check.Var, i int, site syntax.Node) []*irStmt {
 	owner := &irExpr{K: "mcall", Pos: p, Name: "Owner", X: b.frameArg(p)}
 	return []*irStmt{
 		{K: "def", Pos: p, Local: h, X: owner},
-		{K: "expr", Pos: p, X: b.ownCall("Owning", typ, p, &irExpr{K: "local", Pos: p, I: h}, &irExpr{K: "local", Pos: p, I: i}, rel)},
+		{K: "expr", Pos: p, X: b.ownCall(listOwning(d), typ, p, &irExpr{K: "local", Pos: p, I: h}, &irExpr{K: "local", Pos: p, I: i}, rel)},
 	}
 }
 
@@ -171,17 +182,28 @@ func (b *irBuilder) ownSite() syntax.Node {
 }
 
 // listReleaseFunc is the Go function literal that releases a value of v's
-// type, typ, with its checked Close (the emitter's ownRelease and
-// providerRelease): a std operation type's runtime Close, given the
-// caller's task when it takes one (a Task, a Set), or a program's own
-// Close, a generic one with the value's type arguments (closeCall).
+// type, typ, at the scope's end: with its checked Close (the emitter's
+// ownRelease and providerRelease), or its generated release, part by part
+// (listGlueFunc, ir_glue.go; v1.OwningParts).
 func (b *irBuilder) listReleaseFunc(d *check.Drop, t check.Type, typ string, site syntax.Node, p irPos) *irExpr {
-	cl := d.Close
-	if d.Glue() || cl == nil || cl.HostClose() {
-		irNo("owned local") // a generated or host release: the emitter's
+	if d.Glue() {
+		return b.listGlueFunc(d, typ, site, p) // ir_glue.go (OPC-GLUE)
 	}
 	x := b.temp("owned", typ, p)
-	var call *irExpr
+	end := p
+	return &irExpr{K: "func", Pos: p, T: "func(" + typ + ")", Params: []int{x}, End: &end, Body: b.listClose(d, t, typ, x, site, p)}
+}
+
+// listClose is the statements that release x, a local of d's type t (Go
+// type typ), with its checked Close: a std operation type's runtime Close,
+// given the caller's task when it takes one (a Task, a Set), or a
+// program's own Close, a generic one with the value's type arguments
+// (closeCall).
+func (b *irBuilder) listClose(d *check.Drop, t check.Type, typ string, x int, site syntax.Node, p irPos) []*irStmt {
+	cl := d.Close
+	if cl == nil || cl.HostClose() {
+		irNo("owned local") // a host release: the emitter's
+	}
 	switch {
 	case cl.Func == nil && cl.Op != nil:
 		n, ok := cl.Receiver.(*check.Named)
@@ -203,23 +225,20 @@ func (b *irBuilder) listReleaseFunc(d *check.Drop, t check.Type, typ string, sit
 			}
 			args = append(args, &irExpr{K: "field", Pos: p, Name: envTask, X: &irExpr{K: "local", Pos: p, I: b.env}})
 		}
-		call = &irExpr{K: "mcall", Pos: p, Name: memberName(cl.Op.Name), X: &irExpr{K: "local", Pos: p, I: x}, Args: args}
+		return []*irStmt{{K: "expr", Pos: p, X: &irExpr{K: "mcall", Pos: p, Name: memberName(cl.Op.Name), X: &irExpr{K: "local", Pos: p, I: x}, Args: args}}}
 	case cl.Func != nil:
 		px := b.temp("ownedAt", "*"+typ, p)
 		c, ok := b.closeCall(irSlot{t: t, d: d}, b.env, px, p)
 		if !ok || b.env < 0 {
 			irNo("owned local")
 		}
-		end := p
-		return &irExpr{K: "func", Pos: p, T: "func(" + typ + ")", Params: []int{x}, End: &end, Body: []*irStmt{
+		return []*irStmt{
 			{K: "def", Pos: p, Local: px, X: b.addrOf(x, p)},
 			{K: "expr", Pos: p, X: c},
-		}}
-	default:
-		irNo("owned local")
+		}
 	}
-	end := p
-	return &irExpr{K: "func", Pos: p, T: "func(" + typ + ")", Params: []int{x}, End: &end, Body: []*irStmt{{K: "expr", Pos: p, X: call}}}
+	irNo("owned local")
+	return nil
 }
 
 // listHand is the read e of id, a use of the owned local v that hands it
