@@ -625,15 +625,15 @@ type Sig = Tick | Stop
 func step(s St, e Sig) Decision[St, int] {
 	match (s, e) {
 	case (Idle as a, Tick as t):
-		Enter[St]{Next: Busy{n: a.n + t.v, k: 1}}
+		Enter{Next: Busy{n: a.n + t.v, k: 1}}
 	case (Busy as b, Tick as t):
 		if b.k > 3 {
-			Enter[St]{Next: Idle{n: b.n}}
+			Enter{Next: Idle{n: b.n}}
 		} else {
-			Stay[St]{Next: Busy{n: b.n + t.v, k: b.k + 1}}
+			Stay{Next: Busy{n: b.n + t.v, k: b.k + 1}}
 		}
 	case (_, Stop):
-		Stay[St]{Next: s}
+		Stay{Next: s}
 	}
 }
 
@@ -648,9 +648,9 @@ func Runs(sigs []Sig) int {
 		return -1
 	}
 	match o {
-	case machines.Running[St, int]:
+	case machines.Running:
 		1
-	case machines.Finished[St, int]:
+	case machines.Finished:
 		2
 	}
 }
@@ -718,7 +718,7 @@ type Tick { d int }
 type Sig = Tick
 
 func step(s St, e Sig) Decision[St, int] {
-	Stay[St]{Next: Count{n: s.n + 10 / e.d}}
+	Stay{Next: Count{n: s.n + 10 / e.d}}
 }
 
 type M machine[St, Sig] {
@@ -732,9 +732,9 @@ func main() needs Console {
 		return
 	}
 	match o {
-	case machines.Running[St, int] as r:
+	case machines.Running as r:
 		Console.Println("\(r.State.n)")
-	case machines.Finished[St, int]:
+	case machines.Finished:
 		Console.Println("finished")
 	}
 }
@@ -757,7 +757,7 @@ type Sig = Tick
 func step(s St, e Sig) Decision[St, int] {
 	match s {
 	case Idle as a:
-		Emit[St, int]{Next: Busy, Output: a.n}
+		Emit{Next: Busy, Output: a.n}
 	case Busy:
 		Ignore
 	}
@@ -766,9 +766,9 @@ func step(s St, e Sig) Decision[St, int] {
 func timer(s St) Option[Timeout[Sig]] {
 	match s {
 	case Idle:
-		Some[Timeout[Sig]]{Value: Timeout[Sig]{In: duration(int64(5)), Signal: Tick}}
+		Some{Value: Timeout{In: duration(int64(5)), Signal: Tick}}
 	case Busy:
-		Some[Timeout[Sig]]{Value: Timeout[Sig]{In: duration(int64(0)), Signal: Tick}}
+		Some{Value: Timeout{In: duration(int64(0)), Signal: Tick}}
 	}
 }
 
@@ -786,9 +786,9 @@ func main() needs Console {
 			return
 		}
 		match o {
-		case machines.Finished[St, int]:
+		case machines.Finished:
 			Console.Println("finished")
-		case machines.Running[St, int] as r:
+		case machines.Running as r:
 			Console.Println("running \(len(r.Emitted))")
 		}
 	}

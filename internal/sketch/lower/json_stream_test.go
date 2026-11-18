@@ -28,7 +28,7 @@ type state = up | down
 type widths { A int8, B int16, C int32, D int64, E uint8, F uint16, G uint32, H uint64, I int, J uint, K float32, L bool }
 type fleet { Name string, States []state, Spare Option[up], Meta Map[string, int], Sizes widths, Pairs Map[string, (string, int64)], Nested [][]float64 }
 
-func codec() json.Codec[fleet] { json.Codec[fleet]{MaxBytes: 0, MaxDepth: 0} }
+func codec() json.Codec[fleet] { json.Codec{MaxBytes: 0, MaxDepth: 0} }
 
 type docNull {}
 type docBool { V bool }
@@ -274,8 +274,8 @@ func eachValue(c json.Codec[[]json.Value], text string, cuts []int) string {
 			return "tag " + w.Path + " " + w.Tag
 		}
 		match next {
-		case Some[json.Value] as v:
-			got = got.Append(v.Value)
+		case Some{Value: v}:
+			got = got.Append(v)
 		case None:
 			break
 		}
@@ -314,8 +314,8 @@ func eachUp(c json.Codec[[]up], text string, cuts []int, seq bool) string {
 			return "missing " + w.Path + " " + w.Field
 		}
 		match next {
-		case Some[up] as v:
-			got = got.Append(v.Value)
+		case Some{Value: v}:
+			got = got.Append(v)
 		case None:
 			break
 		}
@@ -449,7 +449,7 @@ func valuesStopAtBreak(vs []up, seps []int, cut int, cuts []int) bool {
 			return false
 		}
 		match next {
-		case Some[up] as v:
+		case Some as v:
 			got = got.Append(v.Value)
 		case None:
 			break
@@ -483,7 +483,7 @@ func holdsOneWindow(v up, n int, size int) bool {
 			return false
 		}
 		match next {
-		case Some[up]:
+		case Some:
 			read = read + 1
 		case None:
 			break

@@ -51,14 +51,14 @@ func ends(k term.Key) bool {
 // for a Done of None, the answer otherwise.
 func outcome[S, O](o machines.Outcome[S, Option[O]], show func(v O) string) string {
 	match o {
-	case machines.Finished[S, Option[O]] as f:
+	case machines.Finished as f:
 		match f.Output {
-		case Some[O] as a:
-			show(a.Value)
+		case Some{Value: a}:
+			show(a)
 		case None:
 			"cancel"
 		}
-	case machines.Running[S, Option[O]]:
+	case machines.Running:
 		"none"
 	}
 }
@@ -301,12 +301,12 @@ test SelectStaysInRange(n int, codes []int) {
 	let mut ok = true
 	for code in codes {
 		match prompt.PickingStep(s, prompt.KeyOf(code)) {
-		case Stay[prompt.Picking] as st:
+		case Stay as st:
 			s = st.Next
-		case Done[Option[int]] as d:
+		case Done as d:
 			match d.Output {
-			case Some[int] as a:
-				ok = ok && a.Value >= 0 && a.Value < len(options)
+			case Some{Value: a}:
+				ok = ok && a >= 0 && a < len(options)
 			case None:
 				ok = ok
 			}
@@ -329,7 +329,7 @@ test SecretFramesHideTyping(codes []int) {
 	let mut s = prompt.Typing{Ask: ask, Typed: ""}
 	for code in codes {
 		match prompt.TypingStep(s, prompt.KeyOf(code)) {
-		case Stay[prompt.Typing] as st:
+		case Stay as st:
 			s = st.Next
 			assert prompt.TypingFrame(s) == prompt.TypingFrame(prompt.Typing{Ask: ask, Typed: strings.Repeat("x", utf8.RuneCount(s.Typed))})
 		case _:
@@ -345,32 +345,32 @@ test MarkedAnswerIsSorted(n int, codes []int) {
 		return
 	}
 	match o {
-	case machines.Finished[prompt.Marking, Option[[]int]] as f:
+	case machines.Finished as f:
 		match f.Output {
-		case Some[[]int] as a:
+		case Some{Value: a}:
 			let mut last = -1
-			for i in a.Value {
+			for i in a {
 				assert i > last && i < len(options)
 				last = i
 			}
 		case None:
 			return
 		}
-	case machines.Running[prompt.Marking, Option[[]int]]:
+	case machines.Running:
 		return
 	}
 }
 
 test ReturnAnswersTheDefault(yes bool, fallback string) {
 	match prompt.AskingStep(prompt.Asking{Ask: prompt.Question{Message: "ok", Default: yes}}, term.Return) {
-	case Done[Option[bool]] as d:
-		assert d.Output == Some[bool]{Value: yes}
+	case Done as d:
+		assert d.Output == Some{Value: yes}
 	case _:
 		assert false
 	}
 	match prompt.TypingStep(prompt.Typing{Ask: prompt.Text{Message: "name", Default: fallback, Masked: false}, Typed: ""}, term.Return) {
-	case Done[Option[string]] as d:
-		assert d.Output == Some[string]{Value: fallback}
+	case Done as d:
+		assert d.Output == Some{Value: fallback}
 	case _:
 		assert false
 	}

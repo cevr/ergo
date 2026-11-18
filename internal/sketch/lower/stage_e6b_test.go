@@ -57,7 +57,7 @@ func main() needs Console {
 	Console.Println(m)
 	let l, r = Two[string](("l", "r"))
 	Console.Println(l + r)
-	let i, _ = Box[Pair]{v: pair()}.v
+	let i, _ = Box{v: pair()}.v
 	Console.Println("\(i)")
 	let c, d = risky(true) catch { case Bad: Pair((0, "caught")) }
 	Console.Println("\(c) \(d)")
@@ -95,7 +95,7 @@ func contextText[T](t Tag[T]) string {
 }
 
 func main() needs Console {
-	with (Tag[int]{v: 1}) {
+	with (Tag{v: 1}) {
 		Console.Println("in")
 	}
 }
@@ -137,15 +137,15 @@ func contextKey[T](i Id[T]) string { "id" }
 func contextText[T](i Id[T]) string { "id " + string(i) }
 
 func reads() needs Console {
-	with (Tag[int]{name: "a", v: 1}), (Tag[string]{name: "b", v: "x"}) {
+	with (Tag{name: "a", v: 1}), (Tag{name: "b", v: "x"}) {
 		Console.Println("tags")
 	}
-	with (Keyed[Card]{v: Card{Number: "7"}}), (Keyed[Dog]{v: Dog}) {
+	with (Keyed{v: Card{Number: "7"}}), (Keyed{v: Dog}) {
 		Console.Println("keyed")
 	}
-	with (Loose[Card]{v: Card{Number: "8"}}) {
+	with (Loose{v: Card{Number: "8"}}) {
 		Console.Println("loose card")
-		with (Loose[Dog]{v: Dog}) {
+		with (Loose{v: Dog}) {
 			Console.Println("loose dog")
 		}
 		Console.Println("loose card again")
@@ -222,8 +222,8 @@ func use(v Valid) bool {
 }
 
 func main() needs Console {
-	let h = Holder[Card]{item: Card{Number: "1"}}
-	let e = Holder[Card]{item: Card{Number: ""}}
+	let h = Holder{item: Card{Number: "1"}}
+	let e = Holder{item: Card{Number: ""}}
 	Console.Println("\(use(h)) \(h.Check()) \(use(e))")
 }
 `, "true true false\n")

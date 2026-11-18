@@ -775,19 +775,19 @@ import time
 func tallyStep(s int, e int) Decision[int, int] {
 	match ((e % 7) + 7) % 7 {
 	case 0:
-		Enter[int]{Next: s + e}
+		Enter{Next: s + e}
 	case 1:
-		Stay[int]{Next: s + 1}
+		Stay{Next: s + 1}
 	case 2:
 		Ignore
 	case 3:
 		Reject
 	case 4:
-		Emit[int, int]{Next: s - 1, Output: s}
+		Emit{Next: s - 1, Output: s}
 	case 6:
-		Tell[int, int]{Next: s + 2, Output: -s}
+		Tell{Next: s + 2, Output: -s}
 	case _:
-		Done[int]{Output: s}
+		Done{Output: s}
 	}
 }
 
@@ -795,7 +795,7 @@ func untimed(s int) Option[Timeout[int]] { None }
 
 func unworked(s int) Option[func(send func(e int))] { None }
 
-func tally() Machine[int, int, int] { Machine[int, int, int]{Initial: 0, Step: tallyStep, After: untimed, Work: unworked} }
+func tally() Machine[int, int, int] { Machine{Initial: 0, Step: tallyStep, After: untimed, Work: unworked} }
 
 func ints(xs []int) string {
 	let mut t = "["
@@ -818,9 +818,9 @@ func cat(a []int, b []int) []int {
 
 func told(o machines.Outcome[int, int], before []int) string {
 	match o {
-	case machines.Finished[int, int] as f:
+	case machines.Finished as f:
 		"finished \(f.State) \(f.Output) \(ints(cat(before, f.Emitted)))"
-	case machines.Running[int, int] as r:
+	case machines.Running as r:
 		"running \(r.State) \(ints(cat(before, r.Emitted)))"
 	}
 }
@@ -843,18 +843,18 @@ func RunSplits(a []int, b []int) bool {
 		return true
 	}
 	match first {
-	case machines.Running[int, int] as r:
+	case machines.Running as r:
 		from(0, whole, 0, []int{}) == from(r.State, b, len(a), r.Emitted)
-	case machines.Finished[int, int]:
+	case machines.Finished:
 		true
 	}
 }
 
 func NextTakesItsState(s int, n int) bool {
-	machines.Next[int, int](s, Enter[int]{Next: n}) == n && machines.Next[int, int](s, Stay[int]{Next: n}) == n &&
-		machines.Next[int, int](s, Emit[int, int]{Next: n, Output: s}) == n && machines.Next[int, int](s, Ignore) == s &&
-		machines.Next[int, int](s, Reject) == s && machines.Next[int, int](s, Done[int]{Output: n}) == s &&
-		machines.Next[int, int](s, Tell[int, int]{Next: n, Output: s}) == n
+	machines.Next[int, int](s, Enter{Next: n}) == n && machines.Next[int, int](s, Stay{Next: n}) == n &&
+		machines.Next[int, int](s, Emit{Next: n, Output: s}) == n && machines.Next[int, int](s, Ignore) == s &&
+		machines.Next[int, int](s, Reject) == s && machines.Next[int, int](s, Done{Output: n}) == s &&
+		machines.Next[int, int](s, Tell{Next: n, Output: s}) == n
 }
 
 func UntimedRunsAsRun(signals []int, gaps []int) bool {
@@ -864,7 +864,7 @@ func UntimedRunsAsRun(signals []int, gaps []int) bool {
 		if i < len(gaps) {
 			at = at + duration(int64(gaps[i] % 1000))
 		}
-		trace = trace.Append(machines.Timed[int]{At: at, Signal: e})
+		trace = trace.Append(machines.Timed{At: at, Signal: e})
 	}
 	let c = testing.NewVirtualClock(0)
 	let timed = with context { Scheduler: c, time.Clock: c } { timedTally(trace, at) }
@@ -883,41 +883,41 @@ type Bell { Count int, Kind int }
 
 func bellStep(b Bell, e int) Decision[Bell, int] {
 	if e == 0 {
-		return Done[int]{Output: b.Count}
+		return Done{Output: b.Count}
 	}
 	let n = Bell{Count: b.Count + 1, Kind: b.Kind}
 	match b.Kind {
 	case 0:
-		Enter[Bell]{Next: n}
+		Enter{Next: n}
 	case 1:
-		Stay[Bell]{Next: n}
+		Stay{Next: n}
 	case 2:
-		Emit[Bell, int]{Next: n, Output: n.Count}
+		Emit{Next: n, Output: n.Count}
 	case _:
-		Tell[Bell, int]{Next: n, Output: n.Count}
+		Tell{Next: n, Output: n.Count}
 	}
 }
 
-func bellTimer(b Bell) Option[Timeout[int]] { Some[Timeout[int]]{Value: Timeout[int]{In: 10s, Signal: 0}} }
+func bellTimer(b Bell) Option[Timeout[int]] { Some{Value: Timeout{In: 10s, Signal: 0}} }
 
 func bellWork(b Bell) Option[func(send func(e int))] { None }
 
 func rung(kind int, pokes int) (int, []int) {
 	let mut trace = []machines.Timed[int]{}
 	for i in 0..((pokes % 10) + 10) % 10 {
-		trace = trace.Append(machines.Timed[int]{At: duration(int64(i+1) * int64(1s)), Signal: 1})
+		trace = trace.Append(machines.Timed{At: duration(int64(i+1) * int64(1s)), Signal: 1})
 	}
-	trace = trace.Append(machines.Timed[int]{At: 10s + 500ms, Signal: 1})
-	let m = Machine[Bell, int, int]{Initial: Bell{Count: 0, Kind: kind}, Step: bellStep, After: bellTimer, Work: bellWork}
+	trace = trace.Append(machines.Timed{At: 10s + 500ms, Signal: 1})
+	let m = Machine{Initial: Bell{Count: 0, Kind: kind}, Step: bellStep, After: bellTimer, Work: bellWork}
 	let c = testing.NewVirtualClock(0)
 	let o = with context { Scheduler: c, time.Clock: c } { machines.RunTimed(m, trace, 60s) } catch {
 	case machines.Rejected:
 		return (-1, []int{})
 	}
 	match o {
-	case machines.Finished[Bell, int] as f:
+	case machines.Finished as f:
 		(f.Output, f.Emitted)
-	case machines.Running[Bell, int]:
+	case machines.Running:
 		(-1, []int{})
 	}
 }
@@ -973,15 +973,15 @@ func pulse(b Beats, p Pulse) Decision[Beats, Never] {
 	match p {
 	case Beat as t:
 		let wrong = if t.At.Equal(b.Opened.Add(Tempo)) { b.Wrong } else { b.Wrong + 1 }
-		Enter[Beats]{Next: Beats{Opened: t.At, Count: b.Count + 1, Wrong: wrong}}
+		Enter{Next: Beats{Opened: t.At, Count: b.Count + 1, Wrong: wrong}}
 	case Nudge as n:
-		Enter[Beats]{Next: Beats{Opened: n.At, Count: b.Count, Wrong: b.Wrong}}
+		Enter{Next: Beats{Opened: n.At, Count: b.Count, Wrong: b.Wrong}}
 	}
 }
 
 // beat is every entry's timer: Beat at the reading it fires at, Tempo
 // after the entry opened.
-func beat(b Beats) Option[machines.Every[Pulse]] { Some{machines.Every[Pulse]{In: Tempo, Signal: beatAt}} }
+func beat(b Beats) Option[machines.Every[Pulse]] { Some{machines.Every{In: Tempo, Signal: beatAt}} }
 
 func beatAt(at time.Time) Pulse { Beat{At: at} }
 
@@ -996,7 +996,7 @@ func EveryCarriesTheReading(gaps []int) bool {
 		let mut at = 0s
 		for g in gaps {
 			at = at + time.Times(1ms, ((g % 20) + 20) % 20)
-			trace = trace.Append(machines.Timed[Pulse]{At: at, Signal: Nudge{At: start.Add(at)}})
+			trace = trace.Append(machines.Timed{At: at, Signal: Nudge{At: start.Add(at)}})
 		}
 		let o = machines.RunTimed(machines.Start(Metronome{}, start), trace, at + time.Times(Tempo, 3)) catch {
 		case machines.Rejected:

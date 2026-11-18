@@ -45,7 +45,7 @@ func TestRefusedFamiliesHaveWitnesses(t *testing.T) {
 type Conn[T] { V T } implements A, Closer
 func Use[T](c Conn[T]) {}
 func Close[T](c Conn[T]) {}
-func Get() Conn[int] { Conn[int]{V: 1} }
+func Get() Conn[int] { Conn{V: 1} }
 let W = context { A: Get() }
 func main() { with W { A.Use() } }
 `,

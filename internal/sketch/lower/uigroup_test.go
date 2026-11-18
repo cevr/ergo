@@ -37,9 +37,9 @@ func nodeText(n ui.Node[int]) string {
 	match n {
 	case ui.TextNode as x:
 		"text \(x.Value)"
-	case ui.CheckNode[int] as x:
+	case ui.CheckNode as x:
 		"check \(x.Label) \(b(x.Checked)) \(x.On)"
-	case ui.PressableNode[int] as x:
+	case ui.PressableNode as x:
 		"press \(x.Label) \(x.On)"
 	case ui.ToggleNode as x:
 		"toggle \(x.Label) \(b(x.On))"
@@ -64,13 +64,13 @@ func show(ops []ui.Op[int]) string {
 	let mut out = ""
 	for op in ops {
 		match op {
-		case ui.Insert[int]:
+		case ui.Insert:
 			out = out + "I"
-		case ui.Move[int]:
+		case ui.Move:
 			out = out + "M"
-		case ui.Remove[int]:
+		case ui.Remove:
 			out = out + "R"
-		case ui.Set[int]:
+		case ui.Set:
 			out = out + "S"
 		}
 	}
@@ -90,8 +90,8 @@ func ids(f *ui.Frame[int], id ui.Id[int]) []ui.Id[int] {
 
 func sent(o Option[int]) string {
 	match o {
-	case Some[int] as s:
-		"\(s.Value)"
+	case Some{Value: s}:
+		"\(s)"
 	case None:
 		"none"
 	}
@@ -104,7 +104,7 @@ func step(f *ui.Frame[int], view func(f *ui.Frame[int], s St), s St, press int) 
 	Console.Println("runs \(ui.GroupRuns(f))")
 	if press >= 0 {
 		let all = ids(f, ui.Root(f))
-		let h = ui.Handle(f, ui.Press[int]{Id: all[press%len(all)]})
+		let h = ui.Handle(f, ui.Press{Id: all[press%len(all)]})
 		Console.Println("press \(sent(h.Signal)) \(b(h.Changed))")
 	}
 }

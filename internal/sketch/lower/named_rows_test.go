@@ -48,7 +48,7 @@ func held(n int) int fails Gen[int] {
 		return Lost
 	}
 	if n == 1 {
-		return Held[int]{V: 7}
+		return Held{V: 7}
 	}
 	n
 }
@@ -79,7 +79,7 @@ func main() needs Console {
 	}
 	for n in 0..3 {
 		let h = held(n) catch {
-		case Held[int]{V: v}:
+		case Held{V: v}:
 			v
 		case Lost:
 			-1

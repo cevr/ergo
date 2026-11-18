@@ -59,7 +59,7 @@ type standard { A json.Optional[int], B json.Nullable[string], C json.Value, D j
 type single { E Tiny, V int }
 type stdSingle { E json.Optional[int], V int }
 type draw { A Option[int], B Option[string], Text string, N int64, Flag bool }
-func c[T wire]() json.Codec[T] { json.Codec[T]{MaxBytes: 0, MaxDepth: 0} }
+func c[T wire]() json.Codec[T] { json.Codec{MaxBytes: 0, MaxDepth: 0} }
 
 func encodeVia[T wire](v local[T]) string needs wired[T] { json.Encode(c[local[T]](), v) }
 func decodeVia[T wire](s string, like local[T]) local[T] fails json.Malformed | wired[local[T]] needs wired[T] {
@@ -69,19 +69,19 @@ func decodeVia[T wire](s string, like local[T]) local[T] fails json.Malformed | 
 test UserFormsAgree(i draw) {
 	let a Maybe[int] = match i.A {
 	case None: Gone
-	case Some[int] as p: Here{Payload: p.Value}
+	case Some{Value: p}: Here{Payload: p}
 	}
 	let sa json.Optional[int] = match i.A {
 	case None: json.Absent
-	case Some[int] as p: json.Present{Value: p.Value}
+	case Some{Value: p}: json.Present{Value: p}
 	}
 	let b NullOr[string] = match i.B {
 	case None: NilValue
-	case Some[string] as p: HasValue{Item: p.Value}
+	case Some{Value: p}: HasValue{Item: p}
 	}
 	let sb json.Nullable[string] = match i.B {
 	case None: json.Null
-	case Some[string] as p: json.NonNull{Value: p.Value}
+	case Some{Value: p}: json.NonNull{Value: p}
 	}
 	let digits = strconv.FormatInt(i.N, 10) + "e+0"
 	let d = try ParseDigits(digits)
@@ -109,7 +109,7 @@ test UserFormsAgree(i draw) {
 	let st = try json.Decode(c[json.Value](), bytes)
 	let e Tiny = if i.Flag { Packet{N: int(i.N)} } else { Stop }
 	let se json.Optional[int] = if i.Flag { json.Present{Value: int(i.N)} } else { json.Absent }
-	let v = local[Maybe[int]]{A: a, B: b, C: tree, D: d, E: e}
+	let v = local{A: a, B: b, C: tree, D: d, E: e}
 	let s = standard{A: sa, B: sb, C: st, D: sd, E: se}
 	let want = json.Encode(c[standard](), s)
 	assert encodeVia(v) == want
@@ -129,7 +129,7 @@ test UserFormsAgree(i draw) {
 	// Root/array omission is not a field: it keeps the tagged union.
 	let tagged = match a {
 	case Gone: "{\"_tag\":\"Gone\"}"
-	case Here[int] as p: "{\"_tag\":\"Here\",\"payload\":" + strconv.Itoa(p.Payload) + "}"
+	case Here as p: "{\"_tag\":\"Here\",\"payload\":" + strconv.Itoa(p.Payload) + "}"
 	}
 	assert json.Encode(c[Maybe[int]](), a) == tagged
 	let direct = try json.Decode(c[DirectDigits](), digits)

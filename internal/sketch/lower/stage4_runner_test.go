@@ -289,8 +289,8 @@ func eqMap[K comparable, V comparable](a Map[K, V], b Map[K, V]) bool {
 	}
 	for k, x in a {
 		match b.Get(k) {
-		case Some[V] as s:
-			if s.Value != x {
+		case Some{Value: s}:
+			if s != x {
 				return false
 			}
 		case None:

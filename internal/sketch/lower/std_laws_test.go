@@ -206,7 +206,7 @@ test QueueQueueValuesStops(xs []int, extra int) {
 		let taken = if k < n { k } else { n }
 		assert calls == taken && q.Len() == n - taken
 		for i in taken..n {
-			assert q.Poll() == Some[int]{Value: xs[i]}
+			assert q.Poll() == Some{Value: xs[i]}
 		}
 		assert q.Poll() == None
 	}
@@ -290,7 +290,7 @@ test TraceInnerSpanShadows(outer string, inner string) {
 	let got = with trace.Span(outer) {
 		with trace.Span(inner) { trace.Current() }
 	}
-	assert got == Some[string]{Value: inner}
+	assert got == Some{Value: inner}
 }
 
 test TraceSpanEndRestores(outer string, name string) {
@@ -313,7 +313,7 @@ test LogInnerAnnotationShadows(key string, outer string, inner string) {
 	let got = with log.Annotate(key, outer) {
 		with log.Annotate(key, inner) { log.Annotation(key) }
 	}
-	assert got == Some[string]{Value: inner}
+	assert got == Some{Value: inner}
 }
 
 test LogAnnotationEndRestores(key string, outer string, text string) {

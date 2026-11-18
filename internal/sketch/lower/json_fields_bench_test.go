@@ -41,7 +41,7 @@ func sample() Page {
 	Page{Items: items, Next: json.Present{Value: "cursor-17"}, Prev: json.Null}
 }
 
-func codec() json.Codec[Page] { json.Codec[Page]{MaxBytes: 0, MaxDepth: 0} }
+func codec() json.Codec[Page] { json.Codec{MaxBytes: 0, MaxDepth: 0} }
 
 func fast(p Page) string { json.Encode(codec(), p) }
 

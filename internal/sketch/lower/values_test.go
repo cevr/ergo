@@ -25,8 +25,8 @@ type Box { M Map[int, int], S []int }
 
 func bump(old Option[int]) int {
 	match old {
-	case Some[int] as v:
-		v.Value + 1
+	case Some{Value: v}:
+		v + 1
 	case None:
 		1
 	}

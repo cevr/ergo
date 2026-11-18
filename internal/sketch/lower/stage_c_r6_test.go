@@ -20,7 +20,7 @@ type A[T] { M() T }
 func M[T](g G[T]) T { g.V }
 func use(a A[int]) int { a.M() }
 func main() needs Console {
-	if use(G[int]{V: 9}) == 9 { Console.Println("generic source") }
+	if use(G{V: 9}) == 9 { Console.Println("generic source") }
 }
 `, "generic source\n")
 	})
@@ -29,7 +29,7 @@ func main() needs Console {
 type A[T] { M() T }
 func M[T](g G[T]) T { g.V }
 func main() needs Console {
-	let mut g = G[int]{V: 9}
+	let mut g = G{V: 9}
 	let a A[int] = &g
 	if a.M() == 9 { Console.Println("generic pointer source") }
 }
@@ -64,8 +64,8 @@ func useB(b B[int, string]) string { b.K("k") }
 func main() needs Console {
 	let s = S
 	let mut p = P
-	let mut g = G[int]{V: 3}
-	let mut h = H[int, string]{V: 4, W: "w"}
+	let mut g = G{V: 3}
+	let mut h = H{V: 4, W: "w"}
 	if useJ(s) == 1 && useA(s) == 1 && useB(s) == "k" {
 		Console.Println("concrete source")
 	}

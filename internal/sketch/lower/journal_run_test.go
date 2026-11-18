@@ -24,7 +24,7 @@ import time
 
 func same(a Option[int], b Option[int]) bool {
 	match (a, b) {
-	case (Some[int], Some[int]):
+	case (Some, Some):
 		true
 	case (None, None):
 		true
@@ -73,7 +73,7 @@ func snapshotDropsSignals(j journal.Journal[int, int], s int) bool {
 	case journal.Failed:
 		return false
 	}
-	len(after.Signals) == 0 && same(after.Snapshot, Some[int]{Value: s})
+	len(after.Signals) == 0 && same(after.Snapshot, Some{Value: s})
 }
 
 test JournalJournalAppendAddsOne(pre []int, snapAt int, e int) { assert appendAddsOne(filled(pre, snapAt), e) }
@@ -107,15 +107,15 @@ test JournalCodecRoundTrips(v int) { assert roundTrips(Ints, v) }
 func tallyStep(s int, e int) Decision[int, int] {
 	match ((e % 5) + 5) % 5 {
 	case 0:
-		Enter[int]{Next: ((s*3 + e%1009) % 1009 + 1009) % 1009}
+		Enter{Next: ((s*3 + e%1009) % 1009 + 1009) % 1009}
 	case 1:
-		Stay[int]{Next: (s + 1) % 1009}
+		Stay{Next: (s + 1) % 1009}
 	case 2:
 		Ignore
 	case 3:
 		Reject
 	case _:
-		Emit[int, int]{Next: (s * 2) % 1009, Output: s}
+		Emit{Next: (s * 2) % 1009, Output: s}
 	}
 }
 
@@ -123,7 +123,7 @@ func untimed(s int) Option[Timeout[int]] { None }
 
 func unworked(s int) Option[func(send func(e int))] { None }
 
-func tally() Machine[int, int, int] { Machine[int, int, int]{Initial: 0, Step: tallyStep, After: untimed, Work: unworked} }
+func tally() Machine[int, int, int] { Machine{Initial: 0, Step: tallyStep, After: untimed, Work: unworked} }
 
 func fold(signals []int) int {
 	let o = machines.From(tally(), 0, signals) catch {
@@ -131,9 +131,9 @@ func fold(signals []int) int {
 		return -1
 	}
 	match o {
-	case machines.Running[int, int] as r:
+	case machines.Running as r:
 		r.State
-	case machines.Finished[int, int]:
+	case machines.Finished:
 		-1
 	}
 }
@@ -189,7 +189,7 @@ func crashing() Crashing {
 
 func recovers(j journal.Journal[int, int], arm func(mode int), all func() []int, ops []int, every int) bool needs Scheduler {
 	let n = 1 + ((every % 3) + 3) % 3
-	let mut a = journal.Start(Machine[int, int, int]{Initial: 0, Step: tallyStep, After: untimed, Work: unworked}, j, n, 4, func(o int) {}) catch {
+	let mut a = journal.Start(Machine{Initial: 0, Step: tallyStep, After: untimed, Work: unworked}, j, n, 4, func(o int) {}) catch {
 	case _:
 		return false
 	}
@@ -209,11 +209,11 @@ func recovers(j journal.Journal[int, int], arm func(mode int), all func() []int,
 				Ignore
 			}
 			match d {
-			case Enter[int]:
+			case Enter:
 				want = want.Append(x)
-			case Stay[int]:
+			case Stay:
 				want = want.Append(x)
-			case Emit[int, int]:
+			case Emit:
 				want = want.Append(x)
 			case _:
 			}
@@ -222,7 +222,7 @@ func recovers(j journal.Journal[int, int], arm func(mode int), all func() []int,
 			}
 		}
 		if crashed {
-			a = journal.Start(Machine[int, int, int]{Initial: 0, Step: tallyStep, After: untimed, Work: unworked}, j, n, 4, func(o int) {}) catch {
+			a = journal.Start(Machine{Initial: 0, Step: tallyStep, After: untimed, Work: unworked}, j, n, 4, func(o int) {}) catch {
 			case _:
 				return false
 			}
@@ -248,11 +248,11 @@ test MemoryRecoveryIsTheFold(ops []int, every int) { assert RecoveryIsTheFold(op
 func relayStep(s int, e int) Decision[int, int] {
 	match (s, e) {
 	case (0, 10):
-		Emit[int, int]{Next: 1, Output: 0}
+		Emit{Next: 1, Output: 0}
 	case (1, 11):
-		Enter[int]{Next: 2}
+		Enter{Next: 2}
 	case (_, 12):
-		Stay[int]{Next: s + 100}
+		Stay{Next: s + 100}
 	case (_, _):
 		Ignore
 	}
@@ -265,7 +265,7 @@ func dropped(j journal.Journal[int, int]) bool needs Scheduler {
 		if s != 0 {
 			return None
 		}
-		Some[func(send func(e int))]{Value: func(send func(e int)) {
+		Some{Value: func(send func(e int)) {
 			gate.Pop() catch {
 			case queue.Closed:
 				return
@@ -276,7 +276,7 @@ func dropped(j journal.Journal[int, int]) bool needs Scheduler {
 			}
 		}}
 	}
-	let a = journal.Start(Machine[int, int, int]{Initial: 0, Step: relayStep, After: untimed, Work: relayWork}, j, 0, 4, func(o int) {
+	let a = journal.Start(Machine{Initial: 0, Step: relayStep, After: untimed, Work: relayWork}, j, 0, 4, func(o int) {
 		gate.Push(1) catch {
 		case queue.Closed:
 		}
@@ -306,7 +306,7 @@ func dropped(j journal.Journal[int, int]) bool needs Scheduler {
 	case journal.Failed:
 		return false
 	}
-	let b = journal.Start(Machine[int, int, int]{Initial: 0, Step: relayStep, After: untimed, Work: relayWork}, j, 0, 4, func(o int) {}) catch {
+	let b = journal.Start(Machine{Initial: 0, Step: relayStep, After: untimed, Work: relayWork}, j, 0, 4, func(o int) {}) catch {
 	case _:
 		return false
 	}
@@ -384,9 +384,9 @@ type Signal = Go | Bump
 func step(s State, e Signal) Decision[State, int] {
 	match (s, e) {
 	case (Idle, Go):
-		Enter[State]{Next: Busy{N: 0}}
+		Enter{Next: Busy{N: 0}}
 	case (Busy as b, Bump):
-		Stay[State]{Next: Busy{N: b.N + 1}}
+		Stay{Next: Busy{N: b.N + 1}}
 	case (_, _):
 		Ignore
 	}

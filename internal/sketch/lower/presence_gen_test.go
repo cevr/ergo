@@ -23,7 +23,7 @@ type Entry {
 	Both json.Optional[json.Nullable[string]],
 }
 
-func codec() json.Codec[Entry] { json.Codec[Entry]{MaxBytes: 0, MaxDepth: 0} }
+func codec() json.Codec[Entry] { json.Codec{MaxBytes: 0, MaxDepth: 0} }
 
 func readsBack(text string, want Entry) bool {
 	let back = json.Decode(codec(), text) catch { case _: return false }
@@ -71,7 +71,7 @@ func NewDropsInner(e Entry) DropsInner { DropsInner{e: e} }
 func inner(b json.Optional[json.Nullable[string]]) json.Optional[json.Nullable[string]] {
 	match b {
 	case json.Absent: json.Absent
-	case json.Present[json.Nullable[string]]: json.Present{Value: json.Null}
+	case json.Present: json.Present{Value: json.Null}
 	}
 }
 

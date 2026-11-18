@@ -42,8 +42,8 @@ func ints(xs []int) string {
 
 func opt(o Option[int]) string {
 	match o {
-	case Some[int] as s:
-		"\(s.Value)"
+	case Some{Value: s}:
+		"\(s)"
 	case None:
 		"none"
 	}
@@ -102,8 +102,8 @@ func main() needs Console {
 	Console.Println("\(seen)")
 	Console.Println(opt(top([]int{3, 7, 4})) + " " + opt(where([]string{"b", "a", "c"}, "c")))
 	match top([]duration{2s, 1h, 3ms}) {
-	case Some[duration] as d:
-		Console.Println("\(d.Value == 1h)")
+	case Some{Value: d}:
+		Console.Println("\(d == 1h)")
 	case None:
 		Console.Println("none")
 	}
@@ -224,7 +224,7 @@ test SlicesMaxIsLastSorted(xs []int) {
 		assert slices.Max(xs) == None && slices.Min(xs) == None
 		return
 	}
-	assert slices.Max(xs) == Some[int]{Value: s[len(s) - 1]} && slices.Min(xs) == Some[int]{Value: s[0]}
+	assert slices.Max(xs) == Some{Value: s[len(s) - 1]} && slices.Min(xs) == Some{Value: s[0]}
 }
 
 test SlicesLastIsFinalElement(xs []int) {
@@ -232,7 +232,7 @@ test SlicesLastIsFinalElement(xs []int) {
 		assert slices.Last(xs) == None
 		return
 	}
-	assert slices.Last(xs) == Some[int]{Value: xs[len(xs) - 1]}
+	assert slices.Last(xs) == Some{Value: xs[len(xs) - 1]}
 }
 
 test SlicesAscendOrders(xs []int) { assert isSorted(slices.Items(slices.Ascend(xs))) }
@@ -270,8 +270,8 @@ test SlicesBinarySearchFindsTheFirst(xs []int, x int) {
 	let s = a.Items()
 	for y in s.Append(x) {
 		match slices.BinarySearch(a, y) {
-		case Some[int] as found:
-			assert s[found.Value] == y && (found.Value == 0 || s[found.Value - 1] < y)
+		case Some{Value: found}:
+			assert s[found] == y && (found == 0 || s[found - 1] < y)
 		case None:
 			assert !slices.Contains(s, y)
 		}
@@ -331,8 +331,8 @@ test MapsValuesMatchKeys(m Map[string, int]) {
 	let mut total = 0
 	for k in maps.Keys(m) {
 		match m.Get(k) {
-		case Some[int] as v:
-			total = total + v.Value
+		case Some{Value: v}:
+			total = total + v
 		case None:
 			assert false
 		}
@@ -477,21 +477,21 @@ test MapsCloneIsIndependent(m Map[string, int], k string) {
 	let mut c = maps.Clone(m)
 	assert len(c) == size
 	for key, v in m {
-		assert c.Get(key) == Some[int]{Value: v}
+		assert c.Get(key) == Some{Value: v}
 	}
 	c[k] = 7
-	assert len(m) == size && m.Get(k) == had && c.Get(k) == Some[int]{Value: 7}
+	assert len(m) == size && m.Get(k) == had && c.Get(k) == Some{Value: 7}
 }
 
 test MapsUpdateSeesTheOldValue(m Map[string, int], k string, v int) {
 	let before = m.Get(k)
-	let mut seen Option[int] = Some[int]{Value: v + 1}
+	let mut seen Option[int] = Some{Value: v + 1}
 	let out = maps.Update(maps.Clone(m), k, func(old Option[int]) int {
 		seen = old
 		v
 	})
 	let grew = if before == None { 1 } else { 0 }
-	assert seen == before && out.Get(k) == Some[int]{Value: v} && len(out) == len(m)+grew
+	assert seen == before && out.Get(k) == Some{Value: v} && len(out) == len(m)+grew
 	// A missing key, made so: Update sees None.
 	let mut missing = maps.Clone(m)
 	missing = missing.Delete(k)
@@ -500,13 +500,13 @@ test MapsUpdateSeesTheOldValue(m Map[string, int], k string, v int) {
 		sawNone = old == None
 		v
 	})
-	assert sawNone && missing.Get(k) == Some[int]{Value: v}
+	assert sawNone && missing.Get(k) == Some{Value: v}
 }
 
 test MapsGetOrDefaults(m Map[string, int], k string, def int) {
 	match m.Get(k) {
-	case Some[int] as v:
-		assert maps.GetOr(m, k, def) == v.Value
+	case Some{Value: v}:
+		assert maps.GetOr(m, k, def) == v
 	case None:
 		assert maps.GetOr(m, k, def) == def
 	}
@@ -604,8 +604,8 @@ func xs(v []X) string {
 
 func opt(o Option[int]) string {
 	match o {
-	case Some[int] as s:
-		"\(s.Value)"
+	case Some{Value: s}:
+		"\(s)"
 	case None:
 		"none"
 	}
@@ -645,14 +645,14 @@ func main() needs Console {
 	Console.Println(ints(slices.Filter([]int{1, 2, 3}, func(n int) bool { n % 2 == 1 })))
 	let isSome = func(o Option[int]) bool {
 		match o {
-		case Some[int]:
+		case Some:
 			true
 		case None:
 			false
 		}
 	}
-	let some = slices.Filter([]Option[int]{Some[int]{Value: 3}, Some[int]{Value: 2}, Some[int]{Value: 1}}, isSome)
-	let gaps = slices.Filter([]Option[int]{Some[int]{Value: 3}, None, Some[int]{Value: 1}}, isSome)
+	let some = slices.Filter([]Option[int]{Some{Value: 3}, Some{Value: 2}, Some{Value: 1}}, isSome)
+	let gaps = slices.Filter([]Option[int]{Some{Value: 3}, None, Some{Value: 1}}, isSome)
 	Console.Println(strings.Join(slices.Transform(some, opt), ",") + " " + strings.Join(slices.Transform(gaps, opt), ","))
 	// reduce (Array.test.ts:924)
 	Console.Println("== effect.array.reduce")

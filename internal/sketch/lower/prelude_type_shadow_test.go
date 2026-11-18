@@ -20,7 +20,7 @@ func size[K, V](m Map[K, V]) int64 { int64(len(m.keys)) }
 
 func pick(o Option[int]) int64 {
 	match o {
-	case Present[int]{V: v}:
+	case Present{V: v}:
 		v.n
 	case Absent:
 		0
@@ -31,7 +31,7 @@ func pick(o Option[int]) int64 {
 // does not hide where std declares it.
 func biggest(xs []int64) int64 {
 	match slices.Max(xs) {
-	case Some[int64]{Value: v}:
+	case Some{Value: v}:
 		v
 	case None:
 		-1
@@ -45,7 +45,7 @@ func main() needs Console {
 	for i in 0..3 {
 		s += i
 	}
-	Console.Println("\(m.size()) \(pick(Present[int]{V: int{n: 7}})) \(pick(Absent)) \(r.hi - r.lo) \(biggest([]int64{5, 6})) \(biggest([]int64{})) \(s)")
+	Console.Println("\(m.size()) \(pick(Present{V: int{n: 7}})) \(pick(Absent)) \(r.hi - r.lo) \(biggest([]int64{5, 6})) \(biggest([]int64{})) \(s)")
 }
 `, "2 7 0 3 6 -1 3\n")
 }

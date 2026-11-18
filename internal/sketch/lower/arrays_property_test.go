@@ -111,8 +111,8 @@ func dmm(a [2]Map[int, int]) int {
 	for i, m in a {
 		for k in 0..3 {
 			match m.Get(k) {
-			case Some[int] as v:
-				d += (v.Value + 1) * (i * 3 + k + 1) * (i + 1)
+			case Some{Value: v}:
+				d += (v + 1) * (i * 3 + k + 1) * (i + 1)
 			case None:
 			}
 		}

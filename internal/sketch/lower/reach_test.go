@@ -64,7 +64,7 @@ type Sig = Tick | Halt
 func step(s St, e Sig) Decision[St, int] {
 	match s {
 	case Idle as a:
-		Emit[St, int]{Next: Idle{n: a.n + 1}, Output: a.n}
+		Emit{Next: Idle{n: a.n + 1}, Output: a.n}
 	case Busy:
 		Ignore
 	}
@@ -81,9 +81,9 @@ func main() needs Console {
 		Unreachable("step never rejects")
 	}
 	match o {
-	case machines.Finished[St, int]:
+	case machines.Finished:
 		Console.Println("finished")
-	case machines.Running[St, int] as r:
+	case machines.Running as r:
 		Console.Println("\(len(r.Emitted))")
 	}
 }
@@ -117,7 +117,7 @@ func Left[T](p Pair[T]) T { p.a }
 func main() needs Console {
 	let mut c = Count{n: 1}
 	c.Add(2)
-	let p = Pair[string]{a: "l", b: "r"}
+	let p = Pair{a: "l", b: "r"}
 	Console.Println("\(c.n) \(p.Left())")
 }
 `,

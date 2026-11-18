@@ -65,8 +65,8 @@ func Getwd(e FakeEnv) string fails os.NoWorkdir { e.Dir }
 
 func show(v Option[string]) string {
 	match v {
-	case Some[string] as s:
-		"Some \(s.Value)"
+	case Some{Value: s}:
+		"Some \(s)"
 	case None:
 		"None"
 	}
@@ -99,14 +99,14 @@ type FakeEnv { Argv []string } implements os.Process
 
 func Args(e FakeEnv) []string { e.Argv }
 
-func Getenv(_ FakeEnv, key string) Option[string] { Some[string]{Value: "fake"} }
+func Getenv(_ FakeEnv, key string) Option[string] { Some{Value: "fake"} }
 
 func Getwd(_ FakeEnv) string fails os.NoWorkdir { "/fake" }
 
 func show(p os.Process) string {
 	match p.Getenv("ERGO_G2_K") {
-	case Some[string] as s:
-		"\(len(p.Args())) \(s.Value)"
+	case Some{Value: s}:
+		"\(len(p.Args())) \(s)"
 	case None:
 		"\(len(p.Args())) None"
 	}

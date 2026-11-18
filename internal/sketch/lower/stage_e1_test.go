@@ -141,9 +141,9 @@ func main() needs Console {
 	let f = Checker(c)
 	let all = All[Card]
 	let vs = []Valid{c}
-	Console.Println("\(v.Check()) \(Named(c)) \(s) \(bad) \(m.V) \(f()) \(Ok(Holder[Card]{Item: c})) \(Big(Box[int]{V: 3}, 2)) \(pick(all))")
-	Console.Println("\(All([]Card{c, d})) \(All(vs)) \(All([]Box[int]{Box[int]{V: 1}})) \(One(&c)) \(One(&d))")
-	Console.Println("\(Pair(c, c)) \(Pair(d, c)) \(AsValidBox(Box[string]{V: "x"}).Check())")
+	Console.Println("\(v.Check()) \(Named(c)) \(s) \(bad) \(m.V) \(f()) \(Ok(Holder{Item: c})) \(Big(Box{V: 3}, 2)) \(pick(all))")
+	Console.Println("\(All([]Card{c, d})) \(All(vs)) \(All([]Box[int]{Box{V: 1}})) \(One(&c)) \(One(&d))")
+	Console.Println("\(Pair(c, c)) \(Pair(d, c)) \(AsValidBox(Box{V: "x"}).Check())")
 }
 `, "true card 7 50 -1 4 true true true true\nfalse true true true false\ncard 7 none true\n")
 }

@@ -180,8 +180,8 @@ func tset(t *Tab, id Id, v int) { t.rows[int(id.n)] = v }
 
 func count(c *Map[Id, int], id Id, by int) {
 	match (*c).Get(id) {
-	case Some[int] as s:
-		(*c)[id] = s.Value + by
+	case Some{Value: s}:
+		(*c)[id] = s + by
 	case None:
 		(*c)[id] = by
 	}
@@ -202,18 +202,18 @@ func ctrStep(c Ctr, s Sig) Decision[Ctr, int] {
 		if a.k == 0 {
 			return Ignore
 		}
-		Emit[Ctr, int]{Next: Ctr{n: c.n + a.k, limit: c.limit}, Output: c.n + a.k}
+		Emit{Next: Ctr{n: c.n + a.k, limit: c.limit}, Output: c.n + a.k}
 	case Tick:
 		if c.n >= c.limit {
-			return Done[int]{Output: c.n}
+			return Done{Output: c.n}
 		}
-		Stay[Ctr]{Next: Ctr{n: c.n + 1, limit: c.limit}}
+		Stay{Next: Ctr{n: c.n + 1, limit: c.limit}}
 	}
 }
 
 func ctrAfter(c Ctr) Option[Timeout[Sig]] {
 	if c.n % 2 == 0 {
-		return Some[Timeout[Sig]]{Value: Timeout[Sig]{In: time.Times(1ms, c.n + 1), Signal: Tick}}
+		return Some{Value: Timeout{In: time.Times(1ms, c.n + 1), Signal: Tick}}
 	}
 	None
 }
@@ -230,9 +230,9 @@ func kidStart(n int) Kid { Kid{n: n} }
 
 func kidStep(k Kid, h Hop) Decision[Kid, int] {
 	if k.n <= 1 {
-		return Done[int]{Output: 1}
+		return Done{Output: 1}
 	}
-	Emit[Kid, int]{Next: Kid{n: k.n - 1}, Output: k.n}
+	Emit{Next: Kid{n: k.n - 1}, Output: k.n}
 }
 
 type Kids machine[Kid, Hop] { initial: kidStart, step: kidStep }
@@ -250,7 +250,7 @@ func nestStep(s Nest, e NestSig) Decision[Nest, int] {
 	case Idle as i:
 		match e {
 		case Spawn as sp:
-			Enter[Nest]{Next: Busy{rounds: i.rounds, n: sp.n, sum: 0, kid: actor.NewHost[KidActor]()}}
+			Enter{Next: Busy{rounds: i.rounds, n: sp.n, sum: 0, kid: actor.NewHost[KidActor]()}}
 		case Got:
 			Ignore
 		}
@@ -260,9 +260,9 @@ func nestStep(s Nest, e NestSig) Decision[Nest, int] {
 			Reject
 		case Got as g:
 			if g.v == 1 {
-				return Emit[Nest, int]{Next: Idle{rounds: b.rounds + 1, last: b.sum + 1}, Output: b.sum + 1}
+				return Emit{Next: Idle{rounds: b.rounds + 1, last: b.sum + 1}, Output: b.sum + 1}
 			}
-			Stay[Nest]{Next: Busy{rounds: b.rounds, n: b.n, sum: b.sum + g.v, kid: b.kid}}
+			Stay{Next: Busy{rounds: b.rounds, n: b.n, sum: b.sum + g.v, kid: b.kid}}
 		}
 	}
 }
@@ -281,7 +281,7 @@ func hop(c KidActor, k int) {
 func nestWork(s Nest) Option[machines.Work[NestSig, Scheduler]] {
 	match s {
 	case Busy as b:
-		Some{machines.Work[NestSig, Scheduler]{Start: func(send entry func(e NestSig)) needs Scheduler {
+		Some{machines.Work{Start: func(send entry func(e NestSig)) needs Scheduler {
 			let c = actor.ChildIn(send, b.kid, machines.Start(Kids{}, b.n), 2, func(o int) NestSig { Got{v: o} })
 			hop(c, b.n + 1)
 		}}}
@@ -300,17 +300,17 @@ func replayNest(sigs []NestSig) Nest {
 	let mut s = nestStart(0)
 	for e in sigs {
 		match nestStep(s, e) {
-		case Enter[Nest] as en:
+		case Enter as en:
 			s = en.Next
-		case Stay[Nest] as st:
+		case Stay as st:
 			s = st.Next
-		case Emit[Nest, int] as em:
+		case Emit as em:
 			s = em.Next
-		case Tell[Nest, int] as tl:
+		case Tell as tl:
 			s = tl.Next
 		case Ignore:
 		case Reject:
-		case Done[int]:
+		case Done:
 		}
 	}
 	s
@@ -336,19 +336,19 @@ func lastOf(s Nest) int {
 
 func told(d Decision[Ctr, int]) string {
 	match d {
-	case Enter[Ctr]:
+	case Enter:
 		"enter"
-	case Stay[Ctr]:
+	case Stay:
 		"stay"
-	case Emit[Ctr, int] as e:
+	case Emit as e:
 		"emit \(e.Output)"
-	case Tell[Ctr, int] as tl:
+	case Tell as tl:
 		"tell \(tl.Output)"
 	case Ignore:
 		"ignore"
 	case Reject:
 		"reject"
-	case Done[int] as x:
+	case Done as x:
 		if x.Output < 0 {
 			return "stopped"
 		}

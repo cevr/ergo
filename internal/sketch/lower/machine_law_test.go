@@ -685,9 +685,9 @@ func step(p Pos, s Push) Decision[Pos, int] {
 		match s {
 		case Up as u:
 			if l.N+u.By > 3 && u.By < 9 {
-				Enter[Pos]{Next: High}
+				Enter{Next: High}
 			} else {
-				Stay[Pos]{Next: Low{N: l.N + 1}}
+				Stay{Next: Low{N: l.N + 1}}
 			}
 		case Down:
 			Reject
@@ -707,17 +707,17 @@ type Meter machine[Pos, Push] {
 		match step(Low{N: n}, Down) {
 		case Reject:
 			true
-		case Enter[Pos]:
+		case Enter:
 			false
-		case Stay[Pos]:
+		case Stay:
 			false
-		case Emit[Pos, int]:
+		case Emit:
 			false
-		case Tell[Pos, int]:
+		case Tell:
 			false
 		case Ignore:
 			false
-		case Done[int]:
+		case Done:
 			false
 		}
 	},
@@ -733,9 +733,9 @@ func walk(p Lane, s Nudge) Decision[Lane, int] {
 		match s {
 		case Go:
 			if a.N >= 15 {
-				Enter[Lane]{Next: Far}
+				Enter{Next: Far}
 			} else {
-				Enter[Lane]{Next: At{N: a.N + 1}}
+				Enter{Next: At{N: a.N + 1}}
 			}
 		case _:
 			Ignore

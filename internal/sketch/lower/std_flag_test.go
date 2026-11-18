@@ -423,7 +423,7 @@ func listed(v flag.Values) Cmd { Listed }
 func shown(v flag.Values) Cmd { Shown }
 
 func commands() []flag.Command[Cmd] {
-	[]flag.Command[Cmd]{flag.Command[Cmd]{Name: "list", Usage: "list", Set: set(), Build: listed, Commands: []flag.Command[Cmd]{}}, flag.Command[Cmd]{Name: "show", Usage: "show", Set: set(), Build: shown, Commands: []flag.Command[Cmd]{}}}
+	[]flag.Command[Cmd]{flag.Command{Name: "list", Usage: "list", Set: set(), Build: listed, Commands: []flag.Command[Cmd]{}}, flag.Command{Name: "show", Usage: "show", Set: set(), Build: shown, Commands: []flag.Command[Cmd]{}}}
 }
 
 func nameOf(c Cmd) string {
@@ -444,8 +444,8 @@ func argsSet() flag.Set {
 
 func text(o Option[string]) string {
 	match o {
-	case Some[string] as s:
-		"some " + s.Value
+	case Some{Value: s}:
+		"some " + s
 	case None:
 		"none"
 	}
@@ -559,7 +559,7 @@ test FlagHelpNamesEveryFlag(names []string) {
 	let mut seen Map[string, bool]
 	for name in names {
 		match seen.Get(name) {
-		case Some[bool]:
+		case Some:
 		case None:
 			seen[name] = true
 			flags = flags.Append(flag.String(name, "", "u"))
@@ -584,7 +584,7 @@ func refuse(v flag.Values) Cmd fails Refused {
 }
 
 test FlagBuildFailureReaches(text string) {
-	let all = []flag.Command[Cmd, Refused]{flag.Command[Cmd, Refused]{Name: "refuse", Usage: "refuse", Set: set(), Build: refuse, Commands: []flag.Command[Cmd, Refused]{}}}
+	let all = []flag.Command[Cmd, Refused]{flag.Command{Name: "refuse", Usage: "refuse", Set: set(), Build: refuse, Commands: []flag.Command[Cmd, Refused]{}}}
 	let mut got = ""
 	flag.ParseCommand("law", "", all, []string{"refuse", "-s=" + text}) catch {
 	case Refused as r:

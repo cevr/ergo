@@ -123,8 +123,8 @@ func main() needs Console {
 	let k = raw.Get("k")
 	let n = byName.Get("n")
 	match (k, n) {
-	case (Some as s, Some as m):
-		if s.Value.Size() == 2 && nested[1].Size() == 2 && m.Value[0] == 4 { Console.Println("elided") }
+	case (Some{Value: s}, Some{Value: m}):
+		if s.Size() == 2 && nested[1].Size() == 2 && m[0] == 4 { Console.Println("elided") }
 	case _:
 		Console.Println("FAIL")
 	}

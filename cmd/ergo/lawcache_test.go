@@ -43,9 +43,9 @@ type Push = Toggle{}
 func Flip(l Lamp, _ Push) Decision[Lamp, Lamp] {
 	match l {
 	case Off:
-		Enter[Lamp]{Next: On}
+		Enter{Next: On}
 	case On:
-		Enter[Lamp]{Next: Off}
+		Enter{Next: Off}
 	}
 }
 

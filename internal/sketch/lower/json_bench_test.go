@@ -23,7 +23,7 @@ func sample() Deploy {
 	Deploy{ID: "d-0001", Service: "billing-api", Version: "v2.14.3", Replicas: 12, Load: 0.734, Ready: true, Checks: checks, Labels: Map[string, string]{"team": "payments", "tier": "gold", "region": "eu-west-1"}, Notes: []string{"rolled\tout", "canary ok", "élan"}}
 }
 
-func codec() json.Codec[Deploy] { json.Codec[Deploy]{MaxBytes: 0, MaxDepth: 0} }
+func codec() json.Codec[Deploy] { json.Codec{MaxBytes: 0, MaxDepth: 0} }
 
 func fast(d Deploy) string { json.Encode(codec(), d) }
 

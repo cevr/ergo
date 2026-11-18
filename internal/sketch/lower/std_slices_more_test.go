@@ -30,8 +30,8 @@ func ints(xs []int) string {
 
 func count(old Option[int]) int {
 	match old {
-	case Some[int] as s:
-		s.Value + 1
+	case Some{Value: s}:
+		s + 1
 	case None:
 		1
 	}

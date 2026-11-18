@@ -162,8 +162,8 @@ func TestGetMatchCopiesTheValueNotTheMap(t *testing.T) {
 
 func look(b *Box, k int) {
 	match b.m.Get(k) {
-	case Some[[]int] as s:
-		b.kept = s.Value
+	case Some{Value: s}:
+		b.kept = s
 	case None:
 	}
 }

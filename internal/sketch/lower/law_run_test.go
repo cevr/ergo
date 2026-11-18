@@ -530,7 +530,7 @@ func Area[T Named](_ Wt[T]) int { 1 }
 
 func Close[T Named](_ Wt[T]) {}
 
-let Witnessed = context { Shape: Wt[Nm]{Value: Nm} }
+let Witnessed = context { Shape: Wt{Value: Nm} }
 
 type Sq { n int } implements Shape
 

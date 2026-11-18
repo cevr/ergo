@@ -73,8 +73,8 @@ type Files { Docs Map[string, string], Names []string } implements fs.Files
 
 func ReadFile(m Files, path string) string fails fs.NotFound | fs.Denied | fs.Failed {
 	match m.Docs.Get(path) {
-	case Some[string] as s:
-		s.Value
+	case Some{Value: s}:
+		s
 	case None:
 		return fs.NotFound{Path: path}
 	}

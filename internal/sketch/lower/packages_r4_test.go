@@ -47,9 +47,9 @@ func TestVerifyR3ErasedRows(t *testing.T) {
 type Hold[E] { F func() fails E }
 type Outer { V Hold[Bad] }
 func bad() fails Bad { Bad }
-func first() fails Hold[Bad] { Hold[Bad]{F: bad} }
-func second() fails Outer { Outer{V: Hold[Bad]{F: bad}} }
-func main() fails Outer { Outer{V: Hold[Bad]{F: bad}} }
+func first() fails Hold[Bad] { Hold{F: bad} }
+func second() fails Outer { Outer{V: Hold{F: bad}} }
+func main() fails Outer { Outer{V: Hold{F: bad}} }
 test First { try first() }
 test Second { try second() }
 `}}, nil)

@@ -42,10 +42,10 @@ func main() needs Console {
 		"none"
 	}
 	Console.Println(closed)
-	with context { A: G[int]{Value: 1} } { Console.Println(A.Use()) }
+	with context { A: G{Value: 1} } { Console.Println(A.Use()) }
 	with context { A: P } {
 		Console.Println(A.Use())
-		with context { A: G[string]{Value: "s"} } { Console.Println(A.Use()) }
+		with context { A: G{Value: "s"} } { Console.Println(A.Use()) }
 	}
 	Console.Println("after")
 }
@@ -87,7 +87,7 @@ func Close(_ *P) needs Console { Console.Println("close P") }
 let Base = context { A: P }
 let Swapped = context {
 	Base,
-	replace A: G[int]{Value: 1},
+	replace A: G{Value: 1},
 }
 
 func main() needs Console {

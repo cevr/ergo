@@ -375,35 +375,35 @@ func model(p prog, s []int, row int) outcome {
 		if o.fail != 0 {
 			return o
 		}
-		done([]ui.Shape[int]{ui.Shape[int]{Node: ui.BoxNode{Style: gapped(s[x.slot])}, Kids: o.shapes}})
+		done([]ui.Shape[int]{ui.Shape{Node: ui.BoxNode{Style: gapped(s[x.slot])}, Kids: o.shapes}})
 	case pRow as x:
 		let o = outcomes(x.kids, s, row)
 		if o.fail != 0 {
 			return o
 		}
-		done([]ui.Shape[int]{ui.Shape[int]{Node: ui.RowNode{Style: ui.Plain()}, Kids: o.shapes}, leaf(ui.TextNode{Value: "after", Style: ui.Plain()})})
+		done([]ui.Shape[int]{ui.Shape{Node: ui.RowNode{Style: ui.Plain()}, Kids: o.shapes}, leaf(ui.TextNode{Value: "after", Style: ui.Plain()})})
 	case pPress as x:
 		let o = outcomes(x.kids, s, row)
 		if o.fail != 0 {
 			return o
 		}
-		done([]ui.Shape[int]{ui.Shape[int]{Node: ui.PressableNode{Label: "press", On: s[x.slot]%4 + row, Style: ui.Plain()}, Kids: o.shapes}})
+		done([]ui.Shape[int]{ui.Shape{Node: ui.PressableNode{Label: "press", On: s[x.slot]%4 + row, Style: ui.Plain()}, Kids: o.shapes}})
 	case pFieldset as x:
 		let o = outcomes(x.kids, s, row)
 		if o.fail != 0 {
 			return o
 		}
-		done([]ui.Shape[int]{ui.Shape[int]{Node: ui.FieldsetNode{Disabled: s[x.slot]%3 == 0, Description: described(s[x.slot])}, Kids: o.shapes}})
+		done([]ui.Shape[int]{ui.Shape{Node: ui.FieldsetNode{Disabled: s[x.slot]%3 == 0, Description: described(s[x.slot])}, Kids: o.shapes}})
 	case pSame as x:
 		let o = outcomes(x.kids, s, row)
 		if o.fail != 0 {
 			return o
 		}
-		let mut kids = []ui.Shape[int]{leaf(ui.ToggleNode{Label: "same", On: false}), ui.Shape[int]{Node: ui.BoxNode{Style: ui.Plain()}, Kids: []ui.Shape[int]{leaf(ui.ToggleNode{Label: "inner", On: false})}}}
+		let mut kids = []ui.Shape[int]{leaf(ui.ToggleNode{Label: "same", On: false}), ui.Shape{Node: ui.BoxNode{Style: ui.Plain()}, Kids: []ui.Shape[int]{leaf(ui.ToggleNode{Label: "inner", On: false})}}}
 		for k in o.shapes {
 			kids = kids.Append(k)
 		}
-		done([]ui.Shape[int]{ui.Shape[int]{Node: ui.BoxNode{Style: ui.Plain()}, Kids: kids}})
+		done([]ui.Shape[int]{ui.Shape{Node: ui.BoxNode{Style: ui.Plain()}, Kids: kids}})
 	case pEach as x:
 		let mut out = []ui.Shape[int]{}
 		for k in items(s[x.slot]) {
@@ -434,7 +434,7 @@ func model(p prog, s []int, row int) outcome {
 			}
 		}
 		if x.form == 1 {
-			return done([]ui.Shape[int]{ui.Shape[int]{Node: ui.BoxNode{Style: ui.Plain()}, Kids: out}})
+			return done([]ui.Shape[int]{ui.Shape{Node: ui.BoxNode{Style: ui.Plain()}, Kids: out}})
 		}
 		done(out)
 	case pRead as x:
@@ -509,7 +509,7 @@ func boundRows(x pBound, s []int, row int) []int {
 	[]int{row}
 }
 
-func leaf(n ui.Node[int]) ui.Shape[int] { ui.Shape[int]{Node: n, Kids: []ui.Shape[int]{}} }
+func leaf(n ui.Node[int]) ui.Shape[int] { ui.Shape{Node: n, Kids: []ui.Shape[int]{}} }
 
 func pass(f *ui.Frame[int], ps []prog, s []int) []ui.Op[int] {
 	ui.Render(f, func(g *ui.Frame[int], st []int) {
@@ -585,8 +585,8 @@ func rowIds(f *ui.Frame[int], xs []int) Map[int, (ui.Id[int], ui.Id[int])] {
 
 func sent(o Option[int]) int {
 	match o {
-	case Some[int] as v:
-		v.Value
+	case Some{Value: v}:
+		v
 	case None:
 		-1
 	}
@@ -595,17 +595,17 @@ func sent(o Option[int]) int {
 func signalsAgree(f *ui.Frame[int], id ui.Id[int], off bool) bool {
 	let mut ok = true
 	let mut under = off
-	let pressed = sent(ui.Handle(f, ui.Press[int]{Id: id}).Signal)
-	let typed = sent(ui.Handle(f, ui.Type[int]{Id: id, Text: "abc"}).Signal)
+	let pressed = sent(ui.Handle(f, ui.Press{Id: id}).Signal)
+	let typed = sent(ui.Handle(f, ui.Type{Id: id, Text: "abc"}).Signal)
 	match ui.NodeOf(f, id) {
-	case Some[ui.Node[int]] as n:
-		match n.Value {
+	case Some{Value: n}:
+		match n {
 		case ui.FieldsetNode as d:
 			under = off || d.Disabled
 			ok = pressed == -1 && typed == -1
-		case ui.PressableNode[int] as p:
+		case ui.PressableNode as p:
 			ok = pressed == p.On && typed == -1
-		case ui.CheckNode[int] as c:
+		case ui.CheckNode as c:
 			ok = pressed == c.On && typed == -1
 		case ui.InputNode as i:
 			ok = i.Value == "v\(typed - 3)" && pressed == -1
@@ -651,9 +651,9 @@ func accessModel(shapes []ui.Shape[int], off bool, desc string) []seen {
 func readAs(n ui.Node[int], off bool, desc string) ui.Access {
 	let base = ui.Access{Role: ui.Generic, Name: "", Disabled: false, Description: desc, Checked: None, Value: None}
 	match n {
-	case ui.PressableNode[int] as x:
+	case ui.PressableNode as x:
 		ui.Access{Role: ui.Button, Name: x.Label, Disabled: off, Description: desc, Checked: None, Value: None}
-	case ui.CheckNode[int] as x:
+	case ui.CheckNode as x:
 		ui.Access{Role: ui.Checkbox, Name: x.Label, Disabled: off, Description: desc, Checked: Some{Value: x.Checked}, Value: None}
 	case ui.ToggleNode as x:
 		ui.Access{Role: ui.Switch, Name: x.Label, Disabled: off, Description: desc, Checked: Some{Value: x.On}, Value: None}
@@ -725,8 +725,8 @@ func extras(f *ui.Frame[int], v int) {
 }
 
 func extraShapes(v int) []ui.Shape[int] {
-	let kids = []ui.Shape[int]{leaf(ui.ToggleNode{Label: "tg\(v % 3)", On: true}), ui.Shape[int]{Node: ui.AreaNode{Label: "area\(v % 2)", Style: ui.Plain()}, Kids: []ui.Shape[int]{leaf(ui.TextNode{Value: "in area", Style: ui.Plain()})}}, leaf(ui.CanvasNode{Label: "c\(v % 4)", Width: 4, Height: 4, Paint: []ui.PaintOp{}}), leaf(ui.RowsNode{Label: "rows", Count: 0, RowHeight: 10, First: 0, Offset: 0})}
-	[]ui.Shape[int]{ui.Shape[int]{Node: ui.FieldsetNode{Disabled: v%2 == 1, Description: "x\(v)"}, Kids: kids}}
+	let kids = []ui.Shape[int]{leaf(ui.ToggleNode{Label: "tg\(v % 3)", On: true}), ui.Shape{Node: ui.AreaNode{Label: "area\(v % 2)", Style: ui.Plain()}, Kids: []ui.Shape[int]{leaf(ui.TextNode{Value: "in area", Style: ui.Plain()})}}, leaf(ui.CanvasNode{Label: "c\(v % 4)", Width: 4, Height: 4, Paint: []ui.PaintOp{}}), leaf(ui.RowsNode{Label: "rows", Count: 0, RowHeight: 10, First: 0, Offset: 0})}
+	[]ui.Shape[int]{ui.Shape{Node: ui.FieldsetNode{Disabled: v%2 == 1, Description: "x\(v)"}, Kids: kids}}
 }
 
 
@@ -747,18 +747,18 @@ func signalsMatch(f *ui.Frame[int], g *ui.Frame[int], a ui.Id[int], b ui.Id[int]
 		return false
 	}
 	match ui.NodeOf(f, a) {
-	case Some[ui.Node[int]] as n:
-		match n.Value {
+	case Some{Value: n}:
+		match n {
 		case ui.ToggleNode:
 		case _:
-			if sent(ui.Handle(f, ui.Press[int]{Id: a}).Signal) != sent(ui.Handle(g, ui.Press[int]{Id: b}).Signal) {
+			if sent(ui.Handle(f, ui.Press{Id: a}).Signal) != sent(ui.Handle(g, ui.Press{Id: b}).Signal) {
 				return false
 			}
 		}
 	case None:
 		return false
 	}
-	if sent(ui.Handle(f, ui.Type[int]{Id: a, Text: "abc"}).Signal) != sent(ui.Handle(g, ui.Type[int]{Id: b, Text: "abc"}).Signal) {
+	if sent(ui.Handle(f, ui.Type{Id: a, Text: "abc"}).Signal) != sent(ui.Handle(g, ui.Type{Id: b, Text: "abc"}).Signal) {
 		return false
 	}
 	let ka = ui.Kids(f, a)
@@ -777,8 +777,8 @@ func signalsMatch(f *ui.Frame[int], g *ui.Frame[int], a ui.Id[int], b ui.Id[int]
 func toggles(f *ui.Frame[int], id ui.Id[int], out []ui.Id[int]) []ui.Id[int] {
 	let mut all = out
 	match ui.NodeOf(f, id) {
-	case Some[ui.Node[int]] as n:
-		match n.Value {
+	case Some{Value: n}:
+		match n {
 		case ui.ToggleNode:
 			all = all.Append(id)
 		case _:
@@ -820,17 +820,17 @@ func cellShape(keys []int, rows Map[int, row]) []ui.Shape[int] {
 		let r = rowOf(rows, k)
 		kids = kids.Append(leaf(ui.InputNode{Value: r.a, Placeholder: "a"}))
 		kids = kids.Append(leaf(ui.TextNode{Value: r.a, Style: ui.Plain()}))
-		kids = kids.Append(ui.Shape[int]{Node: ui.RowNode{Style: ui.Plain()}, Kids: []ui.Shape[int]{leaf(ui.InputNode{Value: r.b, Placeholder: "b"})}})
+		kids = kids.Append(ui.Shape{Node: ui.RowNode{Style: ui.Plain()}, Kids: []ui.Shape[int]{leaf(ui.InputNode{Value: r.b, Placeholder: "b"})}})
 		kids = kids.Append(leaf(ui.ToggleNode{Label: "t", On: r.on}))
-		kids = kids.Append(ui.Shape[int]{Node: ui.PressableNode{Label: "send", On: k, Style: ui.Plain()}, Kids: []ui.Shape[int]{leaf(ui.TextNode{Value: "send", Style: ui.Plain()})}})
+		kids = kids.Append(ui.Shape{Node: ui.PressableNode{Label: "send", On: k, Style: ui.Plain()}, Kids: []ui.Shape[int]{leaf(ui.TextNode{Value: "send", Style: ui.Plain()})}})
 	}
-	[]ui.Shape[int]{ui.Shape[int]{Node: ui.ColumnNode{Style: ui.Plain()}, Kids: kids}}
+	[]ui.Shape[int]{ui.Shape{Node: ui.ColumnNode{Style: ui.Plain()}, Kids: kids}}
 }
 
 func rowOf(rows Map[int, row], k int) row {
 	match rows.Get(k) {
-	case Some[row] as r:
-		r.Value
+	case Some{Value: r}:
+		r
 	case None:
 		row{a: "", b: "b\(k)", on: false}
 	}
@@ -871,7 +871,7 @@ func cellsFollowModel(seed int, steps int, unmount bool) bool {
 			let mut kept = Map[int, row]{}
 			for k in keys {
 				match rows.Get(k) {
-				case Some[row] as x:
+				case Some as x:
 					kept[k] = x.Value
 				case None:
 				}
@@ -974,7 +974,7 @@ func lawLoadFollowsModel(seed int, steps int) bool {
 			let mut cancels = []int{}
 			for j in ui.Jobs(&f) {
 				match j {
-				case ui.Fetch[int] as x:
+				case ui.Fetch as x:
 					fetches = fetches.Append(x)
 				case ui.Cancel as c:
 					cancels = cancels.Append(c.Epoch)
@@ -983,9 +983,9 @@ func lawLoadFollowsModel(seed int, steps int) bool {
 			let mut wantCancel = -1
 			let mut wantFetch = false
 			match cur {
-			case Some[loaded] as c:
-				if c.Value.at != w.at || c.Value.key != w.key {
-					wantCancel = c.Value.epoch
+			case Some{Value: c}:
+				if c.at != w.at || c.key != w.key {
+					wantCancel = c.epoch
 					wantFetch = w.at != Nowhere
 				}
 			case None:
@@ -1022,11 +1022,11 @@ func lawLoadFollowsModel(seed int, steps int) bool {
 			flight = rest
 			let mut wanted = false
 			match cur {
-			case Some[loaded] as c:
-				wanted = c.Value.epoch == x.epoch
+			case Some{Value: c}:
+				wanted = c.epoch == x.epoch
 			case None:
 			}
-			let got = sent(ui.Handle(&f, ui.Arrived[int]{Epoch: x.epoch, Signal: x.run()}).Signal)
+			let got = sent(ui.Handle(&f, ui.Arrived{Epoch: x.epoch, Signal: x.run()}).Signal)
 			if ui.Arrive(&f, x.epoch) != wanted || (got != -1) != wanted {
 				return false
 			}
@@ -1036,14 +1036,14 @@ func lawLoadFollowsModel(seed int, steps int) bool {
 		}
 	}
 	for x in flight {
-		let got = sent(ui.Handle(&f, ui.Arrived[int]{Epoch: x.epoch, Signal: x.run()}).Signal)
+		let got = sent(ui.Handle(&f, ui.Arrived{Epoch: x.epoch, Signal: x.run()}).Signal)
 		if got != -1 {
 			ready = got
 		}
 	}
 	match cur {
-	case Some[loaded] as c:
-		ready == c.Value.key
+	case Some{Value: c}:
+		ready == c.key
 	case None:
 		ready == -1
 	}
@@ -1074,7 +1074,7 @@ func labelled(f *ui.Frame[int], name string) {
 }
 
 func labelShape(vals Map[string, string], n string) ui.Shape[int] {
-	ui.Shape[int]{Node: ui.RowNode{Style: ui.Plain()}, Kids: []ui.Shape[int]{input(vals, n, n)}}
+	ui.Shape{Node: ui.RowNode{Style: ui.Plain()}, Kids: []ui.Shape[int]{input(vals, n, n)}}
 }
 
 func bview(f *ui.Frame[int], s bstate) {
@@ -1138,8 +1138,8 @@ func bview(f *ui.Frame[int], s bstate) {
 
 func draft(vals Map[string, string], n string) string {
 	match vals.Get(n) {
-	case Some[string] as v:
-		v.Value
+	case Some{Value: v}:
+		v
 	case None:
 		n
 	}
@@ -1160,21 +1160,21 @@ func bshape(s bstate, vals Map[string, string]) []ui.Shape[int] {
 			for k in s.keys {
 				row = row.Append(input(vals, "r\(k)", "r"))
 			}
-			box = box.Append(ui.Shape[int]{Node: ui.RowNode{Style: ui.Plain()}, Kids: row})
+			box = box.Append(ui.Shape{Node: ui.RowNode{Style: ui.Plain()}, Kids: row})
 		} else if s.fail <= 4 {
 			box = box.Append(leaf(ui.TextNode{Value: "wait", Style: ui.Plain()}))
 			box = box.Append(labelShape(vals, "arm"))
 		}
-		kids = kids.Append(ui.Shape[int]{Node: ui.BoxNode{Style: ui.Plain()}, Kids: box})
+		kids = kids.Append(ui.Shape{Node: ui.BoxNode{Style: ui.Plain()}, Kids: box})
 	}
 	let mut deep = "deep"
 	if deepStops(s) {
 		deep = "deeparm"
 	}
-	kids = kids.Append(ui.Shape[int]{Node: ui.RowNode{Style: ui.Plain()}, Kids: []ui.Shape[int]{labelShape(vals, deep)}})
+	kids = kids.Append(ui.Shape{Node: ui.RowNode{Style: ui.Plain()}, Kids: []ui.Shape[int]{labelShape(vals, deep)}})
 	kids = kids.Append(labelShape(vals, "tail"))
 	kids = kids.Append(input(vals, "after", "after"))
-	[]ui.Shape[int]{ui.Shape[int]{Node: ui.ColumnNode{Style: ui.Plain()}, Kids: kids}}
+	[]ui.Shape[int]{ui.Shape{Node: ui.ColumnNode{Style: ui.Plain()}, Kids: kids}}
 }
 
 func deepStops(s bstate) bool { s.fail >= 1 && s.fail <= 3 }
@@ -1216,7 +1216,7 @@ func lawBoundaryFollowsModel(seed int, steps int) bool {
 			let mut cancels = []int{}
 			for j in ui.Jobs(&f) {
 				match j {
-				case ui.Fetch[int] as x:
+				case ui.Fetch as x:
 					if used.Get(x.Epoch) != None {
 						return false
 					}
@@ -1339,7 +1339,7 @@ func lawBoundaryFollowsModel(seed int, steps int) bool {
 			let at = draw(&r, len(names))
 			let old = draft(vals, names[at])
 			let now = "x\(i % 3)"
-			let done = ui.Handle(&f, ui.Type[int]{Id: ids[at], Text: now})
+			let done = ui.Handle(&f, ui.Type{Id: ids[at], Text: now})
 			if done.Changed != (now != old) {
 				return false
 			}
@@ -1369,9 +1369,9 @@ func lawAwaitIsTheMatch(seed int) bool {
 	let want = match a {
 	case ui.Loading:
 		-1
-	case ui.Ready[int] as x:
+	case ui.Ready as x:
 		x.Value
-	case ui.Failed[Missing] as x:
+	case ui.Failed as x:
 		-2 - x.Error.V
 	}
 	let got = ui.Await(a) catch {

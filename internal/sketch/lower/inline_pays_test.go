@@ -154,15 +154,15 @@ type Sig = Tick
 func step(s St, e Sig) Decision[St, int] {
 	match s {
 	case Halt:
-		Stay[St]{Next: s}
+		Stay{Next: s}
 	case Count as c:
 		if e.d < 0 {
-			return Done[int]{Output: c.n}
+			return Done{Output: c.n}
 		}
 		if e.d == 0 {
-			return Stay[St]{Next: Count{n: c.n}}
+			return Stay{Next: Count{n: c.n}}
 		}
-		Stay[St]{Next: Count{n: c.n + e.d * 2 + 1}}
+		Stay{Next: Count{n: c.n + e.d * 2 + 1}}
 	}
 }
 
@@ -223,7 +223,7 @@ func main() needs Console {
 		sum = sum + spread(i) + huge(xs)
 	}
 	match once(M{}, Count{n: 1}, Tick{d: 2}) {
-	case Stay[St]:
+	case Stay:
 		sum = sum + 1
 	case _:
 	}
@@ -232,9 +232,9 @@ func main() needs Console {
 		return
 	}
 	match o {
-	case machines.Finished[St, int] as f:
+	case machines.Finished as f:
 		sum = sum + f.Output
-	case machines.Running[St, int]:
+	case machines.Running:
 	}
 	Console.Println("\(sum)")
 }

@@ -61,9 +61,9 @@ type Pair[A, B] { a A, b B }
 
 type Box[T] { items []T, n int }
 
-func mk[A, B](a A, b B) Pair[A, B] { Pair[A, B]{a: a, b: b} }
+func mk[A, B](a A, b B) Pair[A, B] { Pair{a: a, b: b} }
 
-func swap[A, B](p Pair[A, B]) Pair[B, A] { Pair[B, A]{a: p.b, b: p.a} }
+func swap[A, B](p Pair[A, B]) Pair[B, A] { Pair{a: p.b, b: p.a} }
 
 func twist[A, B](a A, b B, k int) A {
 	let mut p = mk(a, b)

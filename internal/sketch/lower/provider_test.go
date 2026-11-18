@@ -17,7 +17,7 @@ type Rec[A, G] {
 }
 
 func NewRec[A, G]() Rec[A, G] {
-	Rec[A, G]{calls: sync.NewRef[[]A]([]A{}), answer: sync.NewRef[Option[G]](None)}
+	Rec{calls: sync.NewRef[[]A]([]A{}), answer: sync.NewRef[Option[G]](None)}
 }
 
 func Answer[A, G](r Rec[A, G], f G) {

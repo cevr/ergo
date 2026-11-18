@@ -51,7 +51,7 @@ func typed() string {
 	if v == 0 { "zero" } else { "none" }
 }
 func w() int fails Wrapped[string] { Wrapped[string](Box[string]{V: 7}) }
-func unwrap() int { w() catch { case Wrapped[string]{V: v}: v } }
+func unwrap() int { w() catch { case Wrapped{V: v}: v } }
 
 func main() needs Console {
 	if f(1) == 10 && f(5) == 5 && typed() == "boom" && unwrap() == 7 {

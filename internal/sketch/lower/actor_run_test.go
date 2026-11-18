@@ -19,17 +19,17 @@ import time
 func tallyStep(s int, e int) Decision[int, int] {
 	match ((e % 6) + 6) % 6 {
 	case 0:
-		Enter[int]{Next: s + e}
+		Enter{Next: s + e}
 	case 1:
-		Stay[int]{Next: s + 1}
+		Stay{Next: s + 1}
 	case 2:
 		Ignore
 	case 3:
 		Reject
 	case 4:
-		Emit[int, int]{Next: s - 1, Output: s}
+		Emit{Next: s - 1, Output: s}
 	case _:
-		Done[int]{Output: s}
+		Done{Output: s}
 	}
 }
 
@@ -37,14 +37,14 @@ func untimed(s int) Option[Timeout[int]] { None }
 
 func unworked(s int) Option[func(send func(e int))] { None }
 
-func tally() Machine[int, int, int] { Machine[int, int, int]{Initial: 0, Step: tallyStep, After: untimed, Work: unworked} }
+func tally() Machine[int, int, int] { Machine{Initial: 0, Step: tallyStep, After: untimed, Work: unworked} }
 
 func folded(signals []int) (int, bool) {
 	let mut s = 0
 	for e in signals {
 		let d = tallyStep(s, e)
 		match d {
-		case Done[int]:
+		case Done:
 			return (s, true)
 		case _:
 			s = machines.Next(s, d)
@@ -107,7 +107,7 @@ func doneFinal(signals []int, e int) bool needs Scheduler {
 	}
 	let mut final = false
 	match d {
-	case Done[int] as dn:
+	case Done as dn:
 		final = dn.Output == before
 	case _:
 	}
@@ -185,10 +185,10 @@ func paceAt(at time.Time) Paces { Paces{Opened: at, Count: 0, Wrong: 0} }
 
 func paceStep(p Paces, at time.Time) Decision[Paces, Never] {
 	let wrong = if at.Equal(p.Opened.Add(Pace)) { p.Wrong } else { p.Wrong + 1 }
-	Enter[Paces]{Next: Paces{Opened: at, Count: p.Count + 1, Wrong: wrong}}
+	Enter{Next: Paces{Opened: at, Count: p.Count + 1, Wrong: wrong}}
 }
 
-func paceEvery(p Paces) Option[machines.Every[time.Time]] { Some{machines.Every[time.Time]{In: Pace, Signal: paceSignal}} }
+func paceEvery(p Paces) Option[machines.Every[time.Time]] { Some{machines.Every{In: Pace, Signal: paceSignal}} }
 
 func paceSignal(at time.Time) time.Time { at }
 
@@ -217,13 +217,13 @@ test ActorEveryFiresWithTheReading(n int) { assert EveryFiresWithTheReading(n) }
 
 func exitParts[F](x actor.Exit[int, int, F]) (int, int, int) {
 	match x {
-	case actor.Finished[int, int] as f:
+	case actor.Finished as f:
 		(0, f.State, f.Output)
-	case actor.Halted[int] as h:
+	case actor.Halted as h:
 		(1, h.State, 0)
 	case actor.Defected:
 		(2, 0, 0)
-	case actor.Failed[F]:
+	case actor.Failed:
 		(3, 0, 0)
 	}
 }
@@ -234,10 +234,10 @@ func boomStep(s int, e int) Decision[int, int] fails Boom {
 	if e < 0 {
 		return Boom{At: s}
 	}
-	Enter[int]{Next: s + 1}
+	Enter{Next: s + 1}
 }
 
-func boom() Machine[int, int, int, Boom] { Machine[int, int, int, Boom]{Initial: 0, Step: boomStep, After: untimed, Work: unworked} }
+func boom() Machine[int, int, int, Boom] { Machine{Initial: 0, Step: boomStep, After: untimed, Work: unworked} }
 
 func failedExit(n int) bool needs Scheduler {
 	let k = ((n % 4) + 4) % 4
@@ -356,14 +356,14 @@ test ActorFailedIsExit(n int) { assert FailedIsExit(n) }
 
 test ActorSelectOncePerChange(xs []int) { assert SelectOncePerChange(xs) }
 
-func logStep(s []int, e int) Decision[[]int, int] { Stay[[]int]{Next: s.Append(e)} }
+func logStep(s []int, e int) Decision[[]int, int] { Stay{Next: s.Append(e)} }
 
 func logUntimed(s []int) Option[Timeout[int]] { None }
 
 func logUnworked(s []int) Option[func(send func(e int))] { None }
 
 func fed(xs []int) bool needs Scheduler {
-	let a = actor.StartMachine(Machine[[]int, int, int]{Initial: []int{}, Step: logStep, After: logUntimed, Work: logUnworked}, 1, func(o int) {})
+	let a = actor.StartMachine(Machine{Initial: []int{}, Step: logStep, After: logUntimed, Work: logUnworked}, 1, func(o int) {})
 	actor.Feed(a, source(xs)) catch {
 	case actor.Stopped:
 		return false
@@ -416,7 +416,7 @@ func crashStep(s int, e int) Decision[int, int] {
 	tallyStep(s, e)
 }
 
-func crashy() Machine[int, int, int] { Machine[int, int, int]{Initial: 0, Step: crashStep, After: untimed, Work: unworked} }
+func crashy() Machine[int, int, int] { Machine{Initial: 0, Step: crashStep, After: untimed, Work: unworked} }
 
 func supervised(a actor.Actor[int, int, Decision[int, int]], signals []int, limit int, kept bool) bool needs Scheduler {
 	let mut s = 0
@@ -442,7 +442,7 @@ func supervised(a actor.Actor[int, int, Decision[int, int]], signals []int, limi
 			} else {
 				let d = tallyStep(s, e)
 				match d {
-				case Done[int]:
+				case Done:
 					ended = true
 				case _:
 					s = machines.Next(s, d)
@@ -471,8 +471,8 @@ func restarted(signals []int, n int) bool needs Scheduler {
 func recoveredRun(signals []int, n int) bool needs Scheduler {
 	let limit = ((n % 3) + 3) % 3
 	let cell = sync.NewRef[Option[int]](None)
-	let a = actor.SuperviseDurable(Machine[int, int, int]{Initial: 0, Step: crashStep, After: untimed, Work: unworked}, 1, func(o int) {}, tasks.Restart{Limit: limit}, func() Option[int] { cell.Get() }, func(prev int, next int, sig int) {
-		cell.Set(Some[int]{Value: next})
+	let a = actor.SuperviseDurable(Machine{Initial: 0, Step: crashStep, After: untimed, Work: unworked}, 1, func(o int) {}, tasks.Restart{Limit: limit}, func() Option[int] { cell.Get() }, func(prev int, next int, sig int) {
+		cell.Set(Some{Value: next})
 	})
 	supervised(a, signals, limit, true)
 }
@@ -496,17 +496,17 @@ test ActorRestartRecovers(signals []int, n int) { assert RestartRecovers(signals
 func tellStep(s int, e int) Decision[int, int] {
 	match ((e % 3) + 3) % 3 {
 	case 0:
-		Tell[int, int]{Next: s + 1, Output: s}
+		Tell{Next: s + 1, Output: s}
 	case 1:
-		Emit[int, int]{Next: s + 1, Output: -s}
+		Emit{Next: s + 1, Output: -s}
 	case _:
-		Stay[int]{Next: s + e}
+		Stay{Next: s + e}
 	}
 }
 
 func heard(signals []int) bool needs Scheduler {
 	let got = sync.NewRef[[]int]([]int{})
-	let a = actor.StartMachine(Machine[int, int, int]{Initial: 0, Step: tellStep, After: untimed, Work: unworked}, 1, func(o int) {
+	let a = actor.StartMachine(Machine{Initial: 0, Step: tellStep, After: untimed, Work: unworked}, 1, func(o int) {
 		got.Set(got.Get().Append(o))
 	})
 	let mut s = 0
@@ -514,9 +514,9 @@ func heard(signals []int) bool needs Scheduler {
 	for e in signals {
 		let d = tellStep(s, e)
 		match d {
-		case Emit[int, int] as em:
+		case Emit as em:
 			want = want.Append(em.Output)
-		case Tell[int, int] as tl:
+		case Tell as tl:
 			want = want.Append(tl.Output)
 		case _:
 		}
@@ -550,7 +550,7 @@ func versioned(signals []int) bool needs Scheduler {
 			return false
 		}
 		match d {
-		case Done[int]:
+		case Done:
 			a.Stop()
 			return actor.Version(a) == want
 		case Ignore, Reject:
@@ -584,13 +584,13 @@ type stagedSignal = stagedAdd{N int} | stagedSave{} | stagedStored{} | stagedTic
 func stagedStep(s staged, e stagedSignal) Decision[staged, int] {
 	match (s, e) {
 	case (stagedOpen as o, stagedAdd as a):
-		Stay[staged]{Next: stagedOpen{N: o.N + a.N, Ticks: o.Ticks}}
+		Stay{Next: stagedOpen{N: o.N + a.N, Ticks: o.Ticks}}
 	case (stagedOpen as o, stagedTick):
-		Enter[staged]{Next: stagedOpen{N: o.N, Ticks: o.Ticks + 1}}
+		Enter{Next: stagedOpen{N: o.N, Ticks: o.Ticks + 1}}
 	case (stagedOpen as o, stagedSave):
-		Enter[staged]{Next: stagedSaving{N: o.N, Ticks: o.Ticks}}
+		Enter{Next: stagedSaving{N: o.N, Ticks: o.Ticks}}
 	case (stagedSaving as v, stagedStored):
-		Enter[staged]{Next: stagedSaved{N: v.N, Ticks: v.Ticks}}
+		Enter{Next: stagedSaved{N: v.N, Ticks: v.Ticks}}
 	case (_, _):
 		Ignore
 	}
@@ -599,7 +599,7 @@ func stagedStep(s staged, e stagedSignal) Decision[staged, int] {
 func stagedTimer(s staged) Option[Timeout[stagedSignal]] {
 	match s {
 	case stagedOpen:
-		Some[Timeout[stagedSignal]]{Value: Timeout[stagedSignal]{In: 1s, Signal: stagedTick}}
+		Some{Value: Timeout{In: 1s, Signal: stagedTick}}
 	case stagedSaving, stagedSaved:
 		None
 	}
@@ -608,7 +608,7 @@ func stagedTimer(s staged) Option[Timeout[stagedSignal]] {
 func stagedWork(s staged) Option[machines.Work[stagedSignal, Scheduler]] {
 	match s {
 	case stagedSaving:
-		Some[machines.Work[stagedSignal, Scheduler]]{Value: machines.Do[stagedSignal, Scheduler](func() stagedSignal { stagedStored })}
+		Some{Value: machines.Do[stagedSignal, Scheduler](func() stagedSignal { stagedStored })}
 	case stagedOpen, stagedSaved:
 		None
 	}
@@ -624,9 +624,9 @@ type stagedLife machine[staged, stagedSignal] {
 func stagedStepOf(k int) testing.Step[stagedSignal] {
 	match ((k % 4) + 4) % 4 {
 	case 0:
-		testing.Do[stagedSignal]{Act: stagedAdd{N: k}}
+		testing.Do{Act: stagedAdd{N: k}}
 	case 1:
-		testing.Do[stagedSignal]{Act: stagedSave}
+		testing.Do{Act: stagedSave}
 	case 2:
 		testing.Advance{By: stagedMove(k)}
 	case _:

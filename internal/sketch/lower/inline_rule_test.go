@@ -65,7 +65,7 @@ func big[T number](b *Box[T]) T {
 }
 
 func main() needs Console {
-	let mut b = Box[int]{items: []int{1, 2, 3}}
+	let mut b = Box{items: []int{1, 2, 3}}
 	b.items[0] = 4
 	let f = func(x int) int { x + 1 }
 	Console.Println("\(small(&b, 1, 0)) \(leaf(-2)) \(near(&b)) \(looped(&b)) \(rec(3)) \(asValue(func(x int) int { x * 2 }))")

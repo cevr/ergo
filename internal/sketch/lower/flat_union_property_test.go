@@ -72,7 +72,7 @@ extern go os.LookupEnv func lookupEnv(key string) Option[string] needs go.Foreig
 
 func env(key string) string needs go.Foreign {
 	match lookupEnv(key) {
-	case Some[string]:
+	case Some:
 		"set"
 	case None:
 		"unset"
@@ -81,8 +81,8 @@ func env(key string) string needs go.Foreign {
 
 func replaced(s string) string {
 	match gostrings.NewReplacer([]string{"a", "o"}) {
-	case Some[go.Ref[gostrings.Replacer]] as r:
-		r.Value.Replace(s)
+	case Some{Value: r}:
+		r.Replace(s)
 	case None:
 		"no replacer"
 	}
@@ -97,8 +97,8 @@ func repl(ok bool) Option[go.Ref[gostrings.Replacer]] {
 
 func useRepl(r Option[go.Ref[gostrings.Replacer]], s string) string {
 	match r {
-	case Some[go.Ref[gostrings.Replacer]] as x:
-		x.Value.Replace(s)
+	case Some{Value: x}:
+		x.Replace(s)
 	case None:
 		"none"
 	}
@@ -106,8 +106,8 @@ func useRepl(r Option[go.Ref[gostrings.Replacer]], s string) string {
 
 func again(r Option[go.Ref[gostrings.Replacer]], b bool) Option[go.Ref[gostrings.Replacer]] {
 	match (r, b) {
-	case (Some[go.Ref[gostrings.Replacer]] as x, true):
-		Some{x.Value}
+	case (Some{Value: x}, true):
+		Some{x}
 	case (None, true):
 		repl(false)
 	case _:
@@ -166,9 +166,9 @@ func tstep(s St, e Sig) Decision[St, int] {
 	match s {
 	case Idle as a:
 		if a.n >= 3 {
-			Enter[St]{Next: Busy}
+			Enter{Next: Busy}
 		} else {
-			Emit[St, int]{Next: Idle{n: a.n + 1}, Output: a.n}
+			Emit{Next: Idle{n: a.n + 1}, Output: a.n}
 		}
 	case Busy:
 		Ignore
@@ -178,13 +178,13 @@ func tstep(s St, e Sig) Decision[St, int] {
 func timer(s St) Option[Timeout[Sig]] {
 	match s {
 	case Idle:
-		Some{Timeout[Sig]{In: 5s, Signal: Tick}}
+		Some{Timeout{In: 5s, Signal: Tick}}
 	case Busy:
 		None
 	}
 }
 
-func zeroTimer(s St) Option[Timeout[Sig]] { Some{Timeout[Sig]{In: 0s, Signal: Tick}} }
+func zeroTimer(s St) Option[Timeout[Sig]] { Some{Timeout{In: 0s, Signal: Tick}} }
 
 type Loop machine[St, Sig] {
 	initial: Idle{n: 0},
@@ -206,9 +206,9 @@ func timed(end int) string needs Console {
 			return "rejected"
 		}
 		match o {
-		case machines.Finished[St, int]:
+		case machines.Finished:
 			"finished"
-		case machines.Running[St, int] as r:
+		case machines.Running as r:
 			"running \(len(r.Emitted))"
 		}
 	}
@@ -270,8 +270,8 @@ func pick(b bool, x int) Option[int] {
 
 func must(o Option[int]) int fails Missing {
 	match o {
-	case Some[int] as s:
-		s.Value
+	case Some{Value: s}:
+		s
 	case None:
 		return Missing{At: -1}
 	}
@@ -288,8 +288,8 @@ func same[T comparable](a Option[T], b Option[T]) bool { a == b }
 
 func or[T](o Option[T], d T) T {
 	match o {
-	case Some[T] as s:
-		s.Value
+	case Some{Value: s}:
+		s
 	case None:
 		d
 	}
@@ -299,8 +299,8 @@ func show(o Option[int]) string {
 	match o {
 	case Some{Value: 3}:
 		"three"
-	case Some[int] as s:
-		"some \(s.Value)"
+	case Some{Value: s}:
+		"some \(s)"
 	case None:
 		"none"
 	}
@@ -308,8 +308,8 @@ func show(o Option[int]) string {
 
 func showS(o Option[[]int]) string {
 	match o {
-	case Some[[]int] as s:
-		"some \(len(s.Value)):\(s.Value[0])"
+	case Some{Value: s}:
+		"some \(len(s)):\(s[0])"
 	case None:
 		"none"
 	}
@@ -319,8 +319,8 @@ func depth(o Option[Option[int]]) string {
 	match o {
 	case Some{Value: Some{Value: 3}}:
 		"deep three"
-	case Some[Option[int]] as s:
-		"outer " + show(s.Value)
+	case Some{Value: s}:
+		"outer " + show(s)
 	case None:
 		"empty"
 	}
@@ -328,11 +328,11 @@ func depth(o Option[Option[int]]) string {
 
 func pair(a Option[int], b Option[int]) string {
 	match (a, b) {
-	case (Some[int] as x, Some[int] as y):
-		"both \(x.Value + y.Value)"
-	case (Some[int], None):
+	case (Some{Value: x}, Some{Value: y}):
+		"both \(x + y)"
+	case (Some, None):
 		"left"
-	case (None, Some[int]):
+	case (None, Some):
 		"right"
 	case _:
 		"neither"
@@ -352,9 +352,9 @@ func open(name string, ok bool) Option[File] {
 
 func use(o own Option[File]) needs Console {
 	match o {
-	case Some[File] as s:
-		Console.Println("use \(s.Value.name)")
-		s.Value.Close()
+	case Some{Value: s}:
+		Console.Println("use \(s.name)")
+		s.Close()
 	case None:
 		Console.Println("no file")
 	}
@@ -371,8 +371,8 @@ func firstOver(xs []int, lim int) Option[int] {
 
 func cut(s string) string {
 	match strings.Cut(s, "=") {
-	case Some[strings.Halves] as c:
-		c.Value.Before + "|" + c.Value.After
+	case Some{Value: c}:
+		c.Before + "|" + c.After
 	case None:
 		"uncut"
 	}
@@ -381,8 +381,8 @@ func cut(s string) string {
 func bump(m Map[string, int], k string) Map[string, int] {
 	maps.Update(m, k, func(old Option[int]) int {
 		match old {
-		case Some[int] as s:
-			s.Value + 10
+		case Some{Value: s}:
+			s + 10
 		case None:
 			1
 		}
@@ -428,22 +428,22 @@ func kick(t Tri, k Kick) Decision[Tri, int] {
 	case Lo as l:
 		match k {
 		case Wake:
-			Stay[Tri]{Next: Lo{N: l.N, Last: l.Last, M: Woken}}
+			Stay{Next: Lo{N: l.N, Last: l.Last, M: Woken}}
 		case Up:
 			match l.M {
 			case Calm:
 				Ignore
 			case Woken:
-				if l.N >= 2 { Enter[Tri]{Next: Hi} } else { Stay[Tri]{Next: Lo{N: l.N + 1, Last: l.Last, M: Woken}} }
+				if l.N >= 2 { Enter{Next: Hi} } else { Stay{Next: Lo{N: l.N + 1, Last: l.Last, M: Woken}} }
 			}
 		case Flip:
 			match l.Last {
 			case Some{Value: true}:
-				Stay[Tri]{Next: Lo{N: l.N, Last: Some{false}, M: l.M}}
+				Stay{Next: Lo{N: l.N, Last: Some{false}, M: l.M}}
 			case Some{Value: false}:
-				Stay[Tri]{Next: Lo{N: l.N, Last: None, M: l.M}}
+				Stay{Next: Lo{N: l.N, Last: None, M: l.M}}
 			case None:
-				Stay[Tri]{Next: Lo{N: l.N, Last: Some{true}, M: l.M}}
+				Stay{Next: Lo{N: l.N, Last: Some{true}, M: l.M}}
 			}
 		}
 	case Hi:
@@ -465,8 +465,8 @@ law ListedAllNone(o Option[bool]) { o == None || o == Some{false} }
 
 law PackSmall(p Pack) {
 	match p.o {
-	case Some[int] as s:
-		s.Value < 3
+	case Some{Value: s}:
+		s < 3
 	case None:
 		true
 	}

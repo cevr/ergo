@@ -384,35 +384,35 @@ func model(p prog, s []int, row int) outcome {
 		if o.fail != 0 {
 			return o
 		}
-		done([]ui.Shape[int]{ui.Shape[int]{Node: ui.BoxNode{Style: gapped(s[x.slot])}, Kids: o.shapes}})
+		done([]ui.Shape[int]{ui.Shape{Node: ui.BoxNode{Style: gapped(s[x.slot])}, Kids: o.shapes}})
 	case pRow as x:
 		let o = outcomes(x.kids, s, row)
 		if o.fail != 0 {
 			return o
 		}
-		done([]ui.Shape[int]{ui.Shape[int]{Node: ui.RowNode{Style: ui.Plain()}, Kids: o.shapes}, leaf(ui.TextNode{Value: "after", Style: ui.Plain()})})
+		done([]ui.Shape[int]{ui.Shape{Node: ui.RowNode{Style: ui.Plain()}, Kids: o.shapes}, leaf(ui.TextNode{Value: "after", Style: ui.Plain()})})
 	case pPress as x:
 		let o = outcomes(x.kids, s, row)
 		if o.fail != 0 {
 			return o
 		}
-		done([]ui.Shape[int]{ui.Shape[int]{Node: ui.PressableNode{Label: "press", On: s[x.slot]%4 + row, Style: ui.Plain()}, Kids: o.shapes}})
+		done([]ui.Shape[int]{ui.Shape{Node: ui.PressableNode{Label: "press", On: s[x.slot]%4 + row, Style: ui.Plain()}, Kids: o.shapes}})
 	case pFieldset as x:
 		let o = outcomes(x.kids, s, row)
 		if o.fail != 0 {
 			return o
 		}
-		done([]ui.Shape[int]{ui.Shape[int]{Node: ui.FieldsetNode{Disabled: s[x.slot]%3 == 0, Description: described(s[x.slot])}, Kids: o.shapes}})
+		done([]ui.Shape[int]{ui.Shape{Node: ui.FieldsetNode{Disabled: s[x.slot]%3 == 0, Description: described(s[x.slot])}, Kids: o.shapes}})
 	case pSame as x:
 		let o = outcomes(x.kids, s, row)
 		if o.fail != 0 {
 			return o
 		}
-		let mut kids = []ui.Shape[int]{leaf(ui.ToggleNode{Label: "same", On: false}), ui.Shape[int]{Node: ui.BoxNode{Style: ui.Plain()}, Kids: []ui.Shape[int]{leaf(ui.ToggleNode{Label: "inner", On: false})}}}
+		let mut kids = []ui.Shape[int]{leaf(ui.ToggleNode{Label: "same", On: false}), ui.Shape{Node: ui.BoxNode{Style: ui.Plain()}, Kids: []ui.Shape[int]{leaf(ui.ToggleNode{Label: "inner", On: false})}}}
 		for k in o.shapes {
 			kids = kids.Append(k)
 		}
-		done([]ui.Shape[int]{ui.Shape[int]{Node: ui.BoxNode{Style: ui.Plain()}, Kids: kids}})
+		done([]ui.Shape[int]{ui.Shape{Node: ui.BoxNode{Style: ui.Plain()}, Kids: kids}})
 	case pEach as x:
 		let mut out = []ui.Shape[int]{}
 		for k in items(s[x.slot]) {
@@ -443,7 +443,7 @@ func model(p prog, s []int, row int) outcome {
 			}
 		}
 		if x.form == 1 {
-			return done([]ui.Shape[int]{ui.Shape[int]{Node: ui.BoxNode{Style: ui.Plain()}, Kids: out}})
+			return done([]ui.Shape[int]{ui.Shape{Node: ui.BoxNode{Style: ui.Plain()}, Kids: out}})
 		}
 		done(out)
 	case pRead as x:
@@ -518,7 +518,7 @@ func boundRows(x pBound, s []int, row int) []int {
 	[]int{row}
 }
 
-func leaf(n ui.Node[int]) ui.Shape[int] { ui.Shape[int]{Node: n, Kids: []ui.Shape[int]{}} }
+func leaf(n ui.Node[int]) ui.Shape[int] { ui.Shape{Node: n, Kids: []ui.Shape[int]{}} }
 
 func pass(f *ui.Frame[int], ps []prog, s []int) []ui.Op[int] {
 	ui.Render(f, func(g *ui.Frame[int], st []int) {
@@ -594,8 +594,8 @@ func rowIds(f *ui.Frame[int], xs []int) Map[int, (ui.Id[int], ui.Id[int])] {
 
 func sent(o Option[int]) int {
 	match o {
-	case Some[int] as v:
-		v.Value
+	case Some{Value: v}:
+		v
 	case None:
 		-1
 	}
@@ -604,17 +604,17 @@ func sent(o Option[int]) int {
 func signalsAgree(f *ui.Frame[int], id ui.Id[int], off bool) bool {
 	let mut ok = true
 	let mut under = off
-	let pressed = sent(ui.Handle(f, ui.Press[int]{Id: id}).Signal)
-	let typed = sent(ui.Handle(f, ui.Type[int]{Id: id, Text: "abc"}).Signal)
+	let pressed = sent(ui.Handle(f, ui.Press{Id: id}).Signal)
+	let typed = sent(ui.Handle(f, ui.Type{Id: id, Text: "abc"}).Signal)
 	match ui.NodeOf(f, id) {
-	case Some[ui.Node[int]] as n:
-		match n.Value {
+	case Some{Value: n}:
+		match n {
 		case ui.FieldsetNode as d:
 			under = off || d.Disabled
 			ok = pressed == -1 && typed == -1
-		case ui.PressableNode[int] as p:
+		case ui.PressableNode as p:
 			ok = pressed == p.On && typed == -1
-		case ui.CheckNode[int] as c:
+		case ui.CheckNode as c:
 			ok = pressed == c.On && typed == -1
 		case ui.InputNode as i:
 			ok = i.Value == "v\(typed - 3)" && pressed == -1
@@ -660,9 +660,9 @@ func accessModel(shapes []ui.Shape[int], off bool, desc string) []seen {
 func readAs(n ui.Node[int], off bool, desc string) ui.Access {
 	let base = ui.Access{Role: ui.Generic, Name: "", Disabled: false, Description: desc, Checked: None, Value: None}
 	match n {
-	case ui.PressableNode[int] as x:
+	case ui.PressableNode as x:
 		ui.Access{Role: ui.Button, Name: x.Label, Disabled: off, Description: desc, Checked: None, Value: None}
-	case ui.CheckNode[int] as x:
+	case ui.CheckNode as x:
 		ui.Access{Role: ui.Checkbox, Name: x.Label, Disabled: off, Description: desc, Checked: Some{Value: x.Checked}, Value: None}
 	case ui.ToggleNode as x:
 		ui.Access{Role: ui.Switch, Name: x.Label, Disabled: off, Description: desc, Checked: Some{Value: x.On}, Value: None}
@@ -734,8 +734,8 @@ func extras(f *ui.Frame[int], v int) {
 }
 
 func extraShapes(v int) []ui.Shape[int] {
-	let kids = []ui.Shape[int]{leaf(ui.ToggleNode{Label: "tg\(v % 3)", On: true}), ui.Shape[int]{Node: ui.AreaNode{Label: "area\(v % 2)", Style: ui.Plain()}, Kids: []ui.Shape[int]{leaf(ui.TextNode{Value: "in area", Style: ui.Plain()})}}, leaf(ui.CanvasNode{Label: "c\(v % 4)", Width: 4, Height: 4, Paint: []ui.PaintOp{}}), leaf(ui.RowsNode{Label: "rows", Count: 0, RowHeight: 10, First: 0, Offset: 0})}
-	[]ui.Shape[int]{ui.Shape[int]{Node: ui.FieldsetNode{Disabled: v%2 == 1, Description: "x\(v)"}, Kids: kids}}
+	let kids = []ui.Shape[int]{leaf(ui.ToggleNode{Label: "tg\(v % 3)", On: true}), ui.Shape{Node: ui.AreaNode{Label: "area\(v % 2)", Style: ui.Plain()}, Kids: []ui.Shape[int]{leaf(ui.TextNode{Value: "in area", Style: ui.Plain()})}}, leaf(ui.CanvasNode{Label: "c\(v % 4)", Width: 4, Height: 4, Paint: []ui.PaintOp{}}), leaf(ui.RowsNode{Label: "rows", Count: 0, RowHeight: 10, First: 0, Offset: 0})}
+	[]ui.Shape[int]{ui.Shape{Node: ui.FieldsetNode{Disabled: v%2 == 1, Description: "x\(v)"}, Kids: kids}}
 }
 
 
@@ -756,18 +756,18 @@ func signalsMatch(f *ui.Frame[int], g *ui.Frame[int], a ui.Id[int], b ui.Id[int]
 		return false
 	}
 	match ui.NodeOf(f, a) {
-	case Some[ui.Node[int]] as n:
-		match n.Value {
+	case Some{Value: n}:
+		match n {
 		case ui.ToggleNode:
 		case _:
-			if sent(ui.Handle(f, ui.Press[int]{Id: a}).Signal) != sent(ui.Handle(g, ui.Press[int]{Id: b}).Signal) {
+			if sent(ui.Handle(f, ui.Press{Id: a}).Signal) != sent(ui.Handle(g, ui.Press{Id: b}).Signal) {
 				return false
 			}
 		}
 	case None:
 		return false
 	}
-	if sent(ui.Handle(f, ui.Type[int]{Id: a, Text: "abc"}).Signal) != sent(ui.Handle(g, ui.Type[int]{Id: b, Text: "abc"}).Signal) {
+	if sent(ui.Handle(f, ui.Type{Id: a, Text: "abc"}).Signal) != sent(ui.Handle(g, ui.Type{Id: b, Text: "abc"}).Signal) {
 		return false
 	}
 	let ka = ui.Kids(f, a)
@@ -786,8 +786,8 @@ func signalsMatch(f *ui.Frame[int], g *ui.Frame[int], a ui.Id[int], b ui.Id[int]
 func toggles(f *ui.Frame[int], id ui.Id[int], out []ui.Id[int]) []ui.Id[int] {
 	let mut all = out
 	match ui.NodeOf(f, id) {
-	case Some[ui.Node[int]] as n:
-		match n.Value {
+	case Some{Value: n}:
+		match n {
 		case ui.ToggleNode:
 			all = all.Append(id)
 		case _:
@@ -807,7 +807,7 @@ type shelf { rows []int, next int }
 
 func shelfStep(s shelf, e int) Decision[shelf, int] {
 	if e == 0 {
-		return Enter[shelf]{Next: shelf{rows: s.rows.Append(s.next), next: s.next + 1}}
+		return Enter{Next: shelf{rows: s.rows.Append(s.next), next: s.next + 1}}
 	}
 	let mut rows = []int{}
 	for k in s.rows {
@@ -815,7 +815,7 @@ func shelfStep(s shelf, e int) Decision[shelf, int] {
 			rows = rows.Append(k)
 		}
 	}
-	Enter[shelf]{Next: shelf{rows: rows, next: s.next}}
+	Enter{Next: shelf{rows: rows, next: s.next}}
 }
 
 func shelfTimer(s shelf) Option[Timeout[int]] { None }
@@ -823,7 +823,7 @@ func shelfTimer(s shelf) Option[Timeout[int]] { None }
 func shelfWork(s shelf) Option[func(send func(e int))] { None }
 
 func shelfMachine() Machine[shelf, int, int] {
-	Machine[shelf, int, int]{Initial: shelf{rows: []int{}, next: 1}, Step: shelfStep, After: shelfTimer, Work: shelfWork}
+	Machine{Initial: shelf{rows: []int{}, next: 1}, Step: shelfStep, After: shelfTimer, Work: shelfWork}
 }
 
 func shelfView(f *ui.Frame[int], s shelf) {
@@ -906,9 +906,9 @@ type chosen { key int, ready int }
 
 func chosenStep(s chosen, e int) Decision[chosen, int] {
 	if e >= 0 {
-		return Enter[chosen]{Next: chosen{key: e, ready: -1}}
+		return Enter{Next: chosen{key: e, ready: -1}}
 	}
-	Enter[chosen]{Next: chosen{key: s.key, ready: -1 - e}}
+	Enter{Next: chosen{key: s.key, ready: -1 - e}}
 }
 
 func chosenTimer(s chosen) Option[Timeout[int]] { None }
@@ -916,7 +916,7 @@ func chosenTimer(s chosen) Option[Timeout[int]] { None }
 func chosenWork(s chosen) Option[func(send func(e int))] { None }
 
 func chosenMachine() Machine[chosen, int, int] {
-	Machine[chosen, int, int]{Initial: chosen{key: 0, ready: -1}, Step: chosenStep, After: chosenTimer, Work: chosenWork}
+	Machine{Initial: chosen{key: 0, ready: -1}, Step: chosenStep, After: chosenTimer, Work: chosenWork}
 }
 
 func valueOf(k int) int { k*10 + 7 }
@@ -992,9 +992,9 @@ type spin { left int, at int }
 
 func spinStep(s spin, e int) Decision[spin, int] {
 	if e >= 0 {
-		return Enter[spin]{Next: spin{left: e, at: s.at}}
+		return Enter{Next: spin{left: e, at: s.at}}
 	}
-	Enter[spin]{Next: spin{left: s.left - 1, at: -1 - e}}
+	Enter{Next: spin{left: s.left - 1, at: -1 - e}}
 }
 
 func spinTimer(s spin) Option[Timeout[int]] { None }
@@ -1002,7 +1002,7 @@ func spinTimer(s spin) Option[Timeout[int]] { None }
 func spinWork(s spin) Option[func(send func(e int))] { None }
 
 func spinMachine() Machine[spin, int, int] {
-	Machine[spin, int, int]{Initial: spin{left: 0, at: -1}, Step: spinStep, After: spinTimer, Work: spinWork}
+	Machine{Initial: spin{left: 0, at: -1}, Step: spinStep, After: spinTimer, Work: spinWork}
 }
 
 func spinView(f *ui.Frame[int], s spin) {
@@ -1084,12 +1084,12 @@ type pad { open bool, last int, n int }
 
 func padStep(s pad, e int) Decision[pad, int] {
 	if e == 1 {
-		return Enter[pad]{Next: pad{open: false, last: s.last, n: s.n}}
+		return Enter{Next: pad{open: false, last: s.last, n: s.n}}
 	}
 	if e == 2 {
-		return Enter[pad]{Next: pad{open: true, last: s.last, n: s.n}}
+		return Enter{Next: pad{open: true, last: s.last, n: s.n}}
 	}
-	Enter[pad]{Next: pad{open: s.open, last: e, n: s.n + 1}}
+	Enter{Next: pad{open: s.open, last: e, n: s.n + 1}}
 }
 
 func padTimer(s pad) Option[Timeout[int]] { None }
@@ -1097,7 +1097,7 @@ func padTimer(s pad) Option[Timeout[int]] { None }
 func padWork(s pad) Option[func(send func(e int))] { None }
 
 func padMachine() Machine[pad, int, int] {
-	Machine[pad, int, int]{Initial: pad{open: false, last: 0, n: 0}, Step: padStep, After: padTimer, Work: padWork}
+	Machine{Initial: pad{open: false, last: 0, n: 0}, Step: padStep, After: padTimer, Work: padWork}
 }
 
 func onPad(s pad, p ui.PointerEvent) Option[int] {
@@ -1191,8 +1191,8 @@ func inputFollows(seed int, steps int, m time.Manual) bool needs Scheduler {
 			sent = onPad(model, ev)
 		}
 		match sent {
-		case Some[int] as e:
-			model = machines.Next(model, padStep(model, e.Value))
+		case Some{Value: e}:
+			model = machines.Next(model, padStep(model, e))
 		case None:
 		}
 		ui.Play(&h, []ui.Act{act}) catch {
@@ -1293,14 +1293,14 @@ func paintModel(prog []pp, s int) []ui.PaintOp {
 	out
 }
 
-func dialStep(s int, e int) Decision[int, int] { Enter[int]{Next: e} }
+func dialStep(s int, e int) Decision[int, int] { Enter{Next: e} }
 
 func dialTimer(s int) Option[Timeout[int]] { None }
 
 func dialWork(s int) Option[func(send func(e int))] { None }
 
 func dialMachine() Machine[int, int, int] {
-	Machine[int, int, int]{Initial: 0, Step: dialStep, After: dialTimer, Work: dialWork}
+	Machine{Initial: 0, Step: dialStep, After: dialTimer, Work: dialWork}
 }
 
 func canvasOf(shapes []ui.Shape[int]) ([]ui.PaintOp, bool) {
@@ -1362,12 +1362,12 @@ type roster { items []int, next int }
 
 func rosterStep(s roster, e int) Decision[roster, int] {
 	if e == 0 {
-		return Enter[roster]{Next: roster{items: s.items.Append(s.next), next: s.next + 1}}
+		return Enter{Next: roster{items: s.items.Append(s.next), next: s.next + 1}}
 	}
 	if len(s.items) == 0 {
-		return Enter[roster]{Next: s}
+		return Enter{Next: s}
 	}
-	Enter[roster]{Next: roster{items: s.items[1:], next: s.next}}
+	Enter{Next: roster{items: s.items[1:], next: s.next}}
 }
 
 func rosterTimer(s roster) Option[Timeout[int]] { None }
@@ -1379,7 +1379,7 @@ func rosterMachine(n int) Machine[roster, int, int] {
 	for k in 0..n {
 		items = items.Append(k)
 	}
-	Machine[roster, int, int]{Initial: roster{items: items, next: n}, Step: rosterStep, After: rosterTimer, Work: rosterWork}
+	Machine{Initial: roster{items: items, next: n}, Step: rosterStep, After: rosterTimer, Work: rosterWork}
 }
 
 func shownRows(count int, rh float64, off float64, height float64) []int {
@@ -1461,14 +1461,14 @@ func rowsFollow(seed int, steps int, m time.Manual) bool needs Scheduler {
 			if lit {
 				kept[k] = true
 			}
-			rows = rows.Append(ui.Shape[int]{Node: ui.ToggleNode{Label: "row \(k)", On: lit}, Kids: []ui.Shape[int]{}})
+			rows = rows.Append(ui.Shape{Node: ui.ToggleNode{Label: "row \(k)", On: lit}, Kids: []ui.Shape[int]{}})
 		}
 		on = kept
 		let mut first = len(model.items)
 		if len(now) > 0 {
 			first = now[0]
 		}
-		let want = ui.Shape[int]{Node: ui.RowsNode{Label: "list", Count: len(model.items), RowHeight: ui.Length(rh), First: first, Offset: ui.Length(off)}, Kids: rows}
+		let want = ui.Shape{Node: ui.RowsNode{Label: "list", Count: len(model.items), RowHeight: ui.Length(rh), First: first, Offset: ui.Length(off)}, Kids: rows}
 		let screen = ui.Screen(&h)
 		if ui.StateOf(&h) != model || len(screen) != 3 || !ui.SameShapes(screen[2:], []ui.Shape[int]{want}) {
 			return false
@@ -1491,14 +1491,14 @@ func placeOf(u ui.URL) Option[int] {
 	None
 }
 
-func routeStep(s int, e int) Decision[int, int] { Enter[int]{Next: e} }
+func routeStep(s int, e int) Decision[int, int] { Enter{Next: e} }
 
 func routeTimer(s int) Option[Timeout[int]] { None }
 
 func routeWork(s int) Option[func(send func(e int))] { None }
 
 func routeMachine() Machine[int, int, int] {
-	Machine[int, int, int]{Initial: 0, Step: routeStep, After: routeTimer, Work: routeWork}
+	Machine{Initial: 0, Step: routeStep, After: routeTimer, Work: routeWork}
 }
 
 func home(u ui.URL) Option[int] { Some{Value: 0} }
@@ -1556,8 +1556,8 @@ func navigationFollows(seed int, steps int, m time.Manual) bool needs Scheduler 
 		}
 		let top = stack[len(stack)-1]
 		match placeOf(ui.ParseURL(top)) {
-		case Some[int] as p:
-			shown = p.Value
+		case Some{Value: p}:
+			shown = p
 		case None:
 			shown = 0
 		}
@@ -1645,14 +1645,14 @@ func boundView(f *ui.Frame[int], plan []boundLoad, outer []int) needs capA | cap
 	ui.Text(f, "loads")
 }
 
-func logStep(s []int, e int) Decision[[]int, int] { Enter[[]int]{Next: s.Append(e)} }
+func logStep(s []int, e int) Decision[[]int, int] { Enter{Next: s.Append(e)} }
 
 func logTimer(s []int) Option[Timeout[int]] { None }
 
 func logWork(s []int) Option[func(send func(e int))] { None }
 
 func logMachine() Machine[[]int, int, int] {
-	Machine[[]int, int, int]{Initial: []int{}, Step: logStep, After: logTimer, Work: logWork}
+	Machine{Initial: []int{}, Step: logStep, After: logTimer, Work: logWork}
 }
 
 func lawLoadUsesTheBoundService(seed int) bool {
@@ -1710,14 +1710,14 @@ func loadsBound(seed int, m time.Manual) bool needs Scheduler {
 	true
 }
 
-func cursorStep(s int, e int) Decision[int, int] { Enter[int]{Next: e} }
+func cursorStep(s int, e int) Decision[int, int] { Enter{Next: e} }
 
 func cursorTimer(s int) Option[Timeout[int]] { None }
 
 func cursorWork(s int) Option[func(send func(e int))] { None }
 
 func cursorMachine() Machine[int, int, int] {
-	Machine[int, int, int]{Initial: 0, Step: cursorStep, After: cursorTimer, Work: cursorWork}
+	Machine{Initial: 0, Step: cursorStep, After: cursorTimer, Work: cursorWork}
 }
 
 func keptOffset(k int, rh float64, off float64, height float64) float64 {
@@ -1795,7 +1795,7 @@ func cursorKept(seed int, steps int, m time.Manual) bool needs Scheduler {
 		if len(now) > 0 {
 			first = now[0]
 		}
-		let want = ui.Shape[int]{Node: ui.RowsNode{Label: "list", Count: n, RowHeight: ui.Length(rh), First: first, Offset: ui.Length(off)}, Kids: rows}
+		let want = ui.Shape{Node: ui.RowsNode{Label: "list", Count: n, RowHeight: ui.Length(rh), First: first, Offset: ui.Length(off)}, Kids: rows}
 		if !ui.SameShapes(ui.Screen(&h), []ui.Shape[int]{want}) {
 			return false
 		}
@@ -1909,12 +1909,12 @@ func replyWork(gate queue.Queue[int], last int) func(s int) Option[func(send fun
 	}
 }
 
-func replyStep(s int, e int) Decision[int, int] { Enter[int]{Next: e} }
+func replyStep(s int, e int) Decision[int, int] { Enter{Next: e} }
 
 func replyTimer(s int) Option[Timeout[int]] { None }
 
 func replyMachine(gate queue.Queue[int], last int) Machine[int, int, int] {
-	Machine[int, int, int]{Initial: 0, Step: replyStep, After: replyTimer, Work: replyWork(gate, last)}
+	Machine{Initial: 0, Step: replyStep, After: replyTimer, Work: replyWork(gate, last)}
 }
 
 func replyView(f *ui.Frame[int], s int) { ui.Text(f, "at \(s)") }
@@ -2008,15 +2008,15 @@ func writesText(ops []ui.Op[int], v string) bool {
 	for op in ops {
 		let mut node Option[ui.Node[int]] = None
 		match op {
-		case ui.Insert[int] as x:
+		case ui.Insert as x:
 			node = Some{Value: x.Node}
-		case ui.Set[int] as x:
+		case ui.Set as x:
 			node = Some{Value: x.Node}
 		case _:
 		}
 		match node {
-		case Some[ui.Node[int]] as x:
-			match x.Value {
+		case Some{Value: x}:
+			match x {
 			case ui.TextNode as t:
 				if t.Value == v {
 					return true
@@ -2039,9 +2039,9 @@ func crashStep(s int, e int) Decision[int, int] fails Boom {
 		return Boom{N: s}
 	}
 	if e == 0 {
-		return Enter[int]{Next: s + 1}
+		return Enter{Next: s + 1}
 	}
-	Enter[int]{Next: s}
+	Enter{Next: s}
 }
 
 func crashTimer(s int) Option[Timeout[int]] { None }
@@ -2049,7 +2049,7 @@ func crashTimer(s int) Option[Timeout[int]] { None }
 func crashWork(s int) Option[func(send func(e int))] { None }
 
 func crashMachine() Machine[int, int, int, Boom] {
-	Machine[int, int, int, Boom]{Initial: 0, Step: crashStep, After: crashTimer, Work: crashWork}
+	Machine{Initial: 0, Step: crashStep, After: crashTimer, Work: crashWork}
 }
 
 func crashAppView(f *ui.Frame[int], s int) {
@@ -2071,7 +2071,7 @@ func crashText(c ui.Crash[Boom]) string {
 	match c {
 	case ui.DefectCrash:
 		"crashed: defect"
-	case ui.FailureCrash[Boom] as x:
+	case ui.FailureCrash as x:
 		match x.Failure {
 		case Boom as b:
 			"crashed: failure \(b.N)"
@@ -2087,7 +2087,7 @@ func crashOwnView(f *ui.Frame[int], c ui.Crash[Boom]) {
 }
 
 func pressShape(label string, on int, text string) ui.Shape[int] {
-	ui.Shape[int]{Node: ui.PressableNode{Label: label, On: on, Style: ui.Plain()}, Kids: []ui.Shape[int]{leaf(ui.TextNode{Value: text, Style: ui.Plain()})}}
+	ui.Shape{Node: ui.PressableNode{Label: label, On: on, Style: ui.Plain()}, Kids: []ui.Shape[int]{leaf(ui.TextNode{Value: text, Style: ui.Plain()})}}
 }
 
 func crashAppShapes(n int, on bool) []ui.Shape[int] {
@@ -2104,7 +2104,7 @@ func lawCrashShowsTheCrashView(seed int, steps int) bool {
 func crashShown(seed int, steps int, m time.Manual) bool needs Scheduler {
 	let mut r = seeded(seed)
 	let reports = sync.NewRef(0)
-	let crashes = ui.Crashes[int, Boom]{View: crashOwnView, Report: func(c ui.Crash[Boom]) {
+	let crashes = ui.Crashes{View: crashOwnView, Report: func(c ui.Crash[Boom]) {
 		reports.Update(func(n int) int { n + 1 })
 	}}
 	let mut h = ui.NewAppTestHost(crashMachine(), 1, crashAppView, crashes, m, 4) catch {
@@ -2119,7 +2119,7 @@ func crashShown(seed int, steps int, m time.Manual) bool needs Scheduler {
 		let pick = draw(&r, 4)
 		let mut label = "reload"
 		match crash {
-		case Some[ui.Crash[Boom]]:
+		case Some:
 			crash = None
 			count = 0
 			on = false
@@ -2133,7 +2133,7 @@ func crashShown(seed int, steps int, m time.Manual) bool needs Scheduler {
 				crashed = crashed + 1
 			} else if pick == 2 {
 				label = "fail"
-				crash = Some{Value: ui.FailureCrash[Boom]{Failure: Boom{N: count}}}
+				crash = Some{Value: ui.FailureCrash{Failure: Boom{N: count}}}
 				crashed = crashed + 1
 			} else {
 				label = "keep"
@@ -2145,8 +2145,8 @@ func crashShown(seed int, steps int, m time.Manual) bool needs Scheduler {
 			return false
 		}
 		let want = match crash {
-		case Some[ui.Crash[Boom]] as c:
-			[]ui.Shape[int]{leaf(ui.TextNode{Value: crashText(c.Value), Style: ui.Plain()}), pressShape("reload", 3, "reload")}
+		case Some{Value: c}:
+			[]ui.Shape[int]{leaf(ui.TextNode{Value: crashText(c), Style: ui.Plain()}), pressShape("reload", 3, "reload")}
 		case None:
 			crashAppShapes(count, on)
 		}
@@ -2166,7 +2166,7 @@ func lawReloadIsInitial(seed int, defect bool) bool {
 
 func reloadInitial(seed int, defect bool, m time.Manual) bool needs Scheduler {
 	let mut r = seeded(seed)
-	let mut h = ui.NewAppTestHost(crashMachine(), 1, crashAppView, ui.Crashes[int, Boom]{View: crashOwnView, Report: func(c ui.Crash[Boom]) {}}, m, 4) catch {
+	let mut h = ui.NewAppTestHost(crashMachine(), 1, crashAppView, ui.Crashes{View: crashOwnView, Report: func(c ui.Crash[Boom]) {}}, m, 4) catch {
 	case ui.BadPatch:
 		return false
 	}
@@ -2180,7 +2180,7 @@ func reloadInitial(seed int, defect bool, m time.Manual) bool needs Scheduler {
 	case _:
 		return false
 	}
-	let mut fresh = ui.NewAppTestHost(crashMachine(), 1, crashAppView, ui.Crashes[int, Boom]{View: crashOwnView, Report: func(c ui.Crash[Boom]) {}}, m, 4) catch {
+	let mut fresh = ui.NewAppTestHost(crashMachine(), 1, crashAppView, ui.Crashes{View: crashOwnView, Report: func(c ui.Crash[Boom]) {}}, m, 4) catch {
 	case ui.BadPatch:
 		return false
 	}
@@ -2192,9 +2192,9 @@ func workCrashStep(s int, e int) Decision[int, int] fails Boom {
 		Unreachable("crash app: a defect, on purpose")
 	}
 	if e == 5 {
-		return Enter[int]{Next: -1}
+		return Enter{Next: -1}
 	}
-	Enter[int]{Next: s}
+	Enter{Next: s}
 }
 
 func workCrashWork(gate queue.Queue[int]) func(s int) Option[func(send func(e int))] {
@@ -2265,8 +2265,8 @@ func crashFollows() bool needs Scheduler {
 	let gate = queue.New[int](1)
 	let posted = queue.New[ui.Event[int]](64)
 	let reports = sync.NewRef(0)
-	let mach = Machine[int, int, int, Boom]{Initial: 0, Step: workCrashStep, After: replyTimer, Work: workCrashWork(gate)}
-	let crashes = ui.Crashes[int, Boom]{View: keyCrashView, Report: func(c ui.Crash[Boom]) {
+	let mach = Machine{Initial: 0, Step: workCrashStep, After: replyTimer, Work: workCrashWork(gate)}
+	let crashes = ui.Crashes{View: keyCrashView, Report: func(c ui.Crash[Boom]) {
 		reports.Update(func(k int) int { k + 1 })
 	}}
 	let (s, first) = ui.StartApp(mach, 1, keyView, crashes, func(ev ui.Event[int]) {
@@ -2315,8 +2315,8 @@ func crashFollows() bool needs Scheduler {
 		return false
 	}
 	match endedOf(&session, posted, 2) {
-	case Some[[]ui.Op[int]] as ops:
-		writesText(ops.Value, "crashed") && reports.Get() == 3
+	case Some{Value: ops}:
+		writesText(ops, "crashed") && reports.Get() == 3
 	case None:
 		false
 	}
@@ -2324,8 +2324,8 @@ func crashFollows() bool needs Scheduler {
 
 func endsQuiet(session *ui.Session[int, int, Decision[int, int], Boom], posted queue.Queue[ui.Event[int]], run int) bool {
 	match endedOf(session, posted, run) {
-	case Some[[]ui.Op[int]] as ops:
-		len(ops.Value) == 0
+	case Some{Value: ops}:
+		len(ops) == 0
 	case None:
 		false
 	}
@@ -2341,10 +2341,10 @@ func haltIf(b bool) fails Halt {
 	}
 }
 
-func statsStep(s int, e int) Decision[int, int] { Enter[int]{Next: e} }
+func statsStep(s int, e int) Decision[int, int] { Enter{Next: e} }
 
 func statsMachine() Machine[int, int, int] {
-	Machine[int, int, int]{Initial: 0, Step: statsStep, After: replyTimer, Work: replyWork(queue.New[int](1), 0)}
+	Machine{Initial: 0, Step: statsStep, After: replyTimer, Work: replyWork(queue.New[int](1), 0)}
 }
 
 func statsView(apps []statsApp) func(f *ui.Frame[int], s int) {
@@ -2398,20 +2398,20 @@ func opCounts(ops []ui.Op[int]) (int, int, int, int, int) {
 	for op in ops {
 		let mut node Option[ui.Node[int]] = None
 		match op {
-		case ui.Insert[int] as x:
+		case ui.Insert as x:
 			ins = ins + 1
 			node = Some{Value: x.Node}
-		case ui.Move[int]:
+		case ui.Move:
 			mov = mov + 1
-		case ui.Remove[int]:
+		case ui.Remove:
 			rem = rem + 1
-		case ui.Set[int] as x:
+		case ui.Set as x:
 			set = set + 1
 			node = Some{Value: x.Node}
 		}
 		match node {
-		case Some[ui.Node[int]] as n:
-			match n.Value {
+		case Some{Value: n}:
+			match n {
 			case ui.CanvasNode as c:
 				paint = paint + len(c.Paint)
 			case _:
@@ -2476,9 +2476,9 @@ type slowSignal = MoreText{} | WasSlow{S ui.Slow}
 func slowStep(s slowLog, e slowSignal) Decision[slowLog, int] {
 	match e {
 	case MoreText:
-		Enter[slowLog]{Next: slowLog{texts: s.texts + 1, log: s.log}}
+		Enter{Next: slowLog{texts: s.texts + 1, log: s.log}}
 	case WasSlow as w:
-		Enter[slowLog]{Next: slowLog{texts: s.texts, log: s.log.Append(w.S)}}
+		Enter{Next: slowLog{texts: s.texts, log: s.log.Append(w.S)}}
 	}
 }
 
@@ -2507,7 +2507,7 @@ func slowFollow(seed int, bound int) bool needs Scheduler {
 		}
 	}
 	let posted = queue.New[ui.Event[slowSignal]](256)
-	let a = actor.StartMachine(Machine[slowLog, slowSignal, int]{Initial: slowLog{texts: 0, log: []ui.Slow{}}, Step: slowStep, After: slowTimer, Work: slowWork}, 1, func(o int) {})
+	let a = actor.StartMachine(Machine{Initial: slowLog{texts: 0, log: []ui.Slow{}}, Step: slowStep, After: slowTimer, Work: slowWork}, 1, func(o int) {})
 	let (s, _) = ui.Start(a, view, func(ev ui.Event[slowSignal]) {
 		posted.Push(ev) catch {
 		case queue.Closed:
@@ -2545,7 +2545,7 @@ func slowFollow(seed int, bound int) bool needs Scheduler {
 				}
 				for op in ops {
 					match op {
-					case ui.Set[slowSignal] as x:
+					case ui.Set as x:
 						shown = shown || x.Node == ui.TextNode{Value: "log \(len(want))", Style: ui.Plain()}
 					case _:
 					}
@@ -2567,14 +2567,14 @@ func slowFollow(seed int, bound int) bool needs Scheduler {
 
 func sameHit(a Option[ui.ZoneHit], b Option[ui.ZoneHit]) bool {
 	match a {
-	case Some[ui.ZoneHit] as x:
+	case Some{Value: x}:
 		match b {
-		case Some[ui.ZoneHit] as y:
-			if len(x.Value.Path) != len(y.Value.Path) || x.Value.Box != y.Value.Box || x.Value.X != y.Value.X || x.Value.Y != y.Value.Y {
+		case Some{Value: y}:
+			if len(x.Path) != len(y.Path) || x.Box != y.Box || x.X != y.X || x.Y != y.Y {
 				return false
 			}
-			for i, k in x.Value.Path {
-				if k != y.Value.Path[i] {
+			for i, k in x.Path {
+				if k != y.Path[i] {
 					return false
 				}
 			}
@@ -2584,7 +2584,7 @@ func sameHit(a Option[ui.ZoneHit], b Option[ui.ZoneHit]) bool {
 		}
 	case None:
 		match b {
-		case Some[ui.ZoneHit]:
+		case Some:
 			false
 		case None:
 			true
@@ -2594,21 +2594,21 @@ func sameHit(a Option[ui.ZoneHit], b Option[ui.ZoneHit]) bool {
 
 func foundId[S, D, F](h *ui.TestHost[S, int, D, F], label string) ui.Id[int] {
 	match ui.Find(h, label) {
-	case Some[ui.Id[int]] as id:
-		id.Value
+	case Some{Value: id}:
+		id
 	case None:
 		Unreachable("ui laws: no node \(label)")
 	}
 }
 
-func zoneStep(s int, e int) Decision[int, int] { Enter[int]{Next: e} }
+func zoneStep(s int, e int) Decision[int, int] { Enter{Next: e} }
 
 func zoneTimer(s int) Option[Timeout[int]] { None }
 
 func zoneWork(s int) Option[func(send func(e int))] { None }
 
 func zoneMachine() Machine[int, int, int] {
-	Machine[int, int, int]{Initial: 0, Step: zoneStep, After: zoneTimer, Work: zoneWork}
+	Machine{Initial: 0, Step: zoneStep, After: zoneTimer, Work: zoneWork}
 }
 
 func lawZoneHitNamesItsPath(seed int, n int) bool {
@@ -2700,8 +2700,8 @@ func zoneFollows(seed int, n int, m time.Manual) bool needs Scheduler {
 		}
 		got.Set(Some{Value: ui.ZoneHit{Path: []ui.Key{ui.ByInt(-1)}, Box: box, X: 0.0, Y: 0.0}})
 		match over {
-		case Some[ui.Id[int]] as o:
-			ui.PointOver(&h, board, o.Value, box, p) catch {
+		case Some{Value: o}:
+			ui.PointOver(&h, board, o, box, p) catch {
 			case _:
 				return false
 			}

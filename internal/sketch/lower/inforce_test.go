@@ -240,7 +240,7 @@ func open(n int) Conn { Conn{n: n} }
 type Held[R] { Ctx Context[R], Run func() string needs R }
 
 func hold[R](f own func() string needs R) Held[R] needs R {
-	Held[R]{Run: f, Ctx: InForce[R]()}
+	Held{Run: f, Ctx: InForce[R]()}
 }
 
 func call[R](h Held[R]) string {

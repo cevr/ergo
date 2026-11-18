@@ -22,58 +22,58 @@ type input { A Option[int], B int, C Option[string], D Option[Option[int]], E Op
 func optionalOf[T](v Option[T]) json.Optional[T] {
 	match v {
 	case None: json.Absent
-	case Some[T] as p: json.Present{Value: p.Value}
+	case Some{Value: p}: json.Present{Value: p}
 	}
 }
 
 func nullableOf[T](v Option[T]) json.Nullable[T] {
 	match v {
 	case None: json.Null
-	case Some[T] as p: json.NonNull{Value: p.Value}
+	case Some{Value: p}: json.NonNull{Value: p}
 	}
 }
 
 func nestedOf(v Option[Option[int]]) json.Optional[json.Nullable[int]] {
 	match v {
 	case None: json.Absent
-	case Some[Option[int]] as p: json.Present{Value: nullableOf(p.Value)}
+	case Some{Value: p}: json.Present{Value: nullableOf(p)}
 	}
 }
 
-func c[T wire]() json.Codec[T] { json.Codec[T]{MaxBytes: 0, MaxDepth: 0} }
+func c[T wire]() json.Codec[T] { json.Codec{MaxBytes: 0, MaxDepth: 0} }
 
 func reference(v fields) string {
 	let t = json.NewText()
 	t.BeginObject(6)
 	match v.A {
 	case json.Absent:
-	case json.Present[int] as p: t.Key("a"); t.Int(int64(p.Value))
+	case json.Present as p: t.Key("a"); t.Int(int64(p.Value))
 	}
 	t.Key("b")
 	t.Int(int64(v.B))
 	t.Key("c")
 	match v.C {
 	case json.Null: t.Null()
-	case json.NonNull[string] as p: t.String(p.Value)
+	case json.NonNull as p: t.String(p.Value)
 	}
 	match v.D {
 	case json.Absent:
-	case json.Present[json.Nullable[int]] as p:
+	case json.Present as p:
 		t.Key("d")
 		match p.Value {
 		case json.Null: t.Null()
-		case json.NonNull[int] as x: t.Int(int64(x.Value))
+		case json.NonNull as x: t.Int(int64(x.Value))
 		}
 	}
 	match v.E {
 	case json.Absent:
-	case json.Present[string] as p: t.Key("e"); t.String(p.Value)
+	case json.Present as p: t.Key("e"); t.String(p.Value)
 	}
 	t.Key("f")
 	t.BeginObject(1)
 	match v.F {
 	case None: t.Tag("None")
-	case Some[int] as p: t.Tag("Some"); t.Key("value"); t.Int(int64(p.Value))
+	case Some{Value: p}: t.Tag("Some"); t.Key("value"); t.Int(int64(p))
 	}
 	t.EndObject()
 	t.EndObject()
@@ -92,7 +92,7 @@ test JsonFieldsAgree(i input) {
 	assert t.Written() == want
 	// A field typed by a type parameter takes the form of its argument.
 	// Inside a generic function the record's codec takes T's witness.
-	let g = boxed[json.Optional[int], json.Optional[json.Nullable[int]]]{A: v.A, B: v.B, C: v.C, D: v.D, E: v.E, F: v.F}
+	let g = boxed{A: v.A, B: v.B, C: v.C, D: v.D, E: v.E, F: v.F}
 	assert encodeVia(g) == want
 	assert writeVia(g) == want
 	assert decodeVia(want, g) == Some{Value: g}

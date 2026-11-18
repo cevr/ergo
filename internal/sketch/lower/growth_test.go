@@ -74,7 +74,7 @@ func nested(b *Box[int]) int {
 }
 
 func main() needs Console {
-	let mut b = Box[int]{items: []int{1, 2, 3}}
+	let mut b = Box{items: []int{1, 2, 3}}
 	b.items[0] = 4
 	let v = arms(&b, 0) catch {
 	case Oops as o:

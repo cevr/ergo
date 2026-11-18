@@ -109,8 +109,8 @@ func Put(t Table, k string, v int) {
 
 func Get(t Table, k string) int fails Missing {
 	match t.cells.Get().Get(k) {
-	case Some[int] as s:
-		s.Value
+	case Some{Value: s}:
+		s
 	case None:
 		Missing{Key: k}
 	}

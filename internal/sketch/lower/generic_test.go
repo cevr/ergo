@@ -44,7 +44,7 @@ func orElse[T](m Maybe[T], d T) T {
 
 func wrap[T](ok bool, v T) Maybe[T] {
 	if ok {
-		return Just[T]{Value: v}
+		return Just{Value: v}
 	}
 	return Nothing
 }
@@ -56,8 +56,8 @@ func main() needs Console {
 	if even(1, 10) && odd("x", 7) && !even(true, 3) {
 		Console.Println("parity")
 	}
-	let p = Pair[string, int]{Key: "k", Value: 4}
-	let q = Pair[int, string]{Key: 4, Value: "v"}
+	let p = Pair{Key: "k", Value: 4}
+	let q = Pair{Key: 4, Value: "v"}
 	if p.Value == q.Key {
 		Console.Println(p.Key + q.Value)
 	}

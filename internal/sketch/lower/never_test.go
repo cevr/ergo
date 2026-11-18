@@ -14,9 +14,9 @@ type E = Go{} | Halt{}
 func step(s S, e E) Decision[S, Never] {
 	match (s, e) {
 	case (A as a, Go):
-		Enter[S]{Next: B{N: a.N + 1}}
+		Enter{Next: B{N: a.N + 1}}
 	case (B as b, Go):
-		Stay[S]{Next: A{N: b.N + 1}}
+		Stay{Next: A{N: b.N + 1}}
 	case (_, Halt):
 		Ignore
 	}
@@ -26,9 +26,9 @@ type M machine[S, E] { initial: A{N: 0}, step: step }
 
 func kind(d Decision[S, Never]) string {
 	match d {
-	case Enter[S]:
+	case Enter:
 		"enter"
-	case Stay[S]:
+	case Stay:
 		"stay"
 	case Ignore, Reject:
 		"keep"
@@ -37,7 +37,7 @@ func kind(d Decision[S, Never]) string {
 
 func last(o machines.Outcome[S, Never]) S {
 	match o {
-	case machines.Running[S, Never] as r:
+	case machines.Running as r:
 		r.State
 	}
 }

@@ -34,7 +34,7 @@ type doc = docNull | docBool | docInt | docDigits | docStr | docArr | docObj
 
 type envelope { ID int, Meta json.Value }
 
-func c[T wire]() json.Codec[T] { json.Codec[T]{MaxBytes: 0, MaxDepth: 0} }
+func c[T wire]() json.Codec[T] { json.Codec{MaxBytes: 0, MaxDepth: 0} }
 
 func magnitude(n int) string { strings.TrimPrefix(strconv.Itoa(n), "-") }
 

@@ -22,7 +22,7 @@ type state = up | down
 type widths { A int8, B int16, C int32, D int64, E uint8, F uint16, G uint32, H uint64, I int, J uint, K float32, L bool }
 type fleet { Name string, States []state, Spare Option[up], Meta Map[string, int], Sizes widths, Pairs Map[string, (string, int64)], Nested [][]float64 }
 
-func codec() json.Codec[fleet] { json.Codec[fleet]{MaxBytes: 0, MaxDepth: 0} }
+func codec() json.Codec[fleet] { json.Codec{MaxBytes: 0, MaxDepth: 0} }
 
 test JsonRoundTrips(v fleet) {
 	let back = json.Decode(codec(), json.Encode(codec(), v)) catch {
