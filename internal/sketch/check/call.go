@@ -1336,6 +1336,8 @@ func (c *checker) builtin(x *syntax.CallExpr, b *Builtin, targ Type) operand {
 		return c.decodeCall(x, targ)
 	case "embedded":
 		return c.embedCall(x, targ)
+	case "literal":
+		return c.literalCall(x) // builtin.go (DTF1)
 	}
 	if b.Name == WiredName {
 		c.errorf(x, CodeType, "%s[T] is a row, not a function: write it in a fails or needs row (types.md, Codecs 2, 8)", WiredName)

@@ -766,6 +766,10 @@ const (
 	// is true when it matches the whole of its first argument (types.md,
 	// Refinements 11). Added in FKre.
 	CallPattern
+	// CallLiteral is the literal built-in, literal(v): the text of v as an
+	// Ergo expression, derived from Type, v's type (types.md, Text forms;
+	// DTF1). It fails nothing and needs nothing.
+	CallLiteral
 	// CallKindCount bounds the call kinds. Keep it last: exhaustive
 	// consumers must account for a newly admitted kind.
 	CallKindCount

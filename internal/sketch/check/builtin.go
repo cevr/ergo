@@ -1,6 +1,10 @@
 package check
 
-import "fmt"
+import (
+	"fmt"
+
+	"ergo.local/prototype/internal/sketch/syntax"
+)
 
 // Go builtins as extern targets (OPT4b). `extern go append func Append[T](xs
 // []T, x T) []T` binds Go's builtin append, in std and in user code alike:
@@ -153,6 +157,71 @@ func builtinRefusal(f *Func, b string) string {
 		}
 	}
 	return ""
+}
+
+// literalCall checks literal(v) (types.md, Text forms; DTF1): the text of
+// v as an Ergo expression, a string, derived by the compiler from v's
+// type. Every concrete type has one; a part that is not data prints as a
+// marker (`<func>`, `<Store>`). A type that reaches a type parameter is
+// S108: its text depends on the argument (printable, DTF2). It fails
+// nothing and needs nothing beyond its argument's row.
+//
+// Prior art: Gleam's string.inspect and Go's %#v print any value as
+// source, by reflection; Haskell's derived Show states the round trip
+// read (show x) == x, which is this text's law (LiteralRoundTrips).
+func (c *checker) literalCall(x *syntax.CallExpr) operand {
+	if len(x.Args) != 1 {
+		c.errorf(x, CodeType, "literal takes one value: literal(v) (types.md, Text forms)")
+		c.silentArgs(x)
+		return bad(x)
+	}
+	v, ok := c.argValue(x.Args[0], nil, x)
+	if !ok || v.invalid() {
+		return bad(x)
+	}
+	t := c.typeOf(&v)
+	if isInvalid(t) {
+		return bad(x)
+	}
+	if !c.textOfType(x.Args[0], t) {
+		return bad(x)
+	}
+	call := c.callInfo(x)
+	call.Kind, call.Type = CallLiteral, t
+	return operand{mode: modeValue, typ: Typ[String], errs: v.errs}
+}
+
+// textOfType reports whether t has a literal text in this body, and
+// refuses at e a type whose text depends on a type parameter (S108;
+// printable is DTF2). A function type and an operation type print as a
+// marker, which reads no type parameter it is built from beyond its name.
+func (c *checker) textOfType(e syntax.Expr, t Type) bool {
+	var p *TypeParam
+	seen := map[Type]bool{}
+	var walk func(Type)
+	walk = func(t Type) {
+		if t == nil || p != nil || seen[t] {
+			return
+		}
+		seen[t] = true
+		switch u := t.(type) {
+		case *TypeParam:
+			p = u
+			return
+		case *Signature:
+			return // <func>
+		}
+		_, _, _, _, kids := shape(t)
+		for _, k := range kids {
+			walk(k)
+		}
+	}
+	walk(t)
+	if p == nil {
+		return true
+	}
+	c.errorf(e, CodeType, "the text of a %s depends on its argument; write \\(literal(v)) and declare [%s printable] (types.md, Text forms)", c.localTypeText(p), p.Name)
+	return false
 }
 
 // orderedBasic reports an integer, float or string type, or a type defined

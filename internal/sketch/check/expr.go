@@ -383,32 +383,25 @@ func (c *checker) interpolated(x *syntax.InterpolatedString) operand {
 	return operand{mode: modeValue, typ: Typ[String]}
 }
 
-// textForm reports an interpolated part e of type t that has no text form
-// in v1 (D-E6, Q5). The rule reads t's underlying type, which unwraps
-// every level of definition (`type A Celsius` is float64):
+// textForm checks the text of an interpolated part e of type t (D-E6;
+// types.md, Text forms; DTF1). The rule reads t's underlying type, which
+// unwraps every level of definition (`type A Celsius` is float64):
 //
-//   - a basic type has a text form;
-//   - a record, a union or a variant, a tuple, a slice or a Map (so
-//     Option[T]) is data whose text form #49 derives: S109;
-//   - a type parameter has none in v1, whatever its constraint, since a
-//     text needs a per-instance function and v1 boxes nothing: S109 #49;
-//   - any other type (a function, an operation type such as Task, a
-//     pointer, a machine) never has one: S108.
+//   - a basic type, or a type defined over one, interpolates as its plain
+//     text, Go's %v (`a`, `21.5`, `1.5s`);
+//   - any other concrete type interpolates as its literal, literal(v)
+//     (`Point{X: 1, Y: 6}`, `<func>`);
+//   - a type whose text depends on a type parameter is S108: write
+//     \(literal(v)) with [T printable] (DTF2).
 //
-// Prior art: MoonBit's "\{x}" requires Show, which records derive; Elixir's
-// "#{x}" fails at run time for a struct with no String.Chars; Ergo
-// refuses at check time.
+// Prior art: Swift's "\(p)" of a struct prints its fields and of a string
+// its bytes, the same split by type; Elixir's "#{x}" fails at run time for
+// a map; MoonBit's "\{x}" requires Show.
 func (c *checker) textForm(e syntax.Expr, t Type) {
-	switch u := under(t).(type) {
-	case *Basic:
+	if _, ok := under(t).(*Basic); ok {
 		return
-	case *Struct, *Union, *Tuple, *Slice, *Array, *Map:
-		c.errorf(e, CodeOutside, "a value of type %s has no text form yet; interpolate one of its fields, or wait for derived text forms (#49)", c.localTypeText(t))
-	case *TypeParam:
-		c.errorf(e, CodeOutside, "a value of type %s has no text form yet: a type parameter has no text form in v1; interpolate a value of a basic type, or wait for derived text forms (#49)", c.localTypeText(u))
-	default:
-		c.errorf(e, CodeType, "a value of type %s has no text form; interpolate a value of a basic type or of a type defined over one (grammar.md, Strings 5)", c.localTypeText(t))
 	}
+	c.textOfType(e, t) // builtin.go
 }
 
 func under0(t Type) Type {

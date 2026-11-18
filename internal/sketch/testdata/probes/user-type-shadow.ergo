@@ -1,4 +1,4 @@
-// out: {ok}
+// out: Item{ID: "ok"}
 type Item { ID string }
 func main() needs Console {
 	let Item = Item{ID: "ok"}
