@@ -21,6 +21,9 @@ type Options struct {
 	// q137, and records them as the clauses that write them
 	// (Package.Clauses). No check, build or test path sets it.
 	Infer bool
+	// mapsRewritten is set on the second check of a package whose Map
+	// forms were rewritten (mapprovider.go), which rewrites nothing more.
+	mapsRewritten bool
 }
 
 // CheckOptions checks like Check, in the modes opts selects.
