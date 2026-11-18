@@ -4310,6 +4310,221 @@ test UiWithinFindsUnder(seed int) {
 }
 
 
+// LIVE: laws_readout.ergo restated.
+// readWords is the texts the readout laws publish: equal, longer and
+// shorter than the reserve, and empty. (a law's helper)
+let readWords = []string{"00:00", "00:01", "12:34", "", "a reading far wider than its reserve", "9"}
+
+// readoutRows is the readouts' screen at layout s. (a law's helper)
+func readoutRows(f *ui.Frame[int], s int, n int, shown func(i int)) {
+	ui.Column(f, ui.Plain()) {
+		ui.Text(f, "at \(s)")
+		ui.Pressable(f, "next", (s+1)%4) {
+			ui.Text(f, "next")
+		}
+		for j in 0..n {
+			let i = if s%2 == 0 { j } else { n - 1 - j }
+			if s >= 2 && i == 0 {
+				continue
+			}
+			ui.Row(f, ui.Plain()) {
+				ui.Text(f, "r\(i)")
+				shown(i)
+			}
+		}
+	}
+}
+
+// readoutsOf is n readouts, each reading readWords[0]. (a law's helper)
+func readoutsOf(n int) []ui.Readout {
+	let mut rs = []ui.Readout{}
+	for _ in 0..n {
+		rs = rs.Append(ui.NewReadout(readWords[0]))
+	}
+	rs
+}
+
+// texts is the text of every Text node of shapes, in order. (a law's
+// helper)
+func texts(shapes []ui.Shape[int]) []string {
+	let mut out = []string{}
+	for s in shapes {
+		match s.Node {
+		case ui.TextNode as t:
+			out = out.Append(t.Value)
+		case _:
+		}
+		for t in texts(s.Kids) {
+			out = out.Append(t)
+		}
+	}
+	out
+}
+
+func lawLiveCostsNoPass(seed int, steps int) bool {
+	let m = time.NewManual(0)
+	with context { Scheduler: m } {
+		let mut r = seeded(seed)
+		let n = draw(&r, 4) + 1
+		let rs = readoutsOf(n)
+		let view = func(f *ui.Frame[int], s int) {
+			readoutRows(f, s, n, func(i int) { ui.ReadoutText(f, rs[i], "--:--") })
+		}
+		let a = actor.StartMachine(dialMachine(), 1, func(o int) {})
+		let mut h = ui.NewTestHost(a, view, m, 4) catch {
+		case ui.BadPatch:
+			return false
+		}
+		ui.Settle(&h) catch {
+		case _:
+			return false
+		}
+		let before = ui.Counts(&h)
+		for _ in 0..(steps%16+16)%16+1 {
+			let i = draw(&r, n)
+			let mut word = readWords[draw(&r, len(readWords))]
+			let was = ui.Reading(rs[i])
+			if draw(&r, 2) == 0 {
+				ui.Publish(rs[i], word)
+			} else {
+				let first = word
+				let t = task.Go() {
+					ui.Publish(rs[i], first)
+					true
+				}
+				let _ = t.Wait()
+			}
+			let woke = if word == was { 0 } else { 1 }
+			if ui.Posted(&h) != woke {
+				return false
+			}
+			// A second text before the host takes the first posts no more.
+			if woke == 1 && draw(&r, 2) == 0 {
+				word = readWords[draw(&r, len(readWords))]
+				ui.Publish(rs[i], word)
+				if ui.Posted(&h) != 1 {
+					return false
+				}
+			}
+			ui.Pump(&h) catch {
+			case _:
+				return false
+			}
+			if ui.Posted(&h) != 0 || ui.Counts(&h) != before || ui.Reading(rs[i]) != word {
+				return false
+			}
+			let mut want = []string{"at 0", "next"}
+			for k in 0..n {
+				want = want.Append("r\(k)")
+				want = want.Append(ui.Reading(rs[k]))
+			}
+			if texts(ui.Screen(&h)) != want {
+				return false
+			}
+		}
+		true
+	}
+}
+
+// readState is the reference program's state. (a law's helper)
+type readState { layout int, words []int }
+
+// readStep: a signal under 100 is a layout; 100 + 10i + w sets row i's
+// text to readWords[w]. (a law's helper)
+func readStep(s readState, e int) Decision[readState, int] {
+	if e < 100 {
+		return Enter[readState]{Next: readState{layout: e, words: s.words}}
+	}
+	let i = (e - 100) / 10
+	let mut words = s.words
+	words[i] = (e - 100) % 10
+	Enter[readState]{Next: readState{layout: s.layout, words: words}}
+}
+
+func readTimer(s readState) Option[Timeout[int]] { None }
+
+func readWork(s readState) Option[func(send func(e int))] { None }
+
+func readExit(s readState) Option[func()] { None }
+
+func lawLiveEqualsRerun(seed int, steps int) bool {
+	let m = time.NewManual(0)
+	with context { Scheduler: m } {
+		let mut r = seeded(seed)
+		let n = draw(&r, 4) + 1
+		let rs = readoutsOf(n)
+		let live = func(f *ui.Frame[int], s int) {
+			readoutRows(f, s, n, func(i int) { ui.ReadoutText(f, rs[i], "--:--") })
+		}
+		let mut zero = []int{}
+		for _ in 0..n {
+			zero = zero.Append(0)
+		}
+		let rerun = func(f *ui.Frame[int], s readState) {
+			ui.OnKey(f, func(k ui.KeyPress) Option[int] {
+				for e in 100..100+10*n {
+					if k.Name == "\(e)" {
+						return Some{Value: e}
+					}
+				}
+				None
+			})
+			readoutRows(f, s.layout, n, func(i int) { ui.Text(f, readWords[s.words[i]]) })
+		}
+		let a = actor.StartMachine(dialMachine(), 1, func(o int) {})
+		let b = actor.StartMachine(Machine[readState, int, int]{Initial: readState{layout: 0, words: zero}, Step: readStep, After: readTimer, Work: readWork, Exit: readExit}, 1, func(o int) {})
+		let mut ha = ui.NewTestHost(a, live, m, 4) catch {
+		case ui.BadPatch:
+			return false
+		}
+		let mut hb = ui.NewTestHost(b, rerun, m, 4) catch {
+		case ui.BadPatch:
+			return false
+		}
+		let mods = ui.Mods{Shift: false, Ctrl: false, Alt: false, Meta: false}
+		for _ in 0..(steps%20+20)%20+1 {
+			if draw(&r, 3) == 0 {
+				ui.Play(&ha, []ui.Act{ui.TapOn{Label: "next"}, ui.SettleAll}) catch {
+				case _:
+					return false
+				}
+				ui.Play(&hb, []ui.Act{ui.TapOn{Label: "next"}, ui.SettleAll}) catch {
+				case _:
+					return false
+				}
+			} else {
+				let i = draw(&r, n)
+				let w = draw(&r, len(readWords))
+				ui.Publish(rs[i], readWords[w])
+				ui.Settle(&ha) catch {
+				case _:
+					return false
+				}
+				ui.PressKey(&hb, ui.KeyPress{Name: "\(100 + 10*i + w)", Mods: mods}) catch {
+				case _:
+					return false
+				}
+				ui.Settle(&hb) catch {
+				case _:
+					return false
+				}
+			}
+			if ui.Screen(&ha) != ui.Screen(&hb) {
+				return false
+			}
+		}
+		true
+	}
+}
+
+test UiLiveCostsNoPass(seed int, steps int) {
+	assert lawLiveCostsNoPass(seed, steps)
+}
+
+test UiLiveEqualsRerun(seed int, steps int) {
+	assert lawLiveEqualsRerun(seed, steps)
+}
+
 test UiLocationPushThenBackRestores(path string) {
 	let h = ui.NewMemoryHistory(ui.URL{Path: "/", Query: "", Fragment: ""})
 	let u = ui.URL{Path: "/" + path, Query: "", Fragment: ""}
@@ -4385,6 +4600,8 @@ var stdUIHostStatements = map[string]string{
 	"ui AmbiguousActFails":             `AmbiguousActFails(seed int) { let m = time.NewManual(0) with context { Scheduler: m } { let k = (seed%4+4)%4 + 2 let view = func(f *Frame[int], s int) { Column(f, Plain()) { Text(f, "at \(s)") for i in 0..k { Pressable(f, "dup", i+1) { Text(f, "x") } Pressable(f, "one\(i)", 50+i) { Text(f, "y") } Input(f, "", "dupi", func(t string) int { 100 + i }) } } } let a = actor.StartMachine(Machine[int, int, int]{Initial: 0, Step: lastStep, After: lastTimer, Work: lastWork, Exit: func(s int) Option[func()] { None }}, 1, func(o int) {}) let mut h = NewTestHost(a, view, m, 4) catch { case BadPatch: return false } let acts = []Act{TapOn{Label: "dup"}, ClickOn{At: WithRole{Role: Button, Name: "dup"}}, ClickOn{At: WithLabel{Label: "dup"}}, TypeInto{Label: "dupi", Text: "t"}, FillIn{At: WithPlaceholder{Text: "dupi"}, Text: "t"}} for act in acts { let mut count = -1 Play(&h, []Act{act}) catch { case Ambiguous as e: count = e.Count case _: return false } Settle(&h) catch { case _: return false } if count != k || StateOf(&h) != 0 { return false } } // A unique label acts, and First names the first match. Play(&h, []Act{TapOn{Label: "one1"}, SettleAll}) catch { case _: return false } if StateOf(&h) != 51 { return false } Play(&h, []Act{ClickOn{At: First{At: WithRole{Role: Button, Name: "dup"}}}, SettleAll}) catch { case _: return false } if StateOf(&h) != 1 { return false } Play(&h, []Act{FillIn{At: First{At: WithPlaceholder{Text: "dupi"}}, Text: "t"}, SettleAll}) catch { case _: return false } let firsts = Locate(&h, First{At: WithLabel{Label: "dup"}}) StateOf(&h) == 100 && len(firsts) == 1 && Find(&h, "dup") == (Some{Value: firsts[0]}) } }`,
 	"ui AccessIsWhatWasDeclared":       `AccessIsWhatWasDeclared(seed int, count int) { let m = time.NewManual(0) with context { Scheduler: m } { let n = (count%6+6)%6 + 2 let view = func(f *Frame[int], s int) { let ds = semDecls(seed+s*7919, n) Column(f, Plain()) { for i, d in ds { if i%2 == 0 { Semantic(f, d, Some{Value: i + 1}, Plain()) { Text(f, "t\(i)") } } else { Fieldset(f, true, "fs") { Semantic(f, d, Some{Value: i + 1}, Plain()) { Text(f, "t\(i)") } } } } } } let a = actor.StartMachine(Machine[int, int, int]{Initial: 0, Step: semStep, After: semTimer, Work: semWork, Exit: func(s int) Option[func()] { None }}, 1, func(o int) {}) let mut h = NewTestHost(a, view, m, 4) catch { case BadPatch: return false } for s in 0..2 { let ds = semDecls(seed+StateOf(&h)*7919, n) for i, d in ds { let ids = Locate(&h, WithLabel{Label: d.Name}) if len(ids) != 1 { return false } let mut want = d if i%2 == 1 { want.Disabled = true if d.Description == "" { want.Description = "fs" } } if AccessAt(&h, ids[0]) != want { return false } // The matchers of the new states read the same record. if semHolds(&h, d.Name, ToBeSelected) != (want.Selected == (Some{Value: true})) || semHolds(&h, d.Name, ToBeExpanded) != (want.Expanded == (Some{Value: true})) || semHolds(&h, d.Name, ToBeCollapsed) != (want.Expanded == (Some{Value: false})) || semHolds(&h, d.Name, ToBeInvalid) != want.Invalid { return false } } if s == 0 { // A press on the first: the signal when it is enabled. let first = Locate(&h, WithLabel{Label: "n0"}) Tap(&h, first[0]) catch { case _: return false } Settle(&h) catch { case _: return false } if ds[0].Disabled != (StateOf(&h) == 0) { return false } } } true } }`,
 	"ui WithinFindsUnder":              `WithinFindsUnder(seed int) { let m = time.NewManual(0) with context { Scheduler: m } { let mut r = seeded(seed) let mut board = [][]int{} for _ in 0..draw(&r, 4)+1 { let mut col = []int{} for _ in 0..draw(&r, 5) { col = col.Append(draw(&r, 8)) } board = board.Append(col) } let none Option[int] = None let decl = func(role Role, name string, level Option[int]) Access { Access{Role: role, Name: name, Disabled: false, Description: "", Checked: None, Value: None, Selected: None, Expanded: None, Pressed: None, Invalid: false, Busy: false, HasPopup: false, Level: level} } let view = func(f *Frame[int], s int) { Column(f, Plain()) { for i, col in board { Semantic(f, decl(Region, "col \(i)", None), none, Plain()) { Semantic(f, decl(Heading, "col \(i)", Some{Value: 2}), none, Plain()) { Text(f, "col \(i)") } for j, c in col { if c%2 == 0 { Pressable(f, withinLabel(c/2), 100*i+j) { Text(f, "x") } } else { Box(f, Plain()) { Pressable(f, withinLabel(c/2), 100*i+j) { Text(f, "x") } } } } } } } } let a = actor.StartMachine(Machine[int, int, int]{Initial: -1, Step: semStep, After: semTimer, Work: semWork, Exit: func(s int) Option[func()] { None }}, 1, func(o int) {}) let mut h = NewTestHost(a, view, m, 4) catch { case BadPatch: return false } for i, col in board { let column = WithRole{Role: Region, Name: "col \(i)"} let found = Locate(&h, Within{In: column, At: WithRole{Role: Button, Name: ""}}) if len(found) != len(col) { return false } for j, c in col { if AccessAt(&h, found[j]).Name != withinLabel(c/2) { return false } } let nested = Locate(&h, Within{In: WithRole{Role: Region, Name: ""}, At: Within{In: column, At: WithRole{Role: Button, Name: ""}}}) if nested != found { return false } for j, c in col { let label = withinLabel(c / 2) let mut first = j for k in 0..j { if withinLabel(col[k]/2) == label && first == j { first = k } } if first == j { Play(&h, []Act{ClickOn{At: First{At: Within{In: column, At: WithLabel{Label: label}}}}, SettleAll}) catch { case _: return false } if StateOf(&h) != 100*i+j { return false } } } } // A column is not within itself, nor within another: none nests. let regions = WithRole{Role: Region, Name: ""} len(Locate(&h, Within{In: WithRole{Role: Region, Name: "col 9"}, At: WithRole{Role: Button, Name: ""}})) == 0 && len(Locate(&h, Within{In: regions, At: regions})) == 0 } }`,
+	"ui LiveCostsNoPass":               `LiveCostsNoPass(seed int, steps int) { let m = time.NewManual(0) with context { Scheduler: m } { let mut r = seeded(seed) let n = draw(&r, 4) + 1 let rs = readoutsOf(n) let view = func(f *Frame[int], s int) { readoutRows(f, s, n, func(i int) { ReadoutText(f, rs[i], "--:--") }) } let a = actor.StartMachine(dialMachine(), 1, func(o int) {}) let mut h = NewTestHost(a, view, m, 4) catch { case BadPatch: return false } Settle(&h) catch { case _: return false } let before = Counts(&h) for _ in 0..(steps%16+16)%16+1 { let i = draw(&r, n) let mut word = readWords[draw(&r, len(readWords))] let was = Reading(rs[i]) if draw(&r, 2) == 0 { Publish(rs[i], word) } else { let first = word let t = task.Go() { Publish(rs[i], first) true } let _ = t.Wait() } let woke = if word == was { 0 } else { 1 } if Posted(&h) != woke { return false } // A second text before the host takes the first posts no more. if woke == 1 && draw(&r, 2) == 0 { word = readWords[draw(&r, len(readWords))] Publish(rs[i], word) if Posted(&h) != 1 { return false } } Pump(&h) catch { case _: return false } if Posted(&h) != 0 || Counts(&h) != before || Reading(rs[i]) != word { return false } let mut want = []string{"at 0", "next"} for k in 0..n { want = want.Append("r\(k)") want = want.Append(Reading(rs[k])) } if texts(Screen(&h)) != want { return false } } true } }`,
+	"ui LiveEqualsRerun":               `LiveEqualsRerun(seed int, steps int) { let m = time.NewManual(0) with context { Scheduler: m } { let mut r = seeded(seed) let n = draw(&r, 4) + 1 let rs = readoutsOf(n) let live = func(f *Frame[int], s int) { readoutRows(f, s, n, func(i int) { ReadoutText(f, rs[i], "--:--") }) } let mut zero = []int{} for _ in 0..n { zero = zero.Append(0) } let rerun = func(f *Frame[int], s readState) { OnKey(f, func(k KeyPress) Option[int] { for e in 100..100+10*n { if k.Name == "\(e)" { return Some{Value: e} } } None }) readoutRows(f, s.layout, n, func(i int) { Text(f, readWords[s.words[i]]) }) } let a = actor.StartMachine(dialMachine(), 1, func(o int) {}) let b = actor.StartMachine(Machine[readState, int, int]{Initial: readState{layout: 0, words: zero}, Step: readStep, After: readTimer, Work: readWork, Exit: readExit}, 1, func(o int) {}) let mut ha = NewTestHost(a, live, m, 4) catch { case BadPatch: return false } let mut hb = NewTestHost(b, rerun, m, 4) catch { case BadPatch: return false } let mods = Mods{Shift: false, Ctrl: false, Alt: false, Meta: false} for _ in 0..(steps%20+20)%20+1 { if draw(&r, 3) == 0 { Play(&ha, []Act{TapOn{Label: "next"}, SettleAll}) catch { case _: return false } Play(&hb, []Act{TapOn{Label: "next"}, SettleAll}) catch { case _: return false } } else { let i = draw(&r, n) let w = draw(&r, len(readWords)) Publish(rs[i], readWords[w]) Settle(&ha) catch { case _: return false } PressKey(&hb, KeyPress{Name: "\(100 + 10*i + w)", Mods: mods}) catch { case _: return false } Settle(&hb) catch { case _: return false } } if Screen(&ha) != Screen(&hb) { return false } } true } }`,
 	"ui Location.PushThenBackRestores": `PushThenBackRestores(u URL) { let before = Current() Push(u) let there = Current() Back() && there == u && Current() == before }`,
 	"ui Location.ReplaceKeepsDepth":    `ReplaceKeepsDepth(u URL, v URL) { let before = Current() Push(u) Replace(v) let there = Current() Back() && there == v && Current() == before }`,
 	"ui Location.BackStopsAtTheStart":  `BackStopsAtTheStart(u URL) { Replace(u) for Back() { } let first = Current() !Back() && Current() == first }`,

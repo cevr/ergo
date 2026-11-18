@@ -256,6 +256,12 @@ func step[E comparable, S, D, F](h *Host[S, E, D, F], ev ui.Event[E]) fails acto
 	if len(ops) > 0 {
 		try show(h, ops)
 	}
+	match ev {
+	case ui.Published:
+		// A readout's new text: the frame again, with no pass.
+		redraw(h)
+	case _:
+	}
 }
 
 // redraw draws the screen again for a change the host made itself (the
@@ -501,6 +507,17 @@ func drawNode[S, E, D, F](h *Host[S, E, D, F], g *grid.Grid, t *layout.Tree, ids
 				let _ = write(g, line, c.C, c.R+i, vis, pen)
 			}
 		}
+	case ui.ReadoutNode as x:
+		// What the readout reads now, on one line, cut to its box.
+		let reading = match ui.ReadingIn(&h.session, x.Readout) {
+		case Some[string] as r:
+			r.Value
+		case None:
+			x.Reserve
+		}
+		let st = styleOf(n, false)
+		let c = Span(layout.Box{X: b.X + st.Padding[3], Y: b.Y + st.Padding[0], W: 0, H: 0})
+		let _ = write(g, reading, c.C, c.R, vis, pen)
 	case ui.PressableNode[E] as x:
 		h.spots = h.spots.Append(s)
 		let mid = at.R + (at.H-1)/2
@@ -673,7 +690,7 @@ func sendersIn[E](spots []spot[E]) []ui.Id[E] {
 		match s.node {
 		case ui.ZoneNode, ui.SemanticNode[E]:
 			out = out.Append(s.id)
-		case ui.BoxNode, ui.RowNode, ui.ColumnNode, ui.ScrollNode, ui.TextNode, ui.PressableNode[E], ui.CheckNode[E], ui.InputNode, ui.ToggleNode, ui.AreaNode, ui.CanvasNode, ui.RowsNode, ui.FieldsetNode, ui.LiveNode, ui.TransitionNode:
+		case ui.BoxNode, ui.RowNode, ui.ColumnNode, ui.ScrollNode, ui.TextNode, ui.ReadoutNode, ui.PressableNode[E], ui.CheckNode[E], ui.InputNode, ui.ToggleNode, ui.AreaNode, ui.CanvasNode, ui.RowsNode, ui.FieldsetNode, ui.LiveNode, ui.TransitionNode:
 		}
 	}
 	out

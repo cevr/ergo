@@ -159,7 +159,7 @@ func leftOutName[E](n ui.Node[E], holdsText bool) Option[Left] {
 		if holdsText { Some{Value: LabelUnderText} } else { None }
 	case ui.InputNode as x:
 		if x.Value != "" { Some{Value: PlaceholderUnderValue} } else { None }
-	case ui.BoxNode, ui.RowNode, ui.ColumnNode, ui.ScrollNode, ui.TextNode, ui.CheckNode[E], ui.ToggleNode, ui.CanvasNode, ui.FieldsetNode, ui.ZoneNode, ui.LiveNode, ui.TransitionNode:
+	case ui.BoxNode, ui.RowNode, ui.ColumnNode, ui.ScrollNode, ui.TextNode, ui.ReadoutNode, ui.CheckNode[E], ui.ToggleNode, ui.CanvasNode, ui.FieldsetNode, ui.ZoneNode, ui.LiveNode, ui.TransitionNode:
 		None
 	}
 }
@@ -216,7 +216,7 @@ func namesShown[S, E, D, F](h *Host[S, E, D, F], id ui.Id[E]) bool {
 			if d.vis.C == d.at.C && d.vis.W == d.at.W && holds(d.vis, d.at.C, d.markR) && !showsStates(rowOf(h.screen, d.at.C, d.at.W, d.markR), x.Access) {
 				return false
 			}
-		case ui.BoxNode, ui.RowNode, ui.ColumnNode, ui.ScrollNode, ui.TextNode, ui.PressableNode[E], ui.CheckNode[E], ui.InputNode, ui.ToggleNode, ui.AreaNode, ui.CanvasNode, ui.RowsNode, ui.FieldsetNode, ui.ZoneNode, ui.LiveNode, ui.TransitionNode:
+		case ui.BoxNode, ui.RowNode, ui.ColumnNode, ui.ScrollNode, ui.TextNode, ui.ReadoutNode, ui.PressableNode[E], ui.CheckNode[E], ui.InputNode, ui.ToggleNode, ui.AreaNode, ui.CanvasNode, ui.RowsNode, ui.FieldsetNode, ui.ZoneNode, ui.LiveNode, ui.TransitionNode:
 		}
 		// a leaf control's children are not drawn: its name stands for them
 		match styleOf(n, text).Content {
@@ -358,6 +358,9 @@ func styleOf[E](n ui.Node[E], holdsText bool) layout.Style {
 		s
 	case ui.TextNode as x:
 		textOf(boxStyle(x.Style, layout.Column), x.Value)
+	case ui.ReadoutNode as x:
+		// A readout lays out by its reserve, whatever it reads.
+		textOf(boxStyle(x.Style, layout.Column), x.Reserve)
 	case ui.PressableNode[E] as x:
 		let mut s = boxStyle(x.Style, layout.Row)
 		s.Padding = [4]float32{s.Padding[0], s.Padding[1] + CellW, s.Padding[2], s.Padding[3] + CellW}
@@ -419,7 +422,7 @@ func labelOf[E](n ui.Node[E]) Option[string] {
 		Some{Value: x.Text}
 	case ui.SemanticNode[E] as x:
 		Some{Value: x.Access.Name}
-	case ui.BoxNode, ui.RowNode, ui.ColumnNode, ui.ScrollNode, ui.FieldsetNode, ui.ZoneNode, ui.TransitionNode:
+	case ui.BoxNode, ui.RowNode, ui.ColumnNode, ui.ScrollNode, ui.FieldsetNode, ui.ZoneNode, ui.TransitionNode, ui.ReadoutNode:
 		None
 	}
 }
@@ -432,7 +435,7 @@ func pressable[E](n ui.Node[E]) bool {
 		true
 	case ui.SemanticNode[E] as x:
 		declaresPress(x.On)
-	case ui.BoxNode, ui.RowNode, ui.ColumnNode, ui.ScrollNode, ui.TextNode, ui.InputNode, ui.AreaNode, ui.CanvasNode, ui.RowsNode, ui.FieldsetNode, ui.ZoneNode, ui.LiveNode, ui.TransitionNode:
+	case ui.BoxNode, ui.RowNode, ui.ColumnNode, ui.ScrollNode, ui.TextNode, ui.ReadoutNode, ui.InputNode, ui.AreaNode, ui.CanvasNode, ui.RowsNode, ui.FieldsetNode, ui.ZoneNode, ui.LiveNode, ui.TransitionNode:
 		false
 	}
 }
@@ -445,7 +448,7 @@ func focusable[E](n ui.Node[E]) bool {
 		true
 	case ui.SemanticNode[E] as x:
 		declaresPress(x.On)
-	case ui.BoxNode, ui.RowNode, ui.ColumnNode, ui.ScrollNode, ui.TextNode, ui.AreaNode, ui.CanvasNode, ui.RowsNode, ui.FieldsetNode, ui.ZoneNode, ui.LiveNode, ui.TransitionNode:
+	case ui.BoxNode, ui.RowNode, ui.ColumnNode, ui.ScrollNode, ui.TextNode, ui.ReadoutNode, ui.AreaNode, ui.CanvasNode, ui.RowsNode, ui.FieldsetNode, ui.ZoneNode, ui.LiveNode, ui.TransitionNode:
 		false
 	}
 }
@@ -466,7 +469,7 @@ func targeted[E](n ui.Node[E]) bool {
 	match n {
 	case ui.ScrollNode, ui.RowsNode, ui.ZoneNode:
 		false
-	case ui.BoxNode, ui.RowNode, ui.ColumnNode, ui.TextNode, ui.PressableNode[E], ui.CheckNode[E], ui.InputNode, ui.ToggleNode, ui.AreaNode, ui.CanvasNode, ui.FieldsetNode, ui.LiveNode, ui.TransitionNode, ui.SemanticNode[E]:
+	case ui.BoxNode, ui.RowNode, ui.ColumnNode, ui.TextNode, ui.ReadoutNode, ui.PressableNode[E], ui.CheckNode[E], ui.InputNode, ui.ToggleNode, ui.AreaNode, ui.CanvasNode, ui.FieldsetNode, ui.LiveNode, ui.TransitionNode, ui.SemanticNode[E]:
 		true
 	}
 }
