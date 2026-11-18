@@ -988,6 +988,17 @@ func (in *interp) callOf(fr *frame, x *syntax.CallExpr, xf *facts) (Value, *abru
 		}
 		mustCharge(in, fr, int64(len(s)))
 		return c.Pattern.Match(s), nil
+	case check.CallLiteral:
+		// literal(v): the text of v, as this package writes it (DTF1).
+		v, ab := in.expr(fr, x.Args[0])
+		if ab != nil {
+			return nil, ab
+		}
+		s := in.literal(fr, c.Type, v, fr.pkg)
+		if ab := in.build(fr, x, int64(len(s)), 0, int64(len(s))); ab != nil {
+			return nil, ab
+		}
+		return s, nil
 	case check.CallLen:
 		// len reads a length, not the elements: a part it reads leaves
 		// no share behind, so its slot does not lend (MX-EVWITNESS: vt's
@@ -1374,6 +1385,11 @@ func (in *interp) interpolated(fr *frame, x *syntax.InterpolatedString) (Value, 
 			return nil, ab
 		}
 		text, ok := textOf(v, fr.rtypeOf(x.Exprs[i]).basic())
+		if !ok && fr.rtypeOf(x.Exprs[i]).basic() == nil {
+			// Any other type interpolates as its literal (types.md,
+			// Text forms; DTF1).
+			text, ok = in.literal(fr, fr.typeOf(x.Exprs[i]), v, fr.pkg), true
+		}
 		if !ok {
 			return nil, fr.unsupported(x.Exprs[i], "the text of %s yet", fr.typeOf(x.Exprs[i]))
 		}
