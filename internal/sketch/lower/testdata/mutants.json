@@ -662,7 +662,7 @@
       "name": "existing-16-go-arg-text",
       "origin": "lower-v1/verify-s4a/mutants-s4a.json",
       "file": "internal/sketch/lower/tests.go",
-      "from": "shown = append(shown, strconv.Quote(sep+v.Name+\" = \"), l.litExpr(v.Type, a, t.Decl))",
+      "from": "shown = append(shown, strconv.Quote(sep+v.Name+\" = \"), l.runnerText(v.Type, a, t.Decl))",
       "to": "shown = append(shown, strconv.Quote(sep+v.Name+\" = \"), fmtPkg+\".Sprintf(\\\"%+v\\\", \"+a+\")\")",
       "rule": "testRunner: testRunner is the Go function that runs every test in source order.",
       "killers": [
@@ -6372,7 +6372,7 @@
     {"name":"dtf-drop-quote","origin":"wf10 DTF1","file":"internal/sketch/lower/ir_literal.go","from":"\t\treturn []*irStmt{h.strconv(buf, \"AppendQuote\", conv(\"string\"))}\n","to":"\t\treturn []*irStmt{h.appendStr(buf, conv(\"string\"))}\n","rule":"types.md Text forms: a string's text is its quoted literal, at any depth.","killers":["lower:TestLiteralIRAgreesWithEval"]},
     {"name":"dtf-map-unsorted","origin":"wf10 DTF1","file":"internal/sketch/lower/ir_literal.go","from":"\tout = append(out, h.sort(keys, texts, kt)...)\n","to":"\tout = append(out, h.sort(keys, texts, kt)[:0]...)\n","rule":"types.md Text forms: a Map's entries print in key order, so equal Maps have one text (LiteralIsCanonical).","killers":["lower:TestLiteralIRAgreesWithEval"]},
     {"name":"dtf-float-no-point","origin":"wf10 DTF1","file":"internal/sketch/lower/ir_literal.go","from":"Then: []*irStmt{h.text(buf, \".0\")}})\n","to":"Then: []*irStmt{h.text(buf, \"\")}})\n","rule":"types.md Text forms: a float's text is a float literal (2.0, not 2).","killers":["lower:TestLiteralIRAgreesWithEval"]},
-    {"name":"dtf-named-no-conv","origin":"wf10 DTF1","file":"internal/sketch/lower/ir_literal.go","from":"\t\t\tout := []*irStmt{h.text(0, literalTypeText(t, h.ask)+\"(\")}\n","to":"\t\t\tout := []*irStmt{h.text(0, \"\")}\n","rule":"types.md Text forms: a type defined over another prints as its conversion, Celsius(21.5).","killers":["lower:TestLiteralIRAgreesWithEval"]},
+    {"name":"dtf-named-no-conv","origin":"wf10 DTF1","file":"internal/sketch/lower/ir_literal.go","from":"\t\t\tout := []*irStmt{h.text(0, h.typeText(t)+\"(\")}\n","to":"\t\t\tout := []*irStmt{h.text(0, \"\")}\n","rule":"types.md Text forms: a type defined over another prints as its conversion, Celsius(21.5).","killers":["lower:TestLiteralIRAgreesWithEval"]},
     {"name":"dtf-empty-braces","origin":"wf10 DTF1","file":"internal/sketch/lower/ir_literal.go","from":"\t\t\t\treturn []*irStmt{h.text(0, name)}\n","to":"\t\t\t\treturn []*irStmt{h.text(0, name+\"{}\")}\n","rule":"types.md Text forms: a record with no fields prints as its bare name, Empty.","killers":["lower:TestLiteralIRAgreesWithEval"]},
     {"name":"dtf-qualify","origin":"wf10 DTF1","file":"internal/sketch/lower/ir_literal.go","from":"\t\t\tn = p.Name + \".\" + n\n","to":"\t\t\tn = \"\" + n\n","rule":"types.md Text forms: a type of another package is written as the asking package writes it, kinds.KRec.","killers":["lower:TestLiteralIRAgreesWithEval"]},
     {"name":"dtf-interp-basic-quoted","origin":"wf10 DTF1","file":"internal/sketch/lower/ir_text.go","from":"\t\t\tif t := b.l.info.Types[x.Exprs[i]]; literalInterpolated(t) {\n","to":"\t\t\tif t := b.l.info.Types[x.Exprs[i]]; t != nil {\n","rule":"types.md Text forms: \\\\(v) of a basic value, or a type defined over one, is its plain text, unchanged.","killers":["lower:TestLiteralIRAgreesWithEval"]},

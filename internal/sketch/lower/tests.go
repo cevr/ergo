@@ -256,7 +256,7 @@ func (l *lowerer) nameTests() {
 			syntax.Inspect(r.Law.Decl, func(n syntax.Node) bool {
 				if a, ok := n.(*syntax.AssertStmt); ok {
 					l.pkgName(assertShowKey(a), "ergoAssertShow")
-					if _, lt, rt, shown := l.assertShown(a.X); shown {
+					if _, lt, rt, ok := l.assertShown(a.X); ok {
 						reserveLit(lt) // DTF4: the text functions it shows
 						reserveLit(rt)
 					}
