@@ -9,7 +9,7 @@ probes/field-method-name.ergo clean
 probes/function-reserved.ergo clean
 probes/host-error.ergo clean
 probes/host-method.ergo clean
-probes/host-union.ergo S109
+probes/host-union.ergo clean
 probes/init-name.ergo clean
 probes/integer-local.ergo S108
 probes/main-call.ergo S113
@@ -26,7 +26,7 @@ probes/same-local-as-cap.ergo clean
 probes/sleep-timeout.ergo clean
 probes/timeout-capability.ergo clean
 probes/timeout-statement-last.ergo clean
-probes/user-type-shadow.ergo S109
+probes/user-type-shadow.ergo clean
 probes/unused-expression.ergo S108
 probes/context-method-cycle.ergo S108
 probes/context-predeclared-name.ergo S108

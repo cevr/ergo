@@ -1,5 +1,5 @@
 // 196s: an interpolated part is an ordinary expression: a fallible part is
-// S105; a record has no text form in v1 (spec D-E6, S109 naming #49).
+// S105; a record's text is its literal (types.md, Text forms; DTF1).
 type NotFound {}
 type Card { Number string }
 
@@ -12,5 +12,5 @@ func line() string fails NotFound {
 }
 
 func card(c Card) string {
-	"card \(c)" // want S109
+	"card \(c)"
 }

@@ -172,6 +172,8 @@ func builtinKind(b *Builtin) CallKind {
 		return CallDecode
 	case "embedded":
 		return CallEmbed
+	case "literal":
+		return CallLiteral
 	}
 	return CallLen
 }

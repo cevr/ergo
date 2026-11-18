@@ -108,11 +108,11 @@ func main() needs Console {
 	let c = Card{n: 1}
 	let p Pick = Yes
 	let z complex128
-	Console.Println("c=\(c)") // want S109
-	Console.Println("p=\(p)") // want S109
-	Console.Println("xs=\([]int{1, 2})") // want S109
+	Console.Println("c=\(c)")
+	Console.Println("p=\(p)")
+	Console.Println("xs=\([]int{1, 2})")
 	Console.Println("z=\(z)")
-	Console.Println("t=\((1, 2))") // want S109
+	Console.Println("t=\((1, 2))")
 	Console.Println("c.n=\(c.n)")
 }
 `},
@@ -132,7 +132,7 @@ func main() {}
 	{"one diagnostic per refused part, the other parts still checked", `type Card { n int }
 
 func f(c Card, n int) string {
-	"\(c) \(n + "x") \(c.n) \(c)" // want S108 S109 S109
+	"\(c) \(n + "x") \(c.n) \(c)" // want S108
 }
 `},
 }

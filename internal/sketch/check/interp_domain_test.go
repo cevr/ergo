@@ -10,17 +10,16 @@ import (
 )
 
 // TestInterpolationDomain is the text-form rule of an interpolated part
-// over its whole domain (check-v1 E6a A3; D-E6; Q5): every type of
-// textTypes × every position of textPositions, enumerated, not sampled.
-// The verdict of each program comes from textOracle, a reference written
-// from D-E6 and Q5 that reads only the class each row states by hand,
-// never the checker:
+// over its whole domain (check-v1 E6a A3; D-E6; types.md, Text forms;
+// DTF1): every type of textTypes × every position of textPositions,
+// enumerated, not sampled. The verdict of each program comes from
+// textOracle, a reference written from the rule that reads only the class
+// each row states by hand, never the checker:
 //
-//   - clean iff the part's underlying type is a basic type;
-//   - S109 naming #49 at the part iff it is data (a record, a union, a
-//     variant, a tuple, a slice, a Map) or a type parameter;
-//   - S108 at the part otherwise (a function, an operation type, a Task, a
-//     pointer);
+//   - clean for every concrete type: a basic type's plain text, data's
+//     literal, a marker for a function, an operation type, a Task or a
+//     pointer;
+//   - S108 naming printable at the part iff its type is a type parameter;
 //   - exactly one diagnostic for a refused part, and nothing else.
 func TestInterpolationDomain(t *testing.T) {
 	n := 0
@@ -35,8 +34,8 @@ func TestInterpolationDomain(t *testing.T) {
 				continue
 			}
 			for _, d := range diags {
-				if d.Code == check.CodeOutside && !strings.Contains(d.Message, "#49") {
-					t.Errorf("%s, %s: the S109 does not name #49: %s", tt.name, pos.name, d)
+				if d.Code == check.CodeType && !strings.Contains(d.Message, "printable") {
+					t.Errorf("%s, %s: the S108 does not name printable: %s", tt.name, pos.name, d)
 				}
 			}
 			n++
@@ -51,10 +50,10 @@ func TestInterpolationDomain(t *testing.T) {
 type textClass int
 
 const (
-	textBasic     textClass = iota // the underlying type is a basic type
-	textData                       // a record, union, variant, tuple, slice or Map
+	textBasic     textClass = iota // the underlying type is a basic type: its plain text
+	textData                       // a record, union, variant, tuple, slice or Map: its literal
 	textTypeParam                  // a type parameter, whatever its constraint
-	textNone                       // a type that never has a text form
+	textNone                       // a type that is not data: a marker
 )
 
 // textType is one row of the domain: the part's type as a parameter type,
@@ -183,13 +182,10 @@ func textProgram(tt textType, body string) (src string, line, col int) {
 	return src, line, col
 }
 
-// textOracle is the reference verdict of D-E6 and Q5 for a part of type tt
+// textOracle is the reference verdict of the rule for a part of type tt
 // at line:col, as CODE@LINE:COL.
 func textOracle(tt textType, line, col int) []string {
-	switch tt.class {
-	case textData, textTypeParam:
-		return []string{fmt.Sprintf("S109@%d:%d", line, col)}
-	case textNone:
+	if tt.class == textTypeParam {
 		return []string{fmt.Sprintf("S108@%d:%d", line, col)}
 	}
 	return nil
