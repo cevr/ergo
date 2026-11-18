@@ -56,9 +56,9 @@ An entry defines a term and carries no status; a construct's status is in [docs/
 
 **Inferred row** (retired by decision, 2026-11-12; no longer checked since EXPLICIT EX2): A row the checker computed from a body because the row was not written, for an unexported function with a body, per strongly connected component of a package's reference graph. `ergo fix`'s clause writer still computes these least rows to write them. A function literal with no expected type has the rows its body charges (q139); it declares nothing. Under the tiebreak **Explicit local signatures** beat **inference** ([NORTH_STAR](NORTH_STAR.md#tiebreaks); [decision](docs/decisions.md#owner-direction-2026-11-12)), no row is inferred: an unwritten row is empty, as under the export guard.
 
-**Export guard**: The rule that a declaration spells its rows: exported functions, operations, `main`, laws, bodiless declarations and the step of an exported machine type. An unwritten row there is empty, never inferred. By the 2026-11-12 decision it is the signature rule for every named function, operation and method, exported or not, and for every clause: `fails`, `needs`, `takes`, `given`, `gives` and `keeps`. A body that exceeds its signature is a diagnostic that names the clause to add.
+**Export guard**: The rule that a declaration spells its rows: exported functions, operations, `main`, laws, bodiless declarations and the step of an exported machine type. An unwritten row there is empty, never inferred. By the 2026-11-12 decision it is the signature rule for every named function, operation and method, exported or not, and for every clause: `fails`, `needs`, `given`, `gives` and `keeps`. A body that exceeds its signature is a diagnostic that names the clause to add.
 
-**Clause**: A part of a signature, written after the result type, that states a contract the checker checks the body against: an error row (`fails`), a capability row (`needs`), an ownership clause (`takes`), or a fact clause (`given`, `gives`, `keeps`). A clause is always written; an unwritten clause is the empty clause, and the checker never computes one from a body or a call graph. Code the compiler generates gets its clauses from its generator, and `ergo inspect` shows them.
+**Clause**: A part of a signature, written after the result type, that states a contract the checker checks the body against: an error row (`fails`), a capability row (`needs`), or a fact clause (`given`, `gives`, `keeps`). A clause is always written; an unwritten clause is the empty clause, and the checker never computes one from a body or a call graph. Code the compiler generates gets its clauses from its generator, and `ergo inspect` shows them.
 
 **Requirement binding**: The bare name of a capability a written `needs` row lists, entered in the body's frame beside the parameters. A local of that name in the same frame is an error.
 
@@ -83,8 +83,6 @@ An entry defines a term and carries no status; a construct's status is in [docs/
 **Discharge**: Removing a capability from the row a block charges to its enclosing function, because an enclosing `with` binds it.
 
 **Context**: What `with` installs for a block: capability bindings and context values. A `context { Cap: provider, … }` literal, inline or named, binds capabilities to providers or constructors; it is Ergo's form of an Effect layer. The construct was spelled `wire` until 196w ([2026-11-02 preview](docs/previews/2026-11-02-wire-to-context.md)). *Prior art:* Effect's `Context` (the service map a Layer builds), Go's `context.Context`, React Context, Scala 3 and Kotlin context parameters.
-
-**Context exposure**: The `provides A | B` clause of a named context header: the capabilities a `with` of that context discharges. Entries the context builds and does not list stay private to its build. A header may also state the context's requirements, `let App = context provides Account | Invoice needs Config { … }`, which join the `with` site's capability row.
 
 **Inline context**: A `context { … }` literal given directly to `with`. Its provider expressions are evaluated in, and charged to, the enclosing function.
 
@@ -136,9 +134,9 @@ An entry defines a term and carries no status; a construct's status is in [docs/
 
 **Trailing block**: A block written after a call's parentheses. It is notation for a function-literal final argument whose body contains no `return`, `break` or `continue`; an early return needs an explicit `func` literal. It cannot escape the call unless the parameter type says so. The block of `with` is part of that construct instead.
 
-**Non-escaping parameter**: A function-typed parameter written without `escaping`. The callee runs it only on the calling task, before the call returns, one run at a time, and no one keeps it ([types.md](docs/spec/types.md#function-values) Function values 2). Any other use needs `escaping`.
+**Non-escaping parameter**: A function-typed parameter written without `own`. The callee runs it only on the calling task, before the call returns, one run at a time, and no one keeps it ([types.md](docs/spec/types.md#function-values) Function values 2). Any other use needs `own`.
 
-**Concurrent parameter**: A function parameter that the callee runs on another task while another run or the caller may run. It is written `escaping` (ESC1, 2026-11-11); no separate clause marks it, and an argument to it may not assign captured locals. The fact is always the written `escaping`; the compiler does not infer it (decision, 2026-11-12).
+**Concurrent parameter**: A function parameter that the callee runs on another task while another run or the caller may run. It is written `own` (ESC1, 2026-11-11; `escaping` until q168); no separate clause marks it, and an argument to it may not assign captured locals. The fact is always the written `escaping`; the compiler does not infer it (decision, 2026-11-12).
 
 **Replayable parameter**: A function parameter that may run more than once, such as a transaction body. It may not assign captured locals, use channels or consume a resource, and its footprint holds only `sync.Tx`.
 
@@ -150,7 +148,7 @@ An entry defines a term and carries no status; a construct's status is in [docs/
 
 **Crossing type**: A type that holds no resource, so the ownership rules mean nothing for its values: they copy freely. Plain data and shared handles cross; a generic type crosses with its arguments (`Stack[int]` crosses, `Stack[File]` does not). The term is OxCaml's mode crossing. See [resources](docs/spec/resources.md) R1.
 
-**Takes clause**: `takes p` after a signature's rows: the call hands the parameter `p` off, and the caller cannot use it after the call. Written on every function, exported or not (q137; `ergo fix` writes a missing one), and part of a function type. A bare `takes` on an operation names the value the operation is called on. See [grammar](docs/spec/grammar.md) Declarations 13.
+**Takes clause** (retired; [decisions](docs/decisions.md#owner-direction-2026-11-17)): `takes p` after a signature's rows, the old spelling of `own` before the type of `p`. The parser reports it with S001 naming `own`; `takes` is a name everywhere else. See [grammar](docs/spec/grammar.md) Declarations 13.
 
 **Owner scope**: The block that owns a resource: the block that acquired it, or the scope it moved to. A loop body is its own owner scope for each iteration.
 
@@ -162,7 +160,7 @@ An entry defines a term and carries no status; a construct's status is in [docs/
 
 **Structured lend**: A lend of a resource to a task, or to an escaping closure an owner keeps, that is allowed because the task or owner is certain to be released before the borrow of the resource ends, on every exit. The borrow ends at the release point of the resource's root owner: a value reached by indexing or through a field keeps the root owner of its container or aggregate. The task qualifies when it is bound after the root owner in the same scope, owned by a scope nested inside the root owner's scope, stored in a later field of the same struct, or stored in a container whose owner qualifies. Only for an incoming parameter, whose owner outlives the call, does the borrow end at the function's return, so any task owned by a scope local to that function qualifies; moving or returning that task out of the function is an error. See [resources](docs/spec/resources.md#structured-lend).
 
-**Consume**: Ending a resource early by calling `Close()`, a task's `Wait()`, or a function whose `takes` clause names it. Nothing runs for it at scope end, and a later use is an error. A task's `Stop()` lends; it does not consume ([resources](docs/spec/resources.md#early-release) R19).
+**Consume**: Ending a resource early by calling `Close()`, a task's `Wait()`, or a function whose parameter for it is written `own`. Nothing runs for it at scope end, and a later use is an error. A task's `Stop()` lends; it does not consume ([resources](docs/spec/resources.md#early-release) R19).
 
 **Generated Close**: The `Close` the compiler gives a struct with resource fields. It closes those fields in reverse declaration order.
 
@@ -282,9 +280,7 @@ An entry defines a term and carries no status; a construct's status is in [docs/
 
 **Law receipt**: The recorded outcome of running a law suite for one revision, seed and target: the status of each law (proved, tested, refuted or skipped), its case count and any counterexample, shrunk. `ergo test DIR --receipt FILE` writes one as JSON ([runtime](docs/spec/runtime.md#tests), Tests 8). A tested law, which held for drawn cases, is not a proved one, which held for every value. The build reads only the canonical receipt; no build reads one yet.
 
-**Rewrite law**: A member law of an operation type whose body is two blocks joined by `==`, `law L(params) [when R() == C] { lhs } == { rhs }`: an equation between two straight-line uses of the type's own operations, the left block a pattern and the right its replacement. It holds for a provider when the two sides read the same, from every state a prefix reaches and the guard admits, for every continuation. The compiler may rewrite a site by it only with evidence for the receiver's provider. A parameter the right side computes with is constant at a site; every other one passes through.
-
-**Post law**: An ordinary member law of the form `{ Op(params); R() == C }`, such as `law BeginStarts(n int) { BeginObject(n); pos() == AtStart }`: the state a read operation `R` reports after the operation. When its run passed for the provider, the lowering takes it as a fact to decide a rewrite law's guard at a site.
+**Rewrite law**: A member law of an operation type whose body is two blocks joined by `==`, `law L(params) { lhs } == { rhs }`: an equation between two straight-line uses of the type's own operations, the left block a pattern and the right its replacement. It holds for a provider when the two sides read the same, from every state a prefix reaches, for every continuation. The compiler may rewrite a site by it only with evidence for the receiver's provider. A parameter the right side computes with is constant at a site; every other one passes through.
 
 **Proof tier**: The check-time stage that sends only decidable facts, such as index ranges, length relations, integer bounds and unreachable arms, to an SMT solver within a fixed time budget, reports "proved" only when the solver discharges the obligation and "unknown" on a timeout, and lowers a proved fact as a removed check, while everything outside it stays tested, never proved.
 
