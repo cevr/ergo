@@ -24,9 +24,13 @@ import (
 // value's literal(v), its "\(v)", and the text kinds' own functions give.
 // It runs under each union layout (unionLowering default, "slots",
 // "interface"), so a flat union, a slot per variant and a Go interface
-// print one text. A body that calls literal and keeps its source body is
-// refused at build (literalFallback), so a build that succeeds lowered
-// every such body on the IR path.
+// print one text, and under DTF1's simple lowering of the callers
+// (literalLowering "simple"), the reference of DTF3's floor: a folded
+// constant, a union's constant table, a bounded stack buffer and an
+// interpolation in one buffer and a Map's one key buffer print what the
+// simple lowering prints. A body that calls literal and keeps its source
+// body is refused at build (literalFallback), so a build that succeeds
+// lowered every such body on the IR path.
 //
 // It builds Go because the subject is what the lowered text functions
 // print, and go/types type-checks the Go text only, not the IR; the IR's
@@ -38,7 +42,10 @@ import (
 // dtf-named-no-conv, dtf-empty-braces, dtf-qualify,
 // dtf-interp-basic-quoted, dtf-duration-unit, dtf-marker-follows,
 // dtf-array-as-slice, dtf-generic-args-dropped, dtf-eval-*: each changes
-// one writer's text, so the IR and the evaluator differ. Through kinds'
+// one writer's text, so the IR and the evaluator differ. The floor's
+// helpers (DTF3): dtf-floor-fold-int, dtf-floor-table-text,
+// dtf-floor-key-reuse, dtf-floor-interp-lead (dtf-floor-bound-short
+// prints the right text: TestLiteralBoundHoldsLongest). Through kinds'
 // generic functions (DTF2: Show, Twice, Pairs, ShowSteps over a value of
 // a type parameter under printable): dtf-witness-wrong-arg and
 // dtf-asking-package.
@@ -78,7 +85,7 @@ func TestLiteralIRAgreesWithEval(t *testing.T) {
 		}
 	}
 	want := literalEval(t, filepath.Join(dir, "app"))
-	for _, layout := range []string{"", "slots", "interface"} {
+	for _, layout := range []string{"", "slots", "interface", "simple"} {
 		got := lower.LiteralRunForTest(t, layout, dir)
 		if got == want {
 			continue

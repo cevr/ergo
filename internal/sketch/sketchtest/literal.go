@@ -50,6 +50,10 @@ type LiteralValue struct {
 	// Generic is set when the value is also printed through kinds'
 	// generic functions (PrintBody): a type with no marker and no where.
 	Generic bool
+	// Const is set when A is a constant whose type is its own default
+	// (int, float64, string, bool, duration): PrintBody prints literal(A)
+	// too, which the lowering folds at build (DTF3).
+	Const bool
 }
 
 // LiteralKinds is package kinds: types app prints qualified, and a
@@ -92,6 +96,8 @@ type Empty {}
 
 type Shape = Dot{At Point} | Line{From Point, To Point} | Blank{}
 
+type Level = Low{} | Mid{} | High{}
+
 type Tree = Leaf{} | Node{Kids []Tree}
 
 type Celsius float64
@@ -133,6 +139,11 @@ func GenerateLiteral(seed uint64, n int) *LiteralModule {
 		}
 		v := LiteralValue{Type: t.spell, A: m.write(a), B: m.write(b), Marker: t.marker(), Shows: a.marker(), Basic: t.kind == "basic" || t.under != nil && t.under.kind == "basic"}
 		v.Generic = !v.Marker && !t.refined
+		switch t.spell {
+		case "int", "float64", "string", "bool", "duration":
+			v.Const = true
+			m.Rows["a constant"] = true
+		}
 		if v.Generic {
 			m.Rows["through a type parameter"] = true
 		}
@@ -164,9 +175,11 @@ func (m *LiteralModule) Files(body string) map[string]string {
 }
 
 // PrintBody is main's body that prints, per value, literal(A), then
-// "\(A)": for a type that is not basic, the literal again; for a basic
+// "\(A)": for a type that is not basic, the literal again, then
+// "<\(A) \(i) \(A)>" with i the value's index; for a basic
 // type, its plain text, quoted by literal so a string's newline stays on
-// its line. Then, for a kinds type, kinds' text. Then, for a Generic
+// its line. Then, for a kinds type, kinds' text. Then, for a Const value,
+// literal(A) of the constant itself. Then, for a Generic
 // value, kinds.Show(A), kinds.Twice(A), kinds.Pairs(A, 1) and
 // kinds.ShowSteps of one Step from A to A.
 func (m *LiteralModule) PrintBody() string {
@@ -177,9 +190,13 @@ func (m *LiteralModule) PrintBody() string {
 			fmt.Fprintf(&b, "\tConsole.Println(literal(\"\\(v%d)\"))\n", i)
 		} else {
 			fmt.Fprintf(&b, "\tConsole.Println(\"\\(v%d)\")\n", i)
+			fmt.Fprintf(&b, "\tConsole.Println(\"<\\(v%d) \\(%d) \\(v%d)>\")\n", i, i, i)
 		}
 		if v.Kinds != "" {
 			fmt.Fprintf(&b, "\tConsole.Println(kinds.%s(v%d))\n", v.Kinds, i)
+		}
+		if v.Const {
+			fmt.Fprintf(&b, "\tConsole.Println(literal(%s))\n", v.A)
 		}
 		if v.Generic {
 			fmt.Fprintf(&b, "\tConsole.Println(kinds.Show(v%d))\n\tConsole.Println(kinds.Twice(v%d))\n\tConsole.Println(kinds.Pairs(v%d, 1))\n", i, i, i)
@@ -192,7 +209,13 @@ func (m *LiteralModule) PrintBody() string {
 // PrintLines is the number of lines PrintBody's main prints for value i.
 func (v LiteralValue) PrintLines() int {
 	n := 2
+	if !v.Basic {
+		n++
+	}
 	if v.Kinds != "" {
+		n++
+	}
+	if v.Const {
 		n++
 	}
 	if v.Generic {
@@ -308,9 +331,11 @@ func (m *LiteralModule) typ(depth int) *ltype {
 	if depth >= 3 || r.IntN(4) == 0 {
 		return basicT(literalBasics[r.IntN(len(literalBasics))])
 	}
-	switch r.IntN(19) {
+	switch r.IntN(20) {
 	case 0:
 		return pointT
+	case 19:
+		return &ltype{spell: "Level", kind: "union", variants: []*ltype{record("Low"), record("Mid"), record("High")}}
 	case 1:
 		return record("Rec", lfield{"name", basicT("string")}, lfield{"At", pointT}, lfield{"Tag", kidT})
 	case 2:
@@ -463,6 +488,13 @@ func (m *LiteralModule) value(t *ltype, depth int) *lvalue {
 		}
 	case "union":
 		m.Rows["a union"] = true
+		table := true
+		for _, vt := range t.variants {
+			table = table && len(vt.fields) == 0
+		}
+		if table {
+			m.Rows["a union whose variants have no fields"] = true
+		}
 		i := r.IntN(len(t.variants))
 		if depth >= 3 {
 			i = 0 // a Tree's Leaf
@@ -654,5 +686,6 @@ var LiteralRows = []string{
 	"a tuple", "a slice", "an array", "a Map with a basic key", "a Map with a key sorted by its text",
 	"a type defined over a basic type", "a type defined over slice", "a type defined over tuple", "a type defined over map", "a refined type",
 	"a function: <func>", "an operation value: <T>", "a type of another package", "asked by its own package", "a recursive type",
+	"a union whose variants have no fields", "a constant",
 	"through a type parameter",
 }

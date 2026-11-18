@@ -32,6 +32,7 @@ package lower
 // Gleam's string.inspect walk the value by reflection instead.
 
 import (
+	"math"
 	"strconv"
 	"strings"
 
@@ -493,21 +494,41 @@ func (b *irBuilder) literalCall(x *syntax.CallExpr, c *check.Call, p irPos) ([]*
 	return pre, b.literalOf(c.Type, args[0], x, p)
 }
 
-// literalOf is the text of v, a value of type t, as a string.
+// literalOf is the text of v, a value of type t, as a string. On the floor
+// (literalFloor, DTF3) a constant's text is folded at build (foldLiteral),
+// a union whose variants have no fields is a constant per variant
+// (literalTable), and the buffer is a stack array as long as the type's
+// text can be (literalBuffer), so a bounded text never grows.
 func (b *irBuilder) literalOf(t check.Type, v *irExpr, site syntax.Node, p irPos) *irExpr {
 	ask := b.literalAsk()
 	if m, ok := literalMarker(t, ask); ok {
 		return &irExpr{K: "const", Pos: p, T: "string", V: irString(m)}
 	}
+	if literalFloor() {
+		if s, ok := foldLiteral(t, v); ok {
+			return &irExpr{K: "const", Pos: p, T: "string", V: irString(s)}
+		}
+		if e := b.literalTable(t, v, ask, site, p); e != nil {
+			return e
+		}
+	}
+	h := &literalBody{b: b, ask: ask, site: site, p: p}
 	if _, isParam := t.(*check.TypeParam); !isParam && !b.l.literalOwn(t, false) {
 		// A basic value: its leaf, into a buffer of its own.
-		buf := b.temp("lb", "[]byte", p)
-		b.runFirst([]*irStmt{{K: "var", Pos: p, Local: buf}})
-		h := &literalBody{b: b, ask: ask, site: site, p: p}
+		var buf int
+		if literalFloor() {
+			buf = b.literalBuffer(t, ask, p)
+		} else {
+			buf = b.temp("lb", "[]byte", p)
+			b.runFirst([]*irStmt{{K: "var", Pos: p, Local: buf}})
+		}
 		b.runFirst(h.leaf(t, v, buf))
 		return &irExpr{K: "conv", Pos: p, T: "string", X: &irExpr{K: "local", Pos: p, I: buf}}
 	}
-	h := &literalBody{b: b, ask: ask, site: site, p: p}
+	if literalFloor() {
+		buf := b.literalBuffer(t, ask, p)
+		return &irExpr{K: "conv", Pos: p, T: "string", X: h.textCall(h.local(buf), t, v)}
+	}
 	arr := b.temp("lbuf", "[64]byte", p)
 	b.runFirst([]*irStmt{{K: "var", Pos: p, Local: arr}})
 	zero := &irExpr{K: "const", Pos: p, T: "int", V: "0"}
@@ -833,12 +854,8 @@ func (h *literalBody) duration(buf int, d *irExpr) []*irStmt {
 	i64 := func(n int64) *irExpr { return &irExpr{K: "const", Pos: p, T: "int64", V: strconv.FormatInt(n, 10)} }
 	ns := []*irStmt{h.strconv(buf, "AppendInt", dv, h.num(10, "int")), h.text(buf, "ns")}
 	chain := ns
-	units := []struct {
-		s string
-		n int64
-	}{{"h", 3600e9}, {"m", 60e9}, {"s", 1e9}, {"ms", 1e6}, {"us", 1e3}}
-	for i := len(units) - 1; i >= 0; i-- {
-		u := units[i]
+	for i := len(literalDurationUnits) - 1; i >= 0; i-- {
+		u := literalDurationUnits[i]
 		cond := h.bin("&&", h.bin("!=", dv, i64(0)), h.bin("==", h.bin("%", dv, i64(u.n)), i64(0)))
 		chain = []*irStmt{{K: "if", Pos: p, End: p, ElsePos: p, ElseEnd: p, X: cond,
 			Then: []*irStmt{h.strconv(buf, "AppendInt", h.bin("/", dv, i64(u.n)), h.num(10, "int")), h.text(buf, u.s)},
@@ -930,6 +947,13 @@ func (h *literalBody) list(t check.Type, elem check.Type, v *irExpr) []*irStmt {
 // union appends the text of v's variant: a match on v, a flat union's
 // tag or a sealed interface's type, each case the variant's text.
 func (h *literalBody) union(t check.Type, variants []check.Type, v *irExpr) []*irStmt {
+	return h.unionArms(t, variants, v, true, func(vt check.Type, x *irExpr) []*irStmt { return h.part(vt, x) })
+}
+
+// unionArms is the match on v, of the union type t, whose case for each
+// variant runs arm on the variant's value; with bind false the arms read
+// no value, and arm gets nil.
+func (h *literalBody) unionArms(t check.Type, variants []check.Type, v *irExpr, bind bool, arm func(vt check.Type, x *irExpr) []*irStmt) []*irStmt {
 	b, p := h.b, h.p
 	if v.K != "local" {
 		irNo("literal of a union that is not a local")
@@ -949,26 +973,31 @@ func (h *literalBody) union(t check.Type, variants []check.Type, v *irExpr) []*i
 	var arms []irArm
 	for _, vt := range variants {
 		c := &irCase{Pos: p}
-		var arm irArm
+		var tags irArm
 		var val *irExpr
 		if fu != nil {
 			k := fu.tagOf(vt)
 			if k < 0 {
 				irNo("literal of a variant the flat union has no tag for")
 			}
-			arm.Tags = []int{k}
+			tags.Tags = []int{k}
 			c.Vals = []*irExpr{{K: "const", Pos: p, T: "uint8", V: strconv.Itoa(k)}}
 			val = b.narrow(fu, subj, k, p, h.site)
 		} else {
-			arm.Tags = []int{unionTag(t, vt)}
+			tags.Tags = []int{unionTag(t, vt)}
 			c.Types = []string{b.goType(vt, h.site)}
 			val = &irExpr{K: "assert", Pos: p, T: b.goType(vt, h.site), X: v}
 		}
-		x := b.temp("x", b.goType(vt, h.site), p)
-		arm.Bind = &irStmt{K: "def", Pos: p, Local: x, X: val}
-		c.Body = append([]*irStmt{arm.Bind}, h.part(vt, h.local(x))...)
+		if bind {
+			x := b.temp("x", b.goType(vt, h.site), p)
+			tags.Bind = &irStmt{K: "def", Pos: p, Local: x, X: val}
+			c.Body = append([]*irStmt{tags.Bind}, arm(vt, h.local(x))...)
+		} else {
+			_ = val // the arm reads no value (literalTable)
+			c.Body = arm(vt, nil)
+		}
 		sw.Cases = append(sw.Cases, c)
-		arms = append(arms, arm)
+		arms = append(arms, tags)
 	}
 	return []*irStmt{b.matchForm(sw, layout, subj, arms)} // ir_forms.go
 }
@@ -998,13 +1027,19 @@ func (h *literalBody) mapText(t check.Type, u *check.Map, v *irExpr) []*irStmt {
 	}
 	texts := -1
 	if !byValue {
-		// Each key's text, once, sorted with its key.
+		// Each key's text, once, sorted with its key. On the floor
+		// (DTF3) every key's text is written into one buffer, emptied
+		// per key, so a key costs its string only.
 		texts = b.temp("texts", "[]string", p)
 		j := b.temp("j", "int", p)
 		kv := b.temp("kv", kt, p)
 		jj, kvv := j, kv
 		kb := b.temp("kb", "[]byte", p)
 		keyText := []*irStmt{{K: "var", Pos: p, Local: kb}}
+		if literalFloor() {
+			out = append(out, keyText...)
+			keyText = []*irStmt{{K: "set", Pos: p, Local: kb, X: &irExpr{K: "slice", Pos: p, X: h.local(kb), Args: []*irExpr{nil, h.num(0, "int")}}}}
+		}
 		lk := &literalBody{b: b, ask: h.ask, runner: h.runner, site: h.site, p: p}
 		keyText = append(keyText, lk.into(kb, u.Key, h.local(kv))...)
 		keyText = append(keyText, &irStmt{K: "set", Pos: p, Local: texts, X: &irExpr{K: "append", Pos: p, Args: []*irExpr{h.local(texts), {K: "conv", Pos: p, T: "string", X: h.local(kb)}}}})
@@ -1075,4 +1110,249 @@ func (h *literalBody) sort(keys, texts int, kt string) []*irStmt {
 			{K: "set", Pos: p, Local: i, Op: "+", X: h.num(1, "int")},
 		}},
 	}
+}
+
+// literalLowering selects the lowering of the text functions' callers:
+// "" is DTF3's floor, "simple" DTF1's lowering, kept as the reference
+// (owner, 2026-11-08: the old lowering stays selectable; a seeded property
+// proves the texts equal). Tests set it at link time (-ldflags -X), as
+// unionLowering is.
+var literalLowering string
+
+// literalFloor reports DTF3's floor.
+func literalFloor() bool { return literalLowering != "simple" }
+
+// foldLiteral is the text of literal(v), v a constant of the unnamed basic
+// type t, at build (DTF3): the leaf's text, which leaf writes at run time.
+// ok is false for a value whose constant text it does not read.
+func foldLiteral(t check.Type, v *irExpr) (string, bool) {
+	bt, ok := t.(*check.Basic)
+	if !ok || v == nil || v.K != "const" {
+		return "", false
+	}
+	switch {
+	case bt.Kind == check.Bool:
+		return v.V, v.V == "true" || v.V == "false"
+	case bt.Kind == check.String:
+		return strconv.Quote(v.V), true
+	case bt.Kind == check.Duration:
+		n, err := strconv.ParseInt(v.V, 10, 64)
+		return durationText(n), err == nil
+	case bt.Kind >= check.Int && bt.Kind <= check.Int64:
+		n, err := strconv.ParseInt(v.V, 10, 64)
+		return strconv.FormatInt(n, 10), err == nil
+	case bt.Kind >= check.Uint && bt.Kind <= check.Uintptr:
+		n, err := strconv.ParseUint(v.V, 10, 64)
+		return strconv.FormatUint(n, 10), err == nil
+	case bt.Kind == check.Float32, bt.Kind == check.Float64:
+		f, err := strconv.ParseFloat(v.V, 64)
+		if err != nil {
+			return "", false
+		}
+		bits := 64
+		if bt.Kind == check.Float32 {
+			bits = 32
+			f = float64(float32(f))
+		}
+		s := strconv.FormatFloat(f, 'g', -1, bits)
+		if !strings.ContainsAny(s, ".eEnN") {
+			s += ".0"
+		}
+		return s, true
+	}
+	return "", false
+}
+
+// durationText is d's text as duration writes it at run time: its largest
+// exact unit of h m s ms us, else ns.
+func durationText(d int64) string {
+	if d == math.MinInt64 {
+		return "-9223372036854775807ns - 1ns"
+	}
+	for _, u := range literalDurationUnits {
+		if d != 0 && d%u.n == 0 {
+			return strconv.FormatInt(d/u.n, 10) + u.s
+		}
+	}
+	return strconv.FormatInt(d, 10) + "ns"
+}
+
+// literalDurationUnits are a duration's units, largest first, but ns, in
+// nanoseconds: duration writes them at run time, durationText at build.
+var literalDurationUnits = []struct {
+	s string
+	n int64
+}{{"h", 3600e9}, {"m", 60e9}, {"s", 1e9}, {"ms", 1e6}, {"us", 1e3}}
+
+// unionVariants are the variants of a union type t, or nil.
+func unionVariants(t check.Type) []check.Type {
+	switch u := t.(type) {
+	case *check.Union:
+		return u.Variants
+	case *check.Named:
+		if un, ok := u.Underlying().(*check.Union); ok {
+			return un.Variants
+		}
+	}
+	return nil
+}
+
+// variantConst is the text of a variant with no fields, a constant; ok is
+// false for a variant with fields or one that names a type parameter.
+func (h *literalBody) variantConst(vt check.Type) (string, bool) {
+	n, ok := vt.(*check.Named)
+	if !ok || len(freeTypeParams(vt)) > 0 {
+		return "", false
+	}
+	s, ok := n.Underlying().(*check.Struct)
+	if !ok || len(s.Fields) > 0 {
+		return "", false
+	}
+	return h.typeText(vt), true
+}
+
+// literalTable is literal(v) of a union whose variants have no fields
+// (DTF3): a match that picks the variant's text, a constant, so nothing is
+// written or allocated. Nil for any other type.
+func (b *irBuilder) literalTable(t check.Type, v *irExpr, ask *check.Package, site syntax.Node, p irPos) *irExpr {
+	variants := unionVariants(t)
+	if len(variants) == 0 {
+		return nil
+	}
+	h := &literalBody{b: b, ask: ask, site: site, p: p}
+	for _, vt := range variants {
+		if _, ok := h.variantConst(vt); !ok {
+			return nil
+		}
+	}
+	subj := v
+	if v.K != "local" {
+		i := b.temp("lu", b.goType(t, site), p)
+		b.runFirst([]*irStmt{{K: "def", Pos: p, Local: i, X: v}})
+		subj = h.local(i)
+	}
+	s := b.temp("lt", "string", p)
+	pre := []*irStmt{{K: "var", Pos: p, Local: s}}
+	pre = append(pre, h.unionArms(t, variants, subj, false, func(vt check.Type, _ *irExpr) []*irStmt {
+		text, _ := h.variantConst(vt)
+		return []*irStmt{{K: "set", Pos: p, Local: s, X: &irExpr{K: "const", Pos: p, T: "string", V: irString(text)}}}
+	})...)
+	b.runFirst(pre)
+	return h.local(s)
+}
+
+// literalBuffer is a new []byte local over a stack array as long as the
+// text of t can be (literalBound), or of 64 bytes when it has no bound or
+// a long one: a bounded text never grows to the heap (DTF3).
+func (b *irBuilder) literalBuffer(t check.Type, ask *check.Package, p irPos) int {
+	size := 64
+	if n := b.l.literalBound(t, ask, map[string]bool{}); n > 0 && n <= literalStackMax {
+		size = n
+	}
+	arr := b.temp("lbuf", "["+strconv.Itoa(size)+"]byte", p)
+	buf := b.temp("lb", "[]byte", p)
+	zero := &irExpr{K: "const", Pos: p, T: "int", V: "0"}
+	b.runFirst([]*irStmt{
+		{K: "var", Pos: p, Local: arr},
+		{K: "def", Pos: p, Local: buf, X: &irExpr{K: "slice", Pos: p, X: &irExpr{K: "local", Pos: p, I: arr}, Args: []*irExpr{nil, zero}}},
+	})
+	return buf
+}
+
+// literalStackMax is the longest stack buffer a bounded text takes.
+const literalStackMax = 1024
+
+// literalBound is the most bytes the literal of a value of t, asked by
+// ask, can take, or 0 when it has no bound: a string, a slice or a Map, a
+// type parameter, a recursive type. A basic leaf's bound is its longest
+// text (a float's with ".0").
+func (l *lowerer) literalBound(t check.Type, ask *check.Package, seen map[string]bool) int {
+	if m, ok := literalMarker(t, ask); ok {
+		return len(m)
+	}
+	if len(freeTypeParams(t)) > 0 {
+		return 0
+	}
+	sum := func(parts ...int) int {
+		n := 0
+		for _, p := range parts {
+			if p <= 0 {
+				return 0
+			}
+			n += p
+		}
+		return n
+	}
+	switch u := t.(type) {
+	case *check.Basic:
+		switch u.Kind {
+		case check.Bool:
+			return 5
+		case check.Int8:
+			return 4
+		case check.Int16, check.Uint16:
+			return 6
+		case check.Int32:
+			return 11
+		case check.Uint8:
+			return 3
+		case check.Uint32:
+			return 10
+		case check.Int, check.Int64, check.Uint, check.Uint64, check.Uintptr:
+			return 20
+		case check.Float32, check.Float64:
+			return 26 // -1.7976931348623157e+308, or a short form and ".0"
+		case check.Duration:
+			return len("-9223372036854775807ns - 1ns")
+		}
+		return 0
+	case *check.Array:
+		e := l.literalBound(u.Elem, ask, seen)
+		if e <= 0 || u.Len > literalStackMax {
+			return 0
+		}
+		return sum(len(literalTypeText(t, ask))+2, int(u.Len)*(e+2))
+	case *check.Tuple:
+		n := 2
+		for _, e := range u.Types {
+			n = sum(n, l.literalBound(e, ask, seen), 2)
+		}
+		return n
+	case *check.Union:
+		return l.boundOfVariants(u.Variants, ask, seen)
+	case *check.Named:
+		key := l.typeKey(t)
+		if seen[key] {
+			return 0 // a recursive type
+		}
+		seen[key] = true
+		defer delete(seen, key)
+		name := len(literalTypeText(t, ask))
+		switch under := u.Underlying().(type) {
+		case *check.Struct:
+			n := name + 2
+			for _, f := range under.Fields {
+				n = sum(n, len(f.Name)+4, l.literalBound(f.Type, ask, seen))
+			}
+			return n
+		case *check.Union:
+			return l.boundOfVariants(under.Variants, ask, seen)
+		default:
+			return sum(name+2, l.literalBound(under, ask, seen))
+		}
+	}
+	return 0
+}
+
+// boundOfVariants is the longest bound of a union's variants, or 0.
+func (l *lowerer) boundOfVariants(variants []check.Type, ask *check.Package, seen map[string]bool) int {
+	n := 0
+	for _, v := range variants {
+		b := l.literalBound(v, ask, seen)
+		if b <= 0 {
+			return 0
+		}
+		n = max(n, b)
+	}
+	return n
 }

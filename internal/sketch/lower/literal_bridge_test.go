@@ -45,7 +45,9 @@ func literalRun(t *testing.T, cli, dir string) string {
 }
 
 // literalCLI is the ergo CLI built with unionLowering set to layout; the
-// default layout is the tests' CLI (ergoCLI).
+// default layout is the tests' CLI (ergoCLI). The layout "simple" is the
+// default union layout with literalLowering "simple": DTF1's lowering of
+// the text functions' callers, the floor's reference (DTF3).
 //
 // It builds Go because the union layout is a link-time setting of the CLI
 // (unionLowering, set by -ldflags -X), and the IR path runs only in the
@@ -57,7 +59,11 @@ func literalCLI(t *testing.T, layout string) string {
 	}
 	fastTierGuard(t, "the ergo CLI")
 	path := filepath.Join(t.TempDir(), "ergo-"+layout)
-	cmd := exec.Command("go", "build", "-buildvcs=false", "-ldflags=-X=ergo.local/prototype/internal/sketch/lower.unionLowering="+layout, "-o", path, "./cmd/ergo")
+	flag := "-ldflags=-X=ergo.local/prototype/internal/sketch/lower.unionLowering=" + layout
+	if layout == "simple" {
+		flag = "-ldflags=-X=ergo.local/prototype/internal/sketch/lower.literalLowering=simple"
+	}
+	cmd := exec.Command("go", "build", "-buildvcs=false", flag, "-o", path, "./cmd/ergo")
 	cmd.Dir = filepath.Clean(moduleRoot)
 	cmd.Env = testCLI.environment
 	if out, err := cmd.CombinedOutput(); err != nil {

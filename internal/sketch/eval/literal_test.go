@@ -89,10 +89,25 @@ func literalSeed(t *testing.T, m *sketchtest.LiteralModule) {
 			fail("value %d (%s): \\(v) is %q, literal(v) %q", i, v.Type, lines[next], text)
 		}
 		next++
+		if !v.Basic {
+			// Segments, an int and the composite twice: one buffer on
+			// the IR floor (DTF3).
+			if want := fmt.Sprintf("<%s %d %s>", text, i, text); lines[next] != want {
+				fail("value %d (%s): \"<\\(v) \\(%d) \\(v)>\" is %q, want %q", i, v.Type, i, lines[next], want)
+			}
+			next++
+		}
 		if v.Kinds != "" {
 			own := lines[next]
 			if !strings.Contains(text, "kinds.") || strings.ReplaceAll(text, "kinds.", "") != own {
 				fail("value %d (%s): app prints %q, kinds prints %q: only app qualifies kinds' types", i, v.Type, text, own)
+			}
+			next++
+		}
+		if v.Const {
+			// literal of the constant itself, which the IR folds (DTF3).
+			if lines[next] != text {
+				fail("value %d (%s): literal(%s) prints %q, literal(v) %q", i, v.Type, v.A, lines[next], text)
 			}
 			next++
 		}
