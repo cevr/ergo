@@ -14,6 +14,7 @@ type FuseForm struct {
 	Generic bool // Read[T] takes a []T and reads its length
 	Tails   bool // results in ifs, nested matches and an early return
 	Big     bool // past fuseBudget: the matches keep the two-step form
+	Chain   int  // > 0: the view is an if chain of Chain tests on kind, each returning a reader's variant (IRF-1c)
 }
 
 // GenerateFuse writes the fused-view program of seed (IR-FORMS IRF-1) as a
@@ -41,6 +42,10 @@ func GenerateFuse(seed uint64) (map[string]string, FuseForm) {
 		f.Method = true
 	case 3:
 		f.Tails = true
+	}
+	// The chain is drawn apart, so a seed without one is the program it was.
+	if c := rand.New(rand.NewPCG(seed^0x9e3779b97f4a7c15, seed)); c.IntN(3) == 0 {
+		f.Chain, f.Tails = 4+c.IntN(40), false
 	}
 	g.f = f
 	return g.files(), f
@@ -91,19 +96,38 @@ func (g *fusegen) files() map[string]string {
 
 // read writes the view.
 func (g *fusegen) read(k int) {
+	if g.f.Chain > 0 {
+		// The readers: one per variant, its record (no union), as
+		// compiler/syntax's NameOf.
+		for v := range k {
+			fmt.Fprintf(&g.lib, "func ReadV%d(c Cols, i int, n int, kind int, x int, y int) V%d {\n\t%s\n}\n\n", v, v, g.lit(v))
+		}
+	}
 	if g.f.Generic {
 		g.lib.WriteString("func Read[T](c Cols, i int, xs []T) Row {\n\tlet n = len(xs)\n")
 	} else {
 		g.lib.WriteString("func Read(c Cols, i int) Row {\n\tlet n = c.W\n")
 	}
 	g.lib.WriteString("\tlet kind = c.Kinds[i]\n\tlet x = c.Vals[i]\n\tlet y = x * 3 + kind - n\n")
-	// Every let is read here, whatever the literals read: the guard never
-	// holds for the rows main writes.
-	fmt.Fprintf(&g.lib, "\tif x + y + n < -1000000 {\n\t\treturn %s\n\t}\n", g.lit(g.n(k)))
+	if g.f.Chain == 0 {
+		// Every let is read here, whatever the literals read: the guard
+		// never holds for the rows main writes.
+		fmt.Fprintf(&g.lib, "\tif x + y + n < -1000000 {\n\t\treturn %s\n\t}\n", g.lit(g.n(k)))
+	}
 	if g.f.Big {
 		for j := range 40 {
 			fmt.Fprintf(&g.lib, "\tif x - y + n == %d {\n\t\treturn %s\n\t}\n", 100000+j, g.lit(g.n(k)))
 		}
+	}
+	if g.f.Chain > 0 {
+		// compiler/syntax's ViewOf: a test of kind per constant, in any
+		// order, each returning its reader's record put into Row.
+		reader := func() string { return fmt.Sprintf("ReadV%d(c, i, n, kind, x, y)", g.n(k)) }
+		for _, kind := range g.r.Perm(g.f.Chain) {
+			fmt.Fprintf(&g.lib, "\tif kind == %d {\n\t\treturn %s\n\t}\n", kind, reader())
+		}
+		fmt.Fprintf(&g.lib, "\t%s\n}\n\n", reader())
+		return
 	}
 	if g.f.Tails {
 		fmt.Fprintf(&g.lib, "\tif kind < 0 {\n\t\treturn %s\n\t}\n", g.lit(g.n(k)))
@@ -179,6 +203,38 @@ func (g *fusegen) sites(k int) {
 	g.m.WriteString("\t}\n}\n\n")
 }
 
+// classify writes an if chain that is no view (IRF-1c), in a loop: tests of
+// kind that go on, break, return or add, in any order and either operand
+// order, maybe then a test of a constant the chain has (it ends the chain:
+// Go refuses a duplicate case), a chain of string tests, and a chain of
+// tests of a mutable local whose bodies change it (each next test then
+// holds: it stays ifs).
+func (g *fusegen) classify() {
+	k := g.r.Perm(7)
+	tests := []string{
+		fmt.Sprintf("if kind == %d {\n\t\t\tr = r + 1\n\t\t}", k[0]),
+		fmt.Sprintf("if %d == kind {\n\t\t\tr = r + 10\n\t\t\tbreak\n\t\t}", k[1]),
+		fmt.Sprintf("if kind == %d {\n\t\t\treturn r + 100\n\t\t}", k[2]),
+		fmt.Sprintf("if kind == %d {\n\t\t\tr = r + 1000\n\t\t}", k[3]),
+	}
+	g.r.Shuffle(len(tests), func(i, j int) { tests[i], tests[j] = tests[j], tests[i] })
+	if g.n(2) == 0 {
+		tests = append(tests, fmt.Sprintf("if kind == %d {\n\t\t\tr = r + 7\n\t\t}", k[g.n(4)]))
+	}
+	for i, w := range []string{"a", "b", "c", "d"} {
+		tests = append(tests, fmt.Sprintf("if s == %q {\n\t\t\tr = r + %d\n\t\t}", w, 2*(i+1)))
+	}
+	e := g.n(6)
+	for i := range 4 {
+		tests = append(tests, fmt.Sprintf("if m == %d {\n\t\t\tm = m + 1\n\t\t}", e+i))
+	}
+	g.m.WriteString("func classify(kind int, s string) int {\n\tlet mut r = 0\n\tlet mut m = kind\n\tlet mut j = 0\n\tfor j < 3 {\n")
+	for _, t := range tests {
+		g.m.WriteString("\t\t" + t + "\n")
+	}
+	g.m.WriteString("\t\tj = j + 1\n\t}\n\tr * 100 + m\n}\n\n")
+}
+
 // main prints pick and code of each row, then walk.
 func (g *fusegen) main() {
 	rows := 3 + g.n(8)
@@ -191,8 +247,19 @@ func (g *fusegen) main() {
 			vals[i] = "0"
 		}
 	}
+	show := ""
+	if g.f.Chain > 0 {
+		g.classify()
+		words := []string{`"a"`, `"b"`, `"c"`, `"d"`, `"e"`}
+		strs := make([]string, rows)
+		for i := range rows {
+			strs[i] = words[g.n(len(words))]
+		}
+		fmt.Fprintf(&g.m, "func word(i int) string {\n\tlet ws = []string{%s}\n\tws[i]\n}\n\n", strings.Join(strs, ", "))
+		show = " \\(classify(c.Kinds[i], word(i)))"
+	}
 	g.m.WriteString("func main() needs Console {\n")
 	fmt.Fprintf(&g.m, "\tlet c = %sCols{Kinds: []int{%s}, Vals: []int{%s}, W: %d}\n", g.p, strings.Join(kinds, ", "), strings.Join(vals, ", "), g.n(9))
-	g.m.WriteString("\tlet mut i = 0\n\tfor i < len(c.Kinds) {\n\t\tConsole.Println(\"row \\(i) \\(pick(c, i)) \\(code(c, i))\")\n\t\ti = i + 1\n\t}\n")
+	g.m.WriteString("\tlet mut i = 0\n\tfor i < len(c.Kinds) {\n\t\tConsole.Println(\"row \\(i) \\(pick(c, i)) \\(code(c, i))" + show + "\")\n\t\ti = i + 1\n\t}\n")
 	g.m.WriteString("\tConsole.Println(\"walk \\(walk(c))\")\n}\n")
 }
