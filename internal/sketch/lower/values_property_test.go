@@ -295,6 +295,7 @@ func (g *valueGen) refStmt() {
 }
 
 const valuePrelude = `import maps
+import queue
 import slices
 import sync
 import task
@@ -424,6 +425,27 @@ func peekJ(m Map[int, int], k int) int {
 	let mut c = m
 	c[k] = k + 500
 	dm(c) + g()
+}
+
+// peekT starts a task that reads m only after the write, by the queue's
+// handshake: task.Go's body does not join the task (its wait policy is
+// not child; values.go, joinsChildren), so its read is live after the
+// bind and m is not owned.
+func peekT(m Map[int, int], k int) int {
+	let q = queue.New[int](1)
+	let t = task.Go() {
+		let _ = q.Pop() catch {
+		case queue.Closed:
+			0
+		}
+		dm(m)
+	}
+	let mut c = m
+	c[k] = k + 600
+	q.Push(1) catch {
+	case queue.Closed:
+	}
+	dm(c) + t.Wait()
 }
 
 // cell is a Ref that holds m (V6: NewRef stores a value shared outside).
@@ -821,6 +843,11 @@ func (g *valueGen) stmt() {
 			late[key] = key + 500
 			g.line(fmt.Sprintf("Console.Println(\"\\(peekJ(%s, %d))\")", b.name, key))
 			fmt.Fprintf(&g.want, "%d\n", dmModel(late)+dmModel(b.val.m))
+			// A task's read after the write (peekT): no join before the bind.
+			after := maps.Clone(b.val.m)
+			after[key] = key + 600
+			g.line(fmt.Sprintf("Console.Println(\"\\(peekT(%s, %d))\")", b.name, key))
+			fmt.Fprintf(&g.want, "%d\n", dmModel(after)+dmModel(b.val.m))
 			g.print(b.name, b.kind, b.val.digest(b.kind))
 			g.reached["own live"] = true
 			// maps.Update on a Map that stays live: a copy is updated.
