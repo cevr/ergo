@@ -199,6 +199,11 @@ func (l *lowerer) stdFileOf(n syntax.Node) (stdFile, bool) {
 					return true
 				})
 			}
+			admissionNodes(p, func(law, n syntax.Node) {
+				if sf, ok := l.stdSrc[law]; ok {
+					l.stdSrc[n] = sf
+				}
+			})
 		}
 	}
 	sf, ok := l.stdSrc[n]
