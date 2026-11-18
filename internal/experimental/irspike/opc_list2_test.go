@@ -23,6 +23,7 @@ var listForms = []struct {
 }{
 	{"list-own", GenerateListOwn, listOwnFuncs},
 	{"own", GenerateOwn, append([]string{"ow0", "ow1", "ow2"}, ownFuncs...)},
+	{"glue", GenerateListGlue, listGlueFuncs},
 }
 
 // inListForm runs f with every plain frame in the list form.
