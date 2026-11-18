@@ -64,6 +64,13 @@ func (l *lowerer) lawContextRuns(b *strings.Builder, lr check.LawRun, scope *nam
 			// The law of a generic operation type takes its provider after
 			// the environment, at the instance the context binds (lawDecl).
 			args = append(args, e+"."+l.envField(cap))
+			if len(lc.Witnesses) > 0 {
+				wfc := newFuncCtx(l, newNamer(scope), false)
+				wfc.site = law.Decl
+				for k := range lc.Witnesses {
+					args = append(args, wfc.witnessValue(&lc.Witnesses[k], law.Decl))
+				}
+			}
 			tc := &typeCtx{l: l, site: law.Decl}
 			targs := make([]string, len(cap.TArgs))
 			for k, a := range cap.TArgs {
