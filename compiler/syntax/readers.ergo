@@ -246,7 +246,7 @@ func CatchExprOf(t Tree, id dense.ID[Node]) CatchExpr {
 func ContextLitOf(t Tree, id dense.ID[Node]) ContextLit {
 	let i = uint32(dense.Index(id))
 	let tok = t.tok[int(i)]
-	ContextLit{Context: int(tok), Body: nid(t, fixed(t, i, 3, 2))}
+	ContextLit{Context: int(tok), Body: nid(t, fixed(t, i, 1, 0))}
 }
 
 // ArrayTypeOf reads a row of kind KArrayType.
@@ -261,7 +261,7 @@ func ArrayTypeOf(t Tree, id dense.ID[Node]) ArrayType {
 // FuncTypeOf reads a row of kind KFuncType.
 func FuncTypeOf(t Tree, id dense.ID[Node]) FuncType {
 	let i = uint32(dense.Index(id))
-	FuncType{Entry: otok(fixed(t, i, 7, 1)), Func: otok(fixed(t, i, 7, 2)), Params: nid(t, fixed(t, i, 7, 3)), Results: onid(t, fixed(t, i, 7, 4)), Needs: onid(t, fixed(t, i, 7, 5))}
+	FuncType{Entry: otok(fixed(t, i, 5, 0)), Func: otok(fixed(t, i, 5, 1)), Params: nid(t, fixed(t, i, 5, 2)), Results: onid(t, fixed(t, i, 5, 3)), Needs: onid(t, fixed(t, i, 5, 4))}
 }
 
 // StructTypeOf reads a row of kind KStructType.
@@ -322,16 +322,16 @@ func InterpolatedStringOf(t Tree, id dense.ID[Node]) InterpolatedString {
 func FieldOf(t Tree, id dense.ID[Node]) Field {
 	let i = uint32(dense.Index(id))
 	return Field{
-		Doc:      otok(fixed(t, i, 10, 0)),
-		Names:    listAt(t, i, 0, items(t, i, 10)),
-		Type:     onid(t, fixed(t, i, 10, 1)),
-		Key:      onid(t, fixed(t, i, 10, 2)),
-		Lent:     onid(t, fixed(t, i, 10, 4)),
-		Dots:     otok(fixed(t, i, 10, 5)),
-		Where:    onid(t, fixed(t, i, 10, 6)),
-		WherePos: otok(fixed(t, i, 10, 7)),
-		PurePos:  otok(fixed(t, i, 10, 8)),
-		Own:      otok(fixed(t, i, 10, 9)),
+		Doc:      otok(fixed(t, i, 9, 0)),
+		Names:    listAt(t, i, 0, items(t, i, 9)),
+		Type:     onid(t, fixed(t, i, 9, 1)),
+		Key:      onid(t, fixed(t, i, 9, 2)),
+		Lent:     onid(t, fixed(t, i, 9, 3)),
+		Dots:     otok(fixed(t, i, 9, 4)),
+		Where:    onid(t, fixed(t, i, 9, 5)),
+		WherePos: otok(fixed(t, i, 9, 6)),
+		PurePos:  otok(fixed(t, i, 9, 7)),
+		Own:      otok(fixed(t, i, 9, 8)),
 	}
 }
 
@@ -456,7 +456,7 @@ func FuncDeclOf(t Tree, id dense.ID[Node]) FuncDecl {
 func ContextDeclOf(t Tree, id dense.ID[Node]) ContextDecl {
 	let i = uint32(dense.Index(id))
 	let tok = t.tok[int(i)]
-	ContextDecl{Doc: otok(fixed(t, i, 6, 0)), Let: int(tok), Context: int(fixed(t, i, 6, 1)), Name: nid(t, fixed(t, i, 6, 2)), Body: nid(t, fixed(t, i, 6, 5))}
+	ContextDecl{Doc: otok(fixed(t, i, 4, 0)), Let: int(tok), Context: int(fixed(t, i, 4, 1)), Name: nid(t, fixed(t, i, 4, 2)), Body: nid(t, fixed(t, i, 4, 3))}
 }
 
 // TestDeclOf reads a row of kind KTestDecl.
@@ -471,14 +471,14 @@ func LawDeclOf(t Tree, id dense.ID[Node]) LawDecl {
 	let i = uint32(dense.Index(id))
 	let tok = t.tok[int(i)]
 	return LawDecl{
-		Doc:     otok(fixed(t, i, 8, 0)),
+		Doc:     otok(fixed(t, i, 7, 0)),
 		Law:     int(tok),
-		Name:    nid(t, fixed(t, i, 8, 1)),
-		Params:  onid(t, fixed(t, i, 8, 2)),
-		Body:    onid(t, fixed(t, i, 8, 3)),
-		Reach:   onid(t, fixed(t, i, 8, 4)),
-		Rewrite: flag(fixed(t, i, 8, 5)),
-		Eq:      otok(fixed(t, i, 8, 7)),
+		Name:    nid(t, fixed(t, i, 7, 1)),
+		Params:  onid(t, fixed(t, i, 7, 2)),
+		Body:    onid(t, fixed(t, i, 7, 3)),
+		Reach:   onid(t, fixed(t, i, 7, 4)),
+		Rewrite: flag(fixed(t, i, 7, 5)),
+		Eq:      otok(fixed(t, i, 7, 6)),
 	}
 }
 

@@ -46,11 +46,11 @@ func parseSignature(p mut parser, funcPos uint32, ctx int, lit bool) uint32 {
 	let rm = mark(p.t)
 	if startsType(p) {
 		let ty = parseResultType(p, ctx)
-		pushW(&p.t, mkField(&p.t, mark(p.t), none, some(ty), none, none, none, none, none, none, none, none))
+		pushW(&p.t, mkField(&p.t, mark(p.t), none, some(ty), none, none, none, none, none, none, none))
 	}
 	if p.tk == Fails {
 		let er = parseFails(p)
-		pushW(&p.t, mkField(&p.t, mark(p.t), none, some(er), none, none, none, none, none, none, none, none))
+		pushW(&p.t, mkField(&p.t, mark(p.t), none, some(er), none, none, none, none, none, none, none))
 	}
 	let mut results = none
 	if mark(p.t) > rm {
@@ -64,7 +64,7 @@ func parseSignature(p mut parser, funcPos uint32, ctx int, lit bool) uint32 {
 		// The retired takes clause: no name can follow a signature here.
 		errorAt(p, pos(p), 5, oldTakesText)
 	}
-	mkFuncType(&p.t, mark(p.t), none, none, funcPos, params, results, nd, none)
+	mkFuncType(&p.t, mark(p.t), none, funcPos, params, results, nd)
 }
 
 // parseResultType parses the one result type. A tuple ending in `error` is
@@ -239,14 +239,14 @@ func parseParameters(p mut parser, decl bool, lit bool) uint32 {
 			if lit && kindAt(p, e.typ) == KIdent {
 				let fm = mark(p.t)
 				pushW(&p.t, e.typ)
-				pushW(&p.t, mkField(&p.t, fm, none, none, none, none, none, none, none, none, none, own))
+				pushW(&p.t, mkField(&p.t, fm, none, none, none, none, none, none, none, none, own))
 			} else {
 				if lit && !p.litErr {
 					p.litErr = true
 					p.litPos = nodePos(p, e.typ)
 					p.litLen = nodeEnd(p, e.typ) - p.litPos
 				}
-				pushW(&p.t, mkField(&p.t, mark(p.t), none, some(e.typ), none, none, none, none, none, none, none, own))
+				pushW(&p.t, mkField(&p.t, mark(p.t), none, some(e.typ), none, none, none, none, none, none, own))
 			}
 		}
 		p.entTop = base
@@ -271,7 +271,7 @@ func parseParameters(p mut parser, decl bool, lit bool) uint32 {
 		}
 		pushW(&p.t, entName(p, e))
 		let own = if e.ambiguous { none } else { e.own }
-		let f = mkField(&p.t, pm, none, some(e.typ), none, none, none, none, e.where, e.wherePos, e.purePos, own)
+		let f = mkField(&p.t, pm, none, some(e.typ), none, none, none, e.where, e.wherePos, e.purePos, own)
 		pushW(&p.t, f)
 		pm = mark(p.t)
 		npend = 0
@@ -306,13 +306,13 @@ func needsComma(p mut parser, base int, at int) {
 func endsInNeeds(p mut parser, t uint32) bool {
 	let k = kindAt(p, t)
 	if k == KFuncType {
-		if fixed(p.t, t, 7, 5) != none {
+		if fixed(p.t, t, 5, 4) != none {
 			return true
 		}
-		let res = fixed(p.t, t, 7, 4)
+		let res = fixed(p.t, t, 5, 3)
 		if res != none && items(p.t, res-uint32(1), 2) > 0 {
 			let last = lastItem(p.t, res-uint32(1), 2)
-			let ty = fixed(p.t, last, 10, 1)
+			let ty = fixed(p.t, last, 9, 1)
 			return ty != none && endsInNeeds(p, ty-uint32(1))
 		}
 		return false
@@ -432,7 +432,7 @@ func parseType1(p mut parser, ctx int) uint32 {
 		next(p)
 		let t = parseFuncType(p, ctx)
 		if !p.failed {
-			setFixed(&p.t, t, 7, 1, someTok(at))
+			setFixed(&p.t, t, 5, 0, someTok(at))
 		}
 		return t
 	}
@@ -636,7 +636,7 @@ func parseContextLit(p mut parser) uint32 {
 		expected(p, "expected \"{\" after context, found ")
 	}
 	let body = parseContextBody(p)
-	mkContextLit(&p.t, mark(p.t), c, none, none, body)
+	mkContextLit(&p.t, mark(p.t), c, body)
 }
 
 // parseContextBody parses `{ entry, … }`.
