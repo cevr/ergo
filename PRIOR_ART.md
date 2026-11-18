@@ -288,6 +288,23 @@ These sources inform `ergo bench` ([specs/bench.md](docs/specs/bench.md); owner,
 
 Lowering paths: no compile-to-host language here lowers a benchmark construct in a special way. MoonBit and Go compile benchmarks into the test driver; Ergo compiles them into one harness binary per side and erases them from every other build.
 
+### Orders and user constraints (CONSTRAINTS, #211, 2026-11-18)
+
+How each language orders a user type and lowers the call (the spec's decision 7). Go's rows are pinned to the toolchain this repository builds with (go1.27.4, `$GOROOT/src`, read 2026-11-18). The other rows come from each language's documentation as the planner read it, and are marked inferred: not yet pinned to a revision.
+
+| Source | Revision / paths | Read it for | Compare with |
+| --- | --- | --- | --- |
+| Go | go1.27.4: `src/slices/sort.go` (`SortFunc[S ~[]E, E any](x S, cmp func(a, b E) int)`, line 30), `src/cmp/cmp.go` (`Or`, line 69; `Ordered`) | The order is a compare function passed to the call; `cmp.Ordered` is an ordinary interface with a type set; `comparable` is predeclared. Lowered by GC-shape stenciling with dictionaries: measured 1.29x (function value) and 1.31x (method constraint) of a concrete sort (CONSTRAINTS spec, decision 5). | Taken: the surface (type sets, `comparable` built in, `ordered` in the prelude, a sort that takes its order). Not taken: the dictionary call. Ergo copies the callee per instance. |
+| Gleam (inferred) | `gleam/list.sort(xs, by:)`, `gleam/order.break_tie` | No type classes; an order is a plain function argument. | `cmp.Then` is `break_tie`. Ergo adds laws on the contract and a direct call after the copy. |
+| ReScript and OCaml (inferred) | `Map.Make(Ord)`; Belt's `Belt.Id.comparable` | An instance is a module applied by name; a call through a functor is indirect unless flambda specialises it. | A provider type is the module; a generic function with a provider parameter is the functor. |
+| Elixir (inferred; PRIOR_ART row on protocols) | `Enum.sort(xs, Date)` | Sorting names a module with `compare/2`, not a protocol. | Same as Sketch B: the call names its order. Implicit protocol dispatch stays refused. |
+| Effect (inferred) | `Order<A>`, `Order.reverse`, `Order.combine`, `Order.struct` | An order is a value with combinators; several per type. | Taken: the intent (`Reverse`, `Then`). Not taken: `Order.struct` over an object, dual signatures, runtime `Equal`/`Hash` symbols. |
+| Haskell (inferred) | `class Ord`, `comparing f <> comparing g`, `newtype Down` | One instance per type (coherence); the `Ordering` monoid chains fields. | `Then` is the monoid. Not taken: global instance search, a newtype per extra order. |
+| Rust (inferred) | `trait Ord`, `sort_by`, `Ordering::then`, `#[derive(Ord)]` | Monomorphisation: a copy per instance, inlined. | Taken: the copy per instance (C4) and `then`. Not taken: derive by declaration order, the orphan rule. |
+| MoonBit (inferred; rows 117, 118) | `trait Compare`, `derive(Compare)` | Monomorphised; impls in the type's or the trait's package. | Taken: static dispatch. Not taken: implicit instance search, derive attributes. |
+
+Lowering paths: monomorphisation (Rust, MoonBit, GHC's specialise) is the only path in the table that reaches the concrete floor, so Ergo's default is a copy per instance (C4). Dictionary or witness passing (Go, Swift, Haskell) stays as the reference lowering and for open instances. None of the peers states laws in the contract and runs them for each instance.
+
 ## Patterns
 
 | Pattern | Adopted direction | Boundary / receipt |
