@@ -12,7 +12,7 @@ import (
 // rangeLawRunProgram is LAW-UNSAFE's example as a user writes it: a
 // 64-slot table read at slot(k), which the law SlotFits proves in range
 // over every Key, beside a function that passes the table where a []int
-// is wanted (refinedFlows keeps that one's source body).
+// is wanted (its IR passes it through SliceBase; LU-CONV).
 const rangeLawRunProgram = `type Table []int where len(it) == 64
 
 type Key int where 0 <= it && it <= 255
@@ -76,9 +76,10 @@ func main() needs Console {
 // ("ergoir: argument: main.Table is not []int"). Each program runs under
 // the test kit's memory limit (runProgram).
 //
-// Mutant it alone catches (internal/sketch/lower/testdata/mutants.json):
+// Mutants it alone catches (internal/sketch/lower/testdata/mutants.json):
 // lawindex-addrat-base-instance (AddrAt is instantiated at the base
-// []int, which the decoder refuses for a Table argument).
+// []int, which the decoder refuses for a Table argument) and
+// lu-conv-base-instance (SliceBase is, in total's IR, for the same reason).
 func TestRangeLawProgramRuns(t *testing.T) {
 	needsBuild(t)
 	dir := t.TempDir()

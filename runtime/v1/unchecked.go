@@ -68,6 +68,13 @@ func stringOf(p unsafe.Pointer, n int) string {
 	return *(*string)(unsafe.Pointer(&h))
 }
 
+// SliceBase is xs as its base slice type []T: Go's conversion of a
+// defined slice type (a refined Table) to its underlying type, which the
+// Go IR's conversion form does not take (it converts basic types). The IR
+// passes a refined slice where its base is wanted through it (LU-CONV);
+// Go inlines it to nothing.
+func SliceBase[S ~[]T, T any](xs S) []T { return xs }
+
 // AddrAt is &xs[i] with no bounds check; 0 <= i < len(xs) holds. The
 // lowering reads the element through it, *AddrAt(xs, i), which is Go's
 // xs[i] as an operand and as an addressable place. S is xs's own slice

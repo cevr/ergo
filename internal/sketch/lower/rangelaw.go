@@ -239,11 +239,15 @@ func intSpan(t check.Type) (lo, hi *big.Int, ok bool) {
 	return r.Spans[0].Lo, r.Spans[len(r.Spans)-1].Hi, true
 }
 
-// refinedFlows gates a body in which a value of a refined slice type goes
-// where a place of another type takes it. Go assigns a Table to a []int,
-// but the IR decoder takes only identical types and converts only basic
-// ones, so such a body keeps its source form (the derived where law's
-// `let it []int = v` is one). The places that take the value as it is:
+// refinedFlows marks or gates each value of a refined slice type that
+// goes where a place of another type takes it. Go assigns a Table to a
+// []int, but the IR decoder takes only identical types and converts only
+// basic ones. A place of the value's base slice type ([]int, as Go spells
+// it) takes it through runtime/v1's SliceBase (LU-CONV: toBase, sliceBase),
+// so the derived where law's `let it []int = v` and a call of a function
+// over []int keep their IR body; any other place (a generic parameter,
+// another defined type) gates the body, which keeps its source form. The
+// places that take the value as it is:
 // an index's or a range's operand, len's argument, a parameter, a let, an
 // assignment, a return or a body's last expression of the same Go type;
 // a catch, a try or parentheses pass their place on to their operand.
@@ -276,8 +280,18 @@ func (b *irBuilder) refinedFlows(body *syntax.BlockStmt, result check.Type) {
 	}
 	same := map[syntax.Expr]bool{}
 	takes := func(x syntax.Expr, to check.Type) {
-		if to != nil && refined(x) && b.goType(info.Types[x], x) == b.goType(to, x) {
+		if to == nil || !refined(x) {
+			return
+		}
+		want := b.goType(to, x)
+		switch {
+		case b.goType(info.Types[x], x) == want:
 			same[x] = true
+		case want == "[]"+b.goType(refinedElem(info.Types[x]), x):
+			if b.toBase == nil {
+				b.toBase = map[syntax.Expr]bool{}
+			}
+			b.toBase[x], same[x] = true, true
 		}
 	}
 	var flows []syntax.Expr
@@ -348,6 +362,19 @@ func (b *irBuilder) refinedFlows(body *syntax.BlockStmt, result check.Type) {
 			return
 		}
 	}
+}
+
+// refinedElem is the element type of t, a refined slice type.
+func refinedElem(t check.Type) check.Type {
+	return t.(*check.Named).Underlying().(*check.Slice).Elem
+}
+
+// sliceBase is e, the value x of a refined slice type, as its base slice
+// type: runtime/v1's SliceBase, instantiated at x's own type, which
+// returns its argument as Go's []T (a conversion Go inlines to nothing).
+func (b *irBuilder) sliceBase(x syntax.Expr, e *irExpr) *irExpr {
+	elem := b.goType(refinedElem(b.l.info.Types[x]), x)
+	return &irExpr{K: "pcall", Pos: e.Pos, T: runtimeImport, Name: "SliceBase", V: b.goType(b.l.info.Types[x], x) + ", " + elem, Args: []*irExpr{e}}
 }
 
 // noteLet records v, a let, bound to x: an index by v, when v is never

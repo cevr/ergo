@@ -124,6 +124,11 @@ func (b *irBuilder) scalarBasic(t check.Type) *check.Basic {
 // implicit is e, the value of x, after the implicit conversion the checker
 // records at x (Info.Implicit), as the emitter's convert does.
 func (b *irBuilder) implicit(x syntax.Expr, e *irExpr) *irExpr {
+	if b.toBase[x] && e != nil {
+		// A refined slice where its base is wanted (LU-CONV): Go assigns
+		// a Table to a []int, the IR decoder takes only identical types.
+		e = b.sliceBase(x, e) // rangelaw.go
+	}
 	conv, ok := b.l.info.Implicit[x]
 	if !ok || e == nil {
 		return e

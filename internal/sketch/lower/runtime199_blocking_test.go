@@ -278,6 +278,9 @@ func TestRuntime199BlockingOwner(t *testing.T) {
 		// BCE1: unchecked loads under a bounds fact (bounds.go,
 		// unchecked.go); each reads memory and returns, no wait.
 		"ByteAt": true, "StringAt": true, "StringN": true, "AddrAt": true,
+		// LU-CONV: a refined slice as its base slice type (rangelaw.go,
+		// unchecked.go); an identity, no wait.
+		"SliceBase": true,
 		// OWN1: the hand-over's Appends (handover.go, lineage.go); each
 		// appends under at most one uncontended lock, no wait.
 		"AppendPoison": true, "LineageAppend": true, "LineageAppendCheck": true,

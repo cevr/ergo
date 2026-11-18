@@ -17,7 +17,7 @@ var lawIndexSeed = flag.Uint64("lawindex.seed", 0, "run TestLawIndexAgreesWithMo
 type lawIndexCase struct {
 	src     string
 	byLaw   bool   // j is a let of g's call (else of the refined type Slot)
-	flow    bool   // f also passes t where a []int is wanted, so f keeps its source body
+	flow    string // where f also passes t: "" nowhere, "call" or "let" a []int (SliceBase), "generic" a []T (f keeps its source body)
 	verdict string // the ledger's entry for the law: proved, validated, tested, stale or missing
 	want    bool   // the run build reads t[j] unchecked
 	side    string // the model's deciding fact, which the property counts
@@ -104,10 +104,21 @@ func genLawIndex(seed uint64, n int) lawIndexCase {
 		}
 	}
 	tail := "\tt[j]\n"
-	if c.flow = r.IntN(6) == 0; c.flow {
+	switch r.IntN(8) {
+	case 0:
+		c.flow = "call"
 		fmt.Fprintf(&b, "func size(xs []int) int {\n\tlen(xs)\n}\n\n")
 		tail = "\tt[j] + size(t)\n"
-		c.side = "a refined value where its base is wanted"
+		c.side = "a refined value passed where its base is wanted"
+	case 1:
+		c.flow = "let"
+		tail = "\tlet base []int = t\n\tt[j] + len(base)\n"
+		c.side = "a refined value let as its base"
+	case 2:
+		c.flow = "generic"
+		fmt.Fprintf(&b, "func count[T](xs []T) int {\n\tlen(xs)\n}\n\n")
+		tail = "\tt[j] + count[int](t)\n"
+		c.side = "a refined value where a generic slice is wanted"
 	}
 	fmt.Fprintf(&b, "func f(t Table, x %s) int {\n%s%s}\n\n", param, body, tail)
 	fmt.Fprintf(&b, "func main() needs Console {\n\tlet t = ParseTable([]int{1, 2, 3, 4, 5, 6, 7}) catch {\n\tcase Unsatisfied:\n\t\treturn\n\t}\n\tConsole.Println(\"\\(f(t, %s))\")\n}\n", arg)
@@ -139,8 +150,9 @@ func lawIndexLedger(u Unit, verdict string) *LedgerEvidence {
 }
 
 // lawIndexIR lowers u through the IR path and reports whether f has an IR
-// body and whether its IR reads through AddrAt.
-func lawIndexIR(t *testing.T, u Unit, tests bool) (irBody, unchecked bool) {
+// body, whether its IR reads through AddrAt and whether it converts
+// through SliceBase.
+func lawIndexIR(t *testing.T, u Unit, tests bool) (irBody, unchecked, base bool) {
 	t.Helper()
 	lower := LowerIR
 	if tests {
@@ -156,9 +168,10 @@ func lawIndexIR(t *testing.T, u Unit, tests bool) (irBody, unchecked bool) {
 	for _, f := range files {
 		if f.Path == IRFileName {
 			unchecked = strings.Contains(string(f.Data), `"AddrAt"`)
+			base = strings.Contains(string(f.Data), `"SliceBase"`)
 		}
 	}
-	return irBody, unchecked
+	return irBody, unchecked, base
 }
 
 // TestLawIndexAgreesWithModel is LAW-UNSAFE slice 1's seeded property
@@ -166,8 +179,9 @@ func lawIndexIR(t *testing.T, u Unit, tests bool) (irBody, unchecked bool) {
 // refined slice through AddrAt exactly when the model above proves it in
 // range, by the index's refined type or by a range law the ledger holds
 // proved and current; the test build and the reference
-// factLowering=checked never do; and f has an IR body exactly when it
-// passes t nowhere a []int is wanted (refinedFlows). It checks
+// factLowering=checked never do; f passes t where a []int is wanted
+// through SliceBase in its IR body, and keeps its source body exactly
+// when it passes t where a generic []T is wanted (refinedFlows). It checks
 // the IR in process; no Go tool runs. A failing seed prints the program,
 // both answers and its replay command.
 //
@@ -180,9 +194,12 @@ func lawIndexIR(t *testing.T, u Unit, tests bool) (irBody, unchecked bool) {
 // lawindex-type-span (a refined index's high end is not compared),
 // lawindex-test-build (the test build takes the read),
 // lawindex-refined-slice-refused (the IR refuses a refined slice type),
-// lawindex-refined-flow-ungated (a body that passes a Table where a []int
+// lawindex-refined-flow-ungated (a body that passes a Table where a []T
 // is wanted takes an IR body, which the Go IR decoder refuses: "ergoir:
-// argument: main.Table is not []int").
+// argument: main.Table is not []int"), lu-conv-base-gated (a Table where
+// a []int is wanted gates the body, as before LU-CONV) and
+// lu-conv-base-unconverted (it takes no SliceBase, which the decoder
+// refuses).
 func TestLawIndexAgreesWithModel(t *testing.T) {
 	seeds := []uint64{1, 2, 3, 4}
 	if *lawIndexSeed != 0 {
@@ -198,12 +215,15 @@ func TestLawIndexAgreesWithModel(t *testing.T) {
 			}
 			u := factsUnit(t, c.src)
 			u.Rewrite = lawIndexLedger(u, c.verdict)
-			body, got := lawIndexIR(t, u, false)
-			if body == c.flow {
-				fail("f has an IR body: %v; the model: %v (the IR has no conversion of a Table to a []int)", body, !c.flow)
+			body, got, base := lawIndexIR(t, u, false)
+			if body == (c.flow == "generic") {
+				fail("f has an IR body: %v; the model: %v (the IR converts a Table to a []int, not to a []T)", body, c.flow != "generic")
 				continue
 			}
-			if c.flow {
+			if base != (c.flow == "call" || c.flow == "let") {
+				fail("f's IR converts t to []int through SliceBase: %v; the model: %v", base, !base)
+			}
+			if c.flow == "generic" {
 				kinds[c.side]++
 				continue
 			}
@@ -214,13 +234,13 @@ func TestLawIndexAgreesWithModel(t *testing.T) {
 			kinds[c.side]++
 			if n%6 == 0 {
 				u.Rewrite = nil
-				if _, got := lawIndexIR(t, u, true); got {
+				if _, got, _ := lawIndexIR(t, u, true); got {
 					fail("the test build reads t[j] unchecked")
 				}
 				u.Rewrite = lawIndexLedger(u, c.verdict)
 				saved := factLowering
 				factLowering = "checked"
-				_, got := lawIndexIR(t, u, false)
+				_, got, _ := lawIndexIR(t, u, false)
 				factLowering = saved
 				if got {
 					fail("the reference factLowering=checked reads t[j] unchecked")
@@ -228,7 +248,7 @@ func TestLawIndexAgreesWithModel(t *testing.T) {
 			}
 		}
 	}
-	for _, k := range []string{"law=true want=true", "law=true want=false", "law=false want=true", "law=false want=false", "a proved law past the floor", "a refined index one past the floor", "a refined value where its base is wanted", "an admitted law whose low bound is -1 < g"} {
+	for _, k := range []string{"law=true want=true", "law=true want=false", "law=false want=true", "law=false want=false", "a proved law past the floor", "a refined index one past the floor", "a refined value passed where its base is wanted", "a refined value let as its base", "a refined value where a generic slice is wanted", "an admitted law whose low bound is -1 < g"} {
 		if kinds[k] == 0 {
 			t.Errorf("no drawn case is %s: the property misses that side (%v)", k, kinds)
 		}

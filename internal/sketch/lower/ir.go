@@ -439,6 +439,10 @@ type irBuilder struct {
 	// by one never reassigned may take the range law of its call
 	// (rangelaw.go).
 	lets map[*check.Var]syntax.Expr
+	// toBase are the values of a refined slice type that go where their
+	// base slice type is wanted: implicit converts each through runtime/v1's SliceBase (rangelaw.go
+	// refinedFlows; LU-CONV).
+	toBase map[syntax.Expr]bool
 }
 
 // gate stops the body for reason; a census records it and goes on.
