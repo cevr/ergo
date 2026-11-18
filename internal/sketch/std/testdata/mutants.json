@@ -697,6 +697,16 @@
       "rule": "TagOf has no tag when \"_tag\" is neither a string nor null, as encoding/json's read fails.",
       "anchor": {"tests":["lower:TestStdMatchesGo"]},
       "killers": ["lower:TestStdMatchesGo"]
+    },
+    {
+      "name": "np4f14-nextid-from-one",
+      "origin": "wf10 NP4f-14",
+      "file": "internal/sketch/std/rpc/rpc.ergo",
+      "from": "func nextID() string { \"\\(ids.Add(1) - 1)\" }",
+      "to": "func nextID() string { \"\\(ids.Add(1))\" }",
+      "rule": "rpc.md rule 4: Call counts its Request ids from 0, as Effect's default id generator.",
+      "anchor": {"tests":["internal/rpcgen:TestRpcLoopbackAgrees"]},
+      "killers": ["internal/rpcgen:TestRpcLoopbackAgrees"]
     }
   ]
 }
