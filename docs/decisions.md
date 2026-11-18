@@ -19,6 +19,12 @@ This file is the dated log of the owner's decisions for Ergo, newest first. A de
 - **The runner's text on the same functions (DTF4, #49; planner DTF, implementor OPC).**
   - *On the IR path, a failed assert's operands, a refuted property's arguments and a law's counterexample call DTF1's IR text functions in a runner mode* (one writer for one form, so the runner and `literal` cannot drift). The mode keeps the runner's replay text, the constructor call (`litByConstructor`) and an operation value's builder call. Reverse: call the emitter's `litFunc` again; `lower/literal.go` stays as the text emitter's own.
   - *A complex value, and a site the naming pass did not reach, keep the emitter's text* (no IR leaf for a value with no literal; a name the naming pass did not reserve cannot be taken later). Reverse: a complex leaf in the IR.
+- **`printable`: the text of a type parameter's value (DTF2, #49; planner DTF, implementor OPC).**
+  - *The witness is a pair, the argument's text function and its type's name* (the spec named one function; a generic record's text, `Step[Meter]{…}`, writes the parameter's type, which only the binding site knows). Reverse: a name function in place of the string, or the function alone if a type parameter's name is never printed.
+  - *A type parameter's part is written as the package that binds it writes it; the rest as the body that prints* (the witness is built at the call; eval follows each type argument to the package that wrote it, so the two agree). Reverse: one asking package for the whole text.
+  - *Interpolation of a type parameter's value stays S108 even under `printable`* (planner's decision 10: one witness function, one meaning per site). Reverse: widening is compatible.
+  - *No copy for a known printable witness* (a copy's body is the emitter's, which has no `literal`; MONO1 makes no copy of a function with a witness parameter either). A call costs one indirect call per printed value of the parameter. Reverse: once copies take IR bodies (G4), the copy calls the argument's function directly.
+  - *A Map whose key names a type parameter keeps its source body* (its keys sort by the argument's rule, by value for a basic key, which the witness does not carry; the evaluator's order is the argument's). Reverse: a Less in the witness.
 
 ## Owner direction, 2026-11-15
 

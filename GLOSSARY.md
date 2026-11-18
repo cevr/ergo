@@ -178,6 +178,8 @@ An entry defines a term and carries no status; a construct's status is in [docs/
 
 **Literal text**: The text of a value as the Ergo expression that writes it, derived by the compiler from the value's type and written as the asking package writes its types: `literal(v)`, and `"\(v)"` of a value whose type is not basic ([types](docs/spec/types.md#text-forms), Text forms). Read back, it gives an equal value; equal values have one text. Not a codec's encoding, which a program chooses.
 
+**Printable**: The predeclared constraint every type satisfies, under which a generic function may print a value of its type parameter: `[T printable]`. The caller passes the argument's text function and its type's name as a witness ([types](docs/spec/types.md#text-forms), Text forms 6).
+
 **Marker**: The literal text of a part of a value that is not data, which is never followed: `<func>` for a function, `<T>` for an operation value, a pointer or a machine of type `T` ([types](docs/spec/types.md#text-forms), Text forms 3).
 
 **Mask**: A region that interruption cannot enter: releases, `Close`, `scope.OnExit` bodies, context cleanup and the step between acquisition and its registration (I2).
