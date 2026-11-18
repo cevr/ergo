@@ -30,7 +30,17 @@ func retain(t *dense.Counted[vt.Style], id dense.Opt[vt.Style]) {
 }
 
 // release counts one holder of id less; at 0 its style leaves the set.
+// The default style is never counted, so for it release is one compare,
+// small enough that the loops over cells (clearRow, Print) inline it; a
+// counted style goes to drop.
 func release(t *dense.Counted[vt.Style], id dense.Opt[vt.Style]) {
+	if id != noStyle {
+		drop(t, id)
+	}
+}
+
+// drop is release of a counted style.
+func drop(t *dense.Counted[vt.Style], id dense.Opt[vt.Style]) {
 	match dense.Unpack(id) {
 	case Some[dense.ID[vt.Style]] as held:
 		t.Release(held.Value)

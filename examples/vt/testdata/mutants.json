@@ -134,6 +134,17 @@
       ]
     },
     {
+      "name": "pace-vt-release-skips-counted",
+      "origin": "wf10/PACE-VT",
+      "file": "examples/vt/screen/styles.ergo",
+      "from": "\tif id != noStyle {\n\t\tdrop(t, id)\n",
+      "to": "\tif id == noStyle {\n\t\tdrop(t, id)\n",
+      "rule": "release's guard sends every counted style to drop, so a style whose count falls to 0 leaves the set. Killed by law screen.StylesAreCounted.",
+      "killers": [
+        "examples:vt"
+      ]
+    },
+    {
       "name": "dt2-style-never-freed",
       "origin": "wf10/dod/DT2",
       "file": "examples/vt/screen/styles.ergo",
