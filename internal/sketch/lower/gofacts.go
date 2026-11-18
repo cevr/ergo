@@ -25,11 +25,13 @@ import (
 // write the fact missed is a defect naming the function, the parameter
 // and the call. Go's analysis does not report a write to a Map (LF0), so
 // the compare stays for derived facts too. The skip needs the whole call
-// to be harmless: no callback, which may reach the same place; every
-// other Map or slice operand read only, so no operand Go writes aliases
-// it; the operand a binding or a field path in the frame that declares
-// it, so no task holds it while Go reads; and elements the compare reads
-// bit for bit (scalars and strings).
+// to be harmless: each callback pure, non-escaping and known
+// (pureCallback; GB-READS-GENERIC), so none may reach the same place;
+// every other Map or slice operand read only, so no operand Go writes
+// aliases it; the operand a binding or a field path in the frame that
+// declares it, so no task holds it while Go reads; and elements the
+// compare reads: scalars and strings bit for bit, comparable types and
+// type parameters by a deep compare (readsElem, v1.GoReadsCheckDeep).
 
 // goOperand is a Map or slice operand of a Go call: the call, its callee
 // (nil for a Go interface operation) and the operand's index among the
@@ -56,6 +58,9 @@ func (w *valueWalk) goOperand(a syntax.Expr, n *syntax.CallExpr, c *check.Call, 
 // the function, the parameter and the call site its defect names.
 type readsGuard struct {
 	fn, param, at string
+	// deep is a slice whose elements the compare reads deeply
+	// (v1.GoReadsCheckDeep): not scalars or strings.
+	deep bool
 }
 
 // readsOK is the admission of host-reads: take reports a site where the
@@ -111,8 +116,8 @@ func (w *valueWalk) readsWhy(a syntax.Expr) string {
 	if !ok {
 		return "not a slice"
 	}
-	if _, ok := underEqual(s.Elem).(*check.Basic); !ok {
-		return "its elements are not scalars or strings, which the test build's compare reads bit for bit"
+	if !readsElem(s.Elem) {
+		return "its elements are not comparable or a type parameter, which the test build's compare reads"
 	}
 	id := pathRoot(a)
 	if id == nil {
@@ -161,14 +166,99 @@ func (w *valueWalk) callReadsWhy(op goOperand) string {
 	}
 	for i, b := range list {
 		t := w.typeOf(b)
-		if _, ok := underEqual(t).(*check.Signature); ok {
-			return "a callback of the call may reach it"
+		if sig, ok := underEqual(t).(*check.Signature); ok {
+			if c.Recv != nil || !w.pureCallback(op.fn, i, b, sig) {
+				return "a callback of the call may reach it"
+			}
+			continue
 		}
 		if ok, _ := goReads(op.call, op.fn, i); i != op.index && goShared(t) && !ok {
 			return "Go may write another operand of the call, which may share its memory"
 		}
 	}
 	return ""
+}
+
+// pureCallback reports whether b, the callback operand i of a call of the
+// Go function fn, of type sig, cannot reach the call's other operands
+// (GB-READS-GENERIC): Go keeps it no longer than the call (the binding's
+// parameter is non-escaping); its rows are empty, so it runs no
+// capability and no Go code that could share their memory; and it is
+// known. A literal is known when it assigns no binding of an enclosing
+// frame and borrows nothing (a write it makes stays its own); a binding
+// (a parameter of the enclosing function, say) is known because its
+// caller's value rule already keeps its arguments apart from what the
+// callback writes.
+func (w *valueWalk) pureCallback(fn *check.Func, i int, b syntax.Expr, sig *check.Signature) bool {
+	if i >= len(fn.Sig.Params) {
+		return false
+	}
+	if p, ok := fn.Sig.Params[i].Type.(*check.Signature); !ok || !p.NonEscaping {
+		return false
+	}
+	if len(rowElems(sig.Errors)) > 0 || len(rowElems(sig.Uses)) > 0 {
+		return false
+	}
+	switch b := unparen(b).(type) {
+	case *syntax.Ident:
+		_, ok := w.info.Uses[b].(*check.Var)
+		return ok
+	case *syntax.FuncLit:
+		return b.Body != nil && !w.litWritesOut(b)
+	}
+	return false
+}
+
+// litWritesOut reports whether the literal lit assigns a binding it does
+// not declare, or borrows anything.
+func (w *valueWalk) litWritesOut(lit *syntax.FuncLit) bool {
+	own := map[*check.Var]bool{}
+	syntax.Inspect(lit, func(n syntax.Node) bool {
+		if id, ok := n.(*syntax.Ident); ok {
+			if v, ok := w.info.Defs[id].(*check.Var); ok {
+				own[v] = true
+			}
+		}
+		return true
+	})
+	out := false
+	syntax.Inspect(lit.Body, func(n syntax.Node) bool {
+		switch n := n.(type) {
+		case *syntax.UnaryExpr:
+			out = out || n.Op == syntax.AND
+		case *syntax.AssignStmt:
+			for _, l := range n.Lhs {
+				id := pathRoot(l)
+				v, ok := w.info.Uses[id].(*check.Var)
+				out = out || id == nil || !ok || !own[v]
+			}
+		}
+		return !out
+	})
+	return out
+}
+
+// readsElem reports an element type the test build's compare after a Go
+// call reads: a scalar or a string bit for bit (v1.GoReadsCheck), and a
+// comparable type or a type parameter by a deep compare
+// (v1.GoReadsCheckDeep; GB-READS-GENERIC).
+func readsElem(t check.Type) bool {
+	switch underEqual(t).(type) {
+	case *check.Basic, *check.TypeParam:
+		return true
+	}
+	return check.Comparable(t)
+}
+
+// deepReads reports a slice operand whose elements the test build
+// compares deeply: not a scalar or a string.
+func deepReads(t check.Type) bool {
+	s, ok := underEqual(t).(*check.Slice)
+	if !ok {
+		return false
+	}
+	_, basic := underEqual(s.Elem).(*check.Basic)
+	return !basic
 }
 
 // readsGuardAt marks the copy of the Go operand a for the test build's
@@ -181,7 +271,7 @@ func (w *valueWalk) readsGuardAt(a syntax.Expr) {
 			param = f.Param
 		}
 	}
-	w.vf.reads[a] = readsGuard{fn: goTarget(op.fn), param: param, at: w.l.siteText(op.call)}
+	w.vf.reads[a] = readsGuard{fn: goTarget(op.fn), param: param, at: w.l.siteText(op.call), deep: deepReads(w.typeOf(a))}
 }
 
 // readsCompare is one compare the test build writes after a Go call: the
@@ -213,7 +303,11 @@ func (fc *funcCtx) compareReads(mark int) {
 			fc.line(c.done + ".Done()")
 			continue
 		}
-		fc.line(fc.l.rt() + ".GoReadsCheck(" + c.held + ", " + c.given + ", " + strconv.Quote(c.fn) + ", " + strconv.Quote(c.param) + ", " + strconv.Quote(c.at) + ")")
+		compare := ".GoReadsCheck("
+		if c.deep {
+			compare = ".GoReadsCheckDeep("
+		}
+		fc.line(fc.l.rt() + compare + c.held + ", " + c.given + ", " + strconv.Quote(c.fn) + ", " + strconv.Quote(c.param) + ", " + strconv.Quote(c.at) + ")")
 	}
 	fc.goCompare = fc.goCompare[:mark]
 }

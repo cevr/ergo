@@ -19,6 +19,35 @@ func GoReadsCheck[S ~[]E, E comparable](held, given S, fn, param, at string) {
 	}
 }
 
+// GoReadsCheckDeep is GoReadsCheck for a slice whose elements are not
+// scalars or strings: a type parameter's, or an Ergo record's
+// (GB-READS-GENERIC). Each pair of elements compares as interfaces, by
+// the dynamic type's ==, so a record of scalars and strings compares
+// field by field, and two values that each differ from themselves (a NaN
+// inside) count as equal. An element whose dynamic type Go cannot compare
+// (one that holds a slice, a Map or a function) is not compared: Go
+// panics on the ==, which the check recovers.
+func GoReadsCheckDeep[S ~[]E, E any](held, given S, fn, param, at string) {
+	if len(held) != len(given) {
+		panic(&GoReadsDefect{Func: fn, Param: param, At: at})
+	}
+	for i, a := range held {
+		if !goReadsSame(a, given[i]) {
+			panic(&GoReadsDefect{Func: fn, Param: param, At: at})
+		}
+	}
+}
+
+// goReadsSame reports a and b equal by ==, or incomparable.
+func goReadsSame(a, b any) (same bool) {
+	defer func() {
+		if recover() != nil {
+			same = true
+		}
+	}()
+	return a == b || a != a && b != b
+}
+
 // GoReadsDefect is the defect of a Go call that wrote an operand its
 // binding says it only reads: the `// ergo:reads` line is false for this
 // call, and the run build, which passes the operand with no copy, would

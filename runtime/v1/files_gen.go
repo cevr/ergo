@@ -212,6 +212,7 @@ var bodyTable = []bodyRow{
 	{"GoIs", bodyFact{body: Body{Params: []Param{{Type: "GoError"}, {Type: "GoError"}}, Results: []string{"bool"}, Package: Path}}},
 	{"GoNilDefect.String", bodyFact{body: Body{Results: []string{"string"}, Package: Path}}},
 	{"GoReadsCheck", bodyFact{body: Body{TypeParams: []TypeParam{{Name: "S", Constraint: "~[]E"}, {Name: "E", Constraint: "comparable"}}, Params: []Param{{Type: "S"}, {Type: "S"}, {Type: "string"}, {Type: "string"}, {Type: "string"}}, Package: Path}}},
+	{"GoReadsCheckDeep", bodyFact{body: Body{TypeParams: []TypeParam{{Name: "S", Constraint: "~[]E"}, {Name: "E", Constraint: "any"}}, Params: []Param{{Type: "S"}, {Type: "S"}, {Type: "string"}, {Type: "string"}, {Type: "string"}}, Package: Path}}},
 	{"GoReadsDefect.String", bodyFact{body: Body{Results: []string{"string"}, Package: Path}}},
 	{"GoTunnel.Error", bodyFact{body: Body{Results: []string{"string"}, Package: Path}}},
 	{"GoUntunnel", bodyFact{body: Body{Params: []Param{{Type: "error"}}, Results: []string{"error"}, Package: Path}}},
