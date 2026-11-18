@@ -25,7 +25,10 @@ import (
 //   - a composite interpolates as its literal, a basic one as before;
 //   - a type of another package is qualified, and the same value printed
 //     by its own package is not;
-//   - a value that is not data prints as its marker.
+//   - a value that is not data prints as its marker;
+//   - through a type parameter under printable (DTF2), a generic function
+//     of kinds, a chain of two, two type parameters and a generic record
+//     print what literal(v) prints in app, which binds the parameter.
 //
 // The evaluator is the reference model: the IR lowering is checked
 // against it (lower TestLiteralIRAgreesWithEval). ERGO_SEED=<n> replays
@@ -92,6 +95,18 @@ func literalSeed(t *testing.T, m *sketchtest.LiteralModule) {
 				fail("value %d (%s): app prints %q, kinds prints %q: only app qualifies kinds' types", i, v.Type, text, own)
 			}
 			next++
+		}
+		if v.Generic {
+			// Through a type parameter (DTF2): the text app, which binds
+			// it, writes; Step is kinds' own, so it is unqualified.
+			show, twice, pairs, steps := lines[next], lines[next+1], lines[next+2], lines[next+3]
+			if show != text || twice != text || pairs != text+" -> 1" {
+				fail("value %d (%s): through a type parameter %q, %q, %q; literal(v) %q", i, v.Type, show, twice, pairs, text)
+			}
+			if !strings.HasPrefix(steps, "[]Step[") || !strings.HasSuffix(steps, "]{From: "+text+", To: "+text+"}}") {
+				fail("value %d (%s): ShowSteps prints %q for %q", i, v.Type, steps, text)
+			}
+			next += 4
 		}
 		if v.Shows && !strings.Contains(text, "<func>") && !strings.Contains(text, "<Store>") || strings.Contains(text, "Mem") {
 			fail("value %d (%s): %q prints no marker, or follows one", i, v.Type, text)

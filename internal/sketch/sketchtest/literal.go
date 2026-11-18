@@ -19,6 +19,12 @@ import (
 // never makes (a record's fields and a Map's entries in a shuffled order, a
 // float in exponent form, a duration in nanoseconds), so a text that only
 // echoed the source would fail the round trip.
+//
+// Each value of data is printed through kinds' generic functions too
+// (DTF2): Show[T printable], Twice (a chain of two generic functions, the
+// witness passed on), Pairs (two type parameters) and ShowSteps (a
+// generic record of a type parameter). A type parameter's part is written
+// as app, which binds it, writes its type; the rest as kinds does.
 
 // LiteralModule is one seed's module.
 type LiteralModule struct {
@@ -41,6 +47,9 @@ type LiteralValue struct {
 	Shows  bool // A holds a value that is not data: its text holds a marker
 	Basic  bool
 	Kinds  string
+	// Generic is set when the value is also printed through kinds'
+	// generic functions (PrintBody): a type with no marker and no where.
+	Generic bool
 }
 
 // LiteralKinds is package kinds: types app prints qualified, and a
@@ -60,6 +69,16 @@ func ShowUnion(v KUnion) string { literal(v) }
 func ShowID(v KID) string { literal(v) }
 
 func ShowBox(v KBox[int]) string { literal(v) }
+
+func Show[T printable](v T) string { literal(v) }
+
+func Twice[T printable](v T) string { Show(v) }
+
+func Pairs[K printable, V printable](k K, v V) string { "\(literal(k)) -> \(literal(v))" }
+
+type Step[S] { From S, To S }
+
+func ShowSteps[S printable](steps []Step[S]) string { literal(steps) }
 `
 
 // literalDecls are package app's declarations.
@@ -113,6 +132,10 @@ func GenerateLiteral(seed uint64, n int) *LiteralModule {
 			b = m.value(t, 0)
 		}
 		v := LiteralValue{Type: t.spell, A: m.write(a), B: m.write(b), Marker: t.marker(), Shows: a.marker(), Basic: t.kind == "basic" || t.under != nil && t.under.kind == "basic"}
+		v.Generic = !v.Marker && !t.refined
+		if v.Generic {
+			m.Rows["through a type parameter"] = true
+		}
 		switch t.spell {
 		case "kinds.KRec":
 			v.Kinds = "ShowRec"
@@ -143,7 +166,9 @@ func (m *LiteralModule) Files(body string) map[string]string {
 // PrintBody is main's body that prints, per value, literal(A), then
 // "\(A)": for a type that is not basic, the literal again; for a basic
 // type, its plain text, quoted by literal so a string's newline stays on
-// its line. Then, for a kinds type, kinds' text.
+// its line. Then, for a kinds type, kinds' text. Then, for a Generic
+// value, kinds.Show(A), kinds.Twice(A), kinds.Pairs(A, 1) and
+// kinds.ShowSteps of one Step from A to A.
 func (m *LiteralModule) PrintBody() string {
 	var b strings.Builder
 	for i, v := range m.Values {
@@ -156,6 +181,10 @@ func (m *LiteralModule) PrintBody() string {
 		if v.Kinds != "" {
 			fmt.Fprintf(&b, "\tConsole.Println(kinds.%s(v%d))\n", v.Kinds, i)
 		}
+		if v.Generic {
+			fmt.Fprintf(&b, "\tConsole.Println(kinds.Show(v%d))\n\tConsole.Println(kinds.Twice(v%d))\n\tConsole.Println(kinds.Pairs(v%d, 1))\n", i, i, i)
+			fmt.Fprintf(&b, "\tConsole.Println(kinds.ShowSteps([]kinds.Step[%s]{kinds.Step[%s]{From: v%d, To: v%d}}))\n", v.Type, v.Type, i, i)
+		}
 	}
 	return b.String()
 }
@@ -165,6 +194,9 @@ func (v LiteralValue) PrintLines() int {
 	n := 2
 	if v.Kinds != "" {
 		n++
+	}
+	if v.Generic {
+		n += 4
 	}
 	return n
 }
@@ -622,4 +654,5 @@ var LiteralRows = []string{
 	"a tuple", "a slice", "an array", "a Map with a basic key", "a Map with a key sorted by its text",
 	"a type defined over a basic type", "a type defined over slice", "a type defined over tuple", "a type defined over map", "a refined type",
 	"a function: <func>", "an operation value: <T>", "a type of another package", "asked by its own package", "a recursive type",
+	"through a type parameter",
 }

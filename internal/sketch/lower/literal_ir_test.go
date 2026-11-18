@@ -38,7 +38,10 @@ import (
 // dtf-named-no-conv, dtf-empty-braces, dtf-qualify,
 // dtf-interp-basic-quoted, dtf-duration-unit, dtf-marker-follows,
 // dtf-array-as-slice, dtf-generic-args-dropped, dtf-eval-*: each changes
-// one writer's text, so the IR and the evaluator differ.
+// one writer's text, so the IR and the evaluator differ. Through kinds'
+// generic functions (DTF2: Show, Twice, Pairs, ShowSteps over a value of
+// a type parameter under printable): dtf-witness-wrong-arg and
+// dtf-asking-package.
 //
 // Replay one seed: ERGO_SEED=N go test -run '^TestLiteralIRAgreesWithEval$' ./internal/sketch/lower
 func TestLiteralIRAgreesWithEval(t *testing.T) {
