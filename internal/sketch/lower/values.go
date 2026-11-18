@@ -63,7 +63,8 @@ import (
 //     with no failure row whose result shares no storage but p's (a pure
 //     runtime/v1 body, or an Ergo body freshFrom proves so), on one place
 //     rooted at a let mut or a borrow, passes p with no copy and takes
-//     the result with none;
+//     the result with none; so does p = T{..p, …} with its base, and a
+//     literal's base is apart from a field it sets (update.go);
 //   - a Ref owns its value (V6, refown.go): the parameter of a function
 //     literal written at Ref.Update or sync.Modify takes the held value
 //     over, as an unshared local; the cell copies a value that may be
@@ -833,6 +834,8 @@ func (w *valueWalk) decide() {
 			}
 		}
 	}
+	// And p = T{..p, …} (update.go).
+	w.handBases()
 	for _, vv := range w.order {
 		for _, o := range vv.occs {
 			w.classify(vv, o)
@@ -2341,7 +2344,7 @@ func (w *valueWalk) freshen(e syntax.Expr) {
 		w.freshen(x.X)
 		return
 	case *syntax.CompositeLit:
-		if x.Base != nil {
+		if x.Base != nil && !w.vf.handed[x.Base] {
 			w.freshen(x.Base)
 		}
 		for _, el := range x.Elts {
@@ -2389,7 +2392,7 @@ func (w *valueWalk) fresh(e syntax.Expr) bool {
 		}
 		return false
 	case *syntax.CompositeLit:
-		if x.Base != nil && !w.fresh(x.Base) {
+		if x.Base != nil && !w.vf.handed[x.Base] && !w.fresh(x.Base) {
 			return false
 		}
 		for _, el := range x.Elts {
@@ -2706,6 +2709,10 @@ func (w *valueWalk) freshPath(vv *vvar, id *syntax.Ident, path syntax.Expr) bool
 	}
 	for _, o := range vv.occs {
 		if o == use || path != nil && valueOwned() && w.disjointRead(o.id, path) {
+			continue
+		}
+		if w.baseDisjoint(o.id, use.id, unshared) || w.baseDisjoint(use.id, o.id, unshared) {
+			// A record literal's base and a field it sets (update.go).
 			continue
 		}
 		if o.frame != frame {

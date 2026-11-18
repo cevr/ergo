@@ -1585,8 +1585,8 @@
       "name": "t5-4-negate-if-values.go:991",
       "origin": "test-speed T5 no-loss sample (gen5.ts 40 5; kept coverers 3)",
       "file": "internal/sketch/lower/values.go",
-      "from": "\t\tif x.Base != nil {",
-      "to": "\t\tif !(x.Base != nil) {",
+      "from": "\t\tif x.Base != nil && !w.vf.handed[x.Base] {",
+      "to": "\t\tif !(x.Base != nil && !w.vf.handed[x.Base]) {",
       "rule": "freshen: freshen makes the value e, which enters a root, unshared: nothing when it is fresh, its parts when it is a literal, else a copy.",
       "killers": [
         "lower:TestSpreadMatchesModel"
@@ -5874,6 +5874,10 @@
     {"name":"view-in-test-build","origin":"wf10 LAWFFI LF2b","file":"internal/sketch/lower/view.go","from":"if w.l.takes(\"host-view\") {","to":"if w.l.takes(\"host-view\") || w.l.tests != nil {","rule":"shortcuts.go: a test build takes no shortcut; it passes a guarded copy where the run build passes a view.","killers":["lower:TestHostViewAgrees"]},
     {"name":"view-switch-ignored","origin":"wf10 LAWFFI LF2b","file":"internal/sketch/lower/view.go","from":"if w.l.canon.noViews || hostViewLowering == \"copy\" {","to":"if hostViewLowering == \"copy\" {","rule":"interop.md Foreign facts 8: ergo build -views=off takes no view and no guarded copy.","killers":["lower:TestHostViewAgrees"]},
     {"name":"view-not-whole-operand","origin":"wf10 LAWFFI LF2b","file":"internal/sketch/lower/view.go","from":"if c == nil || c.Kind != check.CallFunc || w.l.viewForm(c.Func) == \"\" {","to":"if c == nil || c.Kind != check.CallFunc {","rule":"interop.md Foreign facts 8: a view replaces only a call whose body names a view form, written as the whole operand.","killers":["lower:TestHostViewAgrees"]},
-    {"name":"ffi-fresh-unguarded-acts","origin":"wf10 LAWFFI LF2c","file":"internal/sketch/lower/factledger.go","from":"\t\t\treturn level == check.FactValidated\n","to":"\t\t\treturn level != \"\"\n","rule":"interop.md Foreign facts 7: a fresh row skips the result's copy only on a current validated guard line.","killers":["lower:TestFreshResultsActOnlyValidated"]}
+    {"name":"ffi-fresh-unguarded-acts","origin":"wf10 LAWFFI LF2c","file":"internal/sketch/lower/factledger.go","from":"\t\t\treturn level == check.FactValidated\n","to":"\t\t\treturn level != \"\"\n","rule":"interop.md Foreign facts 7: a fresh row skips the result's copy only on a current validated guard line.","killers":["lower:TestFreshResultsActOnlyValidated"]},
+    {"name":"own-update-handed-off","origin":"wf10 OWN1 UPDATE","file":"internal/sketch/lower/update.go","from":"\tif !valueOwned() || valueMutant == \"update-base-off\" || lit.Base == nil {\n","to":"\tif true {\n","rule":"A rebinding p = T{..p, …} of a let mut hands its base over (update.go): regrow's b = Box{..b, M: …} copies no Box.","killers":["lower:TestValueRuleElides"]},
+    {"name":"own-update-apart-off","origin":"wf10 OWN1 UPDATE","file":"internal/sketch/lower/update.go","from":"\tif !valueOwned() || valueMutant == \"update-base-blind\" || base == read {\n","to":"\tif true {\n","rule":"A record literal's base is apart from a field it sets (update.go), so growB's Box{..b, S: b.S.Append(v)} is fresh from b and b = growB(b, i) hands b over with no copy.","killers":["lower:TestValueRuleElides"]},
+    {"name":"own-update-apart-typed","origin":"wf10 OWN1 UPDATE","file":"internal/sketch/lower/update.go","from":"\tif unshared {\n\t\treturn true\n\t}\n","to":"","rule":"An unshared value's fields share no storage, so a set field is apart from the base whatever its type: growT's Two{..t, A: t.A.Append(v)} (A and B both []int) hands t over.","killers":["lower:TestValueRuleElides"]},
+    {"name":"own-update-handed-other","origin":"wf10 OWN1 UPDATE","file":"internal/sketch/lower/update.go","from":"\tif !ok || w.info.Uses[base] != check.Object(v) {\n","to":"\tif !ok {\n","rule":"Only a rebinding of the base's own variable ends its old value: x = Box{..b, S: …} leaves b live, so its base is copied.","killers":["lower:TestValueRuleAgrees"]}
   ]
 }
