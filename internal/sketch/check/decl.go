@@ -1028,9 +1028,9 @@ func (c *checker) constraintExpr(f *syntax.Field) syntax.Expr {
 	if f.Printable > 0 {
 		// constraint joins printable to it (DTF2b).
 		if c.printableJoins == nil {
-			c.printableJoins = map[syntax.Expr]syntax.Node{}
+			c.printableJoins = map[syntax.Expr]bool{}
 		}
-		c.printableJoins[f.Type] = &syntax.Ident{NamePos: f.Printable, Name: "printable"}
+		c.printableJoins[f.Type] = true
 	}
 	return f.Type
 }
@@ -1643,7 +1643,7 @@ func (c *checker) constraint(x syntax.Expr, ctx *typeCtx) Type {
 	if it.Set == SetAll && len(it.Methods) == 0 {
 		return nil
 	}
-	if at, ok := c.printableJoins[x]; ok {
+	if c.printableJoins[x] {
 		// [K printable comparable]: printable joins comparable, ordered
 		// or number, whose witness is none (types.md, Text forms 6).
 		switch {
@@ -1652,7 +1652,7 @@ func (c *checker) constraint(x syntax.Expr, ctx *typeCtx) Type {
 		case it.Set >= SetComparable && len(it.Methods) == 0:
 			return &Interface{Set: it.Set, Printable: true}
 		}
-		c.errorf(at, CodeType, "printable joins comparable, ordered or number, not %s (types.md, Text forms 6)", t)
+		c.errorf(x, CodeType, "printable joins comparable, ordered or number, not %s (types.md, Text forms 6)", t)
 		return t
 	}
 	return t

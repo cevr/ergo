@@ -67,10 +67,12 @@ var skipFields = map[string]string{
 	"check.checker.contextLimit": "test hook",
 	"check.checker.withLimit":    "test hook",
 	"check.checker.nodeCheck":    "test hook",
-	"check.checker.elidedAs":     "set only while an elided literal is checked",
-	"check.checker.nodeOrder":    "a memo of the source order, rebuilt on use",
-	"check.checker.neverOrigins": "a memo per union origin (never.go), rebuilt on use",
-	"check.cellSite.of":          "read only by checkCells, which ran before the export (cells.go, GB-RACE)",
+	// Read once, when a declaration's constraints resolve (DTF2b).
+	"check.checker.printableJoins": "the joins of the declarations being resolved",
+	"check.checker.elidedAs":       "set only while an elided literal is checked",
+	"check.checker.nodeOrder":      "a memo of the source order, rebuilt on use",
+	"check.checker.neverOrigins":   "a memo per union origin (never.go), rebuilt on use",
+	"check.cellSite.of":            "read only by checkCells, which ran before the export (cells.go, GB-RACE)",
 	// A module package's importer serves its check alone (check/export.go,
 	// ModuleImporter); the decoded wrapper imports nothing.
 	"check.moduleImporter.next": "the loader of the process that checked the package",
