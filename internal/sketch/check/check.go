@@ -49,8 +49,8 @@ type Diagnostic struct {
 	Length  int
 	Line    int
 	Column  int
-	// Fix is the clause edit of an S101 or S102 (clausefix.go)
-	// (clausefix.go), or nil.
+	// Fix is the clause edit of an S101 or S102 (clausefix.go), or the
+	// printable constraint of an S108 (builtin.go printableFix), or nil.
 	Fix *ClauseFix
 }
 

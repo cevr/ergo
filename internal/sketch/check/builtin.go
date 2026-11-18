@@ -194,8 +194,43 @@ func (c *checker) textOfType(e syntax.Expr, t Type, printableOK bool) bool {
 		c.errorf(e, CodeType, "the text of a %s depends on its argument; write \\(literal(v)) (types.md, Text forms)", c.localTypeText(p))
 		return false
 	}
+	before := len(c.diags)
 	c.errorf(e, CodeType, "the text of a %s depends on its argument; write \\(literal(v)) and declare [%s printable] (types.md, Text forms)", c.localTypeText(p), p.Name)
+	if printableOK && len(c.diags) > before {
+		c.diags[len(c.diags)-1].Fix = c.printableFix(p)
+	}
 	return false
+}
+
+// printableFix is ergo fix's edit that declares p printable (DTF2): " printable"
+// after p's name, when p is a type parameter of a function of the file
+// being checked written first in a group with no constraint (`[T]`,
+// `[T, U]`), so the constraint is p's alone. Nil otherwise: a group that
+// ends in a constraint or in any, or p of a generic type, is the author's
+// to rewrite.
+func (c *checker) printableFix(p *TypeParam) *ClauseFix {
+	fi := c.cur
+	if fi == nil || fi.syntax == nil {
+		return nil
+	}
+	for _, d := range fi.syntax.Decls {
+		fd, ok := d.(*syntax.FuncDecl)
+		if !ok || fd.TypeParams == nil || fd.Body == nil {
+			continue
+		}
+		for _, field := range fd.TypeParams.List {
+			if len(field.Names) == 0 || field.Names[0].Pos() != p.Pos {
+				continue
+			}
+			if field.Type != nil || field.Any > 0 || field.Lent > 0 {
+				return nil
+			}
+			fix := &ClauseFix{File: fi.index, Clause: "constraint", Function: fd.Name.Name, Row: []string{"printable"}, InsertAt: int(field.Names[0].End()), Text: " printable"}
+			fix.Signature = signatureText(fi.syntax.Src, fd, fix)
+			return fix
+		}
+	}
+	return nil
 }
 
 // printableParamOf is the first type parameter t's text reaches that does
