@@ -48,7 +48,11 @@ import (
 // 3.0, on the medians of 3 rounds. The programs run with the collector
 // off (ownCount), because a collector's cycles step in number between
 // sizes and moved the head's ratios between 0.56 and 5.47; with it off
-// every program gives 1.96 to 2.03 (2026-11-17). It builds Go because the claim is about
+// every program gives 1.96 to 2.03 (2026-11-17). With the collector off a
+// copy that allocates a growing value can cost few instructions, so the
+// guard judges the peak resident set by the same ratio too: with nothing
+// freed it is the bytes allocated (I19, batch-19 r10: router's copying
+// hid behind the collector's being off). It builds Go because the claim is about
 // the machine work of the built program, which no in-process check of the
 // lowered Go shows. Each program runs bounded by proclimit, and the test
 // waits for its exit. A host with no counter of user-space instructions
@@ -130,15 +134,17 @@ func TestHandoverGrowsLinearly(t *testing.T) {
 			t.Errorf("ergo build -report copies %s: no line with %q in\n%s", p.name, p.site, out.Bytes())
 		}
 		const rounds = 3
-		var d1s, d2s []float64
+		var d1s, d2s, b1s, b2s []float64
 		for range rounds {
-			var counts [3]uint64
+			var counts, kib [3]uint64
 			for k, n := range []int{p.base, 2 * p.base, 4 * p.base} {
 				cmd, stdin := p.run(bin, n)
-				counts[k] = ownCount(t, cmd, stdin)
+				counts[k], kib[k] = ownCount(t, cmd, stdin)
 			}
 			d1s = append(d1s, float64(counts[1])-float64(counts[0]))
 			d2s = append(d2s, float64(counts[2])-float64(counts[1]))
+			b1s = append(b1s, float64(kib[1])-float64(kib[0]))
+			b2s = append(b2s, float64(kib[2])-float64(kib[1]))
 		}
 		d1, d2 := brcMedian(d1s), brcMedian(d2s)
 		ratio := d2 / d1
@@ -146,13 +152,26 @@ func TestHandoverGrowsLinearly(t *testing.T) {
 		if d1 <= 0 || ratio > 3.0 {
 			t.Errorf("%s grows faster than linearly: d2/d1 = %.2f (d1 %.0f, d2 %.0f), want at most 3.0", p.name, ratio, d1, d2)
 		}
+		// The bytes it allocates, by the same ratio: with the collector
+		// off nothing is freed, so the peak resident set is the bytes
+		// allocated (and the runtime's own, which do not grow with n). A
+		// lowering that copies a growing value allocates quadratic bytes
+		// even where its instructions look linear (router's Idle log with
+		// the collector off, I19 at c672e1f3a). A program whose resident
+		// set does not grow between sizes allocates no more per step, and
+		// is not judged by bytes.
+		b1, b2 := brcMedian(b1s), brcMedian(b2s)
+		t.Logf("%s: b1 %.0f, b2 %.0f KiB resident; b2/b1 %.2f", p.name, b1, b2, b2/b1)
+		if b1 > 0 && b2/b1 > 3.0 {
+			t.Errorf("%s allocates faster than linearly: b2/b1 = %.2f (b1 %.0f KiB, b2 %.0f KiB), want at most 3.0", p.name, b2/b1, b1, b2)
+		}
 	}
 }
 
 // ownCount runs cmd with stdin under the instructions counter, with
-// GOMAXPROCS=1, and returns its user-space instructions; the run must
-// exit 0.
-func ownCount(t *testing.T, cmd *exec.Cmd, stdin string) uint64 {
+// GOMAXPROCS=1, and returns its user-space instructions and its peak
+// resident set in KiB; the run must exit 0.
+func ownCount(t *testing.T, cmd *exec.Cmd, stdin string) (instructions, maxRSSKiB uint64) {
 	t.Helper()
 	// The count is the mutator's: the collector is off (GOGC=off, no
 	// GOMEMLIMIT), whatever the caller's environment. With it on, a run's
@@ -176,5 +195,5 @@ func ownCount(t *testing.T, cmd *exec.Cmd, stdin string) uint64 {
 	if refusal, why := r.Refusal(); refusal != "" {
 		t.Fatalf("%v: %s: %s\n%.2000s", cmd.Args, refusal, why, out.Bytes())
 	}
-	return r.Instructions
+	return r.Instructions, uint64(max(r.MaxRSSKiB, 0))
 }
