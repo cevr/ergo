@@ -75,17 +75,23 @@ const fuseBudget = 256
 
 // fuseBudgetOf is the budget of a callee whose body is list: viewBudget
 // for a view (lets, then a match on a value whose every arm is one
-// result), whose fused site is one switch with each result in its case,
-// and fuseBudget for any other body.
-func fuseBudgetOf(info *check.Info, list []syntax.Stmt) int {
-	last, ok := list[len(list)-1].(*syntax.SwitchStmt)
-	if !ok || last.Tag == nil {
-		return fuseBudget
-	}
-	for _, st := range list[:len(list)-1] {
-		if _, ok := st.(*syntax.DeclStmt); !ok {
-			return fuseBudget
+// result, or an if chain whose every test returns one, chainView), whose
+// fused site is one switch with each result in its case, and fuseBudget
+// for any other body.
+func (b *irBuilder) fuseBudgetOf(info *check.Info, list []syntax.Stmt) int {
+	n := 0
+	for n < len(list)-1 {
+		if _, ok := list[n].(*syntax.DeclStmt); !ok {
+			break
 		}
+		n++
+	}
+	if b.chainView(info, list[n:]) {
+		return viewBudget
+	}
+	last, ok := list[len(list)-1].(*syntax.SwitchStmt)
+	if !ok || last.Tag == nil || n != len(list)-1 {
+		return fuseBudget
 	}
 	for _, cl := range last.Clauses {
 		if len(cl.Body) != 1 || !fuseResult(info, cl.Body[0]) {
@@ -254,7 +260,7 @@ func (b *irBuilder) fuseOf(s *syntax.TypeSwitchStmt) (*syntax.CallExpr, *check.C
 			return nil, nil, nil
 		}
 	}
-	if len(f.Decl.Body.List) == 0 || inlineSize(f.Decl.Body) > fuseBudgetOf(f.Pkg.Info, f.Decl.Body.List) {
+	if len(f.Decl.Body.List) == 0 || inlineSize(f.Decl.Body) > b.fuseBudgetOf(f.Pkg.Info, f.Decl.Body.List) {
 		return nil, nil, nil
 	}
 	plain := true

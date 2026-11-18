@@ -94,8 +94,17 @@ func (b *irBuilder) tailTo(list []syntax.Stmt, ret bool, to *yieldTo) []*irStmt 
 	var out []*irStmt
 	voidTail := b.voidTail && !ret && to == nil
 	defer func(saved bool) { b.voidTail = saved }(b.voidTail)
-	for i, s := range list {
+	for i := 0; i < len(list); i++ {
+		s := list[i]
 		last := i == len(list)-1
+		if n := b.ifChain(list[i:]); n > 0 {
+			// ir_forms_chain.go: an if chain on one local is one switch.
+			chain := list[i : i+n]
+			b.voidTail = false
+			b.part(func() { out = append(out, b.chainStmt(chain)) })
+			i += n - 1
+			continue
+		}
 		// Only the tail's own branches stay in the tail (failureTail).
 		b.voidTail = voidTail && last && isBranchStmt(s)
 		b.part(func() {
