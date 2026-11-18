@@ -273,30 +273,53 @@ func RefRelease[T any](r *Ref[T], fresh bool) {
 
 // RefEnter begins the shared form of an Update or Modify whose body the
 // lowering proved cannot raise a defect and placed inline at the call
-// (FORK REF-SHARED): it takes r's lock, raises refPoisoned on a poisoned r
-// (unlocked first), copies a shared value with clone, and returns the held
-// value's address. RefLeave always follows it, so no defer unlocks it.
+// (FORK REF-SHARED): it takes r's lock and returns the held value's
+// address. RefDirty follows it at once, and RefLeave always ends the form,
+// so no defer unlocks it. It is Lock and an address, nothing more, so Go
+// inlines it and the lock's fast path at the call (REF-ENTER-INLINE:
+// sync.Mutex.Lock costs 70 of the inliner's budget of 80; the scheduling
+// point is compiled only in the explored build).
 //
 //ergo:wait none
-func RefEnter[T any](r *Ref[T], clone func(v T) T) *T {
-	rt.PointRunning(rt.Op{Kind: rt.OpWrite, On: r})
+func RefEnter[T any](r *Ref[T]) *T {
+	if rt.Exploring {
+		rt.PointRunning(rt.Op{Kind: rt.OpWrite, On: r})
+	}
 	r.mu.Lock()
+	return &r.v
+}
+
+// RefDirty is RefEnter's check, with r locked: it reports whether r is
+// poisoned or holds a shared value, so RefRepair must run before the body,
+// and marks the value the body leaves shared unless fresh proves the
+// body's result unshared (the body cannot raise a defect, so it always
+// stores that result).
+//
+//ergo:wait none
+func RefDirty[T any](r *Ref[T], fresh bool) bool {
+	dirty := r.poison || r.shared
+	r.shared = !fresh
+	return dirty
+}
+
+// RefRepair is RefDirty's cold path, with r locked: a poisoned r is
+// unlocked and raises refPoisoned; a shared value is copied with clone, so
+// the body writes its own.
+//
+//go:noinline
+//ergo:wait none
+func RefRepair[T any](r *Ref[T], clone func(v T) T) {
 	if r.poison {
 		r.mu.Unlock()
 		panic(refPoisoned)
 	}
-	if r.shared {
-		r.v = clone(r.v)
-	}
-	return &r.v
+	r.v = clone(r.v)
 }
 
-// RefLeave ends RefEnter's form: the value r holds is shared unless fresh
-// proves the body's result unshared, and r is unlocked.
+// RefLeave ends RefEnter's form: r is unlocked.
 //
 //ergo:wait none
-func RefLeave[T any](r *Ref[T], fresh bool) {
-	r.shared = !fresh
+func RefLeave[T any](r *Ref[T]) {
 	r.mu.Unlock()
 }
 

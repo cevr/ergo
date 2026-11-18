@@ -6,9 +6,12 @@ package lower
 // defect (defectFree) runs its body at the call between two small locked
 // halves, with no closure, no tuple and no defer:
 //
-//	p := rt.RefEnter[T](r, <copy of T>)   // lock; poisoned raises, unlocked
+//	p := rt.RefEnter[T](r)                // lock (inlined: Lock's fast path)
+//	if rt.RefDirty[T](r, fresh) {         // poisoned or shared; shared = !fresh
+//		rt.RefRepair[T](r, <copy of T>)   // poisoned raises, unlocked; or copy
+//	}
 //	<the literal's statements on *p>
-//	rt.RefLeave[T](r, fresh)              // shared = !fresh; unlock
+//	rt.RefLeave[T](r)                     // unlock (inlined)
 //
 // The locked call (RefModify, RefUpdateOwned, …) unlocks in a defer
 // because its callback may raise a defect, which then poisons the Ref. A

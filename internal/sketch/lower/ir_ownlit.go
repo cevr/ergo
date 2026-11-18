@@ -357,7 +357,17 @@ func (b *irBuilder) fusedSite(s *refSite, ip *inPlaceLit, list []syntax.Expr, x 
 	refx := func() *irExpr { return &irExpr{K: "local", Pos: p, I: ref} }
 	ptr := b.temp("p", "*"+gt, p)
 	b.keepImport("var _ " + b.l.rt() + ".Site")
-	pre = append(pre, &irStmt{K: "def", Pos: p, Local: ptr, X: &irExpr{K: "pcall", Pos: p, T: runtimeImport, Name: hold, V: gt, Args: []*irExpr{refx(), b.cellCopy(s, p)}}})
+	fresh := &irExpr{K: "const", Pos: p, T: "bool", V: strconv.FormatBool(s.fresh)}
+	if shared {
+		// The shared form (ir_refshared.go): RefEnter is the lock, inlined;
+		// RefDirty's test sends a poisoned or shared value to RefRepair.
+		pre = append(pre,
+			&irStmt{K: "def", Pos: p, Local: ptr, X: &irExpr{K: "pcall", Pos: p, T: runtimeImport, Name: hold, V: gt, Args: []*irExpr{refx()}}},
+			&irStmt{K: "if", Pos: p, End: p, X: &irExpr{K: "pcall", Pos: p, T: runtimeImport, Name: "RefDirty", V: gt, Args: []*irExpr{refx(), fresh}},
+				Then: []*irStmt{{K: "expr", Pos: p, X: &irExpr{K: "pcall", Pos: p, T: runtimeImport, Name: "RefRepair", V: gt, Args: []*irExpr{refx(), b.cellCopy(s, p)}}}}})
+	} else {
+		pre = append(pre, &irStmt{K: "def", Pos: p, Local: ptr, X: &irExpr{K: "pcall", Pos: p, T: runtimeImport, Name: hold, V: gt, Args: []*irExpr{refx(), b.cellCopy(s, p)}}})
+	}
 	held := func() *irExpr { return &irExpr{K: "deref", Pos: p, X: &irExpr{K: "local", Pos: p, I: ptr}} }
 	stmts := lit.Body.List
 	var body []syntax.Stmt
@@ -394,8 +404,10 @@ func (b *irBuilder) fusedSite(s *refSite, ip *inPlaceLit, list []syntax.Expr, x 
 		sv = b.assignedTo(stored, sv, s.elem) // ir_union.go
 		pre = append(append(pre, sp...), &irStmt{K: "store", Pos: p, X: held(), Y: sv})
 	}
-	fresh := strconv.FormatBool(s.fresh)
-	end := &irExpr{K: "pcall", Pos: p, T: runtimeImport, Name: release, V: gt, Args: []*irExpr{refx(), {K: "const", Pos: p, T: "bool", V: fresh}}}
+	end := &irExpr{K: "pcall", Pos: p, T: runtimeImport, Name: release, V: gt, Args: []*irExpr{refx(), fresh}}
+	if shared {
+		end.Args = end.Args[:1] // RefLeave: RefDirty took fresh
+	}
 	if out == nil {
 		return pre, end, true
 	}
