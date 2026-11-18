@@ -92,13 +92,26 @@ func displayRel(path string) string {
 func RunSpelling(opts Options) (SpellReport, error) {
 	rep := SpellReport{Files: map[string]string{}}
 	done := map[string]bool{}
+	stdRoot := ""
+	if opts.StdRoot != "" {
+		abs, err := filepath.Abs(opts.StdRoot)
+		if err != nil {
+			return rep, err
+		}
+		stdRoot = abs
+		if err := spellStd(&rep, stdRoot, opts.Paths, done); err != nil {
+			return rep, err
+		}
+	}
 	for _, p := range opts.Paths {
 		root, err := filepath.Abs(p)
 		if err != nil {
 			return rep, err
 		}
 		err = walk(root, func(file string) {
-			if done[file] {
+			if done[file] || stdRoot != "" && stdFile(stdRoot, file) {
+				// A std package's file is read with its package
+				// (spellStd), never as a program of its own.
 				return
 			}
 			done[file] = true
@@ -146,6 +159,40 @@ func RunSpelling(opts Options) (SpellReport, error) {
 			return rep, err
 		}
 	}
+	// With opts.Go, each Ergo program a Go file holds in a string literal
+	// (goLits) is a program of its own, named file#offset; its new text
+	// is spliced back into the literal.
+	lits := map[string]goLit{}
+	if opts.Go {
+		for _, p := range opts.Paths {
+			root, err := filepath.Abs(p)
+			if err != nil {
+				return rep, err
+			}
+			if err := walkGo(root, func(file string) error {
+				src, err := os.ReadFile(file)
+				if err != nil || generated(string(src)) {
+					return err
+				}
+				ls, texts, err := goLits(file)
+				if err != nil {
+					return err
+				}
+				for i, l := range ls {
+					name := l.name()
+					if done[name] {
+						continue
+					}
+					done[name] = true
+					lits[name] = l
+					spellLit(&rep, name, texts[i])
+				}
+				return nil
+			}); err != nil {
+				return rep, err
+			}
+		}
+	}
 	sort.Slice(rep.Sites, func(i, j int) bool {
 		a, b := rep.Sites[i], rep.Sites[j]
 		if a.File != b.File {
@@ -158,7 +205,23 @@ func RunSpelling(opts Options) (SpellReport, error) {
 	})
 	sort.Strings(rep.Unchecked)
 	if opts.Write {
-		for file, text := range rep.Files {
+		files := map[string]string{}
+		litOut := map[string]string{}
+		for name, text := range rep.Files {
+			if _, ok := lits[name]; ok {
+				litOut[name] = text
+			} else {
+				files[name] = text
+			}
+		}
+		spliced, err := spliceGo(lits, litOut)
+		if err != nil {
+			return rep, err
+		}
+		for file, text := range spliced {
+			files[file] = text
+		}
+		for file, text := range files {
 			info, err := os.Stat(file)
 			if err != nil {
 				return rep, err
@@ -169,6 +232,98 @@ func RunSpelling(opts Options) (SpellReport, error) {
 		}
 	}
 	return rep, nil
+}
+
+// spellStd applies Spelling to each package of the standard library whose
+// folder under stdRoot is under one of paths, checked as the embedded
+// library checks it (check.StdFixture: std, trusted, its imports from the
+// embedded std). The prelude is not read: its scope is every package's,
+// and no fixture checks it.
+func spellStd(rep *SpellReport, stdRoot string, paths []string, done map[string]bool) error {
+	var roots []string
+	for _, p := range paths {
+		abs, err := filepath.Abs(p)
+		if err != nil {
+			return err
+		}
+		roots = append(roots, abs)
+	}
+	under := func(dir string) bool {
+		for _, r := range roots {
+			if dir == r || strings.HasPrefix(dir, r+string(filepath.Separator)) {
+				return true
+			}
+		}
+		return false
+	}
+	for _, path := range std.Packages() {
+		dir := filepath.Join(stdRoot, filepath.FromSlash(path))
+		if !under(dir) {
+			continue
+		}
+		var files []string
+		texts := map[string]string{}
+		for _, file := range ergoFiles(dir) {
+			src, err := os.ReadFile(file)
+			if err != nil {
+				return err
+			}
+			done[file] = true
+			if generated(string(src)) {
+				continue
+			}
+			files = append(files, file)
+			texts[file] = string(src)
+		}
+		if len(files) > 0 {
+			spellProgram(rep, files, texts, stdChecker(path, files))
+		}
+	}
+	return nil
+}
+
+// spellLit applies Spelling to the program a Go string literal holds. A
+// literal the checker cannot read (a crash row of a test) is left as it
+// is, with any change already recorded for it dropped.
+func spellLit(rep *SpellReport, name, text string) {
+	sites, kept, unchecked := len(rep.Sites), rep.Kept, len(rep.Unchecked)
+	defer func() {
+		if recover() != nil {
+			rep.Sites, rep.Kept, rep.Unchecked = rep.Sites[:sites], kept, rep.Unchecked[:unchecked]
+			delete(rep.Files, name)
+		}
+	}()
+	spellProgram(rep, []string{name}, map[string]string{name: text}, sourceChecker(name))
+}
+
+// stdChecker checks the files as the std package at path.
+func stdChecker(path string, files []string) spellChecker {
+	return func(texts map[string]string) spellCheck {
+		out := spellCheck{files: map[string]*syntax.File{}}
+		var parsed []*syntax.File
+		for _, file := range files {
+			f, err := syntax.Parse(texts[file])
+			if err != nil {
+				out.diags = append(out.diags, spellDiag{file, 0})
+				return out
+			}
+			f.Name = filepath.Base(file)
+			parsed = append(parsed, f)
+			out.files[file] = f
+		}
+		pkg, diags := check.StdFixture(path, parsed)
+		for _, d := range diags {
+			file := ""
+			if d.File >= 0 && d.File < len(files) {
+				file = files[d.File]
+			}
+			out.diags = append(out.diags, spellDiag{file, d.Offset})
+		}
+		if pkg != nil {
+			out.info = pkg.Info
+		}
+		return out
+	}
 }
 
 // generatedLine is Go's mark of a generated file (go help generate).

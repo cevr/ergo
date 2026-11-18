@@ -129,7 +129,7 @@ func fixCommand(args []string) error {
 	// arguments the context fixes go, and an Option arm read only as its
 	// payload binds the payload. Checked: a change that alters a type is
 	// not made.
-	spell, err := fix.RunSpelling(fix.Options{Paths: paths, Write: write})
+	spell, err := fix.RunSpelling(fix.Options{Paths: paths, StdRoot: stdRoot, Write: write, Go: goLits})
 	if err != nil {
 		return exitStatusError{code: 1, message: "ergo fix: " + err.Error()}
 	}
