@@ -10,6 +10,24 @@
       "rule": "A 257-value type is sampled, not listed or proved.",
       "killers": ["internal/sketch/eval:TestCasePlansRun"],
       "anchor": {"tests": ["internal/sketch/eval:TestCasePlansRun"]}
+    },
+    {
+      "name": "byte-domain-unlisted",
+      "origin": "wf10 lawffi LU-BYTE",
+      "file": "internal/sketch/testplan/plan.go",
+      "from": "case check.Uint8, check.Int8:",
+      "to": "case check.Invalid:",
+      "rule": "A byte or an int8 has 256 values, TypeCap: a law over one is listed and proved, not tested (LU-BYTE).",
+      "killers": ["internal/sketch/eval:TestByteLawsAreListed", "internal/sketch/lower:TestLawRunByteListed"]
+    },
+    {
+      "name": "int8-domain-unsigned",
+      "origin": "wf10 lawffi LU-BYTE",
+      "file": "internal/sketch/testplan/plan.go",
+      "from": "lo = -128",
+      "to": "lo = 0",
+      "rule": "An int8's listed values run from -128 to 127.",
+      "killers": ["internal/sketch/eval:TestByteLawsAreListed", "internal/sketch/lower:TestLawRunByteListed"]
     }
   ]
 }

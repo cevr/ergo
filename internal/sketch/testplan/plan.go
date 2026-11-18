@@ -4,6 +4,7 @@ package testplan
 
 import (
 	"math/big"
+	"strconv"
 
 	"ergo.local/prototype/internal/sketch/check"
 	"ergo.local/prototype/runtime/testgen"
@@ -49,8 +50,21 @@ func domain(t check.Type, seen map[*check.Named]bool) ([]Value, bool) {
 	}
 	switch u := t.(type) {
 	case *check.Basic:
-		if u.Kind == check.Bool {
+		switch u.Kind {
+		case check.Bool:
 			return []Value{{Type: t, Scalar: false}, {Type: t, Scalar: true}}, true
+		case check.Uint8, check.Int8:
+			// 256 values, TypeCap: a law over a byte is listed, so it
+			// is proved, not tested (LU-BYTE).
+			lo := 0
+			if u.Kind == check.Int8 {
+				lo = -128
+			}
+			out := make([]Value, 0, TypeCap)
+			for n := lo; n < lo+TypeCap; n++ {
+				out = append(out, Value{Type: t, Scalar: strconv.Itoa(n)})
+			}
+			return out, true
 		}
 	case *check.Tuple:
 		return product(u.Types)

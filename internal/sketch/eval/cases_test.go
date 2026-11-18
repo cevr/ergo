@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"strconv"
+	"strings"
 	"testing"
 
 	"ergo.local/prototype/internal/sketch/check"
@@ -81,6 +82,60 @@ func TestCasePlansRun(t *testing.T) {
 				t.Fatalf("missing %s in %+v", name, r.Results)
 			}
 		}
+	}
+}
+
+// TestByteLawsAreListed is LU-BYTE's acceptance: a law over a byte (or an
+// int8) has 256 values, so its run lists them all and reaches "proved",
+// not "tested" with 100 sampled cases; a refuting value is found at its
+// place in the listing (b == 200 is case 201, x == -128 is case 1); two
+// bytes (65536 cases) pass CaseCap and are sampled. Red at base: every
+// law here was tested. Mutants: byte-domain-unlisted (Domain lists no
+// byte), int8-domain-unsigned (int8 listed from 0).
+func TestByteLawsAreListed(t *testing.T) {
+	pkg := checked(t, `func slot(b byte) int {
+	(int(b) * 37 + 11) % 64
+}
+
+law SlotFits(b byte) {
+	0 <= slot(b) && slot(b) < 64
+}
+
+law Not200(b byte) {
+	b != 200
+}
+
+law NotLowest(x int8) {
+	x != -128
+}
+
+law Pair(a byte, b byte) {
+	a == a && b == b
+}
+`)
+	r, err := Run(pkg, DefaultBudget())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{
+		"law SlotFits":  "Passed proved 256/256 0 []",
+		"law Not200":    "Refuted 201/256 201 [{b 200}]",
+		"law NotLowest": "Refuted 1/256 1 [{x -128}]",
+		"law Pair":      "Passed tested 100/100 0 []",
+	}
+	for _, x := range r.Results {
+		// A refuted result carries no evidence; its total says whether
+		// the run listed the domain (256) or sampled it (100).
+		status := map[Status]string{Passed: "Passed", Refuted: "Refuted"}[x.Status]
+		got := fmt.Sprintf("%s %s %d/%d %d %v", status, x.Evidence, x.Cases, x.TotalCases, x.Case, x.Arguments)
+		got = strings.Replace(got, "  ", " ", 1)
+		if w, ok := want[x.Name]; !ok || got != w {
+			t.Errorf("%s: %s, want %q (%+v)", x.Name, got, w, x)
+		}
+		delete(want, x.Name)
+	}
+	for name := range want {
+		t.Errorf("no result for %s", name)
 	}
 }
 

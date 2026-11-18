@@ -715,6 +715,42 @@ func main() {}
 	}
 }
 
+// TestLawRunByteListed is LU-BYTE's native leg, in process: the test
+// build lists a law over a byte or an int8 (256 values each, as eval's
+// TestByteLawsAreListed), so the run that ergo test's ledger reads reports
+// "proved: all 256 cases", and the listed values are Go constants of the
+// type (int8 from -128) that go/types accepts. The run is not built: the
+// listed report line and the type check are the promised facts. Mutant
+// int8-domain-unsigned (int8 listed from 0) makes int8(128), which
+// go/types refuses; byte-domain-unlisted leaves no proved line.
+func TestLawRunByteListed(t *testing.T) {
+	src := `func slot(b byte) int {
+	(int(b) * 37 + 11) % 64
+}
+
+law SlotFits(b byte) {
+	0 <= slot(b) && slot(b) < 64
+}
+
+law Signed(x int8) {
+	int(x) >= -128
+}
+
+func main() {}
+`
+	p := lowerTestBuild(t, "lawrun_byte", src)
+	typecheckGo(t, []*lowered{p})
+	var text string
+	for _, f := range p.files {
+		text += string(f.Data)
+	}
+	for _, w := range []string{"ok law SlotFits (proved: all 256 cases)", "ok law Signed (proved: all 256 cases)"} {
+		if !strings.Contains(text, w) {
+			t.Errorf("the test build reports no %q", w)
+		}
+	}
+}
+
 // TestLawRunGenericListed is the repro of a batch-14 merge bug: a law of a
 // generic operation type (L4) whose values can be listed at the provider's
 // instance runs by the one rule (Laws 10, MU6b), proved or refuted at its
