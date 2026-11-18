@@ -2233,6 +2233,7 @@ func (e *encoder) encPtrMatcher(v *Matcher) {
 func (e *encoder) encFieldsOptions(v *Options) {
 	e.encT12(v.Infer)
 	e.encT12(v.mapsRewritten)
+	e.encT12(v.shapesWritten)
 }
 
 func (e *encoder) encOptions(v Options) { e.encFieldsOptions(&v) }
@@ -12956,6 +12957,7 @@ func (d *decoder) decPtrMatcher() *Matcher {
 func (d *decoder) decFieldsOptions(v *Options) {
 	v.Infer = d.decT12()
 	v.mapsRewritten = d.decT12()
+	v.shapesWritten = d.decT12()
 }
 
 func (d *decoder) decOptions() (v Options) {
