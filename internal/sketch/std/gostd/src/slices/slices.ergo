@@ -11,9 +11,11 @@ extern go slices.AppendSeq func AppendSeq[E](s own []E, seq Seq[E]) []E
 // ergo:refused Backward: result 1: the generic Go type Seq2 maps to no Ergo type in v1
 
 // ergo:go func BinarySearch[S ~[]E, E cmp.Ordered](x S, target E) (int, bool)
+// ergo:reads x (vouched: a generic function, one body for every element type (Go prints no verdict for its declaration): a binary search that reads x[h] and compares it with target)
 extern go slices.BinarySearch func BinarySearch[E ordered](x own []E, target own E) (int, bool)
 
 // ergo:go func BinarySearchFunc[S ~[]E, E, T any](x S, target T, cmp func(E, T) int) (int, bool)
+// ergo:reads x (vouched: a generic function, one body for every element type (Go prints no verdict for its declaration): a binary search that passes x[h] and target to cmp by value)
 extern go slices.BinarySearchFunc func BinarySearchFunc[E, T, CR](x own []E, target own T, cmp func(E, T) int needs CR) (int, bool) needs CR
 
 // ergo:go func Chunk[Slice ~[]E, E any](s Slice, n int) iter.Seq[Slice]
@@ -35,9 +37,13 @@ extern go slices.Compact func Compact[E comparable](s own []E) []E
 extern go slices.CompactFunc func CompactFunc[E, CR](s own []E, eq func(E, E) bool needs CR) []E needs CR
 
 // ergo:go func Compare[S ~[]E, E cmp.Ordered](s1 S, s2 S) int
+// ergo:reads s1 (vouched: a generic function, one body for every element type (Go prints no verdict for its declaration): it ranges over s1, reads s2[i] and compares the two with cmp.Compare)
+// ergo:reads s2 (vouched: a generic function, one body for every element type (Go prints no verdict for its declaration): it ranges over s1, reads s2[i] and compares the two with cmp.Compare)
 extern go slices.Compare func Compare[E ordered](s1 own []E, s2 own []E) int
 
 // ergo:go func CompareFunc[S1 ~[]E1, S2 ~[]E2, E1, E2 any](s1 S1, s2 S2, cmp func(E1, E2) int) int
+// ergo:reads s1 (vouched: a generic function, one body for every element type (Go prints no verdict for its declaration): it ranges over s1, reads s2[i] and passes the two to cmp by value)
+// ergo:reads s2 (vouched: a generic function, one body for every element type (Go prints no verdict for its declaration): it ranges over s1, reads s2[i] and passes the two to cmp by value)
 extern go slices.CompareFunc func CompareFunc[E1, E2, CR](s1 own []E1, s2 own []E2, cmp func(E1, E2) int needs CR) int needs CR
 
 // ergo:go func Concat[S ~[]E, E any](slices ...S) S
@@ -45,9 +51,11 @@ extern go slices.CompareFunc func CompareFunc[E1, E2, CR](s1 own []E1, s2 own []
 extern go slices.Concat func Concat[E](slices own [][]E) []E
 
 // ergo:go func Contains[S ~[]E, E comparable](s S, v E) bool
+// ergo:reads s (vouched: a generic function, one body for every element type (Go prints no verdict for its declaration): it is Index(s, v) >= 0)
 extern go slices.Contains func Contains[E comparable](s own []E, v own E) bool
 
 // ergo:go func ContainsFunc[S ~[]E, E any](s S, f func(E) bool) bool
+// ergo:reads s (vouched: a generic function, one body for every element type (Go prints no verdict for its declaration): it is IndexFunc(s, f) >= 0)
 extern go slices.ContainsFunc func ContainsFunc[E, CR](s own []E, f func(E) bool needs CR) bool needs CR
 
 // ergo:go func Delete[S ~[]E, E any](s S, i int, j int) S
@@ -57,18 +65,24 @@ extern go slices.Delete func Delete[E](s own []E, i int, j int) []E
 extern go slices.DeleteFunc func DeleteFunc[E, CR](s own []E, del func(E) bool needs CR) []E needs CR
 
 // ergo:go func Equal[S ~[]E, E comparable](s1 S, s2 S) bool
+// ergo:reads s1 (vouched: a generic function, one body for every element type (Go prints no verdict for its declaration): it compares the lengths, then ranges over s1 and compares each element with s2[i])
+// ergo:reads s2 (vouched: a generic function, one body for every element type (Go prints no verdict for its declaration): it compares the lengths, then ranges over s1 and compares each element with s2[i])
 extern go slices.Equal func Equal[E comparable](s1 own []E, s2 own []E) bool
 
 // ergo:go func EqualFunc[S1 ~[]E1, S2 ~[]E2, E1, E2 any](s1 S1, s2 S2, eq func(E1, E2) bool) bool
+// ergo:reads s1 (vouched: a generic function, one body for every element type (Go prints no verdict for its declaration): it compares the lengths, then ranges over s1 and passes each element and s2[i] to eq by value)
+// ergo:reads s2 (vouched: a generic function, one body for every element type (Go prints no verdict for its declaration): it compares the lengths, then ranges over s1 and passes each element and s2[i] to eq by value)
 extern go slices.EqualFunc func EqualFunc[E1, E2, CR](s1 own []E1, s2 own []E2, eq func(E1, E2) bool needs CR) bool needs CR
 
 // ergo:go func Grow[S ~[]E, E any](s S, n int) S
 extern go slices.Grow func Grow[E](s own []E, n int) []E
 
 // ergo:go func Index[S ~[]E, E comparable](s S, v E) int
+// ergo:reads s (vouched: a generic function, one body for every element type (Go prints no verdict for its declaration): it ranges over s and compares each element with v)
 extern go slices.Index func Index[E comparable](s own []E, v own E) int
 
 // ergo:go func IndexFunc[S ~[]E, E any](s S, f func(E) bool) int
+// ergo:reads s (vouched: a generic function, one body for every element type (Go prints no verdict for its declaration): it ranges over s and passes each element to f by value)
 extern go slices.IndexFunc func IndexFunc[E, CR](s own []E, f func(E) bool needs CR) int needs CR
 
 // ergo:go func Insert[S ~[]E, E any](s S, i int, v ...E) S
@@ -76,21 +90,27 @@ extern go slices.IndexFunc func IndexFunc[E, CR](s own []E, f func(E) bool needs
 extern go slices.Insert func Insert[E](s own []E, i int, v own []E) []E
 
 // ergo:go func IsSorted[S ~[]E, E cmp.Ordered](x S) bool
+// ergo:reads x (vouched: a generic function, one body for every element type (Go prints no verdict for its declaration): it ranges over x and compares x[i] with x[i-1])
 extern go slices.IsSorted func IsSorted[E ordered](x own []E) bool
 
 // ergo:go func IsSortedFunc[S ~[]E, E any](x S, cmp func(a E, b E) int) bool
+// ergo:reads x (vouched: a generic function, one body for every element type (Go prints no verdict for its declaration): it ranges over x and passes x[i] and x[i-1] to cmp by value)
 extern go slices.IsSortedFunc func IsSortedFunc[E, CR](x own []E, cmp func(E, E) int needs CR) bool needs CR
 
 // ergo:go func Max[S ~[]E, E cmp.Ordered](x S) E
+// ergo:reads x (vouched: a generic function, one body for every element type (Go prints no verdict for its declaration): it panics on an empty x, else ranges over x[1:] keeping the greatest element by value)
 extern go slices.Max func Max[E ordered](x own []E) E
 
 // ergo:go func MaxFunc[S ~[]E, E any](x S, cmp func(a E, b E) int) E
+// ergo:reads x (vouched: a generic function, one body for every element type (Go prints no verdict for its declaration): it panics on an empty x, else ranges over x[1:] passing each element and the greatest so far to cmp by value)
 extern go slices.MaxFunc func MaxFunc[E, CR](x own []E, cmp func(E, E) int needs CR) E needs CR
 
 // ergo:go func Min[S ~[]E, E cmp.Ordered](x S) E
+// ergo:reads x (vouched: a generic function, one body for every element type (Go prints no verdict for its declaration): it panics on an empty x, else ranges over x[1:] keeping the least element by value)
 extern go slices.Min func Min[E ordered](x own []E) E
 
 // ergo:go func MinFunc[S ~[]E, E any](x S, cmp func(a E, b E) int) E
+// ergo:reads x (vouched: a generic function, one body for every element type (Go prints no verdict for its declaration): it panics on an empty x, else ranges over x[1:] passing each element and the least so far to cmp by value)
 extern go slices.MinFunc func MinFunc[E, CR](x own []E, cmp func(E, E) int needs CR) E needs CR
 
 // ergo:go func Repeat[S ~[]E, E any](x S, count int) S
