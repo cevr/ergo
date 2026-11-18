@@ -55,7 +55,7 @@ func main() needs Console {
 // slice type fell back to the text emitter) and no range-law entry.
 //
 // Mutants it alone catches: lawindex-pruned (the writer prunes a
-// package-level law's entry its package still declares), lawindex-no-ledger
+// entry of a law its package still declares), lawindex-no-ledger
 // (a unit with only a range law reads no ledger).
 func TestRangeLawLedgerDrivesBuild(t *testing.T) {
 	saved, savedChecks := compilerIdentity, lawChecks
