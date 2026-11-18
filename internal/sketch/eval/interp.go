@@ -294,12 +294,17 @@ func (in *interp) call(fr *frame, at *syntax.CallExpr, fn *check.Func, targs []c
 	if at != nil && fr.info.Instances[at] != nil && len(fr.info.Instances[at].Witnesses) > 0 {
 		return nil, fr.unsupported(at, "a generic call whose type parameter an operation type constrains (%s) yet", fn.Name)
 	}
-	// Each type argument is read in the caller's substitution.
+	// Each type argument is read in the caller's substitution, with the
+	// package that wrote it (bound: the caller's, or the one that bound a
+	// type parameter the caller passes on).
 	var rt []rtype
+	var asks []*check.Package
 	for _, t := range targs {
 		rt = append(rt, fr.rt(t))
+		_, ask := bound(rtype{t, fr.env}, fr.pkg)
+		asks = append(asks, ask)
 	}
-	return in.callResolved(fr, at, fn, rt, args)
+	return in.callWith(fr, at, fn, rt, asks, args)
 }
 
 // callResolved is call with its type arguments already read. A std
@@ -307,6 +312,12 @@ func (in *interp) call(fr *frame, at *syntax.CallExpr, fn *check.Func, targs []c
 // one (natives.go); any other Go function is skipped. The callee sees
 // the caller's capabilities.
 func (in *interp) callResolved(fr *frame, at *syntax.CallExpr, fn *check.Func, targs []rtype, args []Value) (Value, *abrupt) {
+	return in.callWith(fr, at, fn, targs, nil, args)
+}
+
+// callWith is callResolved with asks, the package that wrote each type
+// argument (tenv.asks); nil asks are the caller's package.
+func (in *interp) callWith(fr *frame, at *syntax.CallExpr, fn *check.Func, targs []rtype, asks []*check.Package, args []Value) (Value, *abrupt) {
 	switch {
 	case check.AppendsString(fn):
 		if ab := in.charge(fr, at, 1); ab != nil {
@@ -352,7 +363,13 @@ func (in *interp) callResolved(fr *frame, at *syntax.CallExpr, fn *check.Func, t
 			ice("the generic call of %s has %d type arguments for %d parameters", fn.Name, len(targs), len(fn.Sig.TParams))
 		}
 		n := len(targs)
-		callee.env = &tenv{tps: fn.Sig.TParams[:n:n], args: targs[:n:n], ask: fr.pkg} // full slices: a bind appends to neither
+		if len(asks) != n {
+			asks = make([]*check.Package, n)
+			for i := range asks {
+				asks[i] = fr.pkg
+			}
+		}
+		callee.env = &tenv{tps: fn.Sig.TParams[:n:n], args: targs[:n:n], asks: asks[:n:n]} // full slices: a bind appends to neither
 	}
 	params := in.paramsOf(fn)
 	if len(params) != len(args) {

@@ -18,10 +18,22 @@ type tenv struct {
 	// generic declaration has few, so a scan finds one (ORACLE O33).
 	tps  []*check.TypeParam
 	args []rtype
-	// ask is the package whose code wrote args (the caller's): a value of
-	// a type parameter prints its type as that package writes it (types.md,
-	// Text forms 6; DTF2). Nil for a substitution no call made.
-	ask *check.Package
+	// asks are, by index, the packages whose code wrote args (the
+	// caller's, or the one that bound a type parameter the caller passed
+	// on): a value of a type parameter prints its type as that package
+	// writes it (types.md, Text forms 6; DTF2). Nil for a substitution no
+	// call made.
+	asks []*check.Package
+}
+
+// askOf is the package that wrote tp's argument in e, or nil.
+func (e *tenv) askOf(tp *check.TypeParam) *check.Package {
+	for i, p := range e.tps {
+		if p == tp && i < len(e.asks) {
+			return e.asks[i]
+		}
+	}
+	return nil
 }
 
 // bind makes tp stand for r.

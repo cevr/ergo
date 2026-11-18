@@ -43,8 +43,8 @@ func bound(r rtype, ask *check.Package) (rtype, *check.Package) {
 		if !has {
 			return r, ask
 		}
-		if r.env.ask != nil {
-			ask = r.env.ask
+		if a := r.env.askOf(tp); a != nil {
+			ask = a
 		}
 		r = b
 	}
