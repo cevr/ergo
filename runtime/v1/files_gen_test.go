@@ -171,6 +171,9 @@ func bodyLiteral(b Body) string {
 	if b.Pure {
 		fields = append(fields, "Pure: true")
 	}
+	if b.CallbacksOnly {
+		fields = append(fields, "CallbacksOnly: true")
+	}
 	if b.Host {
 		fields = append(fields, "Host: true")
 	}

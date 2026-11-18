@@ -36,6 +36,9 @@ type Body struct {
 	// (v1.Body.Pure): a call runs no capability, starts no task and calls
 	// no unknown code.
 	Pure bool
+	// CallbacksOnly: the body runs no unknown code but its function
+	// parameters, as its Go source shows (v1.Body.CallbacksOnly).
+	CallbacksOnly bool
 	// Host: the body is marked //ergo:host (v1.Body.Host).
 	Host bool
 	// Inert: the body reads its hidden arguments but acts on nothing
@@ -85,6 +88,7 @@ func BodyOf(f *Func) Body {
 	if body, err := v1.BodyIn(path, name); err == nil {
 		b.Known = true
 		b.Pure, b.Host, b.Hidden = body.Pure, body.Host, body.Hidden
+		b.CallbacksOnly = body.CallbacksOnly
 		b.FrameRelease = body.Release == "frame"
 		b.Value = valueBody(body)
 	}

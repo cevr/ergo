@@ -92,6 +92,15 @@ type Body struct {
 	// and calls no unknown code, so the checker's footprint treats the call
 	// as transparent (docs/spec/stdlib.md, Pure bodies).
 	Pure bool
+	// CallbacksOnly reports a function whose only unknown code is its own
+	// function parameters (callbacksOnly, read from its source): it calls
+	// them, its package's own functions and methods by the same rule,
+	// rt.PointRunning, a pure Go package, Go's builtins, and Lock or Unlock
+	// of a sync.Mutex field, and starts no goroutine. The checker's
+	// footprint takes a call of it as running its callbacks' frames and
+	// nothing else (check.callbackCall; FORK POLL-LEAF): sync.Modify's
+	// RefModify.
+	CallbacksOnly bool
 	// Host reports a body marked //ergo:host: it reaches host state (a
 	// file, a stream, the environment, a process, the clock, the host's
 	// random source), so a std function that calls it holds the host
@@ -461,6 +470,107 @@ func StartsTasks(path, name string) (starts, known bool) {
 	return true, false
 }
 
+// callbacksOnly reports whether the function g, of shape b, runs no unknown
+// code but its own function parameters (Body.CallbacksOnly). It takes no
+// hidden parameter (no task: it never polls) and at least one function,
+// whose shape takes none either. Every call in its body is one of:
+//   - a call of one of those parameters (in its own body only);
+//   - a Go builtin (panic, len, …);
+//   - rt.PointRunning, the explorer's scheduling point;
+//   - a member of a pure Go package (PureImports);
+//   - Lock or Unlock on a field whose type is sync.Mutex or sync.RWMutex;
+//   - a function or method of the package, whose body is held to the same
+//     rule with no callback of its own (every method of that name).
+//
+// A go statement, a function literal or any other call (a function value,
+// an interface's method, another package's function) refuses it. The rule
+// reads syntax only, so it errs toward refusing.
+func callbacksOnly(g goDecl, b Body) bool {
+	if g.fn.Recv != nil || len(b.Hidden) > 0 || g.index == nil {
+		return false
+	}
+	var callbacks []string
+	for _, p := range b.Params {
+		if p.Func != nil && len(p.Func.Hidden) > 0 {
+			return false
+		}
+	}
+	for _, field := range g.fn.Type.Params.List {
+		if _, ok := field.Type.(*ast.FuncType); ok {
+			for _, id := range field.Names {
+				callbacks = append(callbacks, id.Name)
+			}
+		}
+	}
+	if len(callbacks) == 0 {
+		return false
+	}
+	ok := true
+	seen := map[ast.Node]bool{}
+	var walk func(body ast.Node, locals map[string]string, callbacks []string)
+	walk = func(body ast.Node, locals map[string]string, callbacks []string) {
+		if seen[body] {
+			return
+		}
+		seen[body] = true
+		ast.Inspect(body, func(n ast.Node) bool {
+			if !ok {
+				return false
+			}
+			switch n := n.(type) {
+			case *ast.GoStmt, *ast.FuncLit:
+				ok = false
+			case *ast.CallExpr:
+				switch fn := ast.Unparen(n.Fun).(type) {
+				case *ast.Ident:
+					switch {
+					case slices.Contains(callbacks, fn.Name), types.Universe.Lookup(fn.Name) != nil:
+					case len(g.index.funcs[fn.Name]) > 0:
+						for _, d := range g.index.funcs[fn.Name] {
+							walk(d.node.(*ast.FuncDecl).Body, d.locals, nil)
+						}
+					default:
+						ok = false
+					}
+				case *ast.IndexExpr, *ast.IndexListExpr:
+					ok = false // an instantiated call: read the plain form only
+				case *ast.SelectorExpr:
+					ok = callbackSelector(fn, locals, g.index, func(m reachDecl) { walk(m.node.(*ast.FuncDecl).Body, m.locals, nil) })
+				default:
+					ok = false
+				}
+			}
+			return ok
+		})
+	}
+	walk(g.fn.Body, g.locals, callbacks)
+	return ok
+}
+
+// callbackSelector reports whether the call of fn, a selector, keeps a
+// body callbacksOnly: rt.PointRunning, a pure Go package's member, Lock or
+// Unlock of a mutex field, or a method of the package (each one walked by
+// method).
+func callbackSelector(fn *ast.SelectorExpr, locals map[string]string, index *declIndex, method func(reachDecl)) bool {
+	if id, ok := fn.X.(*ast.Ident); ok {
+		if p, ok := locals[id.Name]; ok {
+			return p == rtPath && fn.Sel.Name == "PointRunning" || slices.Contains(PureImports, p)
+		}
+	}
+	if fn.Sel.Name == "Lock" || fn.Sel.Name == "Unlock" {
+		if f, ok := fn.X.(*ast.SelectorExpr); ok {
+			ts := index.fields[f.Sel.Name]
+			return len(ts) > 0 && !slices.ContainsFunc(ts, func(t string) bool { return t != "sync.Mutex" && t != "sync.RWMutex" })
+		}
+		return false
+	}
+	ms := index.methods[fn.Sel.Name]
+	for _, m := range ms {
+		method(m)
+	}
+	return len(ms) > 0
+}
+
 // PackageOf returns the import path of the package of runtime/v1 or its
 // leaves that declares the exported Go declaration name ("HexEncode",
 // "Stream.IntN", "HexMalformed"), or "" when none does.
@@ -528,6 +638,11 @@ type goDecl struct {
 // the graph hostReach walks.
 type declIndex struct {
 	funcs, vars map[string][]reachDecl
+	// methods are the package's methods by name, of any type, exported or
+	// not; fields are the types of its struct fields by field name, as
+	// written (callbacksOnly).
+	methods map[string][]reachDecl
+	fields  map[string][]string
 }
 
 // reachDecl is one declaration that hostReach may visit.
@@ -667,7 +782,7 @@ func parseDeclsIn(fsys fs.FS, own bool, pkg string) (goDecls, error) {
 	}
 	decls := goDecls{}
 	values := map[string]bool{}
-	index := &declIndex{funcs: map[string][]reachDecl{}, vars: map[string][]reachDecl{}}
+	index := &declIndex{funcs: map[string][]reachDecl{}, vars: map[string][]reachDecl{}, methods: map[string][]reachDecl{}, fields: map[string][]string{}}
 	fset := token.NewFileSet()
 	for _, name := range names {
 		if strings.HasSuffix(name, "_test.go") {
@@ -706,6 +821,13 @@ func parseDeclsIn(fsys fs.FS, own bool, pkg string) (goDecls, error) {
 		for _, d := range f.Decls {
 			if gd, ok := d.(*ast.GenDecl); ok && gd.Tok == token.TYPE {
 				for _, s := range gd.Specs {
+					if st, ok := s.(*ast.TypeSpec).Type.(*ast.StructType); ok {
+						for _, field := range st.Fields.List {
+							for _, n := range field.Names {
+								index.fields[n.Name] = append(index.fields[n.Name], types.ExprString(field.Type))
+							}
+						}
+					}
 					if ts := s.(*ast.TypeSpec); ts.Name.IsExported() {
 						decls[ts.Name.Name] = goDecl{pkg: pkg, typ: ts, q: q, imports: imports, locals: locals, values: values, index: index}
 					}
@@ -731,6 +853,8 @@ func parseDeclsIn(fsys fs.FS, own bool, pkg string) (goDecls, error) {
 			if fn.Recv == nil {
 				values[fn.Name.Name] = true
 				index.funcs[fn.Name.Name] = append(index.funcs[fn.Name.Name], reachDecl{fn, locals})
+			} else {
+				index.methods[fn.Name.Name] = append(index.methods[fn.Name.Name], reachDecl{fn, locals})
 			}
 			if !fn.Name.IsExported() {
 				continue
@@ -798,6 +922,7 @@ func (d goDecls) body(name string) (Body, error) {
 		}
 		b.Pure = true
 	}
+	b.CallbacksOnly = !b.Host && callbacksOnly(g, b)
 	if !b.Host {
 		if via := hostReach(g); via != "" {
 			return Body{}, fmt.Errorf("runtime/v1: %s reaches host state (%s) but is not marked %s", name, via, HostMark)

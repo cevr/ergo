@@ -29,7 +29,10 @@ import (
 // opaque: a function value, an operation of an operation-type value (a
 // queue's Push, a Task's Wait, a program's own operation type), and a host
 // function, whose body is Go. A std extern whose Go body is marked pure is
-// the exception: its call runs nothing a footprint counts. A for-in over a Seq calls the Seq, a function
+// the exception: its call runs nothing a footprint counts. So is a std
+// extern whose Go body runs only its function parameters
+// (v1.Body.CallbacksOnly, read from the body's source: sync.Modify): its call runs its callbacks' frames and
+// nothing else (callbackCall). A for-in over a Seq calls the Seq, a function
 // value, so it is opaque too. Recursive frames join to the least fixpoint,
 // one strongly connected component at a time, so the work is linear in the
 // bodies and the call edges.
@@ -150,6 +153,9 @@ type footprinter struct {
 	// holeVars are the non-escaping function parameters of the package's
 	// functions: a call of one is a hole of its frame, not opaque (H2-fp).
 	holeVars map[*Var]bool
+	// callbacks are the nodes of the callback-only externs a call reaches
+	// (callbackNode), nil for one that does not qualify.
+	callbacks map[*Func]*fpNode
 }
 
 // footprints records Info.Footprints once every body is final (finishInfo).
@@ -598,7 +604,7 @@ func (fp *footprinter) call(n *fpNode, x *syntax.CallExpr, c *Call) {
 		}
 		n.opaque = true
 	case CallFunc:
-		if !fp.foreign && fp.knownCall(n, x, c) {
+		if !fp.foreign && (fp.knownCall(n, x, c) || fp.callbackCall(n, x, c)) {
 			return
 		}
 		fp.runs(n, c.Func, c.StartsTask)
@@ -735,6 +741,76 @@ func (fp *footprinter) knownCall(n *fpNode, x *syntax.CallExpr, c *Call) bool {
 // non-escaping function. An escaping parameter may run after the call
 // returns or on another task, so its argument stays unknown code.
 func fpParam(t Type) bool { return nonEscaping(t) }
+
+// callbackCall adds a call of a std extern whose runtime/v1 body runs only
+// its function parameters (Body.CallbacksOnly, which runtime/v1 computes from its source: sync.Modify's RefModify) as a
+// known call: the body's own effects are none, and each callback's
+// argument fills its hole, a literal's frame or a named function's
+// footprint (FORK POLL-LEAF). A callback the call passes as an unknown
+// value leaves it opaque, as before. It reports false for every other
+// call, and for a body with a function parameter whose argument may
+// escape (fpParam), whose run is not the call's own.
+func (fp *footprinter) callbackCall(n *fpNode, x *syntax.CallExpr, c *Call) bool {
+	f := c.Func
+	if f == nil || f.Decl == nil || f.Decl.Extern == nil || f.Sig == nil || c.StartsTask || x.Trailing != nil {
+		return false
+	}
+	if b := BodyOf(f); !b.Known || !b.CallbacksOnly {
+		return false
+	}
+	to := fp.callbackNode(f)
+	if to == nil {
+		return false
+	}
+	ops := make([]syntax.Node, 0, len(x.Args)+1)
+	if c.Recv != nil {
+		ops = append(ops, c.Recv)
+	}
+	for _, a := range x.Args {
+		ops = append(ops, a)
+	}
+	args := make([]*fpArg, len(f.Sig.Params))
+	for i, p := range f.Sig.Params {
+		if i < len(ops) && fpParam(p.Type) {
+			args[i] = fp.arg(ops[i])
+		}
+	}
+	n.calls = append(n.calls, fpCall{to: to, args: args})
+	return true
+}
+
+// callbackNode is the node of the extern f (callbackCall): no effect of
+// its own, and a hole for each function parameter. It is nil when a
+// function parameter has no name or may escape. It is made once per
+// function.
+func (fp *footprinter) callbackNode(f *Func) *fpNode {
+	if m, ok := fp.callbacks[f]; ok {
+		return m
+	}
+	if fp.callbacks == nil {
+		fp.callbacks = map[*Func]*fpNode{}
+	}
+	if f.Pkg == nil || f.Pkg.Info == nil {
+		fp.callbacks[f] = nil
+		return nil
+	}
+	params := declParams(f.Pkg.Info, f.Decl)
+	holes := map[*Var]bool{}
+	for i, p := range f.Sig.Params {
+		if _, fn := under(p.Type).(*Signature); !fn {
+			continue
+		}
+		if !fpParam(p.Type) || i >= len(params) || params[i] == nil {
+			fp.callbacks[f] = nil
+			return nil
+		}
+		holes[params[i]] = true
+	}
+	m := fp.node(f)
+	m.params, m.holes = params, holes
+	fp.callbacks[f] = m
+	return m
+}
 
 // importedFunc is the node of an imported function f whose package
 // recorded the footprint g: g less its parameters' arguments, with a hole
