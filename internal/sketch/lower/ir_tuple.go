@@ -159,10 +159,12 @@ func readsTdef(e *irExpr, def *irStmt) bool {
 // its address, which Go's escape analysis puts on the heap as it does
 // new(T)'s. A var in a loop's body is a new variable each iteration, as
 // each call is a new cell (IR-GOMETHOD: std atomic's NewInt64 and
-// NewBool). go.Is and go.As stay the emitter's.
+// NewBool). It is told by its checked shape, a CallGoError with a type
+// and no operand (check/gonew.go): go.Is has no type, go.As and go.New(v)
+// take an operand, and those stay the emitter's.
 func (b *irBuilder) goNew(x *syntax.CallExpr, c *check.Call, p irPos) ([]*irStmt, *irExpr, bool) {
-	if c.Name != "go.New" || c.Type == nil || len(x.Args) != 0 {
-		irNo("go.Is or go.As")
+	if c.Type == nil || len(x.Args) != 0 {
+		irNo("go.Is, go.As or go.New(v)")
 	}
 	v := b.temp("cell", b.goType(c.Type, x), p)
 	return []*irStmt{{K: "var", Pos: p, Local: v}}, &irExpr{K: "addr", Pos: p, X: &irExpr{K: "local", Pos: p, I: v}}, false
