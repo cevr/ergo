@@ -169,6 +169,7 @@ func (l *lowerer) nameTests() {
 			key, base, _ := l.litKey(t)
 			l.pkgName(key, base)
 		})
+		l.reserveRunnerText(t) // ir_literal.go (DTF4): the IR path's text
 	}
 	reserveGen := func(t check.Type) {
 		l.genNamed(t, map[check.Type]bool{}, func(n *check.Named) { l.genName(n) })
@@ -253,6 +254,10 @@ func (l *lowerer) nameTests() {
 			syntax.Inspect(r.Law.Decl, func(n syntax.Node) bool {
 				if a, ok := n.(*syntax.AssertStmt); ok {
 					l.pkgName(assertShowKey(a), "ergoAssertShow")
+					if _, lt, rt, shown := l.assertShown(a.X); shown {
+						reserveLit(lt) // DTF4: the text functions it shows
+						reserveLit(rt)
+					}
 				}
 				return true
 			})
@@ -672,7 +677,7 @@ func (fc *funcCtx) assertCompare(x *syntax.BinaryExpr, lt, rt check.Type, text s
 		}
 	}
 	l := fc.l
-	failure = text + " + " + strconv.Quote(": left ") + " + " + l.litExpr(lt, parts[0], x) + " + " + strconv.Quote(", right ") + " + " + l.litExpr(rt, parts[1], x)
+	failure = text + " + " + strconv.Quote(": left ") + " + " + l.runnerText(lt, parts[0], x) + " + " + strconv.Quote(", right ") + " + " + l.runnerText(rt, parts[1], x)
 	if isStringLike(lt) && isStringLike(rt) {
 		failure += " + " + l.helper("AssertDiff") + "(string(" + parts[0] + "), string(" + parts[1] + "))"
 	}
@@ -732,13 +737,17 @@ func (l *lowerer) typedExpr(x syntax.Expr) (check.Type, bool) {
 // defined type of the package under test over printable types. A type of
 // another package, of std or of the prelude, an operation type, a function,
 // a borrow and a machine have none here, so their asserts show only the
-// source text, as before.
+// source text, as before. An array has one on the IR path only, whose
+// text functions print it (ir_literal.go, DTF4), unless a complex value,
+// which only the emitter's literal prints, is in it.
 func (l *lowerer) printable(t check.Type, seen map[*check.Named]bool) bool {
 	switch u := t.(type) {
 	case *check.Basic:
 		return true
 	case *check.Slice:
 		return l.printable(u.Elem, seen)
+	case *check.Array:
+		return l.ir != nil && !l.holdsComplex(u.Elem, map[string]bool{}) && l.printable(u.Elem, seen)
 	case *check.Map:
 		return l.printable(u.Key, seen) && l.printable(u.Elem, seen)
 	case *check.Tuple:
@@ -779,7 +788,7 @@ func (l *lowerer) printable(t check.Type, seen map[*check.Named]bool) bool {
 				}
 			}
 			return true
-		case *check.Basic, *check.Slice, *check.Map, *check.Tuple:
+		case *check.Basic, *check.Slice, *check.Array, *check.Map, *check.Tuple:
 			return l.printable(under, seen)
 		}
 	}
@@ -969,7 +978,7 @@ func (l *lowerer) testRun(b *strings.Builder, t *check.Test, scope *namer, env, 
 			if k == 0 {
 				sep = ": "
 			}
-			shown = append(shown, strconv.Quote(sep+v.Name+" = "), l.litExpr(v.Type, a, t.Decl))
+			shown = append(shown, strconv.Quote(sep+v.Name+" = "), l.runnerText(v.Type, a, t.Decl))
 		}
 		b.WriteString("\t\t\treturn func() string { return " + strings.Join(shown, " + ") + " }, func() error { return " + l.testFunc(t) + "(" + strings.Join(args, ", ") + ") }\n\t\t\t})\n")
 		b.WriteString("\t\t}\n")
@@ -1122,7 +1131,7 @@ func (l *lowerer) lawTarget(b *strings.Builder, law *check.Law, label string, bd
 					a := inner.alloc(v.Name)
 					b.WriteString("\t\t\t" + a + " := " + l.genExpr(v.Type, r, strconv.Itoa(testDepth), inner, law.Decl) + "\n")
 					cargs = append(cargs, a)
-					shownArgs = append(shownArgs, l.litExpr(v.Type, a, law.Decl))
+					shownArgs = append(shownArgs, l.runnerText(v.Type, a, law.Decl))
 				}
 				b.WriteString("\t\t\t" + pv + ", _ := " + fc.funcValue(ctor, ctor.Sig, law.Decl, nil) + "(" + strings.Join(cargs, ", ") + ")\n")
 				call := strconv.Quote(sep + name + " = " + ctor.Name + "(")
@@ -1132,7 +1141,7 @@ func (l *lowerer) lawTarget(b *strings.Builder, law *check.Law, label string, bd
 				shown = append(shown, call, strconv.Quote(")"))
 			} else {
 				b.WriteString("\t\t\t" + pv + " := " + l.genExpr(p.Type, r, strconv.Itoa(testDepth), inner, law.Decl) + "\n")
-				shown = append(shown, strconv.Quote(sep+name+" = "), l.litExpr(p.Type, pv, law.Decl))
+				shown = append(shown, strconv.Quote(sep+name+" = "), l.runnerText(p.Type, pv, law.Decl))
 			}
 			sep = ", "
 			if p.Ptr {
@@ -1186,7 +1195,7 @@ func (l *lowerer) lawTarget(b *strings.Builder, law *check.Law, label string, bd
 			}
 			b.WriteString("\t\t\t" + a + " := " + gen + "\n")
 			args = append(args, a)
-			shown = append(shown, strconv.Quote(sep+v.Name+" = "), l.litExpr(vt, a, law.Decl))
+			shown = append(shown, strconv.Quote(sep+v.Name+" = "), l.runnerText(vt, a, law.Decl))
 			sep = ", "
 		}
 		prefix := ""

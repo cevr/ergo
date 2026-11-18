@@ -83,7 +83,7 @@ func (l *lowerer) lawContextRuns(b *strings.Builder, lr check.LawRun, scope *nam
 			a := inner.alloc(base)
 			b.WriteString("\t\t\t" + a + " := " + l.genExpr(vt, r, strconv.Itoa(testDepth), inner, law.Decl) + "\n")
 			args = append(args, a)
-			shown = append(shown, strconv.Quote(sep+v.Name+" = "), l.litExpr(vt, a, law.Decl))
+			shown = append(shown, strconv.Quote(sep+v.Name+" = "), l.runnerText(vt, a, law.Decl))
 			sep = ", "
 		}
 		build := l.contextBuilder(lc.With, law.Decl)

@@ -138,7 +138,7 @@ func (l *lowerer) rewriteFunc(law *check.Law, name string, list []syntax.Stmt, r
 				fc.line(l.keyStmt(t, "(&"+k+")", v, law.Decl))
 				text = "string(" + k + ".Bytes())"
 			} else if l.printable(t, map[*check.Named]bool{}) {
-				text = l.litExpr(t, v, law.Decl)
+				text = l.runnerText(t, v, law.Decl)
 			} else {
 				fc.line("_ = " + v)
 			}
@@ -206,7 +206,7 @@ func (l *lowerer) rewriteRuns(b *strings.Builder, law *check.Law, label string, 
 				a := inner.alloc(v.Name)
 				w(a + " := " + l.genExpr(v.Type, r, depth, inner, law.Decl))
 				cargs = append(cargs, a)
-				cshown = append(cshown, l.litExpr(v.Type, a, law.Decl))
+				cshown = append(cshown, l.runnerText(v.Type, a, law.Decl))
 			}
 			call := strconv.Quote(": provider = " + ctor.Name + "(")
 			if len(cshown) > 0 {
@@ -286,7 +286,7 @@ func (l *lowerer) rewriteCompare(b *strings.Builder, law *check.Law, label strin
 			}
 		}
 		args = append(args, a)
-		shown = append(shown, strconv.Quote(", "+v.Name+" = "), l.litExpr(v.Type, a, law.Decl))
+		shown = append(shown, strconv.Quote(", "+v.Name+" = "), l.runnerText(v.Type, a, law.Decl))
 	}
 	// The prefix and the continuation: drawn operations, each a closure
 	// over its drawn arguments that calls it on a provider and returns
@@ -317,7 +317,7 @@ func (l *lowerer) rewriteCompare(b *strings.Builder, law *check.Law, label strin
 					a := inner.alloc("a")
 					w("\t\t" + a + " := " + l.genExpr(prm.Type, r, depth, inner, law.Decl))
 					margs = append(margs, a)
-					mshown = append(mshown, l.litExpr(prm.Type, a, law.Decl))
+					mshown = append(mshown, l.runnerText(prm.Type, a, law.Decl))
 				}
 				text := strconv.Quote(m.Name + "(")
 				if len(mshown) > 0 {
@@ -393,12 +393,12 @@ func (l *lowerer) rewriteObserve(m *check.Method, pv, task string, args []string
 	switch {
 	case result != nil && fallible:
 		if shown {
-			return "v, err := " + call + "; if err != nil { return \"fails \" + err.Error() }; return " + l.litExpr(result, "v", site)
+			return "v, err := " + call + "; if err != nil { return \"fails \" + err.Error() }; return " + l.runnerText(result, "v", site)
 		}
 		return "_, err := " + call + "; if err != nil { return \"fails \" + err.Error() }; return \"\""
 	case result != nil:
 		if shown {
-			return "return " + l.litExpr(result, call, site)
+			return "return " + l.runnerText(result, call, site)
 		}
 		return "_ = " + call + "; return \"\""
 	case fallible:
@@ -457,7 +457,7 @@ func (l *lowerer) drawPrefix(b *strings.Builder, law *check.Law, p check.LawProv
 				a := inner.alloc("a")
 				w("\t\t" + a + " := " + l.genExpr(prm.Type, r, depth, inner, law.Decl))
 				margs = append(margs, a)
-				mshown = append(mshown, l.litExpr(prm.Type, a, law.Decl))
+				mshown = append(mshown, l.runnerText(prm.Type, a, law.Decl))
 			}
 			text := strconv.Quote(m.Name + "(")
 			if len(mshown) > 0 {
