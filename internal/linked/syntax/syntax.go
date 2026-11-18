@@ -621,15 +621,15 @@ var ergoDecls = [...]ergoDecl{
 	{Name: "parser.endsInNeeds", File: "syntax/parse_type.ergo", Line: 306, End: 324},
 	{Name: "parser.parseParamEntry", File: "syntax/parse_type.ergo", Line: 345, End: 400},
 	{Name: "parser.parseType", File: "syntax/parse_type.ergo", Line: 420, End: 425},
-	{Name: "parser.parseType1", File: "syntax/parse_type.ergo", Line: 427, End: 525},
-	{Name: "parser.parseFuncType", File: "syntax/parse_type.ergo", Line: 527, End: 533},
-	{Name: "parser.parseTypeName", File: "syntax/parse_type.ergo", Line: 552, End: 574},
-	{Name: "parser.parseCapabilityName", File: "syntax/parse_type.ergo", Line: 578, End: 595},
-	{Name: "parser.parseTypeArgs", File: "syntax/parse_type.ergo", Line: 597, End: 614},
-	{Name: "parser.parseTypeArg", File: "syntax/parse_type.ergo", Line: 617, End: 626},
-	{Name: "parser.parseContextLit", File: "syntax/parse_type.ergo", Line: 632, End: 639},
-	{Name: "parser.parseContextBody", File: "syntax/parse_type.ergo", Line: 642, End: 685},
-	{Name: "parser.keysContinue", File: "syntax/parse_type.ergo", Line: 689, End: 727},
+	{Name: "parser.parseType1", File: "syntax/parse_type.ergo", Line: 427, End: 526},
+	{Name: "parser.parseFuncType", File: "syntax/parse_type.ergo", Line: 528, End: 534},
+	{Name: "parser.parseTypeName", File: "syntax/parse_type.ergo", Line: 553, End: 575},
+	{Name: "parser.parseCapabilityName", File: "syntax/parse_type.ergo", Line: 579, End: 596},
+	{Name: "parser.parseTypeArgs", File: "syntax/parse_type.ergo", Line: 598, End: 615},
+	{Name: "parser.parseTypeArg", File: "syntax/parse_type.ergo", Line: 618, End: 627},
+	{Name: "parser.parseContextLit", File: "syntax/parse_type.ergo", Line: 633, End: 640},
+	{Name: "parser.parseContextBody", File: "syntax/parse_type.ergo", Line: 643, End: 686},
+	{Name: "parser.keysContinue", File: "syntax/parse_type.ergo", Line: 690, End: 728},
 	{Name: "Tree.NameOf", File: "syntax/readers.ergo", Line: 10, End: 14},
 	{Name: "Tree.BasicLitOf", File: "syntax/readers.ergo", Line: 17, End: 21},
 	{Name: "Tree.SelectorExprOf", File: "syntax/readers.ergo", Line: 24, End: 29},
@@ -980,23 +980,23 @@ var ergoInlines = [...]struct{ Call, Parent int }{
 	{Call: 14, Parent: -1},
 	{Call: 15, Parent: -1},
 	{Call: 20, Parent: -1},
-	{Call: 2688, Parent: 32},
+	{Call: 2690, Parent: 32},
 	{Call: 23, Parent: -1},
-	{Call: 2688, Parent: 34},
+	{Call: 2690, Parent: 34},
 	{Call: 22, Parent: -1},
 	{Call: 30, Parent: 36},
-	{Call: 2668, Parent: 37},
+	{Call: 2670, Parent: 37},
 	{Call: 24, Parent: -1},
 	{Call: 27, Parent: -1},
-	{Call: 2688, Parent: 40},
+	{Call: 2690, Parent: 40},
 	{Call: 28, Parent: -1},
 	{Call: 30, Parent: 42},
-	{Call: 2668, Parent: 43},
+	{Call: 2670, Parent: 43},
 	{Call: 30, Parent: -1},
-	{Call: 2668, Parent: 45},
+	{Call: 2670, Parent: 45},
 	{Call: 33, Parent: -1},
 	{Call: 37, Parent: -1},
-	{Call: 2688, Parent: 48},
+	{Call: 2690, Parent: 48},
 	{Call: 38, Parent: -1},
 	{Call: 6, Parent: 50},
 	{Call: 534, Parent: 51},
@@ -1201,7 +1201,7 @@ var ergoInlines = [...]struct{ Call, Parent int }{
 	{Call: 376, Parent: -1},
 	{Call: 374, Parent: -1},
 	{Call: 382, Parent: -1},
-	{Call: 2688, Parent: 253},
+	{Call: 2690, Parent: 253},
 	{Call: 381, Parent: -1},
 	{Call: 534, Parent: 255},
 	{Call: 523, Parent: 256},
@@ -1238,7 +1238,7 @@ var ergoInlines = [...]struct{ Call, Parent int }{
 	{Call: 433, Parent: -1},
 	{Call: 441, Parent: -1},
 	{Call: 446, Parent: -1},
-	{Call: 2688, Parent: 290},
+	{Call: 2690, Parent: 290},
 	{Call: 447, Parent: -1},
 	{Call: 452, Parent: -1},
 	{Call: 450, Parent: -1},
@@ -1286,13 +1286,13 @@ var ergoInlines = [...]struct{ Call, Parent int }{
 	{Call: 486, Parent: -1},
 	{Call: 494, Parent: -1},
 	{Call: 498, Parent: -1},
-	{Call: 2646, Parent: 338},
+	{Call: 2648, Parent: 338},
 	{Call: 499, Parent: -1},
-	{Call: 2647, Parent: 340},
+	{Call: 2649, Parent: 340},
 	{Call: 500, Parent: -1},
-	{Call: 2648, Parent: 342},
+	{Call: 2650, Parent: 342},
 	{Call: 501, Parent: -1},
-	{Call: 2649, Parent: 344},
+	{Call: 2651, Parent: 344},
 	{Call: 507, Parent: -1},
 	{Call: 545, Parent: 346},
 	{Call: 508, Parent: -1},
@@ -1320,351 +1320,351 @@ var ergoInlines = [...]struct{ Call, Parent int }{
 	{Call: 524, Parent: 365},
 	{Call: 547, Parent: 370},
 	{Call: 538, Parent: -1},
-	{Call: 2541, Parent: -1},
-	{Call: 2542, Parent: -1},
-	{Call: 2688, Parent: -1},
-	{Call: 2668, Parent: -1},
-	{Call: 2693, Parent: -1},
-	{Call: 2694, Parent: -1},
-	{Call: 1955, Parent: 378},
+	{Call: 2543, Parent: -1},
+	{Call: 2544, Parent: -1},
+	{Call: 2690, Parent: -1},
+	{Call: 2670, Parent: -1},
 	{Call: 2695, Parent: -1},
-	{Call: 1956, Parent: 380},
 	{Call: 2696, Parent: -1},
-	{Call: 1957, Parent: 382},
-	{Call: 1958, Parent: 382},
-	{Call: 2689, Parent: 384},
-	{Call: 1959, Parent: 382},
-	{Call: 2689, Parent: 386},
+	{Call: 1957, Parent: 378},
 	{Call: 2697, Parent: -1},
-	{Call: 1960, Parent: 388},
-	{Call: 1961, Parent: 388},
-	{Call: 2689, Parent: 390},
-	{Call: 1969, Parent: 388},
-	{Call: 2690, Parent: 392},
-	{Call: 2692, Parent: 392},
-	{Call: 2691, Parent: 392},
+	{Call: 1958, Parent: 380},
 	{Call: 2698, Parent: -1},
-	{Call: 1973, Parent: 396},
-	{Call: 1974, Parent: 396},
-	{Call: 2689, Parent: 398},
-	{Call: 1975, Parent: 396},
-	{Call: 2689, Parent: 400},
+	{Call: 1959, Parent: 382},
+	{Call: 1960, Parent: 382},
+	{Call: 2691, Parent: 384},
+	{Call: 1961, Parent: 382},
+	{Call: 2691, Parent: 386},
 	{Call: 2699, Parent: -1},
-	{Call: 1976, Parent: 402},
-	{Call: 1977, Parent: 402},
-	{Call: 2689, Parent: 404},
+	{Call: 1962, Parent: 388},
+	{Call: 1963, Parent: 388},
+	{Call: 2691, Parent: 390},
+	{Call: 1971, Parent: 388},
+	{Call: 2692, Parent: 392},
+	{Call: 2694, Parent: 392},
+	{Call: 2693, Parent: 392},
 	{Call: 2700, Parent: -1},
-	{Call: 1978, Parent: 406},
-	{Call: 1979, Parent: 406},
-	{Call: 2689, Parent: 408},
+	{Call: 1975, Parent: 396},
+	{Call: 1976, Parent: 396},
+	{Call: 2691, Parent: 398},
+	{Call: 1977, Parent: 396},
+	{Call: 2691, Parent: 400},
 	{Call: 2701, Parent: -1},
-	{Call: 1980, Parent: 410},
-	{Call: 1981, Parent: 410},
-	{Call: 2689, Parent: 412},
+	{Call: 1978, Parent: 402},
+	{Call: 1979, Parent: 402},
+	{Call: 2691, Parent: 404},
 	{Call: 2702, Parent: -1},
-	{Call: 1982, Parent: 414},
-	{Call: 1983, Parent: 414},
-	{Call: 2689, Parent: 416},
+	{Call: 1980, Parent: 406},
+	{Call: 1981, Parent: 406},
+	{Call: 2691, Parent: 408},
 	{Call: 2703, Parent: -1},
-	{Call: 1984, Parent: 418},
-	{Call: 1985, Parent: 418},
-	{Call: 2689, Parent: 420},
+	{Call: 1982, Parent: 410},
+	{Call: 1983, Parent: 410},
+	{Call: 2691, Parent: 412},
 	{Call: 2704, Parent: -1},
-	{Call: 1986, Parent: 422},
-	{Call: 1987, Parent: 422},
-	{Call: 2689, Parent: 424},
-	{Call: 1988, Parent: 422},
-	{Call: 2689, Parent: 426},
+	{Call: 1984, Parent: 414},
+	{Call: 1985, Parent: 414},
+	{Call: 2691, Parent: 416},
 	{Call: 2705, Parent: -1},
-	{Call: 1989, Parent: 428},
-	{Call: 1990, Parent: 428},
-	{Call: 2690, Parent: 430},
-	{Call: 2692, Parent: 430},
-	{Call: 2691, Parent: 430},
+	{Call: 1986, Parent: 418},
+	{Call: 1987, Parent: 418},
+	{Call: 2691, Parent: 420},
 	{Call: 2706, Parent: -1},
-	{Call: 1991, Parent: 434},
+	{Call: 1988, Parent: 422},
+	{Call: 1989, Parent: 422},
+	{Call: 2691, Parent: 424},
+	{Call: 1990, Parent: 422},
+	{Call: 2691, Parent: 426},
 	{Call: 2707, Parent: -1},
-	{Call: 1992, Parent: 436},
-	{Call: 1993, Parent: 436},
-	{Call: 2689, Parent: 438},
+	{Call: 1991, Parent: 428},
+	{Call: 1992, Parent: 428},
+	{Call: 2692, Parent: 430},
+	{Call: 2694, Parent: 430},
+	{Call: 2693, Parent: 430},
 	{Call: 2708, Parent: -1},
-	{Call: 1994, Parent: 440},
+	{Call: 1993, Parent: 434},
 	{Call: 2709, Parent: -1},
-	{Call: 1995, Parent: 442},
+	{Call: 1994, Parent: 436},
+	{Call: 1995, Parent: 436},
+	{Call: 2691, Parent: 438},
 	{Call: 2710, Parent: -1},
-	{Call: 1999, Parent: 444},
-	{Call: 2000, Parent: 444},
-	{Call: 2689, Parent: 446},
-	{Call: 2002, Parent: 444},
-	{Call: 2689, Parent: 448},
-	{Call: 2006, Parent: 444},
-	{Call: 2690, Parent: 450},
-	{Call: 2692, Parent: 450},
-	{Call: 2691, Parent: 450},
+	{Call: 1996, Parent: 440},
 	{Call: 2711, Parent: -1},
-	{Call: 2008, Parent: 454},
-	{Call: 2009, Parent: 454},
-	{Call: 2689, Parent: 456},
+	{Call: 1997, Parent: 442},
 	{Call: 2712, Parent: -1},
-	{Call: 2015, Parent: 458},
-	{Call: 2016, Parent: 458},
-	{Call: 2689, Parent: 460},
+	{Call: 2001, Parent: 444},
+	{Call: 2002, Parent: 444},
+	{Call: 2691, Parent: 446},
+	{Call: 2004, Parent: 444},
+	{Call: 2691, Parent: 448},
+	{Call: 2008, Parent: 444},
+	{Call: 2692, Parent: 450},
+	{Call: 2694, Parent: 450},
+	{Call: 2693, Parent: 450},
 	{Call: 2713, Parent: -1},
-	{Call: 2022, Parent: 462},
-	{Call: 2023, Parent: 462},
-	{Call: 2690, Parent: 464},
-	{Call: 2692, Parent: 464},
-	{Call: 2691, Parent: 464},
-	{Call: 2024, Parent: 462},
-	{Call: 2689, Parent: 468},
+	{Call: 2010, Parent: 454},
+	{Call: 2011, Parent: 454},
+	{Call: 2691, Parent: 456},
 	{Call: 2714, Parent: -1},
-	{Call: 2025, Parent: 470},
-	{Call: 2026, Parent: 470},
-	{Call: 2690, Parent: 472},
-	{Call: 2692, Parent: 472},
-	{Call: 2691, Parent: 472},
-	{Call: 2028, Parent: 470},
-	{Call: 2689, Parent: 476},
-	{Call: 2031, Parent: 470},
-	{Call: 2689, Parent: 478},
-	{Call: 2033, Parent: 470},
-	{Call: 2689, Parent: 480},
+	{Call: 2017, Parent: 458},
+	{Call: 2018, Parent: 458},
+	{Call: 2691, Parent: 460},
 	{Call: 2715, Parent: -1},
-	{Call: 2035, Parent: 482},
+	{Call: 2024, Parent: 462},
+	{Call: 2025, Parent: 462},
+	{Call: 2692, Parent: 464},
+	{Call: 2694, Parent: 464},
+	{Call: 2693, Parent: 464},
+	{Call: 2026, Parent: 462},
+	{Call: 2691, Parent: 468},
 	{Call: 2716, Parent: -1},
-	{Call: 2041, Parent: 484},
+	{Call: 2027, Parent: 470},
+	{Call: 2028, Parent: 470},
+	{Call: 2692, Parent: 472},
+	{Call: 2694, Parent: 472},
+	{Call: 2693, Parent: 472},
+	{Call: 2030, Parent: 470},
+	{Call: 2691, Parent: 476},
+	{Call: 2033, Parent: 470},
+	{Call: 2691, Parent: 478},
+	{Call: 2035, Parent: 470},
+	{Call: 2691, Parent: 480},
 	{Call: 2717, Parent: -1},
-	{Call: 2047, Parent: 486},
-	{Call: 2048, Parent: 486},
-	{Call: 2690, Parent: 488},
-	{Call: 2692, Parent: 488},
-	{Call: 2691, Parent: 488},
-	{Call: 2052, Parent: 486},
-	{Call: 2690, Parent: 492},
-	{Call: 2692, Parent: 492},
-	{Call: 2691, Parent: 492},
+	{Call: 2037, Parent: 482},
 	{Call: 2718, Parent: -1},
-	{Call: 2057, Parent: 496},
-	{Call: 2058, Parent: 496},
-	{Call: 2689, Parent: 498},
-	{Call: 2059, Parent: 496},
-	{Call: 2689, Parent: 500},
+	{Call: 2043, Parent: 484},
 	{Call: 2719, Parent: -1},
-	{Call: 2060, Parent: 502},
-	{Call: 2061, Parent: 502},
-	{Call: 2689, Parent: 504},
-	{Call: 2062, Parent: 502},
-	{Call: 2689, Parent: 506},
+	{Call: 2049, Parent: 486},
+	{Call: 2050, Parent: 486},
+	{Call: 2692, Parent: 488},
+	{Call: 2694, Parent: 488},
+	{Call: 2693, Parent: 488},
+	{Call: 2054, Parent: 486},
+	{Call: 2692, Parent: 492},
+	{Call: 2694, Parent: 492},
+	{Call: 2693, Parent: 492},
 	{Call: 2720, Parent: -1},
-	{Call: 2063, Parent: 508},
-	{Call: 2064, Parent: 508},
-	{Call: 2689, Parent: 510},
+	{Call: 2059, Parent: 496},
+	{Call: 2060, Parent: 496},
+	{Call: 2691, Parent: 498},
+	{Call: 2061, Parent: 496},
+	{Call: 2691, Parent: 500},
 	{Call: 2721, Parent: -1},
-	{Call: 2065, Parent: 512},
-	{Call: 2066, Parent: 512},
-	{Call: 2689, Parent: 514},
+	{Call: 2062, Parent: 502},
+	{Call: 2063, Parent: 502},
+	{Call: 2691, Parent: 504},
+	{Call: 2064, Parent: 502},
+	{Call: 2691, Parent: 506},
 	{Call: 2722, Parent: -1},
-	{Call: 2071, Parent: 516},
-	{Call: 2072, Parent: 516},
-	{Call: 2689, Parent: 518},
-	{Call: 2074, Parent: 516},
-	{Call: 2689, Parent: 520},
-	{Call: 2076, Parent: 516},
-	{Call: 2689, Parent: 522},
+	{Call: 2065, Parent: 508},
+	{Call: 2066, Parent: 508},
+	{Call: 2691, Parent: 510},
 	{Call: 2723, Parent: -1},
-	{Call: 2079, Parent: 524},
-	{Call: 2080, Parent: 524},
-	{Call: 2689, Parent: 526},
-	{Call: 2082, Parent: 524},
-	{Call: 2690, Parent: 528},
-	{Call: 2692, Parent: 528},
-	{Call: 2691, Parent: 528},
-	{Call: 2084, Parent: 524},
-	{Call: 2690, Parent: 532},
-	{Call: 2692, Parent: 532},
-	{Call: 2691, Parent: 532},
-	{Call: 2086, Parent: 524},
-	{Call: 2690, Parent: 536},
-	{Call: 2692, Parent: 536},
-	{Call: 2691, Parent: 536},
+	{Call: 2067, Parent: 512},
+	{Call: 2068, Parent: 512},
+	{Call: 2691, Parent: 514},
 	{Call: 2724, Parent: -1},
-	{Call: 2091, Parent: 540},
-	{Call: 2092, Parent: 540},
-	{Call: 2689, Parent: 542},
+	{Call: 2073, Parent: 516},
+	{Call: 2074, Parent: 516},
+	{Call: 2691, Parent: 518},
+	{Call: 2076, Parent: 516},
+	{Call: 2691, Parent: 520},
+	{Call: 2078, Parent: 516},
+	{Call: 2691, Parent: 522},
 	{Call: 2725, Parent: -1},
-	{Call: 2097, Parent: 544},
-	{Call: 2098, Parent: 544},
-	{Call: 2689, Parent: 546},
+	{Call: 2081, Parent: 524},
+	{Call: 2082, Parent: 524},
+	{Call: 2691, Parent: 526},
+	{Call: 2084, Parent: 524},
+	{Call: 2692, Parent: 528},
+	{Call: 2694, Parent: 528},
+	{Call: 2693, Parent: 528},
+	{Call: 2086, Parent: 524},
+	{Call: 2692, Parent: 532},
+	{Call: 2694, Parent: 532},
+	{Call: 2693, Parent: 532},
+	{Call: 2088, Parent: 524},
+	{Call: 2692, Parent: 536},
+	{Call: 2694, Parent: 536},
+	{Call: 2693, Parent: 536},
 	{Call: 2726, Parent: -1},
-	{Call: 2100, Parent: 548},
-	{Call: 2102, Parent: 548},
-	{Call: 2689, Parent: 550},
+	{Call: 2093, Parent: 540},
+	{Call: 2094, Parent: 540},
+	{Call: 2691, Parent: 542},
 	{Call: 2727, Parent: -1},
-	{Call: 2103, Parent: 552},
-	{Call: 2108, Parent: 552},
-	{Call: 2689, Parent: 554},
-	{Call: 2110, Parent: 552},
-	{Call: 2690, Parent: 556},
-	{Call: 2692, Parent: 556},
-	{Call: 2691, Parent: 556},
-	{Call: 2112, Parent: 552},
-	{Call: 2690, Parent: 560},
-	{Call: 2692, Parent: 560},
-	{Call: 2691, Parent: 560},
+	{Call: 2099, Parent: 544},
+	{Call: 2100, Parent: 544},
+	{Call: 2691, Parent: 546},
 	{Call: 2728, Parent: -1},
-	{Call: 2114, Parent: 564},
-	{Call: 2115, Parent: 564},
-	{Call: 2689, Parent: 566},
+	{Call: 2102, Parent: 548},
+	{Call: 2104, Parent: 548},
+	{Call: 2691, Parent: 550},
 	{Call: 2729, Parent: -1},
-	{Call: 2116, Parent: 568},
+	{Call: 2105, Parent: 552},
+	{Call: 2110, Parent: 552},
+	{Call: 2691, Parent: 554},
+	{Call: 2112, Parent: 552},
+	{Call: 2692, Parent: 556},
+	{Call: 2694, Parent: 556},
+	{Call: 2693, Parent: 556},
+	{Call: 2114, Parent: 552},
+	{Call: 2692, Parent: 560},
+	{Call: 2694, Parent: 560},
+	{Call: 2693, Parent: 560},
 	{Call: 2730, Parent: -1},
-	{Call: 2123, Parent: 570},
+	{Call: 2116, Parent: 564},
+	{Call: 2117, Parent: 564},
+	{Call: 2691, Parent: 566},
 	{Call: 2731, Parent: -1},
-	{Call: 2126, Parent: 572},
-	{Call: 2127, Parent: 572},
-	{Call: 2689, Parent: 574},
-	{Call: 2129, Parent: 572},
-	{Call: 2689, Parent: 576},
+	{Call: 2118, Parent: 568},
 	{Call: 2732, Parent: -1},
-	{Call: 2135, Parent: 578},
+	{Call: 2125, Parent: 570},
 	{Call: 2733, Parent: -1},
-	{Call: 2142, Parent: 580},
-	{Call: 2143, Parent: 580},
-	{Call: 2689, Parent: 582},
-	{Call: 2144, Parent: 580},
-	{Call: 2689, Parent: 584},
+	{Call: 2128, Parent: 572},
+	{Call: 2129, Parent: 572},
+	{Call: 2691, Parent: 574},
+	{Call: 2131, Parent: 572},
+	{Call: 2691, Parent: 576},
 	{Call: 2734, Parent: -1},
-	{Call: 2145, Parent: 586},
+	{Call: 2137, Parent: 578},
 	{Call: 2735, Parent: -1},
-	{Call: 2148, Parent: 588},
+	{Call: 2144, Parent: 580},
+	{Call: 2145, Parent: 580},
+	{Call: 2691, Parent: 582},
+	{Call: 2146, Parent: 580},
+	{Call: 2691, Parent: 584},
+	{Call: 2736, Parent: -1},
+	{Call: 2147, Parent: 586},
 	{Call: 2737, Parent: -1},
-	{Call: 2172, Parent: 590},
-	{Call: 2738, Parent: -1},
-	{Call: 2179, Parent: 592},
+	{Call: 2150, Parent: 588},
 	{Call: 2739, Parent: -1},
-	{Call: 2182, Parent: 594},
-	{Call: 2184, Parent: 594},
-	{Call: 2689, Parent: 596},
+	{Call: 2174, Parent: 590},
 	{Call: 2740, Parent: -1},
-	{Call: 2185, Parent: 598},
-	{Call: 2186, Parent: 598},
-	{Call: 2689, Parent: 600},
-	{Call: 2188, Parent: 598},
-	{Call: 2690, Parent: 602},
-	{Call: 2692, Parent: 602},
-	{Call: 2691, Parent: 602},
-	{Call: 2190, Parent: 598},
-	{Call: 2689, Parent: 606},
+	{Call: 2181, Parent: 592},
 	{Call: 2741, Parent: -1},
-	{Call: 2192, Parent: 608},
+	{Call: 2184, Parent: 594},
+	{Call: 2186, Parent: 594},
+	{Call: 2691, Parent: 596},
 	{Call: 2742, Parent: -1},
-	{Call: 2196, Parent: 610},
-	{Call: 2201, Parent: 610},
-	{Call: 2689, Parent: 612},
-	{Call: 2207, Parent: 610},
-	{Call: 2690, Parent: 614},
-	{Call: 2692, Parent: 614},
-	{Call: 2691, Parent: 614},
+	{Call: 2187, Parent: 598},
+	{Call: 2188, Parent: 598},
+	{Call: 2691, Parent: 600},
+	{Call: 2190, Parent: 598},
+	{Call: 2692, Parent: 602},
+	{Call: 2694, Parent: 602},
+	{Call: 2693, Parent: 602},
+	{Call: 2192, Parent: 598},
+	{Call: 2691, Parent: 606},
 	{Call: 2743, Parent: -1},
-	{Call: 2209, Parent: 618},
-	{Call: 2210, Parent: 618},
-	{Call: 2689, Parent: 620},
+	{Call: 2194, Parent: 608},
 	{Call: 2744, Parent: -1},
-	{Call: 2211, Parent: 622},
-	{Call: 2213, Parent: 622},
-	{Call: 2689, Parent: 624},
+	{Call: 2198, Parent: 610},
+	{Call: 2203, Parent: 610},
+	{Call: 2691, Parent: 612},
+	{Call: 2209, Parent: 610},
+	{Call: 2692, Parent: 614},
+	{Call: 2694, Parent: 614},
+	{Call: 2693, Parent: 614},
 	{Call: 2745, Parent: -1},
-	{Call: 2214, Parent: 626},
-	{Call: 2216, Parent: 626},
-	{Call: 2690, Parent: 628},
-	{Call: 2692, Parent: 628},
-	{Call: 2691, Parent: 628},
-	{Call: 2217, Parent: 626},
-	{Call: 2689, Parent: 632},
+	{Call: 2211, Parent: 618},
+	{Call: 2212, Parent: 618},
+	{Call: 2691, Parent: 620},
 	{Call: 2746, Parent: -1},
-	{Call: 2218, Parent: 634},
-	{Call: 2221, Parent: 634},
-	{Call: 2690, Parent: 636},
-	{Call: 2692, Parent: 636},
-	{Call: 2691, Parent: 636},
-	{Call: 2225, Parent: 634},
-	{Call: 2689, Parent: 640},
+	{Call: 2213, Parent: 622},
+	{Call: 2215, Parent: 622},
+	{Call: 2691, Parent: 624},
 	{Call: 2747, Parent: -1},
-	{Call: 2227, Parent: 642},
-	{Call: 2230, Parent: 642},
-	{Call: 2690, Parent: 644},
-	{Call: 2692, Parent: 644},
-	{Call: 2691, Parent: 644},
-	{Call: 2232, Parent: 642},
-	{Call: 2690, Parent: 648},
-	{Call: 2692, Parent: 648},
-	{Call: 2691, Parent: 648},
-	{Call: 2236, Parent: 642},
-	{Call: 2690, Parent: 652},
-	{Call: 2692, Parent: 652},
-	{Call: 2691, Parent: 652},
+	{Call: 2216, Parent: 626},
+	{Call: 2218, Parent: 626},
+	{Call: 2692, Parent: 628},
+	{Call: 2694, Parent: 628},
+	{Call: 2693, Parent: 628},
+	{Call: 2219, Parent: 626},
+	{Call: 2691, Parent: 632},
+	{Call: 2748, Parent: -1},
+	{Call: 2220, Parent: 634},
+	{Call: 2223, Parent: 634},
+	{Call: 2692, Parent: 636},
+	{Call: 2694, Parent: 636},
+	{Call: 2693, Parent: 636},
+	{Call: 2227, Parent: 634},
+	{Call: 2691, Parent: 640},
 	{Call: 2749, Parent: -1},
-	{Call: 2261, Parent: 656},
-	{Call: 2264, Parent: 656},
-	{Call: 2690, Parent: 658},
-	{Call: 2692, Parent: 658},
-	{Call: 2691, Parent: 658},
-	{Call: 2266, Parent: 656},
-	{Call: 2690, Parent: 662},
-	{Call: 2692, Parent: 662},
-	{Call: 2691, Parent: 662},
-	{Call: 2268, Parent: 656},
-	{Call: 2689, Parent: 666},
-	{Call: 2270, Parent: 656},
-	{Call: 2690, Parent: 668},
-	{Call: 2692, Parent: 668},
-	{Call: 2691, Parent: 668},
-	{Call: 2272, Parent: 656},
-	{Call: 2689, Parent: 672},
-	{Call: 2274, Parent: 656},
-	{Call: 2690, Parent: 674},
-	{Call: 2692, Parent: 674},
-	{Call: 2691, Parent: 674},
-	{Call: 2750, Parent: -1},
-	{Call: 2276, Parent: 678},
-	{Call: 2280, Parent: 678},
-	{Call: 2689, Parent: 680},
-	{Call: 2282, Parent: 678},
-	{Call: 2689, Parent: 682},
+	{Call: 2229, Parent: 642},
+	{Call: 2232, Parent: 642},
+	{Call: 2692, Parent: 644},
+	{Call: 2694, Parent: 644},
+	{Call: 2693, Parent: 644},
+	{Call: 2234, Parent: 642},
+	{Call: 2692, Parent: 648},
+	{Call: 2694, Parent: 648},
+	{Call: 2693, Parent: 648},
+	{Call: 2238, Parent: 642},
+	{Call: 2692, Parent: 652},
+	{Call: 2694, Parent: 652},
+	{Call: 2693, Parent: 652},
 	{Call: 2751, Parent: -1},
-	{Call: 2284, Parent: 684},
-	{Call: 2287, Parent: 684},
-	{Call: 2689, Parent: 686},
-	{Call: 2289, Parent: 684},
-	{Call: 2690, Parent: 688},
-	{Call: 2692, Parent: 688},
-	{Call: 2691, Parent: 688},
-	{Call: 2291, Parent: 684},
-	{Call: 2689, Parent: 692},
+	{Call: 2263, Parent: 656},
+	{Call: 2266, Parent: 656},
+	{Call: 2692, Parent: 658},
+	{Call: 2694, Parent: 658},
+	{Call: 2693, Parent: 658},
+	{Call: 2268, Parent: 656},
+	{Call: 2692, Parent: 662},
+	{Call: 2694, Parent: 662},
+	{Call: 2693, Parent: 662},
+	{Call: 2270, Parent: 656},
+	{Call: 2691, Parent: 666},
+	{Call: 2272, Parent: 656},
+	{Call: 2692, Parent: 668},
+	{Call: 2694, Parent: 668},
+	{Call: 2693, Parent: 668},
+	{Call: 2274, Parent: 656},
+	{Call: 2691, Parent: 672},
+	{Call: 2276, Parent: 656},
+	{Call: 2692, Parent: 674},
+	{Call: 2694, Parent: 674},
+	{Call: 2693, Parent: 674},
 	{Call: 2752, Parent: -1},
-	{Call: 2293, Parent: 694},
-	{Call: 2296, Parent: 694},
-	{Call: 2689, Parent: 696},
-	{Call: 2298, Parent: 694},
-	{Call: 2690, Parent: 698},
-	{Call: 2692, Parent: 698},
-	{Call: 2691, Parent: 698},
-	{Call: 2300, Parent: 694},
-	{Call: 2690, Parent: 702},
-	{Call: 2692, Parent: 702},
-	{Call: 2691, Parent: 702},
-	{Call: 2302, Parent: 694},
-	{Call: 2690, Parent: 706},
-	{Call: 2692, Parent: 706},
-	{Call: 2691, Parent: 706},
+	{Call: 2278, Parent: 678},
+	{Call: 2282, Parent: 678},
+	{Call: 2691, Parent: 680},
+	{Call: 2284, Parent: 678},
+	{Call: 2691, Parent: 682},
 	{Call: 2753, Parent: -1},
-	{Call: 2308, Parent: 710},
-	{Call: 2321, Parent: 710},
-	{Call: 2690, Parent: 712},
-	{Call: 2692, Parent: 712},
-	{Call: 2691, Parent: 712},
+	{Call: 2286, Parent: 684},
+	{Call: 2289, Parent: 684},
+	{Call: 2691, Parent: 686},
+	{Call: 2291, Parent: 684},
+	{Call: 2692, Parent: 688},
+	{Call: 2694, Parent: 688},
+	{Call: 2693, Parent: 688},
+	{Call: 2293, Parent: 684},
+	{Call: 2691, Parent: 692},
 	{Call: 2754, Parent: -1},
-	{Call: 2323, Parent: 716},
+	{Call: 2295, Parent: 694},
+	{Call: 2298, Parent: 694},
+	{Call: 2691, Parent: 696},
+	{Call: 2300, Parent: 694},
+	{Call: 2692, Parent: 698},
+	{Call: 2694, Parent: 698},
+	{Call: 2693, Parent: 698},
+	{Call: 2302, Parent: 694},
+	{Call: 2692, Parent: 702},
+	{Call: 2694, Parent: 702},
+	{Call: 2693, Parent: 702},
+	{Call: 2304, Parent: 694},
+	{Call: 2692, Parent: 706},
+	{Call: 2694, Parent: 706},
+	{Call: 2693, Parent: 706},
+	{Call: 2755, Parent: -1},
+	{Call: 2310, Parent: 710},
+	{Call: 2323, Parent: 710},
+	{Call: 2692, Parent: 712},
+	{Call: 2694, Parent: 712},
+	{Call: 2693, Parent: 712},
+	{Call: 2756, Parent: -1},
+	{Call: 2325, Parent: 716},
 	{Call: 527, Parent: -1},
 	{Call: 523, Parent: 718},
 	{Call: 545, Parent: 719},
@@ -1673,9 +1673,9 @@ var ergoInlines = [...]struct{ Call, Parent int }{
 	{Call: 524, Parent: 718},
 	{Call: 547, Parent: 723},
 	{Call: 526, Parent: -1},
-	{Call: 2650, Parent: -1},
+	{Call: 2652, Parent: -1},
 	{Call: 556, Parent: -1},
-	{Call: 2646, Parent: 727},
+	{Call: 2648, Parent: 727},
 	{Call: 530, Parent: -1},
 	{Call: 546, Parent: 729},
 	{Call: 529, Parent: -1},
@@ -1685,333 +1685,333 @@ var ergoInlines = [...]struct{ Call, Parent int }{
 	{Call: 531, Parent: -1},
 	{Call: 548, Parent: 735},
 	{Call: 548, Parent: -1},
-	{Call: 2326, Parent: -1},
-	{Call: 2646, Parent: -1},
-	{Call: 2647, Parent: -1},
+	{Call: 2328, Parent: -1},
 	{Call: 2648, Parent: -1},
 	{Call: 2649, Parent: -1},
-	{Call: 1955, Parent: -1},
-	{Call: 1956, Parent: -1},
+	{Call: 2650, Parent: -1},
+	{Call: 2651, Parent: -1},
 	{Call: 1957, Parent: -1},
 	{Call: 1958, Parent: -1},
-	{Call: 2689, Parent: 746},
 	{Call: 1959, Parent: -1},
-	{Call: 2689, Parent: 748},
 	{Call: 1960, Parent: -1},
+	{Call: 2691, Parent: 746},
 	{Call: 1961, Parent: -1},
-	{Call: 2689, Parent: 751},
-	{Call: 1969, Parent: -1},
-	{Call: 2690, Parent: 753},
+	{Call: 2691, Parent: 748},
+	{Call: 1962, Parent: -1},
+	{Call: 1963, Parent: -1},
+	{Call: 2691, Parent: 751},
+	{Call: 1971, Parent: -1},
 	{Call: 2692, Parent: 753},
-	{Call: 2691, Parent: 753},
-	{Call: 1973, Parent: -1},
-	{Call: 1974, Parent: -1},
-	{Call: 2689, Parent: 758},
+	{Call: 2694, Parent: 753},
+	{Call: 2693, Parent: 753},
 	{Call: 1975, Parent: -1},
-	{Call: 2689, Parent: 760},
 	{Call: 1976, Parent: -1},
+	{Call: 2691, Parent: 758},
 	{Call: 1977, Parent: -1},
-	{Call: 2689, Parent: 763},
+	{Call: 2691, Parent: 760},
 	{Call: 1978, Parent: -1},
 	{Call: 1979, Parent: -1},
-	{Call: 2689, Parent: 766},
+	{Call: 2691, Parent: 763},
 	{Call: 1980, Parent: -1},
 	{Call: 1981, Parent: -1},
-	{Call: 2689, Parent: 769},
+	{Call: 2691, Parent: 766},
 	{Call: 1982, Parent: -1},
 	{Call: 1983, Parent: -1},
-	{Call: 2689, Parent: 772},
+	{Call: 2691, Parent: 769},
 	{Call: 1984, Parent: -1},
 	{Call: 1985, Parent: -1},
-	{Call: 2689, Parent: 775},
+	{Call: 2691, Parent: 772},
 	{Call: 1986, Parent: -1},
 	{Call: 1987, Parent: -1},
-	{Call: 2689, Parent: 778},
+	{Call: 2691, Parent: 775},
 	{Call: 1988, Parent: -1},
-	{Call: 2689, Parent: 780},
 	{Call: 1989, Parent: -1},
+	{Call: 2691, Parent: 778},
 	{Call: 1990, Parent: -1},
-	{Call: 2690, Parent: 783},
-	{Call: 2692, Parent: 783},
-	{Call: 2691, Parent: 783},
+	{Call: 2691, Parent: 780},
 	{Call: 1991, Parent: -1},
 	{Call: 1992, Parent: -1},
+	{Call: 2692, Parent: 783},
+	{Call: 2694, Parent: 783},
+	{Call: 2693, Parent: 783},
 	{Call: 1993, Parent: -1},
-	{Call: 2689, Parent: 789},
 	{Call: 1994, Parent: -1},
 	{Call: 1995, Parent: -1},
-	{Call: 1999, Parent: -1},
-	{Call: 2000, Parent: -1},
-	{Call: 2689, Parent: 794},
+	{Call: 2691, Parent: 789},
+	{Call: 1996, Parent: -1},
+	{Call: 1997, Parent: -1},
+	{Call: 2001, Parent: -1},
 	{Call: 2002, Parent: -1},
-	{Call: 2689, Parent: 796},
-	{Call: 2006, Parent: -1},
-	{Call: 2690, Parent: 798},
-	{Call: 2692, Parent: 798},
-	{Call: 2691, Parent: 798},
+	{Call: 2691, Parent: 794},
+	{Call: 2004, Parent: -1},
+	{Call: 2691, Parent: 796},
 	{Call: 2008, Parent: -1},
-	{Call: 2009, Parent: -1},
-	{Call: 2689, Parent: 803},
-	{Call: 2015, Parent: -1},
-	{Call: 2016, Parent: -1},
-	{Call: 2689, Parent: 806},
-	{Call: 2022, Parent: -1},
-	{Call: 2023, Parent: -1},
-	{Call: 2690, Parent: 809},
-	{Call: 2692, Parent: 809},
-	{Call: 2691, Parent: 809},
+	{Call: 2692, Parent: 798},
+	{Call: 2694, Parent: 798},
+	{Call: 2693, Parent: 798},
+	{Call: 2010, Parent: -1},
+	{Call: 2011, Parent: -1},
+	{Call: 2691, Parent: 803},
+	{Call: 2017, Parent: -1},
+	{Call: 2018, Parent: -1},
+	{Call: 2691, Parent: 806},
 	{Call: 2024, Parent: -1},
-	{Call: 2689, Parent: 813},
 	{Call: 2025, Parent: -1},
+	{Call: 2692, Parent: 809},
+	{Call: 2694, Parent: 809},
+	{Call: 2693, Parent: 809},
 	{Call: 2026, Parent: -1},
-	{Call: 2690, Parent: 816},
-	{Call: 2692, Parent: 816},
-	{Call: 2691, Parent: 816},
+	{Call: 2691, Parent: 813},
+	{Call: 2027, Parent: -1},
 	{Call: 2028, Parent: -1},
-	{Call: 2689, Parent: 820},
-	{Call: 2031, Parent: -1},
-	{Call: 2689, Parent: 822},
+	{Call: 2692, Parent: 816},
+	{Call: 2694, Parent: 816},
+	{Call: 2693, Parent: 816},
+	{Call: 2030, Parent: -1},
+	{Call: 2691, Parent: 820},
 	{Call: 2033, Parent: -1},
-	{Call: 2689, Parent: 824},
+	{Call: 2691, Parent: 822},
 	{Call: 2035, Parent: -1},
-	{Call: 2041, Parent: -1},
-	{Call: 2047, Parent: -1},
-	{Call: 2048, Parent: -1},
-	{Call: 2690, Parent: 829},
+	{Call: 2691, Parent: 824},
+	{Call: 2037, Parent: -1},
+	{Call: 2043, Parent: -1},
+	{Call: 2049, Parent: -1},
+	{Call: 2050, Parent: -1},
 	{Call: 2692, Parent: 829},
-	{Call: 2691, Parent: 829},
-	{Call: 2052, Parent: -1},
-	{Call: 2690, Parent: 833},
+	{Call: 2694, Parent: 829},
+	{Call: 2693, Parent: 829},
+	{Call: 2054, Parent: -1},
 	{Call: 2692, Parent: 833},
-	{Call: 2691, Parent: 833},
-	{Call: 2057, Parent: -1},
-	{Call: 2058, Parent: -1},
-	{Call: 2689, Parent: 838},
+	{Call: 2694, Parent: 833},
+	{Call: 2693, Parent: 833},
 	{Call: 2059, Parent: -1},
-	{Call: 2689, Parent: 840},
 	{Call: 2060, Parent: -1},
+	{Call: 2691, Parent: 838},
 	{Call: 2061, Parent: -1},
-	{Call: 2689, Parent: 843},
+	{Call: 2691, Parent: 840},
 	{Call: 2062, Parent: -1},
-	{Call: 2689, Parent: 845},
 	{Call: 2063, Parent: -1},
+	{Call: 2691, Parent: 843},
 	{Call: 2064, Parent: -1},
-	{Call: 2689, Parent: 848},
+	{Call: 2691, Parent: 845},
 	{Call: 2065, Parent: -1},
 	{Call: 2066, Parent: -1},
-	{Call: 2689, Parent: 851},
-	{Call: 2071, Parent: -1},
-	{Call: 2072, Parent: -1},
-	{Call: 2689, Parent: 854},
+	{Call: 2691, Parent: 848},
+	{Call: 2067, Parent: -1},
+	{Call: 2068, Parent: -1},
+	{Call: 2691, Parent: 851},
+	{Call: 2073, Parent: -1},
 	{Call: 2074, Parent: -1},
-	{Call: 2689, Parent: 856},
+	{Call: 2691, Parent: 854},
 	{Call: 2076, Parent: -1},
-	{Call: 2689, Parent: 858},
-	{Call: 2079, Parent: -1},
-	{Call: 2080, Parent: -1},
-	{Call: 2689, Parent: 861},
+	{Call: 2691, Parent: 856},
+	{Call: 2078, Parent: -1},
+	{Call: 2691, Parent: 858},
+	{Call: 2081, Parent: -1},
 	{Call: 2082, Parent: -1},
-	{Call: 2690, Parent: 863},
-	{Call: 2692, Parent: 863},
-	{Call: 2691, Parent: 863},
+	{Call: 2691, Parent: 861},
 	{Call: 2084, Parent: -1},
-	{Call: 2690, Parent: 867},
-	{Call: 2692, Parent: 867},
-	{Call: 2691, Parent: 867},
+	{Call: 2692, Parent: 863},
+	{Call: 2694, Parent: 863},
+	{Call: 2693, Parent: 863},
 	{Call: 2086, Parent: -1},
-	{Call: 2690, Parent: 871},
+	{Call: 2692, Parent: 867},
+	{Call: 2694, Parent: 867},
+	{Call: 2693, Parent: 867},
+	{Call: 2088, Parent: -1},
 	{Call: 2692, Parent: 871},
-	{Call: 2691, Parent: 871},
-	{Call: 2091, Parent: -1},
-	{Call: 2092, Parent: -1},
-	{Call: 2689, Parent: 876},
-	{Call: 2097, Parent: -1},
-	{Call: 2098, Parent: -1},
-	{Call: 2689, Parent: 879},
+	{Call: 2694, Parent: 871},
+	{Call: 2693, Parent: 871},
+	{Call: 2093, Parent: -1},
+	{Call: 2094, Parent: -1},
+	{Call: 2691, Parent: 876},
+	{Call: 2099, Parent: -1},
 	{Call: 2100, Parent: -1},
+	{Call: 2691, Parent: 879},
 	{Call: 2102, Parent: -1},
-	{Call: 2689, Parent: 882},
-	{Call: 2103, Parent: -1},
-	{Call: 2108, Parent: -1},
-	{Call: 2689, Parent: 885},
+	{Call: 2104, Parent: -1},
+	{Call: 2691, Parent: 882},
+	{Call: 2105, Parent: -1},
 	{Call: 2110, Parent: -1},
-	{Call: 2690, Parent: 887},
-	{Call: 2692, Parent: 887},
-	{Call: 2691, Parent: 887},
+	{Call: 2691, Parent: 885},
 	{Call: 2112, Parent: -1},
-	{Call: 2690, Parent: 891},
-	{Call: 2692, Parent: 891},
-	{Call: 2691, Parent: 891},
+	{Call: 2692, Parent: 887},
+	{Call: 2694, Parent: 887},
+	{Call: 2693, Parent: 887},
 	{Call: 2114, Parent: -1},
-	{Call: 2115, Parent: -1},
-	{Call: 2689, Parent: 896},
+	{Call: 2692, Parent: 891},
+	{Call: 2694, Parent: 891},
+	{Call: 2693, Parent: 891},
 	{Call: 2116, Parent: -1},
-	{Call: 2123, Parent: -1},
-	{Call: 2126, Parent: -1},
-	{Call: 2127, Parent: -1},
-	{Call: 2689, Parent: 901},
+	{Call: 2117, Parent: -1},
+	{Call: 2691, Parent: 896},
+	{Call: 2118, Parent: -1},
+	{Call: 2125, Parent: -1},
+	{Call: 2128, Parent: -1},
 	{Call: 2129, Parent: -1},
-	{Call: 2689, Parent: 903},
-	{Call: 2135, Parent: -1},
-	{Call: 2142, Parent: -1},
-	{Call: 2143, Parent: -1},
-	{Call: 2689, Parent: 907},
+	{Call: 2691, Parent: 901},
+	{Call: 2131, Parent: -1},
+	{Call: 2691, Parent: 903},
+	{Call: 2137, Parent: -1},
 	{Call: 2144, Parent: -1},
-	{Call: 2689, Parent: 909},
 	{Call: 2145, Parent: -1},
-	{Call: 2148, Parent: -1},
-	{Call: 2151, Parent: -1},
-	{Call: 2156, Parent: -1},
-	{Call: 2690, Parent: 914},
-	{Call: 2692, Parent: 914},
-	{Call: 2691, Parent: 914},
+	{Call: 2691, Parent: 907},
+	{Call: 2146, Parent: -1},
+	{Call: 2691, Parent: 909},
+	{Call: 2147, Parent: -1},
+	{Call: 2150, Parent: -1},
+	{Call: 2153, Parent: -1},
 	{Call: 2158, Parent: -1},
-	{Call: 2690, Parent: 918},
-	{Call: 2692, Parent: 918},
-	{Call: 2691, Parent: 918},
+	{Call: 2692, Parent: 914},
+	{Call: 2694, Parent: 914},
+	{Call: 2693, Parent: 914},
 	{Call: 2160, Parent: -1},
-	{Call: 2690, Parent: 922},
+	{Call: 2692, Parent: 918},
+	{Call: 2694, Parent: 918},
+	{Call: 2693, Parent: 918},
+	{Call: 2162, Parent: -1},
 	{Call: 2692, Parent: 922},
-	{Call: 2691, Parent: 922},
-	{Call: 2164, Parent: -1},
-	{Call: 2690, Parent: 926},
+	{Call: 2694, Parent: 922},
+	{Call: 2693, Parent: 922},
+	{Call: 2166, Parent: -1},
 	{Call: 2692, Parent: 926},
-	{Call: 2691, Parent: 926},
-	{Call: 2172, Parent: -1},
-	{Call: 2179, Parent: -1},
-	{Call: 2182, Parent: -1},
+	{Call: 2694, Parent: 926},
+	{Call: 2693, Parent: 926},
+	{Call: 2174, Parent: -1},
+	{Call: 2181, Parent: -1},
 	{Call: 2184, Parent: -1},
-	{Call: 2689, Parent: 933},
-	{Call: 2185, Parent: -1},
 	{Call: 2186, Parent: -1},
-	{Call: 2689, Parent: 936},
+	{Call: 2691, Parent: 933},
+	{Call: 2187, Parent: -1},
 	{Call: 2188, Parent: -1},
-	{Call: 2690, Parent: 938},
-	{Call: 2692, Parent: 938},
-	{Call: 2691, Parent: 938},
+	{Call: 2691, Parent: 936},
 	{Call: 2190, Parent: -1},
-	{Call: 2689, Parent: 942},
+	{Call: 2692, Parent: 938},
+	{Call: 2694, Parent: 938},
+	{Call: 2693, Parent: 938},
 	{Call: 2192, Parent: -1},
-	{Call: 2196, Parent: -1},
-	{Call: 2201, Parent: -1},
-	{Call: 2689, Parent: 946},
-	{Call: 2207, Parent: -1},
-	{Call: 2690, Parent: 948},
-	{Call: 2692, Parent: 948},
-	{Call: 2691, Parent: 948},
+	{Call: 2691, Parent: 942},
+	{Call: 2194, Parent: -1},
+	{Call: 2198, Parent: -1},
+	{Call: 2203, Parent: -1},
+	{Call: 2691, Parent: 946},
 	{Call: 2209, Parent: -1},
-	{Call: 2210, Parent: -1},
-	{Call: 2689, Parent: 953},
+	{Call: 2692, Parent: 948},
+	{Call: 2694, Parent: 948},
+	{Call: 2693, Parent: 948},
 	{Call: 2211, Parent: -1},
+	{Call: 2212, Parent: -1},
+	{Call: 2691, Parent: 953},
 	{Call: 2213, Parent: -1},
-	{Call: 2689, Parent: 956},
-	{Call: 2214, Parent: -1},
+	{Call: 2215, Parent: -1},
+	{Call: 2691, Parent: 956},
 	{Call: 2216, Parent: -1},
-	{Call: 2690, Parent: 959},
-	{Call: 2692, Parent: 959},
-	{Call: 2691, Parent: 959},
-	{Call: 2217, Parent: -1},
-	{Call: 2689, Parent: 963},
 	{Call: 2218, Parent: -1},
-	{Call: 2221, Parent: -1},
-	{Call: 2690, Parent: 966},
+	{Call: 2692, Parent: 959},
+	{Call: 2694, Parent: 959},
+	{Call: 2693, Parent: 959},
+	{Call: 2219, Parent: -1},
+	{Call: 2691, Parent: 963},
+	{Call: 2220, Parent: -1},
+	{Call: 2223, Parent: -1},
 	{Call: 2692, Parent: 966},
-	{Call: 2691, Parent: 966},
-	{Call: 2225, Parent: -1},
-	{Call: 2689, Parent: 970},
+	{Call: 2694, Parent: 966},
+	{Call: 2693, Parent: 966},
 	{Call: 2227, Parent: -1},
-	{Call: 2230, Parent: -1},
-	{Call: 2690, Parent: 973},
-	{Call: 2692, Parent: 973},
-	{Call: 2691, Parent: 973},
+	{Call: 2691, Parent: 970},
+	{Call: 2229, Parent: -1},
 	{Call: 2232, Parent: -1},
-	{Call: 2690, Parent: 977},
+	{Call: 2692, Parent: 973},
+	{Call: 2694, Parent: 973},
+	{Call: 2693, Parent: 973},
+	{Call: 2234, Parent: -1},
 	{Call: 2692, Parent: 977},
-	{Call: 2691, Parent: 977},
-	{Call: 2236, Parent: -1},
-	{Call: 2690, Parent: 981},
-	{Call: 2692, Parent: 981},
-	{Call: 2691, Parent: 981},
+	{Call: 2694, Parent: 977},
+	{Call: 2693, Parent: 977},
 	{Call: 2238, Parent: -1},
-	{Call: 2241, Parent: -1},
-	{Call: 2690, Parent: 986},
-	{Call: 2692, Parent: 986},
-	{Call: 2691, Parent: 986},
+	{Call: 2692, Parent: 981},
+	{Call: 2694, Parent: 981},
+	{Call: 2693, Parent: 981},
+	{Call: 2240, Parent: -1},
 	{Call: 2243, Parent: -1},
-	{Call: 2689, Parent: 990},
+	{Call: 2692, Parent: 986},
+	{Call: 2694, Parent: 986},
+	{Call: 2693, Parent: 986},
 	{Call: 2245, Parent: -1},
-	{Call: 2690, Parent: 992},
-	{Call: 2692, Parent: 992},
-	{Call: 2691, Parent: 992},
+	{Call: 2691, Parent: 990},
 	{Call: 2247, Parent: -1},
-	{Call: 2690, Parent: 996},
+	{Call: 2692, Parent: 992},
+	{Call: 2694, Parent: 992},
+	{Call: 2693, Parent: 992},
+	{Call: 2249, Parent: -1},
 	{Call: 2692, Parent: 996},
-	{Call: 2691, Parent: 996},
-	{Call: 2251, Parent: -1},
-	{Call: 2690, Parent: 1000},
+	{Call: 2694, Parent: 996},
+	{Call: 2693, Parent: 996},
+	{Call: 2253, Parent: -1},
 	{Call: 2692, Parent: 1000},
-	{Call: 2691, Parent: 1000},
-	{Call: 2255, Parent: -1},
-	{Call: 2690, Parent: 1004},
+	{Call: 2694, Parent: 1000},
+	{Call: 2693, Parent: 1000},
+	{Call: 2257, Parent: -1},
 	{Call: 2692, Parent: 1004},
-	{Call: 2691, Parent: 1004},
-	{Call: 2261, Parent: -1},
-	{Call: 2264, Parent: -1},
-	{Call: 2690, Parent: 1009},
-	{Call: 2692, Parent: 1009},
-	{Call: 2691, Parent: 1009},
+	{Call: 2694, Parent: 1004},
+	{Call: 2693, Parent: 1004},
+	{Call: 2263, Parent: -1},
 	{Call: 2266, Parent: -1},
-	{Call: 2690, Parent: 1013},
-	{Call: 2692, Parent: 1013},
-	{Call: 2691, Parent: 1013},
+	{Call: 2692, Parent: 1009},
+	{Call: 2694, Parent: 1009},
+	{Call: 2693, Parent: 1009},
 	{Call: 2268, Parent: -1},
-	{Call: 2689, Parent: 1017},
+	{Call: 2692, Parent: 1013},
+	{Call: 2694, Parent: 1013},
+	{Call: 2693, Parent: 1013},
 	{Call: 2270, Parent: -1},
-	{Call: 2690, Parent: 1019},
-	{Call: 2692, Parent: 1019},
-	{Call: 2691, Parent: 1019},
+	{Call: 2691, Parent: 1017},
 	{Call: 2272, Parent: -1},
-	{Call: 2689, Parent: 1023},
+	{Call: 2692, Parent: 1019},
+	{Call: 2694, Parent: 1019},
+	{Call: 2693, Parent: 1019},
 	{Call: 2274, Parent: -1},
-	{Call: 2690, Parent: 1025},
-	{Call: 2692, Parent: 1025},
-	{Call: 2691, Parent: 1025},
+	{Call: 2691, Parent: 1023},
 	{Call: 2276, Parent: -1},
-	{Call: 2280, Parent: -1},
-	{Call: 2689, Parent: 1030},
+	{Call: 2692, Parent: 1025},
+	{Call: 2694, Parent: 1025},
+	{Call: 2693, Parent: 1025},
+	{Call: 2278, Parent: -1},
 	{Call: 2282, Parent: -1},
-	{Call: 2689, Parent: 1032},
+	{Call: 2691, Parent: 1030},
 	{Call: 2284, Parent: -1},
-	{Call: 2287, Parent: -1},
-	{Call: 2689, Parent: 1035},
+	{Call: 2691, Parent: 1032},
+	{Call: 2286, Parent: -1},
 	{Call: 2289, Parent: -1},
-	{Call: 2690, Parent: 1037},
-	{Call: 2692, Parent: 1037},
-	{Call: 2691, Parent: 1037},
+	{Call: 2691, Parent: 1035},
 	{Call: 2291, Parent: -1},
-	{Call: 2689, Parent: 1041},
+	{Call: 2692, Parent: 1037},
+	{Call: 2694, Parent: 1037},
+	{Call: 2693, Parent: 1037},
 	{Call: 2293, Parent: -1},
-	{Call: 2296, Parent: -1},
-	{Call: 2689, Parent: 1044},
+	{Call: 2691, Parent: 1041},
+	{Call: 2295, Parent: -1},
 	{Call: 2298, Parent: -1},
-	{Call: 2690, Parent: 1046},
-	{Call: 2692, Parent: 1046},
-	{Call: 2691, Parent: 1046},
+	{Call: 2691, Parent: 1044},
 	{Call: 2300, Parent: -1},
-	{Call: 2690, Parent: 1050},
-	{Call: 2692, Parent: 1050},
-	{Call: 2691, Parent: 1050},
+	{Call: 2692, Parent: 1046},
+	{Call: 2694, Parent: 1046},
+	{Call: 2693, Parent: 1046},
 	{Call: 2302, Parent: -1},
-	{Call: 2690, Parent: 1054},
+	{Call: 2692, Parent: 1050},
+	{Call: 2694, Parent: 1050},
+	{Call: 2693, Parent: 1050},
+	{Call: 2304, Parent: -1},
 	{Call: 2692, Parent: 1054},
-	{Call: 2691, Parent: 1054},
-	{Call: 2308, Parent: -1},
-	{Call: 2321, Parent: -1},
-	{Call: 2690, Parent: 1059},
-	{Call: 2692, Parent: 1059},
-	{Call: 2691, Parent: 1059},
+	{Call: 2694, Parent: 1054},
+	{Call: 2693, Parent: 1054},
+	{Call: 2310, Parent: -1},
 	{Call: 2323, Parent: -1},
-	{Call: 2660, Parent: -1},
+	{Call: 2692, Parent: 1059},
+	{Call: 2694, Parent: 1059},
+	{Call: 2693, Parent: 1059},
+	{Call: 2325, Parent: -1},
+	{Call: 2662, Parent: -1},
 	{Call: 615, Parent: -1},
 	{Call: 545, Parent: 1065},
 	{Call: 616, Parent: -1},
@@ -2087,11 +2087,11 @@ var ergoInlines = [...]struct{ Call, Parent int }{
 	{Call: 597, Parent: 1134},
 	{Call: 595, Parent: 1134},
 	{Call: 1021, Parent: 1093},
-	{Call: 2777, Parent: 1139},
-	{Call: 2778, Parent: 1139},
 	{Call: 2779, Parent: 1139},
 	{Call: 2780, Parent: 1139},
 	{Call: 2781, Parent: 1139},
+	{Call: 2782, Parent: 1139},
+	{Call: 2783, Parent: 1139},
 	{Call: 654, Parent: -1},
 	{Call: 1076, Parent: 1145},
 	{Call: 572, Parent: 1146},
@@ -2124,10 +2124,10 @@ var ergoInlines = [...]struct{ Call, Parent int }{
 	{Call: 597, Parent: 1171},
 	{Call: 595, Parent: 1171},
 	{Call: 1082, Parent: 1145},
-	{Call: 2792, Parent: 1176},
-	{Call: 2793, Parent: 1176},
 	{Call: 2794, Parent: 1176},
 	{Call: 2795, Parent: 1176},
+	{Call: 2796, Parent: 1176},
+	{Call: 2797, Parent: 1176},
 	{Call: 657, Parent: -1},
 	{Call: 594, Parent: 1181},
 	{Call: 564, Parent: 1182},
@@ -2175,35 +2175,35 @@ var ergoInlines = [...]struct{ Call, Parent int }{
 	{Call: 539, Parent: -1},
 	{Call: 540, Parent: -1},
 	{Call: 541, Parent: -1},
-	{Call: 2342, Parent: -1},
-	{Call: 2340, Parent: 1228},
-	{Call: 2335, Parent: 1229},
-	{Call: 2336, Parent: 1229},
-	{Call: 2343, Parent: -1},
-	{Call: 2335, Parent: 1232},
-	{Call: 2336, Parent: 1232},
+	{Call: 2344, Parent: -1},
+	{Call: 2342, Parent: 1228},
+	{Call: 2337, Parent: 1229},
+	{Call: 2338, Parent: 1229},
 	{Call: 2345, Parent: -1},
-	{Call: 2340, Parent: 1235},
-	{Call: 2335, Parent: 1236},
-	{Call: 2336, Parent: 1236},
+	{Call: 2337, Parent: 1232},
+	{Call: 2338, Parent: 1232},
 	{Call: 2347, Parent: -1},
-	{Call: 2337, Parent: 1239},
-	{Call: 2335, Parent: 1240},
-	{Call: 2336, Parent: 1240},
+	{Call: 2342, Parent: 1235},
+	{Call: 2337, Parent: 1236},
+	{Call: 2338, Parent: 1236},
 	{Call: 2349, Parent: -1},
-	{Call: 2337, Parent: 1243},
-	{Call: 2335, Parent: 1244},
-	{Call: 2336, Parent: 1244},
+	{Call: 2339, Parent: 1239},
+	{Call: 2337, Parent: 1240},
+	{Call: 2338, Parent: 1240},
 	{Call: 2351, Parent: -1},
-	{Call: 2337, Parent: 1247},
-	{Call: 2335, Parent: 1248},
-	{Call: 2336, Parent: 1248},
+	{Call: 2339, Parent: 1243},
+	{Call: 2337, Parent: 1244},
+	{Call: 2338, Parent: 1244},
 	{Call: 2353, Parent: -1},
-	{Call: 2358, Parent: -1},
-	{Call: 2446, Parent: 1252},
-	{Call: 2337, Parent: 1253},
-	{Call: 2335, Parent: 1254},
-	{Call: 2336, Parent: 1254},
+	{Call: 2339, Parent: 1247},
+	{Call: 2337, Parent: 1248},
+	{Call: 2338, Parent: 1248},
+	{Call: 2355, Parent: -1},
+	{Call: 2360, Parent: -1},
+	{Call: 2448, Parent: 1252},
+	{Call: 2339, Parent: 1253},
+	{Call: 2337, Parent: 1254},
+	{Call: 2338, Parent: 1254},
 	{Call: 665, Parent: -1},
 	{Call: 572, Parent: 1257},
 	{Call: 589, Parent: 1258},
@@ -2265,21 +2265,21 @@ var ergoInlines = [...]struct{ Call, Parent int }{
 	{Call: 676, Parent: -1},
 	{Call: 682, Parent: -1},
 	{Call: 633, Parent: 1316},
-	{Call: 2669, Parent: 1317},
-	{Call: 2670, Parent: 1317},
 	{Call: 2671, Parent: 1317},
+	{Call: 2672, Parent: 1317},
+	{Call: 2673, Parent: 1317},
 	{Call: 685, Parent: -1},
-	{Call: 2669, Parent: 1321},
-	{Call: 2670, Parent: 1321},
 	{Call: 2671, Parent: 1321},
+	{Call: 2672, Parent: 1321},
+	{Call: 2673, Parent: 1321},
 	{Call: 686, Parent: -1},
-	{Call: 2669, Parent: 1325},
-	{Call: 2670, Parent: 1325},
 	{Call: 2671, Parent: 1325},
+	{Call: 2672, Parent: 1325},
+	{Call: 2673, Parent: 1325},
 	{Call: 687, Parent: -1},
-	{Call: 2669, Parent: 1329},
-	{Call: 2670, Parent: 1329},
 	{Call: 2671, Parent: 1329},
+	{Call: 2672, Parent: 1329},
+	{Call: 2673, Parent: 1329},
 	{Call: 626, Parent: -1},
 	{Call: 614, Parent: 1333},
 	{Call: 546, Parent: 1334},
@@ -2339,9 +2339,9 @@ var ergoInlines = [...]struct{ Call, Parent int }{
 	{Call: 595, Parent: 1385},
 	{Call: 1640, Parent: 1376},
 	{Call: 633, Parent: 1390},
-	{Call: 2669, Parent: 1391},
-	{Call: 2670, Parent: 1391},
 	{Call: 2671, Parent: 1391},
+	{Call: 2672, Parent: 1391},
+	{Call: 2673, Parent: 1391},
 	{Call: 698, Parent: -1},
 	{Call: 701, Parent: -1},
 	{Call: 726, Parent: 1396},
@@ -2355,13 +2355,13 @@ var ergoInlines = [...]struct{ Call, Parent int }{
 	{Call: 796, Parent: 1400},
 	{Call: 798, Parent: 1400},
 	{Call: 897, Parent: 1399},
-	{Call: 2883, Parent: 1407},
-	{Call: 2884, Parent: 1407},
+	{Call: 2885, Parent: 1407},
+	{Call: 2886, Parent: 1407},
 	{Call: 900, Parent: 1399},
-	{Call: 2835, Parent: 1410},
-	{Call: 2836, Parent: 1410},
+	{Call: 2837, Parent: 1410},
+	{Call: 2838, Parent: 1410},
 	{Call: 903, Parent: 1399},
-	{Call: 2670, Parent: 1413},
+	{Call: 2672, Parent: 1413},
 	{Call: 712, Parent: -1},
 	{Call: 725, Parent: 1415},
 	{Call: 568, Parent: 1416},
@@ -2371,11 +2371,11 @@ var ergoInlines = [...]struct{ Call, Parent int }{
 	{Call: 720, Parent: -1},
 	{Call: 722, Parent: -1},
 	{Call: 723, Parent: -1},
-	{Call: 2766, Parent: 1423},
-	{Call: 2767, Parent: 1423},
 	{Call: 2768, Parent: 1423},
 	{Call: 2769, Parent: 1423},
 	{Call: 2770, Parent: 1423},
+	{Call: 2771, Parent: 1423},
+	{Call: 2772, Parent: 1423},
 	{Call: 566, Parent: -1},
 	{Call: 598, Parent: -1},
 	{Call: 564, Parent: -1},
@@ -2417,29 +2417,29 @@ var ergoInlines = [...]struct{ Call, Parent int }{
 	{Call: 595, Parent: 1463},
 	{Call: 1640, Parent: 1454},
 	{Call: 633, Parent: 1468},
-	{Call: 2669, Parent: 1469},
-	{Call: 2670, Parent: 1469},
 	{Call: 2671, Parent: 1469},
+	{Call: 2672, Parent: 1469},
+	{Call: 2673, Parent: 1469},
 	{Call: 774, Parent: -1},
 	{Call: 777, Parent: -1},
 	{Call: 635, Parent: 1474},
 	{Call: 569, Parent: 1475},
 	{Call: 780, Parent: -1},
-	{Call: 2824, Parent: 1477},
-	{Call: 2825, Parent: 1477},
 	{Call: 2826, Parent: 1477},
 	{Call: 2827, Parent: 1477},
 	{Call: 2828, Parent: 1477},
+	{Call: 2829, Parent: 1477},
+	{Call: 2830, Parent: 1477},
 	{Call: 782, Parent: -1},
 	{Call: 784, Parent: -1},
 	{Call: 786, Parent: -1},
-	{Call: 2824, Parent: 1485},
-	{Call: 2825, Parent: 1485},
 	{Call: 2826, Parent: 1485},
 	{Call: 2827, Parent: 1485},
 	{Call: 2828, Parent: 1485},
 	{Call: 2829, Parent: 1485},
 	{Call: 2830, Parent: 1485},
+	{Call: 2831, Parent: 1485},
+	{Call: 2832, Parent: 1485},
 	{Call: 787, Parent: -1},
 	{Call: 788, Parent: -1},
 	{Call: 589, Parent: 1494},
@@ -2462,38 +2462,38 @@ var ergoInlines = [...]struct{ Call, Parent int }{
 	{Call: 564, Parent: 1511},
 	{Call: 595, Parent: 1506},
 	{Call: 790, Parent: -1},
-	{Call: 2835, Parent: 1514},
-	{Call: 2836, Parent: 1514},
+	{Call: 2837, Parent: 1514},
+	{Call: 2838, Parent: 1514},
 	{Call: 1652, Parent: -1},
 	{Call: 1655, Parent: -1},
-	{Call: 2824, Parent: 1518},
-	{Call: 2825, Parent: 1518},
 	{Call: 2826, Parent: 1518},
 	{Call: 2827, Parent: 1518},
 	{Call: 2828, Parent: 1518},
 	{Call: 2829, Parent: 1518},
+	{Call: 2830, Parent: 1518},
+	{Call: 2831, Parent: 1518},
 	{Call: 1654, Parent: -1},
 	{Call: 1660, Parent: -1},
-	{Call: 2824, Parent: 1526},
-	{Call: 2825, Parent: 1526},
 	{Call: 2826, Parent: 1526},
 	{Call: 2827, Parent: 1526},
 	{Call: 2828, Parent: 1526},
 	{Call: 2829, Parent: 1526},
+	{Call: 2830, Parent: 1526},
+	{Call: 2831, Parent: 1526},
 	{Call: 1659, Parent: -1},
 	{Call: 1665, Parent: -1},
-	{Call: 2835, Parent: 1534},
-	{Call: 2836, Parent: 1534},
+	{Call: 2837, Parent: 1534},
+	{Call: 2838, Parent: 1534},
 	{Call: 1668, Parent: -1},
 	{Call: 568, Parent: 1537},
 	{Call: 1669, Parent: -1},
 	{Call: 1671, Parent: -1},
-	{Call: 2875, Parent: 1540},
-	{Call: 2876, Parent: 1540},
 	{Call: 2877, Parent: 1540},
 	{Call: 2878, Parent: 1540},
 	{Call: 2879, Parent: 1540},
 	{Call: 2880, Parent: 1540},
+	{Call: 2881, Parent: 1540},
+	{Call: 2882, Parent: 1540},
 	{Call: 1485, Parent: -1},
 	{Call: 599, Parent: 1547},
 	{Call: 602, Parent: 1548},
@@ -2542,11 +2542,11 @@ var ergoInlines = [...]struct{ Call, Parent int }{
 	{Call: 564, Parent: 1591},
 	{Call: 595, Parent: 1586},
 	{Call: 1492, Parent: -1},
-	{Call: 2894, Parent: 1594},
-	{Call: 2686, Parent: -1},
-	{Call: 2669, Parent: 1596},
-	{Call: 2670, Parent: 1596},
+	{Call: 2896, Parent: 1594},
+	{Call: 2688, Parent: -1},
 	{Call: 2671, Parent: 1596},
+	{Call: 2672, Parent: 1596},
+	{Call: 2673, Parent: 1596},
 	{Call: 1026, Parent: -1},
 	{Call: 572, Parent: 1600},
 	{Call: 589, Parent: 1601},
@@ -2637,9 +2637,9 @@ var ergoInlines = [...]struct{ Call, Parent int }{
 	{Call: 564, Parent: 1686},
 	{Call: 595, Parent: 1681},
 	{Call: 1035, Parent: -1},
-	{Call: 2669, Parent: 1689},
-	{Call: 2670, Parent: 1689},
 	{Call: 2671, Parent: 1689},
+	{Call: 2672, Parent: 1689},
+	{Call: 2673, Parent: 1689},
 	{Call: 1037, Parent: -1},
 	{Call: 594, Parent: 1693},
 	{Call: 564, Parent: 1694},
@@ -2649,9 +2649,9 @@ var ergoInlines = [...]struct{ Call, Parent int }{
 	{Call: 564, Parent: 1698},
 	{Call: 595, Parent: 1693},
 	{Call: 1038, Parent: -1},
-	{Call: 2669, Parent: 1701},
-	{Call: 2670, Parent: 1701},
 	{Call: 2671, Parent: 1701},
+	{Call: 2672, Parent: 1701},
+	{Call: 2673, Parent: 1701},
 	{Call: 1043, Parent: -1},
 	{Call: 1053, Parent: -1},
 	{Call: 594, Parent: 1706},
@@ -2712,11 +2712,11 @@ var ergoInlines = [...]struct{ Call, Parent int }{
 	{Call: 595, Parent: 1755},
 	{Call: 1725, Parent: -1},
 	{Call: 1727, Parent: -1},
-	{Call: 2824, Parent: 1764},
-	{Call: 2825, Parent: 1764},
 	{Call: 2826, Parent: 1764},
 	{Call: 2827, Parent: 1764},
 	{Call: 2828, Parent: 1764},
+	{Call: 2829, Parent: 1764},
+	{Call: 2830, Parent: 1764},
 	{Call: 1726, Parent: -1},
 	{Call: 1728, Parent: -1},
 	{Call: 637, Parent: 1771},
@@ -2733,16 +2733,16 @@ var ergoInlines = [...]struct{ Call, Parent int }{
 	{Call: 612, Parent: 1782},
 	{Call: 611, Parent: 1782},
 	{Call: 1731, Parent: -1},
-	{Call: 2824, Parent: 1785},
-	{Call: 2825, Parent: 1785},
 	{Call: 2826, Parent: 1785},
 	{Call: 2827, Parent: 1785},
 	{Call: 2828, Parent: 1785},
 	{Call: 2829, Parent: 1785},
+	{Call: 2830, Parent: 1785},
+	{Call: 2831, Parent: 1785},
 	{Call: 1730, Parent: -1},
 	{Call: 1734, Parent: -1},
-	{Call: 2835, Parent: 1793},
-	{Call: 2836, Parent: 1793},
+	{Call: 2837, Parent: 1793},
+	{Call: 2838, Parent: 1793},
 	{Call: 1738, Parent: -1},
 	{Call: 1759, Parent: 1796},
 	{Call: 1760, Parent: 1796},
@@ -2765,17 +2765,17 @@ var ergoInlines = [...]struct{ Call, Parent int }{
 	{Call: 1745, Parent: -1},
 	{Call: 1709, Parent: 1815},
 	{Call: 633, Parent: 1816},
-	{Call: 2669, Parent: 1817},
-	{Call: 2670, Parent: 1817},
 	{Call: 2671, Parent: 1817},
+	{Call: 2672, Parent: 1817},
+	{Call: 2673, Parent: 1817},
 	{Call: 1744, Parent: -1},
 	{Call: 1746, Parent: -1},
-	{Call: 2824, Parent: 1822},
-	{Call: 2825, Parent: 1822},
 	{Call: 2826, Parent: 1822},
 	{Call: 2827, Parent: 1822},
 	{Call: 2828, Parent: 1822},
 	{Call: 2829, Parent: 1822},
+	{Call: 2830, Parent: 1822},
+	{Call: 2831, Parent: 1822},
 	{Call: 1748, Parent: -1},
 	{Call: 1750, Parent: -1},
 	{Call: 1759, Parent: 1830},
@@ -2793,8 +2793,8 @@ var ergoInlines = [...]struct{ Call, Parent int }{
 	{Call: 611, Parent: 1841},
 	{Call: 1753, Parent: -1},
 	{Call: 1755, Parent: -1},
-	{Call: 2835, Parent: 1845},
-	{Call: 2836, Parent: 1845},
+	{Call: 2837, Parent: 1845},
+	{Call: 2838, Parent: 1845},
 	{Call: 1084, Parent: -1},
 	{Call: 572, Parent: 1848},
 	{Call: 589, Parent: 1849},
@@ -2833,28 +2833,28 @@ var ergoInlines = [...]struct{ Call, Parent int }{
 	{Call: 595, Parent: 1879},
 	{Call: 1640, Parent: 1870},
 	{Call: 633, Parent: 1884},
-	{Call: 2669, Parent: 1885},
-	{Call: 2670, Parent: 1885},
 	{Call: 2671, Parent: 1885},
+	{Call: 2672, Parent: 1885},
+	{Call: 2673, Parent: 1885},
 	{Call: 1086, Parent: -1},
 	{Call: 1090, Parent: -1},
-	{Call: 2797, Parent: 1890},
-	{Call: 2798, Parent: 1890},
 	{Call: 2799, Parent: 1890},
 	{Call: 2800, Parent: 1890},
 	{Call: 2801, Parent: 1890},
 	{Call: 2802, Parent: 1890},
+	{Call: 2803, Parent: 1890},
 	{Call: 2804, Parent: 1890},
+	{Call: 2806, Parent: 1890},
 	{Call: 1094, Parent: -1},
 	{Call: 1100, Parent: -1},
 	{Call: 1101, Parent: -1},
 	{Call: 1102, Parent: -1},
-	{Call: 2894, Parent: 1901},
+	{Call: 2896, Parent: 1901},
 	{Call: 1104, Parent: -1},
-	{Call: 2797, Parent: 1903},
-	{Call: 2798, Parent: 1903},
 	{Call: 2799, Parent: 1903},
 	{Call: 2800, Parent: 1903},
+	{Call: 2801, Parent: 1903},
+	{Call: 2802, Parent: 1903},
 	{Call: 1108, Parent: -1},
 	{Call: 572, Parent: 1908},
 	{Call: 589, Parent: 1909},
@@ -2880,89 +2880,89 @@ var ergoInlines = [...]struct{ Call, Parent int }{
 	{Call: 1112, Parent: -1},
 	{Call: 1114, Parent: -1},
 	{Call: 1121, Parent: -1},
-	{Call: 2891, Parent: 1932},
-	{Call: 2892, Parent: 1932},
+	{Call: 2893, Parent: 1932},
+	{Call: 2894, Parent: 1932},
 	{Call: 1128, Parent: -1},
 	{Call: 1130, Parent: -1},
-	{Call: 2785, Parent: 1936},
-	{Call: 2786, Parent: 1936},
 	{Call: 2787, Parent: 1936},
 	{Call: 2788, Parent: 1936},
 	{Call: 2789, Parent: 1936},
 	{Call: 2790, Parent: 1936},
+	{Call: 2791, Parent: 1936},
+	{Call: 2792, Parent: 1936},
 	{Call: 1133, Parent: -1},
-	{Call: 2761, Parent: 1943},
-	{Call: 2762, Parent: 1943},
 	{Call: 2763, Parent: 1943},
 	{Call: 2764, Parent: 1943},
+	{Call: 2765, Parent: 1943},
+	{Call: 2766, Parent: 1943},
 	{Call: 1134, Parent: -1},
-	{Call: 2756, Parent: 1948},
-	{Call: 2757, Parent: 1948},
 	{Call: 2758, Parent: 1948},
 	{Call: 2759, Parent: 1948},
-	{Call: 2381, Parent: -1},
-	{Call: 2340, Parent: 1953},
-	{Call: 2335, Parent: 1954},
-	{Call: 2336, Parent: 1954},
-	{Call: 2382, Parent: -1},
+	{Call: 2760, Parent: 1948},
+	{Call: 2761, Parent: 1948},
+	{Call: 2383, Parent: -1},
+	{Call: 2342, Parent: 1953},
+	{Call: 2337, Parent: 1954},
+	{Call: 2338, Parent: 1954},
+	{Call: 2384, Parent: -1},
 	{Call: 542, Parent: 1957},
 	{Call: 543, Parent: 1957},
 	{Call: 544, Parent: 1957},
-	{Call: 2386, Parent: -1},
-	{Call: 2340, Parent: 1961},
-	{Call: 2335, Parent: 1962},
-	{Call: 2336, Parent: 1962},
-	{Call: 2387, Parent: -1},
+	{Call: 2388, Parent: -1},
+	{Call: 2342, Parent: 1961},
+	{Call: 2337, Parent: 1962},
+	{Call: 2338, Parent: 1962},
+	{Call: 2389, Parent: -1},
 	{Call: 542, Parent: 1965},
 	{Call: 543, Parent: 1965},
 	{Call: 544, Parent: 1965},
-	{Call: 2409, Parent: -1},
-	{Call: 2337, Parent: 1969},
-	{Call: 2335, Parent: 1970},
-	{Call: 2336, Parent: 1970},
-	{Call: 2410, Parent: -1},
-	{Call: 2337, Parent: 1973},
-	{Call: 2335, Parent: 1974},
-	{Call: 2336, Parent: 1974},
-	{Call: 2439, Parent: -1},
-	{Call: 2337, Parent: 1977},
-	{Call: 2335, Parent: 1978},
-	{Call: 2336, Parent: 1978},
+	{Call: 2411, Parent: -1},
+	{Call: 2339, Parent: 1969},
+	{Call: 2337, Parent: 1970},
+	{Call: 2338, Parent: 1970},
+	{Call: 2412, Parent: -1},
+	{Call: 2339, Parent: 1973},
+	{Call: 2337, Parent: 1974},
+	{Call: 2338, Parent: 1974},
 	{Call: 2441, Parent: -1},
-	{Call: 2337, Parent: 1981},
-	{Call: 2335, Parent: 1982},
-	{Call: 2336, Parent: 1982},
-	{Call: 2447, Parent: -1},
-	{Call: 2337, Parent: 1985},
-	{Call: 2335, Parent: 1986},
-	{Call: 2336, Parent: 1986},
-	{Call: 2451, Parent: -1},
-	{Call: 2337, Parent: 1989},
-	{Call: 2335, Parent: 1990},
-	{Call: 2336, Parent: 1990},
-	{Call: 2459, Parent: -1},
-	{Call: 2337, Parent: 1993},
-	{Call: 2335, Parent: 1994},
-	{Call: 2336, Parent: 1994},
-	{Call: 2378, Parent: -1},
-	{Call: 2337, Parent: 1997},
-	{Call: 2335, Parent: 1998},
-	{Call: 2336, Parent: 1998},
-	{Call: 2472, Parent: -1},
-	{Call: 2337, Parent: 2001},
-	{Call: 2335, Parent: 2002},
-	{Call: 2336, Parent: 2002},
+	{Call: 2339, Parent: 1977},
+	{Call: 2337, Parent: 1978},
+	{Call: 2338, Parent: 1978},
+	{Call: 2443, Parent: -1},
+	{Call: 2339, Parent: 1981},
+	{Call: 2337, Parent: 1982},
+	{Call: 2338, Parent: 1982},
+	{Call: 2449, Parent: -1},
+	{Call: 2339, Parent: 1985},
+	{Call: 2337, Parent: 1986},
+	{Call: 2338, Parent: 1986},
+	{Call: 2453, Parent: -1},
+	{Call: 2339, Parent: 1989},
+	{Call: 2337, Parent: 1990},
+	{Call: 2338, Parent: 1990},
+	{Call: 2461, Parent: -1},
+	{Call: 2339, Parent: 1993},
+	{Call: 2337, Parent: 1994},
+	{Call: 2338, Parent: 1994},
+	{Call: 2380, Parent: -1},
+	{Call: 2339, Parent: 1997},
+	{Call: 2337, Parent: 1998},
+	{Call: 2338, Parent: 1998},
+	{Call: 2474, Parent: -1},
+	{Call: 2339, Parent: 2001},
+	{Call: 2337, Parent: 2002},
+	{Call: 2338, Parent: 2002},
 	{Call: 730, Parent: -1},
 	{Call: 750, Parent: 2005},
 	{Call: 635, Parent: 2006},
 	{Call: 569, Parent: 2007},
 	{Call: 733, Parent: -1},
-	{Call: 2835, Parent: 2009},
-	{Call: 2836, Parent: 2009},
+	{Call: 2837, Parent: 2009},
+	{Call: 2838, Parent: 2009},
 	{Call: 735, Parent: -1},
-	{Call: 2669, Parent: 2012},
-	{Call: 2670, Parent: 2012},
 	{Call: 2671, Parent: 2012},
+	{Call: 2672, Parent: 2012},
+	{Call: 2673, Parent: 2012},
 	{Call: 737, Parent: -1},
 	{Call: 739, Parent: -1},
 	{Call: 741, Parent: -1},
@@ -2971,14 +2971,14 @@ var ergoInlines = [...]struct{ Call, Parent int }{
 	{Call: 742, Parent: -1},
 	{Call: 744, Parent: -1},
 	{Call: 746, Parent: -1},
-	{Call: 2766, Parent: 2023},
-	{Call: 2767, Parent: 2023},
 	{Call: 2768, Parent: 2023},
 	{Call: 2769, Parent: 2023},
 	{Call: 2770, Parent: 2023},
 	{Call: 2771, Parent: 2023},
 	{Call: 2772, Parent: 2023},
 	{Call: 2773, Parent: 2023},
+	{Call: 2774, Parent: 2023},
+	{Call: 2775, Parent: 2023},
 	{Call: 594, Parent: -1},
 	{Call: 564, Parent: 2032},
 	{Call: 592, Parent: -1},
@@ -3009,27 +3009,27 @@ var ergoInlines = [...]struct{ Call, Parent int }{
 	{Call: 595, Parent: 2055},
 	{Call: 1640, Parent: 2046},
 	{Call: 633, Parent: 2060},
-	{Call: 2669, Parent: 2061},
-	{Call: 2670, Parent: 2061},
 	{Call: 2671, Parent: 2061},
+	{Call: 2672, Parent: 2061},
+	{Call: 2673, Parent: 2061},
 	{Call: 816, Parent: -1},
 	{Call: 820, Parent: -1},
 	{Call: 821, Parent: -1},
 	{Call: 823, Parent: -1},
-	{Call: 2824, Parent: 2068},
-	{Call: 2825, Parent: 2068},
 	{Call: 2826, Parent: 2068},
 	{Call: 2827, Parent: 2068},
 	{Call: 2828, Parent: 2068},
+	{Call: 2829, Parent: 2068},
+	{Call: 2830, Parent: 2068},
 	{Call: 825, Parent: -1},
 	{Call: 827, Parent: -1},
 	{Call: 833, Parent: -1},
-	{Call: 2824, Parent: 2076},
-	{Call: 2825, Parent: 2076},
 	{Call: 2826, Parent: 2076},
 	{Call: 2827, Parent: 2076},
 	{Call: 2828, Parent: 2076},
 	{Call: 2829, Parent: 2076},
+	{Call: 2830, Parent: 2076},
+	{Call: 2831, Parent: 2076},
 	{Call: 832, Parent: -1},
 	{Call: 836, Parent: -1},
 	{Call: 589, Parent: 2084},
@@ -3202,10 +3202,10 @@ var ergoInlines = [...]struct{ Call, Parent int }{
 	{Call: 595, Parent: 2245},
 	{Call: 972, Parent: -1},
 	{Call: 974, Parent: -1},
-	{Call: 2886, Parent: 2254},
-	{Call: 2887, Parent: 2254},
 	{Call: 2888, Parent: 2254},
 	{Call: 2889, Parent: 2254},
+	{Call: 2890, Parent: 2254},
+	{Call: 2891, Parent: 2254},
 	{Call: 905, Parent: -1},
 	{Call: 594, Parent: 2259},
 	{Call: 564, Parent: 2260},
@@ -3218,8 +3218,8 @@ var ergoInlines = [...]struct{ Call, Parent int }{
 	{Call: 907, Parent: -1},
 	{Call: 910, Parent: -1},
 	{Call: 914, Parent: -1},
-	{Call: 2883, Parent: 2270},
-	{Call: 2884, Parent: 2270},
+	{Call: 2885, Parent: 2270},
+	{Call: 2886, Parent: 2270},
 	{Call: 1817, Parent: -1},
 	{Call: 599, Parent: 2273},
 	{Call: 602, Parent: 2274},
@@ -3233,16 +3233,16 @@ var ergoInlines = [...]struct{ Call, Parent int }{
 	{Call: 1141, Parent: -1},
 	{Call: 1147, Parent: 2283},
 	{Call: 1144, Parent: -1},
-	{Call: 2669, Parent: 2285},
-	{Call: 2670, Parent: 2285},
 	{Call: 2671, Parent: 2285},
-	{Call: 1882, Parent: -1},
+	{Call: 2672, Parent: 2285},
+	{Call: 2673, Parent: 2285},
+	{Call: 1884, Parent: -1},
 	{Call: 599, Parent: 2289},
 	{Call: 602, Parent: 2290},
 	{Call: 564, Parent: 2291},
 	{Call: 600, Parent: 2290},
-	{Call: 1883, Parent: -1},
 	{Call: 1885, Parent: -1},
+	{Call: 1887, Parent: -1},
 	{Call: 589, Parent: 2295},
 	{Call: 583, Parent: 2296},
 	{Call: 566, Parent: 2297},
@@ -3262,7 +3262,7 @@ var ergoInlines = [...]struct{ Call, Parent int }{
 	{Call: 597, Parent: 2307},
 	{Call: 564, Parent: 2312},
 	{Call: 595, Parent: 2307},
-	{Call: 1886, Parent: -1},
+	{Call: 1888, Parent: -1},
 	{Call: 594, Parent: 2315},
 	{Call: 564, Parent: 2316},
 	{Call: 592, Parent: 2315},
@@ -3270,15 +3270,15 @@ var ergoInlines = [...]struct{ Call, Parent int }{
 	{Call: 597, Parent: 2315},
 	{Call: 564, Parent: 2320},
 	{Call: 595, Parent: 2315},
-	{Call: 1888, Parent: -1},
-	{Call: 568, Parent: 2323},
 	{Call: 1890, Parent: -1},
-	{Call: 1893, Parent: -1},
+	{Call: 568, Parent: 2323},
+	{Call: 1892, Parent: -1},
+	{Call: 1895, Parent: -1},
 	{Call: 1644, Parent: 2326},
 	{Call: 633, Parent: 2327},
-	{Call: 2669, Parent: 2328},
-	{Call: 2670, Parent: 2328},
 	{Call: 2671, Parent: 2328},
+	{Call: 2672, Parent: 2328},
+	{Call: 2673, Parent: 2328},
 	{Call: 1646, Parent: 2326},
 	{Call: 1639, Parent: 2332},
 	{Call: 589, Parent: 2333},
@@ -3295,12 +3295,12 @@ var ergoInlines = [...]struct{ Call, Parent int }{
 	{Call: 1640, Parent: 2340},
 	{Call: 633, Parent: 2345},
 	{Call: 1649, Parent: 2326},
-	{Call: 2669, Parent: 2347},
-	{Call: 2670, Parent: 2347},
 	{Call: 2671, Parent: 2347},
-	{Call: 1896, Parent: -1},
-	{Call: 1881, Parent: 2351},
-	{Call: 1879, Parent: 2352},
+	{Call: 2672, Parent: 2347},
+	{Call: 2673, Parent: 2347},
+	{Call: 1898, Parent: -1},
+	{Call: 1883, Parent: 2351},
+	{Call: 1881, Parent: 2352},
 	{Call: 635, Parent: 2353},
 	{Call: 1676, Parent: -1},
 	{Call: 635, Parent: 2355},
@@ -3406,16 +3406,16 @@ var ergoInlines = [...]struct{ Call, Parent int }{
 	{Call: 564, Parent: 2455},
 	{Call: 595, Parent: 2450},
 	{Call: 633, Parent: -1},
-	{Call: 2669, Parent: 2458},
-	{Call: 2670, Parent: 2458},
 	{Call: 2671, Parent: 2458},
-	{Call: 2777, Parent: -1},
-	{Call: 2778, Parent: -1},
+	{Call: 2672, Parent: 2458},
+	{Call: 2673, Parent: 2458},
 	{Call: 2779, Parent: -1},
 	{Call: 2780, Parent: -1},
 	{Call: 2781, Parent: -1},
 	{Call: 2782, Parent: -1},
 	{Call: 2783, Parent: -1},
+	{Call: 2784, Parent: -1},
+	{Call: 2785, Parent: -1},
 	{Call: 1775, Parent: -1},
 	{Call: 1772, Parent: 2469},
 	{Call: 568, Parent: 2470},
@@ -3436,9 +3436,9 @@ var ergoInlines = [...]struct{ Call, Parent int }{
 	{Call: 595, Parent: 2482},
 	{Call: 1640, Parent: 2473},
 	{Call: 633, Parent: 2487},
-	{Call: 2669, Parent: 2488},
-	{Call: 2670, Parent: 2488},
 	{Call: 2671, Parent: 2488},
+	{Call: 2672, Parent: 2488},
+	{Call: 2673, Parent: 2488},
 	{Call: 1783, Parent: -1},
 	{Call: 1772, Parent: 2492},
 	{Call: 568, Parent: 2493},
@@ -3461,7 +3461,7 @@ var ergoInlines = [...]struct{ Call, Parent int }{
 	{Call: 595, Parent: 2507},
 	{Call: 1640, Parent: 2500},
 	{Call: 633, Parent: 2512},
-	{Call: 2670, Parent: 2513},
+	{Call: 2672, Parent: 2513},
 	{Call: 1804, Parent: -1},
 	{Call: 1813, Parent: 2515},
 	{Call: 568, Parent: 2516},
@@ -3485,10 +3485,10 @@ var ergoInlines = [...]struct{ Call, Parent int }{
 	{Call: 595, Parent: 2531},
 	{Call: 1640, Parent: 2522},
 	{Call: 633, Parent: 2536},
-	{Call: 2669, Parent: 2537},
-	{Call: 2670, Parent: 2537},
 	{Call: 2671, Parent: 2537},
-	{Call: 1918, Parent: -1},
+	{Call: 2672, Parent: 2537},
+	{Call: 2673, Parent: 2537},
+	{Call: 1920, Parent: -1},
 	{Call: 572, Parent: 2541},
 	{Call: 589, Parent: 2542},
 	{Call: 583, Parent: 2543},
@@ -3510,7 +3510,7 @@ var ergoInlines = [...]struct{ Call, Parent int }{
 	{Call: 597, Parent: 2555},
 	{Call: 564, Parent: 2560},
 	{Call: 595, Parent: 2555},
-	{Call: 1919, Parent: -1},
+	{Call: 1921, Parent: -1},
 	{Call: 589, Parent: 2563},
 	{Call: 583, Parent: 2564},
 	{Call: 566, Parent: 2565},
@@ -3530,16 +3530,16 @@ var ergoInlines = [...]struct{ Call, Parent int }{
 	{Call: 597, Parent: 2575},
 	{Call: 564, Parent: 2580},
 	{Call: 595, Parent: 2575},
-	{Call: 1921, Parent: -1},
-	{Call: 2871, Parent: 2583},
-	{Call: 2872, Parent: 2583},
+	{Call: 1923, Parent: -1},
 	{Call: 2873, Parent: 2583},
-	{Call: 2430, Parent: -1},
-	{Call: 2337, Parent: 2587},
-	{Call: 2335, Parent: 2588},
-	{Call: 2336, Parent: 2588},
-	{Call: 2413, Parent: -1},
-	{Call: 2414, Parent: -1},
+	{Call: 2874, Parent: 2583},
+	{Call: 2875, Parent: 2583},
+	{Call: 2432, Parent: -1},
+	{Call: 2339, Parent: 2587},
+	{Call: 2337, Parent: 2588},
+	{Call: 2338, Parent: 2588},
+	{Call: 2415, Parent: -1},
+	{Call: 2416, Parent: -1},
 	{Call: 759, Parent: -1},
 	{Call: 635, Parent: 2593},
 	{Call: 569, Parent: 2594},
@@ -3568,9 +3568,9 @@ var ergoInlines = [...]struct{ Call, Parent int }{
 	{Call: 595, Parent: 2614},
 	{Call: 1640, Parent: 2605},
 	{Call: 633, Parent: 2619},
-	{Call: 2669, Parent: 2620},
-	{Call: 2670, Parent: 2620},
 	{Call: 2671, Parent: 2620},
+	{Call: 2672, Parent: 2620},
+	{Call: 2673, Parent: 2620},
 	{Call: 845, Parent: -1},
 	{Call: 847, Parent: -1},
 	{Call: 572, Parent: 2625},
@@ -3596,14 +3596,14 @@ var ergoInlines = [...]struct{ Call, Parent int }{
 	{Call: 595, Parent: 2639},
 	{Call: 850, Parent: -1},
 	{Call: 853, Parent: -1},
-	{Call: 2891, Parent: 2648},
-	{Call: 2892, Parent: 2648},
+	{Call: 2893, Parent: 2648},
+	{Call: 2894, Parent: 2648},
 	{Call: 856, Parent: -1},
-	{Call: 2824, Parent: 2651},
-	{Call: 2825, Parent: 2651},
 	{Call: 2826, Parent: 2651},
 	{Call: 2827, Parent: 2651},
 	{Call: 2828, Parent: 2651},
+	{Call: 2829, Parent: 2651},
+	{Call: 2830, Parent: 2651},
 	{Call: 878, Parent: -1},
 	{Call: 1639, Parent: 2657},
 	{Call: 589, Parent: 2658},
@@ -3620,9 +3620,9 @@ var ergoInlines = [...]struct{ Call, Parent int }{
 	{Call: 595, Parent: 2666},
 	{Call: 1640, Parent: 2657},
 	{Call: 633, Parent: 2671},
-	{Call: 2669, Parent: 2672},
-	{Call: 2670, Parent: 2672},
 	{Call: 2671, Parent: 2672},
+	{Call: 2672, Parent: 2672},
+	{Call: 2673, Parent: 2672},
 	{Call: 877, Parent: -1},
 	{Call: 884, Parent: -1},
 	{Call: 1639, Parent: 2677},
@@ -3640,18 +3640,18 @@ var ergoInlines = [...]struct{ Call, Parent int }{
 	{Call: 595, Parent: 2686},
 	{Call: 1640, Parent: 2677},
 	{Call: 633, Parent: 2691},
-	{Call: 2669, Parent: 2692},
-	{Call: 2670, Parent: 2692},
 	{Call: 2671, Parent: 2692},
+	{Call: 2672, Parent: 2692},
+	{Call: 2673, Parent: 2692},
 	{Call: 883, Parent: -1},
 	{Call: 885, Parent: -1},
 	{Call: 566, Parent: 2697},
 	{Call: 886, Parent: -1},
 	{Call: 889, Parent: -1},
 	{Call: 1287, Parent: 2700},
-	{Call: 2669, Parent: 2701},
-	{Call: 2670, Parent: 2701},
 	{Call: 2671, Parent: 2701},
+	{Call: 2672, Parent: 2701},
+	{Call: 2673, Parent: 2701},
 	{Call: 892, Parent: -1},
 	{Call: 642, Parent: 2705},
 	{Call: 637, Parent: 2706},
@@ -3663,13 +3663,13 @@ var ergoInlines = [...]struct{ Call, Parent int }{
 	{Call: 641, Parent: 2711},
 	{Call: 643, Parent: 2705},
 	{Call: 893, Parent: -1},
-	{Call: 2824, Parent: 2715},
-	{Call: 2825, Parent: 2715},
 	{Call: 2826, Parent: 2715},
 	{Call: 2827, Parent: 2715},
 	{Call: 2828, Parent: 2715},
 	{Call: 2829, Parent: 2715},
 	{Call: 2830, Parent: 2715},
+	{Call: 2831, Parent: 2715},
+	{Call: 2832, Parent: 2715},
 	{Call: 978, Parent: -1},
 	{Call: 572, Parent: 2723},
 	{Call: 589, Parent: 2724},
@@ -3708,9 +3708,9 @@ var ergoInlines = [...]struct{ Call, Parent int }{
 	{Call: 595, Parent: 2754},
 	{Call: 1640, Parent: 2745},
 	{Call: 633, Parent: 2759},
-	{Call: 2669, Parent: 2760},
-	{Call: 2670, Parent: 2760},
 	{Call: 2671, Parent: 2760},
+	{Call: 2672, Parent: 2760},
+	{Call: 2673, Parent: 2760},
 	{Call: 981, Parent: -1},
 	{Call: 568, Parent: 2764},
 	{Call: 984, Parent: -1},
@@ -3753,9 +3753,9 @@ var ergoInlines = [...]struct{ Call, Parent int }{
 	{Call: 595, Parent: 2799},
 	{Call: 1640, Parent: 2790},
 	{Call: 633, Parent: 2804},
-	{Call: 2669, Parent: 2805},
-	{Call: 2670, Parent: 2805},
 	{Call: 2671, Parent: 2805},
+	{Call: 2672, Parent: 2805},
+	{Call: 2673, Parent: 2805},
 	{Call: 988, Parent: -1},
 	{Call: 990, Parent: -1},
 	{Call: 568, Parent: 2810},
@@ -3788,7 +3788,7 @@ var ergoInlines = [...]struct{ Call, Parent int }{
 	{Call: 595, Parent: 2834},
 	{Call: 1640, Parent: 2827},
 	{Call: 633, Parent: 2839},
-	{Call: 2670, Parent: 2840},
+	{Call: 2672, Parent: 2840},
 	{Call: 996, Parent: -1},
 	{Call: 568, Parent: 2842},
 	{Call: 997, Parent: -1},
@@ -3821,7 +3821,7 @@ var ergoInlines = [...]struct{ Call, Parent int }{
 	{Call: 597, Parent: 2868},
 	{Call: 595, Parent: 2868},
 	{Call: 1007, Parent: -1},
-	{Call: 2807, Parent: 2873},
+	{Call: 2809, Parent: 2873},
 	{Call: 1008, Parent: -1},
 	{Call: 572, Parent: -1},
 	{Call: 589, Parent: 2876},
@@ -3879,9 +3879,9 @@ var ergoInlines = [...]struct{ Call, Parent int }{
 	{Call: 597, Parent: 2924},
 	{Call: 564, Parent: 2929},
 	{Call: 595, Parent: 2924},
-	{Call: 2669, Parent: -1},
-	{Call: 2670, Parent: -1},
 	{Call: 2671, Parent: -1},
+	{Call: 2672, Parent: -1},
+	{Call: 2673, Parent: -1},
 	{Call: 915, Parent: -1},
 	{Call: 916, Parent: -1},
 	{Call: 589, Parent: 2936},
@@ -3906,9 +3906,9 @@ var ergoInlines = [...]struct{ Call, Parent int }{
 	{Call: 917, Parent: -1},
 	{Call: 1644, Parent: 2956},
 	{Call: 633, Parent: 2957},
-	{Call: 2669, Parent: 2958},
-	{Call: 2670, Parent: 2958},
 	{Call: 2671, Parent: 2958},
+	{Call: 2672, Parent: 2958},
+	{Call: 2673, Parent: 2958},
 	{Call: 1646, Parent: 2956},
 	{Call: 1639, Parent: 2962},
 	{Call: 589, Parent: 2963},
@@ -3925,9 +3925,9 @@ var ergoInlines = [...]struct{ Call, Parent int }{
 	{Call: 1640, Parent: 2970},
 	{Call: 633, Parent: 2975},
 	{Call: 1649, Parent: 2956},
-	{Call: 2669, Parent: 2977},
-	{Call: 2670, Parent: 2977},
 	{Call: 2671, Parent: 2977},
+	{Call: 2672, Parent: 2977},
+	{Call: 2673, Parent: 2977},
 	{Call: 920, Parent: -1},
 	{Call: 589, Parent: 2981},
 	{Call: 583, Parent: 2982},
@@ -3951,14 +3951,14 @@ var ergoInlines = [...]struct{ Call, Parent int }{
 	{Call: 925, Parent: -1},
 	{Call: 927, Parent: -1},
 	{Call: 928, Parent: -1},
-	{Call: 2824, Parent: 3003},
-	{Call: 2825, Parent: 3003},
 	{Call: 2826, Parent: 3003},
 	{Call: 2827, Parent: 3003},
 	{Call: 2828, Parent: 3003},
+	{Call: 2829, Parent: 3003},
+	{Call: 2830, Parent: 3003},
 	{Call: 932, Parent: -1},
-	{Call: 2835, Parent: 3009},
-	{Call: 2836, Parent: 3009},
+	{Call: 2837, Parent: 3009},
+	{Call: 2838, Parent: 3009},
 	{Call: 936, Parent: -1},
 	{Call: 793, Parent: 3012},
 	{Call: 572, Parent: 3013},
@@ -3994,121 +3994,121 @@ var ergoInlines = [...]struct{ Call, Parent int }{
 	{Call: 611, Parent: 3042},
 	{Call: 937, Parent: -1},
 	{Call: 939, Parent: -1},
-	{Call: 2835, Parent: 3046},
-	{Call: 2836, Parent: 3046},
+	{Call: 2837, Parent: 3046},
+	{Call: 2838, Parent: 3046},
 	{Call: 942, Parent: -1},
-	{Call: 2841, Parent: 3049},
-	{Call: 2842, Parent: 3049},
 	{Call: 2843, Parent: 3049},
+	{Call: 2844, Parent: 3049},
+	{Call: 2845, Parent: 3049},
 	{Call: 1820, Parent: -1},
 	{Call: 568, Parent: 3053},
-	{Call: 1827, Parent: -1},
-	{Call: 589, Parent: 3055},
-	{Call: 583, Parent: 3056},
-	{Call: 566, Parent: 3057},
-	{Call: 588, Parent: 3055},
-	{Call: 594, Parent: 3059},
-	{Call: 564, Parent: 3060},
-	{Call: 592, Parent: 3059},
-	{Call: 598, Parent: 3062},
-	{Call: 597, Parent: 3059},
-	{Call: 564, Parent: 3064},
-	{Call: 595, Parent: 3059},
-	{Call: 590, Parent: 3055},
-	{Call: 594, Parent: 3067},
-	{Call: 564, Parent: 3068},
-	{Call: 592, Parent: 3067},
-	{Call: 598, Parent: 3070},
-	{Call: 597, Parent: 3067},
-	{Call: 564, Parent: 3072},
-	{Call: 595, Parent: 3067},
+	{Call: 1826, Parent: -1},
+	{Call: 568, Parent: 3055},
 	{Call: 1828, Parent: -1},
-	{Call: 568, Parent: 3075},
-	{Call: 1830, Parent: -1},
-	{Call: 1832, Parent: -1},
-	{Call: 1644, Parent: 3078},
-	{Call: 633, Parent: 3079},
-	{Call: 2669, Parent: 3080},
-	{Call: 2670, Parent: 3080},
-	{Call: 2671, Parent: 3080},
-	{Call: 1646, Parent: 3078},
-	{Call: 1639, Parent: 3084},
-	{Call: 589, Parent: 3085},
-	{Call: 588, Parent: 3085},
-	{Call: 590, Parent: 3085},
-	{Call: 1640, Parent: 3084},
-	{Call: 633, Parent: 3089},
-	{Call: 1647, Parent: 3078},
-	{Call: 1648, Parent: 3078},
-	{Call: 1639, Parent: 3092},
-	{Call: 589, Parent: 3093},
-	{Call: 588, Parent: 3093},
-	{Call: 590, Parent: 3093},
-	{Call: 1640, Parent: 3092},
-	{Call: 633, Parent: 3097},
-	{Call: 1649, Parent: 3078},
-	{Call: 2669, Parent: 3099},
-	{Call: 2670, Parent: 3099},
-	{Call: 2671, Parent: 3099},
+	{Call: 1833, Parent: -1},
+	{Call: 589, Parent: 3058},
+	{Call: 583, Parent: 3059},
+	{Call: 566, Parent: 3060},
+	{Call: 588, Parent: 3058},
+	{Call: 594, Parent: 3062},
+	{Call: 564, Parent: 3063},
+	{Call: 592, Parent: 3062},
+	{Call: 598, Parent: 3065},
+	{Call: 597, Parent: 3062},
+	{Call: 564, Parent: 3067},
+	{Call: 595, Parent: 3062},
+	{Call: 590, Parent: 3058},
+	{Call: 594, Parent: 3070},
+	{Call: 564, Parent: 3071},
+	{Call: 592, Parent: 3070},
+	{Call: 598, Parent: 3073},
+	{Call: 597, Parent: 3070},
+	{Call: 564, Parent: 3075},
+	{Call: 595, Parent: 3070},
 	{Call: 1834, Parent: -1},
-	{Call: 1881, Parent: 3103},
-	{Call: 1879, Parent: 3104},
-	{Call: 635, Parent: 3105},
+	{Call: 568, Parent: 3078},
+	{Call: 1836, Parent: -1},
 	{Call: 1838, Parent: -1},
-	{Call: 598, Parent: 3107},
-	{Call: 1841, Parent: -1},
-	{Call: 589, Parent: 3109},
-	{Call: 583, Parent: 3110},
-	{Call: 566, Parent: 3111},
-	{Call: 588, Parent: 3109},
-	{Call: 594, Parent: 3113},
-	{Call: 564, Parent: 3114},
-	{Call: 592, Parent: 3113},
-	{Call: 598, Parent: 3116},
-	{Call: 597, Parent: 3113},
-	{Call: 564, Parent: 3118},
-	{Call: 595, Parent: 3113},
-	{Call: 590, Parent: 3109},
-	{Call: 594, Parent: 3121},
-	{Call: 564, Parent: 3122},
-	{Call: 592, Parent: 3121},
-	{Call: 598, Parent: 3124},
-	{Call: 597, Parent: 3121},
-	{Call: 564, Parent: 3126},
-	{Call: 595, Parent: 3121},
+	{Call: 1644, Parent: 3081},
+	{Call: 633, Parent: 3082},
+	{Call: 2671, Parent: 3083},
+	{Call: 2672, Parent: 3083},
+	{Call: 2673, Parent: 3083},
+	{Call: 1646, Parent: 3081},
+	{Call: 1639, Parent: 3087},
+	{Call: 589, Parent: 3088},
+	{Call: 588, Parent: 3088},
+	{Call: 590, Parent: 3088},
+	{Call: 1640, Parent: 3087},
+	{Call: 633, Parent: 3092},
+	{Call: 1647, Parent: 3081},
+	{Call: 1648, Parent: 3081},
+	{Call: 1639, Parent: 3095},
+	{Call: 589, Parent: 3096},
+	{Call: 588, Parent: 3096},
+	{Call: 590, Parent: 3096},
+	{Call: 1640, Parent: 3095},
+	{Call: 633, Parent: 3100},
+	{Call: 1649, Parent: 3081},
+	{Call: 2671, Parent: 3102},
+	{Call: 2672, Parent: 3102},
+	{Call: 2673, Parent: 3102},
+	{Call: 1840, Parent: -1},
+	{Call: 1883, Parent: 3106},
+	{Call: 1881, Parent: 3107},
+	{Call: 635, Parent: 3108},
 	{Call: 1844, Parent: -1},
-	{Call: 589, Parent: 3129},
-	{Call: 583, Parent: 3130},
-	{Call: 566, Parent: 3131},
-	{Call: 588, Parent: 3129},
-	{Call: 594, Parent: 3133},
-	{Call: 564, Parent: 3134},
-	{Call: 592, Parent: 3133},
-	{Call: 598, Parent: 3136},
-	{Call: 597, Parent: 3133},
-	{Call: 564, Parent: 3138},
-	{Call: 595, Parent: 3133},
-	{Call: 590, Parent: 3129},
-	{Call: 594, Parent: 3141},
-	{Call: 564, Parent: 3142},
-	{Call: 592, Parent: 3141},
-	{Call: 598, Parent: 3144},
-	{Call: 597, Parent: 3141},
-	{Call: 564, Parent: 3146},
-	{Call: 595, Parent: 3141},
-	{Call: 1846, Parent: -1},
-	{Call: 2669, Parent: 3149},
-	{Call: 2670, Parent: 3149},
-	{Call: 2671, Parent: 3149},
-	{Call: 1849, Parent: -1},
-	{Call: 2669, Parent: 3153},
-	{Call: 2670, Parent: 3153},
-	{Call: 2671, Parent: 3153},
+	{Call: 598, Parent: 3110},
+	{Call: 1847, Parent: -1},
+	{Call: 589, Parent: 3112},
+	{Call: 583, Parent: 3113},
+	{Call: 566, Parent: 3114},
+	{Call: 588, Parent: 3112},
+	{Call: 594, Parent: 3116},
+	{Call: 564, Parent: 3117},
+	{Call: 592, Parent: 3116},
+	{Call: 598, Parent: 3119},
+	{Call: 597, Parent: 3116},
+	{Call: 564, Parent: 3121},
+	{Call: 595, Parent: 3116},
+	{Call: 590, Parent: 3112},
+	{Call: 594, Parent: 3124},
+	{Call: 564, Parent: 3125},
+	{Call: 592, Parent: 3124},
+	{Call: 598, Parent: 3127},
+	{Call: 597, Parent: 3124},
+	{Call: 564, Parent: 3129},
+	{Call: 595, Parent: 3124},
 	{Call: 1850, Parent: -1},
-	{Call: 568, Parent: 3157},
+	{Call: 589, Parent: 3132},
+	{Call: 583, Parent: 3133},
+	{Call: 566, Parent: 3134},
+	{Call: 588, Parent: 3132},
+	{Call: 594, Parent: 3136},
+	{Call: 564, Parent: 3137},
+	{Call: 592, Parent: 3136},
+	{Call: 598, Parent: 3139},
+	{Call: 597, Parent: 3136},
+	{Call: 564, Parent: 3141},
+	{Call: 595, Parent: 3136},
+	{Call: 590, Parent: 3132},
+	{Call: 594, Parent: 3144},
+	{Call: 564, Parent: 3145},
+	{Call: 592, Parent: 3144},
+	{Call: 598, Parent: 3147},
+	{Call: 597, Parent: 3144},
+	{Call: 564, Parent: 3149},
+	{Call: 595, Parent: 3144},
 	{Call: 1852, Parent: -1},
-	{Call: 1858, Parent: -1},
+	{Call: 2671, Parent: 3152},
+	{Call: 2672, Parent: 3152},
+	{Call: 2673, Parent: 3152},
+	{Call: 1855, Parent: -1},
+	{Call: 2671, Parent: 3156},
+	{Call: 2672, Parent: 3156},
+	{Call: 2673, Parent: 3156},
 	{Call: 1860, Parent: -1},
+	{Call: 1862, Parent: -1},
 	{Call: 572, Parent: 3161},
 	{Call: 589, Parent: 3162},
 	{Call: 583, Parent: 3163},
@@ -4130,16 +4130,16 @@ var ergoInlines = [...]struct{ Call, Parent int }{
 	{Call: 597, Parent: 3175},
 	{Call: 564, Parent: 3180},
 	{Call: 595, Parent: 3175},
-	{Call: 1861, Parent: -1},
-	{Call: 2669, Parent: 3183},
-	{Call: 2670, Parent: 3183},
-	{Call: 2671, Parent: 3183},
-	{Call: 1862, Parent: -1},
-	{Call: 871, Parent: 3187},
 	{Call: 1863, Parent: -1},
+	{Call: 2671, Parent: 3183},
+	{Call: 2672, Parent: 3183},
+	{Call: 2673, Parent: 3183},
 	{Call: 1864, Parent: -1},
+	{Call: 871, Parent: 3187},
 	{Call: 1865, Parent: -1},
+	{Call: 1866, Parent: -1},
 	{Call: 1867, Parent: -1},
+	{Call: 1869, Parent: -1},
 	{Call: 572, Parent: 3192},
 	{Call: 589, Parent: 3193},
 	{Call: 583, Parent: 3194},
@@ -4161,10 +4161,10 @@ var ergoInlines = [...]struct{ Call, Parent int }{
 	{Call: 597, Parent: 3206},
 	{Call: 564, Parent: 3211},
 	{Call: 595, Parent: 3206},
-	{Call: 1868, Parent: -1},
-	{Call: 2891, Parent: 3214},
-	{Call: 2892, Parent: 3214},
-	{Call: 1871, Parent: -1},
+	{Call: 1870, Parent: -1},
+	{Call: 2893, Parent: 3214},
+	{Call: 2894, Parent: 3214},
+	{Call: 1873, Parent: -1},
 	{Call: 594, Parent: 3217},
 	{Call: 564, Parent: 3218},
 	{Call: 592, Parent: 3217},
@@ -4172,7 +4172,7 @@ var ergoInlines = [...]struct{ Call, Parent int }{
 	{Call: 597, Parent: 3217},
 	{Call: 564, Parent: 3222},
 	{Call: 595, Parent: 3217},
-	{Call: 1872, Parent: -1},
+	{Call: 1874, Parent: -1},
 	{Call: 589, Parent: 3225},
 	{Call: 583, Parent: 3226},
 	{Call: 566, Parent: 3227},
@@ -4192,7 +4192,7 @@ var ergoInlines = [...]struct{ Call, Parent int }{
 	{Call: 597, Parent: 3237},
 	{Call: 564, Parent: 3242},
 	{Call: 595, Parent: 3237},
-	{Call: 1906, Parent: -1},
+	{Call: 1908, Parent: -1},
 	{Call: 572, Parent: 3245},
 	{Call: 589, Parent: 3246},
 	{Call: 583, Parent: 3247},
@@ -4214,7 +4214,7 @@ var ergoInlines = [...]struct{ Call, Parent int }{
 	{Call: 597, Parent: 3259},
 	{Call: 564, Parent: 3264},
 	{Call: 595, Parent: 3259},
-	{Call: 1907, Parent: -1},
+	{Call: 1909, Parent: -1},
 	{Call: 589, Parent: 3267},
 	{Call: 583, Parent: 3268},
 	{Call: 566, Parent: 3269},
@@ -4234,9 +4234,9 @@ var ergoInlines = [...]struct{ Call, Parent int }{
 	{Call: 597, Parent: 3279},
 	{Call: 564, Parent: 3284},
 	{Call: 595, Parent: 3279},
-	{Call: 1909, Parent: -1},
 	{Call: 1911, Parent: -1},
-	{Call: 1912, Parent: -1},
+	{Call: 1913, Parent: -1},
+	{Call: 1914, Parent: -1},
 	{Call: 572, Parent: 3289},
 	{Call: 589, Parent: 3290},
 	{Call: 583, Parent: 3291},
@@ -4258,9 +4258,9 @@ var ergoInlines = [...]struct{ Call, Parent int }{
 	{Call: 597, Parent: 3303},
 	{Call: 564, Parent: 3308},
 	{Call: 595, Parent: 3303},
-	{Call: 1913, Parent: -1},
-	{Call: 2850, Parent: 3311},
-	{Call: 2851, Parent: 3311},
+	{Call: 1915, Parent: -1},
+	{Call: 2852, Parent: 3311},
+	{Call: 2853, Parent: 3311},
 	{Call: 1695, Parent: -1},
 	{Call: 1697, Parent: -1},
 	{Call: 1699, Parent: -1},
@@ -4291,14 +4291,14 @@ var ergoInlines = [...]struct{ Call, Parent int }{
 	{Call: 595, Parent: 3337},
 	{Call: 1640, Parent: 3328},
 	{Call: 633, Parent: 3342},
-	{Call: 2669, Parent: 3343},
-	{Call: 2670, Parent: 3343},
 	{Call: 2671, Parent: 3343},
+	{Call: 2672, Parent: 3343},
+	{Call: 2673, Parent: 3343},
 	{Call: 1589, Parent: -1},
-	{Call: 2669, Parent: 3347},
-	{Call: 2670, Parent: 3347},
 	{Call: 2671, Parent: 3347},
-	{Call: 1923, Parent: -1},
+	{Call: 2672, Parent: 3347},
+	{Call: 2673, Parent: 3347},
+	{Call: 1925, Parent: -1},
 	{Call: 572, Parent: 3351},
 	{Call: 589, Parent: 3352},
 	{Call: 583, Parent: 3353},
@@ -4320,11 +4320,11 @@ var ergoInlines = [...]struct{ Call, Parent int }{
 	{Call: 597, Parent: 3365},
 	{Call: 564, Parent: 3370},
 	{Call: 595, Parent: 3365},
-	{Call: 1926, Parent: -1},
+	{Call: 1928, Parent: -1},
 	{Call: 568, Parent: 3373},
-	{Call: 1934, Parent: -1},
-	{Call: 1935, Parent: -1},
-	{Call: 1941, Parent: -1},
+	{Call: 1936, Parent: -1},
+	{Call: 1937, Parent: -1},
+	{Call: 1943, Parent: -1},
 	{Call: 589, Parent: 3377},
 	{Call: 583, Parent: 3378},
 	{Call: 566, Parent: 3379},
@@ -4344,15 +4344,15 @@ var ergoInlines = [...]struct{ Call, Parent int }{
 	{Call: 597, Parent: 3389},
 	{Call: 564, Parent: 3394},
 	{Call: 595, Parent: 3389},
-	{Call: 1943, Parent: -1},
-	{Call: 2818, Parent: 3397},
-	{Call: 2819, Parent: 3397},
+	{Call: 1945, Parent: -1},
 	{Call: 2820, Parent: 3397},
 	{Call: 2821, Parent: 3397},
 	{Call: 2822, Parent: 3397},
-	{Call: 1942, Parent: -1},
+	{Call: 2823, Parent: 3397},
+	{Call: 2824, Parent: 3397},
 	{Call: 1944, Parent: -1},
-	{Call: 1945, Parent: -1},
+	{Call: 1946, Parent: -1},
+	{Call: 1947, Parent: -1},
 	{Call: 589, Parent: 3405},
 	{Call: 583, Parent: 3406},
 	{Call: 566, Parent: 3407},
@@ -4372,8 +4372,8 @@ var ergoInlines = [...]struct{ Call, Parent int }{
 	{Call: 597, Parent: 3417},
 	{Call: 564, Parent: 3422},
 	{Call: 595, Parent: 3417},
-	{Call: 1947, Parent: -1},
-	{Call: 2816, Parent: 3425},
+	{Call: 1949, Parent: -1},
+	{Call: 2818, Parent: 3425},
 	{Call: 1639, Parent: -1},
 	{Call: 589, Parent: 3427},
 	{Call: 583, Parent: 3428},
@@ -4396,10 +4396,10 @@ var ergoInlines = [...]struct{ Call, Parent int }{
 	{Call: 595, Parent: 3439},
 	{Call: 1640, Parent: -1},
 	{Call: 633, Parent: 3447},
-	{Call: 2669, Parent: 3448},
-	{Call: 2670, Parent: 3448},
 	{Call: 2671, Parent: 3448},
-	{Call: 1873, Parent: -1},
+	{Call: 2672, Parent: 3448},
+	{Call: 2673, Parent: 3448},
+	{Call: 1875, Parent: -1},
 	{Call: 572, Parent: 3452},
 	{Call: 589, Parent: 3453},
 	{Call: 583, Parent: 3454},
@@ -4421,7 +4421,7 @@ var ergoInlines = [...]struct{ Call, Parent int }{
 	{Call: 597, Parent: 3466},
 	{Call: 564, Parent: 3471},
 	{Call: 595, Parent: 3466},
-	{Call: 1874, Parent: -1},
+	{Call: 1876, Parent: -1},
 	{Call: 589, Parent: 3474},
 	{Call: 583, Parent: 3475},
 	{Call: 566, Parent: 3476},
@@ -4455,9 +4455,9 @@ var ergoInlines = [...]struct{ Call, Parent int }{
 	{Call: 564, Parent: 3504},
 	{Call: 595, Parent: 3499},
 	{Call: 1157, Parent: -1},
-	{Call: 2669, Parent: 3507},
-	{Call: 2670, Parent: 3507},
 	{Call: 2671, Parent: 3507},
+	{Call: 2672, Parent: 3507},
+	{Call: 2673, Parent: 3507},
 	{Call: 1179, Parent: -1},
 	{Call: 572, Parent: 3511},
 	{Call: 589, Parent: 3512},
@@ -4523,8 +4523,8 @@ var ergoInlines = [...]struct{ Call, Parent int }{
 	{Call: 564, Parent: 3572},
 	{Call: 595, Parent: 3567},
 	{Call: 1189, Parent: -1},
-	{Call: 2838, Parent: 3575},
-	{Call: 2839, Parent: 3575},
+	{Call: 2840, Parent: 3575},
+	{Call: 2841, Parent: 3575},
 	{Call: 1188, Parent: -1},
 	{Call: 1190, Parent: -1},
 	{Call: 589, Parent: 3579},
@@ -4547,19 +4547,19 @@ var ergoInlines = [...]struct{ Call, Parent int }{
 	{Call: 564, Parent: 3596},
 	{Call: 595, Parent: 3591},
 	{Call: 1192, Parent: -1},
-	{Call: 2868, Parent: 3599},
-	{Call: 2869, Parent: 3599},
-	{Call: 1917, Parent: -1},
-	{Call: 2669, Parent: 3602},
-	{Call: 2670, Parent: 3602},
+	{Call: 2870, Parent: 3599},
+	{Call: 2871, Parent: 3599},
+	{Call: 1919, Parent: -1},
 	{Call: 2671, Parent: 3602},
-	{Call: 1897, Parent: -1},
+	{Call: 2672, Parent: 3602},
+	{Call: 2673, Parent: 3602},
+	{Call: 1899, Parent: -1},
 	{Call: 599, Parent: 3606},
 	{Call: 602, Parent: 3607},
 	{Call: 564, Parent: 3608},
 	{Call: 600, Parent: 3607},
-	{Call: 1898, Parent: -1},
 	{Call: 1900, Parent: -1},
+	{Call: 1902, Parent: -1},
 	{Call: 589, Parent: 3612},
 	{Call: 583, Parent: 3613},
 	{Call: 566, Parent: 3614},
@@ -4579,7 +4579,7 @@ var ergoInlines = [...]struct{ Call, Parent int }{
 	{Call: 597, Parent: 3624},
 	{Call: 564, Parent: 3629},
 	{Call: 595, Parent: 3624},
-	{Call: 1901, Parent: -1},
+	{Call: 1903, Parent: -1},
 	{Call: 594, Parent: 3632},
 	{Call: 564, Parent: 3633},
 	{Call: 592, Parent: 3632},
@@ -4587,12 +4587,12 @@ var ergoInlines = [...]struct{ Call, Parent int }{
 	{Call: 597, Parent: 3632},
 	{Call: 564, Parent: 3637},
 	{Call: 595, Parent: 3632},
-	{Call: 1903, Parent: -1},
+	{Call: 1905, Parent: -1},
 	{Call: 1644, Parent: 3640},
 	{Call: 633, Parent: 3641},
-	{Call: 2669, Parent: 3642},
-	{Call: 2670, Parent: 3642},
 	{Call: 2671, Parent: 3642},
+	{Call: 2672, Parent: 3642},
+	{Call: 2673, Parent: 3642},
 	{Call: 1646, Parent: 3640},
 	{Call: 1639, Parent: 3646},
 	{Call: 589, Parent: 3647},
@@ -4609,32 +4609,32 @@ var ergoInlines = [...]struct{ Call, Parent int }{
 	{Call: 1640, Parent: 3654},
 	{Call: 633, Parent: 3659},
 	{Call: 1649, Parent: 3640},
-	{Call: 2669, Parent: 3661},
-	{Call: 2670, Parent: 3661},
 	{Call: 2671, Parent: 3661},
+	{Call: 2672, Parent: 3661},
+	{Call: 2673, Parent: 3661},
 	{Call: 1511, Parent: -1},
 	{Call: 1498, Parent: 3665},
 	{Call: 568, Parent: 3666},
 	{Call: 1514, Parent: -1},
-	{Call: 2669, Parent: 3668},
-	{Call: 2670, Parent: 3668},
 	{Call: 2671, Parent: 3668},
+	{Call: 2672, Parent: 3668},
+	{Call: 2673, Parent: 3668},
 	{Call: 1518, Parent: -1},
-	{Call: 2669, Parent: 3672},
-	{Call: 2670, Parent: 3672},
 	{Call: 2671, Parent: 3672},
+	{Call: 2672, Parent: 3672},
+	{Call: 2673, Parent: 3672},
 	{Call: 1519, Parent: -1},
-	{Call: 2669, Parent: 3676},
-	{Call: 2670, Parent: 3676},
 	{Call: 2671, Parent: 3676},
+	{Call: 2672, Parent: 3676},
+	{Call: 2673, Parent: 3676},
 	{Call: 1523, Parent: -1},
 	{Call: 564, Parent: 3680},
 	{Call: 1521, Parent: -1},
 	{Call: 598, Parent: 3682},
 	{Call: 1526, Parent: -1},
-	{Call: 2669, Parent: 3684},
-	{Call: 2670, Parent: 3684},
 	{Call: 2671, Parent: 3684},
+	{Call: 2672, Parent: 3684},
+	{Call: 2673, Parent: 3684},
 	{Call: 1530, Parent: -1},
 	{Call: 594, Parent: 3688},
 	{Call: 564, Parent: 3689},
@@ -4679,20 +4679,20 @@ var ergoInlines = [...]struct{ Call, Parent int }{
 	{Call: 564, Parent: 3728},
 	{Call: 595, Parent: 3723},
 	{Call: 1545, Parent: -1},
-	{Call: 2669, Parent: 3731},
-	{Call: 2670, Parent: 3731},
 	{Call: 2671, Parent: 3731},
+	{Call: 2672, Parent: 3731},
+	{Call: 2673, Parent: 3731},
 	{Call: 1546, Parent: -1},
-	{Call: 2669, Parent: 3735},
-	{Call: 2670, Parent: 3735},
 	{Call: 2671, Parent: 3735},
+	{Call: 2672, Parent: 3735},
+	{Call: 2673, Parent: 3735},
 	{Call: 1591, Parent: -1},
 	{Call: 1592, Parent: -1},
 	{Call: 1644, Parent: 3740},
 	{Call: 633, Parent: 3741},
-	{Call: 2669, Parent: 3742},
-	{Call: 2670, Parent: 3742},
 	{Call: 2671, Parent: 3742},
+	{Call: 2672, Parent: 3742},
+	{Call: 2673, Parent: 3742},
 	{Call: 1646, Parent: 3740},
 	{Call: 1639, Parent: 3746},
 	{Call: 589, Parent: 3747},
@@ -4709,23 +4709,23 @@ var ergoInlines = [...]struct{ Call, Parent int }{
 	{Call: 1640, Parent: 3754},
 	{Call: 633, Parent: 3759},
 	{Call: 1649, Parent: 3740},
-	{Call: 2669, Parent: 3761},
-	{Call: 2670, Parent: 3761},
 	{Call: 2671, Parent: 3761},
+	{Call: 2672, Parent: 3761},
+	{Call: 2673, Parent: 3761},
 	{Call: 1595, Parent: -1},
 	{Call: 1287, Parent: 3765},
-	{Call: 2669, Parent: 3766},
-	{Call: 2670, Parent: 3766},
 	{Call: 2671, Parent: 3766},
+	{Call: 2672, Parent: 3766},
+	{Call: 2673, Parent: 3766},
 	{Call: 1598, Parent: -1},
 	{Call: 1287, Parent: 3770},
-	{Call: 2669, Parent: 3771},
-	{Call: 2670, Parent: 3771},
 	{Call: 2671, Parent: 3771},
+	{Call: 2672, Parent: 3771},
+	{Call: 2673, Parent: 3771},
 	{Call: 1599, Parent: -1},
-	{Call: 2669, Parent: 3775},
-	{Call: 2670, Parent: 3775},
 	{Call: 2671, Parent: 3775},
+	{Call: 2672, Parent: 3775},
+	{Call: 2673, Parent: 3775},
 	{Call: 1603, Parent: -1},
 	{Call: 572, Parent: 3779},
 	{Call: 589, Parent: 3780},
@@ -4749,9 +4749,9 @@ var ergoInlines = [...]struct{ Call, Parent int }{
 	{Call: 564, Parent: 3798},
 	{Call: 595, Parent: 3793},
 	{Call: 1604, Parent: -1},
-	{Call: 2669, Parent: 3801},
-	{Call: 2670, Parent: 3801},
 	{Call: 2671, Parent: 3801},
+	{Call: 2672, Parent: 3801},
+	{Call: 2673, Parent: 3801},
 	{Call: 1605, Parent: -1},
 	{Call: 871, Parent: 3805},
 	{Call: 1606, Parent: -1},
@@ -4780,8 +4780,8 @@ var ergoInlines = [...]struct{ Call, Parent int }{
 	{Call: 564, Parent: 3829},
 	{Call: 595, Parent: 3824},
 	{Call: 1611, Parent: -1},
-	{Call: 2891, Parent: 3832},
-	{Call: 2892, Parent: 3832},
+	{Call: 2893, Parent: 3832},
+	{Call: 2894, Parent: 3832},
 	{Call: 1614, Parent: -1},
 	{Call: 594, Parent: 3835},
 	{Call: 564, Parent: 3836},
@@ -4820,9 +4820,9 @@ var ergoInlines = [...]struct{ Call, Parent int }{
 	{Call: 564, Parent: 3869},
 	{Call: 600, Parent: 3868},
 	{Call: 1170, Parent: -1},
-	{Call: 2669, Parent: 3872},
-	{Call: 2670, Parent: 3872},
 	{Call: 2671, Parent: 3872},
+	{Call: 2672, Parent: 3872},
+	{Call: 2673, Parent: 3872},
 	{Call: 1434, Parent: -1},
 	{Call: 1437, Parent: -1},
 	{Call: 594, Parent: 3877},
@@ -4859,13 +4859,13 @@ var ergoInlines = [...]struct{ Call, Parent int }{
 	{Call: 564, Parent: 3908},
 	{Call: 1501, Parent: -1},
 	{Call: 1505, Parent: -1},
-	{Call: 2669, Parent: 3911},
-	{Call: 2670, Parent: 3911},
 	{Call: 2671, Parent: 3911},
+	{Call: 2672, Parent: 3911},
+	{Call: 2673, Parent: 3911},
 	{Call: 1507, Parent: -1},
-	{Call: 2669, Parent: 3915},
-	{Call: 2670, Parent: 3915},
 	{Call: 2671, Parent: 3915},
+	{Call: 2672, Parent: 3915},
+	{Call: 2673, Parent: 3915},
 	{Call: 1390, Parent: -1},
 	{Call: 572, Parent: 3919},
 	{Call: 589, Parent: 3920},
@@ -4943,10 +4943,10 @@ var ergoInlines = [...]struct{ Call, Parent int }{
 	{Call: 564, Parent: 3992},
 	{Call: 595, Parent: 3987},
 	{Call: 1407, Parent: -1},
-	{Call: 2896, Parent: 3995},
-	{Call: 2897, Parent: 3995},
 	{Call: 2898, Parent: 3995},
 	{Call: 2899, Parent: 3995},
+	{Call: 2900, Parent: 3995},
+	{Call: 2901, Parent: 3995},
 	{Call: 1409, Parent: -1},
 	{Call: 572, Parent: 4000},
 	{Call: 589, Parent: 4001},
@@ -5021,8 +5021,8 @@ var ergoInlines = [...]struct{ Call, Parent int }{
 	{Call: 564, Parent: 4070},
 	{Call: 595, Parent: 4065},
 	{Call: 1427, Parent: -1},
-	{Call: 2838, Parent: 4073},
-	{Call: 2839, Parent: 4073},
+	{Call: 2840, Parent: 4073},
+	{Call: 2841, Parent: 4073},
 	{Call: 1426, Parent: -1},
 	{Call: 1428, Parent: -1},
 	{Call: 589, Parent: 4077},
@@ -5045,13 +5045,13 @@ var ergoInlines = [...]struct{ Call, Parent int }{
 	{Call: 564, Parent: 4094},
 	{Call: 595, Parent: 4089},
 	{Call: 1431, Parent: -1},
-	{Call: 2901, Parent: 4097},
-	{Call: 2902, Parent: 4097},
 	{Call: 2903, Parent: 4097},
+	{Call: 2904, Parent: 4097},
+	{Call: 2905, Parent: 4097},
 	{Call: 1432, Parent: -1},
-	{Call: 2901, Parent: 4101},
-	{Call: 2902, Parent: 4101},
 	{Call: 2903, Parent: 4101},
+	{Call: 2904, Parent: 4101},
+	{Call: 2905, Parent: 4101},
 	{Call: 1547, Parent: -1},
 	{Call: 572, Parent: 4105},
 	{Call: 589, Parent: 4106},
@@ -5080,9 +5080,9 @@ var ergoInlines = [...]struct{ Call, Parent int }{
 	{Call: 1554, Parent: -1},
 	{Call: 598, Parent: 4130},
 	{Call: 1557, Parent: -1},
-	{Call: 2669, Parent: 4132},
-	{Call: 2670, Parent: 4132},
 	{Call: 2671, Parent: 4132},
+	{Call: 2672, Parent: 4132},
+	{Call: 2673, Parent: 4132},
 	{Call: 1558, Parent: -1},
 	{Call: 1561, Parent: -1},
 	{Call: 594, Parent: 4137},
@@ -5146,11 +5146,11 @@ var ergoInlines = [...]struct{ Call, Parent int }{
 	{Call: 564, Parent: 4195},
 	{Call: 595, Parent: 4190},
 	{Call: 1571, Parent: -1},
-	{Call: 2905, Parent: 4198},
-	{Call: 2906, Parent: 4198},
 	{Call: 2907, Parent: 4198},
 	{Call: 2908, Parent: 4198},
 	{Call: 2909, Parent: 4198},
+	{Call: 2910, Parent: 4198},
+	{Call: 2911, Parent: 4198},
 	{Call: 1574, Parent: -1},
 	{Call: 598, Parent: 4204},
 	{Call: 1576, Parent: -1},
@@ -5174,9 +5174,9 @@ var ergoInlines = [...]struct{ Call, Parent int }{
 	{Call: 564, Parent: 4223},
 	{Call: 595, Parent: 4218},
 	{Call: 1578, Parent: -1},
-	{Call: 2669, Parent: 4226},
-	{Call: 2670, Parent: 4226},
 	{Call: 2671, Parent: 4226},
+	{Call: 2672, Parent: 4226},
+	{Call: 2673, Parent: 4226},
 	{Call: 1616, Parent: -1},
 	{Call: 572, Parent: 4230},
 	{Call: 589, Parent: 4231},
@@ -5215,9 +5215,9 @@ var ergoInlines = [...]struct{ Call, Parent int }{
 	{Call: 595, Parent: 4261},
 	{Call: 1640, Parent: 4252},
 	{Call: 633, Parent: 4266},
-	{Call: 2669, Parent: 4267},
-	{Call: 2670, Parent: 4267},
 	{Call: 2671, Parent: 4267},
+	{Call: 2672, Parent: 4267},
+	{Call: 2673, Parent: 4267},
 	{Call: 1620, Parent: -1},
 	{Call: 572, Parent: 4271},
 	{Call: 589, Parent: 4272},
@@ -5241,9 +5241,9 @@ var ergoInlines = [...]struct{ Call, Parent int }{
 	{Call: 564, Parent: 4290},
 	{Call: 595, Parent: 4285},
 	{Call: 1622, Parent: -1},
-	{Call: 2669, Parent: 4293},
-	{Call: 2670, Parent: 4293},
 	{Call: 2671, Parent: 4293},
+	{Call: 2672, Parent: 4293},
+	{Call: 2673, Parent: 4293},
 	{Call: 1624, Parent: -1},
 	{Call: 642, Parent: 4297},
 	{Call: 637, Parent: 4298},
@@ -5277,10 +5277,10 @@ var ergoInlines = [...]struct{ Call, Parent int }{
 	{Call: 564, Parent: 4326},
 	{Call: 595, Parent: 4321},
 	{Call: 1629, Parent: -1},
-	{Call: 2845, Parent: 4329},
-	{Call: 2846, Parent: 4329},
 	{Call: 2847, Parent: 4329},
 	{Call: 2848, Parent: 4329},
+	{Call: 2849, Parent: 4329},
+	{Call: 2850, Parent: 4329},
 	{Call: 1632, Parent: -1},
 	{Call: 594, Parent: 4334},
 	{Call: 564, Parent: 4335},
@@ -5299,9 +5299,9 @@ var ergoInlines = [...]struct{ Call, Parent int }{
 	{Call: 1174, Parent: -1},
 	{Call: 1147, Parent: 4349},
 	{Call: 1177, Parent: -1},
-	{Call: 2669, Parent: 4351},
-	{Call: 2670, Parent: 4351},
 	{Call: 2671, Parent: 4351},
+	{Call: 2672, Parent: 4351},
+	{Call: 2673, Parent: 4351},
 	{Call: 1472, Parent: -1},
 	{Call: 1580, Parent: -1},
 	{Call: 1582, Parent: -1},
@@ -5349,13 +5349,13 @@ var ergoInlines = [...]struct{ Call, Parent int }{
 	{Call: 595, Parent: 4395},
 	{Call: 1640, Parent: 4386},
 	{Call: 633, Parent: 4400},
-	{Call: 2669, Parent: 4401},
-	{Call: 2670, Parent: 4401},
 	{Call: 2671, Parent: 4401},
+	{Call: 2672, Parent: 4401},
+	{Call: 2673, Parent: 4401},
 	{Call: 1206, Parent: -1},
-	{Call: 2669, Parent: 4405},
-	{Call: 2670, Parent: 4405},
 	{Call: 2671, Parent: 4405},
+	{Call: 2672, Parent: 4405},
+	{Call: 2673, Parent: 4405},
 	{Call: 1208, Parent: -1},
 	{Call: 598, Parent: 4409},
 	{Call: 1210, Parent: -1},
@@ -5381,7 +5381,7 @@ var ergoInlines = [...]struct{ Call, Parent int }{
 	{Call: 564, Parent: 4430},
 	{Call: 595, Parent: 4425},
 	{Call: 1214, Parent: -1},
-	{Call: 1879, Parent: 4433},
+	{Call: 1881, Parent: 4433},
 	{Call: 635, Parent: 4434},
 	{Call: 569, Parent: 4435},
 	{Call: 1215, Parent: -1},
@@ -5394,8 +5394,8 @@ var ergoInlines = [...]struct{ Call, Parent int }{
 	{Call: 611, Parent: 4442},
 	{Call: 1216, Parent: -1},
 	{Call: 1221, Parent: -1},
-	{Call: 1881, Parent: 4446},
-	{Call: 1879, Parent: 4447},
+	{Call: 1883, Parent: 4446},
+	{Call: 1881, Parent: 4447},
 	{Call: 635, Parent: 4448},
 	{Call: 1245, Parent: -1},
 	{Call: 1639, Parent: 4450},
@@ -5413,19 +5413,19 @@ var ergoInlines = [...]struct{ Call, Parent int }{
 	{Call: 595, Parent: 4459},
 	{Call: 1640, Parent: 4450},
 	{Call: 633, Parent: 4464},
-	{Call: 2669, Parent: 4465},
-	{Call: 2670, Parent: 4465},
 	{Call: 2671, Parent: 4465},
+	{Call: 2672, Parent: 4465},
+	{Call: 2673, Parent: 4465},
 	{Call: 1247, Parent: -1},
 	{Call: 633, Parent: 4469},
-	{Call: 2669, Parent: 4470},
-	{Call: 2670, Parent: 4470},
 	{Call: 2671, Parent: 4470},
+	{Call: 2672, Parent: 4470},
+	{Call: 2673, Parent: 4470},
 	{Call: 1249, Parent: -1},
 	{Call: 1287, Parent: 4474},
-	{Call: 2669, Parent: 4475},
-	{Call: 2670, Parent: 4475},
 	{Call: 2671, Parent: 4475},
+	{Call: 2672, Parent: 4475},
+	{Call: 2673, Parent: 4475},
 	{Call: 1251, Parent: -1},
 	{Call: 599, Parent: 4479},
 	{Call: 602, Parent: 4480},
@@ -5454,9 +5454,9 @@ var ergoInlines = [...]struct{ Call, Parent int }{
 	{Call: 564, Parent: 4503},
 	{Call: 595, Parent: 4498},
 	{Call: 1257, Parent: -1},
-	{Call: 2669, Parent: 4506},
-	{Call: 2670, Parent: 4506},
 	{Call: 2671, Parent: 4506},
+	{Call: 2672, Parent: 4506},
+	{Call: 2673, Parent: 4506},
 	{Call: 1258, Parent: -1},
 	{Call: 871, Parent: 4510},
 	{Call: 1259, Parent: -1},
@@ -5485,8 +5485,8 @@ var ergoInlines = [...]struct{ Call, Parent int }{
 	{Call: 564, Parent: 4534},
 	{Call: 595, Parent: 4529},
 	{Call: 1265, Parent: -1},
-	{Call: 2891, Parent: 4537},
-	{Call: 2892, Parent: 4537},
+	{Call: 2893, Parent: 4537},
+	{Call: 2894, Parent: 4537},
 	{Call: 1269, Parent: -1},
 	{Call: 564, Parent: 4540},
 	{Call: 1270, Parent: -1},
@@ -5534,9 +5534,9 @@ var ergoInlines = [...]struct{ Call, Parent int }{
 	{Call: 1274, Parent: -1},
 	{Call: 1275, Parent: -1},
 	{Call: 1277, Parent: -1},
-	{Call: 2669, Parent: 4586},
-	{Call: 2670, Parent: 4586},
 	{Call: 2671, Parent: 4586},
+	{Call: 2672, Parent: 4586},
+	{Call: 2673, Parent: 4586},
 	{Call: 1279, Parent: -1},
 	{Call: 564, Parent: 4590},
 	{Call: 1281, Parent: -1},
@@ -5626,12 +5626,12 @@ var ergoInlines = [...]struct{ Call, Parent int }{
 	{Call: 564, Parent: 4675},
 	{Call: 595, Parent: 4670},
 	{Call: 1313, Parent: -1},
-	{Call: 2853, Parent: 4678},
-	{Call: 2854, Parent: 4678},
 	{Call: 2855, Parent: 4678},
 	{Call: 2856, Parent: 4678},
 	{Call: 2857, Parent: 4678},
+	{Call: 2858, Parent: 4678},
 	{Call: 2859, Parent: 4678},
+	{Call: 2861, Parent: 4678},
 	{Call: 1316, Parent: -1},
 	{Call: 1317, Parent: -1},
 	{Call: 1318, Parent: -1},
@@ -5658,8 +5658,8 @@ var ergoInlines = [...]struct{ Call, Parent int }{
 	{Call: 564, Parent: 4707},
 	{Call: 595, Parent: 4702},
 	{Call: 1321, Parent: -1},
-	{Call: 2850, Parent: 4710},
-	{Call: 2851, Parent: 4710},
+	{Call: 2852, Parent: 4710},
+	{Call: 2853, Parent: 4710},
 	{Call: 1337, Parent: -1},
 	{Call: 572, Parent: 4713},
 	{Call: 589, Parent: 4714},
@@ -5714,11 +5714,11 @@ var ergoInlines = [...]struct{ Call, Parent int }{
 	{Call: 595, Parent: 4757},
 	{Call: 1347, Parent: -1},
 	{Call: 1349, Parent: -1},
-	{Call: 2861, Parent: 4766},
-	{Call: 2862, Parent: 4766},
 	{Call: 2863, Parent: 4766},
 	{Call: 2864, Parent: 4766},
 	{Call: 2865, Parent: 4766},
+	{Call: 2866, Parent: 4766},
+	{Call: 2867, Parent: 4766},
 	{Call: 1352, Parent: -1},
 	{Call: 599, Parent: 4772},
 	{Call: 602, Parent: 4773},
@@ -5814,28 +5814,28 @@ var ergoInlines = [...]struct{ Call, Parent int }{
 	{Call: 564, Parent: 4863},
 	{Call: 595, Parent: 4858},
 	{Call: 1373, Parent: -1},
-	{Call: 2845, Parent: 4866},
-	{Call: 2846, Parent: 4866},
 	{Call: 2847, Parent: 4866},
 	{Call: 2848, Parent: 4866},
+	{Call: 2849, Parent: 4866},
+	{Call: 2850, Parent: 4866},
 	{Call: 1291, Parent: -1},
 	{Call: 1287, Parent: 4871},
-	{Call: 2669, Parent: 4872},
-	{Call: 2670, Parent: 4872},
 	{Call: 2671, Parent: 4872},
+	{Call: 2672, Parent: 4872},
+	{Call: 2673, Parent: 4872},
 	{Call: 1290, Parent: -1},
 	{Call: 1292, Parent: -1},
 	{Call: 1295, Parent: -1},
 	{Call: 1287, Parent: 4878},
-	{Call: 2669, Parent: 4879},
-	{Call: 2670, Parent: 4879},
 	{Call: 2671, Parent: 4879},
+	{Call: 2672, Parent: 4879},
+	{Call: 2673, Parent: 4879},
 	{Call: 1294, Parent: -1},
 	{Call: 1297, Parent: -1},
 	{Call: 1287, Parent: 4884},
-	{Call: 2669, Parent: 4885},
-	{Call: 2670, Parent: 4885},
 	{Call: 2671, Parent: 4885},
+	{Call: 2672, Parent: 4885},
+	{Call: 2673, Parent: 4885},
 	{Call: 1296, Parent: -1},
 	{Call: 1298, Parent: -1},
 	{Call: 589, Parent: 4890},
@@ -5881,9 +5881,9 @@ var ergoInlines = [...]struct{ Call, Parent int }{
 	{Call: 595, Parent: 4924},
 	{Call: 1457, Parent: -1},
 	{Call: 633, Parent: 4932},
-	{Call: 2669, Parent: 4933},
-	{Call: 2670, Parent: 4933},
 	{Call: 2671, Parent: 4933},
+	{Call: 2672, Parent: 4933},
+	{Call: 2673, Parent: 4933},
 	{Call: 1459, Parent: -1},
 	{Call: 1461, Parent: -1},
 	{Call: 1462, Parent: -1},
@@ -5908,19 +5908,19 @@ var ergoInlines = [...]struct{ Call, Parent int }{
 	{Call: 564, Parent: 4957},
 	{Call: 595, Parent: 4952},
 	{Call: 1468, Parent: -1},
-	{Call: 2861, Parent: 4960},
-	{Call: 2862, Parent: 4960},
 	{Call: 2863, Parent: 4960},
 	{Call: 2864, Parent: 4960},
 	{Call: 2865, Parent: 4960},
+	{Call: 2866, Parent: 4960},
+	{Call: 2867, Parent: 4960},
 	{Call: 1322, Parent: -1},
 	{Call: 568, Parent: 4966},
 	{Call: 1325, Parent: -1},
 	{Call: 1327, Parent: -1},
 	{Call: 1382, Parent: -1},
-	{Call: 2669, Parent: 4970},
-	{Call: 2670, Parent: 4970},
 	{Call: 2671, Parent: 4970},
+	{Call: 2672, Parent: 4970},
+	{Call: 2673, Parent: 4970},
 }
 
 // ergoCall is the Ergo identity of one lowered call (#230).
@@ -7753,135 +7753,137 @@ var ergoCalls = [...]ergoCall{
 	{Func: 448, Callee: 449, File: 406, Line: 433, Column: 11},
 	{Func: 448, Callee: 282, File: 406, Line: 435, Column: 4},
 	{Func: 448, Callee: 187, File: 406, Line: 435, Column: 28},
-	{Func: 448, Callee: 123, File: 406, Line: 441, Column: 17},
-	{Func: 448, Callee: 116, File: 406, Line: 442, Column: 4},
-	{Func: 448, Callee: 215, File: 406, Line: 445, Column: 6},
-	{Func: 448, Callee: 123, File: 406, Line: 445, Column: 28},
-	{Func: 448, Callee: 135, File: 406, Line: 446, Column: 4},
-	{Func: 448, Callee: 108, File: 406, Line: 446, Column: 15},
-	{Func: 448, Callee: 261, File: 406, Line: 449, Column: 15},
-	{Func: 448, Callee: 262, File: 406, Line: 451, Column: 8},
-	{Func: 448, Callee: 331, File: 406, Line: 453, Column: 10},
-	{Func: 448, Callee: 120, File: 406, Line: 457, Column: 3},
-	{Func: 448, Callee: 187, File: 406, Line: 461, Column: 8},
-	{Func: 448, Callee: 120, File: 406, Line: 462, Column: 4},
-	{Func: 448, Callee: 132, File: 406, Line: 464, Column: 4},
-	{Func: 448, Callee: 108, File: 406, Line: 464, Column: 13},
-	{Func: 448, Callee: 120, File: 406, Line: 465, Column: 4},
-	{Func: 448, Callee: 116, File: 406, Line: 468, Column: 4},
-	{Func: 448, Callee: 120, File: 406, Line: 469, Column: 4},
-	{Func: 448, Callee: 120, File: 406, Line: 472, Column: 4},
+	{Func: 448, Callee: 215, File: 406, Line: 439, Column: 5},
+	{Func: 448, Callee: 123, File: 406, Line: 439, Column: 30},
+	{Func: 448, Callee: 135, File: 406, Line: 441, Column: 3},
+	{Func: 448, Callee: 133, File: 406, Line: 441, Column: 14},
+	{Func: 448, Callee: 120, File: 406, Line: 442, Column: 3},
+	{Func: 448, Callee: 449, File: 406, Line: 443, Column: 10},
+	{Func: 448, Callee: 123, File: 406, Line: 447, Column: 17},
+	{Func: 448, Callee: 116, File: 406, Line: 448, Column: 4},
+	{Func: 448, Callee: 215, File: 406, Line: 451, Column: 6},
+	{Func: 448, Callee: 123, File: 406, Line: 451, Column: 28},
+	{Func: 448, Callee: 135, File: 406, Line: 452, Column: 4},
+	{Func: 448, Callee: 108, File: 406, Line: 452, Column: 15},
+	{Func: 448, Callee: 261, File: 406, Line: 455, Column: 15},
+	{Func: 448, Callee: 262, File: 406, Line: 457, Column: 8},
+	{Func: 448, Callee: 331, File: 406, Line: 459, Column: 10},
+	{Func: 448, Callee: 120, File: 406, Line: 463, Column: 3},
+	{Func: 448, Callee: 187, File: 406, Line: 467, Column: 8},
+	{Func: 448, Callee: 120, File: 406, Line: 468, Column: 4},
+	{Func: 448, Callee: 132, File: 406, Line: 470, Column: 4},
+	{Func: 448, Callee: 108, File: 406, Line: 470, Column: 13},
+	{Func: 448, Callee: 120, File: 406, Line: 471, Column: 4},
 	{Func: 448, Callee: 116, File: 406, Line: 474, Column: 4},
-	{Func: 448, Callee: 207, File: 406, Line: 476, Column: 13},
-	{Func: 448, Callee: 159, File: 406, Line: 477, Column: 10},
-	{Func: 448, Callee: 120, File: 406, Line: 483, Column: 3},
-	{Func: 448, Callee: 207, File: 406, Line: 484, Column: 11},
-	{Func: 448, Callee: 159, File: 406, Line: 485, Column: 10},
-	{Func: 448, Callee: 215, File: 406, Line: 487, Column: 5},
-	{Func: 448, Callee: 123, File: 406, Line: 487, Column: 30},
-	{Func: 448, Callee: 135, File: 406, Line: 489, Column: 3},
-	{Func: 448, Callee: 133, File: 406, Line: 489, Column: 14},
-	{Func: 448, Callee: 449, File: 406, Line: 493, Column: 10},
-	{Func: 448, Callee: 120, File: 406, Line: 497, Column: 3},
-	{Func: 448, Callee: 172, File: 406, Line: 500, Column: 11},
-	{Func: 448, Callee: 207, File: 406, Line: 501, Column: 15},
-	{Func: 448, Callee: 135, File: 406, Line: 503, Column: 4},
-	{Func: 448, Callee: 133, File: 406, Line: 503, Column: 15},
-	{Func: 448, Callee: 186, File: 406, Line: 507, Column: 13},
-	{Func: 448, Callee: 159, File: 406, Line: 508, Column: 11},
-	{Func: 448, Callee: 340, File: 406, Line: 510, Column: 3},
-	{Func: 448, Callee: 173, File: 406, Line: 511, Column: 3},
-	{Func: 448, Callee: 212, File: 406, Line: 512, Column: 7},
-	{Func: 448, Callee: 173, File: 406, Line: 513, Column: 4},
-	{Func: 448, Callee: 207, File: 406, Line: 513, Column: 16},
-	{Func: 448, Callee: 186, File: 406, Line: 516, Column: 12},
-	{Func: 448, Callee: 244, File: 406, Line: 517, Column: 10},
-	{Func: 448, Callee: 187, File: 406, Line: 517, Column: 27},
-	{Func: 448, Callee: 187, File: 406, Line: 517, Column: 40},
-	{Func: 448, Callee: 119, File: 406, Line: 520, Column: 3},
-	{Func: 448, Callee: 116, File: 406, Line: 523, Column: 2},
-	{Func: 450, Callee: 186, File: 406, Line: 528, Column: 11},
-	{Func: 450, Callee: 116, File: 406, Line: 530, Column: 3},
-	{Func: 450, Callee: 238, File: 406, Line: 532, Column: 2},
-	{Func: 450, Callee: 187, File: 406, Line: 532, Column: 20},
-	{Func: 451, Callee: 161, File: 406, Line: 538, Column: 2},
-	{Func: 451, Callee: 226, File: 406, Line: 538, Column: 32},
-	{Func: 451, Callee: 223, File: 406, Line: 538, Column: 57},
-	{Func: 451, Callee: 224, File: 406, Line: 538, Column: 68},
-	{Func: 452, Callee: 328, File: 406, Line: 544, Column: 5},
-	{Func: 453, Callee: 298, File: 406, Line: 553, Column: 2},
-	{Func: 453, Callee: 260, File: 406, Line: 554, Column: 6},
-	{Func: 453, Callee: 115, File: 406, Line: 555, Column: 6},
-	{Func: 453, Callee: 116, File: 406, Line: 556, Column: 4},
-	{Func: 453, Callee: 119, File: 406, Line: 558, Column: 4},
-	{Func: 453, Callee: 302, File: 406, Line: 560, Column: 3},
-	{Func: 453, Callee: 215, File: 406, Line: 563, Column: 5},
-	{Func: 453, Callee: 123, File: 406, Line: 563, Column: 27},
-	{Func: 453, Callee: 135, File: 406, Line: 564, Column: 3},
-	{Func: 453, Callee: 108, File: 406, Line: 564, Column: 14},
-	{Func: 453, Callee: 302, File: 406, Line: 565, Column: 3},
-	{Func: 453, Callee: 261, File: 406, Line: 568, Column: 14},
-	{Func: 453, Callee: 262, File: 406, Line: 570, Column: 7},
-	{Func: 453, Callee: 302, File: 406, Line: 572, Column: 2},
-	{Func: 453, Callee: 331, File: 406, Line: 573, Column: 2},
-	{Func: 454, Callee: 298, File: 406, Line: 579, Column: 2},
-	{Func: 454, Callee: 260, File: 406, Line: 580, Column: 6},
-	{Func: 454, Callee: 115, File: 406, Line: 581, Column: 6},
-	{Func: 454, Callee: 116, File: 406, Line: 582, Column: 4},
-	{Func: 454, Callee: 119, File: 406, Line: 584, Column: 4},
-	{Func: 454, Callee: 302, File: 406, Line: 586, Column: 3},
-	{Func: 454, Callee: 261, File: 406, Line: 589, Column: 14},
-	{Func: 454, Callee: 262, File: 406, Line: 591, Column: 7},
-	{Func: 454, Callee: 302, File: 406, Line: 593, Column: 2},
-	{Func: 455, Callee: 186, File: 406, Line: 598, Column: 11},
-	{Func: 455, Callee: 116, File: 406, Line: 600, Column: 3},
-	{Func: 455, Callee: 172, File: 406, Line: 604, Column: 10},
-	{Func: 455, Callee: 173, File: 406, Line: 606, Column: 3},
-	{Func: 455, Callee: 456, File: 406, Line: 606, Column: 15},
-	{Func: 455, Callee: 212, File: 406, Line: 607, Column: 7},
-	{Func: 455, Callee: 186, File: 406, Line: 612, Column: 11},
-	{Func: 455, Callee: 350, File: 406, Line: 613, Column: 2},
-	{Func: 457, Callee: 207, File: 406, Line: 618, Column: 14},
-	{Func: 457, Callee: 120, File: 406, Line: 621, Column: 3},
-	{Func: 457, Callee: 211, File: 406, Line: 622, Column: 11},
-	{Func: 457, Callee: 159, File: 406, Line: 623, Column: 7},
-	{Func: 458, Callee: 186, File: 406, Line: 633, Column: 10},
-	{Func: 458, Callee: 116, File: 406, Line: 635, Column: 3},
-	{Func: 458, Callee: 459, File: 406, Line: 637, Column: 13},
-	{Func: 458, Callee: 460, File: 406, Line: 638, Column: 2},
-	{Func: 458, Callee: 172, File: 406, Line: 638, Column: 21},
-	{Func: 461, Callee: 186, File: 406, Line: 643, Column: 11},
-	{Func: 461, Callee: 172, File: 406, Line: 646, Column: 10},
-	{Func: 461, Callee: 176, File: 406, Line: 648, Column: 13},
-	{Func: 461, Callee: 215, File: 406, Line: 650, Column: 6},
-	{Func: 461, Callee: 123, File: 406, Line: 650, Column: 31},
-	{Func: 461, Callee: 123, File: 406, Line: 650, Column: 54},
-	{Func: 461, Callee: 187, File: 406, Line: 651, Column: 14},
-	{Func: 461, Callee: 120, File: 406, Line: 652, Column: 4},
-	{Func: 461, Callee: 172, File: 406, Line: 654, Column: 12},
-	{Func: 461, Callee: 424, File: 406, Line: 655, Column: 13},
-	{Func: 461, Callee: 462, File: 406, Line: 656, Column: 6},
-	{Func: 461, Callee: 212, File: 406, Line: 657, Column: 8},
-	{Func: 461, Callee: 173, File: 406, Line: 658, Column: 5},
-	{Func: 461, Callee: 424, File: 406, Line: 658, Column: 17},
-	{Func: 461, Callee: 187, File: 406, Line: 667, Column: 13},
-	{Func: 461, Callee: 120, File: 406, Line: 668, Column: 4},
-	{Func: 461, Callee: 190, File: 406, Line: 669, Column: 12},
-	{Func: 461, Callee: 209, File: 406, Line: 669, Column: 17},
-	{Func: 461, Callee: 116, File: 406, Line: 671, Column: 4},
-	{Func: 461, Callee: 173, File: 406, Line: 673, Column: 3},
-	{Func: 461, Callee: 463, File: 406, Line: 673, Column: 15},
-	{Func: 461, Callee: 212, File: 406, Line: 674, Column: 7},
-	{Func: 461, Callee: 116, File: 406, Line: 680, Column: 3},
-	{Func: 461, Callee: 120, File: 406, Line: 683, Column: 2},
-	{Func: 461, Callee: 464, File: 406, Line: 684, Column: 2},
-	{Func: 465, Callee: 123, File: 406, Line: 692, Column: 6},
-	{Func: 465, Callee: 123, File: 406, Line: 696, Column: 11},
-	{Func: 465, Callee: 123, File: 406, Line: 697, Column: 33},
-	{Func: 465, Callee: 123, File: 406, Line: 701, Column: 6},
-	{Func: 465, Callee: 123, File: 406, Line: 704, Column: 6},
-	{Func: 465, Callee: 123, File: 406, Line: 707, Column: 13},
-	{Func: 465, Callee: 123, File: 406, Line: 722, Column: 6},
+	{Func: 448, Callee: 120, File: 406, Line: 475, Column: 4},
+	{Func: 448, Callee: 120, File: 406, Line: 478, Column: 4},
+	{Func: 448, Callee: 116, File: 406, Line: 480, Column: 4},
+	{Func: 448, Callee: 207, File: 406, Line: 482, Column: 13},
+	{Func: 448, Callee: 159, File: 406, Line: 483, Column: 10},
+	{Func: 448, Callee: 120, File: 406, Line: 489, Column: 3},
+	{Func: 448, Callee: 207, File: 406, Line: 490, Column: 11},
+	{Func: 448, Callee: 159, File: 406, Line: 491, Column: 10},
+	{Func: 448, Callee: 449, File: 406, Line: 494, Column: 10},
+	{Func: 448, Callee: 120, File: 406, Line: 498, Column: 3},
+	{Func: 448, Callee: 172, File: 406, Line: 501, Column: 11},
+	{Func: 448, Callee: 207, File: 406, Line: 502, Column: 15},
+	{Func: 448, Callee: 135, File: 406, Line: 504, Column: 4},
+	{Func: 448, Callee: 133, File: 406, Line: 504, Column: 15},
+	{Func: 448, Callee: 186, File: 406, Line: 508, Column: 13},
+	{Func: 448, Callee: 159, File: 406, Line: 509, Column: 11},
+	{Func: 448, Callee: 340, File: 406, Line: 511, Column: 3},
+	{Func: 448, Callee: 173, File: 406, Line: 512, Column: 3},
+	{Func: 448, Callee: 212, File: 406, Line: 513, Column: 7},
+	{Func: 448, Callee: 173, File: 406, Line: 514, Column: 4},
+	{Func: 448, Callee: 207, File: 406, Line: 514, Column: 16},
+	{Func: 448, Callee: 186, File: 406, Line: 517, Column: 12},
+	{Func: 448, Callee: 244, File: 406, Line: 518, Column: 10},
+	{Func: 448, Callee: 187, File: 406, Line: 518, Column: 27},
+	{Func: 448, Callee: 187, File: 406, Line: 518, Column: 40},
+	{Func: 448, Callee: 119, File: 406, Line: 521, Column: 3},
+	{Func: 448, Callee: 116, File: 406, Line: 524, Column: 2},
+	{Func: 450, Callee: 186, File: 406, Line: 529, Column: 11},
+	{Func: 450, Callee: 116, File: 406, Line: 531, Column: 3},
+	{Func: 450, Callee: 238, File: 406, Line: 533, Column: 2},
+	{Func: 450, Callee: 187, File: 406, Line: 533, Column: 20},
+	{Func: 451, Callee: 161, File: 406, Line: 539, Column: 2},
+	{Func: 451, Callee: 226, File: 406, Line: 539, Column: 32},
+	{Func: 451, Callee: 223, File: 406, Line: 539, Column: 57},
+	{Func: 451, Callee: 224, File: 406, Line: 539, Column: 68},
+	{Func: 452, Callee: 328, File: 406, Line: 545, Column: 5},
+	{Func: 453, Callee: 298, File: 406, Line: 554, Column: 2},
+	{Func: 453, Callee: 260, File: 406, Line: 555, Column: 6},
+	{Func: 453, Callee: 115, File: 406, Line: 556, Column: 6},
+	{Func: 453, Callee: 116, File: 406, Line: 557, Column: 4},
+	{Func: 453, Callee: 119, File: 406, Line: 559, Column: 4},
+	{Func: 453, Callee: 302, File: 406, Line: 561, Column: 3},
+	{Func: 453, Callee: 215, File: 406, Line: 564, Column: 5},
+	{Func: 453, Callee: 123, File: 406, Line: 564, Column: 27},
+	{Func: 453, Callee: 135, File: 406, Line: 565, Column: 3},
+	{Func: 453, Callee: 108, File: 406, Line: 565, Column: 14},
+	{Func: 453, Callee: 302, File: 406, Line: 566, Column: 3},
+	{Func: 453, Callee: 261, File: 406, Line: 569, Column: 14},
+	{Func: 453, Callee: 262, File: 406, Line: 571, Column: 7},
+	{Func: 453, Callee: 302, File: 406, Line: 573, Column: 2},
+	{Func: 453, Callee: 331, File: 406, Line: 574, Column: 2},
+	{Func: 454, Callee: 298, File: 406, Line: 580, Column: 2},
+	{Func: 454, Callee: 260, File: 406, Line: 581, Column: 6},
+	{Func: 454, Callee: 115, File: 406, Line: 582, Column: 6},
+	{Func: 454, Callee: 116, File: 406, Line: 583, Column: 4},
+	{Func: 454, Callee: 119, File: 406, Line: 585, Column: 4},
+	{Func: 454, Callee: 302, File: 406, Line: 587, Column: 3},
+	{Func: 454, Callee: 261, File: 406, Line: 590, Column: 14},
+	{Func: 454, Callee: 262, File: 406, Line: 592, Column: 7},
+	{Func: 454, Callee: 302, File: 406, Line: 594, Column: 2},
+	{Func: 455, Callee: 186, File: 406, Line: 599, Column: 11},
+	{Func: 455, Callee: 116, File: 406, Line: 601, Column: 3},
+	{Func: 455, Callee: 172, File: 406, Line: 605, Column: 10},
+	{Func: 455, Callee: 173, File: 406, Line: 607, Column: 3},
+	{Func: 455, Callee: 456, File: 406, Line: 607, Column: 15},
+	{Func: 455, Callee: 212, File: 406, Line: 608, Column: 7},
+	{Func: 455, Callee: 186, File: 406, Line: 613, Column: 11},
+	{Func: 455, Callee: 350, File: 406, Line: 614, Column: 2},
+	{Func: 457, Callee: 207, File: 406, Line: 619, Column: 14},
+	{Func: 457, Callee: 120, File: 406, Line: 622, Column: 3},
+	{Func: 457, Callee: 211, File: 406, Line: 623, Column: 11},
+	{Func: 457, Callee: 159, File: 406, Line: 624, Column: 7},
+	{Func: 458, Callee: 186, File: 406, Line: 634, Column: 10},
+	{Func: 458, Callee: 116, File: 406, Line: 636, Column: 3},
+	{Func: 458, Callee: 459, File: 406, Line: 638, Column: 13},
+	{Func: 458, Callee: 460, File: 406, Line: 639, Column: 2},
+	{Func: 458, Callee: 172, File: 406, Line: 639, Column: 21},
+	{Func: 461, Callee: 186, File: 406, Line: 644, Column: 11},
+	{Func: 461, Callee: 172, File: 406, Line: 647, Column: 10},
+	{Func: 461, Callee: 176, File: 406, Line: 649, Column: 13},
+	{Func: 461, Callee: 215, File: 406, Line: 651, Column: 6},
+	{Func: 461, Callee: 123, File: 406, Line: 651, Column: 31},
+	{Func: 461, Callee: 123, File: 406, Line: 651, Column: 54},
+	{Func: 461, Callee: 187, File: 406, Line: 652, Column: 14},
+	{Func: 461, Callee: 120, File: 406, Line: 653, Column: 4},
+	{Func: 461, Callee: 172, File: 406, Line: 655, Column: 12},
+	{Func: 461, Callee: 424, File: 406, Line: 656, Column: 13},
+	{Func: 461, Callee: 462, File: 406, Line: 657, Column: 6},
+	{Func: 461, Callee: 212, File: 406, Line: 658, Column: 8},
+	{Func: 461, Callee: 173, File: 406, Line: 659, Column: 5},
+	{Func: 461, Callee: 424, File: 406, Line: 659, Column: 17},
+	{Func: 461, Callee: 187, File: 406, Line: 668, Column: 13},
+	{Func: 461, Callee: 120, File: 406, Line: 669, Column: 4},
+	{Func: 461, Callee: 190, File: 406, Line: 670, Column: 12},
+	{Func: 461, Callee: 209, File: 406, Line: 670, Column: 17},
+	{Func: 461, Callee: 116, File: 406, Line: 672, Column: 4},
+	{Func: 461, Callee: 173, File: 406, Line: 674, Column: 3},
+	{Func: 461, Callee: 463, File: 406, Line: 674, Column: 15},
+	{Func: 461, Callee: 212, File: 406, Line: 675, Column: 7},
+	{Func: 461, Callee: 116, File: 406, Line: 681, Column: 3},
+	{Func: 461, Callee: 120, File: 406, Line: 684, Column: 2},
+	{Func: 461, Callee: 464, File: 406, Line: 685, Column: 2},
+	{Func: 465, Callee: 123, File: 406, Line: 693, Column: 6},
+	{Func: 465, Callee: 123, File: 406, Line: 697, Column: 11},
+	{Func: 465, Callee: 123, File: 406, Line: 698, Column: 33},
+	{Func: 465, Callee: 123, File: 406, Line: 702, Column: 6},
+	{Func: 465, Callee: 123, File: 406, Line: 705, Column: 6},
+	{Func: 465, Callee: 123, File: 406, Line: 708, Column: 13},
+	{Func: 465, Callee: 123, File: 406, Line: 723, Column: 6},
 	{Func: 466, Callee: 75, File: 467, Line: 11, Column: 17},
 	{Func: 468, Callee: 75, File: 467, Line: 18, Column: 17},
 	{Func: 469, Callee: 75, File: 467, Line: 25, Column: 17},
@@ -58961,10 +58963,10 @@ func (p *parser) parseExpr() uint32 {
 	/*line syntax/parse_expr.ergo:16:2*/
 }
 
-//line syntax/parse_type.ergo:552:1
+//line syntax/parse_type.ergo:553:1
 func (p *parser) parseTypeName(what string) uint32 {
-//line syntax/parse_type.ergo:553:2
-//line syntax/parse_type.ergo:553:2
+//line syntax/parse_type.ergo:554:2
+//line syntax/parse_type.ergo:554:2
 	{
 //line syntax/parse.ergo#ergo-inline-2289:389:2
 		p.nest = (p.nest + int(1))
@@ -59035,11 +59037,11 @@ func (p *parser) parseTypeName(what string) uint32 {
 	}
 	/*line syntax/parse.ergo#ergo-inline-2289:394:3*/ inl:
 	;
-//line syntax/parse_type.ergo:553:2
 //line syntax/parse_type.ergo:554:2
-//line syntax/parse_type.ergo:554:6
+//line syntax/parse_type.ergo:555:2
+//line syntax/parse_type.ergo:555:6
 	var v_5 bool
-	/*line syntax/parse_type.ergo:554:6*/ {
+	/*line syntax/parse_type.ergo:555:6*/ {
 //line syntax/parse_type.ergo#ergo-inline-2294:16:42
 		v_5 = (p.tk == Ident)
 		/*line syntax/parse_type.ergo#ergo-inline-2294:16:42*/ if !v_5 {
@@ -59057,17 +59059,17 @@ func (p *parser) parseTypeName(what string) uint32 {
 
 		/*line syntax/parse_type.ergo#ergo-inline-2294:16:42*/
 	}
-//line syntax/parse_type.ergo:554:6
-	if !v_5 {
-//line syntax/parse_type.ergo:555:3
 //line syntax/parse_type.ergo:555:6
+	if !v_5 {
+//line syntax/parse_type.ergo:556:3
+//line syntax/parse_type.ergo:556:6
 		v_7 := (p).loud()
-//line syntax/parse_type.ergo:555:3
+//line syntax/parse_type.ergo:556:3
 		if v_7 {
-//line syntax/parse_type.ergo:556:4
-//line syntax/parse_type.ergo:556:4
+//line syntax/parse_type.ergo:557:4
+//line syntax/parse_type.ergo:557:4
 			{
-				/*line syntax/parse_type.ergo:556:4*/ var prefix string = (what + " names a type; expected a type name, found ")
+				/*line syntax/parse_type.ergo:557:4*/ var prefix string = (what + " names a type; expected a type name, found ")
 //line syntax/parse.ergo#ergo-inline-2295:363:2
 //line syntax/parse.ergo#ergo-inline-2295:363:5
 				v_8 := (p).loud()
@@ -59434,12 +59436,12 @@ func (p *parser) parseTypeName(what string) uint32 {
 				/*line syntax/parse.ergo#ergo-inline-2295:366:3*/
 			}
 			/*line syntax/parse.ergo#ergo-inline-2295:366:3*/ inl_6:
-//line syntax/parse_type.ergo:556:4
+//line syntax/parse_type.ergo:557:4
 		} else {
-//line syntax/parse_type.ergo:558:4
-//line syntax/parse_type.ergo:558:4
+//line syntax/parse_type.ergo:559:4
+//line syntax/parse_type.ergo:559:4
 			{
-				/*line syntax/parse_type.ergo:558:4*/ var message_5 string = ""
+				/*line syntax/parse_type.ergo:559:4*/ var message_5 string = ""
 //line syntax/parse.ergo#ergo-inline-2315:373:2
 				if p.failed {
 //line syntax/parse.ergo#ergo-inline-2315:374:3
@@ -59559,19 +59561,19 @@ func (p *parser) parseTypeName(what string) uint32 {
 //line syntax/parse.ergo#ergo-inline-2315:381:2
 			}
 			/*line syntax/parse.ergo#ergo-inline-2315:381:2*/ inl_26:
-//line syntax/parse_type.ergo:558:4
+//line syntax/parse_type.ergo:559:4
 		}
-//line syntax/parse_type.ergo:560:3
-		(p).leave()
 //line syntax/parse_type.ergo:561:3
+		(p).leave()
+//line syntax/parse_type.ergo:562:3
 		return noNode
-		/*line syntax/parse_type.ergo:561:3*/
+		/*line syntax/parse_type.ergo:562:3*/
 	}
-//line syntax/parse_type.ergo:563:2
-//line syntax/parse_type.ergo:563:5
+//line syntax/parse_type.ergo:564:2
+//line syntax/parse_type.ergo:564:5
 	var v_50 bool
-	/*line syntax/parse_type.ergo:563:5*/ {
-		/*line syntax/parse_type.ergo:563:5*/ var w string = "error"
+	/*line syntax/parse_type.ergo:564:5*/ {
+		/*line syntax/parse_type.ergo:564:5*/ var w string = "error"
 //line syntax/parse.ergo#ergo-inline-2323:244:2
 		if p.tk != Ident {
 //line syntax/parse.ergo#ergo-inline-2323:245:3
@@ -59619,41 +59621,41 @@ func (p *parser) parseTypeName(what string) uint32 {
 	}
 	/*line syntax/parse.ergo#ergo-inline-2323:248:57*/ inl_34:
 	;
-//line syntax/parse_type.ergo:563:5
+//line syntax/parse_type.ergo:564:5
 	b_2 := v_50
-	/*line syntax/parse_type.ergo:563:5*/ if b_2 {
-//line syntax/parse_type.ergo:563:27
+	/*line syntax/parse_type.ergo:564:5*/ if b_2 {
+//line syntax/parse_type.ergo:564:27
 		v_55 := (p).peek(int(1))
-//line syntax/parse_type.ergo:563:5
+//line syntax/parse_type.ergo:564:5
 		b_2 = (v_55 == LBrack)
-		/*line syntax/parse_type.ergo:563:5*/
+		/*line syntax/parse_type.ergo:564:5*/
 	}
-	/*line syntax/parse_type.ergo:563:5*/ if b_2 {
-//line syntax/parse_type.ergo:564:3
+	/*line syntax/parse_type.ergo:564:5*/ if b_2 {
+//line syntax/parse_type.ergo:565:3
 		t_21 := p
-//line syntax/parse_type.ergo:564:14
+//line syntax/parse_type.ergo:565:14
 		v_56 := (p).tpos((p.i + int(1)))
-//line syntax/parse_type.ergo:564:3
-//line syntax/parse_type.ergo:564:3
+//line syntax/parse_type.ergo:565:3
+//line syntax/parse_type.ergo:565:3
 		{
-			/*line syntax/parse_type.ergo:564:3*/ var at_8 int = v_56
-			/*line syntax/parse_type.ergo:564:3*/ var length_7 int = int(1)
-			/*line syntax/parse_type.ergo:564:3*/ var message_7 string = "unexpected \"[\" after error"
+			/*line syntax/parse_type.ergo:565:3*/ var at_8 int = v_56
+			/*line syntax/parse_type.ergo:565:3*/ var length_7 int = int(1)
+			/*line syntax/parse_type.ergo:565:3*/ var message_7 string = "unexpected \"[\" after error"
 //line syntax/parse.ergo#ergo-inline-2325:354:66
 			(t_21).errorCode(CodeSyntax, at_8, length_7, message_7)
 			/*line syntax/parse.ergo#ergo-inline-2325:354:66*/
 		}
-//line syntax/parse_type.ergo:564:3
 //line syntax/parse_type.ergo:565:3
-		(p).leave()
 //line syntax/parse_type.ergo:566:3
+		(p).leave()
+//line syntax/parse_type.ergo:567:3
 		return noNode
-		/*line syntax/parse_type.ergo:566:3*/
+		/*line syntax/parse_type.ergo:567:3*/
 	}
-//line syntax/parse_type.ergo:568:2
-//line syntax/parse_type.ergo:568:14
+//line syntax/parse_type.ergo:569:2
+//line syntax/parse_type.ergo:569:14
 	var v_57 uint32
-	/*line syntax/parse_type.ergo:568:14*/ {
+	/*line syntax/parse_type.ergo:569:14*/ {
 //line syntax/parse_type.ergo#ergo-inline-2326:20:2
 		v_57 = noNode
 //line syntax/parse_type.ergo#ergo-inline-2326:21:2
@@ -60439,48 +60441,48 @@ func (p *parser) parseTypeName(what string) uint32 {
 
 		/*line syntax/parse_type.ergo#ergo-inline-2326:31:2*/
 	}
-//line syntax/parse_type.ergo:568:14
-//line syntax/parse_type.ergo:569:2
+//line syntax/parse_type.ergo:569:14
+//line syntax/parse_type.ergo:570:2
 	if p.tk == LBrack {
-//line syntax/parse_type.ergo:570:3
-//line syntax/parse_type.ergo:570:7
+//line syntax/parse_type.ergo:571:3
+//line syntax/parse_type.ergo:571:7
 		v_133 := (p).parseTypeArgs(v_57)
-//line syntax/parse_type.ergo:570:3
+//line syntax/parse_type.ergo:571:3
 		v_57 = v_133
-		/*line syntax/parse_type.ergo:570:3*/
+		/*line syntax/parse_type.ergo:571:3*/
 	}
-//line syntax/parse_type.ergo:572:2
+//line syntax/parse_type.ergo:573:2
 	(p).leave()
-//line syntax/parse_type.ergo:573:2
-//line syntax/parse_type.ergo:573:2
+//line syntax/parse_type.ergo:574:2
+//line syntax/parse_type.ergo:574:2
 	var v_134 uint32
-	/*line syntax/parse_type.ergo:573:2*/ {
-		/*line syntax/parse_type.ergo:573:2*/ v_134 = v_57
-//line syntax/parse_type.ergo#ergo-inline-2351:544:2
-//line syntax/parse_type.ergo#ergo-inline-2351:544:5
+	/*line syntax/parse_type.ergo:574:2*/ {
+		/*line syntax/parse_type.ergo:574:2*/ v_134 = v_57
+//line syntax/parse_type.ergo#ergo-inline-2351:545:2
+//line syntax/parse_type.ergo#ergo-inline-2351:545:5
 		var v_135 bool
-		/*line syntax/parse_type.ergo#ergo-inline-2351:544:5*/ {
-//line syntax/parse_type.ergo#ergo-inline-2352:538:2
+		/*line syntax/parse_type.ergo#ergo-inline-2351:545:5*/ {
+//line syntax/parse_type.ergo#ergo-inline-2352:539:2
 			v_136 := (p).kindAt(v_134)
-			/*line syntax/parse_type.ergo#ergo-inline-2352:538:2*/ b_9 := (v_136 == KIndexExpr)
-			/*line syntax/parse_type.ergo#ergo-inline-2352:538:2*/ if b_9 {
-//line syntax/parse_type.ergo#ergo-inline-2352:538:32
+			/*line syntax/parse_type.ergo#ergo-inline-2352:539:2*/ b_9 := (v_136 == KIndexExpr)
+			/*line syntax/parse_type.ergo#ergo-inline-2352:539:2*/ if b_9 {
+//line syntax/parse_type.ergo#ergo-inline-2352:539:32
 				v_137 := (p.t).items(v_134, int(2))
-//line syntax/parse_type.ergo#ergo-inline-2352:538:2
+//line syntax/parse_type.ergo#ergo-inline-2352:539:2
 				b_9 = (v_137 == int(2))
-				/*line syntax/parse_type.ergo#ergo-inline-2352:538:2*/
+				/*line syntax/parse_type.ergo#ergo-inline-2352:539:2*/
 			}
-			/*line syntax/parse_type.ergo#ergo-inline-2352:538:2*/ v_135 = b_9
-			/*line syntax/parse_type.ergo#ergo-inline-2352:538:2*/ if v_135 {
-				/*line syntax/parse_type.ergo#ergo-inline-2352:538:2*/ t_58 := p
-//line syntax/parse_type.ergo#ergo-inline-2352:538:68
+			/*line syntax/parse_type.ergo#ergo-inline-2352:539:2*/ v_135 = b_9
+			/*line syntax/parse_type.ergo#ergo-inline-2352:539:2*/ if v_135 {
+				/*line syntax/parse_type.ergo#ergo-inline-2352:539:2*/ t_58 := p
+//line syntax/parse_type.ergo#ergo-inline-2352:539:68
 				v_138 := (p.t).fixed(v_134, int(2), int(0))
-//line syntax/parse_type.ergo#ergo-inline-2352:538:2
-//line syntax/parse_type.ergo#ergo-inline-2352:538:57
+//line syntax/parse_type.ergo#ergo-inline-2352:539:2
+//line syntax/parse_type.ergo#ergo-inline-2352:539:57
 				var v_139 bool
-				/*line syntax/parse_type.ergo#ergo-inline-2352:538:57*/ {
-					/*line syntax/parse_type.ergo#ergo-inline-2352:538:57*/ var x_2 uint32 = v_138
-					/*line syntax/parse_type.ergo#ergo-inline-2352:538:57*/ var w_1 string = "Map"
+				/*line syntax/parse_type.ergo#ergo-inline-2352:539:57*/ {
+					/*line syntax/parse_type.ergo#ergo-inline-2352:539:57*/ var x_2 uint32 = v_138
+					/*line syntax/parse_type.ergo#ergo-inline-2352:539:57*/ var w_1 string = "Map"
 //line syntax/parse.ergo#ergo-inline-2353:600:55
 					v_140 := (t_58).kindAt(x_2)
 					/*line syntax/parse.ergo#ergo-inline-2353:600:55*/ v_139 = (v_140 == KIdent)
@@ -60519,26 +60521,26 @@ func (p *parser) parseTypeName(what string) uint32 {
 
 					/*line syntax/parse.ergo#ergo-inline-2353:600:81*/
 				}
-//line syntax/parse_type.ergo#ergo-inline-2352:538:57
+//line syntax/parse_type.ergo#ergo-inline-2352:539:57
 				v_135 = v_139
-				/*line syntax/parse_type.ergo#ergo-inline-2352:538:57*/
+				/*line syntax/parse_type.ergo#ergo-inline-2352:539:57*/
 			}
 
-			/*line syntax/parse_type.ergo#ergo-inline-2352:538:57*/
+			/*line syntax/parse_type.ergo#ergo-inline-2352:539:57*/
 		}
-//line syntax/parse_type.ergo#ergo-inline-2351:544:5
+//line syntax/parse_type.ergo#ergo-inline-2351:545:5
 		if v_135 {
-//line syntax/parse_type.ergo#ergo-inline-2351:545:3
+//line syntax/parse_type.ergo#ergo-inline-2351:546:3
 			p.t.kind[int(v_134)] = KMapType
-			/*line syntax/parse_type.ergo#ergo-inline-2351:545:3*/
+			/*line syntax/parse_type.ergo#ergo-inline-2351:546:3*/
 		}
-//line syntax/parse_type.ergo#ergo-inline-2351:547:2
+//line syntax/parse_type.ergo#ergo-inline-2351:548:2
 
-		/*line syntax/parse_type.ergo#ergo-inline-2351:547:2*/
+		/*line syntax/parse_type.ergo#ergo-inline-2351:548:2*/
 	}
-//line syntax/parse_type.ergo:573:2
+//line syntax/parse_type.ergo:574:2
 	return v_134
-	/*line syntax/parse_type.ergo:573:2*/
+	/*line syntax/parse_type.ergo:574:2*/
 }
 
 //line syntax/parse.ergo:589:1
@@ -64911,12 +64913,12 @@ func (t *Tree) cutStack(m int) {
 	/*line syntax/tree.ergo:197:36*/
 }
 
-//line syntax/parse_type.ergo:632:1
+//line syntax/parse_type.ergo:633:1
 func (p *parser) parseContextLit() uint32 {
-//line syntax/parse_type.ergo:633:2
-//line syntax/parse_type.ergo:633:10
+//line syntax/parse_type.ergo:634:2
+//line syntax/parse_type.ergo:634:10
 	var v int
-	/*line syntax/parse_type.ergo:633:10*/ {
+	/*line syntax/parse_type.ergo:634:10*/ {
 //line syntax/parse.ergo#ergo-inline-2541:275:2
 		if p.tk != KwContext {
 //line syntax/parse.ergo#ergo-inline-2541:276:3
@@ -65339,13 +65341,13 @@ func (p *parser) parseContextLit() uint32 {
 
 		/*line syntax/parse.ergo#ergo-inline-2541:284:2*/
 	}
-//line syntax/parse_type.ergo:633:10
-//line syntax/parse_type.ergo:634:2
+//line syntax/parse_type.ergo:634:10
+//line syntax/parse_type.ergo:635:2
 	if p.tk != LBrace {
-//line syntax/parse_type.ergo:635:3
-//line syntax/parse_type.ergo:635:3
+//line syntax/parse_type.ergo:636:3
+//line syntax/parse_type.ergo:636:3
 		{
-			/*line syntax/parse_type.ergo:635:3*/ var prefix_1 string = "expected \"{\" after context, found "
+			/*line syntax/parse_type.ergo:636:3*/ var prefix_1 string = "expected \"{\" after context, found "
 //line syntax/parse.ergo#ergo-inline-2563:363:2
 //line syntax/parse.ergo#ergo-inline-2563:363:5
 			v_41 := (p).loud()
@@ -65712,22 +65714,22 @@ func (p *parser) parseContextLit() uint32 {
 			/*line syntax/parse.ergo#ergo-inline-2563:366:3*/
 		}
 		/*line syntax/parse.ergo#ergo-inline-2563:366:3*/ inl_22:
-//line syntax/parse_type.ergo:635:3
+//line syntax/parse_type.ergo:636:3
 	}
-//line syntax/parse_type.ergo:637:2
-//line syntax/parse_type.ergo:637:13
+//line syntax/parse_type.ergo:638:2
+//line syntax/parse_type.ergo:638:13
 	v_73 := (p).parseContextBody()
-//line syntax/parse_type.ergo:637:2
 //line syntax/parse_type.ergo:638:2
+//line syntax/parse_type.ergo:639:2
 	t_29 := (&p.t)
-//line syntax/parse_type.ergo:638:21
+//line syntax/parse_type.ergo:639:21
 	v_74 := (p.t).mark()
-//line syntax/parse_type.ergo:638:2
-//line syntax/parse_type.ergo:638:2
+//line syntax/parse_type.ergo:639:2
+//line syntax/parse_type.ergo:639:2
 	var v_75 uint32
-	/*line syntax/parse_type.ergo:638:2*/ {
-		/*line syntax/parse_type.ergo:638:2*/ var t_30 *Tree = t_29
-		/*line syntax/parse_type.ergo:638:2*/ var m int = v_74
+	/*line syntax/parse_type.ergo:639:2*/ {
+		/*line syntax/parse_type.ergo:639:2*/ var t_30 *Tree = t_29
+		/*line syntax/parse_type.ergo:639:2*/ var m int = v_74
 //line syntax/view.ergo#ergo-inline-2583:711:2
 //line syntax/view.ergo#ergo-inline-2583:711:2
 		{
@@ -65802,9 +65804,9 @@ func (p *parser) parseContextLit() uint32 {
 
 		/*line syntax/view.ergo#ergo-inline-2583:714:2*/
 	}
-//line syntax/parse_type.ergo:638:2
+//line syntax/parse_type.ergo:639:2
 	return v_75
-	/*line syntax/parse_type.ergo:638:2*/
+	/*line syntax/parse_type.ergo:639:2*/
 }
 
 //line syntax/tree.ergo:240:1
@@ -77041,2591 +77043,2596 @@ func (p *parser) parseType1(ctx int) uint32 {
 		/*line syntax/parse_type.ergo:437:3*/
 	}
 //line syntax/parse_type.ergo:439:2
-	var k uint8 = p.tk
-//line syntax/parse_type.ergo:440:2
-	if (k == Ident) || (k == Go) {
-//line syntax/parse_type.ergo:441:3
-		b_2 := (k == Go)
-		/*line syntax/parse_type.ergo:441:3*/ if b_2 {
-//line syntax/parse_type.ergo:441:17
-			v_8 := (p).peek(int(1))
-//line syntax/parse_type.ergo:441:3
-			b_2 = (v_8 != Period)
-			/*line syntax/parse_type.ergo:441:3*/
+//line syntax/parse_type.ergo:439:5
+	var v_8 bool
+	/*line syntax/parse_type.ergo:439:5*/ {
+		/*line syntax/parse_type.ergo:439:5*/ var w_1 string = "escaping"
+//line syntax/parse.ergo#ergo-inline-3055:244:2
+		if p.tk != Ident {
+//line syntax/parse.ergo#ergo-inline-3055:245:3
+			v_8 = false
+			/*line syntax/parse.ergo#ergo-inline-3055:245:3*/ goto inl_2
+			/*line syntax/parse.ergo#ergo-inline-3055:245:3*/
 		}
-		/*line syntax/parse_type.ergo:441:3*/ if b_2 {
-//line syntax/parse_type.ergo:442:4
-//line syntax/parse_type.ergo:442:4
+//line syntax/parse.ergo#ergo-inline-3055:247:2
+		var at_2 int = int( /*line syntax/parse.ergo#ergo-inline-3055:247:15*/ p.starts[p.i])
+//line syntax/parse.ergo#ergo-inline-3055:248:2
+		v_8 = (((at_2 + len(w_1)) <= len(p.src)) && ( /*line syntax/parse.ergo#ergo-inline-3055:248:29*/ p.src[at_2:(at_2+len(w_1))] == w_1))
+		/*line syntax/parse.ergo#ergo-inline-3055:248:2*/ if v_8 {
+//line syntax/parse.ergo#ergo-inline-3055:248:57
+			var v_9 int
+			/*line syntax/parse.ergo#ergo-inline-3055:248:57*/ {
+				/*line syntax/parse.ergo#ergo-inline-3055:248:57*/ var src_1 string = p.src
+//line syntax/scan.ergo#ergo-inline-3056:401:2
+				if /*line syntax/scan.ergo#ergo-inline-3056:401:5*/ src_1[at_2] < uint8(128) {
+//line syntax/scan.ergo#ergo-inline-3056:402:3
+//line syntax/scan.ergo#ergo-inline-3056:402:10
+					v_10 := identRest(src_1, (at_2 + int(1)))
+//line syntax/scan.ergo#ergo-inline-3056:402:3
+					v_9 = v_10
+					/*line syntax/scan.ergo#ergo-inline-3056:402:3*/ goto inl_3
+					/*line syntax/scan.ergo#ergo-inline-3056:402:3*/
+				}
+//line syntax/scan.ergo#ergo-inline-3056:404:2
+				t_4 := src_1
+				/*line syntax/scan.ergo#ergo-inline-3056:404:2*/ t_5 := at_2
+//line syntax/scan.ergo#ergo-inline-3056:404:23
+				v_11 := ergo.UTF8DecodeRuneInString( /*line syntax/scan.ergo#ergo-inline-3056:404:47*/ src_1[at_2:])
+//line syntax/scan.ergo#ergo-inline-3056:404:2
+				v_9 = identRest(t_4, (t_5 + v_11.Size))
+
+				/*line syntax/scan.ergo#ergo-inline-3056:404:2*/
+			}
+			/*line syntax/scan.ergo#ergo-inline-3056:404:2*/ inl_3:
+			;
+//line syntax/parse.ergo#ergo-inline-3055:248:57
+			v_8 = (v_9 == (at_2 + len(w_1)))
+			/*line syntax/parse.ergo#ergo-inline-3055:248:57*/
+		}
+
+		/*line syntax/parse.ergo#ergo-inline-3055:248:57*/
+	}
+	/*line syntax/parse.ergo#ergo-inline-3055:248:57*/ inl_2:
+	;
+//line syntax/parse_type.ergo:439:5
+	b_2 := v_8
+	/*line syntax/parse_type.ergo:439:5*/ if b_2 {
+//line syntax/parse_type.ergo:439:30
+		v_13 := (p).peek(int(1))
+//line syntax/parse_type.ergo:439:5
+		b_2 = (v_13 == Func)
+		/*line syntax/parse_type.ergo:439:5*/
+	}
+	/*line syntax/parse_type.ergo:439:5*/ if b_2 {
+//line syntax/parse_type.ergo:441:3
+		t_6 := p
+//line syntax/parse_type.ergo:441:14
+		v_14 := (p).pos()
+//line syntax/parse_type.ergo:441:3
+//line syntax/parse_type.ergo:441:3
+		{
+			/*line syntax/parse_type.ergo:441:3*/ var at_3 int = v_14
+			/*line syntax/parse_type.ergo:441:3*/ var length int = int(8)
+//line syntax/parse.ergo#ergo-inline-3057:354:66
+			(t_6).errorCode(CodeSyntax, at_3, length, oldEscapingText)
+			/*line syntax/parse.ergo#ergo-inline-3057:354:66*/
+		}
+//line syntax/parse_type.ergo:441:3
+//line syntax/parse_type.ergo:442:3
+		(p).next()
+//line syntax/parse_type.ergo:443:3
+//line syntax/parse_type.ergo:443:10
+		v_15 := (p).parseFuncType(ctx)
+//line syntax/parse_type.ergo:443:3
+		return v_15
+		/*line syntax/parse_type.ergo:443:3*/
+	}
+//line syntax/parse_type.ergo:445:2
+	var k uint8 = p.tk
+//line syntax/parse_type.ergo:446:2
+	if (k == Ident) || (k == Go) {
+//line syntax/parse_type.ergo:447:3
+		b_4 := (k == Go)
+		/*line syntax/parse_type.ergo:447:3*/ if b_4 {
+//line syntax/parse_type.ergo:447:17
+			v_16 := (p).peek(int(1))
+//line syntax/parse_type.ergo:447:3
+			b_4 = (v_16 != Period)
+			/*line syntax/parse_type.ergo:447:3*/
+		}
+		/*line syntax/parse_type.ergo:447:3*/ if b_4 {
+//line syntax/parse_type.ergo:448:4
+//line syntax/parse_type.ergo:448:4
 			{
-				/*line syntax/parse_type.ergo:442:4*/ var prefix string = "expected a type, found "
-//line syntax/parse.ergo#ergo-inline-3055:363:2
-//line syntax/parse.ergo#ergo-inline-3055:363:5
-				v_9 := (p).loud()
-//line syntax/parse.ergo#ergo-inline-3055:363:2
-				if v_9 {
-//line syntax/parse.ergo#ergo-inline-3055:364:3
-					t_4 := p
-					/*line syntax/parse.ergo#ergo-inline-3055:364:3*/ t_5 := prefix
-//line syntax/parse.ergo#ergo-inline-3055:364:20
-					var v_10 string
-					/*line syntax/parse.ergo#ergo-inline-3055:364:20*/ {
-//line syntax/parse.ergo#ergo-inline-3056:307:2
+				/*line syntax/parse_type.ergo:448:4*/ var prefix string = "expected a type, found "
+//line syntax/parse.ergo#ergo-inline-3058:363:2
+//line syntax/parse.ergo#ergo-inline-3058:363:5
+				v_17 := (p).loud()
+//line syntax/parse.ergo#ergo-inline-3058:363:2
+				if v_17 {
+//line syntax/parse.ergo#ergo-inline-3058:364:3
+					t_7 := p
+					/*line syntax/parse.ergo#ergo-inline-3058:364:3*/ t_8 := prefix
+//line syntax/parse.ergo#ergo-inline-3058:364:20
+					var v_18 string
+					/*line syntax/parse.ergo#ergo-inline-3058:364:20*/ {
+//line syntax/parse.ergo#ergo-inline-3059:307:2
 						var k_1 uint8 = p.tk
-//line syntax/parse.ergo#ergo-inline-3056:308:2
+//line syntax/parse.ergo#ergo-inline-3059:308:2
 						if k_1 == Semicolon {
-//line syntax/parse.ergo#ergo-inline-3056:309:3
-							var v_11 string
-//line syntax/parse.ergo#ergo-inline-3056:309:10
-//line syntax/parse.ergo#ergo-inline-3056:309:13
-							v_12 := (p).inserted(p.i)
-//line syntax/parse.ergo#ergo-inline-3056:309:10
-							if v_12 {
-//line syntax/parse.ergo#ergo-inline-3056:309:32
-								v_11 = "newline"
-								/*line syntax/parse.ergo#ergo-inline-3056:309:32*/
+//line syntax/parse.ergo#ergo-inline-3059:309:3
+							var v_19 string
+//line syntax/parse.ergo#ergo-inline-3059:309:10
+//line syntax/parse.ergo#ergo-inline-3059:309:13
+							v_20 := (p).inserted(p.i)
+//line syntax/parse.ergo#ergo-inline-3059:309:10
+							if v_20 {
+//line syntax/parse.ergo#ergo-inline-3059:309:32
+								v_19 = "newline"
+								/*line syntax/parse.ergo#ergo-inline-3059:309:32*/
 							} else {
-//line syntax/parse.ergo#ergo-inline-3056:309:51
-								v_11 = "\";\""
-								/*line syntax/parse.ergo#ergo-inline-3056:309:51*/
+//line syntax/parse.ergo#ergo-inline-3059:309:51
+								v_19 = "\";\""
+								/*line syntax/parse.ergo#ergo-inline-3059:309:51*/
 							}
-							/*line syntax/parse.ergo#ergo-inline-3056:309:51*/ v_10 = v_11
-							/*line syntax/parse.ergo#ergo-inline-3056:309:51*/ goto inl_3
-							/*line syntax/parse.ergo#ergo-inline-3056:309:51*/
+							/*line syntax/parse.ergo#ergo-inline-3059:309:51*/ v_18 = v_19
+							/*line syntax/parse.ergo#ergo-inline-3059:309:51*/ goto inl_6
+							/*line syntax/parse.ergo#ergo-inline-3059:309:51*/
 						}
-//line syntax/parse.ergo#ergo-inline-3056:311:2
+//line syntax/parse.ergo#ergo-inline-3059:311:2
 						if k_1 == EOF {
-//line syntax/parse.ergo#ergo-inline-3056:312:3
-							v_10 = "end of file"
-							/*line syntax/parse.ergo#ergo-inline-3056:312:3*/ goto inl_3
-							/*line syntax/parse.ergo#ergo-inline-3056:312:3*/
+//line syntax/parse.ergo#ergo-inline-3059:312:3
+							v_18 = "end of file"
+							/*line syntax/parse.ergo#ergo-inline-3059:312:3*/ goto inl_6
+							/*line syntax/parse.ergo#ergo-inline-3059:312:3*/
 						}
-//line syntax/parse.ergo#ergo-inline-3056:314:2
+//line syntax/parse.ergo#ergo-inline-3059:314:2
 						if (((((((k_1 == Ident) || (k_1 == Int)) || (k_1 == Float)) || (k_1 == Duration)) || (k_1 == String_1)) || (k_1 == Rune)) || (k_1 == Path)) || (k_1 == StringHead) {
-//line syntax/parse.ergo#ergo-inline-3056:315:3
-//line syntax/parse.ergo#ergo-inline-3056:315:16
-							var v_13 string
-							/*line syntax/parse.ergo#ergo-inline-3056:315:16*/ {
-								/*line syntax/parse.ergo#ergo-inline-3056:315:16*/ var j int = p.i
-//line syntax/parse.ergo#ergo-inline-3057:215:2
-								t_6 := p.src
-//line syntax/parse.ergo#ergo-inline-3057:215:16
-								v_14 := (p).tpos(j)
-//line syntax/parse.ergo#ergo-inline-3057:215:2
-								t_7 := v_14
-//line syntax/parse.ergo#ergo-inline-3057:215:27
-								var v_15 int
-								/*line syntax/parse.ergo#ergo-inline-3057:215:27*/ {
-//line syntax/parse.ergo#ergo-inline-3058:201:2
-									if j >= p.nreal {
-//line syntax/parse.ergo#ergo-inline-3058:202:3
-										v_15 = p.vend
-										/*line syntax/parse.ergo#ergo-inline-3058:202:3*/ goto inl_5
-										/*line syntax/parse.ergo#ergo-inline-3058:202:3*/
-									}
-//line syntax/parse.ergo#ergo-inline-3058:204:2
-									v_15 = End(p.src /*line syntax/parse.ergo#ergo-inline-3058:204:13*/, p.kinds[j], int( /*line syntax/parse.ergo#ergo-inline-3058:204:29*/ p.starts[j]))
-
-									/*line syntax/parse.ergo#ergo-inline-3058:204:2*/
-								}
-								/*line syntax/parse.ergo#ergo-inline-3058:204:2*/ inl_5:
-								;
-//line syntax/parse.ergo#ergo-inline-3057:215:27
-								v_13 = /*line syntax/parse.ergo#ergo-inline-3057:215:10*/ t_6[t_7:v_15]
-//line syntax/parse.ergo#ergo-inline-3057:216:2
-								if (( /*line syntax/parse.ergo#ergo-inline-3057:216:5*/ p.kinds[j] == String_1) && (len(v_13) > int(0))) && ( /*line syntax/parse.ergo#ergo-inline-3057:216:43*/ v_13[int(0)] == uint8(96)) {
-//line syntax/parse.ergo#ergo-inline-3057:217:3
-//line syntax/parse.ergo#ergo-inline-3057:217:10
-									v_17 := dropCR(v_13)
-//line syntax/parse.ergo#ergo-inline-3057:217:3
-									v_13 = v_17
-									/*line syntax/parse.ergo#ergo-inline-3057:217:3*/ goto inl_4
-									/*line syntax/parse.ergo#ergo-inline-3057:217:3*/
-								}
-//line syntax/parse.ergo#ergo-inline-3057:219:2
-
-								/*line syntax/parse.ergo#ergo-inline-3057:219:2*/
-							}
-							/*line syntax/parse.ergo#ergo-inline-3057:219:2*/ inl_4:
-							;
-//line syntax/parse.ergo#ergo-inline-3056:315:16
-//line syntax/parse.ergo#ergo-inline-3056:315:10
-							v_18 := quote(v_13)
-//line syntax/parse.ergo#ergo-inline-3056:315:16
-							v_10 = v_18
-							/*line syntax/parse.ergo#ergo-inline-3056:315:16*/ goto inl_3
-							/*line syntax/parse.ergo#ergo-inline-3056:315:16*/
-						}
-//line syntax/parse.ergo#ergo-inline-3056:317:2
-//line syntax/parse.ergo#ergo-inline-3056:317:8
-						v_19 := tokenName(k_1)
-//line syntax/parse.ergo#ergo-inline-3056:317:2
-						v_10 = quote(v_19)
-
-						/*line syntax/parse.ergo#ergo-inline-3056:317:2*/
-					}
-					/*line syntax/parse.ergo#ergo-inline-3056:317:2*/ inl_3:
-					;
-//line syntax/parse.ergo#ergo-inline-3055:364:20
-//line syntax/parse.ergo#ergo-inline-3055:364:3
-					{
-						/*line syntax/parse.ergo#ergo-inline-3055:364:3*/ var message string = (t_5 + v_10)
-//line syntax/parse.ergo#ergo-inline-3059:373:2
-						if t_4.failed {
-//line syntax/parse.ergo#ergo-inline-3059:374:3
-							goto inl_6
-							/*line syntax/parse.ergo#ergo-inline-3059:374:3*/
-						}
-//line syntax/parse.ergo#ergo-inline-3059:376:2
-						a := t_4.tk
-						/*line syntax/parse.ergo#ergo-inline-3059:376:2*/ i := 0
-						/*line syntax/parse.ergo#ergo-inline-3059:376:2*/ i = i*256 + int(a)
-						/*line syntax/parse.ergo#ergo-inline-3059:376:2*/ var v_21 int
-						/*line syntax/parse.ergo#ergo-inline-3059:376:2*/ if tabtokenHabitK[i].Ready() {
-							/*line syntax/parse.ergo#ergo-inline-3059:376:2*/ v_21 = tabtokenHabitV[i]
-							/*line syntax/parse.ergo#ergo-inline-3059:376:2*/
-						} else {
-							/*line syntax/parse.ergo#ergo-inline-3059:376:2*/ v_21 = tabtokenHabitFill(i, a)
-							/*line syntax/parse.ergo#ergo-inline-3059:376:2*/
-						}
-//line syntax/parse.ergo#ergo-inline-3059:376:10
-						v_22 := v_21
-//line syntax/parse.ergo#ergo-inline-3059:376:2
-//line syntax/parse.ergo#ergo-inline-3059:377:2
-						if v_22 >= int(0) {
-//line syntax/parse.ergo#ergo-inline-3059:378:3
-							t_8 := t_4
-//line syntax/parse.ergo#ergo-inline-3059:378:12
-							v_23 := (t_4).pos()
-//line syntax/parse.ergo#ergo-inline-3059:378:3
-							t_9 := v_23
-//line syntax/parse.ergo#ergo-inline-3059:378:20
-							var v_24 int
-							/*line syntax/parse.ergo#ergo-inline-3059:378:20*/ {
-//line syntax/parse.ergo#ergo-inline-3060:210:33
-//line syntax/parse.ergo#ergo-inline-3060:210:33
-								var v_25 int
-								/*line syntax/parse.ergo#ergo-inline-3060:210:33*/ {
-									/*line syntax/parse.ergo#ergo-inline-3060:210:33*/ var j_1 int = t_4.i
+//line syntax/parse.ergo#ergo-inline-3059:315:3
+//line syntax/parse.ergo#ergo-inline-3059:315:16
+							var v_21 string
+							/*line syntax/parse.ergo#ergo-inline-3059:315:16*/ {
+								/*line syntax/parse.ergo#ergo-inline-3059:315:16*/ var j int = p.i
+//line syntax/parse.ergo#ergo-inline-3060:215:2
+								t_9 := p.src
+//line syntax/parse.ergo#ergo-inline-3060:215:16
+								v_22 := (p).tpos(j)
+//line syntax/parse.ergo#ergo-inline-3060:215:2
+								t_10 := v_22
+//line syntax/parse.ergo#ergo-inline-3060:215:27
+								var v_23 int
+								/*line syntax/parse.ergo#ergo-inline-3060:215:27*/ {
 //line syntax/parse.ergo#ergo-inline-3061:201:2
-									if j_1 >= t_4.nreal {
+									if j >= p.nreal {
 //line syntax/parse.ergo#ergo-inline-3061:202:3
-										v_25 = t_4.vend
+										v_23 = p.vend
 										/*line syntax/parse.ergo#ergo-inline-3061:202:3*/ goto inl_8
 										/*line syntax/parse.ergo#ergo-inline-3061:202:3*/
 									}
 //line syntax/parse.ergo#ergo-inline-3061:204:2
-									v_25 = End(t_4.src /*line syntax/parse.ergo#ergo-inline-3061:204:13*/, t_4.kinds[j_1], int( /*line syntax/parse.ergo#ergo-inline-3061:204:29*/ t_4.starts[j_1]))
+									v_23 = End(p.src /*line syntax/parse.ergo#ergo-inline-3061:204:13*/, p.kinds[j], int( /*line syntax/parse.ergo#ergo-inline-3061:204:29*/ p.starts[j]))
 
 									/*line syntax/parse.ergo#ergo-inline-3061:204:2*/
 								}
 								/*line syntax/parse.ergo#ergo-inline-3061:204:2*/ inl_8:
 								;
-//line syntax/parse.ergo#ergo-inline-3060:210:33
-								v_24 = (v_25 - int( /*line syntax/parse.ergo#ergo-inline-3060:210:52*/ t_4.starts[t_4.i]))
-								/*line syntax/parse.ergo#ergo-inline-3060:210:33*/
-							}
-//line syntax/parse.ergo#ergo-inline-3059:378:20
-//line syntax/parse.ergo#ergo-inline-3059:378:3
-							{
-								/*line syntax/parse.ergo#ergo-inline-3059:378:3*/ var at_2 int = t_9
-								/*line syntax/parse.ergo#ergo-inline-3059:378:3*/ var length int = v_24
-//line syntax/parse.ergo#ergo-inline-3062:384:55
-//line syntax/parse.ergo#ergo-inline-3062:384:55
-								{
-									/*line syntax/parse.ergo#ergo-inline-3062:384:55*/ var message_1 string = /*line syntax/parse.ergo#ergo-inline-3062:384:78*/ habitMessages[v_22]
-//line syntax/parse.ergo#ergo-inline-3063:354:66
-									(t_8).errorCode(CodeSyntax, at_2, length, message_1)
-									/*line syntax/parse.ergo#ergo-inline-3063:354:66*/
+//line syntax/parse.ergo#ergo-inline-3060:215:27
+								v_21 = /*line syntax/parse.ergo#ergo-inline-3060:215:10*/ t_9[t_10:v_23]
+//line syntax/parse.ergo#ergo-inline-3060:216:2
+								if (( /*line syntax/parse.ergo#ergo-inline-3060:216:5*/ p.kinds[j] == String_1) && (len(v_21) > int(0))) && ( /*line syntax/parse.ergo#ergo-inline-3060:216:43*/ v_21[int(0)] == uint8(96)) {
+//line syntax/parse.ergo#ergo-inline-3060:217:3
+//line syntax/parse.ergo#ergo-inline-3060:217:10
+									v_25 := dropCR(v_21)
+//line syntax/parse.ergo#ergo-inline-3060:217:3
+									v_21 = v_25
+									/*line syntax/parse.ergo#ergo-inline-3060:217:3*/ goto inl_7
+									/*line syntax/parse.ergo#ergo-inline-3060:217:3*/
 								}
-//line syntax/parse.ergo#ergo-inline-3062:384:55
-							}
-//line syntax/parse.ergo#ergo-inline-3059:378:3
-//line syntax/parse.ergo#ergo-inline-3059:379:3
-							goto inl_6
-							/*line syntax/parse.ergo#ergo-inline-3059:379:3*/
-						}
-//line syntax/parse.ergo#ergo-inline-3059:381:2
-						t_10 := t_4
-//line syntax/parse.ergo#ergo-inline-3059:381:13
-						v_27 := (t_4).pos()
-//line syntax/parse.ergo#ergo-inline-3059:381:2
-						t_11 := v_27
-//line syntax/parse.ergo#ergo-inline-3059:381:21
-						var v_28 int
-						/*line syntax/parse.ergo#ergo-inline-3059:381:21*/ {
-//line syntax/parse.ergo#ergo-inline-3064:210:33
-//line syntax/parse.ergo#ergo-inline-3064:210:33
-							var v_29 int
-							/*line syntax/parse.ergo#ergo-inline-3064:210:33*/ {
-								/*line syntax/parse.ergo#ergo-inline-3064:210:33*/ var j_2 int = t_4.i
-//line syntax/parse.ergo#ergo-inline-3065:201:2
-								if j_2 >= t_4.nreal {
-//line syntax/parse.ergo#ergo-inline-3065:202:3
-									v_29 = t_4.vend
-									/*line syntax/parse.ergo#ergo-inline-3065:202:3*/ goto inl_12
-									/*line syntax/parse.ergo#ergo-inline-3065:202:3*/
-								}
-//line syntax/parse.ergo#ergo-inline-3065:204:2
-								v_29 = End(t_4.src /*line syntax/parse.ergo#ergo-inline-3065:204:13*/, t_4.kinds[j_2], int( /*line syntax/parse.ergo#ergo-inline-3065:204:29*/ t_4.starts[j_2]))
+//line syntax/parse.ergo#ergo-inline-3060:219:2
 
-								/*line syntax/parse.ergo#ergo-inline-3065:204:2*/
+								/*line syntax/parse.ergo#ergo-inline-3060:219:2*/
 							}
-							/*line syntax/parse.ergo#ergo-inline-3065:204:2*/ inl_12:
+							/*line syntax/parse.ergo#ergo-inline-3060:219:2*/ inl_7:
 							;
-//line syntax/parse.ergo#ergo-inline-3064:210:33
-							v_28 = (v_29 - int( /*line syntax/parse.ergo#ergo-inline-3064:210:52*/ t_4.starts[t_4.i]))
-							/*line syntax/parse.ergo#ergo-inline-3064:210:33*/
+//line syntax/parse.ergo#ergo-inline-3059:315:16
+//line syntax/parse.ergo#ergo-inline-3059:315:10
+							v_26 := quote(v_21)
+//line syntax/parse.ergo#ergo-inline-3059:315:16
+							v_18 = v_26
+							/*line syntax/parse.ergo#ergo-inline-3059:315:16*/ goto inl_6
+							/*line syntax/parse.ergo#ergo-inline-3059:315:16*/
 						}
-//line syntax/parse.ergo#ergo-inline-3059:381:21
-//line syntax/parse.ergo#ergo-inline-3059:381:2
-						{
-							/*line syntax/parse.ergo#ergo-inline-3059:381:2*/ var at_3 int = t_11
-							/*line syntax/parse.ergo#ergo-inline-3059:381:2*/ var length_1 int = v_28
-//line syntax/parse.ergo#ergo-inline-3066:354:66
-							(t_10).errorCode(CodeSyntax, at_3, length_1, message)
-							/*line syntax/parse.ergo#ergo-inline-3066:354:66*/
-						}
-//line syntax/parse.ergo#ergo-inline-3059:381:2
+//line syntax/parse.ergo#ergo-inline-3059:317:2
+//line syntax/parse.ergo#ergo-inline-3059:317:8
+						v_27 := tokenName(k_1)
+//line syntax/parse.ergo#ergo-inline-3059:317:2
+						v_18 = quote(v_27)
+
+						/*line syntax/parse.ergo#ergo-inline-3059:317:2*/
 					}
-					/*line syntax/parse.ergo#ergo-inline-3059:381:2*/ inl_6:
+					/*line syntax/parse.ergo#ergo-inline-3059:317:2*/ inl_6:
 					;
-//line syntax/parse.ergo#ergo-inline-3055:364:3
-					goto inl_2
-					/*line syntax/parse.ergo#ergo-inline-3055:364:3*/
-				} else {
-//line syntax/parse.ergo#ergo-inline-3055:366:3
-//line syntax/parse.ergo#ergo-inline-3055:366:3
+//line syntax/parse.ergo#ergo-inline-3058:364:20
+//line syntax/parse.ergo#ergo-inline-3058:364:3
 					{
-						/*line syntax/parse.ergo#ergo-inline-3055:366:3*/ var message_2 string = ""
-//line syntax/parse.ergo#ergo-inline-3067:373:2
-						if p.failed {
-//line syntax/parse.ergo#ergo-inline-3067:374:3
-							goto inl_14
-							/*line syntax/parse.ergo#ergo-inline-3067:374:3*/
+						/*line syntax/parse.ergo#ergo-inline-3058:364:3*/ var message string = (t_8 + v_18)
+//line syntax/parse.ergo#ergo-inline-3062:373:2
+						if t_7.failed {
+//line syntax/parse.ergo#ergo-inline-3062:374:3
+							goto inl_9
+							/*line syntax/parse.ergo#ergo-inline-3062:374:3*/
 						}
-//line syntax/parse.ergo#ergo-inline-3067:376:2
-						a_1 := p.tk
-						/*line syntax/parse.ergo#ergo-inline-3067:376:2*/ i_1 := 0
-						/*line syntax/parse.ergo#ergo-inline-3067:376:2*/ i_1 = i_1*256 + int(a_1)
-						/*line syntax/parse.ergo#ergo-inline-3067:376:2*/ var v_31 int
-						/*line syntax/parse.ergo#ergo-inline-3067:376:2*/ if tabtokenHabitK[i_1].Ready() {
-							/*line syntax/parse.ergo#ergo-inline-3067:376:2*/ v_31 = tabtokenHabitV[i_1]
-							/*line syntax/parse.ergo#ergo-inline-3067:376:2*/
+//line syntax/parse.ergo#ergo-inline-3062:376:2
+						a := t_7.tk
+						/*line syntax/parse.ergo#ergo-inline-3062:376:2*/ i := 0
+						/*line syntax/parse.ergo#ergo-inline-3062:376:2*/ i = i*256 + int(a)
+						/*line syntax/parse.ergo#ergo-inline-3062:376:2*/ var v_29 int
+						/*line syntax/parse.ergo#ergo-inline-3062:376:2*/ if tabtokenHabitK[i].Ready() {
+							/*line syntax/parse.ergo#ergo-inline-3062:376:2*/ v_29 = tabtokenHabitV[i]
+							/*line syntax/parse.ergo#ergo-inline-3062:376:2*/
 						} else {
-							/*line syntax/parse.ergo#ergo-inline-3067:376:2*/ v_31 = tabtokenHabitFill(i_1, a_1)
-							/*line syntax/parse.ergo#ergo-inline-3067:376:2*/
+							/*line syntax/parse.ergo#ergo-inline-3062:376:2*/ v_29 = tabtokenHabitFill(i, a)
+							/*line syntax/parse.ergo#ergo-inline-3062:376:2*/
 						}
-//line syntax/parse.ergo#ergo-inline-3067:376:10
-						v_32 := v_31
-//line syntax/parse.ergo#ergo-inline-3067:376:2
-//line syntax/parse.ergo#ergo-inline-3067:377:2
-						if v_32 >= int(0) {
-//line syntax/parse.ergo#ergo-inline-3067:378:3
-							t_12 := p
-//line syntax/parse.ergo#ergo-inline-3067:378:12
-							v_33 := (p).pos()
-//line syntax/parse.ergo#ergo-inline-3067:378:3
-							t_13 := v_33
-//line syntax/parse.ergo#ergo-inline-3067:378:20
-							var v_34 int
-							/*line syntax/parse.ergo#ergo-inline-3067:378:20*/ {
-//line syntax/parse.ergo#ergo-inline-3068:210:33
-//line syntax/parse.ergo#ergo-inline-3068:210:33
-								var v_35 int
-								/*line syntax/parse.ergo#ergo-inline-3068:210:33*/ {
-									/*line syntax/parse.ergo#ergo-inline-3068:210:33*/ var j_3 int = p.i
-//line syntax/parse.ergo#ergo-inline-3069:201:2
-									if j_3 >= p.nreal {
-//line syntax/parse.ergo#ergo-inline-3069:202:3
-										v_35 = p.vend
-										/*line syntax/parse.ergo#ergo-inline-3069:202:3*/ goto inl_16
-										/*line syntax/parse.ergo#ergo-inline-3069:202:3*/
+//line syntax/parse.ergo#ergo-inline-3062:376:10
+						v_30 := v_29
+//line syntax/parse.ergo#ergo-inline-3062:376:2
+//line syntax/parse.ergo#ergo-inline-3062:377:2
+						if v_30 >= int(0) {
+//line syntax/parse.ergo#ergo-inline-3062:378:3
+							t_11 := t_7
+//line syntax/parse.ergo#ergo-inline-3062:378:12
+							v_31 := (t_7).pos()
+//line syntax/parse.ergo#ergo-inline-3062:378:3
+							t_12 := v_31
+//line syntax/parse.ergo#ergo-inline-3062:378:20
+							var v_32 int
+							/*line syntax/parse.ergo#ergo-inline-3062:378:20*/ {
+//line syntax/parse.ergo#ergo-inline-3063:210:33
+//line syntax/parse.ergo#ergo-inline-3063:210:33
+								var v_33 int
+								/*line syntax/parse.ergo#ergo-inline-3063:210:33*/ {
+									/*line syntax/parse.ergo#ergo-inline-3063:210:33*/ var j_1 int = t_7.i
+//line syntax/parse.ergo#ergo-inline-3064:201:2
+									if j_1 >= t_7.nreal {
+//line syntax/parse.ergo#ergo-inline-3064:202:3
+										v_33 = t_7.vend
+										/*line syntax/parse.ergo#ergo-inline-3064:202:3*/ goto inl_11
+										/*line syntax/parse.ergo#ergo-inline-3064:202:3*/
 									}
-//line syntax/parse.ergo#ergo-inline-3069:204:2
-									v_35 = End(p.src /*line syntax/parse.ergo#ergo-inline-3069:204:13*/, p.kinds[j_3], int( /*line syntax/parse.ergo#ergo-inline-3069:204:29*/ p.starts[j_3]))
+//line syntax/parse.ergo#ergo-inline-3064:204:2
+									v_33 = End(t_7.src /*line syntax/parse.ergo#ergo-inline-3064:204:13*/, t_7.kinds[j_1], int( /*line syntax/parse.ergo#ergo-inline-3064:204:29*/ t_7.starts[j_1]))
 
-									/*line syntax/parse.ergo#ergo-inline-3069:204:2*/
+									/*line syntax/parse.ergo#ergo-inline-3064:204:2*/
 								}
-								/*line syntax/parse.ergo#ergo-inline-3069:204:2*/ inl_16:
+								/*line syntax/parse.ergo#ergo-inline-3064:204:2*/ inl_11:
 								;
-//line syntax/parse.ergo#ergo-inline-3068:210:33
-								v_34 = (v_35 - int( /*line syntax/parse.ergo#ergo-inline-3068:210:52*/ p.starts[p.i]))
-								/*line syntax/parse.ergo#ergo-inline-3068:210:33*/
+//line syntax/parse.ergo#ergo-inline-3063:210:33
+								v_32 = (v_33 - int( /*line syntax/parse.ergo#ergo-inline-3063:210:52*/ t_7.starts[t_7.i]))
+								/*line syntax/parse.ergo#ergo-inline-3063:210:33*/
 							}
-//line syntax/parse.ergo#ergo-inline-3067:378:20
-//line syntax/parse.ergo#ergo-inline-3067:378:3
+//line syntax/parse.ergo#ergo-inline-3062:378:20
+//line syntax/parse.ergo#ergo-inline-3062:378:3
 							{
-								/*line syntax/parse.ergo#ergo-inline-3067:378:3*/ var at_4 int = t_13
-								/*line syntax/parse.ergo#ergo-inline-3067:378:3*/ var length_2 int = v_34
-//line syntax/parse.ergo#ergo-inline-3070:384:55
-//line syntax/parse.ergo#ergo-inline-3070:384:55
+								/*line syntax/parse.ergo#ergo-inline-3062:378:3*/ var at_4 int = t_12
+								/*line syntax/parse.ergo#ergo-inline-3062:378:3*/ var length_1 int = v_32
+//line syntax/parse.ergo#ergo-inline-3065:384:55
+//line syntax/parse.ergo#ergo-inline-3065:384:55
 								{
-									/*line syntax/parse.ergo#ergo-inline-3070:384:55*/ var message_3 string = /*line syntax/parse.ergo#ergo-inline-3070:384:78*/ habitMessages[v_32]
-//line syntax/parse.ergo#ergo-inline-3071:354:66
-									(t_12).errorCode(CodeSyntax, at_4, length_2, message_3)
-									/*line syntax/parse.ergo#ergo-inline-3071:354:66*/
+									/*line syntax/parse.ergo#ergo-inline-3065:384:55*/ var message_1 string = /*line syntax/parse.ergo#ergo-inline-3065:384:78*/ habitMessages[v_30]
+//line syntax/parse.ergo#ergo-inline-3066:354:66
+									(t_11).errorCode(CodeSyntax, at_4, length_1, message_1)
+									/*line syntax/parse.ergo#ergo-inline-3066:354:66*/
 								}
-//line syntax/parse.ergo#ergo-inline-3070:384:55
+//line syntax/parse.ergo#ergo-inline-3065:384:55
 							}
-//line syntax/parse.ergo#ergo-inline-3067:378:3
-//line syntax/parse.ergo#ergo-inline-3067:379:3
-							goto inl_14
-							/*line syntax/parse.ergo#ergo-inline-3067:379:3*/
+//line syntax/parse.ergo#ergo-inline-3062:378:3
+//line syntax/parse.ergo#ergo-inline-3062:379:3
+							goto inl_9
+							/*line syntax/parse.ergo#ergo-inline-3062:379:3*/
 						}
-//line syntax/parse.ergo#ergo-inline-3067:381:2
-						t_14 := p
-//line syntax/parse.ergo#ergo-inline-3067:381:13
-						v_37 := (p).pos()
-//line syntax/parse.ergo#ergo-inline-3067:381:2
-						t_15 := v_37
-//line syntax/parse.ergo#ergo-inline-3067:381:21
-						var v_38 int
-						/*line syntax/parse.ergo#ergo-inline-3067:381:21*/ {
-//line syntax/parse.ergo#ergo-inline-3072:210:33
-//line syntax/parse.ergo#ergo-inline-3072:210:33
-							var v_39 int
-							/*line syntax/parse.ergo#ergo-inline-3072:210:33*/ {
-								/*line syntax/parse.ergo#ergo-inline-3072:210:33*/ var j_4 int = p.i
-//line syntax/parse.ergo#ergo-inline-3073:201:2
-								if j_4 >= p.nreal {
-//line syntax/parse.ergo#ergo-inline-3073:202:3
-									v_39 = p.vend
-									/*line syntax/parse.ergo#ergo-inline-3073:202:3*/ goto inl_20
-									/*line syntax/parse.ergo#ergo-inline-3073:202:3*/
+//line syntax/parse.ergo#ergo-inline-3062:381:2
+						t_13 := t_7
+//line syntax/parse.ergo#ergo-inline-3062:381:13
+						v_35 := (t_7).pos()
+//line syntax/parse.ergo#ergo-inline-3062:381:2
+						t_14 := v_35
+//line syntax/parse.ergo#ergo-inline-3062:381:21
+						var v_36 int
+						/*line syntax/parse.ergo#ergo-inline-3062:381:21*/ {
+//line syntax/parse.ergo#ergo-inline-3067:210:33
+//line syntax/parse.ergo#ergo-inline-3067:210:33
+							var v_37 int
+							/*line syntax/parse.ergo#ergo-inline-3067:210:33*/ {
+								/*line syntax/parse.ergo#ergo-inline-3067:210:33*/ var j_2 int = t_7.i
+//line syntax/parse.ergo#ergo-inline-3068:201:2
+								if j_2 >= t_7.nreal {
+//line syntax/parse.ergo#ergo-inline-3068:202:3
+									v_37 = t_7.vend
+									/*line syntax/parse.ergo#ergo-inline-3068:202:3*/ goto inl_15
+									/*line syntax/parse.ergo#ergo-inline-3068:202:3*/
 								}
-//line syntax/parse.ergo#ergo-inline-3073:204:2
-								v_39 = End(p.src /*line syntax/parse.ergo#ergo-inline-3073:204:13*/, p.kinds[j_4], int( /*line syntax/parse.ergo#ergo-inline-3073:204:29*/ p.starts[j_4]))
+//line syntax/parse.ergo#ergo-inline-3068:204:2
+								v_37 = End(t_7.src /*line syntax/parse.ergo#ergo-inline-3068:204:13*/, t_7.kinds[j_2], int( /*line syntax/parse.ergo#ergo-inline-3068:204:29*/ t_7.starts[j_2]))
 
-								/*line syntax/parse.ergo#ergo-inline-3073:204:2*/
+								/*line syntax/parse.ergo#ergo-inline-3068:204:2*/
 							}
-							/*line syntax/parse.ergo#ergo-inline-3073:204:2*/ inl_20:
+							/*line syntax/parse.ergo#ergo-inline-3068:204:2*/ inl_15:
 							;
-//line syntax/parse.ergo#ergo-inline-3072:210:33
-							v_38 = (v_39 - int( /*line syntax/parse.ergo#ergo-inline-3072:210:52*/ p.starts[p.i]))
-							/*line syntax/parse.ergo#ergo-inline-3072:210:33*/
+//line syntax/parse.ergo#ergo-inline-3067:210:33
+							v_36 = (v_37 - int( /*line syntax/parse.ergo#ergo-inline-3067:210:52*/ t_7.starts[t_7.i]))
+							/*line syntax/parse.ergo#ergo-inline-3067:210:33*/
 						}
-//line syntax/parse.ergo#ergo-inline-3067:381:21
-//line syntax/parse.ergo#ergo-inline-3067:381:2
+//line syntax/parse.ergo#ergo-inline-3062:381:21
+//line syntax/parse.ergo#ergo-inline-3062:381:2
 						{
-							/*line syntax/parse.ergo#ergo-inline-3067:381:2*/ var at_5 int = t_15
-							/*line syntax/parse.ergo#ergo-inline-3067:381:2*/ var length_3 int = v_38
-//line syntax/parse.ergo#ergo-inline-3074:354:66
-							(t_14).errorCode(CodeSyntax, at_5, length_3, message_2)
-							/*line syntax/parse.ergo#ergo-inline-3074:354:66*/
+							/*line syntax/parse.ergo#ergo-inline-3062:381:2*/ var at_5 int = t_14
+							/*line syntax/parse.ergo#ergo-inline-3062:381:2*/ var length_2 int = v_36
+//line syntax/parse.ergo#ergo-inline-3069:354:66
+							(t_13).errorCode(CodeSyntax, at_5, length_2, message)
+							/*line syntax/parse.ergo#ergo-inline-3069:354:66*/
 						}
-//line syntax/parse.ergo#ergo-inline-3067:381:2
+//line syntax/parse.ergo#ergo-inline-3062:381:2
 					}
-					/*line syntax/parse.ergo#ergo-inline-3067:381:2*/ inl_14:
+					/*line syntax/parse.ergo#ergo-inline-3062:381:2*/ inl_9:
 					;
-//line syntax/parse.ergo#ergo-inline-3055:366:3
-					goto inl_2
-					/*line syntax/parse.ergo#ergo-inline-3055:366:3*/
-				}
-				/*line syntax/parse.ergo#ergo-inline-3055:366:3*/
-			}
-			/*line syntax/parse.ergo#ergo-inline-3055:366:3*/ inl_2:
-			;
-//line syntax/parse_type.ergo:442:4
-//line syntax/parse_type.ergo:443:4
-			return noNode
-			/*line syntax/parse_type.ergo:443:4*/
-		}
-//line syntax/parse_type.ergo:445:3
-//line syntax/parse_type.ergo:445:6
-		var v_41 bool
-		/*line syntax/parse_type.ergo:445:6*/ {
-			/*line syntax/parse_type.ergo:445:6*/ var w_1 string = "error"
-//line syntax/parse.ergo#ergo-inline-3075:244:2
-			if p.tk != Ident {
-//line syntax/parse.ergo#ergo-inline-3075:245:3
-				v_41 = false
-				/*line syntax/parse.ergo#ergo-inline-3075:245:3*/ goto inl_22
-				/*line syntax/parse.ergo#ergo-inline-3075:245:3*/
-			}
-//line syntax/parse.ergo#ergo-inline-3075:247:2
-			var at_6 int = int( /*line syntax/parse.ergo#ergo-inline-3075:247:15*/ p.starts[p.i])
-//line syntax/parse.ergo#ergo-inline-3075:248:2
-			v_41 = (((at_6 + len(w_1)) <= len(p.src)) && ( /*line syntax/parse.ergo#ergo-inline-3075:248:29*/ p.src[at_6:(at_6+len(w_1))] == w_1))
-			/*line syntax/parse.ergo#ergo-inline-3075:248:2*/ if v_41 {
-//line syntax/parse.ergo#ergo-inline-3075:248:57
-				var v_42 int
-				/*line syntax/parse.ergo#ergo-inline-3075:248:57*/ {
-					/*line syntax/parse.ergo#ergo-inline-3075:248:57*/ var src_1 string = p.src
-//line syntax/scan.ergo#ergo-inline-3076:401:2
-					if /*line syntax/scan.ergo#ergo-inline-3076:401:5*/ src_1[at_6] < uint8(128) {
-//line syntax/scan.ergo#ergo-inline-3076:402:3
-//line syntax/scan.ergo#ergo-inline-3076:402:10
-						v_43 := identRest(src_1, (at_6 + int(1)))
-//line syntax/scan.ergo#ergo-inline-3076:402:3
-						v_42 = v_43
-						/*line syntax/scan.ergo#ergo-inline-3076:402:3*/ goto inl_23
-						/*line syntax/scan.ergo#ergo-inline-3076:402:3*/
-					}
-//line syntax/scan.ergo#ergo-inline-3076:404:2
-					t_16 := src_1
-					/*line syntax/scan.ergo#ergo-inline-3076:404:2*/ t_17 := at_6
-//line syntax/scan.ergo#ergo-inline-3076:404:23
-					v_44 := ergo.UTF8DecodeRuneInString( /*line syntax/scan.ergo#ergo-inline-3076:404:47*/ src_1[at_6:])
-//line syntax/scan.ergo#ergo-inline-3076:404:2
-					v_42 = identRest(t_16, (t_17 + v_44.Size))
-
-					/*line syntax/scan.ergo#ergo-inline-3076:404:2*/
-				}
-				/*line syntax/scan.ergo#ergo-inline-3076:404:2*/ inl_23:
-				;
-//line syntax/parse.ergo#ergo-inline-3075:248:57
-				v_41 = (v_42 == (at_6 + len(w_1)))
-				/*line syntax/parse.ergo#ergo-inline-3075:248:57*/
-			}
-
-			/*line syntax/parse.ergo#ergo-inline-3075:248:57*/
-		}
-		/*line syntax/parse.ergo#ergo-inline-3075:248:57*/ inl_22:
-		;
-//line syntax/parse_type.ergo:445:6
-		b_3 := v_41
-		/*line syntax/parse_type.ergo:445:6*/ if b_3 {
-//line syntax/parse_type.ergo:445:28
-			v_46 := (p).peek(int(1))
-//line syntax/parse_type.ergo:445:6
-			b_3 = (v_46 == LBrack)
-			/*line syntax/parse_type.ergo:445:6*/
-		}
-		/*line syntax/parse_type.ergo:445:6*/ if b_3 {
-//line syntax/parse_type.ergo:446:4
-			t_18 := p
-//line syntax/parse_type.ergo:446:15
-			v_47 := (p).tpos((p.i + int(1)))
-//line syntax/parse_type.ergo:446:4
-//line syntax/parse_type.ergo:446:4
-			{
-				/*line syntax/parse_type.ergo:446:4*/ var at_7 int = v_47
-				/*line syntax/parse_type.ergo:446:4*/ var length_4 int = int(1)
-				/*line syntax/parse_type.ergo:446:4*/ var message_4 string = "unexpected \"[\" after error"
-//line syntax/parse.ergo#ergo-inline-3077:354:66
-				(t_18).errorCode(CodeSyntax, at_7, length_4, message_4)
-				/*line syntax/parse.ergo#ergo-inline-3077:354:66*/
-			}
-//line syntax/parse_type.ergo:446:4
-//line syntax/parse_type.ergo:447:4
-			return noNode
-			/*line syntax/parse_type.ergo:447:4*/
-		}
-//line syntax/parse_type.ergo:449:3
-//line syntax/parse_type.ergo:449:15
-		var v_48 uint32
-		/*line syntax/parse_type.ergo:449:15*/ {
-//line syntax/parse_type.ergo#ergo-inline-3078:20:2
-			v_48 = noNode
-//line syntax/parse_type.ergo#ergo-inline-3078:21:2
-			b_5 := (p.tk == Go)
-			/*line syntax/parse_type.ergo#ergo-inline-3078:21:2*/ if b_5 {
-//line syntax/parse_type.ergo#ergo-inline-3078:21:19
-				v_49 := (p).peek(int(1))
-//line syntax/parse_type.ergo#ergo-inline-3078:21:2
-				b_5 = (v_49 == Period)
-				/*line syntax/parse_type.ergo#ergo-inline-3078:21:2*/
-			}
-			/*line syntax/parse_type.ergo#ergo-inline-3078:21:2*/ if b_5 {
-//line syntax/parse_type.ergo#ergo-inline-3078:22:3
-//line syntax/parse_type.ergo#ergo-inline-3078:22:7
-				var v_50 uint32
-				/*line syntax/parse_type.ergo#ergo-inline-3078:22:7*/ {
-					/*line syntax/parse_type.ergo#ergo-inline-3078:22:7*/ var j_5 int = p.i
-//line syntax/parse.ergo#ergo-inline-3079:597:45
-//line syntax/parse.ergo#ergo-inline-3079:597:45
-
-					/*line syntax/parse.ergo#ergo-inline-3079:597:45*/
-					{
-						/*line syntax/parse.ergo#ergo-inline-3079:597:45*/ var t_19 *Tree = (&p.t)
-						/*line syntax/parse.ergo#ergo-inline-3079:597:45*/ var tok uint32 = uint32(j_5)
-						/*line syntax/parse.ergo#ergo-inline-3079:597:45*/ var a_2 uint32 = uint32(0)
-						/*line syntax/parse.ergo#ergo-inline-3079:597:45*/ var b_6 uint32 = uint32(0)
-//line syntax/tree.ergo#ergo-inline-3080:130:2
-						var i_2 int = t_19.n
-//line syntax/tree.ergo#ergo-inline-3080:131:2
-						if i_2 >= len(t_19.kind) {
-//line syntax/tree.ergo#ergo-inline-3080:132:3
-//line syntax/tree.ergo#ergo-inline-3080:132:3
-							{
-//line syntax/tree.ergo#ergo-inline-3081:152:2
-								var n int = len(t_19.kind)
-//line syntax/tree.ergo#ergo-inline-3081:153:2
-								t_20 := t_19.kind
-//line syntax/tree.ergo#ergo-inline-3081:153:36
-								v_52 := zeros8(n)
-//line syntax/tree.ergo#ergo-inline-3081:153:2
-//line syntax/tree.ergo#ergo-inline-3081:153:11
-								v_53 := append(t_20, v_52...)
-//line syntax/tree.ergo#ergo-inline-3081:153:2
-								t_19.kind = v_53
-//line syntax/tree.ergo#ergo-inline-3081:154:2
-								t_21 := t_19.tok
-//line syntax/tree.ergo#ergo-inline-3081:154:34
-								v_54 := zeros32(n)
-//line syntax/tree.ergo#ergo-inline-3081:154:2
-//line syntax/tree.ergo#ergo-inline-3081:154:10
-								v_55 := append(t_21, v_54...)
-//line syntax/tree.ergo#ergo-inline-3081:154:2
-								t_19.tok = v_55
-//line syntax/tree.ergo#ergo-inline-3081:155:2
-								t_22 := t_19.a
-//line syntax/tree.ergo#ergo-inline-3081:155:30
-								v_56 := zeros32(n)
-//line syntax/tree.ergo#ergo-inline-3081:155:2
-//line syntax/tree.ergo#ergo-inline-3081:155:8
-								v_57 := append(t_22, v_56...)
-//line syntax/tree.ergo#ergo-inline-3081:155:2
-								t_19.a = v_57
-//line syntax/tree.ergo#ergo-inline-3081:156:2
-								t_23 := t_19.b
-//line syntax/tree.ergo#ergo-inline-3081:156:30
-								v_58 := zeros32(n)
-//line syntax/tree.ergo#ergo-inline-3081:156:2
-//line syntax/tree.ergo#ergo-inline-3081:156:8
-								v_59 := append(t_23, v_58...)
-//line syntax/tree.ergo#ergo-inline-3081:156:2
-								t_19.b = v_59
-								/*line syntax/tree.ergo#ergo-inline-3081:156:2*/
-							}
-//line syntax/tree.ergo#ergo-inline-3080:132:3
-						}
-//line syntax/tree.ergo#ergo-inline-3080:134:2
-						t_19.kind[i_2] = KIdent
-//line syntax/tree.ergo#ergo-inline-3080:135:2
-						t_19.tok[i_2] = tok
-//line syntax/tree.ergo#ergo-inline-3080:136:2
-						t_19.a[i_2] = a_2
-//line syntax/tree.ergo#ergo-inline-3080:137:2
-						t_19.b[i_2] = b_6
-//line syntax/tree.ergo#ergo-inline-3080:138:2
-						t_24 := i_2
-//line syntax/tree.ergo#ergo-inline-3080:138:10
-						var v_60 int
-						/*line syntax/tree.ergo#ergo-inline-3080:138:10*/ {
-							/*line syntax/tree.ergo#ergo-inline-3080:138:10*/ var c Count[Node] = t_19.ids
-							/*line syntax/tree.ergo#ergo-inline-3080:138:10*/ v_60 = int(c.n)
-							/*line syntax/tree.ergo#ergo-inline-3080:138:10*/
-						}
-						/*line syntax/tree.ergo#ergo-inline-3080:138:10*/ if t_24 == v_60 {
-//line syntax/tree.ergo#ergo-inline-3080:139:3
-//line syntax/tree.ergo#ergo-inline-3080:139:11
-							var v_61 ID[Node]
-							/*line syntax/tree.ergo#ergo-inline-3080:139:11*/ {
-								/*line syntax/tree.ergo#ergo-inline-3080:139:11*/ var c_1 *Count[Node] = (&t_19.ids)
-								/*line syntax/tree.ergo#ergo-inline-3080:139:11*/ v_61 = next_1[Node](int(c_1.n))
-								/*line syntax/tree.ergo#ergo-inline-3080:139:11*/ c_1.n = (c_1.n + uint32(1))
-
-								/*line syntax/tree.ergo#ergo-inline-3080:139:11*/
-							}
-							/*line syntax/tree.ergo#ergo-inline-3080:139:11*/ _ = v_61
-							/*line syntax/tree.ergo#ergo-inline-3080:139:11*/
-						}
-//line syntax/tree.ergo#ergo-inline-3080:141:2
-						t_19.n = (i_2 + int(1))
-//line syntax/tree.ergo#ergo-inline-3080:142:2
-						v_50 = uint32(i_2)
-						/*line syntax/tree.ergo#ergo-inline-3080:142:2*/
-					}
-//line syntax/parse.ergo#ergo-inline-3079:597:45
-
-					/*line syntax/parse.ergo#ergo-inline-3079:597:45*/
-				}
-//line syntax/parse_type.ergo#ergo-inline-3078:22:7
-				v_48 = v_50
-//line syntax/parse_type.ergo#ergo-inline-3078:23:3
-				(p).next()
-				/*line syntax/parse_type.ergo#ergo-inline-3078:23:3*/
-			} else {
-//line syntax/parse_type.ergo#ergo-inline-3078:25:3
-//line syntax/parse_type.ergo#ergo-inline-3078:25:7
-				var v_63 uint32
-				/*line syntax/parse_type.ergo#ergo-inline-3078:25:7*/ {
-//line syntax/parse_type.ergo#ergo-inline-3084:5:2
-					if p.tk != Ident {
-//line syntax/parse_type.ergo#ergo-inline-3084:6:3
-//line syntax/parse_type.ergo#ergo-inline-3084:6:3
-						{
-							/*line syntax/parse_type.ergo#ergo-inline-3084:6:3*/ var prefix_1 string = "expected a name, found "
-//line syntax/parse.ergo#ergo-inline-3085:363:2
-//line syntax/parse.ergo#ergo-inline-3085:363:5
-							v_64 := (p).loud()
-//line syntax/parse.ergo#ergo-inline-3085:363:2
-							if v_64 {
-//line syntax/parse.ergo#ergo-inline-3085:364:3
-								t_25 := p
-								/*line syntax/parse.ergo#ergo-inline-3085:364:3*/ t_26 := prefix_1
-//line syntax/parse.ergo#ergo-inline-3085:364:20
-								var v_65 string
-								/*line syntax/parse.ergo#ergo-inline-3085:364:20*/ {
-//line syntax/parse.ergo#ergo-inline-3086:307:2
-									var k_2 uint8 = p.tk
-//line syntax/parse.ergo#ergo-inline-3086:308:2
-									if k_2 == Semicolon {
-//line syntax/parse.ergo#ergo-inline-3086:309:3
-										var v_66 string
-//line syntax/parse.ergo#ergo-inline-3086:309:10
-//line syntax/parse.ergo#ergo-inline-3086:309:13
-										v_67 := (p).inserted(p.i)
-//line syntax/parse.ergo#ergo-inline-3086:309:10
-										if v_67 {
-//line syntax/parse.ergo#ergo-inline-3086:309:32
-											v_66 = "newline"
-											/*line syntax/parse.ergo#ergo-inline-3086:309:32*/
-										} else {
-//line syntax/parse.ergo#ergo-inline-3086:309:51
-											v_66 = "\";\""
-											/*line syntax/parse.ergo#ergo-inline-3086:309:51*/
-										}
-										/*line syntax/parse.ergo#ergo-inline-3086:309:51*/ v_65 = v_66
-										/*line syntax/parse.ergo#ergo-inline-3086:309:51*/ goto inl_33
-										/*line syntax/parse.ergo#ergo-inline-3086:309:51*/
-									}
-//line syntax/parse.ergo#ergo-inline-3086:311:2
-									if k_2 == EOF {
-//line syntax/parse.ergo#ergo-inline-3086:312:3
-										v_65 = "end of file"
-										/*line syntax/parse.ergo#ergo-inline-3086:312:3*/ goto inl_33
-										/*line syntax/parse.ergo#ergo-inline-3086:312:3*/
-									}
-//line syntax/parse.ergo#ergo-inline-3086:314:2
-									if (((((((k_2 == Ident) || (k_2 == Int)) || (k_2 == Float)) || (k_2 == Duration)) || (k_2 == String_1)) || (k_2 == Rune)) || (k_2 == Path)) || (k_2 == StringHead) {
-//line syntax/parse.ergo#ergo-inline-3086:315:3
-//line syntax/parse.ergo#ergo-inline-3086:315:16
-										v_68 := (p).lit(p.i)
-//line syntax/parse.ergo#ergo-inline-3086:315:3
-//line syntax/parse.ergo#ergo-inline-3086:315:10
-										v_69 := quote(v_68)
-//line syntax/parse.ergo#ergo-inline-3086:315:3
-										v_65 = v_69
-										/*line syntax/parse.ergo#ergo-inline-3086:315:3*/ goto inl_33
-										/*line syntax/parse.ergo#ergo-inline-3086:315:3*/
-									}
-//line syntax/parse.ergo#ergo-inline-3086:317:2
-//line syntax/parse.ergo#ergo-inline-3086:317:8
-									v_70 := tokenName(k_2)
-//line syntax/parse.ergo#ergo-inline-3086:317:2
-									v_65 = quote(v_70)
-
-									/*line syntax/parse.ergo#ergo-inline-3086:317:2*/
-								}
-								/*line syntax/parse.ergo#ergo-inline-3086:317:2*/ inl_33:
-								;
-//line syntax/parse.ergo#ergo-inline-3085:364:20
-//line syntax/parse.ergo#ergo-inline-3085:364:3
-								{
-									/*line syntax/parse.ergo#ergo-inline-3085:364:3*/ var message_5 string = (t_26 + v_65)
-//line syntax/parse.ergo#ergo-inline-3087:373:2
-									if t_25.failed {
-//line syntax/parse.ergo#ergo-inline-3087:374:3
-										goto inl_34
-										/*line syntax/parse.ergo#ergo-inline-3087:374:3*/
-									}
-//line syntax/parse.ergo#ergo-inline-3087:376:2
-									a_3 := t_25.tk
-									/*line syntax/parse.ergo#ergo-inline-3087:376:2*/ i_3 := 0
-									/*line syntax/parse.ergo#ergo-inline-3087:376:2*/ i_3 = i_3*256 + int(a_3)
-									/*line syntax/parse.ergo#ergo-inline-3087:376:2*/ var v_72 int
-									/*line syntax/parse.ergo#ergo-inline-3087:376:2*/ if tabtokenHabitK[i_3].Ready() {
-										/*line syntax/parse.ergo#ergo-inline-3087:376:2*/ v_72 = tabtokenHabitV[i_3]
-										/*line syntax/parse.ergo#ergo-inline-3087:376:2*/
-									} else {
-										/*line syntax/parse.ergo#ergo-inline-3087:376:2*/ v_72 = tabtokenHabitFill(i_3, a_3)
-										/*line syntax/parse.ergo#ergo-inline-3087:376:2*/
-									}
-//line syntax/parse.ergo#ergo-inline-3087:376:10
-									v_73 := v_72
-//line syntax/parse.ergo#ergo-inline-3087:376:2
-//line syntax/parse.ergo#ergo-inline-3087:377:2
-									if v_73 >= int(0) {
-//line syntax/parse.ergo#ergo-inline-3087:378:3
-										t_27 := t_25
-//line syntax/parse.ergo#ergo-inline-3087:378:12
-										v_74 := (t_25).pos()
-//line syntax/parse.ergo#ergo-inline-3087:378:3
-										t_28 := v_74
-//line syntax/parse.ergo#ergo-inline-3087:378:20
-										v_75 := (t_25).tokLen()
-//line syntax/parse.ergo#ergo-inline-3087:378:3
-										(t_27).habit(t_28, v_75, v_73)
-//line syntax/parse.ergo#ergo-inline-3087:379:3
-										goto inl_34
-										/*line syntax/parse.ergo#ergo-inline-3087:379:3*/
-									}
-//line syntax/parse.ergo#ergo-inline-3087:381:2
-									t_29 := t_25
-//line syntax/parse.ergo#ergo-inline-3087:381:13
-									v_76 := (t_25).pos()
-//line syntax/parse.ergo#ergo-inline-3087:381:2
-									t_30 := v_76
-//line syntax/parse.ergo#ergo-inline-3087:381:21
-									v_77 := (t_25).tokLen()
-//line syntax/parse.ergo#ergo-inline-3087:381:2
-									(t_29).errorAt(t_30, v_77, message_5)
-									/*line syntax/parse.ergo#ergo-inline-3087:381:2*/
-								}
-								/*line syntax/parse.ergo#ergo-inline-3087:381:2*/ inl_34:
-								;
-//line syntax/parse.ergo#ergo-inline-3085:364:3
-								goto inl_32
-								/*line syntax/parse.ergo#ergo-inline-3085:364:3*/
-							} else {
-//line syntax/parse.ergo#ergo-inline-3085:366:3
-//line syntax/parse.ergo#ergo-inline-3085:366:3
-								{
-									/*line syntax/parse.ergo#ergo-inline-3085:366:3*/ var message_6 string = ""
-//line syntax/parse.ergo#ergo-inline-3088:373:2
-									if p.failed {
-//line syntax/parse.ergo#ergo-inline-3088:374:3
-										goto inl_35
-										/*line syntax/parse.ergo#ergo-inline-3088:374:3*/
-									}
-//line syntax/parse.ergo#ergo-inline-3088:376:2
-									a_4 := p.tk
-									/*line syntax/parse.ergo#ergo-inline-3088:376:2*/ i_4 := 0
-									/*line syntax/parse.ergo#ergo-inline-3088:376:2*/ i_4 = i_4*256 + int(a_4)
-									/*line syntax/parse.ergo#ergo-inline-3088:376:2*/ var v_78 int
-									/*line syntax/parse.ergo#ergo-inline-3088:376:2*/ if tabtokenHabitK[i_4].Ready() {
-										/*line syntax/parse.ergo#ergo-inline-3088:376:2*/ v_78 = tabtokenHabitV[i_4]
-										/*line syntax/parse.ergo#ergo-inline-3088:376:2*/
-									} else {
-										/*line syntax/parse.ergo#ergo-inline-3088:376:2*/ v_78 = tabtokenHabitFill(i_4, a_4)
-										/*line syntax/parse.ergo#ergo-inline-3088:376:2*/
-									}
-//line syntax/parse.ergo#ergo-inline-3088:376:10
-									v_79 := v_78
-//line syntax/parse.ergo#ergo-inline-3088:376:2
-//line syntax/parse.ergo#ergo-inline-3088:377:2
-									if v_79 >= int(0) {
-//line syntax/parse.ergo#ergo-inline-3088:378:3
-										t_31 := p
-//line syntax/parse.ergo#ergo-inline-3088:378:12
-										v_80 := (p).pos()
-//line syntax/parse.ergo#ergo-inline-3088:378:3
-										t_32 := v_80
-//line syntax/parse.ergo#ergo-inline-3088:378:20
-										v_81 := (p).tokLen()
-//line syntax/parse.ergo#ergo-inline-3088:378:3
-										(t_31).habit(t_32, v_81, v_79)
-//line syntax/parse.ergo#ergo-inline-3088:379:3
-										goto inl_35
-										/*line syntax/parse.ergo#ergo-inline-3088:379:3*/
-									}
-//line syntax/parse.ergo#ergo-inline-3088:381:2
-									t_33 := p
-//line syntax/parse.ergo#ergo-inline-3088:381:13
-									v_82 := (p).pos()
-//line syntax/parse.ergo#ergo-inline-3088:381:2
-									t_34 := v_82
-//line syntax/parse.ergo#ergo-inline-3088:381:21
-									v_83 := (p).tokLen()
-//line syntax/parse.ergo#ergo-inline-3088:381:2
-									(t_33).errorAt(t_34, v_83, message_6)
-									/*line syntax/parse.ergo#ergo-inline-3088:381:2*/
-								}
-								/*line syntax/parse.ergo#ergo-inline-3088:381:2*/ inl_35:
-								;
-//line syntax/parse.ergo#ergo-inline-3085:366:3
-								goto inl_32
-								/*line syntax/parse.ergo#ergo-inline-3085:366:3*/
-							}
-							/*line syntax/parse.ergo#ergo-inline-3085:366:3*/
-						}
-						/*line syntax/parse.ergo#ergo-inline-3085:366:3*/ inl_32:
-						;
-//line syntax/parse_type.ergo#ergo-inline-3084:6:3
-//line syntax/parse_type.ergo#ergo-inline-3084:7:3
-						v_63 = noNode
-						/*line syntax/parse_type.ergo#ergo-inline-3084:7:3*/ goto inl_31
-						/*line syntax/parse_type.ergo#ergo-inline-3084:7:3*/
-					}
-//line syntax/parse_type.ergo#ergo-inline-3084:9:2
-//line syntax/parse_type.ergo#ergo-inline-3084:9:11
-
-					/*line syntax/parse_type.ergo#ergo-inline-3084:9:11*/
-					{
-						/*line syntax/parse_type.ergo#ergo-inline-3084:9:11*/ var j_6 int = p.i
-//line syntax/parse.ergo#ergo-inline-3089:597:45
-//line syntax/parse.ergo#ergo-inline-3089:597:45
-
-						/*line syntax/parse.ergo#ergo-inline-3089:597:45*/
-						{
-							/*line syntax/parse.ergo#ergo-inline-3089:597:45*/ var t_35 *Tree = (&p.t)
-							/*line syntax/parse.ergo#ergo-inline-3089:597:45*/ var tok_1 uint32 = uint32(j_6)
-							/*line syntax/parse.ergo#ergo-inline-3089:597:45*/ var a_5 uint32 = uint32(0)
-							/*line syntax/parse.ergo#ergo-inline-3089:597:45*/ var b_7 uint32 = uint32(0)
-//line syntax/tree.ergo#ergo-inline-3090:130:2
-							var i_5 int = t_35.n
-//line syntax/tree.ergo#ergo-inline-3090:131:2
-							if i_5 >= len(t_35.kind) {
-//line syntax/tree.ergo#ergo-inline-3090:132:3
-								(t_35).growRows()
-								/*line syntax/tree.ergo#ergo-inline-3090:132:3*/
-							}
-//line syntax/tree.ergo#ergo-inline-3090:134:2
-							t_35.kind[i_5] = KIdent
-//line syntax/tree.ergo#ergo-inline-3090:135:2
-							t_35.tok[i_5] = tok_1
-//line syntax/tree.ergo#ergo-inline-3090:136:2
-							t_35.a[i_5] = a_5
-//line syntax/tree.ergo#ergo-inline-3090:137:2
-							t_35.b[i_5] = b_7
-//line syntax/tree.ergo#ergo-inline-3090:138:2
-							t_36 := i_5
-//line syntax/tree.ergo#ergo-inline-3090:138:10
-							v_86 := CountTotalMono_i2(t_35.ids)
-//line syntax/tree.ergo#ergo-inline-3090:138:2
-							if t_36 == v_86 {
-//line syntax/tree.ergo#ergo-inline-3090:139:3
-//line syntax/tree.ergo#ergo-inline-3090:139:11
-								CountNextMono_i1((&t_35.ids))
-								/*line syntax/tree.ergo#ergo-inline-3090:139:11*/
-							}
-//line syntax/tree.ergo#ergo-inline-3090:141:2
-							t_35.n = (i_5 + int(1))
-//line syntax/tree.ergo#ergo-inline-3090:142:2
-							v_63 = uint32(i_5)
-							/*line syntax/tree.ergo#ergo-inline-3090:142:2*/
-						}
-//line syntax/parse.ergo#ergo-inline-3089:597:45
-
-						/*line syntax/parse.ergo#ergo-inline-3089:597:45*/
-					}
-//line syntax/parse_type.ergo#ergo-inline-3084:9:11
-//line syntax/parse_type.ergo#ergo-inline-3084:10:2
-					(p).next()
-//line syntax/parse_type.ergo#ergo-inline-3084:11:2
-
-					/*line syntax/parse_type.ergo#ergo-inline-3084:11:2*/
-				}
-				/*line syntax/parse_type.ergo#ergo-inline-3084:11:2*/ inl_31:
-				;
-//line syntax/parse_type.ergo#ergo-inline-3078:25:7
-				v_48 = v_63
-				/*line syntax/parse_type.ergo#ergo-inline-3078:25:7*/
-			}
-//line syntax/parse_type.ergo#ergo-inline-3078:27:2
-//line syntax/parse_type.ergo#ergo-inline-3078:27:5
-			var v_87 bool
-			/*line syntax/parse_type.ergo#ergo-inline-3078:27:5*/ {
-//line syntax/parse.ergo#ergo-inline-3091:288:2
-				if p.tk == Period {
-//line syntax/parse.ergo#ergo-inline-3091:289:3
-					(p).next()
-//line syntax/parse.ergo#ergo-inline-3091:290:3
-					v_87 = true
-					/*line syntax/parse.ergo#ergo-inline-3091:290:3*/ goto inl_38
-					/*line syntax/parse.ergo#ergo-inline-3091:290:3*/
-				}
-//line syntax/parse.ergo#ergo-inline-3091:292:2
-				v_87 = false
-				/*line syntax/parse.ergo#ergo-inline-3091:292:2*/
-			}
-			/*line syntax/parse.ergo#ergo-inline-3091:292:2*/ inl_38:
-			;
-//line syntax/parse_type.ergo#ergo-inline-3078:27:5
-			if v_87 {
-//line syntax/parse_type.ergo#ergo-inline-3078:28:3
-//line syntax/parse_type.ergo#ergo-inline-3078:28:13
-				var v_88 uint32
-				/*line syntax/parse_type.ergo#ergo-inline-3078:28:13*/ {
-//line syntax/parse_type.ergo#ergo-inline-3092:5:2
-					if p.tk != Ident {
-//line syntax/parse_type.ergo#ergo-inline-3092:6:3
-//line syntax/parse_type.ergo#ergo-inline-3092:6:3
-						{
-							/*line syntax/parse_type.ergo#ergo-inline-3092:6:3*/ var prefix_2 string = "expected a name, found "
-//line syntax/parse.ergo#ergo-inline-3093:363:2
-//line syntax/parse.ergo#ergo-inline-3093:363:5
-							v_89 := (p).loud()
-//line syntax/parse.ergo#ergo-inline-3093:363:2
-							if v_89 {
-//line syntax/parse.ergo#ergo-inline-3093:364:3
-								t_37 := p
-								/*line syntax/parse.ergo#ergo-inline-3093:364:3*/ t_38 := prefix_2
-//line syntax/parse.ergo#ergo-inline-3093:364:20
-								var v_90 string
-								/*line syntax/parse.ergo#ergo-inline-3093:364:20*/ {
-//line syntax/parse.ergo#ergo-inline-3094:307:2
-									var k_3 uint8 = p.tk
-//line syntax/parse.ergo#ergo-inline-3094:308:2
-									if k_3 == Semicolon {
-//line syntax/parse.ergo#ergo-inline-3094:309:3
-										var v_91 string
-//line syntax/parse.ergo#ergo-inline-3094:309:10
-//line syntax/parse.ergo#ergo-inline-3094:309:13
-										v_92 := (p).inserted(p.i)
-//line syntax/parse.ergo#ergo-inline-3094:309:10
-										if v_92 {
-//line syntax/parse.ergo#ergo-inline-3094:309:32
-											v_91 = "newline"
-											/*line syntax/parse.ergo#ergo-inline-3094:309:32*/
-										} else {
-//line syntax/parse.ergo#ergo-inline-3094:309:51
-											v_91 = "\";\""
-											/*line syntax/parse.ergo#ergo-inline-3094:309:51*/
-										}
-										/*line syntax/parse.ergo#ergo-inline-3094:309:51*/ v_90 = v_91
-										/*line syntax/parse.ergo#ergo-inline-3094:309:51*/ goto inl_41
-										/*line syntax/parse.ergo#ergo-inline-3094:309:51*/
-									}
-//line syntax/parse.ergo#ergo-inline-3094:311:2
-									if k_3 == EOF {
-//line syntax/parse.ergo#ergo-inline-3094:312:3
-										v_90 = "end of file"
-										/*line syntax/parse.ergo#ergo-inline-3094:312:3*/ goto inl_41
-										/*line syntax/parse.ergo#ergo-inline-3094:312:3*/
-									}
-//line syntax/parse.ergo#ergo-inline-3094:314:2
-									if (((((((k_3 == Ident) || (k_3 == Int)) || (k_3 == Float)) || (k_3 == Duration)) || (k_3 == String_1)) || (k_3 == Rune)) || (k_3 == Path)) || (k_3 == StringHead) {
-//line syntax/parse.ergo#ergo-inline-3094:315:3
-//line syntax/parse.ergo#ergo-inline-3094:315:16
-										v_93 := (p).lit(p.i)
-//line syntax/parse.ergo#ergo-inline-3094:315:3
-//line syntax/parse.ergo#ergo-inline-3094:315:10
-										v_94 := quote(v_93)
-//line syntax/parse.ergo#ergo-inline-3094:315:3
-										v_90 = v_94
-										/*line syntax/parse.ergo#ergo-inline-3094:315:3*/ goto inl_41
-										/*line syntax/parse.ergo#ergo-inline-3094:315:3*/
-									}
-//line syntax/parse.ergo#ergo-inline-3094:317:2
-//line syntax/parse.ergo#ergo-inline-3094:317:8
-									v_95 := tokenName(k_3)
-//line syntax/parse.ergo#ergo-inline-3094:317:2
-									v_90 = quote(v_95)
-
-									/*line syntax/parse.ergo#ergo-inline-3094:317:2*/
-								}
-								/*line syntax/parse.ergo#ergo-inline-3094:317:2*/ inl_41:
-								;
-//line syntax/parse.ergo#ergo-inline-3093:364:20
-//line syntax/parse.ergo#ergo-inline-3093:364:3
-								{
-									/*line syntax/parse.ergo#ergo-inline-3093:364:3*/ var message_7 string = (t_38 + v_90)
-//line syntax/parse.ergo#ergo-inline-3095:373:2
-									if t_37.failed {
-//line syntax/parse.ergo#ergo-inline-3095:374:3
-										goto inl_42
-										/*line syntax/parse.ergo#ergo-inline-3095:374:3*/
-									}
-//line syntax/parse.ergo#ergo-inline-3095:376:2
-									a_6 := t_37.tk
-									/*line syntax/parse.ergo#ergo-inline-3095:376:2*/ i_6 := 0
-									/*line syntax/parse.ergo#ergo-inline-3095:376:2*/ i_6 = i_6*256 + int(a_6)
-									/*line syntax/parse.ergo#ergo-inline-3095:376:2*/ var v_97 int
-									/*line syntax/parse.ergo#ergo-inline-3095:376:2*/ if tabtokenHabitK[i_6].Ready() {
-										/*line syntax/parse.ergo#ergo-inline-3095:376:2*/ v_97 = tabtokenHabitV[i_6]
-										/*line syntax/parse.ergo#ergo-inline-3095:376:2*/
-									} else {
-										/*line syntax/parse.ergo#ergo-inline-3095:376:2*/ v_97 = tabtokenHabitFill(i_6, a_6)
-										/*line syntax/parse.ergo#ergo-inline-3095:376:2*/
-									}
-//line syntax/parse.ergo#ergo-inline-3095:376:10
-									v_98 := v_97
-//line syntax/parse.ergo#ergo-inline-3095:376:2
-//line syntax/parse.ergo#ergo-inline-3095:377:2
-									if v_98 >= int(0) {
-//line syntax/parse.ergo#ergo-inline-3095:378:3
-										t_39 := t_37
-//line syntax/parse.ergo#ergo-inline-3095:378:12
-										v_99 := (t_37).pos()
-//line syntax/parse.ergo#ergo-inline-3095:378:3
-										t_40 := v_99
-//line syntax/parse.ergo#ergo-inline-3095:378:20
-										v_100 := (t_37).tokLen()
-//line syntax/parse.ergo#ergo-inline-3095:378:3
-										(t_39).habit(t_40, v_100, v_98)
-//line syntax/parse.ergo#ergo-inline-3095:379:3
-										goto inl_42
-										/*line syntax/parse.ergo#ergo-inline-3095:379:3*/
-									}
-//line syntax/parse.ergo#ergo-inline-3095:381:2
-									t_41 := t_37
-//line syntax/parse.ergo#ergo-inline-3095:381:13
-									v_101 := (t_37).pos()
-//line syntax/parse.ergo#ergo-inline-3095:381:2
-									t_42 := v_101
-//line syntax/parse.ergo#ergo-inline-3095:381:21
-									v_102 := (t_37).tokLen()
-//line syntax/parse.ergo#ergo-inline-3095:381:2
-									(t_41).errorAt(t_42, v_102, message_7)
-									/*line syntax/parse.ergo#ergo-inline-3095:381:2*/
-								}
-								/*line syntax/parse.ergo#ergo-inline-3095:381:2*/ inl_42:
-								;
-//line syntax/parse.ergo#ergo-inline-3093:364:3
-								goto inl_40
-								/*line syntax/parse.ergo#ergo-inline-3093:364:3*/
-							} else {
-//line syntax/parse.ergo#ergo-inline-3093:366:3
-//line syntax/parse.ergo#ergo-inline-3093:366:3
-								{
-									/*line syntax/parse.ergo#ergo-inline-3093:366:3*/ var message_8 string = ""
-//line syntax/parse.ergo#ergo-inline-3096:373:2
-									if p.failed {
-//line syntax/parse.ergo#ergo-inline-3096:374:3
-										goto inl_43
-										/*line syntax/parse.ergo#ergo-inline-3096:374:3*/
-									}
-//line syntax/parse.ergo#ergo-inline-3096:376:2
-									a_7 := p.tk
-									/*line syntax/parse.ergo#ergo-inline-3096:376:2*/ i_7 := 0
-									/*line syntax/parse.ergo#ergo-inline-3096:376:2*/ i_7 = i_7*256 + int(a_7)
-									/*line syntax/parse.ergo#ergo-inline-3096:376:2*/ var v_103 int
-									/*line syntax/parse.ergo#ergo-inline-3096:376:2*/ if tabtokenHabitK[i_7].Ready() {
-										/*line syntax/parse.ergo#ergo-inline-3096:376:2*/ v_103 = tabtokenHabitV[i_7]
-										/*line syntax/parse.ergo#ergo-inline-3096:376:2*/
-									} else {
-										/*line syntax/parse.ergo#ergo-inline-3096:376:2*/ v_103 = tabtokenHabitFill(i_7, a_7)
-										/*line syntax/parse.ergo#ergo-inline-3096:376:2*/
-									}
-//line syntax/parse.ergo#ergo-inline-3096:376:10
-									v_104 := v_103
-//line syntax/parse.ergo#ergo-inline-3096:376:2
-//line syntax/parse.ergo#ergo-inline-3096:377:2
-									if v_104 >= int(0) {
-//line syntax/parse.ergo#ergo-inline-3096:378:3
-										t_43 := p
-//line syntax/parse.ergo#ergo-inline-3096:378:12
-										v_105 := (p).pos()
-//line syntax/parse.ergo#ergo-inline-3096:378:3
-										t_44 := v_105
-//line syntax/parse.ergo#ergo-inline-3096:378:20
-										v_106 := (p).tokLen()
-//line syntax/parse.ergo#ergo-inline-3096:378:3
-										(t_43).habit(t_44, v_106, v_104)
-//line syntax/parse.ergo#ergo-inline-3096:379:3
-										goto inl_43
-										/*line syntax/parse.ergo#ergo-inline-3096:379:3*/
-									}
-//line syntax/parse.ergo#ergo-inline-3096:381:2
-									t_45 := p
-//line syntax/parse.ergo#ergo-inline-3096:381:13
-									v_107 := (p).pos()
-//line syntax/parse.ergo#ergo-inline-3096:381:2
-									t_46 := v_107
-//line syntax/parse.ergo#ergo-inline-3096:381:21
-									v_108 := (p).tokLen()
-//line syntax/parse.ergo#ergo-inline-3096:381:2
-									(t_45).errorAt(t_46, v_108, message_8)
-									/*line syntax/parse.ergo#ergo-inline-3096:381:2*/
-								}
-								/*line syntax/parse.ergo#ergo-inline-3096:381:2*/ inl_43:
-								;
-//line syntax/parse.ergo#ergo-inline-3093:366:3
-								goto inl_40
-								/*line syntax/parse.ergo#ergo-inline-3093:366:3*/
-							}
-							/*line syntax/parse.ergo#ergo-inline-3093:366:3*/
-						}
-						/*line syntax/parse.ergo#ergo-inline-3093:366:3*/ inl_40:
-						;
-//line syntax/parse_type.ergo#ergo-inline-3092:6:3
-//line syntax/parse_type.ergo#ergo-inline-3092:7:3
-						v_88 = noNode
-						/*line syntax/parse_type.ergo#ergo-inline-3092:7:3*/ goto inl_39
-						/*line syntax/parse_type.ergo#ergo-inline-3092:7:3*/
-					}
-//line syntax/parse_type.ergo#ergo-inline-3092:9:2
-//line syntax/parse_type.ergo#ergo-inline-3092:9:11
-
-					/*line syntax/parse_type.ergo#ergo-inline-3092:9:11*/
-					{
-						/*line syntax/parse_type.ergo#ergo-inline-3092:9:11*/ var j_7 int = p.i
-//line syntax/parse.ergo#ergo-inline-3097:597:45
-//line syntax/parse.ergo#ergo-inline-3097:597:45
-
-						/*line syntax/parse.ergo#ergo-inline-3097:597:45*/
-						{
-							/*line syntax/parse.ergo#ergo-inline-3097:597:45*/ var t_47 *Tree = (&p.t)
-							/*line syntax/parse.ergo#ergo-inline-3097:597:45*/ var tok_2 uint32 = uint32(j_7)
-							/*line syntax/parse.ergo#ergo-inline-3097:597:45*/ var a_8 uint32 = uint32(0)
-							/*line syntax/parse.ergo#ergo-inline-3097:597:45*/ var b_8 uint32 = uint32(0)
-//line syntax/tree.ergo#ergo-inline-3098:130:2
-							var i_8 int = t_47.n
-//line syntax/tree.ergo#ergo-inline-3098:131:2
-							if i_8 >= len(t_47.kind) {
-//line syntax/tree.ergo#ergo-inline-3098:132:3
-								(t_47).growRows()
-								/*line syntax/tree.ergo#ergo-inline-3098:132:3*/
-							}
-//line syntax/tree.ergo#ergo-inline-3098:134:2
-							t_47.kind[i_8] = KIdent
-//line syntax/tree.ergo#ergo-inline-3098:135:2
-							t_47.tok[i_8] = tok_2
-//line syntax/tree.ergo#ergo-inline-3098:136:2
-							t_47.a[i_8] = a_8
-//line syntax/tree.ergo#ergo-inline-3098:137:2
-							t_47.b[i_8] = b_8
-//line syntax/tree.ergo#ergo-inline-3098:138:2
-							t_48 := i_8
-//line syntax/tree.ergo#ergo-inline-3098:138:10
-							v_111 := CountTotalMono_i2(t_47.ids)
-//line syntax/tree.ergo#ergo-inline-3098:138:2
-							if t_48 == v_111 {
-//line syntax/tree.ergo#ergo-inline-3098:139:3
-//line syntax/tree.ergo#ergo-inline-3098:139:11
-								CountNextMono_i1((&t_47.ids))
-								/*line syntax/tree.ergo#ergo-inline-3098:139:11*/
-							}
-//line syntax/tree.ergo#ergo-inline-3098:141:2
-							t_47.n = (i_8 + int(1))
-//line syntax/tree.ergo#ergo-inline-3098:142:2
-							v_88 = uint32(i_8)
-							/*line syntax/tree.ergo#ergo-inline-3098:142:2*/
-						}
-//line syntax/parse.ergo#ergo-inline-3097:597:45
-
-						/*line syntax/parse.ergo#ergo-inline-3097:597:45*/
-					}
-//line syntax/parse_type.ergo#ergo-inline-3092:9:11
-//line syntax/parse_type.ergo#ergo-inline-3092:10:2
-					(p).next()
-//line syntax/parse_type.ergo#ergo-inline-3092:11:2
-
-					/*line syntax/parse_type.ergo#ergo-inline-3092:11:2*/
-				}
-				/*line syntax/parse_type.ergo#ergo-inline-3092:11:2*/ inl_39:
-				;
-//line syntax/parse_type.ergo#ergo-inline-3078:28:13
-//line syntax/parse_type.ergo#ergo-inline-3078:29:3
-//line syntax/parse_type.ergo#ergo-inline-3078:29:7
-				var v_112 uint32
-				/*line syntax/parse_type.ergo#ergo-inline-3078:29:7*/ {
-					/*line syntax/parse_type.ergo#ergo-inline-3078:29:7*/ var t_49 *Tree = (&p.t)
-					/*line syntax/parse_type.ergo#ergo-inline-3078:29:7*/ var tok_3 uint32 = uint32(0)
-					/*line syntax/parse_type.ergo#ergo-inline-3078:29:7*/ var a_9 uint32 = v_48
-//line syntax/tree.ergo#ergo-inline-3099:130:2
-					var i_9 int = t_49.n
-//line syntax/tree.ergo#ergo-inline-3099:131:2
-					if i_9 >= len(t_49.kind) {
-//line syntax/tree.ergo#ergo-inline-3099:132:3
-//line syntax/tree.ergo#ergo-inline-3099:132:3
-						{
-//line syntax/tree.ergo#ergo-inline-3100:152:2
-							var n_1 int = len(t_49.kind)
-//line syntax/tree.ergo#ergo-inline-3100:153:2
-							t_50 := t_49.kind
-//line syntax/tree.ergo#ergo-inline-3100:153:36
-							v_113 := zeros8(n_1)
-//line syntax/tree.ergo#ergo-inline-3100:153:2
-//line syntax/tree.ergo#ergo-inline-3100:153:11
-							v_114 := append(t_50, v_113...)
-//line syntax/tree.ergo#ergo-inline-3100:153:2
-							t_49.kind = v_114
-//line syntax/tree.ergo#ergo-inline-3100:154:2
-							t_51 := t_49.tok
-//line syntax/tree.ergo#ergo-inline-3100:154:34
-							v_115 := zeros32(n_1)
-//line syntax/tree.ergo#ergo-inline-3100:154:2
-//line syntax/tree.ergo#ergo-inline-3100:154:10
-							v_116 := append(t_51, v_115...)
-//line syntax/tree.ergo#ergo-inline-3100:154:2
-							t_49.tok = v_116
-//line syntax/tree.ergo#ergo-inline-3100:155:2
-							t_52 := t_49.a
-//line syntax/tree.ergo#ergo-inline-3100:155:30
-							v_117 := zeros32(n_1)
-//line syntax/tree.ergo#ergo-inline-3100:155:2
-//line syntax/tree.ergo#ergo-inline-3100:155:8
-							v_118 := append(t_52, v_117...)
-//line syntax/tree.ergo#ergo-inline-3100:155:2
-							t_49.a = v_118
-//line syntax/tree.ergo#ergo-inline-3100:156:2
-							t_53 := t_49.b
-//line syntax/tree.ergo#ergo-inline-3100:156:30
-							v_119 := zeros32(n_1)
-//line syntax/tree.ergo#ergo-inline-3100:156:2
-//line syntax/tree.ergo#ergo-inline-3100:156:8
-							v_120 := append(t_53, v_119...)
-//line syntax/tree.ergo#ergo-inline-3100:156:2
-							t_49.b = v_120
-							/*line syntax/tree.ergo#ergo-inline-3100:156:2*/
-						}
-//line syntax/tree.ergo#ergo-inline-3099:132:3
-					}
-//line syntax/tree.ergo#ergo-inline-3099:134:2
-					t_49.kind[i_9] = KSelectorExpr
-//line syntax/tree.ergo#ergo-inline-3099:135:2
-					t_49.tok[i_9] = tok_3
-//line syntax/tree.ergo#ergo-inline-3099:136:2
-					t_49.a[i_9] = a_9
-//line syntax/tree.ergo#ergo-inline-3099:137:2
-					t_49.b[i_9] = v_88
-//line syntax/tree.ergo#ergo-inline-3099:138:2
-					t_54 := i_9
-//line syntax/tree.ergo#ergo-inline-3099:138:10
-					var v_121 int
-					/*line syntax/tree.ergo#ergo-inline-3099:138:10*/ {
-						/*line syntax/tree.ergo#ergo-inline-3099:138:10*/ var c_2 Count[Node] = t_49.ids
-						/*line syntax/tree.ergo#ergo-inline-3099:138:10*/ v_121 = int(c_2.n)
-						/*line syntax/tree.ergo#ergo-inline-3099:138:10*/
-					}
-					/*line syntax/tree.ergo#ergo-inline-3099:138:10*/ if t_54 == v_121 {
-//line syntax/tree.ergo#ergo-inline-3099:139:3
-//line syntax/tree.ergo#ergo-inline-3099:139:11
-						var v_122 ID[Node]
-						/*line syntax/tree.ergo#ergo-inline-3099:139:11*/ {
-							/*line syntax/tree.ergo#ergo-inline-3099:139:11*/ var c_3 *Count[Node] = (&t_49.ids)
-
-							/*line syntax/tree.ergo#ergo-inline-3099:139:11*/
-							{
-								/*line syntax/tree.ergo#ergo-inline-3099:139:11*/ var n_2 int = int(c_3.n)
-								/*line syntax/tree.ergo#ergo-inline-3099:139:11*/ if n_2 >= int(ergo.Let(limit)) {
-									/*line syntax/tree.ergo#ergo-inline-3099:139:11*/ panic(ergo.UnreachableAt(full, "std/dense/dense.ergo:71:3"))
-									/*line syntax/tree.ergo#ergo-inline-3099:139:11*/
-								}
-								/*line syntax/tree.ergo#ergo-inline-3099:139:11*/ v_122 = ID[Node]{n: uint32(n_2)}
-								/*line syntax/tree.ergo#ergo-inline-3099:139:11*/
-							}
-							/*line syntax/tree.ergo#ergo-inline-3099:139:11*/ c_3.n = (c_3.n + uint32(1))
-
-							/*line syntax/tree.ergo#ergo-inline-3099:139:11*/
-						}
-						/*line syntax/tree.ergo#ergo-inline-3099:139:11*/ _ = v_122
-						/*line syntax/tree.ergo#ergo-inline-3099:139:11*/
-					}
-//line syntax/tree.ergo#ergo-inline-3099:141:2
-					t_49.n = (i_9 + int(1))
-//line syntax/tree.ergo#ergo-inline-3099:142:2
-					v_112 = uint32(i_9)
-					/*line syntax/tree.ergo#ergo-inline-3099:142:2*/
-				}
-//line syntax/parse_type.ergo#ergo-inline-3078:29:7
-				v_48 = v_112
-				/*line syntax/parse_type.ergo#ergo-inline-3078:29:7*/
-			}
-//line syntax/parse_type.ergo#ergo-inline-3078:31:2
-
-			/*line syntax/parse_type.ergo#ergo-inline-3078:31:2*/
-		}
-//line syntax/parse_type.ergo:449:15
-//line syntax/parse_type.ergo:450:3
-		if p.tk == LBrack {
-//line syntax/parse_type.ergo:451:4
-//line syntax/parse_type.ergo:451:8
-			v_124 := (p).parseTypeArgs(v_48)
-//line syntax/parse_type.ergo:451:4
-			v_48 = v_124
-			/*line syntax/parse_type.ergo:451:4*/
-		}
-//line syntax/parse_type.ergo:453:3
-//line syntax/parse_type.ergo:453:10
-		var v_125 uint32
-		/*line syntax/parse_type.ergo:453:10*/ {
-			/*line syntax/parse_type.ergo:453:10*/ v_125 = v_48
-//line syntax/parse_type.ergo#ergo-inline-3103:544:2
-//line syntax/parse_type.ergo#ergo-inline-3103:544:5
-			var v_126 bool
-			/*line syntax/parse_type.ergo#ergo-inline-3103:544:5*/ {
-//line syntax/parse_type.ergo#ergo-inline-3104:538:2
-				v_127 := (p).kindAt(v_125)
-				/*line syntax/parse_type.ergo#ergo-inline-3104:538:2*/ b_10 := (v_127 == KIndexExpr)
-				/*line syntax/parse_type.ergo#ergo-inline-3104:538:2*/ if b_10 {
-//line syntax/parse_type.ergo#ergo-inline-3104:538:32
-					v_128 := (p.t).items(v_125, int(2))
-//line syntax/parse_type.ergo#ergo-inline-3104:538:2
-					b_10 = (v_128 == int(2))
-					/*line syntax/parse_type.ergo#ergo-inline-3104:538:2*/
-				}
-				/*line syntax/parse_type.ergo#ergo-inline-3104:538:2*/ v_126 = b_10
-				/*line syntax/parse_type.ergo#ergo-inline-3104:538:2*/ if v_126 {
-					/*line syntax/parse_type.ergo#ergo-inline-3104:538:2*/ t_55 := p
-//line syntax/parse_type.ergo#ergo-inline-3104:538:68
-					v_129 := (p.t).fixed(v_125, int(2), int(0))
-//line syntax/parse_type.ergo#ergo-inline-3104:538:2
-//line syntax/parse_type.ergo#ergo-inline-3104:538:57
-					var v_130 bool
-					/*line syntax/parse_type.ergo#ergo-inline-3104:538:57*/ {
-						/*line syntax/parse_type.ergo#ergo-inline-3104:538:57*/ var x_2 uint32 = v_129
-						/*line syntax/parse_type.ergo#ergo-inline-3104:538:57*/ var w_2 string = "Map"
-//line syntax/parse.ergo#ergo-inline-3105:600:55
-						v_131 := (t_55).kindAt(x_2)
-						/*line syntax/parse.ergo#ergo-inline-3105:600:55*/ v_130 = (v_131 == KIdent)
-						/*line syntax/parse.ergo#ergo-inline-3105:600:55*/ if v_130 {
-//line syntax/parse.ergo#ergo-inline-3105:600:81
-							var v_132 bool
-							/*line syntax/parse.ergo#ergo-inline-3105:600:81*/ {
-								/*line syntax/parse.ergo#ergo-inline-3105:600:81*/ var j_8 int = int( /*line syntax/parse.ergo#ergo-inline-3105:600:95*/ t_55.t.tok[int(x_2)])
-//line syntax/parse.ergo#ergo-inline-3106:253:2
-								if (j_8 >= t_55.ntok) || ( /*line syntax/parse.ergo#ergo-inline-3106:253:20*/ t_55.kinds[j_8] != Ident) {
-//line syntax/parse.ergo#ergo-inline-3106:254:3
-									v_132 = false
-									/*line syntax/parse.ergo#ergo-inline-3106:254:3*/ goto inl_54
-									/*line syntax/parse.ergo#ergo-inline-3106:254:3*/
-								}
-//line syntax/parse.ergo#ergo-inline-3106:256:2
-								var at_8 int = int( /*line syntax/parse.ergo#ergo-inline-3106:256:15*/ t_55.starts[j_8])
-//line syntax/parse.ergo#ergo-inline-3106:257:2
-								v_132 = (((at_8 + len(w_2)) <= len(t_55.src)) && ( /*line syntax/parse.ergo#ergo-inline-3106:257:29*/ t_55.src[at_8:(at_8+len(w_2))] == w_2))
-								/*line syntax/parse.ergo#ergo-inline-3106:257:2*/ if v_132 {
-//line syntax/parse.ergo#ergo-inline-3106:257:57
-									v_133 := identEnd(t_55.src, at_8)
-//line syntax/parse.ergo#ergo-inline-3106:257:2
-									v_132 = (v_133 == (at_8 + len(w_2)))
-									/*line syntax/parse.ergo#ergo-inline-3106:257:2*/
-								}
-
-								/*line syntax/parse.ergo#ergo-inline-3106:257:2*/
-							}
-							/*line syntax/parse.ergo#ergo-inline-3106:257:2*/ inl_54:
-							;
-//line syntax/parse.ergo#ergo-inline-3105:600:81
-							v_130 = v_132
-							/*line syntax/parse.ergo#ergo-inline-3105:600:81*/
-						}
-
-						/*line syntax/parse.ergo#ergo-inline-3105:600:81*/
-					}
-//line syntax/parse_type.ergo#ergo-inline-3104:538:57
-					v_126 = v_130
-					/*line syntax/parse_type.ergo#ergo-inline-3104:538:57*/
-				}
-
-				/*line syntax/parse_type.ergo#ergo-inline-3104:538:57*/
-			}
-//line syntax/parse_type.ergo#ergo-inline-3103:544:5
-			if v_126 {
-//line syntax/parse_type.ergo#ergo-inline-3103:545:3
-				p.t.kind[int(v_125)] = KMapType
-				/*line syntax/parse_type.ergo#ergo-inline-3103:545:3*/
-			}
-//line syntax/parse_type.ergo#ergo-inline-3103:547:2
-
-			/*line syntax/parse_type.ergo#ergo-inline-3103:547:2*/
-		}
-//line syntax/parse_type.ergo:453:10
-		return v_125
-		/*line syntax/parse_type.ergo:453:10*/
-	}
-//line syntax/parse_type.ergo:455:2
-	if k == LBrack {
-//line syntax/parse_type.ergo:456:3
-		var lb int = p.i
-//line syntax/parse_type.ergo:457:3
-		(p).next()
-//line syntax/parse_type.ergo:459:3
-		var n_3 uint32 = none
-//line syntax/parse_type.ergo:460:3
-		if p.tk == Int {
-//line syntax/parse_type.ergo:461:4
-//line syntax/parse_type.ergo:461:8
-			v_134 := someTok(p.i)
-//line syntax/parse_type.ergo:461:4
-			n_3 = v_134
-//line syntax/parse_type.ergo:462:4
-			(p).next()
-			/*line syntax/parse_type.ergo:462:4*/
-		} else {
-//line syntax/parse_type.ergo:463:10
-			if p.tk == Ellipsis {
-//line syntax/parse_type.ergo:464:4
-				t_56 := p
-//line syntax/parse_type.ergo:464:13
-				v_135 := (p).tpos(lb)
-//line syntax/parse_type.ergo:464:4
-//line syntax/parse_type.ergo:464:4
-				{
-					/*line syntax/parse_type.ergo:464:4*/ var at_9 int = v_135
-					/*line syntax/parse_type.ergo:464:4*/ var length_5 int = int(1)
-//line syntax/parse.ergo#ergo-inline-3107:384:55
-//line syntax/parse.ergo#ergo-inline-3107:384:55
-					{
-						/*line syntax/parse.ergo#ergo-inline-3107:384:55*/ var message_9 string = /*line syntax/parse.ergo#ergo-inline-3107:384:78*/ habitMessages[habitArray]
-//line syntax/parse.ergo#ergo-inline-3108:354:66
-						(t_56).errorCode(CodeSyntax, at_9, length_5, message_9)
-						/*line syntax/parse.ergo#ergo-inline-3108:354:66*/
-					}
-//line syntax/parse.ergo#ergo-inline-3107:384:55
-				}
-//line syntax/parse_type.ergo:464:4
-//line syntax/parse_type.ergo:465:4
-				(p).next()
-				/*line syntax/parse_type.ergo:465:4*/
-			} else {
-//line syntax/parse_type.ergo:466:10
-				if (p.tk == RBrack) || (p.tk == Illegal) {
-					/*line syntax/parse_type.ergo:466:10*/
+//line syntax/parse.ergo#ergo-inline-3058:364:3
+					goto inl_5
+					/*line syntax/parse.ergo#ergo-inline-3058:364:3*/
 				} else {
-//line syntax/parse_type.ergo:468:4
-//line syntax/parse_type.ergo:468:4
+//line syntax/parse.ergo#ergo-inline-3058:366:3
+//line syntax/parse.ergo#ergo-inline-3058:366:3
 					{
-						/*line syntax/parse_type.ergo:468:4*/ var prefix_3 string = "expected \"]\" or an integer length, found "
-//line syntax/parse.ergo#ergo-inline-3109:363:2
-//line syntax/parse.ergo#ergo-inline-3109:363:5
-						v_136 := (p).loud()
-//line syntax/parse.ergo#ergo-inline-3109:363:2
-						if v_136 {
-//line syntax/parse.ergo#ergo-inline-3109:364:3
-							t_57 := p
-							/*line syntax/parse.ergo#ergo-inline-3109:364:3*/ t_58 := prefix_3
-//line syntax/parse.ergo#ergo-inline-3109:364:20
-							var v_137 string
-							/*line syntax/parse.ergo#ergo-inline-3109:364:20*/ {
-//line syntax/parse.ergo#ergo-inline-3110:307:2
-								var k_4 uint8 = p.tk
-//line syntax/parse.ergo#ergo-inline-3110:308:2
-								if k_4 == Semicolon {
-//line syntax/parse.ergo#ergo-inline-3110:309:3
-									var v_138 string
-//line syntax/parse.ergo#ergo-inline-3110:309:10
-//line syntax/parse.ergo#ergo-inline-3110:309:13
-									v_139 := (p).inserted(p.i)
-//line syntax/parse.ergo#ergo-inline-3110:309:10
-									if v_139 {
-//line syntax/parse.ergo#ergo-inline-3110:309:32
-										v_138 = "newline"
-										/*line syntax/parse.ergo#ergo-inline-3110:309:32*/
-									} else {
-//line syntax/parse.ergo#ergo-inline-3110:309:51
-										v_138 = "\";\""
-										/*line syntax/parse.ergo#ergo-inline-3110:309:51*/
+						/*line syntax/parse.ergo#ergo-inline-3058:366:3*/ var message_2 string = ""
+//line syntax/parse.ergo#ergo-inline-3070:373:2
+						if p.failed {
+//line syntax/parse.ergo#ergo-inline-3070:374:3
+							goto inl_17
+							/*line syntax/parse.ergo#ergo-inline-3070:374:3*/
+						}
+//line syntax/parse.ergo#ergo-inline-3070:376:2
+						a_1 := p.tk
+						/*line syntax/parse.ergo#ergo-inline-3070:376:2*/ i_1 := 0
+						/*line syntax/parse.ergo#ergo-inline-3070:376:2*/ i_1 = i_1*256 + int(a_1)
+						/*line syntax/parse.ergo#ergo-inline-3070:376:2*/ var v_39 int
+						/*line syntax/parse.ergo#ergo-inline-3070:376:2*/ if tabtokenHabitK[i_1].Ready() {
+							/*line syntax/parse.ergo#ergo-inline-3070:376:2*/ v_39 = tabtokenHabitV[i_1]
+							/*line syntax/parse.ergo#ergo-inline-3070:376:2*/
+						} else {
+							/*line syntax/parse.ergo#ergo-inline-3070:376:2*/ v_39 = tabtokenHabitFill(i_1, a_1)
+							/*line syntax/parse.ergo#ergo-inline-3070:376:2*/
+						}
+//line syntax/parse.ergo#ergo-inline-3070:376:10
+						v_40 := v_39
+//line syntax/parse.ergo#ergo-inline-3070:376:2
+//line syntax/parse.ergo#ergo-inline-3070:377:2
+						if v_40 >= int(0) {
+//line syntax/parse.ergo#ergo-inline-3070:378:3
+							t_15 := p
+//line syntax/parse.ergo#ergo-inline-3070:378:12
+							v_41 := (p).pos()
+//line syntax/parse.ergo#ergo-inline-3070:378:3
+							t_16 := v_41
+//line syntax/parse.ergo#ergo-inline-3070:378:20
+							var v_42 int
+							/*line syntax/parse.ergo#ergo-inline-3070:378:20*/ {
+//line syntax/parse.ergo#ergo-inline-3071:210:33
+//line syntax/parse.ergo#ergo-inline-3071:210:33
+								var v_43 int
+								/*line syntax/parse.ergo#ergo-inline-3071:210:33*/ {
+									/*line syntax/parse.ergo#ergo-inline-3071:210:33*/ var j_3 int = p.i
+//line syntax/parse.ergo#ergo-inline-3072:201:2
+									if j_3 >= p.nreal {
+//line syntax/parse.ergo#ergo-inline-3072:202:3
+										v_43 = p.vend
+										/*line syntax/parse.ergo#ergo-inline-3072:202:3*/ goto inl_19
+										/*line syntax/parse.ergo#ergo-inline-3072:202:3*/
 									}
-									/*line syntax/parse.ergo#ergo-inline-3110:309:51*/ v_137 = v_138
-									/*line syntax/parse.ergo#ergo-inline-3110:309:51*/ goto inl_58
-									/*line syntax/parse.ergo#ergo-inline-3110:309:51*/
-								}
-//line syntax/parse.ergo#ergo-inline-3110:311:2
-								if k_4 == EOF {
-//line syntax/parse.ergo#ergo-inline-3110:312:3
-									v_137 = "end of file"
-									/*line syntax/parse.ergo#ergo-inline-3110:312:3*/ goto inl_58
-									/*line syntax/parse.ergo#ergo-inline-3110:312:3*/
-								}
-//line syntax/parse.ergo#ergo-inline-3110:314:2
-								if (((((((k_4 == Ident) || (k_4 == Int)) || (k_4 == Float)) || (k_4 == Duration)) || (k_4 == String_1)) || (k_4 == Rune)) || (k_4 == Path)) || (k_4 == StringHead) {
-//line syntax/parse.ergo#ergo-inline-3110:315:3
-//line syntax/parse.ergo#ergo-inline-3110:315:16
-									var v_140 string
-									/*line syntax/parse.ergo#ergo-inline-3110:315:16*/ {
-										/*line syntax/parse.ergo#ergo-inline-3110:315:16*/ var j_9 int = p.i
-//line syntax/parse.ergo#ergo-inline-3111:215:2
-										t_59 := p.src
-//line syntax/parse.ergo#ergo-inline-3111:215:16
-										v_141 := (p).tpos(j_9)
-//line syntax/parse.ergo#ergo-inline-3111:215:2
-										t_60 := v_141
-//line syntax/parse.ergo#ergo-inline-3111:215:27
-										var v_142 int
-										/*line syntax/parse.ergo#ergo-inline-3111:215:27*/ {
-//line syntax/parse.ergo#ergo-inline-3112:201:2
-											if j_9 >= p.nreal {
-//line syntax/parse.ergo#ergo-inline-3112:202:3
-												v_142 = p.vend
-												/*line syntax/parse.ergo#ergo-inline-3112:202:3*/ goto inl_60
-												/*line syntax/parse.ergo#ergo-inline-3112:202:3*/
-											}
-//line syntax/parse.ergo#ergo-inline-3112:204:2
-											v_142 = End(p.src /*line syntax/parse.ergo#ergo-inline-3112:204:13*/, p.kinds[j_9], int( /*line syntax/parse.ergo#ergo-inline-3112:204:29*/ p.starts[j_9]))
+//line syntax/parse.ergo#ergo-inline-3072:204:2
+									v_43 = End(p.src /*line syntax/parse.ergo#ergo-inline-3072:204:13*/, p.kinds[j_3], int( /*line syntax/parse.ergo#ergo-inline-3072:204:29*/ p.starts[j_3]))
 
-											/*line syntax/parse.ergo#ergo-inline-3112:204:2*/
-										}
-										/*line syntax/parse.ergo#ergo-inline-3112:204:2*/ inl_60:
-										;
-//line syntax/parse.ergo#ergo-inline-3111:215:27
-										v_140 = /*line syntax/parse.ergo#ergo-inline-3111:215:10*/ t_59[t_60:v_142]
-//line syntax/parse.ergo#ergo-inline-3111:216:2
-										if (( /*line syntax/parse.ergo#ergo-inline-3111:216:5*/ p.kinds[j_9] == String_1) && (len(v_140) > int(0))) && ( /*line syntax/parse.ergo#ergo-inline-3111:216:43*/ v_140[int(0)] == uint8(96)) {
-//line syntax/parse.ergo#ergo-inline-3111:217:3
-//line syntax/parse.ergo#ergo-inline-3111:217:10
-											v_144 := dropCR(v_140)
-//line syntax/parse.ergo#ergo-inline-3111:217:3
-											v_140 = v_144
-											/*line syntax/parse.ergo#ergo-inline-3111:217:3*/ goto inl_59
-											/*line syntax/parse.ergo#ergo-inline-3111:217:3*/
-										}
-//line syntax/parse.ergo#ergo-inline-3111:219:2
-
-										/*line syntax/parse.ergo#ergo-inline-3111:219:2*/
-									}
-									/*line syntax/parse.ergo#ergo-inline-3111:219:2*/ inl_59:
-									;
-//line syntax/parse.ergo#ergo-inline-3110:315:16
-//line syntax/parse.ergo#ergo-inline-3110:315:10
-									v_145 := quote(v_140)
-//line syntax/parse.ergo#ergo-inline-3110:315:16
-									v_137 = v_145
-									/*line syntax/parse.ergo#ergo-inline-3110:315:16*/ goto inl_58
-									/*line syntax/parse.ergo#ergo-inline-3110:315:16*/
+									/*line syntax/parse.ergo#ergo-inline-3072:204:2*/
 								}
-//line syntax/parse.ergo#ergo-inline-3110:317:2
-//line syntax/parse.ergo#ergo-inline-3110:317:8
-								v_146 := tokenName(k_4)
-//line syntax/parse.ergo#ergo-inline-3110:317:2
-								v_137 = quote(v_146)
-
-								/*line syntax/parse.ergo#ergo-inline-3110:317:2*/
+								/*line syntax/parse.ergo#ergo-inline-3072:204:2*/ inl_19:
+								;
+//line syntax/parse.ergo#ergo-inline-3071:210:33
+								v_42 = (v_43 - int( /*line syntax/parse.ergo#ergo-inline-3071:210:52*/ p.starts[p.i]))
+								/*line syntax/parse.ergo#ergo-inline-3071:210:33*/
 							}
-							/*line syntax/parse.ergo#ergo-inline-3110:317:2*/ inl_58:
-							;
-//line syntax/parse.ergo#ergo-inline-3109:364:20
-//line syntax/parse.ergo#ergo-inline-3109:364:3
+//line syntax/parse.ergo#ergo-inline-3070:378:20
+//line syntax/parse.ergo#ergo-inline-3070:378:3
 							{
-								/*line syntax/parse.ergo#ergo-inline-3109:364:3*/ var message_10 string = (t_58 + v_137)
-//line syntax/parse.ergo#ergo-inline-3113:373:2
-								if t_57.failed {
-//line syntax/parse.ergo#ergo-inline-3113:374:3
-									goto inl_61
-									/*line syntax/parse.ergo#ergo-inline-3113:374:3*/
+								/*line syntax/parse.ergo#ergo-inline-3070:378:3*/ var at_6 int = t_16
+								/*line syntax/parse.ergo#ergo-inline-3070:378:3*/ var length_3 int = v_42
+//line syntax/parse.ergo#ergo-inline-3073:384:55
+//line syntax/parse.ergo#ergo-inline-3073:384:55
+								{
+									/*line syntax/parse.ergo#ergo-inline-3073:384:55*/ var message_3 string = /*line syntax/parse.ergo#ergo-inline-3073:384:78*/ habitMessages[v_40]
+//line syntax/parse.ergo#ergo-inline-3074:354:66
+									(t_15).errorCode(CodeSyntax, at_6, length_3, message_3)
+									/*line syntax/parse.ergo#ergo-inline-3074:354:66*/
 								}
-//line syntax/parse.ergo#ergo-inline-3113:376:2
-								a_10 := t_57.tk
-								/*line syntax/parse.ergo#ergo-inline-3113:376:2*/ i_10 := 0
-								/*line syntax/parse.ergo#ergo-inline-3113:376:2*/ i_10 = i_10*256 + int(a_10)
-								/*line syntax/parse.ergo#ergo-inline-3113:376:2*/ var v_148 int
-								/*line syntax/parse.ergo#ergo-inline-3113:376:2*/ if tabtokenHabitK[i_10].Ready() {
-									/*line syntax/parse.ergo#ergo-inline-3113:376:2*/ v_148 = tabtokenHabitV[i_10]
-									/*line syntax/parse.ergo#ergo-inline-3113:376:2*/
-								} else {
-									/*line syntax/parse.ergo#ergo-inline-3113:376:2*/ v_148 = tabtokenHabitFill(i_10, a_10)
-									/*line syntax/parse.ergo#ergo-inline-3113:376:2*/
+//line syntax/parse.ergo#ergo-inline-3073:384:55
+							}
+//line syntax/parse.ergo#ergo-inline-3070:378:3
+//line syntax/parse.ergo#ergo-inline-3070:379:3
+							goto inl_17
+							/*line syntax/parse.ergo#ergo-inline-3070:379:3*/
+						}
+//line syntax/parse.ergo#ergo-inline-3070:381:2
+						t_17 := p
+//line syntax/parse.ergo#ergo-inline-3070:381:13
+						v_45 := (p).pos()
+//line syntax/parse.ergo#ergo-inline-3070:381:2
+						t_18 := v_45
+//line syntax/parse.ergo#ergo-inline-3070:381:21
+						var v_46 int
+						/*line syntax/parse.ergo#ergo-inline-3070:381:21*/ {
+//line syntax/parse.ergo#ergo-inline-3075:210:33
+//line syntax/parse.ergo#ergo-inline-3075:210:33
+							var v_47 int
+							/*line syntax/parse.ergo#ergo-inline-3075:210:33*/ {
+								/*line syntax/parse.ergo#ergo-inline-3075:210:33*/ var j_4 int = p.i
+//line syntax/parse.ergo#ergo-inline-3076:201:2
+								if j_4 >= p.nreal {
+//line syntax/parse.ergo#ergo-inline-3076:202:3
+									v_47 = p.vend
+									/*line syntax/parse.ergo#ergo-inline-3076:202:3*/ goto inl_23
+									/*line syntax/parse.ergo#ergo-inline-3076:202:3*/
 								}
-//line syntax/parse.ergo#ergo-inline-3113:376:10
-								v_149 := v_148
-//line syntax/parse.ergo#ergo-inline-3113:376:2
-//line syntax/parse.ergo#ergo-inline-3113:377:2
-								if v_149 >= int(0) {
-//line syntax/parse.ergo#ergo-inline-3113:378:3
-									t_61 := t_57
-//line syntax/parse.ergo#ergo-inline-3113:378:12
-									v_150 := (t_57).pos()
-//line syntax/parse.ergo#ergo-inline-3113:378:3
-									t_62 := v_150
-//line syntax/parse.ergo#ergo-inline-3113:378:20
-									var v_151 int
-									/*line syntax/parse.ergo#ergo-inline-3113:378:20*/ {
-//line syntax/parse.ergo#ergo-inline-3114:210:33
-//line syntax/parse.ergo#ergo-inline-3114:210:33
-										var v_152 int
-										/*line syntax/parse.ergo#ergo-inline-3114:210:33*/ {
-											/*line syntax/parse.ergo#ergo-inline-3114:210:33*/ var j_10 int = t_57.i
+//line syntax/parse.ergo#ergo-inline-3076:204:2
+								v_47 = End(p.src /*line syntax/parse.ergo#ergo-inline-3076:204:13*/, p.kinds[j_4], int( /*line syntax/parse.ergo#ergo-inline-3076:204:29*/ p.starts[j_4]))
+
+								/*line syntax/parse.ergo#ergo-inline-3076:204:2*/
+							}
+							/*line syntax/parse.ergo#ergo-inline-3076:204:2*/ inl_23:
+							;
+//line syntax/parse.ergo#ergo-inline-3075:210:33
+							v_46 = (v_47 - int( /*line syntax/parse.ergo#ergo-inline-3075:210:52*/ p.starts[p.i]))
+							/*line syntax/parse.ergo#ergo-inline-3075:210:33*/
+						}
+//line syntax/parse.ergo#ergo-inline-3070:381:21
+//line syntax/parse.ergo#ergo-inline-3070:381:2
+						{
+							/*line syntax/parse.ergo#ergo-inline-3070:381:2*/ var at_7 int = t_18
+							/*line syntax/parse.ergo#ergo-inline-3070:381:2*/ var length_4 int = v_46
+//line syntax/parse.ergo#ergo-inline-3077:354:66
+							(t_17).errorCode(CodeSyntax, at_7, length_4, message_2)
+							/*line syntax/parse.ergo#ergo-inline-3077:354:66*/
+						}
+//line syntax/parse.ergo#ergo-inline-3070:381:2
+					}
+					/*line syntax/parse.ergo#ergo-inline-3070:381:2*/ inl_17:
+					;
+//line syntax/parse.ergo#ergo-inline-3058:366:3
+					goto inl_5
+					/*line syntax/parse.ergo#ergo-inline-3058:366:3*/
+				}
+				/*line syntax/parse.ergo#ergo-inline-3058:366:3*/
+			}
+			/*line syntax/parse.ergo#ergo-inline-3058:366:3*/ inl_5:
+			;
+//line syntax/parse_type.ergo:448:4
+//line syntax/parse_type.ergo:449:4
+			return noNode
+			/*line syntax/parse_type.ergo:449:4*/
+		}
+//line syntax/parse_type.ergo:451:3
+//line syntax/parse_type.ergo:451:6
+		var v_49 bool
+		/*line syntax/parse_type.ergo:451:6*/ {
+			/*line syntax/parse_type.ergo:451:6*/ var w_2 string = "error"
+//line syntax/parse.ergo#ergo-inline-3078:244:2
+			if p.tk != Ident {
+//line syntax/parse.ergo#ergo-inline-3078:245:3
+				v_49 = false
+				/*line syntax/parse.ergo#ergo-inline-3078:245:3*/ goto inl_25
+				/*line syntax/parse.ergo#ergo-inline-3078:245:3*/
+			}
+//line syntax/parse.ergo#ergo-inline-3078:247:2
+			var at_8 int = int( /*line syntax/parse.ergo#ergo-inline-3078:247:15*/ p.starts[p.i])
+//line syntax/parse.ergo#ergo-inline-3078:248:2
+			v_49 = (((at_8 + len(w_2)) <= len(p.src)) && ( /*line syntax/parse.ergo#ergo-inline-3078:248:29*/ p.src[at_8:(at_8+len(w_2))] == w_2))
+			/*line syntax/parse.ergo#ergo-inline-3078:248:2*/ if v_49 {
+//line syntax/parse.ergo#ergo-inline-3078:248:57
+				var v_50 int
+				/*line syntax/parse.ergo#ergo-inline-3078:248:57*/ {
+					/*line syntax/parse.ergo#ergo-inline-3078:248:57*/ var src_2 string = p.src
+//line syntax/scan.ergo#ergo-inline-3079:401:2
+					if /*line syntax/scan.ergo#ergo-inline-3079:401:5*/ src_2[at_8] < uint8(128) {
+//line syntax/scan.ergo#ergo-inline-3079:402:3
+//line syntax/scan.ergo#ergo-inline-3079:402:10
+						v_51 := identRest(src_2, (at_8 + int(1)))
+//line syntax/scan.ergo#ergo-inline-3079:402:3
+						v_50 = v_51
+						/*line syntax/scan.ergo#ergo-inline-3079:402:3*/ goto inl_26
+						/*line syntax/scan.ergo#ergo-inline-3079:402:3*/
+					}
+//line syntax/scan.ergo#ergo-inline-3079:404:2
+					t_19 := src_2
+					/*line syntax/scan.ergo#ergo-inline-3079:404:2*/ t_20 := at_8
+//line syntax/scan.ergo#ergo-inline-3079:404:23
+					v_52 := ergo.UTF8DecodeRuneInString( /*line syntax/scan.ergo#ergo-inline-3079:404:47*/ src_2[at_8:])
+//line syntax/scan.ergo#ergo-inline-3079:404:2
+					v_50 = identRest(t_19, (t_20 + v_52.Size))
+
+					/*line syntax/scan.ergo#ergo-inline-3079:404:2*/
+				}
+				/*line syntax/scan.ergo#ergo-inline-3079:404:2*/ inl_26:
+				;
+//line syntax/parse.ergo#ergo-inline-3078:248:57
+				v_49 = (v_50 == (at_8 + len(w_2)))
+				/*line syntax/parse.ergo#ergo-inline-3078:248:57*/
+			}
+
+			/*line syntax/parse.ergo#ergo-inline-3078:248:57*/
+		}
+		/*line syntax/parse.ergo#ergo-inline-3078:248:57*/ inl_25:
+		;
+//line syntax/parse_type.ergo:451:6
+		b_5 := v_49
+		/*line syntax/parse_type.ergo:451:6*/ if b_5 {
+//line syntax/parse_type.ergo:451:28
+			v_54 := (p).peek(int(1))
+//line syntax/parse_type.ergo:451:6
+			b_5 = (v_54 == LBrack)
+			/*line syntax/parse_type.ergo:451:6*/
+		}
+		/*line syntax/parse_type.ergo:451:6*/ if b_5 {
+//line syntax/parse_type.ergo:452:4
+			t_21 := p
+//line syntax/parse_type.ergo:452:15
+			v_55 := (p).tpos((p.i + int(1)))
+//line syntax/parse_type.ergo:452:4
+//line syntax/parse_type.ergo:452:4
+			{
+				/*line syntax/parse_type.ergo:452:4*/ var at_9 int = v_55
+				/*line syntax/parse_type.ergo:452:4*/ var length_5 int = int(1)
+				/*line syntax/parse_type.ergo:452:4*/ var message_4 string = "unexpected \"[\" after error"
+//line syntax/parse.ergo#ergo-inline-3080:354:66
+				(t_21).errorCode(CodeSyntax, at_9, length_5, message_4)
+				/*line syntax/parse.ergo#ergo-inline-3080:354:66*/
+			}
+//line syntax/parse_type.ergo:452:4
+//line syntax/parse_type.ergo:453:4
+			return noNode
+			/*line syntax/parse_type.ergo:453:4*/
+		}
+//line syntax/parse_type.ergo:455:3
+//line syntax/parse_type.ergo:455:15
+		var v_56 uint32
+		/*line syntax/parse_type.ergo:455:15*/ {
+//line syntax/parse_type.ergo#ergo-inline-3081:20:2
+			v_56 = noNode
+//line syntax/parse_type.ergo#ergo-inline-3081:21:2
+			b_7 := (p.tk == Go)
+			/*line syntax/parse_type.ergo#ergo-inline-3081:21:2*/ if b_7 {
+//line syntax/parse_type.ergo#ergo-inline-3081:21:19
+				v_57 := (p).peek(int(1))
+//line syntax/parse_type.ergo#ergo-inline-3081:21:2
+				b_7 = (v_57 == Period)
+				/*line syntax/parse_type.ergo#ergo-inline-3081:21:2*/
+			}
+			/*line syntax/parse_type.ergo#ergo-inline-3081:21:2*/ if b_7 {
+//line syntax/parse_type.ergo#ergo-inline-3081:22:3
+//line syntax/parse_type.ergo#ergo-inline-3081:22:7
+				var v_58 uint32
+				/*line syntax/parse_type.ergo#ergo-inline-3081:22:7*/ {
+					/*line syntax/parse_type.ergo#ergo-inline-3081:22:7*/ var j_5 int = p.i
+//line syntax/parse.ergo#ergo-inline-3082:597:45
+//line syntax/parse.ergo#ergo-inline-3082:597:45
+
+					/*line syntax/parse.ergo#ergo-inline-3082:597:45*/
+					{
+						/*line syntax/parse.ergo#ergo-inline-3082:597:45*/ var t_22 *Tree = (&p.t)
+						/*line syntax/parse.ergo#ergo-inline-3082:597:45*/ var tok uint32 = uint32(j_5)
+						/*line syntax/parse.ergo#ergo-inline-3082:597:45*/ var a_2 uint32 = uint32(0)
+						/*line syntax/parse.ergo#ergo-inline-3082:597:45*/ var b_8 uint32 = uint32(0)
+//line syntax/tree.ergo#ergo-inline-3083:130:2
+						var i_2 int = t_22.n
+//line syntax/tree.ergo#ergo-inline-3083:131:2
+						if i_2 >= len(t_22.kind) {
+//line syntax/tree.ergo#ergo-inline-3083:132:3
+//line syntax/tree.ergo#ergo-inline-3083:132:3
+							{
+//line syntax/tree.ergo#ergo-inline-3084:152:2
+								var n int = len(t_22.kind)
+//line syntax/tree.ergo#ergo-inline-3084:153:2
+								t_23 := t_22.kind
+//line syntax/tree.ergo#ergo-inline-3084:153:36
+								v_60 := zeros8(n)
+//line syntax/tree.ergo#ergo-inline-3084:153:2
+//line syntax/tree.ergo#ergo-inline-3084:153:11
+								v_61 := append(t_23, v_60...)
+//line syntax/tree.ergo#ergo-inline-3084:153:2
+								t_22.kind = v_61
+//line syntax/tree.ergo#ergo-inline-3084:154:2
+								t_24 := t_22.tok
+//line syntax/tree.ergo#ergo-inline-3084:154:34
+								v_62 := zeros32(n)
+//line syntax/tree.ergo#ergo-inline-3084:154:2
+//line syntax/tree.ergo#ergo-inline-3084:154:10
+								v_63 := append(t_24, v_62...)
+//line syntax/tree.ergo#ergo-inline-3084:154:2
+								t_22.tok = v_63
+//line syntax/tree.ergo#ergo-inline-3084:155:2
+								t_25 := t_22.a
+//line syntax/tree.ergo#ergo-inline-3084:155:30
+								v_64 := zeros32(n)
+//line syntax/tree.ergo#ergo-inline-3084:155:2
+//line syntax/tree.ergo#ergo-inline-3084:155:8
+								v_65 := append(t_25, v_64...)
+//line syntax/tree.ergo#ergo-inline-3084:155:2
+								t_22.a = v_65
+//line syntax/tree.ergo#ergo-inline-3084:156:2
+								t_26 := t_22.b
+//line syntax/tree.ergo#ergo-inline-3084:156:30
+								v_66 := zeros32(n)
+//line syntax/tree.ergo#ergo-inline-3084:156:2
+//line syntax/tree.ergo#ergo-inline-3084:156:8
+								v_67 := append(t_26, v_66...)
+//line syntax/tree.ergo#ergo-inline-3084:156:2
+								t_22.b = v_67
+								/*line syntax/tree.ergo#ergo-inline-3084:156:2*/
+							}
+//line syntax/tree.ergo#ergo-inline-3083:132:3
+						}
+//line syntax/tree.ergo#ergo-inline-3083:134:2
+						t_22.kind[i_2] = KIdent
+//line syntax/tree.ergo#ergo-inline-3083:135:2
+						t_22.tok[i_2] = tok
+//line syntax/tree.ergo#ergo-inline-3083:136:2
+						t_22.a[i_2] = a_2
+//line syntax/tree.ergo#ergo-inline-3083:137:2
+						t_22.b[i_2] = b_8
+//line syntax/tree.ergo#ergo-inline-3083:138:2
+						t_27 := i_2
+//line syntax/tree.ergo#ergo-inline-3083:138:10
+						var v_68 int
+						/*line syntax/tree.ergo#ergo-inline-3083:138:10*/ {
+							/*line syntax/tree.ergo#ergo-inline-3083:138:10*/ var c Count[Node] = t_22.ids
+							/*line syntax/tree.ergo#ergo-inline-3083:138:10*/ v_68 = int(c.n)
+							/*line syntax/tree.ergo#ergo-inline-3083:138:10*/
+						}
+						/*line syntax/tree.ergo#ergo-inline-3083:138:10*/ if t_27 == v_68 {
+//line syntax/tree.ergo#ergo-inline-3083:139:3
+//line syntax/tree.ergo#ergo-inline-3083:139:11
+							var v_69 ID[Node]
+							/*line syntax/tree.ergo#ergo-inline-3083:139:11*/ {
+								/*line syntax/tree.ergo#ergo-inline-3083:139:11*/ var c_1 *Count[Node] = (&t_22.ids)
+								/*line syntax/tree.ergo#ergo-inline-3083:139:11*/ v_69 = next_1[Node](int(c_1.n))
+								/*line syntax/tree.ergo#ergo-inline-3083:139:11*/ c_1.n = (c_1.n + uint32(1))
+
+								/*line syntax/tree.ergo#ergo-inline-3083:139:11*/
+							}
+							/*line syntax/tree.ergo#ergo-inline-3083:139:11*/ _ = v_69
+							/*line syntax/tree.ergo#ergo-inline-3083:139:11*/
+						}
+//line syntax/tree.ergo#ergo-inline-3083:141:2
+						t_22.n = (i_2 + int(1))
+//line syntax/tree.ergo#ergo-inline-3083:142:2
+						v_58 = uint32(i_2)
+						/*line syntax/tree.ergo#ergo-inline-3083:142:2*/
+					}
+//line syntax/parse.ergo#ergo-inline-3082:597:45
+
+					/*line syntax/parse.ergo#ergo-inline-3082:597:45*/
+				}
+//line syntax/parse_type.ergo#ergo-inline-3081:22:7
+				v_56 = v_58
+//line syntax/parse_type.ergo#ergo-inline-3081:23:3
+				(p).next()
+				/*line syntax/parse_type.ergo#ergo-inline-3081:23:3*/
+			} else {
+//line syntax/parse_type.ergo#ergo-inline-3081:25:3
+//line syntax/parse_type.ergo#ergo-inline-3081:25:7
+				var v_71 uint32
+				/*line syntax/parse_type.ergo#ergo-inline-3081:25:7*/ {
+//line syntax/parse_type.ergo#ergo-inline-3087:5:2
+					if p.tk != Ident {
+//line syntax/parse_type.ergo#ergo-inline-3087:6:3
+//line syntax/parse_type.ergo#ergo-inline-3087:6:3
+						{
+							/*line syntax/parse_type.ergo#ergo-inline-3087:6:3*/ var prefix_1 string = "expected a name, found "
+//line syntax/parse.ergo#ergo-inline-3088:363:2
+//line syntax/parse.ergo#ergo-inline-3088:363:5
+							v_72 := (p).loud()
+//line syntax/parse.ergo#ergo-inline-3088:363:2
+							if v_72 {
+//line syntax/parse.ergo#ergo-inline-3088:364:3
+								t_28 := p
+								/*line syntax/parse.ergo#ergo-inline-3088:364:3*/ t_29 := prefix_1
+//line syntax/parse.ergo#ergo-inline-3088:364:20
+								var v_73 string
+								/*line syntax/parse.ergo#ergo-inline-3088:364:20*/ {
+//line syntax/parse.ergo#ergo-inline-3089:307:2
+									var k_2 uint8 = p.tk
+//line syntax/parse.ergo#ergo-inline-3089:308:2
+									if k_2 == Semicolon {
+//line syntax/parse.ergo#ergo-inline-3089:309:3
+										var v_74 string
+//line syntax/parse.ergo#ergo-inline-3089:309:10
+//line syntax/parse.ergo#ergo-inline-3089:309:13
+										v_75 := (p).inserted(p.i)
+//line syntax/parse.ergo#ergo-inline-3089:309:10
+										if v_75 {
+//line syntax/parse.ergo#ergo-inline-3089:309:32
+											v_74 = "newline"
+											/*line syntax/parse.ergo#ergo-inline-3089:309:32*/
+										} else {
+//line syntax/parse.ergo#ergo-inline-3089:309:51
+											v_74 = "\";\""
+											/*line syntax/parse.ergo#ergo-inline-3089:309:51*/
+										}
+										/*line syntax/parse.ergo#ergo-inline-3089:309:51*/ v_73 = v_74
+										/*line syntax/parse.ergo#ergo-inline-3089:309:51*/ goto inl_36
+										/*line syntax/parse.ergo#ergo-inline-3089:309:51*/
+									}
+//line syntax/parse.ergo#ergo-inline-3089:311:2
+									if k_2 == EOF {
+//line syntax/parse.ergo#ergo-inline-3089:312:3
+										v_73 = "end of file"
+										/*line syntax/parse.ergo#ergo-inline-3089:312:3*/ goto inl_36
+										/*line syntax/parse.ergo#ergo-inline-3089:312:3*/
+									}
+//line syntax/parse.ergo#ergo-inline-3089:314:2
+									if (((((((k_2 == Ident) || (k_2 == Int)) || (k_2 == Float)) || (k_2 == Duration)) || (k_2 == String_1)) || (k_2 == Rune)) || (k_2 == Path)) || (k_2 == StringHead) {
+//line syntax/parse.ergo#ergo-inline-3089:315:3
+//line syntax/parse.ergo#ergo-inline-3089:315:16
+										v_76 := (p).lit(p.i)
+//line syntax/parse.ergo#ergo-inline-3089:315:3
+//line syntax/parse.ergo#ergo-inline-3089:315:10
+										v_77 := quote(v_76)
+//line syntax/parse.ergo#ergo-inline-3089:315:3
+										v_73 = v_77
+										/*line syntax/parse.ergo#ergo-inline-3089:315:3*/ goto inl_36
+										/*line syntax/parse.ergo#ergo-inline-3089:315:3*/
+									}
+//line syntax/parse.ergo#ergo-inline-3089:317:2
+//line syntax/parse.ergo#ergo-inline-3089:317:8
+									v_78 := tokenName(k_2)
+//line syntax/parse.ergo#ergo-inline-3089:317:2
+									v_73 = quote(v_78)
+
+									/*line syntax/parse.ergo#ergo-inline-3089:317:2*/
+								}
+								/*line syntax/parse.ergo#ergo-inline-3089:317:2*/ inl_36:
+								;
+//line syntax/parse.ergo#ergo-inline-3088:364:20
+//line syntax/parse.ergo#ergo-inline-3088:364:3
+								{
+									/*line syntax/parse.ergo#ergo-inline-3088:364:3*/ var message_5 string = (t_29 + v_73)
+//line syntax/parse.ergo#ergo-inline-3090:373:2
+									if t_28.failed {
+//line syntax/parse.ergo#ergo-inline-3090:374:3
+										goto inl_37
+										/*line syntax/parse.ergo#ergo-inline-3090:374:3*/
+									}
+//line syntax/parse.ergo#ergo-inline-3090:376:2
+									a_3 := t_28.tk
+									/*line syntax/parse.ergo#ergo-inline-3090:376:2*/ i_3 := 0
+									/*line syntax/parse.ergo#ergo-inline-3090:376:2*/ i_3 = i_3*256 + int(a_3)
+									/*line syntax/parse.ergo#ergo-inline-3090:376:2*/ var v_80 int
+									/*line syntax/parse.ergo#ergo-inline-3090:376:2*/ if tabtokenHabitK[i_3].Ready() {
+										/*line syntax/parse.ergo#ergo-inline-3090:376:2*/ v_80 = tabtokenHabitV[i_3]
+										/*line syntax/parse.ergo#ergo-inline-3090:376:2*/
+									} else {
+										/*line syntax/parse.ergo#ergo-inline-3090:376:2*/ v_80 = tabtokenHabitFill(i_3, a_3)
+										/*line syntax/parse.ergo#ergo-inline-3090:376:2*/
+									}
+//line syntax/parse.ergo#ergo-inline-3090:376:10
+									v_81 := v_80
+//line syntax/parse.ergo#ergo-inline-3090:376:2
+//line syntax/parse.ergo#ergo-inline-3090:377:2
+									if v_81 >= int(0) {
+//line syntax/parse.ergo#ergo-inline-3090:378:3
+										t_30 := t_28
+//line syntax/parse.ergo#ergo-inline-3090:378:12
+										v_82 := (t_28).pos()
+//line syntax/parse.ergo#ergo-inline-3090:378:3
+										t_31 := v_82
+//line syntax/parse.ergo#ergo-inline-3090:378:20
+										v_83 := (t_28).tokLen()
+//line syntax/parse.ergo#ergo-inline-3090:378:3
+										(t_30).habit(t_31, v_83, v_81)
+//line syntax/parse.ergo#ergo-inline-3090:379:3
+										goto inl_37
+										/*line syntax/parse.ergo#ergo-inline-3090:379:3*/
+									}
+//line syntax/parse.ergo#ergo-inline-3090:381:2
+									t_32 := t_28
+//line syntax/parse.ergo#ergo-inline-3090:381:13
+									v_84 := (t_28).pos()
+//line syntax/parse.ergo#ergo-inline-3090:381:2
+									t_33 := v_84
+//line syntax/parse.ergo#ergo-inline-3090:381:21
+									v_85 := (t_28).tokLen()
+//line syntax/parse.ergo#ergo-inline-3090:381:2
+									(t_32).errorAt(t_33, v_85, message_5)
+									/*line syntax/parse.ergo#ergo-inline-3090:381:2*/
+								}
+								/*line syntax/parse.ergo#ergo-inline-3090:381:2*/ inl_37:
+								;
+//line syntax/parse.ergo#ergo-inline-3088:364:3
+								goto inl_35
+								/*line syntax/parse.ergo#ergo-inline-3088:364:3*/
+							} else {
+//line syntax/parse.ergo#ergo-inline-3088:366:3
+//line syntax/parse.ergo#ergo-inline-3088:366:3
+								{
+									/*line syntax/parse.ergo#ergo-inline-3088:366:3*/ var message_6 string = ""
+//line syntax/parse.ergo#ergo-inline-3091:373:2
+									if p.failed {
+//line syntax/parse.ergo#ergo-inline-3091:374:3
+										goto inl_38
+										/*line syntax/parse.ergo#ergo-inline-3091:374:3*/
+									}
+//line syntax/parse.ergo#ergo-inline-3091:376:2
+									a_4 := p.tk
+									/*line syntax/parse.ergo#ergo-inline-3091:376:2*/ i_4 := 0
+									/*line syntax/parse.ergo#ergo-inline-3091:376:2*/ i_4 = i_4*256 + int(a_4)
+									/*line syntax/parse.ergo#ergo-inline-3091:376:2*/ var v_86 int
+									/*line syntax/parse.ergo#ergo-inline-3091:376:2*/ if tabtokenHabitK[i_4].Ready() {
+										/*line syntax/parse.ergo#ergo-inline-3091:376:2*/ v_86 = tabtokenHabitV[i_4]
+										/*line syntax/parse.ergo#ergo-inline-3091:376:2*/
+									} else {
+										/*line syntax/parse.ergo#ergo-inline-3091:376:2*/ v_86 = tabtokenHabitFill(i_4, a_4)
+										/*line syntax/parse.ergo#ergo-inline-3091:376:2*/
+									}
+//line syntax/parse.ergo#ergo-inline-3091:376:10
+									v_87 := v_86
+//line syntax/parse.ergo#ergo-inline-3091:376:2
+//line syntax/parse.ergo#ergo-inline-3091:377:2
+									if v_87 >= int(0) {
+//line syntax/parse.ergo#ergo-inline-3091:378:3
+										t_34 := p
+//line syntax/parse.ergo#ergo-inline-3091:378:12
+										v_88 := (p).pos()
+//line syntax/parse.ergo#ergo-inline-3091:378:3
+										t_35 := v_88
+//line syntax/parse.ergo#ergo-inline-3091:378:20
+										v_89 := (p).tokLen()
+//line syntax/parse.ergo#ergo-inline-3091:378:3
+										(t_34).habit(t_35, v_89, v_87)
+//line syntax/parse.ergo#ergo-inline-3091:379:3
+										goto inl_38
+										/*line syntax/parse.ergo#ergo-inline-3091:379:3*/
+									}
+//line syntax/parse.ergo#ergo-inline-3091:381:2
+									t_36 := p
+//line syntax/parse.ergo#ergo-inline-3091:381:13
+									v_90 := (p).pos()
+//line syntax/parse.ergo#ergo-inline-3091:381:2
+									t_37 := v_90
+//line syntax/parse.ergo#ergo-inline-3091:381:21
+									v_91 := (p).tokLen()
+//line syntax/parse.ergo#ergo-inline-3091:381:2
+									(t_36).errorAt(t_37, v_91, message_6)
+									/*line syntax/parse.ergo#ergo-inline-3091:381:2*/
+								}
+								/*line syntax/parse.ergo#ergo-inline-3091:381:2*/ inl_38:
+								;
+//line syntax/parse.ergo#ergo-inline-3088:366:3
+								goto inl_35
+								/*line syntax/parse.ergo#ergo-inline-3088:366:3*/
+							}
+							/*line syntax/parse.ergo#ergo-inline-3088:366:3*/
+						}
+						/*line syntax/parse.ergo#ergo-inline-3088:366:3*/ inl_35:
+						;
+//line syntax/parse_type.ergo#ergo-inline-3087:6:3
+//line syntax/parse_type.ergo#ergo-inline-3087:7:3
+						v_71 = noNode
+						/*line syntax/parse_type.ergo#ergo-inline-3087:7:3*/ goto inl_34
+						/*line syntax/parse_type.ergo#ergo-inline-3087:7:3*/
+					}
+//line syntax/parse_type.ergo#ergo-inline-3087:9:2
+//line syntax/parse_type.ergo#ergo-inline-3087:9:11
+
+					/*line syntax/parse_type.ergo#ergo-inline-3087:9:11*/
+					{
+						/*line syntax/parse_type.ergo#ergo-inline-3087:9:11*/ var j_6 int = p.i
+//line syntax/parse.ergo#ergo-inline-3092:597:45
+//line syntax/parse.ergo#ergo-inline-3092:597:45
+
+						/*line syntax/parse.ergo#ergo-inline-3092:597:45*/
+						{
+							/*line syntax/parse.ergo#ergo-inline-3092:597:45*/ var t_38 *Tree = (&p.t)
+							/*line syntax/parse.ergo#ergo-inline-3092:597:45*/ var tok_1 uint32 = uint32(j_6)
+							/*line syntax/parse.ergo#ergo-inline-3092:597:45*/ var a_5 uint32 = uint32(0)
+							/*line syntax/parse.ergo#ergo-inline-3092:597:45*/ var b_9 uint32 = uint32(0)
+//line syntax/tree.ergo#ergo-inline-3093:130:2
+							var i_5 int = t_38.n
+//line syntax/tree.ergo#ergo-inline-3093:131:2
+							if i_5 >= len(t_38.kind) {
+//line syntax/tree.ergo#ergo-inline-3093:132:3
+								(t_38).growRows()
+								/*line syntax/tree.ergo#ergo-inline-3093:132:3*/
+							}
+//line syntax/tree.ergo#ergo-inline-3093:134:2
+							t_38.kind[i_5] = KIdent
+//line syntax/tree.ergo#ergo-inline-3093:135:2
+							t_38.tok[i_5] = tok_1
+//line syntax/tree.ergo#ergo-inline-3093:136:2
+							t_38.a[i_5] = a_5
+//line syntax/tree.ergo#ergo-inline-3093:137:2
+							t_38.b[i_5] = b_9
+//line syntax/tree.ergo#ergo-inline-3093:138:2
+							t_39 := i_5
+//line syntax/tree.ergo#ergo-inline-3093:138:10
+							v_94 := CountTotalMono_i2(t_38.ids)
+//line syntax/tree.ergo#ergo-inline-3093:138:2
+							if t_39 == v_94 {
+//line syntax/tree.ergo#ergo-inline-3093:139:3
+//line syntax/tree.ergo#ergo-inline-3093:139:11
+								CountNextMono_i1((&t_38.ids))
+								/*line syntax/tree.ergo#ergo-inline-3093:139:11*/
+							}
+//line syntax/tree.ergo#ergo-inline-3093:141:2
+							t_38.n = (i_5 + int(1))
+//line syntax/tree.ergo#ergo-inline-3093:142:2
+							v_71 = uint32(i_5)
+							/*line syntax/tree.ergo#ergo-inline-3093:142:2*/
+						}
+//line syntax/parse.ergo#ergo-inline-3092:597:45
+
+						/*line syntax/parse.ergo#ergo-inline-3092:597:45*/
+					}
+//line syntax/parse_type.ergo#ergo-inline-3087:9:11
+//line syntax/parse_type.ergo#ergo-inline-3087:10:2
+					(p).next()
+//line syntax/parse_type.ergo#ergo-inline-3087:11:2
+
+					/*line syntax/parse_type.ergo#ergo-inline-3087:11:2*/
+				}
+				/*line syntax/parse_type.ergo#ergo-inline-3087:11:2*/ inl_34:
+				;
+//line syntax/parse_type.ergo#ergo-inline-3081:25:7
+				v_56 = v_71
+				/*line syntax/parse_type.ergo#ergo-inline-3081:25:7*/
+			}
+//line syntax/parse_type.ergo#ergo-inline-3081:27:2
+//line syntax/parse_type.ergo#ergo-inline-3081:27:5
+			var v_95 bool
+			/*line syntax/parse_type.ergo#ergo-inline-3081:27:5*/ {
+//line syntax/parse.ergo#ergo-inline-3094:288:2
+				if p.tk == Period {
+//line syntax/parse.ergo#ergo-inline-3094:289:3
+					(p).next()
+//line syntax/parse.ergo#ergo-inline-3094:290:3
+					v_95 = true
+					/*line syntax/parse.ergo#ergo-inline-3094:290:3*/ goto inl_41
+					/*line syntax/parse.ergo#ergo-inline-3094:290:3*/
+				}
+//line syntax/parse.ergo#ergo-inline-3094:292:2
+				v_95 = false
+				/*line syntax/parse.ergo#ergo-inline-3094:292:2*/
+			}
+			/*line syntax/parse.ergo#ergo-inline-3094:292:2*/ inl_41:
+			;
+//line syntax/parse_type.ergo#ergo-inline-3081:27:5
+			if v_95 {
+//line syntax/parse_type.ergo#ergo-inline-3081:28:3
+//line syntax/parse_type.ergo#ergo-inline-3081:28:13
+				var v_96 uint32
+				/*line syntax/parse_type.ergo#ergo-inline-3081:28:13*/ {
+//line syntax/parse_type.ergo#ergo-inline-3095:5:2
+					if p.tk != Ident {
+//line syntax/parse_type.ergo#ergo-inline-3095:6:3
+//line syntax/parse_type.ergo#ergo-inline-3095:6:3
+						{
+							/*line syntax/parse_type.ergo#ergo-inline-3095:6:3*/ var prefix_2 string = "expected a name, found "
+//line syntax/parse.ergo#ergo-inline-3096:363:2
+//line syntax/parse.ergo#ergo-inline-3096:363:5
+							v_97 := (p).loud()
+//line syntax/parse.ergo#ergo-inline-3096:363:2
+							if v_97 {
+//line syntax/parse.ergo#ergo-inline-3096:364:3
+								t_40 := p
+								/*line syntax/parse.ergo#ergo-inline-3096:364:3*/ t_41 := prefix_2
+//line syntax/parse.ergo#ergo-inline-3096:364:20
+								var v_98 string
+								/*line syntax/parse.ergo#ergo-inline-3096:364:20*/ {
+//line syntax/parse.ergo#ergo-inline-3097:307:2
+									var k_3 uint8 = p.tk
+//line syntax/parse.ergo#ergo-inline-3097:308:2
+									if k_3 == Semicolon {
+//line syntax/parse.ergo#ergo-inline-3097:309:3
+										var v_99 string
+//line syntax/parse.ergo#ergo-inline-3097:309:10
+//line syntax/parse.ergo#ergo-inline-3097:309:13
+										v_100 := (p).inserted(p.i)
+//line syntax/parse.ergo#ergo-inline-3097:309:10
+										if v_100 {
+//line syntax/parse.ergo#ergo-inline-3097:309:32
+											v_99 = "newline"
+											/*line syntax/parse.ergo#ergo-inline-3097:309:32*/
+										} else {
+//line syntax/parse.ergo#ergo-inline-3097:309:51
+											v_99 = "\";\""
+											/*line syntax/parse.ergo#ergo-inline-3097:309:51*/
+										}
+										/*line syntax/parse.ergo#ergo-inline-3097:309:51*/ v_98 = v_99
+										/*line syntax/parse.ergo#ergo-inline-3097:309:51*/ goto inl_44
+										/*line syntax/parse.ergo#ergo-inline-3097:309:51*/
+									}
+//line syntax/parse.ergo#ergo-inline-3097:311:2
+									if k_3 == EOF {
+//line syntax/parse.ergo#ergo-inline-3097:312:3
+										v_98 = "end of file"
+										/*line syntax/parse.ergo#ergo-inline-3097:312:3*/ goto inl_44
+										/*line syntax/parse.ergo#ergo-inline-3097:312:3*/
+									}
+//line syntax/parse.ergo#ergo-inline-3097:314:2
+									if (((((((k_3 == Ident) || (k_3 == Int)) || (k_3 == Float)) || (k_3 == Duration)) || (k_3 == String_1)) || (k_3 == Rune)) || (k_3 == Path)) || (k_3 == StringHead) {
+//line syntax/parse.ergo#ergo-inline-3097:315:3
+//line syntax/parse.ergo#ergo-inline-3097:315:16
+										v_101 := (p).lit(p.i)
+//line syntax/parse.ergo#ergo-inline-3097:315:3
+//line syntax/parse.ergo#ergo-inline-3097:315:10
+										v_102 := quote(v_101)
+//line syntax/parse.ergo#ergo-inline-3097:315:3
+										v_98 = v_102
+										/*line syntax/parse.ergo#ergo-inline-3097:315:3*/ goto inl_44
+										/*line syntax/parse.ergo#ergo-inline-3097:315:3*/
+									}
+//line syntax/parse.ergo#ergo-inline-3097:317:2
+//line syntax/parse.ergo#ergo-inline-3097:317:8
+									v_103 := tokenName(k_3)
+//line syntax/parse.ergo#ergo-inline-3097:317:2
+									v_98 = quote(v_103)
+
+									/*line syntax/parse.ergo#ergo-inline-3097:317:2*/
+								}
+								/*line syntax/parse.ergo#ergo-inline-3097:317:2*/ inl_44:
+								;
+//line syntax/parse.ergo#ergo-inline-3096:364:20
+//line syntax/parse.ergo#ergo-inline-3096:364:3
+								{
+									/*line syntax/parse.ergo#ergo-inline-3096:364:3*/ var message_7 string = (t_41 + v_98)
+//line syntax/parse.ergo#ergo-inline-3098:373:2
+									if t_40.failed {
+//line syntax/parse.ergo#ergo-inline-3098:374:3
+										goto inl_45
+										/*line syntax/parse.ergo#ergo-inline-3098:374:3*/
+									}
+//line syntax/parse.ergo#ergo-inline-3098:376:2
+									a_6 := t_40.tk
+									/*line syntax/parse.ergo#ergo-inline-3098:376:2*/ i_6 := 0
+									/*line syntax/parse.ergo#ergo-inline-3098:376:2*/ i_6 = i_6*256 + int(a_6)
+									/*line syntax/parse.ergo#ergo-inline-3098:376:2*/ var v_105 int
+									/*line syntax/parse.ergo#ergo-inline-3098:376:2*/ if tabtokenHabitK[i_6].Ready() {
+										/*line syntax/parse.ergo#ergo-inline-3098:376:2*/ v_105 = tabtokenHabitV[i_6]
+										/*line syntax/parse.ergo#ergo-inline-3098:376:2*/
+									} else {
+										/*line syntax/parse.ergo#ergo-inline-3098:376:2*/ v_105 = tabtokenHabitFill(i_6, a_6)
+										/*line syntax/parse.ergo#ergo-inline-3098:376:2*/
+									}
+//line syntax/parse.ergo#ergo-inline-3098:376:10
+									v_106 := v_105
+//line syntax/parse.ergo#ergo-inline-3098:376:2
+//line syntax/parse.ergo#ergo-inline-3098:377:2
+									if v_106 >= int(0) {
+//line syntax/parse.ergo#ergo-inline-3098:378:3
+										t_42 := t_40
+//line syntax/parse.ergo#ergo-inline-3098:378:12
+										v_107 := (t_40).pos()
+//line syntax/parse.ergo#ergo-inline-3098:378:3
+										t_43 := v_107
+//line syntax/parse.ergo#ergo-inline-3098:378:20
+										v_108 := (t_40).tokLen()
+//line syntax/parse.ergo#ergo-inline-3098:378:3
+										(t_42).habit(t_43, v_108, v_106)
+//line syntax/parse.ergo#ergo-inline-3098:379:3
+										goto inl_45
+										/*line syntax/parse.ergo#ergo-inline-3098:379:3*/
+									}
+//line syntax/parse.ergo#ergo-inline-3098:381:2
+									t_44 := t_40
+//line syntax/parse.ergo#ergo-inline-3098:381:13
+									v_109 := (t_40).pos()
+//line syntax/parse.ergo#ergo-inline-3098:381:2
+									t_45 := v_109
+//line syntax/parse.ergo#ergo-inline-3098:381:21
+									v_110 := (t_40).tokLen()
+//line syntax/parse.ergo#ergo-inline-3098:381:2
+									(t_44).errorAt(t_45, v_110, message_7)
+									/*line syntax/parse.ergo#ergo-inline-3098:381:2*/
+								}
+								/*line syntax/parse.ergo#ergo-inline-3098:381:2*/ inl_45:
+								;
+//line syntax/parse.ergo#ergo-inline-3096:364:3
+								goto inl_43
+								/*line syntax/parse.ergo#ergo-inline-3096:364:3*/
+							} else {
+//line syntax/parse.ergo#ergo-inline-3096:366:3
+//line syntax/parse.ergo#ergo-inline-3096:366:3
+								{
+									/*line syntax/parse.ergo#ergo-inline-3096:366:3*/ var message_8 string = ""
+//line syntax/parse.ergo#ergo-inline-3099:373:2
+									if p.failed {
+//line syntax/parse.ergo#ergo-inline-3099:374:3
+										goto inl_46
+										/*line syntax/parse.ergo#ergo-inline-3099:374:3*/
+									}
+//line syntax/parse.ergo#ergo-inline-3099:376:2
+									a_7 := p.tk
+									/*line syntax/parse.ergo#ergo-inline-3099:376:2*/ i_7 := 0
+									/*line syntax/parse.ergo#ergo-inline-3099:376:2*/ i_7 = i_7*256 + int(a_7)
+									/*line syntax/parse.ergo#ergo-inline-3099:376:2*/ var v_111 int
+									/*line syntax/parse.ergo#ergo-inline-3099:376:2*/ if tabtokenHabitK[i_7].Ready() {
+										/*line syntax/parse.ergo#ergo-inline-3099:376:2*/ v_111 = tabtokenHabitV[i_7]
+										/*line syntax/parse.ergo#ergo-inline-3099:376:2*/
+									} else {
+										/*line syntax/parse.ergo#ergo-inline-3099:376:2*/ v_111 = tabtokenHabitFill(i_7, a_7)
+										/*line syntax/parse.ergo#ergo-inline-3099:376:2*/
+									}
+//line syntax/parse.ergo#ergo-inline-3099:376:10
+									v_112 := v_111
+//line syntax/parse.ergo#ergo-inline-3099:376:2
+//line syntax/parse.ergo#ergo-inline-3099:377:2
+									if v_112 >= int(0) {
+//line syntax/parse.ergo#ergo-inline-3099:378:3
+										t_46 := p
+//line syntax/parse.ergo#ergo-inline-3099:378:12
+										v_113 := (p).pos()
+//line syntax/parse.ergo#ergo-inline-3099:378:3
+										t_47 := v_113
+//line syntax/parse.ergo#ergo-inline-3099:378:20
+										v_114 := (p).tokLen()
+//line syntax/parse.ergo#ergo-inline-3099:378:3
+										(t_46).habit(t_47, v_114, v_112)
+//line syntax/parse.ergo#ergo-inline-3099:379:3
+										goto inl_46
+										/*line syntax/parse.ergo#ergo-inline-3099:379:3*/
+									}
+//line syntax/parse.ergo#ergo-inline-3099:381:2
+									t_48 := p
+//line syntax/parse.ergo#ergo-inline-3099:381:13
+									v_115 := (p).pos()
+//line syntax/parse.ergo#ergo-inline-3099:381:2
+									t_49 := v_115
+//line syntax/parse.ergo#ergo-inline-3099:381:21
+									v_116 := (p).tokLen()
+//line syntax/parse.ergo#ergo-inline-3099:381:2
+									(t_48).errorAt(t_49, v_116, message_8)
+									/*line syntax/parse.ergo#ergo-inline-3099:381:2*/
+								}
+								/*line syntax/parse.ergo#ergo-inline-3099:381:2*/ inl_46:
+								;
+//line syntax/parse.ergo#ergo-inline-3096:366:3
+								goto inl_43
+								/*line syntax/parse.ergo#ergo-inline-3096:366:3*/
+							}
+							/*line syntax/parse.ergo#ergo-inline-3096:366:3*/
+						}
+						/*line syntax/parse.ergo#ergo-inline-3096:366:3*/ inl_43:
+						;
+//line syntax/parse_type.ergo#ergo-inline-3095:6:3
+//line syntax/parse_type.ergo#ergo-inline-3095:7:3
+						v_96 = noNode
+						/*line syntax/parse_type.ergo#ergo-inline-3095:7:3*/ goto inl_42
+						/*line syntax/parse_type.ergo#ergo-inline-3095:7:3*/
+					}
+//line syntax/parse_type.ergo#ergo-inline-3095:9:2
+//line syntax/parse_type.ergo#ergo-inline-3095:9:11
+
+					/*line syntax/parse_type.ergo#ergo-inline-3095:9:11*/
+					{
+						/*line syntax/parse_type.ergo#ergo-inline-3095:9:11*/ var j_7 int = p.i
+//line syntax/parse.ergo#ergo-inline-3100:597:45
+//line syntax/parse.ergo#ergo-inline-3100:597:45
+
+						/*line syntax/parse.ergo#ergo-inline-3100:597:45*/
+						{
+							/*line syntax/parse.ergo#ergo-inline-3100:597:45*/ var t_50 *Tree = (&p.t)
+							/*line syntax/parse.ergo#ergo-inline-3100:597:45*/ var tok_2 uint32 = uint32(j_7)
+							/*line syntax/parse.ergo#ergo-inline-3100:597:45*/ var a_8 uint32 = uint32(0)
+							/*line syntax/parse.ergo#ergo-inline-3100:597:45*/ var b_10 uint32 = uint32(0)
+//line syntax/tree.ergo#ergo-inline-3101:130:2
+							var i_8 int = t_50.n
+//line syntax/tree.ergo#ergo-inline-3101:131:2
+							if i_8 >= len(t_50.kind) {
+//line syntax/tree.ergo#ergo-inline-3101:132:3
+								(t_50).growRows()
+								/*line syntax/tree.ergo#ergo-inline-3101:132:3*/
+							}
+//line syntax/tree.ergo#ergo-inline-3101:134:2
+							t_50.kind[i_8] = KIdent
+//line syntax/tree.ergo#ergo-inline-3101:135:2
+							t_50.tok[i_8] = tok_2
+//line syntax/tree.ergo#ergo-inline-3101:136:2
+							t_50.a[i_8] = a_8
+//line syntax/tree.ergo#ergo-inline-3101:137:2
+							t_50.b[i_8] = b_10
+//line syntax/tree.ergo#ergo-inline-3101:138:2
+							t_51 := i_8
+//line syntax/tree.ergo#ergo-inline-3101:138:10
+							v_119 := CountTotalMono_i2(t_50.ids)
+//line syntax/tree.ergo#ergo-inline-3101:138:2
+							if t_51 == v_119 {
+//line syntax/tree.ergo#ergo-inline-3101:139:3
+//line syntax/tree.ergo#ergo-inline-3101:139:11
+								CountNextMono_i1((&t_50.ids))
+								/*line syntax/tree.ergo#ergo-inline-3101:139:11*/
+							}
+//line syntax/tree.ergo#ergo-inline-3101:141:2
+							t_50.n = (i_8 + int(1))
+//line syntax/tree.ergo#ergo-inline-3101:142:2
+							v_96 = uint32(i_8)
+							/*line syntax/tree.ergo#ergo-inline-3101:142:2*/
+						}
+//line syntax/parse.ergo#ergo-inline-3100:597:45
+
+						/*line syntax/parse.ergo#ergo-inline-3100:597:45*/
+					}
+//line syntax/parse_type.ergo#ergo-inline-3095:9:11
+//line syntax/parse_type.ergo#ergo-inline-3095:10:2
+					(p).next()
+//line syntax/parse_type.ergo#ergo-inline-3095:11:2
+
+					/*line syntax/parse_type.ergo#ergo-inline-3095:11:2*/
+				}
+				/*line syntax/parse_type.ergo#ergo-inline-3095:11:2*/ inl_42:
+				;
+//line syntax/parse_type.ergo#ergo-inline-3081:28:13
+//line syntax/parse_type.ergo#ergo-inline-3081:29:3
+//line syntax/parse_type.ergo#ergo-inline-3081:29:7
+				var v_120 uint32
+				/*line syntax/parse_type.ergo#ergo-inline-3081:29:7*/ {
+					/*line syntax/parse_type.ergo#ergo-inline-3081:29:7*/ var t_52 *Tree = (&p.t)
+					/*line syntax/parse_type.ergo#ergo-inline-3081:29:7*/ var tok_3 uint32 = uint32(0)
+					/*line syntax/parse_type.ergo#ergo-inline-3081:29:7*/ var a_9 uint32 = v_56
+//line syntax/tree.ergo#ergo-inline-3102:130:2
+					var i_9 int = t_52.n
+//line syntax/tree.ergo#ergo-inline-3102:131:2
+					if i_9 >= len(t_52.kind) {
+//line syntax/tree.ergo#ergo-inline-3102:132:3
+//line syntax/tree.ergo#ergo-inline-3102:132:3
+						{
+//line syntax/tree.ergo#ergo-inline-3103:152:2
+							var n_1 int = len(t_52.kind)
+//line syntax/tree.ergo#ergo-inline-3103:153:2
+							t_53 := t_52.kind
+//line syntax/tree.ergo#ergo-inline-3103:153:36
+							v_121 := zeros8(n_1)
+//line syntax/tree.ergo#ergo-inline-3103:153:2
+//line syntax/tree.ergo#ergo-inline-3103:153:11
+							v_122 := append(t_53, v_121...)
+//line syntax/tree.ergo#ergo-inline-3103:153:2
+							t_52.kind = v_122
+//line syntax/tree.ergo#ergo-inline-3103:154:2
+							t_54 := t_52.tok
+//line syntax/tree.ergo#ergo-inline-3103:154:34
+							v_123 := zeros32(n_1)
+//line syntax/tree.ergo#ergo-inline-3103:154:2
+//line syntax/tree.ergo#ergo-inline-3103:154:10
+							v_124 := append(t_54, v_123...)
+//line syntax/tree.ergo#ergo-inline-3103:154:2
+							t_52.tok = v_124
+//line syntax/tree.ergo#ergo-inline-3103:155:2
+							t_55 := t_52.a
+//line syntax/tree.ergo#ergo-inline-3103:155:30
+							v_125 := zeros32(n_1)
+//line syntax/tree.ergo#ergo-inline-3103:155:2
+//line syntax/tree.ergo#ergo-inline-3103:155:8
+							v_126 := append(t_55, v_125...)
+//line syntax/tree.ergo#ergo-inline-3103:155:2
+							t_52.a = v_126
+//line syntax/tree.ergo#ergo-inline-3103:156:2
+							t_56 := t_52.b
+//line syntax/tree.ergo#ergo-inline-3103:156:30
+							v_127 := zeros32(n_1)
+//line syntax/tree.ergo#ergo-inline-3103:156:2
+//line syntax/tree.ergo#ergo-inline-3103:156:8
+							v_128 := append(t_56, v_127...)
+//line syntax/tree.ergo#ergo-inline-3103:156:2
+							t_52.b = v_128
+							/*line syntax/tree.ergo#ergo-inline-3103:156:2*/
+						}
+//line syntax/tree.ergo#ergo-inline-3102:132:3
+					}
+//line syntax/tree.ergo#ergo-inline-3102:134:2
+					t_52.kind[i_9] = KSelectorExpr
+//line syntax/tree.ergo#ergo-inline-3102:135:2
+					t_52.tok[i_9] = tok_3
+//line syntax/tree.ergo#ergo-inline-3102:136:2
+					t_52.a[i_9] = a_9
+//line syntax/tree.ergo#ergo-inline-3102:137:2
+					t_52.b[i_9] = v_96
+//line syntax/tree.ergo#ergo-inline-3102:138:2
+					t_57 := i_9
+//line syntax/tree.ergo#ergo-inline-3102:138:10
+					var v_129 int
+					/*line syntax/tree.ergo#ergo-inline-3102:138:10*/ {
+						/*line syntax/tree.ergo#ergo-inline-3102:138:10*/ var c_2 Count[Node] = t_52.ids
+						/*line syntax/tree.ergo#ergo-inline-3102:138:10*/ v_129 = int(c_2.n)
+						/*line syntax/tree.ergo#ergo-inline-3102:138:10*/
+					}
+					/*line syntax/tree.ergo#ergo-inline-3102:138:10*/ if t_57 == v_129 {
+//line syntax/tree.ergo#ergo-inline-3102:139:3
+//line syntax/tree.ergo#ergo-inline-3102:139:11
+						var v_130 ID[Node]
+						/*line syntax/tree.ergo#ergo-inline-3102:139:11*/ {
+							/*line syntax/tree.ergo#ergo-inline-3102:139:11*/ var c_3 *Count[Node] = (&t_52.ids)
+
+							/*line syntax/tree.ergo#ergo-inline-3102:139:11*/
+							{
+								/*line syntax/tree.ergo#ergo-inline-3102:139:11*/ var n_2 int = int(c_3.n)
+								/*line syntax/tree.ergo#ergo-inline-3102:139:11*/ if n_2 >= int(ergo.Let(limit)) {
+									/*line syntax/tree.ergo#ergo-inline-3102:139:11*/ panic(ergo.UnreachableAt(full, "std/dense/dense.ergo:71:3"))
+									/*line syntax/tree.ergo#ergo-inline-3102:139:11*/
+								}
+								/*line syntax/tree.ergo#ergo-inline-3102:139:11*/ v_130 = ID[Node]{n: uint32(n_2)}
+								/*line syntax/tree.ergo#ergo-inline-3102:139:11*/
+							}
+							/*line syntax/tree.ergo#ergo-inline-3102:139:11*/ c_3.n = (c_3.n + uint32(1))
+
+							/*line syntax/tree.ergo#ergo-inline-3102:139:11*/
+						}
+						/*line syntax/tree.ergo#ergo-inline-3102:139:11*/ _ = v_130
+						/*line syntax/tree.ergo#ergo-inline-3102:139:11*/
+					}
+//line syntax/tree.ergo#ergo-inline-3102:141:2
+					t_52.n = (i_9 + int(1))
+//line syntax/tree.ergo#ergo-inline-3102:142:2
+					v_120 = uint32(i_9)
+					/*line syntax/tree.ergo#ergo-inline-3102:142:2*/
+				}
+//line syntax/parse_type.ergo#ergo-inline-3081:29:7
+				v_56 = v_120
+				/*line syntax/parse_type.ergo#ergo-inline-3081:29:7*/
+			}
+//line syntax/parse_type.ergo#ergo-inline-3081:31:2
+
+			/*line syntax/parse_type.ergo#ergo-inline-3081:31:2*/
+		}
+//line syntax/parse_type.ergo:455:15
+//line syntax/parse_type.ergo:456:3
+		if p.tk == LBrack {
+//line syntax/parse_type.ergo:457:4
+//line syntax/parse_type.ergo:457:8
+			v_132 := (p).parseTypeArgs(v_56)
+//line syntax/parse_type.ergo:457:4
+			v_56 = v_132
+			/*line syntax/parse_type.ergo:457:4*/
+		}
+//line syntax/parse_type.ergo:459:3
+//line syntax/parse_type.ergo:459:10
+		var v_133 uint32
+		/*line syntax/parse_type.ergo:459:10*/ {
+			/*line syntax/parse_type.ergo:459:10*/ v_133 = v_56
+//line syntax/parse_type.ergo#ergo-inline-3106:545:2
+//line syntax/parse_type.ergo#ergo-inline-3106:545:5
+			var v_134 bool
+			/*line syntax/parse_type.ergo#ergo-inline-3106:545:5*/ {
+//line syntax/parse_type.ergo#ergo-inline-3107:539:2
+				v_135 := (p).kindAt(v_133)
+				/*line syntax/parse_type.ergo#ergo-inline-3107:539:2*/ b_12 := (v_135 == KIndexExpr)
+				/*line syntax/parse_type.ergo#ergo-inline-3107:539:2*/ if b_12 {
+//line syntax/parse_type.ergo#ergo-inline-3107:539:32
+					v_136 := (p.t).items(v_133, int(2))
+//line syntax/parse_type.ergo#ergo-inline-3107:539:2
+					b_12 = (v_136 == int(2))
+					/*line syntax/parse_type.ergo#ergo-inline-3107:539:2*/
+				}
+				/*line syntax/parse_type.ergo#ergo-inline-3107:539:2*/ v_134 = b_12
+				/*line syntax/parse_type.ergo#ergo-inline-3107:539:2*/ if v_134 {
+					/*line syntax/parse_type.ergo#ergo-inline-3107:539:2*/ t_58 := p
+//line syntax/parse_type.ergo#ergo-inline-3107:539:68
+					v_137 := (p.t).fixed(v_133, int(2), int(0))
+//line syntax/parse_type.ergo#ergo-inline-3107:539:2
+//line syntax/parse_type.ergo#ergo-inline-3107:539:57
+					var v_138 bool
+					/*line syntax/parse_type.ergo#ergo-inline-3107:539:57*/ {
+						/*line syntax/parse_type.ergo#ergo-inline-3107:539:57*/ var x_2 uint32 = v_137
+						/*line syntax/parse_type.ergo#ergo-inline-3107:539:57*/ var w_3 string = "Map"
+//line syntax/parse.ergo#ergo-inline-3108:600:55
+						v_139 := (t_58).kindAt(x_2)
+						/*line syntax/parse.ergo#ergo-inline-3108:600:55*/ v_138 = (v_139 == KIdent)
+						/*line syntax/parse.ergo#ergo-inline-3108:600:55*/ if v_138 {
+//line syntax/parse.ergo#ergo-inline-3108:600:81
+							var v_140 bool
+							/*line syntax/parse.ergo#ergo-inline-3108:600:81*/ {
+								/*line syntax/parse.ergo#ergo-inline-3108:600:81*/ var j_8 int = int( /*line syntax/parse.ergo#ergo-inline-3108:600:95*/ t_58.t.tok[int(x_2)])
+//line syntax/parse.ergo#ergo-inline-3109:253:2
+								if (j_8 >= t_58.ntok) || ( /*line syntax/parse.ergo#ergo-inline-3109:253:20*/ t_58.kinds[j_8] != Ident) {
+//line syntax/parse.ergo#ergo-inline-3109:254:3
+									v_140 = false
+									/*line syntax/parse.ergo#ergo-inline-3109:254:3*/ goto inl_57
+									/*line syntax/parse.ergo#ergo-inline-3109:254:3*/
+								}
+//line syntax/parse.ergo#ergo-inline-3109:256:2
+								var at_10 int = int( /*line syntax/parse.ergo#ergo-inline-3109:256:15*/ t_58.starts[j_8])
+//line syntax/parse.ergo#ergo-inline-3109:257:2
+								v_140 = (((at_10 + len(w_3)) <= len(t_58.src)) && ( /*line syntax/parse.ergo#ergo-inline-3109:257:29*/ t_58.src[at_10:(at_10+len(w_3))] == w_3))
+								/*line syntax/parse.ergo#ergo-inline-3109:257:2*/ if v_140 {
+//line syntax/parse.ergo#ergo-inline-3109:257:57
+									v_141 := identEnd(t_58.src, at_10)
+//line syntax/parse.ergo#ergo-inline-3109:257:2
+									v_140 = (v_141 == (at_10 + len(w_3)))
+									/*line syntax/parse.ergo#ergo-inline-3109:257:2*/
+								}
+
+								/*line syntax/parse.ergo#ergo-inline-3109:257:2*/
+							}
+							/*line syntax/parse.ergo#ergo-inline-3109:257:2*/ inl_57:
+							;
+//line syntax/parse.ergo#ergo-inline-3108:600:81
+							v_138 = v_140
+							/*line syntax/parse.ergo#ergo-inline-3108:600:81*/
+						}
+
+						/*line syntax/parse.ergo#ergo-inline-3108:600:81*/
+					}
+//line syntax/parse_type.ergo#ergo-inline-3107:539:57
+					v_134 = v_138
+					/*line syntax/parse_type.ergo#ergo-inline-3107:539:57*/
+				}
+
+				/*line syntax/parse_type.ergo#ergo-inline-3107:539:57*/
+			}
+//line syntax/parse_type.ergo#ergo-inline-3106:545:5
+			if v_134 {
+//line syntax/parse_type.ergo#ergo-inline-3106:546:3
+				p.t.kind[int(v_133)] = KMapType
+				/*line syntax/parse_type.ergo#ergo-inline-3106:546:3*/
+			}
+//line syntax/parse_type.ergo#ergo-inline-3106:548:2
+
+			/*line syntax/parse_type.ergo#ergo-inline-3106:548:2*/
+		}
+//line syntax/parse_type.ergo:459:10
+		return v_133
+		/*line syntax/parse_type.ergo:459:10*/
+	}
+//line syntax/parse_type.ergo:461:2
+	if k == LBrack {
+//line syntax/parse_type.ergo:462:3
+		var lb int = p.i
+//line syntax/parse_type.ergo:463:3
+		(p).next()
+//line syntax/parse_type.ergo:465:3
+		var n_3 uint32 = none
+//line syntax/parse_type.ergo:466:3
+		if p.tk == Int {
+//line syntax/parse_type.ergo:467:4
+//line syntax/parse_type.ergo:467:8
+			v_142 := someTok(p.i)
+//line syntax/parse_type.ergo:467:4
+			n_3 = v_142
+//line syntax/parse_type.ergo:468:4
+			(p).next()
+			/*line syntax/parse_type.ergo:468:4*/
+		} else {
+//line syntax/parse_type.ergo:469:10
+			if p.tk == Ellipsis {
+//line syntax/parse_type.ergo:470:4
+				t_59 := p
+//line syntax/parse_type.ergo:470:13
+				v_143 := (p).tpos(lb)
+//line syntax/parse_type.ergo:470:4
+//line syntax/parse_type.ergo:470:4
+				{
+					/*line syntax/parse_type.ergo:470:4*/ var at_11 int = v_143
+					/*line syntax/parse_type.ergo:470:4*/ var length_6 int = int(1)
+//line syntax/parse.ergo#ergo-inline-3110:384:55
+//line syntax/parse.ergo#ergo-inline-3110:384:55
+					{
+						/*line syntax/parse.ergo#ergo-inline-3110:384:55*/ var message_9 string = /*line syntax/parse.ergo#ergo-inline-3110:384:78*/ habitMessages[habitArray]
+//line syntax/parse.ergo#ergo-inline-3111:354:66
+						(t_59).errorCode(CodeSyntax, at_11, length_6, message_9)
+						/*line syntax/parse.ergo#ergo-inline-3111:354:66*/
+					}
+//line syntax/parse.ergo#ergo-inline-3110:384:55
+				}
+//line syntax/parse_type.ergo:470:4
+//line syntax/parse_type.ergo:471:4
+				(p).next()
+				/*line syntax/parse_type.ergo:471:4*/
+			} else {
+//line syntax/parse_type.ergo:472:10
+				if (p.tk == RBrack) || (p.tk == Illegal) {
+					/*line syntax/parse_type.ergo:472:10*/
+				} else {
+//line syntax/parse_type.ergo:474:4
+//line syntax/parse_type.ergo:474:4
+					{
+						/*line syntax/parse_type.ergo:474:4*/ var prefix_3 string = "expected \"]\" or an integer length, found "
+//line syntax/parse.ergo#ergo-inline-3112:363:2
+//line syntax/parse.ergo#ergo-inline-3112:363:5
+						v_144 := (p).loud()
+//line syntax/parse.ergo#ergo-inline-3112:363:2
+						if v_144 {
+//line syntax/parse.ergo#ergo-inline-3112:364:3
+							t_60 := p
+							/*line syntax/parse.ergo#ergo-inline-3112:364:3*/ t_61 := prefix_3
+//line syntax/parse.ergo#ergo-inline-3112:364:20
+							var v_145 string
+							/*line syntax/parse.ergo#ergo-inline-3112:364:20*/ {
+//line syntax/parse.ergo#ergo-inline-3113:307:2
+								var k_4 uint8 = p.tk
+//line syntax/parse.ergo#ergo-inline-3113:308:2
+								if k_4 == Semicolon {
+//line syntax/parse.ergo#ergo-inline-3113:309:3
+									var v_146 string
+//line syntax/parse.ergo#ergo-inline-3113:309:10
+//line syntax/parse.ergo#ergo-inline-3113:309:13
+									v_147 := (p).inserted(p.i)
+//line syntax/parse.ergo#ergo-inline-3113:309:10
+									if v_147 {
+//line syntax/parse.ergo#ergo-inline-3113:309:32
+										v_146 = "newline"
+										/*line syntax/parse.ergo#ergo-inline-3113:309:32*/
+									} else {
+//line syntax/parse.ergo#ergo-inline-3113:309:51
+										v_146 = "\";\""
+										/*line syntax/parse.ergo#ergo-inline-3113:309:51*/
+									}
+									/*line syntax/parse.ergo#ergo-inline-3113:309:51*/ v_145 = v_146
+									/*line syntax/parse.ergo#ergo-inline-3113:309:51*/ goto inl_61
+									/*line syntax/parse.ergo#ergo-inline-3113:309:51*/
+								}
+//line syntax/parse.ergo#ergo-inline-3113:311:2
+								if k_4 == EOF {
+//line syntax/parse.ergo#ergo-inline-3113:312:3
+									v_145 = "end of file"
+									/*line syntax/parse.ergo#ergo-inline-3113:312:3*/ goto inl_61
+									/*line syntax/parse.ergo#ergo-inline-3113:312:3*/
+								}
+//line syntax/parse.ergo#ergo-inline-3113:314:2
+								if (((((((k_4 == Ident) || (k_4 == Int)) || (k_4 == Float)) || (k_4 == Duration)) || (k_4 == String_1)) || (k_4 == Rune)) || (k_4 == Path)) || (k_4 == StringHead) {
+//line syntax/parse.ergo#ergo-inline-3113:315:3
+//line syntax/parse.ergo#ergo-inline-3113:315:16
+									var v_148 string
+									/*line syntax/parse.ergo#ergo-inline-3113:315:16*/ {
+										/*line syntax/parse.ergo#ergo-inline-3113:315:16*/ var j_9 int = p.i
+//line syntax/parse.ergo#ergo-inline-3114:215:2
+										t_62 := p.src
+//line syntax/parse.ergo#ergo-inline-3114:215:16
+										v_149 := (p).tpos(j_9)
+//line syntax/parse.ergo#ergo-inline-3114:215:2
+										t_63 := v_149
+//line syntax/parse.ergo#ergo-inline-3114:215:27
+										var v_150 int
+										/*line syntax/parse.ergo#ergo-inline-3114:215:27*/ {
 //line syntax/parse.ergo#ergo-inline-3115:201:2
-											if j_10 >= t_57.nreal {
+											if j_9 >= p.nreal {
 //line syntax/parse.ergo#ergo-inline-3115:202:3
-												v_152 = t_57.vend
+												v_150 = p.vend
 												/*line syntax/parse.ergo#ergo-inline-3115:202:3*/ goto inl_63
 												/*line syntax/parse.ergo#ergo-inline-3115:202:3*/
 											}
 //line syntax/parse.ergo#ergo-inline-3115:204:2
-											v_152 = End(t_57.src /*line syntax/parse.ergo#ergo-inline-3115:204:13*/, t_57.kinds[j_10], int( /*line syntax/parse.ergo#ergo-inline-3115:204:29*/ t_57.starts[j_10]))
+											v_150 = End(p.src /*line syntax/parse.ergo#ergo-inline-3115:204:13*/, p.kinds[j_9], int( /*line syntax/parse.ergo#ergo-inline-3115:204:29*/ p.starts[j_9]))
 
 											/*line syntax/parse.ergo#ergo-inline-3115:204:2*/
 										}
 										/*line syntax/parse.ergo#ergo-inline-3115:204:2*/ inl_63:
 										;
-//line syntax/parse.ergo#ergo-inline-3114:210:33
-										v_151 = (v_152 - int( /*line syntax/parse.ergo#ergo-inline-3114:210:52*/ t_57.starts[t_57.i]))
-										/*line syntax/parse.ergo#ergo-inline-3114:210:33*/
-									}
-//line syntax/parse.ergo#ergo-inline-3113:378:20
-//line syntax/parse.ergo#ergo-inline-3113:378:3
-									{
-										/*line syntax/parse.ergo#ergo-inline-3113:378:3*/ var at_10 int = t_62
-										/*line syntax/parse.ergo#ergo-inline-3113:378:3*/ var length_6 int = v_151
-//line syntax/parse.ergo#ergo-inline-3116:384:55
-//line syntax/parse.ergo#ergo-inline-3116:384:55
-										{
-											/*line syntax/parse.ergo#ergo-inline-3116:384:55*/ var message_11 string = /*line syntax/parse.ergo#ergo-inline-3116:384:78*/ habitMessages[v_149]
-//line syntax/parse.ergo#ergo-inline-3117:354:66
-											(t_61).errorCode(CodeSyntax, at_10, length_6, message_11)
-											/*line syntax/parse.ergo#ergo-inline-3117:354:66*/
+//line syntax/parse.ergo#ergo-inline-3114:215:27
+										v_148 = /*line syntax/parse.ergo#ergo-inline-3114:215:10*/ t_62[t_63:v_150]
+//line syntax/parse.ergo#ergo-inline-3114:216:2
+										if (( /*line syntax/parse.ergo#ergo-inline-3114:216:5*/ p.kinds[j_9] == String_1) && (len(v_148) > int(0))) && ( /*line syntax/parse.ergo#ergo-inline-3114:216:43*/ v_148[int(0)] == uint8(96)) {
+//line syntax/parse.ergo#ergo-inline-3114:217:3
+//line syntax/parse.ergo#ergo-inline-3114:217:10
+											v_152 := dropCR(v_148)
+//line syntax/parse.ergo#ergo-inline-3114:217:3
+											v_148 = v_152
+											/*line syntax/parse.ergo#ergo-inline-3114:217:3*/ goto inl_62
+											/*line syntax/parse.ergo#ergo-inline-3114:217:3*/
 										}
-//line syntax/parse.ergo#ergo-inline-3116:384:55
-									}
-//line syntax/parse.ergo#ergo-inline-3113:378:3
-//line syntax/parse.ergo#ergo-inline-3113:379:3
-									goto inl_61
-									/*line syntax/parse.ergo#ergo-inline-3113:379:3*/
-								}
-//line syntax/parse.ergo#ergo-inline-3113:381:2
-								t_63 := t_57
-//line syntax/parse.ergo#ergo-inline-3113:381:13
-								v_154 := (t_57).pos()
-//line syntax/parse.ergo#ergo-inline-3113:381:2
-								t_64 := v_154
-//line syntax/parse.ergo#ergo-inline-3113:381:21
-								var v_155 int
-								/*line syntax/parse.ergo#ergo-inline-3113:381:21*/ {
-//line syntax/parse.ergo#ergo-inline-3118:210:33
-//line syntax/parse.ergo#ergo-inline-3118:210:33
-									var v_156 int
-									/*line syntax/parse.ergo#ergo-inline-3118:210:33*/ {
-										/*line syntax/parse.ergo#ergo-inline-3118:210:33*/ var j_11 int = t_57.i
-//line syntax/parse.ergo#ergo-inline-3119:201:2
-										if j_11 >= t_57.nreal {
-//line syntax/parse.ergo#ergo-inline-3119:202:3
-											v_156 = t_57.vend
-											/*line syntax/parse.ergo#ergo-inline-3119:202:3*/ goto inl_67
-											/*line syntax/parse.ergo#ergo-inline-3119:202:3*/
-										}
-//line syntax/parse.ergo#ergo-inline-3119:204:2
-										v_156 = End(t_57.src /*line syntax/parse.ergo#ergo-inline-3119:204:13*/, t_57.kinds[j_11], int( /*line syntax/parse.ergo#ergo-inline-3119:204:29*/ t_57.starts[j_11]))
+//line syntax/parse.ergo#ergo-inline-3114:219:2
 
-										/*line syntax/parse.ergo#ergo-inline-3119:204:2*/
+										/*line syntax/parse.ergo#ergo-inline-3114:219:2*/
 									}
-									/*line syntax/parse.ergo#ergo-inline-3119:204:2*/ inl_67:
+									/*line syntax/parse.ergo#ergo-inline-3114:219:2*/ inl_62:
 									;
-//line syntax/parse.ergo#ergo-inline-3118:210:33
-									v_155 = (v_156 - int( /*line syntax/parse.ergo#ergo-inline-3118:210:52*/ t_57.starts[t_57.i]))
-									/*line syntax/parse.ergo#ergo-inline-3118:210:33*/
+//line syntax/parse.ergo#ergo-inline-3113:315:16
+//line syntax/parse.ergo#ergo-inline-3113:315:10
+									v_153 := quote(v_148)
+//line syntax/parse.ergo#ergo-inline-3113:315:16
+									v_145 = v_153
+									/*line syntax/parse.ergo#ergo-inline-3113:315:16*/ goto inl_61
+									/*line syntax/parse.ergo#ergo-inline-3113:315:16*/
 								}
-//line syntax/parse.ergo#ergo-inline-3113:381:21
-//line syntax/parse.ergo#ergo-inline-3113:381:2
-								{
-									/*line syntax/parse.ergo#ergo-inline-3113:381:2*/ var at_11 int = t_64
-									/*line syntax/parse.ergo#ergo-inline-3113:381:2*/ var length_7 int = v_155
-//line syntax/parse.ergo#ergo-inline-3120:354:66
-									(t_63).errorCode(CodeSyntax, at_11, length_7, message_10)
-									/*line syntax/parse.ergo#ergo-inline-3120:354:66*/
-								}
-//line syntax/parse.ergo#ergo-inline-3113:381:2
+//line syntax/parse.ergo#ergo-inline-3113:317:2
+//line syntax/parse.ergo#ergo-inline-3113:317:8
+								v_154 := tokenName(k_4)
+//line syntax/parse.ergo#ergo-inline-3113:317:2
+								v_145 = quote(v_154)
+
+								/*line syntax/parse.ergo#ergo-inline-3113:317:2*/
 							}
-							/*line syntax/parse.ergo#ergo-inline-3113:381:2*/ inl_61:
+							/*line syntax/parse.ergo#ergo-inline-3113:317:2*/ inl_61:
 							;
-//line syntax/parse.ergo#ergo-inline-3109:364:3
-							goto inl_57
-							/*line syntax/parse.ergo#ergo-inline-3109:364:3*/
-						} else {
-//line syntax/parse.ergo#ergo-inline-3109:366:3
-//line syntax/parse.ergo#ergo-inline-3109:366:3
+//line syntax/parse.ergo#ergo-inline-3112:364:20
+//line syntax/parse.ergo#ergo-inline-3112:364:3
 							{
-								/*line syntax/parse.ergo#ergo-inline-3109:366:3*/ var message_12 string = ""
-//line syntax/parse.ergo#ergo-inline-3121:373:2
-								if p.failed {
-//line syntax/parse.ergo#ergo-inline-3121:374:3
-									goto inl_69
-									/*line syntax/parse.ergo#ergo-inline-3121:374:3*/
+								/*line syntax/parse.ergo#ergo-inline-3112:364:3*/ var message_10 string = (t_61 + v_145)
+//line syntax/parse.ergo#ergo-inline-3116:373:2
+								if t_60.failed {
+//line syntax/parse.ergo#ergo-inline-3116:374:3
+									goto inl_64
+									/*line syntax/parse.ergo#ergo-inline-3116:374:3*/
 								}
-//line syntax/parse.ergo#ergo-inline-3121:376:2
-								a_11 := p.tk
-								/*line syntax/parse.ergo#ergo-inline-3121:376:2*/ i_11 := 0
-								/*line syntax/parse.ergo#ergo-inline-3121:376:2*/ i_11 = i_11*256 + int(a_11)
-								/*line syntax/parse.ergo#ergo-inline-3121:376:2*/ var v_158 int
-								/*line syntax/parse.ergo#ergo-inline-3121:376:2*/ if tabtokenHabitK[i_11].Ready() {
-									/*line syntax/parse.ergo#ergo-inline-3121:376:2*/ v_158 = tabtokenHabitV[i_11]
-									/*line syntax/parse.ergo#ergo-inline-3121:376:2*/
+//line syntax/parse.ergo#ergo-inline-3116:376:2
+								a_10 := t_60.tk
+								/*line syntax/parse.ergo#ergo-inline-3116:376:2*/ i_10 := 0
+								/*line syntax/parse.ergo#ergo-inline-3116:376:2*/ i_10 = i_10*256 + int(a_10)
+								/*line syntax/parse.ergo#ergo-inline-3116:376:2*/ var v_156 int
+								/*line syntax/parse.ergo#ergo-inline-3116:376:2*/ if tabtokenHabitK[i_10].Ready() {
+									/*line syntax/parse.ergo#ergo-inline-3116:376:2*/ v_156 = tabtokenHabitV[i_10]
+									/*line syntax/parse.ergo#ergo-inline-3116:376:2*/
 								} else {
-									/*line syntax/parse.ergo#ergo-inline-3121:376:2*/ v_158 = tabtokenHabitFill(i_11, a_11)
-									/*line syntax/parse.ergo#ergo-inline-3121:376:2*/
+									/*line syntax/parse.ergo#ergo-inline-3116:376:2*/ v_156 = tabtokenHabitFill(i_10, a_10)
+									/*line syntax/parse.ergo#ergo-inline-3116:376:2*/
 								}
-//line syntax/parse.ergo#ergo-inline-3121:376:10
-								v_159 := v_158
-//line syntax/parse.ergo#ergo-inline-3121:376:2
-//line syntax/parse.ergo#ergo-inline-3121:377:2
-								if v_159 >= int(0) {
-//line syntax/parse.ergo#ergo-inline-3121:378:3
-									t_65 := p
-//line syntax/parse.ergo#ergo-inline-3121:378:12
-									v_160 := (p).pos()
-//line syntax/parse.ergo#ergo-inline-3121:378:3
-									t_66 := v_160
-//line syntax/parse.ergo#ergo-inline-3121:378:20
-									var v_161 int
-									/*line syntax/parse.ergo#ergo-inline-3121:378:20*/ {
-//line syntax/parse.ergo#ergo-inline-3122:210:33
-//line syntax/parse.ergo#ergo-inline-3122:210:33
-										var v_162 int
-										/*line syntax/parse.ergo#ergo-inline-3122:210:33*/ {
-											/*line syntax/parse.ergo#ergo-inline-3122:210:33*/ var j_12 int = p.i
-//line syntax/parse.ergo#ergo-inline-3123:201:2
-											if j_12 >= p.nreal {
-//line syntax/parse.ergo#ergo-inline-3123:202:3
-												v_162 = p.vend
-												/*line syntax/parse.ergo#ergo-inline-3123:202:3*/ goto inl_71
-												/*line syntax/parse.ergo#ergo-inline-3123:202:3*/
+//line syntax/parse.ergo#ergo-inline-3116:376:10
+								v_157 := v_156
+//line syntax/parse.ergo#ergo-inline-3116:376:2
+//line syntax/parse.ergo#ergo-inline-3116:377:2
+								if v_157 >= int(0) {
+//line syntax/parse.ergo#ergo-inline-3116:378:3
+									t_64 := t_60
+//line syntax/parse.ergo#ergo-inline-3116:378:12
+									v_158 := (t_60).pos()
+//line syntax/parse.ergo#ergo-inline-3116:378:3
+									t_65 := v_158
+//line syntax/parse.ergo#ergo-inline-3116:378:20
+									var v_159 int
+									/*line syntax/parse.ergo#ergo-inline-3116:378:20*/ {
+//line syntax/parse.ergo#ergo-inline-3117:210:33
+//line syntax/parse.ergo#ergo-inline-3117:210:33
+										var v_160 int
+										/*line syntax/parse.ergo#ergo-inline-3117:210:33*/ {
+											/*line syntax/parse.ergo#ergo-inline-3117:210:33*/ var j_10 int = t_60.i
+//line syntax/parse.ergo#ergo-inline-3118:201:2
+											if j_10 >= t_60.nreal {
+//line syntax/parse.ergo#ergo-inline-3118:202:3
+												v_160 = t_60.vend
+												/*line syntax/parse.ergo#ergo-inline-3118:202:3*/ goto inl_66
+												/*line syntax/parse.ergo#ergo-inline-3118:202:3*/
 											}
-//line syntax/parse.ergo#ergo-inline-3123:204:2
-											v_162 = End(p.src /*line syntax/parse.ergo#ergo-inline-3123:204:13*/, p.kinds[j_12], int( /*line syntax/parse.ergo#ergo-inline-3123:204:29*/ p.starts[j_12]))
+//line syntax/parse.ergo#ergo-inline-3118:204:2
+											v_160 = End(t_60.src /*line syntax/parse.ergo#ergo-inline-3118:204:13*/, t_60.kinds[j_10], int( /*line syntax/parse.ergo#ergo-inline-3118:204:29*/ t_60.starts[j_10]))
 
-											/*line syntax/parse.ergo#ergo-inline-3123:204:2*/
+											/*line syntax/parse.ergo#ergo-inline-3118:204:2*/
 										}
-										/*line syntax/parse.ergo#ergo-inline-3123:204:2*/ inl_71:
+										/*line syntax/parse.ergo#ergo-inline-3118:204:2*/ inl_66:
 										;
-//line syntax/parse.ergo#ergo-inline-3122:210:33
-										v_161 = (v_162 - int( /*line syntax/parse.ergo#ergo-inline-3122:210:52*/ p.starts[p.i]))
-										/*line syntax/parse.ergo#ergo-inline-3122:210:33*/
+//line syntax/parse.ergo#ergo-inline-3117:210:33
+										v_159 = (v_160 - int( /*line syntax/parse.ergo#ergo-inline-3117:210:52*/ t_60.starts[t_60.i]))
+										/*line syntax/parse.ergo#ergo-inline-3117:210:33*/
 									}
-//line syntax/parse.ergo#ergo-inline-3121:378:20
-//line syntax/parse.ergo#ergo-inline-3121:378:3
+//line syntax/parse.ergo#ergo-inline-3116:378:20
+//line syntax/parse.ergo#ergo-inline-3116:378:3
 									{
-										/*line syntax/parse.ergo#ergo-inline-3121:378:3*/ var at_12 int = t_66
-										/*line syntax/parse.ergo#ergo-inline-3121:378:3*/ var length_8 int = v_161
-//line syntax/parse.ergo#ergo-inline-3124:384:55
-//line syntax/parse.ergo#ergo-inline-3124:384:55
+										/*line syntax/parse.ergo#ergo-inline-3116:378:3*/ var at_12 int = t_65
+										/*line syntax/parse.ergo#ergo-inline-3116:378:3*/ var length_7 int = v_159
+//line syntax/parse.ergo#ergo-inline-3119:384:55
+//line syntax/parse.ergo#ergo-inline-3119:384:55
 										{
-											/*line syntax/parse.ergo#ergo-inline-3124:384:55*/ var message_13 string = /*line syntax/parse.ergo#ergo-inline-3124:384:78*/ habitMessages[v_159]
-//line syntax/parse.ergo#ergo-inline-3125:354:66
-											(t_65).errorCode(CodeSyntax, at_12, length_8, message_13)
-											/*line syntax/parse.ergo#ergo-inline-3125:354:66*/
+											/*line syntax/parse.ergo#ergo-inline-3119:384:55*/ var message_11 string = /*line syntax/parse.ergo#ergo-inline-3119:384:78*/ habitMessages[v_157]
+//line syntax/parse.ergo#ergo-inline-3120:354:66
+											(t_64).errorCode(CodeSyntax, at_12, length_7, message_11)
+											/*line syntax/parse.ergo#ergo-inline-3120:354:66*/
 										}
-//line syntax/parse.ergo#ergo-inline-3124:384:55
+//line syntax/parse.ergo#ergo-inline-3119:384:55
 									}
-//line syntax/parse.ergo#ergo-inline-3121:378:3
-//line syntax/parse.ergo#ergo-inline-3121:379:3
-									goto inl_69
-									/*line syntax/parse.ergo#ergo-inline-3121:379:3*/
+//line syntax/parse.ergo#ergo-inline-3116:378:3
+//line syntax/parse.ergo#ergo-inline-3116:379:3
+									goto inl_64
+									/*line syntax/parse.ergo#ergo-inline-3116:379:3*/
 								}
-//line syntax/parse.ergo#ergo-inline-3121:381:2
-								t_67 := p
-//line syntax/parse.ergo#ergo-inline-3121:381:13
-								v_164 := (p).pos()
-//line syntax/parse.ergo#ergo-inline-3121:381:2
-								t_68 := v_164
-//line syntax/parse.ergo#ergo-inline-3121:381:21
-								var v_165 int
-								/*line syntax/parse.ergo#ergo-inline-3121:381:21*/ {
-//line syntax/parse.ergo#ergo-inline-3126:210:33
-//line syntax/parse.ergo#ergo-inline-3126:210:33
-									var v_166 int
-									/*line syntax/parse.ergo#ergo-inline-3126:210:33*/ {
-										/*line syntax/parse.ergo#ergo-inline-3126:210:33*/ var j_13 int = p.i
-//line syntax/parse.ergo#ergo-inline-3127:201:2
-										if j_13 >= p.nreal {
-//line syntax/parse.ergo#ergo-inline-3127:202:3
-											v_166 = p.vend
-											/*line syntax/parse.ergo#ergo-inline-3127:202:3*/ goto inl_75
-											/*line syntax/parse.ergo#ergo-inline-3127:202:3*/
+//line syntax/parse.ergo#ergo-inline-3116:381:2
+								t_66 := t_60
+//line syntax/parse.ergo#ergo-inline-3116:381:13
+								v_162 := (t_60).pos()
+//line syntax/parse.ergo#ergo-inline-3116:381:2
+								t_67 := v_162
+//line syntax/parse.ergo#ergo-inline-3116:381:21
+								var v_163 int
+								/*line syntax/parse.ergo#ergo-inline-3116:381:21*/ {
+//line syntax/parse.ergo#ergo-inline-3121:210:33
+//line syntax/parse.ergo#ergo-inline-3121:210:33
+									var v_164 int
+									/*line syntax/parse.ergo#ergo-inline-3121:210:33*/ {
+										/*line syntax/parse.ergo#ergo-inline-3121:210:33*/ var j_11 int = t_60.i
+//line syntax/parse.ergo#ergo-inline-3122:201:2
+										if j_11 >= t_60.nreal {
+//line syntax/parse.ergo#ergo-inline-3122:202:3
+											v_164 = t_60.vend
+											/*line syntax/parse.ergo#ergo-inline-3122:202:3*/ goto inl_70
+											/*line syntax/parse.ergo#ergo-inline-3122:202:3*/
 										}
-//line syntax/parse.ergo#ergo-inline-3127:204:2
-										v_166 = End(p.src /*line syntax/parse.ergo#ergo-inline-3127:204:13*/, p.kinds[j_13], int( /*line syntax/parse.ergo#ergo-inline-3127:204:29*/ p.starts[j_13]))
+//line syntax/parse.ergo#ergo-inline-3122:204:2
+										v_164 = End(t_60.src /*line syntax/parse.ergo#ergo-inline-3122:204:13*/, t_60.kinds[j_11], int( /*line syntax/parse.ergo#ergo-inline-3122:204:29*/ t_60.starts[j_11]))
 
-										/*line syntax/parse.ergo#ergo-inline-3127:204:2*/
+										/*line syntax/parse.ergo#ergo-inline-3122:204:2*/
 									}
-									/*line syntax/parse.ergo#ergo-inline-3127:204:2*/ inl_75:
+									/*line syntax/parse.ergo#ergo-inline-3122:204:2*/ inl_70:
 									;
-//line syntax/parse.ergo#ergo-inline-3126:210:33
-									v_165 = (v_166 - int( /*line syntax/parse.ergo#ergo-inline-3126:210:52*/ p.starts[p.i]))
-									/*line syntax/parse.ergo#ergo-inline-3126:210:33*/
+//line syntax/parse.ergo#ergo-inline-3121:210:33
+									v_163 = (v_164 - int( /*line syntax/parse.ergo#ergo-inline-3121:210:52*/ t_60.starts[t_60.i]))
+									/*line syntax/parse.ergo#ergo-inline-3121:210:33*/
 								}
-//line syntax/parse.ergo#ergo-inline-3121:381:21
-//line syntax/parse.ergo#ergo-inline-3121:381:2
+//line syntax/parse.ergo#ergo-inline-3116:381:21
+//line syntax/parse.ergo#ergo-inline-3116:381:2
 								{
-									/*line syntax/parse.ergo#ergo-inline-3121:381:2*/ var at_13 int = t_68
-									/*line syntax/parse.ergo#ergo-inline-3121:381:2*/ var length_9 int = v_165
-//line syntax/parse.ergo#ergo-inline-3128:354:66
-									(t_67).errorCode(CodeSyntax, at_13, length_9, message_12)
-									/*line syntax/parse.ergo#ergo-inline-3128:354:66*/
+									/*line syntax/parse.ergo#ergo-inline-3116:381:2*/ var at_13 int = t_67
+									/*line syntax/parse.ergo#ergo-inline-3116:381:2*/ var length_8 int = v_163
+//line syntax/parse.ergo#ergo-inline-3123:354:66
+									(t_66).errorCode(CodeSyntax, at_13, length_8, message_10)
+									/*line syntax/parse.ergo#ergo-inline-3123:354:66*/
 								}
-//line syntax/parse.ergo#ergo-inline-3121:381:2
+//line syntax/parse.ergo#ergo-inline-3116:381:2
 							}
-							/*line syntax/parse.ergo#ergo-inline-3121:381:2*/ inl_69:
+							/*line syntax/parse.ergo#ergo-inline-3116:381:2*/ inl_64:
 							;
-//line syntax/parse.ergo#ergo-inline-3109:366:3
-							goto inl_57
-							/*line syntax/parse.ergo#ergo-inline-3109:366:3*/
-						}
-						/*line syntax/parse.ergo#ergo-inline-3109:366:3*/
-					}
-					/*line syntax/parse.ergo#ergo-inline-3109:366:3*/ inl_57:
-					;
-//line syntax/parse_type.ergo:468:4
-//line syntax/parse_type.ergo:469:4
-					(p).next()
-					/*line syntax/parse_type.ergo:469:4*/
-				}
-				/*line syntax/parse_type.ergo:469:4*/
-			}
-			/*line syntax/parse_type.ergo:469:4*/
-		}
-//line syntax/parse_type.ergo:471:3
-		if (p.tk == RBrack) || (p.tk == Illegal) {
-//line syntax/parse_type.ergo:472:4
-			(p).next()
-			/*line syntax/parse_type.ergo:472:4*/
-		} else {
-//line syntax/parse_type.ergo:473:10
-			if n_3 != none {
-//line syntax/parse_type.ergo:474:4
-//line syntax/parse_type.ergo:474:4
-				{
-					/*line syntax/parse_type.ergo:474:4*/ var prefix_4 string = "expected \"]\", found "
-//line syntax/parse.ergo#ergo-inline-3129:363:2
-//line syntax/parse.ergo#ergo-inline-3129:363:5
-					v_168 := (p).loud()
-//line syntax/parse.ergo#ergo-inline-3129:363:2
-					if v_168 {
-//line syntax/parse.ergo#ergo-inline-3129:364:3
-						t_69 := p
-						/*line syntax/parse.ergo#ergo-inline-3129:364:3*/ t_70 := prefix_4
-//line syntax/parse.ergo#ergo-inline-3129:364:20
-						var v_169 string
-						/*line syntax/parse.ergo#ergo-inline-3129:364:20*/ {
-//line syntax/parse.ergo#ergo-inline-3130:307:2
-							var k_5 uint8 = p.tk
-//line syntax/parse.ergo#ergo-inline-3130:308:2
-							if k_5 == Semicolon {
-//line syntax/parse.ergo#ergo-inline-3130:309:3
-								var v_170 string
-//line syntax/parse.ergo#ergo-inline-3130:309:10
-//line syntax/parse.ergo#ergo-inline-3130:309:13
-								v_171 := (p).inserted(p.i)
-//line syntax/parse.ergo#ergo-inline-3130:309:10
-								if v_171 {
-//line syntax/parse.ergo#ergo-inline-3130:309:32
-									v_170 = "newline"
-									/*line syntax/parse.ergo#ergo-inline-3130:309:32*/
+//line syntax/parse.ergo#ergo-inline-3112:364:3
+							goto inl_60
+							/*line syntax/parse.ergo#ergo-inline-3112:364:3*/
+						} else {
+//line syntax/parse.ergo#ergo-inline-3112:366:3
+//line syntax/parse.ergo#ergo-inline-3112:366:3
+							{
+								/*line syntax/parse.ergo#ergo-inline-3112:366:3*/ var message_12 string = ""
+//line syntax/parse.ergo#ergo-inline-3124:373:2
+								if p.failed {
+//line syntax/parse.ergo#ergo-inline-3124:374:3
+									goto inl_72
+									/*line syntax/parse.ergo#ergo-inline-3124:374:3*/
+								}
+//line syntax/parse.ergo#ergo-inline-3124:376:2
+								a_11 := p.tk
+								/*line syntax/parse.ergo#ergo-inline-3124:376:2*/ i_11 := 0
+								/*line syntax/parse.ergo#ergo-inline-3124:376:2*/ i_11 = i_11*256 + int(a_11)
+								/*line syntax/parse.ergo#ergo-inline-3124:376:2*/ var v_166 int
+								/*line syntax/parse.ergo#ergo-inline-3124:376:2*/ if tabtokenHabitK[i_11].Ready() {
+									/*line syntax/parse.ergo#ergo-inline-3124:376:2*/ v_166 = tabtokenHabitV[i_11]
+									/*line syntax/parse.ergo#ergo-inline-3124:376:2*/
 								} else {
-//line syntax/parse.ergo#ergo-inline-3130:309:51
-									v_170 = "\";\""
-									/*line syntax/parse.ergo#ergo-inline-3130:309:51*/
+									/*line syntax/parse.ergo#ergo-inline-3124:376:2*/ v_166 = tabtokenHabitFill(i_11, a_11)
+									/*line syntax/parse.ergo#ergo-inline-3124:376:2*/
 								}
-								/*line syntax/parse.ergo#ergo-inline-3130:309:51*/ v_169 = v_170
-								/*line syntax/parse.ergo#ergo-inline-3130:309:51*/ goto inl_78
-								/*line syntax/parse.ergo#ergo-inline-3130:309:51*/
-							}
-//line syntax/parse.ergo#ergo-inline-3130:311:2
-							if k_5 == EOF {
-//line syntax/parse.ergo#ergo-inline-3130:312:3
-								v_169 = "end of file"
-								/*line syntax/parse.ergo#ergo-inline-3130:312:3*/ goto inl_78
-								/*line syntax/parse.ergo#ergo-inline-3130:312:3*/
-							}
-//line syntax/parse.ergo#ergo-inline-3130:314:2
-							if (((((((k_5 == Ident) || (k_5 == Int)) || (k_5 == Float)) || (k_5 == Duration)) || (k_5 == String_1)) || (k_5 == Rune)) || (k_5 == Path)) || (k_5 == StringHead) {
-//line syntax/parse.ergo#ergo-inline-3130:315:3
-//line syntax/parse.ergo#ergo-inline-3130:315:16
-								var v_172 string
-								/*line syntax/parse.ergo#ergo-inline-3130:315:16*/ {
-									/*line syntax/parse.ergo#ergo-inline-3130:315:16*/ var j_14 int = p.i
-//line syntax/parse.ergo#ergo-inline-3131:215:2
-									t_71 := p.src
-//line syntax/parse.ergo#ergo-inline-3131:215:16
-									v_173 := (p).tpos(j_14)
-//line syntax/parse.ergo#ergo-inline-3131:215:2
-									t_72 := v_173
-//line syntax/parse.ergo#ergo-inline-3131:215:27
-									var v_174 int
-									/*line syntax/parse.ergo#ergo-inline-3131:215:27*/ {
-//line syntax/parse.ergo#ergo-inline-3132:201:2
-										if j_14 >= p.nreal {
-//line syntax/parse.ergo#ergo-inline-3132:202:3
-											v_174 = p.vend
-											/*line syntax/parse.ergo#ergo-inline-3132:202:3*/ goto inl_80
-											/*line syntax/parse.ergo#ergo-inline-3132:202:3*/
+//line syntax/parse.ergo#ergo-inline-3124:376:10
+								v_167 := v_166
+//line syntax/parse.ergo#ergo-inline-3124:376:2
+//line syntax/parse.ergo#ergo-inline-3124:377:2
+								if v_167 >= int(0) {
+//line syntax/parse.ergo#ergo-inline-3124:378:3
+									t_68 := p
+//line syntax/parse.ergo#ergo-inline-3124:378:12
+									v_168 := (p).pos()
+//line syntax/parse.ergo#ergo-inline-3124:378:3
+									t_69 := v_168
+//line syntax/parse.ergo#ergo-inline-3124:378:20
+									var v_169 int
+									/*line syntax/parse.ergo#ergo-inline-3124:378:20*/ {
+//line syntax/parse.ergo#ergo-inline-3125:210:33
+//line syntax/parse.ergo#ergo-inline-3125:210:33
+										var v_170 int
+										/*line syntax/parse.ergo#ergo-inline-3125:210:33*/ {
+											/*line syntax/parse.ergo#ergo-inline-3125:210:33*/ var j_12 int = p.i
+//line syntax/parse.ergo#ergo-inline-3126:201:2
+											if j_12 >= p.nreal {
+//line syntax/parse.ergo#ergo-inline-3126:202:3
+												v_170 = p.vend
+												/*line syntax/parse.ergo#ergo-inline-3126:202:3*/ goto inl_74
+												/*line syntax/parse.ergo#ergo-inline-3126:202:3*/
+											}
+//line syntax/parse.ergo#ergo-inline-3126:204:2
+											v_170 = End(p.src /*line syntax/parse.ergo#ergo-inline-3126:204:13*/, p.kinds[j_12], int( /*line syntax/parse.ergo#ergo-inline-3126:204:29*/ p.starts[j_12]))
+
+											/*line syntax/parse.ergo#ergo-inline-3126:204:2*/
 										}
-//line syntax/parse.ergo#ergo-inline-3132:204:2
-										v_174 = End(p.src /*line syntax/parse.ergo#ergo-inline-3132:204:13*/, p.kinds[j_14], int( /*line syntax/parse.ergo#ergo-inline-3132:204:29*/ p.starts[j_14]))
-
-										/*line syntax/parse.ergo#ergo-inline-3132:204:2*/
+										/*line syntax/parse.ergo#ergo-inline-3126:204:2*/ inl_74:
+										;
+//line syntax/parse.ergo#ergo-inline-3125:210:33
+										v_169 = (v_170 - int( /*line syntax/parse.ergo#ergo-inline-3125:210:52*/ p.starts[p.i]))
+										/*line syntax/parse.ergo#ergo-inline-3125:210:33*/
 									}
-									/*line syntax/parse.ergo#ergo-inline-3132:204:2*/ inl_80:
-									;
-//line syntax/parse.ergo#ergo-inline-3131:215:27
-									v_172 = /*line syntax/parse.ergo#ergo-inline-3131:215:10*/ t_71[t_72:v_174]
-//line syntax/parse.ergo#ergo-inline-3131:216:2
-									if (( /*line syntax/parse.ergo#ergo-inline-3131:216:5*/ p.kinds[j_14] == String_1) && (len(v_172) > int(0))) && ( /*line syntax/parse.ergo#ergo-inline-3131:216:43*/ v_172[int(0)] == uint8(96)) {
-//line syntax/parse.ergo#ergo-inline-3131:217:3
-//line syntax/parse.ergo#ergo-inline-3131:217:10
-										v_176 := dropCR(v_172)
-//line syntax/parse.ergo#ergo-inline-3131:217:3
-										v_172 = v_176
-										/*line syntax/parse.ergo#ergo-inline-3131:217:3*/ goto inl_79
-										/*line syntax/parse.ergo#ergo-inline-3131:217:3*/
+//line syntax/parse.ergo#ergo-inline-3124:378:20
+//line syntax/parse.ergo#ergo-inline-3124:378:3
+									{
+										/*line syntax/parse.ergo#ergo-inline-3124:378:3*/ var at_14 int = t_69
+										/*line syntax/parse.ergo#ergo-inline-3124:378:3*/ var length_9 int = v_169
+//line syntax/parse.ergo#ergo-inline-3127:384:55
+//line syntax/parse.ergo#ergo-inline-3127:384:55
+										{
+											/*line syntax/parse.ergo#ergo-inline-3127:384:55*/ var message_13 string = /*line syntax/parse.ergo#ergo-inline-3127:384:78*/ habitMessages[v_167]
+//line syntax/parse.ergo#ergo-inline-3128:354:66
+											(t_68).errorCode(CodeSyntax, at_14, length_9, message_13)
+											/*line syntax/parse.ergo#ergo-inline-3128:354:66*/
+										}
+//line syntax/parse.ergo#ergo-inline-3127:384:55
 									}
-//line syntax/parse.ergo#ergo-inline-3131:219:2
-
-									/*line syntax/parse.ergo#ergo-inline-3131:219:2*/
+//line syntax/parse.ergo#ergo-inline-3124:378:3
+//line syntax/parse.ergo#ergo-inline-3124:379:3
+									goto inl_72
+									/*line syntax/parse.ergo#ergo-inline-3124:379:3*/
 								}
-								/*line syntax/parse.ergo#ergo-inline-3131:219:2*/ inl_79:
-								;
-//line syntax/parse.ergo#ergo-inline-3130:315:16
-//line syntax/parse.ergo#ergo-inline-3130:315:10
-								v_177 := quote(v_172)
-//line syntax/parse.ergo#ergo-inline-3130:315:16
-								v_169 = v_177
-								/*line syntax/parse.ergo#ergo-inline-3130:315:16*/ goto inl_78
-								/*line syntax/parse.ergo#ergo-inline-3130:315:16*/
-							}
-//line syntax/parse.ergo#ergo-inline-3130:317:2
-//line syntax/parse.ergo#ergo-inline-3130:317:8
-							v_178 := tokenName(k_5)
-//line syntax/parse.ergo#ergo-inline-3130:317:2
-							v_169 = quote(v_178)
+//line syntax/parse.ergo#ergo-inline-3124:381:2
+								t_70 := p
+//line syntax/parse.ergo#ergo-inline-3124:381:13
+								v_172 := (p).pos()
+//line syntax/parse.ergo#ergo-inline-3124:381:2
+								t_71 := v_172
+//line syntax/parse.ergo#ergo-inline-3124:381:21
+								var v_173 int
+								/*line syntax/parse.ergo#ergo-inline-3124:381:21*/ {
+//line syntax/parse.ergo#ergo-inline-3129:210:33
+//line syntax/parse.ergo#ergo-inline-3129:210:33
+									var v_174 int
+									/*line syntax/parse.ergo#ergo-inline-3129:210:33*/ {
+										/*line syntax/parse.ergo#ergo-inline-3129:210:33*/ var j_13 int = p.i
+//line syntax/parse.ergo#ergo-inline-3130:201:2
+										if j_13 >= p.nreal {
+//line syntax/parse.ergo#ergo-inline-3130:202:3
+											v_174 = p.vend
+											/*line syntax/parse.ergo#ergo-inline-3130:202:3*/ goto inl_78
+											/*line syntax/parse.ergo#ergo-inline-3130:202:3*/
+										}
+//line syntax/parse.ergo#ergo-inline-3130:204:2
+										v_174 = End(p.src /*line syntax/parse.ergo#ergo-inline-3130:204:13*/, p.kinds[j_13], int( /*line syntax/parse.ergo#ergo-inline-3130:204:29*/ p.starts[j_13]))
 
-							/*line syntax/parse.ergo#ergo-inline-3130:317:2*/
+										/*line syntax/parse.ergo#ergo-inline-3130:204:2*/
+									}
+									/*line syntax/parse.ergo#ergo-inline-3130:204:2*/ inl_78:
+									;
+//line syntax/parse.ergo#ergo-inline-3129:210:33
+									v_173 = (v_174 - int( /*line syntax/parse.ergo#ergo-inline-3129:210:52*/ p.starts[p.i]))
+									/*line syntax/parse.ergo#ergo-inline-3129:210:33*/
+								}
+//line syntax/parse.ergo#ergo-inline-3124:381:21
+//line syntax/parse.ergo#ergo-inline-3124:381:2
+								{
+									/*line syntax/parse.ergo#ergo-inline-3124:381:2*/ var at_15 int = t_71
+									/*line syntax/parse.ergo#ergo-inline-3124:381:2*/ var length_10 int = v_173
+//line syntax/parse.ergo#ergo-inline-3131:354:66
+									(t_70).errorCode(CodeSyntax, at_15, length_10, message_12)
+									/*line syntax/parse.ergo#ergo-inline-3131:354:66*/
+								}
+//line syntax/parse.ergo#ergo-inline-3124:381:2
+							}
+							/*line syntax/parse.ergo#ergo-inline-3124:381:2*/ inl_72:
+							;
+//line syntax/parse.ergo#ergo-inline-3112:366:3
+							goto inl_60
+							/*line syntax/parse.ergo#ergo-inline-3112:366:3*/
 						}
-						/*line syntax/parse.ergo#ergo-inline-3130:317:2*/ inl_78:
-						;
-//line syntax/parse.ergo#ergo-inline-3129:364:20
-//line syntax/parse.ergo#ergo-inline-3129:364:3
-						{
-							/*line syntax/parse.ergo#ergo-inline-3129:364:3*/ var message_14 string = (t_70 + v_169)
-//line syntax/parse.ergo#ergo-inline-3133:373:2
-							if t_69.failed {
-//line syntax/parse.ergo#ergo-inline-3133:374:3
-								goto inl_81
-								/*line syntax/parse.ergo#ergo-inline-3133:374:3*/
+						/*line syntax/parse.ergo#ergo-inline-3112:366:3*/
+					}
+					/*line syntax/parse.ergo#ergo-inline-3112:366:3*/ inl_60:
+					;
+//line syntax/parse_type.ergo:474:4
+//line syntax/parse_type.ergo:475:4
+					(p).next()
+					/*line syntax/parse_type.ergo:475:4*/
+				}
+				/*line syntax/parse_type.ergo:475:4*/
+			}
+			/*line syntax/parse_type.ergo:475:4*/
+		}
+//line syntax/parse_type.ergo:477:3
+		if (p.tk == RBrack) || (p.tk == Illegal) {
+//line syntax/parse_type.ergo:478:4
+			(p).next()
+			/*line syntax/parse_type.ergo:478:4*/
+		} else {
+//line syntax/parse_type.ergo:479:10
+			if n_3 != none {
+//line syntax/parse_type.ergo:480:4
+//line syntax/parse_type.ergo:480:4
+				{
+					/*line syntax/parse_type.ergo:480:4*/ var prefix_4 string = "expected \"]\", found "
+//line syntax/parse.ergo#ergo-inline-3132:363:2
+//line syntax/parse.ergo#ergo-inline-3132:363:5
+					v_176 := (p).loud()
+//line syntax/parse.ergo#ergo-inline-3132:363:2
+					if v_176 {
+//line syntax/parse.ergo#ergo-inline-3132:364:3
+						t_72 := p
+						/*line syntax/parse.ergo#ergo-inline-3132:364:3*/ t_73 := prefix_4
+//line syntax/parse.ergo#ergo-inline-3132:364:20
+						var v_177 string
+						/*line syntax/parse.ergo#ergo-inline-3132:364:20*/ {
+//line syntax/parse.ergo#ergo-inline-3133:307:2
+							var k_5 uint8 = p.tk
+//line syntax/parse.ergo#ergo-inline-3133:308:2
+							if k_5 == Semicolon {
+//line syntax/parse.ergo#ergo-inline-3133:309:3
+								var v_178 string
+//line syntax/parse.ergo#ergo-inline-3133:309:10
+//line syntax/parse.ergo#ergo-inline-3133:309:13
+								v_179 := (p).inserted(p.i)
+//line syntax/parse.ergo#ergo-inline-3133:309:10
+								if v_179 {
+//line syntax/parse.ergo#ergo-inline-3133:309:32
+									v_178 = "newline"
+									/*line syntax/parse.ergo#ergo-inline-3133:309:32*/
+								} else {
+//line syntax/parse.ergo#ergo-inline-3133:309:51
+									v_178 = "\";\""
+									/*line syntax/parse.ergo#ergo-inline-3133:309:51*/
+								}
+								/*line syntax/parse.ergo#ergo-inline-3133:309:51*/ v_177 = v_178
+								/*line syntax/parse.ergo#ergo-inline-3133:309:51*/ goto inl_81
+								/*line syntax/parse.ergo#ergo-inline-3133:309:51*/
 							}
-//line syntax/parse.ergo#ergo-inline-3133:376:2
-							a_12 := t_69.tk
-							/*line syntax/parse.ergo#ergo-inline-3133:376:2*/ i_12 := 0
-							/*line syntax/parse.ergo#ergo-inline-3133:376:2*/ i_12 = i_12*256 + int(a_12)
-							/*line syntax/parse.ergo#ergo-inline-3133:376:2*/ var v_180 int
-							/*line syntax/parse.ergo#ergo-inline-3133:376:2*/ if tabtokenHabitK[i_12].Ready() {
-								/*line syntax/parse.ergo#ergo-inline-3133:376:2*/ v_180 = tabtokenHabitV[i_12]
-								/*line syntax/parse.ergo#ergo-inline-3133:376:2*/
-							} else {
-								/*line syntax/parse.ergo#ergo-inline-3133:376:2*/ v_180 = tabtokenHabitFill(i_12, a_12)
-								/*line syntax/parse.ergo#ergo-inline-3133:376:2*/
+//line syntax/parse.ergo#ergo-inline-3133:311:2
+							if k_5 == EOF {
+//line syntax/parse.ergo#ergo-inline-3133:312:3
+								v_177 = "end of file"
+								/*line syntax/parse.ergo#ergo-inline-3133:312:3*/ goto inl_81
+								/*line syntax/parse.ergo#ergo-inline-3133:312:3*/
 							}
-//line syntax/parse.ergo#ergo-inline-3133:376:10
-							v_181 := v_180
-//line syntax/parse.ergo#ergo-inline-3133:376:2
-//line syntax/parse.ergo#ergo-inline-3133:377:2
-							if v_181 >= int(0) {
-//line syntax/parse.ergo#ergo-inline-3133:378:3
-								t_73 := t_69
-//line syntax/parse.ergo#ergo-inline-3133:378:12
-								v_182 := (t_69).pos()
-//line syntax/parse.ergo#ergo-inline-3133:378:3
-								t_74 := v_182
-//line syntax/parse.ergo#ergo-inline-3133:378:20
-								var v_183 int
-								/*line syntax/parse.ergo#ergo-inline-3133:378:20*/ {
-//line syntax/parse.ergo#ergo-inline-3134:210:33
-//line syntax/parse.ergo#ergo-inline-3134:210:33
-									var v_184 int
-									/*line syntax/parse.ergo#ergo-inline-3134:210:33*/ {
-										/*line syntax/parse.ergo#ergo-inline-3134:210:33*/ var j_15 int = t_69.i
+//line syntax/parse.ergo#ergo-inline-3133:314:2
+							if (((((((k_5 == Ident) || (k_5 == Int)) || (k_5 == Float)) || (k_5 == Duration)) || (k_5 == String_1)) || (k_5 == Rune)) || (k_5 == Path)) || (k_5 == StringHead) {
+//line syntax/parse.ergo#ergo-inline-3133:315:3
+//line syntax/parse.ergo#ergo-inline-3133:315:16
+								var v_180 string
+								/*line syntax/parse.ergo#ergo-inline-3133:315:16*/ {
+									/*line syntax/parse.ergo#ergo-inline-3133:315:16*/ var j_14 int = p.i
+//line syntax/parse.ergo#ergo-inline-3134:215:2
+									t_74 := p.src
+//line syntax/parse.ergo#ergo-inline-3134:215:16
+									v_181 := (p).tpos(j_14)
+//line syntax/parse.ergo#ergo-inline-3134:215:2
+									t_75 := v_181
+//line syntax/parse.ergo#ergo-inline-3134:215:27
+									var v_182 int
+									/*line syntax/parse.ergo#ergo-inline-3134:215:27*/ {
 //line syntax/parse.ergo#ergo-inline-3135:201:2
-										if j_15 >= t_69.nreal {
+										if j_14 >= p.nreal {
 //line syntax/parse.ergo#ergo-inline-3135:202:3
-											v_184 = t_69.vend
+											v_182 = p.vend
 											/*line syntax/parse.ergo#ergo-inline-3135:202:3*/ goto inl_83
 											/*line syntax/parse.ergo#ergo-inline-3135:202:3*/
 										}
 //line syntax/parse.ergo#ergo-inline-3135:204:2
-										v_184 = End(t_69.src /*line syntax/parse.ergo#ergo-inline-3135:204:13*/, t_69.kinds[j_15], int( /*line syntax/parse.ergo#ergo-inline-3135:204:29*/ t_69.starts[j_15]))
+										v_182 = End(p.src /*line syntax/parse.ergo#ergo-inline-3135:204:13*/, p.kinds[j_14], int( /*line syntax/parse.ergo#ergo-inline-3135:204:29*/ p.starts[j_14]))
 
 										/*line syntax/parse.ergo#ergo-inline-3135:204:2*/
 									}
 									/*line syntax/parse.ergo#ergo-inline-3135:204:2*/ inl_83:
 									;
-//line syntax/parse.ergo#ergo-inline-3134:210:33
-									v_183 = (v_184 - int( /*line syntax/parse.ergo#ergo-inline-3134:210:52*/ t_69.starts[t_69.i]))
-									/*line syntax/parse.ergo#ergo-inline-3134:210:33*/
-								}
-//line syntax/parse.ergo#ergo-inline-3133:378:20
-//line syntax/parse.ergo#ergo-inline-3133:378:3
-								{
-									/*line syntax/parse.ergo#ergo-inline-3133:378:3*/ var at_14 int = t_74
-									/*line syntax/parse.ergo#ergo-inline-3133:378:3*/ var length_10 int = v_183
-//line syntax/parse.ergo#ergo-inline-3136:384:55
-//line syntax/parse.ergo#ergo-inline-3136:384:55
-									{
-										/*line syntax/parse.ergo#ergo-inline-3136:384:55*/ var message_15 string = /*line syntax/parse.ergo#ergo-inline-3136:384:78*/ habitMessages[v_181]
-//line syntax/parse.ergo#ergo-inline-3137:354:66
-										(t_73).errorCode(CodeSyntax, at_14, length_10, message_15)
-										/*line syntax/parse.ergo#ergo-inline-3137:354:66*/
+//line syntax/parse.ergo#ergo-inline-3134:215:27
+									v_180 = /*line syntax/parse.ergo#ergo-inline-3134:215:10*/ t_74[t_75:v_182]
+//line syntax/parse.ergo#ergo-inline-3134:216:2
+									if (( /*line syntax/parse.ergo#ergo-inline-3134:216:5*/ p.kinds[j_14] == String_1) && (len(v_180) > int(0))) && ( /*line syntax/parse.ergo#ergo-inline-3134:216:43*/ v_180[int(0)] == uint8(96)) {
+//line syntax/parse.ergo#ergo-inline-3134:217:3
+//line syntax/parse.ergo#ergo-inline-3134:217:10
+										v_184 := dropCR(v_180)
+//line syntax/parse.ergo#ergo-inline-3134:217:3
+										v_180 = v_184
+										/*line syntax/parse.ergo#ergo-inline-3134:217:3*/ goto inl_82
+										/*line syntax/parse.ergo#ergo-inline-3134:217:3*/
 									}
-//line syntax/parse.ergo#ergo-inline-3136:384:55
-								}
-//line syntax/parse.ergo#ergo-inline-3133:378:3
-//line syntax/parse.ergo#ergo-inline-3133:379:3
-								goto inl_81
-								/*line syntax/parse.ergo#ergo-inline-3133:379:3*/
-							}
-//line syntax/parse.ergo#ergo-inline-3133:381:2
-							t_75 := t_69
-//line syntax/parse.ergo#ergo-inline-3133:381:13
-							v_186 := (t_69).pos()
-//line syntax/parse.ergo#ergo-inline-3133:381:2
-							t_76 := v_186
-//line syntax/parse.ergo#ergo-inline-3133:381:21
-							var v_187 int
-							/*line syntax/parse.ergo#ergo-inline-3133:381:21*/ {
-//line syntax/parse.ergo#ergo-inline-3138:210:33
-//line syntax/parse.ergo#ergo-inline-3138:210:33
-								var v_188 int
-								/*line syntax/parse.ergo#ergo-inline-3138:210:33*/ {
-									/*line syntax/parse.ergo#ergo-inline-3138:210:33*/ var j_16 int = t_69.i
-//line syntax/parse.ergo#ergo-inline-3139:201:2
-									if j_16 >= t_69.nreal {
-//line syntax/parse.ergo#ergo-inline-3139:202:3
-										v_188 = t_69.vend
-										/*line syntax/parse.ergo#ergo-inline-3139:202:3*/ goto inl_87
-										/*line syntax/parse.ergo#ergo-inline-3139:202:3*/
-									}
-//line syntax/parse.ergo#ergo-inline-3139:204:2
-									v_188 = End(t_69.src /*line syntax/parse.ergo#ergo-inline-3139:204:13*/, t_69.kinds[j_16], int( /*line syntax/parse.ergo#ergo-inline-3139:204:29*/ t_69.starts[j_16]))
+//line syntax/parse.ergo#ergo-inline-3134:219:2
 
-									/*line syntax/parse.ergo#ergo-inline-3139:204:2*/
+									/*line syntax/parse.ergo#ergo-inline-3134:219:2*/
 								}
-								/*line syntax/parse.ergo#ergo-inline-3139:204:2*/ inl_87:
+								/*line syntax/parse.ergo#ergo-inline-3134:219:2*/ inl_82:
 								;
-//line syntax/parse.ergo#ergo-inline-3138:210:33
-								v_187 = (v_188 - int( /*line syntax/parse.ergo#ergo-inline-3138:210:52*/ t_69.starts[t_69.i]))
-								/*line syntax/parse.ergo#ergo-inline-3138:210:33*/
+//line syntax/parse.ergo#ergo-inline-3133:315:16
+//line syntax/parse.ergo#ergo-inline-3133:315:10
+								v_185 := quote(v_180)
+//line syntax/parse.ergo#ergo-inline-3133:315:16
+								v_177 = v_185
+								/*line syntax/parse.ergo#ergo-inline-3133:315:16*/ goto inl_81
+								/*line syntax/parse.ergo#ergo-inline-3133:315:16*/
 							}
-//line syntax/parse.ergo#ergo-inline-3133:381:21
-//line syntax/parse.ergo#ergo-inline-3133:381:2
-							{
-								/*line syntax/parse.ergo#ergo-inline-3133:381:2*/ var at_15 int = t_76
-								/*line syntax/parse.ergo#ergo-inline-3133:381:2*/ var length_11 int = v_187
-//line syntax/parse.ergo#ergo-inline-3140:354:66
-								(t_75).errorCode(CodeSyntax, at_15, length_11, message_14)
-								/*line syntax/parse.ergo#ergo-inline-3140:354:66*/
-							}
-//line syntax/parse.ergo#ergo-inline-3133:381:2
+//line syntax/parse.ergo#ergo-inline-3133:317:2
+//line syntax/parse.ergo#ergo-inline-3133:317:8
+							v_186 := tokenName(k_5)
+//line syntax/parse.ergo#ergo-inline-3133:317:2
+							v_177 = quote(v_186)
+
+							/*line syntax/parse.ergo#ergo-inline-3133:317:2*/
 						}
-						/*line syntax/parse.ergo#ergo-inline-3133:381:2*/ inl_81:
+						/*line syntax/parse.ergo#ergo-inline-3133:317:2*/ inl_81:
 						;
-//line syntax/parse.ergo#ergo-inline-3129:364:3
-						goto inl_77
-						/*line syntax/parse.ergo#ergo-inline-3129:364:3*/
-					} else {
-//line syntax/parse.ergo#ergo-inline-3129:366:3
-//line syntax/parse.ergo#ergo-inline-3129:366:3
+//line syntax/parse.ergo#ergo-inline-3132:364:20
+//line syntax/parse.ergo#ergo-inline-3132:364:3
 						{
-							/*line syntax/parse.ergo#ergo-inline-3129:366:3*/ var message_16 string = ""
-//line syntax/parse.ergo#ergo-inline-3141:373:2
-							if p.failed {
-//line syntax/parse.ergo#ergo-inline-3141:374:3
-								goto inl_89
-								/*line syntax/parse.ergo#ergo-inline-3141:374:3*/
+							/*line syntax/parse.ergo#ergo-inline-3132:364:3*/ var message_14 string = (t_73 + v_177)
+//line syntax/parse.ergo#ergo-inline-3136:373:2
+							if t_72.failed {
+//line syntax/parse.ergo#ergo-inline-3136:374:3
+								goto inl_84
+								/*line syntax/parse.ergo#ergo-inline-3136:374:3*/
 							}
-//line syntax/parse.ergo#ergo-inline-3141:376:2
-							a_13 := p.tk
-							/*line syntax/parse.ergo#ergo-inline-3141:376:2*/ i_13 := 0
-							/*line syntax/parse.ergo#ergo-inline-3141:376:2*/ i_13 = i_13*256 + int(a_13)
-							/*line syntax/parse.ergo#ergo-inline-3141:376:2*/ var v_190 int
-							/*line syntax/parse.ergo#ergo-inline-3141:376:2*/ if tabtokenHabitK[i_13].Ready() {
-								/*line syntax/parse.ergo#ergo-inline-3141:376:2*/ v_190 = tabtokenHabitV[i_13]
-								/*line syntax/parse.ergo#ergo-inline-3141:376:2*/
+//line syntax/parse.ergo#ergo-inline-3136:376:2
+							a_12 := t_72.tk
+							/*line syntax/parse.ergo#ergo-inline-3136:376:2*/ i_12 := 0
+							/*line syntax/parse.ergo#ergo-inline-3136:376:2*/ i_12 = i_12*256 + int(a_12)
+							/*line syntax/parse.ergo#ergo-inline-3136:376:2*/ var v_188 int
+							/*line syntax/parse.ergo#ergo-inline-3136:376:2*/ if tabtokenHabitK[i_12].Ready() {
+								/*line syntax/parse.ergo#ergo-inline-3136:376:2*/ v_188 = tabtokenHabitV[i_12]
+								/*line syntax/parse.ergo#ergo-inline-3136:376:2*/
 							} else {
-								/*line syntax/parse.ergo#ergo-inline-3141:376:2*/ v_190 = tabtokenHabitFill(i_13, a_13)
-								/*line syntax/parse.ergo#ergo-inline-3141:376:2*/
+								/*line syntax/parse.ergo#ergo-inline-3136:376:2*/ v_188 = tabtokenHabitFill(i_12, a_12)
+								/*line syntax/parse.ergo#ergo-inline-3136:376:2*/
 							}
-//line syntax/parse.ergo#ergo-inline-3141:376:10
-							v_191 := v_190
-//line syntax/parse.ergo#ergo-inline-3141:376:2
-//line syntax/parse.ergo#ergo-inline-3141:377:2
-							if v_191 >= int(0) {
-//line syntax/parse.ergo#ergo-inline-3141:378:3
-								t_77 := p
-//line syntax/parse.ergo#ergo-inline-3141:378:12
-								v_192 := (p).pos()
-//line syntax/parse.ergo#ergo-inline-3141:378:3
-								t_78 := v_192
-//line syntax/parse.ergo#ergo-inline-3141:378:20
-								var v_193 int
-								/*line syntax/parse.ergo#ergo-inline-3141:378:20*/ {
-//line syntax/parse.ergo#ergo-inline-3142:210:33
-//line syntax/parse.ergo#ergo-inline-3142:210:33
-									var v_194 int
-									/*line syntax/parse.ergo#ergo-inline-3142:210:33*/ {
-										/*line syntax/parse.ergo#ergo-inline-3142:210:33*/ var j_17 int = p.i
-//line syntax/parse.ergo#ergo-inline-3143:201:2
-										if j_17 >= p.nreal {
-//line syntax/parse.ergo#ergo-inline-3143:202:3
-											v_194 = p.vend
-											/*line syntax/parse.ergo#ergo-inline-3143:202:3*/ goto inl_91
-											/*line syntax/parse.ergo#ergo-inline-3143:202:3*/
+//line syntax/parse.ergo#ergo-inline-3136:376:10
+							v_189 := v_188
+//line syntax/parse.ergo#ergo-inline-3136:376:2
+//line syntax/parse.ergo#ergo-inline-3136:377:2
+							if v_189 >= int(0) {
+//line syntax/parse.ergo#ergo-inline-3136:378:3
+								t_76 := t_72
+//line syntax/parse.ergo#ergo-inline-3136:378:12
+								v_190 := (t_72).pos()
+//line syntax/parse.ergo#ergo-inline-3136:378:3
+								t_77 := v_190
+//line syntax/parse.ergo#ergo-inline-3136:378:20
+								var v_191 int
+								/*line syntax/parse.ergo#ergo-inline-3136:378:20*/ {
+//line syntax/parse.ergo#ergo-inline-3137:210:33
+//line syntax/parse.ergo#ergo-inline-3137:210:33
+									var v_192 int
+									/*line syntax/parse.ergo#ergo-inline-3137:210:33*/ {
+										/*line syntax/parse.ergo#ergo-inline-3137:210:33*/ var j_15 int = t_72.i
+//line syntax/parse.ergo#ergo-inline-3138:201:2
+										if j_15 >= t_72.nreal {
+//line syntax/parse.ergo#ergo-inline-3138:202:3
+											v_192 = t_72.vend
+											/*line syntax/parse.ergo#ergo-inline-3138:202:3*/ goto inl_86
+											/*line syntax/parse.ergo#ergo-inline-3138:202:3*/
 										}
-//line syntax/parse.ergo#ergo-inline-3143:204:2
-										v_194 = End(p.src /*line syntax/parse.ergo#ergo-inline-3143:204:13*/, p.kinds[j_17], int( /*line syntax/parse.ergo#ergo-inline-3143:204:29*/ p.starts[j_17]))
+//line syntax/parse.ergo#ergo-inline-3138:204:2
+										v_192 = End(t_72.src /*line syntax/parse.ergo#ergo-inline-3138:204:13*/, t_72.kinds[j_15], int( /*line syntax/parse.ergo#ergo-inline-3138:204:29*/ t_72.starts[j_15]))
 
-										/*line syntax/parse.ergo#ergo-inline-3143:204:2*/
+										/*line syntax/parse.ergo#ergo-inline-3138:204:2*/
 									}
-									/*line syntax/parse.ergo#ergo-inline-3143:204:2*/ inl_91:
+									/*line syntax/parse.ergo#ergo-inline-3138:204:2*/ inl_86:
 									;
-//line syntax/parse.ergo#ergo-inline-3142:210:33
-									v_193 = (v_194 - int( /*line syntax/parse.ergo#ergo-inline-3142:210:52*/ p.starts[p.i]))
-									/*line syntax/parse.ergo#ergo-inline-3142:210:33*/
+//line syntax/parse.ergo#ergo-inline-3137:210:33
+									v_191 = (v_192 - int( /*line syntax/parse.ergo#ergo-inline-3137:210:52*/ t_72.starts[t_72.i]))
+									/*line syntax/parse.ergo#ergo-inline-3137:210:33*/
 								}
-//line syntax/parse.ergo#ergo-inline-3141:378:20
-//line syntax/parse.ergo#ergo-inline-3141:378:3
+//line syntax/parse.ergo#ergo-inline-3136:378:20
+//line syntax/parse.ergo#ergo-inline-3136:378:3
 								{
-									/*line syntax/parse.ergo#ergo-inline-3141:378:3*/ var at_16 int = t_78
-									/*line syntax/parse.ergo#ergo-inline-3141:378:3*/ var length_12 int = v_193
-//line syntax/parse.ergo#ergo-inline-3144:384:55
-//line syntax/parse.ergo#ergo-inline-3144:384:55
+									/*line syntax/parse.ergo#ergo-inline-3136:378:3*/ var at_16 int = t_77
+									/*line syntax/parse.ergo#ergo-inline-3136:378:3*/ var length_11 int = v_191
+//line syntax/parse.ergo#ergo-inline-3139:384:55
+//line syntax/parse.ergo#ergo-inline-3139:384:55
 									{
-										/*line syntax/parse.ergo#ergo-inline-3144:384:55*/ var message_17 string = /*line syntax/parse.ergo#ergo-inline-3144:384:78*/ habitMessages[v_191]
-//line syntax/parse.ergo#ergo-inline-3145:354:66
-										(t_77).errorCode(CodeSyntax, at_16, length_12, message_17)
-										/*line syntax/parse.ergo#ergo-inline-3145:354:66*/
+										/*line syntax/parse.ergo#ergo-inline-3139:384:55*/ var message_15 string = /*line syntax/parse.ergo#ergo-inline-3139:384:78*/ habitMessages[v_189]
+//line syntax/parse.ergo#ergo-inline-3140:354:66
+										(t_76).errorCode(CodeSyntax, at_16, length_11, message_15)
+										/*line syntax/parse.ergo#ergo-inline-3140:354:66*/
 									}
-//line syntax/parse.ergo#ergo-inline-3144:384:55
+//line syntax/parse.ergo#ergo-inline-3139:384:55
 								}
-//line syntax/parse.ergo#ergo-inline-3141:378:3
-//line syntax/parse.ergo#ergo-inline-3141:379:3
-								goto inl_89
-								/*line syntax/parse.ergo#ergo-inline-3141:379:3*/
+//line syntax/parse.ergo#ergo-inline-3136:378:3
+//line syntax/parse.ergo#ergo-inline-3136:379:3
+								goto inl_84
+								/*line syntax/parse.ergo#ergo-inline-3136:379:3*/
 							}
-//line syntax/parse.ergo#ergo-inline-3141:381:2
-							t_79 := p
-//line syntax/parse.ergo#ergo-inline-3141:381:13
-							v_196 := (p).pos()
-//line syntax/parse.ergo#ergo-inline-3141:381:2
-							t_80 := v_196
-//line syntax/parse.ergo#ergo-inline-3141:381:21
-							var v_197 int
-							/*line syntax/parse.ergo#ergo-inline-3141:381:21*/ {
-//line syntax/parse.ergo#ergo-inline-3146:210:33
-//line syntax/parse.ergo#ergo-inline-3146:210:33
-								var v_198 int
-								/*line syntax/parse.ergo#ergo-inline-3146:210:33*/ {
-									/*line syntax/parse.ergo#ergo-inline-3146:210:33*/ var j_18 int = p.i
-//line syntax/parse.ergo#ergo-inline-3147:201:2
-									if j_18 >= p.nreal {
-//line syntax/parse.ergo#ergo-inline-3147:202:3
-										v_198 = p.vend
-										/*line syntax/parse.ergo#ergo-inline-3147:202:3*/ goto inl_95
-										/*line syntax/parse.ergo#ergo-inline-3147:202:3*/
+//line syntax/parse.ergo#ergo-inline-3136:381:2
+							t_78 := t_72
+//line syntax/parse.ergo#ergo-inline-3136:381:13
+							v_194 := (t_72).pos()
+//line syntax/parse.ergo#ergo-inline-3136:381:2
+							t_79 := v_194
+//line syntax/parse.ergo#ergo-inline-3136:381:21
+							var v_195 int
+							/*line syntax/parse.ergo#ergo-inline-3136:381:21*/ {
+//line syntax/parse.ergo#ergo-inline-3141:210:33
+//line syntax/parse.ergo#ergo-inline-3141:210:33
+								var v_196 int
+								/*line syntax/parse.ergo#ergo-inline-3141:210:33*/ {
+									/*line syntax/parse.ergo#ergo-inline-3141:210:33*/ var j_16 int = t_72.i
+//line syntax/parse.ergo#ergo-inline-3142:201:2
+									if j_16 >= t_72.nreal {
+//line syntax/parse.ergo#ergo-inline-3142:202:3
+										v_196 = t_72.vend
+										/*line syntax/parse.ergo#ergo-inline-3142:202:3*/ goto inl_90
+										/*line syntax/parse.ergo#ergo-inline-3142:202:3*/
 									}
-//line syntax/parse.ergo#ergo-inline-3147:204:2
-									v_198 = End(p.src /*line syntax/parse.ergo#ergo-inline-3147:204:13*/, p.kinds[j_18], int( /*line syntax/parse.ergo#ergo-inline-3147:204:29*/ p.starts[j_18]))
+//line syntax/parse.ergo#ergo-inline-3142:204:2
+									v_196 = End(t_72.src /*line syntax/parse.ergo#ergo-inline-3142:204:13*/, t_72.kinds[j_16], int( /*line syntax/parse.ergo#ergo-inline-3142:204:29*/ t_72.starts[j_16]))
 
-									/*line syntax/parse.ergo#ergo-inline-3147:204:2*/
+									/*line syntax/parse.ergo#ergo-inline-3142:204:2*/
 								}
-								/*line syntax/parse.ergo#ergo-inline-3147:204:2*/ inl_95:
+								/*line syntax/parse.ergo#ergo-inline-3142:204:2*/ inl_90:
 								;
-//line syntax/parse.ergo#ergo-inline-3146:210:33
-								v_197 = (v_198 - int( /*line syntax/parse.ergo#ergo-inline-3146:210:52*/ p.starts[p.i]))
-								/*line syntax/parse.ergo#ergo-inline-3146:210:33*/
+//line syntax/parse.ergo#ergo-inline-3141:210:33
+								v_195 = (v_196 - int( /*line syntax/parse.ergo#ergo-inline-3141:210:52*/ t_72.starts[t_72.i]))
+								/*line syntax/parse.ergo#ergo-inline-3141:210:33*/
 							}
-//line syntax/parse.ergo#ergo-inline-3141:381:21
-//line syntax/parse.ergo#ergo-inline-3141:381:2
+//line syntax/parse.ergo#ergo-inline-3136:381:21
+//line syntax/parse.ergo#ergo-inline-3136:381:2
 							{
-								/*line syntax/parse.ergo#ergo-inline-3141:381:2*/ var at_17 int = t_80
-								/*line syntax/parse.ergo#ergo-inline-3141:381:2*/ var length_13 int = v_197
-//line syntax/parse.ergo#ergo-inline-3148:354:66
-								(t_79).errorCode(CodeSyntax, at_17, length_13, message_16)
-								/*line syntax/parse.ergo#ergo-inline-3148:354:66*/
+								/*line syntax/parse.ergo#ergo-inline-3136:381:2*/ var at_17 int = t_79
+								/*line syntax/parse.ergo#ergo-inline-3136:381:2*/ var length_12 int = v_195
+//line syntax/parse.ergo#ergo-inline-3143:354:66
+								(t_78).errorCode(CodeSyntax, at_17, length_12, message_14)
+								/*line syntax/parse.ergo#ergo-inline-3143:354:66*/
 							}
-//line syntax/parse.ergo#ergo-inline-3141:381:2
+//line syntax/parse.ergo#ergo-inline-3136:381:2
 						}
-						/*line syntax/parse.ergo#ergo-inline-3141:381:2*/ inl_89:
+						/*line syntax/parse.ergo#ergo-inline-3136:381:2*/ inl_84:
 						;
-//line syntax/parse.ergo#ergo-inline-3129:366:3
-						goto inl_77
-						/*line syntax/parse.ergo#ergo-inline-3129:366:3*/
-					}
-					/*line syntax/parse.ergo#ergo-inline-3129:366:3*/
-				}
-				/*line syntax/parse.ergo#ergo-inline-3129:366:3*/ inl_77:
-//line syntax/parse_type.ergo:474:4
-			}
-			/*line syntax/parse_type.ergo:474:4*/
-		}
-//line syntax/parse_type.ergo:476:3
-//line syntax/parse_type.ergo:476:13
-		v_200 := (p).parseType(ctx)
-//line syntax/parse_type.ergo:476:3
-//line syntax/parse_type.ergo:477:3
-//line syntax/parse_type.ergo:477:10
-		var v_201 uint32
-		/*line syntax/parse_type.ergo:477:10*/ {
-			/*line syntax/parse_type.ergo:477:10*/ var t_81 *Tree = (&p.t)
-			/*line syntax/parse_type.ergo:477:10*/ var tok_4 uint32 = uint32(lb)
-			/*line syntax/parse_type.ergo:477:10*/ var b_13 uint32 = n_3
-//line syntax/tree.ergo#ergo-inline-3149:130:2
-			var i_14 int = t_81.n
-//line syntax/tree.ergo#ergo-inline-3149:131:2
-			if i_14 >= len(t_81.kind) {
-//line syntax/tree.ergo#ergo-inline-3149:132:3
-//line syntax/tree.ergo#ergo-inline-3149:132:3
-				{
-//line syntax/tree.ergo#ergo-inline-3150:152:2
-					var n_4 int = len(t_81.kind)
-//line syntax/tree.ergo#ergo-inline-3150:153:2
-					t_82 := t_81.kind
-//line syntax/tree.ergo#ergo-inline-3150:153:36
-					v_202 := zeros8(n_4)
-//line syntax/tree.ergo#ergo-inline-3150:153:2
-//line syntax/tree.ergo#ergo-inline-3150:153:11
-					v_203 := append(t_82, v_202...)
-//line syntax/tree.ergo#ergo-inline-3150:153:2
-					t_81.kind = v_203
-//line syntax/tree.ergo#ergo-inline-3150:154:2
-					t_83 := t_81.tok
-//line syntax/tree.ergo#ergo-inline-3150:154:34
-					v_204 := zeros32(n_4)
-//line syntax/tree.ergo#ergo-inline-3150:154:2
-//line syntax/tree.ergo#ergo-inline-3150:154:10
-					v_205 := append(t_83, v_204...)
-//line syntax/tree.ergo#ergo-inline-3150:154:2
-					t_81.tok = v_205
-//line syntax/tree.ergo#ergo-inline-3150:155:2
-					t_84 := t_81.a
-//line syntax/tree.ergo#ergo-inline-3150:155:30
-					v_206 := zeros32(n_4)
-//line syntax/tree.ergo#ergo-inline-3150:155:2
-//line syntax/tree.ergo#ergo-inline-3150:155:8
-					v_207 := append(t_84, v_206...)
-//line syntax/tree.ergo#ergo-inline-3150:155:2
-					t_81.a = v_207
-//line syntax/tree.ergo#ergo-inline-3150:156:2
-					t_85 := t_81.b
-//line syntax/tree.ergo#ergo-inline-3150:156:30
-					v_208 := zeros32(n_4)
-//line syntax/tree.ergo#ergo-inline-3150:156:2
-//line syntax/tree.ergo#ergo-inline-3150:156:8
-					v_209 := append(t_85, v_208...)
-//line syntax/tree.ergo#ergo-inline-3150:156:2
-					t_81.b = v_209
-					/*line syntax/tree.ergo#ergo-inline-3150:156:2*/
-				}
-//line syntax/tree.ergo#ergo-inline-3149:132:3
-			}
-//line syntax/tree.ergo#ergo-inline-3149:134:2
-			t_81.kind[i_14] = KArrayType
-//line syntax/tree.ergo#ergo-inline-3149:135:2
-			t_81.tok[i_14] = tok_4
-//line syntax/tree.ergo#ergo-inline-3149:136:2
-			t_81.a[i_14] = v_200
-//line syntax/tree.ergo#ergo-inline-3149:137:2
-			t_81.b[i_14] = b_13
-//line syntax/tree.ergo#ergo-inline-3149:138:2
-			t_86 := i_14
-//line syntax/tree.ergo#ergo-inline-3149:138:10
-			var v_210 int
-			/*line syntax/tree.ergo#ergo-inline-3149:138:10*/ {
-				/*line syntax/tree.ergo#ergo-inline-3149:138:10*/ var c_4 Count[Node] = t_81.ids
-				/*line syntax/tree.ergo#ergo-inline-3149:138:10*/ v_210 = int(c_4.n)
-				/*line syntax/tree.ergo#ergo-inline-3149:138:10*/
-			}
-			/*line syntax/tree.ergo#ergo-inline-3149:138:10*/ if t_86 == v_210 {
-//line syntax/tree.ergo#ergo-inline-3149:139:3
-//line syntax/tree.ergo#ergo-inline-3149:139:11
-				var v_211 ID[Node]
-				/*line syntax/tree.ergo#ergo-inline-3149:139:11*/ {
-					/*line syntax/tree.ergo#ergo-inline-3149:139:11*/ var c_5 *Count[Node] = (&t_81.ids)
+//line syntax/parse.ergo#ergo-inline-3132:364:3
+						goto inl_80
+						/*line syntax/parse.ergo#ergo-inline-3132:364:3*/
+					} else {
+//line syntax/parse.ergo#ergo-inline-3132:366:3
+//line syntax/parse.ergo#ergo-inline-3132:366:3
+						{
+							/*line syntax/parse.ergo#ergo-inline-3132:366:3*/ var message_16 string = ""
+//line syntax/parse.ergo#ergo-inline-3144:373:2
+							if p.failed {
+//line syntax/parse.ergo#ergo-inline-3144:374:3
+								goto inl_92
+								/*line syntax/parse.ergo#ergo-inline-3144:374:3*/
+							}
+//line syntax/parse.ergo#ergo-inline-3144:376:2
+							a_13 := p.tk
+							/*line syntax/parse.ergo#ergo-inline-3144:376:2*/ i_13 := 0
+							/*line syntax/parse.ergo#ergo-inline-3144:376:2*/ i_13 = i_13*256 + int(a_13)
+							/*line syntax/parse.ergo#ergo-inline-3144:376:2*/ var v_198 int
+							/*line syntax/parse.ergo#ergo-inline-3144:376:2*/ if tabtokenHabitK[i_13].Ready() {
+								/*line syntax/parse.ergo#ergo-inline-3144:376:2*/ v_198 = tabtokenHabitV[i_13]
+								/*line syntax/parse.ergo#ergo-inline-3144:376:2*/
+							} else {
+								/*line syntax/parse.ergo#ergo-inline-3144:376:2*/ v_198 = tabtokenHabitFill(i_13, a_13)
+								/*line syntax/parse.ergo#ergo-inline-3144:376:2*/
+							}
+//line syntax/parse.ergo#ergo-inline-3144:376:10
+							v_199 := v_198
+//line syntax/parse.ergo#ergo-inline-3144:376:2
+//line syntax/parse.ergo#ergo-inline-3144:377:2
+							if v_199 >= int(0) {
+//line syntax/parse.ergo#ergo-inline-3144:378:3
+								t_80 := p
+//line syntax/parse.ergo#ergo-inline-3144:378:12
+								v_200 := (p).pos()
+//line syntax/parse.ergo#ergo-inline-3144:378:3
+								t_81 := v_200
+//line syntax/parse.ergo#ergo-inline-3144:378:20
+								var v_201 int
+								/*line syntax/parse.ergo#ergo-inline-3144:378:20*/ {
+//line syntax/parse.ergo#ergo-inline-3145:210:33
+//line syntax/parse.ergo#ergo-inline-3145:210:33
+									var v_202 int
+									/*line syntax/parse.ergo#ergo-inline-3145:210:33*/ {
+										/*line syntax/parse.ergo#ergo-inline-3145:210:33*/ var j_17 int = p.i
+//line syntax/parse.ergo#ergo-inline-3146:201:2
+										if j_17 >= p.nreal {
+//line syntax/parse.ergo#ergo-inline-3146:202:3
+											v_202 = p.vend
+											/*line syntax/parse.ergo#ergo-inline-3146:202:3*/ goto inl_94
+											/*line syntax/parse.ergo#ergo-inline-3146:202:3*/
+										}
+//line syntax/parse.ergo#ergo-inline-3146:204:2
+										v_202 = End(p.src /*line syntax/parse.ergo#ergo-inline-3146:204:13*/, p.kinds[j_17], int( /*line syntax/parse.ergo#ergo-inline-3146:204:29*/ p.starts[j_17]))
 
-					/*line syntax/tree.ergo#ergo-inline-3149:139:11*/
-					{
-						/*line syntax/tree.ergo#ergo-inline-3149:139:11*/ var n_5 int = int(c_5.n)
-						/*line syntax/tree.ergo#ergo-inline-3149:139:11*/ if n_5 >= int(ergo.Let(limit)) {
-							/*line syntax/tree.ergo#ergo-inline-3149:139:11*/ panic(ergo.UnreachableAt(full, "std/dense/dense.ergo:71:3"))
-							/*line syntax/tree.ergo#ergo-inline-3149:139:11*/
+										/*line syntax/parse.ergo#ergo-inline-3146:204:2*/
+									}
+									/*line syntax/parse.ergo#ergo-inline-3146:204:2*/ inl_94:
+									;
+//line syntax/parse.ergo#ergo-inline-3145:210:33
+									v_201 = (v_202 - int( /*line syntax/parse.ergo#ergo-inline-3145:210:52*/ p.starts[p.i]))
+									/*line syntax/parse.ergo#ergo-inline-3145:210:33*/
+								}
+//line syntax/parse.ergo#ergo-inline-3144:378:20
+//line syntax/parse.ergo#ergo-inline-3144:378:3
+								{
+									/*line syntax/parse.ergo#ergo-inline-3144:378:3*/ var at_18 int = t_81
+									/*line syntax/parse.ergo#ergo-inline-3144:378:3*/ var length_13 int = v_201
+//line syntax/parse.ergo#ergo-inline-3147:384:55
+//line syntax/parse.ergo#ergo-inline-3147:384:55
+									{
+										/*line syntax/parse.ergo#ergo-inline-3147:384:55*/ var message_17 string = /*line syntax/parse.ergo#ergo-inline-3147:384:78*/ habitMessages[v_199]
+//line syntax/parse.ergo#ergo-inline-3148:354:66
+										(t_80).errorCode(CodeSyntax, at_18, length_13, message_17)
+										/*line syntax/parse.ergo#ergo-inline-3148:354:66*/
+									}
+//line syntax/parse.ergo#ergo-inline-3147:384:55
+								}
+//line syntax/parse.ergo#ergo-inline-3144:378:3
+//line syntax/parse.ergo#ergo-inline-3144:379:3
+								goto inl_92
+								/*line syntax/parse.ergo#ergo-inline-3144:379:3*/
+							}
+//line syntax/parse.ergo#ergo-inline-3144:381:2
+							t_82 := p
+//line syntax/parse.ergo#ergo-inline-3144:381:13
+							v_204 := (p).pos()
+//line syntax/parse.ergo#ergo-inline-3144:381:2
+							t_83 := v_204
+//line syntax/parse.ergo#ergo-inline-3144:381:21
+							var v_205 int
+							/*line syntax/parse.ergo#ergo-inline-3144:381:21*/ {
+//line syntax/parse.ergo#ergo-inline-3149:210:33
+//line syntax/parse.ergo#ergo-inline-3149:210:33
+								var v_206 int
+								/*line syntax/parse.ergo#ergo-inline-3149:210:33*/ {
+									/*line syntax/parse.ergo#ergo-inline-3149:210:33*/ var j_18 int = p.i
+//line syntax/parse.ergo#ergo-inline-3150:201:2
+									if j_18 >= p.nreal {
+//line syntax/parse.ergo#ergo-inline-3150:202:3
+										v_206 = p.vend
+										/*line syntax/parse.ergo#ergo-inline-3150:202:3*/ goto inl_98
+										/*line syntax/parse.ergo#ergo-inline-3150:202:3*/
+									}
+//line syntax/parse.ergo#ergo-inline-3150:204:2
+									v_206 = End(p.src /*line syntax/parse.ergo#ergo-inline-3150:204:13*/, p.kinds[j_18], int( /*line syntax/parse.ergo#ergo-inline-3150:204:29*/ p.starts[j_18]))
+
+									/*line syntax/parse.ergo#ergo-inline-3150:204:2*/
+								}
+								/*line syntax/parse.ergo#ergo-inline-3150:204:2*/ inl_98:
+								;
+//line syntax/parse.ergo#ergo-inline-3149:210:33
+								v_205 = (v_206 - int( /*line syntax/parse.ergo#ergo-inline-3149:210:52*/ p.starts[p.i]))
+								/*line syntax/parse.ergo#ergo-inline-3149:210:33*/
+							}
+//line syntax/parse.ergo#ergo-inline-3144:381:21
+//line syntax/parse.ergo#ergo-inline-3144:381:2
+							{
+								/*line syntax/parse.ergo#ergo-inline-3144:381:2*/ var at_19 int = t_83
+								/*line syntax/parse.ergo#ergo-inline-3144:381:2*/ var length_14 int = v_205
+//line syntax/parse.ergo#ergo-inline-3151:354:66
+								(t_82).errorCode(CodeSyntax, at_19, length_14, message_16)
+								/*line syntax/parse.ergo#ergo-inline-3151:354:66*/
+							}
+//line syntax/parse.ergo#ergo-inline-3144:381:2
 						}
-						/*line syntax/tree.ergo#ergo-inline-3149:139:11*/ v_211 = ID[Node]{n: uint32(n_5)}
-						/*line syntax/tree.ergo#ergo-inline-3149:139:11*/
+						/*line syntax/parse.ergo#ergo-inline-3144:381:2*/ inl_92:
+						;
+//line syntax/parse.ergo#ergo-inline-3132:366:3
+						goto inl_80
+						/*line syntax/parse.ergo#ergo-inline-3132:366:3*/
 					}
-					/*line syntax/tree.ergo#ergo-inline-3149:139:11*/ c_5.n = (c_5.n + uint32(1))
-
-					/*line syntax/tree.ergo#ergo-inline-3149:139:11*/
+					/*line syntax/parse.ergo#ergo-inline-3132:366:3*/
 				}
-				/*line syntax/tree.ergo#ergo-inline-3149:139:11*/ _ = v_211
-				/*line syntax/tree.ergo#ergo-inline-3149:139:11*/
+				/*line syntax/parse.ergo#ergo-inline-3132:366:3*/ inl_80:
+//line syntax/parse_type.ergo:480:4
 			}
-//line syntax/tree.ergo#ergo-inline-3149:141:2
-			t_81.n = (i_14 + int(1))
-//line syntax/tree.ergo#ergo-inline-3149:142:2
-			v_201 = uint32(i_14)
-			/*line syntax/tree.ergo#ergo-inline-3149:142:2*/
+			/*line syntax/parse_type.ergo:480:4*/
 		}
-//line syntax/parse_type.ergo:477:10
-		return v_201
-		/*line syntax/parse_type.ergo:477:10*/
-	}
-//line syntax/parse_type.ergo:481:2
-	if (k == Mul) || (k == Mut) {
 //line syntax/parse_type.ergo:482:3
-		var star int = p.i
+//line syntax/parse_type.ergo:482:13
+		v_208 := (p).parseType(ctx)
+//line syntax/parse_type.ergo:482:3
 //line syntax/parse_type.ergo:483:3
-		(p).next()
-//line syntax/parse_type.ergo:484:3
-//line syntax/parse_type.ergo:484:11
-		v_213 := (p).parseType(ctx)
-//line syntax/parse_type.ergo:484:3
-//line syntax/parse_type.ergo:485:3
-//line syntax/parse_type.ergo:485:10
-		var v_214 uint32
-		/*line syntax/parse_type.ergo:485:10*/ {
-			/*line syntax/parse_type.ergo:485:10*/ var t_87 *Tree = (&p.t)
-			/*line syntax/parse_type.ergo:485:10*/ var tok_5 uint32 = uint32(star)
-//line syntax/tree.ergo#ergo-inline-3153:130:2
-			var i_15 int = t_87.n
-//line syntax/tree.ergo#ergo-inline-3153:131:2
-			if i_15 >= len(t_87.kind) {
-//line syntax/tree.ergo#ergo-inline-3153:132:3
-//line syntax/tree.ergo#ergo-inline-3153:132:3
+//line syntax/parse_type.ergo:483:10
+		var v_209 uint32
+		/*line syntax/parse_type.ergo:483:10*/ {
+			/*line syntax/parse_type.ergo:483:10*/ var t_84 *Tree = (&p.t)
+			/*line syntax/parse_type.ergo:483:10*/ var tok_4 uint32 = uint32(lb)
+			/*line syntax/parse_type.ergo:483:10*/ var b_15 uint32 = n_3
+//line syntax/tree.ergo#ergo-inline-3152:130:2
+			var i_14 int = t_84.n
+//line syntax/tree.ergo#ergo-inline-3152:131:2
+			if i_14 >= len(t_84.kind) {
+//line syntax/tree.ergo#ergo-inline-3152:132:3
+//line syntax/tree.ergo#ergo-inline-3152:132:3
 				{
-//line syntax/tree.ergo#ergo-inline-3154:152:2
-					var n_6 int = len(t_87.kind)
-//line syntax/tree.ergo#ergo-inline-3154:153:2
-					t_88 := t_87.kind
-//line syntax/tree.ergo#ergo-inline-3154:153:36
-					v_215 := zeros8(n_6)
-//line syntax/tree.ergo#ergo-inline-3154:153:2
-//line syntax/tree.ergo#ergo-inline-3154:153:11
-					v_216 := append(t_88, v_215...)
-//line syntax/tree.ergo#ergo-inline-3154:153:2
-					t_87.kind = v_216
-//line syntax/tree.ergo#ergo-inline-3154:154:2
-					t_89 := t_87.tok
-//line syntax/tree.ergo#ergo-inline-3154:154:34
-					v_217 := zeros32(n_6)
-//line syntax/tree.ergo#ergo-inline-3154:154:2
-//line syntax/tree.ergo#ergo-inline-3154:154:10
-					v_218 := append(t_89, v_217...)
-//line syntax/tree.ergo#ergo-inline-3154:154:2
-					t_87.tok = v_218
-//line syntax/tree.ergo#ergo-inline-3154:155:2
-					t_90 := t_87.a
-//line syntax/tree.ergo#ergo-inline-3154:155:30
-					v_219 := zeros32(n_6)
-//line syntax/tree.ergo#ergo-inline-3154:155:2
-//line syntax/tree.ergo#ergo-inline-3154:155:8
-					v_220 := append(t_90, v_219...)
-//line syntax/tree.ergo#ergo-inline-3154:155:2
-					t_87.a = v_220
-//line syntax/tree.ergo#ergo-inline-3154:156:2
-					t_91 := t_87.b
-//line syntax/tree.ergo#ergo-inline-3154:156:30
-					v_221 := zeros32(n_6)
-//line syntax/tree.ergo#ergo-inline-3154:156:2
-//line syntax/tree.ergo#ergo-inline-3154:156:8
-					v_222 := append(t_91, v_221...)
-//line syntax/tree.ergo#ergo-inline-3154:156:2
-					t_87.b = v_222
-					/*line syntax/tree.ergo#ergo-inline-3154:156:2*/
+//line syntax/tree.ergo#ergo-inline-3153:152:2
+					var n_4 int = len(t_84.kind)
+//line syntax/tree.ergo#ergo-inline-3153:153:2
+					t_85 := t_84.kind
+//line syntax/tree.ergo#ergo-inline-3153:153:36
+					v_210 := zeros8(n_4)
+//line syntax/tree.ergo#ergo-inline-3153:153:2
+//line syntax/tree.ergo#ergo-inline-3153:153:11
+					v_211 := append(t_85, v_210...)
+//line syntax/tree.ergo#ergo-inline-3153:153:2
+					t_84.kind = v_211
+//line syntax/tree.ergo#ergo-inline-3153:154:2
+					t_86 := t_84.tok
+//line syntax/tree.ergo#ergo-inline-3153:154:34
+					v_212 := zeros32(n_4)
+//line syntax/tree.ergo#ergo-inline-3153:154:2
+//line syntax/tree.ergo#ergo-inline-3153:154:10
+					v_213 := append(t_86, v_212...)
+//line syntax/tree.ergo#ergo-inline-3153:154:2
+					t_84.tok = v_213
+//line syntax/tree.ergo#ergo-inline-3153:155:2
+					t_87 := t_84.a
+//line syntax/tree.ergo#ergo-inline-3153:155:30
+					v_214 := zeros32(n_4)
+//line syntax/tree.ergo#ergo-inline-3153:155:2
+//line syntax/tree.ergo#ergo-inline-3153:155:8
+					v_215 := append(t_87, v_214...)
+//line syntax/tree.ergo#ergo-inline-3153:155:2
+					t_84.a = v_215
+//line syntax/tree.ergo#ergo-inline-3153:156:2
+					t_88 := t_84.b
+//line syntax/tree.ergo#ergo-inline-3153:156:30
+					v_216 := zeros32(n_4)
+//line syntax/tree.ergo#ergo-inline-3153:156:2
+//line syntax/tree.ergo#ergo-inline-3153:156:8
+					v_217 := append(t_88, v_216...)
+//line syntax/tree.ergo#ergo-inline-3153:156:2
+					t_84.b = v_217
+					/*line syntax/tree.ergo#ergo-inline-3153:156:2*/
 				}
-//line syntax/tree.ergo#ergo-inline-3153:132:3
+//line syntax/tree.ergo#ergo-inline-3152:132:3
 			}
-//line syntax/tree.ergo#ergo-inline-3153:134:2
-			t_87.kind[i_15] = KStarExpr
-//line syntax/tree.ergo#ergo-inline-3153:135:2
-			t_87.tok[i_15] = tok_5
-//line syntax/tree.ergo#ergo-inline-3153:136:2
-			t_87.a[i_15] = v_213
-//line syntax/tree.ergo#ergo-inline-3153:137:2
-			t_87.b[i_15] = none
-//line syntax/tree.ergo#ergo-inline-3153:138:2
-			t_92 := i_15
-//line syntax/tree.ergo#ergo-inline-3153:138:10
-			var v_223 int
-			/*line syntax/tree.ergo#ergo-inline-3153:138:10*/ {
-				/*line syntax/tree.ergo#ergo-inline-3153:138:10*/ var c_6 Count[Node] = t_87.ids
-				/*line syntax/tree.ergo#ergo-inline-3153:138:10*/ v_223 = int(c_6.n)
-				/*line syntax/tree.ergo#ergo-inline-3153:138:10*/
+//line syntax/tree.ergo#ergo-inline-3152:134:2
+			t_84.kind[i_14] = KArrayType
+//line syntax/tree.ergo#ergo-inline-3152:135:2
+			t_84.tok[i_14] = tok_4
+//line syntax/tree.ergo#ergo-inline-3152:136:2
+			t_84.a[i_14] = v_208
+//line syntax/tree.ergo#ergo-inline-3152:137:2
+			t_84.b[i_14] = b_15
+//line syntax/tree.ergo#ergo-inline-3152:138:2
+			t_89 := i_14
+//line syntax/tree.ergo#ergo-inline-3152:138:10
+			var v_218 int
+			/*line syntax/tree.ergo#ergo-inline-3152:138:10*/ {
+				/*line syntax/tree.ergo#ergo-inline-3152:138:10*/ var c_4 Count[Node] = t_84.ids
+				/*line syntax/tree.ergo#ergo-inline-3152:138:10*/ v_218 = int(c_4.n)
+				/*line syntax/tree.ergo#ergo-inline-3152:138:10*/
 			}
-			/*line syntax/tree.ergo#ergo-inline-3153:138:10*/ if t_92 == v_223 {
-//line syntax/tree.ergo#ergo-inline-3153:139:3
-//line syntax/tree.ergo#ergo-inline-3153:139:11
-				var v_224 ID[Node]
-				/*line syntax/tree.ergo#ergo-inline-3153:139:11*/ {
-					/*line syntax/tree.ergo#ergo-inline-3153:139:11*/ var c_7 *Count[Node] = (&t_87.ids)
+			/*line syntax/tree.ergo#ergo-inline-3152:138:10*/ if t_89 == v_218 {
+//line syntax/tree.ergo#ergo-inline-3152:139:3
+//line syntax/tree.ergo#ergo-inline-3152:139:11
+				var v_219 ID[Node]
+				/*line syntax/tree.ergo#ergo-inline-3152:139:11*/ {
+					/*line syntax/tree.ergo#ergo-inline-3152:139:11*/ var c_5 *Count[Node] = (&t_84.ids)
 
-					/*line syntax/tree.ergo#ergo-inline-3153:139:11*/
+					/*line syntax/tree.ergo#ergo-inline-3152:139:11*/
 					{
-						/*line syntax/tree.ergo#ergo-inline-3153:139:11*/ var n_7 int = int(c_7.n)
-						/*line syntax/tree.ergo#ergo-inline-3153:139:11*/ if n_7 >= int(ergo.Let(limit)) {
-							/*line syntax/tree.ergo#ergo-inline-3153:139:11*/ panic(ergo.UnreachableAt(full, "std/dense/dense.ergo:71:3"))
-							/*line syntax/tree.ergo#ergo-inline-3153:139:11*/
+						/*line syntax/tree.ergo#ergo-inline-3152:139:11*/ var n_5 int = int(c_5.n)
+						/*line syntax/tree.ergo#ergo-inline-3152:139:11*/ if n_5 >= int(ergo.Let(limit)) {
+							/*line syntax/tree.ergo#ergo-inline-3152:139:11*/ panic(ergo.UnreachableAt(full, "std/dense/dense.ergo:71:3"))
+							/*line syntax/tree.ergo#ergo-inline-3152:139:11*/
 						}
-						/*line syntax/tree.ergo#ergo-inline-3153:139:11*/ v_224 = ID[Node]{n: uint32(n_7)}
-						/*line syntax/tree.ergo#ergo-inline-3153:139:11*/
+						/*line syntax/tree.ergo#ergo-inline-3152:139:11*/ v_219 = ID[Node]{n: uint32(n_5)}
+						/*line syntax/tree.ergo#ergo-inline-3152:139:11*/
 					}
-					/*line syntax/tree.ergo#ergo-inline-3153:139:11*/ c_7.n = (c_7.n + uint32(1))
+					/*line syntax/tree.ergo#ergo-inline-3152:139:11*/ c_5.n = (c_5.n + uint32(1))
 
-					/*line syntax/tree.ergo#ergo-inline-3153:139:11*/
+					/*line syntax/tree.ergo#ergo-inline-3152:139:11*/
 				}
-				/*line syntax/tree.ergo#ergo-inline-3153:139:11*/ _ = v_224
-				/*line syntax/tree.ergo#ergo-inline-3153:139:11*/
+				/*line syntax/tree.ergo#ergo-inline-3152:139:11*/ _ = v_219
+				/*line syntax/tree.ergo#ergo-inline-3152:139:11*/
 			}
-//line syntax/tree.ergo#ergo-inline-3153:141:2
-			t_87.n = (i_15 + int(1))
-//line syntax/tree.ergo#ergo-inline-3153:142:2
-			v_214 = uint32(i_15)
-			/*line syntax/tree.ergo#ergo-inline-3153:142:2*/
+//line syntax/tree.ergo#ergo-inline-3152:141:2
+			t_84.n = (i_14 + int(1))
+//line syntax/tree.ergo#ergo-inline-3152:142:2
+			v_209 = uint32(i_14)
+			/*line syntax/tree.ergo#ergo-inline-3152:142:2*/
 		}
-//line syntax/parse_type.ergo:485:10
-		return v_214
-		/*line syntax/parse_type.ergo:485:10*/
+//line syntax/parse_type.ergo:483:10
+		return v_209
+		/*line syntax/parse_type.ergo:483:10*/
 	}
 //line syntax/parse_type.ergo:487:2
-//line syntax/parse_type.ergo:487:5
-	var v_226 bool
-	/*line syntax/parse_type.ergo:487:5*/ {
-		/*line syntax/parse_type.ergo:487:5*/ var w_3 string = "escaping"
-//line syntax/parse.ergo#ergo-inline-3157:244:2
-		if p.tk != Ident {
-//line syntax/parse.ergo#ergo-inline-3157:245:3
-			v_226 = false
-			/*line syntax/parse.ergo#ergo-inline-3157:245:3*/ goto inl_107
-			/*line syntax/parse.ergo#ergo-inline-3157:245:3*/
-		}
-//line syntax/parse.ergo#ergo-inline-3157:247:2
-		var at_18 int = int( /*line syntax/parse.ergo#ergo-inline-3157:247:15*/ p.starts[p.i])
-//line syntax/parse.ergo#ergo-inline-3157:248:2
-		v_226 = (((at_18 + len(w_3)) <= len(p.src)) && ( /*line syntax/parse.ergo#ergo-inline-3157:248:29*/ p.src[at_18:(at_18+len(w_3))] == w_3))
-		/*line syntax/parse.ergo#ergo-inline-3157:248:2*/ if v_226 {
-//line syntax/parse.ergo#ergo-inline-3157:248:57
-			var v_227 int
-			/*line syntax/parse.ergo#ergo-inline-3157:248:57*/ {
-				/*line syntax/parse.ergo#ergo-inline-3157:248:57*/ var src_2 string = p.src
-//line syntax/scan.ergo#ergo-inline-3158:401:2
-				if /*line syntax/scan.ergo#ergo-inline-3158:401:5*/ src_2[at_18] < uint8(128) {
-//line syntax/scan.ergo#ergo-inline-3158:402:3
-//line syntax/scan.ergo#ergo-inline-3158:402:10
-					v_228 := identRest(src_2, (at_18 + int(1)))
-//line syntax/scan.ergo#ergo-inline-3158:402:3
-					v_227 = v_228
-					/*line syntax/scan.ergo#ergo-inline-3158:402:3*/ goto inl_108
-					/*line syntax/scan.ergo#ergo-inline-3158:402:3*/
-				}
-//line syntax/scan.ergo#ergo-inline-3158:404:2
-				t_93 := src_2
-				/*line syntax/scan.ergo#ergo-inline-3158:404:2*/ t_94 := at_18
-//line syntax/scan.ergo#ergo-inline-3158:404:23
-				v_229 := ergo.UTF8DecodeRuneInString( /*line syntax/scan.ergo#ergo-inline-3158:404:47*/ src_2[at_18:])
-//line syntax/scan.ergo#ergo-inline-3158:404:2
-				v_227 = identRest(t_93, (t_94 + v_229.Size))
-
-				/*line syntax/scan.ergo#ergo-inline-3158:404:2*/
-			}
-			/*line syntax/scan.ergo#ergo-inline-3158:404:2*/ inl_108:
-			;
-//line syntax/parse.ergo#ergo-inline-3157:248:57
-			v_226 = (v_227 == (at_18 + len(w_3)))
-			/*line syntax/parse.ergo#ergo-inline-3157:248:57*/
-		}
-
-		/*line syntax/parse.ergo#ergo-inline-3157:248:57*/
-	}
-	/*line syntax/parse.ergo#ergo-inline-3157:248:57*/ inl_107:
-	;
-//line syntax/parse_type.ergo:487:5
-	b_14 := v_226
-	/*line syntax/parse_type.ergo:487:5*/ if b_14 {
-//line syntax/parse_type.ergo:487:30
-		v_231 := (p).peek(int(1))
-//line syntax/parse_type.ergo:487:5
-		b_14 = (v_231 == Func)
-		/*line syntax/parse_type.ergo:487:5*/
-	}
-	/*line syntax/parse_type.ergo:487:5*/ if b_14 {
+	if (k == Mul) || (k == Mut) {
+//line syntax/parse_type.ergo:488:3
+		var star int = p.i
 //line syntax/parse_type.ergo:489:3
-		t_95 := p
-//line syntax/parse_type.ergo:489:14
-		v_232 := (p).pos()
-//line syntax/parse_type.ergo:489:3
-//line syntax/parse_type.ergo:489:3
-		{
-			/*line syntax/parse_type.ergo:489:3*/ var at_19 int = v_232
-			/*line syntax/parse_type.ergo:489:3*/ var length_14 int = int(8)
-//line syntax/parse.ergo#ergo-inline-3159:354:66
-			(t_95).errorCode(CodeSyntax, at_19, length_14, oldEscapingText)
-			/*line syntax/parse.ergo#ergo-inline-3159:354:66*/
-		}
-//line syntax/parse_type.ergo:489:3
-//line syntax/parse_type.ergo:490:3
-		return noNode
-		/*line syntax/parse_type.ergo:490:3*/
-	}
-//line syntax/parse_type.ergo:492:2
-	if k == Func {
-//line syntax/parse_type.ergo:493:3
-//line syntax/parse_type.ergo:493:10
-		v_233 := (p).parseFuncType(ctx)
-//line syntax/parse_type.ergo:493:3
-		return v_233
-		/*line syntax/parse_type.ergo:493:3*/
-	}
-//line syntax/parse_type.ergo:495:2
-	if k == LParen {
-//line syntax/parse_type.ergo:496:3
-		var lp int = p.i
-//line syntax/parse_type.ergo:497:3
 		(p).next()
+//line syntax/parse_type.ergo:490:3
+//line syntax/parse_type.ergo:490:11
+		v_221 := (p).parseType(ctx)
+//line syntax/parse_type.ergo:490:3
+//line syntax/parse_type.ergo:491:3
+//line syntax/parse_type.ergo:491:10
+		var v_222 uint32
+		/*line syntax/parse_type.ergo:491:10*/ {
+			/*line syntax/parse_type.ergo:491:10*/ var t_90 *Tree = (&p.t)
+			/*line syntax/parse_type.ergo:491:10*/ var tok_5 uint32 = uint32(star)
+//line syntax/tree.ergo#ergo-inline-3156:130:2
+			var i_15 int = t_90.n
+//line syntax/tree.ergo#ergo-inline-3156:131:2
+			if i_15 >= len(t_90.kind) {
+//line syntax/tree.ergo#ergo-inline-3156:132:3
+//line syntax/tree.ergo#ergo-inline-3156:132:3
+				{
+//line syntax/tree.ergo#ergo-inline-3157:152:2
+					var n_6 int = len(t_90.kind)
+//line syntax/tree.ergo#ergo-inline-3157:153:2
+					t_91 := t_90.kind
+//line syntax/tree.ergo#ergo-inline-3157:153:36
+					v_223 := zeros8(n_6)
+//line syntax/tree.ergo#ergo-inline-3157:153:2
+//line syntax/tree.ergo#ergo-inline-3157:153:11
+					v_224 := append(t_91, v_223...)
+//line syntax/tree.ergo#ergo-inline-3157:153:2
+					t_90.kind = v_224
+//line syntax/tree.ergo#ergo-inline-3157:154:2
+					t_92 := t_90.tok
+//line syntax/tree.ergo#ergo-inline-3157:154:34
+					v_225 := zeros32(n_6)
+//line syntax/tree.ergo#ergo-inline-3157:154:2
+//line syntax/tree.ergo#ergo-inline-3157:154:10
+					v_226 := append(t_92, v_225...)
+//line syntax/tree.ergo#ergo-inline-3157:154:2
+					t_90.tok = v_226
+//line syntax/tree.ergo#ergo-inline-3157:155:2
+					t_93 := t_90.a
+//line syntax/tree.ergo#ergo-inline-3157:155:30
+					v_227 := zeros32(n_6)
+//line syntax/tree.ergo#ergo-inline-3157:155:2
+//line syntax/tree.ergo#ergo-inline-3157:155:8
+					v_228 := append(t_93, v_227...)
+//line syntax/tree.ergo#ergo-inline-3157:155:2
+					t_90.a = v_228
+//line syntax/tree.ergo#ergo-inline-3157:156:2
+					t_94 := t_90.b
+//line syntax/tree.ergo#ergo-inline-3157:156:30
+					v_229 := zeros32(n_6)
+//line syntax/tree.ergo#ergo-inline-3157:156:2
+//line syntax/tree.ergo#ergo-inline-3157:156:8
+					v_230 := append(t_94, v_229...)
+//line syntax/tree.ergo#ergo-inline-3157:156:2
+					t_90.b = v_230
+					/*line syntax/tree.ergo#ergo-inline-3157:156:2*/
+				}
+//line syntax/tree.ergo#ergo-inline-3156:132:3
+			}
+//line syntax/tree.ergo#ergo-inline-3156:134:2
+			t_90.kind[i_15] = KStarExpr
+//line syntax/tree.ergo#ergo-inline-3156:135:2
+			t_90.tok[i_15] = tok_5
+//line syntax/tree.ergo#ergo-inline-3156:136:2
+			t_90.a[i_15] = v_221
+//line syntax/tree.ergo#ergo-inline-3156:137:2
+			t_90.b[i_15] = none
+//line syntax/tree.ergo#ergo-inline-3156:138:2
+			t_95 := i_15
+//line syntax/tree.ergo#ergo-inline-3156:138:10
+			var v_231 int
+			/*line syntax/tree.ergo#ergo-inline-3156:138:10*/ {
+				/*line syntax/tree.ergo#ergo-inline-3156:138:10*/ var c_6 Count[Node] = t_90.ids
+				/*line syntax/tree.ergo#ergo-inline-3156:138:10*/ v_231 = int(c_6.n)
+				/*line syntax/tree.ergo#ergo-inline-3156:138:10*/
+			}
+			/*line syntax/tree.ergo#ergo-inline-3156:138:10*/ if t_95 == v_231 {
+//line syntax/tree.ergo#ergo-inline-3156:139:3
+//line syntax/tree.ergo#ergo-inline-3156:139:11
+				var v_232 ID[Node]
+				/*line syntax/tree.ergo#ergo-inline-3156:139:11*/ {
+					/*line syntax/tree.ergo#ergo-inline-3156:139:11*/ var c_7 *Count[Node] = (&t_90.ids)
+
+					/*line syntax/tree.ergo#ergo-inline-3156:139:11*/
+					{
+						/*line syntax/tree.ergo#ergo-inline-3156:139:11*/ var n_7 int = int(c_7.n)
+						/*line syntax/tree.ergo#ergo-inline-3156:139:11*/ if n_7 >= int(ergo.Let(limit)) {
+							/*line syntax/tree.ergo#ergo-inline-3156:139:11*/ panic(ergo.UnreachableAt(full, "std/dense/dense.ergo:71:3"))
+							/*line syntax/tree.ergo#ergo-inline-3156:139:11*/
+						}
+						/*line syntax/tree.ergo#ergo-inline-3156:139:11*/ v_232 = ID[Node]{n: uint32(n_7)}
+						/*line syntax/tree.ergo#ergo-inline-3156:139:11*/
+					}
+					/*line syntax/tree.ergo#ergo-inline-3156:139:11*/ c_7.n = (c_7.n + uint32(1))
+
+					/*line syntax/tree.ergo#ergo-inline-3156:139:11*/
+				}
+				/*line syntax/tree.ergo#ergo-inline-3156:139:11*/ _ = v_232
+				/*line syntax/tree.ergo#ergo-inline-3156:139:11*/
+			}
+//line syntax/tree.ergo#ergo-inline-3156:141:2
+			t_90.n = (i_15 + int(1))
+//line syntax/tree.ergo#ergo-inline-3156:142:2
+			v_222 = uint32(i_15)
+			/*line syntax/tree.ergo#ergo-inline-3156:142:2*/
+		}
+//line syntax/parse_type.ergo:491:10
+		return v_222
+		/*line syntax/parse_type.ergo:491:10*/
+	}
+//line syntax/parse_type.ergo:493:2
+	if k == Func {
+//line syntax/parse_type.ergo:494:3
+//line syntax/parse_type.ergo:494:10
+		v_234 := (p).parseFuncType(ctx)
+//line syntax/parse_type.ergo:494:3
+		return v_234
+		/*line syntax/parse_type.ergo:494:3*/
+	}
+//line syntax/parse_type.ergo:496:2
+	if k == LParen {
+//line syntax/parse_type.ergo:497:3
+		var lp int = p.i
 //line syntax/parse_type.ergo:498:3
-		var saved int = p.exprLev
+		(p).next()
 //line syntax/parse_type.ergo:499:3
+		var saved int = p.exprLev
+//line syntax/parse_type.ergo:500:3
 		p.exprLev = int(1)
-//line syntax/parse_type.ergo:500:3
-//line syntax/parse_type.ergo:500:11
-		v_234 := (p.t).mark()
-//line syntax/parse_type.ergo:500:3
 //line syntax/parse_type.ergo:501:3
-//line syntax/parse_type.ergo:501:15
-		v_235 := (p).parseType(ctxList)
+//line syntax/parse_type.ergo:501:11
+		v_235 := (p.t).mark()
 //line syntax/parse_type.ergo:501:3
 //line syntax/parse_type.ergo:502:3
+//line syntax/parse_type.ergo:502:15
+		v_236 := (p).parseType(ctxList)
+//line syntax/parse_type.ergo:502:3
+//line syntax/parse_type.ergo:503:3
 		if p.tk == Or_1 {
-//line syntax/parse_type.ergo:503:4
+//line syntax/parse_type.ergo:504:4
 			t_96 := p
-//line syntax/parse_type.ergo:503:15
-			v_236 := (p).pos()
-//line syntax/parse_type.ergo:503:4
-//line syntax/parse_type.ergo:503:4
+//line syntax/parse_type.ergo:504:15
+			v_237 := (p).pos()
+//line syntax/parse_type.ergo:504:4
+//line syntax/parse_type.ergo:504:4
 			{
-				/*line syntax/parse_type.ergo:503:4*/ var at_20 int = v_236
-				/*line syntax/parse_type.ergo:503:4*/ var length_15 int = int(1)
-				/*line syntax/parse_type.ergo:503:4*/ var message_18 string = "a row takes no parentheses: write it bare, T[A | B]"
+				/*line syntax/parse_type.ergo:504:4*/ var at_20 int = v_237
+				/*line syntax/parse_type.ergo:504:4*/ var length_15 int = int(1)
+				/*line syntax/parse_type.ergo:504:4*/ var message_18 string = "a row takes no parentheses: write it bare, T[A | B]"
 //line syntax/parse.ergo#ergo-inline-3160:354:66
 				(t_96).errorCode(CodeSyntax, at_20, length_15, message_18)
 				/*line syntax/parse.ergo#ergo-inline-3160:354:66*/
 			}
-//line syntax/parse_type.ergo:503:4
+//line syntax/parse_type.ergo:504:4
 		}
-//line syntax/parse_type.ergo:505:3
+//line syntax/parse_type.ergo:506:3
 		if p.tk != Comma {
-//line syntax/parse_type.ergo:506:4
-			p.exprLev = saved
 //line syntax/parse_type.ergo:507:4
-//line syntax/parse_type.ergo:507:13
-			var v_237 int
-			/*line syntax/parse_type.ergo:507:13*/ {
+			p.exprLev = saved
+//line syntax/parse_type.ergo:508:4
+//line syntax/parse_type.ergo:508:13
+			var v_238 int
+			/*line syntax/parse_type.ergo:508:13*/ {
 //line syntax/parse.ergo#ergo-inline-3161:275:2
 				if p.tk != RParen {
 //line syntax/parse.ergo#ergo-inline-3161:276:3
 //line syntax/parse.ergo#ergo-inline-3161:276:6
-					v_238 := (p).loud()
+					v_239 := (p).loud()
 //line syntax/parse.ergo#ergo-inline-3161:276:3
-					if v_238 {
+					if v_239 {
 //line syntax/parse.ergo#ergo-inline-3161:277:4
 						t_97 := p
 //line syntax/parse.ergo#ergo-inline-3161:277:34
-						v_239 := tokenName(RParen)
+						v_240 := tokenName(RParen)
 //line syntax/parse.ergo#ergo-inline-3161:277:4
 //line syntax/parse.ergo#ergo-inline-3161:277:28
-						v_240 := quote(v_239)
+						v_241 := quote(v_240)
 //line syntax/parse.ergo#ergo-inline-3161:277:4
 //line syntax/parse.ergo#ergo-inline-3161:277:4
 						{
-							/*line syntax/parse.ergo#ergo-inline-3161:277:4*/ var prefix_5 string = (("expected " + v_240) + ", found ")
+							/*line syntax/parse.ergo#ergo-inline-3161:277:4*/ var prefix_5 string = (("expected " + v_241) + ", found ")
 //line syntax/parse.ergo#ergo-inline-3162:363:2
 //line syntax/parse.ergo#ergo-inline-3162:363:5
-							v_241 := (t_97).loud()
+							v_242 := (t_97).loud()
 //line syntax/parse.ergo#ergo-inline-3162:363:2
-							if v_241 {
+							if v_242 {
 //line syntax/parse.ergo#ergo-inline-3162:364:3
 								t_98 := t_97
 								/*line syntax/parse.ergo#ergo-inline-3162:364:3*/ t_99 := prefix_5
 //line syntax/parse.ergo#ergo-inline-3162:364:20
-								var v_242 string
+								var v_243 string
 								/*line syntax/parse.ergo#ergo-inline-3162:364:20*/ {
 //line syntax/parse.ergo#ergo-inline-3163:307:2
 									var k_6 uint8 = t_97.tk
 //line syntax/parse.ergo#ergo-inline-3163:308:2
 									if k_6 == Semicolon {
 //line syntax/parse.ergo#ergo-inline-3163:309:3
-										var v_243 string
+										var v_244 string
 //line syntax/parse.ergo#ergo-inline-3163:309:10
 //line syntax/parse.ergo#ergo-inline-3163:309:13
-										v_244 := (t_97).inserted(t_97.i)
+										v_245 := (t_97).inserted(t_97.i)
 //line syntax/parse.ergo#ergo-inline-3163:309:10
-										if v_244 {
+										if v_245 {
 //line syntax/parse.ergo#ergo-inline-3163:309:32
-											v_243 = "newline"
+											v_244 = "newline"
 											/*line syntax/parse.ergo#ergo-inline-3163:309:32*/
 										} else {
 //line syntax/parse.ergo#ergo-inline-3163:309:51
-											v_243 = "\";\""
+											v_244 = "\";\""
 											/*line syntax/parse.ergo#ergo-inline-3163:309:51*/
 										}
-										/*line syntax/parse.ergo#ergo-inline-3163:309:51*/ v_242 = v_243
+										/*line syntax/parse.ergo#ergo-inline-3163:309:51*/ v_243 = v_244
 										/*line syntax/parse.ergo#ergo-inline-3163:309:51*/ goto inl_113
 										/*line syntax/parse.ergo#ergo-inline-3163:309:51*/
 									}
 //line syntax/parse.ergo#ergo-inline-3163:311:2
 									if k_6 == EOF {
 //line syntax/parse.ergo#ergo-inline-3163:312:3
-										v_242 = "end of file"
+										v_243 = "end of file"
 										/*line syntax/parse.ergo#ergo-inline-3163:312:3*/ goto inl_113
 										/*line syntax/parse.ergo#ergo-inline-3163:312:3*/
 									}
@@ -79633,26 +79640,26 @@ func (p *parser) parseType1(ctx int) uint32 {
 									if (((((((k_6 == Ident) || (k_6 == Int)) || (k_6 == Float)) || (k_6 == Duration)) || (k_6 == String_1)) || (k_6 == Rune)) || (k_6 == Path)) || (k_6 == StringHead) {
 //line syntax/parse.ergo#ergo-inline-3163:315:3
 //line syntax/parse.ergo#ergo-inline-3163:315:16
-										var v_245 string
+										var v_246 string
 										/*line syntax/parse.ergo#ergo-inline-3163:315:16*/ {
 											/*line syntax/parse.ergo#ergo-inline-3163:315:16*/ var j_19 int = t_97.i
 //line syntax/parse.ergo#ergo-inline-3164:215:2
 											t_100 := t_97.src
 //line syntax/parse.ergo#ergo-inline-3164:215:16
-											v_246 := (t_97).tpos(j_19)
+											v_247 := (t_97).tpos(j_19)
 //line syntax/parse.ergo#ergo-inline-3164:215:2
-											t_101 := v_246
+											t_101 := v_247
 //line syntax/parse.ergo#ergo-inline-3164:215:27
-											v_247 := (t_97).tend(j_19)
+											v_248 := (t_97).tend(j_19)
 //line syntax/parse.ergo#ergo-inline-3164:215:2
-											v_245 = /*line syntax/parse.ergo#ergo-inline-3164:215:10*/ t_100[t_101:v_247]
+											v_246 = /*line syntax/parse.ergo#ergo-inline-3164:215:10*/ t_100[t_101:v_248]
 //line syntax/parse.ergo#ergo-inline-3164:216:2
-											if (( /*line syntax/parse.ergo#ergo-inline-3164:216:5*/ t_97.kinds[j_19] == String_1) && (len(v_245) > int(0))) && ( /*line syntax/parse.ergo#ergo-inline-3164:216:43*/ v_245[int(0)] == uint8(96)) {
+											if (( /*line syntax/parse.ergo#ergo-inline-3164:216:5*/ t_97.kinds[j_19] == String_1) && (len(v_246) > int(0))) && ( /*line syntax/parse.ergo#ergo-inline-3164:216:43*/ v_246[int(0)] == uint8(96)) {
 //line syntax/parse.ergo#ergo-inline-3164:217:3
 //line syntax/parse.ergo#ergo-inline-3164:217:10
-												v_248 := dropCR(v_245)
+												v_249 := dropCR(v_246)
 //line syntax/parse.ergo#ergo-inline-3164:217:3
-												v_245 = v_248
+												v_246 = v_249
 												/*line syntax/parse.ergo#ergo-inline-3164:217:3*/ goto inl_114
 												/*line syntax/parse.ergo#ergo-inline-3164:217:3*/
 											}
@@ -79664,17 +79671,17 @@ func (p *parser) parseType1(ctx int) uint32 {
 										;
 //line syntax/parse.ergo#ergo-inline-3163:315:16
 //line syntax/parse.ergo#ergo-inline-3163:315:10
-										v_249 := quote(v_245)
+										v_250 := quote(v_246)
 //line syntax/parse.ergo#ergo-inline-3163:315:16
-										v_242 = v_249
+										v_243 = v_250
 										/*line syntax/parse.ergo#ergo-inline-3163:315:16*/ goto inl_113
 										/*line syntax/parse.ergo#ergo-inline-3163:315:16*/
 									}
 //line syntax/parse.ergo#ergo-inline-3163:317:2
 //line syntax/parse.ergo#ergo-inline-3163:317:8
-									v_250 := tokenName(k_6)
+									v_251 := tokenName(k_6)
 //line syntax/parse.ergo#ergo-inline-3163:317:2
-									v_242 = quote(v_250)
+									v_243 = quote(v_251)
 
 									/*line syntax/parse.ergo#ergo-inline-3163:317:2*/
 								}
@@ -79683,7 +79690,7 @@ func (p *parser) parseType1(ctx int) uint32 {
 //line syntax/parse.ergo#ergo-inline-3162:364:20
 //line syntax/parse.ergo#ergo-inline-3162:364:3
 								{
-									/*line syntax/parse.ergo#ergo-inline-3162:364:3*/ var message_19 string = (t_99 + v_242)
+									/*line syntax/parse.ergo#ergo-inline-3162:364:3*/ var message_19 string = (t_99 + v_243)
 //line syntax/parse.ergo#ergo-inline-3165:373:2
 									if t_98.failed {
 //line syntax/parse.ergo#ergo-inline-3165:374:3
@@ -79694,40 +79701,40 @@ func (p *parser) parseType1(ctx int) uint32 {
 									a_14 := t_98.tk
 									/*line syntax/parse.ergo#ergo-inline-3165:376:2*/ i_16 := 0
 									/*line syntax/parse.ergo#ergo-inline-3165:376:2*/ i_16 = i_16*256 + int(a_14)
-									/*line syntax/parse.ergo#ergo-inline-3165:376:2*/ var v_252 int
+									/*line syntax/parse.ergo#ergo-inline-3165:376:2*/ var v_253 int
 									/*line syntax/parse.ergo#ergo-inline-3165:376:2*/ if tabtokenHabitK[i_16].Ready() {
-										/*line syntax/parse.ergo#ergo-inline-3165:376:2*/ v_252 = tabtokenHabitV[i_16]
+										/*line syntax/parse.ergo#ergo-inline-3165:376:2*/ v_253 = tabtokenHabitV[i_16]
 										/*line syntax/parse.ergo#ergo-inline-3165:376:2*/
 									} else {
-										/*line syntax/parse.ergo#ergo-inline-3165:376:2*/ v_252 = tabtokenHabitFill(i_16, a_14)
+										/*line syntax/parse.ergo#ergo-inline-3165:376:2*/ v_253 = tabtokenHabitFill(i_16, a_14)
 										/*line syntax/parse.ergo#ergo-inline-3165:376:2*/
 									}
 //line syntax/parse.ergo#ergo-inline-3165:376:10
-									v_253 := v_252
+									v_254 := v_253
 //line syntax/parse.ergo#ergo-inline-3165:376:2
 //line syntax/parse.ergo#ergo-inline-3165:377:2
-									if v_253 >= int(0) {
+									if v_254 >= int(0) {
 //line syntax/parse.ergo#ergo-inline-3165:378:3
 										t_102 := t_98
 //line syntax/parse.ergo#ergo-inline-3165:378:12
-										v_254 := (t_98).pos()
+										v_255 := (t_98).pos()
 //line syntax/parse.ergo#ergo-inline-3165:378:3
-										t_103 := v_254
+										t_103 := v_255
 //line syntax/parse.ergo#ergo-inline-3165:378:20
-										var v_255 int
+										var v_256 int
 										/*line syntax/parse.ergo#ergo-inline-3165:378:20*/ {
 //line syntax/parse.ergo#ergo-inline-3166:210:33
-											v_256 := (t_98).tend(t_98.i)
-											/*line syntax/parse.ergo#ergo-inline-3166:210:33*/ v_255 = (v_256 - int( /*line syntax/parse.ergo#ergo-inline-3166:210:52*/ t_98.starts[t_98.i]))
+											v_257 := (t_98).tend(t_98.i)
+											/*line syntax/parse.ergo#ergo-inline-3166:210:33*/ v_256 = (v_257 - int( /*line syntax/parse.ergo#ergo-inline-3166:210:52*/ t_98.starts[t_98.i]))
 											/*line syntax/parse.ergo#ergo-inline-3166:210:33*/
 										}
 //line syntax/parse.ergo#ergo-inline-3165:378:20
 //line syntax/parse.ergo#ergo-inline-3165:378:3
 										{
 											/*line syntax/parse.ergo#ergo-inline-3165:378:3*/ var at_21 int = t_103
-											/*line syntax/parse.ergo#ergo-inline-3165:378:3*/ var length_16 int = v_255
+											/*line syntax/parse.ergo#ergo-inline-3165:378:3*/ var length_16 int = v_256
 //line syntax/parse.ergo#ergo-inline-3167:384:55
-											(t_102).errorAt(at_21, length_16 /*line syntax/parse.ergo#ergo-inline-3167:384:78*/, habitMessages[v_253])
+											(t_102).errorAt(at_21, length_16 /*line syntax/parse.ergo#ergo-inline-3167:384:78*/, habitMessages[v_254])
 											/*line syntax/parse.ergo#ergo-inline-3167:384:55*/
 										}
 //line syntax/parse.ergo#ergo-inline-3165:378:3
@@ -79738,22 +79745,22 @@ func (p *parser) parseType1(ctx int) uint32 {
 //line syntax/parse.ergo#ergo-inline-3165:381:2
 									t_104 := t_98
 //line syntax/parse.ergo#ergo-inline-3165:381:13
-									v_257 := (t_98).pos()
+									v_258 := (t_98).pos()
 //line syntax/parse.ergo#ergo-inline-3165:381:2
-									t_105 := v_257
+									t_105 := v_258
 //line syntax/parse.ergo#ergo-inline-3165:381:21
-									var v_258 int
+									var v_259 int
 									/*line syntax/parse.ergo#ergo-inline-3165:381:21*/ {
 //line syntax/parse.ergo#ergo-inline-3168:210:33
-										v_259 := (t_98).tend(t_98.i)
-										/*line syntax/parse.ergo#ergo-inline-3168:210:33*/ v_258 = (v_259 - int( /*line syntax/parse.ergo#ergo-inline-3168:210:52*/ t_98.starts[t_98.i]))
+										v_260 := (t_98).tend(t_98.i)
+										/*line syntax/parse.ergo#ergo-inline-3168:210:33*/ v_259 = (v_260 - int( /*line syntax/parse.ergo#ergo-inline-3168:210:52*/ t_98.starts[t_98.i]))
 										/*line syntax/parse.ergo#ergo-inline-3168:210:33*/
 									}
 //line syntax/parse.ergo#ergo-inline-3165:381:21
 //line syntax/parse.ergo#ergo-inline-3165:381:2
 									{
 										/*line syntax/parse.ergo#ergo-inline-3165:381:2*/ var at_22 int = t_105
-										/*line syntax/parse.ergo#ergo-inline-3165:381:2*/ var length_17 int = v_258
+										/*line syntax/parse.ergo#ergo-inline-3165:381:2*/ var length_17 int = v_259
 //line syntax/parse.ergo#ergo-inline-3169:354:66
 										(t_104).errorCode(CodeSyntax, at_22, length_17, message_19)
 										/*line syntax/parse.ergo#ergo-inline-3169:354:66*/
@@ -79780,40 +79787,40 @@ func (p *parser) parseType1(ctx int) uint32 {
 									a_15 := t_97.tk
 									/*line syntax/parse.ergo#ergo-inline-3170:376:2*/ i_17 := 0
 									/*line syntax/parse.ergo#ergo-inline-3170:376:2*/ i_17 = i_17*256 + int(a_15)
-									/*line syntax/parse.ergo#ergo-inline-3170:376:2*/ var v_260 int
+									/*line syntax/parse.ergo#ergo-inline-3170:376:2*/ var v_261 int
 									/*line syntax/parse.ergo#ergo-inline-3170:376:2*/ if tabtokenHabitK[i_17].Ready() {
-										/*line syntax/parse.ergo#ergo-inline-3170:376:2*/ v_260 = tabtokenHabitV[i_17]
+										/*line syntax/parse.ergo#ergo-inline-3170:376:2*/ v_261 = tabtokenHabitV[i_17]
 										/*line syntax/parse.ergo#ergo-inline-3170:376:2*/
 									} else {
-										/*line syntax/parse.ergo#ergo-inline-3170:376:2*/ v_260 = tabtokenHabitFill(i_17, a_15)
+										/*line syntax/parse.ergo#ergo-inline-3170:376:2*/ v_261 = tabtokenHabitFill(i_17, a_15)
 										/*line syntax/parse.ergo#ergo-inline-3170:376:2*/
 									}
 //line syntax/parse.ergo#ergo-inline-3170:376:10
-									v_261 := v_260
+									v_262 := v_261
 //line syntax/parse.ergo#ergo-inline-3170:376:2
 //line syntax/parse.ergo#ergo-inline-3170:377:2
-									if v_261 >= int(0) {
+									if v_262 >= int(0) {
 //line syntax/parse.ergo#ergo-inline-3170:378:3
 										t_106 := t_97
 //line syntax/parse.ergo#ergo-inline-3170:378:12
-										v_262 := (t_97).pos()
+										v_263 := (t_97).pos()
 //line syntax/parse.ergo#ergo-inline-3170:378:3
-										t_107 := v_262
+										t_107 := v_263
 //line syntax/parse.ergo#ergo-inline-3170:378:20
-										var v_263 int
+										var v_264 int
 										/*line syntax/parse.ergo#ergo-inline-3170:378:20*/ {
 //line syntax/parse.ergo#ergo-inline-3171:210:33
-											v_264 := (t_97).tend(t_97.i)
-											/*line syntax/parse.ergo#ergo-inline-3171:210:33*/ v_263 = (v_264 - int( /*line syntax/parse.ergo#ergo-inline-3171:210:52*/ t_97.starts[t_97.i]))
+											v_265 := (t_97).tend(t_97.i)
+											/*line syntax/parse.ergo#ergo-inline-3171:210:33*/ v_264 = (v_265 - int( /*line syntax/parse.ergo#ergo-inline-3171:210:52*/ t_97.starts[t_97.i]))
 											/*line syntax/parse.ergo#ergo-inline-3171:210:33*/
 										}
 //line syntax/parse.ergo#ergo-inline-3170:378:20
 //line syntax/parse.ergo#ergo-inline-3170:378:3
 										{
 											/*line syntax/parse.ergo#ergo-inline-3170:378:3*/ var at_23 int = t_107
-											/*line syntax/parse.ergo#ergo-inline-3170:378:3*/ var length_18 int = v_263
+											/*line syntax/parse.ergo#ergo-inline-3170:378:3*/ var length_18 int = v_264
 //line syntax/parse.ergo#ergo-inline-3172:384:55
-											(t_106).errorAt(at_23, length_18 /*line syntax/parse.ergo#ergo-inline-3172:384:78*/, habitMessages[v_261])
+											(t_106).errorAt(at_23, length_18 /*line syntax/parse.ergo#ergo-inline-3172:384:78*/, habitMessages[v_262])
 											/*line syntax/parse.ergo#ergo-inline-3172:384:55*/
 										}
 //line syntax/parse.ergo#ergo-inline-3170:378:3
@@ -79824,22 +79831,22 @@ func (p *parser) parseType1(ctx int) uint32 {
 //line syntax/parse.ergo#ergo-inline-3170:381:2
 									t_108 := t_97
 //line syntax/parse.ergo#ergo-inline-3170:381:13
-									v_265 := (t_97).pos()
+									v_266 := (t_97).pos()
 //line syntax/parse.ergo#ergo-inline-3170:381:2
-									t_109 := v_265
+									t_109 := v_266
 //line syntax/parse.ergo#ergo-inline-3170:381:21
-									var v_266 int
+									var v_267 int
 									/*line syntax/parse.ergo#ergo-inline-3170:381:21*/ {
 //line syntax/parse.ergo#ergo-inline-3173:210:33
-										v_267 := (t_97).tend(t_97.i)
-										/*line syntax/parse.ergo#ergo-inline-3173:210:33*/ v_266 = (v_267 - int( /*line syntax/parse.ergo#ergo-inline-3173:210:52*/ t_97.starts[t_97.i]))
+										v_268 := (t_97).tend(t_97.i)
+										/*line syntax/parse.ergo#ergo-inline-3173:210:33*/ v_267 = (v_268 - int( /*line syntax/parse.ergo#ergo-inline-3173:210:52*/ t_97.starts[t_97.i]))
 										/*line syntax/parse.ergo#ergo-inline-3173:210:33*/
 									}
 //line syntax/parse.ergo#ergo-inline-3170:381:21
 //line syntax/parse.ergo#ergo-inline-3170:381:2
 									{
 										/*line syntax/parse.ergo#ergo-inline-3170:381:2*/ var at_24 int = t_109
-										/*line syntax/parse.ergo#ergo-inline-3170:381:2*/ var length_19 int = v_266
+										/*line syntax/parse.ergo#ergo-inline-3170:381:2*/ var length_19 int = v_267
 //line syntax/parse.ergo#ergo-inline-3174:354:66
 										(t_108).errorCode(CodeSyntax, at_24, length_19, message_20)
 										/*line syntax/parse.ergo#ergo-inline-3174:354:66*/
@@ -79871,60 +79878,60 @@ func (p *parser) parseType1(ctx int) uint32 {
 							a_16 := p.tk
 							/*line syntax/parse.ergo#ergo-inline-3175:376:2*/ i_18 := 0
 							/*line syntax/parse.ergo#ergo-inline-3175:376:2*/ i_18 = i_18*256 + int(a_16)
-							/*line syntax/parse.ergo#ergo-inline-3175:376:2*/ var v_268 int
+							/*line syntax/parse.ergo#ergo-inline-3175:376:2*/ var v_269 int
 							/*line syntax/parse.ergo#ergo-inline-3175:376:2*/ if tabtokenHabitK[i_18].Ready() {
-								/*line syntax/parse.ergo#ergo-inline-3175:376:2*/ v_268 = tabtokenHabitV[i_18]
+								/*line syntax/parse.ergo#ergo-inline-3175:376:2*/ v_269 = tabtokenHabitV[i_18]
 								/*line syntax/parse.ergo#ergo-inline-3175:376:2*/
 							} else {
-								/*line syntax/parse.ergo#ergo-inline-3175:376:2*/ v_268 = tabtokenHabitFill(i_18, a_16)
+								/*line syntax/parse.ergo#ergo-inline-3175:376:2*/ v_269 = tabtokenHabitFill(i_18, a_16)
 								/*line syntax/parse.ergo#ergo-inline-3175:376:2*/
 							}
 //line syntax/parse.ergo#ergo-inline-3175:376:10
-							v_269 := v_268
+							v_270 := v_269
 //line syntax/parse.ergo#ergo-inline-3175:376:2
 //line syntax/parse.ergo#ergo-inline-3175:377:2
-							if v_269 >= int(0) {
+							if v_270 >= int(0) {
 //line syntax/parse.ergo#ergo-inline-3175:378:3
 								t_110 := p
 //line syntax/parse.ergo#ergo-inline-3175:378:12
-								v_270 := (p).pos()
+								v_271 := (p).pos()
 //line syntax/parse.ergo#ergo-inline-3175:378:3
-								t_111 := v_270
+								t_111 := v_271
 //line syntax/parse.ergo#ergo-inline-3175:378:20
-								var v_271 int
+								var v_272 int
 								/*line syntax/parse.ergo#ergo-inline-3175:378:20*/ {
 //line syntax/parse.ergo#ergo-inline-3176:210:33
 //line syntax/parse.ergo#ergo-inline-3176:210:33
-									var v_272 int
+									var v_273 int
 									/*line syntax/parse.ergo#ergo-inline-3176:210:33*/ {
 										/*line syntax/parse.ergo#ergo-inline-3176:210:33*/ var j_20 int = p.i
 //line syntax/parse.ergo#ergo-inline-3177:201:2
 										if j_20 >= p.nreal {
 //line syntax/parse.ergo#ergo-inline-3177:202:3
-											v_272 = p.vend
+											v_273 = p.vend
 											/*line syntax/parse.ergo#ergo-inline-3177:202:3*/ goto inl_127
 											/*line syntax/parse.ergo#ergo-inline-3177:202:3*/
 										}
 //line syntax/parse.ergo#ergo-inline-3177:204:2
-										v_272 = End(p.src /*line syntax/parse.ergo#ergo-inline-3177:204:13*/, p.kinds[j_20], int( /*line syntax/parse.ergo#ergo-inline-3177:204:29*/ p.starts[j_20]))
+										v_273 = End(p.src /*line syntax/parse.ergo#ergo-inline-3177:204:13*/, p.kinds[j_20], int( /*line syntax/parse.ergo#ergo-inline-3177:204:29*/ p.starts[j_20]))
 
 										/*line syntax/parse.ergo#ergo-inline-3177:204:2*/
 									}
 									/*line syntax/parse.ergo#ergo-inline-3177:204:2*/ inl_127:
 									;
 //line syntax/parse.ergo#ergo-inline-3176:210:33
-									v_271 = (v_272 - int( /*line syntax/parse.ergo#ergo-inline-3176:210:52*/ p.starts[p.i]))
+									v_272 = (v_273 - int( /*line syntax/parse.ergo#ergo-inline-3176:210:52*/ p.starts[p.i]))
 									/*line syntax/parse.ergo#ergo-inline-3176:210:33*/
 								}
 //line syntax/parse.ergo#ergo-inline-3175:378:20
 //line syntax/parse.ergo#ergo-inline-3175:378:3
 								{
 									/*line syntax/parse.ergo#ergo-inline-3175:378:3*/ var at_25 int = t_111
-									/*line syntax/parse.ergo#ergo-inline-3175:378:3*/ var length_20 int = v_271
+									/*line syntax/parse.ergo#ergo-inline-3175:378:3*/ var length_20 int = v_272
 //line syntax/parse.ergo#ergo-inline-3178:384:55
 //line syntax/parse.ergo#ergo-inline-3178:384:55
 									{
-										/*line syntax/parse.ergo#ergo-inline-3178:384:55*/ var message_22 string = /*line syntax/parse.ergo#ergo-inline-3178:384:78*/ habitMessages[v_269]
+										/*line syntax/parse.ergo#ergo-inline-3178:384:55*/ var message_22 string = /*line syntax/parse.ergo#ergo-inline-3178:384:78*/ habitMessages[v_270]
 //line syntax/parse.ergo#ergo-inline-3179:354:66
 										(t_110).errorCode(CodeSyntax, at_25, length_20, message_22)
 										/*line syntax/parse.ergo#ergo-inline-3179:354:66*/
@@ -79939,40 +79946,40 @@ func (p *parser) parseType1(ctx int) uint32 {
 //line syntax/parse.ergo#ergo-inline-3175:381:2
 							t_112 := p
 //line syntax/parse.ergo#ergo-inline-3175:381:13
-							v_274 := (p).pos()
+							v_275 := (p).pos()
 //line syntax/parse.ergo#ergo-inline-3175:381:2
-							t_113 := v_274
+							t_113 := v_275
 //line syntax/parse.ergo#ergo-inline-3175:381:21
-							var v_275 int
+							var v_276 int
 							/*line syntax/parse.ergo#ergo-inline-3175:381:21*/ {
 //line syntax/parse.ergo#ergo-inline-3180:210:33
 //line syntax/parse.ergo#ergo-inline-3180:210:33
-								var v_276 int
+								var v_277 int
 								/*line syntax/parse.ergo#ergo-inline-3180:210:33*/ {
 									/*line syntax/parse.ergo#ergo-inline-3180:210:33*/ var j_21 int = p.i
 //line syntax/parse.ergo#ergo-inline-3181:201:2
 									if j_21 >= p.nreal {
 //line syntax/parse.ergo#ergo-inline-3181:202:3
-										v_276 = p.vend
+										v_277 = p.vend
 										/*line syntax/parse.ergo#ergo-inline-3181:202:3*/ goto inl_131
 										/*line syntax/parse.ergo#ergo-inline-3181:202:3*/
 									}
 //line syntax/parse.ergo#ergo-inline-3181:204:2
-									v_276 = End(p.src /*line syntax/parse.ergo#ergo-inline-3181:204:13*/, p.kinds[j_21], int( /*line syntax/parse.ergo#ergo-inline-3181:204:29*/ p.starts[j_21]))
+									v_277 = End(p.src /*line syntax/parse.ergo#ergo-inline-3181:204:13*/, p.kinds[j_21], int( /*line syntax/parse.ergo#ergo-inline-3181:204:29*/ p.starts[j_21]))
 
 									/*line syntax/parse.ergo#ergo-inline-3181:204:2*/
 								}
 								/*line syntax/parse.ergo#ergo-inline-3181:204:2*/ inl_131:
 								;
 //line syntax/parse.ergo#ergo-inline-3180:210:33
-								v_275 = (v_276 - int( /*line syntax/parse.ergo#ergo-inline-3180:210:52*/ p.starts[p.i]))
+								v_276 = (v_277 - int( /*line syntax/parse.ergo#ergo-inline-3180:210:52*/ p.starts[p.i]))
 								/*line syntax/parse.ergo#ergo-inline-3180:210:33*/
 							}
 //line syntax/parse.ergo#ergo-inline-3175:381:21
 //line syntax/parse.ergo#ergo-inline-3175:381:2
 							{
 								/*line syntax/parse.ergo#ergo-inline-3175:381:2*/ var at_26 int = t_113
-								/*line syntax/parse.ergo#ergo-inline-3175:381:2*/ var length_21 int = v_275
+								/*line syntax/parse.ergo#ergo-inline-3175:381:2*/ var length_21 int = v_276
 //line syntax/parse.ergo#ergo-inline-3182:354:66
 								(t_112).errorCode(CodeSyntax, at_26, length_21, message_21)
 								/*line syntax/parse.ergo#ergo-inline-3182:354:66*/
@@ -79985,21 +79992,21 @@ func (p *parser) parseType1(ctx int) uint32 {
 					/*line syntax/parse.ergo#ergo-inline-3161:279:4*/
 				}
 //line syntax/parse.ergo#ergo-inline-3161:282:2
-				v_237 = p.i
+				v_238 = p.i
 //line syntax/parse.ergo#ergo-inline-3161:283:2
 				(p).next()
 //line syntax/parse.ergo#ergo-inline-3161:284:2
 
 				/*line syntax/parse.ergo#ergo-inline-3161:284:2*/
 			}
-//line syntax/parse_type.ergo:507:13
-//line syntax/parse_type.ergo:508:4
-//line syntax/parse_type.ergo:508:11
-			var v_278 uint32
-			/*line syntax/parse_type.ergo:508:11*/ {
-				/*line syntax/parse_type.ergo:508:11*/ var t_114 *Tree = (&p.t)
-				/*line syntax/parse_type.ergo:508:11*/ var tok_6 uint32 = uint32(lp)
-				/*line syntax/parse_type.ergo:508:11*/ var b_16 uint32 = uint32(v_237)
+//line syntax/parse_type.ergo:508:13
+//line syntax/parse_type.ergo:509:4
+//line syntax/parse_type.ergo:509:11
+			var v_279 uint32
+			/*line syntax/parse_type.ergo:509:11*/ {
+				/*line syntax/parse_type.ergo:509:11*/ var t_114 *Tree = (&p.t)
+				/*line syntax/parse_type.ergo:509:11*/ var tok_6 uint32 = uint32(lp)
+				/*line syntax/parse_type.ergo:509:11*/ var b_16 uint32 = uint32(v_238)
 //line syntax/tree.ergo#ergo-inline-3183:130:2
 				var i_19 int = t_114.n
 //line syntax/tree.ergo#ergo-inline-3183:131:2
@@ -80012,39 +80019,39 @@ func (p *parser) parseType1(ctx int) uint32 {
 //line syntax/tree.ergo#ergo-inline-3184:153:2
 						t_115 := t_114.kind
 //line syntax/tree.ergo#ergo-inline-3184:153:36
-						v_279 := zeros8(n_8)
+						v_280 := zeros8(n_8)
 //line syntax/tree.ergo#ergo-inline-3184:153:2
 //line syntax/tree.ergo#ergo-inline-3184:153:11
-						v_280 := append(t_115, v_279...)
+						v_281 := append(t_115, v_280...)
 //line syntax/tree.ergo#ergo-inline-3184:153:2
-						t_114.kind = v_280
+						t_114.kind = v_281
 //line syntax/tree.ergo#ergo-inline-3184:154:2
 						t_116 := t_114.tok
 //line syntax/tree.ergo#ergo-inline-3184:154:34
-						v_281 := zeros32(n_8)
+						v_282 := zeros32(n_8)
 //line syntax/tree.ergo#ergo-inline-3184:154:2
 //line syntax/tree.ergo#ergo-inline-3184:154:10
-						v_282 := append(t_116, v_281...)
+						v_283 := append(t_116, v_282...)
 //line syntax/tree.ergo#ergo-inline-3184:154:2
-						t_114.tok = v_282
+						t_114.tok = v_283
 //line syntax/tree.ergo#ergo-inline-3184:155:2
 						t_117 := t_114.a
 //line syntax/tree.ergo#ergo-inline-3184:155:30
-						v_283 := zeros32(n_8)
+						v_284 := zeros32(n_8)
 //line syntax/tree.ergo#ergo-inline-3184:155:2
 //line syntax/tree.ergo#ergo-inline-3184:155:8
-						v_284 := append(t_117, v_283...)
+						v_285 := append(t_117, v_284...)
 //line syntax/tree.ergo#ergo-inline-3184:155:2
-						t_114.a = v_284
+						t_114.a = v_285
 //line syntax/tree.ergo#ergo-inline-3184:156:2
 						t_118 := t_114.b
 //line syntax/tree.ergo#ergo-inline-3184:156:30
-						v_285 := zeros32(n_8)
+						v_286 := zeros32(n_8)
 //line syntax/tree.ergo#ergo-inline-3184:156:2
 //line syntax/tree.ergo#ergo-inline-3184:156:8
-						v_286 := append(t_118, v_285...)
+						v_287 := append(t_118, v_286...)
 //line syntax/tree.ergo#ergo-inline-3184:156:2
-						t_114.b = v_286
+						t_114.b = v_287
 						/*line syntax/tree.ergo#ergo-inline-3184:156:2*/
 					}
 //line syntax/tree.ergo#ergo-inline-3183:132:3
@@ -80054,22 +80061,22 @@ func (p *parser) parseType1(ctx int) uint32 {
 //line syntax/tree.ergo#ergo-inline-3183:135:2
 				t_114.tok[i_19] = tok_6
 //line syntax/tree.ergo#ergo-inline-3183:136:2
-				t_114.a[i_19] = v_235
+				t_114.a[i_19] = v_236
 //line syntax/tree.ergo#ergo-inline-3183:137:2
 				t_114.b[i_19] = b_16
 //line syntax/tree.ergo#ergo-inline-3183:138:2
 				t_119 := i_19
 //line syntax/tree.ergo#ergo-inline-3183:138:10
-				var v_287 int
+				var v_288 int
 				/*line syntax/tree.ergo#ergo-inline-3183:138:10*/ {
 					/*line syntax/tree.ergo#ergo-inline-3183:138:10*/ var c_8 Count[Node] = t_114.ids
-					/*line syntax/tree.ergo#ergo-inline-3183:138:10*/ v_287 = int(c_8.n)
+					/*line syntax/tree.ergo#ergo-inline-3183:138:10*/ v_288 = int(c_8.n)
 					/*line syntax/tree.ergo#ergo-inline-3183:138:10*/
 				}
-				/*line syntax/tree.ergo#ergo-inline-3183:138:10*/ if t_119 == v_287 {
+				/*line syntax/tree.ergo#ergo-inline-3183:138:10*/ if t_119 == v_288 {
 //line syntax/tree.ergo#ergo-inline-3183:139:3
 //line syntax/tree.ergo#ergo-inline-3183:139:11
-					var v_288 ID[Node]
+					var v_289 ID[Node]
 					/*line syntax/tree.ergo#ergo-inline-3183:139:11*/ {
 						/*line syntax/tree.ergo#ergo-inline-3183:139:11*/ var c_9 *Count[Node] = (&t_114.ids)
 
@@ -80080,47 +80087,47 @@ func (p *parser) parseType1(ctx int) uint32 {
 								/*line syntax/tree.ergo#ergo-inline-3183:139:11*/ panic(ergo.UnreachableAt(full, "std/dense/dense.ergo:71:3"))
 								/*line syntax/tree.ergo#ergo-inline-3183:139:11*/
 							}
-							/*line syntax/tree.ergo#ergo-inline-3183:139:11*/ v_288 = ID[Node]{n: uint32(n_9)}
+							/*line syntax/tree.ergo#ergo-inline-3183:139:11*/ v_289 = ID[Node]{n: uint32(n_9)}
 							/*line syntax/tree.ergo#ergo-inline-3183:139:11*/
 						}
 						/*line syntax/tree.ergo#ergo-inline-3183:139:11*/ c_9.n = (c_9.n + uint32(1))
 
 						/*line syntax/tree.ergo#ergo-inline-3183:139:11*/
 					}
-					/*line syntax/tree.ergo#ergo-inline-3183:139:11*/ _ = v_288
+					/*line syntax/tree.ergo#ergo-inline-3183:139:11*/ _ = v_289
 					/*line syntax/tree.ergo#ergo-inline-3183:139:11*/
 				}
 //line syntax/tree.ergo#ergo-inline-3183:141:2
 				t_114.n = (i_19 + int(1))
 //line syntax/tree.ergo#ergo-inline-3183:142:2
-				v_278 = uint32(i_19)
+				v_279 = uint32(i_19)
 				/*line syntax/tree.ergo#ergo-inline-3183:142:2*/
 			}
-//line syntax/parse_type.ergo:508:11
-			return v_278
-			/*line syntax/parse_type.ergo:508:11*/
+//line syntax/parse_type.ergo:509:11
+			return v_279
+			/*line syntax/parse_type.ergo:509:11*/
 		}
-//line syntax/parse_type.ergo:510:3
-//line syntax/parse_type.ergo:510:3
+//line syntax/parse_type.ergo:511:3
+//line syntax/parse_type.ergo:511:3
 		{
 //line syntax/parse_decl.ergo#ergo-inline-3187:452:2
 			b_17 := (p.tk == Comma)
 			/*line syntax/parse_decl.ergo#ergo-inline-3187:452:2*/ if b_17 {
 //line syntax/parse_decl.ergo#ergo-inline-3187:452:22
-				v_290 := (p).peek(int(1))
+				v_291 := (p).peek(int(1))
 //line syntax/parse_decl.ergo#ergo-inline-3187:452:2
-				b_17 = (v_290 == RParen)
+				b_17 = (v_291 == RParen)
 				/*line syntax/parse_decl.ergo#ergo-inline-3187:452:2*/
 			}
 			/*line syntax/parse_decl.ergo#ergo-inline-3187:452:2*/ if b_17 {
 //line syntax/parse_decl.ergo#ergo-inline-3187:453:3
 				t_120 := p
 //line syntax/parse_decl.ergo#ergo-inline-3187:453:14
-				v_291 := (p).pos()
+				v_292 := (p).pos()
 //line syntax/parse_decl.ergo#ergo-inline-3187:453:3
 //line syntax/parse_decl.ergo#ergo-inline-3187:453:3
 				{
-					/*line syntax/parse_decl.ergo#ergo-inline-3187:453:3*/ var at_27 int = v_291
+					/*line syntax/parse_decl.ergo#ergo-inline-3187:453:3*/ var at_27 int = v_292
 					/*line syntax/parse_decl.ergo#ergo-inline-3187:453:3*/ var length_22 int = int(1)
 					/*line syntax/parse_decl.ergo#ergo-inline-3187:453:3*/ var message_23 string = "a tuple has two or more elements; drop the comma"
 //line syntax/parse.ergo#ergo-inline-3188:354:66
@@ -80135,76 +80142,76 @@ func (p *parser) parseType1(ctx int) uint32 {
 		}
 		/*line syntax/parse_decl.ergo#ergo-inline-3187:453:3*/ inl_138:
 		;
-//line syntax/parse_type.ergo:510:3
 //line syntax/parse_type.ergo:511:3
-//line syntax/parse_type.ergo:511:3
+//line syntax/parse_type.ergo:512:3
+//line syntax/parse_type.ergo:512:3
 		{
-			/*line syntax/parse_type.ergo:511:3*/ var t_121 *Tree = (&p.t)
+			/*line syntax/parse_type.ergo:512:3*/ var t_121 *Tree = (&p.t)
 //line syntax/tree.ergo#ergo-inline-3189:161:2
 			if t_121.top >= len(t_121.stack) {
 //line syntax/tree.ergo#ergo-inline-3189:162:3
 				t_122 := t_121.stack
 //line syntax/tree.ergo#ergo-inline-3189:162:39
-				v_292 := zeros32(len(t_121.stack))
+				v_293 := zeros32(len(t_121.stack))
 //line syntax/tree.ergo#ergo-inline-3189:162:3
 //line syntax/tree.ergo#ergo-inline-3189:162:13
-				v_293 := append(t_122, v_292...)
+				v_294 := append(t_122, v_293...)
 //line syntax/tree.ergo#ergo-inline-3189:162:3
-				t_121.stack = v_293
+				t_121.stack = v_294
 				/*line syntax/tree.ergo#ergo-inline-3189:162:3*/
 			}
 //line syntax/tree.ergo#ergo-inline-3189:164:2
-			t_121.stack[t_121.top] = v_235
+			t_121.stack[t_121.top] = v_236
 //line syntax/tree.ergo#ergo-inline-3189:165:2
 			t_121.top = (t_121.top + int(1))
 			/*line syntax/tree.ergo#ergo-inline-3189:165:2*/
 		}
-//line syntax/parse_type.ergo:511:3
 //line syntax/parse_type.ergo:512:3
+//line syntax/parse_type.ergo:513:3
 		for {
-//line syntax/parse_type.ergo:512:7
-			var v_294 bool
-			/*line syntax/parse_type.ergo:512:7*/ {
+//line syntax/parse_type.ergo:513:7
+			var v_295 bool
+			/*line syntax/parse_type.ergo:513:7*/ {
 //line syntax/parse.ergo#ergo-inline-3190:288:2
 				if p.tk == Comma {
 //line syntax/parse.ergo#ergo-inline-3190:289:3
 					(p).next()
 //line syntax/parse.ergo#ergo-inline-3190:290:3
-					v_294 = true
+					v_295 = true
 					/*line syntax/parse.ergo#ergo-inline-3190:290:3*/ goto inl_141
 					/*line syntax/parse.ergo#ergo-inline-3190:290:3*/
 				}
 //line syntax/parse.ergo#ergo-inline-3190:292:2
-				v_294 = false
+				v_295 = false
 				/*line syntax/parse.ergo#ergo-inline-3190:292:2*/
 			}
 			/*line syntax/parse.ergo#ergo-inline-3190:292:2*/ inl_141:
 			;
-//line syntax/parse_type.ergo:512:7
-			if !(v_294 && (p.tk != RParen)) {
-				/*line syntax/parse_type.ergo:512:7*/ break
-				/*line syntax/parse_type.ergo:512:7*/
+//line syntax/parse_type.ergo:513:7
+			if !(v_295 && (p.tk != RParen)) {
+				/*line syntax/parse_type.ergo:513:7*/ break
+				/*line syntax/parse_type.ergo:513:7*/
 			}
-//line syntax/parse_type.ergo:513:4
+//line syntax/parse_type.ergo:514:4
 			t_123 := (&p.t)
-//line syntax/parse_type.ergo:513:16
-			v_295 := (p).parseType(ctxList)
-//line syntax/parse_type.ergo:513:4
-//line syntax/parse_type.ergo:513:4
+//line syntax/parse_type.ergo:514:16
+			v_296 := (p).parseType(ctxList)
+//line syntax/parse_type.ergo:514:4
+//line syntax/parse_type.ergo:514:4
 			{
-				/*line syntax/parse_type.ergo:513:4*/ var t_124 *Tree = t_123
-				/*line syntax/parse_type.ergo:513:4*/ var w_4 uint32 = v_295
+				/*line syntax/parse_type.ergo:514:4*/ var t_124 *Tree = t_123
+				/*line syntax/parse_type.ergo:514:4*/ var w_4 uint32 = v_296
 //line syntax/tree.ergo#ergo-inline-3191:161:2
 				if t_124.top >= len(t_124.stack) {
 //line syntax/tree.ergo#ergo-inline-3191:162:3
 					t_125 := t_124.stack
 //line syntax/tree.ergo#ergo-inline-3191:162:39
-					v_296 := zeros32(len(t_124.stack))
+					v_297 := zeros32(len(t_124.stack))
 //line syntax/tree.ergo#ergo-inline-3191:162:3
 //line syntax/tree.ergo#ergo-inline-3191:162:13
-					v_297 := append(t_125, v_296...)
+					v_298 := append(t_125, v_297...)
 //line syntax/tree.ergo#ergo-inline-3191:162:3
-					t_124.stack = v_297
+					t_124.stack = v_298
 					/*line syntax/tree.ergo#ergo-inline-3191:162:3*/
 				}
 //line syntax/tree.ergo#ergo-inline-3191:164:2
@@ -80213,70 +80220,70 @@ func (p *parser) parseType1(ctx int) uint32 {
 				t_124.top = (t_124.top + int(1))
 				/*line syntax/tree.ergo#ergo-inline-3191:165:2*/
 			}
-//line syntax/parse_type.ergo:513:4
+//line syntax/parse_type.ergo:514:4
 		}
-//line syntax/parse_type.ergo:515:3
-		p.exprLev = saved
 //line syntax/parse_type.ergo:516:3
-//line syntax/parse_type.ergo:516:12
-		var v_298 int
-		/*line syntax/parse_type.ergo:516:12*/ {
+		p.exprLev = saved
+//line syntax/parse_type.ergo:517:3
+//line syntax/parse_type.ergo:517:12
+		var v_299 int
+		/*line syntax/parse_type.ergo:517:12*/ {
 //line syntax/parse.ergo#ergo-inline-3192:275:2
 			if p.tk != RParen {
 //line syntax/parse.ergo#ergo-inline-3192:276:3
 //line syntax/parse.ergo#ergo-inline-3192:276:6
-				v_299 := (p).loud()
+				v_300 := (p).loud()
 //line syntax/parse.ergo#ergo-inline-3192:276:3
-				if v_299 {
+				if v_300 {
 //line syntax/parse.ergo#ergo-inline-3192:277:4
 					t_126 := p
 //line syntax/parse.ergo#ergo-inline-3192:277:34
-					v_300 := tokenName(RParen)
+					v_301 := tokenName(RParen)
 //line syntax/parse.ergo#ergo-inline-3192:277:4
 //line syntax/parse.ergo#ergo-inline-3192:277:28
-					v_301 := quote(v_300)
+					v_302 := quote(v_301)
 //line syntax/parse.ergo#ergo-inline-3192:277:4
 //line syntax/parse.ergo#ergo-inline-3192:277:4
 					{
-						/*line syntax/parse.ergo#ergo-inline-3192:277:4*/ var prefix_6 string = (("expected " + v_301) + ", found ")
+						/*line syntax/parse.ergo#ergo-inline-3192:277:4*/ var prefix_6 string = (("expected " + v_302) + ", found ")
 //line syntax/parse.ergo#ergo-inline-3193:363:2
 //line syntax/parse.ergo#ergo-inline-3193:363:5
-						v_302 := (t_126).loud()
+						v_303 := (t_126).loud()
 //line syntax/parse.ergo#ergo-inline-3193:363:2
-						if v_302 {
+						if v_303 {
 //line syntax/parse.ergo#ergo-inline-3193:364:3
 							t_127 := t_126
 							/*line syntax/parse.ergo#ergo-inline-3193:364:3*/ t_128 := prefix_6
 //line syntax/parse.ergo#ergo-inline-3193:364:20
-							var v_303 string
+							var v_304 string
 							/*line syntax/parse.ergo#ergo-inline-3193:364:20*/ {
 //line syntax/parse.ergo#ergo-inline-3194:307:2
 								var k_7 uint8 = t_126.tk
 //line syntax/parse.ergo#ergo-inline-3194:308:2
 								if k_7 == Semicolon {
 //line syntax/parse.ergo#ergo-inline-3194:309:3
-									var v_304 string
+									var v_305 string
 //line syntax/parse.ergo#ergo-inline-3194:309:10
 //line syntax/parse.ergo#ergo-inline-3194:309:13
-									v_305 := (t_126).inserted(t_126.i)
+									v_306 := (t_126).inserted(t_126.i)
 //line syntax/parse.ergo#ergo-inline-3194:309:10
-									if v_305 {
+									if v_306 {
 //line syntax/parse.ergo#ergo-inline-3194:309:32
-										v_304 = "newline"
+										v_305 = "newline"
 										/*line syntax/parse.ergo#ergo-inline-3194:309:32*/
 									} else {
 //line syntax/parse.ergo#ergo-inline-3194:309:51
-										v_304 = "\";\""
+										v_305 = "\";\""
 										/*line syntax/parse.ergo#ergo-inline-3194:309:51*/
 									}
-									/*line syntax/parse.ergo#ergo-inline-3194:309:51*/ v_303 = v_304
+									/*line syntax/parse.ergo#ergo-inline-3194:309:51*/ v_304 = v_305
 									/*line syntax/parse.ergo#ergo-inline-3194:309:51*/ goto inl_145
 									/*line syntax/parse.ergo#ergo-inline-3194:309:51*/
 								}
 //line syntax/parse.ergo#ergo-inline-3194:311:2
 								if k_7 == EOF {
 //line syntax/parse.ergo#ergo-inline-3194:312:3
-									v_303 = "end of file"
+									v_304 = "end of file"
 									/*line syntax/parse.ergo#ergo-inline-3194:312:3*/ goto inl_145
 									/*line syntax/parse.ergo#ergo-inline-3194:312:3*/
 								}
@@ -80284,26 +80291,26 @@ func (p *parser) parseType1(ctx int) uint32 {
 								if (((((((k_7 == Ident) || (k_7 == Int)) || (k_7 == Float)) || (k_7 == Duration)) || (k_7 == String_1)) || (k_7 == Rune)) || (k_7 == Path)) || (k_7 == StringHead) {
 //line syntax/parse.ergo#ergo-inline-3194:315:3
 //line syntax/parse.ergo#ergo-inline-3194:315:16
-									var v_306 string
+									var v_307 string
 									/*line syntax/parse.ergo#ergo-inline-3194:315:16*/ {
 										/*line syntax/parse.ergo#ergo-inline-3194:315:16*/ var j_23 int = t_126.i
 //line syntax/parse.ergo#ergo-inline-3195:215:2
 										t_129 := t_126.src
 //line syntax/parse.ergo#ergo-inline-3195:215:16
-										v_307 := (t_126).tpos(j_23)
+										v_308 := (t_126).tpos(j_23)
 //line syntax/parse.ergo#ergo-inline-3195:215:2
-										t_130 := v_307
+										t_130 := v_308
 //line syntax/parse.ergo#ergo-inline-3195:215:27
-										v_308 := (t_126).tend(j_23)
+										v_309 := (t_126).tend(j_23)
 //line syntax/parse.ergo#ergo-inline-3195:215:2
-										v_306 = /*line syntax/parse.ergo#ergo-inline-3195:215:10*/ t_129[t_130:v_308]
+										v_307 = /*line syntax/parse.ergo#ergo-inline-3195:215:10*/ t_129[t_130:v_309]
 //line syntax/parse.ergo#ergo-inline-3195:216:2
-										if (( /*line syntax/parse.ergo#ergo-inline-3195:216:5*/ t_126.kinds[j_23] == String_1) && (len(v_306) > int(0))) && ( /*line syntax/parse.ergo#ergo-inline-3195:216:43*/ v_306[int(0)] == uint8(96)) {
+										if (( /*line syntax/parse.ergo#ergo-inline-3195:216:5*/ t_126.kinds[j_23] == String_1) && (len(v_307) > int(0))) && ( /*line syntax/parse.ergo#ergo-inline-3195:216:43*/ v_307[int(0)] == uint8(96)) {
 //line syntax/parse.ergo#ergo-inline-3195:217:3
 //line syntax/parse.ergo#ergo-inline-3195:217:10
-											v_309 := dropCR(v_306)
+											v_310 := dropCR(v_307)
 //line syntax/parse.ergo#ergo-inline-3195:217:3
-											v_306 = v_309
+											v_307 = v_310
 											/*line syntax/parse.ergo#ergo-inline-3195:217:3*/ goto inl_146
 											/*line syntax/parse.ergo#ergo-inline-3195:217:3*/
 										}
@@ -80315,17 +80322,17 @@ func (p *parser) parseType1(ctx int) uint32 {
 									;
 //line syntax/parse.ergo#ergo-inline-3194:315:16
 //line syntax/parse.ergo#ergo-inline-3194:315:10
-									v_310 := quote(v_306)
+									v_311 := quote(v_307)
 //line syntax/parse.ergo#ergo-inline-3194:315:16
-									v_303 = v_310
+									v_304 = v_311
 									/*line syntax/parse.ergo#ergo-inline-3194:315:16*/ goto inl_145
 									/*line syntax/parse.ergo#ergo-inline-3194:315:16*/
 								}
 //line syntax/parse.ergo#ergo-inline-3194:317:2
 //line syntax/parse.ergo#ergo-inline-3194:317:8
-								v_311 := tokenName(k_7)
+								v_312 := tokenName(k_7)
 //line syntax/parse.ergo#ergo-inline-3194:317:2
-								v_303 = quote(v_311)
+								v_304 = quote(v_312)
 
 								/*line syntax/parse.ergo#ergo-inline-3194:317:2*/
 							}
@@ -80334,7 +80341,7 @@ func (p *parser) parseType1(ctx int) uint32 {
 //line syntax/parse.ergo#ergo-inline-3193:364:20
 //line syntax/parse.ergo#ergo-inline-3193:364:3
 							{
-								/*line syntax/parse.ergo#ergo-inline-3193:364:3*/ var message_24 string = (t_128 + v_303)
+								/*line syntax/parse.ergo#ergo-inline-3193:364:3*/ var message_24 string = (t_128 + v_304)
 //line syntax/parse.ergo#ergo-inline-3196:373:2
 								if t_127.failed {
 //line syntax/parse.ergo#ergo-inline-3196:374:3
@@ -80345,40 +80352,40 @@ func (p *parser) parseType1(ctx int) uint32 {
 								a_17 := t_127.tk
 								/*line syntax/parse.ergo#ergo-inline-3196:376:2*/ i_20 := 0
 								/*line syntax/parse.ergo#ergo-inline-3196:376:2*/ i_20 = i_20*256 + int(a_17)
-								/*line syntax/parse.ergo#ergo-inline-3196:376:2*/ var v_313 int
+								/*line syntax/parse.ergo#ergo-inline-3196:376:2*/ var v_314 int
 								/*line syntax/parse.ergo#ergo-inline-3196:376:2*/ if tabtokenHabitK[i_20].Ready() {
-									/*line syntax/parse.ergo#ergo-inline-3196:376:2*/ v_313 = tabtokenHabitV[i_20]
+									/*line syntax/parse.ergo#ergo-inline-3196:376:2*/ v_314 = tabtokenHabitV[i_20]
 									/*line syntax/parse.ergo#ergo-inline-3196:376:2*/
 								} else {
-									/*line syntax/parse.ergo#ergo-inline-3196:376:2*/ v_313 = tabtokenHabitFill(i_20, a_17)
+									/*line syntax/parse.ergo#ergo-inline-3196:376:2*/ v_314 = tabtokenHabitFill(i_20, a_17)
 									/*line syntax/parse.ergo#ergo-inline-3196:376:2*/
 								}
 //line syntax/parse.ergo#ergo-inline-3196:376:10
-								v_314 := v_313
+								v_315 := v_314
 //line syntax/parse.ergo#ergo-inline-3196:376:2
 //line syntax/parse.ergo#ergo-inline-3196:377:2
-								if v_314 >= int(0) {
+								if v_315 >= int(0) {
 //line syntax/parse.ergo#ergo-inline-3196:378:3
 									t_131 := t_127
 //line syntax/parse.ergo#ergo-inline-3196:378:12
-									v_315 := (t_127).pos()
+									v_316 := (t_127).pos()
 //line syntax/parse.ergo#ergo-inline-3196:378:3
-									t_132 := v_315
+									t_132 := v_316
 //line syntax/parse.ergo#ergo-inline-3196:378:20
-									var v_316 int
+									var v_317 int
 									/*line syntax/parse.ergo#ergo-inline-3196:378:20*/ {
 //line syntax/parse.ergo#ergo-inline-3197:210:33
-										v_317 := (t_127).tend(t_127.i)
-										/*line syntax/parse.ergo#ergo-inline-3197:210:33*/ v_316 = (v_317 - int( /*line syntax/parse.ergo#ergo-inline-3197:210:52*/ t_127.starts[t_127.i]))
+										v_318 := (t_127).tend(t_127.i)
+										/*line syntax/parse.ergo#ergo-inline-3197:210:33*/ v_317 = (v_318 - int( /*line syntax/parse.ergo#ergo-inline-3197:210:52*/ t_127.starts[t_127.i]))
 										/*line syntax/parse.ergo#ergo-inline-3197:210:33*/
 									}
 //line syntax/parse.ergo#ergo-inline-3196:378:20
 //line syntax/parse.ergo#ergo-inline-3196:378:3
 									{
 										/*line syntax/parse.ergo#ergo-inline-3196:378:3*/ var at_28 int = t_132
-										/*line syntax/parse.ergo#ergo-inline-3196:378:3*/ var length_23 int = v_316
+										/*line syntax/parse.ergo#ergo-inline-3196:378:3*/ var length_23 int = v_317
 //line syntax/parse.ergo#ergo-inline-3198:384:55
-										(t_131).errorAt(at_28, length_23 /*line syntax/parse.ergo#ergo-inline-3198:384:78*/, habitMessages[v_314])
+										(t_131).errorAt(at_28, length_23 /*line syntax/parse.ergo#ergo-inline-3198:384:78*/, habitMessages[v_315])
 										/*line syntax/parse.ergo#ergo-inline-3198:384:55*/
 									}
 //line syntax/parse.ergo#ergo-inline-3196:378:3
@@ -80389,22 +80396,22 @@ func (p *parser) parseType1(ctx int) uint32 {
 //line syntax/parse.ergo#ergo-inline-3196:381:2
 								t_133 := t_127
 //line syntax/parse.ergo#ergo-inline-3196:381:13
-								v_318 := (t_127).pos()
+								v_319 := (t_127).pos()
 //line syntax/parse.ergo#ergo-inline-3196:381:2
-								t_134 := v_318
+								t_134 := v_319
 //line syntax/parse.ergo#ergo-inline-3196:381:21
-								var v_319 int
+								var v_320 int
 								/*line syntax/parse.ergo#ergo-inline-3196:381:21*/ {
 //line syntax/parse.ergo#ergo-inline-3199:210:33
-									v_320 := (t_127).tend(t_127.i)
-									/*line syntax/parse.ergo#ergo-inline-3199:210:33*/ v_319 = (v_320 - int( /*line syntax/parse.ergo#ergo-inline-3199:210:52*/ t_127.starts[t_127.i]))
+									v_321 := (t_127).tend(t_127.i)
+									/*line syntax/parse.ergo#ergo-inline-3199:210:33*/ v_320 = (v_321 - int( /*line syntax/parse.ergo#ergo-inline-3199:210:52*/ t_127.starts[t_127.i]))
 									/*line syntax/parse.ergo#ergo-inline-3199:210:33*/
 								}
 //line syntax/parse.ergo#ergo-inline-3196:381:21
 //line syntax/parse.ergo#ergo-inline-3196:381:2
 								{
 									/*line syntax/parse.ergo#ergo-inline-3196:381:2*/ var at_29 int = t_134
-									/*line syntax/parse.ergo#ergo-inline-3196:381:2*/ var length_24 int = v_319
+									/*line syntax/parse.ergo#ergo-inline-3196:381:2*/ var length_24 int = v_320
 //line syntax/parse.ergo#ergo-inline-3200:354:66
 									(t_133).errorCode(CodeSyntax, at_29, length_24, message_24)
 									/*line syntax/parse.ergo#ergo-inline-3200:354:66*/
@@ -80431,40 +80438,40 @@ func (p *parser) parseType1(ctx int) uint32 {
 								a_18 := t_126.tk
 								/*line syntax/parse.ergo#ergo-inline-3201:376:2*/ i_21 := 0
 								/*line syntax/parse.ergo#ergo-inline-3201:376:2*/ i_21 = i_21*256 + int(a_18)
-								/*line syntax/parse.ergo#ergo-inline-3201:376:2*/ var v_321 int
+								/*line syntax/parse.ergo#ergo-inline-3201:376:2*/ var v_322 int
 								/*line syntax/parse.ergo#ergo-inline-3201:376:2*/ if tabtokenHabitK[i_21].Ready() {
-									/*line syntax/parse.ergo#ergo-inline-3201:376:2*/ v_321 = tabtokenHabitV[i_21]
+									/*line syntax/parse.ergo#ergo-inline-3201:376:2*/ v_322 = tabtokenHabitV[i_21]
 									/*line syntax/parse.ergo#ergo-inline-3201:376:2*/
 								} else {
-									/*line syntax/parse.ergo#ergo-inline-3201:376:2*/ v_321 = tabtokenHabitFill(i_21, a_18)
+									/*line syntax/parse.ergo#ergo-inline-3201:376:2*/ v_322 = tabtokenHabitFill(i_21, a_18)
 									/*line syntax/parse.ergo#ergo-inline-3201:376:2*/
 								}
 //line syntax/parse.ergo#ergo-inline-3201:376:10
-								v_322 := v_321
+								v_323 := v_322
 //line syntax/parse.ergo#ergo-inline-3201:376:2
 //line syntax/parse.ergo#ergo-inline-3201:377:2
-								if v_322 >= int(0) {
+								if v_323 >= int(0) {
 //line syntax/parse.ergo#ergo-inline-3201:378:3
 									t_135 := t_126
 //line syntax/parse.ergo#ergo-inline-3201:378:12
-									v_323 := (t_126).pos()
+									v_324 := (t_126).pos()
 //line syntax/parse.ergo#ergo-inline-3201:378:3
-									t_136 := v_323
+									t_136 := v_324
 //line syntax/parse.ergo#ergo-inline-3201:378:20
-									var v_324 int
+									var v_325 int
 									/*line syntax/parse.ergo#ergo-inline-3201:378:20*/ {
 //line syntax/parse.ergo#ergo-inline-3202:210:33
-										v_325 := (t_126).tend(t_126.i)
-										/*line syntax/parse.ergo#ergo-inline-3202:210:33*/ v_324 = (v_325 - int( /*line syntax/parse.ergo#ergo-inline-3202:210:52*/ t_126.starts[t_126.i]))
+										v_326 := (t_126).tend(t_126.i)
+										/*line syntax/parse.ergo#ergo-inline-3202:210:33*/ v_325 = (v_326 - int( /*line syntax/parse.ergo#ergo-inline-3202:210:52*/ t_126.starts[t_126.i]))
 										/*line syntax/parse.ergo#ergo-inline-3202:210:33*/
 									}
 //line syntax/parse.ergo#ergo-inline-3201:378:20
 //line syntax/parse.ergo#ergo-inline-3201:378:3
 									{
 										/*line syntax/parse.ergo#ergo-inline-3201:378:3*/ var at_30 int = t_136
-										/*line syntax/parse.ergo#ergo-inline-3201:378:3*/ var length_25 int = v_324
+										/*line syntax/parse.ergo#ergo-inline-3201:378:3*/ var length_25 int = v_325
 //line syntax/parse.ergo#ergo-inline-3203:384:55
-										(t_135).errorAt(at_30, length_25 /*line syntax/parse.ergo#ergo-inline-3203:384:78*/, habitMessages[v_322])
+										(t_135).errorAt(at_30, length_25 /*line syntax/parse.ergo#ergo-inline-3203:384:78*/, habitMessages[v_323])
 										/*line syntax/parse.ergo#ergo-inline-3203:384:55*/
 									}
 //line syntax/parse.ergo#ergo-inline-3201:378:3
@@ -80475,22 +80482,22 @@ func (p *parser) parseType1(ctx int) uint32 {
 //line syntax/parse.ergo#ergo-inline-3201:381:2
 								t_137 := t_126
 //line syntax/parse.ergo#ergo-inline-3201:381:13
-								v_326 := (t_126).pos()
+								v_327 := (t_126).pos()
 //line syntax/parse.ergo#ergo-inline-3201:381:2
-								t_138 := v_326
+								t_138 := v_327
 //line syntax/parse.ergo#ergo-inline-3201:381:21
-								var v_327 int
+								var v_328 int
 								/*line syntax/parse.ergo#ergo-inline-3201:381:21*/ {
 //line syntax/parse.ergo#ergo-inline-3204:210:33
-									v_328 := (t_126).tend(t_126.i)
-									/*line syntax/parse.ergo#ergo-inline-3204:210:33*/ v_327 = (v_328 - int( /*line syntax/parse.ergo#ergo-inline-3204:210:52*/ t_126.starts[t_126.i]))
+									v_329 := (t_126).tend(t_126.i)
+									/*line syntax/parse.ergo#ergo-inline-3204:210:33*/ v_328 = (v_329 - int( /*line syntax/parse.ergo#ergo-inline-3204:210:52*/ t_126.starts[t_126.i]))
 									/*line syntax/parse.ergo#ergo-inline-3204:210:33*/
 								}
 //line syntax/parse.ergo#ergo-inline-3201:381:21
 //line syntax/parse.ergo#ergo-inline-3201:381:2
 								{
 									/*line syntax/parse.ergo#ergo-inline-3201:381:2*/ var at_31 int = t_138
-									/*line syntax/parse.ergo#ergo-inline-3201:381:2*/ var length_26 int = v_327
+									/*line syntax/parse.ergo#ergo-inline-3201:381:2*/ var length_26 int = v_328
 //line syntax/parse.ergo#ergo-inline-3205:354:66
 									(t_137).errorCode(CodeSyntax, at_31, length_26, message_25)
 									/*line syntax/parse.ergo#ergo-inline-3205:354:66*/
@@ -80522,60 +80529,60 @@ func (p *parser) parseType1(ctx int) uint32 {
 						a_19 := p.tk
 						/*line syntax/parse.ergo#ergo-inline-3206:376:2*/ i_22 := 0
 						/*line syntax/parse.ergo#ergo-inline-3206:376:2*/ i_22 = i_22*256 + int(a_19)
-						/*line syntax/parse.ergo#ergo-inline-3206:376:2*/ var v_329 int
+						/*line syntax/parse.ergo#ergo-inline-3206:376:2*/ var v_330 int
 						/*line syntax/parse.ergo#ergo-inline-3206:376:2*/ if tabtokenHabitK[i_22].Ready() {
-							/*line syntax/parse.ergo#ergo-inline-3206:376:2*/ v_329 = tabtokenHabitV[i_22]
+							/*line syntax/parse.ergo#ergo-inline-3206:376:2*/ v_330 = tabtokenHabitV[i_22]
 							/*line syntax/parse.ergo#ergo-inline-3206:376:2*/
 						} else {
-							/*line syntax/parse.ergo#ergo-inline-3206:376:2*/ v_329 = tabtokenHabitFill(i_22, a_19)
+							/*line syntax/parse.ergo#ergo-inline-3206:376:2*/ v_330 = tabtokenHabitFill(i_22, a_19)
 							/*line syntax/parse.ergo#ergo-inline-3206:376:2*/
 						}
 //line syntax/parse.ergo#ergo-inline-3206:376:10
-						v_330 := v_329
+						v_331 := v_330
 //line syntax/parse.ergo#ergo-inline-3206:376:2
 //line syntax/parse.ergo#ergo-inline-3206:377:2
-						if v_330 >= int(0) {
+						if v_331 >= int(0) {
 //line syntax/parse.ergo#ergo-inline-3206:378:3
 							t_139 := p
 //line syntax/parse.ergo#ergo-inline-3206:378:12
-							v_331 := (p).pos()
+							v_332 := (p).pos()
 //line syntax/parse.ergo#ergo-inline-3206:378:3
-							t_140 := v_331
+							t_140 := v_332
 //line syntax/parse.ergo#ergo-inline-3206:378:20
-							var v_332 int
+							var v_333 int
 							/*line syntax/parse.ergo#ergo-inline-3206:378:20*/ {
 //line syntax/parse.ergo#ergo-inline-3207:210:33
 //line syntax/parse.ergo#ergo-inline-3207:210:33
-								var v_333 int
+								var v_334 int
 								/*line syntax/parse.ergo#ergo-inline-3207:210:33*/ {
 									/*line syntax/parse.ergo#ergo-inline-3207:210:33*/ var j_24 int = p.i
 //line syntax/parse.ergo#ergo-inline-3208:201:2
 									if j_24 >= p.nreal {
 //line syntax/parse.ergo#ergo-inline-3208:202:3
-										v_333 = p.vend
+										v_334 = p.vend
 										/*line syntax/parse.ergo#ergo-inline-3208:202:3*/ goto inl_159
 										/*line syntax/parse.ergo#ergo-inline-3208:202:3*/
 									}
 //line syntax/parse.ergo#ergo-inline-3208:204:2
-									v_333 = End(p.src /*line syntax/parse.ergo#ergo-inline-3208:204:13*/, p.kinds[j_24], int( /*line syntax/parse.ergo#ergo-inline-3208:204:29*/ p.starts[j_24]))
+									v_334 = End(p.src /*line syntax/parse.ergo#ergo-inline-3208:204:13*/, p.kinds[j_24], int( /*line syntax/parse.ergo#ergo-inline-3208:204:29*/ p.starts[j_24]))
 
 									/*line syntax/parse.ergo#ergo-inline-3208:204:2*/
 								}
 								/*line syntax/parse.ergo#ergo-inline-3208:204:2*/ inl_159:
 								;
 //line syntax/parse.ergo#ergo-inline-3207:210:33
-								v_332 = (v_333 - int( /*line syntax/parse.ergo#ergo-inline-3207:210:52*/ p.starts[p.i]))
+								v_333 = (v_334 - int( /*line syntax/parse.ergo#ergo-inline-3207:210:52*/ p.starts[p.i]))
 								/*line syntax/parse.ergo#ergo-inline-3207:210:33*/
 							}
 //line syntax/parse.ergo#ergo-inline-3206:378:20
 //line syntax/parse.ergo#ergo-inline-3206:378:3
 							{
 								/*line syntax/parse.ergo#ergo-inline-3206:378:3*/ var at_32 int = t_140
-								/*line syntax/parse.ergo#ergo-inline-3206:378:3*/ var length_27 int = v_332
+								/*line syntax/parse.ergo#ergo-inline-3206:378:3*/ var length_27 int = v_333
 //line syntax/parse.ergo#ergo-inline-3209:384:55
 //line syntax/parse.ergo#ergo-inline-3209:384:55
 								{
-									/*line syntax/parse.ergo#ergo-inline-3209:384:55*/ var message_27 string = /*line syntax/parse.ergo#ergo-inline-3209:384:78*/ habitMessages[v_330]
+									/*line syntax/parse.ergo#ergo-inline-3209:384:55*/ var message_27 string = /*line syntax/parse.ergo#ergo-inline-3209:384:78*/ habitMessages[v_331]
 //line syntax/parse.ergo#ergo-inline-3210:354:66
 									(t_139).errorCode(CodeSyntax, at_32, length_27, message_27)
 									/*line syntax/parse.ergo#ergo-inline-3210:354:66*/
@@ -80590,40 +80597,40 @@ func (p *parser) parseType1(ctx int) uint32 {
 //line syntax/parse.ergo#ergo-inline-3206:381:2
 						t_141 := p
 //line syntax/parse.ergo#ergo-inline-3206:381:13
-						v_335 := (p).pos()
+						v_336 := (p).pos()
 //line syntax/parse.ergo#ergo-inline-3206:381:2
-						t_142 := v_335
+						t_142 := v_336
 //line syntax/parse.ergo#ergo-inline-3206:381:21
-						var v_336 int
+						var v_337 int
 						/*line syntax/parse.ergo#ergo-inline-3206:381:21*/ {
 //line syntax/parse.ergo#ergo-inline-3211:210:33
 //line syntax/parse.ergo#ergo-inline-3211:210:33
-							var v_337 int
+							var v_338 int
 							/*line syntax/parse.ergo#ergo-inline-3211:210:33*/ {
 								/*line syntax/parse.ergo#ergo-inline-3211:210:33*/ var j_25 int = p.i
 //line syntax/parse.ergo#ergo-inline-3212:201:2
 								if j_25 >= p.nreal {
 //line syntax/parse.ergo#ergo-inline-3212:202:3
-									v_337 = p.vend
+									v_338 = p.vend
 									/*line syntax/parse.ergo#ergo-inline-3212:202:3*/ goto inl_163
 									/*line syntax/parse.ergo#ergo-inline-3212:202:3*/
 								}
 //line syntax/parse.ergo#ergo-inline-3212:204:2
-								v_337 = End(p.src /*line syntax/parse.ergo#ergo-inline-3212:204:13*/, p.kinds[j_25], int( /*line syntax/parse.ergo#ergo-inline-3212:204:29*/ p.starts[j_25]))
+								v_338 = End(p.src /*line syntax/parse.ergo#ergo-inline-3212:204:13*/, p.kinds[j_25], int( /*line syntax/parse.ergo#ergo-inline-3212:204:29*/ p.starts[j_25]))
 
 								/*line syntax/parse.ergo#ergo-inline-3212:204:2*/
 							}
 							/*line syntax/parse.ergo#ergo-inline-3212:204:2*/ inl_163:
 							;
 //line syntax/parse.ergo#ergo-inline-3211:210:33
-							v_336 = (v_337 - int( /*line syntax/parse.ergo#ergo-inline-3211:210:52*/ p.starts[p.i]))
+							v_337 = (v_338 - int( /*line syntax/parse.ergo#ergo-inline-3211:210:52*/ p.starts[p.i]))
 							/*line syntax/parse.ergo#ergo-inline-3211:210:33*/
 						}
 //line syntax/parse.ergo#ergo-inline-3206:381:21
 //line syntax/parse.ergo#ergo-inline-3206:381:2
 						{
 							/*line syntax/parse.ergo#ergo-inline-3206:381:2*/ var at_33 int = t_142
-							/*line syntax/parse.ergo#ergo-inline-3206:381:2*/ var length_28 int = v_336
+							/*line syntax/parse.ergo#ergo-inline-3206:381:2*/ var length_28 int = v_337
 //line syntax/parse.ergo#ergo-inline-3213:354:66
 							(t_141).errorCode(CodeSyntax, at_33, length_28, message_26)
 							/*line syntax/parse.ergo#ergo-inline-3213:354:66*/
@@ -80636,30 +80643,30 @@ func (p *parser) parseType1(ctx int) uint32 {
 				/*line syntax/parse.ergo#ergo-inline-3192:279:4*/
 			}
 //line syntax/parse.ergo#ergo-inline-3192:282:2
-			v_298 = p.i
+			v_299 = p.i
 //line syntax/parse.ergo#ergo-inline-3192:283:2
 			(p).next()
 //line syntax/parse.ergo#ergo-inline-3192:284:2
 
 			/*line syntax/parse.ergo#ergo-inline-3192:284:2*/
 		}
-//line syntax/parse_type.ergo:516:12
-//line syntax/parse_type.ergo:517:3
+//line syntax/parse_type.ergo:517:12
+//line syntax/parse_type.ergo:518:3
 		t_143 := (&p.t)
-		/*line syntax/parse_type.ergo:517:3*/ t_144 := v_234
-//line syntax/parse_type.ergo:517:27
-		v_339 := someTok(lp)
-//line syntax/parse_type.ergo:517:3
-		t_145 := v_339
-//line syntax/parse_type.ergo:517:40
-		v_340 := someTok(v_298)
-//line syntax/parse_type.ergo:517:3
-//line syntax/parse_type.ergo:517:10
-		var v_341 uint32
-		/*line syntax/parse_type.ergo:517:10*/ {
-			/*line syntax/parse_type.ergo:517:10*/ var t_146 *Tree = t_143
-			/*line syntax/parse_type.ergo:517:10*/ var lparen uint32 = t_145
-			/*line syntax/parse_type.ergo:517:10*/ var rparen uint32 = v_340
+		/*line syntax/parse_type.ergo:518:3*/ t_144 := v_235
+//line syntax/parse_type.ergo:518:27
+		v_340 := someTok(lp)
+//line syntax/parse_type.ergo:518:3
+		t_145 := v_340
+//line syntax/parse_type.ergo:518:40
+		v_341 := someTok(v_299)
+//line syntax/parse_type.ergo:518:3
+//line syntax/parse_type.ergo:518:10
+		var v_342 uint32
+		/*line syntax/parse_type.ergo:518:10*/ {
+			/*line syntax/parse_type.ergo:518:10*/ var t_146 *Tree = t_143
+			/*line syntax/parse_type.ergo:518:10*/ var lparen uint32 = t_145
+			/*line syntax/parse_type.ergo:518:10*/ var rparen uint32 = v_341
 //line syntax/view.ergo#ergo-inline-3214:743:2
 //line syntax/view.ergo#ergo-inline-3214:743:2
 			{
@@ -80668,12 +80675,12 @@ func (p *parser) parseType1(ctx int) uint32 {
 //line syntax/tree.ergo#ergo-inline-3215:162:3
 					t_147 := t_146.stack
 //line syntax/tree.ergo#ergo-inline-3215:162:39
-					v_342 := zeros32(len(t_146.stack))
+					v_343 := zeros32(len(t_146.stack))
 //line syntax/tree.ergo#ergo-inline-3215:162:3
 //line syntax/tree.ergo#ergo-inline-3215:162:13
-					v_343 := append(t_147, v_342...)
+					v_344 := append(t_147, v_343...)
 //line syntax/tree.ergo#ergo-inline-3215:162:3
-					t_146.stack = v_343
+					t_146.stack = v_344
 					/*line syntax/tree.ergo#ergo-inline-3215:162:3*/
 				}
 //line syntax/tree.ergo#ergo-inline-3215:164:2
@@ -80691,12 +80698,12 @@ func (p *parser) parseType1(ctx int) uint32 {
 //line syntax/tree.ergo#ergo-inline-3216:162:3
 					t_148 := t_146.stack
 //line syntax/tree.ergo#ergo-inline-3216:162:39
-					v_344 := zeros32(len(t_146.stack))
+					v_345 := zeros32(len(t_146.stack))
 //line syntax/tree.ergo#ergo-inline-3216:162:3
 //line syntax/tree.ergo#ergo-inline-3216:162:13
-					v_345 := append(t_148, v_344...)
+					v_346 := append(t_148, v_345...)
 //line syntax/tree.ergo#ergo-inline-3216:162:3
-					t_146.stack = v_345
+					t_146.stack = v_346
 					/*line syntax/tree.ergo#ergo-inline-3216:162:3*/
 				}
 //line syntax/tree.ergo#ergo-inline-3216:164:2
@@ -80707,20 +80714,20 @@ func (p *parser) parseType1(ctx int) uint32 {
 			}
 //line syntax/view.ergo#ergo-inline-3214:744:2
 //line syntax/view.ergo#ergo-inline-3214:745:2
-			v_341 = (t_146).rec(KTupleExpr, uint32(0), t_144)
+			v_342 = (t_146).rec(KTupleExpr, uint32(0), t_144)
 
 			/*line syntax/view.ergo#ergo-inline-3214:745:2*/
 		}
-//line syntax/parse_type.ergo:517:10
-		return v_341
-		/*line syntax/parse_type.ergo:517:10*/
+//line syntax/parse_type.ergo:518:10
+		return v_342
+		/*line syntax/parse_type.ergo:518:10*/
 	}
-//line syntax/parse_type.ergo:519:2
+//line syntax/parse_type.ergo:520:2
 	if k == Needs {
-//line syntax/parse_type.ergo:520:3
-//line syntax/parse_type.ergo:520:3
+//line syntax/parse_type.ergo:521:3
+//line syntax/parse_type.ergo:521:3
 		{
-			/*line syntax/parse_type.ergo:520:3*/ var message_28 string = ("expected a type, found \"needs\": " + ergo.Let(needsKeywordText))
+			/*line syntax/parse_type.ergo:521:3*/ var message_28 string = ("expected a type, found \"needs\": " + ergo.Let(needsKeywordText))
 //line syntax/parse.ergo#ergo-inline-3217:373:2
 			if p.failed {
 //line syntax/parse.ergo#ergo-inline-3217:374:3
@@ -80731,60 +80738,60 @@ func (p *parser) parseType1(ctx int) uint32 {
 			a_20 := p.tk
 			/*line syntax/parse.ergo#ergo-inline-3217:376:2*/ i_23 := 0
 			/*line syntax/parse.ergo#ergo-inline-3217:376:2*/ i_23 = i_23*256 + int(a_20)
-			/*line syntax/parse.ergo#ergo-inline-3217:376:2*/ var v_347 int
+			/*line syntax/parse.ergo#ergo-inline-3217:376:2*/ var v_348 int
 			/*line syntax/parse.ergo#ergo-inline-3217:376:2*/ if tabtokenHabitK[i_23].Ready() {
-				/*line syntax/parse.ergo#ergo-inline-3217:376:2*/ v_347 = tabtokenHabitV[i_23]
+				/*line syntax/parse.ergo#ergo-inline-3217:376:2*/ v_348 = tabtokenHabitV[i_23]
 				/*line syntax/parse.ergo#ergo-inline-3217:376:2*/
 			} else {
-				/*line syntax/parse.ergo#ergo-inline-3217:376:2*/ v_347 = tabtokenHabitFill(i_23, a_20)
+				/*line syntax/parse.ergo#ergo-inline-3217:376:2*/ v_348 = tabtokenHabitFill(i_23, a_20)
 				/*line syntax/parse.ergo#ergo-inline-3217:376:2*/
 			}
 //line syntax/parse.ergo#ergo-inline-3217:376:10
-			v_348 := v_347
+			v_349 := v_348
 //line syntax/parse.ergo#ergo-inline-3217:376:2
 //line syntax/parse.ergo#ergo-inline-3217:377:2
-			if v_348 >= int(0) {
+			if v_349 >= int(0) {
 //line syntax/parse.ergo#ergo-inline-3217:378:3
 				t_149 := p
 //line syntax/parse.ergo#ergo-inline-3217:378:12
-				v_349 := (p).pos()
+				v_350 := (p).pos()
 //line syntax/parse.ergo#ergo-inline-3217:378:3
-				t_150 := v_349
+				t_150 := v_350
 //line syntax/parse.ergo#ergo-inline-3217:378:20
-				var v_350 int
+				var v_351 int
 				/*line syntax/parse.ergo#ergo-inline-3217:378:20*/ {
 //line syntax/parse.ergo#ergo-inline-3218:210:33
 //line syntax/parse.ergo#ergo-inline-3218:210:33
-					var v_351 int
+					var v_352 int
 					/*line syntax/parse.ergo#ergo-inline-3218:210:33*/ {
 						/*line syntax/parse.ergo#ergo-inline-3218:210:33*/ var j_27 int = p.i
 //line syntax/parse.ergo#ergo-inline-3219:201:2
 						if j_27 >= p.nreal {
 //line syntax/parse.ergo#ergo-inline-3219:202:3
-							v_351 = p.vend
+							v_352 = p.vend
 							/*line syntax/parse.ergo#ergo-inline-3219:202:3*/ goto inl_170
 							/*line syntax/parse.ergo#ergo-inline-3219:202:3*/
 						}
 //line syntax/parse.ergo#ergo-inline-3219:204:2
-						v_351 = End(p.src /*line syntax/parse.ergo#ergo-inline-3219:204:13*/, p.kinds[j_27], int( /*line syntax/parse.ergo#ergo-inline-3219:204:29*/ p.starts[j_27]))
+						v_352 = End(p.src /*line syntax/parse.ergo#ergo-inline-3219:204:13*/, p.kinds[j_27], int( /*line syntax/parse.ergo#ergo-inline-3219:204:29*/ p.starts[j_27]))
 
 						/*line syntax/parse.ergo#ergo-inline-3219:204:2*/
 					}
 					/*line syntax/parse.ergo#ergo-inline-3219:204:2*/ inl_170:
 					;
 //line syntax/parse.ergo#ergo-inline-3218:210:33
-					v_350 = (v_351 - int( /*line syntax/parse.ergo#ergo-inline-3218:210:52*/ p.starts[p.i]))
+					v_351 = (v_352 - int( /*line syntax/parse.ergo#ergo-inline-3218:210:52*/ p.starts[p.i]))
 					/*line syntax/parse.ergo#ergo-inline-3218:210:33*/
 				}
 //line syntax/parse.ergo#ergo-inline-3217:378:20
 //line syntax/parse.ergo#ergo-inline-3217:378:3
 				{
 					/*line syntax/parse.ergo#ergo-inline-3217:378:3*/ var at_34 int = t_150
-					/*line syntax/parse.ergo#ergo-inline-3217:378:3*/ var length_29 int = v_350
+					/*line syntax/parse.ergo#ergo-inline-3217:378:3*/ var length_29 int = v_351
 //line syntax/parse.ergo#ergo-inline-3220:384:55
 //line syntax/parse.ergo#ergo-inline-3220:384:55
 					{
-						/*line syntax/parse.ergo#ergo-inline-3220:384:55*/ var message_29 string = /*line syntax/parse.ergo#ergo-inline-3220:384:78*/ habitMessages[v_348]
+						/*line syntax/parse.ergo#ergo-inline-3220:384:55*/ var message_29 string = /*line syntax/parse.ergo#ergo-inline-3220:384:78*/ habitMessages[v_349]
 //line syntax/parse.ergo#ergo-inline-3221:354:66
 						(t_149).errorCode(CodeSyntax, at_34, length_29, message_29)
 						/*line syntax/parse.ergo#ergo-inline-3221:354:66*/
@@ -80799,40 +80806,40 @@ func (p *parser) parseType1(ctx int) uint32 {
 //line syntax/parse.ergo#ergo-inline-3217:381:2
 			t_151 := p
 //line syntax/parse.ergo#ergo-inline-3217:381:13
-			v_353 := (p).pos()
+			v_354 := (p).pos()
 //line syntax/parse.ergo#ergo-inline-3217:381:2
-			t_152 := v_353
+			t_152 := v_354
 //line syntax/parse.ergo#ergo-inline-3217:381:21
-			var v_354 int
+			var v_355 int
 			/*line syntax/parse.ergo#ergo-inline-3217:381:21*/ {
 //line syntax/parse.ergo#ergo-inline-3222:210:33
 //line syntax/parse.ergo#ergo-inline-3222:210:33
-				var v_355 int
+				var v_356 int
 				/*line syntax/parse.ergo#ergo-inline-3222:210:33*/ {
 					/*line syntax/parse.ergo#ergo-inline-3222:210:33*/ var j_28 int = p.i
 //line syntax/parse.ergo#ergo-inline-3223:201:2
 					if j_28 >= p.nreal {
 //line syntax/parse.ergo#ergo-inline-3223:202:3
-						v_355 = p.vend
+						v_356 = p.vend
 						/*line syntax/parse.ergo#ergo-inline-3223:202:3*/ goto inl_174
 						/*line syntax/parse.ergo#ergo-inline-3223:202:3*/
 					}
 //line syntax/parse.ergo#ergo-inline-3223:204:2
-					v_355 = End(p.src /*line syntax/parse.ergo#ergo-inline-3223:204:13*/, p.kinds[j_28], int( /*line syntax/parse.ergo#ergo-inline-3223:204:29*/ p.starts[j_28]))
+					v_356 = End(p.src /*line syntax/parse.ergo#ergo-inline-3223:204:13*/, p.kinds[j_28], int( /*line syntax/parse.ergo#ergo-inline-3223:204:29*/ p.starts[j_28]))
 
 					/*line syntax/parse.ergo#ergo-inline-3223:204:2*/
 				}
 				/*line syntax/parse.ergo#ergo-inline-3223:204:2*/ inl_174:
 				;
 //line syntax/parse.ergo#ergo-inline-3222:210:33
-				v_354 = (v_355 - int( /*line syntax/parse.ergo#ergo-inline-3222:210:52*/ p.starts[p.i]))
+				v_355 = (v_356 - int( /*line syntax/parse.ergo#ergo-inline-3222:210:52*/ p.starts[p.i]))
 				/*line syntax/parse.ergo#ergo-inline-3222:210:33*/
 			}
 //line syntax/parse.ergo#ergo-inline-3217:381:21
 //line syntax/parse.ergo#ergo-inline-3217:381:2
 			{
 				/*line syntax/parse.ergo#ergo-inline-3217:381:2*/ var at_35 int = t_152
-				/*line syntax/parse.ergo#ergo-inline-3217:381:2*/ var length_30 int = v_354
+				/*line syntax/parse.ergo#ergo-inline-3217:381:2*/ var length_30 int = v_355
 //line syntax/parse.ergo#ergo-inline-3224:354:66
 				(t_151).errorCode(CodeSyntax, at_35, length_30, message_28)
 				/*line syntax/parse.ergo#ergo-inline-3224:354:66*/
@@ -80841,53 +80848,53 @@ func (p *parser) parseType1(ctx int) uint32 {
 		}
 		/*line syntax/parse.ergo#ergo-inline-3217:381:2*/ inl_168:
 		;
-//line syntax/parse_type.ergo:520:3
 //line syntax/parse_type.ergo:521:3
+//line syntax/parse_type.ergo:522:3
 		return noNode
-		/*line syntax/parse_type.ergo:521:3*/
+		/*line syntax/parse_type.ergo:522:3*/
 	}
-//line syntax/parse_type.ergo:523:2
-//line syntax/parse_type.ergo:523:2
+//line syntax/parse_type.ergo:524:2
+//line syntax/parse_type.ergo:524:2
 	{
-		/*line syntax/parse_type.ergo:523:2*/ var prefix_7 string = "expected a type, found "
+		/*line syntax/parse_type.ergo:524:2*/ var prefix_7 string = "expected a type, found "
 //line syntax/parse.ergo#ergo-inline-3225:363:2
 //line syntax/parse.ergo#ergo-inline-3225:363:5
-		v_357 := (p).loud()
+		v_358 := (p).loud()
 //line syntax/parse.ergo#ergo-inline-3225:363:2
-		if v_357 {
+		if v_358 {
 //line syntax/parse.ergo#ergo-inline-3225:364:3
 			t_153 := p
 			/*line syntax/parse.ergo#ergo-inline-3225:364:3*/ t_154 := prefix_7
 //line syntax/parse.ergo#ergo-inline-3225:364:20
-			var v_358 string
+			var v_359 string
 			/*line syntax/parse.ergo#ergo-inline-3225:364:20*/ {
 //line syntax/parse.ergo#ergo-inline-3226:307:2
 				var k_8 uint8 = p.tk
 //line syntax/parse.ergo#ergo-inline-3226:308:2
 				if k_8 == Semicolon {
 //line syntax/parse.ergo#ergo-inline-3226:309:3
-					var v_359 string
+					var v_360 string
 //line syntax/parse.ergo#ergo-inline-3226:309:10
 //line syntax/parse.ergo#ergo-inline-3226:309:13
-					v_360 := (p).inserted(p.i)
+					v_361 := (p).inserted(p.i)
 //line syntax/parse.ergo#ergo-inline-3226:309:10
-					if v_360 {
+					if v_361 {
 //line syntax/parse.ergo#ergo-inline-3226:309:32
-						v_359 = "newline"
+						v_360 = "newline"
 						/*line syntax/parse.ergo#ergo-inline-3226:309:32*/
 					} else {
 //line syntax/parse.ergo#ergo-inline-3226:309:51
-						v_359 = "\";\""
+						v_360 = "\";\""
 						/*line syntax/parse.ergo#ergo-inline-3226:309:51*/
 					}
-					/*line syntax/parse.ergo#ergo-inline-3226:309:51*/ v_358 = v_359
+					/*line syntax/parse.ergo#ergo-inline-3226:309:51*/ v_359 = v_360
 					/*line syntax/parse.ergo#ergo-inline-3226:309:51*/ goto inl_177
 					/*line syntax/parse.ergo#ergo-inline-3226:309:51*/
 				}
 //line syntax/parse.ergo#ergo-inline-3226:311:2
 				if k_8 == EOF {
 //line syntax/parse.ergo#ergo-inline-3226:312:3
-					v_358 = "end of file"
+					v_359 = "end of file"
 					/*line syntax/parse.ergo#ergo-inline-3226:312:3*/ goto inl_177
 					/*line syntax/parse.ergo#ergo-inline-3226:312:3*/
 				}
@@ -80895,41 +80902,41 @@ func (p *parser) parseType1(ctx int) uint32 {
 				if (((((((k_8 == Ident) || (k_8 == Int)) || (k_8 == Float)) || (k_8 == Duration)) || (k_8 == String_1)) || (k_8 == Rune)) || (k_8 == Path)) || (k_8 == StringHead) {
 //line syntax/parse.ergo#ergo-inline-3226:315:3
 //line syntax/parse.ergo#ergo-inline-3226:315:16
-					var v_361 string
+					var v_362 string
 					/*line syntax/parse.ergo#ergo-inline-3226:315:16*/ {
 						/*line syntax/parse.ergo#ergo-inline-3226:315:16*/ var j_29 int = p.i
 //line syntax/parse.ergo#ergo-inline-3227:215:2
 						t_155 := p.src
 //line syntax/parse.ergo#ergo-inline-3227:215:16
-						v_362 := (p).tpos(j_29)
+						v_363 := (p).tpos(j_29)
 //line syntax/parse.ergo#ergo-inline-3227:215:2
-						t_156 := v_362
+						t_156 := v_363
 //line syntax/parse.ergo#ergo-inline-3227:215:27
-						var v_363 int
+						var v_364 int
 						/*line syntax/parse.ergo#ergo-inline-3227:215:27*/ {
 //line syntax/parse.ergo#ergo-inline-3228:201:2
 							if j_29 >= p.nreal {
 //line syntax/parse.ergo#ergo-inline-3228:202:3
-								v_363 = p.vend
+								v_364 = p.vend
 								/*line syntax/parse.ergo#ergo-inline-3228:202:3*/ goto inl_179
 								/*line syntax/parse.ergo#ergo-inline-3228:202:3*/
 							}
 //line syntax/parse.ergo#ergo-inline-3228:204:2
-							v_363 = End(p.src /*line syntax/parse.ergo#ergo-inline-3228:204:13*/, p.kinds[j_29], int( /*line syntax/parse.ergo#ergo-inline-3228:204:29*/ p.starts[j_29]))
+							v_364 = End(p.src /*line syntax/parse.ergo#ergo-inline-3228:204:13*/, p.kinds[j_29], int( /*line syntax/parse.ergo#ergo-inline-3228:204:29*/ p.starts[j_29]))
 
 							/*line syntax/parse.ergo#ergo-inline-3228:204:2*/
 						}
 						/*line syntax/parse.ergo#ergo-inline-3228:204:2*/ inl_179:
 						;
 //line syntax/parse.ergo#ergo-inline-3227:215:27
-						v_361 = /*line syntax/parse.ergo#ergo-inline-3227:215:10*/ t_155[t_156:v_363]
+						v_362 = /*line syntax/parse.ergo#ergo-inline-3227:215:10*/ t_155[t_156:v_364]
 //line syntax/parse.ergo#ergo-inline-3227:216:2
-						if (( /*line syntax/parse.ergo#ergo-inline-3227:216:5*/ p.kinds[j_29] == String_1) && (len(v_361) > int(0))) && ( /*line syntax/parse.ergo#ergo-inline-3227:216:43*/ v_361[int(0)] == uint8(96)) {
+						if (( /*line syntax/parse.ergo#ergo-inline-3227:216:5*/ p.kinds[j_29] == String_1) && (len(v_362) > int(0))) && ( /*line syntax/parse.ergo#ergo-inline-3227:216:43*/ v_362[int(0)] == uint8(96)) {
 //line syntax/parse.ergo#ergo-inline-3227:217:3
 //line syntax/parse.ergo#ergo-inline-3227:217:10
-							v_365 := dropCR(v_361)
+							v_366 := dropCR(v_362)
 //line syntax/parse.ergo#ergo-inline-3227:217:3
-							v_361 = v_365
+							v_362 = v_366
 							/*line syntax/parse.ergo#ergo-inline-3227:217:3*/ goto inl_178
 							/*line syntax/parse.ergo#ergo-inline-3227:217:3*/
 						}
@@ -80941,17 +80948,17 @@ func (p *parser) parseType1(ctx int) uint32 {
 					;
 //line syntax/parse.ergo#ergo-inline-3226:315:16
 //line syntax/parse.ergo#ergo-inline-3226:315:10
-					v_366 := quote(v_361)
+					v_367 := quote(v_362)
 //line syntax/parse.ergo#ergo-inline-3226:315:16
-					v_358 = v_366
+					v_359 = v_367
 					/*line syntax/parse.ergo#ergo-inline-3226:315:16*/ goto inl_177
 					/*line syntax/parse.ergo#ergo-inline-3226:315:16*/
 				}
 //line syntax/parse.ergo#ergo-inline-3226:317:2
 //line syntax/parse.ergo#ergo-inline-3226:317:8
-				v_367 := tokenName(k_8)
+				v_368 := tokenName(k_8)
 //line syntax/parse.ergo#ergo-inline-3226:317:2
-				v_358 = quote(v_367)
+				v_359 = quote(v_368)
 
 				/*line syntax/parse.ergo#ergo-inline-3226:317:2*/
 			}
@@ -80960,7 +80967,7 @@ func (p *parser) parseType1(ctx int) uint32 {
 //line syntax/parse.ergo#ergo-inline-3225:364:20
 //line syntax/parse.ergo#ergo-inline-3225:364:3
 			{
-				/*line syntax/parse.ergo#ergo-inline-3225:364:3*/ var message_30 string = (t_154 + v_358)
+				/*line syntax/parse.ergo#ergo-inline-3225:364:3*/ var message_30 string = (t_154 + v_359)
 //line syntax/parse.ergo#ergo-inline-3229:373:2
 				if t_153.failed {
 //line syntax/parse.ergo#ergo-inline-3229:374:3
@@ -80971,60 +80978,60 @@ func (p *parser) parseType1(ctx int) uint32 {
 				a_21 := t_153.tk
 				/*line syntax/parse.ergo#ergo-inline-3229:376:2*/ i_24 := 0
 				/*line syntax/parse.ergo#ergo-inline-3229:376:2*/ i_24 = i_24*256 + int(a_21)
-				/*line syntax/parse.ergo#ergo-inline-3229:376:2*/ var v_369 int
+				/*line syntax/parse.ergo#ergo-inline-3229:376:2*/ var v_370 int
 				/*line syntax/parse.ergo#ergo-inline-3229:376:2*/ if tabtokenHabitK[i_24].Ready() {
-					/*line syntax/parse.ergo#ergo-inline-3229:376:2*/ v_369 = tabtokenHabitV[i_24]
+					/*line syntax/parse.ergo#ergo-inline-3229:376:2*/ v_370 = tabtokenHabitV[i_24]
 					/*line syntax/parse.ergo#ergo-inline-3229:376:2*/
 				} else {
-					/*line syntax/parse.ergo#ergo-inline-3229:376:2*/ v_369 = tabtokenHabitFill(i_24, a_21)
+					/*line syntax/parse.ergo#ergo-inline-3229:376:2*/ v_370 = tabtokenHabitFill(i_24, a_21)
 					/*line syntax/parse.ergo#ergo-inline-3229:376:2*/
 				}
 //line syntax/parse.ergo#ergo-inline-3229:376:10
-				v_370 := v_369
+				v_371 := v_370
 //line syntax/parse.ergo#ergo-inline-3229:376:2
 //line syntax/parse.ergo#ergo-inline-3229:377:2
-				if v_370 >= int(0) {
+				if v_371 >= int(0) {
 //line syntax/parse.ergo#ergo-inline-3229:378:3
 					t_157 := t_153
 //line syntax/parse.ergo#ergo-inline-3229:378:12
-					v_371 := (t_153).pos()
+					v_372 := (t_153).pos()
 //line syntax/parse.ergo#ergo-inline-3229:378:3
-					t_158 := v_371
+					t_158 := v_372
 //line syntax/parse.ergo#ergo-inline-3229:378:20
-					var v_372 int
+					var v_373 int
 					/*line syntax/parse.ergo#ergo-inline-3229:378:20*/ {
 //line syntax/parse.ergo#ergo-inline-3230:210:33
 //line syntax/parse.ergo#ergo-inline-3230:210:33
-						var v_373 int
+						var v_374 int
 						/*line syntax/parse.ergo#ergo-inline-3230:210:33*/ {
 							/*line syntax/parse.ergo#ergo-inline-3230:210:33*/ var j_30 int = t_153.i
 //line syntax/parse.ergo#ergo-inline-3231:201:2
 							if j_30 >= t_153.nreal {
 //line syntax/parse.ergo#ergo-inline-3231:202:3
-								v_373 = t_153.vend
+								v_374 = t_153.vend
 								/*line syntax/parse.ergo#ergo-inline-3231:202:3*/ goto inl_182
 								/*line syntax/parse.ergo#ergo-inline-3231:202:3*/
 							}
 //line syntax/parse.ergo#ergo-inline-3231:204:2
-							v_373 = End(t_153.src /*line syntax/parse.ergo#ergo-inline-3231:204:13*/, t_153.kinds[j_30], int( /*line syntax/parse.ergo#ergo-inline-3231:204:29*/ t_153.starts[j_30]))
+							v_374 = End(t_153.src /*line syntax/parse.ergo#ergo-inline-3231:204:13*/, t_153.kinds[j_30], int( /*line syntax/parse.ergo#ergo-inline-3231:204:29*/ t_153.starts[j_30]))
 
 							/*line syntax/parse.ergo#ergo-inline-3231:204:2*/
 						}
 						/*line syntax/parse.ergo#ergo-inline-3231:204:2*/ inl_182:
 						;
 //line syntax/parse.ergo#ergo-inline-3230:210:33
-						v_372 = (v_373 - int( /*line syntax/parse.ergo#ergo-inline-3230:210:52*/ t_153.starts[t_153.i]))
+						v_373 = (v_374 - int( /*line syntax/parse.ergo#ergo-inline-3230:210:52*/ t_153.starts[t_153.i]))
 						/*line syntax/parse.ergo#ergo-inline-3230:210:33*/
 					}
 //line syntax/parse.ergo#ergo-inline-3229:378:20
 //line syntax/parse.ergo#ergo-inline-3229:378:3
 					{
 						/*line syntax/parse.ergo#ergo-inline-3229:378:3*/ var at_36 int = t_158
-						/*line syntax/parse.ergo#ergo-inline-3229:378:3*/ var length_31 int = v_372
+						/*line syntax/parse.ergo#ergo-inline-3229:378:3*/ var length_31 int = v_373
 //line syntax/parse.ergo#ergo-inline-3232:384:55
 //line syntax/parse.ergo#ergo-inline-3232:384:55
 						{
-							/*line syntax/parse.ergo#ergo-inline-3232:384:55*/ var message_31 string = /*line syntax/parse.ergo#ergo-inline-3232:384:78*/ habitMessages[v_370]
+							/*line syntax/parse.ergo#ergo-inline-3232:384:55*/ var message_31 string = /*line syntax/parse.ergo#ergo-inline-3232:384:78*/ habitMessages[v_371]
 //line syntax/parse.ergo#ergo-inline-3233:354:66
 							(t_157).errorCode(CodeSyntax, at_36, length_31, message_31)
 							/*line syntax/parse.ergo#ergo-inline-3233:354:66*/
@@ -81039,40 +81046,40 @@ func (p *parser) parseType1(ctx int) uint32 {
 //line syntax/parse.ergo#ergo-inline-3229:381:2
 				t_159 := t_153
 //line syntax/parse.ergo#ergo-inline-3229:381:13
-				v_375 := (t_153).pos()
+				v_376 := (t_153).pos()
 //line syntax/parse.ergo#ergo-inline-3229:381:2
-				t_160 := v_375
+				t_160 := v_376
 //line syntax/parse.ergo#ergo-inline-3229:381:21
-				var v_376 int
+				var v_377 int
 				/*line syntax/parse.ergo#ergo-inline-3229:381:21*/ {
 //line syntax/parse.ergo#ergo-inline-3234:210:33
 //line syntax/parse.ergo#ergo-inline-3234:210:33
-					var v_377 int
+					var v_378 int
 					/*line syntax/parse.ergo#ergo-inline-3234:210:33*/ {
 						/*line syntax/parse.ergo#ergo-inline-3234:210:33*/ var j_31 int = t_153.i
 //line syntax/parse.ergo#ergo-inline-3235:201:2
 						if j_31 >= t_153.nreal {
 //line syntax/parse.ergo#ergo-inline-3235:202:3
-							v_377 = t_153.vend
+							v_378 = t_153.vend
 							/*line syntax/parse.ergo#ergo-inline-3235:202:3*/ goto inl_186
 							/*line syntax/parse.ergo#ergo-inline-3235:202:3*/
 						}
 //line syntax/parse.ergo#ergo-inline-3235:204:2
-						v_377 = End(t_153.src /*line syntax/parse.ergo#ergo-inline-3235:204:13*/, t_153.kinds[j_31], int( /*line syntax/parse.ergo#ergo-inline-3235:204:29*/ t_153.starts[j_31]))
+						v_378 = End(t_153.src /*line syntax/parse.ergo#ergo-inline-3235:204:13*/, t_153.kinds[j_31], int( /*line syntax/parse.ergo#ergo-inline-3235:204:29*/ t_153.starts[j_31]))
 
 						/*line syntax/parse.ergo#ergo-inline-3235:204:2*/
 					}
 					/*line syntax/parse.ergo#ergo-inline-3235:204:2*/ inl_186:
 					;
 //line syntax/parse.ergo#ergo-inline-3234:210:33
-					v_376 = (v_377 - int( /*line syntax/parse.ergo#ergo-inline-3234:210:52*/ t_153.starts[t_153.i]))
+					v_377 = (v_378 - int( /*line syntax/parse.ergo#ergo-inline-3234:210:52*/ t_153.starts[t_153.i]))
 					/*line syntax/parse.ergo#ergo-inline-3234:210:33*/
 				}
 //line syntax/parse.ergo#ergo-inline-3229:381:21
 //line syntax/parse.ergo#ergo-inline-3229:381:2
 				{
 					/*line syntax/parse.ergo#ergo-inline-3229:381:2*/ var at_37 int = t_160
-					/*line syntax/parse.ergo#ergo-inline-3229:381:2*/ var length_32 int = v_376
+					/*line syntax/parse.ergo#ergo-inline-3229:381:2*/ var length_32 int = v_377
 //line syntax/parse.ergo#ergo-inline-3236:354:66
 					(t_159).errorCode(CodeSyntax, at_37, length_32, message_30)
 					/*line syntax/parse.ergo#ergo-inline-3236:354:66*/
@@ -81099,60 +81106,60 @@ func (p *parser) parseType1(ctx int) uint32 {
 				a_22 := p.tk
 				/*line syntax/parse.ergo#ergo-inline-3237:376:2*/ i_25 := 0
 				/*line syntax/parse.ergo#ergo-inline-3237:376:2*/ i_25 = i_25*256 + int(a_22)
-				/*line syntax/parse.ergo#ergo-inline-3237:376:2*/ var v_379 int
+				/*line syntax/parse.ergo#ergo-inline-3237:376:2*/ var v_380 int
 				/*line syntax/parse.ergo#ergo-inline-3237:376:2*/ if tabtokenHabitK[i_25].Ready() {
-					/*line syntax/parse.ergo#ergo-inline-3237:376:2*/ v_379 = tabtokenHabitV[i_25]
+					/*line syntax/parse.ergo#ergo-inline-3237:376:2*/ v_380 = tabtokenHabitV[i_25]
 					/*line syntax/parse.ergo#ergo-inline-3237:376:2*/
 				} else {
-					/*line syntax/parse.ergo#ergo-inline-3237:376:2*/ v_379 = tabtokenHabitFill(i_25, a_22)
+					/*line syntax/parse.ergo#ergo-inline-3237:376:2*/ v_380 = tabtokenHabitFill(i_25, a_22)
 					/*line syntax/parse.ergo#ergo-inline-3237:376:2*/
 				}
 //line syntax/parse.ergo#ergo-inline-3237:376:10
-				v_380 := v_379
+				v_381 := v_380
 //line syntax/parse.ergo#ergo-inline-3237:376:2
 //line syntax/parse.ergo#ergo-inline-3237:377:2
-				if v_380 >= int(0) {
+				if v_381 >= int(0) {
 //line syntax/parse.ergo#ergo-inline-3237:378:3
 					t_161 := p
 //line syntax/parse.ergo#ergo-inline-3237:378:12
-					v_381 := (p).pos()
+					v_382 := (p).pos()
 //line syntax/parse.ergo#ergo-inline-3237:378:3
-					t_162 := v_381
+					t_162 := v_382
 //line syntax/parse.ergo#ergo-inline-3237:378:20
-					var v_382 int
+					var v_383 int
 					/*line syntax/parse.ergo#ergo-inline-3237:378:20*/ {
 //line syntax/parse.ergo#ergo-inline-3238:210:33
 //line syntax/parse.ergo#ergo-inline-3238:210:33
-						var v_383 int
+						var v_384 int
 						/*line syntax/parse.ergo#ergo-inline-3238:210:33*/ {
 							/*line syntax/parse.ergo#ergo-inline-3238:210:33*/ var j_32 int = p.i
 //line syntax/parse.ergo#ergo-inline-3239:201:2
 							if j_32 >= p.nreal {
 //line syntax/parse.ergo#ergo-inline-3239:202:3
-								v_383 = p.vend
+								v_384 = p.vend
 								/*line syntax/parse.ergo#ergo-inline-3239:202:3*/ goto inl_190
 								/*line syntax/parse.ergo#ergo-inline-3239:202:3*/
 							}
 //line syntax/parse.ergo#ergo-inline-3239:204:2
-							v_383 = End(p.src /*line syntax/parse.ergo#ergo-inline-3239:204:13*/, p.kinds[j_32], int( /*line syntax/parse.ergo#ergo-inline-3239:204:29*/ p.starts[j_32]))
+							v_384 = End(p.src /*line syntax/parse.ergo#ergo-inline-3239:204:13*/, p.kinds[j_32], int( /*line syntax/parse.ergo#ergo-inline-3239:204:29*/ p.starts[j_32]))
 
 							/*line syntax/parse.ergo#ergo-inline-3239:204:2*/
 						}
 						/*line syntax/parse.ergo#ergo-inline-3239:204:2*/ inl_190:
 						;
 //line syntax/parse.ergo#ergo-inline-3238:210:33
-						v_382 = (v_383 - int( /*line syntax/parse.ergo#ergo-inline-3238:210:52*/ p.starts[p.i]))
+						v_383 = (v_384 - int( /*line syntax/parse.ergo#ergo-inline-3238:210:52*/ p.starts[p.i]))
 						/*line syntax/parse.ergo#ergo-inline-3238:210:33*/
 					}
 //line syntax/parse.ergo#ergo-inline-3237:378:20
 //line syntax/parse.ergo#ergo-inline-3237:378:3
 					{
 						/*line syntax/parse.ergo#ergo-inline-3237:378:3*/ var at_38 int = t_162
-						/*line syntax/parse.ergo#ergo-inline-3237:378:3*/ var length_33 int = v_382
+						/*line syntax/parse.ergo#ergo-inline-3237:378:3*/ var length_33 int = v_383
 //line syntax/parse.ergo#ergo-inline-3240:384:55
 //line syntax/parse.ergo#ergo-inline-3240:384:55
 						{
-							/*line syntax/parse.ergo#ergo-inline-3240:384:55*/ var message_33 string = /*line syntax/parse.ergo#ergo-inline-3240:384:78*/ habitMessages[v_380]
+							/*line syntax/parse.ergo#ergo-inline-3240:384:55*/ var message_33 string = /*line syntax/parse.ergo#ergo-inline-3240:384:78*/ habitMessages[v_381]
 //line syntax/parse.ergo#ergo-inline-3241:354:66
 							(t_161).errorCode(CodeSyntax, at_38, length_33, message_33)
 							/*line syntax/parse.ergo#ergo-inline-3241:354:66*/
@@ -81167,40 +81174,40 @@ func (p *parser) parseType1(ctx int) uint32 {
 //line syntax/parse.ergo#ergo-inline-3237:381:2
 				t_163 := p
 //line syntax/parse.ergo#ergo-inline-3237:381:13
-				v_385 := (p).pos()
+				v_386 := (p).pos()
 //line syntax/parse.ergo#ergo-inline-3237:381:2
-				t_164 := v_385
+				t_164 := v_386
 //line syntax/parse.ergo#ergo-inline-3237:381:21
-				var v_386 int
+				var v_387 int
 				/*line syntax/parse.ergo#ergo-inline-3237:381:21*/ {
 //line syntax/parse.ergo#ergo-inline-3242:210:33
 //line syntax/parse.ergo#ergo-inline-3242:210:33
-					var v_387 int
+					var v_388 int
 					/*line syntax/parse.ergo#ergo-inline-3242:210:33*/ {
 						/*line syntax/parse.ergo#ergo-inline-3242:210:33*/ var j_33 int = p.i
 //line syntax/parse.ergo#ergo-inline-3243:201:2
 						if j_33 >= p.nreal {
 //line syntax/parse.ergo#ergo-inline-3243:202:3
-							v_387 = p.vend
+							v_388 = p.vend
 							/*line syntax/parse.ergo#ergo-inline-3243:202:3*/ goto inl_194
 							/*line syntax/parse.ergo#ergo-inline-3243:202:3*/
 						}
 //line syntax/parse.ergo#ergo-inline-3243:204:2
-						v_387 = End(p.src /*line syntax/parse.ergo#ergo-inline-3243:204:13*/, p.kinds[j_33], int( /*line syntax/parse.ergo#ergo-inline-3243:204:29*/ p.starts[j_33]))
+						v_388 = End(p.src /*line syntax/parse.ergo#ergo-inline-3243:204:13*/, p.kinds[j_33], int( /*line syntax/parse.ergo#ergo-inline-3243:204:29*/ p.starts[j_33]))
 
 						/*line syntax/parse.ergo#ergo-inline-3243:204:2*/
 					}
 					/*line syntax/parse.ergo#ergo-inline-3243:204:2*/ inl_194:
 					;
 //line syntax/parse.ergo#ergo-inline-3242:210:33
-					v_386 = (v_387 - int( /*line syntax/parse.ergo#ergo-inline-3242:210:52*/ p.starts[p.i]))
+					v_387 = (v_388 - int( /*line syntax/parse.ergo#ergo-inline-3242:210:52*/ p.starts[p.i]))
 					/*line syntax/parse.ergo#ergo-inline-3242:210:33*/
 				}
 //line syntax/parse.ergo#ergo-inline-3237:381:21
 //line syntax/parse.ergo#ergo-inline-3237:381:2
 				{
 					/*line syntax/parse.ergo#ergo-inline-3237:381:2*/ var at_39 int = t_164
-					/*line syntax/parse.ergo#ergo-inline-3237:381:2*/ var length_34 int = v_386
+					/*line syntax/parse.ergo#ergo-inline-3237:381:2*/ var length_34 int = v_387
 //line syntax/parse.ergo#ergo-inline-3244:354:66
 					(t_163).errorCode(CodeSyntax, at_39, length_34, message_32)
 					/*line syntax/parse.ergo#ergo-inline-3244:354:66*/
@@ -81217,10 +81224,10 @@ func (p *parser) parseType1(ctx int) uint32 {
 	}
 	/*line syntax/parse.ergo#ergo-inline-3225:366:3*/ inl_176:
 	;
-//line syntax/parse_type.ergo:523:2
 //line syntax/parse_type.ergo:524:2
+//line syntax/parse_type.ergo:525:2
 	return noNode
-	/*line syntax/parse_type.ergo:524:2*/
+	/*line syntax/parse_type.ergo:525:2*/
 }
 
 //line syntax/parse_expr.ergo:27:1
@@ -81243,12 +81250,12 @@ func (p *parser) parseCatchExpr() uint32 {
 	/*line syntax/parse_expr.ergo:32:2*/
 }
 
-//line syntax/parse_type.ergo:597:1
+//line syntax/parse_type.ergo:598:1
 func (p *parser) parseTypeArgs(x uint32) uint32 {
-//line syntax/parse_type.ergo:598:2
-//line syntax/parse_type.ergo:598:11
+//line syntax/parse_type.ergo:599:2
+//line syntax/parse_type.ergo:599:11
 	var v int
-	/*line syntax/parse_type.ergo:598:11*/ {
+	/*line syntax/parse_type.ergo:599:11*/ {
 //line syntax/parse.ergo#ergo-inline-3245:275:2
 		if p.tk != LBrack {
 //line syntax/parse.ergo#ergo-inline-3245:276:3
@@ -81671,13 +81678,13 @@ func (p *parser) parseTypeArgs(x uint32) uint32 {
 
 		/*line syntax/parse.ergo#ergo-inline-3245:284:2*/
 	}
-//line syntax/parse_type.ergo:598:11
-//line syntax/parse_type.ergo:599:2
+//line syntax/parse_type.ergo:599:11
+//line syntax/parse_type.ergo:600:2
 	if p.tk == RBrack {
-//line syntax/parse_type.ergo:600:3
-//line syntax/parse_type.ergo:600:3
+//line syntax/parse_type.ergo:601:3
+//line syntax/parse_type.ergo:601:3
 		{
-			/*line syntax/parse_type.ergo:600:3*/ var prefix_1 string = "expected a type argument, found "
+			/*line syntax/parse_type.ergo:601:3*/ var prefix_1 string = "expected a type argument, found "
 //line syntax/parse.ergo#ergo-inline-3267:363:2
 //line syntax/parse.ergo#ergo-inline-3267:363:5
 			v_41 := (p).loud()
@@ -82044,27 +82051,27 @@ func (p *parser) parseTypeArgs(x uint32) uint32 {
 			/*line syntax/parse.ergo#ergo-inline-3267:366:3*/
 		}
 		/*line syntax/parse.ergo#ergo-inline-3267:366:3*/ inl_22:
-//line syntax/parse_type.ergo:600:3
+//line syntax/parse_type.ergo:601:3
 	}
-//line syntax/parse_type.ergo:602:2
-	var saved int = p.exprLev
 //line syntax/parse_type.ergo:603:2
+	var saved int = p.exprLev
+//line syntax/parse_type.ergo:604:2
 	p.exprLev = int(1)
-//line syntax/parse_type.ergo:604:2
-//line syntax/parse_type.ergo:604:10
-	v_73 := (p.t).mark()
-//line syntax/parse_type.ergo:604:2
 //line syntax/parse_type.ergo:605:2
+//line syntax/parse_type.ergo:605:10
+	v_73 := (p.t).mark()
+//line syntax/parse_type.ergo:605:2
+//line syntax/parse_type.ergo:606:2
 	for p.tk != RBrack {
-//line syntax/parse_type.ergo:606:3
+//line syntax/parse_type.ergo:607:3
 		t_29 := (&p.t)
-//line syntax/parse_type.ergo:606:15
+//line syntax/parse_type.ergo:607:15
 		v_74 := (p).parseTypeArg()
-//line syntax/parse_type.ergo:606:3
-//line syntax/parse_type.ergo:606:3
+//line syntax/parse_type.ergo:607:3
+//line syntax/parse_type.ergo:607:3
 		{
-			/*line syntax/parse_type.ergo:606:3*/ var t_30 *Tree = t_29
-			/*line syntax/parse_type.ergo:606:3*/ var w uint32 = v_74
+			/*line syntax/parse_type.ergo:607:3*/ var t_30 *Tree = t_29
+			/*line syntax/parse_type.ergo:607:3*/ var w uint32 = v_74
 //line syntax/tree.ergo#ergo-inline-3287:161:2
 			if t_30.top >= len(t_30.stack) {
 //line syntax/tree.ergo#ergo-inline-3287:162:3
@@ -82084,11 +82091,11 @@ func (p *parser) parseTypeArgs(x uint32) uint32 {
 			t_30.top = (t_30.top + int(1))
 			/*line syntax/tree.ergo#ergo-inline-3287:165:2*/
 		}
-//line syntax/parse_type.ergo:606:3
 //line syntax/parse_type.ergo:607:3
-//line syntax/parse_type.ergo:607:7
+//line syntax/parse_type.ergo:608:3
+//line syntax/parse_type.ergo:608:7
 		var v_77 bool
-		/*line syntax/parse_type.ergo:607:7*/ {
+		/*line syntax/parse_type.ergo:608:7*/ {
 //line syntax/parse.ergo#ergo-inline-3288:288:2
 			if p.tk == Comma {
 //line syntax/parse.ergo#ergo-inline-3288:289:3
@@ -82104,20 +82111,20 @@ func (p *parser) parseTypeArgs(x uint32) uint32 {
 		}
 		/*line syntax/parse.ergo#ergo-inline-3288:292:2*/ inl_43:
 		;
-//line syntax/parse_type.ergo:607:7
+//line syntax/parse_type.ergo:608:7
 		if !v_77 {
-//line syntax/parse_type.ergo:608:4
+//line syntax/parse_type.ergo:609:4
 			break
-			/*line syntax/parse_type.ergo:608:4*/
+			/*line syntax/parse_type.ergo:609:4*/
 		}
-		/*line syntax/parse_type.ergo:608:4*/
+		/*line syntax/parse_type.ergo:609:4*/
 	}
-//line syntax/parse_type.ergo:611:2
-	p.exprLev = saved
 //line syntax/parse_type.ergo:612:2
-//line syntax/parse_type.ergo:612:11
+	p.exprLev = saved
+//line syntax/parse_type.ergo:613:2
+//line syntax/parse_type.ergo:613:11
 	var v_78 int
-	/*line syntax/parse_type.ergo:612:11*/ {
+	/*line syntax/parse_type.ergo:613:11*/ {
 //line syntax/parse.ergo#ergo-inline-3289:275:2
 		if p.tk != RBrack {
 //line syntax/parse.ergo#ergo-inline-3289:276:3
@@ -82540,12 +82547,12 @@ func (p *parser) parseTypeArgs(x uint32) uint32 {
 
 		/*line syntax/parse.ergo#ergo-inline-3289:284:2*/
 	}
-//line syntax/parse_type.ergo:612:11
-//line syntax/parse_type.ergo:613:2
-//line syntax/parse_type.ergo:613:2
+//line syntax/parse_type.ergo:613:11
+//line syntax/parse_type.ergo:614:2
+//line syntax/parse_type.ergo:614:2
 	var v_119 uint32
-	/*line syntax/parse_type.ergo:613:2*/ {
-		/*line syntax/parse_type.ergo:613:2*/ var t_49 *Tree = (&p.t)
+	/*line syntax/parse_type.ergo:614:2*/ {
+		/*line syntax/parse_type.ergo:614:2*/ var t_49 *Tree = (&p.t)
 //line syntax/view.ergo#ergo-inline-3311:680:2
 //line syntax/view.ergo#ergo-inline-3311:680:2
 		{
@@ -82598,9 +82605,9 @@ func (p *parser) parseTypeArgs(x uint32) uint32 {
 
 		/*line syntax/view.ergo#ergo-inline-3311:682:2*/
 	}
-//line syntax/parse_type.ergo:613:2
+//line syntax/parse_type.ergo:614:2
 	return v_119
-	/*line syntax/parse_type.ergo:613:2*/
+	/*line syntax/parse_type.ergo:614:2*/
 }
 
 //line syntax/parse_type.ergo:118:1
@@ -83408,12 +83415,12 @@ func (p *parser) parsePattern() uint32 {
 	/*line syntax/parse_expr.ergo:1073:2*/
 }
 
-//line syntax/parse_type.ergo:642:1
+//line syntax/parse_type.ergo:643:1
 func (p *parser) parseContextBody() uint32 {
-//line syntax/parse_type.ergo:643:2
-//line syntax/parse_type.ergo:643:11
+//line syntax/parse_type.ergo:644:2
+//line syntax/parse_type.ergo:644:11
 	var v int
-	/*line syntax/parse_type.ergo:643:11*/ {
+	/*line syntax/parse_type.ergo:644:11*/ {
 //line syntax/parse.ergo#ergo-inline-3351:275:2
 		if p.tk != LBrace {
 //line syntax/parse.ergo#ergo-inline-3351:276:3
@@ -83836,28 +83843,28 @@ func (p *parser) parseContextBody() uint32 {
 
 		/*line syntax/parse.ergo#ergo-inline-3351:284:2*/
 	}
-//line syntax/parse_type.ergo:643:11
-//line syntax/parse_type.ergo:644:2
-	var saved int = p.exprLev
+//line syntax/parse_type.ergo:644:11
 //line syntax/parse_type.ergo:645:2
+	var saved int = p.exprLev
+//line syntax/parse_type.ergo:646:2
 	p.exprLev = int(0)
-//line syntax/parse_type.ergo:646:2
-//line syntax/parse_type.ergo:646:10
-	v_41 := (p.t).mark()
-//line syntax/parse_type.ergo:646:2
 //line syntax/parse_type.ergo:647:2
+//line syntax/parse_type.ergo:647:10
+	v_41 := (p.t).mark()
+//line syntax/parse_type.ergo:647:2
+//line syntax/parse_type.ergo:648:2
 	for p.tk != RBrace {
-//line syntax/parse_type.ergo:648:3
-//line syntax/parse_type.ergo:648:13
-		v_42 := (p).leadComment()
-//line syntax/parse_type.ergo:648:3
 //line syntax/parse_type.ergo:649:3
-		var replace uint32 = none
+//line syntax/parse_type.ergo:649:13
+		v_42 := (p).leadComment()
+//line syntax/parse_type.ergo:649:3
 //line syntax/parse_type.ergo:650:3
-//line syntax/parse_type.ergo:650:6
+		var replace uint32 = none
+//line syntax/parse_type.ergo:651:3
+//line syntax/parse_type.ergo:651:6
 		var v_43 bool
-		/*line syntax/parse_type.ergo:650:6*/ {
-			/*line syntax/parse_type.ergo:650:6*/ var w string = "replace"
+		/*line syntax/parse_type.ergo:651:6*/ {
+			/*line syntax/parse_type.ergo:651:6*/ var w string = "replace"
 //line syntax/parse.ergo#ergo-inline-3373:244:2
 			if p.tk != Ident {
 //line syntax/parse.ergo#ergo-inline-3373:245:3
@@ -83905,51 +83912,51 @@ func (p *parser) parseContextBody() uint32 {
 		}
 		/*line syntax/parse.ergo#ergo-inline-3373:248:57*/ inl_22:
 		;
-//line syntax/parse_type.ergo:650:6
+//line syntax/parse_type.ergo:651:6
 		b := v_43
-		/*line syntax/parse_type.ergo:650:6*/ if b {
-//line syntax/parse_type.ergo:650:31
+		/*line syntax/parse_type.ergo:651:6*/ if b {
+//line syntax/parse_type.ergo:651:31
 			v_48 := (p).peek(int(1))
-//line syntax/parse_type.ergo:650:6
+//line syntax/parse_type.ergo:651:6
 			b_2 := (v_48 == Ident)
-			/*line syntax/parse_type.ergo:650:6*/ if !b_2 {
-//line syntax/parse_type.ergo:650:54
+			/*line syntax/parse_type.ergo:651:6*/ if !b_2 {
+//line syntax/parse_type.ergo:651:54
 				v_49 := (p).peek(int(1))
-//line syntax/parse_type.ergo:650:6
+//line syntax/parse_type.ergo:651:6
 				b_2 = (v_49 == Go)
-				/*line syntax/parse_type.ergo:650:6*/
+				/*line syntax/parse_type.ergo:651:6*/
 			}
-			/*line syntax/parse_type.ergo:650:6*/ b = b_2
-			/*line syntax/parse_type.ergo:650:6*/
+			/*line syntax/parse_type.ergo:651:6*/ b = b_2
+			/*line syntax/parse_type.ergo:651:6*/
 		}
-		/*line syntax/parse_type.ergo:650:6*/ if b {
-//line syntax/parse_type.ergo:651:4
-//line syntax/parse_type.ergo:651:14
-			v_50 := someTok(p.i)
-//line syntax/parse_type.ergo:651:4
-			replace = v_50
+		/*line syntax/parse_type.ergo:651:6*/ if b {
 //line syntax/parse_type.ergo:652:4
+//line syntax/parse_type.ergo:652:14
+			v_50 := someTok(p.i)
+//line syntax/parse_type.ergo:652:4
+			replace = v_50
+//line syntax/parse_type.ergo:653:4
 			(p).next()
-			/*line syntax/parse_type.ergo:652:4*/
+			/*line syntax/parse_type.ergo:653:4*/
 		}
-//line syntax/parse_type.ergo:654:3
-//line syntax/parse_type.ergo:654:12
+//line syntax/parse_type.ergo:655:3
+//line syntax/parse_type.ergo:655:12
 		v_51 := (p.t).mark()
-//line syntax/parse_type.ergo:654:3
 //line syntax/parse_type.ergo:655:3
-//line syntax/parse_type.ergo:655:13
+//line syntax/parse_type.ergo:656:3
+//line syntax/parse_type.ergo:656:13
 		v_52 := (p).parseCapabilityName("a context entry")
-//line syntax/parse_type.ergo:655:3
 //line syntax/parse_type.ergo:656:3
-//line syntax/parse_type.ergo:656:6
+//line syntax/parse_type.ergo:657:3
+//line syntax/parse_type.ergo:657:6
 		v_53 := (p).keysContinue()
-//line syntax/parse_type.ergo:656:3
+//line syntax/parse_type.ergo:657:3
 		if v_53 {
-//line syntax/parse_type.ergo:657:4
+//line syntax/parse_type.ergo:658:4
 			for {
-//line syntax/parse_type.ergo:657:8
+//line syntax/parse_type.ergo:658:8
 				var v_54 bool
-				/*line syntax/parse_type.ergo:657:8*/ {
+				/*line syntax/parse_type.ergo:658:8*/ {
 //line syntax/parse.ergo#ergo-inline-3375:288:2
 					if p.tk == Comma {
 //line syntax/parse.ergo#ergo-inline-3375:289:3
@@ -83965,20 +83972,20 @@ func (p *parser) parseContextBody() uint32 {
 				}
 				/*line syntax/parse.ergo#ergo-inline-3375:292:2*/ inl_24:
 				;
-//line syntax/parse_type.ergo:657:8
+//line syntax/parse_type.ergo:658:8
 				if !(v_54) {
-					/*line syntax/parse_type.ergo:657:8*/ break
-					/*line syntax/parse_type.ergo:657:8*/
+					/*line syntax/parse_type.ergo:658:8*/ break
+					/*line syntax/parse_type.ergo:658:8*/
 				}
-//line syntax/parse_type.ergo:658:5
+//line syntax/parse_type.ergo:659:5
 				t_19 := (&p.t)
-//line syntax/parse_type.ergo:658:17
+//line syntax/parse_type.ergo:659:17
 				v_55 := (p).parseCapabilityName("a context entry")
-//line syntax/parse_type.ergo:658:5
-//line syntax/parse_type.ergo:658:5
+//line syntax/parse_type.ergo:659:5
+//line syntax/parse_type.ergo:659:5
 				{
-					/*line syntax/parse_type.ergo:658:5*/ var t_20 *Tree = t_19
-					/*line syntax/parse_type.ergo:658:5*/ var w_1 uint32 = v_55
+					/*line syntax/parse_type.ergo:659:5*/ var t_20 *Tree = t_19
+					/*line syntax/parse_type.ergo:659:5*/ var w_1 uint32 = v_55
 //line syntax/tree.ergo#ergo-inline-3376:161:2
 					if t_20.top >= len(t_20.stack) {
 //line syntax/tree.ergo#ergo-inline-3376:162:3
@@ -83998,46 +84005,46 @@ func (p *parser) parseContextBody() uint32 {
 					t_20.top = (t_20.top + int(1))
 					/*line syntax/tree.ergo#ergo-inline-3376:165:2*/
 				}
-//line syntax/parse_type.ergo:658:5
 //line syntax/parse_type.ergo:659:5
+//line syntax/parse_type.ergo:660:5
 				if p.tk == Colon {
-//line syntax/parse_type.ergo:660:6
+//line syntax/parse_type.ergo:661:6
 					break
-					/*line syntax/parse_type.ergo:660:6*/
+					/*line syntax/parse_type.ergo:661:6*/
 				}
-				/*line syntax/parse_type.ergo:660:6*/
+				/*line syntax/parse_type.ergo:661:6*/
 			}
-			/*line syntax/parse_type.ergo:660:6*/
+			/*line syntax/parse_type.ergo:661:6*/
 		}
-//line syntax/parse_type.ergo:664:3
-		var assign uint32 = none
 //line syntax/parse_type.ergo:665:3
-		var value uint32 = none
+		var assign uint32 = none
 //line syntax/parse_type.ergo:666:3
+		var value uint32 = none
+//line syntax/parse_type.ergo:667:3
 		if p.tk == Colon {
-//line syntax/parse_type.ergo:667:4
-//line syntax/parse_type.ergo:667:13
-			v_58 := someTok(p.i)
-//line syntax/parse_type.ergo:667:4
-			assign = v_58
 //line syntax/parse_type.ergo:668:4
+//line syntax/parse_type.ergo:668:13
+			v_58 := someTok(p.i)
+//line syntax/parse_type.ergo:668:4
+			assign = v_58
+//line syntax/parse_type.ergo:669:4
 			(p).next()
-//line syntax/parse_type.ergo:669:4
-//line syntax/parse_type.ergo:669:17
+//line syntax/parse_type.ergo:670:4
+//line syntax/parse_type.ergo:670:17
 			v_59 := (p).parseExpr()
-//line syntax/parse_type.ergo:669:4
-//line syntax/parse_type.ergo:669:12
+//line syntax/parse_type.ergo:670:4
+//line syntax/parse_type.ergo:670:12
 			v_60 := some(v_59)
-//line syntax/parse_type.ergo:669:4
+//line syntax/parse_type.ergo:670:4
 			value = v_60
-			/*line syntax/parse_type.ergo:669:4*/
+			/*line syntax/parse_type.ergo:670:4*/
 		} else {
-//line syntax/parse_type.ergo:670:10
+//line syntax/parse_type.ergo:671:10
 			if replace != none {
-//line syntax/parse_type.ergo:671:4
-//line syntax/parse_type.ergo:671:4
+//line syntax/parse_type.ergo:672:4
+//line syntax/parse_type.ergo:672:4
 				{
-					/*line syntax/parse_type.ergo:671:4*/ var prefix_1 string = "expected \":\", found "
+					/*line syntax/parse_type.ergo:672:4*/ var prefix_1 string = "expected \":\", found "
 //line syntax/parse.ergo#ergo-inline-3377:363:2
 //line syntax/parse.ergo#ergo-inline-3377:363:5
 					v_61 := (p).loud()
@@ -84404,19 +84411,19 @@ func (p *parser) parseContextBody() uint32 {
 					/*line syntax/parse.ergo#ergo-inline-3377:366:3*/
 				}
 				/*line syntax/parse.ergo#ergo-inline-3377:366:3*/ inl_26:
-//line syntax/parse_type.ergo:671:4
+//line syntax/parse_type.ergo:672:4
 			}
-			/*line syntax/parse_type.ergo:671:4*/
+			/*line syntax/parse_type.ergo:672:4*/
 		}
-//line syntax/parse_type.ergo:673:3
+//line syntax/parse_type.ergo:674:3
 		t_34 := (&p.t)
-//line syntax/parse_type.ergo:673:15
+//line syntax/parse_type.ergo:674:15
 		var v_93 uint32
-		/*line syntax/parse_type.ergo:673:15*/ {
-			/*line syntax/parse_type.ergo:673:15*/ var t_35 *Tree = (&p.t)
-			/*line syntax/parse_type.ergo:673:15*/ var replace_1 uint32 = replace
-			/*line syntax/parse_type.ergo:673:15*/ var assign_1 uint32 = assign
-			/*line syntax/parse_type.ergo:673:15*/ var value_1 uint32 = value
+		/*line syntax/parse_type.ergo:674:15*/ {
+			/*line syntax/parse_type.ergo:674:15*/ var t_35 *Tree = (&p.t)
+			/*line syntax/parse_type.ergo:674:15*/ var replace_1 uint32 = replace
+			/*line syntax/parse_type.ergo:674:15*/ var assign_1 uint32 = assign
+			/*line syntax/parse_type.ergo:674:15*/ var value_1 uint32 = value
 //line syntax/view.ergo#ergo-inline-3397:630:2
 //line syntax/view.ergo#ergo-inline-3397:630:2
 			{
@@ -84537,11 +84544,11 @@ func (p *parser) parseContextBody() uint32 {
 
 			/*line syntax/view.ergo#ergo-inline-3397:635:2*/
 		}
-//line syntax/parse_type.ergo:673:15
-//line syntax/parse_type.ergo:673:3
+//line syntax/parse_type.ergo:674:15
+//line syntax/parse_type.ergo:674:3
 		{
-			/*line syntax/parse_type.ergo:673:3*/ var t_41 *Tree = t_34
-			/*line syntax/parse_type.ergo:673:3*/ var w_2 uint32 = v_93
+			/*line syntax/parse_type.ergo:674:3*/ var t_41 *Tree = t_34
+			/*line syntax/parse_type.ergo:674:3*/ var w_2 uint32 = v_93
 //line syntax/tree.ergo#ergo-inline-3403:161:2
 			if t_41.top >= len(t_41.stack) {
 //line syntax/tree.ergo#ergo-inline-3403:162:3
@@ -84561,11 +84568,11 @@ func (p *parser) parseContextBody() uint32 {
 			t_41.top = (t_41.top + int(1))
 			/*line syntax/tree.ergo#ergo-inline-3403:165:2*/
 		}
-//line syntax/parse_type.ergo:673:3
 //line syntax/parse_type.ergo:674:3
-//line syntax/parse_type.ergo:674:7
+//line syntax/parse_type.ergo:675:3
+//line syntax/parse_type.ergo:675:7
 		var v_107 bool
-		/*line syntax/parse_type.ergo:674:7*/ {
+		/*line syntax/parse_type.ergo:675:7*/ {
 //line syntax/parse.ergo#ergo-inline-3404:288:2
 			if p.tk == Comma {
 //line syntax/parse.ergo#ergo-inline-3404:289:3
@@ -84581,22 +84588,22 @@ func (p *parser) parseContextBody() uint32 {
 		}
 		/*line syntax/parse.ergo#ergo-inline-3404:292:2*/ inl_53:
 		;
-//line syntax/parse_type.ergo:674:7
+//line syntax/parse_type.ergo:675:7
 		if !v_107 {
-//line syntax/parse_type.ergo:675:4
+//line syntax/parse_type.ergo:676:4
 			break
-			/*line syntax/parse_type.ergo:675:4*/
+			/*line syntax/parse_type.ergo:676:4*/
 		}
-		/*line syntax/parse_type.ergo:675:4*/
+		/*line syntax/parse_type.ergo:676:4*/
 	}
-//line syntax/parse_type.ergo:678:2
-	p.exprLev = saved
 //line syntax/parse_type.ergo:679:2
+	p.exprLev = saved
+//line syntax/parse_type.ergo:680:2
 	if p.tk != RBrace {
-//line syntax/parse_type.ergo:680:3
-//line syntax/parse_type.ergo:680:3
+//line syntax/parse_type.ergo:681:3
+//line syntax/parse_type.ergo:681:3
 		{
-			/*line syntax/parse_type.ergo:680:3*/ var prefix_2 string = "expected \",\" or \"}\" in a context, found "
+			/*line syntax/parse_type.ergo:681:3*/ var prefix_2 string = "expected \",\" or \"}\" in a context, found "
 //line syntax/parse.ergo#ergo-inline-3405:363:2
 //line syntax/parse.ergo#ergo-inline-3405:363:5
 			v_108 := (p).loud()
@@ -84963,17 +84970,17 @@ func (p *parser) parseContextBody() uint32 {
 			/*line syntax/parse.ergo#ergo-inline-3405:366:3*/
 		}
 		/*line syntax/parse.ergo#ergo-inline-3405:366:3*/ inl_54:
-//line syntax/parse_type.ergo:680:3
+//line syntax/parse_type.ergo:681:3
 	}
-//line syntax/parse_type.ergo:682:2
-	var rb int = p.i
 //line syntax/parse_type.ergo:683:2
+	var rb int = p.i
+//line syntax/parse_type.ergo:684:2
 	(p).next()
-//line syntax/parse_type.ergo:684:2
-//line syntax/parse_type.ergo:684:2
+//line syntax/parse_type.ergo:685:2
+//line syntax/parse_type.ergo:685:2
 	var v_140 uint32
-	/*line syntax/parse_type.ergo:684:2*/ {
-		/*line syntax/parse_type.ergo:684:2*/ var t_55 *Tree = (&p.t)
+	/*line syntax/parse_type.ergo:685:2*/ {
+		/*line syntax/parse_type.ergo:685:2*/ var t_55 *Tree = (&p.t)
 //line syntax/view.ergo#ergo-inline-3425:625:2
 //line syntax/view.ergo#ergo-inline-3425:625:2
 		{
@@ -85003,9 +85010,9 @@ func (p *parser) parseContextBody() uint32 {
 
 		/*line syntax/view.ergo#ergo-inline-3425:626:2*/
 	}
-//line syntax/parse_type.ergo:684:2
+//line syntax/parse_type.ergo:685:2
 	return v_140
-	/*line syntax/parse_type.ergo:684:2*/
+	/*line syntax/parse_type.ergo:685:2*/
 }
 
 //line syntax/scan.ergo:800:1
@@ -85613,12 +85620,12 @@ func (p *parser) parseIdent() uint32 {
 	/*line syntax/parse_type.ergo:11:2*/
 }
 
-//line syntax/parse_type.ergo:527:1
+//line syntax/parse_type.ergo:528:1
 func (p *parser) parseFuncType(ctx int) uint32 {
-//line syntax/parse_type.ergo:528:2
-//line syntax/parse_type.ergo:528:11
+//line syntax/parse_type.ergo:529:2
+//line syntax/parse_type.ergo:529:11
 	var v int
-	/*line syntax/parse_type.ergo:528:11*/ {
+	/*line syntax/parse_type.ergo:529:11*/ {
 //line syntax/parse.ergo#ergo-inline-3452:275:2
 		if p.tk != Func {
 //line syntax/parse.ergo#ergo-inline-3452:276:3
@@ -86041,13 +86048,13 @@ func (p *parser) parseFuncType(ctx int) uint32 {
 
 		/*line syntax/parse.ergo#ergo-inline-3452:284:2*/
 	}
-//line syntax/parse_type.ergo:528:11
-//line syntax/parse_type.ergo:529:2
+//line syntax/parse_type.ergo:529:11
+//line syntax/parse_type.ergo:530:2
 	if p.tk != LParen {
-//line syntax/parse_type.ergo:530:3
-//line syntax/parse_type.ergo:530:3
+//line syntax/parse_type.ergo:531:3
+//line syntax/parse_type.ergo:531:3
 		{
-			/*line syntax/parse_type.ergo:530:3*/ var prefix_1 string = "expected \"(\", found "
+			/*line syntax/parse_type.ergo:531:3*/ var prefix_1 string = "expected \"(\", found "
 //line syntax/parse.ergo#ergo-inline-3474:363:2
 //line syntax/parse.ergo#ergo-inline-3474:363:5
 			v_41 := (p).loud()
@@ -86414,16 +86421,16 @@ func (p *parser) parseFuncType(ctx int) uint32 {
 			/*line syntax/parse.ergo#ergo-inline-3474:366:3*/
 		}
 		/*line syntax/parse.ergo#ergo-inline-3474:366:3*/ inl_22:
-//line syntax/parse_type.ergo:530:3
+//line syntax/parse_type.ergo:531:3
 	}
-//line syntax/parse_type.ergo:532:2
+//line syntax/parse_type.ergo:533:2
 	t_29 := p
-//line syntax/parse_type.ergo:532:20
+//line syntax/parse_type.ergo:533:20
 	v_73 := someTok(v)
-//line syntax/parse_type.ergo:532:2
+//line syntax/parse_type.ergo:533:2
 	v_74 := (t_29).parseSignature(v_73, ctx, false)
-	/*line syntax/parse_type.ergo:532:2*/ return v_74
-	/*line syntax/parse_type.ergo:532:2*/
+	/*line syntax/parse_type.ergo:533:2*/ return v_74
+	/*line syntax/parse_type.ergo:533:2*/
 }
 
 //line syntax/parse_expr.ergo:36:1
@@ -88538,29 +88545,29 @@ func (p *parser) parseCatch(x uint32) uint32 {
 	/*line syntax/parse_expr.ergo:127:2*/
 }
 
-//line syntax/parse_type.ergo:617:1
+//line syntax/parse_type.ergo:618:1
 func (p *parser) parseTypeArg() uint32 {
-//line syntax/parse_type.ergo:618:2
-//line syntax/parse_type.ergo:618:14
-	v := (p).parseType(ctxList)
-//line syntax/parse_type.ergo:618:2
 //line syntax/parse_type.ergo:619:2
+//line syntax/parse_type.ergo:619:14
+	v := (p).parseType(ctxList)
+//line syntax/parse_type.ergo:619:2
+//line syntax/parse_type.ergo:620:2
 	for p.tk == Or_1 {
-//line syntax/parse_type.ergo:620:3
-		var op int = p.i
 //line syntax/parse_type.ergo:621:3
+		var op int = p.i
+//line syntax/parse_type.ergo:622:3
 		(p).next()
-//line syntax/parse_type.ergo:622:3
-//line syntax/parse_type.ergo:622:11
-		v_1 := (p).parseTypeName("a row")
-//line syntax/parse_type.ergo:622:3
 //line syntax/parse_type.ergo:623:3
-//line syntax/parse_type.ergo:623:7
+//line syntax/parse_type.ergo:623:11
+		v_1 := (p).parseTypeName("a row")
+//line syntax/parse_type.ergo:623:3
+//line syntax/parse_type.ergo:624:3
+//line syntax/parse_type.ergo:624:7
 		var v_2 uint32
-		/*line syntax/parse_type.ergo:623:7*/ {
-			/*line syntax/parse_type.ergo:623:7*/ var t *Tree = (&p.t)
-			/*line syntax/parse_type.ergo:623:7*/ var tok uint32 = uint32(op)
-			/*line syntax/parse_type.ergo:623:7*/ var a uint32 = v
+		/*line syntax/parse_type.ergo:624:7*/ {
+			/*line syntax/parse_type.ergo:624:7*/ var t *Tree = (&p.t)
+			/*line syntax/parse_type.ergo:624:7*/ var tok uint32 = uint32(op)
+			/*line syntax/parse_type.ergo:624:7*/ var a uint32 = v
 //line syntax/tree.ergo#ergo-inline-3602:130:2
 			var i int = t.n
 //line syntax/tree.ergo#ergo-inline-3602:131:2
@@ -88657,19 +88664,19 @@ func (p *parser) parseTypeArg() uint32 {
 			v_2 = uint32(i)
 			/*line syntax/tree.ergo#ergo-inline-3602:142:2*/
 		}
-//line syntax/parse_type.ergo:623:7
+//line syntax/parse_type.ergo:624:7
 		v = v_2
-		/*line syntax/parse_type.ergo:623:7*/
+		/*line syntax/parse_type.ergo:624:7*/
 	}
-//line syntax/parse_type.ergo:625:2
+//line syntax/parse_type.ergo:626:2
 	return v
-	/*line syntax/parse_type.ergo:625:2*/
+	/*line syntax/parse_type.ergo:626:2*/
 }
 
-//line syntax/parse_type.ergo:578:1
+//line syntax/parse_type.ergo:579:1
 func (p *parser) parseCapabilityName(what string) uint32 {
-//line syntax/parse_type.ergo:579:2
-//line syntax/parse_type.ergo:579:2
+//line syntax/parse_type.ergo:580:2
+//line syntax/parse_type.ergo:580:2
 	{
 //line syntax/parse.ergo#ergo-inline-3606:389:2
 		p.nest = (p.nest + int(1))
@@ -88740,11 +88747,11 @@ func (p *parser) parseCapabilityName(what string) uint32 {
 	}
 	/*line syntax/parse.ergo#ergo-inline-3606:394:3*/ inl:
 	;
-//line syntax/parse_type.ergo:579:2
 //line syntax/parse_type.ergo:580:2
-//line syntax/parse_type.ergo:580:6
+//line syntax/parse_type.ergo:581:2
+//line syntax/parse_type.ergo:581:6
 	var v_5 bool
-	/*line syntax/parse_type.ergo:580:6*/ {
+	/*line syntax/parse_type.ergo:581:6*/ {
 //line syntax/parse_type.ergo#ergo-inline-3611:16:42
 		v_5 = (p.tk == Ident)
 		/*line syntax/parse_type.ergo#ergo-inline-3611:16:42*/ if !v_5 {
@@ -88762,17 +88769,17 @@ func (p *parser) parseCapabilityName(what string) uint32 {
 
 		/*line syntax/parse_type.ergo#ergo-inline-3611:16:42*/
 	}
-//line syntax/parse_type.ergo:580:6
-	if !v_5 {
-//line syntax/parse_type.ergo:581:3
 //line syntax/parse_type.ergo:581:6
+	if !v_5 {
+//line syntax/parse_type.ergo:582:3
+//line syntax/parse_type.ergo:582:6
 		v_7 := (p).loud()
-//line syntax/parse_type.ergo:581:3
+//line syntax/parse_type.ergo:582:3
 		if v_7 {
-//line syntax/parse_type.ergo:582:4
-//line syntax/parse_type.ergo:582:4
+//line syntax/parse_type.ergo:583:4
+//line syntax/parse_type.ergo:583:4
 			{
-				/*line syntax/parse_type.ergo:582:4*/ var prefix string = (what + " names a type; expected a type name, found ")
+				/*line syntax/parse_type.ergo:583:4*/ var prefix string = (what + " names a type; expected a type name, found ")
 //line syntax/parse.ergo#ergo-inline-3612:363:2
 //line syntax/parse.ergo#ergo-inline-3612:363:5
 				v_8 := (p).loud()
@@ -89139,12 +89146,12 @@ func (p *parser) parseCapabilityName(what string) uint32 {
 				/*line syntax/parse.ergo#ergo-inline-3612:366:3*/
 			}
 			/*line syntax/parse.ergo#ergo-inline-3612:366:3*/ inl_6:
-//line syntax/parse_type.ergo:582:4
+//line syntax/parse_type.ergo:583:4
 		} else {
-//line syntax/parse_type.ergo:584:4
-//line syntax/parse_type.ergo:584:4
+//line syntax/parse_type.ergo:585:4
+//line syntax/parse_type.ergo:585:4
 			{
-				/*line syntax/parse_type.ergo:584:4*/ var message_5 string = ""
+				/*line syntax/parse_type.ergo:585:4*/ var message_5 string = ""
 //line syntax/parse.ergo#ergo-inline-3632:373:2
 				if p.failed {
 //line syntax/parse.ergo#ergo-inline-3632:374:3
@@ -89264,18 +89271,18 @@ func (p *parser) parseCapabilityName(what string) uint32 {
 //line syntax/parse.ergo#ergo-inline-3632:381:2
 			}
 			/*line syntax/parse.ergo#ergo-inline-3632:381:2*/ inl_26:
-//line syntax/parse_type.ergo:584:4
+//line syntax/parse_type.ergo:585:4
 		}
-//line syntax/parse_type.ergo:586:3
-		(p).leave()
 //line syntax/parse_type.ergo:587:3
+		(p).leave()
+//line syntax/parse_type.ergo:588:3
 		return noNode
-		/*line syntax/parse_type.ergo:587:3*/
+		/*line syntax/parse_type.ergo:588:3*/
 	}
-//line syntax/parse_type.ergo:589:2
-//line syntax/parse_type.ergo:589:14
+//line syntax/parse_type.ergo:590:2
+//line syntax/parse_type.ergo:590:14
 	var v_50 uint32
-	/*line syntax/parse_type.ergo:589:14*/ {
+	/*line syntax/parse_type.ergo:590:14*/ {
 //line syntax/parse_type.ergo#ergo-inline-3640:20:2
 		v_50 = noNode
 //line syntax/parse_type.ergo#ergo-inline-3640:21:2
@@ -90061,21 +90068,21 @@ func (p *parser) parseCapabilityName(what string) uint32 {
 
 		/*line syntax/parse_type.ergo#ergo-inline-3640:31:2*/
 	}
-//line syntax/parse_type.ergo:589:14
-//line syntax/parse_type.ergo:590:2
+//line syntax/parse_type.ergo:590:14
+//line syntax/parse_type.ergo:591:2
 	if p.tk == LBrack {
-//line syntax/parse_type.ergo:591:3
-//line syntax/parse_type.ergo:591:7
+//line syntax/parse_type.ergo:592:3
+//line syntax/parse_type.ergo:592:7
 		v_126 := (p).parseTypeArgs(v_50)
-//line syntax/parse_type.ergo:591:3
+//line syntax/parse_type.ergo:592:3
 		v_50 = v_126
-		/*line syntax/parse_type.ergo:591:3*/
+		/*line syntax/parse_type.ergo:592:3*/
 	}
-//line syntax/parse_type.ergo:593:2
-	(p).leave()
 //line syntax/parse_type.ergo:594:2
+	(p).leave()
+//line syntax/parse_type.ergo:595:2
 	return v_50
-	/*line syntax/parse_type.ergo:594:2*/
+	/*line syntax/parse_type.ergo:595:2*/
 }
 
 //line syntax/parse_expr.ergo:920:1
@@ -94637,118 +94644,118 @@ func (p *parser) parsePatternCore() uint32 {
 	/*line syntax/parse_expr.ergo:1128:2*/
 }
 
-//line syntax/parse_type.ergo:689:1
+//line syntax/parse_type.ergo:690:1
 func (p *parser) keysContinue() bool {
-//line syntax/parse_type.ergo:690:2
-	var i int = int(0)
 //line syntax/parse_type.ergo:691:2
+	var i int = int(0)
+//line syntax/parse_type.ergo:692:2
 	for {
-//line syntax/parse_type.ergo:692:3
-//line syntax/parse_type.ergo:692:6
+//line syntax/parse_type.ergo:693:3
+//line syntax/parse_type.ergo:693:6
 		v := (p).peek(i)
-//line syntax/parse_type.ergo:692:3
+//line syntax/parse_type.ergo:693:3
 		if v != Comma {
-//line syntax/parse_type.ergo:693:4
+//line syntax/parse_type.ergo:694:4
 			return false
-			/*line syntax/parse_type.ergo:693:4*/
+			/*line syntax/parse_type.ergo:694:4*/
 		}
-//line syntax/parse_type.ergo:695:3
-		i = (i + int(1))
 //line syntax/parse_type.ergo:696:3
-//line syntax/parse_type.ergo:696:11
+		i = (i + int(1))
+//line syntax/parse_type.ergo:697:3
+//line syntax/parse_type.ergo:697:11
 		v_1 := (p).peek(i)
-//line syntax/parse_type.ergo:696:3
 //line syntax/parse_type.ergo:697:3
+//line syntax/parse_type.ergo:698:3
 		b := (v_1 != Ident)
-		/*line syntax/parse_type.ergo:697:3*/ if b {
-			/*line syntax/parse_type.ergo:697:3*/ b_1 := (v_1 == Go)
-			/*line syntax/parse_type.ergo:697:3*/ if b_1 {
-//line syntax/parse_type.ergo:697:33
+		/*line syntax/parse_type.ergo:698:3*/ if b {
+			/*line syntax/parse_type.ergo:698:3*/ b_1 := (v_1 == Go)
+			/*line syntax/parse_type.ergo:698:3*/ if b_1 {
+//line syntax/parse_type.ergo:698:33
 				v_2 := (p).peek((i + int(1)))
-//line syntax/parse_type.ergo:697:3
+//line syntax/parse_type.ergo:698:3
 				b_1 = (v_2 == Period)
-				/*line syntax/parse_type.ergo:697:3*/
+				/*line syntax/parse_type.ergo:698:3*/
 			}
-			/*line syntax/parse_type.ergo:697:3*/ b = (!b_1)
-			/*line syntax/parse_type.ergo:697:3*/
+			/*line syntax/parse_type.ergo:698:3*/ b = (!b_1)
+			/*line syntax/parse_type.ergo:698:3*/
 		}
-		/*line syntax/parse_type.ergo:697:3*/ if b {
-//line syntax/parse_type.ergo:698:4
+		/*line syntax/parse_type.ergo:698:3*/ if b {
+//line syntax/parse_type.ergo:699:4
 			return false
-			/*line syntax/parse_type.ergo:698:4*/
+			/*line syntax/parse_type.ergo:699:4*/
 		}
-//line syntax/parse_type.ergo:700:3
+//line syntax/parse_type.ergo:701:3
 		i = (i + int(1))
-//line syntax/parse_type.ergo:701:3
-//line syntax/parse_type.ergo:701:6
+//line syntax/parse_type.ergo:702:3
+//line syntax/parse_type.ergo:702:6
 		v_3 := (p).peek(i)
-//line syntax/parse_type.ergo:701:3
+//line syntax/parse_type.ergo:702:3
 		if v_3 == Period {
-//line syntax/parse_type.ergo:702:4
+//line syntax/parse_type.ergo:703:4
 			i = (i + int(2))
-			/*line syntax/parse_type.ergo:702:4*/
+			/*line syntax/parse_type.ergo:703:4*/
 		}
-//line syntax/parse_type.ergo:704:3
-//line syntax/parse_type.ergo:704:6
+//line syntax/parse_type.ergo:705:3
+//line syntax/parse_type.ergo:705:6
 		v_4 := (p).peek(i)
-//line syntax/parse_type.ergo:704:3
+//line syntax/parse_type.ergo:705:3
 		if v_4 == LBrack {
-//line syntax/parse_type.ergo:705:4
-			var depth int = int(0)
 //line syntax/parse_type.ergo:706:4
+			var depth int = int(0)
+//line syntax/parse_type.ergo:707:4
 			for {
-//line syntax/parse_type.ergo:707:5
-//line syntax/parse_type.ergo:707:13
-				v_5 := (p).peek(i)
-//line syntax/parse_type.ergo:707:5
 //line syntax/parse_type.ergo:708:5
+//line syntax/parse_type.ergo:708:13
+				v_5 := (p).peek(i)
+//line syntax/parse_type.ergo:708:5
+//line syntax/parse_type.ergo:709:5
 				if v_5 == LBrack {
-//line syntax/parse_type.ergo:709:6
+//line syntax/parse_type.ergo:710:6
 					depth = (depth + int(1))
-					/*line syntax/parse_type.ergo:709:6*/
+					/*line syntax/parse_type.ergo:710:6*/
 				} else {
-//line syntax/parse_type.ergo:710:12
+//line syntax/parse_type.ergo:711:12
 					if v_5 == RBrack {
-//line syntax/parse_type.ergo:711:6
+//line syntax/parse_type.ergo:712:6
 						depth = (depth - int(1))
-						/*line syntax/parse_type.ergo:711:6*/
+						/*line syntax/parse_type.ergo:712:6*/
 					} else {
-//line syntax/parse_type.ergo:712:12
+//line syntax/parse_type.ergo:713:12
 						if v_5 == EOF {
-//line syntax/parse_type.ergo:713:6
+//line syntax/parse_type.ergo:714:6
 							return false
-							/*line syntax/parse_type.ergo:713:6*/
+							/*line syntax/parse_type.ergo:714:6*/
 						}
-						/*line syntax/parse_type.ergo:713:6*/
+						/*line syntax/parse_type.ergo:714:6*/
 					}
-					/*line syntax/parse_type.ergo:713:6*/
+					/*line syntax/parse_type.ergo:714:6*/
 				}
-//line syntax/parse_type.ergo:715:5
+//line syntax/parse_type.ergo:716:5
 				if depth == int(0) {
-//line syntax/parse_type.ergo:716:6
-					i = (i + int(1))
 //line syntax/parse_type.ergo:717:6
+					i = (i + int(1))
+//line syntax/parse_type.ergo:718:6
 					break
-					/*line syntax/parse_type.ergo:717:6*/
+					/*line syntax/parse_type.ergo:718:6*/
 				}
-//line syntax/parse_type.ergo:719:5
+//line syntax/parse_type.ergo:720:5
 				i = (i + int(1))
-				/*line syntax/parse_type.ergo:719:5*/
+				/*line syntax/parse_type.ergo:720:5*/
 			}
-			/*line syntax/parse_type.ergo:719:5*/
+			/*line syntax/parse_type.ergo:720:5*/
 		}
-//line syntax/parse_type.ergo:722:3
-//line syntax/parse_type.ergo:722:6
+//line syntax/parse_type.ergo:723:3
+//line syntax/parse_type.ergo:723:6
 		v_6 := (p).peek(i)
-//line syntax/parse_type.ergo:722:3
+//line syntax/parse_type.ergo:723:3
 		if v_6 == Colon {
-//line syntax/parse_type.ergo:723:4
+//line syntax/parse_type.ergo:724:4
 			return true
-			/*line syntax/parse_type.ergo:723:4*/
+			/*line syntax/parse_type.ergo:724:4*/
 		}
-		/*line syntax/parse_type.ergo:723:4*/
+		/*line syntax/parse_type.ergo:724:4*/
 	}
-	/*line syntax/parse_type.ergo:723:4*/
+	/*line syntax/parse_type.ergo:724:4*/
 }
 
 //line syntax/parse_expr.ergo:54:1
@@ -106448,27 +106455,27 @@ func (p *parser) parsePrimaryExpr() uint32 {
 				var v_149 bool
 				/*line syntax/parse_expr.ergo:174:7*/ {
 					/*line syntax/parse_expr.ergo:174:7*/ var x_2 uint32 = v_1
-//line syntax/parse_type.ergo#ergo-inline-4433:538:2
+//line syntax/parse_type.ergo#ergo-inline-4433:539:2
 					v_150 := (p).kindAt(x_2)
-					/*line syntax/parse_type.ergo#ergo-inline-4433:538:2*/ b_6 := (v_150 == KIndexExpr)
-					/*line syntax/parse_type.ergo#ergo-inline-4433:538:2*/ if b_6 {
-//line syntax/parse_type.ergo#ergo-inline-4433:538:32
+					/*line syntax/parse_type.ergo#ergo-inline-4433:539:2*/ b_6 := (v_150 == KIndexExpr)
+					/*line syntax/parse_type.ergo#ergo-inline-4433:539:2*/ if b_6 {
+//line syntax/parse_type.ergo#ergo-inline-4433:539:32
 						v_151 := (p.t).items(x_2, int(2))
-//line syntax/parse_type.ergo#ergo-inline-4433:538:2
+//line syntax/parse_type.ergo#ergo-inline-4433:539:2
 						b_6 = (v_151 == int(2))
-						/*line syntax/parse_type.ergo#ergo-inline-4433:538:2*/
+						/*line syntax/parse_type.ergo#ergo-inline-4433:539:2*/
 					}
-					/*line syntax/parse_type.ergo#ergo-inline-4433:538:2*/ v_149 = b_6
-					/*line syntax/parse_type.ergo#ergo-inline-4433:538:2*/ if v_149 {
-						/*line syntax/parse_type.ergo#ergo-inline-4433:538:2*/ t_57 := p
-//line syntax/parse_type.ergo#ergo-inline-4433:538:68
+					/*line syntax/parse_type.ergo#ergo-inline-4433:539:2*/ v_149 = b_6
+					/*line syntax/parse_type.ergo#ergo-inline-4433:539:2*/ if v_149 {
+						/*line syntax/parse_type.ergo#ergo-inline-4433:539:2*/ t_57 := p
+//line syntax/parse_type.ergo#ergo-inline-4433:539:68
 						v_152 := (p.t).fixed(x_2, int(2), int(0))
-//line syntax/parse_type.ergo#ergo-inline-4433:538:2
-//line syntax/parse_type.ergo#ergo-inline-4433:538:57
+//line syntax/parse_type.ergo#ergo-inline-4433:539:2
+//line syntax/parse_type.ergo#ergo-inline-4433:539:57
 						var v_153 bool
-						/*line syntax/parse_type.ergo#ergo-inline-4433:538:57*/ {
-							/*line syntax/parse_type.ergo#ergo-inline-4433:538:57*/ var x_3 uint32 = v_152
-							/*line syntax/parse_type.ergo#ergo-inline-4433:538:57*/ var w string = "Map"
+						/*line syntax/parse_type.ergo#ergo-inline-4433:539:57*/ {
+							/*line syntax/parse_type.ergo#ergo-inline-4433:539:57*/ var x_3 uint32 = v_152
+							/*line syntax/parse_type.ergo#ergo-inline-4433:539:57*/ var w string = "Map"
 //line syntax/parse.ergo#ergo-inline-4434:600:55
 							v_154 := (t_57).kindAt(x_3)
 							/*line syntax/parse.ergo#ergo-inline-4434:600:55*/ v_153 = (v_154 == KIdent)
@@ -106531,12 +106538,12 @@ func (p *parser) parsePrimaryExpr() uint32 {
 
 							/*line syntax/parse.ergo#ergo-inline-4434:600:81*/
 						}
-//line syntax/parse_type.ergo#ergo-inline-4433:538:57
+//line syntax/parse_type.ergo#ergo-inline-4433:539:57
 						v_149 = v_153
-						/*line syntax/parse_type.ergo#ergo-inline-4433:538:57*/
+						/*line syntax/parse_type.ergo#ergo-inline-4433:539:57*/
 					}
 
-					/*line syntax/parse_type.ergo#ergo-inline-4433:538:57*/
+					/*line syntax/parse_type.ergo#ergo-inline-4433:539:57*/
 				}
 //line syntax/parse_expr.ergo:174:7
 				b_4 := v_149
@@ -106696,31 +106703,31 @@ func (p *parser) parsePrimaryExpr() uint32 {
 					var v_175 uint32
 					/*line syntax/parse_expr.ergo:182:34*/ {
 						/*line syntax/parse_expr.ergo:182:34*/ v_175 = v_1
-//line syntax/parse_type.ergo#ergo-inline-4446:544:2
-//line syntax/parse_type.ergo#ergo-inline-4446:544:5
+//line syntax/parse_type.ergo#ergo-inline-4446:545:2
+//line syntax/parse_type.ergo#ergo-inline-4446:545:5
 						var v_176 bool
-						/*line syntax/parse_type.ergo#ergo-inline-4446:544:5*/ {
-//line syntax/parse_type.ergo#ergo-inline-4447:538:2
+						/*line syntax/parse_type.ergo#ergo-inline-4446:545:5*/ {
+//line syntax/parse_type.ergo#ergo-inline-4447:539:2
 							v_177 := (p).kindAt(v_175)
-							/*line syntax/parse_type.ergo#ergo-inline-4447:538:2*/ b_11 := (v_177 == KIndexExpr)
-							/*line syntax/parse_type.ergo#ergo-inline-4447:538:2*/ if b_11 {
-//line syntax/parse_type.ergo#ergo-inline-4447:538:32
+							/*line syntax/parse_type.ergo#ergo-inline-4447:539:2*/ b_11 := (v_177 == KIndexExpr)
+							/*line syntax/parse_type.ergo#ergo-inline-4447:539:2*/ if b_11 {
+//line syntax/parse_type.ergo#ergo-inline-4447:539:32
 								v_178 := (p.t).items(v_175, int(2))
-//line syntax/parse_type.ergo#ergo-inline-4447:538:2
+//line syntax/parse_type.ergo#ergo-inline-4447:539:2
 								b_11 = (v_178 == int(2))
-								/*line syntax/parse_type.ergo#ergo-inline-4447:538:2*/
+								/*line syntax/parse_type.ergo#ergo-inline-4447:539:2*/
 							}
-							/*line syntax/parse_type.ergo#ergo-inline-4447:538:2*/ v_176 = b_11
-							/*line syntax/parse_type.ergo#ergo-inline-4447:538:2*/ if v_176 {
-								/*line syntax/parse_type.ergo#ergo-inline-4447:538:2*/ t_64 := p
-//line syntax/parse_type.ergo#ergo-inline-4447:538:68
+							/*line syntax/parse_type.ergo#ergo-inline-4447:539:2*/ v_176 = b_11
+							/*line syntax/parse_type.ergo#ergo-inline-4447:539:2*/ if v_176 {
+								/*line syntax/parse_type.ergo#ergo-inline-4447:539:2*/ t_64 := p
+//line syntax/parse_type.ergo#ergo-inline-4447:539:68
 								v_179 := (p.t).fixed(v_175, int(2), int(0))
-//line syntax/parse_type.ergo#ergo-inline-4447:538:2
-//line syntax/parse_type.ergo#ergo-inline-4447:538:57
+//line syntax/parse_type.ergo#ergo-inline-4447:539:2
+//line syntax/parse_type.ergo#ergo-inline-4447:539:57
 								var v_180 bool
-								/*line syntax/parse_type.ergo#ergo-inline-4447:538:57*/ {
-									/*line syntax/parse_type.ergo#ergo-inline-4447:538:57*/ var x_7 uint32 = v_179
-									/*line syntax/parse_type.ergo#ergo-inline-4447:538:57*/ var w_1 string = "Map"
+								/*line syntax/parse_type.ergo#ergo-inline-4447:539:57*/ {
+									/*line syntax/parse_type.ergo#ergo-inline-4447:539:57*/ var x_7 uint32 = v_179
+									/*line syntax/parse_type.ergo#ergo-inline-4447:539:57*/ var w_1 string = "Map"
 //line syntax/parse.ergo#ergo-inline-4448:600:55
 									v_181 := (t_64).kindAt(x_7)
 									/*line syntax/parse.ergo#ergo-inline-4448:600:55*/ v_180 = (v_181 == KIdent)
@@ -106759,22 +106766,22 @@ func (p *parser) parsePrimaryExpr() uint32 {
 
 									/*line syntax/parse.ergo#ergo-inline-4448:600:81*/
 								}
-//line syntax/parse_type.ergo#ergo-inline-4447:538:57
+//line syntax/parse_type.ergo#ergo-inline-4447:539:57
 								v_176 = v_180
-								/*line syntax/parse_type.ergo#ergo-inline-4447:538:57*/
+								/*line syntax/parse_type.ergo#ergo-inline-4447:539:57*/
 							}
 
-							/*line syntax/parse_type.ergo#ergo-inline-4447:538:57*/
+							/*line syntax/parse_type.ergo#ergo-inline-4447:539:57*/
 						}
-//line syntax/parse_type.ergo#ergo-inline-4446:544:5
+//line syntax/parse_type.ergo#ergo-inline-4446:545:5
 						if v_176 {
-//line syntax/parse_type.ergo#ergo-inline-4446:545:3
+//line syntax/parse_type.ergo#ergo-inline-4446:546:3
 							p.t.kind[int(v_175)] = KMapType
-							/*line syntax/parse_type.ergo#ergo-inline-4446:545:3*/
+							/*line syntax/parse_type.ergo#ergo-inline-4446:546:3*/
 						}
-//line syntax/parse_type.ergo#ergo-inline-4446:547:2
+//line syntax/parse_type.ergo#ergo-inline-4446:548:2
 
-						/*line syntax/parse_type.ergo#ergo-inline-4446:547:2*/
+						/*line syntax/parse_type.ergo#ergo-inline-4446:548:2*/
 					}
 //line syntax/parse_expr.ergo:182:34
 //line syntax/parse_expr.ergo:182:29

@@ -436,6 +436,12 @@ func parseType1(p mut parser, ctx int) uint32 {
 		}
 		return t
 	}
+	if isWord(p, "escaping") && peek(p, 1) == Func {
+		// The retired `escaping func(…)`; anywhere else escaping is a name.
+		errorAt(p, pos(p), 8, oldEscapingText)
+		next(p)
+		return parseFuncType(p, ctx)
+	}
 	let k = p.tk
 	if k == Ident || k == Go {
 		if k == Go && peek(p, 1) != Period {
@@ -483,11 +489,6 @@ func parseType1(p mut parser, ctx int) uint32 {
 		next(p)
 		let x = parseType(p, ctx)
 		return row(&p.t, KStarExpr, uint32(star), x, none)
-	}
-	if isWord(p, "escaping") && peek(p, 1) == Func {
-		// The retired `escaping func(…)`; anywhere else escaping is a name.
-		errorAt(p, pos(p), 8, oldEscapingText)
-		return noNode
 	}
 	if k == Func {
 		return parseFuncType(p, ctx)
