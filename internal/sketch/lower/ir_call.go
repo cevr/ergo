@@ -261,6 +261,8 @@ func (b *irBuilder) callParts(x *syntax.CallExpr, stmt bool) ([]*irStmt, *irExpr
 		return b.conversion(x, c, p) // ir_pkg.go
 	case check.CallEncode, check.CallDecode:
 		return b.codecCall(x, c, p) // ir_codec.go
+	case check.CallGoError:
+		return b.goNew(x, c, p) // ir_tuple.go
 	case check.CallProviderOp:
 		switch {
 		case b.env < 0 || c.Op == nil:
