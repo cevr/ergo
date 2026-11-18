@@ -32,8 +32,8 @@ func tally(xs []int) Map[int, int] {
 	let mut m = Map[int, int]{}
 	for x in xs {
 		match m.Get(x) {
-		case Some[int] as c:
-			m[x] = c.Value + 1
+		case Some{Value: c}:
+			m[x] = c + 1
 		case None:
 			m[x] = 1
 		}

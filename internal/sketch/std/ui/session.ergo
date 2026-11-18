@@ -88,8 +88,8 @@ func watchActor[E comparable, S, D, F](s *Session[S, E, D, F]) {
 func runPass[E comparable, S, D, F](s *Session[S, E, D, F]) []Op[E] {
 	s.stale.Set(false)
 	let ops = match s.crash {
-	case Some[Crash[F]] as c:
-		Render(&s.frame, s.crashView, c.Value)
+	case Some{Value: c}:
+		Render(&s.frame, s.crashView, c)
 	case None:
 		Render(&s.frame, s.view, s.actor.State())
 	}
@@ -97,12 +97,12 @@ func runPass[E comparable, S, D, F](s *Session[S, E, D, F]) []Op[E] {
 	s.signals = 0
 	for j in Jobs(&s.frame) {
 		match j {
-		case Fetch[E] as x:
+		case Fetch as x:
 			let post = s.post
 			let run = x.Run
 			let epoch = x.Epoch
 			let t = task.Go() {
-				post(Arrived[E]{Epoch: epoch, Signal: run()})
+				post(Arrived{Epoch: epoch, Signal: run()})
 				true
 			}
 			s.inflight[epoch] = t
@@ -120,8 +120,8 @@ func finish[S, E, D, F](s *Session[S, E, D, F], epoch int) {
 	let found, rest = s.inflight.Take(epoch)
 	s.inflight = rest
 	match found {
-	case Some[Task[bool]] as t:
-		t.Value.Stop()
+	case Some{Value: t}:
+		t.Stop()
 	case None:
 	}
 }
@@ -141,7 +141,7 @@ func finish[S, E, D, F](s *Session[S, E, D, F], epoch int) {
 // ended and it is not a crash.
 func Step[E comparable, S, D, F](s *Session[S, E, D, F], ev Event[E]) []Op[E] fails actor.Stopped {
 	match ev {
-	case Arrived[E] as x:
+	case Arrived as x:
 		finish(s, x.Epoch)
 	case Committed:
 		if sync.Modify(s.stale, func(b bool) (bool, bool) { (b, false) }) {
@@ -153,8 +153,8 @@ func Step[E comparable, S, D, F](s *Session[S, E, D, F], ev Event[E]) []Op[E] fa
 			return []Op[E]{}
 		}
 		match s.exit(s.actor) {
-		case Some[Crash[F]] as c:
-			return crashed(s, c.Value)
+		case Some{Value: c}:
+			return crashed(s, c)
 		case None:
 			return []Op[E]{}
 		}
@@ -173,8 +173,8 @@ func Step[E comparable, S, D, F](s *Session[S, E, D, F], ev Event[E]) []Op[E] fa
 	}
 	let done = Handle(&s.frame, ev)
 	match done.Signal {
-	case Some[E] as e:
-		let _ = try signal(s, e.Value)
+	case Some{Value: e}:
+		let _ = try signal(s, e)
 		return judgedPass(s)
 	case None:
 	}
@@ -201,10 +201,10 @@ func judgedPass[E comparable, S, D, F](s *Session[S, E, D, F]) []Op[E] {
 // nothing.
 func signal[E comparable, S, D, F](s *Session[S, E, D, F], e E) bool fails actor.Stopped {
 	match s.crash {
-	case Some[Crash[F]]:
+	case Some:
 		match s.fresh {
-		case Some[func() actor.Actor[S, E, D, F]] as f:
-			s.actor = f.Value()
+		case Some{Value: f}:
+			s.actor = f()
 			s.run = s.run + 1
 			s.crash = None
 			watchActor(s)
@@ -221,8 +221,8 @@ func signal[E comparable, S, D, F](s *Session[S, E, D, F], e E) bool fails actor
 	// An actor that ended before e, or with it, crashed or ended.
 	if !sent || !s.alive(s.actor, e) {
 		match s.exit(s.actor) {
-		case Some[Crash[F]] as c:
-			takeCrash(s, c.Value)
+		case Some{Value: c}:
+			takeCrash(s, c)
 			return false
 		case None:
 			return actor.Stopped
@@ -236,10 +236,10 @@ func signal[E comparable, S, D, F](s *Session[S, E, D, F], e E) bool fails actor
 // asked for them (OnSlow).
 func judge[E comparable, S, D, F](s *Session[S, E, D, F]) {
 	match s.frame.slow {
-	case Some[slowWatch[E]] as w:
-		let over = slows(SessionStats(s), w.Value.budget)
+	case Some{Value: w}:
+		let over = slows(SessionStats(s), w.budget)
 		for x in over {
-			s.actor.Send(w.Value.on(x)) catch {
+			s.actor.Send(w.on(x)) catch {
 			case actor.Stopped:
 				return
 			}
@@ -264,7 +264,7 @@ func takeCrash[S, E, D, F](s *Session[S, E, D, F], c Crash[F]) {
 // crashing is whether the session shows a crash.
 func crashing[S, E, D, F](s *Session[S, E, D, F]) bool {
 	match s.crash {
-	case Some[Crash[F]]:
+	case Some:
 		true
 	case None:
 		false

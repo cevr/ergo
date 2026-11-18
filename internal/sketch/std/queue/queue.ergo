@@ -118,7 +118,7 @@ law PollTakesTheFront(a int, b int) {
 	try q.Push(a)
 	try q.Push(b)
 	q.End()
-	q.Poll() == Some[int]{Value: a} && q.Poll() == Some[int]{Value: b} && q.Poll() == None
+	q.Poll() == Some{Value: a} && q.Poll() == Some{Value: b} && q.Poll() == None
 }
 
 // LenCountsUntaken: Len is the count of values pushed and not yet taken.
@@ -130,7 +130,7 @@ law LenCountsUntaken(xs []int) {
 	let full = q.Len() == len(xs)
 	let mut drained = true
 	for x in xs {
-		drained = drained && q.Poll() == Some[int]{Value: x}
+		drained = drained && q.Poll() == Some{Value: x}
 	}
 	full && drained && q.Len() == 0
 }

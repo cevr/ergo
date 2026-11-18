@@ -21,15 +21,15 @@ import time
 func tallyStep(s int, e int) Decision[int, int] {
 	match ((e % 5) + 5) % 5 {
 	case 0:
-		Enter[int]{Next: ((s*3+e%1009)%1009 + 1009) % 1009}
+		Enter{Next: ((s*3+e%1009)%1009 + 1009) % 1009}
 	case 1:
-		Stay[int]{Next: (s + 1) % 1009}
+		Stay{Next: (s + 1) % 1009}
 	case 2:
 		Ignore
 	case 3:
 		Reject
 	case _:
-		Emit[int, int]{Next: (s * 2) % 1009, Output: s}
+		Emit{Next: (s * 2) % 1009, Output: s}
 	}
 }
 
@@ -37,7 +37,7 @@ func untimed(s int) Option[Timeout[int]] { None }
 
 func unworked(s int) Option[func(send func(e int))] { None }
 
-func tally() Machine[int, int, int] { Machine[int, int, int]{Initial: 0, Step: tallyStep, After: untimed, Work: unworked} }
+func tally() Machine[int, int, int] { Machine{Initial: 0, Step: tallyStep, After: untimed, Work: unworked} }
 
 // fold is machines.From over the signals from tally's initial state: the
 // state a recovery must reach.
@@ -47,9 +47,9 @@ func fold(signals []int) int {
 		return -1
 	}
 	match o {
-	case machines.Running[int, int] as r:
+	case machines.Running as r:
 		r.State
-	case machines.Finished[int, int]:
+	case machines.Finished:
 		-1
 	}
 }
@@ -75,7 +75,7 @@ func crashing() (Journal[int, int], func(mode int), func() []int) {
 	let inner = New[int, int]()
 	let armed = sync.NewRef(0)
 	let all = sync.NewRef([]int{})
-	let j = Journal[int, int]{
+	let j = Journal{
 		append: func(e int) fails journal.Failed {
 			let mode = armed.Get()
 			armed.Set(0)
@@ -123,11 +123,11 @@ func recovers(j journal.Journal[int, int], arm func(mode int), all func() []int,
 				Ignore
 			}
 			match d {
-			case Enter[int]:
+			case Enter:
 				want = want.Append(x)
-			case Stay[int]:
+			case Stay:
 				want = want.Append(x)
-			case Emit[int, int]:
+			case Emit:
 				want = want.Append(x)
 			case _:
 			}
@@ -166,11 +166,11 @@ law RecoveryIsTheFold(ops []int, every int) {
 func relayStep(s int, e int) Decision[int, int] {
 	match (s, e) {
 	case (0, 10):
-		Emit[int, int]{Next: 1, Output: 0}
+		Emit{Next: 1, Output: 0}
 	case (1, 11):
-		Enter[int]{Next: 2}
+		Enter{Next: 2}
 	case (_, 12):
-		Stay[int]{Next: s + 100}
+		Stay{Next: s + 100}
 	case (_, _):
 		Ignore
 	}
@@ -180,11 +180,11 @@ func relayStep(s int, e int) Decision[int, int] {
 // sends Ping and then pushes to sent. Its body is the literal, so
 // journal.Start sees its step (rows.md, Footprints 6).
 func relay(gate queue.Queue[int], sent queue.Queue[int]) Machine[int, int, int] {
-	Machine[int, int, int]{Initial: 0, Step: relayStep, After: func(s int) Option[Timeout[int]] { None }, Work: func(s int) Option[func(send func(e int))] {
+	Machine{Initial: 0, Step: relayStep, After: func(s int) Option[Timeout[int]] { None }, Work: func(s int) Option[func(send func(e int))] {
 		if s != 0 {
 			return None
 		}
-		Some[func(send func(e int))]{Value: func(send func(e int)) {
+		Some{Value: func(send func(e int)) {
 			gate.Pop() catch {
 			case queue.Closed:
 				return

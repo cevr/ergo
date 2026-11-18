@@ -63,7 +63,7 @@ law ValueOfIntern(xs []int, probe int) {
 		values[x] = true
 		texts[word(x)] = true
 		ok = ok && Value(s, ids[i]) == x && Text(t, tids[i]) == word(x)
-		ok = ok && Lookup(s, x) == Some[ID[int]]{Value: ids[i]} && FindText(t, word(x)) == Some[ID[Str]]{Value: tids[i]}
+		ok = ok && Lookup(s, x) == Some{Value: ids[i]} && FindText(t, word(x)) == Some{Value: tids[i]}
 	}
 	let absent = maps.GetOr(values, probe, false)
 	let absentText = maps.GetOr(texts, word(probe), false)
@@ -88,20 +88,20 @@ law ReleaseThenReuse(seed int, count int) {
 		let v = (x / 16) % 8
 		let op = (x / 1024) % 3
 		match live.Get(v) {
-		case Some[ID[int]] as id:
-			if c.Add(v) != id.Value {
+		case Some{Value: id}:
+			if c.Add(v) != id {
 				return false
 			}
 			if op == 1 {
-				c.Use(id.Value)
+				c.Use(id)
 				held[v] = maps.GetOr(held, v, 0) + 1
 			} else if op == 2 && maps.GetOr(held, v, 0) > 0 {
-				c.Release(id.Value)
+				c.Release(id)
 				held[v] = maps.GetOr(held, v, 0) - 1
 				if maps.GetOr(held, v, 0) == 0 {
 					live = live.Delete(v)
 					held = held.Delete(v)
-					freed[id.Value] = true
+					freed[id] = true
 				}
 			}
 		case None:
@@ -122,7 +122,7 @@ law ReleaseThenReuse(seed int, count int) {
 			return false
 		}
 		for w, id in live {
-			if Member(c, id) != w || Uses(c, id) != maps.GetOr(held, w, 0) || Find(c, w) != (Some[ID[int]]{Value: id}) {
+			if Member(c, id) != w || Uses(c, id) != maps.GetOr(held, w, 0) || Find(c, w) != (Some{Value: id}) {
 				return false
 			}
 		}

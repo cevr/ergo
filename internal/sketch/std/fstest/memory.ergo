@@ -85,7 +85,7 @@ func ReadDir(m Memory, path string) []string fails fs.NotFound | fs.Denied | fs.
 		match find(t, path) {
 		case Taken as p:
 			if p.At.Dir {
-				return (Some[[]string]{Value: children(t, filepath.Clean(path))}, t)
+				return (Some{Value: children(t, filepath.Clean(path))}, t)
 			}
 			(None, t)
 		case NoParent, UnderFile, Free:
@@ -93,8 +93,8 @@ func ReadDir(m Memory, path string) []string fails fs.NotFound | fs.Denied | fs.
 		}
 	})
 	match names {
-	case Some[[]string] as n:
-		return n.Value
+	case Some{Value: n}:
+		return n
 	case None:
 	}
 	match look(m, path) {
@@ -311,14 +311,14 @@ func find(t Map[string, entry], path string) place {
 	}
 	let c = filepath.Clean(path)
 	match t.Get(c) {
-	case Some[entry] as e:
-		return Taken{At: e.Value}
+	case Some{Value: e}:
+		return Taken{At: e}
 	case None:
 	}
 	for a in ancestors(c) {
 		match t.Get(a) {
-		case Some[entry] as e:
-			if !e.Value.Dir {
+		case Some{Value: e}:
+			if !e.Dir {
 				return UnderFile
 			}
 		case None:
@@ -383,7 +383,7 @@ func mkdirAll(t Map[string, entry], path string, perm int) (outcome, Map[string,
 	case NoParent, Free:
 		for a in ancestors(c) {
 			match u.Get(a) {
-			case Some[entry]:
+			case Some:
 			case None:
 				u[a] = entry{Dir: true, Text: "", Perm: perm}
 			}

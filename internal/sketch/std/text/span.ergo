@@ -36,7 +36,7 @@ func Cut(s string, sp Span) string { strings.Slice(s, sp.Start, sp.End) }
 // Get is the piece of s that sp names, or None when sp is not In s.
 func Get(s string, sp Span) Option[string] {
 	if In(s, sp) {
-		Some[string]{Value: Cut(s, sp)}
+		Some{Value: Cut(s, sp)}
 	} else {
 		None
 	}
@@ -50,7 +50,7 @@ func Sub(s string, sp Span, from int, to int) Option[Span] {
 	if !In(s, sp) || from < 0 || from > to || to > Width(sp) {
 		return None
 	}
-	Some[Span]{Value: Span{Start: sp.Start + from, End: sp.Start + to}}
+	Some{Value: Span{Start: sp.Start + from, End: sp.Start + to}}
 }
 
 // Equal reports whether sp is In s and its piece is lit. It reads the
@@ -67,7 +67,7 @@ func Find(s string, sp Span, sub string) Option[Span] {
 	if i < 0 {
 		return None
 	}
-	Some[Span]{Value: Span{Start: sp.Start + i, End: sp.Start + i + len(sub)}}
+	Some{Value: Span{Start: sp.Start + i, End: sp.Start + i + len(sub)}}
 }
 
 // space reports the white space bytes of Go's ASCII set: space, tab, line
@@ -109,7 +109,7 @@ func Collect(src string, at []Span) Option[Spans] {
 			return None
 		}
 	}
-	Some[Spans]{Value: Spans{src: src, at: at}}
+	Some{Value: Spans{src: src, at: at}}
 }
 
 // Source is the text of d.

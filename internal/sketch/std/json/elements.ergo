@@ -31,7 +31,7 @@ let eDone = 2
 
 // NewElements reads r's values as T: the elements of the array r's text
 // holds, or each value of a sequence stream.
-func NewElements[T wire](r Stream) Elements[T] { Elements[T]{r: r, seq: sequence(r), at: sync.NewRef[int](eStart)} }
+func NewElements[T wire](r Stream) Elements[T] { Elements{r: r, seq: sequence(r), at: sync.NewRef[int](eStart)} }
 
 // Next is the next element, or None after the last, once the rest of
 // the text is settled.
@@ -64,7 +64,7 @@ func Next[T wire](e Elements[T]) Option[T] fails Malformed | io.ReadFailed | Wir
 		// in): a decode reads on past a break, so Settle tells it.
 		try Settle(r)
 	}
-	Some[T]{Value: v}
+	Some{Value: v}
 }
 
 // another reports a value left: in a sequence, the text has another

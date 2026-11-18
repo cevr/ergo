@@ -94,7 +94,7 @@ func Key(c Command) string {
 // WithEnvOverrides: a second entry of one key wins.
 law WithEnvOverrides(key string, first string, second string) {
 	let c = New("x", []string{}).WithEnv(key, first).WithEnv(key, second)
-	c.Env.Get(key) == Some[string]{Value: second}
+	c.Env.Get(key) == Some{Value: second}
 }
 
 // WithEnvKeepsTheOriginal: WithEnv changes a copy, never the command it is
@@ -102,7 +102,7 @@ law WithEnvOverrides(key string, first string, second string) {
 law WithEnvKeepsTheOriginal(key string, first string, second string) {
 	let c = New("x", []string{}).WithEnv(key, first)
 	let d = c.WithEnv(key, second)
-	c.Env.Get(key) == Some[string]{Value: first} && d.Env.Get(key) == Some[string]{Value: second}
+	c.Env.Get(key) == Some{Value: first} && d.Env.Get(key) == Some{Value: second}
 }
 
 // Split is the lines of text as Lines gives them: each without its line
@@ -361,7 +361,7 @@ func Spawn(p Processes, c Command, s Streams) Detached fails NotFound | Denied |
 // Alive reports that d names a live entry: its pid holds d's Name and d's
 // Start is that pid's.
 func Alive(p Processes, d Detached) bool {
-	d.Start == int64(d.Pid) && p.live.Get().Get(d.Pid) == Some[string]{Value: d.Name}
+	d.Start == int64(d.Pid) && p.live.Get().Get(d.Pid) == Some{Value: d.Name}
 }
 
 // Kill removes d's entry, if it is there.
@@ -380,8 +380,8 @@ type Script { Results Map[string, Result] } implements Runner
 // Run is the Result recorded for c, or NotFound.
 func Run(s Script, c Command) Result fails NotFound | Denied | Failed {
 	match s.Results.Get(Key(c)) {
-	case Some[Result] as hit:
-		return hit.Value
+	case Some{Value: hit}:
+		return hit
 	case None:
 		return NotFound{Name: c.Name}
 	}
@@ -391,8 +391,8 @@ func Run(s Script, c Command) Result fails NotFound | Denied | Failed {
 // NotFound when Results holds no Result for c.
 func Start(s Script, c Command, st Streams) Running fails NotFound | Denied | Failed {
 	match s.Results.Get(Key(c)) {
-	case Some[Result] as hit:
-		return Ended(st, hit.Value)
+	case Some{Value: hit}:
+		return Ended(st, hit)
 	case None:
 		return NotFound{Name: c.Name}
 	}

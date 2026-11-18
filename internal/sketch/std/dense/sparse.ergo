@@ -6,7 +6,7 @@
 type Sparse[K] { members []ID[K], at []uint32 }
 
 // NewSparse is an empty set.
-func NewSparse[K]() Sparse[K] { Sparse[K]{members: []ID[K]{}, at: []uint32{}} }
+func NewSparse[K]() Sparse[K] { Sparse{members: []ID[K]{}, at: []uint32{}} }
 
 // Contains reports whether id is a member.
 func Contains[K](s Sparse[K], id ID[K]) bool {

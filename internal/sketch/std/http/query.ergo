@@ -38,8 +38,8 @@ func DecodeQuery[T wire](fields []Field) T fails QueryRepeated | wired[T] needs 
 	try decode[T](r) catch {
 	case WireWrongKind as w:
 		match r.repeated.Get() {
-		case Some as key:
-			return QueryRepeated{Key: key.Value}
+		case Some{Value: key}:
+			return QueryRepeated{Key: key}
 		case None:
 			return w
 		}
@@ -160,8 +160,8 @@ func Uint(r queryReader) uint64 fails WireWrongKind {
 	let path = Path(r)
 	let v = try value(r, "an unsigned integer")
 	match parseUint(v) {
-	case Some as n:
-		n.Value
+	case Some{Value: n}:
+		n
 	case None:
 		WireWrongKind{Path: path, Want: "an unsigned integer"}
 	}

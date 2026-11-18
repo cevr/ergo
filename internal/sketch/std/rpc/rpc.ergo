@@ -83,8 +83,8 @@ func Answer[R](r http.Request, mount string, handle own func(tag string, payload
 		refusal(400, "rpc: \(f.Reason)")
 	case http.Buffered as b:
 		let framed = match http.Header(r.Header, "Content-Type") {
-		case Some as c:
-			strings.HasPrefix(c.Value, "application/x-ndjson")
+		case Some{Value: c}:
+			strings.HasPrefix(c, "application/x-ndjson")
 		case None:
 			false
 		}
@@ -159,8 +159,8 @@ func Loopback(handle own func(tag string, payload string) string fails Failed) C
 			Answer(r, "/rpc", handle)
 		}
 		let contentType = match http.Header(answer.Header, "Content-Type") {
-		case Some as c:
-			c.Value
+		case Some{Value: c}:
+			c
 		case None:
 			""
 		}

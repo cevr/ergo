@@ -95,8 +95,8 @@ func holdsBoxes(t *Tree, i int) bool {
 // children align by items.
 func selfAlign(t *Tree, c int, items Align) Align {
 	match t.nodes[c].style.Self {
-	case Some[Align] as s:
-		s.Value
+	case Some{Value: s}:
+		s
 	case None:
 		items
 	}

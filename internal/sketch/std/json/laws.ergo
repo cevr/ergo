@@ -12,7 +12,7 @@ type widths { A int8, B int16, C int32, D int64, E uint8, F uint16, G uint32, H 
 
 type fleet { Name string, States []state, Spare Option[up], Meta Map[string, int], Sizes widths, Pairs Map[string, (string, int64)], Nested [][]float64 }
 
-func codec() Codec[fleet] { Codec[fleet]{MaxBytes: 0, MaxDepth: 0} }
+func codec() Codec[fleet] { Codec{MaxBytes: 0, MaxDepth: 0} }
 
 // RoundTrips: the text Encode writes, Decode reads back as the same value.
 law RoundTrips(v fleet) {

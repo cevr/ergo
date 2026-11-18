@@ -28,16 +28,16 @@ func UserDirs(app string) Dirs fails NoHome needs Config {
 // base is the variable name when it is an absolute path, else HOME/rel.
 func base(name string, rel string) string fails NoHome needs Config {
 	match Config.Lookup(name) {
-	case Some as v:
-		if strings.HasPrefix(v.Value, "/") {
-			return strings.TrimSuffix(v.Value, "/")
+	case Some{Value: v}:
+		if strings.HasPrefix(v, "/") {
+			return strings.TrimSuffix(v, "/")
 		}
 	case None:
 	}
 	match Config.Lookup("HOME") {
-	case Some as h:
-		if strings.HasPrefix(h.Value, "/") {
-			return strings.TrimSuffix(h.Value, "/") + "/" + rel
+	case Some{Value: h}:
+		if strings.HasPrefix(h, "/") {
+			return strings.TrimSuffix(h, "/") + "/" + rel
 		}
 		return NoHome
 	case None:

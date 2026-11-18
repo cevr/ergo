@@ -229,7 +229,7 @@ func settle(s *scan) {
 			return
 		}
 		match got {
-		case Some[string] as c:
+		case Some as c:
 			k.total = k.total + len(c.Value)
 		case None:
 			k.eof = true
@@ -282,7 +282,7 @@ func fill(s *scan) bool {
 		return false
 	}
 	match got {
-	case Some[string] as c:
+	case Some as c:
 		k.total = k.total + len(c.Value)
 		let keep = if s.mark >= 0 { s.mark } else { s.i }
 		s.buf = s.buf[keep:] + c.Value
@@ -940,9 +940,9 @@ type got[R] { v R, wrong bool, path string }
 
 func gave[R](s *scan, x R) got[R] {
 	if s.wrong {
-		return got[R]{v: x, wrong: true, path: path(s)}
+		return got{v: x, wrong: true, path: path(s)}
 	}
-	got[R]{v: x, wrong: false, path: ""}
+	got{v: x, wrong: false, path: ""}
 }
 
 // The Reader's operations: each is one sync.Modify of the state that
@@ -1047,7 +1047,7 @@ func BeginList(r Stream) fails WireWrongKind {
 	let o = sync.Modify(r.st, func(v scan) (got[bool], scan) {
 		let mut s = v
 		let ok = begin(&s, true)
-		(if ok { got[bool]{v: true, wrong: false, path: ""} } else { got[bool]{v: false, wrong: true, path: path(&s)} }, s)
+		(if ok { got{v: true, wrong: false, path: ""} } else { got{v: false, wrong: true, path: path(&s)} }, s)
 	})
 	if o.wrong {
 		return WireWrongKind{Path: o.path, Want: "an array"}
@@ -1058,7 +1058,7 @@ func BeginObject(r Stream) fails WireWrongKind {
 	let o = sync.Modify(r.st, func(v scan) (got[bool], scan) {
 		let mut s = v
 		let ok = begin(&s, false)
-		(if ok { got[bool]{v: true, wrong: false, path: ""} } else { got[bool]{v: false, wrong: true, path: path(&s)} }, s)
+		(if ok { got{v: true, wrong: false, path: ""} } else { got{v: false, wrong: true, path: path(&s)} }, s)
 	})
 	if o.wrong {
 		return WireWrongKind{Path: o.path, Want: "an object"}

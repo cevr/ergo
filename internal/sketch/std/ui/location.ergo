@@ -161,8 +161,8 @@ func OnURL[E](f *Frame[E], on own func(u URL) Option[E]) {
 func routed[E](f *Frame[E], u URL) Option[E] {
 	for i in 0..f.nurls {
 		match f.urls[i](u) {
-		case Some[E] as e:
-			return Some{Value: e.Value}
+		case Some{Value: e}:
+			return Some{Value: e}
 		case None:
 		}
 	}

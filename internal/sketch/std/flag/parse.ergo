@@ -48,8 +48,8 @@ func Parse(s Set, args []string) Values fails Help | Unknown | NeedsValue | Inva
 		match find(s, name) {
 		case None:
 			return Unknown{Name: name}
-		case Some[Flag] as found:
-			let f = found.Value
+		case Some{Value: found}:
+			let f = found
 			let canonical = nameOf(f)
 			match scalar(f) {
 			case BoolFlag:
@@ -77,7 +77,7 @@ func Parse(s Set, args []string) Values fails Help | Unknown | NeedsValue | Inva
 	for f in s.Flags {
 		if isRequired(f) {
 			match flags.Get(nameOf(f)) {
-			case Some[value]:
+			case Some:
 			case None:
 				return Missing{Name: nameOf(f)}
 			}
@@ -137,8 +137,8 @@ func helpAsked(s Set, args []string) bool {
 			if name == "h" || name == "help" {
 				return true
 			}
-		case Some[Flag] as found:
-			match scalar(found.Value) {
+		case Some{Value: found}:
+			match scalar(found) {
 			case BoolFlag:
 			case StringFlag, IntFlag, ChoiceFlag, DurationFlag:
 				if eq <= 0 {

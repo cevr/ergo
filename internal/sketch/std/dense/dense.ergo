@@ -42,14 +42,14 @@ let limit = uint32(0xffffffff)
 let full = "dense: a store holds at most 4294967295 rows"
 
 // OptOf is the Opt that holds id.
-func OptOf[K](id ID[K]) Opt[K] { Opt[K]{n: id.n + uint32(1)} }
+func OptOf[K](id ID[K]) Opt[K] { Opt{n: id.n + uint32(1)} }
 
 // NoID is the Opt that holds no id.
-func NoID[K]() Opt[K] { Opt[K]{n: uint32(0)} }
+func NoID[K]() Opt[K] { Opt{n: uint32(0)} }
 
 // Or is the id o holds, or the id or when it holds none.
 func Or[K](o Opt[K], or ID[K]) ID[K] {
-	if o.n == uint32(0) { or } else { ID[K]{n: o.n - uint32(1)} }
+	if o.n == uint32(0) { or } else { ID{n: o.n - uint32(1)} }
 }
 
 // Unpack is o as an Option, for a match.
@@ -57,7 +57,7 @@ func Unpack[K](o Opt[K]) Option[ID[K]] {
 	if o.n == uint32(0) {
 		return None
 	}
-	Some[ID[K]]{Value: ID[K]{n: o.n - uint32(1)}}
+	Some{Value: ID{n: o.n - uint32(1)}}
 }
 
 // Index is the position of id's row: 0 for the first row put.
@@ -68,7 +68,7 @@ func next[K](n int) ID[K] {
 	if n >= int(limit) {
 		Unreachable(full)
 	}
-	ID[K]{n: uint32(n)}
+	ID{n: uint32(n)}
 }
 
 // Table is an append-only store of rows of T. Its field is unexported,
@@ -77,7 +77,7 @@ func next[K](n int) ID[K] {
 type Table[T] { rows []T }
 
 // New is an empty table.
-func New[T]() Table[T] { Table[T]{rows: []T{}} }
+func New[T]() Table[T] { Table{rows: []T{}} }
 
 // Len is the count of rows.
 func Len[T](t Table[T]) int { len(t.rows) }
@@ -100,7 +100,7 @@ func At[T](t Table[T], id ID[T]) T { t.rows[int(id.n)] }
 // that came from outside, such as a decoded one.
 func Get[T](t Table[T], id ID[T]) Option[T] {
 	if int(id.n) < len(t.rows) {
-		return Some[T]{Value: t.rows[int(id.n)]}
+		return Some{Value: t.rows[int(id.n)]}
 	}
 	None
 }
@@ -118,7 +118,7 @@ func Each[T](t Table[T]) Seq[Entry[T]] {
 	let rows = t.rows
 	Seq[Entry[T]](func(yield func(e Entry[T]) bool) {
 		for i, row in rows {
-			if !yield(Entry[T]{ID: ID[T]{n: uint32(i)}, Row: row}) {
+			if !yield(Entry{ID: ID{n: uint32(i)}, Row: row}) {
 				return
 			}
 		}
@@ -130,7 +130,7 @@ func IDs[T](t Table[T]) Seq[ID[T]] {
 	let n = len(t.rows)
 	Seq[ID[T]](func(yield func(id ID[T]) bool) {
 		for i in 0..n {
-			if !yield(ID[T]{n: uint32(i)}) {
+			if !yield(ID{n: uint32(i)}) {
 				return
 			}
 		}
@@ -147,7 +147,7 @@ func IDOf[T](t Table[T], i int) ID[T] {
 	if i < 0 || i >= len(t.rows) {
 		Unreachable("dense: IDOf of a position outside the table")
 	}
-	ID[T]{n: uint32(i)}
+	ID{n: uint32(i)}
 }
 
 // Count makes the ids of hand columns: one Count per row type, and a Col
@@ -156,7 +156,7 @@ func IDOf[T](t Table[T], i int) ID[T] {
 type Count[K] { n uint32 }
 
 // NewCount is a count of no rows.
-func NewCount[K]() Count[K] { Count[K]{n: uint32(0)} }
+func NewCount[K]() Count[K] { Count{n: uint32(0)} }
 
 // Next is the id of the next row.
 func Next[K](c *Count[K]) ID[K] {
@@ -172,7 +172,7 @@ func Total[K](c Count[K]) int { int(c.n) }
 type Col[K, V] { xs []V }
 
 // NewCol is an empty column.
-func NewCol[K, V]() Col[K, V] { Col[K, V]{xs: []V{}} }
+func NewCol[K, V]() Col[K, V] { Col{xs: []V{}} }
 
 // Push appends the value of the next row.
 func Push[K, V](c *Col[K, V], v V) { c.xs = c.xs.Append(v) }
@@ -192,7 +192,7 @@ func SetOf[K, V](c *Col[K, V], id ID[K], v V) { c.xs[int(id.n)] = v }
 type Side[K, V] { xs []V, zero V }
 
 // NewSide is a side column whose every id holds zero.
-func NewSide[K, V](zero V) Side[K, V] { Side[K, V]{xs: []V{}, zero: zero} }
+func NewSide[K, V](zero V) Side[K, V] { Side{xs: []V{}, zero: zero} }
 
 // SideOf is the value of id: the default for an id never set.
 func SideOf[K, V](s Side[K, V], id ID[K]) V {
@@ -216,7 +216,7 @@ type Run[E] { start uint32, n uint32 }
 type Pool[E] { items []E }
 
 // NewPool is an empty pool.
-func NewPool[E]() Pool[E] { Pool[E]{items: []E{}} }
+func NewPool[E]() Pool[E] { Pool{items: []E{}} }
 
 // PutList appends xs as one list and returns its run. No earlier list
 // changes.
@@ -228,7 +228,7 @@ func PutList[E](p *Pool[E], xs []E) Run[E] {
 	for x in xs {
 		p.items = p.items.Append(x)
 	}
-	Run[E]{start: uint32(start), n: uint32(len(xs))}
+	Run{start: uint32(start), n: uint32(len(xs))}
 }
 
 // List is the items of r. A run of another pool that ends past this

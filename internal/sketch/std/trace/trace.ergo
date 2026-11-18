@@ -26,7 +26,7 @@ func contextText(s span) string { s.name }
 // empty capability row.
 func Current() Option[string] {
 	if contextBound("span") {
-		Some[string]{Value: contextValue("span")}
+		Some{Value: contextValue("span")}
 	} else {
 		None
 	}
@@ -37,7 +37,7 @@ func Current() Option[string] {
 law InnerSpanShadows(outer string, inner string) {
 	with Span(outer) {
 		with Span(inner) {
-			Current() == Some[string]{Value: inner}
+			Current() == Some{Value: inner}
 		}
 	}
 }

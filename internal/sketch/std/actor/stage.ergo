@@ -16,7 +16,7 @@ type Stage[S, E comparable, D, F] { a Actor[S, E, D, F], clock time.Manual } imp
 
 // NewStage is the stage of a over clock.
 func NewStage[S, E comparable, D, F](a Actor[S, E, D, F], clock time.Manual) Stage[S, E, D, F] {
-	Stage[S, E, D, F]{a: a, clock: clock}
+	Stage{a: a, clock: clock}
 }
 
 // Do sends e to the actor and returns once it is queued. It fails

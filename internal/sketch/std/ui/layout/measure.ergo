@@ -123,8 +123,8 @@ let keep = 4096
 func textWidths(t *Tree, text string, size float32) Intrinsic needs Measure {
 	let k = textKey{text: text, size: size}
 	match t.widths.Get(k) {
-	case Some[Intrinsic] as w:
-		return w.Value
+	case Some{Value: w}:
+		return w
 	case None:
 	}
 	if len(t.widths) >= keep {
@@ -140,8 +140,8 @@ func textWidths(t *Tree, text string, size float32) Intrinsic needs Measure {
 func textHeight(t *Tree, text string, size float32, width float32) float32 needs Measure {
 	let k = heightKey{text: text, size: size, width: width}
 	match t.heights.Get(k) {
-	case Some[float32] as h:
-		return h.Value
+	case Some{Value: h}:
+		return h
 	case None:
 	}
 	if len(t.heights) >= keep {

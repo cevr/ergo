@@ -211,8 +211,8 @@ func resolve(t Tree, path string) Node fails fs.NotFound | fs.Failed | fs.Escape
 		match t.nodes.Get(keyOf(slices.Slice(names, 0, i+1))) {
 		case None:
 			return fs.NotFound{Path: path}
-		case Some[Node] as found:
-			match found.Value {
+		case Some{Value: found}:
+			match found {
 			case Link as l:
 				links = links + 1
 				if links > maxLinks() {

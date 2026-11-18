@@ -75,7 +75,7 @@ type Journal[S, E] {
 		case Failed:
 			return false
 		}
-		len(after.Signals) == 0 && same(after.Snapshot, Some[S]{Value: s})
+		len(after.Signals) == 0 && same(after.Snapshot, Some{Value: s})
 	},
 }
 
@@ -83,7 +83,7 @@ type Journal[S, E] {
 // cannot compare two states of an unknown type.
 func same[S](a Option[S], b Option[S]) bool {
 	match (a, b) {
-	case (Some[S], Some[S]):
+	case (Some, Some):
 		true
 	case (None, None):
 		true
@@ -140,13 +140,13 @@ func Start[S, E, O, F, R, W](m pure Machine[S, E, O, F, R, W], j Journal[S, E], 
 	try actor.StartDurable(m, capacity, sink, func() Option[S] fails Failed | Diverged {
 		let log = try j.Load()
 		let from = match log.Snapshot {
-		case Some[S] as s:
-			s.Value
+		case Some{Value: s}:
+			s
 		case None:
 			m.Initial
 		}
 		since.Set(len(log.Signals))
-		Some[S]{Value: try replay(m.Step, from, log.Signals)}
+		Some{Value: try replay(m.Step, from, log.Signals)}
 	}, func(prev S, next S, sig E) fails Failed | Diverged {
 		try j.Append(sig)
 		since.Update(func(n int) int { n + 1 })
@@ -169,19 +169,19 @@ func replay[S, E, O, F, R](step func(s S, e E) Decision[S, O] fails F needs R, s
 			return Diverged{At: i}
 		}
 		match d {
-		case Enter[S] as en:
+		case Enter as en:
 			at = en.Next
-		case Stay[S] as st:
+		case Stay as st:
 			at = st.Next
-		case Emit[S, O] as em:
+		case Emit as em:
 			at = em.Next
-		case Tell[S, O] as tl:
+		case Tell as tl:
 			at = tl.Next
 		case Ignore:
 			return Diverged{At: i}
 		case Reject:
 			return Diverged{At: i}
-		case Done[O]:
+		case Done:
 			return Diverged{At: i}
 		}
 	}

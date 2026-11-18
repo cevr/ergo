@@ -27,9 +27,9 @@ func Same[E, F, R](f *Frame[E], key Key, body func() fails F needs R, at CallSit
 	let m = markOf(f)
 	let i = put(f, BoxNode{Style: Plain()}, None, None, at)
 	match skippable(f, i, key) {
-	case Some[memoRun[E]] as run:
+	case Some{Value: run}:
 		f.specs[i].skip = true
-		replay(f, run.Value)
+		replay(f, run)
 		return
 	case None:
 	}
@@ -40,7 +40,7 @@ func Same[E, F, R](f *Frame[E], key Key, body func() fails F needs R, at CallSit
 		cut(f, m)
 		return err
 	}
-	f.specs[i].same = Some{Value: memoRun[E]{key: key, keys: since(f.keys, m.nkeys, f.nkeys), urls: since(f.urls, m.nurls, f.nurls), anims: since(f.anims, m.nanims, f.nanims)}}
+	f.specs[i].same = Some{Value: memoRun{key: key, keys: since(f.keys, m.nkeys, f.nkeys), urls: since(f.urls, m.nurls, f.nurls), anims: since(f.anims, m.nanims, f.nanims)}}
 	f.parent = m.parent
 }
 
@@ -58,9 +58,9 @@ func skippable[E](f *Frame[E], i int, key Key) Option[memoRun[E]] {
 			return
 		}
 		match n.run {
-		case Some[memoRun[E]] as r:
-			if r.Value.key == key {
-				out = Some{Value: r.Value}
+		case Some{Value: r}:
+			if r.key == key {
+				out = Some{Value: r}
 			}
 		case None:
 		}

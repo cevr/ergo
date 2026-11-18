@@ -39,19 +39,19 @@ func cellShape(keys []int, rows Map[int, row]) []Shape[int] {
 		let r = rowOf(rows, k)
 		kids = kids.Append(leaf(InputNode{Value: r.a, Placeholder: "a"}))
 		kids = kids.Append(leaf(TextNode{Value: r.a, Style: Plain()}))
-		kids = kids.Append(Shape[int]{Node: RowNode{Style: Plain()}, Kids: []Shape[int]{leaf(InputNode{Value: r.b, Placeholder: "b"})}})
+		kids = kids.Append(Shape{Node: RowNode{Style: Plain()}, Kids: []Shape[int]{leaf(InputNode{Value: r.b, Placeholder: "b"})}})
 		kids = kids.Append(leaf(ToggleNode{Label: "t", On: r.on}))
-		kids = kids.Append(Shape[int]{Node: PressableNode{Label: "send", On: k, Style: Plain()}, Kids: []Shape[int]{leaf(TextNode{Value: "send", Style: Plain()})}})
+		kids = kids.Append(Shape{Node: PressableNode{Label: "send", On: k, Style: Plain()}, Kids: []Shape[int]{leaf(TextNode{Value: "send", Style: Plain()})}})
 	}
-	[]Shape[int]{Shape[int]{Node: ColumnNode{Style: Plain()}, Kids: kids}}
+	[]Shape[int]{Shape{Node: ColumnNode{Style: Plain()}, Kids: kids}}
 }
 
 // rowOf is the model row of k: a fresh row (each cell at init) when k has
 // none.
 func rowOf(rows Map[int, row], k int) row {
 	match rows.Get(k) {
-	case Some[row] as r:
-		r.Value
+	case Some{Value: r}:
+		r
 	case None:
 		row{a: "", b: "b\(k)", on: false}
 	}
@@ -103,7 +103,7 @@ func cellsFollowModel(seed int, steps int, unmount bool) bool {
 			let mut kept = Map[int, row]{}
 			for k in keys {
 				match rows.Get(k) {
-				case Some[row] as x:
+				case Some as x:
 					kept[k] = x.Value
 				case None:
 				}
@@ -228,7 +228,7 @@ law LoadFollowsModel(seed int, steps int) {
 			let mut cancels = []int{}
 			for j in Jobs(&f) {
 				match j {
-				case Fetch[int] as x:
+				case Fetch as x:
 					fetches = fetches.Append(x)
 				case Cancel as c:
 					cancels = cancels.Append(c.Epoch)
@@ -237,9 +237,9 @@ law LoadFollowsModel(seed int, steps int) {
 			let mut wantCancel = -1
 			let mut wantFetch = false
 			match cur {
-			case Some[loaded] as c:
-				if c.Value.at != w.at || c.Value.key != w.key {
-					wantCancel = c.Value.epoch
+			case Some{Value: c}:
+				if c.at != w.at || c.key != w.key {
+					wantCancel = c.epoch
 					wantFetch = w.at != Nowhere
 				}
 			case None:
@@ -276,11 +276,11 @@ law LoadFollowsModel(seed int, steps int) {
 			flight = rest
 			let mut wanted = false
 			match cur {
-			case Some[loaded] as c:
-				wanted = c.Value.epoch == x.epoch
+			case Some{Value: c}:
+				wanted = c.epoch == x.epoch
 			case None:
 			}
-			let got = sent(Handle(&f, Arrived[int]{Epoch: x.epoch, Signal: x.run()}).Signal)
+			let got = sent(Handle(&f, Arrived{Epoch: x.epoch, Signal: x.run()}).Signal)
 			if Arrive(&f, x.epoch) != wanted || (got != -1) != wanted {
 				return false
 			}
@@ -290,14 +290,14 @@ law LoadFollowsModel(seed int, steps int) {
 		}
 	}
 	for x in flight {
-		let got = sent(Handle(&f, Arrived[int]{Epoch: x.epoch, Signal: x.run()}).Signal)
+		let got = sent(Handle(&f, Arrived{Epoch: x.epoch, Signal: x.run()}).Signal)
 		if got != -1 {
 			ready = got
 		}
 	}
 	match cur {
-	case Some[loaded] as c:
-		ready == c.Value.key
+	case Some{Value: c}:
+		ready == c.key
 	case None:
 		ready == -1
 	}
@@ -349,7 +349,7 @@ func labelled(f *Frame[int], name string) {
 }
 
 func labelShape(vals Map[string, string], n string) Shape[int] {
-	Shape[int]{Node: RowNode{Style: Plain()}, Kids: []Shape[int]{input(vals, n, n)}}
+	Shape{Node: RowNode{Style: Plain()}, Kids: []Shape[int]{input(vals, n, n)}}
 }
 
 func bview(f *Frame[int], s bstate) {
@@ -415,8 +415,8 @@ func bview(f *Frame[int], s bstate) {
 // holds none.
 func draft(vals Map[string, string], n string) string {
 	match vals.Get(n) {
-	case Some[string] as v:
-		v.Value
+	case Some{Value: v}:
+		v
 	case None:
 		n
 	}
@@ -438,21 +438,21 @@ func bshape(s bstate, vals Map[string, string]) []Shape[int] {
 			for k in s.keys {
 				row = row.Append(input(vals, "r\(k)", "r"))
 			}
-			box = box.Append(Shape[int]{Node: RowNode{Style: Plain()}, Kids: row})
+			box = box.Append(Shape{Node: RowNode{Style: Plain()}, Kids: row})
 		} else if s.fail <= 4 {
 			box = box.Append(leaf(TextNode{Value: "wait", Style: Plain()}))
 			box = box.Append(labelShape(vals, "arm"))
 		}
-		kids = kids.Append(Shape[int]{Node: BoxNode{Style: Plain()}, Kids: box})
+		kids = kids.Append(Shape{Node: BoxNode{Style: Plain()}, Kids: box})
 	}
 	let mut deep = "deep"
 	if deepStops(s) {
 		deep = "deeparm"
 	}
-	kids = kids.Append(Shape[int]{Node: RowNode{Style: Plain()}, Kids: []Shape[int]{labelShape(vals, deep)}})
+	kids = kids.Append(Shape{Node: RowNode{Style: Plain()}, Kids: []Shape[int]{labelShape(vals, deep)}})
 	kids = kids.Append(labelShape(vals, "tail"))
 	kids = kids.Append(input(vals, "after", "after"))
-	[]Shape[int]{Shape[int]{Node: ColumnNode{Style: Plain()}, Kids: kids}}
+	[]Shape[int]{Shape{Node: ColumnNode{Style: Plain()}, Kids: kids}}
 }
 
 // deepStops is whether the Row group after the Box stops at s: then the
@@ -510,7 +510,7 @@ law BoundaryFollowsModel(seed int, steps int) {
 			let mut cancels = []int{}
 			for j in Jobs(&f) {
 				match j {
-				case Fetch[int] as x:
+				case Fetch as x:
 					if used.Get(x.Epoch) != None {
 						return false
 					}
@@ -633,7 +633,7 @@ law BoundaryFollowsModel(seed int, steps int) {
 			let at = draw(&r, len(names))
 			let old = draft(vals, names[at])
 			let now = "x\(i % 3)"
-			let done = Handle(&f, Type[int]{Id: ids[at], Text: now})
+			let done = Handle(&f, Type{Id: ids[at], Text: now})
 			if done.Changed != (now != old) {
 				return false
 			}
@@ -665,9 +665,9 @@ law AwaitIsTheMatch(seed int) {
 	let want = match a {
 	case Loading:
 		-1
-	case Ready[int] as x:
+	case Ready as x:
 		x.Value
-	case Failed[Missing] as x:
+	case Failed as x:
 		-2 - x.Error.V
 	}
 	let got = Await(a) catch {

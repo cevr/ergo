@@ -99,8 +99,8 @@ func Environ(_ Host, prefix string) []Variable {
 	let mut out = []Variable{}
 	for kv in hostEnviron(prefix) {
 		match strings.Cut(kv, "=") {
-		case Some as halves:
-			out = out.Append(Variable{Name: halves.Value.Before, Text: halves.Value.After})
+		case Some{Value: halves}:
+			out = out.Append(Variable{Name: halves.Before, Text: halves.After})
 		case None:
 			Unreachable("config: OSEnviron gives NAME=VALUE")
 		}

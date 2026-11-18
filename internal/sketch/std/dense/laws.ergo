@@ -105,8 +105,8 @@ law GetAgreesWithHas(xs []int) {
 	let mut ok = true
 	for id in ids {
 		match Get(t, id) {
-		case Some[int] as v:
-			ok = ok && Has(t, id) && v.Value == At(t, id)
+		case Some{Value: v}:
+			ok = ok && Has(t, id) && v == At(t, id)
 		case None:
 			ok = ok && !Has(t, id)
 		}
@@ -138,7 +138,7 @@ law OptRoundTrips(xs []int, k int) {
 	let (_, ids) = filled(xs)
 	let id = ids[pick(k, len(ids))]
 	let other = ids[0]
-	Unpack(OptOf(id)) == Some[ID[int]]{Value: id} && Unpack(NoID[int]()) == None && Or(OptOf(id), other) == id && Or(NoID[int](), other) == other
+	Unpack(OptOf(id)) == Some{Value: id} && Unpack(NoID[int]()) == None && Or(OptOf(id), other) == id && Or(NoID[int](), other) == other
 }
 
 // NextThenOf: hand columns pushed once per Next read back by the id Next

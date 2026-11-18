@@ -90,7 +90,7 @@ func Max[T ordered](xs []T) Option[T] {
 	if len(xs) == 0 {
 		None
 	} else {
-		Some[T]{Value: largest(xs)}
+		Some{Value: largest(xs)}
 	}
 }
 
@@ -99,7 +99,7 @@ func Min[T ordered](xs []T) Option[T] {
 	if len(xs) == 0 {
 		None
 	} else {
-		Some[T]{Value: smallest(xs)}
+		Some{Value: smallest(xs)}
 	}
 }
 
@@ -110,7 +110,7 @@ func Last[T](xs []T) Option[T] {
 	if len(xs) == 0 {
 		None
 	} else {
-		Some[T]{Value: xs[len(xs)-1]}
+		Some{Value: xs[len(xs)-1]}
 	}
 }
 
@@ -121,7 +121,7 @@ func Last[T](xs []T) Option[T] {
 type Ascending[T ordered] { xs []T }
 
 // Ascend is a sorted copy of xs, as Sort is; xs is unchanged.
-func Ascend[T ordered](xs []T) Ascending[T] { Ascending[T]{xs: Sort(xs)} }
+func Ascend[T ordered](xs []T) Ascending[T] { Ascending{xs: Sort(xs)} }
 
 // Items is the elements of a in ascending order, in a new slice: a change
 // to it does not change a, so a stays sorted. Go's slices.Clone, a pure
@@ -166,7 +166,7 @@ func BinarySearch[T ordered](a Ascending[T], x T) Option[int] {
 	if i < 0 {
 		None
 	} else {
-		Some[int]{Value: i}
+		Some{Value: i}
 	}
 }
 

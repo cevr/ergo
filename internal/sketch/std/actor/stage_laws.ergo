@@ -21,13 +21,13 @@ type stagedSignal = stagedAdd{N int} | stagedSave{} | stagedStored{} | stagedTic
 func stagedStep(s staged, e stagedSignal) Decision[staged, int] {
 	match (s, e) {
 	case (stagedOpen as o, stagedAdd as a):
-		Stay[staged]{Next: stagedOpen{N: o.N + a.N, Ticks: o.Ticks}}
+		Stay{Next: stagedOpen{N: o.N + a.N, Ticks: o.Ticks}}
 	case (stagedOpen as o, stagedTick):
-		Enter[staged]{Next: stagedOpen{N: o.N, Ticks: o.Ticks + 1}}
+		Enter{Next: stagedOpen{N: o.N, Ticks: o.Ticks + 1}}
 	case (stagedOpen as o, stagedSave):
-		Enter[staged]{Next: stagedSaving{N: o.N, Ticks: o.Ticks}}
+		Enter{Next: stagedSaving{N: o.N, Ticks: o.Ticks}}
 	case (stagedSaving as v, stagedStored):
-		Enter[staged]{Next: stagedSaved{N: v.N, Ticks: v.Ticks}}
+		Enter{Next: stagedSaved{N: v.N, Ticks: v.Ticks}}
 	case (_, _):
 		Ignore
 	}
@@ -37,7 +37,7 @@ func stagedStep(s staged, e stagedSignal) Decision[staged, int] {
 func stagedTimer(s staged) Option[Timeout[stagedSignal]] {
 	match s {
 	case stagedOpen:
-		Some[Timeout[stagedSignal]]{Value: Timeout[stagedSignal]{In: 1s, Signal: stagedTick}}
+		Some{Value: Timeout{In: 1s, Signal: stagedTick}}
 	case stagedSaving, stagedSaved:
 		None
 	}
@@ -47,7 +47,7 @@ func stagedTimer(s staged) Option[Timeout[stagedSignal]] {
 func stagedWork(s staged) Option[machines.Work[stagedSignal, Scheduler]] {
 	match s {
 	case stagedSaving:
-		Some[machines.Work[stagedSignal, Scheduler]]{Value: machines.Do[stagedSignal, Scheduler](func() stagedSignal { stagedStored })}
+		Some{Value: machines.Do[stagedSignal, Scheduler](func() stagedSignal { stagedStored })}
 	case stagedOpen, stagedSaved:
 		None
 	}
@@ -65,9 +65,9 @@ type stagedLife machine[staged, stagedSignal] {
 func stagedStepOf(k int) testing.Step[stagedSignal] {
 	match ((k % 4) + 4) % 4 {
 	case 0:
-		testing.Do[stagedSignal]{Act: stagedAdd{N: k}}
+		testing.Do{Act: stagedAdd{N: k}}
 	case 1:
-		testing.Do[stagedSignal]{Act: stagedSave}
+		testing.Do{Act: stagedSave}
 	case 2:
 		testing.Advance{By: stagedMove(k)}
 	case _:

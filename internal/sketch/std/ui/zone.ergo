@@ -34,11 +34,11 @@ func zoneHit[E](f *Frame[E], area Id[E], over ZoneBox[E], p PointerEvent) Option
 	match zoneKey(f, over.Id.ref) {
 	case None:
 		return None
-	case Some[Key]:
+	case Some:
 	}
 	match zonePath(f, area.ref, over.Id.ref) {
-	case Some[[]Key] as path:
-		Some{Value: ZoneHit{Path: path.Value, Box: over.Box, X: p.X - float64(over.Box.X), Y: p.Y - float64(over.Box.Y)}}
+	case Some{Value: path}:
+		Some{Value: ZoneHit{Path: path, Box: over.Box, X: p.X - float64(over.Box.X), Y: p.Y - float64(over.Box.Y)}}
 	case None:
 		None
 	}
@@ -52,7 +52,7 @@ func zonePath[E](f *Frame[E], r arena.Ref[node[E]], target arena.Ref[node[E]]) O
 		let k = kidAt(f, r, i)
 		let mut own = []Key{}
 		match zoneKey(f, k) {
-		case Some[Key] as key:
+		case Some as key:
 			own = own.Append(key.Value)
 		case None:
 		}
@@ -60,7 +60,7 @@ func zonePath[E](f *Frame[E], r arena.Ref[node[E]], target arena.Ref[node[E]]) O
 			return Some{Value: own}
 		}
 		match zonePath[E](f, k, target) {
-		case Some[[]Key] as rest:
+		case Some as rest:
 			for x in rest.Value {
 				own = own.Append(x)
 			}

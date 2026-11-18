@@ -35,8 +35,8 @@ func Failure(table []FailureStatus, body string) Response {
 		Unreachable("HTTP failure body has no tag")
 	}
 	let status = match StatusOf(table, tag) {
-	case Some as s:
-		s.Value
+	case Some{Value: s}:
+		s
 	case None:
 		Unreachable("HTTP failure needs exactly one valid status: " + tag)
 	}

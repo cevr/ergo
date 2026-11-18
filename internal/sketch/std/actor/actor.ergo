@@ -165,58 +165,58 @@ extern go ergo.local/prototype/runtime/v1.ActorRestarts func Restarts[S, E, D, F
 func launch[S, E, O, F, R, W, G](m Machine[S, E, O, F, R, W], capacity int, sink own func(o O) needs R, fresh own func() S fails G needs R, limit int) Actor[S, E, Decision[S, O], F] needs R | W | Scheduler {
 	start(m.Initial, fresh, limit, m.Step, func(at S, s S) Decision[S, O] fails F needs R {
 		match fired(m, at) {
-		case Some[Timeout[E]] as t:
-			try m.Step(s, t.Value.Signal)
+		case Some{Value: t}:
+			try m.Step(s, t.Signal)
 		case None:
 			Ignore
 		}
 	}, func(s S) duration {
 		match m.After(s) {
-		case Some[Timeout[E]] as t:
-			t.Value.In
+		case Some{Value: t}:
+			t.In
 		case None:
 			noTimer()
 		}
 	}, m.Work, func(w Option[func(send func(e E)) needs W]) bool {
 		match w {
-		case Some[func(send func(e E)) needs W]:
+		case Some:
 			true
 		case None:
 			false
 		}
 	}, func(w Option[func(send func(e E)) needs W], send func(e E)) needs W {
 		match w {
-		case Some[func(send func(e E)) needs W] as wk:
-			wk.Value(send)
+		case Some{Value: wk}:
+			wk(send)
 		case None:
 		}
 	}, func(d Decision[S, O]) int {
 		match d {
-		case Enter[S]:
+		case Enter:
 			0
-		case Stay[S]:
+		case Stay:
 			1
-		case Emit[S, O]:
+		case Emit:
 			2
 		case Ignore:
 			3
 		case Reject:
 			4
-		case Done[O]:
+		case Done:
 			5
-		case Tell[S, O]:
+		case Tell:
 			6
 		}
 	}, func(s S, d Decision[S, O]) S { machines.Next(s, d) }, func(d Decision[S, O]) needs R {
 		match d {
-		case Emit[S, O] as em:
+		case Emit as em:
 			sink(em.Output)
-		case Done[O] as dn:
+		case Done as dn:
 			sink(dn.Output)
-		case Tell[S, O] as tl:
+		case Tell as tl:
 			sink(tl.Output)
-		case Enter[S]:
-		case Stay[S]:
+		case Enter:
+		case Stay:
 		case Ignore:
 		case Reject:
 		}
@@ -279,8 +279,8 @@ func SuperviseDurable[S, E, O, F, R, W, G](m pure Machine[S, E, O, F, R, W], cap
 // recovered is recover's state, or initial on None.
 func recovered[S, G, R](recover func() Option[S] fails G needs R, initial own S) S fails G needs R {
 	match try recover() {
-	case Some[S] as s:
-		s.Value
+	case Some{Value: s}:
+		s
 	case None:
 		initial
 	}
@@ -290,20 +290,20 @@ func recovered[S, G, R](recover func() Option[S] fails G needs R, initial own S)
 // transition (keep) before the actor commits it.
 func durable[S, E, O, F, R, W, G](m Machine[S, E, O, F, R, W], initial own S, save own func(prev S, next S, sig E) fails G needs R) Machine[S, E, O, F, R, W] {
 	let step = m.Step
-	Machine[S, E, O, F, R, W]{Initial: initial, Step: func(s S, e E) Decision[S, O] fails F needs R {
+	Machine{Initial: initial, Step: func(s S, e E) Decision[S, O] fails F needs R {
 		let d = try step(s, e)
 		match d {
-		case Enter[S] as en:
+		case Enter as en:
 			keep(save, s, en.Next, e)
-		case Stay[S] as st:
+		case Stay as st:
 			keep(save, s, st.Next, e)
-		case Emit[S, O] as em:
+		case Emit as em:
 			keep(save, s, em.Next, e)
-		case Tell[S, O] as tl:
+		case Tell as tl:
 			keep(save, s, tl.Next, e)
 		case Ignore:
 		case Reject:
-		case Done[O]:
+		case Done:
 		}
 		d
 	}, After: m.After, Work: m.Work}
@@ -385,58 +385,58 @@ func ChildIn[S, E, O, F, R, W, P](send entry func(e P), host Host[Actor[S, E, De
 func childOf[S, E, O, F, R, W, P](host Host[Actor[S, E, Decision[S, O], F]], m Machine[S, E, O, F, R, W], capacity int, toParent own func(o O) P) Actor[S, E, Decision[S, O], F] needs R | W | Scheduler {
 	child(host, m.Initial, m.Step, func(at S, s S) Decision[S, O] fails F needs R {
 		match fired(m, at) {
-		case Some[Timeout[E]] as t:
-			try m.Step(s, t.Value.Signal)
+		case Some{Value: t}:
+			try m.Step(s, t.Signal)
 		case None:
 			Ignore
 		}
 	}, func(s S) duration {
 		match m.After(s) {
-		case Some[Timeout[E]] as t:
-			t.Value.In
+		case Some{Value: t}:
+			t.In
 		case None:
 			noTimer()
 		}
 	}, m.Work, func(w Option[func(send func(e E)) needs W]) bool {
 		match w {
-		case Some[func(send func(e E)) needs W]:
+		case Some:
 			true
 		case None:
 			false
 		}
 	}, func(w Option[func(send func(e E)) needs W], wsend func(e E)) needs W {
 		match w {
-		case Some[func(send func(e E)) needs W] as wk:
-			wk.Value(wsend)
+		case Some{Value: wk}:
+			wk(wsend)
 		case None:
 		}
 	}, func(d Decision[S, O]) int {
 		match d {
-		case Enter[S]:
+		case Enter:
 			0
-		case Stay[S]:
+		case Stay:
 			1
-		case Emit[S, O]:
+		case Emit:
 			2
 		case Ignore:
 			3
 		case Reject:
 			4
-		case Done[O]:
+		case Done:
 			5
-		case Tell[S, O]:
+		case Tell:
 			6
 		}
 	}, func(s S, d Decision[S, O]) S { machines.Next(s, d) }, func(d Decision[S, O], deliver func(p P)) needs R {
 		match d {
-		case Emit[S, O] as em:
+		case Emit as em:
 			deliver(toParent(em.Output))
-		case Done[O] as dn:
+		case Done as dn:
 			deliver(toParent(dn.Output))
-		case Tell[S, O] as tl:
+		case Tell as tl:
 			deliver(toParent(tl.Output))
-		case Enter[S]:
-		case Stay[S]:
+		case Enter:
+		case Stay:
 		case Ignore:
 		case Reject:
 		}
@@ -560,21 +560,21 @@ func ExitOf[S, E, O, F](a Actor[S, E, Decision[S, O], F]) Exit[S, O, F] {
 	let k = exitKind(a)
 	if k == 0 {
 		match final(a) {
-		case Done[O] as d:
-			return Finished[S, O]{State: a.State(), Output: d.Output}
+		case Done as d:
+			return Finished{State: a.State(), Output: d.Output}
 		case _:
 		}
 	}
 	if k == 2 {
 		failure(a) catch {
 		case err:
-			return Failed[F]{Error: err}
+			return Failed{Error: err}
 		}
 	}
 	if k == 3 {
 		return Defected
 	}
-	Halted[S]{State: a.State()}
+	Halted{State: a.State()}
 }
 
 // Latest is the decision of the last signal a stepped (a Reject and an
@@ -582,7 +582,7 @@ func ExitOf[S, E, O, F](a Actor[S, E, Decision[S, O], F]) Exit[S, O, F] {
 // before the first. It does not wait.
 func Latest[S, E, D, F](a Actor[S, E, D, F]) Option[D] {
 	if hasLatest(a) {
-		Some[D]{Value: latest(a)}
+		Some{Value: latest(a)}
 	} else {
 		None
 	}

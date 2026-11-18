@@ -107,7 +107,7 @@ func list[T](o json.Optional[[]T]) []T {
 	match o {
 	case json.Absent:
 		[]T{}
-	case json.Present[[]T] as p:
+	case json.Present as p:
 		p.Value
 	}
 }
@@ -116,7 +116,7 @@ func flag(o json.Optional[bool]) bool {
 	match o {
 	case json.Absent:
 		false
-	case json.Present[bool] as p:
+	case json.Present as p:
 		p.Value
 	}
 }
@@ -125,7 +125,7 @@ func text(o json.Optional[string]) string {
 	match o {
 	case json.Absent:
 		""
-	case json.Present[string] as p:
+	case json.Present as p:
 		p.Value
 	}
 }
@@ -158,7 +158,7 @@ func entryOf(w wireEntry) ContextEntry {
 	let span Option[Span] = match w.Span {
 	case json.Absent:
 		None
-	case json.Present[Span] as p:
+	case json.Present as p:
 		Some{Value: p.Value}
 	}
 	ContextEntry{Capability: w.Capability, Provider: w.Provider, Converts: flag(w.Converts), Span: span}
@@ -168,8 +168,8 @@ func wireOfEntry(e ContextEntry) wireEntry {
 	let span json.Optional[Span] = match e.Span {
 	case None:
 		json.Absent
-	case Some[Span] as s:
-		json.Present{Value: s.Value}
+	case Some{Value: s}:
+		json.Present{Value: s}
 	}
 	wireEntry{Capability: e.Capability, Provider: e.Provider, Converts: someFlag(e.Converts), Span: span}
 }
@@ -232,7 +232,7 @@ func fromWire(w wireSnapshot) Snapshot {
 		let callee Option[string] = match c.Callee {
 		case json.Absent:
 			None
-		case json.Present[string] as p:
+		case json.Present as p:
 			Some{Value: p.Value}
 		}
 		calls = calls.Append(Call{Caller: c.Caller, Callee: callee, Kind: c.Kind, Span: c.Span, Fails: list(c.Fails)})
@@ -304,8 +304,8 @@ func toWire(s Snapshot) wireSnapshot {
 		let callee json.Optional[string] = match c.Callee {
 		case None:
 			json.Absent
-		case Some[string] as v:
-			json.Present{Value: v.Value}
+		case Some{Value: v}:
+			json.Present{Value: v}
 		}
 		calls = calls.Append(wireCall{Caller: c.Caller, Callee: callee, Kind: c.Kind, Span: c.Span, Fails: someList(c.Fails)})
 	}

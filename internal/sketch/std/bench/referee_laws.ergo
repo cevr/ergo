@@ -66,9 +66,9 @@ law MachineIsJudge(seed uint64, size int, pick int) {
 				return false
 			}
 			match RefereeStep(s, Measured{Block: r.Block, Samples: Measure(m, r.Block, seriesOf(p))}) {
-			case Stay[Judging] as st:
+			case Stay as st:
 				s = st.Next
-			case Done[Result] as d:
+			case Done as d:
 				return d.Output == want
 			case _:
 				return false
@@ -95,8 +95,8 @@ law SecondariesAreOneFamily(seed uint64, size int) {
 	let r = with context { Meter: meter } { Judge(p) }
 	for w in r.Secondaries {
 		let ok = match w {
-		case Some[Verdict] as v:
-			match v.Value {
+		case Some{Value: v}:
+			match v {
 			case Better:
 				m == 1
 			case Unclear:
@@ -135,8 +135,8 @@ func reference(p Plan, m Scripted) Result {
 	// stop; None when it has none by then.
 	let primary = wordUntil(p, m, all, 0, 0, end)
 	let (pw, pat) = match primary {
-	case Some[(Verdict, int)] as w:
-		w.Value
+	case Some{Value: w}:
+		w
 	case None:
 		(Refused{Why: FewPairs{Pairs: 0}}, end)
 	}
@@ -164,13 +164,13 @@ func reference(p Plan, m Scripted) Result {
 			}
 		}
 	}
-	let mut words = []Option[Verdict]{Some[Verdict]{Value: pw}}
+	let mut words = []Option[Verdict]{Some{Value: pw}}
 	for i in 1..len(all) {
 		let from = if refused { stop + 1 } else { pat }
 		match wordUntil(p, m, all, i, from, stop) {
-		case Some[(Verdict, int)] as w:
-			let (v, _) = w.Value
-			words = words.Append(Some[Verdict]{Value: v})
+		case Some{Value: w}:
+			let (v, _) = w
+			words = words.Append(Some{Value: v})
 		case None:
 			words = words.Append(None)
 		}
@@ -181,8 +181,8 @@ func reference(p Plan, m Scripted) Result {
 	let mut at = []int{}
 	for i in 1..len(words) {
 		match words[i] {
-		case Some[Verdict] as w:
-			match w.Value {
+		case Some{Value: w}:
+			match w {
 			case Better as b:
 				if !b.Of.Exact {
 					ps = ps.Append(b.Of.P)
@@ -204,7 +204,7 @@ func reference(p Plan, m Scripted) Result {
 		let mut w = words[i]
 		for j, k in at {
 			if k == i && !rejected[j] {
-				w = Some[Verdict]{Value: Unclear{Of: differenceOf(w), Needed: None}}
+				w = Some{Value: Unclear{Of: differenceOf(w), Needed: None}}
 			}
 		}
 		rest = rest.Append(w)
@@ -221,10 +221,10 @@ func referenceWord(v Verdict, pairs []Pair, c Claim, d Design, final bool) Optio
 	case Unclear as x:
 		x
 	case Better, Worse, Same, NoWorse, Underpowered, Refused:
-		return Some[Verdict]{Value: v}
+		return Some{Value: v}
 	}
 	if final {
-		return Some[Verdict]{Value: v}
+		return Some{Value: v}
 	}
 	match d {
 	case Fixed:
@@ -241,8 +241,8 @@ func referenceWord(v Verdict, pairs []Pair, c Claim, d Design, final bool) Optio
 		neededBeside(diffs, shift, Level(d), 0.5)
 	}
 	match likely {
-	case Some[int] as n:
-		if n.Value > last(d) { Some[Verdict]{Value: Underpowered{Of: u.Of, Needed: n.Value}} } else { None }
+	case Some{Value: n}:
+		if n > last(d) { Some{Value: Underpowered{Of: u.Of, Needed: n}} } else { None }
 	case None:
 		None
 	}
@@ -264,17 +264,17 @@ func wordUntil(p Plan, m Scripted, all []Series, i int, from int, stop int) Opti
 		let second = if k%2 == 0 { h } else { b }
 		match (first, second) {
 		case (Lost as l, _):
-			return Some[(Verdict, int)]{Value: (Refused{Why: l.Why}, k + 1)}
+			return Some{Value: (Refused{Why: l.Why}, k + 1)}
 		case (Got, Lost as l):
-			return Some[(Verdict, int)]{Value: (Refused{Why: l.Why}, k + 1)}
+			return Some{Value: (Refused{Why: l.Why}, k + 1)}
 		case (Got as x, Got as y):
 			pairs = pairs.Append(if k%2 == 0 { Pair{Base: x.Value, Head: y.Value} } else { Pair{Base: y.Value, Head: x.Value} })
 		}
 		let n = k + 1
 		if n >= from && IsLook(d, n) {
 			match referenceWord(Decide(pairs, all[i].Kind, all[i].Claim, Level(d)), pairs, all[i].Claim, d, n >= last(d)) {
-			case Some[Verdict] as w:
-				return Some[(Verdict, int)]{Value: (w.Value, n)}
+			case Some{Value: w}:
+				return Some{Value: (w, n)}
 			case None:
 			}
 		}

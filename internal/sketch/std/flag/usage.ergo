@@ -46,8 +46,8 @@ func Defaults(flags []Flag) string {
 			return out
 		}
 		match findIn(flags, pick) {
-		case Some[Flag] as f:
-			out = out + entry(f.Value)
+		case Some{Value: f}:
+			out = out + entry(f)
 		case None:
 		}
 		last = pick

@@ -119,9 +119,9 @@ func RefereeStep(s Judging, e Measured) Decision[Judging, Result] {
 		let n = Record(s, e.Samples)
 		match Next(n) {
 		case Finished as f:
-			Done[Result]{Output: f.Result}
+			Done{Output: f.Result}
 		case Run:
-			Stay[Judging]{Next: n}
+			Stay{Next: n}
 		}
 	}
 }
@@ -209,9 +209,9 @@ func Record(s Judging, samples []Sample) Judging {
 		let b = sampleOf(samples, i)
 		match (a, b) {
 		case (Lost as l, _):
-			words[i] = Some[Verdict]{Value: Refused{Why: l.Why}}
+			words[i] = Some{Value: Refused{Why: l.Why}}
 		case (Got, Lost as l):
-			words[i] = Some[Verdict]{Value: Refused{Why: l.Why}}
+			words[i] = Some{Value: Refused{Why: l.Why}}
 		case (Got as x, Got as y):
 			pairs[i] = pairs[i].Append(if baseFirst { Pair{Base: x.Value, Head: y.Value} } else { Pair{Base: y.Value, Head: x.Value} })
 		}
@@ -259,7 +259,7 @@ func word(v Verdict, pairs []Pair, c Claim, level float64, d Design, final bool)
 	match v {
 	case Unclear as u:
 		if final {
-			return Some[Verdict]{Value: v}
+			return Some{Value: v}
 		}
 		match d {
 		case Fixed:
@@ -275,9 +275,9 @@ func word(v Verdict, pairs []Pair, c Claim, level float64, d Design, final bool)
 				neededBeside(diffs, shift, level, 0.5)
 			}
 			match likely {
-			case Some[int] as n:
-				if n.Value > last(d) {
-					return Some[Verdict]{Value: Underpowered{Of: u.Of, Needed: n.Value}}
+			case Some{Value: n}:
+				if n > last(d) {
+					return Some{Value: Underpowered{Of: u.Of, Needed: n}}
 				}
 				None
 			case None:
@@ -285,7 +285,7 @@ func word(v Verdict, pairs []Pair, c Claim, level float64, d Design, final bool)
 			}
 		}
 	case Better, Worse, Same, NoWorse, Underpowered, Refused:
-		Some[Verdict]{Value: v}
+		Some{Value: v}
 	}
 }
 
@@ -297,8 +297,8 @@ func result(s Judging) Result {
 	let mut at = []int{}
 	for i in 1..len(s.Words) {
 		match s.Words[i] {
-		case Some[Verdict] as w:
-			match w.Value {
+		case Some{Value: w}:
+			match w {
 			case Better as b:
 				if !b.Of.Exact {
 					ps = ps.Append(b.Of.P)
@@ -317,12 +317,12 @@ func result(s Judging) Result {
 	let mut words = s.Words
 	for j, rejected in Holm(ps, 0.05) {
 		if !rejected {
-			words[at[j]] = Some[Verdict]{Value: Unclear{Of: differenceOf(words[at[j]]), Needed: None}}
+			words[at[j]] = Some{Value: Unclear{Of: differenceOf(words[at[j]]), Needed: None}}
 		}
 	}
 	let primary = match words[0] {
-	case Some[Verdict] as w:
-		w.Value
+	case Some{Value: w}:
+		w
 	case None:
 		Refused{Why: FewPairs{Pairs: len(s.Pairs[0])}}
 	}
@@ -338,8 +338,8 @@ func result(s Judging) Result {
 // refusal, which result never asks for).
 func differenceOf(w Option[Verdict]) Difference {
 	match w {
-	case Some[Verdict] as v:
-		match v.Value {
+	case Some{Value: v}:
+		match v {
 		case Better as b:
 			b.Of
 		case Worse as b:
@@ -363,7 +363,7 @@ func differenceOf(w Option[Verdict]) Difference {
 // refuse ends the run before block n with the primary refused.
 func refuse(s Judging, n int, why Refusal) Judging {
 	let mut words = s.Words
-	words[0] = Some[Verdict]{Value: Refused{Why: why}}
+	words[0] = Some{Value: Refused{Why: why}}
 	Judging{..s, Blocks: n, Words: words, Stopped: true}
 }
 

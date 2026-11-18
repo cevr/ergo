@@ -81,8 +81,8 @@ func outcome(p Pack, namespace string, requested RequestRule, text string, loade
 	let rule = match RuleNamed(p, requested.Name) {
 	case None:
 		return RuleFailed{Reason: "pack does not implement its manifest rule " + requested.Name}
-	case Some[Rule] as found:
-		found.Value
+	case Some{Value: found}:
+		found
 	}
 	if rule.Version != requested.Version {
 		return RuleFailed{Reason: "manifest declares rule version \(requested.Version); the pack implements \(rule.Version)"}

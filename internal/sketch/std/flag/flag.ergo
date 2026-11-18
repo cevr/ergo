@@ -108,8 +108,8 @@ func Remaining(name string, usage string) ArgSpec { ArgSpec{name: name, usage: u
 func Get(f StringFlag, v Values) string {
 	known(v, f)
 	match v.flags.Get(f.name) {
-	case Some[value] as found:
-		match found.Value {
+	case Some{Value: found}:
+		match found {
 		case textValue as t:
 			t.V
 		case _:
@@ -125,8 +125,8 @@ func Get(f StringFlag, v Values) string {
 func Get(f IntFlag, v Values) int {
 	known(v, f)
 	match v.flags.Get(f.name) {
-	case Some[value] as found:
-		match found.Value {
+	case Some{Value: found}:
+		match found {
 		case intValue as n:
 			n.V
 		case _:
@@ -142,8 +142,8 @@ func Get(f IntFlag, v Values) int {
 func Get(f BoolFlag, v Values) bool {
 	known(v, f)
 	match v.flags.Get(f.name) {
-	case Some[value] as found:
-		match found.Value {
+	case Some{Value: found}:
+		match found {
 		case boolValue as b:
 			b.V
 		case _:
@@ -159,8 +159,8 @@ func Get(f BoolFlag, v Values) bool {
 func Get(f ChoiceFlag, v Values) string {
 	known(v, f)
 	match v.flags.Get(f.name) {
-	case Some[value] as found:
-		match found.Value {
+	case Some{Value: found}:
+		match found {
 		case textValue as t:
 			t.V
 		case _:
@@ -176,8 +176,8 @@ func Get(f ChoiceFlag, v Values) string {
 func Get(f DurationFlag, v Values) duration {
 	known(v, f)
 	match v.flags.Get(f.name) {
-	case Some[value] as found:
-		match found.Value {
+	case Some{Value: found}:
+		match found {
 		case durationValue as d:
 			d.V
 		case _:
@@ -192,7 +192,7 @@ func Get(f DurationFlag, v Values) duration {
 // absent.
 func Get(a ArgSpec, v Values) Option[string] {
 	match v.named.Get(a.name) {
-	case Some[string] as found:
+	case Some as found:
 		found
 	case None:
 		None
@@ -251,8 +251,8 @@ func Render(v Values) []string {
 	out = out.Append("--")
 	for a in v.set.Args {
 		match a.Get(v) {
-		case Some[string] as found:
-			out = out.Append(found.Value)
+		case Some{Value: found}:
+			out = out.Append(found)
 		case None:
 		}
 	}
@@ -326,16 +326,16 @@ func sameValue(f Flag, a Values, b Values) bool {
 // sameArg reports whether two reads of a positional argument agree.
 func sameArg(x Option[string], y Option[string]) bool {
 	match x {
-	case Some[string] as p:
+	case Some{Value: p}:
 		match y {
-		case Some[string] as q:
-			p.Value == q.Value
+		case Some{Value: q}:
+			p == q
 		case None:
 			false
 		}
 	case None:
 		match y {
-		case Some[string]:
+		case Some:
 			false
 		case None:
 			true
@@ -384,7 +384,7 @@ func find(s Set, name string) Option[Flag] { findIn(s.Flags, name) }
 func findIn(flags []Flag, name string) Option[Flag] {
 	for f in flags {
 		if nameOf(f) == name || aliasOf(f) != "" && aliasOf(f) == name {
-			return Some[Flag]{Value: f}
+			return Some{Value: f}
 		}
 	}
 	None
@@ -395,8 +395,8 @@ func findIn(flags []Flag, name string) Option[Flag] {
 // of another kind under the name of one of the set's flags, is a defect.
 func known(v Values, f Flag) {
 	match find(v.set, nameOf(f)) {
-	case Some[Flag] as found:
-		if !sameHandle(found.Value, f) {
+	case Some{Value: found}:
+		if !sameHandle(found, f) {
 			notInSet(nameOf(f))
 		}
 	case None:

@@ -34,22 +34,22 @@ func PlainCrash[E, F](f *Frame[E], c Crash[F]) {
 	match c {
 	case DefectCrash:
 		Text(f, "The program stopped: a defect ended it.")
-	case FailureCrash[F]:
+	case FailureCrash:
 		Text(f, "The program stopped: its step failed.")
 	}
 }
 
 // PlainCrashes is the Crashes of an app that gives none: PlainCrash, and no
 // report.
-func PlainCrashes[E, F]() Crashes[E, F] { Crashes[E, F]{View: PlainCrash[E, F], Report: noReport[F]} }
+func PlainCrashes[E, F]() Crashes[E, F] { Crashes{View: PlainCrash[E, F], Report: noReport[F]} }
 
 // crashOf is how an ended actor crashed: None for a Done or a stop.
 func crashOf[S, E, O, F](a actor.Actor[S, E, Decision[S, O], F]) Option[Crash[F]] {
 	match actor.ExitOf(a) {
 	case actor.Defected:
 		Some{Value: DefectCrash}
-	case actor.Failed[F] as x:
-		Some{Value: FailureCrash[F]{Failure: x.Error}}
+	case actor.Failed as x:
+		Some{Value: FailureCrash{Failure: x.Error}}
 	case _:
 		None
 	}
@@ -57,7 +57,7 @@ func crashOf[S, E, O, F](a actor.Actor[S, E, Decision[S, O], F]) Option[Crash[F]
 
 // keeps is a step that takes every signal and changes nothing: alive asks
 // actor.Can with it, so Can is false only when the actor has ended.
-func keeps[S, E, O](s S, e E) Decision[S, O] { Enter[S]{Next: s} }
+func keeps[S, E, O](s S, e E) Decision[S, O] { Enter{Next: s} }
 
 // aliveAfter is whether a is still running after every signal admitted
 // before the call (actor.Can reads the state as State does).

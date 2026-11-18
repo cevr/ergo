@@ -129,9 +129,9 @@ func liveLoad[E](f *Frame[E], r arena.Ref[node[E]], id ident, key Key) Option[sl
 		return None
 	}
 	match loadAt(f, r, id) {
-	case Some[slot] as s:
-		if s.Value.key == key {
-			return Some{Value: s.Value}
+	case Some{Value: s}:
+		if s.key == key {
+			return Some{Value: s}
 		}
 		None
 	case None:

@@ -33,8 +33,8 @@ law CutOfWholeIsTheText(s string) { In(s, Whole(s)) && Cut(s, Whole(s)) == s && 
 law GetIsCut(s string, a int, b int) {
 	let sp = spanNear(s, a, b)
 	match Get(s, sp) {
-	case Some[string] as v:
-		In(s, sp) && v.Value == Cut(s, sp) && len(v.Value) == Width(sp)
+	case Some{Value: v}:
+		In(s, sp) && v == Cut(s, sp) && len(v) == Width(sp)
 	case None:
 		!In(s, sp)
 	}
@@ -48,8 +48,8 @@ law SubThenCutIsCutThenSlice(s string, a int, b int, from int, to int) {
 	let f = near(Width(sp), from)
 	let t = near(Width(sp), to)
 	match Sub(s, sp, f, t) {
-	case Some[Span] as u:
-		In(s, u.Value) && Cut(s, u.Value) == strings.Slice(Cut(s, sp), f, t)
+	case Some{Value: u}:
+		In(s, u) && Cut(s, u) == strings.Slice(Cut(s, sp), f, t)
 	case None:
 		!In(s, sp) || f < 0 || f > t || t > Width(sp)
 	}
@@ -58,7 +58,7 @@ law SubThenCutIsCutThenSlice(s string, a int, b int, from int, to int) {
 // EqualAgreesWithCut: Equal is whether Get reads lit.
 law EqualAgreesWithCut(s string, a int, b int, lit string) {
 	let sp = spanNear(s, a, b)
-	Equal(s, sp, lit) == (Get(s, sp) == Some[string]{Value: lit}) && (!In(s, sp) || Equal(s, sp, Cut(s, sp)))
+	Equal(s, sp, lit) == (Get(s, sp) == Some{Value: lit}) && (!In(s, sp) || Equal(s, sp, Cut(s, sp)))
 }
 
 // FindIsTheFirstInside: Find's span is In the text, inside the searched
@@ -67,8 +67,8 @@ law EqualAgreesWithCut(s string, a int, b int, lit string) {
 law FindIsTheFirstInside(s string, a int, b int, sub string) {
 	let sp = spanNear(s, a, b)
 	match Find(s, sp, sub) {
-	case Some[Span] as f:
-		let u = f.Value
+	case Some{Value: f}:
+		let u = f
 		let first = if sub == "" { u.Start == sp.Start } else { !strings.Contains(strings.Slice(s, sp.Start, u.End-1), sub) }
 		In(s, u) && sp.Start <= u.Start && u.End <= sp.End && Cut(s, u) == sub && first
 	case None:
@@ -106,10 +106,10 @@ law CollectChecksEverySpan(s string, xs []int) {
 		all = all && In(s, sp)
 	}
 	match Collect(s, at) {
-	case Some[Spans] as d:
-		let mut ok = all && Source(d.Value) == s && Count(d.Value) == len(at)
+	case Some{Value: d}:
+		let mut ok = all && Source(d) == s && Count(d) == len(at)
 		for i, sp in at {
-			ok = ok && SpanAt(d.Value, i) == sp && At(d.Value, i) == Cut(s, sp)
+			ok = ok && SpanAt(d, i) == sp && At(d, i) == Cut(s, sp)
 		}
 		ok
 	case None:
@@ -131,8 +131,8 @@ law ModelAgrees(raw string, seed int, count int) {
 		return true
 	}
 	let d = match Collect(s, spans) {
-	case Some[Spans] as v:
-		v.Value
+	case Some{Value: v}:
+		v
 	case None:
 		return false
 	}
@@ -145,13 +145,13 @@ law ModelAgrees(raw string, seed int, count int) {
 		let to = from + (x / 512) % (len(w) - from + 1)
 		match (x / 2) % 4 {
 		case 0:
-			if Cut(s, sp) != w || Get(s, sp) != (Some[string]{Value: w}) {
+			if Cut(s, sp) != w || Get(s, sp) != (Some{Value: w}) {
 				return false
 			}
 		case 1:
 			match Sub(s, sp, from, to) {
-			case Some[Span] as u:
-				if Cut(s, u.Value) != strings.Slice(w, from, to) {
+			case Some{Value: u}:
+				if Cut(s, u) != strings.Slice(w, from, to) {
 					return false
 				}
 			case None:
@@ -161,8 +161,8 @@ law ModelAgrees(raw string, seed int, count int) {
 			let sub = strings.Slice(w, from, to)
 			let want = strings.Index(w, sub)
 			match Find(s, sp, sub) {
-			case Some[Span] as f:
-				if f.Value.Start-sp.Start != want || Cut(s, f.Value) != sub {
+			case Some{Value: f}:
+				if f.Start-sp.Start != want || Cut(s, f) != sub {
 					return false
 				}
 			case None:

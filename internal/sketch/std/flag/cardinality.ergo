@@ -74,10 +74,10 @@ func Get(f OptionalStringFlag, v Values) Option[string] {
 	match v.flags.Get(f.base.name) {
 	case None:
 		None
-	case Some as x:
-		match x.Value {
+	case Some{Value: x}:
+		match x {
 		case textValue as s:
-			Some[string]{Value: s.V}
+			Some{Value: s.V}
 		case _:
 			Unreachable("flag: optional string has another kind")
 		}
@@ -89,10 +89,10 @@ func Get(f OptionalIntFlag, v Values) Option[int] {
 	match v.flags.Get(f.base.name) {
 	case None:
 		None
-	case Some as x:
-		match x.Value {
+	case Some{Value: x}:
+		match x {
 		case intValue as n:
-			Some[int]{Value: n.V}
+			Some{Value: n.V}
 		case _:
 			Unreachable("flag: optional int has another kind")
 		}
@@ -104,8 +104,8 @@ func items(f Flag, v Values) []value {
 	match v.flags.Get(nameOf(f)) {
 	case None:
 		[]value{}
-	case Some as x:
-		match x.Value {
+	case Some{Value: x}:
+		match x {
 		case listValue as xs:
 			xs.V
 		case _:
@@ -222,8 +222,8 @@ func collected(f Flag, flags Map[string, value], x value) value {
 	if cardinality(f) != 2 { return x }
 	let mut xs = []value{}
 	match flags.Get(nameOf(f)) {
-	case Some as old:
-		match old.Value {
+	case Some{Value: old}:
+		match old {
 		case listValue as list:
 			xs = list.V
 		case _:
@@ -239,12 +239,12 @@ func stored(f Flag, v Values) []value {
 	match v.flags.Get(nameOf(f)) {
 	case None:
 		[]value{}
-	case Some as x:
-		match x.Value {
+	case Some{Value: x}:
+		match x {
 		case listValue as list:
 			list.V
 		case _:
-			[]value{x.Value}
+			[]value{x}
 		}
 	}
 }

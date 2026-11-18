@@ -90,8 +90,8 @@ func last(t texts) string {
 
 func TakeNull(r reader) bool {
 	match peekNode(r) {
-	case Some as n:
-		match n.Value {
+	case Some{Value: n}:
+		match n {
 		case scalar as s:
 			match s.Value {
 			case json.Null:
@@ -112,8 +112,8 @@ func Peek(r reader) WireKind {
 	match peekNode(r) {
 	case None:
 		WireEnd
-	case Some as n:
-		match n.Value {
+	case Some{Value: n}:
+		match n {
 		case texts: WireString
 		case branch: WireObject
 		case items: WireList
@@ -187,8 +187,8 @@ func numberText(n node) Option[string] {
 func Int(r reader) int64 fails WireWrongKind {
 	let n = take(r)
 	match numberText(n) {
-	case Some as text:
-		strconv.ParseInt(text.Value, 0, 64) catch {
+	case Some{Value: text}:
+		strconv.ParseInt(text, 0, 64) catch {
 		case strconv.Malformed, strconv.OutOfRange:
 			return wrong(r, n, "int")
 		}
@@ -200,8 +200,8 @@ func Int(r reader) int64 fails WireWrongKind {
 func Uint(r reader) uint64 fails WireWrongKind {
 	let n = take(r)
 	match numberText(n) {
-	case Some as text:
-		let v = strconv.ParseInt(text.Value, 0, 64) catch {
+	case Some{Value: text}:
+		let v = strconv.ParseInt(text, 0, 64) catch {
 		case strconv.Malformed, strconv.OutOfRange:
 			return wrong(r, n, "uint")
 		}
@@ -231,8 +231,8 @@ func Float(r reader) float64 fails WireWrongKind {
 	case _:
 	}
 	match numberText(n) {
-	case Some as text:
-		strconv.ParseFloat(text.Value) catch {
+	case Some{Value: text}:
+		strconv.ParseFloat(text) catch {
 		case strconv.Malformed, strconv.OutOfRange:
 			return wrong(r, n, "float")
 		}
@@ -322,8 +322,8 @@ func BeginObject(r reader) fails WireWrongKind {
 
 func Tag(r reader) string fails WireMissingField {
 	match top(r).tag {
-	case Some as t:
-		t.Value
+	case Some{Value: t}:
+		t
 	case None:
 		WireMissingField{Path: Path(r), Field: "_tag"}
 	}

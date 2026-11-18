@@ -36,7 +36,7 @@ type Work[E, R] { Start func(send entry func(e E)) needs R }
 // Do is the work that runs run once and sends its result, a signal of the
 // entry (effect-machine's .task with the result as the event).
 func Do[E, R](run own func() E needs R) Work[E, R] {
-	Work[E, R]{Start: func(send entry func(e E)) needs R {
+	Work{Start: func(send entry func(e E)) needs R {
 		send(run())
 	}}
 }
@@ -47,7 +47,7 @@ func Do[E, R](run own func() E needs R) Work[E, R] {
 // interruption is not a failure (rows.md, Catch 6): the entry's end sends
 // nothing, and a defect ends the actor.
 func Attempt[T, E, F, R](run own func() T fails F needs R, onSuccess own func(t T) E needs R, onFailure own func(f F) E needs R) Work[E, R] {
-	Work[E, R]{Start: func(send entry func(e E)) needs R {
+	Work{Start: func(send entry func(e E)) needs R {
 		let e = outcome(run, onSuccess) catch {
 		case err:
 			onFailure(err)
@@ -112,9 +112,9 @@ type Outcome[S, O] = Finished[S, O] | Running[S, O]
 // match on it writes that one arm; LastState reads either.
 func LastState[S, O](o Outcome[S, O]) S {
 	match o {
-	case Finished[S, O] as f:
+	case Finished as f:
 		f.State
-	case Running[S, O] as r:
+	case Running as r:
 		r.State
 	}
 }
@@ -135,19 +135,19 @@ type Timed[E] {
 // take their Next; Ignore, Reject and Done keep s.
 func Next[S, O](s S, d Decision[S, O]) S {
 	match d {
-	case Enter[S] as e:
+	case Enter as e:
 		e.Next
-	case Stay[S] as st:
+	case Stay as st:
 		st.Next
-	case Emit[S, O] as em:
+	case Emit as em:
 		em.Next
-	case Tell[S, O] as tl:
+	case Tell as tl:
 		tl.Next
 	case Ignore:
 		s
 	case Reject:
 		s
-	case Done[O]:
+	case Done:
 		s
 	}
 }
@@ -159,15 +159,15 @@ func Next[S, O](s S, d Decision[S, O]) S {
 // take. A step with a row is no Can's: its answer could act.
 func Can[S, E, O](step func(s S, e E) Decision[S, O], s S, e E) bool {
 	match step(s, e) {
-	case Enter[S]:
+	case Enter:
 		true
-	case Stay[S]:
+	case Stay:
 		true
-	case Emit[S, O]:
+	case Emit:
 		true
-	case Tell[S, O]:
+	case Tell:
 		true
-	case Done[O]:
+	case Done:
 		true
 	case Ignore:
 		false
@@ -181,7 +181,7 @@ func Can[S, E, O](step func(s S, e E) Decision[S, O], s S, e E) bool {
 // (runtime.md, Machines and actors 10). Run(Start(m, input), signals) runs
 // a machine with an input.
 func Start[I, S, E, O, F, R, W](m InputMachine[I, S, E, O, F, R, W], input I) Machine[S, E, O, F, R, W] {
-	Machine[S, E, O, F, R, W]{Initial: m.Start(input), Step: m.Step, After: m.After, Work: m.Work}
+	Machine{Initial: m.Start(input), Step: m.Step, After: m.After, Work: m.Work}
 }
 
 // Initial is m's initial state.
@@ -206,24 +206,24 @@ func From[S, E, O, F, R, W](m Machine[S, E, O, F, R, W], s S, signals []E) Outco
 	for i, e in signals {
 		let d = try m.Step(at, e)
 		match d {
-		case Done[O] as done:
-			return Finished[S, O]{State: at, Output: done.Output, Emitted: out}
+		case Done as done:
+			return Finished{State: at, Output: done.Output, Emitted: out}
 		case Reject:
 			return Rejected{At: i}
-		case Emit[S, O] as em:
+		case Emit as em:
 			out = out.Append(em.Output)
 			at = em.Next
-		case Enter[S] as en:
+		case Enter as en:
 			at = en.Next
-		case Stay[S] as st:
+		case Stay as st:
 			at = st.Next
-		case Tell[S, O] as tl:
+		case Tell as tl:
 			out = out.Append(tl.Output)
 			at = tl.Next
 		case Ignore:
 		}
 	}
-	Running[S, O]{State: at, Emitted: out}
+	Running{State: at, Emitted: out}
 }
 
 // armed is a timer the run armed: it fires at At for the entry numbered
@@ -242,11 +242,11 @@ type armed[S] {
 // state; a Machine built from parts raises it here.
 func arm[S, E, O, F, R, W](timers own []armed[S], m Machine[S, E, O, F, R, W], s S, now duration, epoch int) []armed[S] {
 	match m.After(s) {
-	case Some[Timeout[E]] as t:
-		if t.Value.In <= 0s {
-			notPositive(now, t.Value.In)
+	case Some{Value: t}:
+		if t.In <= 0s {
+			notPositive(now, t.In)
 		}
-		timers.Append(armed[S]{At: now + t.Value.In, Epoch: epoch, State: s})
+		timers.Append(armed{At: now + t.In, Epoch: epoch, State: s})
 	case None:
 		timers
 	}
@@ -269,8 +269,8 @@ func AfterFiring[S, E, O, F, R, W](m Machine[S, E, O, F, R, W], at S) Option[Tim
 // gives the timer it gave when the entry opened.
 func fired[S, E, O, F, R, W](m Machine[S, E, O, F, R, W], s S) E {
 	match AfterFiring(m, s) {
-	case Some[Timeout[E]] as t:
-		t.Value.Signal
+	case Some{Value: t}:
+		t.Signal
 	case None:
 		Unreachable("the state's After gave a timer when its entry opened")
 	}
@@ -359,7 +359,7 @@ func RunTimed[S, E, O, F, R, W](m Machine[S, E, O, F, R, W], trace []Timed[E], e
 		let ev = if timer {
 			timers[k]
 		} else {
-			armed[S]{At: trace[i].At, Epoch: epoch, State: at}
+			armed{At: trace[i].At, Epoch: epoch, State: at}
 		}
 		if timer {
 			timers = without(timers, k)
@@ -378,29 +378,29 @@ func RunTimed[S, E, O, F, R, W](m Machine[S, E, O, F, R, W], trace []Timed[E], e
 		}
 		let d = try m.Step(at, sig)
 		match d {
-		case Done[O] as done:
-			return Finished[S, O]{State: at, Output: done.Output, Emitted: out}
+		case Done as done:
+			return Finished{State: at, Output: done.Output, Emitted: out}
 		case Reject:
 			if !timer {
 				return Rejected{At: i - 1}
 			}
-		case Emit[S, O] as em:
+		case Emit as em:
 			out = out.Append(em.Output)
 			at = em.Next
 			epoch = epoch + 1
 			timers = arm(timers, m, at, now, epoch)
-		case Enter[S] as en:
+		case Enter as en:
 			at = en.Next
 			epoch = epoch + 1
 			timers = arm(timers, m, at, now, epoch)
-		case Stay[S] as st:
+		case Stay as st:
 			at = st.Next
-		case Tell[S, O] as tl:
+		case Tell as tl:
 			out = out.Append(tl.Output)
 			at = tl.Next
 		case Ignore:
 		}
 	}
 	let _ = until(start, end)
-	Running[S, O]{State: at, Emitted: out}
+	Running{State: at, Emitted: out}
 }

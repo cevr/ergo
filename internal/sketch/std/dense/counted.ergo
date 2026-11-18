@@ -9,7 +9,7 @@ type Counted[T comparable] { rows []T, counts []uint32, ids Map[T, ID[T]], free 
 
 // NewCounted is a set of no values.
 func NewCounted[T comparable]() Counted[T] {
-	Counted[T]{rows: []T{}, counts: []uint32{}, ids: Map[T, ID[T]]{}, free: []ID[T]{}}
+	Counted{rows: []T{}, counts: []uint32{}, ids: Map[T, ID[T]]{}, free: []ID[T]{}}
 }
 
 // Add is the id of v: its id when v is in the set, else a free id, or a
@@ -17,7 +17,7 @@ func NewCounted[T comparable]() Counted[T] {
 // set until a Use and a Release of its id.
 func Add[T comparable](c *Counted[T], v T) ID[T] {
 	match c.ids.Get(v) {
-	case Some[ID[T]] as id:
+	case Some as id:
 		return id.Value
 	case None:
 	}

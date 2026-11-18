@@ -87,7 +87,7 @@ func Read(m Memory) Option[string] fails ReadFailed {
 			end = cuts[next]
 			next = next + 1
 		}
-		(Some[string]{Value: text[p.at:end]}, place{at: end, next: next})
+		(Some{Value: text[p.at:end]}, place{at: end, next: next})
 	})
 }
 
@@ -112,7 +112,7 @@ func File(host fs.Host, path string, size int) Memory fails fs.NotFound | fs.Den
 // waiting to fill a chunk.
 func Read(_ In) Option[string] fails ReadFailed {
 	let chunk = try hostRead(DefaultChunk)
-	if chunk == "" { None } else { Some[string]{Value: chunk} }
+	if chunk == "" { None } else { Some{Value: chunk} }
 }
 
 // ChunksJoinToInput: the chunks of a Memory, read until None, are not
@@ -130,11 +130,11 @@ law ChunksJoinToInput(text string, cuts []int, size int) {
 	let m = CutAt(text, cuts)
 	for {
 		match try m.Read() {
-		case Some[string] as c:
-			if c.Value == "" {
+		case Some{Value: c}:
+			if c == "" {
 				return false
 			}
-			joined = joined + c.Value
+			joined = joined + c
 			ends = ends.Append(len(joined))
 		case None:
 			break
@@ -151,11 +151,11 @@ law ChunksJoinToInput(text string, cuts []int, size int) {
 	let chunked = Chunked(text, n)
 	for {
 		match try chunked.Read() {
-		case Some[string] as c:
-			if c.Value == "" || len(c.Value) > n || (len(c.Value) < n && len(sized)+len(c.Value) != len(text)) {
+		case Some{Value: c}:
+			if c == "" || len(c) > n || (len(c) < n && len(sized)+len(c) != len(text)) {
 				return false
 			}
-			sized = sized + c.Value
+			sized = sized + c
 			pieces = pieces + 1
 		case None:
 			break

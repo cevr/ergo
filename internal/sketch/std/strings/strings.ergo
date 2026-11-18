@@ -108,7 +108,7 @@ func Cut(s string, sep string) Option[Halves] {
 	if i < 0 {
 		None
 	} else {
-		Some[Halves]{Value: Halves{Before: Slice(s, 0, i), After: Slice(s, i+len(sep), len(s))}}
+		Some{Value: Halves{Before: Slice(s, 0, i), After: Slice(s, i+len(sep), len(s))}}
 	}
 }
 
@@ -160,8 +160,8 @@ law CountMatchesSplit(s string, sep string) {
 // with no cut has no separator.
 law CutRebuilds(s string, sep string) {
 	match Cut(s, sep) {
-	case Some[Halves] as h:
-		h.Value.Before+sep+h.Value.After == s && Index(h.Value.Before+sep, sep) == len(h.Value.Before)
+	case Some{Value: h}:
+		h.Before+sep+h.After == s && Index(h.Before+sep, sep) == len(h.Before)
 	case None:
 		!Contains(s, sep)
 	}

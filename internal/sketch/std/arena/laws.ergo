@@ -203,15 +203,15 @@ law ModelAgrees(seed int, count int) {
 				}
 			}
 			match want {
-			case Some[int] as w:
-				if failed || (op != 2 && got != w.Value) {
+			case Some{Value: w}:
+				if failed || (op != 2 && got != w) {
 					return false
 				}
 				match op {
 				case 2:
 					model[r] = -i
 				case 3:
-					model[r] = w.Value + i
+					model[r] = w + i
 				case 4:
 					model = model.Delete(r)
 				case _:

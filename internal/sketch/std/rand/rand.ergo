@@ -40,7 +40,7 @@ func Choice[T](xs []T) Option[T] needs Random {
 	if len(xs) == 0 {
 		None
 	} else {
-		Some[T]{Value: xs[Random.IntN(len(xs))]}
+		Some{Value: xs[Random.IntN(len(xs))]}
 	}
 }
 

@@ -87,7 +87,7 @@ func Args(_ Host) []string { hostArgs() }
 // unset, Some("") when it is set to the empty string.
 func Getenv(_ Host, key string) Option[string] {
 	if hostHasEnv(key) {
-		Some[string]{Value: hostGetenv(key)}
+		Some{Value: hostGetenv(key)}
 	} else {
 		None
 	}

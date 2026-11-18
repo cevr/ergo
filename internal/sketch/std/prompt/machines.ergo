@@ -37,16 +37,16 @@ type Asking { Ask Question }
 func TypingStep(s Typing, k term.Key) Decision[Typing, Option[string]] {
 	match k {
 	case term.Char as c:
-		Stay[Typing]{Next: Typing{Ask: s.Ask, Typed: s.Typed + c.Text}}
+		Stay{Next: Typing{Ask: s.Ask, Typed: s.Typed + c.Text}}
 	case term.Backspace:
 		if s.Typed == "" {
 			return Ignore
 		}
-		Stay[Typing]{Next: Typing{Ask: s.Ask, Typed: dropLast(s.Typed)}}
+		Stay{Next: Typing{Ask: s.Ask, Typed: dropLast(s.Typed)}}
 	case term.Return:
-		Done[Option[string]]{Output: Some[string]{Value: if s.Typed == "" { s.Ask.Default } else { s.Typed }}}
+		Done{Output: Some{Value: if s.Typed == "" { s.Ask.Default } else { s.Typed }}}
 	case term.Escape, term.Interrupt, term.EndOfInput:
-		Done[Option[string]]{Output: None}
+		Done{Output: None}
 	case term.Tab, term.Up, term.Down, term.Left, term.Right, term.Other:
 		Ignore
 	}
@@ -80,19 +80,19 @@ func PickingStep(s Picking, k term.Key) Decision[Picking, Option[int]] {
 		if s.At == 0 {
 			return Ignore
 		}
-		Stay[Picking]{Next: Picking{Ask: s.Ask, At: s.At - 1}}
+		Stay{Next: Picking{Ask: s.Ask, At: s.At - 1}}
 	case term.Down, term.Tab:
 		if s.At+1 >= n {
 			return Ignore
 		}
-		Stay[Picking]{Next: Picking{Ask: s.Ask, At: s.At + 1}}
+		Stay{Next: Picking{Ask: s.Ask, At: s.At + 1}}
 	case term.Return:
 		if n == 0 {
 			return Reject
 		}
-		Done[Option[int]]{Output: Some[int]{Value: s.At}}
+		Done{Output: Some{Value: s.At}}
 	case term.Escape, term.Interrupt, term.EndOfInput:
-		Done[Option[int]]{Output: None}
+		Done{Output: None}
 	case term.Char, term.Backspace, term.Left, term.Right, term.Other:
 		Ignore
 	}
@@ -127,12 +127,12 @@ func MarkingStep(s Marking, k term.Key) Decision[Marking, Option[[]int]] {
 		if s.At == 0 {
 			return Ignore
 		}
-		Stay[Marking]{Next: Marking{Ask: s.Ask, At: s.At - 1, Marked: s.Marked}}
+		Stay{Next: Marking{Ask: s.Ask, At: s.At - 1, Marked: s.Marked}}
 	case term.Down, term.Tab:
 		if s.At+1 >= n {
 			return Ignore
 		}
-		Stay[Marking]{Next: Marking{Ask: s.Ask, At: s.At + 1, Marked: s.Marked}}
+		Stay{Next: Marking{Ask: s.Ask, At: s.At + 1, Marked: s.Marked}}
 	case term.Char as c:
 		if c.Text != " " || n == 0 {
 			return Ignore
@@ -141,7 +141,7 @@ func MarkingStep(s Marking, k term.Key) Decision[Marking, Option[[]int]] {
 		for i, m in s.Marked {
 			marked = marked.Append(if i == s.At { !m } else { m })
 		}
-		Stay[Marking]{Next: Marking{Ask: s.Ask, At: s.At, Marked: marked}}
+		Stay{Next: Marking{Ask: s.Ask, At: s.At, Marked: marked}}
 	case term.Return:
 		let mut chosen = []int{}
 		for i, m in s.Marked {
@@ -149,9 +149,9 @@ func MarkingStep(s Marking, k term.Key) Decision[Marking, Option[[]int]] {
 				chosen = chosen.Append(i)
 			}
 		}
-		Done[Option[[]int]]{Output: Some[[]int]{Value: chosen}}
+		Done{Output: Some{Value: chosen}}
 	case term.Escape, term.Interrupt, term.EndOfInput:
-		Done[Option[[]int]]{Output: None}
+		Done{Output: None}
 	case term.Backspace, term.Left, term.Right, term.Other:
 		Ignore
 	}
@@ -188,16 +188,16 @@ func AskingStep(s Asking, k term.Key) Decision[Asking, Option[bool]] {
 	match k {
 	case term.Char as c:
 		if c.Text == "y" || c.Text == "Y" {
-			return Done[Option[bool]]{Output: Some[bool]{Value: true}}
+			return Done{Output: Some{Value: true}}
 		}
 		if c.Text == "n" || c.Text == "N" {
-			return Done[Option[bool]]{Output: Some[bool]{Value: false}}
+			return Done{Output: Some{Value: false}}
 		}
 		Ignore
 	case term.Return:
-		Done[Option[bool]]{Output: Some[bool]{Value: s.Ask.Default}}
+		Done{Output: Some{Value: s.Ask.Default}}
 	case term.Escape, term.Interrupt, term.EndOfInput:
-		Done[Option[bool]]{Output: None}
+		Done{Output: None}
 	case term.Backspace, term.Tab, term.Up, term.Down, term.Left, term.Right, term.Other:
 		Ignore
 	}

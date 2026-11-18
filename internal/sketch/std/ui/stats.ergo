@@ -37,21 +37,21 @@ func PassStats[E](f *Frame[E]) Stats {
 	let mut s = Stats{Signals: 0, Written: f.written, Rows: f.rowRuns, Skipped: f.skips, Stopped: f.nstops, Committed: f.nspecs, Inserted: 0, Moved: 0, Removed: 0, Set: 0, Painted: 0, Fetches: 0, Cancels: 0}
 	for op in f.ops {
 		match op {
-		case Insert[E] as x:
+		case Insert as x:
 			s.Inserted = s.Inserted + 1
 			s.Painted = s.Painted + painted(x.Node)
-		case Move[E]:
+		case Move:
 			s.Moved = s.Moved + 1
-		case Remove[E]:
+		case Remove:
 			s.Removed = s.Removed + 1
-		case Set[E] as x:
+		case Set as x:
 			s.Set = s.Set + 1
 			s.Painted = s.Painted + painted(x.Node)
 		}
 	}
 	for j in f.jobs {
 		match j {
-		case Fetch[E]:
+		case Fetch:
 			s.Fetches = s.Fetches + 1
 		case Cancel:
 			s.Cancels = s.Cancels + 1
@@ -109,7 +109,7 @@ type Slow { Counter string, Count int, Bound int }
 // themselves) is not judged, so a slow warning is never judged on its own
 // account. The last OnSlow of a pass counts.
 func OnSlow[E](f *Frame[E], b Budget, on own func(s Slow) E) {
-	f.slow = Some{Value: slowWatch[E]{budget: b, on: on}}
+	f.slow = Some{Value: slowWatch{budget: b, on: on}}
 }
 
 // slowWatch is a pass's OnSlow.

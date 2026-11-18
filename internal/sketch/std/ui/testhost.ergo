@@ -52,7 +52,7 @@ func hostOf[E comparable, S, D, F](s own Session[S, E, D, F], first []Op[E], pos
 	let mut session = s
 	let mut m = NewMirror[E](Root(&session.frame))
 	try Apply(&m, first)
-	TestHost[S, E, D, F]{clock: clock, start: clock.Now(), period: 16ms, owed: duration(int64(0)), frames: 0, posted: posted, mirror: m, session: session, history: NewMemoryHistory(URL{Path: "/", Query: "", Fragment: ""}), captured: None, said: []string{}}
+	TestHost{clock: clock, start: clock.Now(), period: 16ms, owed: duration(int64(0)), frames: 0, posted: posted, mirror: m, session: session, history: NewMemoryHistory(URL{Path: "/", Query: "", Fragment: ""}), captured: None, said: []string{}}
 }
 
 // apply steps one event and shows its patch.
@@ -61,9 +61,9 @@ func apply[E comparable, S, D, F](h *TestHost[S, E, D, F], ev Event[E]) fails ac
 	try Apply(&h.mirror, ops)
 	for op in ops {
 		match op {
-		case Insert[E] as x:
+		case Insert as x:
 			say(h, x.Node)
-		case Set[E] as x:
+		case Set as x:
 			say(h, x.Node)
 		case _:
 		}
@@ -83,20 +83,20 @@ func say[S, E, D, F](h *TestHost[S, E, D, F], n Node[E]) {
 
 // Tap presses the node id.
 func Tap[E comparable, S, D, F](h *TestHost[S, E, D, F], id Id[E]) fails actor.Stopped | BadPatch {
-	try apply(h, Press[E]{Id: id})
+	try apply(h, Press{Id: id})
 }
 
 // TypeText types text into the node id.
 func TypeText[E comparable, S, D, F](h *TestHost[S, E, D, F], id Id[E], text string) fails actor.Stopped | BadPatch {
-	try apply(h, Type[E]{Id: id, Text: text})
+	try apply(h, Type{Id: id, Text: text})
 }
 
 // Pump takes every result a fetch has posted, without waiting.
 func Pump[E comparable, S, D, F](h *TestHost[S, E, D, F]) fails actor.Stopped | BadPatch {
 	for {
 		match h.posted.Poll() {
-		case Some[Event[E]] as ev:
-			try apply(h, ev.Value)
+		case Some{Value: ev}:
+			try apply(h, ev)
 		case None:
 			return
 		}
@@ -183,15 +183,15 @@ func PointAt[E comparable, S, D, F](h *TestHost[S, E, D, F], id Id[E], p Pointer
 // box in the Area's box is box (the host's hit test of the topmost zone
 // under the pointer). Capture holds as for PointAt.
 func PointOver[E comparable, S, D, F](h *TestHost[S, E, D, F], id Id[E], zone Id[E], box Rect, p PointerEvent) fails actor.Stopped | BadPatch {
-	try point(h, id, Some{Value: ZoneBox[E]{Id: zone, Box: box}}, p)
+	try point(h, id, Some{Value: ZoneBox{Id: zone, Box: box}}, p)
 }
 
 // Captured is the Area that holds the pointer, None when none does.
 func Captured[S, E, D, F](h *TestHost[S, E, D, F]) Option[Id[E]] {
 	match h.captured {
-	case Some[Id[E]] as c:
-		if isArea(&h.session.frame, c.Value) {
-			return Some{Value: c.Value}
+	case Some{Value: c}:
+		if isArea(&h.session.frame, c) {
+			return Some{Value: c}
 		}
 		None
 	case None:
@@ -209,8 +209,8 @@ func Announced[S, E, D, F](h *TestHost[S, E, D, F]) []string { h.said }
 func point[E comparable, S, D, F](h *TestHost[S, E, D, F], id Id[E], over Option[ZoneBox[E]], p PointerEvent) fails actor.Stopped | BadPatch {
 	let mut to = id
 	match Captured(h) {
-	case Some[Id[E]] as c:
-		to = c.Value
+	case Some{Value: c}:
+		to = c
 	case None:
 		h.captured = None
 	}
@@ -222,14 +222,14 @@ func point[E comparable, S, D, F](h *TestHost[S, E, D, F], id Id[E], over Option
 		h.captured = None
 	case _:
 	}
-	try apply(h, Point[E]{Id: to, Pointer: p, Over: over})
+	try apply(h, Point{Id: to, Pointer: p, Over: over})
 }
 
 // isArea is whether f holds id and it is an Area.
 func isArea[E](f *Frame[E], id Id[E]) bool {
 	match NodeOf(f, id) {
-	case Some[Node[E]] as n:
-		match n.Value {
+	case Some{Value: n}:
+		match n {
 		case AreaNode:
 			true
 		case _:
@@ -243,7 +243,7 @@ func isArea[E](f *Frame[E], id Id[E]) bool {
 // ScrollTo reports the viewport of the list id: its scroll offset and
 // visible height (a host sends this as it scrolls or sizes the list).
 func ScrollTo[E comparable, S, D, F](h *TestHost[S, E, D, F], id Id[E], offset Length, height Length) fails actor.Stopped | BadPatch {
-	try apply(h, Scrolled[E]{Id: id, Offset: offset, Height: height})
+	try apply(h, Scrolled{Id: id, Offset: offset, Height: height})
 }
 
 // RowRuns is how many row functions of Rows the last pass ran: the work
@@ -276,17 +276,17 @@ func Find[S, E, D, F](h *TestHost[S, E, D, F], label string) Option[Id[E]] {
 
 func findIn[E](m *Mirror[E], id Id[E], label string) Option[Id[E]] {
 	match m.nodes.Get(id) {
-	case Some[mirrored[E]] as n:
-		for k in n.Value.kids {
+	case Some{Value: n}:
+		for k in n.kids {
 			match m.nodes.Get(k) {
-			case Some[mirrored[E]] as c:
-				if labelOf(c.Value.node) == (Some{Value: label}) {
+			case Some{Value: c}:
+				if labelOf(c.node) == (Some{Value: label}) {
 					return Some{Value: k}
 				}
 			case None:
 			}
 			match findIn[E](m, k, label) {
-			case Some[Id[E]] as found:
+			case Some as found:
 				return found
 			case None:
 			}
@@ -300,9 +300,9 @@ func findIn[E](m *Mirror[E], id Id[E], label string) Option[Id[E]] {
 // labelOf is the label Find matches, None for a node with none.
 func labelOf[E](n Node[E]) Option[string] {
 	match n {
-	case PressableNode[E] as x:
+	case PressableNode as x:
 		Some{Value: x.Label}
-	case CheckNode[E] as x:
+	case CheckNode as x:
 		Some{Value: x.Label}
 	case ToggleNode as x:
 		Some{Value: x.Label}
@@ -412,8 +412,8 @@ func first[S, E, D, F](h *TestHost[S, E, D, F], loc Locator) Id[E] fails NoNode 
 
 func found[S, E, D, F](h *TestHost[S, E, D, F], label string) Id[E] fails NoNode {
 	match Find(h, label) {
-	case Some[Id[E]] as id:
-		id.Value
+	case Some{Value: id}:
+		id
 	case None:
 		NoNode{Label: label}
 	}
@@ -461,9 +461,9 @@ func nodeText[E](n Node[E]) string {
 		"rows \"\(x.Label)\" \(x.Count) of \(x.RowHeight) from \(x.First)"
 	case TextNode as x:
 		"text \"\(x.Value)\""
-	case PressableNode[E] as x:
+	case PressableNode as x:
 		"button \"\(x.Label)\""
-	case CheckNode[E] as x:
+	case CheckNode as x:
 		if x.Checked {
 			return "[x] \"\(x.Label)\""
 		}

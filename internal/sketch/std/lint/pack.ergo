@@ -203,8 +203,8 @@ func present[T](o Option[T]) json.Optional[T] {
 	match o {
 	case None:
 		json.Absent
-	case Some[T] as s:
-		json.Present{Value: s.Value}
+	case Some{Value: s}:
+		json.Present{Value: s}
 	}
 }
 

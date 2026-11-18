@@ -98,8 +98,8 @@ func pointed[E](f *Frame[E], id Id[E], p PointerEvent) Option[E] {
 		return None
 	}
 	match n.onPoint {
-	case Some[func(p PointerEvent) Option[E]] as on:
-		on.Value(p)
+	case Some{Value: on}:
+		on(p)
 	case None:
 		None
 	}
@@ -110,8 +110,8 @@ func pointed[E](f *Frame[E], id Id[E], p PointerEvent) Option[E] {
 func keyed[E](f *Frame[E], k KeyPress) Option[E] {
 	for i in 0..f.nkeys {
 		match f.keys[i](k) {
-		case Some[E] as e:
-			return Some{Value: e.Value}
+		case Some{Value: e}:
+			return Some{Value: e}
 		case None:
 		}
 	}

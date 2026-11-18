@@ -36,8 +36,8 @@ func eachValue(c Codec[[]Value], text string, cuts []int) string {
 			return "tag " + w.Path + " " + w.Tag
 		}
 		match next {
-		case Some[Value] as v:
-			got = got.Append(v.Value)
+		case Some{Value: v}:
+			got = got.Append(v)
 		case None:
 			break
 		}
@@ -76,8 +76,8 @@ func eachUp(c Codec[[]up], text string, cuts []int, seq bool) string {
 			return "missing " + w.Path + " " + w.Field
 		}
 		match next {
-		case Some[up] as v:
-			got = got.Append(v.Value)
+		case Some{Value: v}:
+			got = got.Append(v)
 		case None:
 			break
 		}
@@ -201,7 +201,7 @@ func valuesStopAtBreak(vs []up, seps []int, cut int, cuts []int) bool {
 			return false
 		}
 		match next {
-		case Some[up] as v:
+		case Some as v:
 			got = got.Append(v.Value)
 		case None:
 			break
@@ -233,7 +233,7 @@ func holdsOneWindow(v up, n int, size int) bool {
 			return false
 		}
 		match next {
-		case Some[up]:
+		case Some:
 			read = read + 1
 		case None:
 			break

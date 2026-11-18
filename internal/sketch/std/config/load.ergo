@@ -79,8 +79,8 @@ func Load[T wire](s Spec) T fails Unreadable | Malformed | wired[T] needs Config
 	}
 	for f in s.Files {
 		match try Config.ReadFile(f.Path) {
-		case Some as text:
-			root = merge(root, try parseFile(f, text.Value))
+		case Some{Value: text}:
+			root = merge(root, try parseFile(f, text))
 		case None:
 		}
 	}

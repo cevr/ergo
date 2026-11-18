@@ -29,7 +29,7 @@ func contextText(a annotation) string { a.text }
 // effectful even with an empty capability row.
 func Annotation(key string) Option[string] {
 	if contextBound(key) {
-		Some[string]{Value: contextValue(key)}
+		Some{Value: contextValue(key)}
 	} else {
 		None
 	}
@@ -40,7 +40,7 @@ func Annotation(key string) Option[string] {
 law InnerAnnotationShadows(key string, outer string, inner string) {
 	with Annotate(key, outer) {
 		with Annotate(key, inner) {
-			Annotation(key) == Some[string]{Value: inner}
+			Annotation(key) == Some{Value: inner}
 		}
 	}
 }

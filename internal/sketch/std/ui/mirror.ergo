@@ -14,9 +14,9 @@ func frameShapes[E](f *Frame[E], p int) []Shape[E] {
 	for s in childrenOf(f, p) {
 		let sp = f.specs[s]
 		if sp.skip {
-			out = out.Append(Shape[E]{Node: sp.node, Kids: treeShapes[E](f, kidsOf(f, sp.prev))})
+			out = out.Append(Shape{Node: sp.node, Kids: treeShapes[E](f, kidsOf(f, sp.prev))})
 		} else {
-			out = out.Append(Shape[E]{Node: sp.node, Kids: frameShapes[E](f, s)})
+			out = out.Append(Shape{Node: sp.node, Kids: frameShapes[E](f, s)})
 		}
 	}
 	out
@@ -29,7 +29,7 @@ func treeShapes[E](f *Frame[E], refs []arena.Ref[node[E]]) []Shape[E] {
 	let mut out = []Shape[E]{}
 	for r in refs {
 		let n = nodeAt(f, r)
-		out = out.Append(Shape[E]{Node: n.node, Kids: treeShapes[E](f, n.kids)})
+		out = out.Append(Shape{Node: n.node, Kids: treeShapes[E](f, n.kids)})
 	}
 	out
 }
@@ -63,49 +63,49 @@ type BadPatch { Why string }
 // NewMirror is the mirror of a tree with only its root.
 func NewMirror[E](root Id[E]) Mirror[E] {
 	let mut nodes = Map[Id[E], mirrored[E]]{}
-	nodes[root] = mirrored[E]{node: BoxNode{Style: Plain()}, parent: root, kids: []Id[E]{}}
-	Mirror[E]{nodes: nodes, root: root}
+	nodes[root] = mirrored{node: BoxNode{Style: Plain()}, parent: root, kids: []Id[E]{}}
+	Mirror{nodes: nodes, root: root}
 }
 
 // Apply applies ops in order.
 func Apply[E](m *Mirror[E], ops []Op[E]) fails BadPatch {
 	for op in ops {
 		match op {
-		case Insert[E] as o:
+		case Insert as o:
 			if holds(m, o.Id) {
 				return BadPatch{Why: "insert of a node the mirror holds"}
 			}
 			let p = try held(m, o.Parent)
-			m.nodes[o.Parent] = mirrored[E]{node: p.node, parent: p.parent, kids: try placed(p.kids, o.Id, o.Before)}
-			m.nodes[o.Id] = mirrored[E]{node: o.Node, parent: o.Parent, kids: []Id[E]{}}
-		case Move[E] as o:
+			m.nodes[o.Parent] = mirrored{node: p.node, parent: p.parent, kids: try placed(p.kids, o.Id, o.Before)}
+			m.nodes[o.Id] = mirrored{node: o.Node, parent: o.Parent, kids: []Id[E]{}}
+		case Move as o:
 			let n = try held(m, o.Id)
 			if n.parent != o.Parent {
 				return BadPatch{Why: "move to another parent"}
 			}
 			let p = try held(m, o.Parent)
-			m.nodes[o.Parent] = mirrored[E]{node: p.node, parent: p.parent, kids: try placed(without(p.kids, o.Id), o.Id, o.Before)}
-		case Remove[E] as o:
+			m.nodes[o.Parent] = mirrored{node: p.node, parent: p.parent, kids: try placed(without(p.kids, o.Id), o.Id, o.Before)}
+		case Remove as o:
 			let n = try held(m, o.Id)
 			if o.Id == m.root {
 				return BadPatch{Why: "remove of the root"}
 			}
 			let p = try held(m, n.parent)
-			m.nodes[n.parent] = mirrored[E]{node: p.node, parent: p.parent, kids: without(p.kids, o.Id)}
+			m.nodes[n.parent] = mirrored{node: p.node, parent: p.parent, kids: without(p.kids, o.Id)}
 			forget(m, o.Id)
-		case Set[E] as o:
+		case Set as o:
 			let n = try held(m, o.Id)
 			if kindOf(n.node) != kindOf(o.Node) {
 				return BadPatch{Why: "set changes the kind of a node"}
 			}
-			m.nodes[o.Id] = mirrored[E]{node: o.Node, parent: n.parent, kids: n.kids}
+			m.nodes[o.Id] = mirrored{node: o.Node, parent: n.parent, kids: n.kids}
 		}
 	}
 }
 
 func holds[E](m *Mirror[E], id Id[E]) bool {
 	match m.nodes.Get(id) {
-	case Some[mirrored[E]]:
+	case Some:
 		true
 	case None:
 		false
@@ -114,8 +114,8 @@ func holds[E](m *Mirror[E], id Id[E]) bool {
 
 func held[E](m *Mirror[E], id Id[E]) mirrored[E] fails BadPatch {
 	match m.nodes.Get(id) {
-	case Some[mirrored[E]] as n:
-		n.Value
+	case Some{Value: n}:
+		n
 	case None:
 		BadPatch{Why: "an op names a node the mirror does not hold"}
 	}
@@ -126,11 +126,11 @@ func placed[E](kids []Id[E], id Id[E], before Option[Id[E]]) []Id[E] fails BadPa
 	match before {
 	case None:
 		kids.Append(id)
-	case Some[Id[E]] as b:
+	case Some{Value: b}:
 		let mut out = []Id[E]{}
 		let mut found = false
 		for k in kids {
-			if k == b.Value {
+			if k == b {
 				out = out.Append(id)
 				found = true
 			}
@@ -155,8 +155,8 @@ func without[E](kids []Id[E], id Id[E]) []Id[E] {
 
 func forget[E](m *Mirror[E], id Id[E]) {
 	match m.nodes.Get(id) {
-	case Some[mirrored[E]] as n:
-		for k in n.Value.kids {
+	case Some{Value: n}:
+		for k in n.kids {
 			forget[E](m, k)
 		}
 		m.nodes = m.nodes.Delete(id)
@@ -167,8 +167,8 @@ func forget[E](m *Mirror[E], id Id[E]) {
 // MirrorShape is what m shows, the children of the root.
 func MirrorShape[E](m *Mirror[E]) []Shape[E] {
 	match m.nodes.Get(m.root) {
-	case Some[mirrored[E]] as r:
-		mirrorShapes(m, r.Value.kids)
+	case Some{Value: r}:
+		mirrorShapes(m, r.kids)
 	case None:
 		[]Shape[E]{}
 	}
@@ -178,8 +178,8 @@ func mirrorShapes[E](m *Mirror[E], ids []Id[E]) []Shape[E] {
 	let mut out = []Shape[E]{}
 	for id in ids {
 		match m.nodes.Get(id) {
-		case Some[mirrored[E]] as n:
-			out = out.Append(Shape[E]{Node: n.Value.node, Kids: mirrorShapes[E](m, n.Value.kids)})
+		case Some{Value: n}:
+			out = out.Append(Shape{Node: n.node, Kids: mirrorShapes[E](m, n.kids)})
 		case None:
 		}
 	}

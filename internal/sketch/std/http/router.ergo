@@ -120,8 +120,8 @@ func Match[T](routes []Route[T], method string, path string) MatchResult[T] {
 	let mut allow = []string{}
 	for route in routes {
 		match parameters(route.Path, path) {
-		case Some as p:
-			if route.Method == method { return Found{Route: route, Params: p.Value} }
+		case Some{Value: p}:
+			if route.Method == method { return Found{Route: route, Params: p} }
 			if !slices.Contains(allow, route.Method) { allow = allow.Append(route.Method) }
 		case None:
 		}
@@ -130,8 +130,8 @@ func Match[T](routes []Route[T], method string, path string) MatchResult[T] {
 		for route in routes {
 			if route.Method == "GET" {
 				match parameters(route.Path, path) {
-				case Some as p:
-					return Found{Route: route, Params: p.Value}
+				case Some{Value: p}:
+					return Found{Route: route, Params: p}
 				case None:
 				}
 			}

@@ -96,12 +96,12 @@ func LocateIn[E](m *Mirror[E], loc Locator) []Id[E] {
 func locateUnder[E](m *Mirror[E], id Id[E], loc Locator, off bool, desc string, acc []Id[E]) []Id[E] {
 	let mut out = acc
 	match m.nodes.Get(id) {
-	case Some[mirrored[E]] as n:
-		for k in n.Value.kids {
+	case Some{Value: n}:
+		for k in n.kids {
 			match m.nodes.Get(k) {
-			case Some[mirrored[E]] as c:
-				let (o, d) = within(c.Value.node, off, desc)
-				if finds(loc, c.Value.node, access(c.Value.node, o, d)) {
+			case Some{Value: c}:
+				let (o, d) = within(c.node, off, desc)
+				if finds(loc, c.node, access(c.node, o, d)) {
 					out = out.Append(k)
 				}
 				out = locateUnder[E](m, k, loc, o, d, out)
@@ -137,9 +137,9 @@ func AccessOf[E](m *Mirror[E], id Id[E]) Access {
 	let mut at = id
 	for at != m.root {
 		match m.nodes.Get(at) {
-		case Some[mirrored[E]] as n:
-			path = path.Append(n.Value.node)
-			at = n.Value.parent
+		case Some{Value: n}:
+			path = path.Append(n.node)
+			at = n.parent
 		case None:
 			return access[E](BoxNode{Style: Plain()}, false, "")
 		}
@@ -160,11 +160,11 @@ func AccessOf[E](m *Mirror[E], id Id[E]) Access {
 func access[E](n Node[E], off bool, desc string) Access {
 	let mut a = Access{Role: Generic, Name: "", Disabled: false, Description: desc, Checked: None, Value: None}
 	match n {
-	case PressableNode[E] as x:
+	case PressableNode as x:
 		a.Role = Button
 		a.Name = x.Label
 		a.Disabled = off
-	case CheckNode[E] as x:
+	case CheckNode as x:
 		a.Role = Checkbox
 		a.Name = x.Label
 		a.Disabled = off
@@ -208,9 +208,9 @@ func finds[E](loc Locator, n Node[E], a Access) bool {
 		a.Role == x.Role && (x.Name == "" || a.Name == x.Name)
 	case WithLabel as x:
 		match n {
-		case PressableNode[E] as p:
+		case PressableNode as p:
 			p.Label == x.Label
-		case CheckNode[E] as c:
+		case CheckNode as c:
 			c.Label == x.Label
 		case ToggleNode as t:
 			t.Label == x.Label
@@ -251,14 +251,14 @@ func finds[E](loc Locator, n Node[E], a Access) bool {
 // included), in tree order, run together: a node's text content.
 func TextIn[E](m *Mirror[E], id Id[E]) string {
 	match m.nodes.Get(id) {
-	case Some[mirrored[E]] as n:
+	case Some{Value: n}:
 		let mut out = ""
-		match n.Value.node {
+		match n.node {
 		case TextNode as t:
 			out = t.Value
 		case _:
 		}
-		for k in n.Value.kids {
+		for k in n.kids {
 			out = out + TextIn[E](m, k)
 		}
 		out
@@ -312,8 +312,8 @@ func ExpectIn[E](m *Mirror[E], loc Locator, is Matcher) fails Mismatch {
 	case ToHaveValue as v:
 		ok = a.Value == (Some{Value: v.Value})
 		match a.Value {
-		case Some[string] as x:
-			got = "value \"\(x.Value)\""
+		case Some{Value: x}:
+			got = "value \"\(x)\""
 		case None:
 			got = "no value"
 		}

@@ -15,12 +15,12 @@ law SelectStaysInRange(n int, codes []int) {
 	let mut s = startPicking(Choice{Message: "pick", Options: options})
 	for code in codes {
 		match PickingStep(s, KeyOf(code)) {
-		case Stay[Picking] as st:
+		case Stay as st:
 			s = st.Next
-		case Done[Option[int]] as d:
+		case Done as d:
 			match d.Output {
-			case Some[int] as a:
-				return a.Value >= 0 && a.Value < len(options)
+			case Some{Value: a}:
+				return a >= 0 && a < len(options)
 			case None:
 				return true
 			}
@@ -48,7 +48,7 @@ law SecretFramesHideTyping(codes []int) {
 	let mut s = startTyping(ask)
 	for code in codes {
 		match TypingStep(s, KeyOf(code)) {
-		case Stay[Typing] as st:
+		case Stay as st:
 			s = st.Next
 			if TypingFrame(s) != TypingFrame(Typing{Ask: ask, Typed: strings.Repeat("x", utf8.RuneCount(s.Typed))}) {
 				return false
@@ -70,13 +70,13 @@ law MarkedAnswerIsSorted(n int, codes []int) {
 	let mut s = startMarking(Choice{Message: "mark", Options: options})
 	for code in codes {
 		match MarkingStep(s, KeyOf(code)) {
-		case Stay[Marking] as st:
+		case Stay as st:
 			s = st.Next
-		case Done[Option[[]int]] as d:
+		case Done as d:
 			match d.Output {
-			case Some[[]int] as a:
+			case Some{Value: a}:
 				let mut last = -1
-				for i in a.Value {
+				for i in a {
 					if i <= last || i >= len(options) {
 						return false
 					}
@@ -97,14 +97,14 @@ law MarkedAnswerIsSorted(n int, codes []int) {
 // and on a fresh text prompt its default.
 law ReturnAnswersTheDefault(yes bool, fallback string) {
 	let confirmed = match AskingStep(startAsking(Question{Message: "ok", Default: yes}), term.Return) {
-	case Done[Option[bool]] as d:
-		d.Output == Some[bool]{Value: yes}
+	case Done as d:
+		d.Output == Some{Value: yes}
 	case _:
 		false
 	}
 	let typed = match TypingStep(startTyping(Text{Message: "name", Default: fallback, Masked: false}), term.Return) {
-	case Done[Option[string]] as d:
-		d.Output == Some[string]{Value: fallback}
+	case Done as d:
+		d.Output == Some{Value: fallback}
 	case _:
 		false
 	}

@@ -90,7 +90,7 @@ law MaxIsLastSorted(xs []int) {
 	if len(s) == 0 {
 		return Max(xs) == None && Min(xs) == None
 	}
-	Max(xs) == Some[int]{Value: s[len(s)-1]} && Min(xs) == Some[int]{Value: s[0]}
+	Max(xs) == Some{Value: s[len(s)-1]} && Min(xs) == Some{Value: s[0]}
 }
 
 // LastIsFinalElement: Last is the element at len(xs)-1, or None for an
@@ -99,7 +99,7 @@ law LastIsFinalElement(xs []int) {
 	if len(xs) == 0 {
 		return Last(xs) == None
 	}
-	Last(xs) == Some[int]{Value: xs[len(xs)-1]}
+	Last(xs) == Some{Value: xs[len(xs)-1]}
 }
 
 // AscendOrders: the items of Ascend(xs) are in ascending order.
@@ -140,8 +140,8 @@ law BinarySearchFindsTheFirst(xs []int, x int) {
 	let a = Ascend(xs)
 	let s = Items(a)
 	match BinarySearch(a, x) {
-	case Some[int] as found:
-		s[found.Value] == x && (found.Value == 0 || s[found.Value-1] < x)
+	case Some{Value: found}:
+		s[found] == x && (found == 0 || s[found-1] < x)
 	case None:
 		!Contains(s, x)
 	}

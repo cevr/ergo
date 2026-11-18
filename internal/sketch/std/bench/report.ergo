@@ -62,7 +62,7 @@ func Decode(text string) Receipt fails Unreadable {
 	r
 }
 
-func codec() json.Codec[Receipt] { json.Codec[Receipt]{MaxBytes: 1 << 24, MaxDepth: 64} }
+func codec() json.Codec[Receipt] { json.Codec{MaxBytes: 1 << 24, MaxDepth: 64} }
 
 // Scrubbed is r with every home path (/home/NAME, /Users/NAME) in its
 // text replaced by ~, so a published receipt names no user.
@@ -113,8 +113,8 @@ func Table(r Receipt) string {
 		for i, w in c.Result.Secondaries {
 			let name = if i < len(c.Plan.Secondaries) { c.Plan.Secondaries[i].Name } else { "?" }
 			let text = match w {
-			case Some[Verdict] as v:
-				said(v.Value, c.Unit)
+			case Some{Value: v}:
+				said(v, c.Unit)
 			case None:
 				"no word: the run ended before the primary's"
 			}
@@ -139,8 +139,8 @@ func said(v Verdict, unit string) string {
 		"no worse, " + amount(x.Of, unit)
 	case Unclear as x:
 		let need = match x.Needed {
-		case Some[int] as n:
-			", needs " + strconv.Itoa(n.Value) + " pairs"
+		case Some{Value: n}:
+			", needs " + strconv.Itoa(n) + " pairs"
 		case None:
 			""
 		}

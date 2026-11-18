@@ -524,7 +524,7 @@ func project(sigma float64, dist float64, level float64, power float64) Option[i
 		return None
 	}
 	let least = PairsFor(level)
-	Some[int]{Value: if int(pairs) >= least { int(pairs) } else { least }}
+	Some{Value: if int(pairs) >= least { int(pairs) } else { least }}
 }
 
 // PairsFor is the fewest pairs whose signed-rank interval can reach

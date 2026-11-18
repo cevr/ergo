@@ -24,7 +24,7 @@ type Command[C, E] {
 // exactly its name and delegates the remaining arguments to its children.
 func Group[C, E](name string, usage string, commands []Command[C, E]) Command[C, E] {
 	if len(commands) == 0 { return Unreachable("flag: a group needs a child command") }
-	Command[C, E]{Name: name, Usage: usage, Set: Set{Name: name, Usage: usage, Flags: []Flag{}, Args: []ArgSpec{}}, Build: func(_ Values) C { Unreachable("flag: a group has no Build") }, Commands: commands}
+	Command{Name: name, Usage: usage, Set: Set{Name: name, Usage: usage, Flags: []Flag{}, Args: []ArgSpec{}}, Build: func(_ Values) C { Unreachable("flag: a group has no Build") }, Commands: commands}
 }
 
 // Root declares the program name and its optional --version built-in.
@@ -39,8 +39,8 @@ func ParseRoot[C, E](root Root[C, E], args []string) C fails E | Version | Help 
 	}
 	if len(args) > 0 && args[0] == "--version" {
 		match root.Version {
-		case Some as v:
-			return Version{Text: v.Value}
+		case Some{Value: v}:
+			return Version{Text: v}
 		case None:
 		}
 	}
@@ -95,8 +95,8 @@ func parseLevel[C, E](name string, usage string, groups []string, commands []Com
 		}
 	}
 	match ownLeaf(commands) {
-	case Some[Command[C, E]] as own:
-		let leaf = own.Value
+	case Some{Value: own}:
+		let leaf = own
 		if len(leaf.Commands) > 0 {
 			return Unreachable("flag: a group's own leaf has no children")
 		}
@@ -119,7 +119,7 @@ func parseLevel[C, E](name string, usage string, groups []string, commands []Com
 func ownLeaf[C, E](commands []Command[C, E]) Option[Command[C, E]] {
 	for c in commands {
 		if c.Name == "" {
-			return Some[Command[C, E]]{Value: c}
+			return Some{Value: c}
 		}
 	}
 	None

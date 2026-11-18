@@ -13,8 +13,8 @@ func Clone[K comparable, V](m Map[K, V]) Map[K, V] { m.Clone() }
 // default.
 func GetOr[K comparable, V](m Map[K, V], k K, def V) V {
 	match m.Get(k) {
-	case Some[V] as v:
-		v.Value
+	case Some{Value: v}:
+		v
 	case None:
 		def
 	}
@@ -72,8 +72,8 @@ law ValuesMatchKeys(m Map[string, int]) {
 	let mut total = 0
 	for k in Keys(m) {
 		match m.Get(k) {
-		case Some[int] as v:
-			total = total + v.Value
+		case Some{Value: v}:
+			total = total + v
 		case None:
 			return false
 		}
@@ -114,7 +114,7 @@ law CloneIsIndependent(m Map[string, int], k string) {
 	let mut c = Clone(m)
 	let mut same = len(c) == size
 	for key, v in m {
-		same = same && c.Get(key) == Some[int]{Value: v}
+		same = same && c.Get(key) == Some{Value: v}
 	}
 	c[k] = 7
 	same && len(m) == size && m.Get(k) == had
@@ -124,21 +124,21 @@ law CloneIsIndependent(m Map[string, int], k string) {
 // missing key, and k then holds f's result.
 law UpdateSeesTheOldValue(m Map[string, int], k string, v int) {
 	let before = m.Get(k)
-	let mut seen Option[int] = Some[int]{Value: v + 1}
+	let mut seen Option[int] = Some{Value: v + 1}
 	let out = Update(Clone(m), k, func(old Option[int]) int {
 		seen = old
 		v
 	})
 	let grew = if before == None { 1 } else { 0 }
-	seen == before && out.Get(k) == Some[int]{Value: v} && len(out) == len(m)+grew
+	seen == before && out.Get(k) == Some{Value: v} && len(out) == len(m)+grew
 }
 
 // GetOrDefaults: GetOr is the value of k when m has one, and def
 // otherwise.
 law GetOrDefaults(m Map[string, int], k string, def int) {
 	match m.Get(k) {
-	case Some[int] as v:
-		GetOr(m, k, def) == v.Value
+	case Some{Value: v}:
+		GetOr(m, k, def) == v
 	case None:
 		GetOr(m, k, def) == def
 	}

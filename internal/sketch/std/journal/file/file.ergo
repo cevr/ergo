@@ -44,20 +44,20 @@ func Open[S, E](host fs.Host, path string, states journal.Codec[S], signals jour
 	// be a copy (types.md, Function values 3).
 	let written = sync.NewRef(text)
 	let kept = sync.NewRef(log)
-	Journal[S, E]{
+	Journal{
 		append: func(e E) fails journal.Failed {
 			let next = written.Get() + "e " + strconv.Quote(signals.Encode(e)) + "\n"
 			try write(host, path, next)
 			written.Set(next)
 			kept.Update(func(l journal.Log[S, E]) journal.Log[S, E] {
-				journal.Log[S, E]{Snapshot: l.Snapshot, Signals: l.Signals.Append(e)}
+				journal.Log{Snapshot: l.Snapshot, Signals: l.Signals.Append(e)}
 			})
 		},
 		snapshot: func(s S) fails journal.Failed {
 			let next = "s " + strconv.Quote(states.Encode(s)) + "\n"
 			try write(host, path, next)
 			written.Set(next)
-			kept.Set(journal.Log[S, E]{Snapshot: Some[S]{Value: s}, Signals: []E{}})
+			kept.Set(journal.Log{Snapshot: Some{Value: s}, Signals: []E{}})
 		},
 		load: func() journal.Log[S, E] { kept.Get() },
 	}
@@ -102,12 +102,12 @@ func parse[S, E](text string, states journal.Codec[S], signals journal.Codec[E])
 			return journal.Failed{Reason: "line \(n) is not an entry"}
 		}
 		if strings.HasPrefix(line, "s ") && n == 1 {
-			snap = Some[S]{Value: try states.Decode(quoted)}
+			snap = Some{Value: try states.Decode(quoted)}
 		} else if strings.HasPrefix(line, "e ") {
 			kept = kept.Append(try signals.Decode(quoted))
 		} else {
 			return journal.Failed{Reason: "line \(n) is not an entry"}
 		}
 	}
-	journal.Log[S, E]{Snapshot: snap, Signals: kept}
+	journal.Log{Snapshot: snap, Signals: kept}
 }

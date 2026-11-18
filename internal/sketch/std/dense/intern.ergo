@@ -9,14 +9,14 @@ import strings
 type Interner[T comparable] { ids Map[T, ID[T]], rows []T }
 
 // NewInterner is an interner of no values.
-func NewInterner[T comparable]() Interner[T] { Interner[T]{ids: Map[T, ID[T]]{}, rows: []T{}} }
+func NewInterner[T comparable]() Interner[T] { Interner{ids: Map[T, ID[T]]{}, rows: []T{}} }
 
 // Intern is the id of v: the id an equal value was given before, or a new
 // one.
 func Intern[T comparable](s *Interner[T], v T) ID[T] {
 	match s.ids.Get(v) {
-	case Some[ID[T]] as id:
-		id.Value
+	case Some{Value: id}:
+		id
 	case None:
 		let id = next[T](len(s.rows))
 		s.rows = s.rows.Append(v)
@@ -150,8 +150,8 @@ func settle(s *Strings) {
 // a new one.
 func InternText(s *Strings, text string) ID[Str] {
 	match FindText(*s, text) {
-	case Some[ID[Str]] as found:
-		return found.Value
+	case Some{Value: found}:
+		return found
 	case None:
 	}
 	if len(s.text)+s.pending+len(text) >= int(limit) {
