@@ -18,6 +18,9 @@ type tenv struct {
 	// generic declaration has few, so a scan finds one (ORACLE O33).
 	tps  []*check.TypeParam
 	args []rtype
+	// wits are, for each parameter an operation type constrains, the
+	// operations its argument supplies (witness.go).
+	wits map[*check.TypeParam]*witness
 }
 
 // bind makes tp stand for r.

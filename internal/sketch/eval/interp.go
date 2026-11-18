@@ -291,15 +291,20 @@ func (in *interp) call(fr *frame, at *syntax.CallExpr, fn *check.Func, targs []c
 	if len(fn.Sig.TParams) == 0 {
 		return in.callResolved(fr, at, fn, nil, args)
 	}
+	var wits map[*check.TypeParam]*witness
 	if at != nil && fr.info.Instances[at] != nil && len(fr.info.Instances[at].Witnesses) > 0 {
-		return nil, fr.unsupported(at, "a generic call whose type parameter an operation type constrains (%s) yet", fn.Name)
+		w, why := fr.witnesses(fr.info.Instances[at].Witnesses) // witness.go
+		if why != "" {
+			return nil, fr.unsupported(at, "a generic call of %s with %s yet", fn.Name, why)
+		}
+		wits = w
 	}
 	// Each type argument is read in the caller's substitution.
 	var rt []rtype
 	for _, t := range targs {
 		rt = append(rt, fr.rt(t))
 	}
-	return in.callResolved(fr, at, fn, rt, args)
+	return in.callWith(fr, at, fn, rt, args, wits)
 }
 
 // callResolved is call with its type arguments already read. A std
@@ -307,6 +312,12 @@ func (in *interp) call(fr *frame, at *syntax.CallExpr, fn *check.Func, targs []c
 // one (natives.go); any other Go function is skipped. The callee sees
 // the caller's capabilities.
 func (in *interp) callResolved(fr *frame, at *syntax.CallExpr, fn *check.Func, targs []rtype, args []Value) (Value, *abrupt) {
+	return in.callWith(fr, at, fn, targs, args, nil)
+}
+
+// callWith is callResolved with the witnesses of a generic call's
+// constrained type parameters (witness.go).
+func (in *interp) callWith(fr *frame, at *syntax.CallExpr, fn *check.Func, targs []rtype, args []Value, wits map[*check.TypeParam]*witness) (Value, *abrupt) {
 	switch {
 	case check.AppendsString(fn):
 		if ab := in.charge(fr, at, 1); ab != nil {
@@ -352,7 +363,7 @@ func (in *interp) callResolved(fr *frame, at *syntax.CallExpr, fn *check.Func, t
 			ice("the generic call of %s has %d type arguments for %d parameters", fn.Name, len(targs), len(fn.Sig.TParams))
 		}
 		n := len(targs)
-		callee.env = &tenv{tps: fn.Sig.TParams[:n:n], args: targs[:n:n]} // full slices: a bind appends to neither
+		callee.env = &tenv{tps: fn.Sig.TParams[:n:n], args: targs[:n:n], wits: wits} // full slices: a bind appends to neither
 	}
 	params := in.paramsOf(fn)
 	if len(params) != len(args) {

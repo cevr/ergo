@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"ergo.local/prototype/internal/sketch/check"
+	"ergo.local/prototype/internal/sketch/std"
 	"ergo.local/prototype/internal/sketch/syntax"
 	"ergo.local/prototype/internal/sketch/testplan"
 	"ergo.local/prototype/runtime/testgen"
@@ -35,7 +36,7 @@ func lawTargets(pkg *check.Package, run check.LawRun) []lawTarget {
 
 func qualifiedLaw(pkg *check.Package, law *check.Law) string {
 	n := lawName(law)
-	if law.Pkg != pkg {
+	if law.Pkg != pkg && law.Pkg.Path != std.PreludePath { // a prelude law is named bare (check.Law.Title)
 		n = "law " + law.Pkg.Name + "." + strings.TrimPrefix(n, "law ")
 	}
 	return n
@@ -132,6 +133,13 @@ func (in *interp) operationCall(fr *frame, x *syntax.CallExpr, c *check.Call) (V
 		args = append(args, v)
 	}
 	in.handParts(fr, x.Args...)
+	if c.Kind == check.CallOp {
+		if o, ok := fr.witnessOp(c.Recv, c.Op.Name); ok {
+			// A value of a constrained type parameter: its argument's
+			// function, as the per-instance copy calls it (witness.go).
+			return in.callResolved(fr, x, o.fn, o.targs, append([]Value{recv}, args...))
+		}
+	}
 	v, ab := in.dispatch(fr, x, recv, c.Op.Name, args)
 	if len(held) > 0 {
 		ab = in.settleHeld(fr, held, ab)
@@ -145,6 +153,12 @@ func (in *interp) testCases(pkg *check.Package, t *check.Test, res Result) Resul
 	return in.cases(fr, t.Decl.Body, false, t.Params, p, res)
 }
 
+// AdmissionVerdict is the check-time skip of a law with a where over
+// earlier parameters (check Law.Admit; CONSTRAINTS C5): ergo test runs
+// it, finding each such parameter among the near variants of an earlier
+// one.
+const AdmissionVerdict = "a where over earlier parameters: ergo test runs it, by a near-variant search"
+
 func (in *interp) runLawTarget(law *check.Law, tg lawTarget, res Result) (out Result) {
 	defer func() {
 		if out.Status == Refuted {
@@ -157,6 +171,11 @@ func (in *interp) runLawTarget(law *check.Law, tg lawTarget, res Result) (out Re
 		why = law.Unrun
 	} else if law.Decl.Rewrite != nil && why == "" {
 		why = RewriteVerdict()
+	} else if len(law.Admit) > 0 && why == "" {
+		// A where over earlier parameters (CONSTRAINTS C5) draws by a
+		// near-variant search the test build runs; check time does not
+		// run it yet.
+		why = AdmissionVerdict
 	}
 	if why != "" {
 		res.Status, res.Reason = Skipped, why
