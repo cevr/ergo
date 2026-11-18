@@ -55,6 +55,7 @@ The [support table](support.md) lists the exact support of the build, one family
 | One `import` path per line; the directory names the package; an alias only for a name clash | Checked; runs (the standard-library package `timeout`; the alias rule, check-v1 stage D3a, D-D7) | [grammar](grammar.md#declarations) |
 | Identifiers by decoded code point (round-7 rule) | Checked; runs | [grammar](grammar.md#identifiers) |
 | Integer, floating-point, rune, duration and string literals | Checked; runs | [grammar](grammar.md#literals) |
+| Text forms: `literal(v)` and the interpolation of a composite value | Checked; runs on the IR path. A value whose type reaches a type parameter: S108 until `printable` (DTF2) | [types](types.md#text-forms) |
 | Every Go numeric type, with Go's typing | Checked; runs, with Go's arithmetic ([#81](https://github.com/cevr/ergo/issues/81) keeps the overflow policy) | [types](types.md#basic-types) |
 | `duration` as a type name in signatures and fields | Checked; runs (Gap 25) | [types](types.md#basic-types) |
 | Record types `type T { … }`, keyed and positional literals | Checked; runs. The text of an error type with a field that has no text form (a map, a tuple, a pointer): checked; build refused (S109 naming [#49](https://github.com/cevr/ergo/issues/49)) | [types](types.md#structs), [error types](types.md#error-types) |

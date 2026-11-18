@@ -16,6 +16,18 @@ This file is the dated log of the owner's decisions for Ergo, newest first. A de
 ## Decided by principle, 2026-11-18
 
 - **A module names the lowest ergo that builds it (SPLIT E1).** `ergo.mod` takes one line `ergo VERSION`, a Go module version of ergo (a tag or a pseudo-version, as `ergo version` prints it). An older ergo refuses the module at the line with the install command; a newer one builds it; a devel ergo (no version stamp: `-buildvcs=false`, test binaries) accepts every line and says so once. Of the build list's lines the highest counts, as Go's `go` line does. Decided: a minimum, not an exact pin, by Go's `go` line and Gleam's `gleam` key (an exact pin would make every std fix a downstream edit) and by "fewest concepts" (std and the runtime ride in the binary, so the ergo version is the only pin a module needs); reverse by reading the line as exact. Surface: one `ergo.mod` line, no language form.
+- **Derived text forms: `literal(v)` (DTF1, #49; planner DTF, implementor OPC).** Each is recorded with its principle and how to reverse it ([types](spec/types.md#text-forms), Text forms).
+  - *The form is the Ergo literal the runner already prints* (one inspectable contract; E1b's verdict lines do not change). Reverse: none planned.
+  - *A predeclared function `literal`, no keyword and no std function* (compiler-known constructs are syntax or builtins, as `len` and `encode` are; std has no privilege). Reverse: rename the builtin (owner question 1, asked).
+  - *Interpolation of a basic value is unchanged; of any other concrete type it is the literal* (Go's `fmt.Println` text stays; Swift's split by type). Reverse: refuse composites in interpolation and require `\(literal(v))`.
+  - *Every concrete type prints; a part that is not data is a marker* (`<func>`, `<Store>`), not a refusal (Gleam, Elixir, Go and Swift print every value; a secret is safe in a sealed type). Narrowing later is breaking (owner question 2, asked).
+  - *No user override in v1* (the round-trip law defines the form). Reverse: a by-name protocol function later; widening is compatible.
+  - *All fields print, exported or not* (privacy is about who builds and writes a value).
+  - *Type names as the asking package writes them* (the text is for pasting where it was printed). Reverse: always unqualified.
+  - *Map keys in order: by value for a basic key other than `bool`, else by their texts* (canonical text; the runner's existing rule).
+  - *A type parameter's value is S108 until `printable`* (DTF2: one witness function, explicit signatures).
+  - *Per-type IR functions that append to a buffer, on the IR path only* (fewest calls, no indirect dispatch; the text emitter is frozen, so a body that keeps its source body and prints a literal is S109).
+  - *The name `literal` is taken*: the example and test functions named `literal` were renamed (calc `exprOf`, confparse and tomlparse `literalString`, regex's `lit`).
 
 ## Owner direction, 2026-11-15
 

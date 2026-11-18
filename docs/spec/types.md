@@ -240,7 +240,7 @@ type Span (int, int)
 2. A defined type over a tuple destructures like its tuple (`let (lo, hi) = span`); a defined type over a record keeps its braces, even with no fields.
 3. Its operations are those of `T`: arithmetic on `Celsius`, comparison where `T` is comparable.
 4. A defined type over a record, named in an error row, is an error type of its own ([Error types](#error-types)): it is thrown and caught as itself, by type test and by record pattern, and its text is its base record's. A constant of a defined type keeps that type: `func f() Flag { true }` is `Flag(true)` in Go.
-5. A value of a type defined over a basic type, at any depth (`type Warm Celsius`), interpolates as its basic value prints; a value of a type defined over any other type has no text form, as its base has none (check-v1 E6a; [grammar.md](grammar.md#literals), Strings 5).
+5. A value of a type defined over a basic type, at any depth (`type Warm Celsius`), interpolates as its basic value prints; a value of a type defined over any other type interpolates as its literal, `IDs([]int{1, 2})` ([Text forms](#text-forms); [grammar.md](grammar.md#literals), Strings 5).
 
 ## Tuples
 
@@ -279,7 +279,7 @@ func With(g Grid, i int, v int) Grid {
 4. **Slice.** `a[lo:hi]` (and `a[lo:hi:max]`) is a slice `[]T` of the elements, and a value as every slice is: a later write to `a` is not seen through it, and a write through it is not seen in `a` (Bindings 1). A constant bound past `N` is S108.
 5. **Value.** An array is a value, as an `int` and a record are ([Bindings](#bindings) 1): an assignment, an argument, a field, a capture and a value sent to a task each hold their own. `len(a)` is `N`, an `int` ([Loops and len](#loops-and-len) 6), and `for i, x in a` visits the elements in order, the value of `a` at the start of the loop. An array compares with `==` when its element type does, element by element; it is equatable when its element is ([Operators](#operators)).
 6. **Lowering.** `[N]T` is Go's `[N]T`, which Go copies as a whole, so an array of elements that hold no slice or `Map` needs no copy. When an element holds one, the value rule copies it as it copies a record's field (Bindings 2), with a generated copy function that copies each element. `==` is Go's when the element is comparable, else a generated function that compares each element. A slice of an array is Go's slice of the array, of a temporary when the array is not addressable (a literal); the value rule copies it where a write could be seen through another binding, as it copies a slice of a slice. A default that holds a `Map` is a loop that builds each element's default, so the Go text stays linear in the type, not in `N`.
-7. **Not yet.** An array has no text form (interpolation is S108, as for a slice, #49); a property parameter of an array type is S108 (no generator yet); an error type's field of an array type waits for derived text forms (#49), as a `Map` field does.
+7. **Text.** An array's text is its literal, `[3]int{1, 2, 3}`, with its length ([Text forms](#text-forms)). **Not yet:** a property parameter of an array type is S108 (no generator yet); an error type's field of an array type waits for derived text forms (#49), as a `Map` field does.
 
 *Prior art:* Go's `[N]T` is a value type copied on assignment and compared element by element; Rust's `[T; N]` and Zig's `[N]T` carry the length in the type and check a constant index at compile time; MoonBit's `FixedArray[T]` is a mutable reference, the choice Ergo does not take, as Gleam, ReScript and Elixir have no fixed arrays and use lists or tuples. Every Ergo collection is a value (owner q26), so an array is too.
 
@@ -705,6 +705,33 @@ law DivMod(a int, b int where b != 0) { (a / b) * b + a % b == a }
     - *Generators.* A generated `N` (rule 9) draws a byte length the pattern reaches inside the length set, then walks the automaton: at each step an edge and a UTF-8 width that can still reach an accepting state in the bytes left, each as likely, then a rune of that width on the edge, half the time printable ASCII when the edge has some.
 
 *Prior art:* Ada and SPARK range subtypes (`subtype Port is Integer range 1 .. 65535`) check every conversion and SPARK proves the checks, the model of rules 2, 6 and the proof tier; Pascal subranges list small domains (rule 9); Liquid Haskell and F\* refine by SMT-decidable predicates, of which rule 2 takes a decidable part; Gleam `opaque` types, ReScript `private` types and Rust private-field newtypes make a hand-written parse function the only way in, which rule 4 derives instead, so it cannot drift from the predicate; Elixir guards (`when x in 1..65535`) check at a call only. Effect Schema (`Schema.Int.pipe(Schema.between(1, 65535), Schema.brand("Port"))`) derives a decoder and an Arbitrary that draws inside a `between` filter and rejects otherwise; Ergo takes that purpose (one declaration, a parser and a generator that draws inside) without the `pipe`/`brand` library shape, and checks constants at compile time. Go has no refinements: a type validates in its own constructor or `UnmarshalJSON`. For rule 11, Go's `regexp.MustCompile` parses and compiles when the program starts and interprets the program per match (one-pass, backtracking or NFA); Elixir's `~r` sigil compiles at compile time but still runs the PCRE engine; Gleam's `gleam/regexp` and ReScript's regex literals hand the pattern to the host's engine (Erlang's `re`, JavaScript's `RegExp`); Effect Schema's `Schema.pattern` tests a `RegExp` at decode. re2c, Ragel and Rust's `regex-automata` (a DFA built ahead of time) compile a pattern at build time to a table or straight-line code, the model of rule 11's lowering; RE2's subset, without backreferences or lookaround, is what keeps that automaton finite.
+
+## Text forms
+
+Status: **implemented** (DTF1, [#49](https://github.com/cevr/ergo/issues/49)): checked, evaluated at check time, lowered on the IR path.
+
+`literal(v)` is a predeclared function of one value of any concrete type: its result is a `string`, the Ergo expression that writes `v`, derived by the compiler from `v`'s type. It fails nothing, needs nothing and is pure.
+
+```go
+type Point { X int, Y int }
+type Shape = Dot{At Point} | Empty{}
+
+func describe(p Point, s Shape) string {
+	"at \(p), \(literal(s))"
+}
+```
+
+`describe(Point{X: 1, Y: 6}, Empty)` is `at Point{X: 1, Y: 6}, Empty`, and with `Dot{At: Point{X: 2, Y: 3}}` for `s` it is `at Point{X: 1, Y: 6}, Dot{At: Point{X: 2, Y: 3}}`.
+
+1. **The form.** A basic value is its literal: a string quoted (`"a\nb"`), a float with a point or an exponent (`2.0`, `1e+21`), a duration in its largest exact unit (`1500ms`, `0ns`). A record is `T{F: v, …}`, every field in declaration order, exported or not; a record with no fields is its bare name (`Empty`); a variant is its record. A slice is `[]T{a, b}`, an array `[N]T{a, b}`, a tuple `(a, b)`. A Map is `Map[K, V]{k: v, …}` with its entries in key order: by value for a basic key other than `bool`, else by the keys' texts, bytewise, so `ID(10)` sorts before `ID(9)`. A type defined over another is its conversion, `Celsius(21.5)`, `IDs([]int{1, 2})`. A generic instance writes its type arguments, `Box[int]{V: 1}`; a trailing empty row argument is left out.
+2. **Names.** A type is written as the asking package (the one whose body calls `literal` or interpolates) writes it: its own and the prelude's types by name, another package's as `kinds.KRec`.
+3. **Markers.** A part that is not data prints as a marker and is never followed: a function `<func>`, an operation value, a pointer or a machine `<T>` with its type's name (`<Store>`). A secret held in a sealed operation type stays unprinted at any depth.
+4. **Laws.** For a value with no marker, the text read back is equal: `let w T = <literal(v)>` gives `w == v` (LiteralRoundTrips); equal values have one text (LiteralIsCanonical): `(a == b) == (literal(a) == literal(b))`.
+5. **Interpolation.** `"\(v)"` of a basic value or of a type defined over one is its plain text, unchanged ([grammar.md](grammar.md#literals), Strings 5); of any other concrete type it is `literal(v)`.
+6. **Type parameters.** A value whose type reaches a type parameter, in `literal` or in interpolation, is S108 "the text of a T depends on its argument; write \(literal(v)) and declare [T printable]" until the constraint `printable` lands (DTF2).
+7. **Lowering.** The lowering writes, per printed type and asking package, one IR function `func(b []byte, v T) []byte` that appends the text: constant segments, `strconv`'s Append functions for the leaves, a union through the IR match form (a flat union and a Go interface print the same), a Map's keys collected and sorted. `literal(v)` is that function into a stack buffer, converted to a string. The text emitter has no `literal`: a body that prints a literal and that the IR builder gives up on is refused at build, S109 "literal lowers on the IR path only; f keeps its source body because <reason>" (FLIP).
+
+*Prior art:* Gleam's `string.inspect` and Go's `%#v` print any value as source, by reflection; Rust's `#[derive(Debug)]` and OCaml's `ppx_deriving show` derive a function per type, opt in; Haskell's derived `Show` states the round-trip law with `Read` and appends to an accumulator (`ShowS`), as these functions append to `b`; Elixir's `Inspect` prints opaque terms as `#Function<…>`, Ergo's markers; Swift's `"\(p)"` of a struct prints its fields. Ergo derives at build, for every type, with no override (decisions, DTF1).
 
 ## Codecs
 
