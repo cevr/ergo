@@ -1,0 +1,6 @@
+# scripts/opcount: `literalbench bench interpfloor N` writes N texts: interp against the floor;
+# the cost of one is the slope between the two sizes (DTF design 4).
+unit line
+sizes 204800 1228800
+args bench interpfloor {n}
+control benchmarks/literal/testdata/control

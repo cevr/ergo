@@ -1,0 +1,6 @@
+# scripts/opcount: `literalbench bench interp N` writes N texts: a log line that interpolates two records and an int;
+# the cost of one is the slope between the two sizes (DTF design 4).
+unit line
+sizes 204800 1228800
+args bench interp {n}
+control benchmarks/literal/testdata/control

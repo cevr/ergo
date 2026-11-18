@@ -1,0 +1,6 @@
+# scripts/opcount: `literalbench bench show N` writes N texts: the record through Show[T printable] (DTF2); the control is record's direct append;
+# the cost of one is the slope between the two sizes (DTF design 4).
+unit text
+sizes 409600 2457600
+args bench show {n}
+control benchmarks/literal/testdata/control

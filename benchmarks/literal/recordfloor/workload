@@ -1,0 +1,6 @@
+# scripts/opcount: `literalbench bench recordfloor N` writes N texts: record against the floor: the control computes the exact length first;
+# the cost of one is the slope between the two sizes (DTF design 4).
+unit text
+sizes 409600 2457600
+args bench recordfloor {n}
+control benchmarks/literal/testdata/control

@@ -1,0 +1,133 @@
+// literalbench holds the receipt cases of derived text forms (DTF, #49;
+// design 4): the text of a record of ints and a string, a recursive union
+// of depth 8, a Map of 16 string keys, a union with no fields, a log line
+// that interpolates two records, and the record printed through a generic
+// function under printable (DTF2). Each has a hand Go twin in
+// ../../testdata/control and a workload per kind in ../../KIND (go run
+// ./scripts/opcount -control -rounds 5 benchmarks/literal/KIND).
+//
+//	literalbench bench KIND N
+//
+// One unit is one text written. It prints the total length of the N texts
+// and the last one, which the control must print too.
+
+import os
+import strconv
+
+type Point { X int, Y int, Name string }
+
+type Tree = Leaf{N int} | Node{L Tree, R Tree}
+
+type Level = Low{} | Mid{} | High{}
+
+func build(d int, k int) Tree {
+	if d == 0 {
+		Leaf{N: k}
+	} else {
+		Node{L: build(d - 1, 2 * k), R: build(d - 1, 2 * k + 1)}
+	}
+}
+
+// Show prints a value of any type through its printable witness.
+func Show[T printable](v T) string { literal(v) }
+
+func point(i int) Point {
+	let names = []string{"ada", "bob", "cy", "dee"}
+	Point{X: i, Y: 0 - i, Name: names[i & 3]}
+}
+
+func record(n int) string {
+	let mut total = 0
+	let mut last = ""
+	for i in 0..n {
+		last = literal(point(i))
+		total = total + len(last)
+	}
+	"\(total)\n\(last)"
+}
+
+func show(n int) string {
+	let mut total = 0
+	let mut last = ""
+	for i in 0..n {
+		last = Show(point(i))
+		total = total + len(last)
+	}
+	"\(total)\n\(last)"
+}
+
+func tree(n int) string {
+	let t = build(8, 1)
+	let mut total = 0
+	let mut last = ""
+	for _ in 0..n {
+		last = literal(t)
+		total = total + len(last)
+	}
+	"\(total)\n\(last)"
+}
+
+func keyed(n int) string {
+	let mut m = Map[string, int]{}
+	for j in 0..16 {
+		m["k\(j / 10)\(j - j / 10 * 10)"] = j * 7
+	}
+	let mut total = 0
+	let mut last = ""
+	for _ in 0..n {
+		last = literal(m)
+		total = total + len(last)
+	}
+	"\(total)\n\(last)"
+}
+
+func levels(n int) string {
+	let ls = []Level{Low, Mid, High}
+	let mut total = 0
+	let mut last = ""
+	for i in 0..n {
+		last = literal(ls[i - i / 3 * 3])
+		total = total + len(last)
+	}
+	"\(total)\n\(last)"
+}
+
+func line(n int) string {
+	let mut total = 0
+	let mut last = ""
+	for i in 0..n {
+		last = "\(point(i)) at \(i): \(point(i + 1))"
+		total = total + len(last)
+	}
+	"\(total)\n\(last)"
+}
+
+func bench(kind string, n int) string {
+	if kind == "record" || kind == "recordfloor" {
+		record(n)
+	} else if kind == "show" {
+		show(n)
+	} else if kind == "tree" || kind == "treefloor" {
+		tree(n)
+	} else if kind == "map" || kind == "mapfloor" {
+		keyed(n)
+	} else if kind == "enum" || kind == "enumfloor" {
+		levels(n)
+	} else {
+		line(n)
+	}
+}
+
+func main() fails os.Exit needs Console | Ambient {
+	with context { os.Process: os.NewHost() } {
+		let args = os.Process.Args()
+		if len(args) != 3 {
+			return os.Exit{Code: 2, Message: "usage: literalbench bench KIND N"}
+		}
+		let n = strconv.Atoi(args[2]) catch {
+		case strconv.Malformed, strconv.OutOfRange:
+			return os.Exit{Code: 2, Message: "literalbench: N is not a count"}
+		}
+		Console.Println(bench(args[1], n))
+	}
+}

@@ -1,0 +1,6 @@
+# scripts/opcount: `literalbench bench record N` writes N texts: the text of a record of two ints and a string, literal(p);
+# the cost of one is the slope between the two sizes (DTF design 4).
+unit text
+sizes 409600 2457600
+args bench record {n}
+control benchmarks/literal/testdata/control

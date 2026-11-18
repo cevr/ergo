@@ -1,0 +1,6 @@
+# scripts/opcount: `literalbench bench mapfloor N` writes N texts: map against the floor;
+# the cost of one is the slope between the two sizes (DTF design 4).
+unit text
+sizes 40960 245760
+args bench mapfloor {n}
+control benchmarks/literal/testdata/control

@@ -1,0 +1,6 @@
+# scripts/opcount: `literalbench bench treefloor N` writes N texts: tree against the floor;
+# the cost of one is the slope between the two sizes (DTF design 4).
+unit tree
+sizes 4096 24576
+args bench treefloor {n}
+control benchmarks/literal/testdata/control

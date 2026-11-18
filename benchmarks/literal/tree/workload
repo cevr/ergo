@@ -1,0 +1,6 @@
+# scripts/opcount: `literalbench bench tree N` writes N texts: the text of a recursive union of depth 8 (256 leaves);
+# the cost of one is the slope between the two sizes (DTF design 4).
+unit tree
+sizes 4096 24576
+args bench tree {n}
+control benchmarks/literal/testdata/control

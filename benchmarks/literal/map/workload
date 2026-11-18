@@ -1,0 +1,6 @@
+# scripts/opcount: `literalbench bench map N` writes N texts: the text of a Map of 16 string keys, sorted;
+# the cost of one is the slope between the two sizes (DTF design 4).
+unit text
+sizes 40960 245760
+args bench map {n}
+control benchmarks/literal/testdata/control
