@@ -261,6 +261,19 @@ var shortcuts = []shortcut{
 		consumer:   "runtime/v1/sync.go RefHold and RefRelease: a Ref written with no lock, by the program's one task",
 		referenced: func() bool { return refLowering == "locked" },
 	},
+	// ref-shared-inline (FORK REF-SHARED): a Ref site of a program that
+	// may start a task runs its literal inline under RefEnter and
+	// RefLeave, with no defer, when its body cannot raise a defect.
+	{
+		name:       "ref-shared-inline",
+		class:      memoryClass,
+		admission:  "refSharedOK",
+		reference:  "refLowering=locked",
+		agreement:  "TestRefSharedInlinesDefectFree",
+		mutant:     "f7s-defect-free-division",
+		consumer:   "runtime/v1/sync.go RefEnter and RefLeave: a Ref locked around an inline body that cannot raise a defect",
+		referenced: func() bool { return refLowering == "locked" },
+	},
 }
 
 // shortcutNamed is the registry's row named name.

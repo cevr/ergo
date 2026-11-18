@@ -271,6 +271,35 @@ func RefRelease[T any](r *Ref[T], fresh bool) {
 	r.poison, r.shared = false, !fresh
 }
 
+// RefEnter begins the shared form of an Update or Modify whose body the
+// lowering proved cannot raise a defect and placed inline at the call
+// (FORK REF-SHARED): it takes r's lock, raises refPoisoned on a poisoned r
+// (unlocked first), copies a shared value with clone, and returns the held
+// value's address. RefLeave always follows it, so no defer unlocks it.
+//
+//ergo:wait none
+func RefEnter[T any](r *Ref[T], clone func(v T) T) *T {
+	rt.PointRunning(rt.Op{Kind: rt.OpWrite, On: r})
+	r.mu.Lock()
+	if r.poison {
+		r.mu.Unlock()
+		panic(refPoisoned)
+	}
+	if r.shared {
+		r.v = clone(r.v)
+	}
+	return &r.v
+}
+
+// RefLeave ends RefEnter's form: the value r holds is shared unless fresh
+// proves the body's result unshared, and r is unlocked.
+//
+//ergo:wait none
+func RefLeave[T any](r *Ref[T], fresh bool) {
+	r.shared = !fresh
+	r.mu.Unlock()
+}
+
 // check raises refPoisoned when r is poisoned, with r locked; end unlocks
 // it.
 func (r *Ref[T]) check() {

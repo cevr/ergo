@@ -90,7 +90,10 @@ func (b *irBuilder) ownedSiteCall(x *syntax.CallExpr, c *check.Call, s *refSite,
 		irNo("std call with a converted result")
 	}
 	if b.taskLocalOK(s, ip, list) {
-		return b.fusedSite(s, ip, list, x, p)
+		return b.fusedSite(s, ip, list, x, p, false)
+	}
+	if b.refSharedOK(s, ip, list) {
+		return b.fusedSite(s, ip, list, x, p, true) // ir_refshared.go
 	}
 	if ip == nil {
 		return b.ownedRefCall(x, c, s, list, recv, p) // ir_refown.go (IR-OWN)
@@ -179,8 +182,26 @@ func SetRefLowering(v string) (restore func()) {
 // no frame of its own, nothing it captures by copy or hands a task, and a
 // last value an Update stores or a Modify's tuple (x, v) written out.
 func (b *irBuilder) taskLocalOK(s *refSite, ip *inPlaceLit, list []syntax.Expr) bool {
+	l := b.l
+	if !l.takes("ref-task-local") || l.lib != "" || !b.inlineSite(s, ip, list) {
+		return false
+	}
+	if b.programStarts() {
+		return false
+	}
+	l.took("ref-task-local")
+	return true
+}
+
+// inlineSite reports whether the site s's literal can run inline at the
+// call (taskLocalOK, refSharedOK): one named parameter, no effect (an
+// empty footprint, so no poll and no capability), no error row, no
+// return, function literal, trailing block, try or catch, no frame of its
+// own, nothing it captures by copy or hands a task, and a last value an
+// Update stores or a Modify's tuple (x, v) written out.
+func (b *irBuilder) inlineSite(s *refSite, ip *inPlaceLit, list []syntax.Expr) bool {
 	l, lit := b.l, s.lit
-	if !l.takes("ref-task-local") || lit == nil || len(list) != 2 || s.form.cb != 1 || l.lib != "" {
+	if lit == nil || len(list) != 2 || s.form.cb != 1 {
 		return false
 	}
 	if !frameFootprint(l.info, lit).Empty() || l.info.TaskCaptures[lit] != nil || len(l.info.ValueCaptures[lit]) > 0 {
@@ -217,10 +238,6 @@ func (b *irBuilder) taskLocalOK(s *refSite, ip *inPlaceLit, list []syntax.Expr) 
 			}
 		}
 	}
-	if b.programStarts() {
-		return false
-	}
-	l.took("ref-task-local")
 	return true
 }
 
@@ -267,10 +284,14 @@ func (b *irBuilder) fusedPlain(x *syntax.CallExpr, c *check.Call, p irPos) ([]*i
 		return nil, nil, false, false
 	}
 	list := callOperands(x, c)
+	shared := false
 	if !b.taskLocalOK(s, nil, list) {
-		return nil, nil, false, false
+		if !b.refSharedOK(s, nil, list) {
+			return nil, nil, false, false
+		}
+		shared = true
 	}
-	pre, e, eff := b.fusedSite(s, nil, list, x, p)
+	pre, e, eff := b.fusedSite(s, nil, list, x, p, shared)
 	return pre, e, eff, true
 }
 
@@ -323,7 +344,11 @@ func (b *irBuilder) litParam(lit *syntax.FuncLit) (*check.Var, *syntax.Ident) {
 // a local before the store. A defect in the body leaves the Ref poisoned,
 // as the locked forms do; a Get of the same Ref inside the body raises the
 // poisoned defect where the locked forms would wait on their own lock.
-func (b *irBuilder) fusedSite(s *refSite, ip *inPlaceLit, list []syntax.Expr, x *syntax.CallExpr, p irPos) ([]*irStmt, *irExpr, bool) {
+func (b *irBuilder) fusedSite(s *refSite, ip *inPlaceLit, list []syntax.Expr, x *syntax.CallExpr, p irPos, shared bool) ([]*irStmt, *irExpr, bool) {
+	hold, release := "RefHold", "RefRelease"
+	if shared {
+		hold, release = "RefEnter", "RefLeave" // ir_refshared.go
+	}
 	lit := s.lit
 	gt := b.goType(s.elem, lit)
 	pre, args := b.operands(list[:1])
@@ -332,7 +357,7 @@ func (b *irBuilder) fusedSite(s *refSite, ip *inPlaceLit, list []syntax.Expr, x 
 	refx := func() *irExpr { return &irExpr{K: "local", Pos: p, I: ref} }
 	ptr := b.temp("p", "*"+gt, p)
 	b.keepImport("var _ " + b.l.rt() + ".Site")
-	pre = append(pre, &irStmt{K: "def", Pos: p, Local: ptr, X: &irExpr{K: "pcall", Pos: p, T: runtimeImport, Name: "RefHold", V: gt, Args: []*irExpr{refx(), b.cellCopy(s, p)}}})
+	pre = append(pre, &irStmt{K: "def", Pos: p, Local: ptr, X: &irExpr{K: "pcall", Pos: p, T: runtimeImport, Name: hold, V: gt, Args: []*irExpr{refx(), b.cellCopy(s, p)}}})
 	held := func() *irExpr { return &irExpr{K: "deref", Pos: p, X: &irExpr{K: "local", Pos: p, I: ptr}} }
 	stmts := lit.Body.List
 	var body []syntax.Stmt
@@ -370,11 +395,11 @@ func (b *irBuilder) fusedSite(s *refSite, ip *inPlaceLit, list []syntax.Expr, x 
 		pre = append(append(pre, sp...), &irStmt{K: "store", Pos: p, X: held(), Y: sv})
 	}
 	fresh := strconv.FormatBool(s.fresh)
-	release := &irExpr{K: "pcall", Pos: p, T: runtimeImport, Name: "RefRelease", V: gt, Args: []*irExpr{refx(), {K: "const", Pos: p, T: "bool", V: fresh}}}
+	end := &irExpr{K: "pcall", Pos: p, T: runtimeImport, Name: release, V: gt, Args: []*irExpr{refx(), {K: "const", Pos: p, T: "bool", V: fresh}}}
 	if out == nil {
-		return pre, release, true
+		return pre, end, true
 	}
-	return append(pre, &irStmt{K: "expr", Pos: p, X: release}), out, true
+	return append(pre, &irStmt{K: "expr", Pos: p, X: end}), out, true
 }
 
 // cellCopy is the copy function the owned body calls on a shared held
