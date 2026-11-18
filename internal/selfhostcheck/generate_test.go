@@ -439,6 +439,16 @@ func (g *gen) decl() {
 		g.fields(", ")
 		g.w("}", g.pick("", " | Z", "\n\t| W{}"))
 	case 4:
+		if g.r.IntN(3) == 0 {
+			// A type set (TypeTerm), alone or among operations.
+			g.w("type ", g.name(), " {", g.pick(" ", "\n\t", "\n\tLess(o int) bool,\n\t"))
+			g.w(g.pick("~int", "string", "~float64"))
+			for range g.r.IntN(3) {
+				g.w(g.pick(" | ", "|", " /* c */ | "), g.pick("~int64", "~string", "comparable", "uint8"))
+			}
+			g.w(g.pick(" }", ",\n}", "\n}", ",\n\n\tlaw L(a int) { a == a },\n}"))
+			return
+		}
 		g.w("type ", g.name(), " {\n\tGet(k string) int fails NotFound needs Store,\n\tPut(k string, v int)", g.pick("", " takes v"), ",\n\n\tlaw RoundTrip(k string, v int) { Put(k, v); try Get(k) == v },\n}")
 	case 5:
 		g.w("type M machine[State, Signal] {\n\tinitial: ", g.name(), "{},\n\tstep:", g.pick(" ", "    "), "step,\n\tlaw Reach reaches Done,\n\tlaw P never path [A, B],\n\tlaw I invariant ok,\n}")
