@@ -45,6 +45,36 @@ func TestEvaluateRefutesFalseExample(t *testing.T) {
 	}
 }
 
+// TestEvaluateRunsGoLibraryEncode is the smallest repro of G2 (PKG gaps,
+// dray: a test that hashes a go.mod was skipped): std base64's Encode, an
+// Ergo body over the operation s.Bytes() and Go's own
+// encoding/base64.Encoding.EncodeToString on a package encoding, runs at
+// check time. Each example in each alphabet passes, and a false one is
+// refuted, so the encoding is read, not skipped. Mutants g2-bytes-unmapped,
+// g2-gonative-unloaded, g2-govar-unread and g2-url-is-std are caught here.
+func TestEvaluateRunsGoLibraryEncode(t *testing.T) {
+	src := "import base64\n\ntest StdEncodes {\n\tassert base64.Encode(base64.StdEncoding, \"ab?>\") == \"YWI/Pg==\"\n}\n\n" +
+		"test URLEncodes {\n\tassert base64.Encode(base64.URLEncoding, \"ab?>\") == \"YWI_Pg==\"\n}\n\n" +
+		"test FalseEncode {\n\tassert base64.Encode(base64.StdEncoding, \"ab\") == \"YWI\"\n}\n"
+	a := Check(src)
+	if len(a.Diagnostics) != 0 {
+		t.Fatalf("the program does not check: %v", a.Diagnostics)
+	}
+	rep, err := a.Evaluate(eval.DefaultBudget())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]eval.Status{"StdEncodes": eval.Passed, "URLEncodes": eval.Passed, "FalseEncode": eval.Refuted}
+	if len(rep.Results) != len(want) {
+		t.Fatalf("want %d obligations, got %+v", len(want), rep.Results)
+	}
+	for _, r := range rep.Results {
+		if r.Status != want[r.Name] {
+			t.Errorf("%s: want %s, got %s (%s)", r.Name, want[r.Name], r.Status, r.Reason)
+		}
+	}
+}
+
 // runnerKind is what one generated obligation does after its work, a
 // string of n bytes built one byte at a time (pad).
 type runnerKind int

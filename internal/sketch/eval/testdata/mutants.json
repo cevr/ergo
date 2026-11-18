@@ -1564,6 +1564,46 @@
       "to": "fn.Pkg == nil || fn.Pkg.Std() || fn.Pkg.Host() {",
       "rule": "The evaluator runs a listed Go function a package reaches through import go, as std's bodies now do (NP4f).",
       "killers": ["internal/sketch/eval:TestEvalAgreesWithLowering"]
+    },
+    {
+      "name": "g2-bytes-unmapped",
+      "origin": "wf10 G2 (NP4f-14 lane)",
+      "file": "internal/sketch/eval/natives.go",
+      "from": "\tcheck.CollBytes:      \"strings.stringsBytes\",\n",
+      "to": "",
+      "rule": "An operation of a built-in type runs as the std function it was before it became one (PRIM-4): s.Bytes() is strings' old Bytes.",
+      "anchor": {"tests":["internal/sketchfront:TestEvaluateRunsGoLibraryEncode"]},
+      "killers": ["internal/sketchfront:TestEvaluateRunsGoLibraryEncode"]
+    },
+    {
+      "name": "g2-gonative-unloaded",
+      "origin": "wf10 G2 (NP4f-14 lane)",
+      "file": "internal/sketch/eval/nativesgo.go",
+      "from": "\tloadNatives()\n\tpath, name := fn.Decl.Extern.Split()",
+      "to": "\tpath, name := fn.Decl.Extern.Split()",
+      "rule": "A preflight that asks for a Go library native before any native ran still finds it.",
+      "anchor": {"tests":["internal/sketchfront:TestEvaluateRunsGoLibraryEncode"]},
+      "killers": ["internal/sketchfront:TestEvaluateRunsGoLibraryEncode"]
+    },
+    {
+      "name": "g2-govar-unread",
+      "origin": "wf10 G2 (NP4f-14 lane)",
+      "file": "internal/sketch/eval/expr.go",
+      "from": "\t\t\t\t} else if v, ok := goVarOf(pn.Pkg, x.Sel.Name); ok {",
+      "to": "\t\t\t\t} else if v, ok := goVarOf(pn.Pkg, x.Sel.Name); ok && false {",
+      "rule": "A Go library variable a native reads (encoding/base64.StdEncoding) is a value at check time.",
+      "anchor": {"tests":["internal/sketchfront:TestEvaluateRunsGoLibraryEncode"]},
+      "killers": ["internal/sketchfront:TestEvaluateRunsGoLibraryEncode"]
+    },
+    {
+      "name": "g2-url-is-std",
+      "origin": "wf10 G2 (NP4f-14 lane)",
+      "file": "internal/sketch/eval/nativesgo.go",
+      "from": "\t\"encoding/base64.URLEncoding\":    base64.URLEncoding,",
+      "to": "\t\"encoding/base64.URLEncoding\":    base64.StdEncoding,",
+      "rule": "Each package encoding is the Go variable it names.",
+      "anchor": {"tests":["internal/sketchfront:TestEvaluateRunsGoLibraryEncode"]},
+      "killers": ["internal/sketchfront:TestEvaluateRunsGoLibraryEncode"]
     }
   ]
 }
