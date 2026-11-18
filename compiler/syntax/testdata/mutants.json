@@ -91,8 +91,8 @@
       "name": "scan-kwtable-swaps-two",
       "origin": "wf10 S2a-speed",
       "file": "compiler/syntax/scan.ergo",
-      "from": "\\x00\\x65\\x00\\x51",
-      "to": "\\x00\\x51\\x00\\x65",
+      "from": "\\x00\\x62\\x00\\x50",
+      "to": "\\x00\\x50\\x00\\x62",
       "rule": "Each keyword hashes to its own kind.",
       "killers": [
         "internal/sketch/syntax:TestScanAgreesWithGo"
