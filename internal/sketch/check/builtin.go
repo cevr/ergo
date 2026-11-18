@@ -171,7 +171,7 @@ func (c *checker) literalCall(x *syntax.CallExpr) operand {
 	if isInvalid(t) {
 		return bad(x)
 	}
-	if !c.textOfType(x.Args[0], t) {
+	if !c.textOfType(x.Args[0], t, true) {
 		return bad(x)
 	}
 	call := c.callInfo(x)
@@ -180,10 +180,34 @@ func (c *checker) literalCall(x *syntax.CallExpr) operand {
 }
 
 // textOfType reports whether t has a literal text in this body, and
-// refuses at e a type whose text depends on a type parameter (S108;
-// printable is DTF2). A function type and an operation type print as a
-// marker, which reads no type parameter it is built from beyond its name.
-func (c *checker) textOfType(e syntax.Expr, t Type) bool {
+// refuses at e a type whose text depends on a type parameter (S108). In
+// literal(v) (printableOK) a type parameter under printable carries its
+// text as a witness (DTF2); interpolation takes none (Text forms 6). A
+// function type and an operation type print as a marker, which reads no
+// type parameter it is built from beyond its name.
+func (c *checker) textOfType(e syntax.Expr, t Type, printableOK bool) bool {
+	p := typeParamOf(t, func(tp *TypeParam) bool { return !printableOK || typeSet(tp) != SetPrintable })
+	if p == nil {
+		return true
+	}
+	if typeSet(p) == SetPrintable {
+		c.errorf(e, CodeType, "the text of a %s depends on its argument; write \\(literal(v)) (types.md, Text forms)", c.localTypeText(p))
+		return false
+	}
+	c.errorf(e, CodeType, "the text of a %s depends on its argument; write \\(literal(v)) and declare [%s printable] (types.md, Text forms)", c.localTypeText(p), p.Name)
+	return false
+}
+
+// printableParamOf is the first type parameter t's text reaches that does
+// not carry its text (printable), or nil.
+func printableParamOf(t Type) *TypeParam {
+	return typeParamOf(t, func(tp *TypeParam) bool { return typeSet(tp) != SetPrintable })
+}
+
+// typeParamOf is the first type parameter t's text reaches for which
+// stop holds, or nil: a function type is a marker, whose parts are not
+// followed.
+func typeParamOf(t Type, stop func(*TypeParam) bool) *TypeParam {
 	var p *TypeParam
 	seen := map[Type]bool{}
 	var walk func(Type)
@@ -194,7 +218,9 @@ func (c *checker) textOfType(e syntax.Expr, t Type) bool {
 		seen[t] = true
 		switch u := t.(type) {
 		case *TypeParam:
-			p = u
+			if stop(u) {
+				p = u
+			}
 			return
 		case *Signature:
 			return // <func>
@@ -205,11 +231,7 @@ func (c *checker) textOfType(e syntax.Expr, t Type) bool {
 		}
 	}
 	walk(t)
-	if p == nil {
-		return true
-	}
-	c.errorf(e, CodeType, "the text of a %s depends on its argument; write \\(literal(v)) and declare [%s printable] (types.md, Text forms)", c.localTypeText(p), p.Name)
-	return false
+	return p
 }
 
 // orderedBasic reports an integer, float or string type, or a type defined

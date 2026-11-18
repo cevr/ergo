@@ -401,7 +401,7 @@ func (c *checker) textForm(e syntax.Expr, t Type) {
 	if _, ok := under(t).(*Basic); ok {
 		return
 	}
-	c.textOfType(e, t) // builtin.go
+	c.textOfType(e, t, false) // builtin.go
 }
 
 func under0(t Type) Type {

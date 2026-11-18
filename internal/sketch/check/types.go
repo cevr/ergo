@@ -159,7 +159,10 @@ type Interface struct {
 // over the integer and float types and the defined types over them. wire
 // (types.md, Codecs 1) stands apart from that chain: it admits the types
 // with a wire form and no operator, and it sorts below comparable, so
-// every `>= SetComparable` test leaves it out.
+// every `>= SetComparable` test leaves it out. printable (types.md, Text
+// forms 6; DTF2) admits every type and no operator, and sorts below
+// comparable as wire does: its function takes the argument's text
+// function as a witness, which only a printable type parameter carries.
 type TypeSet uint8
 
 // The type sets.
@@ -167,6 +170,7 @@ const (
 	SetAll        TypeSet = iota // every type: a method set or no constraint
 	SetLent                      // lent: every type, a borrow included; the body keeps none (types.md, Borrows 7)
 	SetWire                      // wire: the types with a wire form
+	SetPrintable                 // printable: every type; its text is a witness (Text forms)
 	SetComparable                // comparable
 	SetOrdered                   // ordered
 	SetNumber                    // number
@@ -178,6 +182,8 @@ func (s TypeSet) String() string {
 		return "lent"
 	case SetWire:
 		return "wire"
+	case SetPrintable:
+		return "printable"
 	case SetComparable:
 		return "comparable"
 	case SetOrdered:

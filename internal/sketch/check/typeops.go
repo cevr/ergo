@@ -1066,6 +1066,10 @@ func inSet(t Type, s TypeSet) bool {
 		return true
 	case SetComparable:
 		return comparable(t)
+	case SetPrintable:
+		// Every type, when the type parameters it reaches carry their
+		// text (printableParamOf).
+		return printableParamOf(t) == nil
 	}
 	if _, ok := t.(*TypeParam); ok {
 		return typeSet(t) >= s
