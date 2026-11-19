@@ -128,6 +128,33 @@ func GoEffect(f *Func) bool {
 	return h != nil && h.effect[f]
 }
 
+// totalMarker is a binding's total line (GO-NOPANIC): `// ergo:total`
+// above a Go function or method that `ergo bind go` proved returns
+// normally for every operand, raising no Go panic (gobind's total
+// analysis, meet over every platform). It is derived, never vouched, and
+// says nothing of effects, which the binding's row states.
+const totalMarker = "// ergo:total"
+
+// totalLine records the total line above fn; any text after the marker is
+// S108, since only `ergo bind go` writes the line, and only bare.
+func (h *hostPkg) totalLine(fn *Func, text string) {
+	if text != totalMarker {
+		h.c.errorf(fn.Decl.Name, CodeType, "the `// ergo:total` line above %s is not `// ergo:total`", fn.Name)
+		return
+	}
+	if h.total == nil {
+		h.total = map[*Func]bool{}
+	}
+	h.total[fn] = true
+}
+
+// GoTotal reports a Go function or method of import go whose binding
+// says it raises no panic on any operand (`// ergo:total`).
+func GoTotal(f *Func) bool {
+	h := hostOf(f.Pkg)
+	return h != nil && h.total[f]
+}
+
 // operandIndex is the index of the binder name among fn's operands (a
 // method's receiver first), or -1.
 func operandIndex(fn *Func, name string) int {

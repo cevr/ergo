@@ -190,13 +190,17 @@ func (l *lowerer) defectFreeExpr(x syntax.Expr, seen map[*check.Func]bool) bool 
 
 // defectFreeCall reports a call of a function of the package, with a body
 // and no type parameter, error row or effect, whose body is defect-free,
-// on defect-free operands.
+// on defect-free operands; or of a Go function its binding proves raises
+// no panic (totalGoCall).
 func (l *lowerer) defectFreeCall(x *syntax.CallExpr, seen map[*check.Func]bool) bool {
 	c := l.info.Calls[x]
 	if c == nil || c.Kind != check.CallFunc || c.Recv != nil || x.Trailing != nil || c.StartsTask {
 		return false
 	}
 	f := c.Func
+	if f != nil && check.GoTotal(f) {
+		return l.totalGoCall(x, f, seen)
+	}
 	if f == nil || f.Pkg != l.pkg || f.Decl == nil || f.Decl.Body == nil || f.Decl.Extern != nil || seen[f] {
 		return false
 	}
@@ -214,6 +218,27 @@ func (l *lowerer) defectFreeCall(x *syntax.CallExpr, seen map[*check.Func]bool) 
 	seen[f] = true
 	defer delete(seen, f)
 	return l.defectFree(f.Decl.Body.List, seen)
+}
+
+// totalGoCall reports a call of a Go function of import go whose binding
+// carries `// ergo:total` (GO-NOPANIC; gobind's analysis proves it returns
+// normally on every operand, on every platform): with no type parameter,
+// error row or capability, not memory-only, not variadic and taking no
+// context, on defect-free operands, the call raises no defect.
+func (l *lowerer) totalGoCall(x *syntax.CallExpr, f *check.Func, seen map[*check.Func]bool) bool {
+	s := f.Sig
+	if s == nil || len(s.TParams) > 0 || s.Fallible || len(rowElems(s.Errors)) > 0 || len(rowElems(s.Uses)) > 0 {
+		return false
+	}
+	if check.GoEffect(f) || check.GoVariadic(f) || check.GoContext(f) {
+		return false
+	}
+	for _, op := range x.Args {
+		if !l.defectFreeExpr(op, seen) {
+			return false
+		}
+	}
+	return true
 }
 
 // basicOperand reports an operand of a basic type (a number, a string, a
