@@ -50,7 +50,8 @@ const tables = {
 };
 if (mode === "tables") {
   // One property byte a rune: bits 0-1 its lone width, then 4 pict, 8 join,
-  // 16 seq, 32 vs16, 64 modBase; stored XOR 0x40 so most bytes print.
+  // 16 seq, 32 vs16, 64 modBase, 128 special; stored XOR 0x40 so most bytes
+  // print.
   const props = new Uint8Array(0x110000).fill(1);
   const mark = (rs: [number, number][], f: (p: number) => number) => {
     for (const [lo, hi] of rs) for (let c = lo; c <= hi; c++) props[c] = f(props[c]);
@@ -62,6 +63,9 @@ if (mode === "tables") {
   mark(tables.seq, (p) => p | 16);
   mark(tables.vs16, (p) => p | 32);
   mark(tables.modBase, (p) => p | 64);
+  // 128: a rune Cells hands to its full step whatever the state (an escape
+  // opener, ZWJ, U+FE0F, the keycap, a skin tone, a regional indicator).
+  mark([[0x9b, 0x9b], [0x9d, 0x9d], [0x200d, 0x200d], [0xfe0f, 0xfe0f], [0x20e3, 0x20e3], [0x1f3fb, 0x1f3ff], [0x1f1e6, 0x1f1ff]], (p) => p | 128);
   const blocks: number[] = [], index = new Map<string, number>(), stored: number[] = [];
   for (let blk = 0; blk < 0x1100; blk++) {
     const bytes = Array.from(props.slice(blk * 256, blk * 256 + 256), (p) => p ^ 0x40);
@@ -87,7 +91,8 @@ if (mode === "tables") {
 // and 1: 0, 1 or 2) and its classes: 4 a pictograph a ZWJ joins to the one
 // after it, 8 a rune a ZWJ joins to a pictograph before it, 16 a rune a ZWJ
 // sequence takes in, 32 a narrow rune U+FE0F makes 2 wide, 64 an emoji a
-// skin tone joins.
+// skin tone joins, 128 a rune with a rule of its own (an escape opener,
+// ZWJ, U+FE0F, the keycap, a skin tone, a regional indicator).
 
 // cellBlocks is the block of each 256 runes.
 let cellBlocks = ${lit(blocks)}

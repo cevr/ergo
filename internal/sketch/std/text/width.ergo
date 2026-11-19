@@ -23,12 +23,13 @@ import utf8
 //   - an escape sequence, ESC [ … final (CSI), ESC ] … BEL or ESC \ (OSC),
 //     ESC and one rune, and their C1 forms U+009B and U+009D, take 0.
 //
-// It allocates nothing. A run of printable ASCII is a byte loop of two
-// compares a byte; any other rune reads one property byte of a two-stage
-// table (props).
+// It allocates nothing. A run of printable ASCII is a byte loop of one
+// compare a byte; any other rune reads one property byte of a two-stage
+// table (props), and a rune with no class in a plain state adds its width
+// there and then.
 func Cells(s string) int {
 	let mut j = 0
-	for j < len(s) && s[j] >= 0x20 && s[j] < 0x7f {
+	for j < len(s) && s[j]-0x20 < 0x5f {
 		j = j + 1
 	}
 	if j == len(s) {
@@ -36,27 +37,49 @@ func Cells(s string) int {
 	}
 	let mut st = if j == 0 { noCells } else { cellState{..noCells, n: j, base: int(s[j-1]), wide: 1} }
 	for j < len(s) {
-		if st.esc == 0 && s[j] >= 0x20 && s[j] < 0x7f {
+		let b = s[j]
+		if b-0x20 < 0x5f && st.esc == 0 {
 			let k = j
 			j = j + 1
-			for j < len(s) && s[j] >= 0x20 && s[j] < 0x7f {
+			for j < len(s) && s[j]-0x20 < 0x5f {
 				j = j + 1
 			}
 			st = cellState{..noCells, n: st.n + j - k, base: int(s[j-1]), wide: 1}
-		} else if s[j] < 0x80 {
-			st = step(st, int(s[j]))
+		} else if b < 0x80 {
+			st = step(st, int(b))
 			j = j + 1
 		} else {
-			let d = utf8.DecodeRuneInString(s[j:])
-			st = step(st, int(d.Rune))
-			j = j + d.Size
+			let mut c = 0
+			let mut size = 0
+			if b >= 0xe0 && b < 0xf0 && j+2 < len(s) && s[j+1]&0xc0 == 0x80 && s[j+2]&0xc0 == 0x80 {
+				c = (int(b)&0x0f)<<12 | (int(s[j+1])&0x3f)<<6 | int(s[j+2])&0x3f
+				size = 3
+			} else if b >= 0xc2 && b < 0xe0 && j+1 < len(s) && s[j+1]&0xc0 == 0x80 {
+				c = (int(b)&0x1f)<<6 | int(s[j+1])&0x3f
+				size = 2
+			}
+			if size == 0 || size == 3 && (c < 0x800 || c >= 0xd800 && c <= 0xdfff) {
+				let d = utf8.DecodeRuneInString(s[j:])
+				c = int(d.Rune)
+				size = d.Size
+			}
+			let p = props(c)
+			if p < 4 && st.esc == 0 && !st.joined && !st.seq && !st.flag {
+				if p != 0 {
+					st = cellState{..noCells, n: st.n + p, base: c, wide: p}
+				}
+			} else {
+				st = step(st, c)
+			}
+			j = j + size
 		}
 	}
 	st.n
 }
 
 // props is the property byte of the rune c (width_table.ergo): its width
-// alone in bits 0 and 1, then 4 pict, 8 join, 16 seq, 32 vs16, 64 modBase.
+// alone in bits 0 and 1, then 4 pict, 8 join, 16 seq, 32 vs16, 64 modBase,
+// 128 a rune with a rule of its own in step.
 func props(c int) int {
 	if c < 0 || c > 0x10ffff {
 		return 1
