@@ -1457,8 +1457,21 @@ func (b *irBuilder) printableMono(x *syntax.CallExpr, c *check.Call, f *check.Fu
 	return b.fc.monoAt(x, c, f, c.TypeArgs)
 }
 
-// printableCopy reports a monomorphic copy that prints a value of a
-// printable parameter (specCopy.asks): the IR builds its body, under the
-// copy's name (monoName), since the emitter has no literal (IR-ONLY;
-// DTF2b). Other instance copies keep their emitter body (LY-FIX).
-func printableCopy(sp *specCopy) bool { return sp != nil && len(sp.asks) > 0 }
+// printableCopy reports a monomorphic copy of a function with a printable
+// parameter: the IR builds its body, under the copy's name (monoName),
+// since the emitter has no literal (IR-ONLY; DTF2b). A parameter bound
+// to an open composite of the caller's (Show([]T{v}) in a copy of All)
+// has no asking package (specCopy.asks), so the copy prints it through
+// the witness it is still passed. Other instance copies keep their
+// emitter body (LY-FIX).
+func printableCopy(sp *specCopy) bool {
+	if sp == nil {
+		return false
+	}
+	for _, tp := range sp.f.Sig.TParams {
+		if isPrintableParam(tp) {
+			return true
+		}
+	}
+	return false
+}

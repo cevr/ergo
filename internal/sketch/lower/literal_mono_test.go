@@ -18,8 +18,13 @@ import (
 // text function whose parameter keys a Map takes comparable, and a
 // generic one has the placeholder body types2 needs.
 //
+// A copy of All calls Show at []T, an open composite of its own T, which
+// no package asks for: Show's copy still takes an IR body (prop-1's
+// "Show keeps its source body because copy for an instance").
+//
 // Mutants it kills (testdata/mutants.json): dtf-mono-route,
-// dtf-mono-direct, dtf-generic-comparable, dtf-literal-placeholder.
+// dtf-mono-direct, dtf-generic-comparable, dtf-literal-placeholder,
+// dtf-copy-open-arg-gated.
 func TestPrintableCopyCallsDirectly(t *testing.T) {
 	src := `type Point { X int, Y int }
 
@@ -29,7 +34,10 @@ func Twice[T printable](v T) string { Show(v) }
 
 func Keyed[K printable comparable](a K) string { literal(Map[K, int]{a: 1}) }
 
+func All[T printable](v T) string { Show([]T{v}) }
+
 func main() needs Console {
+	Console.Println(All(Point{X: 1, Y: 2}))
 	Console.Println(Show(Point{X: 1, Y: 2}))
 	Console.Println(Twice(Point{X: 1, Y: 2}))
 	Console.Println(Keyed(3))
