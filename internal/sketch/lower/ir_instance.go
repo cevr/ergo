@@ -111,38 +111,50 @@ func (b *irBuilder) directOp(x *syntax.CallExpr, c *check.Call, tp *check.TypePa
 	}
 	f := op.Func
 	fd := b.l.funcDecl(f)
-	if fd.extern != "" || fd.ptr || fd.fallible || len(witnessParams(f.Sig)) > 0 || len(b.l.ownedParams(f)) > 0 || b.l.hasGoRow(f.Sig) {
+	if fd.extern != "" || fd.ptr || fd.fallible || len(b.l.ownedParams(f)) > 0 || b.l.hasGoRow(f.Sig) {
 		return nil, nil, false, false
 	}
-	name := fd.name
+	name, method, pure := fd.name, fd.method != nil, fd.pure
+	if !pure && b.env < 0 {
+		return nil, nil, false, false
+	}
 	if len(f.Sig.TParams) > 0 {
-		// A generic implementing function (cmp.Natural's Compare): its
-		// own copy for the instance, a plain function that takes the
-		// receiver first (mono.go). Only a pure one: its head has no
-		// environment to place.
-		if !fd.pure {
+		// A generic implementing function (cmp.Natural's Compare, the
+		// Ask of a provider generic over the provider it wraps): its own
+		// copy for the instance, a plain function that takes the receiver
+		// first (mono.go). A method's copy only when pure: its head has
+		// no environment to place. A function's copy takes the
+		// environment first unless pure, as the emitter's call of it
+		// does (funcValue), and no witness when its instance's witnesses
+		// are known (monoWitnesses, instanceWitness).
+		if method && !pure {
 			return nil, nil, false, false
 		}
 		sp := b.fc.monoAt(nil, nil, f, op.Inst.TypeArgs)
 		if sp == nil {
 			return nil, nil, false, false
 		}
-		name = sp.name
-		fd = nil
+		if len(witnessParams(f.Sig)) > 0 {
+			if b.fc.monoWitnesses(sp, op.Inst); sp.wits == nil {
+				return nil, nil, false, false
+			}
+		}
+		name, method = sp.name, false
+	} else if len(witnessParams(f.Sig)) > 0 {
+		return nil, nil, false, false
 	} else {
 		b.l.useFunc(f, x)
 	}
 	pre, vals := b.operands(append([]syntax.Expr{c.Recv}, x.Args...))
-	pure := fd == nil || fd.pure
 	if !pure {
 		env := &irExpr{K: "local", Pos: p, I: b.env}
 		at := 0
-		if fd.method != nil {
+		if method {
 			at = 1
 		}
 		vals = append(vals[:at:at], append([]*irExpr{env}, vals[at:]...)...)
 	}
-	if fd != nil && fd.method != nil {
+	if method {
 		return pre, &irExpr{K: "mcall", Pos: p, Name: name, X: vals[0], Args: vals[1:]}, !pure, true
 	}
 	return pre, &irExpr{K: "call", Pos: p, Name: name, Args: vals}, !pure, true
@@ -153,7 +165,8 @@ func (b *irBuilder) directOp(x *syntax.CallExpr, c *check.Call, tp *check.TypePa
 // the witnesses of their implementing instances): the function that
 // implements it for t, with its instance when it is generic. Nil when no
 // witness of the program names t's operation by a function, or when the
-// function is generic and takes witnesses of its own. A type has one
+// function is generic and takes a witness that is not known (addOpFuncs).
+// A type has one
 // implementing function per operation name (check methodOf), so any
 // witness of t gives the same one.
 func (b *irBuilder) staticOpFunc(t check.Type, name string) *check.WitnessOp {
@@ -168,27 +181,50 @@ func (b *irBuilder) staticOpFunc(t check.Type, name string) *check.WitnessOp {
 				continue
 			}
 			for _, inst := range p.Info.Instances {
-				if inst == nil {
-					continue
-				}
-				for i := range inst.Witnesses {
-					w := &inst.Witnesses[i]
-					if mentionsTypeParam(w.Arg) {
-						continue
-					}
-					key := b.fc.goType(w.Arg)
-					for j := range w.Ops {
-						op := &w.Ops[j]
-						if op.Func == nil || op.Inst != nil && (len(op.Inst.Witnesses) > 0 || mentionsTypeParamList(op.Inst.TypeArgs)) {
-							continue
-						}
-						st.opFuncs[opFuncKey{key, op.Name}] = op
-					}
-				}
+				b.addOpFuncs(inst)
 			}
 		}
 	}
 	return st.opFuncs[opFuncKey{b.fc.goType(t), name}]
+}
+
+// addOpFuncs records in staticOpFunc's table the operations of each
+// closed witness of inst, and of the instances of their implementing
+// functions in turn: in a stack of providers generic over the provider
+// they wrap, GWrap[Leaf] is a witness only inside GWrap[GWrap[Leaf]]'s
+// operation's instance. The recursion is as deep as the instance tree,
+// which is finite (S108). An operation whose generic implementation takes
+// a witness that is not known (monoWitness) is not recorded.
+func (b *irBuilder) addOpFuncs(inst *check.Instance) {
+	if inst == nil {
+		return
+	}
+	for i := range inst.Witnesses {
+		w := &inst.Witnesses[i]
+		if mentionsTypeParam(w.Arg) {
+			continue
+		}
+		key := b.fc.goType(w.Arg)
+		for j := range w.Ops {
+			op := &w.Ops[j]
+			if op.Func == nil || op.Inst != nil && mentionsTypeParamList(op.Inst.TypeArgs) {
+				continue
+			}
+			if op.Inst != nil && len(op.Inst.Witnesses) > 0 {
+				known := true
+				for k := range op.Inst.Witnesses {
+					if b.fc.monoWitness(&op.Inst.Witnesses[k]) == nil {
+						known = false
+					}
+				}
+				if !known {
+					continue
+				}
+				b.addOpFuncs(op.Inst)
+			}
+			b.st.opFuncs[opFuncKey{key, op.Name}] = op
+		}
+	}
 }
 
 // opFuncKey is a closed type, by its Go spelling, and an operation name.
