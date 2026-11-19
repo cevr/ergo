@@ -312,6 +312,9 @@ type BuildRequest struct {
 	// Patch). Every ergo command's build sets it (plan-tier §1.1); the
 	// source lowering stays the test-time reference.
 	IR bool
+	// Rewrites is ergo build's -rewrites switch (lower.Unit.Rewrites): on
+	// (""), proved or off.
+	Rewrites string
 	// Stderr receives the go command's output.
 	Stderr io.Writer
 	// Ledger is the path of the law ledger, ergo.laws beside ergo.mod
@@ -321,6 +324,10 @@ type BuildRequest struct {
 	// Locked refuses a run build that needs a stale or missing ledger
 	// entry (ergo build --locked; owner q122).
 	Locked bool
+	// NoViews is ergo build -views=off (lower.Unit.NoViews).
+	NoViews bool
+	// NoFallback is ergo build -fallback=off (lower.Unit.NoFallback).
+	NoFallback bool
 	// Inputs, when set, is the file system the build reads the ledger
 	// through (a warm request's Recorder); nil reads the host.
 	Inputs FS
@@ -394,6 +401,10 @@ func Build(a Analysis, req BuildRequest) (build.Module, error) {
 		}
 	}
 	module, err := req.Cache.Module(input, func() ([]build.File, error) {
+		if req.Toolchain.Stored {
+			// A build from the store lowers nothing either.
+			return nil, build.ErrNotStored
+		}
 		files := ledgered
 		if files == nil {
 			var err error
@@ -443,6 +454,15 @@ func link(module build.Module, req BuildRequest) error {
 	report, err := req.Toolchain.Build(req.Cache, module, absolute, req.Stderr)
 	if req.Report != nil {
 		*req.Report = report
+	}
+	if err == nil {
+		// Each executable by its module's lowering (TEQb): every ergo
+		// build lowers through IR, the source text being the reference.
+		if req.IR {
+			stage.Add(stage.BinariesIR, 1)
+		} else {
+			stage.Add(stage.BinariesText, 1)
+		}
 	}
 	return err
 }
@@ -511,6 +531,20 @@ func unitInput(unit lower.Unit, dependencies []build.Dependency, req BuildReques
 	emitter := emitterRevision
 	if req.IR {
 		emitter += "+ir"
+	}
+	if req.NoViews {
+		// -views=off lowers other Go (LF2b): its module is another key.
+		emitter += "+noviews"
+	}
+	if req.NoFallback {
+		// -fallback=off refuses what an IR build would link: a cached
+		// module never answers it (FALLBACK-OFF).
+		emitter += "+nofallback"
+	}
+	if unit.Rewrites != "" && unit.Rewrites != "on" {
+		// The switch decides the lowered module (lower.Unit.Rewrites), so
+		// it keys it: an off build never reuses an on build's module.
+		emitter += "+rewrites=" + unit.Rewrites
 	}
 	input := build.Input{
 		Dependencies: dependencies,
@@ -611,6 +645,9 @@ func emission(a Analysis, req BuildRequest) (lower.Unit, func(lower.Unit) ([]low
 	// The dev profile's module skips go/format (test-speed FT5); unitInput
 	// keys it apart.
 	unit.Raw = req.Toolchain.Profile == build.Dev
+	unit.NoViews = req.NoViews
+	unit.NoFallback = req.NoFallback
+	unit.Rewrites = req.Rewrites
 	how := buildLowering(req, func() string {
 		in, err := unitInput(unit, analysisDependencies(a), req)
 		if err != nil {
