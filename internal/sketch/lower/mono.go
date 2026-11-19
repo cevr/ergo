@@ -30,10 +30,15 @@ import (
 //   - The instances are finite: the checker refuses an instantiation
 //     cycle, a polymorphic recursion, before lowering (S108,
 //     check/mono.go), so no copy instantiates a growing argument.
+//   - A function with owned parameters (values.go V5) has two copies per
+//     instance: the copy of its owned body, which a call that hands its
+//     owned arguments over (vals.ownCall) calls, and the copy of its
+//     wrapper, which copies them and calls the first, for every other use
+//     (OWN-GENERIC: a provider Map's m = m.Put(k, v) writes its table in
+//     place in the provider's copy).
 //   - What stays stenciled: a call with a type argument that names a type
-//     parameter of a generic caller that is not a copy, a callee with
-//     owned parameters (its wrapper copies them, values.go V5), a call to
-//     an owned body, a known-callback variant (known.go), a known-record
+//     parameter of a generic caller that is not a copy, a method with
+//     owned parameters, a known-callback variant (known.go), a known-record
 //     copy (record.go), a checked Close, a native or extern body, and a
 //     test build (shortcuts.go: the test build takes the reference).
 //
@@ -66,6 +71,9 @@ var genericLowering string
 type monoKey struct {
 	f    *check.Func
 	args string
+	// owned marks the copy of the owned body of a function with owned
+	// parameters; its other copy is the wrapper (monoOf).
+	owned bool
 }
 
 // monoBase is the reserved naming-pass key of f's copies.
@@ -73,8 +81,8 @@ func monoBase(f *check.Func) pkgKey { return pkgKey{"mono", f} }
 
 // monoCandidate reports a function whose calls may go to a copy: generic
 // (its own type-kinded parameters, or a method's receiver's), with an Ergo
-// body, no extern, no native body, not a checked Close, not main, no
-// owned parameter and no Go row (a Slot or held row).
+// body, no extern, no native body, not a checked Close, not main, not a
+// method with an owned parameter and no Go row (a Slot or held row).
 func (l *lowerer) monoCandidate(f *check.Func) bool {
 	if f.Decl == nil || f.Decl.Body == nil || f.Decl.Extern != nil || f.Pkg == nil || f.Pkg.Info == nil || f.Name == "main" {
 		return false
@@ -89,8 +97,15 @@ func (l *lowerer) monoCandidate(f *check.Func) bool {
 	// copy would erase: Bad[F] would be Bad[error] in the copy and
 	// Bad[E0] at its caller. The function stays stenciled, as the
 	// inlining and the known-record copies leave it.
-	if !generic || isClose(f) || nativeOf(f) != nil || len(l.ownedParams(f)) > 0 || l.hasGoRow(f.Sig) {
+	if !generic || isClose(f) || nativeOf(f) != nil || l.hasGoRow(f.Sig) {
 		return false
+	}
+	if len(l.ownedParams(f)) > 0 {
+		// A method's owned body is a method of its own (calls.go); its
+		// copy, a plain function of the receiver, has no wrapper form.
+		if td, _ := l.methodReceiver(f); td != nil {
+			return false
+		}
 	}
 	return true
 }
@@ -123,18 +138,19 @@ func (l *lowerer) reserveMono(pkgs []*check.Package) {
 // as a value. It is the admission function of the shortcut mono-instance
 // (shortcuts.go).
 func (fc *funcCtx) monoAt(x *syntax.CallExpr, c *check.Call, f *check.Func, args []check.Type) *specCopy {
+	owned := false
 	if c != nil {
 		if c.Kind != check.CallFunc || c.Func != f || c.Site != nil || c.StartsTask {
 			return nil
 		}
-		if fc.l.vals != nil && fc.l.vals.ownCall[x] {
-			return nil // the owned body (values.go, V5)
-		}
+		// A call that hands its owned arguments over calls the copy of
+		// the owned body (values.go, V5).
+		owned = fc.l.vals != nil && fc.l.vals.ownCall[x]
 	}
 	if !fc.l.takes("mono-instance") {
 		return nil
 	}
-	sp := fc.monoFor(f, args)
+	sp := fc.monoOf(f, args, owned)
 	if sp != nil && x != nil {
 		fc.monoWitnesses(sp, fc.l.info.Instances[x])
 	}
@@ -243,6 +259,13 @@ func (fc *funcCtx) monoWitness(w *check.Witness) *check.Witness {
 // f's type-parameter order), or nil when f has none or an argument names a
 // type parameter that is no Go type here.
 func (fc *funcCtx) monoFor(f *check.Func, args []check.Type) *specCopy {
+	return fc.monoOf(f, args, false)
+}
+
+// monoOf is monoFor's copy, or for a function with owned parameters the
+// copy of its owned body (owned) or of its wrapper (otherwise), which
+// calls the first (V5).
+func (fc *funcCtx) monoOf(f *check.Func, args []check.Type, owned bool) *specCopy {
 	l := fc.l
 	base, ok := l.pkgNames[monoBase(f)]
 	if !ok {
@@ -275,9 +298,19 @@ func (fc *funcCtx) monoFor(f *check.Func, args []check.Type) *specCopy {
 	if len(spelled) == 0 {
 		return nil
 	}
-	key := monoKey{f, strings.Join(spelled, "\x00")}
+	hasOwned := len(l.ownedParams(f)) > 0
+	if !hasOwned {
+		owned = false
+	}
+	key := monoKey{f, strings.Join(spelled, "\x00"), owned}
 	if sp := l.monos[key]; sp != nil {
 		return sp
+	}
+	var body *specCopy
+	if hasOwned && !owned {
+		if body = fc.monoOf(f, args, true); body == nil {
+			return nil
+		}
 	}
 	if l.monos == nil {
 		l.monos = map[monoKey]*specCopy{}
@@ -289,7 +322,14 @@ func (fc *funcCtx) monoFor(f *check.Func, args []check.Type) *specCopy {
 		ice(f.Decl.Name, "the copy name %s is a reserved package name", name)
 	}
 	l.names.used[name] = true
-	sp := &specCopy{f: f, fd: fd, name: name, param: -1, typeArgs: typeArgs, bound: bound}
+	sp := &specCopy{f: f, fd: fd, name: name, param: -1, typeArgs: typeArgs, bound: bound, body: body}
+	if body != nil {
+		// The wrapper passes its witnesses on to the owned body's copy, so
+		// the two take them alike: the wrapper takes the body's decision,
+		// and a body not yet decided keeps its parameters (monoWitnesses).
+		body.witsDecided = true
+		sp.wits, sp.witsDecided = body.wits, true
+	}
 	l.monos[key] = sp
 	l.took("mono-instance")
 	l.pending = append(l.pending, func() { l.emitBody(fd, false, sp, false) })

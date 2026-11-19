@@ -1252,6 +1252,16 @@ func (l *lowerer) emitBody(fd *funcDecl, known bool, sp *specCopy, drop bool) {
 	l.analyzeValues(f.Decl, f.Pkg.Info)
 	fc.goGeneric = sp == nil && len(own) > 0
 	fc.scalarSet = l.scalarVars(f)
+	if sp != nil && sp.body != nil {
+		// The wrapper of an instance's copy of a function with owned
+		// parameters (mono.go monoOf): it copies each owned argument and
+		// calls the copy of the owned body, as f's own wrapper does.
+		wrap := "func " + sp.name + "("
+		if l.ir == nil || !l.ir.ownedWrapper(fc, fd, wrap, wrapParams, results, sp.body.name, nil, args, "", site) {
+			l.gen.WriteString(fc.ownedWrapper(f, wrap, wrapParams, results, sp.body.name, nil, args, "", site))
+		}
+		return
+	}
 	if l.ir != nil {
 		// LowerIR and CensusIR only (ir.go): a body in the IR builder's
 		// subset leaves its Go declaration without a body, or with the
