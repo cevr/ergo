@@ -1,0 +1,197 @@
+// The Messages API's event stream (https://docs.anthropic.com/en/docs/
+// build-with-claude/streaming): message_start, then per content block a
+// content_block_start, its content_block_deltas and a content_block_stop,
+// then message_delta (the stop reason and the usage so far) and
+// message_stop; ping events anywhere, and an error event that ends the
+// stream. Decoding is a pure fold over the events: Stream feeds it what
+// std's SSE reader gives, a part of the body at a time.
+
+import http
+import json
+import llm
+import strings
+
+// Decoding is a stream decoded so far: the kind of each content block by
+// its index, the usage the events reported, the stop reason, and whether
+// message_stop came.
+type Decoding { blocks []Block, usage llm.Usage, reason string, stopped bool }
+
+// Block is a content block: text, a call (with whether its arguments
+// came yet), or a kind the client does not read (thinking is Reasoning).
+type Block = TextBlock{} | ThinkingBlock{} | CallBlock{Args bool} | OtherBlock{}
+
+// NewDecoding is a stream before its first event.
+func NewDecoding() Decoding { Decoding{blocks: []Block{}, usage: llm.Usage{Input: 0, Output: 0, CacheRead: 0, CacheWrite: 0}, reason: "", stopped: false} }
+
+// Decode is d after event e and the deltas e gives. An error event fails
+// as its type says; an event whose data is not the API's JSON fails
+// InvalidResponse.
+func Decode(d Decoding, e http.ServerEvent) (Decoding, []llm.Delta) fails llm.RateLimited | llm.Overloaded | llm.Unauthorized | llm.Refused | llm.Truncated | llm.Transport | llm.InvalidRequest | llm.InvalidResponse | llm.UnsupportedSchema {
+	if e.Event == "ping" {
+		return (d, []llm.Delta{})
+	}
+	let v = json.Decode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, e.Data) catch {
+	case _:
+		return llm.InvalidResponse{Reason: "anthropic: an event's data is not JSON: " + e.Event}
+	}
+	let kind = text(member(v, "type"))
+	if kind == "error" {
+		let x = member(v, "error")
+		return try raised(streamError(text(member(x, "type")), text(member(x, "message"))))
+	}
+	if kind == "message_start" {
+		return (Decoding{blocks: d.blocks, usage: used(d.usage, member(member(v, "message"), "usage")), reason: d.reason, stopped: d.stopped}, []llm.Delta{})
+	}
+	if kind == "message_delta" {
+		let reason = text(member(member(v, "delta"), "stop_reason"))
+		return (Decoding{blocks: d.blocks, usage: used(d.usage, member(v, "usage")), reason: if reason == "" { d.reason } else { reason }, stopped: d.stopped}, []llm.Delta{})
+	}
+	if kind == "message_stop" {
+		return (Decoding{blocks: d.blocks, usage: d.usage, reason: d.reason, stopped: true}, []llm.Delta{})
+	}
+	let i = count(member(v, "index"))
+	if kind == "content_block_start" {
+		let b = member(v, "content_block")
+		let bk = text(member(b, "type"))
+		let mut blocks = d.blocks
+		for _ in len(blocks)..i+1 {
+			blocks = blocks.Append(OtherBlock)
+		}
+		if bk == "tool_use" {
+			blocks[i] = CallBlock{Args: false}
+			return (Decoding{blocks: blocks, usage: d.usage, reason: d.reason, stopped: d.stopped}, []llm.Delta{llm.CallStart{Index: i, Id: text(member(b, "id")), Name: text(member(b, "name"))}})
+		}
+		blocks[i] = if bk == "text" { TextBlock } else { if bk == "thinking" { ThinkingBlock } else { OtherBlock } }
+		let first = text(member(b, "text"))
+		return (Decoding{blocks: blocks, usage: d.usage, reason: d.reason, stopped: d.stopped}, if bk == "text" && first != "" { []llm.Delta{llm.Text{Text: first}} } else { []llm.Delta{} })
+	}
+	if kind == "content_block_delta" {
+		let x = member(v, "delta")
+		let dk = text(member(x, "type"))
+		if dk == "text_delta" {
+			return (d, []llm.Delta{llm.Text{Text: text(member(x, "text"))}})
+		}
+		if dk == "thinking_delta" {
+			return (d, []llm.Delta{llm.Reasoning{Text: text(member(x, "thinking"))}})
+		}
+		if dk == "input_json_delta" {
+			let part = text(member(x, "partial_json"))
+			if part == "" || i >= len(d.blocks) {
+				return (d, []llm.Delta{})
+			}
+			let mut blocks = d.blocks
+			blocks[i] = CallBlock{Args: true}
+			return (Decoding{blocks: blocks, usage: d.usage, reason: d.reason, stopped: d.stopped}, []llm.Delta{llm.CallArgs{Index: i, Text: part}})
+		}
+		return (d, []llm.Delta{})
+	}
+	if kind == "content_block_stop" && i < len(d.blocks) {
+		match d.blocks[i] {
+		case CallBlock as c:
+			// A call with no input gives none of its JSON: its arguments
+			// are the empty object, as the whole message's input is.
+			let ends = if c.Args { []llm.Delta{llm.CallEnd{Index: i}} } else { []llm.Delta{llm.CallArgs{Index: i, Text: "{}"}, llm.CallEnd{Index: i}} }
+			return (d, ends)
+		case TextBlock, ThinkingBlock, OtherBlock:
+			return (d, []llm.Delta{})
+		}
+	}
+	(d, []llm.Delta{})
+}
+
+// Finish is the turn of a stream that ended after the events d holds,
+// whose deltas were ds: a stream with no message_stop is Truncated with
+// its text, and one that stopped with a call open, or with two calls of
+// one id, is a reply no client may take (InvalidResponse).
+func Finish(d Decoding, ds []llm.Delta) llm.Turn fails llm.Truncated | llm.InvalidResponse {
+	let f = llm.Fold(ds)
+	if !d.stopped {
+		return llm.Truncated{Text: f.Text}
+	}
+	if len(f.Open) > 0 {
+		return llm.InvalidResponse{Reason: "anthropic: the message stopped with a call open"}
+	}
+	for i, a in f.Calls {
+		for b in f.Calls[i+1:] {
+			if a.Id == b.Id {
+				return llm.InvalidResponse{Reason: "anthropic: two calls have the id " + a.Id}
+			}
+		}
+	}
+	llm.Turn{Text: f.Text, Calls: f.Calls, Stop: StopOf(d.reason), Usage: d.usage}
+}
+
+// used is u with each count v reports: message_start reports the input,
+// message_delta the output so far (and, from 2025, the input again), so
+// the last report of each count is its value.
+func used(u llm.Usage, v json.Value) llm.Usage {
+	llm.Usage{Input: counted(u.Input, member(v, "input_tokens")), Output: counted(u.Output, member(v, "output_tokens")), CacheRead: counted(u.CacheRead, member(v, "cache_read_input_tokens")), CacheWrite: counted(u.CacheWrite, member(v, "cache_creation_input_tokens"))}
+}
+
+// counted is v's count, or was when v is not a number.
+func counted(was int, v json.Value) int {
+	match v {
+	case json.Num:
+		count(v)
+	case json.Null, json.Boolean, json.Str, json.Array, json.Object:
+		was
+	}
+}
+
+// streamError is the failure an error event names (the API's error
+// types, as the statuses Classify reads).
+func streamError(kind string, message string) llm.Failure {
+	let why = "anthropic: " + kind + ": " + message
+	if kind == "overloaded_error" {
+		return llm.Overloaded
+	}
+	if kind == "rate_limit_error" {
+		return llm.RateLimited{After: None}
+	}
+	if kind == "authentication_error" || kind == "permission_error" {
+		return llm.Unauthorized
+	}
+	if kind == "invalid_request_error" || kind == "not_found_error" || kind == "request_too_large" {
+		return llm.InvalidRequest{Reason: why}
+	}
+	llm.Transport{Reason: why}
+}
+
+// raised is Decode failing with f.
+func raised(f llm.Failure) (Decoding, []llm.Delta) fails llm.RateLimited | llm.Overloaded | llm.Unauthorized | llm.Refused | llm.Truncated | llm.Transport | llm.InvalidRequest | llm.InvalidResponse | llm.UnsupportedSchema {
+	match f {
+	case llm.RateLimited as x:
+		x
+	case llm.Overloaded as x:
+		x
+	case llm.Unauthorized as x:
+		x
+	case llm.Refused as x:
+		x
+	case llm.Truncated as x:
+		x
+	case llm.Transport as x:
+		x
+	case llm.InvalidRequest as x:
+		x
+	case llm.InvalidResponse as x:
+		x
+	case llm.UnsupportedSchema as x:
+		x
+	}
+}
+
+// Streamed is body with "stream": true, the form that answers by events.
+func Streamed(body string) string { strings.Slice(body, 0, len(body)-1) + ",\"stream\":true}" }
+
+// statuses is every status: the stream's sink takes each body, so a
+// refused request keeps its headers (a 429's retry-after; gent gap 12).
+let statuses = allStatuses()
+
+func allStatuses() []int {
+	let mut out = []int{}
+	for s in 100..600 {
+		out = out.Append(s)
+	}
+	out
+}

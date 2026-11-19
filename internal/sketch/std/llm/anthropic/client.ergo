@@ -38,8 +38,7 @@ let Path = "/v1/messages"
 func Generate(c Client, r llm.Request) llm.Turn fails llm.RateLimited | llm.Overloaded | llm.Unauthorized | llm.Refused | llm.Truncated | llm.Transport | llm.InvalidRequest | llm.InvalidResponse | llm.UnsupportedSchema {
 	let body = try Body(r, c.Model, bound(c, r))
 	let key = c.Key.Reveal()
-	let sent = http.Request{Method: "POST", Path: Path, Query: []http.Field{}, Header: []http.Field{http.Field{Name: "x-api-key", Value: key}, http.Field{Name: "anthropic-version", Value: Version}, http.Field{Name: "content-type", Value: "application/json"}}, Body: http.Buffered{Text: body}}
-	let response = c.Net.Send(sent) catch {
+	let response = c.Net.Send(request(key, body)) catch {
 	case http.RequestFailed as f:
 		return llm.Transport{Reason: hide(key, "anthropic: the request failed: "+cause(f.Cause))}
 	}
@@ -49,12 +48,72 @@ func Generate(c Client, r llm.Request) llm.Turn fails llm.RateLimited | llm.Over
 	try Parse(response.Body)
 }
 
+// Stream asks for the message as events and gives put each delta as its
+// event arrives. Every status's body comes to the sink, so a refused
+// request keeps its headers and fails as Generate's would; a body that
+// ends before message_stop is Truncated with the text that came.
 func Stream(c Client, r llm.Request, put func(d llm.Delta) fails llm.SinkFailed) llm.Turn fails llm.RateLimited | llm.Overloaded | llm.Unauthorized | llm.Refused | llm.Truncated | llm.Transport | llm.InvalidRequest | llm.InvalidResponse | llm.UnsupportedSchema | llm.SinkFailed {
-	let t = try c.Generate(r)
-	for d in Deltas(t) {
-		try put(d)
+	let body = Streamed(try Body(r, c.Model, bound(c, r)))
+	let key = c.Key.Reveal()
+	let mut reader = http.NewEventReader()
+	let mut d = NewDecoding()
+	let mut ds = []llm.Delta{}
+	let mut head = []string{}
+	let mut kept = 0
+	let mut failed = []llm.Failure{}
+	let mut refused = false
+	let response = c.Net.SendInto(request(key, body), http.Statuses{Values: statuses}, func(part string) fails http.SinkFailed {
+		if kept < 4096 {
+			head = head.Append(part)
+			kept = kept + len(part)
+		}
+		let (next, events) = http.Feed(reader, part)
+		reader = next
+		for e in events {
+			let (after, out) = Decode(d, e) catch {
+			case f:
+				let failure llm.Failure = f
+				failed = failed.Append(failure)
+				return http.SinkFailed{Reason: "anthropic: the stream failed"}
+			}
+			d = after
+			for x in out {
+				put(x) catch {
+				case llm.SinkFailed:
+					refused = true
+					return http.SinkFailed{Reason: "anthropic: the caller's sink failed"}
+				}
+				ds = ds.Append(x)
+			}
+		}
+	}) catch {
+	case http.RequestFailed as f:
+		return llm.Transport{Reason: hide(key, "anthropic: the request failed: "+cause(f.Cause))}
+	case http.StatusRefused:
+		Unreachable("anthropic: the stream's sink takes every status")
+	case http.SinkFailed:
+		if refused {
+			return llm.SinkFailed
+		}
+		if len(failed) > 0 {
+			return try llm.Raise(failed[0])
+		}
+		return llm.Transport{Reason: "anthropic: the stream stopped"}
 	}
-	t
+	if response.Status != 200 {
+		return try llm.Raise(Classify(response.Status, http.Header(response.Header, "retry-after"), hide(key, errorMessage(strings.Join(head, "")))))
+	}
+	match http.End(reader) {
+	case Some[http.Truncated]:
+		return llm.Truncated{Text: llm.Fold(ds).Text}
+	case None:
+	}
+	try Finish(d, ds)
+}
+
+// request is the POST of body with key and the API's version.
+func request(key string, body string) http.Request {
+	http.Request{Method: "POST", Path: Path, Query: []http.Field{}, Header: []http.Field{http.Field{Name: "x-api-key", Value: key}, http.Field{Name: "anthropic-version", Value: Version}, http.Field{Name: "content-type", Value: "application/json"}}, Body: http.Buffered{Text: body}}
 }
 
 // bound is the most tokens a turn of r may have: the request's own when
@@ -188,6 +247,115 @@ func message(text string, names []string, reason string, u llm.Usage) string {
 	"{\"id\":\"msg_1\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-test\",\"content\":[" + strings.Join(content, ",") + "],\"stop_reason\":" + quote(reason) + ",\"stop_sequence\":null,\"usage\":{\"input_tokens\":\(u.Input),\"output_tokens\":\(u.Output),\"cache_read_input_tokens\":\(u.CacheRead),\"cache_creation_input_tokens\":\(u.CacheWrite)}}"
 }
 
+// events is the event stream of the message message(text, names,
+// reason, u) is: the text in one block, each call's input in two
+// partial_json parts, a ping, and the usage reported at the start and in
+// message_delta.
+func events(text string, names []string, reason string, u llm.Usage) string {
+	let mut out = []string{event("message_start", "{\"type\":\"message_start\",\"message\":{\"id\":\"msg_1\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[],\"model\":\"claude-test\",\"stop_reason\":null,\"usage\":{\"input_tokens\":\(u.Input),\"output_tokens\":1,\"cache_read_input_tokens\":\(u.CacheRead),\"cache_creation_input_tokens\":\(u.CacheWrite)}}}"), event("ping", "{\"type\":\"ping\"}")}
+	let mut i = 0
+	if text != "" {
+		out = out.Append(event("content_block_start", "{\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}"))
+		out = out.Append(event("content_block_delta", "{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":"+quote(text)+"}}"))
+		out = out.Append(event("content_block_stop", "{\"type\":\"content_block_stop\",\"index\":0}"))
+		i = 1
+	}
+	for k, n in names {
+		out = out.Append(event("content_block_start", "{\"type\":\"content_block_start\",\"index\":\(i),\"content_block\":{\"type\":\"tool_use\",\"id\":"+quote("toolu_"+n)+",\"name\":"+quote(n)+",\"input\":{}}}"))
+		out = out.Append(event("content_block_delta", "{\"type\":\"content_block_delta\",\"index\":\(i),\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"n\\\":\"}}"))
+		out = out.Append(event("content_block_delta", "{\"type\":\"content_block_delta\",\"index\":\(i),\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"\(k)}\"}}"))
+		out = out.Append(event("content_block_stop", "{\"type\":\"content_block_stop\",\"index\":\(i)}"))
+		i = i + 1
+	}
+	out = out.Append(event("message_delta", "{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":"+quote(reason)+",\"stop_sequence\":null},\"usage\":{\"output_tokens\":\(u.Output)}}"))
+	out = out.Append(event("message_stop", "{\"type\":\"message_stop\"}"))
+	strings.Join(out, "")
+}
+
+// event is one event of the stream.
+func event(kind string, data string) string { "event: " + kind + "\ndata: " + data + "\n\n" }
+
+// streams is whether r asks for the event stream.
+func streams(r http.Request) bool {
+	match r.Body {
+	case http.Buffered as b:
+		strings.Contains(b.Text, "\"stream\":true")
+	case http.BodyTooLarge, http.BodyReadFailed:
+		false
+	}
+}
+
+// answer is the API's 200 answer to r of that message: events when r
+// streams, else the message.
+func answer(r http.Request, text string, names []string, reason string, u llm.Usage) http.Response {
+	if streams(r) {
+		return http.Response{Status: 200, Header: []http.Field{http.Field{Name: "content-type", Value: "text/event-stream"}}, Body: events(text, names, reason, u)}
+	}
+	ok(message(text, names, reason, u))
+}
+
+// parts is a Net that answers status and body, in the parts the cuts
+// make (each cut taken modulo the body's length plus one; a cut at or
+// before the last one makes no part).
+type parts { status int, body string, cuts []int } implements http.Net
+
+func Send(p parts, r http.Request) http.Response fails http.RequestFailed { http.Response{Status: p.status, Header: []http.Field{}, Body: p.body} }
+
+func SendInto(p parts, r http.Request, accept http.Accept, put func(part string) fails http.SinkFailed) http.Response fails http.RequestFailed | http.StatusRefused | http.SinkFailed {
+	let n = len(p.body) + 1
+	let mut at = 0
+	for c in p.cuts {
+		let k = (c%n + n) % n
+		if k > at {
+			try put(strings.Slice(p.body, at, k))
+			at = k
+		}
+	}
+	if at < len(p.body) {
+		try put(strings.Slice(p.body, at, len(p.body)))
+	}
+	http.Response{Status: p.status, Header: []http.Field{}, Body: ""}
+}
+
+// over is the client of a Net that answers by p.
+func over(p parts) Client { Client{Net: p, Key: config.NewRedacted("k"), Model: "claude-test", MaxTokens: 64} }
+
+// ChunkingDoesNotMatter: the parts the event stream comes in change
+// neither the deltas Stream gives nor its turn.
+law ChunkingDoesNotMatter(drawnText string, drawn []string, cuts []int) {
+	let body = events(short(drawnText), two(drawn), "tool_use", llm.Usage{Input: 3, Output: 5, CacheRead: 0, CacheWrite: 1})
+	let mut whole = []llm.Delta{}
+	let mut cut = []llm.Delta{}
+	let a = over(parts{status: 200, body: body, cuts: []int{}}).Stream(ask("q"), func(d llm.Delta) fails llm.SinkFailed { whole = whole.Append(d) }) catch {
+	case llm.InvalidResponse:
+		return true
+	case _:
+		return false
+	}
+	let b = over(parts{status: 200, body: body, cuts: cuts}).Stream(ask("q"), func(d llm.Delta) fails llm.SinkFailed { cut = cut.Append(d) }) catch {
+	case _:
+		return false
+	}
+	a == b && whole == cut
+}
+
+// CutIsTruncated: a stream that ends before message_stop's event ends
+// fails Truncated, holding a prefix of the text the message says, and all
+// of it once the text's block came.
+law CutIsTruncated(drawnText string, at int) {
+	let text = short(drawnText)
+	let body = events(text, []string{"f"}, "tool_use", llm.Usage{Input: 1, Output: 1, CacheRead: 0, CacheWrite: 0})
+	let k = (at%len(body) + len(body)) % len(body)
+	let head = strings.Slice(body, 0, k)
+	let _ = over(parts{status: 200, body: head, cuts: []int{}}).Stream(ask("q"), func(d llm.Delta) fails llm.SinkFailed {}) catch {
+	case llm.Truncated as t:
+		return strings.HasPrefix(text, t.Text) && (!strings.Contains(head, "\"index\":1") || t.Text == text)
+	case _:
+		return false
+	}
+	false
+}
+
 // two is the first two of names, each short: the laws decode JSON in the
 // check-time evaluator, and more stays within no step budget (two calls
 // still show their order and a repeated id).
@@ -219,7 +387,7 @@ law ReplyIsTheTurn(drawnText string, drawn []string, reason int, u llm.Usage, st
 	let text = short(drawnText)
 	let names = two(drawn)
 	let why = reasons[(reason%len(reasons)+len(reasons))%len(reasons)]
-	let c = fake("k", func(r http.Request) http.Response { ok(message(text, names, why, u)) })
+	let c = fake("k", func(r http.Request) http.Response { answer(r, text, names, why, u) })
 	let mut want = []llm.Call{}
 	let mut twice = false
 	for i, n in names {
@@ -281,8 +449,10 @@ func drawnStatus(code int) int {
 // RateLimited (Safe) with its retry-after in milliseconds, 503 and 529
 // Overloaded (Safe), 408 and another 5xx Unknown, another 4xx Unsafe, and any
 // other status a reply the client cannot read (Unknown); Retry asks again
-// only after the first two kinds and the Unknown ones.
-law StatusIsClassed(code int, after int) {
+// only after the first two kinds and the Unknown ones. Stream's failures
+// are Generate's: its sink takes every status, so a 429 keeps its
+// retry-after (gent gap 12).
+law StatusIsClassed(code int, after int, streamed bool) {
 	let status = drawnStatus(code)
 	let wait = (after%1000 + 1000) % 1000
 	if status == 200 {
@@ -291,7 +461,9 @@ law StatusIsClassed(code int, after int) {
 	let c = fake("k", func(r http.Request) http.Response {
 		http.Response{Status: status, Header: []http.Field{http.Field{Name: "retry-after", Value: "\(wait)"}}, Body: "{\"type\":\"error\",\"error\":{\"type\":\"some_error\",\"message\":\"no\"}}"}
 	})
-	let _ = c.Generate(ask("q")) catch {
+	let _ = if streamed { c.Stream(ask("q"), func(d llm.Delta) fails llm.SinkFailed {}) } else { c.Generate(ask("q")) } catch {
+	case llm.SinkFailed:
+		return false
 	case f:
 		let got llm.Failure = f
 		let class = llm.SafetyOf(got)
