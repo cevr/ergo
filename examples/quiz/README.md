@@ -21,7 +21,7 @@ The program is a module of packages (`ergo.mod`: `module quiz`), in the Go layou
 
 | folder | what it holds |
 | --- | --- |
-| `quiz/` | The domain package. `catalogue.ergo` (`Item`, `Choice`, `Question`, `Set`, `Answer`, `Left`, `Kept`, `Narrows`, the sample set `Plants`), `machine.ergo` (`Quiz`, `Settled`, `Signal`, `Picked`, the typed refusals, `Settle`, `Begin`, `Step`), `sets.ergo` (`Sets`, the contract of a store of question sets, with two laws), `laws.ergo` (the `Picker` machine and its laws), `tests.ergo`. It is pure. |
+| `quiz/` | The domain package. `catalogue.ergo` (`Item`, `Choice`, `Question`, `Set`, `Answer`, `Left`, `Kept`, `Narrows`, the sample set `Plants`), `machine.ergo` (`Quiz`, `Settled`, `Signal`, `Picked`, the typed refusals, `Settle`, `Begin`, `Step`), `sets.ergo` (`Sets`, the contract of a store of question sets, with two laws), `picker.ergo` (the `Picker` machine and its laws), `tests.ergo`. It is pure. |
 | `memory/` | `Shelf`, the in-memory provider of `quiz.Sets`: `plants` and `teas`. |
 | `script/` | The line protocol: `Parse` (fails `BadLine`), `Show` and `Run`, the only function with capabilities (`Console`, `io.Stdin`, `quiz.Sets`). |
 | `cmd/quiz/` | The binary. `main.ergo` binds `let Live = context { quiz.Sets: memory.Shelf }` and the host's standard input, and is the only place that chooses them. |
@@ -33,7 +33,7 @@ The program is a module of packages (`ergo.mod`: `module quiz`), in the Go layou
 - **History in the state.** The answers are a stack in the state. `Back` pops one and calculates again from its question, so `Back` needs no saved earlier states.
 - **Ordered guards and typed refusals.** `Step` fails `NoSuchChoice | NoMatch | NothingToUndo | NoQuestion | NotShowing | NoSuchItem`. `script.turn` catches each by name and tells it.
 - **Exhaustive `match`.** Every rule names every variant of `Quiz`, `Settled`, `Signal` and `Decision`. The only `case _` arms are over a script word or a set name, which are strings.
-- **Laws.** `Picker` declares six laws after its entries (MU6, `laws.ergo`), run by `ergo test`. `law Settles never reaches Calculating` states the settle rule over every run: no start and no signal leaves the picker in the eventless state. The five laws with a body run over question sets and walks drawn from integers (`setOf`, `walk`), so that answers meet tags and questions repeat. All six are **sampled**, none is proved: a question set holds strings and integers, which cannot be listed, so `ergo test` runs 100 generated runs or cases of each (types.md Laws 10), and the reachability law starts from generated sets.
+- **Laws.** `Picker` declares six laws after its entries (MU6, `picker.ergo`), run by `ergo test`. `law Settles never reaches Calculating` states the settle rule over every run: no start and no signal leaves the picker in the eventless state. The five laws with a body run over question sets and walks drawn from integers (`setOf`, `walk`), so that answers meet tags and questions repeat. All six are **sampled**, none is proved: a question set holds strings and integers, which cannot be listed, so `ergo test` runs 100 generated runs or cases of each (types.md Laws 10), and the reachability law starts from generated sets.
   - `Settles`: `ok law Picker.Settles (100 runs)`.
   - `SettleIsStable`: `Settle` asks the first question that narrows and skips only ones that do not.
   - `BackUndoes`

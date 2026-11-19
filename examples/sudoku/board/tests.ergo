@@ -1,4 +1,4 @@
-// The board's tests: examples (the laws run in laws.ergo).
+// The board's tests: examples (the laws stand beside what they are about).
 
 let easy = "003020600900305001001806400008102900700000008006708200002609500800203009005010300"
 

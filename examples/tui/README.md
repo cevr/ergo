@@ -27,9 +27,9 @@ The program is a module of packages (`ergo.mod`: `module tui`), in the Go layout
 
 | folder | what it holds |
 | --- | --- |
-| `keys/` | `key.ergo`: `Key` (a union: `Up`, `Down`, `Return`, `Backspace`, `Escape`, `Interrupt`, `Char`), `Decode` of a terminal's bytes, `Encode`, `Script`, `Typed`; `laws.ergo` (`RoundTrip`, `DecodeTakesEveryText`), `tests.ergo`. |
-| `picker/` | The domain. `model.ergo`: `View`, `Mode = Browsing | Filtering`, `Choice = Picked | Cancelled`, `Step`, the machine `Picker`, `Visible`; `run.ergo`: `Run`, which keeps every mode as a frame and counts the rejected keys; `laws.ergo` (five laws), `tests.ergo` (scripted sessions). |
-| `screen/` | `frame.ergo`: `Frame`, `Header`, `Marked` (ANSI: clear, reverse video, CR LF); `laws.ergo` (`OneLineIsMarked`), `tests.ergo`. |
+| `keys/` | `key.ergo`: `Key` (a union: `Up`, `Down`, `Return`, `Backspace`, `Escape`, `Interrupt`, `Char`), `Decode` of a terminal's bytes, `Encode`, `Script`, `Typed`; the laws `RoundTrip` and `DecodeTakesEveryText`; `tests.ergo`. |
+| `picker/` | The domain. `model.ergo`: `View`, `Mode = Browsing | Filtering`, `Choice = Picked | Cancelled`, `Step`, the machine `Picker`, `Visible`; `run.ergo`: `Run`, which keeps every mode as a frame and counts the rejected keys; its laws stand in `run.ergo` and `model.ergo`; `tests.ergo` (scripted sessions). |
+| `screen/` | `frame.ergo`: `Frame`, `Header`, `Marked` (ANSI: clear, reverse video, CR LF); the law `OneLineIsMarked`; `tests.ergo`. |
 | `cmd/tui/` | The binary: flags, the host's streams, and the exit codes. |
 
 ## What it shows

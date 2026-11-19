@@ -17,7 +17,7 @@ raytrace W H SPP SEED OBJECTS WORKERS TILE > image.ppm
 
 ## Layout
 
-- `geom/`: vectors and rays (`vec.ergo`), the shapes, where a ray meets them and their boxes (`shape.ergo`), the tree (`tree.ergo`) and its law (`laws.ergo`).
+- `geom/`: vectors and rays (`vec.ergo`), the shapes, where a ray meets them and their boxes (`shape.ergo`), the tree and its law (`tree.ergo`).
 - `render/`: the stream (`rng.ergo`), materials, the path machine and `Trace` (`path.ergo`), the camera, pixels and tiles (`image.ergo`).
 - `world/`: the seeded scenes, and the image's laws.
 - `cmd/raytrace/main.ergo`: parses the job and writes the PPM to the host's standard output.

@@ -10,8 +10,8 @@ The program is a module of packages (`ergo.mod`: `module particles`), in the Go 
 
 | folder | what it holds |
 | --- | --- |
-| `world/` | The box, the domain package. `world.ergo` (`Particle`, `World` with construction authority, `Empty`, `Blank`, `Spawn`, `Energy`, the typed failures `BadSize`, `BadLoss`, `TooMany`), `step.ergo` (`Wall`, `Event`, `Step`, `Run`, `Tally`), `laws.ergo`, `tests.ergo`. Pure, except `Spawn`, which needs `Random`. |
-| `sim/` | The game. `machine.ergo` (`Game`, the `Phase` and `Input` unions, `Begin`, `Step`, the `Sim` machine, `Key`), `loop.ergo` (the contract `Screen` with its law, `Pace`, `Play`, the fixed-step loop), `laws.ergo`, `tests.ergo`. |
+| `world/` | The box, the domain package. `world.ergo` (`Particle`, `World` with construction authority, `Empty`, `Blank`, `Spawn`, `Energy`, the typed failures `BadSize`, `BadLoss`, `TooMany`), `step.ergo` (`Wall`, `Event`, `Step`, `Run`, `Tally`), `tests.ergo`; each law stands beside what it is about. Pure, except `Spawn`, which needs `Random`. |
+| `sim/` | The game. `machine.ergo` (`Game`, the `Phase` and `Input` unions, `Begin`, `Step`, the `Sim` machine, `Key`), `loop.ergo` (the contract `Screen` with its law, `Pace`, `Play`, the fixed-step loop), `tests.ergo`; each law stands beside what it is about. |
 | `render/` | The text: `Box` draws a box, `Status` the line under it. Pure. |
 | `term/` | `Screen`, the `sim.Screen` provider over an `io.Stdout` value: it clears a terminal before each frame. |
 | `memory/` | `Clock`, a `Scheduler` and `time.Clock` that moves on at once when the loop sleeps, a quarter late on every third frame; `Tape`, a `sim.Screen` that keeps its frames. |

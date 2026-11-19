@@ -131,7 +131,7 @@ Std `strings` and `strconv` work on text (wave std-1, unit G5a). They are pure f
 
 ## Slices, maps and cmp
 
-Std `slices`, `maps` and `cmp` (std-align S2a) follow Go's packages of the same names for names, argument order and meaning, and Effect's `Array` and `Order` where Go has no function. The std package `slice` is now `slices`, with no alias. `TestStdSlicesRuns` runs each function; the laws are in `slices/laws.ergo`, `maps/maps.ergo` and `cmp/cmp.ergo`, with their rows in [Std laws](#std-laws).
+Std `slices`, `maps` and `cmp` (std-align S2a) follow Go's packages of the same names for names, argument order and meaning, and Effect's `Array` and `Order` where Go has no function. The std package `slice` is now `slices`, with no alias. `TestStdSlicesRuns` runs each function; the laws are in `slices/slices.ergo`, `maps/maps.ergo` and `cmp/cmp.ergo`, with their rows in [Std laws](#std-laws).
 
 | Package | Signatures | Go body |
 | --- | --- | --- |
@@ -165,7 +165,7 @@ Std `slices`, `maps` and `cmp` (std-align S2a) follow Go's packages of the same 
 
 ## time
 
-Std `time` (std-align S2b) follows Go's `time` package for names and meaning, and Effect's `Clock` and `TestClock` for the capability and the test provider. `TestTimeRuns` (lower) runs each function; the laws are in `time/clock.ergo`, `time/laws.ergo` and `time/wire.ergo`, with their rows in [Std laws](#std-laws).
+Std `time` (std-align S2b) follows Go's `time` package for names and meaning, and Effect's `Clock` and `TestClock` for the capability and the test provider. `TestTimeRuns` (lower) runs each function; the laws are in `time/clock.ergo`, `time/time.ergo` and `time/wire.ergo`, with their rows in [Std laws](#std-laws).
 
 | Name | Signature | Go body |
 | --- | --- | --- |
@@ -440,7 +440,7 @@ Std `proof` and `totp` (MCP-AUTH-AGENT AU3) are second factors: a one-time code 
 
 ## rand
 
-Std `rand` (std-align S2c) follows Go's `math/rand/v2` for names and meaning, and Effect's `Random` for the capability and the seeded provider. The capability is the prelude's `Random`. `TestRandRuns` (lower) runs each function; the laws are in the prelude, `rand/source.ergo` and `rand/laws.ergo`, with their rows in [Std laws](#std-laws).
+Std `rand` (std-align S2c) follows Go's `math/rand/v2` for names and meaning, and Effect's `Random` for the capability and the seeded provider. The capability is the prelude's `Random`. `TestRandRuns` (lower) runs each function; the laws are in the prelude, `rand/source.ergo` and `rand/rand.ergo`, with their rows in [Std laws](#std-laws).
 
 | Name | Signature | Go body |
 | --- | --- | --- |

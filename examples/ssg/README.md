@@ -10,7 +10,7 @@ The program is a module of packages (`ergo.mod`: `module ssg`), in the Go layout
 
 | folder | what it holds |
 | --- | --- |
-| `site/` | The domain. `template.ergo` (the template language: `Template`, the `Node` union and `Parse`), `render.ergo` (`Value`, `Scope`, `Library` and `Render`), `escape.ergo` (`Escape`, `Unescape`, `Inert`), `page.ergo` (`Page`, front matter and `Markup`), `build.ergo` (`Build`, `Output`), `source.ergo` (`Source`, the contract it needs, with its laws), `laws.ergo` and `tests.ergo`. Only `Build` needs a capability: `Source`. |
+| `site/` | The domain. `template.ergo` (the template language: `Template`, the `Node` union and `Parse`), `render.ergo` (`Value`, `Scope`, `Library` and `Render`), `escape.ergo` (`Escape`, `Unescape`, `Inert`), `page.ergo` (`Page`, front matter and `Markup`), `build.ergo` (`Build`, `Output`), `source.ergo` (`Source`, the contract it needs, with its laws), and `tests.ergo`; each law stands beside what it is about. Only `Build` needs a capability: `Source`. |
 | `memory/` | `Source`, the in-memory provider of `site.Source`, and `Files`, an `fstest.Memory` holding given files, for tests. |
 | `files/` | `Read`, which walks a site folder into a `memory.Source` through `fs.Files`, and `Write`, which writes the pages through `fs.Writes`. |
 | `cmd/ssg/` | The binary. `main.ergo` reads the command line with std `flag`, binds the host's file system, standard output and arguments, and is the only place that chooses a provider. |
@@ -33,7 +33,7 @@ A page sees `title`, `url`, `body`, `meta` (its front matter, a record) and `pag
 - **Typed failures with their position.** `Parse` fails `Unclosed | Stray | BadTag`, `Render` fails `Unbound | NotAList | NotText | MissingTemplate | IncludeCycle`, each with the template and the line of its tag. `run` in `cmd/ssg` catches all eleven failures of the read and the build by name, with no `case _`, and prints one line per failure, such as `ssg: templates/nav.html:1: unclosed for`.
 - **Unions and exhaustive `match`.** The template is a `Node` union (`Lit | Var | Each | When | Include`), a variable's value a `Value` union (`Text | Record | List`), and the scope a persistent `Scope` union (`Top | Bound`): a loop binds its name in a new `Bound`, so nothing is changed in place and no name leaks out of a loop. Each `match` covers every variant.
 - **A contract with laws.** `site.Source` is an operation type with three member laws: `PagesAreSorted`, `ListedPagesRead` and `PageIsRepeatable`. `memory/tests.ergo` runs their checks against a `memory.Source`.
-- **Laws over the domain.** `site/laws.ergo` states `EscapingIsTotal` (every text has an escape with no markup, and the escape reads back), `VariablesAreEscaped` (`{{ v }}` is `Escape(v)`, `{{ raw v }}` is `v`) and `RenderingIsDeterministic` (one template over one scope renders one text every time: a record's fields are a Map, whose order is not fixed, so no rendering may read it in order).
+- **Laws over the domain.** The site's laws state `EscapingIsTotal` (every text has an escape with no markup, and the escape reads back), `VariablesAreEscaped` (`{{ v }}` is `Escape(v)`, `{{ raw v }}` is `v`) and `RenderingIsDeterministic` (one template over one scope renders one text every time: a record's fields are a Map, whose order is not fixed, so no rendering may read it in order).
 - **Providers chosen once.** `main` binds the host's file system; the tests bind an `fstest.Memory` and an `io.Recorder`.
 
 ## Run it

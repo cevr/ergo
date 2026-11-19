@@ -10,10 +10,10 @@ The program is a module of packages (`ergo.mod`: `module quota`), in the Go layo
 
 | folder | what it holds |
 | --- | --- |
-| `quota/` | The domain package. `table.ergo` (`Move`, `Record`, the typed failures `UnknownVolume`, `VolumeExists`, `BadFloor`, `BadSize`, `SameVolume`, `NoSpace`, `KeyReused`, `Unavailable`; `Table` with unexported fields, `Empty`, `Open`, `Apply`, `SizeOf`, `Total`, `IDs`), `store.ergo` (the contract `Store` with the laws `TotalIsKept`, `PostIsIdempotent`, `FloorHolds`), `laws.ergo` (the Table's laws, and `Sample`, `Day`, `Posted`), `tests.ergo`. Pure. |
-| `console/` | The console. `command.ergo` (the `Command` union, `Parse`, `ParseAll`, which fail `BadCommand`; `Gigabytes`, `Size`), `console.ergo` (`Do`, `Serve`, which need `quota.Store`), `laws.ergo`, `tests.ergo`. |
+| `quota/` | The domain package. `table.ergo` (`Move`, `Record`, the typed failures `UnknownVolume`, `VolumeExists`, `BadFloor`, `BadSize`, `SameVolume`, `NoSpace`, `KeyReused`, `Unavailable`; `Table` with unexported fields, `Empty`, `Open`, `Apply`, `SizeOf`, `Total`, `IDs`), `store.ergo` (the contract `Store` with the laws `TotalIsKept`, `PostIsIdempotent`, `FloorHolds`), `tests.ergo`; `table.ergo` also holds the Table's laws, and `Sample`, `Day`, `Posted`. Pure. |
+| `console/` | The console. `command.ergo` (the `Command` union, `Parse`, `ParseAll`, which fail `BadCommand`; `Gigabytes`, `Size`), `console.ergo` (`Do`, `Serve`, which need `quota.Store`), `tests.ergo`; the law stands in `command.ergo`. |
 | `memory/` | `Store`, a `quota.Store` over one Table in a `sync.Ref`; `Files`, an `fstest.Memory` holding given files, for tests. |
-| `file/` | `Journal`, a `quota.Store` over a journal file read and written through `fs.Files` and `fs.Writes`; `format.ergo` (`OpenLine`, `PostLine`, `Replay`, which fails `Corrupt`), `laws.ergo`, `tests.ergo`. |
+| `file/` | `Journal`, a `quota.Store` over a journal file read and written through `fs.Files` and `fs.Writes`; `format.ergo` (`OpenLine`, `PostLine`, `Replay`, which fails `Corrupt`, and the laws), `tests.ergo`. |
 | `cmd/quota/` | The binary: the flag `-journal`, and the one place that chooses the store, `memory.NewStore()` or `file.At(path, disk, disk)` over the host's `fs.NewHost()`. |
 
 ## What it shows

@@ -28,7 +28,7 @@ domain-search bench 1000             # the P11 workload (below)
   - The step reads the clock (`needs time.Clock`) and runs no request. It tells the host what to `Fetch`, what to `Cancel`, which URL to `Replace` and when to `ScrollToTop`. The host answers each fetch with `Loaded` or `Failed`, carrying the fetch's key.
   - The design is `models/domainsearch`. An answer is taken only while the cache holds its key as pending for that generation. A new query cuts the load in flight. A value is shown from the cache only while it is fresh.
   - The index of the rows shown is built again only by an answer, an order, a filter or a new route. A scroll or a resize never rebuilds it (law `ScrollKeepsIndex`, target P3).
-  - `laws.ergo` holds the host the laws run on, `Sim`, which uses a manual clock.
+  - `sim.ergo` holds the host the laws run on, `Sim`, which uses a manual clock.
     - `SearchFollowsModel` runs drawn scripts: keys, time, answers in any order (also answers to cut loads), changes to the server's data, scrolls, orders, filters, retries and navigations. After each step it checks the model's six invariants and that the URL follows the state.
     - The timed checks are the laws `RetryLoadsOnlyTheFailedRange` and `UrlFollowsState`, and the tests `BurstMakesOneSearch`, `SettledQueryMakesTwoRequests` and `WarmQueryMakesNone`, which run the edges of their ranges (the machine reads a wait only against the debounce and the freshness).
   - `stories.ergo` restates the stories. `receipts.ergo` holds the counted receipts P1, P6, P7 and P8.

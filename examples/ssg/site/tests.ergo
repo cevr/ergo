@@ -1,5 +1,5 @@
 // The domain's tests: examples of each form and failure and a whole
-// build over a fixed Source (the laws run in laws.ergo).
+// build over a fixed Source (the laws stand beside what they are about).
 
 import maps
 import slices

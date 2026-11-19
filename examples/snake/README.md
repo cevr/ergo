@@ -10,7 +10,7 @@ The program is a module of packages (`ergo.mod`: `module snake`), in the Go layo
 
 | folder | what it holds |
 | --- | --- |
-| `game/` | The domain. `world.ergo` (`Point`, `Dir`, `World`, `Cause`, the board's geometry and `PlaceFood`), `machine.ergo` (the `Mode` and `Signal` unions, `type Snake machine[Mode, Signal]`, `Step` and `Advance`), `laws.ergo` and `tests.ergo`. Only the food needs a capability: the prelude's `Random`. |
+| `game/` | The domain. `world.ergo` (`Point`, `Dir`, `World`, `Cause`, the board's geometry and `PlaceFood`), `machine.ergo` (the `Mode` and `Signal` unions, `type Snake machine[Mode, Signal]`, `Step` and `Advance`), and `tests.ergo`; each law stands beside what it is about. Only the food needs a capability: the prelude's `Random`. |
 | `screen/` | `Frame`, the text of a mode: the board with a border and a status line. Pure. |
 | `play/` | The drivers. `Script` reads one line of keys per tick; `Live` ticks on the `Scheduler`, with a task that reads keys into a `queue.Queue`. |
 | `cmd/snake/` | The binary. `main.ergo` reads the flags, seeds `Random`, binds the host's standard streams and `Scheduler`, and is the only place that chooses a provider. |

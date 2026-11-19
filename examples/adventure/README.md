@@ -10,8 +10,8 @@ The program is a module of packages (`ergo.mod`: `module adventure`), in the Go 
 
 | folder | what it holds |
 | --- | --- |
-| `world/` | The map, the domain package. `world.ergo` (the union `Dir`, `Opposite`, `ParseDir`, `Room`, `Exit` with the item it asks you to carry, `Place`, `World`, `RoomOf`, `ExitOf`, `Both`), `castle.ergo` (the six rooms), `laws.ergo`, `tests.ergo`. Pure. |
-| `game/` | The play. `command.ergo` (the union `Command`, `Parse` and its failures `Unknown`, `Missing`, `NoWay`, `Text`), `game.ergo` (`Game`, `Ending`, `Signal`, the failures `NoExit`, `Barred`, `NotHere`, `NotCarried`, the named row `Refusal`, the machine `Play` over `State = Exploring | Asking`, `Step`, `Moved`), `say.ergo` (what each step tells), `run.ergo` (`Run`, the only function with capabilities: `Console` and `io.Stdin`), `laws.ergo`, `tests.ergo`. |
+| `world/` | The map, the domain package. `world.ergo` (the union `Dir`, `Opposite`, `ParseDir`, `Room`, `Exit` with the item it asks you to carry, `Place`, `World`, `RoomOf`, `ExitOf`, `Both`), `castle.ergo` (the six rooms), `tests.ergo`; each law stands beside what it is about. Pure. |
+| `game/` | The play. `command.ergo` (the union `Command`, `Parse` and its failures `Unknown`, `Missing`, `NoWay`, `Text`), `game.ergo` (`Game`, `Ending`, `Signal`, the failures `NoExit`, `Barred`, `NotHere`, `NotCarried`, the named row `Refusal`, the machine `Play` over `State = Exploring | Asking`, `Step`, `Moved`), `say.ergo` (what each step tells), `run.ergo` (`Run`, the only function with capabilities: `Console` and `io.Stdin`), `tests.ergo`; each law stands beside what it is about. |
 | `cmd/adventure/` | The binary. `main.ergo` binds the host's `io.Stdin` and is the only place that chooses it. |
 
 ## What it shows

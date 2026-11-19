@@ -52,7 +52,7 @@ Tag: `default`. It is an original program, not a port. Its design is commonmark.
   - the block kinds `Kind`, the inline kinds `IKind`;
   - `Trust` (`Safe | Unsafe`);
   - `html.Node`, and the machine's `HtmlEnd`, `Seen` and `Ending`.
-- **Laws over whole documents** (`markdown/laws.ergo`):
+- **Laws over whole documents** (in `markdown/`, beside what each is about):
   - `EscapedPunctuationIsText`, `CodeSpanKeepsText`, `EntitiesAreTheirText`;
   - `BlankLineSeparates`: blocks of a pool joined by blank lines read as they read apart;
   - `DefinitionsAnywhere`: a definition before or after its link, in any case;
@@ -62,14 +62,14 @@ Tag: `default`. It is an original program, not a port. Its design is commonmark.
 
 ## Layout
 
-- `html/`: the output tree. `node.ergo` holds the union `Node`, the builders, `Url` with `Href` and `Trusted`, the writer, `Render`, `TextOf`, `Escape` and `Unescape`. `laws.ergo` holds `EscapeRoundTrip`, `EscapeHasNoMarkup`, `TextSurvivesRendering` and `HrefIsSafe`.
+- `html/`: the output tree. `node.ergo` holds the union `Node`, the builders, `Url` with `Href` and `Trusted`, the writer, `Render`, `TextOf`, `Escape` and `Unescape`. It also holds the laws `EscapeRoundTrip`, `EscapeHasNoMarkup`, `TextSurvivesRendering` and `HrefIsSafe`.
 - `markdown/`: the reader.
   - `blocks.ergo`: the block phase.
   - `rawhtml.ergo`: the HTML block machine and the tag scanners.
   - `inline.ergo`: the inline phase, links and references.
   - `entity.ergo` and `entities.ergo`: character references; the table is generated from Go's `html/entity.go` (BSD).
   - `render.ergo`: `Highlighter`, `Trust`, `Parse`, `Nodes`, `Render`.
-  - `laws.ergo`.
+  - Each law stands beside what it is about.
 - `workload/`: the receipts' document and its law.
 - `cmd/mdhtml/main.ergo`: the binary, the only place that chooses providers.
 - `testdata/commonmark-spec-9103e341/`: the specification at 0.31.2, unchanged, with its CC-BY-SA 4.0 license (`SOURCE` names the pin).

@@ -23,8 +23,8 @@ The program is a module of packages (`ergo.mod`: `module search`), in the Go lay
 
 | folder | what it holds |
 | --- | --- |
-| `search/` | The domain package. `contracts.ergo`: `Entry`, the typed failure `IndexDown`, and the contract `Index { All, Find fails IndexDown }` with its laws. `machine.ergo`: the state `Search`, `Signal`, `Output`, `NoSuchHit`, `Pause`, `Room`, `Latency`, the work `find`, the timer `Timer`, `Step`, and `type Finder machine[Search, Signal] { initial: Start, step: Step, after: Timer, work: find }`. `laws.ergo`: the step's own law. |
-| `memory/` | `Listing`, a `search.Index`. `laws.ergo` states the search's rules over the live actor, with `Listing` and a fresh manual clock. |
+| `search/` | The domain package. `contracts.ergo`: `Entry`, the typed failure `IndexDown`, and the contract `Index { All, Find fails IndexDown }` with its laws. `machine.ergo`: the state `Search`, `Signal`, `Output`, `NoSuchHit`, `Pause`, `Room`, `Latency`, the work `find`, the timer `Timer`, `Step`, and `type Finder machine[Search, Signal] { initial: Start, step: Step, after: Timer, work: find }`. `machine.ergo` also holds the step's own law. |
+| `memory/` | `Listing`, a `search.Index`. `listing.ergo` also states the search's rules over the live actor, with `Listing` and a fresh manual clock. |
 | `script/` | `Read` (fails `BadLine`), `Play`, which runs the search as an actor and gives its timeline, and `Run`, which needs `Console`, `io.Stdin`, `Scheduler` and `search.Index`. |
 | `cmd/search/` | The binary. `main.ergo` binds `let Live = context { search.Index: memory.Listing }`, a `time.Manual` for `Scheduler`, and the host's standard input. It is the only place that chooses them. |
 

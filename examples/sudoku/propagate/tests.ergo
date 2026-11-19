@@ -1,5 +1,5 @@
 // The fast solver's tests: known hard puzzles. ergo test runs the
-// board.Solver laws here, against Solver; its own law runs in laws.ergo.
+// board.Solver laws here, against Solver; its own law stands beside it.
 
 import sudoku/board
 import sudoku/naive

@@ -11,7 +11,7 @@ Tag: `default`. It is an original program on the shape of survey E7 (recursive c
   - `editor.ergo`: the `Editor` machine (`Choosing | Picking | Nested`); its `Nested` state's work starts a child `Editor` for the chosen part.
   - `hub.ergo`: the `Builder` machine. Its state is the record `Hub{Library, Units, Screen}`, whose `Screen` (`Browsing | Searching | Editing`) is a region of the state; `Editing`'s work starts the part's `Editor`.
   - `cluster.ergo`: the contract `Cluster` with its law `PlanCountsEveryUnit`.
-  - `laws.ergo`: the hub's and the editor's rules as laws.
+  - The hub's and the editor's rules are laws in `hub.ergo` and `editor.ergo`.
 - `parts/`: the parts library, as data.
 - `memory/`: `Cluster`, an in-memory provider of `stack.Cluster`, and a property that runs its law.
 - `screen/`: the line protocol. It runs the hub with `actor.StartMachine`, finds the open editors through the hosts kept in the states (`host.Get()`), and asks the innermost one. An entry is shown only after its work filled its host, so the screen waits for no editor to start.

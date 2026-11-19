@@ -21,10 +21,10 @@ The program is a module of packages (`ergo.mod`: `module deploys`), in the Go la
 
 | folder | what it holds |
 | --- | --- |
-| `deploys/` | The domain, with no HTTP or JSON in it. `deploy.ergo` (`Unit`, `Draft`, `Deploy`, `Validate`, `Total`, `Create`, `Apply`, the failure `Invalid`), `lifecycle.ergo` (`Status`, `Event`, `Step`, the machine `Lifecycle`, the failure `Conflict`), `store.ergo` (`Store`, the store contract with four laws, the failures `NotFound` and `Taken`), `laws.ergo` (the lifecycle and total laws), `tests.ergo`. |
+| `deploys/` | The domain, with no HTTP or JSON in it. `deploy.ergo` (`Unit`, `Draft`, `Deploy`, `Validate`, `Total`, `Create`, `Apply`, the failure `Invalid`), `lifecycle.ergo` (`Status`, `Event`, `Step`, the machine `Lifecycle`, the failure `Conflict`), `store.ergo` (`Store`, the store contract with four laws, the failures `NotFound` and `Taken`), `tests.ergo`; the lifecycle laws stand in `lifecycle.ergo` and the total law in `deploy.ergo`. |
 | `memory/` | `Table`, the in-memory `deploys.Store`. |
-| `api/` | The HTTP layer as plain functions over records: `message.ergo` (`Request`, `Response`, `Header`, `Problem`, `Reason`), `route.ergo` (`Route`, `RouteOf`), `codec.ergo` (`DraftOf`, `DeployJSON`, the failure `BadBody`), `handle.ergo` (`Handle`), `laws.ergo`. |
-| `http1/` | The HTTP/1.1 text: `format.ergo` (`ReadRequest`, `WriteRequest`, `WriteResponse`, the failure `Garbled`), `serve.ergo` (`Serve`, one connection), `laws.ergo`. |
+| `api/` | The HTTP layer as plain functions over records: `message.ergo` (`Request`, `Response`, `Header`, `Problem`, `Reason`), `route.ergo` (`Route`, `RouteOf`), `codec.ergo` (`DraftOf`, `DeployJSON`, the failure `BadBody`), `handle.ergo` (`Handle`); each law stands beside what it is about. |
+| `http1/` | The HTTP/1.1 text: `format.ergo` (`ReadRequest`, `WriteRequest`, `WriteResponse`, the failure `Garbled`), `serve.ergo` (`Serve`, one connection); the laws stand in `format.ergo`. |
 | `cmd/deploys/` | The binary: it binds the memory `Table` and the host's streams, and is the only place that chooses them. |
 
 ## What it shows

@@ -3,7 +3,7 @@
 // every event encode(v, w) writes; Replay is a provider of the Reader that
 // gives a list of events back in the order decode[T](r) asks for them. A
 // test encodes into Events and decodes from Replay to see a type's wire
-// form, and the laws of this package (laws.ergo) hold the round trip of
+// form, and the laws of this package (in this file) hold the round trip of
 // the derived codec: decode[T](Replay(encode(v))) is v.
 //
 // Replay reads integers across kinds as a format would: Int takes an

@@ -10,9 +10,9 @@ The program is a module of packages (`ergo.mod`: `module kvstore`), in the Go la
 
 | folder | what it holds |
 | --- | --- |
-| `kv/` | The domain. `store.ergo` (`Store`, the contract, with six laws, and the failures `Missing` and `Broken`), `checks.ergo` (one function per law, which each provider's tests call), `entries.ergo` (`Entry`, `Snapshot`, `Lookup`), `command.ergo` (`Command`, `Parse`, the failures `Unknown` and `Usage`), `session.ergo` (`Exec`, `Answer`, `Session`, `One`), `laws.ergo` (the laws of `Parse`), `tests.ergo`. |
+| `kv/` | The domain. `store.ergo` (`Store`, the contract, with six laws, and the failures `Missing` and `Broken`), `checks.ergo` (one function per law, which each provider's tests call), `entries.ergo` (`Entry`, `Snapshot`, `Lookup`), `command.ergo` (`Command`, `Parse`, the failures `Unknown` and `Usage`), `session.ergo` (`Exec`, `Answer`, `Session`, `One`), `tests.ergo`. |
 | `memory/` | `Table`, the in-memory `kv.Store` (`table.ergo`); `Full`, an `fs.Writes` of a full disk over an `fstest.Memory` (`full.ergo`). The tests' files are std's `fstest.Memory`. |
-| `file/` | `Log`, the `kv.Store` in a log file: `record.ergo` (`Record`, `Encode`, `Decode`, `Replay`, `Compacted`), `log.ergo` (`Log`, `Open`), `laws.ergo`, `tests.ergo`. |
+| `file/` | `Log`, the `kv.Store` in a log file: `record.ergo` (`Record`, `Encode`, `Decode`, `Replay`, `Compacted`), `log.ergo` (`Log`, `Open`), `tests.ergo`; each law stands beside what it is about. |
 | `cmd/kvstore/` | The binary. `main.ergo` reads the command line with std `flag`, chooses the store, binds the host's file system and streams, and is the only place that chooses a provider. |
 
 ## What it shows

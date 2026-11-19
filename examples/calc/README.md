@@ -21,10 +21,10 @@ The program is a module of packages (`ergo.mod`: `module calc`), in the Go layou
 | folder | what it holds |
 | --- | --- |
 | `ast/` | The language. `expr.ergo` (the union `Expr` of eight variants, `Op`, `Type`, precedence and names), `print.ergo` (`Print`, with the fewest parentheses), `scope.ergo` (`Scope`, a list of typed variables), `gen.ergo` (`Gen`, `GenAny` and `Samples`, the generators the laws draw from), `tests.ergo`. |
-| `syntax/` | `lex.ergo` (`Token`, `Lex`, the failure `BadChar`), `parse.ergo` (precedence climbing over a `*parser` borrow; `Unexpected`, `TooBig`, the row `Failure`), `laws.ergo`, `tests.ergo`. |
-| `typing/` | `check.ergo` (`Check`; `Mismatch`, `Unbound`, the row `Failure`), `laws.ergo` (`Sound`), `tests.ergo`. |
+| `syntax/` | `lex.ergo` (`Token`, `Lex`, the failure `BadChar`), `parse.ergo` (precedence climbing over a `*parser` borrow; `Unexpected`, `TooBig`, the row `Failure`; the laws `RoundTrip` and, in `lex.ergo`, `ColumnsIncrease`), `tests.ergo`. |
+| `typing/` | `check.ergo` (`Check`; `Mismatch`, `Unbound`, the row `Failure`; the law `Sound`), `tests.ergo`. |
 | `eval/` | `eval.ergo` (`Value`, `Eval`, `Apply`, `Run` and its `Outcome`; `DivByZero`, `Stuck`, `Unset`), `tests.ergo`. |
-| `opt/` | `fold.ergo` (the operation type `Optimizer` with two laws, its providers `Folder` and `Keep`, `Fold`), `laws.ergo`, `tests.ergo`. |
+| `opt/` | `fold.ergo` (the operation type `Optimizer` with two laws, its providers `Folder` and `Keep`, `Fold`, and the laws `FoldIsIdempotent` and `FoldNeverGrows`), `tests.ergo`. |
 | `repl/` | The line protocol: `Answer` (parse, check, optimize, run) and `Run`, the only function that reads and writes. |
 | `cmd/calc/` | The binary. `main.ergo` reads the flags and binds the host's streams, the input (the host's or the `-e` text) and the `Optimizer` that `-fold` chooses. |
 

@@ -30,7 +30,7 @@ The program is a module of packages (`ergo.mod`: `module idletimer`), in the Go 
 
 | folder | what it holds |
 | --- | --- |
-| `display/` | The domain package. It is pure. `policy.ergo`: `Policy`, `Standard`, `Check` (fails `BadPolicy`). `machine.ergo`: `Screen`, `Session`, the state `Display`, `Signal`, `Event`, `Begin`, `WaitFor`, `Timer` and `Step`. `laws.ergo`: `type Idler machine[Display, Signal] { initial: Begin, step: Step, after: Timer, … }` and its laws. `policies.ergo`: `Policies`, the contract of a store of policies, with two laws. Also `tests.ergo`. |
+| `display/` | The domain package. It is pure. `policy.ergo`: `Policy`, `Standard`, `Check` (fails `BadPolicy`). `machine.ergo`: `Screen`, `Session`, the state `Display`, `Signal`, `Event`, `Begin`, `WaitFor`, `Timer` and `Step`. `idler.ergo`: `type Idler machine[Display, Signal] { initial: Begin, step: Step, after: Timer, … }` and its laws. `policies.ergo`: `Policies`, the contract of a store of policies, with two laws. Also `tests.ergo`. |
 | `memory/` | `Fixed`, the in-memory provider of `display.Policies`: `lobby` and `library`. |
 | `script/` | `Read` (fails `BadLine`), `WithTicks`, `Upto` (on `time.Clock` and `Scheduler`) and `Run`, the only function with outside capabilities (`Console`, `io.Stdin`, `display.Policies`, and the clock). |
 | `cmd/idle-timer/` | The binary. `main.ergo` binds `let Live = context { display.Policies: memory.Fixed }`, the host's standard input and a `testing.VirtualClock` for `time.Clock` and `Scheduler`. It is the only place that chooses them. |
@@ -45,7 +45,7 @@ The program is a module of packages (`ergo.mod`: `module idletimer`), in the Go 
 - **One clock.** `machines.RunTimed` reads the `time.Clock` and `Scheduler` of its context, as every sleep does (runtime.md, Machines 9.6). The laws bind a fresh `testing.VirtualClock` for each run, and `main` binds one for the program, so a script of hours replays in no wall time and no host clock is read.
 - **Exhaustive `match`.** Each state's step is a `match` that names all eleven signals. The only `case _` arms are over a script word or a display name, which are strings.
 - **Typed failures.** `BadPolicy`, `NoSuchDisplay` and `BadLine`. `Step` itself never refuses: a signal that means nothing in a state is `Ignore`.
-- **Laws.** `Idler` declares ten laws after its entries (MU6, `laws.ergo`), run by `ergo test`.
+- **Laws.** `Idler` declares ten laws after its entries (MU6, `idler.ergo`), run by `ergo test`.
   - **Proved** (types.md Laws 10): three laws over one step take a `Session`, a `Signal` and a `bool`, types that can be listed, so `ergo test` runs every value and reports `proved`:
     - `OnlyIdlePrompts`: in a session, only the `Idle` timer brings the prompt, on every screen and assist mode (`proved: all 84 cases`).
     - `EndsAreTold`: no state of a session ends it in silence; every move to `Suspended` is an `Emit` (`proved: all 168 cases`).

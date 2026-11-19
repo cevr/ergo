@@ -1,5 +1,5 @@
 // The Table's tests: a day worked by hand and each refusal (the laws run
-// in laws.ergo).
+// in table.ergo).
 
 // refusal is the name of the failure of t in b, or "posted".
 func refusal(b Table, t Move) string {

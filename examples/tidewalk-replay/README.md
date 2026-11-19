@@ -19,7 +19,7 @@ The program is a module of packages (`ergo.mod`: `module tidewalk`), in the Go l
 
 | folder | what it holds |
 | --- | --- |
-| `walk/` | The game, the domain package. `level.ergo` (the level and its cells), `moves.ergo` (the `Move` commands and the `Moves` brand), `game.ergo` (the `Game` state), `events.ergo` (the `Event` facts, `Decide` and `Evolve`), `machine.ergo` (`Step` and the `Tidewalk` machine), `laws.ergo`, `tests.ergo`, and `replays.ergo`, the `Library` contract it needs. It is pure: no function needs a capability. |
+| `walk/` | The game, the domain package. `level.ergo` (the level and its cells), `moves.ergo` (the `Move` commands and the `Moves` brand), `game.ergo` (the `Game` state), `events.ergo` (the `Event` facts, `Decide` and `Evolve`), `machine.ergo` (`Step` and the `Tidewalk` machine), `tests.ergo`, and `replays.ergo`, the `Library` contract it needs. It is pure: no function needs a capability. |
 | `frame/` | The text frame of a state: `Show` and `Result`. |
 | `memory/` | `Fixed`, the in-memory provider of `walk.Library`: the four replays. |
 | `cmd/tidewalk-replay/` | The binary. `main.ergo` binds the context, `let Live = context { walk.Library: memory.Fixed }`, and is the only place that chooses a provider. |

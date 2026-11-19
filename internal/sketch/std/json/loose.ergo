@@ -458,7 +458,7 @@ func looseClose(f *looseFixer) {
 	f.fixes = f.fixes.Append(Closed{Start: start, End: end, Depth: depth, String: f.quote >= 0})
 }
 
-// looseCodec reads the laws' sample record (laws.ergo's up).
+// looseCodec reads the laws' sample record (up, beside the laws in json.ergo).
 func looseCodec() Codec[up] { Codec[up]{MaxBytes: 0, MaxDepth: 0} }
 
 // StrictTextsAgree: on strict JSON, DecodeLoose is Decode with no fix:

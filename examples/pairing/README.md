@@ -8,7 +8,7 @@ Tag: `default`. It is an original program on the shape of survey E5 (a total ste
 
 - `ergo.mod`: `module pairing`.
 - `pad/`: the digit pad, a small pure machine (`Press`) that the flow keeps in a field of its state (the region pattern). Laws: `DigitsRegionTotal`, `EraseUndoesDigit`.
-- `pair/`: the domain. `devices.ergo` declares the contract the flow needs, the operation type `Devices` with its laws `CheckIsStable` and `TagIsStable`. `flow.ergo` declares the states, the signals, the machine `Pair` with `initial`, `step`, `after` and `work`, and the eventless `Settle`. `laws.ergo` states the flow's rules as laws over the step.
+- `pair/`: the domain. `devices.ergo` declares the contract the flow needs, the operation type `Devices` with its laws `CheckIsStable` and `TagIsStable`. `flow.ergo` declares the states, the signals, the machine `Pair` with `initial`, `step`, `after` and `work`, and the eventless `Settle`. `flow.ergo` also states the flow's rules as laws over the step.
 - `memory/`: `Devices`, an in-memory provider of `pair.Devices`, and properties that run the `Devices` laws against it.
 - `screen/`: the line protocol. It parses the script, runs `Pair` as an actor with `actor.StartMachine`, asks it each touch and key, feeds it the tag reader with `actor.Feed`, waits for the screen with `actor.WaitFor`, and prints the end with `actor.ExitOf`.
 - `cmd/pairing/main.ergo`: the binary, the only place that chooses the providers (the directory, a `time.Manual` clock, the host's standard input).

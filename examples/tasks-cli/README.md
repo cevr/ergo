@@ -19,10 +19,10 @@ The program is a module of packages (`ergo.mod`: `module taskscli`; `module task
 
 | folder | what it holds |
 | --- | --- |
-| `tasks/` | The domain. `task.ergo` (`Task`, the unions `Priority` and `State`, their names), `board.ergo` (`Board`, the store contract with four laws, and the failures `NotFound`, `AlreadyClosed`, `Broken`), `checks.ergo` (one function per `Board` law, which each provider's tests call), `view.ergo` (`Which`, `View`, `Before`), `laws.ergo` (the listing laws), `tests.ergo`. |
+| `tasks/` | The domain. `task.ergo` (`Task`, the unions `Priority` and `State`, their names), `board.ergo` (`Board`, the store contract with four laws, and the failures `NotFound`, `AlreadyClosed`, `Broken`), `checks.ergo` (one function per `Board` law, which each provider's tests call), `view.ergo` (`Which`, `View`, `Before`), `tests.ergo`. |
 | `memory/` | `Board`, the in-memory `tasks.Board`, its tasks in a `sync.Ref`. The file Board's tests use `fstest.Memory`. |
-| `file/` | `Board`, the `tasks.Board` in a text file: `line.ergo` (`Encode`, `Decode`, the failure `Corrupt`), `board.ergo`, `laws.ergo` (`RoundTrip`, `OneLine`), `tests.ergo`. |
-| `cli/` | The command line: `command.ergo` (`Cmd`, a union, and `Commands`, parsed by std `flag.ParseCommand`), `run.ergo` (`Run`), `render.ergo` (text and JSON), `confirm.ergo` (the `[y/N]` prompt), `completion.ergo` (bash, zsh and fish scripts), `laws.ergo`, `tests.ergo`. |
+| `file/` | `Board`, the `tasks.Board` in a text file: `line.ergo` (`Encode`, `Decode`, the failure `Corrupt`), `board.ergo`, `tests.ergo`; the laws `RoundTrip` and `OneLine` stand in `line.ergo`. |
+| `cli/` | The command line: `command.ergo` (`Cmd`, a union, and `Commands`, parsed by std `flag.ParseCommand`), `run.ergo` (`Run`), `render.ergo` (text and JSON), `confirm.ergo` (the `[y/N]` prompt), `completion.ergo` (bash, zsh and fish scripts), `tests.ergo`; each law stands beside what it is about. |
 | `cmd/tasks-cli/` | The binary: it binds the file `Board` on the host's file system and the host's streams, and is the only place that chooses them. |
 
 ## What it shows

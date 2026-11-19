@@ -10,7 +10,7 @@ The program is a module of packages (`ergo.mod`: `module csvreport`), in the Go 
 
 | folder | what it holds |
 | --- | --- |
-| `report/` | The domain. `readings.ergo`: `Reading`, `Load` (streams std `csv.Rows`, stops at the first bad record: `csv.ParseError \| MissingColumn \| BadNumber`), `ParseHundredths`, `Hundredths`. `group.ergo`: the unions `Keep` (`Every`, `AtSite`, `AtLeast`) and `Key` (`BySite`, `ByDevice`), `Filter`, `Group`, `Total` (a fold), `Table`. `source.ergo`: the operation type `Source` (`Read` fails `Missing \| Unreadable`; law `ReadIsRepeatable`) and `Report`, which needs it. `laws.ergo` (five laws), `tests.ergo`. |
+| `report/` | The domain. `readings.ergo`: `Reading`, `Load` (streams std `csv.Rows`, stops at the first bad record: `csv.ParseError \| MissingColumn \| BadNumber`), `ParseHundredths`, `Hundredths`. `group.ergo`: the unions `Keep` (`Every`, `AtSite`, `AtLeast`) and `Key` (`BySite`, `ByDevice`), `Filter`, `Group`, `Total` (a fold), `Table`. `source.ergo`: the operation type `Source` (`Read` fails `Missing \| Unreadable`; law `ReadIsRepeatable`) and `Report`, which needs it. Its five laws stand beside `Load` and the grouping. `tests.ergo`. |
 | `memory/` | `Shelf`, the `report.Source` provider of fixed entries (`Readable \| Broken`). |
 | `files/` | `Load`: reads the named files through `fs.Files` into a `memory.Shelf`, once, at the start. |
 | `cmd/csvreport/` | The binary: std `flag` for the command line, the host's file system, and the only place that chooses the providers. |

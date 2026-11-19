@@ -10,8 +10,8 @@ The program is a module of packages (`ergo.mod`: `module sudoku`), in the Go lay
 
 | folder | what it holds |
 | --- | --- |
-| `board/` | The domain. `grid.ergo` (`Grid` with construction authority, `Parse` with the typed failures `BadLength` and `BadCell`, `At`, `With`, `OfCells`, `Line`, `Picture`), `rules.ergo` (`Units`, `Peers`, `Consistent`, `Solves`, the failure `Unsolvable`, and the operation type `Solver` with four laws), `sample.ergo` (solved grids and puzzles from a seed), `laws.ergo`, `tests.ergo`. |
-| `propagate/` | The fast solver: candidate sets as bits, propagation (a cell with one digit left places it; a unit with one place left for a digit places it), and search on copies at the cell with the fewest digits. A dead end is the typed failure `Contradiction`, and the search backtracks by catching it. `laws.ergo`: `AgreesWithNaive`. |
+| `board/` | The domain. `grid.ergo` (`Grid` with construction authority, `Parse` with the typed failures `BadLength` and `BadCell`, `At`, `With`, `OfCells`, `Line`, `Picture`), `rules.ergo` (`Units`, `Peers`, `Consistent`, `Solves`, the failure `Unsolvable`, and the operation type `Solver` with four laws), `sample.ergo` (solved grids and puzzles from a seed), `tests.ergo`; each law stands beside what it is about. |
+| `propagate/` | The fast solver: candidate sets as bits, propagation (a cell with one digit left places it; a unit with one place left for a digit places it), and search on copies at the cell with the fewest digits. A dead end is the typed failure `Contradiction`, and the search backtracks by catching it. `solver.ergo` also holds the law `AgreesWithNaive`. |
 | `naive/` | The reference solver: plain backtracking cell by cell over a `*[]int`, short enough to be the definition of a solution. |
 | `cmd/sudoku/` | The binary. It binds `board.Solver` to `propagate.Solver` (context `Fast`) or `naive.Solver` (context `Reference`), and is the only place that chooses one. |
 

@@ -10,9 +10,9 @@ The program is a module of packages (`ergo.mod`: `module forge`), in the Go layo
 
 | folder | what it holds |
 | --- | --- |
-| `forge/` | The forge, a domain package. `ore.ergo` (the contract `Assayer`, which tells an ore's worth, with the laws `TakesOnlyGrades` and `IsRepeatable`; `Grades`), `machine.ergo` (`Slot`, the `State`, `Signal` and `Event` unions, the typed failures `NotEnough`, `NoStock`, `NoSuchSlot`, `Busy`, `Unlit`, `BadOre` and their row `Refusal`; `Decide`, `Evolve`, `Apply`, `Step`, the `Forge` machine, whose input is the slots, `Deadline`), `laws.ergo`, `tests.ergo`. Pure. |
-| `light/` | The crossing light, a domain package. `light.ergo` (the `Light` and `Cue` unions, `Step`, the `Crossing` machine, `Deadline`, `Follows`), `laws.ergo`, `tests.ergo`. Pure. |
-| `drive/` | The script and the clock. `script.ergo` (`Item`, `ParseScript`, which fails `BadLine`; `Duration`), `run.ergo` (`Both`, `CatchUp`, `Deliver`, `Run`, `Summary`), `laws.ergo`, `tests.ergo`. Pure, except that an ore goes through `forge.Assayer`. |
+| `forge/` | The forge, a domain package. `ore.ergo` (the contract `Assayer`, which tells an ore's worth, with the laws `TakesOnlyGrades` and `IsRepeatable`; `Grades`), `machine.ergo` (`Slot`, the `State`, `Signal` and `Event` unions, the typed failures `NotEnough`, `NoStock`, `NoSuchSlot`, `Busy`, `Unlit`, `BadOre` and their row `Refusal`; `Decide`, `Evolve`, `Apply`, `Step`, the `Forge` machine, whose input is the slots, `Deadline`, and the laws), `tests.ergo`. Pure. |
+| `light/` | The crossing light, a domain package. `light.ergo` (the `Light` and `Cue` unions, `Step`, the `Crossing` machine, `Deadline`, `Follows`, and the laws), `tests.ergo`. Pure. |
+| `drive/` | The script and the clock. `script.ergo` (`Item`, `ParseScript`, which fails `BadLine`; `Duration`), `run.ergo` (`Both`, `CatchUp`, `Deliver`, `Run`, `Summary`, and the laws), `tests.ergo`. Pure, except that an ore goes through `forge.Assayer`. |
 | `memory/` | `Ores`, a `forge.Assayer` over a table in memory, and `Standard()`, the ores the machine takes. |
 | `cmd/forge/` | The binary: the flags (std `flag`), the rack, and the context that binds `memory.Standard()` as the assayer and the host's input and output. |
 

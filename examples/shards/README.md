@@ -12,7 +12,7 @@ Tag: `default`. It is an original program on the shape of survey E6 (nested chil
   - `shards.ergo`: the parent machine `Shards` (`Staging | Writing | RollingBack | Summary`), its step, its summary timer and its work.
   - `runner.ergo`: the child machine `Runner`; its work starts a `Writer` child per share.
   - `writer.ergo`: the grandchild machine `Writer`, with a work that asks the target and a 30 s timer.
-  - `laws.ergo`: the rules of the three machines as laws, and `refusing`, a target for the laws.
+  - The rules of the three machines are laws beside them, in `shards.ergo`, `targets.ergo` (with `refusing`, a target for the laws) and `runner.ergo`.
 - `memory/`: `Targets`, an in-memory provider of `shards.Targets`, and properties that run the `Targets` laws against it.
 - `console/`: the line protocol: it parses the script, runs `Shards` with `actor.StartMachine`, asks it each signal, waits with `actor.WaitFor` and prints the end with `actor.ExitOf`.
 - `cmd/shards/main.ergo`: the binary, the only place that chooses the providers.

@@ -19,7 +19,7 @@ A module of packages (`ergo.mod`: `module pureeval`), in the Go layout:
 
 | folder | what it holds |
 | --- | --- |
-| `limit/` | The domain package. It is pure. `bucket.ergo`: `Bucket`, `Cost`, `Verdict`, `New`, `Refill`, `Decide`, `Apply`, `Text`. `laws.ergo`: four top-level laws. `tests.ergo`: two tests with no parameters, which are examples. |
+| `limit/` | The domain package. It is pure. `bucket.ergo`: `Bucket`, `Cost`, `Verdict`, `New`, `Refill`, `Decide`, `Apply`, `Text`. It also holds four top-level laws. `tests.ergo`: two tests with no parameters, which are examples. |
 | `cmd/pure-eval/` | The binary. It reads the script from standard input and prints each verdict. It is the only part with a capability. |
 
 ## What it shows

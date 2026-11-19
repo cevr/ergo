@@ -1,7 +1,7 @@
 // Log's own tests: its file's form, a corrupt line, a model check against
 // memory.Table and Open's clean-up. ergo test runs the kv.Store laws on
 // Log itself, each case on a NewLog over its own fstest.Memory, and the
-// laws of laws.ergo as they are.
+// laws of record.ergo and log.ergo as they are.
 
 import fstest
 import kvstore/kv

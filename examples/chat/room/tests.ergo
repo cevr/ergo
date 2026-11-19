@@ -1,4 +1,4 @@
-// The room's tests: examples (the laws run in laws.ergo).
+// The room's tests: examples (the laws stand in room.ergo).
 
 import time
 

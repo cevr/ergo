@@ -42,7 +42,7 @@ A reader never sees the columns. `flat.ViewOf(t, id)` is a `View`, a small union
 
 ## What it shows
 
-- **A dense form with its plain form beside it** (NORTH_STAR, laws). `flat/laws.ergo` holds the flat tree to package `tree`:
+- **A dense form with its plain form beside it** (NORTH_STAR, laws). `flat/parse.ergo` holds the flat tree to package `tree`:
   - `FlatEqualsTree`: both printed forms of every generated value read flat as `tree` reads them, with the same stats.
   - `FailsWhereTheTreeFails`: a text with a byte changed fails flat where it fails in the tree, with the same failure.
   - `PrintRoundTrips`.

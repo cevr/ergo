@@ -19,8 +19,8 @@ Tag: `default`. It is an original program, a neutral re-creation of a common pat
 
 | folder | what it holds |
 | --- | --- |
-| `fetch/` | The domain package. `file.ergo`: `Chunk`, the failures `NotFound` and `TimedOut`, the contract `Source { Chunk fails NotFound \| TimedOut }` with its laws, the state `File`, `Signal`, `End`, `Backoff`, the work `fetching`, `Timer`, `Step` and the machine `Download`. `manager.ergo`: the manager's state `Manager`, `Order`, the failure `Closed`, `Report`, `StepManager`, the work `hosting` (it starts the file's child) and the machine `Downloader`. `laws.ergo`: the file's and the manager's rules. |
-| `memory/` | `Server`, a `fetch.Source`. `laws.ergo`: the live rules over the manager and its children. |
+| `fetch/` | The domain package. `file.ergo`: `Chunk`, the failures `NotFound` and `TimedOut`, the contract `Source { Chunk fails NotFound \| TimedOut }` with its laws, the state `File`, `Signal`, `End`, `Backoff`, the work `fetching`, `Timer`, `Step` and the machine `Download`. `manager.ergo`: the manager's state `Manager`, `Order`, the failure `Closed`, `Report`, `StepManager`, the work `hosting` (it starts the file's child) and the machine `Downloader`. The file's and the manager's rules are laws beside them. |
+| `memory/` | `Server`, a `fetch.Source`. `server.ergo` also holds the live rules over the manager and its children. |
 | `script/` | `Read` (fails `BadLine`), `View` and `Play`, which runs the manager as an actor on a manual clock and watches each file's child. |
 | `cmd/downloads/` | The binary. It binds `fetch.Source` to `memory.NewServer()` and `Scheduler` to the manual clock that `Play` moves. It is the only place that chooses them. |
 

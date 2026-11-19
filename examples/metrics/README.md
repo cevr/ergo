@@ -20,8 +20,8 @@ Samples are `AT VALUE` lines, `AT` in Unix milliseconds, in time order; blank li
 
 ## Layout
 
-- `series/`: the data. `sample.ergo` (`Sample`, `Parse`, `Stamp` needs `time.Clock`), `calendar.ergo` (`Period`, `DayOf`, `Days`, `Calendar`), `window.ergo` (`Tumbling`, `Bucket`, `Sliding` with `Add`, `Count`, `Sum`, `Mean`, and `Percentile`), `laws.ergo` (the window laws and the seeded `Run` they draw from), `tests.ergo`.
-- `alert/`: `limiter.ergo` (`Policy`, `Signal`, `State`, `Step`, `Event`, the `Limiter` machine, whose input is the policy, `Drive`), `laws.ergo`, `tests.ergo`.
+- `series/`: the data. `sample.ergo` (`Sample`, `Parse`, `Stamp` needs `time.Clock`), `calendar.ergo` (`Period`, `DayOf`, `Days`, `Calendar`), `window.ergo` (`Tumbling`, `Bucket`, `Sliding` with `Add`, `Count`, `Sum`, `Mean`, and `Percentile`), `tests.ergo`; `window.ergo` also holds the window laws and the seeded `Run` they draw from, and `calendar.ergo` its own law.
+- `alert/`: `limiter.ergo` (`Policy`, `Signal`, `State`, `Step`, `Event`, the `Limiter` machine, whose input is the policy, `Drive`, and the laws), `tests.ergo`.
 - `cmd/metrics/main.ergo`: the binary. It binds the host's arguments and standard input in `main`'s context and is the only place that chooses them; the alert policy (2 a minute) and the smoothing width (10 s) are its constants.
 
 ## Cases

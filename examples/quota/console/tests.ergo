@@ -1,5 +1,5 @@
 // The console's tests: space, the command reader and a day at the
-// console on a memory store (the law runs in laws.ergo).
+// console on a memory store (the law stands in command.ergo).
 
 import quota/quota
 import quota/memory

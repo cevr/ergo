@@ -18,7 +18,7 @@
 // Transform, Filter, Fold, IndexFunc, Collect, Sorted, Values, Max, Min,
 // Ascend, Items, Len, At, BinarySearch, Contains, Index and Equal are Ergo
 // (NP4f), and Take and Slice are the slice operations xs.TakeAt(i) and
-// xs.Slice(i, j) (PRIM-4). laws.ergo states the algebra; the ledger in
+// xs.Slice(i, j) (PRIM-4). The laws in this file state the algebra; the ledger in
 // stdlib.md names the Go test that runs each law until #162.
 
 import cmp

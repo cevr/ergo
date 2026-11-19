@@ -35,7 +35,7 @@ Unpack refuses a stream with `Corrupt{Offset, Reason}`, and checks in this order
 
 ## Layout
 
-- `lz/`: the codec. `format.ergo` (the format, the failures), `pack.ergo` (the chain and the parse), `unpack.ergo` (the decoder), `frame.ergo` (the frame machine), `walk.ergo` (the steps of a stream, for the laws), `laws.ergo`, `source.ergo` (the `Source` contract and its law).
+- `lz/`: the codec. `format.ergo` (the format, the failures), `pack.ergo` (the chain and the parse), `unpack.ergo` (the decoder), `frame.ergo` (the frame machine), `walk.ergo` (the steps of a stream, for the laws), `source.ergo` (the `Source` contract and its law).
 - `corpus/`: the seeded inputs (SplitMix64): text, 16-byte records, zeros and noise.
 - `mapped/`: `Source` over the host's files, mapped read-only. `memory/`: `Source` over texts in memory.
 - `cmd/lzpack/main.ergo`: binds `mapped` over `fs.NewHost()` and the host's standard output.

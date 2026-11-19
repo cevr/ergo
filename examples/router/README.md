@@ -23,8 +23,8 @@ The program is a module of packages (`ergo.mod`: `module router`), in the Go lay
 
 | folder | what it holds |
 | --- | --- |
-| `route/` | The domain package. `table.ergo`: `Route`, `Table`, `Change`, `Request`, `Answer`, the typed failure `Unknown`, and the contract `Registry { Check fails Unknown }` with its laws. `machine.ergo`: the router's state `Router`, its `Signal`, `Settle`, `Step` and the machine `Routing`, with its work: `Applying` checks with the registry, `Idle` starts a courier per lane in the lane's host. `couriers.ergo`: the courier machine `Couriers`, `Lane` and `LaneOf`. `laws.ergo`: the step's rules. |
-| `memory/` | `Directory`, a `route.Registry`, with an arm for a dropped check. `laws.ergo`: the live rules over the actors. |
+| `route/` | The domain package. `table.ergo`: `Route`, `Table`, `Change`, `Request`, `Answer`, the typed failure `Unknown`, and the contract `Registry { Check fails Unknown }` with its laws. `machine.ergo`: the router's state `Router`, its `Signal`, `Settle`, `Step` and the machine `Routing`, with its work: `Applying` checks with the registry, `Idle` starts a courier per lane in the lane's host. `couriers.ergo`: the courier machine `Couriers`, `Lane` and `LaneOf`. The step's rules are laws in `machine.ergo` and `table.ergo`. |
+| `memory/` | `Directory`, a `route.Registry`, with an arm for a dropped check. `directory.ergo` also holds the live rules over the actors. |
 | `script/` | `Read` (fails `BadLine`), `Recover` (the journal's replay), `Open` (the supervised durable router) and `Play`. |
 | `cmd/router/` | The binary: it binds `route.Registry` to a `memory.Directory`, the journal to std's `journal/memory`, and `Scheduler` to a manual clock that no one moves. It is the only place that chooses them. |
 

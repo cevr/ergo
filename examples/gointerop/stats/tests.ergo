@@ -1,4 +1,4 @@
-// The summary's tests: examples (the laws run in laws.ergo).
+// The summary's tests: examples (the laws stand in stats.ergo).
 
 test SummaryOfAKnownList {
 	let s = try Summarize([]float64{2, 4, 4, 4, 5, 5, 7, 9})

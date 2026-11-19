@@ -1,4 +1,4 @@
-// The cache's tests: examples (the laws run in laws.ergo and model.ergo).
+// The cache's tests: examples (the laws stand in cache.ergo and model.ergo).
 
 import slices
 

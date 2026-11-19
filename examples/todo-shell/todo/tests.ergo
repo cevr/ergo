@@ -1,5 +1,5 @@
 // The list's tests: examples and one property. ergo test runs the laws of
-// laws.ergo itself (#162).
+// the laws beside the list (#162).
 
 test AddKeepsOrder {
 	let l = Of([]string{"milk", "eggs"}).Add("bread")

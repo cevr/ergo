@@ -10,8 +10,8 @@ The program is a module of packages (`ergo.mod`: `module todoshell`), in the Go 
 
 | folder | what it holds |
 | --- | --- |
-| `todo/` | The list, the domain package. `list.ergo` (`Item`, `List` with construction authority, `Add`, `AddNote`, `Complete`, `Reopen`, `Drop`, `At`, the typed failure `NoSuchItem`), `laws.ergo`, `tests.ergo`. It is pure. |
-| `shell/` | The line protocol. `mode.ergo` (the `Mode` union and its prompts), `command.ergo` (what each mode reads, and the failures `Unknown`, `BadNumber`, `MissingText`), `events.ergo` (`Event`, `Decide`, `Evolve`), `machine.ergo` (`Signal`, `Step`, the `Shell` machine, `Apply`, `Next`), `say.ergo` (the text of each event), `run.ergo` (`Run`, the only function with capabilities: `Console`, `io.Stdin`, `io.Stdout`), `laws.ergo`, `tests.ergo`. |
+| `todo/` | The list, the domain package. `list.ergo` (`Item`, `List` with construction authority, `Add`, `AddNote`, `Complete`, `Reopen`, `Drop`, `At`, the typed failure `NoSuchItem`), `tests.ergo`; each law stands beside what it is about. It is pure. |
+| `shell/` | The line protocol. `mode.ergo` (the `Mode` union and its prompts), `command.ergo` (what each mode reads, and the failures `Unknown`, `BadNumber`, `MissingText`), `events.ergo` (`Event`, `Decide`, `Evolve`), `machine.ergo` (`Signal`, `Step`, the `Shell` machine, `Apply`, `Next`), `say.ergo` (the text of each event), `run.ergo` (`Run`, the only function with capabilities: `Console`, `io.Stdin`, `io.Stdout`), `tests.ergo`; each law stands beside what it is about. |
 | `cmd/todo-shell/` | The binary. `main.ergo` binds the host's `io.Stdin` and `io.Stdout` and is the only place that chooses them. |
 
 ## What it shows

@@ -10,9 +10,9 @@ The program is a module of packages (`ergo.mod`: `module jobq`), in the Go layou
 
 | folder | what it holds |
 | --- | --- |
-| `jobs/` | The domain package. `job.ergo` (`Job`, the `Result` union `Ok \| Transient \| Fatal`, `Policy`, `Backoff`, `Scripted`, and the contract `Worker` with the law `IsRepeatable`), `life.ergo` (the `Phase`, `Signal` and `Outcome` unions, `Step`, the `Life` machine), `script.ergo` (`Script`, the demo `Worker`), `laws.ergo`, `tests.ergo`. Pure. |
+| `jobs/` | The domain package. `job.ergo` (`Job`, the `Result` union `Ok \| Transient \| Fatal`, `Policy`, `Backoff`, `Scripted`, and the contract `Worker` with the law `IsRepeatable`), `life.ergo` (the `Phase`, `Signal` and `Outcome` unions, `Step`, the `Life` machine), `script.ergo` (`Script`, the demo `Worker`), `tests.ergo`; each law stands beside what it is about. Pure. |
 | `limit/` | The token bucket: `Bucket`, `Full`, `Refill`, `Take`, `NextAt`, `Tokens`, on a time it is given. Pure. |
-| `sched/` | The queue on a virtual clock: `Config`, the `Event` union, `Run`, which jumps from one event to the next; `laws.ergo` (`Load`, `Shape`, `Ran`, `InFlight` and the laws), `tests.ergo`. Pure, except that each try's result comes from `jobs.Worker`. |
+| `sched/` | The queue on a virtual clock: `Config`, the `Event` union, `Run`, which jumps from one event to the next; `engine.ergo` (`Run`, and `Load`, `Shape`, `Ran`, `InFlight` and the laws), `tests.ergo`. Pure, except that each try's result comes from `jobs.Worker`. |
 | `pool/` | The queue on real tasks: a `queue.Queue` of jobs, worker tasks (`task.Go`), a pacer task that refills a queue of tokens (Go's buffered-channel limiter), and a queue of `Report`s. The same `jobs.Life` machine decides each retry. |
 | `cmd/jobq/` | The binary: the flags, the job reader, the timeline and report text, and the context that binds `jobs.Script` and the host's scheduler. |
 

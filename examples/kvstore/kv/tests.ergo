@@ -1,4 +1,4 @@
-// The domain's tests: Parse's examples (its laws run in laws.ergo). The
+// The domain's tests: Parse's examples (its laws stand in command.ergo). The
 // Store laws run in the tests of each provider, in memory and file.
 
 import slices

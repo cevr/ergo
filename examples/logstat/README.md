@@ -36,9 +36,9 @@ The program is a module of packages (`ergo.mod`: `module logstat`), in the Go la
 
 | folder | what it holds |
 | --- | --- |
-| `access/` | The log's domain. `request.ergo` (`Request`, the union `Class` of status classes, `Path`), `parse.ergo` (`Parse` over a `*scanner` borrow, and its failures `Missing`, `BadNumber`, `BadTime`, `BadRequest`, `Trailing`, each with a column), `problem.ergo` (the union `Problem` of those failures, `ColumnOf`, `Describe`), `format.ergo` (`Format`, the inverse of `Parse`, `Seconds`, `Valid`), `gen.ergo` (`Plain`, which makes a generated request Valid, and `Damaged`, which breaks its line, for the laws), `laws.ergo`, `tests.ergo`. |
-| `stats/` | The arithmetic, with no log in it. `percentile.ergo` (`Percentiles` over a `slices.Ascending`, `Mean`), `count.ergo` (`Tally`, `Rank`), `laws.ergo`, `tests.ergo`. |
-| `report/` | `summary.ergo` (the union `Key` that `-by` names, `Summary`, `Summarize`), `text.ergo` (the union `Style`, `Write`, `Text`), `json.ergo` (`Encode`, `Quote`, over std json's `Text`), `laws.ergo`, `tests.ergo`. |
+| `access/` | The log's domain. `request.ergo` (`Request`, the union `Class` of status classes, `Path`), `parse.ergo` (`Parse` over a `*scanner` borrow, and its failures `Missing`, `BadNumber`, `BadTime`, `BadRequest`, `Trailing`, each with a column), `problem.ergo` (the union `Problem` of those failures, `ColumnOf`, `Describe`), `format.ergo` (`Format`, the inverse of `Parse`, `Seconds`, `Valid`), `gen.ergo` (`Plain`, which makes a generated request Valid, and `Damaged`, which breaks its line, for the laws), `tests.ergo`; each law stands beside what it is about. |
+| `stats/` | The arithmetic, with no log in it. `percentile.ergo` (`Percentiles` over a `slices.Ascending`, `Mean`), `count.ergo` (`Tally`, `Rank`), `tests.ergo`; each law stands beside what it is about. |
+| `report/` | `summary.ergo` (the union `Key` that `-by` names, `Summary`, `Summarize`), `text.ergo` (the union `Style`, `Write`, `Text`), `json.ergo` (`Encode`, `Quote`, over std json's `Text`), `tests.ergo`; each law stands beside what it is about. |
 | `cmd/logstat/` | The binary. `main.ergo` reads the flags, reads each file (or standard input) line by line, tells the bad lines, and binds the host's streams and files. Its tests run `run` over an `io.Input`, an `io.Recorder` and a Files provider of three files. |
 
 ## What it shows
