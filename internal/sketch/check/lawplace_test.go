@@ -14,14 +14,18 @@ import (
 // function is no subject, so the placed row reports), lawloc-any-file
 // (the file check accepts every file, so the misplaced rows pass) and
 // lawloc-helper-is-subject (a helper pins the law to its own file) and
-// lawloc-reports-over-errors (S115 beside another diagnostic). It checks
-// through check, as every package is checked.
+// lawloc-reports-over-errors (S115 beside another diagnostic),
+// lawloc-nothing-misplaced (a law naming nothing of its package reports)
+// and lawloc-dependency-reported (a required module's package reports). It
+// checks through check, as every package is checked; a row marked dep
+// checks as a required module's package does (ModuleImporter).
 func TestLawPlacement(t *testing.T) {
 	ints := "type Ints []int\n\nfunc New(n int) Ints { Ints{n} }\n"
 	sum := "func Sum(xs Ints) int {\n\tlet mut s = 0\n\tfor x in xs {\n\t\ts = s + x\n\t}\n\ts\n}\n"
 	for _, row := range []struct {
 		name  string
 		files [][2]string
+		dep   bool
 		want  string
 	}{
 		{
@@ -47,6 +51,13 @@ func TestLawPlacement(t *testing.T) {
 			files: [][2]string{{"a.ergo", ints}, {"b.ergo", "law AddCommutes(a int, b int) { a + b == b + a }\n"}},
 		},
 		{
+			// The misplaced row in a required module's package: its user
+			// cannot edit it, so no S115.
+			name:  "in a dependency",
+			files: [][2]string{{"a.ergo", ints}, {"b.ergo", sum}, {"laws.ergo", "law SumOfOne(xs Ints) { xs.Sum() == xs.Sum() }\n"}},
+			dep:   true,
+		},
+		{
 			// Another diagnostic first: no S115 beside it.
 			name:  "over an error",
 			files: [][2]string{{"a.ergo", ints}, {"b.ergo", "law AddCommutes(a int, b int) { a + b == b + a }\n\nfunc bad() int { \"s\" }\n"}},
@@ -62,7 +73,11 @@ func TestLawPlacement(t *testing.T) {
 			f.Name = nf[0]
 			files = append(files, f)
 		}
-		_, ds := check("main", files, nil, nil, Options{})
+		var imp Importer
+		if row.dep {
+			imp = ModuleImporter(moduleStub{})
+		}
+		_, ds := check("main", files, imp, nil, Options{})
 		var got []string
 		for _, d := range ds {
 			got = append(got, fmt.Sprintf("%s:%d:%d+%d %s %s", files[d.File].Name, d.Line, d.Column, d.Length, d.Code, d.Message))
@@ -71,4 +86,14 @@ func TestLawPlacement(t *testing.T) {
 			t.Errorf("%s:\n\tgot  %s\n\twant %s", row.name, strings.Join(got, "\n\t     "), row.want)
 		}
 	}
+}
+
+// moduleStub is the importer a required module's package is checked with
+// in TestLawPlacement: std, no Go bindings, no embedded files.
+type moduleStub struct{}
+
+func (moduleStub) Import(path string) (*Package, error) { return Std.Import(path) }
+func (moduleStub) GoBindings() *GoBindings              { return NewGoBindings(nil) }
+func (moduleStub) ResolveEmbed(*syntax.File, string, bool) ([]EmbedFile, error) {
+	return nil, fmt.Errorf("no embedded files")
 }
