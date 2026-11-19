@@ -104,7 +104,7 @@ func Stream(c Client, r llm.Request, put func(d llm.Delta) fails llm.SinkFailed)
 	if response.Status != 200 {
 		return try llm.Raise(Classify(response.Status, http.Header(response.Header, "retry-after"), hide(key, errorMessage(strings.Join(head, "")))))
 	}
-	match http.End(reader) {
+	match reader.End() {
 	case Some[http.Truncated]:
 		return llm.Truncated{Text: llm.Fold(ds).Text}
 	case None:
