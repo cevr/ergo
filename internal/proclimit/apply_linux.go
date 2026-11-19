@@ -73,8 +73,10 @@ func start(cmd *exec.Cmd, limit uint64) error {
 	cmd.Path = "/proc/self/exe"
 	cmd.Args = append([]string{args[0], boundMarker, strconv.FormatUint(limit, 10), strconv.Itoa(fd), path}, args...)
 	cmd.ExtraFiles = append(extra[:len(extra):len(extra)], write)
+	attr := cmd.SysProcAttr
+	dieWithStarter(cmd)
 	err = cmd.Start()
-	cmd.Path, cmd.Args, cmd.ExtraFiles = path, args, extra
+	cmd.Path, cmd.Args, cmd.ExtraFiles, cmd.SysProcAttr = path, args, extra, attr
 	write.Close()
 	if err != nil {
 		return err
@@ -101,6 +103,27 @@ func start(cmd *exec.Cmd, limit uint64) error {
 		return &os.PathError{Op: "fork/exec", Path: path, Err: errno}
 	}
 	return fmt.Errorf("the bound helper reported %q", failed[:])
+}
+
+// dieWithStarter gives the program SIGKILL as its parent-death signal
+// (prctl PR_SET_PDEATHSIG, which the bound helper's exec keeps), unless
+// cmd asks for another: a program ends when the process that started it
+// dies, however it dies. A test binary that go test's -timeout stops, or
+// that is killed, runs no cleanup, and its programs were reparented and
+// ran on (a stduihost a lower law test started ran 28 hours, wf10
+// 2026-11-19). The signal follows the thread that started the program;
+// a Go thread ends only under a goroutine that locked it and returned, so
+// a caller that starts programs from such a goroutine must keep it
+// running while they run. start puts cmd's own SysProcAttr back.
+func dieWithStarter(cmd *exec.Cmd) {
+	attr := syscall.SysProcAttr{}
+	if cmd.SysProcAttr != nil {
+		attr = *cmd.SysProcAttr
+	}
+	if attr.Pdeathsig == 0 {
+		attr.Pdeathsig = syscall.SIGKILL
+	}
+	cmd.SysProcAttr = &attr
 }
 
 // boundExec is the helper's body: raise the score, set the limit, exec the

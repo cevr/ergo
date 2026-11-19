@@ -63,6 +63,17 @@
       "to": "if false {",
       "rule": "The limit error of a span-queue fault names the Go runtime bug, so a reader does not take it for a clean out-of-memory report.",
       "killers": ["internal/proclimit:TestQueueFaultIsNamed"]
+    },
+    {
+      "name": "starter-death-ignored",
+      "origin": "wf10 LY PROC-LEAK",
+      "file": "internal/proclimit/apply_linux.go",
+      "from": "\tif attr.Pdeathsig == 0 {\n\t\tattr.Pdeathsig = syscall.SIGKILL\n\t}\n",
+      "to": "",
+      "rule": "A program Start starts ends when the process that started it dies (parent-death signal): a killed or timed-out test binary leaves no program running (a stduihost ran 28 hours, 2026-11-19).",
+      "killers": [
+        "internal/proclimit:TestProgramDiesWithItsStarter"
+      ]
     }
   ]
 }
