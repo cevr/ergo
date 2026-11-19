@@ -53,6 +53,8 @@ var (
 	_ = declarePrograms("TestFSRootTreeAgreesWithHost", entryProgram("fsRoot", fsRootProgram))
 	_ = declarePrograms("TestTimeCivilMatchesGo", entryProgram("timeCivil", timeCivilProgram))
 	_ = declarePrograms("TestStdCivilMatchesModel", entryProgram("civilModel", civilModelProgram))
+	_ = declarePrograms("TestStdCookieMatchesGo", entryProgram("cookie", cookieProgram))
+	_ = declarePrograms("TestStdCookieLawsRun", testBuildProgram("stdcookie", stdCookieLawsProbe))
 	_ = declarePrograms("TestStdCivilLawsRun", testBuildProgram("stdcivil", stdCivilLawsProbe))
 	_ = declarePrograms("TestStdTzMatchesGo", entryProgram("tzModel", tzModelProgram))
 	_ = declarePrograms("TestStdCivilFormatMatchesGo", entryProgram("civilFormat", civilFormatProgram))

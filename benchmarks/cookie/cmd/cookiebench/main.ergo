@@ -1,0 +1,57 @@
+// cookiebench is STD-SURVEY SM1's receipt probe: std http's ParseCookie
+// over Cookie headers, against Go's http.ParseCookie and the hand floor in
+// ../../testdata/control; a workload per kind in ../../KIND (go run
+// ./scripts/opcount -control -rounds 5 benchmarks/cookie/KIND).
+//
+//	cookiebench bench KIND N
+//
+// One unit is one header parsed: the cookies' name and value lengths are
+// summed, so a parse whose result went unread cannot be dropped.
+
+import http
+import os
+import strconv
+
+// headers are the parsed Cookie headers, as browsers send them: a
+// session alone, a session with analytics pairs, a quoted value, and a
+// long one of several pairs.
+let headers = []string{
+	"session=7f3a9c2e41b04d6e8a5f",
+	"session=7f3a9c2e41b04d6e8a5f; _ga=GA1.2.123456789.1700000000; theme=dark",
+	"prefs=\"lang=en,tz=UTC\"; sid=abc",
+	"a=1; b=2; c=3; d=4; e=5; csrf=Zm9vYmFyYmF6.c2lnbmF0dXJl; remember=yes; locale=en-CA",
+}
+
+func parsed(s string) int {
+	let cs = http.ParseCookie(s) catch {
+	case http.BadCookie:
+		return -1
+	}
+	let mut n = 0
+	for c in cs {
+		n = n + len(c.Name) + len(c.Value)
+	}
+	n
+}
+
+func bench(n int) int {
+	let mut t = 0
+	for i in 0..n {
+		t = t + parsed(headers[i & 3])
+	}
+	t
+}
+
+func main() fails os.Exit needs Console | Ambient {
+	with context { os.Process: os.NewHost() } {
+		let args = os.Process.Args()
+		if len(args) != 3 {
+			return os.Exit{Code: 2, Message: "usage: cookiebench bench KIND N"}
+		}
+		let n = strconv.Atoi(args[2]) catch {
+		case strconv.Malformed, strconv.OutOfRange:
+			return os.Exit{Code: 2, Message: "cookiebench: N is not a count"}
+		}
+		Console.Println("\(bench(n))")
+	}
+}

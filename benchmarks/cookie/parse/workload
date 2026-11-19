@@ -1,0 +1,7 @@
+# scripts/opcount: `cookiebench bench parse N` parses N Cookie headers
+# (STD-SURVEY SM1), four forms in turn; the cost of one header is the
+# slope between the two sizes. The control is Go's http.ParseCookie.
+unit header
+sizes 409600 2457600
+args bench parse {n}
+control benchmarks/cookie/testdata/control
