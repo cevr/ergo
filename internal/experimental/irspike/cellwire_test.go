@@ -42,11 +42,18 @@ func TestIRCellWritersMatchSource(t *testing.T) {
 		text := GenerateCellWire(uint64(seed))
 		replay := "replay: ERGO_IRSPIKE_SEED=" + itoa(seed) + " ERGO_IRSPIKE_SEEDS=1 go test -run TestIRCellWritersMatchSource ./internal/experimental/irspike"
 		dir := t.TempDir()
-		file := filepath.Join(dir, "p.ergo")
-		if err := os.WriteFile(file, []byte(text), 0o644); err != nil {
+		// The program is a package's second file, after CellWireLead: its
+		// codec writers are placed in file 1 (examples gent, JOBS-ICE r3).
+		prog := filepath.Join(dir, "prog")
+		if err := os.Mkdir(prog, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		u, err := Load(file)
+		for name, data := range map[string]string{"a.ergo": CellWireLead, "p.ergo": text} {
+			if err := os.WriteFile(filepath.Join(prog, name), []byte(data), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		u, err := Load(prog)
 		if err != nil {
 			t.Fatalf("seed %d: the program does not check: %v\n%s", seed, err, text)
 		}
