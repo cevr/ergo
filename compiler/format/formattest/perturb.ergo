@@ -1,0 +1,194 @@
+import compiler/syntax
+import go strconv
+import rand
+import strings
+
+// Lexeme is one token or comment of a source: its byte span and whether
+// it is a line comment.
+type Lexeme { Start int, End int, Line bool }
+
+// lexemes are src's tokens and comments in source order, without EOF and
+// the semicolons a newline implies (they cover no byte), or None when the
+// scan fails.
+func lexemes(src string) Option[[]Lexeme] {
+	let s = syntax.Scan(src)
+	if s.Failed {
+		return None
+	}
+	let mut out = []Lexeme{}
+	let mut c = 0
+	let nc = syntax.NumComments(s.Comments)
+	for i in 0..syntax.NumToks(s.Toks) {
+		let id = syntax.TokAt(s.Toks, i)
+		let start = syntax.Start(s.Toks, id)
+		for c < nc && syntax.CommentStart(s.Comments, syntax.CommentAt(s.Comments, c)) < start {
+			let cid = syntax.CommentAt(s.Comments, c)
+			let cs = syntax.CommentStart(s.Comments, cid)
+			out = out.Append(Lexeme{Start: cs, End: syntax.CommentEnd(s.Comments, cid), Line: strings.HasPrefix(strings.Slice(src, cs, len(src)), "//")})
+			c += 1
+		}
+		let end = syntax.End(src, syntax.Kind(s.Toks, id), start)
+		if end > start {
+			out = out.Append(Lexeme{Start: start, End: end, Line: false})
+		}
+	}
+	for c < nc {
+		let cid = syntax.CommentAt(s.Comments, c)
+		let cs = syntax.CommentStart(s.Comments, cid)
+		out = out.Append(Lexeme{Start: cs, End: syntax.CommentEnd(s.Comments, cid), Line: strings.HasPrefix(strings.Slice(src, cs, len(src)), "//")})
+		c += 1
+	}
+	Some{Value: out}
+}
+
+func pickOf(r rand.PCG, xs []string) string { xs[r.IntN(len(xs))] }
+
+// Perturb is src with the whitespace between its lexemes changed and
+// nothing else (sketchtest.Perturb): a gap within a line becomes other
+// blanks, a gap of lines keeps its line count (two or more may gain one)
+// with blanks before the breaks and other indentation after. None when src
+// does not scan.
+func Perturb(src string, seed uint64) Option[string] {
+	match lexemes(src) {
+	case None:
+		None
+	case Some{Value: ls}:
+		let r = rand.Seeded(seed)
+		let mut b = strings.NewBuilder()
+		let mut prev = 0
+		let mut prevComment = false
+		for i, l in ls {
+			let gap = strings.Slice(src, prev, l.Start)
+			if strings.TrimLeft(gap, " \t\r\n") != "" {
+				b.WriteString(gap)
+			} else if i == 0 {
+				b.WriteString(pickOf(r, []string{"", "\n", "\n\n"}))
+			} else {
+				b.WriteString(perturbGap(gap, prevComment, r))
+			}
+			b.WriteString(strings.Slice(src, l.Start, l.End))
+			prev = l.End
+			prevComment = l.Line
+		}
+		if prevComment {
+			b.WriteString(pickOf(r, []string{"\n", "\n\n\n", ""}))
+		} else {
+			b.WriteString(pickOf(r, []string{"\n", "\n\n\n", "  \n", ""}))
+		}
+		Some{Value: b.String()}
+	}
+}
+
+func perturbGap(gap string, afterLineComment bool, r rand.PCG) string {
+	let mut n = strings.Count(gap, "\n")
+	if n == 0 {
+		return if gap == "" { "" } else { pickOf(r, []string{" ", "  ", "\t", " \t"}) }
+	}
+	if n >= 2 {
+		n += r.IntN(2)
+	}
+	let mut b = strings.NewBuilder()
+	for i in 0..n {
+		if !(i == 0 && afterLineComment) && r.IntN(3) == 0 {
+			b.WriteString(pickOf(r, []string{" ", "\t "}))
+		}
+		b.WriteString("\n")
+	}
+	b.WriteString(pickOf(r, []string{"", "\t", "    ", "\t\t ", " "}))
+	b.String()
+}
+
+// invalid are byte runs that are not UTF-8: a stray continuation byte, a
+// truncated sequence, an overlong encoding, an encoded surrogate.
+let invalid = []string{"\x80", "\xc3", "\xc0\xaf", "\xed\xa0\x80", "\xff"}
+
+// Edit is one seeded edit of src: invalid UTF-8 inside a comment or a
+// string literal (so the source may still parse), a truncation, or a
+// byte inserted.
+func Edit(r rand.PCG, src string) string {
+	let bad = pickOf(r, invalid)
+	let k = r.IntN(4)
+	if k == 0 {
+		let i = strings.Index(src, "//")
+		return if i >= 0 { strings.Slice(src, 0, i+2) + bad + strings.Slice(src, i+2, len(src)) } else { "// " + bad + "\n" + src }
+	}
+	if k == 1 {
+		let i = strings.Index(src, "\"")
+		return if i >= 0 { strings.Slice(src, 0, i+1) + bad + strings.Slice(src, i+1, len(src)) } else { src + "\nlet s = \"" + bad + "\"\n" }
+	}
+	if k == 2 {
+		return strings.Slice(src, 0, r.IntN(len(src)+1))
+	}
+	let i = r.IntN(len(src) + 1)
+	let mut one = strings.NewBuilder()
+	one.WriteByte(byte(r.IntN(128)))
+	strings.Slice(src, 0, i) + one.String() + strings.Slice(src, i, len(src))
+}
+
+// RandomBytes is a seeded run of up to 47 arbitrary bytes.
+func RandomBytes(r rand.PCG) string {
+	let mut b = strings.NewBuilder()
+	for _ in 0..r.IntN(48) {
+		b.WriteByte(byte(r.IntN(256)))
+	}
+	b.String()
+}
+
+// cell is a unique name of at least size characters.
+func cell(prefix string, i int, size int) string {
+	let nm = prefix + strconv.Itoa(i)
+	nm + strings.Repeat("a", if size > len(nm) { size - len(nm) } else { 0 })
+}
+
+// AlignInputs are aligned columns whose cell widths taper (the Go
+// formatter's TestAlignmentIsLinear): each width passes the geometric-mean
+// test against its section while the section's widest and narrowest cells
+// part by the ratio, so the section ends early; each taper is followed by
+// a run of short cells, in every column the formatter aligns.
+func AlignInputs() []string {
+	let tapers = [][]int{[]int{96, 67, 47, 32, 23, 16, 11}, []int{96, 43, 19, 8}, []int{11, 16, 23, 32, 47, 67, 96}, []int{20, 45, 50, 60, 12}}
+	let mut out = []string{}
+	for kind in 0..7 {
+		for widths in tapers {
+			let mut b = strings.NewBuilder()
+			b.WriteString(alignOpen(kind))
+			for i, wd in widths {
+				b.WriteString(alignRow(kind, i, wd))
+			}
+			for i in 0..8 {
+				b.WriteString(alignRow(kind, len(widths)+i, 4))
+			}
+			b.WriteString(alignClose(kind))
+			out = out.Append(b.String())
+		}
+	}
+	out
+}
+
+func alignOpen(kind int) string {
+	if kind <= 2 { "type T {\n" } else if kind == 5 { "let m = Map[string, int]{\n" } else if kind == 6 { "let W = context {\n" } else { "" }
+}
+
+func alignClose(kind int) string { if kind <= 2 || kind >= 5 { "}\n" } else { "" } }
+
+func alignRow(kind int, i int, size int) string {
+	let f = "f" + strconv.Itoa(i)
+	if kind == 0 {
+		cell("f", i, size) + " int,\n"
+	} else if kind == 1 {
+		f + " " + cell("T", i, size) + ",\n"
+	} else if kind == 2 {
+		f + " " + cell("T", i, size) + ", // c\n"
+	} else if kind == 3 {
+		"let v" + strconv.Itoa(i) + " = " + cell("x", i, size) + " // c\n"
+	} else if kind == 4 {
+		// A comment after a multi-line raw string sits on a line that
+		// continues the string and is never aligned with its neighbours
+		// (mutant sh-raw-string-not-split).
+		"let v" + strconv.Itoa(i) + " = `a\n" + cell("x", i, size) + "` // c\n"
+	} else if kind == 5 {
+		strconv.Quote(cell("k", i, if size > 3 { size - 2 } else { 1 })) + ": 1,\n"
+	} else {
+		cell("K", i, size) + ": T{},\n"
+	}
+}

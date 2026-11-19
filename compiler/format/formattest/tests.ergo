@@ -1,0 +1,76 @@
+import compiler/format
+import rand
+import strings
+
+// broken is "" when the formatter's laws hold on src, or a report line:
+// a source the formatter refuses (a syntax failure or the limit) holds
+// them vacuously.
+func broken(name string, src string) string {
+	let _ = format.Source(src, 0) catch {
+	case format.SyntaxFailure, format.OutputLimit:
+		return ""
+	}
+	let laws = format.CheckLaws(src)
+	if laws == "ok\n" {
+		return ""
+	}
+	name + ": " + strings.ReplaceAll(laws, "\n", " ") + "of " + strings.Slice(src, 0, if len(src) < 300 { len(src) } else { 300 }) + "\n"
+}
+
+// formats reports whether the formatter formats src.
+func formats(src string) bool {
+	let _ = format.Source(src, 0) catch {
+	case format.SyntaxFailure, format.OutputLimit:
+		return false
+	}
+	true
+}
+
+// GeneratedInputsKeepTheLaws (TestSelfhostFormatLaws' generated domain):
+// each case draws eight grammar inputs, and each, its perturbation and a
+// seeded edit of it keeps the formatter's laws, as do random bytes.
+test GeneratedInputsKeepTheLaws(seed int) {
+	let r = rand.Seeded(uint64(seed))
+	let mut bad = strings.NewBuilder()
+	for i in 0..8 {
+		let src = Generate(r)
+		bad.WriteString(broken("generated", src))
+		match Perturb(src, uint64(seed+i)) {
+		case Some{Value: p}:
+			bad.WriteString(broken("perturbed", p))
+		case None:
+		}
+		bad.WriteString(broken("edited", Edit(r, src)))
+	}
+	bad.WriteString(broken("random", RandomBytes(r)))
+	assert bad.String() == ""
+}
+
+// GeneratedInputsFormat: some generated inputs format, so the laws above
+// do not hold only vacuously (the Go test's "no input formats").
+test GeneratedInputsFormat {
+	let r = rand.Seeded(1)
+	let mut formatted = 0
+	for _ in 0..100 {
+		if formats(Generate(r)) {
+			formatted += 1
+		}
+	}
+	assert formatted > 0
+}
+
+// AlignedColumnsKeepTheLaws: every tapered column formats and keeps the
+// laws, as is and perturbed.
+test AlignedColumnsKeepTheLaws {
+	let mut bad = strings.NewBuilder()
+	for k, src in AlignInputs() {
+		assert formats(src)
+		bad.WriteString(broken("align", src))
+		match Perturb(src, uint64(k)) {
+		case Some{Value: p}:
+			bad.WriteString(broken("align perturbed", p))
+		case None:
+		}
+	}
+	assert bad.String() == ""
+}
