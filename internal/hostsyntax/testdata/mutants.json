@@ -1,0 +1,38 @@
+{
+  "about": "Mutants of internal/hostsyntax, the Go facade of the Ergo formatter (compiler/format). Its own tests kill each.",
+  "mutants": [
+    {
+      "name": "hostsyntax-format-limit-dropped",
+      "origin": "wf10/selfhost/S1a",
+      "file": "internal/hostsyntax/format.go",
+      "from": "format.FormatSource(context.Background(), src, maxBytes)",
+      "to": "format.FormatSource(context.Background(), src, 0)",
+      "rule": "The facade passes the limit: an output above a positive limit is refused, as format.FileBounded refuses it.",
+      "killers": [
+        "internal/hostsyntax:TestOutputBound"
+      ]
+    },
+    {
+      "name": "hostsyntax-format-partial-text",
+      "origin": "wf10/selfhost/S1a",
+      "file": "internal/hostsyntax/format.go",
+      "from": "\t\treturn \"\", &LimitError{Limit: limit}",
+      "to": "\t\treturn out, &LimitError{Limit: limit}",
+      "rule": "A failure returns no text, as format.FileBounded's does.",
+      "killers": [
+        "internal/hostsyntax:TestOutputBound"
+      ]
+    },
+    {
+      "name": "hostsyntax-syntax-failure-swallowed",
+      "origin": "wf10/selfhost/S1c",
+      "file": "internal/hostsyntax/format.go",
+      "from": "\t\tif e := syntaxError(strings.TrimSuffix(s, \"\\n\")); e != nil {\n\t\t\treturn \"\", e\n",
+      "to": "\t\tif e := syntaxError(strings.TrimSuffix(s, \"\\n\")); e != nil {\n\t\t\treturn \"\", nil\n",
+      "rule": "A source that does not parse is a located *syntax.Error, never an empty text.",
+      "killers": [
+        "internal/hostsyntax:TestMalformedIsRefused"
+      ]
+    }
+  ]
+}

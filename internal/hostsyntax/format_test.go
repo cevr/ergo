@@ -268,11 +268,15 @@ func TestOutputBound(t *testing.T) {
 	var before, after runtime.MemStats
 	runtime.GC()
 	runtime.ReadMemStats(&before)
-	_, err = SourceBounded(src, 1024)
+	refused, err := SourceBounded(src, 1024)
 	runtime.ReadMemStats(&after)
 	var limit *LimitError
 	if !errors.As(err, &limit) || limit.Limit != 1024 {
 		t.Fatalf("bound 1024 gave %v", err)
+	}
+	// A refusal returns no text (mutant hostsyntax-format-partial-text).
+	if refused != "" {
+		t.Fatalf("bound 1024 refused with %d bytes of text, want none", len(refused))
 	}
 	if allocated := after.TotalAlloc - before.TotalAlloc; allocated > 200*uint64(len(src)) {
 		t.Fatalf("a refused %d-byte input allocated %d bytes", len(src), allocated)
