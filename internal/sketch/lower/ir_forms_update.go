@@ -437,7 +437,7 @@ func (st *irState) updateWorker(b *irBuilder, fd *funcDecl, params []*check.Var,
 	if fd.method != nil {
 		fn.Name = fd.method.name + "." + name
 	}
-	fn.Body = irScopesIncrease(irUseLocals(fn.Body)) // ir_end.go
+	fn.Body = irScopesIncrease(irUseLocals(fn.Body), fn.Pos) // ir_end.go
 	st.out.Funcs = append(st.out.Funcs, *fn)
 	st.report.IR = append(st.report.IR, fn.Name)
 	b.l.gen.WriteString("// " + name + " is " + fd.name + " storing its result into its same-place argument (IR-FORMS update); its body is IR.\nfunc " + recv + name + "(" + strings.Join(heads, ", ") + ")\n\n")
