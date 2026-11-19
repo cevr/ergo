@@ -2,12 +2,14 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -329,6 +331,107 @@ func backtestCommit(store covfile.Store, root string) (string, error) {
 		return "", fmt.Errorf("the coverage store at %s indexes no ancestor of HEAD: run go run ./scripts/mutants -measure on one", store.Dir)
 	}
 	return best, nil
+}
+
+// changedRowsStepName is the round tier's step that runs the mutant
+// ledger rows the change added or edited (CS-ROUND follow-up).
+const changedRowsStepName = "mutants (changed rows)"
+
+// ledgerFile is the name a mutant ledger has (DIR/testdata/mutants.json,
+// and plugins/typescript's).
+const ledgerFile = "mutants.json"
+
+// changedRowsStep is the step that judges, with the mutant runner, the
+// ledger rows the change from base to the worktree added or edited, or nil
+// when it touches none. A row whose killers the change makes stale is
+// caught where it is written, not by the next batch's full run.
+func changedRowsStep(root, base string) (*Step, error) {
+	commit, err := gitText(root, "rev-parse", "--verify", base+"^{commit}")
+	if err != nil {
+		return nil, fmt.Errorf("--affected %s: %w", base, err)
+	}
+	changes, err := changesSince(root, commit)
+	if err != nil {
+		return nil, err
+	}
+	ledgers, names := changedRows(changes)
+	if len(names) == 0 {
+		return nil, nil
+	}
+	quoted := make([]string, len(names))
+	for i, n := range names {
+		quoted[i] = regexp.QuoteMeta(n)
+	}
+	argv := append([]string{"go", "run", "./scripts/mutants", "-run", "^(" + strings.Join(quoted, "|") + ")$"}, ledgers...)
+	return &Step{Name: changedRowsStepName, Argv: argv}, nil
+}
+
+// changedRows is the ledgers the changes edit and the names of their rows
+// to judge: a row added, or one whose text differs from the base's row of
+// its name. A ledger new since the base, unreadable there, or whose env moved
+// (the environment of every row's suite) has every row judged. A deleted
+// row, a reordered one, or an edit of about alone judges nothing.
+func changedRows(changes []fileChange) (ledgers, names []string) {
+	type ledger struct {
+		Env     json.RawMessage   `json:"env"`
+		Mutants []json.RawMessage `json:"mutants"`
+	}
+	rows := func(l ledger) map[string]string {
+		out := map[string]string{}
+		for _, raw := range l.Mutants {
+			var row struct {
+				Name string `json:"name"`
+			}
+			if json.Unmarshal(raw, &row) == nil {
+				out[row.Name] = compactJSON(raw)
+			}
+		}
+		return out
+	}
+	seen := map[string]bool{}
+	for _, c := range changes {
+		if path.Base(c.Path) != ledgerFile {
+			continue
+		}
+		var now, was ledger
+		// A deleted ledger (no New) judges nothing; one that does not parse
+		// is TestLedgerEditsApplyOnce's to name. A base with no ledger, or
+		// none that parses, has no rows, so every row is new.
+		if json.Unmarshal(c.New, &now) != nil {
+			continue
+		}
+		_ = json.Unmarshal(c.Old, &was)
+		all := compactJSON(now.Env) != compactJSON(was.Env)
+		old := rows(was)
+		var picked []string
+		for name, text := range rows(now) {
+			if all || old[name] != text {
+				picked = append(picked, name)
+			}
+		}
+		if len(picked) == 0 {
+			continue
+		}
+		ledgers = append(ledgers, c.Path)
+		for _, n := range picked {
+			if !seen[n] {
+				seen[n] = true
+				names = append(names, n)
+			}
+		}
+	}
+	slices.Sort(names)
+	return ledgers, names
+}
+
+// compactJSON is raw without insignificant space, so a reindented row is
+// the same row; "" for none.
+func compactJSON(raw json.RawMessage) string {
+	var b bytes.Buffer
+	if json.Compact(&b, raw) != nil {
+		return string(raw)
+	}
+	return b.String()
 }
 
 // defaultRoundBase is the merge base of HEAD with main.

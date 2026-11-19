@@ -631,6 +631,14 @@ func setUpTier(scope, scopeNote, tier string, beforeSteps func(*gate)) (*gate, e
 		if err != nil {
 			return nil, err
 		}
+		// The ledger rows the change added or edited run too.
+		rows, err := changedRowsStep(g.root, base)
+		if err != nil {
+			return nil, err
+		}
+		if rows != nil {
+			g.steps = append(g.steps, rows)
+		}
 	} else {
 		g.steps, err = stepsFor(g.root, tier)
 	}
