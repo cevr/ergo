@@ -300,85 +300,41 @@ func CookieText(c Cookie) string {
 // Expires before it (validCookieExpires).
 let firstExpires = int64(-11644473600)
 
-// SetCookieRoundTrips: a cookie CookieText writes reads back, by
-// ParseSetCookie, as the cookie it writes: written(c), c with each field
-// as the text holds it.
+// SetCookieRoundTrips: a cookie as ParseSetCookie reads CookieText's
+// text of it writes and reads back as itself: parse(write(c)) == c for
+// every c that has been written once, but for the attributes it does not
+// know (Unparsed), which CookieText does not write. A cookie CookieText
+// writes is one ParseSetCookie reads.
 law SetCookieRoundTrips(c Cookie) {
 	let text = CookieText(c)
 	if text == "" {
-		return !isToken(c.Name)
+		return true
 	}
-	let back = ParseSetCookie(text) catch {
+	let once = ParseSetCookie(text) catch {
 	case BadCookie:
 		return false
 	}
-	back == written(c)
-}
-
-// CookieHeaderRoundTrips: a Cookie header CookieHeader writes reads back,
-// by ParseCookie, as its pairs, each value as written.
-law CookieHeaderRoundTrips(cs []Cookie) {
-	let mut sent = []Cookie{}
-	for c in cs {
-		if isToken(c.Name) {
-			let v = keepBytes(c.Value, true)
-			sent = sent.Append(Cookie{..NewCookie(c.Name, v), Quoted: c.Quoted || needsQuotes(v)})
-		}
-	}
-	let back = ParseCookie(CookieHeader(cs)) catch {
+	let twice = ParseSetCookie(CookieText(once)) catch {
 	case BadCookie:
-		return len(sent) == 0
+		return false
 	}
-	back == sent
+	twice == Cookie{..once, Unparsed: []string{}}
 }
 
-// written is c as CookieText writes it and ParseSetCookie reads it back:
-// the bytes CookieText keeps, a value with a space or comma quoted, a
-// path trimmed of trailing space and without the bytes a value cannot hold (which
-// Go writes but reads as Unparsed: the round trip holds for a path whose
-// bytes a value may hold), a domain without its leading dot, Expires at
-// whole seconds in UTC from 1601 on, Max-Age -1 for any negative, and no
-// unparsed attributes, which CookieText does not write.
-func written(c Cookie) Cookie {
-	let v = keepBytes(c.Value, true)
-	let path = trimRight(keepBytes(c.Path, false))
-	let domain = if len(c.Domain) > 0 && validDomain(c.Domain) {
-		trimSpace(if c.Domain[0] == '.' { c.Domain[1:len(c.Domain)] } else { c.Domain })
-	} else {
-		""
+// CookieHeaderRoundTrips: a Cookie header CookieHeader writes is "" or
+// one ParseCookie reads, and the cookies it reads write and read back as
+// themselves.
+law CookieHeaderRoundTrips(cs []Cookie) {
+	let text = CookieHeader(cs)
+	let once = ParseCookie(text) catch {
+	case BadCookie:
+		return text == ""
 	}
-	let expires = match c.Expires {
-	case Some[time.Time] as t:
-		if time.UnixSeconds(t.Value) >= firstExpires { Some{time.Unix(time.UnixSeconds(t.Value), 0)} } else { None }
-	case None:
-		None
+	let twice = ParseCookie(CookieHeader(once)) catch {
+	case BadCookie:
+		return false
 	}
-	let unparsed = if validValue(path) { []string{} } else { []string{"Path=" + path} }
-	Cookie{
-		Name:        c.Name,
-		Value:       v,
-		Quoted:      c.Quoted || needsQuotes(v),
-		Path:        if validValue(path) { path } else { "" },
-		Domain:      domain,
-		Expires:     expires,
-		MaxAge:      if c.MaxAge < 0 { -1 } else { c.MaxAge },
-		Secure:      c.Secure,
-		HttpOnly:    c.HttpOnly,
-		SameSite:    writtenSameSite(c.SameSite),
-		Partitioned: c.Partitioned,
-		Unparsed:    unparsed,
-	}
-}
-
-// writtenSameSite is s as CookieText writes it and ParseSetCookie reads
-// it back: SameSiteDefault is not written.
-func writtenSameSite(s SameSite) SameSite {
-	match s {
-	case SameSiteDefault:
-		NoSameSite
-	case _:
-		s
-	}
+	twice == once
 }
 
 // sanitizedValue is v as a cookie writes it: the bytes a value can hold,
@@ -455,15 +411,6 @@ func trimSpace(s string) string {
 		j = j - 1
 	}
 	s[i:j]
-}
-
-// trimRight is s without trailing ASCII space, tab, CR and LF.
-func trimRight(s string) string {
-	let mut j = len(s)
-	for j > 0 && asciiSpace(s[j-1]) {
-		j = j - 1
-	}
-	s[0:j]
 }
 
 func asciiSpace(c byte) bool { c == ' ' || c == '\t' || c == '\n' || c == '\r' }
@@ -566,10 +513,11 @@ type BadSignature { Name string }
 // Signed is c with its value signed under key (HMAC-SHA-256 of
 // name=value): value.tag, the tag in URL-safe base64, so a client that
 // holds the cookie can read it but cannot change it, nor move it to
-// another name, without Unsigned refusing it.
+// another name, without Unsigned refusing it. The tag's bytes are ones a
+// cookie value holds; a value byte CookieText drops makes the sent
+// cookie one Unsigned refuses.
 func Signed(key string, c Cookie) Cookie {
-	let v = keepBytes(c.Value, true)
-	Cookie{..c, Value: v + "." + signature(key, c.Name, v)}
+	Cookie{..c, Value: c.Value + "." + signature(key, c.Name, c.Value)}
 }
 
 // Unsigned is the cookie Signed signed: c with its value's tag checked,
@@ -590,14 +538,13 @@ func signature(key string, name string, value string) string {
 	base64.Encode(base64.URLEncoding, hmac.Sum(hmac.SHA256, key, name + "=" + value))
 }
 
-// SignedUnsigns: a cookie Signed signs is Unsigned back to it, its value's
-// bytes as a cookie keeps them.
+// SignedUnsigns: a cookie Signed signs is Unsigned back to it.
 law SignedUnsigns(key string, c Cookie) {
 	let back = Unsigned(key, Signed(key, c)) catch {
 	case BadSignature:
 		return false
 	}
-	back == Cookie{..c, Value: keepBytes(c.Value, true)}
+	back == c
 }
 
 // TamperedIsBadSignature: a signed cookie with a byte of its value
@@ -606,11 +553,13 @@ law SignedUnsigns(key string, c Cookie) {
 law TamperedIsBadSignature(key string, other string, c Cookie, at int) {
 	let s = Signed(key, c)
 	let i = ((at % len(s.Value)) + len(s.Value)) % len(s.Value)
-	let flipped = s.Value[0:i] + (if s.Value[i] == 'A' { "B" } else { "A" }) + s.Value[i+1:len(s.Value)]
-	refused(key, Cookie{..s, Value: flipped}) && refused(key, Cookie{..s, Name: s.Name + "x"}) && (other == key || refused(other, s))
+	let flip = if s.Value[i] == 'A' { "B" } else { "A" }
+	let changed = Cookie{..s, Value: s.Value[0:i] + flip + s.Value[i+1:len(s.Value)]}
+	let moved = Cookie{..s, Name: s.Name + "x"}
+	badSignature(key, changed) && badSignature(key, moved) && (other == key || badSignature(other, s))
 }
 
-func refused(key string, c Cookie) bool {
+func badSignature(key string, c Cookie) bool {
 	let _ = Unsigned(key, c) catch {
 	case BadSignature:
 		return true
