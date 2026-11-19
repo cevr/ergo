@@ -940,8 +940,8 @@
       "name": "sq5-trimfunc-left",
       "origin": "wf10 SQ5 (NS lane)",
       "file": "internal/sketch/std/strings/strings.ergo",
-      "from": "{ strings.TrimFunc(s, cut) }",
-      "to": "{ strings.TrimLeftFunc(s, cut) }",
+      "from": "\tif kept {\n\t\tend = len(s)\n\t}\n\tSlice(s, start, end)\n",
+      "to": "\tSlice(s, start, len(s))\n",
       "rule": "stdlib.md strings 6: TrimFunc trims both ends, as Go's.",
       "anchor": {"tests":["lower:TestStdMatchesGo"]},
       "killers": ["lower:TestStdMatchesGo"]
@@ -950,8 +950,8 @@
       "name": "sq5-fieldsfunc-is-fields",
       "origin": "wf10 SQ5 (NS lane)",
       "file": "internal/sketch/std/strings/strings.ergo",
-      "from": "{ strings.FieldsFunc(s, sep) }",
-      "to": "{ strings.Fields(s) }",
+      "from": "\t\tif sep(r) {\n",
+      "to": "\t\tif false && sep(r) {\n",
       "rule": "stdlib.md strings 6: FieldsFunc splits at the runes sep accepts.",
       "anchor": {"tests":["lower:TestStdMatchesGo"]},
       "killers": ["lower:TestStdMatchesGo"]

@@ -5,6 +5,7 @@ import (
 	"hash/crc32"
 	"math"
 	"strings"
+	"unicode"
 
 	"ergo.local/prototype/internal/sketch/check"
 	"ergo.local/prototype/internal/sketch/syntax"
@@ -76,6 +77,27 @@ func registerNativesgo(t nativeTables) {
 		}
 		return newSlice(out), nil
 	}
+	// The Go bodies std keeps (SQ5): IndexAny and LastIndexAny, whose ASCII
+	// set Go builds once, and unicode's class tables. TrimFunc and
+	// FieldsFunc are Ergo bodies, which run here as any Ergo code.
+	index := func(f func(string, string) int) native {
+		return func(in *interp, fr *frame, at syntax.Node, fn *check.Func, args []Value) (Value, *abrupt) {
+			if ab := in.charge(fr, at, 1+argWork(args)); ab != nil {
+				return nil, ab
+			}
+			return int64(f(args[0].(string), args[1].(string))), nil
+		}
+	}
+	goNatives["strings.IndexAny"] = index(strings.IndexAny)
+	goNatives["strings.LastIndexAny"] = index(strings.LastIndexAny)
+	class := func(f func(rune) bool) native {
+		return func(in *interp, fr *frame, at syntax.Node, fn *check.Func, args []Value) (Value, *abrupt) {
+			return f(args[0].(int32)), in.charge(fr, at, 1)
+		}
+	}
+	goNatives["unicode.IsDigit"] = class(unicode.IsDigit)
+	goNatives["unicode.IsLetter"] = class(unicode.IsLetter)
+	goNatives["unicode.IsSpace"] = class(unicode.IsSpace)
 	goNatives["math.Pow"] = two(math.Pow)
 	goNatives["math.Mod"] = two(math.Mod)
 	goNatives["math.Atan2"] = two(math.Atan2)

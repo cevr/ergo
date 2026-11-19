@@ -46,11 +46,48 @@ func Fields(s string) []string { strings.Fields(s) }
 // sep accepts every rune, as Go's strings.FieldsFunc. s is read as a for
 // over it reads it (a byte that begins no valid rune is U+FFFD), and sep
 // may be called on a rune more than once.
-func FieldsFunc[R](s string, sep func(r rune) bool needs R) []string needs R { strings.FieldsFunc(s, sep) }
+func FieldsFunc[R](s string, sep func(r rune) bool needs R) []string needs R {
+	let mut out = []string{}
+	let mut start = -1
+	for i, r in s {
+		if sep(r) {
+			if start >= 0 {
+				out = out.Append(Slice(s, start, i))
+				start = -1
+			}
+		} else if start < 0 {
+			start = i
+		}
+	}
+	if start >= 0 {
+		out = out.Append(Slice(s, start, len(s)))
+	}
+	out
+}
 
 // TrimFunc is s without its leading and trailing runes that cut accepts,
-// as Go's strings.TrimFunc.
-func TrimFunc[R](s string, cut func(r rune) bool needs R) string needs R { strings.TrimFunc(s, cut) }
+// as Go's strings.TrimFunc. cut may be called on any rune of s.
+func TrimFunc[R](s string, cut func(r rune) bool needs R) string needs R {
+	let mut start = -1
+	let mut end = 0
+	let mut kept = false
+	for i, r in s {
+		if kept {
+			end = i
+		}
+		kept = !cut(r)
+		if kept && start < 0 {
+			start = i
+		}
+	}
+	if start < 0 {
+		return ""
+	}
+	if kept {
+		end = len(s)
+	}
+	Slice(s, start, end)
+}
 
 // Repeat is n copies of s. A negative n is a defect.
 func Repeat(s string, n int) string { strings.Repeat(s, n) }
