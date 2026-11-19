@@ -51,6 +51,12 @@ func providerValueProgram(seed uint64) (src, want string) {
 		line("m%d[%d] = %d", i, 100+i, i)
 		model[i][100+i] = i
 	}
+	// put3 is used only as a value: its wrapper copy is the first use of
+	// its instance and decides the witnesses of the owned body's copy for
+	// both (mono.go monoWitnesses). m1 stays live, so the wrapper copies it.
+	line("m0 = apply(put3[P], m1, 200, 7)")
+	model[0] = clone(model[1])
+	model[0][200] = 7
 	for range 40 {
 		i, j := r.IntN(3), r.IntN(3)
 		k, v := r.IntN(30), r.IntN(1000)
@@ -115,6 +121,12 @@ func dg(m Map[int, int, P]) int {
 
 func put2[H Hashing[int]](m Map[int, int, H], k int, v int) Map[int, int, H] { m.Put(k, v) }
 
+func put3[H Hashing[int]](m Map[int, int, H], k int, v int) Map[int, int, H] {
+	let mut t = m
+	t[k] = v
+	t
+}
+
 func apply(f func(Map[int, int, P], int, int) Map[int, int, P], m Map[int, int, P], k int, v int) Map[int, int, P] { f(m, k, v) }
 
 func main() needs Console {
@@ -129,7 +141,7 @@ func main() needs Console {
 // copy of Put's owned body, and under the copying reference
 // (valueLowering "copy"). A failing seed prints the Ergo source, both
 // outputs and the replay flag. Mutants only it kills (testdata/mutants.json):
-// og-wrapper-copy-skipped.
+// og-wrapper-copy-skipped, og-wrapper-decides-alone.
 //
 // It builds Go because the question is what the built program prints: a
 // write in place that reaches a Map still bound elsewhere shows only at

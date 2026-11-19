@@ -1171,15 +1171,11 @@ func (l *lowerer) emitBody(fd *funcDecl, known bool, sp *specCopy, drop bool) {
 		}
 		parts = append(parts, fc.witness[tp]+" "+fc.witnessType(tp, tp))
 		args = append(args, fc.witness[tp])
-		if sp != nil && sp.body != nil {
-			// A wrapper that keeps a witness its owned body's copy does
-			// not take (an instance used as a value before any call,
-			// mono.go monoWitnesses) passes it no further. The body's
-			// decision is final from here.
-			sp.body.witsDecided = true
-			if sp.body.wits[tp] != nil {
-				args = args[:len(args)-1]
-			}
+		if sp != nil && sp.body != nil && sp.body.wits[tp] != nil {
+			// Every use that names a wrapper copy decides its witnesses
+			// through its owned body's copy (mono.go monoWitnesses), so
+			// the two take the same ones.
+			ice(site, "the wrapper copy %s takes the witness of %s that its body's copy %s does not", sp.name, tp.Name, sp.body.name)
 		}
 	}
 	for i, p := range f.Sig.Params {
