@@ -6,6 +6,7 @@
 
 import github.com/cevr/ergo/modules/infra
 import sync
+import strings
 
 // Fuse makes the n-th next call through it fail (Arm): before its effect,
 // or after it. An unarmed fuse never fails a call. Its values are copies
@@ -15,11 +16,178 @@ type Fuse { left sync.Ref[int], after sync.Ref[bool] }
 // NewFuse is an unarmed fuse.
 func NewFuse() Fuse { Fuse{left: sync.NewRef(-1), after: sync.NewRef(false)} }
 
+// RefreshFindsDrift: after an apply, an object is taken out of the cloud
+// and another changed behind the engine's back. A plan sees nothing (it
+// reads only the rows); plan -refresh lists the first as Gone and the
+// second as Drifted, in the stack's order, and leaves the cloud as it
+// found it.
+law RefreshFindsDrift(n int, gone int, drift int) {
+	let w = newWorld()
+	let want = wantOf(n)
+	match run(w, infra.Applying, "r1", want) {
+	case Finished:
+	case Crashed, Locked:
+		return false
+	}
+	let ids = idsOf(want)
+	if len(ids) == 0 {
+		return true
+	}
+	let g = ids[((gone%len(ids))+len(ids))%len(ids)]
+	let dr = ids[((drift%len(ids))+len(ids))%len(ids)]
+	spoil(w, dr, false)
+	spoil(w, g, true)
+	let mut want_steps = []infra.Step{}
+	for id in ids {
+		let kind = if strings.HasPrefix(id, "d") { "dir" } else { "file" }
+		if id == g {
+			want_steps = want_steps.Append(infra.Step{Kind: kind, ID: id, Change: infra.Gone})
+		} else if id == dr {
+			want_steps = want_steps.Append(infra.Step{Kind: kind, ID: id, Change: infra.Drifted})
+		}
+	}
+	match run(w, infra.Planning, "r1", want) {
+	case Finished as f:
+		if len(f.Steps) != 0 {
+			return false
+		}
+	case Crashed, Locked:
+		return false
+	}
+	let before = (w.cloud.dirs.Get(), w.cloud.files.Get())
+	match run(w, infra.Refreshing, "r1", want) {
+	case Finished as f:
+		f.Steps == want_steps && (w.cloud.dirs.Get(), w.cloud.files.Get()) == before
+	case Crashed, Locked:
+		false
+	}
+}
+
+// PlanCountsEachObjectOnce: a stack that ensures each of its objects twice
+// with the same props plans the steps of a stack that ensures it once,
+// after any apply and with or without -refresh (PX7).
+law PlanCountsEachObjectOnce(applied int, n int, refresh bool) {
+	let w = newWorld()
+	match run(w, infra.Applying, "r1", wantOf(applied)) {
+	case Finished:
+	case Crashed, Locked:
+		return false
+	}
+	let mut mode infra.Mode = infra.Planning
+	if refresh {
+		mode = infra.Refreshing
+	}
+	let once = planned(w, mode, wantOf(n), 1)
+	once != None && planned(w, mode, wantOf(n), 2) == once
+}
+
 // Arm makes the call n calls from now (0 is the next) fail, after its
 // effect when after holds.
 func Arm(f Fuse, n int, after bool) {
 	f.after.Set(after)
 	f.left.Set(n)
+}
+
+// ApplyConverges: whatever stacks, crashes and turns of two runners, the
+// rows and the cloud agree after every run, a finished run leaves what
+// its stack wants and a second plan empty, and a destroy leaves the cloud
+// empty (models/infra NoOrphan, LiveIsTrue, Converged; IA1's wider scope).
+law ApplyConverges(runs []int, crashes []int) { applies(runs, crashes) }
+
+// applies plays runs on one world: run i applies the stack wantOf(runs[i])
+// as the runner r1 or r2 (they take turns); crashes[i], when there is one
+// and k = crashes[i] mod 40 is under 30, arms the fuse to fail the k-th
+// call of that run, after its effect when crashes[i]/40 is odd. A plan
+// runs before each apply with the fuse armed at the next call: a plan
+// calls no host, so the fuse is still armed after it. A runner whose run
+// crashed keeps the lock: the next runner's Begin fails Held with its
+// name, an operator breaks it, and the next runner applies. After each
+// run the rows and the cloud agree (noOrphan, liveIsTrue); after each run
+// that finished, the world is what it wanted (converged), and a second
+// plan has no step. At the end a destroy removes every object, newest
+// first.
+func applies(runs []int, crashes []int) bool {
+	let w = newWorld()
+	let mut held Option[string] = None
+	for i, n in runs {
+		let want = wantOf(n)
+		let holder = if i%2 == 0 { "r1" } else { "r2" }
+		Arm(w.fuse, 0, false)
+		match run(w, infra.Planning, holder, want) {
+		case Finished:
+		case Crashed, Locked:
+			return false
+		}
+		if !Armed(w.fuse) {
+			return false
+		}
+		Arm(w.fuse, -1, false)
+		if i < len(crashes) {
+			let k = ((crashes[i] % 40) + 40) % 40
+			if k < 30 {
+				Arm(w.fuse, k, ((crashes[i]/40)%2+2)%2 == 1)
+			}
+		}
+		let mut ran = run(w, infra.Applying, holder, want)
+		match ran {
+		case Locked as l:
+			// The other runner crashed and holds the lock: break it.
+			if held != (Some[string]{Value: l.Holder}) {
+				return false
+			}
+			w.lock.Break(l.Holder) catch {
+			case infra.Held:
+				return false
+			}
+			ran = run(w, infra.Applying, holder, want)
+		case Finished, Crashed:
+			if held != None && held != (Some[string]{Value: holder}) {
+				// Another held the lock, and the run did not see it.
+				return false
+			}
+		}
+		Arm(w.fuse, -1, false)
+		if !noOrphan(w) || !liveIsTrue(w) {
+			return false
+		}
+		match ran {
+		case Finished:
+			held = None
+			if !converged(w, want) {
+				return false
+			}
+			match run(w, infra.Planning, holder, want) {
+			case Finished as again:
+				if len(again.Steps) != 0 {
+					return false
+				}
+			case Crashed, Locked:
+				return false
+			}
+		case Crashed:
+			held = Some[string]{Value: holder}
+		case Locked:
+			return false
+		}
+	}
+	match held {
+	case Some[string] as h:
+		w.lock.Break(h.Value) catch {
+		case infra.Held:
+			return false
+		}
+	case None:
+	}
+	let rows = len(w.dirs.List()) + len(w.files.List())
+	match destroy(w, "operator") {
+	case Finished as f:
+		if len(f.Steps) != rows {
+			return false
+		}
+	case Crashed, Locked:
+		return false
+	}
+	Objects(w.cloud) == 0 && len(w.dirs.List()) == 0 && len(w.files.List()) == 0 && w.lock.Holder() == None
 }
 
 // Armed is whether a call through f will fail.
@@ -53,6 +221,27 @@ func through(f Fuse, id string, effect func()) fails infra.Failed {
 
 // DirProps asks for a directory at Path.
 type DirProps { Path string }
+
+// DestroyIsNewestFirst: a destroy deletes the objects in the reverse of
+// the order they were created, across kinds.
+law DestroyIsNewestFirst(runs []int) {
+	let w = newWorld()
+	for _, n in runs {
+		match run(w, infra.Applying, "r1", wantOf(n)) {
+		case Finished:
+		case Crashed, Locked:
+			return false
+		}
+	}
+	let r = infra.NewPass(infra.Planning)
+	let dirs = infra.Engine[DirProps, Dir]{Kind: "dir", Driver: DirsIn(w.cloud), State: w.dirs, Pass: r}
+	let files = infra.Engine[FileProps, File]{Kind: "file", Driver: FilesIn(w.cloud), State: w.files, Pass: r}
+	infra.Destroy(r, w.lock, "r1", []infra.Sweeper{dirs, files}) catch {
+	case infra.Held, infra.Failed:
+		return false
+	}
+	newestFirst(w, infra.Steps(r))
+}
 
 // Dir is a directory that exists.
 type Dir { Path string }

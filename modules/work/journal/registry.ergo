@@ -46,6 +46,33 @@ func NewRegistry() Registry {
 	Registry{files: disk, writes: disk, path: "/registry"}
 }
 
+// ReplayIsTheMemoryRegistry: the journal's records after any puts and
+// drops are the memory registry's.
+law ReplayIsTheMemoryRegistry(puts []work.Workspace, drops []int) {
+	let r = NewRegistry()
+	let mut want = []work.Workspace{}
+	for i, w in puts {
+		r.Put(w) catch {
+		case work.Unkept:
+			return false
+		}
+		want = memory.Kept(want, w)
+		if i < len(drops) && drops[i]%2 == 0 && len(want) > 0 {
+			let name = want[((drops[i]%len(want))+len(want))%len(want)].Name
+			r.Drop(name) catch {
+			case work.Unkept:
+				return false
+			}
+			want = memory.Dropped(want, name)
+		}
+	}
+	let got = r.All() catch {
+	case work.Unkept:
+		return false
+	}
+	got == want
+}
+
 func Put(r Registry, w work.Workspace) fails work.Unkept { try appendLine(r, PutLine(w)) }
 
 func Drop(r Registry, name string) fails work.Unkept { try appendLine(r, "drop\t"+strconv.Quote(name)+"\n") }
@@ -121,6 +148,19 @@ func appendLine(r Registry, line string) fails work.Unkept {
 func PutLine(w work.Workspace) string {
 	let fields = []string{"put", strconv.Quote(w.Name), strconv.Quote(w.Path), strconv.Quote(w.Parent), strconv.Quote(w.Branch), strconv.Quote(w.Cloner), work.StateName(w.State), strconv.FormatInt(w.Since, 10), strconv.Quote(w.Base), strconv.Quote(w.Latest), strconv.Quote(w.Id), strconv.Quote(w.Deps), strconv.Quote(w.Token), strconv.Quote(w.Moving), if w.Pinned { "pinned" } else { "-" }, strconv.FormatInt(w.Until, 10)}
 	strings.Join(fields, "\t") + "\n"
+}
+
+// TornWriteIsDropped: a line a crash cut short (any prefix of a put with
+// no newline) is not a record, and the records before it stay.
+law TornWriteIsDropped(kept work.Workspace, torn work.Workspace, cut int) {
+	let line = PutLine(torn)
+	let n = ((cut % len(line)) + len(line)) % len(line)
+	let text = PutLine(kept) + strings.Slice(line, 0, n)
+	let records = Replay(text) catch {
+	case work.Unkept:
+		return false
+	}
+	records == []work.Workspace{kept}
 }
 
 // Replay is the records of a journal's text: each whole line in order,

@@ -260,6 +260,56 @@ func Encode[T wire](c Codec[T], v T) string needs wired[T] {
 	t.finish(hint)
 }
 
+// ControlCharacterIsRejectedWhereItIs: a control character put anywhere
+// in a document Encode wrote of texts XML holds makes it malformed, and
+// Check names its byte, with its line and column; put inside a UTF-8
+// sequence, the sequence's first byte, which is no longer UTF-8.
+law ControlCharacterIsRejectedWhereItIs(v fleet, at int) {
+	let text = Encode(codecOf(), heldFleet(v))
+	let i = if at < 0 { -(at % (len(text) + 1)) } else { at % (len(text) + 1) }
+	let bad = strings.Slice(text, 0, i) + "\x01" + strings.Slice(text, i, len(text))
+	match Check(bad, 0) catch {
+	case Malformed as m:
+		let split = m.Offset < i && i-m.Offset < 4 && bad[m.Offset] >= 0xC0
+		return (m.Offset == i || split) && pointsAt(m, bad, m.Offset)
+	} {
+	case _:
+		false
+	}
+}
+
+// pointsAt reports a failure at offset whose line and column are the
+// offset's place in text.
+func pointsAt(m Malformed, text string, offset int) bool {
+	let want = At(text, offset, m.Reason)
+	m.Offset == offset && m.Line == want.Line && m.Column == want.Column
+}
+
+// TruncationIsRejectedInsideTheText: every proper prefix of a document
+// Encode wrote of texts XML holds is malformed, at an offset inside the
+// prefix, with its line and column.
+law TruncationIsRejectedInsideTheText(v fleet, cut int) {
+	let text = Encode(codecOf(), heldFleet(v))
+	let k = if cut < 0 { -(cut % len(text)) } else { cut % len(text) }
+	let part = strings.Slice(text, 0, k)
+	match Check(part, 0) catch {
+	case Malformed as m:
+		return m.Offset <= k && pointsAt(m, part, m.Offset)
+	} {
+	case _:
+		false
+	}
+}
+
+// AttributesAreInTheStartTag: the record's leading Attribute fields are
+// attributes of its element, in field order, and not child elements.
+law AttributesAreInTheStartTag(id string, lang string) {
+	let e = entryOf(id, lang, "", []string{}, None)
+	let text = Encode(entryCodec(), e)
+	let head = strings.Slice(text, 0, strings.Index(text, ">"))
+	strings.HasPrefix(head, "<entry id=\"") && strings.Contains(head, "\" lang=\"") && !strings.Contains(text, "<id>")
+}
+
 // emptyStack is a stack eight elements deep, the one allocation it
 // takes for most documents.
 func emptyStack() []element {

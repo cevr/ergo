@@ -14,10 +14,68 @@
 // Mergiraf, which merges by syntax only after a line merge fails.
 
 import strings
+import strconv
 
 // Class is how a file merges. Json's Sets are the key paths whose list
 // merges as a set.
 type Class = Rows{} | Measured{} | Lines{} | Derived{} | Json{Sets []string}
+
+// MeasuredIsTheReference: two scripts on a durations file merge key by
+// key to the reference; a number both measured apart is ours, the file
+// is marked to be measured again, and a key one removed and the other
+// changed stays. A measured file never conflicts.
+law MeasuredIsTheReference(units Map[int, int], ourEdits []Edit, theirEdits []Edit) {
+	let base = applied(units, []Edit{})
+	let ours = applied(base, ourEdits)
+	let theirs = applied(base, theirEdits)
+	let want = reference(base, ours, theirs)
+	let got = ByUnits(Measured, durations(base), durations(ours), durations(theirs)) catch {
+	case Unreadable:
+		return false
+	}
+	let mut units2 = applied(want.Units, []Edit{})
+	for key in want.Clashes {
+		match ours.Get(key) {
+		case Some[int] as v:
+			units2[key] = v.Value
+		case None:
+			match theirs.Get(key) {
+			case Some[int] as v:
+				units2[key] = v.Value
+			case None:
+			}
+		}
+	}
+	let mut measuredApart = false
+	for key in want.Clashes {
+		measuredApart = measuredApart || (ours.Get(key) != None && theirs.Get(key) != None)
+	}
+	len(got.Conflicts) == 0 && got.Regenerate == measuredApart && durationsRead(got.Text) == Some[Map[int, int]]{Value: units2}
+}
+
+func durationsRead(text string) Option[Map[int, int]] {
+	let top = Members(text, "merged") catch {
+	case Unreadable:
+		return None
+	}
+	let inner = Members(textOf(member(top, "pkg")), "merged") catch {
+	case Unreadable:
+		return None
+	}
+	let mut out = Map[int, int]{}
+	for m in inner {
+		let key = strconv.Atoi(strings.TrimPrefix(m.Key, "k")) catch {
+		case strconv.Malformed, strconv.OutOfRange:
+			return None
+		}
+		let value = strconv.Atoi(m.Raw) catch {
+		case strconv.Malformed, strconv.OutOfRange:
+			return None
+		}
+		out[key] = value
+	}
+	Some[Map[int, int]]{Value: out}
+}
 
 // ClassNames are the names ClassNamed knows.
 let ClassNames = []string{"rows", "measured", "lines", "derived", "json"}
@@ -217,15 +275,6 @@ func applied(units Map[int, int], script []Edit) Map[int, int] {
 	out
 }
 
-func valueAt(units Map[int, int], key int) Option[string] {
-	match units.Get(key) {
-	case Some[int] as v:
-		Some[string]{Value: "\(v.Value)"}
-	case None:
-		None
-	}
-}
-
 func same(a string, b string) bool { a == b }
 
 // Reference is the reference merge of three versions of keyed units: the
@@ -281,6 +330,21 @@ law MergeOfEqualIsOne(units Map[int, int], edits []Edit) {
 		ok = ok && equal.Text == other && theirs.Text == other && mine.Text == other && len(equal.Conflicts) == 0
 	}
 	ok
+}
+
+// durations is units as the gate's durations file: one package of
+// tests, keyed in order, as Go's json.MarshalIndent writes it.
+func durations(units Map[int, int]) string {
+	let mut rows = []string{}
+	for key in 0..6 {
+		match units.Get(key) {
+		case Some[int] as v:
+			rows = rows.Append("    \"k\(key)\": \(v.Value)")
+		case None:
+		}
+	}
+	let inner = if len(rows) == 0 { "{}" } else { "{\n" + strings.Join(rows, ",\n") + "\n  }" }
+	"{\n  \"pkg\": " + inner + "\n}\n"
 }
 
 // lineSet is the units as a file of lines, one "l<key>" a line, in key

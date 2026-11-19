@@ -60,6 +60,216 @@ test CommandLineSession {
 	assert infra.Exec(d, []string{"deploy"}).Code == 2
 }
 
+// World is what the runs share: the cloud, a store per kind, the lock,
+// and the fuse every call goes through.
+type World { cloud Cloud, dirs State[DirProps], files State[FileProps], lock Lock, fuse Fuse }
+
+func newWorld() World {
+	let fuse = NewFuse()
+	World{cloud: NewCloud(fuse), dirs: NewState[DirProps](fuse), files: NewState[FileProps](fuse), lock: NewLock(), fuse: fuse}
+}
+
+// Want is what a stack wants: the props version (1 or 2) of each of the
+// six objects, 0 for "not in the stack". d0..d2 are directories, f0..f2
+// files.
+type Want { Of []int }
+
+// wantOf reads six base-3 digits of n.
+func wantOf(n int) Want {
+	let mut m = ((n % 729) + 729) % 729
+	let mut of = []int{}
+	for _ in 0..6 {
+		of = of.Append(m % 3)
+		m = m / 3
+	}
+	Want{Of: of}
+}
+
+func dirProps(i int, v int) DirProps { DirProps{Path: "/srv/d\(i)/v\(v)"} }
+
+func fileProps(dir string, i int, v int) FileProps { FileProps{Dir: dir, Name: "f\(i)", Text: "v\(v)"} }
+
+// stack is the stack of w: the directories, then the files in the first
+// directory's path (a value of one object goes to the next).
+func stack(w Want) fails infra.Failed needs infra.Kind[DirProps, Dir] | infra.Kind[FileProps, File] {
+	let mut home = "/srv"
+	for i in 0..3 {
+		if w.Of[i] != 0 {
+			let d = try infra.Kind[DirProps, Dir].Ensure("d\(i)", dirProps(i, w.Of[i]))
+			if i == 0 {
+				home = d.Path
+			}
+		}
+	}
+	for i in 0..3 {
+		if w.Of[3+i] != 0 {
+			try infra.Kind[FileProps, File].Ensure("f\(i)", fileProps(home, i, w.Of[3+i]))
+		}
+	}
+}
+
+// Ran is how a run ended: it finished, it crashed (a call failed: the
+// process is gone and the lock stays), or the lock was held.
+type Ran = Finished{Steps []infra.Step} | Crashed{} | Locked{Holder string}
+
+// run runs the stack of want in mode as holder over w.
+func run(w World, mode infra.Mode, holder string, want Want) Ran {
+	let r = infra.NewPass(mode)
+	let dirs = infra.Engine[DirProps, Dir]{Kind: "dir", Driver: DirsIn(w.cloud), State: w.dirs, Pass: r}
+	let files = infra.Engine[FileProps, File]{Kind: "file", Driver: FilesIn(w.cloud), State: w.files, Pass: r}
+	let engines = []infra.Sweeper{dirs, files}
+	infra.Begin(r, w.lock, holder, engines) catch {
+	case infra.Held as h:
+		return Locked{Holder: h.Holder}
+	}
+	with context { infra.Kind[DirProps, Dir]: dirs, infra.Kind[FileProps, File]: files } {
+		stack(want)
+	} catch {
+	case infra.Failed:
+		return Crashed
+	}
+	infra.Finish(r, w.lock, holder, engines) catch {
+	case infra.Failed:
+		return Crashed
+	}
+	Finished{Steps: infra.Steps(r)}
+}
+
+// destroy destroys every object of w as holder.
+func destroy(w World, holder string) Ran {
+	let r = infra.NewPass(infra.Applying)
+	let dirs = infra.Engine[DirProps, Dir]{Kind: "dir", Driver: DirsIn(w.cloud), State: w.dirs, Pass: r}
+	let files = infra.Engine[FileProps, File]{Kind: "file", Driver: FilesIn(w.cloud), State: w.files, Pass: r}
+	infra.Destroy(r, w.lock, holder, []infra.Sweeper{dirs, files}) catch {
+	case infra.Held as h:
+		return Locked{Holder: h.Holder}
+	case infra.Failed:
+		return Crashed
+	}
+	Finished{Steps: infra.Steps(r)}
+}
+
+// noOrphan: every object in the cloud has a row (models/infra NoOrphan).
+func noOrphan(w World) bool {
+	for id in DirIDs(w.cloud) {
+		if w.dirs.Get(id) == None {
+			return false
+		}
+	}
+	for id in FileIDs(w.cloud) {
+		if w.files.Get(id) == None {
+			return false
+		}
+	}
+	true
+}
+
+// liveIsTrue: a row that says live agrees with the cloud (LiveIsTrue).
+func liveIsTrue(w World) bool {
+	for r in w.dirs.List() {
+		match r.Status {
+		case infra.Live:
+			if w.cloud.dirs.Get().Get(r.ID) != (Some[Dir]{Value: Dir{Path: r.Props.Path}}) {
+				return false
+			}
+		case infra.Creating, infra.Deleting:
+		}
+	}
+	for r in w.files.List() {
+		match r.Status {
+		case infra.Live:
+			if w.cloud.files.Get().Get(r.ID) != (Some[File]{Value: File{Path: r.Props.Dir + "/" + r.Props.Name, Size: len(r.Props.Text)}}) {
+				return false
+			}
+		case infra.Creating, infra.Deleting:
+		}
+	}
+	true
+}
+
+// converged: after a finished run of want, the cloud and the stores are
+// what want asks, every row live, and the lock free (Converged).
+func converged(w World, want Want) bool {
+	let mut home = "/srv"
+	if want.Of[0] != 0 {
+		home = dirProps(0, want.Of[0]).Path
+	}
+	for i in 0..3 {
+		let d = w.dirs.Get("d\(i)")
+		let f = w.files.Get("f\(i)")
+		if want.Of[i] == 0 {
+			if d != None || w.cloud.dirs.Get().Get("d\(i)") != None {
+				return false
+			}
+		} else if d != (Some[infra.Row[DirProps]]{Value: infra.Row[DirProps]{ID: "d\(i)", Status: infra.Live, Props: dirProps(i, want.Of[i]), Seq: seqOf(d)}}) || w.cloud.dirs.Get().Get("d\(i)") == None {
+			return false
+		}
+		if want.Of[3+i] == 0 {
+			if f != None || w.cloud.files.Get().Get("f\(i)") != None {
+				return false
+			}
+		} else if f != (Some[infra.Row[FileProps]]{Value: infra.Row[FileProps]{ID: "f\(i)", Status: infra.Live, Props: fileProps(home, i, want.Of[3+i]), Seq: seqOf(f)}}) || w.cloud.files.Get().Get("f\(i)") == None {
+			return false
+		}
+	}
+	w.lock.Holder() == None
+}
+
+func seqOf[P comparable](r Option[infra.Row[P]]) int {
+	match r {
+	case Some[infra.Row[P]] as x:
+		x.Value.Seq
+	case None:
+		0
+	}
+}
+
+// newestFirst is whether the Delete steps of a destroy run take the rows
+// from the greatest Seq down, every row once.
+func newestFirst(w World, steps []infra.Step) bool {
+	let mut seqs = Map[string, int]{}
+	for r in w.dirs.List() {
+		seqs = seqs.Put("dir/"+r.ID, r.Seq)
+	}
+	for r in w.files.List() {
+		seqs = seqs.Put("file/"+r.ID, r.Seq)
+	}
+	if len(steps) != len(seqs) {
+		return false
+	}
+	let mut last = -1
+	for i, s in steps {
+		let seq = match seqs.Get(s.Kind + "/" + s.ID) {
+		case Some[int] as n:
+			n.Value
+		case None:
+			return false
+		}
+		if s.Change != infra.Delete || (i > 0 && seq >= last) {
+			return false
+		}
+		last = seq
+	}
+	true
+}
+
+// planned is the steps of a plan in mode over w of the stack of want, run
+// times times in the one pass.
+func planned(w World, mode infra.Mode, want Want, times int) Option[[]infra.Step] {
+	let r = infra.NewPass(mode)
+	let dirs = infra.Engine[DirProps, Dir]{Kind: "dir", Driver: DirsIn(w.cloud), State: w.dirs, Pass: r}
+	let files = infra.Engine[FileProps, File]{Kind: "file", Driver: FilesIn(w.cloud), State: w.files, Pass: r}
+	for _ in 0..times {
+		with context { infra.Kind[DirProps, Dir]: dirs, infra.Kind[FileProps, File]: files } {
+			stack(want)
+		} catch {
+		case infra.Failed:
+			return None
+		}
+	}
+	Some[[]infra.Step]{Value: infra.Steps(r)}
+}
+
 // idsOf is the ids of the objects the stack of want ensures, in the
 // stack's order.
 func idsOf(want Want) []string {
@@ -89,52 +299,5 @@ func spoil(w World, id string, gone bool) {
 			}
 			m.Put(id, File{Path: "/elsewhere", Size: 0})
 		})
-	}
-}
-
-// RefreshFindsDrift: after an apply, an object is taken out of the cloud
-// and another changed behind the engine's back. A plan sees nothing (it
-// reads only the rows); plan -refresh lists the first as Gone and the
-// second as Drifted, in the stack's order, and leaves the cloud as it
-// found it.
-law RefreshFindsDrift(n int, gone int, drift int) {
-	let w = newWorld()
-	let want = wantOf(n)
-	match run(w, infra.Applying, "r1", want) {
-	case Finished:
-	case Crashed, Locked:
-		return false
-	}
-	let ids = idsOf(want)
-	if len(ids) == 0 {
-		return true
-	}
-	let g = ids[((gone%len(ids))+len(ids))%len(ids)]
-	let dr = ids[((drift%len(ids))+len(ids))%len(ids)]
-	spoil(w, dr, false)
-	spoil(w, g, true)
-	let mut want_steps = []infra.Step{}
-	for id in ids {
-		let kind = if strings.HasPrefix(id, "d") { "dir" } else { "file" }
-		if id == g {
-			want_steps = want_steps.Append(infra.Step{Kind: kind, ID: id, Change: infra.Gone})
-		} else if id == dr {
-			want_steps = want_steps.Append(infra.Step{Kind: kind, ID: id, Change: infra.Drifted})
-		}
-	}
-	match run(w, infra.Planning, "r1", want) {
-	case Finished as f:
-		if len(f.Steps) != 0 {
-			return false
-		}
-	case Crashed, Locked:
-		return false
-	}
-	let before = (w.cloud.dirs.Get(), w.cloud.files.Get())
-	match run(w, infra.Refreshing, "r1", want) {
-	case Finished as f:
-		f.Steps == want_steps && (w.cloud.dirs.Get(), w.cloud.files.Get()) == before
-	case Crashed, Locked:
-		false
 	}
 }

@@ -269,6 +269,15 @@ law TextIsDiff3(units Map[int, int], ourEdits []Edit, theirEdits []Edit) {
 	near || (got.Clashes == 0 && Text(got) == plain(both))
 }
 
+func valueAt(units Map[int, int], key int) Option[string] {
+	match units.Get(key) {
+	case Some[int] as v:
+		Some[string]{Value: "\(v.Value)"}
+	case None:
+		None
+	}
+}
+
 // OneBlockBothAddedIsOnce: both sides add one block ("f(" and ")")
 // after the line a, before r lines ")" that end as the block does, and
 // theirs also changes the last line (extra): the merge is clean, the

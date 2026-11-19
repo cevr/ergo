@@ -709,6 +709,7 @@ func (e *encoder) encT24(v map[string]*check.Func) {
 func (e *encoder) encFieldschecker(v *check.Codec_checker) {
 	f := check.CodecFieldsOf_checker(v)
 	e.encOptions(*f.F_opts)
+	e.encT14(*f.F_dependency)
 	e.encT2(*f.F_closeOp)
 	e.encPtrcaughtCall(*f.F_caught)
 	e.enctryCover(*f.F_cover)
@@ -11731,6 +11732,7 @@ func (d *decoder) decT24() map[string]*check.Func {
 func (d *decoder) decFieldschecker(v *check.Codec_checker) {
 	f := check.CodecFieldsOf_checker(v)
 	*f.F_opts = d.decOptions()
+	*f.F_dependency = d.decT14()
 	*f.F_closeOp = d.decT2()
 	*f.F_caught = d.decPtrcaughtCall()
 	*f.F_cover = d.dectryCover()
