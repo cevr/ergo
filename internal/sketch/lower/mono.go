@@ -183,8 +183,22 @@ func (fc *funcCtx) monoWitnesses(sp *specCopy, inst *check.Instance) {
 // poll (rows.md, Footprints 3: a call specialised to a known function
 // with an empty footprint is pure), so a probe loop that the table's size
 // bounds runs no cancellation check (MAP-PROVIDER-PROBE c).
+//
+// An operation's function may itself be generic with witnesses of its own
+// (the Ask of a provider generic over the provider it wraps,
+// instanceWitness): it is pure when its frame is, by the same rule over
+// its instance's witnesses, as deep as the instance tree (finite, S108).
 func copyIsPure(f *check.Func, sp *specCopy) bool {
-	if sp == nil || sp.wits == nil || f.Pkg == nil || f.Pkg.Info == nil {
+	if sp == nil || sp.wits == nil {
+		return false
+	}
+	return frameIsPure(f, func(tp *check.TypeParam) *check.Witness { return sp.wits[tp] })
+}
+
+// frameIsPure reports f's frame pure when each type parameter's witness
+// is wit's: copyIsPure's rule.
+func frameIsPure(f *check.Func, wit func(*check.TypeParam) *check.Witness) bool {
+	if f.Pkg == nil || f.Pkg.Info == nil {
 		return false
 	}
 	fp, ok := f.Pkg.Info.Footprints[f.Decl]
@@ -195,14 +209,28 @@ func copyIsPure(f *check.Func, sp *specCopy) bool {
 		if i >= len(f.Sig.TParams) {
 			return false
 		}
-		w := sp.wits[f.Sig.TParams[i]]
+		w := wit(f.Sig.TParams[i])
 		if w == nil {
 			return false
 		}
 		for _, op := range w.Ops {
 			g := op.Func
-			if g == nil || g.Decl == nil || g.Pkg == nil || g.Pkg.Info == nil || op.Inst != nil && len(op.Inst.Witnesses) > 0 {
+			if g == nil || g.Decl == nil || g.Pkg == nil || g.Pkg.Info == nil {
 				return false
+			}
+			if op.Inst != nil && len(op.Inst.Witnesses) > 0 {
+				inst := op.Inst
+				if !frameIsPure(g, func(tp *check.TypeParam) *check.Witness {
+					for j := range inst.Witnesses {
+						if inst.Witnesses[j].Param == tp && !mentionsTypeParam(inst.Witnesses[j].Arg) {
+							return &inst.Witnesses[j]
+						}
+					}
+					return nil
+				}) {
+					return false
+				}
+				continue
 			}
 			if gfp, ok := g.Pkg.Info.Footprints[g.Decl]; !ok || !gfp.Empty() {
 				return false
@@ -217,7 +245,7 @@ func copyIsPure(f *check.Func, sp *specCopy) bool {
 // parameter of a copy whose witness for it is known (fc.static), that
 // witness's functions for w's operations; nil otherwise.
 func (fc *funcCtx) monoWitness(w *check.Witness) *check.Witness {
-	if staticWitness(w) {
+	if staticWitness(w) || fc.instanceWitness(w) {
 		return w
 	}
 	tp, ptr := paramSource(w.Arg)
@@ -237,6 +265,51 @@ func (fc *funcCtx) monoWitness(w *check.Witness) *check.Witness {
 		return nil
 	}
 	return out
+}
+
+// instanceWitness reports a witness w whose argument is a closed instance
+// of a generic Ergo type (GWrap[Leaf]) and whose every operation is a
+// package function, generic or not, at an instance whose own witnesses
+// are known in turn (monoWitness): a provider generic over the provider
+// it wraps (OPS-ADAPTER). Its operation is then the implementing
+// function's copy for its instance, which takes no witness either, so a
+// closed stack of such providers is a chain of static calls.
+//
+// The recursion follows the checker's instance tree, whose witnesses'
+// arguments are the type arguments of w's argument: it is as deep as the
+// type is nested, and finite (the checker refuses an instantiation
+// cycle, S108). It makes no copy beyond the instances' own: each copy is
+// keyed by its Go types (monoKey), one per distinct instance, so a stack
+// of depth d has d copies with or without the static calls
+// (TestProviderStackCallsAreStatic counts them).
+func (fc *funcCtx) instanceWitness(w *check.Witness) bool {
+	if w == nil || len(w.Ops) == 0 || mentionsTypeParam(w.Arg) {
+		return false
+	}
+	n, ok := w.Arg.(*check.Named)
+	if !ok || len(n.TArgs) == 0 || n.Obj.Pkg == nil || n.Obj.Pkg.Host() || isOps(n) {
+		return false
+	}
+	for _, op := range w.Ops {
+		if op.Func == nil || op.Sig == nil {
+			return false
+		}
+		if op.Inst == nil {
+			if len(op.Func.Sig.TParams) > 0 {
+				return false
+			}
+			continue
+		}
+		if mentionsTypeParamList(op.Inst.TypeArgs) {
+			return false
+		}
+		for i := range op.Inst.Witnesses {
+			if fc.monoWitness(&op.Inst.Witnesses[i]) == nil {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // monoFor is the copy of f for the type arguments args (the checker's, in
