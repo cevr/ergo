@@ -3389,6 +3389,28 @@
       "killers": [
         "internal/sketchfront:TestStdSnapshotIsCurrent"
       ]
+    },
+    {
+      "name": "vet-self-assign-none",
+      "origin": "wf10 VET-CHECK rank 1",
+      "file": "internal/sketch/check/vet.go",
+      "from": "\tif s.Tok != syntax.ASSIGN || !sameStorage(s.Lhs[0], s.Rhs[0]) {\n",
+      "to": "\tif true {\n",
+      "rule": "diagnostics.md S110: an assignment that stores a place's own value (x = x, p.X = p.X, xs[0] = xs[0]) is refused; it does nothing.",
+      "killers": [
+        "cmd/ergo:TestCheckerFixtures"
+      ]
+    },
+    {
+      "name": "vet-self-assign-any-index",
+      "origin": "wf10 VET-CHECK rank 1",
+      "file": "internal/sketch/check/vet.go",
+      "from": "\t\t\treturn ok && lx.Kind == ly.Kind && lx.Value == ly.Value\n",
+      "to": "\t\t\treturn ok\n",
+      "rule": "diagnostics.md S110: xs[0] = xs[1] stores another element, so it is not a self-assignment.",
+      "killers": [
+        "cmd/ergo:TestCheckerFixtures"
+      ]
     }
   ]
 }
