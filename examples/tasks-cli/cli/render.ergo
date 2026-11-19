@@ -57,4 +57,4 @@ func Quote(s string) string {
 
 // pad is s with spaces after it to width terminal cells, and one space at
 // least: a wide title or state keeps the columns aligned (std text.Cells).
-func pad(s string, width int) string { cells.Pad(s, width-1) + " " }
+func pad(s string, width int) string { cells.PadRight(s, width-1) + " " }

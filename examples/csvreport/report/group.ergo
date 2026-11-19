@@ -1,8 +1,8 @@
 // Filtering, grouping and the report's text.
 
-import utf8
 import slices
 import strings
+import text
 
 // Keep is which readings a report counts.
 type Keep = Every{} | AtSite{Name string} | AtLeast{Hours int}
@@ -82,10 +82,10 @@ func Table(readings []Reading, k Key) []string {
 	case ByDevice:
 		"device"
 	}
-	let mut width = utf8.RuneCount(name)
+	let mut width = text.Cells(name)
 	for g in groups {
-		if utf8.RuneCount(g.Key) > width {
-			width = utf8.RuneCount(g.Key)
+		if text.Cells(g.Key) > width {
+			width = text.Cells(g.Key)
 		}
 	}
 	let mut out = []string{line(name, "readings", "hours", "energy", width)}
@@ -97,8 +97,10 @@ func Table(readings []Reading, k Key) []string {
 }
 
 // line is one line of the table: the key padded to width, and three
-// columns right-aligned in 8, 7 and 12 characters, as Go's
-// fmt.Sprintf("%-*s  %8s  %7s  %12s") writes it.
+// columns right-aligned in 8, 7 and 12 terminal cells. It is Go's
+// fmt.Sprintf("%-*s  %8s  %7s  %12s") wherever a rune takes one cell; a
+// wide or combining rune in a key is padded by its cells, where fmt counts
+// runes.
 func line(key string, readings string, hours string, energy string, width int) string {
-	strings.PadRight(key, width, ' ') + "  " + strings.PadLeft(readings, 8, ' ') + "  " + strings.PadLeft(hours, 7, ' ') + "  " + strings.PadLeft(energy, 12, ' ')
+	text.PadRight(key, width) + "  " + text.PadLeft(readings, 8) + "  " + text.PadLeft(hours, 7) + "  " + text.PadLeft(energy, 12)
 }

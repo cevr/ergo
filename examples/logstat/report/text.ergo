@@ -1,5 +1,6 @@
 import logstat/access
 import strings
+import text
 import time
 
 // Style is how a summary is written.
@@ -49,8 +50,7 @@ func Text(s Summary) string {
 		lines = lines.Append("top \(len(s.Top)) by \(s.By)")
 		let width = len("\(s.Top[0].N)")
 		for c in s.Top {
-			let n = "\(c.N)"
-			lines = lines.Append("  " + strings.Repeat(" ", width-len(n)) + n + "  " + c.Key)
+			lines = lines.Append("  " + text.PadLeft("\(c.N)", width) + "  " + c.Key)
 		}
 	}
 	strings.Join(lines, "\n") + "\n"
@@ -63,5 +63,5 @@ func BadLines(n int) string {
 
 // row is a label and its value, the values lined up.
 func row(label string, value string) string {
-	label + strings.Repeat(" ", 10-len(label)) + value
+	text.PadRight(label, 10) + value
 }
