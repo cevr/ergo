@@ -154,6 +154,8 @@ var reasonUnits = []struct{ prefix, unit string }{
 	{"type defined over a non-basic type", "G3b"},
 	{"record field of a converted value", "G3b"}, // B-CONVFIELD (ir_field.go): a difference neither a conversion nor a row explains
 	{"value of a type defined over a flat union", "G3b"},
+	{"row into a flat union", "G3b"}, // ir_union.go: a row value built as a flat union's variant (MSB3), which the IR does not write yet
+	{"slot variant (UNI2)", "G3b"},   // decls.go: a union's tag-and-slots variant of a body (UNI2), the emitter's
 	{"value of another type", "G3b"},
 	{"match on a value that is no union", "G3b"},
 	{"match on a value of type *", "G3b"},
