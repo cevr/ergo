@@ -38,6 +38,10 @@ type ledgerProgram struct {
 	// constructor (construction.go).
 	base int
 	open bool
+	// fixed is the constant of Next for Fixed, which the deepest helper
+	// reaches only through Fixed's conversion to Source at drain's
+	// argument (LEDGER-DERIVED: no name in the walk reaches it).
+	fixed int
 	// The edits that change no token of a reached declaration: reflow
 	// adds spaces and line breaks, comments adds comments in and above
 	// them, moved reverses the declarations' order, and pad declares a
@@ -146,10 +150,11 @@ func (p ledgerProgram) source() string {
 		fmt.Fprintf(&b, "func h%d(a int, b int) int { h%d(a, b) }\n\n", i, i+1)
 	}
 	if p.deepSwap {
-		fmt.Fprintf(&b, "func h%d(a int, b int) int { b + a + bias%s }\n\n", p.depth, foreign)
+		fmt.Fprintf(&b, "func h%d(a int, b int) int { b + a + drain(Fixed{n: 1}) + bias%s }\n\n", p.depth, foreign)
 	} else {
-		fmt.Fprintf(&b, "func h%d(a int, b int) int { a + b + bias%s }\n\n", p.depth, foreign)
+		fmt.Fprintf(&b, "func h%d(a int, b int) int { a + b + drain(Fixed{n: 1}) + bias%s }\n\n", p.depth, foreign)
 	}
+	fmt.Fprintf(&b, "type Source { Next() int }\n\ntype Fixed { n int } implements Source\n\nfunc Next(f Fixed) int { f.n + %d }\n\nfunc drain(s Source) int { s.Next() }\n\n", p.fixed)
 	fmt.Fprintf(&b, "let bias = base\n\nlet base = %d\n\n", p.base)
 	fmt.Fprintf(&b, "func Read(t Tally) int { t.s.Get() }\n\nfunc unrelated() int { %d }\n\nfunc main() {\n\tlet t = NewTally()\n", p.unrelated)
 	if p.open {
@@ -209,7 +214,7 @@ func genLedgerProgram(seed uint64, r *rand.Rand) ledgerProgram {
 // the base ledger's entry is still current after it. The model is the
 // plan's staleness rule (plan-2 §3), read from what the edit touches, not
 // from LawDigest: an edit of a function the law's provider reaches, at any
-// depth, of a package let one reads (through another let too), of the
+// depth (through an implicit conversion too), of a package let one reads (through another let too), of the
 // law, of a type the provider lists, of whether a place outside the
 // provider's constructor builds one, or a site constant the entry does
 // not list, makes the entry stale; an edit elsewhere does not, nor an edit
@@ -239,6 +244,7 @@ func ledgerEdits(p ledgerProgram) []ledgerEdit {
 		{name: "the law", apply: func(q *ledgerProgram) { q.lawX = true }},
 		{name: "a new site constant", siteOnly: true, apply: func(q *ledgerProgram) { q.sites = append([][2]int(nil), q.sites...); q.sites[0][0] += 50 }},
 		{name: "a new site constant listed by hand", siteOnly: true, handEdit: true, apply: func(q *ledgerProgram) { q.sites = append([][2]int(nil), q.sites...); q.sites[0][0] += 50 }},
+		{name: "Next for Fixed, reached only through Fixed's conversion to Source", apply: func(q *ledgerProgram) { q.fixed++ }},
 		{name: "an unrelated function", current: true, apply: func(q *ledgerProgram) { q.unrelated++ }},
 		{name: "main away from the sites", current: true, apply: func(q *ledgerProgram) { q.note++ }},
 		// G2 (v1 audit 3): a package let the provider reads, edited to a

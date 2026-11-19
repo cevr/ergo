@@ -290,8 +290,10 @@ func instanceText(in RewriteInstance) string {
 // law-run version, the declaration of the law's owner (the law's text and
 // its operations), the provider's type, every function
 // the provider's conversion and constructor reach, through calls and
-// names, every type and package let those name, at any depth and in any
-// package, whether the provider's construction is closed (construction.go:
+// names and through the code a value reaches with no name (each implicit
+// conversion's operation functions and each generic call's witnesses:
+// LEDGER-DERIVED), every type and package let those name, at any depth
+// and in any package, whether the provider's construction is closed (construction.go:
 // the proof's state set depends on it), and the instance (instanceText; ""
 // for none). A declaration is its tokens (syntax.TokenText), keyed by its
 // kind, package and name: no position, space or comment. So an edit of a
@@ -392,7 +394,6 @@ func TargetDigest(pkg *check.Package, law *check.Law, binding []check.LawProvide
 // targetDigest is TargetDigest and the walk that made it.
 func targetDigest(pkg *check.Package, law *check.Law, binding []check.LawProvider) (*digester, string) {
 	d := newDigester()
-	d.derived = true
 	switch {
 	case law.Owner != nil:
 		d.typ(law.Owner)
@@ -450,7 +451,6 @@ func ContextDigest(pkg *check.Package, law *check.Law, lc check.LawContext) stri
 // contextDigest is ContextDigest and the walk that made it.
 func contextDigest(pkg *check.Package, law *check.Law, lc check.LawContext) (*digester, string) {
 	d := newDigester()
-	d.derived = true
 	d.typ(law.Owner)
 	d.context(lc.Context)
 	var slots []string
@@ -669,13 +669,6 @@ type digester struct {
 	// inputs are the declarations decl added, in the order the walk met
 	// them: the graph rows' Input edges (RunTarget.Inputs).
 	inputs []Input
-	// derived makes the walk follow the code a value reaches with no name
-	// in the source: each implicit conversion's operation functions and
-	// each generic call's witnesses (a codec's decode[R](r) reaches its
-	// reader's functions only so). A verdict's key needs them
-	// (TargetDigest, ContextDigest: LAWCACHE-CODEC); the ledger's
-	// LawDigest does not follow them yet.
-	derived bool
 }
 
 // Input is one declaration whose tokens a verdict's digest covers: its
@@ -823,14 +816,18 @@ func (d *digester) index(p *check.Package) {
 }
 
 // walk follows every function, type and package let that n names or
-// calls, qualified names included.
+// calls, qualified names included, and the code a value reaches with no
+// name in the source: each implicit conversion's operation functions and
+// each generic call's witnesses (a codec's decode[R](r) reaches its
+// reader's functions only so; LAWCACHE-CODEC for the verdict keys,
+// LEDGER-DERIVED for the ledger's).
 func (d *digester) walk(p *check.Package, n syntax.Node) {
 	if p.Info == nil {
 		return
 	}
 	d.index(p)
 	syntax.Inspect(n, func(n syntax.Node) bool {
-		if e, ok := n.(syntax.Expr); ok && d.derived {
+		if e, ok := n.(syntax.Expr); ok {
 			if c, ok := p.Info.Implicit[e]; ok {
 				d.conversion(c)
 			}
