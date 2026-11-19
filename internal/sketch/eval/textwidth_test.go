@@ -22,7 +22,7 @@ import (
 // Mutants only it kills (internal/sketch/stdlib/testdata/mutants.json):
 // sq2-zwj-not-joined, sq2-vs16-ignored, sq2-tone-counted,
 // sq2-flag-unpaired, sq2-keycap-narrow, sq2-osc-unended,
-// sq2-range-last-pair, sq2-wide-is-one.
+// sq2-props-low-bits, sq2-wide-is-one, sq2-ascii-run-takes-del.
 func TestTextCellsIsBun(t *testing.T) {
 	pkg := checked(t, "import text\n\nfunc cells(s string) int { text.Cells(s) }\n\ntest T {\n\tassert true\n}\n")
 	var cells *check.Func

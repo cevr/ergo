@@ -6,6 +6,7 @@
 // escape sequences take none.
 
 import strings
+import utf8
 
 // Cells is the number of terminal columns s takes, as Bun.stringWidth
 // counts them:
@@ -22,13 +23,45 @@ import strings
 //   - an escape sequence, ESC [ … final (CSI), ESC ] … BEL or ESC \ (OSC),
 //     ESC and one rune, and their C1 forms U+009B and U+009D, take 0.
 //
-// It allocates nothing; printable ASCII is one compare a byte.
+// It allocates nothing. A run of printable ASCII is a byte loop of two
+// compares a byte; any other rune reads one property byte of a two-stage
+// table (props).
 func Cells(s string) int {
-	let mut st = noCells
-	for r in s {
-		st = step(st, int(r))
+	let mut j = 0
+	for j < len(s) && s[j] >= 0x20 && s[j] < 0x7f {
+		j = j + 1
+	}
+	if j == len(s) {
+		return j
+	}
+	let mut st = if j == 0 { noCells } else { cellState{..noCells, n: j, base: int(s[j-1]), wide: 1} }
+	for j < len(s) {
+		if st.esc == 0 && s[j] >= 0x20 && s[j] < 0x7f {
+			let k = j
+			j = j + 1
+			for j < len(s) && s[j] >= 0x20 && s[j] < 0x7f {
+				j = j + 1
+			}
+			st = cellState{..noCells, n: st.n + j - k, base: int(s[j-1]), wide: 1}
+		} else if s[j] < 0x80 {
+			st = step(st, int(s[j]))
+			j = j + 1
+		} else {
+			let d = utf8.DecodeRuneInString(s[j:])
+			st = step(st, int(d.Rune))
+			j = j + d.Size
+		}
 	}
 	st.n
+}
+
+// props is the property byte of the rune c (width_table.ergo): its width
+// alone in bits 0 and 1, then 4 pict, 8 join, 16 seq, 32 vs16, 64 modBase.
+func props(c int) int {
+	if c < 0 || c > 0x10ffff {
+		return 1
+	}
+	int(cellProps[int(cellBlocks[c>>8])<<8 | (c & 0xff)]) ^ 0x40
 }
 
 // clusterPieces are whole clusters of every kind Cells reads, for the
@@ -100,19 +133,20 @@ func step(st cellState, c int) cellState {
 		}
 		return cellState{..st, joined: false}
 	}
-	if st.joined && inRanges(joinRunes, c) {
-		return cellState{..st, base: c, pict: inRanges(pictRunes, c), joined: false}
+	let p = props(c)
+	if st.joined && p&8 != 0 {
+		return cellState{..st, base: c, pict: p&4 != 0, joined: false}
 	}
-	if st.seq && inRanges(seqRunes, c) {
+	if st.seq && p&16 != 0 {
 		return cellState{..st, joined: false}
 	}
 	if c == 0xfe0f {
-		if st.wide == 1 && inRanges(vs16Runes, st.base) {
+		if st.wide == 1 && props(st.base)&32 != 0 {
 			return cellState{..st, n: st.n + 1, wide: 2, pict: true, joined: false, seq: true}
 		}
 		return cellState{..st, joined: false}
 	}
-	if c >= 0x1f3fb && c <= 0x1f3ff && st.wide == 2 && inRanges(modBaseRunes, st.base) {
+	if c >= 0x1f3fb && c <= 0x1f3ff && st.wide == 2 && props(st.base)&64 != 0 {
 		return cellState{..st, joined: false, seq: true}
 	}
 	if c == 0x20e3 && st.wide > 0 {
@@ -124,11 +158,11 @@ func step(st cellState, c int) cellState {
 		}
 		return cellState{..noCells, n: st.n + 1, base: c, wide: 1, flag: true}
 	}
-	let w = runeCells(c)
+	let w = p & 3
 	if w == 0 {
 		return cellState{..st, joined: false}
 	}
-	cellState{..noCells, n: st.n + w, base: c, wide: w, pict: inRanges(pictRunes, c)}
+	cellState{..noCells, n: st.n + w, base: c, wide: w, pict: p&4 != 0}
 }
 
 // escAfter is the escape state after c in the state esc (cellState.esc).
@@ -155,36 +189,6 @@ func escAfter(esc int, c int) int {
 	case _:
 		0
 	}
-}
-
-// runeCells is the columns of the rune c on its own.
-func runeCells(c int) int {
-	if inRanges(zeroRunes, c) {
-		0
-	} else if inRanges(wideRunes, c) {
-		2
-	} else {
-		1
-	}
-}
-
-// inRanges reports whether c lies in one of the sorted inclusive ranges
-// of t, a pair of ints each: a binary search over the pairs.
-func inRanges(t []int, c int) bool {
-	if len(t) == 0 || c < t[0] || c > t[len(t)-1] {
-		return false
-	}
-	let mut lo = 0
-	let mut hi = len(t) / 2
-	for lo < hi {
-		let mid = (lo + hi) / 2
-		if t[2*mid+1] < c {
-			lo = mid + 1
-		} else {
-			hi = mid
-		}
-	}
-	lo < len(t)/2 && t[2*lo] <= c
 }
 
 // fit is the length of the longest prefix of s that takes at most limit
@@ -215,9 +219,10 @@ func opensCluster(st cellState, c int) bool {
 	!(c == 0xfe0f || c == 0x20e3 || c == 0x200d || st.flag && c >= 0x1f1e6 && c <= 0x1f1ff)
 }
 
-// Pad is s with spaces after it to w columns, s itself when it takes w or
-// more.
-func Pad(s string, w int) string {
+// PadRight is s with spaces after it to w columns, s itself when it
+// takes w or more: a left-aligned cell. It is std strings' PadRight(s, w,
+// ' ') counted in cells, not runes.
+func PadRight(s string, w int) string {
 	let n = Cells(s)
 	if n >= w {
 		return s
@@ -225,14 +230,24 @@ func Pad(s string, w int) string {
 	s + strings.Repeat(" ", w-n)
 }
 
-// PadIsWidth: a padded text starts with the text and takes w cells, or
-// as many as the text when it is wider.
+// PadLeft is PadRight with the spaces before s: a right-aligned cell.
+func PadLeft(s string, w int) string {
+	let n = Cells(s)
+	if n >= w {
+		return s
+	}
+	strings.Repeat(" ", w-n) + s
+}
+
+// PadIsWidth: a padded text keeps the text at its end it is aligned to
+// and takes w cells, or as many as the text when it is wider.
 law PadIsWidth(xs []int, w int) {
 	let s = clusterText(xs)
 	let width = w % 32
-	let p = Pad(s, width)
 	let want = if Cells(s) > width { Cells(s) } else { width }
-	strings.HasPrefix(p, s) && Cells(p) == want
+	let r = PadRight(s, width)
+	let l = PadLeft(s, width)
+	strings.HasPrefix(r, s) && Cells(r) == want && strings.HasSuffix(l, s) && Cells(l) == want
 }
 
 // Truncate is s when it takes at most w columns; else the longest prefix
@@ -368,7 +383,7 @@ func Columns(rows [][]string, sep string) []string {
 			if j > 0 {
 				line = line + sep
 			}
-			line = line + if j == len(row)-1 { cell } else { Pad(cell, widths[j]) }
+			line = line + if j == len(row)-1 { cell } else { PadRight(cell, widths[j]) }
 		}
 		out = out.Append(line)
 	}
