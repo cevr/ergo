@@ -14,13 +14,19 @@ import (
 // of llm/recorded (wf10 L3) over its exported API, the Fold, SafetyOf and Valid laws over generated
 // values, and memory's CutIsTruncated. The helpers are the package's own,
 // restated over its exported API.
-const stdLLMLawsProbe = `import llm
+const stdLLMLawsProbe = `import config
+import http
+import json
+import llm
+import llm/anthropic
 import llm/memory
 import llm/recorded
 import schedule
+import strconv
 import strings
 import sync
 import testing
+import utf8
 
 type streamed = gotTurn{Turn llm.Turn, Deltas []llm.Delta} | gotFailure{Failure llm.Failure, Deltas []llm.Delta} | sinkFailed{}
 
@@ -522,31 +528,487 @@ test RecordedDigestIsTheRequest(a llm.Request, c llm.Request, part int) { assert
 test RecordedUnknownRequestDiverges(replies []memory.Reply, drawn []int) { assert lawUnknownRequestDiverges(replies, drawn) }
 
 test RecordedRecordingHoldsNoKey(key string, replies []memory.Reply) { assert lawRecordingHoldsNoKey(key, replies) }
+
+// --- llm/anthropic (restated from its laws by the lane's probe tool) ---
+
+// fake is a client of key over server.
+func anthFake(key string, server own func(r http.Request) http.Response) anthropic.Client {
+	anthropic.Client{Net: http.InMemory(server), Key: config.NewRedacted(key), Model: "claude-test", MaxTokens: 64}
+}
+
+// ask is a request of one user message.
+func anthAsk(anthText string) llm.Request {
+	llm.Request{System: "", Messages: []llm.Message{llm.User{Text: anthText}}, Tools: []llm.ToolSpec{}, Choice: llm.Auto, Format: llm.Prose, MaxTokens: 0}
+}
+
+// reasons is the API's stop_reason values, by the stop each means.
+let anthReasons = []string{"end_turn", "max_tokens", "tool_use", "refusal", "stop_sequence", "pause_turn"}
+
+// message is the body of a message that says text, calls each tool of
+// names (id "toolu_" + name, input {"n": i}), stops for reason and used u.
+func anthMessage(anthText string, names []string, reason string, u llm.Usage) string {
+	let mut content = []string{}
+	if anthText != "" {
+		content = content.Append("{\"type\":\"text\",\"text\":" + anthQuote(anthText) + "}")
+	}
+	for i, n in names {
+		content = content.Append("{\"type\":\"tool_use\",\"id\":" + anthQuote("toolu_"+n) + ",\"name\":" + anthQuote(n) + ",\"input\":{\"n\":\(i)}}")
+	}
+	"{\"id\":\"msg_1\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-test\",\"content\":[" + strings.Join(content, ",") + "],\"stop_reason\":" + anthQuote(reason) + ",\"stop_sequence\":null,\"usage\":{\"input_tokens\":\(u.Input),\"output_tokens\":\(u.Output),\"cache_read_input_tokens\":\(u.CacheRead),\"cache_creation_input_tokens\":\(u.CacheWrite)}}"
+}
+
+// events is the event stream of the message message(text, names,
+// reason, u) is: the text in one block, each call's input in two
+// partial_json parts, a ping, and the usage reported at the start and in
+// message_delta.
+func anthEvents(anthText string, names []string, reason string, u llm.Usage) string {
+	let mut out = []string{anthEvent("message_start", "{\"type\":\"message_start\",\"message\":{\"id\":\"msg_1\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[],\"model\":\"claude-test\",\"stop_reason\":null,\"usage\":{\"input_tokens\":\(u.Input),\"output_tokens\":1,\"cache_read_input_tokens\":\(u.CacheRead),\"cache_creation_input_tokens\":\(u.CacheWrite)}}}"), anthEvent("ping", "{\"type\":\"ping\"}")}
+	let mut i = 0
+	if anthText != "" {
+		out = out.Append(anthEvent("content_block_start", "{\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}"))
+		out = out.Append(anthEvent("content_block_delta", "{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":"+anthQuote(anthText)+"}}"))
+		out = out.Append(anthEvent("content_block_stop", "{\"type\":\"content_block_stop\",\"index\":0}"))
+		i = 1
+	}
+	for k, n in names {
+		out = out.Append(anthEvent("content_block_start", "{\"type\":\"content_block_start\",\"index\":\(i),\"content_block\":{\"type\":\"tool_use\",\"id\":"+anthQuote("toolu_"+n)+",\"name\":"+anthQuote(n)+",\"input\":{}}}"))
+		out = out.Append(anthEvent("content_block_delta", "{\"type\":\"content_block_delta\",\"index\":\(i),\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"n\\\":\"}}"))
+		out = out.Append(anthEvent("content_block_delta", "{\"type\":\"content_block_delta\",\"index\":\(i),\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"\(k)}\"}}"))
+		out = out.Append(anthEvent("content_block_stop", "{\"type\":\"content_block_stop\",\"index\":\(i)}"))
+		i = i + 1
+	}
+	out = out.Append(anthEvent("message_delta", "{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":"+anthQuote(reason)+",\"stop_sequence\":null},\"usage\":{\"output_tokens\":\(u.Output)}}"))
+	out = out.Append(anthEvent("message_stop", "{\"type\":\"message_stop\"}"))
+	strings.Join(out, "")
+}
+
+// event is one event of the stream.
+func anthEvent(kind string, data string) string { "event: " + kind + "\ndata: " + data + "\n\n" }
+
+// streams is whether r asks for the event stream.
+func anthStreams(r http.Request) bool {
+	match r.Body {
+	case http.Buffered as b:
+		strings.Contains(b.Text, "\"stream\":true")
+	case http.BodyTooLarge, http.BodyReadFailed:
+		false
+	}
+}
+
+// answer is the API's 200 answer to r of that message: events when r
+// streams, else the message.
+func anthAnswer(r http.Request, anthText string, names []string, reason string, u llm.Usage) http.Response {
+	if anthStreams(r) {
+		return http.Response{Status: 200, Header: []http.Field{http.Field{Name: "content-type", Value: "text/event-stream"}}, Body: anthEvents(anthText, names, reason, u)}
+	}
+	anthOk(anthMessage(anthText, names, reason, u))
+}
+
+// parts is a Net that answers status and body, in the parts the cuts
+// make (each cut taken modulo the body's length plus one; a cut at or
+// before the last one makes no part).
+type anthParts { status int, body string, cuts []int } implements http.Net
+
+func Send(p anthParts, r http.Request) http.Response fails http.RequestFailed { http.Response{Status: p.status, Header: []http.Field{}, Body: p.body} }
+
+func SendInto(p anthParts, r http.Request, accept http.Accept, put func(part string) fails http.SinkFailed) http.Response fails http.RequestFailed | http.StatusRefused | http.SinkFailed {
+	let n = len(p.body) + 1
+	let mut at = 0
+	for c in p.cuts {
+		let k = (c%n + n) % n
+		if k > at {
+			try put(strings.Slice(p.body, at, k))
+			at = k
+		}
+	}
+	if at < len(p.body) {
+		try put(strings.Slice(p.body, at, len(p.body)))
+	}
+	http.Response{Status: p.status, Header: []http.Field{}, Body: ""}
+}
+
+// over is the client of a Net that answers by p.
+func anthOver(p anthParts) anthropic.Client { anthropic.Client{Net: p, Key: config.NewRedacted("k"), Model: "claude-test", MaxTokens: 64} }
+
+// ChunkingDoesNotMatter: the parts the event stream comes in change
+// neither the deltas Stream gives nor its turn.
+func lawAnthropicChunkingDoesNotMatter(drawnText string, drawn []string, cuts []int) bool {
+	let body = anthEvents(anthShort(drawnText), anthTwo(drawn), "tool_use", llm.Usage{Input: 3, Output: 5, CacheRead: 0, CacheWrite: 1})
+	let mut whole = []llm.Delta{}
+	let mut cut = []llm.Delta{}
+	let a = anthOver(anthParts{status: 200, body: body, cuts: []int{}}).Stream(anthAsk("q"), func(d llm.Delta) fails llm.SinkFailed { whole = whole.Append(d) }) catch {
+	case llm.InvalidResponse:
+		return true
+	case _:
+		return false
+	}
+	let b = anthOver(anthParts{status: 200, body: body, cuts: cuts}).Stream(anthAsk("q"), func(d llm.Delta) fails llm.SinkFailed { cut = cut.Append(d) }) catch {
+	case _:
+		return false
+	}
+	a == b && whole == cut
+}
+
+// CutIsTruncated: a stream that ends before message_stop's event ends
+// fails Truncated, holding a prefix of the text the message says, and all
+// of it once the text's block came.
+func lawAnthropicCutIsTruncated(drawnText string, at int) bool {
+	let anthText = anthShort(drawnText)
+	let body = anthEvents(anthText, []string{"f"}, "tool_use", llm.Usage{Input: 1, Output: 1, CacheRead: 0, CacheWrite: 0})
+	let k = (at%len(body) + len(body)) % len(body)
+	let head = strings.Slice(body, 0, k)
+	let _ = anthOver(anthParts{status: 200, body: head, cuts: []int{}}).Stream(anthAsk("q"), func(d llm.Delta) fails llm.SinkFailed {}) catch {
+	case llm.Truncated as t:
+		return strings.HasPrefix(anthText, t.Text) && (!strings.Contains(head, "\"index\":1") || t.Text == anthText)
+	case _:
+		return false
+	}
+	false
+}
+
+// two is the first two of names, each short: the laws decode JSON in the
+// check-time evaluator, and more stays within no step budget (two calls
+// still show their order and a repeated id).
+func anthTwo(names []string) []string {
+	let mut out = []string{}
+	for n in names {
+		if len(out) < 2 {
+			out = out.Append(anthShort(n))
+		}
+	}
+	out
+}
+
+// short is the first eight bytes of s, or "" when they cut a character.
+func anthShort(s string) string {
+	let t = strings.Slice(s, 0, if len(s) > 8 { 8 } else { len(s) })
+	if utf8.ValidString(t) { t } else { "" }
+}
+
+// ok is a 200 response with body.
+func anthOk(body string) http.Response { http.Response{Status: 200, Header: []http.Field{http.Field{Name: "content-type", Value: "application/json"}}, Body: body} }
+
+// ReplyIsTheTurn: a message the API sends is the turn Generate gives: its
+// text, its calls in order with their inputs as JSON text, the stop its
+// stop_reason means and its usage; Stream gives deltas whose Fold is that
+// turn. A message that gives two calls one id fails InvalidResponse, by
+// both. Each case asks by one operation, the drawn one.
+func lawAnthropicReplyIsTheTurn(drawnText string, drawn []string, reason int, u llm.Usage, streamed bool) bool {
+	let anthText = anthShort(drawnText)
+	let names = anthTwo(drawn)
+	let why = anthReasons[(reason%len(anthReasons)+len(anthReasons))%len(anthReasons)]
+	let c = anthFake("k", func(r http.Request) http.Response { anthAnswer(r, anthText, names, why, u) })
+	let mut want = []llm.Call{}
+	let mut twice = false
+	for i, n in names {
+		for w in want {
+			twice = twice || w.Id == "toolu_"+n
+		}
+		want = want.Append(llm.Call{Id: "toolu_" + n, Name: n, Arguments: "{\"n\":\(i)}"})
+	}
+	let stop llm.Stop = if why == "max_tokens" { llm.Length } else { if why == "tool_use" { llm.ToolUse } else { if why == "refusal" { llm.Blocked } else { llm.Ended } } }
+	let mut ds = []llm.Delta{}
+	let put = func(d llm.Delta) fails llm.SinkFailed { ds = ds.Append(d) }
+	let g = if streamed { c.Stream(anthAsk("q"), put) } else { c.Generate(anthAsk("q")) } catch {
+	case llm.InvalidResponse:
+		return twice
+	case _:
+		return false
+	}
+	let folded = llm.Fold(ds)
+	!twice && g == llm.Turn{Text: anthText, Calls: want, Stop: stop, Usage: u} && (!streamed || folded.Text == anthText && folded.Calls == want && len(folded.Open) == 0)
+}
+
+// RequestCarriesTheKey: the client posts Body to Path with the key in
+// x-api-key and the API's version in anthropic-version.
+func lawAnthropicRequestCarriesTheKey(key string) bool {
+	let r = anthAsk("q")
+	let got = sync.NewRef(http.Request{Method: "", Path: "", Query: []http.Field{}, Header: []http.Field{}, Body: http.Buffered{Text: ""}})
+	let c = anthFake(key, func(q http.Request) http.Response {
+		got.Set(q)
+		anthOk(anthMessage("done", []string{}, "end_turn", llm.Usage{Input: 0, Output: 0, CacheRead: 0, CacheWrite: 0}))
+	})
+	let _ = c.Generate(r) catch {
+	case _:
+		return false
+	}
+	let q = got.Get()
+	let body = anthropic.Body(r, "claude-test", 64) catch {
+	case _:
+		return false
+	}
+	q.Body == http.Buffered{Text: body} && q.Path == anthropic.Path && q.Method == "POST" && http.Header(q.Header, "x-api-key") == Some[string]{Value: key} && http.Header(q.Header, "anthropic-version") == Some[string]{Value: anthropic.Version}
+}
+
+// listed is the statuses Anthropic's error list names, and others of
+// their classes.
+let anthListed = []int{429, 503, 529, 500, 502, 408, 400, 401, 403, 404, 413, 422, 201, 302}
+
+// drawnStatus is one of listed for half the codes, else any status from
+// 100 to 599 but 200.
+func anthDrawnStatus(code int) int {
+	let c = (code%10000 + 10000) % 10000
+	if c%2 == 0 {
+		return anthListed[(c/2)%len(anthListed)]
+	}
+	let s = (c/2)%500 + 100
+	if s == 200 { 201 } else { s }
+}
+
+// StatusIsClassed: a refused request fails by its status's class: 429
+// RateLimited (Safe) with its retry-after in milliseconds, 503 and 529
+// Overloaded (Safe), 408 and another 5xx Unknown, another 4xx Unsafe, and any
+// other status a reply the client cannot read (Unknown); Retry asks again
+// only after the first two kinds and the Unknown ones. Stream's failures
+// are Generate's: its sink takes every status, so a 429 keeps its
+// retry-after (gent gap 12).
+func lawAnthropicStatusIsClassed(code int, after int, streamed bool) bool {
+	let status = anthDrawnStatus(code)
+	let wait = (after%1000 + 1000) % 1000
+	if status == 200 {
+		return true
+	}
+	let c = anthFake("k", func(r http.Request) http.Response {
+		http.Response{Status: status, Header: []http.Field{http.Field{Name: "retry-after", Value: "\(wait)"}}, Body: "{\"type\":\"error\",\"error\":{\"type\":\"some_error\",\"message\":\"no\"}}"}
+	})
+	let _ = if streamed { c.Stream(anthAsk("q"), func(d llm.Delta) fails llm.SinkFailed {}) } else { c.Generate(anthAsk("q")) } catch {
+	case llm.SinkFailed:
+		return false
+	case f:
+		let got llm.Failure = f
+		let class = llm.SafetyOf(got)
+		if status == 429 {
+			return got == llm.RateLimited{After: Some[int]{Value: wait * 1000}}
+		}
+		if status == 503 || status == 529 {
+			return got == llm.Overloaded
+		}
+		if status >= 500 || status == 408 {
+			return class == llm.Unknown
+		}
+		if status >= 400 {
+			return class == llm.Unsafe
+		}
+		return class == llm.Unknown
+	}
+	false
+}
+
+// broken is a Net whose every request fails with reason.
+type anthBroken { reason string } implements http.Net
+
+func Send(b anthBroken, r http.Request) http.Response fails http.RequestFailed { http.RequestFailed{Cause: http.Transport{Reason: b.reason}} }
+
+func SendInto(b anthBroken, r http.Request, accept http.Accept, put func(part string) fails http.SinkFailed) http.Response fails http.RequestFailed | http.StatusRefused | http.SinkFailed {
+	http.RequestFailed{Cause: http.Transport{Reason: b.reason}}
+}
+
+// said is every text a failure holds.
+func anthSaid(f llm.Failure) string {
+	match f {
+	case llm.RateLimited, llm.Overloaded, llm.Unauthorized:
+		""
+	case llm.Refused as x:
+		x.Reason
+	case llm.Truncated as x:
+		x.Text
+	case llm.Transport as x:
+		x.Reason
+	case llm.InvalidRequest as x:
+		x.Reason
+	case llm.InvalidResponse as x:
+		x.Reason
+	case llm.UnsupportedSchema as x:
+		x.Reason
+	}
+}
+
+// FailuresHideTheKey: no failure holds the key, though the server's error
+// message or the transport's reason quotes it.
+func lawAnthropicFailuresHideTheKey(key string, code int) bool {
+	let secret = "sk-ant-" + key
+	let status = (code%200+200)%200 + 400
+	let echo = anthFake(secret, func(r http.Request) http.Response {
+		http.Response{Status: status, Header: []http.Field{}, Body: "{\"type\":\"error\",\"error\":{\"type\":\"authentication_error\",\"message\":" + anthQuote("bad key "+secret) + "}}"}
+	})
+	let failing = anthropic.Client{Net: anthBroken{reason: "dial: x-api-key " + secret}, Key: config.NewRedacted(secret), Model: "claude-test", MaxTokens: 64}
+	let mut hidden = true
+	for c in []anthropic.Client{echo, failing} {
+		let _ = c.Generate(anthAsk("q")) catch {
+		case f:
+			let failure llm.Failure = f
+			hidden = hidden && !strings.Contains(anthSaid(failure), secret)
+			continue
+		}
+	}
+	hidden
+}
+
+// RequestCarriesTheTranscript: the body the client sends holds the
+// transcript in order, the roles alternating: the user's text, the
+// model's text and calls (each call's id, name and arguments), the
+// results as the user's tool_result blocks naming their calls' ids, then
+// the user's next text.
+func lawAnthropicRequestCarriesTheTranscript(drawnFirst string, drawnSaid string, drawn []string, drawnNext string, key string) bool {
+	let first = anthShort(drawnFirst)
+	let anthSaid = anthShort(drawnSaid)
+	let next = anthShort(drawnNext)
+	let names = anthTwo(drawn)
+	let mut calls = []llm.Call{}
+	let mut results = []llm.Message{}
+	for i, n in names {
+		calls = calls.Append(llm.Call{Id: "c\(i)", Name: n, Arguments: "{\"i\":\(i)}"})
+		results = results.Append(llm.Result{CallId: "c\(i)", Text: n, Failed: i%2 == 1})
+	}
+	let transcript = []llm.Message{llm.User{Text: first}, llm.Assistant{Text: anthSaid, Calls: calls}}.Concat(results).Append(llm.User{Text: next})
+	let r = llm.Request{System: "be brief", Messages: transcript, Tools: []llm.ToolSpec{}, Choice: llm.Auto, Format: llm.Prose, MaxTokens: 0}
+	let body = anthropic.Body(r, "claude-test", 64) catch {
+	case _:
+		return false
+	}
+	let v = json.Decode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, body) catch {
+	case _:
+		return false
+	}
+	let ms = anthItems(anthMember(v, "messages"))
+	if len(ms) != 3 || anthText(anthMember(ms[0], "role")) != "user" || anthText(anthMember(ms[1], "role")) != "assistant" || anthText(anthMember(ms[2], "role")) != "user" {
+		return false
+	}
+	let said0 = anthItems(anthMember(ms[1], "content"))
+	let back = anthItems(anthMember(ms[2], "content"))
+	let lead = if anthSaid == "" { 0 } else { 1 }
+	if len(said0) != lead+len(names) || len(back) != len(names)+1 || anthText(anthMember(anthItems(anthMember(ms[0], "content"))[0], "text")) != first {
+		return false
+	}
+	if anthSaid != "" && anthText(anthMember(said0[0], "text")) != anthSaid {
+		return false
+	}
+	for i, n in names {
+		let use = said0[lead+i]
+		let result = back[i]
+		if anthText(anthMember(use, "type")) != "tool_use" || anthText(anthMember(use, "id")) != "c\(i)" || anthText(anthMember(use, "name")) != n || anthCount(anthMember(anthMember(use, "input"), "i")) != i {
+			return false
+		}
+		if anthText(anthMember(result, "type")) != "tool_result" || anthText(anthMember(result, "tool_use_id")) != "c\(i)" || anthText(anthMember(result, "content")) != n || anthMember(result, "is_error") != (json.Boolean{Value: i%2 == 1}) {
+			return false
+		}
+	}
+	anthText(anthMember(back[len(names)], "text")) == next && anthText(anthMember(v, "system")) == "be brief"
+}
+
+// RequestIsPure: Body is a value of the request alone, and its text is
+// one JSON object.
+func lawAnthropicRequestIsPure(r llm.Request) bool {
+	let a = anthropic.Body(r, "m", 8) catch {
+	case _:
+		return true
+	}
+	let b = anthropic.Body(r, "m", 8) catch {
+	case _:
+		return false
+	}
+	let v = json.Decode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, a) catch {
+	case _:
+		return false
+	}
+	a == b && anthText(anthMember(v, "model")) == "m" && anthCount(anthMember(v, "max_tokens")) == 8
+}
+
+func anthQuote(s string) string { json.Encode(json.Codec[string]{MaxBytes: 0, MaxDepth: 0}, s) }
+
+func anthMember(v json.Value, key string) json.Value {
+	match v {
+	case json.Object as o:
+		for m in o.Members {
+			if m.Key == key {
+				return m.Value
+			}
+		}
+		json.Null
+	case json.Null, json.Boolean, json.Num, json.Str, json.Array:
+		json.Null
+	}
+}
+
+func anthItems(v json.Value) []json.Value {
+	match v {
+	case json.Array as a:
+		a.Items
+	case json.Null, json.Boolean, json.Num, json.Str, json.Object:
+		[]json.Value{}
+	}
+}
+
+func anthText(v json.Value) string {
+	match v {
+	case json.Str as s:
+		s.Value
+	case json.Null, json.Boolean, json.Num, json.Array, json.Object:
+		""
+	}
+}
+
+func anthCount(v json.Value) int {
+	match v {
+	case json.Num as n:
+		strconv.Atoi(json.Wire(n)) catch {
+		case _:
+			0
+		}
+	case json.Null, json.Boolean, json.Str, json.Array, json.Object:
+		0
+	}
+}
+
+test AnthropicChunkingDoesNotMatter(drawnText string, drawn []string, cuts []int) { assert lawAnthropicChunkingDoesNotMatter(drawnText, drawn, cuts) }
+
+test AnthropicCutIsTruncated(drawnText string, at int) { assert lawAnthropicCutIsTruncated(drawnText, at) }
+
+test AnthropicReplyIsTheTurn(drawnText string, drawn []string, reason int, u llm.Usage, streamed bool) { assert lawAnthropicReplyIsTheTurn(drawnText, drawn, reason, u, streamed) }
+
+test AnthropicRequestCarriesTheKey(key string) { assert lawAnthropicRequestCarriesTheKey(key) }
+
+test AnthropicStatusIsClassed(code int, after int, streamed bool) { assert lawAnthropicStatusIsClassed(code, after, streamed) }
+
+test AnthropicFailuresHideTheKey(key string, code int) { assert lawAnthropicFailuresHideTheKey(key, code) }
+
+test AnthropicRequestCarriesTheTranscript(drawnFirst string, drawnSaid string, drawn []string, drawnNext string, key string) { assert lawAnthropicRequestCarriesTheTranscript(drawnFirst, drawnSaid, drawn, drawnNext, key) }
+
+test AnthropicRequestIsPure(r llm.Request) { assert lawAnthropicRequestIsPure(r) }
+// --- end llm/anthropic ---
 `
 
 // stdLLMLawStatements is the statement of each llm law, as the ledger
 // writes it.
 var stdLLMLawStatements = map[string]string{
-	"llm Model.StreamFoldsToGenerate":     `StreamFoldsToGenerate(r Request) { foldsToGenerate(r) && foldsToGenerate(first(r)) }`,
-	"llm Model.StreamReturnsItsFold":      `StreamReturnsItsFold(r Request) { returnsItsFold(r) && returnsItsFold(first(r)) }`,
-	"llm Model.TruncatedIsNotATurn":       `TruncatedIsNotATurn(r Request) { notATurn(r) && notATurn(first(r)) }`,
-	"llm Model.CallsAreWhole":             `CallsAreWhole(r Request) { whole(r) && whole(first(r)) }`,
-	"llm FoldIsChunkFree":                 `FoldIsChunkFree(text string, cutsA []int, cutsB []int) { let a = pieces(text, cutsA) let b = pieces(text, cutsB) Fold(chunked(a)) == Fold(chunked(b)) && Fold(chunked(a)).Text == text && Fold(chunked(a)).Calls[0].Arguments == text }`,
-	"llm FoldKeepsCallsApart":             `FoldKeepsCallsApart(a string, b string, cuts []int) { let pa = pieces(a, cuts) let pb = pieces(b, cuts) let mut ds = []Delta{CallStart{Index: 7, Id: "a", Name: "x"}, CallStart{Index: 3, Id: "b", Name: "y"}} let n = if len(pa) > len(pb) { len(pa) } else { len(pb) } for i in 0..n { if i < len(pb) { ds = ds.Append(CallArgs{Index: 3, Text: pb[i]}) } if i < len(pa) { ds = ds.Append(CallArgs{Index: 7, Text: pa[i]}) } } let d = Fold(ds.Append(CallEnd{Index: 3}).Append(CallEnd{Index: 7})) d.Calls == []Call{Call{Id: "a", Name: "x", Arguments: a}, Call{Id: "b", Name: "y", Arguments: b}} && len(d.Open) == 0 }`,
-	"llm RequestFaultsAreUnsafe":          `RequestFaultsAreUnsafe(f Failure) { match f { case Unauthorized, Refused, InvalidRequest, UnsupportedSchema: SafetyOf(f) == Unsafe case RateLimited, Overloaded: SafetyOf(f) == Safe case Transport, Truncated, InvalidResponse: SafetyOf(f) == Unknown } }`,
-	"llm AnsweredCallsAreValid":           `AnsweredCallsAreValid(text string, names []string) { let mut calls = []Call{} let mut results = []Message{} for i, n in names { calls = calls.Append(Call{Id: "call-\(i)", Name: n, Arguments: "{}"}) results = results.Append(Result{CallId: "call-\(i)", Text: n, Failed: false}) } let asked = []Message{User{Text: text}, Assistant{Text: text, Calls: calls}} if !Valid(asked.Concat(results).Append(User{Text: text})) { return false } if len(names) == 0 { return true } let early = []Message{User{Text: text}, results[0], Assistant{Text: text, Calls: calls}}.Concat(results[1:]) let missing = asked.Concat(results[1:]) let twice = asked.Concat(results).Append(results[0]) !Valid(early) && !Valid(missing) && !Valid(twice) }`,
-	"llm/memory CutIsTruncated":           `CutIsTruncated(first []string, tools []string) { let s = NewScripted(first, tools, true, []Reply{}) let r = llm.Request{System: "", Messages: []llm.Message{}, Tools: []llm.ToolSpec{}, Choice: llm.Auto, Format: llm.Prose, MaxTokens: 0} let want = llm.Truncated{Text: strings.Join(first, "")} let _ = s.Generate(r) catch { case llm.Truncated as t: let _ = s.Stream(r, func(d llm.Delta) fails llm.SinkFailed {}) catch { case llm.Truncated as u: return t == want && u == want case _: return false } return false case _: return false } false }`,
-	"llm/memory RetryFollowsSafety":       `RetryFollowsSafety(fs []llm.Failure, n int) { let budget = (n%8 + 8) % 8 let mut replies = []Reply{} for f in fs { replies = replies.Append(Breaks{Deltas: []llm.Delta{}, Failure: f}) } let s = NewSequence(replies.Append(ok("done", none()))) let c = testing.NewVirtualClock(0) let mut stop = len(fs) for i, f in fs { if i < stop && (llm.SafetyOf(f) == llm.Unsafe || i == budget) { stop = i } } let t = llm.Retry{Inner: s, Schedule: schedule.Recurs(budget), Clock: c, Sleep: c}.Generate(plain("q")) catch { case f: let got llm.Failure = f return stop < len(fs) && got == bare(fs[stop]) && Asks(s) == stop+1 } stop == len(fs) && t.Text == "done" && Asks(s) == len(fs)+1 }`,
-	"llm/memory RetryHonoursAfter":        `RetryHonoursAfter(ms int) { let wait = (ms%100000 + 100000) % 100000 let c = testing.NewVirtualClock(0) let s = NewSequence([]Reply{Fails{Failure: llm.RateLimited{After: Some[int]{Value: wait}}}, ok("done", none())}) let start = c.Now() let t = llm.Retry{Inner: s, Schedule: schedule.Spaced(1ms), Clock: c, Sleep: c}.Generate(plain("q")) catch { case _: return false } let waited = c.Now().Sub(start) t.Text == "done" && waited >= duration(int64(wait)*1000000) && (wait > 0 || waited == 1ms) }`,
-	"llm/memory NoReplayAfterFirstDelta":  `NoReplayAfterFirstDelta(text string, f llm.Failure) { let r = plain("q") let failing = []Reply{Breaks{Deltas: []llm.Delta{llm.Text{Text: text}}, Failure: f}, ok("again", none())} let s = NewSequence(failing) let c = testing.NewVirtualClock(0) let _ = llm.Retry{Inner: s, Schedule: schedule.Recurs(4), Clock: c, Sleep: c}.Stream(r, func(d llm.Delta) fails llm.SinkFailed {}) catch { case llm.SinkFailed: return false case _: let a = NewSequence(failing) let b = NewSequence([]Reply{ok("other", none())}) let _ = llm.Fallback{Members: []llm.Model{a, b}}.Stream(r, func(d llm.Delta) fails llm.SinkFailed {}) catch { case llm.SinkFailed: return false case _: return Asks(s) == 1 && Asks(a) == 1 && Asks(b) == 0 } return false } false }`,
-	"llm/memory FallbackIsFirstSuccess":   `FallbackIsFirstSuccess(fs []llm.Failure, succeeds bool) { let mut members = []llm.Model{} let mut seqs = []Sequence{} for f in fs { let s = NewSequence([]Reply{Breaks{Deltas: []llm.Delta{}, Failure: f}}) seqs = seqs.Append(s) members = members.Append(s) } let last = NewSequence([]Reply{ok("last", none())}) if succeeds { members = members.Append(last) } let t = llm.Fallback{Members: members}.Generate(plain("q")) catch { case f: let got llm.Failure = f let want llm.Failure = if len(fs) == 0 { llm.InvalidRequest{Reason: "a fallback with no member"} } else { bare(fs[len(fs)-1]) } return !succeeds && got == want && askedOnce(seqs) } succeeds && t.Text == "last" && askedOnce(seqs) && Asks(last) == 1 }`,
-	"llm/memory UsageAdds":                `UsageAdds(us []llm.Usage, f llm.Failure) { meter(us, f, false).Summed && meter(us, f, true).Summed }`,
-	"llm/memory MeteredIsTransparent":     `MeteredIsTransparent(us []llm.Usage, f llm.Failure) { meter(us, f, false).Transparent && meter(us, f, true).Transparent }`,
-	"llm/recorded ReplayIsTheRecording":   `ReplayIsTheRecording(replies []memory.Reply, drawn []int, recordBy []bool, replayBy []bool) { let picks = four(drawn) let rec = NewRecord(memory.NewSequence(replies)) let alone = memory.NewSequence(replies) let mut got = []seen{} for k, p in picks { let want = asked(alone, request(p), true) if asked(rec, request(p), !flag(recordBy, k)) != shown(want, !flag(recordBy, k)) { return false } got = got.Append(want) } let replay = NewReplay(Exchanges(rec)) let mut i = 0 for want in 0..3 { for k, p in picks { if (p%3+3)%3 != want { continue } let stream = !flag(replayBy, i) i = i + 1 if asked(replay, request(p), stream) != shown(got[k], stream) { return false } } } true }`,
-	"llm/recorded FileIsTheRecording":     `FileIsTheRecording(x Exchange) { let y = Exchange{Digest: "d", Deltas: []llm.Delta{}, End: Failed{Failure: llm.Overloaded}} let back = Read(Write([]Exchange{x, y})) catch { case _: return false } back == []Exchange{x, y} }`,
-	"llm/recorded DigestIsTheRequest":     `DigestIsTheRequest(a llm.Request, c llm.Request, part int) { let b = spliced(a, c, part) (Digest(a) == Digest(b)) == (a == b) }`,
-	"llm/recorded UnknownRequestDiverges": `UnknownRequestDiverges(replies []memory.Reply, drawn []int) { let picks = four(drawn) let rec = NewRecord(memory.NewSequence(replies)) for p in picks { let _ = asked(rec, request(p), true) } let replay = NewReplay(Exchanges(rec)) let never = llm.Request{System: "never", Messages: []llm.Message{}, Tools: []llm.ToolSpec{}, Choice: llm.Auto, Format: llm.Prose, MaxTokens: 0} let mut asks = []llm.Request{never} for p in picks { asks = asks.Append(request(p)) } if len(picks) > 0 { asks = asks.Append(request(picks[0])) } for k, r in asks { let s = asked(replay, r, true) let last = k == len(asks)-1 && len(picks) > 0 let diverges = s.End == Failed{Failure: llm.InvalidRequest{Reason: Diverged(Digest(r))}} if (k == 0 || last) != diverges { return false } } true }`,
-	"llm/recorded RecordingHoldsNoKey":    `RecordingHoldsNoKey(key string, replies []memory.Reply) { let secret = "sk-ant-" + key let r = llm.Request{System: secret, Messages: []llm.Message{llm.User{Text: secret}}, Tools: []llm.ToolSpec{}, Choice: llm.Auto, Format: llm.Prose, MaxTokens: 0} let rec = NewRecord(memory.NewSequence(replies)) let _ = asked(rec, r, true) let bare = NewRecord(memory.NewSequence(replies)) let plain = llm.Request{System: "", Messages: []llm.Message{}, Tools: []llm.ToolSpec{}, Choice: llm.Auto, Format: llm.Prose, MaxTokens: 0} let _ = asked(bare, plain, true) strings.Contains(Lines(bare), secret) || !strings.Contains(Lines(rec), secret) }`,
+	"llm Model.StreamFoldsToGenerate":           `StreamFoldsToGenerate(r Request) { foldsToGenerate(r) && foldsToGenerate(first(r)) }`,
+	"llm Model.StreamReturnsItsFold":            `StreamReturnsItsFold(r Request) { returnsItsFold(r) && returnsItsFold(first(r)) }`,
+	"llm Model.TruncatedIsNotATurn":             `TruncatedIsNotATurn(r Request) { notATurn(r) && notATurn(first(r)) }`,
+	"llm Model.CallsAreWhole":                   `CallsAreWhole(r Request) { whole(r) && whole(first(r)) }`,
+	"llm FoldIsChunkFree":                       `FoldIsChunkFree(text string, cutsA []int, cutsB []int) { let a = pieces(text, cutsA) let b = pieces(text, cutsB) Fold(chunked(a)) == Fold(chunked(b)) && Fold(chunked(a)).Text == text && Fold(chunked(a)).Calls[0].Arguments == text }`,
+	"llm FoldKeepsCallsApart":                   `FoldKeepsCallsApart(a string, b string, cuts []int) { let pa = pieces(a, cuts) let pb = pieces(b, cuts) let mut ds = []Delta{CallStart{Index: 7, Id: "a", Name: "x"}, CallStart{Index: 3, Id: "b", Name: "y"}} let n = if len(pa) > len(pb) { len(pa) } else { len(pb) } for i in 0..n { if i < len(pb) { ds = ds.Append(CallArgs{Index: 3, Text: pb[i]}) } if i < len(pa) { ds = ds.Append(CallArgs{Index: 7, Text: pa[i]}) } } let d = Fold(ds.Append(CallEnd{Index: 3}).Append(CallEnd{Index: 7})) d.Calls == []Call{Call{Id: "a", Name: "x", Arguments: a}, Call{Id: "b", Name: "y", Arguments: b}} && len(d.Open) == 0 }`,
+	"llm RequestFaultsAreUnsafe":                `RequestFaultsAreUnsafe(f Failure) { match f { case Unauthorized, Refused, InvalidRequest, UnsupportedSchema: SafetyOf(f) == Unsafe case RateLimited, Overloaded: SafetyOf(f) == Safe case Transport, Truncated, InvalidResponse: SafetyOf(f) == Unknown } }`,
+	"llm AnsweredCallsAreValid":                 `AnsweredCallsAreValid(text string, names []string) { let mut calls = []Call{} let mut results = []Message{} for i, n in names { calls = calls.Append(Call{Id: "call-\(i)", Name: n, Arguments: "{}"}) results = results.Append(Result{CallId: "call-\(i)", Text: n, Failed: false}) } let asked = []Message{User{Text: text}, Assistant{Text: text, Calls: calls}} if !Valid(asked.Concat(results).Append(User{Text: text})) { return false } if len(names) == 0 { return true } let early = []Message{User{Text: text}, results[0], Assistant{Text: text, Calls: calls}}.Concat(results[1:]) let missing = asked.Concat(results[1:]) let twice = asked.Concat(results).Append(results[0]) !Valid(early) && !Valid(missing) && !Valid(twice) }`,
+	"llm/memory CutIsTruncated":                 `CutIsTruncated(first []string, tools []string) { let s = NewScripted(first, tools, true, []Reply{}) let r = llm.Request{System: "", Messages: []llm.Message{}, Tools: []llm.ToolSpec{}, Choice: llm.Auto, Format: llm.Prose, MaxTokens: 0} let want = llm.Truncated{Text: strings.Join(first, "")} let _ = s.Generate(r) catch { case llm.Truncated as t: let _ = s.Stream(r, func(d llm.Delta) fails llm.SinkFailed {}) catch { case llm.Truncated as u: return t == want && u == want case _: return false } return false case _: return false } false }`,
+	"llm/memory RetryFollowsSafety":             `RetryFollowsSafety(fs []llm.Failure, n int) { let budget = (n%8 + 8) % 8 let mut replies = []Reply{} for f in fs { replies = replies.Append(Breaks{Deltas: []llm.Delta{}, Failure: f}) } let s = NewSequence(replies.Append(ok("done", none()))) let c = testing.NewVirtualClock(0) let mut stop = len(fs) for i, f in fs { if i < stop && (llm.SafetyOf(f) == llm.Unsafe || i == budget) { stop = i } } let t = llm.Retry{Inner: s, Schedule: schedule.Recurs(budget), Clock: c, Sleep: c}.Generate(plain("q")) catch { case f: let got llm.Failure = f return stop < len(fs) && got == bare(fs[stop]) && Asks(s) == stop+1 } stop == len(fs) && t.Text == "done" && Asks(s) == len(fs)+1 }`,
+	"llm/memory RetryHonoursAfter":              `RetryHonoursAfter(ms int) { let wait = (ms%100000 + 100000) % 100000 let c = testing.NewVirtualClock(0) let s = NewSequence([]Reply{Fails{Failure: llm.RateLimited{After: Some[int]{Value: wait}}}, ok("done", none())}) let start = c.Now() let t = llm.Retry{Inner: s, Schedule: schedule.Spaced(1ms), Clock: c, Sleep: c}.Generate(plain("q")) catch { case _: return false } let waited = c.Now().Sub(start) t.Text == "done" && waited >= duration(int64(wait)*1000000) && (wait > 0 || waited == 1ms) }`,
+	"llm/memory NoReplayAfterFirstDelta":        `NoReplayAfterFirstDelta(text string, f llm.Failure) { let r = plain("q") let failing = []Reply{Breaks{Deltas: []llm.Delta{llm.Text{Text: text}}, Failure: f}, ok("again", none())} let s = NewSequence(failing) let c = testing.NewVirtualClock(0) let _ = llm.Retry{Inner: s, Schedule: schedule.Recurs(4), Clock: c, Sleep: c}.Stream(r, func(d llm.Delta) fails llm.SinkFailed {}) catch { case llm.SinkFailed: return false case _: let a = NewSequence(failing) let b = NewSequence([]Reply{ok("other", none())}) let _ = llm.Fallback{Members: []llm.Model{a, b}}.Stream(r, func(d llm.Delta) fails llm.SinkFailed {}) catch { case llm.SinkFailed: return false case _: return Asks(s) == 1 && Asks(a) == 1 && Asks(b) == 0 } return false } false }`,
+	"llm/memory FallbackIsFirstSuccess":         `FallbackIsFirstSuccess(fs []llm.Failure, succeeds bool) { let mut members = []llm.Model{} let mut seqs = []Sequence{} for f in fs { let s = NewSequence([]Reply{Breaks{Deltas: []llm.Delta{}, Failure: f}}) seqs = seqs.Append(s) members = members.Append(s) } let last = NewSequence([]Reply{ok("last", none())}) if succeeds { members = members.Append(last) } let t = llm.Fallback{Members: members}.Generate(plain("q")) catch { case f: let got llm.Failure = f let want llm.Failure = if len(fs) == 0 { llm.InvalidRequest{Reason: "a fallback with no member"} } else { bare(fs[len(fs)-1]) } return !succeeds && got == want && askedOnce(seqs) } succeeds && t.Text == "last" && askedOnce(seqs) && Asks(last) == 1 }`,
+	"llm/memory UsageAdds":                      `UsageAdds(us []llm.Usage, f llm.Failure) { meter(us, f, false).Summed && meter(us, f, true).Summed }`,
+	"llm/memory MeteredIsTransparent":           `MeteredIsTransparent(us []llm.Usage, f llm.Failure) { meter(us, f, false).Transparent && meter(us, f, true).Transparent }`,
+	"llm/recorded ReplayIsTheRecording":         `ReplayIsTheRecording(replies []memory.Reply, drawn []int, recordBy []bool, replayBy []bool) { let picks = four(drawn) let rec = NewRecord(memory.NewSequence(replies)) let alone = memory.NewSequence(replies) let mut got = []seen{} for k, p in picks { let want = asked(alone, request(p), true) if asked(rec, request(p), !flag(recordBy, k)) != shown(want, !flag(recordBy, k)) { return false } got = got.Append(want) } let replay = NewReplay(Exchanges(rec)) let mut i = 0 for want in 0..3 { for k, p in picks { if (p%3+3)%3 != want { continue } let stream = !flag(replayBy, i) i = i + 1 if asked(replay, request(p), stream) != shown(got[k], stream) { return false } } } true }`,
+	"llm/recorded FileIsTheRecording":           `FileIsTheRecording(x Exchange) { let y = Exchange{Digest: "d", Deltas: []llm.Delta{}, End: Failed{Failure: llm.Overloaded}} let back = Read(Write([]Exchange{x, y})) catch { case _: return false } back == []Exchange{x, y} }`,
+	"llm/recorded DigestIsTheRequest":           `DigestIsTheRequest(a llm.Request, c llm.Request, part int) { let b = spliced(a, c, part) (Digest(a) == Digest(b)) == (a == b) }`,
+	"llm/recorded UnknownRequestDiverges":       `UnknownRequestDiverges(replies []memory.Reply, drawn []int) { let picks = four(drawn) let rec = NewRecord(memory.NewSequence(replies)) for p in picks { let _ = asked(rec, request(p), true) } let replay = NewReplay(Exchanges(rec)) let never = llm.Request{System: "never", Messages: []llm.Message{}, Tools: []llm.ToolSpec{}, Choice: llm.Auto, Format: llm.Prose, MaxTokens: 0} let mut asks = []llm.Request{never} for p in picks { asks = asks.Append(request(p)) } if len(picks) > 0 { asks = asks.Append(request(picks[0])) } for k, r in asks { let s = asked(replay, r, true) let last = k == len(asks)-1 && len(picks) > 0 let diverges = s.End == Failed{Failure: llm.InvalidRequest{Reason: Diverged(Digest(r))}} if (k == 0 || last) != diverges { return false } } true }`,
+	"llm/recorded RecordingHoldsNoKey":          `RecordingHoldsNoKey(key string, replies []memory.Reply) { let secret = "sk-ant-" + key let r = llm.Request{System: secret, Messages: []llm.Message{llm.User{Text: secret}}, Tools: []llm.ToolSpec{}, Choice: llm.Auto, Format: llm.Prose, MaxTokens: 0} let rec = NewRecord(memory.NewSequence(replies)) let _ = asked(rec, r, true) let bare = NewRecord(memory.NewSequence(replies)) let plain = llm.Request{System: "", Messages: []llm.Message{}, Tools: []llm.ToolSpec{}, Choice: llm.Auto, Format: llm.Prose, MaxTokens: 0} let _ = asked(bare, plain, true) strings.Contains(Lines(bare), secret) || !strings.Contains(Lines(rec), secret) }`,
+	"llm/anthropic ChunkingDoesNotMatter":       `ChunkingDoesNotMatter(drawnText string, drawn []string, cuts []int) { let body = events(short(drawnText), two(drawn), "tool_use", llm.Usage{Input: 3, Output: 5, CacheRead: 0, CacheWrite: 1}) let mut whole = []llm.Delta{} let mut cut = []llm.Delta{} let a = over(parts{status: 200, body: body, cuts: []int{}}).Stream(ask("q"), func(d llm.Delta) fails llm.SinkFailed { whole = whole.Append(d) }) catch { case llm.InvalidResponse: return true case _: return false } let b = over(parts{status: 200, body: body, cuts: cuts}).Stream(ask("q"), func(d llm.Delta) fails llm.SinkFailed { cut = cut.Append(d) }) catch { case _: return false } a == b && whole == cut }`,
+	"llm/anthropic CutIsTruncated":              `CutIsTruncated(drawnText string, at int) { let text = short(drawnText) let body = events(text, []string{"f"}, "tool_use", llm.Usage{Input: 1, Output: 1, CacheRead: 0, CacheWrite: 0}) let k = (at%len(body) + len(body)) % len(body) let head = strings.Slice(body, 0, k) let _ = over(parts{status: 200, body: head, cuts: []int{}}).Stream(ask("q"), func(d llm.Delta) fails llm.SinkFailed {}) catch { case llm.Truncated as t: return strings.HasPrefix(text, t.Text) && (!strings.Contains(head, "\"index\":1") || t.Text == text) case _: return false } false }`,
+	"llm/anthropic ReplyIsTheTurn":              `ReplyIsTheTurn(drawnText string, drawn []string, reason int, u llm.Usage, streamed bool) { let text = short(drawnText) let names = two(drawn) let why = reasons[(reason%len(reasons)+len(reasons))%len(reasons)] let c = fake("k", func(r http.Request) http.Response { answer(r, text, names, why, u) }) let mut want = []llm.Call{} let mut twice = false for i, n in names { for w in want { twice = twice || w.Id == "toolu_"+n } want = want.Append(llm.Call{Id: "toolu_" + n, Name: n, Arguments: "{\"n\":\(i)}"}) } let stop llm.Stop = if why == "max_tokens" { llm.Length } else { if why == "tool_use" { llm.ToolUse } else { if why == "refusal" { llm.Blocked } else { llm.Ended } } } let mut ds = []llm.Delta{} let put = func(d llm.Delta) fails llm.SinkFailed { ds = ds.Append(d) } let g = if streamed { c.Stream(ask("q"), put) } else { c.Generate(ask("q")) } catch { case llm.InvalidResponse: return twice case _: return false } let folded = llm.Fold(ds) !twice && g == llm.Turn{Text: text, Calls: want, Stop: stop, Usage: u} && (!streamed || folded.Text == text && folded.Calls == want && len(folded.Open) == 0) }`,
+	"llm/anthropic RequestCarriesTheKey":        `RequestCarriesTheKey(key string) { let r = ask("q") let got = sync.NewRef(http.Request{Method: "", Path: "", Query: []http.Field{}, Header: []http.Field{}, Body: http.Buffered{Text: ""}}) let c = fake(key, func(q http.Request) http.Response { got.Set(q) ok(message("done", []string{}, "end_turn", llm.Usage{Input: 0, Output: 0, CacheRead: 0, CacheWrite: 0})) }) let _ = c.Generate(r) catch { case _: return false } let q = got.Get() let body = Body(r, "claude-test", 64) catch { case _: return false } q.Body == http.Buffered{Text: body} && q.Path == Path && q.Method == "POST" && http.Header(q.Header, "x-api-key") == Some[string]{Value: key} && http.Header(q.Header, "anthropic-version") == Some[string]{Value: Version} }`,
+	"llm/anthropic StatusIsClassed":             `StatusIsClassed(code int, after int, streamed bool) { let status = drawnStatus(code) let wait = (after%1000 + 1000) % 1000 if status == 200 { return true } let c = fake("k", func(r http.Request) http.Response { http.Response{Status: status, Header: []http.Field{http.Field{Name: "retry-after", Value: "\(wait)"}}, Body: "{\"type\":\"error\",\"error\":{\"type\":\"some_error\",\"message\":\"no\"}}"} }) let _ = if streamed { c.Stream(ask("q"), func(d llm.Delta) fails llm.SinkFailed {}) } else { c.Generate(ask("q")) } catch { case llm.SinkFailed: return false case f: let got llm.Failure = f let class = llm.SafetyOf(got) if status == 429 { return got == llm.RateLimited{After: Some[int]{Value: wait * 1000}} } if status == 503 || status == 529 { return got == llm.Overloaded } if status >= 500 || status == 408 { return class == llm.Unknown } if status >= 400 { return class == llm.Unsafe } return class == llm.Unknown } false }`,
+	"llm/anthropic FailuresHideTheKey":          `FailuresHideTheKey(key string, code int) { let secret = "sk-ant-" + key let status = (code%200+200)%200 + 400 let echo = fake(secret, func(r http.Request) http.Response { http.Response{Status: status, Header: []http.Field{}, Body: "{\"type\":\"error\",\"error\":{\"type\":\"authentication_error\",\"message\":" + quote("bad key "+secret) + "}}"} }) let failing = Client{Net: broken{reason: "dial: x-api-key " + secret}, Key: config.NewRedacted(secret), Model: "claude-test", MaxTokens: 64} let mut hidden = true for c in []Client{echo, failing} { let _ = c.Generate(ask("q")) catch { case f: let failure llm.Failure = f hidden = hidden && !strings.Contains(said(failure), secret) continue } } hidden }`,
+	"llm/anthropic RequestCarriesTheTranscript": `RequestCarriesTheTranscript(drawnFirst string, drawnSaid string, drawn []string, drawnNext string, key string) { let first = short(drawnFirst) let said = short(drawnSaid) let next = short(drawnNext) let names = two(drawn) let mut calls = []llm.Call{} let mut results = []llm.Message{} for i, n in names { calls = calls.Append(llm.Call{Id: "c\(i)", Name: n, Arguments: "{\"i\":\(i)}"}) results = results.Append(llm.Result{CallId: "c\(i)", Text: n, Failed: i%2 == 1}) } let transcript = []llm.Message{llm.User{Text: first}, llm.Assistant{Text: said, Calls: calls}}.Concat(results).Append(llm.User{Text: next}) let r = llm.Request{System: "be brief", Messages: transcript, Tools: []llm.ToolSpec{}, Choice: llm.Auto, Format: llm.Prose, MaxTokens: 0} let body = Body(r, "claude-test", 64) catch { case _: return false } let v = json.Decode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, body) catch { case _: return false } let ms = items(member(v, "messages")) if len(ms) != 3 || text(member(ms[0], "role")) != "user" || text(member(ms[1], "role")) != "assistant" || text(member(ms[2], "role")) != "user" { return false } let said0 = items(member(ms[1], "content")) let back = items(member(ms[2], "content")) let lead = if said == "" { 0 } else { 1 } if len(said0) != lead+len(names) || len(back) != len(names)+1 || text(member(items(member(ms[0], "content"))[0], "text")) != first { return false } if said != "" && text(member(said0[0], "text")) != said { return false } for i, n in names { let use = said0[lead+i] let result = back[i] if text(member(use, "type")) != "tool_use" || text(member(use, "id")) != "c\(i)" || text(member(use, "name")) != n || count(member(member(use, "input"), "i")) != i { return false } if text(member(result, "type")) != "tool_result" || text(member(result, "tool_use_id")) != "c\(i)" || text(member(result, "content")) != n || member(result, "is_error") != (json.Boolean{Value: i%2 == 1}) { return false } } text(member(back[len(names)], "text")) == next && text(member(v, "system")) == "be brief" }`,
+	"llm/anthropic RequestIsPure":               `RequestIsPure(r llm.Request) { let a = Body(r, "m", 8) catch { case _: return true } let b = Body(r, "m", 8) catch { case _: return false } let v = json.Decode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, a) catch { case _: return false } a == b && text(member(v, "model")) == "m" && count(member(v, "max_tokens")) == 8 }`,
 }
 
 // stdLLMLawTestName is the probe's test of a ledger key: the last element
