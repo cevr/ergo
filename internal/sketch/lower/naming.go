@@ -233,6 +233,10 @@ func (l *lowerer) nameAll() {
 				continue
 			}
 			generated = append(generated, entry{pkgKey{"adapter", key}, "adapter " + key, base})
+			if c.Cell {
+				// The IR's cell of a direct writer (ir_codec_direct.go).
+				generated = append(generated, entry{pkgKey{"cell of", key}, "cell of " + key, "ergoCellOf" + base})
+			}
 			if prov := l.providerOf(c); prov != nil {
 				for _, f := range provs[prov.to] {
 					generated = append(generated, entry{provSpecKey(f, prov), "spec " + key + " " + f.Pkg.Path + "." + f.Name, provSpecBase(f, prov)})
@@ -274,6 +278,9 @@ func (l *lowerer) nameAll() {
 	})
 	for _, e := range sortGenerated(generated) {
 		l.pkgName(e.key, e.base)
+	}
+	if l.ir != nil {
+		l.reserveWitnessValues() // an IR lowering's witness variables (ir_witness.go)
 	}
 	l.nameTests() // the test build's names (tests.go); none in the run build
 	l.prenamed = true

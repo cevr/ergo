@@ -460,7 +460,8 @@ type irBuilder struct {
 	fn     *irFunc
 	locals map[*check.Var]int
 	next   int
-	env    int // the environment's local, or -1 in a pure function
+	env    int                      // the environment's local, or -1 in a pure function
+	wits   map[*check.TypeParam]int // each witness parameter's local (ir_witness.go)
 	result check.Type
 	// reasons are a census's reasons for this body, distinct, in order.
 	reasons []string
@@ -658,8 +659,12 @@ func (st *irState) body(fc *funcCtx, fd *funcDecl, params []*check.Var, gates []
 	if n := b.copyName(f); n != "" {
 		name = n // a copy for a known record (ir_known.go)
 	}
+	// method is whether the body is a Go method's: a monomorphic copy of
+	// a method is a plain function that takes its receiver as its first
+	// parameter, after the environment (emitBody), as any function does.
+	method := fd.method != nil
 	if n := b.monoName(f); n != "" {
-		name = n // a monomorphic copy (mono.go; ir_golib.go)
+		name, method = n, false // a monomorphic copy (mono.go; ir_golib.go)
 	}
 	pkg := ""
 	if f.Pkg != nil {
@@ -692,7 +697,7 @@ func (st *irState) body(fc *funcCtx, fd *funcDecl, params []*check.Var, gates []
 		b.gate(g)
 	}
 	if len(fc.witness) > 0 {
-		b.gate("witness parameter")
+		b.witnessGate() // ir_witness.go
 	}
 	if b.l.hasGoRow(f.Sig) {
 		b.gate("Go row parameter") // rowslot.go: F is a Go type parameter the IR spells error (LY-FIX)
@@ -704,18 +709,21 @@ func (st *irState) body(fc *funcCtx, fd *funcDecl, params []*check.Var, gates []
 	for i, v := range params {
 		if v == nil {
 			// An unnamed parameter (`_ T`) has its slot; no body reads it.
-			if i == 0 && !fd.pure && fd.method == nil {
+			if i == 0 && !fd.pure && !method {
 				b.env = b.next
 				b.next++
 			}
+			if i == 0 && fd.method == nil {
+				b.witnessSlots(f) // after the environment (ir_witness.go)
+			}
 			b.next++
-			if i == 0 && fd.method != nil && !fd.pure {
+			if i == 0 && method && !fd.pure {
 				b.env = b.next
 				b.next++
 			}
 			continue
 		}
-		if i == 0 && fd.method != nil {
+		if i == 0 && method {
 			b.locals[v] = b.next
 			b.next++
 			if !fd.pure {
@@ -728,6 +736,9 @@ func (st *irState) body(fc *funcCtx, fd *funcDecl, params []*check.Var, gates []
 			b.env = b.next
 			b.next++
 		}
+		if i == 0 {
+			b.witnessSlots(f) // after the environment (ir_witness.go)
+		}
 		b.locals[v] = b.next
 		b.next++
 		b.part(func() { b.goType(v.Type, f.Decl) })
@@ -735,6 +746,9 @@ func (st *irState) body(fc *funcCtx, fd *funcDecl, params []*check.Var, gates []
 	if len(params) == 0 && !fd.pure {
 		b.env = b.next
 		b.next++
+	}
+	if len(params) == 0 {
+		b.witnessSlots(f) // ir_witness.go
 	}
 	if b.result != nil {
 		b.part(func() { b.goType(b.result, f.Decl) })
