@@ -115,8 +115,45 @@ func collSource() string {
 	for _, d := range collDecls {
 		b.WriteString("\n" + d.doc + "\nextern go " + d.ref + " " + d.sig + "\n")
 	}
+	b.WriteString("\n" + collLaws)
 	return b.String()
 }
+
+// collLaws are the laws of the slice operations, stated in the file that
+// declares them (S115; types.md, Laws 15).
+const collLaws = `// AppendIsLast: Append adds one element, at the end.
+law AppendIsLast(xs []int, x int) {
+	let ys = xs.Append(x)
+	len(ys) == len(xs) + 1 && ys[len(xs)] == x
+}
+
+// TakeAtIsIndexAndRest: TakeAt is the element at i and xs without it, in
+// order (PRIM-4).
+law TakeAtIsIndexAndRest(xs []int, i int) {
+	if i < 0 || i >= len(xs) {
+		return true
+	}
+	let x, rest = xs.TakeAt(i)
+	let mut ok = x == xs[i] && len(rest) == len(xs) - 1
+	for k, y in rest {
+		ok = ok && (k < i && y == xs[k] || k >= i && y == xs[k + 1])
+	}
+	ok
+}
+
+// SliceIsWindow: Slice is the elements of xs from i up to j (PRIM-4).
+law SliceIsWindow(xs []int, i int, j int) {
+	if i < 0 || j > len(xs) || i > j {
+		return true
+	}
+	let w = xs.Slice(i, j)
+	let mut ok = len(w) == j - i
+	for k, y in w {
+		ok = ok && y == xs[i + k]
+	}
+	ok
+}
+`
 
 // CollOp is an operation of the built-in slice or Map type, or CollNone.
 type CollOp uint8
