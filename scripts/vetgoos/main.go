@@ -22,16 +22,17 @@ import (
 	"os/exec"
 	"slices"
 	"strings"
+
+	"ergo.local/prototype/scripts/vetgoos/systems"
 )
 
-// vetted are the systems the runtime runs on, whose whole module vets.
-var vetted = []string{"darwin", "dragonfly", "freebsd", "linux", "netbsd", "openbsd"}
-
-// unsupported are the systems the runtime refuses by its build tag.
-var unsupported = []string{"aix", "illumos", "js", "plan9", "solaris", "wasip1", "windows"}
-
-// externalOnly are the systems Go links only with cgo.
-var externalOnly = []string{"android", "ios"}
+// The classes are package systems' lists, which the gate's hermetic check
+// reads too.
+var (
+	vetted       = systems.Vetted
+	unsupported  = systems.Unsupported
+	externalOnly = systems.ExternalOnly
+)
 
 // diagnostic is the name runtime/v1/unsupported_os.go leaves undefined.
 const diagnostic = "ergoRuntimeNeedsLinuxDarwinOrBSD"

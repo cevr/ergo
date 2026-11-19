@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"ergo.local/prototype/scripts/gate/hermetic"
+	"ergo.local/prototype/scripts/vetgoos/systems"
 )
 
 // TestCachedGatePackagesAreHermetic checks every package of the steps that
@@ -269,18 +270,33 @@ func TestHermeticCheckResolvesExecutableByIdentity(t *testing.T) {
 // hermeticConfigurations are the build configurations the check type-checks
 // a hermetic package in: the platforms the gate runs on (Linux on amd64, the
 // workbox; macOS on arm64) and Linux on arm64, where testinputs observes too.
-// Every file of a module package in the binary must be built in one of them.
+// The check runs in these and the other vetted systems (hermeticChecked).
 var hermeticConfigurations = []struct{ goos, goarch string }{
 	{"linux", "amd64"},
 	{"linux", "arm64"},
 	{"darwin", "arm64"},
 }
 
-// hermeticBuilds lists pkg's test binary in each of hermeticConfigurations,
-// in environment, with an importer of that configuration's standard library
+// hermeticChecked are hermeticConfigurations and each other system
+// scripts/vetgoos vets (systems.Vetted), on amd64: one list of the systems
+// the module builds for, so a file only such a system builds (a
+// `!linux && !darwin` fallback, replay's stat_other.go) is type-checked
+// too, where before the rule refused it as built in no configuration.
+func hermeticChecked() []struct{ goos, goarch string } {
+	out := slices.Clone(hermeticConfigurations)
+	for _, goos := range systems.Vetted {
+		if !slices.ContainsFunc(out, func(c struct{ goos, goarch string }) bool { return c.goos == goos }) {
+			out = append(out, struct{ goos, goarch string }{goos, "amd64"})
+		}
+	}
+	return out
+}
+
+// hermeticBuilds lists pkg's test binary in each of hermeticChecked, in
+// environment, with an importer of that configuration's standard library
 // from the export data go list builds.
 func hermeticBuilds(t *testing.T, goCommand, root string, environment []string, pkg string) []hermetic.Build {
-	return configuredBuilds(t, goCommand, root, environment, pkg, hermeticConfigurations)
+	return configuredBuilds(t, goCommand, root, environment, pkg, hermeticChecked())
 }
 
 // configuredBuilds lists pkg's test binary in each of configurations.
