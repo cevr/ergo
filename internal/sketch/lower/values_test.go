@@ -302,13 +302,17 @@ func TestValueRuleElides(t *testing.T) {
 	// Update's body takes the Map as it is passed, unshared, and calls
 	// bump through its plain site adapter (plainAdapter), with no copy.
 	// With every call a Go call (inlineLowering "call"), it calls the
-	// owned body.
+	// instance's copy of the owned body (mono.go monoOf, OWN-GENERIC).
 	if body := goFunc(t, code, "count"); strings.Contains(body, "Update") || !strings.Contains(body, "{ return bump(") {
 		t.Errorf("m = maps.Update(m, k, bump) is not inlined with bump called directly:\n%s", body)
 	}
 	called := lowerValueMode(t, "velidecall", valueElideSource, true, "call").mainGo()
-	update := regexp.MustCompile(`(?s)\nfunc UpdateOwned\[.*?\n}\n`).FindString(called)
-	if update == "" || strings.Contains(update, "Clone") || !strings.Contains(goFunc(t, called, "count"), "UpdateOwned[") || strings.Contains(goFunc(t, called, "count"), "Clone") {
+	copyName := regexp.MustCompile(`\b(UpdateMono_i\d+)\(`).FindStringSubmatch(goFunc(t, called, "count"))
+	update := ""
+	if copyName != nil {
+		update = goFunc(t, called, copyName[1])
+	}
+	if update == "" || strings.Contains(update, "Clone") || strings.Contains(goFunc(t, called, "count"), "Clone") {
 		t.Errorf("m = maps.Update(m, k, f) copies the Map:\n%s\n%s", update, goFunc(t, called, "count"))
 	}
 	// The copying lowering keeps a copy on the same rebinding.
