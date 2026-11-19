@@ -1,5 +1,5 @@
 {
-  "about": "TPROBE (wf10): one Go test family per kind, the commands of its four forms, the named edit, the seeds, the floor's inputs and the kill matrix that `go run ./scripts/buildcost tests -kills` writes (kills: per form true, false or \"skipped: \u003creason\u003e\"). Commands run in a scratch copy of the tracked tree; a form whose tree is \"overlay\" has testdata/tprobe/\u003ckind\u003e/ergo laid over the copy, and the copies below made in it. {ergo} is the ergo built from the copy, {bin} the form's binary folder, {seed} the seed. Every form runs with GOMAXPROCS=4, GOTOOLCHAIN=local, ERGO_GO=system; the Go forms with GOFLAGS=-p=4 too (ergo's direct path refuses a non-empty GOFLAGS).",
+  "about": "TPROBE (wf10): one Go test family per kind, the commands of its four forms, the named edit, the seeds, the floor's inputs and the kill matrix that `go run ./scripts/buildcost tests -kills` writes (kills: per form true, false or \"skipped: <reason>\"). Commands run in a scratch copy of the tracked tree; a form whose tree is \"overlay\" has testdata/tprobe/<kind>/ergo laid over the copy, and the copies below made in it. {ergo} is the ergo built from the copy, {bin} the form's binary folder, {seed} the seed. Every form runs with GOMAXPROCS=4, GOTOOLCHAIN=local, ERGO_GO=system; the Go forms with GOFLAGS=-p=4 too (ergo's direct path refuses a non-empty GOFLAGS).",
   "families": {
     "built": {
       "goTest": "cmd/ergo:TestJSONParseAgreesWithControl",
@@ -332,7 +332,7 @@
     },
     "property": {
       "goTest": "internal/selfhostcheck:TestSelfhostFormatLaws",
-      "about": "The formatter's laws on every input, through the hostsyntax facade. The Ergo forms run format.CheckLaws over every examples/ and compiler/ source; the Go family's generated grammar inputs have no Ergo generator yet, and three of its rows edit the Go facade, which no Ergo form runs.",
+      "about": "The formatter's laws on its input domain. The Go form is TestSelfhostFormatLaws through the hostsyntax facade; the Ergo forms run the port, compiler/format/formattest (TP-PROP): the grammar generator, the perturbation, the edits, random bytes and the tapered columns, each input held to format.CheckLaws. Three rows edit the Go facade, which no Ergo form runs.",
       "package": "./internal/selfhostcheck",
       "subject": "compiler/format",
       "edit": {
@@ -386,24 +386,30 @@
           "seed": "env ERGO_SELFHOST_SEED"
         },
         "ergo-check": {
-          "tree": "overlay",
+          "tree": "plain",
           "run": [
             [
               "{ergo}",
               "check",
-              "compiler/probes/tprobe/property"
+              "compiler/format/formattest",
+              "--seed",
+              "{seed}"
             ]
-          ]
+          ],
+          "seed": "arg"
         },
         "ergo-test": {
-          "tree": "overlay",
+          "tree": "plain",
           "run": [
             [
               "{ergo}",
               "test",
-              "compiler/probes/tprobe/property"
+              "compiler/format/formattest",
+              "--seed",
+              "{seed}"
             ]
-          ]
+          ],
+          "seed": "arg"
         },
         "go": {
           "tree": "plain",
