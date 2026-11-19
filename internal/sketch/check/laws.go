@@ -956,11 +956,9 @@ func (c *checker) checkLaw(law *Law) {
 					c.errorf(id, CodeType, "%s is already a parameter of %s", id.Name, name)
 					continue
 				}
-				// D-D3, else D-D2 against the operations; the parameter
-				// still binds.
-				if !c.preludeName(id) {
-					c.shadowed(id, frame)
-				}
+				// D-D2 against the operations; the parameter still
+				// binds.
+				c.shadowed(id, frame)
 				c.def(id, v)
 				frame.insert(id.Name, v)
 				if relational && !containsInvalid(typ) {
