@@ -116,14 +116,15 @@ func Verify(p Params, secret string, code string, now time.Time) Option[int64] {
 // step's of the window, with no early exit, so the work it does says
 // nothing of which step matched (law SameWorkForEveryCode).
 func VerifyKey(p Params, k Key, code string, now time.Time) Option[int64] {
-	let found, _ = VerifyWork(p, k, code, now)
+	let found, _ = verifyWork(p, k, code, now)
 	found
 }
 
-// VerifyWork is VerifyKey and the number of steps it hashed: the work
+// verifyWork is VerifyKey and the number of steps it hashed: the work
 // counter that shows a check's cost does not depend on its code (law
-// SameWorkForEveryCode), counted, never timed.
-func VerifyWork(p Params, k Key, code string, now time.Time) (Option[int64], int) {
+// SameWorkForEveryCode, which runs in this package), counted, never
+// timed.
+func verifyWork(p Params, k Key, code string, now time.Time) (Option[int64], int) {
 	if len(code) != p.digits {
 		return (None, 0)
 	}
@@ -256,14 +257,14 @@ law SameWorkForEveryCode(secret string, sec int64, w int) {
 	for n in 0..2*Window(p) + 2 {
 		let text = strconv.Itoa(n)
 		let c = strings.Repeat("0", 6 - len(text)) + text
-		let found, _ = VerifyWork(p, k, c, now)
+		let found, _ = verifyWork(p, k, c, now)
 		if found == None {
 			none = c
 		}
 	}
-	let a, wa = VerifyWork(p, k, first, now)
-	let b, wb = VerifyWork(p, k, last, now)
-	let c, wc = VerifyWork(p, k, none, now)
+	let a, wa = verifyWork(p, k, first, now)
+	let b, wb = verifyWork(p, k, last, now)
+	let c, wc = verifyWork(p, k, none, now)
 	a != None && b != None && c == None && wa == 2*Window(p) + 1 && wb == wa && wc == wa
 }
 
