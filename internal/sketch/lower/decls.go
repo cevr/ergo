@@ -1171,6 +1171,16 @@ func (l *lowerer) emitBody(fd *funcDecl, known bool, sp *specCopy, drop bool) {
 		}
 		parts = append(parts, fc.witness[tp]+" "+fc.witnessType(tp, tp))
 		args = append(args, fc.witness[tp])
+		if sp != nil && sp.body != nil {
+			// A wrapper that keeps a witness its owned body's copy does
+			// not take (an instance used as a value before any call,
+			// mono.go monoWitnesses) passes it no further. The body's
+			// decision is final from here.
+			sp.body.witsDecided = true
+			if sp.body.wits[tp] != nil {
+				args = args[:len(args)-1]
+			}
+		}
 	}
 	for i, p := range f.Sig.Params {
 		if fd.method != nil && sp == nil && i == 0 {

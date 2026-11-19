@@ -170,6 +170,14 @@ func (fc *funcCtx) monoWitnesses(sp *specCopy, inst *check.Instance) {
 		return
 	}
 	sp.witsDecided = true
+	if sp.body != nil {
+		// The wrapper of an owned body's copy (monoOf) takes the body's
+		// decision, made by this same call when the body has none yet:
+		// what the wrapper does not take it does not pass on.
+		fc.monoWitnesses(sp.body, inst)
+		sp.wits = sp.body.wits
+		return
+	}
 	params := witnessParams(sp.f.Sig)
 	if len(params) == 0 || inst == nil || inst.Func != sp.f || witnessLowering == "dynamic" {
 		return
@@ -323,13 +331,6 @@ func (fc *funcCtx) monoOf(f *check.Func, args []check.Type, owned bool) *specCop
 	}
 	l.names.used[name] = true
 	sp := &specCopy{f: f, fd: fd, name: name, param: -1, typeArgs: typeArgs, bound: bound, body: body}
-	if body != nil {
-		// The wrapper passes its witnesses on to the owned body's copy, so
-		// the two take them alike: the wrapper takes the body's decision,
-		// and a body not yet decided keeps its parameters (monoWitnesses).
-		body.witsDecided = true
-		sp.wits, sp.witsDecided = body.wits, true
-	}
 	l.monos[key] = sp
 	l.took("mono-instance")
 	l.pending = append(l.pending, func() { l.emitBody(fd, false, sp, false) })
