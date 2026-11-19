@@ -6367,6 +6367,8 @@
       "killers": [
         "internal/sketch/lower:TestLinkedRuntimeHoldsEveryImport"
       ]
-    }
+    },
+    {"name":"jl-floor-decode-no-settle","file":"internal/sketch/std/json/json.ergo","from":"\ttry settle(r.c)\n\tv\n}","to":"\tv\n}","rule":"Decode settles before it gives a value: text after the value, or a break the reads passed, is Malformed.","killers":["internal/sketch/lower:TestStdJSONLawsRun"],"origin":"wf10 JL-FLOOR"},
+    {"name":"jl-floor-decode-failure-unsettled","file":"internal/sketch/std/json/json.ergo","from":"\t\ttry settle(r.c)\n\t\treturn err","to":"\t\treturn err","rule":"A failed Decode settles first: Malformed comes before the shape failure a break caused.","killers":["internal/sketch/lower:TestStdJSONLawsRun"],"origin":"wf10 JL-FLOOR"}
   ]
 }

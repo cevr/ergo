@@ -49,7 +49,54 @@ func JSONOpen(text string, maxBytes int, maxDepth int) (*Cursor, error) {
 	if v.i < len(text) {
 		return nil, JSONMalformed{Offset: v.i, Reason: "text after the value"}
 	}
-	return &Cursor{s: text}, nil
+	return &Cursor{s: text, max: maxDepth}, nil
+}
+
+// JSONStart is JSONOpen with the grammar left to the reads: it checks only
+// MaxBytes and gives a Cursor at the text's start whose reads check each
+// byte they pass by JSONOpen's rules (JL-FLOOR: Decode reads the text
+// once). The first break makes the Cursor read on as if the value ended
+// there, so no read meets an index past the text; JSONSettle then tells
+// it. Only Decode starts a Cursor so, and it settles before it gives a
+// value or a failure, so its result is phase 1's.
+//
+//ergo:wait none
+func JSONStart(text string, maxBytes int, maxDepth int) (*Cursor, error) {
+	if maxBytes > 0 && len(text) > maxBytes {
+		return nil, JSONMalformed{Offset: maxBytes, Reason: "the text is longer than MaxBytes " + strconv.Itoa(maxBytes)}
+	}
+	if maxDepth <= 0 {
+		maxDepth = JSONDefaultDepth
+	}
+	return &Cursor{s: text, max: maxDepth}, nil
+}
+
+// JSONSettle is the break JSONOpen reports for the Cursor's text, or nil.
+// When the reads met no break, read the root value whole and left only
+// white space, every byte was checked as it passed, so the text is one
+// JSON value and the answer is nil with no second pass. Otherwise (a
+// break, or a decode that stopped early, as a failed one does) it runs
+// JSONOpen's check over the whole text, so the offset and the reason are
+// phase 1's and Malformed comes before the decode's own failure.
+//
+//ergo:wait none
+func JSONSettle(c *Cursor) error {
+	if !c.bad && c.root && len(c.frames) == 0 {
+		c.ws()
+		if c.i == len(c.s) {
+			return nil
+		}
+	}
+	v := jsonValidator{s: c.s, max: c.max}
+	v.ws()
+	if !v.value(0) {
+		return JSONMalformed{Offset: v.i, Reason: v.why}
+	}
+	v.ws()
+	if v.i < len(c.s) {
+		return JSONMalformed{Offset: v.i, Reason: "text after the value"}
+	}
+	return nil
 }
 
 func (e JSONMalformed) Error() string {
@@ -249,17 +296,28 @@ func jsonUnhex(c byte) int {
 	return -1
 }
 
-// Cursor reads a text JSONOpen validated, for std json's Reader: each read
-// takes the next value of the innermost open list or object, or the root.
-// A read of the wrong kind gives false and leaves the value, which the
-// caller's decode then abandons. Path is the place of the value last read
-// or begun, built only when asked (a failure's path).
+// Cursor reads a JSON text for std json's Reader: each read takes the next
+// value of the innermost open list or object, or the root. A read of the
+// wrong kind gives false and leaves the value, which the caller's decode
+// then abandons. Path is the place of the value last read or begun, built
+// only when asked (a failure's path). Each read checks the bytes it passes
+// by JSONOpen's rules, so a JSONStart text is read once: the first break
+// sets bad, and from then on every read gives false and More ends, as if
+// the value ended there (a JSONOpen text never breaks).
 type Cursor struct {
 	s      string
 	i      int
+	max    int // the nesting limit
 	frames []jsonFrame
 	root   bool // the root value has been read or begun
 	wrong  bool // the last read met a value of another kind
+	bad    bool // a read met a break of the grammar or of the limit
+}
+
+// broke marks a break; a read that meets one gives false.
+func (c *Cursor) broke() bool {
+	c.bad = true
+	return false
 }
 
 // jsonFrame is an open list or object: for a list, how many elements were
@@ -270,6 +328,7 @@ type jsonFrame struct {
 	n    int
 	key  string
 	has  bool
+	due  bool // More reached a value that is not yet read
 }
 
 func (c *Cursor) ws() {
@@ -283,8 +342,12 @@ func (c *Cursor) ws() {
 	}
 }
 
-// at starts a value: its place becomes the frame's current element.
-func (c *Cursor) at() {
+// at starts a value: its place becomes the frame's current element. It is
+// false after a break, when no value is read.
+func (c *Cursor) at() bool {
+	if c.bad {
+		return false
+	}
 	c.ws()
 	if n := len(c.frames); n > 0 {
 		f := &c.frames[n-1]
@@ -292,9 +355,11 @@ func (c *Cursor) at() {
 			f.n++
 		}
 		f.has = true
+		f.due = false
 	} else {
 		c.root = true
 	}
+	return true
 }
 
 // Path is the place of the value last read or begun: member names joined
@@ -330,7 +395,9 @@ func (c *Cursor) word(w string) bool {
 }
 
 func (c *Cursor) readBool() (bool, bool) {
-	c.at()
+	if !c.at() {
+		return false, false
+	}
 	if c.word("true") {
 		return true, true
 	}
@@ -340,22 +407,52 @@ func (c *Cursor) readBool() (bool, bool) {
 	return false, false
 }
 
-// number is the text of the number at the cursor, taken, or false.
+func (c *Cursor) digits() int {
+	start := c.i
+	for c.i < len(c.s) && c.s[c.i] >= '0' && c.s[c.i] <= '9' {
+		c.i++
+	}
+	return c.i - start
+}
+
+// number is the text of the number at the cursor, taken by JSON's
+// grammar, or false: with the value left when it is not a number, and a
+// break when it begins as one and breaks the grammar.
 func (c *Cursor) number() (string, bool) {
 	start := c.i
-	for c.i < len(c.s) {
-		switch ch := c.s[c.i]; {
-		case ch >= '0' && ch <= '9', ch == '-', ch == '+', ch == '.', ch == 'e', ch == 'E':
-			c.i++
-			continue
-		}
-		break
+	if c.i < len(c.s) && c.s[c.i] == '-' {
+		c.i++
 	}
-	return c.s[start:c.i], c.i > start
+	if c.i < len(c.s) && c.s[c.i] == '0' {
+		c.i++
+	} else if c.digits() == 0 {
+		if c.i == start {
+			return "", false
+		}
+		return "", c.broke()
+	}
+	if c.i < len(c.s) && c.s[c.i] == '.' {
+		c.i++
+		if c.digits() == 0 {
+			return "", c.broke()
+		}
+	}
+	if c.i < len(c.s) && (c.s[c.i] == 'e' || c.s[c.i] == 'E') {
+		c.i++
+		if c.i < len(c.s) && (c.s[c.i] == '+' || c.s[c.i] == '-') {
+			c.i++
+		}
+		if c.digits() == 0 {
+			return "", c.broke()
+		}
+	}
+	return c.s[start:c.i], true
 }
 
 func (c *Cursor) readInt() (int64, bool) {
-	c.at()
+	if !c.at() {
+		return 0, false
+	}
 	text, ok := c.number()
 	if !ok {
 		return 0, false
@@ -365,7 +462,9 @@ func (c *Cursor) readInt() (int64, bool) {
 }
 
 func (c *Cursor) readUint() (uint64, bool) {
-	c.at()
+	if !c.at() {
+		return 0, false
+	}
 	text, ok := c.number()
 	if !ok {
 		return 0, false
@@ -377,7 +476,9 @@ func (c *Cursor) readUint() (uint64, bool) {
 // Float reads a number, or the strings "NaN", "Infinity" and "-Infinity"
 // that JSONAppendFloat writes.
 func (c *Cursor) readFloat() (float64, bool) {
-	c.at()
+	if !c.at() {
+		return 0, false
+	}
 	if c.i < len(c.s) && c.s[c.i] == '"' {
 		switch {
 		case c.word(`"NaN"`):
@@ -398,17 +499,21 @@ func (c *Cursor) readFloat() (float64, bool) {
 }
 
 func (c *Cursor) readString() (string, bool) {
-	c.at()
+	if !c.at() {
+		return "", false
+	}
 	if c.i >= len(c.s) || c.s[c.i] != '"' {
 		return "", false
 	}
-	return c.str(), true
+	s := c.str()
+	return s, !c.bad
 }
 
 // str takes the string at the cursor, its escapes read: the bytes of the
 // text as they are, valid UTF-8 or not (a string holds bytes), \udc80 to
 // \udcff as the byte JSONAppendString escaped, and any other lone
-// surrogate as U+FFFD (encoding/json's rule).
+// surrogate as U+FFFD (encoding/json's rule). A control byte, a bad
+// escape or the text's end before the closing quote is a break.
 func (c *Cursor) str() string {
 	c.i++
 	start := c.i
@@ -419,7 +524,7 @@ func (c *Cursor) str() string {
 			c.i++
 			return s
 		}
-		if ch == '\\' {
+		if ch == '\\' || ch < 0x20 {
 			break
 		}
 		c.i++
@@ -433,7 +538,7 @@ func (c *Cursor) str() string {
 func (c *Cursor) strBytes(dst []byte) []byte {
 	c.i++
 	start := c.i
-	for c.i < len(c.s) && c.s[c.i] != '"' && c.s[c.i] != '\\' {
+	for c.i < len(c.s) && c.s[c.i] != '"' && c.s[c.i] != '\\' && c.s[c.i] >= 0x20 {
 		c.i++
 	}
 	return c.unescape(append(dst, c.s[start:c.i]...))
@@ -441,7 +546,7 @@ func (c *Cursor) strBytes(dst []byte) []byte {
 
 // unescape reads the rest of the string at the cursor, from c.i to its
 // closing quote, which it takes, and gives b with its bytes added, its
-// escapes read as str reads them.
+// escapes read as str reads them; it stops at a break.
 func (c *Cursor) unescape(b []byte) []byte {
 	for c.i < len(c.s) {
 		ch := c.s[c.i]
@@ -449,8 +554,15 @@ func (c *Cursor) unescape(b []byte) []byte {
 		case ch == '"':
 			c.i++
 			return b
+		case ch < 0x20:
+			c.broke()
+			return b
 		case ch == '\\':
 			c.i++
+			if c.i >= len(c.s) {
+				c.broke()
+				return b
+			}
 			e := c.s[c.i]
 			c.i++
 			switch e {
@@ -464,12 +576,18 @@ func (c *Cursor) unescape(b []byte) []byte {
 				b = append(b, '\r')
 			case 't':
 				b = append(b, '\t')
+			case '"', '\\', '/':
+				b = append(b, e)
 			case 'u':
-				r := c.hex4()
+				r, ok := c.hex4()
+				if !ok {
+					c.broke()
+					return b
+				}
 				if r >= 0xD800 && r < 0xDC00 && len(c.s)-c.i >= 6 && c.s[c.i] == '\\' && c.s[c.i+1] == 'u' {
 					save := c.i
 					c.i += 2
-					if r2 := c.hex4(); r2 >= 0xDC00 && r2 < 0xE000 {
+					if r2, ok := c.hex4(); ok && r2 >= 0xDC00 && r2 < 0xE000 {
 						r = (r-0xD800)<<10 + (r2 - 0xDC00) + 0x10000
 					} else {
 						c.i = save
@@ -483,30 +601,45 @@ func (c *Cursor) unescape(b []byte) []byte {
 				default:
 					b = utf8.AppendRune(b, r)
 				}
-			default: // '"', '\\', '/'
-				b = append(b, e)
+			default:
+				c.broke()
+				return b
 			}
 		default:
 			b = append(b, ch)
 			c.i++
 		}
 	}
+	c.broke() // the text ends inside the string
 	return b
 }
 
-func (c *Cursor) hex4() rune {
+// hex4 reads the four hexadecimal digits of a \u escape, or false.
+func (c *Cursor) hex4() (rune, bool) {
+	if len(c.s)-c.i < 4 {
+		return 0, false
+	}
 	var r rune
 	for k := 0; k < 4; k++ {
-		r = r<<4 | rune(jsonUnhex(c.s[c.i+k]))
+		d := jsonUnhex(c.s[c.i+k])
+		if d < 0 {
+			return 0, false
+		}
+		r = r<<4 | rune(d)
 	}
 	c.i += 4
-	return r
+	return r, true
 }
 
 func (c *Cursor) begin(open byte, list bool) bool {
-	c.at()
+	if !c.at() {
+		return false
+	}
 	if c.i >= len(c.s) || c.s[c.i] != open {
 		return false
+	}
+	if len(c.frames) >= c.max {
+		return c.broke()
 	}
 	c.i++
 	c.frames = append(c.frames, jsonFrame{list: list})
@@ -523,19 +656,28 @@ func (c *Cursor) BeginObject() bool { return c.begin('{', false) }
 //
 //ergo:wait none
 func (c *Cursor) TakeNull() bool {
+	if c.bad {
+		return false
+	}
 	c.ws()
 	if c.i >= len(c.s) || c.s[c.i] != 'n' {
 		return false
 	}
 	c.at()
-	c.i += len("null") // JSONOpen already validated this value.
+	if !c.word("null") {
+		return c.broke()
+	}
 	return true
 }
 
 // Tag is the string value of the member "_tag" of the object just begun,
 // wherever it stands among the members, or false. The member stays: a
-// record's decode skips it as a key it does not know.
+// record's decode skips it as a key it does not know. It looks ahead and
+// comes back, so it checks nothing: the reads that pass the members do.
 func (c *Cursor) readTag() (string, bool) {
+	if c.bad {
+		return "", false
+	}
 	save := c.i
 	defer func() { c.i = save }()
 	for {
@@ -552,32 +694,77 @@ func (c *Cursor) readTag() (string, bool) {
 		c.i++ // ':'
 		c.ws()
 		if k == "_tag" && c.i < len(c.s) && c.s[c.i] == '"' {
-			return c.str(), true
+			v := c.str()
+			return v, !c.bad
 		}
-		c.skip()
+		c.pass()
 	}
 }
 
 // More reports whether the innermost list or object has a value left; in
-// an object it takes the member's key, which Key gives.
+// an object it takes the member's key, which Key gives. It checks the
+// punctuation between the values: a comma after each one but the last,
+// none before the first or after the last, a string key and its colon,
+// and the frame's own closing bracket.
 //
 //ergo:wait none
 func (c *Cursor) More() bool {
-	c.ws()
-	if c.i < len(c.s) && c.s[c.i] == ',' {
-		c.i++
-		c.ws()
-	}
-	if c.i >= len(c.s) || c.s[c.i] == ']' || c.s[c.i] == '}' {
+	if c.bad {
 		return false
 	}
-	if n := len(c.frames); n > 0 && !c.frames[n-1].list {
-		f := &c.frames[n-1]
-		f.key = c.str()
+	c.ws()
+	n := len(c.frames)
+	if n == 0 {
+		if c.i < len(c.s) && c.s[c.i] == ',' {
+			c.i++
+			c.ws()
+		}
+		return c.i < len(c.s) && c.s[c.i] != ']' && c.s[c.i] != '}'
+	}
+	f := &c.frames[n-1]
+	if f.due {
+		return true // More again before the value it reached is read
+	}
+	closer := byte('}')
+	if f.list {
+		closer = ']'
+	}
+	if c.i >= len(c.s) {
+		return c.broke()
+	}
+	if c.s[c.i] == closer {
+		return false
+	}
+	if f.has {
+		if c.s[c.i] != ',' {
+			return c.broke()
+		}
+		c.i++
+		c.ws()
+		if c.i >= len(c.s) {
+			return c.broke()
+		}
+	}
+	if ch := c.s[c.i]; ch == ']' || ch == '}' {
+		return c.broke() // a comma before the closing bracket, or the other bracket
+	}
+	if !f.list {
+		if c.s[c.i] != '"' {
+			return c.broke()
+		}
+		k := c.str()
+		if c.bad {
+			return false
+		}
+		f.key = k
 		f.has = true
 		c.ws()
-		c.i++ // ':'
+		if c.i >= len(c.s) || c.s[c.i] != ':' {
+			return c.broke()
+		}
+		c.i++
 	}
+	f.due = true
 	return true
 }
 
@@ -591,15 +778,24 @@ func (c *Cursor) Key() string {
 	return ""
 }
 
-// Skip passes the next value whole.
+// Skip passes the next value whole, checking it by JSONOpen's rules at
+// the frame's depth.
 //
 //ergo:wait none
 func (c *Cursor) Skip() {
-	c.at()
-	c.skip()
+	if !c.at() {
+		return
+	}
+	v := jsonValidator{s: c.s, i: c.i, max: c.max}
+	if !v.value(len(c.frames)) {
+		c.bad = true
+	}
+	c.i = v.i
 }
 
-func (c *Cursor) skip() {
+// pass moves past the next value unchecked: Tag's look-ahead, which comes
+// back to where it began.
+func (c *Cursor) pass() {
 	c.ws()
 	if c.i >= len(c.s) {
 		return
@@ -623,7 +819,7 @@ func (c *Cursor) skip() {
 		for c.i < len(c.s) {
 			switch c.s[c.i] {
 			case '"':
-				c.skip()
+				c.pass()
 				continue
 			case '{', '[':
 				depth++
@@ -647,20 +843,25 @@ func (c *Cursor) skip() {
 	}
 }
 
-// End closes the innermost list or object, passing what is left of it;
-// Path is its place again.
+// End closes the innermost list or object, passing (and checking) what is
+// left of it; Path is its place again.
 //
 //ergo:wait none
 func (c *Cursor) End() {
+	n := len(c.frames)
 	for c.More() {
-		c.skip()
+		c.Skip()
 	}
-	if c.i < len(c.s) {
-		c.i++
+	if n == 0 {
+		if c.i < len(c.s) {
+			c.i++
+		}
+		return
 	}
-	if n := len(c.frames); n > 0 {
-		c.frames = c.frames[:n-1]
+	if !c.bad {
+		c.i++ // the closing bracket More stopped at
 	}
+	c.frames = c.frames[:n-1]
 }
 
 // The reads of std json's Cursor give the value and set Wrong, which says
@@ -713,13 +914,13 @@ func (c *Cursor) String() string {
 //
 //ergo:wait none
 func (c *Cursor) StringBytes(into []byte) []byte {
-	c.at()
-	if c.i >= len(c.s) || c.s[c.i] != '"' {
+	if !c.at() || c.i >= len(c.s) || c.s[c.i] != '"' {
 		c.wrong = true
 		return into
 	}
-	c.wrong = false
-	return c.strBytes(into)
+	out := c.strBytes(into)
+	c.wrong = c.bad
+	return out
 }
 
 // The kinds Kind reports, in the order of the prelude's WireKind.
@@ -739,7 +940,7 @@ const (
 //ergo:wait none
 func (c *Cursor) Kind() int {
 	c.ws()
-	if c.i >= len(c.s) {
+	if c.bad || c.i >= len(c.s) {
 		return JSONKindEnd
 	}
 	switch c.s[c.i] {
@@ -763,7 +964,10 @@ func (c *Cursor) Kind() int {
 //
 //ergo:wait none
 func (c *Cursor) Number() string {
-	c.at()
+	if !c.at() {
+		c.wrong = true
+		return ""
+	}
 	v, ok := c.number()
 	c.wrong = !ok
 	return v

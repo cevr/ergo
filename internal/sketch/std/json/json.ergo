@@ -335,6 +335,16 @@ extern go ergo.local/prototype/runtime/v1.Cursor type Cursor {
 // open validates text and gives a Cursor at its start (phase 1).
 extern go ergo.local/prototype/runtime/v1.JSONOpen func open(text string, maxBytes int, maxDepth int) Cursor fails Malformed
 
+// start checks only maxBytes and gives a Cursor whose reads check the
+// grammar as they pass the text; settle tells a break they met (Decode's
+// one pass).
+extern go ergo.local/prototype/runtime/v1.JSONStart func start(text string, maxBytes int, maxDepth int) Cursor fails Malformed
+
+// settle fails with the break Open reports for the Cursor's text: at no
+// cost when the reads passed the whole text and met none, else by
+// Open's check of the whole text.
+extern go ergo.local/prototype/runtime/v1.JSONSettle func settle(c Cursor) fails Malformed
+
 // Reader reads a JSON text for decode[T](r).
 type Reader { c Cursor } implements Reader
 
@@ -504,8 +514,51 @@ func EncodeWith[T wire, U, R](c Codec[T], v T, use func(text []byte) U needs R) 
 }
 
 // Decode is the T that text writes: Malformed when the text breaks
-// Open's rules, else the failures of decode[T] on its shape.
+// Open's rules, else the failures of decode[T] on its shape. It reads the
+// text once: the reads check the grammar as they pass it, and Decode
+// settles before it gives a value or a failure (a failed decode settles
+// first, as DecodeStream), so its answer is the two phases' (JL-FLOOR).
 func Decode[T wire](c Codec[T], text string) T fails Malformed | wired[T] needs wired[T] {
-	let r = try Open(text, c.MaxBytes, c.MaxDepth)
-	try decode[T](r)
+	let r = Reader{c: try start(text, c.MaxBytes, c.MaxDepth)}
+	let v = decode[T](r) catch {
+	case err:
+		try settle(r.c)
+		return err
+	}
+	try settle(r.c)
+	v
+}
+
+// DecodeSettlesAsOpen: Decode's one pass answers as the two phases do. A
+// fleet's text with one byte put in or taken out (most such texts are not
+// JSON, and most that are have another shape) fails Decode with Open's
+// Malformed, at its offset with its rule, when Open refuses it, and never
+// with Malformed when Open takes it.
+law DecodeSettlesAsOpen(v fleet, at int, k int) {
+	let text = Encode(codec(), v)
+	let n = (if at < 0 { -(at + 1) } else { at }) % (len(text) + 1)
+	let junk = "{}[],:\"\\ tfn0-.eE\x01x"
+	let j = (if k < 0 { -(k + 1) } else { k }) % (len(junk) + 1)
+	let damaged = if j == len(junk) {
+		if n < len(text) { text[:n] + text[n+1:] } else { text[:n] }
+	} else {
+		text[:n] + junk[j:j+1] + text[n:]
+	}
+	let _ = Open(damaged, 0, 0) catch {
+	case Malformed as m:
+		let _ = Decode(codec(), damaged) catch {
+		case Malformed as got:
+			return got.Offset == m.Offset && got.Reason == m.Reason
+		case _:
+			return false
+		}
+		return false
+	}
+	let _ = Decode(codec(), damaged) catch {
+	case Malformed:
+		return false
+	case _:
+		return true
+	}
+	true
 }

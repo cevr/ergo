@@ -111,6 +111,37 @@ func registerNativesjson() {
 		}
 		return &jsonCursor{root: root}, nil
 	}
+	// start is runtime/v1's JSONStart: MaxBytes fails at once, and the
+	// grammar is told by settle. The evaluator parses the text whole here
+	// (its Cursor walks a tree), so a broken text gives a Cursor with no
+	// value, whose reads fail as runtime/v1's do after the break, and
+	// settle gives the break: Decode's answer is the same.
+	natives["json.start"] = func(in *interp, fr *frame, at syntax.Node, fn *check.Func, args []Value) (Value, *abrupt) {
+		if ab := in.charge(fr, at, 1+argWork(args)); ab != nil {
+			return nil, ab
+		}
+		text, maxBytes, maxDepth := args[0].(string), args[1].(int64), args[2].(int64)
+		root, off, why := jsonParse(text, maxBytes, maxDepth)
+		if why != "" && maxBytes > 0 && int64(len(text)) > maxBytes {
+			return nil, fr.abrupt(ctlFail, at, stdRecord(fn, "Malformed", map[string]Value{"Offset": int64(off), "Reason": why}), "")
+		}
+		if ab := in.allocate(fr, at, int64(len(text))*2); ab != nil {
+			return nil, ab
+		}
+		if why != "" {
+			return &jsonCursor{broken: why, brokenAt: off}, nil
+		}
+		return &jsonCursor{root: root}, nil
+	}
+	natives["json.settle"] = func(in *interp, fr *frame, at syntax.Node, fn *check.Func, args []Value) (Value, *abrupt) {
+		if ab := in.charge(fr, at, 1); ab != nil {
+			return nil, ab
+		}
+		if c := args[0].(*jsonCursor); c.broken != "" {
+			return nil, fr.abrupt(ctlFail, at, stdRecord(fn, "Malformed", map[string]Value{"Offset": int64(c.brokenAt), "Reason": c.broken}), "")
+		}
+		return unit{}, nil
+	}
 }
 
 // bytesText is the text of a buffer of bytes the evaluator holds.
@@ -491,6 +522,10 @@ type jsonCursor struct {
 	done   bool // the root value was taken
 	frames []*jsonFrameV
 	wrong  bool
+	// broken is the rule a start text breaks (brokenAt its offset): the
+	// Cursor has no value, and settle fails with it.
+	broken   string
+	brokenAt int
 }
 
 type jsonFrameV struct {

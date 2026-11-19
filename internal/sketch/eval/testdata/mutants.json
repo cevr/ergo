@@ -2102,6 +2102,13 @@
       "rule": "The evaluator runs the operation s.Bytes(), so check-time evaluation of std's digests (sha256.Sum) agrees with the build.",
       "anchor": {"tests":["internal/sketch/eval:TestEvalAgreesWithLowering"]},
       "killers": ["internal/sketch/eval:TestEvalAgreesWithLowering"]
-    }
+    },
+    {"name":"jl-floor-more-no-comma","file":"runtime/v1/json.go","from":"\t\tif c.s[c.i] != ',' {","to":"\t\tif false {","rule":"Between two values of a list or object stands a comma: More breaks on any other byte.","origin":"wf10 JL-FLOOR","killers":["internal/sketch/eval:TestJSONStartAgreesWithOpen"]},
+    {"name":"jl-floor-settle-trusts-early-stop","file":"runtime/v1/json.go","from":"\tif !c.bad && c.root && len(c.frames) == 0 {","to":"\tif !c.bad {","rule":"JSONSettle trusts the reads only when they read the root value whole; a decode that stopped early is checked by Open's rules.","origin":"wf10 JL-FLOOR","killers":["internal/sketch/eval:TestJSONStartAgreesWithOpen"]},
+    {"name":"jl-floor-number-loose","file":"runtime/v1/json.go","from":"\t} else if c.digits() == 0 {","to":"\t} else if c.digits() < 0 {","rule":"A number has digits before its point: the Cursor breaks on a sign alone.","origin":"wf10 JL-FLOOR","killers":["internal/sketch/eval:TestJSONStartAgreesWithOpen"]},
+    {"name":"jl-floor-string-control","file":"runtime/v1/json.go","from":"\t\tif ch == '\\\\' || ch < 0x20 {","to":"\t\tif ch == '\\\\' {","rule":"A control byte inside a string is a break.","origin":"wf10 JL-FLOOR","killers":["internal/sketch/eval:TestJSONStartAgreesWithOpen"]},
+    {"name":"jl-floor-skip-unchecked","file":"runtime/v1/json.go","from":"\tif !v.value(len(c.frames)) {","to":"\tif !v.value(len(c.frames)) && false {","rule":"Skip checks the value it passes by Open's rules.","origin":"wf10 JL-FLOOR","killers":["internal/sketch/eval:TestJSONStartAgreesWithOpen"]},
+    {"name":"jl-floor-depth-unchecked","file":"runtime/v1/json.go","from":"\tif len(c.frames) >= c.max {","to":"\tif len(c.frames) > c.max {","rule":"A list or object begun deeper than MaxDepth is a break.","origin":"wf10 JL-FLOOR","killers":["internal/sketch/eval:TestJSONStartAgreesWithOpen"]},
+    {"name":"jl-floor-more-not-idempotent","file":"runtime/v1/json.go","from":"\tif f.due {\n\t\treturn true","to":"\tif false {\n\t\treturn true","rule":"More again before the value it reached is read reaches the same value (End after a More).","origin":"wf10 JL-FLOOR","killers":["internal/sketch/eval:TestJSONStartAgreesWithOpen"]}
   ]
 }
