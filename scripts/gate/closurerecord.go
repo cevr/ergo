@@ -5,13 +5,16 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"ergo.local/prototype/internal/testinputs/box"
 )
 
 // The merge tier's go test steps record their runs for the closure sweep,
 // which reads those records instead of running each package's tests again
 // (HEAVY-COST-2). A test process under testinputs.Main records itself when
-// closureRecordVariable is set (internal/testinputs, RecordVariable): it
-// boxes itself in the sweep's view, gives itself an observed test log, the
+// closureRecordVariable is set (internal/testinputs, RecordVariable): run
+// in the sweep's view, which the step's go test -exec box gives it
+// (boxedTestArgv), it gives itself an observed test log, the
 // observer's identity file and a Go build cache of its package's own. A
 // sweep step given closureReuseVariable reuses a package's records when
 // every guarantee of a swept run holds and runs the package itself
@@ -45,7 +48,9 @@ func closureRecordDir() string {
 //     one the sweep builds;
 //   - the build of every test binary (fullBuildStep), which runs no test;
 //   - one that runs go test elsewhere (-C), or with the cache kept
-//     (Hermetic).
+//     (Hermetic);
+//   - one with a package whose tests make user namespaces
+//     (makesNamespaces): the box would take them away.
 func recordForSweep(root string, steps []*Step) []*Step {
 	if !sweepSupported() {
 		return steps
@@ -57,11 +62,12 @@ func recordForSweep(root string, steps []*Step) []*Step {
 	for i, step := range steps {
 		out[i] = step
 		packages := recordedPackages(module, step)
-		if len(packages) == 0 {
+		if len(packages) == 0 || slices.ContainsFunc(packages, func(dir string) bool { return makesNamespaces(root, dir) }) {
 			continue
 		}
 		recorded := *step
 		recorded.Env = append(slices.Clone(step.Env), closureRecordVariable+"="+dir)
+		recorded.Argv = boxedTestArgv(root, step.Argv)
 		out[i] = &recorded
 		for _, pkg := range packages {
 			tested[pkg] = append(tested[pkg], step.Name)
@@ -82,6 +88,31 @@ func recordForSweep(root string, steps []*Step) []*Step {
 		out[i] = &sweep
 	}
 	return out
+}
+
+// boxedTestArgv is the go test argv argv with each test binary run in the
+// sweep's view (go test -exec internal/testinputs/box: the root
+// read-only, no user namespace). The box is the gate's: a test binary
+// starts no bwrap itself, so a hermetic one runs no program but itself
+// (TestCachedGatePackagesAreHermetic).
+func boxedTestArgv(root string, argv []string) []string {
+	return append([]string{argv[0], argv[1], "-exec", strings.Join(box.Exec(root), " ")}, argv[2:]...)
+}
+
+// makesNamespaces reports whether the tests of the package in dir, below
+// root, declare that they make user namespaces (testinputs.MakesNamespaces;
+// internal/residue's TestNamespaceTestsDeclareIt holds that every such
+// package declares it). The sweep's box takes user namespaces away, so a
+// step with such a package records nothing and its sweep runs as before.
+func makesNamespaces(root, dir string) bool {
+	files, _ := filepath.Glob(filepath.Join(root, filepath.FromSlash(dir), "*_test.go"))
+	for _, f := range files {
+		b, err := os.ReadFile(f)
+		if err == nil && strings.Contains(string(b), "testinputs.MakesNamespaces()") {
+			return true
+		}
+	}
+	return false
 }
 
 // recordsForSweep says whether step records its runs for a sweep

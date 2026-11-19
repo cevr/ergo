@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"ergo.local/prototype/internal/testinputs"
+	"ergo.local/prototype/internal/testinputs/box"
 )
 
 // reuseTargetVariable makes TestReuseTarget run.
@@ -46,13 +47,12 @@ func TestReuseTarget(t *testing.T) {
 // step of the merge tier runs it once that tier gives its steps the
 // sweep's guarantees, records the same inputs as the sweep's own run of
 // the package, the child process's read included, and the sweep reuses
-// it. The same run outside the sandbox boxes itself and is reused alike;
-// with no bwrap to box it, it sees the checkout writable and is refused,
-// and the refusal names the guarantee. Mutants: the recorder passes no
-// test log (heavy-cost2-record-unobserved), no identity file
-// (heavy-cost2-record-no-identity), probes nothing
-// (heavy-cost2-record-tree-unprobed), does not box itself
-// (heavy-cost2-record-unboxed), or leaves the record's variable to the
+// it. The same run outside the sandbox, in the gate's box (go test -exec
+// internal/testinputs/box), is reused alike; run bare, it sees the checkout
+// writable and is refused, and the refusal names the guarantee. Mutants:
+// the recorder passes no test log (heavy-cost2-record-unobserved), no
+// identity file (heavy-cost2-record-no-identity), probes nothing
+// (heavy-cost2-record-tree-unprobed), or leaves the record's variable to the
 // tests, whose own test binary then records under the observer
 // (heavy-cost2-record-inherited).
 func TestRecordedRunReadsAsASweptRun(t *testing.T) {
@@ -73,9 +73,10 @@ func TestRecordedRunReadsAsASweptRun(t *testing.T) {
 		t.Fatalf("the swept run did not see the child's read: %v", swept)
 	}
 
-	// record runs the target with testinputs.RecordVariable, in the sweep's
-	// sandbox or not, and with path as PATH when it is not "".
-	record := func(sandboxed bool, path string) string {
+	// record runs the target with testinputs.RecordVariable: in the sweep's
+	// sandbox, in the gate's box (go test -exec internal/testinputs/box), or
+	// bare, and with path as PATH when it is not "".
+	record := func(sandboxed, boxed bool, path string) string {
 		base, err := filepath.EvalSymlinks(t.TempDir())
 		if err != nil {
 			t.Fatal(err)
@@ -101,6 +102,10 @@ func TestRecordedRunReadsAsASweptRun(t *testing.T) {
 			}
 		} else {
 			cmd := exec.Command(self, run...)
+			if boxed {
+				b := box.Exec(f.root)
+				cmd = exec.Command(b[0], append(append(b[1:], self), run...)...)
+			}
 			cmd.Dir, cmd.Env = f.pkg, env
 			if b, err := cmd.CombinedOutput(); err != nil {
 				t.Fatalf("the recorded run outside the sandbox: %v\n%s", err, b)
@@ -111,7 +116,7 @@ func TestRecordedRunReadsAsASweptRun(t *testing.T) {
 	names := []string{"TestReuseTarget"}
 	sweptEnv := withEnv(sweepEnvironment(), target)
 
-	base := record(true, "")
+	base := record(true, false, "")
 	recs, dirs, err := testinputs.ReadRecords(base, pkg)
 	if err != nil {
 		t.Fatal(err)
@@ -129,9 +134,9 @@ func TestRecordedRunReadsAsASweptRun(t *testing.T) {
 		t.Errorf("the recorded run's inputs differ from the swept run's:\nrecorded %v\nswept    %v", reused, swept)
 	}
 
-	// Outside the sweep's sandbox, as a go test step runs it, the run
-	// boxes itself in bwrap and records what the sweep's run records.
-	base = record(false, "")
+	// Outside the sweep's sandbox, in the box the gate's recorded go test
+	// step runs it in, the run records what the sweep's run records.
+	base = record(false, true, "")
 	recs, dirs, err = testinputs.ReadRecords(base, pkg)
 	if err != nil {
 		t.Fatal(err)
@@ -160,8 +165,8 @@ func TestRecordedRunReadsAsASweptRun(t *testing.T) {
 		t.Errorf("a package that makes namespaces recorded %d runs (%v); want none", len(recs), err)
 	}
 
-	// With no bwrap to box it, the run records unboxed, and the sweep
-	// refuses it with the guarantee named.
+	// Run bare, outside any box, the run records what it saw, and the
+	// sweep refuses it with the guarantee named.
 	bin := t.TempDir()
 	for _, name := range []string{"cat", "true"} {
 		found, err := exec.LookPath(name)
@@ -172,7 +177,7 @@ func TestRecordedRunReadsAsASweptRun(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	base = record(false, bin)
+	base = record(false, false, bin)
 	recs, dirs, err = testinputs.ReadRecords(base, pkg)
 	if err != nil {
 		t.Fatal(err)

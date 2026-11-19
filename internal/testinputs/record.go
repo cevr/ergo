@@ -20,9 +20,10 @@ import (
 // The process gives itself a test log, so it is observed as a swept run is,
 // the observer's access-time identity file, and a Go build cache of its
 // package's own for the programs it starts (the sweep's shared cache:
-// TestSharedCacheKeepsEachPackagesInputs). Without the sweep's view (the
-// root read-only, no user namespace), it first executes itself again in a
-// bwrap box that gives it (boxRecording). It writes a Record of what the
+// TestSharedCacheKeepsEachPackagesInputs). The sweep's view (the root
+// read-only, no user namespace) is the box the gate runs the test binary
+// in (go test -exec, internal/testinputs/box); a run without it says so (recordedView),
+// and the sweep runs the package itself. It writes a Record of what the
 // sweep's guarantees need, measured in the process, never assumed: the
 // sweep reuses a run only when every guarantee holds, and runs the tests
 // itself otherwise.

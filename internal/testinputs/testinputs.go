@@ -71,9 +71,12 @@ func MakesNamespaces() { makesNamespaces = true }
 // downloads its pinned Go (internal/toolchain), so no test needs the
 // network. A caller's ERGO_GO stands.
 func MainFunc(m *testing.M, run func() int) int {
+	if os.Getenv(probeVariable) != "" {
+		return 0 // probeUserNamespaces' process: it only had to start
+	}
 	log := testLog(os.Args[1:])
 	if base := os.Getenv(RecordVariable); base != "" && !observed && impostor == "" && log == "" && !makesNamespaces {
-		if why := boxRecording(); why != "" {
+		if why := recordedView(); why != "" {
 			fmt.Fprintln(os.Stderr, "testinputs: the recorded run lacks the sweep's view, so the sweep will run these tests itself:", why)
 		}
 		r, recordLog, err := startRecording(base)

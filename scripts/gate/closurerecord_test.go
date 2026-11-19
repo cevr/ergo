@@ -4,7 +4,10 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
+
+	"ergo.local/prototype/internal/testinputs/box"
 )
 
 // TestMergeTierRecordsForTheSweep: in the merge tier, a go test step of
@@ -16,7 +19,10 @@ import (
 // records (heavy-cost2-gate-tags-recorded), a sweep does not wait for its
 // package's runs (heavy-cost2-gate-sweep-unordered), the inner tier's step
 // is changed in place (heavy-cost2-gate-inner-changed), a recording step
-// runs beside a writer of the checkout (heavy-cost2-gate-record-beside-writer).
+// runs beside a writer of the checkout (heavy-cost2-gate-record-beside-writer),
+// a recorded step runs its test binaries outside the sweep's box
+// (heavy-cost2-gate-unboxed), a step whose package makes user namespaces
+// records (heavy-cost2-gate-namespaces-recorded).
 func TestMergeTierRecordsForTheSweep(t *testing.T) {
 	host := sweepOS
 	t.Cleanup(func() { sweepOS = host })
@@ -37,7 +43,15 @@ func TestMergeTierRecordsForTheSweep(t *testing.T) {
 		{Name: "go test (other packages)", Needs: []string{"go test build"}, Argv: []string{"go", "test", testTimeout, "m/b", "m/c"}},
 		{Name: "go test ./lower [1/1]", Argv: []string{"go", "test", "m/lower"}, Env: cliTestEnvironment},
 		{Name: "explored", Argv: []string{"go", "test", "-tags", "ergoexplore", "./rt"}},
-		sweepOf("a"), sweepOf("b"), sweepOf("lower"), sweepOf("rt"),
+		{Name: "go test ./ns [1/1]", Needs: []string{"go test build"}, Argv: []string{"go", "test", testTimeout, "m/ns"}},
+		sweepOf("a"), sweepOf("b"), sweepOf("lower"), sweepOf("rt"), sweepOf("ns"),
+	}
+	// ns's tests make user namespaces, which the sweep's box takes away.
+	if err := os.MkdirAll(filepath.Join(root, "ns"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "ns", "main_test.go"), []byte("package ns\n\nfunc TestMain(m *testing.M) {\n\ttestinputs.MakesNamespaces()\n\tos.Exit(testinputs.Main(m))\n}\n"), 0o644); err != nil {
+		t.Fatal(err)
 	}
 	inner := make([]Step, len(steps))
 	for i, s := range steps {
@@ -50,12 +64,18 @@ func TestMergeTierRecordsForTheSweep(t *testing.T) {
 	for _, s := range got {
 		byName[s.Name] = s
 	}
+	boxed := strings.Join(box.Exec(root), " ")
 	for _, name := range []string{"go test ./a [1/1]", "go test (other packages)"} {
 		if !slices.Contains(byName[name].Env, record) {
 			t.Errorf("%s: env %q; want %s", name, byName[name].Env, record)
 		}
+		// The gate boxes the test binaries; no test binary starts bwrap.
+		argv := byName[name].Argv
+		if i := slices.Index(argv, "-exec"); i != 2 || argv[i+1] != boxed || argv[0] != "go" || argv[1] != "test" {
+			t.Errorf("%s: argv %q; want go test -exec %q, then the step's own arguments", name, argv, boxed)
+		}
 	}
-	for _, name := range []string{fullBuildStep, "go test ./lower [1/1]", "explored", "closure sweep ./lower", "closure sweep ./rt"} {
+	for _, name := range []string{fullBuildStep, "go test ./lower [1/1]", "explored", "go test ./ns [1/1]", "closure sweep ./lower", "closure sweep ./rt", "closure sweep ./ns"} {
 		if !slices.Equal(byName[name].Env, inner[slices.IndexFunc(steps, func(s *Step) bool { return s.Name == name })].Env) ||
 			!slices.Equal(byName[name].Needs, inner[slices.IndexFunc(steps, func(s *Step) bool { return s.Name == name })].Needs) {
 			t.Errorf("%s: env %q, needs %q; want them unchanged", name, byName[name].Env, byName[name].Needs)

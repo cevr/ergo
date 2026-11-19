@@ -11,15 +11,23 @@ import (
 // not make a user namespace.
 const UserNamespacesRefused = "refused: "
 
-// probeUserNamespaces starts true in a new user namespace. The sweep's
-// sandbox sets max_user_namespaces to 0 and bwrap --disable-userns refuses
-// it otherwise, so the probe asks the kernel, not a setting.
+// probeVariable marks the test binary that probeUserNamespaces starts in a
+// new user namespace: MainFunc returns at once, running no test.
+const probeVariable = "ERGO_TESTINPUTS_USERNS_PROBE"
+
+// probeUserNamespaces starts the test binary itself in a new user
+// namespace, where it exits at once (probeVariable). The sweep's sandbox
+// sets max_user_namespaces to 0 and bwrap --disable-userns refuses it
+// otherwise, so the probe asks the kernel, not a setting. It starts no
+// other program: a package of a hermetic test binary runs only the binary
+// itself (scripts/gate/hermetic).
 func probeUserNamespaces() string {
-	program, err := exec.LookPath("true")
+	self, err := os.Executable()
 	if err != nil {
 		return "unknown: " + err.Error()
 	}
-	cmd := exec.Command(program)
+	cmd := exec.Command(self, "-test.run=^$")
+	cmd.Env = append(os.Environ(), probeVariable+"=1")
 	cmd.SysProcAttr = &syscall.SysProcAttr{Cloneflags: syscall.CLONE_NEWUSER}
 	if err := cmd.Run(); err != nil {
 		return UserNamespacesRefused + err.Error()
@@ -27,23 +35,11 @@ func probeUserNamespaces() string {
 	return "allowed"
 }
 
-// boxedVariable marks a recording test process that boxRecording has
-// started in its box.
-const boxedVariable = "ERGO_CLOSURE_RECORD_BOXED"
-
-// boxRecording gives a recorded run the sweep's view: the module root
-// read-only (S1) and no user namespace (S3). A run that already has it (in
-// the sweep's own sandbox) stays as it is. Otherwise the test process
-// executes itself again in bubblewrap, with the root bound read-only and
-// user namespaces disabled, so a go test step needs no wrapping and a
-// package whose tests do not record (no testinputs.Main) runs as before.
-// It returns only when the run stays where it is, with "" when that view
-// holds and else why not: the record's probes then say so, and the sweep
-// runs the package itself. bwrap is tried on true first, so a host where
-// it cannot box fails over to a rerun instead of failing the tests.
-func boxRecording() string {
-	_, boxed := os.LookupEnv(boxedVariable)
-	os.Unsetenv(boxedVariable)
+// recordedView is "" when the recorded run has the sweep's view, the root
+// read-only and no user namespace (the gate's box, internal/testinputs/box,
+// gives it; no test binary boxes itself), and else why not: the
+// record's probes then say so, and the sweep runs the package itself.
+func recordedView() string {
 	root, err := moduleRoot()
 	if err != nil {
 		return err.Error()
@@ -53,25 +49,5 @@ func boxRecording() string {
 	if readOnly && strings.HasPrefix(userns, UserNamespacesRefused) {
 		return ""
 	}
-	if boxed {
-		return "the box did not hold: " + tree + "; user namespaces " + userns
-	}
-	bwrap, err := exec.LookPath("bwrap")
-	if err != nil {
-		return err.Error()
-	}
-	self, err := os.Executable()
-	if err != nil {
-		return err.Error()
-	}
-	box := []string{bwrap, "--unshare-user", "--disable-userns", "--die-with-parent", "--dev-bind", "/", "/", "--ro-bind", root, root, "--"}
-	program, err := exec.LookPath("true")
-	if err != nil {
-		return err.Error()
-	}
-	if out, err := exec.Command(bwrap, append(box[1:], program)...).CombinedOutput(); err != nil {
-		return "bwrap cannot box the run: " + err.Error() + ": " + strings.TrimSpace(string(out))
-	}
-	err = syscall.Exec(bwrap, append(append(box, self), os.Args[1:]...), append(os.Environ(), boxedVariable+"=1"))
-	return "execute the run in bwrap: " + err.Error()
+	return "the run is not in the sweep's view (go test -exec internal/testinputs/box): " + tree + "; user namespaces " + userns
 }
