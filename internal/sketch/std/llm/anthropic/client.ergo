@@ -1,0 +1,363 @@
+// Package anthropic is an llm.Model over Anthropic's Messages API (wf10
+// L4): POST /v1/messages on an http.Net, the key in the x-api-key header,
+// the transcript as the API's alternating messages, tools as their JSON
+// schemas, and each status classed as one llm.Failure.
+//
+// This round answers by the whole message: Stream gives the deltas of the
+// message once it came. The streamed form, over std's SSE reader, comes
+// when that reader lands; the laws hold for both.
+//
+// Prior art: the Vercel AI SDK's @ai-sdk/anthropic (its status and
+// finish-reason maps), BAML's anthropic client (retry-after), Effect's
+// @effect/ai-anthropic, and Anthropic's own API reference
+// (https://docs.anthropic.com/en/api/messages, /en/api/errors).
+
+import config
+import http
+import json
+import llm
+import strconv
+import strings
+import sync
+import utf8
+
+// Client is the Messages API at the origin Net was made for, as model
+// Model, writing at most MaxTokens tokens a turn (the API requires a
+// bound). Key is the API key, held Redacted: it reaches only the
+// x-api-key header, and no failure's text holds it. A program binds
+// http.NewClient("https://api.anthropic.com", limits) as Net and reads
+// Key with config.LoadSecret; a test binds http.InMemory.
+type Client { Net http.Net, Key config.Redacted[string], Model string, MaxTokens int } implements llm.Model
+
+// Version is the anthropic-version header the client sends.
+let Version = "2023-06-01"
+
+// Path is the API's path for a message.
+let Path = "/v1/messages"
+
+func Generate(c Client, r llm.Request) llm.Turn fails llm.RateLimited | llm.Overloaded | llm.Unauthorized | llm.Refused | llm.Truncated | llm.Transport | llm.InvalidRequest | llm.InvalidResponse | llm.UnsupportedSchema {
+	let body = try Body(r, c.Model, bound(c, r))
+	let key = c.Key.Reveal()
+	let sent = http.Request{Method: "POST", Path: Path, Query: []http.Field{}, Header: []http.Field{http.Field{Name: "x-api-key", Value: key}, http.Field{Name: "anthropic-version", Value: Version}, http.Field{Name: "content-type", Value: "application/json"}}, Body: http.Buffered{Text: body}}
+	let response = c.Net.Send(sent) catch {
+	case http.RequestFailed as f:
+		return llm.Transport{Reason: hide(key, "anthropic: the request failed: "+cause(f.Cause))}
+	}
+	if response.Status != 200 {
+		return try llm.Raise(Classify(response.Status, http.Header(response.Header, "retry-after"), hide(key, errorMessage(response.Body))))
+	}
+	try Parse(response.Body)
+}
+
+func Stream(c Client, r llm.Request, put func(d llm.Delta) fails llm.SinkFailed) llm.Turn fails llm.RateLimited | llm.Overloaded | llm.Unauthorized | llm.Refused | llm.Truncated | llm.Transport | llm.InvalidRequest | llm.InvalidResponse | llm.UnsupportedSchema | llm.SinkFailed {
+	let t = try c.Generate(r)
+	for d in Deltas(t) {
+		try put(d)
+	}
+	t
+}
+
+// bound is the most tokens a turn of r may have: the request's own when
+// it sets one, else the client's.
+func bound(c Client, r llm.Request) int { if r.MaxTokens > 0 { r.MaxTokens } else { c.MaxTokens } }
+
+// Deltas is the stream of a whole turn: its text, then each call with its
+// arguments in one piece.
+func Deltas(t llm.Turn) []llm.Delta {
+	let mut ds = []llm.Delta{}
+	if t.Text != "" {
+		ds = ds.Append(llm.Text{Text: t.Text})
+	}
+	for i, call in t.Calls {
+		ds = ds.Append(llm.CallStart{Index: i, Id: call.Id, Name: call.Name}).Append(llm.CallArgs{Index: i, Text: call.Arguments}).Append(llm.CallEnd{Index: i})
+	}
+	ds
+}
+
+// hide is text with each use of key written <key>: a server that echoes
+// the request, or a transport that names its header, never puts the key
+// in a failure.
+func hide(key string, text string) string {
+	if key == "" {
+		return text
+	}
+	strings.ReplaceAll(text, key, "<key>")
+}
+
+// cause is the text of an http failure.
+func cause(c http.Cause) string {
+	match c {
+	case http.Refused as x:
+		"refused: " + x.Reason
+	case http.Transport as x:
+		x.Reason
+	case http.TooLarge as x:
+		"the response is longer than \(x.Limit) bytes"
+	case http.Malformed as x:
+		"malformed: " + x.Reason
+	}
+}
+
+// Classify is the failure a status means (Anthropic's error list): 429
+// asks to come back after retry-after seconds (RateLimited, Safe); 529
+// and 503 are an overloaded API (Safe); 401 and 403 a key that may not
+// ask; 408 a request that timed out (Transport, Unknown); another 4xx a
+// request the API will not take the same way again (400, 404, 413 and
+// the rest); another 5xx may have done work (Transport, Unknown); and any
+// other status is a reply the client cannot read.
+func Classify(status int, retryAfter Option[string], message string) llm.Failure {
+	let why = "anthropic: \(status): " + message
+	if status == 429 {
+		return llm.RateLimited{After: seconds(retryAfter)}
+	}
+	if status == 529 || status == 503 {
+		return llm.Overloaded
+	}
+	if status == 401 || status == 403 {
+		return llm.Unauthorized
+	}
+	if status == 408 {
+		return llm.Transport{Reason: why}
+	}
+	if status >= 400 && status < 500 {
+		return llm.InvalidRequest{Reason: why}
+	}
+	if status >= 500 && status < 600 {
+		return llm.Transport{Reason: why}
+	}
+	llm.InvalidResponse{Reason: why}
+}
+
+// seconds is the wait a retry-after header asks for, in milliseconds: a
+// count of seconds (the API's form); a date or no header is None.
+func seconds(h Option[string]) Option[int] {
+	match h {
+	case None:
+		None
+	case Some[string] as s:
+		let n = strconv.Atoi(strings.TrimSpace(s.Value)) catch {
+		case _:
+			return None
+		}
+		if n < 0 {
+			return None
+		}
+		Some[int]{Value: n * 1000}
+	}
+}
+
+// errorMessage is the message of an error body ({"type": "error",
+// "error": {"type": …, "message": …}}), or the body's first 200 bytes.
+func errorMessage(body string) string {
+	let v = json.Decode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, body) catch {
+	case _:
+		return strings.Slice(body, 0, if len(body) > 200 { 200 } else { len(body) })
+	}
+	let e = member(v, "error")
+	let kind = text(member(e, "type"))
+	let message = text(member(e, "message"))
+	if kind == "" && message == "" {
+		return strings.Slice(body, 0, if len(body) > 200 { 200 } else { len(body) })
+	}
+	kind + ": " + message
+}
+
+// fake is a client of key over server.
+func fake(key string, server own func(r http.Request) http.Response) Client {
+	Client{Net: http.InMemory(server), Key: config.NewRedacted(key), Model: "claude-test", MaxTokens: 64}
+}
+
+// ask is a request of one user message.
+func ask(text string) llm.Request {
+	llm.Request{System: "", Messages: []llm.Message{llm.User{Text: text}}, Tools: []llm.ToolSpec{}, Choice: llm.Auto, Format: llm.Prose, MaxTokens: 0}
+}
+
+// reasons is the API's stop_reason values, by the stop each means.
+let reasons = []string{"end_turn", "max_tokens", "tool_use", "refusal", "stop_sequence", "pause_turn"}
+
+// message is the body of a message that says text, calls each tool of
+// names (id "toolu_" + name, input {"n": i}), stops for reason and used u.
+func message(text string, names []string, reason string, u llm.Usage) string {
+	let mut content = []string{}
+	if text != "" {
+		content = content.Append("{\"type\":\"text\",\"text\":" + quote(text) + "}")
+	}
+	for i, n in names {
+		content = content.Append("{\"type\":\"tool_use\",\"id\":" + quote("toolu_"+n) + ",\"name\":" + quote(n) + ",\"input\":{\"n\":\(i)}}")
+	}
+	"{\"id\":\"msg_1\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-test\",\"content\":[" + strings.Join(content, ",") + "],\"stop_reason\":" + quote(reason) + ",\"stop_sequence\":null,\"usage\":{\"input_tokens\":\(u.Input),\"output_tokens\":\(u.Output),\"cache_read_input_tokens\":\(u.CacheRead),\"cache_creation_input_tokens\":\(u.CacheWrite)}}"
+}
+
+// two is the first two of names, each short: the laws decode JSON in the
+// check-time evaluator, and more stays within no step budget (two calls
+// still show their order and a repeated id).
+func two(names []string) []string {
+	let mut out = []string{}
+	for n in names {
+		if len(out) < 2 {
+			out = out.Append(short(n))
+		}
+	}
+	out
+}
+
+// short is the first eight bytes of s, or "" when they cut a character.
+func short(s string) string {
+	let t = strings.Slice(s, 0, if len(s) > 8 { 8 } else { len(s) })
+	if utf8.ValidString(t) { t } else { "" }
+}
+
+// ok is a 200 response with body.
+func ok(body string) http.Response { http.Response{Status: 200, Header: []http.Field{http.Field{Name: "content-type", Value: "application/json"}}, Body: body} }
+
+// ReplyIsTheTurn: a message the API sends is the turn Generate gives: its
+// text, its calls in order with their inputs as JSON text, the stop its
+// stop_reason means and its usage; Stream gives deltas whose Fold is that
+// turn. A message that gives two calls one id fails InvalidResponse, by
+// both. Each case asks by one operation, the drawn one.
+law ReplyIsTheTurn(drawnText string, drawn []string, reason int, u llm.Usage, streamed bool) {
+	let text = short(drawnText)
+	let names = two(drawn)
+	let why = reasons[(reason%len(reasons)+len(reasons))%len(reasons)]
+	let c = fake("k", func(r http.Request) http.Response { ok(message(text, names, why, u)) })
+	let mut want = []llm.Call{}
+	let mut twice = false
+	for i, n in names {
+		for w in want {
+			twice = twice || w.Id == "toolu_"+n
+		}
+		want = want.Append(llm.Call{Id: "toolu_" + n, Name: n, Arguments: "{\"n\":\(i)}"})
+	}
+	let stop llm.Stop = if why == "max_tokens" { llm.Length } else { if why == "tool_use" { llm.ToolUse } else { if why == "refusal" { llm.Blocked } else { llm.Ended } } }
+	let mut ds = []llm.Delta{}
+	let put = func(d llm.Delta) fails llm.SinkFailed { ds = ds.Append(d) }
+	let g = if streamed { c.Stream(ask("q"), put) } else { c.Generate(ask("q")) } catch {
+	case llm.InvalidResponse:
+		return twice
+	case _:
+		return false
+	}
+	let folded = llm.Fold(ds)
+	!twice && g == llm.Turn{Text: text, Calls: want, Stop: stop, Usage: u} && (!streamed || folded.Text == text && folded.Calls == want && len(folded.Open) == 0)
+}
+
+// RequestCarriesTheKey: the client posts Body to Path with the key in
+// x-api-key and the API's version in anthropic-version.
+law RequestCarriesTheKey(key string) {
+	let r = ask("q")
+	let got = sync.NewRef(http.Request{Method: "", Path: "", Query: []http.Field{}, Header: []http.Field{}, Body: http.Buffered{Text: ""}})
+	let c = fake(key, func(q http.Request) http.Response {
+		got.Set(q)
+		ok(message("done", []string{}, "end_turn", llm.Usage{Input: 0, Output: 0, CacheRead: 0, CacheWrite: 0}))
+	})
+	let _ = c.Generate(r) catch {
+	case _:
+		return false
+	}
+	let q = got.Get()
+	let body = Body(r, "claude-test", 64) catch {
+	case _:
+		return false
+	}
+	q.Body == http.Buffered{Text: body} && q.Path == Path && q.Method == "POST" && http.Header(q.Header, "x-api-key") == Some[string]{Value: key} && http.Header(q.Header, "anthropic-version") == Some[string]{Value: Version}
+}
+
+// listed is the statuses Anthropic's error list names, and others of
+// their classes.
+let listed = []int{429, 503, 529, 500, 502, 408, 400, 401, 403, 404, 413, 422, 201, 302}
+
+// drawnStatus is one of listed for half the codes, else any status from
+// 100 to 599 but 200.
+func drawnStatus(code int) int {
+	let c = (code%10000 + 10000) % 10000
+	if c%2 == 0 {
+		return listed[(c/2)%len(listed)]
+	}
+	let s = (c/2)%500 + 100
+	if s == 200 { 201 } else { s }
+}
+
+// StatusIsClassed: a refused request fails by its status's class: 429
+// RateLimited (Safe) with its retry-after in milliseconds, 503 and 529
+// Overloaded (Safe), 408 and another 5xx Unknown, another 4xx Unsafe, and any
+// other status a reply the client cannot read (Unknown); Retry asks again
+// only after the first two kinds and the Unknown ones.
+law StatusIsClassed(code int, after int) {
+	let status = drawnStatus(code)
+	let wait = (after%1000 + 1000) % 1000
+	if status == 200 {
+		return true
+	}
+	let c = fake("k", func(r http.Request) http.Response {
+		http.Response{Status: status, Header: []http.Field{http.Field{Name: "retry-after", Value: "\(wait)"}}, Body: "{\"type\":\"error\",\"error\":{\"type\":\"some_error\",\"message\":\"no\"}}"}
+	})
+	let _ = c.Generate(ask("q")) catch {
+	case f:
+		let got llm.Failure = f
+		let class = llm.SafetyOf(got)
+		if status == 429 {
+			return got == llm.RateLimited{After: Some[int]{Value: wait * 1000}}
+		}
+		if status == 503 || status == 529 {
+			return got == llm.Overloaded
+		}
+		if status >= 500 || status == 408 {
+			return class == llm.Unknown
+		}
+		if status >= 400 {
+			return class == llm.Unsafe
+		}
+		return class == llm.Unknown
+	}
+	false
+}
+
+// broken is a Net whose every request fails with reason.
+type broken { reason string } implements http.Net
+
+func Send(b broken, r http.Request) http.Response fails http.RequestFailed { http.RequestFailed{Cause: http.Transport{Reason: b.reason}} }
+
+func SendInto(b broken, r http.Request, accept http.Accept, put func(part string) fails http.SinkFailed) http.Response fails http.RequestFailed | http.StatusRefused | http.SinkFailed {
+	http.RequestFailed{Cause: http.Transport{Reason: b.reason}}
+}
+
+// said is every text a failure holds.
+func said(f llm.Failure) string {
+	match f {
+	case llm.RateLimited, llm.Overloaded, llm.Unauthorized:
+		""
+	case llm.Refused as x:
+		x.Reason
+	case llm.Truncated as x:
+		x.Text
+	case llm.Transport as x:
+		x.Reason
+	case llm.InvalidRequest as x:
+		x.Reason
+	case llm.InvalidResponse as x:
+		x.Reason
+	case llm.UnsupportedSchema as x:
+		x.Reason
+	}
+}
+
+// FailuresHideTheKey: no failure holds the key, though the server's error
+// message or the transport's reason quotes it.
+law FailuresHideTheKey(key string, code int) {
+	let secret = "sk-ant-" + key
+	let status = (code%200+200)%200 + 400
+	let echo = fake(secret, func(r http.Request) http.Response {
+		http.Response{Status: status, Header: []http.Field{}, Body: "{\"type\":\"error\",\"error\":{\"type\":\"authentication_error\",\"message\":" + quote("bad key "+secret) + "}}"}
+	})
+	let failing = Client{Net: broken{reason: "dial: x-api-key " + secret}, Key: config.NewRedacted(secret), Model: "claude-test", MaxTokens: 64}
+	let mut hidden = true
+	for c in []Client{echo, failing} {
+		let _ = c.Generate(ask("q")) catch {
+		case f:
+			let failure llm.Failure = f
+			hidden = hidden && !strings.Contains(said(failure), secret)
+			continue
+		}
+	}
+	hidden
+}
