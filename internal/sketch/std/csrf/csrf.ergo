@@ -1,0 +1,79 @@
+// Package csrf is cross-site request forgery tokens (STD-SURVEY SM1;
+// docs/spec/stdlib.md, csrf): a page puts Token in its form, and the
+// handler of the form's post checks it with Verify. A token is bound to
+// its session and signed under the server's key (HMAC-SHA-256), so a
+// page of another site, which cannot read the session's token, cannot
+// write one that verifies; it carries a fresh nonce, so two tokens of one
+// session differ. A token holds no expiry: the session's own lifetime
+// bounds it. Effect has no CSRF module; Bun's CSRF.generate and verify
+// sign a nonce the same way, with an optional expiry; Phoenix's
+// Plug.CSRFProtection masks a session token per request.
+
+import base64
+import hmac
+import rand
+import strings
+
+// BadToken is a token that does not verify: not one Token wrote for this
+// session under this key.
+type BadToken {}
+
+// nonceBytes is the random bytes of a token's nonce.
+let nonceBytes = 16
+
+// Token is a fresh token for session under key: a nonce of 16 bytes from
+// rand.Secure and its tag, each in URL-safe base64, joined by '.', so it
+// can stand in a form field, a header or a cookie as it is.
+func Token(key string, session string) string needs rand.Secure {
+	let nonce = base64.Encode(base64.URLEncoding, rand.Secure.Bytes(nonceBytes))
+	nonce + "." + tag(key, session, nonce)
+}
+
+// Verify checks that token is one Token wrote for session under key: its
+// tag is compared in constant time (hmac.Equal), so a refusal tells no
+// one how near a guess was.
+func Verify(key string, session string, token string) fails BadToken {
+	let dot = strings.IndexByte(token, '.')
+	if dot < 0 {
+		return BadToken
+	}
+	if !hmac.Equal(token[dot+1:len(token)], tag(key, session, token[0:dot])) {
+		return BadToken
+	}
+}
+
+// tag is the HMAC of nonce.session under key: the nonce is base64, which
+// holds no '.', so no other nonce and session write the same message.
+func tag(key string, session string, nonce string) string {
+	base64.Encode(base64.URLEncoding, hmac.Sum(hmac.SHA256, key, nonce + "." + session))
+}
+
+// TokenVerifies: a token verifies for its session under its key, and two
+// tokens of one session differ.
+law TokenVerifies(seed uint64, key string, session string) {
+	let p = rand.NewSeededSecure(seed)
+	let t = with context { rand.Secure: p } { Token(key, session) }
+	let u = with context { rand.Secure: p } { Token(key, session) }
+	Verify(key, session, t) catch {
+	case BadToken:
+		return false
+	}
+	t != u
+}
+
+// ForgedIsBadToken: a token with a byte changed, checked for another
+// session or under another key, is BadToken.
+law ForgedIsBadToken(seed uint64, key string, other string, session string, at int) {
+	let t = with context { rand.Secure: rand.NewSeededSecure(seed) } { Token(key, session) }
+	let i = ((at % len(t)) + len(t)) % len(t)
+	let changed = t[0:i] + (if t[i] == 'A' { "B" } else { "A" }) + t[i+1:len(t)]
+	refused(key, session, changed) && (other == session || refused(key, other, t)) && (other == key || refused(other, session, t))
+}
+
+func refused(key string, session string, token string) bool {
+	Verify(key, session, token) catch {
+	case BadToken:
+		return true
+	}
+	false
+}

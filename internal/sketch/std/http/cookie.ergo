@@ -1,0 +1,619 @@
+import base64
+import hmac
+import strconv
+import strings
+import time
+
+// Cookie is an HTTP cookie (RFC 6265) as Go's net/http holds one: the
+// pair a Cookie header sends, and the attributes a Set-Cookie header
+// sets with it (STD-SURVEY SM1). Quoted is whether the value was, or is
+// to be written, in double quotes. MaxAge 0 is no Max-Age, a negative one
+// is Max-Age=0 (delete now), a positive one its seconds. Unparsed holds
+// the attributes ParseSetCookie read but does not know, as written.
+// Go's reading-only Raw and RawExpires are left out: the header a cookie
+// came from is its caller's to keep.
+type Cookie {
+	Name        string,
+	Value       string,
+	Quoted      bool,
+	Path        string,
+	Domain      string,
+	Expires     Option[time.Time],
+	MaxAge      int,
+	Secure      bool,
+	HttpOnly    bool,
+	SameSite    SameSite,
+	Partitioned bool,
+	Unparsed    []string,
+}
+
+// SameSite is a cookie's SameSite attribute: none written (NoSameSite,
+// Go's zero value), one ParseSetCookie read but does not know
+// (SameSiteDefault, which CookieText writes as nothing), Lax, Strict or
+// None.
+type NoSameSite {}
+type SameSiteDefault {}
+type SameSiteLax {}
+type SameSiteStrict {}
+type SameSiteNone {}
+type SameSite = NoSameSite | SameSiteDefault | SameSiteLax | SameSiteStrict | SameSiteNone
+
+// BadCookie is a header ParseCookie or ParseSetCookie refuses, with Go's
+// error text ("http: blank cookie", "http: '=' not found in cookie",
+// "http: invalid cookie name", "http: invalid cookie value", "http:
+// number of cookies exceeded limit").
+type BadCookie { Reason string }
+
+// NewCookie is the cookie name=value with no attribute.
+func NewCookie(name string, value string) Cookie {
+	Cookie{Name: name, Value: value, Quoted: false, Path: "", Domain: "", Expires: None, MaxAge: 0, Secure: false, HttpOnly: false, SameSite: NoSameSite, Partitioned: false, Unparsed: []string{}}
+}
+
+// cookieLimit is the most pairs a Cookie header may hold (Go's
+// defaultCookieMaxNum).
+let cookieLimit = 3000
+
+// ParseCookie is the cookies of a Cookie header's value, in its order, a
+// name given twice twice, as Go's http.ParseCookie: pairs split at ';',
+// each trimmed of ASCII space, name and value at the first '='. A part
+// with no '=', a name that is not a token or a value with a byte a
+// cookie value cannot hold refuses the whole header. A value is a span of
+// line: nothing is copied.
+func ParseCookie(line string) []Cookie fails BadCookie {
+	let parts = strings.Count(line, ";") + 1
+	if parts > cookieLimit {
+		return BadCookie{Reason: "http: number of cookies exceeded limit"}
+	}
+	if parts == 1 && trimSpace(line) == "" {
+		return BadCookie{Reason: "http: blank cookie"}
+	}
+	let mut out = []Cookie{}
+	let mut start = 0
+	for start <= len(line) {
+		let mut end = start
+		for end < len(line) && line[end] != ';' {
+			end = end + 1
+		}
+		let part = trimSpace(line[start:end])
+		let eq = strings.IndexByte(part, '=')
+		if eq < 0 {
+			return BadCookie{Reason: "http: '=' not found in cookie"}
+		}
+		let name = part[0:eq]
+		if !isToken(name) {
+			return BadCookie{Reason: "http: invalid cookie name"}
+		}
+		let raw = part[eq+1:len(part)]
+		let quoted = len(raw) > 1 && raw[0] == '"' && raw[len(raw)-1] == '"'
+		let value = if quoted { raw[1:len(raw)-1] } else { raw }
+		if !validValue(value) {
+			return BadCookie{Reason: "http: invalid cookie value"}
+		}
+		out = out.Append(Cookie{..NewCookie(name, value), Quoted: quoted})
+		start = end + 1
+	}
+	out
+}
+
+// CookieHeader is the Cookie header value that sends cs, as Go's
+// Request.AddCookie joins them: name=value pairs split by "; ", a value
+// written as CookieText writes it. A cookie whose name is not a token is
+// left out, as Go drops it.
+func CookieHeader(cs []Cookie) string {
+	let mut b = strings.NewBuilder()
+	for c in cs {
+		if !isToken(c.Name) {
+			continue
+		}
+		if b.Len() > 0 {
+			b.WriteString("; ")
+		}
+		b.WriteString(c.Name)
+		b.WriteByte('=')
+		b.WriteString(sanitizedValue(c.Value, c.Quoted))
+	}
+	b.String()
+}
+
+// ParseSetCookie is the cookie a Set-Cookie header's value sets, as Go's
+// http.ParseSetCookie: the first part its name and value, each later part
+// an attribute, its name in any case. An attribute that is not printable
+// ASCII is skipped; one whose value holds a byte a cookie value cannot,
+// a Max-Age that is not a decimal int (or has a leading 0), an Expires
+// that is not an HTTP date, or a name it does not know is kept in
+// Unparsed, as written. An Expires is read in RFC 1123's form or the
+// older "Mon, 02-Jan-2006 15:04:05 MST", its zone read against UTC.
+func ParseSetCookie(line string) Cookie fails BadCookie {
+	let parts = strings.Split(trimSpace(line), ";")
+	if len(parts) == 1 && parts[0] == "" {
+		return BadCookie{Reason: "http: blank cookie"}
+	}
+	let first = trimSpace(parts[0])
+	let eq = strings.IndexByte(first, '=')
+	if eq < 0 {
+		return BadCookie{Reason: "http: '=' not found in cookie"}
+	}
+	let name = trimSpace(first[0:eq])
+	if !isToken(name) {
+		return BadCookie{Reason: "http: invalid cookie name"}
+	}
+	let raw = first[eq+1:len(first)]
+	let quoted = len(raw) > 1 && raw[0] == '"' && raw[len(raw)-1] == '"'
+	let value = if quoted { raw[1:len(raw)-1] } else { raw }
+	if !validValue(value) {
+		return BadCookie{Reason: "http: invalid cookie value"}
+	}
+	let mut c = Cookie{..NewCookie(name, value), Quoted: quoted}
+	for i in 1..len(parts) {
+		let part = trimSpace(parts[i])
+		if len(part) == 0 {
+			continue
+		}
+		let at = strings.IndexByte(part, '=')
+		let attr = if at < 0 { part } else { part[0:at] }
+		let val = if at < 0 { "" } else { part[at+1:len(part)] }
+		if !printable(attr) {
+			continue
+		}
+		if !validValue(val) {
+			c.Unparsed = c.Unparsed.Append(part)
+			continue
+		}
+		let lower = strings.ToLower(attr)
+		if lower == "samesite" {
+			c.SameSite = if !printable(val) { SameSiteDefault } else { sameSiteOf(strings.ToLower(val)) }
+		} else if lower == "secure" {
+			c.Secure = true
+		} else if lower == "httponly" {
+			c.HttpOnly = true
+		} else if lower == "domain" {
+			c.Domain = val
+		} else if lower == "path" {
+			c.Path = val
+		} else if lower == "partitioned" {
+			c.Partitioned = true
+		} else if lower == "max-age" {
+			match maxAgeOf(val) {
+			case Some[int] as s:
+				c.MaxAge = s.Value
+			case None:
+				c.Unparsed = c.Unparsed.Append(part)
+			}
+		} else if lower == "expires" {
+			match expiresOf(val) {
+			case Some[time.Time] as t:
+				c.Expires = Some{t.Value}
+			case None:
+				c.Expires = None
+				c.Unparsed = c.Unparsed.Append(part)
+			}
+		} else {
+			c.Unparsed = c.Unparsed.Append(part)
+		}
+	}
+	c
+}
+
+// sameSiteOf is the SameSite a lower-case attribute value names.
+func sameSiteOf(v string) SameSite {
+	if v == "lax" {
+		return SameSiteLax
+	}
+	if v == "strict" {
+		return SameSiteStrict
+	}
+	if v == "none" {
+		return SameSiteNone
+	}
+	SameSiteDefault
+}
+
+// maxAgeOf is the MaxAge a Max-Age value gives: its seconds, -1 for 0 or
+// less, or None for a value Go's Atoi refuses or that has a leading 0.
+func maxAgeOf(v string) Option[int] {
+	let secs = strconv.Atoi(v) catch {
+	case strconv.Malformed, strconv.OutOfRange:
+		return None
+	}
+	if secs != 0 && v[0] == '0' {
+		return None
+	}
+	Some{if secs <= 0 { -1 } else { secs }}
+}
+
+// cookieDate is Go's http.TimeFormat, the date CookieText writes.
+let cookieDate = "Mon, 02 Jan 2006 15:04:05 GMT"
+
+// expiresOf is the instant an Expires value writes, in RFC 1123's form or
+// the older one with dashes, or None.
+func expiresOf(v string) Option[time.Time] {
+	let t = time.Parse(time.Custom{Text: "Mon, 02 Jan 2006 15:04:05 MST"}, v) catch {
+	case time.ParseError:
+		let old = time.Parse(time.Custom{Text: "Mon, 02-Jan-2006 15:04:05 MST"}, v) catch {
+		case time.ParseError:
+			return None
+		}
+		return Some{old}
+	}
+	Some{t}
+}
+
+// CookieText is c as a Set-Cookie header's value, or as a Cookie header's
+// pair when c has no attribute, as Go's Cookie.String: "" when c's name is
+// not a token. Bytes a value or path cannot hold are dropped; a value with
+// a space or a comma, or Quoted, is written in double quotes; a domain
+// that is not a host name or an IPv4 address is dropped, and its leading
+// dot; an Expires before 1601 is not written.
+func CookieText(c Cookie) string {
+	if !isToken(c.Name) {
+		return ""
+	}
+	let mut b = strings.NewBuilder()
+	b.WriteString(c.Name)
+	b.WriteByte('=')
+	b.WriteString(sanitizedValue(c.Value, c.Quoted))
+	if len(c.Path) > 0 {
+		b.WriteString("; Path=")
+		b.WriteString(keepBytes(c.Path, false))
+	}
+	if len(c.Domain) > 0 && validDomain(c.Domain) {
+		b.WriteString("; Domain=")
+		b.WriteString(if c.Domain[0] == '.' { c.Domain[1:len(c.Domain)] } else { c.Domain })
+	}
+	match c.Expires {
+	case Some[time.Time] as t:
+		if time.UnixSeconds(t.Value) >= firstExpires {
+			b.WriteString("; Expires=")
+			b.WriteString(time.Format(t.Value, time.Custom{Text: cookieDate}))
+		}
+	case None:
+	}
+	if c.MaxAge > 0 {
+		b.WriteString("; Max-Age=")
+		b.WriteString(strconv.Itoa(c.MaxAge))
+	} else if c.MaxAge < 0 {
+		b.WriteString("; Max-Age=0")
+	}
+	if c.HttpOnly {
+		b.WriteString("; HttpOnly")
+	}
+	if c.Secure {
+		b.WriteString("; Secure")
+	}
+	match c.SameSite {
+	case NoSameSite:
+	case SameSiteDefault:
+	case SameSiteNone:
+		b.WriteString("; SameSite=None")
+	case SameSiteLax:
+		b.WriteString("; SameSite=Lax")
+	case SameSiteStrict:
+		b.WriteString("; SameSite=Strict")
+	}
+	if c.Partitioned {
+		b.WriteString("; Partitioned")
+	}
+	b.String()
+}
+
+// firstExpires is 1601-01-01T00:00:00Z in Unix seconds: Go writes no
+// Expires before it (validCookieExpires).
+let firstExpires = int64(-11644473600)
+
+// SetCookieRoundTrips: a cookie CookieText writes reads back, by
+// ParseSetCookie, as the cookie it writes: written(c), c with each field
+// as the text holds it.
+law SetCookieRoundTrips(c Cookie) {
+	let text = CookieText(c)
+	if text == "" {
+		return !isToken(c.Name)
+	}
+	let back = ParseSetCookie(text) catch {
+	case BadCookie:
+		return false
+	}
+	back == written(c)
+}
+
+// CookieHeaderRoundTrips: a Cookie header CookieHeader writes reads back,
+// by ParseCookie, as its pairs, each value as written.
+law CookieHeaderRoundTrips(cs []Cookie) {
+	let mut sent = []Cookie{}
+	for c in cs {
+		if isToken(c.Name) {
+			let v = keepBytes(c.Value, true)
+			sent = sent.Append(Cookie{..NewCookie(c.Name, v), Quoted: c.Quoted || needsQuotes(v)})
+		}
+	}
+	let back = ParseCookie(CookieHeader(cs)) catch {
+	case BadCookie:
+		return len(sent) == 0
+	}
+	back == sent
+}
+
+// written is c as CookieText writes it and ParseSetCookie reads it back:
+// the bytes CookieText keeps, a value with a space or comma quoted, a
+// path trimmed of trailing space and without the bytes a value cannot hold (which
+// Go writes but reads as Unparsed: the round trip holds for a path whose
+// bytes a value may hold), a domain without its leading dot, Expires at
+// whole seconds in UTC from 1601 on, Max-Age -1 for any negative, and no
+// unparsed attributes, which CookieText does not write.
+func written(c Cookie) Cookie {
+	let v = keepBytes(c.Value, true)
+	let path = trimRight(keepBytes(c.Path, false))
+	let domain = if len(c.Domain) > 0 && validDomain(c.Domain) {
+		trimSpace(if c.Domain[0] == '.' { c.Domain[1:len(c.Domain)] } else { c.Domain })
+	} else {
+		""
+	}
+	let expires = match c.Expires {
+	case Some[time.Time] as t:
+		if time.UnixSeconds(t.Value) >= firstExpires { Some{time.Unix(time.UnixSeconds(t.Value), 0)} } else { None }
+	case None:
+		None
+	}
+	let unparsed = if validValue(path) { []string{} } else { []string{"Path=" + path} }
+	Cookie{
+		Name:        c.Name,
+		Value:       v,
+		Quoted:      c.Quoted || needsQuotes(v),
+		Path:        if validValue(path) { path } else { "" },
+		Domain:      domain,
+		Expires:     expires,
+		MaxAge:      if c.MaxAge < 0 { -1 } else { c.MaxAge },
+		Secure:      c.Secure,
+		HttpOnly:    c.HttpOnly,
+		SameSite:    writtenSameSite(c.SameSite),
+		Partitioned: c.Partitioned,
+		Unparsed:    unparsed,
+	}
+}
+
+// writtenSameSite is s as CookieText writes it and ParseSetCookie reads
+// it back: SameSiteDefault is not written.
+func writtenSameSite(s SameSite) SameSite {
+	match s {
+	case SameSiteDefault:
+		NoSameSite
+	case _:
+		s
+	}
+}
+
+// sanitizedValue is v as a cookie writes it: the bytes a value can hold,
+// in double quotes when quoted or when it holds a space or a comma.
+func sanitizedValue(v string, quoted bool) string {
+	let kept = keepBytes(v, true)
+	if quoted || needsQuotes(kept) {
+		return "\"" + kept + "\""
+	}
+	kept
+}
+
+// needsQuotes is whether a cookie value holds a space or a comma, which
+// Go writes only in double quotes.
+func needsQuotes(v string) bool { strings.IndexByte(v, ' ') >= 0 || strings.IndexByte(v, ',') >= 0 }
+
+// keepBytes is s without the bytes a cookie value (value) or path cannot
+// hold: s itself, no copy, when it holds none.
+func keepBytes(s string, value bool) string {
+	let mut bad = 0
+	for i in 0..len(s) {
+		if !validByte(s[i], value) {
+			bad = bad + 1
+		}
+	}
+	if bad == 0 {
+		return s
+	}
+	let mut b = strings.NewBuilder()
+	for i in 0..len(s) {
+		if validByte(s[i], value) {
+			b.WriteByte(s[i])
+		}
+	}
+	b.String()
+}
+
+// validByte is whether a cookie value (value) or path may hold c: printable
+// ASCII but ';', and for a value neither '"' nor '\\' (Go's
+// validCookieValueByte and validCookiePathByte).
+func validByte(c byte, value bool) bool {
+	c >= 0x20 && c < 0x7f && c != ';' && (!value || c != '"' && c != '\\')
+}
+
+// validValue is whether every byte of s is one a cookie value may hold.
+func validValue(s string) bool {
+	for i in 0..len(s) {
+		if !validByte(s[i], true) {
+			return false
+		}
+	}
+	true
+}
+
+// printable is whether s is printable ASCII (Go's ascii.IsPrint).
+func printable(s string) bool {
+	for i in 0..len(s) {
+		if s[i] < 0x20 || s[i] > 0x7e {
+			return false
+		}
+	}
+	true
+}
+
+// trimSpace is s without leading and trailing ASCII space, tab, CR and LF
+// (Go's textproto.TrimString): a span of s.
+func trimSpace(s string) string {
+	let mut i = 0
+	let mut j = len(s)
+	for i < j && asciiSpace(s[i]) {
+		i = i + 1
+	}
+	for j > i && asciiSpace(s[j-1]) {
+		j = j - 1
+	}
+	s[i:j]
+}
+
+// trimRight is s without trailing ASCII space, tab, CR and LF.
+func trimRight(s string) string {
+	let mut j = len(s)
+	for j > 0 && asciiSpace(s[j-1]) {
+		j = j - 1
+	}
+	s[0:j]
+}
+
+func asciiSpace(c byte) bool { c == ' ' || c == '\t' || c == '\n' || c == '\r' }
+
+// isToken is whether s is an RFC 7230 token: one or more of the letters,
+// digits and !#$%&'*+-.^_`|~ (Go's httpguts.ValidHeaderFieldName).
+func isToken(s string) bool {
+	if len(s) == 0 {
+		return false
+	}
+	for i in 0..len(s) {
+		if !tokenByte(s[i]) {
+			return false
+		}
+	}
+	true
+}
+
+func tokenByte(c byte) bool {
+	c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || strings.IndexByte("!#$%&'*+-.^_`|~", c) >= 0
+}
+
+// validDomain is whether d is a domain a cookie may name: a host name
+// (Go's isCookieDomainName) or an IPv4 address.
+func validDomain(d string) bool { domainName(d) || ipv4(d) }
+
+// domainName is Go's isCookieDomainName: labels of letters, digits and
+// '-', none empty, none over 63 bytes, none starting or ending in '-',
+// at most 255 bytes, a leading dot allowed, and a letter somewhere.
+func domainName(full string) bool {
+	if len(full) == 0 || len(full) > 255 {
+		return false
+	}
+	let s = if full[0] == '.' { full[1:len(full)] } else { full }
+	let mut last = byte('.')
+	let mut letter = false
+	let mut label = 0
+	for i in 0..len(s) {
+		let c = s[i]
+		if c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' {
+			letter = true
+			label = label + 1
+		} else if c >= '0' && c <= '9' {
+			label = label + 1
+		} else if c == '-' {
+			if last == '.' {
+				return false
+			}
+			label = label + 1
+		} else if c == '.' {
+			if last == '.' || last == '-' || label > 63 || label == 0 {
+				return false
+			}
+			label = 0
+		} else {
+			return false
+		}
+		last = c
+	}
+	if last == '-' || label > 63 {
+		return false
+	}
+	letter
+}
+
+// ipv4 is whether s is an IPv4 address as Go's net.ParseIP reads one:
+// four decimal fields 0 to 255, none with a leading zero.
+func ipv4(s string) bool {
+	let mut fields = 0
+	let mut i = 0
+	for fields < 4 {
+		if fields > 0 {
+			if i >= len(s) || s[i] != '.' {
+				return false
+			}
+			i = i + 1
+		}
+		let start = i
+		let mut n = 0
+		for i < len(s) && s[i] >= '0' && s[i] <= '9' {
+			n = n*10 + int(s[i]-'0')
+			if n > 255 || i > start && s[start] == '0' {
+				return false
+			}
+			i = i + 1
+		}
+		if i == start {
+			return false
+		}
+		fields = fields + 1
+	}
+	i == len(s)
+}
+
+// BadSignature is a signed cookie whose value does not carry the tag its
+// name and value have under the key: tampered, signed under another key,
+// or never signed.
+type BadSignature { Name string }
+
+// Signed is c with its value signed under key (HMAC-SHA-256 of
+// name=value): value.tag, the tag in URL-safe base64, so a client that
+// holds the cookie can read it but cannot change it, nor move it to
+// another name, without Unsigned refusing it.
+func Signed(key string, c Cookie) Cookie {
+	let v = keepBytes(c.Value, true)
+	Cookie{..c, Value: v + "." + signature(key, c.Name, v)}
+}
+
+// Unsigned is the cookie Signed signed: c with its value's tag checked,
+// in constant time (hmac.Equal), and taken off, or BadSignature.
+func Unsigned(key string, c Cookie) Cookie fails BadSignature {
+	let dot = strings.LastIndex(c.Value, ".")
+	if dot < 0 {
+		return BadSignature{Name: c.Name}
+	}
+	let v = c.Value[0:dot]
+	if !hmac.Equal(c.Value[dot+1:len(c.Value)], signature(key, c.Name, v)) {
+		return BadSignature{Name: c.Name}
+	}
+	Cookie{..c, Value: v}
+}
+
+func signature(key string, name string, value string) string {
+	base64.Encode(base64.URLEncoding, hmac.Sum(hmac.SHA256, key, name + "=" + value))
+}
+
+// SignedUnsigns: a cookie Signed signs is Unsigned back to it, its value's
+// bytes as a cookie keeps them.
+law SignedUnsigns(key string, c Cookie) {
+	let back = Unsigned(key, Signed(key, c)) catch {
+	case BadSignature:
+		return false
+	}
+	back == Cookie{..c, Value: keepBytes(c.Value, true)}
+}
+
+// TamperedIsBadSignature: a signed cookie with a byte of its value
+// changed, moved to another name, or checked under another key is
+// BadSignature.
+law TamperedIsBadSignature(key string, other string, c Cookie, at int) {
+	let s = Signed(key, c)
+	let i = ((at % len(s.Value)) + len(s.Value)) % len(s.Value)
+	let flipped = s.Value[0:i] + (if s.Value[i] == 'A' { "B" } else { "A" }) + s.Value[i+1:len(s.Value)]
+	refused(key, Cookie{..s, Value: flipped}) && refused(key, Cookie{..s, Name: s.Name + "x"}) && (other == key || refused(other, s))
+}
+
+func refused(key string, c Cookie) bool {
+	let _ = Unsigned(key, c) catch {
+	case BadSignature:
+		return true
+	}
+	false
+}
