@@ -36,14 +36,12 @@ type Move struct {
 }
 
 // Result is the edit of one package: the new text of each changed file
-// by its name (syntax.File.Name), the files to delete, the moves and the
-// laws no file of the package can hold (no subject in the package).
+// by its name (syntax.File.Name), the files to delete and the moves.
 type Result struct {
-	Files    map[string]string
-	Deleted  []string
-	Moves    []Move
-	Helpers  []string // helpers moved beside a test or a type
-	Unplaced []string
+	Files   map[string]string
+	Deleted []string
+	Moves   []Move
+	Helpers []string // helpers moved beside a test or a type
 	// Renamed are the files of laws left holding other declarations, each
 	// "old -> new": a file is named by its concept (renameLawsFiles).
 	Renamed []string
@@ -113,8 +111,7 @@ func Plan(pkg *check.Package, files []*syntax.File) (Result, error) {
 			subjects = law.Subjects
 		}
 		if len(subjects) == 0 {
-			res.Unplaced = append(res.Unplaced, law.Name)
-			continue
+			continue // it names nothing in the package: not misplaced (S115)
 		}
 		stays := false
 		for _, s := range subjects {

@@ -109,6 +109,7 @@ func check(path string, files []*syntax.File, imp Importer, under *Package, opts
 	c.pkg.module, c.pkg.trusted = module, trusted
 	c.pkg.testOf = under
 	c.placeLaws = lawPlacementReported || opts.placeLaws
+	_, c.dependency = imp.(*moduleImporter)
 	pkg := c.run(met)
 	for _, d := range derivedDiags {
 		d.File = rank[d.File]
@@ -159,6 +160,9 @@ type checker struct {
 	neverOrigins map[*Union]bool
 	// placeLaws reports S115 (lawplace.go, lawPlacementReported).
 	placeLaws bool
+	// dependency is set for a required module's package, checked through
+	// ModuleImporter: its user cannot edit it, so it gets no S115.
+	dependency bool
 	// closeOp is the release contract's operation name (closeName).
 	closeOp string
 	// caught is the call a catch being checked catches (handlers.go).

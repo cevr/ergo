@@ -15,8 +15,8 @@ laws run against beside their operation type; a file of laws left holding
 other declarations is named by its concept (internal/sketch/lawfix). Here a
 PATH is a package folder, or DIR/... for every package of its module below
 DIR, and --std DIR alone (no PATH) moves the laws of the standard library
-in DIR. It prints each move, each file it deleted (no declaration left) and
-each law that names nothing in its package. --check does not run this pass
+in DIR. It prints each move and each file it deleted (no declaration
+left); a law that names nothing in its package stays. --check does not run this pass
 while S115 is off.
 `
 

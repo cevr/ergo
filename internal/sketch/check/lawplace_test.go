@@ -42,9 +42,9 @@ func TestLawPlacement(t *testing.T) {
 			want:  `laws.ergo:1:5+8 S115 law SumOfOne is about Sum (a.ergo); state it in that file`,
 		},
 		{
+			// It names nothing of its package: not misplaced.
 			name:  "nothing",
 			files: [][2]string{{"a.ergo", ints}, {"b.ergo", "law AddCommutes(a int, b int) { a + b == b + a }\n"}},
-			want:  `b.ergo:1:5+11 S115 law AddCommutes names nothing in package main; state it in the package it is about`,
 		},
 		{
 			// Another diagnostic first: no S115 beside it.

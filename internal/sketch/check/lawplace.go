@@ -31,10 +31,12 @@ import (
 //     at any depth, after the ones the law names itself. So a helper never
 //     pins a law to a file of helpers (a laws file).
 //  3. A top-level law sits in a file that declares one of its subjects;
-//     else S115 at its name names each subject's file. A law with no
-//     subject in its package (it names only the prelude, std or imports)
-//     is S115 too: it belongs to the package it is about. A package with
-//     another diagnostic gets no S115 (reportLawPlacements).
+//     else S115 at its name names each subject's file. Placement is judged
+//     only among the files of the law's own package: a law with no subject
+//     in its package (it names only the prelude, std or imports) is not
+//     misplaced. A package with another diagnostic gets no S115, and
+//     neither does a required module's package, which its user cannot
+//     edit (reportLawPlacements).
 //
 // Law.Subjects, Law.FixSubjects and Package.LawHelpers carry the verdict
 // to ergo fix (lawfix), which moves a misplaced law beside its main
@@ -437,9 +439,10 @@ func (c *checker) checkLawPlacement() {
 // reportLawPlacements applies rule 3, after every other pass. A package
 // with another diagnostic gets no S115: an unresolved name is no subject,
 // so where its laws belong is not known yet, and the other diagnostic is
-// the one to fix first.
+// the one to fix first. A required module's package (c.dependency) gets
+// none either: its user cannot edit it.
 func (c *checker) reportLawPlacements() {
-	if !c.placeLaws || len(c.diags) > 0 {
+	if !c.placeLaws || len(c.diags) > 0 || c.dependency {
 		return
 	}
 	for _, law := range c.pkg.Laws {
@@ -493,8 +496,7 @@ func (c *checker) reportLawPlacement(law *Law) {
 	c.cur = law.file
 	defer func() { c.cur = saved }()
 	if len(law.Subjects) == 0 {
-		c.errorf(law.Decl.Name, CodeLawPlace, "law %s names nothing in package %s; state it in the package it is about", law.Name, c.pkg.Name)
-		return
+		return // rule 3: no file of this package declares what it names
 	}
 	var named []string
 	files := map[*syntax.File]bool{}

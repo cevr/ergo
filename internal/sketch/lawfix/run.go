@@ -269,9 +269,6 @@ func (r *Report) apply(dir string, pkg *check.Package, files []*syntax.File, wri
 		from, _, _ := strings.Cut(rn, " -> ")
 		renamed[from] = true
 	}
-	for _, u := range res.Unplaced {
-		r.Unplaced = append(r.Unplaced, fmt.Sprintf("law %s in %s names nothing in its package; state it in the package it is about", u, dir))
-	}
 	if write {
 		if err := writeFiles(dir, res.Files); err != nil {
 			return err
