@@ -31,7 +31,7 @@ import "embed"
 //go:embed csv/*.ergo codec/*.ergo json/*.ergo toml/*.ergo rpc/*.ergo config/*.ergo
 //go:embed testing/*.ergo explore/*.ergo
 //go:embed tasks/*.ergo pubsub/*.ergo stream/*.ergo
-//go:embed schedule/*.ergo
+//go:embed schedule/*.ergo cron/*.ergo
 //go:embed http/*.ergo
 //go:embed actor/*.ergo
 //go:embed journal/*.ergo journal/memory/*.ergo journal/file/*.ergo
@@ -43,6 +43,9 @@ import "embed"
 //go:embed bench/*.ergo
 //go:embed ui/layout/*.ergo
 //go:embed code/*.ergo
+//go:embed graph/*.ergo codegraph/*.ergo
+//go:embed html/*.ergo
+//go:embed build/*.ergo
 var Sources embed.FS
 
 // LedgerText is the std law ledger (runtime.md, Tests 10), as
