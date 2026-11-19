@@ -3,9 +3,10 @@
 // the transcript as the API's alternating messages, tools as their JSON
 // schemas, and each status classed as one llm.Failure.
 //
-// This round answers by the whole message: Stream gives the deltas of the
-// message once it came. The streamed form, over std's SSE reader, comes
-// when that reader lands; the laws hold for both.
+// Generate asks for the whole message; Stream asks for its event stream
+// and decodes each server-sent event as std's SSE reader gives it (the
+// decoder is stream.ergo's pure fold), so a delta reaches the caller as
+// its event arrives. The laws hold for both operations.
 //
 // Prior art: the Vercel AI SDK's @ai-sdk/anthropic (its status and
 // finish-reason maps), BAML's anthropic client (retry-after), Effect's
@@ -40,7 +41,7 @@ func Generate(c Client, r llm.Request) llm.Turn fails llm.RateLimited | llm.Over
 	let key = c.Key.Reveal()
 	let response = c.Net.Send(request(key, body)) catch {
 	case http.RequestFailed as f:
-		return llm.Transport{Reason: hide(key, "anthropic: the request failed: "+cause(f.Cause))}
+		return try llm.Raise(unsent(key, f.Cause))
 	}
 	if response.Status != 200 {
 		return try llm.Raise(Classify(response.Status, http.Header(response.Header, "retry-after"), hide(key, errorMessage(response.Body))))
@@ -88,7 +89,7 @@ func Stream(c Client, r llm.Request, put func(d llm.Delta) fails llm.SinkFailed)
 		}
 	}) catch {
 	case http.RequestFailed as f:
-		return llm.Transport{Reason: hide(key, "anthropic: the request failed: "+cause(f.Cause))}
+		return try llm.Raise(unsent(key, f.Cause))
 	case http.StatusRefused:
 		Unreachable("anthropic: the stream's sink takes every status")
 	case http.SinkFailed:
@@ -120,19 +121,6 @@ func request(key string, body string) http.Request {
 // it sets one, else the client's.
 func bound(c Client, r llm.Request) int { if r.MaxTokens > 0 { r.MaxTokens } else { c.MaxTokens } }
 
-// Deltas is the stream of a whole turn: its text, then each call with its
-// arguments in one piece.
-func Deltas(t llm.Turn) []llm.Delta {
-	let mut ds = []llm.Delta{}
-	if t.Text != "" {
-		ds = ds.Append(llm.Text{Text: t.Text})
-	}
-	for i, call in t.Calls {
-		ds = ds.Append(llm.CallStart{Index: i, Id: call.Id, Name: call.Name}).Append(llm.CallArgs{Index: i, Text: call.Arguments}).Append(llm.CallEnd{Index: i})
-	}
-	ds
-}
-
 // hide is text with each use of key written <key>: a server that echoes
 // the request, or a transport that names its header, never puts the key
 // in a failure.
@@ -141,6 +129,12 @@ func hide(key string, text string) string {
 		return text
 	}
 	strings.ReplaceAll(text, key, "<key>")
+}
+
+// unsent is the failure of a request the Net could not send: Transport,
+// with the key hidden from its reason.
+func unsent(key string, c http.Cause) llm.Failure {
+	llm.Transport{Reason: hide(key, "anthropic: the request failed: "+cause(c))}
 }
 
 // cause is the text of an http failure.
