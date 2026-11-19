@@ -310,15 +310,19 @@ func isFree[T](s Option[T]) bool {
 	}
 }
 
-// find is the slot of k in t and true, or the free slot where k's probe
-// ends and false. t has a free slot (grown), so the probe ends.
-func find[K comparable, H Hashing[K], V](t hashTable[K, H, V], k K) (int, bool) {
-	let mask = len(t.slots) - 1
-	let mut j = home(t.by.Hash(k), len(t.slots))
+// find is the slot of k in slots, by by's Hash and Equal, and true, or
+// the free slot where k's probe ends and false. slots has a free slot
+// (grow), so the probe ends. It takes the table's slots and provider, not
+// the table: it keeps no part of slots (a key is comparable, so it holds
+// no slice or Map), so a caller that writes its table after it copies
+// nothing (OWN-GENERIC).
+func find[K comparable, H Hashing[K], V](slots []Option[keyEntry[K, V]], by H, k K) (int, bool) {
+	let mask = len(slots) - 1
+	let mut j = home(by.Hash(k), len(slots))
 	for {
-		match t.slots[j] {
+		match slots[j] {
 			case Some{Value}:
-				if t.by.Equal(Value.key, k) {
+				if by.Equal(Value.key, k) {
 					return (j, true)
 				}
 			case None:
@@ -328,12 +332,13 @@ func find[K comparable, H Hashing[K], V](t hashTable[K, H, V], k K) (int, bool) 
 	}
 }
 
-// grown is t with room for one more key: when one more would fill more
+// grow makes room in t for one more key: when one more would fill more
 // than three quarters of the slots, the keys move to twice the slots (8
-// at first), each to the first free slot from its home on.
-func grown[K comparable, H Hashing[K], V](t hashTable[K, H, V]) hashTable[K, H, V] {
+// at first), each to the first free slot from its home on. It writes t
+// through the borrow, so Put's table is never copied (OWN-GENERIC).
+func grow[K comparable, H Hashing[K], V](t *hashTable[K, H, V]) {
 	if (t.count + 1) * 4 <= len(t.slots) * 3 {
-		return t
+		return
 	}
 	let mut size = 8
 	for size * 3 < (t.count + 1) * 4 {
@@ -358,7 +363,7 @@ func grown[K comparable, H Hashing[K], V](t hashTable[K, H, V]) hashTable[K, H, 
 			case None:
 		}
 	}
-	hashTable[K, H, V]{by: t.by, norm: t.norm, slots: slots, count: t.count}
+	t.slots = slots
 }
 
 // Get is the value of k in m, Some{v}, or None when m has no key Equal
@@ -373,7 +378,7 @@ func Get[K comparable, H Hashing[K], V](m hashTable[K, H, V], k K) Option[V] {
 	if m.count == 0 {
 		return None
 	}
-	let (j, found) = find(m, k)
+	let (j, found) = find(m.slots, m.by, k)
 	if !found {
 		return None
 	}
@@ -386,18 +391,19 @@ func Get[K comparable, H Hashing[K], V](m hashTable[K, H, V], k K) Option[V] {
 // Put is m with v at k. A key that m holds keeps the spelling it was
 // first put with; a new key is stored as written.
 func Put[K comparable, H Hashing[K], V](m hashTable[K, H, V], k K, v V) hashTable[K, H, V] {
-	if m.by.NormalForm() {
-		let n = m.by.NormalKey(k)
-		let first = match m.norm.Get(n) {
+	let mut t = m
+	if t.by.NormalForm() {
+		let n = t.by.NormalKey(k)
+		let first = match t.norm.Get(n) {
 			case Some{Value}: Value.key
 			case None: k
 		}
-		let mut t = m
 		t.norm[n] = keyEntry[K, V]{key: first, val: v}
 		return t
 	}
-	let mut t = grown(m)
-	let (j, found) = find(t, k)
+	grow(&t)
+	let by = t.by
+	let (j, found) = find(t.slots, by, k)
 	let first = match t.slots[j] {
 		case Some{Value}: Value.key
 		case None: k
@@ -414,19 +420,19 @@ func Put[K comparable, H Hashing[K], V](m hashTable[K, H, V], k K, v V) hashTabl
 // cyclically) moves back into it (backward shift), so no probe passes a
 // free slot.
 func Delete[K comparable, H Hashing[K], V](m hashTable[K, H, V], k K) hashTable[K, H, V] {
-	if m.by.NormalForm() {
-		let mut t = m
+	let mut t = m
+	if t.by.NormalForm() {
 		t.norm = t.norm.Delete(t.by.NormalKey(k))
 		return t
 	}
-	if m.count == 0 {
-		return m
+	if t.count == 0 {
+		return t
 	}
-	let (at, found) = find(m, k)
+	let by = t.by
+	let (at, found) = find(t.slots, by, k)
 	if !found {
-		return m
+		return t
 	}
-	let mut t = m
 	let mask = len(t.slots) - 1
 	let mut i = at
 	let mut j = (i + 1) & mask

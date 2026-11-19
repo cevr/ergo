@@ -307,6 +307,12 @@ func (l *lowerer) reaches(t check.Type, set map[string]bool, seen map[check.Type
 	switch u := underEqual(t).(type) {
 	case *check.Basic:
 		return false
+	case *check.TypeParam:
+		// A type parameter whose set holds comparable types only (a Map's
+		// key, K comparable) reaches no Map or slice: neither compares,
+		// and neither does a record or union that holds one (Go's
+		// comparable, check.Comparable). Any other may stand for one.
+		return !check.Comparable(u)
 	case *check.Slice:
 		set[l.typeKey(u)] = true
 		return l.reaches(u.Elem, set, seen)
