@@ -20,6 +20,7 @@ import json
 import llm
 import llm/anthropic
 import llm/memory
+import llm/openai
 import llm/recorded
 import schedule
 import strconv
@@ -976,6 +977,510 @@ test AnthropicRequestCarriesTheTranscript(drawnFirst string, drawnSaid string, d
 
 test AnthropicRequestIsPure(r llm.Request) { assert lawAnthropicRequestIsPure(r) }
 // --- end llm/anthropic ---
+
+// --- llm/openai (restated from its laws by the lane's probe tool) ---
+
+// fake is a client of key over server.
+func oaiFake(key string, server own func(r http.Request) http.Response) openai.Client {
+	openai.Client{Net: http.InMemory(server), Key: config.NewRedacted(key), Model: "gpt-test", MaxTokens: 64}
+}
+
+// ask is a request of one user message.
+func oaiAsk(oaiText string) llm.Request {
+	llm.Request{System: "", Messages: []llm.Message{llm.User{Text: oaiText}}, Tools: []llm.ToolSpec{}, Choice: llm.Auto, Format: llm.Prose, MaxTokens: 0}
+}
+
+// reasons is finish_reason values, by the stop each means.
+let oaiReasons = []string{"stop", "length", "tool_calls", "content_filter", "function_call", "other"}
+
+// usageOf is the API's usage object that reports u: the prompt's tokens
+// count the cached ones.
+func oaiUsageOf(u llm.Usage) string {
+	"{\"prompt_tokens\":\(u.Input + u.CacheRead),\"completion_tokens\":\(u.Output),\"total_tokens\":\(u.Input + u.CacheRead + u.Output),\"prompt_tokens_details\":{\"cached_tokens\":\(u.CacheRead)}}"
+}
+
+// completion is the body of a completion that says text, calls each tool
+// of names (id "call_" + name, arguments {"n": i}), finishes for reason
+// and used u.
+func oaiCompletion(oaiText string, names []string, reason string, u llm.Usage) string {
+	let mut calls = []string{}
+	for i, n in names {
+		calls = calls.Append("{\"id\":" + oaiQuote("call_"+n) + ",\"type\":\"function\",\"function\":{\"name\":" + oaiQuote(n) + ",\"arguments\":" + oaiQuote("{\"n\":\(i)}") + "}}")
+	}
+	let content = if oaiText == "" { "null" } else { oaiQuote(oaiText) }
+	let tools = if len(names) == 0 { "" } else { ",\"tool_calls\":[" + strings.Join(calls, ",") + "]" }
+	"{\"id\":\"chatcmpl-1\",\"object\":\"chat.completion\",\"model\":\"gpt-test\",\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":" + content + ",\"refusal\":null" + tools + "},\"finish_reason\":" + oaiQuote(reason) + "}],\"usage\":" + oaiUsageOf(u) + "}"
+}
+
+// chunk is one event of a stream: a chunk whose first choice's delta is
+// delta and whose finish_reason is reason (null when "").
+func oaiChunk(delta string, reason string) string {
+	oaiData("{\"id\":\"chatcmpl-1\",\"object\":\"chat.completion.chunk\",\"model\":\"gpt-test\",\"choices\":[{\"index\":0,\"delta\":" + delta + ",\"finish_reason\":" + (if reason == "" { "null" } else { oaiQuote(reason) }) + "}]}")
+}
+
+// data is one data-only event.
+func oaiData(d string) string { "data: " + d + "\n\n" }
+
+// events is the event stream of the completion completion(text, names,
+// reason, u) is: the role, the text, each call's start, then the calls'
+// arguments interleaved by index (the last call's first part first), the
+// finish, the usage chunk with no choice, and [DONE].
+func oaiEvents(oaiText string, names []string, reason string, u llm.Usage) string {
+	let mut out = []string{oaiChunk("{\"role\":\"assistant\",\"content\":\"\"}", "")}
+	if oaiText != "" {
+		out = out.Append(oaiChunk("{\"content\":"+oaiQuote(oaiText)+"}", ""))
+	}
+	for i, n in names {
+		out = out.Append(oaiChunk("{\"tool_calls\":[{\"index\":\(i),\"id\":"+oaiQuote("call_"+n)+",\"type\":\"function\",\"function\":{\"name\":"+oaiQuote(n)+",\"arguments\":\"\"}}]}", ""))
+	}
+	let mut k = len(names) - 1
+	for _ in names {
+		out = out.Append(oaiChunk("{\"tool_calls\":[{\"index\":\(k),\"function\":{\"arguments\":\"{\\\"n\\\":\"}}]}", ""))
+		k = k - 1
+	}
+	for i, _ in names {
+		out = out.Append(oaiChunk("{\"tool_calls\":[{\"index\":\(i),\"function\":{\"arguments\":\"\(i)}\"}}]}", ""))
+	}
+	out = out.Append(oaiChunk("{}", reason))
+	out = out.Append(oaiData("{\"id\":\"chatcmpl-1\",\"object\":\"chat.completion.chunk\",\"model\":\"gpt-test\",\"choices\":[],\"usage\":" + oaiUsageOf(u) + "}"))
+	out = out.Append(oaiData(openai.Terminal))
+	strings.Join(out, "")
+}
+
+// streams is whether r asks for the event stream.
+func oaiStreams(r http.Request) bool {
+	match r.Body {
+	case http.Buffered as b:
+		strings.Contains(b.Text, "\"stream\":true")
+	case http.BodyTooLarge, http.BodyReadFailed:
+		false
+	}
+}
+
+// answer is the API's 200 answer to r of that completion: events when r
+// streams, else the completion.
+func oaiAnswer(r http.Request, oaiText string, names []string, reason string, u llm.Usage) http.Response {
+	if oaiStreams(r) {
+		return http.Response{Status: 200, Header: []http.Field{http.Field{Name: "content-type", Value: "text/event-stream"}}, Body: oaiEvents(oaiText, names, reason, u)}
+	}
+	oaiOk(oaiCompletion(oaiText, names, reason, u))
+}
+
+// parts is a Net that answers status and body, in the parts the cuts
+// make (each cut taken modulo the body's length plus one; a cut at or
+// before the last one makes no part).
+type oaiParts { status int, body string, cuts []int } implements http.Net
+
+func Send(p oaiParts, r http.Request) http.Response fails http.RequestFailed { http.Response{Status: p.status, Header: []http.Field{}, Body: p.body} }
+
+func SendInto(p oaiParts, r http.Request, accept http.Accept, put func(part string) fails http.SinkFailed) http.Response fails http.RequestFailed | http.StatusRefused | http.SinkFailed {
+	let n = len(p.body) + 1
+	let mut at = 0
+	for c in p.cuts {
+		let k = (c%n + n) % n
+		if k > at {
+			try put(p.body[at:k])
+			at = k
+		}
+	}
+	if at < len(p.body) {
+		try put(p.body[at:len(p.body)])
+	}
+	http.Response{Status: p.status, Header: []http.Field{}, Body: ""}
+}
+
+// over is the client of a Net that answers by p.
+func oaiOver(p oaiParts) openai.Client { openai.Client{Net: p, Key: config.NewRedacted("k"), Model: "gpt-test", MaxTokens: 64} }
+
+// ChunkingDoesNotMatter: the parts the event stream comes in change
+// neither the deltas Stream gives nor its turn.
+func lawOpenaiChunkingDoesNotMatter(drawnText string, drawn []string, cuts []int) bool {
+	let body = oaiEvents(oaiShort(drawnText), oaiTwo(drawn), "tool_calls", llm.Usage{Input: 3, Output: 5, CacheRead: 1, CacheWrite: 0})
+	let mut whole = []llm.Delta{}
+	let mut cut = []llm.Delta{}
+	let a = oaiOver(oaiParts{status: 200, body: body, cuts: []int{}}).Stream(oaiAsk("q"), func(d llm.Delta) fails llm.SinkFailed { whole = whole.Append(d) }) catch {
+	case llm.InvalidResponse:
+		return true
+	case _:
+		return false
+	}
+	let b = oaiOver(oaiParts{status: 200, body: body, cuts: cuts}).Stream(oaiAsk("q"), func(d llm.Delta) fails llm.SinkFailed { cut = cut.Append(d) }) catch {
+	case _:
+		return false
+	}
+	a == b && whole == cut
+}
+
+// CutIsTruncated: a stream that ends before the [DONE] event ends fails
+// Truncated, holding a prefix of the text the completion says, and all of
+// it once the call's chunk came.
+func lawOpenaiCutIsTruncated(drawnText string, at int) bool {
+	let oaiText = oaiShort(drawnText)
+	let body = oaiEvents(oaiText, []string{"f"}, "tool_calls", llm.Usage{Input: 1, Output: 1, CacheRead: 0, CacheWrite: 0})
+	let k = (at%len(body) + len(body)) % len(body)
+	let head = body[0:k]
+	let _ = oaiOver(oaiParts{status: 200, body: head, cuts: []int{}}).Stream(oaiAsk("q"), func(d llm.Delta) fails llm.SinkFailed {}) catch {
+	case llm.Truncated as t:
+		return strings.HasPrefix(oaiText, t.Text) && (!strings.Contains(head, "\"tool_calls\"") || t.Text == oaiText)
+	case _:
+		return false
+	}
+	false
+}
+
+// two is the first two of names, each short: the laws decode JSON in the
+// check-time evaluator, and more stays within no step budget (two calls
+// still show their order, their interleaving and a repeated id).
+func oaiTwo(names []string) []string {
+	let mut out = []string{}
+	for n in names {
+		if len(out) < 2 {
+			out = out.Append(oaiShort(n))
+		}
+	}
+	out
+}
+
+// short is the first eight bytes of s, or "" when they cut a character.
+func oaiShort(s string) string {
+	let t = s[0:if len(s) > 8 { 8 } else { len(s) }]
+	if utf8.ValidString(t) { t } else { "" }
+}
+
+// ok is a 200 response with body.
+func oaiOk(body string) http.Response { http.Response{Status: 200, Header: []http.Field{http.Field{Name: "content-type", Value: "application/json"}}, Body: body} }
+
+// ReplyIsTheTurn: a completion the API sends is the turn Generate gives:
+// its text, its calls in index order with their arguments, the stop its
+// finish_reason means and its usage (the cached tokens apart from the
+// prompt's); Stream gives deltas whose Fold is that turn, though the
+// calls' argument chunks interleave and [DONE] ends the stream. A
+// completion that gives two calls one id fails InvalidResponse, by both.
+// Each case asks by one operation, the drawn one.
+func lawOpenaiReplyIsTheTurn(drawnText string, drawn []string, reason int, u llm.Usage, streamed bool) bool {
+	let oaiText = oaiShort(drawnText)
+	let names = oaiTwo(drawn)
+	let why = oaiReasons[(reason%len(oaiReasons)+len(oaiReasons))%len(oaiReasons)]
+	let c = oaiFake("k", func(r http.Request) http.Response { oaiAnswer(r, oaiText, names, why, u) })
+	let mut want = []llm.Call{}
+	let mut twice = false
+	for i, n in names {
+		for w in want {
+			twice = twice || w.Id == "call_"+n
+		}
+		want = want.Append(llm.Call{Id: "call_" + n, Name: n, Arguments: "{\"n\":\(i)}"})
+	}
+	let stop llm.Stop = if why == "length" { llm.Length } else { if why == "tool_calls" || why == "function_call" { llm.ToolUse } else { if why == "content_filter" { llm.Blocked } else { llm.Ended } } }
+	let mut ds = []llm.Delta{}
+	let put = func(d llm.Delta) fails llm.SinkFailed { ds = ds.Append(d) }
+	let g = if streamed { c.Stream(oaiAsk("q"), put) } else { c.Generate(oaiAsk("q")) } catch {
+	case llm.InvalidResponse:
+		return twice
+	case _:
+		return false
+	}
+	let folded = llm.Fold(ds)
+	!twice && g == llm.Turn{Text: oaiText, Calls: want, Stop: stop, Usage: llm.Usage{Input: u.Input, Output: u.Output, CacheRead: u.CacheRead, CacheWrite: 0}} && (!streamed || folded.Text == oaiText && folded.Calls == want && len(folded.Open) == 0)
+}
+
+// RequestCarriesTheKey: the client posts Body to Path with the key as the
+// bearer token.
+func lawOpenaiRequestCarriesTheKey(key string) bool {
+	let r = oaiAsk("q")
+	let got = sync.NewRef(http.Request{Method: "", Path: "", Query: []http.Field{}, Header: []http.Field{}, Body: http.Buffered{Text: ""}})
+	let c = oaiFake(key, func(q http.Request) http.Response {
+		got.Set(q)
+		oaiOk(oaiCompletion("done", []string{}, "stop", llm.Usage{Input: 0, Output: 0, CacheRead: 0, CacheWrite: 0}))
+	})
+	let _ = c.Generate(r) catch {
+	case _:
+		return false
+	}
+	let q = got.Get()
+	let body = openai.Body(r, "gpt-test", 64) catch {
+	case _:
+		return false
+	}
+	q.Body == http.Buffered{Text: body} && q.Path == openai.Path && q.Method == "POST" && http.Header(q.Header, "authorization") == Some[string]{Value: "Bearer " + key}
+}
+
+// listed is the statuses OpenAI's error codes name, and others of their
+// classes.
+let oaiListed = []int{429, 503, 500, 502, 408, 400, 401, 403, 404, 409, 422, 201, 302}
+
+// drawnStatus is 429 for a quarter of the codes (its headers and codes
+// vary most), one of listed for another quarter, else any status from 100
+// to 599 but 200.
+func oaiDrawnStatus(code int) int {
+	let c = (code%10000 + 10000) % 10000
+	if c%4 == 0 {
+		return 429
+	}
+	if c%2 == 0 {
+		return oaiListed[(c/2)%len(oaiListed)]
+	}
+	let s = (c/2)%500 + 100
+	if s == 200 { 201 } else { s }
+}
+
+// StatusIsClassed: a refused request fails by its status's class: 429
+// RateLimited (Safe) with its wait in milliseconds (retry-after-ms, or
+// retry-after's seconds), unless its code is insufficient_quota
+// (Unauthorized); 503 Overloaded (Safe); 408 and another 5xx Unknown;
+// another 4xx Unsafe; and any other status a reply the client cannot
+// read (Unknown). Stream's failures are Generate's: its sink takes every
+// status, so a 429 keeps its headers (gent gap 12).
+func lawOpenaiStatusIsClassed(code int, after int, streamed bool, quota bool) bool {
+	let status = oaiDrawnStatus(code)
+	let wait = (after%1000 + 1000) % 1000
+	let inMs = wait%2 == 0
+	let header = if inMs { http.Field{Name: "retry-after-ms", Value: "\(wait)"} } else { http.Field{Name: "retry-after", Value: "\(wait)"} }
+	let kind = if quota { "insufficient_quota" } else { "rate_limit_exceeded" }
+	let c = oaiFake("k", func(r http.Request) http.Response {
+		http.Response{Status: status, Header: []http.Field{header}, Body: "{\"error\":{\"message\":\"no\",\"type\":\"some_error\",\"param\":null,\"code\":" + oaiQuote(kind) + "}}"}
+	})
+	let _ = if streamed { c.Stream(oaiAsk("q"), func(d llm.Delta) fails llm.SinkFailed {}) } else { c.Generate(oaiAsk("q")) } catch {
+	case llm.SinkFailed:
+		return false
+	case f:
+		let got llm.Failure = f
+		let class = llm.SafetyOf(got)
+		if status == 429 {
+			return got == if quota { llm.Unauthorized } else { llm.RateLimited{After: Some[int]{Value: if inMs { wait } else { wait * 1000 }}} }
+		}
+		if status == 503 {
+			return got == llm.Overloaded
+		}
+		if status >= 500 || status == 408 {
+			return class == llm.Unknown
+		}
+		if status >= 400 {
+			return class == llm.Unsafe
+		}
+		return class == llm.Unknown
+	}
+	false
+}
+
+// broken is a Net whose every request fails with reason.
+type oaiBroken { reason string } implements http.Net
+
+func Send(b oaiBroken, r http.Request) http.Response fails http.RequestFailed { http.RequestFailed{Cause: http.Transport{Reason: b.reason}} }
+
+func SendInto(b oaiBroken, r http.Request, accept http.Accept, put func(part string) fails http.SinkFailed) http.Response fails http.RequestFailed | http.StatusRefused | http.SinkFailed {
+	http.RequestFailed{Cause: http.Transport{Reason: b.reason}}
+}
+
+// said is every text a failure holds.
+func oaiSaid(f llm.Failure) string {
+	match f {
+	case llm.RateLimited, llm.Overloaded, llm.Unauthorized:
+		""
+	case llm.Refused as x:
+		x.Reason
+	case llm.Truncated as x:
+		x.Text
+	case llm.Transport as x:
+		x.Reason
+	case llm.InvalidRequest as x:
+		x.Reason
+	case llm.InvalidResponse as x:
+		x.Reason
+	case llm.UnsupportedSchema as x:
+		x.Reason
+	}
+}
+
+// FailuresHideTheKey: no failure holds the key, though the server's error
+// message or the transport's reason quotes it.
+func lawOpenaiFailuresHideTheKey(key string, code int) bool {
+	let secret = "sk-" + key
+	let status = (code%200+200)%200 + 400
+	let echo = oaiFake(secret, func(r http.Request) http.Response {
+		http.Response{Status: status, Header: []http.Field{}, Body: "{\"error\":{\"message\":" + oaiQuote("Incorrect API key provided: "+secret) + ",\"type\":\"invalid_request_error\",\"param\":null,\"code\":\"invalid_api_key\"}}"}
+	})
+	let failing = openai.Client{Net: oaiBroken{reason: "dial: authorization Bearer " + secret}, Key: config.NewRedacted(secret), Model: "gpt-test", MaxTokens: 64}
+	let mut hidden = true
+	for c in []openai.Client{echo, failing} {
+		let _ = c.Generate(oaiAsk("q")) catch {
+		case f:
+			let failure llm.Failure = f
+			hidden = hidden && !strings.Contains(oaiSaid(failure), secret)
+			continue
+		}
+	}
+	hidden
+}
+
+// RequestCarriesTheTranscript: the body the client sends holds the system
+// text, then the transcript in order: the user's text, the model's text
+// (null when it said none) and calls (each call's id, name, and its
+// arguments as a JSON string), each result as a tool message naming its
+// call's id, then the user's next text.
+func lawOpenaiRequestCarriesTheTranscript(drawnFirst string, drawnSaid string, drawn []string, drawnNext string) bool {
+	let first = oaiShort(drawnFirst)
+	let oaiSaid = oaiShort(drawnSaid)
+	let next = oaiShort(drawnNext)
+	let names = oaiTwo(drawn)
+	let mut calls = []llm.Call{}
+	let mut results = []llm.Message{}
+	for i, n in names {
+		calls = calls.Append(llm.Call{Id: "c\(i)", Name: n, Arguments: "{\"i\":\(i)}"})
+		results = results.Append(llm.Result{CallId: "c\(i)", Text: n, Failed: i%2 == 1})
+	}
+	let transcript = []llm.Message{llm.User{Text: first}, llm.Assistant{Text: oaiSaid, Calls: calls}}.Concat(results).Append(llm.User{Text: next})
+	let r = llm.Request{System: "be brief", Messages: transcript, Tools: []llm.ToolSpec{}, Choice: llm.Auto, Format: llm.Prose, MaxTokens: 0}
+	let body = openai.Body(r, "gpt-test", 64) catch {
+	case _:
+		return false
+	}
+	let c = json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}
+	let v = json.Decode(c, body) catch {
+	case _:
+		return false
+	}
+	let ms = oaiItems(oaiMember(v, "messages"))
+	if len(ms) != 4+len(names) || oaiText(oaiMember(ms[0], "role")) != "system" || oaiText(oaiMember(ms[0], "content")) != "be brief" || oaiText(oaiMember(ms[1], "role")) != "user" || oaiText(oaiMember(ms[1], "content")) != first || oaiText(oaiMember(ms[2], "role")) != "assistant" {
+		return false
+	}
+	if oaiMember(ms[2], "content") != (if oaiSaid == "" { json.Null } else { json.Str{Value: oaiSaid} }) {
+		return false
+	}
+	let uses = oaiItems(oaiMember(ms[2], "tool_calls"))
+	if len(uses) != len(names) {
+		return false
+	}
+	for i, n in names {
+		let f = oaiMember(uses[i], "function")
+		let args = json.Decode(c, oaiText(oaiMember(f, "arguments"))) catch {
+		case _:
+			return false
+		}
+		if oaiText(oaiMember(uses[i], "id")) != "c\(i)" || oaiText(oaiMember(f, "name")) != n || oaiCount(oaiMember(args, "i")) != i {
+			return false
+		}
+		let back = ms[3+i]
+		if oaiText(oaiMember(back, "role")) != "tool" || oaiText(oaiMember(back, "tool_call_id")) != "c\(i)" || oaiText(oaiMember(back, "content")) != n {
+			return false
+		}
+	}
+	let last = ms[3+len(names)]
+	oaiText(oaiMember(last, "role")) == "user" && oaiText(oaiMember(last, "content")) == next
+}
+
+// RequestIsPure: Body is a value of the request alone, and its text is
+// one JSON object naming the model and the bound.
+func lawOpenaiRequestIsPure(r llm.Request) bool {
+	let a = openai.Body(r, "m", 8) catch {
+	case _:
+		return true
+	}
+	let b = openai.Body(r, "m", 8) catch {
+	case _:
+		return false
+	}
+	let v = json.Decode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, a) catch {
+	case _:
+		return false
+	}
+	a == b && oaiText(oaiMember(v, "model")) == "m" && oaiCount(oaiMember(v, "max_completion_tokens")) == 8
+}
+
+// FormatCarriesTheSchema: a JSON reply format sends its schema as a
+// strict json_schema response_format; prose sends none.
+func lawOpenaiFormatCarriesTheSchema(fields []string, asJSON bool) bool {
+	let mut props = []string{}
+	for f in oaiTwo(fields) {
+		props = props.Append(oaiQuote(f) + ":{\"type\":\"string\"}")
+	}
+	let schema = "{\"type\":\"object\",\"properties\":{" + strings.Join(props, ",") + "}}"
+	let format llm.ResponseFormat = if asJSON { llm.JSON{Schema: schema} } else { llm.Prose }
+	let r = llm.Request{System: "", Messages: []llm.Message{llm.User{Text: "q"}}, Tools: []llm.ToolSpec{}, Choice: llm.Auto, Format: format, MaxTokens: 0}
+	let c = json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}
+	let body = openai.Body(r, "m", 8) catch {
+	case _:
+		return false
+	}
+	let v = json.Decode(c, body) catch {
+	case _:
+		return false
+	}
+	let rf = oaiMember(v, "response_format")
+	if !asJSON {
+		return rf == json.Null
+	}
+	let want = json.Decode(c, schema) catch {
+	case _:
+		return true
+	}
+	let js = oaiMember(rf, "json_schema")
+	oaiText(oaiMember(rf, "type")) == "json_schema" && oaiMember(js, "schema") == want && oaiMember(js, "strict") == (json.Boolean{Value: true})
+}
+
+func oaiQuote(s string) string { json.Encode(json.Codec[string]{MaxBytes: 0, MaxDepth: 0}, s) }
+
+func oaiMember(v json.Value, key string) json.Value {
+	match v {
+	case json.Object as o:
+		for m in o.Members {
+			if m.Key == key {
+				return m.Value
+			}
+		}
+		json.Null
+	case json.Null, json.Boolean, json.Num, json.Str, json.Array:
+		json.Null
+	}
+}
+
+func oaiItems(v json.Value) []json.Value {
+	match v {
+	case json.Array as a:
+		a.Items
+	case json.Null, json.Boolean, json.Num, json.Str, json.Object:
+		[]json.Value{}
+	}
+}
+
+func oaiText(v json.Value) string {
+	match v {
+	case json.Str as s:
+		s.Value
+	case json.Null, json.Boolean, json.Num, json.Array, json.Object:
+		""
+	}
+}
+
+func oaiCount(v json.Value) int {
+	match v {
+	case json.Num as n:
+		strconv.Atoi(json.Wire(n)) catch {
+		case _:
+			0
+		}
+	case json.Null, json.Boolean, json.Str, json.Array, json.Object:
+		0
+	}
+}
+
+test OpenaiChunkingDoesNotMatter(drawnText string, drawn []string, cuts []int) { assert lawOpenaiChunkingDoesNotMatter(drawnText, drawn, cuts) }
+
+test OpenaiCutIsTruncated(drawnText string, at int) { assert lawOpenaiCutIsTruncated(drawnText, at) }
+
+test OpenaiReplyIsTheTurn(drawnText string, drawn []string, reason int, u llm.Usage, streamed bool) { assert lawOpenaiReplyIsTheTurn(drawnText, drawn, reason, u, streamed) }
+
+test OpenaiRequestCarriesTheKey(key string) { assert lawOpenaiRequestCarriesTheKey(key) }
+
+test OpenaiStatusIsClassed(code int, after int, streamed bool, quota bool) { assert lawOpenaiStatusIsClassed(code, after, streamed, quota) }
+
+test OpenaiFailuresHideTheKey(key string, code int) { assert lawOpenaiFailuresHideTheKey(key, code) }
+
+test OpenaiRequestCarriesTheTranscript(drawnFirst string, drawnSaid string, drawn []string, drawnNext string) { assert lawOpenaiRequestCarriesTheTranscript(drawnFirst, drawnSaid, drawn, drawnNext) }
+
+test OpenaiRequestIsPure(r llm.Request) { assert lawOpenaiRequestIsPure(r) }
+
+test OpenaiFormatCarriesTheSchema(fields []string, asJSON bool) { assert lawOpenaiFormatCarriesTheSchema(fields, asJSON) }
+// --- end llm/openai ---
 `
 
 // stdLLMLawStatements is the statement of each llm law, as the ledger
@@ -1009,6 +1514,15 @@ var stdLLMLawStatements = map[string]string{
 	"llm/anthropic FailuresHideTheKey":          `FailuresHideTheKey(key string, code int) { let secret = "sk-ant-" + key let status = (code%200+200)%200 + 400 let echo = fake(secret, func(r http.Request) http.Response { http.Response{Status: status, Header: []http.Field{}, Body: "{\"type\":\"error\",\"error\":{\"type\":\"authentication_error\",\"message\":" + quote("bad key "+secret) + "}}"} }) let failing = Client{Net: broken{reason: "dial: x-api-key " + secret}, Key: config.NewRedacted(secret), Model: "claude-test", MaxTokens: 64} let mut hidden = true for c in []Client{echo, failing} { let _ = c.Generate(ask("q")) catch { case f: let failure llm.Failure = f hidden = hidden && !strings.Contains(said(failure), secret) continue } } hidden }`,
 	"llm/anthropic RequestCarriesTheTranscript": `RequestCarriesTheTranscript(drawnFirst string, drawnSaid string, drawn []string, drawnNext string, key string) { let first = short(drawnFirst) let said = short(drawnSaid) let next = short(drawnNext) let names = two(drawn) let mut calls = []llm.Call{} let mut results = []llm.Message{} for i, n in names { calls = calls.Append(llm.Call{Id: "c\(i)", Name: n, Arguments: "{\"i\":\(i)}"}) results = results.Append(llm.Result{CallId: "c\(i)", Text: n, Failed: i%2 == 1}) } let transcript = []llm.Message{llm.User{Text: first}, llm.Assistant{Text: said, Calls: calls}}.Concat(results).Append(llm.User{Text: next}) let r = llm.Request{System: "be brief", Messages: transcript, Tools: []llm.ToolSpec{}, Choice: llm.Auto, Format: llm.Prose, MaxTokens: 0} let body = Body(r, "claude-test", 64) catch { case _: return false } let v = json.Decode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, body) catch { case _: return false } let ms = items(member(v, "messages")) if len(ms) != 3 || text(member(ms[0], "role")) != "user" || text(member(ms[1], "role")) != "assistant" || text(member(ms[2], "role")) != "user" { return false } let said0 = items(member(ms[1], "content")) let back = items(member(ms[2], "content")) let lead = if said == "" { 0 } else { 1 } if len(said0) != lead+len(names) || len(back) != len(names)+1 || text(member(items(member(ms[0], "content"))[0], "text")) != first { return false } if said != "" && text(member(said0[0], "text")) != said { return false } for i, n in names { let use = said0[lead+i] let result = back[i] if text(member(use, "type")) != "tool_use" || text(member(use, "id")) != "c\(i)" || text(member(use, "name")) != n || count(member(member(use, "input"), "i")) != i { return false } if text(member(result, "type")) != "tool_result" || text(member(result, "tool_use_id")) != "c\(i)" || text(member(result, "content")) != n || member(result, "is_error") != (json.Boolean{Value: i%2 == 1}) { return false } } text(member(back[len(names)], "text")) == next && text(member(v, "system")) == "be brief" }`,
 	"llm/anthropic RequestIsPure":               `RequestIsPure(r llm.Request) { let a = Body(r, "m", 8) catch { case _: return true } let b = Body(r, "m", 8) catch { case _: return false } let v = json.Decode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, a) catch { case _: return false } a == b && text(member(v, "model")) == "m" && count(member(v, "max_tokens")) == 8 }`,
+	"llm/openai ChunkingDoesNotMatter":          `ChunkingDoesNotMatter(drawnText string, drawn []string, cuts []int) { let body = events(short(drawnText), two(drawn), "tool_calls", llm.Usage{Input: 3, Output: 5, CacheRead: 1, CacheWrite: 0}) let mut whole = []llm.Delta{} let mut cut = []llm.Delta{} let a = over(parts{status: 200, body: body, cuts: []int{}}).Stream(ask("q"), func(d llm.Delta) fails llm.SinkFailed { whole = whole.Append(d) }) catch { case llm.InvalidResponse: return true case _: return false } let b = over(parts{status: 200, body: body, cuts: cuts}).Stream(ask("q"), func(d llm.Delta) fails llm.SinkFailed { cut = cut.Append(d) }) catch { case _: return false } a == b && whole == cut }`,
+	"llm/openai CutIsTruncated":                 `CutIsTruncated(drawnText string, at int) { let text = short(drawnText) let body = events(text, []string{"f"}, "tool_calls", llm.Usage{Input: 1, Output: 1, CacheRead: 0, CacheWrite: 0}) let k = (at%len(body) + len(body)) % len(body) let head = body[0:k] let _ = over(parts{status: 200, body: head, cuts: []int{}}).Stream(ask("q"), func(d llm.Delta) fails llm.SinkFailed {}) catch { case llm.Truncated as t: return strings.HasPrefix(text, t.Text) && (!strings.Contains(head, "\"tool_calls\"") || t.Text == text) case _: return false } false }`,
+	"llm/openai ReplyIsTheTurn":                 `ReplyIsTheTurn(drawnText string, drawn []string, reason int, u llm.Usage, streamed bool) { let text = short(drawnText) let names = two(drawn) let why = reasons[(reason%len(reasons)+len(reasons))%len(reasons)] let c = fake("k", func(r http.Request) http.Response { answer(r, text, names, why, u) }) let mut want = []llm.Call{} let mut twice = false for i, n in names { for w in want { twice = twice || w.Id == "call_"+n } want = want.Append(llm.Call{Id: "call_" + n, Name: n, Arguments: "{\"n\":\(i)}"}) } let stop llm.Stop = if why == "length" { llm.Length } else { if why == "tool_calls" || why == "function_call" { llm.ToolUse } else { if why == "content_filter" { llm.Blocked } else { llm.Ended } } } let mut ds = []llm.Delta{} let put = func(d llm.Delta) fails llm.SinkFailed { ds = ds.Append(d) } let g = if streamed { c.Stream(ask("q"), put) } else { c.Generate(ask("q")) } catch { case llm.InvalidResponse: return twice case _: return false } let folded = llm.Fold(ds) !twice && g == llm.Turn{Text: text, Calls: want, Stop: stop, Usage: llm.Usage{Input: u.Input, Output: u.Output, CacheRead: u.CacheRead, CacheWrite: 0}} && (!streamed || folded.Text == text && folded.Calls == want && len(folded.Open) == 0) }`,
+	"llm/openai RequestCarriesTheKey":           `RequestCarriesTheKey(key string) { let r = ask("q") let got = sync.NewRef(http.Request{Method: "", Path: "", Query: []http.Field{}, Header: []http.Field{}, Body: http.Buffered{Text: ""}}) let c = fake(key, func(q http.Request) http.Response { got.Set(q) ok(completion("done", []string{}, "stop", llm.Usage{Input: 0, Output: 0, CacheRead: 0, CacheWrite: 0})) }) let _ = c.Generate(r) catch { case _: return false } let q = got.Get() let body = Body(r, "gpt-test", 64) catch { case _: return false } q.Body == http.Buffered{Text: body} && q.Path == Path && q.Method == "POST" && http.Header(q.Header, "authorization") == Some[string]{Value: "Bearer " + key} }`,
+	"llm/openai StatusIsClassed":                `StatusIsClassed(code int, after int, streamed bool, quota bool) { let status = drawnStatus(code) let wait = (after%1000 + 1000) % 1000 let inMs = wait%2 == 0 let header = if inMs { http.Field{Name: "retry-after-ms", Value: "\(wait)"} } else { http.Field{Name: "retry-after", Value: "\(wait)"} } let kind = if quota { "insufficient_quota" } else { "rate_limit_exceeded" } let c = fake("k", func(r http.Request) http.Response { http.Response{Status: status, Header: []http.Field{header}, Body: "{\"error\":{\"message\":\"no\",\"type\":\"some_error\",\"param\":null,\"code\":" + quote(kind) + "}}"} }) let _ = if streamed { c.Stream(ask("q"), func(d llm.Delta) fails llm.SinkFailed {}) } else { c.Generate(ask("q")) } catch { case llm.SinkFailed: return false case f: let got llm.Failure = f let class = llm.SafetyOf(got) if status == 429 { return got == if quota { llm.Unauthorized } else { llm.RateLimited{After: Some[int]{Value: if inMs { wait } else { wait * 1000 }}} } } if status == 503 { return got == llm.Overloaded } if status >= 500 || status == 408 { return class == llm.Unknown } if status >= 400 { return class == llm.Unsafe } return class == llm.Unknown } false }`,
+	"llm/openai FailuresHideTheKey":             `FailuresHideTheKey(key string, code int) { let secret = "sk-" + key let status = (code%200+200)%200 + 400 let echo = fake(secret, func(r http.Request) http.Response { http.Response{Status: status, Header: []http.Field{}, Body: "{\"error\":{\"message\":" + quote("Incorrect API key provided: "+secret) + ",\"type\":\"invalid_request_error\",\"param\":null,\"code\":\"invalid_api_key\"}}"} }) let failing = Client{Net: broken{reason: "dial: authorization Bearer " + secret}, Key: config.NewRedacted(secret), Model: "gpt-test", MaxTokens: 64} let mut hidden = true for c in []Client{echo, failing} { let _ = c.Generate(ask("q")) catch { case f: let failure llm.Failure = f hidden = hidden && !strings.Contains(said(failure), secret) continue } } hidden }`,
+	"llm/openai RequestCarriesTheTranscript":    `RequestCarriesTheTranscript(drawnFirst string, drawnSaid string, drawn []string, drawnNext string) { let first = short(drawnFirst) let said = short(drawnSaid) let next = short(drawnNext) let names = two(drawn) let mut calls = []llm.Call{} let mut results = []llm.Message{} for i, n in names { calls = calls.Append(llm.Call{Id: "c\(i)", Name: n, Arguments: "{\"i\":\(i)}"}) results = results.Append(llm.Result{CallId: "c\(i)", Text: n, Failed: i%2 == 1}) } let transcript = []llm.Message{llm.User{Text: first}, llm.Assistant{Text: said, Calls: calls}}.Concat(results).Append(llm.User{Text: next}) let r = llm.Request{System: "be brief", Messages: transcript, Tools: []llm.ToolSpec{}, Choice: llm.Auto, Format: llm.Prose, MaxTokens: 0} let body = Body(r, "gpt-test", 64) catch { case _: return false } let c = json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0} let v = json.Decode(c, body) catch { case _: return false } let ms = items(member(v, "messages")) if len(ms) != 4+len(names) || text(member(ms[0], "role")) != "system" || text(member(ms[0], "content")) != "be brief" || text(member(ms[1], "role")) != "user" || text(member(ms[1], "content")) != first || text(member(ms[2], "role")) != "assistant" { return false } if member(ms[2], "content") != (if said == "" { json.Null } else { json.Str{Value: said} }) { return false } let uses = items(member(ms[2], "tool_calls")) if len(uses) != len(names) { return false } for i, n in names { let f = member(uses[i], "function") let args = json.Decode(c, text(member(f, "arguments"))) catch { case _: return false } if text(member(uses[i], "id")) != "c\(i)" || text(member(f, "name")) != n || count(member(args, "i")) != i { return false } let back = ms[3+i] if text(member(back, "role")) != "tool" || text(member(back, "tool_call_id")) != "c\(i)" || text(member(back, "content")) != n { return false } } let last = ms[3+len(names)] text(member(last, "role")) == "user" && text(member(last, "content")) == next }`,
+	"llm/openai RequestIsPure":                  `RequestIsPure(r llm.Request) { let a = Body(r, "m", 8) catch { case _: return true } let b = Body(r, "m", 8) catch { case _: return false } let v = json.Decode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, a) catch { case _: return false } a == b && text(member(v, "model")) == "m" && count(member(v, "max_completion_tokens")) == 8 }`,
+	"llm/openai FormatCarriesTheSchema":         `FormatCarriesTheSchema(fields []string, asJSON bool) { let mut props = []string{} for f in two(fields) { props = props.Append(quote(f) + ":{\"type\":\"string\"}") } let schema = "{\"type\":\"object\",\"properties\":{" + strings.Join(props, ",") + "}}" let format llm.ResponseFormat = if asJSON { llm.JSON{Schema: schema} } else { llm.Prose } let r = llm.Request{System: "", Messages: []llm.Message{llm.User{Text: "q"}}, Tools: []llm.ToolSpec{}, Choice: llm.Auto, Format: format, MaxTokens: 0} let c = json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0} let body = Body(r, "m", 8) catch { case _: return false } let v = json.Decode(c, body) catch { case _: return false } let rf = member(v, "response_format") if !asJSON { return rf == json.Null } let want = json.Decode(c, schema) catch { case _: return true } let js = member(rf, "json_schema") text(member(rf, "type")) == "json_schema" && member(js, "schema") == want && member(js, "strict") == (json.Boolean{Value: true}) }`,
 }
 
 // stdLLMLawTestName is the probe's test of a ledger key: the last element
