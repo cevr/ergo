@@ -1,0 +1,13 @@
+# scripts/opcount: `llmbench bench stream N` streams N text deltas in
+# messages of eight: each message's event stream (the Messages API's, one
+# body) asked of an anthropic.Client by Stream over a Net in memory, each
+# delta given to a sink (wf10 L4); the cost of one token is the slope
+# between the two sizes. The control is hand Go: the body split at blank
+# lines, each event's data line decoded by encoding/json, each text
+# delta's text given to a sink. The floor is one pass over the body's
+# bytes.
+unit token
+sizes 20000 120000
+args bench stream {n}
+control benchmarks/llm/testdata/control
+floor benchmarks/llm/testdata/floor

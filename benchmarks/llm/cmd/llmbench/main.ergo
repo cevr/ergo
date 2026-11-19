@@ -1,4 +1,4 @@
-// llmbench holds std llm's counted probes (wf10 L1 to L3), each with a hand Go
+// llmbench holds std llm's counted probes (wf10 L1 to L4), each with a hand Go
 // twin in ../../testdata/control and a floor in ../../testdata/floor; a
 // workload per kind in ../../KIND (go run ./scripts/opcount -control
 // -rounds 5 benchmarks/llm/KIND).
@@ -17,8 +17,17 @@
 // from its line by recorded.Read and its request asked of a Replay by
 // Generate. One unit is one exchange: the cost of a replayed ask from
 // its line to its turn.
+//
+// KIND stream: N text deltas, in messages of eight, each message's event
+// stream (the Messages API's, as one body) asked of an anthropic.Client
+// by Stream over a Net in memory, each delta given to a sink. One unit
+// is one token: the cost of a streamed token from its event's bytes to
+// the caller's sink.
 
+import config
+import http
 import llm
+import llm/anthropic
 import llm/memory
 import llm/recorded
 import os
@@ -80,7 +89,49 @@ func bench(kind string, n int) int needs Ambient {
 			t = t + len(got.Text)
 		}
 	}
+	if kind == "stream" {
+		let c = anthropic.Client{Net: served{body: streamBody()}, Key: config.NewRedacted("k"), Model: "m", MaxTokens: 64}
+		let r = llm.Request{System: "", Messages: []llm.Message{llm.User{Text: "q"}}, Tools: []llm.ToolSpec{}, Choice: llm.Auto, Format: llm.Prose, MaxTokens: 0}
+		let mut got = 0
+		for _ in 0..n/8 {
+			let turn = c.Stream(r, func(d llm.Delta) fails llm.SinkFailed {
+				match d {
+				case llm.Text as x:
+					got = got + len(x.Text)
+				case llm.Reasoning, llm.CallStart, llm.CallArgs, llm.CallEnd:
+				}
+			}) catch {
+			case _:
+				return -1
+			}
+			t = t + len(turn.Text)
+		}
+		t = t + got
+	}
 	t
+}
+
+// served is a Net that answers every request with body, in one part.
+type served { body string } implements http.Net
+
+func Send(s served, r http.Request) http.Response fails http.RequestFailed { http.Response{Status: 200, Header: []http.Field{}, Body: s.body} }
+
+func SendInto(s served, r http.Request, accept http.Accept, put func(part string) fails http.SinkFailed) http.Response fails http.RequestFailed | http.StatusRefused | http.SinkFailed {
+	try put(s.body)
+	http.Response{Status: 200, Header: []http.Field{}, Body: ""}
+}
+
+// streamBody is the event stream of a message of the eight words, one
+// text_delta each.
+func streamBody() string {
+	let mut b = "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_1\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[],\"model\":\"m\",\"stop_reason\":null,\"usage\":{\"input_tokens\":1,\"output_tokens\":1}}}\n\n"
+	b = b + "event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n"
+	for w in words {
+		b = b + "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"" + w + "\"}}\n\n"
+	}
+	b = b + "event: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\n"
+	b = b + "event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null},\"usage\":{\"output_tokens\":8}}\n\n"
+	b + "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"
 }
 
 func main() fails os.Exit needs Console | Ambient {

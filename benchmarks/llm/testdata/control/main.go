@@ -7,10 +7,13 @@
 // the members, a retry loop with a switch on the error's class, and a
 // usage sum (wf10 L2). KIND replay reads a recorded exchange's JSON line
 // with encoding/json, compares the request's SHA-256 digest and joins the
-// deltas' text (wf10 L3).
+// deltas' text (wf10 L3). KIND stream splits a message's event stream at
+// blank lines, decodes each event's data with encoding/json and gives
+// each text delta's text to a sink (wf10 L4).
 package main
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -168,6 +171,60 @@ func replay(line []byte, form string) (string, bool) {
 	return string(b), true
 }
 
+// The stream kind: one message's events, as a hand-written client reads them.
+
+func streamBody() []byte {
+	var b []byte
+	b = append(b, "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_1\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[],\"model\":\"m\",\"stop_reason\":null,\"usage\":{\"input_tokens\":1,\"output_tokens\":1}}}\n\n"...)
+	b = append(b, "event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n"...)
+	for i := 0; i < 8; i++ {
+		b = append(b, "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\""+words[i]+"\"}}\n\n"...)
+	}
+	b = append(b, "event: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\n"...)
+	b = append(b, "event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null},\"usage\":{\"output_tokens\":8}}\n\n"...)
+	b = append(b, "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"...)
+	return b
+}
+
+type event struct {
+	Type  string `json:"type"`
+	Delta struct {
+		Type string `json:"type"`
+		Text string `json:"text"`
+	} `json:"delta"`
+}
+
+func stream(body []byte, sink func(string)) (string, bool) {
+	var text []byte
+	stopped := false
+	for len(body) > 0 {
+		end := bytes.Index(body, []byte("\n\n"))
+		if end < 0 {
+			return "", false
+		}
+		ev := body[:end]
+		body = body[end+2:]
+		at := bytes.Index(ev, []byte("data: "))
+		if at < 0 {
+			continue
+		}
+		var e event
+		if err := json.Unmarshal(ev[at+6:], &e); err != nil {
+			return "", false
+		}
+		switch e.Type {
+		case "content_block_delta":
+			if e.Delta.Type == "text_delta" {
+				sink(e.Delta.Text)
+				text = append(text, e.Delta.Text...)
+			}
+		case "message_stop":
+			stopped = true
+		}
+	}
+	return string(text), stopped
+}
+
 func main() {
 	if len(os.Args) != 4 || os.Args[1] != "bench" {
 		fmt.Fprintln(os.Stderr, "usage: control bench KIND N")
@@ -178,6 +235,18 @@ func main() {
 		os.Exit(2)
 	}
 	t := 0
+	if os.Args[2] == "stream" {
+		body := streamBody()
+		got := 0
+		for i := 0; i < n/8; i++ {
+			text, ok := stream(body, func(s string) { got += len(s) })
+			if !ok {
+				os.Exit(1)
+			}
+			t += len(text)
+		}
+		t += got
+	}
 	if os.Args[2] == "replay" {
 		form := "r0:1;u1:q0;AP0;"
 		x := exchange{Digest: digest(form)}
