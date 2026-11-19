@@ -187,18 +187,6 @@ func readOnly(info *check.Info, body syntax.Node, v *check.Var) bool {
 	return ok
 }
 
-// namesVar reports whether n names v.
-func namesVar(info *check.Info, n syntax.Node, v *check.Var) bool {
-	found := false
-	syntax.Inspect(n, func(n syntax.Node) bool {
-		if id, ok := n.(*syntax.Ident); ok && info.Uses[id] == check.Object(v) {
-			found = true
-		}
-		return !found
-	})
-	return found
-}
-
 // goWords is the size of t's Go form in words, an estimate where the
 // form is not fixed (a union, a type parameter: two).
 func goWords(t check.Type, depth int) int {
@@ -413,7 +401,7 @@ func (st *irState) readWorker(b *irBuilder, fd *funcDecl, params []*check.Var, g
 	if fd.method != nil {
 		fn.Name = fd.method.name + "." + name
 	}
-	fn.Body = irScopesIncrease(irUseLocals(fn.Body)) // ir_end.go
+	fn.Body = irScopesIncrease(irUseLocals(fn.Body), fn.Pos) // ir_end.go
 	st.out.Funcs = append(st.out.Funcs, *fn)
 	st.report.IR = append(st.report.IR, fn.Name)
 	b.l.gen.WriteString("// " + name + " is " + fd.name + " reading its record parameter through a pointer (REUSE read worker); its body is IR.\nfunc " + recv + name + "(" + strings.Join(heads, ", ") + ")" + b.fc.resultList(b.fc.frame.result, false) + "\n\n")
