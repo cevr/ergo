@@ -14,7 +14,7 @@ For language architecture, runtime/interop contracts, or terminology changes, re
 - Build a small Go compiler. Go is the only target (owner, 2026-10-26); any other target is a diagnostic. Effect is prior art for the guarantees, not a runtime. Preserve the shared conformance corpus.
 - Make isolated repository changes in a lane: a copy-on-write workspace of `work` (`ergo work`), made and handed back with `scripts/lanework/lanework.sh`. Implementers never push; the orchestrator integrates accepted, reviewed, gated heads into local `main` and may fast-forward `origin/main` to them (owner, 2026-10-07). Other publishing requires an explicit owner request.
 - A lane's source is a base `work init` made (on the exe workbox, `/workspaces/ergo`). Check that `work list` names a workspace before cleanup; `work gc -idle 48h` collects the idle ones whose work is held.
-- Run `./scripts/gate.sh` (the fast tier) before handoff. The full tier (`./scripts/gate.sh --full`), `--merge` and the macOS check run on every batch head before main. Performance claims require measured evidence.
+- Run `./scripts/gate.sh` (the fast tier) before handoff. A batch head runs the fast tier, the packages its tips name and the mutant rows the batch changed; the full tier (`./scripts/gate.sh --full`), `--merge` and the macOS check run at the v1 verification, and whenever the owner asks (owner, 2026-11-19, q251). Performance claims require measured evidence.
 - Wayfinder execution is explicitly authorized for this effort; do not close HITL tickets without user feedback.
 
 ## Tests
