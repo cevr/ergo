@@ -55,8 +55,9 @@ func runWarm(t *testing.T, bin, root, xdg string, env []string, args ...string) 
 // 0 (nothing parsed, checked, lowered, compiled, linked, started, written
 // or placed), and the bytes read and hashed are exactly the inputs' bytes
 // (the .ergo files, ergo.mod and the asset), each read once. A build to a
-// new output path places it and does nothing else. It kills
-// cs-warm-places-again, which only these counts see. It builds Go because
+// new output path places it and does nothing else, and a -go-text build
+// still writes its Go text. It kills cs-warm-places-again, which only
+// these counts see, and warm-answers-go-text. It builds Go because
 // the warm answer of a build is about the direct path's store and its
 // executable.
 func TestWarmRequestDoesNoWork(t *testing.T) {
@@ -103,6 +104,16 @@ func TestWarmRequestDoesNoWork(t *testing.T) {
 	b, err2 := os.Stat(out + "2")
 	if err != nil || err2 != nil || !os.SameFile(a, b) {
 		t.Fatalf("the two outputs are not the store's one file: %v %v", err, err2)
+	}
+	// The Go text is an output only a build that runs writes: with the
+	// build's answer in the store, `-go-text DIR` still builds and writes
+	// DIR (SVM-FLOOR-GAP found it empty).
+	text := filepath.Join(root, "gotext")
+	if r := runWarm(t, bin, root, xdg, nil, "build", "./cmd/app", "-o", out, "-go-text", text); r.code != 0 {
+		t.Fatalf("a -go-text build over a warm store: exit %d", r.code)
+	}
+	if _, err := os.Stat(filepath.Join(text, "main.go")); err != nil {
+		t.Fatalf("a -go-text build over a warm store wrote no Go text: %v", err)
 	}
 }
 
