@@ -555,7 +555,7 @@
       "name": "lower-method-name",
       "origin": "wf10/selfhost/S4c3",
       "file": "compiler/lower/lower.ergo",
-      "from": "st.k.Recs[r].Name + \".\" + name",
+      "from": "(try declName(st, st.k.Recs[r].Name)) + \".\" + name",
       "to": "name",
       "rule": "A function whose first parameter is a plain record of its package is the Go method T.name.",
       "killers": [
