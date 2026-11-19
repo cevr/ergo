@@ -334,10 +334,23 @@ func RedeemCode(s Store, c Challenge, purpose string, code string) fails Unknown
 
 // VerifyCode checks a TOTP code of subject's secret now, and claims its
 // period in s so it is used once: Wrong when no period of p's window has
-// that code, Spent when its period's code was used.
+// that code, Spent when its period's code was used. It is VerifyCodeKey
+// under the secret keyed for this call.
 func VerifyCode(s Store, p totp.Params, subject string, secret string, code string) fails Wrong | Spent | Failed needs time.Clock {
+	try VerifyCodeKey(s, p, subject, totp.KeyOf(secret), code)
+}
+
+// VerifyCodeKey is VerifyCode under a secret keyed once (totp.KeyOf), for
+// a server that holds its subjects' keys: a check costs the window's
+// hashes and the claim, never the key's pads. The window is
+// totp.VerifyKey's, whose work does not depend on the code (totp's law
+// SameWorkForEveryCode); the claim follows a match only, which Wrong
+// already tells. It has no check of its own: it accepts what
+// totp.VerifyKey accepts (law VerifyCodeKeyIsVerifyKey in proof/memory).
+func VerifyCodeKey(s Store, p totp.Params, subject string, k totp.Key, code string) fails Wrong | Spent | Failed needs time.Clock {
 	let now = time.Clock.Now()
-	match totp.Verify(p, secret, code, now) {
+	let found = totp.VerifyKey(p, k, code, now)
+	match found {
 	case Some[int64] as step:
 		try s.Claim("totp\t" + strconv.Quote(subject) + "\t\(step.Value)", now.Add(time.Times(totp.Period(p), totp.Window(p) * 2 + 2)), now)
 	case None:

@@ -127,6 +127,28 @@ law StepIsUsedOnce(secret string, sec int64) {
 	}
 }
 
+// VerifyCodeKeyIsVerifyKey: on a fresh store, VerifyCodeKey accepts a
+// code exactly when totp.VerifyKey finds its step, for the code of a
+// step up to three periods from now and for any text: proof makes no
+// check of its own before or beside the window's.
+law VerifyCodeKeyIsVerifyKey(secret string, text string, sec int64, d int, pick bool) {
+	let s = New()
+	let p = totp.Default()
+	let m = time.NewManual(((sec%1000000000)+1000000000)%1000000000)
+	let k = totp.KeyOf(secret)
+	let code = if pick { totp.CodeOf(p, secret, totp.StepOf(p, m.Now()) + int64(((d%7)+7)%7 - 3)) } else { text }
+	with context { time.Clock: m } {
+		let want = totp.VerifyKey(p, k, code, m.Now()) != None
+		proof.VerifyCodeKey(s, p, "a", k, code) catch {
+		case proof.Wrong:
+			return !want
+		case proof.Spent, proof.Failed:
+			return false
+		}
+		want
+	}
+}
+
 // RedeemHasOneWinner: two tasks that redeem one proof at once with its
 // code: one redeems it, the other is Spent. ergo test --explore runs it
 // under every schedule of the two tasks.
