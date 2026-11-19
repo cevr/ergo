@@ -331,6 +331,64 @@ func backtestCommit(store covfile.Store, root string) (string, error) {
 	return best, nil
 }
 
+// roundExamples narrows the round tier's examples step by the path rule
+// (CS-EXAMPLES-PATH): a change whose every file lies in the folder of an
+// example, examples/NAME/, runs those of its examples that are tagged
+// default, by name, and no other; a change confined to examples none of
+// which is tagged default leaves the step out. It is sound because an
+// example program reads only its own folder, the compiler, std and the
+// runtime: an edit inside example folders moves no other example's
+// verdict. Any other change keeps the step as fastExamples left it. The
+// coverage store indexes no example (the fill skips ledgers with no Go
+// tests), so before this every example-only tip ran the fast tier's list.
+func roundExamples(root, base string, steps []*Step) ([]*Step, error) {
+	i := slices.IndexFunc(steps, func(s *Step) bool { return s.Name == examplesStepName })
+	if i < 0 {
+		return steps, nil
+	}
+	commit, err := gitText(root, "rev-parse", "--verify", base+"^{commit}")
+	if err != nil {
+		return nil, fmt.Errorf("--affected %s: %w", base, err)
+	}
+	changes, err := changesSince(root, commit)
+	if err != nil {
+		return nil, err
+	}
+	programs, confined := confinedExamples(changes, func(name string) bool {
+		tags, err := os.ReadFile(filepath.Join(root, "examples", name, "tags"))
+		return err == nil && slices.Equal(strings.Fields(string(tags)), []string{"default"})
+	})
+	if !confined {
+		return steps, nil
+	}
+	if len(programs) == 0 {
+		return slices.Delete(slices.Clone(steps), i, i+1), nil
+	}
+	step := *steps[i]
+	step.Argv = append([]string{"go", "run", examplesRunner}, programs...)
+	out := slices.Clone(steps)
+	out[i] = &step
+	return out, nil
+}
+
+// confinedExamples says whether every change lies in an example's folder
+// (examples/NAME/…), and names the examples among them that isDefault
+// holds for, sorted. A change outside one, examples/README.md included,
+// or no change at all, is not confined.
+func confinedExamples(changes []fileChange, isDefault func(name string) bool) (programs []string, confined bool) {
+	for _, c := range changes {
+		parts := strings.SplitN(c.Path, "/", 3)
+		if len(parts) != 3 || parts[0] != "examples" || parts[1] == "" {
+			return nil, false
+		}
+		if !slices.Contains(programs, parts[1]) && isDefault(parts[1]) {
+			programs = append(programs, parts[1])
+		}
+	}
+	slices.Sort(programs)
+	return programs, len(changes) > 0
+}
+
 // defaultRoundBase is the merge base of HEAD with main.
 func defaultRoundBase(root string) (string, error) {
 	return gitText(root, "merge-base", "HEAD", "main")

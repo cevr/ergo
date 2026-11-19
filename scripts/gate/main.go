@@ -475,6 +475,17 @@ func main() {
 		if err != nil {
 			fatal(err)
 		}
+		if tier == roundTier {
+			base := roundBase
+			if base == "" {
+				if base, err = defaultRoundBase(root); err != nil {
+					fatal(err)
+				}
+			}
+			if steps, err = roundExamples(root, base, steps); err != nil {
+				fatal(err)
+			}
+		}
 		for _, step := range steps {
 			fmt.Printf("%s: %s\n", step.Name, strings.Join(append(slices.Clone(step.Env), step.Argv...), " "))
 		}
@@ -629,6 +640,9 @@ func setUpTier(scope, scopeNote, tier string, beforeSteps func(*gate)) (*gate, e
 		}
 		g.steps, g.dropped, err = fastStepsSelected(g.root, g.cacheDir, choose, true)
 		if err != nil {
+			return nil, err
+		}
+		if g.steps, err = roundExamples(g.root, base, g.steps); err != nil {
 			return nil, err
 		}
 	} else {
