@@ -15,7 +15,14 @@ import (
 // (a): the provider chain the program builds is closed, so every
 // operation call through it can be a static call.
 func providerStackSource(depth int, two bool) string {
-	stack := "Leaf"
+	return providerStackOver("Leaf", depth, two)
+}
+
+// providerStackOver is providerStackSource over the innermost provider
+// type leaf: Leaf, or Asker, an operation-type value, which a leaf of the
+// stack chooses to keep its provider dynamic.
+func providerStackOver(leaf string, depth int, two bool) string {
+	stack := leaf
 	value := "Leaf"
 	for range depth {
 		value = "GWrap[" + stack + "]{Inner: " + value + "}"
@@ -164,6 +171,12 @@ func TestProviderStackCallsAreStatic(t *testing.T) {
 			}
 		}
 	}
-	// The emitter's text of the same copies (the IR's fallback) compiles.
-	typecheckGo(t, []*lowered{mustLower(t, "providerstack", providerStackSource(3, true))})
+	// The emitter's text of the same copies (the IR's fallback) compiles,
+	// and so does a stack whose innermost provider is an operation-type
+	// value (GWrap[Asker]): the copy over Asker takes its witness, and the
+	// copies over it, whose witnesses are not all known, take theirs.
+	typecheckGo(t, []*lowered{
+		mustLower(t, "providerstack", providerStackSource(3, true)),
+		mustLower(t, "providerstackdyn", providerStackOver("Asker", 3, true)),
+	})
 }
