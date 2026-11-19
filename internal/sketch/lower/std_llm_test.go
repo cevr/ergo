@@ -561,7 +561,7 @@ func anthMessage(anthText string, names []string, reason string, u llm.Usage) st
 // events is the event stream of the message message(text, names,
 // reason, u) is: the text in one block, each call's input in two
 // partial_json parts, a ping, and the usage reported at the start and in
-// message_delta.
+// message_delta, which reports the cache read as null.
 func anthEvents(anthText string, names []string, reason string, u llm.Usage) string {
 	let mut out = []string{anthEvent("message_start", "{\"type\":\"message_start\",\"message\":{\"id\":\"msg_1\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[],\"model\":\"claude-test\",\"stop_reason\":null,\"usage\":{\"input_tokens\":\(u.Input),\"output_tokens\":1,\"cache_read_input_tokens\":\(u.CacheRead),\"cache_creation_input_tokens\":\(u.CacheWrite)}}}"), anthEvent("ping", "{\"type\":\"ping\"}")}
 	let mut i = 0
@@ -578,7 +578,7 @@ func anthEvents(anthText string, names []string, reason string, u llm.Usage) str
 		out = out.Append(anthEvent("content_block_stop", "{\"type\":\"content_block_stop\",\"index\":\(i)}"))
 		i = i + 1
 	}
-	out = out.Append(anthEvent("message_delta", "{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":"+anthQuote(reason)+",\"stop_sequence\":null},\"usage\":{\"output_tokens\":\(u.Output)}}"))
+	out = out.Append(anthEvent("message_delta", "{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":"+anthQuote(reason)+",\"stop_sequence\":null},\"usage\":{\"output_tokens\":\(u.Output),\"cache_read_input_tokens\":null}}"))
 	out = out.Append(anthEvent("message_stop", "{\"type\":\"message_stop\"}"))
 	strings.Join(out, "")
 }

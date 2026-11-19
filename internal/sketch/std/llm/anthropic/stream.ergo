@@ -24,58 +24,87 @@ type Block = TextBlock{} | ThinkingBlock{} | CallBlock{Args bool} | OtherBlock{}
 func NewDecoding() Decoding { Decoding{blocks: []Block{}, usage: llm.Usage{Input: 0, Output: 0, CacheRead: 0, CacheWrite: 0}, reason: "", stopped: false} }
 
 // Decode is d after event e and the deltas e gives. An error event fails
-// as its type says; an event whose data is not the API's JSON fails
+// as its type says; an event whose data is not the API's JSON, or holds a
+// member this decoder reads with a value of another kind, fails
 // InvalidResponse.
 func Decode(d Decoding, e http.ServerEvent) (Decoding, []llm.Delta) fails llm.RateLimited | llm.Overloaded | llm.Unauthorized | llm.Refused | llm.Truncated | llm.Transport | llm.InvalidRequest | llm.InvalidResponse | llm.UnsupportedSchema {
 	if e.Event == "ping" {
 		return (d, []llm.Delta{})
 	}
-	let v = json.Decode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, e.Data) catch {
+	let v = json.Decode(json.Codec[wireEvent]{MaxBytes: 0, MaxDepth: 0}, e.Data) catch {
 	case _:
-		return llm.InvalidResponse{Reason: "anthropic: an event's data is not JSON: " + e.Event}
+		return llm.InvalidResponse{Reason: "anthropic: an event's data is not the API's JSON: " + e.Event}
 	}
-	let kind = text(member(v, "type"))
+	let kind = v.Type
 	if kind == "error" {
-		let x = member(v, "error")
-		return try raised(streamError(text(member(x, "type")), text(member(x, "message"))))
+		match v.Error {
+		case json.Present[wireError] as x:
+			return try raised(streamError(x.Value.Type, x.Value.Message))
+		case json.Absent:
+			return try raised(streamError("", ""))
+		}
 	}
 	if kind == "message_start" {
-		return (Decoding{blocks: d.blocks, usage: used(d.usage, member(member(v, "message"), "usage")), reason: d.reason, stopped: d.stopped}, []llm.Delta{})
+		match v.Message {
+		case json.Present[wireMessage] as m:
+			return (Decoding{blocks: d.blocks, usage: used(d.usage, m.Value.Usage), reason: d.reason, stopped: d.stopped}, []llm.Delta{})
+		case json.Absent:
+			return (d, []llm.Delta{})
+		}
 	}
 	if kind == "message_delta" {
-		let reason = text(member(member(v, "delta"), "stop_reason"))
-		return (Decoding{blocks: d.blocks, usage: used(d.usage, member(v, "usage")), reason: if reason == "" { d.reason } else { reason }, stopped: d.stopped}, []llm.Delta{})
+		let reason = match v.Delta {
+		case json.Present[wireDelta] as x:
+			match x.Value.StopReason {
+			case json.Present[json.Nullable[string]] as r:
+				match r.Value {
+				case json.NonNull[string] as t:
+					t.Value
+				case json.Null:
+					""
+				}
+			case json.Absent:
+				""
+			}
+		case json.Absent:
+			""
+		}
+		return (Decoding{blocks: d.blocks, usage: used(d.usage, v.Usage), reason: if reason == "" { d.reason } else { reason }, stopped: d.stopped}, []llm.Delta{})
 	}
 	if kind == "message_stop" {
 		return (Decoding{blocks: d.blocks, usage: d.usage, reason: d.reason, stopped: true}, []llm.Delta{})
 	}
-	let i = count(member(v, "index"))
+	let i = or(v.Index, 0)
 	if kind == "content_block_start" {
-		let b = member(v, "content_block")
-		let bk = text(member(b, "type"))
+		let b = or(v.ContentBlock, wireBlock{Type: "", Id: json.Absent, Name: json.Absent, Text: json.Absent})
 		let mut blocks = d.blocks
 		for _ in len(blocks)..i+1 {
 			blocks = blocks.Append(OtherBlock)
 		}
-		if bk == "tool_use" {
+		if b.Type == "tool_use" {
 			blocks[i] = CallBlock{Args: false}
-			return (Decoding{blocks: blocks, usage: d.usage, reason: d.reason, stopped: d.stopped}, []llm.Delta{llm.CallStart{Index: i, Id: text(member(b, "id")), Name: text(member(b, "name"))}})
+			return (Decoding{blocks: blocks, usage: d.usage, reason: d.reason, stopped: d.stopped}, []llm.Delta{llm.CallStart{Index: i, Id: or(b.Id, ""), Name: or(b.Name, "")}})
 		}
-		blocks[i] = if bk == "text" { TextBlock } else { if bk == "thinking" { ThinkingBlock } else { OtherBlock } }
-		let first = text(member(b, "text"))
-		return (Decoding{blocks: blocks, usage: d.usage, reason: d.reason, stopped: d.stopped}, if bk == "text" && first != "" { []llm.Delta{llm.Text{Text: first}} } else { []llm.Delta{} })
+		blocks[i] = if b.Type == "text" { TextBlock } else { if b.Type == "thinking" { ThinkingBlock } else { OtherBlock } }
+		let first = or(b.Text, "")
+		return (Decoding{blocks: blocks, usage: d.usage, reason: d.reason, stopped: d.stopped}, if b.Type == "text" && first != "" { []llm.Delta{llm.Text{Text: first}} } else { []llm.Delta{} })
 	}
 	if kind == "content_block_delta" {
-		let x = member(v, "delta")
-		let dk = text(member(x, "type"))
+		let x = match v.Delta {
+		case json.Present[wireDelta] as p:
+			p.Value
+		case json.Absent:
+			return (d, []llm.Delta{})
+		}
+		let dk = or(x.Type, "")
 		if dk == "text_delta" {
-			return (d, []llm.Delta{llm.Text{Text: text(member(x, "text"))}})
+			return (d, []llm.Delta{llm.Text{Text: or(x.Text, "")}})
 		}
 		if dk == "thinking_delta" {
-			return (d, []llm.Delta{llm.Reasoning{Text: text(member(x, "thinking"))}})
+			return (d, []llm.Delta{llm.Reasoning{Text: or(x.Thinking, "")}})
 		}
 		if dk == "input_json_delta" {
-			let part = text(member(x, "partial_json"))
+			let part = or(x.PartialJSON, "")
 			if part == "" || i >= len(d.blocks) {
 				return (d, []llm.Delta{})
 			}
@@ -97,6 +126,55 @@ func Decode(d Decoding, e http.ServerEvent) (Decoding, []llm.Delta) fails llm.Ra
 		}
 	}
 	(d, []llm.Delta{})
+}
+
+// wireEvent is the members of an event's data that Decode reads; the
+// derived codec skips every other member, so the data is read once into
+// these fields and no tree of it is built.
+type wireEvent {
+	Type         string,
+	Index        json.Optional[int],
+	Message      json.Optional[wireMessage],
+	ContentBlock json.Optional[wireBlock] "content_block",
+	Delta        json.Optional[wireDelta],
+	Usage        json.Optional[wireUsage],
+	Error        json.Optional[wireError],
+}
+
+// wireMessage is message_start's message, of which Decode reads the usage.
+type wireMessage { Usage json.Optional[wireUsage] }
+
+// wireBlock is content_block_start's block.
+type wireBlock { Type string, Id json.Optional[string], Name json.Optional[string], Text json.Optional[string] }
+
+// wireDelta is a content_block_delta's delta, or message_delta's.
+type wireDelta {
+	Type        json.Optional[string],
+	Text        json.Optional[string],
+	Thinking    json.Optional[string],
+	PartialJSON json.Optional[string] "partial_json",
+	StopReason  json.Optional[json.Nullable[string]] "stop_reason",
+}
+
+// wireUsage is the counts an event reports; a count may be null.
+type wireUsage {
+	Input      json.Optional[json.Nullable[int]] "input_tokens",
+	Output     json.Optional[json.Nullable[int]] "output_tokens",
+	CacheRead  json.Optional[json.Nullable[int]] "cache_read_input_tokens",
+	CacheWrite json.Optional[json.Nullable[int]] "cache_creation_input_tokens",
+}
+
+// wireError is an error event's error.
+type wireError { Type string, Message string }
+
+// or is o's value, or d when o is absent.
+func or[T](o json.Optional[T], d T) T {
+	match o {
+	case json.Present[T] as p:
+		p.Value
+	case json.Absent:
+		d
+	}
 }
 
 // Finish is the turn of a stream that ended after the events d holds,
@@ -121,19 +199,30 @@ func Finish(d Decoding, ds []llm.Delta) llm.Turn fails llm.Truncated | llm.Inval
 	llm.Turn{Text: f.Text, Calls: f.Calls, Stop: StopOf(d.reason), Usage: d.usage}
 }
 
-// used is u with each count v reports: message_start reports the input,
+// used is u with each count o reports: message_start reports the input,
 // message_delta the output so far (and, from 2025, the input again), so
 // the last report of each count is its value.
-func used(u llm.Usage, v json.Value) llm.Usage {
-	llm.Usage{Input: counted(u.Input, member(v, "input_tokens")), Output: counted(u.Output, member(v, "output_tokens")), CacheRead: counted(u.CacheRead, member(v, "cache_read_input_tokens")), CacheWrite: counted(u.CacheWrite, member(v, "cache_creation_input_tokens"))}
+func used(u llm.Usage, o json.Optional[wireUsage]) llm.Usage {
+	match o {
+	case json.Present[wireUsage] as p:
+		let v = p.Value
+		llm.Usage{Input: counted(u.Input, v.Input), Output: counted(u.Output, v.Output), CacheRead: counted(u.CacheRead, v.CacheRead), CacheWrite: counted(u.CacheWrite, v.CacheWrite)}
+	case json.Absent:
+		u
+	}
 }
 
-// counted is v's count, or was when v is not a number.
-func counted(was int, v json.Value) int {
-	match v {
-	case json.Num:
-		count(v)
-	case json.Null, json.Boolean, json.Str, json.Array, json.Object:
+// counted is the count o reports, or was when it is absent or null.
+func counted(was int, o json.Optional[json.Nullable[int]]) int {
+	match o {
+	case json.Present[json.Nullable[int]] as p:
+		match p.Value {
+		case json.NonNull[int] as n:
+			n.Value
+		case json.Null:
+			was
+		}
+	case json.Absent:
 		was
 	}
 }

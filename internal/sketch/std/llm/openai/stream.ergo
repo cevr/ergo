@@ -33,50 +33,142 @@ func Decode(d Decoding, e http.ServerEvent) (Decoding, []llm.Delta) fails llm.Ra
 	if e.Data == Terminal {
 		return (Decoding{open: d.open, usage: d.usage, reason: d.reason, refused: d.refused, done: true}, ends(d))
 	}
-	let v = json.Decode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, e.Data) catch {
+	let v = json.Decode(json.Codec[wireChunk]{MaxBytes: 0, MaxDepth: 0}, e.Data) catch {
 	case _:
-		return llm.InvalidResponse{Reason: "openai: an event's data is not JSON"}
+		return llm.InvalidResponse{Reason: "openai: an event's data is not the API's JSON"}
 	}
-	let x = member(v, "error")
-	if x != json.Null {
-		return try raised(streamError(text(member(x, "type")), text(member(x, "code")), text(member(x, "message"))))
+	match v.Error {
+	case json.Present[json.Nullable[wireError]] as p:
+		match p.Value {
+		case json.NonNull[wireError] as x:
+			return try raised(streamError(given(x.Value.Type, ""), given(x.Value.Code, ""), given(x.Value.Message, "")))
+		case json.Null:
+		}
+	case json.Absent:
 	}
-	let u = member(v, "usage")
-	let used = if u == json.Null { d.usage } else { usage(u) }
-	let choices = items(member(v, "choices"))
+	let used = match v.Usage {
+	case json.Present[json.Nullable[wireUsage]] as p:
+		match p.Value {
+		case json.NonNull[wireUsage] as u:
+			chunkUsage(u.Value)
+		case json.Null:
+			d.usage
+		}
+	case json.Absent:
+		d.usage
+	}
+	let choices = given(v.Choices, []wireChoice{})
 	if len(choices) == 0 {
 		return (Decoding{open: d.open, usage: used, reason: d.reason, refused: d.refused, done: d.done}, []llm.Delta{})
 	}
-	let delta = member(choices[0], "delta")
+	let delta = given(choices[0].Delta, wireDelta{Content: json.Absent, Refusal: json.Absent, ToolCalls: json.Absent})
 	let mut out = []llm.Delta{}
-	let said = text(member(delta, "content"))
+	let said = given(delta.Content, "")
 	if said != "" {
 		out = out.Append(llm.Text{Text: said})
 	}
-	let refusal = text(member(delta, "refusal"))
+	let refusal = given(delta.Refusal, "")
 	if refusal != "" {
 		out = out.Append(llm.Text{Text: refusal})
 	}
 	let mut open = d.open
-	for t in items(member(delta, "tool_calls")) {
-		let i = count(member(t, "index"))
-		let f = member(t, "function")
-		let id = text(member(t, "id"))
+	for t in given(delta.ToolCalls, []wireCall{}) {
+		let i = match t.Index {
+		case json.Present[int] as n:
+			n.Value
+		case json.Absent:
+			0
+		}
+		let f = given(t.Function, wireFunction{Name: json.Absent, Arguments: json.Absent})
+		let id = given(t.Id, "")
 		if id != "" {
 			open = open.Append(i)
-			out = out.Append(llm.CallStart{Index: i, Id: id, Name: text(member(f, "name"))})
+			out = out.Append(llm.CallStart{Index: i, Id: id, Name: given(f.Name, "")})
 		}
-		let args = text(member(f, "arguments"))
+		let args = given(f.Arguments, "")
 		if args != "" {
 			out = out.Append(llm.CallArgs{Index: i, Text: args})
 		}
 	}
-	let reason = text(member(choices[0], "finish_reason"))
+	let reason = given(choices[0].FinishReason, "")
 	let next = Decoding{open: open, usage: used, reason: if reason == "" { d.reason } else { reason }, refused: d.refused || refusal != "", done: d.done}
 	if reason == "" {
 		return (next, out)
 	}
 	(Decoding{open: []int{}, usage: next.usage, reason: next.reason, refused: next.refused, done: next.done}, out.Concat(ends(next)))
+}
+
+// wireChunk is the members of a chunk that Decode reads; the derived
+// codec skips every other member, so the data is read once into these
+// fields and no tree of it is built. The API writes null for a member
+// it has no value for, as it writes none.
+type wireChunk {
+	Choices json.Optional[json.Nullable[[]wireChoice]],
+	Usage   json.Optional[json.Nullable[wireUsage]],
+	Error   json.Optional[json.Nullable[wireError]],
+}
+
+// wireChoice is a chunk's choice.
+type wireChoice {
+	Delta        json.Optional[json.Nullable[wireDelta]],
+	FinishReason json.Optional[json.Nullable[string]] "finish_reason",
+}
+
+// wireDelta is a choice's delta.
+type wireDelta {
+	Content   json.Optional[json.Nullable[string]],
+	Refusal   json.Optional[json.Nullable[string]],
+	ToolCalls json.Optional[json.Nullable[[]wireCall]] "tool_calls",
+}
+
+// wireCall is a part of a call, named by its index.
+type wireCall {
+	Index    json.Optional[int],
+	Id       json.Optional[json.Nullable[string]],
+	Function json.Optional[json.Nullable[wireFunction]],
+}
+
+// wireFunction is a call part's name and arguments.
+type wireFunction { Name json.Optional[json.Nullable[string]], Arguments json.Optional[json.Nullable[string]] }
+
+// wireUsage is the last chunk's counts.
+type wireUsage {
+	Prompt     json.Optional[json.Nullable[int]] "prompt_tokens",
+	Completion json.Optional[json.Nullable[int]] "completion_tokens",
+	Details    json.Optional[json.Nullable[wireDetails]] "prompt_tokens_details",
+}
+
+// wireDetails is the prompt's counts in detail, of which the client reads
+// the cached.
+type wireDetails { Cached json.Optional[json.Nullable[int]] "cached_tokens" }
+
+// wireError is an error chunk's error.
+type wireError {
+	Type    json.Optional[json.Nullable[string]],
+	Code    json.Optional[json.Nullable[string]],
+	Message json.Optional[json.Nullable[string]],
+}
+
+// given is o's value, or d when o is absent or null.
+func given[T](o json.Optional[json.Nullable[T]], d T) T {
+	match o {
+	case json.Present[json.Nullable[T]] as p:
+		match p.Value {
+		case json.NonNull[T] as v:
+			v.Value
+		case json.Null:
+			d
+		}
+	case json.Absent:
+		d
+	}
+}
+
+// chunkUsage is the usage u counts: the input is the prompt's tokens less
+// the cached, which are CacheRead.
+func chunkUsage(u wireUsage) llm.Usage {
+	let cached = given(given(u.Details, wireDetails{Cached: json.Absent}).Cached, 0)
+	llm.Usage{Input: given(u.Prompt, 0) - cached, Output: given(u.Completion, 0), CacheRead: cached, CacheWrite: 0}
 }
 
 // ends is the end of each call d holds open, in the order they started.
