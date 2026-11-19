@@ -74,3 +74,16 @@ test AlignedColumnsKeepTheLaws {
 	}
 	assert bad.String() == ""
 }
+
+// TightOperatorsKeepTheLaws: a unary operator on a unary operand is
+// written tight, so two whose bytes would lex as one token (- -a as --a)
+// need the printer's blank. The generated domain reaches this only at some
+// seeds (sh-synth-merges-operator survived seed 2 there).
+test TightOperatorsKeepTheLaws {
+	let mut bad = strings.NewBuilder()
+	for src in []string{"let s = - -a\n", "let s = f(- -a)\n"} {
+		assert formats(src)
+		bad.WriteString(broken("tight", src))
+	}
+	assert bad.String() == ""
+}

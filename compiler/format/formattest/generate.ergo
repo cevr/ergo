@@ -453,7 +453,8 @@ func decl(g mut Gen) {
 		// A bracket list may mark a constraint lent, which the Go test
 		// reached only through the repository's sources (examples/vt).
 		g.w("func " + g.pick([]string{"", "(p *Point) "}) + g.name() + g.pick([]string{"", "[T any, U comparable]", "[S lent Screen]"}) + "(")
-		g.list(func() { g.w(g.name() + " " + g.typeName()) })
+		// A parameter may take a mode word (grammar, Declarations 13).
+		g.list(func() { g.w(g.name() + " " + g.pick([]string{"", "", "own ", "mut "}) + g.typeName()) })
 		g.w(")" + g.pick([]string{"", " int", " (int, string)", " int fails A | B", " int fails A needs B | go.Foreign", " func() int"}) + " {")
 		g.block()
 	}
