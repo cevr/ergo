@@ -13,11 +13,14 @@ import (
 	"runtime"
 	"sort"
 	"strings"
+	"sync/atomic"
+	"syscall"
 	"testing"
 
 	"ergo.local/prototype/internal/proclimit"
 	"ergo.local/prototype/internal/sketch/check"
 	"ergo.local/prototype/internal/sketch/syntax"
+	"ergo.local/prototype/internal/testwait"
 )
 
 // The test harness: check a source with the real checker, lower it, and
@@ -379,7 +382,47 @@ func runBounded(t testing.TB, cmd *exec.Cmd) error {
 	if dispatchCheck != "" {
 		return runTwins(cmd, limit)
 	}
-	return proclimit.Run(cmd, limit)
+	return runWatched(t, cmd, limit)
+}
+
+// runWatched is proclimit.Run with a watchdog at the test's deadline
+// (testwait.End): a program still running then is killed with its process
+// group, and the test fails naming it, before go test's -timeout stops the
+// binary. A program that outlives the binary (a -timeout, a kill) ends by
+// its parent-death signal on Linux (proclimit, dieWithStarter). Darwin has
+// none (no prctl PR_SET_PDEATHSIG): there the watchdog ends a program that
+// hangs while the binary lives, and one whose binary is killed outright
+// runs on (a gap: the macOS check runs these tests on a dev machine, not
+// the shared host).
+func runWatched(t testing.TB, cmd *exec.Cmd, limit uint64) error {
+	t.Helper()
+	group := cmd.SysProcAttr == nil
+	if group {
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	}
+	watch := proclimit.Watch(cmd)
+	if err := proclimit.Start(cmd, limit); err != nil {
+		return err
+	}
+	pid := cmd.Process.Pid
+	var hung atomic.Bool
+	stop := func() bool { return true }
+	if d, ok := t.(testwait.T); ok {
+		stop = testwait.AfterFunc(d, func() {
+			hung.Store(true)
+			if group {
+				_ = syscall.Kill(-pid, syscall.SIGKILL)
+			} else {
+				_ = syscall.Kill(pid, syscall.SIGKILL)
+			}
+		})
+	}
+	err := cmd.Wait()
+	stop()
+	if hung.Load() {
+		t.Errorf("program %s %q still ran at the test's deadline: killed it and its process group", cmd.Path, cmd.Args[1:])
+	}
+	return proclimit.Check(cmd.Path, limit, err, watch.Stderr())
 }
 
 func firstLines(s string, n int) string {

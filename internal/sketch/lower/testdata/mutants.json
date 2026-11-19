@@ -6363,6 +6363,7 @@
       "killers": [
         "internal/sketch/lower:TestLinkedRuntimeHoldsEveryImport"
       ]
-    }
+    },
+    {"name":"program-watchdog-dropped","origin":"wf10 LY PROC-LEAK","file":"internal/sketch/lower/support_test.go","from":"\tif d, ok := t.(testwait.T); ok {\n","to":"\tif d, ok := t.(testwait.T); ok && false {\n","rule":"A program a test runs that still runs at the test's deadline is killed with its process group and named in the failure (runWatched), before go test's -timeout panic names no program.","killers":["lower:TestHungProgramIsNamed"]}
   ]
 }
