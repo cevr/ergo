@@ -1,0 +1,307 @@
+// The Chat Completions API's JSON: the body a request sends and the
+// completion a reply holds.
+
+import json
+import llm
+import strconv
+import strings
+
+// Body is the JSON body that asks model for r, with at most maxTokens
+// tokens: the system text as the first message, the transcript as
+// messages (a call's results go back as tool messages naming their
+// calls), the tools as functions with their schemas, the tool choice, and
+// a JSON reply format as a strict json_schema. It is a value of its
+// arguments: no I/O, no clock (RequestIsPure). A transcript that Valid
+// refuses, a call's arguments or a schema that is not JSON, and an empty
+// transcript fail InvalidRequest.
+func Body(r llm.Request, model string, maxTokens int) string fails llm.InvalidRequest {
+	if len(r.Messages) == 0 {
+		return llm.InvalidRequest{Reason: "openai: a request needs a message"}
+	}
+	if !llm.Valid(r.Messages) {
+		return llm.InvalidRequest{Reason: "openai: a result answers no call of the message before it, or a call is not answered"}
+	}
+	let mut out = []string{"{\"model\":", quote(model), ",\"max_completion_tokens\":", strconv.Itoa(maxTokens), ",\"messages\":["}
+	let mut first = true
+	if r.System != "" {
+		out = out.Append("{\"role\":\"system\",\"content\":" + quote(r.System) + "}")
+		first = false
+	}
+	for m in r.Messages {
+		out = out.Append(if first { "" } else { "," }).Append(try entry(m))
+		first = false
+	}
+	out = out.Append("]")
+	if len(r.Tools) > 0 {
+		out = out.Append(",\"tools\":[")
+		for i, t in r.Tools {
+			let schema = if t.Input == "" { "{\"type\":\"object\"}" } else { try raw(t.Input, "the schema of tool "+t.Name) }
+			out = out.Append(if i > 0 { "," } else { "" }).Append("{\"type\":\"function\",\"function\":{\"name\":").Append(quote(t.Name)).Append(",\"description\":").Append(quote(t.Description)).Append(",\"parameters\":").Append(schema).Append("}}")
+		}
+		out = out.Append("],\"tool_choice\":").Append(choice(r.Choice))
+	}
+	match r.Format {
+	case llm.JSON as j:
+		out = out.Append(",\"response_format\":{\"type\":\"json_schema\",\"json_schema\":{\"name\":\"reply\",\"strict\":true,\"schema\":").Append(try raw(j.Schema, "the reply's schema")).Append("}}")
+	case llm.Prose:
+	}
+	strings.Join(out.Append("}"), "")
+}
+
+// entry is the message of m: the user's text, the assistant's text (null
+// when it said none) and calls (each call's arguments as a JSON string,
+// the API's form), or a tool message naming the call it answers.
+func entry(m llm.Message) string fails llm.InvalidRequest {
+	match m {
+	case llm.User as u:
+		"{\"role\":\"user\",\"content\":" + quote(u.Text) + "}"
+	case llm.Assistant as a:
+		let content = if a.Text == "" { "null" } else { quote(a.Text) }
+		if len(a.Calls) == 0 {
+			return "{\"role\":\"assistant\",\"content\":" + content + "}"
+		}
+		let mut calls = []string{}
+		for c in a.Calls {
+			let args = if c.Arguments == "" { "{}" } else { try raw(c.Arguments, "the arguments of call "+c.Id) }
+			calls = calls.Append("{\"id\":" + quote(c.Id) + ",\"type\":\"function\",\"function\":{\"name\":" + quote(c.Name) + ",\"arguments\":" + quote(args) + "}}")
+		}
+		"{\"role\":\"assistant\",\"content\":" + content + ",\"tool_calls\":[" + strings.Join(calls, ",") + "]}"
+	case llm.Result as x:
+		"{\"role\":\"tool\",\"tool_call_id\":" + quote(x.CallId) + ",\"content\":" + quote(x.Text) + "}"
+	}
+}
+
+// choice is the tool_choice of c.
+func choice(c llm.Choice) string {
+	match c {
+	case llm.Auto:
+		"\"auto\""
+	case llm.NoTools:
+		"\"none\""
+	case llm.AnyTool:
+		"\"required\""
+	case llm.Named as n:
+		"{\"type\":\"function\",\"function\":{\"name\":" + quote(n.Name) + "}}"
+	}
+}
+
+// quote is s as a JSON string.
+func quote(s string) string { json.Encode(json.Codec[string]{MaxBytes: 0, MaxDepth: 0}, s) }
+
+// raw is text, which must be one JSON value, written again by the
+// encoder; what names it goes in the failure.
+func raw(text string, what string) string fails llm.InvalidRequest {
+	let c = json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}
+	let v = json.Decode(c, text) catch {
+	case _:
+		return llm.InvalidRequest{Reason: "openai: " + what + " is not JSON"}
+	}
+	json.Encode(c, v)
+}
+
+// Parse is the turn a completion holds: its first choice's text (or its
+// refusal, which stops Blocked), its tool calls (the arguments as the
+// API's text), why it finished and what it used. A body that is not a
+// completion, or that gives two calls one id, fails InvalidResponse.
+func Parse(body string) llm.Turn fails llm.InvalidResponse {
+	let v = json.Decode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, body) catch {
+	case _:
+		return llm.InvalidResponse{Reason: "openai: the reply is not JSON"}
+	}
+	let choices = items(member(v, "choices"))
+	if len(choices) == 0 {
+		return llm.InvalidResponse{Reason: "openai: the reply has no choice"}
+	}
+	let m = member(choices[0], "message")
+	let mut calls = []llm.Call{}
+	for c in items(member(m, "tool_calls")) {
+		let id = text(member(c, "id"))
+		for other in calls {
+			if other.Id == id {
+				return llm.InvalidResponse{Reason: "openai: two calls have the id " + id}
+			}
+		}
+		let f = member(c, "function")
+		calls = calls.Append(llm.Call{Id: id, Name: text(member(f, "name")), Arguments: text(member(f, "arguments"))})
+	}
+	let refusal = text(member(m, "refusal"))
+	let stop = if refusal != "" { llm.Blocked } else { FinishOf(text(member(choices[0], "finish_reason"))) }
+	llm.Turn{Text: if refusal != "" { refusal } else { text(member(m, "content")) }, Calls: calls, Stop: stop, Usage: usage(member(v, "usage"))}
+}
+
+// usage is the Usage a usage object reports: the prompt's tokens less the
+// cached ones are Input (as Anthropic counts it), the cached ones
+// CacheRead, the completion's Output; the API reports no cache writes.
+func usage(u json.Value) llm.Usage {
+	let cached = count(member(member(u, "prompt_tokens_details"), "cached_tokens"))
+	llm.Usage{Input: count(member(u, "prompt_tokens")) - cached, Output: count(member(u, "completion_tokens")), CacheRead: cached, CacheWrite: 0}
+}
+
+// FinishOf is the stop a finish_reason names: length is Length,
+// tool_calls (and the older function_call) ToolUse, content_filter
+// Blocked, and stop or a reason this client does not know Ended.
+func FinishOf(reason string) llm.Stop {
+	if reason == "length" {
+		return llm.Length
+	}
+	if reason == "tool_calls" || reason == "function_call" {
+		return llm.ToolUse
+	}
+	if reason == "content_filter" {
+		return llm.Blocked
+	}
+	llm.Ended
+}
+
+// member is the value of key in object v, or Null.
+func member(v json.Value, key string) json.Value {
+	match v {
+	case json.Object as o:
+		for m in o.Members {
+			if m.Key == key {
+				return m.Value
+			}
+		}
+		json.Null
+	case json.Null, json.Boolean, json.Num, json.Str, json.Array:
+		json.Null
+	}
+}
+
+// items is the elements of array v, or none.
+func items(v json.Value) []json.Value {
+	match v {
+	case json.Array as a:
+		a.Items
+	case json.Null, json.Boolean, json.Num, json.Str, json.Object:
+		[]json.Value{}
+	}
+}
+
+// text is string v, or "".
+func text(v json.Value) string {
+	match v {
+	case json.Str as s:
+		s.Value
+	case json.Null, json.Boolean, json.Num, json.Array, json.Object:
+		""
+	}
+}
+
+// count is integer v, or 0.
+func count(v json.Value) int {
+	match v {
+	case json.Num as n:
+		strconv.Atoi(json.Wire(n)) catch {
+		case _:
+			0
+		}
+	case json.Null, json.Boolean, json.Str, json.Array, json.Object:
+		0
+	}
+}
+
+// RequestCarriesTheTranscript: the body the client sends holds the system
+// text, then the transcript in order: the user's text, the model's text
+// (null when it said none) and calls (each call's id, name, and its
+// arguments as a JSON string), each result as a tool message naming its
+// call's id, then the user's next text.
+law RequestCarriesTheTranscript(drawnFirst string, drawnSaid string, drawn []string, drawnNext string) {
+	let first = short(drawnFirst)
+	let said = short(drawnSaid)
+	let next = short(drawnNext)
+	let names = two(drawn)
+	let mut calls = []llm.Call{}
+	let mut results = []llm.Message{}
+	for i, n in names {
+		calls = calls.Append(llm.Call{Id: "c\(i)", Name: n, Arguments: "{\"i\":\(i)}"})
+		results = results.Append(llm.Result{CallId: "c\(i)", Text: n, Failed: i%2 == 1})
+	}
+	let transcript = []llm.Message{llm.User{Text: first}, llm.Assistant{Text: said, Calls: calls}}.Concat(results).Append(llm.User{Text: next})
+	let r = llm.Request{System: "be brief", Messages: transcript, Tools: []llm.ToolSpec{}, Choice: llm.Auto, Format: llm.Prose, MaxTokens: 0}
+	let body = Body(r, "gpt-test", 64) catch {
+	case _:
+		return false
+	}
+	let c = json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}
+	let v = json.Decode(c, body) catch {
+	case _:
+		return false
+	}
+	let ms = items(member(v, "messages"))
+	if len(ms) != 4+len(names) || text(member(ms[0], "role")) != "system" || text(member(ms[0], "content")) != "be brief" || text(member(ms[1], "role")) != "user" || text(member(ms[1], "content")) != first || text(member(ms[2], "role")) != "assistant" {
+		return false
+	}
+	if member(ms[2], "content") != (if said == "" { json.Null } else { json.Str{Value: said} }) {
+		return false
+	}
+	let uses = items(member(ms[2], "tool_calls"))
+	if len(uses) != len(names) {
+		return false
+	}
+	for i, n in names {
+		let f = member(uses[i], "function")
+		let args = json.Decode(c, text(member(f, "arguments"))) catch {
+		case _:
+			return false
+		}
+		if text(member(uses[i], "id")) != "c\(i)" || text(member(f, "name")) != n || count(member(args, "i")) != i {
+			return false
+		}
+		let back = ms[3+i]
+		if text(member(back, "role")) != "tool" || text(member(back, "tool_call_id")) != "c\(i)" || text(member(back, "content")) != n {
+			return false
+		}
+	}
+	let last = ms[3+len(names)]
+	text(member(last, "role")) == "user" && text(member(last, "content")) == next
+}
+
+// RequestIsPure: Body is a value of the request alone, and its text is
+// one JSON object naming the model and the bound.
+law RequestIsPure(r llm.Request) {
+	let a = Body(r, "m", 8) catch {
+	case _:
+		return true
+	}
+	let b = Body(r, "m", 8) catch {
+	case _:
+		return false
+	}
+	let v = json.Decode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, a) catch {
+	case _:
+		return false
+	}
+	a == b && text(member(v, "model")) == "m" && count(member(v, "max_completion_tokens")) == 8
+}
+
+// FormatCarriesTheSchema: a JSON reply format sends its schema as a
+// strict json_schema response_format; prose sends none.
+law FormatCarriesTheSchema(fields []string, asJSON bool) {
+	let mut props = []string{}
+	for f in two(fields) {
+		props = props.Append(quote(f) + ":{\"type\":\"string\"}")
+	}
+	let schema = "{\"type\":\"object\",\"properties\":{" + strings.Join(props, ",") + "}}"
+	let format llm.ResponseFormat = if asJSON { llm.JSON{Schema: schema} } else { llm.Prose }
+	let r = llm.Request{System: "", Messages: []llm.Message{llm.User{Text: "q"}}, Tools: []llm.ToolSpec{}, Choice: llm.Auto, Format: format, MaxTokens: 0}
+	let c = json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}
+	let body = Body(r, "m", 8) catch {
+	case _:
+		return false
+	}
+	let v = json.Decode(c, body) catch {
+	case _:
+		return false
+	}
+	let rf = member(v, "response_format")
+	if !asJSON {
+		return rf == json.Null
+	}
+	let want = json.Decode(c, schema) catch {
+	case _:
+		return true
+	}
+	let js = member(rf, "json_schema")
+	text(member(rf, "type")) == "json_schema" && member(js, "schema") == want && member(js, "strict") == (json.Boolean{Value: true})
+}

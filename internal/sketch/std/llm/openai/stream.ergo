@@ -1,0 +1,166 @@
+// The Chat Completions API's event stream: data-only server-sent events,
+// each a chunk of the completion (its first choice's delta: content,
+// refusal, tool_calls by their index), a last chunk with the usage and no
+// choice (stream_options.include_usage), then the line `data: [DONE]`,
+// which is the stream's end and not JSON. A call's chunks name the call by
+// its index, so the calls of one turn may interleave; the API sends no
+// end of a call, so each ends when the choice finishes. Decoding is a
+// pure fold over the events: Stream feeds it what std's SSE reader gives,
+// a part of the body at a time.
+
+import http
+import json
+import llm
+
+// Decoding is a stream decoded so far: the indexes of the calls open, in
+// the order they started, the usage reported, the finish reason, whether
+// a refusal came, and whether [DONE] came.
+type Decoding { open []int, usage llm.Usage, reason string, refused bool, done bool }
+
+// NewDecoding is a stream before its first event.
+func NewDecoding() Decoding { Decoding{open: []int{}, usage: llm.Usage{Input: 0, Output: 0, CacheRead: 0, CacheWrite: 0}, reason: "", refused: false, done: false} }
+
+// Terminal is the data of the stream's last event.
+let Terminal = "[DONE]"
+
+// Decode is d after event e and the deltas e gives. A chunk that holds an
+// error fails as its type says; data that is neither [DONE] nor the API's
+// JSON fails InvalidResponse, and so does an event after [DONE].
+func Decode(d Decoding, e http.ServerEvent) (Decoding, []llm.Delta) fails llm.RateLimited | llm.Overloaded | llm.Unauthorized | llm.Refused | llm.Truncated | llm.Transport | llm.InvalidRequest | llm.InvalidResponse | llm.UnsupportedSchema {
+	if d.done {
+		return llm.InvalidResponse{Reason: "openai: an event after [DONE]"}
+	}
+	if e.Data == Terminal {
+		return (Decoding{open: d.open, usage: d.usage, reason: d.reason, refused: d.refused, done: true}, ends(d))
+	}
+	let v = json.Decode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, e.Data) catch {
+	case _:
+		return llm.InvalidResponse{Reason: "openai: an event's data is not JSON"}
+	}
+	let x = member(v, "error")
+	if x != json.Null {
+		return try raised(streamError(text(member(x, "type")), text(member(x, "code")), text(member(x, "message"))))
+	}
+	let u = member(v, "usage")
+	let used = if u == json.Null { d.usage } else { usage(u) }
+	let choices = items(member(v, "choices"))
+	if len(choices) == 0 {
+		return (Decoding{open: d.open, usage: used, reason: d.reason, refused: d.refused, done: d.done}, []llm.Delta{})
+	}
+	let delta = member(choices[0], "delta")
+	let mut out = []llm.Delta{}
+	let said = text(member(delta, "content"))
+	if said != "" {
+		out = out.Append(llm.Text{Text: said})
+	}
+	let refusal = text(member(delta, "refusal"))
+	if refusal != "" {
+		out = out.Append(llm.Text{Text: refusal})
+	}
+	let mut open = d.open
+	for t in items(member(delta, "tool_calls")) {
+		let i = count(member(t, "index"))
+		let f = member(t, "function")
+		let id = text(member(t, "id"))
+		if id != "" {
+			open = open.Append(i)
+			out = out.Append(llm.CallStart{Index: i, Id: id, Name: text(member(f, "name"))})
+		}
+		let args = text(member(f, "arguments"))
+		if args != "" {
+			out = out.Append(llm.CallArgs{Index: i, Text: args})
+		}
+	}
+	let reason = text(member(choices[0], "finish_reason"))
+	let next = Decoding{open: open, usage: used, reason: if reason == "" { d.reason } else { reason }, refused: d.refused || refusal != "", done: d.done}
+	if reason == "" {
+		return (next, out)
+	}
+	(Decoding{open: []int{}, usage: next.usage, reason: next.reason, refused: next.refused, done: next.done}, out.Concat(ends(next)))
+}
+
+// ends is the end of each call d holds open, in the order they started.
+func ends(d Decoding) []llm.Delta {
+	let mut out = []llm.Delta{}
+	for i in d.open {
+		out = out.Append(llm.CallEnd{Index: i})
+	}
+	out
+}
+
+// Finish is the turn of a stream that ended after the events d holds,
+// whose deltas were ds: a stream with no [DONE] is Truncated with its
+// text, and one that ended with a call open, or with two calls of one
+// id, is a reply no client may take (InvalidResponse).
+func Finish(d Decoding, ds []llm.Delta) llm.Turn fails llm.Truncated | llm.InvalidResponse {
+	let f = llm.Fold(ds)
+	if !d.done {
+		return llm.Truncated{Text: f.Text}
+	}
+	if len(f.Open) > 0 {
+		return llm.InvalidResponse{Reason: "openai: the completion ended with a call open"}
+	}
+	for i, a in f.Calls {
+		for b in f.Calls[i+1:] {
+			if a.Id == b.Id {
+				return llm.InvalidResponse{Reason: "openai: two calls have the id " + a.Id}
+			}
+		}
+	}
+	llm.Turn{Text: f.Text, Calls: f.Calls, Stop: if d.refused { llm.Blocked } else { FinishOf(d.reason) }, Usage: d.usage}
+}
+
+// streamError is the failure an error chunk names.
+func streamError(kind string, code string, message string) llm.Failure {
+	let why = "openai: " + kind + ": " + message
+	if code == "rate_limit_exceeded" || kind == "rate_limit_error" {
+		return llm.RateLimited{After: None}
+	}
+	if kind == "server_error" || code == "server_error" {
+		return llm.Transport{Reason: why}
+	}
+	if kind == "invalid_request_error" {
+		return llm.InvalidRequest{Reason: why}
+	}
+	llm.Transport{Reason: why}
+}
+
+// raised is Decode failing with f.
+func raised(f llm.Failure) (Decoding, []llm.Delta) fails llm.RateLimited | llm.Overloaded | llm.Unauthorized | llm.Refused | llm.Truncated | llm.Transport | llm.InvalidRequest | llm.InvalidResponse | llm.UnsupportedSchema {
+	match f {
+	case llm.RateLimited as x:
+		x
+	case llm.Overloaded as x:
+		x
+	case llm.Unauthorized as x:
+		x
+	case llm.Refused as x:
+		x
+	case llm.Truncated as x:
+		x
+	case llm.Transport as x:
+		x
+	case llm.InvalidRequest as x:
+		x
+	case llm.InvalidResponse as x:
+		x
+	case llm.UnsupportedSchema as x:
+		x
+	}
+}
+
+// Streamed is body with "stream": true and the usage asked for in the
+// last chunk.
+func Streamed(body string) string { body[0:len(body)-1] + ",\"stream\":true,\"stream_options\":{\"include_usage\":true}}" }
+
+// statuses is every status: the stream's sink takes each body, so a
+// refused request keeps its headers (a 429's retry-after; gent gap 12).
+let statuses = allStatuses()
+
+func allStatuses() []int {
+	let mut out = []int{}
+	for s in 100..600 {
+		out = out.Append(s)
+	}
+	out
+}

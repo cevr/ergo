@@ -1,0 +1,571 @@
+// Package openai is an llm.Model over OpenAI's Chat Completions API
+// (wf10 L5), the form most compatible servers speak: POST
+// /v1/chat/completions on an http.Net, the key as a bearer token, the
+// transcript as role-tagged messages, tools as functions, and each status
+// classed as one llm.Failure. Generate asks for the whole completion;
+// Stream asks for its event stream and decodes each chunk as std's SSE
+// reader gives it (stream.ergo's pure fold). It is the contract's second
+// vendor: nothing in llm.Request is one vendor's shape.
+//
+// Prior art: the Vercel AI SDK's @ai-sdk/openai (its chat message
+// conversion, finish-reason map and tool-call stream by index), the
+// openai SDKs' retry headers (retry-after-ms, retry-after), Effect's
+// @effect/ai-openai, and OpenAI's API reference
+// (https://platform.openai.com/docs/api-reference/chat,
+// /docs/guides/error-codes).
+
+import config
+import http
+import json
+import llm
+import strconv
+import strings
+import sync
+import utf8
+
+// Client is the Chat Completions API at the origin Net was made for, as
+// model Model, writing at most MaxTokens tokens a turn when the request
+// sets no bound. Key is the API key, held Redacted: it reaches only the
+// authorization header, and no failure's text holds it. A program binds
+// http.NewClient("https://api.openai.com", limits) as Net and reads Key
+// with config.LoadSecret; a test binds http.InMemory.
+type Client { Net http.Net, Key config.Redacted[string], Model string, MaxTokens int } implements llm.Model
+
+// Path is the API's path for a completion.
+let Path = "/v1/chat/completions"
+
+func Generate(c Client, r llm.Request) llm.Turn fails llm.RateLimited | llm.Overloaded | llm.Unauthorized | llm.Refused | llm.Truncated | llm.Transport | llm.InvalidRequest | llm.InvalidResponse | llm.UnsupportedSchema {
+	let body = try Body(r, c.Model, bound(c, r))
+	let key = c.Key.Reveal()
+	let response = c.Net.Send(request(key, body)) catch {
+	case http.RequestFailed as f:
+		return try llm.Raise(unsent(key, f.Cause))
+	}
+	if response.Status != 200 {
+		return try llm.Raise(refusal(key, response, response.Body))
+	}
+	try Parse(response.Body)
+}
+
+// Stream asks for the completion as events and gives put each delta as
+// its chunk arrives. Every status's body comes to the sink, so a refused
+// request keeps its headers and fails as Generate's would; a body that
+// ends before [DONE] is Truncated with the text that came.
+func Stream(c Client, r llm.Request, put func(d llm.Delta) fails llm.SinkFailed) llm.Turn fails llm.RateLimited | llm.Overloaded | llm.Unauthorized | llm.Refused | llm.Truncated | llm.Transport | llm.InvalidRequest | llm.InvalidResponse | llm.UnsupportedSchema | llm.SinkFailed {
+	let body = Streamed(try Body(r, c.Model, bound(c, r)))
+	let key = c.Key.Reveal()
+	let mut reader = http.NewEventReader()
+	let mut d = NewDecoding()
+	let mut ds = []llm.Delta{}
+	let mut head = []string{}
+	let mut kept = 0
+	let mut failed = []llm.Failure{}
+	let mut refused = false
+	let response = c.Net.SendInto(request(key, body), http.Statuses{Values: statuses}, func(part string) fails http.SinkFailed {
+		if kept < 4096 {
+			head = head.Append(part)
+			kept = kept + len(part)
+		}
+		let (next, events) = http.Feed(reader, part)
+		reader = next
+		for e in events {
+			let (after, out) = Decode(d, e) catch {
+			case f:
+				let failure llm.Failure = f
+				failed = failed.Append(failure)
+				return http.SinkFailed{Reason: "openai: the stream failed"}
+			}
+			d = after
+			for x in out {
+				put(x) catch {
+				case llm.SinkFailed:
+					refused = true
+					return http.SinkFailed{Reason: "openai: the caller's sink failed"}
+				}
+				ds = ds.Append(x)
+			}
+		}
+	}) catch {
+	case http.RequestFailed as f:
+		return try llm.Raise(unsent(key, f.Cause))
+	case http.StatusRefused:
+		Unreachable("openai: the stream's sink takes every status")
+	case http.SinkFailed:
+		if refused {
+			return llm.SinkFailed
+		}
+		if len(failed) > 0 {
+			return try llm.Raise(failed[0])
+		}
+		return llm.Transport{Reason: "openai: the stream stopped"}
+	}
+	if response.Status != 200 {
+		return try llm.Raise(refusal(key, response, strings.Join(head, "")))
+	}
+	match http.End(reader) {
+	case Some[http.Truncated]:
+		return llm.Truncated{Text: llm.Fold(ds).Text}
+	case None:
+	}
+	try Finish(d, ds)
+}
+
+// request is the POST of body with key as the bearer token.
+func request(key string, body string) http.Request {
+	http.Request{Method: "POST", Path: Path, Query: []http.Field{}, Header: []http.Field{http.Field{Name: "authorization", Value: "Bearer " + key}, http.Field{Name: "content-type", Value: "application/json"}}, Body: http.Buffered{Text: body}}
+}
+
+// bound is the most tokens a turn of r may have: the request's own when
+// it sets one, else the client's.
+func bound(c Client, r llm.Request) int { if r.MaxTokens > 0 { r.MaxTokens } else { c.MaxTokens } }
+
+// refusal is the failure of a response whose status is not 200, whose
+// body (or its first part, for a stream) is body.
+func refusal(key string, response http.Response, body string) llm.Failure {
+	let (code, message) = errorOf(body)
+	Classify(response.Status, wait(http.Header(response.Header, "retry-after-ms"), http.Header(response.Header, "retry-after")), code, hide(key, message))
+}
+
+// hide is text with each use of key written <key>: a server that echoes
+// the request, or a transport that names its header, never puts the key
+// in a failure.
+func hide(key string, text string) string {
+	if key == "" {
+		return text
+	}
+	strings.ReplaceAll(text, key, "<key>")
+}
+
+// unsent is the failure of a request the Net could not send: Transport,
+// with the key hidden from its reason.
+func unsent(key string, c http.Cause) llm.Failure {
+	llm.Transport{Reason: hide(key, "openai: the request failed: "+cause(c))}
+}
+
+// cause is the text of an http failure.
+func cause(c http.Cause) string {
+	match c {
+	case http.Refused as x:
+		"refused: " + x.Reason
+	case http.Transport as x:
+		x.Reason
+	case http.TooLarge as x:
+		"the response is longer than \(x.Limit) bytes"
+	case http.Malformed as x:
+		"malformed: " + x.Reason
+	}
+}
+
+// Classify is the failure a status means (OpenAI's error codes): 429 asks
+// to come back after the wait the headers name (RateLimited, Safe),
+// unless its code is insufficient_quota, a key that may not ask until
+// its account pays (Unauthorized); 503 is an overloaded API (Safe); 401
+// and 403 a key that may not ask; 408 a request that timed out
+// (Transport, Unknown); another 4xx a request the API will not take the
+// same way again; another 5xx may have done work (Transport, Unknown);
+// and any other status is a reply the client cannot read.
+func Classify(status int, after Option[int], code string, message string) llm.Failure {
+	let why = "openai: \(status): " + message
+	if status == 429 {
+		if code == "insufficient_quota" {
+			return llm.Unauthorized
+		}
+		return llm.RateLimited{After: after}
+	}
+	if status == 503 {
+		return llm.Overloaded
+	}
+	if status == 401 || status == 403 {
+		return llm.Unauthorized
+	}
+	if status == 408 {
+		return llm.Transport{Reason: why}
+	}
+	if status >= 400 && status < 500 {
+		return llm.InvalidRequest{Reason: why}
+	}
+	if status >= 500 && status < 600 {
+		return llm.Transport{Reason: why}
+	}
+	llm.InvalidResponse{Reason: why}
+}
+
+// wait is the wait the headers ask for, in milliseconds: retry-after-ms
+// when it is a count, else retry-after's count of seconds; a date or no
+// header is None (the openai SDKs read the two the same way).
+func wait(ms Option[string], s Option[string]) Option[int] {
+	match counted(ms) {
+	case Some[int] as n:
+		return n
+	case None:
+	}
+	match counted(s) {
+	case Some[int] as n:
+		Some[int]{Value: n.Value * 1000}
+	case None:
+		None
+	}
+}
+
+// counted is the count h holds, or None.
+func counted(h Option[string]) Option[int] {
+	match h {
+	case None:
+		None
+	case Some[string] as s:
+		let n = strconv.Atoi(strings.TrimSpace(s.Value)) catch {
+		case _:
+			return None
+		}
+		if n < 0 { None } else { Some[int]{Value: n} }
+	}
+}
+
+// errorOf is the code and the message of an error body ({"error":
+// {"message": …, "type": …, "code": …}}), or no code and the body's first
+// 200 bytes.
+func errorOf(body string) (string, string) {
+	let head = body[0:if len(body) > 200 { 200 } else { len(body) }]
+	let v = json.Decode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, body) catch {
+	case _:
+		return ("", head)
+	}
+	let e = member(v, "error")
+	let message = text(member(e, "message"))
+	if e == json.Null {
+		return ("", head)
+	}
+	(text(member(e, "code")), text(member(e, "type")) + ": " + message)
+}
+
+// fake is a client of key over server.
+func fake(key string, server own func(r http.Request) http.Response) Client {
+	Client{Net: http.InMemory(server), Key: config.NewRedacted(key), Model: "gpt-test", MaxTokens: 64}
+}
+
+// ask is a request of one user message.
+func ask(text string) llm.Request {
+	llm.Request{System: "", Messages: []llm.Message{llm.User{Text: text}}, Tools: []llm.ToolSpec{}, Choice: llm.Auto, Format: llm.Prose, MaxTokens: 0}
+}
+
+// reasons is finish_reason values, by the stop each means.
+let reasons = []string{"stop", "length", "tool_calls", "content_filter", "function_call", "other"}
+
+// usageOf is the API's usage object that reports u: the prompt's tokens
+// count the cached ones.
+func usageOf(u llm.Usage) string {
+	"{\"prompt_tokens\":\(u.Input + u.CacheRead),\"completion_tokens\":\(u.Output),\"total_tokens\":\(u.Input + u.CacheRead + u.Output),\"prompt_tokens_details\":{\"cached_tokens\":\(u.CacheRead)}}"
+}
+
+// completion is the body of a completion that says text, calls each tool
+// of names (id "call_" + name, arguments {"n": i}), finishes for reason
+// and used u.
+func completion(text string, names []string, reason string, u llm.Usage) string {
+	let mut calls = []string{}
+	for i, n in names {
+		calls = calls.Append("{\"id\":" + quote("call_"+n) + ",\"type\":\"function\",\"function\":{\"name\":" + quote(n) + ",\"arguments\":" + quote("{\"n\":\(i)}") + "}}")
+	}
+	let content = if text == "" { "null" } else { quote(text) }
+	let tools = if len(names) == 0 { "" } else { ",\"tool_calls\":[" + strings.Join(calls, ",") + "]" }
+	"{\"id\":\"chatcmpl-1\",\"object\":\"chat.completion\",\"model\":\"gpt-test\",\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":" + content + ",\"refusal\":null" + tools + "},\"finish_reason\":" + quote(reason) + "}],\"usage\":" + usageOf(u) + "}"
+}
+
+// chunk is one event of a stream: a chunk whose first choice's delta is
+// delta and whose finish_reason is reason (null when "").
+func chunk(delta string, reason string) string {
+	data("{\"id\":\"chatcmpl-1\",\"object\":\"chat.completion.chunk\",\"model\":\"gpt-test\",\"choices\":[{\"index\":0,\"delta\":" + delta + ",\"finish_reason\":" + (if reason == "" { "null" } else { quote(reason) }) + "}]}")
+}
+
+// data is one data-only event.
+func data(d string) string { "data: " + d + "\n\n" }
+
+// events is the event stream of the completion completion(text, names,
+// reason, u) is: the role, the text, each call's start, then the calls'
+// arguments interleaved by index (the last call's first part first), the
+// finish, the usage chunk with no choice, and [DONE].
+func events(text string, names []string, reason string, u llm.Usage) string {
+	let mut out = []string{chunk("{\"role\":\"assistant\",\"content\":\"\"}", "")}
+	if text != "" {
+		out = out.Append(chunk("{\"content\":"+quote(text)+"}", ""))
+	}
+	for i, n in names {
+		out = out.Append(chunk("{\"tool_calls\":[{\"index\":\(i),\"id\":"+quote("call_"+n)+",\"type\":\"function\",\"function\":{\"name\":"+quote(n)+",\"arguments\":\"\"}}]}", ""))
+	}
+	let mut k = len(names) - 1
+	for _ in names {
+		out = out.Append(chunk("{\"tool_calls\":[{\"index\":\(k),\"function\":{\"arguments\":\"{\\\"n\\\":\"}}]}", ""))
+		k = k - 1
+	}
+	for i, _ in names {
+		out = out.Append(chunk("{\"tool_calls\":[{\"index\":\(i),\"function\":{\"arguments\":\"\(i)}\"}}]}", ""))
+	}
+	out = out.Append(chunk("{}", reason))
+	out = out.Append(data("{\"id\":\"chatcmpl-1\",\"object\":\"chat.completion.chunk\",\"model\":\"gpt-test\",\"choices\":[],\"usage\":" + usageOf(u) + "}"))
+	out = out.Append(data(Terminal))
+	strings.Join(out, "")
+}
+
+// streams is whether r asks for the event stream.
+func streams(r http.Request) bool {
+	match r.Body {
+	case http.Buffered as b:
+		strings.Contains(b.Text, "\"stream\":true")
+	case http.BodyTooLarge, http.BodyReadFailed:
+		false
+	}
+}
+
+// answer is the API's 200 answer to r of that completion: events when r
+// streams, else the completion.
+func answer(r http.Request, text string, names []string, reason string, u llm.Usage) http.Response {
+	if streams(r) {
+		return http.Response{Status: 200, Header: []http.Field{http.Field{Name: "content-type", Value: "text/event-stream"}}, Body: events(text, names, reason, u)}
+	}
+	ok(completion(text, names, reason, u))
+}
+
+// parts is a Net that answers status and body, in the parts the cuts
+// make (each cut taken modulo the body's length plus one; a cut at or
+// before the last one makes no part).
+type parts { status int, body string, cuts []int } implements http.Net
+
+func Send(p parts, r http.Request) http.Response fails http.RequestFailed { http.Response{Status: p.status, Header: []http.Field{}, Body: p.body} }
+
+func SendInto(p parts, r http.Request, accept http.Accept, put func(part string) fails http.SinkFailed) http.Response fails http.RequestFailed | http.StatusRefused | http.SinkFailed {
+	let n = len(p.body) + 1
+	let mut at = 0
+	for c in p.cuts {
+		let k = (c%n + n) % n
+		if k > at {
+			try put(p.body[at:k])
+			at = k
+		}
+	}
+	if at < len(p.body) {
+		try put(p.body[at:len(p.body)])
+	}
+	http.Response{Status: p.status, Header: []http.Field{}, Body: ""}
+}
+
+// over is the client of a Net that answers by p.
+func over(p parts) Client { Client{Net: p, Key: config.NewRedacted("k"), Model: "gpt-test", MaxTokens: 64} }
+
+// ChunkingDoesNotMatter: the parts the event stream comes in change
+// neither the deltas Stream gives nor its turn.
+law ChunkingDoesNotMatter(drawnText string, drawn []string, cuts []int) {
+	let body = events(short(drawnText), two(drawn), "tool_calls", llm.Usage{Input: 3, Output: 5, CacheRead: 1, CacheWrite: 0})
+	let mut whole = []llm.Delta{}
+	let mut cut = []llm.Delta{}
+	let a = over(parts{status: 200, body: body, cuts: []int{}}).Stream(ask("q"), func(d llm.Delta) fails llm.SinkFailed { whole = whole.Append(d) }) catch {
+	case llm.InvalidResponse:
+		return true
+	case _:
+		return false
+	}
+	let b = over(parts{status: 200, body: body, cuts: cuts}).Stream(ask("q"), func(d llm.Delta) fails llm.SinkFailed { cut = cut.Append(d) }) catch {
+	case _:
+		return false
+	}
+	a == b && whole == cut
+}
+
+// CutIsTruncated: a stream that ends before the [DONE] event ends fails
+// Truncated, holding a prefix of the text the completion says, and all of
+// it once the call's chunk came.
+law CutIsTruncated(drawnText string, at int) {
+	let text = short(drawnText)
+	let body = events(text, []string{"f"}, "tool_calls", llm.Usage{Input: 1, Output: 1, CacheRead: 0, CacheWrite: 0})
+	let k = (at%len(body) + len(body)) % len(body)
+	let head = body[0:k]
+	let _ = over(parts{status: 200, body: head, cuts: []int{}}).Stream(ask("q"), func(d llm.Delta) fails llm.SinkFailed {}) catch {
+	case llm.Truncated as t:
+		return strings.HasPrefix(text, t.Text) && (!strings.Contains(head, "\"tool_calls\"") || t.Text == text)
+	case _:
+		return false
+	}
+	false
+}
+
+// two is the first two of names, each short: the laws decode JSON in the
+// check-time evaluator, and more stays within no step budget (two calls
+// still show their order, their interleaving and a repeated id).
+func two(names []string) []string {
+	let mut out = []string{}
+	for n in names {
+		if len(out) < 2 {
+			out = out.Append(short(n))
+		}
+	}
+	out
+}
+
+// short is the first eight bytes of s, or "" when they cut a character.
+func short(s string) string {
+	let t = s[0:if len(s) > 8 { 8 } else { len(s) }]
+	if utf8.ValidString(t) { t } else { "" }
+}
+
+// ok is a 200 response with body.
+func ok(body string) http.Response { http.Response{Status: 200, Header: []http.Field{http.Field{Name: "content-type", Value: "application/json"}}, Body: body} }
+
+// ReplyIsTheTurn: a completion the API sends is the turn Generate gives:
+// its text, its calls in index order with their arguments, the stop its
+// finish_reason means and its usage (the cached tokens apart from the
+// prompt's); Stream gives deltas whose Fold is that turn, though the
+// calls' argument chunks interleave and [DONE] ends the stream. A
+// completion that gives two calls one id fails InvalidResponse, by both.
+// Each case asks by one operation, the drawn one.
+law ReplyIsTheTurn(drawnText string, drawn []string, reason int, u llm.Usage, streamed bool) {
+	let text = short(drawnText)
+	let names = two(drawn)
+	let why = reasons[(reason%len(reasons)+len(reasons))%len(reasons)]
+	let c = fake("k", func(r http.Request) http.Response { answer(r, text, names, why, u) })
+	let mut want = []llm.Call{}
+	let mut twice = false
+	for i, n in names {
+		for w in want {
+			twice = twice || w.Id == "call_"+n
+		}
+		want = want.Append(llm.Call{Id: "call_" + n, Name: n, Arguments: "{\"n\":\(i)}"})
+	}
+	let stop llm.Stop = if why == "length" { llm.Length } else { if why == "tool_calls" || why == "function_call" { llm.ToolUse } else { if why == "content_filter" { llm.Blocked } else { llm.Ended } } }
+	let mut ds = []llm.Delta{}
+	let put = func(d llm.Delta) fails llm.SinkFailed { ds = ds.Append(d) }
+	let g = if streamed { c.Stream(ask("q"), put) } else { c.Generate(ask("q")) } catch {
+	case llm.InvalidResponse:
+		return twice
+	case _:
+		return false
+	}
+	let folded = llm.Fold(ds)
+	!twice && g == llm.Turn{Text: text, Calls: want, Stop: stop, Usage: llm.Usage{Input: u.Input, Output: u.Output, CacheRead: u.CacheRead, CacheWrite: 0}} && (!streamed || folded.Text == text && folded.Calls == want && len(folded.Open) == 0)
+}
+
+// RequestCarriesTheKey: the client posts Body to Path with the key as the
+// bearer token.
+law RequestCarriesTheKey(key string) {
+	let r = ask("q")
+	let got = sync.NewRef(http.Request{Method: "", Path: "", Query: []http.Field{}, Header: []http.Field{}, Body: http.Buffered{Text: ""}})
+	let c = fake(key, func(q http.Request) http.Response {
+		got.Set(q)
+		ok(completion("done", []string{}, "stop", llm.Usage{Input: 0, Output: 0, CacheRead: 0, CacheWrite: 0}))
+	})
+	let _ = c.Generate(r) catch {
+	case _:
+		return false
+	}
+	let q = got.Get()
+	let body = Body(r, "gpt-test", 64) catch {
+	case _:
+		return false
+	}
+	q.Body == http.Buffered{Text: body} && q.Path == Path && q.Method == "POST" && http.Header(q.Header, "authorization") == Some[string]{Value: "Bearer " + key}
+}
+
+// listed is the statuses OpenAI's error codes name, and others of their
+// classes.
+let listed = []int{429, 503, 500, 502, 408, 400, 401, 403, 404, 409, 422, 201, 302}
+
+// drawnStatus is 429 for a quarter of the codes (its headers and codes
+// vary most), one of listed for another quarter, else any status from 100
+// to 599 but 200.
+func drawnStatus(code int) int {
+	let c = (code%10000 + 10000) % 10000
+	if c%4 == 0 {
+		return 429
+	}
+	if c%2 == 0 {
+		return listed[(c/2)%len(listed)]
+	}
+	let s = (c/2)%500 + 100
+	if s == 200 { 201 } else { s }
+}
+
+// StatusIsClassed: a refused request fails by its status's class: 429
+// RateLimited (Safe) with its wait in milliseconds (retry-after-ms, or
+// retry-after's seconds), unless its code is insufficient_quota
+// (Unauthorized); 503 Overloaded (Safe); 408 and another 5xx Unknown;
+// another 4xx Unsafe; and any other status a reply the client cannot
+// read (Unknown). Stream's failures are Generate's: its sink takes every
+// status, so a 429 keeps its headers (gent gap 12).
+law StatusIsClassed(code int, after int, streamed bool, quota bool) {
+	let status = drawnStatus(code)
+	let wait = (after%1000 + 1000) % 1000
+	let inMs = wait%2 == 0
+	let header = if inMs { http.Field{Name: "retry-after-ms", Value: "\(wait)"} } else { http.Field{Name: "retry-after", Value: "\(wait)"} }
+	let kind = if quota { "insufficient_quota" } else { "rate_limit_exceeded" }
+	let c = fake("k", func(r http.Request) http.Response {
+		http.Response{Status: status, Header: []http.Field{header}, Body: "{\"error\":{\"message\":\"no\",\"type\":\"some_error\",\"param\":null,\"code\":" + quote(kind) + "}}"}
+	})
+	let _ = if streamed { c.Stream(ask("q"), func(d llm.Delta) fails llm.SinkFailed {}) } else { c.Generate(ask("q")) } catch {
+	case llm.SinkFailed:
+		return false
+	case f:
+		let got llm.Failure = f
+		let class = llm.SafetyOf(got)
+		if status == 429 {
+			return got == if quota { llm.Unauthorized } else { llm.RateLimited{After: Some[int]{Value: if inMs { wait } else { wait * 1000 }}} }
+		}
+		if status == 503 {
+			return got == llm.Overloaded
+		}
+		if status >= 500 || status == 408 {
+			return class == llm.Unknown
+		}
+		if status >= 400 {
+			return class == llm.Unsafe
+		}
+		return class == llm.Unknown
+	}
+	false
+}
+
+// broken is a Net whose every request fails with reason.
+type broken { reason string } implements http.Net
+
+func Send(b broken, r http.Request) http.Response fails http.RequestFailed { http.RequestFailed{Cause: http.Transport{Reason: b.reason}} }
+
+func SendInto(b broken, r http.Request, accept http.Accept, put func(part string) fails http.SinkFailed) http.Response fails http.RequestFailed | http.StatusRefused | http.SinkFailed {
+	http.RequestFailed{Cause: http.Transport{Reason: b.reason}}
+}
+
+// said is every text a failure holds.
+func said(f llm.Failure) string {
+	match f {
+	case llm.RateLimited, llm.Overloaded, llm.Unauthorized:
+		""
+	case llm.Refused as x:
+		x.Reason
+	case llm.Truncated as x:
+		x.Text
+	case llm.Transport as x:
+		x.Reason
+	case llm.InvalidRequest as x:
+		x.Reason
+	case llm.InvalidResponse as x:
+		x.Reason
+	case llm.UnsupportedSchema as x:
+		x.Reason
+	}
+}
+
+// FailuresHideTheKey: no failure holds the key, though the server's error
+// message or the transport's reason quotes it.
+law FailuresHideTheKey(key string, code int) {
+	let secret = "sk-" + key
+	let status = (code%200+200)%200 + 400
+	let echo = fake(secret, func(r http.Request) http.Response {
+		http.Response{Status: status, Header: []http.Field{}, Body: "{\"error\":{\"message\":" + quote("Incorrect API key provided: "+secret) + ",\"type\":\"invalid_request_error\",\"param\":null,\"code\":\"invalid_api_key\"}}"}
+	})
+	let failing = Client{Net: broken{reason: "dial: authorization Bearer " + secret}, Key: config.NewRedacted(secret), Model: "gpt-test", MaxTokens: 64}
+	let mut hidden = true
+	for c in []Client{echo, failing} {
+		let _ = c.Generate(ask("q")) catch {
+		case f:
+			let failure llm.Failure = f
+			hidden = hidden && !strings.Contains(said(failure), secret)
+			continue
+		}
+	}
+	hidden
+}
