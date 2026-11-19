@@ -1,0 +1,13 @@
+# scripts/opcount: `llmbench bench chunks N` streams N text deltas in
+# completions of eight: each completion's chunk stream (the Chat
+# Completions API's, one body) asked of an openai.Client by Stream over a
+# Net in memory, each delta given to a sink (wf10 L5); the cost of one
+# token is the slope between the two sizes. The control is hand Go: the
+# body split at blank lines, each data line decoded by encoding/json
+# until [DONE], each content delta given to a sink. The floor is one pass
+# over the body's bytes.
+unit token
+sizes 20000 120000
+args bench chunks {n}
+control benchmarks/llm/testdata/control
+floor benchmarks/llm/testdata/floor

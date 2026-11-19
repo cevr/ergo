@@ -1,4 +1,4 @@
-// llmbench holds std llm's counted probes (wf10 L1 to L4), each with a hand Go
+// llmbench holds std llm's counted probes (wf10 L1 to L5), each with a hand Go
 // twin in ../../testdata/control and a floor in ../../testdata/floor; a
 // workload per kind in ../../KIND (go run ./scripts/opcount -control
 // -rounds 5 benchmarks/llm/KIND).
@@ -23,12 +23,17 @@
 // by Stream over a Net in memory, each delta given to a sink. One unit
 // is one token: the cost of a streamed token from its event's bytes to
 // the caller's sink.
+//
+// KIND chunks: as KIND stream, over openai.Client and the Chat
+// Completions API's chunk stream (eight content chunks, the finish, the
+// usage chunk and [DONE]).
 
 import config
 import http
 import llm
 import llm/anthropic
 import llm/memory
+import llm/openai
 import llm/recorded
 import os
 import schedule
@@ -108,7 +113,39 @@ func bench(kind string, n int) int needs Ambient {
 		}
 		t = t + got
 	}
+	if kind == "chunks" {
+		let c = openai.Client{Net: served{body: chunksBody()}, Key: config.NewRedacted("k"), Model: "m", MaxTokens: 64}
+		let r = llm.Request{System: "", Messages: []llm.Message{llm.User{Text: "q"}}, Tools: []llm.ToolSpec{}, Choice: llm.Auto, Format: llm.Prose, MaxTokens: 0}
+		let mut got = 0
+		for _ in 0..n/8 {
+			let turn = c.Stream(r, func(d llm.Delta) fails llm.SinkFailed {
+				match d {
+				case llm.Text as x:
+					got = got + len(x.Text)
+				case llm.Reasoning, llm.CallStart, llm.CallArgs, llm.CallEnd:
+				}
+			}) catch {
+			case _:
+				return -1
+			}
+			t = t + len(turn.Text)
+		}
+		t = t + got
+	}
 	t
+}
+
+// chunksBody is the chunk stream of a completion of the eight words, one
+// content chunk each.
+func chunksBody() string {
+	let head = "data: {\"id\":\"c\",\"object\":\"chat.completion.chunk\",\"model\":\"m\",\"choices\":[{\"index\":0,\"delta\":"
+	let mut b = head + "{\"role\":\"assistant\",\"content\":\"\"},\"finish_reason\":null}]}\n\n"
+	for w in words {
+		b = b + head + "{\"content\":\"" + w + "\"},\"finish_reason\":null}]}\n\n"
+	}
+	b = b + head + "{},\"finish_reason\":\"stop\"}]}\n\n"
+	b = b + "data: {\"id\":\"c\",\"object\":\"chat.completion.chunk\",\"model\":\"m\",\"choices\":[],\"usage\":{\"prompt_tokens\":1,\"completion_tokens\":8,\"total_tokens\":9}}\n\n"
+	b + "data: [DONE]\n\n"
 }
 
 // served is a Net that answers every request with body, in one part.

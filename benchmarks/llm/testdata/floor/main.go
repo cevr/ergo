@@ -8,7 +8,8 @@
 // line's bytes, the text spans counted (wf10 L3): a reader of the line
 // does this work and no less. KIND stream is one pass over a message's
 // event stream, its line ends counted (wf10 L4): a reader of the stream
-// does this work and no less.
+// does this work and no less. KIND chunks is the same pass over a
+// completion's chunk stream (wf10 L5).
 package main
 
 import (
@@ -47,6 +48,19 @@ func streamBody() []byte {
 	return b
 }
 
+func chunksBody() []byte {
+	head := "data: {\"id\":\"c\",\"object\":\"chat.completion.chunk\",\"model\":\"m\",\"choices\":[{\"index\":0,\"delta\":"
+	var b []byte
+	b = append(b, head+"{\"role\":\"assistant\",\"content\":\"\"},\"finish_reason\":null}]}\n\n"...)
+	for i := 0; i < 8; i++ {
+		b = append(b, head+"{\"content\":\""+words[i]+"\"},\"finish_reason\":null}]}\n\n"...)
+	}
+	b = append(b, head+"{},\"finish_reason\":\"stop\"}]}\n\n"...)
+	b = append(b, "data: {\"id\":\"c\",\"object\":\"chat.completion.chunk\",\"model\":\"m\",\"choices\":[],\"usage\":{\"prompt_tokens\":1,\"completion_tokens\":8,\"total_tokens\":9}}\n\n"...)
+	b = append(b, "data: [DONE]\n\n"...)
+	return b
+}
+
 func main() {
 	if len(os.Args) != 4 || os.Args[1] != "bench" {
 		fmt.Fprintln(os.Stderr, "usage: floor bench KIND N")
@@ -58,6 +72,18 @@ func main() {
 	}
 	t := 0
 	var b []byte
+	if os.Args[2] == "chunks" {
+		body := chunksBody()
+		for i := 0; i < n/8; i++ {
+			lines := 0
+			for _, c := range body {
+				if c == '\n' {
+					lines++
+				}
+			}
+			t += lines & 1
+		}
+	}
 	if os.Args[2] == "stream" {
 		body := streamBody()
 		for i := 0; i < n/8; i++ {

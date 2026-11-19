@@ -9,7 +9,8 @@
 // with encoding/json, compares the request's SHA-256 digest and joins the
 // deltas' text (wf10 L3). KIND stream splits a message's event stream at
 // blank lines, decodes each event's data with encoding/json and gives
-// each text delta's text to a sink (wf10 L4).
+// each text delta's text to a sink (wf10 L4). KIND chunks does the same
+// over the Chat Completions API's chunk stream, until [DONE] (wf10 L5).
 package main
 
 import (
@@ -225,6 +226,58 @@ func stream(body []byte, sink func(string)) (string, bool) {
 	return string(text), stopped
 }
 
+// The chunks kind: one completion's chunks, as a hand-written client reads them.
+
+func chunksBody() []byte {
+	head := "data: {\"id\":\"c\",\"object\":\"chat.completion.chunk\",\"model\":\"m\",\"choices\":[{\"index\":0,\"delta\":"
+	var b []byte
+	b = append(b, head+"{\"role\":\"assistant\",\"content\":\"\"},\"finish_reason\":null}]}\n\n"...)
+	for i := 0; i < 8; i++ {
+		b = append(b, head+"{\"content\":\""+words[i]+"\"},\"finish_reason\":null}]}\n\n"...)
+	}
+	b = append(b, head+"{},\"finish_reason\":\"stop\"}]}\n\n"...)
+	b = append(b, "data: {\"id\":\"c\",\"object\":\"chat.completion.chunk\",\"model\":\"m\",\"choices\":[],\"usage\":{\"prompt_tokens\":1,\"completion_tokens\":8,\"total_tokens\":9}}\n\n"...)
+	b = append(b, "data: [DONE]\n\n"...)
+	return b
+}
+
+type chunkEvent struct {
+	Choices []struct {
+		Delta struct {
+			Content string `json:"content"`
+		} `json:"delta"`
+		FinishReason *string `json:"finish_reason"`
+	} `json:"choices"`
+}
+
+func chunks(body []byte, sink func(string)) (string, bool) {
+	var text []byte
+	for len(body) > 0 {
+		end := bytes.Index(body, []byte("\n\n"))
+		if end < 0 {
+			return "", false
+		}
+		ev := body[:end]
+		body = body[end+2:]
+		if !bytes.HasPrefix(ev, []byte("data: ")) {
+			continue
+		}
+		data := ev[6:]
+		if string(data) == "[DONE]" {
+			return string(text), true
+		}
+		var e chunkEvent
+		if err := json.Unmarshal(data, &e); err != nil {
+			return "", false
+		}
+		if len(e.Choices) > 0 && e.Choices[0].Delta.Content != "" {
+			sink(e.Choices[0].Delta.Content)
+			text = append(text, e.Choices[0].Delta.Content...)
+		}
+	}
+	return "", false
+}
+
 func main() {
 	if len(os.Args) != 4 || os.Args[1] != "bench" {
 		fmt.Fprintln(os.Stderr, "usage: control bench KIND N")
@@ -235,6 +288,18 @@ func main() {
 		os.Exit(2)
 	}
 	t := 0
+	if os.Args[2] == "chunks" {
+		body := chunksBody()
+		got := 0
+		for i := 0; i < n/8; i++ {
+			text, ok := chunks(body, func(s string) { got += len(s) })
+			if !ok {
+				os.Exit(1)
+			}
+			t += len(text)
+		}
+		t += got
+	}
 	if os.Args[2] == "stream" {
 		body := streamBody()
 		got := 0
