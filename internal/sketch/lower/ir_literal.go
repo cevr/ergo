@@ -36,7 +36,7 @@ import (
 	"strings"
 
 	"ergo.local/prototype/internal/sketch/check"
-	"ergo.local/prototype/internal/sketch/std"
+	"ergo.local/prototype/internal/sketch/stdlib"
 	"ergo.local/prototype/internal/sketch/syntax"
 )
 
@@ -98,7 +98,7 @@ func literalTypeText(t check.Type, ask *check.Package) string {
 	switch u := t.(type) {
 	case *check.Named:
 		n := u.Obj.Name
-		if p := u.Obj.Pkg; p != nil && p != ask && p.Path != std.PreludePath {
+		if p := u.Obj.Pkg; p != nil && p != ask && p.Path != stdlib.PreludePath {
 			n = p.Name + "." + n
 		}
 		args := u.TArgs
@@ -296,7 +296,7 @@ func (b *irBuilder) literalOf(t check.Type, v *irExpr, site syntax.Node, p irPos
 	}
 	ask := b.literalAsk()
 	if m, ok := literalMarker(t, ask); ok {
-		return &irExpr{K: "const", Pos: p, T: "string", V: irString(m)}
+		return irStringConst(p, "string", m)
 	}
 	if !literalOwn(t) {
 		// A basic value: its leaf, into a buffer of its own.
@@ -401,7 +401,7 @@ func (b *irBuilder) literalFunc(t check.Type, ask *check.Package, site syntax.No
 	lb := &literalBody{b: h, ask: ask, site: site, p: p}
 	body := lb.value(t, &irExpr{K: "local", Pos: p, I: 1}, 0)
 	body = append(body, &irStmt{K: "ret", Pos: p, X: &irExpr{K: "local", Pos: p, I: 0}})
-	h.fn.Body = irScopesIncrease(irUseLocals(body)) // ir_end.go
+	h.fn.Body = irScopesIncrease(irUseLocals(body), p) // ir_end.go
 	header := "func " + name + "(" + bn + " []byte, " + vn + " " + fc.goType(t) + ") []byte\n\n"
 	st.literalPending.keys = append(st.literalPending.keys, key)
 	st.literalPending.funcs = append(st.literalPending.funcs, *h.fn)
@@ -428,7 +428,7 @@ func (h *literalBody) num(n int, t string) *irExpr {
 // text appends the constant s to buf.
 func (h *literalBody) text(buf int, s string) *irStmt {
 	p := h.p
-	return &irStmt{K: "set", Pos: p, Local: buf, X: &irExpr{K: "builtin", Pos: p, Name: "append", Args: []*irExpr{h.local(buf), {K: "const", Pos: p, T: "string", V: irString(s)}}}}
+	return &irStmt{K: "set", Pos: p, Local: buf, X: &irExpr{K: "builtin", Pos: p, Name: "append", Args: []*irExpr{h.local(buf), irStringConst(p, "string", s)}}}
 }
 
 // appendStr appends the string value s to buf.
