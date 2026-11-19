@@ -30,10 +30,11 @@ let part = 64
 
 let words = []string{"the ", "model ", "said ", "a ", "few ", "short ", "words ", "now "}
 
-// reply is the 64 text deltas of reply r.
+// reply is the 64 text deltas of reply r. The Range is literal, so the
+// slice is reserved once (types.md, Bindings 8), as the control's make is.
 func reply(r int) []llm.Delta {
 	let mut ds = []llm.Delta{}
-	for i in 0..part {
+	for i in 0..64 {
 		ds = ds.Append(llm.Text{Text: words[(r+i)&7]})
 	}
 	ds

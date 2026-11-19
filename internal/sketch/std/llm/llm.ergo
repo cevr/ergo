@@ -237,11 +237,12 @@ type Draft { Text string, Reasoning string, Calls []Call, Open []Call }
 // kept apart by the call's Index. A CallStart names the call's id and
 // name (a second one for an Index renames it); argument pieces for an
 // Index with no start yet start a call with no id or name, which no turn
-// may hold (CallsAreWhole). Fold is pure and is the reference of every
+// may hold (CallsAreWhole). The text and the reasoning each grow one
+// buffer, which the Draft then shares. Fold is pure and is the reference of every
 // stream law: a provider's turn is the Fold of what it streamed.
 func Fold(ds []Delta) Draft {
-	let mut text = []string{}
-	let mut reasoning = []string{}
+	let mut text = strings.NewBuilder()
+	let mut reasoning = strings.NewBuilder()
 	let mut index = []int{}
 	let mut ids = []string{}
 	let mut names = []string{}
@@ -250,9 +251,9 @@ func Fold(ds []Delta) Draft {
 	for d in ds {
 		match d {
 		case Text as t:
-			text = text.Append(t.Text)
+			text.WriteString(t.Text)
 		case Reasoning as t:
-			reasoning = reasoning.Append(t.Text)
+			reasoning.WriteString(t.Text)
 		case CallStart as s:
 			let k = slot(index, s.Index)
 			if k < 0 {
@@ -293,7 +294,7 @@ func Fold(ds []Delta) Draft {
 			open = open.Append(c)
 		}
 	}
-	Draft{Text: strings.Join(text, ""), Reasoning: strings.Join(reasoning, ""), Calls: calls, Open: open}
+	Draft{Text: text.String(), Reasoning: reasoning.String(), Calls: calls, Open: open}
 }
 
 // slot is the position of i in index, or -1.
