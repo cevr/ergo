@@ -157,6 +157,15 @@ func readIRNames(t *testing.T, data []byte) []irNames {
 
 // goDecls adds a Go file's package-scope names to decls and its functions
 // without a body to bodiless, a method as T.M.
+// placeholder reports a body that is the IR build's placeholder of an IR
+// body (a generic function keeps one, which the patched compile replaces).
+func placeholder(src []byte, b *ast.BlockStmt) bool {
+	if len(b.List) != 1 {
+		return false
+	}
+	return strings.Contains(string(src[b.Pos()-1:b.End()-1]), `panic("ergoir: no IR body")`)
+}
+
 func goDecls(t *testing.T, f lower.File, decls, bodiless map[string]bool) {
 	t.Helper()
 	file, err := parser.ParseFile(token.NewFileSet(), f.Path, f.Data, parser.SkipObjectResolution)
@@ -172,7 +181,7 @@ func goDecls(t *testing.T, f lower.File, decls, bodiless map[string]bool) {
 			} else {
 				decls[name] = true
 			}
-			if d.Body == nil {
+			if d.Body == nil || placeholder(f.Data, d.Body) {
 				bodiless[name] = true
 			}
 		case *ast.GenDecl:

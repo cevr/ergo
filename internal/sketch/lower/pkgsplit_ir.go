@@ -49,15 +49,27 @@ type irSplit struct {
 	uses map[int]map[string]bool
 	// groupOf is the group of each package-scope name of main.go.
 	groupOf map[string]int
-	// vars are, by package, the variables of other packages its IR
-	// bodies use, each with its qualified spelling (path.Name).
-	vars map[int]map[string]string
+	// qualify are, by package, the generic types of other packages its
+	// IR bodies use, each with its qualified spelling (path.Name), which
+	// the decoder resolves through the package's imports.
+	qualify map[int]map[string]string
+	// lets are, by package, the package lets of other packages its IR
+	// bodies read, each with the getter function that reads it.
+	lets map[int]map[string]string
+}
+
+// set records key's value in m[k].
+func set(m map[int]map[string]string, k int, key, value string) {
+	if m[k] == nil {
+		m[k] = map[string]string{}
+	}
+	m[k][key] = value
 }
 
 // newIRSplit reads the references of ir's bodies; groupOf is the group
 // of each package-scope name of main.go.
 func newIRSplit(ir *irFile, groupOf map[string]int) (*irSplit, string) {
-	s := &irSplit{ir: ir, uses: map[int]map[string]bool{}, groupOf: groupOf, vars: map[int]map[string]string{}}
+	s := &irSplit{ir: ir, uses: map[int]map[string]bool{}, groupOf: groupOf, qualify: map[int]map[string]string{}, lets: map[int]map[string]string{}}
 	for i := range ir.Funcs {
 		fn := &ir.Funcs[i]
 		recv, method, isMethod := strings.Cut(fn.Name, ".")
@@ -107,18 +119,31 @@ func (d splitDefs) add(name string, n ast.Node, i int) {
 // of a declaration as a package spells it, qualified a name of another
 // package. It reports why it cannot, "" when it can.
 //
-// A variable is no declaration: varRef is its qualified spelling,
-// path.Name, which files writes into the bodies of package k.
-func (s *irSplit) foreignDecls(defs splitDefs, taken map[string]bool, text func(k, decl int, n ast.Node) string, qualified func(k int, name string) string, varRef func(name string) string, extra []bytes.Buffer) string {
+// GP-SPLIT-OWN, in IR forms the decoder already reads (no patch change):
+// a generic type, which the decoder instantiates only as a named type, is
+// spelled qualified in the bodies (goPath is its path.Name, its import a
+// blank one); a package let, which Go cannot alias, is read through a
+// getter function of package k, the IR's global a call of it (Go inlines
+// it). A let is never written after its initialization, which runs
+// before package k's.
+func (s *irSplit) foreignDecls(defs splitDefs, taken map[string]bool, text func(k, decl int, n ast.Node) string, qualified func(k int, name string) string, goPath func(name string) string, extra []bytes.Buffer) string {
 	for _, k := range slices.Sorted(maps.Keys(s.uses)) {
 		for _, name := range slices.Sorted(maps.Keys(s.uses[k])) {
 			decl := defs.decl[name]
 			switch n := defs.node[name].(type) {
 			case *ast.TypeSpec:
-				// A generic type is a generic alias (Go 1.24), instantiated
-				// with its own parameters: type Option[T any] = q.Option[T]
-				// (GP-SPLIT-OWN).
-				extra[k].WriteString("\ntype " + name + tparamsText(k, decl, n.TypeParams, text) + " = " + qualified(k, name) + tparamNames(n.TypeParams) + "\n")
+				if n.TypeParams != nil {
+					set(s.qualify, k, name, goPath(name))
+					continue
+				}
+				extra[k].WriteString("\ntype " + name + " = " + qualified(k, name) + "\n")
+			case *ast.ValueSpec:
+				if n.Type == nil {
+					return "an IR body uses the untyped variable " + name + " of another package"
+				}
+				get := freshName(taken, "ergoLet")
+				set(s.lets, k, name, get)
+				extra[k].WriteString("\nfunc " + get + "() " + text(k, decl, n.Type) + " {\n\treturn " + qualified(k, name) + "\n}\n")
 			case *ast.FuncDecl:
 				// A generic function calls its instance at its own type
 				// parameters.
@@ -142,13 +167,7 @@ func (s *irSplit) foreignDecls(defs splitDefs, taken map[string]bool, text func(
 				}
 				extra[k].WriteString("\nfunc " + name + tps + "(" + strings.Join(params, ", ") + ")" + results + " {\n\t" + ret + qualified(k, name) + targs + "(" + strings.Join(args, ", ") + ")\n}\n")
 			default:
-				// A variable has no alias in Go: the body spells it
-				// qualified, by the Go import path of its package, which
-				// the body's package imports blank (GP-SPLIT-OWN).
-				if s.vars[k] == nil {
-					s.vars[k] = map[string]string{}
-				}
-				s.vars[k][name] = varRef(name)
+				return "an IR body uses the variable " + name + " of another package"
 			}
 		}
 	}
@@ -244,7 +263,7 @@ func (s *irSplit) files(pkgOf func(i int) int, rename map[string]string, plan *s
 			// A name of another package keeps its spelling: its alias or
 			// forwarding function in p has it. A name of no declaration
 			// of main.go (int, error) is no package-scope name.
-			if q, ok := s.vars[p][*n]; ok {
+			if q, ok := s.qualify[p][*n]; ok {
 				*n = q
 				return
 			}
@@ -259,6 +278,12 @@ func (s *irSplit) files(pkgOf func(i int) int, rename map[string]string, plan *s
 			renamed(&method)
 			fn.Name += "." + method
 		}
+		// Another package's let is a call of its getter in p.
+		fn.eachExpr(func(x *irExpr) {
+			if get, ok := s.lets[p][x.Name]; ok && x.K == "global" {
+				x.K, x.Name = "call", get
+			}
+		})
 		fn.walk(own, renamed)
 		byPkg[p] = append(byPkg[p], fn)
 	}
@@ -289,6 +314,40 @@ func irHash(files []File) string {
 		}
 	}
 	return hex.EncodeToString(h.Sum(nil))
+}
+
+// eachExpr calls f on every expression of fn's body.
+func (fn *irFunc) eachExpr(f func(*irExpr)) {
+	var expr func(x *irExpr)
+	var stmts func(list []*irStmt)
+	expr = func(x *irExpr) {
+		if x == nil {
+			return
+		}
+		f(x)
+		expr(x.X)
+		expr(x.Y)
+		for _, a := range x.Args {
+			expr(a)
+		}
+		for _, e := range x.Elems {
+			expr(e)
+		}
+		stmts(x.Body)
+	}
+	stmts = func(list []*irStmt) {
+		for _, s := range list {
+			expr(s.X)
+			expr(s.Y)
+			stmts(s.Then)
+			stmts(s.Else)
+			stmts(s.Body)
+			for _, c := range s.Cases {
+				stmts(c.Body)
+			}
+		}
+	}
+	stmts(fn.Body)
 }
 
 // walk calls name on every package-scope name fn's body spells (a called

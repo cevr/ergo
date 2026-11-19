@@ -762,14 +762,16 @@ func splitMain(u Unit, src []byte, base string, origins map[string]*check.Packag
 			}
 			return plan.pkgs[to].alias + "." + name
 		}
-		varRef := func(name string) string {
+		// goPath is a name of another package as the IR spells it
+		// qualified: its Go import path and its name.
+		goPath := func(name string) string {
 			p := base + "/" + plan.pkgs[groups[groupOf[name]].pkg].dir
 			if r, ok := rename[name]; ok {
 				name = r
 			}
 			return p + "." + name
 		}
-		if reason := irs.foreignDecls(defOf, taken, text, qualified, varRef, extra); reason != "" {
+		if reason := irs.foreignDecls(defOf, taken, text, qualified, goPath, extra); reason != "" {
 			return nil, SplitReport{Reason: reason}
 		}
 		// A Go package an IR body names (strconv, the runtime) is imported
@@ -784,9 +786,9 @@ func splitMain(u Unit, src []byte, base string, origins map[string]*check.Packag
 			local[p] = name
 		}
 		irImports = irs.importPaths(func(i int) int { return groups[irs.owner[i]].pkg }, local)
-		// A variable's package, which the body spells qualified.
-		for k, vars := range irs.vars {
-			for _, q := range vars {
+		// A generic type's package, which the body spells qualified.
+		for k, types := range irs.qualify {
+			for _, q := range types {
 				if irImports[k] == nil {
 					irImports[k] = map[string]bool{}
 				}
