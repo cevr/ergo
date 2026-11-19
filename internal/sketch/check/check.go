@@ -108,7 +108,6 @@ func check(path string, files []*syntax.File, imp Importer, under *Package, opts
 	c.derive = derived
 	c.pkg.module, c.pkg.trusted = module, trusted
 	c.pkg.testOf = under
-	c.placeLaws = lawPlacementReported || opts.placeLaws
 	_, c.dependency = imp.(*moduleImporter)
 	pkg := c.run(met)
 	for _, d := range derivedDiags {
@@ -158,8 +157,6 @@ type checker struct {
 	// neverOrigins caches, per union origin, whether a variant holds a
 	// Never (switchUnion.mayHoldNever; types.md, Never).
 	neverOrigins map[*Union]bool
-	// placeLaws reports S115 (lawplace.go, lawPlacementReported).
-	placeLaws bool
 	// dependency is set for a required module's package, checked through
 	// ModuleImporter: its user cannot edit it, so it gets no S115.
 	dependency bool
@@ -574,7 +571,6 @@ func newChecker(path string, imp Importer, universe *Scope) *checker {
 	pkg := &Package{Path: path, Scope: newScope(universe), Contexts: map[string]*Context{}, Info: newInfo()}
 	c := &checker{
 		pkg:            pkg,
-		placeLaws:      lawPlacementReported,
 		imp:            imp,
 		universe:       universe,
 		seen:           map[string]bool{},
