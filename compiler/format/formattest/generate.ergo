@@ -37,15 +37,15 @@ func Generate(r rand.PCG) string {
 	g.b.String()
 }
 
-func pick(g *Gen, xs []string) string { xs[g.r.IntN(len(xs))] }
+func pick(g mut Gen, xs []string) string { xs[g.r.IntN(len(xs))] }
 
-func w(g *Gen, s string) { g.b.WriteString(s) }
+func w(g mut Gen, s string) { g.b.WriteString(s) }
 
-func n(g *Gen, k int) int { g.r.IntN(k) }
+func n(g mut Gen, k int) int { g.r.IntN(k) }
 
 // gap is the whitespace where a line may break: after an opener, a comma
 // or a binary operator.
-func gap(g *Gen) {
+func gap(g mut Gen) {
 	let k = g.n(12)
 	if k == 0 {
 		g.w("\n")
@@ -65,7 +65,7 @@ func gap(g *Gen) {
 }
 
 // inline is the whitespace between two tokens on one line.
-func inline(g *Gen) {
+func inline(g mut Gen) {
 	let k = g.n(10)
 	if k == 0 {
 		g.w(" /* " + g.text() + " */ ")
@@ -79,7 +79,7 @@ func inline(g *Gen) {
 }
 
 // eol ends a line, maybe with a trailing comment.
-func eol(g *Gen) {
+func eol(g mut Gen) {
 	let k = g.n(8)
 	if k == 0 {
 		g.w(" // " + g.text() + "\n")
@@ -96,15 +96,15 @@ func eol(g *Gen) {
 
 let words = []string{"a", "b", "x", "count", "value", "é", "größe", "日本", "a_long_descriptive_name_for_alignment_tests", "n2", "Item", "Point"}
 
-func name(g *Gen) string { g.pick(words) }
+func name(g mut Gen) string { g.pick(words) }
 
-func typeName(g *Gen) string {
+func typeName(g mut Gen) string {
 	g.pick([]string{"int", "string", "bool", "float64", "Point", "Option[int]", "[]string", "Map[string, int]", "[3]int", "*Point", "go.Error", "a_very_long_type_name_that_breaks_alignment_sections_apart"})
 }
 
-func text(g *Gen) string { g.pick([]string{"x", "note", "日本語", "a longer comment with words", "\xff\xfe", "é", "tab\there", ""}) }
+func text(g mut Gen) string { g.pick([]string{"x", "note", "日本語", "a longer comment with words", "\xff\xfe", "é", "tab\there", ""}) }
 
-func literal(g *Gen) {
+func literal(g mut Gen) {
 	let k = g.n(12)
 	if k == 0 {
 		g.w(strconv.Itoa(g.n(1000)))
@@ -133,7 +133,7 @@ func literal(g *Gen) {
 
 let binaryOps = []string{"||", "&&", "==", "!=", "<", "<=", ">", ">=", "+", "-", "|", "^", "*", "/", "%", "<<", ">>", "&", "&^", ".."}
 
-func expr(g *Gen) {
+func expr(g mut Gen) {
 	if g.depth > 4 {
 		g.literal()
 		return
@@ -143,7 +143,7 @@ func expr(g *Gen) {
 	g.depth -= 1
 }
 
-func exprAt(g *Gen, k int) {
+func exprAt(g mut Gen, k int) {
 	if k <= 2 {
 		g.expr()
 		g.inline()
@@ -251,7 +251,7 @@ func exprAt(g *Gen, k int) {
 
 // list is a comma-separated list whose breaks follow gap, with a trailing
 // comma when the closer is on its own line.
-func list(g *Gen, item func()) {
+func list(g mut Gen, item func()) {
 	let count = g.n(4)
 	let mut broke = false
 	for i in 0..count {
@@ -275,9 +275,9 @@ func list(g *Gen, item func()) {
 }
 
 // simple is a statement that prints on one line.
-func simple(g *Gen) string { g.pick([]string{g.name(), g.name() + "(y)", g.name() + " = 1", "return"}) }
+func simple(g mut Gen) string { g.pick([]string{g.name(), g.name() + "(y)", g.name() + " = 1", "return"}) }
 
-func stmt(g *Gen) {
+func stmt(g mut Gen) {
 	let k = g.n(15)
 	if k == 0 {
 		g.w("let " + g.pick([]string{"", "mut "}) + g.name())
@@ -359,7 +359,7 @@ func stmt(g *Gen) {
 	}
 }
 
-func block(g *Gen) {
+func block(g mut Gen) {
 	let count = g.n(4)
 	if count == 0 {
 		g.w(g.pick([]string{"}", " }", "\n}"}))
@@ -375,7 +375,7 @@ func block(g *Gen) {
 	g.w(g.pick([]string{" }", "\n}", "\n// last\n}"}))
 }
 
-func fields(g *Gen, sep string) {
+func fields(g mut Gen, sep string) {
 	for i in 0..g.n(5) {
 		if i > 0 {
 			g.w(sep)
@@ -394,7 +394,7 @@ func fields(g *Gen, sep string) {
 	}
 }
 
-func decl(g *Gen) {
+func decl(g mut Gen) {
 	let k = g.n(15)
 	if k == 0 {
 		g.w("import " + g.pick([]string{"strings", "go strconv", "s strings", "go net/http", "\"a/b\"", "selfhost/tree"}))
