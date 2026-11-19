@@ -21,6 +21,26 @@ func TestErgoRuntimeIsItsPart(t *testing.T) {
 	}
 }
 
+// A function of Go's runtime is one of the runtime's parts, never the
+// program's: allocation and the collector by their family's names, the
+// rest as RuntimeOther. Classify is the whole rule, so it is checked in
+// process (it was held by the sampled parts of an allocating child, which
+// a loaded host left without a sample).
+//
+// Mutant: share-runtime-as-program.
+func TestRuntimeFunctionsAreItsParts(t *testing.T) {
+	for name, want := range map[string]opcount.Part{
+		"runtime.mallocgc":                 opcount.Alloc,
+		"runtime.gcDrain":                  opcount.GC,
+		"internal/runtime/maps.(*Map).Get": opcount.RuntimeOther,
+		"main.main":                        opcount.Program,
+	} {
+		if got := opcount.Classify(name); got != want {
+			t.Errorf("%s: part %s, want %s", name, got.Counter(), want.Counter())
+		}
+	}
+}
+
 // Parts whose sampling events counted less than the run are refused: the
 // shares are then of part of the run (a throttled event stops counting
 // while stopped). The smallest repro of the rule, since the kernel's

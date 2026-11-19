@@ -162,7 +162,7 @@
       "from": "\t\tif rest, ok := strings.CutPrefix(name, p); ok {",
       "to": "\t\tif rest, ok := strings.CutPrefix(name, p); ok && false {",
       "rule": "A function of Go's runtime is one of its parts (the collector, allocation, barriers, the scheduler, stacks, the rest), never the program's.",
-      "killers": ["internal/opcount:TestPartsSumToTheCount"]
+      "killers": ["internal/opcount:TestRuntimeFunctionsAreItsParts"]
     },
     {
       "name": "share-ergo-runtime-path",
