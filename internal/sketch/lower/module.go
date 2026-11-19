@@ -232,6 +232,14 @@ type lowerer struct {
 	prenamed bool       // the naming pass is done
 	bodies   int        // function bodies lowered (TestNamingWorkIsLinear)
 	formats  int        // go/format runs
+	// unformatted skips go/format (the IR split, lowerIRSplit): only the
+	// compiler reads the split's Go, and the split parses main.go itself,
+	// so go/format's parse and print were the edit's second parse
+	// (SPLIT-AST; owner rule via the orchestrator, 2026-11-19: Go only the
+	// compiler reads needs no gofmt). raw keeps the text before anchoring,
+	// for a refused split's one-package main.go (formatMain).
+	unformatted bool
+	raw         []byte
 
 	// inlineOK holds the inline decisions, inlineGrown the body nodes each
 	// Go function took in under the reference growth rule (growth.go),
@@ -723,6 +731,10 @@ func (l *lowerer) program() ([]byte, error) {
 	out.WriteString(table)
 	out.WriteString(l.user.String())
 	out.WriteString(inits)
+	if l.unformatted {
+		l.raw = []byte(out.String())
+		return anchorLines(l.raw), nil
+	}
 	l.formats++
 	formatted, err := format.Source([]byte(out.String()))
 	if err != nil {
