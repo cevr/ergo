@@ -143,6 +143,12 @@ type Step struct {
 	// caller's GOFLAGS, so Go may replay its tests.
 	// TestCachedGatePackagesAreHermetic checks each of its packages.
 	Hermetic bool
+	// Observe, set on a test step that runs its tests uncached (a fast-tier
+	// step, a full-tier package step), says it runs go test -json: the gate
+	// keeps its tests' times for the size rule (observeStep, testSeconds)
+	// and prints plain go test's text. The hermetic step replays Go's test
+	// cache, whose times are not a run's, and observes nothing.
+	Observe bool
 	// Package, set on a fast-tier test step, is the closure of the test
 	// package it runs: the step replays its last pass while its package
 	// key (replay.PackageKey) is unchanged, and records a pass under it.
@@ -578,7 +584,7 @@ func setUpTier(scope, scopeNote, tier string, beforeSteps func(*gate)) (*gate, e
 	if tier == fastTier {
 		// The fast tier selects the compiler's tests against the coverage
 		// record of its cache (selectTests, gate-speed GS4).
-		g.steps, g.dropped, err = fastStepsSelected(g.root, func(p testPackage, env, names []string) selection {
+		g.steps, g.dropped, err = fastStepsSelected(g.root, g.cacheDir, func(p testPackage, env, names []string) selection {
 			return selectTests(g.root, g.cacheDir, p, env, names)
 		})
 	} else {
@@ -671,6 +677,9 @@ func (g *gate) mergeTier(out io.Writer) int {
 	for _, step := range g.steps {
 		uncached = append(uncached, uncachedStep(step))
 	}
+	// The go test steps record their runs, and the sweeps read them
+	// (closurerecord.go).
+	uncached = recordForSweep(g.root, uncached)
 	// The uncached run is the merge verdict, so it runs sandboxed or not at
 	// all: no sandbox, no verdict (sandbox.go).
 	open := g.openSandbox
@@ -1223,6 +1232,17 @@ func (g *gate) execute(step *Step) *result {
 		// A reaped child's usage includes the descendants it reaped.
 		r.cpu = command.ProcessState.UserTime() + command.ProcessState.SystemTime()
 	}
+	// A fast-tier test step printed go test -json: its times go to the
+	// store, and the text plain go test prints is what the gate shows and
+	// records (gate-speed GS33b).
+	if step.Observe {
+		text, observeErr := observeStep(g.cacheDir, g.spoolDir, spool)
+		r.spool = text
+		if observeErr != nil {
+			r.outcome = failed
+			r.output = fmt.Appendf(r.output, "gate: %s: %v\n", step.Name, observeErr)
+		}
+	}
 	if err != nil || used.verdict != "" || used.processIssue != "" {
 		r.outcome = failed
 		if err != nil {
@@ -1352,11 +1372,49 @@ const gitOptionalLocks = "GIT_OPTIONAL_LOCKS"
 // ergoGo selects the go command of ergo's builds (internal/toolchain).
 const ergoGo = "ERGO_GO"
 
+// moduleGo is the go command of the toolchain the checkout's go.mod
+// selects: `go env GOROOT` in the repository root, whose go command has
+// already switched to go.mod's toolchain line (go run ./scripts/gate ran
+// under it, so it is in the module cache and nothing is downloaded). The
+// go command on PATH may be an older release that the IR patch is not
+// ported to, and a step's ergo builds programs in directories with no such
+// line (models, temporary programs), where PATH's go would stay itself
+// (I19 full r2 B10). When the query fails, or names no go command, it is
+// "system", PATH's go. The answer is kept per go command it asks
+// (moduleGoCommand: "go" on PATH, the real one in tests, whose PATH holds
+// stubs).
+func moduleGo() string {
+	if v, ok := moduleGos.Load(moduleGoCommand); ok {
+		return v.(string)
+	}
+	v := "system"
+	if root, err := repositoryRoot(); err == nil {
+		command := exec.Command(moduleGoCommand, "env", "GOROOT")
+		command.Dir = root
+		out, err := command.Output()
+		goroot := strings.TrimSpace(string(out))
+		if err == nil && filepath.IsAbs(goroot) {
+			if info, err := os.Stat(filepath.Join(goroot, "bin", "go")); err == nil && !info.IsDir() {
+				v = filepath.Join(goroot, "bin", "go")
+			}
+		}
+	}
+	moduleGos.Store(moduleGoCommand, v)
+	return v
+}
+
+// moduleGoCommand is the go command moduleGo asks; moduleGos its answers.
+var (
+	moduleGoCommand = "go"
+	moduleGos       sync.Map
+)
+
 // keyedEnvironment is the environment the whole-gate key holds
 // (declaredEnvironment): the caller's variables that testenv names, and no
 // other, as Bazel's strict action environment passes only declared
-// variables, with gitOptionalLocks at 0, ERGO_GO at system unless the
-// caller sets it, with the gate's collector target
+// variables, with gitOptionalLocks at 0, ERGO_GO at system with the go
+// command of the toolchain go.mod selects first on PATH unless the caller
+// sets ERGO_GO (moduleGo), with the gate's collector target
 // and the soft memory limit below the step budget (stepSoftLimit) unless
 // the caller sets them, and
 // GOMAXPROCS and the go command's -p at most the CPU budget
@@ -1382,11 +1440,19 @@ func keyedEnvironment() []string {
 		environment = append(environment, "GOMEMLIMIT="+stepSoftLimit())
 	}
 	environment = setEnvironmentVariable(environment, gitOptionalLocks, "0")
-	// The ergo a step runs builds with the go command on PATH, the one
-	// that runs the gate, and never downloads its pinned release
-	// (internal/toolchain): no step reads the network.
+	// The ergo a step runs builds with the go command of the toolchain
+	// go.mod selects (moduleGo), the release the IR patch is ported to,
+	// and never downloads ergo's managed release (internal/toolchain): no
+	// step reads the network. ERGO_GO in the caller's environment wins.
+	// The go command comes first on PATH and ERGO_GO is system, not its
+	// path, so a test that puts a go stub before it on PATH (a call
+	// logger, a wrapper) still has its stub run (I19 full r3).
 	if _, set := os.LookupEnv(ergoGo); !set {
 		environment = append(environment, ergoGo+"=system")
+		if goCommand := moduleGo(); goCommand != "system" {
+			path, _ := environmentVariable(environment, "PATH")
+			environment = setEnvironmentVariable(environment, "PATH", filepath.Dir(goCommand)+string(os.PathListSeparator)+path)
+		}
 	}
 	cpus := stepCPUs()
 	environment = setEnvironmentVariable(environment, "GOFLAGS", stepGOFLAGS(os.Getenv("GOFLAGS"), cpus))
