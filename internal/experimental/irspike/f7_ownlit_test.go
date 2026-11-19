@@ -23,8 +23,8 @@ import "testing"
 // defect, whose exit action then reads the Ref. In a program that starts a
 // task, roll and peek run inline under RefEnter and RefLeave (FORK
 // REF-SHARED, ref-shared-inline: their bodies cannot raise a defect), and
-// the other sites keep the locked call; f7s-enter-skips-poison (RefEnter
-// reads no poison) fails it at peek in the exit action. A failing seed prints the
+// the other sites keep the locked call; peek in the exit action reads the
+// poisoned s through that form. A failing seed prints the
 // Ergo source, both outcomes and its replay command.
 //
 // It builds Go because the copy, the flag and the poison act only inside

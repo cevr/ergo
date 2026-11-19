@@ -48,7 +48,7 @@ func TestRefEnterHalves(t *testing.T) {
 	if !r.shared {
 		t.Error("RefDirty without fresh left r's value unshared")
 	}
-	r.poison = true
+	r.poison, r.shared = true, false // poisoned alone: RefDirty must read the poison
 	RefEnter(r)
 	if !RefDirty(r, true) {
 		t.Fatal("RefDirty: a poisoned r is not dirty")
