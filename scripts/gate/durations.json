@@ -853,7 +853,6 @@
   },
   "ergo.local/prototype/internal/selfhostcheck": {
     "TestFormatAgreesWithSeed": 306.07,
-    "TestSelfhostFormatLaws": 45.85,
     "TestSelfhostLayoutModel": 2.55
   },
   "ergo.local/prototype/internal/sizes": {

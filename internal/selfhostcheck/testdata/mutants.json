@@ -9,7 +9,7 @@
       "to": "let at = NoPos",
       "rule": "A synthesized token found next in the source prints at its source position, so a comment before it stays before it.",
       "killers": [
-        "internal/selfhostcheck:TestSelfhostFormatLaws"
+        "compiler/format/formattest:GeneratedInputsKeepTheLaws"
       ]
     },
     {
@@ -20,7 +20,8 @@
       "to": "\t\tb == '='\n",
       "rule": "Two bytes that would lex as one token (- -) are written with a blank between them.",
       "killers": [
-        "internal/selfhostcheck:TestSelfhostFormatLaws"
+        "compiler/format/formattest:TightOperatorsKeepTheLaws",
+        "compiler/format/formattest:GeneratedInputsKeepTheLaws"
       ]
     },
     {
@@ -64,7 +65,7 @@
       "to": "\t\tif size > limit+1 {\n",
       "rule": "A positive limit one byte below the size is refused.",
       "killers": [
-        "internal/selfhostcheck:TestSelfhostFormatLaws"
+        "compiler/format/formattest:GeneratedInputsKeepTheLaws"
       ]
     },
     {
@@ -130,7 +131,7 @@
       "to": "len(contents) > 2 {",
       "rule": "A braced body stays on one line with at most one element: an explicit ; becomes a line break.",
       "killers": [
-        "internal/selfhostcheck:TestSelfhostFormatLaws"
+        "compiler/format/formattest:GeneratedInputsKeepTheLaws"
       ]
     },
     {
@@ -141,7 +142,7 @@
       "to": "k == syntax.KTypeSwitchStmt {",
       "rule": "A catch prints its clauses on lines of their own, so a body that holds one is never on one line.",
       "killers": [
-        "internal/selfhostcheck:TestSelfhostFormatLaws"
+        "compiler/format/formattest:GeneratedInputsKeepTheLaws"
       ]
     },
     {
@@ -163,7 +164,7 @@
       "to": "if false && lk == syntax.Int {",
       "rule": "A selector on a number literal keeps a blank before the dot, or `0.A` would scan as the number `0.`.",
       "killers": [
-        "internal/selfhostcheck:TestSelfhostFormatLaws"
+        "compiler/format/formattest:GeneratedInputsKeepTheLaws"
       ]
     },
     {
@@ -240,7 +241,7 @@
       "to": "\tif false {\n\t\t// The rewrite form (types.md, Laws 14): its Body is synthetic",
       "rule": "A rewrite law prints as `{ lhs } == { rhs }`, as the Go formatter's memberLaw does, not its synthetic Body.",
       "killers": [
-        "internal/selfhostcheck:TestSelfhostFormatLaws"
+        "compiler/format/formattest:GeneratedInputsKeepTheLaws"
       ]
     },
     {
@@ -251,7 +252,7 @@
       "to": "\t\tif false {\n",
       "rule": "A rewrite law's `when R() == C` guard is printed (types.md Laws 14's SepAfterValue fence).",
       "killers": [
-        "internal/selfhostcheck:TestSelfhostFormatLaws"
+        "compiler/format/formattest:GeneratedInputsKeepTheLaws"
       ]
     },
     {
@@ -262,7 +263,7 @@
       "to": "\tif false {\n",
       "rule": "A type's implements clause is printed (types.md, Interface assignability 1).",
       "killers": [
-        "internal/selfhostcheck:TestSelfhostFormatLaws"
+        "compiler/format/formattest:GeneratedInputsKeepTheLaws"
       ]
     },
     {
@@ -273,7 +274,7 @@
       "to": "",
       "rule": "A parameter's mode word own is printed.",
       "killers": [
-        "internal/selfhostcheck:TestSelfhostFormatLaws"
+        "compiler/format/formattest:GeneratedInputsKeepTheLaws"
       ]
     },
     {
@@ -284,7 +285,7 @@
       "to": "\tif false {\n\t\t// As written",
       "rule": "A derived type prints as written, `derive Bundle(…)`: it has no spec to read.",
       "killers": [
-        "internal/selfhostcheck:TestSelfhostFormatLaws"
+        "compiler/format/formattest:GeneratedInputsKeepTheLaws"
       ]
     },
     {
@@ -306,7 +307,7 @@
       "to": "\tl.put(text)\n",
       "rule": "A token the printer writes with no search for a line break still gets a blank before it when it would lex as one token with the last byte.",
       "killers": [
-        "internal/selfhostcheck:TestSelfhostFormatLaws"
+        "compiler/format/formattest:GeneratedInputsKeepTheLaws"
       ]
     },
     {
@@ -317,7 +318,7 @@
       "to": "\t\tif i+1 == n || syntax.LineStart(p.Lines, i+1) > at {\n\t\t\tline = i + 2\n",
       "rule": "The forward probe of ln names the line that holds the offset: the one whose start is at or before it and whose next line starts after it.",
       "killers": [
-        "internal/selfhostcheck:TestSelfhostFormatLaws"
+        "compiler/format/formattest:GeneratedInputsKeepTheLaws"
       ]
     },
     {
@@ -350,7 +351,7 @@
       "to": "\t\tif false {\n\t\t\tif len(names) > 0 {\n\t\t\t\tp.space()\n\t\t\t}\n\t\t\tp.token(p.tp(f.Own), \"own\")\n\t\t}\n",
       "rule": "A parameter's mode word own is printed (grammar Declarations 13); dropped, the formatted text loses it.",
       "killers": [
-        "internal/selfhostcheck:TestSelfhostFormatLaws"
+        "compiler/format/formattest:GeneratedInputsKeepTheLaws"
       ]
     }
   ]

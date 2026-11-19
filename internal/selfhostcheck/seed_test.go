@@ -21,7 +21,7 @@ import (
 )
 
 // TestFormatAgreesWithSeed is the formatter's oracle since the Go formatter
-// was deleted (capstone S1c, §1.4): on TestSelfhostFormatLaws's inputs,
+// was deleted (capstone S1c, §1.4): on formatInputs,
 // hostsyntax.Source gives what `ergo fmt --stdin` of the seed that
 // toolchain/seed.lock names gives. The two agree when they print the same
 // bytes, or when both refuse the source as a syntax error with the same code,
@@ -57,6 +57,7 @@ func TestFormatAgreesWithSeed(t *testing.T) {
 	}
 	seed := selfhostSeed(t)
 	inputs := formatInputs(t, seed)
+	checkFamiliesReached(t, inputs)
 	allowed := changesSinceSeed(t)
 	type result struct{ seed, tree string }
 	results := make([]result, len(inputs))

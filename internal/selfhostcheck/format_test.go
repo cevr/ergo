@@ -3,7 +3,6 @@ package selfhostcheck
 import (
 	"context"
 	"errors"
-	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -16,110 +15,11 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/hostsyntax"
 	linked "ergo.local/prototype/internal/linked/compiler"
 
 	"ergo.local/prototype/internal/sketch/sketchtest"
 	"ergo.local/prototype/internal/sketch/syntax"
 )
-
-// TestSelfhostFormatLaws holds the formatter written in Ergo
-// (compiler/format, linked as internal/linked/compiler, called through
-// hostsyntax) to its laws on every input, in process. Since the Go
-// formatter is gone (capstone S1c), TestFormatAgreesWithSeed compares the
-// text with the seed's. For an input it formats, the laws stated in Ergo
-// (compiler/format/laws.ergo) must hold: idempotence, the tree shape and
-// the comment order kept, and the limit refused exactly above the size.
-// The facade must keep them: limit 0 and a negative limit give the text,
-// the size and the size plus one give the text, the size less one is a
-// *hostsyntax.LimitError with no text. For an input it does not format, the
-// failure is a located *syntax.Error with no text.
-//
-// Inputs: every examples/**/*.ergo and compiler/ .ergo file, the positive and
-// superseded corpus, the formatter's fuzz seeds, the string literals of the
-// formatter's own tests, tapered aligned columns, seeded generated grammar
-// inputs (generate_test.go), a whitespace perturbation of each and seeded
-// edits (invalid UTF-8, truncation, a random byte), and random bytes.
-// Every node family of the parser must be reached by some input.
-//
-// Mutants it alone catches: testdata/mutants.json, killer
-// selfhostcheck:TestSelfhostFormatLaws.
-func TestSelfhostFormatLaws(t *testing.T) {
-	seed := selfhostSeed(t)
-	inputs := formatInputs(t, seed)
-	if len(inputs) == 0 {
-		t.Fatal("no inputs")
-	}
-	checkFamiliesReached(t, inputs)
-	replay := "replay: " + seedVariable + "=" + strconv.FormatUint(seed, 10) + " go test -count=1 -run '^TestSelfhostFormatLaws$' ./internal/selfhostcheck"
-	var lawCases [][]string
-	var lawInputs []int
-	failed, probes := 0, 0
-	fail := func(in sketchtest.Input, limit int, got, want string) {
-		failed++
-		if failed > 3 {
-			return
-		}
-		line, g, w := firstDiff(got, want)
-		t.Errorf("seed %d: input %s, limit %d: the outcome is not the law's at line %d\n  got:  %q\n  want: %q\ninput: %q\n%s",
-			seed, in.Name, limit, line, g, w, in.Src, replay)
-	}
-	for i, in := range inputs {
-		out, err := hostsyntax.SourceBounded(in.Src, 0)
-		base := outcome(out, err)
-		probes++
-		if err != nil {
-			var se *syntax.Error
-			if !errors.As(err, &se) || out != "" {
-				fail(in, 0, base, "a located syntax failure with no text")
-			}
-			continue
-		}
-		// A source the formatter formats parses (a swallowed syntax failure
-		// would read as an empty text).
-		if _, perr := syntax.Parse(in.Src); perr != nil {
-			fail(in, 0, base, outcome("", perr))
-			continue
-		}
-		n := len(out)
-		limits := map[int]string{-1 - i%3: base, n: base, n + 1: base}
-		if n > 1 {
-			limits[n-1] = fmt.Sprintf("limit %d\n", n-1)
-		}
-		for limit, want := range limits {
-			probes++
-			got, gerr := hostsyntax.SourceBounded(in.Src, limit)
-			if o := outcome(got, gerr); o != want {
-				fail(in, limit, o, want)
-			}
-		}
-		lawCases = append(lawCases, []string{in.Src})
-		lawInputs = append(lawInputs, i)
-	}
-	if len(lawCases) == 0 {
-		t.Fatal("no input formats")
-	}
-	t.Logf("seed %d: %d inputs, %d formatted, %d probes", seed, len(inputs), len(lawCases), probes)
-	if failed > 0 {
-		t.Errorf("%d of %d probes break a law", failed, probes)
-	}
-	verdicts := runMode(t, "laws", lawCases)
-	broken := 0
-	for k, v := range verdicts {
-		if v[0] == "ok\n" {
-			continue
-		}
-		broken++
-		if broken > 3 {
-			continue
-		}
-		in := inputs[lawInputs[k]]
-		t.Errorf("seed %d: input %s: a law of the Ergo formatter fails:\n%s\ninput: %q\n%s", seed, in.Name, clip(v[0]), in.Src, replay)
-	}
-	if broken > 0 {
-		t.Errorf("laws fail on %d of %d inputs", broken, len(verdicts))
-	}
-}
 
 // runMode answers every case in process: in mode "laws" a case is a
 // source, and its answer the verdict of compiler/api's Laws, which parses
@@ -148,26 +48,6 @@ func runMode(t *testing.T, mode string, cases [][]string) [][]string {
 	return out
 }
 
-// outcome is a formatter's result as text: "ok\n" and the text, the
-// located syntax failure, the refused limit, or another error.
-func outcome(text string, err error) string {
-	if err == nil {
-		return "ok\n" + text
-	}
-	if text != "" {
-		return "partial " + strconv.Itoa(len(text)) + " " + err.Error() + "\n"
-	}
-	var se *syntax.Error
-	if errors.As(err, &se) {
-		return fmt.Sprintf("syntax %s %d:%s %d %d %d %d\n", se.Code, len(se.Message), se.Message, se.Offset, se.Length, se.Line, se.Column)
-	}
-	var le *hostsyntax.LimitError
-	if errors.As(err, &le) {
-		return fmt.Sprintf("limit %d\n", le.Limit)
-	}
-	return "go error " + err.Error() + "\n"
-}
-
 // selfhostSeed is the seed of the generated inputs; the default is
 // deterministic.
 func selfhostSeed(t *testing.T) uint64 {
@@ -183,8 +63,8 @@ func selfhostSeed(t *testing.T) uint64 {
 	return n
 }
 
-// formatInputs is the input domain of TestSelfhostFormatLaws and
-// TestFormatAgreesWithSeed: the repository's sources and their edits
+// formatInputs is the input domain of TestFormatAgreesWithSeed (the
+// laws' is compiler/format/formattest's, TP-PROP): the repository's sources and their edits
 // (sourceInputs), the superseded corpus, the formatter's fuzz seeds and
 // generated grammar inputs with their perturbations and edits.
 func formatInputs(t *testing.T, seed uint64) []sketchtest.Input {

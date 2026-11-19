@@ -1,5 +1,6 @@
 // Command control is the hand Go control of TPROBE's property kind: the
-// least Go that gives TestSelfhostFormatLaws's verdicts on the same subject
+// least Go that gives the verdicts of TestSelfhostFormatLaws (deleted at
+// TP-PROP r2; its port is compiler/format/formattest) on the same subject
 // (compiler/format, linked as internal/linked/compiler and called through
 // hostsyntax). For each input the formatter formats, the facade's limits
 // must keep the text (limit 0, a negative limit, the size, the size plus

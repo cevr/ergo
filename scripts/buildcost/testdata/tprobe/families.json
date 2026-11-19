@@ -335,8 +335,8 @@
       ]
     },
     "property": {
-      "goTest": "internal/selfhostcheck:TestSelfhostFormatLaws",
-      "about": "The formatter's laws on its input domain. The Go form is TestSelfhostFormatLaws through the hostsyntax facade; the Ergo forms run the port, compiler/format/formattest (TP-PROP): the grammar generator, the perturbation, the edits, random bytes and the tapered columns, each input held to format.CheckLaws. Three rows edit the Go facade, which no Ergo form runs.",
+      "goTest": "compiler/format/formattest:GeneratedInputsKeepTheLaws",
+      "about": "The formatter's laws on its input domain. The Go form was TestSelfhostFormatLaws through the hostsyntax facade, deleted at TP-PROP r2 (its go-versus-ergo receipt is measured at e448a05da, which holds both forms); the Ergo forms run the port, compiler/format/formattest: the grammar generator, the perturbation, the edits, random bytes and the tapered columns, each input held to format.CheckLaws. The control stays as the hand Go baseline.",
       "package": "./internal/selfhostcheck",
       "subject": "compiler/format",
       "edit": {
@@ -416,20 +416,6 @@
             ]
           ],
           "seed": "arg"
-        },
-        "go": {
-          "tree": "plain",
-          "run": [
-            [
-              "go",
-              "test",
-              "-run",
-              "^TestSelfhostFormatLaws$",
-              "./internal/selfhostcheck"
-            ]
-          ],
-          "relink": true,
-          "seed": "env ERGO_SELFHOST_SEED"
         }
       },
       "mutants": [
@@ -439,8 +425,7 @@
           "kills": {
             "control": true,
             "ergo-check": false,
-            "ergo-test": false,
-            "go": true
+            "ergo-test": false
           }
         },
         {
@@ -449,8 +434,7 @@
           "kills": {
             "control": true,
             "ergo-check": false,
-            "ergo-test": false,
-            "go": true
+            "ergo-test": false
           }
         },
         {
@@ -459,8 +443,7 @@
           "kills": {
             "control": true,
             "ergo-check": false,
-            "ergo-test": true,
-            "go": true
+            "ergo-test": true
           }
         },
         {
@@ -469,8 +452,7 @@
           "kills": {
             "control": true,
             "ergo-check": false,
-            "ergo-test": false,
-            "go": true
+            "ergo-test": false
           }
         },
         {
@@ -479,8 +461,7 @@
           "kills": {
             "control": true,
             "ergo-check": false,
-            "ergo-test": false,
-            "go": true
+            "ergo-test": false
           }
         },
         {
@@ -489,8 +470,7 @@
           "kills": {
             "control": true,
             "ergo-check": false,
-            "ergo-test": false,
-            "go": true
+            "ergo-test": false
           }
         },
         {
@@ -499,8 +479,7 @@
           "kills": {
             "control": true,
             "ergo-check": false,
-            "ergo-test": true,
-            "go": true
+            "ergo-test": true
           }
         },
         {
@@ -509,8 +488,7 @@
           "kills": {
             "control": true,
             "ergo-check": false,
-            "ergo-test": false,
-            "go": true
+            "ergo-test": false
           }
         },
         {
@@ -519,8 +497,7 @@
           "kills": {
             "control": true,
             "ergo-check": "skipped: the mutant edits Go (internal/hostsyntax/format.go), which no Ergo form runs",
-            "ergo-test": "skipped: the mutant edits Go (internal/hostsyntax/format.go), which no Ergo form runs",
-            "go": true
+            "ergo-test": "skipped: the mutant edits Go (internal/hostsyntax/format.go), which no Ergo form runs"
           }
         },
         {
@@ -529,8 +506,7 @@
           "kills": {
             "control": true,
             "ergo-check": "skipped: the mutant edits Go (internal/hostsyntax/format.go), which no Ergo form runs",
-            "ergo-test": "skipped: the mutant edits Go (internal/hostsyntax/format.go), which no Ergo form runs",
-            "go": true
+            "ergo-test": "skipped: the mutant edits Go (internal/hostsyntax/format.go), which no Ergo form runs"
           }
         },
         {
@@ -539,8 +515,7 @@
           "kills": {
             "control": true,
             "ergo-check": false,
-            "ergo-test": true,
-            "go": true
+            "ergo-test": true
           }
         },
         {
@@ -549,8 +524,7 @@
           "kills": {
             "control": true,
             "ergo-check": false,
-            "ergo-test": false,
-            "go": true
+            "ergo-test": false
           }
         },
         {
@@ -559,8 +533,7 @@
           "kills": {
             "control": true,
             "ergo-check": false,
-            "ergo-test": true,
-            "go": true
+            "ergo-test": true
           }
         },
         {
@@ -569,8 +542,7 @@
           "kills": {
             "control": true,
             "ergo-check": "skipped: the mutant edits Go (internal/hostsyntax/format.go), which no Ergo form runs",
-            "ergo-test": "skipped: the mutant edits Go (internal/hostsyntax/format.go), which no Ergo form runs",
-            "go": true
+            "ergo-test": "skipped: the mutant edits Go (internal/hostsyntax/format.go), which no Ergo form runs"
           }
         },
         {
@@ -579,8 +551,7 @@
           "kills": {
             "control": true,
             "ergo-check": false,
-            "ergo-test": false,
-            "go": true
+            "ergo-test": false
           }
         },
         {
@@ -589,8 +560,7 @@
           "kills": {
             "control": true,
             "ergo-check": false,
-            "ergo-test": true,
-            "go": true
+            "ergo-test": true
           }
         }
       ]

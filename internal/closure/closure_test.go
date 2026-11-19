@@ -214,9 +214,9 @@ var declared = map[string][]allowance{
 	),
 	"internal/selfhostcheck": declare(
 		[]allowance{
-			{"examples", subtree, "TestSelfhostFormatLaws formats every examples/**/*.ergo on both sides (sourceInputs walks it with filepath.WalkDir)"},
+			{"examples", subtree, "TestFormatAgreesWithSeed formats every examples/**/*.ergo on both sides (sourceInputs walks it with filepath.WalkDir)"},
 			{"internal/sketch/syntax/testdata/corpus", subtree, "the format property's inputs include sketchtest.Positive, whose Corpus walks the parser's corpus (filepath.WalkDir)"},
-			{"internal/hostsyntax/testdata/fuzz/FuzzFormat", subtree, "TestSelfhostFormatLaws's inputs include the formatter's checked-in fuzz seeds (fuzzSeeds reads the folder)"},
+			{"internal/hostsyntax/testdata/fuzz/FuzzFormat", subtree, "TestFormatAgreesWithSeed's inputs include the formatter's checked-in fuzz seeds (fuzzSeeds reads the folder)"},
 		},
 		glob("docs/spec/*.md", "the format property's inputs include every go fence of the language spec (sketchtest.SpecFences)"),
 		glob("docs/research/ef-migrate/*.ergo", "the format property's inputs include the migrated examples (sketchtest.Repository)"),
