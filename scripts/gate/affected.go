@@ -341,6 +341,16 @@ const changedRowsStepName = "mutants (changed rows)"
 // and plugins/typescript's).
 const ledgerFile = "mutants.json"
 
+// withChangedRows is the round tier's steps with changedRowsStep's, when
+// the change since base edits a ledger row.
+func withChangedRows(root, base string, steps []*Step) ([]*Step, error) {
+	rows, err := changedRowsStep(root, base)
+	if err != nil || rows == nil {
+		return steps, err
+	}
+	return append(steps, rows), nil
+}
+
 // changedRowsStep is the step that judges, with the mutant runner, the
 // ledger rows the change from base to the worktree added or edited, or nil
 // when it touches none. A row whose killers the change makes stale is

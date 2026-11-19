@@ -475,6 +475,17 @@ func main() {
 		if err != nil {
 			fatal(err)
 		}
+		if tier == roundTier {
+			base := roundBase
+			if base == "" {
+				if base, err = defaultRoundBase(root); err != nil {
+					fatal(err)
+				}
+			}
+			if steps, err = withChangedRows(root, base, steps); err != nil {
+				fatal(err)
+			}
+		}
 		for _, step := range steps {
 			fmt.Printf("%s: %s\n", step.Name, strings.Join(append(slices.Clone(step.Env), step.Argv...), " "))
 		}
@@ -631,13 +642,8 @@ func setUpTier(scope, scopeNote, tier string, beforeSteps func(*gate)) (*gate, e
 		if err != nil {
 			return nil, err
 		}
-		// The ledger rows the change added or edited run too.
-		rows, err := changedRowsStep(g.root, base)
-		if err != nil {
+		if g.steps, err = withChangedRows(g.root, base, g.steps); err != nil {
 			return nil, err
-		}
-		if rows != nil {
-			g.steps = append(g.steps, rows)
 		}
 	} else {
 		g.steps, err = stepsFor(g.root, tier)
