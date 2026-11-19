@@ -32,8 +32,9 @@ package lower
 // is the same fill at len(xs), stored at the range's index. The let may
 // be an empty literal, the prelude's MakeSlice, or a call of a function
 // whose body is only MakeSlice of its parameter (WithCapacity), each of a
-// capacity that cannot be negative (emptySlice); the value it spilled to
-// a temporary becomes a zero value, so no slice is made twice. A failure
+// capacity that cannot be negative (emptySlice); WithCapacity is pure
+// (//ergo:pure), so its call is the let's value, never spilled to a
+// temporary, and the fill replaces it: no slice is made twice. A failure
 // in the element ends the function, so no partly filled slice is read.
 //
 // The form applies only where nothing can tell the difference:
@@ -80,9 +81,6 @@ type fillState struct {
 	prev, at syntax.Stmt
 	// lets are the defs of the lets of an empty slice, by variable.
 	lets map[*check.Var]*irStmt
-	// spills are the statements before each such let that compute its
-	// value (a call's spill), which a fill makes a zero value.
-	spills map[*check.Var][]*irStmt
 	// site is the assignment the loop being built fills by index.
 	site *fillSite
 }
@@ -104,8 +102,8 @@ func (b *irBuilder) fillPrev(list []syntax.Stmt, i int) {
 }
 
 // fillLet records def, the let of v, when its value is an empty slice
-// (emptySlice); pre are the statements that compute its value.
-func (b *irBuilder) fillLet(v *check.Var, value syntax.Expr, pre []*irStmt, def *irStmt) {
+// (emptySlice).
+func (b *irBuilder) fillLet(v *check.Var, value syntax.Expr, def *irStmt) {
 	if !b.emptySlice(b.l.info, value) {
 		return
 	}
@@ -114,10 +112,8 @@ func (b *irBuilder) fillLet(v *check.Var, value syntax.Expr, pre []*irStmt, def 
 	}
 	if b.fills.lets == nil {
 		b.fills.lets = map[*check.Var]*irStmt{}
-		b.fills.spills = map[*check.Var][]*irStmt{}
 	}
 	b.fills.lets[v] = def
-	b.fills.spills[v] = pre
 }
 
 // fillLoop makes s, the count loop of lp whose Range's Start is start and
@@ -213,12 +209,6 @@ func (b *irBuilder) fillHead(s *syntax.RangeStmt) (fillFacts, bool) {
 // fillAt makes f's let the slice at the length n and has fillStore store
 // each value at index.
 func (b *irBuilder) fillAt(f fillFacts, n, index *irExpr) func() {
-	// The let's value spilled to a temporary (an impure call's, std
-	// WithCapacity's) is no longer read: the temporary takes a zero value,
-	// so the empty slice is never made.
-	if pre := b.fills.spills[f.v]; len(pre) == 1 && pre[0].K == "def" && f.def.X != nil && f.def.X.K == "local" && f.def.X.I == pre[0].Local {
-		pre[0].X = &irExpr{K: "zero", Pos: pre[0].Pos, T: "[]" + f.et}
-	}
 	b.keepImport("var _ = " + b.l.rt() + ".SliceOfLen[" + f.et + "]")
 	f.def.X = &irExpr{K: "pcall", Pos: f.def.Pos, T: runtimeImport, Name: "SliceOfLen", V: f.et, Args: []*irExpr{n}}
 	b.fills.site = &fillSite{assign: f.assign, elem: f.elem, slice: b.locals[f.v], index: index}

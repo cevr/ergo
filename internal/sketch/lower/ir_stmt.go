@@ -334,7 +334,7 @@ func (b *irBuilder) stmt(s syntax.Stmt) []*irStmt {
 				b.reserve(v)
 			}
 			def := &irStmt{K: "def", Pos: b.pos(s.Decl, s.Decl.Pos()), Local: i, X: x}
-			b.fillLet(v, spec.Values[0], pre, def) // ir_fill.go
+			b.fillLet(v, spec.Values[0], def) // ir_fill.go
 			out = append(out, def)
 			b.part(func() { out = append(append(out, b.ownLet(v, i, id)...), b.releaseAt(spec, b.pos(id, id.Pos()))...) }) // ir_own.go: the let's temporaries (R43)
 		}
