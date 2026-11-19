@@ -364,7 +364,9 @@ const randSeedHi = 0x45_72_67_6f_52_61_6e_64
 // collNatives are the natives of the operations of the built-in types
 // (check.CollOpOf, PRIM-4), by operation, never by a declaration's name:
 // each runs as the std function it was before it became an operation.
-// The builder operations have none, as their std helpers had none.
+// The []byte operations a Builder writes with (std strings' WriteString,
+// WriteBytes, WriteFrom and Grow) run as std strings' builder natives,
+// which TestNativesAgreeWithRuntime holds to runtime/v1 (EVAL-GO-PURE).
 var collNatives = map[check.CollOp]string{
 	check.CollTakeAt:     "slices.Take",
 	check.CollSlice:      "slices.Slice",
@@ -377,6 +379,12 @@ var collNatives = map[check.CollOp]string{
 	check.CollRuneText:   "utf8.RuneText",
 	check.CollMakeSlice:  "slices.WithCapacity",
 	check.CollBytes:      "strings.stringsBytes",
+
+	// A Builder's writes.
+	check.CollAppendString: "strings.builderAppend",
+	check.CollAppendBytes:  "strings.builderAppendBytes",
+	check.CollAppendFrom:   "strings.builderAppendFrom",
+	check.CollGrow:         "strings.builderGrow",
 }
 
 // nativeOf is fn's native, nil when the evaluator has none.

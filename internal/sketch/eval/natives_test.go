@@ -35,7 +35,8 @@ import (
 // oracle-o1-native-parse-range, oracle-o1-native-times-wraps,
 // oracle-o1-native-intn-modulo, oracle-o1-native-splitn-count,
 // oracle-o1-native-split-empty-sep, evbuilder-appendfrom-whole-run,
-// evbuilder-appendfrom-end-start, evbuilder-appendbytes-drops-last.
+// evbuilder-appendfrom-end-start, evbuilder-appendbytes-drops-last,
+// egp-builderappend-drops-text, egp-buildergrow-no-defect.
 // The tests read natives directly; a run loads them on first lookup.
 func init() { loadNatives() }
 
@@ -283,6 +284,8 @@ func nativeCases(g nativeGen) []nativeCase {
 		{name: "strings.ToUpper", args: []Value{s}, v1: func() any { return strings.ToUpper(s) }},
 		{name: "strings.Index", args: []Value{s, u}, v1: func() any { return int64(strings.Index(s, u)) }},
 		{name: "strings.IndexByte", args: []Value{s, c}, v1: func() any { return int64(strings.IndexByte(s, c)) }},
+		{name: "strings.builderAppend", args: []Value{bytesValue(s), u}, v1: func() any { return v1.StringsBuilderAppend([]byte(s), u) }},
+		{name: "strings.builderGrow", args: []Value{bytesValue(s), int64(i)}, v1: func() any { return v1.StringsBuilderGrow([]byte(s), i) }},
 		{name: "strings.builderAppendBytes", args: []Value{bytesValue(s), bytesValue(u)}, v1: func() any { return v1.StringsBuilderAppendBytes([]byte(s), []byte(u)) }},
 		{name: "strings.builderAppendFrom", args: []Value{bytesValue(s), int64(i), int64(j)}, v1: func() any { return v1.StringsBuilderAppendFrom([]byte(s), i, j) }},
 		{name: "strings.Contains", args: []Value{s, u}, v1: func() any { return strings.Contains(s, u) }},

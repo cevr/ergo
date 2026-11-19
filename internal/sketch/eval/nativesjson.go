@@ -62,12 +62,12 @@ func registerNativesjson() {
 		_, hole := args[0].(*symbol)
 		return in.fold && hole, in.charge(fr, at, 1)
 	})
-	// std strings' Builder writes (SSR WEB3: std hmac builds its blocks
-	// with them): WriteString and WriteByte append as Go's append grows
-	// the buffer; Grow keeps no room here, so it is the buffer unchanged,
-	// and a negative count is Go's panic.
+	// std strings' Builder writes, the []byte operations AppendString and
+	// Grow (natives.go collNatives): WriteString appends as Go's append
+	// grows the buffer; Grow keeps no room here, so it is the buffer
+	// unchanged, and a negative count is Go's panic. WriteByte is the
+	// prelude's Append, which the evaluator runs itself.
 	natives["strings.builderAppend"] = jsonAppend(func(args []Value) string { return args[0].(string) })
-	natives["strings.builderAppendByte"] = jsonAppend(func(args []Value) string { return string([]byte{args[0].(uint8)}) })
 	natives["strings.builderGrow"] = func(in *interp, fr *frame, at syntax.Node, fn *check.Func, args []Value) (Value, *abrupt) {
 		if args[1].(int64) < 0 {
 			return nil, fr.defect(at, "strings.Builder.Grow: negative count")
