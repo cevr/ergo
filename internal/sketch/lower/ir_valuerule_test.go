@@ -147,7 +147,7 @@ func valueIRProgram(seed uint64) (string, []valueIRCell) {
 	cell("V3", "receiver op", "appendDot", "(n int) int", room("a")+"\tlet c = "+appendOp("a")+"\n\ta = a.Append(n)\n\tds(c) + ds(a)\n", false)
 	cell("V3", "receiver op", "bytesDot", "(s string) string", fmt.Sprintf("\tlet mut bs = []byte{}\n\tbs = bs.Grow(%d)\n\tlet cs = %s\n\tbs = bs.AppendString(s)\n\t\"\\(cs.Text()) \\(bs.Text())\"\n", 16+r.IntN(16), bytesOp("bs")), false)
 	cell("V3", "receiver op", "mapDot", "(n int) int", fmt.Sprintf("\tlet mut m = Map[int, int]{0: n, 1: %d}\n\tlet c = %s\n\tm[2] = n\n\tlen(c) + len(m)\n", v(), mapOp("m")), false)
-	cell("V3", "std function", "appendStd", "(n int) int", room("a")+fmt.Sprintf("\tlet c = slices.Insert(a, 0, %d)\n\ta = a.Append(n)\n\tds(c) + ds(a)\n", v()), false)
+	cell("V3", "std function", "appendStd", "(n int) int", room("a")+fmt.Sprintf("\tlet c = slices.Insert(a, 0, []int{%d})\n\ta = a.Append(n)\n\tds(c) + ds(a)\n", v()), false)
 	cell("V3", "user function", "appendUser", "(n int) int", room("a")+"\tlet c = appU(a, n)\n\ta = a.Append(n)\n\tds(c) + ds(a)\n", false)
 	cell("V3", "method", "appendMethod", "(n int) int", fmt.Sprintf("\tlet mut g = Bag{Xs: MakeSlice[int](%d)}\n\tg.Xs = g.Xs.Append(n)\n\tlet c = g.added(n)\n\tg.Xs = g.Xs.Append(n)\n\tds(c.Xs) + ds(g.Xs)\n", 8+r.IntN(8)), false)
 	cell("V3", "function value", "appendValue", "(n int) int", room("a")+"\tlet f = appU\n\tlet c = f(a, n)\n\ta = a.Append(n)\n\tds(c) + ds(a)\n", false)
