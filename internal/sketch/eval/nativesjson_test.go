@@ -27,7 +27,8 @@ import (
 //
 // Mutants only it kills (testdata/mutants.json): oracle-o18-json-html-ignored,
 // oracle-o18-json-pair-split, oracle-o18-json-path-index,
-// oracle-o18-json-depth-one-more, oracle-o18-json-tag-any-kind.
+// oracle-o18-json-depth-one-more, oracle-o18-json-tag-any-kind,
+// jl-floor-more-not-idempotent.
 func TestJSONAgreesWithRuntime(t *testing.T) {
 	n := 400
 	if testing.Short() {

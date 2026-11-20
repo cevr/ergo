@@ -27,8 +27,9 @@ import (
 // Mutants only it kills (testdata/mutants.json): jl-floor-more-no-comma,
 // jl-floor-settle-trusts-early-stop, jl-floor-number-loose,
 // jl-floor-string-control, jl-floor-skip-unchecked,
-// jl-floor-depth-unchecked, jl-floor-more-not-idempotent,
-// jl-floor-settle-root-untaken.
+// jl-floor-depth-unchecked, jl-floor-settle-root-untaken. (Its two
+// Cursors run the same More, so a More that passes a comma twice is
+// TestJSONAgreesWithRuntime's to kill: jl-floor-more-not-idempotent.)
 func TestJSONStartAgreesWithOpen(t *testing.T) {
 	n := 3000
 	if testing.Short() {
