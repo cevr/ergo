@@ -14,8 +14,8 @@
 // checker, whose model is compiled host code; P's PEx keeps hashes of
 // visited states.
 
-import go math
 import dense
+import math
 
 // Graph is what a search explores: its starts, its signals, and its step
 // as an edge, None when the step ends the run (no edge).

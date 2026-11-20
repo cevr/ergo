@@ -121,7 +121,7 @@ law CbrtIsOdd(x float64) { IsNaN(x) || Cbrt(-x) == -Cbrt(x) }
 
 law CbrtOfCube(k int) {
 	let x = float64(k % 100000)
-	Cbrt(x * x * x) == x
+	Cbrt(x*x*x) == x
 }
 
 // Log2 is the binary logarithm of x, as Go's math.Log2, with Log's
@@ -153,6 +153,22 @@ func IsNaN(f float64) bool { math.IsNaN(f) }
 // IsInf reports whether f is an infinity: +Inf when sign is more than 0,
 // -Inf when it is less, and either when it is 0.
 func IsInf(f float64, sign int) bool { math.IsInf(f, sign) }
+
+// Float64bits is the IEEE 754 binary form of f, sign bit first: Go's
+// math.Float64bits, a register move. A NaN keeps its payload.
+func Float64bits(f float64) uint64 { math.Float64bits(f) }
+
+// Float64frombits is the float64 whose IEEE 754 binary form is b: Go's
+// math.Float64frombits.
+func Float64frombits(b uint64) float64 { math.Float64frombits(b) }
+
+// BitsRoundTrip: every bit pattern comes back from its float, NaN
+// payloads included.
+law BitsRoundTrip(b uint64) { Float64bits(Float64frombits(b)) == b }
+
+// FloatRoundTrip: every float comes back from its bits, and its sign
+// with it: -0 and 0 have different bits.
+law FloatRoundTrip(f float64) { IsNaN(f) || Float64frombits(Float64bits(f)) == f && Float64bits(-f) != Float64bits(f) }
 
 // MaxInt64 is the largest int64, Go's math.MaxInt64.
 func MaxInt64() int64 { 9223372036854775807 }

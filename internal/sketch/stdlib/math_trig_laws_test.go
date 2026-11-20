@@ -21,6 +21,8 @@ var stdMathTrigLaws = map[string]string{
 	"math Atan2IsAtanOnTheRight":    `Atan2IsAtanOnTheRight(y float64, x float64) { IsNaN(y) || IsInf(y, 0) || IsNaN(x) || IsInf(x, 0) || x <= 0.0 || Atan2(y, x) == Atan(y/x) }`,
 	"math AtanIsMonotonic":          `AtanIsMonotonic(a float64, b float64) { IsNaN(a) || IsNaN(b) || a > b || Atan(a) <= Atan(b) }`,
 	"math AtanIsOddAndBounded":      `AtanIsOddAndBounded(x float64) { IsNaN(x) || Atan(-x) == -Atan(x) && Atan(x) >= -1.5707963267948966 && Atan(x) <= 1.5707963267948966 }`,
+	"math BitsRoundTrip":            `BitsRoundTrip(b uint64) { Float64bits(Float64frombits(b)) == b }`,
+	"math FloatRoundTrip":           `FloatRoundTrip(f float64) { IsNaN(f) || Float64frombits(Float64bits(f)) == f && Float64bits(-f) != Float64bits(f) }`,
 	"math CbrtIsOdd":                `CbrtIsOdd(x float64) { IsNaN(x) || Cbrt(-x) == -Cbrt(x) }`,
 	"math CbrtOfCube":               `CbrtOfCube(k int) { let x = float64(k % 100000) Cbrt(x * x * x) == x }`,
 	"math CosIsEven":                `CosIsEven(x float64) { IsNaN(Cos(x)) || Cos(-x) == Cos(x) }`,
@@ -33,7 +35,7 @@ var stdMathTrigLaws = map[string]string{
 
 // stdMathNames are the std math functions the trig laws call, which the
 // probe qualifies.
-var stdMathNames = regexp.MustCompile(`(^|[^.\w])(Sin|Cos|Tan|Asin|Acos|Atan2|Atan|Hypot|Cbrt|Log2|Log10|IsNaN|IsInf|Pow)\(`)
+var stdMathNames = regexp.MustCompile(`(^|[^.\w])(Sin|Cos|Tan|Asin|Acos|Atan2|Atan|Hypot|Cbrt|Log2|Log10|IsNaN|IsInf|Pow|Float64frombits|Float64bits)\(`)
 
 // TestStdMathTrigLaws runs the trig laws of std math in process: a probe
 // program that imports std math restates each law with the package's
