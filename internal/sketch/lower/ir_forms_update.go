@@ -393,7 +393,10 @@ func (st *irState) updateWorker(b *irBuilder, fd *funcDecl, params []*check.Var,
 	locals := map[int]int{}
 	w := &irBuilder{fc: b.fc, l: b.l, st: st, locals: map[*check.Var]int{}, env: -1, names: b.names, given: b.given}
 	for i, v := range params {
-		typ := b.goType(f.Sig.Params[i].Type, site)
+		// The header is Go text: Go's spelling (ergohttp.T), not the IR's
+		// import path; goType still refuses a type the IR does not admit.
+		b.goType(f.Sig.Params[i].Type, site)
+		typ := b.fc.goType(f.Sig.Params[i].Type)
 		if i == j {
 			typ = "*" + typ
 			slot = local
