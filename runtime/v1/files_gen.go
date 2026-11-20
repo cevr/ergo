@@ -308,6 +308,8 @@ var bodyTable = []bodyRow{
 	{"JSONMalformed.Error", bodyFact{body: Body{Results: []string{"string"}, Package: Path}}},
 	{"JSONOpen", bodyFact{body: Body{Params: []Param{{Type: "string"}, {Type: "int"}, {Type: "int"}}, Results: []string{"*Cursor", "error"}, Wait: "none", Package: Path}}},
 	{"JSONOpenChecked", bodyFact{body: Body{Params: []Param{{Type: "string"}, {Type: "int"}, {Type: "int"}}, Results: []string{"*Cursor", "error"}, Wait: "none", Package: Path}}},
+	{"JSONOpenCheckedAt", bodyFact{body: Body{Params: []Param{{Type: "string"}, {Type: "int"}, {Type: "int"}}, Results: []string{"*Cursor"}, Wait: "none", Package: Path}}},
+	{"JSONPrefixEnd", bodyFact{body: Body{Params: []Param{{Type: "*Cursor"}}, Results: []string{"int"}, Wait: "none", Package: Path}}},
 	{"JSONSettle", bodyFact{body: Body{Params: []Param{{Type: "*Cursor"}}, Results: []string{"error"}, Wait: "none", Package: Path}}},
 	{"LawDefect.String", bodyFact{body: Body{Results: []string{"string"}, Package: Path + "/shadow"}}},
 	{"Let", bodyFact{body: Body{TypeParams: []TypeParam{{Name: "T", Constraint: "any"}}, Params: []Param{{Type: "T"}}, Results: []string{"T"}, Package: Path}}},

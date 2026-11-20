@@ -99,10 +99,22 @@ func looseRead[T wire](c Codec[T], text string, strict Malformed) Read[T] fails 
 	if c.MaxBytes > 0 && len(text) > c.MaxBytes {
 		return strict
 	}
-	let start = looseFirst(text)
-	if start < 0 {
+	let at = looseFirst(text)
+	if at < 0 {
 		return strict
 	}
+	match looseFast(c, text, at) {
+	case Some[Read[T]] as r:
+		return r.Value
+	case None:
+	}
+	try looseSlow(c, text, strict)
+}
+
+// looseFast is the read of the strict first value at start of text, with
+// the fixes the text around it calls for, or None when that value needs a
+// repair or is not a T.
+func looseFast[T wire](c Codec[T], text string, start int) Option[Read[T]] needs wired[T] {
 	match looseStrict(c, text, start) {
 	case Some[looseHit[T]] as h:
 		let before = looseRepair(text[:start])
@@ -123,9 +135,9 @@ func looseRead[T wire](c Codec[T], text string, strict Malformed) Read[T] fails 
 		if n > 1 {
 			fixes = fixes.Append(Chose{Start: start, End: h.Value.end, Index: 0, Of: n})
 		}
-		Read[T]{Value: h.Value.value, Fixes: fixes}
+		Some[Read[T]]{Value: Read[T]{Value: h.Value.value, Fixes: fixes}}
 	case None:
-		try looseSlow(c, text, strict)
+		None
 	}
 }
 
