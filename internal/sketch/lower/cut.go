@@ -53,7 +53,7 @@ func cutOn() bool { return valueOwned() && cutLowering != "copy" }
 // freshCut reports whether x, a cut whose operand has no path root (a
 // call, a literal, a conversion), is fresh: its operand is.
 func (w *valueWalk) freshCut(x *syntax.SliceExpr) bool {
-	if !cutOn() || valueMutant == "cut-fresh-blind" {
+	if !cutOn() {
 		return false
 	}
 	return w.fresh(x.X)
@@ -62,7 +62,7 @@ func (w *valueWalk) freshCut(x *syntax.SliceExpr) bool {
 // cutOwned reports a parameter vv of f that the body takes over as a cut
 // of itself (above): owned, as a consumed parameter is.
 func (w *valueWalk) cutOwned(f *check.Func, vv *vvar) bool {
-	if !cutOn() || vv.ptr || vv.local || len(vv.occs) == 0 || valueMutant == "cut-off" {
+	if !cutOn() || vv.ptr || vv.local || len(vv.occs) == 0 {
 		return false
 	}
 	var cuts []*vocc
@@ -82,7 +82,7 @@ func (w *valueWalk) cutOwned(f *check.Func, vv *vvar) bool {
 				// parameter as it likes, as an unshared local.
 				continue
 			}
-			if o.pre > c.pre && valueMutant != "cut-read-after" {
+			if o.pre > c.pre {
 				return false
 			}
 			if w.classify(vv, o); o.kind != occRead {
