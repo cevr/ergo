@@ -15,6 +15,7 @@ seam	internal/sketch/check/check.go:stdImporter.testOf	finds the std package a s
 seam	internal/sketch/check/decl.go:checker.importSpec	a std path always names std (no shadowing)	-
 seam	internal/sketch/check/decl.go:checker.run	the second check of a package keeps its std mark	-
 seam	internal/sketch/check/snapshot/snapshot.go:ExportSnapshot	writes the checked snapshot of std and of required modules' packages; a module segment is never a std package	-
+seam	internal/sketch/check/codec_access_gen.go:CodecFieldsOf_Package	the snapshot codec's generated field access: it hands the snapshot every field of a Package, std among them, and decides nothing	-
 seam	internal/sketch/check/info.go:Package.Std	the accessor of the std mark	-
 seam	internal/sketch/lower/lower.go:Unit.Validate	a std package has no unit: its sources ship in the compiler	-
 seam	internal/sketch/lower/naming.go:lowerer.nameAll	names a std package's lets and context builders, which have no unit	-
