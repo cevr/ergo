@@ -1,0 +1,58 @@
+import math
+import strconv
+import strings
+
+// Bytes is a size in SI units of 1000, as go-humanize's Bytes writes it:
+// "9 B" below 10, then one fraction digit below 10 of the unit and none
+// from 10 on ("1.5 kB", "15 kB", "999 kB", "1.0 MB"), rounded half up.
+// The unit is the largest power of 1000 not above n, counted exactly
+// (go-humanize reads it from a floating logarithm).
+func Bytes(n uint64) string { humanate(n, 1000, []string{"B", "kB", "MB", "GB", "TB", "PB", "EB"}) }
+
+// IBytes is Bytes in binary units of 1024: "1.5 KiB", "16 MiB".
+func IBytes(n uint64) string { humanate(n, 1024, []string{"B", "KiB", "MiB", "GiB", "TiB", "PiB", "EiB"}) }
+
+// humanate is n in the largest unit (a power of base) not above it.
+func humanate(n uint64, base uint64, units []string) string {
+	if n < 10 {
+		return strconv.FormatInt(int64(n), 10) + " B"
+	}
+	let mut unit = uint64(1)
+	let mut e = 0
+	for _ in 0..len(units)-1 {
+		if n/unit >= base {
+			unit = unit * base
+			e = e + 1
+		}
+	}
+	let val = math.Floor(float64(n)/float64(unit)*10+0.5) / 10
+	let places = if val < 10 { 1 } else { 0 }
+	strconv.FormatFloat(val, 'f', places) + " " + units[e]
+}
+
+// BytesIsTheUnit: Bytes and IBytes name the largest unit not above n, and
+// the number before it is n in that unit to one tenth: within half a tenth
+// (and a float's rounding), never 0.
+law BytesIsTheUnit(n uint64) {
+	let mut ok = true
+	for base in []uint64{1000, 1024} {
+		let text = if base == 1000 { Bytes(n) } else { IBytes(n) }
+		let parts = strings.Split(text, " ")
+		let v = strconv.ParseFloat(parts[0]) catch {
+		case _:
+			return false
+		}
+		let mut unit = uint64(1)
+		let mut e = 0
+		for _ in 0..6 {
+			if n >= 10 && n/unit >= base {
+				unit = unit * base
+				e = e + 1
+			}
+		}
+		let units = if base == 1000 { []string{"B", "kB", "MB", "GB", "TB", "PB", "EB"} } else { []string{"B", "KiB", "MiB", "GiB", "TiB", "PiB", "EiB"} }
+		let exact = float64(n) / float64(unit)
+		ok = ok && len(parts) == 2 && parts[1] == units[e] && math.Abs(v-exact) <= 0.05+exact*1e-12 && (n == 0 || v > 0)
+	}
+	ok
+}

@@ -3,6 +3,8 @@
 // source of the CSV text is a contract, Source, that a binary binds.
 
 import csv
+import decimal
+import numfmt
 import strconv
 import strings
 
@@ -170,8 +172,9 @@ func digits(s string) bool {
 
 // Hundredths is an amount in hundredths as text: 1234 is "12.34", -5 is "-0.05".
 func Hundredths(hundredths int64) string {
-	let sign = if hundredths < 0 { "-" } else { "" }
-	let c = if hundredths < 0 { -hundredths } else { hundredths }
-	let frac = c % 100
-	"\(sign)\(c / 100).\(if frac < 10 { "0" } else { "" })\(frac)"
+	let d = decimal.New(hundredths, 2) catch {
+	case decimal.Overflow:
+		Unreachable("an int64 of hundredths fits a decimal")
+	}
+	numfmt.Decimal(numfmt.Spec{Group: "", Point: ".", Fraction: 2, Plus: false}, d)
 }

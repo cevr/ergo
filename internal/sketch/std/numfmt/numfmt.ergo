@@ -1,0 +1,280 @@
+// Package numfmt writes numbers for people and reads them back
+// (docs/spec/stdlib.md, numfmt): integers, floats and decimals with a
+// group separator, a decimal point and a fixed number of fraction digits,
+// a percentage, and byte sizes. A Spec is one explicit value a program
+// passes, not a locale table: "1,234.50" is Grouped() with Fraction 2,
+// "1.234,50" is Spec{Group: ".", Point: ",", Fraction: 2, Plus: false}.
+// The digits are Go's strconv digits (a float's shortest or its rounded
+// 'f' form), so grouping never changes a digit; Parse reads a Spec's text
+// back as an exact decimal. Prior art: Effect's BigDecimal.format, Java's
+// DecimalFormat with one fixed pattern, go-humanize's Comma and Bytes.
+
+import decimal
+import math
+import strconv
+import strings
+
+// Spec is how a number is written: Group between each three digits of
+// the integer part ("" for none), Point before the fraction, Fraction
+// digits after it (-1: a float's shortest digits, a decimal's own scale;
+// an integer has none), and Plus: a "+" before a number that is not
+// negative. Group and Point differ, and neither holds a digit or a sign.
+type Spec { Group string, Point string, Fraction int, Plus bool }
+
+// Malformed is a text Parse does not read as a number of its Spec.
+type Malformed { Text string }
+
+// Plain is Go's own text: no group separator, a "." point, the shortest
+// fraction.
+func Plain() Spec { Spec{Group: "", Point: ".", Fraction: -1, Plus: false} }
+
+// Grouped is Plain with "," between each three integer digits.
+func Grouped() Spec { Spec{Group: ",", Point: ".", Fraction: -1, Plus: false} }
+
+// Int is n's decimal digits, grouped by s; a fraction is never written.
+func Int(s Spec, n int64) string {
+	let t = strconv.FormatInt(n, 10)
+	if n < 0 {
+		return compose(s, true, t[1:len(t)], "")
+	}
+	compose(s, false, t, "")
+}
+
+// Float is x as Go's strconv.FormatFloat(x, 'f', s.Fraction) writes it
+// (rounded half to even at the binary value, or the shortest digits that
+// read back as x), grouped by s. NaN is "NaN", the infinities "+Inf" and
+// "-Inf", whatever s.
+func Float(s Spec, x float64) string {
+	if math.IsNaN(x) {
+		return "NaN"
+	}
+	if math.IsInf(x, 1) {
+		return "+Inf"
+	}
+	if math.IsInf(x, -1) {
+		return "-Inf"
+	}
+	let t = strconv.FormatFloat(x, 'f', s.Fraction)
+	if strings.HasPrefix(t, "-") {
+		return split(s, true, t[1:len(t)])
+	}
+	split(s, false, t)
+}
+
+// Decimal is d with s.Fraction digits after the point, rounded half to
+// even when d has more and padded with zeros when it has fewer (-1: d's
+// own scale), grouped by s.
+func Decimal(s Spec, d decimal.Decimal) string {
+	let r = if s.Fraction >= 0 && decimal.Scale(d) > s.Fraction { rounded(d, s.Fraction) } else { d }
+	let mut t = decimal.Text(r)
+	if s.Fraction > decimal.Scale(r) {
+		let point = if decimal.Scale(r) == 0 { "." } else { "" }
+		t = t + point + strings.Repeat("0", s.Fraction-decimal.Scale(r))
+	}
+	if strings.HasPrefix(t, "-") {
+		return split(s, true, t[1:len(t)])
+	}
+	split(s, false, t)
+}
+
+// rounded is d at scale places, half to even. A round to fewer places
+// never grows the coefficient past d's, so it cannot overflow.
+func rounded(d decimal.Decimal, places int) decimal.Decimal {
+	decimal.Round(d, places, decimal.HalfEven{}) catch {
+	case decimal.Overflow:
+		Unreachable("numfmt: a round to fewer places overflowed")
+	}
+}
+
+// Percent is Float of x*100 with a "%" after it: Percent(Plain(), 0.25)
+// is "25%".
+func Percent(s Spec, x float64) string { Float(s, x*100) + "%" }
+
+// split writes the unsigned text t ("1234.5", a point "." or none) by s.
+func split(s Spec, neg bool, t string) string {
+	let at = strings.Index(t, ".")
+	if at < 0 {
+		return compose(s, neg, t, "")
+	}
+	compose(s, neg, t[0:at], t[at+1:len(t)])
+}
+
+// compose is the sign, the grouped integer digits and the fraction.
+func compose(s Spec, neg bool, digits string, frac string) string {
+	let mut out = []byte{}
+	if neg {
+		out = out.AppendString("-")
+	} else if s.Plus {
+		out = out.AppendString("+")
+	}
+	let head = if len(digits)%3 == 0 { 3 } else { len(digits) % 3 }
+	out = out.AppendString(digits[0:head])
+	let mut at = head
+	for _ in 0..(len(digits)-head)/3 {
+		out = out.AppendString(s.Group)
+		out = out.AppendString(digits[at : at+3])
+		at = at + 3
+	}
+	if frac != "" {
+		out = out.AppendString(s.Point)
+		out = out.AppendString(frac)
+	}
+	out.Text()
+}
+
+// Parse reads a text Int, Float or Decimal wrote by s back as an exact
+// decimal, at the scale of its fraction digits: an optional sign, the
+// integer digits grouped by s.Group exactly as compose groups them (or
+// not grouped at all), and the fraction after s.Point. Any other text is
+// Malformed; a number past decimal's bounds is decimal.Overflow.
+func Parse(s Spec, text string) decimal.Decimal fails Malformed | decimal.Overflow {
+	let bad = Malformed{Text: text}
+	let mut t = text
+	let mut sign = ""
+	if strings.HasPrefix(t, "-") {
+		sign = "-"
+		t = t[1:len(t)]
+	} else if strings.HasPrefix(t, "+") {
+		t = t[1:len(t)]
+	}
+	let mut whole = t
+	let mut frac = ""
+	let at = strings.Index(t, s.Point)
+	if at >= 0 {
+		whole = t[0:at]
+		frac = t[at+len(s.Point) : len(t)]
+		if frac == "" || !digitsOnly(frac) {
+			return bad
+		}
+	}
+	let digits = ungroup(s.Group, whole)
+	if digits == "" {
+		return bad
+	}
+	let plain = if frac == "" { sign + digits } else { sign + digits + "." + frac }
+	decimal.Parse(plain) catch {
+	case decimal.Malformed:
+		bad
+	}
+}
+
+// ungroup is whole's digits when it is grouped as compose groups them by
+// sep (a head of one to three digits, then sep and three digits each
+// time) or not grouped at all; "" when it is neither.
+func ungroup(sep string, whole string) string {
+	if whole == "" {
+		return ""
+	}
+	if digitsOnly(whole) {
+		return whole
+	}
+	if sep == "" {
+		return ""
+	}
+	let parts = strings.Split(whole, sep)
+	let mut out = []byte{}
+	for i in 0..len(parts) {
+		let p = parts[i]
+		let size = len(p)
+		if !digitsOnly(p) || i == 0 && (size < 1 || size > 3) || i > 0 && size != 3 {
+			return ""
+		}
+		out = out.AppendString(p)
+	}
+	out.Text()
+}
+
+// digitsOnly reports a text of ASCII digits only, at least one.
+func digitsOnly(t string) bool {
+	if t == "" {
+		return false
+	}
+	for i in 0..len(t) {
+		if t[i] < '0' || t[i] > '9' {
+			return false
+		}
+	}
+	true
+}
+
+// specOf is one of four Specs, drawn from k, for the laws: Plain,
+// Grouped, the dot-grouped comma-point one, and a signed one with a thin
+// space group.
+func specOf(k int) Spec {
+	match (k%4 + 4) % 4 {
+	case 0:
+		Plain()
+	case 1:
+		Grouped()
+	case 2:
+		Spec{Group: ".", Point: ",", Fraction: -1, Plus: false}
+	case _:
+		Spec{Group: " ", Point: ".", Fraction: -1, Plus: true}
+	}
+}
+
+// IntRoundTrips: Parse reads back Int's text of n, in every Spec.
+law IntRoundTrips(n int64, k int) {
+	let s = specOf(k)
+	let back = Parse(s, Int(s, n)) catch {
+	case _:
+		return false
+	}
+	decimal.Equal(back, decimal.FromInt(n))
+}
+
+// GroupingKeepsDigits: a grouped text is the plain text with the group
+// separator between each three integer digits: taking the separators out
+// gives Plain's text, for an integer and for a float's fixed digits.
+law GroupingKeepsDigits(n int64, x float64, places int) {
+	let p = (places%6 + 6) % 6
+	let g = Spec{Group: ",", Point: ".", Fraction: p, Plus: false}
+	let plain = Spec{Group: "", Point: ".", Fraction: p, Plus: false}
+	strings.ReplaceAll(Int(Grouped(), n), ",", "") == Int(Plain(), n) &&
+		strings.ReplaceAll(Float(g, x), ",", "") == Float(plain, x) &&
+		Float(plain, x) == strconv.FormatFloat(x, 'f', p)
+}
+
+// DecimalRoundTrips: Parse reads back Decimal's text of d at d's own
+// scale, the same number at the same scale, in every Spec; with a fixed
+// Fraction the text has exactly that many fraction digits and reads back
+// as d rounded half to even.
+law DecimalRoundTrips(units int64, scale int, k int, places int) {
+	let d = try decimal.New(units, (scale%7 + 7) % 7)
+	let s = specOf(k)
+	let back = Parse(s, Decimal(s, d)) catch {
+	case _:
+		return false
+	}
+	let p = (places%5 + 5) % 5
+	let f = Spec{Group: s.Group, Point: s.Point, Fraction: p, Plus: s.Plus}
+	let fixed = Parse(f, Decimal(f, d)) catch {
+	case _:
+		return false
+	}
+	let want = if decimal.Scale(d) > p { rounded(d, p) } else { d }
+	decimal.Equal(back, d) && decimal.Scale(back) == decimal.Scale(d) &&
+		decimal.Equal(fixed, want) && decimal.Scale(fixed) == p
+}
+
+// ParseRefusesMisgrouped: a group of other than three digits after the
+// first, or a first group of more than three, is Malformed.
+law ParseRefusesMisgrouped(n int64) {
+	let a = strconv.FormatInt((n%1000+1000)%1000, 10)
+	let mut ok = true
+	for t in []string{a + ",23", a + "1234,567", a + ",12,345", a + ",,234", a + ".", "+", "-", ",123", a + ",123,"} {
+		ok = ok && refused(t)
+	}
+	ok
+}
+
+// refused reports that Parse of t in Grouped() is Malformed.
+func refused(t string) bool {
+	let _ = Parse(Grouped(), t) catch {
+	case Malformed:
+		return true
+	case decimal.Overflow:
+		return false
+	}
+	false
+}
