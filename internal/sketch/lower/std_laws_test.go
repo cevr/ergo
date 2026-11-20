@@ -40,6 +40,7 @@ import strings
 import testing
 import pace
 import math
+import utf8
 
 // mathEdges are f and the floats at and next to every bound of the
 // checked conversions: the drawn float alone almost never reaches one.
@@ -161,6 +162,20 @@ test ApiCompletionNamesEachCommand(words []string, shell api.Shell) {
 		at = at + i + len(c.Name)
 	}
 	assert !strings.Contains(text, "\nmore")
+}
+
+test Utf8PunctIsNotSymbol(r rune) {
+	assert !(utf8.IsPunct(r) && utf8.IsSymbol(r))
+}
+
+test Utf8PunctAndSymbolAreNotWords(r rune) {
+	assert !(utf8.IsPunct(r) || utf8.IsSymbol(r)) || !utf8.IsLetter(r) && !utf8.IsDigit(r) && !utf8.IsSpace(r)
+}
+
+test Utf8AsciiGraphicIsWordPunctOrSymbol(b byte) {
+	let r = rune(b)
+	let marked = utf8.IsPunct(r) || utf8.IsSymbol(r)
+	assert marked == (int(b) > 32 && int(b) < 127 && !utf8.IsLetter(r) && !utf8.IsDigit(r))
 }
 
 test OsCPUsIsTheConfiguredCount(n int) {
@@ -1122,6 +1137,9 @@ var stdLawsStatements = map[string]string{
 	"math ToUintptrFailsOnlyOutside":       `ToUintptrFailsOnlyOutside(f float64) { let n = ToUintptr(f) catch { case OutOfRange: return IsNaN(f) || f >= 18446744073709551616.0 || Trunc(f) < 0.0 } float64(n) == Trunc(f) && n == uintptr(f) }`,
 	"api WordsReadLine":                    `WordsReadLine(args []string) { let back = Words(Line(args)) catch { case Unclosed: return false } back == args }`,
 	"api SessionIsEachLine":                `SessionIsEachLine(script [][]string) { let mut lines = []string{} for a in script { lines = lines.Append(" " + Line(a)) lines = lines.Append("# " + Line(a)) lines = lines.Append("") } let mut want = []Step{} for k, a in script { if len(a) == 0 { continue } let o = echoed(a) want = want.Append(Step{Line: 3*k + 1, Text: Line(a), Output: o}) if o.Code != 0 { break } } Session(lines, echoed) == want }`,
+	"utf8 PunctIsNotSymbol":                `PunctIsNotSymbol(r rune) { !(IsPunct(r) && IsSymbol(r)) }`,
+	"utf8 PunctAndSymbolAreNotWords":       `PunctAndSymbolAreNotWords(r rune) { !(IsPunct(r) || IsSymbol(r)) || !IsLetter(r) && !IsDigit(r) && !IsSpace(r) }`,
+	"utf8 AsciiGraphicIsWordPunctOrSymbol": `AsciiGraphicIsWordPunctOrSymbol(b byte) { let r = rune(b) let marked = IsPunct(r) || IsSymbol(r) marked == (int(b) > 32 && int(b) < 127 && !IsLetter(r) && !IsDigit(r)) }`,
 	"os CPUsIsTheConfiguredCount":          `CPUsIsTheConfiguredCount(n int) { let k = 1 + (n%64+64)%64 let h = Host{root: "/case", cpus: 1} CPUs(h) == 1 && CPUs(WithCPUs(h, k)) == k }`,
 	"os CodeWhere":                         `CodeWhere(v Code) { let it = int(v) (1 <= it && it <= 125) && try ParseCode(it) == v }`,
 	"atomic InitialValues":                 `InitialValues(value int64, flag bool) { NewInt64(value).Load() == value && NewBool(flag).Load() == flag }`,

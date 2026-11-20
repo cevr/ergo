@@ -2510,9 +2510,9 @@ The exempt types and their reasons are in their doc comments: `Console`, `Ambien
 | `utf8` | `DecodeInvertsRuneText` | `DecodeInvertsRuneText(r rune) { if !ValidRune(r) { return true } let d = DecodeRuneInString(RuneText(r)) d.Rune == r && d.Size == RuneLen(r) && d.Size == len(RuneText(r)) }` | `TestStdRunesLaws` | tested |
 | `utf8` | `DecodeMovesOn` | `DecodeMovesOn(s string) { let d = DecodeRuneInString(s) if len(s) == 0 { return d.Size == 0 } d.Size >= 1 && d.Size <= 4 && d.Size <= len(s) }` | `TestStdRunesLaws` | tested |
 | `utf8` | `InvalidRuneTextIsReplacement` | `InvalidRuneTextIsReplacement(r rune) { ValidRune(r) \|\| RuneText(r) == "\uFFFD" }` | `TestStdRunesLaws` | tested |
-| `utf8` | `AsciiGraphicIsWordPunctOrSymbol` | `AsciiGraphicIsWordPunctOrSymbol(b byte) { let r = rune(b) let marked = IsPunct(r) \|\| IsSymbol(r) marked == (int(b) > 32 && int(b) < 127 && !IsLetter(r) && !IsDigit(r)) }` | `TestStdRunesLaws` | tested |
-| `utf8` | `PunctAndSymbolAreNotWords` | `PunctAndSymbolAreNotWords(r rune) { !(IsPunct(r) \|\| IsSymbol(r)) \|\| !IsLetter(r) && !IsDigit(r) && !IsSpace(r) }` | `TestStdRunesLaws` | tested |
-| `utf8` | `PunctIsNotSymbol` | `PunctIsNotSymbol(r rune) { !(IsPunct(r) && IsSymbol(r)) }` | `TestStdRunesLaws` | tested |
+| `utf8` | `AsciiGraphicIsWordPunctOrSymbol` | `AsciiGraphicIsWordPunctOrSymbol(b byte) { let r = rune(b) let marked = IsPunct(r) \|\| IsSymbol(r) marked == (int(b) > 32 && int(b) < 127 && !IsLetter(r) && !IsDigit(r)) }` | `TestStdLawsRun` | tested |
+| `utf8` | `PunctAndSymbolAreNotWords` | `PunctAndSymbolAreNotWords(r rune) { !(IsPunct(r) \|\| IsSymbol(r)) \|\| !IsLetter(r) && !IsDigit(r) && !IsSpace(r) }` | `TestStdLawsRun` | tested |
+| `utf8` | `PunctIsNotSymbol` | `PunctIsNotSymbol(r rune) { !(IsPunct(r) && IsSymbol(r)) }` | `TestStdLawsRun` | tested |
 | `utf8` | `RuneCountAddsRune` | `RuneCountAddsRune(s string) { RuneCount(s+"é") == RuneCount(s)+1 }` | `TestStdTextLaws` | tested |
 | `utf8` | `RuneCountAtMostLen` | `RuneCountAtMostLen(s string) { RuneCount(s) <= len(s) && RuneCount(s) >= 0 }` | `TestStdTextLaws` | tested |
 | `utf8` | `RuneCountOfConcat` | `RuneCountOfConcat(a string, b string) { RuneCount(a+b) <= RuneCount(a)+RuneCount(b) }` | `TestStdTextLaws` | tested |
