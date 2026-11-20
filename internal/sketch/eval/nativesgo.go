@@ -39,6 +39,8 @@ func goNatives() map[string]native {
 		"unicode.IsLetter":  goRune(unicode.IsLetter),
 		"unicode.IsDigit":   goRune(unicode.IsDigit),
 		"unicode.IsSpace":   goRune(unicode.IsSpace),
+		"unicode.IsPunct":   goRune(unicode.IsPunct),
+		"unicode.IsSymbol":  goRune(unicode.IsSymbol),
 		"strconv.QuoteRune": goText(func(a []Value) string { return strconv.QuoteRune(rune(a[0].(int32))) }),
 	}
 }

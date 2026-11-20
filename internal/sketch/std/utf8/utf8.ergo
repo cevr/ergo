@@ -57,6 +57,30 @@ func IsLetter(r rune) bool { unicode.IsLetter(r) }
 // the Unicode class Z beyond Latin-1.
 func IsSpace(r rune) bool { unicode.IsSpace(r) }
 
+// IsPunct reports whether r is punctuation (Unicode category P), as Go's
+// unicode.IsPunct: in ASCII, !"#%&'()*,-./:;?@[\]_{}.
+func IsPunct(r rune) bool { unicode.IsPunct(r) }
+
+// IsSymbol reports whether r is a symbol (Unicode category S), as Go's
+// unicode.IsSymbol: in ASCII, $+<=>^`|~.
+func IsSymbol(r rune) bool { unicode.IsSymbol(r) }
+
+// PunctIsNotSymbol: the categories P and S share no rune.
+law PunctIsNotSymbol(r rune) { !(IsPunct(r) && IsSymbol(r)) }
+
+// PunctAndSymbolAreNotWords: punctuation and symbols are neither
+// letters, nor digits, nor space.
+law PunctAndSymbolAreNotWords(r rune) { !(IsPunct(r) || IsSymbol(r)) || !IsLetter(r) && !IsDigit(r) && !IsSpace(r) }
+
+// AsciiGraphicIsWordPunctOrSymbol: a printable ASCII byte other than the
+// space is a letter, a digit, punctuation or a symbol, and only those
+// bytes are punctuation or symbols.
+law AsciiGraphicIsWordPunctOrSymbol(b byte) {
+	let r = rune(b)
+	let marked = IsPunct(r) || IsSymbol(r)
+	marked == (int(b) > 32 && int(b) < 127 && !IsLetter(r) && !IsDigit(r))
+}
+
 // RuneCountAtMostLen: a rune takes at least one byte.
 law RuneCountAtMostLen(s string) { RuneCount(s) <= len(s) && RuneCount(s) >= 0 }
 
