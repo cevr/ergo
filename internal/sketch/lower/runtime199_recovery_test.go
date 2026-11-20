@@ -118,8 +118,9 @@ func TestRuntime199DefectRecovery(t *testing.T) {
 		// each connection's timer goroutine (GX4).
 		"httpServer.timeouts -> RunIn": "guarded",
 		// HTTP's function handler, a member of the server's request group
-		// run on the connection's goroutine (GX4).
-		"httpServer.ServeHTTP -> RunIn": "guarded",
+		// run on the connection's goroutine (GX4): answer, which both
+		// net/http's ServeHTTP and the engine's answerOn call (HTTP-FAST-c1).
+		"httpServer.answer -> RunIn": "guarded",
 		// actor.StartMachine's runner task and an entry's timer child (MU3).
 		"machineStart -> Go": "guarded",
 		// A child actor's runner (MU5), shielded: its owner entry stops it.
@@ -221,7 +222,7 @@ func scanDefectOwners(t *testing.T, v1 *typedSource, allowed map[string]string, 
 					t.Errorf("v1 %s uses rt's (*Cause).Error, a defect formatter outside report", owner)
 				case isRT(f) && key == "Cause.AddDefect" && owner != "capture":
 					t.Errorf("v1 %s uses rt's (*Cause).AddDefect outside capture", owner)
-				case f.Pkg() != nil && f.Pkg().Path() == "runtime" && f.Name() == "Stack" && owner != "defectOf":
+				case f.Pkg() != nil && f.Pkg().Path() == "runtime" && f.Name() == "Stack" && owner != "defectOf" && !goPanicLogs[owner]:
 					t.Errorf("v1 %s takes runtime.Stack outside defectOf", owner)
 				case isRT(f) && recovering[key] && !isCallee(decl, n):
 					t.Errorf("v1 %s takes rt's recovery API %s as a value", owner, key)
@@ -270,6 +271,15 @@ func bodyRunsGuarded(v1 *typedSource, a ast.Expr, v1Func func(ast.Expr) string) 
 	return false
 }
 
+// goPanicLogs are the v1 functions that recover a panic of Go code that
+// runs after the request task ended, and log it with its stack as
+// net/http's conn.serve does: no Ergo body runs under them (the body's
+// defect reached capture through guarded inside the task), so their
+// recover is the host server's, not the defect owner's. The HTTP engine's
+// answerOn ends a panic of the answer's writing (an invalid status) as
+// net/http ends it: logged, and the connection closed (HTTP-FAST-c1).
+var goPanicLogs = map[string]bool{"httpServer.answerOn": true}
+
 // recoverFlows checks that each recover in decl hands its value to capture
 // in the same function: directly, or through the variable it is assigned.
 func recoverFlows(t *testing.T, src *typedSource, owner string, decl ast.Decl) {
@@ -278,6 +288,9 @@ func recoverFlows(t *testing.T, src *typedSource, owner string, decl ast.Decl) {
 		// FuseOr drops a fresh defect of the fused loop and runs the left
 		// side, whose own defect reaches capture; it re-raises a carried
 		// exit as it came (runtime/v1 fuse.go, TestFuseOrPassesACarriedExit).
+		return
+	}
+	if goPanicLogs[owner] {
 		return
 	}
 	isCall := func(e ast.Expr, name string) bool {

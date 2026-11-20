@@ -1012,9 +1012,12 @@ func TestRuntime199ContextValueOwner(t *testing.T) {
 	}
 	// Bind is the allocation-free binding of a runtime key: only an
 	// actor's runner binds itself (its hostKey; runtime.md, Machines and
-	// actors 16), and a defect's report prints no such key (contextOf).
-	if got := sortedKeys(binds); !slices.Equal(got, []string{"v1.Actor[S, E, D].runner"}) {
-		t.Errorf("the runtime binds values with Bind in %v, want only v1.Actor[S, E, D].runner", got)
+	// actors 16), and rt's WhenPolled binds its hook under rt's unexported
+	// pollKey (HTTP-FAST-c5: the HTTP engine's lazy watch), which no
+	// reader outside rt names; a defect's report prints neither key
+	// (contextOf).
+	if got, want := sortedKeys(binds), []string{"rt.WhenPolled", "v1.Actor[S, E, D].runner"}; !slices.Equal(got, want) {
+		t.Errorf("the runtime binds values with Bind in %v, want only %v", got, want)
 	}
 }
 
