@@ -48,6 +48,7 @@ func TestValueRuleIRAgrees(t *testing.T) {
 		seeds = []uint64{*valueIRSeed}
 	}
 	table := map[string]string{}
+	fills := 0 // the expected extra copy calls (valueRuleCount.fills)
 	for _, seed := range seeds {
 		src, cells := valueIRProgram(seed)
 		replay := fmt.Sprintf("replay: go test -run '^TestValueRuleIRAgrees$' ./internal/sketch/lower -args -valueir.seed=%d", seed)
@@ -61,7 +62,7 @@ func TestValueRuleIRAgrees(t *testing.T) {
 				t.Errorf("seed %d: cell %s/%s (%s) copies nothing on the text path: the cell does not reach its rule\n%s\n%s", seed, c.rule, c.path, c.fn, src, replay)
 			case r.text != 0 && c.none:
 				t.Errorf("seed %d: cell %s/%s (%s) copies %d times on the text path, want none (hand-over)\n%s\n%s", seed, c.rule, c.path, c.fn, r.text, src, replay)
-			case r.ir && r.irCopies != r.text:
+			case r.ir && r.irCopies != r.text+r.fills:
 				t.Errorf("seed %d: cell %s/%s (%s): the IR body copies %d times, the text path %d\n%s\n%s", seed, c.rule, c.path, c.fn, r.irCopies, r.text, src, replay)
 			}
 			cell := c.rule + "\t" + c.path
@@ -77,7 +78,13 @@ func TestValueRuleIRAgrees(t *testing.T) {
 		}
 		for _, shared := range []bool{true, false} {
 			vsrc, _ := valueProgram(seed, shared, map[string]bool{})
-			for _, d := range valueRuleDiffs(valueRuleCompare(t, vsrc)) {
+			vcmp := valueRuleCompare(t, vsrc)
+			for _, r := range vcmp {
+				if r.ir {
+					fills += r.fills
+				}
+			}
+			for _, d := range valueRuleDiffs(vcmp) {
 				t.Errorf("seed %d (valueProgram, shared %v): %s\n%s\nreplay: go test -run '^TestValueRuleIRAgrees$' ./internal/sketch/lower -args -valueir.seed=%d", seed, shared, d, vsrc, seed)
 			}
 		}
@@ -87,6 +94,7 @@ func TestValueRuleIRAgrees(t *testing.T) {
 		rows = append(rows, cell+"\t"+v)
 	}
 	sort.Strings(rows)
+	t.Logf("expected differences: %d Repeat calls the text writes as SlicesFill and the IR calls through the Repeat copy (a Clip, no copy)", fills)
 	t.Logf("value rule × IR call path (rule, path, decision):\n%s", strings.Join(rows, "\n"))
 }
 
@@ -95,8 +103,8 @@ func TestValueRuleIRAgrees(t *testing.T) {
 func valueRuleDiffs(cmp map[string]valueRuleCount) []string {
 	var out []string
 	for name, r := range cmp {
-		if r.ir && r.irCopies != r.text {
-			out = append(out, fmt.Sprintf("%s: the IR body copies %d times, the text path %d", name, r.irCopies, r.text))
+		if r.ir && r.irCopies != r.text+r.fills {
+			out = append(out, fmt.Sprintf("%s: the IR body copies %d times, the text path %d and %d SlicesFill", name, r.irCopies, r.text, r.fills))
 		}
 	}
 	sort.Strings(out)
@@ -246,8 +254,13 @@ func bump(old Option[int]) int {
 // body, reason the census's reasons when there is none.
 type valueRuleCount struct {
 	text, irCopies int
-	ir             bool
-	reason         string
+	// fills are the text's Repeat calls written as SlicesFill (std.go repeatFill: a
+	// literal operand, a constant count). The IR has no such form: it calls
+	// the Repeat copy, whose slices.Clip of the fresh literal is a reslice,
+	// no copy. Each is one expected extra copy call on the IR (counted).
+	fills  int
+	ir     bool
+	reason string
 }
 
 // valueRuleCompare lowers src on the text path and on the IR path, in
@@ -270,7 +283,7 @@ func valueRuleCompare(t *testing.T, src string) map[string]valueRuleCount {
 	irc := irCopies(t, files, texts)
 	out := map[string]valueRuleCount{}
 	for name, body := range texts {
-		c := valueRuleCount{text: len(goCopyCall.FindAllString(body, -1))}
+		c := valueRuleCount{text: len(goCopyCall.FindAllString(body, -1)), fills: strings.Count(body, "SlicesFill[")}
 		if n, ok := irc[name]; ok {
 			c.ir, c.irCopies = true, n
 		} else {
