@@ -109,7 +109,21 @@ func Getwd(h Host) string fails NoWorkdir {
 	try hostGetwd()
 }
 
+// CPUs is the number of logical CPUs the host process may use, Go's
+// runtime.NumCPU: 1 or more. A test's host (NewTestHost) gives 1, so a
+// test's result does not depend on the machine it runs on. It is a
+// function of Host, as Args is, not an operation of Process: the count is
+// the entry's choice to read (it holds Ambient), and a provider a
+// program writes need not give one.
+func CPUs(h Host) int {
+	if h.root != "" {
+		return 1
+	}
+	hostCPUs()
+}
+
 extern go ergo.local/prototype/runtime/v1.OSArgs func hostArgs() []string
+extern go ergo.local/prototype/runtime/v1.OSNumCPU func hostCPUs() int
 extern go ergo.local/prototype/runtime/v1.OSGetwd func hostGetwd() string fails NoWorkdir
 extern go ergo.local/prototype/runtime/v1.OSHasEnv func hostHasEnv(key string) bool
 extern go ergo.local/prototype/runtime/v1.OSGetenv func hostGetenv(key string) string

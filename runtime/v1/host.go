@@ -9,6 +9,7 @@ import (
 	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -45,6 +46,13 @@ type Code int
 func (e Exit) Error() string {
 	return "os.Exit{Code:" + strconv.Itoa(int(e.Code)) + " Message:" + e.Message + "}"
 }
+
+// OSNumCPU is the body of os.Host's CPUs: the logical CPUs the process
+// may use, Go's runtime.NumCPU.
+//
+//ergo:host
+//ergo:wait none
+func OSNumCPU() int { return runtime.NumCPU() }
 
 // OSArgs is the body of os.Host's Args: the arguments after the program
 // name, in a fresh slice. A process started with no argv at all has none.

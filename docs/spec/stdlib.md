@@ -3455,7 +3455,7 @@ func main() fails os.Exit needs Console | Ambient {
 | Declaration | Meaning |
 | --- | --- |
 | `type Process { Args() []string, Getenv(key string) Option[string], Getwd() string fails NoWorkdir, law GetenvIsStable(key string), law GetwdIsStable(), law GetwdIsAbsolute() }` | The capability. |
-| `type Host { live hostOnly }`; `func NewHost() Host needs Ambient`; `func Args(_ Host) []string`; `func Getenv(_ Host, key string) Option[string]`; `func Getwd(_ Host) string fails NoWorkdir` | The host's provider and its one constructor ([Host packages](#host-packages)). |
+| `type Host { live hostOnly }`; `func NewHost() Host needs Ambient`; `func Args(_ Host) []string`; `func Getenv(_ Host, key string) Option[string]`; `func Getwd(_ Host) string fails NoWorkdir`; `func CPUs(_ Host) int` (Go's `runtime.NumCPU`; 1 on a test's host) | The host's provider and its one constructor ([Host packages](#host-packages)). |
 | `type Code int where 1 <= it && it <= 125`; `type Exit { Code Code, Message string }` | The failure status and the failure that ends `main` with that status. `ParseCode(n)` checks a computed int, failing `Unsatisfied`. |
 | `type NoWorkdir { Message string }` | The failure of `Getwd` when the host cannot name the working directory. |
 
