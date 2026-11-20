@@ -91,7 +91,9 @@ func (d *devDaemon) wait(t *testing.T, why string) {
 
 // TestDevAnswersAWarmCheck runs `ergo dev` on a module (models/dev):
 // the daemon answers a warm check on its socket with the CLI's stdout and
-// starts no process; `ergo check` as its client does no work of its own; a
+// starts no process; `ergo check` as its client does no work of its own,
+// and after an edit prints and exits as the check in process does (mutant
+// dev-client-drops-exit); a
 // request of another environment or release is not served; a second
 // daemon of the workspace and release is refused; a daemon idles out. It
 // builds Go because the daemon, its clients and its lock are processes:
@@ -145,14 +147,25 @@ func TestDevAnswersAWarmCheck(t *testing.T) {
 		}
 	}
 
-	// An edit of an input is not served from the hash the daemon kept;
-	// once the CLI has answered the edited source, the daemon serves it.
-	warmModule(t, root, 2, 'a')
-	if answer, ok := ask(d.socket, request); !ok || answer.Served {
-		t.Fatalf("a request after an edit: ok %v, served %+v", ok, answer)
+	// An edit of an input is not answered from the hash the daemon kept:
+	// the daemon checks the edited source through the checks it holds,
+	// and the CLI as its client prints and exits as the check in process
+	// does (ERGO_DEV=off), for a check that fails and one that passes.
+	// Once it has answered the edited source, it serves it warm.
+	inProcess := append([]string{"ERGO_DEV=off"}, bound...)
+	smokeWrite(t, root, "lib/lib.ergo", "// Package lib is the warm tests' library.\n\nfunc Value() int {\n\t\"two\"\n}\n")
+	failed := runWarm(t, bin, root, xdg, bound, "check", "./cmd/app")
+	alone := runWarm(t, bin, root, xdg, inProcess, "check", "./cmd/app")
+	if failed.code != 1 || failed.code != alone.code || failed.stdout != alone.stdout || failed.stderr != alone.stderr || failed.counts["files_read"] != 0 {
+		t.Fatalf("a failing check through the daemon: exit %d, stderr %q, counts %v\n%s\nin process: exit %d, stderr %q\n%s", failed.code, failed.stderr, failed.counts, failed.stdout, alone.code, alone.stderr, alone.stdout)
 	}
+	warmModule(t, root, 2, 'a')
 	edited := runWarm(t, bin, root, xdg, bound, "check", "./cmd/app")
-	if answer, ok := ask(d.socket, request); !ok || !answer.Served || string(answer.Stdout) != edited.stdout || edited.stdout == cold.stdout {
+	alone = runWarm(t, bin, root, xdg, inProcess, "check", "./cmd/app")
+	if edited.code != 0 || edited.stdout != alone.stdout || edited.stderr != alone.stderr || edited.stdout == cold.stdout || edited.counts["files_read"] != 0 {
+		t.Fatalf("a check after an edit through the daemon: exit %d, stderr %q, counts %v\n%s\nin process: exit %d\n%s", edited.code, edited.stderr, edited.counts, edited.stdout, alone.code, alone.stdout)
+	}
+	if answer, ok := ask(d.socket, request); !ok || !answer.Served || string(answer.Stdout) != edited.stdout {
 		t.Fatalf("a request after the edit was checked: ok %v, %+v", ok, answer)
 	}
 

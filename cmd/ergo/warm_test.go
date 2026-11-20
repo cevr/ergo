@@ -32,9 +32,9 @@ func warmModule(t *testing.T, root string, value int, banner byte) {
 // direct path's, which a GOFLAGS of the caller's (the mutant runner's -p)
 // would turn away.
 type warmRun struct {
-	code   int
-	stdout string
-	counts map[string]int64
+	code           int
+	stdout, stderr string
+	counts         map[string]int64
 }
 
 func runWarm(t *testing.T, bin, root, xdg string, env []string, args ...string) warmRun {
@@ -47,7 +47,7 @@ func runWarm(t *testing.T, bin, root, xdg string, env []string, args ...string) 
 	if code > 1 {
 		t.Fatalf("ergo %v: exit %d: %s", args, code, stderr)
 	}
-	return warmRun{code: code, stdout: string(out), counts: readStageReport(t, report)}
+	return warmRun{code: code, stdout: string(out), stderr: string(stderr), counts: readStageReport(t, report)}
 }
 
 // TestWarmRequestDoesNoWork: a second identical `ergo build` and `ergo
