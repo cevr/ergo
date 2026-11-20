@@ -11,8 +11,8 @@ import (
 var stackSeed = flag.Uint64("stack.seed", 0, "run TestProviderStacksAgree on this seed alone")
 
 // stackPrelude is every TestProviderStacksAgree program's operation type
-// and providers: two leaves (Quiet, whose function is pure, and Loud,
-// which prints), GWrap generic over the provider it wraps, Either generic
+// and providers: two leaves (Quiet and Loud, of two results; an operation
+// type's method writes no capability row, so every provider is pure), GWrap generic over the provider it wraps, Either generic
 // over two (a fallback over two models), and Dyn, which holds its inner
 // provider as an operation-type value (the dynamic form).
 const stackPrelude = `type Req { Choice int, Max int }
@@ -20,30 +20,27 @@ const stackPrelude = `type Req { Choice int, Max int }
 type Res { Text string, Usage int }
 
 type Asker {
-	Ask(r Req) Res needs Console,
+	Ask(r Req) Res,
 }
 
 type Quiet { k int } implements Asker
 
-func Ask(q Quiet, r Req) Res needs Console { Res{Text: "q", Usage: r.Max + q.k} }
+func Ask(q Quiet, r Req) Res { Res{Text: "q", Usage: r.Max + q.k} }
 
 type Loud { k int } implements Asker
 
-func Ask(l Loud, r Req) Res needs Console {
-	Console.Println("loud \(l.k)")
-	Res{Text: "l", Usage: r.Max * 2 + l.k}
-}
+func Ask(l Loud, r Req) Res { Res{Text: "l", Usage: r.Max * 2 + l.k} }
 
 type GWrap[M Asker] { Inner M, Add int } implements Asker
 
-func Ask[M Asker](w GWrap[M], r Req) Res needs Console {
+func Ask[M Asker](w GWrap[M], r Req) Res {
 	let x = w.Inner.Ask(r)
 	Res{Text: x.Text + "w", Usage: x.Usage + w.Add}
 }
 
 type Either[A Asker, B Asker] { First A, Second B } implements Asker
 
-func Ask[A Asker, B Asker](e Either[A, B], r Req) Res needs Console {
+func Ask[A Asker, B Asker](e Either[A, B], r Req) Res {
 	if r.Choice % 2 == 1 {
 		return e.First.Ask(r)
 	}
@@ -52,7 +49,7 @@ func Ask[A Asker, B Asker](e Either[A, B], r Req) Res needs Console {
 
 type Dyn { Inner Asker } implements Asker
 
-func Ask(d Dyn, r Req) Res needs Console {
+func Ask(d Dyn, r Req) Res {
 	let x = d.Inner.Ask(r)
 	Res{Text: x.Text + "d", Usage: x.Usage * 3}
 }
@@ -81,10 +78,7 @@ func (g *stackGen) node(depth int) stackNode {
 			return stackNode{"Quiet", fmt.Sprintf("Quiet{k: %d}", k), func(_, max int, _ *[]string) (string, int) { return "q", max + k }}
 		}
 		g.reached["leaf Loud"] = true
-		return stackNode{"Loud", fmt.Sprintf("Loud{k: %d}", k), func(_, max int, out *[]string) (string, int) {
-			*out = append(*out, fmt.Sprintf("loud %d", k))
-			return "l", max*2 + k
-		}}
+		return stackNode{"Loud", fmt.Sprintf("Loud{k: %d}", k), func(_, max int, _ *[]string) (string, int) { return "l", max*2 + k }}
 	}
 	switch g.r.IntN(3) {
 	case 0:
@@ -132,7 +126,7 @@ func stackProgram(seed uint64, reached map[string]bool) (src, want string) {
 
 // TestProviderStacksAgree runs generated stacks of providers, generic over
 // the providers they wrap (GWrap, Either) or holding one as an
-// operation-type value (Dyn), over a pure and a printing leaf, under the
+// operation-type value (Dyn), over two leaves, under the
 // static calls of OPS-ADAPTER (a witness that is a copy whose own
 // witnesses are known is a static call, at any depth) and under the
 // reference, witnessLowering "dynamic", which passes every witness. Both
