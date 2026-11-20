@@ -293,9 +293,16 @@ func valueRuleCompare(t *testing.T, src string) map[string]valueRuleCount {
 	out := map[string]valueRuleCount{}
 	for name, body := range texts {
 		c := valueRuleCount{fills: strings.Count(body, "SlicesFill[")}
+		// A line is in an inlined frame when it, or the last line directive
+		// before it, names one (seed 3 shared: peekM's maps.Clone sits on the
+		// line after its frame's //line directive).
+		inFrame := false
 		for _, line := range strings.Split(body, "\n") {
+			if m := goLineDirective.FindString(line); m != "" {
+				inFrame = strings.Contains(m, "#ergo-inline-")
+			}
 			n := len(goCopyCall.FindAllString(line, -1))
-			if strings.Contains(line, "#ergo-inline-") {
+			if inFrame {
 				c.inlined += n
 			} else {
 				c.text += n
@@ -346,6 +353,10 @@ func goFuncTexts(src string) map[string]string {
 	}
 	return out
 }
+
+// goLineDirective is a line directive of the lowered Go text, //line or
+// /*line, whose file part names an inlined frame as main.ergo#ergo-inline-N.
+var goLineDirective = regexp.MustCompile(`(?://|/\*)line [^ :*]+:\d+`)
 
 // goCopyCall is a copy call of the value rule in the lowered Go text: Go's
 // slices.Clone, slices.Clip or maps.Clone under any import name, or a
