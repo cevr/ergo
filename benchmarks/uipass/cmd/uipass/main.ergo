@@ -1,0 +1,208 @@
+// uipass is UI-COMPILE's pass receipt (findings.md §6 unit 1): the cost of
+// one std ui pass after a small state change, by how the view is written.
+// Its hand Go twin (retained labels) and the Go floor (only the changed
+// text) are in ../../testdata. There is one workload per mode, ../../MODE
+// (go run ./scripts/opcount -control -rounds 5 benchmarks/uipass/MODE).
+//
+//	uipass bench MODE N   N passes after two warm ones; prints the ops of the N
+//	uipass stats MODE N   the same passes; prints the last pass's counts and the
+//	                      mallocs and bytes per pass
+//
+// One unit is one pass over 200 rows. MODE names the view and what
+// changes between passes:
+//
+//	tick-comp    rows are component calls (row(f, x)); only the tick text changes
+//	tick-inline  rows written inline in the one view function; only the tick changes
+//	tick-same    rows under a hand-written ui.Same; only the tick changes
+//	row-comp     component rows; one row's count changes
+//	row-inline   inline rows; one row's count changes
+//	row-same     ui.Same rows; one row's count changes
+//	form-inline  200 static label/value pairs inline and one changing text
+//	form-comp    the same, the static pairs in a component
+//	none-comp    component rows; nothing changes (the pass's fixed cost)
+//
+// Every mode but none-comp changes one text a pass, so a pass's ops are
+// one Set; none-comp's are none.
+
+import go runtime
+import os
+import strconv
+import ui
+
+type item { id int, n int }
+
+type state { rows []item, tick int }
+
+func row(f mut ui.Frame[int], x item) {
+	ui.Row(f, ui.Plain()) {
+		ui.Text(f, "row \(x.id) \(x.n)")
+		ui.Pressable(f, "go", x.id) {
+			ui.Text(f, "go")
+		}
+	}
+}
+
+func list(f mut ui.Frame[int], s state) {
+	ui.Each(f, s.rows, func(x item) ui.Key { ui.ByInt(x.id) }) func(x item) {
+		row(f, x)
+	}
+}
+
+func viewComp(f mut ui.Frame[int], s state) {
+	ui.Column(f, ui.Plain()) {
+		ui.Pressable(f, "tick", 0-1) {
+			ui.Text(f, "tick \(s.tick)")
+		}
+		ui.Text(f, "running")
+		list(f, s)
+	}
+}
+
+func viewInline(f mut ui.Frame[int], s state) {
+	ui.Column(f, ui.Plain()) {
+		ui.Pressable(f, "tick", 0-1) {
+			ui.Text(f, "tick \(s.tick)")
+		}
+		ui.Text(f, "running")
+		ui.Each(f, s.rows, func(x item) ui.Key { ui.ByInt(x.id) }) func(x item) {
+			ui.Row(f, ui.Plain()) {
+				ui.Text(f, "row \(x.id) \(x.n)")
+				ui.Pressable(f, "go", x.id) {
+					ui.Text(f, "go")
+				}
+			}
+		}
+	}
+}
+
+func viewSame(f mut ui.Frame[int], s state) {
+	ui.Column(f, ui.Plain()) {
+		ui.Pressable(f, "tick", 0-1) {
+			ui.Text(f, "tick \(s.tick)")
+		}
+		ui.Text(f, "running")
+		ui.Each(f, s.rows, func(x item) ui.Key { ui.ByInt(x.id) }) func(x item) {
+			ui.Same(f, ui.ByInt(x.id*1000+x.n)) {
+				ui.Row(f, ui.Plain()) {
+					ui.Text(f, "row \(x.id) \(x.n)")
+					ui.Pressable(f, "go", x.id) {
+						ui.Text(f, "go")
+					}
+				}
+			}
+		}
+	}
+}
+
+func viewForm(f mut ui.Frame[int], s state) {
+	ui.Column(f, ui.Plain()) {
+		ui.Text(f, "Settings")
+		ui.Text(f, "saved \(s.tick) times")
+		for _ in 0..len(s.rows) {
+			ui.Row(f, ui.Plain()) {
+				ui.Text(f, "Label")
+				ui.Text(f, "a fixed value")
+				ui.Pressable(f, "edit", 7) {
+					ui.Text(f, "Edit")
+				}
+			}
+		}
+	}
+}
+
+func pairs(f mut ui.Frame[int], n int) {
+	for _ in 0..n {
+		ui.Row(f, ui.Plain()) {
+			ui.Text(f, "Label")
+			ui.Text(f, "a fixed value")
+			ui.Pressable(f, "edit", 7) {
+				ui.Text(f, "Edit")
+			}
+		}
+	}
+}
+
+func viewFormComp(f mut ui.Frame[int], s state) {
+	ui.Column(f, ui.Plain()) {
+		ui.Text(f, "Settings")
+		ui.Text(f, "saved \(s.tick) times")
+		pairs(f, len(s.rows))
+	}
+}
+
+func render(f mut ui.Frame[int], mode string, s state) []ui.Op[int] {
+	match mode {
+	case "tick-inline", "row-inline":
+		ui.Render(f, viewInline, s)
+	case "tick-same", "row-same":
+		ui.Render(f, viewSame, s)
+	case "form-inline":
+		ui.Render(f, viewForm, s)
+	case "form-comp":
+		ui.Render(f, viewFormComp, s)
+	case _:
+		ui.Render(f, viewComp, s)
+	}
+}
+
+func rowCount() int { 200 }
+
+func known(mode string) bool {
+	match mode {
+	case "none-comp", "tick-comp", "tick-inline", "tick-same", "row-comp", "row-inline", "row-same", "form-inline", "form-comp":
+		true
+	case _:
+		false
+	}
+}
+
+func main() fails os.Exit needs Console | Ambient | go.Foreign {
+	with context { os.Process: os.NewHost() } {
+		let args = os.Process.Args()
+		if len(args) != 3 || (args[0] != "bench" && args[0] != "stats") || !known(args[1]) {
+			return os.Exit{Code: 2, Message: "usage: uipass bench|stats MODE N"}
+		}
+		let mode = args[1]
+		let iters = strconv.Atoi(args[2]) catch {
+		case strconv.Malformed, strconv.OutOfRange:
+			return os.Exit{Code: 2, Message: "uipass: N is not a count"}
+		}
+		let rowChanges = mode == "row-comp" || mode == "row-inline" || mode == "row-same"
+		let still = mode == "none-comp"
+		let mut a = []item{}
+		let mut b = []item{}
+		for i in 0..rowCount() {
+			a = a.Append(item{id: i, n: 0})
+			b = b.Append(item{id: i, n: if i == rowCount()/2 { 1 } else { 0 }})
+		}
+		let mut f = ui.NewFrame[int]()
+		let mut ops = 0
+		let before = go.New[runtime.MemStats]()
+		let after = go.New[runtime.MemStats]()
+		// Two passes warm the frame; the ops and counters read the rest.
+		for t in 0..iters+2 {
+			if t == 2 {
+				runtime.ReadMemStats(before)
+			}
+			let s = if still {
+				state{rows: a, tick: 0}
+			} else if rowChanges {
+				state{rows: if t%2 == 0 { a } else { b }, tick: 0}
+			} else {
+				state{rows: a, tick: t % 2}
+			}
+			let out = render(&f, mode, s)
+			if t >= 2 {
+				ops = ops + len(out)
+			}
+		}
+		runtime.ReadMemStats(after)
+		if args[0] == "bench" {
+			Console.Println("ops \(ops)")
+			return
+		}
+		let st = ui.PassStats(&f)
+		let per = if iters > 0 { iters } else { 1 }
+		Console.Println("mode \(mode) rows \(rowCount()) passes \(iters) ops \(ops) written \(st.Written) committed \(st.Committed) set \(st.Set) skipped \(st.Skipped) groupRuns \(ui.GroupRuns(&f)) groupsKept \(ui.GroupsKept(&f)) compared \(ui.Compared(&f)) mallocs/pass \(int(after.Mallocs-before.Mallocs) / per) bytes/pass \(int(after.TotalAlloc-before.TotalAlloc) / per)")
+	}
+}

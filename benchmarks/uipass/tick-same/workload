@@ -1,0 +1,9 @@
+# scripts/opcount: `uipass bench tick-same N` runs N std ui passes over 200 rows,
+# rows under a hand-written ui.Same; only the tick text changes; the cost of one pass is the slope between the two sizes
+# (UI-COMPILE findings.md §6 unit 1). The control is hand Go keeping
+# retained labels; the floor updates only the changed text.
+unit pass
+sizes 100 600
+args bench tick-same {n}
+control benchmarks/uipass/testdata/control
+floor benchmarks/uipass/testdata/floor
