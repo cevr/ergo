@@ -62,7 +62,7 @@ func (w *valueWalk) freshCut(x *syntax.SliceExpr) bool {
 // cutOwned reports a parameter vv of f that the body takes over as a cut
 // of itself (above): owned, as a consumed parameter is.
 func (w *valueWalk) cutOwned(f *check.Func, vv *vvar) bool {
-	if !cutOn() || vv.ptr || vv.local || len(vv.occs) == 0 {
+	if !cutOn() || vv.ptr || vv.local || len(vv.occs) == 0 || valueMutant == "cut-off" {
 		return false
 	}
 	var cuts []*vocc
