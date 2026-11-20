@@ -3436,11 +3436,13 @@ func (w *valueWalk) resultsFresh() bool {
 // Go's copy(dst, src), when src's elements hold a slice or Map, else nil.
 // Go's copy stores each element in dst's array, so an element's slice or
 // Map would be shared by dst and src, and a write through one would reach
-// the other (NB-CUT cause.md: a []Box copied into a fresh array shared
-// each Box's S with the source). The value walk reads src as a read of a
-// pure call whose int result shares nothing with it, so the copy is here,
-// where the builtin is lowered, the text's and the IR's alike. A source
-// whose elements hold no slice or Map (the []int push) copies nothing.
+// the other (a []Box copied into a fresh array shared each Box's S with
+// the source, and `d[0].S[0] = 99` wrote the source's; found by NB-CUT's
+// TestCutAgrees). The value walk reads src as a read of a pure call whose
+// int result shares nothing with it, so the copy is here, where the
+// builtin is lowered, the text's and the IR's alike. A source whose
+// elements hold no slice or Map (the []int push) copies nothing.
+// TestGoCopyKeepsValues is its property.
 func copyElemSource(l *lowerer, x *syntax.CallExpr, c *check.Call, typeOf func(syntax.Expr) check.Type) check.Type {
 	if c == nil || c.Func == nil || check.GoBuiltin(c.Func) != "copy" {
 		return nil
