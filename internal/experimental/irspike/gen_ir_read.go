@@ -60,8 +60,8 @@ func GenerateIRRead(seed uint64) string {
 			fmt.Fprintf(&b, "\t%s + %s\n}\n\n", value(), value())
 		}
 	}
-	b.WriteString("func poke(w W, p *W) int {\n\t(*p).a = (*p).a + 100\n\tw.a + (*p).a\n}\n\n")
-	b.WriteString("func viaB(p *W, k int) int {\n\tread0(*p, k) + poke(*p, p)\n}\n\n")
+	b.WriteString("func poke(w W, p mut W) int {\n\t(*p).a = (*p).a + 100\n\tw.a + (*p).a\n}\n\n")
+	b.WriteString("func viaB(p mut W, k int) int {\n\tread0(*p, k) + poke(*p, p)\n}\n\n")
 	b.WriteString("func apply(w V, g func() int) int {\n\tlet before = w.a\n\tlet got = g()\n\tbefore * 1000 + w.a * 10 + got\n}\n\n")
 	b.WriteString("func small(s S, k int) int { s.x + s.y * k }\n\n")
 	b.WriteString("func main() needs Console {\n")
