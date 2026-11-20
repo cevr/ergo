@@ -1,21 +1,32 @@
-// Semaphore bounds how many tasks run a block at once (Effect's Semaphore,
-// Go's buffered-channel semaphore; docs/spec/stdlib.md, Sync and STM 1).
-// It is Ergo over std queue, with no runtime body of its own: the permits
-// are a queue.Queue whose capacity is the permit count, so a taken permit
-// is a value in the queue, a take waits as a Push waits for room, and
-// takers are served in the order they began to wait (queue's Push order).
+// Semaphore bounds how much work runs at once (Effect's Semaphore with
+// its weighted take, Go's golang.org/x/sync/semaphore.Weighted;
+// docs/spec/stdlib.md, Sync and STM 1). It is Ergo over a Ref and
+// Deferreds, with no runtime body of its own: the Ref holds the free
+// permits and the queue of waiters, each a weight and a Deferred, and
+// every change of them is one Modify, so a take of several permits is one
+// step. Waiters are served first in, first out, and a waiter whose weight
+// does not fit holds back the ones behind it, so a big taker is never
+// starved by small ones (x/sync's rule).
 //
-// Every copy of a Semaphore is the same semaphore: its field is a queue
-// handle, which tasks share (runtime.md, Tasks 6).
+// Every copy of a Semaphore is the same semaphore: its field is a Ref,
+// which tasks share (runtime.md, Tasks 6).
 
 import queue
 import scope
 import task
 import time
 
-// Semaphore holds a fixed count of permits. Its field is unexported, so
+// Semaphore holds a fixed count of permits. Its fields are unexported, so
 // only NewSemaphore makes one.
-type Semaphore { permits queue.Queue[bool], size int }
+type Semaphore { state Ref[semState], size int }
+
+// semState is the free permits, the waiters in the order they began to
+// wait, and the id the next waiter takes.
+type semState { free int, waiters []semWaiter, next int }
+
+// semWaiter is a task waiting for n permits; ready is completed when they
+// are its.
+type semWaiter { id int, n int, ready Deferred[bool] }
 
 // NewSemaphore is a semaphore of permits permits, none taken. A count
 // below 1 is a defect: no block could ever run.
@@ -23,35 +34,145 @@ func NewSemaphore(permits int) Semaphore {
 	if permits < 1 {
 		Unreachable("sync.NewSemaphore: the permit count is 1 or more")
 	}
-	Semaphore{permits: queue.New[bool](permits), size: permits}
+	Semaphore{state: NewRef[semState](semState{free: permits, waiters: []semWaiter{}, next: 0}), size: permits}
 }
 
-// With runs block while it holds one permit of s, and gives its value or
-// its failure. It waits while every permit is taken. The permit goes back
+// weight is the defect of a weight no take could ever have: below 0, or
+// above the semaphore's size.
+func weight(s Semaphore, n int) {
+	if n < 0 || n > s.size {
+		Unreachable("sync: a semaphore's weight is 0 to its size")
+	}
+}
+
+// Take takes n permits of s when no task waits and n are free, and is
+// true then; otherwise it takes none and is false. It never waits
+// (x/sync's TryAcquire; Effect's withPermitsIfAvailable).
+func Take(s Semaphore, n int) bool {
+	weight(s, n)
+	Modify(s.state, func(st semState) (bool, semState) {
+		if len(st.waiters) == 0 && st.free >= n {
+			(true, semState{free: st.free - n, waiters: st.waiters, next: st.next})
+		} else {
+			(false, st)
+		}
+	})
+}
+
+// Acquire takes n permits of s, waiting behind the tasks that began to
+// wait before it until n are free. It is an interruption point: a stop
+// of the task ends the wait and takes nothing, and permits given to it
+// at the moment of the stop go back.
+func Acquire(s Semaphore, n int) {
+	if Take(s, n) {
+		return
+	}
+	let ready = NewDeferred[bool]()
+	let id = Modify(s.state, func(st semState) (int, semState) {
+		if len(st.waiters) == 0 && st.free >= n {
+			(-1, semState{free: st.free - n, waiters: st.waiters, next: st.next})
+		} else {
+			(st.next, semState{free: st.free, waiters: st.waiters.Append(semWaiter{id: st.next, n: n, ready: ready}), next: st.next + 1})
+		}
+	})
+	if id < 0 {
+		return
+	}
+	let mut granted = false
+	scope.OnExit() {
+		if !granted {
+			abandon(s, id, n)
+		}
+	}
+	let _ = Wait(ready)
+	granted = true
+}
+
+// abandon takes the waiter id off s after a stop. When a Release already
+// gave it its n permits, they go back.
+func abandon(s Semaphore, id int, n int) {
+	let woken = Modify(s.state, func(st semState) ([]Deferred[bool], semState) {
+		let mut rest = []semWaiter{}
+		let mut found = false
+		for w in st.waiters {
+			if w.id == id {
+				found = true
+			} else {
+				rest = rest.Append(w)
+			}
+		}
+		let free = if found { st.free } else { st.free + n }
+		grant(semState{free: free, waiters: rest, next: st.next})
+	})
+	for d in woken {
+		let _ = Complete(d, true)
+	}
+}
+
+// Release gives n permits back to s and hands them to the waiters at the
+// front whose weights fit, in order. Giving back more than are taken is
+// a defect (x/sync panics).
+func Release(s Semaphore, n int) {
+	weight(s, n)
+	let woken = Modify(s.state, func(st semState) ([]Deferred[bool], semState) {
+		if st.free+n > s.size {
+			Unreachable("sync.Release: more permits than are taken")
+		}
+		grant(semState{free: st.free + n, waiters: st.waiters, next: st.next})
+	})
+	for d in woken {
+		let _ = Complete(d, true)
+	}
+}
+
+// grant takes from st's free permits the weights of the waiters at the
+// front, in order, until one does not fit, and gives their Deferreds to
+// complete.
+func grant(st semState) ([]Deferred[bool], semState) {
+	let mut free = st.free
+	let mut i = 0
+	let mut woken = []Deferred[bool]{}
+	for i < len(st.waiters) && st.waiters[i].n <= free {
+		free = free - st.waiters[i].n
+		woken = woken.Append(st.waiters[i].ready)
+		i = i + 1
+	}
+	(woken, semState{free: free, waiters: st.waiters[i:], next: st.next})
+}
+
+// WithPermits runs block while it holds n permits of s, and gives its
+// value or its failure. It waits as Acquire waits. The permits go back
 // when block ends, on every path: a value, a failure, a defect or a stop
 // of the task (an exit action, runtime.md Exit actions). A stop while it
-// waits takes no permit.
-func With[T, E, R](s Semaphore, block func() T fails E needs R) T fails E needs R {
+// waits takes none.
+func WithPermits[T, E, R](s Semaphore, n int, block func() T fails E needs R) T fails E needs R {
 	let mut held = false
 	scope.OnExit() {
 		if held {
-			let _ = s.permits.Poll()
+			Release(s, n)
 		}
 	}
-	s.permits.Push(true) catch {
-	case queue.Closed:
-		Unreachable("sync: a semaphore's queue is never ended")
-	}
+	Acquire(s, n)
 	held = true
 	try block()
 }
 
-// Available is how many permits of s no block holds now. Another task may
-// take or return one at once, so it is a reading of one moment.
-func Available(s Semaphore) int { s.size - s.permits.Len() }
+// With runs block while it holds one permit of s: WithPermits(s, 1,
+// block).
+func With[T, E, R](s Semaphore, block func() T fails E needs R) T fails E needs R {
+	try WithPermits(s, 1, block)
+}
+
+// Available is how many permits of s no task holds now. Another task may
+// take or return some at once, so it is a reading of one moment.
+func Available(s Semaphore) int { s.state.Get().free }
 
 // Size is the permit count s was made with.
 func Size(s Semaphore) int { s.size }
+
+// Waiting is how many tasks wait for permits of s now. Like Available,
+// it is a reading of one moment.
+func Waiting(s Semaphore) int { len(s.state.Get().waiters) }
 
 // NeverMoreThanN: four tasks that each run blocks under a semaphore of
 // size 1 to 3 never have more than size blocks running at once. Each block
@@ -64,10 +185,10 @@ law NeverMoreThanN(n int) {
 	let inside = NewRef[int](0)
 	let most = NewRef[int](0)
 	let done = NewRef[int](0)
-	let a = task.Go() { crowd(s, inside, most, done) }
-	let b = task.Go() { crowd(s, inside, most, done) }
-	let c = task.Go() { crowd(s, inside, most, done) }
-	let d = task.Go() { crowd(s, inside, most, done) }
+	let a = task.Go() { crowd(s, 1, inside, most, done) }
+	let b = task.Go() { crowd(s, 1, inside, most, done) }
+	let c = task.Go() { crowd(s, 1, inside, most, done) }
+	let d = task.Go() { crowd(s, 1, inside, most, done) }
 	a.Wait()
 	b.Wait()
 	c.Wait()
@@ -75,21 +196,99 @@ law NeverMoreThanN(n int) {
 	most.Get() <= size && done.Get() == 4*50 && Available(s) == size
 }
 
-// crowd runs 50 blocks under s, one after the other, for NeverMoreThanN.
-func crowd(s Semaphore, inside Ref[int], most Ref[int], done Ref[int]) {
+// WeightsNeverExceedSize: four tasks of weights 1 to size each run blocks
+// under WithPermits; the weight inside at once never passes the size,
+// every block ran, and every permit is back at the end.
+law WeightsNeverExceedSize(n int, k int) {
+	let size = 2 + (n%4+4)%4
+	let s = NewSemaphore(size)
+	let w = func(i int) int { 1 + ((k+i)%size+size)%size }
+	let inside = NewRef[int](0)
+	let most = NewRef[int](0)
+	let done = NewRef[int](0)
+	let a = task.Go() { crowd(s, w(0), inside, most, done) }
+	let b = task.Go() { crowd(s, w(1), inside, most, done) }
+	let c = task.Go() { crowd(s, w(2), inside, most, done) }
+	let d = task.Go() { crowd(s, w(3), inside, most, done) }
+	a.Wait()
+	b.Wait()
+	c.Wait()
+	d.Wait()
+	most.Get() <= size && done.Get() == 4*50 && Available(s) == size
+}
+
+// crowd runs 50 blocks of weight n under s, one after the other, for
+// NeverMoreThanN and WeightsNeverExceedSize: inside counts the weight
+// inside.
+func crowd(s Semaphore, n int, inside Ref[int], most Ref[int], done Ref[int]) {
 	for _ in 0..50 {
-		With(s) {
-			let now = Modify(inside, func(v int) (int, int) { (v + 1, v + 1) })
+		WithPermits(s, n) {
+			let now = Modify(inside, func(v int) (int, int) { (v + n, v + n) })
 			most.Update(func(m int) int { if now > m { now } else { m } })
 			let q = queue.New[bool](1)
 			q.Push(true) catch {
 			case queue.Closed:
 			}
 			let _ = q.Poll()
-			inside.Update(func(v int) int { v - 1 })
+			inside.Update(func(v int) int { v - n })
 			done.Update(func(v int) int { v + 1 })
 		}
 	}
+}
+
+// TakeIsAllOrNothing: with h permits held, Take of n is true exactly when
+// n are free, and takes n then and none otherwise.
+law TakeIsAllOrNothing(size int, h int, n int) {
+	let z = 1 + (size%8+8)%8
+	let s = NewSemaphore(z)
+	let held = (h%(z+1) + z + 1) % (z + 1)
+	let want = (n%(z+1) + z + 1) % (z + 1)
+	let first = Take(s, held)
+	let got = Take(s, want)
+	first && got == (z-held >= want) && Available(s) == z-held-(if got { want } else { 0 })
+}
+
+// ReleaseRestores: permits taken by Acquire and given back by Release
+// leave the semaphore as it was.
+law ReleaseRestores(size int, n int) {
+	let z = 1 + (size%8+8)%8
+	let s = NewSemaphore(z)
+	let k = (n%(z+1) + z + 1) % (z + 1)
+	Acquire(s, k)
+	let taken = Available(s) == z-k
+	Release(s, k)
+	taken && Available(s) == z
+}
+
+// FirstInFirstOut: a waiter for every permit, queued first, holds back a
+// later waiter for one: a Release of one permit gives it to neither, and
+// a Take of one is false while the first waits. The second Release
+// serves the first; the first's Release serves the second.
+law FirstInFirstOut() {
+	let s = NewSemaphore(2)
+	let all = Take(s, 2)
+	let order = NewRef[[]int]([]int{})
+	let big = task.Go() {
+		Acquire(s, 2)
+		order.Update(func(o []int) []int { o.Append(2) })
+		Release(s, 2)
+	}
+	for Waiting(s) < 1 {
+	}
+	let small = task.Go() {
+		Acquire(s, 1)
+		order.Update(func(o []int) []int { o.Append(1) })
+		Release(s, 1)
+	}
+	for Waiting(s) < 2 {
+	}
+	Release(s, 1)
+	let held = Waiting(s) == 2 && !Take(s, 1) && Available(s) == 1
+	Release(s, 1)
+	big.Wait()
+	small.Wait()
+	let o = order.Get()
+	all && held && len(o) == 2 && o[0] == 2 && o[1] == 1 && Available(s) == 2
 }
 
 // ReleaseOnFailure: a block that fails gives its permit back, and the
@@ -104,9 +303,9 @@ law ReleaseOnFailure(n int) {
 }
 
 // ReleaseOnInterrupt: a task stopped while its block waits gives its
-// permit back, and a task stopped while it waits for a permit takes none.
-// The holder waits on a time.Manual that no one advances; the second task
-// waits for the permit the holder has.
+// permit back, and a task stopped while it waits for a permit takes none
+// and leaves the queue of waiters. The holder waits on a time.Manual that
+// no one advances; the second task waits for the permit the holder has.
 law ReleaseOnInterrupt() {
 	let s = NewSemaphore(1)
 	let m = time.NewManual(0)
@@ -124,8 +323,10 @@ law ReleaseOnInterrupt() {
 		With(s) {
 		}
 	}
+	for Waiting(s) == 0 {
+	}
 	waiter.Stop()
-	let none = Available(s) == 0
+	let none = Available(s) == 0 && Waiting(s) == 0
 	holder.Stop()
 	taken && none && Available(s) == 1
 }
