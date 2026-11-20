@@ -34,6 +34,10 @@ func TestStdMatchesGo(t *testing.T) {
 	cases = append(cases, stdGo7Cases(r, n)...)
 	cases = append(cases, stdGo9Cases(r, n)...)
 	cases = append(cases, stdGo8Cases(r, n)...)
+	cases = append(cases, stdGo15Cases(r, n)...)
+	cases = append(cases, stdGo16Cases(r, n)...)
+	cases = append(cases, stdGo17Cases(r, n)...)
+	cases = append(cases, stdGoURLCases(r, n)...)
 	cases = append(cases, stdGoSQ5Cases(r, n)...)
 	compareBodies(t, "TestStdMatchesGo", seed, cases)
 }

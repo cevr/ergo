@@ -643,10 +643,11 @@ type CodecFields_Var struct {
 	F_byValue     *syntax.Expr
 	F_undiagnosed *bool
 	F_refused     *bool
+	F_freshRef    *bool
 }
 
 func CodecFieldsOf_Var(v *Var) CodecFields_Var {
-	return CodecFields_Var{F_id: &v.id, F_used: &v.used, F_param: &v.param, F_pkg: &v.pkg, F_group: &v.group, F_bindRow: &v.bindRow, F_let: &v.let, F_mut: &v.mut, F_reassigned: &v.reassigned, F_byValue: &v.byValue, F_undiagnosed: &v.undiagnosed, F_refused: &v.refused}
+	return CodecFields_Var{F_id: &v.id, F_used: &v.used, F_param: &v.param, F_pkg: &v.pkg, F_group: &v.group, F_bindRow: &v.bindRow, F_let: &v.let, F_mut: &v.mut, F_reassigned: &v.reassigned, F_byValue: &v.byValue, F_undiagnosed: &v.undiagnosed, F_refused: &v.refused, F_freshRef: &v.freshRef}
 }
 
 type CodecFields_argList struct {
@@ -1286,6 +1287,7 @@ type CodecFields_fpNode struct {
 	F_caps    *map[*TypeName]Type
 	F_tasks   *bool
 	F_opaque  *bool
+	F_inert   *bool
 	F_edges   *[]*fpNode
 	F_walked  *bool
 	F_holes   *map[*Var]bool
@@ -1300,7 +1302,7 @@ type CodecFields_fpNode struct {
 }
 
 func CodecFieldsOf_fpNode(v *fpNode) CodecFields_fpNode {
-	return CodecFields_fpNode{F_key: &v.key, F_caps: &v.caps, F_tasks: &v.tasks, F_opaque: &v.opaque, F_edges: &v.edges, F_walked: &v.walked, F_holes: &v.holes, F_calls: &v.calls, F_params: &v.params, F_index: &v.index, F_low: &v.low, F_onStack: &v.onStack, F_comp: &v.comp, F_final: &v.final, F_cur: &v.cur}
+	return CodecFields_fpNode{F_key: &v.key, F_caps: &v.caps, F_tasks: &v.tasks, F_opaque: &v.opaque, F_inert: &v.inert, F_edges: &v.edges, F_walked: &v.walked, F_holes: &v.holes, F_calls: &v.calls, F_params: &v.params, F_index: &v.index, F_low: &v.low, F_onStack: &v.onStack, F_comp: &v.comp, F_final: &v.final, F_cur: &v.cur}
 }
 
 type CodecFields_frameVerdict struct {
