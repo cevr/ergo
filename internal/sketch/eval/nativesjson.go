@@ -541,6 +541,11 @@ type jsonFrameV struct {
 	n    int    // a list's elements read or begun
 	key  string // an object's member More reached
 	has  bool
+	// ready and at: a More returned true at the element of index at, and
+	// it is ready while no read took it; a read anywhere else takes
+	// nothing and is wrong (runtime/v1's Cursor, jsonFrame).
+	ready bool
+	at    int
 }
 
 func (c *jsonCursor) describe() string { return "a json.Cursor" }
@@ -560,17 +565,29 @@ func (c *jsonCursor) peek() *jsonNode {
 	return f.node.elems[f.next]
 }
 
-// at makes the next value's place the current one.
-func (c *jsonCursor) at() {
+// at makes the next value's place the current one; false when no More
+// made it ready, and the read then takes nothing.
+func (c *jsonCursor) at() bool {
 	if len(c.frames) == 0 {
 		c.rooted = true
-		return
+		return true
 	}
 	f := c.frames[len(c.frames)-1]
 	if !f.node.object() {
 		f.n++
 	}
 	f.has = true
+	return f.ready && f.at == f.next
+}
+
+// waiting is true when the innermost frame has no element a More made
+// ready: a probe (Kind, TakeNull) sees no value there.
+func (c *jsonCursor) waiting() bool {
+	if len(c.frames) == 0 {
+		return false
+	}
+	f := c.frames[len(c.frames)-1]
+	return !(f.ready && f.at == f.next)
 }
 
 // take passes the next value.
@@ -605,7 +622,9 @@ func (c *jsonCursor) path() string {
 // read reads the next value as kind: a number is taken once it is one,
 // even when its spelling does not parse as asked (ok false).
 func (c *jsonCursor) read(kinds ...int) *jsonNode {
-	c.at()
+	if !c.at() {
+		return nil
+	}
 	n := c.peek()
 	if n == nil {
 		return nil
@@ -626,14 +645,14 @@ func (c *jsonCursor) opCall(in *interp, fr *frame, at syntax.Node, name string, 
 	var out Value
 	switch name {
 	case "TakeNull":
-		if n := c.peek(); n != nil && n.kind == 0 {
+		if n := c.peek(); n != nil && n.kind == 0 && !c.waiting() {
 			c.at()
 			c.take()
 			return true, nil
 		}
 		return false, nil
 	case "Kind":
-		if n := c.peek(); n != nil {
+		if n := c.peek(); n != nil && !c.waiting() {
 			return int64(n.kind), nil
 		}
 		return int64(6), nil
@@ -707,7 +726,9 @@ func (c *jsonCursor) opCall(in *interp, fr *frame, at syntax.Node, name string, 
 		}
 		// The container stays the parent's next value until End passes
 		// it.
-		c.at()
+		if !c.at() {
+			return false, nil
+		}
 		n := c.peek()
 		if n == nil || n.kind != kind {
 			return false, nil
@@ -733,8 +754,7 @@ func (c *jsonCursor) opCall(in *interp, fr *frame, at syntax.Node, name string, 
 			out = c.frames[len(c.frames)-1].key
 		}
 	case "Skip":
-		c.at()
-		if c.peek() != nil {
+		if c.at() && c.peek() != nil {
 			c.take()
 		}
 		return unit{}, nil
@@ -770,9 +790,11 @@ func (c *jsonCursor) more() bool {
 		return false
 	}
 	if len(c.frames) > 0 {
-		if f := c.frames[len(c.frames)-1]; f.node.object() {
+		f := c.frames[len(c.frames)-1]
+		if f.node.object() {
 			f.key, f.has = f.node.keys[f.next], true
 		}
+		f.ready, f.at = true, f.next
 	}
 	return true
 }
@@ -780,7 +802,9 @@ func (c *jsonCursor) more() bool {
 // float reads a number, or one of the strings "NaN", "Infinity" and
 // "-Infinity"; wrong is true for any other value.
 func (c *jsonCursor) float() (float64, bool) {
-	c.at()
+	if !c.at() {
+		return 0, true
+	}
 	n := c.peek()
 	if n == nil {
 		return 0, true

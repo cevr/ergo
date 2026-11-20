@@ -182,7 +182,11 @@ type Writer {
 // (WireWrongKind), or an object has no tag (WireMissingField). More reports a
 // next element or key before the end; Key reads it; Skip passes over the
 // next value; End closes the list or object. Path is where the reader is,
-// for a failure's text.
+// for a failure's text. An element or member is read after a More that
+// returned true, one More for each; More asked again before the read
+// reports the same one. A reader may fail a read without it: json's
+// Reader does, WireWrongKind at the place of the element it would have
+// read, and Peek is WireEnd there.
 // law-exempt: a law over Reader alone has no events to read; std codec's Replay reads the events Events recorded and carries the laws (EventsReplay).
 type Reader {
 	// TakeNull consumes the next value only when it is null; otherwise it
