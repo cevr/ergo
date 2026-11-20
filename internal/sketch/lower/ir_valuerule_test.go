@@ -49,6 +49,7 @@ func TestValueRuleIRAgrees(t *testing.T) {
 	}
 	table := map[string]string{}
 	fills := 0 // the expected extra copy calls (valueRuleCount.fills)
+	inlined := 0 // the text's copies in inlined frames (valueRuleCount.inlined)
 	for _, seed := range seeds {
 		src, cells := valueIRProgram(seed)
 		replay := fmt.Sprintf("replay: go test -run '^TestValueRuleIRAgrees$' ./internal/sketch/lower -args -valueir.seed=%d", seed)
@@ -82,6 +83,7 @@ func TestValueRuleIRAgrees(t *testing.T) {
 			for _, r := range vcmp {
 				if r.ir {
 					fills += r.fills
+					inlined += r.inlined
 				}
 			}
 			for _, d := range valueRuleDiffs(vcmp) {
@@ -95,6 +97,7 @@ func TestValueRuleIRAgrees(t *testing.T) {
 	}
 	sort.Strings(rows)
 	t.Logf("expected differences: %d Repeat calls the text writes as SlicesFill and the IR calls through the Repeat copy (a Clip, no copy)", fills)
+	t.Logf("expected differences: %d text copies in frames of a function the text inlines and the IR calls (the copy is in that function's own row)", inlined)
 	t.Logf("value rule × IR call path (rule, path, decision):\n%s", strings.Join(rows, "\n"))
 }
 
@@ -258,9 +261,15 @@ type valueRuleCount struct {
 	// literal operand, a constant count). The IR has no such form: it calls
 	// the Repeat copy, whose slices.Clip of the fresh literal is a reslice,
 	// no copy. Each is one expected extra copy call on the IR (counted).
-	fills  int
-	ir     bool
-	reason string
+	fills int
+	// inlined are the text's copies in a frame of a user function it
+	// inlined (a line marked #ergo-inline-N): the IR calls that function
+	// instead, whose own row counts the copy (seed 4 shared: viewS's
+	// `let mut c = slices.Slice(s, 0, 1)`, inlined 5 times). They do not
+	// count on the text side (counted, logged).
+	inlined int
+	ir      bool
+	reason  string
 }
 
 // valueRuleCompare lowers src on the text path and on the IR path, in
@@ -283,7 +292,15 @@ func valueRuleCompare(t *testing.T, src string) map[string]valueRuleCount {
 	irc := irCopies(t, files, texts)
 	out := map[string]valueRuleCount{}
 	for name, body := range texts {
-		c := valueRuleCount{text: len(goCopyCall.FindAllString(body, -1)), fills: strings.Count(body, "SlicesFill[")}
+		c := valueRuleCount{fills: strings.Count(body, "SlicesFill[")}
+		for _, line := range strings.Split(body, "\n") {
+			n := len(goCopyCall.FindAllString(line, -1))
+			if strings.Contains(line, "#ergo-inline-") {
+				c.inlined += n
+			} else {
+				c.text += n
+			}
+		}
 		if n, ok := irc[name]; ok {
 			c.ir, c.irCopies = true, n
 		} else {
