@@ -25,6 +25,8 @@ import (
 //     copy shares the elements: owned as well (2 fewer);
 //   - ownlive: the parameter is read after its cut: not owned, the cut
 //     copied under both (0);
+//   - ownkept: a let keeps the parameter before its cut: not owned (an
+//     earlier use that keeps the value is no read), the cut copied (0);
 //   - fresh: a cut of MakeSlice's fresh array (1 fewer);
 //   - root: a cut of a let mut that is dead after it (0: the value rule's
 //     own freshPath decides it under both);
@@ -48,10 +50,14 @@ func cutSeeds() []uint64 {
 	return []uint64{1, 2, 3}
 }
 
-var cutShapes = []string{"own", "ownbox", "ownlive", "fresh", "root", "shared"}
+var cutShapes = []string{"own", "ownbox", "ownlive", "ownkept", "fresh", "root", "shared"}
 
 // cutSaved is each shape's copies the rule saves (above).
-var cutSaved = map[string]int{"own": 2, "ownbox": 2, "ownlive": 0, "fresh": 1, "root": 0, "shared": 0}
+var cutSaved = map[string]int{"own": 2, "ownbox": 2, "ownlive": 0, "ownkept": 0, "fresh": 1, "root": 0, "shared": 0}
+
+// cutOwnedShapes are the shapes whose function the rule makes owned (V5):
+// it has an owned form under the rule and none under the reference.
+var cutOwnedShapes = map[string]bool{"own": true, "ownbox": true}
 
 // cutProgram is seed's program and its functions' names and shapes, in
 // order.
@@ -82,6 +88,9 @@ func cutProgram(seed uint64) (src string, names, shapes []string) {
 			fmt.Fprintf(&main, "\tlet mut r%d = %s(src%d, Box{V: %d, S: []int{}})\n\tr%d[0].S[0] = r%d[0].S[0] + 1000\n\tr%d[0].V = 7\n", k, name, k, c, k, k, k)
 			fmt.Fprintf(&main, "\tlet mut acc%d = []Box{}\n\tfor i in 0..%d {\n\t\tacc%d = %s(acc%d, Box{V: i, S: []int{i}})\n\t}\n\tif len(acc%d) > 0 {\n\t\tacc%d[0].S[0] = 99\n\t}\n", k, n, k, name, k, k, k)
 			fmt.Fprintf(&main, "\tConsole.Println(\"%s ownbox \\(len(r%d)) \\(digB(r%d)) \\(digB(src%d)) \\(digB(acc%d))\")\n", name, k, k, k, k)
+		case "ownkept":
+			fmt.Fprintf(&fns, "func %s(xs []int, x int) int {\n\tlet k = xs\n\tlet mut ys = xs[0:2]\n\tys[0] = x\n\tdig(k) * 1000 + dig(ys)\n}\n\n", name)
+			fmt.Fprintf(&main, "\tlet src%d = []int{%d, %d, %d}\n\tConsole.Println(\"%s ownkept \\(%s(src%d, %d)) \\(dig(src%d))\")\n", k, a, b, c, name, name, k, n, k)
 		case "ownlive":
 			fmt.Fprintf(&fns, "func %s(xs []int, k int) int {\n\tlet mut ys = xs[0:k]\n\tys[0] = ys[0] + 100\n\tdig(ys) + xs[0]\n}\n\n", name)
 			fmt.Fprintf(&main, "\tlet src%d = []int{%d, %d, %d}\n\tConsole.Println(\"%s ownlive \\(%s(src%d, 2)) \\(dig(src%d))\")\n", k, a, b, c, name, name, k, k)
@@ -122,6 +131,16 @@ func cutRunBody(t *testing.T, mainGo, name string) string {
 		}
 	}
 	return goFuncBody(t, mainGo, name)
+}
+
+// cutHasOwned reports whether mainGo holds an owned form of name (V5).
+func cutHasOwned(mainGo, name string) bool {
+	for _, owned := range []string{name + "Owned", goHelper(name + "Owned")} {
+		if regexp.MustCompile(`(?m)^func (\([^)]*\) )?` + regexp.QuoteMeta(owned) + `\(`).MatchString(mainGo) {
+			return true
+		}
+	}
+	return false
 }
 
 // cutIRCopies is, for each function of src's IR, the copies its body
@@ -185,6 +204,8 @@ func cutIRRun(copies map[string]int, name string) (int, bool) {
 //
 // Mutants (lower ledger): cut-fresh-blind (a cut of a fresh value is not
 // fresh), cut-read-after (a parameter read after its cut is owned),
+// cut-arm-blind (a use in another arm keeps the parameter unowned),
+// cut-earlier-kept (an earlier use that keeps the value is a read),
 // cut-off (no parameter is owned through a cut).
 func TestCutKeepsUniqueness(t *testing.T) {
 	for _, seed := range cutSeeds() {
@@ -195,6 +216,9 @@ func TestCutKeepsUniqueness(t *testing.T) {
 		irRule, irRef := cutIRCopies(t, src, false), cutIRCopies(t, src, true)
 		for i, name := range names {
 			a, b := cutRunBody(t, rule, name), cutRunBody(t, ref, name)
+			if owned, refOwned := cutHasOwned(rule, name), cutHasOwned(ref, name); owned != cutOwnedShapes[shapes[i]] || refOwned {
+				t.Errorf("seed %d, %s (%s): owned form under the rule %v (the model %v), under the reference %v (want false)\n%s", seed, name, shapes[i], owned, cutOwnedShapes[shapes[i]], refOwned, replay)
+			}
 			if got := len(copyOps.FindAllString(b, -1)) - len(copyOps.FindAllString(a, -1)); got != cutSaved[shapes[i]] {
 				t.Errorf("seed %d, %s (%s): on the Go text the rule makes %d copies fewer than the reference, the model %d\n--- rule\n%s\n--- reference\n%s\n%s", seed, name, shapes[i], got, cutSaved[shapes[i]], a, b, replay)
 			}
