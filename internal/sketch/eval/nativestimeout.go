@@ -34,7 +34,7 @@ func registerNativestimeout(t nativeTables) {
 		if c, ok := args[1].(*closure); ok {
 			body, _ := in.taskBody(fr, at, c)
 			in.handCaptures(fr, c)
-			run = func() (Value, *abrupt) { return body(nil) }
+			run = func() (Value, *abrupt) { return body(nil, nil) }
 		} else {
 			run = func() (Value, *abrupt) { return in.callValue(fr, at, args[1], nil) }
 		}

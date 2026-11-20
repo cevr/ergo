@@ -31,7 +31,7 @@ func registerTasks(t nativeTables) {
 			return nil, fr.unsupported(at, "a task outside an obligation's body")
 		}
 		run, _ := in.taskBody(fr, at, c)
-		t := in.start(in.siteOf(fr, at, "task.Go"), func(t *etask) (Value, *abrupt) { return run(nil) })
+		t := in.start(in.siteOf(fr, at, "task.Go"), func(t *etask) (Value, *abrupt) { return run(nil, nil) })
 		in.handCaptures(fr, c)
 		return &taskV{t: t}, nil
 	}
@@ -125,7 +125,7 @@ func registerTasks(t nativeTables) {
 		t := in.start(in.siteOf(fr, at, "tasks.Go"), func(t *etask) (Value, *abrupt) {
 			root := newRoot()
 			ab := set.runMember(in, t, func() *abrupt {
-				_, ab := run(root)
+				_, ab := run(root, nil)
 				return ab
 			})
 			return unit{}, in.endFrame(root, ab)
@@ -134,6 +134,7 @@ func registerTasks(t nativeTables) {
 		in.handCaptures(fr, c)
 		return unit{}, nil
 	}
+	registerTasksMap(t) // tasksmap.go
 }
 
 // siteOf names a task by the call that started it, for a deadlock's
@@ -146,10 +147,11 @@ func (in *interp) siteOf(fr *frame, at syntax.Node, name string) string {
 // taskBody is the run of c on a task of its own: a copy of the values it
 // reads, as they are when the task starts (Tasks 6: plain values copy
 // into a task), and the moved resource captures its root frame owns and
-// releases when the body ends (R12), before Wait returns. run's argument
-// is the root of a Set member, whose captures outlive its restarts (G4
-// 4); nil makes the root of one run.
-func (in *interp) taskBody(fr *frame, at syntax.Node, c *closure) (run func(root *frame) (Value, *abrupt), newRoot func() *frame) {
+// releases when the body ends (R12), before Wait returns. run's root is
+// the root of a Set member, whose captures outlive its restarts (G4 4),
+// or of the calls of a tasks.Transform, which share f's; nil makes the
+// root of one run. args are the call's arguments (Transform's element).
+func (in *interp) taskBody(fr *frame, at syntax.Node, c *closure) (run func(root *frame, args []Value) (Value, *abrupt), newRoot func() *frame) {
 	vars := newVars()
 	c.vars.each(func(v *check.Var, s *slot) {
 		s.lend()
@@ -162,7 +164,7 @@ func (in *interp) taskBody(fr *frame, at syntax.Node, c *closure) (run func(root
 		moved = tc.Vars
 	}
 	newRoot = func() *frame { return in.taskRoot(&cc, moved) }
-	run = func(root *frame) (Value, *abrupt) {
+	run = func(root *frame, args []Value) (Value, *abrupt) {
 		own := root == nil
 		if own {
 			root = newRoot()
@@ -170,7 +172,7 @@ func (in *interp) taskBody(fr *frame, at syntax.Node, c *closure) (run func(root
 		// The body's frame reads its captures' entries in the root.
 		body := cc
 		body.outer = root
-		v, ab := in.callClosure(root, nil, &body, nil)
+		v, ab := in.callClosure(root, nil, &body, args)
 		if own {
 			ab = in.endFrame(root, ab)
 		}

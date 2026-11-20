@@ -30,7 +30,7 @@ type MainProgram struct {
 }
 
 // MainKinds lists every scenario a run of seeds must reach.
-var MainKinds = []string{"owned", "tasks", "clock", "stop", "stdin", "args", "stderr", "exit", "range-place", "funcs", "machine", "borrows", "seq", "actor", "kids", "bits", "maps", "deadline", "codec", "durable"}
+var MainKinds = []string{"owned", "tasks", "clock", "stop", "stdin", "args", "stderr", "exit", "range-place", "funcs", "machine", "borrows", "seq", "actor", "kids", "bits", "maps", "deadline", "codec", "durable", "tasksmap"}
 
 const mainPrelude = `import actor
 import bits
@@ -45,6 +45,7 @@ import slices
 import strings
 import sync
 import task
+import tasks
 import testing
 import timeout
 import time
@@ -423,7 +424,9 @@ func GenerateMain(seed uint64) MainProgram {
 	}
 	n := 3 + g.r.IntN(4)
 	for k := range n {
-		switch g.r.IntN(19) {
+		switch g.r.IntN(20) {
+		case 19:
+			g.tasksMap(k)
 		case 18:
 			g.durable(k)
 		case 17:
@@ -1023,6 +1026,152 @@ func (g *mainGen) deadline(k int) {
 	}
 	g.line("}")
 	g.calls = append(g.calls, fmt.Sprintf("s%d()", k))
+}
+
+// tasksMap: std tasks.Transform and tasks.Race on a virtual clock, each
+// call sleeping a distinct power of two of milliseconds and some failing.
+// Every end time is a sum of a distinct set of those sleeps, so no two
+// calls end at the same instant and the model's order is the only one:
+// Transform's results in the order of xs, or the failure of the failing
+// call that ends first, at that instant (the calls still running are
+// stopped, not waited out, and none starts after it), with at most limit
+// calls at once; Race's earliest block, its value or its failure.
+func (g *mainGen) tasksMap(k int) {
+	g.kinds["tasksmap"]++
+	ms := func(n int) []int {
+		ds := make([]int, n)
+		for i, p := range g.r.Perm(n) {
+			ds[i] = 1 << p
+		}
+		return ds
+	}
+	bads := func(n int) []bool {
+		bad := make([]bool, n)
+		for i := range bad {
+			bad[i] = g.r.IntN(4) == 0
+		}
+		return bad
+	}
+	lit := func(ds []int, bad []bool) string {
+		var a, b []string
+		for i := range ds {
+			a = append(a, fmt.Sprint(ds[i]))
+			b = append(b, fmt.Sprint(bad[i]))
+		}
+		return "[]int{" + strings.Join(a, ", ") + "}, []bool{" + strings.Join(b, ", ") + "}"
+	}
+	g.line("")
+	g.line("type Bad%d { n int }", k)
+	g.line("")
+	g.line("func tm%d(limit int, ds []int, bad []bool) string fails Bad%d needs Scheduler {", k, k)
+	g.line("\tlet mut xs = []int{}")
+	g.line("\tfor i in 0..len(ds) {")
+	g.line("\t\txs = xs.Append(i)")
+	g.line("\t}")
+	g.line("\tlet got = try tasks.Transform(xs, limit, func(i int) int fails Bad%d needs Scheduler {", k)
+	g.line("\t\tScheduler.Sleep(duration(int64(ds[i]) * 1000000))")
+	g.line("\t\tif bad[i] {")
+	g.line("\t\t\treturn Bad%d{n: i}", k)
+	g.line("\t\t}")
+	g.line("\t\ti*3 - 1")
+	g.line("\t})")
+	g.line("\tlet mut s = \"ok\"")
+	g.line("\tfor v in got {")
+	g.line("\t\ts = s + \" \\(v)\"")
+	g.line("\t}")
+	g.line("\ts")
+	g.line("}")
+	g.line("")
+	g.line("func rc%d(ds []int, bad []bool) int fails Bad%d needs Scheduler {", k, k)
+	g.line("\tlet mut blocks = []func() int fails Bad%d needs Scheduler{}", k)
+	g.line("\tfor i in 0..len(ds) {")
+	g.line("\t\tlet j = i")
+	g.line("\t\tlet d = ds[i]")
+	g.line("\t\tlet b = bad[i]")
+	g.line("\t\tblocks = blocks.Append(func() int fails Bad%d needs Scheduler {", k)
+	g.line("\t\t\tScheduler.Sleep(duration(int64(d) * 1000000))")
+	g.line("\t\t\tif b {")
+	g.line("\t\t\t\treturn Bad%d{n: j}", k)
+	g.line("\t\t\t}")
+	g.line("\t\t\tj")
+	g.line("\t\t})")
+	g.line("\t}")
+	g.line("\ttry tasks.Race(blocks)")
+	g.line("}")
+	g.line("")
+	g.line("func s%d() needs Console {", k)
+	g.line("\tlet c = testing.NewVirtualClock(0)")
+	g.line("\twith context { Scheduler: c, time.Clock: c } {")
+	// Transform.
+	n, limit := 1+g.r.IntN(5), 1+g.r.IntN(3)
+	ds, bad := ms(n), bads(n)
+	g.line("\t\tlet t0 = time.Clock.Now()")
+	g.line("\t\tlet t = tm%d(%d, %s) catch {", k, limit, lit(ds, bad))
+	g.line("\t\tcase Bad%d as e:", k)
+	g.line("\t\t\t\"bad \\(e.n)\"")
+	g.line("\t\t}")
+	g.line("\t\tConsole.Println(\"s%d t \\(t) \\(time.Clock.Now().Sub(t0))\")", k)
+	fmt.Fprintf(&g.out, "s%d t %s\n", k, transformModel(ds, bad, limit))
+	// Race.
+	m := 1 + g.r.IntN(4)
+	rds, rbad := ms(m), bads(m)
+	g.line("\t\tlet r0 = time.Clock.Now()")
+	g.line("\t\tlet r = rc%d(%s) catch {", k, lit(rds, rbad))
+	g.line("\t\tcase Bad%d as e:", k)
+	g.line("\t\t\t-1 - e.n")
+	g.line("\t\t}")
+	g.line("\t\tConsole.Println(\"s%d r \\(r) \\(time.Clock.Now().Sub(r0))\")", k)
+	win := 0
+	for i := range rds {
+		if rds[i] < rds[win] {
+			win = i
+		}
+	}
+	r := win
+	if rbad[win] {
+		r = -1 - win
+	}
+	fmt.Fprintf(&g.out, "s%d r %d %s\n", k, r, time.Duration(rds[win])*time.Millisecond)
+	g.line("\t}")
+	g.line("}")
+	g.calls = append(g.calls, fmt.Sprintf("s%d()", k))
+}
+
+// transformModel is the line tasks.Transform's scenario prints: the calls
+// start in the order of xs, at most limit at once, each when a slot frees,
+// and the first to end that fails decides.
+func transformModel(ds []int, bad []bool, limit int) string {
+	type run struct{ i, end int }
+	var running []run
+	next, now := 0, 0
+	out := make([]int, len(ds))
+	last := 0
+	for done := 0; done < len(ds); done++ {
+		for len(running) < limit && next < len(ds) {
+			running = append(running, run{next, now + ds[next]})
+			next++
+		}
+		first := 0
+		for j := range running {
+			if running[j].end < running[first].end {
+				first = j
+			}
+		}
+		e := running[first]
+		running = append(running[:first], running[first+1:]...)
+		now = e.end
+		if bad[e.i] {
+			return fmt.Sprintf("bad %d %s", e.i, time.Duration(now)*time.Millisecond)
+		}
+		out[e.i] = e.i*3 - 1
+		last = now
+	}
+	var b strings.Builder
+	b.WriteString("ok")
+	for _, v := range out {
+		fmt.Fprintf(&b, " %d", v)
+	}
+	return fmt.Sprintf("%s %s", b.String(), time.Duration(last)*time.Millisecond)
 }
 
 // maps: fors over a seeded Map whose outcome no order decides: a count
