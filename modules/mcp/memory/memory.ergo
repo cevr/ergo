@@ -4,6 +4,7 @@
 
 import github.com/cevr/ergo/modules/mcp
 import sync
+import strings
 
 // Transport is a session whose client sends Input. Its values are copies
 // of one session.
@@ -11,6 +12,44 @@ type Transport { Input []string, sent sync.Ref[[]string] } implements mcp.Transp
 
 // New is a session whose client sends input.
 func New(input []string) Transport { Transport{Input: input, sent: sync.NewRef([]string{})} }
+
+// CallAnswersOnce: in a session of requests and notifications, each
+// request gets exactly one answer, carrying its id, in the order of the
+// requests, and a notification gets none.
+law CallAnswersOnce(kinds []int) {
+	let mut input = []string{}
+	let mut ids = []string{}
+	for i, k in kinds {
+		let method = match ((k % 3) + 3) % 3 {
+		case 0:
+			"tools/call\",\"params\":{\"name\":\"add\",\"arguments\":{\"a\":\(i),\"b\":1}}"
+		case 1:
+			"tools/list\""
+		case _:
+			"ping\""
+		}
+		if k%2 == 0 {
+			input = input.Append("{\"jsonrpc\":\"2.0\",\"id\":\"r\(i)\",\"method\":\"" + method + "}")
+			ids = ids.Append("r\(i)")
+		} else {
+			input = input.Append("{\"jsonrpc\":\"2.0\",\"method\":\"" + method + "}")
+		}
+	}
+	let t = New(input)
+	if mcp.Serve(calc, t) != len(kinds) {
+		return false
+	}
+	let sent = t.Sent()
+	if len(sent) != len(ids) {
+		return false
+	}
+	for i, line in sent {
+		if !strings.HasPrefix(line, "{\"jsonrpc\":\"2.0\",\"id\":\"\(ids[i])\",\"result\":") {
+			return false
+		}
+	}
+	true
+}
 
 // Messages is Input, in order.
 func Messages(t Transport) Seq[string] {
