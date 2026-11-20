@@ -2261,6 +2261,7 @@ The exempt types and their reasons are in their doc comments: `Console`, `Ambien
 | `math` | `SinIsOdd` | `SinIsOdd(x float64) { IsNaN(Sin(x)) \|\| Sin(-x) == -Sin(x) }` | `TestStdMathTrigLaws` | tested |
 | `math` | `TanIsOdd` | `TanIsOdd(x float64) { IsNaN(Tan(x)) \|\| Tan(-x) == -Tan(x) }` | `TestStdMathTrigLaws` | tested |
 | `os` | `Process.GetenvIsStable` | `GetenvIsStable(key string) { Getenv(key) == Getenv(key) }` | `TestStdHostLawsHold` | tested |
+| `os` | `CPUsIsTheConfiguredCount` | `CPUsIsTheConfiguredCount(n int) { let k = 1 + (n%64+64)%64 let h = Host{root: "/case", cpus: 1} CPUs(h) == 1 && CPUs(WithCPUs(h, k)) == k }` | `TestStdLawsRun` | tested |
 | `os` | `CodeWhere` | `CodeWhere(v Code) { let it = int(v) (1 <= it && it <= 125) && try ParseCode(it) == v }` | `TestStdLawsRun` | tested |
 | `os` | `Process.GetwdIsAbsolute` | `GetwdIsAbsolute() { let dir = Getwd() catch { case NoWorkdir: return true } filepath.IsAbs(dir) }` | `TestStdHostLawsHold` | tested |
 | `os` | `Process.GetwdIsStable` | `GetwdIsStable() { let first = Getwd() catch { case NoWorkdir: let _ = Getwd() catch { case NoWorkdir: return true } return false } let second = Getwd() catch { case NoWorkdir: return false } first == second }` | `TestStdHostLawsHold` | tested |
@@ -3455,7 +3456,7 @@ func main() fails os.Exit needs Console | Ambient {
 | Declaration | Meaning |
 | --- | --- |
 | `type Process { Args() []string, Getenv(key string) Option[string], Getwd() string fails NoWorkdir, law GetenvIsStable(key string), law GetwdIsStable(), law GetwdIsAbsolute() }` | The capability. |
-| `type Host { live hostOnly }`; `func NewHost() Host needs Ambient`; `func Args(_ Host) []string`; `func Getenv(_ Host, key string) Option[string]`; `func Getwd(_ Host) string fails NoWorkdir`; `func CPUs(_ Host) int` (Go's `runtime.NumCPU`; 1 on a test's host) | The host's provider and its one constructor ([Host packages](#host-packages)). |
+| `type Host { live hostOnly }`; `func NewHost() Host needs Ambient`; `func Args(_ Host) []string`; `func Getenv(_ Host, key string) Option[string]`; `func Getwd(_ Host) string fails NoWorkdir`; `func CPUs(_ Host) int` (Go's `runtime.NumCPU`; a test's host gives 1, or the count `func WithCPUs(h Host, n int) Host` sets; law `CPUsIsTheConfiguredCount`) | The host's provider and its one constructor ([Host packages](#host-packages)). |
 | `type Code int where 1 <= it && it <= 125`; `type Exit { Code Code, Message string }` | The failure status and the failure that ends `main` with that status. `ParseCode(n)` checks a computed int, failing `Unsatisfied`. |
 | `type NoWorkdir { Message string }` | The failure of `Getwd` when the host cannot name the working directory. |
 

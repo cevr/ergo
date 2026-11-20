@@ -8,7 +8,7 @@
 // NewTestHost is the Process of the case's folder. It needs the test's
 // ambient, which only the test runner provides, to a context that states
 // it: `context needs TestAmbient { os.Process: os.NewTestHost() }`.
-func NewTestHost() Host needs TestAmbient { Host{root: TestFolder()} }
+func NewTestHost() Host needs TestAmbient { Host{root: TestFolder(), cpus: 1} }
 
 // confinedEnv is the value of key for a test's Host, h.
 func confinedEnv(h Host, key string) Option[string] {

@@ -72,12 +72,12 @@ type Process {
 // construction authority (types.md, Zero values 6): no other package
 // writes os.Host{}, its zero value or a record update of it. root is ""
 // for the host's own (NewHost), and the case's folder for a test's
-// (NewTestHost, confined.ergo).
-type Host { root string } implements Process
+// (NewTestHost, confined.ergo). cpus is a test host's CPU count (CPUs).
+type Host { root string, cpus int } implements Process
 
 // NewHost is the host's Process provider. It needs Ambient: only code
 // whose row holds the authority to choose the host makes one.
-func NewHost() Host needs Ambient { Host{root: ""} }
+func NewHost() Host needs Ambient { Host{root: "", cpus: 0} }
 
 // Args is the host process's arguments after the program name.
 func Args(h Host) []string {
@@ -110,16 +110,35 @@ func Getwd(h Host) string fails NoWorkdir {
 }
 
 // CPUs is the number of logical CPUs the host process may use, Go's
-// runtime.NumCPU: 1 or more. A test's host (NewTestHost) gives 1, so a
-// test's result does not depend on the machine it runs on. It is a
+// runtime.NumCPU: 1 or more. A test's host gives its configured count,
+// 1 unless WithCPUs set another, so a test's result does not depend on
+// the machine it runs on. It is a
 // function of Host, as Args is, not an operation of Process: the count is
 // the entry's choice to read (it holds Ambient), and a provider a
 // program writes need not give one.
 func CPUs(h Host) int {
 	if h.root != "" {
-		return 1
+		return h.cpus
 	}
 	hostCPUs()
+}
+
+// WithCPUs is the test host h with n CPUs, for a test of code that sizes
+// its work by CPUs. A count below 1, or the host's own Host, is a defect:
+// the host's count is the machine's.
+func WithCPUs(h Host, n int) Host {
+	if h.root == "" || n < 1 {
+		Unreachable("os.WithCPUs: a test host and a count of 1 or more")
+	}
+	Host{root: h.root, cpus: n}
+}
+
+// CPUsIsTheConfiguredCount: a test host gives 1 CPU until WithCPUs sets
+// another count, and then gives that count.
+law CPUsIsTheConfiguredCount(n int) {
+	let k = 1 + (n%64+64)%64
+	let h = Host{root: "/case", cpus: 1}
+	CPUs(h) == 1 && CPUs(WithCPUs(h, k)) == k
 }
 
 extern go ergo.local/prototype/runtime/v1.OSArgs func hostArgs() []string
