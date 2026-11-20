@@ -17129,7 +17129,7 @@ func ergoCloneContract(v Contract) Contract {
 	return c_1
 }
 
-func ergoEqualSlice_28(a, b []string) bool {
+func ergoEqualSlice_29(a, b []string) bool {
 	if len(a) != len(b) {
 		return false
 	}
@@ -17154,7 +17154,7 @@ func ergoEqualSlice_27(a, b []int) bool {
 }
 
 func ergoEqualContract(a, b Contract) bool {
-	return (a.Name == b.Name) && (a.Signature == b.Signature) && ergoEqualSlice_28(a.TypeParameters, b.TypeParameters) && (a.Fails == b.Fails) && (a.Needs == b.Needs) && ergoEqualSlice_28(a.Takes, b.Takes) && ergoEqualSlice_27(a.TakesParameters, b.TakesParameters) && (a.TakesSelf == b.TakesSelf) && (a.TakesInferred == b.TakesInferred) && ergoEqualSlice_28(a.Own, b.Own)
+	return (a.Name == b.Name) && (a.Signature == b.Signature) && ergoEqualSlice_29(a.TypeParameters, b.TypeParameters) && (a.Fails == b.Fails) && (a.Needs == b.Needs) && ergoEqualSlice_29(a.Takes, b.Takes) && ergoEqualSlice_27(a.TakesParameters, b.TakesParameters) && (a.TakesSelf == b.TakesSelf) && (a.TakesInferred == b.TakesInferred) && ergoEqualSlice_29(a.Own, b.Own)
 }
 
 func ergoEqualSome_2(a, b Some[Contract]) bool {
