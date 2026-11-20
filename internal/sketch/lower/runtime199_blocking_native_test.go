@@ -388,7 +388,7 @@ func blockingNative(t *testing.T, name, route string) {
 				// The fire route's deadline is an alarm of the probe's
 				// clock, so the harness fires it by advancing the clock.
 				from := "func HostAlarms() *AlarmClock { return hostAlarms }"
-				data = replace(data, from, "func HostAlarms() *AlarmClock {\n\treturn NewAlarmClock(func(d time.Duration, f func()) Alarm { return rt.BlockingClock.AfterFunc(rt.Span(d), f) })\n}")
+				data = replace(data, from, "func HostAlarms() *AlarmClock {\n\treturn NewAlarmClock(func() time.Duration { return time.Duration(rt.BlockingClock.Now()) }, func(d time.Duration, f func()) Alarm { return rt.BlockingClock.AfterFunc(rt.Span(d), f) })\n}")
 			}
 			from := "func (l *Timeline) Wait(t *rt.Task, d time.Duration) {"
 			data = replace(data, from, from+"\n\tdefer BlockingEnter(\"Timeline.Wait\", t)()")
