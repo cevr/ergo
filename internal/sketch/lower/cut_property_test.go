@@ -125,7 +125,7 @@ func cutLower(t *testing.T, name, src string, ref bool) *lowered {
 // owned form (V5) when it has one, else its own.
 func cutRunBody(t *testing.T, mainGo, name string) string {
 	t.Helper()
-	for _, owned := range []string{name + "Owned", goHelper(name + "Owned")} {
+	for _, owned := range []string{name + "Owned", "ergo__" + name + "Owned"} {
 		if regexp.MustCompile(`(?m)^func (\([^)]*\) )?` + regexp.QuoteMeta(owned) + `\(`).MatchString(mainGo) {
 			return goFuncBody(t, mainGo, owned)
 		}
@@ -135,7 +135,7 @@ func cutRunBody(t *testing.T, mainGo, name string) string {
 
 // cutHasOwned reports whether mainGo holds an owned form of name (V5).
 func cutHasOwned(mainGo, name string) bool {
-	for _, owned := range []string{name + "Owned", goHelper(name + "Owned")} {
+	for _, owned := range []string{name + "Owned", "ergo__" + name + "Owned"} {
 		if regexp.MustCompile(`(?m)^func (\([^)]*\) )?` + regexp.QuoteMeta(owned) + `\(`).MatchString(mainGo) {
 			return true
 		}
@@ -167,7 +167,7 @@ func cutIRCopies(t *testing.T, src string, ref bool) map[string]int {
 		t.Fatal(err)
 	}
 	out := map[string]int{}
-	clone := regexp.MustCompile(`"Clone"|"` + goHelper("ergoClone") + `\w*"`)
+	clone := regexp.MustCompile(`"Clone"|"(ergo__)?ergoClone\w*"|"ergo__Clone\w*"`)
 	for _, f := range files {
 		if f.Path != IRFileName {
 			continue
@@ -190,7 +190,7 @@ func cutIRCopies(t *testing.T, src string, ref bool) map[string]int {
 // cutIRRun is the copies of the IR body a direct call of name runs (its
 // owned form when it has one), and whether the IR holds it.
 func cutIRRun(copies map[string]int, name string) (int, bool) {
-	for _, n := range []string{name + "Owned", goHelper(name + "Owned"), name} {
+	for _, n := range []string{name + "Owned", "ergo__" + name + "Owned", name} {
 		if c, ok := copies[n]; ok {
 			return c, true
 		}
