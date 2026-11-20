@@ -1,0 +1,21 @@
+// The contexts Model's laws run under for llm's own policy providers in
+// this package's build (LAW-UNFED). Retry, Fallback and Metered hold their
+// inner Model as a field, and package llm has no Model of its own to start
+// from, but a Fallback with no member is one: every ask fails
+// InvalidRequest. Each context here wraps it, so Model's member laws
+// (StreamFoldsToGenerate, StreamReturnsItsFold, TruncatedIsNotATurn,
+// CallsAreWhole) run on each provider here. The runs that reach every
+// branch (text, a whole call, a reply that breaks after a delta, a cut)
+// are llm/memory's contexts, over a script (types.md, Laws 10).
+
+import schedule
+import testing
+
+// lawEmpty is the Fallback with no member.
+func lawEmpty() Fallback { Fallback{Members: []Model{}} }
+
+let lawFallbackEmpty = context { Model: lawEmpty() }
+
+let lawRetryEmpty = context { Model: Retry{Inner: lawEmpty(), Schedule: schedule.Recurs(1), Clock: testing.NewVirtualClock(0), Sleep: testing.NewVirtualClock(0)} }
+
+let lawMeteredEmpty = context { Model: NewMetered(lawEmpty()) }
