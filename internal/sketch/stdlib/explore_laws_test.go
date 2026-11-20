@@ -10,8 +10,10 @@ import (
 )
 
 // exploreLawPackages are the std packages whose ledger rows name
-// TestStdExploreLawsRun: std explore and its visited set, dense.Keys.
-var exploreLawPackages = []string{"explore", "dense"}
+// TestStdExploreLawsRun: std explore and its visited set, dense.Keys; utf8's
+// class laws and os's CPUsIsTheConfiguredCount, whose test host only os
+// itself can build (a test's NewTestHost needs TestAmbient).
+var exploreLawPackages = []string{"explore", "dense", "utf8", "os"}
 
 // TestStdExploreLawsRun runs the laws of std explore (AlwaysAgreesWithReference,
 // the search against a reference that keeps whole states; KeyIsEquality, a
@@ -22,7 +24,9 @@ var exploreLawPackages = []string{"explore", "dense"}
 // build lowers, so no Go is built. Each law runs its 100 generated cases
 // with a step budget large enough to finish them; lawledger.Run holds that
 // the ledger's rows that name this runner are exactly these laws, and each
-// passed. The mc-* mutants of std explore's ledger name it.
+// passed. The mc-* mutants of std explore's ledger name it, and
+// nogo-punct-is-symbol, nogo-symbol-never, os-cpus-constant and
+// os-cpus-zero of stdlib's.
 func TestStdExploreLawsRun(t *testing.T) {
 	rows, err := lawledger.Read()
 	if err != nil {

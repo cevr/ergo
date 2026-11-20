@@ -2255,7 +2255,7 @@ The exempt types and their reasons are in their doc comments: `Console`, `Ambien
 | `math` | `BitsRoundTrip` | `BitsRoundTrip(b uint64) { Float64bits(Float64frombits(b)) == b }` | `TestStdMathTrigLaws` | tested |
 | `math` | `FloatRoundTrip` | `FloatRoundTrip(f float64) { IsNaN(f) \|\| Float64frombits(Float64bits(f)) == f && Float64bits(-f) != Float64bits(f) }` | `TestStdMathTrigLaws` | tested |
 | `math` | `CbrtIsOdd` | `CbrtIsOdd(x float64) { IsNaN(x) \|\| Cbrt(-x) == -Cbrt(x) }` | `TestStdMathTrigLaws` | tested |
-| `math` | `CbrtOfCube` | `CbrtOfCube(k int) { let x = float64(k % 100000) Cbrt(x * x * x) == x }` | `TestStdMathTrigLaws` | tested |
+| `math` | `CbrtOfCube` | `CbrtOfCube(k int) { let x = float64(k % 100000) Cbrt(x*x*x) == x }` | `TestStdMathTrigLaws` | tested |
 | `math` | `CosIsEven` | `CosIsEven(x float64) { IsNaN(Cos(x)) \|\| Cos(-x) == Cos(x) }` | `TestStdMathTrigLaws` | tested |
 | `math` | `HypotIgnoresSignAndOrder` | `HypotIgnoresSignAndOrder(p float64, q float64) { IsNaN(Hypot(p, q)) \|\| Hypot(-q, p) == Hypot(p, q) && Hypot(p, -q) == Hypot(p, q) }` | `TestStdMathTrigLaws` | tested |
 | `math` | `Log10IsMonotonic` | `Log10IsMonotonic(a float64, b float64) { IsNaN(a) \|\| IsNaN(b) \|\| a > b \|\| Log10(a) <= Log10(b) \|\| a < 0.0 }` | `TestStdMathTrigLaws` | tested |
@@ -2263,7 +2263,7 @@ The exempt types and their reasons are in their doc comments: `Console`, `Ambien
 | `math` | `SinIsOdd` | `SinIsOdd(x float64) { IsNaN(Sin(x)) \|\| Sin(-x) == -Sin(x) }` | `TestStdMathTrigLaws` | tested |
 | `math` | `TanIsOdd` | `TanIsOdd(x float64) { IsNaN(Tan(x)) \|\| Tan(-x) == -Tan(x) }` | `TestStdMathTrigLaws` | tested |
 | `os` | `Process.GetenvIsStable` | `GetenvIsStable(key string) { Getenv(key) == Getenv(key) }` | `TestStdHostLawsHold` | tested |
-| `os` | `CPUsIsTheConfiguredCount` | `CPUsIsTheConfiguredCount(n int) { let k = 1 + (n%64+64)%64 let h = Host{root: "/case", cpus: 1} CPUs(h) == 1 && CPUs(WithCPUs(h, k)) == k }` | `TestStdLawsRun` | tested |
+| `os` | `CPUsIsTheConfiguredCount` | `CPUsIsTheConfiguredCount(n int) { let k = 1 + (n%64+64)%64 let h = Host{root: "/case", cpus: 1} CPUs(h) == 1 && CPUs(WithCPUs(h, k)) == k }` | `TestStdExploreLawsRun` | tested |
 | `os` | `CodeWhere` | `CodeWhere(v Code) { let it = int(v) (1 <= it && it <= 125) && try ParseCode(it) == v }` | `TestStdLawsRun` | tested |
 | `os` | `Process.GetwdIsAbsolute` | `GetwdIsAbsolute() { let dir = Getwd() catch { case NoWorkdir: return true } filepath.IsAbs(dir) }` | `TestStdHostLawsHold` | tested |
 | `os` | `Process.GetwdIsStable` | `GetwdIsStable() { let first = Getwd() catch { case NoWorkdir: let _ = Getwd() catch { case NoWorkdir: return true } return false } let second = Getwd() catch { case NoWorkdir: return false } first == second }` | `TestStdHostLawsHold` | tested |
@@ -2510,9 +2510,9 @@ The exempt types and their reasons are in their doc comments: `Console`, `Ambien
 | `utf8` | `DecodeInvertsRuneText` | `DecodeInvertsRuneText(r rune) { if !ValidRune(r) { return true } let d = DecodeRuneInString(RuneText(r)) d.Rune == r && d.Size == RuneLen(r) && d.Size == len(RuneText(r)) }` | `TestStdRunesLaws` | tested |
 | `utf8` | `DecodeMovesOn` | `DecodeMovesOn(s string) { let d = DecodeRuneInString(s) if len(s) == 0 { return d.Size == 0 } d.Size >= 1 && d.Size <= 4 && d.Size <= len(s) }` | `TestStdRunesLaws` | tested |
 | `utf8` | `InvalidRuneTextIsReplacement` | `InvalidRuneTextIsReplacement(r rune) { ValidRune(r) \|\| RuneText(r) == "\uFFFD" }` | `TestStdRunesLaws` | tested |
-| `utf8` | `AsciiGraphicIsWordPunctOrSymbol` | `AsciiGraphicIsWordPunctOrSymbol(b byte) { let r = rune(b) let marked = IsPunct(r) \|\| IsSymbol(r) marked == (int(b) > 32 && int(b) < 127 && !IsLetter(r) && !IsDigit(r)) }` | `TestStdLawsRun` | tested |
-| `utf8` | `PunctAndSymbolAreNotWords` | `PunctAndSymbolAreNotWords(r rune) { !(IsPunct(r) \|\| IsSymbol(r)) \|\| !IsLetter(r) && !IsDigit(r) && !IsSpace(r) }` | `TestStdLawsRun` | tested |
-| `utf8` | `PunctIsNotSymbol` | `PunctIsNotSymbol(r rune) { !(IsPunct(r) && IsSymbol(r)) }` | `TestStdLawsRun` | tested |
+| `utf8` | `AsciiGraphicIsWordPunctOrSymbol` | `AsciiGraphicIsWordPunctOrSymbol(b byte) { let r = rune(b) let marked = IsPunct(r) \|\| IsSymbol(r) marked == (int(b) > 32 && int(b) < 127 && !IsLetter(r) && !IsDigit(r)) }` | `TestStdExploreLawsRun` | tested |
+| `utf8` | `PunctAndSymbolAreNotWords` | `PunctAndSymbolAreNotWords(r rune) { !(IsPunct(r) \|\| IsSymbol(r)) \|\| !IsLetter(r) && !IsDigit(r) && !IsSpace(r) }` | `TestStdExploreLawsRun` | tested |
+| `utf8` | `PunctIsNotSymbol` | `PunctIsNotSymbol(r rune) { !(IsPunct(r) && IsSymbol(r)) }` | `TestStdExploreLawsRun` | tested |
 | `utf8` | `RuneCountAddsRune` | `RuneCountAddsRune(s string) { RuneCount(s+"é") == RuneCount(s)+1 }` | `TestStdTextLaws` | tested |
 | `utf8` | `RuneCountAtMostLen` | `RuneCountAtMostLen(s string) { RuneCount(s) <= len(s) && RuneCount(s) >= 0 }` | `TestStdTextLaws` | tested |
 | `utf8` | `RuneCountOfConcat` | `RuneCountOfConcat(a string, b string) { RuneCount(a+b) <= RuneCount(a)+RuneCount(b) }` | `TestStdTextLaws` | tested |

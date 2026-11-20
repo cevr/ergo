@@ -24,7 +24,7 @@ var stdMathTrigLaws = map[string]string{
 	"math BitsRoundTrip":            `BitsRoundTrip(b uint64) { Float64bits(Float64frombits(b)) == b }`,
 	"math FloatRoundTrip":           `FloatRoundTrip(f float64) { IsNaN(f) || Float64frombits(Float64bits(f)) == f && Float64bits(-f) != Float64bits(f) }`,
 	"math CbrtIsOdd":                `CbrtIsOdd(x float64) { IsNaN(x) || Cbrt(-x) == -Cbrt(x) }`,
-	"math CbrtOfCube":               `CbrtOfCube(k int) { let x = float64(k % 100000) Cbrt(x * x * x) == x }`,
+	"math CbrtOfCube":               `CbrtOfCube(k int) { let x = float64(k % 100000) Cbrt(x*x*x) == x }`,
 	"math CosIsEven":                `CosIsEven(x float64) { IsNaN(Cos(x)) || Cos(-x) == Cos(x) }`,
 	"math HypotIgnoresSignAndOrder": `HypotIgnoresSignAndOrder(p float64, q float64) { IsNaN(Hypot(p, q)) || Hypot(-q, p) == Hypot(p, q) && Hypot(p, -q) == Hypot(p, q) }`,
 	"math Log10IsMonotonic":         `Log10IsMonotonic(a float64, b float64) { IsNaN(a) || IsNaN(b) || a > b || Log10(a) <= Log10(b) || a < 0.0 }`,
