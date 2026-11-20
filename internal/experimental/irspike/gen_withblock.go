@@ -31,11 +31,19 @@ func GenerateWithBlock(seed uint64) (string, []string) {
 		inputs []int
 	}
 	var fns []fn
-	count := 4 + n(3)
+	count := 6 + n(3)
 	for i := range count {
-		kind := i % 5
-		if i >= 5 {
-			kind = n(5)
+		kind := i % 6
+		if i >= 6 {
+			kind = n(6)
+		}
+		if kind == 5 {
+			// A frame with no value whose tail is the call: its pair is
+			// tried and the frame returns with no value.
+			fmt.Fprintf(&b, "func %s_t(n int) fails Bad | Other {\n\tguard(%d) {\n\t\ttry failWhen(n > %d, n)\n\t}\n}\n\n", fmt.Sprintf("f%d", i), n(6), n(5))
+			fmt.Fprintf(&b, "func f%d(n int) int fails Bad | Other {\n\ttry f%d_t(n)\n\tn + %d\n}\n\n", i, i, 1+n(9))
+			fns = append(fns, fn{name: fmt.Sprintf("f%d", i), other: true, inputs: []int{n(7) - 2, n(7) - 2, n(7)}}, fn{name: fmt.Sprintf("f%d_t", i)})
+			continue
 		}
 		name := fmt.Sprintf("f%d", i)
 		k, m, add := n(6), n(5), 1+n(9)
