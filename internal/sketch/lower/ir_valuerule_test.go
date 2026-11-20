@@ -266,9 +266,10 @@ func valueRuleCompare(t *testing.T, src string) map[string]valueRuleCount {
 	if err != nil {
 		t.Fatalf("CensusIR: %v\n%s", err, src)
 	}
-	irc := irCopies(t, files)
+	texts := goFuncTexts(fileText(text, "main.go"))
+	irc := irCopies(t, files, texts)
 	out := map[string]valueRuleCount{}
-	for name, body := range goFuncTexts(fileText(text, "main.go")) {
+	for name, body := range texts {
 		c := valueRuleCount{text: len(goCopyCall.FindAllString(body, -1))}
 		if n, ok := irc[name]; ok {
 			c.ir, c.irCopies = true, n
@@ -323,14 +324,20 @@ var goCopyCall = regexp.MustCompile(`\b(\w*slices\.(Clone|Clip)|\w*maps\.Clone|e
 
 // irCopies counts the copy calls of each IR function by its Go name: a
 // pcall of slices.Clone, slices.Clip or maps.Clone, or a call of a
-// generated copy function.
-func irCopies(t *testing.T, files []File) map[string]int {
+// generated copy function. A call of a function the text path has no
+// function for (texts) counts that function's copies at the call: the
+// text path inlines the body (std's Repeat[T] { xs.Repeat(n) }) where the
+// IR calls its monomorphic copy (RepeatMono_i1), and the copy holds the
+// clip that the text writes at the call site. Without it main_1 of every
+// valueProgram seed read as "the IR copies fewer times" (SB-FLOOR, the
+// seed 1 dump: four clips in RepeatMono_i1's one body).
+func irCopies(t *testing.T, files []File, texts map[string]string) map[string]int {
 	t.Helper()
 	var ir irFile
 	if err := json.Unmarshal([]byte(fileText(files, IRFileName)), &ir); err != nil {
 		t.Fatal(err)
 	}
-	out := map[string]int{}
+	own, calls := map[string]int{}, map[string][]string{}
 	for _, f := range ir.Funcs {
 		name := f.Name
 		if i := strings.LastIndex(name, "."); i >= 0 {
@@ -348,6 +355,8 @@ func irCopies(t *testing.T, files []File) map[string]int {
 				n++
 			case e.K == "call" && strings.HasPrefix(e.Name, "ergoClone"):
 				n++
+			case e.K == "call" || e.K == "mcall":
+				calls[name] = append(calls[name], e.Name[strings.LastIndex(e.Name, ".")+1:])
 			}
 			expr(e.X)
 			expr(e.Y)
@@ -375,7 +384,28 @@ func irCopies(t *testing.T, files []File) map[string]int {
 			}
 		}
 		stmts(f.Body)
-		out[name] += n
+		own[name] += n
+	}
+	// A callee with an IR body and no text function was inlined by the
+	// text path: its copies count at each call, transitively.
+	var total func(name string, depth int) int
+	total = func(name string, depth int) int {
+		n := own[name]
+		if depth > 8 {
+			return n
+		}
+		for _, c := range calls[name] {
+			if _, inText := texts[c]; !inText && c != name {
+				if _, isIR := own[c]; isIR {
+					n += total(c, depth+1)
+				}
+			}
+		}
+		return n
+	}
+	out := map[string]int{}
+	for name := range own {
+		out[name] = total(name, 0)
 	}
 	return out
 }
