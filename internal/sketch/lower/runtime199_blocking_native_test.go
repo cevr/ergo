@@ -186,7 +186,15 @@ var actorWaitLaws = map[string]bool{"Actor.Send": true, "Actor.Ask": true, "Acto
 // program: runtime/v1/exec/exec_spawn_test.go TestExecSpawnStopped states that
 // a stopped caller's Spawn starts nothing, and TestExecKillStopped that a
 // stop during Kill's grace goes on to SIGKILL and returns.
-var hostWaitLaws = map[string]bool{"ExecRun": true, "ExecRunIn": true, "ExecStartIn": true, "ExecSpawn": true, "ExecKill": true, "ExecStart": true, "Running.Lines": true, "Running.Chunks": true, "Running.Wait": true, "IOReadAll": true, "IOLines": true, "IORead": true, "RPCCall": true, "Exchange.Write": true, "HTTPDo": true, "HTTPFetch": true, "HTTPFetchInto": true, "HTTPDoInto": true, "HTTPFetchLocal": true, "HTTPFetchLocalInto": true, "TermPeek": true}
+//
+// Conn.Read, Conn.Write and Listener.Accept (std net, NET1) wait on a
+// host socket or on PipeNet's pipe, through the task's Done:
+// runtime/v1/net TestNetStopEndsWaits states, for both providers, that a
+// stop of the caller ends the wait with the interruption and that the
+// connection still reads after a stopped read. NetDial dials with the
+// caller's rt.GoContext, which a stop cancels: runtime/rt
+// TestGoContextModel states that.
+var hostWaitLaws = map[string]bool{"Conn.Read": true, "Conn.Write": true, "Listener.Accept": true, "NetDial": true, "ExecRun": true, "ExecRunIn": true, "ExecStartIn": true, "ExecSpawn": true, "ExecKill": true, "ExecStart": true, "Running.Lines": true, "Running.Chunks": true, "Running.Wait": true, "IOReadAll": true, "IOLines": true, "IORead": true, "RPCCall": true, "Exchange.Write": true, "HTTPDo": true, "HTTPFetch": true, "HTTPFetchInto": true, "HTTPDoInto": true, "HTTPFetchLocal": true, "HTTPFetchLocalInto": true, "TermPeek": true}
 
 // blockingRoutes is the route axis of a binding (runtime.md, I1): the
 // waiting task of a callerWait binding is the task that invokes the call,
