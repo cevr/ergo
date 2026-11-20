@@ -19,7 +19,8 @@ import (
 // O1); TestNativesAgreeWithRuntime holds both to runtime/v1's. std totp
 // binds the same key state for SHA-1 (TOTP-FLOOR), and hotpNumber resumes
 // it for one step and truncates the tag (RFC 4226 5.3).
-func registerNativeshmac() {
+func registerNativeshmac(t nativeTables) {
+	natives := t.std
 	hashOf := func(alg int64) (func() hash.Hash, int) {
 		switch alg {
 		case 256:
