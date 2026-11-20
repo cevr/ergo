@@ -1286,6 +1286,7 @@ type CodecFields_fpNode struct {
 	F_caps    *map[*TypeName]Type
 	F_tasks   *bool
 	F_opaque  *bool
+	F_inert   *bool
 	F_edges   *[]*fpNode
 	F_walked  *bool
 	F_holes   *map[*Var]bool
@@ -1300,7 +1301,7 @@ type CodecFields_fpNode struct {
 }
 
 func CodecFieldsOf_fpNode(v *fpNode) CodecFields_fpNode {
-	return CodecFields_fpNode{F_key: &v.key, F_caps: &v.caps, F_tasks: &v.tasks, F_opaque: &v.opaque, F_edges: &v.edges, F_walked: &v.walked, F_holes: &v.holes, F_calls: &v.calls, F_params: &v.params, F_index: &v.index, F_low: &v.low, F_onStack: &v.onStack, F_comp: &v.comp, F_final: &v.final, F_cur: &v.cur}
+	return CodecFields_fpNode{F_key: &v.key, F_caps: &v.caps, F_tasks: &v.tasks, F_opaque: &v.opaque, F_inert: &v.inert, F_edges: &v.edges, F_walked: &v.walked, F_holes: &v.holes, F_calls: &v.calls, F_params: &v.params, F_index: &v.index, F_low: &v.low, F_onStack: &v.onStack, F_comp: &v.comp, F_final: &v.final, F_cur: &v.cur}
 }
 
 type CodecFields_frameVerdict struct {
