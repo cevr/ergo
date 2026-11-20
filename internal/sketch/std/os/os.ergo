@@ -118,7 +118,7 @@ func Getwd(h Host) string fails NoWorkdir {
 // program writes need not give one.
 func CPUs(h Host) int {
 	if h.root != "" {
-		return h.cpus
+		return confinedCPUs(h)
 	}
 	hostCPUs()
 }
@@ -134,11 +134,13 @@ func WithCPUs(h Host, n int) Host {
 }
 
 // CPUsIsTheConfiguredCount: a test host gives 1 CPU until WithCPUs sets
-// another count, and then gives that count.
+// another count, and then gives that count. It is stated over
+// confinedCPUs, CPUs on a test host, since CPUs also reaches the host's
+// count, which a law cannot run.
 law CPUsIsTheConfiguredCount(n int) {
 	let k = 1 + (n%64+64)%64
 	let h = Host{root: "/case", cpus: 1}
-	CPUs(h) == 1 && CPUs(WithCPUs(h, k)) == k
+	confinedCPUs(h) == 1 && confinedCPUs(WithCPUs(h, k)) == k
 }
 
 extern go ergo.local/prototype/runtime/v1.OSArgs func hostArgs() []string

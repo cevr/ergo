@@ -72,13 +72,15 @@ law PunctIsNotSymbol(r rune) { !(IsPunct(r) && IsSymbol(r)) }
 // letters, nor digits, nor space.
 law PunctAndSymbolAreNotWords(r rune) { !(IsPunct(r) || IsSymbol(r)) || !IsLetter(r) && !IsDigit(r) && !IsSpace(r) }
 
-// AsciiGraphicIsWordPunctOrSymbol: a printable ASCII byte other than the
-// space is a letter, a digit, punctuation or a symbol, and only those
-// bytes are punctuation or symbols.
+// AsciiGraphicIsWordPunctOrSymbol: in ASCII, a printable character other
+// than the space is a letter, a digit, punctuation or a symbol, and only
+// those are punctuation or symbols (beyond ASCII, U+00A1 is punctuation
+// too).
 law AsciiGraphicIsWordPunctOrSymbol(b byte) {
-	let r = rune(b)
+	let c = int(b) % 128
+	let r = rune(c)
 	let marked = IsPunct(r) || IsSymbol(r)
-	marked == (int(b) > 32 && int(b) < 127 && !IsLetter(r) && !IsDigit(r))
+	marked == (c > 32 && c < 127 && !IsLetter(r) && !IsDigit(r))
 }
 
 // RuneCountAtMostLen: a rune takes at least one byte.

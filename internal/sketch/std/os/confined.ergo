@@ -10,6 +10,9 @@
 // it: `context needs TestAmbient { os.Process: os.NewTestHost() }`.
 func NewTestHost() Host needs TestAmbient { Host{root: TestFolder(), cpus: 1} }
 
+// confinedCPUs is CPUs for a test's Host, h: its configured count.
+func confinedCPUs(h Host) int { h.cpus }
+
 // confinedEnv is the value of key for a test's Host, h.
 func confinedEnv(h Host, key string) Option[string] {
 	if key == "HOME" || key == "TMPDIR" || key == "PWD" {
