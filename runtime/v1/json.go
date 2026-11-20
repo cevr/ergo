@@ -81,7 +81,7 @@ func JSONStart(text string, maxBytes int, maxDepth int) (*Cursor, error) {
 //
 //ergo:wait none
 func JSONSettle(c *Cursor) error {
-	if !c.bad && c.root && len(c.frames) == 0 {
+	if !c.bad && c.root && c.i > c.rootAt && len(c.frames) == 0 {
 		c.ws()
 		if c.i == len(c.s) {
 			return nil
@@ -310,6 +310,7 @@ type Cursor struct {
 	max    int // the nesting limit
 	frames []jsonFrame
 	root   bool // the root value has been read or begun
+	rootAt int  // where it begins: a Cursor past it has taken it
 	wrong  bool // the last read met a value of another kind
 	bad    bool // a read met a break of the grammar or of the limit
 }
@@ -357,7 +358,10 @@ func (c *Cursor) at() bool {
 		f.has = true
 		f.due = false
 	} else {
-		c.root = true
+		if c.root && c.i > c.rootAt {
+			return c.broke() // a second value at the root
+		}
+		c.root, c.rootAt = true, c.i
 	}
 	return true
 }
@@ -715,11 +719,8 @@ func (c *Cursor) More() bool {
 	c.ws()
 	n := len(c.frames)
 	if n == 0 {
-		if c.i < len(c.s) && c.s[c.i] == ',' {
-			c.i++
-			c.ws()
-		}
-		return c.i < len(c.s) && c.s[c.i] != ']' && c.s[c.i] != '}'
+		// The root has no commas: More there passes nothing.
+		return c.i < len(c.s) && c.s[c.i] != ']' && c.s[c.i] != '}' && c.s[c.i] != ','
 	}
 	f := &c.frames[n-1]
 	if f.due {

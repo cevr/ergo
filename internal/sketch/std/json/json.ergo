@@ -336,14 +336,14 @@ extern go ergo.local/prototype/runtime/v1.Cursor type Cursor {
 extern go ergo.local/prototype/runtime/v1.JSONOpen func open(text string, maxBytes int, maxDepth int) Cursor fails Malformed
 
 // start checks only maxBytes and gives a Cursor whose reads check the
-// grammar as they pass the text; settle tells a break they met (Decode's
+// grammar as they pass the text; settleText tells a break they met (Decode's
 // one pass).
 extern go ergo.local/prototype/runtime/v1.JSONStart func start(text string, maxBytes int, maxDepth int) Cursor fails Malformed
 
-// settle fails with the break Open reports for the Cursor's text: at no
+// settleText fails with the break Open reports for the Cursor's text: at no
 // cost when the reads passed the whole text and met none, else by
 // Open's check of the whole text.
-extern go ergo.local/prototype/runtime/v1.JSONSettle func settle(c Cursor) fails Malformed
+extern go ergo.local/prototype/runtime/v1.JSONSettle func settleText(c Cursor) fails Malformed
 
 // Reader reads a JSON text for decode[T](r).
 type Reader { c Cursor } implements Reader
@@ -522,10 +522,10 @@ func Decode[T wire](c Codec[T], text string) T fails Malformed | wired[T] needs 
 	let r = Reader{c: try start(text, c.MaxBytes, c.MaxDepth)}
 	let v = decode[T](r) catch {
 	case err:
-		try settle(r.c)
+		try settleText(r.c)
 		return err
 	}
-	try settle(r.c)
+	try settleText(r.c)
 	v
 }
 

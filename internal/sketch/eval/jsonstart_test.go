@@ -5,6 +5,7 @@ import (
 	"math/rand/v2"
 	"os"
 	"strconv"
+	"strings"
 	"testing"
 
 	v1 "ergo.local/prototype/runtime/v1"
@@ -26,7 +27,8 @@ import (
 // Mutants only it kills (testdata/mutants.json): jl-floor-more-no-comma,
 // jl-floor-settle-trusts-early-stop, jl-floor-number-loose,
 // jl-floor-string-control, jl-floor-skip-unchecked,
-// jl-floor-depth-unchecked, jl-floor-more-not-idempotent.
+// jl-floor-depth-unchecked, jl-floor-more-not-idempotent,
+// jl-floor-settle-root-untaken.
 func TestJSONStartAgreesWithOpen(t *testing.T) {
 	n := 3000
 	if testing.Short() {
@@ -54,6 +56,17 @@ func TestJSONStartAgreesWithOpen(t *testing.T) {
 	for seed := first; seed < first+uint64(n); seed++ {
 		g := jsonGen{rand.New(rand.NewPCG(seed, 0x51))}
 		text := g.text()
+		// Half the texts stand inside a list with a value after them, so
+		// a read past the text's own end (End after a More, say) has
+		// something left to get wrong; a quarter take damage inside a
+		// string, which a walk that reads the string meets.
+		if g.r.IntN(2) == 0 {
+			text = "[" + text + ",1]"
+		}
+		if q := strings.IndexByte(text, '"'); q >= 0 && g.r.IntN(4) == 0 {
+			bad := []string{"\x01", "\n", "\\q", "\\u12", "\\"}
+			text = text[:q+1] + bad[g.r.IntN(len(bad))] + text[q+1:]
+		}
 		maxBytes, maxDepth := 0, 0
 		if g.r.IntN(4) == 0 {
 			maxBytes = g.r.IntN(len(text) + 4)

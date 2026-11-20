@@ -112,10 +112,10 @@ func registerNativesjson() {
 		return &jsonCursor{root: root}, nil
 	}
 	// start is runtime/v1's JSONStart: MaxBytes fails at once, and the
-	// grammar is told by settle. The evaluator parses the text whole here
+	// grammar is told by settleText. The evaluator parses the text whole here
 	// (its Cursor walks a tree), so a broken text gives a Cursor with no
 	// value, whose reads fail as runtime/v1's do after the break, and
-	// settle gives the break: Decode's answer is the same.
+	// settleText gives the break: Decode's answer is the same.
 	natives["json.start"] = func(in *interp, fr *frame, at syntax.Node, fn *check.Func, args []Value) (Value, *abrupt) {
 		if ab := in.charge(fr, at, 1+argWork(args)); ab != nil {
 			return nil, ab
@@ -133,7 +133,7 @@ func registerNativesjson() {
 		}
 		return &jsonCursor{root: root}, nil
 	}
-	natives["json.settle"] = func(in *interp, fr *frame, at syntax.Node, fn *check.Func, args []Value) (Value, *abrupt) {
+	natives["json.settleText"] = func(in *interp, fr *frame, at syntax.Node, fn *check.Func, args []Value) (Value, *abrupt) {
 		if ab := in.charge(fr, at, 1); ab != nil {
 			return nil, ab
 		}
