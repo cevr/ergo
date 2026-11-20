@@ -281,16 +281,9 @@ func (b *irBuilder) bind(call *syntax.CallExpr) (pre []*irStmt, v, e int) {
 		return append(pre, &irStmt{K: "def2", Pos: p, Local: u, Val: &e, X: x}), -1, e
 	}
 	v = -1
-	switch {
-	case (t == nil || isNoValue(t)) && unitResult(b.l.info.Calls[call]):
-		// The Go form returns struct{} first: a generic function whose
-		// result T a block with no value bound (term.Raw { … }), as the
-		// emitter's `_, err := …` (calls.go, noValue).
-		u := b.temp("unit", "struct{}", p)
-		pre = append(pre, &irStmt{K: "def2", Pos: p, Local: u, Val: &e, X: x})
-	case t == nil || isNoValue(t):
+	if t == nil || isNoValue(t) {
 		pre = append(pre, &irStmt{K: "def", Pos: p, Local: e, X: x})
-	default:
+	} else {
 		v = b.temp("v", b.goType(t, call), p)
 		pre = append(pre, &irStmt{K: "def2", Pos: p, Local: v, Val: &e, X: x})
 	}
@@ -310,13 +303,6 @@ func (b *irBuilder) bind(call *syntax.CallExpr) (pre []*irStmt, v, e int) {
 		pre = append(pre, &irStmt{K: "set", Pos: p, Local: e, X: conv})
 	}
 	return pre, v, e
-}
-
-// unitResult reports a call with no value whose Go form returns one, Go's
-// struct{}: the callee declares a result, which a no-value type argument
-// binds (callText's result with fc.noValue, calls.go).
-func unitResult(c *check.Call) bool {
-	return c != nil && c.Kind == check.CallFunc && c.Func != nil && len(c.Func.Sig.Results) > 0
 }
 
 // hostFails reports the call x of a Go function that fails go.Error (a
