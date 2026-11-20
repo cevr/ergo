@@ -285,8 +285,8 @@ func TestCutKeepsUniqueness(t *testing.T) {
 func TestCutAgrees(t *testing.T) {
 	needsBuild(t)
 	type run struct {
-		seed           uint64
-		src            string
+		seed                  uint64
+		src                   string
 		rule, ref, cpy, nocap *lowered
 	}
 	var runs []run
