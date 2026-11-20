@@ -64,7 +64,10 @@ func GenerateOpFold(seed uint64) string {
 	b.WriteString("func foldsS() string { Name + \"-\" + Name }\n\n")
 	b.WriteString("func foldsB() bool { !Flag }\n\n")
 	b.WriteString("func foldsN() uint8 { Top + uint8(1) - uint8(1) }\n\n")
-	mains = append(mains, "foldsS()", "foldsB()", "foldsN()")
+	// len of a constant string and of a package let Go holds as a
+	// constant: Go's constant, as the emitter's text folds (FLIP F4).
+	b.WriteString("func foldsL() int { len(Name) * 10 + len(\"abc\") }\n\n")
+	mains = append(mains, "foldsS()", "foldsB()", "foldsN()", "foldsL()")
 	b.WriteString("func staysWrap() int8 { Small + Small + Small }\n\n")
 	b.WriteString("func staysDiv() int { A / Zero }\n\n")
 	mains = append(mains, "staysWrap()")

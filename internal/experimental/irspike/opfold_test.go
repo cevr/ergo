@@ -15,7 +15,9 @@ import (
 // exits the same and fails with the same defect line under the source
 // lowering and the IR; in the IR, every folds* function holds no
 // operation or conversion whose operands are all constants (the fold the
-// derivative's reader did is now the builder's), and the stays* functions
+// derivative's reader did is now the builder's; a len of a constant
+// string or of a package let, mutants f4-len-of-constant-string-called and
+// f4-len-of-package-let-called), and the stays* functions
 // keep theirs (a division by zero and an int8 overflow are the run's). A
 // failing seed prints the Ergo source, both outcomes and its replay
 // command.
@@ -69,7 +71,7 @@ func TestIRConstFoldsMatchSource(t *testing.T) {
 	}
 }
 
-// constOps counts, per IR function, the bin, un and conv nodes whose
+// constOps counts, per IR function, the bin, un, conv and len nodes whose
 // operands are all constants.
 func constOps(t *testing.T, file string) map[string]int {
 	t.Helper()
@@ -102,7 +104,7 @@ func constOps(t *testing.T, file string) map[string]int {
 					if isConst(v["x"]) && isConst(v["y"]) {
 						out[f.Name]++
 					}
-				case "un", "conv":
+				case "un", "conv", "len":
 					if isConst(v["x"]) {
 						out[f.Name]++
 					}
