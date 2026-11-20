@@ -47,8 +47,15 @@ func cutSeeds() []uint64 {
 	if *cutSeed != 0 {
 		return []uint64{*cutSeed}
 	}
-	return []uint64{1, 2, 3}
+	out := []uint64{}
+	for s := uint64(1); s <= uint64(max(*cutSeedCount, 1)); s++ {
+		out = append(out, s)
+	}
+	return out
 }
+
+// cutSeedCount is the seed count a receipt widens (-cut.seeds=50).
+var cutSeedCount = flag.Int("cut.seeds", 3, "run TestCut* on seeds 1..N")
 
 var cutShapes = []string{"own", "ownbox", "ownlive", "ownkept", "fresh", "root", "shared"}
 
@@ -118,6 +125,18 @@ func cutLower(t *testing.T, name, src string, ref bool) *lowered {
 	if ref {
 		cutLowering = "copy"
 	}
+	return mustLower(t, name, src)
+}
+
+// cutLowerCopying is src lowered under the copying value rule
+// (valueLowering "copy"), the reference that owns nothing and copies
+// every shared value: TestCutAgrees's second reference, since the cut
+// reference keeps every other owned form of main's rule.
+func cutLowerCopying(t *testing.T, name, src string) *lowered {
+	t.Helper()
+	keep := valueLowering
+	defer func() { valueLowering = keep }()
+	valueLowering = "copy"
 	return mustLower(t, name, src)
 }
 
@@ -235,18 +254,24 @@ func TestCutKeepsUniqueness(t *testing.T) {
 	}
 }
 
-// TestCutAgrees runs each seed's program on the text path under the rule
-// and the reference, and on the IR through ergo run: all three print the
-// same lines.
+// TestCutAgrees runs each seed's program on the text path under the rule,
+// the cut reference and the copying value rule, and on the IR through
+// ergo run: all four print the same lines. The copying rule is there
+// because the cut reference shares main's value rule: r1's seeds 1-3 had
+// the rule right and both references wrong (a []Box copied by Go's copy
+// shared each Box's S; cause.md, copyElemSource).
+//
+// Mutant (lower ledger): copy-elems-blind (Go's copy takes its source
+// uncopied whatever its elements hold).
 //
 // It builds Go because the question is what the programs print at run
 // time, which only a run shows; the IR's run needs ergo's IR compiler.
 func TestCutAgrees(t *testing.T) {
 	needsBuild(t)
 	type run struct {
-		seed      uint64
-		src       string
-		rule, ref *lowered
+		seed           uint64
+		src            string
+		rule, ref, cpy *lowered
 	}
 	var runs []run
 	var programs []*lowered
@@ -254,8 +279,9 @@ func TestCutAgrees(t *testing.T) {
 		src, _, _ := cutProgram(seed)
 		rule := cutLower(t, fmt.Sprintf("cut%d", seed), src, false)
 		ref := cutLower(t, fmt.Sprintf("cut%dref", seed), src, true)
-		runs = append(runs, run{seed, src, rule, ref})
-		programs = append(programs, rule, ref)
+		cpy := cutLowerCopying(t, fmt.Sprintf("cut%dcopy", seed), src)
+		runs = append(runs, run{seed, src, rule, ref, cpy})
+		programs = append(programs, rule, ref, cpy)
 	}
 	exes := buildAll(t, programs, true)
 	if exes == nil {
@@ -267,6 +293,9 @@ func TestCutAgrees(t *testing.T) {
 		want, werr, wcode := runExe(t, exes[r.ref.name])
 		if got != want || gcode != wcode || gcode != 0 {
 			t.Errorf("seed %d: the rule and the reference differ\n--- rule (exit %d)\n%s%s\n--- reference (exit %d)\n%s%s\n--- diff\n%s\n%s", r.seed, gcode, got, gerr, wcode, want, werr, diffLines(got, want), replay)
+		}
+		if cp, cerr, ccode := runExe(t, exes[r.cpy.name]); cp != want || ccode != wcode {
+			t.Errorf("seed %d: the copying value rule and the reference differ\n--- copying (exit %d)\n%s%s\n--- reference\n%s\n--- diff\n%s\n%s", r.seed, ccode, cp, cerr, want, diffLines(cp, want), replay)
 		}
 		ir, err := ergoRun(t, r.src)
 		if err != nil || ir != want {
