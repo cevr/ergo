@@ -41,12 +41,12 @@ func TestStdGoShareOnlyFalls(t *testing.T) {
 // may hold. It only falls: a move lowers its class's ceiling to the count
 // it leaves.
 var stdGoShareCeiling = map[string]int{
-	"provider":    79, // I-FLIP: +1 prelude.AsWritten (LF6w, a runtime mark: the call tree kept as written); I22: +25 batch-22 externs
-	"host":        33, // I22: +14 batch-22 externs
+	"provider":    80, // I-FLIP: +1 prelude.AsWritten (LF6w, a runtime mark: the call tree kept as written); I22: +25 batch-22 externs; NET1: +1 nettest.newPipeNet
+	"host":        35, // I22: +14 batch-22 externs; NET1: +2 net.hostDial, net.hostListen
 	"library":     75, // I22: +14 batch-22 externs (I22-B22CLASS rows); NP4f-11: -2 atomic
 	"language":    3,  // I22: +2 batch-22 externs
-	"computation": 53, // I22: +5 batch-22 externs
-	"type":        77, // I22: +4 batch-22 externs; NP4f-11: -2 atomic
+	"computation": 54, // I22: +5 batch-22 externs; HTTP-RAWPATH: +1 http.DecodePath
+	"type":        83, // I22: +4 batch-22 externs; NET1 +6 (net Conn, Listener, three failures; nettest.PipeNet) less http.Listener, HTTP-RAWPATH +1 http.BadEscape; NP4f-11: -2 atomic
 }
 
 // stdGoShareClasses are the classes a row may name; the true ones need a
