@@ -5,6 +5,7 @@ import (
 	"slices"
 	"sync"
 
+	"ergo.local/prototype/internal/gobind"
 	"ergo.local/prototype/internal/sketch/check"
 	"ergo.local/prototype/internal/sketch/check/snapshot"
 	"ergo.local/prototype/internal/sketch/fingerprint"
@@ -21,9 +22,11 @@ import (
 // so an importer is reused while an import it reaches is checked again
 // with an unchanged interface.
 //
-// The cache lives in one process (tests, and the coming ergo serve): the
-// segments name std's objects as this process holds them. Persisting it
-// across processes is the next step (the installed std snapshot's ids).
+// The cache lives in one process (tests, and the daemon of ergo dev, which
+// answers a check that has no warm answer through the one it holds): the
+// segments name std's objects as this process holds them. Across
+// processes, a check's answer is kept by the warm store instead
+// (warm.go), so this cache is not persisted.
 //
 // Decided: the key holds the files' bytes, not their token text (the
 // source fingerprint), by correctness: a decoded package's syntax trees
@@ -58,9 +61,19 @@ func NewCheckCache() *CheckCache { return &CheckCache{entries: map[string]cacheE
 // PackagesReused) and the others are checked (PackagesChecked) and
 // cached. The analysis equals CheckDir's.
 func (c *CheckCache) CheckDir(dir string) (Analysis, error) {
+	return c.CheckDirFS(nil, dir, hostPlatform())
+}
+
+// CheckDirFS is the package CheckDirFS with the cache: it reads through
+// fsys (nil reads the host), such as a warm request's Recorder, for
+// platform, which each package's key holds (environment).
+func (c *CheckCache) CheckDirFS(fsys FS, dir string, platform gobind.Platform) (Analysis, error) {
+	if fsys == nil {
+		fsys = hostFS{}
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return checkDirCached(hostFS{}, dir, hostPlatform(), c)
+	return checkDirCached(fsys, dir, platform, c)
 }
 
 // key is the cache key of p checked as checkPath: its files' names and

@@ -9,6 +9,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -44,11 +45,20 @@ func main() {
 		fmt.Fprintln(os.Stderr, "ergo: stage report:", werr)
 	}
 	if err != nil {
-		if exit, ok := err.(exitStatusError); !ok || !exit.handled && exit.message != "" {
-			fmt.Fprintln(os.Stderr, err)
+		if line := stderrLine(err); line != "" {
+			fmt.Fprintln(os.Stderr, line)
 		}
 		os.Exit(exitCode(err))
 	}
+}
+
+// stderrLine is the line a command's error prints on stderr: none for an
+// exitStatusError that was handled or says nothing.
+func stderrLine(err error) string {
+	if exit, ok := err.(exitStatusError); err == nil || ok && (exit.handled || exit.message == "") {
+		return ""
+	}
+	return err.Error()
 }
 
 // exitCode is the process exit code of a command's error: an
@@ -585,7 +595,7 @@ func loadForPlatform(path, target string, platform gobind.Platform) (loaded, err
 // warm request's Recorder); nil reads the host.
 func loadThrough(fsys sketchfront.FS, path, target string, platform gobind.Platform) (loaded, error) {
 	if isPackageFolder(path) {
-		return loadFolder(fsys, path, target, platform)
+		return loadFolder(fsys, path, target, platform, nil)
 	}
 	if err := requireSourceExtension(path); err != nil {
 		return loaded{}, err
@@ -619,9 +629,10 @@ func loadThrough(fsys sketchfront.FS, path, target string, platform gobind.Platf
 	}, nil
 }
 
-// loadFolder admits a package folder once and checks its program. The
-// executable is named after the folder, as go build names it.
-func loadFolder(fsys sketchfront.FS, path, target string, platform gobind.Platform) (loaded, error) {
+// loadFolder admits a package folder once and checks its program, through
+// cache when it is not nil (the checks ergo dev holds). The executable is
+// named after the folder, as go build names it.
+func loadFolder(fsys sketchfront.FS, path, target string, platform gobind.Platform, cache *sketchfront.CheckCache) (loaded, error) {
 	source, err := receipt.LocateSource(path)
 	if err != nil {
 		return loaded{}, err
@@ -631,7 +642,9 @@ func loadFolder(fsys sketchfront.FS, path, target string, platform gobind.Platfo
 		return loaded{}, err
 	}
 	var analysis sketchfront.Analysis
-	if fsys == nil {
+	if cache != nil {
+		analysis, err = cache.CheckDirFS(fsys, source.Admitted(), platform)
+	} else if fsys == nil {
 		analysis, err = sketchfront.CheckDirForPlatform(source.Admitted(), platform)
 	} else {
 		analysis, err = sketchfront.CheckDirFS(fsys, source.Admitted(), platform)
@@ -684,12 +697,18 @@ func checkCommand(args []string) error {
 	if recursivePattern(opts.file) {
 		return recursiveCheckCommand(opts)
 	}
-	// A daemon of this release serving the working directory answers a
-	// warm check with no work here (ergo dev).
+	// A daemon of this release serving the working directory answers the
+	// check with no work here (ergo dev): it prints and exits as the check
+	// in process would.
 	if wd, err := os.Getwd(); err == nil && isPackageFolder(opts.file) {
-		if stdout, ok := askDev(wd, opts.file, append([]string{"check"}, args...)); ok {
-			_, err := os.Stdout.Write(stdout)
-			return err
+		if answer, ok := askDev(wd, opts.file, append([]string{"check"}, args...)); ok {
+			if _, err := os.Stdout.Write(answer.Stdout); err != nil {
+				return err
+			}
+			if answer.Exit == 0 {
+				return nil
+			}
+			return exitStatusError{code: answer.Exit, message: answer.Stderr, handled: answer.Stderr == ""}
 		}
 	}
 	return checkPackage(opts)
@@ -732,27 +751,37 @@ func manyCheckCommand(opts fileOptions) error {
 	return nil
 }
 
-func checkPackage(opts fileOptions) error {
+func checkPackage(opts fileOptions) error { return checkPackageTo(os.Stdout, opts, nil) }
+
+// checkPackageTo is checkPackage printing on out, with a package folder
+// checked through cache when it is not nil (ergo dev's held checks).
+func checkPackageTo(out io.Writer, opts fileOptions, cache *sketchfront.CheckCache) error {
 	w := startWarm(opts, nil)
 	if w != nil && w.hit {
-		_, err := os.Stdout.Write(w.answer.Stdout)
+		_, err := out.Write(w.answer.Stdout)
 		return err
 	}
-	l, err := loadThrough(w.fsys(), opts.file, opts.target, opts.platform)
+	var l loaded
+	var err error
+	if cache != nil && isPackageFolder(opts.file) {
+		l, err = loadFolder(w.fsys(), opts.file, opts.target, opts.platform, cache)
+	} else {
+		l, err = loadThrough(w.fsys(), opts.file, opts.target, opts.platform)
+	}
 	if err != nil {
 		return err
 	}
-	return checkLoaded(opts, l, w)
+	return checkLoaded(out, opts, l, w)
 }
 
-// checkLoaded prints the check envelope of a loaded package, evaluated
-// when it checks, and returns check's exit status.
-func checkLoaded(opts fileOptions, l loaded, w *warm) error {
+// checkLoaded prints on stdout the check envelope of a loaded package,
+// evaluated when it checks, and returns check's exit status.
+func checkLoaded(stdout io.Writer, opts fileOptions, l loaded, w *warm) error {
 	out, exit, err := checkEnvelope(opts, l, w.fsys())
 	if err != nil {
 		return err
 	}
-	if _, err := os.Stdout.Write(out); err != nil {
+	if _, err := stdout.Write(out); err != nil {
 		return err
 	}
 	if exit == nil && l.result.Checked {

@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -34,8 +35,10 @@ of the same workspace and release prints "already running" and exits 0.
 
 A client (ergo check, an editor, MCP) sends a request on the daemon's
 Unix socket and gets the same answer as the command, without starting a
-process when the daemon can answer from memory: today, a check whose
-warm answer holds (docs/tooling.md, ergo dev). Any other request is
+process: today, a check of a package folder, from its warm answer or
+checked again through the packages the daemon holds from its earlier
+checks, only those that changed (docs/tooling.md, ergo dev). Any other
+request is
 answered "not served", and the client answers it in process, as it does
 when no daemon of its release serves the package's folder or an
 ancestor of it, or when its connection ends with no answer. ERGO_DEV=off
@@ -68,6 +71,11 @@ type devRequest struct {
 type devAnswer struct {
 	Served bool   `json:"served"`
 	Stdout []byte `json:"stdout,omitempty"`
+	// Exit and Stderr are the command's exit status and the line it
+	// prints on stderr ("" for none): the client exits and prints as the
+	// command in process would.
+	Exit   int    `json:"exit,omitempty"`
+	Stderr string `json:"stderr,omitempty"`
 	Reason string `json:"reason,omitempty"`
 	// Work is the stage counters the daemon spent on the request.
 	Work map[string]int64 `json:"work,omitempty"`
@@ -155,7 +163,7 @@ func devCommand(args []string) error {
 	if err != nil {
 		return err
 	}
-	d := &daemon{release: release, env: devEnvironment(os.Environ())}
+	d := &daemon{release: release, env: devEnvironment(os.Environ()), checks: sketchfront.NewCheckCache()}
 	d.socket, d.lock = devPaths(root, release, workspace)
 	// The ready line names the release a client's request carries.
 	ready := func() { fmt.Printf("ergo dev: serving %s at %s release %s\n", workspace, d.socket, release) }
@@ -180,6 +188,10 @@ type daemon struct {
 	// sums keeps the inputs' hashes between requests: a file whose stat
 	// has not changed is not read again (sketchfront.StatSums).
 	sums sketchfront.StatSums
+	// checks holds the packages of the daemon's earlier checks: a check
+	// with no warm answer checks again only the packages whose files,
+	// environment or imports' interfaces changed (sketchfront.CheckCache).
+	checks *sketchfront.CheckCache
 }
 
 // serve takes the lock, listens, and answers until idle passes with no
@@ -258,7 +270,8 @@ func (d *daemon) handle(conn net.Conn) {
 	_ = json.NewEncoder(conn).Encode(d.answer(req))
 }
 
-// answer is the request's answer from memory, or "not served".
+// answer is the request's answer: its warm answer, else the check through
+// the daemon's held checks; "not served" for any other request.
 func (d *daemon) answer(req devRequest) devAnswer {
 	if req.Release != d.release {
 		return devAnswer{Reason: "another release"}
@@ -281,36 +294,56 @@ func (d *daemon) answer(req devRequest) devAnswer {
 	if err != nil || recursivePattern(opts.file) {
 		return devAnswer{Reason: "not served"}
 	}
-	w, valid := prepareWarm(opts, nil)
-	if w == nil {
-		return devAnswer{Reason: "no warm answer"}
+	work := func() map[string]int64 {
+		out := map[string]int64{}
+		for name, n := range stage.Snapshot() {
+			if n != before[name] {
+				out[name] = n - before[name]
+			}
+		}
+		return out
 	}
-	answer, hit := sketchfront.WarmHit(w.cache, w.key, valid, &d.sums)
-	if !hit {
-		return devAnswer{Reason: "no warm answer"}
-	}
-	work := map[string]int64{}
-	for name, n := range stage.Snapshot() {
-		if n != before[name] {
-			work[name] = n - before[name]
+	if w, valid := prepareWarm(opts, nil); w != nil {
+		if answer, hit := sketchfront.WarmHit(w.cache, w.key, valid, &d.sums); hit {
+			return devAnswer{Served: true, Stdout: answer.Stdout, Work: work()}
 		}
 	}
-	return devAnswer{Served: true, Stdout: answer.Stdout, Work: work}
+	stdout, err, ok := d.check(opts)
+	if !ok {
+		return devAnswer{Reason: "not served"}
+	}
+	return devAnswer{Served: true, Stdout: stdout, Exit: exitCode(err), Stderr: stderrLine(err), Work: work()}
+}
+
+// check is ergo check of opts through the daemon's held checks: what it
+// prints on stdout and its error. ok is false when the check panicked:
+// the client then answers in process, and the daemon starts its held
+// checks again, since a check stopped part way may have left them part
+// written.
+func (d *daemon) check(opts fileOptions) (stdout []byte, err error, ok bool) {
+	var out bytes.Buffer
+	defer func() {
+		if recover() != nil {
+			d.checks = sketchfront.NewCheckCache()
+			stdout, err, ok = nil, nil, false
+		}
+	}()
+	err = checkPackageTo(&out, opts, d.checks)
+	return out.Bytes(), err, true
 }
 
 // askDev is the CLI's client: it sends args, read from the working
 // directory dir, to the daemon of this release serving the package folder
-// pkg or its nearest ancestor that has one, and returns the answer's
-// stdout when the daemon served it. Otherwise the caller answers in
-// process.
-func askDev(dir, pkg string, args []string) ([]byte, bool) {
+// pkg or its nearest ancestor that has one, and returns the answer when
+// the daemon served it. Otherwise the caller answers in process.
+func askDev(dir, pkg string, args []string) (devAnswer, bool) {
 	if os.Getenv(devVariable) == "off" {
-		return nil, false
+		return devAnswer{}, false
 	}
 	release := devRelease()
 	root, err := build.DefaultRoot()
 	if release == "" || err != nil || !filepath.IsAbs(dir) {
-		return nil, false
+		return devAnswer{}, false
 	}
 	if !filepath.IsAbs(pkg) {
 		pkg = filepath.Join(dir, pkg)
@@ -319,11 +352,11 @@ func askDev(dir, pkg string, args []string) ([]byte, bool) {
 		socket, _ := devPaths(root, release, at)
 		if _, err := os.Stat(socket); err == nil {
 			answer, ok := ask(socket, devRequest{Release: release, Dir: dir, Env: os.Environ(), Args: args})
-			return answer.Stdout, ok && answer.Served
+			return answer, ok && answer.Served
 		}
 		parent := filepath.Dir(at)
 		if parent == at {
-			return nil, false
+			return devAnswer{}, false
 		}
 		at = parent
 	}

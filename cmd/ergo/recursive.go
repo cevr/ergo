@@ -195,7 +195,7 @@ func sharedCheckCommand(opts fileOptions) (shared bool, err error) {
 	for i, l := range loads {
 		one := opts
 		one.file = packages[i].Dir
-		stop, fail := packageOutcome(packages[i].Path, checkLoaded(one, l, nil))
+		stop, fail := packageOutcome(packages[i].Path, checkLoaded(os.Stdout, one, l, nil))
 		if stop != nil {
 			return true, stop
 		}
