@@ -196,7 +196,7 @@ func (b *irBuilder) callParts(x *syntax.CallExpr, stmt bool) ([]*irStmt, *irExpr
 				// Go's len of a constant string is a constant, which
 				// the emitter's len(Digits) folds to (FLIP F4: fk-board's
 				// mid, under the text check's shape).
-				return nil, b.constant(c.Type, constant.MakeInt64(int64(len(constant.StringVal(cv)))), x, p), false
+				return nil, b.constant(b.l.info.Types[x], constant.MakeInt64(int64(len(constant.StringVal(cv)))), x, p), false
 			}
 		}
 		return nil, &irExpr{K: "len", Pos: p, X: b.expr(x.Args[0])}, false
