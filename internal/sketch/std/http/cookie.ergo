@@ -1,5 +1,6 @@
 import base64
 import hmac
+import slices
 import strconv
 import strings
 import time
@@ -67,13 +68,11 @@ func ParseCookie(line string) []Cookie fails BadCookie {
 	if parts == 1 && trimSpace(line) == "" {
 		return BadCookie{Reason: "http: blank cookie"}
 	}
-	let mut out = []Cookie{}
+	let mut out = slices.WithCapacity[Cookie](parts)
 	let mut start = 0
 	for start <= len(line) {
-		let mut end = start
-		for end < len(line) && line[end] != ';' {
-			end = end + 1
-		}
+		let at = strings.IndexByte(line[start:len(line)], ';')
+		let end = if at < 0 { len(line) } else { start + at }
 		let part = trimSpace(line[start:end])
 		let eq = strings.IndexByte(part, '=')
 		if eq < 0 {
@@ -89,7 +88,7 @@ func ParseCookie(line string) []Cookie fails BadCookie {
 		if !validValue(value) {
 			return BadCookie{Reason: "http: invalid cookie value"}
 		}
-		out = out.Append(Cookie{..NewCookie(name, value), Quoted: quoted})
+		out = out.Append(Cookie{Name: name, Value: value, Quoted: quoted, Path: "", Domain: "", Expires: None, MaxAge: 0, Secure: false, HttpOnly: false, SameSite: NoSameSite, Partitioned: false, Unparsed: []string{}})
 		start = end + 1
 	}
 	out
@@ -430,7 +429,7 @@ func isToken(s string) bool {
 }
 
 func tokenByte(c byte) bool {
-	c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || strings.IndexByte("!#$%&'*+-.^_`|~", c) >= 0
+	c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '!' || c >= '#' && c <= '\'' || c == '*' || c == '+' || c == '-' || c == '.' || c == '^' || c == '_' || c == '`' || c == '|' || c == '~'
 }
 
 // validDomain is whether d is a domain a cookie may name: a host name
