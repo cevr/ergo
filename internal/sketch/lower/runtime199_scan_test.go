@@ -218,6 +218,10 @@ func TestRuntime199EnvTypeReaders(t *testing.T) {
 		"irBuilder.spawnLocalType": "the IR's type of a GoWith capture field: *Env for the environment local, a type, no closure (ir_spawn.go, GP-SPAWN2)",
 		"irState.updateWorker":     "a same-place function's worker header, func fInPlace(s *T, env *Env, ...), with no body: its body is IR (ir_forms_update.go, IRF-4)",
 		"irState.readWorker":       "a read worker's header, func fRead(env *Env, ..., w *T, ...), with no body: its body is IR (ir_read.go, REUSE RU9)",
+		"irBuilder.groupCall":      "the IR's group body of a component call: its *Env parameter, a local of the IR literal; the derivative writes the closure (ir_uigroup.go, IRG-MAIN)",
+		"irBuilder.sameLit":        "the IR's group equality literal: its *Env parameter, a local of the IR literal; the derivative writes the closure (ir_uigroup.go, IRG-MAIN)",
+		"irBuilder.cheapLit":       "the IR's group cheap-equality literal: its *Env parameter, a local of the IR literal; the derivative writes the closure (ir_uigroup.go, IRG-MAIN)",
+		"irBuilder.keepLit":        "the IR's group keep literal: its *Env parameter, a local of the IR literal; the derivative writes the closure (ir_uigroup.go, IRG-MAIN)",
 	}
 	for _, owner := range sortedKeys(readers) {
 		if _, ok := classified[owner]; !ok {
