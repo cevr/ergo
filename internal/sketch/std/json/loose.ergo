@@ -7,10 +7,13 @@
 // stays a string, and a field that does not decode fails as Decode's
 // does.
 //
-// DecodeLoose tries Open first; only a text Open refuses is repaired, in
-// one pass (looseRepair) into candidate texts of strict JSON, which the
-// same Open and decode[T] then read. So there is one tokenizer and one
-// decoder, and MaxDepth holds on the repaired text as on any other.
+// DecodeLoose tries Decode first. On a text Decode refuses, its first
+// value is read where it stands by the same one pass (looseStrict): a
+// reply whose value is strict JSON in prose or a fence is read once, and
+// only the text around it is scanned. Any other text is repaired, in one
+// pass (looseRepair), into candidate texts of strict JSON, which Open and
+// decode[T] then read. So there is one tokenizer and one decoder, and
+// MaxDepth holds on the repaired text as on any other.
 
 import strings
 
@@ -60,11 +63,90 @@ func DecodeLoose[T wire](c Codec[T], text string) Read[T] fails Malformed | wire
 	Read[T]{Value: v, Fixes: []Fix{}}
 }
 
-// looseRead reads the candidates of a text Open refused with strict.
+// openCheckedAt is openChecked for the value at byte at of text, which may
+// go on after it, and prefixEnd where that value ended once read whole
+// with no break, or -1 (wf10 JL-FLOOR).
+extern go ergo.local/prototype/runtime/v1.JSONOpenCheckedAt func openCheckedAt(text string, at int, maxDepth int) Cursor
+
+extern go ergo.local/prototype/runtime/v1.JSONPrefixEnd func prefixEnd(c Cursor) int
+
+// looseHit is a value read where it stands in a text, and its end.
+type looseHit[T] { value T, end int }
+
+// looseStrict is the T that the strict JSON value at byte at of text
+// writes, read in Decode's one pass, and where it ends; None when the
+// value breaks the grammar (it needs a repair) or is not a T.
+func looseStrict[T wire](c Codec[T], text string, at int) Option[looseHit[T]] needs wired[T] {
+	let r = Reader{c: openCheckedAt(text, at, c.MaxDepth)}
+	let v = decode[T](r) catch {
+	case _:
+		return None
+	}
+	let end = prefixEnd(r.c)
+	if end < 0 {
+		return None
+	}
+	Some[looseHit[T]]{Value: looseHit[T]{value: v, end: end}}
+}
+
+// looseRead reads the candidates of a text Decode refused with strict. The
+// fast path (wf10 JL-FLOOR): the first value of the text is read where it
+// stands, by Decode's one pass; when it is strict JSON and a T, it is the
+// first candidate, unrepaired, so only the prose and fences around it are
+// scanned. Otherwise every value is repaired (looseSlow). Both read the
+// same T with the same fixes (FastPathAgrees).
 func looseRead[T wire](c Codec[T], text string, strict Malformed) Read[T] fails Malformed | wired[T] needs wired[T] {
 	if c.MaxBytes > 0 && len(text) > c.MaxBytes {
 		return strict
 	}
+	let start = looseFirst(text)
+	if start < 0 {
+		return strict
+	}
+	match looseStrict(c, text, start) {
+	case Some[looseHit[T]] as h:
+		let before = looseRepair(text[:start])
+		let after = looseRepair(text[h.Value.end:])
+		let fenced = before.fence >= 0
+		let mut marks = before.marks.Append(looseMark{fence: false, cand: 0})
+		for m in after.marks {
+			marks = marks.Append(looseMark{fence: m.fence, cand: if m.cand >= 0 { m.cand + 1 } else { -1 }})
+		}
+		let n = 1 + len(after.cands)
+		let mut fixes = []Fix{}
+		if !looseAlone(marks, 0, fenced) {
+			fixes = fixes.Append(Surrounded{Start: start, End: h.Value.end})
+		}
+		if fenced {
+			fixes = fixes.Append(Fenced{Start: before.fence, End: before.fenceEnd})
+		}
+		if n > 1 {
+			fixes = fixes.Append(Chose{Start: start, End: h.Value.end, Index: 0, Of: n})
+		}
+		Read[T]{Value: h.Value.value, Fixes: fixes}
+	case None:
+		try looseSlow(c, text, strict)
+	}
+}
+
+// looseFirst is the offset of the first { or [ of text, where looseRepair
+// starts its first value, or -1.
+func looseFirst(text string) int {
+	let a = strings.IndexByte(text, '{')
+	let b = strings.IndexByte(text, '[')
+	if a < 0 {
+		return b
+	}
+	if b < 0 || a < b {
+		return a
+	}
+	b
+}
+
+// looseSlow repairs every value of text and reads the first that is a T:
+// the reader before its fast path, kept as the reference FastPathAgrees
+// holds the fast path to.
+func looseSlow[T wire](c Codec[T], text string, strict Malformed) Read[T] fails Malformed | wired[T] needs wired[T] {
 	let s = looseRepair(text)
 	let n = len(s.cands)
 	for k in 0..n {
@@ -124,7 +206,7 @@ type looseMark { fence bool, cand int }
 
 // looseScan is the repair of a whole text: its values and the marks, in
 // text order, and steps, the bytes the pass moved over (RepairIsOnePass).
-type looseScan { cands []looseCand, marks []looseMark, steps int }
+type looseScan { cands []looseCand, marks []looseMark, steps int, fence int, fenceEnd int }
 
 // looseAlone is whether value k stands alone: no mark but its own fence
 // (the one just before it, when it is fenced, and the one just after).
@@ -196,7 +278,7 @@ func looseRepair(text string) looseScan {
 			i = i + 1
 		}
 	}
-	looseScan{cands: cands, marks: marks, steps: steps}
+	looseScan{cands: cands, marks: marks, steps: steps, fence: fence, fenceEnd: fenceEnd}
 }
 
 // looseSample is a text with every repair: prose, a fence, a comment, a
@@ -651,6 +733,42 @@ law NoiseIsReported(v up, pre int, post int, fence bool, comma bool, bare bool, 
 		}
 	}
 	r.Value == w && looseKinds(r.Fixes) == n.kinds && index
+}
+
+// FastPathAgrees: the fast path (a first value read where it stands)
+// gives what repairing every value gives: the same value and fixes, or
+// the same failure, for a noisy text and for the text of v with two edits,
+// in prose or a fence or not (wf10 JL-FLOOR; looseSlow is the reference).
+law FastPathAgrees(v up, pre int, post int, fence bool, comma bool, bare bool, single bool, comment bool, cut bool, before bool, after bool, at int, op int, ch int, at2 int, op2 int, ch2 int) {
+	let noisy = looseNoisy(looseTricky(v), pre, post, fence, comma, bare, single, comment, cut, before, after).text
+	let edited = looseMutated(v, at, op, ch, at2, op2, ch2)
+	let framed = if fence { "Here:\n```json\n" + edited + "\n```\n" } else { "Sure: " + edited + " ok" }
+	looseAgrees(noisy) && looseAgrees(edited) && looseAgrees(framed)
+}
+
+// looseOutcome is a read of text as a value: the read, or the failure.
+type looseOutcome = looseGot{read Read[up]} | looseFailed{reason string}
+
+func looseAgrees(text string) bool { looseVia(text, true) == looseVia(text, false) }
+
+// looseVia is looseRead (fast) or looseSlow of text, with Decode's
+// Malformed for the text as the strict failure both are handed.
+func looseVia(text string, fast bool) looseOutcome {
+	let strict = Malformed{Offset: 0, Reason: "strict"}
+	let r = looseEither(text, fast, strict) catch {
+	case Malformed as m:
+		return looseFailed{reason: "malformed \(m.Offset) \(m.Reason)"}
+	case _:
+		return looseFailed{reason: "not an up"}
+	}
+	looseGot{read: r}
+}
+
+func looseEither(text string, fast bool, strict Malformed) Read[up] fails Malformed | wired[up] {
+	if fast {
+		return try looseRead(looseCodec(), text, strict)
+	}
+	try looseSlow(looseCodec(), text, strict)
 }
 
 // looseEdits are the bytes a mutation inserts: the syntax the repairs

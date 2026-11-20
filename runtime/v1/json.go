@@ -72,6 +72,31 @@ func JSONOpenChecked(text string, maxBytes int, maxDepth int) (*Cursor, error) {
 	return &Cursor{s: text, check: true, max: maxDepth}, nil
 }
 
+// JSONOpenCheckedAt is JSONOpenChecked for the value that starts at byte
+// at of text, which may go on after it: DecodeLoose's fast path reads a
+// value in prose or a fence where it stands, and JSONPrefixEnd then says
+// where it ended (wf10 JL-FLOOR).
+//
+//ergo:wait none
+func JSONOpenCheckedAt(text string, at int, maxDepth int) *Cursor {
+	if maxDepth <= 0 {
+		maxDepth = JSONDefaultDepth
+	}
+	return &Cursor{s: text, i: at, check: true, max: maxDepth}
+}
+
+// JSONPrefixEnd is the offset just past the one value c, a Cursor of
+// JSONOpenCheckedAt, read whole with no break of the grammar; -1 when a
+// read met a break or the value was not read whole.
+//
+//ergo:wait none
+func JSONPrefixEnd(c *Cursor) int {
+	if c.check && !c.bad && c.root && len(c.frames) == 0 {
+		return c.i
+	}
+	return -1
+}
+
 // JSONSettle is nil when c, a checked Cursor, read its text whole as one
 // value and met no break; else JSONOpen's answer for the text (nil when
 // the text is JSON: the decode's own failure stands).
