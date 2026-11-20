@@ -1,7 +1,8 @@
 # scripts/opcount: `uipass bench form-inline N` runs N std ui passes over 200 rows,
 # 200 static label/value pairs inline; one text changes; the cost of one pass is the slope between the two sizes
 # (UI-COMPILE findings.md §6 unit 1). The control is hand Go keeping
-# retained labels; the floor updates only the changed text.
+# retained labels; the floor updates only the changed text, each pass
+# 10000 times (testdata/floor, reps): divide its numbers by 10000.
 unit pass
 sizes 100 600
 args bench form-inline {n}

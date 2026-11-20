@@ -15,6 +15,12 @@ import (
 
 const rows = 200
 
+// reps is how many times the floor does each pass: one pass of the floor is
+// a few hundred instructions, too short for scripts/opcount to sample its
+// parts, so each pass runs reps times (each one a real change) and its ops
+// count once. Divide the floor's per-pass numbers by reps.
+const reps = 10000
+
 type op struct {
 	id   int
 	text string
@@ -55,24 +61,32 @@ func main() {
 	}
 	ops := 0
 	for t := 0; t < iters+2; t++ {
-		switch mode {
-		case "none-comp":
-			s.ops = s.ops[:0]
-		case "tick-comp", "tick-inline", "tick-same":
-			s.set(0, "tick "+strconv.Itoa(t%2))
-		case "row-comp", "row-inline", "row-same":
-			k := rows / 2
-			s.set(2+2*k, "row "+strconv.Itoa(k)+" "+strconv.Itoa(t%2))
-		case "form-inline", "form-comp":
-			// the form's changing text sits where the tick does
-			s.set(0, "saved "+strconv.Itoa(t%2)+" times")
-		default:
-			fmt.Fprintln(os.Stderr, "floor: unknown mode "+mode)
-			os.Exit(2)
+		for r := 0; r < reps; r++ {
+			pass(s, mode, t*reps+r)
 		}
 		if t >= 2 {
 			ops += len(s.ops)
 		}
 	}
 	fmt.Printf("ops %d\n", ops)
+}
+
+// pass is one pass of the floor: the text the state change at step t
+// touches, set (an op) when it differs.
+func pass(s *screen, mode string, t int) {
+	switch mode {
+	case "none-comp":
+		s.ops = s.ops[:0]
+	case "tick-comp", "tick-inline", "tick-same":
+		s.set(0, "tick "+strconv.Itoa(t%2))
+	case "row-comp", "row-inline", "row-same":
+		k := rows / 2
+		s.set(2+2*k, "row "+strconv.Itoa(k)+" "+strconv.Itoa(t%2))
+	case "form-inline", "form-comp":
+		// the form's changing text sits where the tick does
+		s.set(0, "saved "+strconv.Itoa(t%2)+" times")
+	default:
+		fmt.Fprintln(os.Stderr, "floor: unknown mode "+mode)
+		os.Exit(2)
+	}
 }
