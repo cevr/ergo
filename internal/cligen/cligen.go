@@ -687,7 +687,9 @@ func (g *gen) file(pkgName string, ops []rpcgen.Op, cmds []*command) string {
 
 	b.WriteString("\n// answer is the Output of a value: its text, or its JSON with --json.\nfunc answer(asJSON bool, plain string, encoded string) Output {\nif asJSON {\nOutput{Out: encoded + \"\\n\", Err: \"\", Code: 0}\n} else {\nOutput{Out: line(plain), Err: \"\", Code: 0}\n}\n}\n")
 	b.WriteString("\n// line is s as a line of output: nothing for an empty s.\nfunc line(s string) string {\nif s == \"\" {\nreturn \"\"\n}\ns + \"\\n\"\n}\n")
-	b.WriteString("\n// failed is the Output of a typed failure, from its tagged JSON: on\n// standard output with --json, else its tag and JSON on standard error;\n// the status the policy gives it.\nfunc failed(asJSON bool, tagged string, status int) Output {\nif asJSON {\nOutput{Out: tagged + \"\\n\", Err: \"\", Code: status}\n} else {\nOutput{Out: \"\", Err: rpc.TagOf(tagged) + \": \" + tagged + \"\\n\", Code: status}\n}\n}\n")
+	// The tag comes from Show, which knows it (AF-CLI-LAZY): reading it
+	// back from the JSON just written would decode it again.
+	b.WriteString("\n// failed is the Output of a typed failure tag, from its tagged JSON: on\n// standard output with --json, else its tag and JSON on standard error;\n// the status the policy gives it.\nfunc failed(asJSON bool, tag string, tagged string, status int) Output {\nif asJSON {\nOutput{Out: tagged + \"\\n\", Err: \"\", Code: status}\n} else {\nOutput{Out: \"\", Err: tag + \": \" + tagged + \"\\n\", Code: status}\n}\n}\n")
 
 	// Show: the Outcome as Output, the writer of the transport's answer.
 	b.WriteString("\n// Show is what Run prints of the outcome o under the policy p: the value\n// (p's Text when it has one and there is no --json; else its text when it\n// is a basic value, else its JSON; its JSON with --json), or a typed\n// failure (failed) with p's Code.\n")
@@ -702,7 +704,8 @@ func (g *gen) file(pkgName string, ops []rpcgen.Op, cmds []*command) string {
 		}
 		fmt.Fprintf(&b, "case %s as reply:\nlet v = reply.Value\n", reply)
 		if _, _, ok := g.scalar(op.Result); ok {
-			b.WriteString("answer(asJSON, \"\\(v)\", rpc.Encode(v))\n")
+			// A basic value is encoded only for --json (AF-CLI-LAZY).
+			b.WriteString("if asJSON {\nanswer(true, \"\", rpc.Encode(v))\n} else {\nanswer(false, \"\\(v)\", \"\")\n}\n")
 		} else {
 			b.WriteString("let encoded = rpc.Encode(v)\nanswer(asJSON, encoded, encoded)\n")
 		}
@@ -712,9 +715,10 @@ func (g *gen) file(pkgName string, ops []rpcgen.Op, cmds []*command) string {
 	for _, f := range fails {
 		fmt.Fprintf(&b, "case %s%s as failure:\n", g.reqQual, rpcgen.FailureVariant(ops, f))
 		if tag := failTag(f); tag != "" {
-			fmt.Fprintf(&b, "failed(asJSON, rpc.Tagged(%q, rpc.Encode(failure.E)), status)\n", tag)
+			fmt.Fprintf(&b, "failed(asJSON, %q, rpc.Tagged(%q, rpc.Encode(failure.E)), status)\n", tag, tag)
 		} else {
-			b.WriteString("failed(asJSON, rpc.Encode(failure.E), status)\n")
+			// A union's tag is its variant's, inside its own encoding.
+			b.WriteString("let tagged = rpc.Encode(failure.E)\nfailed(asJSON, rpc.TagOf(tagged), tagged, status)\n")
 		}
 	}
 	if len(fails) == 0 {
