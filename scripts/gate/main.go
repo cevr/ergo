@@ -312,6 +312,10 @@ type gate struct {
 	// replays only for a run of that tier.
 	tier string
 
+	// shadow is the round, full or merge run's shadow log (shadow.go), or
+	// nil.
+	shadow *shadowLog
+
 	// whole, when set, keys the whole gate: run replays a recorded pass at
 	// the key, records a passed run and withdraws the record on a failure.
 	whole *wholeGate
@@ -409,7 +413,15 @@ func main() {
 	replayReds := flag.String("reds", "", "with -replay-affected: the reds file")
 	backtest := flag.Bool("backtest", false, "backtest the round tier over the coverage store and the ledgers at the store's commit nearest to HEAD, replay it from there to HEAD, and exit (the full tier's step \"coverage store backtest\")")
 	blameTarget := flag.String("blame", "", "DIR:TEST with one argument GOOD..BAD: list the first-parent tips of the range whose change reaches the test by the coverage store's record, with the reason, precise ones first, and exit (BULK MODE's bisect)")
+	shadowReport := flag.Bool("shadow-report", false, "print the shadow log's rates (selector miss rate on full and merge runs, model miss rate at -k, order gain; "+shadowFile+" in the gate cache) and exit")
+	shadowK := flag.Int("k", 10, "with -shadow-report: the k of the model miss rate")
 	flag.Parse()
+	if *shadowReport {
+		if err := writeShadowReport(filepath.Join(cacheDirectory(), shadowFile), *shadowK, os.Stdout); err != nil {
+			fatal(err)
+		}
+		return
+	}
 	if *blameTarget != "" {
 		if flag.NArg() != 1 {
 			fatal(errors.New("-blame DIR:TEST takes one argument, GOOD..BAD"))
@@ -627,12 +639,24 @@ func setUpTier(scope, scopeNote, tier string, beforeSteps func(*gate)) (*gate, e
 		if err != nil {
 			return nil, err
 		}
+		if g.shadow = newShadowLog(g.cacheDir, g.root, tier, base, time.Now(), choose); g.shadow != nil {
+			choose = g.shadow.recording(choose)
+		}
 		g.steps, g.dropped, err = fastStepsSelected(g.root, g.cacheDir, choose, true)
 		if err != nil {
 			return nil, err
 		}
 	} else {
 		g.steps, err = stepsFor(g.root, tier)
+		if tier == fullTier || tier == mergeTierName {
+			// Every test runs; the log holds what the round tier would
+			// have selected against the merge base with main (shadow.go).
+			if base, baseErr := defaultRoundBase(g.root); baseErr == nil {
+				if choose, chooseErr := roundSelector(g.root, base); chooseErr == nil {
+					g.shadow = newShadowLog(g.cacheDir, g.root, tier, base, time.Now(), choose)
+				}
+			}
+		}
 	}
 	if err != nil {
 		return nil, err
@@ -1280,7 +1304,7 @@ func (g *gate) execute(step *Step) *result {
 	// store, and the text plain go test prints is what the gate shows and
 	// records (gate-speed GS33b).
 	if step.Observe {
-		text, observeErr := observeStep(g.cacheDir, g.spoolDir, spool)
+		text, observeErr := observeStep(g.cacheDir, g.spoolDir, spool, g.shadow)
 		r.spool = text
 		if observeErr != nil {
 			r.outcome = failed

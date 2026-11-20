@@ -287,10 +287,14 @@ func readState(root, name string, lookup bool) string {
 }
 
 // selection is the outcome for one package: the known tests to skip, and
-// the line the gate prints.
+// the line the gate prints. A round selection also says why (the shadow
+// log, shadow.go): all is the reason every test runs, else reasons are
+// the selected tests' reasons.
 type selection struct {
-	skip []string
-	note string
+	skip    []string
+	note    string
+	all     string
+	reasons map[string]string
 }
 
 // selectTests reads the package's record and judges the edit since it.

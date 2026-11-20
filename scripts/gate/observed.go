@@ -266,8 +266,8 @@ func renderTestText(stream io.Reader, out io.Writer) error {
 // observeStep reads the -json output in spool of a test step: it adds the
 // tests' times to the store, by package, and returns a spool of the text
 // plain go test prints, which the gate prints and records instead. spool
-// is closed.
-func observeStep(cacheDir, spoolDir string, spool *os.File) (*os.File, error) {
+// is closed. A shadow log, when set, gets the step's verdicts (shadow.go).
+func observeStep(cacheDir, spoolDir string, spool *os.File, shadow *shadowLog) (*os.File, error) {
 	defer spool.Close()
 	if _, err := spool.Seek(0, io.SeekStart); err != nil {
 		return nil, err
@@ -279,6 +279,14 @@ func observeStep(cacheDir, spoolDir string, spool *os.File) (*os.File, error) {
 	for importPath, times := range seconds {
 		if err := observeTests(cacheDir, importPath, times); err != nil {
 			return nil, fmt.Errorf("observed test times: %w", err)
+		}
+	}
+	if shadow != nil {
+		if _, err := spool.Seek(0, io.SeekStart); err != nil {
+			return nil, err
+		}
+		if err := shadow.observe(spool); err != nil {
+			return nil, fmt.Errorf("shadow log: %w", err)
 		}
 	}
 	if _, err := spool.Seek(0, io.SeekStart); err != nil {

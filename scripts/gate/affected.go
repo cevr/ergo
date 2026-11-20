@@ -148,7 +148,7 @@ func pickRound(entry covfile.Entry, seg *covfile.Coverage, closure *replay.Closu
 // tests of names and the lines the gate prints, one per selected test.
 func (r roundPick) selection(pkg string, names []string) selection {
 	if r.all != "" {
-		return selection{note: fmt.Sprintf("gate: %s: every test: %s", pkg, r.all)}
+		return selection{note: fmt.Sprintf("gate: %s: every test: %s", pkg, r.all), all: r.all}
 	}
 	var skip, kept []string
 	counts := map[string]int{}
@@ -162,7 +162,8 @@ func (r roundPick) selection(pkg string, names []string) selection {
 		counts[strings.Fields(reason)[0]]++
 	}
 	if len(exactNames(skip)) > maxSkipBytes {
-		return selection{note: fmt.Sprintf("gate: %s: every test: the skip list of %d tests is too long for one argument", pkg, len(skip))}
+		reason := fmt.Sprintf("the skip list of %d tests is too long for one argument", len(skip))
+		return selection{note: fmt.Sprintf("gate: %s: every test: %s", pkg, reason), all: reason}
 	}
 	var parts []string
 	for _, kind := range []string{"blocks", "reads", "new:", "failed"} {
@@ -174,7 +175,7 @@ func (r roundPick) selection(pkg string, names []string) selection {
 	if len(kept) > 0 {
 		note += "\n" + strings.Join(kept, "\n")
 	}
-	return selection{skip: skip, note: note}
+	return selection{skip: skip, note: note, reasons: r.run}
 }
 
 // roundSelector reads the store's index at base once and the change
@@ -182,7 +183,7 @@ func (r roundPick) selection(pkg string, names []string) selection {
 func roundSelector(root, base string) (selector, error) {
 	if os.Getenv(roundSelectionVariable) == "full" {
 		return func(p testPackage, env, names []string) selection {
-			return selection{note: fmt.Sprintf("gate: %s: every test: %s=full", p.dir, roundSelectionVariable)}
+			return selection{note: fmt.Sprintf("gate: %s: every test: %s=full", p.dir, roundSelectionVariable), all: roundSelectionVariable + "=full"}
 		}, nil
 	}
 	commit, err := gitText(root, "rev-parse", "--verify", base+"^{commit}")
@@ -206,7 +207,7 @@ func roundSelector(root, base string) (selector, error) {
 	goEnv, goErr := covfile.GoEnv("go", root, slices.DeleteFunc(os.Environ(), func(kv string) bool { return strings.HasPrefix(kv, "GOROOT=") }))
 	return func(p testPackage, env, names []string) selection {
 		all := func(reason string) selection {
-			return selection{note: fmt.Sprintf("gate: %s: every test: %s", p.dir, reason)}
+			return selection{note: fmt.Sprintf("gate: %s: every test: %s", p.dir, reason), all: reason}
 		}
 		entry, ok := entryOf(entries, p.dir)
 		switch {
