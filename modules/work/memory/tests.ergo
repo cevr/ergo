@@ -4,6 +4,14 @@
 // can feed is a check error, and a context of any package of the module
 // feeds it).
 
+import exec
 import github.com/cevr/ergo/modules/work/work
 
 let overTool = context { work.Api: world(true).tool }
+
+// fakes feeds the work module's laws whose providers hold a Lock or an
+// exec.Runner (Api's for Tool; Splitter's, Indexer's and Checker's for
+// Plugin) with the memory fakes: a free lock, and the runner that serves
+// the reference language's plugin protocol, so a Plugin drawn over it
+// answers.
+let fakes = context { work.Lock: NewLock(), exec.Runner: NewServing() }
