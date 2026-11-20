@@ -58,9 +58,10 @@ func TestLawPlacement(t *testing.T) {
 			dep:   true,
 		},
 		{
-			// Another diagnostic first: no S115 beside it.
+			// Another diagnostic first: no S115 beside it, though the law is
+			// about Ints (a.ergo).
 			name:  "over an error",
-			files: [][2]string{{"a.ergo", ints}, {"b.ergo", "law AddCommutes(a int, b int) { a + b == b + a }\n\nfunc bad() int { \"s\" }\n"}},
+			files: [][2]string{{"a.ergo", ints}, {"b.ergo", "law LenIsLen(xs Ints) { len(xs) == len(xs) }\n\nfunc bad() int { \"s\" }\n"}},
 			want:  `b.ergo:3:18+3 S108 a string literal takes only a string type, not int`,
 		},
 	} {
