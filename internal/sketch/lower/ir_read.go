@@ -374,14 +374,14 @@ func (st *irState) readWorker(b *irBuilder, fd *funcDecl, params []*check.Var, g
 			recv = "(" + pn + " " + typ + ") "
 			locals[i] = local
 			local++
-			if !fd.pure {
+			if !fd.envFree {
 				env = local
 				heads = append(heads, b.names.alloc("env")+" *"+b.l.env())
 				local++
 			}
 			continue
 		}
-		if i == 0 && !fd.pure {
+		if i == 0 && !fd.envFree {
 			env = local
 			heads = append(heads, b.names.alloc("env")+" *"+b.l.env())
 			local++
