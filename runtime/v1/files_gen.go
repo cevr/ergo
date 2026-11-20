@@ -381,6 +381,7 @@ var bodyTable = []bodyRow{
 	{"OSGetenv", bodyFact{body: Body{Params: []Param{{Type: "string"}}, Results: []string{"string"}, Host: true, Wait: "none", Package: Path}}},
 	{"OSGetwd", bodyFact{body: Body{Results: []string{"string", "error"}, Host: true, Wait: "none", Package: Path}}},
 	{"OSHasEnv", bodyFact{body: Body{Params: []Param{{Type: "string"}}, Results: []string{"bool"}, Host: true, Wait: "none", Package: Path}}},
+	{"OSNumCPU", bodyFact{body: Body{Results: []string{"int"}, Host: true, Wait: "none", Package: Path}}},
 	{"OnExit", bodyFact{body: Body{Hidden: []Hidden{"frame"}, Params: []Param{{Type: "func()", Func: &Body{}}}, Wait: "none", Release: "frame", Package: Path}}},
 	{"OnTestFolderRemove", bodyFact{body: Body{Params: []Param{{Type: "func(dir string)", Func: &Body{Params: []Param{{Type: "string"}}}}}, Package: Path}}},
 	{"Op.Answer", bodyFact{body: Body{TypeParams: []TypeParam{{Name: "A", Constraint: "any"}, {Name: "F", Constraint: "any"}}, Params: []Param{{Type: "F"}}, Wait: "none", Package: Path}}},
