@@ -48,7 +48,7 @@ func TestValueRuleIRAgrees(t *testing.T) {
 		seeds = []uint64{*valueIRSeed}
 	}
 	table := map[string]string{}
-	fills := 0 // the expected extra copy calls (valueRuleCount.fills)
+	fills := 0   // the expected extra copy calls (valueRuleCount.fills)
 	inlined := 0 // the text's copies in inlined frames (valueRuleCount.inlined)
 	for _, seed := range seeds {
 		src, cells := valueIRProgram(seed)
