@@ -357,7 +357,7 @@ func (b *irBuilder) updateCall(s *syntax.AssignStmt, v *check.Var, i int) ([]*ir
 		e.X = addr
 	case e.K == "call" && fd.method == nil:
 		at := j
-		if !fd.pure {
+		if !fd.envFree {
 			at++
 		}
 		if at >= len(e.Args) || !isLocal(e.Args[at]) {
@@ -407,14 +407,14 @@ func (st *irState) updateWorker(b *irBuilder, fd *funcDecl, params []*check.Var,
 			recv = "(" + pn + " " + typ + ") "
 			locals[i] = local
 			local++
-			if !fd.pure {
+			if !fd.envFree {
 				env = local
 				heads = append(heads, b.names.alloc("env")+" *"+b.l.env())
 				local++
 			}
 			continue
 		}
-		if i == 0 && !fd.pure {
+		if i == 0 && !fd.envFree {
 			env = local
 			heads = append(heads, b.names.alloc("env")+" *"+b.l.env())
 			local++
