@@ -91,9 +91,8 @@ func (l *lowerer) nameAll() {
 	l.pkgName(pkgKey{"init", nil}, "ergoInit")
 	l.pkgName(pkgKey{"machine graphs", nil}, "ergoMachineGraph") // machine.go, graphAccessor
 	l.pkgName(pkgKey{"machine pair", nil}, "ergoMachinePair")
-	l.pkgName(pkgKey{"constraint", check.SetOrdered}, "ergoOrdered")
-	l.pkgName(pkgKey{"constraint", check.SetNumber}, "ergoNumber")
 	libs := l.libraries()
+	l.reserveTypeSets(append([]*check.Package{l.pkg}, libs...)) // ir_typeset.go
 	l.hostImportNames(append([]*check.Package{l.pkg}, libs...))
 	for _, p := range libs {
 		for _, tn := range l.canon.types(p) {
@@ -111,12 +110,12 @@ func (l *lowerer) nameAll() {
 			l.pkgName(pkgKey{"func", f}, f.Name)
 		}
 	}
-	l.markEntryWrites(append([]*check.Package{l.pkg}, libs...))                   // moveout.go, V9: before any copy is decided
-	l.reserveOwned(append([]*check.Package{l.pkg}, libs...))                      // values.go, V5
-	l.reserveKnown(append([]*check.Package{l.pkg}, libs...))                      // known.go
-	l.reserveDropped(append([]*check.Package{l.pkg}, libs...))                    // drop.go
-	l.reserveSlots(append([]*check.Package{l.pkg}, libs...))                      // slot.go
-	l.reserveSpecs(append([]*check.Package{l.pkg}, libs...), l.sourcedMachines()) // record.go
+	l.markEntryWrites(append([]*check.Package{l.pkg}, libs...))                                                      // moveout.go, V9: before any copy is decided
+	l.reserveOwned(append([]*check.Package{l.pkg}, libs...))                                                         // values.go, V5
+	l.reserveKnown(append([]*check.Package{l.pkg}, libs...))                                                         // known.go
+	l.reserveDropped(append([]*check.Package{l.pkg}, libs...))                                                       // drop.go
+	l.reserveSlots(append([]*check.Package{l.pkg}, libs...))                                                         // slot.go
+	l.reserveSpecs(append([]*check.Package{l.pkg}, libs...), l.machinesOf(append([]*check.Package{l.pkg}, libs...))) // record.go
 	if valueOwned() {
 		l.pkgName(lineagesKey, "ergoLineages") // handover.go, own-lineage
 	}
@@ -133,9 +132,7 @@ func (l *lowerer) nameAll() {
 			switch d := d.(type) {
 			case *syntax.VarDecl:
 				l.declareName(d)
-				if l.constantLet(p, d) {
-					l.noteLibLet(p, d)
-				}
+				l.noteLibLet(p, d) // reachStdLet, where libLetOnRead
 			case *syntax.ContextDecl:
 				l.declareName(d)
 			}
@@ -233,6 +230,10 @@ func (l *lowerer) nameAll() {
 				continue
 			}
 			generated = append(generated, entry{pkgKey{"adapter", key}, "adapter " + key, base})
+			if c.Cell {
+				// The IR's cell of a direct writer (ir_codec_direct.go).
+				generated = append(generated, entry{pkgKey{"cell of", key}, "cell of " + key, "ergoCellOf" + base})
+			}
 			if prov := l.providerOf(c); prov != nil {
 				for _, f := range provs[prov.to] {
 					generated = append(generated, entry{provSpecKey(f, prov), "spec " + key + " " + f.Pkg.Path + "." + f.Name, provSpecBase(f, prov)})
@@ -269,11 +270,18 @@ func (l *lowerer) nameAll() {
 	l.reserveWires(append([]*check.Package{l.pkg}, libs...), func(key pkgKey, base, sort string) {
 		generated = append(generated, entry{key, sort, base})
 	})
+	reserveGoVars(append([]*check.Package{l.pkg}, libs...), func(key pkgKey, sort, base string) { // ir_govar.go
+		generated = append(generated, entry{key, sort, base})
+	})
 	reservePatterns(append([]*check.Package{l.pkg}, libs...), func(key pkgKey, base string) {
 		generated = append(generated, entry{key, "pattern " + base + " " + key.obj.(string), base})
 	})
 	for _, e := range sortGenerated(generated) {
 		l.pkgName(e.key, e.base)
+	}
+	l.reserveHash() // ir_mapprovider.go
+	if l.ir != nil {
+		l.reserveWitnessValues() // an IR lowering's witness variables (ir_witness.go)
 	}
 	l.nameTests() // the test build's names (tests.go); none in the run build
 	l.prenamed = true

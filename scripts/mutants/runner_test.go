@@ -340,6 +340,9 @@ func TestSrc(t *testing.T) {
 // name two/names.txt holds, as go generate writes drawgen's packages.
 var regenNames = &Regenerate{Dir: "two", Argv: []string{"sh", "-c", `printf 'package two\n\nconst %s = 7\n' "$(cat names.txt)" > names.go`}}
 
+// regenNamesAtRoot is regenNames run from the module root.
+var regenNamesAtRoot = &Regenerate{Dir: ".", Argv: []string{"sh", "-c", `printf 'package two\n\nconst %s = 7\n' "$(cat two/names.txt)" > two/names.go`}}
+
 const srcTool = `package main
 
 import (
@@ -493,6 +496,10 @@ func checkModel(t *testing.T, seed uint64, all bool) {
 		"one/src_test.go": srcTest,
 		"cmd/src/main.go": srcTool,
 		"one/word.txt":    "hi\n",
+		// An init that reads a file of its package's directory, as lower's
+		// std_json_loose_test.go reads testdata: the runner lists the
+		// tests where go test runs them (mutant list-from-root).
+		"one/init_test.go": "package one_test\n\nimport \"os\"\n\nvar _ = mustRead()\n\nfunc mustRead() []byte {\n\tb, err := os.ReadFile(\"word.txt\")\n\tif err != nil {\n\t\tpanic(err)\n\t}\n\treturn b\n}\n",
 		// two/names.go is generated from two/names.txt (regenNames), and
 		// TestNames uses the name it declares.
 		"two/names.txt":     "Seven\n",
@@ -584,6 +591,12 @@ func checkModel(t *testing.T, seed uint64, all bool) {
 		// failure with a step that fails, or with a mutated source that
 		// does not compile, is invalid (batch 23 fallout).
 		{&Mutant{Name: "regen-breaks-build", File: "two/names.txt", From: "Seven", To: "Eight", Killers: []string{"two:TestNames"}, Regenerate: regenNames},
+			expect{status: Killed, killers: []string{"two:TestNames"}, covering: []string{"two:TestNames"}, reason: "build", detail: "killed by build failure after regenerate: two/names_test.go:6:5: undefined: Seven"}},
+		// The same step run from the module root, as `go run
+		// ./scripts/linked` is: restoring it must put the whole copy back,
+		// not remove it (CN, 2026-11-20: rows after it found their files
+		// gone and the copy unrestored).
+		{&Mutant{Name: "regen-at-root-breaks-build", File: "two/names.txt", From: "Seven", To: "Eight", Killers: []string{"two:TestNames"}, Regenerate: regenNamesAtRoot},
 			expect{status: Killed, killers: []string{"two:TestNames"}, covering: []string{"two:TestNames"}, reason: "build", detail: "killed by build failure after regenerate: two/names_test.go:6:5: undefined: Seven"}},
 		{&Mutant{Name: "regen-step-fails", File: "two/names.txt", From: "Seven", To: "Eight", Killers: []string{"two:TestNames"}, Regenerate: &Regenerate{Dir: "two", Argv: []string{"sh", "-c", "exit 3"}}},
 			expect{status: Invalid, detail: "regenerate "}},
@@ -843,6 +856,27 @@ func writeFile(t *testing.T, path, text string) {
 	}
 	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// TestCopyStartsNoMaintenance: the runner's copy is a Git repository whose
+// own configuration turns automatic gc and maintenance off, so no git a
+// test runs in it starts a repack (wf10, 2026-11-19: repacks of the
+// scratch repositories ran 13 and 40 minutes on a nearly full disk). The
+// configuration is read from the copy's file, not through git's
+// environment, which the runner also sets. Mutant:
+// mutants-copy-maintenance-on.
+func TestCopyStartsNoMaintenance(t *testing.T) {
+	dst := t.TempDir()
+	writeFile(t, filepath.Join(dst, "f.go"), "package f\n")
+	if err := commitCopy(dst, []treeFile{{path: "f.go", mode: 0o644, data: []byte("package f\n")}}); err != nil {
+		t.Fatal(err)
+	}
+	config := filepath.Join(dst, ".git", "config")
+	for key, want := range map[string]string{"gc.auto": "0", "maintenance.auto": "false"} {
+		if got := git(t, dst, "config", "--file", config, "--get", key); got != want {
+			t.Errorf("the copy's %s is %q, want %q", key, got, want)
+		}
 	}
 }
 
