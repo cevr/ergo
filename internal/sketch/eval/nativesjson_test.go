@@ -17,7 +17,9 @@ import (
 // events: open's verdict (the offset and rule of a broken text, under
 // random MaxBytes and MaxDepth), a Cursor's every answer along a random
 // walk that keeps the read protocol decode keeps (a value a wrong read
-// left is skipped), and the bytes each Text appender (std json's Text is
+// left is skipped) and breaks it now and then as a hand-written WireRead
+// may (a read, probe, Skip or begin where no More reached an element; More
+// asked twice; End before the last element: misuse), and the bytes each Text appender (std json's Text is
 // Ergo since LR3) adds for the values of a random well-formed run of
 // Writer events, HTML or not. The texts hold every escape, surrogate
 // pairs, lone surrogates, \udcXX bytes, invalid UTF-8, the float strings,
@@ -27,7 +29,8 @@ import (
 //
 // Mutants only it kills (testdata/mutants.json): oracle-o18-json-html-ignored,
 // oracle-o18-json-pair-split, oracle-o18-json-path-index,
-// oracle-o18-json-depth-one-more, oracle-o18-json-tag-any-kind.
+// oracle-o18-json-depth-one-more, oracle-o18-json-tag-any-kind,
+// json-more-ready-ignored.
 func TestJSONAgreesWithRuntime(t *testing.T) {
 	n := 400
 	if testing.Short() {
@@ -218,7 +221,16 @@ func jsonWalk(g jsonGen, ask func(step int, op string) any) {
 				do("Tag")
 				do("Wrong")
 			}
-			for do("More").(bool) {
+			for {
+				if g.r.IntN(6) == 0 {
+					misuse(do, g)
+				}
+				if !do("More").(bool) {
+					break
+				}
+				if g.r.IntN(6) == 0 {
+					do("More") // again before the read: the same element
+				}
 				if begin == "BeginObject" {
 					do("Key")
 				}
@@ -244,6 +256,22 @@ func jsonWalk(g jsonGen, ask func(step int, op string) any) {
 	value(0)
 	do("Kind")
 	do("More")
+}
+
+// misuse is one step a Reader's caller may take where no More reached an
+// element (the prelude's Reader: an element is read after a More that
+// returned true): a read, a probe, a Skip or a begin, then Wrong and
+// Path. Both cursors take nothing and agree on the answers, the path and
+// what the walk reads next (JSON-MORE: the evaluator's tree walk read on
+// where runtime/v1's scanner met the comma).
+func misuse(do func(op string) any, g jsonGen) {
+	ops := []string{"Bool", "Number", "Int", "Uint", "Float", "String", "Skip", "Kind", "TakeNull", "BeginList", "BeginObject"}
+	op := ops[g.r.IntN(len(ops))]
+	if v, ok := do(op).(bool); ok && v && (op == "BeginList" || op == "BeginObject") {
+		do("End") // a begin no More allowed must not open a frame; if it did, close it
+	}
+	do("Wrong")
+	do("Path")
 }
 
 type jsonGen struct{ r *rand.Rand }
