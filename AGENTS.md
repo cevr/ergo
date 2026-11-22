@@ -5,10 +5,10 @@ Read NORTH_STAR.md. Terms are in GLOSSARY.md, language rules in `docs/spec/`, th
 ## Work
 
 - Work in a lane: a copy-on-write workspace of `work`, made and handed back with `scripts/lanework/lanework.sh`, from a base that `work init` made (on the workbox, `/workspaces/ergo`). Check that `work list` names a workspace before cleanup.
-- Implementers never push. The orchestrator merges accepted, gated heads into local `main` and may fast-forward `origin/main`. Other publishing needs the owner's request; an upstream issue may be opened once a minimal repro is confirmed at the pinned and the latest upstream commit.
+- Implementers never push. The orchestrator merges accepted, gated heads into local `main` and may fast-forward `origin/main`. Other publishing needs an explicit request; an upstream issue may be opened once a minimal repro is confirmed at the pinned and the latest upstream commit.
 - A unit hands back on focused checks: its red-first check, its mutants and the affected tests. `./scripts/gate.sh` (the fast tier) and the affected tests run on each merge; the full tier (`--full`), `--merge` and the macOS check run in the verification that closes v1.
 - A verifier comes from the other model family. It proves the change does what its spec says and follows the written rules, and it adds a prior-art section: how Gleam, ReScript, Elixir and the other languages of PRIOR_ART.md solve the same problem, and which lowering paths they use. Machines compare against XState v6.
-- Decide an open choice by NORTH_STAR.md and record which principle decided it. Questions go to the orchestrator; only an irreversible or publishing step waits for the owner. A human-in-the-loop ticket stays open until the owner answers.
+- Decide an open choice by NORTH_STAR.md and record which principle decided it. Questions go to the orchestrator; only an irreversible or publishing step waits for a person. A human-in-the-loop ticket stays open until a person answers it.
 - Fix the cause. An allow row, exception or workaround names the unit that removes it.
 - A performance claim carries its command and counted numbers (instructions, allocations): the ratio to hand-written Go and to the floor, and the unit for any ratio over 1.0. A cache or other reuse starts with a count of how often the work repeats.
 - A command starts as an Api: operations with typed inputs, outputs and failures in the domain package. CLI, MCP and HTTP are transports projected from it in `cmd/<name>`.
