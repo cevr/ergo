@@ -714,8 +714,13 @@ func (c *Cursor) readTag() (string, bool) {
 //
 //ergo:wait none
 func (c *Cursor) More() bool {
-	if !c.waiting() && len(c.frames) > 0 {
-		return true // asked again before a read: the same element
+	// Asked again before a read: the same element. Not after a break
+	// (bad), which ends every frame: a checked TakeNull of "nul" sets bad
+	// and takes nothing, and a decode that goes on (a Value's null case
+	// returns Null whatever TakeNull says) would get the same element
+	// forever, a list growing without bound (TestJSONStreamAgrees, 892).
+	if !c.bad && !c.waiting() && len(c.frames) > 0 {
+		return true
 	}
 	if c.check {
 		return c.moreChecked()

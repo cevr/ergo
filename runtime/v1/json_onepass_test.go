@@ -23,7 +23,11 @@ import (
 // "_tag". A failing seed prints the text, both answers and the replay
 // command.
 //
-// Mutants only it kills (testdata/mutants.json): the jvd-* rows.
+// A walk that runs out of steps is reported as hung even when the text
+// is not JSON: a decode that never returns has no Malformed to give.
+//
+// Mutants only it kills (testdata/mutants.json): the jvd-* rows,
+// json-more-bad-repeats.
 func TestJSONOnePassAgreesWithOpen(t *testing.T) {
 	n := 4000
 	if testing.Short() {
@@ -118,6 +122,11 @@ func onePassChecked(text string, maxBytes, maxDepth int, walk uint64) (out strin
 	}()
 	got := onePassWalk(c, walk)
 	bad = c.bad
+	if strings.HasPrefix(got, "hung") {
+		// A walk that never ends is a decode that never returns: no
+		// Malformed from JSONSettle answers for it (JSON-MORE r3).
+		return got, bad
+	}
 	if err := JSONSettle(c); err != nil {
 		return onePassMalformed(err), bad
 	}
