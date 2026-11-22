@@ -71,13 +71,11 @@ func Fold[T, A comparable](b Box[T], z A, f func(acc A, x T) A) A { z }`,
 		"Box.Fold's type parameter A is comparable, and Foldable.Fold's A is unconstrained"},
 }
 
-// TestGenericOperations: a function over a constraint-only operation type
-// runs at two providers, with the operation's type argument inferred
-// (Sum) and written (Show), and it lowers as plain copies: the lowered Go
-// declares no interface for Foldable (roles.md R1, Lowering). The
-// refusals are the checker's. It builds Go because the claim is that the
-// per-instance copies compile and run.
-func TestGenericOperations(t *testing.T) {
+// TestGenericOperationRefusals: the checker refuses a value of a
+// constraint-only operation type and a provider whose own type
+// parameters differ from the operation's in count or constraint (types.md,
+// Interface assignability 8). In process: the checker's diagnostics.
+func TestGenericOperationRefusals(t *testing.T) {
 	base := strings.SplitN(genericOpSource, "func Sum[", 2)[0]
 	for _, tc := range genericOpRefusals {
 		o := lowerSource("genop_"+strings.ReplaceAll(tc.name, " ", "_"), base+"\n"+tc.decls+"\n\nfunc main() {}\n", true)
@@ -91,6 +89,15 @@ func TestGenericOperations(t *testing.T) {
 			t.Errorf("%s: want a diagnostic containing %q; got %q (err %v)", tc.name, tc.want, got, o.err)
 		}
 	}
+}
+
+// TestGenericOperations: a function over a constraint-only operation type
+// runs at two providers, with the operation's type argument inferred
+// (Sum) and written (Show), and it lowers as plain copies: the lowered Go
+// declares no interface for Foldable (roles.md R1, Lowering). It builds
+// Go because the claim is that the per-instance copies compile and run.
+func TestGenericOperations(t *testing.T) {
+	needsBuild(t)
 	o := mustLower(t, "genop", genericOpSource)
 	for _, f := range o.files {
 		if text := string(f.Data); strings.Contains(text, "Foldable interface") || strings.Contains(text, "type Foldable") {
@@ -98,7 +105,6 @@ func TestGenericOperations(t *testing.T) {
 		}
 	}
 	typecheckGo(t, []*lowered{o})
-	needsBuild(t)
 	exes := buildAll(t, []*lowered{o}, true)
 	if exes == nil {
 		return
