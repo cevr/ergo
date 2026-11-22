@@ -1,0 +1,42 @@
+> submit -id=c3 -run=build -stages=2
+  taken as c3 at log position 1
+  build: submitted (stages: 2)
+  build: started
+  build: stage 1 failed
+> submit -id=c4 -run=docs -stages=1
+  taken as c4 at log position 3
+  docs: submitted (stages: 1)
+> board
+  queued: docs
+  running: -
+  failing: build
+  passed: -
+  stopped: -
+> cancel -id=c6 -run=docs -why="no longer needed"
+  taken as c6 at log position 4
+  docs: cancelled: no longer needed
+  ! docs was cancelled: no longer needed
+> retry -id=c7 -run=build -stage=1
+  refused: WrongStage: {"_tag":"WrongStage","expected":0,"got":1}
+> retry -id=c8 -run=build -stage=0
+  taken as c8 at log position 5
+  build: stage 1 is tried again
+  build: stage 1 passed
+  build: stage 2 passed
+  build: finished
+  ! build passed
+> board
+  queued: -
+  running: -
+  failing: -
+  passed: build
+  stopped: docs
+> cancel -id=c10 -run=ghost -why=x
+  refused: NoSuchRun: {"_tag":"NoSuchRun","run":"ghost"}
+> submit -id=c11 -run=huge -stages=12
+  refused: BadLength: {"_tag":"BadLength","stages":12}
+> submit -id=c12 -run=build -stages=1
+  refused: Closed: {"_tag":"Closed","status":"passed"}
+> run-of -- docs
+  cancelled (no longer needed)
+the runner ran 3 tries
