@@ -200,14 +200,14 @@ func line(s string) string {
 	s + "\n"
 }
 
-// failed is the Output of a typed failure, from its tagged JSON: on
+// failed is the Output of a typed failure tag, from its tagged JSON: on
 // standard output with --json, else its tag and JSON on standard error;
 // the status the policy gives it.
-func failed(asJSON bool, tagged string, status int) Output {
+func failed(asJSON bool, tag string, tagged string, status int) Output {
 	if asJSON {
 		Output{Out: tagged + "\n", Err: "", Code: status}
 	} else {
-		Output{Out: "", Err: rpc.TagOf(tagged) + ": " + tagged + "\n", Code: status}
+		Output{Out: "", Err: tag + ": " + tagged + "\n", Code: status}
 	}
 }
 
@@ -251,17 +251,17 @@ func Show(o pipelineapi.Outcome, asJSON bool, p Policy) Output {
 		let status = p.Code(rejected.Failure)
 		match rejected.Failure {
 		case pipelineapi.WrongState as failure:
-			failed(asJSON, rpc.Tagged("WrongState", rpc.Encode(failure.E)), status)
+			failed(asJSON, "WrongState", rpc.Tagged("WrongState", rpc.Encode(failure.E)), status)
 		case pipelineapi.WrongStage as failure:
-			failed(asJSON, rpc.Tagged("WrongStage", rpc.Encode(failure.E)), status)
+			failed(asJSON, "WrongStage", rpc.Tagged("WrongStage", rpc.Encode(failure.E)), status)
 		case pipelineapi.Closed as failure:
-			failed(asJSON, rpc.Tagged("Closed", rpc.Encode(failure.E)), status)
+			failed(asJSON, "Closed", rpc.Tagged("Closed", rpc.Encode(failure.E)), status)
 		case pipelineapi.BadLength as failure:
-			failed(asJSON, rpc.Tagged("BadLength", rpc.Encode(failure.E)), status)
+			failed(asJSON, "BadLength", rpc.Tagged("BadLength", rpc.Encode(failure.E)), status)
 		case pipelineapi.NoSuchRun as failure:
-			failed(asJSON, rpc.Tagged("NoSuchRun", rpc.Encode(failure.E)), status)
+			failed(asJSON, "NoSuchRun", rpc.Tagged("NoSuchRun", rpc.Encode(failure.E)), status)
 		case pipelineapi.Unavailable as failure:
-			failed(asJSON, rpc.Tagged("Unavailable", rpc.Encode(failure.E)), status)
+			failed(asJSON, "Unavailable", rpc.Tagged("Unavailable", rpc.Encode(failure.E)), status)
 		}
 	}
 }

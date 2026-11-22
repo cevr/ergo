@@ -755,14 +755,14 @@ func line(s string) string {
 	s + "\n"
 }
 
-// failed is the Output of a typed failure, from its tagged JSON: on
+// failed is the Output of a typed failure tag, from its tagged JSON: on
 // standard output with --json, else its tag and JSON on standard error;
 // the status the policy gives it.
-func failed(asJSON bool, tagged string, status int) Output {
+func failed(asJSON bool, tag string, tagged string, status int) Output {
 	if asJSON {
 		Output{Out: tagged + "\n", Err: "", Code: status}
 	} else {
-		Output{Out: "", Err: rpc.TagOf(tagged) + ": " + tagged + "\n", Code: status}
+		Output{Out: "", Err: tag + ": " + tagged + "\n", Code: status}
 	}
 }
 
@@ -783,7 +783,11 @@ func Show(o workapi.Outcome, asJSON bool, p Policy) Output {
 		match done.Reply {
 		case workapi.InitReply as reply:
 			let v = reply.Value
-			answer(asJSON, "\(v)", rpc.Encode(v))
+			if asJSON {
+				answer(true, "", rpc.Encode(v))
+			} else {
+				answer(false, "\(v)", "")
+			}
 		case workapi.NewReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
@@ -834,7 +838,11 @@ func Show(o workapi.Outcome, asJSON bool, p Policy) Output {
 			answer(asJSON, encoded, encoded)
 		case workapi.EnvReply as reply:
 			let v = reply.Value
-			answer(asJSON, "\(v)", rpc.Encode(v))
+			if asJSON {
+				answer(true, "", rpc.Encode(v))
+			} else {
+				answer(false, "\(v)", "")
+			}
 		case workapi.MergeFileReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
@@ -865,7 +873,11 @@ func Show(o workapi.Outcome, asJSON bool, p Policy) Output {
 			answer(asJSON, encoded, encoded)
 		case workapi.RefreshReply as reply:
 			let v = reply.Value
-			answer(asJSON, "\(v)", rpc.Encode(v))
+			if asJSON {
+				answer(true, "", rpc.Encode(v))
+			} else {
+				answer(false, "\(v)", "")
+			}
 		case workapi.CloneReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
@@ -884,98 +896,106 @@ func Show(o workapi.Outcome, asJSON bool, p Policy) Output {
 			answer(asJSON, encoded, encoded)
 		case workapi.ShellInitReply as reply:
 			let v = reply.Value
-			answer(asJSON, "\(v)", rpc.Encode(v))
+			if asJSON {
+				answer(true, "", rpc.Encode(v))
+			} else {
+				answer(false, "\(v)", "")
+			}
 		case workapi.ImportRiftReply as reply:
 			let v = reply.Value
-			answer(asJSON, "\(v)", rpc.Encode(v))
+			if asJSON {
+				answer(true, "", rpc.Encode(v))
+			} else {
+				answer(false, "\(v)", "")
+			}
 		}
 	case workapi.Rejected as rejected:
 		let status = p.Code(rejected.Failure)
 		match rejected.Failure {
 		case workapi.BadConfig as failure:
-			failed(asJSON, rpc.Tagged("BadConfig", rpc.Encode(failure.E)), status)
+			failed(asJSON, "BadConfig", rpc.Tagged("BadConfig", rpc.Encode(failure.E)), status)
 		case workapi.Unkept as failure:
-			failed(asJSON, rpc.Tagged("Unkept", rpc.Encode(failure.E)), status)
+			failed(asJSON, "Unkept", rpc.Tagged("Unkept", rpc.Encode(failure.E)), status)
 		case workapi.Denied as failure:
-			failed(asJSON, rpc.Tagged("Denied", rpc.Encode(failure.E)), status)
+			failed(asJSON, "Denied", rpc.Tagged("Denied", rpc.Encode(failure.E)), status)
 		case workapi.Failed as failure:
-			failed(asJSON, rpc.Tagged("Failed", rpc.Encode(failure.E)), status)
+			failed(asJSON, "Failed", rpc.Tagged("Failed", rpc.Encode(failure.E)), status)
 		case workapi.HookFailed as failure:
-			failed(asJSON, rpc.Tagged("HookFailed", rpc.Encode(failure.E)), status)
+			failed(asJSON, "HookFailed", rpc.Tagged("HookFailed", rpc.Encode(failure.E)), status)
 		case workapi.NoBase as failure:
-			failed(asJSON, rpc.Tagged("NoBase", rpc.Encode(failure.E)), status)
+			failed(asJSON, "NoBase", rpc.Tagged("NoBase", rpc.Encode(failure.E)), status)
 		case workapi.BadName as failure:
-			failed(asJSON, rpc.Tagged("BadName", rpc.Encode(failure.E)), status)
+			failed(asJSON, "BadName", rpc.Tagged("BadName", rpc.Encode(failure.E)), status)
 		case workapi.NameTaken as failure:
-			failed(asJSON, rpc.Tagged("NameTaken", rpc.Encode(failure.E)), status)
+			failed(asJSON, "NameTaken", rpc.Tagged("NameTaken", rpc.Encode(failure.E)), status)
 		case workapi.NoWorkspace as failure:
-			failed(asJSON, rpc.Tagged("NoWorkspace", rpc.Encode(failure.E)), status)
+			failed(asJSON, "NoWorkspace", rpc.Tagged("NoWorkspace", rpc.Encode(failure.E)), status)
 		case workapi.NoRevision as failure:
-			failed(asJSON, rpc.Tagged("NoRevision", rpc.Encode(failure.E)), status)
+			failed(asJSON, "NoRevision", rpc.Tagged("NoRevision", rpc.Encode(failure.E)), status)
 		case workapi.Diverged as failure:
-			failed(asJSON, rpc.Tagged("Diverged", rpc.Encode(failure.E)), status)
+			failed(asJSON, "Diverged", rpc.Tagged("Diverged", rpc.Encode(failure.E)), status)
 		case workapi.CopyRefused as failure:
-			failed(asJSON, rpc.Tagged("CopyRefused", rpc.Encode(failure.E)), status)
+			failed(asJSON, "CopyRefused", rpc.Tagged("CopyRefused", rpc.Encode(failure.E)), status)
 		case workapi.NotSameVolume as failure:
-			failed(asJSON, rpc.Tagged("NotSameVolume", rpc.Encode(failure.E)), status)
+			failed(asJSON, "NotSameVolume", rpc.Tagged("NotSameVolume", rpc.Encode(failure.E)), status)
 		case workapi.Unsupported as failure:
-			failed(asJSON, rpc.Tagged("Unsupported", rpc.Encode(failure.E)), status)
+			failed(asJSON, "Unsupported", rpc.Tagged("Unsupported", rpc.Encode(failure.E)), status)
 		case workapi.Exists as failure:
-			failed(asJSON, rpc.Tagged("Exists", rpc.Encode(failure.E)), status)
+			failed(asJSON, "Exists", rpc.Tagged("Exists", rpc.Encode(failure.E)), status)
 		case workapi.Missing as failure:
-			failed(asJSON, rpc.Tagged("Missing", rpc.Encode(failure.E)), status)
+			failed(asJSON, "Missing", rpc.Tagged("Missing", rpc.Encode(failure.E)), status)
 		case workapi.NoSpace as failure:
-			failed(asJSON, rpc.Tagged("NoSpace", rpc.Encode(failure.E)), status)
+			failed(asJSON, "NoSpace", rpc.Tagged("NoSpace", rpc.Encode(failure.E)), status)
 		case workapi.CloneFailed as failure:
-			failed(asJSON, rpc.Tagged("CloneFailed", rpc.Encode(failure.E)), status)
+			failed(asJSON, "CloneFailed", rpc.Tagged("CloneFailed", rpc.Encode(failure.E)), status)
 		case workapi.VcsFailed as failure:
-			failed(asJSON, rpc.Tagged("VcsFailed", rpc.Encode(failure.E)), status)
+			failed(asJSON, "VcsFailed", rpc.Tagged("VcsFailed", rpc.Encode(failure.E)), status)
 		case workapi.Locked as failure:
-			failed(asJSON, rpc.Tagged("Locked", rpc.Encode(failure.E)), status)
+			failed(asJSON, "Locked", rpc.Tagged("Locked", rpc.Encode(failure.E)), status)
 		case workapi.Busy as failure:
-			failed(asJSON, rpc.Tagged("Busy", rpc.Encode(failure.E)), status)
+			failed(asJSON, "Busy", rpc.Tagged("Busy", rpc.Encode(failure.E)), status)
 		case workapi.RiftUnread as failure:
-			failed(asJSON, rpc.Tagged("RiftUnread", rpc.Encode(failure.E)), status)
+			failed(asJSON, "RiftUnread", rpc.Tagged("RiftUnread", rpc.Encode(failure.E)), status)
 		case workapi.NotHeld as failure:
-			failed(asJSON, rpc.Tagged("NotHeld", rpc.Encode(failure.E)), status)
+			failed(asJSON, "NotHeld", rpc.Tagged("NotHeld", rpc.Encode(failure.E)), status)
 		case workapi.IdMismatch as failure:
-			failed(asJSON, rpc.Tagged("IdMismatch", rpc.Encode(failure.E)), status)
+			failed(asJSON, "IdMismatch", rpc.Tagged("IdMismatch", rpc.Encode(failure.E)), status)
 		case workapi.HasDescendants as failure:
-			failed(asJSON, rpc.Tagged("HasDescendants", rpc.Encode(failure.E)), status)
+			failed(asJSON, "HasDescendants", rpc.Tagged("HasDescendants", rpc.Encode(failure.E)), status)
 		case workapi.BadAge as failure:
-			failed(asJSON, rpc.Tagged("BadAge", rpc.Encode(failure.E)), status)
+			failed(asJSON, "BadAge", rpc.Tagged("BadAge", rpc.Encode(failure.E)), status)
 		case workapi.NotHere as failure:
-			failed(asJSON, rpc.Tagged("NotHere", rpc.Encode(failure.E)), status)
+			failed(asJSON, "NotHere", rpc.Tagged("NotHere", rpc.Encode(failure.E)), status)
 		case workapi.Detached as failure:
-			failed(asJSON, rpc.Tagged("Detached", rpc.Encode(failure.E)), status)
+			failed(asJSON, "Detached", rpc.Tagged("Detached", rpc.Encode(failure.E)), status)
 		case workapi.NotFastForward as failure:
-			failed(asJSON, rpc.Tagged("NotFastForward", rpc.Encode(failure.E)), status)
+			failed(asJSON, "NotFastForward", rpc.Tagged("NotFastForward", rpc.Encode(failure.E)), status)
 		case workapi.Moved as failure:
-			failed(asJSON, rpc.Tagged("Moved", rpc.Encode(failure.E)), status)
+			failed(asJSON, "Moved", rpc.Tagged("Moved", rpc.Encode(failure.E)), status)
 		case workapi.BadRequest as failure:
-			failed(asJSON, rpc.Tagged("BadRequest", rpc.Encode(failure.E)), status)
+			failed(asJSON, "BadRequest", rpc.Tagged("BadRequest", rpc.Encode(failure.E)), status)
 		case workapi.NoRecord as failure:
-			failed(asJSON, rpc.Tagged("NoRecord", rpc.Encode(failure.E)), status)
+			failed(asJSON, "NoRecord", rpc.Tagged("NoRecord", rpc.Encode(failure.E)), status)
 		case workapi.BadRecord as failure:
-			failed(asJSON, rpc.Tagged("BadRecord", rpc.Encode(failure.E)), status)
+			failed(asJSON, "BadRecord", rpc.Tagged("BadRecord", rpc.Encode(failure.E)), status)
 		case workapi.Dirty as failure:
-			failed(asJSON, rpc.Tagged("Dirty", rpc.Encode(failure.E)), status)
+			failed(asJSON, "Dirty", rpc.Tagged("Dirty", rpc.Encode(failure.E)), status)
 		case workapi.Conflicted as failure:
-			failed(asJSON, rpc.Tagged("Conflicted", rpc.Encode(failure.E)), status)
+			failed(asJSON, "Conflicted", rpc.Tagged("Conflicted", rpc.Encode(failure.E)), status)
 		case workapi.BadClass as failure:
-			failed(asJSON, rpc.Tagged("BadClass", rpc.Encode(failure.E)), status)
+			failed(asJSON, "BadClass", rpc.Tagged("BadClass", rpc.Encode(failure.E)), status)
 		case workapi.MergeConflict as failure:
-			failed(asJSON, rpc.Tagged("MergeConflict", rpc.Encode(failure.E)), status)
+			failed(asJSON, "MergeConflict", rpc.Tagged("MergeConflict", rpc.Encode(failure.E)), status)
 		case workapi.NotFound as failure:
-			failed(asJSON, rpc.Tagged("NotFound", rpc.Encode(failure.E)), status)
+			failed(asJSON, "NotFound", rpc.Tagged("NotFound", rpc.Encode(failure.E)), status)
 		case workapi.Untrusted as failure:
-			failed(asJSON, rpc.Tagged("Untrusted", rpc.Encode(failure.E)), status)
+			failed(asJSON, "Untrusted", rpc.Tagged("Untrusted", rpc.Encode(failure.E)), status)
 		case workapi.DeriveFailed as failure:
-			failed(asJSON, rpc.Tagged("DeriveFailed", rpc.Encode(failure.E)), status)
+			failed(asJSON, "DeriveFailed", rpc.Tagged("DeriveFailed", rpc.Encode(failure.E)), status)
 		case workapi.DepsFailed as failure:
-			failed(asJSON, rpc.Tagged("DepsFailed", rpc.Encode(failure.E)), status)
+			failed(asJSON, "DepsFailed", rpc.Tagged("DepsFailed", rpc.Encode(failure.E)), status)
 		case workapi.PluginRefused as failure:
-			failed(asJSON, rpc.Tagged("PluginRefused", rpc.Encode(failure.E)), status)
+			failed(asJSON, "PluginRefused", rpc.Tagged("PluginRefused", rpc.Encode(failure.E)), status)
 		}
 	}
 }
