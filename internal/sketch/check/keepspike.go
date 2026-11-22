@@ -18,6 +18,8 @@ package check
 //     into the result (checkKeepBodies).
 
 import (
+	"fmt"
+	"os"
 	"strings"
 
 	"ergo.local/prototype/internal/sketch/syntax"
@@ -119,11 +121,172 @@ func (w *ownWalk) keepLoans(x *syntax.CallExpr) []resourceLoan {
 	return out
 }
 
+// ---- census (ERGO_KEEP_CENSUS=1): the spread of B over a tree ----
+//
+// For every function with a body and every parameter whose type is an
+// operation type (a provider value, which is what a resource converts to),
+// classify the parameter by the body rule above, as if it said keep:
+// 0 it is only lent (op calls, lent arguments, with entries): no keep;
+// 1 it flows only into the result: B's keep expresses it;
+// 2 it flows elsewhere (a mut argument, a task, a callee that keeps it
+// elsewhere, a field write): B's result-only keep cannot express it.
+// A callee's parameter class is the census's own (a fixpoint within the
+// package, earlier packages' classes kept by key); an unknown callee
+// parameter of an escaping type counts as 2. Each package prints one
+// line per classified parameter to stderr: keep-census PKG FUNC PARAM CLASS.
+
+var (
+	keepCensusOn = os.Getenv("ERGO_KEEP_CENSUS") != ""
+	keepCensus   = map[string]int{}
+)
+
+func censusKey(f *Func, i int) string {
+	first := ""
+	if f.Sig != nil && len(f.Sig.Params) > 0 {
+		first = fmt.Sprint(f.Sig.Params[0].Type)
+	}
+	path := ""
+	if f.Pkg != nil {
+		path = f.Pkg.Path
+	}
+	return fmt.Sprintf("%s.%s(%s)#%d", path, f.Name, first, i)
+}
+
+// censusClass is the census class of parameter i of the call k.
+func censusClass(k *Call, i int) (int, bool) {
+	if k == nil || k.Kind != CallFunc || k.Func == nil {
+		return 0, false
+	}
+	c, ok := keepCensus[censusKey(k.Func, i)]
+	return c, ok
+}
+
+// censusKeeps reports whether the census found parameter i of k kept in
+// its result only.
+func censusKeeps(k *Call, i int) bool {
+	class, ok := censusClass(k, i)
+	return ok && class == 1
+}
+
+func (c *checker) censusParam(t Type) bool {
+	if t == nil || isHostNamed(t) || c.holdsResource(t) {
+		return false
+	}
+	if _, ok := t.(*TypeParam); ok {
+		return false
+	}
+	_, ok := under(t).(*Interface)
+	return ok
+}
+
+func (c *checker) keepCensusRun() {
+	type site struct {
+		fn *Func
+		fd *syntax.FuncDecl
+		f  *fileInfo
+		i  int
+	}
+	var sites []site
+	for _, f := range c.files {
+		for _, d := range f.syntax.Decls {
+			fd, ok := d.(*syntax.FuncDecl)
+			if !ok || fd.Body == nil || fd.Name == nil {
+				continue
+			}
+			fn, _ := c.pkg.Info.Defs[fd.Name].(*Func)
+			if fn == nil || fn.Sig == nil {
+				continue
+			}
+			for i, p := range fn.Sig.Params {
+				if c.censusParam(p.Type) {
+					sites = append(sites, site{fn, fd, f, i})
+				}
+			}
+		}
+	}
+	for round := 0; round < 6; round++ {
+		changed := false
+		for _, s := range sites {
+			c.cur = s.f
+			kb := c.newKeepBody(s.fd, s.fn, []int{s.i})
+			kb.census = true
+			kb.run(false)
+			class := 0
+			switch {
+			case kb.escapes > 0:
+				class = 2
+			case kb.toResult:
+				class = 1
+			}
+			k := censusKey(s.fn, s.i)
+			if old, ok := keepCensus[k]; !ok || old != class {
+				keepCensus[k] = class
+				changed = true
+			}
+		}
+		if !changed {
+			break
+		}
+	}
+	for _, s := range sites {
+		fmt.Fprintf(os.Stderr, "keep-census\t%s\t%s\t%s\t%d\n", c.pkg.Path, s.fn.Name, s.fn.Sig.Params[s.i].Name, keepCensus[censusKey(s.fn, s.i)])
+	}
+}
+
+func (c *checker) newKeepBody(fd *syntax.FuncDecl, fn *Func, ks []int) *keepBody {
+	kb := &keepBody{c: c, body: fd.Body, parent: map[syntax.Node]syntax.Node{}, tainted: map[*Var]bool{}}
+	var walk func(n, p syntax.Node)
+	walk = func(n, p syntax.Node) {
+		kb.parent[n] = p
+		syntax.Inspect(n, func(ch syntax.Node) bool {
+			if ch == n {
+				return true
+			}
+			if ch != nil {
+				walk(ch, n)
+			}
+			return false
+		})
+	}
+	walk(fd.Body, nil)
+	for _, k := range ks {
+		if k < len(fn.Sig.Params) {
+			kb.tainted[fn.Sig.Params[k]] = true
+		}
+	}
+	for id, obj := range c.pkg.Info.Defs {
+		if v, ok := obj.(*Var); ok && v.param && id.Pos() >= fd.Pos() && id.End() <= fd.Body.Pos() {
+			for _, k := range ks {
+				if k < len(fn.Sig.Params) && fn.Sig.Params[k].Name == v.Name {
+					kb.tainted[v] = true
+				}
+			}
+		}
+	}
+	return kb
+}
+
+func (kb *keepBody) run(report bool) {
+	for range 4 { // a fixpoint over lets of tainted values
+		kb.grew = false
+		kb.scan(false)
+		if !kb.grew {
+			break
+		}
+	}
+	kb.escapes, kb.toResult = 0, false
+	kb.scan(report)
+}
+
 // checkKeepBodies applies rule 3 to every function of the package with a
 // keep parameter and a body.
 func (c *checker) checkKeepBodies() {
 	saved := c.cur
 	defer func() { c.cur = saved }()
+	if keepCensusOn {
+		c.keepCensusRun()
+		return
+	}
 	for _, f := range c.files {
 		c.cur = f
 		for _, d := range f.syntax.Decls {
@@ -136,44 +299,7 @@ func (c *checker) checkKeepBodies() {
 			if len(ks) == 0 || fn.Sig == nil {
 				continue
 			}
-			kb := &keepBody{c: c, body: fd.Body, parent: map[syntax.Node]syntax.Node{}, tainted: map[*Var]bool{}}
-			var walk func(n, p syntax.Node)
-			walk = func(n, p syntax.Node) {
-				kb.parent[n] = p
-				syntax.Inspect(n, func(ch syntax.Node) bool {
-					if ch == n {
-						return true
-					}
-					if ch != nil {
-						walk(ch, n)
-					}
-					return false
-				})
-			}
-			walk(fd.Body, nil)
-			for _, k := range ks {
-				if k < len(fn.Sig.Params) {
-					kb.tainted[fn.Sig.Params[k]] = true
-				}
-			}
-			// The parameters' Vars in the body are the declared ones.
-			for id, obj := range c.pkg.Info.Defs {
-				if v, ok := obj.(*Var); ok && v.param && id.Pos() >= fd.Pos() && id.End() <= fd.Body.Pos() {
-					for _, k := range ks {
-						if k < len(fn.Sig.Params) && fn.Sig.Params[k].Name == v.Name {
-							kb.tainted[v] = true
-						}
-					}
-				}
-			}
-			for range 4 { // a fixpoint over lets of tainted values
-				kb.grew = false
-				kb.scan(false)
-				if !kb.grew {
-					break
-				}
-			}
-			kb.scan(true)
+			c.newKeepBody(fd, fn, ks).run(true)
 		}
 	}
 }
@@ -186,6 +312,22 @@ type keepBody struct {
 	grew    bool
 	report  bool
 	seen    map[syntax.Node]bool
+	// census: classify instead of report; escapes counts refused uses,
+	// toResult whether a use reached the result.
+	census   bool
+	escapes  int
+	toResult bool
+}
+
+// lentTo reports whether the census knows parameter i of k only lends.
+func (kb *keepBody) lentTo(k *Call, i int, pt Type) bool {
+	if !kb.census {
+		return false
+	}
+	if class, ok := censusClass(k, i); ok {
+		return class == 0
+	}
+	return nonEscaping(pt)
 }
 
 func (kb *keepBody) scan(report bool) {
@@ -213,7 +355,8 @@ func (kb *keepBody) scan(report bool) {
 }
 
 func (kb *keepBody) refuse(at syntax.Node, name string) {
-	if kb.report {
+	kb.escapes++
+	if kb.report && !kb.census {
 		kb.c.errorf(at, CodeType, keepBodyText, name)
 	}
 }
@@ -260,8 +403,11 @@ func (kb *keepBody) use(e syntax.Node, name string) {
 		case k == nil:
 			kb.refuse(e, name)
 		case k.Kind == CallFunc && k.Recv != nil:
-			if keepCallParam(k, 0) || isAppend(k.Func) {
+			if keepCallParam(k, 0) || isAppend(k.Func) || kb.census && censusKeeps(k, 0) {
 				kb.use(call, name)
+				return
+			}
+			if k.Func != nil && k.Func.Sig != nil && len(k.Func.Sig.Params) > 0 && kb.lentTo(k, 0, k.Func.Sig.Params[0].Type) {
 				return
 			}
 			kb.refuse(e, name)
@@ -281,8 +427,15 @@ func (kb *keepBody) use(e syntax.Node, name string) {
 			if k != nil {
 				param = idx + argParam(k, 0)
 			}
-			if keepCallParam(k, param) || k != nil && k.Kind == CallFunc && isAppend(k.Func) {
+			if keepCallParam(k, param) || k != nil && k.Kind == CallFunc && isAppend(k.Func) || kb.census && censusKeeps(k, param) {
 				kb.use(p, name)
+				return
+			}
+			var pt Type
+			if k != nil && k.Kind == CallFunc && k.Func != nil && k.Func.Sig != nil && param < len(k.Func.Sig.Params) {
+				pt = k.Func.Sig.Params[param].Type
+			}
+			if kb.lentTo(k, param, pt) {
 				return
 			}
 		}
@@ -317,7 +470,9 @@ func (kb *keepBody) use(e syntax.Node, name string) {
 	case *syntax.ReturnStmt:
 		if kb.inLit(p) {
 			kb.refuse(e, name)
+			return
 		}
+		kb.toResult = true
 	case *syntax.ExprStmt:
 		b, ok := kb.parent[p].(*syntax.BlockStmt)
 		if !ok || len(b.List) == 0 || b.List[len(b.List)-1] != syntax.Stmt(p) {
@@ -325,6 +480,7 @@ func (kb *keepBody) use(e syntax.Node, name string) {
 			return
 		}
 		if b == kb.body {
+			kb.toResult = true
 			return // the function's result
 		}
 		switch q := kb.parent[b].(type) {
