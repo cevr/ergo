@@ -1,0 +1,19 @@
+// Design C, compile-time rows: the owner (res.Owned) keeps the ordinary
+// ownership rules; the handle is plain data and nothing checks it.
+
+import probes/res
+
+// W1/W5 the owner used (closed again) after its close.
+func W1AfterClose() {
+	let o, _ = res.Share(1)
+	o.Close()
+	o.Close()
+}
+
+// W5b the handle "closed": a handle has no Close; closing it is no
+// operation at all (it is not a resource).
+func W2HandleAfterCloseCompiles() int fails res.Unavailable {
+	let o, h = res.Share(1)
+	o.Close()
+	try h.Get()
+}

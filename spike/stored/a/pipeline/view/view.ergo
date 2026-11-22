@@ -148,7 +148,6 @@ func runText(r run.Run) string {
 
 // View is the view of the screen on the Pipeline in force: the view a host shows.
 func View(f mut ui.Frame[screen.Signal], s screen.Screen) needs pipeline.Pipeline { Board(f, s) }
-}
 
 // ReplyIsShown: the view of a screen whose last command got reply shows a
 // line that says so: "took ID at POSITION" for a receipt, "refused: " and
