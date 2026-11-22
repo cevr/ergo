@@ -27,6 +27,8 @@ These apply the order to recurring cases; none reverses it.
 - **Completed owned cleanup** beats **deadline punctuality**: a timeout may wait for cooperative shutdown; an early return needs a surviving owner.
 - **Truthful limits** beat **feature parity**: an unsupported operation is a diagnostic until a provider proves its contract.
 - **Capabilities as services a context provides** beat **built-in providers**.
+- **Measured evidence** beats **familiar names**: similar names and copied tests prove no parity.
+- **Structural correctness** beats **fast move-in-place**: fix the cause.
 
 ## Owner rules
 

@@ -8,7 +8,7 @@
 AGENTS.md	6000	how an agent works in this repository: rules only
 CHANGELOG.md	-	delete: DEL-DEAD
 GLOSSARY.md	-	one definition per term of the language and its tools as built
-NORTH_STAR.md	10000	the principles, their order, the tiebreaks, what stays rejected
+NORTH_STAR.md	10163	the principles, their order, the tiebreaks, what stays rejected
 PRIOR_ART.md	-	index of sources: what Ergo took from each and what it refused
 README.md	-	what Ergo is, the first program, how to build and run it
 benchmarks/**/README.md	-	one benchmark
