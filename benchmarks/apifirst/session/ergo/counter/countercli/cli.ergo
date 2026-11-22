@@ -137,14 +137,14 @@ func line(s string) string {
 	s + "\n"
 }
 
-// failed is the Output of a typed failure, from its tagged JSON: on
+// failed is the Output of a typed failure tag, from its tagged JSON: on
 // standard output with --json, else its tag and JSON on standard error;
 // the status the policy gives it.
-func failed(asJSON bool, tagged string, status int) Output {
+func failed(asJSON bool, tag string, tagged string, status int) Output {
 	if asJSON {
 		Output{Out: tagged + "\n", Err: "", Code: status}
 	} else {
-		Output{Out: "", Err: rpc.TagOf(tagged) + ": " + tagged + "\n", Code: status}
+		Output{Out: "", Err: tag + ": " + tagged + "\n", Code: status}
 	}
 }
 
@@ -165,18 +165,26 @@ func Show(o counterapi.Outcome, asJSON bool, p Policy) Output {
 		match done.Reply {
 		case counterapi.AddReply as reply:
 			let v = reply.Value
-			answer(asJSON, "\(v)", rpc.Encode(v))
+			if asJSON {
+				answer(true, "", rpc.Encode(v))
+			} else {
+				answer(false, "\(v)", "")
+			}
 		case counterapi.GetReply as reply:
 			let v = reply.Value
-			answer(asJSON, "\(v)", rpc.Encode(v))
+			if asJSON {
+				answer(true, "", rpc.Encode(v))
+			} else {
+				answer(false, "\(v)", "")
+			}
 		}
 	case counterapi.Rejected as rejected:
 		let status = p.Code(rejected.Failure)
 		match rejected.Failure {
 		case counterapi.Negative as failure:
-			failed(asJSON, rpc.Tagged("Negative", rpc.Encode(failure.E)), status)
+			failed(asJSON, "Negative", rpc.Tagged("Negative", rpc.Encode(failure.E)), status)
 		case counterapi.Unknown as failure:
-			failed(asJSON, rpc.Tagged("Unknown", rpc.Encode(failure.E)), status)
+			failed(asJSON, "Unknown", rpc.Tagged("Unknown", rpc.Encode(failure.E)), status)
 		}
 	}
 }

@@ -332,14 +332,14 @@ func line(s string) string {
 	s + "\n"
 }
 
-// failed is the Output of a typed failure, from its tagged JSON: on
+// failed is the Output of a typed failure tag, from its tagged JSON: on
 // standard output with --json, else its tag and JSON on standard error;
 // the status the policy gives it.
-func failed(asJSON bool, tagged string, status int) Output {
+func failed(asJSON bool, tag string, tagged string, status int) Output {
 	if asJSON {
 		Output{Out: tagged + "\n", Err: "", Code: status}
 	} else {
-		Output{Out: "", Err: rpc.TagOf(tagged) + ": " + tagged + "\n", Code: status}
+		Output{Out: "", Err: tag + ": " + tagged + "\n", Code: status}
 	}
 }
 
@@ -395,15 +395,15 @@ func Show(o codeapi.Outcome, asJSON bool, p Policy) Output {
 		let status = p.Code(rejected.Failure)
 		match rejected.Failure {
 		case codeapi.NoSymbol as failure:
-			failed(asJSON, rpc.Tagged("NoSymbol", rpc.Encode(failure.E)), status)
+			failed(asJSON, "NoSymbol", rpc.Tagged("NoSymbol", rpc.Encode(failure.E)), status)
 		case codeapi.Ambiguous as failure:
-			failed(asJSON, rpc.Tagged("Ambiguous", rpc.Encode(failure.E)), status)
+			failed(asJSON, "Ambiguous", rpc.Tagged("Ambiguous", rpc.Encode(failure.E)), status)
 		case codeapi.NotCallable as failure:
-			failed(asJSON, rpc.Tagged("NotCallable", rpc.Encode(failure.E)), status)
+			failed(asJSON, "NotCallable", rpc.Tagged("NotCallable", rpc.Encode(failure.E)), status)
 		case codeapi.NoPackage as failure:
-			failed(asJSON, rpc.Tagged("NoPackage", rpc.Encode(failure.E)), status)
+			failed(asJSON, "NoPackage", rpc.Tagged("NoPackage", rpc.Encode(failure.E)), status)
 		case codeapi.NotMachine as failure:
-			failed(asJSON, rpc.Tagged("NotMachine", rpc.Encode(failure.E)), status)
+			failed(asJSON, "NotMachine", rpc.Tagged("NotMachine", rpc.Encode(failure.E)), status)
 		}
 	}
 }
