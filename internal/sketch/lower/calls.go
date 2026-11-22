@@ -1377,7 +1377,7 @@ func (l *lowerer) contextBuilder(w *check.With, site syntax.Node) string {
 // withs that use it.
 func (l *lowerer) context(w *check.Context, site syntax.Node) {
 	if w.Decl.Provides != nil {
-		refuse(w.Decl, "a context header with provides is checked by 196b")
+		refuse(w.Decl, "a context header with provides waits for context header checking")
 	}
 }
 
