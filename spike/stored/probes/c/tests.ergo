@@ -52,8 +52,7 @@ test CW6Hidden {
 
 // Silent: a twin operation without the check reads after close.
 test CSilentTwinOperation {
-	let o = res.Open(7)
-	let h = res.HandleOf(o)
+	let o, h = res.Share(7)
 	o.Close()
 	assert res.Peeks(h) == 7
 }

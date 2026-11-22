@@ -686,6 +686,9 @@ func (c *checker) checkOwnMarks() {
 		if containsInvalid(s.arg) || !c.mayHoldResource(s.arg) || seen[ownershipKey{s.at, s.tp}] {
 			continue
 		}
+		if c.keepTP[s.tp] {
+			continue // SPIKE: a keep parameter lends; its body cannot keep it past the result (keepspike.go)
+		}
 		seen[ownershipKey{s.at, s.tp}] = true
 		if c.recordOwnLegacy(s.tp) {
 			continue // ergo fix: the old inference admitted it, and the fix writes the mark

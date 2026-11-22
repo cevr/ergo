@@ -36,6 +36,15 @@ func W4OtherTask() int {
 	t.Wait()
 }
 
+// W4b the task that uses the stored reference outlives the owner.
+func W4bTaskEscapes() int {
+	let m = res.Mem{N: 1}
+	let v = View(m)
+	let t = task.Go() { v() }
+	m.Close()
+	t.Wait()
+}
+
 // W5 double close.
 func W5DoubleClose() {
 	let m = res.Mem{N: 1}
@@ -55,11 +64,19 @@ func W6aHidden() int {
 	b.f()
 }
 
-// W6b a library that says keep and stashes s past its result.
+// Keeper keeps f and does not say keep: f is no resource, so nothing
+// asks it to.
+func Keeper(f own func() int) Box { Box{f: f} }
+
+// W6b a library that says keep and hands s to a function that does not.
 // keep: s
-func Stash(s res.Store, sink mut []func() int) Box {
-	sink = sink.Append(func() int { s.Get() })
-	Box{f: func() int { 0 }}
+func Stash(s res.Store) Box { Keeper(func() int { s.Get() }) }
+
+func W6bStashed() int {
+	let m = res.Mem{N: 1}
+	let b = Stash(m)
+	m.Close()
+	b.f()
 }
 
 // W6c a library that says keep and hides s in a returned record.

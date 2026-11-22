@@ -7,7 +7,7 @@ import probes/res
 
 // View is the stored reference A writes: a closure that keeps the held
 // context of the with it was made in.
-func View() func() int needs res.Store {
+func View() (func() int) needs res.Store {
 	let held = InForce[res.Store]()
 	func() int { with held { res.Store.Get() } }
 }

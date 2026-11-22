@@ -51,7 +51,7 @@ func Get(h Handle) int fails Unavailable {
 // keep: s
 func View(s Store) func() int { func() int { s.Get() } }
 
-func Held() func() int needs Store {
+func Held() (func() int) needs Store {
 	let held = InForce[Store]()
 	func() int { with held { Store.Get() } }
 }

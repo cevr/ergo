@@ -1,4 +1,3 @@
-import probes/res
 import task
 
 test AInsideIsFine {

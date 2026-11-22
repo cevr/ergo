@@ -33,12 +33,15 @@ type Owned { n int, open sync.Ref[bool] } implements Closer
 
 type Handle { n int, open sync.Ref[bool] } implements Shared
 
-func Open(n int) Owned { Owned{n: n, open: sync.NewRef[bool](true)} }
+// Share is a new owner and its non-owning twin, made as a pair: a handle
+// read from an Owned would be the Owned's (resources R17), so the twin is
+// made where the shared flag is still a local (pipeline's Share).
+func Share(n int) (Owned, Handle) {
+	let open = sync.NewRef[bool](true)
+	(Owned{n: n, open: open}, Handle{n: n, open: open})
+}
 
 func Close(o Owned) { o.open.Set(false) }
-
-// HandleOf is the owner's non-owning twin.
-func HandleOf(o Owned) Handle { Handle{n: o.n, open: o.open} }
 
 // Peeks is a twin operation its author wrote without the closed check
 // (pipeline's Handle.Board and Handle.RunOf have this shape).
