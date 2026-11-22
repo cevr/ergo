@@ -204,9 +204,9 @@ func RequestOf(op int) http.Request {
 	}
 }
 
-func get(path string) http.Request { http.Request{Method: "GET", Path: path, Query: []http.Field{}, Header: []http.Field{}, Body: http.Buffered{Text: ""}} }
+func get(path string) http.Request { http.NewRequest("GET", path) }
 
-func post(path string, body string, header []http.Field) http.Request { http.Request{Method: "POST", Path: path, Query: []http.Field{}, Header: header, Body: http.Buffered{Text: body}} }
+func post(path string, body string, header []http.Field) http.Request { http.Request{..http.NewRequest("POST", path), Header: header, Body: http.Buffered{Text: body}} }
 
 // expect is the model's status and body for r, the op it came from, and,
 // for a pin it keeps, the client and the pin's text.
