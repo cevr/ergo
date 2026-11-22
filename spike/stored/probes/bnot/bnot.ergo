@@ -1,0 +1,26 @@
+// Design B, shapes the spike does NOT handle: each stays R22's S108 under
+// ergo-b. What each would need is in report.md.
+
+import probes/res
+
+// keep: s
+func View(s res.Store) func() int { func() int { s.Get() } }
+
+// FuncValue: View as a function value; the type func(res.Store) func() int
+// carries no keep (case: function values).
+func FuncValue() int {
+	let m = res.Mem{N: 1}
+	let mk = View
+	let v = mk(m)
+	v() + res.Peek(m)
+}
+
+type Tools { s res.Store }
+
+// Field: a record field that holds the provider value (case: struct
+// fields): no call, so no keep parameter.
+func Field() int {
+	let m = res.Mem{N: 1}
+	let t = Tools{s: m}
+	t.s.Get() + res.Peek(m)
+}

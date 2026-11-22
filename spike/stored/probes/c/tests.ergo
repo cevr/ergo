@@ -1,0 +1,59 @@
+import probes/res
+import task
+
+test CInsideIsFine {
+	let n = Inside() catch {
+	case res.Unavailable:
+		-1
+	}
+	assert n == 1
+}
+
+// W2: the owner closed, then the stored reference used.
+test CW2CloseThenUse {
+	let n = W2CloseThenUse() catch {
+	case res.Unavailable:
+		-1
+	}
+	assert n == -1
+}
+
+// W3: called after the owner's scope ended.
+test CW3AfterTheScope {
+	let v = W3Escapes()
+	let n = v() catch {
+	case res.Unavailable:
+		-1
+	}
+	assert n == -1
+}
+
+// W4: used from another task after the owner ended.
+test CW4OtherTask {
+	let v = W3Escapes()
+	let t = task.Go() {
+		v() catch {
+		case res.Unavailable:
+			-1
+		}
+	}
+	assert t.Wait() == -1
+}
+
+// W6: the hidden handle, after the owner ended.
+test CW6Hidden {
+	let b = W6Hidden()
+	let n = b.f() catch {
+	case res.Unavailable:
+		-1
+	}
+	assert n == -1
+}
+
+// Silent: a twin operation without the check reads after close.
+test CSilentTwinOperation {
+	let o = res.Open(7)
+	let h = res.HandleOf(o)
+	o.Close()
+	assert res.Peeks(h) == 7
+}

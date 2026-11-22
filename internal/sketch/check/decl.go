@@ -2625,6 +2625,17 @@ func (c *checker) funcSig(f *Func) *Signature {
 	sig.TParams = tparams
 	f.Sig = sig
 	f.state = 2
+	for _, k := range keepsOf(f) { // SPIKE (keepspike.go)
+		if k >= len(sig.Params) {
+			continue
+		}
+		if tp, ok := sig.Params[k].Type.(*TypeParam); ok {
+			if c.keepTP == nil {
+				c.keepTP = map[*TypeParam]bool{}
+			}
+			c.keepTP[tp] = true
+		}
+	}
 	markSlotParams(sig)
 	c.closeTakes(f)
 	if c.pkg.Host() && d.Extern != nil {

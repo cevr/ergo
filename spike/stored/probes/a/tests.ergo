@@ -1,0 +1,25 @@
+import probes/res
+import task
+
+test AInsideIsFine {
+	assert Inside() == 2
+}
+
+// W3: called after its with ended.
+test AW3AfterTheBlock {
+	let v = W3Escapes()
+	assert v() == 1
+}
+
+// W4: installed on another task after its with ended.
+test AW4OtherTask {
+	let v = W3Escapes()
+	let t = task.Go() { v() }
+	assert t.Wait() == 1
+}
+
+// W6: the hidden held context, called after its with ended.
+test AW6Hidden {
+	let h = W6Hidden()
+	assert h.f() == 1
+}

@@ -1,0 +1,40 @@
+// Design C: a hand-written non-owning Handle whose Get fails Unavailable
+// after its owner's Close (res.Owned, res.Handle). Checks on main.
+
+import probes/res
+
+// View keeps the handle.
+func View(h res.Handle) func() int fails res.Unavailable { func() int fails res.Unavailable { try h.Get() } }
+
+// Inside: owner open, reads through the handle: the value.
+func Inside() int fails res.Unavailable {
+	let o = res.Open(1)
+	let v = View(res.HandleOf(o))
+	try v()
+}
+
+// W2 the owner closed, then the stored reference used.
+func W2CloseThenUse() int fails res.Unavailable {
+	let o = res.Open(1)
+	let v = View(res.HandleOf(o))
+	o.Close()
+	try v()
+}
+
+// W3 the stored reference leaves the owner's scope (the owner is released
+// at this function's end).
+func W3Escapes() func() int fails res.Unavailable {
+	let o = res.Open(1)
+	View(res.HandleOf(o))
+}
+
+// Box hides the handle in a type that does not show it.
+type Box { f func() int fails res.Unavailable }
+
+func Hide(h res.Handle) Box { Box{f: func() int fails res.Unavailable { try h.Get() }} }
+
+// W6 the library hides the handle; the owner ends.
+func W6Hidden() Box {
+	let o = res.Open(1)
+	Hide(res.HandleOf(o))
+}

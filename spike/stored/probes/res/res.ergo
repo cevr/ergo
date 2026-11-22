@@ -1,0 +1,52 @@
+// Package res is the smallest resource provider (STORED-MEASURE spike;
+// WITH-LEND's probes/res plus C's handle): Mem implements Store and
+// Closer, so it is a resource (resources.md R1). Owned and Handle are
+// design C: a resource and its hand-written non-owning twin whose Get
+// fails Unavailable after the owner's Close.
+
+import sync
+
+type Store {
+	Get() int,
+}
+
+type Mem { N int } implements Store, Closer
+
+func Get(m Mem) int { m.N }
+
+func Close(m Mem) {}
+
+// Peek is an operation of the owner that the contract Store does not list.
+func Peek(m Mem) int { m.N }
+
+// ---- design C ----
+
+// Unavailable is the failure of a handle whose owner closed.
+type Unavailable {}
+
+// Shared is the contract of a handle: every operation may fail Unavailable.
+type Shared {
+	Get() int fails Unavailable,
+}
+
+type Owned { n int, open sync.Ref[bool] } implements Closer
+
+type Handle { n int, open sync.Ref[bool] } implements Shared
+
+func Open(n int) Owned { Owned{n: n, open: sync.NewRef[bool](true)} }
+
+func Close(o Owned) { o.open.Set(false) }
+
+// HandleOf is the owner's non-owning twin.
+func HandleOf(o Owned) Handle { Handle{n: o.n, open: o.open} }
+
+// Peeks is a twin operation its author wrote without the closed check
+// (pipeline's Handle.Board and Handle.RunOf have this shape).
+func Peeks(h Handle) int { h.n }
+
+func Get(h Handle) int fails Unavailable {
+	if !h.open.Get() {
+		return Unavailable
+	}
+	h.n
+}

@@ -1,0 +1,6 @@
+# scripts/opcount: `storedbench a N` makes N calls through a held context
+# (design A); the cost of one call is the slope between the two sizes.
+unit call
+sizes 409600 2457600
+args a {n}
+control spike/stored/bench/testdata/control

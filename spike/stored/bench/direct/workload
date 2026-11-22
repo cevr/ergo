@@ -1,0 +1,7 @@
+# scripts/opcount: `storedbench direct N` makes N calls through a closure
+# over a provider that is no resource (what B lowers to); the cost of one
+# call is the slope between the two sizes.
+unit call
+sizes 409600 2457600
+args direct {n}
+control spike/stored/bench/testdata/control

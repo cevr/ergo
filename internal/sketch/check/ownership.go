@@ -222,6 +222,9 @@ type ownWalk struct {
 	c    *checker
 	info *Info
 	st   ownState
+	// keepArg: the operand being walked is a keep parameter's (SPIKE,
+	// keepspike.go): the call's result carries its lends.
+	keepArg bool
 	// fresh is the last new value made in a moving position (produced):
 	// a return reads it after its value (retAfter).
 	fresh syntax.Expr
@@ -2576,7 +2579,7 @@ func (w *ownWalk) call(x *syntax.CallExpr, mode ownMode, h hand) bool {
 		}
 		w.expr(a, mLend, hand{hostLend: hostCallee, lend: lendTo})
 		w.textLoan(a, lendTo)
-		if len(w.valueLoans(a)) > 0 && !nonEscaping(pt) {
+		if len(w.valueLoans(a)) > 0 && !nonEscaping(pt) && !w.keepArg {
 			// A Go callee may keep what Go keeps (GB1), and a borrow
 			// parameter keeps nothing past the call.
 			w.checkLoans(a, hostCallee || isPointer(pt))
@@ -2643,7 +2646,12 @@ func (w *ownWalk) call(x *syntax.CallExpr, mode ownMode, h hand) bool {
 				continue
 			}
 		}
-		evals = append(evals, func() bool { return operand(a, taken[i+off], closes, pname(i+off), ptype(i+off)) })
+		evals = append(evals, func() bool {
+			saved := w.keepArg
+			w.keepArg = keepCallParam(call, i+off) // SPIKE
+			defer func() { w.keepArg = saved }()
+			return operand(a, taken[i+off], closes, pname(i+off), ptype(i+off))
+		})
 	}
 	w.sequence(xs, func(i int) bool { return evals[i]() })
 

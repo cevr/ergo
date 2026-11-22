@@ -1,0 +1,49 @@
+// Design B, admitted shapes: MUST CHECK CLEAN under the keep spike
+// (ergo-b), and are R22's S108 on main (the resource converts to Store,
+// which has no Close).
+
+import probes/res
+
+// View keeps s for later calls.
+// keep: s
+func View(s res.Store) func() int { func() int { s.Get() } }
+
+// Local: a keeper in a local, the owner used beside it (case: locals).
+func Local() int {
+	let m = res.Mem{N: 1}
+	let v = View(m)
+	v() + res.Peek(m)
+}
+
+// Twice keeps f.
+// keep: f
+func Twice(f own func() int) func() int { func() int { f() + f() } }
+
+// Chain: a call's result passed to another keeper (case: call results).
+func Chain() int {
+	let m = res.Mem{N: 1}
+	let w = Twice(View(m))
+	w() + res.Peek(m)
+}
+
+// Over keeps s through a type parameter (case: generics).
+// keep: s
+func Over[S res.Store](s S) func() int { func() int { s.Get() } }
+
+func Generic() int {
+	let m = res.Mem{N: 1}
+	let v = Over(m)
+	v() + res.Peek(m)
+}
+
+// Box hides the keeper in a record; Boxed says keep, so its result keeps m.
+type Box { f func() int }
+
+// keep: s
+func Boxed(s res.Store) Box { Box{f: func() int { s.Get() }} }
+
+func InRecord() int {
+	let m = res.Mem{N: 1}
+	let b = Boxed(m)
+	b.f() + res.Peek(m)
+}

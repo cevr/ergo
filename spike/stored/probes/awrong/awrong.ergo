@@ -1,0 +1,29 @@
+// Design A, compile-time rows on main bfefd9783: each function is refused
+// today, for R11's move (a with entry that names m moves it) rather than
+// A's lend. Under A they stay refused, naming the lending with (WITH-LEND
+// spec, probes/refused); A's own output is pending lane with-lends.
+
+import probes/res
+
+// W1 use after close by the owner's name.
+func W1AfterClose() int {
+	let m = res.Mem{N: 1}
+	m.Close()
+	res.Peek(m)
+}
+
+// W2 the owner closed inside the block that lends it.
+func W2CloseInBlock() int {
+	let m = res.Mem{N: 1}
+	with context { res.Store: m } {
+		m.Close()
+		res.Store.Get()
+	}
+}
+
+// W5 double close.
+func W5DoubleClose() {
+	let m = res.Mem{N: 1}
+	m.Close()
+	m.Close()
+}

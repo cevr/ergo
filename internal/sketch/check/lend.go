@@ -2,6 +2,7 @@ package check
 
 import (
 	"slices"
+	"strings"
 
 	"ergo.local/prototype/internal/sketch/syntax"
 )
@@ -419,6 +420,7 @@ func (w *ownWalk) valueLoans(n syntax.Node) []resourceLoan {
 		}
 	case *syntax.CallExpr:
 		out = mergeLoans(out, w.hostKeptLoans(x))
+		out = mergeLoans(out, w.keepLoans(x)) // SPIKE
 		for _, a := range x.Args {
 			if k, ok := callbackKeeper(w.info.Calls[x]); ok && k < 0 {
 				out = mergeLoans(out, w.valueLoans(a))
@@ -480,7 +482,7 @@ func (w *ownWalk) checkLoans(x syntax.Expr, skipKept bool) {
 // carries its lend on in its slot (handLoans); this checks the move itself.
 func (w *ownWalk) checkKept(x *syntax.CallExpr) {
 	dest := w.destination(x)
-	for _, loan := range w.hostKeptLoans(x) {
+	for _, loan := range mergeLoans(w.hostKeptLoans(x), w.keepLoans(x)) { // SPIKE: keepLoans
 		if !w.releasesBefore(dest, loan.end) {
 			w.refuseLoan(loan, x, "a Go result outlives its receiver", "")
 		}
@@ -528,6 +530,10 @@ func (w *ownWalk) loanTake(i int, at syntax.Node, field int) bool {
 				holder := "a value"
 				if w.vars[k].v != nil {
 					holder = w.vars[k].v.Name
+				}
+				if k, ok := strings.CutPrefix(loan.kept, "keep "); ok { // SPIKE
+					w.refuse(i, at, "a resource is taken while a keep result keeps it", keepTakeText, v.Name, holder, k, holder)
+					return true
 				}
 				w.refuse(i, at, "a resource is taken while a Go result keeps it", keptTakeText, v.Name, holder, loan.kept, holder)
 				return true
@@ -668,6 +674,10 @@ func (w *ownWalk) literalCaptures(key syntax.Node, body *syntax.BlockStmt, captu
 }
 
 func (w *ownWalk) refuseLoan(loan resourceLoan, at syntax.Node, what, format string, args ...any) {
+	if k, ok := strings.CutPrefix(loan.kept, "keep "); ok { // SPIKE
+		w.report(at, keepEscapeText, k, loan.root.Name, loan.root.Name)
+		return
+	}
 	if loan.kept != "" {
 		w.report(at, keptEscapeText, loan.kept, loan.root.Name, loan.root.Name)
 		return

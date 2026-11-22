@@ -1,0 +1,74 @@
+// Design B, wrong programs: each function MUST be refused by ergo-b. The
+// table in report.md quotes the diagnostics.
+
+import probes/res
+import task
+
+// keep: s
+func View(s res.Store) func() int { func() int { s.Get() } }
+
+// W1 use after close by the owner's name.
+func W1AfterClose() int {
+	let m = res.Mem{N: 1}
+	m.Close()
+	res.Peek(m)
+}
+
+// W2 the owner closed while the stored reference lives, then used.
+func W2CloseWhileKept() int {
+	let m = res.Mem{N: 1}
+	let v = View(m)
+	m.Close()
+	v()
+}
+
+// W3 the stored reference leaves the owner's scope.
+func W3Escapes() func() int {
+	let m = res.Mem{N: 1}
+	View(m)
+}
+
+// W4 the stored reference used from another task.
+func W4OtherTask() int {
+	let m = res.Mem{N: 1}
+	let v = View(m)
+	let t = task.Go() { v() }
+	t.Wait()
+}
+
+// W5 double close.
+func W5DoubleClose() {
+	let m = res.Mem{N: 1}
+	m.Close()
+	m.Close()
+}
+
+type Box { f func() int }
+
+// W6a a library that keeps s and does not say keep.
+func Hide(s res.Store) Box { Box{f: func() int { s.Get() }} }
+
+func W6aHidden() int {
+	let m = res.Mem{N: 1}
+	let b = Hide(m)
+	m.Close()
+	b.f()
+}
+
+// W6b a library that says keep and stashes s past its result.
+// keep: s
+func Stash(s res.Store, sink mut []func() int) Box {
+	sink = sink.Append(func() int { s.Get() })
+	Box{f: func() int { 0 }}
+}
+
+// W6c a library that says keep and hides s in a returned record.
+// keep: s
+func Boxed(s res.Store) Box { Box{f: func() int { s.Get() }} }
+
+func W6cBoxedThenClosed() int {
+	let m = res.Mem{N: 1}
+	let b = Boxed(m)
+	m.Close()
+	b.f()
+}

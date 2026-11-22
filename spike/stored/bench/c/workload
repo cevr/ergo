@@ -1,0 +1,7 @@
+# scripts/opcount: `storedbench c N` makes N calls through a hand-written
+# handle that checks its owner is open (design C); the cost of one call is
+# the slope between the two sizes.
+unit call
+sizes 409600 2457600
+args c {n}
+control spike/stored/bench/testdata/control

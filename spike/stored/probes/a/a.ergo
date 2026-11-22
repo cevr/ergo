@@ -1,0 +1,40 @@
+// Design A, today's half (main bfefd9783): the stored reference is a held
+// context (InForce) made inside a with that owns a resource provider. A's
+// lend of a named local and its static escape rule are lane with-lends'
+// (pending); these probes show what main does without them.
+
+import probes/res
+
+// View is the stored reference A writes: a closure that keeps the held
+// context of the with it was made in.
+func View() func() int needs res.Store {
+	let held = InForce[res.Store]()
+	func() int { with held { res.Store.Get() } }
+}
+
+// Holder hides a held context in a type that does not show it (the
+// residue: ui.NewTestHost's shape).
+type Holder { f func() int }
+
+func NewHolder() Holder needs res.Store {
+	let held = InForce[res.Store]()
+	Holder{f: func() int { with held { res.Store.Get() } }}
+}
+
+// Inside: the stored reference used inside its with: fine.
+func Inside() int {
+	with context { res.Store: res.Mem{N: 1} } {
+		let v = View()
+		v() + v()
+	}
+}
+
+// W3: the stored reference leaves the with (the block's value).
+func W3Escapes() func() int {
+	with context { res.Store: res.Mem{N: 1} } { View() }
+}
+
+// W6: a library hides the held context in a returned type.
+func W6Hidden() Holder {
+	with context { res.Store: res.Mem{N: 1} } { NewHolder() }
+}

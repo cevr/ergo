@@ -464,6 +464,7 @@ func (c *checker) checkResourceTypes() {
 		}
 	}
 	c.checkOwnershipSites()
+	c.checkKeepBodies() // SPIKE (keepspike.go)
 }
 
 // providerAssignability is assignability for a provider that implements a
@@ -611,6 +612,9 @@ func (c *checker) checkOwnershipSites() {
 		}
 		if s.tp == nil && c.holdsResource(s.from) {
 			continue // a concrete conversion: assignability decided it (R22)
+		}
+		if s.tp != nil && c.keepTP[s.tp] {
+			continue // SPIKE: a keep parameter lends (keepspike.go)
 		}
 		if c.mayHoldResource(s.from) && !c.releasable(s.to) {
 			c.cur = s.file

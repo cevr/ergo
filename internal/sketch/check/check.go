@@ -325,6 +325,8 @@ type checker struct {
 	// providing is set while a provider is checked against its capability
 	// (providerAssignability): R22 does not apply there.
 	providing bool
+	// keepTP: type parameters that type a keep parameter (keepspike.go, SPIKE).
+	keepTP map[*TypeParam]bool
 	// capture, when not nil, lets the next assignability admit a provider
 	// whose operations need go.Foreign beyond the operation type's row, and
 	// records that it did: the site that builds the provider is charged
