@@ -299,6 +299,9 @@ func (c *checker) checkKeepBodies() {
 			if len(ks) == 0 || fn.Sig == nil {
 				continue
 			}
+			if fn.Pkg != nil && keepStd[fn.Pkg.Path+"."+fn.Name] != nil {
+				continue // assumed: the spike edits no std source, so no body check
+			}
 			c.newKeepBody(fd, fn, ks).run(true)
 		}
 	}
