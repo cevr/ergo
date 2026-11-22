@@ -5,10 +5,10 @@
 # names a tracked file. Budget "-" is a file not yet rewritten; a row
 # whose job starts "delete:" names the unit that removes the file.
 # TestDocsAreListed.
-AGENTS.md	-	how an agent works in this repository: rules only
+AGENTS.md	6000	how an agent works in this repository: rules only
 CHANGELOG.md	-	delete: DEL-DEAD
 GLOSSARY.md	-	one definition per term of the language and its tools as built
-NORTH_STAR.md	-	the principles, their order, the tiebreaks, what stays rejected
+NORTH_STAR.md	10000	the principles, their order, the tiebreaks, what stays rejected
 PRIOR_ART.md	-	index of sources: what Ergo took from each and what it refused
 README.md	-	what Ergo is, the first program, how to build and run it
 benchmarks/**/README.md	-	one benchmark
@@ -19,7 +19,6 @@ conformance/size/README.md	-	the size corpus
 docs/bundled-modules.md	-	delete: DEL-DEAD
 docs/conformance.md	-	delete: TOOLING (merged into its home)
 docs/contender-roadmap.md	-	delete: DEL-DEAD
-docs/decisions.md	-	delete: PRINCIPLES (each live decision to its home)
 docs/design.md	-	the high-level design: the pipeline and its seams as built
 docs/domain.md	-	how to model a domain in Ergo; every quote is held to examples/
 docs/lsp.md	-	delete: DEL-DEAD

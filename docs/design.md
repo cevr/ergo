@@ -282,6 +282,10 @@ Prior art: Effect's `runMain` uses `defaultTeardown` (`Runtime.ts`), which exits
 
 > **Partly superseded by [docs/spec/runtime.md](spec/runtime.md#host-and-lowering-notes) (2026-10-27).** The Go-shaped language lowers by erasure: one Go function per function, direct calls, a hidden environment and task parameter, and no closure per step. The lazy-closure representation proposed below is the earlier emitter's, whose measured build cost motivated the change.
 
+The check-time evaluator is the reference oracle of the lowering: it runs effects, and an agreement property holds each lowering to it.
+
+The self-hosted compiler and its tools are data-oriented: per-token, per-node, per-type and per-symbol data live in dense rows and columns indexed by dense ids, one pool per file for children, interned strings and side tables, never maps keyed by a node, type or symbol (`TestCompilerHasNoPointerKeyedMaps`); a closed union is only the view of a row. A pointer tree is a temporary bridge that names the change that deletes it.
+
 Effect typing and an Effect runtime are different design layers. Error/service rows and nominal capability identities can be checked and erased; they do not intrinsically require GC, fibers, boxed instructions, or a scheduler. First-class lazy computations do require a concrete representation for captures and execution, whose allocation and dispatch costs depend on lowering. For server workloads, managed memory and the Go runtime are appropriate, but they remain visible operational constraints rather than hidden implications of a type signature.
 
 Effect's guarantees, not its execution model, are the reference (the JS/Effect backend that adopted Effect's execution model was removed on 2026-10-26). The Go backend may lower straight-line effect bodies to ordinary Go control flow with explicit context, result propagation, cancellation safe points, and cleanup. Optimizations may fuse away intermediate descriptions only when laziness, error/cancellation ordering, scope lifetime, and observability contracts remain equivalent. Do not promise zero allocation for arbitrary higher-order or escaping Effects.
@@ -403,7 +407,7 @@ No allocation reduction or speedup is claimed; matched performance measurement r
 
 ## TypeScript content-mapper integration
 
-Reopened 2026-11-10 as a wire projection, not a target ([decision](decisions.md#owner-direction-2026-11-10)): Go stays the only target, and TypeScript sees an Ergo contract only as the projection of its checked operation type that Effect RPC's wire carries ([rpc.md](spec/rpc.md)). The Go command `ergo tsmap` serves that projection to TypeScript 7.1.0-beta; [Bun, Node and Vite loaders](../tools/ts/README.md) obtain runtime schemas from the same projection core. No Ergo function lowers to JavaScript, and no Ergo build starts a TypeScript tool.
+Reopened 2026-11-10 as a wire projection, not a target: Go stays the only target, and TypeScript sees an Ergo contract only as the projection of its checked operation type that Effect RPC's wire carries ([rpc.md](spec/rpc.md)). The Go command `ergo tsmap` serves that projection to TypeScript 7.1.0-beta; [Bun, Node and Vite loaders](../tools/ts/README.md) obtain runtime schemas from the same projection core. No Ergo function lowers to JavaScript, and no Ergo build starts a TypeScript tool.
 
 From 2026-10-26 to 2026-11-10 this section read: superseded, Go is the only target, so no TypeScript projection of Ergo source is planned. It proposed one through [typescript-go PR #4712, Content mappers](https://github.com/microsoft/typescript-go/pull/4712) (merged August 19, 2026), with the [TypeScript follow-up #63936](https://github.com/microsoft/TypeScript/pull/63936) and [LSP middleware #64583](https://github.com/microsoft/TypeScript/pull/64583) for editor features. The links stay as a record. Ergo's own LSP, CLI and MCP serve its semantic model.
 
