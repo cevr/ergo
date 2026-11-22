@@ -2,7 +2,6 @@ package sql
 
 import (
 	"context"
-	dbsql "database/sql"
 	"database/sql/driver"
 	"errors"
 	"io"
@@ -56,7 +55,31 @@ func (fakeDriver) Open(dsn string) (driver.Conn, error) {
 	return &fakeConn{f: f.(*fake)}, nil
 }
 
-func init() { dbsql.Register("ergo-fake", fakeDriver{}) }
+// fakeConnector is the fake driver's connector at dsn, as a provider
+// module's constructor makes one (sql.OpenDB needs no registered name). It
+// counts the connections asked of it, and refuses them with fail when set.
+type fakeConnector struct {
+	dsn   string
+	fail  error
+	opens *int
+}
+
+func (c fakeConnector) Connect(context.Context) (driver.Conn, error) {
+	*c.opens++
+	if c.fail != nil {
+		return nil, c.fail
+	}
+	return fakeDriver{}.Open(c.dsn)
+}
+
+func (fakeConnector) Driver() driver.Driver { return fakeDriver{} }
+
+// numbered is an error numbered as modernc's sqlite Error is: Code() int,
+// the extended result code, and no SQLSTATE.
+type numbered struct{ code int }
+
+func (e *numbered) Error() string { return "constraint failed" }
+func (e *numbered) Code() int     { return e.code }
 
 type fakeConn struct{ f *fake }
 
@@ -72,6 +95,9 @@ func (c *fakeConn) BeginTx(context.Context, driver.TxOptions) (driver.Tx, error)
 
 func (c *fakeConn) ExecContext(_ context.Context, q string, args []driver.NamedValue) (driver.Result, error) {
 	c.f.keep(q)
+	if strings.HasPrefix(q, "FAILNUM") {
+		return nil, &numbered{code: 2067}
+	}
 	if strings.HasPrefix(q, "FAIL") {
 		return nil, &pgError{Code: "23505", ConstraintName: "account_pkey"}
 	}
@@ -131,7 +157,8 @@ func (r *fakeRows) Next(dest []driver.Value) error {
 func open(t *testing.T, f *fake) *SQLPool {
 	t.Helper()
 	fakes.Store(t.Name(), f)
-	p, err := SQLOpen(rt.Root("test"), "ergo-fake", t.Name())
+	opens := 0
+	p, err := SQLConnect(rt.Root("test"), fakeConnector{dsn: t.Name(), opens: &opens})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -187,7 +214,8 @@ func TestHostSendsTheTransaction(t *testing.T) {
 // TestHostReadsValuesAndErrors holds the host's conversions: each kind of
 // argument reaches the driver as database/sql's value and comes back as
 // the same kind, and a driver error with SQLSTATE and a constraint keeps
-// both. Mutants: sql-stamp-loses-nanos (a Stamp sent as seconds only),
+// both; one numbered by Code() int alone keeps its number. Mutants:
+// sql-code-number-dropped, sql-stamp-loses-nanos (a Stamp sent as seconds only),
 // sql-error-drops-constraint (the constraint field is not read) and
 // sql-closed-not-read (a closed pool's error is not Closed).
 func TestHostReadsValuesAndErrors(t *testing.T) {
@@ -216,9 +244,38 @@ func TestHostReadsValuesAndErrors(t *testing.T) {
 	if !errors.As(err, &h) || h.Code != "23505" || h.Constraint != "account_pkey" || h.Closed {
 		t.Errorf("a unique violation: got %#v", err)
 	}
+	_, err = SQLExec(task, p, "FAILNUM insert", nil)
+	if !errors.As(err, &h) || h.Code != "2067" {
+		t.Errorf("an error numbered by Code() int (no SQLSTATE): got %#v, want Code 2067", err)
+	}
 	_ = p.db.Close()
 	_, err = SQLExec(task, p, "UPDATE", nil)
 	if !errors.As(err, &h) || !h.Closed {
 		t.Errorf("a statement on a closed pool: got %#v, want Closed", err)
+	}
+}
+
+// TestConnectPingsOnce is std sql's ConnectPingsOnce over the host: a
+// connector whose connection fails gives that failure as the host's error
+// (read as a statement's error is) and no pool; one that succeeds is asked
+// for one connection before Connect returns, so an unreachable database
+// fails at Connect. Mutant: sql-connect-no-ping.
+func TestConnectPingsOnce(t *testing.T) {
+	task := rt.Root("connect")
+	opens := 0
+	p, err := SQLConnect(task, fakeConnector{fail: &pgError{Code: "08006"}, opens: &opens})
+	var h SQLHostError
+	if p != nil || !errors.As(err, &h) || h.Code != "08006" {
+		t.Errorf("a connector that cannot connect: got pool %v, error %#v, want no pool and Code 08006", p, err)
+	}
+	fakes.Store(t.Name(), &fake{})
+	opens = 0
+	p, err = SQLConnect(task, fakeConnector{dsn: t.Name(), opens: &opens})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = p.db.Close() })
+	if opens != 1 {
+		t.Errorf("Connect asked the connector for %d connections, want 1 (the ping)", opens)
 	}
 }

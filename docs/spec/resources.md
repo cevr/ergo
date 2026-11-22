@@ -90,7 +90,7 @@ type Postgres {
 
 func OpenPostgres() Postgres fails ConnectFailed needs Config | Clock | Scheduler {
 	let pool = try retry.On[ConnectFailed](retry.Exponential(200ms).Times(5)) {
-		sql.Open(Config.String("DATABASE_URL"))
+		postgres.Connect(Config.String("DATABASE_URL"))
 	}
 	// pool moves into field pool; task.Go() { keepWarm(pool) } lends it, because its task
 	// lands in field refresh, declared after pool (R27, R29). Nothing closes here.

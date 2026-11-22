@@ -249,6 +249,7 @@ slices	Reverse	computation	OWN1: the owned in-place form (//ergo:owned SlicesRev
 slices	Sort	library	GBX2-OWN: through import go, Sort is slices.Clone then Go's Sort, and a caller whose argument is dead still pays the clone, where this body's owned form SlicesSortOwned sorts in place: 1.119x on a dead argument (0.990x on a kept one; NP4f-9 receipt-1)
 slices	SortFunc	library	GB-CALLBACK: the Ergo compare crosses to Go as an adapter closure around func(*Env, T, T) (int, error), one more indirect call per comparison: 1.350x (NP4f-9 receipt-1)
 slices	SortStableFunc	library	GB-CALLBACK: the Ergo compare crosses to Go as an adapter closure around func(*Env, T, T) (int, error), one more indirect call per comparison: 1.277x (NP4f-9 receipt-1)
+sql	hostConnect	host
 strconv	AppendFloat	library	FK2 appender fact: a []byte argument to import go's appender is cloned in and its result cloned out (strconv.AppendInt(slices.Clone(out), …), probe NP4f-5); the body appends in place
 strconv	AppendInt	library	FK2 appender fact: a []byte argument to import go's appender is cloned in and its result cloned out (strconv.AppendInt(slices.Clone(out), …), probe NP4f-5); the body appends in place
 strconv	AppendUint	library	FK2 appender fact: a []byte argument to import go's appender is cloned in and its result cloned out (strconv.AppendInt(slices.Clone(out), …), probe NP4f-5); the body appends in place

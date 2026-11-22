@@ -14,8 +14,10 @@ package sql
 import (
 	"context"
 	dbsql "database/sql"
+	"database/sql/driver"
 	"errors"
 	"reflect"
+	"strconv"
 	"sync"
 	"time"
 
@@ -85,8 +87,11 @@ func (*SQLPool) hostPool() {}
 
 // hostError is err as a SQLHostError. A driver reports SQLSTATE through a
 // method SQLState() string (pgx's PgError, lib/pq's Error) and the
-// constraint through a field ConstraintName (pgx) or Constraint (lib/pq);
-// any other error is its text with no code.
+// constraint through a field ConstraintName (pgx) or Constraint (lib/pq).
+// A driver with no SQLSTATE that numbers its errors through a method
+// Code() int (modernc's sqlite Error: the extended result code) gives that
+// number in decimal, which the Dialect of its database reads. Any other
+// error is its text with no code.
 func hostError(err error) SQLHostError {
 	if errors.Is(err, dbsql.ErrConnDone) || errors.Is(err, dbsql.ErrTxDone) || err.Error() == "sql: database is closed" {
 		return SQLHostError{Message: err.Error(), Closed: true}
@@ -110,6 +115,10 @@ func hostError(err error) SQLHostError {
 				}
 			}
 		}
+	}
+	var numbered interface{ Code() int }
+	if out.Code == "" && errors.As(err, &numbered) {
+		out.Code = strconv.Itoa(numbered.Code())
 	}
 	if errors.Is(err, context.DeadlineExceeded) {
 		out.Code = "57014"
@@ -211,17 +220,15 @@ func query(t *rt.Task, q querier, stmt string, args []SQLArg) (SQLResult, error)
 	return out, nil
 }
 
-// SQLOpen is the body of sql.Open: the pool of the database/sql driver
-// named driver at dsn, checked with one ping under the caller's task. A
-// driver the program does not link fails with the text database/sql gives.
+// SQLConnect is the body of sql.Connect: the pool of Go's sql.OpenDB over
+// the connector c, checked with one ping under the caller's task. No name
+// is looked up: the connector is the driver, made by whoever chose the
+// database (a provider module's constructor).
 //
 //ergo:host
 //ergo:wait caller
-func SQLOpen(t *rt.Task, driver string, dsn string) (*SQLPool, error) {
-	db, err := dbsql.Open(driver, dsn)
-	if err != nil {
-		return nil, hostError(err)
-	}
+func SQLConnect(t *rt.Task, c driver.Connector) (*SQLPool, error) {
+	db := dbsql.OpenDB(c)
 	if err := db.PingContext(rt.GoContext(t)); err != nil {
 		_ = db.Close()
 		return nil, hostError(err)

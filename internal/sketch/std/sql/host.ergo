@@ -1,20 +1,25 @@
 // The host's provider: a pool over Go's database/sql (runtime/v1/sql).
-// Open lists Ambient in its row, as every host constructor does, so only
-// the program's entry chooses the database; a test binds sqltest.Script.
+// Connect takes the driver as a value, a Go connector: no name is looked
+// up, so a program never checks and then fails "unknown driver". The
+// authority is in the value: whoever made the connector chose the
+// database, and a provider module's constructor that picks a file or an
+// address lists Ambient, so only the program's entry chooses it. A test
+// binds sqltest.Script.
 
+import go database/sql/driver
 import time
 
 // Host is the host's DB: a database/sql pool, and the Dialect that reads
-// its driver's errors. Only Open makes one.
+// its driver's errors. Only Connect makes one.
 // law-exempt: the host's database; Transaction's laws hold over sqltest.Script, and runtime/v1/sql TestHostSendsTheTransaction holds this provider's calls against a fake driver.
 type Host { p pool, dialect Dialect } implements DB
 
-// Open is the pool of the database/sql driver named driver at dsn, its
-// errors read by dialect. It pings the database once, so a database that
-// cannot be reached fails here. The program links the driver: a name no
-// linked driver registered is Other.
-func Open(driver string, dsn string, dialect Dialect) Host fails Unique | Serialization | Deadlock | Timeout | Closed | Other needs Ambient {
-	let p = hostOpen(driver, dsn) catch {
+// Connect is the pool of Go's sql.OpenDB over the connector c, its errors
+// read by dialect. The pool keeps c. It pings the database
+// once, so a database that cannot be reached fails here, as dialect reads
+// the driver's error.
+func Connect(c driver.Connector, dialect Dialect) Host fails Unique | Serialization | Deadlock | Timeout | Closed | Other {
+	let p = hostConnect(c) catch {
 	case hostFailure as e:
 		try raise[pool](read(dialect, e))
 	}
@@ -217,7 +222,7 @@ extern go ergo.local/prototype/runtime/v1/sql.SQLPool type pool {
 	hostPool(),
 }
 
-extern go ergo.local/prototype/runtime/v1/sql.SQLOpen func hostOpen(driver string, dsn string) pool fails hostFailure needs Ambient
+extern go ergo.local/prototype/runtime/v1/sql.SQLConnect func hostConnect(c driver.Connector) pool fails hostFailure
 
 extern go ergo.local/prototype/runtime/v1/sql.SQLExec func hostExec(p pool, stmt string, args []hostArg) hostResult fails hostFailure
 
