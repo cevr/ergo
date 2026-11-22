@@ -23,8 +23,9 @@ import (
 // "_tag". A failing seed prints the text, both answers and the replay
 // command.
 //
-// A walk that runs out of steps is reported as hung even when the text
-// is not JSON: a decode that never returns has no Malformed to give.
+// A walk that runs out of steps is reported as hung, and a More that
+// reports the element it reported last as such, even when the text is not
+// JSON: a decode that never returns has no Malformed to give.
 //
 // Mutants only it kills (testdata/mutants.json): the jvd-* rows,
 // json-more-bad-repeats.
@@ -122,9 +123,10 @@ func onePassChecked(text string, maxBytes, maxDepth int, walk uint64) (out strin
 	}()
 	got := onePassWalk(c, walk)
 	bad = c.bad
-	if strings.HasPrefix(got, "hung") {
-		// A walk that never ends is a decode that never returns: no
-		// Malformed from JSONSettle answers for it (JSON-MORE r3).
+	if strings.HasPrefix(got, "hung") || strings.HasPrefix(got, "more repeats an element") {
+		// A walk that never ends is a decode that never returns, and an
+		// element reported again is one it would read forever: no
+		// Malformed from JSONSettle answers for either (JSON-MORE r3).
 		return got, bad
 	}
 	if err := JSONSettle(c); err != nil {
@@ -251,7 +253,21 @@ func (w *onePassWalker) items(object bool) {
 	// A decode ends early before More, never after it: once More has
 	// reached an element, the decode reads or skips it (derived decode's
 	// protocol). An End after More finds a break and takes the slow path.
-	for i := 0; i != early && c.More(); i++ {
+	at := -1
+	for i := 0; i != early; i++ {
+		// Every element is read or skipped before the next More, so a More
+		// that answers yes where the last one did reports the same element
+		// again: after a break that took nothing (a checked TakeNull of
+		// "nul"), a decode that goes on, as the derived Value decode does,
+		// would read it forever (892; json-more-bad-repeats).
+		if !c.More() {
+			break
+		}
+		if c.i == at {
+			w.stop = "more repeats an element"
+			return
+		}
+		at = c.i
 		if !w.step() {
 			return
 		}
@@ -341,7 +357,10 @@ func onePassValue(r *rand.Rand, b *strings.Builder, depth int) {
 	}
 	switch r.IntN(n) {
 	case 0:
-		b.WriteString("null")
+		// Now and then a cut null inside a well-formed list or object:
+		// the walk, as the derived Value decode, ignores TakeNull's
+		// answer and asks More again (json-more-bad-repeats).
+		b.WriteString([]string{"null", "null", "null", "nul"}[r.IntN(4)])
 	case 1:
 		b.WriteString([]string{"true", "false"}[r.IntN(2)])
 	case 2, 3:
