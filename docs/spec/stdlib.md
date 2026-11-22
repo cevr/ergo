@@ -901,7 +901,10 @@ both against net/http's `DetectContentType`.
    three apart, as Go and Node do, and makes each required.
 3. `Request{Method, Path, RawPath, Query, Header, Body}` is buffered. Header and
    query values are slices of `Field{Name, Value}`, retaining repeated
-   values. `Header(fields, name)` ignores case; `Query` uses exact names.
+   values. `NewRequest(method, path)` builds one with no query, header or
+   body and `RawPath` the path as Go's `URL.EscapedPath` escapes it (law
+   NewRequestIsSent); a program sets other fields by a record update, so
+   a field `Request` gains breaks none of its requests. `Header(fields, name)` ignores case; `Query` uses exact names.
    Both return `Option[string]`, keeping a missing and an empty value apart.
    `Path` is Go's decoded URL path; matching does not clean it.
    **Typed query** (S-query). `DecodeQuery[T wire](fields) T fails QueryRepeated | wired[T]`

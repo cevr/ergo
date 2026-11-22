@@ -9,6 +9,7 @@
 import net
 import strings
 import sync
+import url
 import utf8
 
 extern go ergo.local/prototype/runtime/v1/http.HTTPListenFailed type ListenFailed { Addr string, Reason string }
@@ -41,6 +42,43 @@ type Body = Buffered | BodyTooLarge | BodyReadFailed
 // split RawPath on "/" and decode each segment with DecodePath. A client
 // sends RawPath when it is an encoding of Path, and Path escaped otherwise.
 type Request { Method string, Path string, RawPath string, Query []Field, Header []Field, Body Body }
+
+// NewRequest is a request for method and path with no query, no header
+// and an empty body, its RawPath path escaped as Go's URL.EscapedPath
+// escapes it (std url's EscapedPath). A program builds a request with it,
+// and sets other fields with a record update (Request{..NewRequest(m, p),
+// Header: h}), so a field Request gains leaves its literals as they are.
+func NewRequest(method string, path string) Request {
+	let raw = url.EscapedPath(url.URL{Scheme: "", Opaque: "", User: None, Host: "", Path: path, RawPath: "", RawQuery: "", Fragment: "", RawFragment: "", ForceQuery: false, OmitHost: false})
+	Request{Method: method, Path: path, RawPath: raw, Query: []Field{}, Header: []Field{}, Body: Buffered{Text: ""}}
+}
+
+// NewRequestIsSent: a NewRequest's RawPath, sent as the URL's path
+// through an InMemoryNetwork (Go's client and server, as Serve reads a
+// request), reaches the handler as its RawPath, with its Path, so a
+// handler sees the request NewRequest built. Each segment is drawn text,
+// "-" when empty.
+law NewRequestIsSent(segments []string) {
+	let mut path = ""
+	for s in segments {
+		path = path + "/" + if s == "" { "-" } else { s }
+	}
+	if path == "" {
+		path = "/"
+	}
+	let r = NewRequest("GET", path)
+	let n = InMemoryNetwork(AnyOrigin, Limits{MaxBodyBytes: 1 << 16, MaxHeaderBytes: 1 << 16, IdleTimeout: 30s, ReadHeaderTimeout: 10s, ReadBodyTimeout: 10s}, NoRedirects, func(origin string, got Request) Response needs Streaming {
+		Response{Status: 200, Header: []Field{}, Body: got.RawPath + "\n" + got.Path}
+	}) catch {
+	case InvalidClient, InvalidLimits:
+		return false
+	}
+	let sent = n.SendURL(URLRequest{URL: "http://raw.test" + r.RawPath, Method: r.Method, Header: []Field{}, Credentials: []Credential{}, Body: ""}) catch {
+	case RequestFailed, OriginRefused, RedirectLimit:
+		return false
+	}
+	sent.Body == r.RawPath+"\n"+path
+}
 extern go ergo.local/prototype/runtime/v1/http.HTTPResponse type Response { Status int, Header []Field, Body string }
 
 // Header returns the first value of name, ignoring ASCII case. A missing
