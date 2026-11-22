@@ -159,7 +159,10 @@ func (b *irBuilder) inPlaceLit(s *refSite, ip *inPlaceLit, p irPos) *irExpr {
 	if frameFootprint(l.info, lit).EntryPoll && inner.frame.polls {
 		out.Body = append(out.Body, b.poll(lit))
 	}
+	defer b.enterLit()() // ir_with.go: the literal's own entry
+	n0 := len(out.Body)
 	out.Body = append(out.Body, b.tail(list[1:len(list)-1], false)...) // ir_stmt.go
+	out.Body = b.litBody(out.Body, n0)
 	e := b.pos(lit.Body, lit.Body.Rbrace)
 	out.End = &e
 	if ip.result != nil {

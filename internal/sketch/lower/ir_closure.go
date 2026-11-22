@@ -194,7 +194,10 @@ func (b *irBuilder) closureLit(x *syntax.FuncLit, site *syntax.CallExpr) *irExpr
 	if frameFootprint(l.info, n).EntryPoll && inner.frame.polls {
 		lit.Body = append(lit.Body, b.poll(n))
 	}
+	defer b.enterLit()() // ir_with.go: the literal's own entry
+	n0 := len(lit.Body)
 	lit.Body = append(lit.Body, b.bodyStmts(list)...) // ir_fail.go
+	lit.Body = b.litBody(lit.Body, n0)
 	e := b.pos(endNode, end)
 	lit.End = &e
 	if result != nil {

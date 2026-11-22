@@ -102,19 +102,15 @@ func (b *irBuilder) withOperand(x *syntax.CallExpr, i int, w *check.With, ret bo
 	case w.Value != nil:
 		irNo("with of a context owner")
 	case w.Installs != nil:
-		irNo("with of a context value")
+		// A Context value (rows.md, Context values): installed into the
+		// copy below, nothing built (the emitter's installWith).
 	case len(w.Contexts) == 0:
 		irNo("with form")
 	case ownsResources(w):
 		irNo("with that owns resources")
 	case w.Contexts[0].Lit == nil && !b.l.declaredContext(w.Contexts[0]):
 		irNo("with of an undeclared context")
-	case w.Contexts[0].TestAmbient != nil && b.loops > 0 && b.fc != b.top:
-		// In a loop the folders are the function's (testAmbientsOf), and
-		// a function literal's body has no entry of its own.
-		irNo("with of a context that needs TestAmbient in a loop of a function literal")
 	}
-	lit := w.Contexts[0].Lit != nil // an inline or a local context
 	p := b.pos(arg, arg.Pos())
 	env := b.l.env()
 	// env2 := *env; envP := &env2: the copy the block runs against (the
@@ -127,13 +123,19 @@ func (b *irBuilder) withOperand(x *syntax.CallExpr, i int, w *check.With, ret bo
 		{K: "def", Pos: p, Local: cp, X: &irExpr{K: "deref", Pos: p, X: &irExpr{K: "local", Pos: p, I: b.env}}},
 		{K: "def", Pos: p, Local: ptr, X: &irExpr{K: "addr", Pos: p, X: &irExpr{K: "local", Pos: p, I: cp}}},
 	}
-	if ta := w.Contexts[0].TestAmbient; ta != nil {
-		out = append(out, b.testAmbient(ptr, ta, p, arg)...)
-	}
-	if lit {
+	switch {
+	case w.Installs != nil:
+		// v(&env2): the value's providers into the copy, the value read
+		// before the copy is taken, as the emitter's installWith does.
+		pre, v := b.value(arg)
+		out = append(pre, out...)
+		out = append(out, &irStmt{K: "expr", Pos: p, X: &irExpr{K: "vcall", Pos: p, X: v, Args: []*irExpr{{K: "local", Pos: p, I: ptr}}}})
+	case w.Contexts[0].Lit != nil: // an inline or a local context
+		out = append(out, b.testAmbientOf(w, ptr, p, arg)...)
 		b.l.localContext(w.Contexts[0], arg)
 		out = append(out, b.publish(w, ptr, b.env, arg)...)
-	} else {
+	default:
+		out = append(out, b.testAmbientOf(w, ptr, p, arg)...)
 		build := b.l.contextBuilder(w, arg)
 		out = append(out, &irStmt{K: "expr", Pos: p, X: &irExpr{K: "call", Pos: p, Name: build, Args: []*irExpr{{K: "local", Pos: p, I: ptr}}}})
 	}
@@ -316,6 +318,15 @@ func (b *irBuilder) publish(w *check.With, ptr, outer int, site syntax.Node) []*
 // folder when the test's function returns (G10; rows.md, Test's ambient).
 // The end is a method of the harness's provider (tests.go): the IR decoder
 // defers a call of the package or a method, not a runtime function.
+// testAmbientOf is testAmbient for a with's context that needs
+// TestAmbient, nothing for one that does not.
+func (b *irBuilder) testAmbientOf(w *check.With, ptr int, p irPos, site syntax.Node) []*irStmt {
+	if ta := w.Contexts[0].TestAmbient; ta != nil {
+		return b.testAmbient(ptr, ta, p, site)
+	}
+	return nil
+}
+
 func (b *irBuilder) testAmbient(ptr int, ta *check.Named, p irPos, site syntax.Node) []*irStmt {
 	at := b.l.helper("TestAmbient")
 	amb := b.temp("ambient", at, p)
@@ -359,7 +370,11 @@ func (b *irBuilder) withValue(x *syntax.CallExpr) ([]*irStmt, *irExpr) {
 // Go running those defers at the return in the reverse order;
 // TestAmbientsEnd removes them in that order.
 func (b *irBuilder) testAmbientsOf(p irPos) int {
-	for _, s := range b.entry {
+	entry := &b.entry
+	if b.fc != b.top {
+		entry = &b.litEntry // a function literal's own Go function (enterLit)
+	}
+	for _, s := range *entry {
 		if s.K == "def" && s.Local == b.ambients && b.ambientsSet {
 			return b.ambients
 		}
@@ -367,7 +382,26 @@ func (b *irBuilder) testAmbientsOf(p irPos) int {
 	at := b.l.helper("TestAmbients")
 	all := b.temp("ambients", at, p)
 	end := &irExpr{K: "call", Pos: p, Name: b.l.helper("TestAmbientsEnd"), Args: []*irExpr{{K: "addr", Pos: p, X: &irExpr{K: "local", Pos: p, I: all}}}}
-	b.entry = append(b.entry, &irStmt{K: "def", Pos: p, Local: all, X: &irExpr{K: "zero", Pos: p, T: at}}, &irStmt{K: "defer", Pos: p, X: end})
+	*entry = append(*entry, &irStmt{K: "def", Pos: p, Local: all, X: &irExpr{K: "zero", Pos: p, T: at}}, &irStmt{K: "defer", Pos: p, X: end})
 	b.ambients, b.ambientsSet = all, true
 	return all
+}
+
+// enterLit starts a function literal's body, a Go function of its own: its
+// entry (litEntry) and its TestAmbients start empty, and the returned
+// function restores the maker's. litBody puts the literal's entry into its
+// body at n, before its statements.
+func (b *irBuilder) enterLit() func() {
+	entry, amb, set := b.litEntry, b.ambients, b.ambientsSet
+	b.litEntry, b.ambients, b.ambientsSet = nil, 0, false
+	return func() { b.litEntry, b.ambients, b.ambientsSet = entry, amb, set }
+}
+
+func (b *irBuilder) litBody(body []*irStmt, n int) []*irStmt {
+	if len(b.litEntry) == 0 {
+		return body
+	}
+	out := append([]*irStmt{}, body[:n]...)
+	out = append(out, b.litEntry...)
+	return append(out, body[n:]...)
 }

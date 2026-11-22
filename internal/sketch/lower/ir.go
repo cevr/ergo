@@ -718,8 +718,10 @@ type irBuilder struct {
 	ambients    int
 	ambientsSet bool
 	// top is the body's own frame: a function literal's body is built
-	// under a frame of its own (fc), with no entry of its own.
-	top *funcCtx
+	// under a frame of its own (fc), whose entry is litEntry
+	// (ir_with.go enterLit).
+	top      *funcCtx
+	litEntry []*irStmt
 	// memos are the loops around the statement being built whose
 	// pre-headers take memoized calls, innermost last; memoSites counts
 	// the body's memoized calls (ir_memo.go).

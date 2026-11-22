@@ -22,6 +22,14 @@ import (
 // ir-with-test-ambient-loop-not-removed.
 func TestIRWithOfTestAmbientOpensTheFolder(t *testing.T) {
 	t.Run("once", func(t *testing.T) { withTestAmbientBody(t, testAmbientOnce, `"TestFolderOpen"`) })
+	t.Run("literal", func(t *testing.T) {
+		// The literal's own entry declares its TestAmbients: the test's
+		// entry holds no defer, the literal's one.
+		body := withTestAmbientBody(t, testAmbientLiteral, `"ergoTestAmbientOpen"`)
+		if n := strings.Count(body, `"k":"defer"`); n != 1 || !strings.Contains(body, `"ergoTestAmbientsEnd"`) {
+			t.Fatalf("the literal defers %d statements, want one removal of its TestAmbients:\n%s", n, body)
+		}
+	})
 	t.Run("loop", func(t *testing.T) {
 		body := withTestAmbientBody(t, testAmbientLoop, `"ergoTestAmbientOpen"`)
 		if n := strings.Count(body, `"k":"defer"`); n != 1 || !strings.Contains(body, `"ergoTestAmbientsEnd"`) {
@@ -43,6 +51,26 @@ test Wd {
 			assert w != ""
 		}
 	}
+}
+`
+
+const testAmbientLiteral = `import os
+
+let onShell = context needs TestAmbient {
+	os.Process: os.NewTestHost(),
+}
+
+test Wd {
+	let passes = func() string needs TestAmbient {
+		let mut last = ""
+		for _ in 0..2 {
+			with onShell {
+				last = TestFolder()
+			}
+		}
+		last
+	}
+	assert passes() != ""
 }
 `
 
