@@ -450,6 +450,11 @@ func (kb *keepBody) use(e syntax.Node, name string) {
 		}
 		kb.refuse(e, name)
 	case *syntax.VarSpec:
+		for _, n := range p.Names {
+			if syntax.Node(n) == e {
+				return // the name bound, not a use
+			}
+		}
 		for i, x := range p.Values {
 			if x == e && i < len(p.Names) {
 				kb.taint(p.Names[i])
@@ -458,6 +463,11 @@ func (kb *keepBody) use(e syntax.Node, name string) {
 		}
 		kb.refuse(e, name)
 	case *syntax.AssignStmt:
+		for _, l := range p.Lhs {
+			if l == e {
+				return // the target written, not a use
+			}
+		}
 		for i, x := range p.Rhs {
 			if x == e && i < len(p.Lhs) {
 				if id, ok := p.Lhs[i].(*syntax.Ident); ok {
