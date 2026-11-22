@@ -753,7 +753,34 @@ test HttpRawPathDecodesToPath(segments []string, upper bool) {
 	}
 	assert got.Body == raw + "\n" + decoded
 }
+
+test HttpNewRequestIsSent(segments []string) {
+	let mut path = ""
+	for s in segments {
+		path = path + "/" + if s == "" { "-" } else { s }
+	}
+	if path == "" {
+		path = "/"
+	}
+	let r = http.NewRequest("GET", path)
+	let n = http.InMemoryNetwork(http.AnyOrigin, http.Limits{MaxBodyBytes: 1 << 16, MaxHeaderBytes: 1 << 16, IdleTimeout: 30s, ReadHeaderTimeout: 10s, ReadBodyTimeout: 10s}, http.NoRedirects, func(origin string, got http.Request) http.Response needs http.Streaming {
+		http.Response{Status: 200, Header: []http.Field{}, Body: got.RawPath + "\n" + got.Path}
+	}) catch {
+	case http.InvalidClient, http.InvalidLimits:
+		assert false
+		return
+	}
+	let sent = n.SendURL(http.URLRequest{URL: "http://raw.test" + r.RawPath, Method: r.Method, Header: []http.Field{}, Credentials: []http.Credential{}, Body: ""}) catch {
+	case http.RequestFailed, http.OriginRefused, http.RedirectLimit:
+		assert false
+		return
+	}
+	assert sent.Body == r.RawPath + "\n" + path
+}
 `
+
+// httpNewRequestStatement is NewRequestIsSent (RAWPATH-DEFAULT).
+const httpNewRequestStatement = `NewRequestIsSent(segments []string) { let mut path = "" for s in segments { path = path + "/" + if s == "" { "-" } else { s } } if path == "" { path = "/" } let r = NewRequest("GET", path) let n = InMemoryNetwork(AnyOrigin, Limits{MaxBodyBytes: 1 << 16, MaxHeaderBytes: 1 << 16, IdleTimeout: 30s, ReadHeaderTimeout: 10s, ReadBodyTimeout: 10s}, NoRedirects, func(origin string, got Request) Response needs Streaming { Response{Status: 200, Header: []Field{}, Body: got.RawPath + "\n" + got.Path} }) catch { case InvalidClient, InvalidLimits: return false } let sent = n.SendURL(URLRequest{URL: "http://raw.test" + r.RawPath, Method: r.Method, Header: []Field{}, Credentials: []Credential{}, Body: ""}) catch { case RequestFailed, OriginRefused, RedirectLimit: return false } sent.Body == r.RawPath+"\n"+path }`
 
 // httpFormStatement is FormIsQuery (STD-SURVEY SM2).
 const httpFormStatement = `FormIsQuery(counts []int, texts []string) { let keys = []string{"tags", "page", "other key", "name", "on", "size", "load", "note"} let mut fields = []Field{} for j, key in keys { let times = if j < len(counts) { ((counts[j] % 3) + 3) % 3 } else { 1 } for t in 0..times { let text = if len(texts) == 0 { "" } else { texts[(j+t)%len(texts)] } let value = if key == "on" { "true" } else if key == "page" || key == "size" || key == "load" { strconv.Itoa(10*j + t) } else { text } fields = fields.Append(Field{Name: key, Value: value}) } } formVerdict(EncodeQuery(fields)) == queryVerdict(fields) }`
@@ -779,7 +806,7 @@ func TestStdHTTPLawsRun(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("HTTP laws: exit %d\n%s\n%s", code, stdout, stderr)
 	}
-	statements := map[string]string{"http FailureUsesTable": httpFailureStatement, "http SuccessUsesRoute": httpSuccessStatement, "http BuiltPathMatches": httpBuiltPathStatement, "http AllowIsWhatMatches": httpAllowStatement, "http FilesAsksBeneath": httpFilesStatement, "http StreamIsItsWrites": httpStreamStatement, "http WriteAfterStreamFails": httpLateWriteStatement, "http InMemorySendIntoIsSend": httpInMemoryIntoStatement, "http QueryDecodesByTheRule": httpQueryStatement, "http FormIsQuery": httpFormStatement, "http QueryStringBytesReadsString": httpQueryBytesStatement, "http MatchIsSplitMatch": httpSegmentsStatement, "http SuccessJSONIsSuccess": httpSuccessJSONStatement, "http RawPathDecodesToPath": httpRawPathStatement, "http WriteThenRead": sseWriteThenReadStatement, "http ChunkingDoesNotMatter": sseChunkingStatement, "http CutIsNotAnEvent": sseCutStatement, "http FeedMatchesModel": sseModelStatement, "http FeedEachMatchesModel": sseEachStatement}
+	statements := map[string]string{"http FailureUsesTable": httpFailureStatement, "http SuccessUsesRoute": httpSuccessStatement, "http BuiltPathMatches": httpBuiltPathStatement, "http AllowIsWhatMatches": httpAllowStatement, "http FilesAsksBeneath": httpFilesStatement, "http StreamIsItsWrites": httpStreamStatement, "http WriteAfterStreamFails": httpLateWriteStatement, "http InMemorySendIntoIsSend": httpInMemoryIntoStatement, "http QueryDecodesByTheRule": httpQueryStatement, "http FormIsQuery": httpFormStatement, "http QueryStringBytesReadsString": httpQueryBytesStatement, "http MatchIsSplitMatch": httpSegmentsStatement, "http SuccessJSONIsSuccess": httpSuccessJSONStatement, "http RawPathDecodesToPath": httpRawPathStatement, "http NewRequestIsSent": httpNewRequestStatement, "http WriteThenRead": sseWriteThenReadStatement, "http ChunkingDoesNotMatter": sseChunkingStatement, "http CutIsNotAnEvent": sseCutStatement, "http FeedMatchesModel": sseModelStatement, "http FeedEachMatchesModel": sseEachStatement}
 	lawLabel := func(key string) string { return "Http" + strings.TrimPrefix(key, "http ") }
 	lawledger.Run(t, lawsPassed(t, statements, lawLabel, stdHTTPLawsProbe, stdout, "RouterRefusalsAndHead", "HandlerUnderManual", "FilesAnswersByTheRule"))
 }
