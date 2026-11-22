@@ -1,6 +1,10 @@
 {
   "about": "The mutant ledger of internal/sketch/eval, the check-time evaluator (L7). Run it with go run ./scripts/mutants ./internal/sketch/eval; docs/tooling.md, \"Mutant ledger\", says when a change must run it. Seeded by unit EV1 (wf10 l7-eval, 2026-11-10).",
   "mutants": [
+    {"name":"eval-repeat-drops-one","origin":"wf10/std/M1","file":"internal/sketch/eval/nativesbits.go", "decl": "registerNativesbits","from":"\t\tout, why := guard(func() Value { return newSlice(slices.Repeat(xs.elems(), int(n))) })","to":"\t\tout, why := guard(func() Value { return newSlice(slices.Repeat(xs.elems(), max(int(n)-1, 0))) })","rule":"The evaluator's slices.Repeat is the runtime's SlicesRepeat: n copies, and Go's panic for a negative n.","anchor":{"tests":["internal/sketch/eval:TestNativesAgreeWithRuntime"]},"killers":["internal/sketch/eval:TestNativesAgreeWithRuntime"]},
+    {"name":"eval-sortfunc-equal-on-greater","origin":"wf10/std/M1","file":"internal/sketch/eval/natives.go", "decl": "registerNatives","from":"\t\t\treturn cmp.Compare(v.(int64), 0)\n\t\t})\n\t\tif stop != nil {","to":"\t\t\treturn cmp.Compare(v.(int64), 1)\n\t\t})\n\t\tif stop != nil {","rule":"The evaluator's slices.SortFunc orders by the sign of the comparison, as the runtime's SlicesSortFunc (Go's slices.SortFunc) does.","anchor":{"tests":["internal/sketch/eval:TestNativesAgreeWithRuntime"]},"killers":["internal/sketch/eval:TestNativesAgreeWithRuntime"]},
+    {"name":"eval-time-parse-is-gos","origin":"wf10/std/M1","file":"internal/sketch/eval/nativestime.go", "decl": "registerNativestime","from":"\t\tr, err := v1.TimeParse(layout, value)\n\t\tif err != nil {","to":"\t\tr, err := v1.TimeParse(layout, value)\n\t\tif r.Sec >= 253402300800 || r.Sec < -62167219200 {\n\t\t\terr = errors.New(\"year out of range\")\n\t\t}\n\t\tif err != nil {","rule":"The evaluator's time.parse is the runtime's TimeParse: it reads the expanded year Format writes, which Go's Parse refuses.","anchor":{"tests":["internal/sketch/eval:TestNativesAgreeWithRuntime"]},"killers":["internal/sketch/eval:TestNativesAgreeWithRuntime"]},
+    {"name":"eval-time-format-is-gos","origin":"wf10/std/M1","file":"internal/sketch/eval/nativestime.go", "decl": "registerNativestime","from":"\t\tout := v1.TimeFormat(args[0].(int64), args[1].(int64), args[2].(string))","to":"\t\tout := string(v1.TimeAppendUTC(nil, args[0].(int64), args[1].(int64), args[2].(string)))","rule":"The evaluator's time.format is the runtime's TimeFormat: past the years 0 to 9999 it writes ISO 8601's expanded year (+010000), which Parse reads back (law FormatParseRoundTrip at sec 253402300800).","anchor":{"tests":["internal/sketch/eval:TestNativesAgreeWithRuntime"]},"killers":["internal/sketch/eval:TestNativesAgreeWithRuntime"]},
     {"name":"ladt-union-untyped","origin":"wf10 LICENCE-ADT","file":"internal/sketch/eval/cases.go","from":"\t\tif in.atInt[u] {\n\t\t\treturn in.generate(fr, r, check.Typ[check.Int], d, nil)","to":"\t\tif false && in.atInt[u] {\n\t\t\treturn in.generate(fr, r, check.Typ[check.Int], d, nil)","rule":"types.md Laws 14 rule 5: a licence run reads the law's type parameters at int inside every type (a Maybe[T], a Tree[T]).","killers":["internal/sketch/eval:TestLicenceOverUnions"]},
     {"name":"ladt-union-one-class","origin":"wf10 LICENCE-ADT","file":"internal/sketch/eval/licence.go","from":"\t\tfor _, v := range u.Variants {\n\t\t\tname := label(v.String())","to":"\t\tfor _, v := range u.Variants[:1] {\n\t\t\tname := label(v.String())","rule":"LICENCE-ADT: a union's licence classes are all its variants, so every variant (a Tree's Leaf and Node) is reached.","killers":["internal/sketch/eval:TestLicenceOverUnions"]},
     {"name":"ladt-no-two-family","origin":"wf10 LICENCE-ADT","file":"internal/sketch/eval/licencefuncs.go","from":"len(sig.Params) < 1 || len(sig.Params) > 2 || len(sig.Results) != 1","to":"len(sig.Params) < 1 || len(sig.Params) > 1 || len(sig.Results) != 1","rule":"LICENCE-ADT: a two-parameter function (a fold's step) takes a family of pure functions.","killers":["internal/sketch/eval:TestLicenceOverUnions"]},
@@ -1422,17 +1426,17 @@
     {
       "name": "oracle-o13-parse-message-lost",
       "origin": "wf10 ORACLE O13",
-      "file": "internal/sketch/eval/nativestime.go",
-      "from": "\"Value\": value, \"Message\": err.Error()}",
-      "to": "\"Value\": value, \"Message\": \"\"}",
+      "file": "internal/sketch/eval/nativestime.go", "decl": "registerNativestime",
+      "from": "\"Value\": pe.Value, \"Message\": pe.Message}",
+      "to": "\"Value\": pe.Value, \"Message\": \"\"}",
       "rule": "std time.Parse fails ParseError with Go's message (std time Parse; runtime/v1 TimeParse).",
       "killers": ["internal/sketch/eval:TestNativesAgreeWithRuntime"]
     },
     {
       "name": "oracle-o13-parse-keeps-nanos-off",
       "origin": "wf10 ORACLE O13",
-      "file": "internal/sketch/eval/nativestime.go",
-      "from": "\"Nsec\": int64(t.Nanosecond()),",
+      "file": "internal/sketch/eval/nativestime.go", "decl": "registerNativestime",
+      "from": "\"Nsec\": r.Nsec,",
       "to": "\"Nsec\": int64(0),",
       "rule": "std time.Parse reads the fraction of a second the layout writes: the Reading's Nsec (std time Parse).",
       "killers": ["internal/sketch/eval:TestNativesAgreeWithRuntime"]
@@ -1440,9 +1444,9 @@
     {
       "name": "oracle-o13-format-ignores-layout",
       "origin": "wf10 ORACLE O13",
-      "file": "internal/sketch/eval/nativestime.go",
-      "from": ".UTC().Format(args[2].(string))",
-      "to": ".UTC().Format(time.RFC3339)",
+      "file": "internal/sketch/eval/nativestime.go", "decl": "registerNativestime",
+      "from": "args[1].(int64), args[2].(string))",
+      "to": "args[1].(int64), \"2006-01-02T15:04:05Z07:00\")",
       "rule": "std time.Format writes the instant in UTC by its layout, as Go's t.UTC().Format(layout).",
       "killers": ["internal/sketch/eval:TestNativesAgreeWithRuntime"]
     },
