@@ -35,11 +35,14 @@ type Owned { n int, open sync.Ref[bool] } implements Closer
 
 type Handle { n int, open sync.Ref[bool] }
 
-func Open(n int) Owned { Owned{n: n, open: sync.NewRef[bool](true)} }
+// Share is the owner and its handle, made as a pair (resources R17: a
+// handle read from an Owned would be the Owned's).
+func Share(n int) (Owned, Handle) {
+	let open = sync.NewRef[bool](true)
+	(Owned{n: n, open: open}, Handle{n: n, open: open})
+}
 
 func Close(o Owned) { o.open.Set(false) }
-
-func HandleOf(o Owned) Handle { Handle{n: o.n, open: o.open} }
 
 func Get(h Handle) int fails Unavailable {
 	if !h.open.Get() {
@@ -58,7 +61,7 @@ func Held() (func() int) needs Store {
 
 func loop(v func() int, n int) int {
 	let mut s = 0
-	for i in 0..n {
+	for _ in 0..n {
 		s = s + v()
 	}
 	s
@@ -84,7 +87,7 @@ func ViewC(h Handle) func() int fails Unavailable { func() int fails Unavailable
 
 func loopC(v func() int fails Unavailable, n int) int {
 	let mut s = 0
-	for i in 0..n {
+	for _ in 0..n {
 		let x = v() catch {
 		case Unavailable:
 			0
@@ -95,8 +98,8 @@ func loopC(v func() int fails Unavailable, n int) int {
 }
 
 func benchC(n int) int {
-	let o = Open(3)
-	loopC(ViewC(HandleOf(o)), n)
+	let o, h = Share(3)
+	loopC(ViewC(h), n)
 }
 
 func run(kind string, n int) int {
