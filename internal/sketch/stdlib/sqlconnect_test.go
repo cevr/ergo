@@ -19,7 +19,7 @@ import go database/sql/driver
 
 // Open is the pool of the connector c.
 func Open(c driver.Connector) sql.Host fails sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other {
-	try sql.Connect(c, sql.Standard{})
+	try sql.Connect(c, sql.Standard)
 }
 `
 	f, err := syntax.Parse(src)

@@ -42,7 +42,7 @@ func TestStdGoShareOnlyFalls(t *testing.T) {
 // it leaves.
 var stdGoShareCeiling = map[string]int{
 	"provider":    79, // I-FLIP: +1 prelude.AsWritten (LF6w, a runtime mark: the call tree kept as written), -1 again by AW-ERGO (// ergo:aswritten, an Ergo body); I22: +25 batch-22 externs; NET1: +1 nettest.newPipeNet
-	"host":        36, // I22: +14 batch-22 externs; NET1: +2 net.hostDial, net.hostListen; SQL-CONNECT-VALUE: +1 sql.hostConnect (the host leaf until SQL-HOST-THIN)
+	"host":        35, // I22: +14 batch-22 externs; NET1: +2 net.hostDial, net.hostListen
 	"library":     77, // I22: +14 batch-22 externs (I22-B22CLASS rows)
 	"language":    3,  // I22: +2 batch-22 externs
 	"computation": 43, // I22: +5 batch-22 externs; NP4f-15: -2, NP4f-16: -5, NP4f-17: -2, NP4f-URL: -2 (moved to Ergo); HTTP-RAWPATH: +1 http.DecodePath
