@@ -1,0 +1,761 @@
+actor.Boom At
+actor.Changed State
+actor.Defected Reason
+actor.Failed Error
+actor.Finished State Output
+actor.Halted State
+actor.Overflowed Missed
+actor.Paces Opened Count Wrong
+ansi.Basic N
+ansi.Indexed N
+ansi.RGB R G B
+ansi.Style Fg Bg Bold Dim Italic Underline Reverse Strike
+api.Entry Name Doc
+api.Output Out Err Code
+api.Step Line Text Output
+api.Unclosed Quote
+base64.Malformed Offset
+bench.Better Of
+bench.Block Side Number Warm
+bench.Builds Base Head
+bench.Case Name Unit Plan Result
+bench.Change Bound
+bench.Difference Pairs Log Estimate Low High Coverage P Exact
+bench.Edited Id
+bench.Estimate Center Low High Coverage
+bench.FewPairs Pairs
+bench.Finished Result
+bench.Fixed Pairs
+bench.Got Value
+bench.Host Os Cpus Load Priority
+bench.Judging Plan Blocks First Pairs Words Stopped
+bench.Lost Why
+bench.Measured Block Samples
+bench.NoBlock Id
+bench.NoWorse Of
+bench.NoWorseThan Margin
+bench.NotFinite Pair
+bench.Pair Base Head
+bench.Plan Primary Secondaries Design
+bench.Planted Series Block Why
+bench.Receipt Schema Id Experiment Host Builds Cases
+bench.Refused Why
+bench.Result Primary Secondaries Blocks Pairs
+bench.Run Block
+bench.Same Of
+bench.Scripted Seed Scale Effects Noise Warm Lose
+bench.Series Name Kind Claim
+bench.TooManyPairs Pairs
+bench.Unclear Of Needed
+bench.Underpowered Of Needed
+bench.Unreadable Id
+bench.Worse Of
+cache.BadConfig Reason
+cache.Config Capacity Life Idle
+cache.Stats Hits Misses Size
+civil.Affix Before After
+civil.Approx Count Unit Past
+civil.BadPattern Text At Hint
+civil.DateTime Date Time
+civil.DayOfMonth Pad
+civil.DayOfYear Pad
+civil.DurationParts Days Hours Minutes Seconds Nanoseconds
+civil.Fraction Digits Trim
+civil.Hour12 Pad
+civil.Hour24 Pad
+civil.ISOWeekNumber Pad
+civil.Literal Text
+civil.MinuteNumber Pad
+civil.MonthName Width
+civil.MonthNumber Pad
+civil.Names Months MonthsShort Weekdays WeekdaysShort AM PM
+civil.NoSuchDate Year Month Day
+civil.NoSuchTime Hour Minute Second Nanosecond
+civil.OffsetField Colon Z
+civil.ParseError Text At Reason
+civil.Period Years Months Weeks Days
+civil.Plural One Other
+civil.Reversed From To
+civil.SecondNumber Pad
+civil.TwoDigits Pivot
+civil.Week Year Week
+civil.WeekdayName Width
+civil.Weeks First
+civil.Words Now Today Ago In Second Minute Hour Day Month Year
+civil.YearNumber Digits
+civil.ZoneParts Offset Abbreviation Zone
+civil.ZonedText Wall Offset Abbreviation Zone
+cmp.Reverse Of
+code.Alt States AnyState Signals AnySignal Partial
+code.Ambiguous Address Candidates
+code.ApiChange Name Old New BreaksResourceCallers
+code.ApiQuery Package
+code.ApiView Revision Package Functions
+code.Arm At States AnyState Signals AnySignal Partial Edges Alts
+code.BadChange Reason
+code.Bind Op By
+code.Binding Capability Provider
+code.Blocked Diagnostics
+code.Call From To File Line Column Brings Discharged Bound Raises Caught
+code.CallPage Revision Complete Hops Total Next
+code.CallQuery Of Direction Depth Offset Limit
+code.Capture Handle To Rows
+code.CheckFailed Reason
+code.Contract Name Signature TypeParameters Fails Needs Takes TakesParameters TakesSelf TakesInferred Own
+code.Decl Handle Kind Name Package Exported File Line Column
+code.Delete Of
+code.Diagnostic Code Message File Line Column Fix
+code.Edit File Start End Text
+code.Extent Handle File Start End
+code.Failing Of Failure
+code.FileChange File Old New Text
+code.FileRead File Revision
+code.Fixes Rules
+code.Hop Depth Call
+code.IOFailed Reason
+code.Insert After Text
+code.MachineGraph Handle Name States Signals Initial Arms Timers Work Exit Unsure
+code.MachineView Revision Complete Graph Reachable
+code.Missing Path
+code.NameTaken Handle To By
+code.Need Of Capability
+code.NoPackage Package
+code.NoPlan ID
+code.NoSymbol Address
+code.NotCallable Address Kind
+code.NotMachine Address Kind
+code.NotReady ID Diagnostics
+code.Outcome Question Decl Sites Decls Summary Calls Api Reach Machine Failure Candidates
+code.OutsideWorkspace Handle
+code.Package Path Complete Diagnostics Decls Sites Contracts Calls Needs Fails Machines
+code.Pair State Signal Arms
+code.Place What File Line
+code.Planned ID Change Reads Files Patch Verdict Impact
+code.ReachPage Revision Complete Of Kind Reached Discharges Total Next
+code.ReachQuery Of Offset Limit
+code.Reached Function Chain
+code.Ready Proof
+code.Receipt ID Files
+code.Recovered Outcome
+code.RefQuery Of Kinds Offset Limit
+code.Rename Of To
+code.Replace Of Text
+code.Report Tables Extents Diagnostics Code Binds Workspace
+code.Script Steps
+code.Site Symbol Kind Package File Line Column In
+code.SitePage Revision Complete Sites Total Next
+code.Source File Text
+code.Stale ID Files
+code.Summary Revision Packages Complete Diagnostics Symbols Sites
+code.SymbolPage Revision Decls Total Next
+code.SymbolQuery Name Match Kind Package Offset Limit
+code.Tables Revision Root Packages
+code.Timer State Signal At
+code.Transition Decision To At
+code.Trial Ok Sources Store Plan
+codec.BeginListEvent N
+codec.BeginObjectEvent N
+codec.BoolEvent V
+codec.FloatEvent V
+codec.IntEvent V
+codec.KeyEvent K
+codec.NumberEvent Text
+codec.StringEvent V
+codec.TagEvent Name
+codec.UintEvent V
+codegraph.BadRows Reason
+codegraph.Cycle Nodes Path
+codegraph.Decl Package Name Kind
+codegraph.EdgeRow Kind How From To File Offset Line Column
+codegraph.FanRow Node In Out
+codegraph.File Path
+codegraph.HiddenUse From To Package Via How
+codegraph.LevelGraph Graph Nodes
+codegraph.Module Path
+codegraph.NodeRow Id Kind Sub Parent Name Digest Subject File Offset Line Column
+codegraph.Package Path
+codegraph.Reached Node By
+codegraph.Rows Version Nodes Edges
+codegraph.Step Kind From To
+codegraph.Task Kind Subject
+config.Dirs Config Cache State
+config.File Path Format
+config.FromEnv Name
+config.FromFile Path
+config.FromFlag Name
+config.Malformed Path Line Key Reason
+config.Memory Env Files
+config.Spec Prefix Flags Files Defaults
+config.Unreadable Path Reason
+config.Variable Name Text
+cron.BadRange Field From To
+cron.BadStep Field Text
+cron.BadValue Field Text
+cron.Expr Minute Hour Dom Month Dow
+cron.FieldCount Got
+cron.OutOfRange Field Value Min Max
+csv.Malformed Error
+csv.ParseError Line Column Reason Message
+csv.Parsed Fields At
+csv.Position Line Column
+decimal.Malformed Text At
+dense.Entry ID Row
+exec.Chunk Text Stderr
+exec.Command Name Args Env Dir Stdin Grace
+exec.Denied Name
+exec.Detached Pid Start Name
+exec.Failed Name Reason
+exec.Line Text Stderr
+exec.NotFound Name
+exec.Result Status Stdout Stderr
+exec.Script Results
+exec.Shell Writes Status
+exec.ShellWrite Text Stderr
+exec.Streams Stdout Stderr
+exec.ToFile Path Append
+explore.Absent Stats
+explore.Bad Why
+explore.Both A B
+explore.Broken Line Invariant Run Report
+explore.Busy K
+explore.CObs Variant Arg Mask A B C
+explore.CState A B C
+explore.Conforms Run Report
+explore.FRec Mode On N Flags
+explore.Go K
+explore.Graph Starts Signals Step
+explore.Hash Hi Lo
+explore.Invariant Name Holds
+explore.Mismatch Line Observed Before Allowed Nearest Differ Report
+explore.NotProved Stats
+explore.Obs Line Signal Args State
+explore.Options Hidden Stutter Limit
+explore.OverLimit Line Candidates Report
+explore.Probe N On F Text Xs M Pick
+explore.Proved Stats
+explore.RefOut Found State Run States Edges Depth Checked Complete Small
+explore.RefState N Pad
+explore.Refuted Run Stats
+explore.Report Lines Peak Hidden Unseen Unobserved
+explore.Right V
+explore.Run Start Signals
+explore.Stats States Edges Depth Checked Complete Frontier
+explore.TraceError Line Why
+explore.Witness Run Stats
+filepath.NotRelative Base Target
+filepath.Parts Dir File
+flag.Command Name Usage Set Build Commands
+flag.Extra Text
+flag.Given Name Texts
+flag.Help Text
+flag.Invalid Name Text Reason
+flag.Missing Name
+flag.NeedsValue Name
+flag.Root Name Usage Commands Version
+flag.Set Name Usage Flags Args
+flag.Unknown Name
+flag.UnknownCommand Name Known Group
+flag.Version Text
+fs.CrossDevice From To
+fs.Denied Path
+fs.Escapes Path
+fs.Failed Path Reason
+fs.Info Name Size Dir Perm
+fs.Mode Owner Group Other
+fs.NotFound Path
+fstest.Broken Path Reason
+fstest.Dir Path
+fstest.File Path Text
+fstest.Link Path Target
+fstest.Missing Path
+fstest.Part Text Before
+fstest.Taken At
+graph.Cycle Nodes Path
+graph.Edge From To
+graph.Fan In Out
+graph.Graph Size Starts Targets
+hex.Malformed Offset
+html.UnsafeURL URL Scheme
+http.BadEscape Raw
+http.BodyReadFailed Reason
+http.BodyTooLarge Limit
+http.Buffered Text
+http.FailureStatus Tag Status
+http.Field Name Value
+http.Follow MaxHops
+http.Found Route Params
+http.InvalidClient Origin Reason
+http.InvalidLimits MaxBodyBytes MaxHeaderBytes IdleTimeout ReadHeaderTimeout ReadBodyTimeout
+http.Limits MaxBodyBytes MaxHeaderBytes IdleTimeout ReadHeaderTimeout ReadBodyTimeout
+http.ListenFailed Addr Reason
+http.Malformed Reason
+http.MethodNotAllowed Allow
+http.OriginRefused Origin
+http.Origins Values
+http.QueryRepeated Key
+http.RedirectLimit URL Limit
+http.Refused Reason
+http.Request Method Path RawPath Query Header Body
+http.RequestFailed Cause
+http.Response Status Header Body
+http.Route Value Method Path Status
+http.SendFailed Kind Reason Limit
+http.ServerEvent Event Data ID
+http.SinkFailed Reason
+http.StatusRefused Status Prefix
+http.Statuses Values
+http.TooLarge Limit
+http.Transport Reason
+http.Truncated Text
+http.URLRequest URL Method Header Credentials Body
+http.Unwritable Field Value
+http.WriteFailed Reason
+io.Input Text
+io.ReadFailed Reason
+jobs.Ack Ticket Now
+jobs.BadPolicy Reason
+jobs.Counts Waiting Leased Done Dead
+jobs.Dead ID Job Attempts Why
+jobs.Enqueue Job At
+jobs.Enqueued ID
+jobs.Fail Ticket Why Now
+jobs.Failed Reason
+jobs.Lease Ticket Job Until
+jobs.NotLeased Ticket
+jobs.Policy Retry Lease
+jobs.Reserve Now
+jobs.Reserved Lease
+jobs.Ticket ID Attempt
+jobs.Unknown Ticket
+journal.Diverged At
+journal.Failed Reason
+journal.Log Snapshot Signals
+json.Array Items
+json.Boolean Value
+json.Chose Start End Index Of
+json.Closed Start End Depth String
+json.Codec MaxBytes MaxDepth
+json.Comment Start End
+json.Fenced Start End
+json.Malformed Offset Reason
+json.Member Key Value
+json.NonNull Value
+json.Object Members
+json.Present Value
+json.Read Value Fixes
+json.SingleQuoted Start End
+json.Str Value
+json.Surrounded Start End
+json.TrailingComma Start End
+json.UnquotedKey Start End Key
+jsonschema.Invalid Path Reason
+kv.Entry Key Value
+kv.Failed Reason
+lint.Binding Identity Callable Name Type Mutable Span Uses
+lint.Call Caller Callee Kind Span Fails
+lint.Callable Identity Package Name Kind Exported Span Extent Fails Needs Footprint
+lint.Context Identity Package Name Span Entries
+lint.ContextEntry Capability Provider Converts Span
+lint.Edit Span NewText
+lint.Finding Message Span Related Suggestions
+lint.Footprint Capabilities Tasks Opaque
+lint.Frame Version Payload
+lint.FrameMalformed Reason
+lint.Import Name Path Kind Span
+lint.OptionSpec Name Type Description Required Enum Default
+lint.Pack Namespace Version Description FactVersions Rules Presets
+lint.Preset Name Description Rules
+lint.Related Message Span
+lint.RequestInvalid Reason
+lint.RequestPack Namespace Version Identity
+lint.RequestRule Name Version Options
+lint.RequestTooLarge Bytes
+lint.Rule Name Version Description DefaultSeverity Requires Options Check
+lint.RuleConfig Severity Options
+lint.RuleFailed Reason
+lint.Schema Name Version
+lint.Semantic Revision Target Producer ReuseScope
+lint.Snapshot Schema Semantic Sources Checked Families Unavailable Types Contexts Callables Calls Withs Bindings Imports
+lint.SnapshotFailed Reason
+lint.Source File URI Bytes
+lint.Span File Offset Length Line Column
+lint.Suggestion Message Edits
+lint.TypeDecl Identity Package Name Kind Exported Span Variants Operations
+lint.UnavailableFamily Family Reason
+lint.UnknownKind Of Name
+lint.VersionUnsupported Version
+lint.With Callable Span Contexts Entries Acquired
+llm.Assistant Text Calls
+llm.BadArguments Name Reason
+llm.Call Id Name Arguments
+llm.CallArgs Index Text
+llm.CallEnd Index
+llm.CallStart Index Id Name
+llm.Draft Text Reasoning Calls Open
+llm.Fallback Members
+llm.InvalidRequest Reason
+llm.InvalidResponse Reason
+llm.JSON Schema
+llm.Named Name
+llm.NoFit Reply Path Reason
+llm.RateLimited After
+llm.Reasoning Text
+llm.Refused Reason
+llm.Request System Messages Tools Choice Format MaxTokens
+llm.Result CallId Text Failed
+llm.Retry Inner Schedule Clock Sleep
+llm.Text Text
+llm.ToolSpec Name Description Input
+llm.Transport Reason
+llm.Truncated Text
+llm.Turn Text Calls Stop Usage
+llm.UnknownTool Name
+llm.UnsupportedSchema Reason
+llm.Usage Input Output CacheRead CacheWrite
+llm.User Text
+llm/memory.Breaks Deltas Failure
+llm/memory.Cuts Deltas
+llm/memory.Fails Failure
+llm/memory.Gave At
+llm/memory.Says Deltas Stop Usage
+llm/memory.Scripted Replies
+llm/memory.Waits At
+llm/recorded.Answered Turn
+llm/recorded.Exchange Digest Deltas End
+llm/recorded.Failed Failure
+llm/recorded.Unreadable Line Reason
+log.Attr Key Text
+log.Entry Level Message Attrs
+machines.Beat At
+machines.Beats Opened Count Wrong
+machines.Bell Count Kind
+machines.Every In Signal
+machines.Finished State Output Emitted
+machines.Nudge At
+machines.Rejected At
+machines.Running State Emitted
+machines.Timed At Signal
+machines.Work Start
+math.OutOfRange Value
+mcp.Answered ID Result
+mcp.Called Content IsError
+mcp.Capabilities Tools
+mcp.Content Type Text
+mcp.Info Name Version
+mcp.Initialized ProtocolVersion Capabilities ServerInfo
+mcp.Listed Name Description InputSchema
+mcp.Listing Tools
+mcp.Problem Code Message
+mcp.Refused ID Code Message
+mcp.Server Name Version Tools
+mcp.Tool Name Description Input Call
+mcp.ToolError Message
+mcp.UnknownTool Name
+net.DialFailed Addr Reason
+net.Failed Reason
+net.ListenFailed Addr Reason
+os.Exit Code Message
+os.NoWorkdir Message
+prelude.CallSite File Line Column Id
+prelude.Done Output
+prelude.Emit Next Output
+prelude.Enter Next
+prelude.InputMachine Start Step After Work Exit
+prelude.Machine Initial Step After Work Exit
+prelude.NoMatch Type At
+prelude.Range Start End
+prelude.Some Value
+prelude.Stay Next
+prelude.Tell Next Output
+prelude.Timeout In Signal
+prelude.Unsatisfied Type Where
+prelude.WireMissingField Path Field
+prelude.WireUnknownTag Path Tag
+prelude.WireWrongKind Path Want
+prompt.Asking Ask
+prompt.Choice Message Options
+prompt.Marking Ask At Marked
+prompt.Picking Ask At
+prompt.Question Message Default
+prompt.Text Message Default Masked
+prompt.Typing Ask Typed
+proof.BadDigest Text
+proof.Challenge ID
+proof.ClaimOp Key Until Now
+proof.Failed Reason
+proof.IssueOp ID Digest Expires Attempts
+proof.Mismatch Left
+proof.RedeemOp ID Digest Now
+proof.Sent Dest Purpose Code
+proof.Undelivered Reason
+proof.Wrong Left
+ratelimit.BadCost Cost Limit
+ratelimit.BadRule Reason
+ratelimit.FixedWindow Limit Window
+ratelimit.Grant Remaining
+ratelimit.Limited RetryAfter
+ratelimit.SlidingWindow Limit Window
+ratelimit.TokenBucket Capacity Every
+rpc.Envelope Tag ID RPC Payload
+rpc.Failed Text
+rpc.Malformed Name Reason
+rpc.Transport Reason
+rpc.Unrepresentable Path Value
+schedule.Continue After
+semver.Comparator Op Version
+semver.Malformed Text
+semver.Num N Text
+semver.Partial M Mi P Pre
+semver.Range Sets
+semver.Read N End
+semver.Version Major Minor Patch Pre Build
+session.BadDigest Text
+session.BadKeyring Reason
+session.BadPolicy Reason
+session.Claims Subject Expires Generation
+session.Ended Held
+session.EstablishOp Digest Subject Revision Now
+session.Expired At
+session.Failed Reason
+session.Key ID Secret
+session.Moved Record
+session.Record Subject Revision Created Renewed
+session.Renew Record
+session.Retired Generation
+session.RevokeAllOp Subject Revision
+session.RevokeOp Digest
+session.RotateOp Old New Now
+session.Valid Record
+sql.Bool B
+sql.Bytes B
+sql.Closed Message
+sql.Deadlock Message
+sql.Float F
+sql.HostError Code Constraint Message
+sql.Int N
+sql.Mismatch Column Want
+sql.NoRows Statement
+sql.Other Code Message
+sql.Result Affected
+sql.Row Columns Values
+sql.Serialization Message
+sql.Stamp At
+sql.Text S
+sql.Timeout Message
+sql.Unique Constraint
+sqltest.Answer Statement Rows Affected
+sqltest.Refuse Statement With
+strconv.Malformed Text
+strconv.OutOfRange Text
+strings.Halves Before After
+tasks.Restart Limit
+term.Char Text
+term.Chord Mods Name
+term.F N
+term.Mods Shift Ctrl Alt Meta
+term.Other Bytes
+term.Paste Text
+term.Resized Window
+term.Wheel Up Col Row
+term.Window Cols Rows
+testing.Absent Key
+testing.Advance By
+testing.Do Act
+testing.Refused Why
+text.Span Start End
+time.Civil Year Month Day Hour Minute Second Nanosecond Weekday YearDay
+time.Custom Text
+time.ParseError Layout Value Message
+time.Reading Sec Nsec Mono
+time.Reversed Start End
+toml.Malformed Line Key Reason
+toml.Unrepresentable Key Reason
+totp.BadParams Reason
+tz.BadData Name Reason
+tz.BadOffset Seconds
+tz.Gap Before After Start
+tz.Offset Seconds DST Abbreviation
+tz.Overlap Earlier Later
+tz.Transition At Before After
+tz.Unique At
+tz.UnknownZone Name
+tz.Zoned At Zone
+tz/host.Named Name Zones
+ui.Access Role Name Disabled Description Checked Value Selected Expanded Pressed Invalid Busy HasPopup Level Mixed Current Modal MultiSelectable Range Key Rels
+ui.ActiveDescendant To
+ui.AdvanceBy By
+ui.Affine A B C D E F
+ui.Ambiguous At Count
+ui.AreaNode Label Style
+ui.Arrived Epoch Signal
+ui.BadPatch Why
+ui.BadScript Why
+ui.Boom N
+ui.Border Width Color
+ui.BoxNode Style
+ui.Budget Signals Written Committed Ops Painted Fetches
+ui.Cancel Epoch
+ui.CanvasNode Label Width Height Paint
+ui.Caret X Top Height
+ui.CheckNode Label Checked On
+ui.ClickOn At
+ui.Color R G B A
+ui.ColumnNode Style
+ui.Controls To
+ui.Corners TopLeft TopRight BottomRight BottomLeft
+ui.Crash Cause State Signal
+ui.Crashes View Report
+ui.CubicTo C1X C1Y C2X C2Y X Y
+ui.DefectCrash Reason
+ui.Define Id Looks
+ui.DescribedBy To
+ui.Edges Top Right Bottom Left
+ui.Edit Id Text Caret Anchor
+ui.Editing Text Caret Anchor
+ui.Ended Run
+ui.ExpectOn At Is
+ui.Failed Error
+ui.FailureCrash Failure
+ui.Fetch Epoch Run
+ui.FieldLabel Text Description Invalid
+ui.FieldsetNode Disabled Description
+ui.FillIn At Text
+ui.FillOp Path Color
+ui.FingerCancel Id At
+ui.FingerDown Id X Y At
+ui.FingerMove Id X Y At
+ui.FingerUp Id X Y At
+ui.First At
+ui.Fixed Value
+ui.FlagCell On
+ui.Font Family Size
+ui.Handled Signal Changed Ops
+ui.Hints Keyboard Return Capitalize Autocorrect
+ui.ImageOp Src Part X Y W H
+ui.ImageRegion X Y W H
+ui.Ink Color Bold Italic Underline
+ui.InputNode Value Placeholder Label Description Invalid Hints Lines Caret Anchor
+ui.Insert Id Parent Before Node
+ui.Insets Top Right Bottom Left
+ui.IntKey Value
+ui.KeyDown Press
+ui.KeyIn Press
+ui.KeyPress Name Mods
+ui.LabelledBy To
+ui.LayerNode Z Anchor Place Scrim Dismiss Style
+ui.Layered Z Anchor Place Scrim Dismiss
+ui.Line Start End Width Wrapped
+ui.LineTo X Y
+ui.LiveNode Text
+ui.LongPressed X Y
+ui.Look Fill Border Corners Shadows Opacity Ink
+ui.Looks Rest Hover Focus Active Disabled
+ui.Mismatch Want Got
+ui.Missing V
+ui.Mods Shift Ctrl Alt Meta
+ui.Monospace Advance Line
+ui.Move Id Parent Before
+ui.MoveTo X Y
+ui.NavigateTo Href
+ui.NoNode Label
+ui.OpensPopup Role
+ui.Path Segs
+ui.Place Side Align Gap
+ui.Point Id Pointer Over
+ui.PointOn Label Pointer
+ui.Pointer Id Kind
+ui.PointerEvent Pointer Phase X Y Zone
+ui.PresenceCell Items Fresh
+ui.Press Id
+ui.PressableNode Label On Style
+ui.Progress Motion T
+ui.Published Readout
+ui.PushClip X Y W H
+ui.PushTransform M
+ui.QuadTo CX CY X Y
+ui.QueryShape Key
+ui.Range Now Min Max
+ui.Reachable Box Enabled
+ui.ReadoutNode Readout Reserve Style
+ui.Ready Value
+ui.Rect X Y W H
+ui.Related Rel To
+ui.Remove Id
+ui.RowNode Style
+ui.RowsNode Label Count RowHeight First Offset
+ui.ScrollNode Style
+ui.ScrollOn Label Offset Height
+ui.Scrolled Id Offset Height
+ui.SemanticNode Access On Style
+ui.Set Id Node
+ui.Shadow X Y Blur Spread Color Inset
+ui.Shape Node Kids
+ui.Slow Counter Count Bound
+ui.Stats Signals Written Rows Skipped Stopped Committed Inserted Moved Removed Set Painted Fetches Cancels
+ui.StepCounts Inserted Moved Removed Set Ran Kept GroupsRan GroupsKept Visits
+ui.StrokeOp Path Color Width
+ui.Style Gap Padding Margin Grow Shrink Width Height Align Justify Look
+ui.TapOn Label
+ui.Tapped X Y
+ui.TextCell Value
+ui.TextKey Value
+ui.TextLayout Text Font MaxWidth LineHeight Lines
+ui.TextNode Value Style
+ui.Tick At
+ui.ToContainText Text
+ui.ToHaveCount Count
+ui.ToHaveDescription Text
+ui.ToHaveValue Value
+ui.ToggleNode Label On
+ui.TouchDragging Axis
+ui.TouchFlinging Axis Speed
+ui.TouchFrame At
+ui.TouchLook Slop LongPress Friction MinFling MaxFling Stretch Return Rest
+ui.TouchSettling Axis
+ui.TrackEase Over
+ui.TrackLinear Over
+ui.TrackNode Key Prop Target Curve Style
+ui.TrackSpring Stiffness Damping
+ui.TrackState From Velocity To Start Curve
+ui.TransitionNode Key Motion T
+ui.TreeEntry Role Name States Box
+ui.Type Id Text
+ui.TypeInto Label Text
+ui.URL Path Query Fragment
+ui.URLChanged URL
+ui.ViewCell Offset Height Follow
+ui.Viewport Offset Height
+ui.WasSlow S
+ui.Wheel DX DY
+ui.WithLabel Label
+ui.WithPlaceholder Text
+ui.WithRole Role Name
+ui.WithText Text
+ui.WithZone Key
+ui.Within In At
+ui.ZoneBox Id Box
+ui.ZoneHit Path Box X Y
+ui.ZoneNode Key Style
+ui/layout.Absolute Left Top
+ui/layout.Box X Y W H
+ui/layout.Intrinsic Max Min
+ui/layout.Percent Value
+ui/layout.Px Value
+ui/layout.Style Direction Width Height Basis Grow Shrink Padding Margin Gap Items Self Justify Position Content
+ui/layout.Text Value Size
+url.Malformed URL Reason
+url.Pair Name Value
+url.URL Scheme Opaque User Host Path RawPath RawQuery Fragment RawFragment ForceQuery OmitHost
+url.Userinfo Username Password HasPassword
+utf8.Decoded Rune Size
+uuid.Malformed Text At
+xml.Attr Name Value
+xml.Attribute Value
+xml.CharData Text Offset
+xml.Codec Root MaxBytes MaxDepth
+xml.Comment Text Offset
+xml.EndDocument Offset
+xml.EndElement Name Offset
+xml.Malformed Offset Line Column Reason
+xml.ProcInst Target Inst Offset
+xml.StartElement Name Attrs Offset
