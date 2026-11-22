@@ -836,6 +836,26 @@ func (c *Cursor) Skip() {
 	c.skip()
 }
 
+// SkipText is Skip, giving the text of the value it passed, as the input
+// spells it (a substring: no copy); "" at the end of a list or object.
+//
+//ergo:wait none
+func (c *Cursor) SkipText() string {
+	if !c.at() { // at passes the white space before the value
+		return "" // no More reached it: Skip's rule, it takes nothing
+	}
+	start := c.i
+	if c.check {
+		c.skipChecked()
+	} else {
+		c.skip()
+	}
+	if c.bad || c.i <= start {
+		return ""
+	}
+	return c.s[start:c.i]
+}
+
 func (c *Cursor) skip() {
 	c.ws()
 	if c.i >= len(c.s) {
