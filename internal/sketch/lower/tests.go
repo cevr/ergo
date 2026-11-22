@@ -157,7 +157,7 @@ var testHelpers = []struct{ key, base string }{
 	{"ExploreAll", "ergoExploreAll"}, {"ExploreRuns", "ergoExploreRuns"}, {"Trace", "ergoTrace"}, {"Refute", "ergoRefute"},
 	{"States", "ergoStates"}, {"explore", "explore"}, {"Verdict", "ergoVerdict"}, {"Program", "ergoProgram"},
 	{"Goal", "ergoGoal"}, {"Witness", "ergoWitness"}, {"Broken", "ergoBroken"}, {"testgen", "testgen"},
-	{"Flag", "ergoFlag"}, {"Source", "ergoSource"}, {"Replay", "ergoReplay"},
+	{"Flag", "ergoFlag"}, {"TestAmbients", "ergoTestAmbients"}, {"TestAmbientOpen", "ergoTestAmbientOpen"}, {"TestAmbientsEnd", "ergoTestAmbientsEnd"}, {"Source", "ergoSource"}, {"Replay", "ergoReplay"},
 	{"Cached", "ergoCached"}, {"CachedRun", "ergoCachedRun"},
 	{"TestAmbient", "ergoTestAmbient"},
 	{"SkipOf", "ergoSkipOf"}, {"Skipping", "ergoSkipping"}, {"Skipped", "ergoSkipped"}, {"Skippable", "ergoSkippable"}, {"SkipRun", "ergoSkipRun"}, {"SkipNow", "ergoSkipNow"}, {"SkipNote", "ergoSkipNote"},
@@ -1426,6 +1426,25 @@ func (a $TestAmbient) folder(_ *$Task.Task) string { return a.dir }
 
 // end removes the case's folder: the IR defers it (ir_with.go testAmbient).
 func (a $TestAmbient) end() { $Runtime.TestFolderRemove(a.dir) }
+
+// $TestAmbients are the folders a test's withs in loops opened: the IR
+// declares them at the test's entry and defers $TestAmbientsEnd once
+// (ir_with.go testAmbientsOf), as Go defers in a loop pile up.
+type $TestAmbients struct{ dirs []string }
+
+// $TestAmbientOpen opens one more folder of all.
+func $TestAmbientOpen(all *$TestAmbients) $TestAmbient {
+	dir := $Runtime.TestFolderOpen()
+	all.dirs = append(all.dirs, dir)
+	return $TestAmbient{dir: dir}
+}
+
+// $TestAmbientsEnd removes all's folders, the last opened first.
+func $TestAmbientsEnd(all *$TestAmbients) {
+	for i := len(all.dirs) - 1; i >= 0; i-- {
+		$Runtime.TestFolderRemove(all.dirs[i])
+	}
+}
 
 // $Assertion is a failed assert, the panic that ends its case (196l).
 // A refuted law is one too: its what is "law refuted", not "assert failed".

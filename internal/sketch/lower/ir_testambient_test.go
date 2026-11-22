@@ -15,10 +15,38 @@ import (
 // tests). The IR now opens the folder itself and defers the provider's
 // end, which removes it at the case's end (G10). The check is the
 // promised fact: the test's lowered body opens the folder, and no body
-// falls back to the emitter.
-// Mutant (testdata/mutants.json): ir-with-test-ambient-not-opened.
+// falls back to the emitter. A with in a loop opens a folder each pass
+// into the test's TestAmbients, whose removal its entry defers once (the
+// IR decoder takes no defer in a loop; the emitter defers each).
+// Mutants (testdata/mutants.json): ir-with-test-ambient-not-opened,
+// ir-with-test-ambient-loop-not-removed.
 func TestIRWithOfTestAmbientOpensTheFolder(t *testing.T) {
-	const src = `import os
+	t.Run("once", func(t *testing.T) { withTestAmbientBody(t, testAmbientOnce, `"TestFolderOpen"`) })
+	t.Run("loop", func(t *testing.T) {
+		body := withTestAmbientBody(t, testAmbientLoop, `"ergoTestAmbientOpen"`)
+		if n := strings.Count(body, `"k":"defer"`); n != 1 || !strings.Contains(body, `"ergoTestAmbientsEnd"`) {
+			t.Fatalf("the test's entry defers %d statements, want one removal of its TestAmbients:\n%s", n, body)
+		}
+	})
+}
+
+const testAmbientLoop = `import os
+
+let onShell = context needs TestAmbient {
+	os.Process: os.NewTestHost(),
+}
+
+test Wd {
+	for _ in 0..2 {
+		with onShell {
+			let w = try os.Process.Getwd()
+			assert w != ""
+		}
+	}
+}
+`
+
+const testAmbientOnce = `import os
 
 let onShell = context needs TestAmbient {
 	os.Process: os.NewTestHost(),
@@ -31,6 +59,11 @@ test Wd {
 	}
 }
 `
+
+// withTestAmbientBody lowers src's tests on the IR, requires that no body
+// falls back and that ergoTestWd's IR body holds open, and returns it.
+func withTestAmbientBody(t *testing.T, src, open string) string {
+	t.Helper()
 	u := checkPackage(t, "main", []pkgSource{{testSourcePath, src}}, nil)
 	files, report, err := LowerIRTests(u)
 	if err != nil {
@@ -59,11 +92,12 @@ test Wd {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !strings.Contains(string(body), `"TestFolderOpen"`) {
+			if !strings.Contains(string(body), open) {
 				t.Fatalf("the test's with of a context that needs TestAmbient does not open the case's folder:\n%s", body)
 			}
-			return
+			return string(body)
 		}
 	}
 	t.Fatal("no IR file holds ergoTestWd's body")
+	return ""
 }

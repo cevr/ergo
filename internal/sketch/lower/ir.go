@@ -688,7 +688,7 @@ func (st *irState) newBuilder(fc *funcCtx, root syntax.Node) *irBuilder {
 			unreachable(root, ruleValuesFirst, "the IR body of %T built before the value rule analyzed it", root)
 		}
 	}
-	return &irBuilder{fc: fc, l: fc.l, st: st, locals: map[*check.Var]int{}, env: -1}
+	return &irBuilder{fc: fc, top: fc, l: fc.l, st: st, locals: map[*check.Var]int{}, env: -1}
 }
 
 // irBuilder builds one function's IR body.
@@ -713,6 +713,13 @@ type irBuilder struct {
 	reasons []string
 	// loops is the depth of loops around the statement being built.
 	loops int
+	// ambients is the local of the function's TestAmbients once a with
+	// in a loop declared it in the entry (ir_with.go testAmbientsOf).
+	ambients    int
+	ambientsSet bool
+	// top is the body's own frame: a function literal's body is built
+	// under a frame of its own (fc), with no entry of its own.
+	top *funcCtx
 	// memos are the loops around the statement being built whose
 	// pre-headers take memoized calls, innermost last; memoSites counts
 	// the body's memoized calls (ir_memo.go).

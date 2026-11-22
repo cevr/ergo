@@ -109,10 +109,10 @@ func (b *irBuilder) withOperand(x *syntax.CallExpr, i int, w *check.With, ret bo
 		irNo("with that owns resources")
 	case w.Contexts[0].Lit == nil && !b.l.declaredContext(w.Contexts[0]):
 		irNo("with of an undeclared context")
-	case w.Contexts[0].TestAmbient != nil && b.loops > 0:
-		// Go defers once per iteration and the IR decoder refuses a
-		// defer in a loop (ergoir deferStmt).
-		irNo("with of a context that needs TestAmbient in a loop")
+	case w.Contexts[0].TestAmbient != nil && b.loops > 0 && b.fc != b.top:
+		// In a loop the folders are the function's (testAmbientsOf), and
+		// a function literal's body has no entry of its own.
+		irNo("with of a context that needs TestAmbient in a loop of a function literal")
 	}
 	lit := w.Contexts[0].Lit != nil // an inline or a local context
 	p := b.pos(arg, arg.Pos())
@@ -319,6 +319,18 @@ func (b *irBuilder) publish(w *check.With, ptr, outer int, site syntax.Node) []*
 func (b *irBuilder) testAmbient(ptr int, ta *check.Named, p irPos, site syntax.Node) []*irStmt {
 	at := b.l.helper("TestAmbient")
 	amb := b.temp("ambient", at, p)
+	if b.loops > 0 {
+		// A with in a loop: Go's defer there runs once per iteration at
+		// the function's return, which the IR decoder does not take
+		// (ergoir deferStmt). The function's entry declares the folders and
+		// defers their removal once; each pass opens one more.
+		all := b.testAmbientsOf(p)
+		openIn := &irExpr{K: "call", Pos: p, Name: b.l.helper("TestAmbientOpen"), Args: []*irExpr{{K: "addr", Pos: p, X: &irExpr{K: "local", Pos: p, I: all}}}}
+		return []*irStmt{
+			{K: "def", Pos: p, Local: amb, X: openIn},
+			{K: "store", Pos: p, X: &irExpr{K: "field", Pos: p, Name: b.l.envField(ta), X: &irExpr{K: "local", Pos: p, I: ptr}}, Y: &irExpr{K: "toiface", Pos: p, T: b.goType(ta, site), X: &irExpr{K: "local", Pos: p, I: amb}}},
+		}
+	}
 	open := &irExpr{K: "pcall", Pos: p, T: runtimeImport, Name: "TestFolderOpen"}
 	return []*irStmt{
 		{K: "def", Pos: p, Local: amb, X: &irExpr{K: "lit", Pos: p, T: at, Keys: []string{"dir"}, Elems: []*irExpr{open}}},
@@ -338,4 +350,23 @@ func (b *irBuilder) withValue(x *syntax.CallExpr) ([]*irStmt, *irExpr) {
 	i := b.temp(fmt.Sprintf("with%d", b.next), b.goType(t, x), p)
 	pre := append([]*irStmt{{K: "var", Pos: p, Local: i}}, b.withStmt(x, true, &yieldTo{local: i, t: t})...)
 	return pre, &irExpr{K: "local", Pos: p, I: i}
+}
+
+// testAmbientsOf is the local of the function's TestAmbients, the folders
+// its withs in loops open (the harness's TestAmbients): declared at the
+// function's entry with the deferred removal of every folder it holds,
+// once a body. The emitter defers each folder's removal where it opens it,
+// Go running those defers at the return in the reverse order;
+// TestAmbientsEnd removes them in that order.
+func (b *irBuilder) testAmbientsOf(p irPos) int {
+	for _, s := range b.entry {
+		if s.K == "var" && s.Local == b.ambients && b.ambientsSet {
+			return b.ambients
+		}
+	}
+	all := b.temp("ambients", b.l.helper("TestAmbients"), p)
+	end := &irExpr{K: "call", Pos: p, Name: b.l.helper("TestAmbientsEnd"), Args: []*irExpr{{K: "addr", Pos: p, X: &irExpr{K: "local", Pos: p, I: all}}}}
+	b.entry = append(b.entry, &irStmt{K: "var", Pos: p, Local: all}, &irStmt{K: "defer", Pos: p, X: end})
+	b.ambients, b.ambientsSet = all, true
+	return all
 }
