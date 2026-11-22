@@ -74,6 +74,8 @@ type Codec_column = column
 
 type Codec_contextComp = contextComp
 
+type Codec_contextDeps = contextDeps
+
 type Codec_contextFinding = contextFinding
 
 type Codec_contextGroup = contextGroup
@@ -465,14 +467,13 @@ func CodecFieldsOf_Info(v *Info) CodecFields_Info {
 }
 
 type CodecFields_Interface struct {
-	F_index    *map[string]*Method
 	F_byName   *[]*Method
 	F_obj      **TypeName
 	F_includes *[]*Named
 }
 
 func CodecFieldsOf_Interface(v *Interface) CodecFields_Interface {
-	return CodecFields_Interface{F_index: &v.index, F_byName: &v.byName, F_obj: &v.obj, F_includes: &v.includes}
+	return CodecFields_Interface{F_byName: &v.byName, F_obj: &v.obj, F_includes: &v.includes}
 }
 
 type CodecFields_Law struct {
@@ -593,14 +594,13 @@ func CodecFieldsOf_Scope(v *Scope) CodecFields_Scope {
 }
 
 type CodecFields_Struct struct {
-	F_index     *map[string]int
 	F_includes  *[]*include
 	F_expanding *bool
 	F_obj       **TypeName
 }
 
 func CodecFieldsOf_Struct(v *Struct) CodecFields_Struct {
-	return CodecFields_Struct{F_index: &v.index, F_includes: &v.includes, F_expanding: &v.expanding, F_obj: &v.obj}
+	return CodecFields_Struct{F_includes: &v.includes, F_expanding: &v.expanding, F_obj: &v.obj}
 }
 
 type CodecFields_Test struct {
@@ -1102,6 +1102,17 @@ type CodecFields_contextComp struct {
 
 func CodecFieldsOf_contextComp(v *contextComp) CodecFields_contextComp {
 	return CodecFields_contextComp{F_binds: &v.binds, F_unknown: &v.unknown, F_done: &v.done}
+}
+
+type CodecFields_contextDeps struct {
+	F_tab   **typeTable
+	F_order *[]Type
+	F_needs *map[int32]*Row
+	F_at    *map[int32]syntax.Expr
+}
+
+func CodecFieldsOf_contextDeps(v *contextDeps) CodecFields_contextDeps {
+	return CodecFields_contextDeps{F_tab: &v.tab, F_order: &v.order, F_needs: &v.needs, F_at: &v.at}
 }
 
 type CodecFields_contextFinding struct {
