@@ -94,8 +94,9 @@ func TestGenericOperationRefusals(t *testing.T) {
 // TestGenericOperations: a function over a constraint-only operation type
 // runs at two providers, with the operation's type argument inferred
 // (Sum) and written (Show), and it lowers as plain copies: the lowered Go
-// declares no interface for Foldable (roles.md R1, Lowering). It builds
-// Go because the claim is that the per-instance copies compile and run.
+// declares no interface for Foldable (roles.md R1, Lowering).
+// It builds Go because the claim is that the per-instance copies compile
+// and run.
 func TestGenericOperations(t *testing.T) {
 	needsBuild(t)
 	o := mustLower(t, "genop", genericOpSource)
