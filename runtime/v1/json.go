@@ -331,12 +331,19 @@ type Cursor struct {
 
 // jsonFrame is an open list or object: for a list, how many elements were
 // read or begun; for an object, the key of the member More last reached.
-// Has says that the frame has a current element.
+// Has says that the frame has a current element. Ready and pos say that
+// a More returned true and left the cursor at pos, at the element it
+// reached: an element is read only there (the prelude's Reader), so a
+// read anywhere else fails (wrong) and takes nothing, at the place of
+// the element it would have read. A wrong read takes nothing either, so
+// the element stays ready for the next read or Skip.
 type jsonFrame struct {
-	list bool
-	n    int
-	key  string
-	has  bool
+	list  bool
+	n     int
+	key   string
+	has   bool
+	ready bool
+	pos   int
 }
 
 func (c *Cursor) ws() {
@@ -350,8 +357,10 @@ func (c *Cursor) ws() {
 	}
 }
 
-// at starts a value: its place becomes the frame's current element.
-func (c *Cursor) at() {
+// at starts a value: its place becomes the frame's current element. It
+// is false when no More made the element ready, and the read then takes
+// nothing.
+func (c *Cursor) at() bool {
 	c.ws()
 	if n := len(c.frames); n > 0 {
 		f := &c.frames[n-1]
@@ -359,8 +368,24 @@ func (c *Cursor) at() {
 			f.n++
 		}
 		f.has = true
-	} else {
-		c.root = true
+		return f.ready && f.pos == c.i
+	}
+	c.root = true
+	return true
+}
+
+// waiting is true when the innermost frame has no element a More reached
+// at the cursor: a probe (Kind, TakeNull) sees no value there.
+func (c *Cursor) waiting() bool {
+	n := len(c.frames)
+	return n > 0 && !(c.frames[n-1].ready && c.frames[n-1].pos == c.i)
+}
+
+// reach makes the element at the cursor the one More reached.
+func (c *Cursor) reach() {
+	if n := len(c.frames); n > 0 {
+		c.ws()
+		c.frames[n-1].ready, c.frames[n-1].pos = true, c.i
 	}
 }
 
@@ -397,7 +422,9 @@ func (c *Cursor) word(w string) bool {
 }
 
 func (c *Cursor) readBool() (bool, bool) {
-	c.at()
+	if !c.at() {
+		return false, false
+	}
 	if c.word("true") {
 		return true, true
 	}
@@ -434,7 +461,9 @@ func (c *Cursor) number() (string, bool) {
 }
 
 func (c *Cursor) readInt() (int64, bool) {
-	c.at()
+	if !c.at() {
+		return 0, false
+	}
 	text, ok := c.number()
 	if !ok {
 		return 0, false
@@ -444,7 +473,9 @@ func (c *Cursor) readInt() (int64, bool) {
 }
 
 func (c *Cursor) readUint() (uint64, bool) {
-	c.at()
+	if !c.at() {
+		return 0, false
+	}
 	text, ok := c.number()
 	if !ok {
 		return 0, false
@@ -456,7 +487,9 @@ func (c *Cursor) readUint() (uint64, bool) {
 // Float reads a number, or the strings "NaN", "Infinity" and "-Infinity"
 // that JSONAppendFloat writes.
 func (c *Cursor) readFloat() (float64, bool) {
-	c.at()
+	if !c.at() {
+		return 0, false
+	}
 	if c.i < len(c.s) && c.s[c.i] == '"' {
 		switch {
 		case c.word(`"NaN"`):
@@ -477,7 +510,9 @@ func (c *Cursor) readFloat() (float64, bool) {
 }
 
 func (c *Cursor) readString() (string, bool) {
-	c.at()
+	if !c.at() {
+		return "", false
+	}
 	if c.i >= len(c.s) || c.s[c.i] != '"' {
 		return "", false
 	}
@@ -609,8 +644,7 @@ func (c *Cursor) hex4() rune {
 }
 
 func (c *Cursor) begin(open byte, list bool) bool {
-	c.at()
-	if c.i >= len(c.s) || c.s[c.i] != open {
+	if !c.at() || c.i >= len(c.s) || c.s[c.i] != open {
 		return false
 	}
 	if c.check && len(c.frames) >= c.max {
@@ -635,7 +669,7 @@ func (c *Cursor) BeginObject() bool { return c.begin('{', false) }
 //ergo:wait none
 func (c *Cursor) TakeNull() bool {
 	c.ws()
-	if c.i >= len(c.s) || c.s[c.i] != 'n' {
+	if c.waiting() || c.i >= len(c.s) || c.s[c.i] != 'n' {
 		return false
 	}
 	c.at()
@@ -680,6 +714,9 @@ func (c *Cursor) readTag() (string, bool) {
 //
 //ergo:wait none
 func (c *Cursor) More() bool {
+	if !c.waiting() && len(c.frames) > 0 {
+		return true // asked again before a read: the same element
+	}
 	if c.check {
 		return c.moreChecked()
 	}
@@ -698,6 +735,7 @@ func (c *Cursor) More() bool {
 		c.ws()
 		c.i++ // ':'
 	}
+	c.reach()
 	return true
 }
 
@@ -752,6 +790,7 @@ func (c *Cursor) moreChecked() bool {
 		}
 		c.i++
 	}
+	c.reach()
 	return true
 }
 
@@ -782,7 +821,9 @@ func (c *Cursor) Key() string {
 //
 //ergo:wait none
 func (c *Cursor) Skip() {
-	c.at()
+	if !c.at() {
+		return
+	}
 	if c.check {
 		c.skipChecked()
 		return
@@ -861,6 +902,10 @@ func (c *Cursor) End() {
 // endChecked is End on a text not validated: the members left are
 // checked as they are passed, and the frame's own closer must follow.
 func (c *Cursor) endChecked() {
+	if !c.waiting() && len(c.frames) > 0 {
+		c.at() // the element a More reached and no read took
+		c.skipChecked()
+	}
 	for c.moreChecked() {
 		c.at() // the element begins, as Skip begins it, so a comma follows
 		c.skipChecked()
@@ -932,8 +977,7 @@ func (c *Cursor) String() string {
 //
 //ergo:wait none
 func (c *Cursor) StringBytes(into []byte) []byte {
-	c.at()
-	if c.i >= len(c.s) || c.s[c.i] != '"' {
+	if !c.at() || c.i >= len(c.s) || c.s[c.i] != '"' {
 		c.wrong = true
 		return into
 	}
@@ -958,7 +1002,7 @@ const (
 //ergo:wait none
 func (c *Cursor) Kind() int {
 	c.ws()
-	if c.i >= len(c.s) {
+	if c.waiting() || c.i >= len(c.s) {
 		return JSONKindEnd
 	}
 	switch c.s[c.i] {
@@ -982,7 +1026,10 @@ func (c *Cursor) Kind() int {
 //
 //ergo:wait none
 func (c *Cursor) Number() string {
-	c.at()
+	if !c.at() {
+		c.wrong = true
+		return ""
+	}
 	v, ok := c.number()
 	c.wrong = !ok
 	return v
