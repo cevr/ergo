@@ -1,6 +1,5 @@
 // Package kernel holds the Go bodies of the scan operations of package
-// scan (U1 SIMD-SCAN; docs/decisions.md, the 2026-11-02 SIMD rule and its
-// 2026-11-18 and 2026-11-19 lines). Each is bound by an extern of scan,
+// scan (NORTH_STAR.md, Owner rules: unsafe and SIMD). Each is bound by an extern of scan,
 // this module's own Go package (docs/spec/interop.md, Trusted Go 3), and a
 // rewrite law there whose left side is scan's Ergo reference and whose
 // right side is the kernel: once `ergo test` validates it, the build calls

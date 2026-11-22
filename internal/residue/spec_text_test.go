@@ -31,10 +31,6 @@ var specHistory = regexp.MustCompile(`(?i:\bq\d+\b)` +
 // "Go" or "Go's".
 var specRetired = regexp.MustCompile(`(?i)\b(?:structs?|type switch(?:es)?|var|interfaces?|services?)\b|:=`)
 
-// specAssumption matches an assumption that stands for an open owner
-// question: it is normative only with a docs/decisions.md entry.
-var specAssumption = regexp.MustCompile(`\b(q\d+) assumption\b`)
-
 // specProse calls each normative line of a spec file: the lines outside
 // fenced blocks, headings, generated Status lines and Prior art sections,
 // with inline code, link targets, comments and inline prior art removed.
@@ -185,8 +181,8 @@ func specRuleProblems(files, allow map[string]string, allowPath, what string, hi
 }
 
 // TestSpecRulesCarryNoHistory: a normative paragraph of the specification
-// states the rule only; question numbers, review rounds and unit ids go to
-// docs/decisions.md.
+// states the rule only: no question numbers, review rounds or unit ids;
+// history is in git.
 func TestSpecRulesCarryNoHistory(t *testing.T) {
 	checkSpecRule(t, "testdata/spec-history-allow.txt", "history in a rule paragraph", historyHits)
 }
@@ -196,23 +192,6 @@ func TestSpecRulesCarryNoHistory(t *testing.T) {
 // for the ambient role).
 func TestSpecUsesOneNamePerForm(t *testing.T) {
 	checkSpecRule(t, "testdata/spec-names-allow.txt", "a retired name", retiredHits)
-}
-
-// TestSpecAssumptionsAreDecided: an assumption that stands for an open
-// owner question is in docs/decisions.md.
-func TestSpecAssumptionsAreDecided(t *testing.T) {
-	repo := specRoot(t)
-	decisions, err := os.ReadFile(filepath.Join(repo, "docs/decisions.md"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for name, text := range specFiles(t, repo) {
-		for _, m := range specAssumption.FindAllStringSubmatch(text, -1) {
-			if !regexp.MustCompile(`\b` + m[1] + `\b`).Match(decisions) {
-				t.Errorf("docs/spec/%s: %q has no docs/decisions.md entry", name, m[0])
-			}
-		}
-	}
 }
 
 // glossaryStatus matches a status label in a glossary entry's prose: a
@@ -247,7 +226,7 @@ func TestSpecTextRules(t *testing.T) {
 	}{
 		{"1. **R5.** A scope closes what it owns (q54).", 1, 0, "a question number"},
 		{"Checked (check-v1 stage C, 196r; review 9).", 3, 0, "stage, unit and round"},
-		{"1. **R5.** See [decisions](../decisions.md#q54-owner).", 0, 0, "a link target"},
+		{"1. **R5.** See [rows](rows.md#q54-owner).", 0, 0, "a link target"},
 		{"A record field; G1 holds; R3 and Gap 25 apply.", 0, 0, "rule ids"},
 		{"A struct literal names every field.", 0, 1, "struct in prose"},
 		{"A `struct` is refused; a Go struct maps to a record.", 0, 0, "code and Go's construct"},

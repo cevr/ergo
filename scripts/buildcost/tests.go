@@ -1,7 +1,7 @@
 package main
 
-// tests: the TPROBE meter (capstone §4a; decisions.md 2026-11-12, "If the
-// tests become faster, then port tests too"). For each kind of test it
+// tests: the TPROBE meter (AGENTS.md, Tests: every test kind ports to
+// Ergo). For each kind of test it
 // counts one Go family against its Ergo forms, a hand Go control and a
 // floor, whole commands, cold, warm and after an edit, and gives one
 // verdict per kind by the rule below (probeVerdict). The forms, the edit,

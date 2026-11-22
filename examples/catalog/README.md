@@ -6,7 +6,7 @@ Tag: `default`. It is an original program, not a port.
 
 ## The codec
 
-The program imports std's `xml` (`import xml`), so `go.mod` requires nothing and `ergo.mod` trusts nothing. std `xml` uses nothing that a module could not use (docs/decisions.md, 2026-11-20: std has no privileges), and its laws and tests run with std's.
+The program imports std's `xml` (`import xml`), so `go.mod` requires nothing and `ergo.mod` trusts nothing. std `xml` uses nothing that a module could not use (std has no privileges), and its laws and tests run with std's.
 
 ## Layout
 

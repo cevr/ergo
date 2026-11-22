@@ -192,8 +192,8 @@ func TestFieldVisibility(t *testing.T) {
 }
 
 // TestConstructibleFact: check.Constructible is the authority predicate
-// refine, generators (#162) and codecs (#49) read (docs/decisions.md
-// 2026-11-03 (a)).
+// refine, generators (#162) and codecs (#49) read (types.md, Zero
+// values 6).
 func TestConstructibleFact(t *testing.T) {
 	lib := checkedLib(t)
 	f, err := syntax.Parse("import lib\ntype H { A lib.Q }\ntype L { Xs []lib.Q }\ntype P { N int }\nfunc main() { }\n")

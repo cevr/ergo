@@ -24,9 +24,7 @@ var useRift = regexp.MustCompile(`(?i)\buse (?:isolated )?rifts?\b`)
 // tracked doc (README.md, AGENTS.md, NORTH_STAR.md, docs/) runs them or
 // says to use Rift; lanes are workspaces of work (scripts/lanework). A
 // row of the allow list admits one file that measures Rift (a receipt and
-// the script that counts it); a row that admits nothing fails too. The
-// dated history (docs/decisions.md, plans/) is not read: it says what was
-// decided then.
+// the script that counts it); a row that admits nothing fails too.
 func TestRunScriptsCallNoRift(t *testing.T) {
 	root, err := exec.Command("git", "--no-optional-locks", "rev-parse", "--show-toplevel").Output()
 	if err != nil {
@@ -43,7 +41,7 @@ func TestRunScriptsCallNoRift(t *testing.T) {
 	used := map[string]bool{}
 	read := 0
 	for _, name := range strings.Split(strings.TrimSuffix(string(list), "\x00"), "\x00") {
-		if name == "" || name == "docs/decisions.md" || strings.Contains("/"+name, "/testdata/") {
+		if name == "" || strings.Contains("/"+name, "/testdata/") {
 			continue
 		}
 		src, err := os.ReadFile(filepath.Join(repo, name))

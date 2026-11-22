@@ -1,8 +1,8 @@
 // The package infra is the design model of one apply of a stack over a
 // state store and a cloud (the planned module infra: kinds, drivers, plan
 // and apply), checked by `ergo test models/infra`. It replaced a Quint
-// draft, infra.qnt, that never entered the repository (decisions.md
-// 2026-11-10, q78): the same actions, invariants, witnesses and mutants,
+// draft, infra.qnt, that never entered the repository: the same
+// actions, invariants, witnesses and mutants,
 // decided by a breadth-first search of every state in a small scope
 // instead of random traces.
 //

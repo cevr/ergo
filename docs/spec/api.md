@@ -35,7 +35,7 @@ Prior art: Effect's `RpcGroup` and `@alchemy.run/domain`'s Api are one contract 
 
 ## Effect RPC over HTTP
 
-Std `rpc` serves and calls an operation type over Effect RPC's HTTP protocol, so a stock Effect `RpcClient` (TypeScript, `effect` 4.1.2) calls an Ergo server, and an Ergo program calls it, with no adapter. `ergo gen rpc` writes, from a checked operation type, the Ergo server and the Ergo client of that contract. TypeScript is a peer over HTTP, not a target: Go stays the only target, and no build starts Node, Bun or a TypeScript checker ([decision](../decisions.md#owner-direction-2026-11-10)).
+Std `rpc` serves and calls an operation type over Effect RPC's HTTP protocol, so a stock Effect `RpcClient` (TypeScript, `effect` 4.1.2) calls an Ergo server, and an Ergo program calls it, with no adapter. `ergo gen rpc` writes, from a checked operation type, the Ergo server and the Ergo client of that contract. TypeScript is a peer over HTTP, not a target: Go stays the only target, and no build starts Node, Bun or a TypeScript checker.
 
 ## Package rpc
 

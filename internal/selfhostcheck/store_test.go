@@ -33,8 +33,8 @@ func TestCompilerStoreLawsRun(t *testing.T) {
 }
 
 // needsBuild marks a test that starts a go command or a built program: the
-// fast tier (-short) skips it, and the full tier runs it (test-speed plan
-// T3; docs/decisions.md, Q1 of 2026-11-08). Call it first in the test.
+// fast tier (-short) skips it, and the full tier runs it (AGENTS.md,
+// Tests). Call it first in the test.
 func needsBuild(t testing.TB) {
 	t.Helper()
 	if testing.Short() {

@@ -1,6 +1,6 @@
 # simd
 
-An Ergo module of this repository (`modules/`): byte scans with vector bodies (U1 SIMD-SCAN; [docs/decisions.md](../../docs/decisions.md), the 2026-11-02 SIMD rule and its 2026-11-18 and 2026-11-19 lines).
+An Ergo module of this repository (`modules/`): byte scans with vector bodies, under the SIMD rule of [NORTH_STAR.md](../../NORTH_STAR.md#owner-rules).
 
 | Package | What |
 | --- | --- |

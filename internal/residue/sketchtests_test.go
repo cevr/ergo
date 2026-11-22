@@ -12,8 +12,7 @@ import (
 	"testing"
 )
 
-// The test rule (AGENTS.md, Tests; docs/decisions.md 2026-11-08, "Tests
-// earn their keep") holds two more residue checks over the tests of
+// The test rule (AGENTS.md, Tests) holds two more residue checks over the tests of
 // internal/sketch: a split pins no count or digest of its generated
 // domain, and a test that builds Go says why an in-process check is not
 // enough. The existing offenders are rows of an allow list, each naming

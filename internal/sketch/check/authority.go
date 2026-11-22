@@ -111,7 +111,7 @@ func zeroAuthority(t Type, from *Package) *TypeName {
 // slice or Map element or key, a union variant, at any depth), is a record
 // with an unexported field declared in another package. Generators (#162),
 // codecs (#49) and refinements read it, and build such a type only through
-// its package's exported functions (docs/decisions.md, 2026-11-03 (a)).
+// its package's exported functions (types.md, Zero values 6).
 func Constructible(t Type, from *Package) bool {
 	seen := map[Type]bool{}
 	var ok func(Type) bool

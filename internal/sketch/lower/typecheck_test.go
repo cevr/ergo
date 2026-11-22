@@ -31,7 +31,7 @@ import (
 // the emitted Go compile" uses it; go/types implements the language's type
 // checking, and TestCorpusCompilesWithGc (full tier) builds the corpus
 // with gc in one go command, so a difference between the two still fails
-// a tier (test-speed plan T1; docs/decisions.md, Q2 of 2026-11-08).
+// a tier.
 func typecheckGo(t *testing.T, programs []*lowered) {
 	t.Helper()
 	if len(programs) == 0 {

@@ -238,7 +238,7 @@ Ergo is a prototype. The opening program builds, runs and passes its tests. The 
 ## Learn more
 
 - [Specification](docs/spec/README.md)
-- [North star](NORTH_STAR.md): the pillars and how ties are broken
+- [North star](NORTH_STAR.md): the principles and how ties are broken
 - [Prior art](PRIOR_ART.md): Go, Effect, Gleam, ReScript, Elixir, MoonBit and others
 - [Glossary](GLOSSARY.md)
 - [Roadmap](https://github.com/cevr/ergo/issues/1)

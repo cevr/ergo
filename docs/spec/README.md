@@ -11,7 +11,7 @@ This directory is the normative specification of the Go-shaped Ergo language: Ef
 - **Out of scope.** The earlier `.ef` language, which [#205](https://github.com/cevr/ergo/issues/205) retired with its compiler ([retirement record](../receipts/retire-ef.md)). Its documents stay as design reference. [`docs/design.md`](../design.md) marks each section this specification supersedes.
 - **One language.** There are no editions and no manifest: every `.ergo` file is this language.
 - **Terms.** Every domain term is defined only in the [glossary](../../GLOSSARY.md). These files state rules and link to it.
-- **Direction.** [NORTH_STAR.md](../../NORTH_STAR.md) holds the pillars P1 to P7 and the tiebreaks. [PRIOR_ART.md](../../PRIOR_ART.md) holds the source comparisons.
+- **Direction.** [NORTH_STAR.md](../../NORTH_STAR.md) holds the principles, their order and the tiebreaks. [PRIOR_ART.md](../../PRIOR_ART.md) holds the source comparisons.
 
 ## Conventions
 

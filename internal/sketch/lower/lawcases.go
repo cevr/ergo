@@ -18,7 +18,7 @@ import (
 // proved. A member law's run lists its provider's values as well as its
 // parameters, since the law is quantified over both. A run with a value
 // that cannot be listed takes 100 generated cases and is reported tested,
-// never proved (NORTH_STAR pillar 4). A law with no parameters, at top
+// never proved (NORTH_STAR.md, Owner rules). A law with no parameters, at top
 // level or in a machine, has one case, so it is proved by its one run.
 // A property test (a test with parameters) follows the same rule over its
 // parameters (listedTest; mu6c, owner q39); a test with no parameters is

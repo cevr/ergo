@@ -532,7 +532,7 @@ func TestPreviewDecidedBlocksCanonical(t *testing.T) {
 
 // laterProductions are the productions grammar.md gained after the
 // preview's decided sketch: PatternCore (D1) and ArrayType (196y, the
-// fixed arrays that decisions.md 2026-11-02 (c) brought back) and CapName
+// fixed arrays) and CapName
 // (L4, generic capabilities: a capability name takes type arguments) and
 // Implements (audit CSX, declared implementation, owner q167). #197's
 // TakesClause left the grammar for the mode word own (EXM1, q168).

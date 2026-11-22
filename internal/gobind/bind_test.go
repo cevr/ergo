@@ -155,8 +155,8 @@ func TestGoStdBindingsMatchToolchain(t *testing.T) {
 }
 
 // needsBuild marks a test that builds Go beyond its own small packages:
-// the fast tier (-short) skips it, and the full tier runs it (test-speed
-// plan T3; docs/decisions.md, Q1 of 2026-11-08). Call it first in the test.
+// the fast tier (-short) skips it, and the full tier runs it (AGENTS.md,
+// Tests). Call it first in the test.
 // internal/residue's TestGobindStdBuildIsFullTier holds the std test to it.
 func needsBuild(t testing.TB) {
 	t.Helper()
