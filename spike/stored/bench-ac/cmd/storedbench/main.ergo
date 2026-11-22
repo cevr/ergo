@@ -1,0 +1,130 @@
+// STORED-MEASURE: bench/ less the B kind, for the A and C compilers.
+// storedbench (STORED-MEASURE spike): the cost of one call through a
+// stored reference to a resource under each design, n calls in a loop:
+//
+//	storedbench KIND N
+//
+// a: a held context (InForce) made in the with that owns the provider,
+// installed at each call (design A's stored reference).
+// b: a keep view, a closure over the provider value (design B; needs the
+// keep spike's checker, ergo-b). direct: the same closure over a provider
+// that is no resource (what B lowers to, by construction).
+// c: a hand-written handle whose Get checks a shared open flag and fails
+// Unavailable (design C).
+
+import os
+import strconv
+import sync
+
+type Store {
+	Get() int,
+}
+
+type Mem { N int } implements Store, Closer
+
+func Get(m Mem) int { m.N }
+
+func Close(m Mem) {}
+
+type Plain { N int } implements Store
+
+func Get(p Plain) int { p.N }
+
+type Unavailable {}
+
+type Owned { n int, open sync.Ref[bool] } implements Closer
+
+type Handle { n int, open sync.Ref[bool] }
+
+// Share is the owner and its handle, made as a pair (resources R17: a
+// handle read from an Owned would be the Owned's).
+func Share(n int) (Owned, Handle) {
+	let open = sync.NewRef[bool](true)
+	(Owned{n: n, open: open}, Handle{n: n, open: open})
+}
+
+func Close(o Owned) { o.open.Set(false) }
+
+func Get(h Handle) int fails Unavailable {
+	if !h.open.Get() {
+		return Unavailable
+	}
+	h.n
+}
+
+// keep: s
+func View(s Store) func() int { func() int { s.Get() } }
+
+func Held() (func() int) needs Store {
+	let held = InForce[Store]()
+	func() int { with held { Store.Get() } }
+}
+
+func loop(v func() int, n int) int {
+	let mut s = 0
+	for _ in 0..n {
+		s = s + v()
+	}
+	s
+}
+
+func benchA(n int) int {
+	with context { Store: Mem{N: 3} } { loop(Held(), n) }
+}
+
+// benchB is left out here: a keep view over a resource checks only under
+// the B spike (bench/ measures it); this copy builds under A and C.
+func benchB(n int) int { benchDirect(n) }
+
+func benchDirect(n int) int {
+	let p = Plain{N: 3}
+	let v = View(p)
+	loop(v, n)
+}
+
+func ViewC(h Handle) func() int fails Unavailable { func() int fails Unavailable { try h.Get() } }
+
+func loopC(v func() int fails Unavailable, n int) int {
+	let mut s = 0
+	for _ in 0..n {
+		let x = v() catch {
+		case Unavailable:
+			0
+		}
+		s = s + x
+	}
+	s
+}
+
+func benchC(n int) int {
+	let o, h = Share(3)
+	loopC(ViewC(h), n)
+}
+
+func run(kind string, n int) int {
+	if kind == "a" {
+		benchA(n)
+	} else if kind == "b" {
+		benchB(n)
+	} else if kind == "direct" {
+		benchDirect(n)
+	} else if kind == "c" {
+		benchC(n)
+	} else {
+		0 - 1
+	}
+}
+
+func main() fails os.Exit needs Console | Ambient {
+	with context { os.Process: os.NewHost() } {
+		let args = os.Process.Args()
+		if len(args) != 2 {
+			return os.Exit{Code: 2, Message: "usage: storedbench KIND N"}
+		}
+		let n = strconv.Atoi(args[1]) catch {
+		case strconv.Malformed, strconv.OutOfRange:
+			return os.Exit{Code: 2, Message: "storedbench: N is not a count"}
+		}
+		Console.Println("\(run(args[0], n))")
+	}
+}

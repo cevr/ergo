@@ -1,0 +1,36 @@
+// Design A with WL's escape rule (with-lends 158392162): a held context
+// made in the block of a with that lends a resource, leaving the block.
+
+import probes/res
+
+// W3d the held context made in the block leaves as the block's value.
+func W3dBlockValue() func() int {
+	let m = res.Mem{N: 1}
+	with context { res.Store: m } {
+		let held = InForce[res.Store]()
+		func() int { with held { res.Store.Get() } }
+	}
+}
+
+type Holder { f func() int }
+
+// W6d the held context made in the block leaves hidden in a record.
+func W6dInARecord() Holder {
+	let m = res.Mem{N: 1}
+	with context { res.Store: m } {
+		let held = InForce[res.Store]()
+		Holder{f: func() int { with held { res.Store.Get() } }}
+	}
+}
+
+// W3e the same through a callee that returns the held context (a.View's
+// shape): the rule leaves it to the run-time defect.
+func view() (func() int) needs res.Store {
+	let held = InForce[res.Store]()
+	func() int { with held { res.Store.Get() } }
+}
+
+func W3eThroughACallee() func() int {
+	let m = res.Mem{N: 1}
+	with context { res.Store: m } { view() }
+}
