@@ -2112,6 +2112,16 @@ Std `bench` is the referee of `ergo bench` ([specs/bench.md](../specs/bench.md))
 
 *Prior art:* strobe (Rust, `src/stats.rs`) is the source of the method; `golang.org/x/perf/benchstat` tests unpaired samples (Mann-Whitney, inferred, not fetched); MoonBit's `moon bench` prints a mean and a deviation and compares nothing; Gleam, ReScript and Elixir have no paired verdict in their toolchains (Elixir's Benchee summarizes runs).
 
+## Process
+
+Package `process` runs a block as a process: a child task whose end is one typed value, never the caller's crash. It is plain Ergo over `task.Go`, `task.ExitOf` ([runtime.md](runtime.md#tasks) Tasks 13) and `timeout.After`.
+
+1. `process.Run(l Limits) { … }` runs the block as a child task of the caller and gives its value. It fails with the block's typed failure, `OverTime{Limit}` when `l.Time` passes first on the `Scheduler`, and `Crashed{Reason}` when a defect ends the block, `Reason` being the report's text of the defect (`task.Defected`'s). Every exit action and task of the block has ended before `Run` returns, on every path. A stop of the caller stops the block and is the caller's interruption, never an `Exit`. A Go fatal error is no defect (runtime.md, Exit causes 6): it ends the program.
+2. `Limits { Time duration }`: a zero field is no bound. `Unlimited` has none. A limit is written `Limits{..Unlimited, Time: 2s}`, so a field added to `Limits` leaves the literal valid. `Exit = OverTime | Crashed` is the process's own ends.
+3. `Runner { Play(l Limits, s Script, on Scheduler) Report }` is the contract of a process provider; the `Scheduler` is an argument, since an operation writes no capability row ([types.md](types.md#capabilities) Capabilities 4). A `Script` is data that says what a block does: `Cleanups` exit actions, a wait of `Waits` on the `Scheduler`, then its `End` (`Gives{Value}`, `Fails{Code}`, `Panics{Text}`). A `Report` is how the process `Ended` (`Gives`, `Fails`, `OverTime`, `Crashed`) and how many exit actions had run when `Play` returned (`Cleaned`). `Local` plays with `Run`. Its member laws hold for every provider: `ValueOrFailurePasses`, `DefectIsCrashed`, `TimeIsExpired` (a manual clock; time is the input), `CleanupRunsBeforeReturn`, and `ModelAgrees` (a seeded run of scripts against a fold).
+
+*Prior art:* Erlang's `spawn_monitor` plus `receive {'DOWN', …}` ends one process and reports its reason, and `max_heap_size` and a timer are its limits. Elixir's `Task.Supervisor.async_nolink` with `Task.yield`/`Task.shutdown` does the same. Effect's `Effect.timeout` with `Effect.exit` gives a fiber's `Exit` as a value. Go's `errgroup` with `context.WithTimeout` and a `recover` in the goroutine is the hand form. Gleam (`gleam_otp`'s `process.start` with a monitor), Elixir and ReScript lower no process of their own: the first two inherit the BEAM's, and ReScript has one thread.
+
 ## Tasks
 
 Std concurrency. `tasks.Set` is G4 ([runtime.md](runtime.md#g4-tasksset)).
