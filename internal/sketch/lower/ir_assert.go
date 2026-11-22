@@ -49,7 +49,9 @@ func (st *irState) testBody(fc *funcCtx, d *syntax.TestDecl, name string, params
 	if frameFootprint(l.info, d).EntryPoll && fc.frame.polls {
 		b.fn.Body = append(b.fn.Body, b.poll(d))
 	}
+	n := len(b.fn.Body)
 	b.fn.Body = append(b.fn.Body, b.bodyStmts(d.Body.List)...) // ir_fail.go
+	b.fn.Body = b.withEntry(b.fn.Body, n)                      // ir_hoist.go: a with in a loop's TestAmbients (ir_with.go)
 	b.fn.Body = append(b.fn.Body, b.bodyEnd(b.fn.Body, b.fn.End)...)
 	if n := len(d.Body.List); needsFrame && n > 0 && !irListTerminates(b.fn.Body) {
 		// The emitter's test ends in a return at its last statement's
@@ -117,7 +119,9 @@ func (st *irState) lawBody(fc *funcCtx, law *check.Law, name string, needsFrame 
 	if frameFootprint(l.info, d).EntryPoll && fc.frame.polls {
 		b.fn.Body = append(b.fn.Body, b.poll(d))
 	}
+	n := len(b.fn.Body)
 	b.fn.Body = append(b.fn.Body, b.bodyStmts(d.Body.List)...) // ir_fail.go
+	b.fn.Body = b.withEntry(b.fn.Body, n)                      // ir_hoist.go: a with in a loop's TestAmbients (ir_with.go)
 	b.fn.Body = append(b.fn.Body, b.bodyEnd(b.fn.Body, b.fn.End)...)
 	b.fn.Body = irScopesIncrease(irUseLocals(b.fn.Body), b.fn.Pos) // ir_end.go
 	if st.census != nil {

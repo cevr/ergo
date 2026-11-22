@@ -360,13 +360,14 @@ func (b *irBuilder) withValue(x *syntax.CallExpr) ([]*irStmt, *irExpr) {
 // TestAmbientsEnd removes them in that order.
 func (b *irBuilder) testAmbientsOf(p irPos) int {
 	for _, s := range b.entry {
-		if s.K == "var" && s.Local == b.ambients && b.ambientsSet {
+		if s.K == "def" && s.Local == b.ambients && b.ambientsSet {
 			return b.ambients
 		}
 	}
-	all := b.temp("ambients", b.l.helper("TestAmbients"), p)
+	at := b.l.helper("TestAmbients")
+	all := b.temp("ambients", at, p)
 	end := &irExpr{K: "call", Pos: p, Name: b.l.helper("TestAmbientsEnd"), Args: []*irExpr{{K: "addr", Pos: p, X: &irExpr{K: "local", Pos: p, I: all}}}}
-	b.entry = append(b.entry, &irStmt{K: "var", Pos: p, Local: all}, &irStmt{K: "defer", Pos: p, X: end})
+	b.entry = append(b.entry, &irStmt{K: "def", Pos: p, Local: all, X: &irExpr{K: "zero", Pos: p, T: at}}, &irStmt{K: "defer", Pos: p, X: end})
 	b.ambients, b.ambientsSet = all, true
 	return all
 }
