@@ -271,7 +271,7 @@ func (c *checker) callSig(x *syntax.CallExpr, sig *Signature, fun operand) opera
 	for i, a := range args.exprs {
 		pt := paramType(sig, i)
 		savedProviding := c.providing
-		c.providing = fn != nil && keepsParam(fn, i) // SPIKE: a keep parameter lends (keepspike.go)
+		c.providing = fn != nil && keepParamAt(fn, i) // SPIKE: a keep parameter lends (keepspike.go)
 		if !c.argument(a, pt, x) {
 			refused = true
 		}

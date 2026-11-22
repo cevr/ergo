@@ -2625,7 +2625,7 @@ func (c *checker) funcSig(f *Func) *Signature {
 	sig.TParams = tparams
 	f.Sig = sig
 	f.state = 2
-	for _, k := range keepsOf(f) { // SPIKE (keepspike.go)
+	for _, k := range keepParamsOf(f) { // SPIKE (keepspike.go)
 		if k >= len(sig.Params) {
 			continue
 		}

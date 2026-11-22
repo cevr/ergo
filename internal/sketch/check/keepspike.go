@@ -36,8 +36,8 @@ const (
 	keepBodyText   = "%s is a keep parameter (or made from one) and this use may outlive the call: only the result may keep it (design B spike)"
 )
 
-// keepsOf is the keep parameter indexes of f.
-func keepsOf(f *Func) []int {
+// keepParamsOf is the keep parameter indexes of f.
+func keepParamsOf(f *Func) []int {
 	if f == nil {
 		return nil
 	}
@@ -79,8 +79,8 @@ func keepsOf(f *Func) []int {
 	return out
 }
 
-func keepsParam(f *Func, i int) bool {
-	for _, k := range keepsOf(f) {
+func keepParamAt(f *Func, i int) bool {
+	for _, k := range keepParamsOf(f) {
 		if k == i {
 			return true
 		}
@@ -93,7 +93,7 @@ func keepCallParam(k *Call, i int) bool {
 	if k == nil || k.Kind != CallFunc {
 		return false
 	}
-	return keepsParam(k.Func, i)
+	return keepParamAt(k.Func, i)
 }
 
 // keepLoans are the lends the result of the call x holds: one of each
@@ -104,7 +104,7 @@ func (w *ownWalk) keepLoans(x *syntax.CallExpr) []resourceLoan {
 		return nil
 	}
 	var out []resourceLoan
-	for _, k := range keepsOf(call.Func) {
+	for _, k := range keepParamsOf(call.Func) {
 		a := w.argument(x, k)
 		if a == nil {
 			continue
@@ -132,7 +132,7 @@ func (c *checker) checkKeepBodies() {
 				continue
 			}
 			fn, _ := c.pkg.Info.Defs[fd.Name].(*Func)
-			ks := keepsOf(fn)
+			ks := keepParamsOf(fn)
 			if len(ks) == 0 || fn.Sig == nil {
 				continue
 			}
