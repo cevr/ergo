@@ -1,0 +1,24 @@
+import scope
+import task
+
+type Bad { Code int }
+
+func give(fail bool) int fails Bad {
+	if fail {
+		return Bad{Code: 1}
+	}
+	3
+}
+
+func receive(t own Task[int, Bad]) int fails Bad {
+	// Force a dynamic owner list rather than the static slot fast path.
+	scope.OnExit() {}
+	t.Wait()
+}
+
+func main() fails Bad {
+	let child = task.Go() { try give(false) }
+	if try receive(child) != 3 {
+		Unreachable("wrong child result")
+	}
+}

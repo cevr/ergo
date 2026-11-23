@@ -1,0 +1,16 @@
+type Bad { Code int }
+type Good { Value int }
+type Failed[E] { Error E }
+type End[E] = Good | Failed[E]
+
+func observe[E](body func() int fails E) End[E] {
+	let value = body() catch {
+	case err:
+		return Failed[E]{Error: err}
+	}
+	Good{Value: value}
+}
+
+func main() {
+	let _ = observe(func() int fails Bad { return Bad{Code: 1} })
+}
