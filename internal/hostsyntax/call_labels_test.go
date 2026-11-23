@@ -138,6 +138,9 @@ func clProgram(seed uint64) (string, string, *clGen) {
 	for n := 1 + g.r.IntN(2); n > 0; n-- {
 		c, m := g.call(0, g.r.IntN(3) == 0, "f")
 		if g.r.IntN(4) == 0 {
+			// The trailing block's work() is a call too, met after
+			// the arguments' calls.
+			g.calls = append(g.calls, []string{})
 			c += " {\n\t\twork()\n\t}"
 			m += " {\n\t\twork()\n\t}"
 		}
