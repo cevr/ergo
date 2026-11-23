@@ -1,0 +1,15 @@
+apply g1: seq 1, balance 100
+apply g2: seq 2, balance 20
+apply g1: seq 1, balance 100
+read account-1 balance 100, version 1, held by nobody
+apply g1: refused: g1 was applied to another command
+apply s1: refused: account-2 holds 20
+apply t1: seq 3, balance 70
+apply t1: seq 3, balance 70
+read account-2 balance 50, version 2, held by nobody
+apply z1: refused: the amount 0 is not above 0
+hand account-2 balance 50, version 3, held by client-a
+hand account-2 from 2: refused: stale, the version is 3
+read account-2 balance 50, version 3, held by client-a
+rehand account-2 balance 50, version 4, held by client-b
+read missing-account: missing

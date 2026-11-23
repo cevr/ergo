@@ -1,0 +1,2 @@
+apply g1 grant account-1 100
+apply g2 grant account-1 many

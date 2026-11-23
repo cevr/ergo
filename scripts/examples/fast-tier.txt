@@ -12,6 +12,7 @@ cells
 chat
 coord
 counter-gui
+credits
 cron
 csvreport
 dash-gui

@@ -1,0 +1,164 @@
+// credits runs a script of ledger commands from standard input against
+// one ledger and prints each answer. Package credits is the contract,
+// memory its in-memory provider. This binary is the only place that
+// chooses one: it binds memory's ledger for the whole script, so a key
+// sent twice in a script is a retry the ledger answers with its first
+// receipt.
+//
+// A script has one command per line; a blank line and a line from # on
+// are skipped:
+//
+//	apply KEY grant ACCOUNT N
+//	apply KEY spend ACCOUNT N
+//	apply KEY transfer FROM TO N
+//	read ACCOUNT
+//	hand ACCOUNT VERSION TO
+//	rehand ACCOUNT TO
+
+import credits/credits
+import credits/memory
+import io
+import os
+import strconv
+import strings
+
+// Line is one command of a script.
+type Line = Apply{Key string, Command credits.Command} | Read{Account string} | Hand{Account string, From int64, To string} | Rehand{Account string, To string}
+
+// BadLine is a line of a script that is not a command.
+type BadLine { Line int, Text string }
+
+// amountOf is the whole number text spells, or None.
+func amountOf(text string) Option[int64] {
+	let n = strconv.Atoi(text) catch {
+	case strconv.Malformed, strconv.OutOfRange:
+		return None
+	}
+	Some[int64]{Value: int64(n)}
+}
+
+// lineOf is the command the words w spell, or None.
+func lineOf(w []string) Option[Line] {
+	match (len(w), w[0]) {
+	case (5, "apply"):
+		match (w[2], amountOf(w[4])) {
+		case ("grant", Some[int64] as n):
+			Some[Line]{Value: Apply{Key: w[1], Command: credits.Grant{Account: w[3], Amount: n.Value}}}
+		case ("spend", Some[int64] as n):
+			Some[Line]{Value: Apply{Key: w[1], Command: credits.Spend{Account: w[3], Amount: n.Value}}}
+		case _:
+			None
+		}
+	case (6, "apply"):
+		match (w[2], amountOf(w[5])) {
+		case ("transfer", Some[int64] as n):
+			Some[Line]{Value: Apply{Key: w[1], Command: credits.Transfer{From: w[3], To: w[4], Amount: n.Value}}}
+		case _:
+			None
+		}
+	case (2, "read"):
+		Some[Line]{Value: Read{Account: w[1]}}
+	case (4, "hand"):
+		match amountOf(w[2]) {
+		case Some[int64] as v:
+			Some[Line]{Value: Hand{Account: w[1], From: v.Value, To: w[3]}}
+		case None:
+			None
+		}
+	case (3, "rehand"):
+		Some[Line]{Value: Rehand{Account: w[1], To: w[2]}}
+	case _:
+		None
+	}
+}
+
+// Parse is the commands of text.
+func Parse(text string) []Line fails BadLine {
+	let mut out = []Line{}
+	for i, raw in strings.Split(text, "\n") {
+		let code = match strings.Cut(raw, "#") {
+		case Some[strings.Halves] as h:
+			h.Value.Before
+		case None:
+			raw
+		}
+		let w = strings.Fields(code)
+		if len(w) == 0 {
+			continue
+		}
+		match lineOf(w) {
+		case Some[Line] as l:
+			out = out.Append(l.Value)
+		case None:
+			return BadLine{Line: i + 1, Text: strings.TrimSpace(raw)}
+		}
+	}
+	out
+}
+
+// accountText is a, as a line shows it.
+func accountText(a credits.Account) string {
+	let holder = if a.Holder == "" { "nobody" } else { a.Holder }
+	"\(a.Name) balance \(a.Balance), version \(a.Version), held by \(holder)"
+}
+
+// answer is the ledger's answer to l, as text.
+func answer(l Line) string fails credits.TimedOut | credits.Unavailable needs credits.Accounts {
+	match l {
+	case Apply as a:
+		let r = try credits.Accounts.Apply(a.Key, a.Command) catch {
+		case credits.Conflict as c:
+			return "apply \(a.Key): refused: \(c.Key) was applied to another command"
+		case credits.Insufficient as s:
+			return "apply \(a.Key): refused: \(s.Account) holds \(s.Balance)"
+		case credits.BadAmount as b:
+			return "apply \(a.Key): refused: the amount \(b.Amount) is not above 0"
+		}
+		"apply \(a.Key): seq \(r.Seq), balance \(r.Balance)"
+	case Read as r:
+		let acct = try credits.Accounts.Read(r.Account) catch {
+		case credits.Missing as m:
+			return "read \(m.Account): missing"
+		}
+		"read \(accountText(acct))"
+	case Hand as h:
+		let acct = try credits.Accounts.Hand(h.Account, h.From, h.To) catch {
+		case credits.Stale as s:
+			return "hand \(h.Account) from \(h.From): refused: stale, the version is \(s.Current)"
+		case credits.Missing as m:
+			return "hand \(m.Account): missing"
+		}
+		"hand \(accountText(acct))"
+	case Rehand as h:
+		let acct = try credits.Rehand(h.Account, func(_ credits.Account) string { h.To }) catch {
+		case credits.Missing as m:
+			return "rehand \(m.Account): missing"
+		}
+		"rehand \(accountText(acct))"
+	}
+}
+
+func main() fails os.Exit needs Ambient {
+	with context { os.Process: os.NewHost(), io.Stdout: io.NewHost(), io.Stdin: io.NewStdin(), credits.Accounts: memory.NewAccounts() } {
+		if len(os.Process.Args()) != 0 {
+			return os.Exit{Code: 2, Message: "usage: credits < SCRIPT (apply, read, hand and rehand lines)"}
+		}
+		let text = io.Stdin.ReadAll() catch {
+		case io.ReadFailed as r:
+			return os.Exit{Code: 1, Message: "credits: \(r.Reason)"}
+		}
+		let lines = Parse(text) catch {
+		case BadLine as b:
+			return os.Exit{Code: 2, Message: "credits: line \(b.Line): \(b.Text) is not a command"}
+		}
+		for l in lines {
+			let out = answer(l) catch {
+			case credits.TimedOut as t:
+				return os.Exit{Code: 1, Message: "credits: \(t.Op) timed out"}
+			case credits.Unavailable as u:
+				return os.Exit{Code: 1, Message: "credits: \(u.Reason)"}
+			}
+			io.Stdout.Println(out)
+		}
+	}
+}

@@ -1,0 +1,66 @@
+// Races on one ledger. The contract's laws run each call alone; these
+// tests start two tasks that call at once, and the program's explored
+// file has the explore leg search every schedule of them (one
+// preemption), so a step that reads its Ref and then writes it in a
+// second operation is a failing schedule, not a rare flake
+// (testdata/mutants.json: "apply reads then writes", "hand reads then
+// writes").
+
+import credits/credits
+import task
+
+// handText is client's hand of account-1 from version from, as text.
+func handText(m Accounts, from int64, client string) string {
+	let a = Hand(m, "account-1", from, client) catch {
+	case credits.Stale as s:
+		return "stale at \(s.Current)"
+	case credits.Missing:
+		return "missing"
+	}
+	"\(a.Holder) at \(a.Version)"
+}
+
+// Two clients hand one account from the version both read: in every
+// schedule one wins and the other is told the winner's version.
+test OneRacerWins {
+	let m = NewAccounts()
+	let _ = Apply(m, "key-1", credits.Grant{Account: "account-1", Amount: 10}) catch {
+	case credits.Conflict, credits.Insufficient, credits.BadAmount:
+		assert false
+		return
+	}
+	let a = task.Go() { handText(m, 1, "client-a") }
+	let b = task.Go() { handText(m, 1, "client-b") }
+	let x = a.Wait()
+	let y = b.Wait()
+	assert (x == "client-a at 2" && y == "stale at 2") || (x == "stale at 2" && y == "client-b at 2")
+}
+
+// grantText is a grant of amount to account-1 under key, as its receipt's
+// text.
+func grantText(m Accounts, key string, amount int64) string {
+	let r = Apply(m, key, credits.Grant{Account: "account-1", Amount: amount}) catch {
+	case credits.Conflict, credits.Insufficient, credits.BadAmount:
+		return "refused"
+	}
+	"seq \(r.Seq)"
+}
+
+// A command races its retry, and the retry's client sends another
+// command first: in every schedule both tries of key-1 get one receipt,
+// and the balance holds key-1's grant once and key-2's.
+test SameKeyOneEffectUnderRace {
+	let m = NewAccounts()
+	let a = task.Go() { grantText(m, "key-1", 10) }
+	let b = task.Go() {
+		let _ = grantText(m, "key-2", 5)
+		grantText(m, "key-1", 10)
+	}
+	assert a.Wait() == b.Wait()
+	let acct = Read(m, "account-1") catch {
+	case credits.Missing:
+		assert false
+		return
+	}
+	assert acct.Balance == 15
+}
