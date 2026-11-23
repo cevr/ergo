@@ -77,6 +77,9 @@ func Inspect(n Node, f func(Node) bool) {
 	case *AssertStmt:
 		walk(n.X)
 	case *SkipStmt:
+	case *LabeledArg:
+		// The label is no node: only the value is walked (CL-01).
+		walk(n.Value)
 	case *VariantSpec:
 		walk(n.Name, n.TypeArgs, n.Fields)
 	case *AsPattern:

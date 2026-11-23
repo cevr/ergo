@@ -439,6 +439,9 @@ func node(d mut dumper, depth int, id dense.ID[syntax.Node]) {
 		node(d, c, x.X)
 	case syntax.SkipStmt as x:
 		line(d, depth, "SkipStmt "+a+" Skip="+itoa(tp(d, x.Skip))+" ReasonPos="+itoa(tp(d, x.Reason))+" Reason="+strconv.Quote(syntax.TokText(d.p, x.Reason)))
+	case syntax.LabeledArg as x:
+		line(d, depth, "LabeledArg "+a+" LabelPos="+itoa(tp(d, x.Label))+" Label="+syntax.TokText(d.p, x.Label)+" Colon="+itoa(tp(d, x.Colon)))
+		node(d, c, x.Value)
 	}
 }
 

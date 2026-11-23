@@ -267,6 +267,26 @@ func (s *SkipStmt) Text() (string, bool) {
 	return text, err == nil
 }
 
+// LabeledArg is a call argument `label: value` (CALL-LABELS CL-01): it
+// supplies the parameter named Label. The label is a name with its own
+// span, LabelPos to the colon's start, not an Ident expression or a record
+// key, so Inspect and every name walk reach only Value. It appears only
+// in CallExpr.Args.
+type LabeledArg struct {
+	LabelPos Pos
+	Label    string
+	Colon    Pos
+	Value    Expr
+}
+
+func (x *LabeledArg) Pos() Pos { return x.LabelPos }
+func (x *LabeledArg) End() Pos { return x.Value.End() }
+
+// LabelEnd is the end of the label's name.
+func (x *LabeledArg) LabelEnd() Pos { return x.LabelPos + Pos(len(x.Label)) }
+
+func (*LabeledArg) exprNode() {}
+
 // VariantSpec is a union variant declared in place: `Authorized{AuthID
 // string}` or `Pending{}`. A variant without members is a bare type name
 // in InterfaceType.Union, never a VariantSpec.

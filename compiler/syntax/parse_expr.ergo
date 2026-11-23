@@ -490,12 +490,28 @@ func typeOnly(p mut parser, t uint32) bool {
 	false
 }
 
+// parseArg parses one argument of a call's parentheses: `name: value`, a
+// labelled argument, when an identifier is followed by a colon, else an
+// expression (CALL-LABELS CL-01). The label is a token of its row, never
+// an identifier row, so no pass reads it as a name.
+func parseArg(p mut parser) uint32 {
+	if p.tk == Ident && peek(p, 1) == Colon {
+		let label = p.i
+		next(p)
+		let colon = p.i
+		next(p)
+		let v = parseExpr(p)
+		return row(&p.t, KLabeledArg, uint32(label), uint32(colon), v)
+	}
+	parseExpr(p)
+}
+
 func parseCall(p mut parser, fun uint32) uint32 {
 	let lp = want(p, LParen)
 	p.exprLev = p.exprLev + 1
 	let m = mark(p.t)
 	for p.tk != RParen {
-		pushW(&p.t, parseExpr(p))
+		pushW(&p.t, parseArg(p))
 		if p.tk == Ellipsis {
 			errorf(p, "a call has no spread argument: pass the slice")
 		}

@@ -139,6 +139,9 @@ type View =
 	| RangeStmt{For int, Key dense.Opt[Node], Value dense.ID[Node], Range int, X dense.ID[Node], Body dense.ID[Node]}
 	| AssertStmt{Assert int, X dense.ID[Node]}
 	| SkipStmt{Skip int, Reason int}
+	// LabeledArg is a call argument `Label: Value` (CALL-LABELS CL-01):
+	// Label is the identifier's token, never a node.
+	| LabeledArg{Label int, Colon int, Value dense.ID[Node]}
 
 // ---------------------------------------------------------------- words
 
@@ -241,6 +244,9 @@ func ViewOf(t Tree, id dense.ID[Node]) View {
 	}
 	if k == KSkipStmt {
 		return SkipStmtOf(t, id)
+	}
+	if k == KLabeledArg {
+		return LabeledArgOf(t, id)
 	}
 	if k == KBlockStmt {
 		return BlockStmtOf(t, id)
@@ -553,6 +559,8 @@ func Put(t mut Tree, v View) dense.ID[Node] {
 		row(t, KAssertStmt, uint32(x.Assert), wid(x.X), uint32(0))
 	case SkipStmt as x:
 		row(t, KSkipStmt, uint32(x.Skip), uint32(x.Reason), uint32(0))
+	case LabeledArg as x:
+		row(t, KLabeledArg, uint32(x.Label), uint32(x.Colon), wid(x.Value))
 	}
 	nid(*t, i)
 }

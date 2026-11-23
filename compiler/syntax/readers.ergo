@@ -121,6 +121,15 @@ func SkipStmtOf(t Tree, id dense.ID[Node]) SkipStmt {
 	SkipStmt{Skip: int(tok), Reason: int(a)}
 }
 
+// LabeledArgOf reads a row of kind KLabeledArg.
+func LabeledArgOf(t Tree, id dense.ID[Node]) LabeledArg {
+	let i = uint32(dense.Index(id))
+	let tok = t.tok[int(i)]
+	let a = t.a[int(i)]
+	let b = t.b[int(i)]
+	LabeledArg{Label: int(tok), Colon: int(a), Value: nid(t, b)}
+}
+
 // BlockStmtOf reads a row of kind KBlockStmt.
 func BlockStmtOf(t Tree, id dense.ID[Node]) BlockStmt {
 	let i = uint32(dense.Index(id))

@@ -145,6 +145,9 @@ func (g *progGen) expr() {
 			if i > 0 {
 				g.w(", ")
 			}
+			if g.r.Intn(3) == 0 {
+				g.w(g.name(), ": ") // a labelled argument (CALL-LABELS CL-01)
+			}
 			g.expr()
 		}
 		g.w(")")

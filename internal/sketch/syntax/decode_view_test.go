@@ -423,6 +423,9 @@ func (d *dumper) node(depth int, n Node) {
 		d.node(c, x.X)
 	case *SkipStmt:
 		d.line(depth, "SkipStmt %s Skip=%d ReasonPos=%d Reason=%s", at, x.Skip, x.ReasonPos, strconv.Quote(x.Reason))
+	case *LabeledArg:
+		d.line(depth, "LabeledArg %s LabelPos=%d Label=%s Colon=%d", at, x.LabelPos, x.Label, x.Colon)
+		d.node(c, x.Value)
 	default:
 		d.line(depth, "unknown %T", n)
 	}

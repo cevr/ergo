@@ -196,7 +196,7 @@ func children(t Tree, x uint32, out []uint32) []uint32 {
 	if k == KImportDecl || k == KMachineEntry || k == KParenExpr || k == KStarExpr || k == KUnaryExpr || k == KTryExpr || k == KArrayType || k == KStructType || k == KDeclStmt || k == KExprStmt || k == KAssertStmt {
 		return o.Append(a)
 	}
-	if k == KExternSpec {
+	if k == KExternSpec || k == KLabeledArg {
 		return o.Append(b)
 	}
 	if k == KImportSpec || k == KReturnStmt || k == KForStmt {
@@ -603,6 +603,7 @@ let fragments = []string{
 	"type K[T] { ~int | pkg.T, Label() string }\n",
 	"type H { m Map[string, int, Fnv] }\n",
 	"// doc\nfunc d[T ordered, E any, K comparable](f pure own func() int, xs [3]*T) T { -x }\n",
+	"func l() { f(to: b, a, from: g(x: R{X: 1})) { h() } }\n",
 }
 
 // program is the source the picks assemble.

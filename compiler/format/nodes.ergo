@@ -1194,6 +1194,8 @@ func expr1(p mut Printer, x dense.ID[syntax.Node], depth int) {
 		}, p.tp(c.Rbrace), "}")
 	} else if k == syntax.KKeyValueExpr {
 		p.element(x)
+	} else if k == syntax.KLabeledArg {
+		p.labeledArg(x, depth)
 	} else if k == syntax.KOrPattern {
 		let alts = p.ids(syntax.OrPatternOf(p.P.Tree, x).Alts)
 		for i, a in alts {
@@ -1325,6 +1327,24 @@ func funcType(p mut Printer, t dense.ID[syntax.Node]) {
 		p.token(p.tp(f.Func), "func")
 	}
 	p.signature(t)
+}
+
+// labeledArg prints a call argument `label: value` (CALL-LABELS CL-01): the
+// label as written, the colon against it and one blank, or the value on
+// its own line, indented, when it was written on a later line. The value
+// keeps the depth of the argument it is.
+func labeledArg(p mut Printer, x dense.ID[syntax.Node], depth int) {
+	let a = syntax.LabeledArgOf(p.P.Tree, x)
+	p.token(p.tp(a.Label), p.text(a.Label))
+	p.token(p.tp(a.Colon), ":")
+	if p.gap(p.start(a.Value), false) {
+		p.indent(1)
+		p.expr1(a.Value, depth)
+		p.indent(-1)
+		return
+	}
+	p.space()
+	p.expr1(a.Value, depth)
 }
 
 // element prints a composite literal element. A keyed element that starts

@@ -95,8 +95,11 @@ func ParseFiles(srcs []string) (files []*File, errs []error) {
 // (CTX-ROWS-1b), so they have 7 and 4. 5: the rows are 4's, and a failed
 // parse's text carries its fix as lines after the error's line, which is
 // 4's six fields byte for byte (failureOf; VET-CHECK-VAR), so both read
-// alike.
-const ColumnsVersion = 5
+// alike. 6: a call argument may be a KLabeledArg row (kind 65, `name:
+// value`; CALL-LABELS CL-01); 5's rows are 6's without it, so both read
+// alike, and a decoder of 5 refuses 6 rather than read a label as an
+// operand.
+const ColumnsVersion = 6
 
 // PreviousColumnsVersion is the layout before ColumnsVersion, which this
 // decoder still reads: the linked parser writes it until scripts/linked
@@ -104,7 +107,7 @@ const ColumnsVersion = 5
 // bootstrapped in two stages (go run ./scripts/linked -bootstrap): stage 1
 // regenerates with the linked parser one layout behind, stage 2 with the
 // parser stage 1 wrote.
-const PreviousColumnsVersion = 4
+const PreviousColumnsVersion = 5
 
 // LayoutError is a parse whose rows have a layout this decoder cannot
 // read: the linked parser is more than one layout behind or ahead.
@@ -629,6 +632,9 @@ func (d *rowDecoder) node(r uint32) Node {
 	case kSkipStmt:
 		reason := d.toks[a]
 		return &SkipStmt{Skip: d.pos(t), ReasonPos: reason.pos, Reason: reason.lit, ReasonEnd: reason.end}
+	case kLabeledArg:
+		label := d.toks[t]
+		return &LabeledArg{LabelPos: label.pos, Label: label.lit, Colon: d.pos(a), Value: one[Expr](d, b)}
 	}
 	panic(fmt.Sprintf("syntax: row %d has kind %d, which the decoder does not know", r, d.kind(r)))
 }
@@ -723,6 +729,7 @@ const (
 	kRangeStmt          = 62
 	kAssertStmt         = 63
 	kSkipStmt           = 64
+	kLabeledArg         = 65
 )
 
 // equation sets a top-level rewrite law's Equation (word 2; LAWFFI LF6a)
