@@ -513,6 +513,7 @@ debt	internal/sketch/lower/ir_fnname.go:irBuilder.declaredLit	mark	"Host()"	irBu
 debt	internal/sketch/lower/ir_fold.go:irBuilder.foldCalls	mark	"Host()"	irBuilder.foldCalls: a mark key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 debt	internal/sketch/lower/ir_fold.go:irBuilder.foldableIn	mark	"Host()"	irBuilder.foldableIn: a mark key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 debt	internal/sketch/lower/ir_forms_inline.go:irBuilder.inlineMark	flag	"directives"	irBuilder.inlineMark: positions only: inline site and //line; decides no emitted instruction (TestInlinePositionsOnly)	PK-NP
+debt	internal/sketch/lower/ir_forms_inline.go:irInliner.splice	flag	"anon"	irInliner.splice: positions only: a copy in a body with no directives is no inline site of the table (its name, its lines' tag and the site key); decides no emitted instruction (TestInlinePositionsOnly)	PK-NP
 debt	internal/sketch/lower/ir_forms_inline.go:irInliner.splice	flag	"isSourced"	irInliner.splice: positions only: inline site and //line; decides no emitted instruction (TestInlinePositionsOnly)	PK-NP
 debt	internal/sketch/lower/ir_forms_match.go:irBuilder.fuseBuild	flag	"directives"	irBuilder.fuseBuild: a flag key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 debt	internal/sketch/lower/ir_forms_match.go:irBuilder.fuseBuild	flag	"isSourced"	irBuilder.fuseBuild: a flag key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP

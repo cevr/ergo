@@ -377,6 +377,7 @@ var stdPrivilegesBaseline = []string{
 	`internal/sketch/lower/ir_fold.go:irBuilder.foldCalls mark "Host()"`,
 	`internal/sketch/lower/ir_fold.go:irBuilder.foldableIn mark "Host()"`,
 	`internal/sketch/lower/ir_forms_inline.go:irBuilder.inlineMark flag "directives"`,
+	`internal/sketch/lower/ir_forms_inline.go:irInliner.splice flag "anon"`,
 	`internal/sketch/lower/ir_forms_inline.go:irInliner.splice flag "isSourced"`,
 	`internal/sketch/lower/ir_forms_match.go:irBuilder.fuseBuild flag "directives"`,
 	`internal/sketch/lower/ir_forms_match.go:irBuilder.fuseBuild flag "isSourced"`,
