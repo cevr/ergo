@@ -95,10 +95,12 @@ func ParseFiles(srcs []string) (files []*File, errs []error) {
 // (CTX-ROWS-1b), so they have 7 and 4. 5: the rows are 4's, and a failed
 // parse's text carries its fix as lines after the error's line, which is
 // 4's six fields byte for byte (failureOf; VET-CHECK-VAR), so both read
-// alike. 6: a field's row gains LentOrigin and Ends, its words 11 and 12,
+// alike. 6: a test row's body is optional (the harness
+// member `test H` of an operation type has none), so its word holds the
+// id + 1. 7: a field's row gains LentOrigin and Ends, its words 11 and 12,
 // so it has 13 fixed words, and the kind kEndsClause is new (LENT-RESULT
 // LR-01).
-const ColumnsVersion = 6
+const ColumnsVersion = 7
 
 // PreviousColumnsVersion is the layout before ColumnsVersion, which this
 // decoder still reads: the linked parser writes it until scripts/linked
@@ -106,7 +108,7 @@ const ColumnsVersion = 6
 // bootstrapped in two stages (go run ./scripts/linked -bootstrap): stage 1
 // regenerates with the linked parser one layout behind, stage 2 with the
 // parser stage 1 wrote.
-const PreviousColumnsVersion = 5
+const PreviousColumnsVersion = 6
 
 // LayoutError is a parse whose rows have a layout this decoder cannot
 // read: the linked parser is more than one layout behind or ahead.
@@ -171,13 +173,13 @@ func failureOf(text string) error {
 // rowDecoder reads the columns of one parse.
 type rowDecoder struct {
 	src string
+	// layout is the rows' layout, ColumnsVersion or PreviousColumnsVersion.
+	layout uint32
 	// The row columns: kind, token, a and b of each row.
 	rowKind, rowTok, rowA, rowB []uint32
 	extra                       []uint32
 	toks                        []token
 	groups                      []*CommentGroup
-	// layout is the rows' layout, ColumnsVersion or the one before it.
-	layout uint32
 }
 
 // Decode builds the tree of src from cols, the words syntax.Columns packs
@@ -382,13 +384,17 @@ func (d *rowDecoder) node(r uint32) Node {
 			Body:       opt[*BlockStmt](d, d.fixed(r, 7, 6)),
 		}
 	case kContextDecl:
-		// Layouts 4 and 5 put Fails at word 4 (layout 3, which had no such
+		// Layouts 6 and 7 put Fails at word 4 (layout 3, which had no such
 		// word, is no longer read).
 		return &ContextDecl{Doc: d.doc(d.fixed(r, 7, 0)), Let: d.pos(t), Context: d.pos(d.fixed(r, 7, 1)), Name: one[*Ident](d, d.fixed(r, 7, 2)), Provides: opt[*ProvidesClause](d, d.fixed(r, 7, 3)), Fails: opt[*ErrorRow](d, d.fixed(r, 7, 4)), Needs: opt[*NeedsClause](d, d.fixed(r, 7, 5)), Body: one[*ContextBody](d, d.fixed(r, 7, 6))}
 	case kTestDecl:
-		return &TestDecl{Doc: d.doc(d.fixed(r, 4, 0)), Test: d.pos(t), Name: one[*Ident](d, d.fixed(r, 4, 1)), Params: opt[*FieldList](d, d.fixed(r, 4, 2)), Body: one[*BlockStmt](d, d.fixed(r, 4, 3))}
+		x := &TestDecl{Doc: d.doc(d.fixed(r, 4, 0)), Test: d.pos(t), Name: one[*Ident](d, d.fixed(r, 4, 1)), Params: opt[*FieldList](d, d.fixed(r, 4, 2))}
+		// Layouts 6 and 7 hold the optional body's id + 1 (the harness
+		// member `test H` has none); layout 5 is no longer read.
+		x.Body = opt[*BlockStmt](d, d.fixed(r, 4, 3))
+		return x
 	case kLawDecl:
-		// Layouts 4 and 5 hold TypeParams at word 2 (layout 2, which had
+		// Layouts 6 and 7 hold TypeParams at word 2 (layout 2, which had
 		// no such word, is no longer read).
 		w, s := 9, 1
 		l := &LawDecl{Doc: d.doc(d.fixed(r, w, 0)), Law: d.pos(t), Name: one[*Ident](d, d.fixed(r, w, 1)), Params: opt[*FieldList](d, d.fixed(r, w, 2+s)), Body: opt[*BlockStmt](d, d.fixed(r, w, 3+s)), Reach: opt[*LawReach](d, d.fixed(r, w, 4+s))}
@@ -420,7 +426,7 @@ func (d *rowDecoder) node(r uint32) Node {
 		}
 		return e
 	case kField:
-		// Layout 6 adds LentOrigin and Ends as words 11 and 12; layout 5
+		// Layout 7 adds LentOrigin and Ends as words 11 and 12; layout 6
 		// has 11 fixed words.
 		n := 13
 		if d.layout == PreviousColumnsVersion {
@@ -508,7 +514,7 @@ func (d *rowDecoder) node(r uint32) Node {
 	case kCatchExpr:
 		return &CatchExpr{X: one[Expr](d, d.fixed(r, 2, 0)), Catch: d.pos(t), Lbrace: d.pos(t + 1), Arms: list[*CatchArm](d, r, 0, d.items(r, 2)), Rbrace: d.pos(d.fixed(r, 2, 1))}
 	case kContextLit:
-		// Layouts 4 and 5 put Fails at word 1 (layout 3 is no longer read).
+		// Layouts 6 and 7 put Fails at word 1 (layout 3 is no longer read).
 		return &ContextLit{Context: d.pos(t), Provides: opt[*ProvidesClause](d, d.fixed(r, 4, 0)), Fails: opt[*ErrorRow](d, d.fixed(r, 4, 1)), Needs: opt[*NeedsClause](d, d.fixed(r, 4, 2)), Body: one[*ContextBody](d, d.fixed(r, 4, 3))}
 	case kArrayType:
 		x := &ArrayType{Lbrack: d.pos(t), Elt: one[Expr](d, a)}
@@ -548,6 +554,9 @@ func (d *rowDecoder) node(r uint32) Node {
 				}
 			case *LawDecl:
 				x.Laws = append(x.Laws, m)
+			case *TestDecl:
+				// `test H`, the harness member (runtime.md, Tests: harnesses).
+				x.Harnesses = append(x.Harnesses, &Harness{Doc: m.Doc, Test: m.Test, Name: m.Name})
 			case *UnaryExpr:
 				// `~T`, a term of the type-set member (CONSTRAINTS C1).
 				x.Terms = append(x.Terms, &TypeTerm{Tilde: m.OpPos, Type: m.X})

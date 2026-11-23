@@ -344,24 +344,6 @@ func (e *encoder) encPtrDeclStmt(v *DeclStmt) {
 	e.uint(e.id(v))
 }
 
-func (e *encoder) encFieldsEndsClause(v *EndsClause) {
-	e.encPos(v.Ends)
-	e.encPos(v.Lparen)
-	e.encPtrIdent(v.Finish)
-	e.encPtrIdent(v.Abort)
-	e.encPos(v.Rparen)
-}
-
-func (e *encoder) encEndsClause(v EndsClause) { e.encFieldsEndsClause(&v) }
-
-func (e *encoder) encPtrEndsClause(v *EndsClause) {
-	if v == nil {
-		e.uint(0)
-		return
-	}
-	e.uint(e.id(v))
-}
-
 func (e *encoder) encFieldsErrorRow(v *ErrorRow) {
 	e.encPos(v.Error)
 	e.encT2(v.Types)
@@ -414,8 +396,6 @@ func (e *encoder) encFieldsField(v *Field) {
 	e.encPtrBasicLit(v.Key)
 	e.encPos(v.Any)
 	e.encPos(v.Lent)
-	e.encPtrIdent(v.LentOrigin)
-	e.encPtrEndsClause(v.Ends)
 	e.encT4(v.Include)
 	e.encPos(v.Dots)
 	e.encPos(v.WherePos)
@@ -545,6 +525,22 @@ func (e *encoder) encPtrFuncType(v *FuncType) {
 	e.uint(e.id(v))
 }
 
+func (e *encoder) encFieldsHarness(v *Harness) {
+	e.encPtrCommentGroup(v.Doc)
+	e.encPos(v.Test)
+	e.encPtrIdent(v.Name)
+}
+
+func (e *encoder) encHarness(v Harness) { e.encFieldsHarness(&v) }
+
+func (e *encoder) encPtrHarness(v *Harness) {
+	if v == nil {
+		e.uint(0)
+		return
+	}
+	e.uint(e.id(v))
+}
+
 func (e *encoder) encFieldsIdent(v *Ident) {
 	e.encPos(v.NamePos)
 	e.encT1(v.Name)
@@ -633,7 +629,8 @@ func (e *encoder) encFieldsInterfaceType(v *InterfaceType) {
 	e.encT9(v.Includes)
 	e.encT9(v.Methods)
 	e.encT14(v.Laws)
-	e.encT15(v.Terms)
+	e.encT15(v.Harnesses)
+	e.encT16(v.Terms)
 	e.encT2(v.Union)
 	e.encPos(v.Rbrace)
 }
@@ -649,7 +646,7 @@ func (e *encoder) encPtrInterfaceType(v *InterfaceType) {
 }
 
 func (e *encoder) encFieldsInterpolatedString(v *InterpolatedString) {
-	e.encT16(v.Texts)
+	e.encT17(v.Texts)
 	e.encT2(v.Exprs)
 }
 
@@ -749,7 +746,7 @@ func (e *encoder) encFieldsMachineType(v *MachineType) {
 	e.encExpr(v.Signal)
 	e.encPos(v.Rbrack)
 	e.encPos(v.Lbrace)
-	e.encT17(v.Entries)
+	e.encT18(v.Entries)
 	e.encPos(v.Rbrace)
 	e.encExpr(v.Initial)
 	e.encExpr(v.Step)
@@ -805,7 +802,7 @@ func (e *encoder) encPtrNeedsClause(v *NeedsClause) {
 
 func (e *encoder) encFieldsOrPattern(v *OrPattern) {
 	e.encT2(v.Alts)
-	e.encT18(v.Bars)
+	e.encT19(v.Bars)
 }
 
 func (e *encoder) encOrPattern(v OrPattern) { e.encFieldsOrPattern(&v) }
@@ -970,7 +967,7 @@ func (e *encoder) encFieldsSwitchStmt(v *SwitchStmt) {
 	e.encPos(v.Switch)
 	e.encExpr(v.Tag)
 	e.encPos(v.Lbrace)
-	e.encT19(v.Clauses)
+	e.encT20(v.Clauses)
 	e.encPos(v.Rbrace)
 }
 
@@ -1090,9 +1087,9 @@ func (e *encoder) encPtrTypeGuard(v *TypeGuard) {
 
 func (e *encoder) encFieldsTypeSwitchStmt(v *TypeSwitchStmt) {
 	e.encPos(v.Switch)
-	e.encT20(v.Subjects)
+	e.encT21(v.Subjects)
 	e.encPos(v.Lbrace)
-	e.encT19(v.Clauses)
+	e.encT20(v.Clauses)
 	e.encPos(v.Rbrace)
 }
 
@@ -1142,7 +1139,7 @@ func (e *encoder) encFieldsVarDecl(v *VarDecl) {
 	e.encPtrExternSpec(v.Extern)
 	e.encPos(v.Var)
 	e.encPos(v.Mut)
-	e.encT21(v.Specs)
+	e.encT22(v.Specs)
 }
 
 func (e *encoder) encVarDecl(v VarDecl) { e.encFieldsVarDecl(&v) }
@@ -1327,7 +1324,7 @@ func (e *encoder) encT12(v []int) {
 	}
 	e.uint(uint64(len(v)) + 1)
 	for _, x := range v {
-		e.encT22(x)
+		e.encT23(x)
 	}
 }
 
@@ -1363,7 +1360,18 @@ func (e *encoder) encT14(v []*LawDecl) {
 	}
 }
 
-func (e *encoder) encT15(v []*TypeTerm) {
+func (e *encoder) encT15(v []*Harness) {
+	if v == nil {
+		e.uint(0)
+		return
+	}
+	e.uint(uint64(len(v)) + 1)
+	for _, x := range v {
+		e.encPtrHarness(x)
+	}
+}
+
+func (e *encoder) encT16(v []*TypeTerm) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -1374,7 +1382,7 @@ func (e *encoder) encT15(v []*TypeTerm) {
 	}
 }
 
-func (e *encoder) encT16(v []*BasicLit) {
+func (e *encoder) encT17(v []*BasicLit) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -1417,7 +1425,7 @@ func (e *encoder) encPtrLawEquation(v *LawEquation) {
 	e.uint(e.id(v))
 }
 
-func (e *encoder) encT17(v []*MachineEntry) {
+func (e *encoder) encT18(v []*MachineEntry) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -1428,7 +1436,7 @@ func (e *encoder) encT17(v []*MachineEntry) {
 	}
 }
 
-func (e *encoder) encT18(v []Pos) {
+func (e *encoder) encT19(v []Pos) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -1439,7 +1447,7 @@ func (e *encoder) encT18(v []Pos) {
 	}
 }
 
-func (e *encoder) encT19(v []*CaseClause) {
+func (e *encoder) encT20(v []*CaseClause) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -1450,7 +1458,7 @@ func (e *encoder) encT19(v []*CaseClause) {
 	}
 }
 
-func (e *encoder) encT20(v []*TypeGuard) {
+func (e *encoder) encT21(v []*TypeGuard) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -1461,7 +1469,7 @@ func (e *encoder) encT20(v []*TypeGuard) {
 	}
 }
 
-func (e *encoder) encT21(v []*VarSpec) {
+func (e *encoder) encT22(v []*VarSpec) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -1480,7 +1488,7 @@ func (e *encoder) encDecl(v Decl) {
 	e.uint(e.id(v))
 }
 
-func (e *encoder) encT22(v int) { e.int(int64(v)) }
+func (e *encoder) encT23(v int) { e.int(int64(v)) }
 
 // objTag is the table tag of x's type, or 0 when x is no table object.
 func objTag(x any) uint64 {
@@ -1525,27 +1533,27 @@ func objTag(x any) uint64 {
 		return 19
 	case *DeclStmt:
 		return 20
-	case *EndsClause:
-		return 21
 	case *ErrorRow:
-		return 22
+		return 21
 	case *ExprStmt:
-		return 23
+		return 22
 	case *ExternSpec:
-		return 24
+		return 23
 	case *Field:
-		return 25
+		return 24
 	case *FieldList:
-		return 26
+		return 25
 	case *File:
-		return 27
+		return 26
 	case *ForStmt:
-		return 28
+		return 27
 	case *FuncDecl:
-		return 29
+		return 28
 	case *FuncLit:
-		return 30
+		return 29
 	case *FuncType:
+		return 30
+	case *Harness:
 		return 31
 	case *Ident:
 		return 32
@@ -1674,8 +1682,6 @@ func (e *encoder) encObj(x any) {
 		e.encFieldsContextLit(x)
 	case *DeclStmt:
 		e.encFieldsDeclStmt(x)
-	case *EndsClause:
-		e.encFieldsEndsClause(x)
 	case *ErrorRow:
 		e.encFieldsErrorRow(x)
 	case *ExprStmt:
@@ -1696,6 +1702,8 @@ func (e *encoder) encObj(x any) {
 		e.encFieldsFuncLit(x)
 	case *FuncType:
 		e.encFieldsFuncType(x)
+	case *Harness:
+		e.encFieldsHarness(x)
 	case *Ident:
 		e.encFieldsIdent(x)
 	case *IfStmt:
@@ -2180,27 +2188,6 @@ func (d *decoder) decPtrDeclStmt() *DeclStmt {
 	return x.(*DeclStmt)
 }
 
-func (d *decoder) decFieldsEndsClause(v *EndsClause) {
-	v.Ends = d.decPos()
-	v.Lparen = d.decPos()
-	v.Finish = d.decPtrIdent()
-	v.Abort = d.decPtrIdent()
-	v.Rparen = d.decPos()
-}
-
-func (d *decoder) decEndsClause() (v EndsClause) {
-	d.decFieldsEndsClause(&v)
-	return v
-}
-
-func (d *decoder) decPtrEndsClause() *EndsClause {
-	x := d.obj(d.uint())
-	if x == nil {
-		return nil
-	}
-	return x.(*EndsClause)
-}
-
 func (d *decoder) decFieldsErrorRow(v *ErrorRow) {
 	v.Error = d.decPos()
 	v.Types = d.decT2()
@@ -2262,8 +2249,6 @@ func (d *decoder) decFieldsField(v *Field) {
 	v.Key = d.decPtrBasicLit()
 	v.Any = d.decPos()
 	v.Lent = d.decPos()
-	v.LentOrigin = d.decPtrIdent()
-	v.Ends = d.decPtrEndsClause()
 	v.Include = d.decT4()
 	v.Dots = d.decPos()
 	v.WherePos = d.decPos()
@@ -2414,6 +2399,25 @@ func (d *decoder) decPtrFuncType() *FuncType {
 	return x.(*FuncType)
 }
 
+func (d *decoder) decFieldsHarness(v *Harness) {
+	v.Doc = d.decPtrCommentGroup()
+	v.Test = d.decPos()
+	v.Name = d.decPtrIdent()
+}
+
+func (d *decoder) decHarness() (v Harness) {
+	d.decFieldsHarness(&v)
+	return v
+}
+
+func (d *decoder) decPtrHarness() *Harness {
+	x := d.obj(d.uint())
+	if x == nil {
+		return nil
+	}
+	return x.(*Harness)
+}
+
 func (d *decoder) decFieldsIdent(v *Ident) {
 	v.NamePos = d.decPos()
 	v.Name = d.decT1()
@@ -2517,7 +2521,8 @@ func (d *decoder) decFieldsInterfaceType(v *InterfaceType) {
 	v.Includes = d.decT9()
 	v.Methods = d.decT9()
 	v.Laws = d.decT14()
-	v.Terms = d.decT15()
+	v.Harnesses = d.decT15()
+	v.Terms = d.decT16()
 	v.Union = d.decT2()
 	v.Rbrace = d.decPos()
 }
@@ -2536,7 +2541,7 @@ func (d *decoder) decPtrInterfaceType() *InterfaceType {
 }
 
 func (d *decoder) decFieldsInterpolatedString(v *InterpolatedString) {
-	v.Texts = d.decT16()
+	v.Texts = d.decT17()
 	v.Exprs = d.decT2()
 }
 
@@ -2651,7 +2656,7 @@ func (d *decoder) decFieldsMachineType(v *MachineType) {
 	v.Signal = d.decExpr()
 	v.Rbrack = d.decPos()
 	v.Lbrace = d.decPos()
-	v.Entries = d.decT17()
+	v.Entries = d.decT18()
 	v.Rbrace = d.decPos()
 	v.Initial = d.decExpr()
 	v.Step = d.decExpr()
@@ -2716,7 +2721,7 @@ func (d *decoder) decPtrNeedsClause() *NeedsClause {
 
 func (d *decoder) decFieldsOrPattern(v *OrPattern) {
 	v.Alts = d.decT2()
-	v.Bars = d.decT18()
+	v.Bars = d.decT19()
 }
 
 func (d *decoder) decOrPattern() (v OrPattern) {
@@ -2911,7 +2916,7 @@ func (d *decoder) decFieldsSwitchStmt(v *SwitchStmt) {
 	v.Switch = d.decPos()
 	v.Tag = d.decExpr()
 	v.Lbrace = d.decPos()
-	v.Clauses = d.decT19()
+	v.Clauses = d.decT20()
 	v.Rbrace = d.decPos()
 }
 
@@ -3052,9 +3057,9 @@ func (d *decoder) decPtrTypeGuard() *TypeGuard {
 
 func (d *decoder) decFieldsTypeSwitchStmt(v *TypeSwitchStmt) {
 	v.Switch = d.decPos()
-	v.Subjects = d.decT20()
+	v.Subjects = d.decT21()
 	v.Lbrace = d.decPos()
-	v.Clauses = d.decT19()
+	v.Clauses = d.decT20()
 	v.Rbrace = d.decPos()
 }
 
@@ -3113,7 +3118,7 @@ func (d *decoder) decFieldsVarDecl(v *VarDecl) {
 	v.Extern = d.decPtrExternSpec()
 	v.Var = d.decPos()
 	v.Mut = d.decPos()
-	v.Specs = d.decT21()
+	v.Specs = d.decT22()
 }
 
 func (d *decoder) decVarDecl() (v VarDecl) {
@@ -3319,7 +3324,7 @@ func (d *decoder) decT12() []int {
 	}
 	v := make([]int, n-1)
 	for i := range v {
-		v[i] = d.decT22()
+		v[i] = d.decT23()
 	}
 	return v
 }
@@ -3358,7 +3363,19 @@ func (d *decoder) decT14() []*LawDecl {
 	return v
 }
 
-func (d *decoder) decT15() []*TypeTerm {
+func (d *decoder) decT15() []*Harness {
+	n := d.uint()
+	if n == 0 {
+		return nil
+	}
+	v := make([]*Harness, n-1)
+	for i := range v {
+		v[i] = d.decPtrHarness()
+	}
+	return v
+}
+
+func (d *decoder) decT16() []*TypeTerm {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -3370,7 +3387,7 @@ func (d *decoder) decT15() []*TypeTerm {
 	return v
 }
 
-func (d *decoder) decT16() []*BasicLit {
+func (d *decoder) decT17() []*BasicLit {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -3420,7 +3437,7 @@ func (d *decoder) decPtrLawEquation() *LawEquation {
 	return x.(*LawEquation)
 }
 
-func (d *decoder) decT17() []*MachineEntry {
+func (d *decoder) decT18() []*MachineEntry {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -3432,7 +3449,7 @@ func (d *decoder) decT17() []*MachineEntry {
 	return v
 }
 
-func (d *decoder) decT18() []Pos {
+func (d *decoder) decT19() []Pos {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -3444,7 +3461,7 @@ func (d *decoder) decT18() []Pos {
 	return v
 }
 
-func (d *decoder) decT19() []*CaseClause {
+func (d *decoder) decT20() []*CaseClause {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -3456,7 +3473,7 @@ func (d *decoder) decT19() []*CaseClause {
 	return v
 }
 
-func (d *decoder) decT20() []*TypeGuard {
+func (d *decoder) decT21() []*TypeGuard {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -3468,7 +3485,7 @@ func (d *decoder) decT20() []*TypeGuard {
 	return v
 }
 
-func (d *decoder) decT21() []*VarSpec {
+func (d *decoder) decT22() []*VarSpec {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -3488,7 +3505,7 @@ func (d *decoder) decDecl() Decl {
 	return x.(Decl)
 }
 
-func (d *decoder) decT22() int { return int(d.int()) }
+func (d *decoder) decT23() int { return int(d.int()) }
 
 // newObj allocates a table object of the tag, or nil.
 func newObj(tag uint64) any {
@@ -3534,27 +3551,27 @@ func newObj(tag uint64) any {
 	case 20:
 		return new(DeclStmt)
 	case 21:
-		return new(EndsClause)
-	case 22:
 		return new(ErrorRow)
-	case 23:
+	case 22:
 		return new(ExprStmt)
-	case 24:
+	case 23:
 		return new(ExternSpec)
-	case 25:
+	case 24:
 		return new(Field)
-	case 26:
+	case 25:
 		return new(FieldList)
-	case 27:
+	case 26:
 		return new(File)
-	case 28:
+	case 27:
 		return new(ForStmt)
-	case 29:
+	case 28:
 		return new(FuncDecl)
-	case 30:
+	case 29:
 		return new(FuncLit)
-	case 31:
+	case 30:
 		return new(FuncType)
+	case 31:
+		return new(Harness)
 	case 32:
 		return new(Ident)
 	case 33:
@@ -3682,8 +3699,6 @@ func (d *decoder) decObj(x any) {
 		d.decFieldsContextLit(x)
 	case *DeclStmt:
 		d.decFieldsDeclStmt(x)
-	case *EndsClause:
-		d.decFieldsEndsClause(x)
 	case *ErrorRow:
 		d.decFieldsErrorRow(x)
 	case *ExprStmt:
@@ -3704,6 +3719,8 @@ func (d *decoder) decObj(x any) {
 		d.decFieldsFuncLit(x)
 	case *FuncType:
 		d.decFieldsFuncType(x)
+	case *Harness:
+		d.decFieldsHarness(x)
 	case *Ident:
 		d.decFieldsIdent(x)
 	case *IfStmt:
