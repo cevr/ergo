@@ -418,6 +418,42 @@ var cases = []Case{
 		GoImports: []string{"cmp"}, Go: `r := cmp.Compare(x, 500)`,
 		Uses: []string{"cmp.Compare("}},
 
+	// tasks
+	{Pkg: "tasks", Name: "Decide", Input: "int", N: cheap,
+		ErgoImports: []string{"tasks", "schedule"},
+		ErgoSetup: `let s = tasks.Supervision{Strategy: tasks.OneForOne, Intensity: tasks.Intensity{Max: 5, Period: 60s}, Backoff: schedule.Exponential(1s, 2.0, 1h)}
+		let past = []duration{1s, 20s, 40s, 55s}`,
+		Ergo: `let now = duration(int64(x % 64) * 1000000000 + 30000000000)
+			let r = match tasks.Decide(s, past, now) {
+			case tasks.RestartAfter as w:
+				int(int64(w.Wait) / 1000000)
+			case tasks.GiveUp:
+				-1
+			}`,
+		GoImports: []string{"math", "time"},
+		GoSetup: `past := []time.Duration{time.Second, 20 * time.Second, 40 * time.Second, 55 * time.Second}
+		const max, period, base, cap = 5, 60 * time.Second, time.Second, time.Hour`,
+		Go: `now := time.Duration(int64(x%64)*1000000000 + 30000000000)
+			n, first := 0, now
+			for _, t := range past {
+				if t > now-period && t <= now {
+					if n == 0 {
+						first = t
+					}
+					n++
+				}
+			}
+			_ = first
+			r := -1
+			if n < max {
+				w := time.Duration(float64(base) * math.Pow(2.0, float64(n)))
+				if w > cap {
+					w = cap
+				}
+				r = int(int64(w) / 1000000)
+			}`,
+		Uses: []string{"tasks.Decide("}, Note: "Go: a supervisor's window loop and math.Pow backoff, the policy fixed at compile time; Ergo reads it from a Supervision value"},
+
 	// time
 	{Pkg: "time", Name: "Calendar", Input: "int", N: mid,
 		ErgoImports: []string{"time"}, Ergo: `let c = time.Calendar(time.Unix(int64(x) * 86400 + 1700000000, 0))
