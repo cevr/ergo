@@ -55,18 +55,21 @@ test Wd {
 }
 `
 
-const testAmbientLiteral = `import os
+const testAmbientLiteral = `// Where names a folder.
+type Where { Path() string }
 
-let onShell = context needs TestAmbient {
-	os.Process: os.NewTestHost(),
-}
+type At { dir string } implements Where
+
+func Path(a At) string { a.dir }
+
+let onShell = context needs TestAmbient { Where: At{dir: TestFolder()} }
 
 test Wd {
 	let passes = func() string {
 		let mut last = ""
 		for _ in 0..2 {
 			with onShell {
-				last = TestFolder()
+				last = Where.Path()
 			}
 		}
 		last
