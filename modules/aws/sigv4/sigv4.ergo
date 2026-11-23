@@ -242,7 +242,7 @@ func CanonicalQuery(query string) string {
 	if query == "" {
 		return ""
 	}
-	let mut pairs = []string{}
+	let mut pairs = []http.Field{}
 	for p in strings.Split(query, "&") {
 		let kv = match strings.Cut(p, "=") {
 		case Some[strings.Halves] as h:
@@ -250,9 +250,21 @@ func CanonicalQuery(query string) string {
 		case None:
 			strings.Halves{Before: p, After: ""}
 		}
-		pairs = pairs.Append(escape(decoded(kv.Before), false) + "=" + escape(decoded(kv.After), false))
+		pairs = pairs.Append(http.Field{Name: escape(decoded(kv.Before), false), Value: escape(decoded(kv.After), false)})
 	}
-	strings.Join(slices.SortStableFunc(pairs, func(a string, b string) int { strings.Compare(a, b) }), "&")
+	let mut out = []string{}
+	for f in slices.SortStableFunc(pairs, byNameThenValue) {
+		out = out.Append(f.Name + "=" + f.Value)
+	}
+	strings.Join(out, "&")
+}
+
+// byNameThenValue orders two query pairs by their escaped name, then by
+// their escaped value: "Param" before "Param-3", which a sort of the
+// joined "name=value" texts would put after it ("-" is below "=").
+func byNameThenValue(a http.Field, b http.Field) int {
+	let n = strings.Compare(a.Name, b.Name)
+	if n != 0 { n } else { strings.Compare(a.Value, b.Value) }
 }
 
 // decoded is s with its %XX escapes decoded, or s when one is malformed.

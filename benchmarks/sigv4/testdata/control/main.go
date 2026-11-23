@@ -3,8 +3,8 @@
 // writing Go would sign a request with SigV4: crypto/sha256 for the
 // payload and the canonical request, crypto/hmac for the key chain and the
 // signature, the canonical request in a strings.Builder, the headers
-// lower-cased into a slice sorted with sort.Slice, the query pairs sorted
-// with sort.Strings, and the path escaped with the SigV4 rule. Run as
+// lower-cased into a slice sorted with sort.Slice, the query pairs sorted by
+// name then value, and the path escaped with the SigV4 rule. Run as
 // `control bench sign N`.
 package main
 
@@ -71,7 +71,7 @@ func canonicalQuery(q string) string {
 	if q == "" {
 		return ""
 	}
-	var pairs []string
+	var pairs []field
 	for _, p := range strings.Split(q, "&") {
 		k, v, _ := strings.Cut(p, "=")
 		if d, err := url.PathUnescape(k); err == nil {
@@ -80,10 +80,19 @@ func canonicalQuery(q string) string {
 		if d, err := url.PathUnescape(v); err == nil {
 			v = d
 		}
-		pairs = append(pairs, escape(k, false)+"="+escape(v, false))
+		pairs = append(pairs, field{escape(k, false), escape(v, false)})
 	}
-	sort.Strings(pairs)
-	return strings.Join(pairs, "&")
+	sort.SliceStable(pairs, func(i, j int) bool {
+		if pairs[i].name != pairs[j].name {
+			return pairs[i].name < pairs[j].name
+		}
+		return pairs[i].value < pairs[j].value
+	})
+	out := make([]string, len(pairs))
+	for i, p := range pairs {
+		out[i] = p.name + "=" + p.value
+	}
+	return strings.Join(out, "&")
 }
 
 func sign(method, host, target string, header []field, body string, now time.Time, region, service, keyID, secret string) string {
