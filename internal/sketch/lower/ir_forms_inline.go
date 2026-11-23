@@ -52,8 +52,11 @@ package lower
 //     in Go): at `x := f(…)` the local f returns is x itself
 //     (irRenames), and a copy `a := b` or `a = b` of a body the pass
 //     changed, b read nowhere after, is dropped for b written as a
-//     (coalesce). The builder's catch whose arms all leave yields the
-//     call's own local, with no caught copy (ir_fail.go).
+//     (coalesce). An inlined result may also be initialized from the
+//     destination's old value: the initializer runs before the write,
+//     and the straight-line remainder must not observe the old slot
+//     (INLINE-RESULT-FORWARD). The builder's catch whose arms all leave
+//     yields the call's own local, with no caught copy (ir_fail.go).
 //
 // Defects stay exact (runtime.md, Exit causes 6): the copy's positions
 // name the callee's file with the inline site's tag (path#ergo-inline-K, K the site's key),
@@ -90,6 +93,17 @@ var irInlineLowering string
 
 // IRInlineOn reports that the IR inlines (the property's reach check).
 func IRInlineOn() bool { return irInlineLowering != "off" }
+
+// irResultForwardLowering is "off" for the former result placement.
+var irResultForwardLowering string
+
+// SetResultForwardLoweringForTest sets the result placement mode and returns
+// the previous mode.
+func SetResultForwardLoweringForTest(mode string) string {
+	prev := irResultForwardLowering
+	irResultForwardLowering = mode
+	return prev
+}
 
 // irInlineReturnLowering is "off" for the reference (INLINE-RETURN): a
 // call in return position stays a call, and a fallible body that returns
@@ -404,6 +418,9 @@ type irInliner struct {
 	count  int
 	known  int // the known-variant sites rewritten, for unique labels (ir_forms_variant.go)
 	jumps  int // the checks failJumps rewrote, for unique labels (ir_forms_failjump.go)
+	// resultSets are copies from a callee's return local into an existing
+	// caller local, recorded before coalesce sees only IR assignments.
+	resultSets map[*irStmt]bool
 }
 
 // slotType is the Go type of fn's slot i, a parameter's or a local's: ""
@@ -753,10 +770,16 @@ func (in *irInliner) irRenames(body []*irStmt, x, dest int) ([]*irStmt, bool) {
 // value to its destination), and a is unread from b's declaration to the
 // copy.
 func (in *irInliner) coalesce(list []*irStmt) []*irStmt {
+	return in.coalesceList(list, in.resultPins(list))
+}
+
+func (in *irInliner) coalesceList(list []*irStmt, pinned map[int]bool) []*irStmt {
 	for _, s := range list {
-		s.Then, s.Else, s.Body = in.coalesce(s.Then), in.coalesce(s.Else), in.coalesce(s.Body)
+		s.Then = in.coalesceList(s.Then, pinned)
+		s.Else = in.coalesceList(s.Else, pinned)
+		s.Body = in.coalesceList(s.Body, pinned)
 		for _, c := range s.Cases {
-			c.Body = in.coalesce(c.Body)
+			c.Body = in.coalesceList(c.Body, pinned)
 		}
 	}
 	for i := 0; i < len(list); i++ {
@@ -775,10 +798,21 @@ func (in *irInliner) coalesce(list []*irStmt) []*irStmt {
 				break
 			}
 		}
-		if j < 0 || irNames(list[i+1:], b, true) || irNamesInLiteral(list, b) || irDeclares(list[j+1:i], b) || irNames(list[j:i], a, true) {
+		if j < 0 || irNames(list[i+1:], b, true) || irNamesInLiteral(list, b) || irDeclares(list[j+1:i], b) {
 			continue
 		}
 		d := list[j]
+		if irNames(list[j:i], a, true) {
+			// The initializer may read a: the assignment still evaluates
+			// it before writing a. The rest must neither use a (including
+			// indirectly through an alias) nor jump around the final copy.
+			between := list[j+1 : i]
+			if !in.resultSets[s] || d.K != "def" || d.Label != "" || pinned[a] || pinned[b] ||
+				irNames(between, a, true) || !irResultStraightLine(between) {
+				continue
+			}
+			in.st.report.ResultForwards++
+		}
 		switch {
 		case s.K == "def":
 			d.Local = a
@@ -792,6 +826,69 @@ func (in *irInliner) coalesce(list []*irStmt) []*irStmt {
 		i--
 	}
 	return list
+}
+
+// resultPins finds slots whose storage is observable apart from a local read
+// in the statement list. Scan the whole frame: an alias may have been made
+// before entering the inlined block.
+func (in *irInliner) resultPins(body []*irStmt) map[int]bool {
+	if len(in.resultSets) == 0 {
+		return nil
+	}
+	pinned := map[int]bool{}
+	pinPlace := func(e *irExpr) {
+		for e != nil && (e.K == "field" || e.K == "index") {
+			e = e.X
+		}
+		if e != nil && e.K == "local" {
+			pinned[e.I] = true
+		}
+	}
+	irWalk(body, false, func(s *irStmt, lit bool) {
+		if lit {
+			switch s.K {
+			case "set", "count":
+				pinned[s.Local] = true
+			}
+			for _, slot := range s.Ls {
+				pinned[slot] = true
+			}
+		}
+	}, func(e *irExpr, lit bool) {
+		switch e.K {
+		case "local":
+			if lit {
+				pinned[e.I] = true
+			}
+		case "addr":
+			pinPlace(e.X)
+		case "slice":
+			// Slicing an array place exposes its storage. An ordinary
+			// slice/string value does not expose the storage of its header.
+			if e.X != nil && e.X.K == "local" {
+				t := in.slotType(e.X.I)
+				if strings.HasPrefix(t, "[]") || t == "string" {
+					return
+				}
+			}
+			pinPlace(e.X)
+		}
+	})
+	return pinned
+}
+
+func irResultStraightLine(list []*irStmt) bool {
+	for _, s := range list {
+		if s.Label != "" {
+			return false
+		}
+		switch s.K {
+		case "def", "var", "set", "store", "expr", "discard":
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 // irNames reports a reference to local x in list: an expression, or a
@@ -1443,7 +1540,14 @@ func (r *irRets) stmts(list []*irStmt, top bool) []*irStmt {
 		if s.X != nil && !(r.into && s.X.K == "local" && s.X.I == r.local) {
 			switch r.mode {
 			case "def", "set", "def2":
-				out = append(out, &irStmt{K: "set", Pos: s.Pos, Local: r.local, X: s.X})
+				copy := &irStmt{K: "set", Pos: s.Pos, Local: r.local, X: s.X}
+				if r.mode == "set" && s.X.K == "local" && irResultForwardLowering != "off" {
+					if r.in.resultSets == nil {
+						r.in.resultSets = make(map[*irStmt]bool)
+					}
+					r.in.resultSets[copy] = true
+				}
+				out = append(out, copy)
 			default:
 				out = append(out, &irStmt{K: "discard", Pos: s.Pos, X: s.X})
 			}

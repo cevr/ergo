@@ -85,6 +85,9 @@ type IRReport struct {
 	// Inlined counts the calls whose callee's IR body the pass copied to
 	// their site (ir_forms_inline.go).
 	Inlined int `json:"-"`
+	// ResultForwards counts inlined result copies removed even though the
+	// result's initializer reads the assignment's destination.
+	ResultForwards int `json:"-"`
 	// KnownVariants counts the matches whose union the known-variant pass
 	// stopped building (ir_forms_variant.go).
 	KnownVariants int `json:"-"`
