@@ -1,0 +1,27 @@
+# A change and its two notifications are one commit.
+commit doc-1 0 hello mail feed
+# The mail sink is down for two sends.
+refuse mail 2
+deliver
+wait 50
+deliver
+wait 50
+deliver
+wait 200
+deliver
+# A change from an old version is refused and keeps no entry.
+commit doc-1 0 stale mail
+commit doc-1 1 again mail
+refuse mail 9
+deliver
+wait 100
+deliver
+wait 200
+deliver
+wait 400
+deliver
+wait 800
+deliver
+wait 1000
+deliver
+list

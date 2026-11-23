@@ -1,0 +1,69 @@
+{
+  "about": "outbox's application mutants; each is judged by the example's laws, explore leg and cases (scripts/examples), not by a compiler test.",
+  "mutants": [
+    {
+      "name": "delivered-takes-another-send", "origin": "wf10 plan §8 (Lifecycle.FinalIsFinal)",
+      "file": "examples/outbox/outbox/delivery.ergo",
+      "from": "\tcase (Delivered, Sent), (Delivered, Failed), (Dead, Sent), (Dead, Failed):\n\t\tReject",
+      "to": "\tcase (Delivered, Sent):\n\t\tStay[Delivery]{Next: Delivered{Attempts: 1}}\n\tcase (Delivered, Failed), (Dead, Sent), (Dead, Failed):\n\t\tReject",
+      "rule": "A delivered entry takes no further send; a settle of it fails Lost. Due never hands it out, so only FinalIsFinal sees the step.",
+      "anchor": {"tests": ["examples:outbox"]}, "killers": ["examples:outbox"]
+    },
+    {
+      "name": "dead-after-budget-plus-one", "origin": "wf10 plan §8 (Lifecycle.DeadOnlyAfterBudget)",
+      "file": "examples/outbox/outbox/delivery.ergo",
+      "from": "schedule.Recurs(Budget))",
+      "to": "schedule.Recurs(Budget+1))",
+      "rule": "An entry is dead after Budget failed retries, not one more (the case basic too).",
+      "anchor": {"tests": ["examples:outbox"]}, "killers": ["examples:outbox"]
+    },
+    {
+      "name": "retry-ignores-the-delay", "origin": "wf10 plan §8 (Lifecycle.RetryWaitsTheBackoff)",
+      "file": "examples/outbox/outbox/delivery.ergo",
+      "from": "\t\tRetrying{Attempts: n, At: f.Now.Add(c.After)}",
+      "to": "\t\tRetrying{Attempts: n, At: f.Now.Add(duration(int64(c.After) / 2))}",
+      "rule": "A failed send waits the delay the schedule decides before it is due again (the case basic too).",
+      "anchor": {"tests": ["examples:outbox"]}, "killers": ["examples:outbox"]
+    },
+    {
+      "name": "due-only-after-the-time", "origin": "wf10 EX3m (Outbox.DueFollowsTheBackoff)",
+      "file": "examples/outbox/outbox/delivery.ergo",
+      "from": "\t\t!now.Before(r.At)",
+      "to": "\t\tnow.After(r.At)",
+      "rule": "A retrying entry is due from its At on, At included (the case basic too).",
+      "anchor": {"tests": ["examples:outbox"]}, "killers": ["examples:outbox"]
+    },
+    {
+      "name": "rejected-commit-keeps-the-change", "origin": "wf10 plan §8 (Outbox.CommitIsAtomic)",
+      "file": "examples/outbox/memory/outbox.ergo",
+      "from": "\tif c.Version != current {\n\t\treturn (rejected{Current: current}, b)\n\t}\n\tlet mut docs = b.Docs\n\tdocs[c.Document] = outbox.Doc{Name: c.Document, Version: current + 1, Text: c.Text}\n",
+      "to": "\tlet mut docs = b.Docs\n\tdocs[c.Document] = outbox.Doc{Name: c.Document, Version: current + 1, Text: c.Text}\n\tif c.Version != current {\n\t\treturn (rejected{Current: current}, book{..b, Docs: docs})\n\t}\n",
+      "rule": "A rejected change keeps neither the change nor its entries (the case basic too).",
+      "anchor": {"tests": ["examples:outbox"]}, "killers": ["examples:outbox"]
+    },
+    {
+      "name": "entries-drop-settled-ones", "origin": "wf10 plan §8 (Outbox.NothingIsDropped)",
+      "file": "examples/outbox/memory/outbox.ergo",
+      "from": "func Entries(o Outbox) []outbox.Entry fails outbox.Unavailable { o.state.Get().Entries }",
+      "to": "func Entries(o Outbox) []outbox.Entry fails outbox.Unavailable {\n\tlet mut out = []outbox.Entry{}\n\tfor e in o.state.Get().Entries {\n\t\tif !outbox.Final(e.State) {\n\t\t\tout = out.Append(e)\n\t\t}\n\t}\n\tout\n}",
+      "rule": "Every committed entry stays listed, delivered and dead ones included (the case basic too).",
+      "anchor": {"tests": ["examples:outbox"]}, "killers": ["examples:outbox"]
+    },
+    {
+      "name": "refusal-names-the-topic", "origin": "wf10 EX3m (notify.Sink.FailureNamesTheMessage)",
+      "file": "examples/outbox/memory/sink.ergo",
+      "from": "\t\treturn notify.Refused{ID: m.ID, Reason: \"\\(m.Topic) is down\"}",
+      "to": "\t\treturn notify.Refused{ID: m.Topic, Reason: \"\\(m.Topic) is down\"}",
+      "rule": "A failed send names its message. Deliver settles by the entry it sent, so only the Sink law sees it.",
+      "anchor": {"tests": ["examples:outbox"]}, "killers": ["examples:outbox"]
+    },
+    {
+      "name": "outbox-entries-written-after-the-change", "origin": "wf10 EX3m (explored CommitIsAtomicUnderRace)",
+      "file": "examples/outbox/memory/outbox.ergo",
+      "from": "\tlet r = sync.Modify(o.state, func(b book) (committed, book) { commit(b, c, drafts, now) })",
+      "to": "\tlet (r, after) = commit(o.state.Get(), c, drafts, now)\n\to.state.Set(book{..after, Entries: o.state.Get().Entries})\n\to.state.Set(after)",
+      "rule": "The change and its entries are one operation of the Ref; a reader between two writes sees the change with no entries. Only the explore leg finds the schedule.",
+      "anchor": {"tests": ["examples:outbox"]}, "killers": ["examples:outbox"]
+    }
+  ]
+}

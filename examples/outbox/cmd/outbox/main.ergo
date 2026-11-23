@@ -1,0 +1,178 @@
+// outbox runs a script of document changes and delivery passes from
+// standard input against one outbox, on a manual clock, and prints what
+// happened. Package outbox is the contract, its Lifecycle machine and
+// Deliver; notify is the sink's contract; memory holds their in-memory
+// providers. This binary is the only place that chooses them.
+//
+// A script has one command per line; a blank line and a line from # on
+// are skipped:
+//
+//	commit DOC VERSION TEXT TOPIC...   change DOC from VERSION, notify each TOPIC
+//	refuse TOPIC N                     the sink refuses the next N sends of TOPIC
+//	deliver                            one delivery pass of up to 10 due entries
+//	wait MS                            move the clock MS milliseconds
+//	list                               every entry and its state
+
+import io
+import os
+import outbox/memory
+import outbox/notify
+import outbox/outbox
+import strconv
+import strings
+import time
+
+// Line is one command of a script.
+type Line = Commit{Change outbox.Change, Topics []string} | Refuse{Topic string, Times int} | Deliver{} | Wait{Ms int} | List{}
+
+// BadLine is a line of a script that is not a command.
+type BadLine { Line int, Text string }
+
+// whole is the whole number text spells, if it is one and not negative.
+func whole(text string) Option[int] {
+	let n = strconv.Atoi(text) catch {
+	case strconv.Malformed, strconv.OutOfRange:
+		return None
+	}
+	if n < 0 { None } else { Some[int]{Value: n} }
+}
+
+// lineOf is the command the words w spell, or None.
+func lineOf(w []string) Option[Line] {
+	match w[0] {
+	case "commit":
+		if len(w) < 4 {
+			return None
+		}
+		match whole(w[2]) {
+		case Some[int] as v:
+			Some[Line]{Value: Commit{Change: outbox.Change{Document: w[1], Version: int64(v.Value), Text: w[3]}, Topics: w[4:]}}
+		case None:
+			None
+		}
+	case "refuse":
+		if len(w) != 3 {
+			return None
+		}
+		match whole(w[2]) {
+		case Some[int] as n:
+			Some[Line]{Value: Refuse{Topic: w[1], Times: n.Value}}
+		case None:
+			None
+		}
+	case "deliver":
+		if len(w) == 1 { Some[Line]{Value: Deliver} } else { None }
+	case "wait":
+		if len(w) != 2 {
+			return None
+		}
+		match whole(w[1]) {
+		case Some[int] as n:
+			Some[Line]{Value: Wait{Ms: n.Value}}
+		case None:
+			None
+		}
+	case "list":
+		if len(w) == 1 { Some[Line]{Value: List} } else { None }
+	case _:
+		None
+	}
+}
+
+// Parse is the commands of text.
+func Parse(text string) []Line fails BadLine {
+	let mut out = []Line{}
+	for i, raw in strings.Split(text, "\n") {
+		let code = match strings.Cut(raw, "#") {
+		case Some[strings.Halves] as h:
+			h.Value.Before
+		case None:
+			raw
+		}
+		let w = strings.Fields(code)
+		if len(w) == 0 {
+			continue
+		}
+		match lineOf(w) {
+		case Some[Line] as l:
+			out = out.Append(l.Value)
+		case None:
+			return BadLine{Line: i + 1, Text: strings.TrimSpace(raw)}
+		}
+	}
+	out
+}
+
+// at is the clock's time as milliseconds since Unix 0.
+func at() string needs time.Clock { "\(int64(time.Clock.Now().Sub(time.Unix(0, 0))) / int64(1ms))ms" }
+
+// Run plays lines and is what it prints.
+func Run(lines []Line, sink memory.Sink, clock time.Manual) []string fails outbox.TimedOut | outbox.Unavailable needs outbox.Outbox | notify.Sink | time.Clock {
+	let mut out = []string{}
+	for l in lines {
+		match l {
+		case Commit as c:
+			let mut drafts = []outbox.Draft{}
+			for t in c.Topics {
+				drafts = drafts.Append(outbox.Draft{Topic: t, Body: c.Change.Text})
+			}
+			let es = try outbox.Outbox.Commit(c.Change, drafts, time.Clock.Now()) catch {
+			case outbox.Rejected as r:
+				out = out.Append("\(at()) commit \(r.Document) from \(c.Change.Version): refused: the version is \(r.Current)")
+				continue
+			}
+			let mut ids = []string{}
+			for e in es {
+				ids = ids.Append("\(e.ID) \(e.Topic)")
+			}
+			out = out.Append("\(at()) commit \(c.Change.Document) to version \(c.Change.Version + 1): \(strings.Join(ids, ", "))")
+		case Refuse as r:
+			memory.Refuse(sink, r.Topic, r.Times)
+		case Deliver:
+			let sent = try outbox.Deliver(10)
+			if len(sent) == 0 {
+				out = out.Append("\(at()) deliver: nothing is due")
+			}
+			for s in sent {
+				out = out.Append("\(at()) deliver \(s)")
+			}
+		case Wait as w:
+			clock.Advance(duration(int64(w.Ms) * int64(1ms)))
+		case List:
+			for e in try outbox.Outbox.Entries() {
+				out = out.Append("\(at()) \(e.ID) \(e.Topic): \(outbox.StateText(e.State))")
+			}
+			out = out.Append("\(at()) taken by the sink: \(len(memory.Taken(sink)))")
+		}
+	}
+	out
+}
+
+func main() fails os.Exit needs Ambient {
+	with context { os.Process: os.NewHost(), io.Stdout: io.NewHost(), io.Stdin: io.NewStdin() } {
+		if len(os.Process.Args()) != 0 {
+			return os.Exit{Code: 2, Message: "usage: outbox < SCRIPT (commit, refuse, deliver, wait and list lines)"}
+		}
+		let text = io.Stdin.ReadAll() catch {
+		case io.ReadFailed as r:
+			return os.Exit{Code: 1, Message: "outbox: \(r.Reason)"}
+		}
+		let lines = Parse(text) catch {
+		case BadLine as b:
+			return os.Exit{Code: 2, Message: "outbox: line \(b.Line): \(b.Text) is not a command"}
+		}
+		let sink = memory.NewPlannedSink(0)
+		let clock = time.NewManual(0)
+		let printed = with context { outbox.Outbox: memory.NewOutbox(), notify.Sink: sink, time.Clock: clock } {
+			Run(lines, sink, clock) catch {
+			case outbox.TimedOut as t:
+				return os.Exit{Code: 1, Message: "outbox: \(t.Op) timed out"}
+			case outbox.Unavailable as u:
+				return os.Exit{Code: 1, Message: "outbox: \(u.Reason)"}
+			}
+		}
+		for p in printed {
+			io.Stdout.Println(p)
+		}
+	}
+}

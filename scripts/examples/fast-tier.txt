@@ -54,6 +54,7 @@ lru
 lzpack
 mdhtml
 metrics
+outbox
 pipeline
 raytrace
 regex

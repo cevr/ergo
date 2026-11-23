@@ -1,0 +1,113 @@
+// Package memory holds the in-memory providers of outbox's contracts:
+// Outbox, the documents and their entries in one sync.Ref, and Sink, a
+// sink that refuses the sends a plan names. Every copy of one is the same
+// provider, and each operation is one atomic step of its Ref.
+
+import machines
+import outbox/outbox
+import sync
+import time
+
+// Outbox is an outbox.Outbox in memory.
+type Outbox { state sync.Ref[book] } implements outbox.Outbox
+
+// book is the state: the documents by name, the entries oldest first and
+// the number of entries made, which names the next one.
+type book { Docs Map[string, outbox.Doc], Entries []outbox.Entry, Made int }
+
+// NewOutbox is an outbox with no document and no entry.
+func NewOutbox() Outbox {
+	Outbox{state: sync.NewRef[book](book{Docs: Map[string, outbox.Doc]{}, Entries: []outbox.Entry{}, Made: 0})}
+}
+
+// committed is what one atomic commit found.
+type committed = kept{Entries []outbox.Entry} | rejected{Current int64}
+
+// Commit applies c and keeps its entries, in one operation of the Ref.
+func Commit(o Outbox, c outbox.Change, drafts []outbox.Draft, now time.Time) []outbox.Entry fails outbox.Rejected {
+	let r = sync.Modify(o.state, func(b book) (committed, book) { commit(b, c, drafts, now) })
+	match r {
+	case kept as k:
+		k.Entries
+	case rejected as j:
+		outbox.Rejected{Document: c.Document, Current: j.Current}
+	}
+}
+
+// commit is c with drafts in b: what it found, and the book after it.
+func commit(b book, c outbox.Change, drafts []outbox.Draft, now time.Time) (committed, book) {
+	let current = match b.Docs.Get(c.Document) {
+	case Some[outbox.Doc] as d:
+		d.Value.Version
+	case None:
+		0
+	}
+	if c.Version != current {
+		return (rejected{Current: current}, b)
+	}
+	let mut docs = b.Docs
+	docs[c.Document] = outbox.Doc{Name: c.Document, Version: current + 1, Text: c.Text}
+	let mut made = []outbox.Entry{}
+	for i, d in drafts {
+		made = made.Append(outbox.Entry{ID: "e\(b.Made + i + 1)", Topic: d.Topic, Body: d.Body, Created: now, State: outbox.Pending})
+	}
+	let mut entries = b.Entries
+	for e in made {
+		entries = entries.Append(e)
+	}
+	(kept{Entries: made}, book{Docs: docs, Entries: entries, Made: b.Made + len(drafts)})
+}
+
+// Due is at most limit entries to send at now, oldest first.
+func Due(o Outbox, limit int, now time.Time) []outbox.Entry fails outbox.Unavailable {
+	let mut out = []outbox.Entry{}
+	for e in o.state.Get().Entries {
+		if len(out) >= limit {
+			break
+		}
+		if outbox.DueAt(e.State, now) {
+			out = out.Append(e)
+		}
+	}
+	out
+}
+
+// settled is what one atomic settle found.
+type settled = stepped{Entry outbox.Entry} | lost{}
+
+// Settle steps entry id's Lifecycle by a.
+func Settle(o Outbox, id string, a outbox.Attempt) outbox.Entry fails outbox.Lost {
+	let r = sync.Modify(o.state, func(b book) (settled, book) { settle(b, id, a) })
+	match r {
+	case stepped as s:
+		s.Entry
+	case lost:
+		outbox.Lost{ID: id}
+	}
+}
+
+// settle is entry id's step by a in b: what it found, and the book after.
+func settle(b book, id string, a outbox.Attempt) (settled, book) {
+	for i, e in b.Entries {
+		if e.ID != id {
+			continue
+		}
+		let d = outbox.Step(e.State, a)
+		match d {
+		case Reject:
+			return (lost, b)
+		case Enter[outbox.Delivery], Stay[outbox.Delivery], Ignore:
+		}
+		let next = outbox.Entry{..e, State: machines.Next(e.State, d)}
+		let mut entries = b.Entries
+		entries[i] = next
+		return (stepped{Entry: next}, book{..b, Entries: entries})
+	}
+	(lost, b)
+}
+
+// Entries is every committed entry, oldest first.
+func Entries(o Outbox) []outbox.Entry fails outbox.Unavailable { o.state.Get().Entries }
+
+// Read is the document named name, if a change made it.
+func Read(o Outbox, name string) Option[outbox.Doc] fails outbox.Unavailable { o.state.Get().Docs.Get(name) }

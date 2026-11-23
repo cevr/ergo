@@ -1,0 +1,45 @@
+import maps
+import outbox/notify
+import sync
+
+// Sink is a notify.Sink in memory that refuses sends by a plan: the next
+// N sends of a topic are refused, then the topic's sends go through. A
+// topic the plan does not name is refused Default times first. It keeps
+// every message it took, in the sequence it took them.
+type Sink { plan sync.Ref[Map[string, int]], fallback int, taken sync.Ref[[]notify.Message] } implements notify.Sink
+
+// NewSink is a sink that refuses the first send of every topic, so the
+// notify.Sink law meets both answers.
+func NewSink() Sink { NewPlannedSink(1) }
+
+// NewPlannedSink is a sink that refuses the first fallback sends of each
+// topic until Refuse plans otherwise.
+func NewPlannedSink(fallback int) Sink {
+	Sink{plan: sync.NewRef[Map[string, int]](Map[string, int]{}), fallback: fallback, taken: sync.NewRef[[]notify.Message]([]notify.Message{})}
+}
+
+// Refuse plans that the next n sends of topic are refused.
+func Refuse(s Sink, topic string, n int) {
+	s.plan.Update(func(p Map[string, int]) Map[string, int] {
+		let mut next = p
+		next[topic] = n
+		next
+	})
+}
+
+// Send refuses m when the plan says so, and takes it otherwise.
+func Send(s Sink, m notify.Message) fails notify.Refused | notify.TimedOut {
+	let refused = sync.Modify(s.plan, func(p Map[string, int]) (bool, Map[string, int]) {
+		let left = maps.GetOr(p, m.Topic, s.fallback)
+		let mut next = p
+		next[m.Topic] = if left > 0 { left - 1 } else { 0 }
+		(left > 0, next)
+	})
+	if refused {
+		return notify.Refused{ID: m.ID, Reason: "\(m.Topic) is down"}
+	}
+	s.taken.Update(func(ms []notify.Message) []notify.Message { ms.Append(m) })
+}
+
+// Taken is every message the sink took, in the sequence it took them.
+func Taken(s Sink) []notify.Message { s.taken.Get() }
