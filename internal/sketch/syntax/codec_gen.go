@@ -659,6 +659,23 @@ func (e *encoder) encPtrKeyValueExpr(v *KeyValueExpr) {
 	e.uint(e.id(v))
 }
 
+func (e *encoder) encFieldsLabeledArg(v *LabeledArg) {
+	e.encPos(v.LabelPos)
+	e.encT1(v.Label)
+	e.encPos(v.Colon)
+	e.encExpr(v.Value)
+}
+
+func (e *encoder) encLabeledArg(v LabeledArg) { e.encFieldsLabeledArg(&v) }
+
+func (e *encoder) encPtrLabeledArg(v *LabeledArg) {
+	if v == nil {
+		e.uint(0)
+		return
+	}
+	e.uint(e.id(v))
+}
+
 func (e *encoder) encFieldsLawDecl(v *LawDecl) {
 	e.encPtrCommentGroup(v.Doc)
 	e.encPos(v.Law)
@@ -1541,70 +1558,72 @@ func objTag(x any) uint64 {
 		return 37
 	case *KeyValueExpr:
 		return 38
-	case *LawDecl:
+	case *LabeledArg:
 		return 39
-	case *LawEquation:
+	case *LawDecl:
 		return 40
-	case *LawReach:
+	case *LawEquation:
 		return 41
-	case *LawRewrite:
+	case *LawReach:
 		return 42
-	case *MachineEntry:
+	case *LawRewrite:
 		return 43
-	case *MachineType:
+	case *MachineEntry:
 		return 44
-	case *MapType:
+	case *MachineType:
 		return 45
-	case *NeedsClause:
+	case *MapType:
 		return 46
-	case *OrPattern:
+	case *NeedsClause:
 		return 47
-	case *ParenExpr:
+	case *OrPattern:
 		return 48
-	case *ProvidesClause:
+	case *ParenExpr:
 		return 49
-	case *RangeStmt:
+	case *ProvidesClause:
 		return 50
-	case *ReturnStmt:
+	case *RangeStmt:
 		return 51
-	case *SelectorExpr:
+	case *ReturnStmt:
 		return 52
-	case *SkipStmt:
+	case *SelectorExpr:
 		return 53
-	case *SliceExpr:
+	case *SkipStmt:
 		return 54
-	case *StarExpr:
+	case *SliceExpr:
 		return 55
-	case *StructType:
+	case *StarExpr:
 		return 56
-	case *SwitchStmt:
+	case *StructType:
 		return 57
-	case *TakesClause:
+	case *SwitchStmt:
 		return 58
-	case *TestDecl:
+	case *TakesClause:
 		return 59
-	case *TryExpr:
+	case *TestDecl:
 		return 60
-	case *TupleExpr:
+	case *TryExpr:
 		return 61
-	case *TypeDecl:
+	case *TupleExpr:
 		return 62
-	case *TypeGuard:
+	case *TypeDecl:
 		return 63
-	case *TypeSwitchStmt:
+	case *TypeGuard:
 		return 64
-	case *TypeTerm:
+	case *TypeSwitchStmt:
 		return 65
-	case *UnaryExpr:
+	case *TypeTerm:
 		return 66
-	case *VarDecl:
+	case *UnaryExpr:
 		return 67
-	case *VarSpec:
+	case *VarDecl:
 		return 68
-	case *VariantSpec:
+	case *VarSpec:
 		return 69
-	case *Word:
+	case *VariantSpec:
 		return 70
+	case *Word:
+		return 71
 	}
 	return 0
 }
@@ -1688,6 +1707,8 @@ func (e *encoder) encObj(x any) {
 		e.encFieldsInterpolatedString(x)
 	case *KeyValueExpr:
 		e.encFieldsKeyValueExpr(x)
+	case *LabeledArg:
+		e.encFieldsLabeledArg(x)
 	case *LawDecl:
 		e.encFieldsLawDecl(x)
 	case *LawEquation:
@@ -2523,6 +2544,26 @@ func (d *decoder) decPtrKeyValueExpr() *KeyValueExpr {
 		return nil
 	}
 	return x.(*KeyValueExpr)
+}
+
+func (d *decoder) decFieldsLabeledArg(v *LabeledArg) {
+	v.LabelPos = d.decPos()
+	v.Label = d.decT1()
+	v.Colon = d.decPos()
+	v.Value = d.decExpr()
+}
+
+func (d *decoder) decLabeledArg() (v LabeledArg) {
+	d.decFieldsLabeledArg(&v)
+	return v
+}
+
+func (d *decoder) decPtrLabeledArg() *LabeledArg {
+	x := d.obj(d.uint())
+	if x == nil {
+		return nil
+	}
+	return x.(*LabeledArg)
 }
 
 func (d *decoder) decFieldsLawDecl(v *LawDecl) {
@@ -3523,68 +3564,70 @@ func newObj(tag uint64) any {
 	case 38:
 		return new(KeyValueExpr)
 	case 39:
-		return new(LawDecl)
+		return new(LabeledArg)
 	case 40:
-		return new(LawEquation)
+		return new(LawDecl)
 	case 41:
-		return new(LawReach)
+		return new(LawEquation)
 	case 42:
-		return new(LawRewrite)
+		return new(LawReach)
 	case 43:
-		return new(MachineEntry)
+		return new(LawRewrite)
 	case 44:
-		return new(MachineType)
+		return new(MachineEntry)
 	case 45:
-		return new(MapType)
+		return new(MachineType)
 	case 46:
-		return new(NeedsClause)
+		return new(MapType)
 	case 47:
-		return new(OrPattern)
+		return new(NeedsClause)
 	case 48:
-		return new(ParenExpr)
+		return new(OrPattern)
 	case 49:
-		return new(ProvidesClause)
+		return new(ParenExpr)
 	case 50:
-		return new(RangeStmt)
+		return new(ProvidesClause)
 	case 51:
-		return new(ReturnStmt)
+		return new(RangeStmt)
 	case 52:
-		return new(SelectorExpr)
+		return new(ReturnStmt)
 	case 53:
-		return new(SkipStmt)
+		return new(SelectorExpr)
 	case 54:
-		return new(SliceExpr)
+		return new(SkipStmt)
 	case 55:
-		return new(StarExpr)
+		return new(SliceExpr)
 	case 56:
-		return new(StructType)
+		return new(StarExpr)
 	case 57:
-		return new(SwitchStmt)
+		return new(StructType)
 	case 58:
-		return new(TakesClause)
+		return new(SwitchStmt)
 	case 59:
-		return new(TestDecl)
+		return new(TakesClause)
 	case 60:
-		return new(TryExpr)
+		return new(TestDecl)
 	case 61:
-		return new(TupleExpr)
+		return new(TryExpr)
 	case 62:
-		return new(TypeDecl)
+		return new(TupleExpr)
 	case 63:
-		return new(TypeGuard)
+		return new(TypeDecl)
 	case 64:
-		return new(TypeSwitchStmt)
+		return new(TypeGuard)
 	case 65:
-		return new(TypeTerm)
+		return new(TypeSwitchStmt)
 	case 66:
-		return new(UnaryExpr)
+		return new(TypeTerm)
 	case 67:
-		return new(VarDecl)
+		return new(UnaryExpr)
 	case 68:
-		return new(VarSpec)
+		return new(VarDecl)
 	case 69:
-		return new(VariantSpec)
+		return new(VarSpec)
 	case 70:
+		return new(VariantSpec)
+	case 71:
 		return new(Word)
 	}
 	return nil
@@ -3669,6 +3712,8 @@ func (d *decoder) decObj(x any) {
 		d.decFieldsInterpolatedString(x)
 	case *KeyValueExpr:
 		d.decFieldsKeyValueExpr(x)
+	case *LabeledArg:
+		d.decFieldsLabeledArg(x)
 	case *LawDecl:
 		d.decFieldsLawDecl(x)
 	case *LawEquation:
