@@ -1,0 +1,348 @@
+// Package run is the host's run queue: which run on a host goes next, by
+// cores and memory (BUDGET-PLACE: the queue moves from `ergo budget` into
+// work as `work run`). This file is the decision: the state of the queue
+// and the hand-on rule, with no file system and no process. It is
+// internal/budget/decide.go in Ergo, decision for decision; that Go file
+// is the reference until ERGO-BUDGET-REMOVE (WORK-RUN-DECIDE's property
+// replays its recorded decisions).
+//
+// A take names its width in cores (the GOMAXPROCS it runs with, and its
+// scope's CPUQuota), its class, crit or lane, and is charged a
+// reservation in memory. The host's owner sets the budget (cores,
+// memory), the lane share and the backfill bound in one file (Config);
+// nothing here reads the machine's size, since the host is shared.
+
+import maps
+import slices
+import strings
+
+// Entry is a runner of the queue: a waiter or a holder. Key is its
+// command and Asked the memory it asked for (what a decision charges it
+// from); Cap the memory it runs capped at, 0 for none; Passed the later
+// waiters that took past it while it was the head and did not fit.
+type Entry { Id string, Pid int, Width int, Memory int, Crit bool, Ticket int, Lane string, Key string, Asked int, Cap int, Passed int }
+
+// State is who holds cores, who waits, and the next ticket (the order).
+type State { Holders []Entry, Waiters []Entry, NextTicket int }
+
+// Rules are what a decision reads besides the state: the budget in cores
+// and in memory (bytes; 0: memory is not counted), the lane class's
+// share in cores, how many later waiters may take past one head that
+// does not fit, and, when Measured, each command's recorded peak (Peaks)
+// and the charge of one never measured (Default): a waiter is charged
+// from its command's peak as the decision considers it, not at its join.
+type Rules { Cores int, Memory int, Share int, Backfill int, Measured bool, Peaks Map[string, int], Default int }
+
+// Empty is a queue with no one in it.
+func Empty() State { State{Holders: []Entry{}, Waiters: []Entry{}, NextTicket: 0} }
+
+// Used is the cores held.
+func Used(s State) int { slices.Fold(s.Holders, 0, func(n int, e Entry) int { n + e.Width }) }
+
+// MemoryUsed is the memory the holders are charged.
+func MemoryUsed(s State) int { slices.Fold(s.Holders, 0, func(n int, e Entry) int { n + e.Memory }) }
+
+// LaneUsed is the cores the lane class holds.
+func LaneUsed(s State) int { slices.Fold(s.Holders, 0, func(n int, e Entry) int { if e.Crit { n } else { n + e.Width } }) }
+
+// oldest is the waiter of the class crit with the lowest ticket, -1 for
+// none.
+func oldest(ws []Entry, crit bool) int {
+	let mut best = -1
+	for i, w in ws {
+		if w.Crit == crit && (best == -1 || w.Ticket < ws[best].Ticket) {
+			best = i
+		}
+	}
+	best
+}
+
+// Next is the waiter the hand-on serves next: the oldest lane waiter
+// while the lane class holds fewer than Share cores, else the oldest
+// crit waiter, else the oldest lane waiter; -1 when no one waits.
+func Next(s State, r Rules) int {
+	let lane = oldest(s.Waiters, false)
+	let crit = oldest(s.Waiters, true)
+	if lane != -1 && LaneUsed(s) < r.Share {
+		return lane
+	}
+	if crit != -1 { crit } else { lane }
+}
+
+// Fits reports admission by cores and memory together.
+func Fits(s State, r Rules, e Entry) bool {
+	Used(s)+e.Width <= r.Cores && (r.Memory == 0 || MemoryUsed(s)+e.Memory <= r.Memory)
+}
+
+// Decision is a queue after a change, and the ids the change let take,
+// in the order they took.
+type Decision { State State, Took []string }
+
+// Join is a newcomer: e waits with the next ticket, and the hand-on runs
+// (a newcomer takes at once only when it is the next waiter and fits).
+func Join(s State, r Rules, e Entry) Decision {
+	let mut joined = e
+	joined.Ticket = s.NextTicket
+	Admit(State{Holders: s.Holders, Waiters: s.Waiters.Append(joined), NextTicket: s.NextTicket + 1}, r)
+}
+
+// Remove is a release, a kill or a crash's end: id's entry goes, holder
+// or waiter, and the hand-on runs in the same step.
+func Remove(s State, r Rules, id string) Decision {
+	let keep = func(e Entry) bool { e.Id != id }
+	Admit(State{Holders: slices.Filter(s.Holders, keep), Waiters: slices.Filter(s.Waiters, keep), NextTicket: s.NextTicket}, r)
+}
+
+// Admit is the hand-on: it moves the next waiter to the holders while it
+// fits. When the head does not fit, the oldest later waiter that fits in
+// cores and memory takes past it (a pass), at most Backfill times for one
+// head; then the head stops the hand-on until it fits. Each waiter is
+// charged from its command's peak as it is considered.
+func Admit(s State, r Rules) Decision {
+	let mut holders = s.Holders
+	let mut waiters = s.Waiters
+	let mut took = []string{}
+	for {
+		let now = State{Holders: holders, Waiters: waiters, NextTicket: s.NextTicket}
+		let h = Next(now, r)
+		if h == -1 {
+			break
+		}
+		waiters[h] = charged(r, waiters[h])
+		let mut take = h
+		if !Fits(now, r, waiters[h]) {
+			if waiters[h].Passed >= r.Backfill {
+				break
+			}
+			// The head's charge stays, as the others' do: oldestFitting
+			// starts from the waiters with the head charged.
+			let fitting = oldestFitting(State{Holders: holders, Waiters: waiters, NextTicket: s.NextTicket}, r, h)
+			waiters = fitting.Waiters
+			take = fitting.At
+			if take == -1 {
+				break
+			}
+			let mut head = waiters[h]
+			head.Passed = head.Passed + 1
+			waiters[h] = head
+		}
+		let mut e = waiters[take]
+		e.Passed = 0
+		waiters = slices.Concat(slices.Slice(waiters, 0, take), slices.Slice(waiters, take+1, len(waiters)))
+		holders = holders.Append(e)
+		took = took.Append(e.Id)
+	}
+	Decision{State: State{Holders: holders, Waiters: waiters, NextTicket: s.NextTicket}, Took: took}
+}
+
+// Fitting is the waiters as oldestFitting charged them, and the one it
+// found (-1 for none).
+type Fitting { Waiters []Entry, At int }
+
+// oldestFitting is the waiter other than h with the lowest ticket that
+// fits, charged as it would be admitted. Like the reference, it charges
+// each waiter it looks at up to the best so far, and the charge stays.
+func oldestFitting(s State, r Rules, h int) Fitting {
+	let mut waiters = s.Waiters
+	let mut best = -1
+	for i in 0..len(waiters) {
+		if i == h || (best != -1 && waiters[i].Ticket > waiters[best].Ticket) {
+			continue
+		}
+		waiters[i] = charged(r, waiters[i])
+		if Fits(State{Holders: s.Holders, Waiters: waiters, NextTicket: s.NextTicket}, r, waiters[i]) {
+			best = i
+		}
+	}
+	Fitting{Waiters: waiters, At: best}
+}
+
+// charged is waiter w with its reservation and cap from its command's
+// peak now (when the rules measure and memory is counted).
+func charged(r Rules, w Entry) Entry {
+	if !r.Measured || r.Memory == 0 {
+		return w
+	}
+	let res = Reservation(r, w.Asked, maps.GetOr(r.Peaks, w.Key, 0), r.Default)
+	let mut out = w
+	out.Memory = res.Memory
+	out.Cap = res.Cap
+	out
+}
+
+// Holds reports whether id holds cores.
+func Holds(s State, id string) bool { slices.IndexFunc(s.Holders, func(e Entry) bool { e.Id == id }) >= 0 }
+
+// Charge is a take's reservation and the memory its command is capped
+// at, 0 for none.
+type Charge { Memory int, Cap int }
+
+// Reservation is the memory a take is charged and its cap:
+//   - a take that asks is charged and capped at what it asks;
+//   - a command with a recorded peak (the largest it reached) is charged
+//     that peak and a quarter more, and capped there but never below the
+//     default: a short run's low peak lowers the charge, never the kill;
+//   - a command never measured is charged the default and not capped on
+//     its own: it runs, its peak is recorded, and only the budget's slice
+//     can kill it.
+//
+// Neither is more than the whole budget, which no take could fit.
+func Reservation(r Rules, asked int, peak int, dflt int) Charge {
+	let c = if asked > 0 {
+		Charge{Memory: asked, Cap: asked}
+	} else if peak > 0 {
+		let res = peak + peak/4
+		Charge{Memory: res, Cap: if res > dflt { res } else { dflt }}
+	} else {
+		Charge{Memory: dflt, Cap: 0}
+	}
+	if r.Memory > 0 {
+		return Charge{Memory: if c.Memory < r.Memory { c.Memory } else { r.Memory }, Cap: if c.Cap < r.Memory { c.Cap } else { r.Memory }}
+	}
+	c
+}
+
+// Why says why the head waits (`work run status`): what it needs that is
+// not free, the lane share when it puts crit first, and its passes
+// against the bound; "" when no one waits.
+func Why(s State, r Rules) string {
+	let h = Next(s, r)
+	if h == -1 {
+		return ""
+	}
+	let w = s.Waiters[h]
+	let mut why = []string{}
+	let free = r.Cores - Used(s)
+	if w.Width > free {
+		why = why.Append("needs \(w.Width) cores, \(free) free")
+	}
+	if r.Memory > 0 {
+		let mfree = r.Memory - MemoryUsed(s)
+		if w.Memory > mfree {
+			why = why.Append("memory: needs \(Size(w.Memory)), \(Size(mfree)) free")
+		}
+	}
+	if len(why) == 0 {
+		why = why.Append("fits: it takes at the next decision")
+	}
+	if w.Crit && LaneUsed(s) >= r.Share && oldest(s.Waiters, false) != -1 {
+		why = why.Append("lane share used (\(LaneUsed(s)) of \(r.Share) cores): crit is served first")
+	}
+	let mut pass = "passed \(w.Passed) of \(r.Backfill)"
+	if w.Passed >= r.Backfill {
+		pass = pass + ": no more passes, it waits for holders to end"
+	}
+	"head \(w.Id): \(strings.Join(why, "; ")); \(pass)"
+}
+
+// bounded is n in 0..limit-1.
+func bounded(n int, limit int) int { ((n % limit) + limit) % limit }
+
+// played is the queue after script under rules r, a step at a time, and
+// whether every state on the way kept the queue's invariants (Kept). A
+// step of the script is a join (a width of 1 to 3 cores, a class, a
+// memory of 0 to 3 units of 256M, one of three commands) or a remove of
+// an entry that joined before, holder or waiter.
+func played(r Rules, script []int) bool {
+	let mut s = Empty()
+	let mut ids = []string{}
+	for i, step in script {
+		let d = if bounded(step, 3) == 0 && len(ids) > 0 {
+			Remove(s, r, ids[bounded(step/3, len(ids))])
+		} else {
+			let id = "r\(i)"
+			ids = ids.Append(id)
+			let e = Entry{Id: id, Pid: i, Width: 1 + bounded(step/3, 3), Memory: bounded(step/9, 4) * (256 << 20), Crit: bounded(step/36, 2) == 1, Ticket: 0, Lane: "", Key: "k\(bounded(step/72, 3))", Asked: 0, Cap: 0, Passed: 0}
+			Join(s, r, e)
+		}
+		s = d.State
+		if !Kept(s, r) {
+			return false
+		}
+	}
+	true
+}
+
+// Kept is the queue's invariants on s (the model's, cores.ergo and
+// mem.ergo, each `always`):
+//   - WithinBudget: the widths held never sum past the cores, and the
+//     reservations held never past the memory;
+//   - NextNotIdle: the head never waits while it fits;
+//   - HeadWithinBound: no waiter is passed more than Backfill times;
+//   - NoIdleBehindBlockedHead: while the head does not fit and has been
+//     passed fewer than Backfill times, no other waiter that fits waits.
+func Kept(s State, r Rules) bool {
+	if Used(s) > r.Cores || (r.Memory > 0 && MemoryUsed(s) > r.Memory) {
+		return false
+	}
+	if slices.IndexFunc(s.Waiters, func(w Entry) bool { w.Passed > r.Backfill }) >= 0 {
+		return false
+	}
+	let h = Next(s, r)
+	if h == -1 {
+		return true
+	}
+	let head = charged(r, s.Waiters[h])
+	if Fits(s, r, head) {
+		return false
+	}
+	if head.Passed >= r.Backfill {
+		return true
+	}
+	let mut other = false
+	for i, w in s.Waiters {
+		if i != h && Fits(s, r, charged(r, w)) {
+			other = true
+		}
+	}
+	!other
+}
+
+// QueueKeepsItsInvariants: every join and remove of any script, under a
+// budget of 1 to 6 cores, a memory of 0 (not counted) to 3G, a share of
+// 0 to 3 cores and a backfill of 0 to 3, and with peaks recorded or not,
+// leaves the queue within its budget, its head taking when it fits, and
+// its passes bounded.
+law QueueKeepsItsInvariants(script []int, cores int, memory int, share int, backfill int, peaks int) {
+	let measured = bounded(peaks, 2) == 1
+	let r = Rules{Cores: 1 + bounded(cores, 6), Memory: bounded(memory, 4) * (1 << 30), Share: bounded(share, 4), Backfill: bounded(backfill, 4), Measured: measured, Peaks: Map[string, int]{"k0": 300 << 20, "k1": 2 << 30}, Default: 512 << 20}
+	played(r, script)
+}
+
+// ReservationIsWithinTheBudget: a take is never charged nor capped past
+// the whole memory budget; one that asked is charged what it asked (up to
+// the budget); a measured command's cap is never below the default; a
+// command never measured is not capped.
+law ReservationIsWithinTheBudget(asked int, peak int, memory int) {
+	let r = Rules{Cores: 4, Memory: bounded(memory, 5) * (1 << 30), Share: 0, Backfill: 0, Measured: true, Peaks: Map[string, int]{}, Default: 512 << 20}
+	let a = bounded(asked, 3) * (700 << 20)
+	let p = bounded(peak, 3) * (300 << 20)
+	let c = Reservation(r, a, p, r.Default)
+	let within = r.Memory == 0 || (c.Memory <= r.Memory && c.Cap <= r.Memory)
+	let budget = if r.Memory == 0 { c.Memory } else { r.Memory }
+	let shape = if a > 0 {
+		c.Memory == (if a < budget { a } else { budget })
+	} else if p > 0 {
+		c.Cap >= (if r.Default < budget { r.Default } else { budget })
+	} else {
+		c.Cap == 0
+	}
+	within && shape
+}
+
+// Size prints bytes as G (at a GiB and over, either sign) or M, with one
+// decimal rounded half to even, as Go's %.1f prints the exact quotient.
+func Size(n int) string {
+	let gib = 1 << 30
+	let unit = if n >= gib || n <= -gib { gib } else { 1 << 20 }
+	let suffix = if unit == gib { "G" } else { "M" }
+	let neg = n < 0
+	let m = if neg { -n } else { n }
+	let mut tenths = (m * 10) / unit
+	let rest = (m * 10) % unit
+	if rest*2 > unit || (rest*2 == unit && tenths%2 == 1) {
+		tenths = tenths + 1
+	}
+	let sign = if neg { "-" } else { "" }
+	"\(sign)\(tenths / 10).\(tenths % 10)\(suffix)"
+}

@@ -1,0 +1,157 @@
+// The host owner's file of the queue: one `key value` a line, `#` starts
+// a comment. It is the file `ergo budget` reads (internal/budget
+// config.go), key for key, so one file serves both while the queue moves
+// (WORK-RUN-STORE runs both on one state).
+//
+//	cores N              the budget in cores (required)
+//	memory SIZE          the budget in memory, as 40G, 512M or bytes
+//	                     (default 0: memory is not counted)
+//	default-memory SIZE  the reservation of a command never measured
+//	                     (default 8G, at most memory)
+//	share N              the lane class's share, in cores (default 0)
+//	backfill N           how many later waiters may pass one head (default 4)
+//	state DIR            the folder of the queue's state (default FILE.state)
+//	log FILE             a line per queue, take and end (default: none)
+//
+// A relative state or log is beside the file.
+
+import filepath
+import strconv
+import strings
+
+// Config is the file read: its path and each key's value.
+type Config { Path string, Cores int, Memory int, DefaultMemory int, Share int, Backfill int, State string, Log string }
+
+// BadConfig is a file of the queue that cannot be read as one: where, and
+// why.
+type BadConfig { Path string, Line int, Why string }
+
+// RulesOf is the rules a decision reads from c, with the peaks recorded
+// (measured: a peak is kept per command).
+func RulesOf(c Config, measured bool, peaks Map[string, int]) Rules {
+	Rules{Cores: c.Cores, Memory: c.Memory, Share: c.Share, Backfill: c.Backfill, Measured: measured, Peaks: peaks, Default: c.DefaultMemory}
+}
+
+// ParseConfig reads the text of the queue's file at path.
+func ParseConfig(path string, text string) Config fails BadConfig {
+	let mut c = Config{Path: path, Cores: 0, Memory: 0, DefaultMemory: 8 << 30, Share: 0, Backfill: 4, State: path + ".state", Log: ""}
+	for n, raw in strings.Split(text, "\n") {
+		let line = match strings.Cut(raw, "#") {
+		case Some[strings.Halves] as h:
+			h.Value.Before
+		case None:
+			raw
+		}
+		let trimmed = strings.TrimSpace(line)
+		let kv = match strings.Cut(trimmed, " ") {
+		case Some[strings.Halves] as h:
+			h.Value
+		case None:
+			strings.Halves{Before: trimmed, After: ""}
+		}
+		let key = kv.Before
+		let value = strings.TrimSpace(kv.After)
+		let at = n + 1
+		let bad = BadConfig{Path: path, Line: at, Why: "\(key) wants a value, has \(strconv.Quote(value))"}
+		match key {
+		case "":
+			continue
+		case "cores", "share", "backfill":
+			let v = strconv.Atoi(value) catch {
+			case strconv.Malformed, strconv.OutOfRange:
+				return bad
+			}
+			if v < 0 {
+				return bad
+			}
+			if key == "cores" {
+				c.Cores = v
+			} else if key == "share" {
+				c.Share = v
+			} else {
+				c.Backfill = v
+			}
+		case "memory", "default-memory":
+			let v = ParseSize(value) catch {
+			case BadSize:
+				return bad
+			}
+			if key == "memory" {
+				c.Memory = v
+			} else {
+				c.DefaultMemory = v
+			}
+		case "gate-load":
+			if value != "0" {
+				return BadConfig{Path: path, Line: at, Why: "gate-load was removed: memory admission replaces the load gate (WS4c); delete the line"}
+			}
+		case "state", "log":
+			if value == "" {
+				return bad
+			}
+			let full = if filepath.IsAbs(value) { value } else { filepath.Join([]string{filepath.Dir(path), value}) }
+			if key == "state" {
+				c.State = full
+			} else {
+				c.Log = full
+			}
+		case _:
+			return BadConfig{Path: path, Line: at, Why: "unknown key \(strconv.Quote(key)) (cores, memory, default-memory, share, backfill, state, log)"}
+		}
+	}
+	if c.Cores < 1 {
+		return BadConfig{Path: path, Line: 0, Why: "no cores line: the budget is the host owner's number"}
+	}
+	if c.Share > c.Cores {
+		return BadConfig{Path: path, Line: 0, Why: "share \(c.Share) is over cores \(c.Cores)"}
+	}
+	if c.Memory > 0 && c.DefaultMemory > c.Memory {
+		c.DefaultMemory = c.Memory
+	}
+	c
+}
+
+// BadSize is a text that is no size.
+type BadSize { Text string }
+
+// ParseSize reads a size in bytes: a whole number with an optional K, M,
+// G or T suffix (powers of 1024).
+func ParseSize(s string) int fails BadSize {
+	let mult = if strings.HasSuffix(s, "K") {
+		1 << 10
+	} else if strings.HasSuffix(s, "M") {
+		1 << 20
+	} else if strings.HasSuffix(s, "G") {
+		1 << 30
+	} else if strings.HasSuffix(s, "T") {
+		1 << 40
+	} else {
+		1
+	}
+	let digits = if mult > 1 { strings.Slice(s, 0, len(s)-1) } else { s }
+	let v = strconv.Atoi(digits) catch {
+	case strconv.Malformed, strconv.OutOfRange:
+		return BadSize{Text: s}
+	}
+	if v < 0 {
+		return BadSize{Text: s}
+	}
+	v * mult
+}
+
+// SizeReadsWhatSizePrints: a whole number of M or G reads back as its
+// bytes, and a text with no number is no size.
+law SizeReadsWhatSizePrints(n int, unit bool) {
+	let k = ((n % 4096) + 4096) % 4096
+	let text = if unit { "\(k)G" } else { "\(k)M" }
+	let want = if unit { k << 30 } else { k << 20 }
+	let read = ParseSize(text) catch {
+	case BadSize:
+		return false
+	}
+	let refused = ParseSize("G") catch {
+	case BadSize:
+		-1
+	}
+	read == want && refused == -1
+}

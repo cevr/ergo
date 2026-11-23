@@ -1,0 +1,84 @@
+// The recorded decisions: internal/budget's Go decision played 200 seeded
+// scripts of joins and removes (record_test.go, TestDecisionsAreRecorded)
+// and wrote each step's takes, the head's Why and the final queue to
+// testdata/decisions/cases.json. This decision replays every script and
+// must give the same answers, step for step. The record outlives the Go
+// code: ERGO-BUDGET-REMOVE deletes decide.go and keeps the file.
+
+import embed
+import json
+import strings
+
+let Recorded = embedded[embed.FS]("testdata/decisions")
+
+type RecEntry { Id string "id", Pid int "pid", Width int "width", Memory int "memory", Crit bool "crit", Ticket int "ticket", Lane string "lane", Key string "key", Asked int "asked", Cap int "cap", Passed int "passed" }
+
+type RecPeak { Key string "key", Peak int "peak" }
+
+type RecStep { Join bool "join", Entry RecEntry "entry", Remove string "remove", Took []string "took", Why string "why" }
+
+type RecState { Holders []RecEntry "holders", Waiters []RecEntry "waiters", NextTicket int "nextTicket" }
+
+type RecCase { Cores int "cores", Memory int "memory", Share int "share", Backfill int "backfill", Measured bool "measured", Peaks []RecPeak "peaks", Default int "default", Steps []RecStep "steps", Final RecState "final" }
+
+let recordCodec = json.Codec[[]RecCase]{MaxBytes: 1 << 24, MaxDepth: 16}
+
+func entryOf(e RecEntry) Entry {
+	Entry{Id: e.Id, Pid: e.Pid, Width: e.Width, Memory: e.Memory, Crit: e.Crit, Ticket: e.Ticket, Lane: e.Lane, Key: e.Key, Asked: e.Asked, Cap: e.Cap, Passed: e.Passed}
+}
+
+func sameEntries(got []Entry, want []RecEntry) bool {
+	if len(got) != len(want) {
+		return false
+	}
+	for i, e in got {
+		if e != entryOf(want[i]) {
+			return false
+		}
+	}
+	true
+}
+
+// replayed is "" when case c replays as recorded, else what differs.
+func replayed(n int, c RecCase) string {
+	let mut peaks = Map[string, int]{}
+	for p in c.Peaks {
+		peaks[p.Key] = p.Peak
+	}
+	let r = Rules{Cores: c.Cores, Memory: c.Memory, Share: c.Share, Backfill: c.Backfill, Measured: c.Measured, Peaks: peaks, Default: c.Default}
+	let mut s = Empty()
+	for i, st in c.Steps {
+		let d = if st.Join { Join(s, r, entryOf(st.Entry)) } else { Remove(s, r, st.Remove) }
+		s = d.State
+		if strings.Join(d.Took, ",") != strings.Join(st.Took, ",") {
+			return "case \(n) step \(i): took \(strings.Join(d.Took, ",")), recorded \(strings.Join(st.Took, ","))"
+		}
+		let why = Why(s, r)
+		if why != st.Why {
+			return "case \(n) step \(i): why \(why), recorded \(st.Why)"
+		}
+	}
+	if !sameEntries(s.Holders, c.Final.Holders) || !sameEntries(s.Waiters, c.Final.Waiters) || s.NextTicket != c.Final.NextTicket {
+		return "case \(n): the final queue differs from the recorded one"
+	}
+	""
+}
+
+test DecisionsAreTheRecorded {
+	let text = Recorded.ReadFile("testdata/decisions/cases.json") catch {
+	case _:
+		""
+	}
+	let cases = json.Decode(recordCodec, text) catch {
+	case _:
+		[]RecCase{}
+	}
+	assert len(cases) > 0
+	let mut first = ""
+	for n, c in cases {
+		if first == "" {
+			first = replayed(n, c)
+		}
+	}
+	assert first == ""
+}
