@@ -11,7 +11,7 @@ import (
 
 // TestGoInterfaceArgumentCharges is the diagnostic of interop.md, Purity
 // and authority (PURE-TIER-WIDEN): io.Copy is in the pure tier, so a copy
-// from a strings.Reader into a bytes.Buffer needs no row, and a copy from a
+// from one bytes.Buffer into another needs no row, and a copy from a
 // value of the Go interface io.Reader, whose Read is any Go's, charges
 // go.Foreign at the call.
 //
@@ -20,11 +20,11 @@ import (
 func TestGoInterfaceArgumentCharges(t *testing.T) {
 	src := `import go io
 import go bytes
-import go strings
 
-func fromString(s string) int64 fails go.Error {
+func fromBuffer() int64 fails go.Error {
 	let dst = go.New[bytes.Buffer]()
-	try io.Copy(dst, strings.NewReader(s))
+	let src = go.New[bytes.Buffer]()
+	try io.Copy(dst, src)
 }
 
 func fromReader(r io.Reader) int64 fails go.Error {

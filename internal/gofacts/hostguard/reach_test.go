@@ -138,9 +138,10 @@ func slicesSorted(m map[string]bool) []string {
 // hostPkgs are the packages whose every object reads or writes the host.
 var hostPkgs = []string{"os", "os/user", "os/exec", "os/signal", "syscall", "net", "crypto/rand", "crypto/internal/sysrand", "internal/poll", "internal/syscall/unix", "internal/syscall/execenv", "internal/testlog", "plugin"}
 
-// stopPkgs are not walked: the runtime and sync's memory, and the
-// process's fixed settings.
-var stopPkgs = []string{"runtime", "unsafe", "sync", "sync/atomic", "internal/sync", "internal/godebug", "crypto/internal/fips140deps/godebug", "internal/race", "internal/abi", "internal/bytealg", "internal/cpu", "internal/goarch", "internal/runtime/atomic", "internal/reflectlite", "reflect", "iter"}
+// stopPkgs are not walked: the runtime's, sync's and unique's memory (a
+// unique.Handle compares equal exactly when its values do, whatever the
+// intern table held before), and the process's fixed settings.
+var stopPkgs = []string{"runtime", "unsafe", "sync", "sync/atomic", "internal/sync", "unique", "internal/godebug", "crypto/internal/fips140deps/godebug", "internal/race", "internal/abi", "internal/bytealg", "internal/cpu", "internal/goarch", "internal/runtime/atomic", "internal/reflectlite", "reflect", "iter"}
 
 // clockFuncs are time's members that read the clock, arm a timer or load
 // a zone.
@@ -154,15 +155,25 @@ type reachGraph struct {
 	// assigned holds the functions assigned to a package-level function
 	// variable anywhere (tar's sysStat, set in init).
 	assigned map[*types.Var][]*types.Func
+	// lazy holds the functions a package-level variable gets from
+	// sync.OnceFunc, OnceValue or OnceValues: they run once per process.
+	lazy map[*types.Var][]*types.Func
 	// edges holds, per function walked, its direct root ("" for none)
 	// and the functions it calls.
-	edges map[*types.Func]*funcEdges
+	edges map[walkKey]*funcEdges
 	zoned map[string]bool
+}
+
+// walkKey is a function and whether it runs once per process (inside a
+// sync.Once's function), where a package-level write fills a lazy table.
+type walkKey struct {
+	fn   *types.Func
+	once bool
 }
 
 type funcEdges struct {
 	root    string
-	callees []*types.Func
+	callees []walkKey
 }
 
 type funcBody struct {
@@ -188,7 +199,7 @@ func loadReach(roots []string) (*reachGraph, error) {
 	if err != nil {
 		return nil, fmt.Errorf("go list: %w", err)
 	}
-	g := &reachGraph{pkgs: map[string]*types.Package{"unsafe": types.Unsafe}, bodies: map[*types.Func]*funcBody{}, assigned: map[*types.Var][]*types.Func{}, edges: map[*types.Func]*funcEdges{}, zoned: map[string]bool{}}
+	g := &reachGraph{pkgs: map[string]*types.Package{"unsafe": types.Unsafe}, bodies: map[*types.Func]*funcBody{}, assigned: map[*types.Var][]*types.Func{}, lazy: map[*types.Var][]*types.Func{}, edges: map[walkKey]*funcEdges{}, zoned: map[string]bool{}}
 	fset := token.NewFileSet()
 	dec := json.NewDecoder(strings.NewReader(string(out)))
 	for {
@@ -262,10 +273,16 @@ func (g *reachGraph) noteAssigns(n ast.Node, info *types.Info) {
 		if !ok || v.Parent() != v.Pkg().Scope() {
 			return
 		}
+		into := g.assigned
+		if call, ok := ast.Unparen(rhs).(*ast.CallExpr); ok {
+			if f, ok := calleeOf(info, call).(*types.Func); ok && f.Pkg() != nil && f.Pkg().Path() == "sync" && strings.HasPrefix(f.Name(), "Once") {
+				into = g.lazy
+			}
+		}
 		ast.Inspect(rhs, func(n ast.Node) bool {
 			if id, ok := n.(*ast.Ident); ok {
 				if f, ok := info.Uses[id].(*types.Func); ok {
-					g.assigned[v] = append(g.assigned[v], f)
+					into[v] = append(into[v], f)
 				}
 			}
 			return true
@@ -290,6 +307,24 @@ func (g *reachGraph) noteAssigns(n ast.Node, info *types.Info) {
 	})
 }
 
+// calleeOf is the object a call names (f, pkg.F, x.M), or nil.
+func calleeOf(info *types.Info, call *ast.CallExpr) types.Object {
+	switch f := ast.Unparen(call.Fun).(type) {
+	case *ast.Ident:
+		return info.Uses[f]
+	case *ast.SelectorExpr:
+		return info.Uses[f.Sel]
+	case *ast.IndexExpr:
+		if id, ok := f.X.(*ast.SelectorExpr); ok {
+			return info.Uses[id.Sel]
+		}
+		if id, ok := f.X.(*ast.Ident); ok {
+			return info.Uses[id]
+		}
+	}
+	return nil
+}
+
 func objOf(info *types.Info, id *ast.Ident) types.Object {
 	if o := info.Defs[id]; o != nil {
 		return o
@@ -301,16 +336,17 @@ func objOf(info *types.Info, id *ast.Ident) types.Object {
 // via caller", or "".
 func (g *reachGraph) reach(fn *types.Func) string {
 	type step struct {
-		fn  *types.Func
+		k   walkKey
 		via string
 	}
-	seen := map[*types.Func]bool{fn.Origin(): true}
-	queue := []step{{fn.Origin(), ""}}
+	start := walkKey{fn.Origin(), false}
+	seen := map[walkKey]bool{start: true}
+	queue := []step{{start, ""}}
 	for len(queue) > 0 {
 		s := queue[0]
 		queue = queue[1:]
-		e := g.edgesOf(s.fn)
-		via := s.fn.FullName()
+		e := g.edgesOf(s.k)
+		via := s.k.fn.FullName()
 		if s.via != "" {
 			via += " via " + s.via
 		}
@@ -318,7 +354,7 @@ func (g *reachGraph) reach(fn *types.Func) string {
 			return e.root + " (" + via + ")"
 		}
 		for _, c := range e.callees {
-			c = c.Origin()
+			c.fn = c.fn.Origin()
 			if !seen[c] {
 				seen[c] = true
 				queue = append(queue, step{c, via})
@@ -329,12 +365,13 @@ func (g *reachGraph) reach(fn *types.Func) string {
 }
 
 // edgesOf is fn's direct root and callees, computed once.
-func (g *reachGraph) edgesOf(fn *types.Func) *funcEdges {
-	if e := g.edges[fn]; e != nil {
+func (g *reachGraph) edgesOf(k walkKey) *funcEdges {
+	if e := g.edges[k]; e != nil {
 		return e
 	}
+	fn := k.fn
 	e := &funcEdges{}
-	g.edges[fn] = e
+	g.edges[k] = e
 	if fn.Pkg() == nil {
 		return e
 	}
@@ -347,7 +384,7 @@ func (g *reachGraph) edgesOf(fn *types.Func) *funcEdges {
 		}
 	}
 	if b := g.bodies[fn]; b != nil {
-		g.bodyEdges(fn, b, e)
+		g.bodyEdges(fn, b, k.once, e)
 	}
 	return e
 }
@@ -368,7 +405,7 @@ func rootOf(fn *types.Func) string {
 
 // bodyEdges reads fn's body b into e: its first direct root and its
 // callees.
-func (g *reachGraph) bodyEdges(fn *types.Func, b *funcBody, e *funcEdges) {
+func (g *reachGraph) bodyEdges(fn *types.Func, b *funcBody, lazy bool, e *funcEdges) {
 	name := fn.FullName()
 	set := func(why string) {
 		if e.root == "" {
@@ -419,7 +456,7 @@ func (g *reachGraph) bodyEdges(fn *types.Func, b *funcBody, e *funcEdges) {
 		case *ast.Ident:
 			switch o := b.info.Uses[x].(type) {
 			case *types.Func:
-				e.callees = append(e.callees, o)
+				e.callees = append(e.callees, walkKey{o, once})
 			case *types.Var:
 				if o.Pkg() != nil && o.Parent() == o.Pkg().Scope() {
 					if slices.Contains(hostPkgs, o.Pkg().Path()) {
@@ -428,13 +465,18 @@ func (g *reachGraph) bodyEdges(fn *types.Func, b *funcBody, e *funcEdges) {
 					if o.Pkg().Path() == "time" && (o.Name() == "Local" || o.Name() == "localLoc") {
 						g.zoned[name] = true
 					}
-					e.callees = append(e.callees, g.assigned[o]...)
+					for _, f := range g.assigned[o] {
+						e.callees = append(e.callees, walkKey{f, once})
+					}
+					for _, f := range g.lazy[o] {
+						e.callees = append(e.callees, walkKey{f, true})
+					}
 				}
 			}
 		}
 		return true
 	}
-	ast.Inspect(b.body, func(n ast.Node) bool { return visit(n, false) })
+	ast.Inspect(b.body, func(n ast.Node) bool { return visit(n, lazy) })
 }
 
 // pkgVarRoot is the package-level variable e writes through (v, v.f, v[i],
