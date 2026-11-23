@@ -106,9 +106,11 @@ func (g *clGen) call(depth int, multi bool, fun string) (string, string) {
 			canon = append(canon, v)
 			messy = append(messy, vm)
 		}
+		// A comment stands on its own line before its argument, where the
+		// formatter aligns nothing.
 		comment := ""
 		if multi && g.r.IntN(2) == 0 {
-			comment = fmt.Sprintf(" // c%d", i)
+			comment = fmt.Sprintf("\t\t// c%d\n", i)
 		}
 		comments = append(comments, comment)
 	}
@@ -119,8 +121,8 @@ func (g *clGen) call(depth int, multi bool, fun string) (string, string) {
 	c.WriteString(fun + "(\n")
 	m.WriteString(fun + "(\n")
 	for i := range canon {
-		c.WriteString("\t\t" + canon[i] + "," + comments[i] + "\n")
-		m.WriteString("\t\t" + messy[i] + "," + comments[i] + "\n")
+		c.WriteString(comments[i] + "\t\t" + canon[i] + ",\n")
+		m.WriteString(comments[i] + "\t\t" + messy[i] + ",\n")
 	}
 	c.WriteString("\t)")
 	m.WriteString("\t)")
