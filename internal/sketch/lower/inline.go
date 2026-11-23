@@ -19,7 +19,8 @@ import (
 // The cost rule reads checked facts only, never a package or function
 // name (internal/residue, TestLoweringKeysOnNoStdName). A call of a
 // declared function f is inlined when
-//   - f has an Ergo body: no extern, no Close, not main;
+//   - f has an Ergo body: no extern, no Close, not main, not marked
+//     `// ergo:aswritten` (check.AsWritten: its call stays a call);
 //   - its effects allow it: no task start or Task result, no capability
 //     in its footprint (a needs row it does not use changes nothing), no
 //     frame scope (a with that owns, an exit action), no context value,
@@ -219,12 +220,18 @@ type inlineRet struct {
 	res, err, label string
 	// fail is the label the failing returns jump to (failJump), "" when
 	// they jump to label.
-	fail  string
-	gotos int
+	fail string
+	// failOnly is set when the block's last statement is the jump to fail:
+	// no success path leaves the block (IRFIX-TEXT).
+	failOnly bool
+	gotos    int
 	// join is the join local the returns write instead of res (scalar.go).
 	join *scalarLocal
 	// known is the fold whose arms the returns jump to (knownmatch.go).
 	known *knownMatch
+	// tuple is the Go variables of a tuple let the returns write, element
+	// by element, instead of res: the call is an arm's tail (tuplelet.go).
+	tuple []string
 	// resType is the Go type of res, and iface whether it is an interface
 	// (renameTail, forms.go).
 	resType string
@@ -269,13 +276,26 @@ func (l *lowerer) inlineBody(f *check.Func) bool { return l.inlineWithin(f, inli
 // field call of a known record in a copy (record.go) takes inlineGrowth,
 // since the copy is written once for its record, not at each call.
 func (l *lowerer) inlineWithin(f *check.Func, budget int) bool {
+	return l.inlineDecide(f, budget, false)
+}
+
+// inlineSlotBody is inlineBody for the IR inliner, which binds a Slot row
+// at the call (INLINE-SLOT): the text path, which also lowers an IR
+// build's fallback bodies, binds only type parameters and so keeps such
+// a callee a call.
+func (l *lowerer) inlineSlotBody(f *check.Func) bool {
+	return l.inlineDecide(f, inlineBudget, irInlineSlotLowering != "off")
+}
+
+// inlineDecide is inlineWithin, slot set for the IR inliner's question.
+func (l *lowerer) inlineDecide(f *check.Func, budget int, slot bool) bool {
 	if inlineLowering == "call" || f == nil {
 		return false
 	}
 	if l.inlineOK == nil {
 		l.inlineOK = map[inlineKey]knownState{}
 	}
-	key := inlineKey{f, budget}
+	key := inlineKey{f, budget, slot}
 	switch l.inlineOK[key] {
 	case knownYes:
 		return true
@@ -283,7 +303,7 @@ func (l *lowerer) inlineWithin(f *check.Func, budget int) bool {
 		return false
 	}
 	l.inlineOK[key] = knownDeciding
-	ok := l.inlineRule(f, budget)
+	ok := l.inlineRule(f, budget, slot)
 	l.inlineOK[key] = knownNo
 	if ok {
 		l.inlineOK[key] = knownYes
@@ -295,10 +315,11 @@ func (l *lowerer) inlineWithin(f *check.Func, budget int) bool {
 type inlineKey struct {
 	f      *check.Func
 	budget int
+	slot   bool // a Slot row may be bound at the call (inlineSlotBody)
 }
 
 // inlineRule is inlineWithin's decision for an undecided f.
-func (l *lowerer) inlineRule(f *check.Func, budget int) bool {
+func (l *lowerer) inlineRule(f *check.Func, budget int, slot bool) bool {
 	// A negative budget is the fold's (knownmatch.go): a leaf Go would
 	// inline is inlined here too.
 	fold := budget < 0
@@ -306,7 +327,18 @@ func (l *lowerer) inlineRule(f *check.Func, budget int) bool {
 		budget = -budget
 	}
 	d := f.Decl
-	if d == nil || d.Body == nil || d.Extern != nil || f.Pkg == nil || f.Pkg.Info == nil || f.Name == "main" || isClose(f) || nativeOf(f) != nil || l.hasGoRow(f.Sig) {
+	if d == nil || d.Body == nil || d.Extern != nil || f.Pkg == nil || f.Pkg.Info == nil || f.Name == "main" || isClose(f) || nativeOf(f) != nil || l.hasHeldRow(f.Sig) {
+		return false
+	}
+	// A Slot row: only the IR's inliner binds it at the call (rowslot.go,
+	// INLINE-SLOT); the text path's copy binds only type parameters.
+	if l.hasGoRow(f.Sig) && !slot {
+		return false
+	}
+	if check.AsWritten(f) {
+		// Its call stays a call node, so the rewrite pass sees where the
+		// kept call tree starts (ir_rewrite.go, asWrittenCall); Go
+		// inlines the identity itself.
 		return false
 	}
 	info := f.Pkg.Info
@@ -544,7 +576,7 @@ func (fc *funcCtx) inlineAt(x *syntax.CallExpr, c *check.Call) bool {
 		return false
 	}
 	fd := fc.l.funcDecl(f)
-	if !fd.pure && fc.env == "" {
+	if !fd.envFree && fc.env == "" {
 		return false
 	}
 	list := callOperands(x, c)
@@ -685,11 +717,22 @@ func (fc *funcCtx) inlineCall(x *syntax.CallExpr, c *check.Call, fd *funcDecl, l
 			ic.bound[tp] = t
 		}
 	}
+	if ps := paramVars(f); len(ps) == len(list) {
+		for i, p := range ps {
+			if p == nil || p.Mut() {
+				continue
+			}
+			if ic.argOf == nil {
+				ic.argOf = map[*check.Var]syntax.Expr{}
+			}
+			ic.argOf[p] = fc.argSource(list[i]) // the caller's info, before the body's
+		}
+	}
 	ic.owner = f.Name
 	if fd.method != nil {
 		ic.owner = fd.method.tn.Name + "." + f.Name
 	}
-	if !fd.pure {
+	if !fd.envFree {
 		ic.env = fc.env
 	}
 	ic.inl = fc.site0(x, c)
@@ -698,7 +741,12 @@ func (fc *funcCtx) inlineCall(x *syntax.CallExpr, c *check.Call, fd *funcDecl, l
 	if len(f.Sig.Results) == 1 {
 		result = f.Sig.Results[0]
 	}
-	if result != nil {
+	if ti := fc.tupleInto; result != nil && ti != nil && ti.call == x && !(fd.fallible && failsHere(c)) {
+		// No result variable: the returns write the names.
+		ret.tuple, ti.taken = ti.names, true
+		fc.l.stats.TupleInlines++
+	}
+	if result != nil && ret.tuple == nil {
 		if ret.join = fc.joinSite(x); ret.join == nil {
 			ret.res = fc.temp("v")
 			ret.resType, ret.iface = ic.goType(result), ic.isInterface(result)
@@ -711,6 +759,9 @@ func (fc *funcCtx) inlineCall(x *syntax.CallExpr, c *check.Call, fd *funcDecl, l
 	if fallible {
 		ret.err = fc.temp("err")
 		fc.line("var " + ret.err + " error")
+		// The use goes before the block: after a block whose every path
+		// fails by a jump it would be unreachable (go vet).
+		fc.line("_ = " + ret.err)
 		if jump && ret.join == nil {
 			// A join local's returns stay at the join: its writes are
 			// the scalar form's (scalar.go), not the result's.
@@ -733,6 +784,18 @@ func (fc *funcCtx) inlineCall(x *syntax.CallExpr, c *check.Call, fd *funcDecl, l
 		if v, ok := fc.l.info.Uses[id].(*check.Var); ok && !v.Mut() {
 			same[i] = fc.goType(fc.typeOf(a))
 		}
+	}
+	// A growth guard first in the body is written as a call of f out of
+	// line (coldhead.go) when every parameter is a plain local of the body.
+	guard := fc.l.coldGuard(f, fd)
+	if len(lits) > 0 || len(funs) > 0 || len(alias) > 0 || c.Site != nil || fc.l.vals != nil && fc.l.vals.ownCall[x] {
+		guard = nil
+	}
+	coldArgs := make([]string, len(f.Sig.Params))
+	callDir := ""
+	if guard != nil && fc.directives && x.Pos().IsValid() {
+		_, src, line, column := fc.l.at(x, x.Pos())
+		callDir = Directive(fc.tagPath(src), line, column)
 	}
 	before := fc.l.lastDir
 	callerInfo := fc.l.info
@@ -781,10 +844,12 @@ func (fc *funcCtx) inlineCall(x *syntax.CallExpr, c *check.Call, fd *funcDecl, l
 			}
 			if params[i] == nil {
 				ic.line("_ = " + vals[i])
+				guard = nil // the out-of-line call would evaluate it again
 				continue
 			}
 			if same[i] != "" && same[i] == ic.goType(p.Type) {
 				ic.locals[params[i]] = vals[i]
+				coldArgs[i] = vals[i]
 				if !fc.l.reads[params[i]] {
 					// The operand may have no other read (a catch binding).
 					ic.line("_ = " + vals[i])
@@ -792,6 +857,7 @@ func (fc *funcCtx) inlineCall(x *syntax.CallExpr, c *check.Call, fd *funcDecl, l
 				continue
 			}
 			name := ic.declare(params[i])
+			coldArgs[i] = name
 			ic.line("var " + name + " " + ic.goType(p.Type) + " = " + vals[i])
 			if !fc.l.reads[params[i]] {
 				ic.line("_ = " + name)
@@ -800,10 +866,18 @@ func (fc *funcCtx) inlineCall(x *syntax.CallExpr, c *check.Call, fd *funcDecl, l
 		fc.l.analyzeValues(f.Decl, f.Pkg.Info)
 		ic.goGeneric = fc.goGeneric
 		ic.scalarSet = fc.l.scalarVars(f)
-		ic.body(f.Decl.Body.List)
+		list := f.Decl.Body.List
+		if guard != nil {
+			ic.coldHead(f, fd, guard, coldArgs, ret.label, x, callDir) // coldhead.go
+			list = list[1:]
+		}
+		ic.body(list)
 	}()
 	fc.closeInline(ic.out.String(), ret, before)
-	o := operand{val: ret.res, err: ret.err, fail: ret.fail}
+	if ret.tuple != nil {
+		return operand{}
+	}
+	o := operand{val: ret.res, err: ret.err, fail: ret.fail, failOnly: ret.failOnly}
 	if ret.join != nil {
 		o.val = ret.join.name
 	} else {
@@ -859,6 +933,31 @@ func (fc *funcCtx) site0(x *syntax.CallExpr, c *check.Call) int {
 
 // closeInline writes an inlined body: its block, then its label when a
 // return jumps to it, then the directive that was current before it.
+// lastJumps reports whether the last top-level statement of an inlined
+// body (one tab deep, after a position comment if any) is `goto label`.
+func lastJumps(body, label string) bool {
+	lines := strings.Split(strings.TrimSuffix(body, "\n"), "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		l := lines[i]
+		if l == "" || strings.HasPrefix(l, "//line ") {
+			continue
+		}
+		if !strings.HasPrefix(l, "\t") || strings.HasPrefix(l, "\t\t") {
+			return false
+		}
+		l = l[1:]
+		if strings.HasPrefix(l, "/*line ") {
+			end := strings.Index(l, "*/")
+			if end < 0 {
+				return false
+			}
+			l = l[end+2:]
+		}
+		return l == "goto "+label
+	}
+	return false
+}
+
 func (fc *funcCtx) closeInline(body string, ret *inlineRet, before string) {
 	jump := "goto " + ret.label + "\n"
 	// The block's last return falls through.
@@ -870,6 +969,13 @@ func (fc *funcCtx) closeInline(body string, ret *inlineRet, before string) {
 			body = b
 			fc.l.stats.Renamed++
 		}
+	}
+	// A tuple let's inlined arm (inlineRet.tuple) writes nothing after its
+	// label, which Go accepts only before a block's end, not before a case.
+	wrap := ret.tuple != nil && strings.Contains(body, jump)
+	if wrap {
+		fc.line("{")
+		fc.depth++
 	}
 	fc.line("{")
 	ind := strings.Repeat("\t", fc.depth)
@@ -886,14 +992,25 @@ func (fc *funcCtx) closeInline(body string, ret *inlineRet, before string) {
 	fc.line("}")
 	if strings.Contains(body, jump) {
 		// A label needs a statement: the call may end a match or catch
-		// arm, where the next token is a case (UC H8a). The empty
-		// statement is explicit, so gofmt keeps it.
-		fc.line(ret.label + ": ;")
+		// arm, where the next token is a case (UC H8a). It is `_ = 0` on
+		// a line of its own: gofmt prints a label's empty statement after
+		// a block on the block's line and drops the next statement's
+		// directive, so the raw text (FT5) would keep other lines.
+		fc.line(ret.label + ":")
+		fc.line("_ = 0")
 	}
 	if ret.fail != "" && !strings.Contains(body, "goto "+ret.fail+"\n") {
 		ret.fail = "" // no return fails: the site has no label to place
 	}
-	if ret.err != "" {
+	if wrap {
+		fc.depth--
+		fc.line("}")
+	}
+	ret.failOnly = ret.fail != "" && lastJumps(body, ret.fail)
+	// The error is read at the site's failure label when a return jumps
+	// there; a body that ends in that jump makes a statement after the
+	// block unreachable (go vet, IRFIX-TEXT: kvstore's memory test).
+	if ret.err != "" && ret.fail == "" {
 		fc.line("_ = " + ret.err)
 	}
 	// Only a body with directives changed the current one. Code with
@@ -926,7 +1043,7 @@ func (fc *funcCtx) inlineLit(x *syntax.CallExpr, c *check.Call, sub *litSub) ope
 	if sig == nil {
 		ice(sub.lit, "a function literal with no Literals entry")
 	}
-	lc := &funcCtx{typeCtx: o.typeCtx, out: &strings.Builder{}, scope: fc.scope, locals: o.locals, witness: o.witness, static: o.static, directives: o.directives, owner: o.owner, env: o.env, plain: o.plain, inl: fc.site0(x, c), inlDepth: fc.inlDepth + 1, path: fc.sitePath(), hot: fc.onLoopPath()}
+	lc := &funcCtx{typeCtx: o.typeCtx, out: &strings.Builder{}, scope: fc.scope, locals: o.locals, witness: o.witness, static: o.static, recs: o.recs, provs: o.provs, directives: o.directives, owner: o.owner, env: o.env, plain: o.plain, inl: fc.site0(x, c), inlDepth: fc.inlDepth + 1, path: fc.sitePath(), hot: fc.onLoopPath()}
 	ret := &inlineRet{label: fc.temp("inl")}
 	var result check.Type
 	if len(sig.Results) == 1 {
@@ -982,6 +1099,11 @@ func (fc *funcCtx) inlineReturn(vals []string) {
 	in := fc.frame.inline
 	if in.known != nil {
 		in.known.general = true // the union value is written (knownmatch.go)
+	}
+	if in.tuple != nil && len(vals) > 0 {
+		fc.tupleWrite(in.tuple, vals[0])
+		fc.line("goto " + in.label)
+		return
 	}
 	if in.join != nil && len(vals) > 0 {
 		// A join local (scalar.go): a failure writes only the error,

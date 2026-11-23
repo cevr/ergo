@@ -49,10 +49,7 @@ func (b *irBuilder) admitNamed(t *check.Named, depth int) {
 		if !ok {
 			irNo("union without its variants")
 		}
-		if fu := b.flatOf(t); fu != nil && (fu.niche || fu.generic) {
-			irNo("generic or declared-elsewhere type")
-		}
-		if b.admitted == nil {
+		if b.admitted == nil { // a niche Option too (ir_golib.go, FORK-GOLIB)
 			b.admitted = map[*check.TypeName]bool{}
 		}
 		b.admitted[t.Obj] = true
@@ -61,8 +58,26 @@ func (b *irBuilder) admitNamed(t *check.Named, depth int) {
 		}
 		return
 	case kindDefined:
-		if _, basic := td.defined.(*check.Basic); basic {
-			b.admit(td.defined, depth+1)
+		switch d := t.Defined().(type) {
+		case *check.Basic:
+			b.admit(d, depth+1)
+			return
+		case *check.Array:
+			// Go's `type N [k]E` (kmeans' Point of [8]int32): its values
+			// move as N, and an index reads the array's element (indexOther,
+			// ir_index.go). Once per declaration, so a type that holds
+			// itself through its element ends (GP-DEFINED, lane B's
+			// 6cebc4c40).
+			if !b.admitOnce(t.Obj) { // ir_pkg.go
+				b.admit(d, depth+1)
+			}
+			return
+		}
+		if isPreludeType(t, "Seq") && irSeqRangeLowering != "off" {
+			// A Seq is a function value of the uniform shape, spelled as
+			// the program's Seq[T] (PORT-FORIN, ir_seq.go): its instance's
+			// function type is admitted as any function value's is.
+			b.admit(t.Underlying(), depth+1)
 			return
 		}
 		irNo("type defined over a non-basic type")
@@ -73,13 +88,12 @@ func (b *irBuilder) admitNamed(t *check.Named, depth int) {
 		// An operation type is its Go interface, which the emitter
 		// declares (IRG6: a with's capability fields, an adapter's
 		// conversion); Go's checker checks every use of its values. A
-		// generic one stays the emitter's.
-		if len(t.TArgs) > 0 {
-			irNo("generic or declared-elsewhere type")
-		}
+		// generic one is an instance (admitOps, ir_pkg.go).
+		b.admitOps(t)
 		return
 	case kindMachine:
-		irNo("machine value")
+		b.admitMachine(t) // ir_machine.go
+		return
 	}
 	irNo("named type that is not a record")
 }
@@ -91,6 +105,14 @@ func (b *irBuilder) scalarBasic(t check.Type) *check.Basic {
 		switch u := t.(type) {
 		case *check.Basic:
 			return u
+		case *check.TypeParam:
+			// In a copy for an instance (ir_instance.go) a type parameter
+			// is its type argument: `<` on int is the machine compare.
+			if !b.fc.mono || b.fc.bound[u] == nil {
+				return nil
+			}
+			t = b.fc.bound[u]
+			continue
 		case *check.Named:
 			if u.Obj.Decl == nil || len(u.TArgs) > 0 {
 				return nil
@@ -113,25 +135,54 @@ func (b *irBuilder) scalarBasic(t check.Type) *check.Basic {
 
 // implicit is e, the value of x, after the implicit conversion the checker
 // records at x (Info.Implicit), as the emitter's convert does.
+//
+// Around it, the row gaps (ir_rowgap.go): what x reads is read as x's type
+// holds it first, and the converted value goes into x's place last.
 func (b *irBuilder) implicit(x syntax.Expr, e *irExpr) *irExpr {
-	conv, ok := b.l.info.Implicit[x]
-	if !ok || e == nil {
+	if e == nil || x == b.raw {
 		return e
 	}
+	e = b.rowRead(x, e)
+	if conv, ok := b.l.info.Implicit[x]; ok {
+		e = b.convert(conv, e, x)
+	}
+	return b.rowWrite(x, e)
+}
+
+// convert is e after the conversion conv, made at x (the emitter's
+// convert): x's implicit one, or an element's (Info.ImplicitElems).
+func (b *irBuilder) convert(conv check.Conversion, e *irExpr, x syntax.Expr) *irExpr {
 	switch conv.Kind {
 	case 0:
 		return e
 	case check.ConvVariant:
 		return b.variantInto(conv.From, conv.To, e, x)
 	case check.ConvMachine:
-		irNo("machine conversion")
+		return b.machineValue(conv, e, x) // ir_machine.go
 	case check.ConvRow:
 		// The row value (a Go error) holds one of the union's error
 		// variants, which implement its sealed interface (the emitter's
-		// convert, D-C3).
+		// convert, D-C3). A flat union (MSB3) is no interface: the emitter
+		// builds its variant by a type switch, which the IR does not write
+		// yet (I22: FLIP's IR x MSB3).
+		if b.l.flatUnionOf(conv.To) != nil {
+			irNo("row into a flat union")
+		}
 		return &irExpr{K: "assert", Pos: e.Pos, T: b.goType(conv.To, x), X: e}
 	case check.ConvOperations:
 		return b.opsConv(conv, e, x) // ir_with.go
+	case check.ConvNarrow:
+		return b.narrowValue(conv, e, x) // ir_rowgap.go
+	case check.ConvWiden:
+		// A sub-union's value into a union that holds its variants (the
+		// emitter's widen): an assertion between two sealed interfaces.
+		if b.l.flatUnionOf(conv.From) != nil || b.l.flatUnionOf(conv.To) != nil {
+			irNo("sub-union into a flat union")
+		}
+		if b.goType(conv.From, x) == b.goType(conv.To, x) {
+			return e
+		}
+		return &irExpr{K: "assert", Pos: e.Pos, T: b.goType(conv.To, x), X: e}
 	}
 	irNo("implicit conversion")
 	return nil
@@ -158,20 +209,28 @@ func (b *irBuilder) variantInto(from, to check.Type, e *irExpr, site syntax.Node
 	if gt == gf {
 		return e
 	}
+	if check.IsGoAny(to) {
+		// A value into go.Any is Go's own conversion to its empty
+		// interface (GB2), which the IR spells (IR-GOCALLS).
+		return &irExpr{K: "toiface", Pos: e.Pos, T: "any", X: e}
+	}
 	if fu := b.flatOf(to); fu != nil {
-		if fu.niche || fu.inst != nil || b.fc.goType(fu.tn.Type) != gt {
+		if fu.niche && b.goType(fu.inst, site) == gt && fu.tagOf(from) >= 0 {
+			return b.nicheValue(fu, gt, fu.tagOf(from), e) // ir_golib.go
+		}
+		if fu.niche || b.goType(fu.own(), site) != gt { // own: ir_pkg.go
 			irNo("value of a type defined over a flat union")
 		}
 		k := fu.tagOf(from)
 		if k < 0 {
 			irNo("value of another type")
 		}
-		return &irExpr{K: "mcall", Pos: e.Pos, Name: ofName(k), X: &irExpr{K: "zero", Pos: e.Pos, T: gt}, Args: []*irExpr{e}}
+		return b.variantForm(e, gt, k, layoutFlat, ofName(k)) // ir_forms.go
 	}
 	if n, ok := to.(*check.Named); !ok || b.l.typeDecl(n.Obj, site).kind != kindUnion {
 		irNo("value of another type")
 	}
-	return &irExpr{K: "toiface", Pos: e.Pos, T: gt, X: e}
+	return b.variantForm(e, gt, unionTag(to, from), layoutIface, "")
 }
 
 // bareRecord is the value of a record with no fields written bare, `A`,
@@ -191,6 +250,9 @@ func (b *irBuilder) bareRecord(tn *check.TypeName, t check.Type, site syntax.Nod
 // narrow is variant k of the flat union fu, read from the local s: its
 // slot, or the variant's zero record when it has no fields (flatNarrow).
 func (b *irBuilder) narrow(fu *flatUnion, s int, k int, p irPos, site syntax.Node) *irExpr {
+	if fu.niche {
+		return b.nicheNarrow(fu, s, k, p, site) // ir_golib.go
+	}
 	if !fu.slot[k] {
 		return &irExpr{K: "zero", Pos: p, T: b.goType(fu.variants[k], site)}
 	}

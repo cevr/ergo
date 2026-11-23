@@ -110,6 +110,11 @@ type Fact struct {
 	Evidence string `json:"evidence"`
 	// Reason is what proves it.
 	Reason string `json:"reason"`
+	// Law and Use belong to a foreign fact (fact-go-reads, gofacts.go):
+	// the id of the law that guards a vouched fact, and what the lowering
+	// did with the fact at the site.
+	Law string `json:"law,omitempty"`
+	Use string `json:"use,omitempty"`
 }
 
 // factSet is the facts a build exported, once each, in the order met.
@@ -171,7 +176,7 @@ func (fc *funcCtx) addFact(n syntax.Node, f Fact) bool {
 
 // factList is the exported facts by position, then kind and subjects.
 func (l *lowerer) factList() []Fact {
-	ps := append([]placedFact(nil), l.facts.list...)
+	ps := append(append([]placedFact(nil), l.facts.list...), l.foreign...)
 	sort.SliceStable(ps, func(i, j int) bool {
 		a, b := ps[i], ps[j]
 		switch {
@@ -196,14 +201,21 @@ func (l *lowerer) factList() []Fact {
 // Facts is the fact section of the run build of u: every fact the build
 // exports, by position. It lowers u as Lower does and writes no file.
 func Facts(u Unit) ([]Fact, error) {
+	facts, _, err := FactsAndUnsafe(u)
+	return facts, err
+}
+
+// FactsAndUnsafe are Facts(u) and the build's unsafe rows: the runtime
+// bodies its shortcuts link (facts_evidence.go), from one lowering.
+func FactsAndUnsafe(u Unit) (facts, unsafe []Fact, err error) {
 	if err := u.Validate(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	l := newLowerer(u)
 	if _, err := l.program(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return l.factList(), nil
+	return l.factList(), l.unsafeFacts(), nil
 }
 
 // FactsText is facts as text, one line each: position, kind, function,
@@ -211,7 +223,11 @@ func Facts(u Unit) ([]Fact, error) {
 func FactsText(facts []Fact) string {
 	var b strings.Builder
 	for _, f := range facts {
-		b.WriteString(f.At + "  " + f.Kind + "  " + f.Func + "  " + f.Holds + "  (" + f.Evidence + ": " + f.Reason + ")\n")
+		b.WriteString(f.At + "  " + f.Kind + "  " + f.Func + "  " + f.Holds + "  (" + f.Evidence + ": " + f.Reason + ")")
+		if f.Use != "" {
+			b.WriteString("  " + f.Use)
+		}
+		b.WriteString("\n")
 	}
 	return b.String()
 }

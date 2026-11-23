@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"ergo.local/prototype/internal/opcount"
+	"ergo.local/prototype/internal/opcount/hooked"
 	"ergo.local/prototype/internal/proclimit"
 )
 
@@ -26,7 +27,7 @@ import (
 // go line of the emitted module, so one toolchain compiles both. Each
 // program runs bounded by proclimit, and the test waits for its exit.
 //
-// Method: TestOneBRCCountsAsHandGo's (internal/opcount's counter, one
+// Method: TestStationStatsCountsAsHandGo's (internal/opcount's counter, one
 // worker, GOMAXPROCS=1): a run on 20,000 events is subtracted from one on
 // 220,000, which leaves 200,000 events and none of the start-up or the
 // report; the programs alternate over 5 rounds and the medians are
@@ -47,7 +48,9 @@ import (
 //
 // Mutants (std ledger): sj2s-read-marks-shared and sj2s-queue-regrows put
 // events above both bounds; sj2s-number-built and sj2s-string-built above
-// the allocation bound.
+// the allocation bound. Mutant (cmd/ergo ledger): opc-hooked-build-host-goroot
+// builds the hooked program with the host GOROOT's compile, which refuses
+// the IR bodies.
 func TestEventsStreamCounts(t *testing.T) {
 	needsBuild(t)
 	if err := opcount.Available(); err != nil {
@@ -197,8 +200,10 @@ func buildEventsHooked(t *testing.T, work, dir string) string {
 	overlayFile := filepath.Join(dir, "overlay.json")
 	writeFile(t, overlayFile, string(overlay))
 	bin := filepath.Join(dir, "events-hooked")
-	command := exec.Command("go", "build", "-trimpath", "-mod=readonly", "-buildvcs=false", "-ldflags=-checklinkname=0", "-overlay", overlayFile, "-o", bin, ".")
-	command.Dir = work
+	command, err := hooked.Build(work, overlayFile, bin)
+	if err != nil {
+		t.Fatal(err)
+	}
 	var out bytes.Buffer
 	command.Stdout, command.Stderr = &out, &out
 	if err := proclimit.Run(command, 4<<30); err != nil {

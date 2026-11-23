@@ -1,7 +1,9 @@
 package lower
 
 import (
+	"ergo.local/prototype/internal/sketch/check"
 	v1 "ergo.local/prototype/runtime/v1"
+	"sync"
 )
 
 // The lowering's body contract (STD-NOPRIV NP4d; docs/spec/interop.md,
@@ -33,26 +35,30 @@ func bodyCatalog() map[string]runtimeBinding {
 	return out
 }
 
-// waitKinds are the lowering's names of the wait kinds v1.WaitKinds lists.
-var waitKinds = map[string]waitTask{
-	"none": noWait, "caller": callerWait, "handle": handleWait, "drain": drainWait, "child": childWait,
-	"member": memberTask, "parent": parentTask, "settle": settleWait, "end": endWait,
-}
+// waitKinds are the lowering's names of the wait kinds v1.WaitKinds() lists.
+var waitKinds = sync.OnceValue(func() map[string]waitTask {
+	return map[string]waitTask{
+		"none": noWait, "caller": callerWait, "handle": handleWait, "drain": drainWait, "child": childWait,
+		"member": memberTask, "parent": parentTask, "settle": settleWait, "end": endWait,
+	}
+})
 
-// releaseRoutes are the lowering's names of the routes v1.ReleaseRoutes
+// releaseRoutes are the lowering's names of the routes v1.ReleaseRoutes()
 // lists.
-var releaseRoutes = map[string]releaseRoute{"": notRelease, "caller": callerRelease, "frame": frameRelease}
+var releaseRoutes = sync.OnceValue(func() map[string]releaseRoute {
+	return map[string]releaseRoute{"": notRelease, "caller": callerRelease, "frame": frameRelease}
+})
 
 // bindingOf is the calling policy body states. Its hidden arguments give
 // the rest: a body that takes the context package reads context values,
 // and one that takes the caller's task for no wait or release of its own
 // takes it to know where it runs (task).
 func bindingOf(body v1.Body) runtimeBinding {
-	wait, ok := waitKinds[body.Wait]
+	wait, ok := waitKinds()[body.Wait]
 	if !ok {
 		panic("lower: runtime/v1 wait kind " + body.Wait + " has no lowering name")
 	}
-	release, ok := releaseRoutes[body.Release]
+	release, ok := releaseRoutes()[body.Release]
 	if !ok {
 		panic("lower: runtime/v1 release route " + body.Release + " has no lowering name")
 	}
@@ -68,4 +74,19 @@ func bindingOf(body v1.Body) runtimeBinding {
 // extern's target or a runtime-bound type's operation names.
 func runtimeBody(name string) (v1.Body, error) {
 	return v1.BodyOf(name)
+}
+
+// bodyView is the view form (v1.Body.View, //ergo:view) of the body the
+// extern f binds, for an extern of any package (check.BodyOf), or ""
+// (LAWFFI LF2b, view.go).
+func bodyView(f *check.Func) string {
+	name := check.BodyOf(f).Runtime
+	if name == "" {
+		return ""
+	}
+	body, err := v1.BodyOf(name)
+	if err != nil {
+		return ""
+	}
+	return body.View
 }

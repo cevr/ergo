@@ -41,6 +41,11 @@ func TestIRFailuresMatchSource(t *testing.T) {
 		if a.exit != 0 {
 			defects++
 		}
+		// main's total catches: each default is the unreachable defect,
+		// so a failure no arm reads does not escape (FAIL-ELIDE).
+		if lower.IRCatchDefectOn() && rep.CatchDefects == 0 {
+			t.Errorf("seed %d: no full catch's default named the unreachable defect\nreplay: ERGO_IRSPIKE_SEED=%d ERGO_IRSPIKE_SEEDS=1 go test -run '^TestIRFailuresMatchSource$' ./internal/experimental/irspike", seed, seed)
+		}
 		irKinds(t, filepath.Join(dir, "ir", lower.IRFileName), seen)
 		polled += backEdgePolls(t, filepath.Join(dir, "ir", lower.IRFileName))
 		for _, name := range rep.IR {
@@ -101,12 +106,8 @@ func backEdgePolls(t *testing.T, file string) int {
 		switch v := v.(type) {
 		case map[string]any:
 			if k := v["k"]; k == "while" || k == "range" {
-				if body, _ := v["body"].([]any); len(body) > 0 {
-					last, _ := body[len(body)-1].(map[string]any)
-					x, _ := last["x"].(map[string]any)
-					if last["k"] == "expr" && x["k"] == "mcall" && x["name"] == "Check" {
-						n++
-					}
+				if body, _ := v["body"].([]any); len(body) > 0 && isPoll(body[len(body)-1]) {
+					n++ // isPoll (f7g_test.go): a Check, or a quiet loop's amortized poll
 				}
 			}
 			for _, x := range v {

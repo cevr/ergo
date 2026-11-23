@@ -12,6 +12,7 @@ import (
 	"sync"
 	"testing"
 
+	"ergo.local/prototype/internal/ergobuild"
 	"ergo.local/prototype/internal/sketch/build"
 	"ergo.local/prototype/internal/sketchfront"
 	"ergo.local/prototype/internal/testinputs"
@@ -65,6 +66,19 @@ func TestMain(m *testing.M) {
 			return 2
 		}
 		defer os.RemoveAll(cache)
+		processCache = cache
+		if store := os.Getenv(goStoreVariable); store != "" {
+			// The outer run's Go action store, outside the HOME it
+			// watches (TestPackageNeverWritesUnderHome, GS26b).
+			if err := os.MkdirAll(filepath.Join(cache, "ergo"), 0o755); err != nil {
+				fmt.Fprintln(os.Stderr, "cmd/ergo tests: go store:", err)
+				return 2
+			}
+			if err := os.Symlink(store, filepath.Join(cache, "ergo", "go")); err != nil {
+				fmt.Fprintln(os.Stderr, "cmd/ergo tests: go store:", err)
+				return 2
+			}
+		}
 		// The CLI builds in the process's own environment, before any test
 		// overrides Go variables with t.Setenv.
 		testCLI.environment = os.Environ()
@@ -96,8 +110,8 @@ func buildTestCLI(t *testing.T) string {
 			return
 		}
 		testCLI.path = filepath.Join(testCLI.dir, "ergo")
-		command := exec.Command("go", "build", "-buildvcs=false", "-o", testCLI.path, ".")
-		command.Env = testCLI.environment
+		command := ergobuild.Command(testCLI.path, ".", "-buildvcs=false")
+		command.Env = ergobuild.Env(testCLI.environment)
 		testCLI.output, testCLI.err = command.CombinedOutput()
 	})
 	if testCLI.err != nil {
@@ -253,12 +267,12 @@ func TestFileCommandsRefuseOptionsTheyDoNotTake(t *testing.T) {
 		want string
 	}{
 		{[]string{"check", path, "--json"}, "--json is only supported by diagnostics"},
-		{[]string{"check", path, "--strict"}, "--strict is only supported by diagnostics"},
+		{[]string{"build", path, "--strict"}, "--strict is only supported by diagnostics, lint and check"},
 		{[]string{"check", path, "--target", "js"}, "EF110: unsupported target js; the only target is go"},
 		{[]string{"run", "-o", "out", path}, "-o is only supported by build"},
 		{[]string{"build", path, "--receipt", "receipt.json"}, "--receipt is only supported by test"},
 		{[]string{"build", path, "--target", "wasm"}, "EF110: unsupported target wasm; the only target is go"},
-		{[]string{"build", path, "--platform", "windows/amd64"}, "EF110: unsupported target go on windows/amd64; the platforms are darwin/amd64, darwin/arm64, linux/amd64, linux/arm64"},
+		{[]string{"build", path, "--platform", "windows/amd64"}, "EF110: unsupported target go on windows/amd64; the platforms are darwin/amd64, darwin/arm64, linux/amd64, linux/arm64, ios/arm64, android/arm64, android/amd64"},
 		{[]string{"build", path, "--platform", "linux"}, `--platform takes OS/ARCH, such as linux/arm64, not "linux"`},
 		{[]string{"run", "--platform", "linux/arm64", path}, "--platform is only supported by build"},
 		{[]string{"check"}, "source file required"},

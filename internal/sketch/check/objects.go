@@ -89,6 +89,9 @@ type Func struct {
 	// the function's name (G-ex-e-2): x.f(…) reaches the function, which
 	// gives the type no operation and lowers as a plain call.
 	opOwner *Named
+	// collOp is the operation of the built-in slice or Map type the
+	// function declares (collop.go), or CollNone.
+	collOp CollOp
 	// same holds the later package functions of the same name (196m rule
 	// 3), on the one the package scope holds; overloaded marks every
 	// function of a valid group, which is called only as x.f(…).
@@ -99,6 +102,9 @@ type Func struct {
 	// goExtern is a user extern's admitted adapter of its Go target's
 	// binding (extern.go, Level 2), once checkExterns admits it.
 	goExtern *GoExtern
+	// asWritten: the function's doc holds `// ergo:aswritten` and it is a
+	// pure identity of one parameter (aswritten.go).
+	asWritten bool
 }
 
 // Var is a variable: a parameter, a local or a package-level let.
@@ -130,6 +136,9 @@ type Var struct {
 	// a binder with its own diagnostic (D-D3). Only a read in a value
 	// position finds it; every other lookup sees through it (lookupPast).
 	refused bool
+	// freshRef marks a let of a fresh Go handle: a field read through it
+	// charges nothing (gofresh.go).
+	freshRef bool
 }
 
 // Mut reports a `let mut` name, the only kind an assignment or a borrow
@@ -215,6 +224,13 @@ type Context struct {
 	// replace of a replace is one override on each context (contextsum.go,
 	// finishBody).
 	Overrides []Override
+	// TestAmbient is the prelude's TestAmbient for a named context whose
+	// header says `needs TestAmbient` (rows.md, Test's ambient), nil for any
+	// other: its build may require the test's ambient, which the test
+	// runner provides, so only a test's with or a law run builds it.
+	// headerRead marks the header read (contextTestAmbient).
+	TestAmbient *Named
+	headerRead  bool
 }
 
 func (o *TypeName) name() string { return o.Name }

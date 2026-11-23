@@ -101,6 +101,11 @@ type canonical struct {
 	sourced map[*check.Package]bool
 	nodeSrc map[syntax.Node]int // each node of the program's sources: its source file
 	lists   map[*check.Package]*declLists
+	// noViews is Unit.NoViews: the build takes no view (view.go).
+	noViews bool
+	// funcRw is the rewrites over functions of the IR path (ir_rewrite.go):
+	// here, so a lowering that runs again from the start keeps them.
+	funcRw *funcRewrites
 }
 
 // declLists are one sourced package's checker lists in canonical order.
@@ -113,7 +118,7 @@ type declLists struct {
 
 // canonicalize converts u, which Validate admits, to its canonical form.
 func canonicalize(u Unit) *canonical {
-	c := &canonical{sourced: map[*check.Package]bool{}, lists: map[*check.Package]*declLists{}}
+	c := &canonical{sourced: map[*check.Package]bool{}, lists: map[*check.Package]*declLists{}, noViews: u.NoViews}
 	c.srcs = sources(u)
 	for _, s := range c.srcs {
 		c.sourced[s.pkg] = true
@@ -128,6 +133,13 @@ func canonicalize(u Unit) *canonical {
 				c.nodeSrc[m] = i
 			}
 			return true
+		})
+	}
+	for p := range c.sourced {
+		admissionNodes(p, func(law, n syntax.Node) {
+			if i, ok := c.nodeSrc[law]; ok {
+				c.nodeSrc[n] = i
+			}
 		})
 	}
 	// Each list is ordered by its declaration's name: an inline variant's
@@ -209,6 +221,26 @@ func (c *canonical) sourceOf(n syntax.Node) (int, bool) {
 	}
 	i, ok := c.nodeSrc[n]
 	return i, ok
+}
+
+// admissionNodes calls at with each node an admission law of p made (its
+// declaration, body and statement; the where inside is the law's own
+// syntax; lawnear.go) and the declaration of the law it belongs to, so a
+// location of one is read in that law's file. The order of p's laws does
+// not matter: each call sets one node's file.
+func admissionNodes(p *check.Package, at func(law, n syntax.Node)) {
+	for _, law := range p.Laws {
+		for _, adm := range law.Admit {
+			if adm == nil {
+				continue
+			}
+			at(law.Decl, adm.Decl)
+			at(law.Decl, adm.Decl.Body)
+			for _, s := range adm.Decl.Body.List {
+				at(law.Decl, s)
+			}
+		}
+	}
 }
 
 // sourceIndex is n's source file, or past the last for a node that no

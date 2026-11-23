@@ -2,14 +2,12 @@ package lower
 
 import (
 	"bytes"
+	"flag"
 	"fmt"
-	"go/ast"
-	"go/parser"
-	"go/token"
-	"go/types"
 	"math/rand/v2"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -43,9 +41,9 @@ func init() {
 		"hostres.Handle.Peek": "hresGo: returns a formatted string, stores no receiver",
 		"hostres.Show":        "hresGo: calls Peek synchronously and stores no parameter",
 	} {
-		v1.GoArgClauses[target] = map[int]v1.GoArgClause{0: {Lent: true, Reason: reason}}
+		v1.GoArgClauses()[target] = map[int]v1.GoArgClause{0: {Lent: true, Reason: reason}}
 	}
-	v1.GoArgClauses["hostres.Unreasoned"] = map[int]v1.GoArgClause{0: {Lent: true}}
+	v1.GoArgClauses()["hostres.Unreasoned"] = map[int]v1.GoArgClause{0: {Lent: true}}
 }
 
 const hresGo = `package hostres
@@ -108,6 +106,48 @@ func UseKept() {
 
 func Say(s string) { fmt.Println(s) }
 
+func Find(id int) *Handle { return &Handle{id: id} }
+
+// Go's empty interface (GB2): a value in, a borrow written, a value out.
+func Put(key string, v any) { fmt.Println(key, v) }
+
+func Exec(q string, args ...any) error { fmt.Println(q, args); return nil }
+
+func Scan(dest ...any) error {
+	for _, d := range dest {
+		switch p := d.(type) {
+		case *int:
+			*p = 7
+		case *string:
+			*p = "scanned"
+		}
+	}
+	return nil
+}
+
+func Get() any { return "got" }
+
+type Args struct {
+	Stream string
+	Values any
+}
+
+func Send(a Args) { fmt.Println(a.Stream, a.Values) }
+
+type Names []string
+
+type Tags map[string]int
+
+// Go values used through their address (GBX1): methods with pointer
+// receivers, on a struct and on a named basic type.
+type Counter struct{ n int }
+
+func (c *Counter) Add(d int) int { c.n += d; return c.n }
+
+type Level int
+
+func (l *Level) Raise() { *l++ }
+
 type Retainer interface {
 	Close() error
 	Hold()
@@ -138,6 +178,54 @@ func hresFiles() []File {
 	}
 }
 
+// hresBindingFile is the binding ergo bind writes for hresGo from its
+// source, checked in as gostd's bindings are, so the tests that read it
+// start no go command; TestHostresBindingIsCurrent keeps it current.
+const hresBindingFile = "testdata/hostres.binding"
+
+// hresUpdate is the one command that writes hresBindingFile, and
+// hresHeader the line it starts with.
+const (
+	hresUpdate = "go test ./internal/sketch/lower -run '^TestHostresBindingIsCurrent$' -update-hostres"
+	hresHeader = "// Written by ergo bind (gobind.Bind) from hresGo; do not edit. Rewrite it with: " + hresUpdate + "\n"
+)
+
+var updateHostres = flag.Bool("update-hostres", false, "rewrite "+hresBindingFile+" from hresGo with ergo bind")
+
+// TestHostresBindingIsCurrent holds testdata/hostres.binding to what ergo
+// bind writes for hresGo now: Open's fresh pointer is go.Ref by the
+// binder's non-nil proof (GOBIND-NIL), Missing stays Option. It builds Go
+// because gobind.Bind reads go list and the compiler's -m output.
+// -update-hostres rewrites the file.
+func TestHostresBindingIsCurrent(t *testing.T) {
+	needsBuild(t)
+	dir := t.TempDir()
+	for _, f := range hresFiles()[1:] { // the module's own go.mod and source
+		if err := os.WriteFile(filepath.Join(dir, filepath.Base(f.Path)), f.Data, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	files, err := gobind.Bind(dir, os.Environ(), "go1.27", ".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, ok := files[hresPath]
+	if !ok {
+		t.Fatalf("ergo bind wrote no binding for %s", hresPath)
+	}
+	got = hresHeader + got
+	if *updateHostres {
+		if err := os.WriteFile(hresBindingFile, []byte(got), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	want, err := os.ReadFile(hresBindingFile)
+	if err != nil || string(want) != got {
+		t.Errorf("%s is not what ergo bind writes for hresGo; rewrite it with %s", hresBindingFile, hresUpdate)
+	}
+}
+
 // hresImporter gives the hostres binding beside Go's standard library.
 type hresImporter struct{ set *check.GoBindings }
 
@@ -155,30 +243,17 @@ var staleClauses = regexp.MustCompile(`\bown `)
 // newHresImporterOf is newHresImporter; stale strips staleClauses.
 func newHresImporterOf(t *testing.T, stale bool) hresImporter {
 	t.Helper()
-	// Use the generator's public seam, not a hand-written binding which
-	// could admit Shared while ergo bind refuses it (BV1). Import-only
-	// implementation dependencies are irrelevant to the declaration types.
-	fs := token.NewFileSet()
-	f, err := parser.ParseFile(fs, "hostres.go", hresGo, 0)
+	// The binding ergo bind writes from hresGo's source (hresBindingFile),
+	// not a hand-written one, which could admit Shared while ergo bind
+	// refuses it (BV1), nor gobind.File's, which reads no source and so
+	// derives no non-nil result (GOBIND-NIL).
+	data, err := os.ReadFile(hresBindingFile)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("%v: the checked-in binding is missing; write it with %s", err, hresUpdate)
 	}
-	var decls []ast.Decl
-	for _, d := range f.Decls {
-		if g, ok := d.(*ast.GenDecl); ok && g.Tok == token.IMPORT {
-			continue
-		}
-		decls = append(decls, d)
-	}
-	f.Decls, f.Imports = decls, nil
-	cfg := types.Config{IgnoreFuncBodies: true}
-	pkg, err := cfg.Check(hresPath, fs, []*ast.File{f}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	binding, err := gobind.File([]*types.Package{pkg}, []gobind.Platform{{GOOS: "linux", GOARCH: "amd64"}}, "go1.27")
-	if err != nil {
-		t.Fatal(err)
+	binding, ok := strings.CutPrefix(string(data), hresHeader)
+	if !ok {
+		t.Fatalf("%s does not start with ergo bind's header; rewrite it with %s", hresBindingFile, hresUpdate)
 	}
 	if stale {
 		binding = staleClauses.ReplaceAllString(binding, "")
@@ -559,6 +634,32 @@ func main() needs go.Foreign {
 			t.Errorf("%s (hostres_N: ERGO_SEED=N replays)\n%s\ngot:\n%s\nwant:\n%s\nwant defects at lines %v\nstderr:\n%s", c.name, numbered(c.src), got, c.want, c.defects, stderr.String())
 		}
 	}
+}
+
+// TestOptionRefPatternLowers is the smallest repro of a fixed bug (GB1,
+// probe P5): a record pattern that takes the handle out of a fresh
+// Option[go.Ref[T]], `case Some{Value: h}`, checked clean and then stopped
+// the lowering with an internal compiler error, because the match tree
+// asked whether go.Ref[T] lowers to a Go interface and go.Ref has no
+// declaration (funcCtx.isInterface). It type-checks the emitted Go in
+// process. Mutant it alone catches (lower mutants.json):
+// gb1-ref-pattern-ice.
+func TestOptionRefPatternLowers(t *testing.T) {
+	src := `import go hostres
+func main() needs go.Foreign {
+	match hostres.Find(7) {
+	case Some{Value: h}:
+		h.Use()
+	case None:
+		hostres.Say("none")
+	}
+}`
+	o := lowerSourceWith("option_ref_pattern", src, true, newHresImporter(t))
+	if o.err != nil || len(o.diags) > 0 || o.panicked != nil || len(o.refused) > 0 {
+		t.Fatalf("does not lower: %v %v %v %+v\n%s", o.err, o.diags, o.panicked, o.refused, numbered(src))
+	}
+	o.extra = hresFiles()
+	typecheckGo(t, []*lowered{o})
 }
 
 // TestHostResourceVerdicts is IG9's checker property, in process: each

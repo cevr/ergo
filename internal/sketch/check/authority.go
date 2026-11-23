@@ -3,7 +3,7 @@ package check
 import (
 	"strings"
 
-	"ergo.local/prototype/internal/sketch/std"
+	"ergo.local/prototype/internal/sketch/stdlib"
 )
 
 // ambientEntryText is the S106 of a context entry for the prelude's
@@ -12,14 +12,21 @@ import (
 // the prelude and std included. A value of Ambient (a parameter, say)
 // cannot become a provider either: the mint rule's "a call is no build"
 // holds only while Ambient has one source.
-const foreignEntryText = "no context binds go.Foreign: its one provider is the program entry, for a main that lists it (rows.md, Entry 4)"
+const foreignEntryText = "no context binds go.Foreign: its one provider is the program entry, for a main that lists it (rows.md, Capability rows 4)"
 
 const ambientEntryText = "no context binds Ambient: its one provider is the program entry, for a main that lists it (stdlib.md, Host packages 3)"
 
 // isAmbient reports whether t is the prelude's Ambient.
 func isAmbient(t Type) bool {
 	n, ok := t.(*Named)
-	return ok && n.origin().Obj != nil && n.origin().Obj.Name == "Ambient" && n.origin().Obj.Pkg != nil && n.origin().Obj.Pkg.Path == std.PreludePath
+	return ok && n.origin().Obj != nil && n.origin().Obj.Name == "Ambient" && n.origin().Obj.Pkg != nil && n.origin().Obj.Pkg.Path == stdlib.PreludePath
+}
+
+// isTestAmbient reports whether t is the prelude's TestAmbient, the test's
+// ambient (testambient.go): the authority the test runner provides.
+func isTestAmbient(t Type) bool {
+	n, ok := t.(*Named)
+	return ok && n.origin().Obj != nil && n.origin().Obj.Name == "TestAmbient" && n.origin().Obj.Pkg != nil && n.origin().Obj.Pkg.Path == stdlib.PreludePath
 }
 
 // Construction authority and member visibility across packages
@@ -499,7 +506,7 @@ func sealedStd(t Type) *Named {
 	if _, runtime := GoTypeOf(n); !runtime || !Sealed(n) {
 		return nil
 	}
-	return n
+	return t.(*Named)
 }
 
 // implementers are the types of owner that may implement it: each a
@@ -568,7 +575,7 @@ func authorityText(obj *TypeName) string {
 		}
 		if n, ok := fn.Sig.Results[0].(*Named); ok && n.origin().Obj == obj {
 			// A prelude function is in scope with no package name.
-			if obj.Pkg.Path == std.PreludePath {
+			if obj.Pkg.Path == stdlib.PreludePath {
 				ways = append(ways, fn.Name)
 			} else {
 				ways = append(ways, obj.Pkg.Name+"."+fn.Name)

@@ -65,11 +65,11 @@ type GoImporter interface {
 // goImp is a binder's importer: a binding imports Go packages only.
 type goImp struct{ set *GoBindings }
 
-func (g goImp) Import(path string) (*Package, error) {
+func (g *goImp) Import(path string) (*Package, error) {
 	return nil, fmt.Errorf("a binding imports Go packages only (%s)", path)
 }
 
-func (g goImp) GoBindings() *GoBindings { return g.set }
+func (g *goImp) GoBindings() *GoBindings { return g.set }
 
 // goBindings is the program's Go packages.
 func (c *checker) goBindings() *GoBindings {
@@ -117,7 +117,7 @@ func (c *checker) importGo(fi *fileInfo, spec *syntax.ImportSpec, path string) {
 		c.errorf(spec, CodeType, "%s is imported twice", name)
 		return
 	}
-	if spec.Name != nil && !c.preludeName(spec.Name) {
+	if spec.Name != nil && !c.refusedBinder(spec.Name) {
 		c.aliases = append(c.aliases, importAlias{fi, spec, path})
 	}
 	if name == "_" {
@@ -167,7 +167,8 @@ func (c *checker) unknownMember(x *syntax.SelectorExpr, pn *PkgName) {
 // hostSelector is x.Sel on a value of the host type n, or on a go.Ref[n]
 // (handle) or a borrow of one. A field is read-only (owner q34): the
 // operand is not addressable, and a read through a handle or a borrow
-// charges go.Foreign, since Go code may write that memory. A method is
+// charges go.Foreign, since Go code may write that memory, unless the
+// handle is a fresh one (gofresh.go). A method is
 // Go's: one in the method set of *T only needs a handle or a borrow, as Go
 // takes no address of a copy. A method is reached only by a call (called):
 // as a value it is S108 with the literal to pass, as for any call-only
@@ -176,7 +177,7 @@ func (c *checker) hostSelector(x *syntax.SelectorExpr, base operand, n *Named, h
 	shared := handle || isPointer(base.typ)
 	if s := asStruct(n); s != nil {
 		if f, _ := s.field(x.Sel.Name); f != nil {
-			if shared {
+			if shared && !c.freshOperand(x.X) {
 				c.charge(x, goForeign())
 			}
 			return operand{mode: modeValue, typ: f.Type}
@@ -236,6 +237,11 @@ type hostPkg struct {
 	variadic map[*Func]bool           // a function whose last parameter is Go's ...T
 	context  map[*Func]bool           // a function whose hidden first parameter is Go's context.Context (IG10)
 	goLines  map[int]string           // the `// ergo:` comment of each line, read by GoDecl (IG8) on first use
+	reads    map[*Func][]string       // the binders a function's `// ergo:reads` line names (gofacts.go)
+	vouched  map[*Func][]vouch        // its vouched `// ergo:reads p (vouched: …)` lines (gofacts.go)
+	writes   map[*Func]int            // the parameter a function's `// ergo:writes` line names (GBX2, gowrites.go)
+	effect   map[*Func]bool           // a memory-only function, `// ergo:effect none (vouched: …)` (GBX6)
+	host     map[*Func]bool           // a host function, `// ergo:effect ambient (vouched: …)` (HOST-ROW)
 }
 
 func hostOf(p *Package) *hostPkg {
@@ -251,12 +257,17 @@ func (s *GoBindings) Package(path string) (*Package, bool) {
 	if p, ok := s.pkgs[path]; ok {
 		return p, p != nil
 	}
-	src, ok := s.lookup(path)
+	lookup := s.lookup
+	if lookup == nil { // decoded from the std snapshot: Go's standard library
+		lookup = gostd.Binding
+	}
+	src, ok := lookup(path)
 	if !ok {
 		s.pkgs[path] = nil
 		return nil, false
 	}
-	c := newChecker(path, goImp{s}, prelude().scope)
+	// A pointer, the form the export codec carries (B7e).
+	c := newChecker(path, &goImp{s}, prelude().scope)
 	c.pkg.Name = GoPackageName(path)
 	c.pkg.qualify = true
 	c.pkg.host = &hostPkg{set: s, src: src, c: c, vars: map[*Var]*syntax.VarSpec{}, refused: map[string]string{}, recvPtr: map[*Func]bool{}, variadic: map[*Func]bool{}, context: map[*Func]bool{}}
@@ -293,14 +304,26 @@ func (s *GoBindings) ResolveAll(path string) bool {
 	}
 	h := p.host
 	h.load()
+	// A misfit line is reported in the binding's own file.
+	if h.fi != nil {
+		saved := h.c.cur
+		h.c.cur = h.fi
+		defer func() { h.c.cur = saved }()
+	}
 	for _, name := range sortedKeys(p.Scope.names) {
 		o := p.Scope.names[name]
 		h.resolve(o)
+		if fn, ok := o.(*Func); ok {
+			h.misfitReads(fn)
+			h.misfitWrites(fn)
+		}
 		if tn, ok := o.(*TypeName); ok {
 			n := tn.Type.(*Named)
 			under(n)
 			for _, m := range n.mlist {
 				h.c.funcSig(m)
+				h.misfitReads(m)
+				h.misfitWrites(m) // a method writes too (HOST-ROW-3 slice 2: File.Read)
 			}
 		}
 	}
@@ -446,7 +469,7 @@ func (h *hostPkg) load() {
 	markers := map[int]string{}
 	for _, g := range f.Comments {
 		for _, cm := range g.List {
-			if cm.Text == "// ergo:variadic" || cm.Text == "// ergo:context" {
+			if cm.Text == "// ergo:variadic" || cm.Text == "// ergo:context" || strings.HasPrefix(cm.Text, writesMarker) || strings.HasPrefix(cm.Text, readsMarker) || strings.HasPrefix(cm.Text, effectMarker) {
 				line, _ := f.Position(cm.Pos())
 				markers[line] = cm.Text
 			}
@@ -466,11 +489,19 @@ func (h *hostPkg) load() {
 		mark := func(fn *Func) {
 			line, _ := f.Position(fn.Decl.Pos())
 			for l := line - 1; markers[l] != ""; l-- {
-				switch markers[l] {
-				case "// ergo:variadic":
+				switch text := markers[l]; {
+				case text == "// ergo:variadic":
 					h.variadic[fn] = true
-				case "// ergo:context":
+				case text == "// ergo:context":
 					h.context[fn] = true
+				case strings.HasPrefix(text, writesMarker):
+					h.writesLine(fn, strings.TrimPrefix(text, writesMarker))
+				default:
+					if rest, ok := strings.CutPrefix(text, effectMarker); ok {
+						h.effectLine(fn, rest)
+						continue
+					}
+					h.readsLine(fn, strings.TrimPrefix(text, readsMarker))
 				}
 			}
 		}
@@ -481,6 +512,14 @@ func (h *hostPkg) load() {
 			for _, m := range tn.Type.(*Named).mlist {
 				mark(m)
 			}
+		}
+	}
+	for _, fn := range c.pkg.Funcs {
+		h.ambientUnvouched(fn)
+	}
+	for _, tn := range c.pkg.Types {
+		for _, m := range tn.Type.(*Named).mlist {
+			h.ambientUnvouched(m)
 		}
 	}
 }

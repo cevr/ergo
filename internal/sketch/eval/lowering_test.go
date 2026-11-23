@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"ergo.local/prototype/internal/ergobuild"
 	"ergo.local/prototype/internal/proclimit"
 	"ergo.local/prototype/internal/sketch/eval"
 	"ergo.local/prototype/internal/sketch/eval/evalgen"
@@ -119,7 +120,9 @@ func runsDiffer(got, want eval.Exit) string {
 func buildErgo(t *testing.T) string {
 	t.Helper()
 	exe := filepath.Join(t.TempDir(), "ergo")
-	cmd := exec.Command("go", "build", "-o", exe, "ergo.local/prototype/cmd/ergo")
+	// No VCS stamp: a stamp reads the whole checkout's state, which is no
+	// input of the test (the closure sweep).
+	cmd := ergobuild.Command(exe, "ergo.local/prototype/cmd/ergo", "-buildvcs=false")
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("go build ergo: %v\n%s", err, out)
 	}

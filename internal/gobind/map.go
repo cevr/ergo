@@ -20,9 +20,11 @@ import (
 	"strconv"
 	"strings"
 
+	"ergo.local/prototype/internal/gofacts"
 	"ergo.local/prototype/internal/sketch/check"
 	"ergo.local/prototype/internal/sketch/syntax"
 	v1 "ergo.local/prototype/runtime/v1"
+	"ergo.local/prototype/runtime/v1/hostfs"
 )
 
 // Kind is the kind of a Go declaration.
@@ -48,7 +50,44 @@ type Decl struct {
 	// Context: the first parameter is Go's context.Context, hidden in the
 	// Ergo signature; the lowering passes the calling task's context (IG10).
 	Context bool
+	// Reads are the Ergo binders of the parameters (a method's receiver
+	// included) that Go's escape analysis says the function only reads,
+	// on every platform: the binding's `// ergo:reads` line (Derive).
+	Reads []string
+	// Vouched are the parameters the reviewed table (internal/gofacts)
+	// vouches the function only reads where Go's analysis cannot see it:
+	// one `// ergo:reads p (vouched: reason)` line each. A vouched fact
+	// acts only on a current validated line of the ledger (LAWFFI LF2).
+	Vouched []Vouch
+	// Effect is the reason of the function's memory-only row
+	// (gofacts.Effects; np4f-plan GBX6), acting on its guard line: the
+	// binding writes no needs row and an `// ergo:effect none (vouched:
+	// <reason>)` line.
+	Effect string
+	// EffectFrom is the target of that row when a method Go promotes from
+	// an embedded field takes the declaring type's row (GB): the binding
+	// writes `// ergo:effect none from <EffectFrom> (vouched: <reason>)`.
+	EffectFrom string
+	// Host is the reason of the function's host row (gofacts.Hosts;
+	// HOST-ROW), acting on its guard line: the binding writes needs
+	// Ambient, not go.Foreign, and an `// ergo:effect ambient (vouched:
+	// <reason>)` line.
+	Host string
+	// Via is the Go function the binding calls in Go's function's place
+	// (ValueResults; HOST-ROW-3): one that returns values where Go's
+	// returns an interface, so reading the result needs no row. Empty
+	// for a declaration bound as Go writes it.
+	Via string
+	// Total: every platform proves the function total, no call of it
+	// panics (Derive's totalFact, total.go): the binding's
+	// `// ergo:total` line (GOBIND-TOTAL).
+	Total   bool
 	Refused string
+	// Writes is the binder of the parameter that Go writes in place
+	// (v1.GoWrites(); GBX2), or "". The Ergo signature returns that
+	// parameter's type: the call's value is the slice Go wrote, and the
+	// binding's `// ergo:writes` line names it.
+	Writes string
 	// Members are the refusals of a struct's fields and an interface's
 	// methods, by member name, for a type that maps.
 	Members []Member
@@ -56,10 +95,15 @@ type Decl struct {
 	// signature, a receiver, a defined type's underlying type); Lines
 	// are a struct's or an interface's members with their own refs.
 	// Close reads them; Render does not.
-	Refs    []string
-	Lines   []Line
-	refPkgs []*types.Package
+	Refs     []string
+	Lines    []Line
+	refPkgs  []*types.Package
+	readable []readable
 }
+
+// Vouch is a vouched `reads` fact: the parameter's Ergo binder and the
+// reviewer's reason.
+type Vouch struct{ Param, Reason string }
 
 // Line is one field or method of a mapped struct or interface.
 type Line struct {
@@ -73,8 +117,39 @@ type Member struct {
 }
 
 // Target is the extern target of d in package path: `net/url.Parse`,
-// `net/url.URL.Hostname`.
-func (d Decl) Target(path string) string { return path + "." + d.Name }
+// `net/url.URL.Hostname`, or d's Via.
+func (d Decl) Target(path string) string {
+	if d.Via != "" {
+		return d.Via
+	}
+	return path + "." + d.Name
+}
+
+// HostFS is the import path of the toolchain's Go package that gives a
+// file's metadata as values (runtime/v1/hostfs).
+const HostFS = hostfs.Path
+
+// ValueResults are the Go functions whose binding calls another in their
+// place (HOST-ROW-3): Go's returns fs.FileInfo or []fs.DirEntry, whose
+// methods any Go type may implement, so a row on them would vouch for
+// every implementation; the function it names returns structs of the
+// same values, read once on the implementation os returns. The named
+// function is bound and reviewed as any Go function is (a host row, its
+// guard), and every binding of Go's, std's or a user's, gets the same
+// one. Keyed by Go's target, valued by the one the binding calls.
+//
+// A method's entry (S2-FILE-B) names a function that takes the receiver
+// first: the binding is still the method, `func (f *File) Stat()
+// hostfs.Info`, and its target is that function, which the call runs as
+// hostfs.FileStat(f).
+var ValueResults = map[string]string{
+	"os.Stat":         HostFS + ".Stat",
+	"os.Lstat":        HostFS + ".Lstat",
+	"os.ReadDir":      HostFS + ".ReadDir",
+	"os.File.Stat":    HostFS + ".FileStat",
+	"os.File.ReadDir": HostFS + ".FileReadDir",
+	"os.File.Readdir": HostFS + ".FileReaddir",
+}
 
 // Qualifier spells a package other than the bound one in Ergo source: the
 // name the binding's import gives it.
@@ -83,15 +158,26 @@ type Qualifier func(*types.Package) string
 // Map maps one exported Go object of pkg by the table of
 // docs/spec/interop.md (Type mapping). For a method, obj is the method and
 // recv the named type whose method set holds it. q spells other packages.
-func Map(obj types.Object, recv *types.Named, q Qualifier) Decl {
-	m := &mapper{pkg: obj.Pkg(), q: q}
+// facts are the derived facts (Derive): a (*T, error) function binds its
+// pointer as go.Ref[T] only with their nonNilResult, else as
+// Option[go.Ref[T]].
+func Map(obj types.Object, recv *types.Named, q Qualifier, facts Facts) Decl {
+	return mapIn(obj.Pkg(), obj, recv, q, facts)
+}
+
+// mapIn is Map with obj's types spelled from the bound package home: a
+// type of obj's own package is qualified when home is another
+// (ValueResults). The target, and every row it reads, stay obj's.
+func mapIn(home *types.Package, obj types.Object, recv *types.Named, q Qualifier, facts Facts) Decl {
+	m := &mapper{pkg: obj.Pkg(), home: home, q: q, facts: facts}
 	if recv != nil {
-		m.pkg = recv.Obj().Pkg()
+		m.pkg, m.home = recv.Obj().Pkg(), recv.Obj().Pkg()
 		m.refs = []string{m.pkg.Path() + "." + recv.Obj().Name()}
 	}
 	d := m.decl(obj, recv)
 	if d.Refused == "" {
 		d.Refs = m.refs
+		d.readable = m.readable
 	}
 	d.refPkgs = m.refPkgs
 	return d
@@ -99,11 +185,77 @@ func Map(obj types.Object, recv *types.Named, q Qualifier) Decl {
 
 type mapper struct {
 	pkg *types.Package
-	q   Qualifier
+	// home is the package whose binding the declaration is written in:
+	// pkg, or os for a ValueResults function of hostfs.
+	home  *types.Package
+	q     Qualifier
+	facts Facts
 	// refs are the named types the Ergo text spells, "path.Name", and
 	// ".Map" for a prelude type (Close); refPkgs their packages.
 	refs    []string
 	refPkgs []*types.Package
+	// readable are the parameters of a function that may carry a derived
+	// `reads` fact (readsShape), set by funcDecl.
+	readable []readable
+	// writes is the binder of the parameter Go writes in place, set by
+	// funcDecl (Decl.Writes).
+	writes string
+	// effect is the reason of the memory-only row the last funcDecl
+	// bound by (GBX6), or "".
+	effect string
+	// effectFrom is the target of that row when it is not the bound
+	// method's own: the declaring type's, for a method Go promotes from an
+	// embedded field (GB); else "".
+	effectFrom string
+	// host is the reason of the host row the last funcDecl wrote
+	// (HOST-ROW), or "".
+	host string
+}
+
+// readable is a parameter, or a method's receiver, that may carry a
+// derived `reads` fact: its Go name, which Go's escape analysis prints,
+// and its binder in the Ergo signature, which the binding's
+// `// ergo:reads` line names.
+type readable struct{ goName, ergoName string }
+
+// readsShape reports a Go parameter type whose `reads` fact Go's escape
+// analysis can establish: a slice (or a type over one) whose elements
+// reach no map, interface, function or channel. Go's analysis does not
+// count a write into a map as a mutation (`m[k] = v`, `delete(m, k)` and
+// `m[k][0] = v` all print "does not escape, mutate, or call" at go1.27;
+// LF0's fixture), and it cannot follow an interface, a function value or a
+// channel, so a type that reaches one gets no fact.
+func readsShape(t types.Type) bool {
+	s, ok := types.Unalias(t).Underlying().(*types.Slice)
+	return ok && plainElem(s.Elem(), map[types.Type]bool{})
+}
+
+// plainElem reports a type that reaches no map, interface, function,
+// channel or unsafe pointer through its elements, fields and pointers.
+func plainElem(t types.Type, seen map[types.Type]bool) bool {
+	t = types.Unalias(t)
+	if seen[t] {
+		return true
+	}
+	seen[t] = true
+	switch u := t.Underlying().(type) {
+	case *types.Basic:
+		return u.Kind() != types.UnsafePointer
+	case *types.Slice:
+		return plainElem(u.Elem(), seen)
+	case *types.Array:
+		return plainElem(u.Elem(), seen)
+	case *types.Pointer:
+		return plainElem(u.Elem(), seen)
+	case *types.Struct:
+		for i := 0; i < u.NumFields(); i++ {
+			if !plainElem(u.Field(i).Type(), seen) {
+				return false
+			}
+		}
+		return true
+	}
+	return false
 }
 
 // prelude records a use of the prelude type name, which a type of the bound
@@ -178,7 +330,7 @@ func (m *mapper) decl(obj types.Object, recv *types.Named) Decl {
 			d.Refused = err.Error()
 			return d
 		}
-		d.Ergo, d.Variadic, d.Context = text, variadic, ctx
+		d.Ergo, d.Variadic, d.Context, d.Writes, d.Effect, d.EffectFrom, d.Host = text, variadic, ctx, m.writes, m.effect, m.effectFrom, m.host
 	case *types.TypeName:
 		d.Kind = Type
 		text, members, lines, err := m.typeDecl(o)
@@ -197,6 +349,18 @@ func (m *mapper) decl(obj types.Object, recv *types.Named) Decl {
 		d.Ergo = "let " + o.Name() + " " + t
 	case *types.Var:
 		d.Kind = Var
+		if v1.GoReadOnlyVars()[m.pkg.Path()+"."+o.Name()] != "" && !resourceType(o.Type()) && !isError(o.Type()) {
+			// A reviewed variable no Go code of its package writes after
+			// init (GBX3): a read-only let, a pointer never nil, so a
+			// go.Ref. The table holds no interface variable.
+			t, err := (&sigMapper{mapper: m, nonNil: true}).typ(o.Type(), atErrResult, false)
+			if err != nil {
+				d.Refused = err.Error()
+				return d
+			}
+			d.Ergo = "let " + o.Name() + " " + t
+			return d
+		}
 		if !isError(o.Type()) && !resourceType(o.Type()) {
 			d.Refused = "a Go variable is host state; call a function"
 			return d
@@ -234,10 +398,11 @@ func resourceType(t types.Type) bool {
 }
 
 // pure reports whether a member of the bound package is in the reviewed
-// pure tier: a package of v1.PureImports, minus v1.PureImportsExcept.
+// pure tier: a package of v1.PureImports whose guard line acts
+// (check.PureActs; LAWFFI LF2d), minus v1.PureImportsExcept().
 func (m *mapper) pure(name string) bool {
 	path := m.pkg.Path()
-	return slices.Contains(v1.PureImports, path) && !slices.Contains(v1.PureImportsExcept[path], name)
+	return check.PureActs(path) && !slices.Contains(v1.PureImportsExcept()[path], name)
 }
 
 func (m *mapper) needs(name string) string {
@@ -282,9 +447,10 @@ func (m *mapper) funcDecl(f *types.Func, recv *types.Named) (string, bool, bool,
 	// A first context.Context parameter is hidden (IG10), except in the
 	// context package itself, whose functions take a context as their
 	// subject (context.Cause(ctx)), not as the call's cancellation.
-	sm := &sigMapper{mapper: m, subst: subst, sync: v1.GoSyncCallbacks[target] != "", method: recv != nil,
+	sm := &sigMapper{mapper: m, subst: subst, sync: syncActs(target), method: recv != nil,
 		outerFails: n > 0 && isError(sig.Results().At(n-1).Type()),
-		ctx:        m.pkg.Path() != "context" && sig.Params().Len() > 0 && isContext(sig.Params().At(0).Type())}
+		ctx:        m.pkg.Path() != "context" && sig.Params().Len() > 0 && isContext(sig.Params().At(0).Type()),
+		nonNil:     m.facts[declTarget(f)][nonNilResult]}
 	params, results, fails, variadic, err := sm.signature(sig, false)
 	if err != nil {
 		return "", false, false, err
@@ -319,6 +485,28 @@ func (m *mapper) funcDecl(f *types.Func, recv *types.Named) (string, bool, bool,
 	for i := range params {
 		params[i].own = goResourceParam(sig.Params().At(i+first).Type()) && !v1.GoArgLent(target, i+off)
 	}
+	// A Go function that sorts or reverses its slice in place and returns
+	// nothing (the reviewed v1.GoWrites(); GBX2) returns the slice in Ergo:
+	// `let s = slices.Sort(s)`. The lowering passes Go the value the
+	// value rule gives it (a copy, or the dead local itself) and takes it
+	// back as the call's value.
+	// A function or method with results of its own (`(*os.File).Read`;
+	// HOST-ROW-3 slice 2) returns the written slice first, then Go's
+	// results: `func (f *File) Read(b []byte) ([]byte, int) fails
+	// go.Error`.
+	if w, ok := v1.GoWrites()[target]; ok && w.Reason != "" {
+		if i := w.Index; i >= 0 && i < len(params) && !(variadic && i == len(params)-1) && goSlice(sig.Params().At(i+first).Type()) {
+			switch {
+			case results == "":
+				results = params[i].typ
+			case strings.HasPrefix(results, "("):
+				results = "(" + params[i].typ + ", " + results[1:]
+			default:
+				results = "(" + params[i].typ + ", " + results + ")"
+			}
+			m.writes = params[i].name
+		}
+	}
 	var b strings.Builder
 	b.WriteString("func ")
 	if recv != nil {
@@ -338,11 +526,28 @@ func (m *mapper) funcDecl(f *types.Func, recv *types.Named) (string, bool, bool,
 				name = fmt.Sprintf("r%d", i)
 			}
 		}
+		// A method lends its receiver for the call (GB1): only the release
+		// (Close) and a method whose result may be the receiver itself,
+		// which would give the caller a second owner of one Go value,
+		// keep it. Any other result that holds a handle keeps the
+		// receiver alive instead (the checker's keeps rule, lend.go).
 		mode := ""
-		if goResourceParam(sig.Recv().Type()) && !v1.GoArgLent(target, 0) {
+		if goResourceParam(sig.Recv().Type()) && !v1.GoArgLent(target, 0) && keepsReceiver(f, sig, recv) {
 			mode = "own "
 		}
 		fmt.Fprintf(&b, "(%s %s%s) ", name, mode, rt)
+		if readsShape(r.Type()) && recv.TypeArgs().Len() == 0 && recv.TypeParams().Len() == 0 {
+			m.readable = append(m.readable, readable{r.Name(), name})
+		}
+	}
+	// A generic function's escape verdict is printed per instance shape,
+	// not per declaration, so it gets no fact (LAWFFI risk 3).
+	if sig.TypeParams().Len() == 0 && (recv == nil || recv.TypeParams().Len() == 0) {
+		for i, p := range params {
+			if v := sig.Params().At(i + first); readsShape(v.Type()) {
+				m.readable = append(m.readable, readable{v.Name(), p.name})
+			}
+		}
 	}
 	b.WriteString(f.Name())
 	if len(tparams) > 0 {
@@ -364,6 +569,24 @@ func (m *mapper) funcDecl(f *types.Func, recv *types.Named) (string, bool, bool,
 		// whatever its package (it needs the task, which a pure frame
 		// does not have).
 		needs = " needs go.Foreign"
+	}
+	m.effect, m.effectFrom, m.host = "", "", ""
+	if e, ok := gofacts.HostOf(target); ok && needs == " needs go.Foreign" && !sm.ctx && hostActs(target) {
+		// A host call charges Ambient, the authority to choose the host,
+		// not go.Foreign (HOST-ROW); the binding says why.
+		needs, m.host = " needs Ambient", e.Reason
+	}
+	// A method Go promotes from an embedded field is the field's method:
+	// its memory-only row is the declaring type's (GB), and the binding
+	// names that row with `from`.
+	row := declaredTarget(f, target)
+	if e, ok := gofacts.EffectOf(row); ok && needs != "" && !sm.ctx && effectActs(row) {
+		// A memory-only call needs no capability (GBX6): its row is
+		// what is left, and the binding says why.
+		needs, m.effect = "", e.Reason
+		if row != target {
+			m.effectFrom = row
+		}
 	}
 	if sm.usedNeeds {
 		if needs == "" {
@@ -411,6 +634,91 @@ func goResourceParam(t types.Type) bool {
 		return goResourceParam(t.Elem())
 	case *types.Map:
 		return goResourceParam(t.Elem())
+	}
+	return false
+}
+
+// keepsReceiver reports a method of the named type recv that keeps its
+// receiver (GB1; interop.md, Resources 5): the release, Close() or Close()
+// error, and, on a resource, a method whose result may hold the receiver
+// itself (mayHold), since the caller would then own one Go value twice and
+// release it twice. Every other method lends its receiver for the call.
+func keepsReceiver(f *types.Func, sig *types.Signature, recv *types.Named) bool {
+	if f.Name() == "Close" && releaseShape(f) {
+		return true
+	}
+	if !resourceType(types.NewPointer(recv)) {
+		return false
+	}
+	return resultsMayHold(sig, recv)
+}
+
+// resultsMayHold reports a result of sig, other than a last error, that may
+// hold a value of recv (mayHold).
+func resultsMayHold(sig *types.Signature, recv *types.Named) bool {
+	for i := 0; i < sig.Results().Len(); i++ {
+		if t := sig.Results().At(i).Type(); !isError(t) && mayHold(t, recv, map[types.Type]bool{}) {
+			return true
+		}
+	}
+	return false
+}
+
+// mayHold reports a Go type whose value may hold a value of recv: recv
+// itself or a pointer to it, an interface whose methods *recv has by name,
+// a type parameter, or a struct field, element or key that may. The
+// checker's alias rule reads the same shape from the binding
+// (check/hostclauses.go, hostMayHold).
+func mayHold(t types.Type, recv *types.Named, seen map[types.Type]bool) bool {
+	t = types.Unalias(t)
+	if seen[t] {
+		return false
+	}
+	seen[t] = true
+	if n, ok := t.(*types.Named); ok && n.Obj() == recv.Obj() {
+		return true
+	}
+	if _, ok := t.(*types.TypeParam); ok {
+		return true
+	}
+	if n, ok := t.(*types.Named); ok {
+		// A generic type's arguments (iter.Seq[Value] yields Values): the
+		// checker reads a binding's Seq[Value] by its arguments too.
+		for i := 0; i < n.TypeArgs().Len(); i++ {
+			if mayHold(n.TypeArgs().At(i), recv, seen) {
+				return true
+			}
+		}
+	}
+	switch u := t.Underlying().(type) {
+	case *types.Pointer:
+		return mayHold(u.Elem(), recv, seen)
+	case *types.Interface:
+		// recv may stand in an interface whose methods its method set has
+		// by name (the checker reads names only: hostMayHold); an empty
+		// interface holds anything.
+		ms := types.NewMethodSet(types.NewPointer(recv))
+		if types.IsInterface(recv) {
+			ms = types.NewMethodSet(recv)
+		}
+		for i := 0; i < u.NumMethods(); i++ {
+			if ms.Lookup(u.Method(i).Pkg(), u.Method(i).Name()) == nil {
+				return false
+			}
+		}
+		return true
+	case *types.Slice:
+		return mayHold(u.Elem(), recv, seen)
+	case *types.Array:
+		return mayHold(u.Elem(), recv, seen)
+	case *types.Map:
+		return mayHold(u.Key(), recv, seen) || mayHold(u.Elem(), recv, seen)
+	case *types.Struct:
+		for i := 0; i < u.NumFields(); i++ {
+			if u.Field(i).Exported() && mayHold(u.Field(i).Type(), recv, seen) {
+				return true
+			}
+		}
 	}
 	return false
 }
@@ -493,7 +801,7 @@ func binder(name string) bool {
 type sigMapper struct {
 	*mapper
 	subst map[*types.TypeParam]types.Type
-	// sync: the function is in v1.GoSyncCallbacks; method: it is a
+	// sync: the function is in v1.GoSyncCallbacks(); method: it is a
 	// method (row-free callbacks); outerFails: its last result is error.
 	// usedFails and usedNeeds record a callback that took the row
 	// parameters.
@@ -502,6 +810,29 @@ type sigMapper struct {
 	// ctx: the first parameter is context.Context, which the Ergo
 	// signature hides (IG10); the callers pass the task's context.
 	ctx bool
+	// nonNil: the pointer beside the last error is proven non-nil when
+	// the error is nil (Derive's nonNilResult, or a reviewed read-only
+	// variable), so it binds as go.Ref, not Option[go.Ref].
+	nonNil bool
+}
+
+// declTarget is the extern target of the Go declaration of f, by the type
+// that declares a method (a promoted method's facts are its declaring
+// type's), "" for a method of no named type.
+func declTarget(f *types.Func) string {
+	sig := f.Type().(*types.Signature)
+	if sig.Recv() == nil {
+		return f.Pkg().Path() + "." + f.Name()
+	}
+	t := sig.Recv().Type()
+	if p, ok := t.(*types.Pointer); ok {
+		t = p.Elem()
+	}
+	n, ok := types.Unalias(t).(*types.Named)
+	if !ok {
+		return ""
+	}
+	return n.Obj().Pkg().Path() + "." + n.Obj().Name() + "." + f.Name()
 }
 
 // isContext reports Go's context.Context.
@@ -607,6 +938,9 @@ func (m *sigMapper) typ(t types.Type, at pos, cb bool) (string, error) {
 		if err != nil {
 			return "", err
 		}
+		if k == "go.Any" {
+			return "", refuse("Ergo compares no go.Any, so a go.Any keys no Map")
+		}
 		v, err := m.typ(t.Elem(), atInner, cb)
 		if err != nil {
 			return "", err
@@ -629,7 +963,9 @@ func (m *sigMapper) typ(t types.Type, at pos, cb bool) (string, error) {
 		return "", refuse("Ergo has no channels (196c); wrap the Go channel in a Go function of your module, or use std queue")
 	case *types.Interface:
 		if t.Empty() {
-			return "", refuse("Ergo has no any; an interface{} parameter or result hides the host type")
+			// GB2: Go's empty interface is go.Any; a value with a Go form
+			// goes in, and go.As[T] takes one out (interop.md, Go any).
+			return "go.Any", nil
 		}
 		return "", refuse("an unnamed interface type")
 	case *types.Struct:
@@ -698,6 +1034,20 @@ func (m *sigMapper) callback(sig *types.Signature) (string, error) {
 	return s, nil
 }
 
+// goSlice reports a Go slice type, or a type over one.
+func goSlice(t types.Type) bool {
+	if tp, ok := types.Unalias(t).(*types.TypeParam); ok {
+		t = tp.Constraint() // S ~[]E: its core type is the slice
+		if iface, ok := t.Underlying().(*types.Interface); ok && iface.NumEmbeddeds() == 1 {
+			if u, ok := iface.EmbeddedType(0).(*types.Union); ok && u.Len() == 1 {
+				t = u.Term(0).Type()
+			}
+		}
+	}
+	_, ok := types.Unalias(t).Underlying().(*types.Slice)
+	return ok
+}
+
 // goHoldsShared reports a Go type whose value shares memory when copied: a
 // slice or a Map, a type defined over one, or an array of such. A struct
 // is a host type, which crosses as it is.
@@ -762,15 +1112,16 @@ func (m *sigMapper) named(n *types.Named, at pos, cb bool) (string, error) {
 func (m *sigMapper) spell(obj *types.TypeName) string {
 	m.refs = append(m.refs, obj.Pkg().Path()+"."+obj.Name())
 	m.refPkgs = append(m.refPkgs, obj.Pkg())
-	if obj.Pkg() == m.pkg {
+	if obj.Pkg() == m.home {
 		return obj.Name()
 	}
 	return m.q(obj.Pkg()) + "." + obj.Name()
 }
 
 // pointer maps *S, S a named non-interface type: a borrow *S as a
-// parameter, go.Ref[S] as the one result beside an error (nil there is a
-// defect), Option[go.Ref[S]] as another result or a field (q32, q38).
+// parameter, go.Ref[S] as the one result beside an error where the
+// binder proves it non-nil when the error is (nonNil; GOBIND-NIL),
+// Option[go.Ref[S]] as any other result or a field (q32, q38).
 func (m *sigMapper) pointer(p *types.Pointer, at pos, cb bool) (string, error) {
 	n, ok := types.Unalias(p.Elem()).(*types.Named)
 	if !ok {
@@ -793,7 +1144,9 @@ func (m *sigMapper) pointer(p *types.Pointer, at pos, cb bool) (string, error) {
 	case atParam:
 		return "*" + s, nil
 	case atErrResult:
-		return "go.Ref[" + s + "]", nil
+		if m.nonNil {
+			return "go.Ref[" + s + "]", nil
+		}
 	}
 	m.prelude("Option")
 	return "Option[go.Ref[" + s + "]]", nil
@@ -838,7 +1191,7 @@ func typeRefusal(obj *types.TypeName) string {
 			return "an interface with no exported method"
 		}
 	case *types.Slice, *types.Map, *types.Array:
-		m := &sigMapper{mapper: &mapper{pkg: obj.Pkg(), q: func(p *types.Package) string { return p.Name() }}}
+		m := &sigMapper{mapper: &mapper{pkg: obj.Pkg(), home: obj.Pkg(), q: func(p *types.Package) string { return p.Name() }}}
 		if _, err := m.typ(u, atInner, false); err != nil {
 			return err.Error()
 		}
@@ -926,13 +1279,14 @@ func (m *mapper) typeDecl(obj *types.TypeName) (string, []Member, []Line, error)
 			}
 			target := m.pkg.Path() + "." + obj.Name() + "." + f.Name()
 			fsig := f.Type().(*types.Signature)
-			kept := false
 			for j := range params {
 				params[j].own = goResourceParam(fsig.Params().At(j).Type()) && !v1.GoArgLent(target, j)
-				kept = kept || params[j].own
 			}
 			line := f.Name() + paramList(params)
-			if !kept && !v1.GoArgLent(target, -1) {
+			// An operation lends its receiver (GB1), as a method does: only
+			// the release and, on a resource, one whose result may hold
+			// the receiver keep it.
+			if !v1.GoArgLent(target, -1) && (f.Name() == "Close" && releaseShape(f) || resourceType(n) && resultsMayHold(fsig, n)) {
 				line = "own " + line // the operation keeps its receiver
 			}
 			if results != "" {
@@ -1032,4 +1386,47 @@ func (m *mapper) constType(c *types.Const) (string, error) {
 		return "complex128", nil
 	}
 	return "", refuse("an untyped %s constant", b.Name())
+}
+
+// syncActs reports a function whose callbacks the reviewed table
+// v1.GoSyncCallbacks() lists as synchronous, with its guard line acting
+// (check.SyncActs; LAWFFI LF2d).
+func syncActs(target string) bool {
+	ok, _, _ := check.SyncActs(target)
+	return ok
+}
+
+// hostActs reports a function whose host row acts (check.HostActs;
+// HOST-ROW).
+func hostActs(target string) bool {
+	ok, _, _ := check.HostActs(target)
+	return ok
+}
+
+// declaredTarget is the target of f where Go declares it: for a method,
+// its own receiver type's (`sync/atomic.Int64.Add`), which differs from
+// target, the bound type's, when Go promotes f from an embedded field
+// (GB). A function, or a method whose receiver is not a named type, is
+// target itself.
+func declaredTarget(f *types.Func, target string) string {
+	sig, ok := f.Origin().Type().(*types.Signature)
+	if !ok || sig.Recv() == nil || f.Pkg() == nil {
+		return target
+	}
+	t := sig.Recv().Type()
+	if p, ok := t.(*types.Pointer); ok {
+		t = p.Elem()
+	}
+	n, ok := t.(*types.Named)
+	if !ok {
+		return target
+	}
+	return f.Pkg().Path() + "." + n.Obj().Name() + "." + f.Name()
+}
+
+// effectActs reports a function whose memory-only row acts
+// (check.EffectActs; np4f-plan GBX6).
+func effectActs(target string) bool {
+	ok, _, _ := check.EffectActs(target)
+	return ok
 }
