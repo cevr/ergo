@@ -46,7 +46,7 @@ func read(args []string) Option[Config] fails os.Exit needs io.Stdout {
 	let set = Set()
 	let v = flag.Parse(set, args[1:]) catch {
 	case err:
-		try flag.Exit(err, flag.Usage(set))
+		try flag.Exit(err, flag.UsageText(set))
 		return None
 	}
 	if Workers.Get(v) < 1 || Turns.Get(v) < 0 || TickMs.Get(v) < 1 || TtlMs.Get(v) < 1 || Writes.Get(v) < 1 || Pause.Get(v) < 0 {
