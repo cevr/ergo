@@ -337,6 +337,17 @@ func registerNativespure(t nativeTables) {
 		}
 		return d, nil
 	})
+	// http.DecodePath is runtime/v1 HTTPDecodePath: url.PathUnescape, a
+	// malformed escape BadEscape (HTTP-SIGNED-CREDENTIAL: a signing law
+	// and sigv4's query decode it at check time).
+	t.reads["http.DecodePath"] = "string"
+	pureFail(natives, "http.DecodePath", func(fn *check.Func, a []Value) (Value, Value) {
+		p, err := url.PathUnescape(str(a[0]))
+		if err != nil {
+			return nil, stdRecord(fn, "BadEscape", map[string]Value{"Raw": a[0]})
+		}
+		return p, nil
+	})
 
 	// Go's functions over the read-only Go variables std passes (goVars):
 	// crc32.Update with IEEETable, and EncodeToString of base64's

@@ -474,10 +474,14 @@ const randSeedHi = 0x45_72_67_6f_52_61_6e_64
 // collNatives are the natives of the operations of the built-in types
 // (check.CollOpOf, PRIM-4), by operation, never by a declaration's name:
 // each runs as the std function it was before it became an operation.
-// Of the builder operations only Grow has one (std http's ParseQuery
-// calls it); the others have none, as their std helpers had none.
+// The builder's appends run as the natives MX-EVBUILDER gave its helpers,
+// so a law over a strings.Builder (url's escapes, a signer's canonical
+// text) runs at check time (HTTP-SIGNED-CREDENTIAL).
 var collNatives = sync.OnceValue(func() map[check.CollOp]string {
 	return map[check.CollOp]string{
+		check.CollAppendString: "strings.builderAppend",
+		check.CollAppendBytes:  "strings.builderAppendBytes",
+		check.CollAppendFrom:   "strings.builderAppendFrom",
 		check.CollTakeAt:     "slices.Take",
 		check.CollSlice:      "slices.Slice",
 		check.CollClone:      "maps.Clone",
