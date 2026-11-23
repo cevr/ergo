@@ -344,6 +344,24 @@ func (e *encoder) encPtrDeclStmt(v *DeclStmt) {
 	e.uint(e.id(v))
 }
 
+func (e *encoder) encFieldsEndsClause(v *EndsClause) {
+	e.encPos(v.Ends)
+	e.encPos(v.Lparen)
+	e.encPtrIdent(v.Finish)
+	e.encPtrIdent(v.Abort)
+	e.encPos(v.Rparen)
+}
+
+func (e *encoder) encEndsClause(v EndsClause) { e.encFieldsEndsClause(&v) }
+
+func (e *encoder) encPtrEndsClause(v *EndsClause) {
+	if v == nil {
+		e.uint(0)
+		return
+	}
+	e.uint(e.id(v))
+}
+
 func (e *encoder) encFieldsErrorRow(v *ErrorRow) {
 	e.encPos(v.Error)
 	e.encT2(v.Types)
@@ -396,6 +414,8 @@ func (e *encoder) encFieldsField(v *Field) {
 	e.encPtrBasicLit(v.Key)
 	e.encPos(v.Any)
 	e.encPos(v.Lent)
+	e.encPtrIdent(v.LentOrigin)
+	e.encPtrEndsClause(v.Ends)
 	e.encT4(v.Include)
 	e.encPos(v.Dots)
 	e.encPos(v.WherePos)
@@ -1505,106 +1525,108 @@ func objTag(x any) uint64 {
 		return 19
 	case *DeclStmt:
 		return 20
-	case *ErrorRow:
+	case *EndsClause:
 		return 21
-	case *ExprStmt:
+	case *ErrorRow:
 		return 22
-	case *ExternSpec:
+	case *ExprStmt:
 		return 23
-	case *Field:
+	case *ExternSpec:
 		return 24
-	case *FieldList:
+	case *Field:
 		return 25
-	case *File:
+	case *FieldList:
 		return 26
-	case *ForStmt:
+	case *File:
 		return 27
-	case *FuncDecl:
+	case *ForStmt:
 		return 28
-	case *FuncLit:
+	case *FuncDecl:
 		return 29
-	case *FuncType:
+	case *FuncLit:
 		return 30
-	case *Ident:
+	case *FuncType:
 		return 31
-	case *IfStmt:
+	case *Ident:
 		return 32
-	case *ImportDecl:
+	case *IfStmt:
 		return 33
-	case *ImportSpec:
+	case *ImportDecl:
 		return 34
-	case *IndexExpr:
+	case *ImportSpec:
 		return 35
-	case *InterfaceType:
+	case *IndexExpr:
 		return 36
-	case *InterpolatedString:
+	case *InterfaceType:
 		return 37
-	case *KeyValueExpr:
+	case *InterpolatedString:
 		return 38
-	case *LawDecl:
+	case *KeyValueExpr:
 		return 39
-	case *LawEquation:
+	case *LawDecl:
 		return 40
-	case *LawReach:
+	case *LawEquation:
 		return 41
-	case *LawRewrite:
+	case *LawReach:
 		return 42
-	case *MachineEntry:
+	case *LawRewrite:
 		return 43
-	case *MachineType:
+	case *MachineEntry:
 		return 44
-	case *MapType:
+	case *MachineType:
 		return 45
-	case *NeedsClause:
+	case *MapType:
 		return 46
-	case *OrPattern:
+	case *NeedsClause:
 		return 47
-	case *ParenExpr:
+	case *OrPattern:
 		return 48
-	case *ProvidesClause:
+	case *ParenExpr:
 		return 49
-	case *RangeStmt:
+	case *ProvidesClause:
 		return 50
-	case *ReturnStmt:
+	case *RangeStmt:
 		return 51
-	case *SelectorExpr:
+	case *ReturnStmt:
 		return 52
-	case *SkipStmt:
+	case *SelectorExpr:
 		return 53
-	case *SliceExpr:
+	case *SkipStmt:
 		return 54
-	case *StarExpr:
+	case *SliceExpr:
 		return 55
-	case *StructType:
+	case *StarExpr:
 		return 56
-	case *SwitchStmt:
+	case *StructType:
 		return 57
-	case *TakesClause:
+	case *SwitchStmt:
 		return 58
-	case *TestDecl:
+	case *TakesClause:
 		return 59
-	case *TryExpr:
+	case *TestDecl:
 		return 60
-	case *TupleExpr:
+	case *TryExpr:
 		return 61
-	case *TypeDecl:
+	case *TupleExpr:
 		return 62
-	case *TypeGuard:
+	case *TypeDecl:
 		return 63
-	case *TypeSwitchStmt:
+	case *TypeGuard:
 		return 64
-	case *TypeTerm:
+	case *TypeSwitchStmt:
 		return 65
-	case *UnaryExpr:
+	case *TypeTerm:
 		return 66
-	case *VarDecl:
+	case *UnaryExpr:
 		return 67
-	case *VarSpec:
+	case *VarDecl:
 		return 68
-	case *VariantSpec:
+	case *VarSpec:
 		return 69
-	case *Word:
+	case *VariantSpec:
 		return 70
+	case *Word:
+		return 71
 	}
 	return 0
 }
@@ -1652,6 +1674,8 @@ func (e *encoder) encObj(x any) {
 		e.encFieldsContextLit(x)
 	case *DeclStmt:
 		e.encFieldsDeclStmt(x)
+	case *EndsClause:
+		e.encFieldsEndsClause(x)
 	case *ErrorRow:
 		e.encFieldsErrorRow(x)
 	case *ExprStmt:
@@ -2156,6 +2180,27 @@ func (d *decoder) decPtrDeclStmt() *DeclStmt {
 	return x.(*DeclStmt)
 }
 
+func (d *decoder) decFieldsEndsClause(v *EndsClause) {
+	v.Ends = d.decPos()
+	v.Lparen = d.decPos()
+	v.Finish = d.decPtrIdent()
+	v.Abort = d.decPtrIdent()
+	v.Rparen = d.decPos()
+}
+
+func (d *decoder) decEndsClause() (v EndsClause) {
+	d.decFieldsEndsClause(&v)
+	return v
+}
+
+func (d *decoder) decPtrEndsClause() *EndsClause {
+	x := d.obj(d.uint())
+	if x == nil {
+		return nil
+	}
+	return x.(*EndsClause)
+}
+
 func (d *decoder) decFieldsErrorRow(v *ErrorRow) {
 	v.Error = d.decPos()
 	v.Types = d.decT2()
@@ -2217,6 +2262,8 @@ func (d *decoder) decFieldsField(v *Field) {
 	v.Key = d.decPtrBasicLit()
 	v.Any = d.decPos()
 	v.Lent = d.decPos()
+	v.LentOrigin = d.decPtrIdent()
+	v.Ends = d.decPtrEndsClause()
 	v.Include = d.decT4()
 	v.Dots = d.decPos()
 	v.WherePos = d.decPos()
@@ -3487,104 +3534,106 @@ func newObj(tag uint64) any {
 	case 20:
 		return new(DeclStmt)
 	case 21:
-		return new(ErrorRow)
+		return new(EndsClause)
 	case 22:
-		return new(ExprStmt)
+		return new(ErrorRow)
 	case 23:
-		return new(ExternSpec)
+		return new(ExprStmt)
 	case 24:
-		return new(Field)
+		return new(ExternSpec)
 	case 25:
-		return new(FieldList)
+		return new(Field)
 	case 26:
-		return new(File)
+		return new(FieldList)
 	case 27:
-		return new(ForStmt)
+		return new(File)
 	case 28:
-		return new(FuncDecl)
+		return new(ForStmt)
 	case 29:
-		return new(FuncLit)
+		return new(FuncDecl)
 	case 30:
-		return new(FuncType)
+		return new(FuncLit)
 	case 31:
-		return new(Ident)
+		return new(FuncType)
 	case 32:
-		return new(IfStmt)
+		return new(Ident)
 	case 33:
-		return new(ImportDecl)
+		return new(IfStmt)
 	case 34:
-		return new(ImportSpec)
+		return new(ImportDecl)
 	case 35:
-		return new(IndexExpr)
+		return new(ImportSpec)
 	case 36:
-		return new(InterfaceType)
+		return new(IndexExpr)
 	case 37:
-		return new(InterpolatedString)
+		return new(InterfaceType)
 	case 38:
-		return new(KeyValueExpr)
+		return new(InterpolatedString)
 	case 39:
-		return new(LawDecl)
+		return new(KeyValueExpr)
 	case 40:
-		return new(LawEquation)
+		return new(LawDecl)
 	case 41:
-		return new(LawReach)
+		return new(LawEquation)
 	case 42:
-		return new(LawRewrite)
+		return new(LawReach)
 	case 43:
-		return new(MachineEntry)
+		return new(LawRewrite)
 	case 44:
-		return new(MachineType)
+		return new(MachineEntry)
 	case 45:
-		return new(MapType)
+		return new(MachineType)
 	case 46:
-		return new(NeedsClause)
+		return new(MapType)
 	case 47:
-		return new(OrPattern)
+		return new(NeedsClause)
 	case 48:
-		return new(ParenExpr)
+		return new(OrPattern)
 	case 49:
-		return new(ProvidesClause)
+		return new(ParenExpr)
 	case 50:
-		return new(RangeStmt)
+		return new(ProvidesClause)
 	case 51:
-		return new(ReturnStmt)
+		return new(RangeStmt)
 	case 52:
-		return new(SelectorExpr)
+		return new(ReturnStmt)
 	case 53:
-		return new(SkipStmt)
+		return new(SelectorExpr)
 	case 54:
-		return new(SliceExpr)
+		return new(SkipStmt)
 	case 55:
-		return new(StarExpr)
+		return new(SliceExpr)
 	case 56:
-		return new(StructType)
+		return new(StarExpr)
 	case 57:
-		return new(SwitchStmt)
+		return new(StructType)
 	case 58:
-		return new(TakesClause)
+		return new(SwitchStmt)
 	case 59:
-		return new(TestDecl)
+		return new(TakesClause)
 	case 60:
-		return new(TryExpr)
+		return new(TestDecl)
 	case 61:
-		return new(TupleExpr)
+		return new(TryExpr)
 	case 62:
-		return new(TypeDecl)
+		return new(TupleExpr)
 	case 63:
-		return new(TypeGuard)
+		return new(TypeDecl)
 	case 64:
-		return new(TypeSwitchStmt)
+		return new(TypeGuard)
 	case 65:
-		return new(TypeTerm)
+		return new(TypeSwitchStmt)
 	case 66:
-		return new(UnaryExpr)
+		return new(TypeTerm)
 	case 67:
-		return new(VarDecl)
+		return new(UnaryExpr)
 	case 68:
-		return new(VarSpec)
+		return new(VarDecl)
 	case 69:
-		return new(VariantSpec)
+		return new(VarSpec)
 	case 70:
+		return new(VariantSpec)
+	case 71:
 		return new(Word)
 	}
 	return nil
@@ -3633,6 +3682,8 @@ func (d *decoder) decObj(x any) {
 		d.decFieldsContextLit(x)
 	case *DeclStmt:
 		d.decFieldsDeclStmt(x)
+	case *EndsClause:
+		d.decFieldsEndsClause(x)
 	case *ErrorRow:
 		d.decFieldsErrorRow(x)
 	case *ExprStmt:

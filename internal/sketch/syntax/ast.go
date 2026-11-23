@@ -354,10 +354,20 @@ type Field struct {
 	Type  Expr
 	Key   *BasicLit // optional record field key, independent of the codec format
 	Any   Pos
-	// Lent is the position of a type parameter's `lent` written before
-	// its constraint, `[T lent Counter]`, or NoPos. lent is gone (MODES-4):
-	// the parser keeps it for ergo fix, and the checker refuses it.
-	Lent    Pos
+	// Lent is the position of the mode word lent before a field's type,
+	// or 0 when there is none (a field never starts a file): a parameter's or a result's LendMode (grammar.md,
+	// LendMode; LENT-RESULT LR-01), after its pure and own, or a type
+	// parameter's `lent` before its constraint, `[T lent Counter]`,
+	// which is gone (MODES-4): the parser keeps that one for ergo fix, and
+	// the checker refuses it.
+	Lent Pos
+	// LentOrigin is a LendMode's `(p)`, the parameter p whose input
+	// place the value depends on, or nil for the bare mode (the
+	// operation's receiver, on a result).
+	LentOrigin *Ident
+	// Ends is a result's `ends (Finish, Abort)` (grammar.md, EndsClause),
+	// or nil.
+	Ends    *EndsClause
 	Include bool
 	Dots    Pos
 	// WherePos and Where are a law parameter's `where P` (types.md,
@@ -401,9 +411,15 @@ func (f *Field) Pos() Pos {
 	if len(f.Names) > 0 {
 		return f.Names[0].Pos()
 	}
+	if f.Lent > 0 {
+		return f.Lent
+	}
 	return f.Type.Pos()
 }
 func (f *Field) End() Pos {
+	if f.Ends != nil {
+		return f.Ends.End()
+	}
 	if f.Key != nil {
 		return f.Key.End()
 	}

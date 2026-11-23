@@ -229,6 +229,12 @@ func node(d mut dumper, depth int, id dense.ID[syntax.Node]) {
 		opt(d, c, x.Type)
 		opt(d, c, x.Key)
 		opt(d, c, x.Where)
+		opt(d, c, x.LentOrigin)
+		opt(d, c, x.Ends)
+	case syntax.EndsClause as x:
+		line(d, depth, "EndsClause "+a+" Lparen="+itoa(tp(d, x.Ends+1))+" Rparen="+itoa(tp(d, syntax.NameOf(d.p.Tree, x.Abort).Tok+1)))
+		node(d, c, x.Finish)
+		node(d, c, x.Abort)
 	case syntax.FieldList as x:
 		line(d, depth, "FieldList "+a+" Opening="+itoa(tp(d, x.Opening))+" Closing="+itoa(tp(d, x.Closing)))
 		list(d, c, x.List)

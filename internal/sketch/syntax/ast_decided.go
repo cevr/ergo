@@ -280,6 +280,22 @@ func (v *VariantSpec) Pos() Pos { return v.Name.Pos() }
 func (v *VariantSpec) End() Pos { return v.Fields.End() }
 func (*VariantSpec) exprNode()  {}
 
+// EndsClause is a result's `ends (Finish, Abort)` (grammar.md,
+// EndsClause; LENT-RESULT LR-02): the provider's two hooks that a with
+// runs when the scope of the lent result ends, Finish on a fallthrough or
+// return and Abort on a failure, defect or stop. The names refer to
+// operations of the provider, not to values: Inspect does not visit them.
+type EndsClause struct {
+	Ends   Pos
+	Lparen Pos
+	Finish *Ident
+	Abort  *Ident
+	Rparen Pos
+}
+
+func (e *EndsClause) Pos() Pos { return e.Ends }
+func (e *EndsClause) End() Pos { return e.Rparen + 1 }
+
 // AsPattern is `P as name`: it matches P and binds the matched value,
 // narrowed to P's type, to name (#196, ninth round).
 type AsPattern struct {

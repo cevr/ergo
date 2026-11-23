@@ -9,6 +9,7 @@ import compiler/check/infer
 import compiler/check/store
 import compiler/syntax
 import dense
+import slices
 import strconv
 import strings
 
@@ -1020,6 +1021,10 @@ func paramType(s mut store.Store, e Env, fd syntax.Field, x dense.ID[syntax.Node
 // capability row.
 func signature(s mut store.Store, e Env, ft syntax.FuncType) dense.ID[store.TKey] {
 	let mut params = []dense.ID[store.TKey]{}
+	// The lend facts (TSigLend): the lent parameters, by index, and the
+	// parameters' names, which a lent(p) result names.
+	let mut lent = ""
+	let mut names = []string{}
 	if syntax.KindOf(e.p.Tree, ft.Params) == syntax.KFieldList {
 		let fl = syntax.FieldListOf(e.p.Tree, ft.Params).List
 		for i in 0..syntax.Len(fl) {
@@ -1035,11 +1040,18 @@ func signature(s mut store.Store, e Env, ft syntax.FuncType) dense.ID[store.TKey
 				invalidType(s)
 			}
 			let n = syntax.Len(fd.Names)
-			for _ in 0..(if n == 0 { 1 } else { n }) {
+			for j in 0..(if n == 0 { 1 } else { n }) {
+				if dense.Unpack(fd.Lent) != None {
+					lent = lent + "\(len(params))."
+				}
+				names = names.Append(if n == 0 { "_" } else { nameText(e.p, syntax.Item(e.p.Tree, fd.Names, j)) })
 				params = params.Append(t)
 			}
 		}
 	}
+	let mut origin = "n"
+	let mut finish = ""
+	let mut abort = ""
 	let mut result = store.TTuple(s, []dense.ID[store.TKey]{})
 	let mut errs = store.TRow(s, []dense.ID[store.TKey]{})
 	match dense.Unpack(ft.Results) {
@@ -1057,6 +1069,11 @@ func signature(s mut store.Store, e Env, ft syntax.FuncType) dense.ID[store.TKey
 						errs = row(s, e, listIDs(e.p, syntax.ErrorRowOf(e.p.Tree, ty.Value).Types), false)
 					} else {
 						result = Resolve(s, e, ty.Value)
+						let rf = syntax.FieldOf(e.p.Tree, f)
+						let (o, fh, ah) = resultLend(e.p, rf, names)
+						origin = o
+						finish = fh
+						abort = ah
 					}
 				case None:
 				}
@@ -1072,7 +1089,42 @@ func signature(s mut store.Store, e Env, ft syntax.FuncType) dense.ID[store.TKey
 		}
 	case None:
 	}
-	store.TSig(s, params, result, errs, uses)
+	let facts = if lent == "" && origin == "n" { "" } else { lent + ";" + origin + ";" + finish + ";" + abort }
+	store.TSigLend(s, params, result, errs, uses, facts)
+}
+
+// resultLend is a result field's lend facts (TSigLend): its origin, "n"
+// when it is not lent, -1 for a bare lent (the operation's receiver),
+// else the position, from 1, of the parameter lent(p) names, which must be one
+// ("n" otherwise: the refusal is S104's, LendRefusals); and its end
+// pair's names, empty without ends.
+func resultLend(p syntax.Parsed, rf syntax.Field, names []string) (string, string, string) {
+	if dense.Unpack(rf.Lent) == None {
+		return ("n", "", "")
+	}
+	let mut origin = "-1"
+	match dense.Unpack(rf.LentOrigin) {
+	case Some[dense.ID[syntax.Node]] as o:
+		let at = slices.Index(names, nameText(p, o.Value))
+		if at < 0 || nameText(p, o.Value) == "_" {
+			return ("n", "", "")
+		}
+		origin = "\(at + 1)"
+	case None:
+	}
+	match dense.Unpack(rf.Ends) {
+	case Some[dense.ID[syntax.Node]] as en:
+		if syntax.KindOf(p.Tree, en.Value) == syntax.KEndsClause {
+			let ec = syntax.EndsClauseOf(p.Tree, en.Value)
+			let f = nameText(p, ec.Finish)
+			let a = nameText(p, ec.Abort)
+			if f != a {
+				return (origin, f, a)
+			}
+		}
+	case None:
+	}
+	(origin, "", "")
 }
 
 // Printing, as the Go checker's Type.String prints: local names are
@@ -1164,17 +1216,43 @@ func Text(s store.Store, n Names, t dense.ID[store.TKey]) string {
 	}
 	if k == store.KSig {
 		let np = len(ops) - 3
-		let mut b = "func(" + joined(s, n, ops[0:np], ", ") + ")"
+		let facts = strings.Split(store.LendFacts(s, t), ";")
+		let lent = if len(facts) == 4 { strings.Split(facts[0], ".") } else { []string{} }
+		let mut ps = []string{}
+		for i, op in ops[0:np] {
+			// A lent parameter prints its mode after own or entry, before
+			// its type, as the Go checker's Signature.String does.
+			let mark = if slices.Contains(lent, "\(i)") { "lent " } else { "" }
+			let ok = store.KindOfType(s, op)
+			if ok == store.KOwn {
+				ps = ps.Append("own " + mark + Text(s, n, store.OperandsOf(s, op)[0]))
+			} else if ok == store.KEntry {
+				ps = ps.Append("entry " + mark + Text(s, n, store.OperandsOf(s, op)[0]))
+			} else {
+				ps = ps.Append(mark + Text(s, n, op))
+			}
+		}
+		let mut b = "func(" + strings.Join(ps, ", ") + ")"
 		let res = ops[np]
+		// A lent result prints its mode before its type and its end pair
+		// after it: lent(#i) names the i-th parameter.
+		let mut mode = ""
+		let mut pair = ""
+		if len(facts) == 4 && facts[1] != "n" {
+			mode = if facts[1] == "-1" { "lent " } else { "lent(#" + facts[1] + ") " }
+			if facts[2] != "" {
+				pair = " ends (" + facts[2] + ", " + facts[3] + ")"
+			}
+		}
 		if store.KindOfType(s, res) == store.KTuple {
 			let rs = store.OperandsOf(s, res)
 			if len(rs) == 1 {
-				b = b + " " + Text(s, n, rs[0])
+				b = b + " " + mode + Text(s, n, rs[0]) + pair
 			} else if len(rs) > 1 {
 				b = b + " " + Text(s, n, res)
 			}
 		} else {
-			b = b + " " + Text(s, n, res)
+			b = b + " " + mode + Text(s, n, res) + pair
 		}
 		let errs = rowText(s, n, store.OperandsOf(s, ops[np+1]), " | ")
 		if errs != "" {

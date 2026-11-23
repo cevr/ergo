@@ -1248,6 +1248,9 @@ func (c *checker) interfaceType(spec *syntax.InterfaceType, ctx *typeCtx, owner 
 		c.def(name, m)
 		c.defParams(ft, sig)
 	}
+	// A lent operation's end pair names two operations of the type
+	// (types.md, Borrows 9).
+	c.opHooks(spec, it)
 	// Sorted once, here, for identity (intern.go shape; round 11 M3).
 	it.byName = slices.Clone(it.Methods)
 	slices.SortStableFunc(it.byName, func(a, b *Method) int { return strings.Compare(a.Name, b.Name) })
@@ -2541,6 +2544,7 @@ func (c *checker) signature(ft *syntax.FuncType, ctx *typeCtx) *Signature {
 	if ft.Takes != nil {
 		c.takesClause(ft.Takes, sig, ctx.method, ctx.hostRecv)
 	}
+	c.lendFacts(ft, sig, ctx)
 	return sig
 }
 
@@ -2628,6 +2632,7 @@ func (c *checker) funcSig(f *Func) *Signature {
 	sig.TParams = tparams
 	f.Sig = sig
 	f.state = 2
+	c.funcHooks(f)
 	markSlotParams(sig)
 	c.closeTakes(f)
 	if c.pkg.Host() && d.Extern != nil {

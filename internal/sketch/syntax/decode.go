@@ -95,8 +95,10 @@ func ParseFiles(srcs []string) (files []*File, errs []error) {
 // (CTX-ROWS-1b), so they have 7 and 4. 5: the rows are 4's, and a failed
 // parse's text carries its fix as lines after the error's line, which is
 // 4's six fields byte for byte (failureOf; VET-CHECK-VAR), so both read
-// alike.
-const ColumnsVersion = 5
+// alike. 6: a field's row gains LentOrigin and Ends, its words 11 and 12,
+// so it has 13 fixed words, and the kind kEndsClause is new (LENT-RESULT
+// LR-01).
+const ColumnsVersion = 6
 
 // PreviousColumnsVersion is the layout before ColumnsVersion, which this
 // decoder still reads: the linked parser writes it until scripts/linked
@@ -104,7 +106,7 @@ const ColumnsVersion = 5
 // bootstrapped in two stages (go run ./scripts/linked -bootstrap): stage 1
 // regenerates with the linked parser one layout behind, stage 2 with the
 // parser stage 1 wrote.
-const PreviousColumnsVersion = 4
+const PreviousColumnsVersion = 5
 
 // LayoutError is a parse whose rows have a layout this decoder cannot
 // read: the linked parser is more than one layout behind or ahead.
@@ -174,13 +176,15 @@ type rowDecoder struct {
 	extra                       []uint32
 	toks                        []token
 	groups                      []*CommentGroup
+	// layout is the rows' layout, ColumnsVersion or the one before it.
+	layout uint32
 }
 
 // Decode builds the tree of src from cols, the words syntax.Columns packs
 // for a parse that did not fail.
 func Decode(src string, cols []uint32) *File {
 	ntok, nrows, nextra, ncmt, ngroups := int(cols[1]), int(cols[2]), int(cols[3]), int(cols[4]), int(cols[5])
-	d := &rowDecoder{src: src}
+	d := &rowDecoder{src: src, layout: cols[0]}
 	w := colHeader
 	d.toks = tokensOfColumns(src, cols[w:w+ntok], cols[w+ntok:w+2*ntok], cols[w+2*ntok:w+3*ntok])
 	w += 3 * ntok
@@ -416,28 +420,38 @@ func (d *rowDecoder) node(r uint32) Node {
 		}
 		return e
 	case kField:
-		f := &Field{
-			Doc:      d.doc(d.fixed(r, 11, 0)),
-			Names:    list[*Ident](d, r, 0, d.items(r, 11)),
-			Type:     opt[Expr](d, d.fixed(r, 11, 1)),
-			Key:      opt[*BasicLit](d, d.fixed(r, 11, 2)),
-			Dots:     d.zpos(d.fixed(r, 11, 5)),
-			Where:    opt[Expr](d, d.fixed(r, 11, 6)),
-			WherePos: d.zpos(d.fixed(r, 11, 7)),
-			PurePos:  d.zpos(d.fixed(r, 11, 8)),
+		// Layout 6 adds LentOrigin and Ends as words 11 and 12; layout 5
+		// has 11 fixed words.
+		n := 13
+		if d.layout == PreviousColumnsVersion {
+			n = 11
 		}
-		if w := d.fixed(r, 11, 3); w != 0 {
+		f := &Field{
+			Doc:      d.doc(d.fixed(r, n, 0)),
+			Names:    list[*Ident](d, r, 0, d.items(r, n)),
+			Type:     opt[Expr](d, d.fixed(r, n, 1)),
+			Key:      opt[*BasicLit](d, d.fixed(r, n, 2)),
+			Dots:     d.zpos(d.fixed(r, n, 5)),
+			Where:    opt[Expr](d, d.fixed(r, n, 6)),
+			WherePos: d.zpos(d.fixed(r, n, 7)),
+			PurePos:  d.zpos(d.fixed(r, n, 8)),
+		}
+		if n == 13 {
+			f.LentOrigin = opt[*Ident](d, d.fixed(r, n, 11))
+			f.Ends = opt[*EndsClause](d, d.fixed(r, n, 12))
+		}
+		if w := d.fixed(r, n, 3); w != 0 {
 			f.Any = d.pos(d.tok(w - 1))
 		}
-		if w := d.fixed(r, 11, 4); w != 0 {
+		if w := d.fixed(r, n, 4); w != 0 {
 			f.Lent = d.pos(d.tok(w - 1))
 		}
-		f.Include = d.fixed(r, 11, 5) != 0
-		f.Pure = d.fixed(r, 11, 8) != 0
-		if w := d.fixed(r, 11, 9); w != 0 {
+		f.Include = d.fixed(r, n, 5) != 0
+		f.Pure = d.fixed(r, n, 8) != 0
+		if w := d.fixed(r, n, 9); w != 0 {
 			f.Own = &Word{At: d.pos(w - 1)}
 		}
-		if w := d.fixed(r, 11, 10); w != 0 {
+		if w := d.fixed(r, n, 10); w != 0 {
 			f.Mut = &Word{At: d.pos(w - 1)}
 		}
 		return f
@@ -626,6 +640,8 @@ func (d *rowDecoder) node(r uint32) Node {
 		return &RangeStmt{For: d.pos(t), Key: opt[Expr](d, d.fixed(r, 5, 0)), Value: one[Expr](d, d.fixed(r, 5, 1)), Tok: DEFINE, Range: d.pos(d.fixed(r, 5, 2)), X: one[Expr](d, d.fixed(r, 5, 3)), Body: one[*BlockStmt](d, d.fixed(r, 5, 4))}
 	case kAssertStmt:
 		return &AssertStmt{Assert: d.pos(t), X: one[Expr](d, a)}
+	case kEndsClause:
+		return &EndsClause{Ends: d.pos(t), Lparen: d.pos(t + 1), Finish: one[*Ident](d, a), Abort: one[*Ident](d, b), Rparen: d.pos(d.tok(b) + 1)}
 	case kSkipStmt:
 		reason := d.toks[a]
 		return &SkipStmt{Skip: d.pos(t), ReasonPos: reason.pos, Reason: reason.lit, ReasonEnd: reason.end}
@@ -723,6 +739,7 @@ const (
 	kRangeStmt          = 62
 	kAssertStmt         = 63
 	kSkipStmt           = 64
+	kEndsClause         = 65
 )
 
 // equation sets a top-level rewrite law's Equation (word 2; LAWFFI LF6a)

@@ -562,7 +562,8 @@ func (c *checker) seedSig(t *Signature) Type {
 		return nil
 	}
 	return &Signature{Params: params, Results: results, Fallible: t.Fallible, Errors: errs, Uses: uses,
-		NonEscaping: t.NonEscaping, Takes: slices.Clone(t.Takes), TakesSelf: t.TakesSelf, MutSelf: t.MutSelf}
+		NonEscaping: t.NonEscaping, Takes: slices.Clone(t.Takes), TakesSelf: t.TakesSelf, MutSelf: t.MutSelf,
+		Lent: slices.Clone(t.Lent), Lend: t.Lend}
 }
 
 // sameAcross reports that a, a type of one check, and b, of another,

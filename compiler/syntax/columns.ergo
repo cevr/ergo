@@ -60,7 +60,9 @@ func Columns(p Parsed) []uint32 {
 // context declaration's and literal's rows gain Fails, before Needs
 // (CTX-ROWS-1b): 7 and 4 fixed words. 5: the rows are 4's, and a failed
 // parse's text (dump.Failure) carries its fix as lines after the error's
-// line, `fix exact|suggested offset length "text"` (VET-CHECK-VAR). A
+// line, `fix exact|suggested offset length "text"` (VET-CHECK-VAR). 6: a
+// field's row gains LentOrigin and Ends, its words 11 and 12 (13 fixed
+// words), and the kind KEndsClause is new (LENT-RESULT LR-01). A
 // change of the layout is bootstrapped (go run ./scripts/linked
 // -bootstrap): the host reads this layout and the one before it.
-let ColumnsVersion = uint32(5)
+let ColumnsVersion = uint32(6)

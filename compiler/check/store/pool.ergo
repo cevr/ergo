@@ -32,6 +32,10 @@ type Pool {
 	extra  []dense.ID[TKey],
 	lists  dense.Strings,
 	starts []uint32,
+	// facts are the lend facts of the signatures that carry them
+	// (sigLend), each once; such a signature's origin word is its index
+	// plus one.
+	facts []string,
 }
 
 // NewPool is a pool of no types.
@@ -43,6 +47,7 @@ func NewPool() Pool {
 		extra:  []dense.ID[TKey]{},
 		lists:  dense.NewStrings(),
 		starts: []uint32{},
+		facts:  []string{},
 	}
 }
 
@@ -195,7 +200,40 @@ func Subst(p mut Pool, t dense.ID[TKey], args []dense.ID[TKey]) dense.ID[TKey] {
 	if kind == tInstance {
 		return Instance(p, OriginOf(*p, t), ts)
 	}
+	if kind == tSig {
+		// Substitution keeps a signature's lend facts (types.md,
+		// Borrows 9).
+		return sigLend(p, ts, lendOf(*p, t))
+	}
 	composite(p, kind, ts)
+}
+
+// sigLend is the signature over ts with the lend facts facts: its list
+// text begins with them, so two signatures that differ in them only are
+// two types, and its origin word names them. No facts is the plain
+// signature.
+func sigLend(p mut Pool, ts []dense.ID[TKey], facts string) dense.ID[TKey] {
+	if facts == "" {
+		return composite(p, tSig, ts)
+	}
+	let l = list(p, "L" + facts, ts)
+	let id = intern(p, TKey{k: uint8(tSig), a: l, b: uint32(len(ts))}, anyOpen(*p, ts))
+	let mut at = slices.Index(p.facts, facts)
+	if at < 0 {
+		at = len(p.facts)
+		p.facts = p.facts.Append(facts)
+	}
+	dense.SideSet(&p.origin, id, XRef{Import: uint32(at + 1), Decl: uint32(0)})
+	id
+}
+
+// lendOf is the lend facts of the signature t, or "".
+func lendOf(p Pool, t dense.ID[TKey]) string {
+	if int(Key(p, t).k) != tSig {
+		return ""
+	}
+	let o = OriginOf(p, t)
+	if o.Import == uint32(0) { "" } else { p.facts[int(o.Import)-1] }
 }
 
 // operandAt is t's i-th operand.

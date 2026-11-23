@@ -838,6 +838,27 @@ type Closer {
 	own Close(),
 }
 
+// ScopeDone is how the scope of a lent result ended when it ends without a
+// failure, defect or stop: its block fell through, or a return left it.
+// The provider's finish hook, the first name of the result's `ends (…)`,
+// receives it (types.md, Borrows 9; LENT-RESULT LR-02). It reports the
+// kind only.
+type ScopeDone = ScopeFallthrough | ScopeReturn
+
+// ScopeFallthrough is a ScopeDone: the scope's block ran to its end.
+type ScopeFallthrough {}
+
+// ScopeReturn is a ScopeDone: a return left the scope's block.
+type ScopeReturn {}
+
+// ScopeCause is why the scope of a lent result ended otherwise, as the
+// provider's abort hook, the second name of `ends (…)`, receives it: a
+// typed failure, a defect, a stop, or more than one (a body's failure and
+// a stop that arrives while the scope drains). At least one holds; any
+// non-empty set may. It reports the kinds only: the runtime keeps the
+// cause itself (runtime.md, Exit causes).
+type ScopeCause { Failure bool, Defect bool, Stop bool }
+
 // Keeping is the contract of a type that keeps the values it takes
 // (resources R13): an operation type that includes it with `..Keeping[T]`
 // holds values of T, and the release of its value calls drain, after its

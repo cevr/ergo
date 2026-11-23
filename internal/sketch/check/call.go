@@ -32,7 +32,23 @@ func (c *checker) call(x *syntax.CallExpr, hint Type) operand {
 
 func (c *checker) callOf(x *syntax.CallExpr, hint Type) operand {
 	if id, ok := x.Fun.(*syntax.Ident); ok && id.Name == "with" {
+		for _, a := range x.Args {
+			if as, ok := a.(*syntax.AsPattern); ok {
+				// with E as v { … } opens a lent result's scope (grammar.md,
+				// Expressions 7); its meaning is LENT-RESULT-WITH's.
+				c.errorf(as, CodeOutside, "with … as %s opens the scope of a lent result with an end pair, which LENT-RESULT-WITH builds (rows.md, With 6)", as.Name.Name)
+				c.silentArgs(x)
+				return bad(x)
+			}
+		}
 		return c.with(x, hint)
+	}
+	if id, ok := unparen(x.Fun).(*syntax.Ident); ok {
+		if f, ok := c.lookup(id.Name).(*Func); ok && f.EndOf != "" {
+			c.recordUse(id, f)
+			c.silentArgs(x)
+			return c.endHookUse(id, f.Name, f.EndOf)
+		}
 	}
 	if id, ok := unparen(x.Fun).(*syntax.Ident); ok {
 		if f, ok := c.lookup(id.Name).(*Func); ok && c.isEntry(f) {
@@ -907,6 +923,15 @@ func (c *checker) funcLit(x *syntax.FuncLit, expected *Signature, in *inferer) o
 		// A literal writes no takes clause (and no own) where its function type gives
 		// one (L8 A3, Gap 39): its body is checked against that clause.
 		sig.Takes, sig.TakesSelf = append([]int(nil), expected.Takes...), expected.TakesSelf
+	}
+	if lit.untyped && expected != nil && len(expected.Params) == len(sig.Params) {
+		// A literal with untyped parameters takes their lend marks, and
+		// with no result written its result's, from its function type
+		// (types.md, Borrows 9).
+		sig.Lent = append([]int(nil), expected.Lent...)
+		if x.Type.Results == nil && !resultFree {
+			sig.Lend = expected.Lend
+		}
 	}
 	writtenErr := false
 	if x.Type.Results != nil {

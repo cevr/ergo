@@ -113,6 +113,12 @@ func AssertStmtOf(t Tree, id dense.ID[Node]) AssertStmt {
 	AssertStmt{Assert: int(tok), X: nid(t, a)}
 }
 
+// EndsClauseOf reads a row of kind KEndsClause.
+func EndsClauseOf(t Tree, id dense.ID[Node]) EndsClause {
+	let i = uint32(dense.Index(id))
+	EndsClause{Ends: int(t.tok[int(i)]), Finish: nid(t, t.a[int(i)]), Abort: nid(t, t.b[int(i)])}
+}
+
 // SkipStmtOf reads a row of kind KSkipStmt.
 func SkipStmtOf(t Tree, id dense.ID[Node]) SkipStmt {
 	let i = uint32(dense.Index(id))
@@ -323,18 +329,20 @@ func InterpolatedStringOf(t Tree, id dense.ID[Node]) InterpolatedString {
 func FieldOf(t Tree, id dense.ID[Node]) Field {
 	let i = uint32(dense.Index(id))
 	return Field{
-		Doc:      otok(fixed(t, i, 11, 0)),
-		Names:    listAt(t, i, 0, items(t, i, 11)),
-		Type:     onid(t, fixed(t, i, 11, 1)),
-		Key:      onid(t, fixed(t, i, 11, 2)),
-		Any:      onid(t, fixed(t, i, 11, 3)),
-		Lent:     onid(t, fixed(t, i, 11, 4)),
-		Dots:     otok(fixed(t, i, 11, 5)),
-		Where:    onid(t, fixed(t, i, 11, 6)),
-		WherePos: otok(fixed(t, i, 11, 7)),
-		PurePos:  otok(fixed(t, i, 11, 8)),
-		Own:      otok(fixed(t, i, 11, 9)),
-		Mut:      otok(fixed(t, i, 11, 10)),
+		Doc:      otok(fixed(t, i, 13, 0)),
+		Names:    listAt(t, i, 0, items(t, i, 13)),
+		Type:     onid(t, fixed(t, i, 13, 1)),
+		Key:      onid(t, fixed(t, i, 13, 2)),
+		Any:      onid(t, fixed(t, i, 13, 3)),
+		Lent:     onid(t, fixed(t, i, 13, 4)),
+		Dots:     otok(fixed(t, i, 13, 5)),
+		Where:    onid(t, fixed(t, i, 13, 6)),
+		WherePos: otok(fixed(t, i, 13, 7)),
+		PurePos:  otok(fixed(t, i, 13, 8)),
+		Own:      otok(fixed(t, i, 13, 9)),
+		Mut:      otok(fixed(t, i, 13, 10)),
+		LentOrigin: onid(t, fixed(t, i, 13, 11)),
+		Ends:       onid(t, fixed(t, i, 13, 12)),
 	}
 }
 

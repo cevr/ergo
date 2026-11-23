@@ -189,7 +189,7 @@ func children(t Tree, x uint32, out []uint32) []uint32 {
 	if k == KIdent || k == KBasicLit || k == KBranchStmt || k == KSkipStmt {
 		return o
 	}
-	if k == KKeyValueExpr || k == KFuncLit || k == KSelectorExpr || k == KBinaryExpr || k == KAsPattern || k == KAssignStmt {
+	if k == KKeyValueExpr || k == KFuncLit || k == KSelectorExpr || k == KBinaryExpr || k == KAsPattern || k == KAssignStmt || k == KEndsClause {
 		o = o.Append(a)
 		return o.Append(b)
 	}
@@ -229,7 +229,7 @@ func children(t Tree, x uint32, out []uint32) []uint32 {
 // fixedWords is the count of fixed words that end a record of kind k.
 func fixedWords(k uint8) int {
 	if k == KField {
-		return 11
+		return 13
 	}
 	if k == KTypeDecl {
 		return 10
@@ -335,7 +335,7 @@ func optionalMask(k uint8) int {
 		return 16
 	}
 	if k == KField {
-		return 2 | 4 | 8 | 16 | 64
+		return 2 | 4 | 8 | 16 | 64 | 2048 | 4096
 	}
 	if k == KVariantSpec {
 		return 2

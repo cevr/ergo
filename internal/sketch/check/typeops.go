@@ -99,7 +99,7 @@ func (c *checker) subst(t Type, m map[*TypeParam]Type) Type {
 		}
 		newOf := make(map[*Method]*Method, len(t.Methods))
 		for i, mt := range t.Methods {
-			it.Methods[i] = &Method{Name: mt.Name, Sig: c.subst(mt.Sig, m).(*Signature), Pos: mt.Pos, pkg: mt.pkg}
+			it.Methods[i] = &Method{Name: mt.Name, Sig: c.subst(mt.Sig, m).(*Signature), Pos: mt.Pos, pkg: mt.pkg, EndOf: mt.EndOf}
 			newOf[mt] = it.Methods[i]
 		}
 		// The order sorted at resolution carries over (no sort here).
@@ -134,7 +134,7 @@ func (c *checker) subst(t Type, m map[*TypeParam]Type) Type {
 	case *Pointer:
 		return &Pointer{Elem: c.subst(t.Elem, m)}
 	case *Signature:
-		s := &Signature{Fallible: t.Fallible, NonEscaping: t.NonEscaping, Entry: t.Entry, Takes: t.Takes, TakesSelf: t.TakesSelf, MutSelf: t.MutSelf}
+		s := &Signature{Fallible: t.Fallible, NonEscaping: t.NonEscaping, Entry: t.Entry, Takes: t.Takes, TakesSelf: t.TakesSelf, MutSelf: t.MutSelf, Lent: t.Lent, Lend: t.Lend}
 		for _, p := range t.Params {
 			s.Params = append(s.Params, &Var{Name: p.Name, Type: c.subst(p.Type, m), Pos: p.Pos, id: p.id, param: true})
 		}
@@ -225,7 +225,7 @@ func (c *checker) mayBeIdentical(a, b Type) bool {
 	}
 	as, ok := a.(*Signature)
 	bs, ok2 := b.(*Signature)
-	if !ok || !ok2 || len(as.TParams) > 0 || len(bs.TParams) > 0 || as.NonEscaping != bs.NonEscaping || as.Entry != bs.Entry {
+	if !ok || !ok2 || len(as.TParams) > 0 || len(bs.TParams) > 0 || as.NonEscaping != bs.NonEscaping || as.Entry != bs.Entry || lendKey(as) != lendKey(bs) {
 		return false
 	}
 	return c.sameShape(as, bs) && c.takesEffect(as, nil) == c.takesEffect(bs, nil) && c.mayBeEqualRow(as.Errors, bs.Errors) && c.mayBeEqualRow(as.Uses, bs.Uses)
@@ -840,6 +840,26 @@ func dropSelf(sig *Signature) *Signature {
 			}
 		}
 	}
+	if len(sig.Lent) > 0 || sig.Lend != nil {
+		// The lend facts move with the parameters: a lent result whose
+		// origin is the first parameter depends on the value the call is
+		// on, as an operation's result on its receiver (types.md,
+		// Borrows 9).
+		out.Lent = nil
+		for _, i := range sig.Lent {
+			if i > 0 {
+				out.Lent = append(out.Lent, i-1)
+			}
+		}
+		if sig.Lend != nil {
+			l := *sig.Lend
+			l.Origin--
+			if l.Origin < 0 {
+				l.Origin = -1
+			}
+			out.Lend = &l
+		}
+	}
 	return &out
 }
 
@@ -979,6 +999,11 @@ func (c *checker) implementsAt(v Type, it *Interface, checkReceiver bool, captur
 		}
 		if got.Fallible != m.Sig.Fallible {
 			return fmt.Sprintf("%s.%s differs in fallibility from the interface's method", v, m.Name)
+		}
+		if why := lendConforms(got, m.Sig); why != "" {
+			// The origin, the lent parameters and the end pair are part of
+			// the operation (types.md, Interface assignability 1; Borrows 9).
+			return fmt.Sprintf("%s.%s: %s", v, m.Name, why)
 		}
 		// At a direct Go argument, the enclosing Go function's clause
 		// owns the receiver lifetime (io.ReadAll lends it; bufio keeps

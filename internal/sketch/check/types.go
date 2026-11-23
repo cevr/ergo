@@ -1,6 +1,7 @@
 package check
 
 import (
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -190,6 +191,10 @@ type Method struct {
 	// and an inner of main are different operations. Nil for an exported
 	// one and for a checker-built protocol (contextProtocol).
 	pkg *Package
+	// EndOf names the lent operation whose end pair this operation is a
+	// hook of, or is empty: a hook is an end entry, which only a with's
+	// end runs (types.md, Borrows 9; lend.go).
+	EndOf string
 }
 
 // Union is a closed set of struct variants.
@@ -266,6 +271,73 @@ type Signature struct {
 	// constraint, and a generic body calls it on a mut T only (types.md,
 	// Generics 2; MODES-4).
 	MutSelf bool
+	// Lent lists the parameters written `lent T`, by index into Params:
+	// the callee borrows each for the call and keeps none (types.md,
+	// Borrows 9; LENT-RESULT LR-01). Part of the type's identity.
+	Lent []int
+	// Lend is a lent result's facts, or nil (types.md, Borrows 9;
+	// LENT-RESULT LR-01, LR-02). Part of the type's identity.
+	Lend *Lend
+}
+
+// Lend is the declaration fact of a lent result: the place it depends on
+// and its end pair. The checker records it and emits no runtime loan
+// machinery; the loan rules (resources.md R27, R31) and the with that runs
+// the pair (rows.md, With 6) read it.
+type Lend struct {
+	// Origin is the parameter the result depends on, by index into the
+	// signature's Params, or -1 for an operation's receiver.
+	Origin int
+	// Finish and Abort are the end pair's hooks, both nil when the result
+	// writes no `ends`.
+	Finish, Abort *Hook
+}
+
+// Hook is one hook of an end pair, by declaration identity: an operation
+// of the provider's operation type (Op set, by name, for an operation's
+// result) or a function on the origin's type (Func set). Name is the
+// written name; a hook the checker could not resolve keeps it alone.
+type Hook struct {
+	Name string
+	Func *Func
+	Op   bool
+}
+
+// hookKey is h's identity text: an operation hook by its name in the
+// provider, a function hook by its declaration.
+func hookKey(h *Hook) string {
+	switch {
+	case h == nil:
+		return "-"
+	case h.Func != nil && h.Func.Pkg != nil:
+		return h.Func.Pkg.Path + "." + h.Name + "@" + strconv.Itoa(int(h.Func.Pos))
+	case h.Op:
+		return "op." + h.Name
+	}
+	return "?" + h.Name
+}
+
+// lendKey is the identity text of a signature's lend facts: its lent
+// parameters and its lent result's origin and hooks.
+func lendKey(s *Signature) string {
+	if len(s.Lent) == 0 && s.Lend == nil {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("~l")
+	for _, i := range s.Lent {
+		b.WriteString(strconv.Itoa(i))
+		b.WriteByte(',')
+	}
+	if s.Lend != nil {
+		b.WriteString(";r")
+		b.WriteString(strconv.Itoa(s.Lend.Origin))
+		b.WriteByte(':')
+		b.WriteString(hookKey(s.Lend.Finish))
+		b.WriteByte(':')
+		b.WriteString(hookKey(s.Lend.Abort))
+	}
+	return b.String()
 }
 
 // Kind is the kind of a type parameter (rows-and-constraints §3: by
@@ -508,12 +580,28 @@ func (t *Signature) String() string {
 		if s, ok := p.Type.(*Signature); ok && s.Entry {
 			b.WriteString("entry ")
 		}
+		if slices.Contains(t.Lent, i) {
+			b.WriteString("lent ")
+		}
 		b.WriteString(p.Type.String())
 	}
 	b.WriteString(")")
 	results := make([]string, 0, len(t.Results))
 	for _, r := range t.Results {
 		results = append(results, r.String())
+	}
+	if l := t.Lend; l != nil && len(results) == 1 {
+		// A lent result prints its mode before its type and its end pair
+		// after it (types.md, Borrows 9): lent(#i) names the i-th
+		// parameter, as a function type prints no parameter names.
+		mode := "lent "
+		if l.Origin >= 0 {
+			mode = "lent(#" + strconv.Itoa(l.Origin+1) + ") "
+		}
+		results[0] = mode + results[0]
+		if l.Finish != nil {
+			results[0] += " ends (" + l.Finish.Name + ", " + l.Abort.Name + ")"
+		}
 	}
 	switch {
 	case len(results) == 1:

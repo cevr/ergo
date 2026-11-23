@@ -105,6 +105,10 @@ type Func struct {
 	// asWritten: the function's doc holds `// ergo:aswritten` and it is a
 	// pure identity of one parameter (aswritten.go).
 	asWritten bool
+	// EndOf names the lent function whose end pair this function is a
+	// hook of, or is empty: a hook is an end entry, which only a with's
+	// end runs (types.md, Borrows 9; lend.go).
+	EndOf string
 }
 
 // Var is a variable: a parameter, a local or a package-level let.

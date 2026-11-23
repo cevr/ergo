@@ -314,6 +314,9 @@ func shape(t Type) (kind byte, ref any, n int64, s string, kids []Type) {
 		}
 		// The takes clause is part of the type (Gap 39, L8 A3).
 		s += takesKey(t)
+		// So are the lend facts (types.md, Borrows 9): no conversion
+		// drops a dependent result or a parameter's lend.
+		s += lendKey(t)
 		return vSig, nil, 0, s, kids
 	case *Struct:
 		names := make([]string, len(t.Fields))

@@ -216,7 +216,7 @@ func providerPlanWhy(p mut parser, c uint32, tparams uint32, name uint32) string
 		let l = tparams - uint32(1)
 		for f in 0..items(p.t, l, 2) {
 			let fl = item(p.t, l, f)
-			for k in 0..items(p.t, fl, 11) {
+			for k in 0..items(p.t, fl, 13) {
 				if params == 0 {
 					firstParam = item(p.t, fl, k)
 				}
@@ -266,7 +266,7 @@ func parseTypeParams(p mut parser) uint32 {
 					tyW = some(parseTypeName(p, "a constraint"))
 				}
 			}
-			let f = mkField(&p.t, pm, none, tyW, none, none, lentW, none, none, none, none, ownW, none)
+			let f = mkField(&p.t, pm, none, tyW, none, none, lentW, none, none, none, none, ownW, none, none, none)
 			pushW(&p.t, f)
 			pm = mark(p.t)
 		}
@@ -275,7 +275,7 @@ func parseTypeParams(p mut parser) uint32 {
 		}
 	}
 	if mark(p.t) > pm {
-		let f = mkField(&p.t, pm, none, none, none, none, none, none, none, none, none, none, none)
+		let f = mkField(&p.t, pm, none, none, none, none, none, none, none, none, none, none, none, none, none)
 		pushW(&p.t, f)
 	}
 	if p.failed {
@@ -286,12 +286,12 @@ func parseTypeParams(p mut parser) uint32 {
 	for j in lm..mark(p.t)-1 {
 		let f = p.t.stack[j]
 		let g = p.t.stack[j+1]
-		let ft = fixed(p.t, f, 11, 1)
-		let gt = fixed(p.t, g, 11, 1)
-		let gOwn = fixed(p.t, g, 11, 9)
+		let ft = fixed(p.t, f, 13, 1)
+		let gt = fixed(p.t, g, 13, 1)
+		let gOwn = fixed(p.t, g, 13, 9)
 		if ft != none && identIs(p, ft-uint32(1), "any") && (gt != none || gOwn != none) && (gt == none || !identIs(p, gt-uint32(1), "any")) {
-			setFixed(&p.t, f, 11, 3, ft)
-			setFixed(&p.t, f, 11, 1, none)
+			setFixed(&p.t, f, 13, 3, ft)
+			setFixed(&p.t, f, 13, 1, none)
 		}
 	}
 	if p.tk != RBrack {
@@ -399,7 +399,7 @@ func memberList(p mut parser, lbrace int) members {
 				pushW(&p.t, opAsField(p, doc))
 				kind = -1
 			} else {
-				let op = mkField(&p.t, fm, doc, some(ft), none, none, none, none, none, none, none, own, mutW)
+				let op = mkField(&p.t, fm, doc, some(ft), none, none, none, none, none, none, none, own, mutW, none, none)
 				pushW(&p.t, op)
 				if r.ops == 0 {
 					r.firstOp = op
@@ -420,7 +420,7 @@ func memberList(p mut parser, lbrace int) members {
 			let dots = p.i
 			next(p)
 			let ty = parseType(p, ctxMember)
-			pushW(&p.t, mkField(&p.t, fm, doc, some(ty), none, none, none, someTok(dots), none, none, none, none, none))
+			pushW(&p.t, mkField(&p.t, fm, doc, some(ty), none, none, none, someTok(dots), none, none, none, none, none, none, none))
 		} else {
 			expected(p, "expected a field, an operation or a law, found ")
 			return r
@@ -563,7 +563,7 @@ func opAsField(p mut parser, doc uint32) uint32 {
 	let closing = p.i
 	next(p)
 	let tup = mkTuple(&p.t, tm, someTok(open), someTok(closing))
-	mkField(&p.t, fm, doc, some(tup), none, none, none, none, none, none, none, none, none)
+	mkField(&p.t, fm, doc, some(tup), none, none, none, none, none, none, none, none, none, none, none)
 }
 
 // restore goes back to the token and tree of st (a backtrack).
@@ -585,7 +585,7 @@ func tupleShaped(p mut parser, ft uint32) bool {
 	}
 	for j in 0..items(p.t, l, 2) {
 		let f = item(p.t, l, j)
-		if items(p.t, f, 11) > 0 || fixed(p.t, f, 11, 1) == none {
+		if items(p.t, f, 13) > 0 || fixed(p.t, f, 13, 1) == none {
 			return false
 		}
 	}
@@ -647,7 +647,7 @@ func parseFieldDecl(p mut parser, doc uint32) uint32 {
 			errorNode(p, k, "a wire key names one field; split the field group")
 		}
 	}
-	mkField(&p.t, fm, doc, some(ty), key, none, none, none, none, none, none, none, none)
+	mkField(&p.t, fm, doc, some(ty), key, none, none, none, none, none, none, none, none, none, none)
 }
 
 func groupsName(k uint8) bool {
@@ -723,7 +723,7 @@ func parseVariant(p mut parser) uint32 {
 		dropLast(&p.t)
 		for j in 0..n {
 			let a = p.t.stack[m+j]
-			let f = mkField(&p.t, mark(p.t), none, some(a), none, none, none, none, none, none, none, none, none)
+			let f = mkField(&p.t, mark(p.t), none, some(a), none, none, none, none, none, none, none, none, none, none, none)
 			p.t.stack[m+j] = f
 		}
 		targs = some(mkFieldList(&p.t, m, someTok(lb), someTok(rb)))
@@ -995,7 +995,7 @@ func parseExternDecl(p mut parser, doc uint32) uint32 {
 		if mpath == "" {
 			ok = path != "" && isIdentifier(name)
 		}
-		if !p.failed && (!ok || items(p.t, r, 2) != 1 || items(p.t, item(p.t, r, 0), 11) != 1) {
+		if !p.failed && (!ok || items(p.t, r, 2) != 1 || items(p.t, item(p.t, r, 0), 13) != 1) {
 			errorf(p, "an extern method has one named receiver and the target path.Type.Method, or path.Func of a Go function that takes the receiver first")
 		}
 	}

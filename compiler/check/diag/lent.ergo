@@ -1,0 +1,444 @@
+// The refusals of lent modes and end pairs (LENT-RESULT LR-01, LR-02;
+// types.md, Borrows 9; the Go checker's lentsig.go): a mode in a place
+// that does not take it, a lent(p) that names no parameter, and an end
+// pair whose hooks are missing or have another shape. The signature
+// facts themselves are resolve's (store.TSigLend); this pass reads them.
+// A use of a hook as a callee or a value is the Go checker's alone yet.
+
+import compiler/check/expr
+import compiler/check/infer
+import compiler/check/store
+import compiler/check/types
+import compiler/syntax
+import dense
+import slices
+import strings
+
+// CodeUnknownName and CodeOutside are the Go checker's codes for a name
+// that does not resolve and for a construct another unit builds.
+let CodeUnknownName = "S104"
+let CodeOutside = "S109"
+
+// LendRefusals is the diagnostics of the package's lent modes, end
+// pairs and `with … as` scopes, in the Go checker's order.
+func LendRefusals(s store.Store, k expr.Pkg) []Diag {
+	let mut out = []Diag{}
+	for f, p in k.Parsed {
+		if p.Failed {
+			continue
+		}
+		let ops = opTypes(p)
+		for i in 0..syntax.NumNodes(p.Tree) {
+			let x = syntax.NodeAt(p.Tree, i)
+			let kind = syntax.KindOf(p.Tree, x)
+			if kind == syntax.KFuncType {
+				out = modes(p, f, x, slices.Contains(ops, x), out)
+			} else if kind == syntax.KCallExpr {
+				out = withAs(p, f, x, out)
+			}
+		}
+		out = opPairs(s, k, p, f, out)
+	}
+	out = funcPairs(s, k, out)
+	Sorted(out)
+}
+
+// at is a diagnostic over the node x of file f.
+func at(p syntax.Parsed, f int, x dense.ID[syntax.Node], code string, msg string) Diag {
+	let pos = syntax.NodePos(p, x)
+	Diag{File: f, Offset: pos, Length: syntax.NodeEnd(p, x) - pos, Code: code, Message: msg}
+}
+
+// fields is the field rows of the field list l, if it is one.
+func fields(p syntax.Parsed, l dense.Opt[syntax.Node]) []syntax.Field {
+	let mut out = []syntax.Field{}
+	match dense.Unpack(l) {
+	case Some[dense.ID[syntax.Node]] as fl:
+		if syntax.KindOf(p.Tree, fl.Value) == syntax.KFieldList {
+			let list = syntax.FieldListOf(p.Tree, fl.Value).List
+			for i in 0..syntax.Len(list) {
+				let x = syntax.Item(p.Tree, list, i)
+				if syntax.KindOf(p.Tree, x) == syntax.KField {
+					out = out.Append(syntax.FieldOf(p.Tree, x))
+				}
+			}
+		}
+	case None:
+	}
+	out
+}
+
+// opTypes is the function types of the operations of the operation
+// types of p: an operation's bare lent names its receiver.
+func opTypes(p syntax.Parsed) []dense.ID[syntax.Node] {
+	let mut out = []dense.ID[syntax.Node]{}
+	for i in 0..syntax.NumNodes(p.Tree) {
+		let x = syntax.NodeAt(p.Tree, i)
+		if syntax.KindOf(p.Tree, x) != syntax.KInterfaceType {
+			continue
+		}
+		let it = syntax.InterfaceTypeOf(p.Tree, x)
+		for j in 0..syntax.Len(it.Members) {
+			let m = syntax.Item(p.Tree, it.Members, j)
+			if syntax.KindOf(p.Tree, m) != syntax.KField {
+				continue
+			}
+			match dense.Unpack(syntax.FieldOf(p.Tree, m).Type) {
+			case Some[dense.ID[syntax.Node]] as ft:
+				if syntax.KindOf(p.Tree, ft.Value) == syntax.KFuncType {
+					out = out.Append(ft.Value)
+				}
+			case None:
+			}
+		}
+	}
+	out
+}
+
+// modes is the refusals of the written modes of the function type x
+// (lendFacts): a lent(p) on a parameter, an ends without lent, a
+// lent(p) that names no parameter, a bare lent on a function that is no
+// operation, and an ends that names one hook twice.
+func modes(p syntax.Parsed, f int, x dense.ID[syntax.Node], op bool, out0 []Diag) []Diag {
+	let mut out = out0
+	let ft = syntax.FuncTypeOf(p.Tree, x)
+	let mut names = []string{}
+	for fd in fields(p, dense.OptOf(ft.Params)) {
+		match dense.Unpack(fd.LentOrigin) {
+		case Some[dense.ID[syntax.Node]] as o:
+			let n = types.NameText(p, o.Value)
+			out = out.Append(at(p, f, o.Value, CodeOutside, "lent(\(n)) on a parameter names what may reach a mut destination, which LENT-RESULT-LOANS builds (LR-09a); a read parameter writes lent T (types.md, Borrows 9)"))
+		case None:
+		}
+		for j in 0..syntax.Len(fd.Names) {
+			names = names.Append(types.NameText(p, syntax.Item(p.Tree, fd.Names, j)))
+		}
+	}
+	for fd in fields(p, ft.Results) {
+		match dense.Unpack(fd.Type) {
+		case Some[dense.ID[syntax.Node]] as ty:
+			if syntax.KindOf(p.Tree, ty.Value) == syntax.KErrorRow {
+				continue
+			}
+		case None:
+		}
+		match dense.Unpack(fd.Lent) {
+		case None:
+			match dense.Unpack(fd.Ends) {
+			case Some[dense.ID[syntax.Node]] as e:
+				out = out.Append(at(p, f, e.Value, CodeType, "ends names the end pair of a lent result: write lent before the result's type (types.md, Borrows 9)"))
+			case None:
+			}
+			continue
+		case Some[dense.ID[syntax.Node]] as lw:
+			match dense.Unpack(fd.LentOrigin) {
+			case Some[dense.ID[syntax.Node]] as o:
+				let n = types.NameText(p, o.Value)
+				if n == "_" || !slices.Contains(names, n) {
+					out = out.Append(at(p, f, o.Value, CodeUnknownName, "lent(\(n)) names no parameter of this signature (types.md, Borrows 9)"))
+					continue
+				}
+			case None:
+				if !op {
+					out = out.Append(at(p, f, lw.Value, CodeType, "a lent result of a function names its origin: write lent(p) T, p one of its parameters (types.md, Borrows 9)"))
+					continue
+				}
+			}
+			match dense.Unpack(fd.Ends) {
+			case Some[dense.ID[syntax.Node]] as e:
+				if syntax.KindOf(p.Tree, e.Value) == syntax.KEndsClause {
+					let ec = syntax.EndsClauseOf(p.Tree, e.Value)
+					let fin = types.NameText(p, ec.Finish)
+					if fin == types.NameText(p, ec.Abort) {
+						out = out.Append(at(p, f, e.Value, CodeType, "ends names \(fin) twice: the finish and abort hooks are two operations (types.md, Borrows 9)"))
+					}
+				}
+			case None:
+			}
+		}
+	}
+	out
+}
+
+// withAs refuses `with E as v { … }`, the call x with an `as` argument:
+// its meaning is LENT-RESULT-WITH's.
+func withAs(p syntax.Parsed, f int, x dense.ID[syntax.Node], out []Diag) []Diag {
+	let c = syntax.CallExprOf(p.Tree, x)
+	if syntax.KindOf(p.Tree, c.Fun) != syntax.KName || types.NameText(p, c.Fun) != "with" {
+		return out
+	}
+	for i in 0..syntax.Len(c.Args) {
+		let a = syntax.Item(p.Tree, c.Args, i)
+		if syntax.KindOf(p.Tree, a) == syntax.KAsPattern {
+			let n = types.NameText(p, syntax.AsPatternOf(p.Tree, a).Name)
+			return out.Append(at(p, f, a, CodeOutside, "with … as \(n) opens the scope of a lent result with an end pair, which LENT-RESULT-WITH builds (rows.md, With 6)"))
+		}
+	}
+	out
+}
+
+// facts is the lend facts of the signature t, split (store.TSigLend), or
+// none.
+func facts(s store.Store, t dense.ID[store.TKey]) []string {
+	let f = store.LendFacts(s, t)
+	if f == "" { []string{} } else { strings.Split(f, ";") }
+}
+
+// local prints t as the Go checker's localTypeText does.
+func local(s store.Store, k expr.Pkg, t dense.ID[store.TKey]) string {
+	types.Text(s, types.Names{Params: []string{}, Foreign: k.Foreign, Pkg: "", Deps: k.Ifaces}, t)
+}
+
+// unptr is t without a borrow's mut.
+func unptr(s store.Store, t dense.ID[store.TKey]) dense.ID[store.TKey] {
+	if store.KindOfType(s, t) == store.KPointer { store.OperandsOf(s, t)[0] } else { t }
+}
+
+// hookShape is why the hook signature h is not the hook of view
+// (lentsig.go hookShape), self the origin's type for a function's hook.
+func hookShape(s store.Store, k expr.Pkg, h dense.ID[store.TKey], view dense.ID[store.TKey], self Option[dense.ID[store.TKey]], finish bool) string {
+	let ops = store.OperandsOf(s, h)
+	let np = len(ops) - 3
+	let mut base = 0
+	match self {
+	case Some[dense.ID[store.TKey]] as st:
+		if np == 0 || unptr(s, infer.Unmarked(s, ops[0])) != unptr(s, st.Value) {
+			return "its first parameter is not the origin's type " + local(s, k, st.Value)
+		}
+		base = 1
+	case None:
+	}
+	let (kind, want) = if finish { ("done", "ScopeDone") } else { ("cause", "ScopeCause") }
+	let fs = facts(s, h)
+	let lent = if len(fs) == 4 { strings.Split(fs[0], ".") } else { []string{} }
+	let res = ops[np]
+	let noResult = store.KindOfType(s, res) == store.KTuple && len(store.OperandsOf(s, res)) == 0
+	if np-base != 2 || !noResult {
+		return "it takes two parameters and returns nothing"
+	}
+	if !slices.Contains(lent, "\(base)") || infer.Unmarked(s, ops[base]) != view {
+		return "its first value parameter is not lent " + local(s, k, view)
+	}
+	if local(s, k, infer.Unmarked(s, ops[base+1])) != want {
+		return "its \(kind) parameter is not a \(want)"
+	}
+	if len(fs) == 4 && fs[1] != "n" {
+		return "its result is lent"
+	}
+	if !finish && len(store.OperandsOf(s, ops[np+1])) > 0 {
+		return "it declares fails, and an abort reports no typed failure (resources R2)"
+	}
+	""
+}
+
+// hookWant is the declaration a hook should have (lentsig.go hookWant).
+func hookWant(s store.Store, k expr.Pkg, name string, view dense.ID[store.TKey], self Option[dense.ID[store.TKey]], finish bool) string {
+	let recv = match self {
+	case Some[dense.ID[store.TKey]] as st:
+		"p " + local(s, k, st.Value) + ", "
+	case None:
+		""
+	}
+	if finish {
+		return name + "(" + recv + "v lent " + local(s, k, view) + ", done ScopeDone) fails F needs R"
+	}
+	name + "(" + recv + "v lent " + local(s, k, view) + ", cause ScopeCause) needs R"
+}
+
+func role(finish bool) string { if finish { "finish" } else { "abort" } }
+
+// opPairs checks the end pair of each lent operation of the operation
+// types of p (lentsig.go opHooks): both hooks are operations of the
+// type, of the hook's shape, and no other lent operation's.
+func opPairs(s store.Store, k expr.Pkg, p syntax.Parsed, f int, out0 []Diag) []Diag {
+	let mut out = out0
+	for i in 0..syntax.NumNodes(p.Tree) {
+		let x = syntax.NodeAt(p.Tree, i)
+		if syntax.KindOf(p.Tree, x) != syntax.KTypeDecl {
+			continue
+		}
+		let td = syntax.TypeDeclOf(p.Tree, x)
+		let tname = types.NameText(p, td.Name)
+		let mut sigs = Map[string, dense.ID[store.TKey]]{}
+		for r in k.Recs {
+			if r.Op && r.Name == tname {
+				for fl in r.Fields {
+					sigs[fl.Name] = fl.T
+				}
+			}
+		}
+		match dense.Unpack(td.Spec) {
+		case Some[dense.ID[syntax.Node]] as sp:
+			if syntax.KindOf(p.Tree, sp.Value) != syntax.KInterfaceType {
+				continue
+			}
+			let it = syntax.InterfaceTypeOf(p.Tree, sp.Value)
+			let mut endOf = Map[string, string]{}
+			for j in 0..syntax.Len(it.Members) {
+				let m = syntax.Item(p.Tree, it.Members, j)
+				if syntax.KindOf(p.Tree, m) != syntax.KField {
+					continue
+				}
+				let fd = syntax.FieldOf(p.Tree, m)
+				if syntax.Len(fd.Names) == 0 {
+					continue
+				}
+				let mname = types.NameText(p, syntax.Item(p.Tree, fd.Names, 0))
+				let ends = match dense.Unpack(fd.Type) {
+				case Some[dense.ID[syntax.Node]] as ft:
+					if syntax.KindOf(p.Tree, ft.Value) == syntax.KFuncType { endsOf(p, ft.Value) } else { None }
+				case None:
+					None
+				}
+				let sig = match sigs.Get(mname) {
+				case Some[dense.ID[store.TKey]] as g:
+					g.Value
+				case None:
+					continue
+				}
+				let fs = facts(s, sig)
+				let ops = store.OperandsOf(s, sig)
+				let res = ops[len(ops)-3]
+				let single = store.KindOfType(s, res) != store.KTuple || len(store.OperandsOf(s, res)) == 1
+				match ends {
+				case Some[dense.ID[syntax.Node]] as e:
+					if len(fs) != 4 || fs[1] == "n" || fs[2] == "" || !single {
+						continue
+					}
+					let view = if store.KindOfType(s, res) == store.KTuple { store.OperandsOf(s, res)[0] } else { res }
+					let ec = syntax.EndsClauseOf(p.Tree, e.Value)
+					for kk, hn in []dense.ID[syntax.Node]{ec.Finish, ec.Abort} {
+						let hname = types.NameText(p, hn)
+						let fin = kk == 0
+						match sigs.Get(hname) {
+						case None:
+							out = out.Append(at(p, f, hn, CodeType, "ends names \(hname), which this operation type does not declare: declare \(hookWant(s, k, hname, view, None, fin)) (types.md, Borrows 9)"))
+						case Some[dense.ID[store.TKey]] as hs:
+							let prior = match endOf.Get(hname) {
+							case Some[string] as o:
+								o.Value
+							case None:
+								""
+							}
+							if prior != "" && prior != mname {
+								out = out.Append(at(p, f, hn, CodeType, "\(hname) is the end hook of \(prior) already: each lent operation names its own pair (types.md, Borrows 9)"))
+								continue
+							}
+							let why = hookShape(s, k, hs.Value, view, None, fin)
+							if why != "" {
+								out = out.Append(at(p, f, hn, CodeType, "\(hname) is the \(role(fin)) hook of \(mname), and \(why): declare \(hookWant(s, k, hname, view, None, fin)) (types.md, Borrows 9)"))
+								continue
+							}
+							endOf[hname] = mname
+						}
+					}
+				case None:
+				}
+			}
+		case None:
+		}
+	}
+	out
+}
+
+// endsOf is the ends clause of the result of the function type ft.
+func endsOf(p syntax.Parsed, ft dense.ID[syntax.Node]) Option[dense.ID[syntax.Node]] {
+	for fd in fields(p, syntax.FuncTypeOf(p.Tree, ft).Results) {
+		match dense.Unpack(fd.Ends) {
+		case Some[dense.ID[syntax.Node]] as e:
+			if syntax.KindOf(p.Tree, e.Value) == syntax.KEndsClause {
+				return Some[dense.ID[syntax.Node]]{Value: e.Value}
+			}
+		case None:
+		}
+	}
+	None
+}
+
+// funcPairs checks the end pair of each function `lent(p) T ends (F,
+// A)` of the package (lentsig.go funcHooks): F and A are functions whose
+// first parameter has p's type, of the hook's shape, and no other lent
+// function's.
+func funcPairs(s store.Store, k expr.Pkg, out0 []Diag) []Diag {
+	let mut out = out0
+	let mut endOf = Map[int, string]{}
+	for fn in k.Fns {
+		let p = k.Parsed[fn.File]
+		if syntax.KindOf(p.Tree, fn.Decl) != syntax.KFuncDecl {
+			continue
+		}
+		let fs = facts(s, fn.Sig)
+		if len(fs) != 4 || fs[1] == "n" || fs[1] == "-1" || fs[2] == "" {
+			continue
+		}
+		let e = match endsOf(p, syntax.FuncDeclOf(p.Tree, fn.Decl).Type) {
+		case Some[dense.ID[syntax.Node]] as en:
+			en.Value
+		case None:
+			continue
+		}
+		let ops = store.OperandsOf(s, fn.Sig)
+		let np = len(ops) - 3
+		let res = ops[np]
+		if store.KindOfType(s, res) == store.KTuple {
+			continue
+		}
+		let origin = atoi(fs[1]) - 1
+		if origin < 0 || origin >= np {
+			continue
+		}
+		let self = infer.Unmarked(s, ops[origin])
+		let fname = types.NameText(p, fn.Name)
+		let ec = syntax.EndsClauseOf(p.Tree, e)
+		for kk, hn in []dense.ID[syntax.Node]{ec.Finish, ec.Abort} {
+			let hname = types.NameText(p, hn)
+			let fin = kk == 0
+			let mut found = -1
+			for j, g in k.Fns {
+				let gp = k.Parsed[g.File]
+				if syntax.KindOf(gp.Tree, g.Decl) != syntax.KFuncDecl || types.NameText(gp, g.Name) != hname {
+					continue
+				}
+				let gops = store.OperandsOf(s, g.Sig)
+				if len(gops) > 3 && unptr(s, infer.Unmarked(s, gops[0])) == unptr(s, self) {
+					found = j
+					break
+				}
+			}
+			if found < 0 {
+				out = out.Append(at(p, fn.File, hn, CodeType, "ends names \(hname), which is no function on \(local(s, k, self)): declare func \(hookWant(s, k, hname, res, Some[dense.ID[store.TKey]]{Value: self}, fin)) (types.md, Borrows 9)"))
+				continue
+			}
+			let prior = match endOf.Get(found) {
+			case Some[string] as o:
+				o.Value
+			case None:
+				""
+			}
+			if prior != "" && prior != fname {
+				out = out.Append(at(p, fn.File, hn, CodeType, "\(hname) is the end hook of \(prior) already: each lent function names its own pair (types.md, Borrows 9)"))
+				continue
+			}
+			let why = hookShape(s, k, k.Fns[found].Sig, res, Some[dense.ID[store.TKey]]{Value: self}, fin)
+			if why != "" {
+				out = out.Append(at(p, fn.File, hn, CodeType, "\(hname) is the \(role(fin)) hook of \(fname), and \(why): declare func \(hookWant(s, k, hname, res, Some[dense.ID[store.TKey]]{Value: self}, fin)) (types.md, Borrows 9)"))
+				continue
+			}
+			endOf[found] = fname
+		}
+	}
+	out
+}
+
+// atoi is the decimal number text, or -1.
+func atoi(text string) int {
+	let mut n = 0
+	for i in 0..len(text) {
+		let d = int(text[i]) - 48
+		if d < 0 || d > 9 {
+			return -1
+		}
+		n = n*10 + d
+	}
+	n
+}

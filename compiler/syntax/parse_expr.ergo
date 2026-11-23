@@ -792,18 +792,28 @@ func expandCount(p mut parser, x uint32) int {
 }
 
 // parseWith parses `with E, F { body }` into the call shape
-// `with(E, F) { body }`.
+// `with(E, F) { body }`, and `with E as v { body }` (grammar.md, WithExpr;
+// LENT-RESULT LR-01) into `with(E as v) { body }`, whose one argument is
+// an AsPattern.
 func parseWith(p mut parser) uint32 {
 	let w = want(p, With)
 	let fun = identRow(p, w)
 	let m = mark(p.t)
 	pushW(&p.t, parseHeader(p))
-	for got(p, Comma) {
-		pushW(&p.t, parseHeader(p))
-	}
-	if mark(p.t)-m == 1 {
+	if p.tk == As {
 		let x = stripParens(p, p.t.stack[m])
-		p.t.stack[m] = x
+		let asTok = p.i
+		next(p)
+		let name = parseIdent(p)
+		p.t.stack[m] = row(&p.t, KAsPattern, uint32(asTok), x, name)
+	} else {
+		for got(p, Comma) {
+			pushW(&p.t, parseHeader(p))
+		}
+		if mark(p.t)-m == 1 {
+			let x = stripParens(p, p.t.stack[m])
+			p.t.stack[m] = x
+		}
 	}
 	if p.tk != LBrace {
 		expected(p, "expected \"{\" after the contexts of with, found ")

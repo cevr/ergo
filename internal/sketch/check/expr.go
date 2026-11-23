@@ -483,6 +483,9 @@ func (c *checker) ident(x *syntax.Ident) operand {
 		return bad(x)
 	}
 	c.recordUse(x, o)
+	if f, ok := o.(*Func); ok && f.EndOf != "" {
+		return c.endHookUse(x, f.Name, f.EndOf)
+	}
 	switch o := o.(type) {
 	case *Var:
 		o.used = true
@@ -1205,6 +1208,14 @@ func (c *checker) selector(x *syntax.SelectorExpr) operand {
 		}
 	}
 	sig, fn := c.methodOf(t, x.Sel.Name)
+	if fn != nil && fn.EndOf != "" {
+		return c.endHookUse(x.Sel, fn.Name, fn.EndOf)
+	}
+	if it := asInterface(t); fn == nil && it != nil {
+		if m := it.method(x.Sel.Name); m != nil && m.EndOf != "" {
+			return c.endHookUse(x.Sel, m.Name, m.EndOf)
+		}
+	}
 	if fn != nil && fn.owner != nil {
 		return c.selfCall(x, base, sig, fn, called, index)
 	}

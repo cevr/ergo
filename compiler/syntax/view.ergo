@@ -82,6 +82,11 @@ type View =
 		PurePos  int,
 		Own      int,
 		Mut      int,
+		// LentOrigin is a LendMode's `(p)` (grammar.md, LendMode),
+		// whose `(` is the token after Lent's; Ends is a result's
+		// EndsClause.
+		LentOrigin dense.Opt[Node],
+		Ends       dense.Opt[Node],
 	}
 	| FieldList{Opening int, List List, Closing int}
 	| NeedsClause{Needs int, Names List}
@@ -139,6 +144,7 @@ type View =
 	| RangeStmt{For int, Key dense.Opt[Node], Value dense.ID[Node], Range int, X dense.ID[Node], Body dense.ID[Node]}
 	| AssertStmt{Assert int, X dense.ID[Node]}
 	| SkipStmt{Skip int, Reason int}
+	| EndsClause{Ends int, Finish dense.ID[Node], Abort dense.ID[Node]}
 
 // ---------------------------------------------------------------- words
 
@@ -241,6 +247,9 @@ func ViewOf(t Tree, id dense.ID[Node]) View {
 	}
 	if k == KSkipStmt {
 		return SkipStmtOf(t, id)
+	}
+	if k == KEndsClause {
+		return EndsClauseOf(t, id)
 	}
 	if k == KBlockStmt {
 		return BlockStmtOf(t, id)
@@ -429,7 +438,7 @@ func Put(t mut Tree, v View) dense.ID[Node] {
 		mkContextEntry(t, m, wtok(x.Doc), wtok(x.Replace), wid(x.Key), wtok(x.Assign), wopt(x.Value))
 	case Field as x:
 		pushList(t, x.Names)
-		mkField(t, m, wtok(x.Doc), wopt(x.Type), wopt(x.Key), wopt(x.Any), wopt(x.Lent), wtok(x.Dots), wopt(x.Where), wtok(x.WherePos), wtok(x.PurePos), wtok(x.Own), wtok(x.Mut))
+		mkField(t, m, wtok(x.Doc), wopt(x.Type), wopt(x.Key), wopt(x.Any), wopt(x.Lent), wtok(x.Dots), wopt(x.Where), wtok(x.WherePos), wtok(x.PurePos), wtok(x.Own), wtok(x.Mut), wopt(x.LentOrigin), wopt(x.Ends))
 	case FieldList as x:
 		pushList(t, x.List)
 		mkFieldList(t, m, wtok(x.Opening), wtok(x.Closing))
@@ -553,6 +562,8 @@ func Put(t mut Tree, v View) dense.ID[Node] {
 		row(t, KAssertStmt, uint32(x.Assert), wid(x.X), uint32(0))
 	case SkipStmt as x:
 		row(t, KSkipStmt, uint32(x.Skip), uint32(x.Reason), uint32(0))
+	case EndsClause as x:
+		row(t, KEndsClause, uint32(x.Ends), wid(x.Finish), wid(x.Abort))
 	}
 	nid(*t, i)
 }
@@ -662,7 +673,7 @@ func mkContextEntry(t mut Tree, m int, doc uint32, replace uint32, key uint32, a
 	rec(t, KContextEntry, uint32(0), m)
 }
 
-func mkField(t mut Tree, m int, doc uint32, typ uint32, key uint32, anyW uint32, lent uint32, dots uint32, where uint32, wherePos uint32, purePos uint32, own uint32, mutW uint32) uint32 {
+func mkField(t mut Tree, m int, doc uint32, typ uint32, key uint32, anyW uint32, lent uint32, dots uint32, where uint32, wherePos uint32, purePos uint32, own uint32, mutW uint32, origin uint32, ends uint32) uint32 {
 	pushW(t, doc)
 	pushW(t, typ)
 	pushW(t, key)
@@ -674,6 +685,8 @@ func mkField(t mut Tree, m int, doc uint32, typ uint32, key uint32, anyW uint32,
 	pushW(t, purePos)
 	pushW(t, own)
 	pushW(t, mutW)
+	pushW(t, origin)
+	pushW(t, ends)
 	rec(t, KField, uint32(0), m)
 }
 

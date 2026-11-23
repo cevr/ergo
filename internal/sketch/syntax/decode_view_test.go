@@ -205,6 +205,12 @@ func (d *dumper) node(depth int, n Node) {
 		d.node(c, x.Type)
 		d.node(c, x.Key)
 		d.node(c, x.Where)
+		d.node(c, x.LentOrigin)
+		d.node(c, x.Ends)
+	case *EndsClause:
+		d.line(depth, "EndsClause %s Lparen=%d Rparen=%d", at, x.Lparen, x.Rparen)
+		d.node(c, x.Finish)
+		d.node(c, x.Abort)
 	case *FieldList:
 		d.line(depth, "FieldList %s Opening=%d Closing=%d", at, x.Opening, x.Closing)
 		d.list(c, exprs(x.List))

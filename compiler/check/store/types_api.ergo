@@ -100,6 +100,21 @@ func TSig(s mut Store, params []dense.ID[TKey], result dense.ID[TKey], errs dens
 	composite(&s.pool, tSig, params.Append(result).Append(errs).Append(uses))
 }
 
+// TSigLend is TSig with the lend facts facts (types.md, Borrows 9;
+// LENT-RESULT LR-01): "L;O;F;A", where L is the lent parameters' indices,
+// each followed by a dot, O the lent result's origin (a parameter's
+// position counted from 1, -1 the operation's receiver, n no lent
+// result), and F and A
+// the end pair's hook names, empty for none. They are part of the
+// type's identity, and substitution keeps them. Empty facts is TSig.
+func TSigLend(s mut Store, params []dense.ID[TKey], result dense.ID[TKey], errs dense.ID[TKey], uses dense.ID[TKey], facts string) dense.ID[TKey] {
+	sigLend(&s.pool, params.Append(result).Append(errs).Append(uses), facts)
+}
+
+// LendFacts is the lend facts of the signature t (TSigLend), or "".
+func LendFacts(s Store, t dense.ID[TKey]) string { lendOf(s.pool, t) }
+}
+
 // TForeign is the non-generic foreign type at index i of the resolver's
 // foreign table. (Not an Instance with no arguments: every empty operand
 // list has one start in extra, so two such instances of different origins

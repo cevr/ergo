@@ -15,7 +15,7 @@
 // diagnostic, {"file","line","col","code","message"}, in the Go checker's
 // order (diag.Before). The diagnostics are the passes compiler/check/diag
 // has (the unused locals and imports, S110; the ownership flow; the own
-// marks), and the row pass, compiler/check/rows (S101, S102). A code the
+// marks; the lent modes and end pairs, S104, S108 and S109), and the row pass, compiler/check/rows (S101, S102). A code the
 // Ergo checker does not report yet is the agreement's ratchet.
 
 import compiler/check/bind
@@ -160,6 +160,9 @@ func run(argv0 []string) fails os.Exit needs fs.Files | io.Stdout {
 			ds = ds.Append(g)
 		}
 		for g in diag.AsWritten(d.K.Parsed) {
+			ds = ds.Append(g)
+		}
+		for g in diag.LendRefusals(d.S, d.K) {
 			ds = ds.Append(g)
 		}
 		for g in rows.Rows(d.S, d.K, d.T) {

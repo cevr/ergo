@@ -385,10 +385,6 @@ func fieldList(p mut Printer, l dense.ID[syntax.Node], open string, close string
 			p.space()
 			p.token(p.start(the(f.Any)), "any")
 		}
-		if some(f.Lent) {
-			p.space()
-			p.token(p.start(the(f.Lent)), "lent")
-		}
 		if f.PurePos >= 0 {
 			p.space()
 			p.token(p.tp(f.PurePos), "pure")
@@ -400,8 +396,15 @@ func fieldList(p mut Printer, l dense.ID[syntax.Node], open string, close string
 			}
 			p.token(p.tp(f.Own), "own")
 		}
-		if some(f.Type) {
+		let lent = some(f.Lent)
+		if lent {
 			if len(names) > 0 || own {
+				p.space()
+			}
+			p.lendMode(f)
+		}
+		if some(f.Type) {
+			if len(names) > 0 || own || lent {
 				p.space()
 			}
 			p.typ(the(f.Type))
@@ -415,14 +418,42 @@ func fieldList(p mut Printer, l dense.ID[syntax.Node], open string, close string
 	}, p.tp(fl.Closing), close)
 }
 
+// lendMode prints a field's LendMode, `lent` or `lent(p)` (grammar.md,
+// LendMode), the type parameter's retired `[T lent C]` included.
+func lendMode(p mut Printer, f syntax.Field) {
+	p.token(p.start(the(f.Lent)), "lent")
+	if some(f.LentOrigin) {
+		p.synth("(")
+		p.expr(the(f.LentOrigin))
+		p.synth(")")
+	}
+}
+
 // signature prints `(params) [Result] [fails …] [needs …] [takes …]`.
 func signature(p mut Printer, ft dense.ID[syntax.Node]) {
 	let x = syntax.FuncTypeOf(p.P.Tree, ft)
 	p.fieldList(x.Params, "(", ")")
 	if some(x.Results) {
-		for f in p.ids(syntax.FieldListOf(p.P.Tree, the(x.Results)).List) {
+		for id in p.ids(syntax.FieldListOf(p.P.Tree, the(x.Results)).List) {
+			let f = syntax.FieldOf(p.P.Tree, id)
 			p.space()
-			p.typ(the(syntax.FieldOf(p.P.Tree, f).Type))
+			if some(f.Lent) {
+				p.lendMode(f)
+				p.space()
+			}
+			p.typ(the(f.Type))
+			if some(f.Ends) {
+				let e = syntax.EndsClauseOf(p.P.Tree, the(f.Ends))
+				p.space()
+				p.token(p.tp(e.Ends), "ends")
+				p.space()
+				p.synth("(")
+				p.expr(e.Finish)
+				p.synth(",")
+				p.space()
+				p.expr(e.Abort)
+				p.synth(")")
+			}
 		}
 	}
 	if some(x.Needs) {
