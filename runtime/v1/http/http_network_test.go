@@ -27,6 +27,14 @@ type networkArrival struct {
 	method, body, a, b, public string
 }
 
+// fixedCredentials is credentials as fixed fields, one per owner: what
+// std http's credentials gives for credentials ForOrigin made.
+func fixedCredentials(fields []HTTPField) httpCredentials {
+	return func(i int, _, _ string, header []HTTPField, _ string) []HTTPField {
+		return append(append([]HTTPField{}, header...), fields[i])
+	}
+}
+
 // TestHTTPNetworkMatchesModel kills CU5's policy, credential, hop and
 // NoRedirects mutants, none of which fixed-origin HTTPDo can reach. Two
 // loopback origins share a hostname and differ by port. Generated chains
@@ -126,7 +134,7 @@ func TestHTTPNetworkMatchesModel(t *testing.T) {
 		mu.Lock()
 		nodes, arrived = graph, nil
 		mu.Unlock()
-		res, err := HTTPFetch(rt.Root("network model"), allowed, mode == 0, serveLimits(128, 8192), hops, method, origins[0]+"/0", header, owners, credentials, body)
+		res, err := HTTPFetch(rt.Root("network model"), allowed, mode == 0, serveLimits(128, 8192), hops, method, origins[0]+"/0", header, owners, fixedCredentials(credentials), body)
 		var want []networkArrival
 		at, followed := 0, 0
 		wantFailure := ""

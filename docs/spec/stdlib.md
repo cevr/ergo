@@ -506,12 +506,14 @@ Std `sha512`, `sha1`, `hmac` and `uuid`, and `rand.Secure` (std-spike D3): the d
 | `sha512.Sum(s string) string` (64 raw bytes); `sha1.Sum(s string) string` (20 raw bytes) | `crypto/sha512`, `crypto/sha1` (`runtime/v1/digest/keyed.go`) |
 | `type hmac.Hash = SHA256 \| SHA512 \| SHA1`; `hmac.Size(h Hash) int`; `hmac.Sum(h Hash, key string, message string) string`; `hmac.Equal(a string, b string) bool` | `crypto/hmac` |
 | `type hmac.Keyed`; `hmac.Key(h Hash, key string) Keyed`; `hmac.Tag(k Keyed, message string) string` | the hash's `MarshalBinary` states (`runtime/v1/digest/keyed.go`) |
+| `hmac.SumSecret(h Hash, key config.Redacted[string], message string) config.Redacted[string]` | Ergo, over `Sum` |
 | `type rand.Secure { Bytes(n int) string }`; `rand.NewSecureHost() SecureHost needs Ambient`; `rand.NewSeededSecure(seed uint64) SeededSecure` | `crypto/rand`; a PCG stream |
 | `type uuid.UUID` (two `uint64`s); `type uuid.Malformed { Text string, At int }`; `Nil`, `V4() UUID needs rand.Secure`; `type uuid.Generator`, `NewGenerator() Generator`, `V7(g Generator) UUID needs rand.Secure \| time.Clock`; `Version`, `UnixMilli`, `Compare`, `Text`, `Parse(s string) UUID fails Malformed` | Ergo |
 
 1. **Bytes in strings.** As `sha256`'s, each digest and tag is raw bytes in a string; `hex.Encode` writes the usual text. `sha1` has known collisions: it is for formats that name it (Git ids, WebSocket, TOTP), never a signature.
 2. **HMAC.** `hmac.Sum(h, key, message)` is Go's `hmac.New(h's New, key)` over `message`, `Size(h)` bytes (law `SumHasSize`); it gives RFC 4231's tags for SHA-256 and SHA-512 and RFC 2202's for SHA-1 (law `MatchesRFC4231`). `hmac.Equal` answers as `==` does (law `EqualIsEquality`) in a time that depends only on the lengths: check a received tag with it, never `==`.
    A key that signs many messages is made ready once: `hmac.Key(h, key)` hashes the key's two pads (RFC 2104) and keeps the two hash states, never the key, and `hmac.Tag(k, message)` resumes them, so each tag costs its message alone, as Go's `Reset` of a reused `hmac.New` does; it is `Sum(h, key, message)` (law `TagIsSum`, keys longer than a block included). A `Keyed` is a value: two tasks may tag with one at once.
+   A key derived from a secret stays a secret: `hmac.SumSecret(h, key, message)` is `Sum` under a `config.Redacted` key, kept a `Redacted` (law `SumSecretIsSum`, a chain of two included), so a key chain (SigV4's date, region, service and signing keys) and the signature at its end are never text in the program; `config.Hex` and `config.Around` make the signature's header text, still a secret (HTTP-SIGNED-CREDENTIAL; http 10).
 3. **Secure is not Random.** `Random` (the prelude's) is fast and replayable, so its draws can be predicted; `rand.Secure` is for keys, tokens and ids. `SecureHost` reads Go's `crypto/rand` and needs `Ambient`, as every host provider does; `SeededSecure` replays a PCG stream for tests (law `SeededSecureReplays`) and is never secure. A draw of `n` bytes has `n` bytes (law `Secure.BytesHasLength`); an `n` under zero is a defect.
 4. **UUIDs (RFC 9562).** `V4` is 122 bits from `rand.Secure` with version 4 and the RFC's variant (law `V4HasVersionAndVariant`). `g.V7()` is the Unix millisecond from `time.Clock` in the first 48 bits, a 12-bit counter, then 62 bits from `rand.Secure` (RFC 9562 §6.2, method 1). The counter starts at a random value under 2048 in each new millisecond and counts up within it; when it is spent, or the clock reads back, the id takes the generator's last millisecond, plus one when the counter is spent. So every id one `Generator` makes sorts after the one before, by `Compare` and by `Text`, in one millisecond too (laws `V7IsOrderedInProcess` and `V7IsOrderedByTime`, under `time.NewManual`). A `Generator` holds its last millisecond and counter in one `atomic.Int64`, so tasks that share it share its order; make one per process. Ids of two generators or two processes are ordered only across milliseconds. `Text` is the 36-byte lower-case form; `Parse` reads it in either case and refuses every other form at the byte that breaks it (laws `TextRoundTrips`, `ParseRefusesOtherForms`). Runner of the hmac and uuid laws: lower `TestStdKeyedLawsRun`.
 
@@ -1077,11 +1079,37 @@ both against net/http's `DetectContentType`.
     provider wrapped around the Net (a recorder, a logger, a retry) sees
     it, and the Client, like the Credential, has no text form and no wire
     form. A credential of another origin is `InvalidClient`.
-    `InMemoryAt(origin, credentials, handle) Handler fails InvalidClient`
-    is `InMemory` with credentials: `handle` reads the request's header
-    and then each credential's field. The law `CredentialPassesUnseen`
-    wraps a recording Net around one and finds no byte of the secret in
-    any request, response or part it saw, while the handler read it. `RequestFailed{Cause}` has the closed cause union
+    **A signed credential** (HTTP-SIGNED-CREDENTIAL; `Signed`, 11) is
+    computed by the transport for each request, after the request is
+    final: the Client gives its `sign` a `Signing { Method, Origin,
+    Target, Header, Body, Now }`, where Target is the request-target as
+    written (the runtime's `url.URL.RequestURI`, which calls back into
+    Ergo once it has joined the request), Header every field sent before
+    the credential's own, Body the whole body and Now the host clock's
+    time, read once per request. A derived value (an HMAC chain, a
+    signature) stays a `Redacted` (`hmac.SumSecret`, `config.Hex`,
+    `config.Around`), so neither the secret nor the signature is ever text
+    outside the transport, and the wrapping order of providers cannot leak
+    it. `RequestTarget(r Request) string` is the target a Client writes
+    for r, which a verifying server computes from the Request it got
+    (Serve gives the query in key order, so it is exact for a query in key
+    order or a signature over a sorted query). `InMemoryAt(origin, clock
+    time.Clock, credentials, handle) Handler fails InvalidClient` is
+    `InMemory` with credentials: `handle` reads the request's header and
+    then each credential's fields, a signed one computed at `clock`'s
+    time when the request is sent (a test passes a `time.Manual`; the
+    clock is a provider value, as `log.NewJSONLines` takes one, since a
+    provider cannot keep a capability from its constructor's row). The law
+    `CredentialPassesUnseen` wraps a recording Net around one that holds a
+    fixed and a signed credential and finds no byte of the secret or the
+    signature in any request, response or part it saw, while the handler
+    read both. `ServerVerifies` recomputes the signature from the request
+    as the handler got it (an escaped path with its query, a fixed
+    credential's field before the signed ones, the body) and gets the
+    fields it was sent, and a body changed after signing does not verify.
+    `SignReadsTheClock` holds that each send signs at its own clock's time
+    then, and two Nets on two clocks send two signatures.
+    `RequestFailed{Cause}` has the closed cause union
     `Refused{Reason}` (nothing accepted the connection),
     `Transport{Reason}` (the exchange broke or was not HTTP),
     `TooLarge{Limit}` (the response's header or body over its budget;
@@ -1135,6 +1163,15 @@ both against net/http's `DetectContentType`.
     has no text form and no wire form. Ordinary
     Header fields are public and may cross origins: secret headers belong
     only in Credentials, including Authorization, cookies and custom keys.
+    `Signed(origin string, secret config.Redacted[string], sign own func(s
+    Signing, secret config.Redacted[string]) []SecretField) Credential
+    fails InvalidClient` is a credential the transport computes (AWS
+    SigV4, an HMAC request signature, a token minted per request):
+    `SecretField { Name string, Value config.Redacted[string] }`, and
+    `sign` has no needs, so it reads only its arguments. A Credential is
+    either form behind its private fields, so a signed one goes everywhere
+    a fixed one goes. `modules/aws/sigv4` is SigV4 as one such credential,
+    held to AWS's test suite; std has no SigV4 of its own.
 
     Before the initial request and every hop, the provider checks the
     resolved origin against its policy. Refusal is `OriginRefused{Origin}`
@@ -1142,8 +1179,16 @@ both against net/http's `DetectContentType`.
     effective numeric port; DNS case and default ports are normalized, IPv6
     addresses are canonicalized, and interface-zone case is retained.
     Credential fields are selected anew for each hop by exact origin, so
-    an A-B-A chain sends A's fields only to A, and B's only to B. User
-    information in a URL is refused, not converted to implicit credentials.
+    an A-B-A chain sends A's fields only to A, and B's only to B. The hop
+    loop (runtime/v1 `httpFetch`) calls back into Ergo for each credential
+    of the hop's origin with the hop's method, request-target, fields so
+    far and body, so a signed credential is computed anew for each hop to
+    its origin, at the Network's clock's time then (law `HopSignsAnew`:
+    a 303 and a 307 back to the origin are each signed for their own
+    target and time, the hop to another origin carries no signed field).
+    The loop checks each field a callback adds as it checks the header.
+    User information in a URL is refused, not converted to implicit
+    credentials.
 
     **The request target** (S-target). The URL is read as the WHATWG URL
     Standard reads a special (http, https) URL: tabs and newlines are
@@ -1198,7 +1243,8 @@ both against net/http's `DetectContentType`.
     captures the delegated provider outside main and accepts runtime URLs.
 
     **In memory (FK3-g3).** `InMemoryNetwork(policy, limits, redirects,
-    handle) Local fails InvalidClient | InvalidLimits` is a `Network` with
+    clock, handle) Local fails InvalidClient | InvalidLimits` (clock: a
+    signed credential's time, a `time.Manual` in a test) is a `Network` with
     no socket, for a test of a client of many origins: `handle escaping
     func(origin string, r Request) Response needs Streaming` routes by the
     origin (as the policy reads it: `https://B.test:443` is
@@ -1615,7 +1661,12 @@ let s = try config.Load[Settings](spec)
      only an address; its `String`, `GoString`, `Format`, `MarshalJSON`,
      `MarshalText` and `LogValue` write `<redacted>`. Go code reached by a
      foreign call writes no byte of the secret.
-   Law `RevealIsTheValue`. A configuration record holds no Redacted (it
+   Law `RevealIsTheValue`. A value derived from a secret stays one:
+   `Around(prefix, s, suffix) Redacted[string]` is the secret prefix + s +
+   suffix (an `Authorization` line around a signature) and `Hex(s)
+   Redacted[string]` the secret `hex.Encode(s)`, with `hmac.SumSecret`
+   for the keys, so a signer (`http.Signed`) needs no `Reveal` (law
+   `DerivedStaySecret`). A configuration record holds no Redacted (it
    would have no codec); read the secret with its own record and
    `LoadSecret`, and never from a flag, which the process list shows.
 7. **Directories.** `UserDirs(app) Dirs fails NoHome needs Config` is the

@@ -92,41 +92,62 @@ type httpDone struct {
 // budget is TooLarge; a request Go cannot send is Malformed; any other
 // failure of the exchange is Transport. A stop of t cancels the request,
 // waits for its goroutine and ends the call with the stop. There is no
-// timeout, retry or redirect of its own.
+// timeout, retry or redirect of its own. credentials gives the header sent
+// (header, then the Client's credentials' fields) from the request-target
+// as it is written (url.URL.RequestURI), so a signed credential signs the
+// target on the wire; its fields are checked as header's are.
 //
 //ergo:host
 //ergo:wait caller
-func HTTPDo(t *rt.Task, origin string, limits HTTPLimits, method, path, rawPath string, query, header []HTTPField, body string) (HTTPResponse, error) {
-	u, err := httpRequestURL(t, origin, method, path, rawPath, query, header)
+func HTTPDo(t *rt.Task, origin string, limits HTTPLimits, method, path, rawPath string, query, header []HTTPField, credentials func(string, []HTTPField) []HTTPField, body string) (HTTPResponse, error) {
+	u, fields, err := httpRequestURL(t, origin, method, path, rawPath, query, header, credentials)
 	if err != nil {
 		return HTTPResponse{}, err
 	}
-	return httpDoURL(t, u, limits, method, header, body)
+	return httpDoURL(t, u, limits, method, fields, body)
 }
 
-// httpRequestURL checks a fixed-origin request (HTTPDo, HTTPDoInto) and
-// joins path and query to origin.
-func httpRequestURL(t *rt.Task, origin, method, path, rawPath string, query, header []HTTPField) (*url.URL, error) {
+// httpRequestURL checks a fixed-origin request (HTTPDo, HTTPDoInto), joins
+// path and query to origin, and gives the header it sends: credentials of
+// the target and header.
+func httpRequestURL(t *rt.Task, origin, method, path, rawPath string, query, header []HTTPField, credentials func(string, []HTTPField) []HTTPField) (*url.URL, []HTTPField, error) {
 	t.Check()
 	if !httpToken(method) {
-		return nil, httpFailed(httpMalformed, "the method is not a token: "+method)
+		return nil, nil, httpFailed(httpMalformed, "the method is not a token: "+method)
 	}
 	if !strings.HasPrefix(path, "/") {
-		return nil, httpFailed(httpMalformed, "the path does not start with /: "+path)
+		return nil, nil, httpFailed(httpMalformed, "the path does not start with /: "+path)
 	}
-	for _, f := range header {
-		if !httpToken(f.Name) || strings.ContainsAny(f.Value, "\r\n\x00") {
-			return nil, httpFailed(httpMalformed, "the header field is not valid: "+f.Name)
-		}
+	if err := httpCheckFields(header); err != nil {
+		return nil, nil, err
 	}
 	u, err := url.Parse(strings.TrimSuffix(origin, "/"))
 	if err != nil {
-		return nil, httpFailed(httpMalformed, err.Error())
+		return nil, nil, httpFailed(httpMalformed, err.Error())
 	}
 	// Go sends rawPath when it is an encoding of path (url.URL.EscapedPath),
 	// and path escaped by its own rule otherwise.
 	u.Path, u.RawPath, u.RawQuery = path, rawPath, httpEncodeQuery(query)
-	return u, nil
+	fields := credentials(u.RequestURI(), header)
+	added := fields
+	if len(fields) >= len(header) {
+		added = fields[len(header):]
+	}
+	if err := httpCheckFields(added); err != nil {
+		return nil, nil, err
+	}
+	return u, fields, nil
+}
+
+// httpCheckFields is Malformed for the first field whose name is not a
+// token or whose value holds a CR, LF or NUL.
+func httpCheckFields(fields []HTTPField) error {
+	for _, f := range fields {
+		if !httpToken(f.Name) || strings.ContainsAny(f.Value, "\r\n\x00") {
+			return httpFailed(httpMalformed, "the header field is not valid: "+f.Name)
+		}
+	}
+	return nil
 }
 
 // httpDoURL is the shared stopped-and-joined exchange for fixed and dynamic
@@ -251,12 +272,12 @@ const httpPrefixBytes = 1024
 //
 //ergo:host
 //ergo:wait caller
-func HTTPDoInto(t *rt.Task, origin string, limits HTTPLimits, method, path, rawPath string, query, header []HTTPField, body string, accepts func(int) bool, put func(*rt.Task, string) error) (HTTPResponse, error) {
-	u, err := httpRequestURL(t, origin, method, path, rawPath, query, header)
+func HTTPDoInto(t *rt.Task, origin string, limits HTTPLimits, method, path, rawPath string, query, header []HTTPField, credentials func(string, []HTTPField) []HTTPField, body string, accepts func(int) bool, put func(*rt.Task, string) error) (HTTPResponse, error) {
+	u, fields, err := httpRequestURL(t, origin, method, path, rawPath, query, header, credentials)
 	if err != nil {
 		return HTTPResponse{}, err
 	}
-	return httpStreamURL(t, u, limits, method, header, body, func(HTTPResponse) bool { return false }, accepts, put)
+	return httpStreamURL(t, u, limits, method, fields, body, func(HTTPResponse) bool { return false }, accepts, put)
 }
 
 // httpStreamURL is httpDoURL for a body that goes to put. A goroutine

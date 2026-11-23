@@ -4,22 +4,55 @@
 
 import config
 import fs
+import strconv
+import sync
+import time
 type OriginPolicy = AnyOrigin{} | Origins{Values []string}
 type RedirectPolicy = NoRedirects{} | Follow{MaxHops int}
 extern go ergo.local/prototype/runtime/v1/http.HTTPOriginRefused type OriginRefused { Origin string }
 extern go ergo.local/prototype/runtime/v1/http.HTTPRedirectLimit type RedirectLimit { URL string, Limit int }
 
-// Credential is a secret header bound to one origin. Only ForOrigin builds
-// it. Its value stays a Redacted until the transport writes the header, so
-// a Credential, and a URLRequest or a Client that holds one, has no text
-// form and no wire form: a provider wrapped around a Net or a Network (a
-// recorder, a logger) can forward it and never read it.
-type Credential { origin string, name string, value config.Redacted[string] }
+// Credential is a secret header bound to one origin. Only ForOrigin and
+// Signed build it. Its value stays a Redacted until the transport writes
+// the header, so a Credential, and a URLRequest or a Client that holds
+// one, has no text form and no wire form: a provider wrapped around a Net
+// or a Network (a recorder, a logger) can forward it and never read it.
+type Credential { origin string, form credentialForm }
+
+// credentialForm is a fixed header, or one the transport computes for each
+// request it sends to the credential's origin.
+type credentialForm = SecretField | signedFields{secret config.Redacted[string], sign func(s Signing, secret config.Redacted[string]) []SecretField}
 
 // ForOrigin is the header name: value, sent only to origin. The program
 // gives the secret as config.LoadSecret returns it and never reveals it.
 func ForOrigin(origin string, name string, value config.Redacted[string]) Credential fails InvalidClient {
-	Credential{origin: try originOf(origin), name: name, value: value}
+	Credential{origin: try originOf(origin), form: SecretField{Name: name, Value: value}}
+}
+
+// Signing is one request as the transport sends it to a signed
+// credential's origin: what sign reads. Target is the request-target as
+// it is written on the wire (the escaped path, and "?" and the encoded
+// query when there is one); Header is every field sent before the
+// credential's own (the request's header, then the fields of the
+// credentials before it); Body is the whole request body; Now is the
+// transport's clock read for this request. A redirect hop to the origin
+// is signed again with its own method, target, body and time.
+type Signing { Method string, Origin string, Target string, Header []Field, Body string, Now time.Time }
+
+// SecretField is a header whose value is derived from a secret (a
+// signature): it stays a Redacted until the transport writes it.
+type SecretField { Name string, Value config.Redacted[string] }
+
+// Signed is a credential of origin that the transport computes for each
+// request to origin, and for each redirect hop to it, by calling sign with
+// the request as sent and secret (AWS SigV4, an HMAC request signature, a
+// token minted per request). sign has no needs and reads only its
+// arguments; it derives its fields with hmac.SumSecret and the like, so no
+// value it computes is ever plain text outside the transport. A provider
+// wrapped around the Net or the Network sees neither the secret nor a
+// field sign returned.
+func Signed(origin string, secret config.Redacted[string], sign own func(s Signing, secret config.Redacted[string]) []SecretField) Credential fails InvalidClient {
+	Credential{origin: try originOf(origin), form: signedFields{secret: secret, sign: sign}}
 }
 
 // originOf is origin as the network policy reads it (scheme://host[:port],
@@ -34,9 +67,36 @@ func originOf(origin string) string fails InvalidClient {
 	checked[0]
 }
 
-// revealed is c's header as the transport sends it: the one place a
-// credential's secret is revealed.
-func revealed(c Credential) Field { Field{Name: c.name, Value: c.value.Reveal()} }
+// revealed is f as the transport sends it: the one place a credential's
+// secret, or a value derived from it, is revealed.
+func revealed(f SecretField) Field { Field{Name: f.Name, Value: f.Value.Reveal()} }
+
+// signedAfter is header and then each credential's fields for one request:
+// the header a transport sends. A signed credential is given
+// the fields before its own and the clock's time, read once for the
+// request and only when a credential is signed.
+func signedAfter(header []Field, credentials []Credential, clock time.Clock, method string, target string, body string) []Field {
+	let mut out = header
+	let mut now Option[time.Time] = None
+	for c in credentials {
+		match c.form {
+		case SecretField as f:
+			out = out.Append(revealed(f))
+		case signedFields as k:
+			let at = match now {
+			case Some[time.Time] as t:
+				t.Value
+			case None:
+				clock.Now()
+			}
+			now = Some{at}
+			for f in k.sign(Signing{Method: method, Origin: c.origin, Target: target, Header: out, Body: body, Now: at}, k.secret) {
+				out = out.Append(revealed(f))
+			}
+		}
+	}
+	out
+}
 
 // URLRequest has one absolute http(s) URL. A marked credential is never a
 // public Header: the transport adds it only at its own origin, at every hop.
@@ -96,11 +156,13 @@ extern go ergo.local/prototype/runtime/v1/http.BodyFile type BodyFile { Put(part
 extern go ergo.local/prototype/runtime/v1/http.HTTPIntoFile func IntoFile[F, R](root fs.HostRoot, path string, fetch func(file BodyFile) Response fails F needs R) Response fails F | fs.NotFound | fs.Denied | fs.Failed | fs.Escapes needs R
 
 // Remote is a provider of Network. Only NewNet delegates Ambient to it.
-type Remote { origins []string, anyOrigin bool, limits Limits, hops int } implements Network
+type Remote { origins []string, anyOrigin bool, limits Limits, hops int, clock time.Clock } implements Network
 
+// NewNet is a Network on the host. A signed credential reads the host's
+// clock at each request and hop.
 func NewNet(policy OriginPolicy, limits Limits, redirects RedirectPolicy) Remote fails InvalidClient | InvalidLimits needs Ambient {
 	let p = try policyOf(policy, limits, redirects)
-	Remote{origins: p.origins, anyOrigin: p.anyOrigin, limits: p.limits, hops: p.hops}
+	Remote{origins: p.origins, anyOrigin: p.anyOrigin, limits: p.limits, hops: p.hops, clock: time.NewHost()}
 }
 
 // netPolicy is the checked policy of NewNet and InMemoryNetwork.
@@ -131,37 +193,35 @@ func policyOf(policy OriginPolicy, limits Limits, redirects RedirectPolicy) netP
 }
 
 func SendURL(n Remote, r URLRequest) Response fails RequestFailed | OriginRefused | RedirectLimit {
-	let mut owners = []string{}
-	let mut fields = []Field{}
-	for c in r.Credentials {
-		owners = owners.Append(c.origin)
-		fields = fields.Append(revealed(c))
-	}
-	try fetch(n.origins, n.anyOrigin, n.limits, n.hops, r.Method, r.URL, r.Header, owners, fields, r.Body) catch {
+	try fetch(n.origins, n.anyOrigin, n.limits, n.hops, r.Method, r.URL, r.Header, owners(r), credentials(r, n.clock), r.Body) catch {
 	case SendFailed as f:
 		return RequestFailed{Cause: causeOf(f.Kind, f.Reason, f.Limit)}
 	}
 }
 
 func SendURLInto(n Remote, r URLRequest, accept Accept, put func(part string) fails SinkFailed) Response fails RequestFailed | OriginRefused | RedirectLimit | StatusRefused | SinkFailed {
-	let mut owners = []string{}
-	let mut fields = []Field{}
-	for c in r.Credentials {
-		owners = owners.Append(c.origin)
-		fields = fields.Append(revealed(c))
-	}
-	try fetchInto(n.origins, n.anyOrigin, n.limits, n.hops, r.Method, r.URL, r.Header, owners, fields, r.Body, func(status int) bool { Accepts(accept, status) }, put) catch {
+	try fetchInto(n.origins, n.anyOrigin, n.limits, n.hops, r.Method, r.URL, r.Header, owners(r), credentials(r, n.clock), r.Body, func(status int) bool { Accepts(accept, status) }, put) catch {
 	case SendFailed as f:
 		return RequestFailed{Cause: causeOf(f.Kind, f.Reason, f.Limit)}
 	}
 }
 
-extern go ergo.local/prototype/runtime/v1/http.HTTPFetchInto func fetchInto(origins []string, anyOrigin bool, limits Limits, hops int, method string, url string, header []Field, owners []string, credentials []Field, body string, accepts func(status int) bool, put func(part string) fails SinkFailed) Response fails SendFailed | OriginRefused | RedirectLimit | StatusRefused | SinkFailed
+// hopFields is the header of one exchange (the first request or a
+// redirect hop) to the origin of r's credential i: header, the hop's
+// fields before it, and then that credential's fields, signed for the
+// hop's method, target and body at the clock's time. The runtime's hop
+// loop calls it for each credential whose origin is the hop's, in order,
+// and for no other (credential confinement stays with the loop).
+func hopFields(r URLRequest, clock time.Clock, i int, method string, target string, header []Field, body string) []Field {
+	signedAfter(header, []Credential{r.Credentials[i]}, clock, method, target, body)
+}
+
+extern go ergo.local/prototype/runtime/v1/http.HTTPFetchInto func fetchInto(origins []string, anyOrigin bool, limits Limits, hops int, method string, url string, header []Field, owners []string, credentials func(i int, method string, target string, header []Field, body string) []Field, body string, accepts func(status int) bool, put func(part string) fails SinkFailed) Response fails SendFailed | OriginRefused | RedirectLimit | StatusRefused | SinkFailed
 
 // Local is a Network with no socket: a test binds it so a client of many
 // origins is checked against its servers in memory. Only InMemoryNetwork
 // makes one.
-type Local { net netPolicy, handle func(origin string, r Request) Response needs Streaming } implements Network
+type Local { net netPolicy, clock time.Clock, handle func(origin string, r Request) Response needs Streaming } implements Network
 
 // InMemoryNetwork is a Network that answers each exchange with handle,
 // given the URL's origin (scheme://host[:port], as the policy reads it)
@@ -176,9 +236,10 @@ type Local { net netPolicy, handle func(origin string, r Request) Response needs
 // and server over an in-memory pipe: the header budget, a status the
 // server refuses (Transport, after Go's retry of an idempotent request on
 // a kept-alive connection, so handle runs twice) and every rule of Serve's
-// answers. It needs no Ambient: it reaches no host.
-func InMemoryNetwork(policy OriginPolicy, limits Limits, redirects RedirectPolicy, handle own func(origin string, r Request) Response needs Streaming) Local fails InvalidClient | InvalidLimits {
-	Local{net: try policyOf(policy, limits, redirects), handle: handle}
+// answers. A signed credential reads clock at each request and hop (a test
+// gives a time.Manual). It needs no Ambient: it reaches no host.
+func InMemoryNetwork(policy OriginPolicy, limits Limits, redirects RedirectPolicy, clock time.Clock, handle own func(origin string, r Request) Response needs Streaming) Local fails InvalidClient | InvalidLimits {
+	Local{net: try policyOf(policy, limits, redirects), clock: clock, handle: handle}
 }
 
 // RawPathDecodesToPath: a request sent through an InMemoryNetwork, so
@@ -196,7 +257,7 @@ law RawPathDecodesToPath(segments []string, upper bool) {
 	if raw == "" {
 		raw = "/"
 	}
-	let n = InMemoryNetwork(AnyOrigin, Limits{MaxBodyBytes: 1 << 16, MaxHeaderBytes: 1 << 16, IdleTimeout: 30s, ReadHeaderTimeout: 10s, ReadBodyTimeout: 10s}, NoRedirects, func(origin string, r Request) Response needs Streaming {
+	let n = InMemoryNetwork(AnyOrigin, Limits{MaxBodyBytes: 1 << 16, MaxHeaderBytes: 1 << 16, IdleTimeout: 30s, ReadHeaderTimeout: 10s, ReadBodyTimeout: 10s}, NoRedirects, time.NewManual(0), func(origin string, r Request) Response needs Streaming {
 		Response{Status: 200, Header: []Field{}, Body: r.RawPath + "\n" + r.Path}
 	}) catch {
 	case InvalidClient, InvalidLimits:
@@ -213,9 +274,64 @@ law RawPathDecodesToPath(segments []string, upper bool) {
 	got.Body == raw+"\n"+decoded
 }
 
+// HopSignsAnew: on a Network, a signed credential is computed for each
+// exchange with its origin, the first request and each redirect hop back
+// to it, for that hop's method, target and body at the clock's time then,
+// and never for a hop to another origin. Each exchange moves the clock by
+// a second, so a hop that reused an earlier hop's fields would carry an
+// old date and a signature over another target.
+law HopSignsAnew(at int64, body string) {
+	let start = (at%1000000000000 + 1000000000000) % 1000000000000
+	let clock = time.NewManual(start)
+	let s = Signed("http://a.test", config.NewRedacted("s3cr3t"), stamp) catch {
+	case InvalidClient:
+		return false
+	}
+	let seen = sync.NewRef[[]string]([]string{})
+	let n = InMemoryNetwork(AnyOrigin, Limits{MaxBodyBytes: 1 << 16, MaxHeaderBytes: 1 << 16, IdleTimeout: 30s, ReadHeaderTimeout: 10s, ReadBodyTimeout: 10s}, Follow{MaxHops: 3}, clock, func(origin string, r Request) Response needs Streaming {
+		let date = fieldText(r.Header, "X-Date")
+		let mut verdict = "unsigned"
+		if date != "" {
+			let sec = strconv.ParseInt(date, 10, 64) catch {
+			case strconv.Malformed, strconv.OutOfRange:
+				-1
+			}
+			let want = stampOf(Signing{Method: r.Method, Origin: origin, Target: RequestTarget(r), Header: []Field{}, Body: bodyText(r.Body), Now: time.Unix(sec, 0)}, config.NewRedacted("s3cr3t"))
+			verdict = if fieldText(r.Header, "Authorization") == want[1].Value { date } else { "forged" }
+		}
+		seen.Update(func(xs []string) []string { xs.Append(origin + " " + r.Method + " " + RequestTarget(r) + " " + verdict) })
+		clock.Advance(1s)
+		if origin == "http://a.test" && r.Path == "/start" {
+			Response{Status: 303, Header: []Field{Field{Name: "Location", Value: "http://b.test/x"}}, Body: ""}
+		} else if origin == "http://b.test" {
+			Response{Status: 307, Header: []Field{Field{Name: "Location", Value: "http://a.test/end?q=1"}}, Body: ""}
+		} else {
+			Response{Status: 200, Header: []Field{}, Body: "done"}
+		}
+	}) catch {
+	case InvalidClient, InvalidLimits:
+		return false
+	}
+	let got = n.SendURL(URLRequest{URL: "http://a.test/start", Method: "POST", Header: []Field{}, Credentials: []Credential{s}, Body: body}) catch {
+	case RequestFailed, OriginRefused, RedirectLimit:
+		return false
+	}
+	got.Body == "done" && seen.Get() == []string{"http://a.test POST /start " + strconv.FormatInt(start, 10), "http://b.test GET /x unsigned", "http://a.test GET /end?q=1 " + strconv.FormatInt(start+2, 10)}
+}
+
+// fieldText is the value of fields' first field called name, or "".
+func fieldText(fields []Field, name string) string {
+	match Header(fields, name) {
+	case Some[string] as v:
+		v.Value
+	case None:
+		""
+	}
+}
+
 func SendURL(n Local, r URLRequest) Response fails RequestFailed | OriginRefused | RedirectLimit {
 	let m = n.net
-	try fetchLocal(m.origins, m.anyOrigin, m.limits, m.hops, r.Method, r.URL, r.Header, owners(r), credentials(r), r.Body, n.answerer()) catch {
+	try fetchLocal(m.origins, m.anyOrigin, m.limits, m.hops, r.Method, r.URL, r.Header, owners(r), credentials(r, n.clock), r.Body, n.answerer()) catch {
 	case SendFailed as f:
 		return RequestFailed{Cause: causeOf(f.Kind, f.Reason, f.Limit)}
 	}
@@ -223,7 +339,7 @@ func SendURL(n Local, r URLRequest) Response fails RequestFailed | OriginRefused
 
 func SendURLInto(n Local, r URLRequest, accept Accept, put func(part string) fails SinkFailed) Response fails RequestFailed | OriginRefused | RedirectLimit | StatusRefused | SinkFailed {
 	let m = n.net
-	try fetchLocalInto(m.origins, m.anyOrigin, m.limits, m.hops, r.Method, r.URL, r.Header, owners(r), credentials(r), r.Body, func(status int) bool { Accepts(accept, status) }, put, n.answerer()) catch {
+	try fetchLocalInto(m.origins, m.anyOrigin, m.limits, m.hops, r.Method, r.URL, r.Header, owners(r), credentials(r, n.clock), r.Body, func(status int) bool { Accepts(accept, status) }, put, n.answerer()) catch {
 	case SendFailed as f:
 		return RequestFailed{Cause: causeOf(f.Kind, f.Reason, f.Limit)}
 	}
@@ -240,8 +356,10 @@ func answerer(n Local) func(origin string, method string, path string, rawPath s
 	}
 }
 
-// owners and credentials are r's marked credentials, as two lists in one
-// order: each credential's origin, and its field.
+// owners and credentials are r's marked credentials as the runtime's hop
+// loop takes them, in one order: each credential's origin, and the
+// function that gives a hop's header with credential i's fields
+// (hopFields).
 func owners(r URLRequest) []string {
 	let mut out = []string{}
 	for c in r.Credentials {
@@ -250,16 +368,12 @@ func owners(r URLRequest) []string {
 	out
 }
 
-func credentials(r URLRequest) []Field {
-	let mut out = []Field{}
-	for c in r.Credentials {
-		out = out.Append(revealed(c))
-	}
-	out
+func credentials(r URLRequest, clock time.Clock) func(i int, method string, target string, header []Field, body string) []Field {
+	func(i int, method string, target string, header []Field, body string) []Field { hopFields(r, clock, i, method, target, header, body) }
 }
 
-extern go ergo.local/prototype/runtime/v1/http.HTTPFetchLocal func fetchLocal[R](origins []string, anyOrigin bool, limits Limits, hops int, method string, url string, header []Field, owners []string, credentials []Field, body string, handle func(origin string, method string, path string, rawPath string, query []Field, header []Field, body string) Response needs R) Response fails SendFailed | OriginRefused | RedirectLimit needs R
+extern go ergo.local/prototype/runtime/v1/http.HTTPFetchLocal func fetchLocal[R](origins []string, anyOrigin bool, limits Limits, hops int, method string, url string, header []Field, owners []string, credentials func(i int, method string, target string, header []Field, body string) []Field, body string, handle func(origin string, method string, path string, rawPath string, query []Field, header []Field, body string) Response needs R) Response fails SendFailed | OriginRefused | RedirectLimit needs R
 
-extern go ergo.local/prototype/runtime/v1/http.HTTPFetchLocalInto func fetchLocalInto[R](origins []string, anyOrigin bool, limits Limits, hops int, method string, url string, header []Field, owners []string, credentials []Field, body string, accepts func(status int) bool, put func(part string) fails SinkFailed, handle func(origin string, method string, path string, rawPath string, query []Field, header []Field, body string) Response needs R) Response fails SendFailed | OriginRefused | RedirectLimit | StatusRefused | SinkFailed needs R
+extern go ergo.local/prototype/runtime/v1/http.HTTPFetchLocalInto func fetchLocalInto[R](origins []string, anyOrigin bool, limits Limits, hops int, method string, url string, header []Field, owners []string, credentials func(i int, method string, target string, header []Field, body string) []Field, body string, accepts func(status int) bool, put func(part string) fails SinkFailed, handle func(origin string, method string, path string, rawPath string, query []Field, header []Field, body string) Response needs R) Response fails SendFailed | OriginRefused | RedirectLimit | StatusRefused | SinkFailed needs R
 
-extern go ergo.local/prototype/runtime/v1/http.HTTPFetch func fetch(origins []string, anyOrigin bool, limits Limits, hops int, method string, url string, header []Field, owners []string, credentials []Field, body string) Response fails SendFailed | OriginRefused | RedirectLimit
+extern go ergo.local/prototype/runtime/v1/http.HTTPFetch func fetch(origins []string, anyOrigin bool, limits Limits, hops int, method string, url string, header []Field, owners []string, credentials func(i int, method string, target string, header []Field, body string) []Field, body string) Response fails SendFailed | OriginRefused | RedirectLimit

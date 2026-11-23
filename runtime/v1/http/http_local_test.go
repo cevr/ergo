@@ -191,7 +191,7 @@ func TestHTTPLocalMatchesLoopback(t *testing.T) {
 			// in memory).
 			fetch := HTTPFetch
 			if !remote {
-				fetch = func(t *rt.Task, origins []string, anyOrigin bool, limits HTTPLimits, hops int, method, rawURL string, header []HTTPField, owners []string, credentials []HTTPField, body string) (HTTPResponse, error) {
+				fetch = func(t *rt.Task, origins []string, anyOrigin bool, limits HTTPLimits, hops int, method, rawURL string, header []HTTPField, owners []string, credentials httpCredentials, body string) (HTTPResponse, error) {
 					return HTTPFetchLocal(t, origins, anyOrigin, limits, hops, method, rawURL, header, owners, credentials, body, local)
 				}
 			}

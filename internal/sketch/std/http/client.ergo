@@ -6,9 +6,12 @@
 
 import config
 import fs
+import hmac
 import strconv
 import strings
 import sync
+import time
+import url
 
 // InvalidClient is an origin that is not scheme://authority (http or
 // https), or a budget that is not positive.
@@ -92,18 +95,19 @@ func DoFile(root fs.HostRoot, path string, r Request) Response fails RequestFail
 
 // Client is the host's Net for one origin. Its fields are this
 // package's, so only NewClient makes one.
-type Client { origin string, limits Limits, credentials []Credential } implements Net
+type Client { origin string, limits Limits, credentials []Credential, clock time.Clock } implements Net
 
 // NewClient is a Net to origin (scheme://authority) whose responses have
 // at most limits.MaxHeaderBytes of header and limits.MaxBodyBytes of body,
 // and that sends each credential with every request, after the request's
 // own header. A credential is the only way to give a Net a secret header:
 // it stays Redacted inside the Client, so a provider wrapped around the
-// Net never sees it. A credential of another origin is InvalidClient. No
-// request is made until a Send.
+// Net never sees it. A signed credential (Signed) is computed for each
+// request as it is sent, at the host clock's time. A credential of another
+// origin is InvalidClient. No request is made until a Send.
 func NewClient(origin string, limits Limits, credentials []Credential) Client fails InvalidClient | InvalidLimits needs Ambient {
 	try checkOrigin(origin, limits)
-	Client{origin: origin, limits: limits, credentials: try bound(origin, credentials)}
+	Client{origin: origin, limits: limits, credentials: try bound(origin, credentials), clock: time.NewHost()}
 }
 
 // bound is credentials when each is origin's, or InvalidClient naming the
@@ -122,14 +126,14 @@ func bound(origin string, credentials []Credential) []Credential fails InvalidCl
 	credentials
 }
 
-// sent is header and then each credential's field: the header a Net's
-// transport sends.
-func sent(header []Field, credentials []Credential) []Field {
-	let mut out = header
-	for c in credentials {
-		out = out.Append(revealed(c))
-	}
-	out
+// sent is the function that gives the header a Client sends for r, once
+// the runtime has joined r to the origin: r's header and then each
+// credential's fields, signed for target, the request-target it writes.
+func sent(c Client, r Request, body string) func(target string, header []Field) []Field {
+	let credentials = c.credentials
+	let clock = c.clock
+	let method = r.Method
+	func(target string, header []Field) []Field { signedAfter(header, credentials, clock, method, target, body) }
 }
 
 // Send joins r.Path and r.Query to the origin and sends r with the
@@ -142,7 +146,7 @@ func Send(c Client, r Request) Response fails RequestFailed {
 	case BodyTooLarge, BodyReadFailed:
 		return RequestFailed{Cause: Malformed{Reason: "a request sends a Buffered body"}}
 	}
-	send(c.origin, c.limits, r.Method, r.Path, r.RawPath, r.Query, sent(r.Header, c.credentials), text) catch {
+	send(c.origin, c.limits, r.Method, r.Path, r.RawPath, r.Query, r.Header, sent(c, r, text), text) catch {
 	case SendFailed as f:
 		return RequestFailed{Cause: causeOf(f.Kind, f.Reason, f.Limit)}
 	}
@@ -157,13 +161,13 @@ func SendInto(c Client, r Request, accept Accept, put func(part string) fails Si
 	case BodyTooLarge, BodyReadFailed:
 		return RequestFailed{Cause: Malformed{Reason: "a request sends a Buffered body"}}
 	}
-	try sendInto(c.origin, c.limits, r.Method, r.Path, r.RawPath, r.Query, sent(r.Header, c.credentials), text, func(status int) bool { Accepts(accept, status) }, put) catch {
+	try sendInto(c.origin, c.limits, r.Method, r.Path, r.RawPath, r.Query, r.Header, sent(c, r, text), text, func(status int) bool { Accepts(accept, status) }, put) catch {
 	case SendFailed as f:
 		return RequestFailed{Cause: causeOf(f.Kind, f.Reason, f.Limit)}
 	}
 }
 
-extern go ergo.local/prototype/runtime/v1/http.HTTPDoInto func sendInto(origin string, limits Limits, method string, path string, rawPath string, query []Field, header []Field, body string, accepts func(status int) bool, put func(part string) fails SinkFailed) Response fails SendFailed | StatusRefused | SinkFailed
+extern go ergo.local/prototype/runtime/v1/http.HTTPDoInto func sendInto(origin string, limits Limits, method string, path string, rawPath string, query []Field, header []Field, credentials func(target string, header []Field) []Field, body string, accepts func(status int) bool, put func(part string) fails SinkFailed) Response fails SendFailed | StatusRefused | SinkFailed
 
 // SendFailed is the host's form of a RequestFailed: one record for the four
 // causes (a Go type cannot be a union variant), which Send turns into the
@@ -182,30 +186,34 @@ func causeOf(kind int, reason string, limit int) Cause {
 	}
 }
 
-extern go ergo.local/prototype/runtime/v1/http.HTTPDo func send(origin string, limits Limits, method string, path string, rawPath string, query []Field, header []Field, body string) Response fails SendFailed
+extern go ergo.local/prototype/runtime/v1/http.HTTPDo func send(origin string, limits Limits, method string, path string, rawPath string, query []Field, header []Field, credentials func(target string, header []Field) []Field, body string) Response fails SendFailed
 
 // Handler is a Net with no socket: Send calls handle under a Recorder, as
 // Serve would call it, and never fails. A test binds it so a client is
 // checked against its server in memory.
-type Handler { handle func(Request) Response needs Streaming, credentials []Credential } implements Net
+type Handler { handle func(Request) Response needs Streaming, credentials []Credential, clock time.Clock } implements Net
 
-// InMemory is a Net that answers with handle.
-func InMemory(handle own func(Request) Response needs Streaming) Handler { Handler{handle: handle, credentials: []Credential{}} }
+// InMemory is a Net that answers with handle. It holds no credential, so
+// its clock is never read.
+func InMemory(handle own func(Request) Response needs Streaming) Handler { Handler{handle: handle, credentials: []Credential{}, clock: time.NewManual(0)} }
 
 // InMemoryAt is a Net of origin that answers with handle and sends it each
 // credential, as NewClient's Client sends them: handle reads the request's
-// own header and then each credential's field. A credential of another
-// origin is InvalidClient.
-func InMemoryAt(origin string, credentials []Credential, handle own func(Request) Response needs Streaming) Handler fails InvalidClient {
-	Handler{handle: handle, credentials: try bound(origin, credentials)}
+// own header and then each credential's fields, a signed one computed for
+// the request at clock's time when it is sent (a test gives a
+// time.Manual). A credential of another origin is InvalidClient.
+func InMemoryAt(origin string, clock time.Clock, credentials []Credential, handle own func(Request) Response needs Streaming) Handler fails InvalidClient {
+	Handler{handle: handle, credentials: try bound(origin, credentials), clock: clock}
 }
 
-// CredentialPassesUnseen: a Net wrapped around a Net that holds a
-// credential (a recorder, a logger) sees, in the whole text of every
-// request it forwards and every response and part it gets back, no byte
-// of the secret, while the handler behind it reads the request's own
-// header and then the credential's field, by Send and by SendInto. A
-// credential of another origin is refused where the Net is made.
+// CredentialPassesUnseen: a Net wrapped around a Net that holds a fixed
+// and a signed credential (a recorder, a logger) sees, in the whole text
+// of every request it forwards and every response and part it gets back,
+// no byte of the secret nor of the signature computed from it, while the
+// handler behind it reads the request's own header, then the fixed
+// credential's field, then the signed one's fields, by Send and by
+// SendInto. A credential of another origin is refused where the Net is
+// made.
 law CredentialPassesUnseen(secret string, header []Field, into bool) {
 	let key = "key-" + secret
 	let r = Request{Method: "GET", Path: "/", RawPath: "/", Query: []Field{}, Header: header, Body: Buffered{Text: ""}}
@@ -216,8 +224,13 @@ law CredentialPassesUnseen(secret string, header []Field, into bool) {
 	case InvalidClient:
 		return false
 	}
+	let s = Signed("http://api.test", config.NewRedacted(key), stamp) catch {
+	case InvalidClient:
+		return false
+	}
+	let clock = time.NewManual(7)
 	let got = sync.NewRef[[]Field]([]Field{})
-	let inner = InMemoryAt("http://api.test", []Credential{c}, func(q Request) Response needs Streaming {
+	let inner = InMemoryAt("http://api.test", clock, []Credential{c, s}, func(q Request) Response needs Streaming {
 		got.Set(q.Header)
 		Response{Status: 200, Header: []Field{}, Body: "ok"}
 	}) catch {
@@ -236,7 +249,132 @@ law CredentialPassesUnseen(secret string, header []Field, into bool) {
 			return false
 		}
 	}
-	!strings.Contains(w.seen.Get(), key) && got.Get() == header.Append(Field{Name: "X-Api-Key", Value: key}) && refusesOther(c)
+	let fixed = header.Append(Field{Name: "X-Api-Key", Value: key})
+	let signature = stampOf(Signing{Method: "GET", Origin: "http://api.test", Target: "/", Header: fixed, Body: "", Now: clock.Now()}, config.NewRedacted(key))
+	!strings.Contains(w.seen.Get(), key) && !strings.Contains(w.seen.Get(), signature[1].Value) && got.Get() == fixed.Concat(signature) && refusesOther(c) && refusesOther(s)
+}
+
+// stamp is the laws' signer, shaped like SigV4: a date field, and an
+// authorization field that is an HMAC under secret of the request as
+// sent and the date. It reveals nothing: each value is derived with
+// hmac.SumSecret, config.Hex and config.Around.
+func stamp(s Signing, secret config.Redacted[string]) []SecretField {
+	let date = strconv.FormatInt(s.Now.UnixSeconds(), 10)
+	let canonical = s.Method + "\n" + s.Origin + "\n" + s.Target + fieldsText(s.Header) + "\n" + date + "\n" + s.Body
+	[]SecretField{
+		SecretField{Name: "X-Date", Value: config.NewRedacted(date)},
+		SecretField{Name: "Authorization", Value: config.Around("HMAC ", config.Hex(hmac.SumSecret(hmac.SHA256, secret, canonical)), "")},
+	}
+}
+
+// stampOf is stamp's fields as the transport sends them.
+func stampOf(s Signing, secret config.Redacted[string]) []Field {
+	let mut out = []Field{}
+	for f in stamp(s, secret) {
+		out = out.Append(revealed(f))
+	}
+	out
+}
+
+// ServerVerifies: a server that recomputes the signed fields from the
+// request it got (its method, RequestTarget, its header before the signed
+// fields, which holds a fixed credential's, its body, and the clock's
+// time) gets exactly the fields it was sent, so the transport signs what
+// it sends: the target as escaped on the wire with its query, every field
+// before the signed ones, the whole body. A request whose body changed
+// after it was signed does not verify. segments are the path's segments,
+// each escaped in upper or lower case hex, every other one with its
+// unreserved bytes plain.
+law ServerVerifies(segments []string, query []Field, header []Field, body string, at int64, tamper bool) {
+	let mut raw = ""
+	for i, seg in segments {
+		raw = raw + "/" + queryEscape(if seg == "" { "-" } else { seg }, i%2 == 0, true)
+	}
+	if raw == "" {
+		raw = "/"
+	}
+	let path = DecodePath(raw) catch {
+	case BadEscape:
+		return false
+	}
+	let secret = config.NewRedacted("s3cr3t")
+	let clock = time.NewManual((at%1000000000000 + 1000000000000) % 1000000000000)
+	let c = ForOrigin("http://api.test", "X-Api-Key", config.NewRedacted("k")) catch {
+	case InvalidClient:
+		return false
+	}
+	let s = Signed("http://api.test", secret, stamp) catch {
+	case InvalidClient:
+		return false
+	}
+	let got = sync.NewRef[[]Request]([]Request{})
+	let h = InMemoryAt("http://api.test", clock, []Credential{c, s}, func(q Request) Response needs Streaming {
+		got.Update(func(qs []Request) []Request { qs.Append(q) })
+		Response{Status: 204, Header: []Field{}, Body: ""}
+	}) catch {
+	case InvalidClient:
+		return false
+	}
+	let _ = h.Send(Request{Method: "PUT", Path: path, RawPath: raw, Query: query, Header: header, Body: Buffered{Text: body}}) catch {
+	case RequestFailed:
+		return false
+	}
+	if len(got.Get()) != 1 {
+		return false
+	}
+	let q = got.Get()[0]
+	let seen = if tamper { Request{..q, Body: Buffered{Text: body + "x"}} } else { q }
+	let n = len(seen.Header)
+	if n < 2 {
+		return false
+	}
+	let want = stampOf(Signing{Method: seen.Method, Origin: "http://api.test", Target: RequestTarget(seen), Header: seen.Header[0 : n-2], Body: bodyText(seen.Body), Now: clock.Now()}, secret)
+	(seen.Header[n-2:n] == want) == !tamper
+}
+
+// SignReadsTheClock: a signed credential is computed at each send, at its
+// Net's clock's time then: a second send after the clock moved carries
+// the new time, and a Net of the same credential on another clock sends
+// its own clock's time and another signature for the same request.
+law SignReadsTheClock(at int64, step int64, apart int64) {
+	let start = (at%1000000000000 + 1000000000000) % 1000000000000
+	let moved = 1 + (step%1000+1000)%1000
+	let other = start + 1 + (apart%1000+1000)%1000
+	let s = Signed("http://api.test", config.NewRedacted("s3cr3t"), stamp) catch {
+	case InvalidClient:
+		return false
+	}
+	let dates = sync.NewRef[[]Field]([]Field{})
+	let record = func(q Request) Response needs Streaming {
+		dates.Update(func(ds []Field) []Field { ds.Concat(q.Header) })
+		Response{Status: 204, Header: []Field{}, Body: ""}
+	}
+	let clock = time.NewManual(start)
+	let far = time.NewManual(other)
+	let h = InMemoryAt("http://api.test", clock, []Credential{s}, record) catch {
+	case InvalidClient:
+		return false
+	}
+	let g = InMemoryAt("http://api.test", far, []Credential{s}, record) catch {
+	case InvalidClient:
+		return false
+	}
+	let r = Request{Method: "GET", Path: "/", RawPath: "/", Query: []Field{}, Header: []Field{}, Body: Buffered{Text: ""}}
+	let _ = h.Send(r) catch {
+	case RequestFailed:
+		return false
+	}
+	clock.Advance(time.Times(1s, int(moved)))
+	let _ = h.Send(r) catch {
+	case RequestFailed:
+		return false
+	}
+	let _ = g.Send(r) catch {
+	case RequestFailed:
+		return false
+	}
+	let d = dates.Get()
+	len(d) == 6 && d[0].Value == strconv.FormatInt(start, 10) && d[2].Value == strconv.FormatInt(start+moved, 10) && d[4].Value == strconv.FormatInt(other, 10) && d[1].Value != d[3].Value && d[5].Value != d[1].Value
 }
 
 // watched is a Net around inner that keeps the text of every request it
@@ -262,7 +400,7 @@ func SendInto(w watched, r Request, accept Accept, put func(part string) fails S
 
 // refusesOther is whether a Net of another origin refuses c.
 func refusesOther(c Credential) bool {
-	let _ = InMemoryAt("http://other.test", []Credential{c}, func(q Request) Response needs Streaming { Response{Status: 200, Header: []Field{}, Body: ""} }) catch {
+	let _ = InMemoryAt("http://other.test", time.NewManual(0), []Credential{c}, func(q Request) Response needs Streaming { Response{Status: 200, Header: []Field{}, Body: ""} }) catch {
 	case InvalidClient:
 		return true
 	}
@@ -318,13 +456,13 @@ law InMemorySendIntoIsSend(status int, body string, long bool, explicit bool, li
 }
 
 func Send(h Handler, r Request) Response fails RequestFailed {
-	with context { Streaming: NewRecorder() } { h.handle(Request{..r, Header: sent(r.Header, h.credentials)}) }
+	with context { Streaming: NewRecorder() } { h.handle(h.credentialed(r)) }
 }
 
 // SendInto answers as Send, then gives an accepted body to put in one
 // part (none when it is empty).
 func SendInto(h Handler, r Request, accept Accept, put func(part string) fails SinkFailed) Response fails RequestFailed | StatusRefused | SinkFailed {
-	let response = with context { Streaming: NewRecorder() } { h.handle(Request{..r, Header: sent(r.Header, h.credentials)}) }
+	let response = with context { Streaming: NewRecorder() } { h.handle(h.credentialed(r)) }
 	if !Accepts(accept, response.Status) {
 		return StatusRefused{Status: response.Status, Prefix: refusedPrefix(response.Body)}
 	}
@@ -332,6 +470,39 @@ func SendInto(h Handler, r Request, accept Accept, put func(part string) fails S
 		try put(response.Body)
 	}
 	Response{Status: response.Status, Header: response.Header, Body: ""}
+}
+
+// credentialed is r as h's handle gets it: its header and then each of
+// h's credentials' fields, a signed one signed for RequestTarget(r) and
+// r's body at h's clock's time, as a Client sends them.
+func credentialed(h Handler, r Request) Request {
+	if len(h.credentials) == 0 {
+		return r
+	}
+	Request{..r, Header: signedAfter(r.Header, h.credentials, h.clock, r.Method, RequestTarget(r), bodyText(r.Body))}
+}
+
+// bodyText is a Buffered body's text, and "" for any other.
+func bodyText(b Body) string {
+	match b {
+	case Buffered as t:
+		t.Text
+	case BodyTooLarge, BodyReadFailed:
+		""
+	}
+}
+
+// RequestTarget is the request-target a Client writes for r (Go's
+// URL.RequestURI): r's path as url.EscapedPath spells it (RawPath when it
+// spells Path, else Path escaped), then "?" and EncodeQuery(r.Query) when
+// the query has a field. A server that checks a signature over what was
+// sent computes it from the Request it got. Serve gives the query in key
+// order, so there it is the sent target only when the client's query was
+// in key order; a signature over a sorted query (SigV4) does not depend on
+// it.
+func RequestTarget(r Request) string {
+	let path = url.EscapedPath(url.URL{Scheme: "", Opaque: "", User: None, Host: "", Path: r.Path, RawPath: r.RawPath, RawQuery: "", Fragment: "", RawFragment: "", ForceQuery: false, OmitHost: false})
+	if len(r.Query) == 0 { path } else { path + "?" + EncodeQuery(r.Query) }
 }
 
 // refusedPrefix is StatusRefused's Prefix of body: its first 1024 bytes.

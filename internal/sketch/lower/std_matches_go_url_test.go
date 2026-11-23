@@ -25,7 +25,7 @@ const stdGoURLDecls = `func clientText(origin string, limits http.Limits) string
 }
 
 func policyText(origins []string, limits http.Limits, canonical []string) string {
-	let _ = http.InMemoryNetwork(http.Origins{Values: origins}, limits, http.NoRedirects, func(origin string, r http.Request) http.Response {
+	let _ = http.InMemoryNetwork(http.Origins{Values: origins}, limits, http.NoRedirects, time.NewManual(0), func(origin string, r http.Request) http.Response {
 		http.Response{Status: 200, Header: []http.Field{}, Body: ""}
 	}) catch {
 	case http.InvalidClient as e:
@@ -34,7 +34,7 @@ func policyText(origins []string, limits http.Limits, canonical []string) string
 		return "limits"
 	}
 	let roomy = http.Limits{MaxBodyBytes: 4096, MaxHeaderBytes: 4096, IdleTimeout: 1s, ReadHeaderTimeout: 1s, ReadBodyTimeout: 1s}
-	let n = http.InMemoryNetwork(http.Origins{Values: origins}, roomy, http.NoRedirects, func(origin string, r http.Request) http.Response {
+	let n = http.InMemoryNetwork(http.Origins{Values: origins}, roomy, http.NoRedirects, time.NewManual(0), func(origin string, r http.Request) http.Response {
 		http.Response{Status: 200, Header: []http.Field{}, Body: origin}
 	}) catch {
 	case http.InvalidClient, http.InvalidLimits:

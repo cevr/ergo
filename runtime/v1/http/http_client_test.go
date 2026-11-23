@@ -26,6 +26,10 @@ type clientCase struct {
 	budget        int
 }
 
+// plainHeader is HTTPDo's credentials for a Client that holds none: the
+// header as it is.
+func plainHeader(_ string, header []HTTPField) []HTTPField { return header }
+
 func clientText(r *rand.Rand, alphabet string, max int) string {
 	runes := []rune(alphabet)
 	var b strings.Builder
@@ -168,7 +172,7 @@ func TestHTTPClientMatchesServer(t *testing.T) {
 		mu.Lock()
 		next = c.answer
 		mu.Unlock()
-		res, err := HTTPDo(caller, origin, serveLimits(c.budget, 1<<16), c.method, c.path, c.rawPath, c.query, c.header, c.body)
+		res, err := HTTPDo(caller, origin, serveLimits(c.budget, 1<<16), c.method, c.path, c.rawPath, c.query, c.header, plainHeader, c.body)
 		mu.Lock()
 		in := arrived
 		mu.Unlock()
@@ -226,7 +230,7 @@ func TestHTTPClientRefusedAndStopped(t *testing.T) {
 	}
 	addr := closed.Addr()
 	closed.Close()
-	_, err = HTTPDo(rt.Root("refused"), "http://"+addr, serveLimits(16, 4096), "GET", "/", "", nil, nil, "")
+	_, err = HTTPDo(rt.Root("refused"), "http://"+addr, serveLimits(16, 4096), "GET", "/", "", nil, nil, plainHeader, "")
 	var f HTTPSendFailed
 	if !errors.As(err, &f) || f.Kind != httpRefused {
 		t.Fatalf("a refused connection failed %v, want Refused", err)
@@ -243,7 +247,7 @@ func TestHTTPClientRefusedAndStopped(t *testing.T) {
 	ended := make(chan any, 1)
 	go func() {
 		defer func() { ended <- recover() }()
-		_, err := HTTPDo(caller, "http://"+l.Addr(), serveLimits(16, 4096), "GET", "/hold", "", nil, nil, "")
+		_, err := HTTPDo(caller, "http://"+l.Addr(), serveLimits(16, 4096), "GET", "/hold", "", nil, nil, plainHeader, "")
 		ended <- fmt.Sprintf("returned %v", err)
 	}()
 	select {

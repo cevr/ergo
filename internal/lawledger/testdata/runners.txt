@@ -189,6 +189,7 @@ codegraph WhyIsAPath	TestStdGraphLawsRun
 codegraph WithoutTestsDropsTestImports	TestStdGraphLawsRun
 config Config.EnvironAgreesWithLookup	TestStdConfigLawsRun
 config Config.ReadIsRepeatable	TestStdConfigLawsRun
+config DerivedStaySecret	none
 config HigherLayerWins	TestStdConfigLawsRun
 config NamesInvert	TestStdConfigLawsRun
 config ReaderStringBytesReadsString	TestStdConfigLawsRun
@@ -318,6 +319,7 @@ hex EncodeDoublesLength	TestStdDigestLaws
 hmac EqualIsEquality	TestStdKeyedLawsRun
 hmac MatchesRFC4231	TestStdKeyedLawsRun
 hmac SumHasSize	TestStdKeyedLawsRun
+hmac SumSecretIsSum	none
 hmac TagIsSum	TestStdKeyedLawsRun
 html LinksRefuseScripts	TestStdHTMLLawsRun
 html RenderIsAppend	TestStdHTMLLawsRun
@@ -335,11 +337,14 @@ http FeedEachMatchesModel	TestStdHTTPLawsRun
 http FeedMatchesModel	TestStdHTTPLawsRun
 http FilesAsksBeneath	TestStdHTTPLawsRun
 http FormIsQuery	TestStdHTTPLawsRun
+http HopSignsAnew	none
 http InMemorySendIntoIsSend	TestStdHTTPLawsRun
 http MatchIsSplitMatch	TestStdHTTPLawsRun
 http QueryDecodesByTheRule	TestStdHTTPLawsRun
 http QueryStringBytesReadsString	TestStdHTTPLawsRun
 http RawPathDecodesToPath	TestStdHTTPLawsRun
+http ServerVerifies	none
+http SignReadsTheClock	none
 http StreamIsItsWrites	TestStdHTTPLawsRun
 http SuccessJSONIsSuccess	TestStdHTTPLawsRun
 http SuccessUsesRoute	TestStdHTTPLawsRun

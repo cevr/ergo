@@ -53,14 +53,17 @@ func registerNativeshttp(t nativeTables) {
 		anyOrigin := args[1].(bool)
 		hops := args[3].(int64)
 		method, raw := args[4].(string), args[5].(string)
-		header, owners, credentials := args[6].(sliceV).elems(), textsOf(args[7]), args[8].(sliceV).elems()
+		// The credentials (args[8]) are a function the hop loop calls for
+		// each hop to a credential's origin (runtime/v1 httpFetch); no hop
+		// is made here, so it is never called.
+		header, owners := args[6].(sliceV).elems(), textsOf(args[7])
 		malformed := func(reason string) *abrupt {
 			return httpFail(fn, fr, at, "SendFailed", map[string]Value{"Kind": int64(sendMalformed), "Reason": reason, "Limit": int64(0)})
 		}
-		if !httpToken(method) || len(owners) != len(credentials) || hops < -1 {
+		if !httpToken(method) || hops < -1 {
 			return nil, malformed("invalid network request")
 		}
-		for _, f := range append(append([]Value{}, header...), credentials...) {
+		for _, f := range header {
 			name, value := fieldText(f, "Name"), fieldText(f, "Value")
 			if !httpToken(name) || strings.ContainsAny(value, "\r\n\x00") {
 				return nil, malformed("invalid network header: " + name)
@@ -92,9 +95,9 @@ func registerNativeshttp(t nativeTables) {
 		}
 		return nil, fr.unsupported(at, "an http exchange: the simulated process has no network")
 	}
-	t.reads["http.fetch"] = "sliceV bool *record int64 string string sliceV sliceV sliceV string"
+	t.reads["http.fetch"] = "sliceV bool *record int64 string string sliceV sliceV func/5 string"
 	hostNative(t, "http.fetch", fetch)
-	t.reads["http.fetchInto"] = "sliceV bool *record int64 string string sliceV sliceV sliceV string func/1 func/1"
+	t.reads["http.fetchInto"] = "sliceV bool *record int64 string string sliceV sliceV func/5 string func/1 func/1"
 	hostNative(t, "http.fetchInto", fetch)
 	// IntoFile runs the fetch with a file it fills; a fetch that fails
 	// before its first part leaves no file. A filled file is not run yet.

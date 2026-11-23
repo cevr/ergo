@@ -411,7 +411,7 @@ func originAllowed(origin string, origins []string, anyOrigin bool) bool {
 //
 //ergo:host
 //ergo:wait caller
-func HTTPFetch(t *rt.Task, origins []string, anyOrigin bool, limits HTTPLimits, hops int, method, rawURL string, header []HTTPField, owners []string, credentials []HTTPField, body string) (HTTPResponse, error) {
+func HTTPFetch(t *rt.Task, origins []string, anyOrigin bool, limits HTTPLimits, hops int, method, rawURL string, header []HTTPField, owners []string, credentials func(int, string, string, []HTTPField, string) []HTTPField, body string) (HTTPResponse, error) {
 	return httpFetch(t, origins, anyOrigin, hops, method, rawURL, header, owners, credentials, body, func(u *url.URL, method string, fields []HTTPField, body string) (HTTPResponse, error) {
 		return httpDoURL(t, u, limits, method, fields, body)
 	})
@@ -427,7 +427,7 @@ func HTTPFetch(t *rt.Task, origins []string, anyOrigin bool, limits HTTPLimits, 
 //
 //ergo:host
 //ergo:wait caller
-func HTTPFetchInto(t *rt.Task, origins []string, anyOrigin bool, limits HTTPLimits, hops int, method, rawURL string, header []HTTPField, owners []string, credentials []HTTPField, body string, accepts func(int) bool, put func(*rt.Task, string) error) (HTTPResponse, error) {
+func HTTPFetchInto(t *rt.Task, origins []string, anyOrigin bool, limits HTTPLimits, hops int, method, rawURL string, header []HTTPField, owners []string, credentials func(int, string, string, []HTTPField, string) []HTTPField, body string, accepts func(int) bool, put func(*rt.Task, string) error) (HTTPResponse, error) {
 	follow := func(r HTTPResponse) bool { return hops != -1 && httpLocation(r) != "" }
 	return httpFetch(t, origins, anyOrigin, hops, method, rawURL, header, owners, credentials, body, func(u *url.URL, method string, fields []HTTPField, body string) (HTTPResponse, error) {
 		return httpStreamURL(t, u, limits, method, fields, body, follow, accepts, put)
@@ -448,17 +448,34 @@ func httpLocation(r HTTPResponse) string {
 	return ""
 }
 
+// httpCredentials is a Network request's credentials as the hop loop takes
+// them (http.credentials): given credential i, a hop's method, its
+// request-target as written (url.URL.RequestURI), the hop's fields so far
+// and its body, the fields with i's added. The loop calls it only for a
+// credential whose owner is the hop's origin, once per hop, so a signed
+// credential is computed anew for each hop to its origin.
+type httpCredentials = func(int, string, string, []HTTPField, string) []HTTPField
+
+// httpCheckNetworkFields is Malformed for the first field whose name is
+// not a token or whose value holds a CR, LF or NUL.
+func httpCheckNetworkFields(fields []HTTPField) error {
+	for _, f := range fields {
+		if !httpToken(f.Name) || strings.ContainsAny(f.Value, "\r\n\x00") {
+			return httpFailed(httpMalformed, "invalid network header: "+f.Name)
+		}
+	}
+	return nil
+}
+
 // httpFetch is the policy loop of HTTPFetch and HTTPFetchInto; exchange
 // sends one hop.
-func httpFetch(t *rt.Task, origins []string, anyOrigin bool, hops int, method, rawURL string, header []HTTPField, owners []string, credentials []HTTPField, body string, exchange func(u *url.URL, method string, fields []HTTPField, body string) (HTTPResponse, error)) (HTTPResponse, error) {
+func httpFetch(t *rt.Task, origins []string, anyOrigin bool, hops int, method, rawURL string, header []HTTPField, owners []string, credentials httpCredentials, body string, exchange func(u *url.URL, method string, fields []HTTPField, body string) (HTTPResponse, error)) (HTTPResponse, error) {
 	t.Check()
-	if !httpToken(method) || len(owners) != len(credentials) || hops < -1 {
+	if !httpToken(method) || hops < -1 {
 		return HTTPResponse{}, httpFailed(httpMalformed, "invalid network request")
 	}
-	for _, f := range append(append([]HTTPField{}, header...), credentials...) {
-		if !httpToken(f.Name) || strings.ContainsAny(f.Value, "\r\n\x00") {
-			return HTTPResponse{}, httpFailed(httpMalformed, "invalid network header: "+f.Name)
-		}
+	if err := httpCheckNetworkFields(header); err != nil {
+		return HTTPResponse{}, err
 	}
 	bound := make([]string, len(owners))
 	for i, owner := range owners {
@@ -484,15 +501,25 @@ func httpFetch(t *rt.Task, origins []string, anyOrigin bool, hops int, method, r
 		if !originAllowed(origin, origins, anyOrigin) {
 			return HTTPResponse{}, HTTPOriginRefused{origin}
 		}
-		fields := append([]HTTPField{}, header...)
-		for i, f := range credentials {
-			if bound[i] == origin {
-				fields = append(fields, f)
-			}
-		}
 		target, err := u.requestURL()
 		if err != nil {
 			return HTTPResponse{}, err
+		}
+		fields := append([]HTTPField{}, header...)
+		for i := range owners {
+			if bound[i] != origin {
+				continue
+			}
+			// Each credential of this hop's origin adds its fields, a signed
+			// one computed for this hop's method, target and body.
+			before := len(fields)
+			fields = credentials(i, method, target.RequestURI(), fields, body)
+			if len(fields) < before {
+				return HTTPResponse{}, httpFailed(httpMalformed, "invalid network header")
+			}
+			if err := httpCheckNetworkFields(fields[before:]); err != nil {
+				return HTTPResponse{}, err
+			}
 		}
 		response, err := exchange(target, method, fields, body)
 		if err != nil {

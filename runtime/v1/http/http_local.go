@@ -181,7 +181,7 @@ func httpLocalTransportFor(maxHeader int) *http.Transport {
 // target's origin and the request as Serve gives a handler.
 //
 //ergo:wait caller
-func HTTPFetchLocal(t *rt.Task, origins []string, anyOrigin bool, limits HTTPLimits, hops int, method, rawURL string, header []HTTPField, owners []string, credentials []HTTPField, body string, handle func(*rt.Task, string, string, string, string, []HTTPField, []HTTPField, string) HTTPResponse) (HTTPResponse, error) {
+func HTTPFetchLocal(t *rt.Task, origins []string, anyOrigin bool, limits HTTPLimits, hops int, method, rawURL string, header []HTTPField, owners []string, credentials func(int, string, string, []HTTPField, string) []HTTPField, body string, handle func(*rt.Task, string, string, string, string, []HTTPField, []HTTPField, string) HTTPResponse) (HTTPResponse, error) {
 	return httpFetch(t, origins, anyOrigin, hops, method, rawURL, header, owners, credentials, body, func(u *url.URL, method string, fields []HTTPField, body string) (HTTPResponse, error) {
 		l, err := httpOpenLocal(u, handle)
 		if err != nil {
@@ -196,7 +196,7 @@ func HTTPFetchLocal(t *rt.Task, origins []string, anyOrigin bool, limits HTTPLim
 // is HTTPFetch.
 //
 //ergo:wait caller
-func HTTPFetchLocalInto(t *rt.Task, origins []string, anyOrigin bool, limits HTTPLimits, hops int, method, rawURL string, header []HTTPField, owners []string, credentials []HTTPField, body string, accepts func(int) bool, put func(*rt.Task, string) error, handle func(*rt.Task, string, string, string, string, []HTTPField, []HTTPField, string) HTTPResponse) (HTTPResponse, error) {
+func HTTPFetchLocalInto(t *rt.Task, origins []string, anyOrigin bool, limits HTTPLimits, hops int, method, rawURL string, header []HTTPField, owners []string, credentials func(int, string, string, []HTTPField, string) []HTTPField, body string, accepts func(int) bool, put func(*rt.Task, string) error, handle func(*rt.Task, string, string, string, string, []HTTPField, []HTTPField, string) HTTPResponse) (HTTPResponse, error) {
 	follow := func(r HTTPResponse) bool { return hops != -1 && httpLocation(r) != "" }
 	return httpFetch(t, origins, anyOrigin, hops, method, rawURL, header, owners, credentials, body, func(u *url.URL, method string, fields []HTTPField, body string) (HTTPResponse, error) {
 		l, err := httpOpenLocal(u, handle)

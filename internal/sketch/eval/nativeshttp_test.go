@@ -144,14 +144,14 @@ func TestHTTPPolicyAgreesWithRuntime(t *testing.T) {
 		field := func(f v1http.HTTPField) Value {
 			return stdRecord(fn, "Field", map[string]Value{"Name": f.Name, "Value": f.Value})
 		}
-		ownerTexts, credValues := []Value{}, []Value{}
+		ownerTexts := []Value{}
 		for i := range owners {
-			ownerTexts, credValues = append(ownerTexts, owners[i]), append(credValues, field(creds[i]))
+			ownerTexts = append(ownerTexts, owners[i])
 		}
 		header := []v1http.HTTPField{{Name: name, Value: value}}
-		got = call("http.fetch", newSlice(nil), false, limits, hops, method, raw, newSlice([]Value{field(header[0])}), newSlice(ownerTexts), newSlice(credValues), "")
+		got = call("http.fetch", newSlice(nil), false, limits, hops, method, raw, newSlice([]Value{field(header[0])}), newSlice(ownerTexts), nil, "") // no hop is made, so the credentials function is never called
 		want = runtime(func() any {
-			_, err := v1http.HTTPFetch(rt.Root("eval http policy"), nil, false, v1http.HTTPLimits{MaxBodyBytes: 1, MaxHeaderBytes: 1, IdleTimeout: 1, ReadHeaderTimeout: 1, ReadBodyTimeout: 1}, int(hops), method, raw, header, owners, creds, "")
+			_, err := v1http.HTTPFetch(rt.Root("eval http policy"), nil, false, v1http.HTTPLimits{MaxBodyBytes: 1, MaxHeaderBytes: 1, IdleTimeout: 1, ReadHeaderTimeout: 1, ReadBodyTimeout: 1}, int(hops), method, raw, header, owners, func(i int, _, _ string, h []v1http.HTTPField, _ string) []v1http.HTTPField { return append(append([]v1http.HTTPField{}, h...), creds[i]) }, "")
 			return err
 		})
 		if got != want {
