@@ -431,6 +431,36 @@ Where Ergo could not improve:
 
 - **A host names its address type.** `actor.NewHost[EditActor]()` writes the address type as a type argument, because a call infers no type argument from its expected type. The alias `EditActor` (F11) keeps it short.
 
+### Rivet: keyed actors, fenced routing and durable workflows, 2026-11-22
+
+This source informs Ergo's actors, `journal`, typed workflow operations and cluster providers (owner, 2026-11-22: "Here's a prior art we can also look at in terms of our beam, OTP, actor modeling, etc. https://github.com/rivet-dev/rivet"). It was read at the pin given. The row for Rivet in the table above, at `0247751b` (October), stays as history: its UniversalDB/SDK path is not the Depot/SQLite path read here.
+
+[Rivet](https://github.com/rivet-dev/rivet/tree/de28d208dceee335af6d2f6e858792f703c1eff2) (`3.1.2-rc.5`) was read in these files:
+
+- `engine/packages/pegboard/src/{actor_key,envoy_ring,actor_machine/mod}.rs`;
+- `pegboard-gateway/src/{acquire,http_tunnel,websocket_tunnel}.rs`;
+- `state-machine-durable/src/runner.rs`;
+- `depot-volume/src/volume_client_machine/pipeline.rs`;
+- `rivetkit-rust/packages/rivetkit-core/src/actor/{sleep,schedule,queue}.rs`;
+- `rivetkit-typescript/packages/workflow-engine/src/{index,context,storage}.ts`.
+
+It was read for:
+
+- stable keyed activation;
+- epoch-fenced routing;
+- **refused versus outcome unknown**;
+- paced placement by pool and version;
+- quorum-backed actor SQLite;
+- atomic control-plane wakeups;
+- a separate interpreter for application history.
+
+Compared with Ergo's [actors](docs/spec/runtime.md#machines-and-actors), `journal`, typed workflow operations and lawful cluster providers:
+
+- **Take:** admit kept input and wake with the transition; pass a typed replay version and effect key.
+- **Reject as durable guarantees:** concurrency by `await`, throttled state and destructive queue reads.
+
+Beta socket hibernation is not evidence of the public gateway guarantee at this pin ([#5964](https://github.com/rivet-dev/rivet/issues/5964), [unmerged #5967](https://github.com/rivet-dev/rivet/pull/5967)). Reattaching a socket at the edge is not the same as transferring its ownership; keep the two apart.
+
 ## Semantic tools
 
 SEMTOOLS ([code](docs/spec/code.md)): questions about code and changes to it, answered from the checker's fact tables. Read 2026-11-14 in the sources named; each row is what Ergo takes and what it does better.
