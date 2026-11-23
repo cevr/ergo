@@ -138,6 +138,11 @@ func TestTaskGateReplaysWhatHolds(t *testing.T) {
 		}
 	}
 	for _, s := range second.steps {
+		if s.Log != "" {
+			if data, err := os.ReadFile(s.Log); err == nil {
+				t.Logf("second run: %s %s %s log:\n%s", s.Step, s.Member, s.Replay, data)
+			}
+		}
 		if s.Step != "gen --check" && s.Replay != "hit" {
 			t.Errorf("second run: %s at %s %s (%s), want a replay", s.Step, s.Member, s.Replay, s.Why)
 		}
