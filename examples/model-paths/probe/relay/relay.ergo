@@ -6,35 +6,38 @@ import time
 
 type Relay {} implements session.Sessions
 
-type counter machine[int, int] {
-	initial: 0,
-	step: step,
+type count { N int }
+type change { Delta int }
+
+type counter machine[count, change] {
+	initial: count{N: 0},
+	step:    step,
 }
 
-func step(s int, n int) Decision[int, Never] fails session.Rejected {
-	if n < 0 {
-		return session.Rejected{At: s}
+func step(s count, c change) Decision[count, Never] fails session.Rejected {
+	if c.Delta < 0 {
+		return session.Rejected{At: s.N}
 	}
-	Stay[int]{Next: s + n}
+	Stay[count]{Next: count{N: s.N + c.Delta}}
 }
 
 type running {
-	a actor.Actor[int, int, Decision[int, Never], session.Rejected],
+	a        actor.Actor[count, change, Decision[count, Never], session.Rejected],
 	released sync.Ref[[]int],
-	id int,
+	id       int,
 } implements session.Session
 
-func Open(_ Relay, id int, released sync.Ref[[]int]) session.Session {
+func Open(_ Relay, id int, released sync.Ref[[]int]) session.Session fails session.Fault {
 	let a = with context { Scheduler: time.NewManual(0) } {
 		actor.StartMachine(counter{}, 1, func(_ Never) {})
 	}
 	running{a: a, released: released, id: id}
 }
 
-func Read(s running) int { s.a.State() }
+func Read(s running) int fails session.Fault { s.a.State().N }
 
 func Apply(s running, n int) fails session.Rejected | session.Fault {
-	let _ = s.a.Ask(n) catch {
+	let _ = s.a.Ask(change{Delta: n}) catch {
 	case session.Rejected as r:
 		return r
 	case actor.Stopped:

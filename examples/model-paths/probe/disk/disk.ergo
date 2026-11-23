@@ -11,15 +11,15 @@ type Disk { host fs.Host } implements session.Sessions
 func New(host fs.Host) Disk { Disk{host: host} }
 
 type opened {
-	store file.Store,
-	host fs.Host,
-	dir string,
+	store    file.Store,
+	host     fs.Host,
+	dir      string,
 	released sync.Ref[[]int],
-	id int,
+	id       int,
 } implements session.Session
 
 func Open(d Disk, id int, released sync.Ref[[]int]) session.Session fails session.Fault {
-	let dir = "session-1"
+	let dir = "session-\(id)"
 	d.host.MkdirAllMode(dir, fs.PrivateDir()) catch {
 	case fs.Denied:
 		return session.Fault{Reason: "session directory denied"}
