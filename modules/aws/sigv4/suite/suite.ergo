@@ -80,7 +80,7 @@ func authorization(text string) string {
 // verdict is what case name gives against its files: "" when sigv4's
 // canonical request, string to sign and authorization are the suite's,
 // else what differs.
-func verdict(name string) string fails fs.NotFound | fs.Denied | fs.Failed | json.Malformed | WireMissingField | WireWrongKind | time.ParseError {
+func verdict(name string) string fails fs.NotFound | fs.Denied | fs.Failed | json.Malformed | WireMissingField | WireWrongKind | WireUnknownTag | time.ParseError {
 	let dir = "testdata/v4/" + name + "/"
 	let ctx = try json.Decode(json.Codec[caseContext]{MaxBytes: 1 << 16, MaxDepth: 8}, try Suite.ReadFile(dir + "context.json"))
 	let now = try time.Parse(time.RFC3339, ctx.Timestamp)
@@ -120,6 +120,17 @@ func verdict(name string) string fails fs.NotFound | fs.Denied | fs.Failed | jso
 	out
 }
 
+// fixed is a clock whose time is at and never moves: the tests' clock,
+// which runs at check time as in a build (a time.Manual's timeline is
+// runtime state that check time does not hold).
+type fixed { at time.Time } implements time.Clock
+
+// Now is c's one time.
+func Now(c fixed) time.Time { c.at }
+
+// Elapsed is the time from t to c's one time.
+func Elapsed(c fixed, t time.Time) duration { c.at.Sub(t) }
+
 // ServerVerifies: a server that signs the request it got, as sigv4 signs
 // (its method, http.RequestTarget, its header before the two fields the
 // credential added, its body and the clock's time), gets the
@@ -129,7 +140,7 @@ test ServerVerifies(path []string, query []http.Field, body string, tamper bool)
 	let origin = "https://example.amazonaws.com"
 	let secret = config.NewRedacted("wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY")
 	let c = sigv4.Config{Region: "us-east-1", Service: "service", AccessKeyID: "AKIDEXAMPLE", Normalize: true, EncodeTwice: true, SignBody: false}
-	let clock = time.NewManual(1440938160)
+	let clock = fixed{at: time.Unix(1440938160, 0)}
 	let cred = sigv4.Credential(origin, c, secret, sigv4.NoToken) catch {
 	case http.InvalidClient:
 		assert false
