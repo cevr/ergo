@@ -275,9 +275,15 @@ func (c *checker) callSig(x *syntax.CallExpr, sig *Signature, fun operand) opera
 			refused = true
 		}
 	}
+	// A user extern (a module's own Go body, a pure std package) calls Go
+	// too.
+	goCall := c.hostCall || fn != nil && fn.Decl != nil && fn.Decl.Extern != nil
 	c.hostCall = savedHost
 	if refused {
 		return bad(x)
+	}
+	if goCall {
+		c.goIfaceArgs(x, sig, args.exprs)
 	}
 	if args.trailing != nil {
 		pt := paramType(sig, len(args.exprs))
