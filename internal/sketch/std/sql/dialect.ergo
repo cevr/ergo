@@ -5,10 +5,18 @@
 // constraint it names, if any, and its text.
 type HostError { Code string, Constraint string, Message string }
 
-// Dialect reads a driver's errors as failures. The provider over a driver
-// takes one; Standard reads the SQLSTATE codes every SQL database shares.
-// law-exempt: a dialect's table is its database's; Standard's laws (StandardReadsSQLState, StandardKeepsTheRest) state the shared codes.
+// Dialect reads a driver's errors as failures, in two steps. Read takes
+// what the driver's own error type says (its SQLSTATE or error number, and
+// the constraint it names) through the binding of that driver, which only
+// the driver's module has; Classify reads that as a failure. The provider
+// over a driver takes one. Standard reads the SQLSTATE codes every SQL
+// database shares, and it reads no driver's error type: its Read gives the
+// text with no code. An ended handle and a statement past its time limit
+// are not the dialect's: the host reads them from database/sql's own
+// errors before Read.
+// law-exempt: a dialect's table is its database's; Standard's laws (StandardReadsSQLState, StandardKeepsTheRest) state the shared codes, and stdlib TestStandardReadInventsNoCode its Read.
 type Dialect {
+	Read(e go.Error) HostError,
 	Classify(e HostError) Failure,
 }
 
@@ -17,6 +25,10 @@ type Dialect {
 // 40001 a serialization failure, 40P01 a deadlock, 57014 a statement
 // cancelled by its time limit. Any other code is Other.
 type Standard {} implements Dialect
+
+// Read is e's text, with no code and no constraint: Standard knows no
+// driver's error type, and never invents a code.
+func Read(_ Standard, e go.Error) HostError { HostError{Code: "", Constraint: "", Message: e.Text} }
 
 // Classify is e as a failure, by its SQLSTATE code.
 func Classify(_ Standard, e HostError) Failure {
