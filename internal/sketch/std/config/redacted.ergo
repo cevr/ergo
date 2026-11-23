@@ -1,3 +1,5 @@
+import hex
+
 // Redacted[T] is a secret: a value of T that no text form shows (docs/
 // spec/stdlib.md, config). Effect's Redacted has the same purpose: keep a
 // token or a password out of logs, error reports and encoded output. Ergo
@@ -37,4 +39,19 @@ extern go ergo.local/prototype/runtime/v1/redacted.NewRedacted func NewRedacted[
 // RevealIsTheValue: a secret gives back the value it was made with.
 law RevealIsTheValue(v string, n int) {
 	NewRedacted(v).Reveal() == v && NewRedacted(n).Reveal() == n
+}
+
+// Around is the secret prefix + s + suffix: a header value built around a
+// derived secret ("Bearer " + a token, a signature in an Authorization
+// line) stays a secret, with no Reveal in the program. hmac.SumSecret and
+// Hex derive the rest, so a request signer (http.Signed) reveals nothing.
+func Around(prefix string, s Redacted[string], suffix string) Redacted[string] { NewRedacted(prefix + s.Reveal() + suffix) }
+
+// Hex is the secret hex.Encode(s): a derived key or signature as its usual
+// lower-case text, still a secret.
+func Hex(s Redacted[string]) Redacted[string] { NewRedacted(hex.Encode(s.Reveal())) }
+
+// DerivedStaySecret: Around and Hex are the text they name, kept secret.
+law DerivedStaySecret(prefix string, s string, suffix string) {
+	Around(prefix, NewRedacted(s), suffix).Reveal() == prefix + s + suffix && Hex(NewRedacted(s)).Reveal() == hex.Encode(s)
 }

@@ -5,6 +5,7 @@
 // as base64's alphabet is, where Go passes a constructor function
 // (sha256.New) and Effect has no hmac.
 
+import config
 import hex
 import strings
 
@@ -44,6 +45,22 @@ func Sum(h Hash, key string, message string) string {
 	case SHA1:
 		sum1(key, message)
 	}
+}
+
+// SumSecret is Sum under a secret key, kept secret: a key derived from a
+// secret (SigV4's date, region, service and signing keys, each the HMAC of
+// the one before) and the signature at the end of such a chain never
+// become plain text in the program. config.Hex and config.Around make the
+// signature's text, still a secret.
+func SumSecret(h Hash, key config.Redacted[string], message string) config.Redacted[string] {
+	config.NewRedacted(Sum(h, key.Reveal(), message))
+}
+
+// SumSecretIsSum: SumSecret is Sum of the key it hides, for each hash, a
+// chain of two included.
+law SumSecretIsSum(key string, message string) {
+	let k = config.NewRedacted(key)
+	SumSecret(SHA256, k, message).Reveal() == Sum(SHA256, key, message) && SumSecret(SHA512, k, message).Reveal() == Sum(SHA512, key, message) && SumSecret(SHA1, k, message).Reveal() == Sum(SHA1, key, message) && SumSecret(SHA256, SumSecret(SHA256, k, message), key).Reveal() == Sum(SHA256, Sum(SHA256, key, message), key)
 }
 
 extern go ergo.local/prototype/runtime/v1/digest.HmacSHA256 func sum256(key string, message string) string
