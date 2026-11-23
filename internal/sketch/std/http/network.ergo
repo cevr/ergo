@@ -257,7 +257,7 @@ law RawPathDecodesToPath(segments []string, upper bool) {
 	if raw == "" {
 		raw = "/"
 	}
-	let n = InMemoryNetwork(AnyOrigin, Limits{MaxBodyBytes: 1 << 16, MaxHeaderBytes: 1 << 16, IdleTimeout: 30s, ReadHeaderTimeout: 10s, ReadBodyTimeout: 10s}, NoRedirects, time.NewManual(0), func(origin string, r Request) Response needs Streaming {
+	let n = InMemoryNetwork(AnyOrigin, Limits{MaxBodyBytes: 1 << 16, MaxHeaderBytes: 1 << 16, IdleTimeout: 30s, ReadHeaderTimeout: 10s, ReadBodyTimeout: 10s}, NoRedirects, still{at: time.Unix(0, 0)}, func(origin string, r Request) Response needs Streaming {
 		Response{Status: 200, Header: []Field{}, Body: r.RawPath + "\n" + r.Path}
 	}) catch {
 	case InvalidClient, InvalidLimits:
@@ -282,7 +282,7 @@ law RawPathDecodesToPath(segments []string, upper bool) {
 // old date and a signature over another target.
 law HopSignsAnew(at int64, body string) {
 	let start = (at%1000000000000 + 1000000000000) % 1000000000000
-	let clock = time.NewManual(start)
+	let clock = clockAt(start)
 	let s = Signed("http://a.test", config.NewRedacted("s3cr3t"), stamp) catch {
 	case InvalidClient:
 		return false
@@ -300,7 +300,7 @@ law HopSignsAnew(at int64, body string) {
 			verdict = if fieldText(r.Header, "Authorization") == want[1].Value { date } else { "forged" }
 		}
 		seen.Update(func(xs []string) []string { xs.Append(origin + " " + r.Method + " " + RequestTarget(r) + " " + verdict) })
-		clock.Advance(1s)
+		advance(clock, 1)
 		if origin == "http://a.test" && r.Path == "/start" {
 			Response{Status: 303, Header: []Field{Field{Name: "Location", Value: "http://b.test/x"}}, Body: ""}
 		} else if origin == "http://b.test" {
