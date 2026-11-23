@@ -13,7 +13,7 @@ extern go compress/flate.BestSpeed let BestSpeed int
 extern go compress/flate.CorruptInputError type CorruptInputError int64
 
 // ergo:go func (CorruptInputError).Error() string
-extern go compress/flate.CorruptInputError.Error func (e CorruptInputError) Error() string needs go.Foreign
+extern go compress/flate.CorruptInputError.Error func (e CorruptInputError) Error() string
 
 // ergo:go const DefaultCompression untyped int
 extern go compress/flate.DefaultCompression let DefaultCompression int
@@ -26,20 +26,20 @@ extern go compress/flate.InternalError type InternalError string
 
 // ergo:go func (InternalError).Error() string
 // ergo:total
-extern go compress/flate.InternalError.Error func (e InternalError) Error() string needs go.Foreign
+extern go compress/flate.InternalError.Error func (e InternalError) Error() string
 
 // ergo:go func NewReader(r io.Reader) io.ReadCloser
-extern go compress/flate.NewReader func NewReader(r own io.Reader) io.ReadCloser needs go.Foreign
+extern go compress/flate.NewReader func NewReader(r own io.Reader) io.ReadCloser
 
 // ergo:go func NewReaderDict(r io.Reader, dict []byte) io.ReadCloser
 // ergo:reads dict
-extern go compress/flate.NewReaderDict func NewReaderDict(r own io.Reader, dict []byte) io.ReadCloser needs go.Foreign
+extern go compress/flate.NewReaderDict func NewReaderDict(r own io.Reader, dict []byte) io.ReadCloser
 
 // ergo:go func NewWriter(w io.Writer, level int) (*Writer, error)
-extern go compress/flate.NewWriter func NewWriter(w own io.Writer, level int) go.Ref[Writer] fails go.Error needs go.Foreign
+extern go compress/flate.NewWriter func NewWriter(w own io.Writer, level int) go.Ref[Writer] fails go.Error
 
 // ergo:go func NewWriterDict(w io.Writer, level int, dict []byte) (*Writer, error)
-extern go compress/flate.NewWriterDict func NewWriterDict(w own io.Writer, level int, dict []byte) go.Ref[Writer] fails go.Error needs go.Foreign
+extern go compress/flate.NewWriterDict func NewWriterDict(w own io.Writer, level int, dict []byte) go.Ref[Writer] fails go.Error
 
 // ergo:go const NoCompression untyped int
 extern go compress/flate.NoCompression let NoCompression int
@@ -51,17 +51,17 @@ extern go compress/flate.ReadError type ReadError {
 }
 
 // ergo:go func (*ReadError).Error() string
-extern go compress/flate.ReadError.Error func (e *ReadError) Error() string needs go.Foreign
+extern go compress/flate.ReadError.Error func (e *ReadError) Error() string
 
 // ergo:go type Reader interface
 extern go compress/flate.Reader type Reader {
-	Read(p []byte) int fails go.Error needs go.Foreign,
-	ReadByte() byte fails go.Error needs go.Foreign,
+	Read(p []byte) int fails go.Error,
+	ReadByte() byte fails go.Error,
 }
 
 // ergo:go type Resetter interface
 extern go compress/flate.Resetter type Resetter {
-	Reset(r own io.Reader, dict []byte) fails go.Error needs go.Foreign,
+	Reset(r own io.Reader, dict []byte) fails go.Error,
 }
 
 // ergo:go type WriteError struct
@@ -71,19 +71,19 @@ extern go compress/flate.WriteError type WriteError {
 }
 
 // ergo:go func (*WriteError).Error() string
-extern go compress/flate.WriteError.Error func (e *WriteError) Error() string needs go.Foreign
+extern go compress/flate.WriteError.Error func (e *WriteError) Error() string
 
 // ergo:go type Writer struct
 extern go compress/flate.Writer type Writer {} implements Closer
 
 // ergo:go func (*Writer).Close() error
-extern go compress/flate.Writer.Close func (w own *Writer) Close() fails go.Error needs go.Foreign
+extern go compress/flate.Writer.Close func (w own *Writer) Close() fails go.Error
 
 // ergo:go func (*Writer).Flush() error
-extern go compress/flate.Writer.Flush func (w *Writer) Flush() fails go.Error needs go.Foreign
+extern go compress/flate.Writer.Flush func (w *Writer) Flush() fails go.Error
 
 // ergo:go func (*Writer).Reset(dst io.Writer)
-extern go compress/flate.Writer.Reset func (w *Writer) Reset(dst own io.Writer) needs go.Foreign
+extern go compress/flate.Writer.Reset func (w *Writer) Reset(dst own io.Writer)
 
 // ergo:go func (*Writer).Write(data []byte) (n int, err error)
-extern go compress/flate.Writer.Write func (w *Writer) Write(data []byte) int fails go.Error needs go.Foreign
+extern go compress/flate.Writer.Write func (w *Writer) Write(data []byte) int fails go.Error

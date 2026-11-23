@@ -2,7 +2,7 @@
 // ergo:bind errors go1.27 darwin/amd64 darwin/arm64 linux/amd64 linux/arm64
 
 // ergo:go func As(err error, target any) bool
-extern go errors.As func As(err go.Error, target go.Any) bool needs go.Foreign
+extern go errors.As func As(err go.Error, target go.Any) bool
 
 // ergo:go func AsType[E error](err error) (E, bool)
 // ergo:refused AsType: type parameter E has the constraint error, which has no Ergo form (v1 maps any, comparable, cmp.Ordered, ~[]E and ~map[K]V)
@@ -11,14 +11,14 @@ extern go errors.As func As(err go.Error, target go.Any) bool needs go.Foreign
 extern go errors.ErrUnsupported let ErrUnsupported go.Error
 
 // ergo:go func Is(err error, target error) bool
-extern go errors.Is func Is(err go.Error, target go.Error) bool needs go.Foreign
+extern go errors.Is func Is(err go.Error, target go.Error) bool
 
 // ergo:go func Join(errs ...error) error
 // ergo:variadic
-extern go errors.Join func Join(errs []go.Error) fails go.Error needs go.Foreign
+extern go errors.Join func Join(errs []go.Error) fails go.Error
 
 // ergo:go func New(text string) error
-extern go errors.New func New(text string) fails go.Error needs go.Foreign
+extern go errors.New func New(text string) fails go.Error
 
 // ergo:go func Unwrap(err error) error
-extern go errors.Unwrap func Unwrap(err go.Error) fails go.Error needs go.Foreign
+extern go errors.Unwrap func Unwrap(err go.Error) fails go.Error

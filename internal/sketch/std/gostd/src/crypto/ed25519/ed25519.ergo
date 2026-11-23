@@ -9,7 +9,7 @@ extern go crypto/ed25519.GenerateKey func GenerateKey(random own io.Reader) (Pub
 
 // ergo:go func NewKeyFromSeed(seed []byte) PrivateKey
 // ergo:reads seed
-extern go crypto/ed25519.NewKeyFromSeed func NewKeyFromSeed(seed []byte) PrivateKey needs go.Foreign
+extern go crypto/ed25519.NewKeyFromSeed func NewKeyFromSeed(seed []byte) PrivateKey
 
 // ergo:go type Options struct
 extern go crypto/ed25519.Options type Options {
@@ -18,7 +18,7 @@ extern go crypto/ed25519.Options type Options {
 }
 
 // ergo:go func (*Options).HashFunc() crypto.Hash
-extern go crypto/ed25519.Options.HashFunc func (o *Options) HashFunc() crypto.Hash needs go.Foreign
+extern go crypto/ed25519.Options.HashFunc func (o *Options) HashFunc() crypto.Hash
 
 // ergo:go type PrivateKey []byte
 extern go crypto/ed25519.PrivateKey type PrivateKey []byte
@@ -31,10 +31,10 @@ extern go crypto/ed25519.PrivateKey type PrivateKey []byte
 
 // ergo:go func (PrivateKey).Seed() []byte
 // ergo:reads priv
-extern go crypto/ed25519.PrivateKey.Seed func (priv PrivateKey) Seed() []byte needs go.Foreign
+extern go crypto/ed25519.PrivateKey.Seed func (priv PrivateKey) Seed() []byte
 
 // ergo:go func (PrivateKey).Sign(rand io.Reader, message []byte, opts crypto.SignerOpts) (signature []byte, err error)
-extern go crypto/ed25519.PrivateKey.Sign func (priv PrivateKey) Sign(rand own io.Reader, message []byte, opts own crypto.SignerOpts) []byte fails go.Error needs go.Foreign
+extern go crypto/ed25519.PrivateKey.Sign func (priv PrivateKey) Sign(rand own io.Reader, message []byte, opts own crypto.SignerOpts) []byte fails go.Error
 
 // ergo:go const PrivateKeySize untyped int
 extern go crypto/ed25519.PrivateKeySize let PrivateKeySize int
@@ -52,15 +52,15 @@ extern go crypto/ed25519.PublicKeySize let PublicKeySize int
 extern go crypto/ed25519.SeedSize let SeedSize int
 
 // ergo:go func Sign(privateKey PrivateKey, message []byte) []byte
-extern go crypto/ed25519.Sign func Sign(privateKey PrivateKey, message []byte) []byte needs go.Foreign
+extern go crypto/ed25519.Sign func Sign(privateKey PrivateKey, message []byte) []byte
 
 // ergo:go const SignatureSize untyped int
 extern go crypto/ed25519.SignatureSize let SignatureSize int
 
 // ergo:go func Verify(publicKey PublicKey, message []byte, sig []byte) bool
 // ergo:reads publicKey
-extern go crypto/ed25519.Verify func Verify(publicKey PublicKey, message []byte, sig []byte) bool needs go.Foreign
+extern go crypto/ed25519.Verify func Verify(publicKey PublicKey, message []byte, sig []byte) bool
 
 // ergo:go func VerifyWithOptions(publicKey PublicKey, message []byte, sig []byte, opts *Options) error
 // ergo:reads publicKey
-extern go crypto/ed25519.VerifyWithOptions func VerifyWithOptions(publicKey PublicKey, message []byte, sig []byte, opts own *Options) fails go.Error needs go.Foreign
+extern go crypto/ed25519.VerifyWithOptions func VerifyWithOptions(publicKey PublicKey, message []byte, sig []byte, opts own *Options) fails go.Error
