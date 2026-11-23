@@ -1,0 +1,4 @@
+v4/ is AWS's SigV4 signing test suite, copied byte for byte from
+https://github.com/awslabs/aws-c-auth, directory tests/aws-signing-test-suite/v4,
+at commit f556deacd6e6d9dbf540ff00a9bf383688076874 (2026-11-22).
+LICENSE and NOTICE are that repository's (Apache-2.0); they cover v4/.

@@ -1,0 +1,280 @@
+// Package sigv4 is AWS Signature Version 4 as an http credential. Credential
+// is an http.Signed: the transport computes the signature for each request
+// as it sends it, and for each redirect hop to the credential's origin, so
+// no provider wrapped around the Net or the Network (a recording, a log, a
+// retry) sees the secret key, a key derived from it or the signature. The
+// key chain (the date, region, service and signing keys) is
+// hmac.SumSecret's, so each key stays a config.Redacted and none is ever
+// text in the program. The rules are AWS's ("Create a signed AWS API
+// request", the Signature Version 4 reference) and the suite in package
+// suite holds them to AWS's own test vectors (aws-c-auth's
+// aws-signing-test-suite).
+//
+// It is one provider of std http's Signed, as any program's own signer
+// would be: std has no SigV4 of its own.
+
+import config
+import hex
+import hmac
+import http
+import sha256
+import slices
+import strings
+import time
+
+// Config is what a signature names besides the secret: the region and the
+// service of its scope, the access key id, and the service's rules.
+// Normalize removes "." and ".." segments and repeated "/" from the path
+// before it is signed, and EncodeTwice escapes the path as sent once more:
+// every service but S3 takes both, and S3 takes neither. SignBody sends
+// and signs x-amz-content-sha256, the body's SHA-256 (S3 requires it).
+type Config { Region string, Service string, AccessKeyID string, Normalize bool, EncodeTwice bool, SignBody bool }
+
+// Session is a temporary credential's session token (STS), sent as
+// x-amz-security-token. Signed puts it among the signed headers, as most
+// services want; a service that wants it added after the signature takes
+// Signed false.
+type NoToken {}
+type Token { Value config.Redacted[string], Signed bool }
+type Session = NoToken | Token
+
+// Credential is the SigV4 credential of origin: each request to it is
+// signed with secret, the secret access key, under c, at the transport's
+// clock's time, and carries x-amz-date, the session's token, the payload
+// hash when c.SignBody, and the authorization header.
+func Credential(origin string, c Config, secret config.Redacted[string], session Session) http.Credential fails http.InvalidClient {
+	try http.Signed(origin, secret, func(s http.Signing, key config.Redacted[string]) []http.SecretField { Sign(c, session, s, key) })
+}
+
+// Sign is the fields SigV4 adds to the request s: x-amz-date,
+// x-amz-content-sha256 when c.SignBody, x-amz-security-token for a
+// session, and authorization, each a secret until the transport writes it.
+// The token is revealed only into the canonical request, which leaves Sign
+// only as its hash; the secret key and every key derived from it are
+// never revealed.
+func Sign(c Config, session Session, s http.Signing, secret config.Redacted[string]) []http.SecretField {
+	let date = Date(s.Now)
+	let payload = PayloadHash(s.Body)
+	let mut out = []http.SecretField{http.SecretField{Name: "X-Amz-Date", Value: config.NewRedacted(date)}}
+	if c.SignBody {
+		out = out.Append(http.SecretField{Name: "X-Amz-Content-Sha256", Value: config.NewRedacted(payload)})
+	}
+	match session {
+	case NoToken:
+	case Token as t:
+		out = out.Append(http.SecretField{Name: "X-Amz-Security-Token", Value: t.Value})
+	}
+	let canonical, signed = canonicalAt(c, session, s, date, payload)
+	let scope = Scope(c, date)
+	let signature = config.Hex(hmac.SumSecret(hmac.SHA256, signingKey(c, secret, date[0:8]), StringToSign(date, scope, canonical)))
+	out.Append(http.SecretField{Name: "Authorization", Value: config.Around("AWS4-HMAC-SHA256 Credential=" + c.AccessKeyID + "/" + scope + ", SignedHeaders=" + signed + ", Signature=", signature, "")})
+}
+
+// signingKey is SigV4's key chain for day (YYYYMMDD): HMAC-SHA256 of the
+// day under "AWS4" and the secret, then of the region, the service and
+// "aws4_request", each under the key before. Each key is a secret.
+func signingKey(c Config, secret config.Redacted[string], day string) config.Redacted[string] {
+	let k = hmac.SumSecret(hmac.SHA256, config.Around("AWS4", secret, ""), day)
+	let region = hmac.SumSecret(hmac.SHA256, k, c.Region)
+	let service = hmac.SumSecret(hmac.SHA256, region, c.Service)
+	hmac.SumSecret(hmac.SHA256, service, "aws4_request")
+}
+
+// KeyStaysSecret: neither the canonical request, the string to sign, nor
+// any field Sign returns holds the secret key or the signing key derived
+// from it (in raw bytes or hex), with or without a session token; and the
+// one failure Credential has, of a bad origin, names no byte of either.
+// The signing key is unexported and a Redacted, so a program has no way
+// to it but this package's own code.
+law KeyStaysSecret(secret string, header []http.Field, body string, at int64, token bool) {
+	let key = "wJalr-" + secret + "-EXAMPLEKEY"
+	let s = http.Signing{Method: "PUT", Origin: "https://example.amazonaws.com", Target: "/a/b%20c?x=1", Header: header, Body: body, Now: time.Unix((at%100000000000+100000000000)%100000000000, 0)}
+	for f in header {
+		if strings.Contains(f.Name+f.Value+body, key) {
+			return true
+		}
+	}
+	let c = Config{Region: "us-east-1", Service: "service", AccessKeyID: "AKIDEXAMPLE", Normalize: true, EncodeTwice: true, SignBody: true}
+	let session Session = if token { Token{Value: config.NewRedacted("tok"), Signed: true} } else { NoToken }
+	let date = Date(s.Now)
+	let derived = signingKey(c, config.NewRedacted(key), date[0:8]).Reveal()
+	let canonical, _ = CanonicalRequest(c, session, s)
+	let toSign = StringToSign(date, Scope(c, date), canonical)
+	let mut seen = canonical + "\n" + toSign
+	for f in Sign(c, session, s, config.NewRedacted(key)) {
+		seen = seen + "\n" + f.Name + ": " + f.Value.Reveal()
+	}
+	let _ = Credential("not an origin", c, config.NewRedacted(key), session) catch {
+	case http.InvalidClient as e:
+		seen = seen + "\n" + e.Origin + e.Reason
+		return !strings.Contains(seen, key) && !strings.Contains(seen, derived) && !strings.Contains(seen, hex.Encode(derived))
+	}
+	false
+}
+
+// Scope is the credential scope of a signature at date (x-amz-date's
+// text): day/region/service/aws4_request.
+func Scope(c Config, date string) string { date[0:8] + "/" + c.Region + "/" + c.Service + "/aws4_request" }
+
+// StringToSign is SigV4's string to sign for canonical at date in scope.
+func StringToSign(date string, scope string, canonical string) string {
+	"AWS4-HMAC-SHA256\n" + date + "\n" + scope + "\n" + hex.Encode(sha256.Sum(canonical))
+}
+
+// PayloadHash is the hex SHA-256 of body (an empty body's is SHA-256 of
+// "", never omitted).
+func PayloadHash(body string) string { hex.Encode(sha256.Sum(body)) }
+
+// Date is t as x-amz-date writes it: ISO 8601 basic format in UTC,
+// 20150830T123600Z.
+func Date(t time.Time) string { time.Format(t, time.Custom{Text: "20060102T150405Z"}) }
+
+// CanonicalRequest is SigV4's canonical request of s and its
+// signed-headers list. The headers are host (the origin's authority),
+// s.Header, and the x-amz fields Sign adds: x-amz-date, x-amz-content-sha256
+// when c.SignBody, and the session's token when it is signed. It is the
+// method; the canonical path; the canonical query; each header as
+// lower-case name:value, its values trimmed, inner runs of white space one
+// space, a repeated name's values joined by "," in order, sorted by name;
+// the signed names joined by ";"; and the payload hash, the body's
+// SHA-256 (of "" for an empty body).
+func CanonicalRequest(c Config, session Session, s http.Signing) (string, string) {
+	canonicalAt(c, session, s, Date(s.Now), PayloadHash(s.Body))
+}
+
+// canonicalAt is CanonicalRequest with s's date and payload hash given,
+// so Sign hashes the body once.
+func canonicalAt(c Config, session Session, s http.Signing, date string, payload string) (string, string) {
+	let mut added = []http.Field{http.Field{Name: "X-Amz-Date", Value: date}}
+	if c.SignBody {
+		added = added.Append(http.Field{Name: "X-Amz-Content-Sha256", Value: payload})
+	}
+	match session {
+	case NoToken:
+	case Token as t:
+		if t.Signed {
+			added = added.Append(http.Field{Name: "X-Amz-Security-Token", Value: t.Value.Reveal()})
+		}
+	}
+	let target = match strings.Cut(s.Target, "?") {
+	case Some[strings.Halves] as h:
+		h.Value
+	case None:
+		strings.Halves{Before: s.Target, After: ""}
+	}
+	let fields = []http.Field{http.Field{Name: "host", Value: hostOf(s.Origin)}}.Concat(s.Header).Concat(added)
+	let headers = canonicalHeaders(fields)
+	let mut lines = ""
+	let mut names = ""
+	for i, h in headers {
+		lines = lines + h.Name + ":" + h.Value + "\n"
+		names = names + if i == 0 { "" } else { ";" } + h.Name
+	}
+	(s.Method + "\n" + CanonicalPath(c, target.Before) + "\n" + CanonicalQuery(target.After) + "\n" + lines + "\n" + names + "\n" + payload, names)
+}
+
+// hostOf is the authority of origin (scheme://authority).
+func hostOf(origin string) string {
+	match strings.Cut(origin, "://") {
+	case Some[strings.Halves] as h:
+		h.Value.After
+	case None:
+		origin
+	}
+}
+
+// canonicalHeaders is fields as SigV4 signs them: one per lower-case
+// name, sorted, each the name's trimmed values joined by ",".
+func canonicalHeaders(fields []http.Field) []http.Field {
+	let mut out = []http.Field{}
+	let sorted = slices.SortStableFunc(fields, func(a http.Field, b http.Field) int { strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)) })
+	for f in sorted {
+		let name = strings.ToLower(f.Name)
+		let value = trimAll(f.Value)
+		let n = len(out)
+		if n > 0 && out[n-1].Name == name {
+			out = out[0 : n-1].Append(http.Field{Name: name, Value: out[n-1].Value + "," + value})
+		} else {
+			out = out.Append(http.Field{Name: name, Value: value})
+		}
+	}
+	out
+}
+
+// trimAll is v with no white space at either end and each inner run of
+// it (spaces, tabs, a folded line's line break) one space.
+func trimAll(v string) string { strings.Join(strings.Fields(v), " ") }
+
+// CanonicalPath is path (the target's path, as sent) as SigV4 signs it:
+// normalized when c.Normalize, each segment escaped once more when
+// c.EncodeTwice, and "/" when it is empty.
+func CanonicalPath(c Config, path string) string {
+	let p = if c.Normalize { normalized(path) } else { path }
+	let e = if c.EncodeTwice { escape(p, true) } else { p }
+	if e == "" { "/" } else { e }
+}
+
+// normalized is path with its "." and ".." segments removed (RFC 3986's
+// remove_dot_segments) and each run of "/" one "/"; a trailing "/" stays.
+func normalized(path string) string {
+	let mut kept = []string{}
+	for seg in strings.Split(path, "/") {
+		if seg == "" || seg == "." {
+			continue
+		}
+		if seg == ".." {
+			if len(kept) > 0 {
+				kept = kept[0 : len(kept)-1]
+			}
+			continue
+		}
+		kept = kept.Append(seg)
+	}
+	let joined = "/" + strings.Join(kept, "/")
+	if len(kept) > 0 && strings.HasSuffix(path, "/") { joined + "/" } else { joined }
+}
+
+// CanonicalQuery is query (the target's query, as sent, with no "?") as
+// SigV4 signs it: each name=value pair decoded and escaped by escape, a
+// pair with no "=" an empty value, sorted by name and then value, joined
+// by "&".
+func CanonicalQuery(query string) string {
+	if query == "" {
+		return ""
+	}
+	let mut pairs = []string{}
+	for p in strings.Split(query, "&") {
+		let kv = match strings.Cut(p, "=") {
+		case Some[strings.Halves] as h:
+			h.Value
+		case None:
+			strings.Halves{Before: p, After: ""}
+		}
+		pairs = pairs.Append(escape(decoded(kv.Before), false) + "=" + escape(decoded(kv.After), false))
+	}
+	strings.Join(slices.SortStableFunc(pairs, func(a string, b string) int { strings.Compare(a, b) }), "&")
+}
+
+// decoded is s with its %XX escapes decoded, or s when one is malformed.
+func decoded(s string) string {
+	http.DecodePath(s) catch {
+	case http.BadEscape:
+		s
+	}
+}
+
+// escape is SigV4's URI encoding: the unreserved bytes (letters, digits,
+// "-", ".", "_", "~") as they are, "/" too when path, and every other byte
+// as %XX in upper case.
+func escape(s string, path bool) string {
+	let mut b = strings.NewBuilder()
+	for i in 0..len(s) {
+		let c = s[i]
+		if c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '.' || c == '_' || c == '~' || path && c == '/' {
+			b.WriteByte(c)
+		} else {
+			b.WriteString("%" + strings.ToUpper(hex.Encode(s[i : i+1])))
+		}
+	}
+	b.String()
+}

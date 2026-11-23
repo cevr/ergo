@@ -1,0 +1,11 @@
+# scripts/opcount: `sigv4bench bench sign N` signs N requests with
+# modules/aws/sigv4's Sign (wf10 HTTP-SIGNED-CREDENTIAL): a POST of a
+# 256-byte body with a query and two header fields, the payload hash
+# signed, the key chain derived for each request as the transport does.
+# The cost of one signature is the slope between the two sizes. The
+# control is hand Go with crypto/hmac and crypto/sha256: the canonical
+# request built in a strings.Builder, the headers sorted with sort.Slice.
+unit sign
+sizes 20000 120000
+args bench sign {n}
+control benchmarks/sigv4/testdata/control

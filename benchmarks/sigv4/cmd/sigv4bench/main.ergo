@@ -1,0 +1,52 @@
+// sigv4bench is modules/aws/sigv4's counted probe (wf10
+// HTTP-SIGNED-CREDENTIAL), with a hand Go twin in ../../testdata/control
+// (go run ./scripts/opcount -control -rounds 5 benchmarks/sigv4/sign).
+//
+//	sigv4bench bench sign N
+//
+// One unit is one sigv4.Sign of a POST to
+// https://example.amazonaws.com/a/b%20c/obj?prefix=x&list-type=2 with a
+// 256-byte body and two header fields, the body's hash signed, at the
+// second 1440938160 + i: the date, the payload hash, the canonical
+// request, the string to sign, the four keys of the chain and the
+// signature, as the transport computes them for each request. It prints
+// the last authorization header.
+
+import github.com/cevr/ergo/modules/aws/sigv4
+import config
+import http
+import os
+import strconv
+import strings
+import time
+
+func bench(n int) string {
+	let c = sigv4.Config{Region: "us-east-1", Service: "service", AccessKeyID: "AKIDEXAMPLE", Normalize: true, EncodeTwice: true, SignBody: true}
+	let secret = config.NewRedacted("wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY")
+	let header = []http.Field{http.Field{Name: "Content-Type", Value: "application/json"}, http.Field{Name: "X-Amz-Meta-Owner", Value: " bench  run "}}
+	let body = strings.Repeat("0123456789abcdef", 16)
+	let mut last = ""
+	for i in 0..n {
+		let s = http.Signing{Method: "POST", Origin: "https://example.amazonaws.com", Target: "/a/b%20c/obj?prefix=x&list-type=2", Header: header, Body: body, Now: time.Unix(int64(1440938160+i), 0)}
+		for f in sigv4.Sign(c, sigv4.NoToken, s, secret) {
+			if f.Name == "Authorization" {
+				last = f.Value.Reveal()
+			}
+		}
+	}
+	last
+}
+
+func main() fails os.Exit needs Console | Ambient {
+	with context { os.Process: os.NewHost() } {
+		let args = os.Process.Args()
+		if len(args) != 3 {
+			return os.Exit{Code: 2, Message: "usage: sigv4bench bench sign N"}
+		}
+		let n = strconv.Atoi(args[2]) catch {
+		case strconv.Malformed, strconv.OutOfRange:
+			return os.Exit{Code: 2, Message: "sigv4bench: N is not a count"}
+		}
+		Console.Println(bench(n))
+	}
+}

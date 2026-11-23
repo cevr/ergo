@@ -1,0 +1,178 @@
+// Package suite holds sigv4 to AWS's SigV4 test suite: aws-c-auth's
+// tests/aws-signing-test-suite/v4 at commit f556dea, unchanged
+// (testdata/SOURCE.txt, LICENSE, NOTICE). Each case is a request, its
+// context (the credentials, the region and service, the time, whether the
+// path is normalized and the body signed) and the header-signing results:
+// the canonical request, the string to sign and the signed request. The
+// suite's query-signing files (presigned URLs) are a form sigv4 does not
+// make: a Credential signs headers.
+
+import github.com/cevr/ergo/modules/aws/sigv4
+import config
+import embed
+import fs
+import http
+import json
+import strings
+import sync
+import time
+
+let Suite = embedded[embed.FS]("testdata")
+
+// The context.json of a case.
+type keys { AccessKeyID string "access_key_id", SecretAccessKey string "secret_access_key", Token json.Optional[string] "token" }
+type caseContext {
+	Credentials         keys "credentials",
+	ExpirationInSeconds int "expiration_in_seconds",
+	Normalize           bool "normalize",
+	Region              string "region",
+	Service             string "service",
+	SignBody            bool "sign_body",
+	Timestamp           string "timestamp",
+	OmitSessionToken    json.Optional[bool] "omit_session_token",
+}
+
+// request is a case's request.txt: its request line, its header (a folded
+// line joined to the one before by a space), the Host field as the
+// origin, and its body.
+func request(text string, now time.Time) http.Signing {
+	let lines = strings.Split(text, "\n")
+	let first = lines[0]
+	let method = strings.Split(first, " ")[0]
+	let target = strings.TrimSuffix(first[len(method)+1:len(first)], " HTTP/1.1")
+	let mut header = []http.Field{}
+	let mut origin = ""
+	let mut at = 1
+	for at < len(lines) && lines[at] != "" {
+		let line = lines[at]
+		at = at + 1
+		if strings.HasPrefix(line, " ") || strings.HasPrefix(line, "\t") {
+			let n = len(header)
+			header = header[0 : n-1].Append(http.Field{Name: header[n-1].Name, Value: header[n-1].Value + " " + strings.TrimSpace(line)})
+			continue
+		}
+		let f = match strings.Cut(line, ":") {
+		case Some[strings.Halves] as h:
+			h.Value
+		case None:
+			strings.Halves{Before: line, After: ""}
+		}
+		if strings.ToLower(f.Before) == "host" {
+			origin = "https://" + f.After
+		} else {
+			header = header.Append(http.Field{Name: f.Before, Value: f.After})
+		}
+	}
+	let body = if at < len(lines) { strings.Join(lines[at+1:len(lines)], "\n") } else { "" }
+	http.Signing{Method: method, Origin: origin, Target: target, Header: header, Body: body, Now: now}
+}
+
+// authorization is the Authorization field of a signed request's text.
+func authorization(text string) string {
+	for line in strings.Split(text, "\n") {
+		if strings.HasPrefix(line, "Authorization:") {
+			return strings.TrimPrefix(line, "Authorization:")
+		}
+	}
+	""
+}
+
+// verdict is what case name gives against its files: "" when sigv4's
+// canonical request, string to sign and authorization are the suite's,
+// else what differs.
+func verdict(name string) string fails fs.NotFound | fs.Denied | fs.Failed | json.Malformed | WireMissingField | WireWrongKind | time.ParseError {
+	let dir = "testdata/v4/" + name + "/"
+	let ctx = try json.Decode(json.Codec[caseContext]{MaxBytes: 1 << 16, MaxDepth: 8}, try Suite.ReadFile(dir + "context.json"))
+	let now = try time.Parse(time.RFC3339, ctx.Timestamp)
+	let s = request(try Suite.ReadFile(dir + "request.txt"), now)
+	let c = sigv4.Config{Region: ctx.Region, Service: ctx.Service, AccessKeyID: ctx.Credentials.AccessKeyID, Normalize: ctx.Normalize, EncodeTwice: true, SignBody: ctx.SignBody}
+	let omit = match ctx.OmitSessionToken {
+	case json.Present[bool] as p:
+		p.Value
+	case json.Absent:
+		false
+	}
+	let session sigv4.Session = match ctx.Credentials.Token {
+	case json.Present[string] as t:
+		sigv4.Token{Value: config.NewRedacted(t.Value), Signed: !omit}
+	case json.Absent:
+		sigv4.NoToken
+	}
+	let canonical, _ = sigv4.CanonicalRequest(c, session, s)
+	let date = sigv4.Date(now)
+	let toSign = sigv4.StringToSign(date, sigv4.Scope(c, date), canonical)
+	let mut auth = ""
+	for f in sigv4.Sign(c, session, s, config.NewRedacted(ctx.Credentials.SecretAccessKey)) {
+		if f.Name == "Authorization" {
+			auth = f.Value.Reveal()
+		}
+	}
+	let mut out = ""
+	if canonical != try Suite.ReadFile(dir + "header-canonical-request.txt") {
+		out = out + name + ": canonical request\n" + canonical + "\n"
+	}
+	if toSign != try Suite.ReadFile(dir + "header-string-to-sign.txt") {
+		out = out + name + ": string to sign\n" + toSign + "\n"
+	}
+	if auth != authorization(try Suite.ReadFile(dir + "header-signed-request.txt")) {
+		out = out + name + ": authorization " + auth + "\n"
+	}
+	out
+}
+
+// ServerVerifies: a server that signs the request it got, as sigv4 signs
+// (its method, http.RequestTarget, its header before the two fields the
+// credential added, its body and the clock's time), gets the
+// authorization it was sent through an http.InMemoryAt; a body changed
+// after signing does not verify.
+test ServerVerifies(path []string, query []http.Field, body string, tamper bool) {
+	let origin = "https://example.amazonaws.com"
+	let secret = config.NewRedacted("wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY")
+	let c = sigv4.Config{Region: "us-east-1", Service: "service", AccessKeyID: "AKIDEXAMPLE", Normalize: true, EncodeTwice: true, SignBody: false}
+	let clock = time.NewManual(1440938160)
+	let cred = sigv4.Credential(origin, c, secret, sigv4.NoToken) catch {
+	case http.InvalidClient:
+		assert false
+		return
+	}
+	let got = sync.NewRef[[]http.Request]([]http.Request{})
+	let h = http.InMemoryAt(origin, clock, []http.Credential{cred}, func(q http.Request) http.Response needs http.Streaming {
+		got.Update(func(qs []http.Request) []http.Request { qs.Append(q) })
+		http.Response{Status: 204, Header: []http.Field{}, Body: ""}
+	}) catch {
+	case http.InvalidClient:
+		assert false
+		return
+	}
+	let p = "/" + strings.Join(path, "/")
+	let _ = h.Send(http.Request{Method: "POST", Path: p, RawPath: "", Query: query, Header: []http.Field{http.Field{Name: "X-Custom", Value: "v"}}, Body: http.Buffered{Text: body}}) catch {
+	case http.RequestFailed:
+		assert false
+		return
+	}
+	assert len(got.Get()) == 1
+	let q = got.Get()[0]
+	let n = len(q.Header)
+	assert n == 3
+	let sent = if tamper { body + "x" } else { body }
+	let s = http.Signing{Method: q.Method, Origin: origin, Target: http.RequestTarget(q), Header: q.Header[0 : n-2], Body: sent, Now: clock.Now()}
+	let mut want = ""
+	for f in sigv4.Sign(c, sigv4.NoToken, s, secret) {
+		if f.Name == "Authorization" {
+			want = f.Value.Reveal()
+		}
+	}
+	assert (q.Header[n-1].Value == want) == !tamper
+}
+
+// SuiteMatches: every case of the suite gives AWS's canonical request,
+// string to sign and authorization header.
+test SuiteMatches {
+	let names = try Suite.ReadDir("testdata/v4")
+	let mut bad = ""
+	for name in names {
+		bad = bad + try verdict(name)
+	}
+	assert len(names) == 38
+	assert bad == ""
+}
