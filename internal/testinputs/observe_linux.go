@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -61,6 +62,10 @@ type call struct {
 	second                           bool
 	dirfd2, path2                    int
 	name                             string
+	// write and write2 say what the call does to its first and second
+	// path besides looking it up (an access log's outputs; the test log
+	// records the lookup only).
+	write, write2 writeRole
 }
 
 const (
@@ -171,8 +176,13 @@ func init() {
 		return
 	}
 	observed = true
+	_, target := os.LookupEnv(targetVariable)
+	os.Unsetenv(targetVariable)
 	defer syscall.Close(socket) // reached only if the tests run here, unobserved
 	if verdict, _ := receive(socket); verdict != "go" {
+		if target {
+			runTarget(socket) // unobserved: the observer refuses the result itself
+		}
 		return // the observer cannot take a descriptor from this process, and says why itself
 	}
 	// Only this thread takes the filter (see installFilter). runtime.main
@@ -184,6 +194,9 @@ func init() {
 	listener, err := installFilter(filter())
 	if err != nil {
 		syscall.Write(socket, []byte(noFilter+err.Error()))
+		if target {
+			runTarget(socket)
+		}
 		return
 	}
 	if beforeHandover != nil {
@@ -198,9 +211,33 @@ func init() {
 		fmt.Fprintln(os.Stderr, "testinputs: the observer did not take the filter's listener: "+reply)
 		os.Exit(1)
 	}
+	if target {
+		runTarget(socket)
+	}
 	if executable, err := os.Executable(); err == nil {
 		syscall.Exec(executable, os.Args, append(os.Environ(), filteredVariable+"="+value))
 	}
+}
+
+// targetVariable makes the observed child execute its arguments, a
+// command, instead of itself (Exec).
+const targetVariable = "ERGO_TESTINPUTS_TARGET"
+
+// runTarget is the launcher's end (Exec): it executes the command its
+// arguments name, in place of this binary, and never returns. With the
+// filter on this thread, the command's lookup on PATH is its first input
+// and its exec the armed report. The socket to the observer is closed
+// first: the command has no part in the handover.
+func runTarget(socket int) {
+	syscall.Close(socket)
+	program, err := exec.LookPath(os.Args[0])
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "ergo task exec:", err)
+		os.Exit(127)
+	}
+	err = syscall.Exec(program, os.Args, os.Environ())
+	fmt.Fprintln(os.Stderr, "ergo task exec: run "+program+":", err)
+	os.Exit(126)
 }
 
 // The messages on the socket between the observer and its child. The
@@ -528,9 +565,18 @@ func takeDescriptor(pidfd, descriptor int) (int, error) {
 
 // An observer serves the listener's notifications.
 type observer struct {
+	// sink receives the accesses: rec (the test log) when the observer
+	// runs a test binary, an accessLog when it runs a command (Exec).
+	sink sink
+	// rec is the test log's recorder, nil for a command: the links into
+	// the module root (enter) and identity mode are the test log's.
 	rec   *recorder
 	dirs  linkedDirs
 	armed atomic.Bool
+	// target is true when the child executes a command in place of
+	// itself (Exec): its first exec is the armed report, and the program
+	// it runs is an input like any other.
+	target bool
 
 	// The child's exec of the test binary from its init (see init) is not
 	// the test's: it is skipped once, from the child's main thread, where Go
@@ -541,7 +587,8 @@ type observer struct {
 }
 
 func newObserver(root string) *observer {
-	return &observer{rec: newRecorder(root), dirs: linkedDirs{aliases: map[string][]string{}}}
+	rec := newRecorder(root)
+	return &observer{sink: rec, rec: rec, dirs: linkedDirs{aliases: map[string][]string{}}}
 }
 
 // notification is struct seccomp_notif.
@@ -587,7 +634,7 @@ func (o *observer) serve(listener int) {
 					if err == syscall.EINTR || err == syscall.ENOENT {
 						continue // interrupted, or the caller died first
 					}
-					o.rec.fail(fmt.Sprintf("receive a notification: %v", err))
+					o.sink.fail(fmt.Sprintf("receive a notification: %v", err))
 					return
 				}
 				o.handle(listener, &n, buffer)
@@ -597,7 +644,7 @@ func (o *observer) serve(listener int) {
 					err = ioctl(listener, seccompIoctlNotifSend, unsafe.Pointer(&r))
 				}
 				if err != nil && err != syscall.ENOENT {
-					o.rec.fail(fmt.Sprintf("continue a notified call: %v", err))
+					o.sink.fail(fmt.Sprintf("continue a notified call: %v", err))
 				}
 			}
 		}()
@@ -612,21 +659,21 @@ func (o *observer) serve(listener int) {
 func (o *observer) handle(listener int, n *notification, buffer []byte) {
 	tid := int(n.pid)
 	if n.arch != auditArch || (checkX32SyscallBits && n.nr&x32SyscallBit != 0) {
-		o.rec.fail("a system call of another architecture or ABI")
+		o.sink.fail("a system call of another architecture or ABI")
 		return
 	}
 	c, found := callsByNumber[n.nr]
 	if !found {
 		if n.nr > highestKnownCall {
-			o.rec.fail(fmt.Sprintf("system call %d is newer than the observer's table", n.nr))
+			o.sink.fail(fmt.Sprintf("system call %d is newer than the observer's table", n.nr))
 		} else {
-			o.rec.fail(fmt.Sprintf("unexpected system call %d", n.nr))
+			o.sink.fail(fmt.Sprintf("unexpected system call %d", n.nr))
 		}
 		return
 	}
 	switch c.kind {
 	case kindUnobservable, kindNamespaceClone:
-		o.rec.fail(c.name)
+		o.sink.fail(c.name)
 		return
 	case kindSocket, kindSocketMsg, kindSocketMsgs:
 		o.socket(listener, n, c, buffer)
@@ -634,7 +681,7 @@ func (o *observer) handle(listener int, n *notification, buffer []byte) {
 	case kindSeccomp:
 		// seccomp(SECCOMP_SET_MODE_FILTER, flags) with a new listener.
 		if n.args[0] == seccompModeFilter && n.args[1]&seccompFlagNewListener != 0 {
-			o.rec.fail("a process installed its own seccomp listener")
+			o.sink.fail("a process installed its own seccomp listener")
 		}
 		return
 	case kindClone3:
@@ -644,7 +691,7 @@ func (o *observer) handle(listener int, n *notification, buffer []byte) {
 			return // the kernel faults the call too
 		}
 		if *(*uint64)(unsafe.Pointer(&flags[0]))&namespaceFlags != 0 {
-			o.rec.fail("clone3 made a namespace")
+			o.sink.fail("clone3 made a namespace")
 		}
 		return
 	}
@@ -652,7 +699,7 @@ func (o *observer) handle(listener int, n *notification, buffer []byte) {
 	first, ok, err := a.path()
 	if err != nil {
 		if valid(listener, n.id) {
-			o.rec.fail(err.Error())
+			o.sink.fail(err.Error())
 		}
 		return
 	}
@@ -660,18 +707,25 @@ func (o *observer) handle(listener int, n *notification, buffer []byte) {
 		o.armed.Store(true)
 		return
 	}
-	if c.kind == kindExec && ok && tid == o.child && first.path == o.executable && o.refiltered.CompareAndSwap(false, true) {
+	if c.kind == kindExec && ok && tid == o.child && o.target {
+		// The child's exec of the command (or a later exec of the command
+		// itself, under the same pid): only a filtered thread is notified.
+		o.armed.Store(true)
+	} else if c.kind == kindExec && ok && tid == o.child && first.path == o.executable && o.refiltered.CompareAndSwap(false, true) {
 		return
 	}
-	read := true
-	switch c.kind {
-	case kindOpen:
-		read = int(n.args[c.flags])&syscall.O_ACCMODE != syscall.O_WRONLY
-	case kindOpenat2:
-		var how [8]byte // struct open_how begins with the u64 flags
-		if got, err := readMemory(tid, n.args[c.flags], how[:]); err == nil && got == 8 {
-			read = int(*(*uint64)(unsafe.Pointer(&how[0])))&syscall.O_ACCMODE != syscall.O_WRONLY
+	read, write := true, writeNone
+	if c.kind == kindOpen || c.kind == kindOpenat2 {
+		flags := int(n.args[c.flags])
+		if c.kind == kindOpenat2 {
+			var how [8]byte // struct open_how begins with the u64 flags
+			if got, err := readMemory(tid, n.args[c.flags], how[:]); err == nil && got == 8 {
+				flags = int(*(*uint64)(unsafe.Pointer(&how[0])))
+			} else {
+				flags = syscall.O_RDONLY // the kernel faults the call too
+			}
 		}
+		read, write = openRole(flags)
 	}
 	// The second path of rename and link is decoded even when the first names
 	// none: linkat(fd, "", newdirfd, newpath, AT_EMPTY_PATH) still looks the
@@ -682,7 +736,7 @@ func (o *observer) handle(listener int, n *notification, buffer []byte) {
 		other, ok, err := b.path()
 		if err != nil {
 			if valid(listener, n.id) {
-				o.rec.fail(err.Error())
+				o.sink.fail(err.Error())
 			}
 			return
 		}
@@ -698,14 +752,27 @@ func (o *observer) handle(listener int, n *notification, buffer []byte) {
 	if c.kind == kindExec && ok {
 		names, err = a.environment(n.args[c.env])
 		if err != nil && valid(listener, n.id) {
-			o.rec.fail(err.Error())
+			o.sink.fail(err.Error())
 			return
 		}
 	}
 	switch c.kind {
 	case kindOpen, kindOpenat2:
+		// A write that replaces what the path held is told first, so an
+		// access log does not take the old content as an input; one that
+		// keeps it is told after the read.
+		if write == writeWhole {
+			for _, path := range paths {
+				o.sink.wrote(path, write)
+			}
+		}
 		for _, path := range paths {
-			o.rec.open(path, read)
+			o.sink.open(path, read)
+		}
+		if write == writePart {
+			for _, path := range paths {
+				o.sink.wrote(path, write)
+			}
 		}
 		if read { // a directory opens for reading only
 			for _, path := range paths {
@@ -713,12 +780,25 @@ func (o *observer) handle(listener int, n *notification, buffer []byte) {
 			}
 		}
 	case kindStat:
+		if c.write != writeNone {
+			for _, path := range paths {
+				o.sink.wrote(path, c.write)
+			}
+		}
+		if write2 := c.write2; write2 != writeNone {
+			if c.name == "renameat2" && n.args[c.flags]&renameExchange != 0 {
+				write2 = writeMove // each name takes the other's content
+			}
+			for _, path := range second {
+				o.sink.wrote(path, write2)
+			}
+		}
 		for _, path := range append(paths, second...) {
-			o.rec.stat(path)
+			o.sink.stat(path)
 		}
 	case kindChdir:
 		for _, path := range paths {
-			o.rec.stat(path)
+			o.sink.stat(path)
 		}
 		for _, path := range paths {
 			o.enter(path, false)
@@ -726,9 +806,9 @@ func (o *observer) handle(listener int, n *notification, buffer []byte) {
 	case kindExec:
 		for i, path := range paths {
 			if i == 0 {
-				o.rec.exec(path, names)
+				o.sink.exec(path, names)
 			} else {
-				o.rec.open(path, true)
+				o.sink.open(path, true)
 			}
 		}
 	}
@@ -772,7 +852,7 @@ func (o *observer) socket(listener int, n *notification, c call, buffer []byte) 
 		address, ok, err := messageAddress(tid, header)
 		if err != nil {
 			if valid(listener, n.id) {
-				o.rec.fail(err.Error())
+				o.sink.fail(err.Error())
 			}
 			return
 		}
@@ -781,9 +861,21 @@ func (o *observer) socket(listener int, n *notification, c call, buffer []byte) 
 		}
 	}
 	a := access{tid: tid, args: n.args, call: c, buffer: buffer}
+	bind := c.name == "bind"
 	for _, address := range addresses {
 		name, err := socketPath(tid, address[0], address[1])
 		if err == nil && name == "" {
+			p, err := socketPeer(tid, address[0], address[1])
+			if err != nil {
+				if valid(listener, n.id) {
+					o.sink.fail(err.Error())
+				}
+				return
+			}
+			if p.family != 0 {
+				p.bind = bind
+				o.sink.peer(p)
+			}
 			continue
 		}
 		var l located
@@ -793,16 +885,68 @@ func (o *observer) socket(listener int, n *notification, c call, buffer []byte) 
 		}
 		if err != nil {
 			if valid(listener, n.id) {
-				o.rec.fail(err.Error())
+				o.sink.fail(err.Error())
 			}
 			return
 		}
 		if ok {
-			for _, path := range o.names(tid, l) {
-				o.rec.stat(path)
+			paths := o.names(tid, l)
+			o.sink.peer(peer{family: familyUnix, path: paths[0], bind: bind})
+			for _, path := range paths {
+				o.sink.stat(path)
 			}
 		}
 	}
+}
+
+// renameExchange is renameat2's RENAME_EXCHANGE.
+const renameExchange = 2
+
+// socketPeer decodes an address that names no socket file: an abstract
+// AF_UNIX name, an AF_INET or AF_INET6 address. Any other address (an
+// unnamed one, another family) is the zero peer.
+func socketPeer(tid int, address, length uint64) (peer, error) {
+	if address == 0 || length <= 2 {
+		return peer{}, nil
+	}
+	var raw [sockaddrUnSize]byte
+	got, err := readMemory(tid, address, raw[:min(length, sockaddrUnSize)])
+	if err != nil {
+		if errors.Is(err, errFault) || errors.Is(err, syscall.ESRCH) {
+			return peer{}, nil
+		}
+		return peer{}, err
+	}
+	if got <= 2 {
+		return peer{}, nil
+	}
+	family := uint16(raw[0]) | uint16(raw[1])<<8
+	switch {
+	case family == familyUnix && raw[2] == 0 && got > 3:
+		return peer{family: familyUnix, name: string(raw[3:got])}, nil
+	case family == familyInet && got >= 8:
+		return peer{family: familyInet, port: int(raw[2])<<8 | int(raw[3]), name: net.IP(raw[4:8]).String()}, nil
+	case family == familyInet6 && got >= 24:
+		return peer{family: familyInet6, port: int(raw[2])<<8 | int(raw[3]), name: net.IP(raw[8:24]).String()}, nil
+	}
+	return peer{}, nil
+}
+
+// openRole says whether an open with these flags reads the file (the test
+// log's sense: anything but write-only) and what it does to its content.
+func openRole(flags int) (bool, writeRole) {
+	const oTmpfile = 0x400000 // __O_TMPFILE on amd64 and arm64: an unnamed file in a folder
+	mode := flags & syscall.O_ACCMODE
+	read := mode != syscall.O_WRONLY
+	switch {
+	case flags&oTmpfile != 0:
+		return read, writeNone
+	case flags&syscall.O_CREAT != 0 && flags&syscall.O_EXCL != 0, flags&syscall.O_TRUNC != 0:
+		return read, writeWhole
+	case mode != syscall.O_RDONLY:
+		return read, writePart
+	}
+	return read, writeNone
 }
 
 // messageAddress reads the address and its length from a struct msghdr, or

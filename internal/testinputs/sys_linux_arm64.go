@@ -30,32 +30,32 @@ var calls = []call{
 	{nr: 264, kind: kindStat, dirfd: 0, path: 1, atFlags: 4},  // name_to_handle_at
 	{nr: 27, kind: kindStat, dirfd: -1, path: 1},              // inotify_add_watch
 	// Writes whose outcome depends on what exists, recorded as lookups.
-	{nr: 34, kind: kindStat, dirfd: 0, path: 1},                                     // mkdirat
-	{nr: 33, kind: kindStat, dirfd: 0, path: 1},                                     // mknodat
-	{nr: 35, kind: kindStat, dirfd: 0, path: 1},                                     // unlinkat
-	{nr: 36, kind: kindStat, dirfd: 1, path: 2},                                     // symlinkat: the link's path
-	{nr: 37, kind: kindStat, dirfd: 0, path: 1, second: true, dirfd2: 2, path2: 3},  // linkat
-	{nr: 38, kind: kindStat, dirfd: 0, path: 1, second: true, dirfd2: 2, path2: 3},  // renameat
-	{nr: 45, kind: kindStat, dirfd: -1, path: 0},                                    // truncate
-	{nr: 53, kind: kindStat, dirfd: 0, path: 1},                                     // fchmodat
-	{nr: 54, kind: kindStat, dirfd: 0, path: 1},                                     // fchownat
-	{nr: 88, kind: kindStat, dirfd: 0, path: 1},                                     // utimensat
-	{nr: 276, kind: kindStat, dirfd: 0, path: 1, second: true, dirfd2: 2, path2: 3}, // renameat2
-	{nr: 452, kind: kindStat, dirfd: 0, path: 1},                                    // fchmodat2
-	{nr: 5, kind: kindStat, dirfd: -1, path: 0},                                     // setxattr
-	{nr: 6, kind: kindStat, dirfd: -1, path: 0},                                     // lsetxattr
-	{nr: 14, kind: kindStat, dirfd: -1, path: 0},                                    // removexattr
-	{nr: 15, kind: kindStat, dirfd: -1, path: 0},                                    // lremovexattr
-	{nr: 49, kind: kindChdir, dirfd: -1, path: 0},                                   // chdir
-	{nr: 203, kind: kindSocket, path: 1, flags: 2},                                  // connect
-	{nr: 200, kind: kindSocket, path: 1, flags: 2},                                  // bind
-	{nr: 206, kind: kindSocket, path: 4, flags: 5},                                  // sendto
-	{nr: 211, kind: kindSocketMsg, path: 1},                                         // sendmsg
-	{nr: 269, kind: kindSocketMsgs, path: 1, flags: 2},                              // sendmmsg
-	{nr: 221, kind: kindExec, dirfd: -1, path: 0, env: 2},                           // execve
-	{nr: 281, kind: kindExec, dirfd: 0, path: 1, env: 3, atFlags: 4},                // execveat
-	{nr: 435, kind: kindClone3},                                                     // clone3
-	{nr: 277, kind: kindSeccomp},                                                    // seccomp
+	{nr: 34, kind: kindStat, dirfd: 0, path: 1, write: writeWhole},                                                                                     // mkdirat
+	{nr: 33, kind: kindStat, dirfd: 0, path: 1, write: writeWhole},                                                                                     // mknodat
+	{nr: 35, kind: kindStat, dirfd: 0, path: 1, write: writeWhole},                                                                                     // unlinkat
+	{nr: 36, kind: kindStat, dirfd: 1, path: 2, write: writeWhole},                                                                                     // symlinkat: the link's path
+	{nr: 37, kind: kindStat, dirfd: 0, path: 1, second: true, dirfd2: 2, path2: 3, write: writeRead, write2: writeWhole},                               // linkat
+	{nr: 38, kind: kindStat, dirfd: 0, path: 1, second: true, dirfd2: 2, path2: 3, write: writeMove, write2: writeWhole},                               // renameat
+	{nr: 45, kind: kindStat, dirfd: -1, path: 0, write: writePart},                                                                                     // truncate
+	{nr: 53, kind: kindStat, dirfd: 0, path: 1, write: writePart},                                                                                      // fchmodat
+	{nr: 54, kind: kindStat, dirfd: 0, path: 1, write: writePart},                                                                                      // fchownat
+	{nr: 88, kind: kindStat, dirfd: 0, path: 1, write: writePart},                                                                                      // utimensat
+	{nr: 276, kind: kindStat, dirfd: 0, path: 1, second: true, dirfd2: 2, path2: 3, write: writeMove, write2: writeWhole, flags: 4, name: "renameat2"}, // renameat2
+	{nr: 452, kind: kindStat, dirfd: 0, path: 1, write: writePart},                                                                                     // fchmodat2
+	{nr: 5, kind: kindStat, dirfd: -1, path: 0, write: writePart},                                                                                      // setxattr
+	{nr: 6, kind: kindStat, dirfd: -1, path: 0, write: writePart},                                                                                      // lsetxattr
+	{nr: 14, kind: kindStat, dirfd: -1, path: 0, write: writePart},                                                                                     // removexattr
+	{nr: 15, kind: kindStat, dirfd: -1, path: 0, write: writePart},                                                                                     // lremovexattr
+	{nr: 49, kind: kindChdir, dirfd: -1, path: 0},                                                                                                      // chdir
+	{nr: 203, kind: kindSocket, path: 1, flags: 2},                                                                                                     // connect
+	{nr: 200, kind: kindSocket, path: 1, flags: 2, name: "bind"},                                                                                       // bind
+	{nr: 206, kind: kindSocket, path: 4, flags: 5},                                                                                                     // sendto
+	{nr: 211, kind: kindSocketMsg, path: 1},                                                                                                            // sendmsg
+	{nr: 269, kind: kindSocketMsgs, path: 1, flags: 2},                                                                                                 // sendmmsg
+	{nr: 221, kind: kindExec, dirfd: -1, path: 0, env: 2},                                                                                              // execve
+	{nr: 281, kind: kindExec, dirfd: 0, path: 1, env: 3, atFlags: 4},                                                                                   // execveat
+	{nr: 435, kind: kindClone3},                                                                                                                        // clone3
+	{nr: 277, kind: kindSeccomp},                                                                                                                       // seccomp
 	{nr: 51, kind: kindUnobservable, name: "chroot"},
 	{nr: 41, kind: kindUnobservable, name: "pivot_root"},
 	{nr: 97, kind: kindUnobservable, name: "unshare"},
