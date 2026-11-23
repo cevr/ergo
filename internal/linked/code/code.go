@@ -155,7 +155,7 @@ func ergoEncodeSource(env *Env, w Writer_1, v Source) {
 	w.EndObject(env.task)
 }
 
-func ergoEncodeSlice_25(env *Env, w Writer_1, v []Source) {
+func ergoEncodeSlice_26(env *Env, w Writer_1, v []Source) {
 	w.BeginList(env.task, len(v))
 	for _, e := range v {
 		ergoEncodeSource(env, w, e)
@@ -169,7 +169,7 @@ func ergoEncodeask(env *Env, w Writer_1, v ask) {
 		w.BeginObject(env.task, 1)
 		w.Tag(env.task, "askCheck")
 		w.Key(env.task, "sources")
-		ergoEncodeSlice_25(env, w, x.Sources)
+		ergoEncodeSlice_26(env, w, x.Sources)
 		w.EndObject(env.task)
 	case askFormat:
 		w.BeginObject(env.task, 1)
@@ -218,7 +218,7 @@ func ergoDecodeSource(env *Env, r Reader_2) (Source, error) {
 	return out, nil
 }
 
-func ergoDecodeSlice_25(env *Env, r Reader_2) ([]Source, error) {
+func ergoDecodeSlice_26(env *Env, r Reader_2) ([]Source, error) {
 	if err := r.BeginList(env.task); err != nil {
 		return *new([]Source), err
 	}
@@ -249,7 +249,7 @@ func ergoDecodeask(env *Env, r Reader_2) (ask, error) {
 		for r.More(env.task) {
 			switch r.Key(env.task) {
 			case "sources":
-				f, err_2 := ergoDecodeSlice_25(env, r)
+				f, err_2 := ergoDecodeSlice_26(env, r)
 				if err_2 != nil {
 					return *new(ask), err_2
 				}
@@ -349,7 +349,7 @@ func ergoWriteask(env *Env, wv text_1, v ask) text_1 {
 	return wv
 }
 
-func ergoReadSource(env *Env, r queryReader) (Source, error) {
+func ergoReadSource(env *Env, r Replay) (Source, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(Source), err
 	}
@@ -387,7 +387,7 @@ func ergoReadSource(env *Env, r queryReader) (Source, error) {
 	return out, nil
 }
 
-func ergoReadSlice_25(env *Env, r queryReader) ([]Source, error) {
+func ergoReadSlice_26(env *Env, r Replay) ([]Source, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]Source), err
 	}
@@ -403,7 +403,7 @@ func ergoReadSlice_25(env *Env, r queryReader) ([]Source, error) {
 	return out, nil
 }
 
-func ergoReadask(env *Env, r queryReader) (ask, error) {
+func ergoReadask(env *Env, r Replay) (ask, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(ask), err
 	}
@@ -418,7 +418,7 @@ func ergoReadask(env *Env, r queryReader) (ask, error) {
 		for (r).More(env) {
 			switch (r).Key(env) {
 			case "sources":
-				f, err_2 := ergoReadSlice_25(env, r)
+				f, err_2 := ergoReadSlice_26(env, r)
 				if err_2 != nil {
 					return *new(ask), err_2
 				}
@@ -459,7 +459,7 @@ func ergoReadask(env *Env, r queryReader) (ask, error) {
 	return *new(ask), WireUnknownTag{Path: (r).Path(env), Tag: tag_1}
 }
 
-func ergoReadSource_1(env *Env, r Reader_1) (Source, error) {
+func ergoReadSource_1(env *Env, r reader) (Source, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(Source), err
 	}
@@ -497,7 +497,7 @@ func ergoReadSource_1(env *Env, r Reader_1) (Source, error) {
 	return out, nil
 }
 
-func ergoReadSlice_60(env *Env, r Reader_1) ([]Source, error) {
+func ergoReadSlice_61(env *Env, r reader) ([]Source, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]Source), err
 	}
@@ -513,7 +513,7 @@ func ergoReadSlice_60(env *Env, r Reader_1) ([]Source, error) {
 	return out, nil
 }
 
-func ergoReadask_1(env *Env, r Reader_1) (ask, error) {
+func ergoReadask_1(env *Env, r reader) (ask, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(ask), err
 	}
@@ -528,7 +528,7 @@ func ergoReadask_1(env *Env, r Reader_1) (ask, error) {
 		for (r).More(env) {
 			switch (r).Key(env) {
 			case "sources":
-				f, err_2 := ergoReadSlice_60(env, r)
+				f, err_2 := ergoReadSlice_61(env, r)
 				if err_2 != nil {
 					return *new(ask), err_2
 				}
@@ -569,7 +569,7 @@ func ergoReadask_1(env *Env, r Reader_1) (ask, error) {
 	return *new(ask), WireUnknownTag{Path: (r).Path(env), Tag: tag_1}
 }
 
-func ergoReadSource_2(env *Env, r Stream_1) (Source, error) {
+func ergoReadSource_2(env *Env, r queryReader) (Source, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(Source), err
 	}
@@ -607,7 +607,7 @@ func ergoReadSource_2(env *Env, r Stream_1) (Source, error) {
 	return out, nil
 }
 
-func ergoReadSlice_95(env *Env, r Stream_1) ([]Source, error) {
+func ergoReadSlice_96(env *Env, r queryReader) ([]Source, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]Source), err
 	}
@@ -623,7 +623,7 @@ func ergoReadSlice_95(env *Env, r Stream_1) ([]Source, error) {
 	return out, nil
 }
 
-func ergoReadask_2(env *Env, r Stream_1) (ask, error) {
+func ergoReadask_2(env *Env, r queryReader) (ask, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(ask), err
 	}
@@ -638,7 +638,227 @@ func ergoReadask_2(env *Env, r Stream_1) (ask, error) {
 		for (r).More(env) {
 			switch (r).Key(env) {
 			case "sources":
-				f, err_2 := ergoReadSlice_95(env, r)
+				f, err_2 := ergoReadSlice_96(env, r)
+				if err_2 != nil {
+					return *new(ask), err_2
+				}
+				out.Sources = f
+				seen = true
+			default:
+				(r).Skip(env)
+			}
+		}
+		(r).End(env)
+		if !seen {
+			return *new(ask), WireMissingField{Path: (r).Path(env), Field: "sources"}
+		}
+		return out, nil
+	case "askFormat":
+		var out_1 askFormat
+		var seen_1 bool
+		for (r).More(env) {
+			switch (r).Key(env) {
+			case "text":
+				raw_1, err_3 := (r).String(env)
+				if err_3 != nil {
+					return *new(ask), err_3
+				}
+				f_1 := string(raw_1)
+				out_1.Text = f_1
+				seen_1 = true
+			default:
+				(r).Skip(env)
+			}
+		}
+		(r).End(env)
+		if !seen_1 {
+			return *new(ask), WireMissingField{Path: (r).Path(env), Field: "text"}
+		}
+		return out_1, nil
+	}
+	return *new(ask), WireUnknownTag{Path: (r).Path(env), Tag: tag_1}
+}
+
+func ergoReadSource_3(env *Env, r Reader_1) (Source, error) {
+	if err := (r).BeginObject(env); err != nil {
+		return *new(Source), err
+	}
+	var out Source
+	var seen, seen_1 bool
+	for (r).More(env) {
+		switch (r).Key(env) {
+		case "file":
+			raw_1, err_1 := (r).String(env)
+			if err_1 != nil {
+				return *new(Source), err_1
+			}
+			f := string(raw_1)
+			out.File = f
+			seen = true
+		case "text":
+			raw_2, err_2 := (r).String(env)
+			if err_2 != nil {
+				return *new(Source), err_2
+			}
+			f_1 := string(raw_2)
+			out.Text = f_1
+			seen_1 = true
+		default:
+			(r).Skip(env)
+		}
+	}
+	(r).End(env)
+	if !seen {
+		return *new(Source), WireMissingField{Path: (r).Path(env), Field: "file"}
+	}
+	if !seen_1 {
+		return *new(Source), WireMissingField{Path: (r).Path(env), Field: "text"}
+	}
+	return out, nil
+}
+
+func ergoReadSlice_131(env *Env, r Reader_1) ([]Source, error) {
+	if err := (r).BeginList(env); err != nil {
+		return *new([]Source), err
+	}
+	out := []Source{}
+	for (r).More(env) {
+		e, err_1 := ergoReadSource_3(env, r)
+		if err_1 != nil {
+			return *new([]Source), err_1
+		}
+		out = append(out, e)
+	}
+	(r).End(env)
+	return out, nil
+}
+
+func ergoReadask_3(env *Env, r Reader_1) (ask, error) {
+	if err := (r).BeginObject(env); err != nil {
+		return *new(ask), err
+	}
+	tag_1, err_1 := (r).Tag(env)
+	if err_1 != nil {
+		return *new(ask), err_1
+	}
+	switch tag_1 {
+	case "askCheck":
+		var out askCheck
+		var seen bool
+		for (r).More(env) {
+			switch (r).Key(env) {
+			case "sources":
+				f, err_2 := ergoReadSlice_131(env, r)
+				if err_2 != nil {
+					return *new(ask), err_2
+				}
+				out.Sources = f
+				seen = true
+			default:
+				(r).Skip(env)
+			}
+		}
+		(r).End(env)
+		if !seen {
+			return *new(ask), WireMissingField{Path: (r).Path(env), Field: "sources"}
+		}
+		return out, nil
+	case "askFormat":
+		var out_1 askFormat
+		var seen_1 bool
+		for (r).More(env) {
+			switch (r).Key(env) {
+			case "text":
+				raw_1, err_3 := (r).String(env)
+				if err_3 != nil {
+					return *new(ask), err_3
+				}
+				f_1 := string(raw_1)
+				out_1.Text = f_1
+				seen_1 = true
+			default:
+				(r).Skip(env)
+			}
+		}
+		(r).End(env)
+		if !seen_1 {
+			return *new(ask), WireMissingField{Path: (r).Path(env), Field: "text"}
+		}
+		return out_1, nil
+	}
+	return *new(ask), WireUnknownTag{Path: (r).Path(env), Tag: tag_1}
+}
+
+func ergoReadSource_4(env *Env, r Stream_1) (Source, error) {
+	if err := (r).BeginObject(env); err != nil {
+		return *new(Source), err
+	}
+	var out Source
+	var seen, seen_1 bool
+	for (r).More(env) {
+		switch (r).Key(env) {
+		case "file":
+			raw_1, err_1 := (r).String(env)
+			if err_1 != nil {
+				return *new(Source), err_1
+			}
+			f := string(raw_1)
+			out.File = f
+			seen = true
+		case "text":
+			raw_2, err_2 := (r).String(env)
+			if err_2 != nil {
+				return *new(Source), err_2
+			}
+			f_1 := string(raw_2)
+			out.Text = f_1
+			seen_1 = true
+		default:
+			(r).Skip(env)
+		}
+	}
+	(r).End(env)
+	if !seen {
+		return *new(Source), WireMissingField{Path: (r).Path(env), Field: "file"}
+	}
+	if !seen_1 {
+		return *new(Source), WireMissingField{Path: (r).Path(env), Field: "text"}
+	}
+	return out, nil
+}
+
+func ergoReadSlice_166(env *Env, r Stream_1) ([]Source, error) {
+	if err := (r).BeginList(env); err != nil {
+		return *new([]Source), err
+	}
+	out := []Source{}
+	for (r).More(env) {
+		e, err_1 := ergoReadSource_4(env, r)
+		if err_1 != nil {
+			return *new([]Source), err_1
+		}
+		out = append(out, e)
+	}
+	(r).End(env)
+	return out, nil
+}
+
+func ergoReadask_4(env *Env, r Stream_1) (ask, error) {
+	if err := (r).BeginObject(env); err != nil {
+		return *new(ask), err
+	}
+	tag_1, err_1 := (r).Tag(env)
+	if err_1 != nil {
+		return *new(ask), err_1
+	}
+	switch tag_1 {
+	case "askCheck":
+		var out askCheck
+		var seen bool
+		for (r).More(env) {
+			switch (r).Key(env) {
+			case "sources":
+				f, err_2 := ergoReadSlice_166(env, r)
 				if err_2 != nil {
 					return *new(ask), err_2
 				}
@@ -708,7 +928,7 @@ func ergoEncodeDecl(env *Env, w Writer_1, v Decl) {
 	w.EndObject(env.task)
 }
 
-func ergoEncodeSlice_9(env *Env, w Writer_1, v []Decl) {
+func ergoEncodeSlice_10(env *Env, w Writer_1, v []Decl) {
 	w.BeginList(env.task, len(v))
 	for _, e := range v {
 		ergoEncodeDecl(env, w, e)
@@ -735,7 +955,7 @@ func ergoEncodeSite(env *Env, w Writer_1, v Site) {
 	w.EndObject(env.task)
 }
 
-func ergoEncodeSlice_24(env *Env, w Writer_1, v []Site) {
+func ergoEncodeSlice_25(env *Env, w Writer_1, v []Site) {
 	w.BeginList(env.task, len(v))
 	for _, e := range v {
 		ergoEncodeSite(env, w, e)
@@ -743,7 +963,7 @@ func ergoEncodeSlice_24(env *Env, w Writer_1, v []Site) {
 	w.EndList(env.task)
 }
 
-func ergoEncodeSlice_34(env *Env, w Writer_1, v []string) {
+func ergoEncodeSlice_35(env *Env, w Writer_1, v []string) {
 	w.BeginList(env.task, len(v))
 	for _, e := range v {
 		w.String(env.task, string(e))
@@ -751,7 +971,7 @@ func ergoEncodeSlice_34(env *Env, w Writer_1, v []string) {
 	w.EndList(env.task)
 }
 
-func ergoEncodeSlice_29(env *Env, w Writer_1, v []int) {
+func ergoEncodeSlice_30(env *Env, w Writer_1, v []int) {
 	w.BeginList(env.task, len(v))
 	for _, e := range v {
 		w.Int(env.task, int64(e))
@@ -766,25 +986,25 @@ func ergoEncodeContract(env *Env, w Writer_1, v Contract) {
 	w.Key(env.task, "signature")
 	w.String(env.task, string(v.Signature))
 	w.Key(env.task, "typeParameters")
-	ergoEncodeSlice_34(env, w, v.TypeParameters)
+	ergoEncodeSlice_35(env, w, v.TypeParameters)
 	w.Key(env.task, "fails")
 	w.String(env.task, string(v.Fails))
 	w.Key(env.task, "needs")
 	w.String(env.task, string(v.Needs))
 	w.Key(env.task, "takes")
-	ergoEncodeSlice_34(env, w, v.Takes)
+	ergoEncodeSlice_35(env, w, v.Takes)
 	w.Key(env.task, "takesParameters")
-	ergoEncodeSlice_29(env, w, v.TakesParameters)
+	ergoEncodeSlice_30(env, w, v.TakesParameters)
 	w.Key(env.task, "takesSelf")
 	w.Bool(env.task, bool(v.TakesSelf))
 	w.Key(env.task, "takesInferred")
 	w.Bool(env.task, bool(v.TakesInferred))
 	w.Key(env.task, "own")
-	ergoEncodeSlice_34(env, w, v.Own)
+	ergoEncodeSlice_35(env, w, v.Own)
 	w.EndObject(env.task)
 }
 
-func ergoEncodeSlice_8(env *Env, w Writer_1, v []Contract) {
+func ergoEncodeSlice_9(env *Env, w Writer_1, v []Contract) {
 	w.BeginList(env.task, len(v))
 	for _, e := range v {
 		ergoEncodeContract(env, w, e)
@@ -801,7 +1021,7 @@ func ergoEncodeBinding(env *Env, w Writer_1, v Binding) {
 	w.EndObject(env.task)
 }
 
-func ergoEncodeSlice_5(env *Env, w Writer_1, v []Binding) {
+func ergoEncodeSlice_6(env *Env, w Writer_1, v []Binding) {
 	w.BeginList(env.task, len(v))
 	for _, e := range v {
 		ergoEncodeBinding(env, w, e)
@@ -822,19 +1042,19 @@ func ergoEncodeCall(env *Env, w Writer_1, v Call) {
 	w.Key(env.task, "column")
 	w.Int(env.task, int64(v.Column))
 	w.Key(env.task, "brings")
-	ergoEncodeSlice_34(env, w, v.Brings)
+	ergoEncodeSlice_35(env, w, v.Brings)
 	w.Key(env.task, "discharged")
-	ergoEncodeSlice_34(env, w, v.Discharged)
+	ergoEncodeSlice_35(env, w, v.Discharged)
 	w.Key(env.task, "bound")
-	ergoEncodeSlice_5(env, w, v.Bound)
+	ergoEncodeSlice_6(env, w, v.Bound)
 	w.Key(env.task, "raises")
-	ergoEncodeSlice_34(env, w, v.Raises)
+	ergoEncodeSlice_35(env, w, v.Raises)
 	w.Key(env.task, "caught")
-	ergoEncodeSlice_34(env, w, v.Caught)
+	ergoEncodeSlice_35(env, w, v.Caught)
 	w.EndObject(env.task)
 }
 
-func ergoEncodeSlice_6(env *Env, w Writer_1, v []Call) {
+func ergoEncodeSlice_7(env *Env, w Writer_1, v []Call) {
 	w.BeginList(env.task, len(v))
 	for _, e := range v {
 		ergoEncodeCall(env, w, e)
@@ -851,7 +1071,7 @@ func ergoEncodeNeed(env *Env, w Writer_1, v Need) {
 	w.EndObject(env.task)
 }
 
-func ergoEncodeSlice_19(env *Env, w Writer_1, v []Need) {
+func ergoEncodeSlice_20(env *Env, w Writer_1, v []Need) {
 	w.BeginList(env.task, len(v))
 	for _, e := range v {
 		ergoEncodeNeed(env, w, e)
@@ -868,7 +1088,7 @@ func ergoEncodeFailing(env *Env, w Writer_1, v Failing) {
 	w.EndObject(env.task)
 }
 
-func ergoEncodeSlice_13(env *Env, w Writer_1, v []Failing) {
+func ergoEncodeSlice_14(env *Env, w Writer_1, v []Failing) {
 	w.BeginList(env.task, len(v))
 	for _, e := range v {
 		ergoEncodeFailing(env, w, e)
@@ -898,7 +1118,7 @@ func ergoEncodeTransition(env *Env, w Writer_1, v Transition) {
 	w.EndObject(env.task)
 }
 
-func ergoEncodeSlice_27(env *Env, w Writer_1, v []Transition) {
+func ergoEncodeSlice_28(env *Env, w Writer_1, v []Transition) {
 	w.BeginList(env.task, len(v))
 	for _, e := range v {
 		ergoEncodeTransition(env, w, e)
@@ -909,11 +1129,11 @@ func ergoEncodeSlice_27(env *Env, w Writer_1, v []Transition) {
 func ergoEncodeAlt(env *Env, w Writer_1, v Alt) {
 	w.BeginObject(env.task, 5)
 	w.Key(env.task, "states")
-	ergoEncodeSlice_34(env, w, v.States)
+	ergoEncodeSlice_35(env, w, v.States)
 	w.Key(env.task, "anyState")
 	w.Bool(env.task, bool(v.AnyState))
 	w.Key(env.task, "signals")
-	ergoEncodeSlice_34(env, w, v.Signals)
+	ergoEncodeSlice_35(env, w, v.Signals)
 	w.Key(env.task, "anySignal")
 	w.Bool(env.task, bool(v.AnySignal))
 	w.Key(env.task, "partial")
@@ -921,7 +1141,7 @@ func ergoEncodeAlt(env *Env, w Writer_1, v Alt) {
 	w.EndObject(env.task)
 }
 
-func ergoEncodeSlice_1(env *Env, w Writer_1, v []Alt) {
+func ergoEncodeSlice_2(env *Env, w Writer_1, v []Alt) {
 	w.BeginList(env.task, len(v))
 	for _, e := range v {
 		ergoEncodeAlt(env, w, e)
@@ -934,23 +1154,23 @@ func ergoEncodeArm(env *Env, w Writer_1, v Arm) {
 	w.Key(env.task, "at")
 	ergoEncodePlace(env, w, v.At)
 	w.Key(env.task, "states")
-	ergoEncodeSlice_34(env, w, v.States)
+	ergoEncodeSlice_35(env, w, v.States)
 	w.Key(env.task, "anyState")
 	w.Bool(env.task, bool(v.AnyState))
 	w.Key(env.task, "signals")
-	ergoEncodeSlice_34(env, w, v.Signals)
+	ergoEncodeSlice_35(env, w, v.Signals)
 	w.Key(env.task, "anySignal")
 	w.Bool(env.task, bool(v.AnySignal))
 	w.Key(env.task, "partial")
 	w.Bool(env.task, bool(v.Partial))
 	w.Key(env.task, "edges")
-	ergoEncodeSlice_27(env, w, v.Edges)
+	ergoEncodeSlice_28(env, w, v.Edges)
 	w.Key(env.task, "alts")
-	ergoEncodeSlice_1(env, w, v.Alts)
+	ergoEncodeSlice_2(env, w, v.Alts)
 	w.EndObject(env.task)
 }
 
-func ergoEncodeSlice_3(env *Env, w Writer_1, v []Arm) {
+func ergoEncodeSlice_4(env *Env, w Writer_1, v []Arm) {
 	w.BeginList(env.task, len(v))
 	for _, e := range v {
 		ergoEncodeArm(env, w, e)
@@ -969,7 +1189,7 @@ func ergoEncodeTimer(env *Env, w Writer_1, v Timer) {
 	w.EndObject(env.task)
 }
 
-func ergoEncodeSlice_26(env *Env, w Writer_1, v []Timer) {
+func ergoEncodeSlice_27(env *Env, w Writer_1, v []Timer) {
 	w.BeginList(env.task, len(v))
 	for _, e := range v {
 		ergoEncodeTimer(env, w, e)
@@ -977,7 +1197,7 @@ func ergoEncodeSlice_26(env *Env, w Writer_1, v []Timer) {
 	w.EndList(env.task)
 }
 
-func ergoEncodeSlice_22(env *Env, w Writer_1, v []Place) {
+func ergoEncodeSlice_23(env *Env, w Writer_1, v []Place) {
 	w.BeginList(env.task, len(v))
 	for _, e := range v {
 		ergoEncodePlace(env, w, e)
@@ -992,25 +1212,25 @@ func ergoEncodeMachineGraph(env *Env, w Writer_1, v MachineGraph) {
 	w.Key(env.task, "name")
 	w.String(env.task, string(v.Name))
 	w.Key(env.task, "states")
-	ergoEncodeSlice_34(env, w, v.States)
+	ergoEncodeSlice_35(env, w, v.States)
 	w.Key(env.task, "signals")
-	ergoEncodeSlice_34(env, w, v.Signals)
+	ergoEncodeSlice_35(env, w, v.Signals)
 	w.Key(env.task, "initial")
 	w.String(env.task, string(v.Initial))
 	w.Key(env.task, "arms")
-	ergoEncodeSlice_3(env, w, v.Arms)
+	ergoEncodeSlice_4(env, w, v.Arms)
 	w.Key(env.task, "timers")
-	ergoEncodeSlice_26(env, w, v.Timers)
+	ergoEncodeSlice_27(env, w, v.Timers)
 	w.Key(env.task, "work")
-	ergoEncodeSlice_22(env, w, v.Work)
+	ergoEncodeSlice_23(env, w, v.Work)
 	w.Key(env.task, "exit")
-	ergoEncodeSlice_22(env, w, v.Exit)
+	ergoEncodeSlice_23(env, w, v.Exit)
 	w.Key(env.task, "unsure")
-	ergoEncodeSlice_34(env, w, v.Unsure)
+	ergoEncodeSlice_35(env, w, v.Unsure)
 	w.EndObject(env.task)
 }
 
-func ergoEncodeSlice_17(env *Env, w Writer_1, v []MachineGraph) {
+func ergoEncodeSlice_18(env *Env, w Writer_1, v []MachineGraph) {
 	w.BeginList(env.task, len(v))
 	for _, e := range v {
 		ergoEncodeMachineGraph(env, w, e)
@@ -1027,23 +1247,23 @@ func ergoEncodePackage(env *Env, w Writer_1, v Package) {
 	w.Key(env.task, "diagnostics")
 	w.Int(env.task, int64(v.Diagnostics))
 	w.Key(env.task, "decls")
-	ergoEncodeSlice_9(env, w, v.Decls)
+	ergoEncodeSlice_10(env, w, v.Decls)
 	w.Key(env.task, "sites")
-	ergoEncodeSlice_24(env, w, v.Sites)
+	ergoEncodeSlice_25(env, w, v.Sites)
 	w.Key(env.task, "contracts")
-	ergoEncodeSlice_8(env, w, v.Contracts)
+	ergoEncodeSlice_9(env, w, v.Contracts)
 	w.Key(env.task, "calls")
-	ergoEncodeSlice_6(env, w, v.Calls)
+	ergoEncodeSlice_7(env, w, v.Calls)
 	w.Key(env.task, "needs")
-	ergoEncodeSlice_19(env, w, v.Needs)
+	ergoEncodeSlice_20(env, w, v.Needs)
 	w.Key(env.task, "fails")
-	ergoEncodeSlice_13(env, w, v.Fails)
+	ergoEncodeSlice_14(env, w, v.Fails)
 	w.Key(env.task, "machines")
-	ergoEncodeSlice_17(env, w, v.Machines)
+	ergoEncodeSlice_18(env, w, v.Machines)
 	w.EndObject(env.task)
 }
 
-func ergoEncodeSlice_20(env *Env, w Writer_1, v []Package) {
+func ergoEncodeSlice_21(env *Env, w Writer_1, v []Package) {
 	w.BeginList(env.task, len(v))
 	for _, e := range v {
 		ergoEncodePackage(env, w, e)
@@ -1058,7 +1278,7 @@ func ergoEncodeTables(env *Env, w Writer_1, v Tables) {
 	w.Key(env.task, "root")
 	w.String(env.task, string(v.Root))
 	w.Key(env.task, "packages")
-	ergoEncodeSlice_20(env, w, v.Packages)
+	ergoEncodeSlice_21(env, w, v.Packages)
 	w.EndObject(env.task)
 }
 
@@ -1075,7 +1295,7 @@ func ergoEncodeExtent(env *Env, w Writer_1, v Extent) {
 	w.EndObject(env.task)
 }
 
-func ergoEncodeSlice_12(env *Env, w Writer_1, v []Extent) {
+func ergoEncodeSlice_13(env *Env, w Writer_1, v []Extent) {
 	w.BeginList(env.task, len(v))
 	for _, e := range v {
 		ergoEncodeExtent(env, w, e)
@@ -1096,7 +1316,7 @@ func ergoEncodeEdit(env *Env, w Writer_1, v Edit) {
 	w.EndObject(env.task)
 }
 
-func ergoEncodeSlice_11(env *Env, w Writer_1, v []Edit) {
+func ergoEncodeSlice_12(env *Env, w Writer_1, v []Edit) {
 	w.BeginList(env.task, len(v))
 	for _, e := range v {
 		ergoEncodeEdit(env, w, e)
@@ -1117,11 +1337,11 @@ func ergoEncodeDiagnostic(env *Env, w Writer_1, v Diagnostic) {
 	w.Key(env.task, "column")
 	w.Int(env.task, int64(v.Column))
 	w.Key(env.task, "fix")
-	ergoEncodeSlice_11(env, w, v.Fix)
+	ergoEncodeSlice_12(env, w, v.Fix)
 	w.EndObject(env.task)
 }
 
-func ergoEncodeSlice_10(env *Env, w Writer_1, v []Diagnostic) {
+func ergoEncodeSlice_11(env *Env, w Writer_1, v []Diagnostic) {
 	w.BeginList(env.task, len(v))
 	for _, e := range v {
 		ergoEncodeDiagnostic(env, w, e)
@@ -1138,7 +1358,7 @@ func ergoEncodeBind(env *Env, w Writer_1, v Bind) {
 	w.EndObject(env.task)
 }
 
-func ergoEncodeSlice_4(env *Env, w Writer_1, v []Bind) {
+func ergoEncodeSlice_5(env *Env, w Writer_1, v []Bind) {
 	w.BeginList(env.task, len(v))
 	for _, e := range v {
 		ergoEncodeBind(env, w, e)
@@ -1151,15 +1371,15 @@ func ergoEncodeReport(env *Env, w Writer_1, v Report) {
 	w.Key(env.task, "tables")
 	ergoEncodeTables(env, w, v.Tables)
 	w.Key(env.task, "extents")
-	ergoEncodeSlice_12(env, w, v.Extents)
+	ergoEncodeSlice_13(env, w, v.Extents)
 	w.Key(env.task, "diagnostics")
-	ergoEncodeSlice_10(env, w, v.Diagnostics)
+	ergoEncodeSlice_11(env, w, v.Diagnostics)
 	w.Key(env.task, "code")
 	w.String(env.task, string(v.Code))
 	w.Key(env.task, "binds")
-	ergoEncodeSlice_4(env, w, v.Binds)
+	ergoEncodeSlice_5(env, w, v.Binds)
 	w.Key(env.task, "workspace")
-	ergoEncodeSlice_34(env, w, v.Workspace)
+	ergoEncodeSlice_35(env, w, v.Workspace)
 	w.EndObject(env.task)
 }
 
@@ -1290,7 +1510,7 @@ func ergoDecodeDecl(env *Env, r Reader_2) (Decl, error) {
 	return out, nil
 }
 
-func ergoDecodeSlice_9(env *Env, r Reader_2) ([]Decl, error) {
+func ergoDecodeSlice_10(env *Env, r Reader_2) ([]Decl, error) {
 	if err := r.BeginList(env.task); err != nil {
 		return *new([]Decl), err
 	}
@@ -1399,7 +1619,7 @@ func ergoDecodeSite(env *Env, r Reader_2) (Site, error) {
 	return out, nil
 }
 
-func ergoDecodeSlice_24(env *Env, r Reader_2) ([]Site, error) {
+func ergoDecodeSlice_25(env *Env, r Reader_2) ([]Site, error) {
 	if err := r.BeginList(env.task); err != nil {
 		return *new([]Site), err
 	}
@@ -1415,7 +1635,7 @@ func ergoDecodeSlice_24(env *Env, r Reader_2) ([]Site, error) {
 	return out, nil
 }
 
-func ergoDecodeSlice_34(env *Env, r Reader_2) ([]string, error) {
+func ergoDecodeSlice_35(env *Env, r Reader_2) ([]string, error) {
 	if err := r.BeginList(env.task); err != nil {
 		return *new([]string), err
 	}
@@ -1432,7 +1652,7 @@ func ergoDecodeSlice_34(env *Env, r Reader_2) ([]string, error) {
 	return out, nil
 }
 
-func ergoDecodeSlice_29(env *Env, r Reader_2) ([]int, error) {
+func ergoDecodeSlice_30(env *Env, r Reader_2) ([]int, error) {
 	if err := r.BeginList(env.task); err != nil {
 		return *new([]int), err
 	}
@@ -1474,7 +1694,7 @@ func ergoDecodeContract(env *Env, r Reader_2) (Contract, error) {
 			out.Signature = f_1
 			seen_1 = true
 		case "typeParameters":
-			f_2, err_3 := ergoDecodeSlice_34(env, r)
+			f_2, err_3 := ergoDecodeSlice_35(env, r)
 			if err_3 != nil {
 				return *new(Contract), err_3
 			}
@@ -1497,14 +1717,14 @@ func ergoDecodeContract(env *Env, r Reader_2) (Contract, error) {
 			out.Needs = f_4
 			seen_4 = true
 		case "takes":
-			f_5, err_6 := ergoDecodeSlice_34(env, r)
+			f_5, err_6 := ergoDecodeSlice_35(env, r)
 			if err_6 != nil {
 				return *new(Contract), err_6
 			}
 			out.Takes = f_5
 			seen_5 = true
 		case "takesParameters":
-			f_6, err_7 := ergoDecodeSlice_29(env, r)
+			f_6, err_7 := ergoDecodeSlice_30(env, r)
 			if err_7 != nil {
 				return *new(Contract), err_7
 			}
@@ -1527,7 +1747,7 @@ func ergoDecodeContract(env *Env, r Reader_2) (Contract, error) {
 			out.TakesInferred = f_8
 			seen_8 = true
 		case "own":
-			f_9, err_10 := ergoDecodeSlice_34(env, r)
+			f_9, err_10 := ergoDecodeSlice_35(env, r)
 			if err_10 != nil {
 				return *new(Contract), err_10
 			}
@@ -1571,7 +1791,7 @@ func ergoDecodeContract(env *Env, r Reader_2) (Contract, error) {
 	return out, nil
 }
 
-func ergoDecodeSlice_8(env *Env, r Reader_2) ([]Contract, error) {
+func ergoDecodeSlice_9(env *Env, r Reader_2) ([]Contract, error) {
 	if err := r.BeginList(env.task); err != nil {
 		return *new([]Contract), err
 	}
@@ -1625,7 +1845,7 @@ func ergoDecodeBinding(env *Env, r Reader_2) (Binding, error) {
 	return out, nil
 }
 
-func ergoDecodeSlice_5(env *Env, r Reader_2) ([]Binding, error) {
+func ergoDecodeSlice_6(env *Env, r Reader_2) ([]Binding, error) {
 	if err := r.BeginList(env.task); err != nil {
 		return *new([]Binding), err
 	}
@@ -1690,35 +1910,35 @@ func ergoDecodeCall(env *Env, r Reader_2) (Call, error) {
 			out.Column = f_4
 			seen_4 = true
 		case "brings":
-			f_5, err_6 := ergoDecodeSlice_34(env, r)
+			f_5, err_6 := ergoDecodeSlice_35(env, r)
 			if err_6 != nil {
 				return *new(Call), err_6
 			}
 			out.Brings = f_5
 			seen_5 = true
 		case "discharged":
-			f_6, err_7 := ergoDecodeSlice_34(env, r)
+			f_6, err_7 := ergoDecodeSlice_35(env, r)
 			if err_7 != nil {
 				return *new(Call), err_7
 			}
 			out.Discharged = f_6
 			seen_6 = true
 		case "bound":
-			f_7, err_8 := ergoDecodeSlice_5(env, r)
+			f_7, err_8 := ergoDecodeSlice_6(env, r)
 			if err_8 != nil {
 				return *new(Call), err_8
 			}
 			out.Bound = f_7
 			seen_7 = true
 		case "raises":
-			f_8, err_9 := ergoDecodeSlice_34(env, r)
+			f_8, err_9 := ergoDecodeSlice_35(env, r)
 			if err_9 != nil {
 				return *new(Call), err_9
 			}
 			out.Raises = f_8
 			seen_8 = true
 		case "caught":
-			f_9, err_10 := ergoDecodeSlice_34(env, r)
+			f_9, err_10 := ergoDecodeSlice_35(env, r)
 			if err_10 != nil {
 				return *new(Call), err_10
 			}
@@ -1762,7 +1982,7 @@ func ergoDecodeCall(env *Env, r Reader_2) (Call, error) {
 	return out, nil
 }
 
-func ergoDecodeSlice_6(env *Env, r Reader_2) ([]Call, error) {
+func ergoDecodeSlice_7(env *Env, r Reader_2) ([]Call, error) {
 	if err := r.BeginList(env.task); err != nil {
 		return *new([]Call), err
 	}
@@ -1816,7 +2036,7 @@ func ergoDecodeNeed(env *Env, r Reader_2) (Need, error) {
 	return out, nil
 }
 
-func ergoDecodeSlice_19(env *Env, r Reader_2) ([]Need, error) {
+func ergoDecodeSlice_20(env *Env, r Reader_2) ([]Need, error) {
 	if err := r.BeginList(env.task); err != nil {
 		return *new([]Need), err
 	}
@@ -1870,7 +2090,7 @@ func ergoDecodeFailing(env *Env, r Reader_2) (Failing, error) {
 	return out, nil
 }
 
-func ergoDecodeSlice_13(env *Env, r Reader_2) ([]Failing, error) {
+func ergoDecodeSlice_14(env *Env, r Reader_2) ([]Failing, error) {
 	if err := r.BeginList(env.task); err != nil {
 		return *new([]Failing), err
 	}
@@ -1983,7 +2203,7 @@ func ergoDecodeTransition(env *Env, r Reader_2) (Transition, error) {
 	return out, nil
 }
 
-func ergoDecodeSlice_27(env *Env, r Reader_2) ([]Transition, error) {
+func ergoDecodeSlice_28(env *Env, r Reader_2) ([]Transition, error) {
 	if err := r.BeginList(env.task); err != nil {
 		return *new([]Transition), err
 	}
@@ -2008,7 +2228,7 @@ func ergoDecodeAlt(env *Env, r Reader_2) (Alt, error) {
 	for r.More(env.task) {
 		switch r.Key(env.task) {
 		case "states":
-			f, err_1 := ergoDecodeSlice_34(env, r)
+			f, err_1 := ergoDecodeSlice_35(env, r)
 			if err_1 != nil {
 				return *new(Alt), err_1
 			}
@@ -2023,7 +2243,7 @@ func ergoDecodeAlt(env *Env, r Reader_2) (Alt, error) {
 			out.AnyState = f_1
 			seen_1 = true
 		case "signals":
-			f_2, err_3 := ergoDecodeSlice_34(env, r)
+			f_2, err_3 := ergoDecodeSlice_35(env, r)
 			if err_3 != nil {
 				return *new(Alt), err_3
 			}
@@ -2068,7 +2288,7 @@ func ergoDecodeAlt(env *Env, r Reader_2) (Alt, error) {
 	return out, nil
 }
 
-func ergoDecodeSlice_1(env *Env, r Reader_2) ([]Alt, error) {
+func ergoDecodeSlice_2(env *Env, r Reader_2) ([]Alt, error) {
 	if err := r.BeginList(env.task); err != nil {
 		return *new([]Alt), err
 	}
@@ -2100,7 +2320,7 @@ func ergoDecodeArm(env *Env, r Reader_2) (Arm, error) {
 			out.At = f
 			seen = true
 		case "states":
-			f_1, err_2 := ergoDecodeSlice_34(env, r)
+			f_1, err_2 := ergoDecodeSlice_35(env, r)
 			if err_2 != nil {
 				return *new(Arm), err_2
 			}
@@ -2115,7 +2335,7 @@ func ergoDecodeArm(env *Env, r Reader_2) (Arm, error) {
 			out.AnyState = f_2
 			seen_2 = true
 		case "signals":
-			f_3, err_4 := ergoDecodeSlice_34(env, r)
+			f_3, err_4 := ergoDecodeSlice_35(env, r)
 			if err_4 != nil {
 				return *new(Arm), err_4
 			}
@@ -2138,14 +2358,14 @@ func ergoDecodeArm(env *Env, r Reader_2) (Arm, error) {
 			out.Partial = f_5
 			seen_5 = true
 		case "edges":
-			f_6, err_7 := ergoDecodeSlice_27(env, r)
+			f_6, err_7 := ergoDecodeSlice_28(env, r)
 			if err_7 != nil {
 				return *new(Arm), err_7
 			}
 			out.Edges = f_6
 			seen_6 = true
 		case "alts":
-			f_7, err_8 := ergoDecodeSlice_1(env, r)
+			f_7, err_8 := ergoDecodeSlice_2(env, r)
 			if err_8 != nil {
 				return *new(Arm), err_8
 			}
@@ -2183,7 +2403,7 @@ func ergoDecodeArm(env *Env, r Reader_2) (Arm, error) {
 	return out, nil
 }
 
-func ergoDecodeSlice_3(env *Env, r Reader_2) ([]Arm, error) {
+func ergoDecodeSlice_4(env *Env, r Reader_2) ([]Arm, error) {
 	if err := r.BeginList(env.task); err != nil {
 		return *new([]Arm), err
 	}
@@ -2247,7 +2467,7 @@ func ergoDecodeTimer(env *Env, r Reader_2) (Timer, error) {
 	return out, nil
 }
 
-func ergoDecodeSlice_26(env *Env, r Reader_2) ([]Timer, error) {
+func ergoDecodeSlice_27(env *Env, r Reader_2) ([]Timer, error) {
 	if err := r.BeginList(env.task); err != nil {
 		return *new([]Timer), err
 	}
@@ -2263,7 +2483,7 @@ func ergoDecodeSlice_26(env *Env, r Reader_2) ([]Timer, error) {
 	return out, nil
 }
 
-func ergoDecodeSlice_22(env *Env, r Reader_2) ([]Place, error) {
+func ergoDecodeSlice_23(env *Env, r Reader_2) ([]Place, error) {
 	if err := r.BeginList(env.task); err != nil {
 		return *new([]Place), err
 	}
@@ -2304,14 +2524,14 @@ func ergoDecodeMachineGraph(env *Env, r Reader_2) (MachineGraph, error) {
 			out.Name = f_1
 			seen_1 = true
 		case "states":
-			f_2, err_3 := ergoDecodeSlice_34(env, r)
+			f_2, err_3 := ergoDecodeSlice_35(env, r)
 			if err_3 != nil {
 				return *new(MachineGraph), err_3
 			}
 			out.States = f_2
 			seen_2 = true
 		case "signals":
-			f_3, err_4 := ergoDecodeSlice_34(env, r)
+			f_3, err_4 := ergoDecodeSlice_35(env, r)
 			if err_4 != nil {
 				return *new(MachineGraph), err_4
 			}
@@ -2326,35 +2546,35 @@ func ergoDecodeMachineGraph(env *Env, r Reader_2) (MachineGraph, error) {
 			out.Initial = f_4
 			seen_4 = true
 		case "arms":
-			f_5, err_6 := ergoDecodeSlice_3(env, r)
+			f_5, err_6 := ergoDecodeSlice_4(env, r)
 			if err_6 != nil {
 				return *new(MachineGraph), err_6
 			}
 			out.Arms = f_5
 			seen_5 = true
 		case "timers":
-			f_6, err_7 := ergoDecodeSlice_26(env, r)
+			f_6, err_7 := ergoDecodeSlice_27(env, r)
 			if err_7 != nil {
 				return *new(MachineGraph), err_7
 			}
 			out.Timers = f_6
 			seen_6 = true
 		case "work":
-			f_7, err_8 := ergoDecodeSlice_22(env, r)
+			f_7, err_8 := ergoDecodeSlice_23(env, r)
 			if err_8 != nil {
 				return *new(MachineGraph), err_8
 			}
 			out.Work = f_7
 			seen_7 = true
 		case "exit":
-			f_8, err_9 := ergoDecodeSlice_22(env, r)
+			f_8, err_9 := ergoDecodeSlice_23(env, r)
 			if err_9 != nil {
 				return *new(MachineGraph), err_9
 			}
 			out.Exit = f_8
 			seen_8 = true
 		case "unsure":
-			f_9, err_10 := ergoDecodeSlice_34(env, r)
+			f_9, err_10 := ergoDecodeSlice_35(env, r)
 			if err_10 != nil {
 				return *new(MachineGraph), err_10
 			}
@@ -2398,7 +2618,7 @@ func ergoDecodeMachineGraph(env *Env, r Reader_2) (MachineGraph, error) {
 	return out, nil
 }
 
-func ergoDecodeSlice_17(env *Env, r Reader_2) ([]MachineGraph, error) {
+func ergoDecodeSlice_18(env *Env, r Reader_2) ([]MachineGraph, error) {
 	if err := r.BeginList(env.task); err != nil {
 		return *new([]MachineGraph), err
 	}
@@ -2447,49 +2667,49 @@ func ergoDecodePackage(env *Env, r Reader_2) (Package, error) {
 			out.Diagnostics = f_2
 			seen_2 = true
 		case "decls":
-			f_3, err_4 := ergoDecodeSlice_9(env, r)
+			f_3, err_4 := ergoDecodeSlice_10(env, r)
 			if err_4 != nil {
 				return *new(Package), err_4
 			}
 			out.Decls = f_3
 			seen_3 = true
 		case "sites":
-			f_4, err_5 := ergoDecodeSlice_24(env, r)
+			f_4, err_5 := ergoDecodeSlice_25(env, r)
 			if err_5 != nil {
 				return *new(Package), err_5
 			}
 			out.Sites = f_4
 			seen_4 = true
 		case "contracts":
-			f_5, err_6 := ergoDecodeSlice_8(env, r)
+			f_5, err_6 := ergoDecodeSlice_9(env, r)
 			if err_6 != nil {
 				return *new(Package), err_6
 			}
 			out.Contracts = f_5
 			seen_5 = true
 		case "calls":
-			f_6, err_7 := ergoDecodeSlice_6(env, r)
+			f_6, err_7 := ergoDecodeSlice_7(env, r)
 			if err_7 != nil {
 				return *new(Package), err_7
 			}
 			out.Calls = f_6
 			seen_6 = true
 		case "needs":
-			f_7, err_8 := ergoDecodeSlice_19(env, r)
+			f_7, err_8 := ergoDecodeSlice_20(env, r)
 			if err_8 != nil {
 				return *new(Package), err_8
 			}
 			out.Needs = f_7
 			seen_7 = true
 		case "fails":
-			f_8, err_9 := ergoDecodeSlice_13(env, r)
+			f_8, err_9 := ergoDecodeSlice_14(env, r)
 			if err_9 != nil {
 				return *new(Package), err_9
 			}
 			out.Fails = f_8
 			seen_8 = true
 		case "machines":
-			f_9, err_10 := ergoDecodeSlice_17(env, r)
+			f_9, err_10 := ergoDecodeSlice_18(env, r)
 			if err_10 != nil {
 				return *new(Package), err_10
 			}
@@ -2533,7 +2753,7 @@ func ergoDecodePackage(env *Env, r Reader_2) (Package, error) {
 	return out, nil
 }
 
-func ergoDecodeSlice_20(env *Env, r Reader_2) ([]Package, error) {
+func ergoDecodeSlice_21(env *Env, r Reader_2) ([]Package, error) {
 	if err := r.BeginList(env.task); err != nil {
 		return *new([]Package), err
 	}
@@ -2574,7 +2794,7 @@ func ergoDecodeTables(env *Env, r Reader_2) (Tables, error) {
 			out.Root = f_1
 			seen_1 = true
 		case "packages":
-			f_2, err_3 := ergoDecodeSlice_20(env, r)
+			f_2, err_3 := ergoDecodeSlice_21(env, r)
 			if err_3 != nil {
 				return *new(Tables), err_3
 			}
@@ -2657,7 +2877,7 @@ func ergoDecodeExtent(env *Env, r Reader_2) (Extent, error) {
 	return out, nil
 }
 
-func ergoDecodeSlice_12(env *Env, r Reader_2) ([]Extent, error) {
+func ergoDecodeSlice_13(env *Env, r Reader_2) ([]Extent, error) {
 	if err := r.BeginList(env.task); err != nil {
 		return *new([]Extent), err
 	}
@@ -2733,7 +2953,7 @@ func ergoDecodeEdit(env *Env, r Reader_2) (Edit, error) {
 	return out, nil
 }
 
-func ergoDecodeSlice_11(env *Env, r Reader_2) ([]Edit, error) {
+func ergoDecodeSlice_12(env *Env, r Reader_2) ([]Edit, error) {
 	if err := r.BeginList(env.task); err != nil {
 		return *new([]Edit), err
 	}
@@ -2798,7 +3018,7 @@ func ergoDecodeDiagnostic(env *Env, r Reader_2) (Diagnostic, error) {
 			out.Column = f_4
 			seen_4 = true
 		case "fix":
-			f_5, err_6 := ergoDecodeSlice_11(env, r)
+			f_5, err_6 := ergoDecodeSlice_12(env, r)
 			if err_6 != nil {
 				return *new(Diagnostic), err_6
 			}
@@ -2830,7 +3050,7 @@ func ergoDecodeDiagnostic(env *Env, r Reader_2) (Diagnostic, error) {
 	return out, nil
 }
 
-func ergoDecodeSlice_10(env *Env, r Reader_2) ([]Diagnostic, error) {
+func ergoDecodeSlice_11(env *Env, r Reader_2) ([]Diagnostic, error) {
 	if err := r.BeginList(env.task); err != nil {
 		return *new([]Diagnostic), err
 	}
@@ -2884,7 +3104,7 @@ func ergoDecodeBind(env *Env, r Reader_2) (Bind, error) {
 	return out, nil
 }
 
-func ergoDecodeSlice_4(env *Env, r Reader_2) ([]Bind, error) {
+func ergoDecodeSlice_5(env *Env, r Reader_2) ([]Bind, error) {
 	if err := r.BeginList(env.task); err != nil {
 		return *new([]Bind), err
 	}
@@ -2916,14 +3136,14 @@ func ergoDecodeReport(env *Env, r Reader_2) (Report, error) {
 			out.Tables = f
 			seen = true
 		case "extents":
-			f_1, err_2 := ergoDecodeSlice_12(env, r)
+			f_1, err_2 := ergoDecodeSlice_13(env, r)
 			if err_2 != nil {
 				return *new(Report), err_2
 			}
 			out.Extents = f_1
 			seen_1 = true
 		case "diagnostics":
-			f_2, err_3 := ergoDecodeSlice_10(env, r)
+			f_2, err_3 := ergoDecodeSlice_11(env, r)
 			if err_3 != nil {
 				return *new(Report), err_3
 			}
@@ -2938,14 +3158,14 @@ func ergoDecodeReport(env *Env, r Reader_2) (Report, error) {
 			out.Code = f_3
 			seen_3 = true
 		case "binds":
-			f_4, err_5 := ergoDecodeSlice_4(env, r)
+			f_4, err_5 := ergoDecodeSlice_5(env, r)
 			if err_5 != nil {
 				return *new(Report), err_5
 			}
 			out.Binds = f_4
 			seen_4 = true
 		case "workspace":
-			f_5, err_6 := ergoDecodeSlice_34(env, r)
+			f_5, err_6 := ergoDecodeSlice_35(env, r)
 			if err_6 != nil {
 				return *new(Report), err_6
 			}
@@ -4128,7 +4348,7 @@ func ergoWritereply(env *Env, wv text_1, v reply) text_1 {
 	return wv
 }
 
-func ergoReadDecl(env *Env, r queryReader) (Decl, error) {
+func ergoReadDecl(env *Env, r Replay) (Decl, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(Decl), err
 	}
@@ -4232,7 +4452,7 @@ func ergoReadDecl(env *Env, r queryReader) (Decl, error) {
 	return out, nil
 }
 
-func ergoReadSlice_9(env *Env, r queryReader) ([]Decl, error) {
+func ergoReadSlice_10(env *Env, r Replay) ([]Decl, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]Decl), err
 	}
@@ -4248,7 +4468,7 @@ func ergoReadSlice_9(env *Env, r queryReader) ([]Decl, error) {
 	return out, nil
 }
 
-func ergoReadSite(env *Env, r queryReader) (Site, error) {
+func ergoReadSite(env *Env, r Replay) (Site, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(Site), err
 	}
@@ -4341,7 +4561,7 @@ func ergoReadSite(env *Env, r queryReader) (Site, error) {
 	return out, nil
 }
 
-func ergoReadSlice_24(env *Env, r queryReader) ([]Site, error) {
+func ergoReadSlice_25(env *Env, r Replay) ([]Site, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]Site), err
 	}
@@ -4357,7 +4577,7 @@ func ergoReadSlice_24(env *Env, r queryReader) ([]Site, error) {
 	return out, nil
 }
 
-func ergoReadSlice_34(env *Env, r queryReader) ([]string, error) {
+func ergoReadSlice_35(env *Env, r Replay) ([]string, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]string), err
 	}
@@ -4374,7 +4594,7 @@ func ergoReadSlice_34(env *Env, r queryReader) ([]string, error) {
 	return out, nil
 }
 
-func ergoReadSlice_29(env *Env, r queryReader) ([]int, error) {
+func ergoReadSlice_30(env *Env, r Replay) ([]int, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]int), err
 	}
@@ -4391,7 +4611,7 @@ func ergoReadSlice_29(env *Env, r queryReader) ([]int, error) {
 	return out, nil
 }
 
-func ergoReadContract(env *Env, r queryReader) (Contract, error) {
+func ergoReadContract(env *Env, r Replay) (Contract, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(Contract), err
 	}
@@ -4416,7 +4636,7 @@ func ergoReadContract(env *Env, r queryReader) (Contract, error) {
 			out.Signature = f_1
 			seen_1 = true
 		case "typeParameters":
-			f_2, err_3 := ergoReadSlice_34(env, r)
+			f_2, err_3 := ergoReadSlice_35(env, r)
 			if err_3 != nil {
 				return *new(Contract), err_3
 			}
@@ -4439,14 +4659,14 @@ func ergoReadContract(env *Env, r queryReader) (Contract, error) {
 			out.Needs = f_4
 			seen_4 = true
 		case "takes":
-			f_5, err_6 := ergoReadSlice_34(env, r)
+			f_5, err_6 := ergoReadSlice_35(env, r)
 			if err_6 != nil {
 				return *new(Contract), err_6
 			}
 			out.Takes = f_5
 			seen_5 = true
 		case "takesParameters":
-			f_6, err_7 := ergoReadSlice_29(env, r)
+			f_6, err_7 := ergoReadSlice_30(env, r)
 			if err_7 != nil {
 				return *new(Contract), err_7
 			}
@@ -4469,7 +4689,7 @@ func ergoReadContract(env *Env, r queryReader) (Contract, error) {
 			out.TakesInferred = f_8
 			seen_8 = true
 		case "own":
-			f_9, err_10 := ergoReadSlice_34(env, r)
+			f_9, err_10 := ergoReadSlice_35(env, r)
 			if err_10 != nil {
 				return *new(Contract), err_10
 			}
@@ -4513,7 +4733,7 @@ func ergoReadContract(env *Env, r queryReader) (Contract, error) {
 	return out, nil
 }
 
-func ergoReadSlice_8(env *Env, r queryReader) ([]Contract, error) {
+func ergoReadSlice_9(env *Env, r Replay) ([]Contract, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]Contract), err
 	}
@@ -4529,7 +4749,7 @@ func ergoReadSlice_8(env *Env, r queryReader) ([]Contract, error) {
 	return out, nil
 }
 
-func ergoReadBinding(env *Env, r queryReader) (Binding, error) {
+func ergoReadBinding(env *Env, r Replay) (Binding, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(Binding), err
 	}
@@ -4567,7 +4787,7 @@ func ergoReadBinding(env *Env, r queryReader) (Binding, error) {
 	return out, nil
 }
 
-func ergoReadSlice_5(env *Env, r queryReader) ([]Binding, error) {
+func ergoReadSlice_6(env *Env, r Replay) ([]Binding, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]Binding), err
 	}
@@ -4583,7 +4803,7 @@ func ergoReadSlice_5(env *Env, r queryReader) ([]Binding, error) {
 	return out, nil
 }
 
-func ergoReadCall(env *Env, r queryReader) (Call, error) {
+func ergoReadCall(env *Env, r Replay) (Call, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(Call), err
 	}
@@ -4632,35 +4852,35 @@ func ergoReadCall(env *Env, r queryReader) (Call, error) {
 			out.Column = f_4
 			seen_4 = true
 		case "brings":
-			f_5, err_6 := ergoReadSlice_34(env, r)
+			f_5, err_6 := ergoReadSlice_35(env, r)
 			if err_6 != nil {
 				return *new(Call), err_6
 			}
 			out.Brings = f_5
 			seen_5 = true
 		case "discharged":
-			f_6, err_7 := ergoReadSlice_34(env, r)
+			f_6, err_7 := ergoReadSlice_35(env, r)
 			if err_7 != nil {
 				return *new(Call), err_7
 			}
 			out.Discharged = f_6
 			seen_6 = true
 		case "bound":
-			f_7, err_8 := ergoReadSlice_5(env, r)
+			f_7, err_8 := ergoReadSlice_6(env, r)
 			if err_8 != nil {
 				return *new(Call), err_8
 			}
 			out.Bound = f_7
 			seen_7 = true
 		case "raises":
-			f_8, err_9 := ergoReadSlice_34(env, r)
+			f_8, err_9 := ergoReadSlice_35(env, r)
 			if err_9 != nil {
 				return *new(Call), err_9
 			}
 			out.Raises = f_8
 			seen_8 = true
 		case "caught":
-			f_9, err_10 := ergoReadSlice_34(env, r)
+			f_9, err_10 := ergoReadSlice_35(env, r)
 			if err_10 != nil {
 				return *new(Call), err_10
 			}
@@ -4704,7 +4924,7 @@ func ergoReadCall(env *Env, r queryReader) (Call, error) {
 	return out, nil
 }
 
-func ergoReadSlice_6(env *Env, r queryReader) ([]Call, error) {
+func ergoReadSlice_7(env *Env, r Replay) ([]Call, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]Call), err
 	}
@@ -4720,7 +4940,7 @@ func ergoReadSlice_6(env *Env, r queryReader) ([]Call, error) {
 	return out, nil
 }
 
-func ergoReadNeed(env *Env, r queryReader) (Need, error) {
+func ergoReadNeed(env *Env, r Replay) (Need, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(Need), err
 	}
@@ -4758,7 +4978,7 @@ func ergoReadNeed(env *Env, r queryReader) (Need, error) {
 	return out, nil
 }
 
-func ergoReadSlice_19(env *Env, r queryReader) ([]Need, error) {
+func ergoReadSlice_20(env *Env, r Replay) ([]Need, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]Need), err
 	}
@@ -4774,7 +4994,7 @@ func ergoReadSlice_19(env *Env, r queryReader) ([]Need, error) {
 	return out, nil
 }
 
-func ergoReadFailing(env *Env, r queryReader) (Failing, error) {
+func ergoReadFailing(env *Env, r Replay) (Failing, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(Failing), err
 	}
@@ -4812,7 +5032,7 @@ func ergoReadFailing(env *Env, r queryReader) (Failing, error) {
 	return out, nil
 }
 
-func ergoReadSlice_13(env *Env, r queryReader) ([]Failing, error) {
+func ergoReadSlice_14(env *Env, r Replay) ([]Failing, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]Failing), err
 	}
@@ -4828,7 +5048,7 @@ func ergoReadSlice_13(env *Env, r queryReader) ([]Failing, error) {
 	return out, nil
 }
 
-func ergoReadPlace(env *Env, r queryReader) (Place, error) {
+func ergoReadPlace(env *Env, r Replay) (Place, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(Place), err
 	}
@@ -4877,7 +5097,7 @@ func ergoReadPlace(env *Env, r queryReader) (Place, error) {
 	return out, nil
 }
 
-func ergoReadTransition(env *Env, r queryReader) (Transition, error) {
+func ergoReadTransition(env *Env, r Replay) (Transition, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(Transition), err
 	}
@@ -4925,7 +5145,7 @@ func ergoReadTransition(env *Env, r queryReader) (Transition, error) {
 	return out, nil
 }
 
-func ergoReadSlice_27(env *Env, r queryReader) ([]Transition, error) {
+func ergoReadSlice_28(env *Env, r Replay) ([]Transition, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]Transition), err
 	}
@@ -4941,7 +5161,7 @@ func ergoReadSlice_27(env *Env, r queryReader) ([]Transition, error) {
 	return out, nil
 }
 
-func ergoReadAlt(env *Env, r queryReader) (Alt, error) {
+func ergoReadAlt(env *Env, r Replay) (Alt, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(Alt), err
 	}
@@ -4950,7 +5170,7 @@ func ergoReadAlt(env *Env, r queryReader) (Alt, error) {
 	for (r).More(env) {
 		switch (r).Key(env) {
 		case "states":
-			f, err_1 := ergoReadSlice_34(env, r)
+			f, err_1 := ergoReadSlice_35(env, r)
 			if err_1 != nil {
 				return *new(Alt), err_1
 			}
@@ -4965,7 +5185,7 @@ func ergoReadAlt(env *Env, r queryReader) (Alt, error) {
 			out.AnyState = f_1
 			seen_1 = true
 		case "signals":
-			f_2, err_3 := ergoReadSlice_34(env, r)
+			f_2, err_3 := ergoReadSlice_35(env, r)
 			if err_3 != nil {
 				return *new(Alt), err_3
 			}
@@ -5010,7 +5230,7 @@ func ergoReadAlt(env *Env, r queryReader) (Alt, error) {
 	return out, nil
 }
 
-func ergoReadSlice_1(env *Env, r queryReader) ([]Alt, error) {
+func ergoReadSlice_2(env *Env, r Replay) ([]Alt, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]Alt), err
 	}
@@ -5026,7 +5246,7 @@ func ergoReadSlice_1(env *Env, r queryReader) ([]Alt, error) {
 	return out, nil
 }
 
-func ergoReadArm(env *Env, r queryReader) (Arm, error) {
+func ergoReadArm(env *Env, r Replay) (Arm, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(Arm), err
 	}
@@ -5042,7 +5262,7 @@ func ergoReadArm(env *Env, r queryReader) (Arm, error) {
 			out.At = f
 			seen = true
 		case "states":
-			f_1, err_2 := ergoReadSlice_34(env, r)
+			f_1, err_2 := ergoReadSlice_35(env, r)
 			if err_2 != nil {
 				return *new(Arm), err_2
 			}
@@ -5057,7 +5277,7 @@ func ergoReadArm(env *Env, r queryReader) (Arm, error) {
 			out.AnyState = f_2
 			seen_2 = true
 		case "signals":
-			f_3, err_4 := ergoReadSlice_34(env, r)
+			f_3, err_4 := ergoReadSlice_35(env, r)
 			if err_4 != nil {
 				return *new(Arm), err_4
 			}
@@ -5080,14 +5300,14 @@ func ergoReadArm(env *Env, r queryReader) (Arm, error) {
 			out.Partial = f_5
 			seen_5 = true
 		case "edges":
-			f_6, err_7 := ergoReadSlice_27(env, r)
+			f_6, err_7 := ergoReadSlice_28(env, r)
 			if err_7 != nil {
 				return *new(Arm), err_7
 			}
 			out.Edges = f_6
 			seen_6 = true
 		case "alts":
-			f_7, err_8 := ergoReadSlice_1(env, r)
+			f_7, err_8 := ergoReadSlice_2(env, r)
 			if err_8 != nil {
 				return *new(Arm), err_8
 			}
@@ -5125,7 +5345,7 @@ func ergoReadArm(env *Env, r queryReader) (Arm, error) {
 	return out, nil
 }
 
-func ergoReadSlice_3(env *Env, r queryReader) ([]Arm, error) {
+func ergoReadSlice_4(env *Env, r Replay) ([]Arm, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]Arm), err
 	}
@@ -5141,7 +5361,7 @@ func ergoReadSlice_3(env *Env, r queryReader) ([]Arm, error) {
 	return out, nil
 }
 
-func ergoReadTimer(env *Env, r queryReader) (Timer, error) {
+func ergoReadTimer(env *Env, r Replay) (Timer, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(Timer), err
 	}
@@ -5189,7 +5409,7 @@ func ergoReadTimer(env *Env, r queryReader) (Timer, error) {
 	return out, nil
 }
 
-func ergoReadSlice_26(env *Env, r queryReader) ([]Timer, error) {
+func ergoReadSlice_27(env *Env, r Replay) ([]Timer, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]Timer), err
 	}
@@ -5205,7 +5425,7 @@ func ergoReadSlice_26(env *Env, r queryReader) ([]Timer, error) {
 	return out, nil
 }
 
-func ergoReadSlice_22(env *Env, r queryReader) ([]Place, error) {
+func ergoReadSlice_23(env *Env, r Replay) ([]Place, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]Place), err
 	}
@@ -5221,7 +5441,7 @@ func ergoReadSlice_22(env *Env, r queryReader) ([]Place, error) {
 	return out, nil
 }
 
-func ergoReadMachineGraph(env *Env, r queryReader) (MachineGraph, error) {
+func ergoReadMachineGraph(env *Env, r Replay) (MachineGraph, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(MachineGraph), err
 	}
@@ -5246,14 +5466,14 @@ func ergoReadMachineGraph(env *Env, r queryReader) (MachineGraph, error) {
 			out.Name = f_1
 			seen_1 = true
 		case "states":
-			f_2, err_3 := ergoReadSlice_34(env, r)
+			f_2, err_3 := ergoReadSlice_35(env, r)
 			if err_3 != nil {
 				return *new(MachineGraph), err_3
 			}
 			out.States = f_2
 			seen_2 = true
 		case "signals":
-			f_3, err_4 := ergoReadSlice_34(env, r)
+			f_3, err_4 := ergoReadSlice_35(env, r)
 			if err_4 != nil {
 				return *new(MachineGraph), err_4
 			}
@@ -5268,35 +5488,35 @@ func ergoReadMachineGraph(env *Env, r queryReader) (MachineGraph, error) {
 			out.Initial = f_4
 			seen_4 = true
 		case "arms":
-			f_5, err_6 := ergoReadSlice_3(env, r)
+			f_5, err_6 := ergoReadSlice_4(env, r)
 			if err_6 != nil {
 				return *new(MachineGraph), err_6
 			}
 			out.Arms = f_5
 			seen_5 = true
 		case "timers":
-			f_6, err_7 := ergoReadSlice_26(env, r)
+			f_6, err_7 := ergoReadSlice_27(env, r)
 			if err_7 != nil {
 				return *new(MachineGraph), err_7
 			}
 			out.Timers = f_6
 			seen_6 = true
 		case "work":
-			f_7, err_8 := ergoReadSlice_22(env, r)
+			f_7, err_8 := ergoReadSlice_23(env, r)
 			if err_8 != nil {
 				return *new(MachineGraph), err_8
 			}
 			out.Work = f_7
 			seen_7 = true
 		case "exit":
-			f_8, err_9 := ergoReadSlice_22(env, r)
+			f_8, err_9 := ergoReadSlice_23(env, r)
 			if err_9 != nil {
 				return *new(MachineGraph), err_9
 			}
 			out.Exit = f_8
 			seen_8 = true
 		case "unsure":
-			f_9, err_10 := ergoReadSlice_34(env, r)
+			f_9, err_10 := ergoReadSlice_35(env, r)
 			if err_10 != nil {
 				return *new(MachineGraph), err_10
 			}
@@ -5340,7 +5560,7 @@ func ergoReadMachineGraph(env *Env, r queryReader) (MachineGraph, error) {
 	return out, nil
 }
 
-func ergoReadSlice_17(env *Env, r queryReader) ([]MachineGraph, error) {
+func ergoReadSlice_18(env *Env, r Replay) ([]MachineGraph, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]MachineGraph), err
 	}
@@ -5356,7 +5576,7 @@ func ergoReadSlice_17(env *Env, r queryReader) ([]MachineGraph, error) {
 	return out, nil
 }
 
-func ergoReadPackage(env *Env, r queryReader) (Package, error) {
+func ergoReadPackage(env *Env, r Replay) (Package, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(Package), err
 	}
@@ -5389,49 +5609,49 @@ func ergoReadPackage(env *Env, r queryReader) (Package, error) {
 			out.Diagnostics = f_2
 			seen_2 = true
 		case "decls":
-			f_3, err_4 := ergoReadSlice_9(env, r)
+			f_3, err_4 := ergoReadSlice_10(env, r)
 			if err_4 != nil {
 				return *new(Package), err_4
 			}
 			out.Decls = f_3
 			seen_3 = true
 		case "sites":
-			f_4, err_5 := ergoReadSlice_24(env, r)
+			f_4, err_5 := ergoReadSlice_25(env, r)
 			if err_5 != nil {
 				return *new(Package), err_5
 			}
 			out.Sites = f_4
 			seen_4 = true
 		case "contracts":
-			f_5, err_6 := ergoReadSlice_8(env, r)
+			f_5, err_6 := ergoReadSlice_9(env, r)
 			if err_6 != nil {
 				return *new(Package), err_6
 			}
 			out.Contracts = f_5
 			seen_5 = true
 		case "calls":
-			f_6, err_7 := ergoReadSlice_6(env, r)
+			f_6, err_7 := ergoReadSlice_7(env, r)
 			if err_7 != nil {
 				return *new(Package), err_7
 			}
 			out.Calls = f_6
 			seen_6 = true
 		case "needs":
-			f_7, err_8 := ergoReadSlice_19(env, r)
+			f_7, err_8 := ergoReadSlice_20(env, r)
 			if err_8 != nil {
 				return *new(Package), err_8
 			}
 			out.Needs = f_7
 			seen_7 = true
 		case "fails":
-			f_8, err_9 := ergoReadSlice_13(env, r)
+			f_8, err_9 := ergoReadSlice_14(env, r)
 			if err_9 != nil {
 				return *new(Package), err_9
 			}
 			out.Fails = f_8
 			seen_8 = true
 		case "machines":
-			f_9, err_10 := ergoReadSlice_17(env, r)
+			f_9, err_10 := ergoReadSlice_18(env, r)
 			if err_10 != nil {
 				return *new(Package), err_10
 			}
@@ -5475,7 +5695,7 @@ func ergoReadPackage(env *Env, r queryReader) (Package, error) {
 	return out, nil
 }
 
-func ergoReadSlice_20(env *Env, r queryReader) ([]Package, error) {
+func ergoReadSlice_21(env *Env, r Replay) ([]Package, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]Package), err
 	}
@@ -5491,7 +5711,7 @@ func ergoReadSlice_20(env *Env, r queryReader) ([]Package, error) {
 	return out, nil
 }
 
-func ergoReadTables(env *Env, r queryReader) (Tables, error) {
+func ergoReadTables(env *Env, r Replay) (Tables, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(Tables), err
 	}
@@ -5516,7 +5736,7 @@ func ergoReadTables(env *Env, r queryReader) (Tables, error) {
 			out.Root = f_1
 			seen_1 = true
 		case "packages":
-			f_2, err_3 := ergoReadSlice_20(env, r)
+			f_2, err_3 := ergoReadSlice_21(env, r)
 			if err_3 != nil {
 				return *new(Tables), err_3
 			}
@@ -5539,7 +5759,7 @@ func ergoReadTables(env *Env, r queryReader) (Tables, error) {
 	return out, nil
 }
 
-func ergoReadExtent(env *Env, r queryReader) (Extent, error) {
+func ergoReadExtent(env *Env, r Replay) (Extent, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(Extent), err
 	}
@@ -5599,7 +5819,7 @@ func ergoReadExtent(env *Env, r queryReader) (Extent, error) {
 	return out, nil
 }
 
-func ergoReadSlice_12(env *Env, r queryReader) ([]Extent, error) {
+func ergoReadSlice_13(env *Env, r Replay) ([]Extent, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]Extent), err
 	}
@@ -5615,7 +5835,7 @@ func ergoReadSlice_12(env *Env, r queryReader) ([]Extent, error) {
 	return out, nil
 }
 
-func ergoReadEdit(env *Env, r queryReader) (Edit, error) {
+func ergoReadEdit(env *Env, r Replay) (Edit, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(Edit), err
 	}
@@ -5675,7 +5895,7 @@ func ergoReadEdit(env *Env, r queryReader) (Edit, error) {
 	return out, nil
 }
 
-func ergoReadSlice_11(env *Env, r queryReader) ([]Edit, error) {
+func ergoReadSlice_12(env *Env, r Replay) ([]Edit, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]Edit), err
 	}
@@ -5691,7 +5911,7 @@ func ergoReadSlice_11(env *Env, r queryReader) ([]Edit, error) {
 	return out, nil
 }
 
-func ergoReadDiagnostic(env *Env, r queryReader) (Diagnostic, error) {
+func ergoReadDiagnostic(env *Env, r Replay) (Diagnostic, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(Diagnostic), err
 	}
@@ -5740,7 +5960,7 @@ func ergoReadDiagnostic(env *Env, r queryReader) (Diagnostic, error) {
 			out.Column = f_4
 			seen_4 = true
 		case "fix":
-			f_5, err_6 := ergoReadSlice_11(env, r)
+			f_5, err_6 := ergoReadSlice_12(env, r)
 			if err_6 != nil {
 				return *new(Diagnostic), err_6
 			}
@@ -5772,7 +5992,7 @@ func ergoReadDiagnostic(env *Env, r queryReader) (Diagnostic, error) {
 	return out, nil
 }
 
-func ergoReadSlice_10(env *Env, r queryReader) ([]Diagnostic, error) {
+func ergoReadSlice_11(env *Env, r Replay) ([]Diagnostic, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]Diagnostic), err
 	}
@@ -5788,7 +6008,7 @@ func ergoReadSlice_10(env *Env, r queryReader) ([]Diagnostic, error) {
 	return out, nil
 }
 
-func ergoReadBind(env *Env, r queryReader) (Bind, error) {
+func ergoReadBind(env *Env, r Replay) (Bind, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(Bind), err
 	}
@@ -5826,7 +6046,7 @@ func ergoReadBind(env *Env, r queryReader) (Bind, error) {
 	return out, nil
 }
 
-func ergoReadSlice_4(env *Env, r queryReader) ([]Bind, error) {
+func ergoReadSlice_5(env *Env, r Replay) ([]Bind, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]Bind), err
 	}
@@ -5842,7 +6062,7 @@ func ergoReadSlice_4(env *Env, r queryReader) ([]Bind, error) {
 	return out, nil
 }
 
-func ergoReadReport(env *Env, r queryReader) (Report, error) {
+func ergoReadReport(env *Env, r Replay) (Report, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(Report), err
 	}
@@ -5858,14 +6078,14 @@ func ergoReadReport(env *Env, r queryReader) (Report, error) {
 			out.Tables = f
 			seen = true
 		case "extents":
-			f_1, err_2 := ergoReadSlice_12(env, r)
+			f_1, err_2 := ergoReadSlice_13(env, r)
 			if err_2 != nil {
 				return *new(Report), err_2
 			}
 			out.Extents = f_1
 			seen_1 = true
 		case "diagnostics":
-			f_2, err_3 := ergoReadSlice_10(env, r)
+			f_2, err_3 := ergoReadSlice_11(env, r)
 			if err_3 != nil {
 				return *new(Report), err_3
 			}
@@ -5880,14 +6100,14 @@ func ergoReadReport(env *Env, r queryReader) (Report, error) {
 			out.Code = f_3
 			seen_3 = true
 		case "binds":
-			f_4, err_5 := ergoReadSlice_4(env, r)
+			f_4, err_5 := ergoReadSlice_5(env, r)
 			if err_5 != nil {
 				return *new(Report), err_5
 			}
 			out.Binds = f_4
 			seen_4 = true
 		case "workspace":
-			f_5, err_6 := ergoReadSlice_34(env, r)
+			f_5, err_6 := ergoReadSlice_35(env, r)
 			if err_6 != nil {
 				return *new(Report), err_6
 			}
@@ -5919,7 +6139,7 @@ func ergoReadReport(env *Env, r queryReader) (Report, error) {
 	return out, nil
 }
 
-func ergoReadreply(env *Env, r queryReader) (reply, error) {
+func ergoReadreply(env *Env, r Replay) (reply, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(reply), err
 	}
@@ -5997,7 +6217,7 @@ func ergoReadreply(env *Env, r queryReader) (reply, error) {
 	return *new(reply), WireUnknownTag{Path: (r).Path(env), Tag: tag_1}
 }
 
-func ergoReadDecl_1(env *Env, r Reader_1) (Decl, error) {
+func ergoReadDecl_1(env *Env, r reader) (Decl, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(Decl), err
 	}
@@ -6101,7 +6321,7 @@ func ergoReadDecl_1(env *Env, r Reader_1) (Decl, error) {
 	return out, nil
 }
 
-func ergoReadSlice_44(env *Env, r Reader_1) ([]Decl, error) {
+func ergoReadSlice_45(env *Env, r reader) ([]Decl, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]Decl), err
 	}
@@ -6117,7 +6337,7 @@ func ergoReadSlice_44(env *Env, r Reader_1) ([]Decl, error) {
 	return out, nil
 }
 
-func ergoReadSite_1(env *Env, r Reader_1) (Site, error) {
+func ergoReadSite_1(env *Env, r reader) (Site, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(Site), err
 	}
@@ -6210,7 +6430,7 @@ func ergoReadSite_1(env *Env, r Reader_1) (Site, error) {
 	return out, nil
 }
 
-func ergoReadSlice_59(env *Env, r Reader_1) ([]Site, error) {
+func ergoReadSlice_60(env *Env, r reader) ([]Site, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]Site), err
 	}
@@ -6226,7 +6446,7 @@ func ergoReadSlice_59(env *Env, r Reader_1) ([]Site, error) {
 	return out, nil
 }
 
-func ergoReadSlice_69(env *Env, r Reader_1) ([]string, error) {
+func ergoReadSlice_70(env *Env, r reader) ([]string, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]string), err
 	}
@@ -6243,7 +6463,7 @@ func ergoReadSlice_69(env *Env, r Reader_1) ([]string, error) {
 	return out, nil
 }
 
-func ergoReadSlice_64(env *Env, r Reader_1) ([]int, error) {
+func ergoReadSlice_65(env *Env, r reader) ([]int, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]int), err
 	}
@@ -6260,7 +6480,7 @@ func ergoReadSlice_64(env *Env, r Reader_1) ([]int, error) {
 	return out, nil
 }
 
-func ergoReadContract_1(env *Env, r Reader_1) (Contract, error) {
+func ergoReadContract_1(env *Env, r reader) (Contract, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(Contract), err
 	}
@@ -6285,7 +6505,7 @@ func ergoReadContract_1(env *Env, r Reader_1) (Contract, error) {
 			out.Signature = f_1
 			seen_1 = true
 		case "typeParameters":
-			f_2, err_3 := ergoReadSlice_69(env, r)
+			f_2, err_3 := ergoReadSlice_70(env, r)
 			if err_3 != nil {
 				return *new(Contract), err_3
 			}
@@ -6308,14 +6528,14 @@ func ergoReadContract_1(env *Env, r Reader_1) (Contract, error) {
 			out.Needs = f_4
 			seen_4 = true
 		case "takes":
-			f_5, err_6 := ergoReadSlice_69(env, r)
+			f_5, err_6 := ergoReadSlice_70(env, r)
 			if err_6 != nil {
 				return *new(Contract), err_6
 			}
 			out.Takes = f_5
 			seen_5 = true
 		case "takesParameters":
-			f_6, err_7 := ergoReadSlice_64(env, r)
+			f_6, err_7 := ergoReadSlice_65(env, r)
 			if err_7 != nil {
 				return *new(Contract), err_7
 			}
@@ -6338,7 +6558,7 @@ func ergoReadContract_1(env *Env, r Reader_1) (Contract, error) {
 			out.TakesInferred = f_8
 			seen_8 = true
 		case "own":
-			f_9, err_10 := ergoReadSlice_69(env, r)
+			f_9, err_10 := ergoReadSlice_70(env, r)
 			if err_10 != nil {
 				return *new(Contract), err_10
 			}
@@ -6382,7 +6602,7 @@ func ergoReadContract_1(env *Env, r Reader_1) (Contract, error) {
 	return out, nil
 }
 
-func ergoReadSlice_43(env *Env, r Reader_1) ([]Contract, error) {
+func ergoReadSlice_44(env *Env, r reader) ([]Contract, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]Contract), err
 	}
@@ -6398,7 +6618,7 @@ func ergoReadSlice_43(env *Env, r Reader_1) ([]Contract, error) {
 	return out, nil
 }
 
-func ergoReadBinding_1(env *Env, r Reader_1) (Binding, error) {
+func ergoReadBinding_1(env *Env, r reader) (Binding, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(Binding), err
 	}
@@ -6436,7 +6656,7 @@ func ergoReadBinding_1(env *Env, r Reader_1) (Binding, error) {
 	return out, nil
 }
 
-func ergoReadSlice_40(env *Env, r Reader_1) ([]Binding, error) {
+func ergoReadSlice_41(env *Env, r reader) ([]Binding, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]Binding), err
 	}
@@ -6452,7 +6672,7 @@ func ergoReadSlice_40(env *Env, r Reader_1) ([]Binding, error) {
 	return out, nil
 }
 
-func ergoReadCall_1(env *Env, r Reader_1) (Call, error) {
+func ergoReadCall_1(env *Env, r reader) (Call, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(Call), err
 	}
@@ -6501,35 +6721,35 @@ func ergoReadCall_1(env *Env, r Reader_1) (Call, error) {
 			out.Column = f_4
 			seen_4 = true
 		case "brings":
-			f_5, err_6 := ergoReadSlice_69(env, r)
+			f_5, err_6 := ergoReadSlice_70(env, r)
 			if err_6 != nil {
 				return *new(Call), err_6
 			}
 			out.Brings = f_5
 			seen_5 = true
 		case "discharged":
-			f_6, err_7 := ergoReadSlice_69(env, r)
+			f_6, err_7 := ergoReadSlice_70(env, r)
 			if err_7 != nil {
 				return *new(Call), err_7
 			}
 			out.Discharged = f_6
 			seen_6 = true
 		case "bound":
-			f_7, err_8 := ergoReadSlice_40(env, r)
+			f_7, err_8 := ergoReadSlice_41(env, r)
 			if err_8 != nil {
 				return *new(Call), err_8
 			}
 			out.Bound = f_7
 			seen_7 = true
 		case "raises":
-			f_8, err_9 := ergoReadSlice_69(env, r)
+			f_8, err_9 := ergoReadSlice_70(env, r)
 			if err_9 != nil {
 				return *new(Call), err_9
 			}
 			out.Raises = f_8
 			seen_8 = true
 		case "caught":
-			f_9, err_10 := ergoReadSlice_69(env, r)
+			f_9, err_10 := ergoReadSlice_70(env, r)
 			if err_10 != nil {
 				return *new(Call), err_10
 			}
@@ -6573,7 +6793,7 @@ func ergoReadCall_1(env *Env, r Reader_1) (Call, error) {
 	return out, nil
 }
 
-func ergoReadSlice_41(env *Env, r Reader_1) ([]Call, error) {
+func ergoReadSlice_42(env *Env, r reader) ([]Call, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]Call), err
 	}
@@ -6589,7 +6809,7 @@ func ergoReadSlice_41(env *Env, r Reader_1) ([]Call, error) {
 	return out, nil
 }
 
-func ergoReadNeed_1(env *Env, r Reader_1) (Need, error) {
+func ergoReadNeed_1(env *Env, r reader) (Need, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(Need), err
 	}
@@ -6627,7 +6847,7 @@ func ergoReadNeed_1(env *Env, r Reader_1) (Need, error) {
 	return out, nil
 }
 
-func ergoReadSlice_54(env *Env, r Reader_1) ([]Need, error) {
+func ergoReadSlice_55(env *Env, r reader) ([]Need, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]Need), err
 	}
@@ -6643,7 +6863,7 @@ func ergoReadSlice_54(env *Env, r Reader_1) ([]Need, error) {
 	return out, nil
 }
 
-func ergoReadFailing_1(env *Env, r Reader_1) (Failing, error) {
+func ergoReadFailing_1(env *Env, r reader) (Failing, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(Failing), err
 	}
@@ -6681,7 +6901,7 @@ func ergoReadFailing_1(env *Env, r Reader_1) (Failing, error) {
 	return out, nil
 }
 
-func ergoReadSlice_48(env *Env, r Reader_1) ([]Failing, error) {
+func ergoReadSlice_49(env *Env, r reader) ([]Failing, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]Failing), err
 	}
@@ -6697,7 +6917,7 @@ func ergoReadSlice_48(env *Env, r Reader_1) ([]Failing, error) {
 	return out, nil
 }
 
-func ergoReadPlace_1(env *Env, r Reader_1) (Place, error) {
+func ergoReadPlace_1(env *Env, r reader) (Place, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(Place), err
 	}
@@ -6746,7 +6966,7 @@ func ergoReadPlace_1(env *Env, r Reader_1) (Place, error) {
 	return out, nil
 }
 
-func ergoReadTransition_1(env *Env, r Reader_1) (Transition, error) {
+func ergoReadTransition_1(env *Env, r reader) (Transition, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(Transition), err
 	}
@@ -6794,7 +7014,7 @@ func ergoReadTransition_1(env *Env, r Reader_1) (Transition, error) {
 	return out, nil
 }
 
-func ergoReadSlice_62(env *Env, r Reader_1) ([]Transition, error) {
+func ergoReadSlice_63(env *Env, r reader) ([]Transition, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]Transition), err
 	}
@@ -6810,7 +7030,7 @@ func ergoReadSlice_62(env *Env, r Reader_1) ([]Transition, error) {
 	return out, nil
 }
 
-func ergoReadAlt_1(env *Env, r Reader_1) (Alt, error) {
+func ergoReadAlt_1(env *Env, r reader) (Alt, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(Alt), err
 	}
@@ -6819,7 +7039,7 @@ func ergoReadAlt_1(env *Env, r Reader_1) (Alt, error) {
 	for (r).More(env) {
 		switch (r).Key(env) {
 		case "states":
-			f, err_1 := ergoReadSlice_69(env, r)
+			f, err_1 := ergoReadSlice_70(env, r)
 			if err_1 != nil {
 				return *new(Alt), err_1
 			}
@@ -6834,7 +7054,7 @@ func ergoReadAlt_1(env *Env, r Reader_1) (Alt, error) {
 			out.AnyState = f_1
 			seen_1 = true
 		case "signals":
-			f_2, err_3 := ergoReadSlice_69(env, r)
+			f_2, err_3 := ergoReadSlice_70(env, r)
 			if err_3 != nil {
 				return *new(Alt), err_3
 			}
@@ -6879,7 +7099,7 @@ func ergoReadAlt_1(env *Env, r Reader_1) (Alt, error) {
 	return out, nil
 }
 
-func ergoReadSlice_36(env *Env, r Reader_1) ([]Alt, error) {
+func ergoReadSlice_37(env *Env, r reader) ([]Alt, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]Alt), err
 	}
@@ -6895,7 +7115,7 @@ func ergoReadSlice_36(env *Env, r Reader_1) ([]Alt, error) {
 	return out, nil
 }
 
-func ergoReadArm_1(env *Env, r Reader_1) (Arm, error) {
+func ergoReadArm_1(env *Env, r reader) (Arm, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(Arm), err
 	}
@@ -6911,7 +7131,7 @@ func ergoReadArm_1(env *Env, r Reader_1) (Arm, error) {
 			out.At = f
 			seen = true
 		case "states":
-			f_1, err_2 := ergoReadSlice_69(env, r)
+			f_1, err_2 := ergoReadSlice_70(env, r)
 			if err_2 != nil {
 				return *new(Arm), err_2
 			}
@@ -6926,7 +7146,7 @@ func ergoReadArm_1(env *Env, r Reader_1) (Arm, error) {
 			out.AnyState = f_2
 			seen_2 = true
 		case "signals":
-			f_3, err_4 := ergoReadSlice_69(env, r)
+			f_3, err_4 := ergoReadSlice_70(env, r)
 			if err_4 != nil {
 				return *new(Arm), err_4
 			}
@@ -6949,14 +7169,14 @@ func ergoReadArm_1(env *Env, r Reader_1) (Arm, error) {
 			out.Partial = f_5
 			seen_5 = true
 		case "edges":
-			f_6, err_7 := ergoReadSlice_62(env, r)
+			f_6, err_7 := ergoReadSlice_63(env, r)
 			if err_7 != nil {
 				return *new(Arm), err_7
 			}
 			out.Edges = f_6
 			seen_6 = true
 		case "alts":
-			f_7, err_8 := ergoReadSlice_36(env, r)
+			f_7, err_8 := ergoReadSlice_37(env, r)
 			if err_8 != nil {
 				return *new(Arm), err_8
 			}
@@ -6994,7 +7214,7 @@ func ergoReadArm_1(env *Env, r Reader_1) (Arm, error) {
 	return out, nil
 }
 
-func ergoReadSlice_38(env *Env, r Reader_1) ([]Arm, error) {
+func ergoReadSlice_39(env *Env, r reader) ([]Arm, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]Arm), err
 	}
@@ -7010,7 +7230,7 @@ func ergoReadSlice_38(env *Env, r Reader_1) ([]Arm, error) {
 	return out, nil
 }
 
-func ergoReadTimer_1(env *Env, r Reader_1) (Timer, error) {
+func ergoReadTimer_1(env *Env, r reader) (Timer, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(Timer), err
 	}
@@ -7058,7 +7278,7 @@ func ergoReadTimer_1(env *Env, r Reader_1) (Timer, error) {
 	return out, nil
 }
 
-func ergoReadSlice_61(env *Env, r Reader_1) ([]Timer, error) {
+func ergoReadSlice_62(env *Env, r reader) ([]Timer, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]Timer), err
 	}
@@ -7074,7 +7294,7 @@ func ergoReadSlice_61(env *Env, r Reader_1) ([]Timer, error) {
 	return out, nil
 }
 
-func ergoReadSlice_57(env *Env, r Reader_1) ([]Place, error) {
+func ergoReadSlice_58(env *Env, r reader) ([]Place, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]Place), err
 	}
@@ -7090,7 +7310,7 @@ func ergoReadSlice_57(env *Env, r Reader_1) ([]Place, error) {
 	return out, nil
 }
 
-func ergoReadMachineGraph_1(env *Env, r Reader_1) (MachineGraph, error) {
+func ergoReadMachineGraph_1(env *Env, r reader) (MachineGraph, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(MachineGraph), err
 	}
@@ -7115,14 +7335,14 @@ func ergoReadMachineGraph_1(env *Env, r Reader_1) (MachineGraph, error) {
 			out.Name = f_1
 			seen_1 = true
 		case "states":
-			f_2, err_3 := ergoReadSlice_69(env, r)
+			f_2, err_3 := ergoReadSlice_70(env, r)
 			if err_3 != nil {
 				return *new(MachineGraph), err_3
 			}
 			out.States = f_2
 			seen_2 = true
 		case "signals":
-			f_3, err_4 := ergoReadSlice_69(env, r)
+			f_3, err_4 := ergoReadSlice_70(env, r)
 			if err_4 != nil {
 				return *new(MachineGraph), err_4
 			}
@@ -7137,35 +7357,35 @@ func ergoReadMachineGraph_1(env *Env, r Reader_1) (MachineGraph, error) {
 			out.Initial = f_4
 			seen_4 = true
 		case "arms":
-			f_5, err_6 := ergoReadSlice_38(env, r)
+			f_5, err_6 := ergoReadSlice_39(env, r)
 			if err_6 != nil {
 				return *new(MachineGraph), err_6
 			}
 			out.Arms = f_5
 			seen_5 = true
 		case "timers":
-			f_6, err_7 := ergoReadSlice_61(env, r)
+			f_6, err_7 := ergoReadSlice_62(env, r)
 			if err_7 != nil {
 				return *new(MachineGraph), err_7
 			}
 			out.Timers = f_6
 			seen_6 = true
 		case "work":
-			f_7, err_8 := ergoReadSlice_57(env, r)
+			f_7, err_8 := ergoReadSlice_58(env, r)
 			if err_8 != nil {
 				return *new(MachineGraph), err_8
 			}
 			out.Work = f_7
 			seen_7 = true
 		case "exit":
-			f_8, err_9 := ergoReadSlice_57(env, r)
+			f_8, err_9 := ergoReadSlice_58(env, r)
 			if err_9 != nil {
 				return *new(MachineGraph), err_9
 			}
 			out.Exit = f_8
 			seen_8 = true
 		case "unsure":
-			f_9, err_10 := ergoReadSlice_69(env, r)
+			f_9, err_10 := ergoReadSlice_70(env, r)
 			if err_10 != nil {
 				return *new(MachineGraph), err_10
 			}
@@ -7209,7 +7429,7 @@ func ergoReadMachineGraph_1(env *Env, r Reader_1) (MachineGraph, error) {
 	return out, nil
 }
 
-func ergoReadSlice_52(env *Env, r Reader_1) ([]MachineGraph, error) {
+func ergoReadSlice_53(env *Env, r reader) ([]MachineGraph, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]MachineGraph), err
 	}
@@ -7225,7 +7445,7 @@ func ergoReadSlice_52(env *Env, r Reader_1) ([]MachineGraph, error) {
 	return out, nil
 }
 
-func ergoReadPackage_1(env *Env, r Reader_1) (Package, error) {
+func ergoReadPackage_1(env *Env, r reader) (Package, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(Package), err
 	}
@@ -7258,49 +7478,49 @@ func ergoReadPackage_1(env *Env, r Reader_1) (Package, error) {
 			out.Diagnostics = f_2
 			seen_2 = true
 		case "decls":
-			f_3, err_4 := ergoReadSlice_44(env, r)
+			f_3, err_4 := ergoReadSlice_45(env, r)
 			if err_4 != nil {
 				return *new(Package), err_4
 			}
 			out.Decls = f_3
 			seen_3 = true
 		case "sites":
-			f_4, err_5 := ergoReadSlice_59(env, r)
+			f_4, err_5 := ergoReadSlice_60(env, r)
 			if err_5 != nil {
 				return *new(Package), err_5
 			}
 			out.Sites = f_4
 			seen_4 = true
 		case "contracts":
-			f_5, err_6 := ergoReadSlice_43(env, r)
+			f_5, err_6 := ergoReadSlice_44(env, r)
 			if err_6 != nil {
 				return *new(Package), err_6
 			}
 			out.Contracts = f_5
 			seen_5 = true
 		case "calls":
-			f_6, err_7 := ergoReadSlice_41(env, r)
+			f_6, err_7 := ergoReadSlice_42(env, r)
 			if err_7 != nil {
 				return *new(Package), err_7
 			}
 			out.Calls = f_6
 			seen_6 = true
 		case "needs":
-			f_7, err_8 := ergoReadSlice_54(env, r)
+			f_7, err_8 := ergoReadSlice_55(env, r)
 			if err_8 != nil {
 				return *new(Package), err_8
 			}
 			out.Needs = f_7
 			seen_7 = true
 		case "fails":
-			f_8, err_9 := ergoReadSlice_48(env, r)
+			f_8, err_9 := ergoReadSlice_49(env, r)
 			if err_9 != nil {
 				return *new(Package), err_9
 			}
 			out.Fails = f_8
 			seen_8 = true
 		case "machines":
-			f_9, err_10 := ergoReadSlice_52(env, r)
+			f_9, err_10 := ergoReadSlice_53(env, r)
 			if err_10 != nil {
 				return *new(Package), err_10
 			}
@@ -7344,7 +7564,7 @@ func ergoReadPackage_1(env *Env, r Reader_1) (Package, error) {
 	return out, nil
 }
 
-func ergoReadSlice_55(env *Env, r Reader_1) ([]Package, error) {
+func ergoReadSlice_56(env *Env, r reader) ([]Package, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]Package), err
 	}
@@ -7360,7 +7580,7 @@ func ergoReadSlice_55(env *Env, r Reader_1) ([]Package, error) {
 	return out, nil
 }
 
-func ergoReadTables_1(env *Env, r Reader_1) (Tables, error) {
+func ergoReadTables_1(env *Env, r reader) (Tables, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(Tables), err
 	}
@@ -7385,7 +7605,7 @@ func ergoReadTables_1(env *Env, r Reader_1) (Tables, error) {
 			out.Root = f_1
 			seen_1 = true
 		case "packages":
-			f_2, err_3 := ergoReadSlice_55(env, r)
+			f_2, err_3 := ergoReadSlice_56(env, r)
 			if err_3 != nil {
 				return *new(Tables), err_3
 			}
@@ -7408,7 +7628,7 @@ func ergoReadTables_1(env *Env, r Reader_1) (Tables, error) {
 	return out, nil
 }
 
-func ergoReadExtent_1(env *Env, r Reader_1) (Extent, error) {
+func ergoReadExtent_1(env *Env, r reader) (Extent, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(Extent), err
 	}
@@ -7468,7 +7688,7 @@ func ergoReadExtent_1(env *Env, r Reader_1) (Extent, error) {
 	return out, nil
 }
 
-func ergoReadSlice_47(env *Env, r Reader_1) ([]Extent, error) {
+func ergoReadSlice_48(env *Env, r reader) ([]Extent, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]Extent), err
 	}
@@ -7484,7 +7704,7 @@ func ergoReadSlice_47(env *Env, r Reader_1) ([]Extent, error) {
 	return out, nil
 }
 
-func ergoReadEdit_1(env *Env, r Reader_1) (Edit, error) {
+func ergoReadEdit_1(env *Env, r reader) (Edit, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(Edit), err
 	}
@@ -7544,7 +7764,7 @@ func ergoReadEdit_1(env *Env, r Reader_1) (Edit, error) {
 	return out, nil
 }
 
-func ergoReadSlice_46(env *Env, r Reader_1) ([]Edit, error) {
+func ergoReadSlice_47(env *Env, r reader) ([]Edit, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]Edit), err
 	}
@@ -7560,7 +7780,7 @@ func ergoReadSlice_46(env *Env, r Reader_1) ([]Edit, error) {
 	return out, nil
 }
 
-func ergoReadDiagnostic_1(env *Env, r Reader_1) (Diagnostic, error) {
+func ergoReadDiagnostic_1(env *Env, r reader) (Diagnostic, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(Diagnostic), err
 	}
@@ -7609,7 +7829,7 @@ func ergoReadDiagnostic_1(env *Env, r Reader_1) (Diagnostic, error) {
 			out.Column = f_4
 			seen_4 = true
 		case "fix":
-			f_5, err_6 := ergoReadSlice_46(env, r)
+			f_5, err_6 := ergoReadSlice_47(env, r)
 			if err_6 != nil {
 				return *new(Diagnostic), err_6
 			}
@@ -7641,7 +7861,7 @@ func ergoReadDiagnostic_1(env *Env, r Reader_1) (Diagnostic, error) {
 	return out, nil
 }
 
-func ergoReadSlice_45(env *Env, r Reader_1) ([]Diagnostic, error) {
+func ergoReadSlice_46(env *Env, r reader) ([]Diagnostic, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]Diagnostic), err
 	}
@@ -7657,7 +7877,7 @@ func ergoReadSlice_45(env *Env, r Reader_1) ([]Diagnostic, error) {
 	return out, nil
 }
 
-func ergoReadBind_1(env *Env, r Reader_1) (Bind, error) {
+func ergoReadBind_1(env *Env, r reader) (Bind, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(Bind), err
 	}
@@ -7695,7 +7915,7 @@ func ergoReadBind_1(env *Env, r Reader_1) (Bind, error) {
 	return out, nil
 }
 
-func ergoReadSlice_39(env *Env, r Reader_1) ([]Bind, error) {
+func ergoReadSlice_40(env *Env, r reader) ([]Bind, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]Bind), err
 	}
@@ -7711,7 +7931,7 @@ func ergoReadSlice_39(env *Env, r Reader_1) ([]Bind, error) {
 	return out, nil
 }
 
-func ergoReadReport_1(env *Env, r Reader_1) (Report, error) {
+func ergoReadReport_1(env *Env, r reader) (Report, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(Report), err
 	}
@@ -7727,14 +7947,14 @@ func ergoReadReport_1(env *Env, r Reader_1) (Report, error) {
 			out.Tables = f
 			seen = true
 		case "extents":
-			f_1, err_2 := ergoReadSlice_47(env, r)
+			f_1, err_2 := ergoReadSlice_48(env, r)
 			if err_2 != nil {
 				return *new(Report), err_2
 			}
 			out.Extents = f_1
 			seen_1 = true
 		case "diagnostics":
-			f_2, err_3 := ergoReadSlice_45(env, r)
+			f_2, err_3 := ergoReadSlice_46(env, r)
 			if err_3 != nil {
 				return *new(Report), err_3
 			}
@@ -7749,14 +7969,14 @@ func ergoReadReport_1(env *Env, r Reader_1) (Report, error) {
 			out.Code = f_3
 			seen_3 = true
 		case "binds":
-			f_4, err_5 := ergoReadSlice_39(env, r)
+			f_4, err_5 := ergoReadSlice_40(env, r)
 			if err_5 != nil {
 				return *new(Report), err_5
 			}
 			out.Binds = f_4
 			seen_4 = true
 		case "workspace":
-			f_5, err_6 := ergoReadSlice_69(env, r)
+			f_5, err_6 := ergoReadSlice_70(env, r)
 			if err_6 != nil {
 				return *new(Report), err_6
 			}
@@ -7788,7 +8008,7 @@ func ergoReadReport_1(env *Env, r Reader_1) (Report, error) {
 	return out, nil
 }
 
-func ergoReadreply_1(env *Env, r Reader_1) (reply, error) {
+func ergoReadreply_1(env *Env, r reader) (reply, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(reply), err
 	}
@@ -7866,7 +8086,7 @@ func ergoReadreply_1(env *Env, r Reader_1) (reply, error) {
 	return *new(reply), WireUnknownTag{Path: (r).Path(env), Tag: tag_1}
 }
 
-func ergoReadDecl_2(env *Env, r Stream_1) (Decl, error) {
+func ergoReadDecl_2(env *Env, r queryReader) (Decl, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(Decl), err
 	}
@@ -7970,7 +8190,7 @@ func ergoReadDecl_2(env *Env, r Stream_1) (Decl, error) {
 	return out, nil
 }
 
-func ergoReadSlice_79(env *Env, r Stream_1) ([]Decl, error) {
+func ergoReadSlice_80(env *Env, r queryReader) ([]Decl, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]Decl), err
 	}
@@ -7986,7 +8206,7 @@ func ergoReadSlice_79(env *Env, r Stream_1) ([]Decl, error) {
 	return out, nil
 }
 
-func ergoReadSite_2(env *Env, r Stream_1) (Site, error) {
+func ergoReadSite_2(env *Env, r queryReader) (Site, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(Site), err
 	}
@@ -8079,7 +8299,7 @@ func ergoReadSite_2(env *Env, r Stream_1) (Site, error) {
 	return out, nil
 }
 
-func ergoReadSlice_94(env *Env, r Stream_1) ([]Site, error) {
+func ergoReadSlice_95(env *Env, r queryReader) ([]Site, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]Site), err
 	}
@@ -8095,7 +8315,7 @@ func ergoReadSlice_94(env *Env, r Stream_1) ([]Site, error) {
 	return out, nil
 }
 
-func ergoReadSlice_104(env *Env, r Stream_1) ([]string, error) {
+func ergoReadSlice_105(env *Env, r queryReader) ([]string, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]string), err
 	}
@@ -8112,7 +8332,7 @@ func ergoReadSlice_104(env *Env, r Stream_1) ([]string, error) {
 	return out, nil
 }
 
-func ergoReadSlice_99(env *Env, r Stream_1) ([]int, error) {
+func ergoReadSlice_100(env *Env, r queryReader) ([]int, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]int), err
 	}
@@ -8129,7 +8349,7 @@ func ergoReadSlice_99(env *Env, r Stream_1) ([]int, error) {
 	return out, nil
 }
 
-func ergoReadContract_2(env *Env, r Stream_1) (Contract, error) {
+func ergoReadContract_2(env *Env, r queryReader) (Contract, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(Contract), err
 	}
@@ -8154,7 +8374,7 @@ func ergoReadContract_2(env *Env, r Stream_1) (Contract, error) {
 			out.Signature = f_1
 			seen_1 = true
 		case "typeParameters":
-			f_2, err_3 := ergoReadSlice_104(env, r)
+			f_2, err_3 := ergoReadSlice_105(env, r)
 			if err_3 != nil {
 				return *new(Contract), err_3
 			}
@@ -8177,14 +8397,14 @@ func ergoReadContract_2(env *Env, r Stream_1) (Contract, error) {
 			out.Needs = f_4
 			seen_4 = true
 		case "takes":
-			f_5, err_6 := ergoReadSlice_104(env, r)
+			f_5, err_6 := ergoReadSlice_105(env, r)
 			if err_6 != nil {
 				return *new(Contract), err_6
 			}
 			out.Takes = f_5
 			seen_5 = true
 		case "takesParameters":
-			f_6, err_7 := ergoReadSlice_99(env, r)
+			f_6, err_7 := ergoReadSlice_100(env, r)
 			if err_7 != nil {
 				return *new(Contract), err_7
 			}
@@ -8207,7 +8427,7 @@ func ergoReadContract_2(env *Env, r Stream_1) (Contract, error) {
 			out.TakesInferred = f_8
 			seen_8 = true
 		case "own":
-			f_9, err_10 := ergoReadSlice_104(env, r)
+			f_9, err_10 := ergoReadSlice_105(env, r)
 			if err_10 != nil {
 				return *new(Contract), err_10
 			}
@@ -8251,7 +8471,7 @@ func ergoReadContract_2(env *Env, r Stream_1) (Contract, error) {
 	return out, nil
 }
 
-func ergoReadSlice_78(env *Env, r Stream_1) ([]Contract, error) {
+func ergoReadSlice_79(env *Env, r queryReader) ([]Contract, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]Contract), err
 	}
@@ -8267,7 +8487,7 @@ func ergoReadSlice_78(env *Env, r Stream_1) ([]Contract, error) {
 	return out, nil
 }
 
-func ergoReadBinding_2(env *Env, r Stream_1) (Binding, error) {
+func ergoReadBinding_2(env *Env, r queryReader) (Binding, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(Binding), err
 	}
@@ -8305,7 +8525,7 @@ func ergoReadBinding_2(env *Env, r Stream_1) (Binding, error) {
 	return out, nil
 }
 
-func ergoReadSlice_75(env *Env, r Stream_1) ([]Binding, error) {
+func ergoReadSlice_76(env *Env, r queryReader) ([]Binding, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]Binding), err
 	}
@@ -8321,7 +8541,7 @@ func ergoReadSlice_75(env *Env, r Stream_1) ([]Binding, error) {
 	return out, nil
 }
 
-func ergoReadCall_2(env *Env, r Stream_1) (Call, error) {
+func ergoReadCall_2(env *Env, r queryReader) (Call, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(Call), err
 	}
@@ -8370,35 +8590,35 @@ func ergoReadCall_2(env *Env, r Stream_1) (Call, error) {
 			out.Column = f_4
 			seen_4 = true
 		case "brings":
-			f_5, err_6 := ergoReadSlice_104(env, r)
+			f_5, err_6 := ergoReadSlice_105(env, r)
 			if err_6 != nil {
 				return *new(Call), err_6
 			}
 			out.Brings = f_5
 			seen_5 = true
 		case "discharged":
-			f_6, err_7 := ergoReadSlice_104(env, r)
+			f_6, err_7 := ergoReadSlice_105(env, r)
 			if err_7 != nil {
 				return *new(Call), err_7
 			}
 			out.Discharged = f_6
 			seen_6 = true
 		case "bound":
-			f_7, err_8 := ergoReadSlice_75(env, r)
+			f_7, err_8 := ergoReadSlice_76(env, r)
 			if err_8 != nil {
 				return *new(Call), err_8
 			}
 			out.Bound = f_7
 			seen_7 = true
 		case "raises":
-			f_8, err_9 := ergoReadSlice_104(env, r)
+			f_8, err_9 := ergoReadSlice_105(env, r)
 			if err_9 != nil {
 				return *new(Call), err_9
 			}
 			out.Raises = f_8
 			seen_8 = true
 		case "caught":
-			f_9, err_10 := ergoReadSlice_104(env, r)
+			f_9, err_10 := ergoReadSlice_105(env, r)
 			if err_10 != nil {
 				return *new(Call), err_10
 			}
@@ -8442,7 +8662,7 @@ func ergoReadCall_2(env *Env, r Stream_1) (Call, error) {
 	return out, nil
 }
 
-func ergoReadSlice_76(env *Env, r Stream_1) ([]Call, error) {
+func ergoReadSlice_77(env *Env, r queryReader) ([]Call, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]Call), err
 	}
@@ -8458,7 +8678,7 @@ func ergoReadSlice_76(env *Env, r Stream_1) ([]Call, error) {
 	return out, nil
 }
 
-func ergoReadNeed_2(env *Env, r Stream_1) (Need, error) {
+func ergoReadNeed_2(env *Env, r queryReader) (Need, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(Need), err
 	}
@@ -8496,7 +8716,7 @@ func ergoReadNeed_2(env *Env, r Stream_1) (Need, error) {
 	return out, nil
 }
 
-func ergoReadSlice_89(env *Env, r Stream_1) ([]Need, error) {
+func ergoReadSlice_90(env *Env, r queryReader) ([]Need, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]Need), err
 	}
@@ -8512,7 +8732,7 @@ func ergoReadSlice_89(env *Env, r Stream_1) ([]Need, error) {
 	return out, nil
 }
 
-func ergoReadFailing_2(env *Env, r Stream_1) (Failing, error) {
+func ergoReadFailing_2(env *Env, r queryReader) (Failing, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(Failing), err
 	}
@@ -8550,7 +8770,7 @@ func ergoReadFailing_2(env *Env, r Stream_1) (Failing, error) {
 	return out, nil
 }
 
-func ergoReadSlice_83(env *Env, r Stream_1) ([]Failing, error) {
+func ergoReadSlice_84(env *Env, r queryReader) ([]Failing, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]Failing), err
 	}
@@ -8566,7 +8786,7 @@ func ergoReadSlice_83(env *Env, r Stream_1) ([]Failing, error) {
 	return out, nil
 }
 
-func ergoReadPlace_2(env *Env, r Stream_1) (Place, error) {
+func ergoReadPlace_2(env *Env, r queryReader) (Place, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(Place), err
 	}
@@ -8615,7 +8835,7 @@ func ergoReadPlace_2(env *Env, r Stream_1) (Place, error) {
 	return out, nil
 }
 
-func ergoReadTransition_2(env *Env, r Stream_1) (Transition, error) {
+func ergoReadTransition_2(env *Env, r queryReader) (Transition, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(Transition), err
 	}
@@ -8663,7 +8883,7 @@ func ergoReadTransition_2(env *Env, r Stream_1) (Transition, error) {
 	return out, nil
 }
 
-func ergoReadSlice_97(env *Env, r Stream_1) ([]Transition, error) {
+func ergoReadSlice_98(env *Env, r queryReader) ([]Transition, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]Transition), err
 	}
@@ -8679,7 +8899,7 @@ func ergoReadSlice_97(env *Env, r Stream_1) ([]Transition, error) {
 	return out, nil
 }
 
-func ergoReadAlt_2(env *Env, r Stream_1) (Alt, error) {
+func ergoReadAlt_2(env *Env, r queryReader) (Alt, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(Alt), err
 	}
@@ -8688,7 +8908,7 @@ func ergoReadAlt_2(env *Env, r Stream_1) (Alt, error) {
 	for (r).More(env) {
 		switch (r).Key(env) {
 		case "states":
-			f, err_1 := ergoReadSlice_104(env, r)
+			f, err_1 := ergoReadSlice_105(env, r)
 			if err_1 != nil {
 				return *new(Alt), err_1
 			}
@@ -8703,7 +8923,7 @@ func ergoReadAlt_2(env *Env, r Stream_1) (Alt, error) {
 			out.AnyState = f_1
 			seen_1 = true
 		case "signals":
-			f_2, err_3 := ergoReadSlice_104(env, r)
+			f_2, err_3 := ergoReadSlice_105(env, r)
 			if err_3 != nil {
 				return *new(Alt), err_3
 			}
@@ -8748,7 +8968,7 @@ func ergoReadAlt_2(env *Env, r Stream_1) (Alt, error) {
 	return out, nil
 }
 
-func ergoReadSlice_71(env *Env, r Stream_1) ([]Alt, error) {
+func ergoReadSlice_72(env *Env, r queryReader) ([]Alt, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]Alt), err
 	}
@@ -8764,7 +8984,7 @@ func ergoReadSlice_71(env *Env, r Stream_1) ([]Alt, error) {
 	return out, nil
 }
 
-func ergoReadArm_2(env *Env, r Stream_1) (Arm, error) {
+func ergoReadArm_2(env *Env, r queryReader) (Arm, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(Arm), err
 	}
@@ -8780,7 +9000,7 @@ func ergoReadArm_2(env *Env, r Stream_1) (Arm, error) {
 			out.At = f
 			seen = true
 		case "states":
-			f_1, err_2 := ergoReadSlice_104(env, r)
+			f_1, err_2 := ergoReadSlice_105(env, r)
 			if err_2 != nil {
 				return *new(Arm), err_2
 			}
@@ -8795,7 +9015,7 @@ func ergoReadArm_2(env *Env, r Stream_1) (Arm, error) {
 			out.AnyState = f_2
 			seen_2 = true
 		case "signals":
-			f_3, err_4 := ergoReadSlice_104(env, r)
+			f_3, err_4 := ergoReadSlice_105(env, r)
 			if err_4 != nil {
 				return *new(Arm), err_4
 			}
@@ -8818,14 +9038,14 @@ func ergoReadArm_2(env *Env, r Stream_1) (Arm, error) {
 			out.Partial = f_5
 			seen_5 = true
 		case "edges":
-			f_6, err_7 := ergoReadSlice_97(env, r)
+			f_6, err_7 := ergoReadSlice_98(env, r)
 			if err_7 != nil {
 				return *new(Arm), err_7
 			}
 			out.Edges = f_6
 			seen_6 = true
 		case "alts":
-			f_7, err_8 := ergoReadSlice_71(env, r)
+			f_7, err_8 := ergoReadSlice_72(env, r)
 			if err_8 != nil {
 				return *new(Arm), err_8
 			}
@@ -8863,7 +9083,7 @@ func ergoReadArm_2(env *Env, r Stream_1) (Arm, error) {
 	return out, nil
 }
 
-func ergoReadSlice_73(env *Env, r Stream_1) ([]Arm, error) {
+func ergoReadSlice_74(env *Env, r queryReader) ([]Arm, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]Arm), err
 	}
@@ -8879,7 +9099,7 @@ func ergoReadSlice_73(env *Env, r Stream_1) ([]Arm, error) {
 	return out, nil
 }
 
-func ergoReadTimer_2(env *Env, r Stream_1) (Timer, error) {
+func ergoReadTimer_2(env *Env, r queryReader) (Timer, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(Timer), err
 	}
@@ -8927,7 +9147,7 @@ func ergoReadTimer_2(env *Env, r Stream_1) (Timer, error) {
 	return out, nil
 }
 
-func ergoReadSlice_96(env *Env, r Stream_1) ([]Timer, error) {
+func ergoReadSlice_97(env *Env, r queryReader) ([]Timer, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]Timer), err
 	}
@@ -8943,7 +9163,7 @@ func ergoReadSlice_96(env *Env, r Stream_1) ([]Timer, error) {
 	return out, nil
 }
 
-func ergoReadSlice_92(env *Env, r Stream_1) ([]Place, error) {
+func ergoReadSlice_93(env *Env, r queryReader) ([]Place, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]Place), err
 	}
@@ -8959,7 +9179,7 @@ func ergoReadSlice_92(env *Env, r Stream_1) ([]Place, error) {
 	return out, nil
 }
 
-func ergoReadMachineGraph_2(env *Env, r Stream_1) (MachineGraph, error) {
+func ergoReadMachineGraph_2(env *Env, r queryReader) (MachineGraph, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(MachineGraph), err
 	}
@@ -8984,14 +9204,14 @@ func ergoReadMachineGraph_2(env *Env, r Stream_1) (MachineGraph, error) {
 			out.Name = f_1
 			seen_1 = true
 		case "states":
-			f_2, err_3 := ergoReadSlice_104(env, r)
+			f_2, err_3 := ergoReadSlice_105(env, r)
 			if err_3 != nil {
 				return *new(MachineGraph), err_3
 			}
 			out.States = f_2
 			seen_2 = true
 		case "signals":
-			f_3, err_4 := ergoReadSlice_104(env, r)
+			f_3, err_4 := ergoReadSlice_105(env, r)
 			if err_4 != nil {
 				return *new(MachineGraph), err_4
 			}
@@ -9006,35 +9226,35 @@ func ergoReadMachineGraph_2(env *Env, r Stream_1) (MachineGraph, error) {
 			out.Initial = f_4
 			seen_4 = true
 		case "arms":
-			f_5, err_6 := ergoReadSlice_73(env, r)
+			f_5, err_6 := ergoReadSlice_74(env, r)
 			if err_6 != nil {
 				return *new(MachineGraph), err_6
 			}
 			out.Arms = f_5
 			seen_5 = true
 		case "timers":
-			f_6, err_7 := ergoReadSlice_96(env, r)
+			f_6, err_7 := ergoReadSlice_97(env, r)
 			if err_7 != nil {
 				return *new(MachineGraph), err_7
 			}
 			out.Timers = f_6
 			seen_6 = true
 		case "work":
-			f_7, err_8 := ergoReadSlice_92(env, r)
+			f_7, err_8 := ergoReadSlice_93(env, r)
 			if err_8 != nil {
 				return *new(MachineGraph), err_8
 			}
 			out.Work = f_7
 			seen_7 = true
 		case "exit":
-			f_8, err_9 := ergoReadSlice_92(env, r)
+			f_8, err_9 := ergoReadSlice_93(env, r)
 			if err_9 != nil {
 				return *new(MachineGraph), err_9
 			}
 			out.Exit = f_8
 			seen_8 = true
 		case "unsure":
-			f_9, err_10 := ergoReadSlice_104(env, r)
+			f_9, err_10 := ergoReadSlice_105(env, r)
 			if err_10 != nil {
 				return *new(MachineGraph), err_10
 			}
@@ -9078,7 +9298,7 @@ func ergoReadMachineGraph_2(env *Env, r Stream_1) (MachineGraph, error) {
 	return out, nil
 }
 
-func ergoReadSlice_87(env *Env, r Stream_1) ([]MachineGraph, error) {
+func ergoReadSlice_88(env *Env, r queryReader) ([]MachineGraph, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]MachineGraph), err
 	}
@@ -9094,7 +9314,7 @@ func ergoReadSlice_87(env *Env, r Stream_1) ([]MachineGraph, error) {
 	return out, nil
 }
 
-func ergoReadPackage_2(env *Env, r Stream_1) (Package, error) {
+func ergoReadPackage_2(env *Env, r queryReader) (Package, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(Package), err
 	}
@@ -9127,49 +9347,49 @@ func ergoReadPackage_2(env *Env, r Stream_1) (Package, error) {
 			out.Diagnostics = f_2
 			seen_2 = true
 		case "decls":
-			f_3, err_4 := ergoReadSlice_79(env, r)
+			f_3, err_4 := ergoReadSlice_80(env, r)
 			if err_4 != nil {
 				return *new(Package), err_4
 			}
 			out.Decls = f_3
 			seen_3 = true
 		case "sites":
-			f_4, err_5 := ergoReadSlice_94(env, r)
+			f_4, err_5 := ergoReadSlice_95(env, r)
 			if err_5 != nil {
 				return *new(Package), err_5
 			}
 			out.Sites = f_4
 			seen_4 = true
 		case "contracts":
-			f_5, err_6 := ergoReadSlice_78(env, r)
+			f_5, err_6 := ergoReadSlice_79(env, r)
 			if err_6 != nil {
 				return *new(Package), err_6
 			}
 			out.Contracts = f_5
 			seen_5 = true
 		case "calls":
-			f_6, err_7 := ergoReadSlice_76(env, r)
+			f_6, err_7 := ergoReadSlice_77(env, r)
 			if err_7 != nil {
 				return *new(Package), err_7
 			}
 			out.Calls = f_6
 			seen_6 = true
 		case "needs":
-			f_7, err_8 := ergoReadSlice_89(env, r)
+			f_7, err_8 := ergoReadSlice_90(env, r)
 			if err_8 != nil {
 				return *new(Package), err_8
 			}
 			out.Needs = f_7
 			seen_7 = true
 		case "fails":
-			f_8, err_9 := ergoReadSlice_83(env, r)
+			f_8, err_9 := ergoReadSlice_84(env, r)
 			if err_9 != nil {
 				return *new(Package), err_9
 			}
 			out.Fails = f_8
 			seen_8 = true
 		case "machines":
-			f_9, err_10 := ergoReadSlice_87(env, r)
+			f_9, err_10 := ergoReadSlice_88(env, r)
 			if err_10 != nil {
 				return *new(Package), err_10
 			}
@@ -9213,7 +9433,7 @@ func ergoReadPackage_2(env *Env, r Stream_1) (Package, error) {
 	return out, nil
 }
 
-func ergoReadSlice_90(env *Env, r Stream_1) ([]Package, error) {
+func ergoReadSlice_91(env *Env, r queryReader) ([]Package, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]Package), err
 	}
@@ -9229,7 +9449,7 @@ func ergoReadSlice_90(env *Env, r Stream_1) ([]Package, error) {
 	return out, nil
 }
 
-func ergoReadTables_2(env *Env, r Stream_1) (Tables, error) {
+func ergoReadTables_2(env *Env, r queryReader) (Tables, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(Tables), err
 	}
@@ -9254,7 +9474,7 @@ func ergoReadTables_2(env *Env, r Stream_1) (Tables, error) {
 			out.Root = f_1
 			seen_1 = true
 		case "packages":
-			f_2, err_3 := ergoReadSlice_90(env, r)
+			f_2, err_3 := ergoReadSlice_91(env, r)
 			if err_3 != nil {
 				return *new(Tables), err_3
 			}
@@ -9277,7 +9497,7 @@ func ergoReadTables_2(env *Env, r Stream_1) (Tables, error) {
 	return out, nil
 }
 
-func ergoReadExtent_2(env *Env, r Stream_1) (Extent, error) {
+func ergoReadExtent_2(env *Env, r queryReader) (Extent, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(Extent), err
 	}
@@ -9337,7 +9557,7 @@ func ergoReadExtent_2(env *Env, r Stream_1) (Extent, error) {
 	return out, nil
 }
 
-func ergoReadSlice_82(env *Env, r Stream_1) ([]Extent, error) {
+func ergoReadSlice_83(env *Env, r queryReader) ([]Extent, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]Extent), err
 	}
@@ -9353,7 +9573,7 @@ func ergoReadSlice_82(env *Env, r Stream_1) ([]Extent, error) {
 	return out, nil
 }
 
-func ergoReadEdit_2(env *Env, r Stream_1) (Edit, error) {
+func ergoReadEdit_2(env *Env, r queryReader) (Edit, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(Edit), err
 	}
@@ -9413,7 +9633,7 @@ func ergoReadEdit_2(env *Env, r Stream_1) (Edit, error) {
 	return out, nil
 }
 
-func ergoReadSlice_81(env *Env, r Stream_1) ([]Edit, error) {
+func ergoReadSlice_82(env *Env, r queryReader) ([]Edit, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]Edit), err
 	}
@@ -9429,7 +9649,7 @@ func ergoReadSlice_81(env *Env, r Stream_1) ([]Edit, error) {
 	return out, nil
 }
 
-func ergoReadDiagnostic_2(env *Env, r Stream_1) (Diagnostic, error) {
+func ergoReadDiagnostic_2(env *Env, r queryReader) (Diagnostic, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(Diagnostic), err
 	}
@@ -9478,7 +9698,7 @@ func ergoReadDiagnostic_2(env *Env, r Stream_1) (Diagnostic, error) {
 			out.Column = f_4
 			seen_4 = true
 		case "fix":
-			f_5, err_6 := ergoReadSlice_81(env, r)
+			f_5, err_6 := ergoReadSlice_82(env, r)
 			if err_6 != nil {
 				return *new(Diagnostic), err_6
 			}
@@ -9510,7 +9730,7 @@ func ergoReadDiagnostic_2(env *Env, r Stream_1) (Diagnostic, error) {
 	return out, nil
 }
 
-func ergoReadSlice_80(env *Env, r Stream_1) ([]Diagnostic, error) {
+func ergoReadSlice_81(env *Env, r queryReader) ([]Diagnostic, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]Diagnostic), err
 	}
@@ -9526,7 +9746,7 @@ func ergoReadSlice_80(env *Env, r Stream_1) ([]Diagnostic, error) {
 	return out, nil
 }
 
-func ergoReadBind_2(env *Env, r Stream_1) (Bind, error) {
+func ergoReadBind_2(env *Env, r queryReader) (Bind, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(Bind), err
 	}
@@ -9564,7 +9784,7 @@ func ergoReadBind_2(env *Env, r Stream_1) (Bind, error) {
 	return out, nil
 }
 
-func ergoReadSlice_74(env *Env, r Stream_1) ([]Bind, error) {
+func ergoReadSlice_75(env *Env, r queryReader) ([]Bind, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]Bind), err
 	}
@@ -9580,7 +9800,7 @@ func ergoReadSlice_74(env *Env, r Stream_1) ([]Bind, error) {
 	return out, nil
 }
 
-func ergoReadReport_2(env *Env, r Stream_1) (Report, error) {
+func ergoReadReport_2(env *Env, r queryReader) (Report, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(Report), err
 	}
@@ -9596,14 +9816,14 @@ func ergoReadReport_2(env *Env, r Stream_1) (Report, error) {
 			out.Tables = f
 			seen = true
 		case "extents":
-			f_1, err_2 := ergoReadSlice_82(env, r)
+			f_1, err_2 := ergoReadSlice_83(env, r)
 			if err_2 != nil {
 				return *new(Report), err_2
 			}
 			out.Extents = f_1
 			seen_1 = true
 		case "diagnostics":
-			f_2, err_3 := ergoReadSlice_80(env, r)
+			f_2, err_3 := ergoReadSlice_81(env, r)
 			if err_3 != nil {
 				return *new(Report), err_3
 			}
@@ -9618,14 +9838,14 @@ func ergoReadReport_2(env *Env, r Stream_1) (Report, error) {
 			out.Code = f_3
 			seen_3 = true
 		case "binds":
-			f_4, err_5 := ergoReadSlice_74(env, r)
+			f_4, err_5 := ergoReadSlice_75(env, r)
 			if err_5 != nil {
 				return *new(Report), err_5
 			}
 			out.Binds = f_4
 			seen_4 = true
 		case "workspace":
-			f_5, err_6 := ergoReadSlice_104(env, r)
+			f_5, err_6 := ergoReadSlice_105(env, r)
 			if err_6 != nil {
 				return *new(Report), err_6
 			}
@@ -9657,7 +9877,7 @@ func ergoReadReport_2(env *Env, r Stream_1) (Report, error) {
 	return out, nil
 }
 
-func ergoReadreply_2(env *Env, r Stream_1) (reply, error) {
+func ergoReadreply_2(env *Env, r queryReader) (reply, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(reply), err
 	}
@@ -9673,6 +9893,3744 @@ func ergoReadreply_2(env *Env, r Stream_1) (reply, error) {
 			switch (r).Key(env) {
 			case "report":
 				f, err_2 := ergoReadReport_2(env, r)
+				if err_2 != nil {
+					return *new(reply), err_2
+				}
+				out.Report = f
+				seen = true
+			default:
+				(r).Skip(env)
+			}
+		}
+		(r).End(env)
+		if !seen {
+			return *new(reply), WireMissingField{Path: (r).Path(env), Field: "report"}
+		}
+		return out, nil
+	case "replyText":
+		var out_1 replyText
+		var seen_1 bool
+		for (r).More(env) {
+			switch (r).Key(env) {
+			case "text":
+				raw_1, err_3 := (r).String(env)
+				if err_3 != nil {
+					return *new(reply), err_3
+				}
+				f_1 := string(raw_1)
+				out_1.Text = f_1
+				seen_1 = true
+			default:
+				(r).Skip(env)
+			}
+		}
+		(r).End(env)
+		if !seen_1 {
+			return *new(reply), WireMissingField{Path: (r).Path(env), Field: "text"}
+		}
+		return out_1, nil
+	case "replyFailed":
+		var out_2 replyFailed
+		var seen_2 bool
+		for (r).More(env) {
+			switch (r).Key(env) {
+			case "reason":
+				raw_2, err_4 := (r).String(env)
+				if err_4 != nil {
+					return *new(reply), err_4
+				}
+				f_2 := string(raw_2)
+				out_2.Reason = f_2
+				seen_2 = true
+			default:
+				(r).Skip(env)
+			}
+		}
+		(r).End(env)
+		if !seen_2 {
+			return *new(reply), WireMissingField{Path: (r).Path(env), Field: "reason"}
+		}
+		return out_2, nil
+	}
+	return *new(reply), WireUnknownTag{Path: (r).Path(env), Tag: tag_1}
+}
+
+func ergoReadDecl_3(env *Env, r Reader_1) (Decl, error) {
+	if err := (r).BeginObject(env); err != nil {
+		return *new(Decl), err
+	}
+	var out Decl
+	var seen, seen_1, seen_2, seen_3, seen_4, seen_5, seen_6, seen_7 bool
+	for (r).More(env) {
+		switch (r).Key(env) {
+		case "handle":
+			raw_1, err_1 := (r).String(env)
+			if err_1 != nil {
+				return *new(Decl), err_1
+			}
+			f := string(raw_1)
+			out.Handle = f
+			seen = true
+		case "kind":
+			raw_2, err_2 := (r).String(env)
+			if err_2 != nil {
+				return *new(Decl), err_2
+			}
+			f_1 := string(raw_2)
+			out.Kind = f_1
+			seen_1 = true
+		case "name":
+			raw_3, err_3 := (r).String(env)
+			if err_3 != nil {
+				return *new(Decl), err_3
+			}
+			f_2 := string(raw_3)
+			out.Name = f_2
+			seen_2 = true
+		case "package":
+			raw_4, err_4 := (r).String(env)
+			if err_4 != nil {
+				return *new(Decl), err_4
+			}
+			f_3 := string(raw_4)
+			out.Package = f_3
+			seen_3 = true
+		case "exported":
+			raw_5, err_5 := (r).Bool(env)
+			if err_5 != nil {
+				return *new(Decl), err_5
+			}
+			f_4 := bool(raw_5)
+			out.Exported = f_4
+			seen_4 = true
+		case "file":
+			raw_6, err_6 := (r).String(env)
+			if err_6 != nil {
+				return *new(Decl), err_6
+			}
+			f_5 := string(raw_6)
+			out.File = f_5
+			seen_5 = true
+		case "line":
+			raw_7, err_7 := (r).Int(env)
+			if err_7 != nil {
+				return *new(Decl), err_7
+			}
+			f_6 := int(raw_7)
+			out.Line = f_6
+			seen_6 = true
+		case "column":
+			raw_8, err_8 := (r).Int(env)
+			if err_8 != nil {
+				return *new(Decl), err_8
+			}
+			f_7 := int(raw_8)
+			out.Column = f_7
+			seen_7 = true
+		default:
+			(r).Skip(env)
+		}
+	}
+	(r).End(env)
+	if !seen {
+		return *new(Decl), WireMissingField{Path: (r).Path(env), Field: "handle"}
+	}
+	if !seen_1 {
+		return *new(Decl), WireMissingField{Path: (r).Path(env), Field: "kind"}
+	}
+	if !seen_2 {
+		return *new(Decl), WireMissingField{Path: (r).Path(env), Field: "name"}
+	}
+	if !seen_3 {
+		return *new(Decl), WireMissingField{Path: (r).Path(env), Field: "package"}
+	}
+	if !seen_4 {
+		return *new(Decl), WireMissingField{Path: (r).Path(env), Field: "exported"}
+	}
+	if !seen_5 {
+		return *new(Decl), WireMissingField{Path: (r).Path(env), Field: "file"}
+	}
+	if !seen_6 {
+		return *new(Decl), WireMissingField{Path: (r).Path(env), Field: "line"}
+	}
+	if !seen_7 {
+		return *new(Decl), WireMissingField{Path: (r).Path(env), Field: "column"}
+	}
+	return out, nil
+}
+
+func ergoReadSlice_115(env *Env, r Reader_1) ([]Decl, error) {
+	if err := (r).BeginList(env); err != nil {
+		return *new([]Decl), err
+	}
+	out := []Decl{}
+	for (r).More(env) {
+		e, err_1 := ergoReadDecl_3(env, r)
+		if err_1 != nil {
+			return *new([]Decl), err_1
+		}
+		out = append(out, e)
+	}
+	(r).End(env)
+	return out, nil
+}
+
+func ergoReadSite_3(env *Env, r Reader_1) (Site, error) {
+	if err := (r).BeginObject(env); err != nil {
+		return *new(Site), err
+	}
+	var out Site
+	var seen, seen_1, seen_2, seen_3, seen_4, seen_5, seen_6 bool
+	for (r).More(env) {
+		switch (r).Key(env) {
+		case "symbol":
+			raw_1, err_1 := (r).String(env)
+			if err_1 != nil {
+				return *new(Site), err_1
+			}
+			f := string(raw_1)
+			out.Symbol = f
+			seen = true
+		case "kind":
+			raw_2, err_2 := (r).String(env)
+			if err_2 != nil {
+				return *new(Site), err_2
+			}
+			f_1 := string(raw_2)
+			out.Kind = f_1
+			seen_1 = true
+		case "package":
+			raw_3, err_3 := (r).String(env)
+			if err_3 != nil {
+				return *new(Site), err_3
+			}
+			f_2 := string(raw_3)
+			out.Package = f_2
+			seen_2 = true
+		case "file":
+			raw_4, err_4 := (r).String(env)
+			if err_4 != nil {
+				return *new(Site), err_4
+			}
+			f_3 := string(raw_4)
+			out.File = f_3
+			seen_3 = true
+		case "line":
+			raw_5, err_5 := (r).Int(env)
+			if err_5 != nil {
+				return *new(Site), err_5
+			}
+			f_4 := int(raw_5)
+			out.Line = f_4
+			seen_4 = true
+		case "column":
+			raw_6, err_6 := (r).Int(env)
+			if err_6 != nil {
+				return *new(Site), err_6
+			}
+			f_5 := int(raw_6)
+			out.Column = f_5
+			seen_5 = true
+		case "in":
+			raw_7, err_7 := (r).String(env)
+			if err_7 != nil {
+				return *new(Site), err_7
+			}
+			f_6 := string(raw_7)
+			out.In = f_6
+			seen_6 = true
+		default:
+			(r).Skip(env)
+		}
+	}
+	(r).End(env)
+	if !seen {
+		return *new(Site), WireMissingField{Path: (r).Path(env), Field: "symbol"}
+	}
+	if !seen_1 {
+		return *new(Site), WireMissingField{Path: (r).Path(env), Field: "kind"}
+	}
+	if !seen_2 {
+		return *new(Site), WireMissingField{Path: (r).Path(env), Field: "package"}
+	}
+	if !seen_3 {
+		return *new(Site), WireMissingField{Path: (r).Path(env), Field: "file"}
+	}
+	if !seen_4 {
+		return *new(Site), WireMissingField{Path: (r).Path(env), Field: "line"}
+	}
+	if !seen_5 {
+		return *new(Site), WireMissingField{Path: (r).Path(env), Field: "column"}
+	}
+	if !seen_6 {
+		return *new(Site), WireMissingField{Path: (r).Path(env), Field: "in"}
+	}
+	return out, nil
+}
+
+func ergoReadSlice_130(env *Env, r Reader_1) ([]Site, error) {
+	if err := (r).BeginList(env); err != nil {
+		return *new([]Site), err
+	}
+	out := []Site{}
+	for (r).More(env) {
+		e, err_1 := ergoReadSite_3(env, r)
+		if err_1 != nil {
+			return *new([]Site), err_1
+		}
+		out = append(out, e)
+	}
+	(r).End(env)
+	return out, nil
+}
+
+func ergoReadSlice_140(env *Env, r Reader_1) ([]string, error) {
+	if err := (r).BeginList(env); err != nil {
+		return *new([]string), err
+	}
+	out := []string{}
+	for (r).More(env) {
+		raw_1, err_1 := (r).String(env)
+		if err_1 != nil {
+			return *new([]string), err_1
+		}
+		e := string(raw_1)
+		out = append(out, e)
+	}
+	(r).End(env)
+	return out, nil
+}
+
+func ergoReadSlice_135(env *Env, r Reader_1) ([]int, error) {
+	if err := (r).BeginList(env); err != nil {
+		return *new([]int), err
+	}
+	out := []int{}
+	for (r).More(env) {
+		raw_1, err_1 := (r).Int(env)
+		if err_1 != nil {
+			return *new([]int), err_1
+		}
+		e := int(raw_1)
+		out = append(out, e)
+	}
+	(r).End(env)
+	return out, nil
+}
+
+func ergoReadContract_3(env *Env, r Reader_1) (Contract, error) {
+	if err := (r).BeginObject(env); err != nil {
+		return *new(Contract), err
+	}
+	var out Contract
+	var seen, seen_1, seen_2, seen_3, seen_4, seen_5, seen_6, seen_7, seen_8, seen_9 bool
+	for (r).More(env) {
+		switch (r).Key(env) {
+		case "name":
+			raw_1, err_1 := (r).String(env)
+			if err_1 != nil {
+				return *new(Contract), err_1
+			}
+			f := string(raw_1)
+			out.Name = f
+			seen = true
+		case "signature":
+			raw_2, err_2 := (r).String(env)
+			if err_2 != nil {
+				return *new(Contract), err_2
+			}
+			f_1 := string(raw_2)
+			out.Signature = f_1
+			seen_1 = true
+		case "typeParameters":
+			f_2, err_3 := ergoReadSlice_140(env, r)
+			if err_3 != nil {
+				return *new(Contract), err_3
+			}
+			out.TypeParameters = f_2
+			seen_2 = true
+		case "fails":
+			raw_3, err_4 := (r).String(env)
+			if err_4 != nil {
+				return *new(Contract), err_4
+			}
+			f_3 := string(raw_3)
+			out.Fails = f_3
+			seen_3 = true
+		case "needs":
+			raw_4, err_5 := (r).String(env)
+			if err_5 != nil {
+				return *new(Contract), err_5
+			}
+			f_4 := string(raw_4)
+			out.Needs = f_4
+			seen_4 = true
+		case "takes":
+			f_5, err_6 := ergoReadSlice_140(env, r)
+			if err_6 != nil {
+				return *new(Contract), err_6
+			}
+			out.Takes = f_5
+			seen_5 = true
+		case "takesParameters":
+			f_6, err_7 := ergoReadSlice_135(env, r)
+			if err_7 != nil {
+				return *new(Contract), err_7
+			}
+			out.TakesParameters = f_6
+			seen_6 = true
+		case "takesSelf":
+			raw_5, err_8 := (r).Bool(env)
+			if err_8 != nil {
+				return *new(Contract), err_8
+			}
+			f_7 := bool(raw_5)
+			out.TakesSelf = f_7
+			seen_7 = true
+		case "takesInferred":
+			raw_6, err_9 := (r).Bool(env)
+			if err_9 != nil {
+				return *new(Contract), err_9
+			}
+			f_8 := bool(raw_6)
+			out.TakesInferred = f_8
+			seen_8 = true
+		case "own":
+			f_9, err_10 := ergoReadSlice_140(env, r)
+			if err_10 != nil {
+				return *new(Contract), err_10
+			}
+			out.Own = f_9
+			seen_9 = true
+		default:
+			(r).Skip(env)
+		}
+	}
+	(r).End(env)
+	if !seen {
+		return *new(Contract), WireMissingField{Path: (r).Path(env), Field: "name"}
+	}
+	if !seen_1 {
+		return *new(Contract), WireMissingField{Path: (r).Path(env), Field: "signature"}
+	}
+	if !seen_2 {
+		return *new(Contract), WireMissingField{Path: (r).Path(env), Field: "typeParameters"}
+	}
+	if !seen_3 {
+		return *new(Contract), WireMissingField{Path: (r).Path(env), Field: "fails"}
+	}
+	if !seen_4 {
+		return *new(Contract), WireMissingField{Path: (r).Path(env), Field: "needs"}
+	}
+	if !seen_5 {
+		return *new(Contract), WireMissingField{Path: (r).Path(env), Field: "takes"}
+	}
+	if !seen_6 {
+		return *new(Contract), WireMissingField{Path: (r).Path(env), Field: "takesParameters"}
+	}
+	if !seen_7 {
+		return *new(Contract), WireMissingField{Path: (r).Path(env), Field: "takesSelf"}
+	}
+	if !seen_8 {
+		return *new(Contract), WireMissingField{Path: (r).Path(env), Field: "takesInferred"}
+	}
+	if !seen_9 {
+		return *new(Contract), WireMissingField{Path: (r).Path(env), Field: "own"}
+	}
+	return out, nil
+}
+
+func ergoReadSlice_114(env *Env, r Reader_1) ([]Contract, error) {
+	if err := (r).BeginList(env); err != nil {
+		return *new([]Contract), err
+	}
+	out := []Contract{}
+	for (r).More(env) {
+		e, err_1 := ergoReadContract_3(env, r)
+		if err_1 != nil {
+			return *new([]Contract), err_1
+		}
+		out = append(out, e)
+	}
+	(r).End(env)
+	return out, nil
+}
+
+func ergoReadBinding_3(env *Env, r Reader_1) (Binding, error) {
+	if err := (r).BeginObject(env); err != nil {
+		return *new(Binding), err
+	}
+	var out Binding
+	var seen, seen_1 bool
+	for (r).More(env) {
+		switch (r).Key(env) {
+		case "capability":
+			raw_1, err_1 := (r).String(env)
+			if err_1 != nil {
+				return *new(Binding), err_1
+			}
+			f := string(raw_1)
+			out.Capability = f
+			seen = true
+		case "provider":
+			raw_2, err_2 := (r).String(env)
+			if err_2 != nil {
+				return *new(Binding), err_2
+			}
+			f_1 := string(raw_2)
+			out.Provider = f_1
+			seen_1 = true
+		default:
+			(r).Skip(env)
+		}
+	}
+	(r).End(env)
+	if !seen {
+		return *new(Binding), WireMissingField{Path: (r).Path(env), Field: "capability"}
+	}
+	if !seen_1 {
+		return *new(Binding), WireMissingField{Path: (r).Path(env), Field: "provider"}
+	}
+	return out, nil
+}
+
+func ergoReadSlice_111(env *Env, r Reader_1) ([]Binding, error) {
+	if err := (r).BeginList(env); err != nil {
+		return *new([]Binding), err
+	}
+	out := []Binding{}
+	for (r).More(env) {
+		e, err_1 := ergoReadBinding_3(env, r)
+		if err_1 != nil {
+			return *new([]Binding), err_1
+		}
+		out = append(out, e)
+	}
+	(r).End(env)
+	return out, nil
+}
+
+func ergoReadCall_3(env *Env, r Reader_1) (Call, error) {
+	if err := (r).BeginObject(env); err != nil {
+		return *new(Call), err
+	}
+	var out Call
+	var seen, seen_1, seen_2, seen_3, seen_4, seen_5, seen_6, seen_7, seen_8, seen_9 bool
+	for (r).More(env) {
+		switch (r).Key(env) {
+		case "from":
+			raw_1, err_1 := (r).String(env)
+			if err_1 != nil {
+				return *new(Call), err_1
+			}
+			f := string(raw_1)
+			out.From = f
+			seen = true
+		case "to":
+			raw_2, err_2 := (r).String(env)
+			if err_2 != nil {
+				return *new(Call), err_2
+			}
+			f_1 := string(raw_2)
+			out.To = f_1
+			seen_1 = true
+		case "file":
+			raw_3, err_3 := (r).String(env)
+			if err_3 != nil {
+				return *new(Call), err_3
+			}
+			f_2 := string(raw_3)
+			out.File = f_2
+			seen_2 = true
+		case "line":
+			raw_4, err_4 := (r).Int(env)
+			if err_4 != nil {
+				return *new(Call), err_4
+			}
+			f_3 := int(raw_4)
+			out.Line = f_3
+			seen_3 = true
+		case "column":
+			raw_5, err_5 := (r).Int(env)
+			if err_5 != nil {
+				return *new(Call), err_5
+			}
+			f_4 := int(raw_5)
+			out.Column = f_4
+			seen_4 = true
+		case "brings":
+			f_5, err_6 := ergoReadSlice_140(env, r)
+			if err_6 != nil {
+				return *new(Call), err_6
+			}
+			out.Brings = f_5
+			seen_5 = true
+		case "discharged":
+			f_6, err_7 := ergoReadSlice_140(env, r)
+			if err_7 != nil {
+				return *new(Call), err_7
+			}
+			out.Discharged = f_6
+			seen_6 = true
+		case "bound":
+			f_7, err_8 := ergoReadSlice_111(env, r)
+			if err_8 != nil {
+				return *new(Call), err_8
+			}
+			out.Bound = f_7
+			seen_7 = true
+		case "raises":
+			f_8, err_9 := ergoReadSlice_140(env, r)
+			if err_9 != nil {
+				return *new(Call), err_9
+			}
+			out.Raises = f_8
+			seen_8 = true
+		case "caught":
+			f_9, err_10 := ergoReadSlice_140(env, r)
+			if err_10 != nil {
+				return *new(Call), err_10
+			}
+			out.Caught = f_9
+			seen_9 = true
+		default:
+			(r).Skip(env)
+		}
+	}
+	(r).End(env)
+	if !seen {
+		return *new(Call), WireMissingField{Path: (r).Path(env), Field: "from"}
+	}
+	if !seen_1 {
+		return *new(Call), WireMissingField{Path: (r).Path(env), Field: "to"}
+	}
+	if !seen_2 {
+		return *new(Call), WireMissingField{Path: (r).Path(env), Field: "file"}
+	}
+	if !seen_3 {
+		return *new(Call), WireMissingField{Path: (r).Path(env), Field: "line"}
+	}
+	if !seen_4 {
+		return *new(Call), WireMissingField{Path: (r).Path(env), Field: "column"}
+	}
+	if !seen_5 {
+		return *new(Call), WireMissingField{Path: (r).Path(env), Field: "brings"}
+	}
+	if !seen_6 {
+		return *new(Call), WireMissingField{Path: (r).Path(env), Field: "discharged"}
+	}
+	if !seen_7 {
+		return *new(Call), WireMissingField{Path: (r).Path(env), Field: "bound"}
+	}
+	if !seen_8 {
+		return *new(Call), WireMissingField{Path: (r).Path(env), Field: "raises"}
+	}
+	if !seen_9 {
+		return *new(Call), WireMissingField{Path: (r).Path(env), Field: "caught"}
+	}
+	return out, nil
+}
+
+func ergoReadSlice_112(env *Env, r Reader_1) ([]Call, error) {
+	if err := (r).BeginList(env); err != nil {
+		return *new([]Call), err
+	}
+	out := []Call{}
+	for (r).More(env) {
+		e, err_1 := ergoReadCall_3(env, r)
+		if err_1 != nil {
+			return *new([]Call), err_1
+		}
+		out = append(out, e)
+	}
+	(r).End(env)
+	return out, nil
+}
+
+func ergoReadNeed_3(env *Env, r Reader_1) (Need, error) {
+	if err := (r).BeginObject(env); err != nil {
+		return *new(Need), err
+	}
+	var out Need
+	var seen, seen_1 bool
+	for (r).More(env) {
+		switch (r).Key(env) {
+		case "of":
+			raw_1, err_1 := (r).String(env)
+			if err_1 != nil {
+				return *new(Need), err_1
+			}
+			f := string(raw_1)
+			out.Of = f
+			seen = true
+		case "capability":
+			raw_2, err_2 := (r).String(env)
+			if err_2 != nil {
+				return *new(Need), err_2
+			}
+			f_1 := string(raw_2)
+			out.Capability = f_1
+			seen_1 = true
+		default:
+			(r).Skip(env)
+		}
+	}
+	(r).End(env)
+	if !seen {
+		return *new(Need), WireMissingField{Path: (r).Path(env), Field: "of"}
+	}
+	if !seen_1 {
+		return *new(Need), WireMissingField{Path: (r).Path(env), Field: "capability"}
+	}
+	return out, nil
+}
+
+func ergoReadSlice_125(env *Env, r Reader_1) ([]Need, error) {
+	if err := (r).BeginList(env); err != nil {
+		return *new([]Need), err
+	}
+	out := []Need{}
+	for (r).More(env) {
+		e, err_1 := ergoReadNeed_3(env, r)
+		if err_1 != nil {
+			return *new([]Need), err_1
+		}
+		out = append(out, e)
+	}
+	(r).End(env)
+	return out, nil
+}
+
+func ergoReadFailing_3(env *Env, r Reader_1) (Failing, error) {
+	if err := (r).BeginObject(env); err != nil {
+		return *new(Failing), err
+	}
+	var out Failing
+	var seen, seen_1 bool
+	for (r).More(env) {
+		switch (r).Key(env) {
+		case "of":
+			raw_1, err_1 := (r).String(env)
+			if err_1 != nil {
+				return *new(Failing), err_1
+			}
+			f := string(raw_1)
+			out.Of = f
+			seen = true
+		case "failure":
+			raw_2, err_2 := (r).String(env)
+			if err_2 != nil {
+				return *new(Failing), err_2
+			}
+			f_1 := string(raw_2)
+			out.Failure = f_1
+			seen_1 = true
+		default:
+			(r).Skip(env)
+		}
+	}
+	(r).End(env)
+	if !seen {
+		return *new(Failing), WireMissingField{Path: (r).Path(env), Field: "of"}
+	}
+	if !seen_1 {
+		return *new(Failing), WireMissingField{Path: (r).Path(env), Field: "failure"}
+	}
+	return out, nil
+}
+
+func ergoReadSlice_119(env *Env, r Reader_1) ([]Failing, error) {
+	if err := (r).BeginList(env); err != nil {
+		return *new([]Failing), err
+	}
+	out := []Failing{}
+	for (r).More(env) {
+		e, err_1 := ergoReadFailing_3(env, r)
+		if err_1 != nil {
+			return *new([]Failing), err_1
+		}
+		out = append(out, e)
+	}
+	(r).End(env)
+	return out, nil
+}
+
+func ergoReadPlace_3(env *Env, r Reader_1) (Place, error) {
+	if err := (r).BeginObject(env); err != nil {
+		return *new(Place), err
+	}
+	var out Place
+	var seen, seen_1, seen_2 bool
+	for (r).More(env) {
+		switch (r).Key(env) {
+		case "what":
+			raw_1, err_1 := (r).String(env)
+			if err_1 != nil {
+				return *new(Place), err_1
+			}
+			f := string(raw_1)
+			out.What = f
+			seen = true
+		case "file":
+			raw_2, err_2 := (r).String(env)
+			if err_2 != nil {
+				return *new(Place), err_2
+			}
+			f_1 := string(raw_2)
+			out.File = f_1
+			seen_1 = true
+		case "line":
+			raw_3, err_3 := (r).Int(env)
+			if err_3 != nil {
+				return *new(Place), err_3
+			}
+			f_2 := int(raw_3)
+			out.Line = f_2
+			seen_2 = true
+		default:
+			(r).Skip(env)
+		}
+	}
+	(r).End(env)
+	if !seen {
+		return *new(Place), WireMissingField{Path: (r).Path(env), Field: "what"}
+	}
+	if !seen_1 {
+		return *new(Place), WireMissingField{Path: (r).Path(env), Field: "file"}
+	}
+	if !seen_2 {
+		return *new(Place), WireMissingField{Path: (r).Path(env), Field: "line"}
+	}
+	return out, nil
+}
+
+func ergoReadTransition_3(env *Env, r Reader_1) (Transition, error) {
+	if err := (r).BeginObject(env); err != nil {
+		return *new(Transition), err
+	}
+	var out Transition
+	var seen, seen_1, seen_2 bool
+	for (r).More(env) {
+		switch (r).Key(env) {
+		case "decision":
+			raw_1, err_1 := (r).String(env)
+			if err_1 != nil {
+				return *new(Transition), err_1
+			}
+			f := string(raw_1)
+			out.Decision = f
+			seen = true
+		case "to":
+			raw_2, err_2 := (r).String(env)
+			if err_2 != nil {
+				return *new(Transition), err_2
+			}
+			f_1 := string(raw_2)
+			out.To = f_1
+			seen_1 = true
+		case "at":
+			f_2, err_3 := ergoReadPlace_3(env, r)
+			if err_3 != nil {
+				return *new(Transition), err_3
+			}
+			out.At = f_2
+			seen_2 = true
+		default:
+			(r).Skip(env)
+		}
+	}
+	(r).End(env)
+	if !seen {
+		return *new(Transition), WireMissingField{Path: (r).Path(env), Field: "decision"}
+	}
+	if !seen_1 {
+		return *new(Transition), WireMissingField{Path: (r).Path(env), Field: "to"}
+	}
+	if !seen_2 {
+		return *new(Transition), WireMissingField{Path: (r).Path(env), Field: "at"}
+	}
+	return out, nil
+}
+
+func ergoReadSlice_133(env *Env, r Reader_1) ([]Transition, error) {
+	if err := (r).BeginList(env); err != nil {
+		return *new([]Transition), err
+	}
+	out := []Transition{}
+	for (r).More(env) {
+		e, err_1 := ergoReadTransition_3(env, r)
+		if err_1 != nil {
+			return *new([]Transition), err_1
+		}
+		out = append(out, e)
+	}
+	(r).End(env)
+	return out, nil
+}
+
+func ergoReadAlt_3(env *Env, r Reader_1) (Alt, error) {
+	if err := (r).BeginObject(env); err != nil {
+		return *new(Alt), err
+	}
+	var out Alt
+	var seen, seen_1, seen_2, seen_3, seen_4 bool
+	for (r).More(env) {
+		switch (r).Key(env) {
+		case "states":
+			f, err_1 := ergoReadSlice_140(env, r)
+			if err_1 != nil {
+				return *new(Alt), err_1
+			}
+			out.States = f
+			seen = true
+		case "anyState":
+			raw_1, err_2 := (r).Bool(env)
+			if err_2 != nil {
+				return *new(Alt), err_2
+			}
+			f_1 := bool(raw_1)
+			out.AnyState = f_1
+			seen_1 = true
+		case "signals":
+			f_2, err_3 := ergoReadSlice_140(env, r)
+			if err_3 != nil {
+				return *new(Alt), err_3
+			}
+			out.Signals = f_2
+			seen_2 = true
+		case "anySignal":
+			raw_2, err_4 := (r).Bool(env)
+			if err_4 != nil {
+				return *new(Alt), err_4
+			}
+			f_3 := bool(raw_2)
+			out.AnySignal = f_3
+			seen_3 = true
+		case "partial":
+			raw_3, err_5 := (r).Bool(env)
+			if err_5 != nil {
+				return *new(Alt), err_5
+			}
+			f_4 := bool(raw_3)
+			out.Partial = f_4
+			seen_4 = true
+		default:
+			(r).Skip(env)
+		}
+	}
+	(r).End(env)
+	if !seen {
+		return *new(Alt), WireMissingField{Path: (r).Path(env), Field: "states"}
+	}
+	if !seen_1 {
+		return *new(Alt), WireMissingField{Path: (r).Path(env), Field: "anyState"}
+	}
+	if !seen_2 {
+		return *new(Alt), WireMissingField{Path: (r).Path(env), Field: "signals"}
+	}
+	if !seen_3 {
+		return *new(Alt), WireMissingField{Path: (r).Path(env), Field: "anySignal"}
+	}
+	if !seen_4 {
+		return *new(Alt), WireMissingField{Path: (r).Path(env), Field: "partial"}
+	}
+	return out, nil
+}
+
+func ergoReadSlice_107(env *Env, r Reader_1) ([]Alt, error) {
+	if err := (r).BeginList(env); err != nil {
+		return *new([]Alt), err
+	}
+	out := []Alt{}
+	for (r).More(env) {
+		e, err_1 := ergoReadAlt_3(env, r)
+		if err_1 != nil {
+			return *new([]Alt), err_1
+		}
+		out = append(out, e)
+	}
+	(r).End(env)
+	return out, nil
+}
+
+func ergoReadArm_3(env *Env, r Reader_1) (Arm, error) {
+	if err := (r).BeginObject(env); err != nil {
+		return *new(Arm), err
+	}
+	var out Arm
+	var seen, seen_1, seen_2, seen_3, seen_4, seen_5, seen_6, seen_7 bool
+	for (r).More(env) {
+		switch (r).Key(env) {
+		case "at":
+			f, err_1 := ergoReadPlace_3(env, r)
+			if err_1 != nil {
+				return *new(Arm), err_1
+			}
+			out.At = f
+			seen = true
+		case "states":
+			f_1, err_2 := ergoReadSlice_140(env, r)
+			if err_2 != nil {
+				return *new(Arm), err_2
+			}
+			out.States = f_1
+			seen_1 = true
+		case "anyState":
+			raw_1, err_3 := (r).Bool(env)
+			if err_3 != nil {
+				return *new(Arm), err_3
+			}
+			f_2 := bool(raw_1)
+			out.AnyState = f_2
+			seen_2 = true
+		case "signals":
+			f_3, err_4 := ergoReadSlice_140(env, r)
+			if err_4 != nil {
+				return *new(Arm), err_4
+			}
+			out.Signals = f_3
+			seen_3 = true
+		case "anySignal":
+			raw_2, err_5 := (r).Bool(env)
+			if err_5 != nil {
+				return *new(Arm), err_5
+			}
+			f_4 := bool(raw_2)
+			out.AnySignal = f_4
+			seen_4 = true
+		case "partial":
+			raw_3, err_6 := (r).Bool(env)
+			if err_6 != nil {
+				return *new(Arm), err_6
+			}
+			f_5 := bool(raw_3)
+			out.Partial = f_5
+			seen_5 = true
+		case "edges":
+			f_6, err_7 := ergoReadSlice_133(env, r)
+			if err_7 != nil {
+				return *new(Arm), err_7
+			}
+			out.Edges = f_6
+			seen_6 = true
+		case "alts":
+			f_7, err_8 := ergoReadSlice_107(env, r)
+			if err_8 != nil {
+				return *new(Arm), err_8
+			}
+			out.Alts = f_7
+			seen_7 = true
+		default:
+			(r).Skip(env)
+		}
+	}
+	(r).End(env)
+	if !seen {
+		return *new(Arm), WireMissingField{Path: (r).Path(env), Field: "at"}
+	}
+	if !seen_1 {
+		return *new(Arm), WireMissingField{Path: (r).Path(env), Field: "states"}
+	}
+	if !seen_2 {
+		return *new(Arm), WireMissingField{Path: (r).Path(env), Field: "anyState"}
+	}
+	if !seen_3 {
+		return *new(Arm), WireMissingField{Path: (r).Path(env), Field: "signals"}
+	}
+	if !seen_4 {
+		return *new(Arm), WireMissingField{Path: (r).Path(env), Field: "anySignal"}
+	}
+	if !seen_5 {
+		return *new(Arm), WireMissingField{Path: (r).Path(env), Field: "partial"}
+	}
+	if !seen_6 {
+		return *new(Arm), WireMissingField{Path: (r).Path(env), Field: "edges"}
+	}
+	if !seen_7 {
+		return *new(Arm), WireMissingField{Path: (r).Path(env), Field: "alts"}
+	}
+	return out, nil
+}
+
+func ergoReadSlice_109(env *Env, r Reader_1) ([]Arm, error) {
+	if err := (r).BeginList(env); err != nil {
+		return *new([]Arm), err
+	}
+	out := []Arm{}
+	for (r).More(env) {
+		e, err_1 := ergoReadArm_3(env, r)
+		if err_1 != nil {
+			return *new([]Arm), err_1
+		}
+		out = append(out, e)
+	}
+	(r).End(env)
+	return out, nil
+}
+
+func ergoReadTimer_3(env *Env, r Reader_1) (Timer, error) {
+	if err := (r).BeginObject(env); err != nil {
+		return *new(Timer), err
+	}
+	var out Timer
+	var seen, seen_1, seen_2 bool
+	for (r).More(env) {
+		switch (r).Key(env) {
+		case "state":
+			raw_1, err_1 := (r).String(env)
+			if err_1 != nil {
+				return *new(Timer), err_1
+			}
+			f := string(raw_1)
+			out.State = f
+			seen = true
+		case "signal":
+			raw_2, err_2 := (r).String(env)
+			if err_2 != nil {
+				return *new(Timer), err_2
+			}
+			f_1 := string(raw_2)
+			out.Signal = f_1
+			seen_1 = true
+		case "at":
+			f_2, err_3 := ergoReadPlace_3(env, r)
+			if err_3 != nil {
+				return *new(Timer), err_3
+			}
+			out.At = f_2
+			seen_2 = true
+		default:
+			(r).Skip(env)
+		}
+	}
+	(r).End(env)
+	if !seen {
+		return *new(Timer), WireMissingField{Path: (r).Path(env), Field: "state"}
+	}
+	if !seen_1 {
+		return *new(Timer), WireMissingField{Path: (r).Path(env), Field: "signal"}
+	}
+	if !seen_2 {
+		return *new(Timer), WireMissingField{Path: (r).Path(env), Field: "at"}
+	}
+	return out, nil
+}
+
+func ergoReadSlice_132(env *Env, r Reader_1) ([]Timer, error) {
+	if err := (r).BeginList(env); err != nil {
+		return *new([]Timer), err
+	}
+	out := []Timer{}
+	for (r).More(env) {
+		e, err_1 := ergoReadTimer_3(env, r)
+		if err_1 != nil {
+			return *new([]Timer), err_1
+		}
+		out = append(out, e)
+	}
+	(r).End(env)
+	return out, nil
+}
+
+func ergoReadSlice_128(env *Env, r Reader_1) ([]Place, error) {
+	if err := (r).BeginList(env); err != nil {
+		return *new([]Place), err
+	}
+	out := []Place{}
+	for (r).More(env) {
+		e, err_1 := ergoReadPlace_3(env, r)
+		if err_1 != nil {
+			return *new([]Place), err_1
+		}
+		out = append(out, e)
+	}
+	(r).End(env)
+	return out, nil
+}
+
+func ergoReadMachineGraph_3(env *Env, r Reader_1) (MachineGraph, error) {
+	if err := (r).BeginObject(env); err != nil {
+		return *new(MachineGraph), err
+	}
+	var out MachineGraph
+	var seen, seen_1, seen_2, seen_3, seen_4, seen_5, seen_6, seen_7, seen_8, seen_9 bool
+	for (r).More(env) {
+		switch (r).Key(env) {
+		case "handle":
+			raw_1, err_1 := (r).String(env)
+			if err_1 != nil {
+				return *new(MachineGraph), err_1
+			}
+			f := string(raw_1)
+			out.Handle = f
+			seen = true
+		case "name":
+			raw_2, err_2 := (r).String(env)
+			if err_2 != nil {
+				return *new(MachineGraph), err_2
+			}
+			f_1 := string(raw_2)
+			out.Name = f_1
+			seen_1 = true
+		case "states":
+			f_2, err_3 := ergoReadSlice_140(env, r)
+			if err_3 != nil {
+				return *new(MachineGraph), err_3
+			}
+			out.States = f_2
+			seen_2 = true
+		case "signals":
+			f_3, err_4 := ergoReadSlice_140(env, r)
+			if err_4 != nil {
+				return *new(MachineGraph), err_4
+			}
+			out.Signals = f_3
+			seen_3 = true
+		case "initial":
+			raw_3, err_5 := (r).String(env)
+			if err_5 != nil {
+				return *new(MachineGraph), err_5
+			}
+			f_4 := string(raw_3)
+			out.Initial = f_4
+			seen_4 = true
+		case "arms":
+			f_5, err_6 := ergoReadSlice_109(env, r)
+			if err_6 != nil {
+				return *new(MachineGraph), err_6
+			}
+			out.Arms = f_5
+			seen_5 = true
+		case "timers":
+			f_6, err_7 := ergoReadSlice_132(env, r)
+			if err_7 != nil {
+				return *new(MachineGraph), err_7
+			}
+			out.Timers = f_6
+			seen_6 = true
+		case "work":
+			f_7, err_8 := ergoReadSlice_128(env, r)
+			if err_8 != nil {
+				return *new(MachineGraph), err_8
+			}
+			out.Work = f_7
+			seen_7 = true
+		case "exit":
+			f_8, err_9 := ergoReadSlice_128(env, r)
+			if err_9 != nil {
+				return *new(MachineGraph), err_9
+			}
+			out.Exit = f_8
+			seen_8 = true
+		case "unsure":
+			f_9, err_10 := ergoReadSlice_140(env, r)
+			if err_10 != nil {
+				return *new(MachineGraph), err_10
+			}
+			out.Unsure = f_9
+			seen_9 = true
+		default:
+			(r).Skip(env)
+		}
+	}
+	(r).End(env)
+	if !seen {
+		return *new(MachineGraph), WireMissingField{Path: (r).Path(env), Field: "handle"}
+	}
+	if !seen_1 {
+		return *new(MachineGraph), WireMissingField{Path: (r).Path(env), Field: "name"}
+	}
+	if !seen_2 {
+		return *new(MachineGraph), WireMissingField{Path: (r).Path(env), Field: "states"}
+	}
+	if !seen_3 {
+		return *new(MachineGraph), WireMissingField{Path: (r).Path(env), Field: "signals"}
+	}
+	if !seen_4 {
+		return *new(MachineGraph), WireMissingField{Path: (r).Path(env), Field: "initial"}
+	}
+	if !seen_5 {
+		return *new(MachineGraph), WireMissingField{Path: (r).Path(env), Field: "arms"}
+	}
+	if !seen_6 {
+		return *new(MachineGraph), WireMissingField{Path: (r).Path(env), Field: "timers"}
+	}
+	if !seen_7 {
+		return *new(MachineGraph), WireMissingField{Path: (r).Path(env), Field: "work"}
+	}
+	if !seen_8 {
+		return *new(MachineGraph), WireMissingField{Path: (r).Path(env), Field: "exit"}
+	}
+	if !seen_9 {
+		return *new(MachineGraph), WireMissingField{Path: (r).Path(env), Field: "unsure"}
+	}
+	return out, nil
+}
+
+func ergoReadSlice_123(env *Env, r Reader_1) ([]MachineGraph, error) {
+	if err := (r).BeginList(env); err != nil {
+		return *new([]MachineGraph), err
+	}
+	out := []MachineGraph{}
+	for (r).More(env) {
+		e, err_1 := ergoReadMachineGraph_3(env, r)
+		if err_1 != nil {
+			return *new([]MachineGraph), err_1
+		}
+		out = append(out, e)
+	}
+	(r).End(env)
+	return out, nil
+}
+
+func ergoReadPackage_3(env *Env, r Reader_1) (Package, error) {
+	if err := (r).BeginObject(env); err != nil {
+		return *new(Package), err
+	}
+	var out Package
+	var seen, seen_1, seen_2, seen_3, seen_4, seen_5, seen_6, seen_7, seen_8, seen_9 bool
+	for (r).More(env) {
+		switch (r).Key(env) {
+		case "path":
+			raw_1, err_1 := (r).String(env)
+			if err_1 != nil {
+				return *new(Package), err_1
+			}
+			f := string(raw_1)
+			out.Path = f
+			seen = true
+		case "complete":
+			raw_2, err_2 := (r).Bool(env)
+			if err_2 != nil {
+				return *new(Package), err_2
+			}
+			f_1 := bool(raw_2)
+			out.Complete = f_1
+			seen_1 = true
+		case "diagnostics":
+			raw_3, err_3 := (r).Int(env)
+			if err_3 != nil {
+				return *new(Package), err_3
+			}
+			f_2 := int(raw_3)
+			out.Diagnostics = f_2
+			seen_2 = true
+		case "decls":
+			f_3, err_4 := ergoReadSlice_115(env, r)
+			if err_4 != nil {
+				return *new(Package), err_4
+			}
+			out.Decls = f_3
+			seen_3 = true
+		case "sites":
+			f_4, err_5 := ergoReadSlice_130(env, r)
+			if err_5 != nil {
+				return *new(Package), err_5
+			}
+			out.Sites = f_4
+			seen_4 = true
+		case "contracts":
+			f_5, err_6 := ergoReadSlice_114(env, r)
+			if err_6 != nil {
+				return *new(Package), err_6
+			}
+			out.Contracts = f_5
+			seen_5 = true
+		case "calls":
+			f_6, err_7 := ergoReadSlice_112(env, r)
+			if err_7 != nil {
+				return *new(Package), err_7
+			}
+			out.Calls = f_6
+			seen_6 = true
+		case "needs":
+			f_7, err_8 := ergoReadSlice_125(env, r)
+			if err_8 != nil {
+				return *new(Package), err_8
+			}
+			out.Needs = f_7
+			seen_7 = true
+		case "fails":
+			f_8, err_9 := ergoReadSlice_119(env, r)
+			if err_9 != nil {
+				return *new(Package), err_9
+			}
+			out.Fails = f_8
+			seen_8 = true
+		case "machines":
+			f_9, err_10 := ergoReadSlice_123(env, r)
+			if err_10 != nil {
+				return *new(Package), err_10
+			}
+			out.Machines = f_9
+			seen_9 = true
+		default:
+			(r).Skip(env)
+		}
+	}
+	(r).End(env)
+	if !seen {
+		return *new(Package), WireMissingField{Path: (r).Path(env), Field: "path"}
+	}
+	if !seen_1 {
+		return *new(Package), WireMissingField{Path: (r).Path(env), Field: "complete"}
+	}
+	if !seen_2 {
+		return *new(Package), WireMissingField{Path: (r).Path(env), Field: "diagnostics"}
+	}
+	if !seen_3 {
+		return *new(Package), WireMissingField{Path: (r).Path(env), Field: "decls"}
+	}
+	if !seen_4 {
+		return *new(Package), WireMissingField{Path: (r).Path(env), Field: "sites"}
+	}
+	if !seen_5 {
+		return *new(Package), WireMissingField{Path: (r).Path(env), Field: "contracts"}
+	}
+	if !seen_6 {
+		return *new(Package), WireMissingField{Path: (r).Path(env), Field: "calls"}
+	}
+	if !seen_7 {
+		return *new(Package), WireMissingField{Path: (r).Path(env), Field: "needs"}
+	}
+	if !seen_8 {
+		return *new(Package), WireMissingField{Path: (r).Path(env), Field: "fails"}
+	}
+	if !seen_9 {
+		return *new(Package), WireMissingField{Path: (r).Path(env), Field: "machines"}
+	}
+	return out, nil
+}
+
+func ergoReadSlice_126(env *Env, r Reader_1) ([]Package, error) {
+	if err := (r).BeginList(env); err != nil {
+		return *new([]Package), err
+	}
+	out := []Package{}
+	for (r).More(env) {
+		e, err_1 := ergoReadPackage_3(env, r)
+		if err_1 != nil {
+			return *new([]Package), err_1
+		}
+		out = append(out, e)
+	}
+	(r).End(env)
+	return out, nil
+}
+
+func ergoReadTables_3(env *Env, r Reader_1) (Tables, error) {
+	if err := (r).BeginObject(env); err != nil {
+		return *new(Tables), err
+	}
+	var out Tables
+	var seen, seen_1, seen_2 bool
+	for (r).More(env) {
+		switch (r).Key(env) {
+		case "revision":
+			raw_1, err_1 := (r).String(env)
+			if err_1 != nil {
+				return *new(Tables), err_1
+			}
+			f := string(raw_1)
+			out.Revision = f
+			seen = true
+		case "root":
+			raw_2, err_2 := (r).String(env)
+			if err_2 != nil {
+				return *new(Tables), err_2
+			}
+			f_1 := string(raw_2)
+			out.Root = f_1
+			seen_1 = true
+		case "packages":
+			f_2, err_3 := ergoReadSlice_126(env, r)
+			if err_3 != nil {
+				return *new(Tables), err_3
+			}
+			out.Packages = f_2
+			seen_2 = true
+		default:
+			(r).Skip(env)
+		}
+	}
+	(r).End(env)
+	if !seen {
+		return *new(Tables), WireMissingField{Path: (r).Path(env), Field: "revision"}
+	}
+	if !seen_1 {
+		return *new(Tables), WireMissingField{Path: (r).Path(env), Field: "root"}
+	}
+	if !seen_2 {
+		return *new(Tables), WireMissingField{Path: (r).Path(env), Field: "packages"}
+	}
+	return out, nil
+}
+
+func ergoReadExtent_3(env *Env, r Reader_1) (Extent, error) {
+	if err := (r).BeginObject(env); err != nil {
+		return *new(Extent), err
+	}
+	var out Extent
+	var seen, seen_1, seen_2, seen_3 bool
+	for (r).More(env) {
+		switch (r).Key(env) {
+		case "handle":
+			raw_1, err_1 := (r).String(env)
+			if err_1 != nil {
+				return *new(Extent), err_1
+			}
+			f := string(raw_1)
+			out.Handle = f
+			seen = true
+		case "file":
+			raw_2, err_2 := (r).String(env)
+			if err_2 != nil {
+				return *new(Extent), err_2
+			}
+			f_1 := string(raw_2)
+			out.File = f_1
+			seen_1 = true
+		case "start":
+			raw_3, err_3 := (r).Int(env)
+			if err_3 != nil {
+				return *new(Extent), err_3
+			}
+			f_2 := int(raw_3)
+			out.Start = f_2
+			seen_2 = true
+		case "end":
+			raw_4, err_4 := (r).Int(env)
+			if err_4 != nil {
+				return *new(Extent), err_4
+			}
+			f_3 := int(raw_4)
+			out.End = f_3
+			seen_3 = true
+		default:
+			(r).Skip(env)
+		}
+	}
+	(r).End(env)
+	if !seen {
+		return *new(Extent), WireMissingField{Path: (r).Path(env), Field: "handle"}
+	}
+	if !seen_1 {
+		return *new(Extent), WireMissingField{Path: (r).Path(env), Field: "file"}
+	}
+	if !seen_2 {
+		return *new(Extent), WireMissingField{Path: (r).Path(env), Field: "start"}
+	}
+	if !seen_3 {
+		return *new(Extent), WireMissingField{Path: (r).Path(env), Field: "end"}
+	}
+	return out, nil
+}
+
+func ergoReadSlice_118(env *Env, r Reader_1) ([]Extent, error) {
+	if err := (r).BeginList(env); err != nil {
+		return *new([]Extent), err
+	}
+	out := []Extent{}
+	for (r).More(env) {
+		e, err_1 := ergoReadExtent_3(env, r)
+		if err_1 != nil {
+			return *new([]Extent), err_1
+		}
+		out = append(out, e)
+	}
+	(r).End(env)
+	return out, nil
+}
+
+func ergoReadEdit_3(env *Env, r Reader_1) (Edit, error) {
+	if err := (r).BeginObject(env); err != nil {
+		return *new(Edit), err
+	}
+	var out Edit
+	var seen, seen_1, seen_2, seen_3 bool
+	for (r).More(env) {
+		switch (r).Key(env) {
+		case "file":
+			raw_1, err_1 := (r).String(env)
+			if err_1 != nil {
+				return *new(Edit), err_1
+			}
+			f := string(raw_1)
+			out.File = f
+			seen = true
+		case "start":
+			raw_2, err_2 := (r).Int(env)
+			if err_2 != nil {
+				return *new(Edit), err_2
+			}
+			f_1 := int(raw_2)
+			out.Start = f_1
+			seen_1 = true
+		case "end":
+			raw_3, err_3 := (r).Int(env)
+			if err_3 != nil {
+				return *new(Edit), err_3
+			}
+			f_2 := int(raw_3)
+			out.End = f_2
+			seen_2 = true
+		case "text":
+			raw_4, err_4 := (r).String(env)
+			if err_4 != nil {
+				return *new(Edit), err_4
+			}
+			f_3 := string(raw_4)
+			out.Text = f_3
+			seen_3 = true
+		default:
+			(r).Skip(env)
+		}
+	}
+	(r).End(env)
+	if !seen {
+		return *new(Edit), WireMissingField{Path: (r).Path(env), Field: "file"}
+	}
+	if !seen_1 {
+		return *new(Edit), WireMissingField{Path: (r).Path(env), Field: "start"}
+	}
+	if !seen_2 {
+		return *new(Edit), WireMissingField{Path: (r).Path(env), Field: "end"}
+	}
+	if !seen_3 {
+		return *new(Edit), WireMissingField{Path: (r).Path(env), Field: "text"}
+	}
+	return out, nil
+}
+
+func ergoReadSlice_117(env *Env, r Reader_1) ([]Edit, error) {
+	if err := (r).BeginList(env); err != nil {
+		return *new([]Edit), err
+	}
+	out := []Edit{}
+	for (r).More(env) {
+		e, err_1 := ergoReadEdit_3(env, r)
+		if err_1 != nil {
+			return *new([]Edit), err_1
+		}
+		out = append(out, e)
+	}
+	(r).End(env)
+	return out, nil
+}
+
+func ergoReadDiagnostic_3(env *Env, r Reader_1) (Diagnostic, error) {
+	if err := (r).BeginObject(env); err != nil {
+		return *new(Diagnostic), err
+	}
+	var out Diagnostic
+	var seen, seen_1, seen_2, seen_3, seen_4, seen_5 bool
+	for (r).More(env) {
+		switch (r).Key(env) {
+		case "code":
+			raw_1, err_1 := (r).String(env)
+			if err_1 != nil {
+				return *new(Diagnostic), err_1
+			}
+			f := string(raw_1)
+			out.Code = f
+			seen = true
+		case "message":
+			raw_2, err_2 := (r).String(env)
+			if err_2 != nil {
+				return *new(Diagnostic), err_2
+			}
+			f_1 := string(raw_2)
+			out.Message = f_1
+			seen_1 = true
+		case "file":
+			raw_3, err_3 := (r).String(env)
+			if err_3 != nil {
+				return *new(Diagnostic), err_3
+			}
+			f_2 := string(raw_3)
+			out.File = f_2
+			seen_2 = true
+		case "line":
+			raw_4, err_4 := (r).Int(env)
+			if err_4 != nil {
+				return *new(Diagnostic), err_4
+			}
+			f_3 := int(raw_4)
+			out.Line = f_3
+			seen_3 = true
+		case "column":
+			raw_5, err_5 := (r).Int(env)
+			if err_5 != nil {
+				return *new(Diagnostic), err_5
+			}
+			f_4 := int(raw_5)
+			out.Column = f_4
+			seen_4 = true
+		case "fix":
+			f_5, err_6 := ergoReadSlice_117(env, r)
+			if err_6 != nil {
+				return *new(Diagnostic), err_6
+			}
+			out.Fix = f_5
+			seen_5 = true
+		default:
+			(r).Skip(env)
+		}
+	}
+	(r).End(env)
+	if !seen {
+		return *new(Diagnostic), WireMissingField{Path: (r).Path(env), Field: "code"}
+	}
+	if !seen_1 {
+		return *new(Diagnostic), WireMissingField{Path: (r).Path(env), Field: "message"}
+	}
+	if !seen_2 {
+		return *new(Diagnostic), WireMissingField{Path: (r).Path(env), Field: "file"}
+	}
+	if !seen_3 {
+		return *new(Diagnostic), WireMissingField{Path: (r).Path(env), Field: "line"}
+	}
+	if !seen_4 {
+		return *new(Diagnostic), WireMissingField{Path: (r).Path(env), Field: "column"}
+	}
+	if !seen_5 {
+		return *new(Diagnostic), WireMissingField{Path: (r).Path(env), Field: "fix"}
+	}
+	return out, nil
+}
+
+func ergoReadSlice_116(env *Env, r Reader_1) ([]Diagnostic, error) {
+	if err := (r).BeginList(env); err != nil {
+		return *new([]Diagnostic), err
+	}
+	out := []Diagnostic{}
+	for (r).More(env) {
+		e, err_1 := ergoReadDiagnostic_3(env, r)
+		if err_1 != nil {
+			return *new([]Diagnostic), err_1
+		}
+		out = append(out, e)
+	}
+	(r).End(env)
+	return out, nil
+}
+
+func ergoReadBind_3(env *Env, r Reader_1) (Bind, error) {
+	if err := (r).BeginObject(env); err != nil {
+		return *new(Bind), err
+	}
+	var out Bind
+	var seen, seen_1 bool
+	for (r).More(env) {
+		switch (r).Key(env) {
+		case "op":
+			raw_1, err_1 := (r).String(env)
+			if err_1 != nil {
+				return *new(Bind), err_1
+			}
+			f := string(raw_1)
+			out.Op = f
+			seen = true
+		case "by":
+			raw_2, err_2 := (r).String(env)
+			if err_2 != nil {
+				return *new(Bind), err_2
+			}
+			f_1 := string(raw_2)
+			out.By = f_1
+			seen_1 = true
+		default:
+			(r).Skip(env)
+		}
+	}
+	(r).End(env)
+	if !seen {
+		return *new(Bind), WireMissingField{Path: (r).Path(env), Field: "op"}
+	}
+	if !seen_1 {
+		return *new(Bind), WireMissingField{Path: (r).Path(env), Field: "by"}
+	}
+	return out, nil
+}
+
+func ergoReadSlice_110(env *Env, r Reader_1) ([]Bind, error) {
+	if err := (r).BeginList(env); err != nil {
+		return *new([]Bind), err
+	}
+	out := []Bind{}
+	for (r).More(env) {
+		e, err_1 := ergoReadBind_3(env, r)
+		if err_1 != nil {
+			return *new([]Bind), err_1
+		}
+		out = append(out, e)
+	}
+	(r).End(env)
+	return out, nil
+}
+
+func ergoReadReport_3(env *Env, r Reader_1) (Report, error) {
+	if err := (r).BeginObject(env); err != nil {
+		return *new(Report), err
+	}
+	var out Report
+	var seen, seen_1, seen_2, seen_3, seen_4, seen_5 bool
+	for (r).More(env) {
+		switch (r).Key(env) {
+		case "tables":
+			f, err_1 := ergoReadTables_3(env, r)
+			if err_1 != nil {
+				return *new(Report), err_1
+			}
+			out.Tables = f
+			seen = true
+		case "extents":
+			f_1, err_2 := ergoReadSlice_118(env, r)
+			if err_2 != nil {
+				return *new(Report), err_2
+			}
+			out.Extents = f_1
+			seen_1 = true
+		case "diagnostics":
+			f_2, err_3 := ergoReadSlice_116(env, r)
+			if err_3 != nil {
+				return *new(Report), err_3
+			}
+			out.Diagnostics = f_2
+			seen_2 = true
+		case "code":
+			raw_1, err_4 := (r).String(env)
+			if err_4 != nil {
+				return *new(Report), err_4
+			}
+			f_3 := string(raw_1)
+			out.Code = f_3
+			seen_3 = true
+		case "binds":
+			f_4, err_5 := ergoReadSlice_110(env, r)
+			if err_5 != nil {
+				return *new(Report), err_5
+			}
+			out.Binds = f_4
+			seen_4 = true
+		case "workspace":
+			f_5, err_6 := ergoReadSlice_140(env, r)
+			if err_6 != nil {
+				return *new(Report), err_6
+			}
+			out.Workspace = f_5
+			seen_5 = true
+		default:
+			(r).Skip(env)
+		}
+	}
+	(r).End(env)
+	if !seen {
+		return *new(Report), WireMissingField{Path: (r).Path(env), Field: "tables"}
+	}
+	if !seen_1 {
+		return *new(Report), WireMissingField{Path: (r).Path(env), Field: "extents"}
+	}
+	if !seen_2 {
+		return *new(Report), WireMissingField{Path: (r).Path(env), Field: "diagnostics"}
+	}
+	if !seen_3 {
+		return *new(Report), WireMissingField{Path: (r).Path(env), Field: "code"}
+	}
+	if !seen_4 {
+		return *new(Report), WireMissingField{Path: (r).Path(env), Field: "binds"}
+	}
+	if !seen_5 {
+		return *new(Report), WireMissingField{Path: (r).Path(env), Field: "workspace"}
+	}
+	return out, nil
+}
+
+func ergoReadreply_3(env *Env, r Reader_1) (reply, error) {
+	if err := (r).BeginObject(env); err != nil {
+		return *new(reply), err
+	}
+	tag_1, err_1 := (r).Tag(env)
+	if err_1 != nil {
+		return *new(reply), err_1
+	}
+	switch tag_1 {
+	case "replyReport":
+		var out replyReport
+		var seen bool
+		for (r).More(env) {
+			switch (r).Key(env) {
+			case "report":
+				f, err_2 := ergoReadReport_3(env, r)
+				if err_2 != nil {
+					return *new(reply), err_2
+				}
+				out.Report = f
+				seen = true
+			default:
+				(r).Skip(env)
+			}
+		}
+		(r).End(env)
+		if !seen {
+			return *new(reply), WireMissingField{Path: (r).Path(env), Field: "report"}
+		}
+		return out, nil
+	case "replyText":
+		var out_1 replyText
+		var seen_1 bool
+		for (r).More(env) {
+			switch (r).Key(env) {
+			case "text":
+				raw_1, err_3 := (r).String(env)
+				if err_3 != nil {
+					return *new(reply), err_3
+				}
+				f_1 := string(raw_1)
+				out_1.Text = f_1
+				seen_1 = true
+			default:
+				(r).Skip(env)
+			}
+		}
+		(r).End(env)
+		if !seen_1 {
+			return *new(reply), WireMissingField{Path: (r).Path(env), Field: "text"}
+		}
+		return out_1, nil
+	case "replyFailed":
+		var out_2 replyFailed
+		var seen_2 bool
+		for (r).More(env) {
+			switch (r).Key(env) {
+			case "reason":
+				raw_2, err_4 := (r).String(env)
+				if err_4 != nil {
+					return *new(reply), err_4
+				}
+				f_2 := string(raw_2)
+				out_2.Reason = f_2
+				seen_2 = true
+			default:
+				(r).Skip(env)
+			}
+		}
+		(r).End(env)
+		if !seen_2 {
+			return *new(reply), WireMissingField{Path: (r).Path(env), Field: "reason"}
+		}
+		return out_2, nil
+	}
+	return *new(reply), WireUnknownTag{Path: (r).Path(env), Tag: tag_1}
+}
+
+func ergoReadDecl_4(env *Env, r Stream_1) (Decl, error) {
+	if err := (r).BeginObject(env); err != nil {
+		return *new(Decl), err
+	}
+	var out Decl
+	var seen, seen_1, seen_2, seen_3, seen_4, seen_5, seen_6, seen_7 bool
+	for (r).More(env) {
+		switch (r).Key(env) {
+		case "handle":
+			raw_1, err_1 := (r).String(env)
+			if err_1 != nil {
+				return *new(Decl), err_1
+			}
+			f := string(raw_1)
+			out.Handle = f
+			seen = true
+		case "kind":
+			raw_2, err_2 := (r).String(env)
+			if err_2 != nil {
+				return *new(Decl), err_2
+			}
+			f_1 := string(raw_2)
+			out.Kind = f_1
+			seen_1 = true
+		case "name":
+			raw_3, err_3 := (r).String(env)
+			if err_3 != nil {
+				return *new(Decl), err_3
+			}
+			f_2 := string(raw_3)
+			out.Name = f_2
+			seen_2 = true
+		case "package":
+			raw_4, err_4 := (r).String(env)
+			if err_4 != nil {
+				return *new(Decl), err_4
+			}
+			f_3 := string(raw_4)
+			out.Package = f_3
+			seen_3 = true
+		case "exported":
+			raw_5, err_5 := (r).Bool(env)
+			if err_5 != nil {
+				return *new(Decl), err_5
+			}
+			f_4 := bool(raw_5)
+			out.Exported = f_4
+			seen_4 = true
+		case "file":
+			raw_6, err_6 := (r).String(env)
+			if err_6 != nil {
+				return *new(Decl), err_6
+			}
+			f_5 := string(raw_6)
+			out.File = f_5
+			seen_5 = true
+		case "line":
+			raw_7, err_7 := (r).Int(env)
+			if err_7 != nil {
+				return *new(Decl), err_7
+			}
+			f_6 := int(raw_7)
+			out.Line = f_6
+			seen_6 = true
+		case "column":
+			raw_8, err_8 := (r).Int(env)
+			if err_8 != nil {
+				return *new(Decl), err_8
+			}
+			f_7 := int(raw_8)
+			out.Column = f_7
+			seen_7 = true
+		default:
+			(r).Skip(env)
+		}
+	}
+	(r).End(env)
+	if !seen {
+		return *new(Decl), WireMissingField{Path: (r).Path(env), Field: "handle"}
+	}
+	if !seen_1 {
+		return *new(Decl), WireMissingField{Path: (r).Path(env), Field: "kind"}
+	}
+	if !seen_2 {
+		return *new(Decl), WireMissingField{Path: (r).Path(env), Field: "name"}
+	}
+	if !seen_3 {
+		return *new(Decl), WireMissingField{Path: (r).Path(env), Field: "package"}
+	}
+	if !seen_4 {
+		return *new(Decl), WireMissingField{Path: (r).Path(env), Field: "exported"}
+	}
+	if !seen_5 {
+		return *new(Decl), WireMissingField{Path: (r).Path(env), Field: "file"}
+	}
+	if !seen_6 {
+		return *new(Decl), WireMissingField{Path: (r).Path(env), Field: "line"}
+	}
+	if !seen_7 {
+		return *new(Decl), WireMissingField{Path: (r).Path(env), Field: "column"}
+	}
+	return out, nil
+}
+
+func ergoReadSlice_150(env *Env, r Stream_1) ([]Decl, error) {
+	if err := (r).BeginList(env); err != nil {
+		return *new([]Decl), err
+	}
+	out := []Decl{}
+	for (r).More(env) {
+		e, err_1 := ergoReadDecl_4(env, r)
+		if err_1 != nil {
+			return *new([]Decl), err_1
+		}
+		out = append(out, e)
+	}
+	(r).End(env)
+	return out, nil
+}
+
+func ergoReadSite_4(env *Env, r Stream_1) (Site, error) {
+	if err := (r).BeginObject(env); err != nil {
+		return *new(Site), err
+	}
+	var out Site
+	var seen, seen_1, seen_2, seen_3, seen_4, seen_5, seen_6 bool
+	for (r).More(env) {
+		switch (r).Key(env) {
+		case "symbol":
+			raw_1, err_1 := (r).String(env)
+			if err_1 != nil {
+				return *new(Site), err_1
+			}
+			f := string(raw_1)
+			out.Symbol = f
+			seen = true
+		case "kind":
+			raw_2, err_2 := (r).String(env)
+			if err_2 != nil {
+				return *new(Site), err_2
+			}
+			f_1 := string(raw_2)
+			out.Kind = f_1
+			seen_1 = true
+		case "package":
+			raw_3, err_3 := (r).String(env)
+			if err_3 != nil {
+				return *new(Site), err_3
+			}
+			f_2 := string(raw_3)
+			out.Package = f_2
+			seen_2 = true
+		case "file":
+			raw_4, err_4 := (r).String(env)
+			if err_4 != nil {
+				return *new(Site), err_4
+			}
+			f_3 := string(raw_4)
+			out.File = f_3
+			seen_3 = true
+		case "line":
+			raw_5, err_5 := (r).Int(env)
+			if err_5 != nil {
+				return *new(Site), err_5
+			}
+			f_4 := int(raw_5)
+			out.Line = f_4
+			seen_4 = true
+		case "column":
+			raw_6, err_6 := (r).Int(env)
+			if err_6 != nil {
+				return *new(Site), err_6
+			}
+			f_5 := int(raw_6)
+			out.Column = f_5
+			seen_5 = true
+		case "in":
+			raw_7, err_7 := (r).String(env)
+			if err_7 != nil {
+				return *new(Site), err_7
+			}
+			f_6 := string(raw_7)
+			out.In = f_6
+			seen_6 = true
+		default:
+			(r).Skip(env)
+		}
+	}
+	(r).End(env)
+	if !seen {
+		return *new(Site), WireMissingField{Path: (r).Path(env), Field: "symbol"}
+	}
+	if !seen_1 {
+		return *new(Site), WireMissingField{Path: (r).Path(env), Field: "kind"}
+	}
+	if !seen_2 {
+		return *new(Site), WireMissingField{Path: (r).Path(env), Field: "package"}
+	}
+	if !seen_3 {
+		return *new(Site), WireMissingField{Path: (r).Path(env), Field: "file"}
+	}
+	if !seen_4 {
+		return *new(Site), WireMissingField{Path: (r).Path(env), Field: "line"}
+	}
+	if !seen_5 {
+		return *new(Site), WireMissingField{Path: (r).Path(env), Field: "column"}
+	}
+	if !seen_6 {
+		return *new(Site), WireMissingField{Path: (r).Path(env), Field: "in"}
+	}
+	return out, nil
+}
+
+func ergoReadSlice_165(env *Env, r Stream_1) ([]Site, error) {
+	if err := (r).BeginList(env); err != nil {
+		return *new([]Site), err
+	}
+	out := []Site{}
+	for (r).More(env) {
+		e, err_1 := ergoReadSite_4(env, r)
+		if err_1 != nil {
+			return *new([]Site), err_1
+		}
+		out = append(out, e)
+	}
+	(r).End(env)
+	return out, nil
+}
+
+func ergoReadSlice_175(env *Env, r Stream_1) ([]string, error) {
+	if err := (r).BeginList(env); err != nil {
+		return *new([]string), err
+	}
+	out := []string{}
+	for (r).More(env) {
+		raw_1, err_1 := (r).String(env)
+		if err_1 != nil {
+			return *new([]string), err_1
+		}
+		e := string(raw_1)
+		out = append(out, e)
+	}
+	(r).End(env)
+	return out, nil
+}
+
+func ergoReadSlice_170(env *Env, r Stream_1) ([]int, error) {
+	if err := (r).BeginList(env); err != nil {
+		return *new([]int), err
+	}
+	out := []int{}
+	for (r).More(env) {
+		raw_1, err_1 := (r).Int(env)
+		if err_1 != nil {
+			return *new([]int), err_1
+		}
+		e := int(raw_1)
+		out = append(out, e)
+	}
+	(r).End(env)
+	return out, nil
+}
+
+func ergoReadContract_4(env *Env, r Stream_1) (Contract, error) {
+	if err := (r).BeginObject(env); err != nil {
+		return *new(Contract), err
+	}
+	var out Contract
+	var seen, seen_1, seen_2, seen_3, seen_4, seen_5, seen_6, seen_7, seen_8, seen_9 bool
+	for (r).More(env) {
+		switch (r).Key(env) {
+		case "name":
+			raw_1, err_1 := (r).String(env)
+			if err_1 != nil {
+				return *new(Contract), err_1
+			}
+			f := string(raw_1)
+			out.Name = f
+			seen = true
+		case "signature":
+			raw_2, err_2 := (r).String(env)
+			if err_2 != nil {
+				return *new(Contract), err_2
+			}
+			f_1 := string(raw_2)
+			out.Signature = f_1
+			seen_1 = true
+		case "typeParameters":
+			f_2, err_3 := ergoReadSlice_175(env, r)
+			if err_3 != nil {
+				return *new(Contract), err_3
+			}
+			out.TypeParameters = f_2
+			seen_2 = true
+		case "fails":
+			raw_3, err_4 := (r).String(env)
+			if err_4 != nil {
+				return *new(Contract), err_4
+			}
+			f_3 := string(raw_3)
+			out.Fails = f_3
+			seen_3 = true
+		case "needs":
+			raw_4, err_5 := (r).String(env)
+			if err_5 != nil {
+				return *new(Contract), err_5
+			}
+			f_4 := string(raw_4)
+			out.Needs = f_4
+			seen_4 = true
+		case "takes":
+			f_5, err_6 := ergoReadSlice_175(env, r)
+			if err_6 != nil {
+				return *new(Contract), err_6
+			}
+			out.Takes = f_5
+			seen_5 = true
+		case "takesParameters":
+			f_6, err_7 := ergoReadSlice_170(env, r)
+			if err_7 != nil {
+				return *new(Contract), err_7
+			}
+			out.TakesParameters = f_6
+			seen_6 = true
+		case "takesSelf":
+			raw_5, err_8 := (r).Bool(env)
+			if err_8 != nil {
+				return *new(Contract), err_8
+			}
+			f_7 := bool(raw_5)
+			out.TakesSelf = f_7
+			seen_7 = true
+		case "takesInferred":
+			raw_6, err_9 := (r).Bool(env)
+			if err_9 != nil {
+				return *new(Contract), err_9
+			}
+			f_8 := bool(raw_6)
+			out.TakesInferred = f_8
+			seen_8 = true
+		case "own":
+			f_9, err_10 := ergoReadSlice_175(env, r)
+			if err_10 != nil {
+				return *new(Contract), err_10
+			}
+			out.Own = f_9
+			seen_9 = true
+		default:
+			(r).Skip(env)
+		}
+	}
+	(r).End(env)
+	if !seen {
+		return *new(Contract), WireMissingField{Path: (r).Path(env), Field: "name"}
+	}
+	if !seen_1 {
+		return *new(Contract), WireMissingField{Path: (r).Path(env), Field: "signature"}
+	}
+	if !seen_2 {
+		return *new(Contract), WireMissingField{Path: (r).Path(env), Field: "typeParameters"}
+	}
+	if !seen_3 {
+		return *new(Contract), WireMissingField{Path: (r).Path(env), Field: "fails"}
+	}
+	if !seen_4 {
+		return *new(Contract), WireMissingField{Path: (r).Path(env), Field: "needs"}
+	}
+	if !seen_5 {
+		return *new(Contract), WireMissingField{Path: (r).Path(env), Field: "takes"}
+	}
+	if !seen_6 {
+		return *new(Contract), WireMissingField{Path: (r).Path(env), Field: "takesParameters"}
+	}
+	if !seen_7 {
+		return *new(Contract), WireMissingField{Path: (r).Path(env), Field: "takesSelf"}
+	}
+	if !seen_8 {
+		return *new(Contract), WireMissingField{Path: (r).Path(env), Field: "takesInferred"}
+	}
+	if !seen_9 {
+		return *new(Contract), WireMissingField{Path: (r).Path(env), Field: "own"}
+	}
+	return out, nil
+}
+
+func ergoReadSlice_149(env *Env, r Stream_1) ([]Contract, error) {
+	if err := (r).BeginList(env); err != nil {
+		return *new([]Contract), err
+	}
+	out := []Contract{}
+	for (r).More(env) {
+		e, err_1 := ergoReadContract_4(env, r)
+		if err_1 != nil {
+			return *new([]Contract), err_1
+		}
+		out = append(out, e)
+	}
+	(r).End(env)
+	return out, nil
+}
+
+func ergoReadBinding_4(env *Env, r Stream_1) (Binding, error) {
+	if err := (r).BeginObject(env); err != nil {
+		return *new(Binding), err
+	}
+	var out Binding
+	var seen, seen_1 bool
+	for (r).More(env) {
+		switch (r).Key(env) {
+		case "capability":
+			raw_1, err_1 := (r).String(env)
+			if err_1 != nil {
+				return *new(Binding), err_1
+			}
+			f := string(raw_1)
+			out.Capability = f
+			seen = true
+		case "provider":
+			raw_2, err_2 := (r).String(env)
+			if err_2 != nil {
+				return *new(Binding), err_2
+			}
+			f_1 := string(raw_2)
+			out.Provider = f_1
+			seen_1 = true
+		default:
+			(r).Skip(env)
+		}
+	}
+	(r).End(env)
+	if !seen {
+		return *new(Binding), WireMissingField{Path: (r).Path(env), Field: "capability"}
+	}
+	if !seen_1 {
+		return *new(Binding), WireMissingField{Path: (r).Path(env), Field: "provider"}
+	}
+	return out, nil
+}
+
+func ergoReadSlice_146(env *Env, r Stream_1) ([]Binding, error) {
+	if err := (r).BeginList(env); err != nil {
+		return *new([]Binding), err
+	}
+	out := []Binding{}
+	for (r).More(env) {
+		e, err_1 := ergoReadBinding_4(env, r)
+		if err_1 != nil {
+			return *new([]Binding), err_1
+		}
+		out = append(out, e)
+	}
+	(r).End(env)
+	return out, nil
+}
+
+func ergoReadCall_4(env *Env, r Stream_1) (Call, error) {
+	if err := (r).BeginObject(env); err != nil {
+		return *new(Call), err
+	}
+	var out Call
+	var seen, seen_1, seen_2, seen_3, seen_4, seen_5, seen_6, seen_7, seen_8, seen_9 bool
+	for (r).More(env) {
+		switch (r).Key(env) {
+		case "from":
+			raw_1, err_1 := (r).String(env)
+			if err_1 != nil {
+				return *new(Call), err_1
+			}
+			f := string(raw_1)
+			out.From = f
+			seen = true
+		case "to":
+			raw_2, err_2 := (r).String(env)
+			if err_2 != nil {
+				return *new(Call), err_2
+			}
+			f_1 := string(raw_2)
+			out.To = f_1
+			seen_1 = true
+		case "file":
+			raw_3, err_3 := (r).String(env)
+			if err_3 != nil {
+				return *new(Call), err_3
+			}
+			f_2 := string(raw_3)
+			out.File = f_2
+			seen_2 = true
+		case "line":
+			raw_4, err_4 := (r).Int(env)
+			if err_4 != nil {
+				return *new(Call), err_4
+			}
+			f_3 := int(raw_4)
+			out.Line = f_3
+			seen_3 = true
+		case "column":
+			raw_5, err_5 := (r).Int(env)
+			if err_5 != nil {
+				return *new(Call), err_5
+			}
+			f_4 := int(raw_5)
+			out.Column = f_4
+			seen_4 = true
+		case "brings":
+			f_5, err_6 := ergoReadSlice_175(env, r)
+			if err_6 != nil {
+				return *new(Call), err_6
+			}
+			out.Brings = f_5
+			seen_5 = true
+		case "discharged":
+			f_6, err_7 := ergoReadSlice_175(env, r)
+			if err_7 != nil {
+				return *new(Call), err_7
+			}
+			out.Discharged = f_6
+			seen_6 = true
+		case "bound":
+			f_7, err_8 := ergoReadSlice_146(env, r)
+			if err_8 != nil {
+				return *new(Call), err_8
+			}
+			out.Bound = f_7
+			seen_7 = true
+		case "raises":
+			f_8, err_9 := ergoReadSlice_175(env, r)
+			if err_9 != nil {
+				return *new(Call), err_9
+			}
+			out.Raises = f_8
+			seen_8 = true
+		case "caught":
+			f_9, err_10 := ergoReadSlice_175(env, r)
+			if err_10 != nil {
+				return *new(Call), err_10
+			}
+			out.Caught = f_9
+			seen_9 = true
+		default:
+			(r).Skip(env)
+		}
+	}
+	(r).End(env)
+	if !seen {
+		return *new(Call), WireMissingField{Path: (r).Path(env), Field: "from"}
+	}
+	if !seen_1 {
+		return *new(Call), WireMissingField{Path: (r).Path(env), Field: "to"}
+	}
+	if !seen_2 {
+		return *new(Call), WireMissingField{Path: (r).Path(env), Field: "file"}
+	}
+	if !seen_3 {
+		return *new(Call), WireMissingField{Path: (r).Path(env), Field: "line"}
+	}
+	if !seen_4 {
+		return *new(Call), WireMissingField{Path: (r).Path(env), Field: "column"}
+	}
+	if !seen_5 {
+		return *new(Call), WireMissingField{Path: (r).Path(env), Field: "brings"}
+	}
+	if !seen_6 {
+		return *new(Call), WireMissingField{Path: (r).Path(env), Field: "discharged"}
+	}
+	if !seen_7 {
+		return *new(Call), WireMissingField{Path: (r).Path(env), Field: "bound"}
+	}
+	if !seen_8 {
+		return *new(Call), WireMissingField{Path: (r).Path(env), Field: "raises"}
+	}
+	if !seen_9 {
+		return *new(Call), WireMissingField{Path: (r).Path(env), Field: "caught"}
+	}
+	return out, nil
+}
+
+func ergoReadSlice_147(env *Env, r Stream_1) ([]Call, error) {
+	if err := (r).BeginList(env); err != nil {
+		return *new([]Call), err
+	}
+	out := []Call{}
+	for (r).More(env) {
+		e, err_1 := ergoReadCall_4(env, r)
+		if err_1 != nil {
+			return *new([]Call), err_1
+		}
+		out = append(out, e)
+	}
+	(r).End(env)
+	return out, nil
+}
+
+func ergoReadNeed_4(env *Env, r Stream_1) (Need, error) {
+	if err := (r).BeginObject(env); err != nil {
+		return *new(Need), err
+	}
+	var out Need
+	var seen, seen_1 bool
+	for (r).More(env) {
+		switch (r).Key(env) {
+		case "of":
+			raw_1, err_1 := (r).String(env)
+			if err_1 != nil {
+				return *new(Need), err_1
+			}
+			f := string(raw_1)
+			out.Of = f
+			seen = true
+		case "capability":
+			raw_2, err_2 := (r).String(env)
+			if err_2 != nil {
+				return *new(Need), err_2
+			}
+			f_1 := string(raw_2)
+			out.Capability = f_1
+			seen_1 = true
+		default:
+			(r).Skip(env)
+		}
+	}
+	(r).End(env)
+	if !seen {
+		return *new(Need), WireMissingField{Path: (r).Path(env), Field: "of"}
+	}
+	if !seen_1 {
+		return *new(Need), WireMissingField{Path: (r).Path(env), Field: "capability"}
+	}
+	return out, nil
+}
+
+func ergoReadSlice_160(env *Env, r Stream_1) ([]Need, error) {
+	if err := (r).BeginList(env); err != nil {
+		return *new([]Need), err
+	}
+	out := []Need{}
+	for (r).More(env) {
+		e, err_1 := ergoReadNeed_4(env, r)
+		if err_1 != nil {
+			return *new([]Need), err_1
+		}
+		out = append(out, e)
+	}
+	(r).End(env)
+	return out, nil
+}
+
+func ergoReadFailing_4(env *Env, r Stream_1) (Failing, error) {
+	if err := (r).BeginObject(env); err != nil {
+		return *new(Failing), err
+	}
+	var out Failing
+	var seen, seen_1 bool
+	for (r).More(env) {
+		switch (r).Key(env) {
+		case "of":
+			raw_1, err_1 := (r).String(env)
+			if err_1 != nil {
+				return *new(Failing), err_1
+			}
+			f := string(raw_1)
+			out.Of = f
+			seen = true
+		case "failure":
+			raw_2, err_2 := (r).String(env)
+			if err_2 != nil {
+				return *new(Failing), err_2
+			}
+			f_1 := string(raw_2)
+			out.Failure = f_1
+			seen_1 = true
+		default:
+			(r).Skip(env)
+		}
+	}
+	(r).End(env)
+	if !seen {
+		return *new(Failing), WireMissingField{Path: (r).Path(env), Field: "of"}
+	}
+	if !seen_1 {
+		return *new(Failing), WireMissingField{Path: (r).Path(env), Field: "failure"}
+	}
+	return out, nil
+}
+
+func ergoReadSlice_154(env *Env, r Stream_1) ([]Failing, error) {
+	if err := (r).BeginList(env); err != nil {
+		return *new([]Failing), err
+	}
+	out := []Failing{}
+	for (r).More(env) {
+		e, err_1 := ergoReadFailing_4(env, r)
+		if err_1 != nil {
+			return *new([]Failing), err_1
+		}
+		out = append(out, e)
+	}
+	(r).End(env)
+	return out, nil
+}
+
+func ergoReadPlace_4(env *Env, r Stream_1) (Place, error) {
+	if err := (r).BeginObject(env); err != nil {
+		return *new(Place), err
+	}
+	var out Place
+	var seen, seen_1, seen_2 bool
+	for (r).More(env) {
+		switch (r).Key(env) {
+		case "what":
+			raw_1, err_1 := (r).String(env)
+			if err_1 != nil {
+				return *new(Place), err_1
+			}
+			f := string(raw_1)
+			out.What = f
+			seen = true
+		case "file":
+			raw_2, err_2 := (r).String(env)
+			if err_2 != nil {
+				return *new(Place), err_2
+			}
+			f_1 := string(raw_2)
+			out.File = f_1
+			seen_1 = true
+		case "line":
+			raw_3, err_3 := (r).Int(env)
+			if err_3 != nil {
+				return *new(Place), err_3
+			}
+			f_2 := int(raw_3)
+			out.Line = f_2
+			seen_2 = true
+		default:
+			(r).Skip(env)
+		}
+	}
+	(r).End(env)
+	if !seen {
+		return *new(Place), WireMissingField{Path: (r).Path(env), Field: "what"}
+	}
+	if !seen_1 {
+		return *new(Place), WireMissingField{Path: (r).Path(env), Field: "file"}
+	}
+	if !seen_2 {
+		return *new(Place), WireMissingField{Path: (r).Path(env), Field: "line"}
+	}
+	return out, nil
+}
+
+func ergoReadTransition_4(env *Env, r Stream_1) (Transition, error) {
+	if err := (r).BeginObject(env); err != nil {
+		return *new(Transition), err
+	}
+	var out Transition
+	var seen, seen_1, seen_2 bool
+	for (r).More(env) {
+		switch (r).Key(env) {
+		case "decision":
+			raw_1, err_1 := (r).String(env)
+			if err_1 != nil {
+				return *new(Transition), err_1
+			}
+			f := string(raw_1)
+			out.Decision = f
+			seen = true
+		case "to":
+			raw_2, err_2 := (r).String(env)
+			if err_2 != nil {
+				return *new(Transition), err_2
+			}
+			f_1 := string(raw_2)
+			out.To = f_1
+			seen_1 = true
+		case "at":
+			f_2, err_3 := ergoReadPlace_4(env, r)
+			if err_3 != nil {
+				return *new(Transition), err_3
+			}
+			out.At = f_2
+			seen_2 = true
+		default:
+			(r).Skip(env)
+		}
+	}
+	(r).End(env)
+	if !seen {
+		return *new(Transition), WireMissingField{Path: (r).Path(env), Field: "decision"}
+	}
+	if !seen_1 {
+		return *new(Transition), WireMissingField{Path: (r).Path(env), Field: "to"}
+	}
+	if !seen_2 {
+		return *new(Transition), WireMissingField{Path: (r).Path(env), Field: "at"}
+	}
+	return out, nil
+}
+
+func ergoReadSlice_168(env *Env, r Stream_1) ([]Transition, error) {
+	if err := (r).BeginList(env); err != nil {
+		return *new([]Transition), err
+	}
+	out := []Transition{}
+	for (r).More(env) {
+		e, err_1 := ergoReadTransition_4(env, r)
+		if err_1 != nil {
+			return *new([]Transition), err_1
+		}
+		out = append(out, e)
+	}
+	(r).End(env)
+	return out, nil
+}
+
+func ergoReadAlt_4(env *Env, r Stream_1) (Alt, error) {
+	if err := (r).BeginObject(env); err != nil {
+		return *new(Alt), err
+	}
+	var out Alt
+	var seen, seen_1, seen_2, seen_3, seen_4 bool
+	for (r).More(env) {
+		switch (r).Key(env) {
+		case "states":
+			f, err_1 := ergoReadSlice_175(env, r)
+			if err_1 != nil {
+				return *new(Alt), err_1
+			}
+			out.States = f
+			seen = true
+		case "anyState":
+			raw_1, err_2 := (r).Bool(env)
+			if err_2 != nil {
+				return *new(Alt), err_2
+			}
+			f_1 := bool(raw_1)
+			out.AnyState = f_1
+			seen_1 = true
+		case "signals":
+			f_2, err_3 := ergoReadSlice_175(env, r)
+			if err_3 != nil {
+				return *new(Alt), err_3
+			}
+			out.Signals = f_2
+			seen_2 = true
+		case "anySignal":
+			raw_2, err_4 := (r).Bool(env)
+			if err_4 != nil {
+				return *new(Alt), err_4
+			}
+			f_3 := bool(raw_2)
+			out.AnySignal = f_3
+			seen_3 = true
+		case "partial":
+			raw_3, err_5 := (r).Bool(env)
+			if err_5 != nil {
+				return *new(Alt), err_5
+			}
+			f_4 := bool(raw_3)
+			out.Partial = f_4
+			seen_4 = true
+		default:
+			(r).Skip(env)
+		}
+	}
+	(r).End(env)
+	if !seen {
+		return *new(Alt), WireMissingField{Path: (r).Path(env), Field: "states"}
+	}
+	if !seen_1 {
+		return *new(Alt), WireMissingField{Path: (r).Path(env), Field: "anyState"}
+	}
+	if !seen_2 {
+		return *new(Alt), WireMissingField{Path: (r).Path(env), Field: "signals"}
+	}
+	if !seen_3 {
+		return *new(Alt), WireMissingField{Path: (r).Path(env), Field: "anySignal"}
+	}
+	if !seen_4 {
+		return *new(Alt), WireMissingField{Path: (r).Path(env), Field: "partial"}
+	}
+	return out, nil
+}
+
+func ergoReadSlice_142(env *Env, r Stream_1) ([]Alt, error) {
+	if err := (r).BeginList(env); err != nil {
+		return *new([]Alt), err
+	}
+	out := []Alt{}
+	for (r).More(env) {
+		e, err_1 := ergoReadAlt_4(env, r)
+		if err_1 != nil {
+			return *new([]Alt), err_1
+		}
+		out = append(out, e)
+	}
+	(r).End(env)
+	return out, nil
+}
+
+func ergoReadArm_4(env *Env, r Stream_1) (Arm, error) {
+	if err := (r).BeginObject(env); err != nil {
+		return *new(Arm), err
+	}
+	var out Arm
+	var seen, seen_1, seen_2, seen_3, seen_4, seen_5, seen_6, seen_7 bool
+	for (r).More(env) {
+		switch (r).Key(env) {
+		case "at":
+			f, err_1 := ergoReadPlace_4(env, r)
+			if err_1 != nil {
+				return *new(Arm), err_1
+			}
+			out.At = f
+			seen = true
+		case "states":
+			f_1, err_2 := ergoReadSlice_175(env, r)
+			if err_2 != nil {
+				return *new(Arm), err_2
+			}
+			out.States = f_1
+			seen_1 = true
+		case "anyState":
+			raw_1, err_3 := (r).Bool(env)
+			if err_3 != nil {
+				return *new(Arm), err_3
+			}
+			f_2 := bool(raw_1)
+			out.AnyState = f_2
+			seen_2 = true
+		case "signals":
+			f_3, err_4 := ergoReadSlice_175(env, r)
+			if err_4 != nil {
+				return *new(Arm), err_4
+			}
+			out.Signals = f_3
+			seen_3 = true
+		case "anySignal":
+			raw_2, err_5 := (r).Bool(env)
+			if err_5 != nil {
+				return *new(Arm), err_5
+			}
+			f_4 := bool(raw_2)
+			out.AnySignal = f_4
+			seen_4 = true
+		case "partial":
+			raw_3, err_6 := (r).Bool(env)
+			if err_6 != nil {
+				return *new(Arm), err_6
+			}
+			f_5 := bool(raw_3)
+			out.Partial = f_5
+			seen_5 = true
+		case "edges":
+			f_6, err_7 := ergoReadSlice_168(env, r)
+			if err_7 != nil {
+				return *new(Arm), err_7
+			}
+			out.Edges = f_6
+			seen_6 = true
+		case "alts":
+			f_7, err_8 := ergoReadSlice_142(env, r)
+			if err_8 != nil {
+				return *new(Arm), err_8
+			}
+			out.Alts = f_7
+			seen_7 = true
+		default:
+			(r).Skip(env)
+		}
+	}
+	(r).End(env)
+	if !seen {
+		return *new(Arm), WireMissingField{Path: (r).Path(env), Field: "at"}
+	}
+	if !seen_1 {
+		return *new(Arm), WireMissingField{Path: (r).Path(env), Field: "states"}
+	}
+	if !seen_2 {
+		return *new(Arm), WireMissingField{Path: (r).Path(env), Field: "anyState"}
+	}
+	if !seen_3 {
+		return *new(Arm), WireMissingField{Path: (r).Path(env), Field: "signals"}
+	}
+	if !seen_4 {
+		return *new(Arm), WireMissingField{Path: (r).Path(env), Field: "anySignal"}
+	}
+	if !seen_5 {
+		return *new(Arm), WireMissingField{Path: (r).Path(env), Field: "partial"}
+	}
+	if !seen_6 {
+		return *new(Arm), WireMissingField{Path: (r).Path(env), Field: "edges"}
+	}
+	if !seen_7 {
+		return *new(Arm), WireMissingField{Path: (r).Path(env), Field: "alts"}
+	}
+	return out, nil
+}
+
+func ergoReadSlice_144(env *Env, r Stream_1) ([]Arm, error) {
+	if err := (r).BeginList(env); err != nil {
+		return *new([]Arm), err
+	}
+	out := []Arm{}
+	for (r).More(env) {
+		e, err_1 := ergoReadArm_4(env, r)
+		if err_1 != nil {
+			return *new([]Arm), err_1
+		}
+		out = append(out, e)
+	}
+	(r).End(env)
+	return out, nil
+}
+
+func ergoReadTimer_4(env *Env, r Stream_1) (Timer, error) {
+	if err := (r).BeginObject(env); err != nil {
+		return *new(Timer), err
+	}
+	var out Timer
+	var seen, seen_1, seen_2 bool
+	for (r).More(env) {
+		switch (r).Key(env) {
+		case "state":
+			raw_1, err_1 := (r).String(env)
+			if err_1 != nil {
+				return *new(Timer), err_1
+			}
+			f := string(raw_1)
+			out.State = f
+			seen = true
+		case "signal":
+			raw_2, err_2 := (r).String(env)
+			if err_2 != nil {
+				return *new(Timer), err_2
+			}
+			f_1 := string(raw_2)
+			out.Signal = f_1
+			seen_1 = true
+		case "at":
+			f_2, err_3 := ergoReadPlace_4(env, r)
+			if err_3 != nil {
+				return *new(Timer), err_3
+			}
+			out.At = f_2
+			seen_2 = true
+		default:
+			(r).Skip(env)
+		}
+	}
+	(r).End(env)
+	if !seen {
+		return *new(Timer), WireMissingField{Path: (r).Path(env), Field: "state"}
+	}
+	if !seen_1 {
+		return *new(Timer), WireMissingField{Path: (r).Path(env), Field: "signal"}
+	}
+	if !seen_2 {
+		return *new(Timer), WireMissingField{Path: (r).Path(env), Field: "at"}
+	}
+	return out, nil
+}
+
+func ergoReadSlice_167(env *Env, r Stream_1) ([]Timer, error) {
+	if err := (r).BeginList(env); err != nil {
+		return *new([]Timer), err
+	}
+	out := []Timer{}
+	for (r).More(env) {
+		e, err_1 := ergoReadTimer_4(env, r)
+		if err_1 != nil {
+			return *new([]Timer), err_1
+		}
+		out = append(out, e)
+	}
+	(r).End(env)
+	return out, nil
+}
+
+func ergoReadSlice_163(env *Env, r Stream_1) ([]Place, error) {
+	if err := (r).BeginList(env); err != nil {
+		return *new([]Place), err
+	}
+	out := []Place{}
+	for (r).More(env) {
+		e, err_1 := ergoReadPlace_4(env, r)
+		if err_1 != nil {
+			return *new([]Place), err_1
+		}
+		out = append(out, e)
+	}
+	(r).End(env)
+	return out, nil
+}
+
+func ergoReadMachineGraph_4(env *Env, r Stream_1) (MachineGraph, error) {
+	if err := (r).BeginObject(env); err != nil {
+		return *new(MachineGraph), err
+	}
+	var out MachineGraph
+	var seen, seen_1, seen_2, seen_3, seen_4, seen_5, seen_6, seen_7, seen_8, seen_9 bool
+	for (r).More(env) {
+		switch (r).Key(env) {
+		case "handle":
+			raw_1, err_1 := (r).String(env)
+			if err_1 != nil {
+				return *new(MachineGraph), err_1
+			}
+			f := string(raw_1)
+			out.Handle = f
+			seen = true
+		case "name":
+			raw_2, err_2 := (r).String(env)
+			if err_2 != nil {
+				return *new(MachineGraph), err_2
+			}
+			f_1 := string(raw_2)
+			out.Name = f_1
+			seen_1 = true
+		case "states":
+			f_2, err_3 := ergoReadSlice_175(env, r)
+			if err_3 != nil {
+				return *new(MachineGraph), err_3
+			}
+			out.States = f_2
+			seen_2 = true
+		case "signals":
+			f_3, err_4 := ergoReadSlice_175(env, r)
+			if err_4 != nil {
+				return *new(MachineGraph), err_4
+			}
+			out.Signals = f_3
+			seen_3 = true
+		case "initial":
+			raw_3, err_5 := (r).String(env)
+			if err_5 != nil {
+				return *new(MachineGraph), err_5
+			}
+			f_4 := string(raw_3)
+			out.Initial = f_4
+			seen_4 = true
+		case "arms":
+			f_5, err_6 := ergoReadSlice_144(env, r)
+			if err_6 != nil {
+				return *new(MachineGraph), err_6
+			}
+			out.Arms = f_5
+			seen_5 = true
+		case "timers":
+			f_6, err_7 := ergoReadSlice_167(env, r)
+			if err_7 != nil {
+				return *new(MachineGraph), err_7
+			}
+			out.Timers = f_6
+			seen_6 = true
+		case "work":
+			f_7, err_8 := ergoReadSlice_163(env, r)
+			if err_8 != nil {
+				return *new(MachineGraph), err_8
+			}
+			out.Work = f_7
+			seen_7 = true
+		case "exit":
+			f_8, err_9 := ergoReadSlice_163(env, r)
+			if err_9 != nil {
+				return *new(MachineGraph), err_9
+			}
+			out.Exit = f_8
+			seen_8 = true
+		case "unsure":
+			f_9, err_10 := ergoReadSlice_175(env, r)
+			if err_10 != nil {
+				return *new(MachineGraph), err_10
+			}
+			out.Unsure = f_9
+			seen_9 = true
+		default:
+			(r).Skip(env)
+		}
+	}
+	(r).End(env)
+	if !seen {
+		return *new(MachineGraph), WireMissingField{Path: (r).Path(env), Field: "handle"}
+	}
+	if !seen_1 {
+		return *new(MachineGraph), WireMissingField{Path: (r).Path(env), Field: "name"}
+	}
+	if !seen_2 {
+		return *new(MachineGraph), WireMissingField{Path: (r).Path(env), Field: "states"}
+	}
+	if !seen_3 {
+		return *new(MachineGraph), WireMissingField{Path: (r).Path(env), Field: "signals"}
+	}
+	if !seen_4 {
+		return *new(MachineGraph), WireMissingField{Path: (r).Path(env), Field: "initial"}
+	}
+	if !seen_5 {
+		return *new(MachineGraph), WireMissingField{Path: (r).Path(env), Field: "arms"}
+	}
+	if !seen_6 {
+		return *new(MachineGraph), WireMissingField{Path: (r).Path(env), Field: "timers"}
+	}
+	if !seen_7 {
+		return *new(MachineGraph), WireMissingField{Path: (r).Path(env), Field: "work"}
+	}
+	if !seen_8 {
+		return *new(MachineGraph), WireMissingField{Path: (r).Path(env), Field: "exit"}
+	}
+	if !seen_9 {
+		return *new(MachineGraph), WireMissingField{Path: (r).Path(env), Field: "unsure"}
+	}
+	return out, nil
+}
+
+func ergoReadSlice_158(env *Env, r Stream_1) ([]MachineGraph, error) {
+	if err := (r).BeginList(env); err != nil {
+		return *new([]MachineGraph), err
+	}
+	out := []MachineGraph{}
+	for (r).More(env) {
+		e, err_1 := ergoReadMachineGraph_4(env, r)
+		if err_1 != nil {
+			return *new([]MachineGraph), err_1
+		}
+		out = append(out, e)
+	}
+	(r).End(env)
+	return out, nil
+}
+
+func ergoReadPackage_4(env *Env, r Stream_1) (Package, error) {
+	if err := (r).BeginObject(env); err != nil {
+		return *new(Package), err
+	}
+	var out Package
+	var seen, seen_1, seen_2, seen_3, seen_4, seen_5, seen_6, seen_7, seen_8, seen_9 bool
+	for (r).More(env) {
+		switch (r).Key(env) {
+		case "path":
+			raw_1, err_1 := (r).String(env)
+			if err_1 != nil {
+				return *new(Package), err_1
+			}
+			f := string(raw_1)
+			out.Path = f
+			seen = true
+		case "complete":
+			raw_2, err_2 := (r).Bool(env)
+			if err_2 != nil {
+				return *new(Package), err_2
+			}
+			f_1 := bool(raw_2)
+			out.Complete = f_1
+			seen_1 = true
+		case "diagnostics":
+			raw_3, err_3 := (r).Int(env)
+			if err_3 != nil {
+				return *new(Package), err_3
+			}
+			f_2 := int(raw_3)
+			out.Diagnostics = f_2
+			seen_2 = true
+		case "decls":
+			f_3, err_4 := ergoReadSlice_150(env, r)
+			if err_4 != nil {
+				return *new(Package), err_4
+			}
+			out.Decls = f_3
+			seen_3 = true
+		case "sites":
+			f_4, err_5 := ergoReadSlice_165(env, r)
+			if err_5 != nil {
+				return *new(Package), err_5
+			}
+			out.Sites = f_4
+			seen_4 = true
+		case "contracts":
+			f_5, err_6 := ergoReadSlice_149(env, r)
+			if err_6 != nil {
+				return *new(Package), err_6
+			}
+			out.Contracts = f_5
+			seen_5 = true
+		case "calls":
+			f_6, err_7 := ergoReadSlice_147(env, r)
+			if err_7 != nil {
+				return *new(Package), err_7
+			}
+			out.Calls = f_6
+			seen_6 = true
+		case "needs":
+			f_7, err_8 := ergoReadSlice_160(env, r)
+			if err_8 != nil {
+				return *new(Package), err_8
+			}
+			out.Needs = f_7
+			seen_7 = true
+		case "fails":
+			f_8, err_9 := ergoReadSlice_154(env, r)
+			if err_9 != nil {
+				return *new(Package), err_9
+			}
+			out.Fails = f_8
+			seen_8 = true
+		case "machines":
+			f_9, err_10 := ergoReadSlice_158(env, r)
+			if err_10 != nil {
+				return *new(Package), err_10
+			}
+			out.Machines = f_9
+			seen_9 = true
+		default:
+			(r).Skip(env)
+		}
+	}
+	(r).End(env)
+	if !seen {
+		return *new(Package), WireMissingField{Path: (r).Path(env), Field: "path"}
+	}
+	if !seen_1 {
+		return *new(Package), WireMissingField{Path: (r).Path(env), Field: "complete"}
+	}
+	if !seen_2 {
+		return *new(Package), WireMissingField{Path: (r).Path(env), Field: "diagnostics"}
+	}
+	if !seen_3 {
+		return *new(Package), WireMissingField{Path: (r).Path(env), Field: "decls"}
+	}
+	if !seen_4 {
+		return *new(Package), WireMissingField{Path: (r).Path(env), Field: "sites"}
+	}
+	if !seen_5 {
+		return *new(Package), WireMissingField{Path: (r).Path(env), Field: "contracts"}
+	}
+	if !seen_6 {
+		return *new(Package), WireMissingField{Path: (r).Path(env), Field: "calls"}
+	}
+	if !seen_7 {
+		return *new(Package), WireMissingField{Path: (r).Path(env), Field: "needs"}
+	}
+	if !seen_8 {
+		return *new(Package), WireMissingField{Path: (r).Path(env), Field: "fails"}
+	}
+	if !seen_9 {
+		return *new(Package), WireMissingField{Path: (r).Path(env), Field: "machines"}
+	}
+	return out, nil
+}
+
+func ergoReadSlice_161(env *Env, r Stream_1) ([]Package, error) {
+	if err := (r).BeginList(env); err != nil {
+		return *new([]Package), err
+	}
+	out := []Package{}
+	for (r).More(env) {
+		e, err_1 := ergoReadPackage_4(env, r)
+		if err_1 != nil {
+			return *new([]Package), err_1
+		}
+		out = append(out, e)
+	}
+	(r).End(env)
+	return out, nil
+}
+
+func ergoReadTables_4(env *Env, r Stream_1) (Tables, error) {
+	if err := (r).BeginObject(env); err != nil {
+		return *new(Tables), err
+	}
+	var out Tables
+	var seen, seen_1, seen_2 bool
+	for (r).More(env) {
+		switch (r).Key(env) {
+		case "revision":
+			raw_1, err_1 := (r).String(env)
+			if err_1 != nil {
+				return *new(Tables), err_1
+			}
+			f := string(raw_1)
+			out.Revision = f
+			seen = true
+		case "root":
+			raw_2, err_2 := (r).String(env)
+			if err_2 != nil {
+				return *new(Tables), err_2
+			}
+			f_1 := string(raw_2)
+			out.Root = f_1
+			seen_1 = true
+		case "packages":
+			f_2, err_3 := ergoReadSlice_161(env, r)
+			if err_3 != nil {
+				return *new(Tables), err_3
+			}
+			out.Packages = f_2
+			seen_2 = true
+		default:
+			(r).Skip(env)
+		}
+	}
+	(r).End(env)
+	if !seen {
+		return *new(Tables), WireMissingField{Path: (r).Path(env), Field: "revision"}
+	}
+	if !seen_1 {
+		return *new(Tables), WireMissingField{Path: (r).Path(env), Field: "root"}
+	}
+	if !seen_2 {
+		return *new(Tables), WireMissingField{Path: (r).Path(env), Field: "packages"}
+	}
+	return out, nil
+}
+
+func ergoReadExtent_4(env *Env, r Stream_1) (Extent, error) {
+	if err := (r).BeginObject(env); err != nil {
+		return *new(Extent), err
+	}
+	var out Extent
+	var seen, seen_1, seen_2, seen_3 bool
+	for (r).More(env) {
+		switch (r).Key(env) {
+		case "handle":
+			raw_1, err_1 := (r).String(env)
+			if err_1 != nil {
+				return *new(Extent), err_1
+			}
+			f := string(raw_1)
+			out.Handle = f
+			seen = true
+		case "file":
+			raw_2, err_2 := (r).String(env)
+			if err_2 != nil {
+				return *new(Extent), err_2
+			}
+			f_1 := string(raw_2)
+			out.File = f_1
+			seen_1 = true
+		case "start":
+			raw_3, err_3 := (r).Int(env)
+			if err_3 != nil {
+				return *new(Extent), err_3
+			}
+			f_2 := int(raw_3)
+			out.Start = f_2
+			seen_2 = true
+		case "end":
+			raw_4, err_4 := (r).Int(env)
+			if err_4 != nil {
+				return *new(Extent), err_4
+			}
+			f_3 := int(raw_4)
+			out.End = f_3
+			seen_3 = true
+		default:
+			(r).Skip(env)
+		}
+	}
+	(r).End(env)
+	if !seen {
+		return *new(Extent), WireMissingField{Path: (r).Path(env), Field: "handle"}
+	}
+	if !seen_1 {
+		return *new(Extent), WireMissingField{Path: (r).Path(env), Field: "file"}
+	}
+	if !seen_2 {
+		return *new(Extent), WireMissingField{Path: (r).Path(env), Field: "start"}
+	}
+	if !seen_3 {
+		return *new(Extent), WireMissingField{Path: (r).Path(env), Field: "end"}
+	}
+	return out, nil
+}
+
+func ergoReadSlice_153(env *Env, r Stream_1) ([]Extent, error) {
+	if err := (r).BeginList(env); err != nil {
+		return *new([]Extent), err
+	}
+	out := []Extent{}
+	for (r).More(env) {
+		e, err_1 := ergoReadExtent_4(env, r)
+		if err_1 != nil {
+			return *new([]Extent), err_1
+		}
+		out = append(out, e)
+	}
+	(r).End(env)
+	return out, nil
+}
+
+func ergoReadEdit_4(env *Env, r Stream_1) (Edit, error) {
+	if err := (r).BeginObject(env); err != nil {
+		return *new(Edit), err
+	}
+	var out Edit
+	var seen, seen_1, seen_2, seen_3 bool
+	for (r).More(env) {
+		switch (r).Key(env) {
+		case "file":
+			raw_1, err_1 := (r).String(env)
+			if err_1 != nil {
+				return *new(Edit), err_1
+			}
+			f := string(raw_1)
+			out.File = f
+			seen = true
+		case "start":
+			raw_2, err_2 := (r).Int(env)
+			if err_2 != nil {
+				return *new(Edit), err_2
+			}
+			f_1 := int(raw_2)
+			out.Start = f_1
+			seen_1 = true
+		case "end":
+			raw_3, err_3 := (r).Int(env)
+			if err_3 != nil {
+				return *new(Edit), err_3
+			}
+			f_2 := int(raw_3)
+			out.End = f_2
+			seen_2 = true
+		case "text":
+			raw_4, err_4 := (r).String(env)
+			if err_4 != nil {
+				return *new(Edit), err_4
+			}
+			f_3 := string(raw_4)
+			out.Text = f_3
+			seen_3 = true
+		default:
+			(r).Skip(env)
+		}
+	}
+	(r).End(env)
+	if !seen {
+		return *new(Edit), WireMissingField{Path: (r).Path(env), Field: "file"}
+	}
+	if !seen_1 {
+		return *new(Edit), WireMissingField{Path: (r).Path(env), Field: "start"}
+	}
+	if !seen_2 {
+		return *new(Edit), WireMissingField{Path: (r).Path(env), Field: "end"}
+	}
+	if !seen_3 {
+		return *new(Edit), WireMissingField{Path: (r).Path(env), Field: "text"}
+	}
+	return out, nil
+}
+
+func ergoReadSlice_152(env *Env, r Stream_1) ([]Edit, error) {
+	if err := (r).BeginList(env); err != nil {
+		return *new([]Edit), err
+	}
+	out := []Edit{}
+	for (r).More(env) {
+		e, err_1 := ergoReadEdit_4(env, r)
+		if err_1 != nil {
+			return *new([]Edit), err_1
+		}
+		out = append(out, e)
+	}
+	(r).End(env)
+	return out, nil
+}
+
+func ergoReadDiagnostic_4(env *Env, r Stream_1) (Diagnostic, error) {
+	if err := (r).BeginObject(env); err != nil {
+		return *new(Diagnostic), err
+	}
+	var out Diagnostic
+	var seen, seen_1, seen_2, seen_3, seen_4, seen_5 bool
+	for (r).More(env) {
+		switch (r).Key(env) {
+		case "code":
+			raw_1, err_1 := (r).String(env)
+			if err_1 != nil {
+				return *new(Diagnostic), err_1
+			}
+			f := string(raw_1)
+			out.Code = f
+			seen = true
+		case "message":
+			raw_2, err_2 := (r).String(env)
+			if err_2 != nil {
+				return *new(Diagnostic), err_2
+			}
+			f_1 := string(raw_2)
+			out.Message = f_1
+			seen_1 = true
+		case "file":
+			raw_3, err_3 := (r).String(env)
+			if err_3 != nil {
+				return *new(Diagnostic), err_3
+			}
+			f_2 := string(raw_3)
+			out.File = f_2
+			seen_2 = true
+		case "line":
+			raw_4, err_4 := (r).Int(env)
+			if err_4 != nil {
+				return *new(Diagnostic), err_4
+			}
+			f_3 := int(raw_4)
+			out.Line = f_3
+			seen_3 = true
+		case "column":
+			raw_5, err_5 := (r).Int(env)
+			if err_5 != nil {
+				return *new(Diagnostic), err_5
+			}
+			f_4 := int(raw_5)
+			out.Column = f_4
+			seen_4 = true
+		case "fix":
+			f_5, err_6 := ergoReadSlice_152(env, r)
+			if err_6 != nil {
+				return *new(Diagnostic), err_6
+			}
+			out.Fix = f_5
+			seen_5 = true
+		default:
+			(r).Skip(env)
+		}
+	}
+	(r).End(env)
+	if !seen {
+		return *new(Diagnostic), WireMissingField{Path: (r).Path(env), Field: "code"}
+	}
+	if !seen_1 {
+		return *new(Diagnostic), WireMissingField{Path: (r).Path(env), Field: "message"}
+	}
+	if !seen_2 {
+		return *new(Diagnostic), WireMissingField{Path: (r).Path(env), Field: "file"}
+	}
+	if !seen_3 {
+		return *new(Diagnostic), WireMissingField{Path: (r).Path(env), Field: "line"}
+	}
+	if !seen_4 {
+		return *new(Diagnostic), WireMissingField{Path: (r).Path(env), Field: "column"}
+	}
+	if !seen_5 {
+		return *new(Diagnostic), WireMissingField{Path: (r).Path(env), Field: "fix"}
+	}
+	return out, nil
+}
+
+func ergoReadSlice_151(env *Env, r Stream_1) ([]Diagnostic, error) {
+	if err := (r).BeginList(env); err != nil {
+		return *new([]Diagnostic), err
+	}
+	out := []Diagnostic{}
+	for (r).More(env) {
+		e, err_1 := ergoReadDiagnostic_4(env, r)
+		if err_1 != nil {
+			return *new([]Diagnostic), err_1
+		}
+		out = append(out, e)
+	}
+	(r).End(env)
+	return out, nil
+}
+
+func ergoReadBind_4(env *Env, r Stream_1) (Bind, error) {
+	if err := (r).BeginObject(env); err != nil {
+		return *new(Bind), err
+	}
+	var out Bind
+	var seen, seen_1 bool
+	for (r).More(env) {
+		switch (r).Key(env) {
+		case "op":
+			raw_1, err_1 := (r).String(env)
+			if err_1 != nil {
+				return *new(Bind), err_1
+			}
+			f := string(raw_1)
+			out.Op = f
+			seen = true
+		case "by":
+			raw_2, err_2 := (r).String(env)
+			if err_2 != nil {
+				return *new(Bind), err_2
+			}
+			f_1 := string(raw_2)
+			out.By = f_1
+			seen_1 = true
+		default:
+			(r).Skip(env)
+		}
+	}
+	(r).End(env)
+	if !seen {
+		return *new(Bind), WireMissingField{Path: (r).Path(env), Field: "op"}
+	}
+	if !seen_1 {
+		return *new(Bind), WireMissingField{Path: (r).Path(env), Field: "by"}
+	}
+	return out, nil
+}
+
+func ergoReadSlice_145(env *Env, r Stream_1) ([]Bind, error) {
+	if err := (r).BeginList(env); err != nil {
+		return *new([]Bind), err
+	}
+	out := []Bind{}
+	for (r).More(env) {
+		e, err_1 := ergoReadBind_4(env, r)
+		if err_1 != nil {
+			return *new([]Bind), err_1
+		}
+		out = append(out, e)
+	}
+	(r).End(env)
+	return out, nil
+}
+
+func ergoReadReport_4(env *Env, r Stream_1) (Report, error) {
+	if err := (r).BeginObject(env); err != nil {
+		return *new(Report), err
+	}
+	var out Report
+	var seen, seen_1, seen_2, seen_3, seen_4, seen_5 bool
+	for (r).More(env) {
+		switch (r).Key(env) {
+		case "tables":
+			f, err_1 := ergoReadTables_4(env, r)
+			if err_1 != nil {
+				return *new(Report), err_1
+			}
+			out.Tables = f
+			seen = true
+		case "extents":
+			f_1, err_2 := ergoReadSlice_153(env, r)
+			if err_2 != nil {
+				return *new(Report), err_2
+			}
+			out.Extents = f_1
+			seen_1 = true
+		case "diagnostics":
+			f_2, err_3 := ergoReadSlice_151(env, r)
+			if err_3 != nil {
+				return *new(Report), err_3
+			}
+			out.Diagnostics = f_2
+			seen_2 = true
+		case "code":
+			raw_1, err_4 := (r).String(env)
+			if err_4 != nil {
+				return *new(Report), err_4
+			}
+			f_3 := string(raw_1)
+			out.Code = f_3
+			seen_3 = true
+		case "binds":
+			f_4, err_5 := ergoReadSlice_145(env, r)
+			if err_5 != nil {
+				return *new(Report), err_5
+			}
+			out.Binds = f_4
+			seen_4 = true
+		case "workspace":
+			f_5, err_6 := ergoReadSlice_175(env, r)
+			if err_6 != nil {
+				return *new(Report), err_6
+			}
+			out.Workspace = f_5
+			seen_5 = true
+		default:
+			(r).Skip(env)
+		}
+	}
+	(r).End(env)
+	if !seen {
+		return *new(Report), WireMissingField{Path: (r).Path(env), Field: "tables"}
+	}
+	if !seen_1 {
+		return *new(Report), WireMissingField{Path: (r).Path(env), Field: "extents"}
+	}
+	if !seen_2 {
+		return *new(Report), WireMissingField{Path: (r).Path(env), Field: "diagnostics"}
+	}
+	if !seen_3 {
+		return *new(Report), WireMissingField{Path: (r).Path(env), Field: "code"}
+	}
+	if !seen_4 {
+		return *new(Report), WireMissingField{Path: (r).Path(env), Field: "binds"}
+	}
+	if !seen_5 {
+		return *new(Report), WireMissingField{Path: (r).Path(env), Field: "workspace"}
+	}
+	return out, nil
+}
+
+func ergoReadreply_4(env *Env, r Stream_1) (reply, error) {
+	if err := (r).BeginObject(env); err != nil {
+		return *new(reply), err
+	}
+	tag_1, err_1 := (r).Tag(env)
+	if err_1 != nil {
+		return *new(reply), err_1
+	}
+	switch tag_1 {
+	case "replyReport":
+		var out replyReport
+		var seen bool
+		for (r).More(env) {
+			switch (r).Key(env) {
+			case "report":
+				f, err_2 := ergoReadReport_4(env, r)
 				if err_2 != nil {
 					return *new(reply), err_2
 				}
@@ -9776,7 +13734,7 @@ func ergoEncodeFileRead(env *Env, w Writer_1, v FileRead) {
 	w.EndObject(env.task)
 }
 
-func ergoEncodeSlice_15(env *Env, w Writer_1, v []FileRead) {
+func ergoEncodeSlice_16(env *Env, w Writer_1, v []FileRead) {
 	w.BeginList(env.task, len(v))
 	for _, e := range v {
 		ergoEncodeFileRead(env, w, e)
@@ -9797,7 +13755,7 @@ func ergoEncodeFileChange(env *Env, w Writer_1, v FileChange) {
 	w.EndObject(env.task)
 }
 
-func ergoEncodeSlice_14(env *Env, w Writer_1, v []FileChange) {
+func ergoEncodeSlice_15(env *Env, w Writer_1, v []FileChange) {
 	w.BeginList(env.task, len(v))
 	for _, e := range v {
 		ergoEncodeFileChange(env, w, e)
@@ -9842,12 +13800,12 @@ func ergoEncodeVerdict(env *Env, w Writer_1, v Verdict) {
 		w.BeginObject(env.task, 1)
 		w.Tag(env.task, "Blocked")
 		w.Key(env.task, "diagnostics")
-		ergoEncodeSlice_10(env, w, x.Diagnostics)
+		ergoEncodeSlice_11(env, w, x.Diagnostics)
 		w.EndObject(env.task)
 	}
 }
 
-func ergoEncodeOption(env *Env, w Writer_1, v Option[Contract]) {
+func ergoEncodeOption_1(env *Env, w Writer_1, v Option[Contract]) {
 	switch v.tag {
 	case 0:
 		x := v.v0
@@ -9870,15 +13828,15 @@ func ergoEncodeApiChange(env *Env, w Writer_1, v ApiChange) {
 	w.Key(env.task, "name")
 	w.String(env.task, string(v.Name))
 	w.Key(env.task, "old")
-	ergoEncodeOption(env, w, v.Old)
+	ergoEncodeOption_1(env, w, v.Old)
 	w.Key(env.task, "new")
-	ergoEncodeOption(env, w, v.New)
+	ergoEncodeOption_1(env, w, v.New)
 	w.Key(env.task, "breaksResourceCallers")
 	w.Bool(env.task, bool(v.BreaksResourceCallers))
 	w.EndObject(env.task)
 }
 
-func ergoEncodeSlice_2(env *Env, w Writer_1, v []ApiChange) {
+func ergoEncodeSlice_3(env *Env, w Writer_1, v []ApiChange) {
 	w.BeginList(env.task, len(v))
 	for _, e := range v {
 		ergoEncodeApiChange(env, w, e)
@@ -9893,15 +13851,15 @@ func ergoEncodePlanned(env *Env, w Writer_1, v Planned) {
 	w.Key(env.task, "change")
 	w.String(env.task, string(v.Change))
 	w.Key(env.task, "reads")
-	ergoEncodeSlice_15(env, w, v.Reads)
+	ergoEncodeSlice_16(env, w, v.Reads)
 	w.Key(env.task, "files")
-	ergoEncodeSlice_14(env, w, v.Files)
+	ergoEncodeSlice_15(env, w, v.Files)
 	w.Key(env.task, "patch")
 	w.String(env.task, string(v.Patch))
 	w.Key(env.task, "verdict")
 	ergoEncodeVerdict(env, w, v.Verdict)
 	w.Key(env.task, "impact")
-	ergoEncodeSlice_2(env, w, v.Impact)
+	ergoEncodeSlice_3(env, w, v.Impact)
 	w.EndObject(env.task)
 }
 
@@ -9943,7 +13901,7 @@ func ergoDecodeFileRead(env *Env, r Reader_2) (FileRead, error) {
 	return out, nil
 }
 
-func ergoDecodeSlice_15(env *Env, r Reader_2) ([]FileRead, error) {
+func ergoDecodeSlice_16(env *Env, r Reader_2) ([]FileRead, error) {
 	if err := r.BeginList(env.task); err != nil {
 		return *new([]FileRead), err
 	}
@@ -10019,7 +13977,7 @@ func ergoDecodeFileChange(env *Env, r Reader_2) (FileChange, error) {
 	return out, nil
 }
 
-func ergoDecodeSlice_14(env *Env, r Reader_2) ([]FileChange, error) {
+func ergoDecodeSlice_15(env *Env, r Reader_2) ([]FileChange, error) {
 	if err := r.BeginList(env.task); err != nil {
 		return *new([]FileChange), err
 	}
@@ -10114,7 +14072,7 @@ func ergoDecodeVerdict(env *Env, r Reader_2) (Verdict, error) {
 		for r.More(env.task) {
 			switch r.Key(env.task) {
 			case "diagnostics":
-				f_1, err_3 := ergoDecodeSlice_10(env, r)
+				f_1, err_3 := ergoDecodeSlice_11(env, r)
 				if err_3 != nil {
 					return *new(Verdict), err_3
 				}
@@ -10133,7 +14091,7 @@ func ergoDecodeVerdict(env *Env, r Reader_2) (Verdict, error) {
 	return *new(Verdict), WireUnknownTag{Path: r.Path(env.task), Tag: tag_1}
 }
 
-func ergoDecodeOption(env *Env, r Reader_2) (Option[Contract], error) {
+func ergoDecodeOption_1(env *Env, r Reader_2) (Option[Contract], error) {
 	if err := r.BeginObject(env.task); err != nil {
 		return *new(Option[Contract]), err
 	}
@@ -10194,14 +14152,14 @@ func ergoDecodeApiChange(env *Env, r Reader_2) (ApiChange, error) {
 			out.Name = f
 			seen = true
 		case "old":
-			f_1, err_2 := ergoDecodeOption(env, r)
+			f_1, err_2 := ergoDecodeOption_1(env, r)
 			if err_2 != nil {
 				return *new(ApiChange), err_2
 			}
 			out.Old = f_1
 			seen_1 = true
 		case "new":
-			f_2, err_3 := ergoDecodeOption(env, r)
+			f_2, err_3 := ergoDecodeOption_1(env, r)
 			if err_3 != nil {
 				return *new(ApiChange), err_3
 			}
@@ -10235,7 +14193,7 @@ func ergoDecodeApiChange(env *Env, r Reader_2) (ApiChange, error) {
 	return out, nil
 }
 
-func ergoDecodeSlice_2(env *Env, r Reader_2) ([]ApiChange, error) {
+func ergoDecodeSlice_3(env *Env, r Reader_2) ([]ApiChange, error) {
 	if err := r.BeginList(env.task); err != nil {
 		return *new([]ApiChange), err
 	}
@@ -10276,14 +14234,14 @@ func ergoDecodePlanned(env *Env, r Reader_2) (Planned, error) {
 			out.Change = f_1
 			seen_1 = true
 		case "reads":
-			f_2, err_3 := ergoDecodeSlice_15(env, r)
+			f_2, err_3 := ergoDecodeSlice_16(env, r)
 			if err_3 != nil {
 				return *new(Planned), err_3
 			}
 			out.Reads = f_2
 			seen_2 = true
 		case "files":
-			f_3, err_4 := ergoDecodeSlice_14(env, r)
+			f_3, err_4 := ergoDecodeSlice_15(env, r)
 			if err_4 != nil {
 				return *new(Planned), err_4
 			}
@@ -10305,7 +14263,7 @@ func ergoDecodePlanned(env *Env, r Reader_2) (Planned, error) {
 			out.Verdict = f_5
 			seen_5 = true
 		case "impact":
-			f_6, err_7 := ergoDecodeSlice_2(env, r)
+			f_6, err_7 := ergoDecodeSlice_3(env, r)
 			if err_7 != nil {
 				return *new(Planned), err_7
 			}
@@ -10667,7 +14625,7 @@ func ergoWritePlanned(env *Env, wv text_1, v Planned) text_1 {
 	return wv
 }
 
-func ergoReadFileRead(env *Env, r queryReader) (FileRead, error) {
+func ergoReadFileRead(env *Env, r Replay) (FileRead, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(FileRead), err
 	}
@@ -10705,7 +14663,7 @@ func ergoReadFileRead(env *Env, r queryReader) (FileRead, error) {
 	return out, nil
 }
 
-func ergoReadSlice_15(env *Env, r queryReader) ([]FileRead, error) {
+func ergoReadSlice_16(env *Env, r Replay) ([]FileRead, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]FileRead), err
 	}
@@ -10721,7 +14679,7 @@ func ergoReadSlice_15(env *Env, r queryReader) ([]FileRead, error) {
 	return out, nil
 }
 
-func ergoReadFileChange(env *Env, r queryReader) (FileChange, error) {
+func ergoReadFileChange(env *Env, r Replay) (FileChange, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(FileChange), err
 	}
@@ -10781,7 +14739,7 @@ func ergoReadFileChange(env *Env, r queryReader) (FileChange, error) {
 	return out, nil
 }
 
-func ergoReadSlice_14(env *Env, r queryReader) ([]FileChange, error) {
+func ergoReadSlice_15(env *Env, r Replay) ([]FileChange, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]FileChange), err
 	}
@@ -10797,7 +14755,7 @@ func ergoReadSlice_14(env *Env, r queryReader) ([]FileChange, error) {
 	return out, nil
 }
 
-func ergoReadProof(env *Env, r queryReader) (Proof, error) {
+func ergoReadProof(env *Env, r Replay) (Proof, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(Proof), err
 	}
@@ -10840,7 +14798,7 @@ func ergoReadProof(env *Env, r queryReader) (Proof, error) {
 	return *new(Proof), WireUnknownTag{Path: (r).Path(env), Tag: tag_1}
 }
 
-func ergoReadVerdict(env *Env, r queryReader) (Verdict, error) {
+func ergoReadVerdict(env *Env, r Replay) (Verdict, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(Verdict), err
 	}
@@ -10876,7 +14834,7 @@ func ergoReadVerdict(env *Env, r queryReader) (Verdict, error) {
 		for (r).More(env) {
 			switch (r).Key(env) {
 			case "diagnostics":
-				f_1, err_3 := ergoReadSlice_10(env, r)
+				f_1, err_3 := ergoReadSlice_11(env, r)
 				if err_3 != nil {
 					return *new(Verdict), err_3
 				}
@@ -10895,7 +14853,7 @@ func ergoReadVerdict(env *Env, r queryReader) (Verdict, error) {
 	return *new(Verdict), WireUnknownTag{Path: (r).Path(env), Tag: tag_1}
 }
 
-func ergoReadOption(env *Env, r queryReader) (Option[Contract], error) {
+func ergoReadOption_1(env *Env, r Replay) (Option[Contract], error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(Option[Contract]), err
 	}
@@ -10939,7 +14897,7 @@ func ergoReadOption(env *Env, r queryReader) (Option[Contract], error) {
 	return *new(Option[Contract]), WireUnknownTag{Path: (r).Path(env), Tag: tag_1}
 }
 
-func ergoReadApiChange(env *Env, r queryReader) (ApiChange, error) {
+func ergoReadApiChange(env *Env, r Replay) (ApiChange, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(ApiChange), err
 	}
@@ -10956,14 +14914,14 @@ func ergoReadApiChange(env *Env, r queryReader) (ApiChange, error) {
 			out.Name = f
 			seen = true
 		case "old":
-			f_1, err_2 := ergoReadOption(env, r)
+			f_1, err_2 := ergoReadOption_1(env, r)
 			if err_2 != nil {
 				return *new(ApiChange), err_2
 			}
 			out.Old = f_1
 			seen_1 = true
 		case "new":
-			f_2, err_3 := ergoReadOption(env, r)
+			f_2, err_3 := ergoReadOption_1(env, r)
 			if err_3 != nil {
 				return *new(ApiChange), err_3
 			}
@@ -10997,7 +14955,7 @@ func ergoReadApiChange(env *Env, r queryReader) (ApiChange, error) {
 	return out, nil
 }
 
-func ergoReadSlice_2(env *Env, r queryReader) ([]ApiChange, error) {
+func ergoReadSlice_3(env *Env, r Replay) ([]ApiChange, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]ApiChange), err
 	}
@@ -11013,7 +14971,7 @@ func ergoReadSlice_2(env *Env, r queryReader) ([]ApiChange, error) {
 	return out, nil
 }
 
-func ergoReadPlanned(env *Env, r queryReader) (Planned, error) {
+func ergoReadPlanned(env *Env, r Replay) (Planned, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(Planned), err
 	}
@@ -11038,14 +14996,14 @@ func ergoReadPlanned(env *Env, r queryReader) (Planned, error) {
 			out.Change = f_1
 			seen_1 = true
 		case "reads":
-			f_2, err_3 := ergoReadSlice_15(env, r)
+			f_2, err_3 := ergoReadSlice_16(env, r)
 			if err_3 != nil {
 				return *new(Planned), err_3
 			}
 			out.Reads = f_2
 			seen_2 = true
 		case "files":
-			f_3, err_4 := ergoReadSlice_14(env, r)
+			f_3, err_4 := ergoReadSlice_15(env, r)
 			if err_4 != nil {
 				return *new(Planned), err_4
 			}
@@ -11067,7 +15025,7 @@ func ergoReadPlanned(env *Env, r queryReader) (Planned, error) {
 			out.Verdict = f_5
 			seen_5 = true
 		case "impact":
-			f_6, err_7 := ergoReadSlice_2(env, r)
+			f_6, err_7 := ergoReadSlice_3(env, r)
 			if err_7 != nil {
 				return *new(Planned), err_7
 			}
@@ -11102,7 +15060,7 @@ func ergoReadPlanned(env *Env, r queryReader) (Planned, error) {
 	return out, nil
 }
 
-func ergoReadFileRead_1(env *Env, r Reader_1) (FileRead, error) {
+func ergoReadFileRead_1(env *Env, r reader) (FileRead, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(FileRead), err
 	}
@@ -11140,7 +15098,7 @@ func ergoReadFileRead_1(env *Env, r Reader_1) (FileRead, error) {
 	return out, nil
 }
 
-func ergoReadSlice_50(env *Env, r Reader_1) ([]FileRead, error) {
+func ergoReadSlice_51(env *Env, r reader) ([]FileRead, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]FileRead), err
 	}
@@ -11156,7 +15114,7 @@ func ergoReadSlice_50(env *Env, r Reader_1) ([]FileRead, error) {
 	return out, nil
 }
 
-func ergoReadFileChange_1(env *Env, r Reader_1) (FileChange, error) {
+func ergoReadFileChange_1(env *Env, r reader) (FileChange, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(FileChange), err
 	}
@@ -11216,7 +15174,7 @@ func ergoReadFileChange_1(env *Env, r Reader_1) (FileChange, error) {
 	return out, nil
 }
 
-func ergoReadSlice_49(env *Env, r Reader_1) ([]FileChange, error) {
+func ergoReadSlice_50(env *Env, r reader) ([]FileChange, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]FileChange), err
 	}
@@ -11232,7 +15190,7 @@ func ergoReadSlice_49(env *Env, r Reader_1) ([]FileChange, error) {
 	return out, nil
 }
 
-func ergoReadProof_1(env *Env, r Reader_1) (Proof, error) {
+func ergoReadProof_1(env *Env, r reader) (Proof, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(Proof), err
 	}
@@ -11275,7 +15233,7 @@ func ergoReadProof_1(env *Env, r Reader_1) (Proof, error) {
 	return *new(Proof), WireUnknownTag{Path: (r).Path(env), Tag: tag_1}
 }
 
-func ergoReadVerdict_1(env *Env, r Reader_1) (Verdict, error) {
+func ergoReadVerdict_1(env *Env, r reader) (Verdict, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(Verdict), err
 	}
@@ -11311,7 +15269,7 @@ func ergoReadVerdict_1(env *Env, r Reader_1) (Verdict, error) {
 		for (r).More(env) {
 			switch (r).Key(env) {
 			case "diagnostics":
-				f_1, err_3 := ergoReadSlice_45(env, r)
+				f_1, err_3 := ergoReadSlice_46(env, r)
 				if err_3 != nil {
 					return *new(Verdict), err_3
 				}
@@ -11330,7 +15288,7 @@ func ergoReadVerdict_1(env *Env, r Reader_1) (Verdict, error) {
 	return *new(Verdict), WireUnknownTag{Path: (r).Path(env), Tag: tag_1}
 }
 
-func ergoReadOption_2(env *Env, r Reader_1) (Option[Contract], error) {
+func ergoReadOption_3(env *Env, r reader) (Option[Contract], error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(Option[Contract]), err
 	}
@@ -11374,7 +15332,7 @@ func ergoReadOption_2(env *Env, r Reader_1) (Option[Contract], error) {
 	return *new(Option[Contract]), WireUnknownTag{Path: (r).Path(env), Tag: tag_1}
 }
 
-func ergoReadApiChange_1(env *Env, r Reader_1) (ApiChange, error) {
+func ergoReadApiChange_1(env *Env, r reader) (ApiChange, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(ApiChange), err
 	}
@@ -11391,14 +15349,14 @@ func ergoReadApiChange_1(env *Env, r Reader_1) (ApiChange, error) {
 			out.Name = f
 			seen = true
 		case "old":
-			f_1, err_2 := ergoReadOption_2(env, r)
+			f_1, err_2 := ergoReadOption_3(env, r)
 			if err_2 != nil {
 				return *new(ApiChange), err_2
 			}
 			out.Old = f_1
 			seen_1 = true
 		case "new":
-			f_2, err_3 := ergoReadOption_2(env, r)
+			f_2, err_3 := ergoReadOption_3(env, r)
 			if err_3 != nil {
 				return *new(ApiChange), err_3
 			}
@@ -11432,7 +15390,7 @@ func ergoReadApiChange_1(env *Env, r Reader_1) (ApiChange, error) {
 	return out, nil
 }
 
-func ergoReadSlice_37(env *Env, r Reader_1) ([]ApiChange, error) {
+func ergoReadSlice_38(env *Env, r reader) ([]ApiChange, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]ApiChange), err
 	}
@@ -11448,7 +15406,7 @@ func ergoReadSlice_37(env *Env, r Reader_1) ([]ApiChange, error) {
 	return out, nil
 }
 
-func ergoReadPlanned_1(env *Env, r Reader_1) (Planned, error) {
+func ergoReadPlanned_1(env *Env, r reader) (Planned, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(Planned), err
 	}
@@ -11473,14 +15431,14 @@ func ergoReadPlanned_1(env *Env, r Reader_1) (Planned, error) {
 			out.Change = f_1
 			seen_1 = true
 		case "reads":
-			f_2, err_3 := ergoReadSlice_50(env, r)
+			f_2, err_3 := ergoReadSlice_51(env, r)
 			if err_3 != nil {
 				return *new(Planned), err_3
 			}
 			out.Reads = f_2
 			seen_2 = true
 		case "files":
-			f_3, err_4 := ergoReadSlice_49(env, r)
+			f_3, err_4 := ergoReadSlice_50(env, r)
 			if err_4 != nil {
 				return *new(Planned), err_4
 			}
@@ -11502,7 +15460,7 @@ func ergoReadPlanned_1(env *Env, r Reader_1) (Planned, error) {
 			out.Verdict = f_5
 			seen_5 = true
 		case "impact":
-			f_6, err_7 := ergoReadSlice_37(env, r)
+			f_6, err_7 := ergoReadSlice_38(env, r)
 			if err_7 != nil {
 				return *new(Planned), err_7
 			}
@@ -11537,7 +15495,7 @@ func ergoReadPlanned_1(env *Env, r Reader_1) (Planned, error) {
 	return out, nil
 }
 
-func ergoReadFileRead_2(env *Env, r Stream_1) (FileRead, error) {
+func ergoReadFileRead_2(env *Env, r queryReader) (FileRead, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(FileRead), err
 	}
@@ -11575,7 +15533,7 @@ func ergoReadFileRead_2(env *Env, r Stream_1) (FileRead, error) {
 	return out, nil
 }
 
-func ergoReadSlice_85(env *Env, r Stream_1) ([]FileRead, error) {
+func ergoReadSlice_86(env *Env, r queryReader) ([]FileRead, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]FileRead), err
 	}
@@ -11591,7 +15549,7 @@ func ergoReadSlice_85(env *Env, r Stream_1) ([]FileRead, error) {
 	return out, nil
 }
 
-func ergoReadFileChange_2(env *Env, r Stream_1) (FileChange, error) {
+func ergoReadFileChange_2(env *Env, r queryReader) (FileChange, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(FileChange), err
 	}
@@ -11651,7 +15609,7 @@ func ergoReadFileChange_2(env *Env, r Stream_1) (FileChange, error) {
 	return out, nil
 }
 
-func ergoReadSlice_84(env *Env, r Stream_1) ([]FileChange, error) {
+func ergoReadSlice_85(env *Env, r queryReader) ([]FileChange, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]FileChange), err
 	}
@@ -11667,7 +15625,7 @@ func ergoReadSlice_84(env *Env, r Stream_1) ([]FileChange, error) {
 	return out, nil
 }
 
-func ergoReadProof_2(env *Env, r Stream_1) (Proof, error) {
+func ergoReadProof_2(env *Env, r queryReader) (Proof, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(Proof), err
 	}
@@ -11710,7 +15668,7 @@ func ergoReadProof_2(env *Env, r Stream_1) (Proof, error) {
 	return *new(Proof), WireUnknownTag{Path: (r).Path(env), Tag: tag_1}
 }
 
-func ergoReadVerdict_2(env *Env, r Stream_1) (Verdict, error) {
+func ergoReadVerdict_2(env *Env, r queryReader) (Verdict, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(Verdict), err
 	}
@@ -11746,7 +15704,7 @@ func ergoReadVerdict_2(env *Env, r Stream_1) (Verdict, error) {
 		for (r).More(env) {
 			switch (r).Key(env) {
 			case "diagnostics":
-				f_1, err_3 := ergoReadSlice_80(env, r)
+				f_1, err_3 := ergoReadSlice_81(env, r)
 				if err_3 != nil {
 					return *new(Verdict), err_3
 				}
@@ -11765,7 +15723,7 @@ func ergoReadVerdict_2(env *Env, r Stream_1) (Verdict, error) {
 	return *new(Verdict), WireUnknownTag{Path: (r).Path(env), Tag: tag_1}
 }
 
-func ergoReadOption_4(env *Env, r Stream_1) (Option[Contract], error) {
+func ergoReadOption_5(env *Env, r queryReader) (Option[Contract], error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(Option[Contract]), err
 	}
@@ -11809,7 +15767,7 @@ func ergoReadOption_4(env *Env, r Stream_1) (Option[Contract], error) {
 	return *new(Option[Contract]), WireUnknownTag{Path: (r).Path(env), Tag: tag_1}
 }
 
-func ergoReadApiChange_2(env *Env, r Stream_1) (ApiChange, error) {
+func ergoReadApiChange_2(env *Env, r queryReader) (ApiChange, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(ApiChange), err
 	}
@@ -11826,14 +15784,14 @@ func ergoReadApiChange_2(env *Env, r Stream_1) (ApiChange, error) {
 			out.Name = f
 			seen = true
 		case "old":
-			f_1, err_2 := ergoReadOption_4(env, r)
+			f_1, err_2 := ergoReadOption_5(env, r)
 			if err_2 != nil {
 				return *new(ApiChange), err_2
 			}
 			out.Old = f_1
 			seen_1 = true
 		case "new":
-			f_2, err_3 := ergoReadOption_4(env, r)
+			f_2, err_3 := ergoReadOption_5(env, r)
 			if err_3 != nil {
 				return *new(ApiChange), err_3
 			}
@@ -11867,7 +15825,7 @@ func ergoReadApiChange_2(env *Env, r Stream_1) (ApiChange, error) {
 	return out, nil
 }
 
-func ergoReadSlice_72(env *Env, r Stream_1) ([]ApiChange, error) {
+func ergoReadSlice_73(env *Env, r queryReader) ([]ApiChange, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]ApiChange), err
 	}
@@ -11883,7 +15841,7 @@ func ergoReadSlice_72(env *Env, r Stream_1) ([]ApiChange, error) {
 	return out, nil
 }
 
-func ergoReadPlanned_2(env *Env, r Stream_1) (Planned, error) {
+func ergoReadPlanned_2(env *Env, r queryReader) (Planned, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(Planned), err
 	}
@@ -11908,14 +15866,14 @@ func ergoReadPlanned_2(env *Env, r Stream_1) (Planned, error) {
 			out.Change = f_1
 			seen_1 = true
 		case "reads":
-			f_2, err_3 := ergoReadSlice_85(env, r)
+			f_2, err_3 := ergoReadSlice_86(env, r)
 			if err_3 != nil {
 				return *new(Planned), err_3
 			}
 			out.Reads = f_2
 			seen_2 = true
 		case "files":
-			f_3, err_4 := ergoReadSlice_84(env, r)
+			f_3, err_4 := ergoReadSlice_85(env, r)
 			if err_4 != nil {
 				return *new(Planned), err_4
 			}
@@ -11937,7 +15895,7 @@ func ergoReadPlanned_2(env *Env, r Stream_1) (Planned, error) {
 			out.Verdict = f_5
 			seen_5 = true
 		case "impact":
-			f_6, err_7 := ergoReadSlice_72(env, r)
+			f_6, err_7 := ergoReadSlice_73(env, r)
 			if err_7 != nil {
 				return *new(Planned), err_7
 			}
@@ -11972,7 +15930,877 @@ func ergoReadPlanned_2(env *Env, r Stream_1) (Planned, error) {
 	return out, nil
 }
 
-func ergoEncodeSlice_7(env *Env, w Writer_1, v []Change) {
+func ergoReadFileRead_3(env *Env, r Reader_1) (FileRead, error) {
+	if err := (r).BeginObject(env); err != nil {
+		return *new(FileRead), err
+	}
+	var out FileRead
+	var seen, seen_1 bool
+	for (r).More(env) {
+		switch (r).Key(env) {
+		case "file":
+			raw_1, err_1 := (r).String(env)
+			if err_1 != nil {
+				return *new(FileRead), err_1
+			}
+			f := string(raw_1)
+			out.File = f
+			seen = true
+		case "revision":
+			raw_2, err_2 := (r).String(env)
+			if err_2 != nil {
+				return *new(FileRead), err_2
+			}
+			f_1 := string(raw_2)
+			out.Revision = f_1
+			seen_1 = true
+		default:
+			(r).Skip(env)
+		}
+	}
+	(r).End(env)
+	if !seen {
+		return *new(FileRead), WireMissingField{Path: (r).Path(env), Field: "file"}
+	}
+	if !seen_1 {
+		return *new(FileRead), WireMissingField{Path: (r).Path(env), Field: "revision"}
+	}
+	return out, nil
+}
+
+func ergoReadSlice_121(env *Env, r Reader_1) ([]FileRead, error) {
+	if err := (r).BeginList(env); err != nil {
+		return *new([]FileRead), err
+	}
+	out := []FileRead{}
+	for (r).More(env) {
+		e, err_1 := ergoReadFileRead_3(env, r)
+		if err_1 != nil {
+			return *new([]FileRead), err_1
+		}
+		out = append(out, e)
+	}
+	(r).End(env)
+	return out, nil
+}
+
+func ergoReadFileChange_3(env *Env, r Reader_1) (FileChange, error) {
+	if err := (r).BeginObject(env); err != nil {
+		return *new(FileChange), err
+	}
+	var out FileChange
+	var seen, seen_1, seen_2, seen_3 bool
+	for (r).More(env) {
+		switch (r).Key(env) {
+		case "file":
+			raw_1, err_1 := (r).String(env)
+			if err_1 != nil {
+				return *new(FileChange), err_1
+			}
+			f := string(raw_1)
+			out.File = f
+			seen = true
+		case "old":
+			raw_2, err_2 := (r).String(env)
+			if err_2 != nil {
+				return *new(FileChange), err_2
+			}
+			f_1 := string(raw_2)
+			out.Old = f_1
+			seen_1 = true
+		case "new":
+			raw_3, err_3 := (r).String(env)
+			if err_3 != nil {
+				return *new(FileChange), err_3
+			}
+			f_2 := string(raw_3)
+			out.New = f_2
+			seen_2 = true
+		case "text":
+			raw_4, err_4 := (r).String(env)
+			if err_4 != nil {
+				return *new(FileChange), err_4
+			}
+			f_3 := string(raw_4)
+			out.Text = f_3
+			seen_3 = true
+		default:
+			(r).Skip(env)
+		}
+	}
+	(r).End(env)
+	if !seen {
+		return *new(FileChange), WireMissingField{Path: (r).Path(env), Field: "file"}
+	}
+	if !seen_1 {
+		return *new(FileChange), WireMissingField{Path: (r).Path(env), Field: "old"}
+	}
+	if !seen_2 {
+		return *new(FileChange), WireMissingField{Path: (r).Path(env), Field: "new"}
+	}
+	if !seen_3 {
+		return *new(FileChange), WireMissingField{Path: (r).Path(env), Field: "text"}
+	}
+	return out, nil
+}
+
+func ergoReadSlice_120(env *Env, r Reader_1) ([]FileChange, error) {
+	if err := (r).BeginList(env); err != nil {
+		return *new([]FileChange), err
+	}
+	out := []FileChange{}
+	for (r).More(env) {
+		e, err_1 := ergoReadFileChange_3(env, r)
+		if err_1 != nil {
+			return *new([]FileChange), err_1
+		}
+		out = append(out, e)
+	}
+	(r).End(env)
+	return out, nil
+}
+
+func ergoReadProof_3(env *Env, r Reader_1) (Proof, error) {
+	if err := (r).BeginObject(env); err != nil {
+		return *new(Proof), err
+	}
+	tag_1, err_1 := (r).Tag(env)
+	if err_1 != nil {
+		return *new(Proof), err_1
+	}
+	switch tag_1 {
+	case "Alpha":
+		var out Alpha
+		for (r).More(env) {
+			switch (r).Key(env) {
+			default:
+				(r).Skip(env)
+			}
+		}
+		(r).End(env)
+		return (Proof{}).of0(out), nil
+	case "SameCode":
+		var out_1 SameCode
+		for (r).More(env) {
+			switch (r).Key(env) {
+			default:
+				(r).Skip(env)
+			}
+		}
+		(r).End(env)
+		return (Proof{}).of1(out_1), nil
+	case "Checked":
+		var out_2 Checked
+		for (r).More(env) {
+			switch (r).Key(env) {
+			default:
+				(r).Skip(env)
+			}
+		}
+		(r).End(env)
+		return (Proof{}).of2(out_2), nil
+	}
+	return *new(Proof), WireUnknownTag{Path: (r).Path(env), Tag: tag_1}
+}
+
+func ergoReadVerdict_3(env *Env, r Reader_1) (Verdict, error) {
+	if err := (r).BeginObject(env); err != nil {
+		return *new(Verdict), err
+	}
+	tag_1, err_1 := (r).Tag(env)
+	if err_1 != nil {
+		return *new(Verdict), err_1
+	}
+	switch tag_1 {
+	case "Ready":
+		var out Ready
+		var seen bool
+		for (r).More(env) {
+			switch (r).Key(env) {
+			case "proof":
+				f, err_2 := ergoReadProof_3(env, r)
+				if err_2 != nil {
+					return *new(Verdict), err_2
+				}
+				out.Proof = f
+				seen = true
+			default:
+				(r).Skip(env)
+			}
+		}
+		(r).End(env)
+		if !seen {
+			return *new(Verdict), WireMissingField{Path: (r).Path(env), Field: "proof"}
+		}
+		return (Verdict{}).of0(out), nil
+	case "Blocked":
+		var out_1 Blocked
+		var seen_1 bool
+		for (r).More(env) {
+			switch (r).Key(env) {
+			case "diagnostics":
+				f_1, err_3 := ergoReadSlice_116(env, r)
+				if err_3 != nil {
+					return *new(Verdict), err_3
+				}
+				out_1.Diagnostics = f_1
+				seen_1 = true
+			default:
+				(r).Skip(env)
+			}
+		}
+		(r).End(env)
+		if !seen_1 {
+			return *new(Verdict), WireMissingField{Path: (r).Path(env), Field: "diagnostics"}
+		}
+		return (Verdict{}).of1(out_1), nil
+	}
+	return *new(Verdict), WireUnknownTag{Path: (r).Path(env), Tag: tag_1}
+}
+
+func ergoReadOption_7(env *Env, r Reader_1) (Option[Contract], error) {
+	if err := (r).BeginObject(env); err != nil {
+		return *new(Option[Contract]), err
+	}
+	tag_1, err_1 := (r).Tag(env)
+	if err_1 != nil {
+		return *new(Option[Contract]), err_1
+	}
+	switch tag_1 {
+	case "Some":
+		var out Some[Contract]
+		var seen bool
+		for (r).More(env) {
+			switch (r).Key(env) {
+			case "value":
+				f, err_2 := ergoReadContract_3(env, r)
+				if err_2 != nil {
+					return *new(Option[Contract]), err_2
+				}
+				out.Value = f
+				seen = true
+			default:
+				(r).Skip(env)
+			}
+		}
+		(r).End(env)
+		if !seen {
+			return *new(Option[Contract]), WireMissingField{Path: (r).Path(env), Field: "value"}
+		}
+		return (Option[Contract]{}).of0(out), nil
+	case "None":
+		var out_1 None
+		for (r).More(env) {
+			switch (r).Key(env) {
+			default:
+				(r).Skip(env)
+			}
+		}
+		(r).End(env)
+		return (Option[Contract]{}).of1(out_1), nil
+	}
+	return *new(Option[Contract]), WireUnknownTag{Path: (r).Path(env), Tag: tag_1}
+}
+
+func ergoReadApiChange_3(env *Env, r Reader_1) (ApiChange, error) {
+	if err := (r).BeginObject(env); err != nil {
+		return *new(ApiChange), err
+	}
+	var out ApiChange
+	var seen, seen_1, seen_2, seen_3 bool
+	for (r).More(env) {
+		switch (r).Key(env) {
+		case "name":
+			raw_1, err_1 := (r).String(env)
+			if err_1 != nil {
+				return *new(ApiChange), err_1
+			}
+			f := string(raw_1)
+			out.Name = f
+			seen = true
+		case "old":
+			f_1, err_2 := ergoReadOption_7(env, r)
+			if err_2 != nil {
+				return *new(ApiChange), err_2
+			}
+			out.Old = f_1
+			seen_1 = true
+		case "new":
+			f_2, err_3 := ergoReadOption_7(env, r)
+			if err_3 != nil {
+				return *new(ApiChange), err_3
+			}
+			out.New = f_2
+			seen_2 = true
+		case "breaksResourceCallers":
+			raw_2, err_4 := (r).Bool(env)
+			if err_4 != nil {
+				return *new(ApiChange), err_4
+			}
+			f_3 := bool(raw_2)
+			out.BreaksResourceCallers = f_3
+			seen_3 = true
+		default:
+			(r).Skip(env)
+		}
+	}
+	(r).End(env)
+	if !seen {
+		return *new(ApiChange), WireMissingField{Path: (r).Path(env), Field: "name"}
+	}
+	if !seen_1 {
+		return *new(ApiChange), WireMissingField{Path: (r).Path(env), Field: "old"}
+	}
+	if !seen_2 {
+		return *new(ApiChange), WireMissingField{Path: (r).Path(env), Field: "new"}
+	}
+	if !seen_3 {
+		return *new(ApiChange), WireMissingField{Path: (r).Path(env), Field: "breaksResourceCallers"}
+	}
+	return out, nil
+}
+
+func ergoReadSlice_108(env *Env, r Reader_1) ([]ApiChange, error) {
+	if err := (r).BeginList(env); err != nil {
+		return *new([]ApiChange), err
+	}
+	out := []ApiChange{}
+	for (r).More(env) {
+		e, err_1 := ergoReadApiChange_3(env, r)
+		if err_1 != nil {
+			return *new([]ApiChange), err_1
+		}
+		out = append(out, e)
+	}
+	(r).End(env)
+	return out, nil
+}
+
+func ergoReadPlanned_3(env *Env, r Reader_1) (Planned, error) {
+	if err := (r).BeginObject(env); err != nil {
+		return *new(Planned), err
+	}
+	var out Planned
+	var seen, seen_1, seen_2, seen_3, seen_4, seen_5, seen_6 bool
+	for (r).More(env) {
+		switch (r).Key(env) {
+		case "id":
+			raw_1, err_1 := (r).String(env)
+			if err_1 != nil {
+				return *new(Planned), err_1
+			}
+			f := string(raw_1)
+			out.ID = f
+			seen = true
+		case "change":
+			raw_2, err_2 := (r).String(env)
+			if err_2 != nil {
+				return *new(Planned), err_2
+			}
+			f_1 := string(raw_2)
+			out.Change = f_1
+			seen_1 = true
+		case "reads":
+			f_2, err_3 := ergoReadSlice_121(env, r)
+			if err_3 != nil {
+				return *new(Planned), err_3
+			}
+			out.Reads = f_2
+			seen_2 = true
+		case "files":
+			f_3, err_4 := ergoReadSlice_120(env, r)
+			if err_4 != nil {
+				return *new(Planned), err_4
+			}
+			out.Files = f_3
+			seen_3 = true
+		case "patch":
+			raw_3, err_5 := (r).String(env)
+			if err_5 != nil {
+				return *new(Planned), err_5
+			}
+			f_4 := string(raw_3)
+			out.Patch = f_4
+			seen_4 = true
+		case "verdict":
+			f_5, err_6 := ergoReadVerdict_3(env, r)
+			if err_6 != nil {
+				return *new(Planned), err_6
+			}
+			out.Verdict = f_5
+			seen_5 = true
+		case "impact":
+			f_6, err_7 := ergoReadSlice_108(env, r)
+			if err_7 != nil {
+				return *new(Planned), err_7
+			}
+			out.Impact = f_6
+			seen_6 = true
+		default:
+			(r).Skip(env)
+		}
+	}
+	(r).End(env)
+	if !seen {
+		return *new(Planned), WireMissingField{Path: (r).Path(env), Field: "id"}
+	}
+	if !seen_1 {
+		return *new(Planned), WireMissingField{Path: (r).Path(env), Field: "change"}
+	}
+	if !seen_2 {
+		return *new(Planned), WireMissingField{Path: (r).Path(env), Field: "reads"}
+	}
+	if !seen_3 {
+		return *new(Planned), WireMissingField{Path: (r).Path(env), Field: "files"}
+	}
+	if !seen_4 {
+		return *new(Planned), WireMissingField{Path: (r).Path(env), Field: "patch"}
+	}
+	if !seen_5 {
+		return *new(Planned), WireMissingField{Path: (r).Path(env), Field: "verdict"}
+	}
+	if !seen_6 {
+		return *new(Planned), WireMissingField{Path: (r).Path(env), Field: "impact"}
+	}
+	return out, nil
+}
+
+func ergoReadFileRead_4(env *Env, r Stream_1) (FileRead, error) {
+	if err := (r).BeginObject(env); err != nil {
+		return *new(FileRead), err
+	}
+	var out FileRead
+	var seen, seen_1 bool
+	for (r).More(env) {
+		switch (r).Key(env) {
+		case "file":
+			raw_1, err_1 := (r).String(env)
+			if err_1 != nil {
+				return *new(FileRead), err_1
+			}
+			f := string(raw_1)
+			out.File = f
+			seen = true
+		case "revision":
+			raw_2, err_2 := (r).String(env)
+			if err_2 != nil {
+				return *new(FileRead), err_2
+			}
+			f_1 := string(raw_2)
+			out.Revision = f_1
+			seen_1 = true
+		default:
+			(r).Skip(env)
+		}
+	}
+	(r).End(env)
+	if !seen {
+		return *new(FileRead), WireMissingField{Path: (r).Path(env), Field: "file"}
+	}
+	if !seen_1 {
+		return *new(FileRead), WireMissingField{Path: (r).Path(env), Field: "revision"}
+	}
+	return out, nil
+}
+
+func ergoReadSlice_156(env *Env, r Stream_1) ([]FileRead, error) {
+	if err := (r).BeginList(env); err != nil {
+		return *new([]FileRead), err
+	}
+	out := []FileRead{}
+	for (r).More(env) {
+		e, err_1 := ergoReadFileRead_4(env, r)
+		if err_1 != nil {
+			return *new([]FileRead), err_1
+		}
+		out = append(out, e)
+	}
+	(r).End(env)
+	return out, nil
+}
+
+func ergoReadFileChange_4(env *Env, r Stream_1) (FileChange, error) {
+	if err := (r).BeginObject(env); err != nil {
+		return *new(FileChange), err
+	}
+	var out FileChange
+	var seen, seen_1, seen_2, seen_3 bool
+	for (r).More(env) {
+		switch (r).Key(env) {
+		case "file":
+			raw_1, err_1 := (r).String(env)
+			if err_1 != nil {
+				return *new(FileChange), err_1
+			}
+			f := string(raw_1)
+			out.File = f
+			seen = true
+		case "old":
+			raw_2, err_2 := (r).String(env)
+			if err_2 != nil {
+				return *new(FileChange), err_2
+			}
+			f_1 := string(raw_2)
+			out.Old = f_1
+			seen_1 = true
+		case "new":
+			raw_3, err_3 := (r).String(env)
+			if err_3 != nil {
+				return *new(FileChange), err_3
+			}
+			f_2 := string(raw_3)
+			out.New = f_2
+			seen_2 = true
+		case "text":
+			raw_4, err_4 := (r).String(env)
+			if err_4 != nil {
+				return *new(FileChange), err_4
+			}
+			f_3 := string(raw_4)
+			out.Text = f_3
+			seen_3 = true
+		default:
+			(r).Skip(env)
+		}
+	}
+	(r).End(env)
+	if !seen {
+		return *new(FileChange), WireMissingField{Path: (r).Path(env), Field: "file"}
+	}
+	if !seen_1 {
+		return *new(FileChange), WireMissingField{Path: (r).Path(env), Field: "old"}
+	}
+	if !seen_2 {
+		return *new(FileChange), WireMissingField{Path: (r).Path(env), Field: "new"}
+	}
+	if !seen_3 {
+		return *new(FileChange), WireMissingField{Path: (r).Path(env), Field: "text"}
+	}
+	return out, nil
+}
+
+func ergoReadSlice_155(env *Env, r Stream_1) ([]FileChange, error) {
+	if err := (r).BeginList(env); err != nil {
+		return *new([]FileChange), err
+	}
+	out := []FileChange{}
+	for (r).More(env) {
+		e, err_1 := ergoReadFileChange_4(env, r)
+		if err_1 != nil {
+			return *new([]FileChange), err_1
+		}
+		out = append(out, e)
+	}
+	(r).End(env)
+	return out, nil
+}
+
+func ergoReadProof_4(env *Env, r Stream_1) (Proof, error) {
+	if err := (r).BeginObject(env); err != nil {
+		return *new(Proof), err
+	}
+	tag_1, err_1 := (r).Tag(env)
+	if err_1 != nil {
+		return *new(Proof), err_1
+	}
+	switch tag_1 {
+	case "Alpha":
+		var out Alpha
+		for (r).More(env) {
+			switch (r).Key(env) {
+			default:
+				(r).Skip(env)
+			}
+		}
+		(r).End(env)
+		return (Proof{}).of0(out), nil
+	case "SameCode":
+		var out_1 SameCode
+		for (r).More(env) {
+			switch (r).Key(env) {
+			default:
+				(r).Skip(env)
+			}
+		}
+		(r).End(env)
+		return (Proof{}).of1(out_1), nil
+	case "Checked":
+		var out_2 Checked
+		for (r).More(env) {
+			switch (r).Key(env) {
+			default:
+				(r).Skip(env)
+			}
+		}
+		(r).End(env)
+		return (Proof{}).of2(out_2), nil
+	}
+	return *new(Proof), WireUnknownTag{Path: (r).Path(env), Tag: tag_1}
+}
+
+func ergoReadVerdict_4(env *Env, r Stream_1) (Verdict, error) {
+	if err := (r).BeginObject(env); err != nil {
+		return *new(Verdict), err
+	}
+	tag_1, err_1 := (r).Tag(env)
+	if err_1 != nil {
+		return *new(Verdict), err_1
+	}
+	switch tag_1 {
+	case "Ready":
+		var out Ready
+		var seen bool
+		for (r).More(env) {
+			switch (r).Key(env) {
+			case "proof":
+				f, err_2 := ergoReadProof_4(env, r)
+				if err_2 != nil {
+					return *new(Verdict), err_2
+				}
+				out.Proof = f
+				seen = true
+			default:
+				(r).Skip(env)
+			}
+		}
+		(r).End(env)
+		if !seen {
+			return *new(Verdict), WireMissingField{Path: (r).Path(env), Field: "proof"}
+		}
+		return (Verdict{}).of0(out), nil
+	case "Blocked":
+		var out_1 Blocked
+		var seen_1 bool
+		for (r).More(env) {
+			switch (r).Key(env) {
+			case "diagnostics":
+				f_1, err_3 := ergoReadSlice_151(env, r)
+				if err_3 != nil {
+					return *new(Verdict), err_3
+				}
+				out_1.Diagnostics = f_1
+				seen_1 = true
+			default:
+				(r).Skip(env)
+			}
+		}
+		(r).End(env)
+		if !seen_1 {
+			return *new(Verdict), WireMissingField{Path: (r).Path(env), Field: "diagnostics"}
+		}
+		return (Verdict{}).of1(out_1), nil
+	}
+	return *new(Verdict), WireUnknownTag{Path: (r).Path(env), Tag: tag_1}
+}
+
+func ergoReadOption_9(env *Env, r Stream_1) (Option[Contract], error) {
+	if err := (r).BeginObject(env); err != nil {
+		return *new(Option[Contract]), err
+	}
+	tag_1, err_1 := (r).Tag(env)
+	if err_1 != nil {
+		return *new(Option[Contract]), err_1
+	}
+	switch tag_1 {
+	case "Some":
+		var out Some[Contract]
+		var seen bool
+		for (r).More(env) {
+			switch (r).Key(env) {
+			case "value":
+				f, err_2 := ergoReadContract_4(env, r)
+				if err_2 != nil {
+					return *new(Option[Contract]), err_2
+				}
+				out.Value = f
+				seen = true
+			default:
+				(r).Skip(env)
+			}
+		}
+		(r).End(env)
+		if !seen {
+			return *new(Option[Contract]), WireMissingField{Path: (r).Path(env), Field: "value"}
+		}
+		return (Option[Contract]{}).of0(out), nil
+	case "None":
+		var out_1 None
+		for (r).More(env) {
+			switch (r).Key(env) {
+			default:
+				(r).Skip(env)
+			}
+		}
+		(r).End(env)
+		return (Option[Contract]{}).of1(out_1), nil
+	}
+	return *new(Option[Contract]), WireUnknownTag{Path: (r).Path(env), Tag: tag_1}
+}
+
+func ergoReadApiChange_4(env *Env, r Stream_1) (ApiChange, error) {
+	if err := (r).BeginObject(env); err != nil {
+		return *new(ApiChange), err
+	}
+	var out ApiChange
+	var seen, seen_1, seen_2, seen_3 bool
+	for (r).More(env) {
+		switch (r).Key(env) {
+		case "name":
+			raw_1, err_1 := (r).String(env)
+			if err_1 != nil {
+				return *new(ApiChange), err_1
+			}
+			f := string(raw_1)
+			out.Name = f
+			seen = true
+		case "old":
+			f_1, err_2 := ergoReadOption_9(env, r)
+			if err_2 != nil {
+				return *new(ApiChange), err_2
+			}
+			out.Old = f_1
+			seen_1 = true
+		case "new":
+			f_2, err_3 := ergoReadOption_9(env, r)
+			if err_3 != nil {
+				return *new(ApiChange), err_3
+			}
+			out.New = f_2
+			seen_2 = true
+		case "breaksResourceCallers":
+			raw_2, err_4 := (r).Bool(env)
+			if err_4 != nil {
+				return *new(ApiChange), err_4
+			}
+			f_3 := bool(raw_2)
+			out.BreaksResourceCallers = f_3
+			seen_3 = true
+		default:
+			(r).Skip(env)
+		}
+	}
+	(r).End(env)
+	if !seen {
+		return *new(ApiChange), WireMissingField{Path: (r).Path(env), Field: "name"}
+	}
+	if !seen_1 {
+		return *new(ApiChange), WireMissingField{Path: (r).Path(env), Field: "old"}
+	}
+	if !seen_2 {
+		return *new(ApiChange), WireMissingField{Path: (r).Path(env), Field: "new"}
+	}
+	if !seen_3 {
+		return *new(ApiChange), WireMissingField{Path: (r).Path(env), Field: "breaksResourceCallers"}
+	}
+	return out, nil
+}
+
+func ergoReadSlice_143(env *Env, r Stream_1) ([]ApiChange, error) {
+	if err := (r).BeginList(env); err != nil {
+		return *new([]ApiChange), err
+	}
+	out := []ApiChange{}
+	for (r).More(env) {
+		e, err_1 := ergoReadApiChange_4(env, r)
+		if err_1 != nil {
+			return *new([]ApiChange), err_1
+		}
+		out = append(out, e)
+	}
+	(r).End(env)
+	return out, nil
+}
+
+func ergoReadPlanned_4(env *Env, r Stream_1) (Planned, error) {
+	if err := (r).BeginObject(env); err != nil {
+		return *new(Planned), err
+	}
+	var out Planned
+	var seen, seen_1, seen_2, seen_3, seen_4, seen_5, seen_6 bool
+	for (r).More(env) {
+		switch (r).Key(env) {
+		case "id":
+			raw_1, err_1 := (r).String(env)
+			if err_1 != nil {
+				return *new(Planned), err_1
+			}
+			f := string(raw_1)
+			out.ID = f
+			seen = true
+		case "change":
+			raw_2, err_2 := (r).String(env)
+			if err_2 != nil {
+				return *new(Planned), err_2
+			}
+			f_1 := string(raw_2)
+			out.Change = f_1
+			seen_1 = true
+		case "reads":
+			f_2, err_3 := ergoReadSlice_156(env, r)
+			if err_3 != nil {
+				return *new(Planned), err_3
+			}
+			out.Reads = f_2
+			seen_2 = true
+		case "files":
+			f_3, err_4 := ergoReadSlice_155(env, r)
+			if err_4 != nil {
+				return *new(Planned), err_4
+			}
+			out.Files = f_3
+			seen_3 = true
+		case "patch":
+			raw_3, err_5 := (r).String(env)
+			if err_5 != nil {
+				return *new(Planned), err_5
+			}
+			f_4 := string(raw_3)
+			out.Patch = f_4
+			seen_4 = true
+		case "verdict":
+			f_5, err_6 := ergoReadVerdict_4(env, r)
+			if err_6 != nil {
+				return *new(Planned), err_6
+			}
+			out.Verdict = f_5
+			seen_5 = true
+		case "impact":
+			f_6, err_7 := ergoReadSlice_143(env, r)
+			if err_7 != nil {
+				return *new(Planned), err_7
+			}
+			out.Impact = f_6
+			seen_6 = true
+		default:
+			(r).Skip(env)
+		}
+	}
+	(r).End(env)
+	if !seen {
+		return *new(Planned), WireMissingField{Path: (r).Path(env), Field: "id"}
+	}
+	if !seen_1 {
+		return *new(Planned), WireMissingField{Path: (r).Path(env), Field: "change"}
+	}
+	if !seen_2 {
+		return *new(Planned), WireMissingField{Path: (r).Path(env), Field: "reads"}
+	}
+	if !seen_3 {
+		return *new(Planned), WireMissingField{Path: (r).Path(env), Field: "files"}
+	}
+	if !seen_4 {
+		return *new(Planned), WireMissingField{Path: (r).Path(env), Field: "patch"}
+	}
+	if !seen_5 {
+		return *new(Planned), WireMissingField{Path: (r).Path(env), Field: "verdict"}
+	}
+	if !seen_6 {
+		return *new(Planned), WireMissingField{Path: (r).Path(env), Field: "impact"}
+	}
+	return out, nil
+}
+
+func ergoEncodeSlice_8(env *Env, w Writer_1, v []Change) {
 	w.BeginList(env.task, len(v))
 	for _, e := range v {
 		ergoEncodeChange(env, w, e)
@@ -12008,13 +16836,13 @@ func ergoEncodeChange(env *Env, w Writer_1, v Change) {
 		w.BeginObject(env.task, 1)
 		w.Tag(env.task, "Fixes")
 		w.Key(env.task, "rules")
-		ergoEncodeSlice_34(env, w, x.Rules)
+		ergoEncodeSlice_35(env, w, x.Rules)
 		w.EndObject(env.task)
 	case Script:
 		w.BeginObject(env.task, 1)
 		w.Tag(env.task, "Script")
 		w.Key(env.task, "steps")
-		ergoEncodeSlice_7(env, w, x.Steps)
+		ergoEncodeSlice_8(env, w, x.Steps)
 		w.EndObject(env.task)
 	case Rename:
 		w.BeginObject(env.task, 2)
@@ -12027,7 +16855,7 @@ func ergoEncodeChange(env *Env, w Writer_1, v Change) {
 	}
 }
 
-func ergoDecodeSlice_7(env *Env, r Reader_2) ([]Change, error) {
+func ergoDecodeSlice_8(env *Env, r Reader_2) ([]Change, error) {
 	if err := r.BeginList(env.task); err != nil {
 		return *new([]Change), err
 	}
@@ -12146,7 +16974,7 @@ func ergoDecodeChange(env *Env, r Reader_2) (Change, error) {
 		for r.More(env.task) {
 			switch r.Key(env.task) {
 			case "rules":
-				f_5, err_7 := ergoDecodeSlice_34(env, r)
+				f_5, err_7 := ergoDecodeSlice_35(env, r)
 				if err_7 != nil {
 					return *new(Change), err_7
 				}
@@ -12167,7 +16995,7 @@ func ergoDecodeChange(env *Env, r Reader_2) (Change, error) {
 		for r.More(env.task) {
 			switch r.Key(env.task) {
 			case "steps":
-				f_6, err_8 := ergoDecodeSlice_7(env, r)
+				f_6, err_8 := ergoDecodeSlice_8(env, r)
 				if err_8 != nil {
 					return *new(Change), err_8
 				}
@@ -12297,7 +17125,7 @@ func ergoWriteChange(env *Env, wv text_1, v Change) text_1 {
 	return wv
 }
 
-func ergoReadSlice_7(env *Env, r queryReader) ([]Change, error) {
+func ergoReadSlice_8(env *Env, r Replay) ([]Change, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]Change), err
 	}
@@ -12313,7 +17141,7 @@ func ergoReadSlice_7(env *Env, r queryReader) ([]Change, error) {
 	return out, nil
 }
 
-func ergoReadChange(env *Env, r queryReader) (Change, error) {
+func ergoReadChange(env *Env, r Replay) (Change, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(Change), err
 	}
@@ -12416,7 +17244,7 @@ func ergoReadChange(env *Env, r queryReader) (Change, error) {
 		for (r).More(env) {
 			switch (r).Key(env) {
 			case "rules":
-				f_5, err_7 := ergoReadSlice_34(env, r)
+				f_5, err_7 := ergoReadSlice_35(env, r)
 				if err_7 != nil {
 					return *new(Change), err_7
 				}
@@ -12437,7 +17265,7 @@ func ergoReadChange(env *Env, r queryReader) (Change, error) {
 		for (r).More(env) {
 			switch (r).Key(env) {
 			case "steps":
-				f_6, err_8 := ergoReadSlice_7(env, r)
+				f_6, err_8 := ergoReadSlice_8(env, r)
 				if err_8 != nil {
 					return *new(Change), err_8
 				}
@@ -12489,7 +17317,7 @@ func ergoReadChange(env *Env, r queryReader) (Change, error) {
 	return *new(Change), WireUnknownTag{Path: (r).Path(env), Tag: tag_1}
 }
 
-func ergoReadSlice_42(env *Env, r Reader_1) ([]Change, error) {
+func ergoReadSlice_43(env *Env, r reader) ([]Change, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]Change), err
 	}
@@ -12505,7 +17333,7 @@ func ergoReadSlice_42(env *Env, r Reader_1) ([]Change, error) {
 	return out, nil
 }
 
-func ergoReadChange_1(env *Env, r Reader_1) (Change, error) {
+func ergoReadChange_1(env *Env, r reader) (Change, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(Change), err
 	}
@@ -12608,7 +17436,7 @@ func ergoReadChange_1(env *Env, r Reader_1) (Change, error) {
 		for (r).More(env) {
 			switch (r).Key(env) {
 			case "rules":
-				f_5, err_7 := ergoReadSlice_69(env, r)
+				f_5, err_7 := ergoReadSlice_70(env, r)
 				if err_7 != nil {
 					return *new(Change), err_7
 				}
@@ -12629,7 +17457,7 @@ func ergoReadChange_1(env *Env, r Reader_1) (Change, error) {
 		for (r).More(env) {
 			switch (r).Key(env) {
 			case "steps":
-				f_6, err_8 := ergoReadSlice_42(env, r)
+				f_6, err_8 := ergoReadSlice_43(env, r)
 				if err_8 != nil {
 					return *new(Change), err_8
 				}
@@ -12681,7 +17509,7 @@ func ergoReadChange_1(env *Env, r Reader_1) (Change, error) {
 	return *new(Change), WireUnknownTag{Path: (r).Path(env), Tag: tag_1}
 }
 
-func ergoReadSlice_77(env *Env, r Stream_1) ([]Change, error) {
+func ergoReadSlice_78(env *Env, r queryReader) ([]Change, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]Change), err
 	}
@@ -12697,7 +17525,7 @@ func ergoReadSlice_77(env *Env, r Stream_1) ([]Change, error) {
 	return out, nil
 }
 
-func ergoReadChange_2(env *Env, r Stream_1) (Change, error) {
+func ergoReadChange_2(env *Env, r queryReader) (Change, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(Change), err
 	}
@@ -12800,7 +17628,7 @@ func ergoReadChange_2(env *Env, r Stream_1) (Change, error) {
 		for (r).More(env) {
 			switch (r).Key(env) {
 			case "rules":
-				f_5, err_7 := ergoReadSlice_104(env, r)
+				f_5, err_7 := ergoReadSlice_105(env, r)
 				if err_7 != nil {
 					return *new(Change), err_7
 				}
@@ -12821,7 +17649,391 @@ func ergoReadChange_2(env *Env, r Stream_1) (Change, error) {
 		for (r).More(env) {
 			switch (r).Key(env) {
 			case "steps":
-				f_6, err_8 := ergoReadSlice_77(env, r)
+				f_6, err_8 := ergoReadSlice_78(env, r)
+				if err_8 != nil {
+					return *new(Change), err_8
+				}
+				out_4.Steps = f_6
+				seen_6 = true
+			default:
+				(r).Skip(env)
+			}
+		}
+		(r).End(env)
+		if !seen_6 {
+			return *new(Change), WireMissingField{Path: (r).Path(env), Field: "steps"}
+		}
+		return out_4, nil
+	case "Rename":
+		var out_5 Rename
+		var seen_7, seen_8 bool
+		for (r).More(env) {
+			switch (r).Key(env) {
+			case "of":
+				raw_6, err_9 := (r).String(env)
+				if err_9 != nil {
+					return *new(Change), err_9
+				}
+				f_7 := string(raw_6)
+				out_5.Of = f_7
+				seen_7 = true
+			case "to":
+				raw_7, err_10 := (r).String(env)
+				if err_10 != nil {
+					return *new(Change), err_10
+				}
+				f_8 := string(raw_7)
+				out_5.To = f_8
+				seen_8 = true
+			default:
+				(r).Skip(env)
+			}
+		}
+		(r).End(env)
+		if !seen_7 {
+			return *new(Change), WireMissingField{Path: (r).Path(env), Field: "of"}
+		}
+		if !seen_8 {
+			return *new(Change), WireMissingField{Path: (r).Path(env), Field: "to"}
+		}
+		return out_5, nil
+	}
+	return *new(Change), WireUnknownTag{Path: (r).Path(env), Tag: tag_1}
+}
+
+func ergoReadSlice_113(env *Env, r Reader_1) ([]Change, error) {
+	if err := (r).BeginList(env); err != nil {
+		return *new([]Change), err
+	}
+	out := []Change{}
+	for (r).More(env) {
+		e, err_1 := ergoReadChange_3(env, r)
+		if err_1 != nil {
+			return *new([]Change), err_1
+		}
+		out = append(out, e)
+	}
+	(r).End(env)
+	return out, nil
+}
+
+func ergoReadChange_3(env *Env, r Reader_1) (Change, error) {
+	if err := (r).BeginObject(env); err != nil {
+		return *new(Change), err
+	}
+	tag_1, err_1 := (r).Tag(env)
+	if err_1 != nil {
+		return *new(Change), err_1
+	}
+	switch tag_1 {
+	case "Replace":
+		var out Replace
+		var seen, seen_1 bool
+		for (r).More(env) {
+			switch (r).Key(env) {
+			case "of":
+				raw_1, err_2 := (r).String(env)
+				if err_2 != nil {
+					return *new(Change), err_2
+				}
+				f := string(raw_1)
+				out.Of = f
+				seen = true
+			case "text":
+				raw_2, err_3 := (r).String(env)
+				if err_3 != nil {
+					return *new(Change), err_3
+				}
+				f_1 := string(raw_2)
+				out.Text = f_1
+				seen_1 = true
+			default:
+				(r).Skip(env)
+			}
+		}
+		(r).End(env)
+		if !seen {
+			return *new(Change), WireMissingField{Path: (r).Path(env), Field: "of"}
+		}
+		if !seen_1 {
+			return *new(Change), WireMissingField{Path: (r).Path(env), Field: "text"}
+		}
+		return out, nil
+	case "Insert":
+		var out_1 Insert
+		var seen_2, seen_3 bool
+		for (r).More(env) {
+			switch (r).Key(env) {
+			case "after":
+				raw_3, err_4 := (r).String(env)
+				if err_4 != nil {
+					return *new(Change), err_4
+				}
+				f_2 := string(raw_3)
+				out_1.After = f_2
+				seen_2 = true
+			case "text":
+				raw_4, err_5 := (r).String(env)
+				if err_5 != nil {
+					return *new(Change), err_5
+				}
+				f_3 := string(raw_4)
+				out_1.Text = f_3
+				seen_3 = true
+			default:
+				(r).Skip(env)
+			}
+		}
+		(r).End(env)
+		if !seen_2 {
+			return *new(Change), WireMissingField{Path: (r).Path(env), Field: "after"}
+		}
+		if !seen_3 {
+			return *new(Change), WireMissingField{Path: (r).Path(env), Field: "text"}
+		}
+		return out_1, nil
+	case "Delete":
+		var out_2 Delete
+		var seen_4 bool
+		for (r).More(env) {
+			switch (r).Key(env) {
+			case "of":
+				raw_5, err_6 := (r).String(env)
+				if err_6 != nil {
+					return *new(Change), err_6
+				}
+				f_4 := string(raw_5)
+				out_2.Of = f_4
+				seen_4 = true
+			default:
+				(r).Skip(env)
+			}
+		}
+		(r).End(env)
+		if !seen_4 {
+			return *new(Change), WireMissingField{Path: (r).Path(env), Field: "of"}
+		}
+		return out_2, nil
+	case "Fixes":
+		var out_3 Fixes
+		var seen_5 bool
+		for (r).More(env) {
+			switch (r).Key(env) {
+			case "rules":
+				f_5, err_7 := ergoReadSlice_140(env, r)
+				if err_7 != nil {
+					return *new(Change), err_7
+				}
+				out_3.Rules = f_5
+				seen_5 = true
+			default:
+				(r).Skip(env)
+			}
+		}
+		(r).End(env)
+		if !seen_5 {
+			return *new(Change), WireMissingField{Path: (r).Path(env), Field: "rules"}
+		}
+		return out_3, nil
+	case "Script":
+		var out_4 Script
+		var seen_6 bool
+		for (r).More(env) {
+			switch (r).Key(env) {
+			case "steps":
+				f_6, err_8 := ergoReadSlice_113(env, r)
+				if err_8 != nil {
+					return *new(Change), err_8
+				}
+				out_4.Steps = f_6
+				seen_6 = true
+			default:
+				(r).Skip(env)
+			}
+		}
+		(r).End(env)
+		if !seen_6 {
+			return *new(Change), WireMissingField{Path: (r).Path(env), Field: "steps"}
+		}
+		return out_4, nil
+	case "Rename":
+		var out_5 Rename
+		var seen_7, seen_8 bool
+		for (r).More(env) {
+			switch (r).Key(env) {
+			case "of":
+				raw_6, err_9 := (r).String(env)
+				if err_9 != nil {
+					return *new(Change), err_9
+				}
+				f_7 := string(raw_6)
+				out_5.Of = f_7
+				seen_7 = true
+			case "to":
+				raw_7, err_10 := (r).String(env)
+				if err_10 != nil {
+					return *new(Change), err_10
+				}
+				f_8 := string(raw_7)
+				out_5.To = f_8
+				seen_8 = true
+			default:
+				(r).Skip(env)
+			}
+		}
+		(r).End(env)
+		if !seen_7 {
+			return *new(Change), WireMissingField{Path: (r).Path(env), Field: "of"}
+		}
+		if !seen_8 {
+			return *new(Change), WireMissingField{Path: (r).Path(env), Field: "to"}
+		}
+		return out_5, nil
+	}
+	return *new(Change), WireUnknownTag{Path: (r).Path(env), Tag: tag_1}
+}
+
+func ergoReadSlice_148(env *Env, r Stream_1) ([]Change, error) {
+	if err := (r).BeginList(env); err != nil {
+		return *new([]Change), err
+	}
+	out := []Change{}
+	for (r).More(env) {
+		e, err_1 := ergoReadChange_4(env, r)
+		if err_1 != nil {
+			return *new([]Change), err_1
+		}
+		out = append(out, e)
+	}
+	(r).End(env)
+	return out, nil
+}
+
+func ergoReadChange_4(env *Env, r Stream_1) (Change, error) {
+	if err := (r).BeginObject(env); err != nil {
+		return *new(Change), err
+	}
+	tag_1, err_1 := (r).Tag(env)
+	if err_1 != nil {
+		return *new(Change), err_1
+	}
+	switch tag_1 {
+	case "Replace":
+		var out Replace
+		var seen, seen_1 bool
+		for (r).More(env) {
+			switch (r).Key(env) {
+			case "of":
+				raw_1, err_2 := (r).String(env)
+				if err_2 != nil {
+					return *new(Change), err_2
+				}
+				f := string(raw_1)
+				out.Of = f
+				seen = true
+			case "text":
+				raw_2, err_3 := (r).String(env)
+				if err_3 != nil {
+					return *new(Change), err_3
+				}
+				f_1 := string(raw_2)
+				out.Text = f_1
+				seen_1 = true
+			default:
+				(r).Skip(env)
+			}
+		}
+		(r).End(env)
+		if !seen {
+			return *new(Change), WireMissingField{Path: (r).Path(env), Field: "of"}
+		}
+		if !seen_1 {
+			return *new(Change), WireMissingField{Path: (r).Path(env), Field: "text"}
+		}
+		return out, nil
+	case "Insert":
+		var out_1 Insert
+		var seen_2, seen_3 bool
+		for (r).More(env) {
+			switch (r).Key(env) {
+			case "after":
+				raw_3, err_4 := (r).String(env)
+				if err_4 != nil {
+					return *new(Change), err_4
+				}
+				f_2 := string(raw_3)
+				out_1.After = f_2
+				seen_2 = true
+			case "text":
+				raw_4, err_5 := (r).String(env)
+				if err_5 != nil {
+					return *new(Change), err_5
+				}
+				f_3 := string(raw_4)
+				out_1.Text = f_3
+				seen_3 = true
+			default:
+				(r).Skip(env)
+			}
+		}
+		(r).End(env)
+		if !seen_2 {
+			return *new(Change), WireMissingField{Path: (r).Path(env), Field: "after"}
+		}
+		if !seen_3 {
+			return *new(Change), WireMissingField{Path: (r).Path(env), Field: "text"}
+		}
+		return out_1, nil
+	case "Delete":
+		var out_2 Delete
+		var seen_4 bool
+		for (r).More(env) {
+			switch (r).Key(env) {
+			case "of":
+				raw_5, err_6 := (r).String(env)
+				if err_6 != nil {
+					return *new(Change), err_6
+				}
+				f_4 := string(raw_5)
+				out_2.Of = f_4
+				seen_4 = true
+			default:
+				(r).Skip(env)
+			}
+		}
+		(r).End(env)
+		if !seen_4 {
+			return *new(Change), WireMissingField{Path: (r).Path(env), Field: "of"}
+		}
+		return out_2, nil
+	case "Fixes":
+		var out_3 Fixes
+		var seen_5 bool
+		for (r).More(env) {
+			switch (r).Key(env) {
+			case "rules":
+				f_5, err_7 := ergoReadSlice_175(env, r)
+				if err_7 != nil {
+					return *new(Change), err_7
+				}
+				out_3.Rules = f_5
+				seen_5 = true
+			default:
+				(r).Skip(env)
+			}
+		}
+		(r).End(env)
+		if !seen_5 {
+			return *new(Change), WireMissingField{Path: (r).Path(env), Field: "rules"}
+		}
+		return out_3, nil
+	case "Script":
+		var out_4 Script
+		var seen_6 bool
+		for (r).More(env) {
+			switch (r).Key(env) {
+			case "steps":
+				f_6, err_8 := ergoReadSlice_148(env, r)
 				if err_8 != nil {
 					return *new(Change), err_8
 				}
@@ -13116,11 +18328,11 @@ func ergoEncodePair(env *Env, w Writer_1, v Pair) {
 	w.Key(env.task, "signal")
 	w.String(env.task, string(v.Signal))
 	w.Key(env.task, "arms")
-	ergoEncodeSlice_22(env, w, v.Arms)
+	ergoEncodeSlice_23(env, w, v.Arms)
 	w.EndObject(env.task)
 }
 
-func ergoEncodeSlice_21(env *Env, w Writer_1, v []Pair) {
+func ergoEncodeSlice_22(env *Env, w Writer_1, v []Pair) {
 	w.BeginList(env.task, len(v))
 	for _, e := range v {
 		ergoEncodePair(env, w, e)
@@ -13137,11 +18349,11 @@ func ergoEncodeMachineView(env *Env, w Writer_1, v MachineView) {
 	w.Key(env.task, "graph")
 	ergoEncodeMachineGraph(env, w, v.Graph)
 	w.Key(env.task, "reachable")
-	ergoEncodeSlice_21(env, w, v.Reachable)
+	ergoEncodeSlice_22(env, w, v.Reachable)
 	w.EndObject(env.task)
 }
 
-func ergoEncodeSlice_18(env *Env, w Writer_1, v []MachineView) {
+func ergoEncodeSlice_19(env *Env, w Writer_1, v []MachineView) {
 	w.BeginList(env.task, len(v))
 	for _, e := range v {
 		ergoEncodeMachineView(env, w, e)
@@ -13174,7 +18386,7 @@ func ergoDecodePair(env *Env, r Reader_2) (Pair, error) {
 			out.Signal = f_1
 			seen_1 = true
 		case "arms":
-			f_2, err_3 := ergoDecodeSlice_22(env, r)
+			f_2, err_3 := ergoDecodeSlice_23(env, r)
 			if err_3 != nil {
 				return *new(Pair), err_3
 			}
@@ -13197,7 +18409,7 @@ func ergoDecodePair(env *Env, r Reader_2) (Pair, error) {
 	return out, nil
 }
 
-func ergoDecodeSlice_21(env *Env, r Reader_2) ([]Pair, error) {
+func ergoDecodeSlice_22(env *Env, r Reader_2) ([]Pair, error) {
 	if err := r.BeginList(env.task); err != nil {
 		return *new([]Pair), err
 	}
@@ -13245,7 +18457,7 @@ func ergoDecodeMachineView(env *Env, r Reader_2) (MachineView, error) {
 			out.Graph = f_2
 			seen_2 = true
 		case "reachable":
-			f_3, err_4 := ergoDecodeSlice_21(env, r)
+			f_3, err_4 := ergoDecodeSlice_22(env, r)
 			if err_4 != nil {
 				return *new(MachineView), err_4
 			}
@@ -13271,7 +18483,7 @@ func ergoDecodeMachineView(env *Env, r Reader_2) (MachineView, error) {
 	return out, nil
 }
 
-func ergoDecodeSlice_18(env *Env, r Reader_2) ([]MachineView, error) {
+func ergoDecodeSlice_19(env *Env, r Reader_2) ([]MachineView, error) {
 	if err := r.BeginList(env.task); err != nil {
 		return *new([]MachineView), err
 	}
@@ -13402,7 +18614,7 @@ func ergoWriteSlice_18(env *Env, wv text_1, v []MachineView) text_1 {
 	return wv
 }
 
-func ergoReadPair(env *Env, r queryReader) (Pair, error) {
+func ergoReadPair(env *Env, r Replay) (Pair, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(Pair), err
 	}
@@ -13427,7 +18639,7 @@ func ergoReadPair(env *Env, r queryReader) (Pair, error) {
 			out.Signal = f_1
 			seen_1 = true
 		case "arms":
-			f_2, err_3 := ergoReadSlice_22(env, r)
+			f_2, err_3 := ergoReadSlice_23(env, r)
 			if err_3 != nil {
 				return *new(Pair), err_3
 			}
@@ -13450,7 +18662,7 @@ func ergoReadPair(env *Env, r queryReader) (Pair, error) {
 	return out, nil
 }
 
-func ergoReadSlice_21(env *Env, r queryReader) ([]Pair, error) {
+func ergoReadSlice_22(env *Env, r Replay) ([]Pair, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]Pair), err
 	}
@@ -13466,7 +18678,7 @@ func ergoReadSlice_21(env *Env, r queryReader) ([]Pair, error) {
 	return out, nil
 }
 
-func ergoReadMachineView(env *Env, r queryReader) (MachineView, error) {
+func ergoReadMachineView(env *Env, r Replay) (MachineView, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(MachineView), err
 	}
@@ -13498,7 +18710,7 @@ func ergoReadMachineView(env *Env, r queryReader) (MachineView, error) {
 			out.Graph = f_2
 			seen_2 = true
 		case "reachable":
-			f_3, err_4 := ergoReadSlice_21(env, r)
+			f_3, err_4 := ergoReadSlice_22(env, r)
 			if err_4 != nil {
 				return *new(MachineView), err_4
 			}
@@ -13524,7 +18736,7 @@ func ergoReadMachineView(env *Env, r queryReader) (MachineView, error) {
 	return out, nil
 }
 
-func ergoReadSlice_18(env *Env, r queryReader) ([]MachineView, error) {
+func ergoReadSlice_19(env *Env, r Replay) ([]MachineView, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]MachineView), err
 	}
@@ -13540,7 +18752,7 @@ func ergoReadSlice_18(env *Env, r queryReader) ([]MachineView, error) {
 	return out, nil
 }
 
-func ergoReadPair_1(env *Env, r Reader_1) (Pair, error) {
+func ergoReadPair_1(env *Env, r reader) (Pair, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(Pair), err
 	}
@@ -13565,7 +18777,7 @@ func ergoReadPair_1(env *Env, r Reader_1) (Pair, error) {
 			out.Signal = f_1
 			seen_1 = true
 		case "arms":
-			f_2, err_3 := ergoReadSlice_57(env, r)
+			f_2, err_3 := ergoReadSlice_58(env, r)
 			if err_3 != nil {
 				return *new(Pair), err_3
 			}
@@ -13588,7 +18800,7 @@ func ergoReadPair_1(env *Env, r Reader_1) (Pair, error) {
 	return out, nil
 }
 
-func ergoReadSlice_56(env *Env, r Reader_1) ([]Pair, error) {
+func ergoReadSlice_57(env *Env, r reader) ([]Pair, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]Pair), err
 	}
@@ -13604,7 +18816,7 @@ func ergoReadSlice_56(env *Env, r Reader_1) ([]Pair, error) {
 	return out, nil
 }
 
-func ergoReadMachineView_1(env *Env, r Reader_1) (MachineView, error) {
+func ergoReadMachineView_1(env *Env, r reader) (MachineView, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(MachineView), err
 	}
@@ -13636,7 +18848,7 @@ func ergoReadMachineView_1(env *Env, r Reader_1) (MachineView, error) {
 			out.Graph = f_2
 			seen_2 = true
 		case "reachable":
-			f_3, err_4 := ergoReadSlice_56(env, r)
+			f_3, err_4 := ergoReadSlice_57(env, r)
 			if err_4 != nil {
 				return *new(MachineView), err_4
 			}
@@ -13662,7 +18874,7 @@ func ergoReadMachineView_1(env *Env, r Reader_1) (MachineView, error) {
 	return out, nil
 }
 
-func ergoReadSlice_53(env *Env, r Reader_1) ([]MachineView, error) {
+func ergoReadSlice_54(env *Env, r reader) ([]MachineView, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]MachineView), err
 	}
@@ -13678,7 +18890,7 @@ func ergoReadSlice_53(env *Env, r Reader_1) ([]MachineView, error) {
 	return out, nil
 }
 
-func ergoReadPair_2(env *Env, r Stream_1) (Pair, error) {
+func ergoReadPair_2(env *Env, r queryReader) (Pair, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(Pair), err
 	}
@@ -13703,7 +18915,7 @@ func ergoReadPair_2(env *Env, r Stream_1) (Pair, error) {
 			out.Signal = f_1
 			seen_1 = true
 		case "arms":
-			f_2, err_3 := ergoReadSlice_92(env, r)
+			f_2, err_3 := ergoReadSlice_93(env, r)
 			if err_3 != nil {
 				return *new(Pair), err_3
 			}
@@ -13726,7 +18938,7 @@ func ergoReadPair_2(env *Env, r Stream_1) (Pair, error) {
 	return out, nil
 }
 
-func ergoReadSlice_91(env *Env, r Stream_1) ([]Pair, error) {
+func ergoReadSlice_92(env *Env, r queryReader) ([]Pair, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]Pair), err
 	}
@@ -13742,7 +18954,7 @@ func ergoReadSlice_91(env *Env, r Stream_1) ([]Pair, error) {
 	return out, nil
 }
 
-func ergoReadMachineView_2(env *Env, r Stream_1) (MachineView, error) {
+func ergoReadMachineView_2(env *Env, r queryReader) (MachineView, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(MachineView), err
 	}
@@ -13774,7 +18986,7 @@ func ergoReadMachineView_2(env *Env, r Stream_1) (MachineView, error) {
 			out.Graph = f_2
 			seen_2 = true
 		case "reachable":
-			f_3, err_4 := ergoReadSlice_91(env, r)
+			f_3, err_4 := ergoReadSlice_92(env, r)
 			if err_4 != nil {
 				return *new(MachineView), err_4
 			}
@@ -13800,13 +19012,289 @@ func ergoReadMachineView_2(env *Env, r Stream_1) (MachineView, error) {
 	return out, nil
 }
 
-func ergoReadSlice_88(env *Env, r Stream_1) ([]MachineView, error) {
+func ergoReadSlice_89(env *Env, r queryReader) ([]MachineView, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]MachineView), err
 	}
 	out := []MachineView{}
 	for (r).More(env) {
 		e, err_1 := ergoReadMachineView_2(env, r)
+		if err_1 != nil {
+			return *new([]MachineView), err_1
+		}
+		out = append(out, e)
+	}
+	(r).End(env)
+	return out, nil
+}
+
+func ergoReadPair_3(env *Env, r Reader_1) (Pair, error) {
+	if err := (r).BeginObject(env); err != nil {
+		return *new(Pair), err
+	}
+	var out Pair
+	var seen, seen_1, seen_2 bool
+	for (r).More(env) {
+		switch (r).Key(env) {
+		case "state":
+			raw_1, err_1 := (r).String(env)
+			if err_1 != nil {
+				return *new(Pair), err_1
+			}
+			f := string(raw_1)
+			out.State = f
+			seen = true
+		case "signal":
+			raw_2, err_2 := (r).String(env)
+			if err_2 != nil {
+				return *new(Pair), err_2
+			}
+			f_1 := string(raw_2)
+			out.Signal = f_1
+			seen_1 = true
+		case "arms":
+			f_2, err_3 := ergoReadSlice_128(env, r)
+			if err_3 != nil {
+				return *new(Pair), err_3
+			}
+			out.Arms = f_2
+			seen_2 = true
+		default:
+			(r).Skip(env)
+		}
+	}
+	(r).End(env)
+	if !seen {
+		return *new(Pair), WireMissingField{Path: (r).Path(env), Field: "state"}
+	}
+	if !seen_1 {
+		return *new(Pair), WireMissingField{Path: (r).Path(env), Field: "signal"}
+	}
+	if !seen_2 {
+		return *new(Pair), WireMissingField{Path: (r).Path(env), Field: "arms"}
+	}
+	return out, nil
+}
+
+func ergoReadSlice_127(env *Env, r Reader_1) ([]Pair, error) {
+	if err := (r).BeginList(env); err != nil {
+		return *new([]Pair), err
+	}
+	out := []Pair{}
+	for (r).More(env) {
+		e, err_1 := ergoReadPair_3(env, r)
+		if err_1 != nil {
+			return *new([]Pair), err_1
+		}
+		out = append(out, e)
+	}
+	(r).End(env)
+	return out, nil
+}
+
+func ergoReadMachineView_3(env *Env, r Reader_1) (MachineView, error) {
+	if err := (r).BeginObject(env); err != nil {
+		return *new(MachineView), err
+	}
+	var out MachineView
+	var seen, seen_1, seen_2, seen_3 bool
+	for (r).More(env) {
+		switch (r).Key(env) {
+		case "revision":
+			raw_1, err_1 := (r).String(env)
+			if err_1 != nil {
+				return *new(MachineView), err_1
+			}
+			f := string(raw_1)
+			out.Revision = f
+			seen = true
+		case "complete":
+			raw_2, err_2 := (r).Bool(env)
+			if err_2 != nil {
+				return *new(MachineView), err_2
+			}
+			f_1 := bool(raw_2)
+			out.Complete = f_1
+			seen_1 = true
+		case "graph":
+			f_2, err_3 := ergoReadMachineGraph_3(env, r)
+			if err_3 != nil {
+				return *new(MachineView), err_3
+			}
+			out.Graph = f_2
+			seen_2 = true
+		case "reachable":
+			f_3, err_4 := ergoReadSlice_127(env, r)
+			if err_4 != nil {
+				return *new(MachineView), err_4
+			}
+			out.Reachable = f_3
+			seen_3 = true
+		default:
+			(r).Skip(env)
+		}
+	}
+	(r).End(env)
+	if !seen {
+		return *new(MachineView), WireMissingField{Path: (r).Path(env), Field: "revision"}
+	}
+	if !seen_1 {
+		return *new(MachineView), WireMissingField{Path: (r).Path(env), Field: "complete"}
+	}
+	if !seen_2 {
+		return *new(MachineView), WireMissingField{Path: (r).Path(env), Field: "graph"}
+	}
+	if !seen_3 {
+		return *new(MachineView), WireMissingField{Path: (r).Path(env), Field: "reachable"}
+	}
+	return out, nil
+}
+
+func ergoReadSlice_124(env *Env, r Reader_1) ([]MachineView, error) {
+	if err := (r).BeginList(env); err != nil {
+		return *new([]MachineView), err
+	}
+	out := []MachineView{}
+	for (r).More(env) {
+		e, err_1 := ergoReadMachineView_3(env, r)
+		if err_1 != nil {
+			return *new([]MachineView), err_1
+		}
+		out = append(out, e)
+	}
+	(r).End(env)
+	return out, nil
+}
+
+func ergoReadPair_4(env *Env, r Stream_1) (Pair, error) {
+	if err := (r).BeginObject(env); err != nil {
+		return *new(Pair), err
+	}
+	var out Pair
+	var seen, seen_1, seen_2 bool
+	for (r).More(env) {
+		switch (r).Key(env) {
+		case "state":
+			raw_1, err_1 := (r).String(env)
+			if err_1 != nil {
+				return *new(Pair), err_1
+			}
+			f := string(raw_1)
+			out.State = f
+			seen = true
+		case "signal":
+			raw_2, err_2 := (r).String(env)
+			if err_2 != nil {
+				return *new(Pair), err_2
+			}
+			f_1 := string(raw_2)
+			out.Signal = f_1
+			seen_1 = true
+		case "arms":
+			f_2, err_3 := ergoReadSlice_163(env, r)
+			if err_3 != nil {
+				return *new(Pair), err_3
+			}
+			out.Arms = f_2
+			seen_2 = true
+		default:
+			(r).Skip(env)
+		}
+	}
+	(r).End(env)
+	if !seen {
+		return *new(Pair), WireMissingField{Path: (r).Path(env), Field: "state"}
+	}
+	if !seen_1 {
+		return *new(Pair), WireMissingField{Path: (r).Path(env), Field: "signal"}
+	}
+	if !seen_2 {
+		return *new(Pair), WireMissingField{Path: (r).Path(env), Field: "arms"}
+	}
+	return out, nil
+}
+
+func ergoReadSlice_162(env *Env, r Stream_1) ([]Pair, error) {
+	if err := (r).BeginList(env); err != nil {
+		return *new([]Pair), err
+	}
+	out := []Pair{}
+	for (r).More(env) {
+		e, err_1 := ergoReadPair_4(env, r)
+		if err_1 != nil {
+			return *new([]Pair), err_1
+		}
+		out = append(out, e)
+	}
+	(r).End(env)
+	return out, nil
+}
+
+func ergoReadMachineView_4(env *Env, r Stream_1) (MachineView, error) {
+	if err := (r).BeginObject(env); err != nil {
+		return *new(MachineView), err
+	}
+	var out MachineView
+	var seen, seen_1, seen_2, seen_3 bool
+	for (r).More(env) {
+		switch (r).Key(env) {
+		case "revision":
+			raw_1, err_1 := (r).String(env)
+			if err_1 != nil {
+				return *new(MachineView), err_1
+			}
+			f := string(raw_1)
+			out.Revision = f
+			seen = true
+		case "complete":
+			raw_2, err_2 := (r).Bool(env)
+			if err_2 != nil {
+				return *new(MachineView), err_2
+			}
+			f_1 := bool(raw_2)
+			out.Complete = f_1
+			seen_1 = true
+		case "graph":
+			f_2, err_3 := ergoReadMachineGraph_4(env, r)
+			if err_3 != nil {
+				return *new(MachineView), err_3
+			}
+			out.Graph = f_2
+			seen_2 = true
+		case "reachable":
+			f_3, err_4 := ergoReadSlice_162(env, r)
+			if err_4 != nil {
+				return *new(MachineView), err_4
+			}
+			out.Reachable = f_3
+			seen_3 = true
+		default:
+			(r).Skip(env)
+		}
+	}
+	(r).End(env)
+	if !seen {
+		return *new(MachineView), WireMissingField{Path: (r).Path(env), Field: "revision"}
+	}
+	if !seen_1 {
+		return *new(MachineView), WireMissingField{Path: (r).Path(env), Field: "complete"}
+	}
+	if !seen_2 {
+		return *new(MachineView), WireMissingField{Path: (r).Path(env), Field: "graph"}
+	}
+	if !seen_3 {
+		return *new(MachineView), WireMissingField{Path: (r).Path(env), Field: "reachable"}
+	}
+	return out, nil
+}
+
+func ergoReadSlice_159(env *Env, r Stream_1) ([]MachineView, error) {
+	if err := (r).BeginList(env); err != nil {
+		return *new([]MachineView), err
+	}
+	out := []MachineView{}
+	for (r).More(env) {
+		e, err_1 := ergoReadMachineView_4(env, r)
 		if err_1 != nil {
 			return *new([]MachineView), err_1
 		}
@@ -13986,16 +19474,20 @@ func Encode_1[T any](env *Env, wT struct {
 	Enc     func(*Env, Writer_1, T) (struct{}, error)
 	Dec     func(*Env, Reader_2) (T, error)
 	Direct0 func(*Env, text_1, T) text_1
-	Read0   func(*Env, queryReader) (T, error)
-	Read1   func(*Env, Reader_1) (T, error)
-	Read2   func(*Env, Stream_1) (T, error)
+	Read0   func(*Env, Replay) (T, error)
+	Read1   func(*Env, reader) (T, error)
+	Read2   func(*Env, queryReader) (T, error)
+	Read3   func(*Env, Reader_1) (T, error)
+	Read4   func(*Env, Stream_1) (T, error)
 	Field   *struct {
 		Enc     func(*Env, Writer_1, T) (struct{}, error)
 		Dec     func(*Env, Reader_2) (T, error)
 		Direct0 func(*Env, text_1, T) text_1
-		Read0   func(*Env, queryReader) (T, error)
-		Read1   func(*Env, Reader_1) (T, error)
-		Read2   func(*Env, Stream_1) (T, error)
+		Read0   func(*Env, Replay) (T, error)
+		Read1   func(*Env, reader) (T, error)
+		Read2   func(*Env, queryReader) (T, error)
+		Read3   func(*Env, Reader_1) (T, error)
+		Read4   func(*Env, Stream_1) (T, error)
 		Absent  func(T) bool
 		Empty   T
 	}
@@ -14014,16 +19506,20 @@ func EncodeMono_i1(env *Env, wT struct {
 	Enc     func(*Env, Writer_1, ask) (struct{}, error)
 	Dec     func(*Env, Reader_2) (ask, error)
 	Direct0 func(*Env, text_1, ask) text_1
-	Read0   func(*Env, queryReader) (ask, error)
-	Read1   func(*Env, Reader_1) (ask, error)
-	Read2   func(*Env, Stream_1) (ask, error)
+	Read0   func(*Env, Replay) (ask, error)
+	Read1   func(*Env, reader) (ask, error)
+	Read2   func(*Env, queryReader) (ask, error)
+	Read3   func(*Env, Reader_1) (ask, error)
+	Read4   func(*Env, Stream_1) (ask, error)
 	Field   *struct {
 		Enc     func(*Env, Writer_1, ask) (struct{}, error)
 		Dec     func(*Env, Reader_2) (ask, error)
 		Direct0 func(*Env, text_1, ask) text_1
-		Read0   func(*Env, queryReader) (ask, error)
-		Read1   func(*Env, Reader_1) (ask, error)
-		Read2   func(*Env, Stream_1) (ask, error)
+		Read0   func(*Env, Replay) (ask, error)
+		Read1   func(*Env, reader) (ask, error)
+		Read2   func(*Env, queryReader) (ask, error)
+		Read3   func(*Env, Reader_1) (ask, error)
+		Read4   func(*Env, Stream_1) (ask, error)
 		Absent  func(ask) bool
 		Empty   ask
 	}
@@ -14121,6 +19617,324 @@ func (t *text_1) stringBody(s string) {
 
 func (t *text_1) setComma(due_1 bool) {
 	t.comma = due_1
+}
+
+type Replay struct {
+	events []Event
+	at     *ergo.Ref[int]
+}
+
+func (r Replay) BeginObject(env *Env) error {
+	env.task.Check()
+	v := (r).next(env)
+	s := v
+	switch s.tag {
+	case 7:
+		b := s.as7()
+		_ = b
+	default:
+		v_1 := (r).Path(env)
+		return WireWrongKind{Path: v_1, Want: "object"}
+	}
+	return nil
+}
+
+func (r Replay) Tag(env *Env) (string, error) {
+	env.task.Check()
+	v := (r).peek(env)
+	s := v
+	switch s.tag {
+	case 8:
+		t := s.as8()
+		_ = (r).next(env)
+		return t.Name, nil
+	default:
+		v_2 := (r).Path(env)
+		return "", WireMissingField{Path: v_2, Field: "_tag"}
+	}
+}
+
+func (r Replay) More(env *Env) bool {
+	env.task.Check()
+	v := (r).peek(env)
+	v_1 := depth(v)
+	return (v_1 >= int(0))
+}
+
+func (r Replay) Key(env *Env) string {
+	env.task.Check()
+	v := (r).peek(env)
+	s := v
+	switch s.tag {
+	case 8:
+		return "_tag"
+	case 9:
+		k := s.as9()
+		_ = (r).next(env)
+		return k.K
+	default:
+		_ = (r).next(env)
+		return ""
+	}
+}
+
+func (r Replay) BeginList(env *Env) error {
+	env.task.Check()
+	v := (r).next(env)
+	s := v
+	switch s.tag {
+	case 5:
+		b := s.as5()
+		_ = b
+	default:
+		v_1 := (r).Path(env)
+		return WireWrongKind{Path: v_1, Want: "list"}
+	}
+	return nil
+}
+
+func (r Replay) String(env *Env) (string, error) {
+	env.task.Check()
+	v := (r).next(env)
+	s := v
+	switch s.tag {
+	case 4:
+		s_1 := s.as4()
+		return s_1.V, nil
+	case 8:
+		t := s.as8()
+		return t.Name, nil
+	default:
+		v_1 := (r).Path(env)
+		return "", WireWrongKind{Path: v_1, Want: "string"}
+	}
+}
+
+func (r Replay) Skip(env *Env) {
+	env.task.Check()
+	v := (r).next(env)
+	v_1 := depth(v)
+	for v_1 > int(0) {
+		t := v_1
+		v_2 := (r).next(env)
+		v_3 := depth(v_2)
+		v_1 = (t + v_3)
+	}
+}
+
+func (r Replay) End(env *Env) {
+	env.task.Check()
+	_ = (r).next(env)
+}
+
+func (r Replay) Path(env *Env) string {
+	env.task.Check()
+	v := (r.at).Get()
+	v_1 := Itoa(v)
+	return ("event " + v_1)
+}
+
+type reader struct {
+	stack *ergo.Ref[[]frame]
+}
+
+func (r reader) BeginObject(env *Env) error {
+	env.task.Check()
+	v := (r).take(env)
+	var n node = v
+	_ = n
+	switch v_1 := n.(type) {
+	case branch:
+		b := v_1
+		var ms []member = []member{}
+		var tag_1 Option[string] = (Option[string]{tag: 1})
+		for _, v_2 := range b.Members {
+			var m member = v_2
+			if m.Key == "_tag" {
+				switch v_3 := m.Value.(type) {
+				case scalar:
+					s := v_3
+					switch v_4 := s.Value.(type) {
+					case Str:
+						name := v_4
+						tag_1 = (Option[string]{}).of0(Some[string]{Value: name.Value})
+					default:
+						_ = v_4
+					}
+				case texts:
+					t := v_3
+					v_5 := (t).last()
+					tag_1 = (Option[string]{}).of0(Some[string]{Value: v_5})
+				default:
+					_ = v_3
+				}
+			} else {
+				ms = Append[member](ms, m)
+			}
+			env.task.Check()
+		}
+		(r).push(env, ms, false, tag_1)
+		return nil
+	case texts:
+		t_1 := v_1
+		t_2 := r
+		t_3 := []member{}
+		v_7 := (t_1).last()
+		(t_2).push(env, t_3, false, (Option[string]{}).of0(Some[string]{Value: v_7}))
+		return nil
+	default:
+		_ = v_1
+		v_8 := (r).wrong(env, n, "object")
+		return v_8
+	}
+}
+
+func (r reader) Tag(env *Env) (string, error) {
+	env.task.Check()
+	v := (r).top(env)
+	s := v.tag
+	switch s.tag {
+	case 0:
+		t := s.v0
+		return t.Value, nil
+	case 1:
+		v_1 := (r).Path(env)
+		return "", WireMissingField{Path: v_1, Field: "_tag"}
+	default:
+		panic("ergo: defect: no case of the match at std/config/reader.ergo:340:2 matched")
+	}
+}
+
+func (r reader) More(env *Env) bool {
+	env.task.Check()
+	v := (r).top(env)
+	return (v.next < len(v.members))
+}
+
+func (r reader) Key(env *Env) string {
+	env.task.Check()
+	v := (r).top(env)
+	if v.next < len(v.members) {
+		return v.members[v.next].Key
+	} else {
+		return ""
+	}
+}
+
+func (r reader) BeginList(env *Env) error {
+	env.task.Check()
+	v := (r).take(env)
+	var n node = v
+	_ = n
+	switch v_1 := n.(type) {
+	case items:
+		l := v_1
+		var ms []member = []member{}
+		ms = ergo.Reserve(ms, len(l.Elems))
+		for _, v_2 := range l.Elems {
+			var x node = v_2
+			ms = Append[member](ms, member{Key: "", Value: x})
+			env.task.Check()
+		}
+		(r).push(env, ms, true, (Option[string]{tag: 1}))
+		return nil
+	case texts:
+		t := v_1
+		var ms_1 []member = []member{}
+		for _, v_4 := range t.Items {
+			var item_1 string = v_4
+			if item_1 != "" {
+				v_5 := Split_1(item_1, ",")
+				ms_1 = ergo.Reserve(ms_1, len(v_5))
+				for _, v_6 := range v_5 {
+					var part string = v_6
+					ms_1 = Append[member](ms_1, member{Key: "", Value: texts{Items: []string{part}, From: t.From}})
+					env.task.Check()
+				}
+			}
+			env.task.Check()
+		}
+		(r).push(env, ms_1, true, (Option[string]{tag: 1}))
+		return nil
+	default:
+		_ = v_1
+		v_8 := (r).wrong(env, n, "list")
+		return v_8
+	}
+}
+
+func (r reader) String(env *Env) (string, error) {
+	env.task.Check()
+	v := (r).take(env)
+	var n node = v
+	_ = n
+	switch v_1 := n.(type) {
+	case scalar:
+		s := v_1
+		switch v_2 := s.Value.(type) {
+		case Str:
+			v_3 := v_2
+			return v_3.Value, nil
+		default:
+			_ = v_2
+		}
+	case texts:
+		t := v_1
+		v_4 := (t).last()
+		return v_4, nil
+	default:
+		_ = v_1
+	}
+	v_5 := (r).wrong(env, n, "string")
+	return "", v_5
+}
+
+func (r reader) Skip(env *Env) {
+	env.task.Check()
+	(r).takeDropped(env)
+}
+
+func ergoCloneframe(v frame) frame {
+	c_1 := v
+	c_1.members = slices.Clone(v.members)
+	return c_1
+}
+
+func ergoCloneSlice_21(v []frame) []frame {
+	if v == nil {
+		return nil
+	}
+	c_1 := make([]frame, len(v))
+	for i, e := range v {
+		c_1[i] = ergoCloneframe(e)
+	}
+	return c_1
+}
+
+func (r reader) End(env *Env) {
+	env.task.Check()
+	ergo.RefUpdateOwned[[]frame](env.task, r.stack, func(p []frame) []frame {
+		r_1, _ := func(env_1 *Env, st []frame) ([]frame, error) {
+			if len(st) > int(1) {
+				return st[:(len(st) - int(1))], nil
+			} else {
+				return st, nil
+			}
+		}(env, p)
+		return r_1
+	}, func(v []frame) []frame { return ergoCloneSlice_21(v) }, false, true)
+	return
+}
+
+func (r reader) Path(env *Env) string {
+	env.task.Check()
+	v := (r).top(env)
+	if v.cur < int(0) {
+		return v.path
+	} else {
+		v_1 := (v).childPath(v.cur)
+		return v_1
+	}
 }
 
 type queryReader struct {
@@ -14353,11 +20167,11 @@ func (r Stream_1) BeginObject(env *Env) error {
 						goto inl
 					}
 					(s).advance()
-					var f frame = frame{list: list, n: int(0), key: "", has: false}
+					var f frame_1 = frame_1{list: list, n: int(0), key: "", has: false}
 					if s.nf < len(s.frames) {
 						s.frames[s.nf] = f
 					} else {
-						s.frames = Append[frame](s.frames, f)
+						s.frames = Append[frame_1](s.frames, f)
 					}
 					s.nf = (s.nf + int(1))
 					v_1 = true
@@ -14479,7 +20293,7 @@ func (r Stream_1) More(env *Env) bool {
 					var n int = s.nf
 					if ((n > int(0)) && (!s.frames[(n - int(1))].list)) && (v_2.kind == kKey) {
 						(s).advance()
-						var f frame = s.frames[(n - int(1))]
+						var f frame_1 = s.frames[(n - int(1))]
 						f.key = v_2.text
 						f.has = true
 						s.frames[(n - int(1))] = f
@@ -14557,11 +20371,11 @@ func (r Stream_1) BeginList(env *Env) error {
 						goto inl
 					}
 					(s).advance()
-					var f frame = frame{list: list, n: int(0), key: "", has: false}
+					var f frame_1 = frame_1{list: list, n: int(0), key: "", has: false}
 					if s.nf < len(s.frames) {
 						s.frames[s.nf] = f
 					} else {
-						s.frames = Append[frame](s.frames, f)
+						s.frames = Append[frame_1](s.frames, f)
 					}
 					s.nf = (s.nf + int(1))
 					v_1 = true
@@ -14803,16 +20617,20 @@ func Decode_1[T any](env *Env, wT struct {
 	Enc     func(*Env, Writer_1, T) (struct{}, error)
 	Dec     func(*Env, Reader_2) (T, error)
 	Direct0 func(*Env, text_1, T) text_1
-	Read0   func(*Env, queryReader) (T, error)
-	Read1   func(*Env, Reader_1) (T, error)
-	Read2   func(*Env, Stream_1) (T, error)
+	Read0   func(*Env, Replay) (T, error)
+	Read1   func(*Env, reader) (T, error)
+	Read2   func(*Env, queryReader) (T, error)
+	Read3   func(*Env, Reader_1) (T, error)
+	Read4   func(*Env, Stream_1) (T, error)
 	Field   *struct {
 		Enc     func(*Env, Writer_1, T) (struct{}, error)
 		Dec     func(*Env, Reader_2) (T, error)
 		Direct0 func(*Env, text_1, T) text_1
-		Read0   func(*Env, queryReader) (T, error)
-		Read1   func(*Env, Reader_1) (T, error)
-		Read2   func(*Env, Stream_1) (T, error)
+		Read0   func(*Env, Replay) (T, error)
+		Read1   func(*Env, reader) (T, error)
+		Read2   func(*Env, queryReader) (T, error)
+		Read3   func(*Env, Reader_1) (T, error)
+		Read4   func(*Env, Stream_1) (T, error)
 		Absent  func(T) bool
 		Empty   T
 	}
@@ -14824,7 +20642,7 @@ func Decode_1[T any](env *Env, wT struct {
 	}
 	var r Reader_1 = Reader_1{c: v}
 	env.task.Check()
-	v_1, err_1 := wT.Read1(env, r)
+	v_1, err_1 := wT.Read3(env, r)
 	var v_2 T
 	if err_1 != nil {
 		err_2 := err_1
@@ -14848,16 +20666,20 @@ func DecodeMono_i1(env *Env, wT struct {
 	Enc     func(*Env, Writer_1, reply) (struct{}, error)
 	Dec     func(*Env, Reader_2) (reply, error)
 	Direct0 func(*Env, text_1, reply) text_1
-	Read0   func(*Env, queryReader) (reply, error)
-	Read1   func(*Env, Reader_1) (reply, error)
-	Read2   func(*Env, Stream_1) (reply, error)
+	Read0   func(*Env, Replay) (reply, error)
+	Read1   func(*Env, reader) (reply, error)
+	Read2   func(*Env, queryReader) (reply, error)
+	Read3   func(*Env, Reader_1) (reply, error)
+	Read4   func(*Env, Stream_1) (reply, error)
 	Field   *struct {
 		Enc     func(*Env, Writer_1, reply) (struct{}, error)
 		Dec     func(*Env, Reader_2) (reply, error)
 		Direct0 func(*Env, text_1, reply) text_1
-		Read0   func(*Env, queryReader) (reply, error)
-		Read1   func(*Env, Reader_1) (reply, error)
-		Read2   func(*Env, Stream_1) (reply, error)
+		Read0   func(*Env, Replay) (reply, error)
+		Read1   func(*Env, reader) (reply, error)
+		Read2   func(*Env, queryReader) (reply, error)
+		Read3   func(*Env, Reader_1) (reply, error)
+		Read4   func(*Env, Stream_1) (reply, error)
 		Absent  func(reply) bool
 		Empty   reply
 	}
@@ -14869,7 +20691,7 @@ func DecodeMono_i1(env *Env, wT struct {
 	}
 	var r Reader_1 = Reader_1{c: v}
 	env.task.Check()
-	v_1, err_1 := wT.Read1(env, r)
+	v_1, err_1 := wT.Read3(env, r)
 	var v_2 reply
 	if err_1 != nil {
 		err_2 := err_1
@@ -15054,6 +20876,138 @@ func (t *text_1) boolBody(b bool) {
 
 func (t *text_1) intBody(n int64) {
 	t.out = ergo.JSONAppendInt(t.out, n)
+}
+
+func (r Replay) Bool(env *Env) (bool, error) {
+	env.task.Check()
+	v := (r).next(env)
+	s := v
+	switch s.tag {
+	case 0:
+		b := s.as0()
+		return b.V, nil
+	default:
+		v_1 := (r).Path(env)
+		return false, WireWrongKind{Path: v_1, Want: "bool"}
+	}
+}
+
+func (r Replay) Int(env *Env) (int64, error) {
+	env.task.Check()
+	v := (r).next(env)
+	s := v
+	switch s.tag {
+	case 1:
+		n := s.as1()
+		return n.V, nil
+	case 2:
+		n_1 := s.as2()
+		if n_1.V > uint64(9223372036854775807) {
+			v_1 := (r).Path(env)
+			return 0, WireWrongKind{Path: v_1, Want: "int"}
+		}
+		return int64(n_1.V), nil
+	case 12:
+		n_2 := s.as12()
+		v_2, err := ergo.StrconvParseInt(n_2.Text, int(10), int(64))
+		var v_3 int64
+		if err != nil {
+			v_4 := (r).Path(env)
+			return 0, WireWrongKind{Path: v_4, Want: "int"}
+		} else {
+			v_3 = v_2
+		}
+		return v_3, nil
+	default:
+		v_5 := (r).Path(env)
+		return 0, WireWrongKind{Path: v_5, Want: "int"}
+	}
+}
+
+func (r reader) Bool(env *Env) (bool, error) {
+	env.task.Check()
+	v := (r).take(env)
+	var n node = v
+	_ = n
+	switch v_1 := n.(type) {
+	case scalar:
+		s := v_1
+		switch v_2 := s.Value.(type) {
+		case Boolean:
+			b := v_2
+			return b.Value, nil
+		default:
+			_ = v_2
+		}
+	case texts:
+		t := v_1
+		v_3 := (t).last()
+		v_4, err := ParseBool(v_3)
+		if err != nil {
+			v_5 := (r).wrong(env, n, "bool")
+			return false, v_5
+		}
+		return v_4, nil
+	default:
+		_ = v_1
+	}
+	v_6 := (r).wrong(env, n, "bool")
+	return false, v_6
+}
+
+func (r reader) Int(env *Env) (int64, error) {
+	env.task.Check()
+	v := (r).take(env)
+	var v_1 Option[string]
+	_ = v_1
+	var kp Some[string]
+	_ = kp
+	{
+		switch v_2 := v.(type) {
+		case scalar:
+			s := v_2
+			switch v_3 := s.Value.(type) {
+			case Num:
+				v_4 := v_3
+				v_5 := (v_4).Wire()
+				kp = Some[string]{Value: v_5}
+				goto kn
+			default:
+				_ = v_3
+				_ = None{}
+				goto kn_1
+			}
+		case texts:
+			t := v_2
+			v_6 := (t).last()
+			kp = Some[string]{Value: v_6}
+			goto kn
+		default:
+			_ = v_2
+			_ = None{}
+			goto kn_1
+		}
+	}
+kn:
+	{
+		text_2 := kp
+		v_7, err := ergo.StrconvParseInt(text_2.Value, int(0), int(64))
+		if err != nil {
+			switch err.(type) {
+			case ergo.Malformed, ergo.OutOfRange:
+				v_8 := (r).wrong(env, v, "int")
+				return 0, v_8
+			default:
+				panic(err)
+			}
+		}
+		return v_7, nil
+	}
+kn_1:
+	{
+		v_9 := (r).wrong(env, v, "int")
+		return 0, v_9
+	}
 }
 
 func (r queryReader) Bool(env *Env) (bool, error) {
@@ -15284,16 +21238,20 @@ func DecodeMono_i2(env *Env, wT struct {
 	Enc     func(*Env, Writer_1, []Source) (struct{}, error)
 	Dec     func(*Env, Reader_2) ([]Source, error)
 	Direct0 func(*Env, text_1, []Source) text_1
-	Read0   func(*Env, queryReader) ([]Source, error)
-	Read1   func(*Env, Reader_1) ([]Source, error)
-	Read2   func(*Env, Stream_1) ([]Source, error)
+	Read0   func(*Env, Replay) ([]Source, error)
+	Read1   func(*Env, reader) ([]Source, error)
+	Read2   func(*Env, queryReader) ([]Source, error)
+	Read3   func(*Env, Reader_1) ([]Source, error)
+	Read4   func(*Env, Stream_1) ([]Source, error)
 	Field   *struct {
 		Enc     func(*Env, Writer_1, []Source) (struct{}, error)
 		Dec     func(*Env, Reader_2) ([]Source, error)
 		Direct0 func(*Env, text_1, []Source) text_1
-		Read0   func(*Env, queryReader) ([]Source, error)
-		Read1   func(*Env, Reader_1) ([]Source, error)
-		Read2   func(*Env, Stream_1) ([]Source, error)
+		Read0   func(*Env, Replay) ([]Source, error)
+		Read1   func(*Env, reader) ([]Source, error)
+		Read2   func(*Env, queryReader) ([]Source, error)
+		Read3   func(*Env, Reader_1) ([]Source, error)
+		Read4   func(*Env, Stream_1) ([]Source, error)
 		Absent  func([]Source) bool
 		Empty   []Source
 	}
@@ -15305,7 +21263,7 @@ func DecodeMono_i2(env *Env, wT struct {
 	}
 	var r Reader_1 = Reader_1{c: v}
 	env.task.Check()
-	v_1, err_1 := wT.Read1(env, r)
+	v_1, err_1 := wT.Read3(env, r)
 	var v_2 []Source
 	if err_1 != nil {
 		err_2 := err_1
@@ -15441,16 +21399,20 @@ func EncodeMono_i2(env *Env, wT struct {
 	Enc     func(*Env, Writer_1, Planned) (struct{}, error)
 	Dec     func(*Env, Reader_2) (Planned, error)
 	Direct0 func(*Env, text_1, Planned) text_1
-	Read0   func(*Env, queryReader) (Planned, error)
-	Read1   func(*Env, Reader_1) (Planned, error)
-	Read2   func(*Env, Stream_1) (Planned, error)
+	Read0   func(*Env, Replay) (Planned, error)
+	Read1   func(*Env, reader) (Planned, error)
+	Read2   func(*Env, queryReader) (Planned, error)
+	Read3   func(*Env, Reader_1) (Planned, error)
+	Read4   func(*Env, Stream_1) (Planned, error)
 	Field   *struct {
 		Enc     func(*Env, Writer_1, Planned) (struct{}, error)
 		Dec     func(*Env, Reader_2) (Planned, error)
 		Direct0 func(*Env, text_1, Planned) text_1
-		Read0   func(*Env, queryReader) (Planned, error)
-		Read1   func(*Env, Reader_1) (Planned, error)
-		Read2   func(*Env, Stream_1) (Planned, error)
+		Read0   func(*Env, Replay) (Planned, error)
+		Read1   func(*Env, reader) (Planned, error)
+		Read2   func(*Env, queryReader) (Planned, error)
+		Read3   func(*Env, Reader_1) (Planned, error)
+		Read4   func(*Env, Stream_1) (Planned, error)
 		Absent  func(Planned) bool
 		Empty   Planned
 	}
@@ -15583,16 +21545,20 @@ func DecodeMono_i3(env *Env, wT struct {
 	Enc     func(*Env, Writer_1, Change) (struct{}, error)
 	Dec     func(*Env, Reader_2) (Change, error)
 	Direct0 func(*Env, text_1, Change) text_1
-	Read0   func(*Env, queryReader) (Change, error)
-	Read1   func(*Env, Reader_1) (Change, error)
-	Read2   func(*Env, Stream_1) (Change, error)
+	Read0   func(*Env, Replay) (Change, error)
+	Read1   func(*Env, reader) (Change, error)
+	Read2   func(*Env, queryReader) (Change, error)
+	Read3   func(*Env, Reader_1) (Change, error)
+	Read4   func(*Env, Stream_1) (Change, error)
 	Field   *struct {
 		Enc     func(*Env, Writer_1, Change) (struct{}, error)
 		Dec     func(*Env, Reader_2) (Change, error)
 		Direct0 func(*Env, text_1, Change) text_1
-		Read0   func(*Env, queryReader) (Change, error)
-		Read1   func(*Env, Reader_1) (Change, error)
-		Read2   func(*Env, Stream_1) (Change, error)
+		Read0   func(*Env, Replay) (Change, error)
+		Read1   func(*Env, reader) (Change, error)
+		Read2   func(*Env, queryReader) (Change, error)
+		Read3   func(*Env, Reader_1) (Change, error)
+		Read4   func(*Env, Stream_1) (Change, error)
 		Absent  func(Change) bool
 		Empty   Change
 	}
@@ -15604,7 +21570,7 @@ func DecodeMono_i3(env *Env, wT struct {
 	}
 	var r Reader_1 = Reader_1{c: v}
 	env.task.Check()
-	v_1, err_1 := wT.Read1(env, r)
+	v_1, err_1 := wT.Read3(env, r)
 	var v_2 Change
 	if err_1 != nil {
 		err_2 := err_1
@@ -15644,16 +21610,20 @@ func EncodeMono_i3(env *Env, wT struct {
 	Enc     func(*Env, Writer_1, string) (struct{}, error)
 	Dec     func(*Env, Reader_2) (string, error)
 	Direct0 func(*Env, text_1, string) text_1
-	Read0   func(*Env, queryReader) (string, error)
-	Read1   func(*Env, Reader_1) (string, error)
-	Read2   func(*Env, Stream_1) (string, error)
+	Read0   func(*Env, Replay) (string, error)
+	Read1   func(*Env, reader) (string, error)
+	Read2   func(*Env, queryReader) (string, error)
+	Read3   func(*Env, Reader_1) (string, error)
+	Read4   func(*Env, Stream_1) (string, error)
 	Field   *struct {
 		Enc     func(*Env, Writer_1, string) (struct{}, error)
 		Dec     func(*Env, Reader_2) (string, error)
 		Direct0 func(*Env, text_1, string) text_1
-		Read0   func(*Env, queryReader) (string, error)
-		Read1   func(*Env, Reader_1) (string, error)
-		Read2   func(*Env, Stream_1) (string, error)
+		Read0   func(*Env, Replay) (string, error)
+		Read1   func(*Env, reader) (string, error)
+		Read2   func(*Env, queryReader) (string, error)
+		Read3   func(*Env, Reader_1) (string, error)
+		Read4   func(*Env, Stream_1) (string, error)
 		Absent  func(string) bool
 		Empty   string
 	}
@@ -15672,16 +21642,20 @@ func DecodeMono_i4(env *Env, wT struct {
 	Enc     func(*Env, Writer_1, Planned) (struct{}, error)
 	Dec     func(*Env, Reader_2) (Planned, error)
 	Direct0 func(*Env, text_1, Planned) text_1
-	Read0   func(*Env, queryReader) (Planned, error)
-	Read1   func(*Env, Reader_1) (Planned, error)
-	Read2   func(*Env, Stream_1) (Planned, error)
+	Read0   func(*Env, Replay) (Planned, error)
+	Read1   func(*Env, reader) (Planned, error)
+	Read2   func(*Env, queryReader) (Planned, error)
+	Read3   func(*Env, Reader_1) (Planned, error)
+	Read4   func(*Env, Stream_1) (Planned, error)
 	Field   *struct {
 		Enc     func(*Env, Writer_1, Planned) (struct{}, error)
 		Dec     func(*Env, Reader_2) (Planned, error)
 		Direct0 func(*Env, text_1, Planned) text_1
-		Read0   func(*Env, queryReader) (Planned, error)
-		Read1   func(*Env, Reader_1) (Planned, error)
-		Read2   func(*Env, Stream_1) (Planned, error)
+		Read0   func(*Env, Replay) (Planned, error)
+		Read1   func(*Env, reader) (Planned, error)
+		Read2   func(*Env, queryReader) (Planned, error)
+		Read3   func(*Env, Reader_1) (Planned, error)
+		Read4   func(*Env, Stream_1) (Planned, error)
 		Absent  func(Planned) bool
 		Empty   Planned
 	}
@@ -15693,7 +21667,7 @@ func DecodeMono_i4(env *Env, wT struct {
 	}
 	var r Reader_1 = Reader_1{c: v}
 	env.task.Check()
-	v_1, err_1 := wT.Read1(env, r)
+	v_1, err_1 := wT.Read3(env, r)
 	var v_2 Planned
 	if err_1 != nil {
 		err_2 := err_1
@@ -15713,7 +21687,7 @@ func DecodeMono_i4(env *Env, wT struct {
 	return v_3, nil
 }
 
-func HostFilesOf(env *Env, host Host, root string) HostFiles {
+func HostFilesOf(env *Env, host Host_1, root string) HostFiles {
 	env.task.Check()
 	t := host
 	t_1 := root
@@ -15727,8 +21701,8 @@ func HostFilesOf(env *Env, host Host, root string) HostFiles {
 	return v_1
 }
 
-func NewHost(env *Env) Host {
-	return Host{root: ""}
+func NewHost_1(env *Env) Host_1 {
+	return Host_1{root: ""}
 }
 
 type HostFiles struct {
@@ -15918,11 +21892,11 @@ func Rewritten(what string, before []Source, after_1 []Source) (Planned, error) 
 	return Planned{ID: v_24, Change: what, Reads: reads, Files: files, Patch: patch, Verdict: (Verdict{}).of0(Ready{Proof: (Proof{tag: 2})}), Impact: []ApiChange{}}, nil
 }
 
-func HostFilesIn(env *Env, host Host, root string, state_1 string) HostFiles {
+func HostFilesIn(env *Env, host Host_1, root string, state_2 string) HostFiles {
 	env.task.Check()
 	t := host
 	t_1 := root
-	t_2 := state_1
+	t_2 := state_2
 	v := ergo.NewRef[Option[FileLock]]((Option[FileLock]{tag: 1}))
 	var d disk = disk{host: t, root: t_1, state: t_2, lock: v}
 	return HostFiles{read: func(env_1 *Env, path_1 string) (string, error) {
@@ -16605,10 +22579,10 @@ func (x Index) Symbols(q SymbolQuery) SymbolPage {
 	}
 	var start int
 	var end_1 int
-	var next int
+	var next_1 int
 	v_9 := window(len(fit), q.Offset, q.Limit)
-	start, end_1, next = v_9.F0, v_9.F1, v_9.F2
-	return SymbolPage{Revision: x.tables.Revision, Decls: fit[start:end_1], Total: len(fit), Next: next}
+	start, end_1, next_1 = v_9.F0, v_9.F1, v_9.F2
+	return SymbolPage{Revision: x.tables.Revision, Decls: fit[start:end_1], Total: len(fit), Next: next_1}
 }
 
 func (x Index) Symbol(a string) (Decl, error) {
@@ -16715,10 +22689,10 @@ inl:
 	}
 	var start int
 	var end_1 int
-	var next int
+	var next_1 int
 	v_7 := window(len(fit), q.Offset, q.Limit)
-	start, end_1, next = v_7.F0, v_7.F1, v_7.F2
-	return SitePage{Revision: x.tables.Revision, Complete: x.summary.Complete, Sites: fit[start:end_1], Total: len(fit), Next: next}, nil
+	start, end_1, next_1 = v_7.F0, v_7.F1, v_7.F2
+	return SitePage{Revision: x.tables.Revision, Complete: x.summary.Complete, Sites: fit[start:end_1], Total: len(fit), Next: next_1}, nil
 }
 
 func (x Index) Calls(q CallQuery) (CallPage, error) {
@@ -16994,16 +22968,20 @@ func DecodeMono_i5(env *Env, wT struct {
 	Enc     func(*Env, Writer_1, Tables) (struct{}, error)
 	Dec     func(*Env, Reader_2) (Tables, error)
 	Direct0 func(*Env, text_1, Tables) text_1
-	Read0   func(*Env, queryReader) (Tables, error)
-	Read1   func(*Env, Reader_1) (Tables, error)
-	Read2   func(*Env, Stream_1) (Tables, error)
+	Read0   func(*Env, Replay) (Tables, error)
+	Read1   func(*Env, reader) (Tables, error)
+	Read2   func(*Env, queryReader) (Tables, error)
+	Read3   func(*Env, Reader_1) (Tables, error)
+	Read4   func(*Env, Stream_1) (Tables, error)
 	Field   *struct {
 		Enc     func(*Env, Writer_1, Tables) (struct{}, error)
 		Dec     func(*Env, Reader_2) (Tables, error)
 		Direct0 func(*Env, text_1, Tables) text_1
-		Read0   func(*Env, queryReader) (Tables, error)
-		Read1   func(*Env, Reader_1) (Tables, error)
-		Read2   func(*Env, Stream_1) (Tables, error)
+		Read0   func(*Env, Replay) (Tables, error)
+		Read1   func(*Env, reader) (Tables, error)
+		Read2   func(*Env, queryReader) (Tables, error)
+		Read3   func(*Env, Reader_1) (Tables, error)
+		Read4   func(*Env, Stream_1) (Tables, error)
 		Absent  func(Tables) bool
 		Empty   Tables
 	}
@@ -17015,7 +22993,7 @@ func DecodeMono_i5(env *Env, wT struct {
 	}
 	var r Reader_1 = Reader_1{c: v}
 	env.task.Check()
-	v_1, err_1 := wT.Read1(env, r)
+	v_1, err_1 := wT.Read3(env, r)
 	var v_2 Tables
 	if err_1 != nil {
 		err_2 := err_1
@@ -17040,11 +23018,11 @@ func textBadTables(v BadTables) string {
 }
 
 func textList_2(v []string) string {
-	texts := make([]string, len(v))
+	texts_1 := make([]string, len(v))
 	for i, e := range v {
-		texts[i] = e
+		texts_1[i] = e
 	}
-	return ergo.TextList(texts)
+	return ergo.TextList(texts_1)
 }
 
 type NoPackage struct {
@@ -17059,16 +23037,20 @@ func EncodeMono_i4(env *Env, wT struct {
 	Enc     func(*Env, Writer_1, []Contract) (struct{}, error)
 	Dec     func(*Env, Reader_2) ([]Contract, error)
 	Direct0 func(*Env, text_1, []Contract) text_1
-	Read0   func(*Env, queryReader) ([]Contract, error)
-	Read1   func(*Env, Reader_1) ([]Contract, error)
-	Read2   func(*Env, Stream_1) ([]Contract, error)
+	Read0   func(*Env, Replay) ([]Contract, error)
+	Read1   func(*Env, reader) ([]Contract, error)
+	Read2   func(*Env, queryReader) ([]Contract, error)
+	Read3   func(*Env, Reader_1) ([]Contract, error)
+	Read4   func(*Env, Stream_1) ([]Contract, error)
 	Field   *struct {
 		Enc     func(*Env, Writer_1, []Contract) (struct{}, error)
 		Dec     func(*Env, Reader_2) ([]Contract, error)
 		Direct0 func(*Env, text_1, []Contract) text_1
-		Read0   func(*Env, queryReader) ([]Contract, error)
-		Read1   func(*Env, Reader_1) ([]Contract, error)
-		Read2   func(*Env, Stream_1) ([]Contract, error)
+		Read0   func(*Env, Replay) ([]Contract, error)
+		Read1   func(*Env, reader) ([]Contract, error)
+		Read2   func(*Env, queryReader) ([]Contract, error)
+		Read3   func(*Env, Reader_1) ([]Contract, error)
+		Read4   func(*Env, Stream_1) ([]Contract, error)
 		Absent  func([]Contract) bool
 		Empty   []Contract
 	}
@@ -17199,7 +23181,7 @@ func ApiDiff_2(env *Env, old []Contract, new_1 []Contract) []ApiChange {
 			v_7 := Get_13[string, Contract](before, n)
 			v_8 := Get_13[string, Contract](after_1, n)
 			if ergoEqualOption_2(v_7, v_8) {
-				goto next
+				goto next_1
 			}
 			var breaks_1 bool = false
 			s := v_7
@@ -17250,7 +23232,7 @@ func ApiDiff_2(env *Env, old []Contract, new_1 []Contract) []ApiChange {
 			}
 			out = Append[ApiChange](out, ApiChange{Name: n, Old: v_7, New: v_8, BreaksResourceCallers: breaks_1})
 		}
-	next:
+	next_1:
 		env.task.Check()
 	}
 	return out
@@ -17260,16 +23242,20 @@ func EncodeMono_i5(env *Env, wT struct {
 	Enc     func(*Env, Writer_1, []ApiChange) (struct{}, error)
 	Dec     func(*Env, Reader_2) ([]ApiChange, error)
 	Direct0 func(*Env, text_1, []ApiChange) text_1
-	Read0   func(*Env, queryReader) ([]ApiChange, error)
-	Read1   func(*Env, Reader_1) ([]ApiChange, error)
-	Read2   func(*Env, Stream_1) ([]ApiChange, error)
+	Read0   func(*Env, Replay) ([]ApiChange, error)
+	Read1   func(*Env, reader) ([]ApiChange, error)
+	Read2   func(*Env, queryReader) ([]ApiChange, error)
+	Read3   func(*Env, Reader_1) ([]ApiChange, error)
+	Read4   func(*Env, Stream_1) ([]ApiChange, error)
 	Field   *struct {
 		Enc     func(*Env, Writer_1, []ApiChange) (struct{}, error)
 		Dec     func(*Env, Reader_2) ([]ApiChange, error)
 		Direct0 func(*Env, text_1, []ApiChange) text_1
-		Read0   func(*Env, queryReader) ([]ApiChange, error)
-		Read1   func(*Env, Reader_1) ([]ApiChange, error)
-		Read2   func(*Env, Stream_1) ([]ApiChange, error)
+		Read0   func(*Env, Replay) ([]ApiChange, error)
+		Read1   func(*Env, reader) ([]ApiChange, error)
+		Read2   func(*Env, queryReader) ([]ApiChange, error)
+		Read3   func(*Env, Reader_1) ([]ApiChange, error)
+		Read4   func(*Env, Stream_1) ([]ApiChange, error)
 		Absent  func([]ApiChange) bool
 		Empty   []ApiChange
 	}
@@ -17332,16 +23318,20 @@ func EncodeMono_i6(env *Env, wT struct {
 	Enc     func(*Env, Writer_1, []MachineView) (struct{}, error)
 	Dec     func(*Env, Reader_2) ([]MachineView, error)
 	Direct0 func(*Env, text_1, []MachineView) text_1
-	Read0   func(*Env, queryReader) ([]MachineView, error)
-	Read1   func(*Env, Reader_1) ([]MachineView, error)
-	Read2   func(*Env, Stream_1) ([]MachineView, error)
+	Read0   func(*Env, Replay) ([]MachineView, error)
+	Read1   func(*Env, reader) ([]MachineView, error)
+	Read2   func(*Env, queryReader) ([]MachineView, error)
+	Read3   func(*Env, Reader_1) ([]MachineView, error)
+	Read4   func(*Env, Stream_1) ([]MachineView, error)
 	Field   *struct {
 		Enc     func(*Env, Writer_1, []MachineView) (struct{}, error)
 		Dec     func(*Env, Reader_2) ([]MachineView, error)
 		Direct0 func(*Env, text_1, []MachineView) text_1
-		Read0   func(*Env, queryReader) ([]MachineView, error)
-		Read1   func(*Env, Reader_1) ([]MachineView, error)
-		Read2   func(*Env, Stream_1) ([]MachineView, error)
+		Read0   func(*Env, Replay) ([]MachineView, error)
+		Read1   func(*Env, reader) ([]MachineView, error)
+		Read2   func(*Env, queryReader) ([]MachineView, error)
+		Read3   func(*Env, Reader_1) ([]MachineView, error)
+		Read4   func(*Env, Stream_1) ([]MachineView, error)
 		Absent  func([]MachineView) bool
 		Empty   []MachineView
 	}
@@ -17844,6 +23834,254 @@ func textWireUnknownTag(v WireUnknownTag) string {
 	return "{" + "Path:" + v.Path + " Tag:" + v.Tag + "}"
 }
 
+type BoolEvent struct {
+	V bool
+}
+
+type IntEvent struct {
+	V int64
+}
+
+type UintEvent struct {
+	V uint64
+}
+
+type FloatEvent struct {
+	V float64
+}
+
+type StringEvent struct {
+	V string
+}
+
+type BeginListEvent struct {
+	N int
+}
+
+type EndListEvent struct {
+}
+
+type BeginObjectEvent struct {
+	N int
+}
+
+type TagEvent struct {
+	Name string
+}
+
+type KeyEvent struct {
+	K string
+}
+
+type EndObjectEvent struct {
+}
+
+type NullEvent struct {
+}
+
+type NumberEvent struct {
+	Text string
+}
+
+type Event struct {
+	tag uint8
+	p0  bool
+	p1  int64
+	p2  uint64
+	p3  float64
+	p4  string
+	p5  int
+}
+
+func (Event) of0(v BoolEvent) Event        { return Event{tag: 0, p0: v.V} }
+func (u Event) as0() BoolEvent             { return BoolEvent{V: u.p0} }
+func (Event) of1(v IntEvent) Event         { return Event{tag: 1, p1: v.V} }
+func (u Event) as1() IntEvent              { return IntEvent{V: u.p1} }
+func (Event) of2(v UintEvent) Event        { return Event{tag: 2, p2: v.V} }
+func (u Event) as2() UintEvent             { return UintEvent{V: u.p2} }
+func (Event) of3(v FloatEvent) Event       { return Event{tag: 3, p3: v.V} }
+func (u Event) as3() FloatEvent            { return FloatEvent{V: u.p3} }
+func (Event) of4(v StringEvent) Event      { return Event{tag: 4, p4: v.V} }
+func (u Event) as4() StringEvent           { return StringEvent{V: u.p4} }
+func (Event) of5(v BeginListEvent) Event   { return Event{tag: 5, p5: v.N} }
+func (u Event) as5() BeginListEvent        { return BeginListEvent{N: u.p5} }
+func (Event) of6(_ EndListEvent) Event     { return Event{tag: 6} }
+func (Event) of7(v BeginObjectEvent) Event { return Event{tag: 7, p5: v.N} }
+func (u Event) as7() BeginObjectEvent      { return BeginObjectEvent{N: u.p5} }
+func (Event) of8(v TagEvent) Event         { return Event{tag: 8, p4: v.Name} }
+func (u Event) as8() TagEvent              { return TagEvent{Name: u.p4} }
+func (Event) of9(v KeyEvent) Event         { return Event{tag: 9, p4: v.K} }
+func (u Event) as9() KeyEvent              { return KeyEvent{K: u.p4} }
+func (Event) of10(_ EndObjectEvent) Event  { return Event{tag: 10} }
+func (Event) of11(_ NullEvent) Event       { return Event{tag: 11} }
+func (Event) of12(v NumberEvent) Event     { return Event{tag: 12, p4: v.Text} }
+func (u Event) as12() NumberEvent          { return NumberEvent{Text: u.p4} }
+
+func (x Event) ErgoVariant() string {
+	return [...]string{"BoolEvent", "IntEvent", "UintEvent", "FloatEvent", "StringEvent", "BeginListEvent", "EndListEvent", "BeginObjectEvent", "TagEvent", "KeyEvent", "EndObjectEvent", "NullEvent", "NumberEvent"}[x.tag]
+}
+
+func (r Replay) next(env *Env) Event {
+	env.task.Check()
+	v := (r.at).Get()
+	if v >= len(r.events) {
+		return (Event{tag: 10})
+	}
+	(r.at).Set((v + int(1)))
+	return r.events[v]
+}
+
+func (r Replay) peek(env *Env) Event {
+	env.task.Check()
+	v := (r.at).Get()
+	if v >= len(r.events) {
+		return (Event{tag: 10})
+	} else {
+		return r.events[v]
+	}
+}
+
+func depth(e Event) int {
+	s := e
+	switch s.tag {
+	case 5, 7:
+		return int(1)
+	case 6, 10:
+		return int(-1)
+	default:
+		return int(0)
+	}
+}
+
+type frame struct {
+	members []member
+	path    string
+	tag     Option[string]
+	next    int
+	cur     int
+	list    bool
+}
+
+type node interface{ isnode() }
+
+type scalar struct {
+	Value Value
+	From  Source_1
+}
+
+func (scalar) isnode() {}
+
+type texts struct {
+	Items []string
+	From  Source_1
+}
+
+func (texts) isnode() {}
+
+type branch struct {
+	Members []member
+	From    Source_1
+}
+
+func (branch) isnode() {}
+
+type items struct {
+	Elems []node
+	From  Source_1
+}
+
+func (items) isnode() {}
+
+func (r reader) take(env *Env) node {
+	env.task.Check()
+	v := (r).top(env)
+	if v.next >= len(v.members) {
+		return scalar{Value: Null_1{}, From: (Source_1{tag: 3})}
+	}
+	(r).setTop(env, frame{members: v.members, next: (v.next + int(1)), cur: v.next, path: v.path, list: v.list, tag: v.tag})
+	return v.members[v.next].Value
+}
+
+type member struct {
+	Key   string
+	Value node
+}
+
+type Str struct {
+	Value string
+}
+
+func (t texts) last() string {
+	if len(t.Items) == int(0) {
+		return ""
+	} else {
+		return t.Items[(len(t.Items) - int(1))]
+	}
+}
+
+func (r reader) push(env *Env, members []member, list bool, tag_1 Option[string]) {
+	env.task.Check()
+	v := (r).Path(env)
+	ergo.RefUpdateOwned[[]frame](env.task, r.stack, func(p []frame) []frame {
+		r_1, _ := func(env_1 *Env, st []frame) ([]frame, error) {
+			v_1 := Append[frame](st, frame{members: members, next: int(0), cur: int(-1), path: v, list: list, tag: tag_1})
+			return v_1, nil
+		}(env, p)
+		return r_1
+	}, func(v_2 []frame) []frame { return ergoCloneSlice_21(v_2) }, true, true)
+	return
+}
+
+func (r reader) wrong(env *Env, n node, want string) WireWrongKind {
+	env.task.Check()
+	v := (r).Path(env)
+	t := (v + " (")
+	v_1 := sourceOf(n)
+	v_2 := Describe_3(v_1)
+	return WireWrongKind{Path: ((t + v_2) + ")"), Want: want}
+}
+
+func (r reader) top(env *Env) frame {
+	env.task.Check()
+	v := (r.stack).Get()
+	return v[(len(v) - int(1))]
+}
+
+func Split_1(s string, sep_1 string) []string {
+	r := strings.Split(s, sep_1)
+	return r
+}
+
+func (r reader) takeDropped(env *Env) {
+	env.task.Check()
+	v := (r).top(env)
+	if v.next >= len(v.members) {
+		_ = scalar{Value: Null_1{}, From: (Source_1{tag: 3})}
+		return
+	}
+	(r).setTop(env, frame{members: v.members, next: (v.next + int(1)), cur: v.next, path: v.path, list: v.list, tag: v.tag})
+	_ = v.members[v.next].Value
+	return
+}
+
+func (f frame) childPath(i int) string {
+	if f.list {
+		t := (f.path + "[")
+		v := Itoa(i)
+		return ((t + v) + "]")
+	}
+	var key_1 string = f.members[i].Key
+	if f.path == "" {
+		return key_1
+	} else {
+		if key_1 == "" {
+			return f.path
+		} else {
+			return ((f.path + ".") + key_1)
+		}
+	}
+}
+
 type queryGroup struct {
 	name   string
 	values []string
@@ -17881,7 +24119,7 @@ type scan struct {
 	buf      string
 	ctx      []bool
 	q        []tok_1
-	frames   []frame
+	frames   []frame_1
 	rare     rare
 	i        int
 	mark     int
@@ -17905,7 +24143,7 @@ type got[R any] struct {
 }
 
 type place_2 struct {
-	top   frame
+	top   frame_1
 	qi    int
 	nf    int
 	wrong bool
@@ -17916,20 +24154,20 @@ func (s *scan) opening() place_2 {
 		s.nq = int(0)
 		s.qi = int(0)
 	}
-	var v frame
+	var v frame_1
 	if s.nf > int(0) {
 		v = s.frames[(s.nf - int(1))]
 	} else {
-		v = frame{list: false, n: int(0), key: "", has: false}
+		v = frame_1{list: false, n: int(0), key: "", has: false}
 	}
-	var top frame = v
-	return place_2{qi: s.qi, nf: s.nf, top: top, wrong: s.wrong}
+	var top_1 frame_1 = v
+	return place_2{qi: s.qi, nf: s.nf, top: top_1, wrong: s.wrong}
 }
 
 func (s *scan) enter() {
 	var n int = s.nf
 	if n > int(0) {
-		var f frame = s.frames[(n - int(1))]
+		var f frame_1 = s.frames[(n - int(1))]
 		if f.list {
 			f.n = (f.n + int(1))
 		}
@@ -17964,12 +24202,12 @@ func (s *scan) peekAt(env *Env, k int) tok_1 {
 				}
 			}
 			var i int = s.i
-			var state_1 int = s.state
+			var state_2 int = s.state
 			var nc int = s.nc
 			v = (s).token(env)
 			if s.starved {
 				s.i = i
-				s.state = state_1
+				s.state = state_2
 				s.nc = nc
 				s.mark = int(-1)
 				v = badTok
@@ -17991,7 +24229,7 @@ func (s *scan) advance() {
 	s.qi = (s.qi + int(1))
 }
 
-type frame struct {
+type frame_1 struct {
 	key  string
 	n    int
 	list bool
@@ -18003,7 +24241,7 @@ func (s *scan) path(env *Env) string {
 	t := (Range[int]{Start: int(0), End: s.nf})
 	for i := t.Start; i < t.End; i++ {
 		var k int = i
-		var f frame = s.frames[k]
+		var f frame_1 = s.frames[k]
 		if !f.has {
 			break
 		}
@@ -18127,7 +24365,7 @@ func (s *scan) end(env *Env) {
 			var n int = s.nf
 			if ((n > int(0)) && (!s.frames[(n - int(1))].list)) && (v_1.kind == kKey) {
 				(s).advance()
-				var f frame = s.frames[(n - int(1))]
+				var f frame_1 = s.frames[(n - int(1))]
 				f.key = v_1.text
 				f.has = true
 				s.frames[(n - int(1))] = f
@@ -18152,6 +24390,29 @@ func (s *scan) end(env *Env) {
 	if s.nf > int(0) {
 		s.nf = (s.nf - int(1))
 	}
+}
+
+type Boolean struct {
+	Value bool
+}
+
+func ParseBool(s string) (bool, error) {
+	switch s {
+	case "1", "t", "T", "TRUE", "true", "True":
+		return true, nil
+	case "0", "f", "F", "FALSE", "false", "False":
+		return false, nil
+	default:
+		return false, ergo.Malformed{Text: s}
+	}
+}
+
+type Num struct {
+	text string
+}
+
+func (n Num) Wire() string {
+	return n.text
 }
 
 const kBool int = int(1)
@@ -18613,7 +24874,7 @@ func quoted(text_2 string) string {
 	return (("\"" + v_2) + "\"")
 }
 
-type Host struct {
+type Host_1 struct {
 	root string
 }
 
@@ -18622,7 +24883,7 @@ func Slice_3(s string, i int, j int) string {
 	return v
 }
 
-func Sum(s string) string {
+func Sum_1(s string) string {
 	r := sha256.Sum256(ergo.BytesView(s))
 	var d [32]uint8 = r
 	v := FromBytesOwned(d[:])
@@ -18664,7 +24925,7 @@ func diff(file string, old string, new_1 string) string {
 }
 
 type disk struct {
-	host  Host
+	host  Host_1
 	root  string
 	state string
 	lock  *ergo.Ref[Option[FileLock]]
@@ -18924,7 +25185,7 @@ func applyLocked(env *Env, files Files, p Planned) (Receipt, error) {
 				case Missing:
 					_ = caught
 					stale = Append[string](stale, r.File)
-					goto next
+					goto next_1
 				case IOFailed:
 					e := caught
 					return *new(Receipt), e
@@ -18952,7 +25213,7 @@ func applyLocked(env *Env, files Files, p Planned) (Receipt, error) {
 				stale = Append[string](stale, r.File)
 			}
 		}
-	next:
+	next_1:
 		env.task.Check()
 	}
 	if len(stale) > int(0) {
@@ -19118,7 +25379,7 @@ func restoreLocked(env *Env, files Files) (Recovered, error) {
 					return *new(Recovered), err_5
 				}
 				if !v_10 {
-					goto next
+					goto next_1
 				}
 				busy = true
 				v_11, err_6 := readOr(env, files, v_9)
@@ -19196,7 +25457,7 @@ func restoreLocked(env *Env, files Files) (Recovered, error) {
 				}
 				break
 			}
-		next:
+		next_1:
 			env.task.Check()
 		}
 		if !busy {
@@ -19220,11 +25481,11 @@ func textNotReady(v NotReady) string {
 }
 
 func textList(v []Diagnostic) string {
-	texts := make([]string, len(v))
+	texts_1 := make([]string, len(v))
 	for i, e := range v {
-		texts[i] = textDiagnostic(e)
+		texts_1[i] = textDiagnostic(e)
 	}
-	return ergo.TextList(texts)
+	return ergo.TextList(texts_1)
 }
 
 func textDiagnostic(v Diagnostic) string {
@@ -19232,11 +25493,11 @@ func textDiagnostic(v Diagnostic) string {
 }
 
 func textList_1(v []Edit) string {
-	texts := make([]string, len(v))
+	texts_1 := make([]string, len(v))
 	for i, e := range v {
-		texts[i] = textEdit(e)
+		texts_1[i] = textEdit(e)
 	}
-	return ergo.TextList(texts)
+	return ergo.TextList(texts_1)
 }
 
 func textEdit(v Edit) string {
@@ -19397,11 +25658,6 @@ func window(n int, offset Option[int], limit Option[int]) struct {
 	}{F0: t, F1: t_1, F2: v_5}
 }
 
-func Split_1(s string, sep_1 string) []string {
-	r := strings.Split(s, sep_1)
-	return r
-}
-
 func isNumber(s string) bool {
 	v, err := ergo.StrconvAtoi(s)
 	if err != nil {
@@ -19447,23 +25703,23 @@ func (e NotCallable) Error() string {
 func (t Tables) callPage(q CallQuery, hops []Hop) CallPage {
 	var start int
 	var end_1 int
-	var next int
+	var next_1 int
 	v := window(len(hops), q.Offset, q.Limit)
-	start, end_1, next = v.F0, v.F1, v.F2
+	start, end_1, next_1 = v.F0, v.F1, v.F2
 	t_1 := t.Revision
 	v_1 := (t).summaryOf()
-	return CallPage{Revision: t_1, Complete: v_1.Complete, Hops: hops[start:end_1], Total: len(hops), Next: next}
+	return CallPage{Revision: t_1, Complete: v_1.Complete, Hops: hops[start:end_1], Total: len(hops), Next: next_1}
 }
 
-func callsByStep(from_1 map[string][]Call, start string, depth int, inward_1 bool) []Hop {
+func callsByStep(from_1 map[string][]Call, start string, depth_1 int, inward_1 bool) []Hop {
 	var out []Hop = []Hop{}
 	var seen map[string]bool = map[string]bool{}
 	seen[start] = true
 	var frontier []string = []string{start}
-	t := (Range[int]{Start: int(1), End: (depth + int(1))})
+	t := (Range[int]{Start: int(1), End: (depth_1 + int(1))})
 	for i := t.Start; i < t.End; i++ {
 		var d int = i
-		var next []string = []string{}
+		var next_1 []string = []string{}
 		for _, v_1 := range frontier {
 			var h string = v_1
 			var v_2 []Call
@@ -19510,11 +25766,11 @@ func callsByStep(from_1 map[string][]Call, start string, depth int, inward_1 boo
 				_ = 0
 				if !v_8 {
 					seen[far] = true
-					next = Append[string](next, far)
+					next_1 = Append[string](next_1, far)
 				}
 			}
 		}
-		frontier = next
+		frontier = next_1
 	}
 	return out
 }
@@ -19609,9 +25865,9 @@ func (q ReachQuery) subjectOf(env *Env, t Tables) (string, error) {
 func (t Tables) reachPage(q ReachQuery, x string, kind_1 string, functions []string, out map[string][]Call, discharges []Call) ReachPage {
 	var start int
 	var end_1 int
-	var next int
+	var next_1 int
 	v := window(len(functions), q.Offset, q.Limit)
-	start, end_1, next = v.F0, v.F1, v.F2
+	start, end_1, next_1 = v.F0, v.F1, v.F2
 	var reached []Reached = []Reached{}
 	for _, v_1 := range functions[start:end_1] {
 		var f string = v_1
@@ -19623,7 +25879,7 @@ func (t Tables) reachPage(q ReachQuery, x string, kind_1 string, functions []str
 	}
 	t_3 := t.Revision
 	v_4 := (t).summaryOf()
-	return ReachPage{Revision: t_3, Complete: v_4.Complete, Of: x, Kind: kind_1, Reached: reached, Discharges: discharges, Total: len(functions), Next: next}
+	return ReachPage{Revision: t_3, Complete: v_4.Complete, Of: x, Kind: kind_1, Reached: reached, Discharges: discharges, Total: len(functions), Next: next_1}
 }
 
 func machineTarget(a string, d Decl, graphs map[string]MachineGraph) (MachineGraph, error) {
@@ -19834,8 +26090,112 @@ func plain(s string) bool {
 	return true
 }
 
+type Value interface{ isValue() }
+
+type Null_1 struct {
+}
+
+func (Null_1) isValue()  {}
+func (Boolean) isValue() {}
+func (Num) isValue()     {}
+func (Str) isValue()     {}
+
+type Array struct {
+	Items []Value
+}
+
+func (Array) isValue() {}
+
+type Object struct {
+	Members []Member
+}
+
+func (Object) isValue() {}
+
+type FromFlag struct {
+	Name string
+}
+
+type FromEnv struct {
+	Name string
+}
+
+type FromFile struct {
+	Path string
+}
+
+type FromDefault struct {
+}
+
+type Source_1 struct {
+	tag uint8
+	p0  string
+}
+
+func (Source_1) of0(v FromFlag) Source_1    { return Source_1{tag: 0, p0: v.Name} }
+func (u Source_1) as0() FromFlag            { return FromFlag{Name: u.p0} }
+func (Source_1) of1(v FromEnv) Source_1     { return Source_1{tag: 1, p0: v.Name} }
+func (u Source_1) as1() FromEnv             { return FromEnv{Name: u.p0} }
+func (Source_1) of2(v FromFile) Source_1    { return Source_1{tag: 2, p0: v.Path} }
+func (u Source_1) as2() FromFile            { return FromFile{Path: u.p0} }
+func (Source_1) of3(_ FromDefault) Source_1 { return Source_1{tag: 3} }
+
+func (x Source_1) ErgoVariant() string {
+	return [...]string{"FromFlag", "FromEnv", "FromFile", "FromDefault"}[x.tag]
+}
+
+func (r reader) setTop(env *Env, f frame) {
+	env.task.Check()
+	ergo.RefUpdateInPlace[[]frame](env.task, r.stack, func(p_1 *[]frame) {
+		_, _ = func(env_1 *Env, p *[]frame) (struct{}, error) {
+			(*p)[(len((*p)) - int(1))] = ergoCloneframe(f)
+			return struct{}{}, nil
+		}(env, p_1)
+	}, func(v []frame) []frame { return ergoCloneSlice_21(v) }, true, true)
+	return
+}
+
+func Describe_3(s Source_1) string {
+	s_1 := s
+	switch s_1.tag {
+	case 0:
+		f := s_1.as0()
+		return ("flag --" + f.Name)
+	case 1:
+		e := s_1.as1()
+		return ("env " + e.Name)
+	case 2:
+		f_1 := s_1.as2()
+		return ("file " + f_1.Path)
+	case 3:
+		return "default"
+	default:
+		panic("ergo: defect: no case of the match at std/config/load.ergo:18:2 matched")
+	}
+}
+
+func sourceOf(n node) Source_1 {
+	switch v := n.(type) {
+	case scalar:
+		s := v
+		return s.From
+	case texts:
+		t := v
+		return t.From
+	case branch:
+		b := v
+		return b.From
+	case items:
+		l := v
+		return l.From
+	default:
+		_ = v
+		panic("ergo: defect: no case of the match at std/config/tree.ergo:21:2 matched")
+	}
+}
+
 type rare struct {
-	src      Source_1
+	src      Source_2
 	badWhy   string
 	failure  ergo.ReadFailed
 	base     int
@@ -20197,7 +26557,7 @@ func (s *scan) after(env *Env, k int) int {
 		return (k + int(1))
 	}
 	var j int = (k + int(1))
-	var depth int = int(1)
+	var depth_1 int = int(1)
 	for {
 		v_1 := (s).peekAt(env, j)
 		if (v_1.kind == kDone) || (v_1.kind == kBad) {
@@ -20205,11 +26565,11 @@ func (s *scan) after(env *Env, k int) int {
 		}
 		j = (j + int(1))
 		if (v_1.kind == kList) || (v_1.kind == kObject) {
-			depth = (depth + int(1))
+			depth_1 = (depth_1 + int(1))
 		} else {
 			if v_1.kind == kClose {
-				depth = (depth - int(1))
-				if depth == int(0) {
+				depth_1 = (depth_1 - int(1))
+				if depth_1 == int(0) {
 					return j
 				}
 			}
@@ -20447,12 +26807,12 @@ func describe(c_1 Change) string {
 	}
 }
 
-func (base Tables) impactOf(env *Env, after_1 Tables, workspace []string) []ApiChange {
+func (base_1 Tables) impactOf(env *Env, after_1 Tables, workspace []string) []ApiChange {
 	env.task.Check()
 	var out []ApiChange = []ApiChange{}
 	var paths []string = []string{}
-	paths = ergo.Reserve(paths, len(base.Packages))
-	for _, v := range base.Packages {
+	paths = ergo.Reserve(paths, len(base_1.Packages))
+	for _, v := range base_1.Packages {
 		var p Package = v
 		paths = Append[string](paths, p.Path)
 		env.task.Check()
@@ -20471,9 +26831,9 @@ func (base Tables) impactOf(env *Env, after_1 Tables, workspace []string) []ApiC
 		{
 			v_7 := has(workspace, path_1)
 			if !v_7 {
-				goto next
+				goto next_1
 			}
-			v_8 := (base).contractsIn(path_1)
+			v_8 := (base_1).contractsIn(path_1)
 			t := v_8
 			v_9 := (after_1).contractsIn(path_1)
 			v_10 := ApiDiff_2(env, t, v_9)
@@ -20484,7 +26844,7 @@ func (base Tables) impactOf(env *Env, after_1 Tables, workspace []string) []ApiC
 				env.task.Check()
 			}
 		}
-	next:
+	next_1:
 		env.task.Check()
 	}
 	return out
@@ -20496,9 +26856,9 @@ func ergoCloneDiagnostic(v Diagnostic) Diagnostic {
 	return c_1
 }
 
-func (base Report) renameVerdict(after_1 Report) Verdict {
+func (base_1 Report) renameVerdict(after_1 Report) Verdict {
 	var left map[string]int = map[string]int{}
-	for _, v := range base.Diagnostics {
+	for _, v := range base_1.Diagnostics {
 		var d Diagnostic = v
 		t := left
 		t_1 := d.Code
@@ -20554,9 +26914,9 @@ func (base Report) renameVerdict(after_1 Report) Verdict {
 	}
 }
 
-func (base Report) verdictOf(after_1 Report) Verdict {
+func (base_1 Report) verdictOf(after_1 Report) Verdict {
 	var left map[string]int = map[string]int{}
-	for _, v := range base.Diagnostics {
+	for _, v := range base_1.Diagnostics {
 		var d Diagnostic = v
 		var k string = ((d.Code + " ") + d.Message)
 		t := left
@@ -20608,10 +26968,10 @@ func (base Report) verdictOf(after_1 Report) Verdict {
 	if len(added) > int(0) {
 		return (Verdict{}).of1(Blocked{Diagnostics: added})
 	}
-	if len(base.Diagnostics) > int(0) {
+	if len(base_1.Diagnostics) > int(0) {
 		return (Verdict{}).of0(Ready{Proof: (Proof{tag: 2})})
 	}
-	if after_1.Code == base.Code {
+	if after_1.Code == base_1.Code {
 		return (Verdict{}).of0(Ready{Proof: (Proof{tag: 1})})
 	} else {
 		return (Verdict{}).of0(Ready{Proof: (Proof{tag: 2})})
@@ -20708,7 +27068,7 @@ func ReplaceAll(s string, old string, repl string) string {
 	return r
 }
 
-func (h Host) ReadFile(env *Env, path_1 string) (string, error) {
+func (h Host_1) ReadFile(env *Env, path_1 string) (string, error) {
 	env.task.Check()
 	v, err := (h).at(env, path_1)
 	if err != nil {
@@ -20774,7 +27134,7 @@ func (h disk) folderOf(env *Env, path_1 string) error {
 	return nil
 }
 
-func (h Host) WriteFile(env *Env, path_1 string, text_2 string) error {
+func (h Host_1) WriteFile(env *Env, path_1 string, text_2 string) error {
 	env.task.Check()
 	v, err := (h).at(env, path_1)
 	if err != nil {
@@ -20838,7 +27198,7 @@ func (h disk) keepMode(env *Env, a string, b string) error {
 	return nil
 }
 
-func (h Host) Exchange(env *Env, a string, b string) error {
+func (h Host_1) Exchange(env *Env, a string, b string) error {
 	env.task.Check()
 	v, err := (h).at(env, a)
 	if err != nil {
@@ -20856,7 +27216,7 @@ func (h Host) Exchange(env *Env, a string, b string) error {
 	return nil
 }
 
-func (h Host) Remove(env *Env, path_1 string) error {
+func (h Host_1) Remove(env *Env, path_1 string) error {
 	env.task.Check()
 	v, err := (h).at(env, path_1)
 	if err != nil {
@@ -20869,7 +27229,7 @@ func (h Host) Remove(env *Env, path_1 string) error {
 	return nil
 }
 
-func (h Host) Stat(env *Env, path_1 string) (ergo.Info, error) {
+func (h Host_1) Stat(env *Env, path_1 string) (ergo.Info, error) {
 	env.task.Check()
 	v, err := (h).at(env, path_1)
 	if err != nil {
@@ -20884,7 +27244,7 @@ func (h Host) Stat(env *Env, path_1 string) (ergo.Info, error) {
 
 const LockPath string = ".ergo/apply.lock"
 
-func (h Host) LockFile(env *Env, path_1 string, wait time.Duration) (Option[FileLock], error) {
+func (h Host_1) LockFile(env *Env, path_1 string, wait time.Duration) (Option[FileLock], error) {
 	env.task.Check()
 	v, err := (h).at(env, path_1)
 	if err != nil {
@@ -20900,7 +27260,7 @@ func (h Host) LockFile(env *Env, path_1 string, wait time.Duration) (Option[File
 	return (Option[FileLock]{}).of0(Some[FileLock]{Value: FileLock{fd: v_1}}), nil
 }
 
-func (_p Host) UnlockFile(env *Env, l FileLock) {
+func (_p Host_1) UnlockFile(env *Env, l FileLock) {
 	env.task.Check()
 	ergo.FSUnlockFile(l.fd)
 	return
@@ -20908,8 +27268,8 @@ func (_p Host) UnlockFile(env *Env, l FileLock) {
 
 const JournalPath string = ".ergo/apply.journal"
 
-func journalText(state_1 string, p Planned) string {
-	var out string = (((state_1 + "\n") + p.ID) + "\n")
+func journalText(state_2 string, p Planned) string {
+	var out string = (((state_2 + "\n") + p.ID) + "\n")
 	for _, v := range p.Files {
 		var f FileChange = v
 		out = ((((((out + f.File) + "\t") + f.Old) + "\t") + f.New) + "\n")
@@ -21076,7 +27436,7 @@ func chainOf(out map[string][]Call, f string) []Call {
 	var back []Call = []Call{}
 	var found bool = false
 	for len(frontier) > int(0) {
-		var next []string = []string{}
+		var next_1 []string = []string{}
 		for _, v := range frontier {
 			var h string = v
 			var v_1 []Call
@@ -21153,7 +27513,7 @@ func chainOf(out map[string][]Call, f string) []Call {
 				if !v_12 {
 					seen[c_1.To] = true
 					paths[c_1.To] = ergoCloneSlice_7(v_8)
-					next = Append[string](next, c_1.To)
+					next_1 = Append[string](next_1, c_1.To)
 					fresh = true
 				}
 			}
@@ -21179,7 +27539,7 @@ func chainOf(out map[string][]Call, f string) []Call {
 				found = true
 			}
 		}
-		frontier = next
+		frontier = next_1
 	}
 	return back
 }
@@ -21203,7 +27563,7 @@ func (g MachineGraph) targets(e Transition) []string {
 	return []string{}
 }
 
-func (g MachineGraph) armsFor(env *Env, state_1 string, signal string) []Arm {
+func (g MachineGraph) armsFor(env *Env, state_2 string, signal string) []Arm {
 	var out []Arm = []Arm{}
 	for _, v := range g.Arms {
 		var a Arm = v
@@ -21212,7 +27572,7 @@ func (g MachineGraph) armsFor(env *Env, state_1 string, signal string) []Arm {
 			if len(a.Alts) == int(0) {
 				b_1 := a.AnyState
 				if !b_1 {
-					v_2 := has(a.States, state_1)
+					v_2 := has(a.States, state_2)
 					b_1 = v_2
 				}
 				b := b_1
@@ -21232,7 +27592,7 @@ func (g MachineGraph) armsFor(env *Env, state_1 string, signal string) []Arm {
 				{
 					b_4 := x.AnyState
 					if !b_4 {
-						v_5 := has(x.States, state_1)
+						v_5 := has(x.States, state_2)
 						b_4 = v_5
 					}
 					v_4 = b_4
@@ -21266,7 +27626,7 @@ func (g MachineGraph) armsFor(env *Env, state_1 string, signal string) []Arm {
 					{
 						b_7 := x_1.AnyState
 						if !b_7 {
-							v_11 := has(x_1.States, state_1)
+							v_11 := has(x_1.States, state_2)
 							b_7 = v_11
 						}
 						v_10 = b_7
@@ -21338,7 +27698,7 @@ func ergoEncodeSummary(env *Env, w Writer_1, v Summary) {
 	w.Key(env.task, "revision")
 	w.String(env.task, string(v.Revision))
 	w.Key(env.task, "packages")
-	ergoEncodeSlice_34(env, w, v.Packages)
+	ergoEncodeSlice_35(env, w, v.Packages)
 	w.Key(env.task, "complete")
 	w.Bool(env.task, bool(v.Complete))
 	w.Key(env.task, "diagnostics")
@@ -21367,7 +27727,7 @@ func ergoDecodeSummary(env *Env, r Reader_2) (Summary, error) {
 			out.Revision = f
 			seen = true
 		case "packages":
-			f_1, err_2 := ergoDecodeSlice_34(env, r)
+			f_1, err_2 := ergoDecodeSlice_35(env, r)
 			if err_2 != nil {
 				return *new(Summary), err_2
 			}
@@ -21453,7 +27813,7 @@ func ergoWriteSummary(env *Env, wv text_1, v Summary) text_1 {
 	return wv
 }
 
-func ergoReadSummary(env *Env, r queryReader) (Summary, error) {
+func ergoReadSummary(env *Env, r Replay) (Summary, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(Summary), err
 	}
@@ -21470,7 +27830,7 @@ func ergoReadSummary(env *Env, r queryReader) (Summary, error) {
 			out.Revision = f
 			seen = true
 		case "packages":
-			f_1, err_2 := ergoReadSlice_34(env, r)
+			f_1, err_2 := ergoReadSlice_35(env, r)
 			if err_2 != nil {
 				return *new(Summary), err_2
 			}
@@ -21534,7 +27894,7 @@ func ergoReadSummary(env *Env, r queryReader) (Summary, error) {
 	return out, nil
 }
 
-func ergoReadSummary_1(env *Env, r Reader_1) (Summary, error) {
+func ergoReadSummary_1(env *Env, r reader) (Summary, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(Summary), err
 	}
@@ -21551,7 +27911,7 @@ func ergoReadSummary_1(env *Env, r Reader_1) (Summary, error) {
 			out.Revision = f
 			seen = true
 		case "packages":
-			f_1, err_2 := ergoReadSlice_69(env, r)
+			f_1, err_2 := ergoReadSlice_70(env, r)
 			if err_2 != nil {
 				return *new(Summary), err_2
 			}
@@ -21615,7 +27975,7 @@ func ergoReadSummary_1(env *Env, r Reader_1) (Summary, error) {
 	return out, nil
 }
 
-func ergoReadSummary_2(env *Env, r Stream_1) (Summary, error) {
+func ergoReadSummary_2(env *Env, r queryReader) (Summary, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(Summary), err
 	}
@@ -21632,7 +27992,169 @@ func ergoReadSummary_2(env *Env, r Stream_1) (Summary, error) {
 			out.Revision = f
 			seen = true
 		case "packages":
-			f_1, err_2 := ergoReadSlice_104(env, r)
+			f_1, err_2 := ergoReadSlice_105(env, r)
+			if err_2 != nil {
+				return *new(Summary), err_2
+			}
+			out.Packages = f_1
+			seen_1 = true
+		case "complete":
+			raw_2, err_3 := (r).Bool(env)
+			if err_3 != nil {
+				return *new(Summary), err_3
+			}
+			f_2 := bool(raw_2)
+			out.Complete = f_2
+			seen_2 = true
+		case "diagnostics":
+			raw_3, err_4 := (r).Int(env)
+			if err_4 != nil {
+				return *new(Summary), err_4
+			}
+			f_3 := int(raw_3)
+			out.Diagnostics = f_3
+			seen_3 = true
+		case "symbols":
+			raw_4, err_5 := (r).Int(env)
+			if err_5 != nil {
+				return *new(Summary), err_5
+			}
+			f_4 := int(raw_4)
+			out.Symbols = f_4
+			seen_4 = true
+		case "sites":
+			raw_5, err_6 := (r).Int(env)
+			if err_6 != nil {
+				return *new(Summary), err_6
+			}
+			f_5 := int(raw_5)
+			out.Sites = f_5
+			seen_5 = true
+		default:
+			(r).Skip(env)
+		}
+	}
+	(r).End(env)
+	if !seen {
+		return *new(Summary), WireMissingField{Path: (r).Path(env), Field: "revision"}
+	}
+	if !seen_1 {
+		return *new(Summary), WireMissingField{Path: (r).Path(env), Field: "packages"}
+	}
+	if !seen_2 {
+		return *new(Summary), WireMissingField{Path: (r).Path(env), Field: "complete"}
+	}
+	if !seen_3 {
+		return *new(Summary), WireMissingField{Path: (r).Path(env), Field: "diagnostics"}
+	}
+	if !seen_4 {
+		return *new(Summary), WireMissingField{Path: (r).Path(env), Field: "symbols"}
+	}
+	if !seen_5 {
+		return *new(Summary), WireMissingField{Path: (r).Path(env), Field: "sites"}
+	}
+	return out, nil
+}
+
+func ergoReadSummary_3(env *Env, r Reader_1) (Summary, error) {
+	if err := (r).BeginObject(env); err != nil {
+		return *new(Summary), err
+	}
+	var out Summary
+	var seen, seen_1, seen_2, seen_3, seen_4, seen_5 bool
+	for (r).More(env) {
+		switch (r).Key(env) {
+		case "revision":
+			raw_1, err_1 := (r).String(env)
+			if err_1 != nil {
+				return *new(Summary), err_1
+			}
+			f := string(raw_1)
+			out.Revision = f
+			seen = true
+		case "packages":
+			f_1, err_2 := ergoReadSlice_140(env, r)
+			if err_2 != nil {
+				return *new(Summary), err_2
+			}
+			out.Packages = f_1
+			seen_1 = true
+		case "complete":
+			raw_2, err_3 := (r).Bool(env)
+			if err_3 != nil {
+				return *new(Summary), err_3
+			}
+			f_2 := bool(raw_2)
+			out.Complete = f_2
+			seen_2 = true
+		case "diagnostics":
+			raw_3, err_4 := (r).Int(env)
+			if err_4 != nil {
+				return *new(Summary), err_4
+			}
+			f_3 := int(raw_3)
+			out.Diagnostics = f_3
+			seen_3 = true
+		case "symbols":
+			raw_4, err_5 := (r).Int(env)
+			if err_5 != nil {
+				return *new(Summary), err_5
+			}
+			f_4 := int(raw_4)
+			out.Symbols = f_4
+			seen_4 = true
+		case "sites":
+			raw_5, err_6 := (r).Int(env)
+			if err_6 != nil {
+				return *new(Summary), err_6
+			}
+			f_5 := int(raw_5)
+			out.Sites = f_5
+			seen_5 = true
+		default:
+			(r).Skip(env)
+		}
+	}
+	(r).End(env)
+	if !seen {
+		return *new(Summary), WireMissingField{Path: (r).Path(env), Field: "revision"}
+	}
+	if !seen_1 {
+		return *new(Summary), WireMissingField{Path: (r).Path(env), Field: "packages"}
+	}
+	if !seen_2 {
+		return *new(Summary), WireMissingField{Path: (r).Path(env), Field: "complete"}
+	}
+	if !seen_3 {
+		return *new(Summary), WireMissingField{Path: (r).Path(env), Field: "diagnostics"}
+	}
+	if !seen_4 {
+		return *new(Summary), WireMissingField{Path: (r).Path(env), Field: "symbols"}
+	}
+	if !seen_5 {
+		return *new(Summary), WireMissingField{Path: (r).Path(env), Field: "sites"}
+	}
+	return out, nil
+}
+
+func ergoReadSummary_4(env *Env, r Stream_1) (Summary, error) {
+	if err := (r).BeginObject(env); err != nil {
+		return *new(Summary), err
+	}
+	var out Summary
+	var seen, seen_1, seen_2, seen_3, seen_4, seen_5 bool
+	for (r).More(env) {
+		switch (r).Key(env) {
+		case "revision":
+			raw_1, err_1 := (r).String(env)
+			if err_1 != nil {
+				return *new(Summary), err_1
+			}
+			f := string(raw_1)
+			out.Revision = f
+			seen = true
+		case "packages":
+			f_1, err_2 := ergoReadSlice_175(env, r)
 			if err_2 != nil {
 				return *new(Summary), err_2
 			}
@@ -21701,7 +28223,7 @@ func ergoEncodeSymbolPage(env *Env, w Writer_1, v SymbolPage) {
 	w.Key(env.task, "revision")
 	w.String(env.task, string(v.Revision))
 	w.Key(env.task, "decls")
-	ergoEncodeSlice_9(env, w, v.Decls)
+	ergoEncodeSlice_10(env, w, v.Decls)
 	w.Key(env.task, "total")
 	w.Int(env.task, int64(v.Total))
 	w.Key(env.task, "next")
@@ -21726,7 +28248,7 @@ func ergoDecodeSymbolPage(env *Env, r Reader_2) (SymbolPage, error) {
 			out.Revision = f
 			seen = true
 		case "decls":
-			f_1, err_2 := ergoDecodeSlice_9(env, r)
+			f_1, err_2 := ergoDecodeSlice_10(env, r)
 			if err_2 != nil {
 				return *new(SymbolPage), err_2
 			}
@@ -21786,7 +28308,7 @@ func ergoWriteSymbolPage(env *Env, wv text_1, v SymbolPage) text_1 {
 	return wv
 }
 
-func ergoReadSymbolPage(env *Env, r queryReader) (SymbolPage, error) {
+func ergoReadSymbolPage(env *Env, r Replay) (SymbolPage, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(SymbolPage), err
 	}
@@ -21803,7 +28325,7 @@ func ergoReadSymbolPage(env *Env, r queryReader) (SymbolPage, error) {
 			out.Revision = f
 			seen = true
 		case "decls":
-			f_1, err_2 := ergoReadSlice_9(env, r)
+			f_1, err_2 := ergoReadSlice_10(env, r)
 			if err_2 != nil {
 				return *new(SymbolPage), err_2
 			}
@@ -21845,7 +28367,7 @@ func ergoReadSymbolPage(env *Env, r queryReader) (SymbolPage, error) {
 	return out, nil
 }
 
-func ergoReadSymbolPage_1(env *Env, r Reader_1) (SymbolPage, error) {
+func ergoReadSymbolPage_1(env *Env, r reader) (SymbolPage, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(SymbolPage), err
 	}
@@ -21862,7 +28384,7 @@ func ergoReadSymbolPage_1(env *Env, r Reader_1) (SymbolPage, error) {
 			out.Revision = f
 			seen = true
 		case "decls":
-			f_1, err_2 := ergoReadSlice_44(env, r)
+			f_1, err_2 := ergoReadSlice_45(env, r)
 			if err_2 != nil {
 				return *new(SymbolPage), err_2
 			}
@@ -21904,7 +28426,7 @@ func ergoReadSymbolPage_1(env *Env, r Reader_1) (SymbolPage, error) {
 	return out, nil
 }
 
-func ergoReadSymbolPage_2(env *Env, r Stream_1) (SymbolPage, error) {
+func ergoReadSymbolPage_2(env *Env, r queryReader) (SymbolPage, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(SymbolPage), err
 	}
@@ -21921,7 +28443,125 @@ func ergoReadSymbolPage_2(env *Env, r Stream_1) (SymbolPage, error) {
 			out.Revision = f
 			seen = true
 		case "decls":
-			f_1, err_2 := ergoReadSlice_79(env, r)
+			f_1, err_2 := ergoReadSlice_80(env, r)
+			if err_2 != nil {
+				return *new(SymbolPage), err_2
+			}
+			out.Decls = f_1
+			seen_1 = true
+		case "total":
+			raw_2, err_3 := (r).Int(env)
+			if err_3 != nil {
+				return *new(SymbolPage), err_3
+			}
+			f_2 := int(raw_2)
+			out.Total = f_2
+			seen_2 = true
+		case "next":
+			raw_3, err_4 := (r).Int(env)
+			if err_4 != nil {
+				return *new(SymbolPage), err_4
+			}
+			f_3 := int(raw_3)
+			out.Next = f_3
+			seen_3 = true
+		default:
+			(r).Skip(env)
+		}
+	}
+	(r).End(env)
+	if !seen {
+		return *new(SymbolPage), WireMissingField{Path: (r).Path(env), Field: "revision"}
+	}
+	if !seen_1 {
+		return *new(SymbolPage), WireMissingField{Path: (r).Path(env), Field: "decls"}
+	}
+	if !seen_2 {
+		return *new(SymbolPage), WireMissingField{Path: (r).Path(env), Field: "total"}
+	}
+	if !seen_3 {
+		return *new(SymbolPage), WireMissingField{Path: (r).Path(env), Field: "next"}
+	}
+	return out, nil
+}
+
+func ergoReadSymbolPage_3(env *Env, r Reader_1) (SymbolPage, error) {
+	if err := (r).BeginObject(env); err != nil {
+		return *new(SymbolPage), err
+	}
+	var out SymbolPage
+	var seen, seen_1, seen_2, seen_3 bool
+	for (r).More(env) {
+		switch (r).Key(env) {
+		case "revision":
+			raw_1, err_1 := (r).String(env)
+			if err_1 != nil {
+				return *new(SymbolPage), err_1
+			}
+			f := string(raw_1)
+			out.Revision = f
+			seen = true
+		case "decls":
+			f_1, err_2 := ergoReadSlice_115(env, r)
+			if err_2 != nil {
+				return *new(SymbolPage), err_2
+			}
+			out.Decls = f_1
+			seen_1 = true
+		case "total":
+			raw_2, err_3 := (r).Int(env)
+			if err_3 != nil {
+				return *new(SymbolPage), err_3
+			}
+			f_2 := int(raw_2)
+			out.Total = f_2
+			seen_2 = true
+		case "next":
+			raw_3, err_4 := (r).Int(env)
+			if err_4 != nil {
+				return *new(SymbolPage), err_4
+			}
+			f_3 := int(raw_3)
+			out.Next = f_3
+			seen_3 = true
+		default:
+			(r).Skip(env)
+		}
+	}
+	(r).End(env)
+	if !seen {
+		return *new(SymbolPage), WireMissingField{Path: (r).Path(env), Field: "revision"}
+	}
+	if !seen_1 {
+		return *new(SymbolPage), WireMissingField{Path: (r).Path(env), Field: "decls"}
+	}
+	if !seen_2 {
+		return *new(SymbolPage), WireMissingField{Path: (r).Path(env), Field: "total"}
+	}
+	if !seen_3 {
+		return *new(SymbolPage), WireMissingField{Path: (r).Path(env), Field: "next"}
+	}
+	return out, nil
+}
+
+func ergoReadSymbolPage_4(env *Env, r Stream_1) (SymbolPage, error) {
+	if err := (r).BeginObject(env); err != nil {
+		return *new(SymbolPage), err
+	}
+	var out SymbolPage
+	var seen, seen_1, seen_2, seen_3 bool
+	for (r).More(env) {
+		switch (r).Key(env) {
+		case "revision":
+			raw_1, err_1 := (r).String(env)
+			if err_1 != nil {
+				return *new(SymbolPage), err_1
+			}
+			f := string(raw_1)
+			out.Revision = f
+			seen = true
+		case "decls":
+			f_1, err_2 := ergoReadSlice_150(env, r)
 			if err_2 != nil {
 				return *new(SymbolPage), err_2
 			}
@@ -21970,7 +28610,7 @@ func ergoEncodeSitePage(env *Env, w Writer_1, v SitePage) {
 	w.Key(env.task, "complete")
 	w.Bool(env.task, bool(v.Complete))
 	w.Key(env.task, "sites")
-	ergoEncodeSlice_24(env, w, v.Sites)
+	ergoEncodeSlice_25(env, w, v.Sites)
 	w.Key(env.task, "total")
 	w.Int(env.task, int64(v.Total))
 	w.Key(env.task, "next")
@@ -22003,7 +28643,7 @@ func ergoDecodeSitePage(env *Env, r Reader_2) (SitePage, error) {
 			out.Complete = f_1
 			seen_1 = true
 		case "sites":
-			f_2, err_3 := ergoDecodeSlice_24(env, r)
+			f_2, err_3 := ergoDecodeSlice_25(env, r)
 			if err_3 != nil {
 				return *new(SitePage), err_3
 			}
@@ -22068,7 +28708,7 @@ func ergoWriteSitePage(env *Env, wv text_1, v SitePage) text_1 {
 	return wv
 }
 
-func ergoReadSitePage(env *Env, r queryReader) (SitePage, error) {
+func ergoReadSitePage(env *Env, r Replay) (SitePage, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(SitePage), err
 	}
@@ -22093,7 +28733,7 @@ func ergoReadSitePage(env *Env, r queryReader) (SitePage, error) {
 			out.Complete = f_1
 			seen_1 = true
 		case "sites":
-			f_2, err_3 := ergoReadSlice_24(env, r)
+			f_2, err_3 := ergoReadSlice_25(env, r)
 			if err_3 != nil {
 				return *new(SitePage), err_3
 			}
@@ -22138,7 +28778,7 @@ func ergoReadSitePage(env *Env, r queryReader) (SitePage, error) {
 	return out, nil
 }
 
-func ergoReadSitePage_1(env *Env, r Reader_1) (SitePage, error) {
+func ergoReadSitePage_1(env *Env, r reader) (SitePage, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(SitePage), err
 	}
@@ -22163,7 +28803,7 @@ func ergoReadSitePage_1(env *Env, r Reader_1) (SitePage, error) {
 			out.Complete = f_1
 			seen_1 = true
 		case "sites":
-			f_2, err_3 := ergoReadSlice_59(env, r)
+			f_2, err_3 := ergoReadSlice_60(env, r)
 			if err_3 != nil {
 				return *new(SitePage), err_3
 			}
@@ -22208,7 +28848,7 @@ func ergoReadSitePage_1(env *Env, r Reader_1) (SitePage, error) {
 	return out, nil
 }
 
-func ergoReadSitePage_2(env *Env, r Stream_1) (SitePage, error) {
+func ergoReadSitePage_2(env *Env, r queryReader) (SitePage, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(SitePage), err
 	}
@@ -22233,7 +28873,147 @@ func ergoReadSitePage_2(env *Env, r Stream_1) (SitePage, error) {
 			out.Complete = f_1
 			seen_1 = true
 		case "sites":
-			f_2, err_3 := ergoReadSlice_94(env, r)
+			f_2, err_3 := ergoReadSlice_95(env, r)
+			if err_3 != nil {
+				return *new(SitePage), err_3
+			}
+			out.Sites = f_2
+			seen_2 = true
+		case "total":
+			raw_3, err_4 := (r).Int(env)
+			if err_4 != nil {
+				return *new(SitePage), err_4
+			}
+			f_3 := int(raw_3)
+			out.Total = f_3
+			seen_3 = true
+		case "next":
+			raw_4, err_5 := (r).Int(env)
+			if err_5 != nil {
+				return *new(SitePage), err_5
+			}
+			f_4 := int(raw_4)
+			out.Next = f_4
+			seen_4 = true
+		default:
+			(r).Skip(env)
+		}
+	}
+	(r).End(env)
+	if !seen {
+		return *new(SitePage), WireMissingField{Path: (r).Path(env), Field: "revision"}
+	}
+	if !seen_1 {
+		return *new(SitePage), WireMissingField{Path: (r).Path(env), Field: "complete"}
+	}
+	if !seen_2 {
+		return *new(SitePage), WireMissingField{Path: (r).Path(env), Field: "sites"}
+	}
+	if !seen_3 {
+		return *new(SitePage), WireMissingField{Path: (r).Path(env), Field: "total"}
+	}
+	if !seen_4 {
+		return *new(SitePage), WireMissingField{Path: (r).Path(env), Field: "next"}
+	}
+	return out, nil
+}
+
+func ergoReadSitePage_3(env *Env, r Reader_1) (SitePage, error) {
+	if err := (r).BeginObject(env); err != nil {
+		return *new(SitePage), err
+	}
+	var out SitePage
+	var seen, seen_1, seen_2, seen_3, seen_4 bool
+	for (r).More(env) {
+		switch (r).Key(env) {
+		case "revision":
+			raw_1, err_1 := (r).String(env)
+			if err_1 != nil {
+				return *new(SitePage), err_1
+			}
+			f := string(raw_1)
+			out.Revision = f
+			seen = true
+		case "complete":
+			raw_2, err_2 := (r).Bool(env)
+			if err_2 != nil {
+				return *new(SitePage), err_2
+			}
+			f_1 := bool(raw_2)
+			out.Complete = f_1
+			seen_1 = true
+		case "sites":
+			f_2, err_3 := ergoReadSlice_130(env, r)
+			if err_3 != nil {
+				return *new(SitePage), err_3
+			}
+			out.Sites = f_2
+			seen_2 = true
+		case "total":
+			raw_3, err_4 := (r).Int(env)
+			if err_4 != nil {
+				return *new(SitePage), err_4
+			}
+			f_3 := int(raw_3)
+			out.Total = f_3
+			seen_3 = true
+		case "next":
+			raw_4, err_5 := (r).Int(env)
+			if err_5 != nil {
+				return *new(SitePage), err_5
+			}
+			f_4 := int(raw_4)
+			out.Next = f_4
+			seen_4 = true
+		default:
+			(r).Skip(env)
+		}
+	}
+	(r).End(env)
+	if !seen {
+		return *new(SitePage), WireMissingField{Path: (r).Path(env), Field: "revision"}
+	}
+	if !seen_1 {
+		return *new(SitePage), WireMissingField{Path: (r).Path(env), Field: "complete"}
+	}
+	if !seen_2 {
+		return *new(SitePage), WireMissingField{Path: (r).Path(env), Field: "sites"}
+	}
+	if !seen_3 {
+		return *new(SitePage), WireMissingField{Path: (r).Path(env), Field: "total"}
+	}
+	if !seen_4 {
+		return *new(SitePage), WireMissingField{Path: (r).Path(env), Field: "next"}
+	}
+	return out, nil
+}
+
+func ergoReadSitePage_4(env *Env, r Stream_1) (SitePage, error) {
+	if err := (r).BeginObject(env); err != nil {
+		return *new(SitePage), err
+	}
+	var out SitePage
+	var seen, seen_1, seen_2, seen_3, seen_4 bool
+	for (r).More(env) {
+		switch (r).Key(env) {
+		case "revision":
+			raw_1, err_1 := (r).String(env)
+			if err_1 != nil {
+				return *new(SitePage), err_1
+			}
+			f := string(raw_1)
+			out.Revision = f
+			seen = true
+		case "complete":
+			raw_2, err_2 := (r).Bool(env)
+			if err_2 != nil {
+				return *new(SitePage), err_2
+			}
+			f_1 := bool(raw_2)
+			out.Complete = f_1
+			seen_1 = true
+		case "sites":
+			f_2, err_3 := ergoReadSlice_165(env, r)
 			if err_3 != nil {
 				return *new(SitePage), err_3
 			}
@@ -22287,7 +29067,7 @@ func ergoEncodeHop(env *Env, w Writer_1, v Hop) {
 	w.EndObject(env.task)
 }
 
-func ergoEncodeSlice_16(env *Env, w Writer_1, v []Hop) {
+func ergoEncodeSlice_17(env *Env, w Writer_1, v []Hop) {
 	w.BeginList(env.task, len(v))
 	for _, e := range v {
 		ergoEncodeHop(env, w, e)
@@ -22302,7 +29082,7 @@ func ergoEncodeCallPage(env *Env, w Writer_1, v CallPage) {
 	w.Key(env.task, "complete")
 	w.Bool(env.task, bool(v.Complete))
 	w.Key(env.task, "hops")
-	ergoEncodeSlice_16(env, w, v.Hops)
+	ergoEncodeSlice_17(env, w, v.Hops)
 	w.Key(env.task, "total")
 	w.Int(env.task, int64(v.Total))
 	w.Key(env.task, "next")
@@ -22347,7 +29127,7 @@ func ergoDecodeHop(env *Env, r Reader_2) (Hop, error) {
 	return out, nil
 }
 
-func ergoDecodeSlice_16(env *Env, r Reader_2) ([]Hop, error) {
+func ergoDecodeSlice_17(env *Env, r Reader_2) ([]Hop, error) {
 	if err := r.BeginList(env.task); err != nil {
 		return *new([]Hop), err
 	}
@@ -22388,7 +29168,7 @@ func ergoDecodeCallPage(env *Env, r Reader_2) (CallPage, error) {
 			out.Complete = f_1
 			seen_1 = true
 		case "hops":
-			f_2, err_3 := ergoDecodeSlice_16(env, r)
+			f_2, err_3 := ergoDecodeSlice_17(env, r)
 			if err_3 != nil {
 				return *new(CallPage), err_3
 			}
@@ -22529,7 +29309,7 @@ func ergoWriteCallPage(env *Env, wv text_1, v CallPage) text_1 {
 	return wv
 }
 
-func ergoReadHop(env *Env, r queryReader) (Hop, error) {
+func ergoReadHop(env *Env, r Replay) (Hop, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(Hop), err
 	}
@@ -22566,7 +29346,7 @@ func ergoReadHop(env *Env, r queryReader) (Hop, error) {
 	return out, nil
 }
 
-func ergoReadSlice_16(env *Env, r queryReader) ([]Hop, error) {
+func ergoReadSlice_17(env *Env, r Replay) ([]Hop, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]Hop), err
 	}
@@ -22582,7 +29362,7 @@ func ergoReadSlice_16(env *Env, r queryReader) ([]Hop, error) {
 	return out, nil
 }
 
-func ergoReadCallPage(env *Env, r queryReader) (CallPage, error) {
+func ergoReadCallPage(env *Env, r Replay) (CallPage, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(CallPage), err
 	}
@@ -22607,7 +29387,7 @@ func ergoReadCallPage(env *Env, r queryReader) (CallPage, error) {
 			out.Complete = f_1
 			seen_1 = true
 		case "hops":
-			f_2, err_3 := ergoReadSlice_16(env, r)
+			f_2, err_3 := ergoReadSlice_17(env, r)
 			if err_3 != nil {
 				return *new(CallPage), err_3
 			}
@@ -22652,7 +29432,7 @@ func ergoReadCallPage(env *Env, r queryReader) (CallPage, error) {
 	return out, nil
 }
 
-func ergoReadHop_1(env *Env, r Reader_1) (Hop, error) {
+func ergoReadHop_1(env *Env, r reader) (Hop, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(Hop), err
 	}
@@ -22689,7 +29469,7 @@ func ergoReadHop_1(env *Env, r Reader_1) (Hop, error) {
 	return out, nil
 }
 
-func ergoReadSlice_51(env *Env, r Reader_1) ([]Hop, error) {
+func ergoReadSlice_52(env *Env, r reader) ([]Hop, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]Hop), err
 	}
@@ -22705,7 +29485,7 @@ func ergoReadSlice_51(env *Env, r Reader_1) ([]Hop, error) {
 	return out, nil
 }
 
-func ergoReadCallPage_1(env *Env, r Reader_1) (CallPage, error) {
+func ergoReadCallPage_1(env *Env, r reader) (CallPage, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(CallPage), err
 	}
@@ -22730,7 +29510,7 @@ func ergoReadCallPage_1(env *Env, r Reader_1) (CallPage, error) {
 			out.Complete = f_1
 			seen_1 = true
 		case "hops":
-			f_2, err_3 := ergoReadSlice_51(env, r)
+			f_2, err_3 := ergoReadSlice_52(env, r)
 			if err_3 != nil {
 				return *new(CallPage), err_3
 			}
@@ -22775,7 +29555,7 @@ func ergoReadCallPage_1(env *Env, r Reader_1) (CallPage, error) {
 	return out, nil
 }
 
-func ergoReadHop_2(env *Env, r Stream_1) (Hop, error) {
+func ergoReadHop_2(env *Env, r queryReader) (Hop, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(Hop), err
 	}
@@ -22812,7 +29592,7 @@ func ergoReadHop_2(env *Env, r Stream_1) (Hop, error) {
 	return out, nil
 }
 
-func ergoReadSlice_86(env *Env, r Stream_1) ([]Hop, error) {
+func ergoReadSlice_87(env *Env, r queryReader) ([]Hop, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]Hop), err
 	}
@@ -22828,7 +29608,7 @@ func ergoReadSlice_86(env *Env, r Stream_1) ([]Hop, error) {
 	return out, nil
 }
 
-func ergoReadCallPage_2(env *Env, r Stream_1) (CallPage, error) {
+func ergoReadCallPage_2(env *Env, r queryReader) (CallPage, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(CallPage), err
 	}
@@ -22853,7 +29633,253 @@ func ergoReadCallPage_2(env *Env, r Stream_1) (CallPage, error) {
 			out.Complete = f_1
 			seen_1 = true
 		case "hops":
-			f_2, err_3 := ergoReadSlice_86(env, r)
+			f_2, err_3 := ergoReadSlice_87(env, r)
+			if err_3 != nil {
+				return *new(CallPage), err_3
+			}
+			out.Hops = f_2
+			seen_2 = true
+		case "total":
+			raw_3, err_4 := (r).Int(env)
+			if err_4 != nil {
+				return *new(CallPage), err_4
+			}
+			f_3 := int(raw_3)
+			out.Total = f_3
+			seen_3 = true
+		case "next":
+			raw_4, err_5 := (r).Int(env)
+			if err_5 != nil {
+				return *new(CallPage), err_5
+			}
+			f_4 := int(raw_4)
+			out.Next = f_4
+			seen_4 = true
+		default:
+			(r).Skip(env)
+		}
+	}
+	(r).End(env)
+	if !seen {
+		return *new(CallPage), WireMissingField{Path: (r).Path(env), Field: "revision"}
+	}
+	if !seen_1 {
+		return *new(CallPage), WireMissingField{Path: (r).Path(env), Field: "complete"}
+	}
+	if !seen_2 {
+		return *new(CallPage), WireMissingField{Path: (r).Path(env), Field: "hops"}
+	}
+	if !seen_3 {
+		return *new(CallPage), WireMissingField{Path: (r).Path(env), Field: "total"}
+	}
+	if !seen_4 {
+		return *new(CallPage), WireMissingField{Path: (r).Path(env), Field: "next"}
+	}
+	return out, nil
+}
+
+func ergoReadHop_3(env *Env, r Reader_1) (Hop, error) {
+	if err := (r).BeginObject(env); err != nil {
+		return *new(Hop), err
+	}
+	var out Hop
+	var seen, seen_1 bool
+	for (r).More(env) {
+		switch (r).Key(env) {
+		case "depth":
+			raw_1, err_1 := (r).Int(env)
+			if err_1 != nil {
+				return *new(Hop), err_1
+			}
+			f := int(raw_1)
+			out.Depth = f
+			seen = true
+		case "call":
+			f_1, err_2 := ergoReadCall_3(env, r)
+			if err_2 != nil {
+				return *new(Hop), err_2
+			}
+			out.Call = f_1
+			seen_1 = true
+		default:
+			(r).Skip(env)
+		}
+	}
+	(r).End(env)
+	if !seen {
+		return *new(Hop), WireMissingField{Path: (r).Path(env), Field: "depth"}
+	}
+	if !seen_1 {
+		return *new(Hop), WireMissingField{Path: (r).Path(env), Field: "call"}
+	}
+	return out, nil
+}
+
+func ergoReadSlice_122(env *Env, r Reader_1) ([]Hop, error) {
+	if err := (r).BeginList(env); err != nil {
+		return *new([]Hop), err
+	}
+	out := []Hop{}
+	for (r).More(env) {
+		e, err_1 := ergoReadHop_3(env, r)
+		if err_1 != nil {
+			return *new([]Hop), err_1
+		}
+		out = append(out, e)
+	}
+	(r).End(env)
+	return out, nil
+}
+
+func ergoReadCallPage_3(env *Env, r Reader_1) (CallPage, error) {
+	if err := (r).BeginObject(env); err != nil {
+		return *new(CallPage), err
+	}
+	var out CallPage
+	var seen, seen_1, seen_2, seen_3, seen_4 bool
+	for (r).More(env) {
+		switch (r).Key(env) {
+		case "revision":
+			raw_1, err_1 := (r).String(env)
+			if err_1 != nil {
+				return *new(CallPage), err_1
+			}
+			f := string(raw_1)
+			out.Revision = f
+			seen = true
+		case "complete":
+			raw_2, err_2 := (r).Bool(env)
+			if err_2 != nil {
+				return *new(CallPage), err_2
+			}
+			f_1 := bool(raw_2)
+			out.Complete = f_1
+			seen_1 = true
+		case "hops":
+			f_2, err_3 := ergoReadSlice_122(env, r)
+			if err_3 != nil {
+				return *new(CallPage), err_3
+			}
+			out.Hops = f_2
+			seen_2 = true
+		case "total":
+			raw_3, err_4 := (r).Int(env)
+			if err_4 != nil {
+				return *new(CallPage), err_4
+			}
+			f_3 := int(raw_3)
+			out.Total = f_3
+			seen_3 = true
+		case "next":
+			raw_4, err_5 := (r).Int(env)
+			if err_5 != nil {
+				return *new(CallPage), err_5
+			}
+			f_4 := int(raw_4)
+			out.Next = f_4
+			seen_4 = true
+		default:
+			(r).Skip(env)
+		}
+	}
+	(r).End(env)
+	if !seen {
+		return *new(CallPage), WireMissingField{Path: (r).Path(env), Field: "revision"}
+	}
+	if !seen_1 {
+		return *new(CallPage), WireMissingField{Path: (r).Path(env), Field: "complete"}
+	}
+	if !seen_2 {
+		return *new(CallPage), WireMissingField{Path: (r).Path(env), Field: "hops"}
+	}
+	if !seen_3 {
+		return *new(CallPage), WireMissingField{Path: (r).Path(env), Field: "total"}
+	}
+	if !seen_4 {
+		return *new(CallPage), WireMissingField{Path: (r).Path(env), Field: "next"}
+	}
+	return out, nil
+}
+
+func ergoReadHop_4(env *Env, r Stream_1) (Hop, error) {
+	if err := (r).BeginObject(env); err != nil {
+		return *new(Hop), err
+	}
+	var out Hop
+	var seen, seen_1 bool
+	for (r).More(env) {
+		switch (r).Key(env) {
+		case "depth":
+			raw_1, err_1 := (r).Int(env)
+			if err_1 != nil {
+				return *new(Hop), err_1
+			}
+			f := int(raw_1)
+			out.Depth = f
+			seen = true
+		case "call":
+			f_1, err_2 := ergoReadCall_4(env, r)
+			if err_2 != nil {
+				return *new(Hop), err_2
+			}
+			out.Call = f_1
+			seen_1 = true
+		default:
+			(r).Skip(env)
+		}
+	}
+	(r).End(env)
+	if !seen {
+		return *new(Hop), WireMissingField{Path: (r).Path(env), Field: "depth"}
+	}
+	if !seen_1 {
+		return *new(Hop), WireMissingField{Path: (r).Path(env), Field: "call"}
+	}
+	return out, nil
+}
+
+func ergoReadSlice_157(env *Env, r Stream_1) ([]Hop, error) {
+	if err := (r).BeginList(env); err != nil {
+		return *new([]Hop), err
+	}
+	out := []Hop{}
+	for (r).More(env) {
+		e, err_1 := ergoReadHop_4(env, r)
+		if err_1 != nil {
+			return *new([]Hop), err_1
+		}
+		out = append(out, e)
+	}
+	(r).End(env)
+	return out, nil
+}
+
+func ergoReadCallPage_4(env *Env, r Stream_1) (CallPage, error) {
+	if err := (r).BeginObject(env); err != nil {
+		return *new(CallPage), err
+	}
+	var out CallPage
+	var seen, seen_1, seen_2, seen_3, seen_4 bool
+	for (r).More(env) {
+		switch (r).Key(env) {
+		case "revision":
+			raw_1, err_1 := (r).String(env)
+			if err_1 != nil {
+				return *new(CallPage), err_1
+			}
+			f := string(raw_1)
+			out.Revision = f
+			seen = true
+		case "complete":
+			raw_2, err_2 := (r).Bool(env)
+			if err_2 != nil {
+				return *new(CallPage), err_2
+			}
+			f_1 := bool(raw_2)
+			out.Complete = f_1
+			seen_1 = true
+		case "hops":
+			f_2, err_3 := ergoReadSlice_157(env, r)
 			if err_3 != nil {
 				return *new(CallPage), err_3
 			}
@@ -22905,7 +29931,7 @@ func ergoEncodeApiView(env *Env, w Writer_1, v ApiView) {
 	w.Key(env.task, "package")
 	w.String(env.task, string(v.Package))
 	w.Key(env.task, "functions")
-	ergoEncodeSlice_8(env, w, v.Functions)
+	ergoEncodeSlice_9(env, w, v.Functions)
 	w.EndObject(env.task)
 }
 
@@ -22934,7 +29960,7 @@ func ergoDecodeApiView(env *Env, r Reader_2) (ApiView, error) {
 			out.Package = f_1
 			seen_1 = true
 		case "functions":
-			f_2, err_3 := ergoDecodeSlice_8(env, r)
+			f_2, err_3 := ergoDecodeSlice_9(env, r)
 			if err_3 != nil {
 				return *new(ApiView), err_3
 			}
@@ -22972,7 +29998,7 @@ func ergoWriteApiView(env *Env, wv text_1, v ApiView) text_1 {
 	return wv
 }
 
-func ergoReadApiView(env *Env, r queryReader) (ApiView, error) {
+func ergoReadApiView(env *Env, r Replay) (ApiView, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(ApiView), err
 	}
@@ -22997,7 +30023,7 @@ func ergoReadApiView(env *Env, r queryReader) (ApiView, error) {
 			out.Package = f_1
 			seen_1 = true
 		case "functions":
-			f_2, err_3 := ergoReadSlice_8(env, r)
+			f_2, err_3 := ergoReadSlice_9(env, r)
 			if err_3 != nil {
 				return *new(ApiView), err_3
 			}
@@ -23020,7 +30046,7 @@ func ergoReadApiView(env *Env, r queryReader) (ApiView, error) {
 	return out, nil
 }
 
-func ergoReadApiView_1(env *Env, r Reader_1) (ApiView, error) {
+func ergoReadApiView_1(env *Env, r reader) (ApiView, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(ApiView), err
 	}
@@ -23045,7 +30071,7 @@ func ergoReadApiView_1(env *Env, r Reader_1) (ApiView, error) {
 			out.Package = f_1
 			seen_1 = true
 		case "functions":
-			f_2, err_3 := ergoReadSlice_43(env, r)
+			f_2, err_3 := ergoReadSlice_44(env, r)
 			if err_3 != nil {
 				return *new(ApiView), err_3
 			}
@@ -23068,7 +30094,7 @@ func ergoReadApiView_1(env *Env, r Reader_1) (ApiView, error) {
 	return out, nil
 }
 
-func ergoReadApiView_2(env *Env, r Stream_1) (ApiView, error) {
+func ergoReadApiView_2(env *Env, r queryReader) (ApiView, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(ApiView), err
 	}
@@ -23093,7 +30119,103 @@ func ergoReadApiView_2(env *Env, r Stream_1) (ApiView, error) {
 			out.Package = f_1
 			seen_1 = true
 		case "functions":
-			f_2, err_3 := ergoReadSlice_78(env, r)
+			f_2, err_3 := ergoReadSlice_79(env, r)
+			if err_3 != nil {
+				return *new(ApiView), err_3
+			}
+			out.Functions = f_2
+			seen_2 = true
+		default:
+			(r).Skip(env)
+		}
+	}
+	(r).End(env)
+	if !seen {
+		return *new(ApiView), WireMissingField{Path: (r).Path(env), Field: "revision"}
+	}
+	if !seen_1 {
+		return *new(ApiView), WireMissingField{Path: (r).Path(env), Field: "package"}
+	}
+	if !seen_2 {
+		return *new(ApiView), WireMissingField{Path: (r).Path(env), Field: "functions"}
+	}
+	return out, nil
+}
+
+func ergoReadApiView_3(env *Env, r Reader_1) (ApiView, error) {
+	if err := (r).BeginObject(env); err != nil {
+		return *new(ApiView), err
+	}
+	var out ApiView
+	var seen, seen_1, seen_2 bool
+	for (r).More(env) {
+		switch (r).Key(env) {
+		case "revision":
+			raw_1, err_1 := (r).String(env)
+			if err_1 != nil {
+				return *new(ApiView), err_1
+			}
+			f := string(raw_1)
+			out.Revision = f
+			seen = true
+		case "package":
+			raw_2, err_2 := (r).String(env)
+			if err_2 != nil {
+				return *new(ApiView), err_2
+			}
+			f_1 := string(raw_2)
+			out.Package = f_1
+			seen_1 = true
+		case "functions":
+			f_2, err_3 := ergoReadSlice_114(env, r)
+			if err_3 != nil {
+				return *new(ApiView), err_3
+			}
+			out.Functions = f_2
+			seen_2 = true
+		default:
+			(r).Skip(env)
+		}
+	}
+	(r).End(env)
+	if !seen {
+		return *new(ApiView), WireMissingField{Path: (r).Path(env), Field: "revision"}
+	}
+	if !seen_1 {
+		return *new(ApiView), WireMissingField{Path: (r).Path(env), Field: "package"}
+	}
+	if !seen_2 {
+		return *new(ApiView), WireMissingField{Path: (r).Path(env), Field: "functions"}
+	}
+	return out, nil
+}
+
+func ergoReadApiView_4(env *Env, r Stream_1) (ApiView, error) {
+	if err := (r).BeginObject(env); err != nil {
+		return *new(ApiView), err
+	}
+	var out ApiView
+	var seen, seen_1, seen_2 bool
+	for (r).More(env) {
+		switch (r).Key(env) {
+		case "revision":
+			raw_1, err_1 := (r).String(env)
+			if err_1 != nil {
+				return *new(ApiView), err_1
+			}
+			f := string(raw_1)
+			out.Revision = f
+			seen = true
+		case "package":
+			raw_2, err_2 := (r).String(env)
+			if err_2 != nil {
+				return *new(ApiView), err_2
+			}
+			f_1 := string(raw_2)
+			out.Package = f_1
+			seen_1 = true
+		case "functions":
+			f_2, err_3 := ergoReadSlice_149(env, r)
 			if err_3 != nil {
 				return *new(ApiView), err_3
 			}
@@ -23121,11 +30243,11 @@ func ergoEncodeReached(env *Env, w Writer_1, v Reached) {
 	w.Key(env.task, "function")
 	w.String(env.task, string(v.Function))
 	w.Key(env.task, "chain")
-	ergoEncodeSlice_6(env, w, v.Chain)
+	ergoEncodeSlice_7(env, w, v.Chain)
 	w.EndObject(env.task)
 }
 
-func ergoEncodeSlice_23(env *Env, w Writer_1, v []Reached) {
+func ergoEncodeSlice_24(env *Env, w Writer_1, v []Reached) {
 	w.BeginList(env.task, len(v))
 	for _, e := range v {
 		ergoEncodeReached(env, w, e)
@@ -23144,9 +30266,9 @@ func ergoEncodeReachPage(env *Env, w Writer_1, v ReachPage) {
 	w.Key(env.task, "kind")
 	w.String(env.task, string(v.Kind))
 	w.Key(env.task, "reached")
-	ergoEncodeSlice_23(env, w, v.Reached)
+	ergoEncodeSlice_24(env, w, v.Reached)
 	w.Key(env.task, "discharges")
-	ergoEncodeSlice_6(env, w, v.Discharges)
+	ergoEncodeSlice_7(env, w, v.Discharges)
 	w.Key(env.task, "total")
 	w.Int(env.task, int64(v.Total))
 	w.Key(env.task, "next")
@@ -23171,7 +30293,7 @@ func ergoDecodeReached(env *Env, r Reader_2) (Reached, error) {
 			out.Function = f
 			seen = true
 		case "chain":
-			f_1, err_2 := ergoDecodeSlice_6(env, r)
+			f_1, err_2 := ergoDecodeSlice_7(env, r)
 			if err_2 != nil {
 				return *new(Reached), err_2
 			}
@@ -23191,7 +30313,7 @@ func ergoDecodeReached(env *Env, r Reader_2) (Reached, error) {
 	return out, nil
 }
 
-func ergoDecodeSlice_23(env *Env, r Reader_2) ([]Reached, error) {
+func ergoDecodeSlice_24(env *Env, r Reader_2) ([]Reached, error) {
 	if err := r.BeginList(env.task); err != nil {
 		return *new([]Reached), err
 	}
@@ -23248,14 +30370,14 @@ func ergoDecodeReachPage(env *Env, r Reader_2) (ReachPage, error) {
 			out.Kind = f_3
 			seen_3 = true
 		case "reached":
-			f_4, err_5 := ergoDecodeSlice_23(env, r)
+			f_4, err_5 := ergoDecodeSlice_24(env, r)
 			if err_5 != nil {
 				return *new(ReachPage), err_5
 			}
 			out.Reached = f_4
 			seen_4 = true
 		case "discharges":
-			f_5, err_6 := ergoDecodeSlice_6(env, r)
+			f_5, err_6 := ergoDecodeSlice_7(env, r)
 			if err_6 != nil {
 				return *new(ReachPage), err_6
 			}
@@ -23377,7 +30499,7 @@ func ergoWriteReachPage(env *Env, wv text_1, v ReachPage) text_1 {
 	return wv
 }
 
-func ergoReadReached(env *Env, r queryReader) (Reached, error) {
+func ergoReadReached(env *Env, r Replay) (Reached, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(Reached), err
 	}
@@ -23394,7 +30516,7 @@ func ergoReadReached(env *Env, r queryReader) (Reached, error) {
 			out.Function = f
 			seen = true
 		case "chain":
-			f_1, err_2 := ergoReadSlice_6(env, r)
+			f_1, err_2 := ergoReadSlice_7(env, r)
 			if err_2 != nil {
 				return *new(Reached), err_2
 			}
@@ -23414,7 +30536,7 @@ func ergoReadReached(env *Env, r queryReader) (Reached, error) {
 	return out, nil
 }
 
-func ergoReadSlice_23(env *Env, r queryReader) ([]Reached, error) {
+func ergoReadSlice_24(env *Env, r Replay) ([]Reached, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]Reached), err
 	}
@@ -23430,7 +30552,7 @@ func ergoReadSlice_23(env *Env, r queryReader) ([]Reached, error) {
 	return out, nil
 }
 
-func ergoReadReachPage(env *Env, r queryReader) (ReachPage, error) {
+func ergoReadReachPage(env *Env, r Replay) (ReachPage, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(ReachPage), err
 	}
@@ -23471,14 +30593,14 @@ func ergoReadReachPage(env *Env, r queryReader) (ReachPage, error) {
 			out.Kind = f_3
 			seen_3 = true
 		case "reached":
-			f_4, err_5 := ergoReadSlice_23(env, r)
+			f_4, err_5 := ergoReadSlice_24(env, r)
 			if err_5 != nil {
 				return *new(ReachPage), err_5
 			}
 			out.Reached = f_4
 			seen_4 = true
 		case "discharges":
-			f_5, err_6 := ergoReadSlice_6(env, r)
+			f_5, err_6 := ergoReadSlice_7(env, r)
 			if err_6 != nil {
 				return *new(ReachPage), err_6
 			}
@@ -23532,7 +30654,7 @@ func ergoReadReachPage(env *Env, r queryReader) (ReachPage, error) {
 	return out, nil
 }
 
-func ergoReadReached_1(env *Env, r Reader_1) (Reached, error) {
+func ergoReadReached_1(env *Env, r reader) (Reached, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(Reached), err
 	}
@@ -23549,7 +30671,7 @@ func ergoReadReached_1(env *Env, r Reader_1) (Reached, error) {
 			out.Function = f
 			seen = true
 		case "chain":
-			f_1, err_2 := ergoReadSlice_41(env, r)
+			f_1, err_2 := ergoReadSlice_42(env, r)
 			if err_2 != nil {
 				return *new(Reached), err_2
 			}
@@ -23569,7 +30691,7 @@ func ergoReadReached_1(env *Env, r Reader_1) (Reached, error) {
 	return out, nil
 }
 
-func ergoReadSlice_58(env *Env, r Reader_1) ([]Reached, error) {
+func ergoReadSlice_59(env *Env, r reader) ([]Reached, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]Reached), err
 	}
@@ -23585,7 +30707,7 @@ func ergoReadSlice_58(env *Env, r Reader_1) ([]Reached, error) {
 	return out, nil
 }
 
-func ergoReadReachPage_1(env *Env, r Reader_1) (ReachPage, error) {
+func ergoReadReachPage_1(env *Env, r reader) (ReachPage, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(ReachPage), err
 	}
@@ -23626,14 +30748,14 @@ func ergoReadReachPage_1(env *Env, r Reader_1) (ReachPage, error) {
 			out.Kind = f_3
 			seen_3 = true
 		case "reached":
-			f_4, err_5 := ergoReadSlice_58(env, r)
+			f_4, err_5 := ergoReadSlice_59(env, r)
 			if err_5 != nil {
 				return *new(ReachPage), err_5
 			}
 			out.Reached = f_4
 			seen_4 = true
 		case "discharges":
-			f_5, err_6 := ergoReadSlice_41(env, r)
+			f_5, err_6 := ergoReadSlice_42(env, r)
 			if err_6 != nil {
 				return *new(ReachPage), err_6
 			}
@@ -23687,7 +30809,7 @@ func ergoReadReachPage_1(env *Env, r Reader_1) (ReachPage, error) {
 	return out, nil
 }
 
-func ergoReadReached_2(env *Env, r Stream_1) (Reached, error) {
+func ergoReadReached_2(env *Env, r queryReader) (Reached, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(Reached), err
 	}
@@ -23704,7 +30826,7 @@ func ergoReadReached_2(env *Env, r Stream_1) (Reached, error) {
 			out.Function = f
 			seen = true
 		case "chain":
-			f_1, err_2 := ergoReadSlice_76(env, r)
+			f_1, err_2 := ergoReadSlice_77(env, r)
 			if err_2 != nil {
 				return *new(Reached), err_2
 			}
@@ -23724,7 +30846,7 @@ func ergoReadReached_2(env *Env, r Stream_1) (Reached, error) {
 	return out, nil
 }
 
-func ergoReadSlice_93(env *Env, r Stream_1) ([]Reached, error) {
+func ergoReadSlice_94(env *Env, r queryReader) ([]Reached, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]Reached), err
 	}
@@ -23740,7 +30862,7 @@ func ergoReadSlice_93(env *Env, r Stream_1) ([]Reached, error) {
 	return out, nil
 }
 
-func ergoReadReachPage_2(env *Env, r Stream_1) (ReachPage, error) {
+func ergoReadReachPage_2(env *Env, r queryReader) (ReachPage, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(ReachPage), err
 	}
@@ -23781,14 +30903,324 @@ func ergoReadReachPage_2(env *Env, r Stream_1) (ReachPage, error) {
 			out.Kind = f_3
 			seen_3 = true
 		case "reached":
-			f_4, err_5 := ergoReadSlice_93(env, r)
+			f_4, err_5 := ergoReadSlice_94(env, r)
 			if err_5 != nil {
 				return *new(ReachPage), err_5
 			}
 			out.Reached = f_4
 			seen_4 = true
 		case "discharges":
-			f_5, err_6 := ergoReadSlice_76(env, r)
+			f_5, err_6 := ergoReadSlice_77(env, r)
+			if err_6 != nil {
+				return *new(ReachPage), err_6
+			}
+			out.Discharges = f_5
+			seen_5 = true
+		case "total":
+			raw_5, err_7 := (r).Int(env)
+			if err_7 != nil {
+				return *new(ReachPage), err_7
+			}
+			f_6 := int(raw_5)
+			out.Total = f_6
+			seen_6 = true
+		case "next":
+			raw_6, err_8 := (r).Int(env)
+			if err_8 != nil {
+				return *new(ReachPage), err_8
+			}
+			f_7 := int(raw_6)
+			out.Next = f_7
+			seen_7 = true
+		default:
+			(r).Skip(env)
+		}
+	}
+	(r).End(env)
+	if !seen {
+		return *new(ReachPage), WireMissingField{Path: (r).Path(env), Field: "revision"}
+	}
+	if !seen_1 {
+		return *new(ReachPage), WireMissingField{Path: (r).Path(env), Field: "complete"}
+	}
+	if !seen_2 {
+		return *new(ReachPage), WireMissingField{Path: (r).Path(env), Field: "of"}
+	}
+	if !seen_3 {
+		return *new(ReachPage), WireMissingField{Path: (r).Path(env), Field: "kind"}
+	}
+	if !seen_4 {
+		return *new(ReachPage), WireMissingField{Path: (r).Path(env), Field: "reached"}
+	}
+	if !seen_5 {
+		return *new(ReachPage), WireMissingField{Path: (r).Path(env), Field: "discharges"}
+	}
+	if !seen_6 {
+		return *new(ReachPage), WireMissingField{Path: (r).Path(env), Field: "total"}
+	}
+	if !seen_7 {
+		return *new(ReachPage), WireMissingField{Path: (r).Path(env), Field: "next"}
+	}
+	return out, nil
+}
+
+func ergoReadReached_3(env *Env, r Reader_1) (Reached, error) {
+	if err := (r).BeginObject(env); err != nil {
+		return *new(Reached), err
+	}
+	var out Reached
+	var seen, seen_1 bool
+	for (r).More(env) {
+		switch (r).Key(env) {
+		case "function":
+			raw_1, err_1 := (r).String(env)
+			if err_1 != nil {
+				return *new(Reached), err_1
+			}
+			f := string(raw_1)
+			out.Function = f
+			seen = true
+		case "chain":
+			f_1, err_2 := ergoReadSlice_112(env, r)
+			if err_2 != nil {
+				return *new(Reached), err_2
+			}
+			out.Chain = f_1
+			seen_1 = true
+		default:
+			(r).Skip(env)
+		}
+	}
+	(r).End(env)
+	if !seen {
+		return *new(Reached), WireMissingField{Path: (r).Path(env), Field: "function"}
+	}
+	if !seen_1 {
+		return *new(Reached), WireMissingField{Path: (r).Path(env), Field: "chain"}
+	}
+	return out, nil
+}
+
+func ergoReadSlice_129(env *Env, r Reader_1) ([]Reached, error) {
+	if err := (r).BeginList(env); err != nil {
+		return *new([]Reached), err
+	}
+	out := []Reached{}
+	for (r).More(env) {
+		e, err_1 := ergoReadReached_3(env, r)
+		if err_1 != nil {
+			return *new([]Reached), err_1
+		}
+		out = append(out, e)
+	}
+	(r).End(env)
+	return out, nil
+}
+
+func ergoReadReachPage_3(env *Env, r Reader_1) (ReachPage, error) {
+	if err := (r).BeginObject(env); err != nil {
+		return *new(ReachPage), err
+	}
+	var out ReachPage
+	var seen, seen_1, seen_2, seen_3, seen_4, seen_5, seen_6, seen_7 bool
+	for (r).More(env) {
+		switch (r).Key(env) {
+		case "revision":
+			raw_1, err_1 := (r).String(env)
+			if err_1 != nil {
+				return *new(ReachPage), err_1
+			}
+			f := string(raw_1)
+			out.Revision = f
+			seen = true
+		case "complete":
+			raw_2, err_2 := (r).Bool(env)
+			if err_2 != nil {
+				return *new(ReachPage), err_2
+			}
+			f_1 := bool(raw_2)
+			out.Complete = f_1
+			seen_1 = true
+		case "of":
+			raw_3, err_3 := (r).String(env)
+			if err_3 != nil {
+				return *new(ReachPage), err_3
+			}
+			f_2 := string(raw_3)
+			out.Of = f_2
+			seen_2 = true
+		case "kind":
+			raw_4, err_4 := (r).String(env)
+			if err_4 != nil {
+				return *new(ReachPage), err_4
+			}
+			f_3 := string(raw_4)
+			out.Kind = f_3
+			seen_3 = true
+		case "reached":
+			f_4, err_5 := ergoReadSlice_129(env, r)
+			if err_5 != nil {
+				return *new(ReachPage), err_5
+			}
+			out.Reached = f_4
+			seen_4 = true
+		case "discharges":
+			f_5, err_6 := ergoReadSlice_112(env, r)
+			if err_6 != nil {
+				return *new(ReachPage), err_6
+			}
+			out.Discharges = f_5
+			seen_5 = true
+		case "total":
+			raw_5, err_7 := (r).Int(env)
+			if err_7 != nil {
+				return *new(ReachPage), err_7
+			}
+			f_6 := int(raw_5)
+			out.Total = f_6
+			seen_6 = true
+		case "next":
+			raw_6, err_8 := (r).Int(env)
+			if err_8 != nil {
+				return *new(ReachPage), err_8
+			}
+			f_7 := int(raw_6)
+			out.Next = f_7
+			seen_7 = true
+		default:
+			(r).Skip(env)
+		}
+	}
+	(r).End(env)
+	if !seen {
+		return *new(ReachPage), WireMissingField{Path: (r).Path(env), Field: "revision"}
+	}
+	if !seen_1 {
+		return *new(ReachPage), WireMissingField{Path: (r).Path(env), Field: "complete"}
+	}
+	if !seen_2 {
+		return *new(ReachPage), WireMissingField{Path: (r).Path(env), Field: "of"}
+	}
+	if !seen_3 {
+		return *new(ReachPage), WireMissingField{Path: (r).Path(env), Field: "kind"}
+	}
+	if !seen_4 {
+		return *new(ReachPage), WireMissingField{Path: (r).Path(env), Field: "reached"}
+	}
+	if !seen_5 {
+		return *new(ReachPage), WireMissingField{Path: (r).Path(env), Field: "discharges"}
+	}
+	if !seen_6 {
+		return *new(ReachPage), WireMissingField{Path: (r).Path(env), Field: "total"}
+	}
+	if !seen_7 {
+		return *new(ReachPage), WireMissingField{Path: (r).Path(env), Field: "next"}
+	}
+	return out, nil
+}
+
+func ergoReadReached_4(env *Env, r Stream_1) (Reached, error) {
+	if err := (r).BeginObject(env); err != nil {
+		return *new(Reached), err
+	}
+	var out Reached
+	var seen, seen_1 bool
+	for (r).More(env) {
+		switch (r).Key(env) {
+		case "function":
+			raw_1, err_1 := (r).String(env)
+			if err_1 != nil {
+				return *new(Reached), err_1
+			}
+			f := string(raw_1)
+			out.Function = f
+			seen = true
+		case "chain":
+			f_1, err_2 := ergoReadSlice_147(env, r)
+			if err_2 != nil {
+				return *new(Reached), err_2
+			}
+			out.Chain = f_1
+			seen_1 = true
+		default:
+			(r).Skip(env)
+		}
+	}
+	(r).End(env)
+	if !seen {
+		return *new(Reached), WireMissingField{Path: (r).Path(env), Field: "function"}
+	}
+	if !seen_1 {
+		return *new(Reached), WireMissingField{Path: (r).Path(env), Field: "chain"}
+	}
+	return out, nil
+}
+
+func ergoReadSlice_164(env *Env, r Stream_1) ([]Reached, error) {
+	if err := (r).BeginList(env); err != nil {
+		return *new([]Reached), err
+	}
+	out := []Reached{}
+	for (r).More(env) {
+		e, err_1 := ergoReadReached_4(env, r)
+		if err_1 != nil {
+			return *new([]Reached), err_1
+		}
+		out = append(out, e)
+	}
+	(r).End(env)
+	return out, nil
+}
+
+func ergoReadReachPage_4(env *Env, r Stream_1) (ReachPage, error) {
+	if err := (r).BeginObject(env); err != nil {
+		return *new(ReachPage), err
+	}
+	var out ReachPage
+	var seen, seen_1, seen_2, seen_3, seen_4, seen_5, seen_6, seen_7 bool
+	for (r).More(env) {
+		switch (r).Key(env) {
+		case "revision":
+			raw_1, err_1 := (r).String(env)
+			if err_1 != nil {
+				return *new(ReachPage), err_1
+			}
+			f := string(raw_1)
+			out.Revision = f
+			seen = true
+		case "complete":
+			raw_2, err_2 := (r).Bool(env)
+			if err_2 != nil {
+				return *new(ReachPage), err_2
+			}
+			f_1 := bool(raw_2)
+			out.Complete = f_1
+			seen_1 = true
+		case "of":
+			raw_3, err_3 := (r).String(env)
+			if err_3 != nil {
+				return *new(ReachPage), err_3
+			}
+			f_2 := string(raw_3)
+			out.Of = f_2
+			seen_2 = true
+		case "kind":
+			raw_4, err_4 := (r).String(env)
+			if err_4 != nil {
+				return *new(ReachPage), err_4
+			}
+			f_3 := string(raw_4)
+			out.Kind = f_3
+			seen_3 = true
+		case "reached":
+			f_4, err_5 := ergoReadSlice_164(env, r)
+			if err_5 != nil {
+				return *new(ReachPage), err_5
+			}
+			out.Reached = f_4
+			seen_4 = true
+		case "discharges":
+			f_5, err_6 := ergoReadSlice_147(env, r)
 			if err_6 != nil {
 				return *new(ReachPage), err_6
 			}
@@ -23886,7 +31318,7 @@ func ergoWriteNoSymbol(env *Env, wv text_1, v NoSymbol) text_1 {
 	return wv
 }
 
-func ergoReadNoSymbol(env *Env, r queryReader) (NoSymbol, error) {
+func ergoReadNoSymbol(env *Env, r Replay) (NoSymbol, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(NoSymbol), err
 	}
@@ -23913,7 +31345,7 @@ func ergoReadNoSymbol(env *Env, r queryReader) (NoSymbol, error) {
 	return out, nil
 }
 
-func ergoReadNoSymbol_1(env *Env, r Reader_1) (NoSymbol, error) {
+func ergoReadNoSymbol_1(env *Env, r reader) (NoSymbol, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(NoSymbol), err
 	}
@@ -23940,7 +31372,61 @@ func ergoReadNoSymbol_1(env *Env, r Reader_1) (NoSymbol, error) {
 	return out, nil
 }
 
-func ergoReadNoSymbol_2(env *Env, r Stream_1) (NoSymbol, error) {
+func ergoReadNoSymbol_2(env *Env, r queryReader) (NoSymbol, error) {
+	if err := (r).BeginObject(env); err != nil {
+		return *new(NoSymbol), err
+	}
+	var out NoSymbol
+	var seen bool
+	for (r).More(env) {
+		switch (r).Key(env) {
+		case "address":
+			raw_1, err_1 := (r).String(env)
+			if err_1 != nil {
+				return *new(NoSymbol), err_1
+			}
+			f := string(raw_1)
+			out.Address = f
+			seen = true
+		default:
+			(r).Skip(env)
+		}
+	}
+	(r).End(env)
+	if !seen {
+		return *new(NoSymbol), WireMissingField{Path: (r).Path(env), Field: "address"}
+	}
+	return out, nil
+}
+
+func ergoReadNoSymbol_3(env *Env, r Reader_1) (NoSymbol, error) {
+	if err := (r).BeginObject(env); err != nil {
+		return *new(NoSymbol), err
+	}
+	var out NoSymbol
+	var seen bool
+	for (r).More(env) {
+		switch (r).Key(env) {
+		case "address":
+			raw_1, err_1 := (r).String(env)
+			if err_1 != nil {
+				return *new(NoSymbol), err_1
+			}
+			f := string(raw_1)
+			out.Address = f
+			seen = true
+		default:
+			(r).Skip(env)
+		}
+	}
+	(r).End(env)
+	if !seen {
+		return *new(NoSymbol), WireMissingField{Path: (r).Path(env), Field: "address"}
+	}
+	return out, nil
+}
+
+func ergoReadNoSymbol_4(env *Env, r Stream_1) (NoSymbol, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(NoSymbol), err
 	}
@@ -23972,7 +31458,7 @@ func ergoEncodeAmbiguous(env *Env, w Writer_1, v Ambiguous) {
 	w.Key(env.task, "address")
 	w.String(env.task, string(v.Address))
 	w.Key(env.task, "candidates")
-	ergoEncodeSlice_34(env, w, v.Candidates)
+	ergoEncodeSlice_35(env, w, v.Candidates)
 	w.EndObject(env.task)
 }
 
@@ -23993,7 +31479,7 @@ func ergoDecodeAmbiguous(env *Env, r Reader_2) (Ambiguous, error) {
 			out.Address = f
 			seen = true
 		case "candidates":
-			f_1, err_2 := ergoDecodeSlice_34(env, r)
+			f_1, err_2 := ergoDecodeSlice_35(env, r)
 			if err_2 != nil {
 				return *new(Ambiguous), err_2
 			}
@@ -24026,7 +31512,7 @@ func ergoWriteAmbiguous(env *Env, wv text_1, v Ambiguous) text_1 {
 	return wv
 }
 
-func ergoReadAmbiguous(env *Env, r queryReader) (Ambiguous, error) {
+func ergoReadAmbiguous(env *Env, r Replay) (Ambiguous, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(Ambiguous), err
 	}
@@ -24043,7 +31529,7 @@ func ergoReadAmbiguous(env *Env, r queryReader) (Ambiguous, error) {
 			out.Address = f
 			seen = true
 		case "candidates":
-			f_1, err_2 := ergoReadSlice_34(env, r)
+			f_1, err_2 := ergoReadSlice_35(env, r)
 			if err_2 != nil {
 				return *new(Ambiguous), err_2
 			}
@@ -24063,7 +31549,7 @@ func ergoReadAmbiguous(env *Env, r queryReader) (Ambiguous, error) {
 	return out, nil
 }
 
-func ergoReadAmbiguous_1(env *Env, r Reader_1) (Ambiguous, error) {
+func ergoReadAmbiguous_1(env *Env, r reader) (Ambiguous, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(Ambiguous), err
 	}
@@ -24080,7 +31566,7 @@ func ergoReadAmbiguous_1(env *Env, r Reader_1) (Ambiguous, error) {
 			out.Address = f
 			seen = true
 		case "candidates":
-			f_1, err_2 := ergoReadSlice_69(env, r)
+			f_1, err_2 := ergoReadSlice_70(env, r)
 			if err_2 != nil {
 				return *new(Ambiguous), err_2
 			}
@@ -24100,7 +31586,7 @@ func ergoReadAmbiguous_1(env *Env, r Reader_1) (Ambiguous, error) {
 	return out, nil
 }
 
-func ergoReadAmbiguous_2(env *Env, r Stream_1) (Ambiguous, error) {
+func ergoReadAmbiguous_2(env *Env, r queryReader) (Ambiguous, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(Ambiguous), err
 	}
@@ -24117,7 +31603,81 @@ func ergoReadAmbiguous_2(env *Env, r Stream_1) (Ambiguous, error) {
 			out.Address = f
 			seen = true
 		case "candidates":
-			f_1, err_2 := ergoReadSlice_104(env, r)
+			f_1, err_2 := ergoReadSlice_105(env, r)
+			if err_2 != nil {
+				return *new(Ambiguous), err_2
+			}
+			out.Candidates = f_1
+			seen_1 = true
+		default:
+			(r).Skip(env)
+		}
+	}
+	(r).End(env)
+	if !seen {
+		return *new(Ambiguous), WireMissingField{Path: (r).Path(env), Field: "address"}
+	}
+	if !seen_1 {
+		return *new(Ambiguous), WireMissingField{Path: (r).Path(env), Field: "candidates"}
+	}
+	return out, nil
+}
+
+func ergoReadAmbiguous_3(env *Env, r Reader_1) (Ambiguous, error) {
+	if err := (r).BeginObject(env); err != nil {
+		return *new(Ambiguous), err
+	}
+	var out Ambiguous
+	var seen, seen_1 bool
+	for (r).More(env) {
+		switch (r).Key(env) {
+		case "address":
+			raw_1, err_1 := (r).String(env)
+			if err_1 != nil {
+				return *new(Ambiguous), err_1
+			}
+			f := string(raw_1)
+			out.Address = f
+			seen = true
+		case "candidates":
+			f_1, err_2 := ergoReadSlice_140(env, r)
+			if err_2 != nil {
+				return *new(Ambiguous), err_2
+			}
+			out.Candidates = f_1
+			seen_1 = true
+		default:
+			(r).Skip(env)
+		}
+	}
+	(r).End(env)
+	if !seen {
+		return *new(Ambiguous), WireMissingField{Path: (r).Path(env), Field: "address"}
+	}
+	if !seen_1 {
+		return *new(Ambiguous), WireMissingField{Path: (r).Path(env), Field: "candidates"}
+	}
+	return out, nil
+}
+
+func ergoReadAmbiguous_4(env *Env, r Stream_1) (Ambiguous, error) {
+	if err := (r).BeginObject(env); err != nil {
+		return *new(Ambiguous), err
+	}
+	var out Ambiguous
+	var seen, seen_1 bool
+	for (r).More(env) {
+		switch (r).Key(env) {
+		case "address":
+			raw_1, err_1 := (r).String(env)
+			if err_1 != nil {
+				return *new(Ambiguous), err_1
+			}
+			f := string(raw_1)
+			out.Address = f
+			seen = true
+		case "candidates":
+			f_1, err_2 := ergoReadSlice_175(env, r)
 			if err_2 != nil {
 				return *new(Ambiguous), err_2
 			}
@@ -24196,7 +31756,7 @@ func ergoWriteNotCallable(env *Env, wv text_1, v NotCallable) text_1 {
 	return wv
 }
 
-func ergoReadNotCallable(env *Env, r queryReader) (NotCallable, error) {
+func ergoReadNotCallable(env *Env, r Replay) (NotCallable, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(NotCallable), err
 	}
@@ -24234,7 +31794,7 @@ func ergoReadNotCallable(env *Env, r queryReader) (NotCallable, error) {
 	return out, nil
 }
 
-func ergoReadNotCallable_1(env *Env, r Reader_1) (NotCallable, error) {
+func ergoReadNotCallable_1(env *Env, r reader) (NotCallable, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(NotCallable), err
 	}
@@ -24272,7 +31832,83 @@ func ergoReadNotCallable_1(env *Env, r Reader_1) (NotCallable, error) {
 	return out, nil
 }
 
-func ergoReadNotCallable_2(env *Env, r Stream_1) (NotCallable, error) {
+func ergoReadNotCallable_2(env *Env, r queryReader) (NotCallable, error) {
+	if err := (r).BeginObject(env); err != nil {
+		return *new(NotCallable), err
+	}
+	var out NotCallable
+	var seen, seen_1 bool
+	for (r).More(env) {
+		switch (r).Key(env) {
+		case "address":
+			raw_1, err_1 := (r).String(env)
+			if err_1 != nil {
+				return *new(NotCallable), err_1
+			}
+			f := string(raw_1)
+			out.Address = f
+			seen = true
+		case "kind":
+			raw_2, err_2 := (r).String(env)
+			if err_2 != nil {
+				return *new(NotCallable), err_2
+			}
+			f_1 := string(raw_2)
+			out.Kind = f_1
+			seen_1 = true
+		default:
+			(r).Skip(env)
+		}
+	}
+	(r).End(env)
+	if !seen {
+		return *new(NotCallable), WireMissingField{Path: (r).Path(env), Field: "address"}
+	}
+	if !seen_1 {
+		return *new(NotCallable), WireMissingField{Path: (r).Path(env), Field: "kind"}
+	}
+	return out, nil
+}
+
+func ergoReadNotCallable_3(env *Env, r Reader_1) (NotCallable, error) {
+	if err := (r).BeginObject(env); err != nil {
+		return *new(NotCallable), err
+	}
+	var out NotCallable
+	var seen, seen_1 bool
+	for (r).More(env) {
+		switch (r).Key(env) {
+		case "address":
+			raw_1, err_1 := (r).String(env)
+			if err_1 != nil {
+				return *new(NotCallable), err_1
+			}
+			f := string(raw_1)
+			out.Address = f
+			seen = true
+		case "kind":
+			raw_2, err_2 := (r).String(env)
+			if err_2 != nil {
+				return *new(NotCallable), err_2
+			}
+			f_1 := string(raw_2)
+			out.Kind = f_1
+			seen_1 = true
+		default:
+			(r).Skip(env)
+		}
+	}
+	(r).End(env)
+	if !seen {
+		return *new(NotCallable), WireMissingField{Path: (r).Path(env), Field: "address"}
+	}
+	if !seen_1 {
+		return *new(NotCallable), WireMissingField{Path: (r).Path(env), Field: "kind"}
+	}
+	return out, nil
+}
+
+func ergoReadNotCallable_4(env *Env, r Stream_1) (NotCallable, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(NotCallable), err
 	}
@@ -24354,7 +31990,7 @@ func ergoWriteNoPackage(env *Env, wv text_1, v NoPackage) text_1 {
 	return wv
 }
 
-func ergoReadNoPackage(env *Env, r queryReader) (NoPackage, error) {
+func ergoReadNoPackage(env *Env, r Replay) (NoPackage, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(NoPackage), err
 	}
@@ -24381,7 +32017,7 @@ func ergoReadNoPackage(env *Env, r queryReader) (NoPackage, error) {
 	return out, nil
 }
 
-func ergoReadNoPackage_1(env *Env, r Reader_1) (NoPackage, error) {
+func ergoReadNoPackage_1(env *Env, r reader) (NoPackage, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(NoPackage), err
 	}
@@ -24408,7 +32044,61 @@ func ergoReadNoPackage_1(env *Env, r Reader_1) (NoPackage, error) {
 	return out, nil
 }
 
-func ergoReadNoPackage_2(env *Env, r Stream_1) (NoPackage, error) {
+func ergoReadNoPackage_2(env *Env, r queryReader) (NoPackage, error) {
+	if err := (r).BeginObject(env); err != nil {
+		return *new(NoPackage), err
+	}
+	var out NoPackage
+	var seen bool
+	for (r).More(env) {
+		switch (r).Key(env) {
+		case "package":
+			raw_1, err_1 := (r).String(env)
+			if err_1 != nil {
+				return *new(NoPackage), err_1
+			}
+			f := string(raw_1)
+			out.Package = f
+			seen = true
+		default:
+			(r).Skip(env)
+		}
+	}
+	(r).End(env)
+	if !seen {
+		return *new(NoPackage), WireMissingField{Path: (r).Path(env), Field: "package"}
+	}
+	return out, nil
+}
+
+func ergoReadNoPackage_3(env *Env, r Reader_1) (NoPackage, error) {
+	if err := (r).BeginObject(env); err != nil {
+		return *new(NoPackage), err
+	}
+	var out NoPackage
+	var seen bool
+	for (r).More(env) {
+		switch (r).Key(env) {
+		case "package":
+			raw_1, err_1 := (r).String(env)
+			if err_1 != nil {
+				return *new(NoPackage), err_1
+			}
+			f := string(raw_1)
+			out.Package = f
+			seen = true
+		default:
+			(r).Skip(env)
+		}
+	}
+	(r).End(env)
+	if !seen {
+		return *new(NoPackage), WireMissingField{Path: (r).Path(env), Field: "package"}
+	}
+	return out, nil
+}
+
+func ergoReadNoPackage_4(env *Env, r Stream_1) (NoPackage, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(NoPackage), err
 	}
@@ -24494,7 +32184,7 @@ func ergoWriteNotMachine(env *Env, wv text_1, v NotMachine) text_1 {
 	return wv
 }
 
-func ergoReadNotMachine(env *Env, r queryReader) (NotMachine, error) {
+func ergoReadNotMachine(env *Env, r Replay) (NotMachine, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(NotMachine), err
 	}
@@ -24532,7 +32222,7 @@ func ergoReadNotMachine(env *Env, r queryReader) (NotMachine, error) {
 	return out, nil
 }
 
-func ergoReadNotMachine_1(env *Env, r Reader_1) (NotMachine, error) {
+func ergoReadNotMachine_1(env *Env, r reader) (NotMachine, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(NotMachine), err
 	}
@@ -24570,7 +32260,83 @@ func ergoReadNotMachine_1(env *Env, r Reader_1) (NotMachine, error) {
 	return out, nil
 }
 
-func ergoReadNotMachine_2(env *Env, r Stream_1) (NotMachine, error) {
+func ergoReadNotMachine_2(env *Env, r queryReader) (NotMachine, error) {
+	if err := (r).BeginObject(env); err != nil {
+		return *new(NotMachine), err
+	}
+	var out NotMachine
+	var seen, seen_1 bool
+	for (r).More(env) {
+		switch (r).Key(env) {
+		case "address":
+			raw_1, err_1 := (r).String(env)
+			if err_1 != nil {
+				return *new(NotMachine), err_1
+			}
+			f := string(raw_1)
+			out.Address = f
+			seen = true
+		case "kind":
+			raw_2, err_2 := (r).String(env)
+			if err_2 != nil {
+				return *new(NotMachine), err_2
+			}
+			f_1 := string(raw_2)
+			out.Kind = f_1
+			seen_1 = true
+		default:
+			(r).Skip(env)
+		}
+	}
+	(r).End(env)
+	if !seen {
+		return *new(NotMachine), WireMissingField{Path: (r).Path(env), Field: "address"}
+	}
+	if !seen_1 {
+		return *new(NotMachine), WireMissingField{Path: (r).Path(env), Field: "kind"}
+	}
+	return out, nil
+}
+
+func ergoReadNotMachine_3(env *Env, r Reader_1) (NotMachine, error) {
+	if err := (r).BeginObject(env); err != nil {
+		return *new(NotMachine), err
+	}
+	var out NotMachine
+	var seen, seen_1 bool
+	for (r).More(env) {
+		switch (r).Key(env) {
+		case "address":
+			raw_1, err_1 := (r).String(env)
+			if err_1 != nil {
+				return *new(NotMachine), err_1
+			}
+			f := string(raw_1)
+			out.Address = f
+			seen = true
+		case "kind":
+			raw_2, err_2 := (r).String(env)
+			if err_2 != nil {
+				return *new(NotMachine), err_2
+			}
+			f_1 := string(raw_2)
+			out.Kind = f_1
+			seen_1 = true
+		default:
+			(r).Skip(env)
+		}
+	}
+	(r).End(env)
+	if !seen {
+		return *new(NotMachine), WireMissingField{Path: (r).Path(env), Field: "address"}
+	}
+	if !seen_1 {
+		return *new(NotMachine), WireMissingField{Path: (r).Path(env), Field: "kind"}
+	}
+	return out, nil
+}
+
+func ergoReadNotMachine_4(env *Env, r Stream_1) (NotMachine, error) {
 	if err := (r).BeginObject(env); err != nil {
 		return *new(NotMachine), err
 	}
@@ -24642,7 +32408,12 @@ func CollectMono_i1(env *Env, s Seq[string]) []string {
 	return out
 }
 
-type Source_1 interface {
+type Member struct {
+	Key   string
+	Value Value
+}
+
+type Source_2 interface {
 	Read(*rt.Task) (Option[string], error)
 }
 
@@ -24878,7 +32649,7 @@ var tabunhexK [256]ergo.MemoFlag
 var tabunhexV [256]int
 
 func tabunhexFill(i int, a0 uint8) int {
-	v := unhex(a0)
+	v := unhex_1(a0)
 	if tabunhexK[i].Claim() {
 		tabunhexV[i] = v
 		tabunhexK[i].Done()
@@ -25133,7 +32904,7 @@ func edited(env *Env, sources []Source, edits []Edit) ([]Source, error) {
 			done = (done + len(mine))
 			if len(mine) == int(0) {
 				out = Append[Source](out, s)
-				goto next
+				goto next_1
 			}
 			var unique []Edit = []Edit{}
 			for _, v_4 := range mine {
@@ -25177,7 +32948,7 @@ func edited(env *Env, sources []Source, edits []Edit) ([]Source, error) {
 			}
 			out = Append[Source](out, Source{File: s.File, Text: text_2})
 		}
-	next:
+	next_1:
 		env.task.Check()
 	}
 	if done != len(edits) {
@@ -25238,9 +33009,9 @@ func revisionOf(sources []Source) string {
 	return v_1
 }
 
-func renamed(env *Env, sources []Source, base Report, r Rename, checker Checker) ([]Source, error) {
+func renamed(env *Env, sources []Source, base_1 Report, r Rename, checker Checker) ([]Source, error) {
 	env.task.Check()
-	v, err := (base).declOf(env, r.Of)
+	v, err := (base_1).declOf(env, r.Of)
 	if err != nil {
 		return *new([]Source), err
 	}
@@ -25249,11 +33020,11 @@ func renamed(env *Env, sources []Source, base Report, r Rename, checker Checker)
 		v_2 := quoted(r.To)
 		return *new([]Source), BadChange{Reason: (v_2 + " is not a name")}
 	}
-	v_3 := (base).declsByHandle()
-	v_4 := (base).familyOf(env, v)
+	v_3 := (base_1).declsByHandle()
+	v_4 := (base_1).familyOf(env, v)
 	for _, v_5 := range v_4 {
 		var m Decl = v_5
-		v_6 := has(base.Workspace, m.Package)
+		v_6 := has(base_1.Workspace, m.Package)
 		if !v_6 {
 			return *new([]Source), OutsideWorkspace{Handle: m.Handle}
 		}
@@ -25304,14 +33075,14 @@ func renamed(env *Env, sources []Source, base Report, r Rename, checker Checker)
 	}
 	var edits []Edit = []Edit{}
 	var shifts map[string][]int = map[string][]int{}
-	for _, v_16 := range base.Tables.Packages {
+	for _, v_16 := range base_1.Tables.Packages {
 		var p Package = v_16
 		for _, v_17 := range p.Sites {
 			var s Site = v_17
 			v_18, ok_1 := moved[s.Symbol]
 			_ = v_18
 			if ok_1 {
-				v_19 := has(base.Workspace, s.Package)
+				v_19 := has(base_1.Workspace, s.Package)
 				if !v_19 {
 					return *new([]Source), OutsideWorkspace{Handle: s.Symbol}
 				}
@@ -25364,7 +33135,7 @@ func renamed(env *Env, sources []Source, base Report, r Rename, checker Checker)
 	if err_3 != nil {
 		return *new([]Source), err_3
 	}
-	v_30 := (base).rowsOf(env, moved, r.To, shifts, (len(r.To) - len(v.Name)))
+	v_30 := (base_1).rowsOf(env, moved, r.To, shifts, (len(r.To) - len(v.Name)))
 	t_2 := v_30
 	v_31 := (v_29).rowsOf(env, map[string]string{}, "", map[string][]int{}, int(0))
 	v_32 := differing(env, t_2, v_31)
@@ -25384,7 +33155,7 @@ func (t Tables) contractsIn(path_1 string) []Contract {
 	return []Contract{}
 }
 
-func (h Host) at(env *Env, path_1 string) (string, error) {
+func (h Host_1) at(env *Env, path_1 string) (string, error) {
 	env.task.Check()
 	if h.root == "" {
 		return path_1, nil
@@ -25407,7 +33178,7 @@ func LastIndex(s string, sub string) int {
 	return r
 }
 
-func (h Host) MkdirAll(env *Env, path_1 string) error {
+func (h Host_1) MkdirAll(env *Env, path_1 string) error {
 	env.task.Check()
 	v, err := (h).at(env, path_1)
 	if err != nil {
@@ -25465,7 +33236,7 @@ func tabBitsFill(i int, a0 Access) int {
 	return v
 }
 
-func (h Host) Chmod(env *Env, path_1 string, mode Mode) error {
+func (h Host_1) Chmod(env *Env, path_1 string, mode_1 Mode) error {
 	env.task.Check()
 	v, err := (h).at(env, path_1)
 	if err != nil {
@@ -25474,7 +33245,7 @@ func (h Host) Chmod(env *Env, path_1 string, mode Mode) error {
 	t := v
 	var v_1 int
 	{
-		a := mode.Owner
+		a := mode_1.Owner
 		i := 0
 		i = i*6 + int(a.tag)
 		var v_2 int
@@ -25485,7 +33256,7 @@ func (h Host) Chmod(env *Env, path_1 string, mode Mode) error {
 		}
 		v_3 := v_2
 		t_1 := (v_3 * int(64))
-		a_1 := mode.Group
+		a_1 := mode_1.Group
 		i_1 := 0
 		i_1 = i_1*6 + int(a_1.tag)
 		var v_4 int
@@ -25496,7 +33267,7 @@ func (h Host) Chmod(env *Env, path_1 string, mode Mode) error {
 		}
 		v_5 := v_4
 		t_2 := (t_1 + (v_5 * int(8)))
-		a_2 := mode.Other
+		a_2 := mode_1.Other
 		i_2 := 0
 		i_2 = i_2*6 + int(a_2.tag)
 		var v_6 int
@@ -25561,7 +33332,7 @@ func (e Help) Error() string {
 	return "Help" + textHelp(e)
 }
 
-func Describe_3(f Failure_1) string {
+func Describe_4(f Failure_1) string {
 	switch v := f.(type) {
 	case Help:
 		_ = v
@@ -25684,16 +33455,20 @@ func Encode_2[T any](env *Env, wT struct {
 	Enc     func(*Env, Writer_1, T) (struct{}, error)
 	Dec     func(*Env, Reader_2) (T, error)
 	Direct0 func(*Env, text_1, T) text_1
-	Read0   func(*Env, queryReader) (T, error)
-	Read1   func(*Env, Reader_1) (T, error)
-	Read2   func(*Env, Stream_1) (T, error)
+	Read0   func(*Env, Replay) (T, error)
+	Read1   func(*Env, reader) (T, error)
+	Read2   func(*Env, queryReader) (T, error)
+	Read3   func(*Env, Reader_1) (T, error)
+	Read4   func(*Env, Stream_1) (T, error)
 	Field   *struct {
 		Enc     func(*Env, Writer_1, T) (struct{}, error)
 		Dec     func(*Env, Reader_2) (T, error)
 		Direct0 func(*Env, text_1, T) text_1
-		Read0   func(*Env, queryReader) (T, error)
-		Read1   func(*Env, Reader_1) (T, error)
-		Read2   func(*Env, Stream_1) (T, error)
+		Read0   func(*Env, Replay) (T, error)
+		Read1   func(*Env, reader) (T, error)
+		Read2   func(*Env, queryReader) (T, error)
+		Read3   func(*Env, Reader_1) (T, error)
+		Read4   func(*Env, Stream_1) (T, error)
 		Absent  func(T) bool
 		Empty   T
 	}
@@ -25707,16 +33482,20 @@ func EncodeMono_1_i1(env *Env, wT struct {
 	Enc     func(*Env, Writer_1, Summary) (struct{}, error)
 	Dec     func(*Env, Reader_2) (Summary, error)
 	Direct0 func(*Env, text_1, Summary) text_1
-	Read0   func(*Env, queryReader) (Summary, error)
-	Read1   func(*Env, Reader_1) (Summary, error)
-	Read2   func(*Env, Stream_1) (Summary, error)
+	Read0   func(*Env, Replay) (Summary, error)
+	Read1   func(*Env, reader) (Summary, error)
+	Read2   func(*Env, queryReader) (Summary, error)
+	Read3   func(*Env, Reader_1) (Summary, error)
+	Read4   func(*Env, Stream_1) (Summary, error)
 	Field   *struct {
 		Enc     func(*Env, Writer_1, Summary) (struct{}, error)
 		Dec     func(*Env, Reader_2) (Summary, error)
 		Direct0 func(*Env, text_1, Summary) text_1
-		Read0   func(*Env, queryReader) (Summary, error)
-		Read1   func(*Env, Reader_1) (Summary, error)
-		Read2   func(*Env, Stream_1) (Summary, error)
+		Read0   func(*Env, Replay) (Summary, error)
+		Read1   func(*Env, reader) (Summary, error)
+		Read2   func(*Env, queryReader) (Summary, error)
+		Read3   func(*Env, Reader_1) (Summary, error)
+		Read4   func(*Env, Stream_1) (Summary, error)
 		Absent  func(Summary) bool
 		Empty   Summary
 	}
@@ -25730,16 +33509,20 @@ func EncodeMono_1_i2(env *Env, wT struct {
 	Enc     func(*Env, Writer_1, SymbolPage) (struct{}, error)
 	Dec     func(*Env, Reader_2) (SymbolPage, error)
 	Direct0 func(*Env, text_1, SymbolPage) text_1
-	Read0   func(*Env, queryReader) (SymbolPage, error)
-	Read1   func(*Env, Reader_1) (SymbolPage, error)
-	Read2   func(*Env, Stream_1) (SymbolPage, error)
+	Read0   func(*Env, Replay) (SymbolPage, error)
+	Read1   func(*Env, reader) (SymbolPage, error)
+	Read2   func(*Env, queryReader) (SymbolPage, error)
+	Read3   func(*Env, Reader_1) (SymbolPage, error)
+	Read4   func(*Env, Stream_1) (SymbolPage, error)
 	Field   *struct {
 		Enc     func(*Env, Writer_1, SymbolPage) (struct{}, error)
 		Dec     func(*Env, Reader_2) (SymbolPage, error)
 		Direct0 func(*Env, text_1, SymbolPage) text_1
-		Read0   func(*Env, queryReader) (SymbolPage, error)
-		Read1   func(*Env, Reader_1) (SymbolPage, error)
-		Read2   func(*Env, Stream_1) (SymbolPage, error)
+		Read0   func(*Env, Replay) (SymbolPage, error)
+		Read1   func(*Env, reader) (SymbolPage, error)
+		Read2   func(*Env, queryReader) (SymbolPage, error)
+		Read3   func(*Env, Reader_1) (SymbolPage, error)
+		Read4   func(*Env, Stream_1) (SymbolPage, error)
 		Absent  func(SymbolPage) bool
 		Empty   SymbolPage
 	}
@@ -25753,16 +33536,20 @@ func EncodeMono_1_i3(env *Env, wT struct {
 	Enc     func(*Env, Writer_1, Decl) (struct{}, error)
 	Dec     func(*Env, Reader_2) (Decl, error)
 	Direct0 func(*Env, text_1, Decl) text_1
-	Read0   func(*Env, queryReader) (Decl, error)
-	Read1   func(*Env, Reader_1) (Decl, error)
-	Read2   func(*Env, Stream_1) (Decl, error)
+	Read0   func(*Env, Replay) (Decl, error)
+	Read1   func(*Env, reader) (Decl, error)
+	Read2   func(*Env, queryReader) (Decl, error)
+	Read3   func(*Env, Reader_1) (Decl, error)
+	Read4   func(*Env, Stream_1) (Decl, error)
 	Field   *struct {
 		Enc     func(*Env, Writer_1, Decl) (struct{}, error)
 		Dec     func(*Env, Reader_2) (Decl, error)
 		Direct0 func(*Env, text_1, Decl) text_1
-		Read0   func(*Env, queryReader) (Decl, error)
-		Read1   func(*Env, Reader_1) (Decl, error)
-		Read2   func(*Env, Stream_1) (Decl, error)
+		Read0   func(*Env, Replay) (Decl, error)
+		Read1   func(*Env, reader) (Decl, error)
+		Read2   func(*Env, queryReader) (Decl, error)
+		Read3   func(*Env, Reader_1) (Decl, error)
+		Read4   func(*Env, Stream_1) (Decl, error)
 		Absent  func(Decl) bool
 		Empty   Decl
 	}
@@ -25776,16 +33563,20 @@ func EncodeMono_1_i4(env *Env, wT struct {
 	Enc     func(*Env, Writer_1, SitePage) (struct{}, error)
 	Dec     func(*Env, Reader_2) (SitePage, error)
 	Direct0 func(*Env, text_1, SitePage) text_1
-	Read0   func(*Env, queryReader) (SitePage, error)
-	Read1   func(*Env, Reader_1) (SitePage, error)
-	Read2   func(*Env, Stream_1) (SitePage, error)
+	Read0   func(*Env, Replay) (SitePage, error)
+	Read1   func(*Env, reader) (SitePage, error)
+	Read2   func(*Env, queryReader) (SitePage, error)
+	Read3   func(*Env, Reader_1) (SitePage, error)
+	Read4   func(*Env, Stream_1) (SitePage, error)
 	Field   *struct {
 		Enc     func(*Env, Writer_1, SitePage) (struct{}, error)
 		Dec     func(*Env, Reader_2) (SitePage, error)
 		Direct0 func(*Env, text_1, SitePage) text_1
-		Read0   func(*Env, queryReader) (SitePage, error)
-		Read1   func(*Env, Reader_1) (SitePage, error)
-		Read2   func(*Env, Stream_1) (SitePage, error)
+		Read0   func(*Env, Replay) (SitePage, error)
+		Read1   func(*Env, reader) (SitePage, error)
+		Read2   func(*Env, queryReader) (SitePage, error)
+		Read3   func(*Env, Reader_1) (SitePage, error)
+		Read4   func(*Env, Stream_1) (SitePage, error)
 		Absent  func(SitePage) bool
 		Empty   SitePage
 	}
@@ -25799,16 +33590,20 @@ func EncodeMono_1_i5(env *Env, wT struct {
 	Enc     func(*Env, Writer_1, CallPage) (struct{}, error)
 	Dec     func(*Env, Reader_2) (CallPage, error)
 	Direct0 func(*Env, text_1, CallPage) text_1
-	Read0   func(*Env, queryReader) (CallPage, error)
-	Read1   func(*Env, Reader_1) (CallPage, error)
-	Read2   func(*Env, Stream_1) (CallPage, error)
+	Read0   func(*Env, Replay) (CallPage, error)
+	Read1   func(*Env, reader) (CallPage, error)
+	Read2   func(*Env, queryReader) (CallPage, error)
+	Read3   func(*Env, Reader_1) (CallPage, error)
+	Read4   func(*Env, Stream_1) (CallPage, error)
 	Field   *struct {
 		Enc     func(*Env, Writer_1, CallPage) (struct{}, error)
 		Dec     func(*Env, Reader_2) (CallPage, error)
 		Direct0 func(*Env, text_1, CallPage) text_1
-		Read0   func(*Env, queryReader) (CallPage, error)
-		Read1   func(*Env, Reader_1) (CallPage, error)
-		Read2   func(*Env, Stream_1) (CallPage, error)
+		Read0   func(*Env, Replay) (CallPage, error)
+		Read1   func(*Env, reader) (CallPage, error)
+		Read2   func(*Env, queryReader) (CallPage, error)
+		Read3   func(*Env, Reader_1) (CallPage, error)
+		Read4   func(*Env, Stream_1) (CallPage, error)
 		Absent  func(CallPage) bool
 		Empty   CallPage
 	}
@@ -25822,16 +33617,20 @@ func EncodeMono_1_i6(env *Env, wT struct {
 	Enc     func(*Env, Writer_1, ApiView) (struct{}, error)
 	Dec     func(*Env, Reader_2) (ApiView, error)
 	Direct0 func(*Env, text_1, ApiView) text_1
-	Read0   func(*Env, queryReader) (ApiView, error)
-	Read1   func(*Env, Reader_1) (ApiView, error)
-	Read2   func(*Env, Stream_1) (ApiView, error)
+	Read0   func(*Env, Replay) (ApiView, error)
+	Read1   func(*Env, reader) (ApiView, error)
+	Read2   func(*Env, queryReader) (ApiView, error)
+	Read3   func(*Env, Reader_1) (ApiView, error)
+	Read4   func(*Env, Stream_1) (ApiView, error)
 	Field   *struct {
 		Enc     func(*Env, Writer_1, ApiView) (struct{}, error)
 		Dec     func(*Env, Reader_2) (ApiView, error)
 		Direct0 func(*Env, text_1, ApiView) text_1
-		Read0   func(*Env, queryReader) (ApiView, error)
-		Read1   func(*Env, Reader_1) (ApiView, error)
-		Read2   func(*Env, Stream_1) (ApiView, error)
+		Read0   func(*Env, Replay) (ApiView, error)
+		Read1   func(*Env, reader) (ApiView, error)
+		Read2   func(*Env, queryReader) (ApiView, error)
+		Read3   func(*Env, Reader_1) (ApiView, error)
+		Read4   func(*Env, Stream_1) (ApiView, error)
 		Absent  func(ApiView) bool
 		Empty   ApiView
 	}
@@ -25845,16 +33644,20 @@ func EncodeMono_1_i7(env *Env, wT struct {
 	Enc     func(*Env, Writer_1, ReachPage) (struct{}, error)
 	Dec     func(*Env, Reader_2) (ReachPage, error)
 	Direct0 func(*Env, text_1, ReachPage) text_1
-	Read0   func(*Env, queryReader) (ReachPage, error)
-	Read1   func(*Env, Reader_1) (ReachPage, error)
-	Read2   func(*Env, Stream_1) (ReachPage, error)
+	Read0   func(*Env, Replay) (ReachPage, error)
+	Read1   func(*Env, reader) (ReachPage, error)
+	Read2   func(*Env, queryReader) (ReachPage, error)
+	Read3   func(*Env, Reader_1) (ReachPage, error)
+	Read4   func(*Env, Stream_1) (ReachPage, error)
 	Field   *struct {
 		Enc     func(*Env, Writer_1, ReachPage) (struct{}, error)
 		Dec     func(*Env, Reader_2) (ReachPage, error)
 		Direct0 func(*Env, text_1, ReachPage) text_1
-		Read0   func(*Env, queryReader) (ReachPage, error)
-		Read1   func(*Env, Reader_1) (ReachPage, error)
-		Read2   func(*Env, Stream_1) (ReachPage, error)
+		Read0   func(*Env, Replay) (ReachPage, error)
+		Read1   func(*Env, reader) (ReachPage, error)
+		Read2   func(*Env, queryReader) (ReachPage, error)
+		Read3   func(*Env, Reader_1) (ReachPage, error)
+		Read4   func(*Env, Stream_1) (ReachPage, error)
 		Absent  func(ReachPage) bool
 		Empty   ReachPage
 	}
@@ -25868,16 +33671,20 @@ func EncodeMono_1_i8(env *Env, wT struct {
 	Enc     func(*Env, Writer_1, MachineView) (struct{}, error)
 	Dec     func(*Env, Reader_2) (MachineView, error)
 	Direct0 func(*Env, text_1, MachineView) text_1
-	Read0   func(*Env, queryReader) (MachineView, error)
-	Read1   func(*Env, Reader_1) (MachineView, error)
-	Read2   func(*Env, Stream_1) (MachineView, error)
+	Read0   func(*Env, Replay) (MachineView, error)
+	Read1   func(*Env, reader) (MachineView, error)
+	Read2   func(*Env, queryReader) (MachineView, error)
+	Read3   func(*Env, Reader_1) (MachineView, error)
+	Read4   func(*Env, Stream_1) (MachineView, error)
 	Field   *struct {
 		Enc     func(*Env, Writer_1, MachineView) (struct{}, error)
 		Dec     func(*Env, Reader_2) (MachineView, error)
 		Direct0 func(*Env, text_1, MachineView) text_1
-		Read0   func(*Env, queryReader) (MachineView, error)
-		Read1   func(*Env, Reader_1) (MachineView, error)
-		Read2   func(*Env, Stream_1) (MachineView, error)
+		Read0   func(*Env, Replay) (MachineView, error)
+		Read1   func(*Env, reader) (MachineView, error)
+		Read2   func(*Env, queryReader) (MachineView, error)
+		Read3   func(*Env, Reader_1) (MachineView, error)
+		Read4   func(*Env, Stream_1) (MachineView, error)
 		Absent  func(MachineView) bool
 		Empty   MachineView
 	}
@@ -25891,16 +33698,20 @@ func EncodeMono_1_i9(env *Env, wT struct {
 	Enc     func(*Env, Writer_1, NoSymbol) (struct{}, error)
 	Dec     func(*Env, Reader_2) (NoSymbol, error)
 	Direct0 func(*Env, text_1, NoSymbol) text_1
-	Read0   func(*Env, queryReader) (NoSymbol, error)
-	Read1   func(*Env, Reader_1) (NoSymbol, error)
-	Read2   func(*Env, Stream_1) (NoSymbol, error)
+	Read0   func(*Env, Replay) (NoSymbol, error)
+	Read1   func(*Env, reader) (NoSymbol, error)
+	Read2   func(*Env, queryReader) (NoSymbol, error)
+	Read3   func(*Env, Reader_1) (NoSymbol, error)
+	Read4   func(*Env, Stream_1) (NoSymbol, error)
 	Field   *struct {
 		Enc     func(*Env, Writer_1, NoSymbol) (struct{}, error)
 		Dec     func(*Env, Reader_2) (NoSymbol, error)
 		Direct0 func(*Env, text_1, NoSymbol) text_1
-		Read0   func(*Env, queryReader) (NoSymbol, error)
-		Read1   func(*Env, Reader_1) (NoSymbol, error)
-		Read2   func(*Env, Stream_1) (NoSymbol, error)
+		Read0   func(*Env, Replay) (NoSymbol, error)
+		Read1   func(*Env, reader) (NoSymbol, error)
+		Read2   func(*Env, queryReader) (NoSymbol, error)
+		Read3   func(*Env, Reader_1) (NoSymbol, error)
+		Read4   func(*Env, Stream_1) (NoSymbol, error)
 		Absent  func(NoSymbol) bool
 		Empty   NoSymbol
 	}
@@ -25914,16 +33725,20 @@ func EncodeMono_1_i10(env *Env, wT struct {
 	Enc     func(*Env, Writer_1, Ambiguous) (struct{}, error)
 	Dec     func(*Env, Reader_2) (Ambiguous, error)
 	Direct0 func(*Env, text_1, Ambiguous) text_1
-	Read0   func(*Env, queryReader) (Ambiguous, error)
-	Read1   func(*Env, Reader_1) (Ambiguous, error)
-	Read2   func(*Env, Stream_1) (Ambiguous, error)
+	Read0   func(*Env, Replay) (Ambiguous, error)
+	Read1   func(*Env, reader) (Ambiguous, error)
+	Read2   func(*Env, queryReader) (Ambiguous, error)
+	Read3   func(*Env, Reader_1) (Ambiguous, error)
+	Read4   func(*Env, Stream_1) (Ambiguous, error)
 	Field   *struct {
 		Enc     func(*Env, Writer_1, Ambiguous) (struct{}, error)
 		Dec     func(*Env, Reader_2) (Ambiguous, error)
 		Direct0 func(*Env, text_1, Ambiguous) text_1
-		Read0   func(*Env, queryReader) (Ambiguous, error)
-		Read1   func(*Env, Reader_1) (Ambiguous, error)
-		Read2   func(*Env, Stream_1) (Ambiguous, error)
+		Read0   func(*Env, Replay) (Ambiguous, error)
+		Read1   func(*Env, reader) (Ambiguous, error)
+		Read2   func(*Env, queryReader) (Ambiguous, error)
+		Read3   func(*Env, Reader_1) (Ambiguous, error)
+		Read4   func(*Env, Stream_1) (Ambiguous, error)
 		Absent  func(Ambiguous) bool
 		Empty   Ambiguous
 	}
@@ -25937,16 +33752,20 @@ func EncodeMono_1_i11(env *Env, wT struct {
 	Enc     func(*Env, Writer_1, NotCallable) (struct{}, error)
 	Dec     func(*Env, Reader_2) (NotCallable, error)
 	Direct0 func(*Env, text_1, NotCallable) text_1
-	Read0   func(*Env, queryReader) (NotCallable, error)
-	Read1   func(*Env, Reader_1) (NotCallable, error)
-	Read2   func(*Env, Stream_1) (NotCallable, error)
+	Read0   func(*Env, Replay) (NotCallable, error)
+	Read1   func(*Env, reader) (NotCallable, error)
+	Read2   func(*Env, queryReader) (NotCallable, error)
+	Read3   func(*Env, Reader_1) (NotCallable, error)
+	Read4   func(*Env, Stream_1) (NotCallable, error)
 	Field   *struct {
 		Enc     func(*Env, Writer_1, NotCallable) (struct{}, error)
 		Dec     func(*Env, Reader_2) (NotCallable, error)
 		Direct0 func(*Env, text_1, NotCallable) text_1
-		Read0   func(*Env, queryReader) (NotCallable, error)
-		Read1   func(*Env, Reader_1) (NotCallable, error)
-		Read2   func(*Env, Stream_1) (NotCallable, error)
+		Read0   func(*Env, Replay) (NotCallable, error)
+		Read1   func(*Env, reader) (NotCallable, error)
+		Read2   func(*Env, queryReader) (NotCallable, error)
+		Read3   func(*Env, Reader_1) (NotCallable, error)
+		Read4   func(*Env, Stream_1) (NotCallable, error)
 		Absent  func(NotCallable) bool
 		Empty   NotCallable
 	}
@@ -25960,16 +33779,20 @@ func EncodeMono_1_i12(env *Env, wT struct {
 	Enc     func(*Env, Writer_1, NoPackage) (struct{}, error)
 	Dec     func(*Env, Reader_2) (NoPackage, error)
 	Direct0 func(*Env, text_1, NoPackage) text_1
-	Read0   func(*Env, queryReader) (NoPackage, error)
-	Read1   func(*Env, Reader_1) (NoPackage, error)
-	Read2   func(*Env, Stream_1) (NoPackage, error)
+	Read0   func(*Env, Replay) (NoPackage, error)
+	Read1   func(*Env, reader) (NoPackage, error)
+	Read2   func(*Env, queryReader) (NoPackage, error)
+	Read3   func(*Env, Reader_1) (NoPackage, error)
+	Read4   func(*Env, Stream_1) (NoPackage, error)
 	Field   *struct {
 		Enc     func(*Env, Writer_1, NoPackage) (struct{}, error)
 		Dec     func(*Env, Reader_2) (NoPackage, error)
 		Direct0 func(*Env, text_1, NoPackage) text_1
-		Read0   func(*Env, queryReader) (NoPackage, error)
-		Read1   func(*Env, Reader_1) (NoPackage, error)
-		Read2   func(*Env, Stream_1) (NoPackage, error)
+		Read0   func(*Env, Replay) (NoPackage, error)
+		Read1   func(*Env, reader) (NoPackage, error)
+		Read2   func(*Env, queryReader) (NoPackage, error)
+		Read3   func(*Env, Reader_1) (NoPackage, error)
+		Read4   func(*Env, Stream_1) (NoPackage, error)
 		Absent  func(NoPackage) bool
 		Empty   NoPackage
 	}
@@ -25983,16 +33806,20 @@ func EncodeMono_1_i13(env *Env, wT struct {
 	Enc     func(*Env, Writer_1, NotMachine) (struct{}, error)
 	Dec     func(*Env, Reader_2) (NotMachine, error)
 	Direct0 func(*Env, text_1, NotMachine) text_1
-	Read0   func(*Env, queryReader) (NotMachine, error)
-	Read1   func(*Env, Reader_1) (NotMachine, error)
-	Read2   func(*Env, Stream_1) (NotMachine, error)
+	Read0   func(*Env, Replay) (NotMachine, error)
+	Read1   func(*Env, reader) (NotMachine, error)
+	Read2   func(*Env, queryReader) (NotMachine, error)
+	Read3   func(*Env, Reader_1) (NotMachine, error)
+	Read4   func(*Env, Stream_1) (NotMachine, error)
 	Field   *struct {
 		Enc     func(*Env, Writer_1, NotMachine) (struct{}, error)
 		Dec     func(*Env, Reader_2) (NotMachine, error)
 		Direct0 func(*Env, text_1, NotMachine) text_1
-		Read0   func(*Env, queryReader) (NotMachine, error)
-		Read1   func(*Env, Reader_1) (NotMachine, error)
-		Read2   func(*Env, Stream_1) (NotMachine, error)
+		Read0   func(*Env, Replay) (NotMachine, error)
+		Read1   func(*Env, reader) (NotMachine, error)
+		Read2   func(*Env, queryReader) (NotMachine, error)
+		Read3   func(*Env, Reader_1) (NotMachine, error)
+		Read4   func(*Env, Stream_1) (NotMachine, error)
 		Absent  func(NotMachine) bool
 		Empty   NotMachine
 	}
@@ -26101,7 +33928,7 @@ func Quote(s string) string {
 	return r
 }
 
-func unhex(c_1 uint8) int {
+func unhex_1(c_1 uint8) int {
 	if (c_1 >= uint8(48)) && (c_1 <= uint8(57)) {
 		return int((c_1 - uint8(48)))
 	}
@@ -26236,11 +34063,11 @@ func (report Report) familyOf(env *Env, d Decl) []Decl {
 				{
 					var by string = b.By
 					var name string = d.Name
-					var member string = ((by + ".") + name)
-					v_3, ok := v[member]
+					var member_1 string = ((by + ".") + name)
+					v_3, ok := v[member_1]
 					_ = v_3
 					if ok {
-						v_2 = member
+						v_2 = member_1
 						goto inl
 					} else {
 					}
@@ -26258,12 +34085,12 @@ func (report Report) familyOf(env *Env, d Decl) []Decl {
 					}
 				inl_1:
 					_ = 0
-					var top string = ((v_4 + ".") + name)
-					v_7, ok_1 := v[top]
+					var top_1 string = ((v_4 + ".") + name)
+					v_7, ok_1 := v[top_1]
 					if ok_1 {
 						x := Some[Decl]{Value: v_7}
 						if x.Value.Kind == "func" {
-							v_2 = top
+							v_2 = top_1
 							goto inl
 						} else {
 							v_2 = ""
@@ -26332,11 +34159,11 @@ func (report Report) familyOf(env *Env, d Decl) []Decl {
 				{
 					var by_1 string = b_3.By
 					var name_1 string = d.Name
-					var member_1 string = ((by_1 + ".") + name_1)
-					v_19, ok_3 := v[member_1]
+					var member_2 string = ((by_1 + ".") + name_1)
+					v_19, ok_3 := v[member_2]
 					_ = v_19
 					if ok_3 {
-						v_18 = member_1
+						v_18 = member_2
 						goto inl_4
 					} else {
 					}
@@ -26354,12 +34181,12 @@ func (report Report) familyOf(env *Env, d Decl) []Decl {
 					}
 				inl_5:
 					_ = 0
-					var top_1 string = ((v_20 + ".") + name_1)
-					v_23, ok_4 := v[top_1]
+					var top_2 string = ((v_20 + ".") + name_1)
+					v_23, ok_4 := v[top_2]
 					if ok_4 {
 						x_1 := Some[Decl]{Value: v_23}
 						if x_1.Value.Kind == "func" {
-							v_18 = top_1
+							v_18 = top_2
 							goto inl_4
 						} else {
 							v_18 = ""
@@ -26944,35 +34771,35 @@ func (s Set) Parse(args []string) (Values_1, error) {
 
 	}
 	var rest []string = []string{}
-	var next int = int(0)
+	var next_1 int = int(0)
 	for _, v_33 := range s.Args {
 		var a ArgSpec = v_33
 		s_2 := a.arity
 		switch s_2.tag {
 		case 0:
-			if next >= len(v_8) {
+			if next_1 >= len(v_8) {
 				return *new(Values_1), Missing_1{Name: a.name}
 			}
 			t_2 := v_31
 			u := ergoCloneslot(none)
 			u_1 := none.last
-			u_1.text = v_8[next]
+			u_1.text = v_8[next_1]
 			u.given = int(1)
 			u.last = u_1
 			v_34 := Append[slot_1](t_2, u)
 			v_31 = v_34
-			next += int(1)
+			next_1 += int(1)
 		case 1:
-			if next < len(v_8) {
+			if next_1 < len(v_8) {
 				t_3 := v_31
 				u_2 := ergoCloneslot(none)
 				u_3 := none.last
-				u_3.text = v_8[next]
+				u_3.text = v_8[next_1]
 				u_2.given = int(1)
 				u_2.last = u_3
 				v_35 := Append[slot_1](t_3, u_2)
 				v_31 = v_35
-				next += int(1)
+				next_1 += int(1)
 			} else {
 				v_31 = Append[slot_1](v_31, ergoCloneslot(none))
 			}
@@ -26981,17 +34808,17 @@ func (s Set) Parse(args []string) (Values_1, error) {
 			var v_38 []string
 			{
 				var xs []string = v_8
-				var i_1 int = next
+				var i_1 int = next_1
 				var j_1 int = len(v_8)
 				v_38 = ergo.SlicesSlice[string](xs, i_1, j_1)
 
 			}
 			rest = slices.Clone(v_38)
-			next = len(v_8)
+			next_1 = len(v_8)
 		}
 	}
-	if next < len(v_8) {
-		return *new(Values_1), Extra{Text: v_8[next]}
+	if next_1 < len(v_8) {
+		return *new(Values_1), Extra{Text: v_8[next_1]}
 	}
 	return Values_1{set: s, slots: v_5, args: v_31, rest: rest}, nil
 }
@@ -27053,16 +34880,20 @@ func EncodeMono_i7(env *Env, wT struct {
 	Enc     func(*Env, Writer_1, Summary) (struct{}, error)
 	Dec     func(*Env, Reader_2) (Summary, error)
 	Direct0 func(*Env, text_1, Summary) text_1
-	Read0   func(*Env, queryReader) (Summary, error)
-	Read1   func(*Env, Reader_1) (Summary, error)
-	Read2   func(*Env, Stream_1) (Summary, error)
+	Read0   func(*Env, Replay) (Summary, error)
+	Read1   func(*Env, reader) (Summary, error)
+	Read2   func(*Env, queryReader) (Summary, error)
+	Read3   func(*Env, Reader_1) (Summary, error)
+	Read4   func(*Env, Stream_1) (Summary, error)
 	Field   *struct {
 		Enc     func(*Env, Writer_1, Summary) (struct{}, error)
 		Dec     func(*Env, Reader_2) (Summary, error)
 		Direct0 func(*Env, text_1, Summary) text_1
-		Read0   func(*Env, queryReader) (Summary, error)
-		Read1   func(*Env, Reader_1) (Summary, error)
-		Read2   func(*Env, Stream_1) (Summary, error)
+		Read0   func(*Env, Replay) (Summary, error)
+		Read1   func(*Env, reader) (Summary, error)
+		Read2   func(*Env, queryReader) (Summary, error)
+		Read3   func(*Env, Reader_1) (Summary, error)
+		Read4   func(*Env, Stream_1) (Summary, error)
 		Absent  func(Summary) bool
 		Empty   Summary
 	}
@@ -27081,16 +34912,20 @@ func EncodeMono_i8(env *Env, wT struct {
 	Enc     func(*Env, Writer_1, SymbolPage) (struct{}, error)
 	Dec     func(*Env, Reader_2) (SymbolPage, error)
 	Direct0 func(*Env, text_1, SymbolPage) text_1
-	Read0   func(*Env, queryReader) (SymbolPage, error)
-	Read1   func(*Env, Reader_1) (SymbolPage, error)
-	Read2   func(*Env, Stream_1) (SymbolPage, error)
+	Read0   func(*Env, Replay) (SymbolPage, error)
+	Read1   func(*Env, reader) (SymbolPage, error)
+	Read2   func(*Env, queryReader) (SymbolPage, error)
+	Read3   func(*Env, Reader_1) (SymbolPage, error)
+	Read4   func(*Env, Stream_1) (SymbolPage, error)
 	Field   *struct {
 		Enc     func(*Env, Writer_1, SymbolPage) (struct{}, error)
 		Dec     func(*Env, Reader_2) (SymbolPage, error)
 		Direct0 func(*Env, text_1, SymbolPage) text_1
-		Read0   func(*Env, queryReader) (SymbolPage, error)
-		Read1   func(*Env, Reader_1) (SymbolPage, error)
-		Read2   func(*Env, Stream_1) (SymbolPage, error)
+		Read0   func(*Env, Replay) (SymbolPage, error)
+		Read1   func(*Env, reader) (SymbolPage, error)
+		Read2   func(*Env, queryReader) (SymbolPage, error)
+		Read3   func(*Env, Reader_1) (SymbolPage, error)
+		Read4   func(*Env, Stream_1) (SymbolPage, error)
 		Absent  func(SymbolPage) bool
 		Empty   SymbolPage
 	}
@@ -27109,16 +34944,20 @@ func EncodeMono_i9(env *Env, wT struct {
 	Enc     func(*Env, Writer_1, Decl) (struct{}, error)
 	Dec     func(*Env, Reader_2) (Decl, error)
 	Direct0 func(*Env, text_1, Decl) text_1
-	Read0   func(*Env, queryReader) (Decl, error)
-	Read1   func(*Env, Reader_1) (Decl, error)
-	Read2   func(*Env, Stream_1) (Decl, error)
+	Read0   func(*Env, Replay) (Decl, error)
+	Read1   func(*Env, reader) (Decl, error)
+	Read2   func(*Env, queryReader) (Decl, error)
+	Read3   func(*Env, Reader_1) (Decl, error)
+	Read4   func(*Env, Stream_1) (Decl, error)
 	Field   *struct {
 		Enc     func(*Env, Writer_1, Decl) (struct{}, error)
 		Dec     func(*Env, Reader_2) (Decl, error)
 		Direct0 func(*Env, text_1, Decl) text_1
-		Read0   func(*Env, queryReader) (Decl, error)
-		Read1   func(*Env, Reader_1) (Decl, error)
-		Read2   func(*Env, Stream_1) (Decl, error)
+		Read0   func(*Env, Replay) (Decl, error)
+		Read1   func(*Env, reader) (Decl, error)
+		Read2   func(*Env, queryReader) (Decl, error)
+		Read3   func(*Env, Reader_1) (Decl, error)
+		Read4   func(*Env, Stream_1) (Decl, error)
 		Absent  func(Decl) bool
 		Empty   Decl
 	}
@@ -27137,16 +34976,20 @@ func EncodeMono_i10(env *Env, wT struct {
 	Enc     func(*Env, Writer_1, SitePage) (struct{}, error)
 	Dec     func(*Env, Reader_2) (SitePage, error)
 	Direct0 func(*Env, text_1, SitePage) text_1
-	Read0   func(*Env, queryReader) (SitePage, error)
-	Read1   func(*Env, Reader_1) (SitePage, error)
-	Read2   func(*Env, Stream_1) (SitePage, error)
+	Read0   func(*Env, Replay) (SitePage, error)
+	Read1   func(*Env, reader) (SitePage, error)
+	Read2   func(*Env, queryReader) (SitePage, error)
+	Read3   func(*Env, Reader_1) (SitePage, error)
+	Read4   func(*Env, Stream_1) (SitePage, error)
 	Field   *struct {
 		Enc     func(*Env, Writer_1, SitePage) (struct{}, error)
 		Dec     func(*Env, Reader_2) (SitePage, error)
 		Direct0 func(*Env, text_1, SitePage) text_1
-		Read0   func(*Env, queryReader) (SitePage, error)
-		Read1   func(*Env, Reader_1) (SitePage, error)
-		Read2   func(*Env, Stream_1) (SitePage, error)
+		Read0   func(*Env, Replay) (SitePage, error)
+		Read1   func(*Env, reader) (SitePage, error)
+		Read2   func(*Env, queryReader) (SitePage, error)
+		Read3   func(*Env, Reader_1) (SitePage, error)
+		Read4   func(*Env, Stream_1) (SitePage, error)
 		Absent  func(SitePage) bool
 		Empty   SitePage
 	}
@@ -27165,16 +35008,20 @@ func EncodeMono_i11(env *Env, wT struct {
 	Enc     func(*Env, Writer_1, CallPage) (struct{}, error)
 	Dec     func(*Env, Reader_2) (CallPage, error)
 	Direct0 func(*Env, text_1, CallPage) text_1
-	Read0   func(*Env, queryReader) (CallPage, error)
-	Read1   func(*Env, Reader_1) (CallPage, error)
-	Read2   func(*Env, Stream_1) (CallPage, error)
+	Read0   func(*Env, Replay) (CallPage, error)
+	Read1   func(*Env, reader) (CallPage, error)
+	Read2   func(*Env, queryReader) (CallPage, error)
+	Read3   func(*Env, Reader_1) (CallPage, error)
+	Read4   func(*Env, Stream_1) (CallPage, error)
 	Field   *struct {
 		Enc     func(*Env, Writer_1, CallPage) (struct{}, error)
 		Dec     func(*Env, Reader_2) (CallPage, error)
 		Direct0 func(*Env, text_1, CallPage) text_1
-		Read0   func(*Env, queryReader) (CallPage, error)
-		Read1   func(*Env, Reader_1) (CallPage, error)
-		Read2   func(*Env, Stream_1) (CallPage, error)
+		Read0   func(*Env, Replay) (CallPage, error)
+		Read1   func(*Env, reader) (CallPage, error)
+		Read2   func(*Env, queryReader) (CallPage, error)
+		Read3   func(*Env, Reader_1) (CallPage, error)
+		Read4   func(*Env, Stream_1) (CallPage, error)
 		Absent  func(CallPage) bool
 		Empty   CallPage
 	}
@@ -27193,16 +35040,20 @@ func EncodeMono_i12(env *Env, wT struct {
 	Enc     func(*Env, Writer_1, ApiView) (struct{}, error)
 	Dec     func(*Env, Reader_2) (ApiView, error)
 	Direct0 func(*Env, text_1, ApiView) text_1
-	Read0   func(*Env, queryReader) (ApiView, error)
-	Read1   func(*Env, Reader_1) (ApiView, error)
-	Read2   func(*Env, Stream_1) (ApiView, error)
+	Read0   func(*Env, Replay) (ApiView, error)
+	Read1   func(*Env, reader) (ApiView, error)
+	Read2   func(*Env, queryReader) (ApiView, error)
+	Read3   func(*Env, Reader_1) (ApiView, error)
+	Read4   func(*Env, Stream_1) (ApiView, error)
 	Field   *struct {
 		Enc     func(*Env, Writer_1, ApiView) (struct{}, error)
 		Dec     func(*Env, Reader_2) (ApiView, error)
 		Direct0 func(*Env, text_1, ApiView) text_1
-		Read0   func(*Env, queryReader) (ApiView, error)
-		Read1   func(*Env, Reader_1) (ApiView, error)
-		Read2   func(*Env, Stream_1) (ApiView, error)
+		Read0   func(*Env, Replay) (ApiView, error)
+		Read1   func(*Env, reader) (ApiView, error)
+		Read2   func(*Env, queryReader) (ApiView, error)
+		Read3   func(*Env, Reader_1) (ApiView, error)
+		Read4   func(*Env, Stream_1) (ApiView, error)
 		Absent  func(ApiView) bool
 		Empty   ApiView
 	}
@@ -27221,16 +35072,20 @@ func EncodeMono_i13(env *Env, wT struct {
 	Enc     func(*Env, Writer_1, ReachPage) (struct{}, error)
 	Dec     func(*Env, Reader_2) (ReachPage, error)
 	Direct0 func(*Env, text_1, ReachPage) text_1
-	Read0   func(*Env, queryReader) (ReachPage, error)
-	Read1   func(*Env, Reader_1) (ReachPage, error)
-	Read2   func(*Env, Stream_1) (ReachPage, error)
+	Read0   func(*Env, Replay) (ReachPage, error)
+	Read1   func(*Env, reader) (ReachPage, error)
+	Read2   func(*Env, queryReader) (ReachPage, error)
+	Read3   func(*Env, Reader_1) (ReachPage, error)
+	Read4   func(*Env, Stream_1) (ReachPage, error)
 	Field   *struct {
 		Enc     func(*Env, Writer_1, ReachPage) (struct{}, error)
 		Dec     func(*Env, Reader_2) (ReachPage, error)
 		Direct0 func(*Env, text_1, ReachPage) text_1
-		Read0   func(*Env, queryReader) (ReachPage, error)
-		Read1   func(*Env, Reader_1) (ReachPage, error)
-		Read2   func(*Env, Stream_1) (ReachPage, error)
+		Read0   func(*Env, Replay) (ReachPage, error)
+		Read1   func(*Env, reader) (ReachPage, error)
+		Read2   func(*Env, queryReader) (ReachPage, error)
+		Read3   func(*Env, Reader_1) (ReachPage, error)
+		Read4   func(*Env, Stream_1) (ReachPage, error)
 		Absent  func(ReachPage) bool
 		Empty   ReachPage
 	}
@@ -27249,16 +35104,20 @@ func EncodeMono_i14(env *Env, wT struct {
 	Enc     func(*Env, Writer_1, MachineView) (struct{}, error)
 	Dec     func(*Env, Reader_2) (MachineView, error)
 	Direct0 func(*Env, text_1, MachineView) text_1
-	Read0   func(*Env, queryReader) (MachineView, error)
-	Read1   func(*Env, Reader_1) (MachineView, error)
-	Read2   func(*Env, Stream_1) (MachineView, error)
+	Read0   func(*Env, Replay) (MachineView, error)
+	Read1   func(*Env, reader) (MachineView, error)
+	Read2   func(*Env, queryReader) (MachineView, error)
+	Read3   func(*Env, Reader_1) (MachineView, error)
+	Read4   func(*Env, Stream_1) (MachineView, error)
 	Field   *struct {
 		Enc     func(*Env, Writer_1, MachineView) (struct{}, error)
 		Dec     func(*Env, Reader_2) (MachineView, error)
 		Direct0 func(*Env, text_1, MachineView) text_1
-		Read0   func(*Env, queryReader) (MachineView, error)
-		Read1   func(*Env, Reader_1) (MachineView, error)
-		Read2   func(*Env, Stream_1) (MachineView, error)
+		Read0   func(*Env, Replay) (MachineView, error)
+		Read1   func(*Env, reader) (MachineView, error)
+		Read2   func(*Env, queryReader) (MachineView, error)
+		Read3   func(*Env, Reader_1) (MachineView, error)
+		Read4   func(*Env, Stream_1) (MachineView, error)
 		Absent  func(MachineView) bool
 		Empty   MachineView
 	}
@@ -27277,16 +35136,20 @@ func EncodeMono_i15(env *Env, wT struct {
 	Enc     func(*Env, Writer_1, NoSymbol) (struct{}, error)
 	Dec     func(*Env, Reader_2) (NoSymbol, error)
 	Direct0 func(*Env, text_1, NoSymbol) text_1
-	Read0   func(*Env, queryReader) (NoSymbol, error)
-	Read1   func(*Env, Reader_1) (NoSymbol, error)
-	Read2   func(*Env, Stream_1) (NoSymbol, error)
+	Read0   func(*Env, Replay) (NoSymbol, error)
+	Read1   func(*Env, reader) (NoSymbol, error)
+	Read2   func(*Env, queryReader) (NoSymbol, error)
+	Read3   func(*Env, Reader_1) (NoSymbol, error)
+	Read4   func(*Env, Stream_1) (NoSymbol, error)
 	Field   *struct {
 		Enc     func(*Env, Writer_1, NoSymbol) (struct{}, error)
 		Dec     func(*Env, Reader_2) (NoSymbol, error)
 		Direct0 func(*Env, text_1, NoSymbol) text_1
-		Read0   func(*Env, queryReader) (NoSymbol, error)
-		Read1   func(*Env, Reader_1) (NoSymbol, error)
-		Read2   func(*Env, Stream_1) (NoSymbol, error)
+		Read0   func(*Env, Replay) (NoSymbol, error)
+		Read1   func(*Env, reader) (NoSymbol, error)
+		Read2   func(*Env, queryReader) (NoSymbol, error)
+		Read3   func(*Env, Reader_1) (NoSymbol, error)
+		Read4   func(*Env, Stream_1) (NoSymbol, error)
 		Absent  func(NoSymbol) bool
 		Empty   NoSymbol
 	}
@@ -27305,16 +35168,20 @@ func EncodeMono_i16(env *Env, wT struct {
 	Enc     func(*Env, Writer_1, Ambiguous) (struct{}, error)
 	Dec     func(*Env, Reader_2) (Ambiguous, error)
 	Direct0 func(*Env, text_1, Ambiguous) text_1
-	Read0   func(*Env, queryReader) (Ambiguous, error)
-	Read1   func(*Env, Reader_1) (Ambiguous, error)
-	Read2   func(*Env, Stream_1) (Ambiguous, error)
+	Read0   func(*Env, Replay) (Ambiguous, error)
+	Read1   func(*Env, reader) (Ambiguous, error)
+	Read2   func(*Env, queryReader) (Ambiguous, error)
+	Read3   func(*Env, Reader_1) (Ambiguous, error)
+	Read4   func(*Env, Stream_1) (Ambiguous, error)
 	Field   *struct {
 		Enc     func(*Env, Writer_1, Ambiguous) (struct{}, error)
 		Dec     func(*Env, Reader_2) (Ambiguous, error)
 		Direct0 func(*Env, text_1, Ambiguous) text_1
-		Read0   func(*Env, queryReader) (Ambiguous, error)
-		Read1   func(*Env, Reader_1) (Ambiguous, error)
-		Read2   func(*Env, Stream_1) (Ambiguous, error)
+		Read0   func(*Env, Replay) (Ambiguous, error)
+		Read1   func(*Env, reader) (Ambiguous, error)
+		Read2   func(*Env, queryReader) (Ambiguous, error)
+		Read3   func(*Env, Reader_1) (Ambiguous, error)
+		Read4   func(*Env, Stream_1) (Ambiguous, error)
 		Absent  func(Ambiguous) bool
 		Empty   Ambiguous
 	}
@@ -27333,16 +35200,20 @@ func EncodeMono_i17(env *Env, wT struct {
 	Enc     func(*Env, Writer_1, NotCallable) (struct{}, error)
 	Dec     func(*Env, Reader_2) (NotCallable, error)
 	Direct0 func(*Env, text_1, NotCallable) text_1
-	Read0   func(*Env, queryReader) (NotCallable, error)
-	Read1   func(*Env, Reader_1) (NotCallable, error)
-	Read2   func(*Env, Stream_1) (NotCallable, error)
+	Read0   func(*Env, Replay) (NotCallable, error)
+	Read1   func(*Env, reader) (NotCallable, error)
+	Read2   func(*Env, queryReader) (NotCallable, error)
+	Read3   func(*Env, Reader_1) (NotCallable, error)
+	Read4   func(*Env, Stream_1) (NotCallable, error)
 	Field   *struct {
 		Enc     func(*Env, Writer_1, NotCallable) (struct{}, error)
 		Dec     func(*Env, Reader_2) (NotCallable, error)
 		Direct0 func(*Env, text_1, NotCallable) text_1
-		Read0   func(*Env, queryReader) (NotCallable, error)
-		Read1   func(*Env, Reader_1) (NotCallable, error)
-		Read2   func(*Env, Stream_1) (NotCallable, error)
+		Read0   func(*Env, Replay) (NotCallable, error)
+		Read1   func(*Env, reader) (NotCallable, error)
+		Read2   func(*Env, queryReader) (NotCallable, error)
+		Read3   func(*Env, Reader_1) (NotCallable, error)
+		Read4   func(*Env, Stream_1) (NotCallable, error)
 		Absent  func(NotCallable) bool
 		Empty   NotCallable
 	}
@@ -27361,16 +35232,20 @@ func EncodeMono_i18(env *Env, wT struct {
 	Enc     func(*Env, Writer_1, NoPackage) (struct{}, error)
 	Dec     func(*Env, Reader_2) (NoPackage, error)
 	Direct0 func(*Env, text_1, NoPackage) text_1
-	Read0   func(*Env, queryReader) (NoPackage, error)
-	Read1   func(*Env, Reader_1) (NoPackage, error)
-	Read2   func(*Env, Stream_1) (NoPackage, error)
+	Read0   func(*Env, Replay) (NoPackage, error)
+	Read1   func(*Env, reader) (NoPackage, error)
+	Read2   func(*Env, queryReader) (NoPackage, error)
+	Read3   func(*Env, Reader_1) (NoPackage, error)
+	Read4   func(*Env, Stream_1) (NoPackage, error)
 	Field   *struct {
 		Enc     func(*Env, Writer_1, NoPackage) (struct{}, error)
 		Dec     func(*Env, Reader_2) (NoPackage, error)
 		Direct0 func(*Env, text_1, NoPackage) text_1
-		Read0   func(*Env, queryReader) (NoPackage, error)
-		Read1   func(*Env, Reader_1) (NoPackage, error)
-		Read2   func(*Env, Stream_1) (NoPackage, error)
+		Read0   func(*Env, Replay) (NoPackage, error)
+		Read1   func(*Env, reader) (NoPackage, error)
+		Read2   func(*Env, queryReader) (NoPackage, error)
+		Read3   func(*Env, Reader_1) (NoPackage, error)
+		Read4   func(*Env, Stream_1) (NoPackage, error)
 		Absent  func(NoPackage) bool
 		Empty   NoPackage
 	}
@@ -27389,16 +35264,20 @@ func EncodeMono_i19(env *Env, wT struct {
 	Enc     func(*Env, Writer_1, NotMachine) (struct{}, error)
 	Dec     func(*Env, Reader_2) (NotMachine, error)
 	Direct0 func(*Env, text_1, NotMachine) text_1
-	Read0   func(*Env, queryReader) (NotMachine, error)
-	Read1   func(*Env, Reader_1) (NotMachine, error)
-	Read2   func(*Env, Stream_1) (NotMachine, error)
+	Read0   func(*Env, Replay) (NotMachine, error)
+	Read1   func(*Env, reader) (NotMachine, error)
+	Read2   func(*Env, queryReader) (NotMachine, error)
+	Read3   func(*Env, Reader_1) (NotMachine, error)
+	Read4   func(*Env, Stream_1) (NotMachine, error)
 	Field   *struct {
 		Enc     func(*Env, Writer_1, NotMachine) (struct{}, error)
 		Dec     func(*Env, Reader_2) (NotMachine, error)
 		Direct0 func(*Env, text_1, NotMachine) text_1
-		Read0   func(*Env, queryReader) (NotMachine, error)
-		Read1   func(*Env, Reader_1) (NotMachine, error)
-		Read2   func(*Env, Stream_1) (NotMachine, error)
+		Read0   func(*Env, Replay) (NotMachine, error)
+		Read1   func(*Env, reader) (NotMachine, error)
+		Read2   func(*Env, queryReader) (NotMachine, error)
+		Read3   func(*Env, Reader_1) (NotMachine, error)
+		Read4   func(*Env, Stream_1) (NotMachine, error)
 		Absent  func(NotMachine) bool
 		Empty   NotMachine
 	}
@@ -27702,7 +35581,7 @@ func Usage(s Set) string {
 		out = ((out + s.Usage) + "\n")
 	}
 	t := out
-	v_1 := Defaults_1(s.Flags)
+	v_1 := Defaults_2(s.Flags)
 	out = (t + v_1)
 	if len(s.Args) > int(0) {
 		out = (out + "Arguments:\n")
@@ -27755,17 +35634,6 @@ func isSwitch(f Flag) bool {
 		return true
 	default:
 		return false
-	}
-}
-
-func ParseBool(s string) (bool, error) {
-	switch s {
-	case "1", "t", "T", "TRUE", "true", "True":
-		return true, nil
-	case "0", "f", "F", "FALSE", "false", "False":
-		return false, nil
-	default:
-		return false, ergo.Malformed{Text: s}
 	}
 }
 
@@ -27889,30 +35757,30 @@ func nameOf_1(f Flag) string {
 	}
 }
 
-type one struct {
+type one_1 struct {
 }
 
 type optional struct {
 }
 
-type many struct {
+type many_1 struct {
 }
 
 func OptionalString(name string, usage string) OptionalStringFlag {
-	v := String(name, "", usage)
+	v := String_3(name, "", usage)
 	return OptionalStringFlag{base: v}
 }
 
-func String(name string, def string, usage string) StringFlag {
+func String_3(name string, def string, usage string) StringFlag {
 	return StringFlag{name: name, def: def, usage: usage, required: false, alias: ""}
 }
 
 func OptionalInt(name string, usage string) OptionalIntFlag {
-	v := Int(name, int(0), usage)
+	v := Int_3(name, int(0), usage)
 	return OptionalIntFlag{base: v}
 }
 
-func Int(name string, def int, usage string) IntFlag {
+func Int_3(name string, def int, usage string) IntFlag {
 	return IntFlag{name: name, def: def, usage: usage, required: false, alias: ""}
 }
 
@@ -28210,9 +36078,9 @@ type arity struct {
 	tag uint8
 }
 
-func (arity) of0(_ one) arity      { return arity{tag: 0} }
+func (arity) of0(_ one_1) arity    { return arity{tag: 0} }
 func (arity) of1(_ optional) arity { return arity{tag: 1} }
-func (arity) of2(_ many) arity     { return arity{tag: 2} }
+func (arity) of2(_ many_1) arity   { return arity{tag: 2} }
 
 func (x arity) ErgoVariant() string { return [...]string{"one", "optional", "many"}[x.tag] }
 
@@ -28299,9 +36167,9 @@ func spellings(f Flag) struct {
 	}
 }
 
-func Defaults_1(flags []Flag) string {
+func Defaults_2(flags []Flag) string {
 	var out string = ""
-	var last string = ""
+	var last_1 string = ""
 	var first bool = true
 	for range flags {
 		var pick string = ""
@@ -28309,7 +36177,7 @@ func Defaults_1(flags []Flag) string {
 		for _, v := range flags {
 			var f Flag = v
 			v_1 := nameOf_1(f)
-			if (first || (v_1 > last)) && ((!found) || (v_1 < pick)) {
+			if (first || (v_1 > last_1)) && ((!found) || (v_1 < pick)) {
 				pick = v_1
 				found = true
 			}
@@ -28590,7 +36458,7 @@ func Defaults_1(flags []Flag) string {
 		goto kn_2
 	kn_2:
 		_ = 0
-		last = pick
+		last_1 = pick
 		first = false
 	}
 	return out
@@ -29765,16 +37633,20 @@ func askGo(env *Env, rw io.ReadWriter, a ask) (reply, error) {
 		/*line plan.ergo:51:16*/ Enc func(*Env, Writer_1, ask) (struct{}, error)
 		/*line plan.ergo:51:16*/ Dec func(*Env, Reader_2) (ask, error)
 		/*line plan.ergo:51:16*/ Direct0 func(*Env, text_1, ask) text_1
-		/*line plan.ergo:51:16*/ Read0 func(*Env, queryReader) (ask, error)
-		/*line plan.ergo:51:16*/ Read1 func(*Env, Reader_1) (ask, error)
-		/*line plan.ergo:51:16*/ Read2 func(*Env, Stream_1) (ask, error)
+		/*line plan.ergo:51:16*/ Read0 func(*Env, Replay) (ask, error)
+		/*line plan.ergo:51:16*/ Read1 func(*Env, reader) (ask, error)
+		/*line plan.ergo:51:16*/ Read2 func(*Env, queryReader) (ask, error)
+		/*line plan.ergo:51:16*/ Read3 func(*Env, Reader_1) (ask, error)
+		/*line plan.ergo:51:16*/ Read4 func(*Env, Stream_1) (ask, error)
 		/*line plan.ergo:51:16*/ Field *struct {
 			/*line plan.ergo:51:16*/ Enc func(*Env, Writer_1, ask) (struct{}, error)
 			/*line plan.ergo:51:16*/ Dec func(*Env, Reader_2) (ask, error)
 			/*line plan.ergo:51:16*/ Direct0 func(*Env, text_1, ask) text_1
-			/*line plan.ergo:51:16*/ Read0 func(*Env, queryReader) (ask, error)
-			/*line plan.ergo:51:16*/ Read1 func(*Env, Reader_1) (ask, error)
-			/*line plan.ergo:51:16*/ Read2 func(*Env, Stream_1) (ask, error)
+			/*line plan.ergo:51:16*/ Read0 func(*Env, Replay) (ask, error)
+			/*line plan.ergo:51:16*/ Read1 func(*Env, reader) (ask, error)
+			/*line plan.ergo:51:16*/ Read2 func(*Env, queryReader) (ask, error)
+			/*line plan.ergo:51:16*/ Read3 func(*Env, Reader_1) (ask, error)
+			/*line plan.ergo:51:16*/ Read4 func(*Env, Stream_1) (ask, error)
 			/*line plan.ergo:51:16*/ Absent func(ask) bool
 			/*line plan.ergo:51:16*/ Empty ask
 			/*line plan.ergo:51:16*/
@@ -29792,7 +37664,7 @@ func askGo(env *Env, rw io.ReadWriter, a ask) (reply, error) {
 		}
 		/*line plan.ergo:51:16*/ return x, nil
 		/*line plan.ergo:51:16*/
-	}, Direct0: ergoWriteask, Read0: ergoReadask, Read1: ergoReadask_1, Read2: ergoReadask_2, Field: nil}, Codec[ask]{MaxBytes: int(1099511627776), MaxDepth: int(64)}, a)
+	}, Direct0: ergoWriteask, Read0: ergoReadask, Read1: ergoReadask_1, Read2: ergoReadask_2, Read3: ergoReadask_3, Read4: ergoReadask_4, Field: nil}, Codec[ask]{MaxBytes: int(1099511627776), MaxDepth: int(64)}, a)
 //line plan.ergo:51:2
 //line plan.ergo:52:2
 //line plan.ergo:52:10
@@ -29846,16 +37718,20 @@ func askGo(env *Env, rw io.ReadWriter, a ask) (reply, error) {
 		/*line plan.ergo:66:2*/ Enc func(*Env, Writer_1, reply) (struct{}, error)
 		/*line plan.ergo:66:2*/ Dec func(*Env, Reader_2) (reply, error)
 		/*line plan.ergo:66:2*/ Direct0 func(*Env, text_1, reply) text_1
-		/*line plan.ergo:66:2*/ Read0 func(*Env, queryReader) (reply, error)
-		/*line plan.ergo:66:2*/ Read1 func(*Env, Reader_1) (reply, error)
-		/*line plan.ergo:66:2*/ Read2 func(*Env, Stream_1) (reply, error)
+		/*line plan.ergo:66:2*/ Read0 func(*Env, Replay) (reply, error)
+		/*line plan.ergo:66:2*/ Read1 func(*Env, reader) (reply, error)
+		/*line plan.ergo:66:2*/ Read2 func(*Env, queryReader) (reply, error)
+		/*line plan.ergo:66:2*/ Read3 func(*Env, Reader_1) (reply, error)
+		/*line plan.ergo:66:2*/ Read4 func(*Env, Stream_1) (reply, error)
 		/*line plan.ergo:66:2*/ Field *struct {
 			/*line plan.ergo:66:2*/ Enc func(*Env, Writer_1, reply) (struct{}, error)
 			/*line plan.ergo:66:2*/ Dec func(*Env, Reader_2) (reply, error)
 			/*line plan.ergo:66:2*/ Direct0 func(*Env, text_1, reply) text_1
-			/*line plan.ergo:66:2*/ Read0 func(*Env, queryReader) (reply, error)
-			/*line plan.ergo:66:2*/ Read1 func(*Env, Reader_1) (reply, error)
-			/*line plan.ergo:66:2*/ Read2 func(*Env, Stream_1) (reply, error)
+			/*line plan.ergo:66:2*/ Read0 func(*Env, Replay) (reply, error)
+			/*line plan.ergo:66:2*/ Read1 func(*Env, reader) (reply, error)
+			/*line plan.ergo:66:2*/ Read2 func(*Env, queryReader) (reply, error)
+			/*line plan.ergo:66:2*/ Read3 func(*Env, Reader_1) (reply, error)
+			/*line plan.ergo:66:2*/ Read4 func(*Env, Stream_1) (reply, error)
 			/*line plan.ergo:66:2*/ Absent func(reply) bool
 			/*line plan.ergo:66:2*/ Empty reply
 			/*line plan.ergo:66:2*/
@@ -29873,7 +37749,7 @@ func askGo(env *Env, rw io.ReadWriter, a ask) (reply, error) {
 		}
 		/*line plan.ergo:66:2*/ return x_1, nil
 		/*line plan.ergo:66:2*/
-	}, Direct0: ergoWritereply, Read0: ergoReadreply, Read1: ergoReadreply_1, Read2: ergoReadreply_2, Field: nil}, Codec[reply]{MaxBytes: int(1099511627776), MaxDepth: int(64)}, text_2)
+	}, Direct0: ergoWritereply, Read0: ergoReadreply, Read1: ergoReadreply_1, Read2: ergoReadreply_2, Read3: ergoReadreply_3, Read4: ergoReadreply_4, Field: nil}, Codec[reply]{MaxBytes: int(1099511627776), MaxDepth: int(64)}, text_2)
 	/*line plan.ergo:66:2*/ var v_8 reply
 	/*line plan.ergo:66:2*/ if err_4 != nil {
 		/*line plan.ergo:66:2*/ switch n := err_4.(type) {
@@ -29917,34 +37793,38 @@ func Plan_1(env *Env, rw io.ReadWriter, sources string, change string, asJSON bo
 		/*line plan.ergo:85:13*/ Enc func(*Env, Writer_1, []Source) (struct{}, error)
 		/*line plan.ergo:85:13*/ Dec func(*Env, Reader_2) ([]Source, error)
 		/*line plan.ergo:85:13*/ Direct0 func(*Env, text_1, []Source) text_1
-		/*line plan.ergo:85:13*/ Read0 func(*Env, queryReader) ([]Source, error)
-		/*line plan.ergo:85:13*/ Read1 func(*Env, Reader_1) ([]Source, error)
-		/*line plan.ergo:85:13*/ Read2 func(*Env, Stream_1) ([]Source, error)
+		/*line plan.ergo:85:13*/ Read0 func(*Env, Replay) ([]Source, error)
+		/*line plan.ergo:85:13*/ Read1 func(*Env, reader) ([]Source, error)
+		/*line plan.ergo:85:13*/ Read2 func(*Env, queryReader) ([]Source, error)
+		/*line plan.ergo:85:13*/ Read3 func(*Env, Reader_1) ([]Source, error)
+		/*line plan.ergo:85:13*/ Read4 func(*Env, Stream_1) ([]Source, error)
 		/*line plan.ergo:85:13*/ Field *struct {
 			/*line plan.ergo:85:13*/ Enc func(*Env, Writer_1, []Source) (struct{}, error)
 			/*line plan.ergo:85:13*/ Dec func(*Env, Reader_2) ([]Source, error)
 			/*line plan.ergo:85:13*/ Direct0 func(*Env, text_1, []Source) text_1
-			/*line plan.ergo:85:13*/ Read0 func(*Env, queryReader) ([]Source, error)
-			/*line plan.ergo:85:13*/ Read1 func(*Env, Reader_1) ([]Source, error)
-			/*line plan.ergo:85:13*/ Read2 func(*Env, Stream_1) ([]Source, error)
+			/*line plan.ergo:85:13*/ Read0 func(*Env, Replay) ([]Source, error)
+			/*line plan.ergo:85:13*/ Read1 func(*Env, reader) ([]Source, error)
+			/*line plan.ergo:85:13*/ Read2 func(*Env, queryReader) ([]Source, error)
+			/*line plan.ergo:85:13*/ Read3 func(*Env, Reader_1) ([]Source, error)
+			/*line plan.ergo:85:13*/ Read4 func(*Env, Stream_1) ([]Source, error)
 			/*line plan.ergo:85:13*/ Absent func([]Source) bool
 			/*line plan.ergo:85:13*/ Empty []Source
 			/*line plan.ergo:85:13*/
 		}
 		/*line plan.ergo:85:13*/
 	}{Enc: func(e *Env, w Writer_1, v []Source) (struct{}, error) {
-		/*line plan.ergo:85:13*/ ergoEncodeSlice_25(e, w, v)
+		/*line plan.ergo:85:13*/ ergoEncodeSlice_26(e, w, v)
 		/*line plan.ergo:85:13*/ return struct{}{}, nil
 		/*line plan.ergo:85:13*/
 	}, Dec: func(e_1 *Env, r Reader_2) ([]Source, error) {
-		/*line plan.ergo:85:13*/ x, err := ergoDecodeSlice_25(e_1, r)
+		/*line plan.ergo:85:13*/ x, err := ergoDecodeSlice_26(e_1, r)
 		/*line plan.ergo:85:13*/ if err != nil {
 			/*line plan.ergo:85:13*/ return *new([]Source), err
 			/*line plan.ergo:85:13*/
 		}
 		/*line plan.ergo:85:13*/ return x, nil
 		/*line plan.ergo:85:13*/
-	}, Direct0: ergoWriteSlice_25, Read0: ergoReadSlice_25, Read1: ergoReadSlice_60, Read2: ergoReadSlice_95, Field: nil}, Codec[[]Source]{MaxBytes: int(1099511627776), MaxDepth: int(16)}, sources)
+	}, Direct0: ergoWriteSlice_25, Read0: ergoReadSlice_26, Read1: ergoReadSlice_61, Read2: ergoReadSlice_96, Read3: ergoReadSlice_131, Read4: ergoReadSlice_166, Field: nil}, Codec[[]Source]{MaxBytes: int(1099511627776), MaxDepth: int(16)}, sources)
 //line plan.ergo:85:2
 	var v_3 []Source
 	/*line plan.ergo:85:2*/ if err_1 != nil {
@@ -30046,16 +37926,20 @@ func Plan_1(env *Env, rw io.ReadWriter, sources string, change string, asJSON bo
 		/*line plan.ergo:108:13*/ Enc func(*Env, Writer_1, Planned) (struct{}, error)
 		/*line plan.ergo:108:13*/ Dec func(*Env, Reader_2) (Planned, error)
 		/*line plan.ergo:108:13*/ Direct0 func(*Env, text_1, Planned) text_1
-		/*line plan.ergo:108:13*/ Read0 func(*Env, queryReader) (Planned, error)
-		/*line plan.ergo:108:13*/ Read1 func(*Env, Reader_1) (Planned, error)
-		/*line plan.ergo:108:13*/ Read2 func(*Env, Stream_1) (Planned, error)
+		/*line plan.ergo:108:13*/ Read0 func(*Env, Replay) (Planned, error)
+		/*line plan.ergo:108:13*/ Read1 func(*Env, reader) (Planned, error)
+		/*line plan.ergo:108:13*/ Read2 func(*Env, queryReader) (Planned, error)
+		/*line plan.ergo:108:13*/ Read3 func(*Env, Reader_1) (Planned, error)
+		/*line plan.ergo:108:13*/ Read4 func(*Env, Stream_1) (Planned, error)
 		/*line plan.ergo:108:13*/ Field *struct {
 			/*line plan.ergo:108:13*/ Enc func(*Env, Writer_1, Planned) (struct{}, error)
 			/*line plan.ergo:108:13*/ Dec func(*Env, Reader_2) (Planned, error)
 			/*line plan.ergo:108:13*/ Direct0 func(*Env, text_1, Planned) text_1
-			/*line plan.ergo:108:13*/ Read0 func(*Env, queryReader) (Planned, error)
-			/*line plan.ergo:108:13*/ Read1 func(*Env, Reader_1) (Planned, error)
-			/*line plan.ergo:108:13*/ Read2 func(*Env, Stream_1) (Planned, error)
+			/*line plan.ergo:108:13*/ Read0 func(*Env, Replay) (Planned, error)
+			/*line plan.ergo:108:13*/ Read1 func(*Env, reader) (Planned, error)
+			/*line plan.ergo:108:13*/ Read2 func(*Env, queryReader) (Planned, error)
+			/*line plan.ergo:108:13*/ Read3 func(*Env, Reader_1) (Planned, error)
+			/*line plan.ergo:108:13*/ Read4 func(*Env, Stream_1) (Planned, error)
 			/*line plan.ergo:108:13*/ Absent func(Planned) bool
 			/*line plan.ergo:108:13*/ Empty Planned
 			/*line plan.ergo:108:13*/
@@ -30073,7 +37957,7 @@ func Plan_1(env *Env, rw io.ReadWriter, sources string, change string, asJSON bo
 		}
 		/*line plan.ergo:108:13*/ return x_2, nil
 		/*line plan.ergo:108:13*/
-	}, Direct0: ergoWritePlanned, Read0: ergoReadPlanned, Read1: ergoReadPlanned_1, Read2: ergoReadPlanned_2, Field: nil}, Codec[Planned]{MaxBytes: int(1099511627776), MaxDepth: int(64)}, v_7)
+	}, Direct0: ergoWritePlanned, Read0: ergoReadPlanned, Read1: ergoReadPlanned_1, Read2: ergoReadPlanned_2, Read3: ergoReadPlanned_3, Read4: ergoReadPlanned_4, Field: nil}, Codec[Planned]{MaxBytes: int(1099511627776), MaxDepth: int(64)}, v_7)
 //line plan.ergo:108:2
 //line plan.ergo:109:2
 	var v_16 string
@@ -30107,16 +37991,20 @@ func changeOf(env *Env, text_2 string) (Change, error) {
 			/*line plan.ergo:115:10*/ Enc func(*Env, Writer_1, Change) (struct{}, error)
 			/*line plan.ergo:115:10*/ Dec func(*Env, Reader_2) (Change, error)
 			/*line plan.ergo:115:10*/ Direct0 func(*Env, text_1, Change) text_1
-			/*line plan.ergo:115:10*/ Read0 func(*Env, queryReader) (Change, error)
-			/*line plan.ergo:115:10*/ Read1 func(*Env, Reader_1) (Change, error)
-			/*line plan.ergo:115:10*/ Read2 func(*Env, Stream_1) (Change, error)
+			/*line plan.ergo:115:10*/ Read0 func(*Env, Replay) (Change, error)
+			/*line plan.ergo:115:10*/ Read1 func(*Env, reader) (Change, error)
+			/*line plan.ergo:115:10*/ Read2 func(*Env, queryReader) (Change, error)
+			/*line plan.ergo:115:10*/ Read3 func(*Env, Reader_1) (Change, error)
+			/*line plan.ergo:115:10*/ Read4 func(*Env, Stream_1) (Change, error)
 			/*line plan.ergo:115:10*/ Field *struct {
 				/*line plan.ergo:115:10*/ Enc func(*Env, Writer_1, Change) (struct{}, error)
 				/*line plan.ergo:115:10*/ Dec func(*Env, Reader_2) (Change, error)
 				/*line plan.ergo:115:10*/ Direct0 func(*Env, text_1, Change) text_1
-				/*line plan.ergo:115:10*/ Read0 func(*Env, queryReader) (Change, error)
-				/*line plan.ergo:115:10*/ Read1 func(*Env, Reader_1) (Change, error)
-				/*line plan.ergo:115:10*/ Read2 func(*Env, Stream_1) (Change, error)
+				/*line plan.ergo:115:10*/ Read0 func(*Env, Replay) (Change, error)
+				/*line plan.ergo:115:10*/ Read1 func(*Env, reader) (Change, error)
+				/*line plan.ergo:115:10*/ Read2 func(*Env, queryReader) (Change, error)
+				/*line plan.ergo:115:10*/ Read3 func(*Env, Reader_1) (Change, error)
+				/*line plan.ergo:115:10*/ Read4 func(*Env, Stream_1) (Change, error)
 				/*line plan.ergo:115:10*/ Absent func(Change) bool
 				/*line plan.ergo:115:10*/ Empty Change
 				/*line plan.ergo:115:10*/
@@ -30134,7 +38022,7 @@ func changeOf(env *Env, text_2 string) (Change, error) {
 			}
 			/*line plan.ergo:115:10*/ return x, nil
 			/*line plan.ergo:115:10*/
-		}, Direct0: ergoWriteChange, Read0: ergoReadChange, Read1: ergoReadChange_1, Read2: ergoReadChange_2, Field: nil}, Codec[Change]{MaxBytes: int(1099511627776), MaxDepth: int(64)}, text_2)
+		}, Direct0: ergoWriteChange, Read0: ergoReadChange, Read1: ergoReadChange_1, Read2: ergoReadChange_2, Read3: ergoReadChange_3, Read4: ergoReadChange_4, Field: nil}, Codec[Change]{MaxBytes: int(1099511627776), MaxDepth: int(64)}, text_2)
 //line plan.ergo:115:3
 		var v_4 Change
 		/*line plan.ergo:115:3*/ if err_1 != nil {
@@ -30174,16 +38062,20 @@ func refusal(env *Env, asJSON bool, tag_1 string, reason string) []string {
 			/*line plan.ergo:128:39*/ Enc func(*Env, Writer_1, string) (struct{}, error)
 			/*line plan.ergo:128:39*/ Dec func(*Env, Reader_2) (string, error)
 			/*line plan.ergo:128:39*/ Direct0 func(*Env, text_1, string) text_1
-			/*line plan.ergo:128:39*/ Read0 func(*Env, queryReader) (string, error)
-			/*line plan.ergo:128:39*/ Read1 func(*Env, Reader_1) (string, error)
-			/*line plan.ergo:128:39*/ Read2 func(*Env, Stream_1) (string, error)
+			/*line plan.ergo:128:39*/ Read0 func(*Env, Replay) (string, error)
+			/*line plan.ergo:128:39*/ Read1 func(*Env, reader) (string, error)
+			/*line plan.ergo:128:39*/ Read2 func(*Env, queryReader) (string, error)
+			/*line plan.ergo:128:39*/ Read3 func(*Env, Reader_1) (string, error)
+			/*line plan.ergo:128:39*/ Read4 func(*Env, Stream_1) (string, error)
 			/*line plan.ergo:128:39*/ Field *struct {
 				/*line plan.ergo:128:39*/ Enc func(*Env, Writer_1, string) (struct{}, error)
 				/*line plan.ergo:128:39*/ Dec func(*Env, Reader_2) (string, error)
 				/*line plan.ergo:128:39*/ Direct0 func(*Env, text_1, string) text_1
-				/*line plan.ergo:128:39*/ Read0 func(*Env, queryReader) (string, error)
-				/*line plan.ergo:128:39*/ Read1 func(*Env, Reader_1) (string, error)
-				/*line plan.ergo:128:39*/ Read2 func(*Env, Stream_1) (string, error)
+				/*line plan.ergo:128:39*/ Read0 func(*Env, Replay) (string, error)
+				/*line plan.ergo:128:39*/ Read1 func(*Env, reader) (string, error)
+				/*line plan.ergo:128:39*/ Read2 func(*Env, queryReader) (string, error)
+				/*line plan.ergo:128:39*/ Read3 func(*Env, Reader_1) (string, error)
+				/*line plan.ergo:128:39*/ Read4 func(*Env, Stream_1) (string, error)
 				/*line plan.ergo:128:39*/ Absent func(string) bool
 				/*line plan.ergo:128:39*/ Empty string
 				/*line plan.ergo:128:39*/
@@ -30209,7 +38101,7 @@ func refusal(env *Env, asJSON bool, tag_1 string, reason string) []string {
 			/*line plan.ergo:128:39*/ (b).setComma(bool(true))
 			/*line plan.ergo:128:39*/ return bv
 			/*line plan.ergo:128:39*/
-		}, Read0: func(e_3 *Env, r_1 queryReader) (string, error) {
+		}, Read0: func(e_3 *Env, r_1 Replay) (string, error) {
 			/*line plan.ergo:128:39*/ raw_2, err_1 := (r_1).String(e_3)
 			/*line plan.ergo:128:39*/ if err_1 != nil {
 				/*line plan.ergo:128:39*/ return *new(string), err_1
@@ -30218,7 +38110,7 @@ func refusal(env *Env, asJSON bool, tag_1 string, reason string) []string {
 			/*line plan.ergo:128:39*/ x_1 := string(raw_2)
 			/*line plan.ergo:128:39*/ return x_1, nil
 			/*line plan.ergo:128:39*/
-		}, Read1: func(e_4 *Env, r_2 Reader_1) (string, error) {
+		}, Read1: func(e_4 *Env, r_2 reader) (string, error) {
 			/*line plan.ergo:128:39*/ raw_3, err_2 := (r_2).String(e_4)
 			/*line plan.ergo:128:39*/ if err_2 != nil {
 				/*line plan.ergo:128:39*/ return *new(string), err_2
@@ -30227,7 +38119,7 @@ func refusal(env *Env, asJSON bool, tag_1 string, reason string) []string {
 			/*line plan.ergo:128:39*/ x_2 := string(raw_3)
 			/*line plan.ergo:128:39*/ return x_2, nil
 			/*line plan.ergo:128:39*/
-		}, Read2: func(e_5 *Env, r_3 Stream_1) (string, error) {
+		}, Read2: func(e_5 *Env, r_3 queryReader) (string, error) {
 			/*line plan.ergo:128:39*/ raw_4, err_3 := (r_3).String(e_5)
 			/*line plan.ergo:128:39*/ if err_3 != nil {
 				/*line plan.ergo:128:39*/ return *new(string), err_3
@@ -30235,6 +38127,24 @@ func refusal(env *Env, asJSON bool, tag_1 string, reason string) []string {
 			}
 			/*line plan.ergo:128:39*/ x_3 := string(raw_4)
 			/*line plan.ergo:128:39*/ return x_3, nil
+			/*line plan.ergo:128:39*/
+		}, Read3: func(e_6 *Env, r_4 Reader_1) (string, error) {
+			/*line plan.ergo:128:39*/ raw_5, err_4 := (r_4).String(e_6)
+			/*line plan.ergo:128:39*/ if err_4 != nil {
+				/*line plan.ergo:128:39*/ return *new(string), err_4
+				/*line plan.ergo:128:39*/
+			}
+			/*line plan.ergo:128:39*/ x_4 := string(raw_5)
+			/*line plan.ergo:128:39*/ return x_4, nil
+			/*line plan.ergo:128:39*/
+		}, Read4: func(e_7 *Env, r_5 Stream_1) (string, error) {
+			/*line plan.ergo:128:39*/ raw_6, err_5 := (r_5).String(e_7)
+			/*line plan.ergo:128:39*/ if err_5 != nil {
+				/*line plan.ergo:128:39*/ return *new(string), err_5
+				/*line plan.ergo:128:39*/
+			}
+			/*line plan.ergo:128:39*/ x_5 := string(raw_6)
+			/*line plan.ergo:128:39*/ return x_5, nil
 			/*line plan.ergo:128:39*/
 		}, Field: nil}, str_1, tag_1)
 //line plan.ergo:128:3
@@ -30244,52 +38154,31 @@ func refusal(env *Env, asJSON bool, tag_1 string, reason string) []string {
 			/*line plan.ergo:128:80*/ Enc func(*Env, Writer_1, string) (struct{}, error)
 			/*line plan.ergo:128:80*/ Dec func(*Env, Reader_2) (string, error)
 			/*line plan.ergo:128:80*/ Direct0 func(*Env, text_1, string) text_1
-			/*line plan.ergo:128:80*/ Read0 func(*Env, queryReader) (string, error)
-			/*line plan.ergo:128:80*/ Read1 func(*Env, Reader_1) (string, error)
-			/*line plan.ergo:128:80*/ Read2 func(*Env, Stream_1) (string, error)
+			/*line plan.ergo:128:80*/ Read0 func(*Env, Replay) (string, error)
+			/*line plan.ergo:128:80*/ Read1 func(*Env, reader) (string, error)
+			/*line plan.ergo:128:80*/ Read2 func(*Env, queryReader) (string, error)
+			/*line plan.ergo:128:80*/ Read3 func(*Env, Reader_1) (string, error)
+			/*line plan.ergo:128:80*/ Read4 func(*Env, Stream_1) (string, error)
 			/*line plan.ergo:128:80*/ Field *struct {
 				/*line plan.ergo:128:80*/ Enc func(*Env, Writer_1, string) (struct{}, error)
 				/*line plan.ergo:128:80*/ Dec func(*Env, Reader_2) (string, error)
 				/*line plan.ergo:128:80*/ Direct0 func(*Env, text_1, string) text_1
-				/*line plan.ergo:128:80*/ Read0 func(*Env, queryReader) (string, error)
-				/*line plan.ergo:128:80*/ Read1 func(*Env, Reader_1) (string, error)
-				/*line plan.ergo:128:80*/ Read2 func(*Env, Stream_1) (string, error)
+				/*line plan.ergo:128:80*/ Read0 func(*Env, Replay) (string, error)
+				/*line plan.ergo:128:80*/ Read1 func(*Env, reader) (string, error)
+				/*line plan.ergo:128:80*/ Read2 func(*Env, queryReader) (string, error)
+				/*line plan.ergo:128:80*/ Read3 func(*Env, Reader_1) (string, error)
+				/*line plan.ergo:128:80*/ Read4 func(*Env, Stream_1) (string, error)
 				/*line plan.ergo:128:80*/ Absent func(string) bool
 				/*line plan.ergo:128:80*/ Empty string
 				/*line plan.ergo:128:80*/
 			}
 			/*line plan.ergo:128:80*/
-		}{Enc: func(e_6 *Env, w_1 Writer_1, v_3 string) (struct{}, error) {
-			/*line plan.ergo:128:80*/ w_1.String(e_6.task, string(v_3))
+		}{Enc: func(e_8 *Env, w_1 Writer_1, v_3 string) (struct{}, error) {
+			/*line plan.ergo:128:80*/ w_1.String(e_8.task, string(v_3))
 			/*line plan.ergo:128:80*/ return struct{}{}, nil
 			/*line plan.ergo:128:80*/
-		}, Dec: func(e_7 *Env, r_4 Reader_2) (string, error) {
-			/*line plan.ergo:128:80*/ raw_5, err_4 := r_4.String(e_7.task)
-			/*line plan.ergo:128:80*/ if err_4 != nil {
-				/*line plan.ergo:128:80*/ return *new(string), err_4
-				/*line plan.ergo:128:80*/
-			}
-			/*line plan.ergo:128:80*/ x_4 := string(raw_5)
-			/*line plan.ergo:128:80*/ return x_4, nil
-			/*line plan.ergo:128:80*/
-		}, Direct0: func(e_8 *Env, bv_1 text_1, v_4 string) text_1 {
-			/*line plan.ergo:128:80*/ b_1 := &bv_1
-			/*line plan.ergo:128:80*/ (b_1).sep()
-			/*line plan.ergo:128:80*/ (b_1).stringBody(string(v_4))
-			/*line plan.ergo:128:80*/ (b_1).setComma(bool(true))
-			/*line plan.ergo:128:80*/ return bv_1
-			/*line plan.ergo:128:80*/
-		}, Read0: func(e_9 *Env, r_5 queryReader) (string, error) {
-			/*line plan.ergo:128:80*/ raw_6, err_5 := (r_5).String(e_9)
-			/*line plan.ergo:128:80*/ if err_5 != nil {
-				/*line plan.ergo:128:80*/ return *new(string), err_5
-				/*line plan.ergo:128:80*/
-			}
-			/*line plan.ergo:128:80*/ x_5 := string(raw_6)
-			/*line plan.ergo:128:80*/ return x_5, nil
-			/*line plan.ergo:128:80*/
-		}, Read1: func(e_10 *Env, r_6 Reader_1) (string, error) {
-			/*line plan.ergo:128:80*/ raw_7, err_6 := (r_6).String(e_10)
+		}, Dec: func(e_9 *Env, r_6 Reader_2) (string, error) {
+			/*line plan.ergo:128:80*/ raw_7, err_6 := r_6.String(e_9.task)
 			/*line plan.ergo:128:80*/ if err_6 != nil {
 				/*line plan.ergo:128:80*/ return *new(string), err_6
 				/*line plan.ergo:128:80*/
@@ -30297,7 +38186,14 @@ func refusal(env *Env, asJSON bool, tag_1 string, reason string) []string {
 			/*line plan.ergo:128:80*/ x_6 := string(raw_7)
 			/*line plan.ergo:128:80*/ return x_6, nil
 			/*line plan.ergo:128:80*/
-		}, Read2: func(e_11 *Env, r_7 Stream_1) (string, error) {
+		}, Direct0: func(e_10 *Env, bv_1 text_1, v_4 string) text_1 {
+			/*line plan.ergo:128:80*/ b_1 := &bv_1
+			/*line plan.ergo:128:80*/ (b_1).sep()
+			/*line plan.ergo:128:80*/ (b_1).stringBody(string(v_4))
+			/*line plan.ergo:128:80*/ (b_1).setComma(bool(true))
+			/*line plan.ergo:128:80*/ return bv_1
+			/*line plan.ergo:128:80*/
+		}, Read0: func(e_11 *Env, r_7 Replay) (string, error) {
 			/*line plan.ergo:128:80*/ raw_8, err_7 := (r_7).String(e_11)
 			/*line plan.ergo:128:80*/ if err_7 != nil {
 				/*line plan.ergo:128:80*/ return *new(string), err_7
@@ -30305,6 +38201,42 @@ func refusal(env *Env, asJSON bool, tag_1 string, reason string) []string {
 			}
 			/*line plan.ergo:128:80*/ x_7 := string(raw_8)
 			/*line plan.ergo:128:80*/ return x_7, nil
+			/*line plan.ergo:128:80*/
+		}, Read1: func(e_12 *Env, r_8 reader) (string, error) {
+			/*line plan.ergo:128:80*/ raw_9, err_8 := (r_8).String(e_12)
+			/*line plan.ergo:128:80*/ if err_8 != nil {
+				/*line plan.ergo:128:80*/ return *new(string), err_8
+				/*line plan.ergo:128:80*/
+			}
+			/*line plan.ergo:128:80*/ x_8 := string(raw_9)
+			/*line plan.ergo:128:80*/ return x_8, nil
+			/*line plan.ergo:128:80*/
+		}, Read2: func(e_13 *Env, r_9 queryReader) (string, error) {
+			/*line plan.ergo:128:80*/ raw_10, err_9 := (r_9).String(e_13)
+			/*line plan.ergo:128:80*/ if err_9 != nil {
+				/*line plan.ergo:128:80*/ return *new(string), err_9
+				/*line plan.ergo:128:80*/
+			}
+			/*line plan.ergo:128:80*/ x_9 := string(raw_10)
+			/*line plan.ergo:128:80*/ return x_9, nil
+			/*line plan.ergo:128:80*/
+		}, Read3: func(e_14 *Env, r_10 Reader_1) (string, error) {
+			/*line plan.ergo:128:80*/ raw_11, err_10 := (r_10).String(e_14)
+			/*line plan.ergo:128:80*/ if err_10 != nil {
+				/*line plan.ergo:128:80*/ return *new(string), err_10
+				/*line plan.ergo:128:80*/
+			}
+			/*line plan.ergo:128:80*/ x_10 := string(raw_11)
+			/*line plan.ergo:128:80*/ return x_10, nil
+			/*line plan.ergo:128:80*/
+		}, Read4: func(e_15 *Env, r_11 Stream_1) (string, error) {
+			/*line plan.ergo:128:80*/ raw_12, err_11 := (r_11).String(e_15)
+			/*line plan.ergo:128:80*/ if err_11 != nil {
+				/*line plan.ergo:128:80*/ return *new(string), err_11
+				/*line plan.ergo:128:80*/
+			}
+			/*line plan.ergo:128:80*/ x_11 := string(raw_12)
+			/*line plan.ergo:128:80*/ return x_11, nil
 			/*line plan.ergo:128:80*/
 		}, Field: nil}, str_1, reason)
 //line plan.ergo:128:3
@@ -30326,16 +38258,20 @@ func Apply_1(env *Env, root string, plan string) []string {
 		/*line plan.ergo:138:10*/ Enc func(*Env, Writer_1, Planned) (struct{}, error)
 		/*line plan.ergo:138:10*/ Dec func(*Env, Reader_2) (Planned, error)
 		/*line plan.ergo:138:10*/ Direct0 func(*Env, text_1, Planned) text_1
-		/*line plan.ergo:138:10*/ Read0 func(*Env, queryReader) (Planned, error)
-		/*line plan.ergo:138:10*/ Read1 func(*Env, Reader_1) (Planned, error)
-		/*line plan.ergo:138:10*/ Read2 func(*Env, Stream_1) (Planned, error)
+		/*line plan.ergo:138:10*/ Read0 func(*Env, Replay) (Planned, error)
+		/*line plan.ergo:138:10*/ Read1 func(*Env, reader) (Planned, error)
+		/*line plan.ergo:138:10*/ Read2 func(*Env, queryReader) (Planned, error)
+		/*line plan.ergo:138:10*/ Read3 func(*Env, Reader_1) (Planned, error)
+		/*line plan.ergo:138:10*/ Read4 func(*Env, Stream_1) (Planned, error)
 		/*line plan.ergo:138:10*/ Field *struct {
 			/*line plan.ergo:138:10*/ Enc func(*Env, Writer_1, Planned) (struct{}, error)
 			/*line plan.ergo:138:10*/ Dec func(*Env, Reader_2) (Planned, error)
 			/*line plan.ergo:138:10*/ Direct0 func(*Env, text_1, Planned) text_1
-			/*line plan.ergo:138:10*/ Read0 func(*Env, queryReader) (Planned, error)
-			/*line plan.ergo:138:10*/ Read1 func(*Env, Reader_1) (Planned, error)
-			/*line plan.ergo:138:10*/ Read2 func(*Env, Stream_1) (Planned, error)
+			/*line plan.ergo:138:10*/ Read0 func(*Env, Replay) (Planned, error)
+			/*line plan.ergo:138:10*/ Read1 func(*Env, reader) (Planned, error)
+			/*line plan.ergo:138:10*/ Read2 func(*Env, queryReader) (Planned, error)
+			/*line plan.ergo:138:10*/ Read3 func(*Env, Reader_1) (Planned, error)
+			/*line plan.ergo:138:10*/ Read4 func(*Env, Stream_1) (Planned, error)
 			/*line plan.ergo:138:10*/ Absent func(Planned) bool
 			/*line plan.ergo:138:10*/ Empty Planned
 			/*line plan.ergo:138:10*/
@@ -30353,7 +38289,7 @@ func Apply_1(env *Env, root string, plan string) []string {
 		}
 		/*line plan.ergo:138:10*/ return x, nil
 		/*line plan.ergo:138:10*/
-	}, Direct0: ergoWritePlanned, Read0: ergoReadPlanned, Read1: ergoReadPlanned_1, Read2: ergoReadPlanned_2, Field: nil}, Codec[Planned]{MaxBytes: int(1099511627776), MaxDepth: int(64)}, plan)
+	}, Direct0: ergoWritePlanned, Read0: ergoReadPlanned, Read1: ergoReadPlanned_1, Read2: ergoReadPlanned_2, Read3: ergoReadPlanned_3, Read4: ergoReadPlanned_4, Field: nil}, Codec[Planned]{MaxBytes: int(1099511627776), MaxDepth: int(64)}, plan)
 //line plan.ergo:138:2
 	var v_3 Planned
 	/*line plan.ergo:138:2*/ if err_1 != nil {
@@ -30367,7 +38303,7 @@ func Apply_1(env *Env, root string, plan string) []string {
 	/*line plan.ergo:140:3*/ var p Planned = v_3
 //line plan.ergo:142:2
 //line plan.ergo:142:46
-	v_4 := NewHost(env)
+	v_4 := NewHost_1(env)
 //line plan.ergo:142:2
 //line plan.ergo:142:29
 	v_5 := HostFilesOf(env, v_4, root)
@@ -30378,7 +38314,7 @@ func Apply_1(env *Env, root string, plan string) []string {
 }
 
 //line plan.ergo:153:1
-func Rewrite_1(env *Env, root string, state_1 string, before string, after_1 string) []string {
+func Rewrite_1(env *Env, root string, state_2 string, before string, after_1 string) []string {
 //line plan.ergo:153:1
 	env.task.Check()
 //line plan.ergo:154:2
@@ -30389,34 +38325,38 @@ func Rewrite_1(env *Env, root string, state_1 string, before string, after_1 str
 		/*line plan.ergo:155:10*/ Enc func(*Env, Writer_1, []Source) (struct{}, error)
 		/*line plan.ergo:155:10*/ Dec func(*Env, Reader_2) ([]Source, error)
 		/*line plan.ergo:155:10*/ Direct0 func(*Env, text_1, []Source) text_1
-		/*line plan.ergo:155:10*/ Read0 func(*Env, queryReader) ([]Source, error)
-		/*line plan.ergo:155:10*/ Read1 func(*Env, Reader_1) ([]Source, error)
-		/*line plan.ergo:155:10*/ Read2 func(*Env, Stream_1) ([]Source, error)
+		/*line plan.ergo:155:10*/ Read0 func(*Env, Replay) ([]Source, error)
+		/*line plan.ergo:155:10*/ Read1 func(*Env, reader) ([]Source, error)
+		/*line plan.ergo:155:10*/ Read2 func(*Env, queryReader) ([]Source, error)
+		/*line plan.ergo:155:10*/ Read3 func(*Env, Reader_1) ([]Source, error)
+		/*line plan.ergo:155:10*/ Read4 func(*Env, Stream_1) ([]Source, error)
 		/*line plan.ergo:155:10*/ Field *struct {
 			/*line plan.ergo:155:10*/ Enc func(*Env, Writer_1, []Source) (struct{}, error)
 			/*line plan.ergo:155:10*/ Dec func(*Env, Reader_2) ([]Source, error)
 			/*line plan.ergo:155:10*/ Direct0 func(*Env, text_1, []Source) text_1
-			/*line plan.ergo:155:10*/ Read0 func(*Env, queryReader) ([]Source, error)
-			/*line plan.ergo:155:10*/ Read1 func(*Env, Reader_1) ([]Source, error)
-			/*line plan.ergo:155:10*/ Read2 func(*Env, Stream_1) ([]Source, error)
+			/*line plan.ergo:155:10*/ Read0 func(*Env, Replay) ([]Source, error)
+			/*line plan.ergo:155:10*/ Read1 func(*Env, reader) ([]Source, error)
+			/*line plan.ergo:155:10*/ Read2 func(*Env, queryReader) ([]Source, error)
+			/*line plan.ergo:155:10*/ Read3 func(*Env, Reader_1) ([]Source, error)
+			/*line plan.ergo:155:10*/ Read4 func(*Env, Stream_1) ([]Source, error)
 			/*line plan.ergo:155:10*/ Absent func([]Source) bool
 			/*line plan.ergo:155:10*/ Empty []Source
 			/*line plan.ergo:155:10*/
 		}
 		/*line plan.ergo:155:10*/
 	}{Enc: func(e *Env, w Writer_1, v []Source) (struct{}, error) {
-		/*line plan.ergo:155:10*/ ergoEncodeSlice_25(e, w, v)
+		/*line plan.ergo:155:10*/ ergoEncodeSlice_26(e, w, v)
 		/*line plan.ergo:155:10*/ return struct{}{}, nil
 		/*line plan.ergo:155:10*/
 	}, Dec: func(e_1 *Env, r Reader_2) ([]Source, error) {
-		/*line plan.ergo:155:10*/ x, err := ergoDecodeSlice_25(e_1, r)
+		/*line plan.ergo:155:10*/ x, err := ergoDecodeSlice_26(e_1, r)
 		/*line plan.ergo:155:10*/ if err != nil {
 			/*line plan.ergo:155:10*/ return *new([]Source), err
 			/*line plan.ergo:155:10*/
 		}
 		/*line plan.ergo:155:10*/ return x, nil
 		/*line plan.ergo:155:10*/
-	}, Direct0: ergoWriteSlice_25, Read0: ergoReadSlice_25, Read1: ergoReadSlice_60, Read2: ergoReadSlice_95, Field: nil}, codec_1, before)
+	}, Direct0: ergoWriteSlice_25, Read0: ergoReadSlice_26, Read1: ergoReadSlice_61, Read2: ergoReadSlice_96, Read3: ergoReadSlice_131, Read4: ergoReadSlice_166, Field: nil}, codec_1, before)
 //line plan.ergo:155:2
 	var v_3 []Source
 	/*line plan.ergo:155:2*/ if err_1 != nil {
@@ -30434,34 +38374,38 @@ func Rewrite_1(env *Env, root string, state_1 string, before string, after_1 str
 		/*line plan.ergo:159:10*/ Enc func(*Env, Writer_1, []Source) (struct{}, error)
 		/*line plan.ergo:159:10*/ Dec func(*Env, Reader_2) ([]Source, error)
 		/*line plan.ergo:159:10*/ Direct0 func(*Env, text_1, []Source) text_1
-		/*line plan.ergo:159:10*/ Read0 func(*Env, queryReader) ([]Source, error)
-		/*line plan.ergo:159:10*/ Read1 func(*Env, Reader_1) ([]Source, error)
-		/*line plan.ergo:159:10*/ Read2 func(*Env, Stream_1) ([]Source, error)
+		/*line plan.ergo:159:10*/ Read0 func(*Env, Replay) ([]Source, error)
+		/*line plan.ergo:159:10*/ Read1 func(*Env, reader) ([]Source, error)
+		/*line plan.ergo:159:10*/ Read2 func(*Env, queryReader) ([]Source, error)
+		/*line plan.ergo:159:10*/ Read3 func(*Env, Reader_1) ([]Source, error)
+		/*line plan.ergo:159:10*/ Read4 func(*Env, Stream_1) ([]Source, error)
 		/*line plan.ergo:159:10*/ Field *struct {
 			/*line plan.ergo:159:10*/ Enc func(*Env, Writer_1, []Source) (struct{}, error)
 			/*line plan.ergo:159:10*/ Dec func(*Env, Reader_2) ([]Source, error)
 			/*line plan.ergo:159:10*/ Direct0 func(*Env, text_1, []Source) text_1
-			/*line plan.ergo:159:10*/ Read0 func(*Env, queryReader) ([]Source, error)
-			/*line plan.ergo:159:10*/ Read1 func(*Env, Reader_1) ([]Source, error)
-			/*line plan.ergo:159:10*/ Read2 func(*Env, Stream_1) ([]Source, error)
+			/*line plan.ergo:159:10*/ Read0 func(*Env, Replay) ([]Source, error)
+			/*line plan.ergo:159:10*/ Read1 func(*Env, reader) ([]Source, error)
+			/*line plan.ergo:159:10*/ Read2 func(*Env, queryReader) ([]Source, error)
+			/*line plan.ergo:159:10*/ Read3 func(*Env, Reader_1) ([]Source, error)
+			/*line plan.ergo:159:10*/ Read4 func(*Env, Stream_1) ([]Source, error)
 			/*line plan.ergo:159:10*/ Absent func([]Source) bool
 			/*line plan.ergo:159:10*/ Empty []Source
 			/*line plan.ergo:159:10*/
 		}
 		/*line plan.ergo:159:10*/
 	}{Enc: func(e_3 *Env, w_1 Writer_1, v_4 []Source) (struct{}, error) {
-		/*line plan.ergo:159:10*/ ergoEncodeSlice_25(e_3, w_1, v_4)
+		/*line plan.ergo:159:10*/ ergoEncodeSlice_26(e_3, w_1, v_4)
 		/*line plan.ergo:159:10*/ return struct{}{}, nil
 		/*line plan.ergo:159:10*/
 	}, Dec: func(e_4 *Env, r_1 Reader_2) ([]Source, error) {
-		/*line plan.ergo:159:10*/ x_1, err_2 := ergoDecodeSlice_25(e_4, r_1)
+		/*line plan.ergo:159:10*/ x_1, err_2 := ergoDecodeSlice_26(e_4, r_1)
 		/*line plan.ergo:159:10*/ if err_2 != nil {
 			/*line plan.ergo:159:10*/ return *new([]Source), err_2
 			/*line plan.ergo:159:10*/
 		}
 		/*line plan.ergo:159:10*/ return x_1, nil
 		/*line plan.ergo:159:10*/
-	}, Direct0: ergoWriteSlice_25, Read0: ergoReadSlice_25, Read1: ergoReadSlice_60, Read2: ergoReadSlice_95, Field: nil}, codec_1, after_1)
+	}, Direct0: ergoWriteSlice_25, Read0: ergoReadSlice_26, Read1: ergoReadSlice_61, Read2: ergoReadSlice_96, Read3: ergoReadSlice_131, Read4: ergoReadSlice_166, Field: nil}, codec_1, after_1)
 //line plan.ergo:159:2
 	var v_7 []Source
 	/*line plan.ergo:159:2*/ if err_3 != nil {
@@ -30493,10 +38437,10 @@ func Rewrite_1(env *Env, root string, state_1 string, before string, after_1 str
 	}
 //line plan.ergo:167:2
 //line plan.ergo:167:39
-	v_9 := NewHost(env)
+	v_9 := NewHost_1(env)
 //line plan.ergo:167:2
 //line plan.ergo:167:22
-	v_10 := HostFilesIn(env, v_9, root, state_1)
+	v_10 := HostFilesIn(env, v_9, root, state_2)
 //line plan.ergo:167:2
 	v_11 := appliedHostFilesAsFiles(env, "ergo fix", &opsHostFilesAsFiles{v: v_10, env: env}, v_8)
 	/*line plan.ergo:167:2*/ return v_11
@@ -30585,7 +38529,7 @@ func Recover_1(env *Env, root string) []string {
 	env.task.Check()
 //line plan.ergo:199:2
 //line plan.ergo:199:42
-	v := NewHost(env)
+	v := NewHost_1(env)
 //line plan.ergo:199:2
 //line plan.ergo:199:25
 	v_1 := HostFilesOf(env, v, root)
@@ -30684,16 +38628,20 @@ func tablesOf(env *Env, text_2 string) (Tables, error) {
 		/*line tool.ergo:30:2*/ Enc func(*Env, Writer_1, Tables) (struct{}, error)
 		/*line tool.ergo:30:2*/ Dec func(*Env, Reader_2) (Tables, error)
 		/*line tool.ergo:30:2*/ Direct0 func(*Env, text_1, Tables) text_1
-		/*line tool.ergo:30:2*/ Read0 func(*Env, queryReader) (Tables, error)
-		/*line tool.ergo:30:2*/ Read1 func(*Env, Reader_1) (Tables, error)
-		/*line tool.ergo:30:2*/ Read2 func(*Env, Stream_1) (Tables, error)
+		/*line tool.ergo:30:2*/ Read0 func(*Env, Replay) (Tables, error)
+		/*line tool.ergo:30:2*/ Read1 func(*Env, reader) (Tables, error)
+		/*line tool.ergo:30:2*/ Read2 func(*Env, queryReader) (Tables, error)
+		/*line tool.ergo:30:2*/ Read3 func(*Env, Reader_1) (Tables, error)
+		/*line tool.ergo:30:2*/ Read4 func(*Env, Stream_1) (Tables, error)
 		/*line tool.ergo:30:2*/ Field *struct {
 			/*line tool.ergo:30:2*/ Enc func(*Env, Writer_1, Tables) (struct{}, error)
 			/*line tool.ergo:30:2*/ Dec func(*Env, Reader_2) (Tables, error)
 			/*line tool.ergo:30:2*/ Direct0 func(*Env, text_1, Tables) text_1
-			/*line tool.ergo:30:2*/ Read0 func(*Env, queryReader) (Tables, error)
-			/*line tool.ergo:30:2*/ Read1 func(*Env, Reader_1) (Tables, error)
-			/*line tool.ergo:30:2*/ Read2 func(*Env, Stream_1) (Tables, error)
+			/*line tool.ergo:30:2*/ Read0 func(*Env, Replay) (Tables, error)
+			/*line tool.ergo:30:2*/ Read1 func(*Env, reader) (Tables, error)
+			/*line tool.ergo:30:2*/ Read2 func(*Env, queryReader) (Tables, error)
+			/*line tool.ergo:30:2*/ Read3 func(*Env, Reader_1) (Tables, error)
+			/*line tool.ergo:30:2*/ Read4 func(*Env, Stream_1) (Tables, error)
 			/*line tool.ergo:30:2*/ Absent func(Tables) bool
 			/*line tool.ergo:30:2*/ Empty Tables
 			/*line tool.ergo:30:2*/
@@ -30711,7 +38659,7 @@ func tablesOf(env *Env, text_2 string) (Tables, error) {
 		}
 		/*line tool.ergo:30:2*/ return x, nil
 		/*line tool.ergo:30:2*/
-	}, Direct0: ergoWriteTables, Read0: ergoReadTables, Read1: ergoReadTables_1, Read2: ergoReadTables_2, Field: nil}, Codec[Tables]{MaxBytes: int(1099511627776), MaxDepth: int(16)}, text_2)
+	}, Direct0: ergoWriteTables, Read0: ergoReadTables, Read1: ergoReadTables_1, Read2: ergoReadTables_2, Read3: ergoReadTables_3, Read4: ergoReadTables_4, Field: nil}, Codec[Tables]{MaxBytes: int(1099511627776), MaxDepth: int(16)}, text_2)
 	/*line tool.ergo:30:2*/ var v_3 Tables
 	/*line tool.ergo:30:2*/ if err_1 != nil {
 		/*line tool.ergo:30:2*/ switch n := err_1.(type) {
@@ -30817,34 +38765,38 @@ func Api_1(env *Env, tables string, asJSON bool) []string {
 			/*line tool.ergo:61:28*/ Enc func(*Env, Writer_1, []Contract) (struct{}, error)
 			/*line tool.ergo:61:28*/ Dec func(*Env, Reader_2) ([]Contract, error)
 			/*line tool.ergo:61:28*/ Direct0 func(*Env, text_1, []Contract) text_1
-			/*line tool.ergo:61:28*/ Read0 func(*Env, queryReader) ([]Contract, error)
-			/*line tool.ergo:61:28*/ Read1 func(*Env, Reader_1) ([]Contract, error)
-			/*line tool.ergo:61:28*/ Read2 func(*Env, Stream_1) ([]Contract, error)
+			/*line tool.ergo:61:28*/ Read0 func(*Env, Replay) ([]Contract, error)
+			/*line tool.ergo:61:28*/ Read1 func(*Env, reader) ([]Contract, error)
+			/*line tool.ergo:61:28*/ Read2 func(*Env, queryReader) ([]Contract, error)
+			/*line tool.ergo:61:28*/ Read3 func(*Env, Reader_1) ([]Contract, error)
+			/*line tool.ergo:61:28*/ Read4 func(*Env, Stream_1) ([]Contract, error)
 			/*line tool.ergo:61:28*/ Field *struct {
 				/*line tool.ergo:61:28*/ Enc func(*Env, Writer_1, []Contract) (struct{}, error)
 				/*line tool.ergo:61:28*/ Dec func(*Env, Reader_2) ([]Contract, error)
 				/*line tool.ergo:61:28*/ Direct0 func(*Env, text_1, []Contract) text_1
-				/*line tool.ergo:61:28*/ Read0 func(*Env, queryReader) ([]Contract, error)
-				/*line tool.ergo:61:28*/ Read1 func(*Env, Reader_1) ([]Contract, error)
-				/*line tool.ergo:61:28*/ Read2 func(*Env, Stream_1) ([]Contract, error)
+				/*line tool.ergo:61:28*/ Read0 func(*Env, Replay) ([]Contract, error)
+				/*line tool.ergo:61:28*/ Read1 func(*Env, reader) ([]Contract, error)
+				/*line tool.ergo:61:28*/ Read2 func(*Env, queryReader) ([]Contract, error)
+				/*line tool.ergo:61:28*/ Read3 func(*Env, Reader_1) ([]Contract, error)
+				/*line tool.ergo:61:28*/ Read4 func(*Env, Stream_1) ([]Contract, error)
 				/*line tool.ergo:61:28*/ Absent func([]Contract) bool
 				/*line tool.ergo:61:28*/ Empty []Contract
 				/*line tool.ergo:61:28*/
 			}
 			/*line tool.ergo:61:28*/
 		}{Enc: func(e *Env, w Writer_1, v_3 []Contract) (struct{}, error) {
-			/*line tool.ergo:61:28*/ ergoEncodeSlice_8(e, w, v_3)
+			/*line tool.ergo:61:28*/ ergoEncodeSlice_9(e, w, v_3)
 			/*line tool.ergo:61:28*/ return struct{}{}, nil
 			/*line tool.ergo:61:28*/
 		}, Dec: func(e_1 *Env, r Reader_2) ([]Contract, error) {
-			/*line tool.ergo:61:28*/ x, err_1 := ergoDecodeSlice_8(e_1, r)
+			/*line tool.ergo:61:28*/ x, err_1 := ergoDecodeSlice_9(e_1, r)
 			/*line tool.ergo:61:28*/ if err_1 != nil {
 				/*line tool.ergo:61:28*/ return *new([]Contract), err_1
 				/*line tool.ergo:61:28*/
 			}
 			/*line tool.ergo:61:28*/ return x, nil
 			/*line tool.ergo:61:28*/
-		}, Direct0: ergoWriteSlice_8, Read0: ergoReadSlice_8, Read1: ergoReadSlice_43, Read2: ergoReadSlice_78, Field: nil}, Codec[[]Contract]{MaxBytes: int(1099511627776), MaxDepth: int(16)}, v_1)
+		}, Direct0: ergoWriteSlice_8, Read0: ergoReadSlice_9, Read1: ergoReadSlice_44, Read2: ergoReadSlice_79, Read3: ergoReadSlice_114, Read4: ergoReadSlice_149, Field: nil}, Codec[[]Contract]{MaxBytes: int(1099511627776), MaxDepth: int(16)}, v_1)
 		/*line tool.ergo:61:28*/ v_2 = v_5
 		/*line tool.ergo:61:28*/
 	} else {
@@ -30917,34 +38869,38 @@ func ApiDiff_1(env *Env, old string, new_1 string, asJSON bool) []string {
 			/*line tool.ergo:76:28*/ Enc func(*Env, Writer_1, []ApiChange) (struct{}, error)
 			/*line tool.ergo:76:28*/ Dec func(*Env, Reader_2) ([]ApiChange, error)
 			/*line tool.ergo:76:28*/ Direct0 func(*Env, text_1, []ApiChange) text_1
-			/*line tool.ergo:76:28*/ Read0 func(*Env, queryReader) ([]ApiChange, error)
-			/*line tool.ergo:76:28*/ Read1 func(*Env, Reader_1) ([]ApiChange, error)
-			/*line tool.ergo:76:28*/ Read2 func(*Env, Stream_1) ([]ApiChange, error)
+			/*line tool.ergo:76:28*/ Read0 func(*Env, Replay) ([]ApiChange, error)
+			/*line tool.ergo:76:28*/ Read1 func(*Env, reader) ([]ApiChange, error)
+			/*line tool.ergo:76:28*/ Read2 func(*Env, queryReader) ([]ApiChange, error)
+			/*line tool.ergo:76:28*/ Read3 func(*Env, Reader_1) ([]ApiChange, error)
+			/*line tool.ergo:76:28*/ Read4 func(*Env, Stream_1) ([]ApiChange, error)
 			/*line tool.ergo:76:28*/ Field *struct {
 				/*line tool.ergo:76:28*/ Enc func(*Env, Writer_1, []ApiChange) (struct{}, error)
 				/*line tool.ergo:76:28*/ Dec func(*Env, Reader_2) ([]ApiChange, error)
 				/*line tool.ergo:76:28*/ Direct0 func(*Env, text_1, []ApiChange) text_1
-				/*line tool.ergo:76:28*/ Read0 func(*Env, queryReader) ([]ApiChange, error)
-				/*line tool.ergo:76:28*/ Read1 func(*Env, Reader_1) ([]ApiChange, error)
-				/*line tool.ergo:76:28*/ Read2 func(*Env, Stream_1) ([]ApiChange, error)
+				/*line tool.ergo:76:28*/ Read0 func(*Env, Replay) ([]ApiChange, error)
+				/*line tool.ergo:76:28*/ Read1 func(*Env, reader) ([]ApiChange, error)
+				/*line tool.ergo:76:28*/ Read2 func(*Env, queryReader) ([]ApiChange, error)
+				/*line tool.ergo:76:28*/ Read3 func(*Env, Reader_1) ([]ApiChange, error)
+				/*line tool.ergo:76:28*/ Read4 func(*Env, Stream_1) ([]ApiChange, error)
 				/*line tool.ergo:76:28*/ Absent func([]ApiChange) bool
 				/*line tool.ergo:76:28*/ Empty []ApiChange
 				/*line tool.ergo:76:28*/
 			}
 			/*line tool.ergo:76:28*/
 		}{Enc: func(e *Env, w Writer_1, v_6 []ApiChange) (struct{}, error) {
-			/*line tool.ergo:76:28*/ ergoEncodeSlice_2(e, w, v_6)
+			/*line tool.ergo:76:28*/ ergoEncodeSlice_3(e, w, v_6)
 			/*line tool.ergo:76:28*/ return struct{}{}, nil
 			/*line tool.ergo:76:28*/
 		}, Dec: func(e_1 *Env, r Reader_2) ([]ApiChange, error) {
-			/*line tool.ergo:76:28*/ x_1, err_2 := ergoDecodeSlice_2(e_1, r)
+			/*line tool.ergo:76:28*/ x_1, err_2 := ergoDecodeSlice_3(e_1, r)
 			/*line tool.ergo:76:28*/ if err_2 != nil {
 				/*line tool.ergo:76:28*/ return *new([]ApiChange), err_2
 				/*line tool.ergo:76:28*/
 			}
 			/*line tool.ergo:76:28*/ return x_1, nil
 			/*line tool.ergo:76:28*/
-		}, Direct0: ergoWriteSlice_2, Read0: ergoReadSlice_2, Read1: ergoReadSlice_37, Read2: ergoReadSlice_72, Field: nil}, Codec[[]ApiChange]{MaxBytes: int(1099511627776), MaxDepth: int(16)}, v_4)
+		}, Direct0: ergoWriteSlice_2, Read0: ergoReadSlice_3, Read1: ergoReadSlice_38, Read2: ergoReadSlice_73, Read3: ergoReadSlice_108, Read4: ergoReadSlice_143, Field: nil}, Codec[[]ApiChange]{MaxBytes: int(1099511627776), MaxDepth: int(16)}, v_4)
 		/*line tool.ergo:76:28*/ v_5 = v_8
 		/*line tool.ergo:76:28*/
 	} else {
@@ -30992,7 +38948,7 @@ func Machines_1(env *Env, tables string, asJSON bool) []string {
 //line tool.ergo:90:3
 			if p.Path != v.Root {
 //line tool.ergo:91:4
-				goto next
+				goto next_1
 				/*line tool.ergo:91:4*/
 			}
 //line tool.ergo:93:3
@@ -31031,7 +38987,7 @@ func Machines_1(env *Env, tables string, asJSON bool) []string {
 			}
 			/*line tool.ergo:93:3*/
 		}
-		/*line tool.ergo:93:3*/ next:
+		/*line tool.ergo:93:3*/ next_1:
 //line tool.ergo:89:2
 		env.task.Check()
 		/*line tool.ergo:89:2*/
@@ -31044,34 +39000,38 @@ func Machines_1(env *Env, tables string, asJSON bool) []string {
 			/*line tool.ergo:104:24*/ Enc func(*Env, Writer_1, []MachineView) (struct{}, error)
 			/*line tool.ergo:104:24*/ Dec func(*Env, Reader_2) ([]MachineView, error)
 			/*line tool.ergo:104:24*/ Direct0 func(*Env, text_1, []MachineView) text_1
-			/*line tool.ergo:104:24*/ Read0 func(*Env, queryReader) ([]MachineView, error)
-			/*line tool.ergo:104:24*/ Read1 func(*Env, Reader_1) ([]MachineView, error)
-			/*line tool.ergo:104:24*/ Read2 func(*Env, Stream_1) ([]MachineView, error)
+			/*line tool.ergo:104:24*/ Read0 func(*Env, Replay) ([]MachineView, error)
+			/*line tool.ergo:104:24*/ Read1 func(*Env, reader) ([]MachineView, error)
+			/*line tool.ergo:104:24*/ Read2 func(*Env, queryReader) ([]MachineView, error)
+			/*line tool.ergo:104:24*/ Read3 func(*Env, Reader_1) ([]MachineView, error)
+			/*line tool.ergo:104:24*/ Read4 func(*Env, Stream_1) ([]MachineView, error)
 			/*line tool.ergo:104:24*/ Field *struct {
 				/*line tool.ergo:104:24*/ Enc func(*Env, Writer_1, []MachineView) (struct{}, error)
 				/*line tool.ergo:104:24*/ Dec func(*Env, Reader_2) ([]MachineView, error)
 				/*line tool.ergo:104:24*/ Direct0 func(*Env, text_1, []MachineView) text_1
-				/*line tool.ergo:104:24*/ Read0 func(*Env, queryReader) ([]MachineView, error)
-				/*line tool.ergo:104:24*/ Read1 func(*Env, Reader_1) ([]MachineView, error)
-				/*line tool.ergo:104:24*/ Read2 func(*Env, Stream_1) ([]MachineView, error)
+				/*line tool.ergo:104:24*/ Read0 func(*Env, Replay) ([]MachineView, error)
+				/*line tool.ergo:104:24*/ Read1 func(*Env, reader) ([]MachineView, error)
+				/*line tool.ergo:104:24*/ Read2 func(*Env, queryReader) ([]MachineView, error)
+				/*line tool.ergo:104:24*/ Read3 func(*Env, Reader_1) ([]MachineView, error)
+				/*line tool.ergo:104:24*/ Read4 func(*Env, Stream_1) ([]MachineView, error)
 				/*line tool.ergo:104:24*/ Absent func([]MachineView) bool
 				/*line tool.ergo:104:24*/ Empty []MachineView
 				/*line tool.ergo:104:24*/
 			}
 			/*line tool.ergo:104:24*/
 		}{Enc: func(e *Env, w Writer_1, v_9 []MachineView) (struct{}, error) {
-			/*line tool.ergo:104:24*/ ergoEncodeSlice_18(e, w, v_9)
+			/*line tool.ergo:104:24*/ ergoEncodeSlice_19(e, w, v_9)
 			/*line tool.ergo:104:24*/ return struct{}{}, nil
 			/*line tool.ergo:104:24*/
 		}, Dec: func(e_1 *Env, r Reader_2) ([]MachineView, error) {
-			/*line tool.ergo:104:24*/ x, err_2 := ergoDecodeSlice_18(e_1, r)
+			/*line tool.ergo:104:24*/ x, err_2 := ergoDecodeSlice_19(e_1, r)
 			/*line tool.ergo:104:24*/ if err_2 != nil {
 				/*line tool.ergo:104:24*/ return *new([]MachineView), err_2
 				/*line tool.ergo:104:24*/
 			}
 			/*line tool.ergo:104:24*/ return x, nil
 			/*line tool.ergo:104:24*/
-		}, Direct0: ergoWriteSlice_18, Read0: ergoReadSlice_18, Read1: ergoReadSlice_53, Read2: ergoReadSlice_88, Field: nil}, Codec[[]MachineView]{MaxBytes: int(1099511627776), MaxDepth: int(16)}, views)
+		}, Direct0: ergoWriteSlice_18, Read0: ergoReadSlice_19, Read1: ergoReadSlice_54, Read2: ergoReadSlice_89, Read3: ergoReadSlice_124, Read4: ergoReadSlice_159, Field: nil}, Codec[[]MachineView]{MaxBytes: int(1099511627776), MaxDepth: int(16)}, views)
 //line tool.ergo:104:3
 		return []string{"0", v_11, ""}
 		/*line tool.ergo:104:3*/
@@ -31115,16 +39075,20 @@ func askGoSlot(env *Env, rw io.ReadWriter, a ask, s0 *replyReport, s1 *replyText
 		/*line plan.ergo:51:16*/ Enc func(*Env, Writer_1, ask) (struct{}, error)
 		/*line plan.ergo:51:16*/ Dec func(*Env, Reader_2) (ask, error)
 		/*line plan.ergo:51:16*/ Direct0 func(*Env, text_1, ask) text_1
-		/*line plan.ergo:51:16*/ Read0 func(*Env, queryReader) (ask, error)
-		/*line plan.ergo:51:16*/ Read1 func(*Env, Reader_1) (ask, error)
-		/*line plan.ergo:51:16*/ Read2 func(*Env, Stream_1) (ask, error)
+		/*line plan.ergo:51:16*/ Read0 func(*Env, Replay) (ask, error)
+		/*line plan.ergo:51:16*/ Read1 func(*Env, reader) (ask, error)
+		/*line plan.ergo:51:16*/ Read2 func(*Env, queryReader) (ask, error)
+		/*line plan.ergo:51:16*/ Read3 func(*Env, Reader_1) (ask, error)
+		/*line plan.ergo:51:16*/ Read4 func(*Env, Stream_1) (ask, error)
 		/*line plan.ergo:51:16*/ Field *struct {
 			/*line plan.ergo:51:16*/ Enc func(*Env, Writer_1, ask) (struct{}, error)
 			/*line plan.ergo:51:16*/ Dec func(*Env, Reader_2) (ask, error)
 			/*line plan.ergo:51:16*/ Direct0 func(*Env, text_1, ask) text_1
-			/*line plan.ergo:51:16*/ Read0 func(*Env, queryReader) (ask, error)
-			/*line plan.ergo:51:16*/ Read1 func(*Env, Reader_1) (ask, error)
-			/*line plan.ergo:51:16*/ Read2 func(*Env, Stream_1) (ask, error)
+			/*line plan.ergo:51:16*/ Read0 func(*Env, Replay) (ask, error)
+			/*line plan.ergo:51:16*/ Read1 func(*Env, reader) (ask, error)
+			/*line plan.ergo:51:16*/ Read2 func(*Env, queryReader) (ask, error)
+			/*line plan.ergo:51:16*/ Read3 func(*Env, Reader_1) (ask, error)
+			/*line plan.ergo:51:16*/ Read4 func(*Env, Stream_1) (ask, error)
 			/*line plan.ergo:51:16*/ Absent func(ask) bool
 			/*line plan.ergo:51:16*/ Empty ask
 			/*line plan.ergo:51:16*/
@@ -31142,7 +39106,7 @@ func askGoSlot(env *Env, rw io.ReadWriter, a ask, s0 *replyReport, s1 *replyText
 		}
 		/*line plan.ergo:51:16*/ return x, nil
 		/*line plan.ergo:51:16*/
-	}, Direct0: ergoWriteask, Read0: ergoReadask, Read1: ergoReadask_1, Read2: ergoReadask_2, Field: nil}, Codec[ask]{MaxBytes: int(1099511627776), MaxDepth: int(64)}, a)
+	}, Direct0: ergoWriteask, Read0: ergoReadask, Read1: ergoReadask_1, Read2: ergoReadask_2, Read3: ergoReadask_3, Read4: ergoReadask_4, Field: nil}, Codec[ask]{MaxBytes: int(1099511627776), MaxDepth: int(64)}, a)
 //line plan.ergo:51:2
 //line plan.ergo:52:2
 //line plan.ergo:52:10
@@ -31196,16 +39160,20 @@ func askGoSlot(env *Env, rw io.ReadWriter, a ask, s0 *replyReport, s1 *replyText
 		/*line plan.ergo:66:2*/ Enc func(*Env, Writer_1, reply) (struct{}, error)
 		/*line plan.ergo:66:2*/ Dec func(*Env, Reader_2) (reply, error)
 		/*line plan.ergo:66:2*/ Direct0 func(*Env, text_1, reply) text_1
-		/*line plan.ergo:66:2*/ Read0 func(*Env, queryReader) (reply, error)
-		/*line plan.ergo:66:2*/ Read1 func(*Env, Reader_1) (reply, error)
-		/*line plan.ergo:66:2*/ Read2 func(*Env, Stream_1) (reply, error)
+		/*line plan.ergo:66:2*/ Read0 func(*Env, Replay) (reply, error)
+		/*line plan.ergo:66:2*/ Read1 func(*Env, reader) (reply, error)
+		/*line plan.ergo:66:2*/ Read2 func(*Env, queryReader) (reply, error)
+		/*line plan.ergo:66:2*/ Read3 func(*Env, Reader_1) (reply, error)
+		/*line plan.ergo:66:2*/ Read4 func(*Env, Stream_1) (reply, error)
 		/*line plan.ergo:66:2*/ Field *struct {
 			/*line plan.ergo:66:2*/ Enc func(*Env, Writer_1, reply) (struct{}, error)
 			/*line plan.ergo:66:2*/ Dec func(*Env, Reader_2) (reply, error)
 			/*line plan.ergo:66:2*/ Direct0 func(*Env, text_1, reply) text_1
-			/*line plan.ergo:66:2*/ Read0 func(*Env, queryReader) (reply, error)
-			/*line plan.ergo:66:2*/ Read1 func(*Env, Reader_1) (reply, error)
-			/*line plan.ergo:66:2*/ Read2 func(*Env, Stream_1) (reply, error)
+			/*line plan.ergo:66:2*/ Read0 func(*Env, Replay) (reply, error)
+			/*line plan.ergo:66:2*/ Read1 func(*Env, reader) (reply, error)
+			/*line plan.ergo:66:2*/ Read2 func(*Env, queryReader) (reply, error)
+			/*line plan.ergo:66:2*/ Read3 func(*Env, Reader_1) (reply, error)
+			/*line plan.ergo:66:2*/ Read4 func(*Env, Stream_1) (reply, error)
 			/*line plan.ergo:66:2*/ Absent func(reply) bool
 			/*line plan.ergo:66:2*/ Empty reply
 			/*line plan.ergo:66:2*/
@@ -31223,7 +39191,7 @@ func askGoSlot(env *Env, rw io.ReadWriter, a ask, s0 *replyReport, s1 *replyText
 		}
 		/*line plan.ergo:66:2*/ return x_1, nil
 		/*line plan.ergo:66:2*/
-	}, Direct0: ergoWritereply, Read0: ergoReadreply, Read1: ergoReadreply_1, Read2: ergoReadreply_2, Field: nil}, Codec[reply]{MaxBytes: int(1099511627776), MaxDepth: int(64)}, text_2)
+	}, Direct0: ergoWritereply, Read0: ergoReadreply, Read1: ergoReadreply_1, Read2: ergoReadreply_2, Read3: ergoReadreply_3, Read4: ergoReadreply_4, Field: nil}, Codec[reply]{MaxBytes: int(1099511627776), MaxDepth: int(64)}, text_2)
 	/*line plan.ergo:66:2*/ var v_8 reply
 	/*line plan.ergo:66:2*/ if err_4 != nil {
 		/*line plan.ergo:66:2*/ switch n := err_4.(type) {
@@ -31941,7 +39909,7 @@ func frontOf(env *Env, args []string) front {
 			/*line codecli/cli.ergo:529:3*/ err_1 := err
 //line codecli/cli.ergo:531:3
 //line codecli/cli.ergo:531:40
-			v_4 := Describe_3(err_1.(Failure_1))
+			v_4 := Describe_4(err_1.(Failure_1))
 //line codecli/cli.ergo:531:3
 			return (front{}).of1(ended{O: Output{Out: "", Err: (v_4 + "\n"), Code: int(2)}})
 			/*line codecli/cli.ergo:531:3*/
@@ -32006,16 +39974,20 @@ func Show(env *Env, o Outcome_1, asJSON bool, p Policy) Output {
 				/*line codecli/cli.ergo:363:18*/ Enc func(*Env, Writer_1, Summary) (struct{}, error)
 				/*line codecli/cli.ergo:363:18*/ Dec func(*Env, Reader_2) (Summary, error)
 				/*line codecli/cli.ergo:363:18*/ Direct0 func(*Env, text_1, Summary) text_1
-				/*line codecli/cli.ergo:363:18*/ Read0 func(*Env, queryReader) (Summary, error)
-				/*line codecli/cli.ergo:363:18*/ Read1 func(*Env, Reader_1) (Summary, error)
-				/*line codecli/cli.ergo:363:18*/ Read2 func(*Env, Stream_1) (Summary, error)
+				/*line codecli/cli.ergo:363:18*/ Read0 func(*Env, Replay) (Summary, error)
+				/*line codecli/cli.ergo:363:18*/ Read1 func(*Env, reader) (Summary, error)
+				/*line codecli/cli.ergo:363:18*/ Read2 func(*Env, queryReader) (Summary, error)
+				/*line codecli/cli.ergo:363:18*/ Read3 func(*Env, Reader_1) (Summary, error)
+				/*line codecli/cli.ergo:363:18*/ Read4 func(*Env, Stream_1) (Summary, error)
 				/*line codecli/cli.ergo:363:18*/ Field *struct {
 					/*line codecli/cli.ergo:363:18*/ Enc func(*Env, Writer_1, Summary) (struct{}, error)
 					/*line codecli/cli.ergo:363:18*/ Dec func(*Env, Reader_2) (Summary, error)
 					/*line codecli/cli.ergo:363:18*/ Direct0 func(*Env, text_1, Summary) text_1
-					/*line codecli/cli.ergo:363:18*/ Read0 func(*Env, queryReader) (Summary, error)
-					/*line codecli/cli.ergo:363:18*/ Read1 func(*Env, Reader_1) (Summary, error)
-					/*line codecli/cli.ergo:363:18*/ Read2 func(*Env, Stream_1) (Summary, error)
+					/*line codecli/cli.ergo:363:18*/ Read0 func(*Env, Replay) (Summary, error)
+					/*line codecli/cli.ergo:363:18*/ Read1 func(*Env, reader) (Summary, error)
+					/*line codecli/cli.ergo:363:18*/ Read2 func(*Env, queryReader) (Summary, error)
+					/*line codecli/cli.ergo:363:18*/ Read3 func(*Env, Reader_1) (Summary, error)
+					/*line codecli/cli.ergo:363:18*/ Read4 func(*Env, Stream_1) (Summary, error)
 					/*line codecli/cli.ergo:363:18*/ Absent func(Summary) bool
 					/*line codecli/cli.ergo:363:18*/ Empty Summary
 					/*line codecli/cli.ergo:363:18*/
@@ -32033,7 +40005,7 @@ func Show(env *Env, o Outcome_1, asJSON bool, p Policy) Output {
 				}
 				/*line codecli/cli.ergo:363:18*/ return x, nil
 				/*line codecli/cli.ergo:363:18*/
-			}, Direct0: ergoWriteSummary, Read0: ergoReadSummary, Read1: ergoReadSummary_1, Read2: ergoReadSummary_2, Field: nil}, v_4)
+			}, Direct0: ergoWriteSummary, Read0: ergoReadSummary, Read1: ergoReadSummary_1, Read2: ergoReadSummary_2, Read3: ergoReadSummary_3, Read4: ergoReadSummary_4, Field: nil}, v_4)
 //line codecli/cli.ergo:363:4
 //line codecli/cli.ergo:364:4
 			v_8 := answer(asJSON, v_7, v_7)
@@ -32049,16 +40021,20 @@ func Show(env *Env, o Outcome_1, asJSON bool, p Policy) Output {
 				/*line codecli/cli.ergo:367:18*/ Enc func(*Env, Writer_1, SymbolPage) (struct{}, error)
 				/*line codecli/cli.ergo:367:18*/ Dec func(*Env, Reader_2) (SymbolPage, error)
 				/*line codecli/cli.ergo:367:18*/ Direct0 func(*Env, text_1, SymbolPage) text_1
-				/*line codecli/cli.ergo:367:18*/ Read0 func(*Env, queryReader) (SymbolPage, error)
-				/*line codecli/cli.ergo:367:18*/ Read1 func(*Env, Reader_1) (SymbolPage, error)
-				/*line codecli/cli.ergo:367:18*/ Read2 func(*Env, Stream_1) (SymbolPage, error)
+				/*line codecli/cli.ergo:367:18*/ Read0 func(*Env, Replay) (SymbolPage, error)
+				/*line codecli/cli.ergo:367:18*/ Read1 func(*Env, reader) (SymbolPage, error)
+				/*line codecli/cli.ergo:367:18*/ Read2 func(*Env, queryReader) (SymbolPage, error)
+				/*line codecli/cli.ergo:367:18*/ Read3 func(*Env, Reader_1) (SymbolPage, error)
+				/*line codecli/cli.ergo:367:18*/ Read4 func(*Env, Stream_1) (SymbolPage, error)
 				/*line codecli/cli.ergo:367:18*/ Field *struct {
 					/*line codecli/cli.ergo:367:18*/ Enc func(*Env, Writer_1, SymbolPage) (struct{}, error)
 					/*line codecli/cli.ergo:367:18*/ Dec func(*Env, Reader_2) (SymbolPage, error)
 					/*line codecli/cli.ergo:367:18*/ Direct0 func(*Env, text_1, SymbolPage) text_1
-					/*line codecli/cli.ergo:367:18*/ Read0 func(*Env, queryReader) (SymbolPage, error)
-					/*line codecli/cli.ergo:367:18*/ Read1 func(*Env, Reader_1) (SymbolPage, error)
-					/*line codecli/cli.ergo:367:18*/ Read2 func(*Env, Stream_1) (SymbolPage, error)
+					/*line codecli/cli.ergo:367:18*/ Read0 func(*Env, Replay) (SymbolPage, error)
+					/*line codecli/cli.ergo:367:18*/ Read1 func(*Env, reader) (SymbolPage, error)
+					/*line codecli/cli.ergo:367:18*/ Read2 func(*Env, queryReader) (SymbolPage, error)
+					/*line codecli/cli.ergo:367:18*/ Read3 func(*Env, Reader_1) (SymbolPage, error)
+					/*line codecli/cli.ergo:367:18*/ Read4 func(*Env, Stream_1) (SymbolPage, error)
 					/*line codecli/cli.ergo:367:18*/ Absent func(SymbolPage) bool
 					/*line codecli/cli.ergo:367:18*/ Empty SymbolPage
 					/*line codecli/cli.ergo:367:18*/
@@ -32076,7 +40052,7 @@ func Show(env *Env, o Outcome_1, asJSON bool, p Policy) Output {
 				}
 				/*line codecli/cli.ergo:367:18*/ return x_1, nil
 				/*line codecli/cli.ergo:367:18*/
-			}, Direct0: ergoWriteSymbolPage, Read0: ergoReadSymbolPage, Read1: ergoReadSymbolPage_1, Read2: ergoReadSymbolPage_2, Field: nil}, v_9)
+			}, Direct0: ergoWriteSymbolPage, Read0: ergoReadSymbolPage, Read1: ergoReadSymbolPage_1, Read2: ergoReadSymbolPage_2, Read3: ergoReadSymbolPage_3, Read4: ergoReadSymbolPage_4, Field: nil}, v_9)
 //line codecli/cli.ergo:367:4
 //line codecli/cli.ergo:368:4
 			v_13 := answer(asJSON, v_12, v_12)
@@ -32092,16 +40068,20 @@ func Show(env *Env, o Outcome_1, asJSON bool, p Policy) Output {
 				/*line codecli/cli.ergo:371:18*/ Enc func(*Env, Writer_1, Decl) (struct{}, error)
 				/*line codecli/cli.ergo:371:18*/ Dec func(*Env, Reader_2) (Decl, error)
 				/*line codecli/cli.ergo:371:18*/ Direct0 func(*Env, text_1, Decl) text_1
-				/*line codecli/cli.ergo:371:18*/ Read0 func(*Env, queryReader) (Decl, error)
-				/*line codecli/cli.ergo:371:18*/ Read1 func(*Env, Reader_1) (Decl, error)
-				/*line codecli/cli.ergo:371:18*/ Read2 func(*Env, Stream_1) (Decl, error)
+				/*line codecli/cli.ergo:371:18*/ Read0 func(*Env, Replay) (Decl, error)
+				/*line codecli/cli.ergo:371:18*/ Read1 func(*Env, reader) (Decl, error)
+				/*line codecli/cli.ergo:371:18*/ Read2 func(*Env, queryReader) (Decl, error)
+				/*line codecli/cli.ergo:371:18*/ Read3 func(*Env, Reader_1) (Decl, error)
+				/*line codecli/cli.ergo:371:18*/ Read4 func(*Env, Stream_1) (Decl, error)
 				/*line codecli/cli.ergo:371:18*/ Field *struct {
 					/*line codecli/cli.ergo:371:18*/ Enc func(*Env, Writer_1, Decl) (struct{}, error)
 					/*line codecli/cli.ergo:371:18*/ Dec func(*Env, Reader_2) (Decl, error)
 					/*line codecli/cli.ergo:371:18*/ Direct0 func(*Env, text_1, Decl) text_1
-					/*line codecli/cli.ergo:371:18*/ Read0 func(*Env, queryReader) (Decl, error)
-					/*line codecli/cli.ergo:371:18*/ Read1 func(*Env, Reader_1) (Decl, error)
-					/*line codecli/cli.ergo:371:18*/ Read2 func(*Env, Stream_1) (Decl, error)
+					/*line codecli/cli.ergo:371:18*/ Read0 func(*Env, Replay) (Decl, error)
+					/*line codecli/cli.ergo:371:18*/ Read1 func(*Env, reader) (Decl, error)
+					/*line codecli/cli.ergo:371:18*/ Read2 func(*Env, queryReader) (Decl, error)
+					/*line codecli/cli.ergo:371:18*/ Read3 func(*Env, Reader_1) (Decl, error)
+					/*line codecli/cli.ergo:371:18*/ Read4 func(*Env, Stream_1) (Decl, error)
 					/*line codecli/cli.ergo:371:18*/ Absent func(Decl) bool
 					/*line codecli/cli.ergo:371:18*/ Empty Decl
 					/*line codecli/cli.ergo:371:18*/
@@ -32119,7 +40099,7 @@ func Show(env *Env, o Outcome_1, asJSON bool, p Policy) Output {
 				}
 				/*line codecli/cli.ergo:371:18*/ return x_2, nil
 				/*line codecli/cli.ergo:371:18*/
-			}, Direct0: ergoWriteDecl, Read0: ergoReadDecl, Read1: ergoReadDecl_1, Read2: ergoReadDecl_2, Field: nil}, v_14)
+			}, Direct0: ergoWriteDecl, Read0: ergoReadDecl, Read1: ergoReadDecl_1, Read2: ergoReadDecl_2, Read3: ergoReadDecl_3, Read4: ergoReadDecl_4, Field: nil}, v_14)
 //line codecli/cli.ergo:371:4
 //line codecli/cli.ergo:372:4
 			v_18 := answer(asJSON, v_17, v_17)
@@ -32135,16 +40115,20 @@ func Show(env *Env, o Outcome_1, asJSON bool, p Policy) Output {
 				/*line codecli/cli.ergo:375:18*/ Enc func(*Env, Writer_1, SitePage) (struct{}, error)
 				/*line codecli/cli.ergo:375:18*/ Dec func(*Env, Reader_2) (SitePage, error)
 				/*line codecli/cli.ergo:375:18*/ Direct0 func(*Env, text_1, SitePage) text_1
-				/*line codecli/cli.ergo:375:18*/ Read0 func(*Env, queryReader) (SitePage, error)
-				/*line codecli/cli.ergo:375:18*/ Read1 func(*Env, Reader_1) (SitePage, error)
-				/*line codecli/cli.ergo:375:18*/ Read2 func(*Env, Stream_1) (SitePage, error)
+				/*line codecli/cli.ergo:375:18*/ Read0 func(*Env, Replay) (SitePage, error)
+				/*line codecli/cli.ergo:375:18*/ Read1 func(*Env, reader) (SitePage, error)
+				/*line codecli/cli.ergo:375:18*/ Read2 func(*Env, queryReader) (SitePage, error)
+				/*line codecli/cli.ergo:375:18*/ Read3 func(*Env, Reader_1) (SitePage, error)
+				/*line codecli/cli.ergo:375:18*/ Read4 func(*Env, Stream_1) (SitePage, error)
 				/*line codecli/cli.ergo:375:18*/ Field *struct {
 					/*line codecli/cli.ergo:375:18*/ Enc func(*Env, Writer_1, SitePage) (struct{}, error)
 					/*line codecli/cli.ergo:375:18*/ Dec func(*Env, Reader_2) (SitePage, error)
 					/*line codecli/cli.ergo:375:18*/ Direct0 func(*Env, text_1, SitePage) text_1
-					/*line codecli/cli.ergo:375:18*/ Read0 func(*Env, queryReader) (SitePage, error)
-					/*line codecli/cli.ergo:375:18*/ Read1 func(*Env, Reader_1) (SitePage, error)
-					/*line codecli/cli.ergo:375:18*/ Read2 func(*Env, Stream_1) (SitePage, error)
+					/*line codecli/cli.ergo:375:18*/ Read0 func(*Env, Replay) (SitePage, error)
+					/*line codecli/cli.ergo:375:18*/ Read1 func(*Env, reader) (SitePage, error)
+					/*line codecli/cli.ergo:375:18*/ Read2 func(*Env, queryReader) (SitePage, error)
+					/*line codecli/cli.ergo:375:18*/ Read3 func(*Env, Reader_1) (SitePage, error)
+					/*line codecli/cli.ergo:375:18*/ Read4 func(*Env, Stream_1) (SitePage, error)
 					/*line codecli/cli.ergo:375:18*/ Absent func(SitePage) bool
 					/*line codecli/cli.ergo:375:18*/ Empty SitePage
 					/*line codecli/cli.ergo:375:18*/
@@ -32162,7 +40146,7 @@ func Show(env *Env, o Outcome_1, asJSON bool, p Policy) Output {
 				}
 				/*line codecli/cli.ergo:375:18*/ return x_3, nil
 				/*line codecli/cli.ergo:375:18*/
-			}, Direct0: ergoWriteSitePage, Read0: ergoReadSitePage, Read1: ergoReadSitePage_1, Read2: ergoReadSitePage_2, Field: nil}, v_19)
+			}, Direct0: ergoWriteSitePage, Read0: ergoReadSitePage, Read1: ergoReadSitePage_1, Read2: ergoReadSitePage_2, Read3: ergoReadSitePage_3, Read4: ergoReadSitePage_4, Field: nil}, v_19)
 //line codecli/cli.ergo:375:4
 //line codecli/cli.ergo:376:4
 			v_23 := answer(asJSON, v_22, v_22)
@@ -32178,16 +40162,20 @@ func Show(env *Env, o Outcome_1, asJSON bool, p Policy) Output {
 				/*line codecli/cli.ergo:379:18*/ Enc func(*Env, Writer_1, CallPage) (struct{}, error)
 				/*line codecli/cli.ergo:379:18*/ Dec func(*Env, Reader_2) (CallPage, error)
 				/*line codecli/cli.ergo:379:18*/ Direct0 func(*Env, text_1, CallPage) text_1
-				/*line codecli/cli.ergo:379:18*/ Read0 func(*Env, queryReader) (CallPage, error)
-				/*line codecli/cli.ergo:379:18*/ Read1 func(*Env, Reader_1) (CallPage, error)
-				/*line codecli/cli.ergo:379:18*/ Read2 func(*Env, Stream_1) (CallPage, error)
+				/*line codecli/cli.ergo:379:18*/ Read0 func(*Env, Replay) (CallPage, error)
+				/*line codecli/cli.ergo:379:18*/ Read1 func(*Env, reader) (CallPage, error)
+				/*line codecli/cli.ergo:379:18*/ Read2 func(*Env, queryReader) (CallPage, error)
+				/*line codecli/cli.ergo:379:18*/ Read3 func(*Env, Reader_1) (CallPage, error)
+				/*line codecli/cli.ergo:379:18*/ Read4 func(*Env, Stream_1) (CallPage, error)
 				/*line codecli/cli.ergo:379:18*/ Field *struct {
 					/*line codecli/cli.ergo:379:18*/ Enc func(*Env, Writer_1, CallPage) (struct{}, error)
 					/*line codecli/cli.ergo:379:18*/ Dec func(*Env, Reader_2) (CallPage, error)
 					/*line codecli/cli.ergo:379:18*/ Direct0 func(*Env, text_1, CallPage) text_1
-					/*line codecli/cli.ergo:379:18*/ Read0 func(*Env, queryReader) (CallPage, error)
-					/*line codecli/cli.ergo:379:18*/ Read1 func(*Env, Reader_1) (CallPage, error)
-					/*line codecli/cli.ergo:379:18*/ Read2 func(*Env, Stream_1) (CallPage, error)
+					/*line codecli/cli.ergo:379:18*/ Read0 func(*Env, Replay) (CallPage, error)
+					/*line codecli/cli.ergo:379:18*/ Read1 func(*Env, reader) (CallPage, error)
+					/*line codecli/cli.ergo:379:18*/ Read2 func(*Env, queryReader) (CallPage, error)
+					/*line codecli/cli.ergo:379:18*/ Read3 func(*Env, Reader_1) (CallPage, error)
+					/*line codecli/cli.ergo:379:18*/ Read4 func(*Env, Stream_1) (CallPage, error)
 					/*line codecli/cli.ergo:379:18*/ Absent func(CallPage) bool
 					/*line codecli/cli.ergo:379:18*/ Empty CallPage
 					/*line codecli/cli.ergo:379:18*/
@@ -32205,7 +40193,7 @@ func Show(env *Env, o Outcome_1, asJSON bool, p Policy) Output {
 				}
 				/*line codecli/cli.ergo:379:18*/ return x_4, nil
 				/*line codecli/cli.ergo:379:18*/
-			}, Direct0: ergoWriteCallPage, Read0: ergoReadCallPage, Read1: ergoReadCallPage_1, Read2: ergoReadCallPage_2, Field: nil}, v_24)
+			}, Direct0: ergoWriteCallPage, Read0: ergoReadCallPage, Read1: ergoReadCallPage_1, Read2: ergoReadCallPage_2, Read3: ergoReadCallPage_3, Read4: ergoReadCallPage_4, Field: nil}, v_24)
 //line codecli/cli.ergo:379:4
 //line codecli/cli.ergo:380:4
 			v_28 := answer(asJSON, v_27, v_27)
@@ -32221,16 +40209,20 @@ func Show(env *Env, o Outcome_1, asJSON bool, p Policy) Output {
 				/*line codecli/cli.ergo:383:18*/ Enc func(*Env, Writer_1, ApiView) (struct{}, error)
 				/*line codecli/cli.ergo:383:18*/ Dec func(*Env, Reader_2) (ApiView, error)
 				/*line codecli/cli.ergo:383:18*/ Direct0 func(*Env, text_1, ApiView) text_1
-				/*line codecli/cli.ergo:383:18*/ Read0 func(*Env, queryReader) (ApiView, error)
-				/*line codecli/cli.ergo:383:18*/ Read1 func(*Env, Reader_1) (ApiView, error)
-				/*line codecli/cli.ergo:383:18*/ Read2 func(*Env, Stream_1) (ApiView, error)
+				/*line codecli/cli.ergo:383:18*/ Read0 func(*Env, Replay) (ApiView, error)
+				/*line codecli/cli.ergo:383:18*/ Read1 func(*Env, reader) (ApiView, error)
+				/*line codecli/cli.ergo:383:18*/ Read2 func(*Env, queryReader) (ApiView, error)
+				/*line codecli/cli.ergo:383:18*/ Read3 func(*Env, Reader_1) (ApiView, error)
+				/*line codecli/cli.ergo:383:18*/ Read4 func(*Env, Stream_1) (ApiView, error)
 				/*line codecli/cli.ergo:383:18*/ Field *struct {
 					/*line codecli/cli.ergo:383:18*/ Enc func(*Env, Writer_1, ApiView) (struct{}, error)
 					/*line codecli/cli.ergo:383:18*/ Dec func(*Env, Reader_2) (ApiView, error)
 					/*line codecli/cli.ergo:383:18*/ Direct0 func(*Env, text_1, ApiView) text_1
-					/*line codecli/cli.ergo:383:18*/ Read0 func(*Env, queryReader) (ApiView, error)
-					/*line codecli/cli.ergo:383:18*/ Read1 func(*Env, Reader_1) (ApiView, error)
-					/*line codecli/cli.ergo:383:18*/ Read2 func(*Env, Stream_1) (ApiView, error)
+					/*line codecli/cli.ergo:383:18*/ Read0 func(*Env, Replay) (ApiView, error)
+					/*line codecli/cli.ergo:383:18*/ Read1 func(*Env, reader) (ApiView, error)
+					/*line codecli/cli.ergo:383:18*/ Read2 func(*Env, queryReader) (ApiView, error)
+					/*line codecli/cli.ergo:383:18*/ Read3 func(*Env, Reader_1) (ApiView, error)
+					/*line codecli/cli.ergo:383:18*/ Read4 func(*Env, Stream_1) (ApiView, error)
 					/*line codecli/cli.ergo:383:18*/ Absent func(ApiView) bool
 					/*line codecli/cli.ergo:383:18*/ Empty ApiView
 					/*line codecli/cli.ergo:383:18*/
@@ -32248,7 +40240,7 @@ func Show(env *Env, o Outcome_1, asJSON bool, p Policy) Output {
 				}
 				/*line codecli/cli.ergo:383:18*/ return x_5, nil
 				/*line codecli/cli.ergo:383:18*/
-			}, Direct0: ergoWriteApiView, Read0: ergoReadApiView, Read1: ergoReadApiView_1, Read2: ergoReadApiView_2, Field: nil}, v_29)
+			}, Direct0: ergoWriteApiView, Read0: ergoReadApiView, Read1: ergoReadApiView_1, Read2: ergoReadApiView_2, Read3: ergoReadApiView_3, Read4: ergoReadApiView_4, Field: nil}, v_29)
 //line codecli/cli.ergo:383:4
 //line codecli/cli.ergo:384:4
 			v_33 := answer(asJSON, v_32, v_32)
@@ -32264,16 +40256,20 @@ func Show(env *Env, o Outcome_1, asJSON bool, p Policy) Output {
 				/*line codecli/cli.ergo:387:18*/ Enc func(*Env, Writer_1, ReachPage) (struct{}, error)
 				/*line codecli/cli.ergo:387:18*/ Dec func(*Env, Reader_2) (ReachPage, error)
 				/*line codecli/cli.ergo:387:18*/ Direct0 func(*Env, text_1, ReachPage) text_1
-				/*line codecli/cli.ergo:387:18*/ Read0 func(*Env, queryReader) (ReachPage, error)
-				/*line codecli/cli.ergo:387:18*/ Read1 func(*Env, Reader_1) (ReachPage, error)
-				/*line codecli/cli.ergo:387:18*/ Read2 func(*Env, Stream_1) (ReachPage, error)
+				/*line codecli/cli.ergo:387:18*/ Read0 func(*Env, Replay) (ReachPage, error)
+				/*line codecli/cli.ergo:387:18*/ Read1 func(*Env, reader) (ReachPage, error)
+				/*line codecli/cli.ergo:387:18*/ Read2 func(*Env, queryReader) (ReachPage, error)
+				/*line codecli/cli.ergo:387:18*/ Read3 func(*Env, Reader_1) (ReachPage, error)
+				/*line codecli/cli.ergo:387:18*/ Read4 func(*Env, Stream_1) (ReachPage, error)
 				/*line codecli/cli.ergo:387:18*/ Field *struct {
 					/*line codecli/cli.ergo:387:18*/ Enc func(*Env, Writer_1, ReachPage) (struct{}, error)
 					/*line codecli/cli.ergo:387:18*/ Dec func(*Env, Reader_2) (ReachPage, error)
 					/*line codecli/cli.ergo:387:18*/ Direct0 func(*Env, text_1, ReachPage) text_1
-					/*line codecli/cli.ergo:387:18*/ Read0 func(*Env, queryReader) (ReachPage, error)
-					/*line codecli/cli.ergo:387:18*/ Read1 func(*Env, Reader_1) (ReachPage, error)
-					/*line codecli/cli.ergo:387:18*/ Read2 func(*Env, Stream_1) (ReachPage, error)
+					/*line codecli/cli.ergo:387:18*/ Read0 func(*Env, Replay) (ReachPage, error)
+					/*line codecli/cli.ergo:387:18*/ Read1 func(*Env, reader) (ReachPage, error)
+					/*line codecli/cli.ergo:387:18*/ Read2 func(*Env, queryReader) (ReachPage, error)
+					/*line codecli/cli.ergo:387:18*/ Read3 func(*Env, Reader_1) (ReachPage, error)
+					/*line codecli/cli.ergo:387:18*/ Read4 func(*Env, Stream_1) (ReachPage, error)
 					/*line codecli/cli.ergo:387:18*/ Absent func(ReachPage) bool
 					/*line codecli/cli.ergo:387:18*/ Empty ReachPage
 					/*line codecli/cli.ergo:387:18*/
@@ -32291,7 +40287,7 @@ func Show(env *Env, o Outcome_1, asJSON bool, p Policy) Output {
 				}
 				/*line codecli/cli.ergo:387:18*/ return x_6, nil
 				/*line codecli/cli.ergo:387:18*/
-			}, Direct0: ergoWriteReachPage, Read0: ergoReadReachPage, Read1: ergoReadReachPage_1, Read2: ergoReadReachPage_2, Field: nil}, v_34)
+			}, Direct0: ergoWriteReachPage, Read0: ergoReadReachPage, Read1: ergoReadReachPage_1, Read2: ergoReadReachPage_2, Read3: ergoReadReachPage_3, Read4: ergoReadReachPage_4, Field: nil}, v_34)
 //line codecli/cli.ergo:387:4
 //line codecli/cli.ergo:388:4
 			v_38 := answer(asJSON, v_37, v_37)
@@ -32307,16 +40303,20 @@ func Show(env *Env, o Outcome_1, asJSON bool, p Policy) Output {
 				/*line codecli/cli.ergo:391:18*/ Enc func(*Env, Writer_1, MachineView) (struct{}, error)
 				/*line codecli/cli.ergo:391:18*/ Dec func(*Env, Reader_2) (MachineView, error)
 				/*line codecli/cli.ergo:391:18*/ Direct0 func(*Env, text_1, MachineView) text_1
-				/*line codecli/cli.ergo:391:18*/ Read0 func(*Env, queryReader) (MachineView, error)
-				/*line codecli/cli.ergo:391:18*/ Read1 func(*Env, Reader_1) (MachineView, error)
-				/*line codecli/cli.ergo:391:18*/ Read2 func(*Env, Stream_1) (MachineView, error)
+				/*line codecli/cli.ergo:391:18*/ Read0 func(*Env, Replay) (MachineView, error)
+				/*line codecli/cli.ergo:391:18*/ Read1 func(*Env, reader) (MachineView, error)
+				/*line codecli/cli.ergo:391:18*/ Read2 func(*Env, queryReader) (MachineView, error)
+				/*line codecli/cli.ergo:391:18*/ Read3 func(*Env, Reader_1) (MachineView, error)
+				/*line codecli/cli.ergo:391:18*/ Read4 func(*Env, Stream_1) (MachineView, error)
 				/*line codecli/cli.ergo:391:18*/ Field *struct {
 					/*line codecli/cli.ergo:391:18*/ Enc func(*Env, Writer_1, MachineView) (struct{}, error)
 					/*line codecli/cli.ergo:391:18*/ Dec func(*Env, Reader_2) (MachineView, error)
 					/*line codecli/cli.ergo:391:18*/ Direct0 func(*Env, text_1, MachineView) text_1
-					/*line codecli/cli.ergo:391:18*/ Read0 func(*Env, queryReader) (MachineView, error)
-					/*line codecli/cli.ergo:391:18*/ Read1 func(*Env, Reader_1) (MachineView, error)
-					/*line codecli/cli.ergo:391:18*/ Read2 func(*Env, Stream_1) (MachineView, error)
+					/*line codecli/cli.ergo:391:18*/ Read0 func(*Env, Replay) (MachineView, error)
+					/*line codecli/cli.ergo:391:18*/ Read1 func(*Env, reader) (MachineView, error)
+					/*line codecli/cli.ergo:391:18*/ Read2 func(*Env, queryReader) (MachineView, error)
+					/*line codecli/cli.ergo:391:18*/ Read3 func(*Env, Reader_1) (MachineView, error)
+					/*line codecli/cli.ergo:391:18*/ Read4 func(*Env, Stream_1) (MachineView, error)
 					/*line codecli/cli.ergo:391:18*/ Absent func(MachineView) bool
 					/*line codecli/cli.ergo:391:18*/ Empty MachineView
 					/*line codecli/cli.ergo:391:18*/
@@ -32334,7 +40334,7 @@ func Show(env *Env, o Outcome_1, asJSON bool, p Policy) Output {
 				}
 				/*line codecli/cli.ergo:391:18*/ return x_7, nil
 				/*line codecli/cli.ergo:391:18*/
-			}, Direct0: ergoWriteMachineView, Read0: ergoReadMachineView, Read1: ergoReadMachineView_1, Read2: ergoReadMachineView_2, Field: nil}, v_39)
+			}, Direct0: ergoWriteMachineView, Read0: ergoReadMachineView, Read1: ergoReadMachineView_1, Read2: ergoReadMachineView_2, Read3: ergoReadMachineView_3, Read4: ergoReadMachineView_4, Field: nil}, v_39)
 //line codecli/cli.ergo:391:4
 //line codecli/cli.ergo:392:4
 			v_43 := answer(asJSON, v_42, v_42)
@@ -32364,16 +40364,20 @@ func Show(env *Env, o Outcome_1, asJSON bool, p Policy) Output {
 				/*line codecli/cli.ergo:398:42*/ Enc func(*Env, Writer_1, NoSymbol) (struct{}, error)
 				/*line codecli/cli.ergo:398:42*/ Dec func(*Env, Reader_2) (NoSymbol, error)
 				/*line codecli/cli.ergo:398:42*/ Direct0 func(*Env, text_1, NoSymbol) text_1
-				/*line codecli/cli.ergo:398:42*/ Read0 func(*Env, queryReader) (NoSymbol, error)
-				/*line codecli/cli.ergo:398:42*/ Read1 func(*Env, Reader_1) (NoSymbol, error)
-				/*line codecli/cli.ergo:398:42*/ Read2 func(*Env, Stream_1) (NoSymbol, error)
+				/*line codecli/cli.ergo:398:42*/ Read0 func(*Env, Replay) (NoSymbol, error)
+				/*line codecli/cli.ergo:398:42*/ Read1 func(*Env, reader) (NoSymbol, error)
+				/*line codecli/cli.ergo:398:42*/ Read2 func(*Env, queryReader) (NoSymbol, error)
+				/*line codecli/cli.ergo:398:42*/ Read3 func(*Env, Reader_1) (NoSymbol, error)
+				/*line codecli/cli.ergo:398:42*/ Read4 func(*Env, Stream_1) (NoSymbol, error)
 				/*line codecli/cli.ergo:398:42*/ Field *struct {
 					/*line codecli/cli.ergo:398:42*/ Enc func(*Env, Writer_1, NoSymbol) (struct{}, error)
 					/*line codecli/cli.ergo:398:42*/ Dec func(*Env, Reader_2) (NoSymbol, error)
 					/*line codecli/cli.ergo:398:42*/ Direct0 func(*Env, text_1, NoSymbol) text_1
-					/*line codecli/cli.ergo:398:42*/ Read0 func(*Env, queryReader) (NoSymbol, error)
-					/*line codecli/cli.ergo:398:42*/ Read1 func(*Env, Reader_1) (NoSymbol, error)
-					/*line codecli/cli.ergo:398:42*/ Read2 func(*Env, Stream_1) (NoSymbol, error)
+					/*line codecli/cli.ergo:398:42*/ Read0 func(*Env, Replay) (NoSymbol, error)
+					/*line codecli/cli.ergo:398:42*/ Read1 func(*Env, reader) (NoSymbol, error)
+					/*line codecli/cli.ergo:398:42*/ Read2 func(*Env, queryReader) (NoSymbol, error)
+					/*line codecli/cli.ergo:398:42*/ Read3 func(*Env, Reader_1) (NoSymbol, error)
+					/*line codecli/cli.ergo:398:42*/ Read4 func(*Env, Stream_1) (NoSymbol, error)
 					/*line codecli/cli.ergo:398:42*/ Absent func(NoSymbol) bool
 					/*line codecli/cli.ergo:398:42*/ Empty NoSymbol
 					/*line codecli/cli.ergo:398:42*/
@@ -32391,7 +40395,7 @@ func Show(env *Env, o Outcome_1, asJSON bool, p Policy) Output {
 				}
 				/*line codecli/cli.ergo:398:42*/ return x_8, nil
 				/*line codecli/cli.ergo:398:42*/
-			}, Direct0: ergoWriteNoSymbol, Read0: ergoReadNoSymbol, Read1: ergoReadNoSymbol_1, Read2: ergoReadNoSymbol_2, Field: nil}, failure.E)
+			}, Direct0: ergoWriteNoSymbol, Read0: ergoReadNoSymbol, Read1: ergoReadNoSymbol_1, Read2: ergoReadNoSymbol_2, Read3: ergoReadNoSymbol_3, Read4: ergoReadNoSymbol_4, Field: nil}, failure.E)
 //line codecli/cli.ergo:398:4
 //line codecli/cli.ergo:398:19
 			v_49 := ergorpc.RPCTagged("NoSymbol", v_48)
@@ -32408,16 +40412,20 @@ func Show(env *Env, o Outcome_1, asJSON bool, p Policy) Output {
 				/*line codecli/cli.ergo:400:43*/ Enc func(*Env, Writer_1, Ambiguous) (struct{}, error)
 				/*line codecli/cli.ergo:400:43*/ Dec func(*Env, Reader_2) (Ambiguous, error)
 				/*line codecli/cli.ergo:400:43*/ Direct0 func(*Env, text_1, Ambiguous) text_1
-				/*line codecli/cli.ergo:400:43*/ Read0 func(*Env, queryReader) (Ambiguous, error)
-				/*line codecli/cli.ergo:400:43*/ Read1 func(*Env, Reader_1) (Ambiguous, error)
-				/*line codecli/cli.ergo:400:43*/ Read2 func(*Env, Stream_1) (Ambiguous, error)
+				/*line codecli/cli.ergo:400:43*/ Read0 func(*Env, Replay) (Ambiguous, error)
+				/*line codecli/cli.ergo:400:43*/ Read1 func(*Env, reader) (Ambiguous, error)
+				/*line codecli/cli.ergo:400:43*/ Read2 func(*Env, queryReader) (Ambiguous, error)
+				/*line codecli/cli.ergo:400:43*/ Read3 func(*Env, Reader_1) (Ambiguous, error)
+				/*line codecli/cli.ergo:400:43*/ Read4 func(*Env, Stream_1) (Ambiguous, error)
 				/*line codecli/cli.ergo:400:43*/ Field *struct {
 					/*line codecli/cli.ergo:400:43*/ Enc func(*Env, Writer_1, Ambiguous) (struct{}, error)
 					/*line codecli/cli.ergo:400:43*/ Dec func(*Env, Reader_2) (Ambiguous, error)
 					/*line codecli/cli.ergo:400:43*/ Direct0 func(*Env, text_1, Ambiguous) text_1
-					/*line codecli/cli.ergo:400:43*/ Read0 func(*Env, queryReader) (Ambiguous, error)
-					/*line codecli/cli.ergo:400:43*/ Read1 func(*Env, Reader_1) (Ambiguous, error)
-					/*line codecli/cli.ergo:400:43*/ Read2 func(*Env, Stream_1) (Ambiguous, error)
+					/*line codecli/cli.ergo:400:43*/ Read0 func(*Env, Replay) (Ambiguous, error)
+					/*line codecli/cli.ergo:400:43*/ Read1 func(*Env, reader) (Ambiguous, error)
+					/*line codecli/cli.ergo:400:43*/ Read2 func(*Env, queryReader) (Ambiguous, error)
+					/*line codecli/cli.ergo:400:43*/ Read3 func(*Env, Reader_1) (Ambiguous, error)
+					/*line codecli/cli.ergo:400:43*/ Read4 func(*Env, Stream_1) (Ambiguous, error)
 					/*line codecli/cli.ergo:400:43*/ Absent func(Ambiguous) bool
 					/*line codecli/cli.ergo:400:43*/ Empty Ambiguous
 					/*line codecli/cli.ergo:400:43*/
@@ -32435,7 +40443,7 @@ func Show(env *Env, o Outcome_1, asJSON bool, p Policy) Output {
 				}
 				/*line codecli/cli.ergo:400:43*/ return x_9, nil
 				/*line codecli/cli.ergo:400:43*/
-			}, Direct0: ergoWriteAmbiguous, Read0: ergoReadAmbiguous, Read1: ergoReadAmbiguous_1, Read2: ergoReadAmbiguous_2, Field: nil}, failure_1.E)
+			}, Direct0: ergoWriteAmbiguous, Read0: ergoReadAmbiguous, Read1: ergoReadAmbiguous_1, Read2: ergoReadAmbiguous_2, Read3: ergoReadAmbiguous_3, Read4: ergoReadAmbiguous_4, Field: nil}, failure_1.E)
 //line codecli/cli.ergo:400:4
 //line codecli/cli.ergo:400:19
 			v_54 := ergorpc.RPCTagged("Ambiguous", v_53)
@@ -32452,16 +40460,20 @@ func Show(env *Env, o Outcome_1, asJSON bool, p Policy) Output {
 				/*line codecli/cli.ergo:402:45*/ Enc func(*Env, Writer_1, NotCallable) (struct{}, error)
 				/*line codecli/cli.ergo:402:45*/ Dec func(*Env, Reader_2) (NotCallable, error)
 				/*line codecli/cli.ergo:402:45*/ Direct0 func(*Env, text_1, NotCallable) text_1
-				/*line codecli/cli.ergo:402:45*/ Read0 func(*Env, queryReader) (NotCallable, error)
-				/*line codecli/cli.ergo:402:45*/ Read1 func(*Env, Reader_1) (NotCallable, error)
-				/*line codecli/cli.ergo:402:45*/ Read2 func(*Env, Stream_1) (NotCallable, error)
+				/*line codecli/cli.ergo:402:45*/ Read0 func(*Env, Replay) (NotCallable, error)
+				/*line codecli/cli.ergo:402:45*/ Read1 func(*Env, reader) (NotCallable, error)
+				/*line codecli/cli.ergo:402:45*/ Read2 func(*Env, queryReader) (NotCallable, error)
+				/*line codecli/cli.ergo:402:45*/ Read3 func(*Env, Reader_1) (NotCallable, error)
+				/*line codecli/cli.ergo:402:45*/ Read4 func(*Env, Stream_1) (NotCallable, error)
 				/*line codecli/cli.ergo:402:45*/ Field *struct {
 					/*line codecli/cli.ergo:402:45*/ Enc func(*Env, Writer_1, NotCallable) (struct{}, error)
 					/*line codecli/cli.ergo:402:45*/ Dec func(*Env, Reader_2) (NotCallable, error)
 					/*line codecli/cli.ergo:402:45*/ Direct0 func(*Env, text_1, NotCallable) text_1
-					/*line codecli/cli.ergo:402:45*/ Read0 func(*Env, queryReader) (NotCallable, error)
-					/*line codecli/cli.ergo:402:45*/ Read1 func(*Env, Reader_1) (NotCallable, error)
-					/*line codecli/cli.ergo:402:45*/ Read2 func(*Env, Stream_1) (NotCallable, error)
+					/*line codecli/cli.ergo:402:45*/ Read0 func(*Env, Replay) (NotCallable, error)
+					/*line codecli/cli.ergo:402:45*/ Read1 func(*Env, reader) (NotCallable, error)
+					/*line codecli/cli.ergo:402:45*/ Read2 func(*Env, queryReader) (NotCallable, error)
+					/*line codecli/cli.ergo:402:45*/ Read3 func(*Env, Reader_1) (NotCallable, error)
+					/*line codecli/cli.ergo:402:45*/ Read4 func(*Env, Stream_1) (NotCallable, error)
 					/*line codecli/cli.ergo:402:45*/ Absent func(NotCallable) bool
 					/*line codecli/cli.ergo:402:45*/ Empty NotCallable
 					/*line codecli/cli.ergo:402:45*/
@@ -32479,7 +40491,7 @@ func Show(env *Env, o Outcome_1, asJSON bool, p Policy) Output {
 				}
 				/*line codecli/cli.ergo:402:45*/ return x_10, nil
 				/*line codecli/cli.ergo:402:45*/
-			}, Direct0: ergoWriteNotCallable, Read0: ergoReadNotCallable, Read1: ergoReadNotCallable_1, Read2: ergoReadNotCallable_2, Field: nil}, failure_2.E)
+			}, Direct0: ergoWriteNotCallable, Read0: ergoReadNotCallable, Read1: ergoReadNotCallable_1, Read2: ergoReadNotCallable_2, Read3: ergoReadNotCallable_3, Read4: ergoReadNotCallable_4, Field: nil}, failure_2.E)
 //line codecli/cli.ergo:402:4
 //line codecli/cli.ergo:402:19
 			v_59 := ergorpc.RPCTagged("NotCallable", v_58)
@@ -32496,16 +40508,20 @@ func Show(env *Env, o Outcome_1, asJSON bool, p Policy) Output {
 				/*line codecli/cli.ergo:404:43*/ Enc func(*Env, Writer_1, NoPackage) (struct{}, error)
 				/*line codecli/cli.ergo:404:43*/ Dec func(*Env, Reader_2) (NoPackage, error)
 				/*line codecli/cli.ergo:404:43*/ Direct0 func(*Env, text_1, NoPackage) text_1
-				/*line codecli/cli.ergo:404:43*/ Read0 func(*Env, queryReader) (NoPackage, error)
-				/*line codecli/cli.ergo:404:43*/ Read1 func(*Env, Reader_1) (NoPackage, error)
-				/*line codecli/cli.ergo:404:43*/ Read2 func(*Env, Stream_1) (NoPackage, error)
+				/*line codecli/cli.ergo:404:43*/ Read0 func(*Env, Replay) (NoPackage, error)
+				/*line codecli/cli.ergo:404:43*/ Read1 func(*Env, reader) (NoPackage, error)
+				/*line codecli/cli.ergo:404:43*/ Read2 func(*Env, queryReader) (NoPackage, error)
+				/*line codecli/cli.ergo:404:43*/ Read3 func(*Env, Reader_1) (NoPackage, error)
+				/*line codecli/cli.ergo:404:43*/ Read4 func(*Env, Stream_1) (NoPackage, error)
 				/*line codecli/cli.ergo:404:43*/ Field *struct {
 					/*line codecli/cli.ergo:404:43*/ Enc func(*Env, Writer_1, NoPackage) (struct{}, error)
 					/*line codecli/cli.ergo:404:43*/ Dec func(*Env, Reader_2) (NoPackage, error)
 					/*line codecli/cli.ergo:404:43*/ Direct0 func(*Env, text_1, NoPackage) text_1
-					/*line codecli/cli.ergo:404:43*/ Read0 func(*Env, queryReader) (NoPackage, error)
-					/*line codecli/cli.ergo:404:43*/ Read1 func(*Env, Reader_1) (NoPackage, error)
-					/*line codecli/cli.ergo:404:43*/ Read2 func(*Env, Stream_1) (NoPackage, error)
+					/*line codecli/cli.ergo:404:43*/ Read0 func(*Env, Replay) (NoPackage, error)
+					/*line codecli/cli.ergo:404:43*/ Read1 func(*Env, reader) (NoPackage, error)
+					/*line codecli/cli.ergo:404:43*/ Read2 func(*Env, queryReader) (NoPackage, error)
+					/*line codecli/cli.ergo:404:43*/ Read3 func(*Env, Reader_1) (NoPackage, error)
+					/*line codecli/cli.ergo:404:43*/ Read4 func(*Env, Stream_1) (NoPackage, error)
 					/*line codecli/cli.ergo:404:43*/ Absent func(NoPackage) bool
 					/*line codecli/cli.ergo:404:43*/ Empty NoPackage
 					/*line codecli/cli.ergo:404:43*/
@@ -32523,7 +40539,7 @@ func Show(env *Env, o Outcome_1, asJSON bool, p Policy) Output {
 				}
 				/*line codecli/cli.ergo:404:43*/ return x_11, nil
 				/*line codecli/cli.ergo:404:43*/
-			}, Direct0: ergoWriteNoPackage, Read0: ergoReadNoPackage, Read1: ergoReadNoPackage_1, Read2: ergoReadNoPackage_2, Field: nil}, failure_3.E)
+			}, Direct0: ergoWriteNoPackage, Read0: ergoReadNoPackage, Read1: ergoReadNoPackage_1, Read2: ergoReadNoPackage_2, Read3: ergoReadNoPackage_3, Read4: ergoReadNoPackage_4, Field: nil}, failure_3.E)
 //line codecli/cli.ergo:404:4
 //line codecli/cli.ergo:404:19
 			v_64 := ergorpc.RPCTagged("NoPackage", v_63)
@@ -32540,16 +40556,20 @@ func Show(env *Env, o Outcome_1, asJSON bool, p Policy) Output {
 				/*line codecli/cli.ergo:406:44*/ Enc func(*Env, Writer_1, NotMachine) (struct{}, error)
 				/*line codecli/cli.ergo:406:44*/ Dec func(*Env, Reader_2) (NotMachine, error)
 				/*line codecli/cli.ergo:406:44*/ Direct0 func(*Env, text_1, NotMachine) text_1
-				/*line codecli/cli.ergo:406:44*/ Read0 func(*Env, queryReader) (NotMachine, error)
-				/*line codecli/cli.ergo:406:44*/ Read1 func(*Env, Reader_1) (NotMachine, error)
-				/*line codecli/cli.ergo:406:44*/ Read2 func(*Env, Stream_1) (NotMachine, error)
+				/*line codecli/cli.ergo:406:44*/ Read0 func(*Env, Replay) (NotMachine, error)
+				/*line codecli/cli.ergo:406:44*/ Read1 func(*Env, reader) (NotMachine, error)
+				/*line codecli/cli.ergo:406:44*/ Read2 func(*Env, queryReader) (NotMachine, error)
+				/*line codecli/cli.ergo:406:44*/ Read3 func(*Env, Reader_1) (NotMachine, error)
+				/*line codecli/cli.ergo:406:44*/ Read4 func(*Env, Stream_1) (NotMachine, error)
 				/*line codecli/cli.ergo:406:44*/ Field *struct {
 					/*line codecli/cli.ergo:406:44*/ Enc func(*Env, Writer_1, NotMachine) (struct{}, error)
 					/*line codecli/cli.ergo:406:44*/ Dec func(*Env, Reader_2) (NotMachine, error)
 					/*line codecli/cli.ergo:406:44*/ Direct0 func(*Env, text_1, NotMachine) text_1
-					/*line codecli/cli.ergo:406:44*/ Read0 func(*Env, queryReader) (NotMachine, error)
-					/*line codecli/cli.ergo:406:44*/ Read1 func(*Env, Reader_1) (NotMachine, error)
-					/*line codecli/cli.ergo:406:44*/ Read2 func(*Env, Stream_1) (NotMachine, error)
+					/*line codecli/cli.ergo:406:44*/ Read0 func(*Env, Replay) (NotMachine, error)
+					/*line codecli/cli.ergo:406:44*/ Read1 func(*Env, reader) (NotMachine, error)
+					/*line codecli/cli.ergo:406:44*/ Read2 func(*Env, queryReader) (NotMachine, error)
+					/*line codecli/cli.ergo:406:44*/ Read3 func(*Env, Reader_1) (NotMachine, error)
+					/*line codecli/cli.ergo:406:44*/ Read4 func(*Env, Stream_1) (NotMachine, error)
 					/*line codecli/cli.ergo:406:44*/ Absent func(NotMachine) bool
 					/*line codecli/cli.ergo:406:44*/ Empty NotMachine
 					/*line codecli/cli.ergo:406:44*/
@@ -32567,7 +40587,7 @@ func Show(env *Env, o Outcome_1, asJSON bool, p Policy) Output {
 				}
 				/*line codecli/cli.ergo:406:44*/ return x_12, nil
 				/*line codecli/cli.ergo:406:44*/
-			}, Direct0: ergoWriteNotMachine, Read0: ergoReadNotMachine, Read1: ergoReadNotMachine_1, Read2: ergoReadNotMachine_2, Field: nil}, failure_4.E)
+			}, Direct0: ergoWriteNotMachine, Read0: ergoReadNotMachine, Read1: ergoReadNotMachine_1, Read2: ergoReadNotMachine_2, Read3: ergoReadNotMachine_3, Read4: ergoReadNotMachine_4, Field: nil}, failure_4.E)
 //line codecli/cli.ergo:406:4
 //line codecli/cli.ergo:406:19
 			v_69 := ergorpc.RPCTagged("NotMachine", v_68)
@@ -33016,7 +41036,7 @@ func commandSymbols() Command[Request] {
 	/*line codecli/cli.ergo:43:11*/ {
 		/*line codecli/cli.ergo:43:11*/ var name string = "name"
 		/*line codecli/cli.ergo:43:11*/ var usage string = "q.Name (Option[string])"
-		/*line codecli/cli.ergo:43:11*/ v_1 := String(name, "", usage)
+		/*line codecli/cli.ergo:43:11*/ v_1 := String_3(name, "", usage)
 		/*line codecli/cli.ergo:43:11*/ v = OptionalStringFlag{base: v_1}
 		/*line codecli/cli.ergo:43:11*/
 	}
@@ -33026,7 +41046,7 @@ func commandSymbols() Command[Request] {
 	/*line codecli/cli.ergo:44:11*/ {
 		/*line codecli/cli.ergo:44:11*/ var name_1 string = "match"
 		/*line codecli/cli.ergo:44:11*/ var usage_1 string = "q.Match (Option[string])"
-		/*line codecli/cli.ergo:44:11*/ v_3 := String(name_1, "", usage_1)
+		/*line codecli/cli.ergo:44:11*/ v_3 := String_3(name_1, "", usage_1)
 		/*line codecli/cli.ergo:44:11*/ v_2 = OptionalStringFlag{base: v_3}
 		/*line codecli/cli.ergo:44:11*/
 	}
@@ -33036,7 +41056,7 @@ func commandSymbols() Command[Request] {
 	/*line codecli/cli.ergo:45:11*/ {
 		/*line codecli/cli.ergo:45:11*/ var name_2 string = "kind"
 		/*line codecli/cli.ergo:45:11*/ var usage_2 string = "q.Kind (Option[string])"
-		/*line codecli/cli.ergo:45:11*/ v_5 := String(name_2, "", usage_2)
+		/*line codecli/cli.ergo:45:11*/ v_5 := String_3(name_2, "", usage_2)
 		/*line codecli/cli.ergo:45:11*/ v_4 = OptionalStringFlag{base: v_5}
 		/*line codecli/cli.ergo:45:11*/
 	}
@@ -33046,7 +41066,7 @@ func commandSymbols() Command[Request] {
 	/*line codecli/cli.ergo:46:11*/ {
 		/*line codecli/cli.ergo:46:11*/ var name_3 string = "package"
 		/*line codecli/cli.ergo:46:11*/ var usage_3 string = "q.Package (Option[string])"
-		/*line codecli/cli.ergo:46:11*/ v_7 := String(name_3, "", usage_3)
+		/*line codecli/cli.ergo:46:11*/ v_7 := String_3(name_3, "", usage_3)
 		/*line codecli/cli.ergo:46:11*/ v_6 = OptionalStringFlag{base: v_7}
 		/*line codecli/cli.ergo:46:11*/
 	}
@@ -33056,7 +41076,7 @@ func commandSymbols() Command[Request] {
 	/*line codecli/cli.ergo:47:11*/ {
 		/*line codecli/cli.ergo:47:11*/ var name_4 string = "offset"
 		/*line codecli/cli.ergo:47:11*/ var usage_4 string = "q.Offset (Option[int])"
-		/*line codecli/cli.ergo:47:11*/ v_9 := Int(name_4, int(0), usage_4)
+		/*line codecli/cli.ergo:47:11*/ v_9 := Int_3(name_4, int(0), usage_4)
 		/*line codecli/cli.ergo:47:11*/ v_8 = OptionalIntFlag{base: v_9}
 		/*line codecli/cli.ergo:47:11*/
 	}
@@ -33066,7 +41086,7 @@ func commandSymbols() Command[Request] {
 	/*line codecli/cli.ergo:48:11*/ {
 		/*line codecli/cli.ergo:48:11*/ var name_5 string = "limit"
 		/*line codecli/cli.ergo:48:11*/ var usage_5 string = "q.Limit (Option[int])"
-		/*line codecli/cli.ergo:48:11*/ v_11 := Int(name_5, int(0), usage_5)
+		/*line codecli/cli.ergo:48:11*/ v_11 := Int_3(name_5, int(0), usage_5)
 		/*line codecli/cli.ergo:48:11*/ v_10 = OptionalIntFlag{base: v_11}
 		/*line codecli/cli.ergo:48:11*/
 	}
@@ -33185,7 +41205,7 @@ func commandReferences() Command[Request] {
 //line codecli/cli.ergo:69:2
 //line codecli/cli.ergo:70:2
 //line codecli/cli.ergo:70:11
-	v_1 := String("kinds", "", "q.Kinds ([]string)")
+	v_1 := String_3("kinds", "", "q.Kinds ([]string)")
 //line codecli/cli.ergo:70:2
 //line codecli/cli.ergo:70:11
 	v_2 := (v_1).Repeated()
@@ -33196,7 +41216,7 @@ func commandReferences() Command[Request] {
 	/*line codecli/cli.ergo:71:11*/ {
 		/*line codecli/cli.ergo:71:11*/ var name string = "offset"
 		/*line codecli/cli.ergo:71:11*/ var usage string = "q.Offset (Option[int])"
-		/*line codecli/cli.ergo:71:11*/ v_4 := Int(name, int(0), usage)
+		/*line codecli/cli.ergo:71:11*/ v_4 := Int_3(name, int(0), usage)
 		/*line codecli/cli.ergo:71:11*/ v_3 = OptionalIntFlag{base: v_4}
 		/*line codecli/cli.ergo:71:11*/
 	}
@@ -33206,7 +41226,7 @@ func commandReferences() Command[Request] {
 	/*line codecli/cli.ergo:72:11*/ {
 		/*line codecli/cli.ergo:72:11*/ var name_1 string = "limit"
 		/*line codecli/cli.ergo:72:11*/ var usage_1 string = "q.Limit (Option[int])"
-		/*line codecli/cli.ergo:72:11*/ v_6 := Int(name_1, int(0), usage_1)
+		/*line codecli/cli.ergo:72:11*/ v_6 := Int_3(name_1, int(0), usage_1)
 		/*line codecli/cli.ergo:72:11*/ v_5 = OptionalIntFlag{base: v_6}
 		/*line codecli/cli.ergo:72:11*/
 	}
@@ -33261,7 +41281,7 @@ func commandCalls() Command[Request] {
 	/*line codecli/cli.ergo:83:11*/ {
 		/*line codecli/cli.ergo:83:11*/ var name string = "direction"
 		/*line codecli/cli.ergo:83:11*/ var usage string = "q.Direction (Option[string])"
-		/*line codecli/cli.ergo:83:11*/ v_2 := String(name, "", usage)
+		/*line codecli/cli.ergo:83:11*/ v_2 := String_3(name, "", usage)
 		/*line codecli/cli.ergo:83:11*/ v_1 = OptionalStringFlag{base: v_2}
 		/*line codecli/cli.ergo:83:11*/
 	}
@@ -33271,7 +41291,7 @@ func commandCalls() Command[Request] {
 	/*line codecli/cli.ergo:84:11*/ {
 		/*line codecli/cli.ergo:84:11*/ var name_1 string = "depth"
 		/*line codecli/cli.ergo:84:11*/ var usage_1 string = "q.Depth (Option[int])"
-		/*line codecli/cli.ergo:84:11*/ v_4 := Int(name_1, int(0), usage_1)
+		/*line codecli/cli.ergo:84:11*/ v_4 := Int_3(name_1, int(0), usage_1)
 		/*line codecli/cli.ergo:84:11*/ v_3 = OptionalIntFlag{base: v_4}
 		/*line codecli/cli.ergo:84:11*/
 	}
@@ -33281,7 +41301,7 @@ func commandCalls() Command[Request] {
 	/*line codecli/cli.ergo:85:11*/ {
 		/*line codecli/cli.ergo:85:11*/ var name_2 string = "offset"
 		/*line codecli/cli.ergo:85:11*/ var usage_2 string = "q.Offset (Option[int])"
-		/*line codecli/cli.ergo:85:11*/ v_6 := Int(name_2, int(0), usage_2)
+		/*line codecli/cli.ergo:85:11*/ v_6 := Int_3(name_2, int(0), usage_2)
 		/*line codecli/cli.ergo:85:11*/ v_5 = OptionalIntFlag{base: v_6}
 		/*line codecli/cli.ergo:85:11*/
 	}
@@ -33291,7 +41311,7 @@ func commandCalls() Command[Request] {
 	/*line codecli/cli.ergo:86:11*/ {
 		/*line codecli/cli.ergo:86:11*/ var name_3 string = "limit"
 		/*line codecli/cli.ergo:86:11*/ var usage_3 string = "q.Limit (Option[int])"
-		/*line codecli/cli.ergo:86:11*/ v_8 := Int(name_3, int(0), usage_3)
+		/*line codecli/cli.ergo:86:11*/ v_8 := Int_3(name_3, int(0), usage_3)
 		/*line codecli/cli.ergo:86:11*/ v_7 = OptionalIntFlag{base: v_8}
 		/*line codecli/cli.ergo:86:11*/
 	}
@@ -33346,7 +41366,7 @@ func commandApi() Command[Request] {
 	/*line codecli/cli.ergo:96:11*/ {
 		/*line codecli/cli.ergo:96:11*/ var name string = "package"
 		/*line codecli/cli.ergo:96:11*/ var usage string = "q.Package (Option[string])"
-		/*line codecli/cli.ergo:96:11*/ v_1 := String(name, "", usage)
+		/*line codecli/cli.ergo:96:11*/ v_1 := String_3(name, "", usage)
 		/*line codecli/cli.ergo:96:11*/ v = OptionalStringFlag{base: v_1}
 		/*line codecli/cli.ergo:96:11*/
 	}
@@ -33389,7 +41409,7 @@ func commandReach() Command[Request] {
 	/*line codecli/cli.ergo:107:11*/ {
 		/*line codecli/cli.ergo:107:11*/ var name string = "offset"
 		/*line codecli/cli.ergo:107:11*/ var usage string = "q.Offset (Option[int])"
-		/*line codecli/cli.ergo:107:11*/ v_2 := Int(name, int(0), usage)
+		/*line codecli/cli.ergo:107:11*/ v_2 := Int_3(name, int(0), usage)
 		/*line codecli/cli.ergo:107:11*/ v_1 = OptionalIntFlag{base: v_2}
 		/*line codecli/cli.ergo:107:11*/
 	}
@@ -33399,7 +41419,7 @@ func commandReach() Command[Request] {
 	/*line codecli/cli.ergo:108:11*/ {
 		/*line codecli/cli.ergo:108:11*/ var name_1 string = "limit"
 		/*line codecli/cli.ergo:108:11*/ var usage_1 string = "q.Limit (Option[int])"
-		/*line codecli/cli.ergo:108:11*/ v_4 := Int(name_1, int(0), usage_1)
+		/*line codecli/cli.ergo:108:11*/ v_4 := Int_3(name_1, int(0), usage_1)
 		/*line codecli/cli.ergo:108:11*/ v_3 = OptionalIntFlag{base: v_4}
 		/*line codecli/cli.ergo:108:11*/
 	}
