@@ -770,6 +770,12 @@ func (in *irInliner) irRenames(body []*irStmt, x, dest int) ([]*irStmt, bool) {
 // value to its destination), and a is unread from b's declaration to the
 // copy.
 func (in *irInliner) coalesce(list []*irStmt) []*irStmt {
+	list = in.coalesceList(list, nil)
+	if len(in.resultSets) == 0 {
+		return list
+	}
+	// Analyze the result of ordinary coalescing, not its inputs: it may
+	// have changed which local an address or capture names.
 	return in.coalesceList(list, in.resultPins(list))
 }
 
@@ -784,7 +790,7 @@ func (in *irInliner) coalesceList(list []*irStmt, pinned map[int]bool) []*irStmt
 	}
 	for i := 0; i < len(list); i++ {
 		s := list[i]
-		if (s.K != "def" && s.K != "set") || s.Op != "" || s.X == nil || s.X.K != "local" {
+		if (s.K != "def" && s.K != "set") || s.Op != "" || s.X == nil || s.X.K != "local" || pinned != nil && !in.resultSets[s] {
 			continue
 		}
 		a, b := s.Local, s.X.I
@@ -802,16 +808,19 @@ func (in *irInliner) coalesceList(list []*irStmt, pinned map[int]bool) []*irStmt
 			continue
 		}
 		d := list[j]
-		if irNames(list[j:i], a, true) {
+		namesDest := irNames(list[j:i], a, true)
+		if pinned != nil {
 			// The initializer may read a: the assignment still evaluates
 			// it before writing a. The rest must neither use a (including
 			// indirectly through an alias) nor jump around the final copy.
 			between := list[j+1 : i]
-			if !in.resultSets[s] || d.K != "def" || d.Label != "" || pinned[a] || pinned[b] ||
+			if !namesDest || d.K != "def" || d.Label != "" || pinned[a] || pinned[b] ||
 				irNames(between, a, true) || !irResultStraightLine(between) {
 				continue
 			}
 			in.st.report.ResultForwards++
+		} else if namesDest {
+			continue
 		}
 		switch {
 		case s.K == "def":
