@@ -26,14 +26,14 @@ func TestIRWithOfTestAmbientOpensTheFolder(t *testing.T) {
 		// The literal's own entry declares its TestAmbients and defers
 		// their removal; the test's other defer is the folder of the with
 		// that calls the literal (a test reaches TestAmbient only in one).
-		body := withTestAmbientBody(t, testAmbientLiteral, `"ergoTestAmbientOpen"`)
-		if n := strings.Count(body, `"k":"defer"`); n != 2 || !strings.Contains(body, `"ergoTestAmbientsEnd"`) {
+		body := withTestAmbientBody(t, testAmbientLiteral, `"`+goHelper("ergoTestAmbientOpen")+`"`)
+		if n := strings.Count(body, `"k":"defer"`); n != 2 || !strings.Contains(body, `"`+goHelper("ergoTestAmbientsEnd")+`"`) {
 			t.Fatalf("the literal defers %d statements, want the with's folder and one removal of the literal's TestAmbients:\n%s", n, body)
 		}
 	})
 	t.Run("loop", func(t *testing.T) {
-		body := withTestAmbientBody(t, testAmbientLoop, `"ergoTestAmbientOpen"`)
-		if n := strings.Count(body, `"k":"defer"`); n != 1 || !strings.Contains(body, `"ergoTestAmbientsEnd"`) {
+		body := withTestAmbientBody(t, testAmbientLoop, `"`+goHelper("ergoTestAmbientOpen")+`"`)
+		if n := strings.Count(body, `"k":"defer"`); n != 1 || !strings.Contains(body, `"`+goHelper("ergoTestAmbientsEnd")+`"`) {
 			t.Fatalf("the test's entry defers %d statements, want the with's folder and one removal of the literal's TestAmbients:\n%s", n, body)
 		}
 	})
@@ -119,7 +119,7 @@ func withTestAmbientBody(t *testing.T, src, open string) string {
 			t.Fatal(err)
 		}
 		for _, fn := range ir.Funcs {
-			if fn.Name != "ergoTestWd" {
+			if fn.Name != goHelper("ergoTestWd") {
 				continue
 			}
 			body, err := json.Marshal(fn.Body)
@@ -132,6 +132,6 @@ func withTestAmbientBody(t *testing.T, src, open string) string {
 			return string(body)
 		}
 	}
-	t.Fatal("no IR file holds ergoTestWd's body")
+	t.Fatal("no IR file holds " + goHelper("ergoTestWd") + "'s body")
 	return ""
 }
