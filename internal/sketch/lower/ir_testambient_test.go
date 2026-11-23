@@ -23,17 +23,18 @@ import (
 func TestIRWithOfTestAmbientOpensTheFolder(t *testing.T) {
 	t.Run("once", func(t *testing.T) { withTestAmbientBody(t, testAmbientOnce, `"TestFolderOpen"`) })
 	t.Run("literal", func(t *testing.T) {
-		// The literal's own entry declares its TestAmbients: the test's
-		// entry holds no defer, the literal's one.
+		// The literal's own entry declares its TestAmbients and defers
+		// their removal; the test's other defer is the folder of the with
+		// that calls the literal (a test reaches TestAmbient only in one).
 		body := withTestAmbientBody(t, testAmbientLiteral, `"ergoTestAmbientOpen"`)
-		if n := strings.Count(body, `"k":"defer"`); n != 1 || !strings.Contains(body, `"ergoTestAmbientsEnd"`) {
-			t.Fatalf("the literal defers %d statements, want one removal of its TestAmbients:\n%s", n, body)
+		if n := strings.Count(body, `"k":"defer"`); n != 2 || !strings.Contains(body, `"ergoTestAmbientsEnd"`) {
+			t.Fatalf("the literal defers %d statements, want the with's folder and one removal of the literal's TestAmbients:\n%s", n, body)
 		}
 	})
 	t.Run("loop", func(t *testing.T) {
 		body := withTestAmbientBody(t, testAmbientLoop, `"ergoTestAmbientOpen"`)
 		if n := strings.Count(body, `"k":"defer"`); n != 1 || !strings.Contains(body, `"ergoTestAmbientsEnd"`) {
-			t.Fatalf("the test's entry defers %d statements, want one removal of its TestAmbients:\n%s", n, body)
+			t.Fatalf("the test's entry defers %d statements, want the with's folder and one removal of the literal's TestAmbients:\n%s", n, body)
 		}
 	})
 }
@@ -61,7 +62,7 @@ let onShell = context needs TestAmbient {
 }
 
 test Wd {
-	let passes = func() string needs TestAmbient {
+	let passes = func() string {
 		let mut last = ""
 		for _ in 0..2 {
 			with onShell {
@@ -70,7 +71,9 @@ test Wd {
 		}
 		last
 	}
-	assert passes() != ""
+	with onShell {
+		assert passes() != ""
+	}
 }
 `
 

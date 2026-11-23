@@ -199,6 +199,28 @@ func ctxvalHas(xs []int, x int) bool {
 	return false
 }
 
+// TestContextValuesTakeTheIR lowers the property's programs on the IR: a
+// with of a Context value takes the IR (ir_with.go, the emitter's
+// installWith), so no body of them falls back to the emitter for it.
+// The run's agreement is TestContextValuesAgree's and the native run in
+// AMBIENT-LOOP tip 2's request; this is the in-process half.
+// Mutant (testdata/mutants.json): ir-with-context-value-text.
+func TestContextValuesTakeTheIR(t *testing.T) {
+	for _, seed := range []uint64{1, 2, 3, 4} {
+		src, _ := ctxvalProgram(seed)
+		u := checkPackage(t, "main", []pkgSource{{testSourcePath, src}}, nil)
+		_, report, err := LowerIR(u)
+		if err != nil {
+			t.Fatalf("seed %d: %v", seed, err)
+		}
+		for reason, n := range report.Fallback {
+			if strings.Contains(reason, "with of a context") {
+				t.Errorf("seed %d: %d bodies fall back: %s\nReplay: go test -run '^TestContextValuesTakeTheIR$' ./internal/sketch/lower\n%s", seed, n, reason, src)
+			}
+		}
+	}
+}
+
 // TestContextValuesAgree is the seeded property (see above).
 // It builds Go because the property is about which provider a call reaches
 // when the program runs: the checker records the rows, and only the run

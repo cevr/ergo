@@ -129,7 +129,15 @@ func (b *irBuilder) withOperand(x *syntax.CallExpr, i int, w *check.With, ret bo
 		// before the copy is taken, as the emitter's installWith does.
 		pre, v := b.value(arg)
 		out = append(pre, out...)
-		out = append(out, &irStmt{K: "expr", Pos: p, X: &irExpr{K: "vcall", Pos: p, X: v, Args: []*irExpr{{K: "local", Pos: p, I: ptr}}}})
+		// A Context[R] is func(*Env) (struct{}, error) and never fails
+		// (contextvalues.go); the IR decoder takes no dropped error, so
+		// both results are bound and discarded.
+		u := b.temp("unit", "struct{}", p)
+		e := b.temp("err", "error", p)
+		call := &irExpr{K: "vcall", Pos: p, X: v, Args: []*irExpr{{K: "local", Pos: p, I: ptr}}}
+		out = append(out, &irStmt{K: "def2", Pos: p, Local: u, Val: &e, X: call},
+			&irStmt{K: "discard", Pos: p, X: &irExpr{K: "local", Pos: p, I: u}},
+			&irStmt{K: "discard", Pos: p, X: &irExpr{K: "local", Pos: p, I: e}})
 	case w.Contexts[0].Lit != nil: // an inline or a local context
 		out = append(out, b.testAmbientOf(w, ptr, p, arg)...)
 		b.l.localContext(w.Contexts[0], arg)
