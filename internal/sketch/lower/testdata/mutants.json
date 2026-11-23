@@ -6,7 +6,7 @@
   },
   "mutants": [
     {"name":"qualified-text-helper-name","origin":"wf10 LOWER-EMITS-UNPARSEABLE-GO-OT (not-run-crunch)","file":"internal/sketch/lower/text.go","from":"\t\t\tbase = \"text__\" + hex.EncodeToString([]byte(key))\n","to":"\t\t\t_ = hex.EncodeToString([]byte(key)) // keep the package qualifier in base\n","rule":"A named type may need a Go package qualifier in a type reference, but not in a generated helper's identifier.","killers":["internal/sketch/lower:TestQualifiedFailureField"]},
-    {"name":"genop-dynamic-witness","origin":"wf10 GENERIC-OP","file":"internal/sketch/lower/decls.go","from":"\t\tif check.ConstraintOnly(td.named) {","to":"\t\tif false && check.ConstraintOnly(td.named) {","rule":"types.md Interface assignability 8: a constraint-only operation type has no Go type; its functions lower as copies only","killers":["internal/sketch/lower:TestGenericOperations"]},
+    {"name":"genop-dynamic-witness","origin":"wf10 GENERIC-OP","file":"internal/sketch/lower/decls.go","from":"\t\tif it, ok := td.named.Underlying().(*check.Interface); ok && it.Generic {","to":"\t\tif it, ok := td.named.Underlying().(*check.Interface); ok && it.Generic && false {","rule":"types.md Interface assignability 8: a constraint-only operation type has no Go type; its functions lower as copies only","killers":["internal/sketch/lower:TestGenericOperations"]},
     {"name":"genop-tparams-substituted","origin":"wf10 GENERIC-OP","file":"internal/sketch/check/info.go","from":"\t\targs[i] = own[k]\n\t\tk++","to":"\t\targs[i] = self\n\t\tk++","rule":"types.md Interface assignability 8: a generic operation call goes to the provider's copy at the call's own type arguments, not the receiver's","killers":["internal/sketch/lower:TestGenericOperations"]},
     {"name":"u3-volumes-ignored","origin":"wf10/std/FS-RENAME-CROSSDEVICE","file":"internal/sketch/std/fstest/memory.ergo","from":"\tlet apart = volumeOf(m.mounts, filepath.Clean(from)) != volumeOf(m.mounts, filepath.Clean(to))\n","to":"\tlet apart = false\n","rule":"fstest.Memory's Rename between two volumes of NewVolumes fails CrossDevice (VolumesAreCrossDevice).","killers":["internal/sketch/lower:TestFSMemoryAgreesWithHost"]},
     {"name":"u3-crossdevice-moves","origin":"wf10/std/FS-RENAME-CROSSDEVICE","file":"internal/sketch/std/fstest/memory.ergo","from":"\t\t\tif apart {\n\t\t\t\t(o, t)\n","to":"\t\t\tif false {\n\t\t\t\t(o, t)\n","rule":"A Rename of fstest.Memory that fails CrossDevice moves nothing (CrossDeviceMovesNothing).","killers":["internal/sketch/lower:TestFSMemoryAgreesWithHost"]},
@@ -2079,8 +2079,8 @@
       "name": "l11b-l3",
       "origin": "wf10 v1-lang-B L11b",
       "file": "internal/sketch/lower/witness.go",
-      "from": "it != nil && !it.ConstraintOnly && (len(it.Methods) > 0 || it.Set == check.SetWire)",
-      "to": "it != nil && !it.ConstraintOnly && len(it.Methods) > 0",
+      "from": "it != nil && !it.Generic && (len(it.Methods) > 0 || it.Set == check.SetWire)",
+      "to": "it != nil && !it.Generic && len(it.Methods) > 0",
       "rule": "types.md, Codecs 6: a wire type parameter takes its codec as a witness.",
       "killers": [
         "internal/sketch/lower:TestStdCodecLawsRun"
