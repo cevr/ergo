@@ -3,13 +3,21 @@
 package hostguard
 
 import (
+	"archive/tar"
+	"archive/zip"
+	"bytes"
+	"compress/flate"
+	"compress/gzip"
+	"crypto/ed25519"
 	"crypto/hmac"
 	"crypto/sha1"
 	"crypto/sha256"
 	"crypto/sha512"
 	"encoding/base64"
 	"encoding/hex"
+	"errors"
 	"hash/crc32"
+	"io"
 	"math"
 	"math/bits"
 	"net/netip"
@@ -25,6 +33,83 @@ import (
 
 // members are the guarded members of v1.PureImports (pure.go).
 var members = map[string]any{
+	"archive/tar.NewReader":               tar.NewReader,
+	"archive/tar.NewWriter":               tar.NewWriter,
+	"archive/zip.FileInfoHeader":          zip.FileInfoHeader,
+	"archive/zip.NewReader":               zip.NewReader,
+	"archive/zip.NewWriter":               zip.NewWriter,
+	"bytes.Clone":                         bytes.Clone,
+	"bytes.Compare":                       bytes.Compare,
+	"bytes.Contains":                      bytes.Contains,
+	"bytes.ContainsAny":                   bytes.ContainsAny,
+	"bytes.ContainsFunc":                  bytes.ContainsFunc,
+	"bytes.ContainsRune":                  bytes.ContainsRune,
+	"bytes.Count":                         bytes.Count,
+	"bytes.Cut":                           bytes.Cut,
+	"bytes.CutLast":                       bytes.CutLast,
+	"bytes.CutPrefix":                     bytes.CutPrefix,
+	"bytes.CutSuffix":                     bytes.CutSuffix,
+	"bytes.Equal":                         bytes.Equal,
+	"bytes.EqualFold":                     bytes.EqualFold,
+	"bytes.Fields":                        bytes.Fields,
+	"bytes.FieldsFunc":                    bytes.FieldsFunc,
+	"bytes.FieldsFuncSeq":                 bytes.FieldsFuncSeq,
+	"bytes.FieldsSeq":                     bytes.FieldsSeq,
+	"bytes.HasPrefix":                     bytes.HasPrefix,
+	"bytes.HasSuffix":                     bytes.HasSuffix,
+	"bytes.Index":                         bytes.Index,
+	"bytes.IndexAny":                      bytes.IndexAny,
+	"bytes.IndexByte":                     bytes.IndexByte,
+	"bytes.IndexFunc":                     bytes.IndexFunc,
+	"bytes.IndexRune":                     bytes.IndexRune,
+	"bytes.Join":                          bytes.Join,
+	"bytes.LastIndex":                     bytes.LastIndex,
+	"bytes.LastIndexAny":                  bytes.LastIndexAny,
+	"bytes.LastIndexByte":                 bytes.LastIndexByte,
+	"bytes.LastIndexFunc":                 bytes.LastIndexFunc,
+	"bytes.Lines":                         bytes.Lines,
+	"bytes.Map":                           bytes.Map,
+	"bytes.NewBuffer":                     bytes.NewBuffer,
+	"bytes.NewBufferString":               bytes.NewBufferString,
+	"bytes.NewReader":                     bytes.NewReader,
+	"bytes.Repeat":                        bytes.Repeat,
+	"bytes.Replace":                       bytes.Replace,
+	"bytes.ReplaceAll":                    bytes.ReplaceAll,
+	"bytes.Runes":                         bytes.Runes,
+	"bytes.Split":                         bytes.Split,
+	"bytes.SplitAfter":                    bytes.SplitAfter,
+	"bytes.SplitAfterN":                   bytes.SplitAfterN,
+	"bytes.SplitAfterSeq":                 bytes.SplitAfterSeq,
+	"bytes.SplitN":                        bytes.SplitN,
+	"bytes.SplitSeq":                      bytes.SplitSeq,
+	"bytes.Title":                         bytes.Title,
+	"bytes.ToLower":                       bytes.ToLower,
+	"bytes.ToLowerSpecial":                bytes.ToLowerSpecial,
+	"bytes.ToTitle":                       bytes.ToTitle,
+	"bytes.ToTitleSpecial":                bytes.ToTitleSpecial,
+	"bytes.ToUpper":                       bytes.ToUpper,
+	"bytes.ToUpperSpecial":                bytes.ToUpperSpecial,
+	"bytes.ToValidUTF8":                   bytes.ToValidUTF8,
+	"bytes.Trim":                          bytes.Trim,
+	"bytes.TrimFunc":                      bytes.TrimFunc,
+	"bytes.TrimLeft":                      bytes.TrimLeft,
+	"bytes.TrimLeftFunc":                  bytes.TrimLeftFunc,
+	"bytes.TrimPrefix":                    bytes.TrimPrefix,
+	"bytes.TrimRight":                     bytes.TrimRight,
+	"bytes.TrimRightFunc":                 bytes.TrimRightFunc,
+	"bytes.TrimSpace":                     bytes.TrimSpace,
+	"bytes.TrimSuffix":                    bytes.TrimSuffix,
+	"compress/flate.NewReader":            flate.NewReader,
+	"compress/flate.NewReaderDict":        flate.NewReaderDict,
+	"compress/flate.NewWriter":            flate.NewWriter,
+	"compress/flate.NewWriterDict":        flate.NewWriterDict,
+	"compress/gzip.NewReader":             gzip.NewReader,
+	"compress/gzip.NewWriter":             gzip.NewWriter,
+	"compress/gzip.NewWriterLevel":        gzip.NewWriterLevel,
+	"crypto/ed25519.NewKeyFromSeed":       ed25519.NewKeyFromSeed,
+	"crypto/ed25519.Sign":                 ed25519.Sign,
+	"crypto/ed25519.Verify":               ed25519.Verify,
+	"crypto/ed25519.VerifyWithOptions":    ed25519.VerifyWithOptions,
 	"crypto/hmac.Equal":                   hmac.Equal,
 	"crypto/hmac.New":                     hmac.New,
 	"crypto/sha1.New":                     sha1.New,
@@ -56,12 +141,31 @@ var members = map[string]any{
 	"encoding/hex.EncodedLen":             hex.EncodedLen,
 	"encoding/hex.NewDecoder":             hex.NewDecoder,
 	"encoding/hex.NewEncoder":             hex.NewEncoder,
+	"errors.As":                           errors.As,
+	"errors.Is":                           errors.Is,
+	"errors.Join":                         errors.Join,
+	"errors.New":                          errors.New,
+	"errors.Unwrap":                       errors.Unwrap,
 	"hash/crc32.Checksum":                 crc32.Checksum,
 	"hash/crc32.ChecksumIEEE":             crc32.ChecksumIEEE,
 	"hash/crc32.MakeTable":                crc32.MakeTable,
 	"hash/crc32.New":                      crc32.New,
 	"hash/crc32.NewIEEE":                  crc32.NewIEEE,
 	"hash/crc32.Update":                   crc32.Update,
+	"io.Copy":                             io.Copy,
+	"io.CopyBuffer":                       io.CopyBuffer,
+	"io.CopyN":                            io.CopyN,
+	"io.LimitReader":                      io.LimitReader,
+	"io.MultiReader":                      io.MultiReader,
+	"io.MultiWriter":                      io.MultiWriter,
+	"io.NewOffsetWriter":                  io.NewOffsetWriter,
+	"io.NewSectionReader":                 io.NewSectionReader,
+	"io.NopCloser":                        io.NopCloser,
+	"io.ReadAll":                          io.ReadAll,
+	"io.ReadAtLeast":                      io.ReadAtLeast,
+	"io.ReadFull":                         io.ReadFull,
+	"io.TeeReader":                        io.TeeReader,
+	"io.WriteString":                      io.WriteString,
 	"math.Abs":                            math.Abs,
 	"math.Acos":                           math.Acos,
 	"math.Acosh":                          math.Acosh,

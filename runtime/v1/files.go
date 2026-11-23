@@ -295,16 +295,45 @@ func hostMember(path, member string) bool {
 // every Go program has it, not state that changes between calls.
 // simd/archsimd (Go's GOEXPERIMENT=simd vector types and operations, LAWFFI
 // LF2m r3) computes on values in registers and reaches no host state; unsafe
-// stays out.
-var PureImports = []string{"strings", "strconv", "unicode", "unicode/utf8", "unicode/utf16", "slices", "sort", "math", "math/bits", "path/filepath", "encoding/hex", "encoding/base64", "crypto/sha256", "hash/crc32", "crypto/sha512", "crypto/sha1", "crypto/hmac", "net/url", "net/netip", "simd/archsimd"}
+// stays out. bytes, errors, io, crypto/ed25519, archive/zip, archive/tar,
+// compress/gzip and compress/flate (PURE-TIER-WIDEN) compute over bytes in
+// memory: a signature, an archive or a stream read from a buffer. Their
+// members that take a Go interface call the methods of the value the
+// caller passes, so such a call stays pure only when that value's methods
+// are (interop.md, Purity and authority): gzip.NewReader of a
+// bytes.Reader is pure, of an os.File is not. zip, tar and gzip read and
+// write a header's time with time.Unix, whose zone is the process's local
+// zone (TIME-UNIX-LOCAL-ZONE); its instant is the bytes'. zip and tar read
+// the process's GODEBUG zipinsecurepath and tarinsecurepath, settings
+// fixed for the process, as net/url's is.
+var PureImports = []string{"strings", "strconv", "unicode", "unicode/utf8", "unicode/utf16", "slices", "sort", "math", "math/bits", "path/filepath", "encoding/hex", "encoding/base64", "crypto/sha256", "hash/crc32", "crypto/sha512", "crypto/sha1", "crypto/hmac", "net/url", "net/netip", "simd/archsimd",
+	"bytes", "errors", "io", "crypto/ed25519", "archive/zip", "archive/tar", "compress/gzip", "compress/flate"}
 
 // PureImportsExcept names, for a package of PureImports, its members that
-// reach host state. A marked body that names one is refused. filepath.Abs
-// reads the working directory; EvalSymlinks, Glob, Walk and WalkDir read
-// the file system. Every other member of path/filepath is lexical.
+// reach host state, wait on another goroutine or write process-wide state.
+// A marked body that names one is refused, and a binding gives it the
+// foreign tier. The list is a cache of what the Go call graph shows
+// (hostguard's TestPureImportsExceptDerived reads the toolchain's source
+// and fails when a member reaches the host and is not here):
+//   - filepath.Abs reads the working directory; EvalSymlinks, Glob, Walk
+//     and WalkDir read the file system. Every other member of
+//     path/filepath is lexical.
+//   - ed25519.GenerateKey reads crypto/rand (the host's entropy) when its
+//     reader is nil or crypto/rand's; NewKeyFromSeed is the pure key.
+//   - zip.OpenReader opens a file by path; zip.RegisterCompressor and
+//     RegisterDecompressor write the process-wide registry every zip
+//     reader and writer reads (Reader.RegisterDecompressor and
+//     Writer.RegisterCompressor, per value, stay).
+//   - tar.FileInfoHeader looks up the user and group names of a
+//     syscall.Stat_t in the host's user database (os/user).
+//   - io.Pipe's reads and writes wait on another goroutine.
 var PureImportsExcept = sync.OnceValue(func() map[string][]string {
 	return map[string][]string{
-		"path/filepath": {"Abs", "EvalSymlinks", "Glob", "Walk", "WalkDir"},
+		"path/filepath":  {"Abs", "EvalSymlinks", "Glob", "Walk", "WalkDir"},
+		"crypto/ed25519": {"GenerateKey"},
+		"archive/zip":    {"OpenReader", "RegisterCompressor", "RegisterDecompressor"},
+		"archive/tar":    {"FileInfoHeader"},
+		"io":             {"Pipe"},
 	}
 })
 
