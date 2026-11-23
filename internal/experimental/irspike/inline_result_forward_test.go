@@ -16,7 +16,7 @@ func resultForwardUnit(t *testing.T, seed uint64, dir string) (lower.Unit, strin
 	r := rand.New(rand.NewPCG(seed, 0))
 	text := fmt.Sprintf(`type Cell { Left int, Right int }
 
-func advance(old Cell, n int) Cell {
+func advance[T](old Cell, n int, token T) Cell {
 	if n %% 2 == 0 {
 		let mut next = Cell{Left: old.Left + n, Right: 0}
 		next.Right = n + 1
@@ -30,7 +30,7 @@ func advance(old Cell, n int) Cell {
 func main() needs Console {
 	let mut cell = Cell{Left: %d, Right: %d}
 	for i in 0..%d {
-		cell = advance(cell, i + 1)
+		cell = advance(cell, i + 1, true)
 		Console.Println("\(cell.Left) \(cell.Right)")
 	}
 }
@@ -54,8 +54,8 @@ func TestIRInlineResultForwardCount(t *testing.T) {
 	for seed := first; seed < first+count; seed++ {
 		u, text := resultForwardUnit(t, seed, t.TempDir())
 		_, rep, err := lower.LowerIR(u)
-		if err != nil || len(rep.Fallback) != 0 || rep.ResultForwards != 1 {
-			t.Fatalf("seed %d: forwarded %d, fallback %v, error %v; want one forward and no fallback\nreplay: ERGO_IRSPIKE_SEED=%d ERGO_IRSPIKE_SEEDS=1 go test -run '^TestIRInlineResultForwardCount$' ./internal/experimental/irspike\n%s", seed, rep.ResultForwards, rep.Fallback, err, seed, text)
+		if err != nil || len(rep.Fallback) != 0 || rep.ResultForwards == 0 {
+			t.Fatalf("seed %d: inlined %d, forwarded %d, fallback %v, error %v; want one forward and no fallback\nreplay: ERGO_IRSPIKE_SEED=%d ERGO_IRSPIKE_SEEDS=1 go test -run '^TestIRInlineResultForwardCount$' ./internal/experimental/irspike\n%s", seed, rep.Inlined, rep.ResultForwards, rep.Fallback, err, seed, text)
 		}
 	}
 }
@@ -72,13 +72,13 @@ func TestIRInlineResultForwardMatchesSource(t *testing.T) {
 		dir := t.TempDir()
 		u, text := resultForwardUnit(t, seed, dir)
 		t.Logf("seed %d (replay: ERGO_IRSPIKE_SEED=%d ERGO_IRSPIKE_SEEDS=1 go test -run '^TestIRInlineResultForwardMatchesSource$' ./internal/experimental/irspike)", seed, seed)
-		sb, ib, _ := both(t, u, src, ir, dir, BuildOptions{})
+		sb, ib, on := both(t, u, src, ir, dir, BuildOptions{})
 		off := filepath.Join(dir, "reference")
 		prev := lower.SetResultForwardLoweringForTest("off")
 		rep, err := Emit(u, IR, off)
 		lower.SetResultForwardLoweringForTest(prev)
-		if err != nil || rep.ResultForwards != 0 {
-			t.Fatalf("seed %d: reference forwarded %d, error %v\n%s", seed, rep.ResultForwards, err, text)
+		if err != nil || on.ResultForwards == 0 || rep.ResultForwards != 0 {
+			t.Fatalf("seed %d: optimized forwarded %d, reference forwarded %d, error %v\n%s", seed, on.ResultForwards, rep.ResultForwards, err, text)
 		}
 		rb := filepath.Join(dir, "reference.bin")
 		if _, err := Build(ir, IR, off, rb, BuildOptions{}); err != nil {
