@@ -4,16 +4,6 @@ import testing
 import time
 import machines
 
-// TestHost runs a view over an actor in process, for a test or an agent:
-// the host a scene script drives. It steps the same Session that Run
-// steps, so what it shows is what a window would show for the same
-// events. What it shows is a Mirror built only from the patches; it finds
-// nodes by their label, presses and types into them, and settles the
-// loads. Time moves only when Advance moves it, and while the view
-// animates, Advance sends a Tick at each frame period of the clock's time.
-//
-// It lays nothing out: a tap names a node, not a point. Hit testing by
-// boxes comes with the layout kernel (ui/layout).
 type TestHost[S, E, D, F] {
 	clock   time.Manual,
 	start   time.Time,
@@ -24,41 +14,20 @@ type TestHost[S, E, D, F] {
 	mirror  Mirror[E],
 	session Session[S, E, D, F],
 	history MemoryHistory,
-	// captured is the Area a Down went to, which takes every pointer
-	// event until an Up (H5g).
 	captured Option[Id[E]],
-	// heldY is the y of the last pointer event the Area that holds the
-	// pointer took, in its box: where Advance's edge scroll reads it.
 	heldY float64,
-	// said is what the live regions said, in order (Announce).
 	said []string,
-	// step is the counts of the passes since the last input (NS3).
 	step StepCounts,
-	// opened is whether the user has gone to an address (Navigate,
-	// ReplaceOn): before it, the history's one entry is the host's "/",
-	// which the first navigation replaces (FK9b).
 	opened bool,
-	// tracks is each TrackNode's motion, which the host runs on its
-	// clock with no pass (TRACKS).
 	tracks Map[Id[E], hostTrack],
 }
 
-// hostTrack is a TrackNode's key and its motion since its last target.
 type hostTrack { key Key, state TrackState }
 
-// NoNode is the failure of a script step whose label names no node on the
-// screen.
 type NoNode { Label string }
 
-// Ambiguous is the failure of a script step whose label or locator
-// finds more than one node (NS7, as Playwright's strict locators): what
-// it named and how many nodes it found. First names one.
 type Ambiguous { At string, Count int }
 
-// NewTestHost shows view of a's state. clock is the time the program's
-// tasks sleep on (a test binds it as their Scheduler); only Advance moves
-// it. A fetch's result waits in a queue of room results until the host
-// takes it.
 func NewTestHost[E comparable, S, D, F, R](a actor.Actor[S, E, D, F], view own func(f mut Frame[E], s S) needs R, clock time.Manual, room int) TestHost[S, E, D, F] fails BadPatch needs R {
 	let posted = queue.New[Event[E]](room)
 	let (s, first) = Start(a, view, func(ev Event[E]) {
@@ -69,11 +38,6 @@ func NewTestHost[E comparable, S, D, F, R](a actor.Actor[S, E, D, F], view own f
 	try hostOf(s, first, posted, clock)
 }
 
-// ScriptShowsTheView: after each step of a drawn script of presses ("add"
-// by label or by locator, or the first "del" by First of a locator), the
-// test host's screen is the view of the actor's state, and that state is
-// the model's: a press of the first "del" removes the first row on the
-// screen. The clock never moves, and the expectations of a scene hold.
 law ScriptShowsTheView(seed int, steps int) {
 	let m = time.NewManual(0)
 	with context { Scheduler: m } {
@@ -81,11 +45,8 @@ law ScriptShowsTheView(seed int, steps int) {
 	}
 }
 
-// shelf is the state of the list app: its rows, by key, and the next key.
 type shelf { rows []int, next int }
 
-// shelfStep: signal 0 adds a row with the next key; signal k removes the
-// row k.
 func shelfStep(s shelf, e int) Decision[shelf, int] {
 	if e == 0 {
 		return Enter[shelf]{Next: shelf{rows: s.rows.Append(s.next), next: s.next + 1}}
@@ -109,9 +70,6 @@ func shelfMachine() Machine[shelf, int, int] {
 	Machine[shelf, int, int]{Initial: shelf{rows: []int{}, next: 1}, Step: shelfStep, After: shelfTimer, Work: shelfWork, Exit: shelfExit}
 }
 
-// shelfView shows the count, an add button, and each row with a delete
-// button: every row's button has the label "del", so a press of the
-// first row's names it by First (NS7).
 func shelfView(f mut Frame[int], s shelf) {
 	Column(f, Plain()) {
 		Text(f, "\(len(s.rows)) rows")
@@ -129,7 +87,6 @@ func shelfView(f mut Frame[int], s shelf) {
 	}
 }
 
-// freshShape is what view means at s: one pass of a new frame.
 func freshShape[S](view func(f mut Frame[int], s S), s S) []Shape[int] {
 	let mut g = NewFrame[int]()
 	let _ = Render(&g, view, s)
@@ -153,8 +110,6 @@ func scriptShows(seed int, steps int, m time.Manual) bool needs Scheduler {
 		} else {
 			model = machines.Next(model, shelfStep(model, 0))
 		}
-		// Half the presses go by locator, and each step expects the count
-		// the model shows and the number of delete buttons (H4r).
 		let mut tap Act = TapOn{Label: label}
 		let byRole = draw(&r, 2) == 0
 		if label == "del" && byRole {
@@ -187,12 +142,6 @@ func scriptShows(seed int, steps int, m time.Manual) bool needs Scheduler {
 	true
 }
 
-// NoTickWhenSettled: over a drawn script of presses (asking for 0 to 3
-// frames) and clock moves, the test host sends a Tick exactly at each
-// frame period the view animates through, with the clock's time since it
-// started, and none while the last pass made no Animate: it wants frames
-// only while the model has frames left, and the screen is the view of the
-// model's state.
 law NoTickWhenSettled(seed int, steps int) {
 	let m = time.NewManual(0)
 	with context { Scheduler: m } {
@@ -200,13 +149,8 @@ law NoTickWhenSettled(seed int, steps int) {
 	}
 }
 
-// spin is the state of the animation app: the frames it still wants, and
-// the time of the last frame it took (in nanoseconds since the host
-// started, -1 for none).
 type spin { left int, at int }
 
-// spinStep: a signal of 0 or more asks for that many frames; a negative
-// signal is a frame at -1-e nanoseconds.
 func spinStep(s spin, e int) Decision[spin, int] {
 	if e >= 0 {
 		return Enter[spin]{Next: spin{left: e, at: s.at}}
@@ -224,8 +168,6 @@ func spinMachine() Machine[spin, int, int] {
 	Machine[spin, int, int]{Initial: spin{left: 0, at: -1}, Step: spinStep, After: spinTimer, Work: spinWork, Exit: spinExit}
 }
 
-// spinView animates while frames are left; "go0" to "go3" ask for that
-// many.
 func spinView(f mut Frame[int], s spin) {
 	Text(f, "left \(s.left) at \(s.at)")
 	for n in 0..4 {
@@ -238,12 +180,8 @@ func spinView(f mut Frame[int], s spin) {
 	}
 }
 
-// frameModel is the host's frames written without a frame: the time
-// since the host started, the time owed to the next frame, and the ticks
-// sent.
 type frameModel { since duration, owed duration, frames int, app spin }
 
-// advanced is the model after the clock moves d at frame period p.
 func advanced(m frameModel, d duration, p duration) frameModel {
 	let mut x = m
 	let mut left = d
@@ -298,12 +236,6 @@ func ticksFollow(seed int, steps int, m time.Manual) bool needs Scheduler {
 	true
 }
 
-// InputGivesSignal: over a drawn script of pointer events on the pad and
-// key presses (with and without Ctrl), the actor's state is the model's
-// fold of the signals the pad's function and the first OnKey that takes
-// a key give, and the screen is the view of that state. Escape with Ctrl
-// while the dialog is open closes it: the dialog's OnKey, made first,
-// takes it.
 law InputGivesSignal(seed int, steps int) {
 	let m = time.NewManual(0)
 	with context { Scheduler: m } {
@@ -311,12 +243,8 @@ law InputGivesSignal(seed int, steps int) {
 	}
 }
 
-// pad is the state of the input app: whether its dialog is open, the
-// last signal the pad gave, and how many it gave.
 type pad { open bool, last int, n int }
 
-// padStep: 1 closes the dialog, 2 opens it, anything else is a pad's
-// signal.
 func padStep(s pad, e int) Decision[pad, int] {
 	if e == 1 {
 		return Enter[pad]{Next: pad{open: false, last: s.last, n: s.n}}
@@ -337,10 +265,6 @@ func padMachine() Machine[pad, int, int] {
 	Machine[pad, int, int]{Initial: pad{open: false, last: 0, n: 0}, Step: padStep, After: padTimer, Work: padWork, Exit: padExit}
 }
 
-// onPad is the pad's function at s: a press gives 1000 plus its x plus
-// 100 for each signal the pad gave (mod 3), so the function a pass makes
-// reads the state; a release gives 2000 plus its y, a wheel 3000 plus its
-// dy, and a move nothing.
 func onPad(s pad, p PointerEvent) Option[int] {
 	match p.Phase {
 	case Down:
@@ -354,9 +278,6 @@ func onPad(s pad, p PointerEvent) Option[int] {
 	}
 }
 
-// padView: while the dialog is open, its OnKey comes first and takes
-// Escape (closing it); the page's OnKey takes any key with Ctrl (opening
-// the dialog) and gives the pad a 4000 plus the name's length for Enter.
 func padView(f mut Frame[int], s pad) {
 	Text(f, "last \(s.last) of \(s.n)")
 	if s.open {
@@ -381,8 +302,6 @@ func padView(f mut Frame[int], s pad) {
 	}
 }
 
-// keySignal is the signal a key press gives padView at s, written without
-// a frame.
 func keySignal(s pad, k KeyPress) Option[int] {
 	if s.open && k.Name == "Escape" {
 		return Some{Value: 1}
@@ -446,18 +365,6 @@ func inputFollows(seed int, steps int, m time.Manual) bool needs Scheduler {
 	true
 }
 
-// NavigationFollowsModel (H7): over drawn navigations of the user (to a
-// place the app knows, or to one it does not), replacements of the
-// address (ReplaceOn, FK10-g1) and presses of back, on the test host of a
-// router app, the history is a model stack: the first navigation of the
-// fresh session replaces its "/", so its Back depth is 0 (FK9b), each later
-// one pushes, and a replacement changes the top; its current place and
-// depth are the model's after each step, back at the first entry does
-// nothing, and the app shows the place of the last change it knows ("/"
-// for one it does not: its second OnURL takes what the first leaves),
-// which reached it as URLChanged, a replacement's too. Each run opens
-// with a replacement (even steps) or a navigation (odd), then a
-// navigation, which pushes.
 law NavigationFollowsModel(seed int, steps int) {
 	let m = time.NewManual(0)
 	with context { Scheduler: m } {
@@ -465,12 +372,8 @@ law NavigationFollowsModel(seed int, steps int) {
 	}
 }
 
-// places are the addresses the router app knows, by index; "/nowhere"
-// is one it does not know.
 let places = []string{"/", "/a", "/b?x=1", "/c#top", "/a/b?q=2#f"}
 
-// placeOf is the index of u in places, None for an address the app does
-// not know.
 func placeOf(u URL) Option[int] {
 	for i, p in places {
 		if Href(u) == p {
@@ -480,7 +383,6 @@ func placeOf(u URL) Option[int] {
 	None
 }
 
-// routeStep: the signal is the index of the place the app shows.
 func routeStep(s int, e int) Decision[int, int] { Enter[int]{Next: e} }
 
 func routeTimer(s int) Option[Timeout[int]] { None }
@@ -493,11 +395,8 @@ func routeMachine() Machine[int, int, int] {
 	Machine[int, int, int]{Initial: 0, Step: routeStep, After: routeTimer, Work: routeWork, Exit: routeExit}
 }
 
-// home is the router app's fallback: an address it does not know shows
-// "/". It is written after placeOf, so it takes only what placeOf leaves.
 func home(u URL) Option[int] { Some{Value: 0} }
 
-// routeView shows the place at s.
 func routeView(f mut Frame[int], s int) {
 	OnURL(f, placeOf)
 	OnURL(f, home)
@@ -514,8 +413,6 @@ func navigationFollows(seed int, steps int, m time.Manual) bool needs Scheduler 
 	let mut stack = []string{"/"}
 	let mut opened = false
 	let mut shown = 0
-	// A replacement (even steps) or a navigation (odd) opens the session
-	// in place of "/"; the navigation after it pushes.
 	if (steps%2+2)%2 == 0 {
 		ReplaceOn(&h, "/a") catch {
 		case _:
@@ -543,7 +440,6 @@ func navigationFollows(seed int, steps int, m time.Manual) bool needs Scheduler 
 				href = places[draw(&r, len(places))]
 			}
 			if kind == 3 {
-				// A replacement is no Act: the host's address changes in place.
 				ReplaceOn(&h, href) catch {
 				case _:
 					return false
@@ -590,10 +486,6 @@ func navigationFollows(seed int, steps int, m time.Manual) bool needs Scheduler 
 	true
 }
 
-// WorkReplyIsShown (DOMAIN PX3a): a reply that reaches the actor through
-// its machine's work, not through an event of the loop, is on the test
-// host's screen after a Settle, one reply at a time; before the first,
-// the screen shows the first state.
 law WorkReplyIsShown(n int) {
 	let m = time.NewManual(0)
 	with context { Scheduler: m } {
@@ -601,9 +493,6 @@ law WorkReplyIsShown(n int) {
 	}
 }
 
-// replyWork is the work of the reply app's state s: while s is under
-// last, it waits for the law to release one reply on gate and sends the
-// next state, as a request's reply arrives through a machine's work.
 func replyWork(gate queue.Queue[int], last int) func(s int) Option[func(send func(e int))] {
 	func(s int) Option[func(send func(e int))] {
 		if s >= last {
@@ -629,7 +518,6 @@ func replyMachine(gate queue.Queue[int], last int) Machine[int, int, int] {
 	Machine[int, int, int]{Initial: 0, Step: replyStep, After: replyTimer, Work: replyWork(gate, last), Exit: replyExit}
 }
 
-// replyView shows the reply app's state.
 func replyView(f mut Frame[int], s int) { Text(f, "at \(s)") }
 
 func replyShown(n int, m time.Manual) bool needs Scheduler {
@@ -663,13 +551,11 @@ func replyShown(n int, m time.Manual) bool needs Scheduler {
 	true
 }
 
-// hostOf is the test host of session s, its first patch shown.
 func hostOf[E comparable, S, D, F](s own Session[S, E, D, F], first []Op[E], posted queue.Queue[Event[E]], clock time.Manual) TestHost[S, E, D, F] fails BadPatch {
 	let mut session = s
 	let mut m = NewMirror[E](Root(&session.frame))
 	try Apply(&m, first)
 	let mut h = TestHost[S, E, D, F]{clock: clock, start: clock.Now(), period: 16ms, owed: duration(int64(0)), frames: 0, posted: posted, mirror: m, session: session, history: NewMemoryHistory(URL{Path: "/", Query: "", Fragment: ""}), captured: None, heldY: 0.0, said: []string{}, step: NoCounts(), opened: false, tracks: Map[Id[E], hostTrack]{}}
-	// The first patch's tracks rest on their targets.
 	for op in first {
 		match op {
 		case Insert[E] as x:
@@ -680,8 +566,6 @@ func hostOf[E comparable, S, D, F](s own Session[S, E, D, F], first []Op[E], pos
 	h
 }
 
-// apply steps one event and shows its patch. An input starts a step:
-// the counts of the passes before it are dropped.
 func apply[E comparable, S, D, F](h mut TestHost[S, E, D, F], ev Event[E]) fails actor.Stopped | BadPatch {
 	if isInput(ev) {
 		h.step = NoCounts()
@@ -689,8 +573,6 @@ func apply[E comparable, S, D, F](h mut TestHost[S, E, D, F], ev Event[E]) fails
 	try stepShown(h, ev)
 }
 
-// stepShown steps one event and shows its patch, its passes counted in
-// the step under way.
 func stepShown[E comparable, S, D, F](h mut TestHost[S, E, D, F], ev Event[E]) fails actor.Stopped | BadPatch {
 	let passes = h.session.frame.passes
 	let ops = try Step(&h.session, ev)
@@ -700,9 +582,6 @@ func stepShown[E comparable, S, D, F](h mut TestHost[S, E, D, F], ev Event[E]) f
 	}
 }
 
-// show applies a pass's patch to the screen, and says the text of each
-// live region it writes: every patch the host shows goes through it, so
-// Announced misses none (FK11-g5).
 func show[S, E, D, F](h mut TestHost[S, E, D, F], ops []Op[E]) fails BadPatch {
 	try Apply(&h.mirror, ops)
 	for op in ops {
@@ -720,8 +599,6 @@ func show[S, E, D, F](h mut TestHost[S, E, D, F], ops []Op[E]) fails BadPatch {
 	}
 }
 
-// track runs a TrackNode the patch wrote: a new one rests on its target,
-// and a new target retargets the motion at the clock's time.
 func track[S, E, D, F](h mut TestHost[S, E, D, F], id Id[E], n Node[E]) {
 	match n {
 	case TrackNode as x:
@@ -738,7 +615,6 @@ func track[S, E, D, F](h mut TestHost[S, E, D, F], id Id[E], n Node[E]) {
 	}
 }
 
-// tracksMoving is whether a track is not yet at rest.
 func tracksMoving[S, E, D, F](h mut TestHost[S, E, D, F]) bool {
 	let now = h.clock.Now().Sub(h.start)
 	for _, t in h.tracks {
@@ -749,8 +625,6 @@ func tracksMoving[S, E, D, F](h mut TestHost[S, E, D, F]) bool {
 	false
 }
 
-// TrackedValue is the value the track keyed key shows now, as the host
-// paints it (None: no such track).
 func TrackedValue[S, E, D, F](h mut TestHost[S, E, D, F], key Key) Option[float64] {
 	let now = h.clock.Now().Sub(h.start)
 	for _, t in h.tracks {
@@ -762,7 +636,6 @@ func TrackedValue[S, E, D, F](h mut TestHost[S, E, D, F], key Key) Option[float6
 	None
 }
 
-// say logs the text of a live region the patch wrote, unless it is empty.
 func say[S, E, D, F](h mut TestHost[S, E, D, F], n Node[E]) {
 	match n {
 	case LiveNode as l:
@@ -773,8 +646,6 @@ func say[S, E, D, F](h mut TestHost[S, E, D, F], n Node[E]) {
 	}
 }
 
-// isInput is whether ev is the user's (a press, a text, a pointer, a
-// key, a scroll, a navigation): what starts a step.
 func isInput[E](ev Event[E]) bool {
 	match ev {
 	case Press[E]:
@@ -796,24 +667,12 @@ func isInput[E](ev Event[E]) bool {
 	}
 }
 
-// Counts is the work of the last step (NS3): the passes since the last
-// input (Tap, TypeText, PressKey, PointAt, ScrollTo, Navigate, GoBackOn),
-// that input's and those of the Settle, Pump and Advance after it,
-// summed. A receipt reads a step's work here, whatever passes settling
-// it ran.
 func Counts[S, E, D, F](h mut TestHost[S, E, D, F]) StepCounts { h.step }
 
-// Tap presses the node id. A tap is a pointer's press and release on it,
-// so it ends any capture (FK12-g1), as a window's click on a button does,
-// and the pointer stays over it (UG3): a Down and an Up at its top left
-// corner, then the press, as the desktop host sends them. Over a node a
-// layer's scrim covers, the click lands on the scrim: no press (UG4).
 func Tap[E comparable, S, D, F](h mut TestHost[S, E, D, F], id Id[E]) fails actor.Stopped | BadPatch {
 	try TapWith(h, id, MousePointer)
 }
 
-// TapWith is Tap by the pointer p: a finger's tap (Finger) presses as the
-// mouse's does but leaves the hover where it was (MB4).
 func TapWith[E comparable, S, D, F](h mut TestHost[S, E, D, F], id Id[E], p Pointer) fails actor.Stopped | BadPatch {
 	h.captured = None
 	if Shielded(&h.session.frame, id) {
@@ -825,11 +684,7 @@ func TapWith[E comparable, S, D, F](h mut TestHost[S, E, D, F], id Id[E], p Poin
 	try apply(h, Press[E]{Id: id})
 }
 
-// TypeText types text into the node id after a click on it, so the
-// pointer stays over it (UG3).
 func TypeText[E comparable, S, D, F](h mut TestHost[S, E, D, F], id Id[E], text string) fails actor.Stopped | BadPatch {
-	// A click on the node first, as a window's typing into a field does:
-	// the pointer stays over it (UG3), or lands on a scrim (UG4).
 	h.captured = None
 	if Shielded(&h.session.frame, id) {
 		try scrimClick(h)
@@ -840,16 +695,10 @@ func TypeText[E comparable, S, D, F](h mut TestHost[S, E, D, F], id Id[E], text 
 	try apply(h, Type[E]{Id: id, Text: text})
 }
 
-// EditText sends the field id an Edit (OpenTUI gap 2): its text with the
-// caret at caret and the selection's other end at anchor, as a host does
-// for each edit or move of the caret in a focused field. The field takes
-// the focus; no click goes first, since the caret moves with the
-// keyboard.
 func EditText[E comparable, S, D, F](h mut TestHost[S, E, D, F], id Id[E], text string, caret int, anchor int) fails actor.Stopped | BadPatch {
 	try apply(h, Edit[E]{Id: id, Text: text, Caret: caret, Anchor: anchor})
 }
 
-// Pump takes every result a fetch has posted, without waiting.
 func Pump[E comparable, S, D, F](h mut TestHost[S, E, D, F]) fails actor.Stopped | BadPatch {
 	for {
 		match h.posted.Poll() {
@@ -861,49 +710,18 @@ func Pump[E comparable, S, D, F](h mut TestHost[S, E, D, F]) fails actor.Stopped
 	}
 }
 
-// Posted is how many posted events (fetch results, Committed, Ended)
-// wait for the host to take them, by Pump, Settle or an Advance's frame.
 func Posted[S, E, D, F](h mut TestHost[S, E, D, F]) int { h.posted.Len() }
 
-// Settle waits until nothing is left to run at this instant: no fetch in
-// flight, every posted result taken, and every task of the clock's domain
-// waiting again, so each work a signal started has run to its end or its
-// next wait on the clock (SettleRunsTheWork): the screen then shows the
-// actor's latest state, also one its work or timer committed (drawn by
-// its Committed, once: FK2-g2), with each live
-// load's result (models/uiloop SettledShowsLatest). A fetch that waits on
-// the clock waits until an Advance: Settle does not move the clock, and
-// returns with it still in flight (Fetching; the trace's "waiting on the
-// clock: N"), so a script advances and settles again (FK4-g2). A fetch
-// that waits on an answer from outside the clock (a server of the
-// test's, on a task of its own) is waited for, also while a timer sleeps
-// on the clock (FK4-g2-g1; law OffClockAnswerIsWaitedFor).
 func Settle[E comparable, S, D, F](h mut TestHost[S, E, D, F]) fails actor.Stopped | BadPatch {
 	for {
-		// A machine's work and a fetch run on tasks of their own: advancing
-		// the clock by nothing returns once every task of its domain waits
-		// again, so each has run to its end or its next wait, and what it
-		// posted is taken (FK1-g6). The watcher is a task of the domain too,
-		// so by then it has posted the Committed of each state the work
-		// committed: its pass draws a state no pass read (actor.Version),
-		// and a press whose pass showed its state costs no second pass
-		// (FK2-g2).
 		h.clock.Advance(duration(int64(0)))
 		try Pump(h)
 		if InFlight(&h.session) == 0 {
 			return
 		}
-		// Fetches are left, and every task of the domain waits with nothing
-		// more posted. A fetch asleep on the clock waits for the script's
-		// Advance, which Settle never makes; so when each fetch left is, it
-		// returns rather than wait for ever (FK4-g2). A fetch whose answer
-		// comes from outside the clock (a server's task) is waited for, even
-		// while a timer sleeps on the clock (FK4-g2-g1).
 		if fetchesAsleep(h) {
 			return
 		}
-		// Settle waits here for what a fetch posts (RT-HOOK: the point a law
-		// releases an off-clock answer at, OffClockAnswerIsWaitedFor).
 		testing.Point("ui.settle.waits")
 		let ev = h.posted.Pop() catch {
 		case queue.Closed:
@@ -913,37 +731,13 @@ func Settle[E comparable, S, D, F](h mut TestHost[S, E, D, F]) fails actor.Stopp
 	}
 }
 
-// Redraw runs a pass of the view and shows it, for a view that reads
-// state outside the actor (a cell, a sync.Ref), whose change no event and
-// no commit announces: Settle draws only a state the actor committed and
-// no pass read (FK2-g2).
 func Redraw[E comparable, S, D, F](h mut TestHost[S, E, D, F]) fails BadPatch {
 	try show(h, runPass(&h.session))
 	h.step = AddCounts(h.step, PassCounts(&h.session.frame))
 }
 
-// Advance moves the clock by d. While the view animates, it moves it a
-// frame period at a time and steps a Tick at the end of each period, with
-// the clock's time since the host started; time short of a period is owed
-// to the next Advance while the view still animates. A pass that stops
-// animating stops the frames: the rest of d passes with no Tick, and
-// nothing is owed. After each Tick it takes the events already posted, as
-// the live loop takes its queue after each frame (Pump), so a session that
-// animates never leaves its watcher blocked on a full queue (F-GP4c-1). A
-// fetch the last stretch wakes posts on its own task, and Settle or Pump
-// takes it.
-//
-// While an Area holds the pointer near an edge of the list inside it
-// (edgeListIn), each frame period also scrolls that list by EdgeScroll
-// with EdgeBand and EdgeStep, at the pointer's last y in the Area, as a
-// host does (Host, H5g): the scroll is a Scrolled of the host's, part of
-// the step under way, before the frame's Tick. Frames run while the list
-// still moves, so the scroll stops at the end of its range (law
-// EdgeScrollRunsEachFrame).
 func Advance[E comparable, S, D, F](h mut TestHost[S, E, D, F], d duration) fails actor.Stopped | BadPatch {
 	let mut left = d
-	// A moving track asks for frames too, as on a window: each is a Tick,
-	// which runs no pass unless the view animates (TrackCostsNoPass).
 	for (Animating(&h.session.frame) || edgeMoves(h) || tracksMoving(h)) && left >= h.period-h.owed {
 		let due = h.period - h.owed
 		h.clock.Advance(due)
@@ -964,12 +758,6 @@ func Advance[E comparable, S, D, F](h mut TestHost[S, E, D, F], d duration) fail
 	}
 }
 
-// AdvanceTakesThePosted (F-GP4c-1): while the view animates for a drawn
-// number of frames more than the host's queue holds, Advance takes the
-// events posted after each frame, as the live loop does: at most the one
-// Committed of the last frame's commit is left, so the session's watcher
-// never blocks on a full queue, which kept every state the actor committed
-// and grew the heap with the frame count.
 law AdvanceTakesThePosted(n int) {
 	let m = time.NewManual(0)
 	with context { Scheduler: m } {
@@ -1001,14 +789,6 @@ func advanceTakes(n int, m time.Manual) bool needs Scheduler {
 	Posted(&h) <= 1 && h.Frames() == frames
 }
 
-// EdgeScrollRunsEachFrame (H5g): an Area holds the pointer at a drawn y
-// (in its top band, its bottom band or its middle) over a drawn list
-// inside it, whose viewport the host reported at a drawn offset. Each
-// frame period Advance moves scrolls the list by EdgeScroll with
-// EdgeBand and EdgeStep, one Advance a period at a time or one Advance
-// over many, so its offset is EdgeScroll applied once a period and stays
-// at the end of its range once it reaches it; after an Up, Advance moves
-// it no more.
 law EdgeScrollRunsEachFrame(seed int) {
 	let m = time.NewManual(0)
 	with context { Scheduler: m } {
@@ -1016,7 +796,6 @@ law EdgeScrollRunsEachFrame(seed int) {
 	}
 }
 
-// edgeFrames is EdgeScrollRunsEachFrame at seed. (a law's helper)
 func edgeFrames(seed int, m time.Manual) bool needs Scheduler {
 	let mut r = seeded(seed)
 	let n = draw(&r, 40) + 1
@@ -1088,8 +867,6 @@ func edgeFrames(seed int, m time.Manual) bool needs Scheduler {
 	listOffset(Screen(&h)) == start
 }
 
-// listOffset is the offset of the list in the screen of edgeFrames: the
-// first child of its Area. (a law's helper)
 func listOffset(screen []Shape[int]) Length {
 	if len(screen) != 1 || len(screen[0].Kids) != 1 {
 		return Length(-1.0)
@@ -1102,9 +879,6 @@ func listOffset(screen []Shape[int]) Length {
 	}
 }
 
-// edgeNext is the list the Area holding the pointer edge-scrolls and the
-// offset EdgeScroll moves it to this frame; None when no Area holds the
-// pointer or it holds no list with a viewport.
 func edgeNext[S, E, D, F](h mut TestHost[S, E, D, F]) Option[(edgeList[E], Length)] {
 	match Captured(h) {
 	case Some[Id[E]] as c:
@@ -1120,7 +894,6 @@ func edgeNext[S, E, D, F](h mut TestHost[S, E, D, F]) Option[(edgeList[E], Lengt
 	}
 }
 
-// edgeMoves is whether this frame's edge scroll moves a list.
 func edgeMoves[S, E, D, F](h mut TestHost[S, E, D, F]) bool {
 	match edgeNext(h) {
 	case Some[(edgeList[E], Length)] as x:
@@ -1131,8 +904,6 @@ func edgeMoves[S, E, D, F](h mut TestHost[S, E, D, F]) bool {
 	}
 }
 
-// edgeFrame scrolls the list the held pointer is at an edge of by one
-// frame's EdgeScroll, when that moves it.
 func edgeFrame[E comparable, S, D, F](h mut TestHost[S, E, D, F]) fails actor.Stopped | BadPatch {
 	match edgeNext(h) {
 	case Some[(edgeList[E], Length)] as x:
@@ -1144,36 +915,20 @@ func edgeFrame[E comparable, S, D, F](h mut TestHost[S, E, D, F]) fails actor.St
 	}
 }
 
-// FrameEvery sets the frame period of Advance (16ms when made); a period
-// under 1ns leaves it as it is.
 func FrameEvery[S, E, D, F](h mut TestHost[S, E, D, F], period duration) {
 	if period >= 1ns {
 		h.period = period
 	}
 }
 
-// WantsFrames is whether the view asks for frames: whether its last pass
-// made an Animate (what Run tells a window through Host.Frames), or a
-// track the host runs is still moving (TRACKS).
 func WantsFrames[S, E, D, F](h mut TestHost[S, E, D, F]) bool { Animating(&h.session.frame) || tracksMoving(h) }
 
-// Frames is the number of Ticks the host has sent.
 func Frames[S, E, D, F](h mut TestHost[S, E, D, F]) int { h.frames }
 
-// PointAt sends a pointer event to the node id (the host's hit test, which
-// a test does by naming the node), over no zone. While an Area holds the
-// pointer (a Down went to it, and no Up yet), the event goes to that Area
-// instead, wherever the pointer is, and p is in that Area's box: pointer
-// capture, as a host does it (Host, H5g).
 func PointAt[E comparable, S, D, F](h mut TestHost[S, E, D, F], id Id[E], p PointerEvent) fails actor.Stopped | BadPatch {
 	try point(h, id, None, p)
 }
 
-// scrimClick is a click on the window's background, a layer's scrim or
-// where no node is, as the desktop host makes it: the pointer leaves every
-// node and the focus every node (UG3), then a Down and an Up go to the
-// root, outside every layer, so the top layer with a dismiss signal sends
-// it (UG4).
 func scrimClick[E comparable, S, D, F](h mut TestHost[S, E, D, F]) fails actor.Stopped | BadPatch {
 	let r = SessionRoot(&h.session)
 	try PointNowhere(h)
@@ -1182,20 +937,14 @@ func scrimClick[E comparable, S, D, F](h mut TestHost[S, E, D, F]) fails actor.S
 	try point(h, r, None, PointerEvent{Pointer: MousePointer, Phase: Up, X: 0, Y: 0, Zone: None})
 }
 
-// KidsAt is the node id's children on the test host, in order (UG4).
 func KidsAt[S, E, D, F](h mut TestHost[S, E, D, F], id Id[E]) []Id[E] { Kids(&h.session.frame, id) }
 
-// LayersOf is the test host's layers, the bottom first (UG4).
 func LayersOf[S, E, D, F](h mut TestHost[S, E, D, F]) []Id[E] { Layers(&h.session.frame) }
 
-// PointOver sends a pointer event to the Area id over the zone zone, whose
-// box in the Area's box is box (the host's hit test of the topmost zone
-// under the pointer). Capture holds as for PointAt.
 func PointOver[E comparable, S, D, F](h mut TestHost[S, E, D, F], id Id[E], zone Id[E], box Rect, p PointerEvent) fails actor.Stopped | BadPatch {
 	try point(h, id, Some{Value: ZoneBox[E]{Id: zone, Box: box}}, p)
 }
 
-// Captured is the Area that holds the pointer, None when none does.
 func Captured[S, E, D, F](h mut TestHost[S, E, D, F]) Option[Id[E]] {
 	match h.captured {
 	case Some[Id[E]] as c:
@@ -1208,15 +957,9 @@ func Captured[S, E, D, F](h mut TestHost[S, E, D, F]) Option[Id[E]] {
 	}
 }
 
-// Announced is what the live regions said, in order: each text a pass
-// newly showed in one (Announce), none for an empty one.
 func Announced[S, E, D, F](h mut TestHost[S, E, D, F]) []string { h.said }
 
-// point routes a pointer event as a host does: to the Area that holds the
-// pointer, if one does and the tree still holds it; a Down makes the
-// Area it goes to hold the pointer, and an Up lets go.
 func point[E comparable, S, D, F](h mut TestHost[S, E, D, F], id Id[E], over Option[ZoneBox[E]], p PointerEvent) fails actor.Stopped | BadPatch {
-	// Over a node a scrim covers, the pointer is over the scrim (UG4).
 	let mut to = if Shielded(&h.session.frame, id) { SessionRoot(&h.session) } else { id }
 	match Captured(h) {
 	case Some[Id[E]] as c:
@@ -1226,7 +969,6 @@ func point[E comparable, S, D, F](h mut TestHost[S, E, D, F], id Id[E], over Opt
 	}
 	match p.Phase {
 	case Down:
-		// Captured holds only an Area, so a Down elsewhere holds nothing.
 		h.captured = Some{Value: to}
 	case Up:
 		h.captured = None
@@ -1236,7 +978,6 @@ func point[E comparable, S, D, F](h mut TestHost[S, E, D, F], id Id[E], over Opt
 	try apply(h, Point[E]{Id: to, Pointer: p, Over: over})
 }
 
-// isArea is whether f holds id and it is an Area.
 func isArea[E](f mut Frame[E], id Id[E]) bool {
 	match NodeOf(f, id) {
 	case Some[Node[E]] as n:
@@ -1251,65 +992,41 @@ func isArea[E](f mut Frame[E], id Id[E]) bool {
 	}
 }
 
-// ScrollTo reports the viewport of the list id: its scroll offset and
-// visible height (a host sends this as it scrolls or sizes the list).
 func ScrollTo[E comparable, S, D, F](h mut TestHost[S, E, D, F], id Id[E], offset Length, height Length) fails actor.Stopped | BadPatch {
 	try apply(h, Scrolled[E]{Id: id, Offset: offset, Height: height})
 }
 
-// RowRuns is how many row functions of Rows the last pass ran: the work
-// a list costs, which grows with its viewport and not with its count.
 func RowRuns[S, E, D, F](h mut TestHost[S, E, D, F]) int { ranRows(&h.session.frame) }
 
-// PressKey sends a key press.
 func PressKey[E comparable, S, D, F](h mut TestHost[S, E, D, F], k KeyPress) fails actor.Stopped | BadPatch {
 	try apply(h, KeyDown{Press: k})
 }
 
-// Now is the clock's time.
 func Now[S, E, D, F](h mut TestHost[S, E, D, F]) time.Time { h.clock.Now() }
 
-// FocusOf is the node the keyboard is on (Focused): the last one pressed
-// or typed into, or the one Tab moved to.
 func FocusOf[S, E, D, F](h mut TestHost[S, E, D, F]) Option[Id[E]] { SessionFocus(&h.session) }
 
-// Screen is what the host shows, built only from the patches.
 func Screen[S, E, D, F](h mut TestHost[S, E, D, F]) []Shape[E] { ShownShapesIn(&h.session, MirrorShape(&h.mirror)) }
 
-// LooksOf is the Looks the host holds for a node of its screen: its
-// LookId's in the host's table (look.ergo).
 func LooksOf[S, E, D, F](h mut TestHost[S, E, D, F], n Node[E]) Looks { LooksIn(MirrorLooks(&h.mirror), LookIdOf(n)) }
 
-// PointNowhere moves the pointer off every node, as a pointer that
-// leaves the window does: a Moved to the root (UG3).
 func PointNowhere[E comparable, S, D, F](h mut TestHost[S, E, D, F]) fails actor.Stopped | BadPatch {
 	try point(h, SessionRoot(&h.session), None, PointerEvent{Pointer: MousePointer, Phase: Moved, X: 0, Y: 0, Zone: None})
 }
 
-// ClickNowhere clicks where no node is, as a click on a window's
-// background does: the pointer leaves every node and the focus every
-// node (UG3), and its Down and Up go to the root, outside every layer, so
-// the top layer with a dismiss signal sends it (UG4). A click ends any
-// hold, as any Down elsewhere does.
 func ClickNowhere[E comparable, S, D, F](h mut TestHost[S, E, D, F]) fails actor.Stopped | BadPatch {
 	h.captured = None
 	try scrimClick(h)
 }
 
-// Activate presses the node id from the keyboard, as Tab to it and Enter
-// do: the focus moves to it and shows, and the pointer stays where it is
-// (UG3).
 func Activate[E comparable, S, D, F](h mut TestHost[S, E, D, F], id Id[E]) fails actor.Stopped | BadPatch {
 	h.captured = None
 	focusTo(&h.session.frame, id.ref, true)
 	try apply(h, Press[E]{Id: id})
 }
 
-// LookStateAt is the state whose look the node id shows (UG3).
 func LookStateAt[S, E, D, F](h mut TestHost[S, E, D, F], id Id[E]) LookState { SessionLookState(&h.session, id) }
 
-// LookShownAt is the look the node id shows now: its Looks' look of its
-// LookStateAt, from the mirror's table (UG3).
 func LookShownAt[S, E, D, F](h mut TestHost[S, E, D, F], id Id[E]) Look {
 	match entryOf(&h.mirror, id) {
 	case Some[mirrored[E]] as e:
@@ -1319,15 +1036,10 @@ func LookShownAt[S, E, D, F](h mut TestHost[S, E, D, F], id Id[E]) Look {
 	}
 }
 
-// StateOf is the actor's state.
 func StateOf[S, E, D, F](h mut TestHost[S, E, D, F]) S { h.session.actor.State() }
 
-// Fetching is the number of fetches in flight.
 func Fetching[S, E, D, F](h mut TestHost[S, E, D, F]) int { InFlight(&h.session) }
 
-// Find is the first node on the screen, in tree order, whose label is
-// label: a Pressable's, a Check's or a Toggle's label, a Text's value, an
-// Input's placeholder.
 func Find[S, E, D, F](h mut TestHost[S, E, D, F], label string) Option[Id[E]] {
 	findIn(&h.mirror, h.mirror.root, label)
 }
@@ -1355,7 +1067,6 @@ func findIn[E](m mut Mirror[E], id Id[E], label string) Option[Id[E]] {
 	}
 }
 
-// labelOf is the label Find matches, None for a node with none.
 func labelOf[E](n Node[E]) Option[string] {
 	match n {
 	case PressableNode[E] as x:
@@ -1379,15 +1090,8 @@ func labelOf[E](n Node[E]) Option[string] {
 	}
 }
 
-// History is the test host's history, at "/" when the host starts: the
-// Location a test binds for the program (H7), and the one the user's
-// navigations (Navigate, ReplaceOn, GoBackOn) move.
 func History[S, E, D, F](h mut TestHost[S, E, D, F]) MemoryHistory { h.history }
 
-// Navigate is the user going to href, as a typed address or a link the
-// host follows: a Push of the history, then URLChanged. The first one of a
-// fresh session (FK9b) replaces the host's "/" instead, as a browser tab
-// opened on an address has no entry before it: Back then does nothing.
 func Navigate[E comparable, S, D, F](h mut TestHost[S, E, D, F], href string) fails actor.Stopped | BadPatch {
 	let u = ParseURL(href)
 	if h.opened {
@@ -1399,9 +1103,6 @@ func Navigate[E comparable, S, D, F](h mut TestHost[S, E, D, F], href string) fa
 	try apply(h, URLChanged{URL: u})
 }
 
-// ReplaceOn is the address changing to href in place (FK10-g1), as a
-// redirect or history.replaceState does: a Replace of the history, then
-// URLChanged, so the program hears it through OnURL as it hears a push.
 func ReplaceOn[E comparable, S, D, F](h mut TestHost[S, E, D, F], href string) fails actor.Stopped | BadPatch {
 	let u = ParseURL(href)
 	Replace(h.history, u)
@@ -1409,18 +1110,11 @@ func ReplaceOn[E comparable, S, D, F](h mut TestHost[S, E, D, F], href string) f
 	try apply(h, URLChanged{URL: u})
 }
 
-// OpenAt is the tab opened on href before the program hears anything:
-// the history's one entry becomes href and the session is opened, so the
-// next navigation pushes (FK9b's first-navigation replace is for a host
-// no address opened). No URLChanged: the program starts at href already.
 func OpenAt[S, E, D, F](h mut TestHost[S, E, D, F], href string) {
 	Replace(h.history, ParseURL(href))
 	h.opened = true
 }
 
-// GoBackOn is the user pressing back: when the history moves, URLChanged
-// with the place it moved to, and true; false at the first entry, with
-// no event.
 func GoBackOn[E comparable, S, D, F](h mut TestHost[S, E, D, F]) bool fails actor.Stopped | BadPatch {
 	if !Back(h.history) {
 		return false
@@ -1429,53 +1123,30 @@ func GoBackOn[E comparable, S, D, F](h mut TestHost[S, E, D, F]) bool fails acto
 	true
 }
 
-// Locate is the nodes on the screen that loc finds, in tree order (H4r).
 func Locate[S, E, D, F](h mut TestHost[S, E, D, F], loc Locator) []Id[E] { LocateIn(&h.mirror, loc) }
 
-// AccessAt is the node id names on the screen as a locator reads it.
 func AccessAt[S, E, D, F](h mut TestHost[S, E, D, F], id Id[E]) Access { AccessOf(&h.mirror, id) }
 
-// RelationsAt is the relations of the node id names on the screen, each
-// with the node it names (RelationsIn, UG2).
 func RelationsAt[S, E, D, F](h mut TestHost[S, E, D, F], id Id[E]) []Related[E] { RelationsIn(&h.mirror, id) }
 
-// Expect checks is against what loc finds on the screen.
 func Expect[S, E, D, F](h mut TestHost[S, E, D, F], loc Locator, is Matcher) fails Mismatch {
 	try ExpectIn(&h.mirror, loc, is)
 }
 
-// Act is one step of a scene script: by label (TapOn, TypeInto, PointOn,
-// ScrollOn), or by locator (ClickOn and FillIn act on the one node it
-// finds; ExpectOn checks a matcher), or on the host (NavigateTo and
-// GoBack are the user's navigations).
 type Act = TapOn{Label string} | TypeInto{Label string, Text string} | SettleAll | AdvanceBy{By duration} | KeyIn{Press KeyPress} | PointOn{Label string, Pointer PointerEvent} | ScrollOn{Label string, Offset Length, Height Length} | ClickOn{At Locator} | FillIn{At Locator, Text string} | ExpectOn{At Locator, Is Matcher} | NavigateTo{Href string} | GoBack
 
-// SettleAll settles the loads.
 type SettleAll {}
 
-// GoBack is the user pressing back (GoBackOn).
 type GoBack {}
 
-// Play runs a script in order. A step whose label or locator names no
-// node fails NoNode with that label or locator, one that names more than
-// one node fails Ambiguous (a locator in First names the first), and an
-// ExpectOn that does not hold fails Mismatch. When the running test
-// records a trace (`ergo test --trace`), each act it runs is a step event
-// whose line is PlayTrace's for that act.
 func Play[E comparable, S, D, F](h mut TestHost[S, E, D, F], script []Act) fails NoNode | Ambiguous | Mismatch | actor.Stopped | BadPatch {
 	let _ = try played(h, script, false)
 }
 
-// PlayTrace runs a script as Play does, and is its trace: a line per
-// act, "step N <act>: <CountsLine of its step>", counted from 1. An act
-// that is no input (SettleAll, AdvanceBy, ExpectOn) adds to the step
-// before it, and its line shows that step's counts so far.
 func PlayTrace[E comparable, S, D, F](h mut TestHost[S, E, D, F], script []Act) []string fails NoNode | Ambiguous | Mismatch | actor.Stopped | BadPatch {
 	try played(h, script, true)
 }
 
-// played runs script in order. Each act's line is a step event when the
-// task records a trace, and with lines it is also the result's.
 func played[E comparable, S, D, F](h mut TestHost[S, E, D, F], script []Act, lines bool) []string fails NoNode | Ambiguous | Mismatch | actor.Stopped | BadPatch {
 	let on = traced()
 	let mut out = []string{}
@@ -1494,10 +1165,6 @@ func played[E comparable, S, D, F](h mut TestHost[S, E, D, F], script []Act, lin
 	out
 }
 
-// fetchesAsleep says whether each fetch in flight is asleep on the
-// host's clock, so only an Advance wakes it. It looks at every fetch
-// rather than stop at the first awake one, so the steps it takes do not
-// hang on the Map's order.
 func fetchesAsleep[E comparable, S, D, F](h mut TestHost[S, E, D, F]) bool {
 	let mut asleep = 0
 	for _, t in h.session.inflight {
@@ -1508,8 +1175,6 @@ func fetchesAsleep[E comparable, S, D, F](h mut TestHost[S, E, D, F]) bool {
 	asleep == len(h.session.inflight)
 }
 
-// waitText is what a SettleAll left in flight, waiting on the clock:
-// "; waiting on the clock: N", or nothing (FK4-g2).
 func waitText[E comparable, S, D, F](h mut TestHost[S, E, D, F], act Act) string {
 	match act {
 	case SettleAll:
@@ -1521,7 +1186,6 @@ func waitText[E comparable, S, D, F](h mut TestHost[S, E, D, F], act Act) string
 	""
 }
 
-// playOne runs one act of a script.
 func playOne[E comparable, S, D, F](h mut TestHost[S, E, D, F], act Act) fails NoNode | Ambiguous | Mismatch | actor.Stopped | BadPatch {
 	match act {
 	case TapOn as x:
@@ -1551,7 +1215,6 @@ func playOne[E comparable, S, D, F](h mut TestHost[S, E, D, F], act Act) fails N
 	}
 }
 
-// actText is an act as the trace names it.
 func actText(a Act) string {
 	match a {
 	case TapOn as x:
@@ -1581,7 +1244,6 @@ func actText(a Act) string {
 	}
 }
 
-// only is the one node loc finds.
 func only[S, E, D, F](h mut TestHost[S, E, D, F], loc Locator) Id[E] fails NoNode | Ambiguous {
 	let ids = Locate(h, loc)
 	if len(ids) == 0 {
@@ -1593,7 +1255,6 @@ func only[S, E, D, F](h mut TestHost[S, E, D, F], loc Locator) Id[E] fails NoNod
 	ids[0]
 }
 
-// found is the one node whose label is label (as Find matches it).
 func found[S, E, D, F](h mut TestHost[S, E, D, F], label string) Id[E] fails NoNode | Ambiguous {
 	let ids = withLabel(&h.mirror, h.mirror.root, label, []Id[E]{})
 	if len(ids) == 0 {
@@ -1605,10 +1266,6 @@ func found[S, E, D, F](h mut TestHost[S, E, D, F], label string) Id[E] fails NoN
 	ids[0]
 }
 
-// withLabel is acc and the nodes under id whose label is label, in tree
-// order, each with none under it: a match inside a match is the same
-// target (a Pressable "go" around a Text "go" is one), as Find takes the
-// outer one.
 func withLabel[E](m mut Mirror[E], id Id[E], label string, acc []Id[E]) []Id[E] {
 	let mut out = acc
 	match entryOf(m, id) {
@@ -1629,10 +1286,6 @@ func withLabel[E](m mut Mirror[E], id Id[E], label string, acc []Id[E]) []Id[E] 
 	out
 }
 
-// Screenshot is the screen as text, one node a line, indented by depth:
-// what an agent reads. A canvas's paint list follows it, one op a line.
-// A node whose looks are not its kind's default shows them after it, in
-// braces (look.ergo).
 func Screenshot[S, E, D, F](h mut TestHost[S, E, D, F]) string {
 	let mut out = ""
 	for line in shotLines(LowerShapes(Screen(h)), MirrorLooks(&h.mirror), "") {
@@ -1655,7 +1308,6 @@ func shotLines[E](shapes []HostShape[E], looks []Looks, indent string) []string 
 	out
 }
 
-// zText is a layer's kind as the screenshot names it.
 func zText(z Z) string {
 	match z {
 	case PopoverZ:
@@ -1669,29 +1321,21 @@ func zText(z Z) string {
 	}
 }
 
-// chain is the state of SettleRunsTheWork's machine: the step it is at
-// and the step its work stops at. (a law's helper)
 type chain { at int, last int }
 
-// chainStep enters step e. (a law's helper)
 func chainStep(s chain, e int) Decision[chain, int] {
 	Enter[chain]{Next: chain{at: e, last: s.last}}
 }
 
-// chainTimer is the machine's timer: none. (a law's helper)
 func chainTimer(s chain) Option[Timeout[int]] {
 	None
 }
 
-// chainWork is the work of a step between 1 and the last: it sends the
-// next step, with no wait on the clock. (a law's helper)
 func chainWork(s chain) Option[func(send func(e int))] {
 	if s.at < 1 || s.at >= s.last {
 		return None
 	}
 	let next = s.at + 1
-	// The work runs a while first, so a Settle that does not wait for
-	// it ends before it sends.
 	Some{Value: func(send func(e int)) {
 		let mut x = next
 		for i in 0..2000000 {
@@ -1703,7 +1347,6 @@ func chainWork(s chain) Option[func(send func(e int))] {
 	}}
 }
 
-// chainView shows the step, and "go" starts the chain. (a law's helper)
 func chainView(f mut Frame[int], s chain) {
 	OnKey(f, func(k KeyPress) Option[int] {
 		if k.Name == "go" {
@@ -1714,11 +1357,6 @@ func chainView(f mut Frame[int], s chain) {
 	Text(f, "at \(s.at)")
 }
 
-// SettleRunsTheWork (FK1-g6): settled is nothing left to run at this
-// instant, a machine's work included. A press starts a chain of n works,
-// each sending the next step at once; after one Settle, with no Advance,
-// the state and the screen show the last step, and the clock has not
-// moved.
 law SettleRunsTheWork(n int) {
 	let m = time.NewManual(0)
 	with context { Scheduler: m } {
@@ -1745,7 +1383,6 @@ law SettleRunsTheWork(n int) {
 	}
 }
 
-// tallyStep adds one to the row e. (a law's helper)
 func tallyStep(s []int, e int) Decision[[]int, int] {
 	let mut next = []int{}
 	for i, c in s {
@@ -1754,18 +1391,14 @@ func tallyStep(s []int, e int) Decision[[]int, int] {
 	Enter[[]int]{Next: next}
 }
 
-// tallyTimer is the machine's timer: none. (a law's helper)
 func tallyTimer(s []int) Option[Timeout[int]] {
 	None
 }
 
-// tallyWork is the machine's work: none. (a law's helper)
 func tallyWork(s []int) Option[func(send func(e int))] {
 	None
 }
 
-// tallyView is a row per count, each in a Same of its count, with a
-// button that adds one. (a law's helper)
 func tallyView(f mut Frame[int], s []int) {
 	Column(f, Plain()) {
 		let mut idx = []int{}
@@ -1783,8 +1416,6 @@ func tallyView(f mut Frame[int], s []int) {
 	}
 }
 
-// pressCounts is the counts of a press on row at of a tally of n rows,
-// then a Settle, and of the step with a Redraw after it. (a law's helper)
 func pressCounts(n int, at int, m time.Manual) Option[(StepCounts, StepCounts)] needs Scheduler {
 	let mut rows = []int{}
 	for _ in 0..n {
@@ -1819,12 +1450,6 @@ func pressCounts(n int, at int, m time.Manual) Option[(StepCounts, StepCounts)] 
 	Some{Value: (pressed, redrawn)}
 }
 
-// PressIsOnePass (FK2-g2): a press on one row of a tally, and the Settle
-// after it, is one pass: from n rows to 4n, the nodes it writes grow as
-// one pass of the view grows (one Same per row, which a Redraw writes),
-// not as three, and it runs one row's body. The pass of the press read
-// the state the press committed (actor.Version), so neither the watcher's
-// Committed nor Settle draws it again.
 law PressIsOnePass(n int, at int) {
 	let m = time.NewManual(0)
 	with context { Scheduler: m } {
@@ -1841,12 +1466,6 @@ law PressIsOnePass(n int, at int) {
 	}
 }
 
-// CountsAreTheStep (NS3): Counts is the passes since the last input,
-// summed. A press that changes the text is one pass with one Set; a
-// Settle after it adds no pass, since the press's pass showed the state
-// it committed (FK2-g2: a press is one pass); each Redraw adds its own;
-// and a key that sends nothing starts a step with no pass, so its counts
-// are none, and its PlayTrace line says so.
 law CountsAreTheStep(n int) {
 	let m = time.NewManual(0)
 	with context { Scheduler: m } {
@@ -1866,7 +1485,6 @@ law CountsAreTheStep(n int) {
 			return false
 		}
 		let settled = Counts(&h)
-		// Each Redraw adds its one pass of one node; a Settle, none.
 		for _ in 0..(n%3+3)%3+1 {
 			let ran = Counts(&h).Ran
 			Redraw(&h) catch {
@@ -1888,7 +1506,6 @@ law CountsAreTheStep(n int) {
 		if Counts(&h) != NoCounts() {
 			return false
 		}
-		// PlayTrace prints that step as its line.
 		let trace = PlayTrace(&h, []Act{KeyIn{Press: KeyPress{Name: "noop", Mods: mods}}}) catch {
 		case _:
 			return false
@@ -1898,27 +1515,18 @@ law CountsAreTheStep(n int) {
 	}
 }
 
-// lastStep keeps the last signal. (a law's helper)
 func lastStep(s int, e int) Decision[int, int] {
 	Enter[int]{Next: e}
 }
 
-// lastTimer is the law's timer: none. (a law's helper)
 func lastTimer(s int) Option[Timeout[int]] {
 	None
 }
 
-// lastWork is the law's work: none. (a law's helper)
 func lastWork(s int) Option[func(send func(e int))] {
 	None
 }
 
-// AmbiguousActFails (NS7): over screens with k of 2 to 5 buttons labelled
-// "dup" and k inputs whose placeholder is "dupi", among unique ones, each
-// act that names them (TapOn and TypeInto by label, ClickOn and FillIn
-// by role, label or placeholder) fails Ambiguous with its count k and
-// sends nothing; First names the first one, which the act then reaches;
-// and Find still gives that first one.
 law AmbiguousActFails(seed int) {
 	let m = time.NewManual(0)
 	with context { Scheduler: m } {
@@ -1959,7 +1567,6 @@ law AmbiguousActFails(seed int) {
 				return false
 			}
 		}
-		// A unique label acts, and First names the first match.
 		Play(&h, []Act{TapOn{Label: "one1"}, SettleAll}) catch {
 		case _:
 			return false
@@ -1983,8 +1590,6 @@ law AmbiguousActFails(seed int) {
 	}
 }
 
-// typedLabel is the label of the i-th field of TypeIntoNamesTheField, as
-// seed draws it: none, or "lab<i>". (a law's helper)
 func typedLabel(seed int, i int) string {
 	if (seed/(i+1))%2 == 0 {
 		return ""
@@ -1992,11 +1597,6 @@ func typedLabel(seed int, i int) string {
 	"lab\(i)"
 }
 
-// TypeIntoNamesTheField (FK3-g5): over screens of 2 to 5 text fields,
-// each labelled or not as drawn, a script's TypeInto names a field by its
-// accessible name, its label or, for a field with none, its placeholder,
-// and types into that field alone; the placeholder of a labelled field
-// names no node.
 law TypeIntoNamesTheField(seed int, count int) {
 	let m = time.NewManual(0)
 	with context { Scheduler: m } {

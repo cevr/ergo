@@ -1,22 +1,14 @@
-// Package memory is an mcp.Transport in the process's memory (AP2): the
-// client's messages are given at the start, and what the server sends is
-// kept for the test to read.
-
 import json
 import mcp
 import strings
 import sync
 
-// Transport is a session whose client sends Input. Its values are copies
-// of one session.
 type Transport { Input []string, sent sync.Ref[[]string] } implements mcp.Transport
 
-// New is a session whose client sends input.
 func New(input []string) Transport { Transport{Input: input, sent: sync.NewRef([]string{})} }
 
 let withMessages = context { mcp.Transport: New([]string{"first", "second"}) }
 
-// Messages is Input, in order.
 func Messages(t Transport) Seq[string] {
 	let input = t.Input
 	Seq[string](func(yield func(v string) bool) {
@@ -28,16 +20,10 @@ func Messages(t Transport) Seq[string] {
 	})
 }
 
-// Send keeps message.
 func Send(t Transport, message string) { t.sent.Update(func(xs []string) []string { xs.Append(message) }) }
 
-// Sent is what the server sent, in order.
 func Sent(t Transport) []string { t.sent.Get() }
 
-// The session's law, on this transport.
-
-// add is a tool that adds the integers a and b of its arguments, and
-// fails ToolError when one is missing.
 func add() mcp.Tool {
 	let schema = json.Decode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, "{\"type\":\"object\",\"properties\":{\"a\":{\"type\":\"integer\"},\"b\":{\"type\":\"integer\"}},\"required\":[\"a\",\"b\"]}") catch {
 	case _:
@@ -50,7 +36,6 @@ func add() mcp.Tool {
 	}}
 }
 
-// integer is the integer key of arguments.
 func integer(arguments json.Value, key string) int64 fails mcp.ToolError {
 	match mcp.Field(arguments, key) {
 	case Some[json.Value] as v:
@@ -64,12 +49,8 @@ func integer(arguments json.Value, key string) int64 fails mcp.ToolError {
 	}
 }
 
-// calc is the server of the session.
 let calc = mcp.Server{Name: "calc", Version: "0.1.0", Tools: []mcp.Tool{add()}}
 
-// CallAnswersOnce: in a session of requests and notifications, each
-// request gets exactly one answer, carrying its id, in the order of the
-// requests, and a notification gets none.
 law CallAnswersOnce(kinds []int) {
 	let mut input = []string{}
 	let mut ids = []string{}

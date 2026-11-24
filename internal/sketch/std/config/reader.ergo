@@ -4,28 +4,8 @@ import strings
 import sync
 import utf8
 
-// The reader of the merged layers: a provider of the prelude's Reader
-// that decode[T] reads (docs/spec/stdlib.md, config 4). A file's value is
-// read as its kind is. A text, from a flag or a variable, is read as the
-// kind the field asks for: Int by strconv.ParseInt(text, 0, 64), as std
-// flag reads an Int; Uint the same and not negative; Float by
-// strconv.ParseFloat; Bool by strconv.ParseBool; String as it is. A list
-// field reads the texts, each split at ",": "a,b" is two items, and so is
-// a repeated flag given a and b. A union field reads a text as the name of
-// a variant with no field (Level = Debug | Info: NOTES_LEVEL=Info). A text
-// has the kind String to an untyped json.Value.
-//
-// A failure's Path is the key, and for a value of the wrong kind its
-// source: "port (env NOTES_PORT)". The text of the value is never in it,
-// so a secret's failure does not show the secret.
-
-// frame is an object or list being read: its members (a list's have the
-// key ""), the index of the next one, the index of the one read last (-1
-// before the first), its path, and the union tag it has.
 type frame { members []member, next int, cur int, path string, list bool, tag Option[string] }
 
-// reader reads the tree root. Its frames are in a Ref, so every copy of
-// it is one reader.
 type reader { stack sync.Ref[[]frame] } implements Reader
 
 func newReader(root node) reader {
@@ -46,7 +26,6 @@ func setTop(r reader, f frame) {
 	})
 }
 
-// peekNode is the next value, which the read leaves.
 func peekNode(r reader) Option[node] {
 	let f = top(r)
 	if f.next >= len(f.members) {
@@ -55,7 +34,6 @@ func peekNode(r reader) Option[node] {
 	Some{Value: f.members[f.next].Value}
 }
 
-// take passes the next value and gives it: it is the one read last.
 func take(r reader) node {
 	let f = top(r)
 	if f.next >= len(f.members) {
@@ -65,7 +43,6 @@ func take(r reader) node {
 	f.members[f.next].Value
 }
 
-// childPath is the path of member i of f.
 func childPath(f frame, i int) string {
 	if f.list {
 		return f.path + "[" + strconv.Itoa(i) + "]"
@@ -79,12 +56,10 @@ func Path(r reader) string {
 	if f.cur < 0 { f.path } else { childPath(f, f.cur) }
 }
 
-// wrong is the failure of the value just read, which is not a want.
 func wrong(r reader, n node, want string) WireWrongKind {
 	WireWrongKind{Path: Path(r) + " (" + Describe(sourceOf(n)) + ")", Want: want}
 }
 
-// last is the text a scalar read takes: a repeated flag's last.
 func last(t texts) string {
 	if len(t.Items) == 0 { "" } else { t.Items[len(t.Items) - 1] }
 }
@@ -170,7 +145,6 @@ func Bool(r reader) bool fails WireWrongKind {
 	wrong(r, n, "bool")
 }
 
-// numberText is the spelling of a number a read takes, or None.
 func numberText(n node) Option[string] {
 	match n {
 	case scalar as s:
@@ -258,11 +232,8 @@ func String(r reader) string fails WireWrongKind {
 	wrong(r, n, "string")
 }
 
-// StringBytes is into with the bytes of the string String reads (GX12).
 func StringBytes(r reader, into []byte) []byte fails WireWrongKind { appendText(into, try String(r)) }
 
-// ReaderStringBytesReadsString: a config reader's StringBytes adds to into
-// the bytes String reads from the same tree (GX12b).
 law ReaderStringBytesReadsString(s string, pre []byte) {
 	let a = newReader(scalar{Value: json.Str{Value: s}, From: FromDefault})
 	let b = newReader(scalar{Value: json.Str{Value: s}, From: FromDefault})
@@ -270,10 +241,8 @@ law ReaderStringBytesReadsString(s string, pre []byte) {
 	utf8.String(got) == utf8.String(pre)+try b.String()
 }
 
-// appendText is Go's append(into, s...).
 extern go append func appendText(into []byte, s string) []byte
 
-// push opens a frame for the value just read, at the path of it.
 func push(r reader, members []member, list bool, tag Option[string]) {
 	let p = Path(r)
 	r.stack.Update(func(st []frame) []frame {

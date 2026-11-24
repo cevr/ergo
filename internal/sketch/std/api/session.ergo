@@ -1,19 +1,7 @@
-// Sessions (API-FIRST AF3): a script on standard input is the command
-// line's own language. Each line is an argument list, split as a shell
-// splits a simple command, and runs through the generated Run; no binary
-// keeps a second parser of its script.
-
 import strings
 
-// Unclosed is a line whose quote does not close.
 type Unclosed { Quote string }
 
-// Words is line as an argument list, split as a POSIX shell splits a
-// simple command, with no expansion: blanks (space and tab) separate
-// words; '…' keeps every byte inside it; "…" keeps every byte but a
-// backslash before ", \, $ or `, which escapes it; outside quotes a
-// backslash keeps the byte after it. A word may join quoted and bare
-// parts: -why="no longer needed" is the one word -why=no longer needed.
 func Words(line string) []string fails Unclosed {
 	let mut out = []string{}
 	let mut word = ""
@@ -72,12 +60,8 @@ func Words(line string) []string fails Unclosed {
 	out
 }
 
-// escapable is whether a backslash inside "…" escapes the byte c.
 func escapable(c byte) bool { c == '"' || c == '\\' || c == '$' || c == '`' }
 
-// Line is args as one line that Words reads back as args: a word of
-// letters, digits and -_=.,/:@+% stays as it is; any other word, an
-// empty one too, is in single quotes, each ' of it written '\''.
 func Line(args []string) string {
 	let mut words = []string{}
 	for a in args {
@@ -90,7 +74,6 @@ func Line(args []string) string {
 	strings.Join(words, " ")
 }
 
-// bare is whether every byte of a is one Line writes unquoted.
 func bare(a string) bool {
 	for i in 0..len(a) {
 		let c = a[i]
@@ -102,16 +85,8 @@ func bare(a string) bool {
 	true
 }
 
-// Step is one line of a session that ran: its number (1 is the first),
-// its text without the blanks around it, and what it gave.
 type Step { Line int, Text string, Output Output }
 
-// Session runs each line of lines through run, in order, as the argument
-// list Words reads, and is the steps that ran. A blank line, or one that
-// starts with #, runs nothing. The session stops after the first line
-// whose status is not 0, as `sh -e` does: a line that cannot be read (an
-// unclosed quote) is a usage error, status 2. A binary that wants a typed
-// failure to go on gives it status 0 in its policy.
 func Session[R](lines []string, run func(args []string) Output needs R) []Step needs R {
 	let mut out = []Step{}
 	for i, line in lines {
@@ -132,7 +107,6 @@ func Session[R](lines []string, run func(args []string) Output needs R) []Step n
 	out
 }
 
-// WordsReadLine: Words reads the Line of any argument list back as it.
 law WordsReadLine(args []string) {
 	let back = Words(Line(args)) catch {
 	case Unclosed:
@@ -141,15 +115,10 @@ law WordsReadLine(args []string) {
 	back == args
 }
 
-// echoed is a run for the laws: its output names the arguments, and an
-// argument list of three ends with status 1.
 func echoed(args []string) Output {
 	Output{Out: strings.Join(args, "|"), Err: "", Code: if len(args) == 3 { 1 } else { 0 }}
 }
 
-// SessionIsEachLine: a session of lines gives the outputs of the run on
-// each line's arguments, in order, with each line's number, skipping
-// blank lines and comments, up to and with the first that fails.
 law SessionIsEachLine(script [][]string) {
 	let mut lines = []string{}
 	for a in script {

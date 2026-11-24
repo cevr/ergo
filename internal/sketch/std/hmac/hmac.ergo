@@ -1,26 +1,14 @@
-// Package hmac is keyed message authentication (RFC 2104; docs/spec/
-// stdlib.md, keyed digests; std-spike D3): Sum signs a message with a
-// key, and Equal checks a signature in constant time. It is Go's
-// crypto/hmac over Ergo's strings, which hold bytes. The hash is a union,
-// as base64's alphabet is, where Go passes a constructor function
-// (sha256.New) and Effect has no hmac.
-
 import hex
 import strings
 
-// SHA256 is HMAC-SHA-256: 32-byte tags.
 type SHA256 {}
 
-// SHA512 is HMAC-SHA-512: 64-byte tags.
 type SHA512 {}
 
-// SHA1 is HMAC-SHA-1: 20-byte tags, for formats that name it (TOTP).
 type SHA1 {}
 
-// Hash is the hash of an HMAC.
 type Hash = SHA256 | SHA512 | SHA1
 
-// Size is the bytes of h's tag.
 func Size(h Hash) int {
 	match h {
 	case SHA256:
@@ -32,9 +20,6 @@ func Size(h Hash) int {
 	}
 }
 
-// Sum is the HMAC of message under key with h: Size(h) raw bytes, as Go's
-// hmac.New(h's New, key) written with message and read with Sum(nil).
-// hex.Encode(Sum(h, key, message)) is its usual text.
 func Sum(h Hash, key string, message string) string {
 	match h {
 	case SHA256:
@@ -50,14 +35,8 @@ extern go ergo.local/prototype/runtime/v1/digest.HmacSHA256 func sum256(key stri
 extern go ergo.local/prototype/runtime/v1/digest.HmacSHA512 func sum512(key string, message string) string
 extern go ergo.local/prototype/runtime/v1/digest.HmacSHA1 func sum1(key string, message string) string
 
-// Keyed is a key made ready for h once (Key): Tag signs each message with
-// it at the cost of the message alone, where Sum hashes the key's two
-// pads again for every message, as Go's hmac Reset spares a reused HMAC.
-// It holds the hash states after the pads, never the key.
 type Keyed { alg int, inner string, outer string }
 
-// Key is key made ready for h: the inner and outer hash states after
-// RFC 2104's key pads.
 func Key(h Hash, key string) Keyed {
 	let alg = match h {
 	case SHA256:
@@ -71,38 +50,26 @@ func Key(h Hash, key string) Keyed {
 	Keyed{alg: alg, inner: inner, outer: outer}
 }
 
-// Tag is the HMAC of message under k: Sum(h, key, message) for the h and
-// key k was made from.
 func Tag(k Keyed, message string) string { keyedSum(k.alg, k.inner, k.outer, message) }
 
 extern go ergo.local/prototype/runtime/v1/digest.HmacKeyState func keyState(alg int, key string) (string, string)
 extern go ergo.local/prototype/runtime/v1/digest.HmacKeyedSum func keyedSum(alg int, inner string, outer string, message string) string
 
-// TagIsSum: a tag under a key made once is the HMAC of that key and the
-// message, for each hash, keys longer than a block included.
 law TagIsSum(key string, message string) {
 	let long = key + strings.Repeat("k", 129)
 	Tag(Key(SHA1, key), message) == Sum(SHA1, key, message) && Tag(Key(SHA256, key), message) == Sum(SHA256, key, message) && Tag(Key(SHA512, key), message) == Sum(SHA512, key, message) && Tag(Key(SHA1, long), message) == Sum(SHA1, long, message) && Tag(Key(SHA512, long), message) == Sum(SHA512, long, message)
 }
 
-// Equal is whether a and b hold the same bytes, in a time that depends on
-// their lengths only (Go's hmac.Equal), so comparing a received tag with
-// the expected one tells an attacker nothing of where they differ. Check
-// a tag with Equal, never ==.
 extern go ergo.local/prototype/runtime/v1/digest.HmacEqual func Equal(a string, b string) bool
 
-// EqualIsEquality: Equal answers as == does.
 law EqualIsEquality(a string, b string) {
 	Equal(a, b) == (a == b) && Equal(a, a)
 }
 
-// SumHasSize: a tag has its hash's size, for any key and message.
 law SumHasSize(key string, message string) {
 	len(Sum(SHA256, key, message)) == 32 && len(Sum(SHA512, key, message)) == 64 && len(Sum(SHA1, key, message)) == 20
 }
 
-// vector is one RFC 4231 test case: key and data in hex, and the
-// HMAC-SHA-256 and HMAC-SHA-512 tags in hex.
 type vector { Key string, Data string, Tag256 string, Tag512 string }
 
 func unhex(s string) string {
@@ -112,9 +79,6 @@ func unhex(s string) string {
 	}
 }
 
-// MatchesRFC4231: Sum gives RFC 4231's tags for its test cases 1, 2, 3, 4,
-// 6 and 7 (case 5 is a truncated tag), with SHA256 and SHA512, and RFC
-// 2202's case 2 with SHA1.
 law MatchesRFC4231() {
 	let cases = []vector{
 		vector{Key: "0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b", Data: "4869205468657265", Tag256: "b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7", Tag512: "87aa7cdea5ef619d4ff0b4241a1d6cb02379f4e2ce4ec2787ad0b30545e17cdedaa833b7d6b8a702038b274eaea3f4e4be9d914eeb61f1702e696c203a126854"},

@@ -1,62 +1,25 @@
-// Package html writes HTML documents from ordinary functions (#212; owner,
-// 2026-10-26: "Functions", not markup syntax). An element is a function
-// of one []Child, where Child is Attr | Node; a void element takes only
-// []Attr, so it cannot get children. Escaping is decided by type: Text
-// escapes its string when it is written, an attribute's value is escaped,
-// Href, Src and Action take a URL (never a string), and Raw takes a
-// Trusted, which only Trust builds, so a search for Trust finds every
-// place markup comes from a string. A Node is written into one
-// strings.Builder in one pass: an element holds its children and writes
-// them when it is written, so no intermediate string per node is built
-// (templ's render functions; Lustre's string tree).
-
 import build
 import strconv
 import strings
 
-// Node is a part of a document: markup, text, or a node that writes
-// itself (an element, a document, Each). Render or Write writes it. With
-// late None, it is text, written as it is (markup) or escaped (esc);
-// otherwise late writes it, reading the children it holds. A node a
-// build-time fold computes from constants is markup: its whole markup,
-// one string the program holds as a constant (CF1, build.InFold). html
-// calls build.InFold itself: a function of its own that returned its
-// answer would break std build's rule, and a fold would compute it. A
-// node a fold computes from constants and data the program has only when
-// it runs (a template's holes) is a template (CF2): its parts, in order,
-// markup and the attributes and nodes that hold the data, each written in
-// its place.
 type Node { text string, esc bool, late Option[Writer], parts []Child }
 
-// Writer writes a node's markup at the end of a buffer.
 type Writer { write func(b mut strings.Builder) }
 
-// Attr is an attribute of an element: its name, its value (escaped when
-// it is written), or a name alone (a boolean attribute such as hidden).
 type Attr { name string, value string, bare bool }
 
-// Child is what an element holds: its attributes and its children, in
-// one slice. The attributes are written in their order, whatever nodes
-// come between them.
 type Child = Attr | Node
 
-// Trusted is markup a program vouches for: only Trust builds one.
 type Trusted { s string }
 
-// Trust is s as markup, written as it is by Raw, Script and Style. Every
-// call of Trust is a place where a string becomes markup.
 func Trust(s string) Trusted { Trusted{s: s} }
 
-// markup is the node of markup m.
 func markup(m string) Node { Node{text: m, esc: false, late: None, parts: []Child{}} }
 
-// later is the node that w writes. In a fold a constructor builds its
-// template instead (compose).
 func later(w own func(b mut strings.Builder)) Node {
 	Node{text: "", esc: false, late: Some[Writer]{Value: Writer{write: w}}, parts: []Child{}}
 }
 
-// Text is s as an element's text, escaped when it is written (TextIsInert).
 func Text(s string) Node {
 	if build.InFold() && build.Known(s) {
 		return markup(Escape(s))
@@ -64,14 +27,10 @@ func Text(s string) Node {
 	Node{text: s, esc: true, late: None, parts: []Child{}}
 }
 
-// Int is n in decimal, as text.
 func Int(n int) Node { markup(strconv.Itoa(n)) }
 
-// Raw is t's markup, written as it is.
 func Raw(t Trusted) Node { markup(t.s) }
 
-// Each is the node f makes of each item, in order. f runs when the node
-// is written, so no list of nodes is built.
 func Each[T](items []T, f own func(item T) Node) Node {
 	Node{text: "", esc: false, late: Some[Writer]{Value: Writer{write: func(b mut strings.Builder) {
 		for x in items {
@@ -80,7 +39,6 @@ func Each[T](items []T, f own func(item T) Node) Node {
 	}}}, parts: []Child{}}
 }
 
-// When is n when show holds, and nothing otherwise.
 func When(show bool, n Node) Node {
 	if show {
 		return n
@@ -88,7 +46,6 @@ func When(show bool, n Node) Node {
 	markup("")
 }
 
-// Doc is a document: the doctype, then root (Html).
 func Doc(root Node) Node {
 	if build.InFold() {
 		return compose("<!DOCTYPE html>", []Child{root}, "", "")
@@ -99,7 +56,6 @@ func Doc(root Node) Node {
 	})
 }
 
-// Render is n's markup.
 func Render(n Node) string {
 	if isFixed(n) {
 		return n.text
@@ -109,11 +65,6 @@ func Render(n Node) string {
 	b.String()
 }
 
-// RenderParsesBack (WEB0): a generated tree, built with this package's
-// functions, renders to markup a reference parser reads back as the same
-// tree, as a document and as a fragment; every javascript: link the
-// generator draws is refused, and every attribute name it reads from
-// data stays one attribute.
 law RenderParsesBack(seed int) {
 	let mut r = trng{x: (seed%2147483648 + 2147483648) % 2147483648}
 	let mut unsafe = 0
@@ -139,31 +90,21 @@ law RenderParsesBack(seed int) {
 	back && backDoc && strings.HasPrefix(doc, "<!DOCTYPE html>") && unsafe == 0
 }
 
-// tnode is the tree a parser reads: an element with its attributes and
-// children, a void element, a script with its raw body, or text. Two
-// texts are never next to each other and no text is empty. (a law's
-// helper)
 type tnode = tel{tag string, attrs []tattr, kids []tnode} | tvoid{tag string, attrs []tattr} | tscript{attrs []tattr, body string} | ttext{s string}
 
-// tattr is an attribute as a parser reads it. (a law's helper)
 type tattr { name string, value string, bare bool }
 
-// trng is the property's generator (a linear congruence). (a law's
-// helper)
 type trng { x int }
 
-// tdraw is the next draw of r below n. (a law's helper)
 func tdraw(r mut trng, n int) int {
 	r.x = (r.x*1103515245 + 12345) % 2147483648
 	(r.x / 65536) % n
 }
 
-// pieces are the parts a generated string is made of. (a law's helper)
 func pieces() []string {
 	[]string{"a", "Zz", "<", ">", "&", "\"", "'", "&amp;", "&lt;", "</style>", "</script>", "<script>alert(1)</script>", "javascript:", " ", "=", "/>", "-->", "é", "\t", "{\"@type\":\"Post\"}"}
 }
 
-// tstring is a generated string of up to four pieces. (a law's helper)
 func tstring(r mut trng) string {
 	let mut b = strings.NewBuilder()
 	for _ in 0..tdraw(r, 5) {
@@ -173,12 +114,8 @@ func tstring(r mut trng) string {
 	b.String()
 }
 
-// built is a generated tree beside the nodes that write it. (a law's
-// helper)
 type built { model []tnode, kids []Child }
 
-// addText puts text s at the end of m, joined to a text before it, and
-// none when s is empty. (a law's helper)
 func addText(m []tnode, s string) []tnode {
 	if s == "" {
 		return m
@@ -195,9 +132,6 @@ func addText(m []tnode, s string) []tnode {
 	m.Append(ttext{s: s})
 }
 
-// tname is the name an attribute named from data s gets: s with each
-// byte other than a letter, a digit, -, _, . or : as -, or data- when s
-// is empty. (a law's helper)
 func tname(s string) string {
 	if s == "" {
 		return "data-"
@@ -211,9 +145,6 @@ func tname(s string) string {
 	b.String()
 }
 
-// tattrs draws up to three attributes, each with the tattr a parser
-// reads of it, and counts in unsafe each link written with a scheme a
-// link may not have. (a law's helper)
 func tattrs(r mut trng, unsafe mut int) ([]tattr, []Attr) {
 	let mut model = []tattr{}
 	let mut out = []Attr{}
@@ -250,7 +181,6 @@ func tattrs(r mut trng, unsafe mut int) ([]tattr, []Attr) {
 	(model, out)
 }
 
-// tkids draws up to four children at depth d. (a law's helper)
 func tkids(r mut trng, d int, unsafe mut int) built {
 	let mut model = []tnode{}
 	let mut kids = []Child{}
@@ -294,8 +224,6 @@ func tkids(r mut trng, d int, unsafe mut int) built {
 			let tags = []string{"div", "p", "span", "li", "td", "title", "textarea", "a"}
 			let t = tdraw(r, len(tags))
 			let mut all = []Child{}
-			// attributes before, between and after the children: they are
-			// written in the start tag in their order.
 			let cut = if len(as2) == 0 { 0 } else { tdraw(r, len(as2)+1) }
 			for a in as2[0:cut] {
 				all = all.Append(a)
@@ -314,14 +242,10 @@ func tkids(r mut trng, d int, unsafe mut int) built {
 	built{model: model, kids: kids}
 }
 
-// tparser is the reference parser's cursor; ok turns false at the first
-// byte it cannot read. (a law's helper)
 type tparser { s string, i int, ok bool }
 
-// tvoids are the void elements the generator writes. (a law's helper)
 func tvoids() []string { []string{"br", "img", "input", "hr", "meta"} }
 
-// ttext reads text up to the next < and decodes it. (a law's helper)
 func ptext(p mut tparser) string {
 	let start = p.i
 	for p.i < len(p.s) && p.s[p.i] != '<' {
@@ -330,7 +254,6 @@ func ptext(p mut tparser) string {
 	unescape(strings.Slice(p.s, start, p.i))
 }
 
-// pname reads a tag or attribute name. (a law's helper)
 func pname(p mut tparser) string {
 	let start = p.i
 	for p.i < len(p.s) && p.s[p.i] != ' ' && p.s[p.i] != '=' && p.s[p.i] != '>' && p.s[p.i] != '/' && p.s[p.i] != '"' && p.s[p.i] != '\'' && p.s[p.i] != '<' {
@@ -342,7 +265,6 @@ func pname(p mut tparser) string {
 	strings.Slice(p.s, start, p.i)
 }
 
-// pattrs reads attributes up to > or />. (a law's helper)
 func pattrs(p mut tparser) []tattr {
 	let mut out = []tattr{}
 	let mut more = true
@@ -373,8 +295,6 @@ func pattrs(p mut tparser) []tattr {
 	out
 }
 
-// pkids reads nodes up to the end tag of close, or to the end of the
-// text when close is "". (a law's helper)
 func pkids(p mut tparser, close string) []tnode {
 	let mut out = []tnode{}
 	let mut done = false
@@ -401,7 +321,6 @@ func pkids(p mut tparser, close string) []tnode {
 	out
 }
 
-// pelement reads one element at <. (a law's helper)
 func pelement(p mut tparser) tnode {
 	p.i = p.i + 1
 	let tag = pname(p)
@@ -445,15 +364,12 @@ func pelement(p mut tparser) tnode {
 	tel{tag: tag, attrs: as2, kids: pkids(p, tag)}
 }
 
-// tparse is the tree markup s holds, when the reference parser reads all
-// of it. (a law's helper)
 func tparse(s string) Option[[]tnode] {
 	let mut p = tparser{s: s, i: 0, ok: true}
 	let out = pkids(&p, "")
 	if p.ok { Some[[]tnode]{Value: out} } else { None }
 }
 
-// sameAttrs is whether a and b are one attribute list. (a law's helper)
 func sameAttrs(a []tattr, b []tattr) bool {
 	if len(a) != len(b) {
 		return false
@@ -466,7 +382,6 @@ func sameAttrs(a []tattr, b []tattr) bool {
 	true
 }
 
-// sameNodes is whether a and b are one tree. (a law's helper)
 func sameNodes(a []tnode, b []tnode) bool {
 	if len(a) != len(b) {
 		return false
@@ -509,16 +424,10 @@ func sameNodes(a []tnode, b []tnode) bool {
 	true
 }
 
-// Write writes n's markup at the end of b.
 func Write(b mut strings.Builder, n Node) { writeNode(b, n) }
 
-// Static is whether n is markup, known before it is written: Int, Raw, an
-// empty When, and a node a build-time fold computed from constants (an
-// element, a text, a document of them). A node built from data at run
-// time is written when it is written.
 func Static(n Node) bool { isFixed(n) }
 
-// isFixed is whether n is markup.
 func isFixed(n Node) bool {
 	if n.esc || len(n.parts) > 0 {
 		return false
@@ -531,7 +440,6 @@ func isFixed(n Node) bool {
 	}
 }
 
-// writeNode writes n at the end of b.
 func writeNode(b mut strings.Builder, n Node) {
 	match n.late {
 	case Some[Writer] as w:
@@ -547,8 +455,6 @@ func writeNode(b mut strings.Builder, n Node) {
 	}
 }
 
-// writeParts writes a template's parts in order: an attribute as in a
-// start tag, a node as itself.
 func writeParts(b mut strings.Builder, parts []Child) {
 	for p in parts {
 		match p {
@@ -560,8 +466,6 @@ func writeParts(b mut strings.Builder, parts []Child) {
 	}
 }
 
-// attrs writes the attributes among kids, in order, each with a space
-// before it.
 func attrs(b mut strings.Builder, kids []Child) {
 	for k in kids {
 		match k {
@@ -582,8 +486,6 @@ func attr(b mut strings.Builder, a Attr) {
 	}
 }
 
-// writeElement writes the element tag around kids: its attributes in
-// the start tag, then its child nodes, then the end tag.
 func writeElement(b mut strings.Builder, tag string, kids []Child) {
 	b.WriteString("<")
 	b.WriteString(tag)
@@ -595,7 +497,6 @@ func writeElement(b mut strings.Builder, tag string, kids []Child) {
 	b.WriteString(">")
 }
 
-// writeKids writes the child nodes among kids, in order.
 func writeKids(b mut strings.Builder, kids []Child) {
 	for k in kids {
 		match k {
@@ -606,9 +507,6 @@ func writeKids(b mut strings.Builder, kids []Child) {
 	}
 }
 
-// element is the element tag around kids, written when it is written;
-// in a fold, its template: its markup, with the children only the run
-// knows in their places (laws StaticIsItsTree, TemplateIsItsTree).
 func element(tag string, kids []Child) Node {
 	if build.InFold() {
 		return compose("<"+tag, kids, ">", "</"+tag+">")
@@ -616,8 +514,6 @@ func element(tag string, kids []Child) Node {
 	later(func(b mut strings.Builder) { writeElement(b, tag, kids) })
 }
 
-// void is the void element tag: a start tag closed by />, with no
-// children and no end tag.
 func void(tag string, attrList []Attr) Node {
 	if build.InFold() {
 		let mut kids = []Child{}
@@ -636,8 +532,6 @@ func void(tag string, attrList []Attr) Node {
 	})
 }
 
-// rawText is a script or style element: its body is not text to a
-// parser, so it is markup a program trusts.
 func rawText(tag string, attrList []Attr, body Trusted) Node {
 	if build.InFold() {
 		let mut kids = []Child{}
@@ -660,18 +554,10 @@ func rawText(tag string, attrList []Attr, body Trusted) Node {
 	})
 }
 
-// Template is the node of markup open, then the attributes among kids,
-// then mid, then the nodes among kids, then close: an element is
-// Template(Trust("<p"), kids, Trust(">"), Trust("</p>")). It is built as a
-// build-time fold builds an element (CF2): one template whose parts are
-// markup and, in their places, the attributes and nodes a build does not
-// know (in a built program, all of them). Law TemplateIsItsTree holds its
-// markup equal to the element's.
 func Template(open Trusted, kids []Child, mid Trusted, close Trusted) Node {
 	compose(open.s, kids, mid.s, close.s)
 }
 
-// compose is Template of markup.
 func compose(open string, kids []Child, mid string, close string) Node {
 	let mut t = put(tmpl{parts: []Child{}, cur: ""}, open)
 	for k in kids {
@@ -692,14 +578,10 @@ func compose(open string, kids []Child, mid string, close string) Node {
 	done(put(t, close))
 }
 
-// tmpl is a template being built: its parts, then markup that is not a
-// part yet.
 type tmpl { parts []Child, cur string }
 
-// put is t with the markup s after it.
 func put(t tmpl, s string) tmpl { tmpl{parts: t.parts, cur: t.cur + s} }
 
-// flush is t's parts with its markup the last.
 func flush(t tmpl) []Child {
 	if t.cur == "" {
 		return t.parts
@@ -707,10 +589,8 @@ func flush(t tmpl) []Child {
 	t.parts.Append(markup(t.cur))
 }
 
-// part is t with c after it, written in its place.
 func part(t tmpl, c Child) tmpl { tmpl{parts: flush(t).Append(c), cur: ""} }
 
-// done is t's node: its markup when it has no part.
 func done(t tmpl) Node {
 	if len(t.parts) == 0 {
 		return markup(t.cur)
@@ -718,10 +598,6 @@ func done(t tmpl) Node {
 	Node{text: "", esc: false, late: None, parts: flush(t)}
 }
 
-// putAttr is t with the attribute a after it: its markup when the build
-// knows it, the attribute itself when the build knows neither its name
-// nor whether it is bare (a hole), and otherwise its value alone, escaped
-// between the markup around it.
 func putAttr(t tmpl, a Attr) tmpl {
 	if build.Known(a) {
 		let mut b = strings.NewBuilder()
@@ -737,8 +613,6 @@ func putAttr(t tmpl, a Attr) tmpl {
 	put(part(put(t, " "+a.name+"=\""), Node{text: a.value, esc: true, late: None, parts: []Child{}}), "\"")
 }
 
-// putNode is t with the node n after it: its markup when the build knows
-// it, a template's parts in their order, and otherwise n itself.
 func putNode(t tmpl, n Node) tmpl {
 	if build.Known(n) {
 		return put(t, Render(n))
@@ -758,7 +632,6 @@ func putNode(t tmpl, n Node) tmpl {
 	out
 }
 
-// The elements. Each is the HTML element of its name, lower case.
 func Html(kids []Child) Node       { element("html", kids) }
 func Head(kids []Child) Node       { element("head", kids) }
 func Body(kids []Child) Node       { element("body", kids) }
@@ -809,7 +682,6 @@ func Textarea(kids []Child) Node   { element("textarea", kids) }
 func Details(kids []Child) Node    { element("details", kids) }
 func Summary(kids []Child) Node    { element("summary", kids) }
 
-// The void elements: attributes only.
 func Meta(attrList []Attr) Node   { void("meta", attrList) }
 func Link(attrList []Attr) Node   { void("link", attrList) }
 func Br(attrList []Attr) Node     { void("br", attrList) }
@@ -819,14 +691,9 @@ func Input(attrList []Attr) Node  { void("input", attrList) }
 func Source(attrList []Attr) Node { void("source", attrList) }
 func Wbr(attrList []Attr) Node    { void("wbr", attrList) }
 
-// Script and Style hold a body a parser does not read as text, so it is
-// Trusted markup: a script's JSON-LD or a stylesheet.
 func Script(attrList []Attr, body Trusted) Node { rawText("script", attrList, body) }
 func Style(attrList []Attr, body Trusted) Node  { rawText("style", attrList, body) }
 
-// name is s as an attribute name: each byte other than a letter, a digit,
-// -, _, . or : is written as -, and an empty name is data-, so a name a
-// program reads from data is one attribute and never ends the tag.
 func name(s string) string {
 	if s == "" {
 		return "data-"
@@ -840,17 +707,13 @@ func name(s string) string {
 	b.String()
 }
 
-// Attribute is the attribute name (as name writes it) with value.
 func Attribute(n string, value string) Attr { Attr{name: name(n), value: value, bare: false} }
 
-// Flag is the boolean attribute n (as name writes it): a name alone.
 func Flag(n string) Attr { Attr{name: name(n), value: "", bare: true} }
 
-// Data is the attribute data-key; Aria is aria-key.
 func Data(key string, value string) Attr { Attr{name: name("data-" + key), value: value, bare: false} }
 func Aria(key string, value string) Attr { Attr{name: name("aria-" + key), value: value, bare: false} }
 
-// The attributes of a string value.
 func Class(v string) Attr       { Attr{name: "class", value: v, bare: false} }
 func Id(v string) Attr          { Attr{name: "id", value: v, bare: false} }
 func Lang(v string) Attr        { Attr{name: "lang", value: v, bare: false} }
@@ -867,21 +730,13 @@ func Placeholder(v string) Attr { Attr{name: "placeholder", value: v, bare: fals
 func Datetime(v string) Attr    { Attr{name: "datetime", value: v, bare: false} }
 func Role(v string) Attr        { Attr{name: "role", value: v, bare: false} }
 
-// TitleAttr and StyleAttr are the title and style attributes (Title and
-// Style are elements).
 func TitleAttr(v string) Attr { Attr{name: "title", value: v, bare: false} }
 func StyleAttr(v string) Attr { Attr{name: "style", value: v, bare: false} }
 
-// Href, Src and Action are the attributes of a link target: a URL, never
-// a string (ParseURL, LocalURL).
 func Href(u URL) Attr   { Attr{name: "href", value: u.s, bare: false} }
 func Src(u URL) Attr    { Attr{name: "src", value: u.s, bare: false} }
 func Action(u URL) Attr { Attr{name: "action", value: u.s, bare: false} }
 
-// RenderIsAppend (WEB0): a node's markup is its parts' markup in order:
-// a list of texts is their texts joined, an element is its start tag
-// with its attributes in order, its children's markup joined, then its
-// end tag, and a void element has no end tag.
 law RenderIsAppend(a string, c string, k string) {
 	let ta = Render(Text(a))
 	let tc = Render(Text(c))
@@ -893,10 +748,6 @@ law RenderIsAppend(a string, c string, k string) {
 	list == ta+tc && div == "<div class=\""+ek+"\" id=\""+ek+"\">"+ta+tc+"</div>" && br == "<br class=\""+ek+"\"/>" && doc == "<!DOCTYPE html><p>"+(if a == c { ta } else { "" })+"\(len(a))</p>"
 }
 
-// StaticIsItsTree (CF1): a node's markup is one: frozen into one string,
-// as a build-time fold builds a node of constants (Raw of its render), written as a tree, or written with each
-// child node run at write time (each wrapped in an Each of one item). A
-// frozen node is static and an Each is not.
 law StaticIsItsTree(a string, c string, k string) {
 	let kids = []Child{Text(a), Class(k), P([]Child{Text(c), Int(len(c))}), Br([]Attr{Id(k)}), Raw(Trust(c)), When(a == c, Text(k)), Script([]Attr{Type(k)}, Trust(c))}
 	let mut late = []Child{}
@@ -914,11 +765,6 @@ law StaticIsItsTree(a string, c string, k string) {
 	Static(frozen) && !Static(deferred) && Render(frozen) == Render(tree) && Render(tree) == Render(deferred) && Render(Doc(frozen)) == Render(Doc(deferred)) && Render(Doc(tree)) == Render(Doc(deferred))
 }
 
-// TemplateIsItsTree (CF2): a template's markup is its element's: the
-// attributes in its start tag in order, its nodes and the nodes of a
-// template among them in order, a boolean attribute and a void element's;
-// a template with data is no markup, and a document of one is the
-// document of its element.
 law TemplateIsItsTree(a string, c string, k string) {
 	let kids = []Child{Text(a), Class(k), P([]Child{Text(c), Int(len(c))}), Flag(c), Br([]Attr{Id(k), Flag(a)}), Raw(Trust(c)), When(a == c, Text(k))}
 	let inner = Template(Trust("<p"), []Child{Text(c), Id(a)}, Trust(">"), Trust("</p>"))

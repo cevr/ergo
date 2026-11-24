@@ -2,29 +2,6 @@ import fs
 import strings
 import sync
 
-// HostFiles is the product Files: a workspace's folder on the host's file
-// system, through a host fs provider (SEMTOOLS SEM4b). Exchange is
-// fs.Exchange, one host call (Linux's renameat2 with RENAME_EXCHANGE), so
-// Apply's exchange-and-verify protocol holds on the disk as on Disk; a
-// host with no atomic exchange fails it IOFailed and Apply refuses, never
-// falling back to renames. Write is fs.WriteFile, a synced new file
-// renamed over the path, and makes the path's missing folders. Exchange
-// first gives a the permission bits of the file at b, so the file that
-// takes b's place keeps b's mode (SEM4c). The lock is an exclusive kernel
-// lock (fs.LockFile, flock) on LockPath, which the host lets go when the
-// process ends, however it ends.
-//
-// A path is relative to the workspace's folder, "/"-separated, as the
-// plan's files are. A path under ".ergo/" (StateDir: the lock and Apply's
-// journal) is in the state folder instead: the workspace's own .ergo for
-// `ergo code` (HostFilesOf), a folder outside the workspace for `ergo
-// fix` (HostFilesIn), so a fix leaves the user's folder as it found it,
-// but for the fixed files.
-//
-// A HostFiles holds the functions HostFilesIn built over the host it was
-// given, as rpc.Conn holds Dial's: building one takes an fs.Host, and
-// using one hands no fs.Host out, so its functions need no Ambient
-// (stdlib.md, Host packages; TestStdHostProvidersHaveAuthority).
 type HostFiles {
 	read     func(path string) string fails Missing | IOFailed,
 	write    func(path string, text string) fails IOFailed,
@@ -35,8 +12,6 @@ type HostFiles {
 	unlock   func() fails IOFailed,
 } implements Files
 
-// disk is the folder HostFiles works in: the host, the workspace's
-// folder, its state folder and the apply lock while it is held.
 type disk {
 	host  fs.Host,
 	root  string,
@@ -44,15 +19,10 @@ type disk {
 	lock  sync.Ref[Option[fs.FileLock]],
 }
 
-// HostFilesOf is the Files of the workspace in the folder root, through
-// host, its state in root's .ergo folder; root "" is the working
-// directory.
 func HostFilesOf(host fs.Host, root string) HostFiles {
 	HostFilesIn(host, root, if root == "" { ".ergo" } else { root + "/.ergo" })
 }
 
-// HostFilesIn is the Files of the workspace in the folder root, through
-// host, with its lock and journal in the folder state.
 func HostFilesIn(host fs.Host, root string, state string) HostFiles {
 	let d = disk{host: host, root: root, state: state, lock: sync.NewRef[Option[fs.FileLock]](None)}
 	HostFiles{
@@ -76,22 +46,14 @@ func Remove(h HostFiles, path string) fails IOFailed { try h.remove(path) }
 
 func Exists(h HostFiles, path string) bool fails IOFailed { try h.exists(path) }
 
-// Lock takes the apply lock, or fails Busy when another open of it (this
-// process's or another's) holds it. A handle that holds it already keeps
-// it.
 func Lock(h HostFiles) fails Busy | IOFailed { try h.lock() }
 
-// Unlock lets the apply lock go, when h holds it.
 func Unlock(h HostFiles) fails IOFailed { try h.unlock() }
 
-// StateDir is the folder of the paths that are in the state folder.
 let StateDir = ".ergo/"
 
-// LockPath is the file the apply lock is taken on, from the workspace
-// root.
 let LockPath = ".ergo/apply.lock"
 
-// onHost is path in h's folder, or in its state folder.
 func onHost(h disk, path string) string {
 	if strings.HasPrefix(path, StateDir) {
 		return h.state + "/" + strings.TrimPrefix(path, StateDir)
@@ -102,10 +64,8 @@ func onHost(h disk, path string) string {
 	h.root + "/" + path
 }
 
-// ioFailed is an fs failure as Files gives it.
 func ioFailed(path string, reason string) IOFailed { IOFailed{Reason: "\(path): \(reason)"} }
 
-// readOn is Read on h.
 func readOn(h disk, path string) string fails Missing | IOFailed {
 	fs.ReadFile(h.host, onHost(h, path)) catch {
 	case fs.NotFound:
@@ -117,7 +77,6 @@ func readOn(h disk, path string) string fails Missing | IOFailed {
 	}
 }
 
-// writeOn is Write on h.
 func writeOn(h disk, path string, text string) fails IOFailed {
 	try folderOf(h, path)
 	fs.WriteFile(h.host, onHost(h, path), text) catch {
@@ -130,7 +89,6 @@ func writeOn(h disk, path string, text string) fails IOFailed {
 	}
 }
 
-// folderOf makes the folders of path that are missing.
 func folderOf(h disk, path string) fails IOFailed {
 	let full = onHost(h, path)
 	let i = strings.LastIndex(full, "/")
@@ -145,7 +103,6 @@ func folderOf(h disk, path string) fails IOFailed {
 	}
 }
 
-// exchangeOn is Exchange on h.
 func exchangeOn(h disk, a string, b string) fails Missing | IOFailed {
 	try keepMode(h, a, b)
 	fs.Exchange(h.host, onHost(h, a), onHost(h, b)) catch {
@@ -158,10 +115,6 @@ func exchangeOn(h disk, a string, b string) fails Missing | IOFailed {
 	}
 }
 
-// keepMode gives the file at a the permission bits of the file at b,
-// when both are there (a missing one is Exchange's to report). Bits that
-// fs.Mode cannot write (write without read for a class) are IOFailed:
-// the mode is kept or nothing is written.
 func keepMode(h disk, a string, b string) fails IOFailed {
 	let info = fs.Stat(h.host, onHost(h, b)) catch {
 	case fs.NotFound:
@@ -184,15 +137,12 @@ func keepMode(h disk, a string, b string) fails IOFailed {
 	}
 }
 
-// BadMode is permission bits that fs.Mode cannot write.
 type BadMode {}
 
-// modeOf is the fs.Mode of the permission bits perm.
 func modeOf(perm int) fs.Mode fails BadMode {
 	fs.Mode{Owner: try accessOf(perm / 64 % 8), Group: try accessOf(perm / 8 % 8), Other: try accessOf(perm % 8)}
 }
 
-// accessOf is the fs.Access of three permission bits.
 func accessOf(bits int) fs.Access fails BadMode {
 	match bits {
 	case 0:
@@ -212,7 +162,6 @@ func accessOf(bits int) fs.Access fails BadMode {
 	}
 }
 
-// removeOn is Remove on h.
 func removeOn(h disk, path string) fails IOFailed {
 	fs.Remove(h.host, onHost(h, path)) catch {
 	case fs.NotFound:
@@ -223,7 +172,6 @@ func removeOn(h disk, path string) fails IOFailed {
 	}
 }
 
-// existsOn is Exists on h.
 func existsOn(h disk, path string) bool fails IOFailed {
 	let _ = fs.Stat(h.host, onHost(h, path)) catch {
 	case fs.NotFound:
@@ -236,7 +184,6 @@ func existsOn(h disk, path string) bool fails IOFailed {
 	true
 }
 
-// lockOn is Lock on h.
 func lockOn(h disk) fails Busy | IOFailed {
 	match h.lock.Get() {
 	case Some[fs.FileLock]:
@@ -260,7 +207,6 @@ func lockOn(h disk) fails Busy | IOFailed {
 	}
 }
 
-// unlockOn is Unlock on h.
 func unlockOn(h disk) fails IOFailed {
 	match h.lock.Get() {
 	case Some[fs.FileLock] as l:
@@ -270,6 +216,4 @@ func unlockOn(h disk) fails IOFailed {
 	}
 }
 
-// OnTestHost runs the Files laws on the product provider, in a folder of
-// the case's own (rows.md, Test's ambient).
 let OnTestHost = context needs TestAmbient { Files: HostFilesOf(fs.NewTestHost(), "") }

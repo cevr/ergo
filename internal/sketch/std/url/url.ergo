@@ -1,28 +1,9 @@
-// Package url is URLs as Go's net/url reads and writes them (STD-SURVEY
-// SM2; docs/spec/stdlib.md, url): Parse, Text and Resolve, the escapes,
-// and the query codec std http and ui share (ParseQuery, EncodeQuery).
-// Parse and Text give Go's url.Parse and URL.String for every input, held
-// by lower TestStdURLMatchesGo against Go's own package. A URL is a value
-// whose fields are pieces of the text Parse read: a part with no escape
-// is that span of the input, so Parse makes no copy and allocates nothing
-// when the text has no %XX escape. Effect's Url module wraps the platform
-// URL class (WHATWG); this package follows Go's RFC 3986 reading instead,
-// the one std http serves by.
-
 import strconv
 import strings
 import utf8
 
-// Userinfo is a URL's user: a name and, when HasPassword, a password,
-// both unescaped.
 type Userinfo { Username string, Password string, HasPassword bool }
 
-// URL is Go's url.URL as a value. Path, Fragment and the user are
-// unescaped; RawPath and RawFragment hold the text as written when it is
-// not the default escaping of Path or Fragment (EscapedPath, Text), and
-// "" otherwise. RawQuery is the query as written, without the '?'.
-// ForceQuery is a '?' with no query after it. OmitHost is a scheme
-// followed by a path with no "//" (Text writes no empty authority).
 type URL {
 	Scheme      string,
 	Opaque      string,
@@ -37,19 +18,12 @@ type URL {
 	OmitHost    bool,
 }
 
-// Malformed is a text Parse refuses: Text is Go's *url.Error text,
-// `parse "URL": reason`.
 type Malformed { URL string, Reason string }
 
-// MalformedText is the text of m, as Go's url.Error prints it.
 func MalformedText(m Malformed) string { "parse " + strconv.Quote(m.URL) + ": " + m.Reason }
 
-// bad is a parse step's refusal, its reason as Go words it.
 type bad { Reason string }
 
-// The escape modes of Go's net/url (encoding_table.go): bit k of a byte's
-// mask says that the byte stands for itself in mode k; the top bit says it
-// is a hex digit.
 let pathMode = 1
 let segmentMode = 2
 let hostMode = 4
@@ -59,8 +33,6 @@ let queryMode = 32
 let fragmentMode = 64
 let hexBit = 128
 
-// masks is Go's table, one byte per byte value (generated from Go 1.27's
-// net/url encoding_table.go).
 let masks = []byte{
 	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
 	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
@@ -88,8 +60,6 @@ func unhex(c byte) byte { 9*(c>>6) + (c & 15) }
 
 func shouldEscape(c byte, mode int) bool { mask(c)&mode == 0 }
 
-// unescape is Go's unescape(s, mode): each %XX its byte, a '+' a space in
-// a query, and s itself, no copy, when it holds neither.
 func unescape(s string, mode int) string fails bad {
 	let mut n = 0
 	let mut plus = false
@@ -144,9 +114,6 @@ func unescape(s string, mode int) string fails bad {
 	b.String()
 }
 
-// escape is Go's escape(s, mode): each byte that does not stand for
-// itself in mode as %XX (upper case), a space as '+' in a query, and s
-// itself, no copy, when every byte stands for itself.
 func escape(s string, mode int) string {
 	let mut spaces = 0
 	let mut hexes = 0
@@ -180,14 +147,10 @@ func escape(s string, mode int) string {
 	b.String()
 }
 
-// QueryEscape is s escaped for a query component, as Go's
-// url.QueryEscape: a space is '+'.
 func QueryEscape(s string) string { escape(s, queryMode) }
 
-// PathEscape is s escaped for one path segment, as Go's url.PathEscape.
 func PathEscape(s string) string { escape(s, segmentMode) }
 
-// QueryUnescape is Go's url.QueryUnescape: '+' is a space.
 func QueryUnescape(s string) string fails Malformed {
 	unescape(s, queryMode) catch {
 	case bad as b:
@@ -195,7 +158,6 @@ func QueryUnescape(s string) string fails Malformed {
 	}
 }
 
-// PathUnescape is Go's url.PathUnescape: '+' stays '+'.
 func PathUnescape(s string) string fails Malformed {
 	unescape(s, segmentMode) catch {
 	case bad as b:
@@ -203,9 +165,6 @@ func PathUnescape(s string) string fails Malformed {
 	}
 }
 
-// Parse is Go's url.Parse(s): a scheme, an authority after "//", a path,
-// a query after '?' and a fragment after '#', each unescaped where Go
-// unescapes it, or Malformed with Go's reason.
 func Parse(s string) URL fails Malformed {
 	let h = strings.IndexByte(s, '#')
 	let head = if h < 0 { s } else { s[0:h] }
@@ -224,10 +183,8 @@ func Parse(s string) URL fails Malformed {
 	URL{..u, Fragment: f, RawFragment: if escape(f, fragmentMode) == raw { "" } else { raw }}
 }
 
-// noURL is the URL with every part empty.
 let noURL = URL{Scheme: "", Opaque: "", User: None, Host: "", Path: "", RawPath: "", RawQuery: "", Fragment: "", RawFragment: "", ForceQuery: false, OmitHost: false}
 
-// parse is Go's parse(raw, false): every part but the fragment.
 func parse(raw string) URL fails bad {
 	for i in 0..len(raw) {
 		if raw[i] < ' ' || raw[i] == 0x7f {
@@ -287,8 +244,6 @@ func parse(raw string) URL fails bad {
 	URL{..noURL, Scheme: scheme, User: user, Host: host, Path: path, RawPath: if escape(path, pathMode) == rest { "" } else { rest }, RawQuery: query, ForceQuery: force, OmitHost: omit}
 }
 
-// schemeEnd is the index of the colon that ends raw's scheme (Go's
-// getScheme), or -1 when raw has none.
 func schemeEnd(raw string) int fails bad {
 	for i in 0..len(raw) {
 		let c = raw[i]
@@ -312,7 +267,6 @@ func schemeEnd(raw string) int fails bad {
 	-1
 }
 
-// parseUser is the user of an authority's userinfo (before its last '@').
 func parseUser(info string) Userinfo fails bad {
 	for i in 0..len(info) {
 		let c = info[i]
@@ -329,7 +283,6 @@ func parseUser(info string) Userinfo fails bad {
 	Userinfo{Username: name, Password: try unescape(info[colon+1:len(info)], userMode), HasPassword: true}
 }
 
-// validPort is Go's validOptionalPort: "" or ':' then digits.
 func validPort(port string) bool {
 	if port == "" {
 		return true
@@ -345,8 +298,6 @@ func validPort(port string) bool {
 	true
 }
 
-// parseHost is Go's parseHost: a bracketed IPv6 literal, with an
-// optional zone and port, or a name with an optional port, unescaped.
 func parseHost(scheme string, host string) string fails bad {
 	let open = strings.LastIndex(host, "[")
 	if open > 0 {
@@ -379,8 +330,6 @@ func parseHost(scheme string, host string) string fails bad {
 	let first = strings.IndexByte(host, ':')
 	if first >= 0 {
 		let last = strings.LastIndex(host, ":")
-		// Go's urlstrictcolons default: an http or https host keeps its
-		// first colon, so "a:1:2" has the port ":1:2", which is refused.
 		let i = if last != first && scheme != "http" && scheme != "https" { last } else { first }
 		let colonPort = host[i:len(host)]
 		if !validPort(colonPort) {
@@ -390,14 +339,11 @@ func parseHost(scheme string, host string) string fails bad {
 	try unescape(host, hostMode)
 }
 
-// addrText is the text of Go's netip parse error for addr, behind url's
-// "invalid host: ".
 func addrText(addr string, msg string, at string) string {
 	let head = "invalid host: ParseAddr(" + strconv.Quote(addr) + "): " + msg
 	if at == "" { head } else { head + " (at " + strconv.Quote(at) + ")" }
 }
 
-// addrKind is 4 or 6 for an address netip.ParseAddr reads, or its error.
 func addrKind(s string) int fails bad {
 	for i in 0..len(s) {
 		let c = s[i]
@@ -416,8 +362,6 @@ func addrKind(s string) int fails bad {
 	bad{Reason: addrText(s, "unable to parse IP", "")}
 }
 
-// ipv4Fields is netip's parseIPv4Fields over addr[off:end]: four decimal
-// octets with no leading zero.
 func ipv4Fields(addr string, off int, end int) fails bad {
 	let s = addr[off:end]
 	let mut val = 0
@@ -453,7 +397,6 @@ func ipv4Fields(addr string, off int, end int) fails bad {
 	}
 }
 
-// hexValue is a hex digit's value, -1 for another byte.
 func hexValue(c byte) int {
 	if c >= '0' && c <= '9' {
 		return int(c - '0')
@@ -467,9 +410,6 @@ func hexValue(c byte) int {
 	-1
 }
 
-// ipv6 is netip's parseIPv6: eight groups of up to four hex digits, one
-// "::" for a run of zero groups, an IPv4 address in the last two, and a
-// zone after '%'.
 func ipv6(addr string) fails bad {
 	let mut s = addr
 	let mut zone = ""
@@ -562,8 +502,6 @@ func ipv6(addr string) fails bad {
 	}
 }
 
-// validEncoded is Go's validEncoded: s holds only bytes that need no
-// escape in mode, the sub-delimiters, brackets and '%'.
 func validEncoded(s string, mode int) bool {
 	for i in 0..len(s) {
 		let c = s[i]
@@ -574,7 +512,6 @@ func validEncoded(s string, mode int) bool {
 	true
 }
 
-// unescaped is unescape(s, mode), or None when it refuses s.
 func unescaped(s string, mode int) Option[string] {
 	let v = unescape(s, mode) catch {
 	case bad:
@@ -583,8 +520,6 @@ func unescaped(s string, mode int) Option[string] {
 	Some{v}
 }
 
-// EscapedPath is u's path as Text writes it (Go's URL.EscapedPath): its
-// RawPath when that is a valid spelling of Path, else Path escaped.
 func EscapedPath(u URL) string {
 	if u.RawPath != "" && validEncoded(u.RawPath, pathMode) && unescaped(u.RawPath, pathMode) == (Some{u.Path}) {
 		return u.RawPath
@@ -595,8 +530,6 @@ func EscapedPath(u URL) string {
 	escape(u.Path, pathMode)
 }
 
-// EscapedFragment is u's fragment as Text writes it (Go's
-// URL.EscapedFragment).
 func EscapedFragment(u URL) string {
 	if u.RawFragment != "" && validEncoded(u.RawFragment, fragmentMode) && unescaped(u.RawFragment, fragmentMode) == (Some{u.Fragment}) {
 		return u.RawFragment
@@ -604,13 +537,11 @@ func EscapedFragment(u URL) string {
 	escape(u.Fragment, fragmentMode)
 }
 
-// userText is a user as an authority writes it.
 func userText(x Userinfo) string {
 	let name = escape(x.Username, userMode)
 	if x.HasPassword { name + ":" + escape(x.Password, userMode) } else { name }
 }
 
-// Text is u as Go's URL.String writes it, in one allocation.
 func Text(u URL) string {
 	let has = u.User != None
 	let path0 = EscapedPath(u)
@@ -665,23 +596,17 @@ func Text(u URL) string {
 	b.String()
 }
 
-// Hostname is u's host without its port and brackets (Go's
-// URL.Hostname).
 func Hostname(u URL) string {
 	let c = strings.LastIndex(u.Host, ":")
 	let host = if c >= 0 && validPort(u.Host[c:len(u.Host)]) { u.Host[0:c] } else { u.Host }
 	if strings.HasPrefix(host, "[") && strings.HasSuffix(host, "]") { host[1:len(host)-1] } else { host }
 }
 
-// Port is u's port without its colon, "" when it has none (Go's
-// URL.Port).
 func Port(u URL) string {
 	let c = strings.LastIndex(u.Host, ":")
 	if c >= 0 && validPort(u.Host[c:len(u.Host)]) { u.Host[c+1:len(u.Host)] } else { "" }
 }
 
-// withPath is Go's setPath(p) on u, which a resolution ignores the
-// failure of: u unchanged when p has a bad escape.
 func withPath(u URL, p string) URL {
 	match unescaped(p, pathMode) {
 	case Some[string] as path:
@@ -691,8 +616,6 @@ func withPath(u URL, p string) URL {
 	}
 }
 
-// resolvePath is Go's resolvePath: ref against base's directory, with
-// each "." and ".." segment removed (RFC 3986 5.2).
 func resolvePath(base string, ref string) string {
 	let full = if ref == "" { base } else if ref[0] != '/' { base[0:strings.LastIndex(base, "/")+1] + ref } else { ref }
 	if full == "" {
@@ -741,10 +664,6 @@ func resolvePath(base string, ref string) string {
 	utf8.String(dst)
 }
 
-// Resolve is ref resolved against base, as Go's URL.ResolveReference
-// (RFC 3986 5.2): a ref with a scheme or an authority is itself, its
-// dots removed; otherwise it takes base's scheme and authority, base's
-// query when it has no path or query, and its path against base's.
 func Resolve(base URL, ref URL) URL {
 	let url = if ref.Scheme == "" { URL{..ref, Scheme: base.Scheme} } else { ref }
 	if ref.Scheme != "" || ref.Host != "" || ref.User != None {
@@ -766,15 +685,8 @@ func Resolve(base URL, ref URL) URL {
 	withPath(URL{..next, Host: base.Host, User: base.User}, resolvePath(EscapedPath(base), EscapedPath(ref)))
 }
 
-// Pair is one name and value of a query, both unescaped.
 type Pair { Name string, Value string }
 
-// ParseQuery is the pairs of a raw query, in the order the text gives
-// them, read as Go's url.ParseQuery reads them: pairs split at '&', name
-// and value at the first '=', each QueryUnescape'd. A pair that holds a
-// ';' or has a bad escape is dropped, as Go drops it from its map, and an
-// empty pair is skipped. A query of more than 10000 pairs is none, as Go
-// refuses it.
 func ParseQuery(raw string) []Pair {
 	let mut out = []Pair{}
 	if strings.Count(raw, "&")+1 > 10000 {
@@ -804,8 +716,6 @@ func ParseQuery(raw string) []Pair {
 	out
 }
 
-// EncodeQuery is pairs as a raw query, in their order: name=value joined
-// by '&', each QueryEscape'd. ParseQuery reads it back as the same pairs.
 func EncodeQuery(pairs []Pair) string {
 	let mut b = strings.NewBuilder()
 	for i, p in pairs {
@@ -819,8 +729,6 @@ func EncodeQuery(pairs []Pair) string {
 	b.String()
 }
 
-// QueryRoundTrips: a query EncodeQuery writes parses back as its pairs,
-// in order, an empty name and value too (written "=").
 law QueryRoundTrips(names []string, values []string) {
 	let mut pairs = []Pair{}
 	for i, n in names {

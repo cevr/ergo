@@ -4,50 +4,16 @@ import sync
 import task
 import time
 
-// Readouts (LIVE): a text the host reads each time it paints, which the
-// program changes with no pass. A view places a Readout (ReadoutText) and
-// the pass commits it as any node; afterwards Publish, from a signal's
-// handler, a work, a fetch's task, a timer or an Area's pointer function,
-// stores a new text and wakes each session that showed the readout with
-// one Published event. The session runs no pass for it (no view, no
-// commit, no op): the host paints again the nodes that read the readout.
-// A clock, a meter, a progress count or a pointer's place changes many
-// times a second without making the view run.
-//
-// The box is the reserve's: a host lays a ReadoutNode out by its Reserve
-// text, so a reading longer or shorter than the reserve never moves its
-// siblings; a reading wider than the box is clipped to it.
-//
-// A Readout is a handle: every copy is the same readout. Its node names
-// it by a number NewReadout gives it, so a node still compares with ==,
-// and the session that placed it keeps the handle by that number. It is
-// ordinary std code over sync.Ref and atomic, so any package can build
-// the same thing; no compiler rule knows it.
-//
-// Prior art: rune's LiveText (a placeholder reserves the box, an equal
-// string wakes no host); Flutter's ValueNotifier with a
-// ValueListenableBuilder; the web's textContent written outside a
-// framework's render.
-
-// Readout is a text a host reads at paint. Its fields are unexported, so
-// only NewReadout makes one.
 type Readout { id int, text sync.Ref[string], watch sync.Ref[[]readoutWatch] }
 
-// readoutWatch is one session's wake: pending is whether a Published it
-// posted waits to be taken, so a burst of Publishes posts one.
 type readoutWatch { pending sync.Ref[bool], wake func() }
 
-// readoutIds numbers the readouts of the program, from 1.
 let readoutIds = atomic.NewInt64(0)
 
-// NewReadout is a readout that reads text until a Publish.
 func NewReadout(text string) Readout {
 	Readout{id: int(readoutIds.Add(1)), text: sync.NewRef(text), watch: sync.NewRef([]readoutWatch{})}
 }
 
-// Publish makes r read text. When the text is new it wakes each session
-// that showed r and has no Published of r waiting; an equal text wakes
-// none. It never waits for a host.
 func Publish(r Readout, text string) {
 	let changed = sync.Modify(r.text, func(old string) (bool, string) { (old != text, text) })
 	if !changed {
@@ -60,18 +26,12 @@ func Publish(r Readout, text string) {
 	}
 }
 
-// Reading is the text r reads now.
 func Reading(r Readout) string { r.text.Get() }
 
-// ReadoutText shows the text r reads, in a box the size of reserve's
-// text. The node is the same across passes while r and reserve are, so a
-// pass that writes it again changes nothing.
 func ReadoutText[E](f mut Frame[E], r Readout, reserve string, at CallSite) {
 	ReadoutStyled(f, r, reserve, Plain(), at)
 }
 
-// ReadoutStyled is ReadoutText with a Style: its layout, and its look,
-// whose Ink draws the reading (look.ergo).
 func ReadoutStyled[E](f mut Frame[E], r Readout, reserve string, style Style, at CallSite) {
 	if f.nreadouts < len(f.readouts) {
 		f.readouts[f.nreadouts] = r
@@ -82,12 +42,8 @@ func ReadoutStyled[E](f mut Frame[E], r Readout, reserve string, style Style, at
 	let _ = put(f, ReadoutNode{Readout: r.id, Reserve: reserve, Style: style}, None, None, at)
 }
 
-// watched is a readout a session watches and the flag of its Published.
 type watched { readout Readout, pending sync.Ref[bool] }
 
-// watchReadouts makes the session wake for each readout its last pass
-// placed and it does not watch yet. A readout a later pass removes keeps
-// its wake: its Published then finds no node to paint.
 func watchReadouts[S, E, D, F](s mut Session[S, E, D, F]) {
 	for i in 0..s.frame.nreadouts {
 		let r = s.frame.readouts[i]
@@ -104,9 +60,6 @@ func watchReadouts[S, E, D, F](s mut Session[S, E, D, F]) {
 	}
 }
 
-// taken clears the flag of readout id's Published, so the next Publish of
-// it posts again. The session clears it before the host reads the
-// readout, so a Publish after that is either read now or posts once more.
 func taken[S, E, D, F](s mut Session[S, E, D, F], id int) {
 	match s.readouts.Get(id) {
 	case Some[watched] as w:
@@ -115,8 +68,6 @@ func taken[S, E, D, F](s mut Session[S, E, D, F], id int) {
 	}
 }
 
-// ReadingIn is the text the readout numbered id reads now, for a node of
-// s's tree; None for a number s never placed.
 func ReadingIn[S, E, D, F](s mut Session[S, E, D, F], id int) Option[string] {
 	match s.readouts.Get(id) {
 	case Some[watched] as w:
@@ -126,14 +77,9 @@ func ReadingIn[S, E, D, F](s mut Session[S, E, D, F], id int) Option[string] {
 	}
 }
 
-// ShownIn is what n, a node of s's tree, shows now: a ReadoutNode as the
-// TextNode of its reading, any other node as it is.
 func ShownIn[S, E, D, F](s mut Session[S, E, D, F], n Node[E]) Node[E] {
 	match n {
 	case ReadoutNode as x:
-		// The Text keeps the readout's Style as every host reads a node's
-		// style, through StyleOf, so the test host shows a readout's look
-		// by the one route a window paints it by.
 		let style = match StyleOf(n) {
 		case Some[Style] as st:
 			st.Value
@@ -151,8 +97,6 @@ func ShownIn[S, E, D, F](s mut Session[S, E, D, F], n Node[E]) Node[E] {
 	}
 }
 
-// ShownShapesIn is shapes of s's tree with each node ShownIn: the screen
-// as a host paints it at this moment.
 func ShownShapesIn[S, E, D, F](s mut Session[S, E, D, F], shapes []Shape[E]) []Shape[E] {
 	let mut out = []Shape[E]{}
 	for sh in shapes {
@@ -161,15 +105,8 @@ func ShownShapesIn[S, E, D, F](s mut Session[S, E, D, F], shapes []Shape[E]) []S
 	out
 }
 
-// readWords is the texts the readout laws publish: equal, longer and
-// shorter than the reserve, and empty. (a law's helper)
 let readWords = []string{"00:00", "00:01", "12:34", "", "a reading far wider than its reserve", "9"}
 
-// readoutRows is the readouts' screen at layout s: a counter, a "next"
-// Pressable that moves to the next of four layouts, and a row "r<i>" per
-// readout, in order at an even layout and reversed at an odd one, with
-// readout 0 left out at layouts 2 and 3. shown writes row i's text: a
-// readout, or a Text of the same reading. (a law's helper)
 func readoutRows(f mut Frame[int], s int, n int, shown func(i int)) {
 	Column(f, Plain()) {
 		Text(f, "at \(s)")
@@ -189,7 +126,6 @@ func readoutRows(f mut Frame[int], s int, n int, shown func(i int)) {
 	}
 }
 
-// readoutsOf is n readouts, each reading readWords[0]. (a law's helper)
 func readoutsOf(n int) []Readout {
 	let mut rs = []Readout{}
 	for _ in 0..n {
@@ -198,8 +134,6 @@ func readoutsOf(n int) []Readout {
 	rs
 }
 
-// texts is the text of every Text node of shapes, in order. (a law's
-// helper)
 func texts(shapes []Shape[int]) []string {
 	let mut out = []string{}
 	for s in shapes {
@@ -215,13 +149,6 @@ func texts(shapes []Shape[int]) []string {
 	out
 }
 
-// LiveCostsNoPass (LIVE, a counted guard): over screens of 1 to 4
-// readouts, drawn Publishes, from the test's task and from a task of
-// their own, run no pass (the step's counts stay as they were) and leave
-// no event behind once pumped; a new text posts exactly one event however
-// many Publishes come before the host takes it, and an equal text posts
-// none; after each, the screen shows every readout's latest text in its
-// row.
 law LiveCostsNoPass(seed int, steps int) {
 	let m = time.NewManual(0)
 	with context { Scheduler: m } {
@@ -259,7 +186,6 @@ law LiveCostsNoPass(seed int, steps int) {
 			if Posted(&h) != woke {
 				return false
 			}
-			// A second text before the host takes the first posts no more.
 			if woke == 1 && draw(&r, 2) == 0 {
 				word = readWords[draw(&r, len(readWords))]
 				Publish(rs[i], word)
@@ -287,12 +213,8 @@ law LiveCostsNoPass(seed int, steps int) {
 	}
 }
 
-// readState is the reference program's state: the layout and the index
-// in readWords of each row's text. (a law's helper)
 type readState { layout int, words []int }
 
-// readStep: a signal under 100 is a layout; 100 + 10i + w sets row i's
-// text to readWords[w]. (a law's helper)
 func readStep(s readState, e int) Decision[readState, int] {
 	if e < 100 {
 		return Enter[readState]{Next: readState{layout: e, words: s.words}}
@@ -307,12 +229,6 @@ func readTimer(s readState) Option[Timeout[int]] { None }
 
 func readWork(s readState) Option[func(send func(e int))] { None }
 
-// LiveEqualsRerun (LIVE): two programs show n readout rows under drawn
-// steps: one with readouts, one with the same texts in its actor's state,
-// set by a signal, and the same layout signals for both (reordering and
-// removing rows). After every step the screens are equal: a readout shows
-// what a pass would have shown, whichever node now holds it, and a
-// readout removed and written again shows its latest text.
 law LiveEqualsRerun(seed int, steps int) {
 	let m = time.NewManual(0)
 	with context { Scheduler: m } {

@@ -1,19 +1,7 @@
-// Package semver reads semantic versions and npm's version ranges as
-// node-semver 7 reads them (strict, without includePrerelease): Parse is
-// semver.valid, Compare is semver.compare, ParseRange and FormatRange are
-// new Range and semver.validRange, and Satisfies is semver.satisfies
-// (docs/spec/stdlib.md, semver). Compare is SemVer 2.0's precedence, the
-// order of Go's golang.org/x/mod/semver on full versions. It is pure Ergo
-// over the bytes of its text.
-
-// Version is MAJOR.MINOR.PATCH with its pre-release and build identifiers.
-// Build identifiers never change the order.
 type Version { Major int, Minor int, Patch int, Pre []string, Build []string }
 
-// Malformed is a text that is not a version, or not a range.
 type Malformed { Text string }
 
-// Op is how a comparator compares a version with its own.
 type Op = Equal | Less | AtMost | Greater | AtLeast
 
 type Equal {}
@@ -22,25 +10,14 @@ type AtMost {}
 type Greater {}
 type AtLeast {}
 
-// Comparator holds for the versions that compare to Version as Op says.
 type Comparator { Op Op, Version Version }
 
-// Range is the versions that keep every comparator of one of its sets; a
-// set with no comparator is every version ("*").
 type Range { Sets [][]Comparator }
 
-// maxSafe is JavaScript's Number.MAX_SAFE_INTEGER: a version part past it
-// is malformed, as in node-semver.
 let maxSafe = 9007199254740991
 
-// maxLength is the longest version text node-semver reads.
 let maxLength = 256
 
-// Parse reads a version as semver.valid does: white space around it is
-// dropped and a leading "v" is allowed; each part is a number with no
-// leading zero up to 2^53-1; a pre-release follows "-" and build metadata
-// "+", as dot-separated identifiers of [0-9A-Za-z-], a numeric
-// pre-release identifier with no leading zero.
 func Parse(text string) Version fails Malformed {
 	if len(text) > maxLength {
 		return Malformed{Text: text}
@@ -53,8 +30,6 @@ func Parse(text string) Version fails Malformed {
 	}
 }
 
-// Format is v as node-semver writes it: MAJOR.MINOR.PATCH and the
-// pre-release, without build metadata.
 func Format(v Version) string {
 	let main = "\(v.Major).\(v.Minor).\(v.Patch)"
 	if len(v.Pre) == 0 {
@@ -63,7 +38,6 @@ func Format(v Version) string {
 	main + "-" + join(v.Pre, ".")
 }
 
-// Parse reads back what Format writes.
 law ParseInvertsFormat(major int, minor int, patch int, n int, word bool) {
 	let pre = if n%3 == 0 { []string{} } else if word { []string{"rc", "\((n%7+7)%7)"} } else { []string{"\((n%100+100)%100)"} }
 	let v = Version{Major: (major%1000+1000)%1000, Minor: (minor%1000+1000)%1000, Patch: (patch%1000+1000)%1000, Pre: pre, Build: []string{}}
@@ -74,10 +48,6 @@ law ParseInvertsFormat(major int, minor int, patch int, n int, word bool) {
 	Compare(back, v) == 0 && Format(back) == Format(v)
 }
 
-// Compare is -1, 0 or 1 as a comes before, with, or after b: by MAJOR,
-// MINOR and PATCH, then a version with a pre-release before one without,
-// then pre-release identifiers in turn (numbers by value and before
-// words, words by their bytes, a prefix first). Build metadata is ignored.
 func Compare(a Version, b Version) int {
 	if a.Major != b.Major {
 		return if a.Major < b.Major { -1 } else { 1 }
@@ -103,9 +73,6 @@ func Compare(a Version, b Version) int {
 	if len(a.Pre) < len(b.Pre) { -1 } else { 0 }
 }
 
-// Compare is an order: it turns over when its sides swap, and two steps
-// up are one step up. The laws draw versions through nearby, so that they
-// often tie on MAJOR.MINOR.PATCH and their pre-releases decide.
 law CompareIsAntisymmetric(a Version, b Version) { Compare(nearby(a), nearby(b)) == -Compare(nearby(b), nearby(a)) }
 
 law CompareIsTransitive(a Version, b Version, c Version) {
@@ -115,18 +82,10 @@ law CompareIsTransitive(a Version, b Version, c Version) {
 	Compare(x, y) > 0 || Compare(y, z) > 0 || Compare(x, z) <= 0
 }
 
-// nearby is v with each of MAJOR, MINOR and PATCH made 0 or 1.
 func nearby(v Version) Version { Version{Major: v.Major & 1, Minor: v.Minor & 1, Patch: v.Patch & 1, Pre: v.Pre, Build: v.Build} }
 
-// Build metadata never changes the order.
 law CompareIgnoresBuild(v Version, build []string) { Compare(v, Version{Major: v.Major, Minor: v.Minor, Patch: v.Patch, Pre: v.Pre, Build: build}) == 0 }
 
-// ParseRange reads an npm range as node-semver's new Range does: sets
-// joined by "||", each a hyphen range "A - B" or comparators separated by
-// white space; a comparator is a version or a partial version (1, 1.2,
-// 1.x, *) after <, <=, >, >=, =, ~, ~> or ^, or none. Each desugars to
-// plain comparators exactly as node-semver's (~1.2.3 is >=1.2.3
-// <1.3.0-0); FormatRange writes them.
 func ParseRange(text string) Range fails Malformed {
 	let raw = squeeze(trim(text))
 	let mut sets = [][]Comparator{}
@@ -159,8 +118,6 @@ func ParseRange(text string) Range fails Malformed {
 	Range{Sets: sets}
 }
 
-// FormatRange is r as semver.validRange writes it: each set's comparators
-// joined by a space, the sets by "||", and "*" for every version.
 func FormatRange(r Range) string {
 	let mut out = ""
 	for i, set in r.Sets {
@@ -177,10 +134,6 @@ func FormatRange(r Range) string {
 	if out == "" { "*" } else { out }
 }
 
-// Satisfies reports whether v keeps every comparator of some set of r. A
-// version with a pre-release keeps a set only when one of the set's
-// comparators names a pre-release of the same MAJOR.MINOR.PATCH, so
-// ^1.2.3 holds for no 1.3.0-beta.
 func Satisfies(r Range, v Version) bool {
 	for set in r.Sets {
 		if keeps(set, v) {
@@ -190,7 +143,6 @@ func Satisfies(r Range, v Version) bool {
 	false
 }
 
-// Holds reports whether v keeps c.
 func Holds(c Comparator, v Version) bool {
 	let k = Compare(v, c.Version)
 	match c.Op {
@@ -207,8 +159,6 @@ func Holds(c Comparator, v Version) bool {
 	}
 }
 
-// A range of one comparator holds for a version without a pre-release
-// exactly when the comparator does.
 law OneComparatorHolds(c Comparator, v Version) { len(v.Pre) > 0 || Satisfies(Range{Sets: [][]Comparator{[]Comparator{c}}}, v) == Holds(c, v) }
 
 func keeps(set []Comparator, v Version) bool {
@@ -243,7 +193,6 @@ func opText(op Op) string {
 	}
 }
 
-// nullSet reports whether set is node-semver's null set, <0.0.0-0 alone.
 func nullSet(set []Comparator) bool {
 	if len(set) != 1 {
 		return false
@@ -257,10 +206,6 @@ func nullSet(set []Comparator) bool {
 	}
 }
 
-// parseSet is one set of a range, through node-semver's parseRange steps:
-// build metadata dropped, a hyphen range replaced, the white space after
-// an operator, ~ and ^ dropped, each comparator desugared, >=0.0.0 made
-// every version, duplicates dropped.
 func parseSet(text string) []Comparator fails Malformed {
 	let mut s = dropBuilds(text)
 	s = hyphen(s)
@@ -312,8 +257,6 @@ func parseSet(text string) []Comparator fails Malformed {
 	set
 }
 
-// comparator reads one desugared comparator: an operator and a full
-// version, after which = is equality.
 func comparator(t string) Comparator fails Malformed {
 	let n = opLen(t)
 	let rest = t.Slice(n, len(t))
@@ -345,8 +288,6 @@ func opOf(op string) Op {
 	Equal
 }
 
-// opLen is the length of node-semver's GTLT at the start of t: < or >,
-// then =, each if there.
 func opLen(t string) int {
 	let mut n = 0
 	if n < len(t) && (t[n] == '<' || t[n] == '>') {
@@ -358,7 +299,6 @@ func opLen(t string) int {
 	n
 }
 
-// full reads FULLPLAIN: v?MAJOR.MINOR.PATCH(-PRE)?(+BUILD)?, all of s.
 func full(s string) Option[Version] {
 	let mut i = 0
 	if i < len(s) && s[i] == 'v' {
@@ -405,17 +345,13 @@ func full(s string) Option[Version] {
 	Some[Version]{Value: Version{Major: major.N, Minor: minor.N, Patch: patch.N, Pre: pre, Build: build}}
 }
 
-// Read is a number read from a text and the offset after it.
 type Read { N int, End int }
 
-// readNumber reads the canonical number at i of s (canonical).
 func readNumber(s string, i int) Read {
 	let j = digitsEnd(s, i)
 	Read{N: canonical(s.Slice(i, j)), End: j}
 }
 
-// idents splits text at dots into identifiers of [0-9A-Za-z-], none
-// empty; a pre-release's all-digit identifier has no leading zero.
 func idents(text string, pre bool) Option[[]string] {
 	let ids = splitOn(text, ".")
 	for id in ids {
@@ -429,7 +365,6 @@ func idents(text string, pre bool) Option[[]string] {
 	Some[[]string]{Value: ids}
 }
 
-// identsEnd is the end of the run of identifier bytes and dots from i.
 func identsEnd(s string, i int) int {
 	let mut j = i
 	for _ in i..len(s) {
@@ -452,8 +387,6 @@ func digitsEnd(s string, i int) int {
 	j
 }
 
-// canonical is the number s spells with no leading zero, -1 when s is
-// not one, and -2 when it is past maxSafe.
 func canonical(s string) int {
 	if s == "" || len(s) > 1 && s[0] == '0' || !allDigits(s) {
 		return -1
@@ -468,11 +401,8 @@ func canonical(s string) int {
 	if n > maxSafe { -2 } else { n }
 }
 
-// Partial is a partial version of a range (XRANGEPLAIN): each part a
-// number, or x (also X, * or missing).
 type Partial { M Part, Mi Part, P Part, Pre string }
 
-// Part is one part of a partial version.
 type Part = Num | X | Missing
 
 type Num { N int, Text string }
@@ -497,7 +427,6 @@ func num(p Part) int {
 	}
 }
 
-// digitsOf is p's digits as the range wrote them, "" for x.
 func digitsOf(p Part) string {
 	match p {
 	case Num as n:
@@ -507,8 +436,6 @@ func digitsOf(p Part) string {
 	}
 }
 
-// partial reads all of s as XRANGEPLAIN: [v= ]* then x, x.x or x.x.x
-// with a pre-release after the third part.
 func partial(s string) Option[Partial] {
 	let mut i = 0
 	for _ in 0..len(s) {
@@ -556,8 +483,6 @@ func partial(s string) Option[Partial] {
 	Some[Partial]{Value: Partial{M: parts[0], Mi: if len(parts) > 1 { parts[1] } else { none }, P: if len(parts) > 2 { parts[2] } else { none }, Pre: pre}}
 }
 
-// next is n + 1 in decimal, or a text no comparator reads when n is past
-// maxSafe.
 func next(p Part) string {
 	let n = num(p)
 	if n < 0 || n+1 > maxSafe {
@@ -566,7 +491,6 @@ func next(p Part) string {
 	"\(n + 1)"
 }
 
-// hyphen replaces a set "A - B" by its two comparators (hyphenReplace).
 func hyphen(s string) string {
 	let mut at = len(s) - 3
 	for _ in 0..len(s) {
@@ -587,8 +511,6 @@ func hyphen(s string) string {
 	s
 }
 
-// hyphenAt is the comparators of the hyphen range from - to, or None
-// when either side is not a partial version.
 func hyphenAt(from string, to string) Option[string] {
 	let f = match partial(from) {
 	case Some as f:
@@ -634,8 +556,6 @@ func hyphenTo(raw string, t Partial) string {
 	"<=" + raw
 }
 
-// tightOps drops the white space between an operator (<, >, <=, >=, =)
-// and the version after it (COMPARATORTRIM).
 func tightOps(s string) string {
 	let mut out = ""
 	let mut i = 0
@@ -662,12 +582,8 @@ func tightOps(s string) string {
 	out
 }
 
-// opStart reports whether an operator starts at i: not after another
-// operator byte.
 func opStart(s string, i int) bool { i == 0 || s[i-1] != '<' && s[i-1] != '>' && s[i-1] != '=' }
 
-// versionStart reports whether a version of a range starts at i: [v=]*
-// then a digit, x, X or *.
 func versionStart(s string, i int) bool {
 	let mut j = i
 	for _ in i..len(s) {
@@ -690,8 +606,6 @@ func spaceAt(s string, i int) int {
 	j
 }
 
-// tightMark drops the white space after ~, ~> or ^ (TILDETRIM,
-// CARETTRIM).
 func tightMark(s string, mark byte) string {
 	let mut out = ""
 	let mut i = 0
@@ -716,7 +630,6 @@ func tightMark(s string, mark byte) string {
 	out
 }
 
-// carets desugars ^ (replaceCaret).
 func carets(t string) string {
 	if len(t) == 0 || t[0] != '^' {
 		return t
@@ -752,7 +665,6 @@ func carets(t string) string {
 	from + " <" + next(p.M) + ".0.0-0"
 }
 
-// tildes desugars ~ and ~> (replaceTilde) in each comparator of t.
 func tildes(t string) string {
 	let mut out = []string{}
 	for c in fields(t) {
@@ -789,8 +701,6 @@ func tilde(t string) string {
 	">=" + mj + "." + mi + "." + digitsOf(p.P) + (if p.Pre != "" { "-" + p.Pre } else { "" }) + " <" + mj + "." + next(p.Mi) + ".0-0"
 }
 
-// xranges desugars x-ranges and partial versions after an operator
-// (replaceXRange) in each comparator of t.
 func xranges(t string) string {
 	let mut out = []string{}
 	for c in fields(t) {
@@ -852,8 +762,6 @@ func xrange(t string) string {
 	t
 }
 
-// stars drops the first * of t with the < or >, = and white space before
-// it (replaceStars).
 func stars(t string) string {
 	let s = trim(t)
 	let mut k = -1
@@ -875,7 +783,6 @@ func stars(t string) string {
 	s.Slice(0, start) + s.Slice(k+1, len(s))
 }
 
-// starPrefix reports whether s is (<|>)?=?\s? before a *.
 func starPrefix(s string) bool {
 	let mut i = 0
 	if i < len(s) && (s[i] == '<' || s[i] == '>') {
@@ -890,7 +797,6 @@ func starPrefix(s string) bool {
 	i == len(s)
 }
 
-// dropBuilds drops each +build of s (BUILDSTRIPRE).
 func dropBuilds(s string) string {
 	let mut out = ""
 	let mut i = 0
@@ -979,7 +885,6 @@ func isDigit(c byte) bool { c >= '0' && c <= '9' }
 
 func isIdent(c byte) bool { isDigit(c) || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c == '-' }
 
-// trim is s without the white space at its ends.
 func trim(s string) string {
 	let mut i = 0
 	let mut j = len(s)
@@ -998,7 +903,6 @@ func trim(s string) string {
 	s.Slice(i, j)
 }
 
-// squeeze is s with each run of white space made one space.
 func squeeze(s string) string {
 	let mut out = ""
 	let mut space = false
@@ -1016,7 +920,6 @@ func squeeze(s string) string {
 	if space { out + " " } else { out }
 }
 
-// fields is the runs of s between white space.
 func fields(s string) []string {
 	let mut out = []string{}
 	let mut start = -1
@@ -1036,7 +939,6 @@ func fields(s string) []string {
 	out
 }
 
-// splitOn is the parts of s between each sep, as Go's strings.Split.
 func splitOn(s string, sep string) []string {
 	let mut out = []string{}
 	let mut start = 0

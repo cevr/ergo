@@ -1,24 +1,11 @@
-// Keys is a set of 128-bit keys (two uint64 words each), open addressed
-// with linear probing over two columns of words: the visited set of a
-// state search (std explore), where Go would keep a map[[16]byte]struct{}
-// and a hand-optimized checker an array of fingerprints (TLC's FPSet).
-// The slot count is a power of two, at least 16, and at most three
-// quarters full, so a probe ends. A key whose words are both zero is
-// stored as (0, 1), the one pair the empty slot uses; a set of 128-bit
-// hashes loses nothing it would not lose to a collision.
 type Keys { hi []uint64, lo []uint64, used int }
 
-// NewKeys is a set of no keys.
 func NewKeys() Keys { Keys{hi: []uint64{}, lo: []uint64{}, used: 0} }
 
-// KeyCount is the number of keys in s.
 func KeyCount(s Keys) int { s.used }
 
-// keySlot is the first slot of the key (hi, lo) in a table of mask+1
-// slots: the low word's high bits, since std explore's keys are mixed.
 func keySlot(lo uint64, mask int) int { int(lo>>uint64(32)) & mask }
 
-// HasKey reports whether the key (hi, lo) is in s.
 func HasKey(s Keys, hi uint64, lo uint64) bool {
 	if len(s.lo) == 0 {
 		return false
@@ -35,7 +22,6 @@ func HasKey(s Keys, hi uint64, lo uint64) bool {
 	false
 }
 
-// AddKey puts the key (hi, lo) in s and reports whether it was new.
 func AddKey(s mut Keys, hi uint64, lo uint64) bool {
 	let l = if hi == uint64(0) && lo == uint64(0) { uint64(1) } else { lo }
 	if (s.used+1)*4 > len(s.lo)*3 {
@@ -55,7 +41,6 @@ func AddKey(s mut Keys, hi uint64, lo uint64) bool {
 	true
 }
 
-// growKeys doubles the slots, at least 16, and places every key again.
 func growKeys(s mut Keys) {
 	let n = if len(s.lo) < 8 { 16 } else { len(s.lo) * 2 }
 	let mut hi = []uint64{}
@@ -79,11 +64,6 @@ func growKeys(s mut Keys) {
 	s.lo = lo
 }
 
-// KeysAgreeWithAList: after adding keys, each added key is in the set, the
-// count is the number of distinct keys, and a key not added is not
-// (KeysAgreeWithAList checks the set against a plain list, through
-// growth: 40 keys pass the first three resizes). Keys share their low
-// word often, so probes collide.
 law KeysAgreeWithAList(seed uint64, n uint8) {
 	let mut s = NewKeys()
 	let mut his = []uint64{}

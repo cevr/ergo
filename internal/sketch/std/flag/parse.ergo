@@ -3,16 +3,6 @@ import strconv
 import strings
 import time
 
-// Parse reads args against s. An argument is a flag when it starts with
-// "-" and is longer than "-"; a flag is -name or --name, with its value
-// after "=" or, for a flag that is not a switch, in the next argument.
-// Flags and positional arguments may interleave; a bare "--" ends the
-// flags, and every argument after it is positional. A scalar or optional
-// flag keeps its last value; a Repeated handle keeps every occurrence.
-// Then each required flag must be given, and the
-// positional arguments go to the specs of s.Args in order. A request for
-// help wins over every other failure, wherever it stands before "--", as
-// in @effect/cli (helpAsked).
 func Parse(s Set, args []string) Values fails Help | Unknown | NeedsValue | Invalid | Missing | Extra {
 	validateFlags(s.Flags)
 	if mayAskHelp(args) && helpAsked(s, args) {
@@ -117,26 +107,20 @@ func Parse(s Set, args []string) Values fails Help | Unknown | NeedsValue | Inva
 	Values{set: s, slots: slots, args: named, rest: rest}
 }
 
-// IndependentFlagsCommute: the order of two different flags does not
-// matter.
 law IndependentFlagsCommute(a string, n int) {
 	let first = try Parse(lawSet(), []string{"-s=" + a, "-n=" + strconv.Itoa(n)})
 	Equal(first, try Parse(lawSet(), []string{"-n=" + strconv.Itoa(n), "-s=" + a}))
 }
 
-// lawSet is the set the laws parse with.
 func lawSet() Set {
 	Set{Name: "law", Usage: "", Flags: []Flag{lawText, lawNumber, lawSwitch}, Args: []ArgSpec{Remaining("rest", "the rest")}}
 }
 
-// LastWins: of a repeated flag, the last value counts.
 law LastWins(a string, b string) {
 	let v = try Parse(lawSet(), []string{"-s", a, "-s", b})
 	lawText.Get(v) == b
 }
 
-// DefaultWhenAbsent: an absent flag has its default, and an absent
-// required flag fails Missing with its name.
 law DefaultWhenAbsent() {
 	let v = try Parse(lawSet(), []string{})
 	let required = Set{Name: "law", Usage: "", Flags: []Flag{lawText, lawRequired}, Args: []ArgSpec{}}
@@ -156,11 +140,6 @@ law AbsentIsNone() {
 	treeText.Get(v) == None && treeNumber.Get(v) == None
 }
 
-// mayAskHelp reports whether an argument could ask for help: -h, -help,
-// --h or --help, with or without "=…". It reads no flag of the set, so
-// most command lines skip helpAsked's second pass (FLAG-FLOOR); helpAsked
-// can only answer true at such an argument. It looks past "--", which
-// may be a flag's value (HelpWinsInEveryForm).
 func mayAskHelp(args []string) bool {
 	for arg in args {
 		let body = if strings.HasPrefix(arg, "--") { strings.Slice(arg, 2, len(arg)) } else if strings.HasPrefix(arg, "-") { strings.Slice(arg, 1, len(arg)) } else { "" }
@@ -171,8 +150,6 @@ func mayAskHelp(args []string) bool {
 	false
 }
 
-// isSwitch reports whether f is a switch, which never takes the next
-// argument as its value.
 func isSwitch(f Flag) bool {
 	match f {
 	case BoolFlag, RepeatedBoolFlag:
@@ -182,12 +159,6 @@ func isSwitch(f Flag) bool {
 	}
 }
 
-// helpAsked reports whether args ask for help: -h, -help or --help (or
-// -h=x), when s does not declare that name, as a flag before "--" and not
-// as the value of a flag. It reads the arguments as Parse does, but does
-// not stop at a failure, so help wins over an Unknown, Invalid or other
-// failure before or after it (@effect/cli Command.runWith reads its
-// global --help from every argument before it reports a parse error).
 func helpAsked(s Set, args []string) bool {
 	let mut i = 0
 	for i < len(args) {
@@ -214,8 +185,6 @@ func helpAsked(s Set, args []string) bool {
 	false
 }
 
-// read is the value of a flag that takes one, from its text: the field
-// of its kind set in an item.
 func read(f Flag, name string, given string) item fails Invalid {
 	match f {
 	case IntFlag, OptionalIntFlag, RepeatedIntFlag:
@@ -241,8 +210,6 @@ func read(f Flag, name string, given string) item fails Invalid {
 	}
 }
 
-// chosen is given as the value of the Choice c, when it is one of its
-// choices. The failure's text is built only on a failure.
 func chosen(c ChoiceFlag, name string, given string) item fails Invalid {
 	for choice in c.choices {
 		if choice == given {
@@ -252,7 +219,6 @@ func chosen(c ChoiceFlag, name string, given string) item fails Invalid {
 	Invalid{Name: name, Text: given, Reason: "not one of " + strings.Join(c.choices, ", ")}
 }
 
-// isRequired reports whether f has no default.
 func isRequired(f Flag) bool {
 	match f {
 	case StringFlag as s:
@@ -264,8 +230,6 @@ func isRequired(f Flag) bool {
 	}
 }
 
-// A spelling denotes one handle. Declaration errors are defects, not bad
-// user input. Check before help too, so help cannot hide an ambiguous set.
 func validateFlags(flags []Flag) {
 	match doubled(flags) {
 	case Some[string] as d:
@@ -274,9 +238,6 @@ func validateFlags(flags []Flag) {
 	}
 }
 
-// doubled is the first spelling (a long name or an alias) that flags
-// declare twice, or None. Each spelling is compared with those before it:
-// no map is built for the few flags of a command line (FLAG-FLOOR).
 func doubled(flags []Flag) Option[string] {
 	for i, f in flags {
 		let (name, alias) = spellings(f)
@@ -296,9 +257,6 @@ func doubled(flags []Flag) Option[string] {
 	None
 }
 
-// DoubledSpellingIsFound: doubled finds a spelling exactly when one is
-// declared twice, by long name or alias, and the one it names is declared
-// twice. The spellings come from a small alphabet so that they collide.
 law DoubledSpellingIsFound(picks []int) {
 	let longs = []string{"a", "b", "ab", "c"}
 	let shorts = []Option[ShortName]{None, Some[ShortName]{Value: "a"}, Some[ShortName]{Value: "b"}, Some[ShortName]{Value: "c"}}
@@ -329,7 +287,6 @@ law DoubledSpellingIsFound(picks []int) {
 	}
 }
 
-// occurrences is how many times s is in xs.
 func occurrences(xs []string, s string) int {
 	let mut n = 0
 	for x in xs {

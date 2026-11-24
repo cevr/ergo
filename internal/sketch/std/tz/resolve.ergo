@@ -1,34 +1,14 @@
-// Wall time to instants: Resolve, the Resolved union and its choices, and
-// the transitions of a zone.
-
 import civil
 import time
 
-// Resolved is what a wall time is in a zone: one instant; a Gap, a wall
-// time the zone skips (02:30 on the day clocks go forward); or an Overlap,
-// a wall time the zone shows twice (01:30 on the day they go back).
 type Resolved = Unique | Gap | Overlap
 
-// Unique is a wall time the zone shows once, at At.
 type Unique { At time.Time }
 
-// Gap is a wall time the zone skips. Start is the instant of the change.
-// Before is the wall time read with the offset after the change, so it is
-// before Start; After is read with the offset before the change, so it is
-// after Start. Neither shows the wall time: the zone shows Before's wall
-// time one gap earlier and After's one gap later.
 type Gap { Before time.Time, After time.Time, Start time.Time }
 
-// Overlap is a wall time the zone shows twice: at Earlier, in the offset
-// before the change, and at Later, in the offset after it.
 type Overlap { Earlier time.Time, Later time.Time }
 
-// Resolve is the instants at which z shows the wall time dt. Every offset
-// of z is between z's least and most, so an instant that shows dt is
-// within them of dt read as UTC; Resolve walks z's changes in that window
-// one at a time (changeAfter), and each stretch between two changes holds
-// dt at most once. It keeps the first and last instant found, not a list,
-// so it allocates nothing but its result.
 func Resolve(z Zone, dt civil.DateTime) Resolved {
 	let (u, ns) = wallSeconds(dt)
 	let (found, first, last) = showings(z, u)
@@ -42,10 +22,6 @@ func Resolve(z Zone, dt civil.DateTime) Resolved {
 	Gap{Before: time.Unix(u - after, ns), After: time.Unix(u - before, ns), Start: time.Unix(b, 0)}
 }
 
-// CompatibleShift is Compatible(Resolve(z, dt)), and how far it moves dt
-// forward: the gap's length when z skips dt, else 0s (law
-// CompatibleShiftIsCompatible). It makes no Resolved, so a scheduler that
-// asks it for each firing allocates nothing.
 func CompatibleShift(z Zone, dt civil.DateTime) (time.Time, duration) {
 	let (u, ns) = wallSeconds(dt)
 	let (found, first, _) = showings(z, u)
@@ -56,15 +32,11 @@ func CompatibleShift(z Zone, dt civil.DateTime) (time.Time, duration) {
 	(time.Unix(u - before, ns), duration((after - before) * 1000000000))
 }
 
-// wallSeconds is dt read as UTC: its seconds from 1970 and its
-// nanoseconds.
 func wallSeconds(dt civil.DateTime) (int64, int64) {
 	let inDay = int64(civil.SinceMidnight(dt.Time))
 	(civil.UnixDays(dt.Date) * 86400 + inDay / 1000000000, inDay % 1000000000)
 }
 
-// showings is how many instants z shows the wall second u at, and the
-// first and last of them.
 func showings(z Zone, u int64) (int, int64, int64) {
 	let lo = u - z.most - 1
 	let hi = u - z.least + 1
@@ -90,8 +62,6 @@ func showings(z Zone, u int64) (int, int64, int64) {
 	(found, first, last)
 }
 
-// gapOf is the offsets before and after the change whose gap holds the
-// wall second u, which z never shows, and the change's instant.
 func gapOf(z Zone, u int64) (int64, int64, int64) {
 	let lo = u - z.most - 1
 	let hi = u - z.least + 1
@@ -108,9 +78,6 @@ func gapOf(z Zone, u int64) (int64, int64, int64) {
 	Unreachable("a wall time no stretch of the zone shows is in a gap")
 }
 
-// Compatible is the instant a scheduler takes for r, as ECMA-262 and
-// Temporal's default choose: Unique's instant, a Gap's After (the wall
-// time moved forward by the gap) and an Overlap's Earlier.
 func Compatible(r Resolved) time.Time {
 	match r {
 	case Unique as u:
@@ -122,11 +89,6 @@ func Compatible(r Resolved) time.Time {
 	}
 }
 
-// StartOfDay is the first instant of the date d in z. It is midnight
-// unless z skips midnight on d, as a zone that changes its clocks at
-// midnight does; then it is the instant of the change. When z skips all of
-// d, it is the instant d would have begun at, whose wall time is on a
-// later day.
 func StartOfDay(z Zone, d civil.Date) time.Time {
 	match Resolve(z, civil.DateTime{Date: d, Time: civil.Midnight()}) {
 	case Unique as u:
@@ -138,8 +100,6 @@ func StartOfDay(z Zone, d civil.Date) time.Time {
 	}
 }
 
-// ResolveInvertsCivil: the wall time a zone shows at t resolves to t: a
-// Unique at t, or an Overlap that holds t.
 law ResolveInvertsCivil(i int64, s int64, ns int64) {
 	let z = anyZone(i)
 	let t = anyInstant(s, ns)
@@ -154,15 +114,12 @@ law ResolveInvertsCivil(i int64, s int64, ns int64) {
 	ok
 }
 
-// within is n moved into lo..hi by whole spans (n itself when it is in
-// range), so a law covers every n.
 func within(n int64, lo int64, hi int64) int64 {
 	let span = hi - lo + 1
 	let r = (n - lo) % span
 	if r < 0 { lo + (r + span) } else { lo + r }
 }
 
-// anyZone is the zone i names of std's IANA copy.
 func anyZone(i int64) Zone {
 	let names = ianaNames()
 	let name = names[int(within(i, 0, int64(len(names) - 1)))]
@@ -172,12 +129,8 @@ func anyZone(i int64) Zone {
 	}
 }
 
-// anyInstant is the instant s names from 1900 to 2100, with nanoseconds.
 func anyInstant(s int64, ns int64) time.Time { time.Unix(within(s, -2208988800, 4102444800), within(ns, 0, 999999999)) }
 
-// GapIsNeverShown: a wall time inside the gap of a forward change is a
-// Gap at that change; Before and After show wall times one gap before and
-// after it, and Compatible takes After.
 law GapIsNeverShown(i int64, s int64, k int64) {
 	let z = anyZone(i)
 	let c = match nextChange(z, anyInstant(s, 0), true) {
@@ -199,8 +152,6 @@ law GapIsNeverShown(i int64, s int64, k int64) {
 	ok
 }
 
-// nextChange is the first change of z's offset in seconds, growing when
-// forward and shrinking otherwise, in the two years after t.
 func nextChange(z Zone, t time.Time, forward bool) Option[Transition] {
 	for c in Transitions(z, t, time.Unix(time.UnixSeconds(t) + 2 * 366 * 86400, 0)) {
 		if forward && c.After.Seconds > c.Before.Seconds || !forward && c.After.Seconds < c.Before.Seconds {
@@ -210,10 +161,6 @@ func nextChange(z Zone, t time.Time, forward bool) Option[Transition] {
 	None
 }
 
-// CompatibleShiftIsCompatible: CompatibleShift is Compatible of Resolve,
-// and its shift is the gap's length for a wall time the zone skips and 0s
-// otherwise, at wall times from an hour before a drawn change, forward or
-// back, to two hours after it.
 law CompatibleShiftIsCompatible(i int64, s int64, k int64) {
 	let z = anyZone(i)
 	let c = match nextChange(z, anyInstant(s, 0), k % 2 == 0) {
@@ -234,9 +181,6 @@ law CompatibleShiftIsCompatible(i int64, s int64, k int64) {
 	t == Compatible(r) && shift == want
 }
 
-// OverlapIsOrdered: a wall time inside the overlap of a backward change is
-// an Overlap whose Earlier and Later both show it, the change's length
-// apart, and Compatible takes Earlier.
 law OverlapIsOrdered(i int64, s int64, k int64) {
 	let z = anyZone(i)
 	let c = match nextChange(z, anyInstant(s, 0), false) {
@@ -257,8 +201,6 @@ law OverlapIsOrdered(i int64, s int64, k int64) {
 	ok
 }
 
-// StartOfDayIsFirst: the start of a date a zone shows is on that date, and
-// the second before it is on an earlier one.
 law StartOfDayIsFirst(i int64, s int64) {
 	let z = anyZone(i)
 	let d = Civil(z, anyInstant(s, 0)).Date
@@ -266,8 +208,6 @@ law StartOfDayIsFirst(i int64, s int64) {
 	Civil(z, start).Date == d && civil.Before(Civil(z, time.Unix(time.UnixSeconds(start) - 1, 0)).Date, d)
 }
 
-// TransitionsChange: each transition is a change, at its instant, from the
-// offset of the second before, in order, inside the range.
 law TransitionsChange(i int64, s int64, k int64) {
 	let z = anyZone(i)
 	let from = anyInstant(s, 0)
@@ -283,9 +223,6 @@ law TransitionsChange(i int64, s int64, k int64) {
 	true
 }
 
-// ZoneTransitionsStops: Transitions is a Seq that stops (stdlib.md, Std
-// laws 5): a yield that returns false at its k-th call is called min(k,
-// count) times.
 law ZoneTransitionsStops(i int64, s int64, stop int64) {
 	let z = anyZone(i)
 	let from = anyInstant(s, 0)
@@ -303,15 +240,8 @@ law ZoneTransitionsStops(i int64, s int64, stop int64) {
 	calls == (if at < n { at } else { n })
 }
 
-// Transition is a change of a zone's offset: from Before to After at the
-// instant At.
 type Transition { At time.Time, Before Offset, After Offset }
 
-// Transitions is each change of z's offset at an instant from from to
-// to, both included, in order. A change of the abbreviation or of
-// daylight saving time alone is a change. A zone's rule changes it every
-// year, so the sequence reads the rule a year at a time, and the range
-// bounds it.
 func Transitions(z Zone, from time.Time, to time.Time) Seq[Transition] {
 	func(yield func(Transition) bool) {
 		let lo = time.UnixSeconds(from)
@@ -320,7 +250,6 @@ func Transitions(z Zone, from time.Time, to time.Time) Seq[Transition] {
 			return
 		}
 		let n = len(z.at)
-		// The table's changes, and the rule's in the year of its last.
 		let tableTo = if n == 0 { lo } else if z.at[n - 1] + 366 * 86400 < hi { z.at[n - 1] + 366 * 86400 } else { hi }
 		let mut a = if lo == -9223372036854775808 { lo } else { lo - 1 }
 		if tableTo > a {
@@ -347,9 +276,6 @@ func Transitions(z Zone, from time.Time, to time.Time) Seq[Transition] {
 	}
 }
 
-// changes is each Unix second b with lo < b <= hi at which lookup(z, b)
-// differs from lookup(z, b - 1), in its seconds alone when secondsOnly,
-// ascending.
 func changes(z Zone, lo int64, hi int64, secondsOnly bool) []int64 {
 	let mut out = []int64{}
 	let mut b = changeAfter(z, lo, hi, secondsOnly)
@@ -362,10 +288,6 @@ func changes(z Zone, lo int64, hi int64, secondsOnly bool) []int64 {
 	out
 }
 
-// changeAfter is the first Unix second b with x < b <= hi at which
-// lookup(z, b) differs from lookup(z, b - 1), in its seconds alone when
-// secondsOnly; x itself when there is none. It reads the candidates in
-// order (candidateAfter) and allocates nothing.
 func changeAfter(z Zone, x int64, hi int64, secondsOnly bool) int64 {
 	let mut c = candidateAfter(z, x, hi)
 	let mut from = x
@@ -381,9 +303,6 @@ func changeAfter(z Zone, x int64, hi int64, secondsOnly bool) int64 {
 	x
 }
 
-// candidateAfter is the least candidate b with x < b <= hi, or x when
-// there is none. The candidates are the table's instants and, after its
-// last, the rule's: the start of each UTC year and its two changes.
 func candidateAfter(z Zone, x int64, hi int64) int64 {
 	let n = len(z.at)
 	let mut best = x

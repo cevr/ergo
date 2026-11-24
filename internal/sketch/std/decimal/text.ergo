@@ -1,16 +1,7 @@
-// Text: Parse and Text, a Decimal as plain digits with a point.
-
 import strings
 
-// Malformed is the failure of Parse on text that is no decimal: At is the
-// first byte that breaks the form.
 type Malformed { Text string, At int }
 
-// Parse is the Decimal s writes: an optional "-", digits, and an optional
-// "." with digits after it, the scale their count ("12.50" is 1250 at
-// scale 2). Signs other than "-", exponents, spaces and separators are
-// Malformed; a coefficient over 128 bits or more than MaxScale digits
-// after the point is Overflow.
 func Parse(s string) Decimal fails Malformed | Overflow {
 	let neg = len(s) > 0 && s[0] == '-'
 	let mut i = if neg { 1 } else { 0 }
@@ -46,7 +37,6 @@ func Parse(s string) Decimal fails Malformed | Overflow {
 	build(neg, c, if scale < 0 { 0 } else { scale })
 }
 
-// coefText is c's decimal digits, no sign, no leading zeros but for 0.
 func coefText(c u128) string {
 	if c.hi == 0 {
 		return "\(c.lo)"
@@ -56,9 +46,6 @@ func coefText(c u128) string {
 	coefText(q) + strings.Repeat("0", 19-len(low)) + low
 }
 
-// Text is d as Parse reads it: "-" when negative, the digits, and a point
-// with Scale(d) digits after it, so Text keeps trailing zeros ("12.50")
-// and Parse(Text(d)) == d.
 func Text(d Decimal) string {
 	let digits = coefText(d.coef)
 	let sign = if d.neg { "-" } else { "" }
@@ -70,8 +57,6 @@ func Text(d Decimal) string {
 	sign + padded[0:point] + "." + padded[point:len(padded)]
 }
 
-// TextRoundTrips: Parse reads back Text's text of d, the same coefficient
-// and scale, and Text of that is the same text.
 law TextRoundTrips(x int64, i int, y int64) {
 	let d = dec(x, i)
 	let wide = try Mul(dec(y%1000000, 0), try New(10000000000, 0))

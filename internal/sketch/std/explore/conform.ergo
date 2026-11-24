@@ -1,73 +1,18 @@
-// Trace conformance (MODELCHECK T2; docs/spec/stdlib.md, Testing). A
-// passing model says the design is right; Conform says a log of the
-// running code is a behaviour of that design.
-//
-// A trace is JSON Lines, one observation per line, every key optional and
-// unknown keys ignored: `{"signal": "Save", "args": {"who": "a"},
-// "state": {"memory": 1}}`. signal names a signal's variant, args some of
-// its fields, state some fields of the state after the step. A field left
-// out is "any". Observations are read with the model's own codecs: a
-// candidate state's wire form, with the observed fields laid over it, is
-// decoded as the state type; a value of the wrong kind is a TraceError that
-// names the field, never a silent non-match, and so is a field the type
-// does not have. The candidate fits when the decoded state is the
-// candidate itself (by key: floats by their bits).
-//
-// Conform keeps the set of model states consistent with the observations
-// so far (deduplicated by the search's key). Before each observation it
-// closes the set under up to Hidden unobserved steps; an observation's
-// step goes from each candidate by each signal the observation allows to
-// a state that fits it; with Stutter, an observation that names no signal
-// may also leave the state as it is. The verdicts: Conforms (a matching
-// behaviour, as a Run), Mismatch (the first line no candidate can explain,
-// with what the model allowed there), Broken (every behaviour that
-// explains the trace so far breaks a named property at some state of its
-// run: a logged one, a hidden step's, or one a partial line left open), OverLimit (more
-// than Limit candidates: no verdict, never a pass) and TraceError.
-//
-// What one trace proves: that this trace is a behaviour of the model,
-// nothing about other runs. Hidden steps and partial states weaken it, so
-// the report says how many hidden steps were taken, the peak count of
-// candidates, and what the trace never observed: signals it never took and
-// state fields it never named.
-//
-// Prior art: everystate's trace validation (untyped JSON against TLA+
-// values, its exit codes 0, 20, 21 bad trace, 22 limit reached are kept
-// by `ergo conform`, which gives Broken 23); TLC's
-// trace validation (Kuppe et al., 2024) checks a log as a constrained
-// behaviour of the spec; Quint's `run` replays a trace step by step.
-
 import dense
 import json
 import strconv
 import strings
 
-// Obs is one observation of a trace: its line, the signal's variant name
-// (None when the line names none), its fields and the observed state.
 type Obs { Line int, Signal Option[string], Args Option[json.Value], State Option[json.Value] }
 
-// Options: Hidden, the unobserved steps allowed before each observation;
-// Stutter, whether an observation with no signal may leave the state
-// unchanged; Limit, the most candidates kept (100,000 when it is not
-// positive).
 type Options { Hidden int, Stutter bool, Limit int }
 
-// Invariant is a named property of the model's states that a conforming
-// trace is checked against.
 type Invariant[S] { Name string, Holds func(s S) bool }
 
-// Report is what Conform saw: the observations matched, the peak count of
-// candidates, the hidden steps the matching behaviour took, the signals
-// (by variant name) the trace never took and the state's fields it never
-// observed.
 type Report { Lines int, Peak int, Hidden int, Unseen []string, Unobserved []string }
 
-// Conformance is Conform's verdict.
 type Conformance = Conforms{Run Run, Report Report} | Mismatch{Line int, Observed string, Before []string, Allowed []string, Nearest string, Differ []string, Report Report} | Broken{Line int, Invariant string, Run Run, Report Report} | OverLimit{Line int, Candidates int, Report Report} | TraceError{Line int, Why string}
 
-// ReadTrace reads a JSON Lines trace. A blank line is skipped; a line that
-// is not a JSON object, or whose signal is not a string, or whose args is
-// not an object, is a TraceError.
 func ReadTrace(text string) []Obs fails TraceError {
 	let mut out = []Obs{}
 	let lines = strings.Split(text, "\n")
@@ -112,12 +57,8 @@ func ReadTrace(text string) []Obs fails TraceError {
 	out
 }
 
-// Fit is how an observed value compares with a value of the model: Fits,
-// Differs, or Bad when the observation is not a value of the type (Why
-// names the field).
 type Fit = Fits{} | Differs{} | Bad{Why string}
 
-// valueOf is v's wire form as an untyped JSON value.
 func valueOf[T wire](v T) json.Value needs wired[T] {
 	let text = json.Encode(json.Codec[T]{MaxBytes: 0, MaxDepth: 0}, v)
 	json.Decode[json.Value](json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, text) catch {
@@ -126,23 +67,10 @@ func valueOf[T wire](v T) json.Value needs wired[T] {
 	}
 }
 
-// FitOf compares the observation obs with v: obs laid over v's wire form,
-// decoded as T, must be v again. A member of obs that the decoded value
-// does not write is a field T does not have.
 func FitOf[T wire](v T, obs json.Value) Fit needs wired[T] { fitOn(v, valueOf(v), obs) }
 
-// quick is fitValue's answer, from the wire forms alone: Same (every
-// observed member equals v's), Other (a member differs, every one of a
-// kind that decodes exactly), OtherTag (a union tag differs: overlay's
-// None), or Unsure (only the typed decode can tell; it may be Bad).
 type quick = Same{} | Other{} | OtherTag{} | Unsure{}
 
-// fitValue compares obs with base, v's wire form, without decoding. base
-// is a value the codec wrote, so a member equal to base's reads back as
-// v's. A member base lacks, a value of another kind, and two different
-// numbers or strings (a codec may read two texts as one value) are Unsure.
-// A differing tag anywhere wins, as overlay's None does; then Unsure, since
-// the decode may find the observation Bad; then Other.
 func fitValue(base json.Value, obs json.Value) quick {
 	match obs {
 	case json.Object as o:
@@ -191,9 +119,6 @@ func fitValue(base json.Value, obs json.Value) quick {
 			Unsure
 		}
 	case json.Array as x:
-		// overlay replaces an array whole, so each element must equal
-		// base's to be Same (a partial element is no overlay), and only a
-		// differing bool, which decodes exactly, makes it Other.
 		match base {
 		case json.Array as y:
 			if len(x.Items) != len(y.Items) {
@@ -224,7 +149,6 @@ func fitValue(base json.Value, obs json.Value) quick {
 	}
 }
 
-// fitOn is FitOf with v's wire form base already made.
 func fitOn[T wire](v T, base json.Value, obs json.Value) Fit needs wired[T] {
 	match fitValue(base, obs) {
 	case Same:
@@ -236,9 +160,6 @@ func fitOn[T wire](v T, base json.Value, obs json.Value) Fit needs wired[T] {
 	fitDecode(v, base, obs)
 }
 
-// fitDecode is FitOf without fitValue's fast path: obs laid over base,
-// decoded as T, then compared by key. It is the fast path's reference
-// (law FitFastAgreesWithDecode), and what an Unsure answer falls to.
 func fitDecode[T wire](v T, base json.Value, obs json.Value) Fit needs wired[T] {
 	match overlay(base, obs) {
 	case None:
@@ -261,9 +182,6 @@ func fitDecode[T wire](v T, base json.Value, obs json.Value) Fit needs wired[T] 
 	}
 }
 
-// overlay is base with obs laid over it: an object's members replace or
-// join base's, one level at a time; any other value replaces base. A
-// union's tag that differs is None: the value is of another variant.
 func overlay(base json.Value, obs json.Value) Option[json.Value] {
 	match obs {
 	case json.Object as o:
@@ -305,8 +223,6 @@ func overlay(base json.Value, obs json.Value) Option[json.Value] {
 	}
 }
 
-// absentIn is the path of the first member of an object in obs that the
-// same object of got does not have, or "".
 func absentIn(obs json.Value, got json.Value, at string) string {
 	match obs {
 	case json.Object as o:
@@ -336,7 +252,6 @@ func absentIn(obs json.Value, got json.Value, at string) string {
 	}
 }
 
-// tagOf is the variant name a value's wire form carries, or "".
 func tagOf(v json.Value) string {
 	match v {
 	case json.Object as o:
@@ -355,7 +270,6 @@ func tagOf(v json.Value) string {
 	}
 }
 
-// keysOf are the member names of an object value, its tag left out.
 func keysOf(v json.Value) []string {
 	let mut out = []string{}
 	match v {
@@ -370,8 +284,6 @@ func keysOf(v json.Value) []string {
 	out
 }
 
-// signalObs is an observation's signal as a value to fit: its args with
-// its name as the tag.
 func signalObs(name string, args Option[json.Value]) json.Value {
 	let mut ms = []json.Member{json.Member{Key: "_tag", Value: json.Str{Value: name}}}
 	match args {
@@ -388,7 +300,6 @@ func signalObs(name string, args Option[json.Value]) json.Value {
 	json.Object{Members: ms}
 }
 
-// project is v's wire form cut to the members obs names, as text.
 func project(v json.Value, obs json.Value) string {
 	match obs {
 	case json.Object as o:
@@ -411,7 +322,6 @@ func project(v json.Value, obs json.Value) string {
 	}
 }
 
-// differ are the members of obs whose value v's wire form does not have.
 func differ(v json.Value, obs json.Value) []string {
 	let mut out = []string{}
 	match obs {
@@ -439,13 +349,10 @@ func differ(v json.Value, obs json.Value) []string {
 	out
 }
 
-// candidates is a set of model states with the run that reached each: a
-// node of a trail, as Result keeps one (parent -1: a start, sig its index).
 type candidates[S] { states []S, nodes []int, keys dense.Keys }
 
 func noCandidates[S]() candidates[S] { candidates[S]{states: []S{}, nodes: []int{}, keys: dense.NewKeys()} }
 
-// trail is the runs of every candidate seen: parent node and signal.
 type trail { parent []int32, sig []int32 }
 
 func addNode(t mut trail, parent int, sig int) int {
@@ -458,14 +365,8 @@ func runOf(t trail, node int) Run {
 	RunTo(Result{Found: node, Stats: Stats{States: 0, Edges: 0, Depth: 0, Checked: 0, Complete: false, Frontier: 0}, parent: t.parent, sig: t.sig}, node)
 }
 
-// broke is, for each node of a trail and each law, the line at which the
-// node's run first reached a state the law rejects, or -1: a run that
-// broke a law stays broken, whatever states it reaches after (an always
-// law is about every state of the run, hidden steps' included).
 type broke { laws int, at []int }
 
-// reach records node, reached by a step from parent (-1: a start) to s
-// before or at line: parent's breaks, and line for each law s breaks first.
 func reach[S](b mut broke, parent int, s S, line int, laws []Invariant[S]) {
 	for l in 0..b.laws {
 		let mut at = if parent >= 0 { b.at[parent*b.laws+l] } else { -1 }
@@ -476,9 +377,6 @@ func reach[S](b mut broke, parent int, s S, line int, laws []Invariant[S]) {
 	}
 }
 
-// candidateKey is s's key, told apart by the laws its run broke: two runs
-// to one state are one candidate only when they broke the same laws, so a
-// run that kept every law is never dropped for one that did not.
 func candidateKey[S wire](s S, node int, b broke) Hash needs wired[S] {
 	let (k, _) = KeyOf(s)
 	let mut h = newHasher()
@@ -496,8 +394,6 @@ func candidateKey[S wire](s S, node int, b broke) Hash needs wired[S] {
 	if any { Hash{Hi: h.hi, Lo: h.lo} } else { k }
 }
 
-// put adds s, reached as node, unless the set has it; it reports whether
-// it did.
 func put[S wire](c mut candidates[S], s S, node int, b broke) bool needs wired[S] {
 	let k = candidateKey(s, node, b)
 	if !dense.AddKey(&c.keys, k.Hi, k.Lo) {
@@ -508,14 +404,11 @@ func put[S wire](c mut candidates[S], s S, node int, b broke) bool needs wired[S
 	true
 }
 
-// Conform decides whether trace is a behaviour of g (see the package
-// comment above). The signals of g are those an observation may name.
 func Conform[S wire, E wire](g Graph[S, E], trace []Obs, o Options, laws []Invariant[S]) Conformance needs wired[S] | wired[E] {
 	let limit = if o.Limit > 0 { o.Limit } else { 100000 }
 	let mut tr = trail{parent: []int32{}, sig: []int32{}}
 	let mut c = noCandidates[S]()
 	let mut rep = Report{Lines: 0, Peak: 0, Hidden: 0, Unseen: []string{}, Unobserved: []string{}}
-	// The signals' wire forms, and which ones the trace took.
 	let mut sigs = []json.Value{}
 	let mut tags = []string{}
 	let mut taken = []bool{}
@@ -524,11 +417,8 @@ func Conform[S wire, E wire](g Graph[S, E], trace []Obs, o Options, laws []Invar
 		tags = tags.Append(tagOf(sigs[len(sigs)-1]))
 		taken = taken.Append(false)
 	}
-	// The state's fields, and which ones the trace observed.
 	let mut fields = []string{}
 	let mut seen = []bool{}
-	// The laws each run broke, and where: a start that breaks one breaks
-	// it before the first line.
 	let mut bk = broke{laws: len(laws), at: []int{}}
 	let first = if len(trace) > 0 { trace[0].Line } else { 0 }
 	for i in 0..len(g.Starts) {
@@ -547,13 +437,11 @@ func Conform[S wire, E wire](g Graph[S, E], trace []Obs, o Options, laws []Invar
 	if len(c.states) > limit {
 		return OverLimit{Line: 0, Candidates: len(c.states), Report: finish(rep, g, taken, fields, seen)}
 	}
-	// hiddenAt is the number of hidden steps in each node's run.
 	let mut hiddenAt = []int{}
 	for _ in 0..len(tr.parent) {
 		hiddenAt = hiddenAt.Append(0)
 	}
 	for ob in trace {
-		// Close the candidates under up to Hidden unobserved steps.
 		let mut layer = 0
 		let mut from = 0
 		for layer < o.Hidden {
@@ -566,8 +454,6 @@ func Conform[S wire, E wire](g Graph[S, E], trace []Obs, o Options, laws []Invar
 					case Some[S] as t:
 						let node = addNode(&tr, c.nodes[i], e)
 						hiddenAt = hiddenAt.Append(hiddenAt[c.nodes[i]] + 1)
-						// A hidden step's state is a state of the run: the
-						// laws are checked on it too (batch-mc1 T2 M1).
 						reach(&bk, c.nodes[i], t.Value, ob.Line, laws)
 						if put(&c, t.Value, node, bk) && len(c.states) > limit {
 							rep.Peak = len(c.states)
@@ -580,7 +466,6 @@ func Conform[S wire, E wire](g Graph[S, E], trace []Obs, o Options, laws []Invar
 			layer = layer + 1
 		}
 		rep.Peak = larger(rep.Peak, len(c.states))
-		// The signals the observation allows.
 		let mut allowed = []int{}
 		match ob.Signal {
 		case None:
@@ -594,7 +479,6 @@ func Conform[S wire, E wire](g Graph[S, E], trace []Obs, o Options, laws []Invar
 				if tags[e] == name.Value {
 					named = true
 				} else if tags[e] != "" {
-					// Another variant: overlay's tag rule makes it Differs.
 					continue
 				}
 				match fitOn(g.Signals[e], sigs[e], want) {
@@ -609,7 +493,6 @@ func Conform[S wire, E wire](g Graph[S, E], trace []Obs, o Options, laws []Invar
 				return TraceError{Line: ob.Line, Why: "the model has no signal " + name.Value}
 			}
 		}
-		// The observed fields.
 		match ob.State {
 		case Some[json.Value] as st:
 			for k in keysOf(st.Value) {
@@ -687,10 +570,6 @@ func Conform[S wire, E wire](g Graph[S, E], trace []Obs, o Options, laws []Invar
 			return OverLimit{Line: ob.Line, Candidates: len(c.states), Report: finish(rep, g, taken, fields, seen)}
 		}
 		rep.Lines = rep.Lines + 1
-		// A law every candidate's run broke, at a logged state, a hidden
-		// one or one the trace left out, is broken by every behaviour that
-		// explains the trace so far; the line is the latest at which one of
-		// them broke it.
 		for l in 0..len(laws) {
 			let mut all = true
 			let mut line = 0
@@ -721,8 +600,6 @@ func isNone(x Option[string]) bool {
 	}
 }
 
-// wholeOf is an observed state's compact text, or "" when the line logs
-// no state.
 func wholeOf(obs Option[json.Value]) string {
 	match obs {
 	case None:
@@ -732,11 +609,6 @@ func wholeOf(obs Option[json.Value]) string {
 	}
 }
 
-// fitWhole is fitState with the observation's text whole (wholeOf) at
-// hand: a line that logs the state whole, as the codec writes it, has
-// the text of s exactly when s fits, so equal texts fit with no valueOf
-// (a text decodes to one value, and Decode(Encode(x)) is x); any other
-// line goes to fitState. Law ConformAgreesWithReference holds it.
 func fitWhole[S wire](s S, obs Option[json.Value], whole string) Fit needs wired[S] {
 	if whole != "" && json.Encode(json.Codec[S]{MaxBytes: 0, MaxDepth: 0}, s) == whole {
 		return Fits
@@ -744,7 +616,6 @@ func fitWhole[S wire](s S, obs Option[json.Value], whole string) Fit needs wired
 	fitState(s, obs)
 }
 
-// fitState fits a state to an observation's state, which may be absent.
 func fitState[S wire](s S, obs Option[json.Value]) Fit needs wired[S] {
 	match obs {
 	case None:
@@ -759,7 +630,6 @@ func tagOrText(v json.Value) string {
 	if t != "" { t } else { json.Encode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, v) }
 }
 
-// observed is the observation as the trace wrote it, its known keys only.
 func observed(ob Obs) string {
 	let mut ms = []json.Member{}
 	match ob.Signal {
@@ -780,7 +650,6 @@ func observed(ob Obs) string {
 	json.Encode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, json.Object{Members: ms})
 }
 
-// finish fills in what the trace never observed.
 func finish[S, E wire](rep Report, g Graph[S, E], taken []bool, fields []string, seen []bool) Report needs wired[E] {
 	let mut r = rep
 	let mut unseen = []string{}
@@ -793,7 +662,6 @@ func finish[S, E wire](rep Report, g Graph[S, E], taken []bool, fields []string,
 					dup = true
 				}
 			}
-			// A variant counts as taken when any of its listed values was.
 			for f in 0..len(g.Signals) {
 				if taken[f] && tagOrText(valueOf(g.Signals[f])) == name {
 					dup = true
@@ -815,17 +683,8 @@ func finish[S, E wire](rep Report, g Graph[S, E], taken []bool, fields []string,
 	r
 }
 
-// The laws of Conform (MODELCHECK T2), over generated machines: a step
-// table of up to 12 states and 4 signals (refTable), whose states are
-// records of three fields and whose signals are Go{K} and Tick, so a trace
-// can leave out a signal's name, its field, and any of the state's fields.
-
-// CState is a generated machine's state: state n is {A: n%4, B: n/4, C:
-// n%3 == 0}, so no two states of a table share their fields.
 type CState { A int, B int, C bool }
 
-// CSig is a generated machine's signal: signal e < k-1 is Go{K: e}, the
-// last is Tick.
 type CSig = Go{K int} | Tick{}
 
 func cState(n int) CState { CState{A: n % 4, B: n / 4, C: n%3 == 0} }
@@ -834,7 +693,6 @@ func cIndex(s CState) int { s.B*4 + s.A }
 
 func cSig(e int, k int) CSig { if e == k-1 { Tick } else { Go{K: e} } }
 
-// cGraph is the graph of the table from state 0.
 func cGraph(table []int, k int) Graph[CState, CSig] {
 	let mut sigs = []CSig{}
 	for e in 0..k {
@@ -852,12 +710,8 @@ func cGraph(table []int, k int) Graph[CState, CSig] {
 	}}
 }
 
-// CObs is a generated observation: Variant -1 (no signal), 0 (Go) or 1
-// (Tick); Arg -1 (left out) or Go's K; Mask the state's fields it names
-// (bit 0 a, bit 1 b, bit 2 c) and their values.
 type CObs { Variant int, Arg int, Mask int, A int, B int, C bool }
 
-// cText is the trace of obs as JSON Lines.
 func cText(obs []CObs) string {
 	let mut out = ""
 	for o in obs {
@@ -888,8 +742,6 @@ func cText(obs []CObs) string {
 	out
 }
 
-// cMatches is the reference's match of one observed step: from s by
-// signal e (or a stutter, e = -1) to t.
 func cMatches(o CObs, e int, k int, t int) bool {
 	let sigOk = if e < 0 {
 		o.Variant == -1
@@ -902,10 +754,6 @@ func cMatches(o CObs, e int, k int, t int) bool {
 	sigOk && (o.Mask&1 == 0 || o.A == st.A) && (o.Mask&2 == 0 || o.B == st.B) && (o.Mask&4 == 0 || o.C == st.C)
 }
 
-// cExplains is the naive reference: whether some run from s explains
-// obs[i:], taking up to left hidden steps before obs[i] (hidden before
-// each observation) and, with stutter, letting a line with no signal keep
-// the state. It enumerates the runs one by one, with no set of states.
 func cExplains(table []int, k int, obs []CObs, i int, s int, left int, hidden int, stutter bool) bool {
 	if i == len(obs) {
 		return true
@@ -928,8 +776,6 @@ func cExplains(table []int, k int, obs []CObs, i int, s int, left int, hidden in
 	false
 }
 
-// cWalk is a run of the table from state 0 of up to n steps, as the
-// states and signals it took.
 type cRun { States []int, Signals []int }
 
 func cWalk(table []int, k int, seed uint64, n int) cRun {
@@ -955,10 +801,6 @@ func cWalk(table []int, k int, seed uint64, n int) cRun {
 	r
 }
 
-// cProject is the run's trace with parts left out by the bits of mask:
-// per step, whether it names its signal, its field, and which state
-// fields; and up to drop whole steps dropped (each step i with bit i of
-// gone set, at most drop of them).
 func cProject(run cRun, k int, mask uint64, gone uint64, drop int) []CObs {
 	let mut out = []CObs{}
 	let mut dropped = 0
@@ -985,10 +827,6 @@ func cVerdict(table []int, k int, obs []CObs, hidden int, stutter bool, limit in
 	Conform(cGraph(table, k), tr, Options{Hidden: hidden, Stutter: stutter, Limit: limit}, []Invariant[CState]{})
 }
 
-// ProjectionsConform (T2 law 1): a real run of a generated machine, with
-// any of its signals' names, fields and state fields left out and up to h
-// whole steps dropped, conforms with Hidden >= h; its matching behaviour
-// replays from the start through the graph.
 law ProjectionsConform(seed uint64, size uint8, signals uint8, length uint8, mask uint64, gone uint64, h uint8, extra uint8) {
 	let n = 1 + int(size%uint8(12))
 	let k = 1 + int(signals%uint8(4))
@@ -1005,11 +843,6 @@ law ProjectionsConform(seed uint64, size uint8, signals uint8, length uint8, mas
 	}
 }
 
-// ConformAgreesWithReference (T2 law 2): a projected run with one part
-// changed (a state field, a signal's variant or field, or none) conforms
-// exactly when the naive reference (cExplains) finds a run that explains
-// it, under the same Hidden and Stutter; a trace that does not conform is
-// a Mismatch, never a TraceError.
 law ConformAgreesWithReference(seed uint64, size uint8, signals uint8, length uint8, mask uint64, which uint8, h uint8, stutter bool) {
 	let n = 1 + int(size%uint8(12))
 	let k = 1 + int(signals%uint8(4))
@@ -1045,9 +878,6 @@ law ConformAgreesWithReference(seed uint64, size uint8, signals uint8, length ui
 	}
 }
 
-// cExplainsClean is cExplains over the runs that never visit a state of
-// bad (bit n: state n), its start, its hidden steps and its stutters
-// included.
 func cExplainsClean(table []int, k int, obs []CObs, i int, s int, left int, hidden int, stutter bool, bad uint64) bool {
 	if (bad>>uint64(s))&uint64(1) == uint64(1) {
 		return false
@@ -1073,11 +903,6 @@ func cExplainsClean(table []int, k int, obs []CObs, i int, s int, left int, hidd
 	false
 }
 
-// cleanRunKept is the smallest case of two runs that meet: 0 -Go0-> 1 (a
-// bad state) -Tick-> 3 and 0 -Go1-> 2 -Tick-> 3. The trace "{}", then
-// "Tick" is explained by the second, which keeps the law, so it conforms;
-// a candidate set that keeps one run per state, the broken one found
-// first, would say Broken.
 func cleanRunKept() bool {
 	let table = []int{1, 2, -1, -1, -1, 3, -1, -1, 3, -1, -1, -1}
 	let inv = Invariant[CState]{Name: "Good", Holds: func(s CState) bool { cIndex(s) != 1 }}
@@ -1093,14 +918,6 @@ func cleanRunKept() bool {
 	}
 }
 
-// ConformBreaksWithReference (batch-mc1 T2 M1): with a generated law
-// (the states of bad are rejected), Conform's verdict is the naive
-// reference's, line by line: at the first prefix of the trace no run
-// explains, Mismatch; at the first that only runs through a bad state
-// explain (a logged state, a hidden one or a stutter's), Broken; else
-// Conforms. A broken run stays broken when it leaves the bad states, and
-// a run that broke the law is never kept in place of one that did not
-// (cleanRunKept, which generated tables seldom reach).
 law ConformBreaksWithReference(seed uint64, size uint8, signals uint8, length uint8, mask uint64, gone uint64, h uint8, stutter bool, bad uint16) {
 	if !cleanRunKept() {
 		return false
@@ -1145,11 +962,6 @@ law ConformBreaksWithReference(seed uint64, size uint8, signals uint8, length ui
 	}
 }
 
-// TraceErrorsNameTheLine: after `at` lines a run of Ticks explains, a
-// line that is not of the model's types is a TraceError at that line,
-// never a mismatch: a field of the wrong kind, a field the state does not
-// have, a signal the model does not have, a signal's field of the wrong
-// kind, and a line that is not JSON.
 law TraceErrorsNameTheLine(at uint8, kind uint8) {
 	let n = int(at % uint8(4))
 	let bad = []string{
@@ -1164,7 +976,6 @@ law TraceErrorsNameTheLine(at uint8, kind uint8) {
 		text = text + "{\"signal\": \"Tick\", \"state\": {\"a\": 0}}\n"
 	}
 	text = text + bad[int(kind%uint8(5))] + "\n"
-	// Two signals, Go{K: 0} and Tick; every step stays at state 0.
 	let table = []int{0, 0}
 	let tr = ReadTrace(text) catch {
 	case TraceError as t:
@@ -1178,9 +989,6 @@ law TraceErrorsNameTheLine(at uint8, kind uint8) {
 	}
 }
 
-// LimitNeverConforms (T2 law 3): with a limit of candidates, a verdict is
-// OverLimit exactly when the candidates outgrew it, so Conforms never
-// stands on more candidates than the limit.
 law LimitNeverConforms(seed uint64, size uint8, signals uint8, length uint8, mask uint64, h uint8, limit uint8) {
 	let n = 1 + int(size%uint8(12))
 	let k = 1 + int(signals%uint8(4))
@@ -1200,9 +1008,6 @@ law LimitNeverConforms(seed uint64, size uint8, signals uint8, length uint8, mas
 	}
 }
 
-// FMode and FRec are FitFastAgreesWithDecode's values: a record with a
-// nested union, a bool, a number and an array of bools, the kinds
-// fitValue answers for.
 type FMode = Idle{} | Busy{K int}
 
 type FRec { Mode FMode, On bool, N int, Flags []bool }
@@ -1213,10 +1018,6 @@ func fRec(x uint64) FRec {
 	FRec{Mode: fMode(x), On: x/6%2 == 1, N: int(x / 12 % 3), Flags: []bool{x/36%2 == 1, x/72%2 == 1}}
 }
 
-// fProject is w's wire form with the members (and the nested object's
-// members) mask leaves out dropped; the next mask bit gives the first kept
-// member a value of the wrong kind, and the one after adds a member the
-// type does not have.
 func fProject(w json.Value, mask uint64) json.Value {
 	match w {
 	case json.Object as o:
@@ -1266,19 +1067,12 @@ func fitName(f Fit) string {
 	}
 }
 
-// fitAgrees is FitFastAgreesWithDecode for one case.
 func fitAgrees(a uint64, b uint64, mask uint64) bool {
 	let v = fRec(a)
 	let obs = fProject(valueOf(fRec(b)), mask)
 	fitName(FitOf(v, obs)) == fitName(fitDecode(v, valueOf(v), obs))
 }
 
-// FitFastAgreesWithDecode (MODELCHECK T2b): FitOf, which answers from the
-// wire forms when it can, says what the decode alone (fitDecode) says, for
-// an observation of another value with members left out, a member of the
-// wrong kind, or one the type does not have. The case where a differing
-// nested tag alone decides (Idle observed as Busy with its k left out,
-// mask 3), which generated masks seldom reach, is always run.
 law FitFastAgreesWithDecode(a uint64, b uint64, mask uint64) {
 	if !(fitAgrees(0, 1, 3) && fitAgrees(1, 0, 3)) {
 		return false

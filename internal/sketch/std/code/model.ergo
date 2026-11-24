@@ -2,45 +2,14 @@ import maps
 import slices
 import strings
 
-// Model is the memory Checker the laws of plans and apply run over: a
-// small language whose checker, formatter and lowered code are a few
-// functions, so a law can draw a workspace, change it and check the
-// result without the Go checker (the product Checker is SEM4b's, behind
-// the same operation type).
-//
-// The language. A file's package is its folder. A line that starts with
-// `func NAME` or `type NAME` declares NAME; the lines after it, to the
-// next declaration, are its body, and its extent ends after its last line
-// that is not blank. A body's words are its runs of text between spaces:
-//
-//   - a declared name of the file's package is a site of it (call for a
-//     func, typeuse for a type), and `q.NAME` a site of NAME in the
-//     package whose last path element is q, or the diagnostic M3 when
-//     that package does not declare NAME;
-//   - `?x` is the diagnostic M1, whose fix writes x in its place;
-//   - `!x` is the diagnostic M2, whose fix writes the whole line as `x`;
-//   - any other word names nothing;
-//   - a line `sig WORDS` is the declaration's signature, `(WORDS)`, and
-//     `needs WORDS` its needs row: an exported func's contract (api.ergo)
-//     is its name, signature and row.
-//
-// A second declaration of a name in one package is the diagnostic M4 and
-// has no row. The lowered code is the declarations' handles and words,
-// so a change of white space alone keeps it. Format is canonical text:
-// each line without trailing white space, a body line indented by one
-// tab, no blank line first or last, never two together, and one newline
-// at the end.
 type Model {} implements Checker
 
 func Check(_ Model, sources []Source) Report fails CheckFailed { modelCheck(sources) }
 
 func Format(_ Model, text string) string fails CheckFailed { modelFormat(text) }
 
-// NewModel is the Model; seed only names the provider for a law run.
 func NewModel(seed int) Model { Model }
 
-// mdecl is a declaration the model found, with its extent and its body
-// lines.
 type mdecl {
 	Name   string,
 	Kind   string,
@@ -53,21 +22,17 @@ type mdecl {
 	Header bool,
 }
 
-// mline is one body line: its number, the offset of its first byte and
-// its text without the newline.
 type mline {
 	Line int,
 	At   int,
 	Text string,
 }
 
-// packageOf is the folder of a file path.
 func packageOf(file string) string {
 	let at = strings.LastIndex(file, "/")
 	if at < 0 { "" } else { strings.Slice(file, 0, at) }
 }
 
-// declLine is the kind and name a line declares, or ("", "").
 func declLine(text string) (string, string) {
 	for kind in []string{"func", "type"} {
 		if strings.HasPrefix(text, kind+" ") {
@@ -81,15 +46,12 @@ func declLine(text string) (string, string) {
 	("", "")
 }
 
-// firstWord is the text before the first space, without trailing white
-// space.
 func firstWord(s string) string {
 	let at = strings.Index(s, " ")
 	let w = if at < 0 { s } else { strings.Slice(s, 0, at) }
 	strings.TrimSpace(w)
 }
 
-// parsed is the declarations of one file, in order.
 func parsed(src Source) []mdecl {
 	let lines = strings.Split(src.Text, "\n")
 	let mut out = []mdecl{}
@@ -117,21 +79,16 @@ func parsed(src Source) []mdecl {
 	out
 }
 
-// lastElement is the last element of a package path.
 func lastElement(path string) string {
 	let at = strings.LastIndex(path, "/")
 	if at < 0 { path } else { strings.Slice(path, at+1, len(path)) }
 }
 
-// modelCheck is Model's Check.
 func modelCheck(sources []Source) Report {
 	let mut decls = []mdecl{}
 	let mut diags = []Diagnostic{}
 	let mut pkgs = []string{}
-	// declared is each package's names: the kind, by name; a type's
-	// members and methods are named `T.n`.
 	let mut declared = Map[string, Map[string, string]]{}
-	// aliases is each file's imports: the package, by alias.
 	let mut aliases = Map[string, Map[string, string]]{}
 	for src in sources {
 		let pkg = packageOf(src.File)
@@ -167,7 +124,6 @@ func modelCheck(sources []Source) Report {
 			}
 		}
 	}
-	// byElement is the package each last path element names (the first).
 	let mut byElement = Map[string, string]{}
 	for p in pkgs {
 		match byElement.Get(lastElement(p)) {
@@ -369,7 +325,6 @@ func modelCheck(sources []Source) Report {
 	Report{Tables: Tables{Revision: revisionOf(sources), Root: if len(pkgs) > 0 { pkgs[len(pkgs)-1] } else { "" }, Packages: packages}, Extents: extents, Diagnostics: diags, Code: revision(code), Binds: binds, Workspace: workspace}
 }
 
-// siteKindOf is the kind of a site that names a declaration of kind k.
 func siteKindOf(k string) string {
 	match k {
 	case "type":
@@ -381,15 +336,12 @@ func siteKindOf(k string) string {
 	}
 }
 
-// mword is one word of a body line: its text, its column and its offset
-// in the file.
 type mword {
 	Text   string,
 	Column int,
 	At     int,
 }
 
-// wordsOf is the words of a line that starts at offset at.
 func wordsOf(text string, at int) []mword {
 	let mut out = []mword{}
 	let mut col0 = 1
@@ -405,14 +357,11 @@ func wordsOf(text string, at int) []mword {
 	out
 }
 
-// beforeComment is a line up to its comment, `//` to its end.
 func beforeComment(text string) string {
 	let at = strings.Index(text, "//")
 	if at < 0 { text } else { strings.Slice(text, 0, at) }
 }
 
-// importsOf is the imports a file's header declares, `import PATH as
-// ALIAS`: the package, by alias.
 func importsOf(text string) Map[string, string] {
 	let mut out = Map[string, string]{}
 	for line in strings.Split(text, "\n") {
@@ -428,13 +377,11 @@ func importsOf(text string) Map[string, string] {
 	out
 }
 
-// exportedName is whether a name starts with a capital letter.
 func exportedName(name string) bool {
 	let first = strings.Slice(name, 0, 1)
 	first != strings.ToLower(first)
 }
 
-// modelFormat is Model's Format.
 func modelFormat(text string) string {
 	let mut out = []string{}
 	let mut blank = false
@@ -454,18 +401,9 @@ func modelFormat(text string) string {
 	if len(out) == 0 { "" } else { strings.Join(out, "\n") + "\n" }
 }
 
-// Sample is a workspace drawn from seed, for the law runs of plans and
-// apply: two or three packages of one or two files, each file one to
-// three declarations whose bodies name declarations of their own package
-// and of another; a short name declared in two packages; some bodies
-// not canonical (extra spaces, a body not indented by a tab, two blank
-// lines); and, when seed picks it, the fixable diagnostics M1 and M2, an
-// M2 on the line of an M1 (their fixes overlap), and an M3.
 func Sample(seed int) []Source {
 	let pool = []string{"Run", "Parse", "Token", "Load", "Emit", "Walk"}
 	let packages = 2 + roll(seed, 1, 2)
-	// names[i] are package i's declarations, in file order; at[i] is the
-	// file and place of each.
 	let mut names = [][]string{}
 	let mut files = []int{}
 	for i in 0..packages {
@@ -524,10 +462,8 @@ func Sample(seed int) []Source {
 	out
 }
 
-// isBlank is whether c, one byte of text, is a space or a tab.
 func isBlank(c string) bool { c == " " || c == "\t" }
 
-// trimLeft is s without its leading spaces and tabs.
 func trimLeft(s string) string {
 	let mut i = 0
 	for i < len(s) && isBlank(strings.Slice(s, i, i+1)) {
@@ -536,7 +472,6 @@ func trimLeft(s string) string {
 	strings.Slice(s, i, len(s))
 }
 
-// trimRight is s without its trailing spaces and tabs.
 func trimRight(s string) string {
 	let mut j = len(s)
 	for j > 0 && isBlank(strings.Slice(s, j-1, j)) {
@@ -545,12 +480,6 @@ func trimRight(s string) string {
 	strings.Slice(s, 0, j)
 }
 
-// prog is a Model workspace as a tree, for the rename laws: its files,
-// and each symbol's name, kind and owner (the type a field, an operation
-// or a method belongs to), by the symbol's id. An id is the symbol's
-// handle in Program's names, so a rename of the tree is a change of
-// Names alone, and render writes the renamed text: the reference a
-// plan's rename is held to.
 type prog {
 	Files  []pfile,
 	Names  Map[string, string],
@@ -559,23 +488,17 @@ type prog {
 	Binds  []Bind,
 }
 
-// pfile is one file: its path, its imports (`PATH as ALIAS`) and its
-// declarations.
 type pfile {
 	Path    string,
 	Imports []string,
 	Decls   []pdecl,
 }
 
-// pdecl is a declaration: its symbol and its body lines.
 type pdecl {
 	Symbol string,
 	Lines  [][]tok,
 }
 
-// tok is one word of a body line: a word that names no symbol, a symbol
-// by its name, a symbol of another package under a qualifier, a member
-// (`T.n`), or a record literal's key (`T{n}`).
 type tok =
 	| tword{Text string}
 	| tuse{Symbol string}
@@ -583,14 +506,6 @@ type tok =
 	| tmember{Symbol string}
 	| tkey{Symbol string}
 
-// Program is a workspace drawn from seed: a dependency `dep/lib` with an
-// operation type; package gen/p0 with an operation type and its
-// provider, record types with fields and, when seed picks it, a type
-// that provides the dependency's operation type; package gen/p1 with a
-// type that provides gen/p0's, imported under an alias when seed picks
-// it; and functions whose bodies name functions, fields (read and in
-// record literals), operations and methods, declare a local, use a word
-// that names nothing, and carry comments that name symbols.
 func Program(seed int) prog {
 	let mut kinds = Map[string, string]{}
 	for id in []string{"dep/lib.Store", "gen/p0.Files", "gen/p0.Mem", "gen/p0.Disk", "gen/p1.Fake", "gen/p1.Node"} {
@@ -677,7 +592,6 @@ func Program(seed int) prog {
 	for k, id in f1 {
 		funcs1 = funcs1.Append(pdecl{Symbol: id, Lines: bodyOf(seed, 300+k*17, f1, k, pre, f0, []string{"gen/p1.Node.Kind", "gen/p1.Fake.Read"}, "gen/p1.Node.Kind", names)})
 	}
-	// The order of declarations in a file is drawn too.
 	let files = []pfile{
 		lib,
 		pfile{Path: "gen/p0/types.ergo", Imports: []string{}, Decls: types0},
@@ -687,12 +601,6 @@ func Program(seed int) prog {
 	prog{Files: files, Names: names, Kinds: kinds, Owners: owners, Binds: binds}
 }
 
-// bodyOf is the body of function k of mine, drawn from seed and salt: a
-// local first when drawn, uses of the functions before it (some with a
-// comment that names them), a call of a function of the other package
-// under the qualifier theirs, member uses, a record literal of key, the
-// local used, a word that names nothing, a comment line, and a call of
-// the dependency.
 func bodyOf(seed int, salt int, mine []string, k int, theirs string, other []string, members []string, key string, names Map[string, string]) [][]tok {
 	let mut lines = [][]tok{}
 	let local = roll(seed, salt, 3) == 0

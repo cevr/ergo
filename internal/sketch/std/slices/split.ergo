@@ -1,9 +1,3 @@
-// Splitting a slice: Chunks, Windows and GroupBy (std-spike D1). Each part
-// is a new slice: a write to a part never reaches xs, nor xs a part.
-
-// Chunks is xs cut into slices of n elements, in order, the last holding
-// what remains (Go's slices.Chunk collected; Effect Array.chunksOf). An n
-// under one is taken as one, as Effect's is; Go's panics.
 func Chunks[T](xs []T, n int) [][]T {
 	let size = if n < 1 { 1 } else { n }
 	let mut out = [][]T{}
@@ -16,8 +10,6 @@ func Chunks[T](xs []T, n int) [][]T {
 	out
 }
 
-// ChunksConcat: the chunks of xs, joined in order, are xs; each but the
-// last holds n elements and the last at least one.
 law ChunksConcat(xs []int, k int) {
 	let n = (k%5+5)%5 + 1
 	let cs = Chunks(xs, n)
@@ -30,9 +22,6 @@ law ChunksConcat(xs []int, k int) {
 	ok && Equal(joined, xs)
 }
 
-// Windows is every run of n neighbouring elements of xs, from the first
-// (Gleam list.window, Kotlin windowed): len(xs) - n + 1 of them, none when
-// xs is shorter than n or n is under one.
 func Windows[T](xs []T, n int) [][]T {
 	let mut out = [][]T{}
 	if n < 1 {
@@ -44,7 +33,6 @@ func Windows[T](xs []T, n int) [][]T {
 	out
 }
 
-// WindowsSlide: window i is xs[i : i+n], and there are len(xs) - n + 1.
 law WindowsSlide(xs []int, k int) {
 	let n = (k%4+4)%4 + 1
 	let ws = Windows(xs, n)
@@ -56,15 +44,7 @@ law WindowsSlide(xs []int, k int) {
 	ok
 }
 
-// GroupBy is the elements of xs by their key, each group in the order of
-// xs (Effect Array.groupBy, Gleam list.group). key runs once on each
-// element. Its Map has no order; slices.Sorted(maps.Keys(g)) reads it in
-// one.
 func GroupBy[T, K comparable, E, R](xs []T, key func(x T) K fails E needs R) Map[K, []T] fails E needs R {
-	// A counting sort: each element's group number, then every group laid
-	// out in one array, each group a Slice of it (no room, so an Append to
-	// a group never writes the next). Growing a slice held in a Map or in
-	// an element would copy it on each Append (types.md, Bindings 2).
 	let mut at = Map[K, int]{}
 	let mut keys = []K{}
 	let mut counts = []int{}
@@ -105,8 +85,6 @@ func GroupBy[T, K comparable, E, R](xs []T, key func(x T) K fails E needs R) Map
 	out
 }
 
-// GroupByPartitions: every element is in the group of its key, the groups
-// together hold len(xs) elements, and each is the Filter of its key.
 law GroupByPartitions(xs []int) {
 	let key = func(x int) int { (x%3 + 3) % 3 }
 	let g = GroupBy(xs, key)

@@ -1,33 +1,14 @@
-// Package base64 writes and reads text in base64 (docs/spec/stdlib.md,
-// encodings and digests; G3 std-digest). It is Go's encoding/base64 with
-// padding, over Ergo's strings, which hold bytes (types.md, Strings 1);
-// Effect's Encoding.encodeBase64 and encodeBase64Url. The alphabet is a
-// union, so a function over it matches each one, where Go has two
-// *Encoding values and Effect two function names. The encoders call Go's
-// StdEncoding and URLEncoding, package variables, through import go
-// (GBX3); the decoders bind pure runtime/v1 bodies (runtime/v1/digest.go)
-// until a Go error crosses without a box (GOERR-BOX).
-
-// StdEncoding is the standard alphabet of RFC 4648, with + and /.
 import go encoding/base64
 import strings
 
 type StdEncoding {}
 
-// URLEncoding is the URL- and file-name-safe alphabet of RFC 4648, with -
-// and _.
 type URLEncoding {}
 
-// Encoding is an alphabet: StdEncoding or URLEncoding, each padded with =.
 type Encoding = StdEncoding | URLEncoding
 
-// Malformed is the failure of a text that is not base64 in its alphabet:
-// Offset is the index of the first byte that breaks it (Go's
-// CorruptInputError).
 extern go ergo.local/prototype/runtime/v1/digest.Base64Malformed type Malformed { Offset int }
 
-// Encode is the base64 text of the bytes of s in the alphabet e, padded
-// to a multiple of four with =, as Go's EncodeToString.
 func Encode(e Encoding, s string) string {
 	match e {
 	case StdEncoding:
@@ -37,9 +18,6 @@ func Encode(e Encoding, s string) string {
 	}
 }
 
-// Decode is the bytes that the base64 text s writes in the alphabet e. A
-// text that is not one, unpadded included, fails Malformed; Go's decoder
-// skips CR and LF, and so does this one.
 func Decode(e Encoding, s string) string fails Malformed {
 	match e {
 	case StdEncoding:
@@ -57,14 +35,10 @@ extern go ergo.local/prototype/runtime/v1/digest.Base64StdDecode func decodeStd(
 
 extern go ergo.local/prototype/runtime/v1/digest.Base64URLDecode func decodeURL(s string) string fails Malformed
 
-// DecodeInvertsEncode: decoding an encoding gives the bytes back, in
-// either alphabet.
 law DecodeInvertsEncode(s string) {
 	let std = try Decode(StdEncoding, Encode(StdEncoding, s))
 	let url = try Decode(URLEncoding, Encode(URLEncoding, s))
 	std == s && url == s
 }
 
-// EncodedLength: every three bytes, and a last part of one or two, are
-// four characters.
 law EncodedLength(s string) { len(Encode(StdEncoding, s)) == (len(s) + 2) / 3 * 4 }

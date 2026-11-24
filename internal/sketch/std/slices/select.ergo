@@ -1,10 +1,3 @@
-// Selecting elements: FilterMap, Find, Any, All, Partition and Dedupe
-// (std-spike D1). Each takes its function's rows, as Transform does, and
-// its first failure ends the call with it.
-
-// FilterMap is f of each element of xs, first to last, keeping the values
-// of the Somes (Effect Array.filterMap, Gleam list.filter_map): one pass,
-// where Transform then Filter takes two and a slice between.
 func FilterMap[T, U, E, R](xs []T, f func(x T) Option[U] fails E needs R) []U fails E needs R {
 	let mut out = []U{}
 	for x in xs {
@@ -17,8 +10,6 @@ func FilterMap[T, U, E, R](xs []T, f func(x T) Option[U] fails E needs R) []U fa
 	out
 }
 
-// FilterMapIsFilterThenMap: FilterMap with a function that keeps the even
-// elements, tripled, is Filter then Transform.
 law FilterMapIsFilterThenMap(xs []int) {
 	let even = func(x int) bool { x%2 == 0 }
 	let triple = func(x int) int { x * 3 }
@@ -26,9 +17,6 @@ law FilterMapIsFilterThenMap(xs []int) {
 	Equal(FilterMap(xs, f), Transform(Filter(xs, even), triple))
 }
 
-// Find is Some of the first element of xs that accept takes, or None
-// (Effect Array.findFirst, Go's slices.IndexFunc then an index). accept
-// runs on the elements up to the one found, and no further.
 func Find[T, E, R](xs []T, accept func(x T) bool fails E needs R) Option[T] fails E needs R {
 	for x in xs {
 		if try accept(x) {
@@ -38,8 +26,6 @@ func Find[T, E, R](xs []T, accept func(x T) bool fails E needs R) Option[T] fail
 	None
 }
 
-// Any reports whether accept takes some element of xs, stopping at the
-// first (Effect Array.some, Go's slices.ContainsFunc).
 func Any[T, E, R](xs []T, accept func(x T) bool fails E needs R) bool fails E needs R {
 	for x in xs {
 		if try accept(x) {
@@ -49,8 +35,6 @@ func Any[T, E, R](xs []T, accept func(x T) bool fails E needs R) bool fails E ne
 	false
 }
 
-// All reports whether accept takes every element of xs, stopping at the
-// first it refuses (Effect Array.every); true for no elements.
 func All[T, E, R](xs []T, accept func(x T) bool fails E needs R) bool fails E needs R {
 	for x in xs {
 		if !try accept(x) {
@@ -60,8 +44,6 @@ func All[T, E, R](xs []T, accept func(x T) bool fails E needs R) bool fails E ne
 	true
 }
 
-// FindAnyAllAgree: Find is the first element Filter keeps; Any is whether
-// it has one; All is whether Filter keeps them all.
 law FindAnyAllAgree(xs []int, k int) {
 	let m = (k%5+5)%5 + 1
 	let accept = func(x int) bool { x%m == 0 }
@@ -70,10 +52,6 @@ law FindAnyAllAgree(xs []int, k int) {
 	Find(xs, accept) == first && Any(xs, accept) == (len(kept) > 0) && All(xs, accept) == (len(kept) == len(xs))
 }
 
-// Partition is the elements of xs that keep takes, then the rest, each in
-// order (Effect Array.partition, which puts the refused first; Gleam
-// list.partition, which puts the kept first, as here). keep runs once on
-// each element.
 func Partition[T, E, R](xs []T, keep func(x T) bool fails E needs R) ([]T, []T) fails E needs R {
 	let mut yes = []T{}
 	let mut no = []T{}
@@ -87,17 +65,12 @@ func Partition[T, E, R](xs []T, keep func(x T) bool fails E needs R) ([]T, []T) 
 	(yes, no)
 }
 
-// PartitionIsFilterTwice: Partition's halves are Filter by keep and by its
-// negation.
 law PartitionIsFilterTwice(xs []int) {
 	let keep = func(x int) bool { x%3 == 0 }
 	let (yes, no) = Partition(xs, keep)
 	Equal(yes, Filter(xs, keep)) && Equal(no, Filter(xs, func(x int) bool { !keep(x) }))
 }
 
-// Dedupe is xs with each element after its first equal one dropped, in
-// order (Effect Array.dedupe, Gleam list.unique). Go's slices.Compact
-// drops only neighbours; Dedupe(Sort(xs)) is Compact's use.
 func Dedupe[T comparable](xs []T) []T {
 	let mut seen = Map[T, bool]{}
 	let mut out = []T{}
@@ -110,8 +83,6 @@ func Dedupe[T comparable](xs []T) []T {
 	out
 }
 
-// DedupeKeepsFirst: Dedupe holds each element of xs once, at the place of
-// its first occurrence.
 law DedupeKeepsFirst(xs []int) {
 	let d = Dedupe(xs)
 	let mut ok = true

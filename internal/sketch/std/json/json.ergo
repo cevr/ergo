@@ -1,80 +1,19 @@
-// Package json writes and reads the derived codec's events as JSON text
-// (docs/spec/stdlib.md, json; types.md, Codecs; S-json). Text is a Writer
-// that writes the text, Reader reads a text Open has validated whole, and
-// Codec[T] puts them together: Encode(c, v) is v's text, Decode(c, text)
-// is the T a text writes. Decoding gives what two phases give, as Effect's
-// Schema.parseJson and Go's encoding/json: Open checks the whole text
-// against the limits and the JSON grammar and fails Malformed (phase 1),
-// then decode[T] builds a T and fails only on its shape (phase 2), so no T
-// comes from a text that is not JSON. Decode reads the text once
-// (JSON-VALUE-DECODE): its Cursor checks the grammar of what each read
-// takes, and settleText, after the value or the failure, gives Open's own
-// Malformed for a text that is not JSON (DecodeIsOpenThenDecode).
-//
-// The form (owner q81): a record is an object whose keys are its field
-// names with the first letter lowered, a union value an object whose
-// "_tag" member names its variant, a Map an object in key order, a slice
-// or tuple an array. An integer is its exact digits. A float is written as
-// encoding/json writes it (JavaScript's form), and NaN and the infinities,
-// which JSON has no numbers for, as the strings "NaN", "Infinity" and
-// "-Infinity", which Float reads back (protobuf's JSON mapping). A string
-// escapes '"', '\', the control bytes and U+2028/U+2029, and writes each
-// byte of invalid UTF-8 as the lone surrogate \udcXX of the byte, which
-// Decode reads back as the byte (Python's surrogateescape), so every string
-// round-trips and a valid UTF-8 string is plain JSON text; no HTML escaping.
-// Decode skips keys it does not know, and of two members with one key the
-// last is the value (encoding/json).
-//
-// Text's one provider is the record text below: its state is the comma
-// flag, the HTML flag and the bytes written, and its operations are Ergo
-// code, so the law runs prove Text's laws on the code that runs (types.md,
-// Laws 14). An encode(v, t) whose t is a local a let binds by a cell of
-// text calls text's functions, not a Writer adapter (lower/wiredirect.go,
-// a rule over checked facts that names no type), and the build rewrites
-// each straight run of them by the proved laws: a record's keys and commas
-// become constant text. The law FastAgreesWithWriter holds that it writes
-// what the Writer operations write.
-
 import strings
 
 import utf8
 import io
 import strconv
 
-// Malformed is the failure of a text that is not one JSON value, or is
-// longer than MaxBytes, or nests deeper than MaxDepth: Offset is the byte
-// offset where the text breaks the rule, Reason the rule.
 extern go ergo.local/prototype/runtime/v1.JSONMalformed type Malformed { Offset int, Reason string }
 
-// Text is JSON text being written: the prelude's Writer events, and the
-// text they wrote so far. Its one provider is text. The private
-// operations are the parts of the events: sep writes the comma one is
-// due, quote a string's JSON text, raw constant text, setComma whether
-// the next value or key needs a comma (the one state an event reads,
-// commaDue), and the bodies a value's text with no comma. A public
-// event's body is a straight line of its parts, so the build unfolds it
-// by its definition (types.md, Laws 14). The laws state what sep writes
-// after a setComma (SepAfterSet: the state the setComma leaves is in the
-// pattern, so the law needs no guard), the joins of constant text and the
-// moves of setComma across text; the std ledger holds each as proved on
-// text's code (internal/sketch/std/ergo.laws). SetCommaSets is the plain
-// law SepAfterSet rests on.
 type Text {
 	..Writer,
-	// Written is the text written so far.
 	mut Written() string,
 
-	// raw appends text as it is; the comma state is unchanged.
 	mut raw(text string),
-	// sep writes a comma when one is due.
 	mut sep(),
-	// commaDue reports that the next value or key needs a comma.
 	mut commaDue() bool,
-	// setComma sets whether the next value or key needs a comma.
 	mut setComma(due bool),
-	// quote writes s as a JSON string; plainBody a plain s between quotes;
-	// the bodies write a value's text. None writes a comma or sets the
-	// state.
 	mut quote(s string),
 	mut plainBody(s string),
 	mut stringBody(s string),
@@ -83,13 +22,7 @@ type Text {
 	mut uintBody(n uint64),
 	mut boolBody(b bool),
 	mut floatBody(f float64),
-	// finish is the text written, and gives the buffer back to the pool
-	// (Encode only: nothing may use the Text after).
 	mut finish(hint int) string,
-	// bytes is the buffer written so far, read from the Text's value (no
-	// pointer to the cell, so the value rule lends it with no copy); drop
-	// gives it back to the pool (EncodeWith only: nothing may use the Text
-	// after).
 	bytes() []byte,
 	mut drop(hint int),
 
@@ -108,12 +41,6 @@ type Text {
 	law SetCommaSinksFloat(p bool, f float64) { setComma(p); floatBody(f) } == { floatBody(f); setComma(p) },
 }
 
-// FastAgreesWithWriter: the text an encode on a Text a let binds by a cell
-// of text writes (the compiler's direct path on text's own functions,
-// rewritten by the proved laws, lower/wiredirect.go) is the text the
-// Writer operations write, in a Text and in an HTML Text, inside events
-// too: a value first in a list and one after another value, so the comma
-// before a value and the one after it are right.
 law FastAgreesWithWriter(v fleet) {
 	let t Text = text{comma: false, html: false, out: []byte{}}
 	t.BeginList(3)
@@ -134,28 +61,16 @@ law FastAgreesWithWriter(v fleet) {
 	t.Written() == w.Written() && h.Written() == g.Written() && Encode(codec(), v) == viaWriter(v)
 }
 
-// viaWriter is v's text written through the Writer operations of a Text:
-// the reference path, since NewText's result is a Text whose provider the
-// compiler does not know where encode is called, so its encode calls the
-// Writer interface.
 func viaWriter[T wire](v T) string needs wired[T] {
 	let t = NewText()
 	encode(v, t)
 	t.Written()
 }
 
-// text is Text's provider: comma, whether the next value or key needs a
-// comma (true after a value, false after a key and after an opening
-// bracket: one flag is the whole state, since a key ends every object
-// member's comma question and a value every list element's); html, whether
-// strings escape <, > and &; and out, the bytes written.
 type text { comma bool, html bool, out []byte } implements Text
 
-// appendString appends the bytes of s to out (Go's append at its string
-// shape, interop.md, Lowering 13).
 extern go append func appendString(out []byte, s string) []byte
 
-// The value appenders: out with a value's JSON text added.
 extern go ergo.local/prototype/runtime/v1.JSONAppendQuoted func appendQuoted(out []byte, s string, html bool) []byte
 extern go ergo.local/prototype/runtime/v1.JSONAppendQuotedBytes func appendQuotedBytes(out []byte, b []byte, html bool) []byte
 extern go ergo.local/prototype/runtime/v1.JSONAppendInt func appendInt(out []byte, n int64) []byte
@@ -173,18 +88,13 @@ func sep(t mut text) {
 
 func commaDue(t mut text) bool { t.comma }
 
-// commaText is the text sep writes when due says whether a comma is due.
 func commaText(due bool) string { if due { "," } else { "" } }
 
 func setComma(t mut text, due bool) { t.comma = due }
 
-// plain reports that s is its own JSON string text: every byte is printable
-// ASCII and none of '"', '\', <, > and &, so neither escaping changes it.
 func plain(s string) bool {
 	for i in 0..len(s) {
 		let b = s[i]
-		// '1' (49) at each plain byte, 16 to a group: a lookup, not seven
-		// comparisons.
 		if b >= 128 || "00000000000000000000000000000000110111011111111111111111111101011111111111111111111111111111011111111111111111111111111111111110"[int(b)] != 49 {
 			return false
 		}
@@ -192,8 +102,6 @@ func plain(s string) bool {
 	true
 }
 
-// quote writes s quoted. A plain s is written as it is between quotes, so
-// a constant key or tag is constant text after the unfold (PlainIsRaw).
 func quote(t mut text, s string) {
 	if plain(s) {
 		t.plainBody(s)
@@ -202,10 +110,8 @@ func quote(t mut text, s string) {
 	}
 }
 
-// plainBody writes s between quotes: one store of the buffer.
 func plainBody(t mut text, s string) { t.out = appendString(appendString(appendString(t.out, "\""), s), "\"") }
 
-// inQuotes is s between quotes.
 func inQuotes(s string) string { "\"" + s + "\"" }
 
 func stringBody(t mut text, s string) { t.out = appendQuoted(t.out, s, t.html) }
@@ -256,10 +162,6 @@ func StringBytes(t mut text, b []byte) {
 	t.setComma(true)
 }
 
-// StringBytesIsString: StringBytes writes what String writes for the
-// string its bytes spell, after a value (so the comma before it is right)
-// and before one (so the one after it is), in a Text and an HTML Text;
-// the drawn bytes end in < and &, which only an HTML Text escapes.
 law StringBytesIsString(drawn []byte, html bool) {
 	let b = utf8.AppendRune(utf8.AppendRune(drawn, '<'), '&')
 	let t Text = text{comma: false, html: html, out: []byte{}}
@@ -307,7 +209,6 @@ func EndObject(t mut text) {
 	t.setComma(true)
 }
 
-// Tag writes a union's tag as the member "_tag" (owner q81).
 func Tag(t mut text, name string) {
 	t.sep()
 	t.raw("\"_tag\":")
@@ -334,16 +235,10 @@ func bytes(t text) []byte { t.out }
 
 func drop(t mut text, hint int) { t.out = strings.Give(t.out, hint) }
 
-// NewText is a Text with nothing written.
 func NewText() Text { text{comma: false, html: false, out: []byte{}} }
 
-// NewHTMLText is a Text with nothing written whose strings also escape <,
-// > and & as \u003c, \u003e and \u0026, as Go's encoding/json does by
-// default, so the text is safe inside HTML.
 func NewHTMLText() Text { text{comma: false, html: true, out: []byte{}} }
 
-// HTMLEscaped: an HTML Text writes <, > and & as \u003c, \u003e and
-// \u0026, as encoding/json's default does; a Text writes them as they are.
 law HTMLEscaped() {
 	let h = NewHTMLText()
 	h.String("<&>")
@@ -352,14 +247,9 @@ law HTMLEscaped() {
 	h.Written() == "\"\\u003c\\u0026\\u003e\"" && t.Written() == "\"<&>\""
 }
 
-// Cursor reads a validated text for Reader: each read takes the next value
-// of the innermost open list or object; Wrong says when it was not of the
-// kind asked for.
-// law-exempt: only open makes a Cursor, from a text, so a law cannot draw one; the package law RoundTrips holds its reads through Reader and decode.
 extern go ergo.local/prototype/runtime/v1.Cursor type Cursor {
 	runtimeOnly(),
 	TakeNull() bool,
-	// Kind is the next value's kind in WireKind's order (0 null to 6 end).
 	Kind() int,
 	Number() string,
 	Path() string,
@@ -368,52 +258,32 @@ extern go ergo.local/prototype/runtime/v1.Cursor type Cursor {
 	Uint() uint64,
 	Float() float64,
 	String() string,
-	// StringBytes is into with the next string's bytes added, as String
-	// reads them (GX12).
 	StringBytes(into []byte) []byte,
 	BeginList() bool,
 	BeginObject() bool,
 	Tag() string,
-	// Wrong reports that the last read met a value of another kind, or
-	// for Tag an object with no "_tag".
 	Wrong() bool,
 	More() bool,
 	Key() string,
 	Skip(),
-	// SkipText is Skip, giving the text of the value it passed as the input
-	// spells it: a substring, no copy (Raw).
 	SkipText() string,
 	End(),
 }
 
-// open validates text and gives a Cursor at its start (phase 1).
 extern go ergo.local/prototype/runtime/v1.JSONOpen func open(text string, maxBytes int, maxDepth int) Cursor fails Malformed
 
-// openChecked checks only maxBytes and gives a Cursor whose reads check
-// the grammar of what they take, for Decode's one pass; settleText then fails
-// as open fails for the text, or not at all when the text is JSON.
 extern go ergo.local/prototype/runtime/v1.JSONOpenChecked func openChecked(text string, maxBytes int, maxDepth int) Cursor fails Malformed
 
 extern go ergo.local/prototype/runtime/v1.JSONSettle func settleText(c Cursor) fails Malformed
 
-// isNumber reports that text is one JSON number and nothing else, no white
-// space around it (ParseNum's fast path; JVD-DIRECT).
 extern go ergo.local/prototype/runtime/v1.JSONIsNumber func isNumber(text string) bool
 
-// Reader reads a JSON text for decode[T](r).
 type Reader { c Cursor } implements Reader
 
-// Open validates text whole, as one JSON value, no longer than maxBytes
-// bytes (no limit when maxBytes <= 0) and nested no deeper than maxDepth
-// lists and objects (10000, encoding/json v2's limit, when maxDepth <= 0),
-// and gives a Reader at its start; a text that breaks a rule fails
-// Malformed.
 func Open(text string, maxBytes int, maxDepth int) Reader fails Malformed {
 	Reader{c: try open(text, maxBytes, maxDepth)}
 }
 
-// DepthLimits: a text nested exactly MaxDepth deep opens, and one level
-// deeper fails Malformed.
 law DepthLimits(k int) {
 	let n = if k < 0 { -(k + 1) } else { k }
 	let depth = n%64 + 1
@@ -428,7 +298,6 @@ law DepthLimits(k int) {
 	false
 }
 
-// nest is n lists, each inside the one before.
 func nest(n int) string {
 	let mut s = ""
 	for _ in 0..n {
@@ -508,8 +377,6 @@ func StringBytes(r Reader, into []byte) []byte fails WireWrongKind {
 	v
 }
 
-// StringBytesReadsString: StringBytes adds to into the bytes String reads
-// from the same text, escapes and all (GX12).
 law StringBytesReadsString(s string, pre []byte) {
 	let t Text = text{comma: false, html: false, out: []byte{}}
 	t.String(s)
@@ -545,7 +412,6 @@ func BeginObject(r Reader) fails WireWrongKind {
 	}
 }
 
-// Tag is the "_tag" member of the object just begun, wherever it stands.
 func Tag(r Reader) string fails WireMissingField {
 	let v = r.c.Tag()
 	if r.c.Wrong() {
@@ -562,15 +428,8 @@ func Skip(r Reader) { r.c.Skip() }
 
 func End(r Reader) { r.c.End() }
 
-// Codec is the JSON codec of T with Decode's limits: MaxBytes, the
-// longest text Decode reads (no limit when it is not positive), and
-// MaxDepth, the deepest nesting of lists and objects (10000 when it is
-// not positive). Encode has no limit: it writes the value it is given.
 type Codec[T wire] { MaxBytes int, MaxDepth int }
 
-// ElementsAgreeOnPieces: a list of pieces, mostly not JSON, and each piece
-// as two elements of a list, read element by element as Decode reads them
-// into a slice, under any byte and nesting limit.
 law ElementsAgreeOnPieces(parts []int, cuts []int, bytes int, depth int) { elementsOnPieces(parts, cuts, bytes, depth) }
 
 func elementsOnPieces(parts []int, cuts []int, bytes int, depth int) bool {
@@ -586,8 +445,6 @@ func elementsOnPieces(parts []int, cuts []int, bytes int, depth int) bool {
 	elementsAgree(text, cuts, maxBytes, nat(depth)%4)
 }
 
-// ElementsRoundTrip: the elements of an encoded list, read one at a time,
-// are the list.
 law ElementsRoundTrip(vs []up, cuts []int) { elementsRoundTrip(vs, cuts) }
 
 func elementsRoundTrip(vs []up, cuts []int) bool {
@@ -596,8 +453,6 @@ func elementsRoundTrip(vs []up, cuts []int) bool {
 	eachUp(c, text, cuts, false) == "ok "+text && wholeUps(c, text) == "ok "+text
 }
 
-// ValuesRoundTrip: values written one after another, newline-delimited
-// or by any white space, read back from a sequence stream as written.
 law ValuesRoundTrip(vs []up, seps []int, cuts []int) { valuesRoundTrip(vs, seps, cuts) }
 
 func valuesRoundTrip(vs []up, seps []int, cuts []int) bool {
@@ -605,9 +460,6 @@ func valuesRoundTrip(vs []up, seps []int, cuts []int) bool {
 	eachUp(c, separated(vs, seps), cuts, true) == "ok "+Encode(c, vs)
 }
 
-// ValuesStopAtBreak: a sequence cut short gives the values written whole
-// before the cut and then fails Malformed at the cut, or, cut between
-// values, gives those values and ends.
 law ValuesStopAtBreak(vs []up, seps []int, cut int, cuts []int) { valuesStopAtBreak(vs, seps, cut, cuts) }
 
 func valuesStopAtBreak(vs []up, seps []int, cut int, cuts []int) bool {
@@ -646,11 +498,6 @@ func valuesStopAtBreak(vs []up, seps []int, cut int, cuts []int) bool {
 	inside < 0 && Encode(c, got) == Encode(c, whole)
 }
 
-// StreamAgreesOnPieces: a text made of pieces, mostly not JSON, reads
-// through a Stream cut anywhere as Decode reads it whole: the same break
-// at the same offset, under any byte and nesting limit. So does each
-// piece alone as the element of a fleet's lists, where a scalar piece
-// reads as a value or fails with a path inside a list.
 law StreamAgreesOnPieces(parts []int, cuts []int, bytes int, depth int) { agreesOnPieces(parts, cuts, bytes, depth) }
 
 func agreesOnPieces(parts []int, cuts []int, bytes int, depth int) bool {
@@ -666,10 +513,6 @@ func agreesOnPieces(parts []int, cuts []int, bytes int, depth int) bool {
 	agrees(text, cuts, maxBytes, nat(depth)%4)
 }
 
-// Encode is v's JSON text.
-// (Its Text's buffer is borrowed, strings.Borrow and Give, as
-// encoding/json keeps its encodeState: no other code sees it. The hint
-// is T's, so an encode after a GC allocates one buffer of T's last size.)
 func Encode[T wire](c Codec[T], v T) string needs wired[T] {
 	let hint = strings.Hint[text, T]()
 	let t Text = text{comma: false, html: false, out: strings.Borrow(hint)}
@@ -677,21 +520,14 @@ func Encode[T wire](c Codec[T], v T) string needs wired[T] {
 	t.finish(hint)
 }
 
-// LineSeparatorsEscaped: a string's U+2028 and U+2029 are written as
-// \u2028 and \u2029, as encoding/json writes them, so the text is also a
-// JavaScript string.
 law LineSeparatorsEscaped() {
 	Encode(Codec[string]{MaxBytes: 0, MaxDepth: 0}, "a\u2028b\u2029") == "\"a\\u2028b\\u2029\""
 }
 
-// InvalidBytesEscaped: a byte of invalid UTF-8 is written as the lone
-// surrogate \udcXX of the byte, which a Cursor reads back as the byte.
 law InvalidBytesEscaped() {
 	Encode(Codec[string]{MaxBytes: 0, MaxDepth: 0}, "a\xffb") == "\"a\\udcffb\""
 }
 
-// TruncatedFails: no text shorter than an encoding, cut from its end, is
-// a value: Decode fails Malformed (phase 1) and builds no fleet.
 law TruncatedFails(v fleet, cut int) {
 	let text = Encode(codec(), v)
 	let n = if cut < 0 { -(cut + 1) } else { cut }
@@ -705,19 +541,10 @@ law TruncatedFails(v fleet, cut int) {
 	false
 }
 
-// StreamRoundTrips: the text Encode writes reads back through a Stream,
-// cut anywhere, as the value Decode reads.
 law StreamRoundTrips(v fleet, cuts []int) { streamRoundTrips(v, cuts) }
 
-// StreamFindsTagAnywhere: a union's "_tag" written after the record's
-// members, past chunk edges, is found as Decode finds it.
 law StreamFindsTagAnywhere(v up, cuts []int) { tagAnywhere(v, cuts) }
 
-// EncodeWith lends use v's JSON text as bytes, where Encode wrote them,
-// and returns what use returns: no string of the text is made (GX9;
-// http.SuccessJSON writes the bytes to the connection). The buffer goes
-// back to Encode's pool when use returns, so use keeps no part of it.
-// (It borrows with T's hint, as Encode does.)
 func EncodeWith[T wire, U, R](c Codec[T], v T, use func(text []byte) U needs R) U needs R | wired[T] {
 	let hint = strings.Hint[text, T]()
 	let t Text = text{comma: false, html: false, out: strings.Borrow(hint)}
@@ -727,10 +554,6 @@ func EncodeWith[T wire, U, R](c Codec[T], v T, use func(text []byte) U needs R) 
 	u
 }
 
-// Decode is the T that text writes: Malformed when the text breaks
-// Open's rules, else the failures of decode[T] on its shape. It reads the
-// text once: a failed decode settles first, so a break of the text, not
-// the shape failure it caused, is the failure (DecodeIsOpenThenDecode).
 func Decode[T wire](c Codec[T], text string) T fails Malformed | wired[T] needs wired[T] {
 	let r = Reader{c: try openChecked(text, c.MaxBytes, c.MaxDepth)}
 	let v = decode[T](r) catch {
@@ -742,10 +565,6 @@ func Decode[T wire](c Codec[T], text string) T fails Malformed | wired[T] needs 
 	v
 }
 
-// ElementsEqualWholeDecode: a text spelled from a doc, as it is or as the
-// one element of a list, with one piece spliced in or not, reads element
-// by element through a Stream cut anywhere as Decode reads it into a
-// slice: the same elements, or the same failure at the end.
 law ElementsEqualWholeDecode(d doc, space int, splice int, at int, cuts []int, depth int) { elementsSpliced(d, space, splice, at, cuts, depth) }
 
 func wholeValues(c Codec[[]Value], text string) string {
@@ -800,8 +619,6 @@ func wholeUps(c Codec[[]up], text string) string {
 	"ok " + Encode(c, v)
 }
 
-// eachUp reads text's elements as ups, from an array, or from a sequence
-// when seq.
 func eachUp(c Codec[[]up], text string, cuts []int, seq bool) string {
 	let src = chunks(text, cuts)
 	let r = if seq { NewSequenceStream(src, c.MaxBytes, c.MaxDepth) } else { NewStream(src, c.MaxBytes, c.MaxDepth) }
@@ -828,8 +645,6 @@ func eachUp(c Codec[[]up], text string, cuts []int, seq bool) string {
 	"ok " + Encode(c, got)
 }
 
-// elementsAgree: the text read whole into a slice and element by element
-// gives one outcome, as Values and as ups, under the same limits.
 func elementsAgree(text string, cuts []int, maxBytes int, maxDepth int) bool {
 	let cv = Codec[[]Value]{MaxBytes: maxBytes, MaxDepth: maxDepth}
 	let cu = Codec[[]up]{MaxBytes: maxBytes, MaxDepth: maxDepth}
@@ -850,8 +665,6 @@ func elementsSpliced(d doc, space int, splice int, at int, cuts []int, depth int
 	elementsAgree(text, cuts, 0, nat(depth)%6)
 }
 
-// separated is vs encoded one after another, each followed by a
-// separator drawn from seps, as a sequence stream reads them.
 func separated(vs []up, seps []int) string {
 	let c = Codec[up]{MaxBytes: 0, MaxDepth: 0}
 	let mut text = ""
@@ -863,7 +676,6 @@ func separated(vs []up, seps []int) string {
 
 let between = []string{"\n", " ", "\r\n", "\n\n", "\t"}
 
-// sepAt is the index in between of the separator after value i.
 func sepAt(seps []int, i int) int {
 	let k = if i < len(seps) { nat(seps[i]) } else { i }
 	k % len(between)
@@ -911,8 +723,6 @@ func codec() Codec[fleet] { Codec[fleet]{MaxBytes: 0, MaxDepth: 0} }
 
 func nat(n int) int { if n < 0 { -(n + 1) } else { n } }
 
-// chunks is text as a Source cut every few bytes, by steps drawn from
-// cuts, so most tokens of a short text cross a chunk edge.
 func chunks(text string, cuts []int) io.Memory {
 	let mut at = 0
 	let mut offsets = []int{}
@@ -925,8 +735,6 @@ func chunks(text string, cuts []int) io.Memory {
 
 func said(m Malformed) string { "malformed " + strconv.Itoa(m.Offset) + " " + m.Reason }
 
-// wholeValue and streamValue are a text's outcome as a Value, read whole
-// and read through a Stream over the text cut at cuts.
 func wholeValue(c Codec[Value], text string) string {
 	let v = Decode(c, text) catch {
 	case Malformed as m:
@@ -957,8 +765,6 @@ func streamValue(c Codec[Value], text string, cuts []int) string {
 	"ok " + Encode(c, v)
 }
 
-// wholeFleet and streamFleet are the same for a fleet, whose decode reads
-// records, unions by their "_tag", Options, Maps, tuples and every number.
 func wholeFleet(c Codec[fleet], text string) string {
 	let v = Decode(c, text) catch {
 	case Malformed as m:
@@ -989,17 +795,12 @@ func streamFleet(c Codec[fleet], text string, cuts []int) string {
 	"ok " + Encode(c, v)
 }
 
-// agrees: the text read whole and through a Stream gives one outcome, as
-// a Value and as a fleet, under the same limits.
 func agrees(text string, cuts []int, maxBytes int, maxDepth int) bool {
 	let cv = Codec[Value]{MaxBytes: maxBytes, MaxDepth: maxDepth}
 	let cf = Codec[fleet]{MaxBytes: maxBytes, MaxDepth: maxDepth}
 	wholeValue(cv, text) == streamValue(cv, text, cuts) && wholeFleet(cf, text) == streamFleet(cf, text, cuts)
 }
 
-// pieces are the parts a broken text is made of: every token, the
-// tokens cut short, escapes good and bad, bytes no value starts with, and
-// starts of a fleet, so a shape failure has a path inside lists.
 let pieces = []string{"{\"states\":[", "{\"nested\":[[1,", "{\"name\":\"n\",\"states\":[{\"host\":\"h\",\"_tag\":\"up\"},", "{", "}", "[", "]", ",", ":", " ", "\n", "\"a\"", "\"_tag\"", "\"up\"", "\"host\"", "\"NaN\"", "\"\\u00e9\\n\"", "\"\\ud83d\\ude00\"", "\"\\udcff\\ud800\"", "\"\\x\"", "\"\\u12\"", "\"\\u12g4\"", "\"\x01\"", "\"", "\\", "1", "-", "0", "01", "0.", "1e", "1.5e+3", "-0.0E-2", "18446744073709551616", "tru", "true", "false", "null", "nul", "é", "\xff"}
 
 func agreesSpliced(d doc, space int, splice int, at int, cuts []int, depth int) bool {
@@ -1034,9 +835,6 @@ func tagAnywhere(v up, cuts []int) bool {
 	Encode(c, whole) == Encode(c, want) && Encode(c, streamed) == Encode(c, want)
 }
 
-// doc draws the JSON text the law decodes: nesting, long numbers,
-// exponents and strings of any text. spell writes it with or without
-// insignificant white space, strings in the encoder's escaping.
 type docNull {}
 
 type docBool { V bool }
@@ -1053,12 +851,8 @@ type docObj { Keys []string, Vals []doc }
 
 type doc = docNull | docBool | docInt | docDigits | docStr | docArr | docObj
 
-// magnitude is n's digits without a sign; the least int has no positive
-// twin, so the sign is cut from the text, not from the number.
 func magnitude(n int) string { strings.TrimPrefix(strconv.Itoa(n), "-") }
 
-// digits spells a number with a fraction, an exponent and, when Long, more
-// digits than any machine number holds.
 func digits(n docDigits) string {
 	let mut s = strconv.Itoa(n.Lead)
 	if n.Long && n.Lead != 0 {
@@ -1138,7 +932,6 @@ func nestedRoundTrips(v Option[Option[int]]) bool {
 	back == field
 }
 
-// RoundTrips: the text Encode writes, Decode reads back as the same value.
 law RoundTrips(v fleet) {
 	let back = Decode(codec(), Encode(codec(), v)) catch {
 	case _:
@@ -1147,23 +940,13 @@ law RoundTrips(v fleet) {
 	back == v
 }
 
-// StreamAgreesWithDecode: a text spelled from a doc, with or without white
-// space, and with one piece spliced in or not, reads through a Stream cut
-// anywhere as Decode reads it whole, under any nesting limit.
 law StreamAgreesWithDecode(d doc, space int, splice int, at int, cuts []int, depth int) { agreesSpliced(d, space, splice, at, cuts, depth) }
 
-// decodeOpened is Decode in two phases, Open's whole check and then
-// decode[T]: the reference Decode's one pass keeps.
 func decodeOpened[T wire](c Codec[T], text string) T fails Malformed | wired[T] needs wired[T] {
 	let r = try Open(text, c.MaxBytes, c.MaxDepth)
 	try decode[T](r)
 }
 
-// DecodeIsOpenThenDecode: Decode, which checks the grammar as it reads,
-// gives what Open and then decode[T] give: the same value, the same shape
-// failure, or Open's Malformed at its offset with its reason, as a Value
-// and as a fleet, on texts spelled from docs, with a piece spliced in, and
-// made of pieces (mostly not JSON), under nesting limits.
 law DecodeIsOpenThenDecode(d doc, space int, splice int, at int, parts []int, depth int) { decodesAsOpened(d, space, splice, at, parts, depth) }
 
 func decodesAsOpened(d doc, space int, splice int, at int, parts []int, depth int) bool {
@@ -1184,14 +967,12 @@ func decodesAsOpened(d doc, space int, splice int, at int, parts []int, depth in
 	asOpened(text, nat(depth)%6) && asOpened(broken, nat(depth)%4)
 }
 
-// asOpened: text decodes in one pass as in two, as a Value and as a fleet.
 func asOpened(text string, maxDepth int) bool {
 	let cv = Codec[Value]{MaxBytes: 0, MaxDepth: maxDepth}
 	let cf = Codec[fleet]{MaxBytes: 0, MaxDepth: maxDepth}
 	wholeValue(cv, text) == openedValue(cv, text) && wholeFleet(cf, text) == openedFleet(cf, text)
 }
 
-// openedValue and openedFleet are wholeValue and wholeFleet in two phases.
 func openedValue(c Codec[Value], text string) string {
 	let v = decodeOpened(c, text) catch {
 	case Malformed as m:

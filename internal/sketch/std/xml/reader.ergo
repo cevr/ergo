@@ -1,24 +1,8 @@
 import strconv
 import strings
 
-// reader gives a checked document's values back in the order decode[T]
-// asks for them: a provider of the prelude's Reader that reads the text
-// itself, once Check has found it well formed, so it builds no token. A
-// value is the content of an element whose start tag was taken (the
-// root's by Decode, a field's or an item's by More); each read takes the
-// value through its end tag. White space between elements, comments and
-// processing instructions hold no value and are passed over.
-//
-// It holds its place in its own field c: Decode binds it to a Cursor, a
-// cell (types.md, Interface assignability 6), and lends the cell to
-// decode[T] as its Reader, so each read writes the place in the cell, as
-// std json's runtime reader writes its own.
 type reader { text string, c cursor, a attrs } implements Cursor
 
-// Cursor is a reader of a checked document: the prelude's Reader,
-// sealed here (seal), so its one provider, reader, is a cell that
-// decode[T] may borrow.
-// law-exempt: only Decode makes a Cursor, from a checked text, so a law cannot draw one; the package laws RoundTrips and AttributesRoundTrip hold its reads through Reader and decode.
 type Cursor {
 	..Reader,
 	mut seal(),
@@ -26,34 +10,16 @@ type Cursor {
 
 func seal(r mut reader) {}
 
-// cursor is a reader's place: at is the next byte of the value being
-// read. closed says that value's element was <name/>, so its content is
-// empty and its end tag already passed; tag is where the start tag More
-// took last begins, for Key.
 type cursor { at int, closed bool, tag int }
 
-// attrs is where the reader is among the attributes of the object being
-// read, which it gives back as the object's first keys, before its
-// elements (an Attribute field reads one): next is where the next one
-// may start in the object's start tag, 0 when none is left; key, kend,
-// val and end are the name and the quoted value of the one More took,
-// key 0 when More took none. (Offset 0 is the document's first byte, so
-// no attribute starts there.)
 type attrs { next int, key int, kend int, val int, end int }
 
-// noAttrs is the state outside a start tag.
 let noAttrs = attrs{next: 0, key: 0, kend: 0, val: 0, end: 0}
 
-// readerOf is a reader of the checked text whose root element starts at
-// the first start tag.
 func readerOf(text string) reader {
 	reader{text: text, c: taken(text, blank(text, 0)), a: noAttrs}
 }
 
-// attribute takes the next attribute of the object's start tag, when it
-// has one more. (The key attribute of a <_> element is a key too: a
-// record has no field "key" that its own element would not write after
-// it, and the last key read wins.)
 func attribute(r mut reader) bool {
 	let i = skipSpace(r.text, r.a.next)
 	if i >= len(r.text) || r.text[i] == '>' || r.text[i] == '/' {
@@ -67,8 +33,6 @@ func attribute(r mut reader) bool {
 	true
 }
 
-// blank is the first offset at or after i that is not white space, a
-// comment or a processing instruction.
 func blank(text string, i int) int {
 	let mut j = i
 	for j < len(text) {
@@ -86,8 +50,6 @@ func blank(text string, i int) int {
 	j
 }
 
-// markupEnd is the offset after the comment, CDATA section or processing
-// instruction at i.
 func markupEnd(text string, i int) int {
 	let rest = strings.Slice(text, i, len(text))
 	if strings.HasPrefix(rest, "<![CDATA[") {
@@ -99,16 +61,12 @@ func markupEnd(text string, i int) int {
 	}
 }
 
-// startsElement reports a start tag at i.
 func startsElement(text string, i int) bool {
 	i+1 < len(text) && text[i] == '<' && text[i+1] != '/' && text[i+1] != '!' && text[i+1] != '?'
 }
 
-// startsEnd reports an end tag at i.
 func startsEnd(text string, i int) bool { i+1 < len(text) && text[i] == '<' && text[i+1] == '/' }
 
-// taken is the cursor after the start tag at i: past its '>' (a quoted
-// attribute value may hold one), closed when it ends in "/>".
 func taken(text string, i int) cursor {
 	let mut j = i + 1
 	let mut quote byte = 0
@@ -128,11 +86,8 @@ func taken(text string, i int) cursor {
 	cursor{at: j, closed: false, tag: i}
 }
 
-// past is the offset after the end tag at i.
 func past(text string, i int) int { find(text, i, ">") + 1 }
 
-// value is the text of the value at c, and the cursor after its end tag;
-// false when an element starts in it.
 func value(text string, c cursor) (string, cursor, bool) {
 	if c.closed {
 		return ("", cursor{at: c.at, closed: false, tag: c.tag}, true)
@@ -174,8 +129,6 @@ func value(text string, c cursor) (string, cursor, bool) {
 	(s, cursor{at: i, closed: false, tag: c.tag}, true)
 }
 
-// read is the text of the value at c, the reader's place, which it takes,
-// or the failure of a value of the kind want that holds an element.
 func read(r mut reader, c cursor, want string) string fails WireWrongKind {
 	if r.a.key > 0 {
 		let v = unescape(r.text, r.a.val, r.a.end) catch {
@@ -193,17 +146,11 @@ func read(r mut reader, c cursor, want string) string fails WireWrongKind {
 	s
 }
 
-// wrong is the failure of a value of the kind want at c, the reader's
-// place before it read the value's text.
 func wrong(r mut reader, c cursor, want string) WireWrongKind {
 	r.c = c
 	WireWrongKind{Path: Path(r), Want: want}
 }
 
-// Path is where the reader is: the names of the open elements from the
-// root, each with its index among its parent's elements,
-// "/catalog[0]/products[1]/item[2]". It reads the text again up to the
-// reader's place, only for a failure's text.
 func Path(r mut reader) string {
 	let at = r.c.at
 	let mut p = NewParser(r.text, 0)
@@ -230,7 +177,6 @@ func Path(r mut reader) string {
 	"/" + strings.Join(names, "/")
 }
 
-// nameAtTag is the name of the start tag at i.
 func nameAtTag(text string, i int) string { strings.Slice(text, i+1, nameAt(text, i+1)) }
 
 func TakeNull(r mut reader) bool {
@@ -278,8 +224,6 @@ func Peek(r mut reader) WireKind {
 
 func String(r mut reader) string fails WireWrongKind { try read(r, r.c, "string") }
 
-// StringBytes is into with the next string's bytes added, as String reads
-// them (the prelude Reader's StringBytes, GX12).
 func StringBytes(r mut reader, into []byte) []byte fails WireWrongKind { appendString(into, try r.String()) }
 
 func Number(r mut reader) string fails WireWrongKind { strings.TrimSpace(try read(r, r.c, "number")) }
@@ -319,7 +263,6 @@ func Uint(r mut reader) uint64 fails WireWrongKind {
 			return wrong(r, c, "uint")
 		}
 		let v = uint64(d - '0')
-		// n * 10 + v past the largest uint64 (18446744073709551615).
 		if n > 1844674407370955161 || n == 1844674407370955161 && v > 5 {
 			return wrong(r, c, "uint")
 		}
@@ -337,7 +280,6 @@ func Float(r mut reader) float64 fails WireWrongKind {
 	}
 }
 
-// begin opens an object or a list: its content is elements, not text.
 func begin(r mut reader, want string) fails WireWrongKind {
 	if r.a.key > 0 {
 		return WireWrongKind{Path: Path(r), Want: want}
@@ -354,8 +296,6 @@ func begin(r mut reader, want string) fails WireWrongKind {
 
 func BeginList(r mut reader) fails WireWrongKind { try begin(r, "list") }
 
-// BeginObject starts an object; its start tag's attributes are its
-// first keys.
 func BeginObject(r mut reader) fails WireWrongKind {
 	try begin(r, "object")
 	r.a = attrs{..noAttrs, next: nameAt(r.text, r.c.tag+1)}
@@ -374,8 +314,6 @@ func Tag(r mut reader) string fails WireMissingField {
 	WireMissingField{Path: Path(r), Field: "_tag"}
 }
 
-// More takes the next value's start tag, when there is one before the
-// end of the object or list.
 func More(r mut reader) bool {
 	if r.a.next > 0 && r.attribute() {
 		return true
@@ -393,8 +331,6 @@ func More(r mut reader) bool {
 	false
 }
 
-// Key is the name of the element More took: a field's key, or the key
-// attribute of a <_> element.
 func Key(r mut reader) string {
 	if r.a.key > 0 {
 		return strings.Slice(r.text, r.a.key, r.a.kend)
@@ -421,8 +357,6 @@ func Key(r mut reader) string {
 	}
 }
 
-// Skip takes the rest of the value whose start tag was taken, through its
-// end tag.
 func Skip(r mut reader) {
 	if r.a.key > 0 {
 		r.a = attrs{..r.a, key: 0}
@@ -458,7 +392,6 @@ func Skip(r mut reader) {
 	r.c = cursor{at: i, closed: false, tag: c.tag}
 }
 
-// End takes the rest of the object or list, through its end tag.
 func End(r mut reader) {
 	r.a = noAttrs
 	Skip(r)

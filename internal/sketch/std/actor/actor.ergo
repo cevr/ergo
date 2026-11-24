@@ -1,39 +1,17 @@
-// Package actor runs a machine live, as an actor: one task of its own that
-// steps the machine over the signals of an inbox, one at a time
-// (docs/spec/runtime.md, Machines and actors 6, 7 and 11; #57, #101). The
-// pure fold of the same machine is std machines; machines.RunTimed is the
-// reference this runner keeps (rule 10 of the runner contract). The Go body
-// is runtime/v1's MachineStart and the methods of its Actor; the caller's
-// task and Scheduler are hidden arguments (docs/spec/stdlib.md, Hidden
-// arguments).
-//
-// Effect: effect-machine's Machine.spawn and its actor ref (send, call,
-// waitFor, subscribe, stop); Erlang gen_statem run by its process. Go
-// control: a goroutine with a channel and a switch on the state.
-
 import machines
 import tasks
 import time
 import sync
 import testing
 
-// Stopped is the failure of Send and Ask on an actor that has ended (Done,
-// a failure after a Send or a timer, a defect, Stop) or whose Stop was
-// requested, and the answer of an Ask that was queued or in a step when
-// the actor ended. An ended actor is a normal end of the protocol, not a
-// stop of the caller.
 extern go ergo.local/prototype/runtime/v1.ActorStopped type Stopped {}
 
-// RejectKeepsState: an Ask that the step rejects answers Reject and keeps
-// the state.
 law RejectKeepsState(signals []int, n int) {
 	with context { Scheduler: time.NewManual(0) } {
 		rejectKeeps(signals, n)
 	}
 }
 
-// sent is a tally actor that was sent signals; a Send after a Done fails
-// Stopped, which it ignores.
 func sent(signals []int) Actor[int, int, Decision[int, int]] needs Scheduler {
 	let a = StartMachine(tally(), 1, func(o int) {})
 	for e in signals {
@@ -44,8 +22,6 @@ func sent(signals []int) Actor[int, int, Decision[int, int]] needs Scheduler {
 	a
 }
 
-// rejectKeeps: an Ask of a rejected signal answers Reject and keeps the
-// state.
 func rejectKeeps(signals []int, n int) bool needs Scheduler {
 	let a = sent(signals)
 	let before = a.State()
@@ -65,16 +41,12 @@ func rejectKeeps(signals []int, n int) bool needs Scheduler {
 	}
 }
 
-// DoneIsFinal: after an Ask answered Done, the actor steps nothing: Send
-// fails Stopped, and State stays the state the Done saw.
 law DoneIsFinal(signals []int, e int) {
 	with context { Scheduler: time.NewManual(0) } {
 		doneFinal(signals, e)
 	}
 }
 
-// doneFinal: after an Ask answered Done, Send fails Stopped and State is
-// the state the Done saw.
 func doneFinal(signals []int, e int) bool needs Scheduler {
 	let a = sent(signals)
 	let before = a.State()
@@ -99,54 +71,18 @@ func doneFinal(signals []int, e int) bool needs Scheduler {
 	false
 }
 
-// Actor is a running machine with state S, signal E, step decision D and
-// step error row F (StartMachine gives D = Decision[S, O]). Its values are
-// copies of one handle: any task may Send, Ask, read State and Stop.
 extern go ergo.local/prototype/runtime/v1.Actor type Actor[S, E, D, F] {
 	runtimeOnly(),
-	// Send admits e into the inbox, waiting while it is full, and returns
-	// once e is queued, before it is stepped. A sender's signals are
-	// stepped in the order it sent them. It fails Stopped when the actor
-	// has ended or its Stop was requested.
 	Send(e E) fails Stopped,
-	// Ask admits e and waits until the actor has stepped it, committed and
-	// answered: the step's decision (a Reject included), or the step's
-	// failure, after which the actor goes on. It fails Stopped when the
-	// actor ended before e was stepped.
 	Ask(e E) D fails Stopped | F,
-	// State is the state after every signal admitted before it; on an
-	// ended actor, its last state. It never fails.
 	State() S,
-	// Stop closes admission, stops the actor and waits until it has ended,
-	// its timer stopped and its queued Asks answered Stopped. It fails with
-	// the step failure that ended the actor after a Send or a timer, if
-	// one did. A second Stop does the same at once.
 	Stop() fails F,
-	// Dropped is how many timer and work signals of ended entries the
-	// actor dropped instead of stepping them (runner rules 6 and 11).
 	Dropped() int,
-	// LatestChanges is the actor's state when the loop begins, then its
-	// latest state each time the loop reads after a commit (Enter, Stay,
-	// Emit, Tell): a loop slower than the actor skips the states between,
-	// so it holds at most one state however long it does not read
-	// (F-GP4c-1). It ends after the actor ends and it gave the last state,
-	// also one a stop overtook. A break ends it. A loop that needs every
-	// state reads Changes(a, room).
 	// ergo:unbounded
 	LatestChanges() Seq[S],
-	// Held is how many committed states its loops (Changes, LatestChanges)
-	// hold and have not given yet, summed: a loop that stops reading keeps
-	// it at its room, never one per commit (the counter a growth guard
-	// reads).
 	Held() int,
-	// Drain closes admission, so later Sends and Asks fail Stopped, and
-	// waits until the actor has stepped every signal queued before it, in
-	// order, its Asks answered, and then ended. A Done, a failure or a
-	// defect among them ends it there. It returns as Stop does, and a Stop
-	// overtakes it: the rest is dropped.
 	Drain() fails F,
 
-	// StopIsFinal: after Stop, no signal is admitted: Send fails Stopped.
 	law StopIsFinal(e E) {
 		Stop() catch {
 		case _:
@@ -157,10 +93,6 @@ extern go ergo.local/prototype/runtime/v1.Actor type Actor[S, E, D, F] {
 		}
 		false
 	},
-	// LatestChangesStops: LatestChanges is a Seq that stops (stdlib.md,
-	// Std laws 5). On a stopped actor it gives one value, its last state,
-	// so a yield that returns false at its k-th call (k of 1 or more) is
-	// called once.
 	law LatestChangesStops(k int) {
 		Stop() catch {
 		case _:
@@ -194,32 +126,12 @@ func tallyStepForLaw(s int, e int) Decision[int, int] fails actorLawFailed {
 	tallyStep(s, e)
 }
 
-// start is the Go body: the machine's first state, the state of each
-// restart (fresh; its failure is a defect of the restart) and the number
-// of restarts after a defect (limit; 0 restarts none, and fresh never
-// runs), its step, the step of a timer signal (fire), the delay of each
-// state's timer (noTimer() for none; one that is not positive is a
-// defect), each state's work (workOf gives it, hasWork says whether it is
-// one, and work runs it with the entry's send), each state's exit action
-// (hasExit says whether the state has one, and leave runs it, masked, on
-// the actor's task, when an entry in that state ends), the decision's kind
-// (Enter 0, Stay 1, Emit 2, Ignore 3, Reject 4, Done 5, Tell 6), the
-// state after
-// a decision, the output of a decision, and the inbox's capacity.
 extern go ergo.local/prototype/runtime/v1.MachineSupervise func start[S, E, D, W, F, R, G](initial S, fresh own func() S fails G needs R, limit int, step own func(s S, e E) D fails F needs R, fire own func(at S, s S) D fails F needs R, delay own func(s S) duration, workOf own func(s S) W, hasWork own func(w W) bool, work own func(w W, send func(e E)) needs R, hasExit own func(s S) bool, leave own func(s S) needs R, kind own func(d D) int, next own func(s S, d D) S, out own func(d D) needs R, capacity int) Actor[S, E, D, F] needs R | Scheduler
 
-// fired is the timer of the entry that opened in at, as it fires: m's
-// After under the firing mark, so a machines.Every timer's signal carries
-// time.Clock's reading now. The fire of start and child reads it so; the
-// delay reads only In.
 func fired[S, E, O, F, R, W](m Machine[S, E, O, F, R, W], at S) Option[Timeout[E]] {
 	machines.AfterFiring(m, at)
 }
 
-// exits is whether the state s has an exit action (m.Exit gives Some): the
-// runner reads it at each entry's end and enters the mask only when it
-// is true, so a machine with no exit action pays one call per entry end
-// (FK9-g1; runtime.md, Machines and actors 12a).
 func exits[S, E, O, F, R, W](m Machine[S, E, O, F, R, W], s S) bool {
 	match m.Exit(s) {
 	case Some[func() needs W]:
@@ -229,9 +141,6 @@ func exits[S, E, O, F, R, W](m Machine[S, E, O, F, R, W], s S) bool {
 	}
 }
 
-// exitOf runs the exit action of the state s, which the runner calls,
-// masked, after exits(m, s) was true: m.Exit is a function of the state,
-// so it gives the same action again.
 func exitOf[S, E, O, F, R, W](m Machine[S, E, O, F, R, W], s S) needs W {
 	match m.Exit(s) {
 	case Some[func() needs W] as x:
@@ -240,41 +149,19 @@ func exitOf[S, E, O, F, R, W](m Machine[S, E, O, F, R, W], s S) needs W {
 	}
 }
 
-// noTimer is the delay start reads as "no timer" for a state whose After
-// is None.
 extern go ergo.local/prototype/runtime/v1.ActorNoTimer func noTimer() duration
 
-// StartMachine runs m as an actor with an inbox of capacity signals (0
-// makes each Send wait for the actor to take it; a negative capacity is a
-// defect) and returns at once. The actor steps one signal at a time, on
-// its own task, which a stop of the calling task stops: Enter, Stay, Emit
-// and Tell commit their Next; each entry (the first state, an Enter, an
-// Emit; a Stay and a Tell keep the entry, its timer and its work) arms m.After's timer on the caller's Scheduler, stopped and drained
-// before the next entry arms its own; a timer of an ended entry is
-// dropped. A timer whose In is not positive is a defect that ends the
-// actor, as in machines.RunTimed: it would fire at its entry's instant,
-// and a state whose timer re-enters it would never let time pass. sink gets each Emit's, Tell's and Done's output, in order, on
-// the actor's task, before any observer sees the decision or its state
-// (runtime.md, Machines and actors 11.15); Done then ends the actor. A machine with an input
-// starts as machines.Start(m, input). sink is escaping: the actor's task
-// calls it after StartMachine returned, while the caller runs on, so a
-// literal sink writes no let mut of its caller (types.md, Function values
-// 2 and 3).
 func StartMachine[S, E, O, F, R, W](m Machine[S, E, O, F, R, W], capacity int, sink own func(o O) needs R) Actor[S, E, Decision[S, O], F] needs R | W | Scheduler {
 	let first = m.Initial
 	launch(m, capacity, sink, func() S { first }, 0)
 }
 
-// SendsStepInOrder: the actor steps a sender's signals in the order it
-// sent them: its State after them is the pure fold's, and a Send fails
-// Stopped only once a Done was stepped.
 law SendsStepInOrder(signals []int) {
 	with context { Scheduler: time.NewManual(0) } {
 		inOrder(signals)
 	}
 }
 
-// tallyStep reaches each Decision by the signal mod 6.
 func tallyStep(s int, e int) Decision[int, int] {
 	match ((e % 6) + 6) % 6 {
 	case 0:
@@ -300,8 +187,6 @@ func unexited(s int) Option[func()] { None }
 
 func tally() Machine[int, int, int] { Machine[int, int, int]{Initial: 0, Step: tallyStep, After: untimed, Work: unworked, Exit: unexited} }
 
-// folded is the state of tally after signals, as the pure step gives it,
-// up to the first Done, and whether a Done came.
 func folded(signals []int) (int, bool) {
 	let mut s = 0
 	for e in signals {
@@ -316,8 +201,6 @@ func folded(signals []int) (int, bool) {
 	(s, false)
 }
 
-// inOrder: the State after signals is the pure fold's, and a Send fails
-// Stopped only after a Done.
 func inOrder(signals []int) bool needs Scheduler {
 	let a = StartMachine(tally(), 1, func(o int) {})
 	let mut refused = false
@@ -333,16 +216,12 @@ func inOrder(signals []int) bool needs Scheduler {
 	s == want && (done || !refused)
 }
 
-// SinkGetsEachOutput: the actor gives its sink each Emit's and Tell's
-// output, in order, before it answers the Ask.
 law SinkGetsEachOutput(signals []int) {
 	with context { Scheduler: time.NewManual(0) } {
 		heard(signals)
 	}
 }
 
-// tellStep: a signal e decides by its rest modulo 3: 0 tells s and moves
-// to s + 1, 1 emits -s and moves to s + 1, 2 stays at s + e.
 func tellStep(s int, e int) Decision[int, int] {
 	match ((e % 3) + 3) % 3 {
 	case 0:
@@ -354,8 +233,6 @@ func tellStep(s int, e int) Decision[int, int] {
 	}
 }
 
-// heard: a tellStep actor asked each signal gave its sink the outputs of
-// the pure step's Emits and Tells, in order.
 func heard(signals []int) bool needs Scheduler {
 	let got = sync.NewRef[[]int]([]int{})
 	let a = StartMachine(Machine[int, int, int]{Initial: 0, Step: tellStep, After: untimed, Work: unworked, Exit: unexited}, 1, func(o int) {
@@ -383,25 +260,15 @@ func heard(signals []int) bool needs Scheduler {
 	got.Get() == want
 }
 
-// ActorStageAgreesWithFold: a scene of adds, saves, moves of the clock and
-// settles, played on the stage of an actor, shows after each settle the
-// state the fold gives, and one show per step.
 law ActorStageAgreesWithFold(acts []int) {
 	let clock = time.NewManual(0)
 	with context { Scheduler: clock } { stagedAgrees(acts, clock) }
 }
 
-// staged counts what was added and the ticks of its timer while open;
-// a save is work, and its end closes it.
 type staged = stagedOpen{N int, Ticks int} | stagedSaving{N int, Ticks int} | stagedSaved{N int, Ticks int}
 
-// stagedSignal is what staged reads: an add, a save, the save's end (its
-// work's signal) and a tick (its timer's).
 type stagedSignal = stagedAdd{N int} | stagedSave{} | stagedStored{} | stagedTick{}
 
-// stagedStep: an add keeps the open entry and its timer (Stay); a tick
-// re-enters it, so the timer re-arms; a save enters saving, whose work
-// sends the end.
 func stagedStep(s staged, e stagedSignal) Decision[staged, int] {
 	match (s, e) {
 	case (stagedOpen as o, stagedAdd as a):
@@ -417,7 +284,6 @@ func stagedStep(s staged, e stagedSignal) Decision[staged, int] {
 	}
 }
 
-// stagedTimer ticks an open entry each second.
 func stagedTimer(s staged) Option[Timeout[stagedSignal]] {
 	match s {
 	case stagedOpen:
@@ -427,7 +293,6 @@ func stagedTimer(s staged) Option[Timeout[stagedSignal]] {
 	}
 }
 
-// stagedWork is the save: it sends its end.
 func stagedWork(s staged) Option[machines.Work[stagedSignal, Scheduler]] {
 	match s {
 	case stagedSaving:
@@ -444,8 +309,6 @@ type stagedLife machine[staged, stagedSignal] {
 	work:    stagedWork,
 }
 
-// stagedStepOf is the step of the act k: an add of k, a save, a move of
-// the clock by k mod 1500 milliseconds, or a settle.
 func stagedStepOf(k int) testing.Step[stagedSignal] {
 	match ((k % 4) + 4) % 4 {
 	case 0:
@@ -459,13 +322,8 @@ func stagedStepOf(k int) testing.Step[stagedSignal] {
 	}
 }
 
-// stagedMove is the move of the act k.
 func stagedMove(k int) duration { duration(int64(((k%1500)+1500)%1500) * int64(1ms)) }
 
-// stagedFolded is the state after each act, by the fold: an add adds, a
-// save ends saved (the work's end), a move ticks once per second the open
-// entry has waited since it was last entered, and a settle changes
-// nothing.
 func stagedFolded(acts []int) []staged {
 	let mut s staged = stagedOpen{N: 0, Ticks: 0}
 	let mut since = 0
@@ -491,9 +349,6 @@ func stagedFolded(acts []int) []staged {
 	out
 }
 
-// stagedAgrees plays each act, then a settle, on a stage of stagedLife
-// over clock, and compares each settled show with the fold; Play gives
-// one show per step.
 func stagedAgrees(acts []int, clock time.Manual) bool needs Scheduler {
 	let mut steps = []testing.Step[stagedSignal]{}
 	for k in acts {
@@ -513,38 +368,19 @@ func stagedAgrees(acts []int, clock time.Manual) bool needs Scheduler {
 	same
 }
 
-// Supervise is StartMachine for an actor that restarts after a defect
-// (MU7; runtime.md, Machines and actors 18), under the policy of
-// tasks.Restart: a defect of a step, a timer, a work, a child or a source
-// ends the actor's incarnation, and while fewer than policy.Limit
-// restarts were made, a new incarnation starts in m's initial state,
-// never in the last one. The crash ends the incarnation as an end does:
-// its children, timer and work stop, the Ask in the step and every queued
-// Ask get Stopped, queued Sends are dropped; Sends and Asks after it go
-// to the new incarnation, through the same Actor. Done, Stop, Drain and a
-// typed failure that ends the actor are final: no restart follows them.
-// The defect that finds the budget spent ends the actor, and Stop raises
-// it. Restarts counts the restarts. A negative Limit is a defect.
 func Supervise[S, E, O, F, R, W](m Machine[S, E, O, F, R, W], capacity int, sink own func(o O) needs R, policy tasks.Restart) Actor[S, E, Decision[S, O], F] needs R | W | Scheduler {
 	let first = m.Initial
 	launch(m, capacity, sink, func() S { first }, policy.Limit)
 }
 
-// RestartIsFresh: under Supervise, a defect answers the Ask Stopped and
-// restarts the actor in its initial state, never the last one, while the
-// budget lasts; the defect after it ends the actor (Defected); Done ends
-// it for good; Restarts counts the restarts.
 law RestartIsFresh(signals []int, n int) {
 	with context { Scheduler: time.NewManual(0) } {
 		restarted(signals, n)
 	}
 }
 
-// crashes reports whether the step of e is an injected defect: a signal
-// whose value mod 5 is 4.
 func crashes(e int) bool { ((e % 5) + 5) % 5 == 4 }
 
-// crashStep is tallyStep, with a defect for each signal crashes names.
 func crashStep(s int, e int) Decision[int, int] {
 	if crashes(e) {
 		Unreachable("an injected defect")
@@ -554,12 +390,6 @@ func crashStep(s int, e int) Decision[int, int] {
 
 func crashy() Machine[int, int, int] { Machine[int, int, int]{Initial: 0, Step: crashStep, After: untimed, Work: unworked, Exit: unexited} }
 
-// supervised asks a supervised crashy actor each signal, with a restart
-// budget of n mod 3, and compares it with the pure fold: a defect restarts
-// the actor in the state fresh gives (0, or the last saved one when kept)
-// while the budget lasts and ends it after, and Done ends it for good.
-// a.State() and Restarts(a) are the fold's, and an actor that the defect
-// ended exits Defected.
 func supervised(a Actor[int, int, Decision[int, int]], signals []int, limit int, kept bool) bool needs Scheduler {
 	let mut s = 0
 	let mut restarts = 0
@@ -605,19 +435,13 @@ func supervised(a Actor[int, int, Decision[int, int]], signals []int, limit int,
 	same
 }
 
-// restarted is supervised over Supervise: each restart starts in the
-// initial state.
 func restarted(signals []int, n int) bool needs Scheduler {
 	let limit = ((n % 3) + 3) % 3
 	supervised(Supervise(crashy(), 1, func(o int) {}, tasks.Restart{Limit: limit}), signals, limit, false)
 }
 
-// Restarts is how many times a restarted after a defect (Supervise,
-// SuperviseDurable); 0 for an actor that never did.
 extern go ergo.local/prototype/runtime/v1.ActorRestarts func Restarts[S, E, D, F](a Actor[S, E, D, F]) int
 
-// launch is the body of StartMachine and Supervise: m as an actor whose
-// restarts (limit of them) start in fresh's state.
 func launch[S, E, O, F, R, W, G](m Machine[S, E, O, F, R, W], capacity int, sink own func(o O) needs R, fresh own func() S fails G needs R, limit int) Actor[S, E, Decision[S, O], F] needs R | W | Scheduler {
 	start(m.Initial, fresh, limit, m.Step, func(at S, s S) Decision[S, O] fails F needs R {
 		match fired(m, at) {
@@ -679,52 +503,14 @@ func launch[S, E, O, F, R, W, G](m Machine[S, E, O, F, R, W], capacity int, sink
 	}, capacity)
 }
 
-// StartDurable is StartMachine for a machine whose transitions outlive the
-// actor (MU9; runtime.md, Machines and actors 17). recover runs once, at
-// the start: Some state is the state the actor starts in, None starts it
-// in m's initial state; a failure of recover fails StartDurable, and no
-// actor starts. save gets the state before, the state after and the
-// signal of each step that commits (Enter, Stay, Emit, Tell; a timer's and a
-// work's signal too). It runs after the step decided and before the actor
-// commits the state, opens the entry, gives an output or answers the Ask,
-// so no one sees a state that save did not keep. Ignore, Reject and Done
-// commit no state, so save does not run for them. A failure of save is a
-// defect that ends the actor (ActorSaveDefect, with the failure's text):
-// the actor cannot keep its promise that a committed state outlives it,
-// and the state does not change; an Ask in the step gets Stopped.
-//
-// The step of m must be pure: the checker refuses a machine whose step
-// has an effect (S108), because a recovery steps the saved signals again.
-// Work and timers stay: their results reach the step as signals, and save
-// keeps those the step commits. A signal of an ended entry is dropped
-// before the step (runner rule 6), so it is never saved and never
-// replayed.
-//
-// The step may make hosts (NewHost): a host is entry data, not durable
-// data. A host that recover makes (in a replay of the step) is unbound;
-// the actor's first entry binds each one its first state holds, and its
-// work fills them with new children. Every other host recover made is
-// closed when StartDurable returns, so a journal never keeps a live child.
 func StartDurable[S, E, O, F, R, W, G](m pure Machine[S, E, O, F, R, W], capacity int, sink own func(o O) needs R, recover func() Option[S] fails G needs R, save own func(prev S, next S, sig E) fails G needs R) Actor[S, E, Decision[S, O], F] fails G needs R | W | Scheduler {
 	try recovering(func() S fails G needs R { try recovered(recover, m.Initial) }, func(initial S) Actor[S, E, Decision[S, O], F] needs R | W | Scheduler {
 		StartMachine(durable(m, initial, save), capacity, sink)
 	})
 }
 
-// recovering runs recover, so each host it makes is unbound, and then
-// start with its state: the first entry of the actor start opens binds the
-// hosts that state holds; the others close when start returns, and all of
-// them close when recover fails (Go body ActorRecovering; runtime.md,
-// Machines and actors 17).
 extern go ergo.local/prototype/runtime/v1.ActorRecovering func recovering[S, A, G, R, Q](recover func() S fails G needs R, start func(s S) A needs Q) A fails G needs R | Q
 
-// SuperviseDurable is Supervise for a durable machine (StartDurable): the
-// first incarnation starts as StartDurable starts, and each restart runs
-// recover again, so the new incarnation starts in the last state save
-// kept (or m's initial state on None), never in the crashed one's memory.
-// A failure of recover at the start fails SuperviseDurable; at a restart
-// it is a defect of the new incarnation (ActorFreshDefect), which the
-// budget counts like any other.
 func SuperviseDurable[S, E, O, F, R, W, G](m pure Machine[S, E, O, F, R, W], capacity int, sink own func(o O) needs R, policy tasks.Restart, recover own func() Option[S] fails G needs R, save own func(prev S, next S, sig E) fails G needs R) Actor[S, E, Decision[S, O], F] fails G needs R | W | Scheduler {
 	let first = m.Initial
 	try recovering(func() S fails G needs R { try recovered(recover, first) }, func(initial S) Actor[S, E, Decision[S, O], F] needs R | W | Scheduler {
@@ -732,17 +518,12 @@ func SuperviseDurable[S, E, O, F, R, W, G](m pure Machine[S, E, O, F, R, W], cap
 	})
 }
 
-// RestartRecovers: under SuperviseDurable, each restart starts in the
-// state recover gives, the last one save kept.
 law RestartRecovers(signals []int, n int) {
 	with context { Scheduler: time.NewManual(0) } {
 		recoveredRun(signals, n)
 	}
 }
 
-// recoveredRun is supervised over SuperviseDurable with a journal of one
-// cell: save keeps the committed state, recover gives it, so each restart
-// starts in the state the crash found.
 func recoveredRun(signals []int, n int) bool needs Scheduler {
 	let limit = ((n % 3) + 3) % 3
 	let cell = sync.NewRef[Option[int]](None)
@@ -752,7 +533,6 @@ func recoveredRun(signals []int, n int) bool needs Scheduler {
 	supervised(a, signals, limit, true)
 }
 
-// recovered is recover's state, or initial on None.
 func recovered[S, G, R](recover func() Option[S] fails G needs R, initial own S) S fails G needs R {
 	match try recover() {
 	case Some[S] as s:
@@ -762,8 +542,6 @@ func recovered[S, G, R](recover func() Option[S] fails G needs R, initial own S)
 	}
 }
 
-// durable is m starting in initial, with save run on each committed
-// transition (keep) before the actor commits it.
 func durable[S, E, O, F, R, W, G](m Machine[S, E, O, F, R, W], initial own S, save own func(prev S, next S, sig E) fails G needs R) Machine[S, E, O, F, R, W] {
 	let step = m.Step
 	Machine[S, E, O, F, R, W]{Initial: initial, Step: func(s S, e E) Decision[S, O] fails F needs R {
@@ -785,79 +563,27 @@ func durable[S, E, O, F, R, W, G](m Machine[S, E, O, F, R, W], initial own S, sa
 	}, After: m.After, Work: m.Work, Exit: m.Exit}
 }
 
-// keep is save(prev, next, sig), with its failure a defect
-// (ActorSaveDefect): the Go body ActorKeep.
 extern go ergo.local/prototype/runtime/v1.ActorKeep func keep[S, E, G, R](save func(prev S, next S, sig E) fails G needs R, prev S, next S, sig E) needs R
 
-// child is start for a child of an entry (MU5; Go body MachineChild): out
-// gets each decision with deliver, which gives a child output to the
-// parent as a signal of the entry that owns the child. host is the host
-// the child fills (ChildIn), or noHost() (Child).
 extern go ergo.local/prototype/runtime/v1.MachineChild func child[S, E, D, W, F, R, P](host Host[Actor[S, E, D, F]], initial S, step own func(s S, e E) D fails F needs R, fire own func(at S, s S) D fails F needs R, delay own func(s S) duration, workOf own func(s S) W, hasWork own func(w W) bool, work own func(w W, send func(e E)) needs R, hasExit own func(s S) bool, leave own func(s S) needs R, kind own func(d D) int, next own func(s S, d D) S, out own func(d D, deliver func(p P)) needs R, capacity int) Actor[S, E, D, F] needs R | Scheduler
 
-// Child runs m as an actor that the entry of the calling work owns
-// (runtime.md, Machines and actors 14), with an inbox of capacity
-// signals, and returns it; call it in a machine's work, with that work's
-// send. The child runs as StartMachine runs it. Its Emit, Tell and Done outputs
-// reach the parent through toParent, as signals of the entry that started
-// the child: one that arrives after that entry ended is dropped, never
-// stepped. When the entry ends, and when the parent ends, its children
-// stop, the last started first, each one with its own children first,
-// before the parent's timer and work stop and before its next entry
-// opens; a Send to a stopped child fails Stopped. Children are kept by
-// identity: two children of one machine are two children. A child's
-// failure ends only the child (ExitOf reads it); a child's defect ends the
-// parent. send names the entry's signal type, so toParent gives the
-// parent's signals. It is an entry func: the send the runner gave the
-// entry's work (machines.Work's Start), or one a caller passed on to a
-// parameter written entry; no other value is one (types.md, Function
-// values).
 func Child[S, E, O, F, R, W, P](send entry func(e P), m Machine[S, E, O, F, R, W], capacity int, toParent own func(o O) P) Actor[S, E, Decision[S, O], F] needs R | W | Scheduler {
 	childOf(noHost[Actor[S, E, Decision[S, O], F]](), m, capacity, toParent)
 }
 
-// Hosts (mu-host; runtime.md, Machines and actors 16): a name for a child
-// before it exists.
-
-// Host is an empty slot for one A, the child that an entry's work starts.
-// A step makes it with NewHost and puts it in the state it enters; that
-// entry owns it, its work fills it once with ChildIn, and it ends with the
-// entry. The actor shows the entry only after its work filled its hosts,
-// waited, or ended, so a reader that sees the entry finds each host filled
-// unless the work waited first.
-// law-exempt: a host's answers depend on its owner entry, which only an actor's runner opens, fills and ends, and a law has no running entry; the runner's property TestActorHostAgreesWithModel holds its rules against the model models/host.
 extern go ergo.local/prototype/runtime/v1.Host type Host[A] {
 	runtimeOnly(),
-	// Get is the child once the entry's work filled the host, waiting
-	// while it is empty; it fails Stopped once the entry ended, also after
-	// the fill, so a host never gives a child of another entry.
 	Get() A fails Stopped,
 }
 
-// NewHost is an empty host. Made in a step of an actor, it belongs to the
-// entry the step enters (an Enter or an Emit; a Stay's and a Tell's is the current
-// entry's) and closes when the step enters no state. Made in the recover
-// of StartDurable or SuperviseDurable (a replay of the step), it is
-// unbound: the recovered actor's first entry owns it when its first state
-// holds it, and it closes otherwise. Made anywhere else, no entry owns it:
-// Get fails Stopped and ChildIn on it is a defect. A durable step may call
-// NewHost (the checker's S108 admits it): it makes an empty cell and acts
-// on nothing outside.
 extern go ergo.local/prototype/runtime/v1.NewHost func NewHost[A]() Host[A]
 
-// noHost is the host Child gives child: none.
 extern go ergo.local/prototype/runtime/v1.ActorNoHost func noHost[A]() Host[A]
 
-// ChildIn is Child that fills host with the child it starts: call it in a
-// machine's work, with that work's send, on a host that the entry of the
-// work owns and that is empty. Any other host is a defect, with no child
-// started: a host of an ended entry (a state that carried it into a new
-// entry), a filled host, or one that no entry owns.
 func ChildIn[S, E, O, F, R, W, P](send entry func(e P), host Host[Actor[S, E, Decision[S, O], F]], m Machine[S, E, O, F, R, W], capacity int, toParent own func(o O) P) Actor[S, E, Decision[S, O], F] needs R | W | Scheduler {
 	childOf(host, m, capacity, toParent)
 }
 
-// childOf is the body of Child and ChildIn.
 func childOf[S, E, O, F, R, W, P](host Host[Actor[S, E, Decision[S, O], F]], m Machine[S, E, O, F, R, W], capacity int, toParent own func(o O) P) Actor[S, E, Decision[S, O], F] needs R | W | Scheduler {
 	child(host, m.Initial, m.Step, func(at S, s S) Decision[S, O] fails F needs R {
 		match fired(m, at) {
@@ -919,23 +645,8 @@ func childOf[S, E, O, F, R, W, P](host Host[Actor[S, E, Decision[S, O], F]], m M
 	}, capacity)
 }
 
-// Sources of an actor (MU10; runtime.md, Machines and actors 15).
-
-// feed is Feed's Go body (ActorFeed): it admits run, which the actor's
-// runner starts on a task of its own with a send of the actor's signals.
 extern go ergo.local/prototype/runtime/v1.ActorFeed func feed[S, E, D, F](a Actor[S, E, D, F], run own func(send func(e E))) fails Stopped
 
-// Feed gives a the values of source as signals, in source's order, for as
-// long as a runs, and returns once the source is admitted. The source runs
-// on a task that a owns, not the caller: it ends when it ends, and when a
-// ends (a Done, a failure, a defect, Stop, Drain) its next value is not
-// sent and the source ends there; a source that waits is stopped. When
-// Stop, Drain or ExitOf returns, no source of a runs. A source's values
-// are a sender's: a full inbox makes the source wait, and Stop drops the
-// queued ones. A defect of the source ends a, as a work's defect does. It
-// fails Stopped when a has ended or its Stop was requested; the source
-// then never runs. The card reader of a sign-in screen is one: each card
-// it reads is a signal, and the reader stops with the screen.
 func Feed[S, E, D, F](a Actor[S, E, D, F], source Seq[E]) fails Stopped {
 	try feed(a, func(send func(e E)) {
 		for e in source {
@@ -944,15 +655,12 @@ func Feed[S, E, D, F](a Actor[S, E, D, F], source Seq[E]) fails Stopped {
 	})
 }
 
-// FeedStepsInOrder: the actor steps a source's values in the source's
-// order, each once.
 law FeedStepsInOrder(xs []int) {
 	with context { Scheduler: time.NewManual(0) } {
 		fed(xs)
 	}
 }
 
-// logStep keeps every signal: the state is the list of them, in order.
 func logStep(s []int, e int) Decision[[]int, int] { Stay[[]int]{Next: s.Append(e)} }
 
 func logUntimed(s []int) Option[Timeout[int]] { None }
@@ -961,8 +669,6 @@ func logUnworked(s []int) Option[func(send func(e int))] { None }
 
 func logUnexited(s []int) Option[func()] { None }
 
-// fed: a source's values are stepped in its order, each once: the state
-// the actor reaches once it has stepped as many signals is xs.
 func fed(xs []int) bool needs Scheduler {
 	let a = StartMachine(Machine[[]int, int, int]{Initial: []int{}, Step: logStep, After: logUntimed, Work: logUnworked, Exit: logUnexited}, 1, func(o int) {})
 	Feed(a, source(xs)) catch {
@@ -981,7 +687,6 @@ func fed(xs []int) bool needs Scheduler {
 	same
 }
 
-// source is xs as a Seq.
 func source(xs []int) Seq[int] {
 	Seq[int](func(yield func(v int) bool) {
 		for x in xs {
@@ -992,26 +697,14 @@ func source(xs []int) Seq[int] {
 	})
 }
 
-// OnEnd runs f once when a ends, after a's sources stopped and before its
-// end is published: before Stop, Drain or ExitOf of a returns, whatever
-// ended it (a Done, a failure, a defect, a Stop, a Drain). It runs masked
-// on a's runner, in the order the OnEnd calls came; a defect in f joins
-// a's exit. It fails Stopped once a's end has taken its actions; f then
-// never runs. A Registry removes an ended actor's entry with it.
 extern go ergo.local/prototype/runtime/v1.ActorOnEnd func OnEnd[S, E, D, F](a Actor[S, E, D, F], f own func()) fails Stopped
 
-// OnEndRunsOnce: each of the n actions added before the end runs exactly
-// once, in order, before Stop or Drain returns, whatever the signals did
-// (one may be a Done); an OnEnd after the end fails Stopped and never
-// runs.
 law OnEndRunsOnce(n int, signals []int, drain bool) {
 	with context { Scheduler: time.NewManual(0) } {
 		endActions(((n % 4) + 4) % 4 + 1, signals, drain)
 	}
 }
 
-// endActions adds n actions to an actor that was sent signals, each
-// appending its number to a shared list, and ends it.
 func endActions(n int, signals []int, drain bool) bool needs Scheduler {
 	let a = sent(signals)
 	let ran = sync.NewRef[[]int]([]int{})
@@ -1044,20 +737,12 @@ func endActions(n int, signals []int, drain bool) bool needs Scheduler {
 	inOrder && late && len(ran.Get()) == len(got)
 }
 
-// appends is an action that appends v to ran.
 func appends(ran sync.Ref[[]int], v int) func() {
 	func() { ran.Update(func(xs []int) []int { xs.Append(v) }) }
 }
 
-// live is a State read that fails Stopped when a has ended before it was
-// answered (ActorLiveState).
 extern go ergo.local/prototype/runtime/v1.ActorLiveState func live[S, E, D, F](a Actor[S, E, D, F]) S fails Stopped
 
-// Can is whether a would take e now: false when a has ended (no step
-// runs then), else machines.Can(step, s, e) for the state s after every
-// signal admitted before it, as State reads it. step is a's step, pure:
-// Can runs it on the caller's task and commits nothing. A screen greys a
-// key whose signal the actor cannot take.
 func Can[S, E, O, F](a Actor[S, E, Decision[S, O], F], step func(s S, e E) Decision[S, O], e E) bool {
 	let s = live(a) catch {
 	case Stopped:
@@ -1066,16 +751,12 @@ func Can[S, E, O, F](a Actor[S, E, Decision[S, O], F], step func(s S, e E) Decis
 	machines.Can(step, s, e)
 }
 
-// CanIsTheStep: Can answers as the step would in the actor's state, takes
-// nothing, and answers false once the actor has ended.
 law CanIsTheStep(signals []int, e int) {
 	with context { Scheduler: time.NewManual(0) } {
 		can(signals, e)
 	}
 }
 
-// can: Can is the pure step's answer in the actor's state while it runs,
-// and false once it has ended (after a Done among the signals).
 func can(signals []int, e int) bool needs Scheduler {
 	let a = sent(signals)
 	let (_, done) = folded(signals)
@@ -1087,45 +768,23 @@ func can(signals []int, e int) bool needs Scheduler {
 	kept && !after && (if done { !c } else { c == machines.Can(tallyStep, s, e) })
 }
 
-// Changed is a state the actor committed, in a Changes loop.
 type Changed[S] { State S }
 
-// Overflowed is the gap of a Changes loop that fell room states behind:
-// Missed is how many committed states it dropped, just before the next
-// Changed, which is the state that found it full.
 type Overflowed { Missed int }
 
-// Change is one step of a Changes loop.
 type Change[S] = Changed[S] | Overflowed
 
-// Changes is a's state when the loop begins, then each state it commits
-// (Enter, Stay, Emit, Tell), in order, once each, as Changed; it ends after the
-// actor ends and it gave every state committed before the end, also one a
-// stop overtook. It holds at most room states (1 for a room under 1): a
-// commit that finds room states unread drops them, and the loop reads an
-// Overflowed with their number before that commit's state, so a loop that
-// does not read holds room states, never one per commit (F-GP4c-1; owner,
-// 2026-11-15). A break ends it. A loop that wants only the current state
-// reads a.LatestChanges().
 // ergo:unbounded
 func Changes[S, E, D, F](a Actor[S, E, D, F], room int) Seq[Change[S]] {
 	changesOf(a, room, changedOf[S], overflowedOf[S])
 }
 
-// ChangesCountsWhatItDrops: a Changes loop that falls more than its room
-// behind the actor reads an Overflowed with the number of states it
-// dropped, then the states it kept: it holds room states, never one per
-// commit (F-GP4c-1; owner, 2026-11-15).
 law ChangesCountsWhatItDrops(room int, n int) {
 	with context { Scheduler: time.NewManual(0) } {
 		dropped(room, n)
 	}
 }
 
-// dropped: a Changes loop of room 1 to 4 that reads its first state,
-// then lags while the actor commits 1 to 10 states, reads its start, then
-// an Overflowed of the states its room dropped, then the ones it kept, in
-// order.
 func dropped(room int, n int) bool needs Scheduler {
 	let r = (room%4+4)%4 + 1
 	let k = (n%10+10)%10 + 1
@@ -1170,16 +829,12 @@ func dropped(room int, n int) bool needs Scheduler {
 	true
 }
 
-// ActorChangesStops: Changes is a Seq that stops (stdlib.md, Std laws 5).
 law ActorChangesStops(k int) {
 	with context { Scheduler: time.NewManual(0) } {
 		changesStop(k)
 	}
 }
 
-// changesStop: on a stopped actor, Changes gives one value, its last
-// state, so a yield that returns false at its k-th call (k of 1 or more)
-// is called once.
 func changesStop(k int) bool needs Scheduler {
 	if k < 1 {
 		return true
@@ -1199,25 +854,10 @@ func changedOf[S](s S) Change[S] { Changed[S]{State: s} }
 
 func overflowedOf[S](n int) Change[S] { Overflowed{Missed: n} }
 
-// changesOf is the loop of Changes(a, room), built by changed and
-// overflowed.
 extern go ergo.local/prototype/runtime/v1.ActorChanges func changesOf[S, E, D, F, C](a Actor[S, E, D, F], room int, changed own func(s S) C, overflowed own func(n int) C) Seq[C]
 
-// waitRoom is the room of the loops of WaitFor and SendAndWait.
 func waitRoom() int { 256 }
 
-// Observing an actor (MU12; runtime.md, Machines and actors 13). Each of
-// these is a loop over Changes(a, waitRoom()), so it judges the state at
-// its start, then each committed state once, in order, and it releases
-// its subscription when it returns. A loop more than 256 states behind
-// the actor skips the states its Overflowed counts and judges the rest:
-// it holds 256 states at most, never one per commit. No callback is
-// registered with the actor and none runs on its task.
-
-// WaitFor is the first state that pred accepts: the state when the call
-// begins, then each state the actor commits after it, in order; a state
-// committed before the actor ended counts, also when a stop overtook it.
-// It fails Stopped when the actor ends with no such state.
 func WaitFor[S, E, D, F, R](a Actor[S, E, D, F], pred func(s S) bool needs R) S fails Stopped needs R {
 	for c in Changes(a, waitRoom()) {
 		match c {
@@ -1231,12 +871,6 @@ func WaitFor[S, E, D, F, R](a Actor[S, E, D, F], pred func(s S) bool needs R) S 
 	Stopped
 }
 
-// SendAndWait sends e, and is the first state that pred accepts from the
-// state before e on: it takes the actor's state, sends e, then judges
-// that state and each one the actor commits after it, as WaitFor does. So
-// a change e makes is never missed, also when another sender's signal
-// comes between. It fails Stopped when the Send does, or when the actor
-// ends with no such state.
 func SendAndWait[S, E, D, F, R](a Actor[S, E, D, F], e E, pred func(s S) bool needs R) S fails Stopped needs R {
 	let mut sent = false
 	for c in Changes(a, waitRoom()) {
@@ -1255,35 +889,21 @@ func SendAndWait[S, E, D, F, R](a Actor[S, E, D, F], e E, pred func(s S) bool ne
 	Stopped
 }
 
-// Finished is an actor that its step ended with Done: its last state and
-// Done's output.
 type Finished[S, O] {
 	State S,
 	Output O,
 }
 
-// Halted is an actor that Stop, Drain or a stop of the task that started
-// it ended: its last state.
 type Halted[S] {
 	State S,
 }
 
-// Defected is an actor that a defect ended (of its step, its timer or its
-// work): Reason is the defect's text, as the runtime's report writes it
-// after "panic: " (an Unreachable's "unreachable at a.ergo:9:3: no
-// route"). The defect itself is Stop's to raise (FK13-g1).
 type Defected { Reason string }
 
-// Failed is an actor that its step's typed failure ended, after a Send or
-// a timer: the failure, a value of the row F (owner q47; an Ask's failure
-// goes to the asker and ends nothing).
 type Failed[F] {
 	Error F,
 }
 
-// FailedIsExit: a step's typed failure after a Send ends the actor, and
-// its exit is Failed with that failure (owner q47), one value for every
-// caller.
 law FailedIsExit(n int) {
 	with context { Scheduler: time.NewManual(0) } {
 		failedExit(n)
@@ -1299,9 +919,6 @@ func boomStep(s int, e int) Decision[int, int] fails Boom {
 
 func boom() Machine[int, int, int, Boom] { Machine[int, int, int, Boom]{Initial: 0, Step: boomStep, After: untimed, Work: unworked, Exit: unexited} }
 
-// failedExit sends n mod 4 signals and then one that fails: the failure
-// ends the actor, and each ExitOf gives it as Failed, with the state the
-// step failed in.
 func failedExit(n int) bool needs Scheduler {
 	let k = ((n % 4) + 4) % 4
 	let a = StartMachine(boom(), 1, func(o int) {})
@@ -1316,7 +933,6 @@ func failedExit(n int) bool needs Scheduler {
 	failedAt(k, ExitOf(a)) && failedAt(k, ExitOf(a))
 }
 
-// failedAt is whether x is Failed with the state k.
 func failedAt(k int, x Exit[int, int, Boom | Boom]) bool {
 	match x {
 	case Failed as f:
@@ -1329,20 +945,14 @@ func failedAt(k int, x Exit[int, int, Boom | Boom]) bool {
 	}
 }
 
-// Exit is how an actor ended, as Effect's Exit is: done, stopped, failed
-// with a typed failure, or a defect.
 type Exit[S, O, F] = Finished[S, O] | Halted[S] | Failed[F] | Defected
 
-// ExitIsShared: Drain steps every queued signal, and the exit is one
-// value: each ExitOf gives the same, the pure fold's.
 law ExitIsShared(signals []int) {
 	with context { Scheduler: time.NewManual(0) } {
 		drainedExit(signals)
 	}
 }
 
-// exitParts is an exit as its variant (0 Finished, 1 Halted, 2 Defected,
-// 3 Failed), its state and its output.
 func exitParts[F](x Exit[int, int, F]) (int, int, int) {
 	match x {
 	case Finished[int, int] as f:
@@ -1356,9 +966,6 @@ func exitParts[F](x Exit[int, int, F]) (int, int, int) {
 	}
 }
 
-// drainedExit: after the signals and a Drain, two ExitOf calls give the
-// same exit, the one the pure fold gives: Finished with the state the
-// Done saw when a Done came, else Halted with the folded state.
 func drainedExit(signals []int) bool needs Scheduler {
 	let a = sent(signals)
 	a.Drain()
@@ -1372,10 +979,6 @@ func drainedExit(signals []int) bool needs Scheduler {
 	k1 == k2 && s1 == s2 && o1 == o2 && k1 == kind && s1 == want && (!done || o1 == want)
 }
 
-// ExitOf waits until a has ended and is how it ended. The exit is one
-// value: every caller, at any time, gets the same, and Stop and Drain
-// return the failure that Failed holds or raise the defect that Defected
-// reports. A stop of the waiting task ends the wait.
 func ExitOf[S, E, O, F](a Actor[S, E, Decision[S, O], F]) Exit[S, O, F] {
 	let k = exitKind(a)
 	if k == 0 {
@@ -1397,23 +1000,14 @@ func ExitOf[S, E, O, F](a Actor[S, E, Decision[S, O], F]) Exit[S, O, F] {
 	Halted[S]{State: a.State()}
 }
 
-// Ended is whether a has ended: true exactly when ExitOf of a would not
-// wait. Once true it stays true. It never waits, so an actor's own step
-// may ask it of itself (an actor's end as a value, without the wait
-// ExitOf has).
 extern go ergo.local/prototype/runtime/v1.ActorEnded func Ended[S, E, D, F](a Actor[S, E, D, F]) bool
 
-// EndedIsMonotone: once Ended is true it stays true; Stop, Drain and
-// ExitOf return only after it is.
 law EndedIsMonotone(signals []int, drain bool) {
 	with context { Scheduler: time.NewManual(0) } {
 		endedStays(signals, drain)
 	}
 }
 
-// endedStays: an actor that was sent signals (one may be a Done) ends by
-// Drain or Stop; Ended before the end may be either, and after it, and at
-// every later read, is true.
 func endedStays(signals []int, drain bool) bool needs Scheduler {
 	let a = sent(signals)
 	let before = Ended(a)
@@ -1427,17 +1021,12 @@ func endedStays(signals []int, drain bool) bool needs Scheduler {
 	(!before || after) && after && Ended(a)
 }
 
-// EndedAgreesWithExit: Ended is false for an actor that runs (it has
-// stepped signals and no Done) and true once its end returned, when ExitOf
-// gives its exit at once.
 law EndedAgreesWithExit(signals []int) {
 	with context { Scheduler: time.NewManual(0) } {
 		endedAgrees(signals)
 	}
 }
 
-// endedAgrees sends an actor that never ends by itself the signals, reads
-// Ended while it runs, then stops it.
 func endedAgrees(signals []int) bool needs Scheduler {
 	let a = StartMachine(Machine[[]int, int, int]{Initial: []int{}, Step: logStep, After: logUntimed, Work: logUnworked, Exit: logUnexited}, 1, func(o int) {})
 	for e in signals {
@@ -1461,22 +1050,12 @@ func endedAgrees(signals []int) bool needs Scheduler {
 	}
 }
 
-// Watch sends watcher the signal toSignal(x) once a has ended, x its exit
-// (ExitOf): a monitor whose report is a signal in the watcher's inbox
-// (Erlang's monitor and its 'DOWN' message, typed by the watcher's
-// signal). An actor that ended before the call is reported too. The wait
-// runs on a task the watcher owns, as a Feed's source does: it ends when
-// the watcher ends, so a watcher that ended first gets nothing and holds
-// nothing. It fails Stopped when the watcher has ended or its Stop was
-// requested.
 func Watch[S, E, O, F, S2, E2, D2, F2](watcher Actor[S2, E2, D2, F2], a Actor[S, E, Decision[S, O], F], toSignal own func(x Exit[S, O, F]) E2) fails Stopped {
 	try feed(watcher, func(send func(e E2)) {
 		send(toSignal(ExitOf(a)))
 	})
 }
 
-// exitCode is an exit as a number: 1 Finished, 2 Halted, 3 Failed, 4
-// Defected.
 func exitCode[F](x Exit[int, int, F]) int {
 	match x {
 	case Finished[int, int]:
@@ -1490,23 +1069,17 @@ func exitCode[F](x Exit[int, int, F]) int {
 	}
 }
 
-// WatchSeesTheEnd: a watcher gets the exit of the actor it watches as one
-// signal, whether the actor ends after the Watch or had ended before it.
 law WatchSeesTheEnd(signals []int, before bool) {
 	with context { Scheduler: time.NewManual(0) } {
 		watched(signals, before)
 	}
 }
 
-// watched: a log actor watches a tally actor that was sent signals; the
-// tally ends (Done, or the Stop after the signals) before or after the
-// Watch, and the log's one signal is the tally's exit code.
 func watched(signals []int, before bool) bool needs Scheduler {
 	let log = StartMachine(Machine[[]int, int, int]{Initial: []int{}, Step: logStep, After: logUntimed, Work: logUnworked, Exit: logUnexited}, 1, func(o int) {})
 	watchedBy(log, sent(signals), before)
 }
 
-// watchedBy: log watches a, which ends before or after the Watch.
 func watchedBy[F](log Actor[[]int, int, Decision[[]int, int]], a Actor[int, int, Decision[int, int], F], before bool) bool needs Scheduler {
 	if before {
 		a.Stop() catch {
@@ -1531,27 +1104,18 @@ func watchedBy[F](log Actor[[]int, int, Decision[[]int, int]], a Actor[int, int,
 	len(got) == 1 && got[0] == want
 }
 
-// Registry names live actors of one type by a typed key: no name is a
-// string the program spells twice, and no registry is ambient (a program
-// makes one and passes it). An actor leaves it when it ends: once Ended of
-// a registered actor is true, Lookup of its key is None and the key is
-// free. Its values are copies of one registry.
 type Registry[K comparable, S, E, D, F] {
 	entries sync.Ref[Map[K, registered[S, E, D, F]]],
 	next sync.Ref[int],
 }
 
-// registered is an actor in a registry, with the number of its Register,
-// so the end of an actor removes its own entry and never a later one.
 type registered[S, E, D, F] {
 	Actor Actor[S, E, D, F],
 	N int,
 }
 
-// Taken is the failure of Register when a live actor holds the key.
 type Taken {}
 
-// NewRegistry is an empty registry.
 func NewRegistry[K comparable, S, E, D, F]() Registry[K, S, E, D, F] {
 	Registry[K, S, E, D, F]{
 		entries: sync.NewRef[Map[K, registered[S, E, D, F]]](Map[K, registered[S, E, D, F]]{}),
@@ -1559,11 +1123,6 @@ func NewRegistry[K comparable, S, E, D, F]() Registry[K, S, E, D, F] {
 	}
 }
 
-// Register names a by k. It fails Taken while another live actor holds k,
-// and Stopped when a has ended (it then names nothing). The entry is
-// removed by an end action of a (OnEnd), so before Stop, Drain or ExitOf
-// of a returns, and a registry runs no task of its own; Lookup and
-// Register never take an ended actor's entry as live (Ended).
 func Register[K comparable, S, E, D, F](r Registry[K, S, E, D, F], k K, a Actor[S, E, D, F]) fails Taken | Stopped {
 	let _ = Lookup(r, k)
 	let n = sync.Modify(r.next, func(v int) (int, int) { (v + 1, v + 1) })
@@ -1588,8 +1147,6 @@ func Register[K comparable, S, E, D, F](r Registry[K, S, E, D, F], k K, a Actor[
 	}
 }
 
-// unregistered is m without k's entry when that entry is the n-th
-// Register's.
 func unregistered[K comparable, S, E, D, F](m Map[K, registered[S, E, D, F]], k K, n int) Map[K, registered[S, E, D, F]] {
 	match m.Get(k) {
 	case Some[registered[S, E, D, F]] as e:
@@ -1602,9 +1159,6 @@ func unregistered[K comparable, S, E, D, F](m Map[K, registered[S, E, D, F]], k 
 	}
 }
 
-// Lookup is the actor that k names, None when no live actor holds it (an
-// entry whose actor has ended is dropped here). It never waits, so an
-// actor's own step may look itself up.
 func Lookup[K comparable, S, E, D, F](r Registry[K, S, E, D, F], k K) Option[Actor[S, E, D, F]] {
 	match r.entries.Get().Get(k) {
 	case Some[registered[S, E, D, F]] as e:
@@ -1619,16 +1173,12 @@ func Lookup[K comparable, S, E, D, F](r Registry[K, S, E, D, F], k K) Option[Act
 	}
 }
 
-// LookupFromOwnStep: an actor's own step looks up the key it is
-// registered by and finds it, without waiting.
 law LookupFromOwnStep(k int) {
 	with context { Scheduler: time.NewManual(0) } {
 		selfLookup(k)
 	}
 }
 
-// selfLookup registers an actor whose step counts the signals it stepped
-// while Lookup of k found an actor, sends it one signal and waits for it.
 func selfLookup(k int) bool needs Scheduler {
 	let r = NewRegistry[int, int, int, Decision[int, int]]()
 	let step = func(s int, e int) Decision[int, int] {
@@ -1657,17 +1207,12 @@ func selfLookup(k int) bool needs Scheduler {
 	s == 1
 }
 
-// RegistryDropsTheEnded: a registered actor is found by its key and the
-// key is taken; once it has ended (a Stop, or a Done among its signals),
-// its key names nothing and a new actor may take it.
 law RegistryDropsTheEnded(signals []int, k int) {
 	with context { Scheduler: time.NewManual(0) } {
 		registryDrops(signals, k)
 	}
 }
 
-// registryDrops registers a tally actor that was sent signals under k,
-// stops it, and registers a second one under k.
 func registryDrops(signals []int, k int) bool needs Scheduler {
 	let r = NewRegistry[int, int, int, Decision[int, int]]()
 	let a = StartMachine(tally(), 1, func(o int) {})
@@ -1697,14 +1242,10 @@ func registryDrops(signals []int, k int) bool needs Scheduler {
 		return false
 	}
 	let back = named(r, k)
-	// b ends right after its Register: the entry is removed by the end
-	// itself (OnEnd), not only hidden by Lookup.
 	b.Stop()
 	found && taken && gone && back && !held(r, k)
 }
 
-// held is whether r holds an entry for k, live or not: what the end of
-// the actor removed, read without Lookup's own drop.
 func held(r Registry[int, int, int, Decision[int, int]], k int) bool {
 	match r.entries.Get().Get(k) {
 	case Some[registered[int, int, Decision[int, int]]]:
@@ -1714,7 +1255,6 @@ func held(r Registry[int, int, int, Decision[int, int]], k int) bool {
 	}
 }
 
-// named is whether k names an actor in r.
 func named(r Registry[int, int, int, Decision[int, int]], k int) bool {
 	match Lookup(r, k) {
 	case Some[Actor[int, int, Decision[int, int]]]:
@@ -1724,9 +1264,6 @@ func named(r Registry[int, int, int, Decision[int, int]], k int) bool {
 	}
 }
 
-// Latest is the decision of the last signal a stepped (a Reject and an
-// Ignore included; a dropped timer or work signal is not stepped), None
-// before the first. It does not wait.
 func Latest[S, E, D, F](a Actor[S, E, D, F]) Option[D] {
 	if hasLatest(a) {
 		Some[D]{Value: latest(a)}
@@ -1735,34 +1272,19 @@ func Latest[S, E, D, F](a Actor[S, E, D, F]) Option[D] {
 	}
 }
 
-// Shown is the state a showed last, the one a Changes loop was given
-// last, and its version: how many states a has shown, 1 for its first and
-// one more for each state it commits after (each Enter, Stay, Emit and
-// Tell; an entry with hosts and a work shows its state once). A watcher
-// that redraws compares versions, so it redraws once per change, never
-// twice for one (VersionCountsCommits). It does not wait: the state is
-// the one shown, not the one after every signal admitted (State).
 func Shown[S, E, D, F](a Actor[S, E, D, F]) (S, int) { shown(a) }
 
-// Version is the version of the state a showed last (Shown).
 func Version[S, E, D, F](a Actor[S, E, D, F]) int {
 	let (_, v) = shown(a)
 	v
 }
 
-// VersionCountsCommits: an actor's version counts the states it shows,
-// one per commit, so a watcher that redraws when the version moved
-// redraws once per change; Shown gives the state with its version.
 law VersionCountsCommits(signals []int) {
 	with context { Scheduler: time.NewManual(0) } {
 		versioned(signals)
 	}
 }
 
-// versioned: a tally actor asked each signal shows one version more for
-// each decision that commits (Enter, Stay, Emit; tally has no Tell, work
-// or hosts) and none for an Ignore or a Reject, starting at 1 for its
-// first state; Shown's state is the actor's State. It stops at a Done.
 func versioned(signals []int) bool needs Scheduler {
 	let a = StartMachine(tally(), 1, func(o int) {})
 	let _ = a.State()
@@ -1791,16 +1313,10 @@ func versioned(signals []int) bool needs Scheduler {
 	true
 }
 
-// Select is f of each state of changes, with each value equal (==) to
-// the one before it dropped: a view of one part of the state that changes
-// only when that part does. Select(a.LatestChanges(), f) gives f of the state
-// at its start first.
 func Select[S, T comparable](changes Seq[S], f own func(s S) T) Seq[T] {
 	SelectBy(changes, f, func(x T, y T) bool { x == y })
 }
 
-// SelectOncePerChange: Select gives f of each value, with each value
-// equal to the one before it dropped.
 law SelectOncePerChange(xs []int) {
 	let mut want = []int{}
 	for x in xs {
@@ -1825,14 +1341,10 @@ law SelectOncePerChange(xs []int) {
 	same
 }
 
-// SelectStops: Select is a Seq that stops.
 law SelectStops(xs []int) {
 	selectStops(Select(source(xs), func(x int) int { x % 3 }))
 }
 
-// selectStops: s is a Seq that stops (stdlib.md, Std laws 5): with n the
-// count of its values, a yield that returns false at its k-th call (k
-// from 1 to n+1) is called min(k, n) times.
 func selectStops(s Seq[int]) bool {
 	let mut n = 0
 	s(func(v int) bool {
@@ -1852,7 +1364,6 @@ func selectStops(s Seq[int]) bool {
 	true
 }
 
-// SelectBy is Select with the equality same.
 func SelectBy[S, T](changes Seq[S], f own func(s S) T, same own func(x T, y T) bool) Seq[T] {
 	Seq[T](func(yield func(v T) bool) {
 		let mut prev = []T{}
@@ -1869,27 +1380,20 @@ func SelectBy[S, T](changes Seq[S], f own func(s S) T, same own func(x T, y T) b
 	})
 }
 
-// SelectByStops: SelectBy is a Seq that stops.
 law SelectByStops(xs []int) {
 	selectStops(SelectBy(source(xs), func(x int) int { x % 3 }, func(a int, b int) bool { a == b }))
 }
 
-// exitKind waits until a has ended and gives how: 0 Finished, 1 Halted,
-// 2 Failed, 3 Defected. final is the Done that ended it (kind 0), failure
-// fails with its typed failure (kind 2), and hasLatest and latest are
-// the decision of its last step.
 extern go ergo.local/prototype/runtime/v1.ActorExitKind func exitKind[S, E, D, F](a Actor[S, E, D, F]) int
 
 extern go ergo.local/prototype/runtime/v1.ActorFinal func final[S, E, D, F](a Actor[S, E, D, F]) D
 
 extern go ergo.local/prototype/runtime/v1.ActorFailure func failure[S, E, D, F](a Actor[S, E, D, F]) fails F
 
-// defectOf is the text of the defect that ended a (kind 3).
 extern go ergo.local/prototype/runtime/v1.ActorDefectReason func defectOf[S, E, D, F](a Actor[S, E, D, F]) string
 
 extern go ergo.local/prototype/runtime/v1.ActorHasLatest func hasLatest[S, E, D, F](a Actor[S, E, D, F]) bool
 
 extern go ergo.local/prototype/runtime/v1.ActorLatest func latest[S, E, D, F](a Actor[S, E, D, F]) D
 
-// shown is the state a showed last and its version, read together.
 extern go ergo.local/prototype/runtime/v1.ActorShown func shown[S, E, D, F](a Actor[S, E, D, F]) (S, int)

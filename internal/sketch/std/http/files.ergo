@@ -3,25 +3,6 @@ import fs
 import strings
 import sync
 
-// Files answers r with a file of root: the file whose name is r.Path
-// after prefix, such as "/static/" for "/static/site.css". It reads the
-// file through root, an fs.Root, so the name resolves below the root in
-// the provider (fs.OpenRoot on the host), links and all: Files' own work
-// is lexical, and the provider's is the confinement.
-//
-//   - A method other than GET and HEAD is 405 with "Allow: GET, HEAD".
-//     Serve sends no body for HEAD, so HEAD gets GET's headers.
-//   - The name is the path after prefix, its elements between "/" kept
-//     but for empty ones and ".". A path without prefix, or with no
-//     element left, is 404.
-//   - One rule parts 403 from 404: 403 when the name is refused, by Files
-//     (a ".." element) or by the root (fs.Denied or fs.Escapes); 404 when
-//     nothing servable is at it (fs.NotFound, or fs.Failed: a directory,
-//     a link loop). So a client learns no more about a refused name than
-//     that it is refused, and Files never lists a directory.
-//   - A file is 200 with its text and the Content-Type of its extension
-//     (ContentType); an empty file has no Content-Type, as Serve sends
-//     none for an empty body. Refusals have empty bodies.
 func Files(root fs.Root, prefix string, r Request) Response {
 	if r.Method != "GET" && r.Method != "HEAD" {
 		return Response{Status: 405, Header: []Field{Field{Name: "Allow", Value: "GET, HEAD"}}, Body: ""}
@@ -45,12 +26,6 @@ func Files(root fs.Root, prefix string, r Request) Response {
 	}
 }
 
-// FilesAsksBeneath: whatever the request path, Files asks its root for
-// at most one path, and that path is relative, with no "..", "." or empty
-// element, so it names a file below the root before any link is read
-// (fs.Root confines the links). A request path with a ".." element after
-// the prefix reaches no read. steps picks the elements of the request
-// path after "/static/", and the parity of their count GET or HEAD.
 law FilesAsksBeneath(steps []int, prefixed bool) {
 	let mut rest = ""
 	let mut dotdot = false
@@ -80,10 +55,6 @@ law FilesAsksBeneath(steps []int, prefixed bool) {
 	response.Status == 200 || response.Status == 403 || response.Status == 404
 }
 
-// filesProbe is this law's private recorder. It refuses every read; the
-// law observes the paths, not file contents. These helpers are reachable
-// only from the law and emit no code in a non-test build. The functional
-// property uses fstest.Tree without making http import a test provider.
 type filesProbe { paths sync.Ref[[]string] } implements fs.Root
 
 func noteFilePath(p filesProbe, path string) {
@@ -107,27 +78,19 @@ func Stat(p filesProbe, path string) fs.Info fails fs.Escapes {
 	fs.Escapes{Path: path}
 }
 
-// fileSegment is the request path element that step picks: names, links,
-// "." and "..", empty elements and their encoded forms (Serve gives
-// Files the decoded path, so "%2e%2e" is a name here, not "..").
 func fileSegment(step int) string {
 	let segments = []string{"..", ".", "", "a.txt", "sub", "out", "in", "%2e%2e", "...", "..a", "b.txt"}
 	let i = if step < 0 { -(step % len(segments)) } else { step % len(segments) }
 	segments[i]
 }
 
-// refusal is a response of status with no header and no body.
 func refusal(status int) Response { Response{Status: status, Header: []Field{}, Body: ""} }
 
-// lexical is what Files makes of a request path before any read: a name
-// below the root, a name it refuses, or nothing to serve.
 type named { Path string }
 type refused {}
 type unserved {}
 type lexical = named | refused | unserved
 
-// fileName is the name below the root that path asks for after prefix:
-// its elements but for empty ones and ".", joined by "/".
 func fileName(prefix string, path string) lexical {
 	if !strings.HasPrefix(path, prefix) {
 		return unserved
@@ -145,9 +108,6 @@ func fileName(prefix string, path string) lexical {
 	if name == "" { unserved } else { named{Path: name} }
 }
 
-// ContentType is the media type of a file by the extension of name,
-// ignoring case: text types say UTF-8, and an extension not in the table
-// is application/octet-stream, so a browser never guesses one.
 func ContentType(name string) string {
 	let ext = strings.ToLower(filepath.Ext(name))
 	if ext == ".html" || ext == ".htm" { return "text/html; charset=utf-8" }

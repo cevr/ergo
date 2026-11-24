@@ -1,25 +1,12 @@
-// Wall times: whether an expression fires at a minute of the calendar, and
-// the next and previous such minute. A wall minute is counted from
-// 1970-01-01 00:00 as if every day had 1,440 minutes, which a calendar
-// reading does; a zone gives it an instant (next.ergo).
-
 import civil
 import time
 import rand
 import strings
 
-// Horizon is how many years NextWall and Next look ahead, and PreviousWall
-// and Previous look back: a 29th of February that is a given weekday
-// comes back within 28 years, so an expression that does not fire within
-// the horizon never fires (0 0 30 2 *).
 func Horizon() int { 28 }
 
-// Matches reports whether e fires at the minute of dt: its minute, hour,
-// month and day fields hold dt's, the seconds of dt aside.
 func Matches(e Expr, dt civil.DateTime) bool { matchesAt(e, wallMinute(dt)) }
 
-// NextWall is the first wall minute after the minute of dt at which e
-// fires, or None when e does not fire within Horizon years.
 func NextWall(e Expr, dt civil.DateTime) Option[civil.DateTime] {
 	match nextAt(e, wallMinute(dt), civil.Year(dt.Date)+Horizon()) {
 	case Some[int64] as w:
@@ -29,9 +16,6 @@ func NextWall(e Expr, dt civil.DateTime) Option[civil.DateTime] {
 	}
 }
 
-// PreviousWall is the last wall minute before dt at which e fires, or
-// None when e does not fire within Horizon years. The minute of dt counts
-// when dt is past its first second.
 func PreviousWall(e Expr, dt civil.DateTime) Option[civil.DateTime] {
 	let w = wallMinute(dt)
 	let from = if civil.Second(dt.Time) > 0 || civil.Nanosecond(dt.Time) > 0 { w + 1 } else { w }
@@ -43,15 +27,12 @@ func PreviousWall(e Expr, dt civil.DateTime) Option[civil.DateTime] {
 	}
 }
 
-// wallMinute is the wall minute of dt, its seconds dropped.
 func wallMinute(dt civil.DateTime) int64 {
 	civil.UnixDays(dt.Date)*1440 + int64(civil.Hour(dt.Time)*60+civil.Minute(dt.Time))
 }
 
-// dayOf is the day of the wall minute w, counted from 1970-01-01.
 func dayOf(w int64) int64 { if w >= 0 { w / 1440 } else { (w - 1439) / 1440 } }
 
-// wallOf is the calendar reading of the wall minute w.
 func wallOf(w int64) civil.DateTime {
 	let day = dayOf(w)
 	let m = int(w - day*1440)
@@ -62,19 +43,13 @@ func wallOf(w int64) civil.DateTime {
 	civil.DateTime{Date: civil.FromUnixDays(day), Time: tod}
 }
 
-// cal is the calendar fields of a day: its number from 1970-01-01, its
-// year, month (1 to 12), day of the month and weekday (0, Sunday, to 6).
-// The walks carry it from day to day and month to month, so they read a
-// date's fields from its day number once per walk, not at each step.
 type cal { day int64, year int, month int, dom int, dow int }
 
-// calOf is the fields of the day numbered day.
 func calOf(day int64) cal {
 	let d = civil.FromUnixDays(day)
 	cal{day: day, year: civil.Year(d), month: time.MonthNumber(civil.Month(d)), dom: civil.Day(d), dow: time.WeekdayNumber(civil.Weekday(d))}
 }
 
-// monthDays is the number of days of month m of year y.
 func monthDays(y int, m int) int {
 	if m == 2 {
 		return if civil.IsLeap(y) { 29 } else { 28 }
@@ -82,7 +57,6 @@ func monthDays(y int, m int) int {
 	if m == 4 || m == 6 || m == 9 || m == 11 { 30 } else { 31 }
 }
 
-// nextDay is the day after c.
 func nextDay(c cal) cal {
 	if c.dom < monthDays(c.year, c.month) {
 		return cal{day: c.day + 1, year: c.year, month: c.month, dom: c.dom + 1, dow: (c.dow + 1) % 7}
@@ -90,7 +64,6 @@ func nextDay(c cal) cal {
 	firstOfNext(c)
 }
 
-// firstOfNext is the first day of the month after c's.
 func firstOfNext(c cal) cal {
 	let ahead = monthDays(c.year, c.month) - c.dom + 1
 	let y = if c.month == 12 { c.year + 1 } else { c.year }
@@ -98,7 +71,6 @@ func firstOfNext(c cal) cal {
 	cal{day: c.day + int64(ahead), year: y, month: m, dom: 1, dow: (c.dow + ahead) % 7}
 }
 
-// previousDay is the day before c.
 func previousDay(c cal) cal {
 	if c.dom > 1 {
 		return cal{day: c.day - 1, year: c.year, month: c.month, dom: c.dom - 1, dow: (c.dow + 6) % 7}
@@ -106,15 +78,12 @@ func previousDay(c cal) cal {
 	lastOfPrevious(c)
 }
 
-// lastOfPrevious is the last day of the month before c's.
 func lastOfPrevious(c cal) cal {
 	let y = if c.month == 1 { c.year - 1 } else { c.year }
 	let m = if c.month == 1 { 12 } else { c.month - 1 }
 	cal{day: c.day - int64(c.dom), year: y, month: m, dom: monthDays(y, m), dow: (c.dow + 7 - c.dom%7) % 7}
 }
 
-// toward is the fields of the day numbered day, from c, a day near it: a
-// step of one day carries c, any other move reads day afresh.
 func toward(c cal, day int64) cal {
 	if day == c.day {
 		c
@@ -127,8 +96,6 @@ func toward(c cal, day int64) cal {
 	}
 }
 
-// dayMatches reports whether e's day fields match the day c: both when
-// one is a Star, either when neither is (Vixie cron).
 func dayMatches(e Expr, c cal) bool {
 	if e.Dom.star || e.Dow.star {
 		return Has(e.Dom, c.dom) && Has(e.Dow, c.dow)
@@ -136,7 +103,6 @@ func dayMatches(e Expr, c cal) bool {
 	Has(e.Dom, c.dom) || Has(e.Dow, c.dow)
 }
 
-// matchesAt reports whether e fires at the wall minute w.
 func matchesAt(e Expr, w int64) bool {
 	let day = dayOf(w)
 	let c = calOf(day)
@@ -144,9 +110,6 @@ func matchesAt(e Expr, w int64) bool {
 	Has(e.Minute, m%60) && Has(e.Hour, m/60) && Has(e.Month, c.month) && dayMatches(e, c)
 }
 
-// nextAt is the first wall minute after w at which e fires, or None past
-// the year limit. It skips a whole month, day or hour that cannot match,
-// so it steps at most a few thousand times a year.
 func nextAt(e Expr, w int64, limit int) Option[int64] {
 	let mut at = w + 1
 	let mut c = calOf(dayOf(at))
@@ -173,8 +136,6 @@ func nextAt(e Expr, w int64, limit int) Option[int64] {
 	None
 }
 
-// previousAt is the last wall minute before w at which e fires, or None
-// before the year limit, skipping as nextAt does.
 func previousAt(e Expr, w int64, limit int) Option[int64] {
 	let mut at = w - 1
 	let mut c = calOf(dayOf(at))
@@ -201,12 +162,6 @@ func previousAt(e Expr, w int64, limit int) Option[int64] {
 	None
 }
 
-// WalksKeepTheCalendar: from midnight of a drawn day of years 1 to 9970,
-// a daily job fires on each of the next 400 days and the 400 before, a
-// monthly one on each of the next and last 30 firsts of a month, and a
-// weekly one every 7 days on a Friday, 60 times each way: the walks keep
-// the date's fields as civil reads them, across months, years and leap
-// days.
 law WalksKeepTheCalendar(seed uint64) {
 	let start = -717662 + int64(seed%3640000)
 	let at = civil.DateTime{Date: civil.FromUnixDays(start), Time: civil.Midnight()}
@@ -244,7 +199,6 @@ law WalksKeepTheCalendar(seed uint64) {
 	ok
 }
 
-// wallOr is o's wall time, or d when o is None.
 func wallOr(o Option[civil.DateTime], d civil.DateTime) civil.DateTime {
 	match o {
 	case Some[civil.DateTime] as v:
@@ -254,9 +208,6 @@ func wallOr(o Option[civil.DateTime], d civil.DateTime) civil.DateTime {
 	}
 }
 
-// NextWallIsFirstMatch: no wall minute between dt and NextWall(e, dt)
-// fires, and e fires at it: a walk of every minute of two days finds the
-// same minute, or none when NextWall's is later.
 law NextWallIsFirstMatch(seed uint64) {
 	let e = drawnExpr(seed)
 	let dt = drawnWall(seed)
@@ -270,13 +221,10 @@ law NextWallIsFirstMatch(seed uint64) {
 	ok
 }
 
-// drawnWall is a wall minute from 1970 to 2100 drawn from seed.
 func drawnWall(seed uint64) civil.DateTime {
 	civil.DateTimeOf(time.Unix(int64(rand.Seeded(seed+2).IntN(68374080))*60, 0))
 }
 
-// walkWall is the first of the n wall minutes after dt (step 1) or before
-// it (step -1), one at a time, at which e fires.
 func walkWall(e Expr, dt civil.DateTime, n int, step int) Option[civil.DateTime] {
 	let start = minuteOf(dt)
 	for k in 1..n+1 {
@@ -288,7 +236,6 @@ func walkWall(e Expr, dt civil.DateTime, n int, step int) Option[civil.DateTime]
 	None
 }
 
-// PreviousWallIsLastMatch: as NextWallIsFirstMatch, backward.
 law PreviousWallIsLastMatch(seed uint64) {
 	let e = drawnExpr(seed)
 	let dt = drawnWall(seed)
@@ -302,10 +249,6 @@ law PreviousWallIsLastMatch(seed uint64) {
 	ok
 }
 
-// EitherDayMatches: when neither day field is *, a day fires when either
-// field holds it (Vixie cron): 0 0 13 * fri fires each Friday and each
-// 13th. When one is a step of *, both must hold it: 0 0 */10 * fri fires
-// only on a Friday that is the 1st, 11th, 21st or 31st.
 law EitherDayMatches() {
 	let either = try Parse("0 0 13 * fri")
 	let both = try Parse("0 0 */10 * fri")
@@ -314,9 +257,6 @@ law EitherDayMatches() {
 	a == "1794528000 1795132800 1795737600 1796342400 1796947200 1797120000" && b == "1796947200"
 }
 
-// firedDays is the Unix seconds of the first n wall minutes after the
-// wall minute of the Unix second from, read as UTC, at which e fires,
-// each after the one before, joined by spaces.
 func firedDays(e Expr, from int64, n int) string {
 	let mut dt = civil.DateTimeOf(time.Unix(from, 0))
 	let mut out = []string{}

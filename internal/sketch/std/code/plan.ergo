@@ -5,16 +5,10 @@ import slices
 import strings
 import sync
 
-// Source is one file of a workspace: its path and its text.
 type Source { File string, Text string }
 
-// Edit replaces the bytes Start..End of File with Text.
 type Edit { File string, Start int, End int, Text string }
 
-// Diagnostic is one finding of a check, with the edits that fix it (none
-// when it has no fix). A fix may be several edits: ergo fix's clause fix
-// inserts its clause, an own mark per parameter, parentheses round a lone
-// function result, and imports at the head of its file.
 type Diagnostic {
 	Code    string,
 	Message string,
@@ -24,15 +18,8 @@ type Diagnostic {
 	Fix     []Edit,
 }
 
-// Extent is the bytes Start..End of File that the declaration Handle
-// spans, from its first byte to the newline of its last line.
 type Extent { Handle string, File string, Start int, End int }
 
-// Report is what a check of some sources gives: their fact tables, the
-// extent of each declaration, the diagnostics, Code (a digest of the
-// lowered program with positions left out), the Provides edges, and the
-// packages of the workspace (the others, std and dependencies, are read
-// only).
 type Report {
 	Tables      Tables,
 	Extents     []Extent,
@@ -42,24 +29,15 @@ type Report {
 	Workspace   []string,
 }
 
-// Bind is a Provides edge: the type By provides the operation type Op,
-// so each operation of Op binds to the function of By with its name.
 type Bind { Op string, By string }
 
-// CheckFailed is a check or a format that could not run at all.
 type CheckFailed { Reason string }
 
-// Checker is the seam to the compiler: it checks sources (an overlay of
-// the workspace) and formats a declaration's text. The product provider
-// wraps the Go checker and formatter (SEMTOOLS SEM4b, after README Gap
-// 17); Model is the memory provider the laws run over.
 type Checker {
 	Check(sources []Source) Report fails CheckFailed,
 	Format(text string) string fails CheckFailed,
 
-	// FormatIsIdempotent: formatted text formats to itself.
 	law FormatIsIdempotent(text string) { formatIsIdempotent(text) },
-	// CheckIsDeterministic: equal sources give equal reports.
 	law CheckIsDeterministic(seed int) { checkIsDeterministic(seed) },
 }
 
@@ -88,23 +66,6 @@ func checkIsDeterministic(seed int) bool needs Checker {
 	a == b
 }
 
-// Change is what a plan computes edits for. An address names a
-// declaration as Reader.Symbol takes it.
-//
-//   - Replace: the whole declaration at Of becomes Text, formatted.
-//   - Insert: Text, formatted, becomes a declaration after the one at
-//     After.
-//   - Delete: the declaration at Of goes; refused while a site outside it
-//     names it.
-//   - Fixes: the fixes of the diagnostics whose code is in Rules (every
-//     code when Rules is empty), applied and checked again until none is
-//     left; fixes that overlap are refused, and so are fixes that come
-//     back to sources an earlier round had, or that run MaxFixRounds
-//     rounds. A fix that only adds (ergo fix's clauses: rows only grow)
-//     ends by itself.
-//   - Script: Steps in order, each on the sources the one before made.
-//   - Rename: the declaration at Of, and every site that names it, takes
-//     the name To (rename.ergo).
 type Change = Replace{Of string, Text string}
 	| Insert{After string, Text string}
 	| Delete{Of string}
@@ -112,31 +73,16 @@ type Change = Replace{Of string, Text string}
 	| Script{Steps []Change}
 	| Rename{Of string, To string}
 
-// MaxFixRounds is the most rounds of checks a Fixes plan takes.
 let MaxFixRounds = 1024
 
-// Proof is what a plan claims about behaviour: Alpha, a rename whose
-// tables equal the first under the name map;
-// SameCode, the lowered program is unchanged; Checked, the result checks
-// and nothing is claimed.
 type Proof = Alpha{} | SameCode{} | Checked{}
 
-// Verdict is Ready with its proof, or Blocked by the diagnostics the
-// change adds.
 type Verdict = Ready{Proof Proof} | Blocked{Diagnostics []Diagnostic}
 
-// FileRead is a file and the revision of its text that a plan read.
 type FileRead { File string, Revision string }
 
-// FileChange is a file a plan changes: the revision it read, the
-// revision it writes, and the text it writes.
 type FileChange { File string, Old string, New string, Text string }
 
-// Planned is a plan: its id, the change it is for, every file it read
-// (each must be at its revision when Apply writes), the files it changes,
-// the patch (a line diff per changed file), the verdict, and the contract
-// impact: each public contract of the workspace the change alters, as
-// `ergo inspect api --diff` gives it, its package path before its name.
 type Planned {
 	ID      string,
 	Change  string,
@@ -147,24 +93,15 @@ type Planned {
 	Impact  []ApiChange,
 }
 
-// BadChange is a change that cannot be planned: an address that names
-// nothing or several declarations, a Delete with references left, edits
-// that overlap, fixes with no fixed point, a check that did not run.
 type BadChange { Reason string }
 
-// NoPlan is an id that names no plan the store holds.
 type NoPlan { ID string }
 
-// Planner computes plans. It writes no source file: a plan is stored by
-// its id, and only Writer.Apply writes one.
 type Planner {
 	Plan(c Change) Planned fails BadChange | NameTaken | OutsideWorkspace | Capture,
 	PlanOf(id string) Planned fails NoPlan,
 
-	// PlanIsDeterministic: the same change at the same revision is the
-	// same plan, or the same refusal.
 	law PlanIsDeterministic(pick int, word int) { planIsDeterministic(pick, word) },
-	// PlanOfIsThePlan: a plan's id gives the plan back.
 	law PlanOfIsThePlan(pick int, word int) { planOfIsThePlan(pick, word) },
 }
 
@@ -173,7 +110,6 @@ func planIsDeterministic(pick int, word int) bool needs Planner {
 	attempted(c) == attempted(c)
 }
 
-// attempt is a plan, or the refusal of one as text.
 type attempt = made{Plan Planned} | refused{Reason string}
 
 func attempted(c Change) attempt needs Planner {
@@ -202,13 +138,10 @@ func planOfIsThePlan(pick int, word int) bool needs Planner {
 	back == p
 }
 
-// Store holds the plans of a workspace by id, the latest MaxPlans.
 type Store { plans sync.Ref[[]Planned] }
 
-// MaxPlans is how many plans a store keeps.
 let MaxPlans = 64
 
-// NewStore is an empty store.
 func NewStore() Store { Store{plans: sync.NewRef([]Planned{})} }
 
 func keep(s Store, p Planned) {
@@ -233,20 +166,16 @@ func lookup(s Store, id string) Planned fails NoPlan {
 	NoPlan{ID: id}
 }
 
-// Session is the Planner over a workspace's sources, a Checker and the
-// store its plans go to (the store a Writer reads).
 type Session {
 	sources []Source,
 	checker Checker,
 	store   Store,
 } implements Planner
 
-// Open is the session over sources, checked by checker, storing in store.
 func Open(sources []Source, checker Checker, store Store) Session {
 	Session{sources: sources, checker: checker, store: store}
 }
 
-// NewSession is the session over Sample(seed) and the Model checker.
 func NewSession(seed int) Session { Open(Sample(seed), Model, NewStore()) }
 
 func Plan(s Session, c Change) Planned fails BadChange | NameTaken | OutsideWorkspace | Capture {
@@ -257,11 +186,8 @@ func Plan(s Session, c Change) Planned fails BadChange | NameTaken | OutsideWork
 
 func PlanOf(s Session, id string) Planned fails NoPlan { lookup(s.store, id) }
 
-// revision is the revision of a text: the first 16 hex digits of its
-// SHA-256.
 func revision(text string) string { strings.Slice(hex.Encode(sha256.Sum(text)), 0, 16) }
 
-// revisionOf is the revision of a set of sources, names and texts.
 func revisionOf(sources []Source) string {
 	let mut all = ""
 	for s in sources {
@@ -284,8 +210,6 @@ func formatWith(checker Checker, text string) string fails BadChange {
 	}
 }
 
-// planChange is a plan of c over sources: the edits, the overlay check,
-// the verdict, the patch and the id. It writes nothing.
 func planChange(sources []Source, c Change, checker Checker) Planned fails BadChange | NameTaken | OutsideWorkspace | Capture {
 	let base = try checkWith(checker, sources)
 	let after = try changed(sources, base, c, checker)
@@ -314,12 +238,6 @@ func planChange(sources []Source, c Change, checker Checker) Planned fails BadCh
 	}}
 }
 
-// Rewritten is the plan that writes after over before, as a caller that
-// made and checked after itself gives it (ergo fix: its clause, mode and
-// lint passes): what is its change's text; it reads each file of before
-// at its revision, changes each file whose text after differs, and is
-// Ready with the proof Checked and no impact. Before and after name the
-// same files in the same order, else BadChange.
 func Rewritten(what string, before []Source, after []Source) Planned fails BadChange {
 	if len(before) != len(after) {
 		return BadChange{Reason: "a rewrite names \(len(before)) files before and \(len(after)) after"}
@@ -343,9 +261,6 @@ func Rewritten(what string, before []Source, after []Source) Planned fails BadCh
 	Planned{ID: revision(key), Change: what, Reads: reads, Files: files, Patch: patch, Verdict: Ready{Proof: Checked}, Impact: []ApiChange{}}
 }
 
-// verdictOf: Blocked by each diagnostic the overlay adds (by code and
-// message, counted); else Checked when the base has diagnostics, SameCode
-// when the lowered code is unchanged, Checked otherwise.
 func verdictOf(base Report, after Report) Verdict {
 	let mut left = Map[string, int]{}
 	for d in base.Diagnostics {
@@ -371,7 +286,6 @@ func verdictOf(base Report, after Report) Verdict {
 	if after.Code == base.Code { Ready{Proof: SameCode} } else { Ready{Proof: Checked} }
 }
 
-// changed is sources after c, with report their check.
 func changed(sources []Source, report Report, c Change, checker Checker) []Source fails BadChange | NameTaken | OutsideWorkspace | Capture {
 	match c {
 	case Replace as r:
@@ -432,8 +346,6 @@ func changed(sources []Source, report Report, c Change, checker Checker) []Sourc
 	}
 }
 
-// deletion is the edit that deletes the declaration at e with one blank
-// line beside it, so a canonical file stays canonical.
 func deletion(sources []Source, e Extent) Edit {
 	let mut text = ""
 	for s in sources {
@@ -450,7 +362,6 @@ func deletion(sources []Source, e Extent) Edit {
 	Edit{File: e.File, Start: e.Start, End: e.End, Text: ""}
 }
 
-// extentAt is the extent of the declaration at address a in report.
 func extentAt(report Report, a string) Extent fails BadChange {
 	let d = try declOf(report, a)
 	for e in report.Extents {
@@ -461,11 +372,6 @@ func extentAt(report Report, a string) Extent fails BadChange {
 	BadChange{Reason: "\(d.Handle) has no extent the check gave"}
 }
 
-// edited is sources with edits applied. Edits that are equal are one
-// edit (two fixes that need one import, or one closing parenthesis,
-// make it once). Insertions at one place go in the order of edits. Two
-// other edits of one file that overlap, or an insertion at the start of
-// a replaced range, are refused, never merged.
 func edited(sources []Source, edits []Edit) []Source fails BadChange {
 	let mut out = []Source{}
 	let mut done = 0
@@ -514,8 +420,6 @@ func edited(sources []Source, edits []Edit) []Source fails BadChange {
 	out
 }
 
-// diff is the patch of one file: the lines between the common head and
-// the common tail, as one unified hunk.
 func diff(file string, old string, new string) string {
 	let a = strings.Split(old, "\n")
 	let b = strings.Split(new, "\n")
@@ -537,7 +441,6 @@ func diff(file string, old string, new string) string {
 	out
 }
 
-// describe is a change as text: the plan id's key and Planned.Change.
 func describe(c Change) string {
 	match c {
 	case Replace as r:
@@ -559,9 +462,6 @@ func describe(c Change) string {
 	}
 }
 
-// SampleChange is a change that pick and word draw over Sample's names:
-// a Replace, an Insert, a Delete or a Rename of a handle, Fixes, or a
-// Script of two.
 func SampleChange(pick int, word int) Change {
 	let names = []string{"Run", "Parse", "Token", "Load", "Emit", "Walk"}
 	let words = []string{"Run", "Token", "p1.Load", "keep", "?gone", "!loud"}
@@ -588,24 +488,10 @@ func SampleChange(pick int, word int) Change {
 	}
 }
 
-// quoted is text in double quotes, its backslashes, quotes and newlines
-// escaped, so ParseChange reads it back.
 func quoted(text string) string {
 	"\"" + strings.ReplaceAll(strings.ReplaceAll(strings.ReplaceAll(text, "\\", "\\\\"), "\"", "\\\""), "\n", "\\n") + "\""
 }
 
-// ParseChange is the change whose text describe gives (Planned.Change),
-// so a command line takes a change as that text:
-//
-//	replace ADDRESS "TEXT"
-//	insert after ADDRESS "TEXT"
-//	delete ADDRESS
-//	fixes [RULE RULE …]
-//	script (CHANGE; CHANGE; …)
-//	rename ADDRESS to "NAME"
-//
-// A quoted text writes a backslash, a quote and a newline as \\, \" and
-// \n.
 func ParseChange(text string) Change fails BadChange {
 	let (c, rest) = try changeAt(text)
 	if rest != "" {
@@ -614,7 +500,6 @@ func ParseChange(text string) Change fails BadChange {
 	c
 }
 
-// changeAt is the change at the start of s and the text after it.
 func changeAt(s string) (Change, string) fails BadChange {
 	if strings.HasPrefix(s, "replace ") {
 		let (of, rest) = try wordAt(strings.TrimPrefix(s, "replace "))
@@ -669,8 +554,6 @@ func changeAt(s string) (Change, string) fails BadChange {
 	BadChange{Reason: "a change starts with replace, insert after, delete, fixes, script or rename: " + quoted(s)}
 }
 
-// wordAt is the address at the start of s, which ends at a space, a ;,
-// a ) or the end, and the text after it and its one space.
 func wordAt(s string) (string, string) fails BadChange {
 	let mut i = 0
 	for i < len(s) {
@@ -687,8 +570,6 @@ func wordAt(s string) (string, string) fails BadChange {
 	(strings.Slice(s, 0, i), strings.TrimPrefix(rest, " "))
 }
 
-// quotedAt is the quoted text at the start of s, unescaped, and the text
-// after its closing quote.
 func quotedAt(s string) (string, string) fails BadChange {
 	if !strings.HasPrefix(s, "\"") {
 		return BadChange{Reason: "a text is written in double quotes"}
@@ -712,8 +593,6 @@ func quotedAt(s string) (string, string) fails BadChange {
 	BadChange{Reason: "a quoted text has no closing quote"}
 }
 
-// DescribeParsesBack: the text of a change parses back to the change,
-// for a drawn change, a replace of any text, and a script of both.
 law DescribeParsesBack(pick int, word int, text string) { describeParsesBack(pick, word, text) }
 
 func describeParsesBack(pick int, word int, text string) bool {
@@ -729,9 +608,6 @@ func describeParsesBack(pick int, word int, text string) bool {
 	ok
 }
 
-// StoreOf is a store that holds plans, the latest MaxPlans: the store of
-// a writer that reads plans kept elsewhere (`ergo code apply` reads them
-// from the workspace's plan folder).
 func StoreOf(plans []Planned) Store {
 	let s = NewStore()
 	for p in plans {
@@ -740,8 +616,6 @@ func StoreOf(plans []Planned) Store {
 	s
 }
 
-// PlanText is a plan as text: its id, its change, its verdict (with the
-// diagnostics that block it), its contract impact, and its patch.
 func PlanText(p Planned) string {
 	let mut b = "plan \(p.ID)\nchange \(p.Change)\n"
 	match p.Verdict {
@@ -769,8 +643,6 @@ func PlanText(p Planned) string {
 	b + p.Patch
 }
 
-// Trial is a plan of a drawn change over Sample(seed), with the store it
-// was kept in; Ok is false when the change was refused.
 type Trial {
 	Ok      bool,
 	Sources []Source,
@@ -778,7 +650,6 @@ type Trial {
 	Plan    Planned,
 }
 
-// trialOf plans c over sources with the Model checker.
 func trialOf(sources []Source, c Change) Trial {
 	let store = NewStore()
 	let empty = Planned{ID: "", Change: "", Reads: []FileRead{}, Files: []FileChange{}, Patch: "", Verdict: Ready{Proof: Checked}, Impact: []ApiChange{}}
@@ -789,7 +660,6 @@ func trialOf(sources []Source, c Change) Trial {
 	Trial{Ok: true, Sources: sources, Store: store, Plan: p}
 }
 
-// textOf is the text of file in sources, "" when there is none.
 func textOf(sources []Source, file string) string {
 	for s in sources {
 		if s.File == file {
@@ -799,8 +669,6 @@ func textOf(sources []Source, file string) string {
 	""
 }
 
-// PlanWritesNothing: a plan leaves the sources it read, and a disk that
-// holds them, as they were; its reads are their revisions.
 law PlanWritesNothing(seed int, pick int, word int) { planWritesNothing(seed, pick, word) }
 
 func planWritesNothing(seed int, pick int, word int) bool {
@@ -817,8 +685,6 @@ func planWritesNothing(seed int, pick int, word int) bool {
 	ok
 }
 
-// OverlapIsRefused: two fixes that overlap (an M2, which rewrites its
-// line, and an M1 on that line) are refused, never merged.
 law OverlapIsRefused(seed int) { overlapIsRefused(seed) }
 
 func overlapIsRefused(seed int) bool {
@@ -827,9 +693,6 @@ func overlapIsRefused(seed int) bool {
 	!t.Ok
 }
 
-// FixesCycleIsRefused: fixes that give back the sources of an earlier
-// round (a fix that turns "a" into "b" and a fix that turns it back) are
-// refused as soon as the round repeats, not after MaxFixRounds checks.
 law FixesCycleIsRefused(seed int) { fixesCycleIsRefused(seed) }
 
 func fixesCycleIsRefused(seed int) bool {
@@ -843,9 +706,6 @@ func fixesCycleIsRefused(seed int) bool {
 	false
 }
 
-// flip is a Checker whose one fix turns a first file that starts with
-// "a" into "b", and back: fixes with no fixed point (law
-// FixesCycleIsRefused). Its tables are the Model's.
 type flip {} implements Checker
 
 func Check(_ flip, sources []Source) Report fails CheckFailed {
@@ -858,10 +718,6 @@ func Check(_ flip, sources []Source) Report fails CheckFailed {
 
 func Format(_ flip, text string) string fails CheckFailed { try Model.Format(text) }
 
-// EqualEditsOnce: of the edits of a round's fixes, equal ones are made
-// once, and insertions at one place go in the order the fixes list them
-// (two clause fixes that need one import; a fails clause before a needs
-// clause at one offset).
 law EqualEditsOnce(text string, at int) { equalEditsOnce(text, at) }
 
 func equalEditsOnce(text string, at int) bool {
@@ -875,8 +731,6 @@ func equalEditsOnce(text string, at int) bool {
 	len(out) == 1 && out[0].Text == strings.Slice(text, 0, k) + "xyy" + strings.Slice(text, k, len(text))
 }
 
-// OverlayDiagnosticBlocks: a change whose overlay has a diagnostic the
-// base has not is Blocked by it, and Apply refuses it NotReady.
 law OverlayDiagnosticBlocks(seed int, pick int) { overlayDiagnosticBlocks(seed, pick) }
 
 func overlayDiagnosticBlocks(seed int, pick int) bool {
@@ -911,8 +765,6 @@ func overlayDiagnosticBlocks(seed int, pick int) bool {
 	}
 }
 
-// CanonicalStaysCanonical: a file that was formatted before a plan is
-// formatted after it.
 law CanonicalStaysCanonical(seed int, pick int, word int) { canonicalStaysCanonical(seed, pick, word) }
 
 func canonicalStaysCanonical(seed int, pick int, word int) bool {
@@ -925,7 +777,6 @@ func canonicalStaysCanonical(seed int, pick int, word int) bool {
 	ok
 }
 
-// formatted is sources, each formatted.
 func formatted(sources []Source) []Source {
 	let mut out = []Source{}
 	for s in sources {
@@ -934,8 +785,6 @@ func formatted(sources []Source) []Source {
 	out
 }
 
-// UntouchedKeepsBytes: a Replace, Insert or Delete leaves every other
-// declaration's bytes as they were, formatted or not.
 law UntouchedKeepsBytes(seed int, pick int, word int) { untouchedKeepsBytes(seed, pick, word) }
 
 func untouchedKeepsBytes(seed int, pick int, word int) bool {
@@ -994,8 +843,6 @@ func untouchedKeepsBytes(seed int, pick int, word int) bool {
 	ok
 }
 
-// ReformatIsSameCode: on a workspace that checks, replacing a declaration
-// with its own text, spaced differently, is Ready with SameCode.
 law ReformatIsSameCode(seed int, pick int) { reformatIsSameCode(seed, pick) }
 
 func reformatIsSameCode(seed int, pick int) bool {
@@ -1013,7 +860,6 @@ func reformatIsSameCode(seed int, pick int) bool {
 	t.Ok && t.Plan.Verdict == Ready{Proof: SameCode}
 }
 
-// Clean is Sample(seed) without the lines that make a diagnostic.
 func Clean(seed int) []Source {
 	let mut out = []Source{}
 	for s in Sample(seed) {

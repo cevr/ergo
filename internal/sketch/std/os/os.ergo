@@ -1,53 +1,19 @@
-// Package os is the host process: its arguments, its environment and its
-// exit status (docs/spec/stdlib.md, host packages). Process is the
-// capability; Host is the host's provider of it. Host has an unexported
-// field, so only this package builds one (S114), and NewHost, its one
-// constructor, needs the prelude's Ambient, which only the entry provides.
-// So code that makes a Host shows Ambient in its row: main lists it and
-// binds `context { os.Process: os.NewHost() }`. A test cannot get Ambient
-// and binds its own provider instead. The externs are unexported, so a
-// program reaches the host only through a Host it was given or made under
-// Ambient.
-
 import filepath
 
-// Exit is the failure that ends main with status Code. When it is main's
-// only reason, the entry writes Message and a line feed to standard error,
-// verbatim (nothing when Message is empty), and exits with Code; Code is
-// in 1..125 or 129..192 (docs/spec/runtime.md, Exit causes). It is a failure, not a call, so every scope's
-// cleanup runs before the program ends.
 extern go ergo.local/prototype/runtime/v1.Exit type Exit { Code Code, Message string }
 
-// Code is a failure status: 1..125 for a program's own failure, and
-// 129..192 for an end by a stop, 128 plus the signal's number, as a shell
-// reports it (signal.StatusOf: 130 for SIGINT, 143 for SIGTERM). Zero
-// claims success, and 126 to 128 are the shell's own (not executable, not
-// found, an invalid exit). ParseCode checks a status computed at run time.
 extern go ergo.local/prototype/runtime/v1.Code type Code int where (1 <= it && it <= 125) || (129 <= it && it <= 192)
 
-// NoWorkdir is the failure of Getwd when the host cannot name the
-// process's working directory: it was removed, or a directory above it
-// cannot be read. Message is the host's reason. Getwd fails with NoWorkdir
-// when the working directory has been removed, on every host.
 extern go ergo.local/prototype/runtime/v1.NoWorkdir type NoWorkdir { Message string }
 
-// Process is the host process: the arguments after the program name, the
-// environment and the working directory.
 type Process {
 	Args() []string,
 	Getenv(key string) Option[string],
-	// Environ is the whole environment, each variable by its name. It is
-	// how a program passes this process's environment to one it runs:
-	// `exec.New(name, args).WithEnvFrom(os.Process.Environ())` (std exec:
-	// a program sees only the environment its Command holds).
 	Environ() Map[string, string],
 	Getwd() string fails NoWorkdir,
 
-	// GetenvIsStable: two reads of one key agree.
 	law GetenvIsStable(key string) { Getenv(key) == Getenv(key) },
 
-	// EnvironAgreesWithGetenv: each variable Environ gives is the one
-	// Getenv reads, and a key Getenv reads is in Environ.
 	law EnvironAgreesWithGetenv(key string) {
 		let env = Environ()
 		for k, v in env {
@@ -58,9 +24,6 @@ type Process {
 		Getenv(key) == env.Get(key)
 	},
 
-	// GetwdIsStable: with no change of directory between them, two reads
-	// of the working directory agree, in value and in failure. A process
-	// has no operation that changes it.
 	law GetwdIsStable() {
 		let first = Getwd() catch {
 		case NoWorkdir:
@@ -77,8 +40,6 @@ type Process {
 		first == second
 	},
 
-	// GetwdIsAbsolute: the working directory is an absolute path, so a
-	// message that names a file under it names one place.
 	law GetwdIsAbsolute() {
 		let dir = Getwd() catch {
 		case NoWorkdir:
@@ -88,18 +49,10 @@ type Process {
 	},
 }
 
-// Host is the host's Process provider. Its field gives this package the
-// construction authority (types.md, Zero values 6): no other package
-// writes os.Host{}, its zero value or a record update of it. root is ""
-// for the host's own (NewHost), and the case's folder for a test's
-// (NewTestHost, confined.ergo).
 type Host { root string } implements Process, Self
 
-// NewHost is the host's Process provider. It needs Ambient: only code
-// whose row holds the authority to choose the host makes one.
 func NewHost() Host needs Ambient { Host{root: ""} }
 
-// Args is the host process's arguments after the program name.
 func Args(h Host) []string {
 	if h.root != "" {
 		return []string{}
@@ -107,8 +60,6 @@ func Args(h Host) []string {
 	hostArgs()
 }
 
-// Getenv is the value of the environment variable key: None when key is
-// unset, Some("") when it is set to the empty string.
 func Getenv(h Host, key string) Option[string] {
 	if h.root != "" {
 		return confinedEnv(h, key)
@@ -120,8 +71,6 @@ func Getenv(h Host, key string) Option[string] {
 	}
 }
 
-// Environ is the host process's environment: each variable once, with
-// the value Getenv reads. A test's Host gives its four (confined.ergo).
 func Environ(h Host) Map[string, string] {
 	if h.root != "" {
 		return confinedEnviron(h)
@@ -131,8 +80,6 @@ func Environ(h Host) Map[string, string] {
 
 extern go ergo.local/prototype/runtime/v1.OSEnviron func hostEnviron() Map[string, string]
 
-// Getwd is the host process's working directory, an absolute path (Go's
-// os.Getwd). It fails NoWorkdir when the host cannot name it.
 func Getwd(h Host) string fails NoWorkdir {
 	if h.root != "" {
 		return h.root

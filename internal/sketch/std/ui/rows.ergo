@@ -1,24 +1,11 @@
-// Virtual rows (H5b): a list of many rows of one height, of which the
-// composer runs only the rows a viewport shows, plus Overscan rows on each
-// side. The viewport is view-local state the host owns, as a field's text
-// is: a host reports it (Scrolled), and the next pass writes the rows it
-// shows. A row's identity and cells are by its key, as in Each, so a row
-// keeps them while it stays in the rows written, wherever it moves.
-
 import time
 import actor
 import machines
 
-// Overscan is the number of rows written past each edge of the viewport,
-// so a small scroll shows rows already written.
 let Overscan = 2
 
-// Viewport is a list's scroll offset and visible height.
 type Viewport { Offset Length, Height Length }
 
-// Visible is the range [first, last) of the rows a list of count rows of
-// rowHeight writes at viewport v: the rows v shows, with Overscan rows on
-// each side, inside [0, count). A height under 1 counts as 1.
 func Visible(count int, rowHeight Length, v Viewport) (int, int) {
 	let mut h = rowHeight
 	if h < 1.0 {
@@ -51,25 +38,10 @@ func Visible(count int, rowHeight Length, v Viewport) (int, int) {
 	(first, last)
 }
 
-// Rows writes a list named label of count rows, each rowHeight high, a
-// scroll container whose content is count * rowHeight high. Only the rows
-// of Visible at the list's viewport run row(i), under key(i); the node
-// says which row comes first, so a host places the rows at
-// First * rowHeight, and the offset the pass used (Offset), which a host
-// scrolls to when it is not its own. The viewport is (0, 0) until a host
-// reports one.
 func Rows[E, F, R](f mut Frame[E], label string, count int, rowHeight Length, key func(i int) Key, row func(i int) fails F needs R, at CallSite) fails F needs R {
 	try rowsKeeping(f, label, count, rowHeight, -1, key, row, at)
 }
 
-// RowsAreTheCutEach: a long keyed list of rows with a toggle each, under
-// drawn scrolls and resizes, adds at the end, drops of the first row and
-// toggles of rows on the screen: after each step the list on the test host
-// is the full list cut to the rows its viewport shows (shownRows), each
-// with its toggle as the model keeps it by key (a row that leaves the
-// rows written starts off when it returns), and the pass ran one row
-// function per row written: the work grows with the viewport, not with the
-// count (a list of 1,000 runs as few rows as one of 50).
 law RowsAreTheCutEach(seed int, steps int) {
 	let m = time.NewManual(0)
 	with context { Scheduler: m } {
@@ -77,12 +49,8 @@ law RowsAreTheCutEach(seed int, steps int) {
 	}
 }
 
-// roster is the state of the long-list app: its rows' keys, in order, and
-// the next key.
 type roster { items []int, next int }
 
-// rosterStep: 0 adds a row with the next key at the end; 1 drops the first
-// row, so every other row moves up one.
 func rosterStep(s roster, e int) Decision[roster, int] {
 	if e == 0 {
 		return Enter[roster]{Next: roster{items: s.items.Append(s.next), next: s.next + 1}}
@@ -107,10 +75,6 @@ func rosterMachine(n int) Machine[roster, int, int] {
 	Machine[roster, int, int]{Initial: roster{items: items, next: n}, Step: rosterStep, After: rosterTimer, Work: rosterWork, Exit: rosterExit}
 }
 
-// shownRows is the model of the rows a list writes, by brute force over
-// every row: row i is written when its box, grown by Overscan rows on each
-// side, overlaps the viewport [off, off+height) (an empty viewport at off
-// overlaps the boxes whose inside holds off).
 func shownRows(count int, rh float64, off float64, height float64) []int {
 	let mut out = []int{}
 	for i in 0..count {
@@ -202,22 +166,10 @@ func rowsFollow(seed int, steps int, m time.Manual) bool needs Scheduler {
 	true
 }
 
-// RowsKeeping is Rows that brings row keep into view when keep changed
-// since the last pass (GP1b: a list that follows its cursor): the offset
-// moves the least that shows the whole row, up to its top or down to its
-// bottom, and the node's Offset tells the host to scroll there. A scroll
-// of the host's after it stays, as long as keep stays, so a user can
-// scroll away from the cursor; a keep outside [0, count) brings nothing.
-// While the host has reported no height, the row's top is the offset.
 func RowsKeeping[E, F, R](f mut Frame[E], label string, count int, rowHeight Length, keep int, key func(i int) Key, row func(i int) fails F needs R, at CallSite) fails F needs R {
 	try rowsKeeping(f, label, count, rowHeight, keep, key, row, at)
 }
 
-// Keep is the offset of a list of rows of rowHeight at viewport v that
-// shows the whole of row keep, moving the least from v's offset: the
-// row's top when it starts above the viewport or the viewport is shorter
-// than a row or not reported, its bottom less the height when it ends
-// below, and v's offset otherwise. A height under 1 counts as 1.
 func Keep(keep int, rowHeight Length, v Viewport) Length {
 	let mut h = rowHeight
 	if h < 1.0 {
@@ -271,6 +223,4 @@ func rowsKeeping[E, F, R](f mut Frame[E], label string, count int, rowHeight Len
 	f.parent = m.parent
 }
 
-// ranRows is how many row functions of Rows the last pass ran: the work a
-// list costs, which grows with the viewport and not with the count.
 func ranRows[E](f mut Frame[E]) int { f.rowRuns }

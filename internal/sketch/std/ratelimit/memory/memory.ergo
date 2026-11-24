@@ -1,42 +1,19 @@
-// Package memory is a ratelimit.Limiter that keeps each key's state in the
-// process's memory (docs/spec/stdlib.md, ratelimit). Every copy of a
-// Limiter is the same limiter: the keys are in a sync.Ref, so tasks that
-// take at once see one state, and each take is one atomic step of its
-// key. A program whose limit must hold across processes uses a provider
-// over a shared store instead.
-//
-// Effect: RateLimiter's layerStoreMemory. Go control: a map under a mutex,
-// with x/time/rate's arithmetic per key.
-
 import ratelimit
 import sync
 import task
 import time
 
-// Limiter is the memory limiter of one rule. New makes one.
 type Limiter {
 	rule ratelimit.Rule,
 	keys sync.Ref[Map[string, entry]],
 } implements ratelimit.Limiter
 
-// entry is one key's state: seen is the time of its last grant, and a
-// take at an earlier time counts as one at seen. TokenBucket keeps in at
-// the time its bucket is full again, the theoretical arrival time of the
-// generic cell rate algorithm (GCRA): the bucket holds Capacity tokens
-// less one for each Every from now to at. FixedWindow keeps in at the
-// start of the key's window and in used the tokens granted in it.
-// SlidingWindow keeps in log the grants of the last Window, oldest first.
 type entry { seen time.Time, at time.Time, used int, log []slot }
 
-// slot is one grant of a sliding window: when, and how many tokens.
 type slot { at time.Time, cost int }
 
-// outcome is what one step of a key decided.
 type outcome = granted{Remaining int} | refused{RetryAfter duration}
 
-// New is an empty limiter of rule: every key starts with its whole limit.
-// It fails BadRule when rule's limit is below one or its time is not
-// above zero.
 func New(rule ratelimit.Rule) Limiter fails ratelimit.BadRule {
 	Limiter{rule: try ratelimit.Check(rule), keys: sync.NewRef(Map[string, entry]{})}
 }
@@ -47,8 +24,6 @@ let onFixedWindow = context fails ratelimit.BadRule { ratelimit.Limiter: try New
 
 let onSlidingWindow = context fails ratelimit.BadRule { ratelimit.Limiter: try New(ratelimit.SlidingWindow{Limit: 3, Window: 1s}) }
 
-// TakeAt grants cost tokens of key at now, or fails Limited with the
-// exact wait from now. A refused take stores nothing.
 func TakeAt(l Limiter, key string, cost int, now time.Time) ratelimit.Grant fails ratelimit.Limited | ratelimit.BadCost {
 	let limit = ratelimit.LimitOf(l.rule)
 	if cost < 1 || cost > limit {
@@ -85,8 +60,6 @@ func TakeAt(l Limiter, key string, cost int, now time.Time) ratelimit.Grant fail
 	}
 }
 
-// step is one take of cost tokens at now from a key in state e, by rule:
-// what it decided and the key's next state.
 func step(rule ratelimit.Rule, e entry, now time.Time, cost int) (outcome, entry) {
 	match rule {
 	case ratelimit.TokenBucket as b:
@@ -98,10 +71,6 @@ func step(rule ratelimit.Rule, e entry, now time.Time, cost int) (outcome, entry
 	}
 }
 
-// bucket is a take from a token bucket by GCRA: the take moves the time
-// the bucket is full again by cost tokens' time, from now when it is full
-// already. The bucket has room when that time is at most Capacity tokens'
-// time from now.
 func bucket(capacity int, every duration, e entry, now time.Time, cost int) (outcome, entry) {
 	let base = if e.at.After(now) { e.at } else { now }
 	let next = base.Add(time.Times(every, cost))
@@ -113,8 +82,6 @@ func bucket(capacity int, every duration, e entry, now time.Time, cost int) (out
 	(granted{Remaining: time.Count(room-ahead, every)}, entry{seen: now, at: next, used: 0, log: e.log})
 }
 
-// window is a take from a fixed window: a window that has ended starts
-// again at now, with nothing used.
 func window(limit int, width duration, e entry, now time.Time, cost int) (outcome, entry) {
 	let fresh = now.Sub(e.at) >= width
 	let start = if fresh { now } else { e.at }
@@ -125,9 +92,6 @@ func window(limit int, width duration, e entry, now time.Time, cost int) (outcom
 	(granted{Remaining: limit - used - cost}, entry{seen: now, at: start, used: used + cost, log: e.log})
 }
 
-// sliding is a take from a sliding window: the grants of the last width,
-// with cost, are at most limit. A refused take waits until enough of the
-// oldest grants leave the window.
 func sliding(limit int, width duration, e entry, now time.Time, cost int) (outcome, entry) {
 	let mut first = 0
 	for first < len(e.log) && now.Sub(e.log[first].at) >= width {
@@ -151,16 +115,10 @@ func sliding(limit int, width duration, e entry, now time.Time, cost int) (outco
 	(refused{RetryAfter: width - now.Sub(e.log[i-1].at)}, e)
 }
 
-// mgrant is one grant of the model of AgreesWithTheModel: the key, the
-// time since the start, and the cost.
 type mgrant { key int, at duration, cost int }
 
-// level is a token bucket of the model: whole tokens, and the time spent
-// toward the next one.
 type level { tokens int, since duration }
 
-// fill is lv after d: one token back for each Every, up to Capacity, and
-// a full bucket spends no time toward a token it cannot hold.
 func fill(b ratelimit.TokenBucket, lv level, d duration) level {
 	let total = lv.since + d
 	let n = time.Count(total, b.Every)
@@ -170,9 +128,6 @@ func fill(b ratelimit.TokenBucket, lv level, d duration) level {
 	level{tokens: lv.tokens + n, since: total - time.Times(b.Every, n)}
 }
 
-// model is what a take of cost tokens of key at now decides, by rule's
-// definition over every grant before it: a fold of the grants, where the
-// providers keep one state per key.
 func model(rule ratelimit.Rule, grants []mgrant, key int, now duration, cost int) outcome {
 	match rule {
 	case ratelimit.TokenBucket as b:
@@ -213,8 +168,6 @@ func model(rule ratelimit.Rule, grants []mgrant, key int, now duration, cost int
 		}
 		refused{RetryAfter: f.Window - (now - start)}
 	case ratelimit.SlidingWindow as s:
-		// The cost of the grants later than after in the window that
-		// ends at u.
 		let inWindow = func(u duration, after duration) int {
 			let mut n = 0
 			for g in grants {
@@ -227,8 +180,6 @@ func model(rule ratelimit.Rule, grants []mgrant, key int, now duration, cost int
 		if inWindow(now, -1ns)+cost <= s.Limit {
 			return granted{Remaining: s.Limit - inWindow(now, -1ns) - cost}
 		}
-		// The first grant whose leaving, with the grants before it, makes
-		// room.
 		for g in grants {
 			if g.key == key && now-g.at < s.Window && inWindow(now, g.at)+cost <= s.Limit {
 				return refused{RetryAfter: g.at + s.Window - now}
@@ -238,11 +189,6 @@ func model(rule ratelimit.Rule, grants []mgrant, key int, now duration, cost int
 	}
 }
 
-// AgreesWithTheModel: over a script of takes and waits drawn from seed,
-// on two keys and a rule of each algorithm, every take is granted with
-// the Remaining the model gives, or refused with its RetryAfter, or fails
-// BadCost when its cost is outside 1..Limit. The script waits by drawn
-// times and by the RetryAfter last told, and one nanosecond less.
 law AgreesWithTheModel(seed int64) {
 	let mut s = seed
 	let draw = func(n int) int {
@@ -312,10 +258,6 @@ law AgreesWithTheModel(seed int64) {
 	true
 }
 
-// WaitSleepsTheRetryAfter: ratelimit.Wait on a bucket of one token that
-// a take emptied sleeps one token's time, Every, and is granted then, not
-// before. Advance first waits until the task waits (stdlib.md, time 6:
-// Advance settles), so no loop reads Sleepers.
 law WaitSleepsTheRetryAfter(n int) {
 	let d = time.Times(1ns, 2+((n%1000)+1000)%1000)
 	let l = New(ratelimit.TokenBucket{Capacity: 1, Every: d}) catch {
@@ -341,9 +283,6 @@ law WaitSleepsTheRetryAfter(n int) {
 	}
 }
 
-// LateTakeCountsAsTheLastGrant: a take at a time before the key's last
-// grant is decided as one at that grant's time, and its RetryAfter counts
-// from its own time.
 law LateTakeCountsAsTheLastGrant(seed int64, back int) {
 	let rules = []ratelimit.Rule{ratelimit.TokenBucket{Capacity: 2, Every: 10ms}, ratelimit.FixedWindow{Limit: 2, Window: 20ms}, ratelimit.SlidingWindow{Limit: 2, Window: 20ms}}
 	let t = time.Unix(seed%1000000, 0)

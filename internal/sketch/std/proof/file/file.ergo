@@ -1,28 +1,3 @@
-// Package file is a proof.Store kept in a file of the host, so its proofs
-// outlive the process (docs/spec/stdlib.md, proof). The file is a log of
-// the changes, one line each, appended before any caller sees the
-// outcome: Open replays them with proof.Apply, a pure function of the
-// state and the change, so the replay reaches the state the store had. A
-// change the store refused (a Conflict, an Unknown, an Expired, a Spent,
-// a TooManyAttempts) is not kept; a Wrong is, as it spends an attempt.
-//
-// The lines are tab-separated fields: `iss "id" DIGEST SEC NSEC ATTEMPTS`,
-// `red "id" DIGEST SEC NSEC` and `clm "key" SEC NSEC SEC NSEC`, an ID and
-// a key quoted by strconv.Quote and a digest in hex. The log holds
-// digests, never codes. A crash inside an append can leave a part of the
-// last line: Open drops it and writes the log back without it. A whole
-// line that is not a change is a broken log, and Open fails naming it.
-//
-// One task at a time changes the store: each change takes the store's
-// lock (a queue.Queue of one slot), applies it, and appends its line. A
-// failed append leaves the state ahead of the log, so the store refuses
-// every later call with Failed until it is opened again. One process
-// opens the file at a time. The log is not compacted yet: spent and
-// expired proofs and ended claims stay in it.
-//
-// Effect: yielded/auth's proof store over a managed table. Go control: a
-// table of hashed codes, or an append-only log replayed at start.
-
 import fs
 import fstest
 import proof
@@ -33,7 +8,6 @@ import strings
 import sync
 import time
 
-// Store is a file store. Open makes one.
 type Store {
 	path   string,
 	files  fs.Files,
@@ -43,10 +17,6 @@ type Store {
 	lock   queue.Queue[int],
 } implements proof.Store
 
-// Open is the store of the log at path, read with files and written with
-// writes: an empty store when there is no file there yet. It fails when
-// the log cannot be read, when a whole line of it is not a change, and
-// when it cannot drop a cut last line.
 func Open(files fs.Files, writes fs.Writes, path string) Store fails proof.Failed {
 	let text = files.ReadFile(path) catch {
 	case fs.NotFound:
@@ -82,13 +52,8 @@ func Open(files fs.Files, writes fs.Writes, path string) Store fails proof.Faile
 	Store{path: path, files: files, writes: writes, state: sync.NewRef(s), broken: sync.NewRef(false), lock: queue.New[int](1)}
 }
 
-// onMemoryDisk is the context proof.Store's laws run Store under
-// (types.md, Laws 10): each case opens a fresh log on its own
-// fstest.Memory disk.
 let onMemoryDisk = context { proof.Store: openOnMemory() }
 
-// openOnMemory is the store Open gives for a log not yet on a fresh
-// memory disk, which it reads as empty: such an Open does not fail.
 func openOnMemory() Store {
 	let disk = fstest.NewMemory()
 	Open(disk, disk, "proofs.log") catch {
@@ -97,8 +62,6 @@ func openOnMemory() Store {
 	}
 }
 
-// apply runs op under the lock: it applies op to the state, and appends
-// op's line when the state changed.
 func apply(s Store, op proof.Op) proof.Outcome fails proof.Failed {
 	s.lock.Push(0) catch {
 	case queue.Closed:
@@ -113,7 +76,6 @@ func apply(s Store, op proof.Op) proof.Outcome fails proof.Failed {
 	o
 }
 
-// unlock lets the next change run.
 func unlock(s Store) {
 	let _ = s.lock.Pop() catch {
 	case queue.Closed:
@@ -121,7 +83,6 @@ func unlock(s Store) {
 	}
 }
 
-// step is apply's work, under the lock.
 func step(s Store, op proof.Op) proof.Outcome fails proof.Failed {
 	if s.broken.Get() {
 		return proof.Failed{Reason: "\(s.path): a write failed; open the store again"}
@@ -146,7 +107,6 @@ func step(s Store, op proof.Op) proof.Outcome fails proof.Failed {
 	o
 }
 
-// Issue keeps a proof under id.
 func Issue(s Store, id string, d proof.Digest, expires time.Time, attempts int) fails proof.Conflict | proof.Failed {
 	match try apply(s, proof.IssueOp{ID: id, Digest: d, Expires: expires, Attempts: attempts}) {
 	case proof.Refused:
@@ -155,7 +115,6 @@ func Issue(s Store, id string, d proof.Digest, expires time.Time, attempts int) 
 	}
 }
 
-// Redeem spends the proof under id.
 func Redeem(s Store, id string, d proof.Digest, now time.Time) fails proof.Unknown | proof.Expired | proof.Spent | proof.TooManyAttempts | proof.Wrong | proof.Failed {
 	match try apply(s, proof.RedeemOp{ID: id, Digest: d, Now: now}) {
 	case proof.Redeemed:
@@ -174,7 +133,6 @@ func Redeem(s Store, id string, d proof.Digest, now time.Time) fails proof.Unkno
 	}
 }
 
-// Claim marks key used until until.
 func Claim(s Store, key string, until time.Time, now time.Time) fails proof.Spent | proof.Failed {
 	match try apply(s, proof.ClaimOp{Key: key, Until: until, Now: now}) {
 	case proof.Used:
@@ -183,16 +141,8 @@ func Claim(s Store, key string, until time.Time, now time.Time) fails proof.Spen
 	}
 }
 
-// script is one step of a FileIsMemory script: wait Wait seconds, then
-// issue, redeem (with the right code or a wrong one) or claim, or open the
-// file store again.
 type script = issue{Pick int, Wait int} | redeem{Pick int, Right bool, Wait int} | claim{Pick int, Wait int} | reopen{}
 
-// FileIsMemory: a file store answers a generated script of issues,
-// redeems, claims and reopens as a memory store does, answer by answer;
-// and so does the store a reopen gives after a crash cut its last append
-// (torn, a part of a line with no line feed), down to the nanosecond of an
-// expiry.
 law FileIsMemory(steps []script, torn string) {
 	let disk = fstest.NewMemory()
 	let want = memory.New()
@@ -254,12 +204,8 @@ law FileIsMemory(steps []script, torn string) {
 	true
 }
 
-// later is t plus sec seconds, with no monotonic reading, as a time read
-// back from the log is: == of two outcomes compares it.
 func later(t time.Time, sec int) time.Time { time.Unix(time.UnixSeconds(t) + int64(((sec%20)+20)%20), time.Nanosecond(t) + 1000) }
 
-// issued is whether s kept a proof of code 123456 under id for 30 seconds
-// and two wrong codes, or found it a Conflict.
 func issued(s proof.Store, id string, now time.Time) bool fails proof.Failed {
 	try s.Issue(id, proof.DigestOf("p", "123456"), now.Add(30s), 2) catch {
 	case proof.Conflict:
@@ -268,8 +214,6 @@ func issued(s proof.Store, id string, now time.Time) bool fails proof.Failed {
 	true
 }
 
-// redeemed is the answer of a redeem, as a number: 0 redeemed, 1 Unknown,
-// 2 Expired, 3 Spent, 4 TooManyAttempts, 10 and up Wrong with Left.
 func redeemed(s proof.Store, id string, d proof.Digest, now time.Time) int fails proof.Failed {
 	try s.Redeem(id, d, now) catch {
 	case proof.Unknown:
@@ -286,7 +230,6 @@ func redeemed(s proof.Store, id string, d proof.Digest, now time.Time) int fails
 	0
 }
 
-// claimed is whether s claimed key for 40 seconds, or found it Spent.
 func claimed(s proof.Store, key string, now time.Time) bool fails proof.Failed {
 	try s.Claim(key, now.Add(40s), now) catch {
 	case proof.Spent:
@@ -295,8 +238,6 @@ func claimed(s proof.Store, key string, now time.Time) bool fails proof.Failed {
 	true
 }
 
-// OpenRefusesABrokenLine: a whole line that is not a change, after good
-// ones, makes Open fail.
 law OpenRefusesABrokenLine(id string, line string) {
 	let disk = fstest.NewMemory()
 	let s = try Open(disk, disk, "proofs.log")
@@ -312,8 +253,6 @@ law OpenRefusesABrokenLine(id string, line string) {
 	false
 }
 
-// LogHoldsNoCode: the log of a store that issued a proof holds the
-// code's digest and never the code.
 law LogHoldsNoCode(code string) {
 	let secret = "code:" + code
 	let d = proof.DigestOf("p", secret)
@@ -327,10 +266,8 @@ law LogHoldsNoCode(code string) {
 	!strings.Contains(log, secret) && strings.Contains(log, proof.DigestText(d))
 }
 
-// timeText is the two fields of t.
 func timeText(t time.Time) string { "\(time.UnixSeconds(t))\t\(time.Nanosecond(t))" }
 
-// lineOf is the log line of op, with its line feed.
 func lineOf(op proof.Op) string {
 	match op {
 	case proof.IssueOp as i:
@@ -342,7 +279,6 @@ func lineOf(op proof.Op) string {
 	}
 }
 
-// opOf is the change of line, the n-th of the log at path.
 func opOf(path string, n int, line string) proof.Op fails proof.Failed {
 	let f = strings.Split(line, "\t")
 	let bad = proof.Failed{Reason: "\(path):\(n): not a change"}
@@ -358,7 +294,6 @@ func opOf(path string, n int, line string) proof.Op fails proof.Failed {
 	}
 }
 
-// digestOf is the digest of a field, or bad.
 func digestOf(field string, bad proof.Failed) proof.Digest fails proof.Failed {
 	proof.ParseDigest(field) catch {
 	case proof.BadDigest:
@@ -366,7 +301,6 @@ func digestOf(field string, bad proof.Failed) proof.Digest fails proof.Failed {
 	}
 }
 
-// intOf is the number of a field, or bad.
 func intOf(field string, bad proof.Failed) int fails proof.Failed {
 	strconv.Atoi(field) catch {
 	case strconv.Malformed, strconv.OutOfRange:
@@ -374,12 +308,10 @@ func intOf(field string, bad proof.Failed) int fails proof.Failed {
 	}
 }
 
-// timeOf is the time of two fields, or bad.
 func timeOf(sec string, nsec string, bad proof.Failed) time.Time fails proof.Failed {
 	time.Unix(int64(try intOf(sec, bad)), int64(try intOf(nsec, bad)))
 }
 
-// unquote is the text of a quoted field, or bad.
 func unquote(field string, bad proof.Failed) string fails proof.Failed {
 	strconv.Unquote(field) catch {
 	case strconv.Malformed:

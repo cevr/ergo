@@ -1,18 +1,7 @@
-// The host's provider: a pool over Go's database/sql (runtime/v1/sql).
-// Open lists Ambient in its row, as every host constructor does, so only
-// the program's entry chooses the database; a test binds sqltest.Script.
-
 import time
 
-// Host is the host's DB: a database/sql pool, and the Dialect that reads
-// its driver's errors. Only Open makes one.
-// law-exempt: the host's database; Transaction's laws hold over sqltest.Script, and runtime/v1/sql TestHostSendsTheTransaction holds this provider's calls against a fake driver.
 type Host { p pool, dialect Dialect } implements DB
 
-// Open is the pool of the database/sql driver named driver at dsn, its
-// errors read by dialect. It pings the database once, so a database that
-// cannot be reached fails here. The program links the driver: a name no
-// linked driver registered is Other.
 func Open(driver string, dsn string, dialect Dialect) Host fails Unique | Serialization | Deadlock | Timeout | Closed | Other needs Ambient {
 	let p = hostOpen(driver, dsn) catch {
 	case hostFailure as e:
@@ -45,10 +34,6 @@ func Begin(h Host) Conn fails Serialization | Deadlock | Timeout | Closed | Othe
 	hostTx{Host: h, Id: id}
 }
 
-// hostTx is a transaction of the host's pool, on one connection, by its
-// id in the pool. A stop
-// of the task that began it rolls it back (database/sql cancels it with
-// the task's Go context).
 type hostTx { Host Host, Id int64 } implements Conn
 
 func Exec(t hostTx, stmt string, args []Value) Result fails Unique | Serialization | Deadlock | Timeout | Closed | Other {
@@ -82,7 +67,6 @@ func Release(t hostTx, name string) fails Timeout | Closed | Other { try savepoi
 
 func RollbackTo(t hostTx, name string) fails Timeout | Closed | Other { try savepointLine(t, "ROLLBACK TO SAVEPOINT "+name) }
 
-// savepointLine runs a savepoint statement on t's connection.
 func savepointLine(t hostTx, stmt string) fails Timeout | Closed | Other {
 	let _ = hostTxExec(t.Host.p, t.Id, stmt, []hostArg{}) catch {
 	case hostFailure as e:
@@ -90,8 +74,6 @@ func savepointLine(t hostTx, stmt string) fails Timeout | Closed | Other {
 	}
 }
 
-// read is e as a failure: Closed when the handle had ended, else the
-// dialect's reading of it.
 func read(d Dialect, e hostFailure) Failure {
 	if e.Closed {
 		return Closed{Message: e.Message}
@@ -99,8 +81,6 @@ func read(d Dialect, e hostFailure) Failure {
 	d.Classify(HostError{Code: e.Code, Constraint: e.Constraint, Message: e.Message})
 }
 
-// raise fails with f, within a statement's failures. NoRows, which a
-// statement does not give, is Other.
 func raise[T](f Failure) T fails Unique | Serialization | Deadlock | Timeout | Closed | Other {
 	match f {
 	case Unique as x:
@@ -120,7 +100,6 @@ func raise[T](f Failure) T fails Unique | Serialization | Deadlock | Timeout | C
 	}
 }
 
-// control fails with f, within the failures of a transaction's control.
 func control[T](f Failure) T fails Timeout | Closed | Other {
 	match f {
 	case Timeout as x:
@@ -140,7 +119,6 @@ func control[T](f Failure) T fails Timeout | Closed | Other {
 	}
 }
 
-// toHost is args as the host's records.
 func toHost(args []Value) []hostArg {
 	let mut out = []hostArg{}
 	for a in args {
@@ -165,7 +143,6 @@ func toHost(args []Value) []hostArg {
 	out
 }
 
-// fromHost is the rows of r.
 func fromHost(r hostResult) []Row {
 	let width = len(r.Columns)
 	let mut rows = []Row{}
@@ -183,7 +160,6 @@ func fromHost(r hostResult) []Row {
 	rows
 }
 
-// value is h as a Value.
 func value(h hostArg) Value {
 	match h.Kind {
 	case 1:
@@ -203,16 +179,12 @@ func value(h hostArg) Value {
 	}
 }
 
-// The host's records and handles (runtime/v1/sql).
-
 extern go ergo.local/prototype/runtime/v1/sql.SQLArg type hostArg { Kind int, N int64, F float64, B bool, S string, Data []byte, Sec int64, Nsec int64 }
 
 extern go ergo.local/prototype/runtime/v1/sql.SQLResult type hostResult { Columns []string, Cells []hostArg, Affected int64 }
 
 extern go ergo.local/prototype/runtime/v1/sql.SQLHostError type hostFailure { Code string, Constraint string, Message string, Closed bool }
 
-// pool is a database/sql pool.
-// law-exempt: the host's handle; Host's laws are Transaction's.
 extern go ergo.local/prototype/runtime/v1/sql.SQLPool type pool {
 	hostPool(),
 }

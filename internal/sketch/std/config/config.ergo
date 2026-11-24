@@ -1,22 +1,3 @@
-// Package config reads a program's configuration, typed, from layered
-// sources, and holds its secrets (docs/spec/stdlib.md, config).
-//
-// Effect's Config and ConfigProvider have this purpose: describe the
-// configuration a program needs, read it from the environment, files and
-// the command line with defaults, and fail with the key and the reason
-// when it is wrong. Ergo takes the purpose, not the shape: the
-// configuration is the program's own record, read by its derived codec
-// (types.md, Codecs), so there is no Config.string/Config.integer builder
-// per key, no Schema class and no ConfigProvider layer. The sources are
-// one capability, Config, that a context binds: the host's environment and
-// files in main, a Memory in a test.
-//
-// Layering is fixed, highest first: the flags the command line gave, the
-// environment, the files in their order, the stated defaults (Load; law
-// HigherLayerWins). A key no layer has fails WireMissingField, unless its
-// field is a json.Optional, and a value of the wrong kind fails
-// WireWrongKind whose Path names the key and the source.
-
 import fs
 import maps
 import os
@@ -26,28 +7,15 @@ import json
 import toml
 import utf8
 
-// Variable is one variable of the environment.
 type Variable { Name string, Text string }
 
-// Unreadable is a file that is there and cannot be read: a directory, a
-// file the process may not read, or another failure of the host, whose
-// text is Reason.
 type Unreadable { Path string, Reason string }
 
-// Config is the configuration's sources: the environment and the files.
 type Config {
-	// Lookup is the variable name: None when it is unset, Some("") when it
-	// is set to the empty string.
 	Lookup(name string) Option[string],
-	// Environ is every variable whose name starts with prefix, sorted by
-	// name.
 	Environ(prefix string) []Variable,
-	// ReadFile is the text of the file at path, or None when nothing is
-	// there: a configuration file is optional.
 	ReadFile(path string) Option[string] fails Unreadable,
 
-	// EnvironAgreesWithLookup: Environ lists a variable exactly when
-	// Lookup finds it, with Lookup's text, in name order.
 	law EnvironAgreesWithLookup(name string) {
 		let vars = Environ(name)
 		let mut sorted = true
@@ -67,7 +35,6 @@ type Config {
 			sorted && !listed
 		}
 	},
-	// ReadIsRepeatable: two reads of one path agree.
 	law ReadIsRepeatable(path string) {
 		let first = ReadFile(path) catch {
 		case Unreadable as u:
@@ -85,8 +52,6 @@ type Config {
 	},
 }
 
-// RoundTripsThroughFiles: a configuration record written as a JSON file
-// (json.Encode) or a TOML file (toml.Encode) loads back as itself.
 law RoundTripsThroughFiles(v settings) {
 	let mut texts = utf8.ValidString(v.Name) && utf8.ValidString(v.Server.Host)
 	for t in v.Tags {
@@ -116,7 +81,6 @@ type volume = quiet | loud
 
 type settings { Name string, Port int, Ratio float64, Tags []string, Server server, Volume volume }
 
-// loadSettings is the settings Load reads from the one file at path.
 func loadSettings(path string, format Format) Option[settings] needs Config {
 	let spec = Spec{Prefix: "", Flags: NoFlags(), Files: []File{File{Path: path, Format: format}}, Defaults: NoDefaults()}
 	let v = Load[settings](spec) catch {
@@ -126,25 +90,16 @@ func loadSettings(path string, format Format) Option[settings] needs Config {
 	Some{Value: v}
 }
 
-// Host is the host's Config provider: its environment and its files. It
-// holds the functions NewHost built over os's and fs's own hosts, which
-// own those bodies, as code.HostFiles does: building one needs Ambient,
-// and using one hands no os.Host or fs.Host out, so its functions need no
-// Ambient (stdlib.md, Host packages; TestStdHostProvidersHaveAuthority).
-// Its unexported fields give this package the construction authority.
 type Host {
 	lookup   func(name string) Option[string],
 	environ  func(prefix string) []Variable,
 	readFile func(path string) Option[string] fails Unreadable,
 } implements Config
 
-// NewHost is the host's Config provider. It needs Ambient: only code whose
-// row holds the authority to choose the host makes one.
 func NewHost() Host needs Ambient {
 	hostOver(os.NewHost(), fs.NewHost())
 }
 
-// hostOver keeps the host providers behind Config's operations.
 func hostOver(env os.Host, files fs.Host) Host {
 	Host{
 		lookup: func(name string) Option[string] { os.Getenv(env, name) },
@@ -153,28 +108,18 @@ func hostOver(env os.Host, files fs.Host) Host {
 	}
 }
 
-// testHost builds Host from the providers that take the test runner's
-// authority rather than the process's Ambient.
 func testHost() Host needs TestAmbient {
 	hostOver(os.NewTestHost(), fs.NewTestHost())
 }
 
-// onTestHost is the context Config's laws run Host under (types.md, Laws
-// 10).
 let onTestHost = context needs TestAmbient { Config: testHost() }
 
-// Lookup is the host's variable name, as os.Getenv reads it.
 func Lookup(h Host, name string) Option[string] { h.lookup(name) }
 
-// Environ is the host's variables that start with prefix, by name: the
-// variables of os.Environ, which owns the host's environment (one body
-// has one Ergo owner, TestStdBindsNoForeignBody).
 func Environ(h Host, prefix string) []Variable { h.environ(prefix) }
 
-// ReadFile is the host's file at path: None when nothing is there.
 func ReadFile(h Host, path string) Option[string] fails Unreadable { try h.readFile(path) }
 
-// environOf is every variable whose name starts with prefix, ordered by name.
 func environOf(env Map[string, string], prefix string) []Variable {
 	let mut names = []string{}
 	for name, _ in env {
@@ -189,7 +134,6 @@ func environOf(env Map[string, string], prefix string) []Variable {
 	out
 }
 
-// readFileOn is ReadFile on the host files.
 func readFileOn(files fs.Host, path string) Option[string] fails Unreadable {
 	let text = fs.ReadFile(files, path) catch {
 	case fs.NotFound:
@@ -202,24 +146,16 @@ func readFileOn(files fs.Host, path string) Option[string] fails Unreadable {
 	Some{Value: text}
 }
 
-// Memory is a Config provider for tests: Env is the environment and Files
-// the files by path. It reaches nothing of the host, and a file it has is
-// never Unreadable.
 type Memory { Env Map[string, string], Files Map[string, string] } implements Config
 
-// NewMemory is a Memory over env and files: Config's builder, so a law
-// over a generated Config reads a generated Memory.
 func NewMemory(env Map[string, string], files Map[string, string]) Memory {
 	Memory{Env: env, Files: files}
 }
 
-// Lookup is m's variable name.
 func Lookup(m Memory, name string) Option[string] { m.Env.Get(name) }
 
-// Environ is m's variables that start with prefix, by name.
 func Environ(m Memory, prefix string) []Variable {
 	environOf(m.Env, prefix)
 }
 
-// ReadFile is m's file at path, or None.
 func ReadFile(m Memory, path string) Option[string] fails Unreadable { m.Files.Get(path) }

@@ -1,7 +1,3 @@
-// The mcp.Transport law on stdio's Transport, over a text in memory and a
-// Recorder (io.NewInput, io.NewRecorder): no host is read or written, so the
-// context needs no authority.
-
 import mcp
 import io
 

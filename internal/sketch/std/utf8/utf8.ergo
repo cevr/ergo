@@ -1,76 +1,36 @@
-// Package utf8 reads and writes the UTF-8 sequences of text (docs/spec/
-// stdlib.md, strings and strconv). It is Go's unicode/utf8, bound through
-// import go as a user binds it (NP4f), but for three runtime/v1 bodies:
-// RuneText is Go's string(r) until PRIM, and DecodeRuneInString and
-// AppendRune until their import go form counts within 1.02 of the body
-// (std-go-share.txt names why).
-
 import go unicode
 import go unicode/utf8
 
-// RuneCount is the number of runes in s. Each byte of an invalid sequence
-// counts as one rune (U+FFFD), as in Go.
 func RuneCount(s string) int { utf8.RuneCountInString(s) }
 
-// Decoded is the first rune of a text and its size in bytes: Go's two
-// results of DecodeRuneInString as one record.
 extern go ergo.local/prototype/runtime/v1.Decoded type Decoded { Rune rune, Size int }
 
-// DecodeRuneInString is the first rune of s and its size in bytes. An
-// invalid byte is (U+FFFD, 1) and an empty s is (U+FFFD, 0), as in Go, so
-// a loop that moves on by Size always ends.
 extern go ergo.local/prototype/runtime/v1.UTF8DecodeRuneInString func DecodeRuneInString(s string) Decoded
 
-// RuneText is the UTF-8 text of r, Go's string(r); a rune that is not
-// valid (a surrogate, a negative rune, one past U+10FFFF) is "\uFFFD".
 func RuneText(r rune) string { r.RuneText() }
 
-// AppendRune is p with the UTF-8 bytes of r added at the end, as Go's
-// utf8.AppendRune; a rune that is not valid adds those of U+FFFD.
 extern go ergo.local/prototype/runtime/v1.UTF8AppendRune func AppendRune(p []byte, r rune) []byte
 
-// String is the text whose bytes are b, Go's string(b) (GX9, GX10): a
-// buffer an appender wrote, made text once.
 extern go ergo.local/prototype/runtime/v1.UTF8String func String(b []byte) string
 
-// ValidString reports whether s is all valid UTF-8.
 func ValidString(s string) bool { utf8.ValidString(s) }
 
-// ValidRune reports whether r can be written as UTF-8: not a surrogate,
-// not negative and at most U+10FFFF.
 func ValidRune(r rune) bool { utf8.ValidRune(r) }
 
-// RuneLen is the number of bytes of the UTF-8 text of r, or -1 when r is
-// not valid.
 func RuneLen(r rune) int { utf8.RuneLen(r) }
 
-// IsDigit reports whether r is a decimal digit (Unicode class Nd), as
-// Go's unicode.IsDigit: "٣" is a digit too.
 func IsDigit(r rune) bool { unicode.IsDigit(r) }
 
-// IsLetter reports whether r is a letter (Unicode category L), as Go's
-// unicode.IsLetter.
 func IsLetter(r rune) bool { unicode.IsLetter(r) }
 
-// IsSpace reports whether r is white space as Go's unicode.IsSpace
-// defines it: '\t', '\n', '\v', '\f', '\r', ' ', U+0085, U+00A0, and
-// the Unicode class Z beyond Latin-1.
 func IsSpace(r rune) bool { unicode.IsSpace(r) }
 
-// RuneCountAtMostLen: a rune takes at least one byte.
 law RuneCountAtMostLen(s string) { RuneCount(s) <= len(s) && RuneCount(s) >= 0 }
 
-// RuneCountOfConcat: joining two texts never adds runes; it may join a
-// split sequence into one.
 law RuneCountOfConcat(a string, b string) { RuneCount(a+b) <= RuneCount(a)+RuneCount(b) }
 
-// RuneCountAddsRune: a valid rune added at the end is one more rune; it
-// does not join a sequence before it, because its first byte is not a
-// continuation byte.
 law RuneCountAddsRune(s string) { RuneCount(s+"é") == RuneCount(s)+1 }
 
-// DecodeInvertsRuneText: decoding the text of a valid rune gives the rune
-// back, with its whole text as its size.
 law DecodeInvertsRuneText(r rune) {
 	if !ValidRune(r) {
 		return true
@@ -79,12 +39,8 @@ law DecodeInvertsRuneText(r rune) {
 	d.Rune == r && d.Size == RuneLen(r) && d.Size == len(RuneText(r))
 }
 
-// InvalidRuneTextIsReplacement: the text of a rune that is not valid is
-// U+FFFD.
 law InvalidRuneTextIsReplacement(r rune) { ValidRune(r) || RuneText(r) == "\uFFFD" }
 
-// DecodeMovesOn: a decode of a text that is not empty takes 1 to 4 of its
-// bytes, so a loop that moves on by Size ends.
 law DecodeMovesOn(s string) {
 	let d = DecodeRuneInString(s)
 	if len(s) == 0 {

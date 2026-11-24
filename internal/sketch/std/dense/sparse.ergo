@@ -1,18 +1,9 @@
 import maps
 
-// Sparse is a set of ids of K with constant-time Insert, Contains, Remove
-// and Clear, whose members are a dense list (Briggs and Torczon's sparse
-// set; Go's cmd/compile ssa.sparseSet; an ECS system's membership). The
-// members lie in insertion order until a Remove moves the last member into
-// the removed one's place. It is as long as the largest id inserted.
 type Sparse[K] { members []ID[K], at []uint32 }
 
-// NewSparse is an empty set.
 func NewSparse[K]() Sparse[K] { Sparse[K]{members: []ID[K]{}, at: []uint32{}} }
 
-// SparseAgreesWithSet: a run of up to 63 Insert, Remove and Clear over the
-// ids of a 16-row table, drawn from a seed, agrees with a Map: Contains of
-// every id, Size, and Members, which holds each member once.
 law SparseAgreesWithSet(seed int, count int) {
 	let n = (count%64 + 64) % 64
 	let mut x = (seed%2147483648 + 2147483648) % 2147483648
@@ -52,7 +43,6 @@ law SparseAgreesWithSet(seed int, count int) {
 	true
 }
 
-// filled is a table after a Put of each of xs, and the ids Put returned.
 func filled(xs []int) (Table[int], []ID[int]) {
 	let mut t = New[int]()
 	let mut ids = []ID[int]{}
@@ -62,7 +52,6 @@ func filled(xs []int) (Table[int], []ID[int]) {
 	(t, ids)
 }
 
-// Contains reports whether id is a member.
 func Contains[K](s Sparse[K], id ID[K]) bool {
 	let i = int(id.n)
 	if i >= len(s.at) {
@@ -72,7 +61,6 @@ func Contains[K](s Sparse[K], id ID[K]) bool {
 	k < len(s.members) && s.members[k] == id
 }
 
-// Insert makes id a member; a member stays as it is.
 func Insert[K](s mut Sparse[K], id ID[K]) {
 	if Contains(*s, id) {
 		return
@@ -85,7 +73,6 @@ func Insert[K](s mut Sparse[K], id ID[K]) {
 	s.members = s.members.Append(id)
 }
 
-// Remove makes id no member; an id that is none stays none.
 func Remove[K](s mut Sparse[K], id ID[K]) {
 	if !Contains(*s, id) {
 		return
@@ -97,11 +84,8 @@ func Remove[K](s mut Sparse[K], id ID[K]) {
 	s.members = s.members[0 : len(s.members)-1]
 }
 
-// Clear removes every member, in constant time.
 func Clear[K](s mut Sparse[K]) { s.members = s.members[0:0] }
 
-// Members is the members, in the order above: a window, no copy.
 func Members[K](s Sparse[K]) []ID[K] { s.members }
 
-// Size is the count of members.
 func Size[K](s Sparse[K]) int { len(s.members) }

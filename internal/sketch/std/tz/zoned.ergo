@@ -1,51 +1,25 @@
-// A zoned time: an instant seen on a zone's wall clock, its calendar
-// arithmetic, its formats and its RFC 9557 text.
-
 import civil
 import time
 
-// Zoned is the instant At seen in the zone Zone.
 type Zoned { At time.Time, Zone Zone }
 
-// Wall is the wall time z's zone shows at its instant.
 func Wall(z Zoned) civil.DateTime { Civil(z.Zone, z.At) }
 
-// Add moves z by the calendar period p on its wall clock: the wall date
-// moves by p (civil.Add, which clamps the day to the month), the wall time
-// of day stays, and the result is that wall time's Compatible instant in
-// the zone, so a wall time the zone skips moves forward by the gap.
-// Temporal's ZonedDateTime.add and Effect's DateTime.add on a Zoned do the
-// same.
 func Add(z Zoned, p civil.Period) Zoned {
 	let w = Wall(z)
 	let to = civil.DateTime{Date: civil.Add(w.Date, p), Time: w.Time}
 	Zoned{At: Compatible(Resolve(z.Zone, to)), Zone: z.Zone}
 }
 
-// AddDuration moves z by the exact duration d; its wall time moves by d
-// only when no change of the zone's offset lies between.
 func AddDuration(z Zoned, d duration) Zoned { Zoned{At: time.Add(z.At, d), Zone: z.Zone} }
 
-// parts is the text of z's zone fields.
 func parts(z Zoned) civil.ZoneParts {
 	let o = OffsetAt(z.Zone, z.At)
 	civil.ZoneParts{Offset: o.Seconds, Abbreviation: o.Abbreviation, Zone: Name(z.Zone)}
 }
 
-// FormatZoned is the text of z in f: its wall time, and its offset,
-// abbreviation and zone name where f has those fields.
 func FormatZoned(z Zoned, f civil.ZonedFormat) string { civil.FormatWithZone(Wall(z), parts(z), f) }
 
-// ParseZoned is the zoned time the text s writes in f, as strict as
-// civil.ParseDateTime, its zone loaded from the context's database:
-//
-//   - a zone name: that zone, and the text's offset, when it has one, must
-//     be the zone's at that time, and its abbreviation the zone's; with no
-//     offset, the wall time's Compatible instant, and a wall time the zone
-//     skips is refused;
-//   - an offset and no name: the fixed zone of that offset;
-//   - neither, or an abbreviation alone: refused, since an abbreviation
-//     names no one offset (CST is three).
 func ParseZoned(f civil.ZonedFormat, s string) Zoned fails civil.ParseError | UnknownZone needs Zones {
 	let x = try civil.ParseWithZone(f, s)
 	match x.Zone {
@@ -90,9 +64,6 @@ func ParseZoned(f civil.ZonedFormat, s string) Zoned fails civil.ParseError | Un
 	}
 }
 
-// ParseInstant is the instant the text s writes in f, read with the
-// offset the text holds; f has an offset and no zone name (a name is
-// ParseZoned's, which checks the offset against the zone).
 func ParseInstant(f civil.ZonedFormat, s string) time.Time fails civil.ParseError {
 	let x = try civil.ParseWithZone(f, s)
 	match x.Zone {
@@ -108,15 +79,11 @@ func ParseInstant(f civil.ZonedFormat, s string) time.Time fails civil.ParseErro
 	}
 }
 
-// instant is the instant of the wall time w read with offset seconds.
 func instant(w civil.DateTime, offset int) time.Time {
 	let u = civil.Instant(w)
 	time.Unix(time.UnixSeconds(u)-int64(offset), int64(time.Nanosecond(u)))
 }
 
-// zoneNamed is the zone name: a fixed offset's name (+05:30, as RFC 9557
-// writes an offset zone and FixedOffset names one) or a name of the
-// context's database.
 func zoneNamed(name string) Zone fails UnknownZone needs Zones {
 	if len(name) > 0 && (name[0] == '+' || name[0] == '-') {
 		let n = len(name)
@@ -148,19 +115,10 @@ func zoneNamed(name string) Zone fails UnknownZone needs Zones {
 
 func digitAt(s string, i int) bool { s[i] >= '0' && s[i] <= '9' }
 
-// Text is z as RFC 9557 writes it: 2027-03-14T03:30:00-04:00[America/Toronto],
-// with a fraction when the instant has one, and the offset's seconds when
-// it has them. Years are 0001 to 9999.
 func Text(z Zoned) string { FormatZoned(z, civil.RFC9557) }
 
-// ParseText is the zoned time of an RFC 9557 text as Text writes it: its
-// zone loaded from the context's database, and its offset the zone's at
-// that time (Temporal's offset: "reject"). A time zone name that is an
-// offset (+05:30) is that fixed zone.
 func ParseText(s string) Zoned fails civil.ParseError | UnknownZone needs Zones { try ParseZoned(civil.RFC9557, s) }
 
-// ZonedAddKeepsWall: away from a change of the zone's offset, Add moves
-// the wall date by the period and keeps the wall time of day.
 law ZonedAddKeepsWall(i int64, s int64, n int64) {
 	let z = anyZoned(i, s, 0, false)
 	let p = civil.Period{Years: 0, Months: int(within(n, -30, 30)), Weeks: 0, Days: int(within(n/61, -400, 400))}
@@ -175,8 +133,6 @@ law ZonedAddKeepsWall(i int64, s int64, n int64) {
 	ok
 }
 
-// anyZoned is a zoned time at the instant s names in the zone i names,
-// or, when fixed, in the fixed zone of an offset of up to 18 hours.
 func anyZoned(i int64, s int64, ns int64, fixed bool) Zoned {
 	let z = if fixed {
 		FixedOffset(int(within(i, -64800, 64800))) catch {
@@ -189,8 +145,6 @@ func anyZoned(i int64, s int64, ns int64, fixed bool) Zoned {
 	Zoned{At: anyInstant(s, ns), Zone: z}
 }
 
-// TextRoundTrips: ParseText reads Text's text back as the same instant in
-// a zone of the same name and the same offset at it.
 law TextRoundTrips(i int64, s int64, ns int64, fixed bool) {
 	let z = anyZoned(i, s, ns, fixed)
 	let mut ok = false
@@ -204,10 +158,8 @@ law TextRoundTrips(i int64, s int64, ns int64, fixed bool) {
 	ok
 }
 
-// lawZones is the laws' provider of Zones over std's IANA copy.
 type lawZones {} implements Zones
 
-// Load is the zone name of std's IANA copy, or UnknownZone.
 func Load(_ lawZones, name string) Zone fails UnknownZone {
 	let data = ianaZone(name)
 	if len(data) == 0 {
@@ -219,8 +171,6 @@ func Load(_ lawZones, name string) Zone fails UnknownZone {
 	}
 }
 
-// ParseTextChecksOffset: a text whose offset is not its zone's at that
-// time is refused, as Temporal's offset "reject" refuses it.
 law ParseTextChecksOffset(i int64, s int64, k int64) {
 	let z = anyZoned(i, s, 0, false)
 	let o = OffsetAt(z.Zone, z.At).Seconds
@@ -239,9 +189,6 @@ law ParseTextChecksOffset(i int64, s int64, k int64) {
 	ok
 }
 
-// ZonedFormatRoundTrips: a zoned format with seconds and an offset reads
-// back the instant it writes, and its offset; with a zone name and no
-// offset, the instant when the zone shows the wall time once.
 law ZonedFormatRoundTrips(i int64, s int64, k int64) {
 	let z = anyZoned(i, s, 0, false)
 	let patterns = []string{"yyyy-MM-dd HH:mm:ssXXX", "yyyy-MM-dd'T'HH:mm:ssxx", "EEE, d MMM yyyy HH:mm:ss Z", "yyyy-MM-dd HH:mm:ss XXX VV", "yyyy-MM-dd HH:mm:ss VV", "dd/MMM/yyyy:HH:mm:ss ZZZZZ z"}
@@ -269,8 +216,6 @@ law ZonedFormatRoundTrips(i int64, s int64, k int64) {
 	ok
 }
 
-// FormatZonedWritesTheZone: a zoned format writes the zone's offset,
-// abbreviation and name at the instant, and the wall time the zone shows.
 law FormatZonedWritesTheZone(i int64, s int64) {
 	let z = anyZoned(i, s, 0, false)
 	let f = civil.ZonedFields([]civil.Field{civil.OffsetField{Colon: true, Z: false}, civil.Literal{Text: " "}, civil.ZoneAbbreviation, civil.Literal{Text: " "}, civil.ZoneID}, civil.English()) catch {

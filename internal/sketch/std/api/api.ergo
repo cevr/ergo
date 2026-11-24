@@ -1,25 +1,10 @@
-// Package api is what the transports of an Api share (docs/spec/api.md;
-// docs/spec/stdlib.md, api): the Output of a command line and its Exit,
-// the kebab name of an operation, and Transport, a way to carry one call
-// and its outcome, with Agrees, which says the way loses nothing. The
-// generated packages of `ergo gen cli`, `mcp` and `rpc` use it, and
-// nothing here is closed to a package a user writes.
-
 import json
 import os
 import strings
 import sync
 
-// Output is what a command line prints: Out to standard output, Err to
-// standard error, and the exit status Code (0 for a value or the help).
 type Output { Out string, Err string, Code int }
 
-// ExitOf is the end of a command whose Output is o: nothing for status 0,
-// else the os.Exit of o's Code with o's Err as its message. A status
-// that is not an os.Code (1..125, 129..192), which os.Exit cannot carry,
-// is 1. An Output with no Err
-// (a failure answered as JSON on standard output) says where the answer
-// went.
 func ExitOf(o Output) fails os.Exit {
 	if o.Code == 0 {
 		return
@@ -34,7 +19,6 @@ func ExitOf(o Output) fails os.Exit {
 	os.Exit{Code: code, Message: strings.TrimSuffix(o.Err, "\n")}
 }
 
-// Exit ends a command with o: its Out on standard output, then ExitOf(o).
 func Exit(o Output) fails os.Exit needs Console {
 	if o.Out != "" {
 		Console.Println(strings.TrimSuffix(o.Out, "\n"))
@@ -42,8 +26,6 @@ func Exit(o Output) fails os.Exit needs Console {
 	try ExitOf(o)
 }
 
-// ExitAs is Exit for the program named program: an os.Exit's message
-// starts "program: ", as a command line names itself on standard error.
 func ExitAs(program string, o Output) fails os.Exit needs Console {
 	if o.Out != "" {
 		Console.Println(strings.TrimSuffix(o.Out, "\n"))
@@ -54,16 +36,10 @@ func ExitAs(program string, o Output) fails os.Exit needs Console {
 	}
 }
 
-// Shell is a shell a completion script is written for.
 type Shell = Bash{} | Zsh{} | Fish{}
 
-// Entry is one command of a completion: its name and its doc comment,
-// whose first line describes it.
 type Entry { Name string, Doc string }
 
-// Completion is the script that completes the first word of program's
-// command line in shell with the commands' names (zsh and fish show each
-// doc's first line beside its name).
 func Completion(program string, shell Shell, commands []Entry) string {
 	match shell {
 	case Bash:
@@ -87,7 +63,6 @@ func Completion(program string, shell Shell, commands []Entry) string {
 	}
 }
 
-// firstLine is s up to its first line break.
 func firstLine(s string) string {
 	let i = strings.Index(s, "\n")
 	if i < 0 {
@@ -96,8 +71,6 @@ func firstLine(s string) string {
 	s[0:i]
 }
 
-// CompletionNamesEachCommand: the script of every shell names each
-// command, and its line, in the commands' order.
 law CompletionNamesEachCommand(words []string, shell Shell) {
 	let mut commands = []Entry{}
 	for w in words {
@@ -115,8 +88,6 @@ law CompletionNamesEachCommand(words []string, shell Shell) {
 	!strings.Contains(text, "\nmore")
 }
 
-// ExitKeepsTheCode: a status of 0 ends with no failure, one of 1..125 or
-// 129..192 is the os.Exit of that code, and any other is 1.
 law ExitKeepsTheCode(o Output) {
 	let want = if o.Code >= 1 && o.Code <= 125 || o.Code >= 129 && o.Code <= 192 { o.Code } else if o.Code == 0 { 0 } else { 1 }
 	ExitOf(o) catch {
@@ -126,10 +97,6 @@ law ExitKeepsTheCode(o Output) {
 	want == 0
 }
 
-// Kebab is name in kebab case, the name an operation has on every
-// transport: a dash before an upper-case letter that follows a lower-case
-// letter or a digit, or that starts a word after an acronym, and every
-// letter lower case. So RunOf is run-of, ID is id and IDCard is id-card.
 func Kebab(name string) string {
 	let mut out = ""
 	for i in 0..len(name) {
@@ -149,8 +116,6 @@ func Kebab(name string) string {
 	out
 }
 
-// word is w's letters in lower case, with "x" added until it has two (a
-// one-letter word after another reads as an acronym: AB is ab).
 func word(w string) string {
 	let mut out = ""
 	for i in 0..len(w) {
@@ -167,9 +132,6 @@ func word(w string) string {
 	out
 }
 
-// KebabRoundTrips: the name an operation spells from words, each a capital
-// and at least one lower-case letter (RunOf), is those words joined by dashes in
-// Kebab (run-of), and Kebab is its own fixed point on that.
 law KebabRoundTrips(words []string) {
 	let mut name = ""
 	let mut parts = []string{}
@@ -182,21 +144,10 @@ law KebabRoundTrips(words []string) {
 	k == strings.Join(parts, "-") && Kebab(k) == k
 }
 
-// Transport carries one call its own way: Carry writes c as the transport
-// writes a request (an argument list, a tools/call line, an Effect RPC
-// request), reads it back with the transport's reader, hands it to
-// answer, writes answer's outcome as the transport does, and reads that
-// back. Delivery failures are in F, separate from the outcome O. An
-// omitted F is the empty row. Each generated package provides a Wire.
-// law-exempt: its rule compares wire values of its type parameters, and a law cannot encode them (no row of a law holds wired[C]); the function Agrees states it, each transport package's law Agrees runs it at its instance, and AgreesSeesTheLoss holds Agrees to tell a loss.
 type Transport[C wire, O wire, F] {
 	Carry(c C, answer own func(c C) O) O fails F,
 }
 
-// Agrees reports whether t carries c and o unchanged: the one call that
-// reaches answer is c, and Carry gives o without a delivery failure.
-// A transport package states it as its law Agrees, over the calls and
-// the outcomes its hub draws.
 func Agrees[C wire, O wire, F](t Transport[C, O, F], c C, o O) bool needs wired[C] | wired[O] {
 	let arrived = sync.NewRef[[]C]([]C{})
 	let got = t.Carry(c, func(x C) O {
@@ -210,11 +161,8 @@ func Agrees[C wire, O wire, F](t Transport[C, O, F], c C, o O) bool needs wired[
 	len(calls) == 1 && rpcText(calls[0]) == rpcText(c) && rpcText(got) == rpcText(o)
 }
 
-// rpcText is v's wire JSON: two values are one when their texts are.
 func rpcText[T wire](v T) string needs wired[T] { json.Encode(json.Codec[T]{MaxBytes: 0, MaxDepth: 0}, v) }
 
-// echo carries a call and its outcome as they are; dropping loses a
-// call's last byte. AgreesSeesTheLoss holds Agrees to tell them apart.
 type echo {} implements Transport[string, int]
 
 func Carry(t echo, c string, answer own func(c string) int) int { answer(c) }
@@ -229,8 +177,6 @@ func Carry(t dropping, c string, answer own func(c string) int) int {
 	}
 }
 
-// AgreesSeesTheLoss: a transport that carries the call as it is agrees,
-// and one that loses a byte of it does not.
 law AgreesSeesTheLoss(c string, o int) {
 	Agrees(echo, c, o) && !Agrees(dropping, c+"!", o)
 }

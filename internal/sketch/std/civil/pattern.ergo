@@ -1,57 +1,30 @@
-// The text front ends of a format: Unicode LDML pattern letters (date-fns
-// 2 and later, Luxon, Java, Swift) and Go's reference layout. Both give
-// the Field values of format.ergo and the same checks.
 
-
-// Pattern is the date and time format of the LDML pattern text, with
-// English names. Letters: y (year), yyyy (four digits), M MM (month), MMM
-// MMMM (its name), d dd (day), D DDD (day of the year), E EEE EEEE
-// (weekday name), YYYY and w ww (ISO week year and week), H HH (hour
-// 0-23), h hh (hour 1-12), a (AM or PM), m mm, s ss, S to SSSSSSSSS
-// (fraction). Text in single quotes is literal ('' is a quote); any other
-// byte that is not an ASCII letter is literal. Refused by name, each with
-// a hint: yy (a two-digit year needs a pivot: build it with Fields), YYYY
-// without w (the ISO week year; write yyyy), D beside M (the day of the
-// year; write d), and the offset and zone letters (a zone's format is
-// tz's).
 func Pattern(text string) DateTimeFormat fails BadPattern {
 	let (fields, at) = try patternFields(text, false)
 	let _ = try checkFields(fields, at, English(), true, false, text)
 	DateTimeFormat{fields: fields, names: English()}
 }
 
-// DatePattern is the date format of the LDML pattern text: Pattern's
-// letters without the time of day's.
 func DatePattern(text string) DateFormat fails BadPattern {
 	let (fields, at) = try patternFields(text, false)
 	let _ = try checkFields(fields, at, English(), false, false, text)
 	DateFormat{fields: fields, names: English()}
 }
 
-// FromLayout is the date and time format of Go's reference layout text,
-// read as Go's time package reads a layout: 2006, 01, 1, Jan, January,
-// 02, 2, _2, 002, __2, Mon, Monday, 15, 03, 3, 04, 4, 05, 5, PM, .000 or
-// ,000 and .999 (any count), and literal text between. Refused, each with
-// a hint: 06 (a two-digit year needs a pivot), pm, ,999, and the zone
-// elements (MST, -0700, Z07:00 and their kin: a zone's format is tz's).
 func FromLayout(text string) DateTimeFormat fails BadPattern {
 	let (fields, at) = try layoutFields(text, false)
 	let _ = try checkFields(fields, at, English(), true, false, text)
 	DateTimeFormat{fields: fields, names: English()}
 }
 
-// DateLayout is the date format of Go's reference layout text.
 func DateLayout(text string) DateFormat fails BadPattern {
 	let (fields, at) = try layoutFields(text, false)
 	let _ = try checkFields(fields, at, English(), false, false, text)
 	DateFormat{fields: fields, names: English()}
 }
 
-// token is one run of a pattern: a letter repeated count times at at, or
-// a literal text (letter 0).
 type token { letter byte, count int, at int, text string }
 
-// tokens splits an LDML pattern into letter runs and literal text.
 func tokens(text string) []token fails BadPattern {
 	let mut out = []token{}
 	let mut i = 0
@@ -102,8 +75,6 @@ func tokens(text string) []token fails BadPattern {
 	out
 }
 
-// patternFields is the fields of an LDML pattern and where each began;
-// adjacent literal text is one Literal.
 func patternFields(text string, zoned bool) ([]Field, []int) fails BadPattern {
 	let ts = try tokens(text)
 	let mut week = false
@@ -139,7 +110,6 @@ func patternFields(text string, zoned bool) ([]Field, []int) fails BadPattern {
 	(fields, at)
 }
 
-// letterField is the field of one letter run of an LDML pattern.
 func letterField(text string, t token, week bool, month bool, zoned bool) Field fails BadPattern {
 	let n = t.count
 	let c = t.letter
@@ -257,7 +227,6 @@ func letterField(text string, t token, week bool, month bool, zoned bool) Field 
 	badAt(text, t.at, "\(text[t.at:t.at + 1]) is not a pattern letter of civil; quote literal text: 'at'")
 }
 
-// zoneLetter is the field of one zone letter run of a zoned LDML pattern.
 func zoneLetter(text string, t token) Field fails BadPattern {
 	let n = t.count
 	let c = t.letter
@@ -285,14 +254,10 @@ func zoneLetter(text string, t token) Field fails BadPattern {
 	badAt(text, t.at, "write XX, XXX, xx, xxx, Z or ZZZZZ for the offset, z for the abbreviation and VV for the zone's name; localized zone forms are not civil's")
 }
 
-// badAt is the failure of text at at with hint.
 func badAt(text string, at int, hint string) BadPattern { BadPattern{Text: text, At: at, Hint: hint} }
 
-// pad is NoPad for one letter and ZeroPad for two.
 func pad(n int) Pad { if n == 1 { NoPad } else { ZeroPad } }
 
-// layoutFields is the fields of a Go layout and where each began, found as
-// Go's nextStdChunk finds them; the bytes between are one Literal.
 func layoutFields(text string, zoned bool) ([]Field, []int) fails BadPattern {
 	let mut fields = []Field{}
 	let mut at = []int{}
@@ -330,8 +295,6 @@ func layoutFields(text string, zoned bool) ([]Field, []int) fails BadPattern {
 	(fields, at)
 }
 
-// layoutLead is the field a Go element at i writes after its own first
-// one: the fraction of ".000" or ",000", whose separator is a Literal.
 func layoutLead(text string, i int) Option[Field] {
 	if (text[i] == '.' || text[i] == ',') && i + 1 < len(text) && text[i + 1] == '0' {
 		let mut j = i + 1
@@ -347,9 +310,6 @@ func has(text string, i int, s string) bool { startsAt(text, i, s) }
 
 func lowerAt(text string, i int) bool { i < len(text) && text[i] >= 'a' && text[i] <= 'z' }
 
-// layoutElement is the Go layout element at text[i]: its length (0 when
-// none starts there) and its field (for ".000", the separator's Literal;
-// layoutLead gives the fraction).
 func layoutElement(text string, i int, zoned bool) (int, Option[Field]) fails BadPattern {
 	let c = text[i]
 	if c == 'J' && has(text, i, "Jan") {

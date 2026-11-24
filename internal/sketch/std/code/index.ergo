@@ -1,39 +1,23 @@
 import maps
 import strings
 
-// Index is the product reader: the tables, indexed once, so a question
-// reads the rows of its answer and a lookup per address, never every row.
 type Index {
 	tables Tables,
-	// decls is every declaration in table order; byHandle is each one's
-	// place in it.
 	decls    []Decl,
 	byHandle Map[string, int],
-	// sites is each declaration's sites in table order, by handle.
 	sites Map[string, []Site],
-	// at is the handle of the first site at each position.
 	at Map[string, string],
-	// short is the places in decls of the declarations each short name
-	// fits, in table order.
 	short   Map[string, []int],
 	summary Summary,
-	// callsOut and callsIn are the calls by caller and by callee, in
-	// table order.
 	callsOut Map[string, []Call],
 	callsIn  Map[string, []Call],
-	// needers is the functions that have each capability, failure or
-	// provider, brings the calls that bring or raise each by caller, and
-	// discharges the calls that discharge each, in table order; kinds is
-	// what each is, when not a capability.
 	needers    Map[string, []string],
 	brings     Map[string, Map[string, []Call]],
 	discharges Map[string, []Call],
 	kinds      Map[string, string],
-	// machines is the machine graphs by handle.
 	machines Map[string, MachineGraph],
 } implements Reader
 
-// IndexOf is the indexed reader of t.
 func IndexOf(t Tables) Index {
 	let mut decls = []Decl{}
 	let mut byHandle = Map[string, int]{}
@@ -122,8 +106,6 @@ func IndexOf(t Tables) Index {
 	Index{tables: t, decls: decls, byHandle: byHandle, sites: sites, at: at, short: short, summary: summaryOf(t), callsOut: callsOut, callsIn: callsIn, needers: needers, brings: brings, discharges: discharges, kinds: kinds, machines: machinesOf(t)}
 }
 
-// NewIndex is the indexed reader of the tables Generated(seed) makes: the
-// provider a law run builds.
 func NewIndex(seed int) Index { IndexOf(Generated(seed)) }
 
 func Describe(x Index) Summary { x.summary }
@@ -204,14 +186,6 @@ func References(x Index, q RefQuery) SitePage fails NoSymbol | Ambiguous {
 	SitePage{Revision: x.tables.Revision, Complete: x.summary.Complete, Sites: fit[start:end], Total: len(fit), Next: next}
 }
 
-// IndexIsScan: on generated tables, the indexed reader and the reference
-// reader give equal answers to every question: Describe; Symbols by name,
-// prefix, part, kind and package, a page at a time; Symbol, References
-// and Calls (in and out, to depth 3) at every handle, every short name (an
-// Ambiguous one included), every position of a site, and addresses that
-// name nothing; Api of every package, of the root and of none; Reach of
-// every address and of Console, which no package declares; Machine of
-// every address.
 law IndexIsScan(seed int, size int) { indexIsScan(seed, size) }
 
 func indexIsScan(seed int, size int) bool {
@@ -221,9 +195,6 @@ func indexIsScan(seed int, size int) bool {
 	indexed == scanned
 }
 
-// Outcome is the answer to one question: a declaration, a page of sites,
-// of declarations or of calls, a summary, an Api view, or the failure's
-// name and candidates.
 type Outcome {
 	Question   string,
 	Decl       Option[Decl],
@@ -238,13 +209,10 @@ type Outcome {
 	Candidates []string,
 }
 
-// asked is the outcome of question with no answer yet.
 func asked(question string) Outcome {
 	Outcome{Question: question, Decl: None, Sites: None, Decls: None, Summary: None, Calls: None, Api: None, Reach: None, Machine: None, Failure: "", Candidates: []string{}}
 }
 
-// answers is the reader's answer to each question about the tables t,
-// with pages of 1 + size mod 7 rows.
 func answers(t Tables, size int) []Outcome needs Reader {
 	let step = 1 + slot(size, 7)
 	let mut out = []Outcome{Outcome{..asked("describe"), Summary: Some[Summary]{Value: Reader.Describe()}}}
@@ -285,7 +253,6 @@ func answers(t Tables, size int) []Outcome needs Reader {
 	out
 }
 
-// machineAt is the machine answer at a.
 func machineAt(a string) Outcome needs Reader {
 	let q = "machine " + a
 	let v = Reader.MachineOf(a) catch {
@@ -299,8 +266,6 @@ func machineAt(a string) Outcome needs Reader {
 	Outcome{..asked(q), Machine: Some[MachineView]{Value: v}}
 }
 
-// reachAt is the reach answer for the capability at a, read a page of
-// step at a time.
 func reachAt(a string, step int) Outcome needs Reader {
 	let q = "reach " + a
 	let mut reached = []Reached{}
@@ -321,7 +286,6 @@ func reachAt(a string, step int) Outcome needs Reader {
 	Outcome{..asked(q), Reach: Some[ReachPage]{Value: ReachPage{..last, Reached: reached, Next: -1}}}
 }
 
-// callsAt is the calls answer at a, read a page of step at a time.
 func callsAt(a string, direction string, depth int, step int) Outcome needs Reader {
 	let q = "calls \(direction) \(depth) " + a
 	let mut hops = []Hop{}
@@ -344,7 +308,6 @@ func callsAt(a string, direction string, depth int, step int) Outcome needs Read
 	Outcome{..asked(q), Calls: Some[CallPage]{Value: CallPage{..last, Hops: hops, Next: -1}}}
 }
 
-// apiAt is the Api answer for the package p.
 func apiAt(p Option[string]) Outcome needs Reader {
 	let q = "api " + text(p)
 	let v = Reader.Api(ApiQuery{Package: p}) catch {
@@ -354,10 +317,8 @@ func apiAt(p Option[string]) Outcome needs Reader {
 	Outcome{..asked(q), Api: Some[ApiView]{Value: v}}
 }
 
-// head is the first n bytes of s, or s when it is shorter.
 func head(s string, n int) string { if len(s) < n { s } else { strings.Slice(s, 0, n) } }
 
-// tail is s without its first n bytes, or "" when it is shorter.
 func tail(s string, n int) string { if len(s) < n { "" } else { strings.Slice(s, n, len(s)) } }
 
 func listed(question string, q SymbolQuery) Outcome needs Reader {

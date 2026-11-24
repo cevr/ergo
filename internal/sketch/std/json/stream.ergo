@@ -1,24 +1,3 @@
-// Stream reads JSON text from an io.Source as decode[T] asks for it
-// (docs/spec/stdlib.md, json; corpus-wave SJ1): a Reader provider written
-// in Ergo, with no Go body, so any module could write it. Its tokenizer
-// takes the next chunk only when the token it reads goes past the one it
-// holds, and keeps no chunk it has passed, so a Stream holds one chunk and
-// the token it is in, not the text.
-//
-// Open validates the whole text before decode[T] reads it (two phases);
-// a Stream cannot, since the end of the text has not arrived. It
-// validates each byte as it passes, by Open's rules, with Open's reasons
-// and offsets. When it meets a break it reads on as if the value ended
-// there (Peek is WireEnd, a read fails WireWrongKind), and Settle reports
-// it. So the guarantee is weaker than Decode's: code that acts on the
-// values it reads from a Stream before Settle may have acted on a text
-// that is not JSON. DecodeStream settles before it gives a value or a
-// failure, so its result is Decode's for the same text, and Decode stays
-// the two-phase default.
-//
-// The state is a record in a sync.Ref, as std codec's Replay keeps its
-// place, so every copy of a Stream reads on from one place.
-
 import io
 import math
 import strconv
@@ -26,12 +5,8 @@ import strings
 import sync
 import utf8
 
-// Stream is a Reader over the text of an io.Source.
 type Stream { st sync.Ref[scan] } implements Reader
 
-// The kinds of token the tokenizer gives, in WireKind's order for values:
-// a closing bracket (kClose), a member's key (kKey), the end of the text
-// after the value (kDone) and a break of the rules (kBad).
 let kNull = 0
 let kBool = 1
 let kNumber = 2
@@ -43,10 +18,6 @@ let kKey = 7
 let kDone = 8
 let kBad = 9
 
-// The tokenizer's states: what it expects next. sValue: a value; sFirst:
-// the first member or element, or the closing bracket; sAfter: a comma or
-// the closing bracket; sKey: a member's key; sRoot: the end of the text
-// after the value; sEnd: nothing, the text has ended.
 let sValue = 0
 let sFirst = 1
 let sAfter = 2
@@ -54,26 +25,10 @@ let sKey = 3
 let sRoot = 4
 let sEnd = 5
 
-// tok is a token: a string's or a key's text with its escapes read (raw
-// when it had none), a number's spelling, a literal's word.
 type tok { kind int, text string, raw bool }
 
-// frame is a list or object decode[T] began, as runtime/v1's Cursor keeps
-// it: for a list, how many elements were read or begun; for an object,
-// the key More last took. has says the frame has a current element.
 type frame { list bool, n int, key string, has bool }
 
-// scan is a Stream's state, the part every token reads or writes. The
-// window buf holds the bytes from offset rare.base of the text on, read from
-// i, and from mark on (when it is not -1) the token being read, which a
-// refill keeps. ctx holds the tokenizer's open lists (true) and objects,
-// nc deep; the queue q holds nq tokens, those from qi produced and not yet
-// taken (Tag looks ahead); frames holds nf frames. Each keeps its own
-// length so a pop keeps the slice's room for the next push. bad records
-// the first break (its place and reason are rare's); frames and wrong are
-// the Reader's place, as Cursor's. The rest is in rare, which a refill,
-// a break and Settle change. starved marks an operation that met the
-// window's end before the text's: it gives its place back (fill).
 type scan {
 	buf      string,
 	i        int,
@@ -94,11 +49,6 @@ type scan {
 	starved  bool,
 }
 
-// rare is a Stream's state that few tokens touch: the source, the
-// window's offset (base), the bytes read (total) and their limit, its end, the first break's offset
-// and reason, a failed read, and the most bytes the window held (peak).
-// It is a field of scan, not a Ref of its own, so a token that reads it
-// (pos, fill) calls no Ref operation inside the state's.
 type rare {
 	src      io.Source,
 	base     int,
@@ -112,31 +62,14 @@ type rare {
 	peak     int,
 }
 
-// NewStream reads src by Open's rules: no more than maxBytes bytes (no
-// limit when maxBytes <= 0) and nesting no deeper than maxDepth lists and
-// objects (10000 when maxDepth <= 0). It reads nothing until a read asks.
 func NewStream(src io.Source, maxBytes int, maxDepth int) Stream { newStream(src, maxBytes, maxDepth, false) }
 
-// NewSequenceStream reads src as a sequence of JSON values, each by
-// Open's rules, separated by white space (newline-delimited JSON is one):
-// no value, or one after another, where Open allows one. maxBytes limits
-// the whole text and maxDepth each value. Read its values with
-// NewElements.
 func NewSequenceStream(src io.Source, maxBytes int, maxDepth int) Stream { newStream(src, maxBytes, maxDepth, true) }
 
-// Window is the most bytes r has held at once: a chunk with the token
-// cut by its edge, never the text (ElementsHoldOneWindow).
 func Window(r Stream) int { r.st.Get().rare.peak }
 
-// ElementsHoldOneWindow: reading a sequence of n values from chunks of
-// one size holds at most that size and the token cut by its edge (no
-// longer than one value), however many values the text holds (the growth
-// guard: the window counts the bytes the Stream keeps).
 law ElementsHoldOneWindow(v up, n int, size int) { holdsOneWindow(v, n, size) }
 
-// broke is whether r's text broke, and sequence whether r reads a
-// sequence: read with Modify, not Get, since a Get marks the state
-// shared and the next operation would copy it.
 func broke(r Stream) bool {
 	sync.Modify(r.st, func(v scan) (bool, scan) { (v.bad, v) })
 }
@@ -179,11 +112,6 @@ func newStream(src io.Source, maxBytes int, maxDepth int, seq bool) Stream {
 	})}
 }
 
-// Settle reads the rest of r's text, checks it by Open's rules, and
-// fails with the first break of them: the text is longer than MaxBytes
-// (wherever the first other break was), or Open's Malformed, at the
-// offset Open gives. A failed read fails io.ReadFailed: the text is not
-// all there, so no other verdict holds.
 func Settle(r Stream) fails Malformed | io.ReadFailed {
 	for {
 		let starved = sync.Modify(r.st, func(v scan) (bool, scan) {
@@ -211,14 +139,8 @@ func Settle(r Stream) fails Malformed | io.ReadFailed {
 	}
 }
 
-// DecodeStream is the T that src's text writes, read as it arrives: the
-// result Decode gives for the same text (StreamAgreesWithDecode), since it
-// settles the text before it gives a value or a failure, and
-// io.ReadFailed when src fails.
 func DecodeStream[T wire](c Codec[T], src io.Source) T fails Malformed | io.ReadFailed | wired[T] needs wired[T] {
 	let r = NewStream(src, c.MaxBytes, c.MaxDepth)
-	// A failed decode settles first: a break of the text explains the
-	// failure better than the shape failure it caused.
 	let v = decode[T](r) catch {
 	case err:
 		try Settle(r)
@@ -228,7 +150,6 @@ func DecodeStream[T wire](c Codec[T], src io.Source) T fails Malformed | io.Read
 	v
 }
 
-// settle runs the tokenizer to the end of the text, or until it starves.
 func settle(s mut scan) {
 	s.nq = 0
 	s.qi = 0
@@ -240,8 +161,6 @@ func settle(s mut scan) {
 	}
 }
 
-// overflow counts the rest of the text after a break against MaxBytes,
-// which Open checks first.
 func overflow(s mut scan) {
 	if !s.bad || s.rare.failed || s.rare.maxBytes <= 0 {
 		return
@@ -269,12 +188,6 @@ func overflow(s mut scan) {
 	s.rare = k
 }
 
-// refill reads the next chunk of r's source into its window, in an
-// operation of its own: an operation that starves (fill) gives its state
-// back as it found it, and its caller refills and runs it again. Only
-// refill, overflow's Settle and nothing a token runs call the source, so
-// only their operations lock the state (REF-ALONE: a function that runs
-// unknown code is never told alone).
 func refill(r Stream) {
 	let _ = sync.Modify(r.st, func(v scan) (bool, scan) {
 		let mut s = v
@@ -283,9 +196,6 @@ func refill(r Stream) {
 	})
 }
 
-// readChunk reads the next chunk into the window, keeping the bytes from
-// i on (from mark on, while a token is read). A chunk past MaxBytes is a
-// break; a failed read ends the text, and the tokenizer tells it.
 func readChunk(s mut scan) {
 	let mut k = s.rare
 	if s.bad || k.eof {
@@ -324,12 +234,8 @@ func readChunk(s mut scan) {
 
 func tooLong(max int) string { "the text is longer than MaxBytes " + strconv.Itoa(max) }
 
-// The tokenizer.
-
 func pos(s mut scan) int { s.rare.base + s.i }
 
-// fail records the first break: Open stops at it. A starved token
-// records none: the text past the window is still unread.
 func fail(s mut scan, at int, why string) {
 	if !s.bad && !s.starved {
 		s.bad = true
@@ -338,19 +244,8 @@ func fail(s mut scan, at int, why string) {
 	}
 }
 
-// failedRead reports whether a read of the source failed.
 func failedRead(s mut scan) bool { s.rare.failed }
 
-// fill is the window's growth inside an operation, which never reads the
-// source: false at the end of the text, after a break or a failed read,
-// and false with starved set when the next chunk is unread. The token
-// being read then gives its place back (produce), and so does the
-// operation (opening, held); its caller reads the chunk (refill) and runs
-// it again. A source is any io.Source, whose Read may start a task that
-// uses this Stream: a read inside an operation would make its function's
-// footprint opaque, and every operation would lock (OWN1 REF-ALONE).
-// With no read inside, each operation's function has an empty footprint
-// and runs unlocked while the program is alone.
 func fill(s mut scan) bool {
 	if !s.bad && !s.rare.eof {
 		s.starved = true
@@ -358,9 +253,6 @@ func fill(s mut scan) bool {
 	false
 }
 
-// need reads until the window holds n bytes from i; false when the text
-// ends first. The window mostly holds them already: that test is all of
-// need, small enough to inline, and the reads are needMore's.
 func need(s mut scan, n int) bool {
 	if len(s.buf)-s.i >= n {
 		return true
@@ -379,7 +271,6 @@ func needMore(s mut scan, n int) bool {
 
 func space(c byte) bool { c == ' ' || c == '\t' || c == '\n' || c == '\r' }
 
-// ws passes the white space at i, a window at a time.
 func ws(s mut scan) {
 	for {
 		let b = s.buf
@@ -396,19 +287,11 @@ func ws(s mut scan) {
 
 let badTok = tok{kind: kBad, text: "", raw: false}
 
-// produce is the next token of the text, checked by Open's rules: kBad
-// from the first break on, kDone at the end of a text that holds one value.
-// A token the window ends inside starves: the tokenizer's place goes back
-// to the token's start, past the white space before it (a push writes
-// past nc, a pop ends the token), and
-// produce gives kBad, which no caller keeps (peekAt).
 func produce(s mut scan) tok {
 	if s.starved {
 		return badTok
 	}
 	if !s.bad && s.state != sEnd {
-		// White space before the token is passed for good, so a refill
-		// keeps none of it.
 		ws(s)
 		if s.starved {
 			return badTok
@@ -437,7 +320,6 @@ func token(s mut scan) tok {
 	}
 	ws(s)
 	if s.seq && s.nc == 0 && (s.state == sRoot || s.state == sValue) {
-		// A sequence: another value, or the end, after any white space.
 		if need(s, 1) {
 			s.state = sValue
 			return value(s)
@@ -501,8 +383,6 @@ func token(s mut scan) tok {
 	value(s)
 }
 
-// value is the token of the value that starts at i: a scalar whole, or
-// the opening bracket of a list or object.
 func value(s mut scan) tok {
 	if !need(s, 1) {
 		fail(s, pos(s), "the text ends before a value")
@@ -556,7 +436,6 @@ func lit(s mut scan, word string, kind int) tok {
 	tok{kind: kind, text: word, raw: true}
 }
 
-// digitRun passes the digits at i and counts them.
 func digitRun(s mut scan) int {
 	let mut n = 0
 	for {
@@ -573,7 +452,6 @@ func digitRun(s mut scan) int {
 	}
 }
 
-// num is the number at i; its spelling is a slice of the window.
 func num(s mut scan) tok {
 	s.mark = s.i
 	if s.buf[s.i] == '-' {
@@ -620,7 +498,6 @@ func unhex(c byte) int {
 	-1
 }
 
-// hex4 is the four hex digits from j, or -1 when one is not a digit.
 func hex4(s mut scan, j int) int {
 	let mut r = 0
 	for k in 0..4 {
@@ -633,9 +510,6 @@ func hex4(s mut scan, j int) int {
 	r
 }
 
-// plainRun is the place of the first byte from j on in b that ends a run of
-// a string's plain bytes: a quote, a backslash or a control byte; len(b)
-// when there is none.
 func plainRun(b string, j int) int {
 	let mut k = j
 	for k < len(b) && b[k] != '"' && b[k] != '\\' && b[k] >= 0x20 {
@@ -644,9 +518,6 @@ func plainRun(b string, j int) int {
 	k
 }
 
-// str is the string at i, its escapes read as Cursor reads them: \udc80
-// to \udcff as the byte the encoder escaped, any other lone surrogate as
-// U+FFFD, a pair as its rune.
 func str(s mut scan) tok {
 	s.i = s.i + 1
 	s.mark = s.i
@@ -661,13 +532,11 @@ func str(s mut scan) tok {
 		}
 	}
 	if s.buf[s.i] == '"' {
-		// No escape: the text is a slice of the window.
 		let text = s.buf[s.mark:s.i]
 		s.mark = -1
 		s.i = s.i + 1
 		return tok{kind: kString, text: text, raw: true}
 	}
-	// An escape or a control byte: the rest is built.
 	let mut b = strings.NewBuilder()
 	b.WriteString(s.buf[s.mark:s.i])
 	s.mark = -1
@@ -751,9 +620,6 @@ func str(s mut scan) tok {
 	}
 }
 
-// The Reader's place, over the tokens: Cursor's rules, token by token.
-
-// peekAt is the token k places after the next one, produced if need be.
 func peekAt(s mut scan, k int) tok {
 	for s.nq-s.qi <= k {
 		let t = produce(s)
@@ -765,7 +631,6 @@ func peekAt(s mut scan, k int) tok {
 	s.q[s.qi+k]
 }
 
-// push queues t after the tokens produced and not yet taken.
 func push(s mut scan, t tok) {
 	if s.nq < len(s.q) {
 		s.q[s.nq] = t
@@ -777,18 +642,10 @@ func push(s mut scan, t tok) {
 
 func peek(s mut scan) tok { peekAt(s, 0) }
 
-// advance takes the next token. The queue empties at an operation's
-// start (opening), not here, so an operation that starves can give the
-// tokens it took back.
 func advance(s mut scan) { s.qi = s.qi + 1 }
 
-// place is the Reader's place an operation may change, which it gives
-// back when it starves: the queue's next token, the frames' depth and the
-// innermost frame (an operation writes no other), and wrong.
 type place { qi int, nf int, top frame, wrong bool }
 
-// opening starts an operation: it empties a queue whose tokens are all
-// taken and gives the place to go back to.
 func opening(s mut scan) place {
 	if s.qi >= s.nq {
 		s.nq = 0
@@ -798,7 +655,6 @@ func opening(s mut scan) place {
 	place{qi: s.qi, nf: s.nf, top: top, wrong: s.wrong}
 }
 
-// held is x, or, when the operation starved, the place p given back.
 func held[R](s mut scan, p place, x R) got[R] {
 	if s.starved {
 		s.qi = p.qi
@@ -813,7 +669,6 @@ func held[R](s mut scan, p place, x R) got[R] {
 	got[R]{v: x, wrong: false, path: "", starved: false}
 }
 
-// enter makes the next value the current element of the innermost frame.
 func enter(s mut scan) {
 	let n = s.nf
 	if n > 0 {
@@ -845,8 +700,6 @@ func path(s mut scan) string {
 	b.String()
 }
 
-// read takes the next value when it is of kind, else sets wrong and
-// leaves it; a number is taken even when it does not parse, as Cursor's.
 func read(s mut scan, kind int) tok {
 	enter(s)
 	let t = peek(s)
@@ -869,8 +722,6 @@ func readString(s mut scan) string {
 	if s.wrong { "" } else if t.raw { own(t.text) } else { t.text }
 }
 
-// own is a copy of a slice of the window, so a value the caller keeps
-// does not keep the window (a built string is its own already).
 func own(text string) string {
 	let mut b = strings.NewBuilder()
 	b.Grow(len(text))
@@ -894,9 +745,6 @@ func readInt(s mut scan) int64 {
 	}
 }
 
-// smallInt is strconv.ParseInt(text, 10, 64) for an integer of at most
-// 18 digits, an optional minus first, which int64 always holds; false for
-// any other text, which ParseInt then reads.
 func smallInt(text string) (int64, bool) {
 	let start = if len(text) > 0 && text[0] == '-' { 1 } else { 0 }
 	if len(text) == start || len(text)-start > 18 {
@@ -923,8 +771,6 @@ func readUint(s mut scan) uint64 {
 	n
 }
 
-// parseUint is strconv.ParseUint(text, 10, 64): digits only, no sign,
-// within uint64.
 func parseUint(text string) (uint64, bool) {
 	if len(text) == 0 {
 		return (0, false)
@@ -945,8 +791,6 @@ func parseUint(text string) (uint64, bool) {
 	(n, true)
 }
 
-// readFloat reads a number, or the strings "NaN", "Infinity" and
-// "-Infinity" the encoder writes, spelled with no escape.
 func readFloat(s mut scan) float64 {
 	enter(s)
 	let t = peek(s)
@@ -1028,7 +872,6 @@ func key(s mut scan) string {
 	if n > 0 { s.frames[n-1].key } else { "" }
 }
 
-// after is the place past the value that starts k tokens on.
 func after(s mut scan, k int) int {
 	let t = peekAt(s, k)
 	if t.kind == kClose || t.kind == kDone || t.kind == kBad {
@@ -1056,7 +899,6 @@ func after(s mut scan, k int) int {
 	}
 }
 
-// pass takes the value that starts at the next token.
 func pass(s mut scan) {
 	let n = after(s, 0)
 	for _ in 0..n {
@@ -1081,8 +923,6 @@ func end(s mut scan) {
 	}
 }
 
-// tag is the string value of the member "_tag" of the object just begun,
-// wherever it stands among the members; the tokens it passed stay queued.
 func tag(s mut scan) string {
 	tagFirst(s)
 	let mut k = 0
@@ -1101,13 +941,6 @@ func tag(s mut scan) string {
 	}
 }
 
-// tagFirst is tag's fast path for the form Encode writes: "_tag" is the
-// first member of the object just begun, its value a string with no
-// escape, all in the window. It queues the two tokens produce would give
-// for them, the key "_tag" and the value's text (a slice of the window,
-// as str gives it), and leaves the tokenizer where produce would: past
-// the value, after a member (sAfter). In any other case it does nothing,
-// and tag's look-ahead produces the tokens as usual.
 func tagFirst(s mut scan) {
 	if s.bad || s.nq != s.qi || s.state != sFirst || s.ctx[s.nc-1] {
 		return
@@ -1144,10 +977,6 @@ func tagFirst(s mut scan) {
 	s.state = sAfter
 }
 
-// got is an operation's result with the state's wrong flag, and the
-// path when wrong: one change of the state gives all an operation needs,
-// so no operation reads the state again.
-// starved says the operation gave its place back for a refill.
 type got[R] { v R, wrong bool, path string, starved bool }
 
 func gave[R](s mut scan, p place, x R) got[R] {
@@ -1158,7 +987,6 @@ func gave[R](s mut scan, p place, x R) got[R] {
 	h
 }
 
-// began is begin's result ok as an operation's.
 func began(s mut scan, p place, ok bool) got[bool] {
 	let h = held(s, p, ok)
 	if !h.starved && !ok {
@@ -1167,8 +995,6 @@ func began(s mut scan, p place, ok bool) got[bool] {
 	h
 }
 
-// The Reader's operations: each is a sync.Modify of the state that calls
-// the tokenizer directly, run again after a refill when it starves.
 func Path(r Stream) string {
 	sync.Modify(r.st, func(v scan) (string, scan) {
 		let mut s = v
@@ -1315,9 +1141,6 @@ func String(r Stream) string fails WireWrongKind {
 	}
 }
 
-// StringBytes is into with the next string's bytes added, as String reads
-// them (the prelude Reader's StringBytes, GX12). The tokenizer has made the
-// string already, so this adds its bytes.
 func StringBytes(r Stream, into []byte) []byte fails WireWrongKind { appendString(into, try r.String()) }
 
 func BeginList(r Stream) fails WireWrongKind {
@@ -1412,9 +1235,6 @@ func Skip(r Stream) {
 	}
 }
 
-// StreamSkipKeepsPlace: Skip passes one element of a list, wherever the
-// chunk edges fall in it, so a shape failure after the skipped elements
-// names the element it is at.
 law StreamSkipKeepsPlace(vs []up, cuts []int) { skipKeepsPlace(vs, cuts) }
 
 func skipKeepsPlace(vs []up, cuts []int) bool {

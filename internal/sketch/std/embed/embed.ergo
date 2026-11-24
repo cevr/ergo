@@ -1,9 +1,3 @@
-// Package embed provides build-time assets. embedded[FS]("assets/*") is a
-// predeclared language operation, not a call into this package. Its FS is
-// read-only and implements fs.Files, so consumers use the same capability
-// with an embedded, host or memory provider. Paths use io/fs slash names,
-// rooted at the declaring package; no Ambient authority is needed.
-
 import fs
 
 extern go ergo.local/prototype/runtime/v1.FS type FS {
@@ -21,11 +15,8 @@ extern go ergo.local/prototype/runtime/v1.FS type FS {
 	},
 }
 
-// NewEmpty is an empty read-only tree, useful when a program has no assets.
 extern go ergo.local/prototype/runtime/v1.NewEmptyFS func NewEmpty() FS
 
-// empty is the context FS's laws run under (types.md, Laws 10). An
-// embedded tree is a program's own, so std's is the empty one.
 let empty = context { FS: NewEmpty() }
 
 law EmptyHasNoFiles(path string) {

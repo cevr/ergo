@@ -1,43 +1,22 @@
 import sync
 import utf8
 
-// Text layout (H5d): multi-line text broken into lines at a width, the
-// caret and selection geometry of offsets in it, and the offset under a
-// point, all through a Measure the host gives (the desktop host's text
-// engine, or Monospace in a test or a cell grid). Offsets are byte offsets
-// of the text at rune boundaries. An editor program keeps its own buffer,
-// caret and undo in its machine state and asks these functions where
-// things are; ui keeps no editing state (v1-gui kept undo and rich text
-// out of Input, and they stay out).
-
-// Font names a face and a size; the host's Measure maps it to its own.
 type Font { Family string, Size Length }
 
-// Measure is the host's text measurement.
 type Measure {
-	// Width is the advance of text set in font on one line.
 	Width(text string, font Font) Length,
-	// LineHeight is the distance between two lines of font.
 	LineHeight(font Font) Length,
 
-	// EmptyIsZero: no text takes no room.
 	law EmptyIsZero(font Font) {
 		Width("", font) == 0.0
 	},
-	// WidthGrows: text and more text is never narrower than the text,
-	// which line breaking needs (a longer line never fits where a shorter
-	// one did not).
 	law WidthGrows(a string, b string, font Font) {
 		Width(a+b, font) >= Width(a, font)
 	},
 }
 
-// Monospace measures every rune as Advance wide and every line as Line
-// high: a cell grid's measure, and the test host's.
 type Monospace { Advance Length, Line Length } implements Measure
 
-// Width is the runes of text times m.Advance (a negative Advance counts as
-// 0).
 func Width(m Monospace, text string, font Font) Length {
 	if m.Advance < 0.0 {
 		return 0.0
@@ -45,33 +24,16 @@ func Width(m Monospace, text string, font Font) Length {
 	Length(float64(utf8.RuneCount(text))) * m.Advance
 }
 
-// LineHeight is m.Line.
 func LineHeight(m Monospace, font Font) Length { m.Line }
 
-// Line is one line of a layout: the bytes [Start, End) of the text, and
-// how wide they are without their trailing spaces. Wrapped is whether the
-// line ends at a soft break (the next line starts at End); else it ends
-// at a newline (the next line starts at End + 1) or at the end of the
-// text.
 type Line { Start int, End int, Width Length, Wrapped bool }
 
-// TextLayout is a text broken into lines at a width.
 type TextLayout { Text string, Font Font, MaxWidth Length, LineHeight Length, Lines []Line }
 
-// Caret is where the caret at an offset is drawn: X on the line whose top
-// is Top, Height high.
 type Caret { X Length, Top Length, Height Length }
 
-// Rect is a box at X, Y of W by H.
 type Rect { X Length, Y Length, W Length, H Length }
 
-// LayerStaysInViewAndTouches (UG4): over drawn views, anchors in them,
-// layer sizes no larger than the view, sides, alignments and gaps,
-// PlaceLayer's box has the layer's size and lies in the view; when its
-// side has room it touches the anchor's edge on that side, a gap away,
-// and else, when the other side has room, the anchor's other edge; along
-// the side it is at its alignment's place when that place is in the
-// view. With no anchor it is centred in the view.
 law LayerStaysInViewAndTouches(seed int) {
 	let mut r = seeded(seed)
 	let view = Rect{X: dip(draw(&r, 50)), Y: dip(draw(&r, 50)), W: dip(draw(&r, 500) + 100), H: dip(draw(&r, 500) + 100)}
@@ -88,7 +50,6 @@ law LayerStaysInViewAndTouches(seed int) {
 		return false
 	}
 	let vertical = side < 2
-	// The main axis.
 	let (lo, hi, at, span, size, got) = if vertical { (view.Y, view.Y + view.H, a.Y, a.H, h, b.Y) } else { (view.X, view.X + view.W, a.X, a.W, w, b.X) }
 	let before = side == 0 || side == 2
 	let beforeAt = at - p.Gap - size
@@ -102,7 +63,6 @@ law LayerStaysInViewAndTouches(seed int) {
 	if !mine && other && got != otherAt {
 		return false
 	}
-	// The cross axis.
 	let (clo, chi, cat, cspan, csize, cgot) = if vertical { (view.X, view.X + view.W, a.X, a.W, w, b.X) } else { (view.Y, view.Y + view.H, a.Y, a.H, h, b.Y) }
 	let want = if align == 1 { cat + (cspan-csize)/2 } else if align == 2 { cat + cspan - csize } else { cat }
 	if want >= clo && want+csize <= chi && cgot != want {
@@ -112,27 +72,18 @@ law LayerStaysInViewAndTouches(seed int) {
 	c.X == view.X+(view.W-w)/2 && c.Y == view.Y+(view.H-h)/2 && c.W == w && c.H == h
 }
 
-// dip is n DIPs. (a law's helper)
 func dip(n int) Length { Length(float64(n)) }
 
-// whole is l's whole DIPs. (a law's helper)
 func whole(l Length) int { int(float64(l)) }
 
-// sideOf is side k of four. (a law's helper)
 func sideOf(k int) Side {
 	if k == 0 { SideTop } else if k == 1 { SideBottom } else if k == 2 { SideLeft } else { SideRight }
 }
 
-// alignOf is alignment k of four. (a law's helper)
 func alignOf(k int) Align {
 	if k == 0 { AlignStart } else if k == 1 { AlignCenter } else if k == 2 { AlignEnd } else { AlignStretch }
 }
 
-// LayoutText breaks text into lines no wider than width: at each newline,
-// and else after the last run of spaces that keeps the line within width
-// (the spaces stay at the end of the line and take no width). A word wider
-// than width alone on a line breaks between runes, with at least one rune
-// on each line.
 func LayoutText(m Measure, text string, font Font, width Length) TextLayout {
 	let mut lines = []Line{}
 	let mut start = 0
@@ -149,12 +100,6 @@ func LayoutText(m Measure, text string, font Font, width Length) TextLayout {
 	TextLayout{Text: text, Font: font, MaxWidth: width, LineHeight: m.LineHeight(font), Lines: lines}
 }
 
-// LinesCoverText: the lines of a layout cover the text in order, each
-// next line starting where a wrapped one ends or after the newline that
-// ends the other; no line holds a newline; a line is as wide as its text
-// without trailing spaces and no wider than the width unless that text is
-// one rune; and a wrapped line is greedy: the next place it could have
-// ended overflows the width.
 law LinesCoverText(seed int) {
 	let c = drawText(seed)
 	let l = LayoutText(c.m, c.text, mono, c.width)
@@ -192,10 +137,8 @@ law LinesCoverText(seed int) {
 	true
 }
 
-// pieces are what a drawn text is made of.
 let pieces = []string{"a", "bb", "ccc", "dddddddddddd", " ", "  ", "\n", "é", "日本", "x y"}
 
-// textCase is a drawn layout problem.
 type textCase { m Monospace, text string, width Length }
 
 func drawText(seed int) textCase {
@@ -210,7 +153,6 @@ func drawText(seed int) textCase {
 
 let mono = Font{Family: "mono", Size: 12.0}
 
-// trimmed is s without trailing spaces.
 func trimmed(s string) string {
 	let mut e = len(s)
 	for e > 0 && s[e-1] == ' ' {
@@ -219,11 +161,8 @@ func trimmed(s string) string {
 	s[:e]
 }
 
-// sizeAt is the size in bytes of the rune at offset at of s.
 func sizeAt(s string, at int) int { utf8.RuneLen(utf8.DecodeRuneInString(s[at:]).Rune) }
 
-// newlineAt is the offset of the first newline of s at or after from, or
-// len(s).
 func newlineAt(s string, from int) int {
 	let mut i = from
 	for i < len(s) && s[i] != '\n' {
@@ -232,9 +171,6 @@ func newlineAt(s string, from int) int {
 	i
 }
 
-// overflows is whether the wrapped line ln could not have held more: the
-// next place it could end (the next break after a run of spaces, or the
-// next rune of a word it broke) makes it wider than width.
 func overflows(m Monospace, text string, ln Line, width Length) bool {
 	if text[ln.End-1] == ' ' {
 		let pe = newlineAt(text, ln.End)
@@ -247,10 +183,6 @@ func overflows(m Monospace, text string, ln Line, width Length) bool {
 	m.Width(text[ln.Start:ln.End+sizeAt(text, ln.End)], mono) > width
 }
 
-// HitFindsTheCaret: for every rune boundary of the text, the offset under
-// the middle of its caret is that boundary; and the boxes of a drawn
-// selection hold the middle of each rune's box exactly when the rune is
-// selected (newlines have no box).
 law HitFindsTheCaret(seed int, a int, b int) {
 	let c = drawText(seed)
 	let l = LayoutText(c.m, c.text, mono, c.width)
@@ -284,7 +216,6 @@ law HitFindsTheCaret(seed int, a int, b int) {
 	true
 }
 
-// boundaryList is every rune boundary of s, 0 and len(s) included.
 func boundaryList(s string) []int {
 	let mut out = []int{0}
 	let mut o = 0
@@ -295,8 +226,6 @@ func boundaryList(s string) []int {
 	out
 }
 
-// paragraphEnd is the offset of the first newline at or after start, or
-// the text's length.
 func paragraphEnd(text string, start int) int {
 	let mut i = start
 	for i < len(text) && text[i] != '\n' {
@@ -305,7 +234,6 @@ func paragraphEnd(text string, start int) int {
 	i
 }
 
-// breakParagraph breaks the bytes [start, end), which hold no newline.
 func breakParagraph(m Measure, text string, font Font, width Length, start int, end int) []Line {
 	let mut out = []Line{}
 	let mut pos = start
@@ -329,8 +257,6 @@ func breakParagraph(m Measure, text string, font Font, width Length, start int, 
 	out
 }
 
-// breaks are the offsets in (pos, end] where a line may end: after each
-// run of spaces, and end.
 func breaks(text string, pos int, end int) []int {
 	let mut out = []int{}
 	for i in pos+1..end {
@@ -341,8 +267,6 @@ func breaks(text string, pos int, end int) []int {
 	out.Append(end)
 }
 
-// runeFit is the longest run of whole runes from pos that fits in width,
-// at least one rune.
 func runeFit(m Measure, text string, font Font, width Length, pos int, end int) int {
 	if pos >= end {
 		return end
@@ -367,7 +291,6 @@ func runeSize(text string, at int) int {
 	d.Size
 }
 
-// trimSpaces is s without its trailing spaces.
 func trimSpaces(s string) string {
 	let mut e = len(s)
 	for e > 0 && s[e-1] == ' ' {
@@ -376,8 +299,6 @@ func trimSpaces(s string) string {
 	s[:e]
 }
 
-// lineOf is the line the caret at offset is on: the line holding it, where
-// the end of a wrapped line is the start of the next.
 func lineOf(l TextLayout, offset int) int {
 	for i, ln in l.Lines {
 		if offset >= ln.Start && (offset < ln.End || offset == ln.End && !ln.Wrapped) {
@@ -387,8 +308,6 @@ func lineOf(l TextLayout, offset int) int {
 	len(l.Lines) - 1
 }
 
-// CaretAt is where the caret at offset is drawn. An offset outside the
-// text is taken as its nearest end.
 func CaretAt(m Measure, l TextLayout, offset int) Caret {
 	let mut o = offset
 	if o < 0 {
@@ -402,9 +321,6 @@ func CaretAt(m Measure, l TextLayout, offset int) Caret {
 	Caret{X: m.Width(l.Text[ln.Start:o], l.Font), Top: Length(float64(i)) * l.LineHeight, Height: l.LineHeight}
 }
 
-// OffsetAt is the offset whose caret is nearest the point x, y: on the
-// line under y (the first or the last line past the text's edges), the
-// rune boundary whose caret is nearest x, the earlier on a tie.
 func OffsetAt(m Measure, l TextLayout, x Length, y Length) int {
 	let mut i = 0
 	if l.LineHeight > 0.0 && y > 0.0 {
@@ -438,9 +354,6 @@ func distance(a Length, b Length) Length {
 	b - a
 }
 
-// SelectionRects are the boxes that show the selection of the bytes
-// [from, to) (either order): one per line it holds runes of, from the
-// caret of its first rune to the end of its last.
 func SelectionRects(m Measure, l TextLayout, from int, to int) []Rect {
 	let mut a = from
 	let mut b = to
@@ -467,101 +380,62 @@ func SelectionRects(m Measure, l TextLayout, from int, to int) []Rect {
 	out
 }
 
-// Clipboard is the system clipboard's text: a capability an editor's
-// cut, copy and paste need, which cmd/<name>/main.ergo binds (the desktop
-// host's, or MemoryClipboard in a test).
 type Clipboard {
-	// Read is the text on the clipboard.
 	Read() string,
-	// Write puts text on the clipboard.
 	Write(text string),
 
-	// WriteThenRead: what was written last is what is read.
 	law WriteThenRead(text string) {
 		Write(text)
 		Read() == text
 	},
 }
 
-// MemoryClipboard is a Clipboard in memory; its copies share one text.
 type MemoryClipboard { text sync.Ref[string] } implements Clipboard
 
-// NewMemoryClipboard is an empty MemoryClipboard.
 func NewMemoryClipboard() MemoryClipboard { MemoryClipboard{text: sync.NewRef("")} }
 
-// Read is the text written last.
 func Read(c MemoryClipboard) string { c.text.Get() }
 
-// Write replaces the text.
 func Write(c MemoryClipboard, text string) { c.text.Set(text) }
 
-// Hints are what a text field tells a phone's keyboard (MB5): which keys
-// it shows, what its return key says, what it capitalises and whether it
-// corrects words. A desktop shows its keyboard whatever they say; a
-// password field's text is not read back by the keyboard's suggestions.
 type Hints { Keyboard Keyboard, Return ReturnKey, Capitalize Capitalize, Autocorrect bool }
 
-// PlainHints are a field's hints when it states none: text keys, a return
-// key that says Done, sentences capitalised, words corrected.
 let PlainHints = Hints{Keyboard: TextKeys, Return: ReturnDone, Capitalize: CapSentences, Autocorrect: true}
 
-// Keyboard is the keys a field asks for, as HTML's inputmode and input
-// types name them.
 type Keyboard = TextKeys | EmailKeys | NumberKeys | PhoneKeys | URLKeys | PasswordKeys
 
-// TextKeys are a keyboard's letters.
 type TextKeys {}
 
-// EmailKeys are letters with @ and . at hand.
 type EmailKeys {}
 
-// NumberKeys are digits, a decimal point and a sign.
 type NumberKeys {}
 
-// PhoneKeys are a phone's dial pad.
 type PhoneKeys {}
 
-// URLKeys are letters with / and . at hand.
 type URLKeys {}
 
-// PasswordKeys are letters with no suggestions and the text hidden.
 type PasswordKeys {}
 
-// ReturnKey is what a field's return key says, as HTML's enterkeyhint
-// names it.
 type ReturnKey = ReturnDone | ReturnNext | ReturnSearch | ReturnSend
 
-// ReturnDone ends the editing.
 type ReturnDone {}
 
-// ReturnNext goes to the next field.
 type ReturnNext {}
 
-// ReturnSearch searches for the text.
 type ReturnSearch {}
 
-// ReturnSend sends the text.
 type ReturnSend {}
 
-// Capitalize is what the keyboard capitalises, as HTML's autocapitalize
-// names it.
 type Capitalize = CapNone | CapWords | CapSentences | CapAll
 
-// CapNone capitalises nothing.
 type CapNone {}
 
-// CapWords capitalises each word's first letter.
 type CapWords {}
 
-// CapSentences capitalises each sentence's first letter.
 type CapSentences {}
 
-// CapAll capitalises every letter.
 type CapAll {}
 
-// KeyboardName is k as HTML's inputmode or input type names it: "text",
-// "email", "numeric", "tel", "url" or "password". A host hands it to
-// the platform's text input.
 func KeyboardName(k Keyboard) string {
 	match k {
 	case TextKeys:

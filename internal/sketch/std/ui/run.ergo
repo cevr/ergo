@@ -5,30 +5,8 @@ import sync
 import time
 import queue
 
-// Event is what reaches the loop: a press of a node, a text typed into an
-// Input node, the result of a load's fetch (Arrived), which a fetch's task
-// posts with the epoch it was started for, a pointer event on an Area
-// (Point), a key press (KeyDown), a frame at a time since the host
-// started (Tick), which a host sends only while the view animates, or a
-// list's viewport as the host scrolled or sized it (Scrolled), or a
-// change of place the program did not make (URLChanged: the user went
-// back, or to an address), or a state the actor committed that no event
-// of the loop's sent (Committed: a reply its work sent, a timer), which the
-// session's watcher posts, at most one at a time before the next pass, or
-// a new text of a Readout the session showed (Published), which Publish
-// posts, at most one per readout before the host takes it. An Edit is a
-// text field's text with its caret and selection (Caret, Anchor), as a
-// host sends for each edit or move of the caret in it (OpenTUI gap 2); a
-// Type is an Edit with both at the end of the text.
 type Event[E] = Press{Id Id[E]} | Type{Id Id[E], Text string} | Edit{Id Id[E], Text string, Caret int, Anchor int} | Arrived{Epoch int, Signal E} | Point{Id Id[E], Pointer PointerEvent, Over Option[ZoneBox[E]]} | KeyDown{Press KeyPress} | Tick{At duration} | Scrolled{Id Id[E], Offset Length, Height Length} | URLChanged{URL URL} | Committed{} | Ended{Run int} | Published{Readout int}
 
-// PressGivesSignal: a press of a Pressable or a Check sends its On, and
-// a press of any other node sends the On of the nearest of those above it
-// (pressTarget), or nothing; a text into an Input sends the Input's
-// signal, and into any other node nothing; after every commit of a run.
-// Under a disabled Fieldset a node's own press and text send nothing,
-// while a press that reaches a control above the Fieldset sends its On
-// (H4r).
 law PressGivesSignal(seed int) {
 	let mut r = seeded(seed)
 	let ps = genRoot(&r)
@@ -43,8 +21,6 @@ law PressGivesSignal(seed int) {
 	ok
 }
 
-// sent is the signal o holds, or -1 for None (the laws' signals are not
-// negative).
 func sent(o Option[int]) int {
 	match o {
 	case Some[int] as v:
@@ -54,10 +30,6 @@ func sent(o Option[int]) int {
 	}
 }
 
-// signalsAgree is whether a press and a text on id and each node under it
-// send what PressGivesSignal says: ctl is the signal of the nearest
-// control above id (-1 for none, or for a control under a disabled
-// Fieldset), and off whether id is under a disabled Fieldset.
 func signalsAgree(f mut Frame[int], id Id[int], off bool, ctl int) bool {
 	let mut ok = true
 	let mut under = off
@@ -152,7 +124,6 @@ func watchReplies(n int) bool needs Scheduler {
 	true
 }
 
-// writesText is whether ops write a text node of value v.
 func writesText(ops []Op[int], v string) bool {
 	for op in ops {
 		let mut node Option[Node[int]] = None
@@ -178,53 +149,15 @@ func writesText(ops []Op[int], v string) bool {
 	false
 }
 
-// Closed is the failure of Next when the host has closed (its window, its
-// terminal, its script ended).
 type Closed {}
 
-// Host shows patches and reports events. Providers: the desktop host, the
-// terminal host; cmd/<name>/main.ergo chooses one. TestHost drives the
-// same Session in process instead.
-//
-// A host's pointer rules (H5g): a pointer event goes to the topmost Area
-// under the pointer, with Over the topmost Zone under it in that Area and
-// the zone's box in the Area's box; after a Down on an Area, every pointer
-// event goes to that Area, in its box's coordinates, wherever the pointer
-// is, until an Up (capture); and while an Area holds the pointer near an
-// edge of a Scroll, the host scrolls it by EdgeScroll (EdgeBand, EdgeStep)
-// each frame. A LiveNode is its live region: the host says each text a
-// pass newly shows in it. TestHost does the same (PointAt, PointOver,
-// Captured, Announced, and Advance scrolls the list inside the Area that
-// holds the pointer).
-// law-exempt: a host's laws (the mirror of its patches is what it shows, a tap at a node's box sends that node's event, its pointer rules) need a running host and its screen; they run against each provider, not here.
 type Host[E] {
-	// Show applies one pass's changes. After a Published it is given no
-	// change: the host paints again each node that reads the readout
-	// (ReadoutNode, Shown), with no layout.
 	Show(ops []Op[E]),
-	// Next waits for the next event, input or posted, in the order they
-	// came; it fails Closed when the host closed.
 	Next() Event[E] fails Closed,
-	// Post queues ev for Next. A fetch's task calls it with its result, so
-	// a result reaches the loop on the loop's own thread, as input does.
-	// It never waits for the loop.
 	Post(ev Event[E]),
-	// Frames asks for a Tick per frame (on) or for none (off). Run asks
-	// after each pass, while the pass made an Animate.
 	Frames(on bool),
 }
 
-// Run shows view of a's state on h until h closes. Each event is a Step of
-// one Session: its signal goes to a, and the pass after it is shown. A
-// load's fetch runs as a task of Run's caller and posts its result to h;
-// a fetch whose load ended is stopped. Run fails with h's Closed, or with
-// Stopped when a has ended. Each event handled is one unit of the loop's
-// work: Run marks its end with pace.Pacing.Edge(), as a user's loop does,
-// so the pacing main binds (pace.NewAtEdges, say) may collect there. A
-// drag is one stretch: from a pointer's Down to its Up (the host's
-// capture) Run holds the pacing, so no collection lands mid-gesture, and
-// the Up's release runs the one the gesture's edges were due; a Run that
-// ends mid-drag releases as it returns.
 func Run[E comparable, S, D, F, R](h Host[E], a actor.Actor[S, E, D, F], view own func(f mut Frame[E], s S) needs R) fails Closed | actor.Stopped needs R | pace.Pacing {
 	let (s, first) = Start(a, view, func(ev Event[E]) { h.Post(ev) })
 	let mut session = s
@@ -259,8 +192,6 @@ func Run[E comparable, S, D, F, R](h Host[E], a actor.Actor[S, E, D, F], view ow
 	}
 }
 
-// pointerHeld is whether a pointer is down after ev, when held says whether
-// one was before: a Down grips, an Up lets go, any other event keeps it.
 func pointerHeld[E](held bool, ev Event[E]) bool {
 	match ev {
 	case Point[E] as p:
@@ -277,8 +208,6 @@ func pointerHeld[E](held bool, ev Event[E]) bool {
 	}
 }
 
-// RunPacesEachEvent: Run marks one edge of the pacing in force for each
-// event it handles, and none before the first.
 law RunPacesEachEvent(n int) {
 	let k = (n%16 + 16) % 16
 	let c = pace.NewCounting()
@@ -294,8 +223,6 @@ law RunPacesEachEvent(n int) {
 	c.Edges() == int64(k)
 }
 
-// scriptedHost is the Host of RunPacesEachEvent: left more Committed
-// events, then Closed. It shows nothing and drops what is posted.
 type scriptedHost { left sync.Ref[int] } implements Host[int]
 
 func Show(_ scriptedHost, ops []Op[int]) {}
@@ -311,10 +238,6 @@ func Post(_ scriptedHost, ev Event[int]) {}
 
 func Frames(_ scriptedHost, on bool) {}
 
-// RunHoldsADrag: from a pointer's Down to its Up, Run's edges are held,
-// and the one collection they owed runs once, at the Up or, when the host
-// closes mid-drag, as Run returns; the edges before and after are not
-// held.
 law RunHoldsADrag(b int, m int, t int, ends bool) {
 	let before = (b%4 + 4) % 4
 	let moves = (m%6 + 6) % 6
@@ -345,9 +268,6 @@ law RunHoldsADrag(b int, m int, t int, ends bool) {
 	c.Edges() == int64(len(codes)) && c.HeldEdges() == int64(moves+1) && c.Deferred() == 1
 }
 
-// dragHost is the Host of RunHoldsADrag: it plays codes (0 a Committed,
-// 1 a Down, 2 a Moved, 3 an Up, each on the first node it was shown),
-// then Closed.
 type dragHost { target sync.Ref[Option[Id[int]]], codes sync.Ref[[]int] } implements Host[int]
 
 func Show(h dragHost, ops []Op[int]) {
@@ -368,7 +288,6 @@ func Show(h dragHost, ops []Op[int]) {
 	})
 }
 
-// opId is the node an op changes; a Define changes a look, no node.
 func opId(op Op[int]) Option[Id[int]] {
 	match op {
 	case Insert[int] as i:
@@ -407,7 +326,6 @@ func Next(h dragHost) Event[int] fails Closed {
 	Point{Id: id, Pointer: PointerEvent{Pointer: MousePointer, Phase: phaseOf(code), X: 0.0, Y: 0.0, Zone: None}, Over: None}
 }
 
-// phaseOf is the pointer phase of a dragHost code.
 func phaseOf(code int) Phase {
 	if code == 1 {
 		return Down
@@ -422,7 +340,6 @@ func Post(_ dragHost, ev Event[int]) {}
 
 func Frames(_ dragHost, on bool) {}
 
-// isPublished is whether ev is a readout's new text.
 func isPublished[E](ev Event[E]) bool {
 	match ev {
 	case Published:

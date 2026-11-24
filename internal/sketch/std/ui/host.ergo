@@ -1,75 +1,31 @@
-// The host vocabulary (HOST-VOCAB): what a host draws, as six kinds. A view
-// writes the app vocabulary, Node's twenty kinds; Lower gives each of them
-// as one HostNode, so a host matches six kinds, each exhaustively, and an
-// app node built of existing kinds costs it no edit. A box carries what
-// the app's controls and wrappers add to a plain box as data: its Access
-// and signal (Sem), the chrome a check or a switch shows (Mark), the
-// motion a host runs (Moves), its layer and its zone.
-//
-// Prior art: NSH's ViewKind (nsh/NSH-2/page.md) lowers controls onto a
-// few view kinds, ending in a catch-all that logs; here every match over
-// HostNode names each kind. React Native's host components and Flutter's
-// RenderObjects are the same split: an app's widget vocabulary over a
-// small host one.
-
-// HostNode is one node as a host draws it: a box, a text, a text editor,
-// a scroll, a virtual list of rows or a canvas. An image is a canvas
-// paint op (ImageOp).
 type HostNode[E] = HostBox{Style Style, Dir Dir, Sem Sem[E], Mark Mark, Moves Moves, Layer Option[Layered[E]], Zone Option[Key], Default LookId} | HostText{Value string, Style Style, Readout Option[int], Reserve string} | HostEditor{Value string, Placeholder string, Label string, Description string, Invalid bool, Hints Hints, Lines int, Caret int, Anchor int} | HostScroll{Style Style} | HostRows{Label string, Count int, RowHeight Length, First int, Offset Length} | HostCanvas{Label string, Width Length, Height Length, Paint []PaintOp}
 
-// Dir is a box's direction: a Box (laid out as a column), a Column or a
-// Row. A Box and a Column lay out alike; a screenshot names each as the
-// view wrote it.
 type Dir = DirBox | DirColumn | DirRow
 
-// DirBox is a Box's direction, a column.
 type DirBox {}
 
-// DirColumn stacks the children down.
 type DirColumn {}
 
-// DirRow places the children across.
 type DirRow {}
 
-// Sem is what a box is to a locator, an assistive technology and the
-// pointer: its Access as it reads alone; the Label a WithLabel locator
-// finds (None for a box no label names); Control, whether a disabled
-// Fieldset above disables it; Focus, whether it takes the focus from Tab;
-// Pointer, whether it takes pointer events as an Area; Live, whether it
-// says its name when it changes (a Live region); the signal a press sends;
-// and the Fence a Fieldset puts on the nodes under it.
 type Sem[E] { Access Access, Label Option[string], Control bool, Focus bool, Pointer bool, Live bool, On Option[E], Fence Option[Fence] }
 
-// Fence is what a Fieldset puts on the nodes under it: disabled, and its
-// description where they have none.
 type Fence { Disabled bool, Description string }
 
-// Mark is the chrome a host draws for a control, in its own idiom
-// (`[x]` on a terminal, a filled square in a window): none, a check or a
-// switch. Its state is the box's Access.Checked.
 type Mark = NoMark | CheckMark | SwitchMark
 
-// NoMark is a box with no chrome.
 type NoMark {}
 
-// CheckMark is a check box's mark.
 type CheckMark {}
 
-// SwitchMark is a switch's track and knob.
 type SwitchMark {}
 
-// Moves is what moves a box on the host's clock: nothing; a Track's
-// property toward its target (track.ergo), with the Style the Track was
-// written with; or a Transition's motion at T (presence.ergo).
 type Moves = Still | Tracking{Key Key, Prop TrackProp, Target float64, Curve TrackCurve, Style Style} | Transiting{Key Key, Motion Motion, T float64}
 
-// Still is a box nothing moves.
 type Still {}
 
-// HostShape is a host tree: a host node and its children.
 type HostShape[E] { Node HostNode[E], Kids []HostShape[E] }
 
-// LowerShapes is shapes as a host receives them.
 func LowerShapes[E](shapes []Shape[E]) []HostShape[E] {
 	let mut out = []HostShape[E]{}
 	for s in shapes {
@@ -78,15 +34,10 @@ func LowerShapes[E](shapes []Shape[E]) []HostShape[E] {
 	out
 }
 
-// box is a plain box: no access but Generic, no chrome, no motion.
 func box[E](style Style, dir Dir) HostBox[E] {
 	HostBox[E]{Style: style, Dir: dir, Sem: Sem[E]{Access: Named(Generic, ""), Label: None, Control: false, Focus: false, Pointer: false, Live: false, On: None, Fence: None}, Mark: NoMark, Moves: Still, Layer: None, Zone: None, Default: BareId()}
 }
 
-// Lower is n as a host draws it: one host node for one app node, which
-// keeps every field of n, so two nodes of one kind that differ lower to
-// host nodes that differ (LowerIsInjective), and a host answers what a
-// TestHost answers of n (HostKeepsAnswers).
 func Lower[E](n Node[E]) HostNode[E] {
 	match n {
 	case BoxNode as x:
@@ -178,8 +129,6 @@ func Lower[E](n Node[E]) HostNode[E] {
 	}
 }
 
-// HostScope is the disabled state and description h passes to the nodes
-// under it, and has itself: a Fieldset's fence on top of off and desc.
 func HostScope[E](h HostNode[E], off bool, desc string) (bool, string) {
 	match h {
 	case HostBox[E] as x:
@@ -198,8 +147,6 @@ func HostScope[E](h HostNode[E], off bool, desc string) (bool, string) {
 	}
 }
 
-// HostAccess is h as a locator reads it, under a disabled Fieldset when
-// off, with the description desc (both from HostScope).
 func HostAccess[E](h HostNode[E], off bool, desc string) Access {
 	let mut a = Named(Generic, "")
 	a.Description = desc
@@ -237,7 +184,6 @@ func HostAccess[E](h HostNode[E], off bool, desc string) Access {
 	a
 }
 
-// HostFinds is whether loc finds the node h, read as a (HostAccess).
 func HostFinds[E](loc Locator, h HostNode[E], a Access) bool {
 	match loc {
 	case WithRole as x:
@@ -272,15 +218,12 @@ func HostFinds[E](loc Locator, h HostNode[E], a Access) bool {
 			false
 		}
 	case First as x:
-		// LocateIn takes the first; a node it finds is one At finds.
 		HostFinds[E](x.At, h, a)
 	case Within as x:
-		// LocateIn keeps those under In; a node it finds is one At finds.
 		HostFinds[E](x.At, h, a)
 	}
 }
 
-// isText is whether h is a Text: a HostText with no readout.
 func isText[E](h HostNode[E]) bool {
 	match h {
 	case HostText as x:
@@ -290,8 +233,6 @@ func isText[E](h HostNode[E]) bool {
 	}
 }
 
-// HostTextOf is the text h holds as a node's text content: a Text's
-// value, "" for every other node (a readout's reading is the session's).
 func HostTextOf[E](h HostNode[E]) string {
 	match h {
 	case HostText as x:
@@ -306,8 +247,6 @@ func HostTextOf[E](h HostNode[E]) string {
 	}
 }
 
-// HostFocusable is whether h takes the keyboard's focus from Tab (UC-TAB):
-// a box that says so, and every editor.
 func HostFocusable[E](h HostNode[E]) bool {
 	match h {
 	case HostBox[E] as x:
@@ -319,7 +258,6 @@ func HostFocusable[E](h HostNode[E]) bool {
 	}
 }
 
-// HostPaintOf is the paint list of a canvas, empty for any other node.
 func HostPaintOf[E](h HostNode[E]) []PaintOp {
 	match h {
 	case HostCanvas as x:
@@ -329,9 +267,6 @@ func HostPaintOf[E](h HostNode[E]) []PaintOp {
 	}
 }
 
-// HostLookId is the handle of h's looks: its Style's; BareId for a node
-// with no Style of its own, and for a Track and a Layer, whose Style gives
-// their layout only (StyleOf, look.ergo).
 func HostLookId[E](h HostNode[E]) LookId {
 	match h {
 	case HostBox[E] as x:
@@ -355,8 +290,6 @@ func HostLookId[E](h HostNode[E]) LookId {
 	}
 }
 
-// HostDefaultLook is the LookId std writes for h's node when the view
-// gives none (DefaultLooks): PressId for a press, BareId for the rest.
 func HostDefaultLook[E](h HostNode[E]) LookId {
 	match h {
 	case HostBox[E] as x:
@@ -366,8 +299,6 @@ func HostDefaultLook[E](h HostNode[E]) LookId {
 	}
 }
 
-// HostShotText is h as one line of a screenshot (Screenshot), before its
-// looks: its kind as the view wrote it and what it shows.
 func HostShotText[E](h HostNode[E]) string {
 	match h {
 	case HostBox[E] as x:
@@ -390,7 +321,6 @@ func HostShotText[E](h HostNode[E]) string {
 	}
 }
 
-// boxShot is a box's screenshot line: what the box carries names it.
 func boxShot[E](x HostBox[E]) string {
 	match x.Sem.Fence {
 	case Some[Fence] as f:
@@ -457,7 +387,6 @@ func boxShot[E](x HostBox[E]) string {
 	}
 }
 
-// editorShot is an editor's screenshot line.
 func editorShot(x HostEditor) string {
 	let mut out = "input \"\(x.Value)\" (\(x.Placeholder))"
 	if x.Label != "" {
@@ -472,7 +401,6 @@ func editorShot(x HostEditor) string {
 	if x.Lines > 1 {
 		out = out + " lines \(x.Lines)"
 	}
-	// The caret and the selection, unless both are at the end.
 	if x.Caret != x.Anchor {
 		let (lo, hi) = Selected(Editing{Text: x.Value, Caret: x.Caret, Anchor: x.Anchor})
 		out = out + " selected \(lo)..\(hi) caret \(x.Caret)"
@@ -482,8 +410,6 @@ func editorShot(x HostEditor) string {
 	out
 }
 
-// hostLooksText is what a screenshot prints after h for its looks: none
-// for its kind's default, else its looks in braces (looksIdText).
 func hostLooksText[E](h HostNode[E], table []Looks) string {
 	let id = HostLookId(h)
 	if id == HostDefaultLook(h) {
@@ -492,13 +418,6 @@ func hostLooksText[E](h HostNode[E], table []Looks) string {
 	looksIdText(id, table)
 }
 
-// HostKeepsAnswers (HOST-VOCAB): for app nodes of each of the twenty
-// kinds, drawn from two values a field, under each scope (disabled or not,
-// with a description or none), the host node Lower gives answers each
-// question a TestHost asks as the app node does: the scope it passes down,
-// its Access, which locators find it, its text content, whether it takes
-// the focus, its screenshot line, its looks and its paint. The reference
-// is the app vocabulary's own answers (the ref helpers below).
 law HostKeepsAnswers(seed int) {
 	let mut r = seeded(seed)
 	let mut ok = true
@@ -524,10 +443,6 @@ law HostKeepsAnswers(seed int) {
 	ok
 }
 
-// LowerIsInjective (HOST-VOCAB): two app nodes of one kind that differ in
-// one field lower to host nodes that differ, so a Set never carries a
-// host node equal to the one it replaces, and no field is lost on the
-// way to a host.
 law LowerIsInjective(seed int) {
 	let mut r = seeded(seed)
 	let mut ok = true
@@ -548,10 +463,8 @@ law LowerIsInjective(seed int) {
 	ok
 }
 
-// appKinds is the number of app node kinds appNode draws. (a law's helper)
 let appKinds = 20
 
-// drawPicks is a field-by-field choice of two values. (a law's helper)
 func drawPicks(r mut rng) []int {
 	let mut p = []int{}
 	for _ in 0..10 {
@@ -560,8 +473,6 @@ func drawPicks(r mut rng) []int {
 	p
 }
 
-// appNode is the app node of kind k whose field i takes value p[i] of
-// two; the two values of each field differ. (a law's helper)
 func appNode(k int, p []int) Node[int] {
 	let names = []string{"a", ""}
 	let keys = []Key{NoKey, ByInt(1)}
@@ -618,15 +529,10 @@ func appNode(k int, p []int) Node[int] {
 	}
 }
 
-// answerLocators are the locators HostKeepsAnswers asks of a node read as
-// a: its role with and without its name, and each locator kind with a
-// value some drawn node holds and one none does. (a law's helper)
 func answerLocators(a Access) []Locator {
 	[]Locator{WithRole{Role: a.Role, Name: ""}, WithRole{Role: a.Role, Name: a.Name}, WithRole{Role: Button, Name: "a"}, WithLabel{Label: "a"}, WithLabel{Label: ""}, WithPlaceholder{Text: "p"}, WithPlaceholder{Text: ""}, WithText{Text: "a"}, WithText{Text: ""}, WithZone{Key: ByInt(1)}, WithZone{Key: NoKey}, First{At: WithLabel{Label: "a"}}, Within{In: WithText{Text: "a"}, At: WithLabel{Label: ""}}}
 }
 
-// refScope is the reference's scope: the disabled state and description
-// an app node passes to the nodes under it. (a law's helper)
 func refScope(n Node[int], off bool, desc string) (bool, string) {
 	match n {
 	case FieldsetNode as x:
@@ -640,8 +546,6 @@ func refScope(n Node[int], off bool, desc string) (bool, string) {
 	}
 }
 
-// refAccess is the reference's Access of an app node under a scope. (a
-// law's helper)
 func refAccess(n Node[int], off bool, desc string) Access {
 	let mut a = Named(Generic, "")
 	a.Description = desc
@@ -697,8 +601,6 @@ func refAccess(n Node[int], off bool, desc string) Access {
 	a
 }
 
-// refFinds is the reference's answer to whether loc finds the app node
-// n, read as a. (a law's helper)
 func refFinds(loc Locator, n Node[int], a Access) bool {
 	match loc {
 	case WithRole as x:
@@ -752,9 +654,6 @@ func refFinds(loc Locator, n Node[int], a Access) bool {
 	}
 }
 
-// refFocusable is the reference's answer to whether an app node takes
-// the focus from Tab: a Pressable, a Check, a Toggle, an Input, or a
-// Semantic that a press sends from and is not disabled. (a law's helper)
 func refFocusable(n Node[int]) bool {
 	match n {
 	case PressableNode[int], CheckNode[int], ToggleNode, InputNode:
@@ -766,8 +665,6 @@ func refFocusable(n Node[int]) bool {
 	}
 }
 
-// refText is the reference's text content of one app node. (a law's
-// helper)
 func refText(n Node[int]) string {
 	match n {
 	case TextNode as t:
@@ -777,8 +674,6 @@ func refText(n Node[int]) string {
 	}
 }
 
-// refShot is the reference's screenshot line of an app node, before its
-// looks. (a law's helper)
 func refShot(n Node[int]) string {
 	match n {
 	case BoxNode:

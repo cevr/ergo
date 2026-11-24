@@ -1,33 +1,14 @@
-// Server-sent events (text/event-stream), by the WHATWG HTML standard's
-// rules (§9.2.6, "Interpreting an event stream"). The reader is pure: it
-// takes a body a part at a time, in any cuts, and gives each event as its
-// blank line ends it. A body that ends inside an event is Truncated, a
-// failure that carries the unfinished text, never a last event. Effect's
-// Sse decoder's purpose (fields, multi-line data, the last event id, the
-// retry field) is kept; its Channel API is not: a part in, events out.
-
 import strings
 import rand
 import strconv
 import sync
 
-// ServerEvent is one event: its type ("message" when the stream names
-// none), its data (the data lines joined by line feeds) and the last
-// event id the stream set, which an event keeps until a later id field
-// changes it.
 type ServerEvent { Event string, Data string, ID string }
 
-// Truncated is a body that ended inside an event: Text is what the
-// stream sent of it, after the last blank line, with each line end
-// written as a line feed.
 type Truncated { Text string }
 
-// Unwritable is an event that no event stream carries as it is: an
-// Event or ID with a line end, an ID with a NUL, or Data with a carriage
-// return (a reader reads every line end as a line feed).
 type Unwritable { Field string, Value string }
 
-// EventReader is a stream read so far.
 type EventReader {
 	line    string,
 	afterCR bool,
@@ -38,29 +19,16 @@ type EventReader {
 	fields  bool,
 }
 
-// EventView is the event FeedEach lends to its each, read in place: its
-// type, its id and its data lines are spans of the parts fed (a line cut
-// between two parts is joined once), and the reader keeps its list of
-// lines from event to event. A view is a borrow (*EventView), so the
-// checker refuses a caller that keeps it past each's return (types.md,
-// Borrows 1); the strings its functions give are values and may be kept.
 type EventView { event string, id string, lines []string, n int }
 
-// Event is e's type: "message" when the stream names none.
 func Event(e mut EventView) string { if e.event == "" { "message" } else { e.event } }
 
-// ID is the last event id the stream set, as ServerEvent's ID.
 func ID(e mut EventView) string { e.id }
 
-// DataLines is how many data lines e has: one or more.
 func DataLines(e mut EventView) int { e.n }
 
-// DataLine is e's data line i, from 0 to DataLines(e) - 1, without its
-// line end. A data line that is not there is a defect.
 func DataLine(e mut EventView, i int) string { e.lines[0:e.n][i] }
 
-// Data is e's data lines joined by line feeds, as ServerEvent's Data: the
-// line itself, with no copy, when there is one.
 func Data(e mut EventView) string {
 	let mut d = e.lines[0]
 	for k in 1..e.n {
@@ -69,23 +37,14 @@ func Data(e mut EventView) string {
 	d
 }
 
-// bom is the byte order mark a stream may begin with, which the reader
-// drops.
 let bom = "\xEF\xBB\xBF"
 
-// NewEventReader is a reader at the start of a stream.
 func NewEventReader() EventReader {
 	EventReader{line: "", afterCR: false, started: false, view: EventView{event: "", id: "", lines: []string{}, n: 0}, retry: None, open: "", fields: false}
 }
 
-// Retry is the reconnection time in milliseconds of the last retry field
-// whose value is all ASCII digits, or None when there is none.
 func Retry(r EventReader) Option[int] { r.retry }
 
-// Feed reads the next part of the stream: the reader after it, and the
-// events whose blank line it held, in order. A line end cut between two
-// parts (CR at the end of one, LF at the start of the next) is one line
-// end. It is FeedEach with each event copied out once, as it ends.
 func Feed(r EventReader, part string) (EventReader, []ServerEvent) {
 	let mut at = r
 	let mut out = []ServerEvent{}
@@ -103,13 +62,6 @@ func Feed(r EventReader, part string) (EventReader, []ServerEvent) {
 	(at, out)
 }
 
-// FeedEach reads the next part of the stream into r and lends each event
-// whose blank line it holds to each, in order, as it ends: Feed's events,
-// with no value made for one. each borrows the view only for its call.
-//
-// The open event's text (End's Truncated) is kept as the span of the part
-// since the last blank line, and joined to the reader's once per part, so
-// a line costs no copy of the text before it.
 func FeedEach(r mut EventReader, part string, each func(e mut EventView)) {
 	let mut s = partScan{text: part, i: 0, from: 0, carried: "", lines: 0, lent: false}
 	if !scanBegins(r, &s) {
@@ -124,15 +76,8 @@ func FeedEach(r mut EventReader, part string, each func(e mut EventView)) {
 	scanEnds(r, &s)
 }
 
-// partScan is a part read so far, which Feed and FeedEach pull events
-// from: text is the part (its byte order mark gone), i the next line's
-// start, from where the part's open text begins, carried the line the
-// last part left unended (the first line here completes it), lines how
-// many lines ended, and lent whether the reader's view was just given out.
 type partScan { text string, i int, from int, carried string, lines int, lent bool }
 
-// scanBegins starts reading s.text into r: false when there is nothing to
-// read (a part of the byte order mark, or an empty part).
 func scanBegins(r mut EventReader, s mut partScan) bool {
 	if !r.started {
 		let head = r.line + s.text
@@ -156,9 +101,6 @@ func scanBegins(r mut EventReader, s mut partScan) bool {
 	true
 }
 
-// scanNext reads whole lines of s.text into r until a blank line ends an
-// event, and reports it: r.view is then that event, until the next call.
-// false when the part has no more whole lines.
 func scanNext(r mut EventReader, s mut partScan) bool {
 	if s.lent {
 		r.view.event = ""
@@ -187,7 +129,6 @@ func scanNext(r mut EventReader, s mut partScan) bool {
 			}
 		}
 		if ln == "" {
-			// A blank line ends the open text: it starts again after it.
 			r.open = ""
 			s.carried = ""
 			s.from = after
@@ -201,9 +142,6 @@ func scanNext(r mut EventReader, s mut partScan) bool {
 	false
 }
 
-// scanEnds keeps what s.text left open in r: the open event's text and
-// the line not yet ended. It runs after scanNext reported false, which
-// has already taken back a view it lent.
 func scanEnds(r mut EventReader, s mut partScan) {
 	let rest = strings.Slice(s.text, s.i, len(s.text))
 	let ended = strings.Slice(s.text, s.from, s.i)
@@ -217,7 +155,6 @@ func scanEnds(r mut EventReader, s mut partScan) {
 	r.line = r.line + rest
 }
 
-// lineFeeds is s with each line end (CR LF, CR or LF) written as LF.
 func lineFeeds(s string) string {
 	if strings.IndexByte(s, '\r') < 0 {
 		return s
@@ -225,8 +162,6 @@ func lineFeeds(s string) string {
 	strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", "\n"), "\r", "\n")
 }
 
-// End is the end of the stream: None after a blank line (or a comment),
-// else the event the stream was inside.
 func End(r EventReader) Option[Truncated] {
 	let partial = r.line != "" && !strings.HasPrefix(r.line, ":")
 	if r.fields || partial {
@@ -235,7 +170,6 @@ func End(r EventReader) Option[Truncated] {
 	None
 }
 
-// ReadEvents is the events of a whole body.
 func ReadEvents(body string) []ServerEvent fails Truncated {
 	let r, events = Feed(NewEventReader(), body)
 	match r.End() {
@@ -246,8 +180,6 @@ func ReadEvents(body string) []ServerEvent fails Truncated {
 	}
 }
 
-// lineEnd is the index of the first CR or LF of s at from or after, or
-// -1.
 func lineEnd(s string, from int) int {
 	for k in from..len(s) {
 		if s[k] == '\n' || s[k] == '\r' {
@@ -257,8 +189,6 @@ func lineEnd(s string, from int) int {
 	-1
 }
 
-// lineOf reads one whole line into r, and reports a blank line that
-// ends an event with data: r.view is then that event.
 func lineOf(r mut EventReader, ln string) bool {
 	if ln == "" {
 		r.fields = false
@@ -280,7 +210,6 @@ func lineOf(r mut EventReader, ln string) bool {
 	case "event":
 		r.view.event = value
 	case "data":
-		// The reader keeps its list of lines from event to event.
 		if r.view.n < len(r.view.lines) {
 			r.view.lines[r.view.n] = value
 		} else {
@@ -304,7 +233,6 @@ func lineOf(r mut EventReader, ln string) bool {
 	false
 }
 
-// digits reports whether s is one or more ASCII digits.
 func digits(s string) bool {
 	if s == "" {
 		return false
@@ -317,10 +245,6 @@ func digits(s string) bool {
 	true
 }
 
-// WriteEvents is the text of a stream of events, which ReadEvents reads
-// back: an event line when the type is not "message", an id line when
-// the id is not the one the stream holds, a data line per line of the
-// data, and a blank line.
 func WriteEvents(events []ServerEvent) string fails Unwritable {
 	let mut b = strings.NewBuilder()
 	let mut id = ""
@@ -349,14 +273,10 @@ func WriteEvents(events []ServerEvent) string fails Unwritable {
 	b.String()
 }
 
-// breaks reports whether s holds a CR or an LF, or a NUL when nul.
 func breaks(s string, nul bool) bool {
 	strings.IndexByte(s, '\r') >= 0 || strings.IndexByte(s, '\n') >= 0 || (nul && strings.IndexByte(s, 0) >= 0)
 }
 
-// Events sends r through the bound Net and hands each event of a 2xx
-// body to on, as its blank line arrives. A body that ends inside an
-// event fails Truncated after on took every event before it.
 func Events(r Request, on func(e ServerEvent) fails SinkFailed) Response fails RequestFailed | StatusRefused | SinkFailed | Truncated needs Net {
 	let reader = sync.NewRef[EventReader](NewEventReader())
 	let response = try DoInto(r, func(part string) fails SinkFailed {
@@ -374,12 +294,6 @@ func Events(r Request, on func(e ServerEvent) fails SinkFailed) Response fails R
 	}
 }
 
-// The laws of the reader and the writer, beside them. FeedMatchesModel
-// holds the reader to a model of the WHATWG rules written another way
-// (modelRead); the others hold the writer and the reader to each other.
-
-// writable is e with what no stream carries taken out: line ends from
-// Event and ID, NUL from ID, CR from Data.
 func writable(events []ServerEvent) []ServerEvent {
 	let mut out = []ServerEvent{}
 	for e in events {
@@ -390,7 +304,6 @@ func writable(events []ServerEvent) []ServerEvent {
 	out
 }
 
-// typed is events as a reader gives them: a type of "" is "message".
 func typed(events []ServerEvent) []ServerEvent {
 	let mut out = []ServerEvent{}
 	for e in events {
@@ -399,9 +312,6 @@ func typed(events []ServerEvent) []ServerEvent {
 	out
 }
 
-// feedIn is text fed to a new reader in parts of the lengths sizes
-// draws, 0 to 9 bytes each, in turn: the reader at the end and every
-// event.
 func feedIn(text string, sizes []int) (EventReader, []ServerEvent) {
 	let mut r = NewEventReader()
 	let mut out = []ServerEvent{}
@@ -427,7 +337,6 @@ func feedIn(text string, sizes []int) (EventReader, []ServerEvent) {
 	(last, out)
 }
 
-// WriteThenRead: the text WriteEvents writes reads back as its events.
 law WriteThenRead(events []ServerEvent) {
 	let clean = writable(events)
 	let text = WriteEvents(clean) catch {
@@ -441,8 +350,6 @@ law WriteThenRead(events []ServerEvent) {
 	back == typed(clean)
 }
 
-// ChunkingDoesNotMatter: a stream fed in any cuts gives the events of
-// the whole, and ends outside an event.
 law ChunkingDoesNotMatter(events []ServerEvent, sizes []int) {
 	let clean = writable(events)
 	let text = WriteEvents(clean) catch {
@@ -453,9 +360,6 @@ law ChunkingDoesNotMatter(events []ServerEvent, sizes []int) {
 	got == typed(clean) && r.End() == None
 }
 
-// CutIsNotAnEvent: a stream that loses some bytes of its last event,
-// not all, gives the events before it, and ends Truncated with what it
-// sent of the last.
 law CutIsNotAnEvent(events []ServerEvent, k int, sizes []int) {
 	let clean = writable(events)
 	if len(clean) == 0 {
@@ -476,9 +380,6 @@ law CutIsNotAnEvent(events []ServerEvent, k int, sizes []int) {
 	got == typed(clean[0:len(clean)-1]) && r.End() == Some[Truncated]{Value: Truncated{Text: strings.Slice(body, len(before), len(body))}}
 }
 
-// FeedMatchesModel: over text of up to 120 pieces drawn from seed, fed
-// in drawn cuts, the reader gives the model's events, its end and its
-// retry.
 law FeedMatchesModel(seed int) {
 	with context { Random: rand.Seeded(uint64(seed)) } {
 		let text, sizes = drawnText()
@@ -488,11 +389,6 @@ law FeedMatchesModel(seed int) {
 	}
 }
 
-// FeedEachMatchesModel: over FeedMatchesModel's text, fed in drawn cuts
-// of 1 to 10 bytes,
-// the views FeedEach lends, read through Event, ID, DataLines and
-// DataLine inside each, are the model's events, and the reader ends as
-// the model does.
 law FeedEachMatchesModel(seed int) {
 	with context { Random: rand.Seeded(uint64(seed)) } {
 		let text, sizes = drawnText()
@@ -519,8 +415,6 @@ law FeedEachMatchesModel(seed int) {
 	}
 }
 
-// drawnText is FeedMatchesModel's text, up to 120 pieces, and the part
-// lengths to feed it in, 0 to 9 each.
 func drawnText() (string, []int) needs Random {
 	let pieces = []string{"data", "data:", "data: ", "event: ", "event", "id: ", "id", "retry: ", "retry:", "12", "x", " ", ":", "\n", "\n", "\r", "\r\n", "\x00", "-1", bom, "é"}
 	let mut text = if Random.IntN(4) == 0 { bom } else { "" }
@@ -534,9 +428,6 @@ func drawnText() (string, []int) needs Random {
 	(text, sizes)
 }
 
-// modelRead is the events of a whole body by the WHATWG rules, written
-// apart from the reader: the BOM dropped, every CRLF and CR made LF, the
-// text split at LF, and each line read by strings.Cut.
 func modelRead(text string) ([]ServerEvent, Option[Truncated], Option[int]) {
 	let lf = strings.ReplaceAll(strings.ReplaceAll(strings.TrimPrefix(text, bom), "\r\n", "\n"), "\r", "\n")
 	let lines = strings.Split(lf, "\n")

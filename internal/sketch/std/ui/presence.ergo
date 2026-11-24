@@ -1,51 +1,18 @@
-// Enter and exit transitions by keyed identity (H5e, stdlib.md UI 23). A
-// row of a Presence enters (its progress T goes from 0 to 1), stays, and
-// when the list no longer has its key, exits (T goes from where it was to
-// 0) while the pass keeps the subtree it last wrote, as React's
-// AnimatePresence keeps an exiting child, and is then removed. Progress
-// moves on the host's frames: a pass a Tick caused moves it, a pass any
-// other event caused leaves it where the last frame put it, and a row
-// that starts moving starts at the next frame. While a row moves the view
-// asks for frames (Animating), and once every row is still it asks for
-// none, so a settled screen costs nothing. A row's move to a new place and
-// a shared element between two views need the boxes, which are the
-// host's (H2L): they wait for it.
-
 import actor
 import time
 
-// Motion is where a row of a Presence is: entering, present or exiting.
 type Motion = Entering | Present | Exiting
 
-// Entering is a row on its way in.
 type Entering {}
 
-// Present is a row that is in and still.
 type Present {}
 
-// Exiting is a row on its way out, which the list no longer has.
 type Exiting {}
 
-// Progress is a row's motion and its progress T in [0, 1]: 1 is fully in
-// (a present row's), 0 fully out.
 type Progress { Motion Motion, T float64 }
 
-// presenceItem is a row a Presence shows: its key, its motion as an int
-// (0 entering, 1 present, 2 exiting), whether its motion has started (at
-// a frame's time start, from progress from), and the key its row last ran
-// under (the exit keeps that run).
 type presenceItem { key Key, motion int, started bool, start duration, from float64, ran int }
 
-// Presence writes a row for each x of xs, keyed by key, each under a
-// TransitionNode that carries its progress, plus a row for each key the
-// list lost that is still exiting, after the row that came before it in
-// the last pass. A row that was in the first pass of the Presence starts
-// present; one that comes later enters. A row that comes back while it
-// exits enters from where it was, and one that leaves while it enters
-// exits from where it was. row gets the row's progress; an exiting row
-// does not run (its last subtree stays), and when the pass cannot keep
-// that subtree (a cell under it changed, its group stopped) it is removed
-// at once.
 func Presence[E, F, R, T](f mut Frame[E], xs []T, key func(x T) Key, dur duration, row func(x T, p Progress) fails F needs R, at CallSite) fails F needs R {
 	let (where, c) = remember(f, PresenceCell{Items: []presenceItem{}, Fresh: true}, at)
 	let mut old = []presenceItem{}
@@ -110,15 +77,8 @@ func Presence[E, F, R, T](f mut Frame[E], xs []T, key func(x T) Key, dur duratio
 	}
 }
 
-// presenceStep is one row of a pass's plan: its item after this pass, its
-// progress, and the index of its value in xs (-1 for an exiting row).
 type presenceStep { item presenceItem, t float64, x int }
 
-// presencePlan is the rows a pass writes, in order, from the last pass's
-// items old and this pass's keys: each key of the list in its order, and
-// each exiting row of old after the last row before it in old that the
-// list still has (or first). tick is the time of the frame that caused the
-// pass, None for a pass of another event, and now the last frame's time.
 func presencePlan(old []presenceItem, keys []Key, fresh bool, tick Option[duration], now duration, dur duration) []presenceStep {
 	let mut at = Map[Key, int]{}
 	for i, k in keys {
@@ -130,7 +90,6 @@ func presencePlan(old []presenceItem, keys []Key, fresh bool, tick Option[durati
 	for it in old {
 		was[it.key] = it
 	}
-	// The exits after each list index (-1: before the first row).
 	let mut after = Map[int, []presenceItem]{}
 	let mut last = -1
 	for it in old {
@@ -202,11 +161,6 @@ func exitsAt(after Map[int, []presenceItem], i int) []presenceItem {
 	}
 }
 
-// stepAt is it at this pass: a motion not yet started starts at the
-// frame of a tick pass; a started one moves to the progress at the tick
-// (or, in a pass of another event, at the last frame, now), an entering
-// row that reaches 1 is present, and an exiting row that
-// reaches 0 is gone (None). An exiting row's step has x -1.
 func stepAt(it presenceItem, tick Option[duration], now duration, dur duration) Option[presenceStep] {
 	let mut n = it
 	let mut time = now
@@ -229,7 +183,6 @@ func stepAt(it presenceItem, tick Option[duration], now duration, dur duration) 
 	Some{Value: presenceStep{item: n, t: shownProgress(n, p), x: -1}}
 }
 
-// shownProgress is the T a row shows: 1 for a present row, p otherwise.
 func shownProgress(it presenceItem, p float64) float64 {
 	if it.motion == 1 {
 		return 1.0
@@ -237,9 +190,6 @@ func shownProgress(it presenceItem, p float64) float64 {
 	p
 }
 
-// progressOf is it's progress at time now: from, moved toward 1 (in) or
-// 0 (out) by the share of dur since its start, inside [0, 1]; a present
-// row's is 1, and a motion not started stays at from.
 func progressOf(it presenceItem, now duration, dur duration) float64 {
 	if it.motion == 1 {
 		return 1.0
@@ -287,8 +237,6 @@ func motionOf(m int) Motion {
 	Exiting
 }
 
-// keptRun runs body as a Box whose run is recorded under key, so a later
-// pass can keep its subtree (keepExit), as a Same does; it never skips.
 func keptRun[E, F, R](f mut Frame[E], key Key, body func() fails F needs R, at CallSite) fails F needs R {
 	let m = markOf(f)
 	let i = put(f, BoxNode{Style: Plain()}, None, None, at)
@@ -303,9 +251,6 @@ func keptRun[E, F, R](f mut Frame[E], key Key, body func() fails F needs R, at C
 	f.parent = m.parent
 }
 
-// keepExit keeps the subtree the Box at this place last wrote under key,
-// and is whether it could: false (writing nothing) when that subtree is
-// gone or a cell under it changed.
 func keepExit[E](f mut Frame[E], key Key, at CallSite) bool {
 	let m = markOf(f)
 	let i = put(f, BoxNode{Style: Plain()}, None, None, at)
@@ -320,22 +265,18 @@ func keepExit[E](f mut Frame[E], key Key, at CallSite) bool {
 	}
 }
 
-// presenceListStep is the law apps' step: a signal i shows list i. (a law's helper)
 func presenceListStep(s int, e int) Decision[int, int] {
 	Enter[int]{Next: e}
 }
 
-// presenceTimer is the law apps' timer: none. (a law's helper)
 func presenceTimer(s int) Option[Timeout[int]] {
 	None
 }
 
-// presenceWork is the law apps' work: none. (a law's helper)
 func presenceWork(s int) Option[func(send func(e int))] {
 	None
 }
 
-// presenceLists is drawn lists of keys from 0..6, the first one fresh. (a law's helper)
 func presenceLists(seed int) [][]int {
 	let mut x = seed
 	let mut out = [][]int{}
@@ -350,7 +291,6 @@ func presenceLists(seed int) [][]int {
 				xs = xs.Append(k)
 			}
 		}
-		// a reorder: odd lists run backward
 		if len(out)%2 == 1 {
 			let mut back = []int{}
 			for i in 0..len(xs) {
@@ -363,7 +303,6 @@ func presenceLists(seed int) [][]int {
 	out
 }
 
-// presenceKeys is the shown TransitionNodes of shapes, in order: their key's int, motion and T. (a law's helper)
 func presenceKeys(shapes []Shape[int]) [](int, Motion, float64) {
 	let mut out = [](int, Motion, float64){}
 	for s in shapes {
@@ -384,7 +323,6 @@ func presenceKeys(shapes []Shape[int]) [](int, Motion, float64) {
 	out
 }
 
-// presenceStripped is shapes with each TransitionNode replaced by its children. (a law's helper)
 func presenceStripped(shapes []Shape[int]) []Shape[int] {
 	let mut out = []Shape[int]{}
 	for s in shapes {
@@ -400,13 +338,6 @@ func presenceStripped(shapes []Shape[int]) []Shape[int] {
 	out
 }
 
-// TransitionEndsAtLayout (H5e): over drawn lists of keyed rows (keys
-// added, removed and reordered) and drawn waits, once the host has run
-// frames past every transition, the view asks for no frame, every row is
-// Present at T 1, no exiting row is left, and the screen, with each
-// TransitionNode replaced by its children, is the screen of the same list
-// written with Each and a Box per row: a transition ends at the layout
-// with no transition.
 law TransitionEndsAtLayout(seed int, steps int) {
 	let m = time.NewManual(0)
 	with context { Scheduler: m } {
@@ -473,13 +404,6 @@ law TransitionEndsAtLayout(seed int, steps int) {
 	}
 }
 
-// PresenceKeepsTheList (H5e): over drawn list changes, each followed by
-// one frame or none, the rows that are not exiting are the list, in its
-// order; a row the list gained (not on the screen before) enters at T 0;
-// a row the list lost is Exiting, right after the row that was before it
-// (one still at T 0, which never came in, goes at once);
-// a Present row is at T 1 and every T is in [0, 1]; and the view asks for
-// frames exactly while a row is not Present.
 law PresenceKeepsTheList(seed int, steps int) {
 	let m = time.NewManual(0)
 	with context { Scheduler: m } {
@@ -517,7 +441,6 @@ law PresenceKeepsTheList(seed int, steps int) {
 			}
 			let after = presenceKeys(Screen(&h))
 			let list = lists[StateOf(&h)]
-			// The rows not exiting are the list.
 			let mut staying = []int{}
 			let mut moving = false
 			for k in after {
@@ -550,7 +473,6 @@ law PresenceKeepsTheList(seed int, steps int) {
 			if staying != list || WantsFrames(&h) != moving {
 				return false
 			}
-			// A lost row comes right after the row before it, or first.
 			for j, b in before {
 				let (bk, _, _) = b
 				let mut listed = false
@@ -568,8 +490,6 @@ law PresenceKeepsTheList(seed int, steps int) {
 					}
 				}
 				if at < 0 {
-					// gone at once only when it was exiting already, or
-					// had not come in at all (T 0)
 					let (_, bm, bt) = b
 					if bm != Exiting && bt != 0.0 {
 						return false
@@ -599,11 +519,6 @@ law PresenceKeepsTheList(seed int, steps int) {
 	}
 }
 
-// ExitTakesItsDuration (H5e): a row removed after n frames of its entry
-// exits from the T it reached, n/10 of the way in with a duration of ten
-// frames, losing a tenth each frame, and is gone at the frame its T
-// reaches 0; it is still on the screen in the pass of its removal, and a
-// row the first pass had starts Present.
 law ExitTakesItsDuration(n int) {
 	let m = time.NewManual(0)
 	with context { Scheduler: m } {
@@ -636,8 +551,6 @@ law ExitTakesItsDuration(n int) {
 		case _:
 			return false
 		}
-		// The entry starts at the first frame after the press: k+1 frames
-		// bring it k tenths in.
 		for _ in 0..k+1 {
 			Advance(&h, 10ms) catch {
 			case _:
@@ -664,7 +577,6 @@ law ExitTakesItsDuration(n int) {
 		if len(removed) != 2 || !near(removed[1], rowAt(1, Exiting, t)) {
 			return false
 		}
-		// The exit starts at the next frame and loses a tenth per frame.
 		for j in 1..k+2 {
 			Advance(&h, 10ms) catch {
 			case _:
@@ -684,17 +596,12 @@ law ExitTakesItsDuration(n int) {
 	}
 }
 
-// near is whether two shown rows are equal, their T within a millionth. (a law's helper)
 func near(a (int, Motion, float64), b (int, Motion, float64)) bool {
 	let (ak, am, at) = a
 	let (bk, bm, bt) = b
 	ak == bk && am == bm && at-bt < 0.000001 && bt-at < 0.000001
 }
 
-// NoTickWhenRowsSettle (H5e): over drawn list changes, once every row of a
-// Presence is still (Present, no exit left), the view asks for no frame
-// and a wait of any length runs none: Advance leaves Frames as it was. A
-// settled screen costs nothing.
 law NoTickWhenRowsSettle(seed int, wait int) {
 	let m = time.NewManual(0)
 	with context { Scheduler: m } {
@@ -754,7 +661,6 @@ law NoTickWhenRowsSettle(seed int, wait int) {
 	}
 }
 
-// rowAt is a shown row. (a law's helper)
 func rowAt(k int, m Motion, t float64) (int, Motion, float64) {
 	(k, m, t)
 }

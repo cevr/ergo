@@ -1,12 +1,5 @@
-// The flex algorithm: MyGo's flexLayout (ui/layout.go at afb7d5f) cut to
-// the subset this package lays out, in the same order of float32
-// operations, so the two give the same boxes. The names of the steps
-// follow MyGo's, and CSS Flexbox's sections where MyGo cites them.
-
 import math
 
-// inf is an unknown size: the height a box is measured at, before it has
-// one.
 let inf = float32(math.Inf(1))
 
 func finite(v float32) bool { v < inf }
@@ -25,7 +18,6 @@ func fmax(a float32, b float32) float32 {
 	b
 }
 
-// base turns an unknown size into the -1 that resolve takes for it.
 func base(v float32) float32 {
 	if finite(v) {
 		return v
@@ -33,8 +25,6 @@ func base(v float32) float32 {
 	-1
 }
 
-// resolve is l against a container b DIPs long (b < 0 when unknown), and
-// whether it is known.
 func resolve(l Length, b float32) (float32, bool) {
 	match l {
 	case Auto:
@@ -57,8 +47,6 @@ func marginX(t mut Tree, i int) float32 { t.nodes[i].style.Margin[1] + t.nodes[i
 
 func marginY(t mut Tree, i int) float32 { t.nodes[i].style.Margin[0] + t.nodes[i].style.Margin[2] }
 
-// clampW and clampH keep a size no smaller than the padding, as CSS's
-// border box.
 func clampW(t mut Tree, i int, w float32) float32 { fmax(w, padX(t, i)) }
 
 func clampH(t mut Tree, i int, h float32) float32 { fmax(h, padY(t, i)) }
@@ -81,7 +69,6 @@ func flows(t mut Tree, i int) bool {
 	}
 }
 
-// holdsBoxes is whether node i lays out children: it holds no text.
 func holdsBoxes(t mut Tree, i int) bool {
 	match t.nodes[i].style.Content {
 	case Boxes:
@@ -91,8 +78,6 @@ func holdsBoxes(t mut Tree, i int) bool {
 	}
 }
 
-// selfAlign is how child c aligns across its parent's line, whose
-// children align by items.
 func selfAlign(t mut Tree, c int, items Align) Align {
 	match t.nodes[c].style.Self {
 	case Some[Align] as s:
@@ -111,7 +96,6 @@ func stretches(t mut Tree, c int, items Align) bool {
 	}
 }
 
-// intrinsic is node i's max-content or min-content border-box width.
 func intrinsic(t mut Tree, i int, maxContent bool) float32 needs Measure {
 	let (v, ok) = resolve(t.nodes[i].style.Width, -1)
 	if ok {
@@ -120,8 +104,6 @@ func intrinsic(t mut Tree, i int, maxContent bool) float32 needs Measure {
 	clampW(t, i, contentWidth(t, i, maxContent))
 }
 
-// contentWidth is the max-content or min-content width of node i's
-// content and padding, measured once until it changes.
 func contentWidth(t mut Tree, i int, maxContent bool) float32 needs Measure {
 	let k = if maxContent { 0 } else { 1 }
 	if t.nodes[i].intrOK[k] {
@@ -148,9 +130,6 @@ func measureIntrinsic(t mut Tree, i int, maxContent bool) float32 needs Measure 
 		if flows(t, c) {
 			let mut cw = intrinsic(t, c, maxContent)
 			if row {
-				// An item that cannot grow takes no more than its flex
-				// base size, and one that cannot shrink no less (CSS
-				// Flexbox 9.9.1).
 				let (bv, ok) = resolve(t.nodes[c].style.Basis, -1)
 				if ok {
 					let b = clampW(t, c, bv)
@@ -178,8 +157,6 @@ func measureIntrinsic(t mut Tree, i int, maxContent bool) float32 needs Measure 
 	w + padX(t, i)
 }
 
-// autoMinWidth is the least width of an item of a row: its content's
-// min-content width, no wider than its width.
 func autoMinWidth(t mut Tree, c int) float32 needs Measure {
 	let mut w = intrinsic(t, c, false)
 	let (v, ok) = resolve(t.nodes[c].style.Width, -1)
@@ -189,8 +166,6 @@ func autoMinWidth(t mut Tree, c int) float32 needs Measure {
 	fmax(w, padX(t, c))
 }
 
-// fitWidth is the width of node i sized by its content within avail
-// DIPs, in a container cbW wide.
 func fitWidth(t mut Tree, i int, avail float32, cbW float32) float32 needs Measure {
 	let (v, ok) = resolve(t.nodes[i].style.Width, base(cbW))
 	if ok {
@@ -208,8 +183,6 @@ func heightAt(t mut Tree, i int, w float32, cbH float32) float32 needs Measure {
 	clampH(t, i, naturalHeight(t, i, w, cbH))
 }
 
-// naturalHeight is node i's height when it is w wide: its flex base size
-// in a column. The height measured at one width is kept until it changes.
 func naturalHeight(t mut Tree, i int, w float32, cbH float32) float32 needs Measure {
 	let (v, ok) = resolve(t.nodes[i].style.Height, base(cbH))
 	if ok {
@@ -238,8 +211,6 @@ func contentHeight(t mut Tree, i int, cw float32) float32 needs Measure {
 	h
 }
 
-// crossOf is the width a child of a column gets: its own, the column's
-// when it stretches, or its content's.
 func crossOf(t mut Tree, c int, cw float32, items Align) float32 needs Measure {
 	let (v, ok) = resolve(t.nodes[c].style.Width, base(cw))
 	if ok {
@@ -251,8 +222,6 @@ func crossOf(t mut Tree, c int, cw float32, items Align) float32 needs Measure {
 	fitWidth(t, c, cw-marginX(t, c), cw)
 }
 
-// layoutBox gives node i its size and lays out its children, unless it
-// was laid out at that size and nothing in it changed since.
 func layoutBox(t mut Tree, i int, w float32, h float32) needs Measure {
 	if t.nodes[i].laid && t.nodes[i].laidW == w && t.nodes[i].laidH == h {
 		return
@@ -271,7 +240,6 @@ func layoutBox(t mut Tree, i int, w float32, h float32) needs Measure {
 	t.nodes[i].laidH = h
 }
 
-// item is one child in its parent's line while the parent lays out.
 type item {
 	n          int,
 	base       float32,
@@ -287,9 +255,6 @@ type item {
 	frozen     bool,
 }
 
-// push puts it on the stack of items, t.items[:t.top], reusing the slots
-// of items popped before: the slice keeps its length, so a pop is t.top
-// moving down and never a reslice, which would copy the slice.
 func push(t mut Tree, it item) {
 	if t.top < len(t.items) {
 		t.items[t.top] = it
@@ -299,10 +264,6 @@ func push(t mut Tree, it item) {
 	t.top = t.top + 1
 }
 
-// flexLayout lays out node i's children in flow in a content box cw×ch
-// (inf when unknown) and is the size they take. With commit it gives them
-// their boxes, relative to i, and lays each out in turn. Its items sit on
-// the stack of items (push) above those of the boxes laying out around it.
 func flexLayout(t mut Tree, i int, cw float32, ch float32, commit bool) (float32, float32) needs Measure {
 	let row = isRow(t, i)
 	let mut mainSize = ch
@@ -338,7 +299,6 @@ func flexLayout(t mut Tree, i int, cw float32, ch float32, commit bool) (float32
 				it.marginMain = marginY(t, c)
 				it.marginCr = marginX(t, c)
 			}
-			// The flex base size.
 			let (bv, bok) = resolve(t.nodes[c].style.Basis, base(mainSize))
 			if bok {
 				it.base = bv
@@ -349,7 +309,6 @@ func flexLayout(t mut Tree, i int, cw float32, ch float32, commit bool) (float32
 				let (v, ok) = resolve(t.nodes[c].style.Height, base(ch))
 				it.base = if ok { v } else { naturalHeight(t, c, crossOf(t, c, cw, align), ch) }
 			}
-			// The automatic minimum is the content's.
 			if row {
 				it.minMain = fmin(intrinsic(t, c, false), it.maxMain)
 				let (v, ok) = resolve(t.nodes[c].style.Width, base(cw))
@@ -369,7 +328,6 @@ func flexLayout(t mut Tree, i int, cw float32, ch float32, commit bool) (float32
 			it.minMain = fmax(it.minMain, pad)
 			it.maxMain = fmax(it.maxMain, pad)
 			it.hyp = fmax(it.minMain, fmin(it.base, it.maxMain))
-			// After the child's measures, which lay out boxes in it.
 			push(t, it)
 		}
 		c = t.nodes[c].next
@@ -377,7 +335,6 @@ func flexLayout(t mut Tree, i int, cw float32, ch float32, commit bool) (float32
 	let end = t.top
 	let count = end - first
 
-	// One line: no wrapping.
 	let mut lineMain = float32(0)
 	for k in first..end {
 		if k > first {
@@ -386,7 +343,6 @@ func flexLayout(t mut Tree, i int, cw float32, ch float32, commit bool) (float32
 		lineMain = lineMain + t.items[k].hyp + t.items[k].marginMain
 	}
 
-	// Resolve the flexible lengths.
 	for k in first..end {
 		t.items[k].main = t.items[k].hyp
 	}
@@ -399,10 +355,6 @@ func flexLayout(t mut Tree, i int, cw float32, ch float32, commit bool) (float32
 		}
 	}
 
-	// Cross sizes: natural ones first, then stretched ones fill the line.
-	// Each is computed before it is stored: measuring a child lays out
-	// the boxes in it, whose items may move t.items, and the store must go
-	// to where t.items is after.
 	let mut lineCross = float32(0)
 	for k in first..end {
 		let n = t.items[k].n
@@ -443,7 +395,6 @@ func flexLayout(t mut Tree, i int, cw float32, ch float32, commit bool) (float32
 		}
 	}
 
-	// The size the line takes.
 	let usedMain = if count > 0 { fmax(0, lineMain) } else { float32(0) }
 	let usedCross = lineCross
 	if !commit {
@@ -454,7 +405,6 @@ func flexLayout(t mut Tree, i int, cw float32, ch float32, commit bool) (float32
 		return (usedCross, usedMain)
 	}
 
-	// Place the items along the main axis from its start, and across it.
 	let contentMain = if finite(mainSize) { mainSize } else { usedMain }
 	let padLeft = t.nodes[i].style.Padding[3]
 	let padTop = t.nodes[i].style.Padding[0]
@@ -497,10 +447,6 @@ func flexLayout(t mut Tree, i int, cw float32, ch float32, commit bool) (float32
 	(usedCross, usedMain)
 }
 
-// resolveFlexible grows or shrinks the items first..end of t.items to
-// fill space (CSS Flexbox 9.7): growing by their grow factors, shrinking
-// by their shrink factors times their inner base sizes, freezing those
-// clamped by their minimums or maximums.
 func resolveFlexible(t mut Tree, first int, end int, space float32, growing bool) {
 	for k in first..end {
 		t.items[k].frozen = false
@@ -548,7 +494,6 @@ func resolveFlexible(t mut Tree, first int, end int, space float32, growing bool
 		if violation == 0 {
 			break
 		}
-		// Freeze the items clamped the way the total moved.
 		for k in first..end {
 			if !t.items[k].frozen && (violation > 0 && t.items[k].violation > 0 || violation < 0 && t.items[k].violation < 0) {
 				t.items[k].frozen = true
@@ -557,12 +502,8 @@ func resolveFlexible(t mut Tree, first int, end int, space float32, growing bool
 	}
 }
 
-// inner is an item's flex base size less its padding, which scales how
-// much it shrinks.
 func inner(it item) float32 { fmax(it.base-it.pad, 0) }
 
-// justifyOffsets is where the first item goes and the space added between
-// items, with free DIPs left on a line of n items.
 func justifyOffsets(j Justify, free float32, n int) (float32, float32) {
 	match j {
 	case Start:
@@ -586,9 +527,6 @@ func justifyOffsets(j Justify, free float32, n int) (float32, float32) {
 	}
 }
 
-// layoutAbsolute places node i's children out of the flow at their
-// offsets from its padding box, as wide and high as their own sizes or
-// their content's.
 func layoutAbsolute(t mut Tree, i int) needs Measure {
 	let pw = t.nodes[i].w
 	let ph = t.nodes[i].h

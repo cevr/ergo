@@ -1,24 +1,7 @@
-// Package codec records and replays the events of a wire form (types.md,
-// Codecs; L11). Events is a provider of the prelude's Writer that keeps
-// every event encode(v, w) writes; Replay is a provider of the Reader that
-// gives a list of events back in the order decode[T](r) asks for them. A
-// test encodes into Events and decodes from Replay to see a type's wire
-// form, and the laws of this package (laws.ergo) hold the round trip of
-// the derived codec: decode[T](Replay(encode(v))) is v.
-//
-// Replay reads integers across kinds as a format would: Int takes an
-// EUint that fits int64, Uint an EInt that is not negative, and Float any
-// number. It fails WireWrongKind for an event of another kind and
-// WireMissingField when an object starts with no tag where a union's is
-// needed. Path is the index of the next event, "event 3".
-//
-// Both keep their state in a sync.Ref, so every copy is the same record.
-
 import strconv
 import sync
 import utf8
 
-// The events, one record each, as the Writer's operations name them.
 type BoolEvent { V bool }
 type IntEvent { V int64 }
 type UintEvent { V uint64 }
@@ -33,11 +16,8 @@ type EndObjectEvent {}
 type NullEvent {}
 type NumberEvent { Text string }
 
-// Event is one event of a wire form.
 type Event = BoolEvent | IntEvent | UintEvent | FloatEvent | StringEvent | BeginListEvent | EndListEvent | BeginObjectEvent | TagEvent | KeyEvent | EndObjectEvent | NullEvent | NumberEvent
 
-// MissingFieldFails: an object with no keys decodes as no record with
-// fields: the decode fails WireMissingField.
 law MissingFieldFails() {
 	let empty = []Event{BeginObjectEvent{N: 0}, EndObjectEvent}
 	let _ = decode[up](NewReplay(empty)) catch {
@@ -49,7 +29,6 @@ law MissingFieldFails() {
 	false
 }
 
-// UnknownTagFails: a tag no variant has fails WireUnknownTag.
 law UnknownTagFails(name string) {
 	if name == "up" {
 		return true
@@ -67,16 +46,10 @@ law UnknownTagFails(name string) {
 	false
 }
 
-// Events records the events written to it.
 type Events { log sync.Ref[[]Event] } implements Writer
 
-// NewEvents is an Events with no event yet.
 func NewEvents() Events { Events{log: sync.NewRef[[]Event]([]Event{})} }
 
-// BasicReplay: a basic value at the top, not inside a record, is one event,
-// and decode[T] of a basic T reads it back: every kind (string, bool, a
-// narrow integer, an unsigned one, a float). decode[T] here is the direct
-// call, not RoundTrip's witness.
 law BasicReplay(s string, b bool, i int8, u uint8, f float64) {
 	let e = NewEvents()
 	encode(s, e)
@@ -108,8 +81,6 @@ law BasicReplay(s string, b bool, i int8, u uint8, f float64) {
 	s2 == s && b2 == b && i2 == i && u2 == u && f2 == f
 }
 
-// GenericReplay: a list of union values and its first value, encoded and
-// decoded inside a generic function, read back as they were.
 law GenericReplay(vs []state) {
 	let (back, first) = many(vs) catch {
 	case _:
@@ -119,8 +90,6 @@ law GenericReplay(vs []state) {
 	back == vs && first == want
 }
 
-// many is vs through Events and back as one list, so the codec of []T and
-// Option[T] runs inside a generic function, on T's witness.
 func many[T wire](vs []T) ([]T, Option[T]) fails wired[Option[T]] needs wired[T] {
 	let e = NewEvents()
 	encode(vs, e)
@@ -130,8 +99,6 @@ func many[T wire](vs []T) ([]T, Option[T]) fails wired[Option[T]] needs wired[T]
 	(try decode[[]T](r), try decode[Option[T]](r))
 }
 
-// EncodeNests: the events of one value open and close as many times, and
-// never close more than they opened.
 law EncodeNests(v fleet) {
 	let e = NewEvents()
 	encode(v, e)
@@ -146,12 +113,10 @@ law EncodeNests(v fleet) {
 	ok && open == 0
 }
 
-// Recorded is the events written to e, in order.
 func Recorded(e Events) []Event { e.log.Get() }
 
 func record(e Events, ev Event) { e.log.Update(func(xs []Event) []Event { xs.Append(ev) }) }
 
-// The Writer's operations.
 func Null(e Events)              { record(e, NullEvent) }
 func Number(e Events, text string) { record(e, NumberEvent{Text: text}) }
 func Bool(e Events, b bool)       { record(e, BoolEvent{V: b}) }
@@ -167,8 +132,6 @@ func Tag(e Events, name string)   { record(e, TagEvent{Name: name}) }
 func Key(e Events, k string)      { record(e, KeyEvent{K: k}) }
 func EndObject(e Events)          { record(e, EndObjectEvent) }
 
-// StringBytesRecordsString: StringBytes records the String event of the
-// string its bytes spell.
 law StringBytesRecordsString(b []byte) {
 	let e = NewEvents()
 	e.StringBytes(b)
@@ -184,17 +147,12 @@ law StringBytesRecordsString(b []byte) {
 	}
 }
 
-// RoundTrip is v through Events and back: decode[T] of a Replay of the
-// events encode(v) wrote. Its row is wired[T], the row of decode[T].
 func RoundTrip[T wire](v T) T fails wired[T] needs wired[T] {
 	let e = NewEvents()
 	encode(v, e)
 	decode[T](NewReplay(Recorded(e)))
 }
 
-// EventsReplay: what encode writes on Events, decode reads back from a
-// Replay of those events as the same value. RoundTrip is generic, so the
-// law runs the codec through its witness too.
 law EventsReplay(v fleet) {
 	let back = RoundTrip(v) catch {
 	case _:
@@ -213,13 +171,10 @@ type widths { A int8, B int16, C int32, D int64, E uint8, F uint16, G uint32, H 
 
 type fleet { Name string, States []state, Spare Option[up], Meta Map[string, int], Sizes widths }
 
-// Replay reads back a list of events.
 type Replay { events []Event, at sync.Ref[int] } implements Reader
 
-// NewReplay reads events from the first.
 func NewReplay(events []Event) Replay { Replay{events: events, at: sync.NewRef[int](0)} }
 
-// next is the next event, which the read passes; EndObject past the end.
 func next(r Replay) Event {
 	let i = r.at.Get()
 	if i >= len(r.events) {
@@ -229,13 +184,11 @@ func next(r Replay) Event {
 	r.events[i]
 }
 
-// peek is the next event, which the read leaves; EndObject past the end.
 func peek(r Replay) Event {
 	let i = r.at.Get()
 	if i >= len(r.events) { EndObjectEvent } else { r.events[i] }
 }
 
-// depth is how an event changes the nesting: +1 opens, -1 closes.
 func depth(e Event) int {
 	match e {
 	case BeginListEvent, BeginObjectEvent:
@@ -247,7 +200,6 @@ func depth(e Event) int {
 	}
 }
 
-// The Reader's operations.
 func TakeNull(r Replay) bool {
 	match peek(r) {
 	case NullEvent:
@@ -270,9 +222,6 @@ func Peek(r Replay) WireKind {
 	}
 }
 
-// Number is a number's spelling: NumberEvent's as written, and a typed
-// number's as strconv formats it. A uint past int64 is formatted through
-// float64 and loses digits.
 func Number(r Replay) string fails WireWrongKind {
 	match next(r) {
 	case NumberEvent as n:
@@ -353,14 +302,10 @@ func Float(r Replay) float64 fails WireWrongKind {
 	}
 }
 
-// StringBytes is into with the bytes of the string String reads (GX12).
 func StringBytes(r Replay, into []byte) []byte fails WireWrongKind { appendText(into, try r.String()) }
 
-// appendText is Go's append(into, s...).
 extern go append func appendText(into []byte, s string) []byte
 
-// StringBytesReplaysString: a Replay's StringBytes adds the string event's
-// bytes to into (GX12).
 law StringBytesReplaysString(s string, pre []byte) {
 	let got = NewReplay([]Event{StringEvent{V: s}}).StringBytes(pre) catch {
 	case _:
@@ -410,8 +355,6 @@ func Tag(r Replay) string fails WireMissingField {
 
 func More(r Replay) bool { depth(peek(r)) >= 0 }
 
-// Key reads a key. A union's tag is the member "_tag", as a format writes
-// it, so Key leaves the tag for String or Skip to read.
 func Key(r Replay) string {
 	match peek(r) {
 	case TagEvent:

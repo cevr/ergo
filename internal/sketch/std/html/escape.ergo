@@ -1,12 +1,5 @@
 import strings
 
-// escape writes s to b so that an HTML parser reads it back as s, in an
-// element's text and in a double- or single-quoted attribute value alike:
-// &, <, >, " and ' are written as the references &amp;, &lt;, &gt;, &#34;
-// and &#39;, and every other byte as it is (html/template's and the web
-// control's set). A run with nothing to escape is one write. Each byte it
-// replaces is at most '>', so a byte above it (a letter, most of a page's
-// text) takes one compare.
 func escape(b mut strings.Builder, s string) {
 	let mut last = 0
 	for i in 0..len(s) {
@@ -41,7 +34,6 @@ func escape(b mut strings.Builder, s string) {
 	}
 }
 
-// Escape is s as escape writes it.
 func Escape(s string) string {
 	if plain(s) {
 		return s
@@ -52,11 +44,6 @@ func Escape(s string) string {
 	b.String()
 }
 
-// TextIsInert (WEB0): any string, as Text writes it and as an attribute's
-// value writes it, is inert (no byte of it can open a tag or end the
-// value) and reads back as the same string; a string with markup in it,
-// with a reference already in it, or with quotes, included. A '>' after
-// any string is escaped, the string with nothing else to escape too.
 law TextIsInert(s string, t string) {
 	let x = s + "<a href=\"x\" title='y'>&amp;</a>" + t
 	let e = Escape(x)
@@ -65,9 +52,6 @@ law TextIsInert(s string, t string) {
 	inert(e) && unescape(e) == x && text == e && attr == "<span class=\""+e+"\"></span>" && Escape(s+">") == Escape(s)+"&gt;"
 }
 
-// unescape reads the five references escape writes back to their bytes,
-// and leaves every other byte, an & that starts none of them included.
-// (a law's helper)
 func unescape(s string) string {
 	let mut b = strings.NewBuilder()
 	let mut i = 0
@@ -96,9 +80,6 @@ func unescape(s string) string {
 	b.String()
 }
 
-// inert is whether t holds no byte that ends a text or a quoted attribute
-// value (<, >, " or '), and each & in it starts a reference unescape
-// reads. (a law's helper)
 func inert(t string) bool {
 	for i in 0..len(t) {
 		let c = t[i]
@@ -115,7 +96,6 @@ func inert(t string) bool {
 	true
 }
 
-// plain is whether s has none of the characters Escape replaces.
 func plain(s string) bool {
 	for i in 0..len(s) {
 		let c = s[i]

@@ -1,30 +1,7 @@
-// Frame statistics (H6b): what one pass did, counted in work units, not
-// time, per phase, so a count is the same on every run and every host.
-// The composer keeps two counters of its own (the nodes a view wrote and
-// the groups that stopped, an integer addition each); every other count is
-// read from what the pass already holds (its specs, its patch, its jobs),
-// only when it is asked for.
-
 import time
 import queue
 import actor
 
-// Stats is one pass's work, per phase:
-//   - step: Signals, the signals the loop sent the actor since the pass
-//     before (a session's; 0 for a bare Render);
-//   - view: Written, the nodes the view wrote, with those a stopped group
-//     dropped: the nodes the pass wrote, not those a full write would have
-//     written, so a component group written again counts its own top
-//     nodes and none of the nodes it keeps under them (group.ergo); Rows, the row functions Rows ran; Skipped, the Sames kept
-//     without running, those inside a component group the pass wrote
-//     again among them (group.ergo); Stopped, the groups (Boundary) that stopped;
-//   - compose: Committed, the nodes the pass committed;
-//   - patch: Inserted, Moved, Removed and Set, the patch's ops by kind;
-//     Lowered, the nodes its Inserts and Sets carry, each lowered once
-//     (host.ergo), so a node no op carries is never lowered;
-//   - paint: Painted, the paint ops of the canvases the patch writes;
-//   - loads: Fetches and Cancels, the pass's jobs.
-// Layout is the host's (H2L): a host reports its own.
 type Stats {
 	Signals   int,
 	Written   int,
@@ -42,17 +19,6 @@ type Stats {
 	Cancels   int,
 }
 
-// StatsCountEveryPhase (H6b): over drawn passes of an app with texts, a
-// canvas that comes and goes, a keyed Each whose order may flip (its rows
-// move), a list, a group that may stop and a load whose key may change,
-// a session's stats of each pass are the model's: one signal (the step);
-// the nodes the view wrote, the stopped group's text among them, and the
-// rows run (the view); the nodes committed (the compose); the patch's ops
-// by kind and its paint ops, as counted from the patch (the patch and the
-// paint); one lowering for each node an Insert or a Set carries, and none
-// for a node no op carries (the lowering); a fetch and a cancel when the
-// key changed (the loads); and the
-// stopped group's call site once when it stopped.
 law StatsCountEveryPhase(seed int, steps int) {
 	let m = time.NewManual(0)
 	with context { Scheduler: m } {
@@ -60,13 +26,8 @@ law StatsCountEveryPhase(seed int, steps int) {
 	}
 }
 
-// statsApp is a pass's parameters for StatsCountEveryPhase: texts, paint
-// ops, rows of a list, whether the group stops, the load's key, whether
-// the canvas is there (so it is inserted with its paint), and whether a
-// keyed Each of three is reversed (so its rows move).
 type statsApp { texts int, paints int, rows int, stops bool, key int, canvas bool, rev bool }
 
-// Halt is the stats app's group's failure.
 type Halt {}
 
 func haltIf(b bool) fails Halt {
@@ -81,7 +42,6 @@ func statsMachine() Machine[int, int, int] {
 	Machine[int, int, int]{Initial: 0, Step: statsStep, After: replyTimer, Work: replyWork(queue.New[int](1), 0), Exit: replyExit}
 }
 
-// statsView shows the app of apps[s]; the key "i" signals i.
 func statsView(apps []statsApp) func(f mut Frame[int], s int) {
 	func(f mut Frame[int], s int) {
 		let st = apps[s]
@@ -124,8 +84,6 @@ func statsView(apps []statsApp) func(f mut Frame[int], s int) {
 	}
 }
 
-// opCounts is the patch's ops by kind (Insert, Move, Remove, Set) and the
-// paint ops of the canvases it writes, counted from the patch itself.
 func opCounts(ops []Op[int]) (int, int, int, int, int) {
 	let mut ins = 0
 	let mut mov = 0
@@ -187,8 +145,6 @@ func statsFollow(seed int, steps int) bool needs Scheduler {
 		if got != want || len(StoppedAt(&session)) != stopped {
 			return false
 		}
-		// The paint ops are the canvas's when it is new or its paint
-		// changed; three rows move when the Each's order flips.
 		if st.canvas && (!prev.canvas || st.paints != prev.paints) && paint != st.paints {
 			return false
 		}
@@ -200,8 +156,6 @@ func statsFollow(seed int, steps int) bool needs Scheduler {
 	true
 }
 
-// committed is how many nodes the pass's specs stand for: a block spec
-// its group's tops.
 func committed[E](f mut Frame[E]) int {
 	let mut c = 0
 	for i in 0..f.nspecs {
@@ -210,7 +164,6 @@ func committed[E](f mut Frame[E]) int {
 	c
 }
 
-// PassStats is the last pass of f, Signals 0.
 func PassStats[E](f mut Frame[E]) Stats {
 	let mut s = Stats{Signals: 0, Written: f.written, Rows: f.rowRuns, Skipped: f.skips + f.keptSames, Stopped: f.nstops, Committed: committed(f), Inserted: 0, Moved: 0, Removed: 0, Set: 0, Lowered: f.lowered, Painted: 0, Fetches: 0, Cancels: 0}
 	for op in f.ops {
@@ -239,7 +192,6 @@ func PassStats[E](f mut Frame[E]) Stats {
 	s
 }
 
-// painted is the number of paint ops n carries.
 func painted[E](n Node[E]) int {
 	match n {
 	case CanvasNode as c:
@@ -249,9 +201,6 @@ func painted[E](n Node[E]) int {
 	}
 }
 
-// StoppedAt is the call sites of the groups the last pass of s stopped,
-// in the order they stopped: the pass's boundary outcomes (a boundary has
-// no node, so the tree cannot show them).
 func StoppedAt[S, E, D, F](s mut Session[S, E, D, F]) []CallSite {
 	let mut out = []CallSite{}
 	for i in 0..s.frame.nstops {
@@ -260,32 +209,18 @@ func StoppedAt[S, E, D, F](s mut Session[S, E, D, F]) []CallSite {
 	out
 }
 
-// SessionStats is the last pass of s, with the signals the loop sent
-// before it.
 func SessionStats[S, E, D, F](s mut Session[S, E, D, F]) Stats {
 	let mut st = PassStats(&s.frame)
 	st.Signals = s.passSignals
 	st
 }
 
-// StatsOf is the last pass of the test host's session (the driver's
-// reading, plan H6b).
 func StatsOf[S, E, D, F](h mut TestHost[S, E, D, F]) Stats { SessionStats(&h.session) }
 
-// Budget is the work a pass may do before it is slow, per counter: 0 is
-// no bound.
 type Budget { Signals int, Written int, Committed int, Ops int, Painted int, Fetches int }
 
-// Slow is a pass that did more than its budget: the counter, its count
-// and its bound.
 type Slow { Counter Counter, Count int, Bound int }
 
-// SlowAboveTheBudget (H6b): a view that asks for its slow passes with a
-// budget of written nodes gets one Slow per pass of its input over it,
-// with the count and the bound, none for a pass whose view asked for
-// nothing (an OnSlow holds for its pass), and none for a pass of a commit
-// it did not cause (the one that shows the log). The pass that shows a
-// Slow counts its signal (Signals 1, UC-SIGNALS0).
 law SlowAboveTheBudget(seed int, bound int) {
 	let m = time.NewManual(0)
 	with context { Scheduler: m } {
@@ -293,8 +228,6 @@ law SlowAboveTheBudget(seed int, bound int) {
 	}
 }
 
-// slowApp's state is a list of the Slow signals it got; signal 0 adds a
-// text, and a Slow is logged; a mark counts the marks taken.
 type slowLog { texts int, log []Slow, marks int }
 
 type slowSignal = MoreText{} | WasSlow{S Slow} | SlowMark{}
@@ -319,7 +252,6 @@ func slowExit(s slowLog) Option[func()] { None }
 func slowFollow(seed int, bound int) bool needs Scheduler {
 	let mut r = seeded(seed)
 	let view = func(f mut Frame[slowSignal], s slowLog) {
-		// Every third pass asks for nothing: an OnSlow holds for its pass.
 		if s.texts%3 != 0 {
 			OnSlow(f, Budget{Signals: 0, Written: bound, Committed: 0, Ops: 0, Painted: 0, Fetches: 0}, func(x Slow) slowSignal { WasSlow{S: x} })
 		}
@@ -344,18 +276,12 @@ func slowFollow(seed int, bound int) bool needs Scheduler {
 		case actor.Stopped:
 			return false
 		}
-		// The pass wrote the log's line and the texts. A pass whose count
-		// is wrong fails here: no Slow would come for the wait below.
 		let texts = a.State().texts
 		if SessionStats(&session).Written != texts+1 {
 			return false
 		}
 		if texts%3 != 0 && texts+1 > bound {
 			want = want.Append(Slow{Counter: WrittenCounter, Count: texts + 1, Bound: bound})
-			// The pass sent its Slow signals before Step returned, so a mark
-			// sent now is taken after them: the log at the mark is every
-			// Slow so far, and a missing or extra one fails here rather
-			// than in a wait for a line that never comes.
 			marks = marks + 1
 			let target = marks
 			let at = actor.SendAndWait(a, SlowMark, func(st slowLog) bool { st.marks == target }) catch {
@@ -365,10 +291,6 @@ func slowFollow(seed int, bound int) bool needs Scheduler {
 			if len(at.log) != len(want) {
 				return false
 			}
-			// The pass that shows the Slow, a Committed's, is not judged:
-			// the law takes the posted events until it shows it.
-			// A Slow is one commit, so it shows within a few posted
-			// events; a loop that judges its own passes never settles.
 			let mut shown = false
 			let mut taken = 0
 			for !shown {
@@ -409,13 +331,8 @@ func slowFollow(seed int, bound int) bool needs Scheduler {
 	true
 }
 
-// Counter is a counter of Budget: a program matches on it, so a new
-// counter is a case each match must name (FK13-g4). OpsCounter is the
-// patch's ops, of every kind.
 type Counter = SignalsCounter{} | WrittenCounter{} | CommittedCounter{} | OpsCounter{} | PaintedCounter{} | FetchesCounter{}
 
-// CounterText is c as Budget's field name: "Signals", "Written",
-// "Committed", "Ops", "Painted" or "Fetches".
 func CounterText(c Counter) string {
 	match c {
 	case SignalsCounter:
@@ -433,22 +350,12 @@ func CounterText(c Counter) string {
 	}
 }
 
-// OnSlow asks for the signal of each counter over b after a pass (H6b, a
-// program's slow warnings): the session sends on(Slow{…}) to the actor,
-// one per counter, in the order of Budget's fields, after a pass an
-// event of the loop caused (an input, a fetch's result, a frame). A pass
-// of a commit the loop did not cause (a work's reply, the Slow signals
-// themselves) is not judged, so a slow warning is never judged on its own
-// account. The last OnSlow of a pass counts.
 func OnSlow[E](f mut Frame[E], b Budget, on own func(s Slow) E) {
 	f.slow = Some{Value: slowWatch[E]{budget: b, on: on}}
 }
 
-// slowWatch is a pass's OnSlow.
 type slowWatch[E] { budget Budget, on func(s Slow) E }
 
-// SlowsOf is the Slow of each counter of s over its bound in b (0 is no
-// bound), in the order of Budget's fields: what OnSlow sends after a pass.
 func SlowsOf(s Stats, b Budget) []Slow {
 	let mut out = []Slow{}
 	let ops = s.Inserted + s.Moved + s.Removed + s.Set
@@ -462,12 +369,6 @@ func SlowsOf(s Stats, b Budget) []Slow {
 	out
 }
 
-// StepCounts is the work of a step, counted (NS3): the patch's ops by kind;
-// Ran, the nodes its passes wrote and committed; Kept, the nodes under the
-// Sames they kept without running; GroupsRan and GroupsKept, the Sames
-// that ran and that were kept; and Visits, the nodes Commit visited. No
-// time: a count is the same on every run and every host. The counts of a
-// pass are PassCounts; a test host sums its passes over a step (Counts).
 type StepCounts {
 	Inserted   int,
 	Moved      int,
@@ -480,14 +381,10 @@ type StepCounts {
 	Visits     int,
 }
 
-// NoCounts is a step that did nothing.
 func NoCounts() StepCounts {
 	StepCounts{Inserted: 0, Moved: 0, Removed: 0, Set: 0, Ran: 0, Kept: 0, GroupsRan: 0, GroupsKept: 0, Visits: 0}
 }
 
-// PassCounts is the last pass of f, counted. Kept walks the subtrees the
-// pass kept, only when it is asked for; the pass itself adds one to a
-// counter per node Commit visits.
 func PassCounts[E](f mut Frame[E]) StepCounts {
 	let mut c = NoCounts()
 	for op in f.ops {
@@ -506,8 +403,6 @@ func PassCounts[E](f mut Frame[E]) StepCounts {
 	for i in 0..f.nspecs {
 		let sp = f.specs[i]
 		if sp.again {
-			// A component group written again: its tops and what is below
-			// them are kept, and none of them is written.
 			for k in 0..nodesOf(f, sp) {
 				let mut t = sp
 				if sp.block >= 0 {
@@ -539,14 +434,10 @@ func PassCounts[E](f mut Frame[E]) StepCounts {
 	c
 }
 
-// AddCounts is the counts of a and b together.
 func AddCounts(a StepCounts, b StepCounts) StepCounts {
 	StepCounts{Inserted: a.Inserted + b.Inserted, Moved: a.Moved + b.Moved, Removed: a.Removed + b.Removed, Set: a.Set + b.Set, Ran: a.Ran + b.Ran, Kept: a.Kept + b.Kept, GroupsRan: a.GroupsRan + b.GroupsRan, GroupsKept: a.GroupsKept + b.GroupsKept, Visits: a.Visits + b.Visits}
 }
 
-// CountsLine is c as the trace's line: the ops by kind (or "no ops"),
-// then "ran R nodes, kept K; groups ran G, kept H; visits V", as in
-// `1 set; ran 3 nodes, kept 801; groups ran 0, kept 200; visits 3`.
 func CountsLine(c StepCounts) string {
 	let mut head = ""
 	let kinds = [](int, string){(c.Inserted, "insert"), (c.Moved, "move"), (c.Removed, "remove"), (c.Set, "set")}
@@ -565,8 +456,6 @@ func CountsLine(c StepCounts) string {
 	"\(head); ran \(c.Ran) nodes, kept \(c.Kept); groups ran \(c.GroupsRan), kept \(c.GroupsKept); visits \(c.Visits)"
 }
 
-// CountsLineText: the trace line's text (NS3) is the plan's example, and
-// a step of two kinds and one of none.
 law CountsLineText() {
 	let c = StepCounts{Inserted: 0, Moved: 0, Removed: 0, Set: 1, Ran: 3, Kept: 801, GroupsRan: 0, GroupsKept: 200, Visits: 3}
 	let d = StepCounts{Inserted: 2, Moved: 0, Removed: 1, Set: 0, Ran: 2, Kept: 0, GroupsRan: 1, GroupsKept: 0, Visits: 4}
@@ -575,13 +464,6 @@ law CountsLineText() {
 		CountsLine(NoCounts()) == "no ops; ran 0 nodes, kept 0; groups ran 0, kept 0; visits 0"
 }
 
-// CountsSumToPatch (NS3): over generated view programs (Sames included,
-// with a Same in a Box that a pass keeps whenever its key stays) and
-// generated states, each pass's counts are its patch's: the ops by kind
-// are the patch's ops of that kind, and they sum to the patch's length;
-// the nodes run and the nodes kept are the tree's nodes below the root;
-// Commit visits each node it did not keep, the root included; and over
-// the run some pass keeps a node, so the kept count is reached.
 law CountsSumToPatch(seed int, steps int) {
 	let mut r = seeded(seed)
 	let ps = genRoot(&r).Append(pBox{slot: 1, kids: []prog{pSame{kids: []prog{pText{slot: 2}, pText{slot: 3}}, memo: true}}})
@@ -589,7 +471,6 @@ law CountsSumToPatch(seed int, steps int) {
 	let mut kept = 0
 	let mut s = []int{}
 	for i in 0..(steps%8+8)%8+2 {
-		// The kept Same reads slots 2 and 3, which stay; a repeated state keeps each component group.
 		if i%2 == 0 {
 			s = genState(&r)
 			s[2] = 7
@@ -625,7 +506,6 @@ law CountsSumToPatch(seed int, steps int) {
 	kept > 0
 }
 
-// slowBound is the bound b gives c, by an exhaustive match. (a law's helper)
 func slowBound(c Counter, b Budget) int {
 	match c {
 	case SignalsCounter:
@@ -643,7 +523,6 @@ func slowBound(c Counter, b Budget) int {
 	}
 }
 
-// slowCount is what s counts for c, by an exhaustive match. (a law's helper)
 func slowCount(c Counter, s Stats) int {
 	match c {
 	case SignalsCounter:
@@ -661,11 +540,6 @@ func slowCount(c Counter, s Stats) int {
 	}
 }
 
-// SlowNamesItsCounter (FK13-g4): over drawn stats and budgets, SlowsOf
-// gives one Slow for each counter whose bound is set and passed, in
-// Budget's order, none for the others, each with that counter's count and
-// bound, and CounterText names each counter by its Budget field, each
-// name once.
 law SlowNamesItsCounter(seed int) {
 	let mut r = seeded(seed)
 	let n = func() int { draw(&r, 9) }

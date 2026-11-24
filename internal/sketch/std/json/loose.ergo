@@ -1,38 +1,7 @@
-// The loose reader (wf10 JL; BAML findings §5, idea 1 and 5): a text that
-// is nearly JSON, as a model writes it, decodes to a typed value, and the
-// caller is told every repair. The repairs are syntax only: the value
-// found in prose or a markdown fence, trailing commas, unquoted and
-// single-quoted keys and strings, comments, and the lists, objects and
-// string still open where the text ends. No value changes its kind: "12"
-// stays a string, and a field that does not decode fails as Decode's
-// does.
-//
-// DecodeLoose tries Open first; only a text Open refuses is repaired, in
-// one pass (looseRepair) into candidate texts of strict JSON, which the
-// same Open and decode[T] then read. So there is one tokenizer and one
-// decoder, and MaxDepth holds on the repaired text as on any other.
-
 import strings
 
-// Read is the value DecodeLoose read and the repairs it made to the text
-// to read it, in the order it made them; Fixes is empty when the text was
-// strict JSON.
 type Read[T] { Value T, Fixes []Fix }
 
-// The repairs. Each names a span of the original text, Start to End, End
-// excluded (FixesNameTheirText).
-//
-// Surrounded: the value is text[Start:End]; other text around it (prose,
-// another value) was dropped. Fenced: the value is inside a markdown fence
-// that opens at text[Start:End] ("```" and its language). TrailingComma: a
-// comma before a closing bracket, or at the end of a cut text, was
-// dropped. UnquotedKey: an object key written bare was quoted. SingleQuoted:
-// a string in single quotes was written in double quotes. Comment: a //
-// or /* */ comment was dropped. Closed: the text ended inside Depth lists
-// and objects (and a string, when String) and they were closed; Start is
-// where the innermost of them opens, End the text's end. Chose: the text
-// held Of values and the one at Index (from 0) was read, the first in text
-// order that decodes as T; Start to End is that value.
 type Surrounded { Start int, End int }
 type Fenced { Start int, End int }
 type TrailingComma { Start int, End int }
@@ -43,14 +12,7 @@ type Closed { Start int, End int, Depth int, String bool }
 type Chose { Start int, End int, Index int, Of int }
 type Fix = Surrounded | Fenced | TrailingComma | UnquotedKey | SingleQuoted | Comment | Closed | Chose
 
-// DecodeLoose is the T that text writes, as Decode reads it when text is
-// JSON (with no fix), and else the T the first repaired value in the text
-// writes, with the repairs. A text longer than c.MaxBytes, or with no
-// value that repairs to JSON, fails Open's Malformed for the text itself;
-// a value that is JSON but not a T fails decode[T]'s shape failure.
 func DecodeLoose[T wire](c Codec[T], text string) Read[T] fails Malformed | wired[T] needs wired[T] {
-	// The strict path is Decode's one pass (JSON-VALUE-DECODE): a JSON
-	// reply is read once; only a text Decode finds Malformed is repaired.
 	let v = Decode(c, text) catch {
 	case Malformed as m:
 		return try looseRead(c, text, m)
@@ -60,7 +22,6 @@ func DecodeLoose[T wire](c Codec[T], text string) Read[T] fails Malformed | wire
 	Read[T]{Value: v, Fixes: []Fix{}}
 }
 
-// looseRead reads the candidates of a text Open refused with strict.
 func looseRead[T wire](c Codec[T], text string, strict Malformed) Read[T] fails Malformed | wired[T] needs wired[T] {
 	if c.MaxBytes > 0 && len(text) > c.MaxBytes {
 		return strict
@@ -88,9 +49,6 @@ func looseRead[T wire](c Codec[T], text string, strict Malformed) Read[T] fails 
 	if n == 0 {
 		return strict
 	}
-	// No candidate is a T: the first one's failure, as Decode gives it, or
-	// the text's own Malformed when it does not repair to JSON (a repaired
-	// text's offsets are not the caller's).
 	let r = Open(s.cands[0].text, 0, c.MaxDepth) catch {
 	case Malformed:
 		return strict
@@ -99,8 +57,6 @@ func looseRead[T wire](c Codec[T], text string, strict Malformed) Read[T] fails 
 	strict
 }
 
-// looseTry is the T a repaired candidate writes, under c.MaxDepth (its
-// length is bounded by the text's, which c.MaxBytes bounds).
 func looseTry[T wire](c Codec[T], text string) Option[T] needs wired[T] {
 	let r = Open(text, 0, c.MaxDepth) catch {
 	case _:
@@ -113,21 +69,12 @@ func looseTry[T wire](c Codec[T], text string) Option[T] needs wired[T] {
 	Some[T]{Value: v}
 }
 
-// looseCand is one value found in the text: text[start:end] repaired into
-// text, with its fixes (its fence's first).
 type looseCand { start int, end int, text string, fixes []Fix, fenced bool }
 
-// looseMark is one piece of the text outside the values: a run of prose
-// (fence false) or a fence marker (fence true); a value is a mark with its
-// index in cand, and -1 elsewhere.
 type looseMark { fence bool, cand int }
 
-// looseScan is the repair of a whole text: its values and the marks, in
-// text order, and steps, the bytes the pass moved over (RepairIsOnePass).
 type looseScan { cands []looseCand, marks []looseMark, steps int }
 
-// looseAlone is whether value k stands alone: no mark but its own fence
-// (the one just before it, when it is fenced, and the one just after).
 func looseAlone(marks []looseMark, k int, fenced bool) bool {
 	let mut at = -1
 	for i in 0..len(marks) {
@@ -148,14 +95,11 @@ func looseAlone(marks []looseMark, k int, fenced bool) bool {
 	len(marks) == allowed
 }
 
-// looseRepair reads text once: outside a value, prose and fence markers;
-// each { or [ starts a value, repaired by looseValue to its end.
 func looseRepair(text string) looseScan {
 	let mut cands = []looseCand{}
 	let mut marks = []looseMark{}
 	let mut fence = -1
 	let mut fenceEnd = -1
-	// prose: the last mark is a run of prose.
 	let mut prose = false
 	let mut steps = 0
 	let mut i = 0
@@ -199,30 +143,15 @@ func looseRepair(text string) looseScan {
 	looseScan{cands: cands, marks: marks, steps: steps}
 }
 
-// looseSample is a text with every repair: prose, a fence, a comment, a
-// bare and a single-quoted key, a trailing comma, two values, a cut.
 let looseSample = "Here:\n```json\n{a: 1, 'b': [2, /* c */ 3,], \"d\": \"{x}\"}\n```\nand [4, {\"e\": \"f"
 
-// looseSteps is the bytes looseRepair moves over in text.
 func looseSteps(text string) int { looseRepair(text).steps }
 
-// RepairIsOnePass: the repair moves over each byte of the text once,
-// whatever the text: its count of bytes is the text's length (the growth
-// guard: a second pass over a value would count its bytes twice).
 law RepairIsOnePass(text string) {
 	let t = text + looseSample + text
 	looseSteps(t) == len(t) && looseSteps(looseSample) == len(looseSample)
 }
 
-// looseFixer repairs one value of src from i. A repair splices: out is the
-// strict text up to from, and src[from:i] is copied as it is when the next
-// repair or the end calls for it: a value with no repair inside is a slice
-// of the text, never copied (spliced false). stack is the open brackets
-// (opens where each opened), key whether a key is next, comma a comma held
-// back (its offset, or -1) until the next token shows it is not trailing
-// (commaCut: a comment after it already cut it from the text, so a value
-// after it writes it again), quote where a cut string opened, and cutEscape
-// whether the text ends inside that string's escape.
 type looseFixer {
 	src       string,
 	i         int,
@@ -239,19 +168,16 @@ type looseFixer {
 	fixes     []Fix,
 }
 
-// looseStep passes n bytes of the text, as they are.
 func looseStep(f mut looseFixer, n int) {
 	f.i = f.i + n
 }
 
-// looseSplice writes src[a:b] as r: the text before it as it is, then r.
 func looseSplice(f mut looseFixer, a int, b int, r string) {
 	f.out = f.out.AppendString(f.src[f.from:a]).AppendString(r)
 	f.from = b
 	f.spliced = true
 }
 
-// looseCutComma cuts the comma held back from the text.
 func looseCutComma(f mut looseFixer) {
 	if f.comma >= 0 && !f.commaCut {
 		looseSplice(f, f.comma, f.comma+1, "")
@@ -259,8 +185,6 @@ func looseCutComma(f mut looseFixer) {
 	}
 }
 
-// looseFlush keeps the comma held back, now that a token follows it: a
-// comma a comment cut is written again before the token.
 func looseFlush(f mut looseFixer) {
 	if f.comma >= 0 && f.commaCut {
 		looseSplice(f, f.i, f.i, ",")
@@ -268,7 +192,6 @@ func looseFlush(f mut looseFixer) {
 	f.comma = -1
 }
 
-// looseText is the strict text of the value repaired from start to f.i.
 func looseText(f mut looseFixer, start int) string {
 	if !f.spliced {
 		return f.src[start:f.i]
@@ -276,8 +199,6 @@ func looseText(f mut looseFixer, start int) string {
 	f.out.AppendString(f.src[f.from:f.i]).Text()
 }
 
-// looseValue repairs the value at f.i, which opens a list or object, up to
-// its closing bracket or the end of the text.
 func looseValue(f mut looseFixer) {
 	for f.i < len(f.src) {
 		let c = f.src[f.i]
@@ -330,8 +251,6 @@ func looseValue(f mut looseFixer) {
 	looseClose(f)
 }
 
-// looseString passes the string at f.i as it is; one the text cuts is
-// closed by looseClose, which reports it.
 func looseString(f mut looseFixer) {
 	let start = f.i
 	let mut j = f.i + 1
@@ -348,8 +267,6 @@ func looseString(f mut looseFixer) {
 	looseStep(f, len(f.src)-start)
 }
 
-// looseSingle writes the single-quoted string at f.i in double quotes:
-// \' is ', a " is escaped, other escapes are kept.
 func looseSingle(f mut looseFixer) {
 	let start = f.i
 	let mut r = []byte{}.Append('"')
@@ -387,8 +304,6 @@ func looseSingle(f mut looseFixer) {
 	looseStep(f, j-start)
 }
 
-// looseKey quotes the bare key at f.i when a colon follows it; other bare
-// words are passed as they are, for Open to refuse.
 func looseKey(f mut looseFixer) {
 	let start = f.i
 	let mut j = f.i + 1
@@ -408,9 +323,6 @@ func looseKey(f mut looseFixer) {
 	looseStep(f, j-start)
 }
 
-// looseComment drops the comment at f.i: // to the line's end, /* to */
-// (or to the text's end). A comma held back before it is cut first, so
-// the splices stay in text order.
 func looseComment(f mut looseFixer) {
 	let start = f.i
 	let line = f.src[f.i+1] == '/'
@@ -432,10 +344,6 @@ func looseComment(f mut looseFixer) {
 	looseStep(f, j-start)
 }
 
-// looseClose closes what the text's end left open: a held comma is
-// dropped, a cut string closed (a cut escape's backslash dropped, or it
-// would escape the quote), then each open list and object closed,
-// innermost first.
 func looseClose(f mut looseFixer) {
 	let depth = len(f.stack)
 	if depth == 0 && f.quote < 0 {
@@ -462,12 +370,8 @@ func looseClose(f mut looseFixer) {
 	f.fixes = f.fixes.Append(Closed{Start: start, End: end, Depth: depth, String: f.quote >= 0})
 }
 
-// looseCodec reads the laws' sample record (laws.ergo's up).
 func looseCodec() Codec[up] { Codec[up]{MaxBytes: 0, MaxDepth: 0} }
 
-// StrictTextsAgree: on strict JSON, DecodeLoose is Decode with no fix:
-// the same value for a fleet's text, and a shape failure (not a value
-// found by repair) for an up's text read as a fleet.
 law StrictTextsAgree(v fleet, w up) {
 	let r = DecodeLoose(codec(), Encode(codec(), v)) catch {
 	case _:
@@ -482,18 +386,12 @@ law StrictTextsAgree(v fleet, w up) {
 	false
 }
 
-// looseTricky is v with a host that holds what a repair must not touch
-// inside a string: a comment, a fence, braces, quotes, a comma.
 func looseTricky(v up) up {
 	up{Host: v.Host + " // ```json {'x',} \"q\" /*", Port: v.Port, Tags: v.Tags, Load: v.Load}
 }
 
-// looseProse is the prose a model writes around a value: no bracket, no
-// backtick.
 let looseProse = []string{"", "Sure! Here it is:", "The answer is below.", "Hope this helps."}
 
-// looseNoise is a text with noise and the sum of the fix kinds
-// (looseKind) DecodeLoose must report for it.
 type looseNoise { text string, kinds int }
 
 func looseAt(n int, size int) int {
@@ -501,14 +399,10 @@ func looseAt(n int, size int) int {
 	m % size
 }
 
-// looseNoisy is v's text with the noise the flags name: prose before and
-// after, a fence, a trailing comma, bare or single-quoted keys, a comment,
-// the last brace cut, another object before or after.
 func looseNoisy(v up, pre int, post int, fence bool, comma bool, bare bool, single bool, comment bool, cut bool, before bool, after bool) looseNoise {
 	let mut t = Encode(looseCodec(), v)
 	let mut kinds = []int{}
 	if comment {
-		// A line comment between a comma and the key after it.
 		t = strings.ReplaceAll(t, ",\"port\":", ", // note\n\"port\":")
 	}
 	for k in []string{"host", "port", "tags", "load"} {
@@ -560,8 +454,6 @@ func looseNoisy(v up, pre int, post int, fence bool, comma bool, bare bool, sing
 	looseNoise{text: t, kinds: looseSum(kinds)}
 }
 
-// looseSingleValue is t with the string after the key 'k': in single
-// quotes: an escaped " unescaped, a ' escaped, other escapes kept.
 func looseSingleValue(t string, k string) string {
 	let at = strings.Index(t, "'"+k+"':\"")
 	if at < 0 {
@@ -588,7 +480,6 @@ func looseSingleValue(t string, k string) string {
 	s + "'" + t[j+1:]
 }
 
-// looseKind is a fix's kind as one bit of a sum.
 func looseKind(f Fix) int {
 	match f {
 	case Surrounded:
@@ -610,7 +501,6 @@ func looseKind(f Fix) int {
 	}
 }
 
-// looseSum is the sum of the distinct kinds in kinds.
 func looseSum(kinds []int) int {
 	let mut sum = 0
 	for k in kinds {
@@ -629,10 +519,6 @@ func looseKinds(fixes []Fix) int {
 	looseSum(kinds)
 }
 
-// NoiseIsReported: v's text in prose, a fence, with a trailing comma, bare
-// or single-quoted keys, a comment, cut at its last brace, or after or
-// before another object, decodes to v, and Fixes names each kind of noise
-// and no other; a Chose names the value read.
 law NoiseIsReported(v up, pre int, post int, fence bool, comma bool, bare bool, single bool, comment bool, cut bool, before bool, after bool) {
 	let w = looseTricky(v)
 	let n = looseNoisy(w, pre, post, fence, comma, bare, single, comment, cut, before, after)
@@ -653,12 +539,8 @@ law NoiseIsReported(v up, pre int, post int, fence bool, comma bool, bare bool, 
 	r.Value == w && looseKinds(r.Fixes) == n.kinds && index
 }
 
-// looseEdits are the bytes a mutation inserts: the syntax the repairs
-// read, and others.
 let looseEdits = []string{",", "}", "]", "'", "/", "*", "`", "\"", "a", ":", " ", "\n", "{", "\\", "//", "```", "/*"}
 
-// looseMutated is v's text with two edits: each inserts an edit, deletes
-// a byte or cuts the text, at a drawn place.
 func looseMutated(v up, at int, op int, ch int, at2 int, op2 int, ch2 int) string {
 	looseEdit(looseEdit(Encode(looseCodec(), looseTricky(v)), at, op, ch), at2, op2, ch2)
 }
@@ -675,8 +557,6 @@ func looseEdit(t string, at int, op int, ch int) string {
 	t[:pos]
 }
 
-// NoFixMeansStrict: a text DecodeLoose reads with no fix, Decode reads
-// as the same value; Loose never differs from strict in silence.
 law NoFixMeansStrict(v up, at int, op int, ch int, at2 int, op2 int, ch2 int) {
 	let text = looseMutated(v, at, op, ch, at2, op2, ch2)
 	let r = DecodeLoose(looseCodec(), text) catch {
@@ -693,8 +573,6 @@ law NoFixMeansStrict(v up, at int, op int, ch int, at2 int, op2 int, ch2 int) {
 	s == r.Value
 }
 
-// RepairIsIdempotent: the text of a value DecodeLoose read is read back
-// as that value with no fix.
 law RepairIsIdempotent(v up, at int, op int, ch int, at2 int, op2 int, ch2 int) {
 	let r = DecodeLoose(looseCodec(), looseMutated(v, at, op, ch, at2, op2, ch2)) catch {
 	case _:
@@ -707,8 +585,6 @@ law RepairIsIdempotent(v up, at int, op int, ch int, at2 int, op2 int, ch2 int) 
 	again.Value == r.Value && len(again.Fixes) == 0
 }
 
-// looseNames is whether each fix names its span of text: in the text,
-// and holding what the fix says it repaired.
 func looseNames(text string, fixes []Fix) bool {
 	for f in fixes {
 		let ok = match f {
@@ -740,18 +616,12 @@ func looseIn(text string, start int, end int) bool { 0 <= start && start < end &
 
 func looseOpens(c byte) bool { c == '{' || c == '[' }
 
-// FixesNameTheirText: each fix of a noisy or edited text names a span of
-// that text that holds what it repaired (a Closed string starts at its
-// quote, a Closed list or object at its bracket).
 law FixesNameTheirText(v up, pre int, fence bool, comma bool, bare bool, comment bool, cut bool, at int, op int, ch int, at2 int, op2 int, ch2 int) {
 	let a = looseNoisy(looseTricky(v), pre, pre, fence, comma, bare, !bare, comment, cut, false, true).text
 	let b = looseMutated(v, at, op, ch, at2, op2, ch2)
 	looseNamed(a) && looseNamed(b)
 }
 
-// looseNamed is whether the fixes DecodeLoose reports for text, read as
-// an up and as a Value (which takes any cut, a cut string too), name their
-// spans (a text it does not read has none).
 func looseNamed(text string) bool {
 	let r = DecodeLoose(looseCodec(), text) catch {
 	case _:
@@ -768,9 +638,6 @@ func looseNamedValue(text string) bool {
 	looseNames(text, r.Fixes)
 }
 
-// looseCutRead is whether text, a list of one string cut inside the
-// string, reads as a list of a prefix of full with a Closed fix that says
-// a string was cut.
 func looseCutRead(text string, full string) bool {
 	let r = DecodeLoose(Codec[[]string]{MaxBytes: 0, MaxDepth: 0}, text) catch {
 	case _:
@@ -787,9 +654,6 @@ func looseCutRead(text string, full string) bool {
 	len(r.Value) == 1 && strings.HasPrefix(full, r.Value[0]) && cut
 }
 
-// CutStringsClose: a list of one string of letters, quotes and
-// backslashes, cut anywhere inside the string, an escape's backslash too,
-// reads as a list of a prefix of the string, and Closed says so.
 law CutStringsClose(raw []byte) {
 	let mut s = "\"\\"
 	for b in raw {
@@ -803,16 +667,10 @@ law CutStringsClose(raw []byte) {
 	ok
 }
 
-// looseLetters are the string bytes CutStringsClose draws: a letter and
-// the two that Encode escapes.
 let looseLetters = []string{"a", "\"", "\\"}
 
-// looseOpen is n list brackets, never closed.
 func looseOpen(n int) string { strings.Repeat("[", n) }
 
-// BoundsHoldWhenRepaired: a cut text nested MaxDepth deep is closed and
-// read, one level deeper fails Malformed; a text longer than MaxBytes
-// fails Malformed before any repair.
 law BoundsHoldWhenRepaired(k int) {
 	let depth = looseAt(k, 32) + 1
 	let r = DecodeLoose(Codec[Value]{MaxBytes: 0, MaxDepth: depth}, looseOpen(depth)) catch {
@@ -827,7 +685,6 @@ law BoundsHoldWhenRepaired(k int) {
 	len(r.Fixes) > 0 && looseMalformed(Codec[Value]{MaxBytes: 0, MaxDepth: depth}, looseOpen(depth+1)) && looseMalformed(Codec[Value]{MaxBytes: len(text) - 1, MaxDepth: 0}, text)
 }
 
-// looseMalformed is whether DecodeLoose fails Malformed on text.
 func looseMalformed(c Codec[Value], text string) bool {
 	let _ = DecodeLoose(c, text) catch {
 	case Malformed:

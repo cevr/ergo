@@ -1,27 +1,16 @@
-// The prompt machines: each one's state, its step over term keys and its
-// frame. A step is pure; Ask draws the frames.
-
 import strings
 import term
 import utf8
 
-// Text is a question whose answer is a line of text. Default is the
-// answer to a Return on an empty line. Masked hides what is typed: the
-// frame shows one * per character (Secret).
 type Text { Message string, Default string, Masked bool }
 
-// SecretFrameHidesText: a masked frame is the same for every secret of
-// the same length, so no frame shows a character of the secret.
 law SecretFrameHidesText(secret string, message string) {
 	let ask = Text{Message: message, Default: "", Masked: true}
 	TypingFrame(Typing{Ask: ask, Typed: secret}) == TypingFrame(Typing{Ask: ask, Typed: strings.Repeat("x", utf8.RuneCount(secret))})
 }
 
-// Typing is the state of a text prompt: the question and what is typed.
 type Typing { Ask Text, Typed string }
 
-// SecretFramesHideTyping: each frame a secret prompt shows while keys are
-// typed is the frame of as many x's.
 law SecretFramesHideTyping(codes []int) {
 	let ask = Text{Message: "secret", Default: "", Masked: true}
 	let mut s = startTyping(ask)
@@ -38,12 +27,8 @@ law SecretFramesHideTyping(codes []int) {
 	true
 }
 
-// Choice is a question whose answer is one of Options (Select), or some
-// of them (MultiSelect).
 type Choice { Message string, Options []string }
 
-// SelectStaysInRange: after any keys, a select's cursor is on an option,
-// or at 0 when it has none, and its answer is an option's index.
 law SelectStaysInRange(n int, codes []int) {
 	let mut options = []string{}
 	for i in 0..(if n < 0 { -(n % 5) } else { n % 5 }) {
@@ -70,10 +55,6 @@ law SelectStaysInRange(n int, codes []int) {
 	true
 }
 
-// KeyOf is the key of a code, over the keys the prompts read: a few
-// characters (a space, y and n among them), Return, Backspace, Tab, the
-// arrows and the cancel keys. Cancel keys are rare, so a run of keys
-// usually goes on.
 func KeyOf(code int) term.Key {
 	let c = if code < 0 { -(code % 40) } else { code % 40 }
 	if c < 12 {
@@ -106,8 +87,6 @@ func charOf(c int) string {
 	chars[c]
 }
 
-// MarkedAnswerIsSorted: a multi-select answers distinct indexes of its
-// options, in ascending order.
 law MarkedAnswerIsSorted(n int, codes []int) {
 	let mut options = []string{}
 	for i in 0..(if n < 0 { -(n % 5) } else { n % 5 }) {
@@ -138,23 +117,14 @@ law MarkedAnswerIsSorted(n int, codes []int) {
 	true
 }
 
-// Picking is the state of a select: the question and the option under the
-// cursor, an index into its options (0 when there are none).
 type Picking { Ask Choice, At int }
 
-// Marking is the state of a multi-select: the question, the cursor, and
-// for each option whether it is marked.
 type Marking { Ask Choice, At int, Marked []bool }
 
-// Question is a yes or no question; Default is the answer to Return.
 type Question { Message string, Default bool }
 
-// Asking is the state of a confirm: the question.
 type Asking { Ask Question }
 
-// TypingStep is a text prompt's step: a Char or a Paste adds its text, Backspace drops
-// the last character, Return ends with the text (or the default when
-// nothing is typed), and a cancel key ends with None.
 func TypingStep(s Typing, k term.Key) Decision[Typing, Option[string]] {
 	match k {
 	case term.Char as c:
@@ -175,17 +145,12 @@ func TypingStep(s Typing, k term.Key) Decision[Typing, Option[string]] {
 	}
 }
 
-// TypingFrame is a text prompt's frame: the message, then what is typed,
-// or one * per character when the prompt is masked. A masked frame
-// depends on the count of characters typed and never on what they are.
 func TypingFrame(s Typing) string {
 	let shown = if s.Ask.Masked { strings.Repeat("*", utf8.RuneCount(s.Typed)) } else { s.Typed }
 	let hint = if s.Ask.Default != "" && !s.Ask.Masked { " (" + s.Ask.Default + ")" } else { "" }
 	"? " + s.Ask.Message + hint + " " + shown
 }
 
-// Typer is the text and secret prompt as a machine: its input is the
-// question, and it starts with nothing typed.
 type Typer machine[Typing, term.Key] {
 	initial: startTyping,
 	step:    TypingStep,
@@ -193,9 +158,6 @@ type Typer machine[Typing, term.Key] {
 
 func startTyping(t Text) Typing { Typing{Ask: t, Typed: ""} }
 
-// PickingStep is a select's step: Up and Down move the cursor and stop at
-// the ends, Return ends with the option's index, and a cancel key ends
-// with None. With no options, Return is refused.
 func PickingStep(s Picking, k term.Key) Decision[Picking, Option[int]] {
 	let n = len(s.Ask.Options)
 	match k {
@@ -221,8 +183,6 @@ func PickingStep(s Picking, k term.Key) Decision[Picking, Option[int]] {
 	}
 }
 
-// PickingFrame is a select's frame: the message, then one line per
-// option, the one under the cursor marked with >.
 func PickingFrame(s Picking) string {
 	let mut out = "? " + s.Ask.Message
 	for i, o in s.Ask.Options {
@@ -231,8 +191,6 @@ func PickingFrame(s Picking) string {
 	out
 }
 
-// Picker is the select prompt as a machine: its input is the question,
-// and it starts on the first option.
 type Picker machine[Picking, term.Key] {
 	initial: startPicking,
 	step:    PickingStep,
@@ -240,9 +198,6 @@ type Picker machine[Picking, term.Key] {
 
 func startPicking(c Choice) Picking { Picking{Ask: c, At: 0} }
 
-// MarkingStep is a multi-select's step: Up and Down move the cursor as a
-// select's do, a space marks or unmarks the option under it, Return ends
-// with the marked indexes in order, and a cancel key ends with None.
 func MarkingStep(s Marking, k term.Key) Decision[Marking, Option[[]int]] {
 	let n = len(s.Ask.Options)
 	match k {
@@ -280,8 +235,6 @@ func MarkingStep(s Marking, k term.Key) Decision[Marking, Option[[]int]] {
 	}
 }
 
-// MarkingFrame is a multi-select's frame: the message, then one line per
-// option with its mark, the one under the cursor marked with >.
 func MarkingFrame(s Marking) string {
 	let mut out = "? " + s.Ask.Message
 	for i, o in s.Ask.Options {
@@ -290,8 +243,6 @@ func MarkingFrame(s Marking) string {
 	out
 }
 
-// Marker is the multi-select prompt as a machine: its input is the
-// question, and it starts on the first option with none marked.
 type Marker machine[Marking, term.Key] {
 	initial: startMarking,
 	step:    MarkingStep,
@@ -305,8 +256,6 @@ func startMarking(c Choice) Marking {
 	Marking{Ask: c, At: 0, Marked: marked}
 }
 
-// AskingStep is a confirm's step: y or Y ends with true, n or N with
-// false, Return with the default, and a cancel key with None.
 func AskingStep(s Asking, k term.Key) Decision[Asking, Option[bool]] {
 	match k {
 	case term.Char as c:
@@ -326,8 +275,6 @@ func AskingStep(s Asking, k term.Key) Decision[Asking, Option[bool]] {
 	}
 }
 
-// ReturnAnswersTheDefault: Return on a fresh confirm answers its default,
-// and on a fresh text prompt its default.
 law ReturnAnswersTheDefault(yes bool, fallback string) {
 	let confirmed = match AskingStep(startAsking(Question{Message: "ok", Default: yes}), term.Return) {
 	case Done[Option[bool]] as d:
@@ -344,13 +291,10 @@ law ReturnAnswersTheDefault(yes bool, fallback string) {
 	confirmed && typed
 }
 
-// AskingFrame is a confirm's frame: the message and the answers, the
-// default in upper case.
 func AskingFrame(s Asking) string {
 	"? " + s.Ask.Message + (if s.Ask.Default { " (Y/n) " } else { " (y/N) " })
 }
 
-// Asker is the confirm prompt as a machine: its input is the question.
 type Asker machine[Asking, term.Key] {
 	initial: startAsking,
 	step:    AskingStep,
@@ -358,7 +302,6 @@ type Asker machine[Asking, term.Key] {
 
 func startAsking(q Question) Asking { Asking{Ask: q} }
 
-// dropLast is s without its last rune.
 func dropLast(s string) string {
 	let runes = strings.Split(s, "")
 	strings.Join(runes[0:len(runes)-1], "")

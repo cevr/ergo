@@ -1,61 +1,22 @@
-// Package dense is stores of rows addressed by 4-byte ids
-// (docs/spec/stdlib.md, Dense stores). A program that holds many values
-// of one kind keeps them as rows of a store and links them by ids, where
-// Go links them by pointers: an id is a uint32, so a store of rows with no
-// pointer field is pointer-free, the collector never scans it, and a
-// row that links others is half the size it would be with 8-byte ids
-// (the DOD0 receipt, decision 1).
-//
-// Rows are never removed. A Table appends rows and returns their ids; a
-// Count and its Cols are the same thing by hand, one column per field
-// (struct of arrays). A Side holds data that few ids have, and a Pool
-// holds many short lists in one slice, each a Run. For rows that are
-// removed while others keep handles, use arena, whose Refs carry a
-// generation.
-//
-// An ID[K] is made only here: every ID[K] came from a Put or a Next of
-// some store of K, so an id is never forged and never of another row
-// type. An id is meaningful only for the store that made it; an id of
-// another store of the same row type that is in range reads that store's
-// row, never memory outside it. At and Of on an id past the end are a
-// defect, as an index past the end of a slice is.
-//
-// The shape is Zig's MultiArrayList and the index arenas of rustc, Zig
-// and Go's own compiler (cmd/compile's ssa.ID); Effect has no such module.
-// The package is Ergo source with no Go body (STD-NOPRIV).
-
 import slices
 import maps
 
-// ID is the id of a row of a store of K: four bytes, no pointer. IDs
-// compare with ==, in the order the rows were put.
 type ID[K] { n uint32 }
 
-// Opt is an ID or none, in four bytes: it holds an id's number plus one,
-// and none is 0, so a run of Opts zeroed by Go (a cleared row) holds none
-// and a fill with none is a clear. It is the "no link" of a row (a first
-// child, a next sibling) where Option[ID[K]] would take eight bytes.
 type Opt[K] { n uint32 }
 
-// limit is one past the last id a store can make: the largest uint32, so
-// an id plus one fits an Opt.
 let limit = uint32(0xffffffff)
 
-// full is the defect of a store that holds as many rows as ids exist.
 let full = "dense: a store holds at most 4294967295 rows"
 
-// OptOf is the Opt that holds id.
 func OptOf[K](id ID[K]) Opt[K] { Opt[K]{n: id.n + uint32(1)} }
 
-// NoID is the Opt that holds no id.
 func NoID[K]() Opt[K] { Opt[K]{n: uint32(0)} }
 
-// Or is the id o holds, or the id or when it holds none.
 func Or[K](o Opt[K], or ID[K]) ID[K] {
 	if o.n == uint32(0) { or } else { ID[K]{n: o.n - uint32(1)} }
 }
 
-// Unpack is o as an Option, for a match.
 func Unpack[K](o Opt[K]) Option[ID[K]] {
 	if o.n == uint32(0) {
 		return None
@@ -63,7 +24,6 @@ func Unpack[K](o Opt[K]) Option[ID[K]] {
 	Some[ID[K]]{Value: ID[K]{n: o.n - uint32(1)}}
 }
 
-// OptRoundTrips: an Opt holds the id it was made of, or none.
 law OptRoundTrips(xs []int, k int) {
 	if len(xs) == 0 {
 		return Unpack(NoID[int]()) == None
@@ -74,10 +34,8 @@ law OptRoundTrips(xs []int, k int) {
 	Unpack(OptOf(id)) == Some[ID[int]]{Value: id} && Unpack(NoID[int]()) == None && Or(OptOf(id), other) == id && Or(NoID[int](), other) == other
 }
 
-// Index is the position of id's row: 0 for the first row put.
 func Index[K](id ID[K]) int { int(id.n) }
 
-// next is the id of a store that holds n rows already.
 func next[K](n int) ID[K] {
 	if n >= int(limit) {
 		Unreachable(full)
@@ -85,12 +43,8 @@ func next[K](n int) ID[K] {
 	ID[K]{n: uint32(n)}
 }
 
-// Table is an append-only store of rows of T. Its field is unexported,
-// so only New and the operations make and change one; change it through
-// a *Table borrow.
 type Table[T] { rows []T }
 
-// TableEachStops: Each stops when its yield returns false.
 law TableEachStops(xs []int) {
 	let (t, _) = filled(xs)
 	let s = Each(t)
@@ -108,7 +62,6 @@ law TableEachStops(xs []int) {
 	true
 }
 
-// TableIDsStops: IDs stops when its yield returns false.
 law TableIDsStops(xs []int) {
 	let (t, _) = filled(xs)
 	let s = IDs(t)
@@ -126,14 +79,8 @@ law TableIDsStops(xs []int) {
 	true
 }
 
-// New is an empty table.
 func New[T]() Table[T] { Table[T]{rows: []T{}} }
 
-// WithCap is an empty table with room for n rows: the first n Puts
-// allocate nothing. It behaves as New in every other way. A negative n is
-// a defect, as Go's make panics, and so is room for more rows than ids
-// exist: a table's room never passes that, so Put checks for a full store
-// only when it grows (SL2b).
 func WithCap[T](n int) Table[T] {
 	if n > int(limit) {
 		Unreachable(full)
@@ -141,31 +88,18 @@ func WithCap[T](n int) Table[T] {
 	Table[T]{rows: slices.WithCapacity[T](n)}
 }
 
-// Len is the count of rows.
 func Len[T](t Table[T]) int { len(t.rows) }
 
-// Has reports whether id names a row of t.
 func Has[T](t Table[T], id ID[T]) bool { int(id.n) < len(t.rows) }
 
-// Put appends v and returns its id. Every id that named a row before
-// still names the same row.
 func Put[T](t mut Table[T], v T) ID[T] {
 	let n = len(t.rows)
 	let grows = room(t.rows) == n
-	// A table's room is at most one per id (WithCap, and the regrowth
-	// below), so a store with room left is not full: only a Put that grows
-	// the table checks (SL2b).
 	if grows && n >= int(limit) {
 		Unreachable(full)
 	}
 	t.rows = t.rows.Append(v)
 	if grows && (room(t.rows) > int(limit) || (n > 1 && room(t.rows) == n+1)) {
-		// Room past one per id is cut back to it. And only rows of no size
-		// grow to exactly one more than they hold: Go grows any other full
-		// slice of two rows or more to at least twice, or a quarter more.
-		// Go grows a slice of rows of no size on every append, so the
-		// table takes room for every id at once; rows of no size take no
-		// memory (SL2b).
 		let mut all = slices.WithCapacity[T](int(limit))
 		all = slices.AppendAll(all, t.rows)
 		t.rows = all
@@ -173,7 +107,6 @@ func Put[T](t mut Table[T], v T) ID[T] {
 	ID[T]{n: uint32(n)}
 }
 
-// PutThenAt: At reads what Put appended, and Len counts it.
 law PutThenAt(xs []int, v int) {
 	let (start, _) = filled(xs)
 	let mut t = start
@@ -181,7 +114,6 @@ law PutThenAt(xs []int, v int) {
 	At(t, id) == v && Has(t, id) && Len(t) == len(xs)+1
 }
 
-// PutKeepsOthers: a Put changes no row an earlier id names.
 law PutKeepsOthers(xs []int, v int) {
 	let (start, ids) = filled(xs)
 	let mut t = start
@@ -193,15 +125,10 @@ law PutKeepsOthers(xs []int, v int) {
 	ok
 }
 
-// room is Go's cap (an extern of Go's builtin, OPT4b).
 extern go cap func room[T](xs []T) int
 
-// flat is a row of no size, for the law below.
 type flat {}
 
-// FlatRowsKeepIDs: a table of rows of no size, made empty or with a
-// capacity, gives ids 0 to n-1 and counts its rows, past the Put where it
-// takes room for every id.
 law FlatRowsKeepIDs(k int, c int) {
 	let n = (k%300 + 300) % 300
 	let mut a = New[flat]()
@@ -215,11 +142,8 @@ law FlatRowsKeepIDs(k int, c int) {
 	ok && len(Rows(a)) == n && len(Rows(b)) == n
 }
 
-// At is the row id names. An id past the end is a defect.
 func At[T](t Table[T], id ID[T]) T { t.rows[int(id.n)] }
 
-// Get is the row id names, or None for an id past the end: for an id
-// that came from outside, such as a decoded one.
 func Get[T](t Table[T], id ID[T]) Option[T] {
 	if int(id.n) < len(t.rows) {
 		return Some[T]{Value: t.rows[int(id.n)]}
@@ -227,8 +151,6 @@ func Get[T](t Table[T], id ID[T]) Option[T] {
 	None
 }
 
-// GetAgreesWithHas: Get is Some exactly when Has, and then holds the row
-// At reads. The ids come from a longer table, so some are past the end.
 law GetAgreesWithHas(xs []int) {
 	let (t, _) = filled(xs)
 	let (_, ids) = filled(xs.Append(0).Append(0))
@@ -244,10 +166,8 @@ law GetAgreesWithHas(xs []int) {
 	ok
 }
 
-// Set replaces the row id names. An id past the end is a defect.
 func Set[T](t mut Table[T], id ID[T], v T) { t.rows[int(id.n)] = v }
 
-// SetThenAt: At reads what Set wrote, and Set changes no other row.
 law SetThenAt(xs []int, k int, v int) {
 	if len(xs) == 0 {
 		return true
@@ -263,15 +183,10 @@ law SetThenAt(xs []int, k int, v int) {
 	ok
 }
 
-// pick is a position of 0..n, from k; n is positive.
 func pick(k int, n int) int { (k%n + n) % n }
 
-// Entry is a row and its id, as Each gives them.
 type Entry[T] { ID ID[T], Row T }
 
-// Each is the rows of t with their ids, in the order they were put. It
-// reads the rows as they are when it starts; a body that changes t
-// iterates for i in 0..Len(t) with IDOf.
 func Each[T](t Table[T]) Seq[Entry[T]] {
 	let rows = t.rows
 	Seq[Entry[T]](func(yield func(e Entry[T]) bool) {
@@ -283,7 +198,6 @@ func Each[T](t Table[T]) Seq[Entry[T]] {
 	})
 }
 
-// IDs is the ids of t, in the order they were put.
 func IDs[T](t Table[T]) Seq[ID[T]] {
 	let n = len(t.rows)
 	Seq[ID[T]](func(yield func(id ID[T]) bool) {
@@ -295,8 +209,6 @@ func IDs[T](t Table[T]) Seq[ID[T]] {
 	})
 }
 
-// IDsAreDense: Each, IDs and Rows give the rows in the order they were
-// put, with ids 0 to Len-1, and IDOf is the id of each position.
 law IDsAreDense(xs []int) {
 	let (t, ids) = filled(xs)
 	let mut i = 0
@@ -316,12 +228,8 @@ law IDsAreDense(xs []int) {
 	ok && i == len(xs) && j == len(xs) && len(Rows(t)) == len(xs)
 }
 
-// Rows is the rows of t in id order: for i, row in Rows(t), with
-// IDOf(t, i) the id of position i.
 func Rows[T](t Table[T]) []T { t.rows }
 
-// IDOf is the id of position i of t. A position outside 0..Len(t) is a
-// defect.
 func IDOf[T](t Table[T], i int) ID[T] {
 	if i < 0 || i >= len(t.rows) {
 		Unreachable("dense: IDOf of a position outside the table")
@@ -329,23 +237,16 @@ func IDOf[T](t Table[T], i int) ID[T] {
 	ID[T]{n: uint32(i)}
 }
 
-// Count makes the ids of hand columns: one Count per row type, and a Col
-// per field, each pushed once per Next, so the columns are as long as the
-// count and share its ids.
 type Count[K] { n uint32 }
 
-// NewCount is a count of no rows.
 func NewCount[K]() Count[K] { Count[K]{n: uint32(0)} }
 
-// Next is the id of the next row.
 func Next[K](c mut Count[K]) ID[K] {
 	let id = next[K](int(c.n))
 	c.n = c.n + 1
 	id
 }
 
-// NextThenOf: hand columns pushed once per Next read back by the id Next
-// gave, and Total counts the ids.
 law NextThenOf(xs []int) {
 	let mut c = NewCount[int]()
 	let mut col = NewCol[int, int]()
@@ -365,12 +266,8 @@ law NextThenOf(xs []int) {
 	ok
 }
 
-// Total is the count of ids Next made.
 func Total[K](c Count[K]) int { int(c.n) }
 
-// IDAt is the id Next made at position i of c: for i in 0..Total(c). A
-// position outside it is a defect. With it, rows whose fields all live in
-// Cols need no Table: a Table of a type with no fields still keeps a slice.
 func IDAt[K](c Count[K], i int) ID[K] {
 	if i < 0 || i >= int(c.n) {
 		Unreachable("dense: IDAt of a position outside the count")
@@ -378,7 +275,6 @@ func IDAt[K](c Count[K], i int) ID[K] {
 	ID[K]{n: uint32(i)}
 }
 
-// IDAtIsNext: IDAt of each position is the id Next made there.
 law IDAtIsNext(k int) {
 	let n = (k%32 + 32) % 32
 	let mut c = NewCount[int]()
@@ -393,38 +289,24 @@ law IDAtIsNext(k int) {
 	ok
 }
 
-// Col is a column of V for the rows of K: one field of hand columns.
 type Col[K, V] { xs []V }
 
-// NewCol is an empty column.
 func NewCol[K, V]() Col[K, V] { Col[K, V]{xs: []V{}} }
 
-// ColWithCap is an empty column with room for n values, as WithCap is a
-// table.
 func ColWithCap[K, V](n int) Col[K, V] { Col[K, V]{xs: slices.WithCapacity[V](n)} }
 
-// Push appends the value of the next row.
 func Push[K, V](c mut Col[K, V], v V) { c.xs = c.xs.Append(v) }
 
-// In reports whether the column holds a value for id.
 func In[K, V](c Col[K, V], id ID[K]) bool { int(id.n) < len(c.xs) }
 
-// Of is the value of id. An id past the end is a defect.
 func Of[K, V](c Col[K, V], id ID[K]) V { c.xs[int(id.n)] }
 
-// SetOf replaces the value of id. An id past the end is a defect.
 func SetOf[K, V](c mut Col[K, V], id ID[K], v V) { c.xs[int(id.n)] = v }
 
-// Side holds data that few rows of K have, with a default for the rest:
-// where Go keeps a map keyed by a pointer. It is as long as the largest
-// id set, so it suits ids that come early, or data most rows have.
 type Side[K, V] { xs []V, zero V }
 
-// NewSide is a side column whose every id holds zero.
 func NewSide[K, V](zero V) Side[K, V] { Side[K, V]{xs: []V{}, zero: zero} }
 
-// SideDefaults: SideOf is the value last set for an id, and the default
-// for every other id, past the end too.
 law SideDefaults(xs []int, sets []int, d int) {
 	let (_, ids) = filled(xs)
 	let mut s = NewSide[int, int](d)
@@ -443,12 +325,10 @@ law SideDefaults(xs []int, sets []int, d int) {
 	ok
 }
 
-// SideOf is the value of id: the default for an id never set.
 func SideOf[K, V](s Side[K, V], id ID[K]) V {
 	if int(id.n) < len(s.xs) { s.xs[int(id.n)] } else { s.zero }
 }
 
-// SideSet sets the value of id.
 func SideSet[K, V](s mut Side[K, V], id ID[K], v V) {
 	let i = int(id.n)
 	for len(s.xs) <= i {
@@ -457,17 +337,12 @@ func SideSet[K, V](s mut Side[K, V], id ID[K], v V) {
 	s.xs[i] = v
 }
 
-// Run is one list of a Pool: where it starts and how long it is.
 type Run[E] { start uint32, n uint32 }
 
-// Pool holds many short lists of E in one slice: the children of nodes,
-// the members of objects. A list is put whole and never changes.
 type Pool[E] { items []E }
 
-// NewPool is an empty pool.
 func NewPool[E]() Pool[E] { Pool[E]{items: []E{}} }
 
-// ListsDoNotOverlap: a later PutList changes no earlier list.
 law ListsDoNotOverlap(a []int, b []int, c []int) {
 	let mut p = NewPool[int]()
 	let ra = p.PutList(a)
@@ -476,13 +351,8 @@ law ListsDoNotOverlap(a []int, b []int, c []int) {
 	slices.Equal(List(p, ra), a) && slices.Equal(List(p, rb), b) && slices.Equal(List(p, rc), c) && Items(p) == len(a)+len(b)+len(c)
 }
 
-// PoolWithCap is an empty pool with room for n items of all its lists, as
-// WithCap is a table.
 func PoolWithCap[E](n int) Pool[E] { Pool[E]{items: slices.WithCapacity[E](n)} }
 
-// PutList appends xs as one list and returns its run. No earlier list
-// changes. The items go in one bulk append, and an empty list does no
-// work but give its run the pool's end.
 func PutList[E](p mut Pool[E], xs []E) Run[E] {
 	let start = len(p.items)
 	if len(xs) == 0 {
@@ -495,8 +365,6 @@ func PutList[E](p mut Pool[E], xs []E) Run[E] {
 	Run[E]{start: uint32(start), n: uint32(len(xs))}
 }
 
-// EmptyRunsKeepTheirPlace: an empty list's run starts at the pool's end,
-// so two empty runs put on either side of a list are different runs.
 law EmptyRunsKeepTheirPlace(xs []int) {
 	let mut p = NewPool[int]()
 	let before = p.PutList([]int{})
@@ -505,40 +373,24 @@ law EmptyRunsKeepTheirPlace(xs []int) {
 	RunLen(before) == 0 && RunLen(after) == 0 && (before == after) == (len(xs) == 0)
 }
 
-// List is the items of r. A run of another pool that ends past this
-// pool's end is a defect.
 func List[E](p Pool[E], r Run[E]) []E { p.items[int(r.start) : int(r.start)+int(r.n)] }
 
-// ListRoundTrips: List reads the items PutList put.
 law ListRoundTrips(xs []int) {
 	let mut p = NewPool[int]()
 	let r = p.PutList(xs)
 	slices.Equal(List(p, r), xs) && RunLen(r) == len(xs)
 }
 
-// RunLen is the count of items of r.
 func RunLen[E](r Run[E]) int { int(r.n) }
 
-// Items is the count of items of every list of p.
 func Items[E](p Pool[E]) int { len(p.items) }
 
-// Stack is a scratch stack for gathering lists: a parser pushes the
-// children of a node as it reads them, marks where a list starts, and puts
-// the part since the mark into a Pool when the list ends (PutSince), so
-// one stack serves every nesting depth. It keeps its top in an integer:
-// Cut lowers the top and keeps the rows' room, so no push after a cut
-// allocates until the stack is deeper than it ever was. Rows above the
-// top stay in that room until a push writes them; a Stack of rows that
-// hold pointers keeps them alive until then.
 type Stack[T] { items []T, top int }
 
-// NewStack is an empty stack.
 func NewStack[T]() Stack[T] { Stack[T]{items: []T{}, top: 0} }
 
-// StackWithCap is an empty stack with room for n rows.
 func StackWithCap[T](n int) Stack[T] { Stack[T]{items: slices.WithCapacity[T](n), top: 0} }
 
-// StackPush puts v on top of s.
 func StackPush[T](s mut Stack[T], v T) {
 	if s.top < len(s.items) {
 		s.items[s.top] = v
@@ -548,15 +400,10 @@ func StackPush[T](s mut Stack[T], v T) {
 	s.top = s.top + 1
 }
 
-// Depth is the count of rows on s.
 func Depth[T](s Stack[T]) int { s.top }
 
-// Mark is the place of the next row pushed on s: a list that starts now
-// is the rows Since that mark.
 func Mark[T](s Stack[T]) int { s.top }
 
-// Since is the rows pushed on s after mark m, bottom first: a window of
-// the stack, no copy. A mark above the top, or below 0, is a defect.
 func Since[T](s Stack[T], m int) []T {
 	if m < 0 || m > s.top {
 		Unreachable("dense: a mark above the stack's top")
@@ -564,9 +411,6 @@ func Since[T](s Stack[T], m int) []T {
 	s.items[m:s.top]
 }
 
-// Cut drops the rows pushed after mark m: Depth is m after it, and the
-// rows below m are unchanged. A mark above the top, or below 0, is a
-// defect.
 func Cut[T](s mut Stack[T], m int) {
 	if m < 0 || m > s.top {
 		Unreachable("dense: a mark above the stack's top")
@@ -574,9 +418,6 @@ func Cut[T](s mut Stack[T], m int) {
 	s.top = m
 }
 
-// PutSince puts the rows pushed on s after mark m into p as one list and
-// cuts s to m: PutList(p, Since(s, m)), then Cut(s, m), with no copy
-// between.
 func PutSince[E](p mut Pool[E], s mut Stack[E], m int) Run[E] {
 	if m < 0 || m > s.top {
 		Unreachable("dense: a mark above the stack's top")
@@ -586,9 +427,6 @@ func PutSince[E](p mut Pool[E], s mut Stack[E], m int) Run[E] {
 	r
 }
 
-// CutRestores: after pushes past a mark and Cut to it, Depth is the mark
-// and the rows below it are unchanged; a push after the cut lands at the
-// mark.
 law CutRestores(below []int, above []int, v int) {
 	let mut s = NewStack[int]()
 	for x in below {
@@ -605,8 +443,6 @@ law CutRestores(below []int, above []int, v int) {
 	deep && cut && Depth(s) == m+1 && Since(s, m)[0] == v && slices.Equal(Since(s, 0)[0:m], below)
 }
 
-// PutSinceIsPutList: PutSince is PutList of Since, then Cut, on a pool
-// that holds lists already.
 law PutSinceIsPutList(before []int, below []int, above []int) {
 	let mut p = NewPool[int]()
 	let _ = p.PutList(before)
@@ -626,8 +462,6 @@ law PutSinceIsPutList(before []int, below []int, above []int) {
 	r == rq && slices.Equal(List(p, r), above) && Items(p) == Items(q) && Depth(s) == Depth(t) && slices.Equal(Since(s, 0), Since(t, 0))
 }
 
-// WithCapIsNew: stores made with a capacity read as stores made empty
-// after the same writes, whatever the capacity.
 law WithCapIsNew(xs []int, n int) {
 	let c = (n%64 + 64) % 64
 	let mut a = New[int]()

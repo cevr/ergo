@@ -1,9 +1,5 @@
 import arena
 
-// memoRun is what a Same's body wrote when it last ran (UC-4): the key it
-// ran for and the key, address and frame functions it made, which a
-// skipped pass makes again in their place, so the first OnKey that gives
-// a signal is the one a run would make.
 type memoRun[E] {
 	key   Key,
 	keys  []func(k KeyPress) Option[E],
@@ -11,18 +7,6 @@ type memoRun[E] {
 	anims []func(at duration) E,
 }
 
-// Same is a Box whose body runs only when its key changed (UC-4), as
-// Elm's Html.Lazy and React's memo skip: when the last pass wrote this
-// Same with an equal key, the pass keeps the subtree the body wrote then,
-// its nodes, cells and loads, and nothing under it runs, is compared or
-// is stored, so a pass costs what changed. The body must be a function of
-// the key, the cells it reads and the Fieldsets around it: a write of a
-// cell under the Same (a text in its Field, a press of its Toggle), or a
-// change of the disabled state around it, runs it again, so view-local
-// state never shows stale. A Same whose last node was parked (its group
-// stopped) or under a node that comes back runs. The law
-// SameEqualsRecompute checks that a skipped Same gives the patches,
-// signals and key functions that running it gives.
 func Same[E, F, R](f mut Frame[E], key Key, body func() fails F needs R, at CallSite) fails F needs R {
 	let m = markOf(f)
 	let i = put(f, BoxNode{Style: Plain()}, None, None, at)
@@ -48,9 +32,6 @@ func Same[E, F, R](f mut Frame[E], key Key, body func() fails F needs R, at Call
 
 law SameEqualsRecompute(seed int, steps int) {
 	let mut r = seeded(seed)
-	// revived: a Same in a Box in a boundary whose read, of a slot the
-	// Same's key does not hold, fails and passes in turn, so the Box is
-	// parked and comes back while the Same's key stays.
 	let revived = pBound{form: 0, slot: 0, kids: []prog{pBox{slot: 1, kids: []prog{pSame{kids: []prog{pText{slot: 2}}, memo: true}}}, pRead{slot: 3}}}
 	let ps = genRoot(&r).Append(revived)
 	let qs = unmemo(ps)
@@ -106,7 +87,6 @@ law SameEqualsRecompute(seed int, steps int) {
 	true
 }
 
-// unmemo is ps with every pSame run every pass.
 func unmemo(ps []prog) []prog {
 	let mut out = []prog{}
 	for p in ps {
@@ -133,9 +113,6 @@ func unmemo(ps []prog) []prog {
 	out
 }
 
-// sameCount is the number of outermost pSames ps writes at s outside a
-// group that fails: the Sames a second pass at s keeps without running.
-// One a failing group wrote is cut and parked, so the next pass runs it.
 func sameCount(ps []prog, s []int, row int) int {
 	let mut n = 0
 	for p in ps {
@@ -165,7 +142,6 @@ func sameCount(ps []prog, s []int, row int) int {
 	n
 }
 
-// boundCount is sameCount of a pBound: none when its body fails in a row.
 func boundCount(x pBound, s []int, row int) int {
 	let mut c = 0
 	for k in boundRows(x, s, row) {
@@ -177,9 +153,6 @@ func boundCount(x pBound, s []int, row int) int {
 	c
 }
 
-// signalsMatch is whether a press and a text on each node of f under id
-// send what they send on the node of g at the same place, and the trees
-// have one shape. A Toggle is not pressed: its press writes its flag.
 func signalsMatch(f mut Frame[int], g mut Frame[int], a Id[int], b Id[int]) bool {
 	if NodeOf(f, a) != NodeOf(g, b) {
 		return false
@@ -212,7 +185,6 @@ func signalsMatch(f mut Frame[int], g mut Frame[int], a Id[int], b Id[int]) bool
 	true
 }
 
-// toggles is the Toggles under id, in tree order.
 func toggles(f mut Frame[int], id Id[int], out []Id[int]) []Id[int] {
 	let mut all = out
 	match NodeOf(f, id) {
@@ -230,9 +202,6 @@ func toggles(f mut Frame[int], id Id[int], out []Id[int]) []Id[int] {
 	all
 }
 
-// skippable is the last run of the Same at spec i when the pass may keep
-// its subtree: its node is in the host's tree under a kept parent, it ran
-// for key, no cell under it changed since, and its disabled state stays.
 func skippable[E](f mut Frame[E], i int, key Key) Option[memoRun[E]] {
 	let sp = f.specs[i]
 	if !sp.live {
@@ -254,8 +223,6 @@ func skippable[E](f mut Frame[E], i int, key Key) Option[memoRun[E]] {
 	out
 }
 
-// replay makes the key, address and frame functions of a skipped run
-// again, at the place the run made them.
 func replay[E](f mut Frame[E], run memoRun[E]) {
 	for k in run.keys {
 		OnKey(f, k)
@@ -268,7 +235,6 @@ func replay[E](f mut Frame[E], run memoRun[E]) {
 	}
 }
 
-// since is xs[from:to] as a list of its own.
 func since[T](xs []T, from int, to int) []T {
 	let mut out = []T{}
 	for i in from..to {
@@ -277,12 +243,8 @@ func since[T](xs []T, from int, to int) []T {
 	out
 }
 
-// Skips is the number of Sames the last pass kept without running.
 func Skips[E](f mut Frame[E]) int { f.skips }
 
-// touched marks each Same around the node r names as needing a run: a
-// cell r owns changed. memo is the nearest Same at or above r, and up the
-// next one above a Same.
 func touched[E](f mut Frame[E], r arena.Ref[node[E]]) {
 	let mut at = arena.Null[node[E]]()
 	change(f, r, func(n mut node[E]) { at = n.memo })

@@ -4,11 +4,6 @@ import json
 import strconv
 import strings
 
-// The layers, as trees (docs/spec/stdlib.md, config 3). A file is a tree
-// of JSON values; a flag and a variable are text, which the reader reads
-// as the kind the field asks for; the defaults are the events of a value's
-// encode. Each node keeps the source of the layer it came from, which a
-// failure names.
 type scalar { Value json.Value, From Source }
 type texts { Items []string, From Source }
 type branch { Members []member, From Source }
@@ -16,7 +11,6 @@ type items { Elems []node, From Source }
 type node = scalar | texts | branch | items
 type member { Key string, Value node }
 
-// sourceOf is the source of n.
 func sourceOf(n node) Source {
 	match n {
 	case scalar as s: s.From
@@ -26,9 +20,6 @@ func sourceOf(n node) Source {
 	}
 }
 
-// merge is high over low: two branches merge key by key, high's keys
-// first; anything else is high whole, so a list or a value of a higher
-// layer replaces the lower one's.
 func merge(high node, low node) node {
 	match high {
 	case branch as h:
@@ -62,11 +53,8 @@ func merge(high node, low node) node {
 	}
 }
 
-// empty is the tree of a layer with nothing in it.
 func empty(from Source) node { branch{Members: []member{}, From: from} }
 
-// put is t with v at the dotted key path, t a branch; an existing value
-// at the path is replaced.
 func put(t node, path []string, v node) node {
 	if len(path) == 0 {
 		return v
@@ -92,7 +80,6 @@ func put(t node, path []string, v node) node {
 	}
 }
 
-// fromValue is the tree of a JSON value read from the file at path.
 func fromValue(v json.Value, from Source) node {
 	match v {
 	case json.Object as o:
@@ -112,8 +99,6 @@ func fromValue(v json.Value, from Source) node {
 	}
 }
 
-// fromEvents is the tree of the events of one encoded value, from the
-// event at i on, and the index after it.
 func fromEvents(evs []codec.Event, i int, from Source) (node, int) {
 	if i >= len(evs) {
 		return (scalar{Value: json.Null, From: from}, i)
@@ -187,8 +172,6 @@ func fromEvents(evs []codec.Event, i int, from Source) (node, int) {
 	}
 }
 
-// floatText is f as json writes it: a number, or the strings of NaN and
-// the infinities, which Float reads back.
 func floatText(f float64) string {
 	if f != f {
 		return "NaN"
@@ -202,8 +185,6 @@ func floatText(f float64) string {
 	strconv.FormatFloat(f, 'g', -1)
 }
 
-// fromFlags is the tree of the given flags: each flag's name is its key
-// (ConfigFlagKey), and its texts are its value.
 func fromFlags(given []flag.Given) node {
 	let mut t = empty(FromFlag{Name: ""})
 	for g in given {
@@ -213,8 +194,6 @@ func fromFlags(given []flag.Given) node {
 	t
 }
 
-// fromEnv is the tree of the variables that start with prefix and "_":
-// each name's rest is its key (ConfigEnvKey).
 func fromEnv(vars []Variable, prefix string) node {
 	let mut t = empty(FromEnv{Name: ""})
 	for v in vars {

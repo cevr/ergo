@@ -1,41 +1,15 @@
 import arena
 
-// Layers (UG4): a subtree above the flow, placed against the box of the
-// node that declares its anchor's key, flipped to the other side when its
-// side has no room and shifted to stay in the view, over an optional
-// scrim; Escape and a pointer's press outside it arrive as its dismiss
-// signal. Layers stack by kind (Z), and among one kind the later in tree
-// order is above.
-//
-// A view cannot read boxes, so placement is a pure function (PlaceLayer)
-// that every host with boxes calls, and dismissal is the frame's, so
-// every host dismisses alike.
-//
-// Prior art: Floating UI's computePosition (placement, then the flip and
-// shift middleware, in that order); the HTML popover attribute's top
-// layer and light dismiss; Radix's DismissableLayer (Escape and
-// onPointerDownOutside go to the top layer only); vercel-labs/ui's layers
-// (platform/layers.ts: an outside press and Escape go to the top layer,
-// a modal layer makes the rest inert).
-
-// Z is a layer's kind, which orders the stack: a popover (a menu, a
-// listbox, a popover) under a modal (a dialog, a sheet), under a toast,
-// under a tooltip.
 type Z = PopoverZ | ModalZ | ToastZ | TooltipZ
 
-// PopoverZ is a menu's, a listbox's or a popover's layer.
 type PopoverZ {}
 
-// ModalZ is a dialog's or a sheet's layer.
 type ModalZ {}
 
-// ToastZ is a toast's layer.
 type ToastZ {}
 
-// TooltipZ is a tooltip's layer, above every other.
 type TooltipZ {}
 
-// zRank is z's place in the stack, the lowest first.
 func zRank(z Z) int {
 	match z {
 	case PopoverZ:
@@ -49,40 +23,24 @@ func zRank(z Z) int {
 	}
 }
 
-// Side is the side of its anchor a layer is placed on.
 type Side = SideTop | SideBottom | SideLeft | SideRight
 
-// SideTop is above the anchor.
 type SideTop {}
 
-// SideBottom is below the anchor.
 type SideBottom {}
 
-// SideLeft is before the anchor.
 type SideLeft {}
 
-// SideRight is after the anchor.
 type SideRight {}
 
-// Place is where a layer goes against its anchor: on Side, aligned on
-// the other axis by Align (AlignStretch as AlignStart), Gap away from it.
 type Place { Side Side, Align Align, Gap Length }
 
-// Layered is what a Layer is: its kind, the key of the node it is
-// placed against (None: centred in the view), where, whether a scrim
-// under it shields the rest, and the signal Escape and a press outside
-// it send (None: neither dismisses it).
 type Layered[E] { Z Z, Anchor Option[Key], Place Place, Scrim bool, Dismiss Option[E] }
 
-// Layer writes a layer above the flow: its body is laid out at its own
-// size and placed by PlaceLayer against its anchor.
 func Layer[E, F, R](f mut Frame[E], l Layered[E], style Style, body func() fails F needs R, at CallSite) fails F needs R {
 	try open(f, LayerNode{Z: l.Z, Anchor: l.Anchor, Place: l.Place, Scrim: l.Scrim, Dismiss: l.Dismiss, Style: style}, body, at)
 }
 
-// StackOrder is the order layers of kinds zs (in tree order) paint in,
-// as indexes into zs, the bottom first: by kind, and among one kind in
-// tree order. A host hit-tests the reverse: the top layer first.
 func StackOrder(zs []Z) []int {
 	let mut out = []int{}
 	for r in 0..4 {
@@ -95,11 +53,6 @@ func StackOrder(zs []Z) []int {
 	out
 }
 
-// PlaceLayer is the box of a layer w by h placed by p against anchor in
-// view: on p.Side, Gap away, or on the other side when p.Side has no
-// room and the other has (when neither has, the side with more room,
-// then shifted into view); along the side by p.Align, then shifted into
-// view. With no anchor, the layer is centred in view.
 func PlaceLayer(anchor Option[Rect], w Length, h Length, view Rect, p Place) Rect {
 	let a = match anchor {
 	case Some[Rect] as r:
@@ -113,7 +66,6 @@ func PlaceLayer(anchor Option[Rect], w Length, h Length, view Rect, p Place) Rec
 	case SideLeft, SideRight:
 		false
 	}
-	// The main axis: before (top or left) or after (bottom or right).
 	let (lo, hi, at, span, size) = if vertical { (view.Y, view.Y + view.H, a.Y, a.H, h) } else { (view.X, view.X + view.W, a.X, a.W, w) }
 	let before = match p.Side {
 	case SideTop, SideLeft:
@@ -132,7 +84,6 @@ func PlaceLayer(anchor Option[Rect], w Length, h Length, view Rect, p Place) Rec
 		first = roomBefore > roomAfter
 	}
 	let main = shift(if first { at - p.Gap - size } else { at + span + p.Gap }, size, lo, hi)
-	// The cross axis.
 	let (clo, chi, cat, cspan, csize) = if vertical { (view.X, view.X + view.W, a.X, a.W, w) } else { (view.Y, view.Y + view.H, a.Y, a.H, h) }
 	let cross = shift(match p.Align {
 	case AlignCenter:
@@ -145,8 +96,6 @@ func PlaceLayer(anchor Option[Rect], w Length, h Length, view Rect, p Place) Rec
 	if vertical { Rect{X: cross, Y: main, W: w, H: h} } else { Rect{X: main, Y: cross, W: w, H: h} }
 }
 
-// shift moves a span of size starting at x into [lo, hi], its start
-// first when it is larger.
 func shift(x Length, size Length, lo Length, hi Length) Length {
 	if x+size > hi {
 		if hi-size < lo { lo } else { hi - size }
@@ -157,7 +106,6 @@ func shift(x Length, size Length, lo Length, hi Length) Length {
 	}
 }
 
-// layerOf is r's Layered when r is a layer.
 func layerOf[E](f mut Frame[E], r arena.Ref[node[E]]) Option[LayerNode[E]] {
 	match nodeAt(f, r).node {
 	case LayerNode[E] as l:
@@ -167,7 +115,6 @@ func layerOf[E](f mut Frame[E], r arena.Ref[node[E]]) Option[LayerNode[E]] {
 	}
 }
 
-// layersIn is the layers at or under r, in tree order, onto out.
 func layersIn[E](f mut Frame[E], r arena.Ref[node[E]], out []arena.Ref[node[E]]) []arena.Ref[node[E]] {
 	let mut all = out
 	match layerOf(f, r) {
@@ -181,7 +128,6 @@ func layersIn[E](f mut Frame[E], r arena.Ref[node[E]], out []arena.Ref[node[E]])
 	all
 }
 
-// stack is f's layers, the bottom first (StackOrder).
 func stack[E](f mut Frame[E]) []arena.Ref[node[E]] {
 	let ls = layersIn(f, f.root, []arena.Ref[node[E]]{})
 	let mut zs = []Z{}
@@ -199,7 +145,6 @@ func stack[E](f mut Frame[E]) []arena.Ref[node[E]] {
 	out
 }
 
-// Layers is the layers of f, the bottom first.
 func Layers[E](f mut Frame[E]) []Id[E] {
 	let mut out = []Id[E]{}
 	for r in stack(f) {
@@ -208,8 +153,6 @@ func Layers[E](f mut Frame[E]) []Id[E] {
 	out
 }
 
-// topWith is the top layer of f with a dismiss signal (dismiss) or a
-// scrim (!dismiss), the null ref for none.
 func topWith[E](f mut Frame[E], dismiss bool) arena.Ref[node[E]] {
 	let s = stack(f)
 	let mut i = len(s) - 1
@@ -227,7 +170,6 @@ func topWith[E](f mut Frame[E], dismiss bool) arena.Ref[node[E]] {
 	arena.Null[node[E]]()
 }
 
-// dismissable is whether d is a signal.
 func dismissable[E](d Option[E]) bool {
 	match d {
 	case Some[E]:
@@ -237,7 +179,6 @@ func dismissable[E](d Option[E]) bool {
 	}
 }
 
-// inLayer is whether x is the layer l or a node under it.
 func inLayer[E](f mut Frame[E], l arena.Ref[node[E]], x arena.Ref[node[E]]) bool {
 	if x == l {
 		return true
@@ -255,14 +196,11 @@ func inLayer[E](f mut Frame[E], l arena.Ref[node[E]], x arena.Ref[node[E]]) bool
 	}
 }
 
-// Shielded is whether a layer's scrim covers the node id: a scrim is open
-// and id is outside the top scrim layer.
 func Shielded[E](f mut Frame[E], id Id[E]) bool {
 	let scrim = topWith(f, false)
 	scrim != arena.Null[node[E]]() && !inLayer(f, scrim, id.ref)
 }
 
-// dismissOf is the layer l's dismiss signal.
 func dismissOf[E](f mut Frame[E], l arena.Ref[node[E]]) Option[E] {
 	match layerOf(f, l) {
 	case Some[LayerNode[E]] as x:
@@ -272,12 +210,6 @@ func dismissOf[E](f mut Frame[E], l arena.Ref[node[E]]) Option[E] {
 	}
 }
 
-// layerGate is what the layers make of event before its node does (UG4):
-// Some when they take it whole. Escape (no modifier) is the top
-// dismissable layer's dismiss signal. A pointer's Down on a node outside
-// the top dismissable layer queues its dismiss signal (sent before the
-// event's own). While a scrim is open, an event on a node outside the
-// top scrim layer does nothing else.
 func layerGate[E](f mut Frame[E], event Event[E]) Option[Handled[E]] {
 	let target = match event {
 	case KeyDown as k:
@@ -321,9 +253,6 @@ func layerGate[E](f mut Frame[E], event Event[E]) Option[Handled[E]] {
 	None
 }
 
-// AnchorIn is the node a layer anchored at k is placed against in the
-// mirror m: the first node in tree order that declares k, as a zone's
-// key or a Semantic's Access.Key; None when none does.
 func AnchorIn[E](m mut Mirror[E], k Key) Option[Id[E]] {
 	if k == NoKey {
 		return None
@@ -336,8 +265,6 @@ func AnchorIn[E](m mut Mirror[E], k Key) Option[Id[E]] {
 	}
 }
 
-// anchorFrom is the first node from at, its next siblings and their
-// subtrees, in tree order, that declares k as an anchor.
 func anchorFrom[E](m mut Mirror[E], at Option[Id[E]], k Key) Option[Id[E]] {
 	let mut c = at
 	for {

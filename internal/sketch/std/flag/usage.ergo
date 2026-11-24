@@ -2,9 +2,6 @@ import strconv
 import strings
 import time
 
-// UsageText is the help of s: "Usage of NAME:" (or "Usage:" with no name),
-// s.Usage on its own line when it is not empty, the flags in Defaults'
-// layout, and then the positional arguments in declaration order.
 func UsageText(s Set) string {
 	let mut out = if s.Name == "" { "Usage:\n" } else { "Usage of " + s.Name + ":\n" }
 	if s.Usage != "" {
@@ -20,14 +17,6 @@ func UsageText(s Set) string {
 	out
 }
 
-// Defaults is Go's flag.PrintDefaults text of flags, byte for byte for
-// String, Int and Bool: one entry per flag, sorted by name, each
-// "  -name type" then the usage, on the same line after a tab for a switch
-// of a one-byte name, else on the next line after four spaces and a tab;
-// a default that is not the zero value follows as " (default …)", a text
-// quoted. A back-quoted word in the usage names the value in place of the
-// type. A Choice's type is its choices joined by "|"; a required flag ends
-// with " (required)".
 func Defaults(flags []Flag) string {
 	let mut out = ""
 	let mut last = ""
@@ -56,7 +45,6 @@ func Defaults(flags []Flag) string {
 	out
 }
 
-// entry is one flag's lines of Defaults.
 func entry(f Flag) string {
 	let (shape, usage) = unquote(usageOf(f), kindOf(f))
 	let mut line = "  -" + nameOf(f)
@@ -74,9 +62,6 @@ func entry(f Flag) string {
 	line + strings.ReplaceAll(usage, "\n", "\n    \t") + defaultOf(f) + "\n"
 }
 
-// unquote is Go's flag.UnquoteUsage: the first back-quoted word of usage
-// names the value, and usage loses its back quotes; with none, the value
-// is named by kind.
 func unquote(usage string, kind string) (string, string) {
 	let i = strings.Index(usage, "`")
 	if i < 0 {
@@ -91,7 +76,6 @@ func unquote(usage string, kind string) (string, string) {
 	(name, strings.Slice(usage, 0, i) + name + strings.Slice(after, j+1, len(after)))
 }
 
-// usageOf is f's usage text.
 func usageOf(f Flag) string {
 	match scalar(f) {
 	case StringFlag as s:
@@ -107,8 +91,6 @@ func usageOf(f Flag) string {
 	}
 }
 
-// kindOf is the name Defaults gives f's value: Go's names for its kinds,
-// none for a switch.
 func kindOf(f Flag) string {
 	match scalar(f) {
 	case StringFlag:
@@ -124,7 +106,6 @@ func kindOf(f Flag) string {
 	}
 }
 
-// defaultOf is the " (default …)" text of f, empty for a zero default.
 func defaultOf(f Flag) string {
 	if cardinality(f) == 1 { return " (optional)" }
 	if cardinality(f) == 2 { return " (repeated)" }
@@ -154,8 +135,6 @@ func defaultOf(f Flag) string {
 	}
 }
 
-// argShape is how Usage writes a positional argument: name, [name] or
-// name....
 func argShape(a ArgSpec) string {
 	match a.arity {
 	case one:

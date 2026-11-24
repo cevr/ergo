@@ -1,18 +1,10 @@
 import strings
 import utf8
 
-// Malformed is a text that is not well-formed XML 1.0, or that this
-// package refuses (a document type declaration): Offset is the byte where
-// the reading stopped, Line and Column its place from 1 (Column in bytes).
 type Malformed { Offset int, Line int, Column int, Reason string }
 
-// An attribute of a start tag, its value with references replaced.
 type Attr { Name string, Value string }
 
-// The tokens of a document, in order. Offset is where each starts. A
-// self-closing tag <a/> is a StartElement and its EndElement. CharData is
-// text with its references replaced and each line end a line feed; a
-// CDATA section is one CharData as written.
 type StartElement { Name string, Attrs []Attr, Offset int }
 type EndElement { Name string, Offset int }
 type CharData { Text string, Offset int }
@@ -21,17 +13,6 @@ type ProcInst { Target string, Inst string, Offset int }
 type EndDocument { Offset int }
 type Token = StartElement | EndElement | CharData | Comment | ProcInst | EndDocument
 
-// Parser reads a document's tokens one at a time, from the first: a pull
-// reader that keeps only the names of the elements open. Each Next checks
-// what it reads, so the text is well formed when Next gives EndDocument,
-// and every token it gave before a Malformed was well formed so far.
-//
-// open[0:depth] are the names of the elements open, and attrs[0:nattrs]
-// the attributes of the last start tag; each keeps its length past its
-// top, so reading a document allocates them only as deep or as wide as
-// it is. kind, name, data and start are the last token read (scan);
-// keep false (Check) checks text and attribute values and keeps neither,
-// so no reference is replaced into a new string.
 type Parser {
 	text     string,
 	at       int,
@@ -49,7 +30,6 @@ type Parser {
 	start    int,
 }
 
-// The kinds of token scan reads.
 let endDocument = 0
 let startElement = 1
 let endElement = 2
@@ -57,18 +37,12 @@ let charData = 3
 let comment = 4
 let procInst = 5
 
-// NewParser reads text from its first byte; an element nested deeper than
-// maxDepth fails (0: no limit).
 func NewParser(text string, maxDepth int) Parser {
 	Parser{text: text, at: 0, open: nameStack(), depth: 0, closing: false, rootSeen: false, maxDepth: maxDepth, keep: true, attrs: []Attr{}, nattrs: 0, kind: 0, name: "", data: "", start: 0}
 }
 
-// nameStack is a stack eight names deep, the one allocation it takes for
-// most documents.
 func nameStack() []string { []string{"", "", "", "", "", "", "", ""} }
 
-// span is text[from:to] with its references replaced (unescape), or,
-// when p keeps no text, "" once it is checked.
 func span(p mut Parser, from int, to int) string fails Malformed {
 	if p.keep {
 		return try unescape(p.text, from, to)
@@ -85,7 +59,6 @@ func span(p mut Parser, from int, to int) string fails Malformed {
 	}
 	""
 }
-// Next is the next token. After EndDocument it gives EndDocument again.
 func Next(p mut Parser) Token fails Malformed {
 	try p.scan()
 	match p.kind {
@@ -105,8 +78,6 @@ func Next(p mut Parser) Token fails Malformed {
 	}
 }
 
-// scan reads the next token into p's kind, name, data and start, checking
-// it, and builds no token: Check reads a document with it alone.
 func scan(p mut Parser) fails Malformed {
 	p.start = p.at
 	if p.closing {
@@ -133,7 +104,6 @@ func scan(p mut Parser) fails Malformed {
 	}
 }
 
-// At is a Malformed at offset of text, with its line and column.
 func At(text string, offset int, reason string) Malformed {
 	let mut line = 1
 	let mut start = 0
@@ -147,16 +117,13 @@ func At(text string, offset int, reason string) Malformed {
 	Malformed{Offset: offset, Line: line, Column: offset - start + 1, Reason: reason}
 }
 
-// has reports whether the text at p's offset starts with s.
 func has(p mut Parser, s string) bool { strings.HasPrefix(strings.Slice(p.text, p.at, len(p.text)), s) }
 
-// find is the offset of the first s at or after from, or -1.
 func find(text string, from int, s string) int {
 	let i = strings.Index(strings.Slice(text, from, len(text)), s)
 	if i < 0 { -1 } else { from + i }
 }
 
-// content reads character data up to the next '<'.
 func content(p mut Parser) fails Malformed {
 	let start = p.at
 	let mut end = find(p.text, start, "<")
@@ -179,8 +146,6 @@ func content(p mut Parser) fails Malformed {
 	p.kind = charData
 }
 
-// markup reads a tag, a comment, a CDATA section or a processing
-// instruction at p's '<'.
 func markup(p mut Parser) fails Malformed {
 	let start = p.at
 	if has(p, "<?") {
@@ -233,7 +198,6 @@ func markup(p mut Parser) fails Malformed {
 	try p.startTag()
 }
 
-// instruction reads <?target inst?>; the XML declaration only at offset 0.
 func instruction(p mut Parser) fails Malformed {
 	let start = p.at
 	let nameEnd = nameAt(p.text, start+2)
@@ -258,7 +222,6 @@ func instruction(p mut Parser) fails Malformed {
 	p.data = strings.TrimLeft(strings.Slice(p.text, nameEnd, end), " \t\r\n")
 }
 
-// endTag reads </name>, which closes the innermost element.
 func endTag(p mut Parser) fails Malformed {
 	let start = p.at
 	let nameEnd = nameAt(p.text, start+2)
@@ -282,7 +245,6 @@ func endTag(p mut Parser) fails Malformed {
 	p.name = name
 }
 
-// startTag reads <name attr="value" …> or <name …/>.
 func startTag(p mut Parser) fails Malformed {
 	let start = p.at
 	if p.rootSeen && p.depth == 0 {
@@ -333,7 +295,6 @@ func startTag(p mut Parser) fails Malformed {
 	At(p.text, len(p.text), "the start tag <"+name+" does not end")
 }
 
-// started opens the element a start tag named.
 func started(p mut Parser, name string, start int, empty bool) fails Malformed {
 	if p.maxDepth > 0 && p.depth >= p.maxDepth {
 		return At(p.text, start, "elements are nested deeper than the limit")
@@ -350,7 +311,6 @@ func started(p mut Parser, name string, start int, empty bool) fails Malformed {
 	p.name = name
 }
 
-// attr reads name="value" at at, leaving p after the closing quote.
 func attr(p mut Parser, at int) Attr fails Malformed {
 	let nameEnd = nameAt(p.text, at)
 	if nameEnd == at {
@@ -381,7 +341,6 @@ func attr(p mut Parser, at int) Attr fails Malformed {
 	Attr{Name: name, Value: value}
 }
 
-// nameAt is the end of the XML name at at, or at when none starts there.
 func nameAt(text string, at int) int {
 	let mut i = at
 	for i < len(text) {
@@ -404,7 +363,6 @@ func nameAt(text string, at int) int {
 
 func space(c byte) bool { c == ' ' || c == '\t' || c == '\n' || c == '\r' }
 
-// skipSpace is the first offset at or after at that is not white space.
 func skipSpace(text string, at int) int {
 	let mut i = at
 	for i < len(text) && space(text[i]) {
@@ -413,7 +371,6 @@ func skipSpace(text string, at int) int {
 	i
 }
 
-// chars checks that text[from:to] holds only characters XML may hold.
 func chars(text string, from int, to int) fails Malformed {
 	let mut i = from
 	for i < to {
@@ -436,9 +393,6 @@ func chars(text string, from int, to int) fails Malformed {
 	}
 }
 
-// unescape is text[from:to] with its references replaced and each line end
-// (\r\n or \r) a line feed, after checking its characters. A text with
-// neither is a slice of the text and allocates nothing.
 func unescape(text string, from int, to int) string fails Malformed {
 	try chars(text, from, to)
 	let span = strings.Slice(text, from, to)
@@ -470,8 +424,6 @@ func unescape(text string, from int, to int) string fails Malformed {
 	strings.FromBytes(out)
 }
 
-// reference is the character the reference text[at:semi+1] names: one of
-// the five predefined entities, or a character reference.
 func reference(text string, at int, semi int) string fails Malformed {
 	let name = strings.Slice(text, at+1, semi)
 	match name {
@@ -514,7 +466,6 @@ func reference(text string, at int, semi int) string fails Malformed {
 	}
 }
 
-// digitValue is the value of a hex digit, or -1.
 func digitValue(c byte) int64 {
 	if c >= '0' && c <= '9' {
 		return int64(c - '0')

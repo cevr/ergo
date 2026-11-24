@@ -2,192 +2,100 @@ import actor
 import strings
 import time
 
-// Role is what a node is to an assistive technology and to a locator
-// (H4r): it comes from the node's kind alone, as an accessibility tree
-// gives it. A Pressable is a Button, a Check a Checkbox, a Toggle a
-// Switch, an Input a TextBox, a Text Static, a Fieldset a Group, an Area
-// a Region, a Canvas an Image, a list of Rows a List, a live region
-// (Announce) a Status, and a Box, Row, Column, Scroll or Zone Generic.
-// The other roles are the kit's (NS4): a Semantic node declares one,
-// with the ARIA states its control has. Radios and Select declare the
-// choice roles (choice.ergo): RadioGroup and Radio, ListBox and
-// ListOption.
 type Role = Button | Checkbox | Switch | TextBox | Static | Group | Region | Image | List | Status | Generic | Tab | TabList | TabPanel | Dialog | Menu | MenuItem | Tree | TreeItem | Heading | Alert | Link | Table | TableRow | TableCell | RadioGroup | Radio | ListBox | ListOption | Slider | SpinButton | SearchBox | MenuItemCheckbox | ComboBox | Grid | GridCell | ColumnHeader | RowHeader | Navigation | ListItem | Separator | Tooltip
 
-// Button is the role of a Pressable (and a Submit).
 type Button {}
 
-// Checkbox is the role of a Check.
 type Checkbox {}
 
-// Switch is the role of a Toggle.
 type Switch {}
 
-// TextBox is the role of an Input (and a Field).
 type TextBox {}
 
-// Static is the role of a Text.
 type Static {}
 
-// Group is the role of a Fieldset.
 type Group {}
 
-// Region is the role of an Area.
 type Region {}
 
-// Image is the role of a Canvas.
 type Image {}
 
-// List is the role of a list of Rows.
 type List {}
 
-// Status is the role of a live region (Announce), as ARIA's "status".
 type Status {}
 
-// Generic is the role of a layout container: Box, Row, Column, Scroll.
 type Generic {}
 
-// Tab is a tab of a tab list.
 type Tab {}
 
-// TabList is the list of a set of tabs.
 type TabList {}
 
-// TabPanel is the panel a tab shows.
 type TabPanel {}
 
-// Dialog is a dialog.
 type Dialog {}
 
-// Menu is a menu.
 type Menu {}
 
-// MenuItem is an item of a menu.
 type MenuItem {}
 
-// Tree is a tree view.
 type Tree {}
 
-// TreeItem is an item of a tree view.
 type TreeItem {}
 
-// Heading is a heading (its Level).
 type Heading {}
 
-// Alert is an urgent live region, as ARIA's "alert".
 type Alert {}
 
-// Link is a link.
 type Link {}
 
-// Table is a table.
 type Table {}
 
-// TableRow is a row of a table (named TableRow: Row is a container).
 type TableRow {}
 
-// TableCell is a cell of a table.
 type TableCell {}
 
-// RadioGroup is a group of radio buttons, one of them checked (Radios).
 type RadioGroup {}
 
-// Radio is a radio button of a RadioGroup: Checked says whether it is the
-// group's value.
 type Radio {}
 
-// ListBox is a list of options, one of them selected (Select): its Value
-// is the selected option's name, as a screen reader announces it.
 type ListBox {}
 
-// ListOption is an option of a ListBox (ARIA's "option"): Selected says
-// whether it is the list's value.
 type ListOption {}
 
-// Slider is a value in a range the user moves (its Range) (UG2).
 type Slider {}
 
-// SpinButton is a value in a range the user steps (its Range) (UG2).
 type SpinButton {}
 
-// SearchBox is a text box for a search (UG2).
 type SearchBox {}
 
-// MenuItemCheckbox is an item of a menu that is checked or not (UG2).
 type MenuItemCheckbox {}
 
-// ComboBox is a text box or button with a popup of options (UG2).
 type ComboBox {}
 
-// Grid is a table whose cells the keyboard moves through (UG2).
 type Grid {}
 
-// GridCell is a cell of a Grid (UG2).
 type GridCell {}
 
-// ColumnHeader is the header cell of a column (UG2).
 type ColumnHeader {}
 
-// RowHeader is the header cell of a row (UG2).
 type RowHeader {}
 
-// Navigation is a landmark of links that navigate (UG2).
 type Navigation {}
 
-// ListItem is an item of a List (UG2).
 type ListItem {}
 
-// Separator is a line between groups of content (UG2).
 type Separator {}
 
-// Tooltip is a popup that describes the node that shows it (UG2).
 type Tooltip {}
 
-// Access is a node as a locator and an assistive technology read it: its
-// role; its accessible name (the label its primitive was given, a Text's
-// value, an Input's placeholder; empty for a container); whether it is a
-// control (Button, Checkbox, Switch, TextBox) under a disabled Fieldset;
-// the description of the nearest Fieldset above it, or its own, that has
-// one; a Checkbox's or Switch's state; and a TextBox's value. A Semantic
-// node declares the rest (NS4, after WAI-ARIA's states): whether it is
-// selected (a tab, a tree item), expanded (a menu, a tree item; None for
-// a node that does not expand) or pressed (a toggle button), invalid,
-// busy, whether it opens a popup, and a heading's level. UG2 adds, after
-// WAI-ARIA: Mixed (a checkbox neither checked nor unchecked,
-// aria-checked="mixed"), Current (which current item it is, as "page" or
-// "step", aria-current), Modal (a dialog that blocks the rest), and
-// MultiSelectable (a list or grid whose user chooses several), Range (a
-// slider's or spin button's value in its range); Key, the node's own key,
-// which other nodes' relations name, NoKey for none; and Rels, its
-// relations (relate.ergo).
 type Access { Role Role, Name string, Disabled bool, Description string, Checked Option[bool], Value Option[string], Selected Option[bool], Expanded Option[bool], Pressed Option[bool], Invalid bool, Busy bool, HasPopup bool, Level Option[int], Mixed bool, Current Option[string], Modal bool, MultiSelectable bool, Range Option[Range], Key Key, Rels []Rel }
 
-// Named is the Access of a node of role named name, with no state (FK2-g1):
-// a container's declaration, written as one call; a view sets the states
-// its control has on the copy it gets.
 func Named(role Role, name string) Access {
 	Access{Role: role, Name: name, Disabled: false, Description: "", Checked: None, Value: None, Selected: None, Expanded: None, Pressed: None, Invalid: false, Busy: false, HasPopup: false, Level: None, Mixed: false, Current: None, Modal: false, MultiSelectable: false, Range: None, Key: NoKey, Rels: []Rel{}}
 }
 
-// Locator finds nodes on a screen, as Testing Library's queries do: by
-// role and name (an empty Name matches any), by the label a primitive
-// was given (a Pressable's, Check's, Toggle's, Area's, Canvas's or
-// list's), by an Input's placeholder, by a Text's value, or by a Zone's
-// key (H5g). Names match exactly. First{At} finds the first node At
-// finds, in tree order, or none: an act on a locator that finds more than
-// one node fails Ambiguous (NS7), and First says which one is meant.
-// Within{In, At} finds the nodes At finds that are under a node In finds,
-// in tree order (FK11-g6): a scene names a column by its heading's
-// region, then a card within it.
 type Locator = WithRole{Role Role, Name string} | WithLabel{Label string} | WithPlaceholder{Text string} | WithText{Text string} | WithZone{Key Key} | First{At Locator} | Within{In Locator, At Locator}
 
-// LocatorAgreesWithAccessTree (H4r): on the mirror a host builds from the
-// patches of generated programs (with Fieldsets that disable and
-// describe what is under them) and one node of each other kind, each
-// role finds exactly the nodes of the model's accessibility tree with
-// that role, in tree order, each read as the model reads it; a drawn
-// node's role and name, label, placeholder and text find what the model
-// says; and the matchers agree with the model on the first match.
 law LocatorAgreesWithAccessTree(seed int) {
 	let mut r = seeded(seed)
 	let ps = genRoot(&r)
@@ -274,14 +182,8 @@ law LocatorAgreesWithAccessTree(seed int) {
 	true
 }
 
-// seen is one node of a model screen as a locator reads it: its node,
-// its access and its text content.
 type seen { node Node[int], a Access, text string }
 
-// accessModel is shapes in tree order as an accessibility tree reads
-// them, written from the shapes alone: a node's role and name from its
-// kind and label, disabled for a control under a disabled Fieldset, the
-// description of the nearest Fieldset (itself included) that has one.
 func accessModel(shapes []Shape[int], off bool, desc string) []seen {
 	let mut out = []seen{}
 	for sh in shapes {
@@ -313,8 +215,6 @@ func readAs(n Node[int], off bool, desc string) Access {
 	case ToggleNode as x:
 		Access{Role: Switch, Name: x.Label, Disabled: off, Description: desc, Checked: Some{Value: x.On}, Value: None, Selected: None, Expanded: None, Pressed: None, Invalid: false, Busy: false, HasPopup: false, Level: None, Mixed: false, Current: None, Modal: false, MultiSelectable: false, Range: None, Key: NoKey, Rels: []Rel{}}
 	case InputNode as x:
-		// A label names the field, a placeholder only an unlabelled one;
-		// its own description wins over the Fieldset's.
 		let mut name = x.Label
 		if name == "" {
 			name = x.Placeholder
@@ -359,9 +259,6 @@ func textOf(sh Shape[int]) string {
 	out
 }
 
-// wants is whether the model says loc finds x: a role and a name (any
-// name for an empty one); a label, the name of a node whose primitive
-// takes one; a placeholder, a TextBox's name; a text, a Static's name.
 func wants(loc Locator, x seen) bool {
 	match loc {
 	case WithRole as l:
@@ -386,13 +283,10 @@ func wants(loc Locator, x seen) bool {
 	case WithText as l:
 		x.a.Role == Static && x.a.Name == l.Text
 	case WithZone:
-		// The generated programs write no zone.
 		false
 	case First as l:
-		// LocateIn takes the first of what l.At finds.
 		wants(l.At, x)
 	case Within:
-		// The generated programs write no Within.
 		false
 	}
 }
@@ -405,11 +299,6 @@ func matches(m mut Mirror[int], loc Locator, is Matcher) bool {
 	true
 }
 
-// extras writes, after a generated program, one node of each kind the
-// generator does not draw: a Toggle, an Area, a Canvas, a list and a
-// labelled Input (FK3-g5, FK5-g3), with labels, a description and an
-// invalid state read from the state, inside a disabled Fieldset for an
-// odd state value.
 func extras(f mut Frame[int], v int) {
 	Fieldset(f, v%2 == 1, "x\(v)") {
 		let on = NewFlag(f, true)
@@ -426,8 +315,6 @@ func extras(f mut Frame[int], v int) {
 	}
 }
 
-// extraLabel is the label of extras' Input: none, with or without a
-// description of its own, invalid or not, as v draws it.
 func extraLabel(v int) FieldLabel {
 	let mut l = FieldLabel{Text: "lab\(v % 3)", Description: "", Invalid: v%3 == 0}
 	if v%4 == 0 {
@@ -439,13 +326,10 @@ func extraLabel(v int) FieldLabel {
 	l
 }
 
-// extraRoles is every role (UG2).
 func extraRoles() []Role {
 	[]Role{Button, Checkbox, Switch, TextBox, Static, Group, Region, Image, List, Status, Generic, Tab, TabList, TabPanel, Dialog, Menu, MenuItem, Tree, TreeItem, Heading, Alert, Link, Table, TableRow, TableCell, RadioGroup, Radio, ListBox, ListOption, Slider, SpinButton, SearchBox, MenuItemCheckbox, ComboBox, Grid, GridCell, ColumnHeader, RowHeader, Navigation, ListItem, Separator, Tooltip}
 }
 
-// extraSem is extras' Semantic: a role, name, state, key and relation v
-// draws (UG2).
 func extraSem(v int) Access {
 	let roles = extraRoles()
 	let mut a = Named(roles[v%len(roles)], "sem\(v % 3)")
@@ -461,51 +345,30 @@ func extraShapes(v int) []Shape[int] {
 	[]Shape[int]{Shape[int]{Node: FieldsetNode{Disabled: v%2 == 1, Description: "x\(v)"}, Kids: kids}}
 }
 
-// Matcher is what a scene expects of a locator's nodes, after
-// Playwright's and Testing Library's matchers: that some node matches,
-// that none does, how many do, and of the first match: enabled or
-// disabled, checked or not, its value, the text it contains (the values
-// of the Texts in its subtree, in order) and its description.
 type Matcher = ToExist | ToBeAbsent | ToHaveCount{Count int} | ToBeEnabled | ToBeDisabled | ToBeChecked | ToBeUnchecked | ToHaveValue{Value string} | ToContainText{Text string} | ToHaveDescription{Text string} | ToBeSelected | ToBeExpanded | ToBeCollapsed | ToBeInvalid
 
-// ToExist expects a match.
 type ToExist {}
 
-// ToBeAbsent expects no match.
 type ToBeAbsent {}
 
-// ToBeEnabled expects the first match not to be disabled.
 type ToBeEnabled {}
 
-// ToBeDisabled expects the first match to be a disabled control.
 type ToBeDisabled {}
 
-// ToBeChecked expects the first match to be a checked Checkbox or an on
-// Switch.
 type ToBeChecked {}
 
-// ToBeUnchecked expects the first match to be an unchecked Checkbox or an
-// off Switch.
 type ToBeUnchecked {}
 
-// ToBeSelected expects the first match to be selected.
 type ToBeSelected {}
 
-// ToBeExpanded expects the first match to be expanded.
 type ToBeExpanded {}
 
-// ToBeCollapsed expects the first match to expand and not be expanded.
 type ToBeCollapsed {}
 
-// ToBeInvalid expects the first match to be invalid.
 type ToBeInvalid {}
 
-// Mismatch is the failure of a scene's expectation: what the locator and
-// the matcher said, and what the screen held.
 type Mismatch { Want string, Got string }
 
-// LocateIn is the nodes of m that loc finds, in tree order. The root is
-// the host's, not the view's, and is never found.
 func LocateIn[E](m mut Mirror[E], loc Locator) []Id[E] {
 	match loc {
 	case First as x:
@@ -536,7 +399,6 @@ func LocateIn[E](m mut Mirror[E], loc Locator) []Id[E] {
 	}
 }
 
-// under is whether a node above id, below the root, is in outer.
 func under[E](m mut Mirror[E], id Id[E], outer Map[Id[E], bool]) bool {
 	let mut at = entry(m, refOf(m, id)).parent
 	for at != m.root {
@@ -548,8 +410,6 @@ func under[E](m mut Mirror[E], id Id[E], outer Map[Id[E], bool]) bool {
 	false
 }
 
-// locateFrom walks the siblings from at and their subtrees, in tree
-// order, reading each node once (MirrorReads).
 func locateFrom[E](m mut Mirror[E], at Option[Id[E]], loc Locator, off bool, desc string, acc []Id[E]) []Id[E] {
 	let mut out = acc
 	let mut c = at
@@ -570,8 +430,6 @@ func locateFrom[E](m mut Mirror[E], at Option[Id[E]], loc Locator, off bool, des
 	}
 }
 
-// AccessOf is the node id names on m as a locator reads it; a Generic
-// with no name for an Id m does not hold.
 func AccessOf[E](m mut Mirror[E], id Id[E]) Access {
 	let mut off = false
 	let mut desc = ""
@@ -597,8 +455,6 @@ func AccessOf[E](m mut Mirror[E], id Id[E]) Access {
 	HostAccess(path[0], off, desc)
 }
 
-// fieldName is an Input's accessible name: its label, or its placeholder
-// when it has none.
 func fieldName(x InputNode) string {
 	if x.Label != "" {
 		return x.Label
@@ -606,8 +462,6 @@ func fieldName(x InputNode) string {
 	x.Placeholder
 }
 
-// TextIn is the values of the Texts in the subtree of id on m (id's own
-// included), in tree order, run together: a node's text content.
 func TextIn[E](m mut Mirror[E], id Id[E]) string {
 	match entryOf(m, id) {
 	case Some[mirrored[E]] as n:
@@ -621,8 +475,6 @@ func TextIn[E](m mut Mirror[E], id Id[E]) string {
 	}
 }
 
-// ExpectIn checks is against what loc finds on m, failing Mismatch with
-// both sides.
 func ExpectIn[E](m mut Mirror[E], loc Locator, is Matcher) fails Mismatch {
 	let ids = LocateIn(m, loc)
 	let want = LocatorText(loc) + " " + matcherText(is)
@@ -697,9 +549,6 @@ func ExpectIn[E](m mut Mirror[E], loc Locator, is Matcher) fails Mismatch {
 	}
 }
 
-// LocatorText is a locator as a scene's failure names it ("label \"Save\"",
-// "first role button \"\""): what NoNode, Ambiguous and Mismatch say, so a
-// host's locator steps fail in a TestHost's words.
 func LocatorText(loc Locator) string {
 	match loc {
 	case WithRole as x:
@@ -719,7 +568,6 @@ func LocatorText(loc Locator) string {
 	}
 }
 
-// keyText is a key as a locator's message writes it.
 func keyText(k Key) string {
 	match k {
 	case IntKey as x:
@@ -731,9 +579,6 @@ func keyText(k Key) string {
 	}
 }
 
-// RoleName is a role's WAI-ARIA name ("tab", "menuitemcheckbox"; a
-// Static is "static", a TableRow "row", a ListOption "option"), as a
-// host's accessibility tree names it (UG2).
 func RoleName(r Role) string { roleText(r) }
 
 func roleText(r Role) string {
@@ -858,12 +703,10 @@ func matcherText(is Matcher) string {
 	}
 }
 
-// semRoles is every role a Semantic may declare. (a law's helper)
 func semRoles() []Role {
 	[]Role{Button, Checkbox, Switch, TextBox, Static, Group, Region, Image, List, Status, Generic, Tab, TabList, TabPanel, Dialog, Menu, MenuItem, Tree, TreeItem, Heading, Alert, Link, Table, TableRow, TableCell, RadioGroup, Radio, ListBox, ListOption, Slider, SpinButton, SearchBox, MenuItemCheckbox, ComboBox, Grid, GridCell, ColumnHeader, RowHeader, Navigation, ListItem, Separator, Tooltip}
 }
 
-// semMaybe is a drawn Option[bool]. (a law's helper)
 func semMaybe(r mut rng) Option[bool] {
 	let k = draw(r, 3)
 	if k == 0 {
@@ -872,8 +715,6 @@ func semMaybe(r mut rng) Option[bool] {
 	Some{Value: k == 1}
 }
 
-// semDecls is n drawn declarations, named "n0" to "n<n-1>", from seed.
-// (a law's helper)
 func semDecls(seed int, n int) []Access {
 	let mut r = seeded(seed)
 	let roles = semRoles()
@@ -912,7 +753,6 @@ func semDecls(seed int, n int) []Access {
 	out
 }
 
-// semHolds is whether the node named name holds is. (a law's helper)
 func semHolds[D, F](h mut TestHost[int, int, D, F], name string, is Matcher) bool {
 	Expect(h, WithLabel{Label: name}, is) catch {
 	case Mismatch:
@@ -921,29 +761,18 @@ func semHolds[D, F](h mut TestHost[int, int, D, F], name string, is Matcher) boo
 	true
 }
 
-// semStep enters the drawn screen e. (a law's helper)
 func semStep(s int, e int) Decision[int, int] {
 	Enter[int]{Next: e}
 }
 
-// semTimer is the law's timer: none. (a law's helper)
 func semTimer(s int) Option[Timeout[int]] {
 	None
 }
 
-// semWork is the law's work: none. (a law's helper)
 func semWork(s int) Option[func(send func(e int))] {
 	None
 }
 
-// AccessIsWhatWasDeclared (NS4): over drawn declarations of every role
-// and state, some under a disabled Fieldset with a description, the test
-// host's AccessAt of each Semantic node is what it declared, disabled
-// also under the Fieldset and with the Fieldset's description when it has
-// none, and the matchers ToBeSelected, ToBeExpanded, ToBeCollapsed and
-// ToBeInvalid say what it declared; a press on an enabled one sends its signal and on a disabled one
-// nothing; and after the press the screen's new declarations (Set ops of
-// the same nodes) read back as declared again.
 law AccessIsWhatWasDeclared(seed int, count int) {
 	let m = time.NewManual(0)
 	with context { Scheduler: m } {
@@ -988,13 +817,11 @@ law AccessIsWhatWasDeclared(seed int, count int) {
 				if AccessAt(&h, ids[0]) != want {
 					return false
 				}
-				// The matchers of the new states read the same record.
 				if semHolds(&h, d.Name, ToBeSelected) != (want.Selected == (Some{Value: true})) || semHolds(&h, d.Name, ToBeExpanded) != (want.Expanded == (Some{Value: true})) || semHolds(&h, d.Name, ToBeCollapsed) != (want.Expanded == (Some{Value: false})) || semHolds(&h, d.Name, ToBeInvalid) != want.Invalid {
 					return false
 				}
 			}
 			if s == 0 {
-				// A press on the first: the signal when it is enabled.
 				let first = Locate(&h, WithLabel{Label: "n0"})
 				Tap(&h, first[0]) catch {
 				case _:
@@ -1013,20 +840,10 @@ law AccessIsWhatWasDeclared(seed int, count int) {
 	}
 }
 
-// withinLabel is the card label of slot j: two of the four labels, so
-// cards of one column and of two columns share them. (a law's helper)
 func withinLabel(j int) string {
 	"card \(j % 2)"
 }
 
-// WithinFindsUnder (FK11-g6): over drawn boards of 1 to 4 columns, each a
-// Region named "col i" holding a Heading and 0 to 4 cards (half of them in
-// a Box, a level below), whose labels repeat within and across columns,
-// Within{In: the column, At: a button} finds exactly that column's cards
-// in tree order, Within a name no column has finds none, no column is
-// within a column, a nested Within
-// finds what the inner one does, and a ClickOn of First within a column
-// presses that column's first card of that label.
 law WithinFindsUnder(seed int) {
 	let m = time.NewManual(0)
 	with context { Scheduler: m } {
@@ -1106,7 +923,6 @@ law WithinFindsUnder(seed int) {
 				}
 			}
 		}
-		// A column is not within itself, nor within another: none nests.
 		let regions = WithRole{Role: Region, Name: ""}
 		len(Locate(&h, Within{In: WithRole{Role: Region, Name: "col 9"}, At: WithRole{Role: Button, Name: ""}})) == 0 && len(Locate(&h, Within{In: regions, At: regions})) == 0
 	}

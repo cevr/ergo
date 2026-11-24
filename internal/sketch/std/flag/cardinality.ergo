@@ -3,11 +3,9 @@ import strconv
 import strings
 import time
 
-// Optional flags distinguish absence from an explicit empty string or zero.
 type OptionalStringFlag { base StringFlag }
 type OptionalIntFlag { base IntFlag }
 
-// Repeated flags have no default. Get returns the occurrences in input order.
 type RepeatedStringFlag { base StringFlag }
 type RepeatedIntFlag { base IntFlag }
 type RepeatedBoolFlag { base BoolFlag }
@@ -34,7 +32,6 @@ func Repeated(f BoolFlag) RepeatedBoolFlag         { RepeatedBoolFlag{base: f} }
 func Repeated(f DurationFlag) RepeatedDurationFlag { RepeatedDurationFlag{base: f} }
 func Repeated(f ChoiceFlag) RepeatedChoiceFlag     { RepeatedChoiceFlag{base: f} }
 
-// scalarFlag is a flag's element kind, independent of its cardinality.
 type scalarFlag = StringFlag | IntFlag | BoolFlag | DurationFlag | ChoiceFlag
 
 func scalar(f Flag) scalarFlag {
@@ -93,7 +90,6 @@ func Get(f OptionalIntFlag, v Values) Option[int] {
 	Some[int]{Value: s.last.n}
 }
 
-// items is every occurrence of a repeated f in v, in input order.
 func items(f Flag, v Values) []item { v.slots[heldFlag(f, v)].all }
 
 func Get(f RepeatedStringFlag, v Values) []string {
@@ -123,9 +119,6 @@ func Get(f RepeatedIntFlag, v Values) []int {
 	out
 }
 
-// RepeatedIntsKeepOrder: a repeated integer flag reads every integer the
-// command line gave it, in input order, by its long name and its alias
-// alike.
 law RepeatedIntsKeepOrder(ns []int) {
 	let counts = Int("count", 0, "a count").Repeated().WithAlias("c")
 	let s = Set{Name: "law", Usage: "", Flags: []Flag{counts}, Args: []ArgSpec{}}
@@ -164,8 +157,6 @@ func Get(f RepeatedDurationFlag, v Values) []duration {
 	out
 }
 
-// ShortNamesMatchASCII compares alias admission with the ASCII alphanumeric
-// spelling set, including raw non-ASCII bytes and trailing characters.
 law ShortNamesMatchASCII(suffix string) {
 	let ascii = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
 	for i in 0..256 {
@@ -193,11 +184,8 @@ func rejectsShortName(raw string) bool {
 	false
 }
 
-// ShortName is one ASCII letter or digit. ParseShortName validates a
-// computed string; a literal is checked at compile time.
 type ShortName string where len(it) == 1 && matches(it, `[0-9A-Za-z]`)
 
-// WithAlias replaces the previous alias with a checked short name.
 func WithAlias(f StringFlag, a ShortName) StringFlag                     { StringFlag{..f, alias: string(a)} }
 func WithAlias(f IntFlag, a ShortName) IntFlag                           { IntFlag{..f, alias: string(a)} }
 func WithAlias(f BoolFlag, a ShortName) BoolFlag                         { BoolFlag{..f, alias: string(a)} }
@@ -240,9 +228,6 @@ func aliasOf(f Flag) string {
 	}
 }
 
-// stored is each value v keeps for f, as a value of f's kind: none when
-// it was not given, its last for a scalar or optional flag, every
-// occurrence for a repeated one.
 func stored(f Flag, v Values) []value {
 	let s = v.slots[heldFlag(f, v)]
 	if s.given == 0 {
@@ -258,7 +243,6 @@ func stored(f Flag, v Values) []value {
 	[]value{valueOf(f, s.last)}
 }
 
-// valueOf is x as a value of f's kind.
 func valueOf(f Flag, x item) value {
 	match f {
 	case IntFlag, OptionalIntFlag, RepeatedIntFlag:

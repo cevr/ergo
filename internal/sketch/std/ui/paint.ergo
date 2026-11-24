@@ -3,77 +3,36 @@ import time
 import actor
 import strings
 
-// Canvas (H5c): a node whose content is a paint list, values a host
-// replays: paths filled and stroked, under transforms and clips that nest.
-// The list is part of the node, so a pass that paints the same list
-// changes nothing, and a test or an agent reads what a canvas shows as
-// data (the list is the screenshot).
-
-// Seg is one segment of a path, in the canvas's coordinates (after the
-// transforms that enclose it).
 type Seg = MoveTo{X float64, Y float64} | LineTo{X float64, Y float64} | QuadTo{CX float64, CY float64, X float64, Y float64} | CubicTo{C1X float64, C1Y float64, C2X float64, C2Y float64, X float64, Y float64} | ClosePath
 
-// ClosePath joins a path's last point to its last MoveTo.
 type ClosePath {}
 
-// Path is a list of segments.
 type Path { Segs []Seg }
 
-// RectPath is the closed path of the rectangle at x, y of w by h.
 func RectPath(x float64, y float64, w float64, h float64) Path {
 	Path{Segs: []Seg{MoveTo{X: x, Y: y}, LineTo{X: x + w, Y: y}, LineTo{X: x + w, Y: y + h}, LineTo{X: x, Y: y + h}, ClosePath}}
 }
 
-// Color is a colour with straight alpha, a byte each.
 type Color { R uint8, G uint8, B uint8, A uint8 }
 
-// Affine maps x, y to A*x + C*y + E, B*x + D*y + F (the canvas
-// setTransform order).
 type Affine { A float64, B float64, C float64, D float64, E float64, F float64 }
 
-// Identity is the Affine that moves nothing.
 func Identity() Affine { Affine{A: 1.0, B: 0.0, C: 0.0, D: 1.0, E: 0.0, F: 0.0} }
 
-// Translate moves by dx, dy.
 func Translate(dx float64, dy float64) Affine { Affine{A: 1.0, B: 0.0, C: 0.0, D: 1.0, E: dx, F: dy} }
 
-// Scale scales by sx, sy about the origin.
 func Scale(sx float64, sy float64) Affine { Affine{A: sx, B: 0.0, C: 0.0, D: sy, E: 0.0, F: 0.0} }
 
-// PaintOp is one entry of a paint list. A PushTransform or a PushClip
-// holds until its PopPaint; Transformed and Clipped write both, so a list
-// a Canvas made is balanced. An ImageOp draws Part of the image the host
-// finds at Src into the rectangle at X, Y of W by H.
 type PaintOp = FillOp{Path Path, Color Color} | StrokeOp{Path Path, Color Color, Width float64} | PushTransform{M Affine} | PushClip{X float64, Y float64, W float64, H float64} | PopPaint | ImageOp{Src string, Part ImagePart, X float64, Y float64, W float64, H float64}
 
-// ImagePart is what of an image a draw takes: all of it, or the region
-// at X, Y of W by H in the image's pixels (a sprite of an atlas).
 type ImagePart = WholeImage | ImageRegion{X float64, Y float64, W float64, H float64}
 
-// WholeImage is all of an image.
 type WholeImage {}
 
-// PopPaint ends the innermost PushTransform or PushClip.
 type PopPaint {}
 
-// Paint is where a canvas's draw function paints. Only Canvas makes one,
-// and it lives for one call of that function. A Frame's canvases all
-// paint into the Frame's one Paint, a scratch kept from canvas to canvas
-// and pass to pass: the ops, the segments of their paths in segs, and for
-// each op the end of its path in segs. Canvas copies out what its draw
-// added and cuts the scratch back, so a canvas costs its list and its
-// segments, and a path built for one call (RectPath) is copied in and
-// never kept.
 type Paint { ops []PaintOp, segs []Seg, ends []int }
 
-// PaintMatchesList: a drawn paint program on a canvas, over states a
-// press moves to: after each press the test host's canvas shows exactly
-// the list the program means at the actor's state, written without a
-// Paint, its screenshot has a line for each node and each paint op, and
-// the canvas is findable by its label. A second pass at the
-// same state is an empty patch: an unchanged list repaints nothing. A
-// second canvas, and a third written inside the second's draw, show
-// exactly their own lists, though a frame's canvases paint into one scratch.
 law PaintMatchesList(seed int, steps int) {
 	let m = time.NewManual(0)
 	with context { Scheduler: m } {
@@ -81,18 +40,14 @@ law PaintMatchesList(seed int, steps int) {
 	}
 }
 
-// num is the i-th number of op k at state s.
 func num(s int, k int, i int) float64 { float64((s*7+k*13+i*5)%60) + 0.5 }
 
 func tone(s int, k int) Color { Color{R: uint8((s + k) % 256), G: uint8(k % 256), B: uint8((s * 3) % 256), A: 255} }
 
-// tri is the path of op k at state s: a move, a line, a quad, a cubic and
-// a close.
 func tri(s int, k int) Path {
 	Path{Segs: []Seg{MoveTo{X: num(s, k, 0), Y: num(s, k, 1)}, LineTo{X: num(s, k, 2), Y: num(s, k, 3)}, QuadTo{CX: num(s, k, 4), CY: num(s, k, 5), X: num(s, k, 6), Y: num(s, k, 7)}, CubicTo{C1X: num(s, k, 8), C1Y: num(s, k, 9), C2X: num(s, k, 10), C2Y: num(s, k, 11), X: num(s, k, 12), Y: num(s, k, 13)}, ClosePath}}
 }
 
-// paintProg paints prog at s through the package's painting functions.
 func paintProg(p mut Paint, prog []pp, s int) {
 	for op in prog {
 		match op {
@@ -118,9 +73,6 @@ func paintProg(p mut Paint, prog []pp, s int) {
 	}
 }
 
-// paintModel is the list prog means at s, written without a Paint: a
-// rectangle is its four corners closed, and a transform or a clip is its
-// push, its program's list and a pop.
 func paintModel(prog []pp, s int) []PaintOp {
 	let mut out = []PaintOp{}
 	for op in prog {
@@ -157,8 +109,6 @@ func paintModel(prog []pp, s int) []PaintOp {
 	out
 }
 
-// canvasOf is the paint list of the first canvas among shapes, and
-// whether there is one.
 func canvasOf(shapes []Shape[int], label string) ([]PaintOp, bool) {
 	for x in shapes {
 		match x.Node {
@@ -220,58 +170,41 @@ func paintFollows(seed int, steps int, m time.Manual) bool needs Scheduler {
 	true
 }
 
-// Fill fills path with c.
 func Fill(p mut Paint, path Path, c Color) {
 	p.segs = slices.AppendAll(p.segs, path.Segs)
 	add(p, FillOp{Path: Path{Segs: []Seg{}}, Color: c})
 }
 
-// Stroke strokes path with c, width wide.
 func Stroke(p mut Paint, path Path, c Color, width float64) {
 	p.segs = slices.AppendAll(p.segs, path.Segs)
 	add(p, StrokeOp{Path: Path{Segs: []Seg{}}, Color: c, Width: width})
 }
 
-// add writes op, whose path is the segments added since the last op.
 func add(p mut Paint, op PaintOp) {
 	p.ops = p.ops.Append(op)
 	p.ends = p.ends.Append(len(p.segs))
 }
 
-// DrawImage draws the image at src (a host decodes it: the desktop host
-// reads a PNG or JPEG file) into the rectangle at x, y of w by h,
-// stretched to fill it. An image the host cannot read draws nothing.
 func DrawImage(p mut Paint, src string, x float64, y float64, w float64, h float64) {
 	add(p, ImageOp{Src: src, Part: WholeImage, X: x, Y: y, W: w, H: h})
 }
 
-// DrawSprite draws the region part of the image at src into the
-// rectangle at x, y of w by h, as DrawImage does.
 func DrawSprite(p mut Paint, src string, part ImageRegion, x float64, y float64, w float64, h float64) {
 	add(p, ImageOp{Src: src, Part: part, X: x, Y: y, W: w, H: h})
 }
 
-// Transformed paints body under m, composed with the transforms around
-// it.
 func Transformed(p mut Paint, m Affine, body func()) {
 	add(p, PushTransform{M: m})
 	body()
 	add(p, PopPaint)
 }
 
-// Clipped paints body inside the rectangle at x, y of w by h, in the
-// coordinates of the transforms around it.
 func Clipped(p mut Paint, x float64, y float64, w float64, h float64, body func()) {
 	add(p, PushClip{X: x, Y: y, W: w, H: h})
 	body()
 	add(p, PopPaint)
 }
 
-// Canvas writes a canvas of width by height whose content is what draw
-// paints, a leaf named label. draw runs during the pass, once. It paints
-// into f's scratch after what is there (an enclosing canvas's ops, when
-// this one is written inside another's draw), and the canvas's list is
-// what it added (paintList).
 func Canvas[E](f mut Frame[E], label string, width Length, height Length, draw func(p mut Paint), at CallSite) {
 	let from = len(f.paint.ops)
 	let segsFrom = len(f.paint.segs)
@@ -280,9 +213,6 @@ func Canvas[E](f mut Frame[E], label string, width Length, height Length, draw f
 	let _ = put(f, CanvasNode{Label: label, Width: width, Height: height, Paint: ops}, None, None, at)
 }
 
-// paintList is the list of p's ops from from on, each path its own
-// segments from segsFrom on, in a list of ops and a list of segments of
-// its own; p is cut back to from and segsFrom.
 func paintList(p mut Paint, from int, segsFrom int) []PaintOp {
 	let segs = p.segs[segsFrom:]
 	let mut out = slices.WithCapacity[PaintOp](len(p.ops) - from)
@@ -311,7 +241,6 @@ func paintList(p mut Paint, from int, segsFrom int) []PaintOp {
 	out
 }
 
-// PaintOf is the paint list of a canvas node, empty for any other node.
 func PaintOf[E](n Node[E]) []PaintOp {
 	match n {
 	case CanvasNode as c:
@@ -321,8 +250,6 @@ func PaintOf[E](n Node[E]) []PaintOp {
 	}
 }
 
-// paintLines is a paint list as text, one op a line, indented inside its
-// pushes: the canvas part of a screenshot.
 func paintLines(ops []PaintOp, indent string) []string {
 	let mut out = []string{}
 	let mut at = indent

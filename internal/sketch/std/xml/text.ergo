@@ -2,42 +2,21 @@ import strconv
 import strings
 import utf8
 
-// Text is XML being written: the prelude's Writer events, so encode(v, t)
-// writes any value, and the private parts the events are made of. Its one
-// provider is text, so an encode on a Text a let binds by a cell of text
-// calls text's functions directly, and the build joins constant bytes by
-// the law RawJoins, which ergo test proves.
 type Text {
 	..Writer,
-	// Written is the text written so far.
 	mut Written() string,
 
-	// raw appends text as it is.
 	mut raw(s string),
-	// open writes the start tag of a value's element, and close the end
-	// tag of the innermost element still open.
 	mut open(name string),
 	mut close(),
-	// enter starts a value: in a list, its item element.
 	mut enter(),
-	// finish is the text written, and gives the buffer back (Encode
-	// only: nothing may use the Text after).
 	mut finish(hint int) string,
 
 	law RawJoins(a string, b string) { raw(a); raw(b) } == { raw(a + b) },
 }
 
-// text is Text's provider. stack[0:depth] are the elements open,
-// innermost last. The stack keeps its length past its top, so a
-// document's writing allocates it once, or again only past eight deep.
 type text { out []byte, stack []element, depth int } implements Text
 
-// element is an element open: its name, whether it holds a list, whose
-// values each take an item element, and end, the length of the text
-// when its start tag was written (WireWrite adds an attribute to a start
-// tag that nothing has followed yet). An object or a list is the
-// content of the innermost element open when it begins, so that element
-// says whether a value written next is a list's.
 type element { name string, list bool, end int }
 
 extern go append func appendString(out []byte, s string) []byte
@@ -46,7 +25,6 @@ extern go append func appendByte[T](out []T, b T) []T
 
 func raw(t mut text, s string) { t.out = appendString(t.out, s) }
 
-// push opens an element named name, whose start tag was written.
 func push(t mut text, name string) {
 	if t.depth < len(t.stack) {
 		t.stack[t.depth] = element{name: name, list: false, end: len(t.out)}
@@ -56,20 +34,12 @@ func push(t mut text, name string) {
 	t.depth = t.depth + 1
 }
 
-// nest starts an object (list false) or a list, the innermost element's
-// content.
 func nest(t mut text, list bool) {
 	if t.depth > 0 {
 		t.stack[t.depth-1].list = list
 	}
 }
 
-// open writes <name>, or <_ key="name"> for a name that is not an XML
-// name.
-//
-// For a constant name, the build folds Name(name) and unfolds open by its
-// definition, so a record's key is one constant append, "<name>", that
-// RawJoins joins with the text before it.
 func open(t mut text, name string) {
 	if Name(name) {
 		t.raw("<")
@@ -81,7 +51,6 @@ func open(t mut text, name string) {
 	}
 }
 
-// other opens an element for a name that is not an XML name.
 func other(t mut text, name string) {
 	t.raw("<_ key=\"")
 	t.escape(name, true)
@@ -128,10 +97,6 @@ func Bool(t mut text, b bool) {
 	t.close()
 }
 
-// Int, Uint and Float append the number to t.out in place with std
-// strconv's appenders, as std json's writer does. (escape writes to t.out
-// itself too: a function of this package given t.out and returning it
-// would be given a copy, since t still holds the buffer.)
 func Int(t mut text, n int64) {
 	t.enter()
 	t.out = strconv.AppendInt(t.out, n, 10)
@@ -144,11 +109,6 @@ func Uint(t mut text, n uint64) {
 	t.close()
 }
 
-// escape writes s as character data: &, < and > as entities, a carriage
-// return as &#xD; (a reader turns a line end into a line feed), and a
-// character XML cannot hold as U+FFFD. In an attribute value (attr) it
-// also writes ", a tab and a line feed as character references, which a
-// reader keeps.
 func escape(t mut text, s string, attr bool) {
 	let mut from = 0
 	let mut i = 0
@@ -195,7 +155,6 @@ func escape(t mut text, s string, attr bool) {
 	t.out = appendString(t.out, strings.Slice(s, from, len(s)))
 }
 
-// Float writes f's shortest spelling that reads back as f (Go's 'g', -1).
 func Float(t mut text, f float64) {
 	t.enter()
 	t.out = strconv.AppendFloat(t.out, f, 'g', -1)
@@ -208,8 +167,6 @@ func String(t mut text, s string) {
 	t.close()
 }
 
-// StringBytes writes the string whose bytes are b, as String does (the
-// prelude Writer's StringBytes, GX10).
 func StringBytes(t mut text, b []byte) { t.String(utf8.String(b)) }
 
 func BeginList(t mut text, n int) {
@@ -230,7 +187,6 @@ func EndObject(t mut text) {
 	t.close()
 }
 
-// Tag writes a union's variant as the first child, <_tag>Name</_tag>.
 func Tag(t mut text, name string) {
 	t.raw("<_tag>")
 	t.escape(name, false)
@@ -247,11 +203,6 @@ func finish(t mut text, hint int) string {
 	s
 }
 
-// Encode is v's XML: the element c.Root (root when it is empty) holding
-// v's form. It is well formed for every v (OutputIsWellFormed): a
-// character XML cannot hold is written as U+FFFD, as encoding/xml writes
-// it. (Its Text's buffer is borrowed from std strings with T's size hint,
-// as std json's Encode borrows its own.)
 func Encode[T wire](c Codec[T], v T) string needs wired[T] {
 	let hint = strings.Hint[text, T]()
 	let t Text = text{out: strings.Borrow(hint), stack: emptyStack(), depth: 0}
@@ -260,8 +211,6 @@ func Encode[T wire](c Codec[T], v T) string needs wired[T] {
 	t.finish(hint)
 }
 
-// emptyStack is a stack eight elements deep, the one allocation it
-// takes for most documents.
 func emptyStack() []element {
 	let e = element{name: "", list: false, end: 0}
 	[]element{e, e, e, e, e, e, e, e}

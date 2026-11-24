@@ -1,49 +1,17 @@
-// Package bench is the referee of `ergo bench` (docs/specs/bench.md): the
-// statistics that judge two sides of a benchmark from paired blocks. This
-// file is the statistics (BN1): the Wilcoxon signed-rank test with the
-// exact null distribution of tied ranks, the Hodges-Lehmann estimate with
-// its distribution-free interval of Walsh averages, the levels of the
-// planned looks, Holm's step-down for secondaries, the pairs a verdict
-// still needs, and Decide, which turns the pairs of one series into a
-// Verdict. Every function is pure: no clock, no process, no host.
-//
-// The method is strobe's (docs/specs/bench.md, Method; SPEC 9.3 of strobe
-// 0.32.0), with three changes: the equivalence bound is symmetric in log
-// space, so swapping the sides mirrors every verdict (law Mirror); there
-// is no normal approximation, since a series is at most MaxPairs pairs and
-// the exact distribution is cheap there; and an exact counter that moves
-// is refused, not compared like a timed one.
-
 import math
 import slices
 import cmp
 
-// MaxPairs is the most pairs one series may hold. Decide refuses more
-// (TooManyPairs): up to it the exact null distribution is cheap, so no
-// code path uses a normal approximation.
 func MaxPairs() int { 400 }
 
-// MinPairs is the fewest pairs at which any series gets a verdict: below
-// it Decide refuses (FewPairs). At 6 pairs the signed-rank interval can
-// reach 95%; below, its [min, max] covers at most 1 - 2^(1-n).
 func MinPairs() int { 6 }
 
-// Pair is one pair of blocks: the value of the counter on the base side
-// and on the head side.
 type Pair { Base float64, Head float64 }
 
-// Kind is the kind of a counter (docs/specs/bench.md, Counters). An Exact
-// counter holds one value on each side and is compared exactly; a Counted
-// one (instructions, branches) and a Timed one (CPU, wall, peak memory)
-// are judged over pairs.
 type Kind = Exact | Counted | Timed
 
-// Exact is the kind of a counter that holds one value per side.
 type Exact {}
 
-// ScaleFree: both sides times one k > 0 keep the verdict, on the log
-// scale and on the difference scale (half the series start with a base of
-// 0 here).
 law ScaleFree(seed uint64, size int, pick int) {
 	let kind = kindOf(pick)
 	let zero = draw(seed, 9, 2) == 0 && kind != Exact
@@ -61,8 +29,6 @@ law ScaleFree(seed uint64, size int, pick int) {
 	tag(Decide(pairs, kind, c, level)) == tag(Decide(scaled, kind, c, level))
 }
 
-// tag numbers the variants of a verdict, for laws that compare verdicts
-// by what they decided.
 func tag(v Verdict) int {
 	match v {
 	case Better:
@@ -82,8 +48,6 @@ func tag(v Verdict) int {
 	}
 }
 
-// ExactIsExact: an exact counter that holds one value per side is decided
-// by its one difference with coverage 1; one that moves once is refused.
 law ExactIsExact(seed uint64, size int, moved bool) {
 	let pairs = series(seed, within(size, MinPairs(), lawPairs()), Exact)
 	let mut seen = []Pair{}
@@ -105,39 +69,22 @@ law ExactIsExact(seed uint64, size int, moved bool) {
 	}
 }
 
-// Counted is the kind of a hardware count, tight but not exact.
 type Counted {}
 
-// Timed is the kind of a time or a memory peak.
 type Timed {}
 
-// IntervalHoldsEstimate: the interval holds its estimate.
 law IntervalHoldsEstimate(seed uint64, size int, pick int) {
 	let pairs = series(seed, within(size, 1, lawPairs()), Timed)
 	let e = HodgesLehmann(differences(pairs, positive(pairs)), levelOf(pick))
 	e.Low <= e.Center && e.Center <= e.High
 }
 
-// lawPairs is the most pairs a law of the statistics draws for one
-// series: the exact null table costs about n^3/4 additions, and a law's
-// 100 cases stay inside check time's budget at 12 (BENCH-LAW-COST). No
-// branch of Decide needs more: every level a design asks is reached at
-// PairsFor(level), 7 at most. Past 12 pairs, up to MaxPairs, a seeded
-// property of a built program holds SignedRankP and HodgesLehmann to the
-// reference (lower TestStdBenchMatchesReference, BENCH-PROP).
 func lawPairs() int { 12 }
 
-// unit is the k-th draw of seed in [0, 1).
 func unit(seed uint64, k int) float64 { float64(mix(seed+uint64(k)*0x9e3779b97f4a7c15)>>11) / 9007199254740992.0 }
 
-// levelOf is a level pick names: a fixed look's or a planned look's.
 func levelOf(pick int) float64 { if within(pick, 0, 1) == 0 { Level(Fixed{Pairs: 8}) } else { Level(Planned) } }
 
-// series is n pairs drawn from seed for a counter of kind k: an effect
-// from -30% to +30% (with 0 and the ±2% edges likely), a noise width from
-// 0.1% to 300%, and in one series of eight a 0 on the base side, which
-// moves it to the difference scale. An Exact series holds one whole value
-// per side, from 1 to 1000.
 func series(seed uint64, n int, k Kind) []Pair {
 	let effects = []float64{-0.3, -0.0202, -0.0198, 0.0, 0.0, 0.0198, 0.0202, 0.3}
 	let widths = []float64{0.001, 0.02, 0.2, 1.0, 3.0}
@@ -169,19 +116,10 @@ func series(seed uint64, n int, k Kind) []Pair {
 	out
 }
 
-// Claim is the question a series answers. Every counter is better lower:
-// a count of work, a time, a size.
 type Claim = Change | NoWorseThan
 
-// Change asks whether head differs from base. Bound is the equivalence
-// bound as a fraction (0.02 for 2%): Same when the interval lies inside
-// it. On the log scale the bound is ±ln(1 + Bound), the same both ways.
-// A Bound below 0 is 0.
 type Change { Bound float64 }
 
-// Mirror: swapping the sides negates the estimate, mirrors the interval,
-// swaps Better and Worse and keeps every other verdict, its p-value and
-// its pairs needed, for every kind, scale and bound.
 law Mirror(seed uint64, size int, pick int) {
 	let k = kindOf(pick)
 	let pairs = series(seed, within(size, 0, lawPairs()), k)
@@ -191,7 +129,6 @@ law Mirror(seed uint64, size int, pick int) {
 	mirror(Decide(pairs, k, c, level), Decide(swapped(pairs), k, c, level))
 }
 
-// kindOf is the kind of counter pick names.
 func kindOf(pick int) Kind {
 	match within(pick, 0, 2) {
 	case 0:
@@ -203,7 +140,6 @@ func kindOf(pick int) Kind {
 	}
 }
 
-// swapped is pairs with base and head swapped.
 func swapped(pairs []Pair) []Pair {
 	let mut out = []Pair{}
 	for p in pairs {
@@ -212,9 +148,6 @@ func swapped(pairs []Pair) []Pair {
 	out
 }
 
-// mirror reports whether b is a with the sides swapped: Better and Worse
-// change places, every other variant stays, and its difference is negated
-// with the same pairs, coverage, p-value and pairs needed.
 func mirror(a Verdict, b Verdict) bool {
 	match (a, b) {
 	case (Better as x, Worse as y):
@@ -240,27 +173,16 @@ func negated(x Difference, y Difference) bool {
 	x.Pairs == y.Pairs && x.Log == y.Log && x.Exact == y.Exact && y.Estimate == -x.Estimate && y.Low == -x.High && y.High == -x.Low && y.Coverage == x.Coverage && y.P == x.P
 }
 
-// NoWorseThan asks whether head is at most Margin worse than base, as a
-// fraction (0 for "no worse at all"). A Margin below 0 is 0.
 type NoWorseThan { Margin float64 }
 
-// Design is the plan of a series' looks: Planned, strobe's five Pocock
-// looks, or Fixed, one look after Pairs pairs.
 type Design = Planned | Fixed
 
-// Planned looks at 8, 12, 18, 26 and 40 pairs, each at PocockLevel, so
-// the chance of any false verdict over the five looks is 5%.
 type Planned {}
 
-// PlannedLevelIsPocock: a planned look's level is Pocock's boundary 2.413
-// for five looks at 5% overall, as a two-sided level, and one fixed look
-// is at 95%.
 law PlannedLevelIsPocock() {
 	math.Abs(Level(Planned)-(1.0-erfc(2.413/math.Sqrt(2.0)))) < 5e-5 && Level(Fixed{Pairs: 8}) == 0.95
 }
 
-// erfc is the complementary error function (Numerical Recipes erfcc,
-// fractional error below 1.2e-7).
 func erfc(x float64) float64 {
 	let z = math.Abs(x)
 	let t = 1.0 / (1.0 + 0.5*z)
@@ -268,12 +190,8 @@ func erfc(x float64) float64 {
 	if x >= 0.0 { r } else { 2.0 - r }
 }
 
-// Fixed looks once, after Pairs pairs, at 95%.
 type Fixed { Pairs int }
 
-// Level is the confidence of an interval at a look of d: 98.42% for each
-// planned look (Pocock's constant 2.413 for five looks at 5%), 95% for one
-// fixed look.
 func Level(d Design) float64 {
 	match d {
 	case Planned:
@@ -283,9 +201,6 @@ func Level(d Design) float64 {
 	}
 }
 
-// IntervalCoverageIsExact: for n distinct sizes, the share of the 2^n sign
-// patterns whose Hodges-Lehmann interval leaves out 0 is 1 - Coverage
-// exactly, and Coverage reaches the level once n reaches PairsFor(level).
 law IntervalCoverageIsExact(seed uint64, size int, pick int) {
 	let n = within(size, 1, 6)
 	let levels = []float64{0.5, 0.9, Level(Fixed{Pairs: n}), Level(Planned)}
@@ -311,7 +226,6 @@ law IntervalCoverageIsExact(seed uint64, size int, pick int) {
 	math.Abs(float64(out)/float64(1<<n)-(1.0-coverage)) <= 1e-12 && (n < PairsFor(level) || coverage+1e-12 >= level)
 }
 
-// Looks are the pairs after which d judges, in order.
 func Looks(d Design) []int {
 	match d {
 	case Planned:
@@ -321,17 +235,8 @@ func Looks(d Design) []int {
 	}
 }
 
-// IsLook reports whether d judges after n pairs.
 func IsLook(d Design, n int) bool { slices.Contains(Looks(d), n) }
 
-// Difference is what a judged series measured, in the scale of its
-// differences: ln(head) - ln(base) per pair when every value is above 0
-// (Log), else head - base. Estimate is the Hodges-Lehmann estimate, Low
-// and High its interval, Coverage the confidence the interval reaches
-// (at least the level asked, or the verdict is Unclear), and P the
-// two-sided signed-rank p-value (of the differences less the margin for
-// a NoWorseThan claim). An Exact difference holds one value: Low and High
-// are the Estimate, Coverage is 1 and P is 0 when it moved, 1 when not.
 type Difference {
 	Pairs    int,
 	Log      bool,
@@ -343,25 +248,14 @@ type Difference {
 	Exact    bool,
 }
 
-// Verdict is what the referee says of one series. Every variant but
-// Refused carries its Difference; a Refused one carries no number at all.
 type Verdict = Better | Worse | Same | NoWorse | Unclear | Underpowered | Refused
 
-// Better: head is lower than base (its interval lies below 0).
 type Better { Of Difference }
 
-// Worse: head is higher than base (its interval lies above 0), or above
-// the margin of a NoWorseThan claim.
 type Worse { Of Difference }
 
-// Same: the interval lies inside the equivalence bound.
 type Same { Of Difference }
 
-// AllEqualIsSame: pairs whose sides are equal are Same on a change claim
-// and NoWorse on a no-worse claim with a margin above 0, once there are
-// pairs enough for the level. (With a margin of 0 an interval of [0, 0]
-// lies not below the margin: a judged series says Unclear there, and only
-// an exact counter, which has no interval, says NoWorse.)
 law AllEqualIsSame(seed uint64, size int, pick int) {
 	let k = kindOf(pick)
 	let level = levelOf(draw(seed, 7, 2))
@@ -379,13 +273,8 @@ law AllEqualIsSame(seed uint64, size int, pick int) {
 	}
 }
 
-// NoWorse: the interval lies below the margin of a NoWorseThan claim.
 type NoWorse { Of Difference }
 
-// NoWorseReadsTheInterval: a no-worse claim is NoWorse exactly when the
-// interval reaches the level and lies below the margin in the scale of the
-// differences (ln(1 + Margin) on the log scale), and Worse exactly when it
-// reaches the level and lies above it.
 law NoWorseReadsTheInterval(seed uint64, size int, pick int) {
 	let pairs = series(seed, within(size, MinPairs(), lawPairs()), Counted)
 	let margins = []float64{0.0, 0.02, 0.1}
@@ -406,45 +295,28 @@ law NoWorseReadsTheInterval(seed uint64, size int, pick int) {
 	}
 }
 
-// Unclear: the pairs decide nothing yet. Needed is the pairs projected
-// for an 80% chance to decide, when a projection exists.
 type Unclear { Of Difference, Needed Option[int] }
 
-// Underpowered: the series stopped undecided because it would need more
-// pairs than its design has (the referee's futility stop, BN2).
 type Underpowered { Of Difference, Needed int }
 
-// Refused: the series has no valid value. Why names the validator.
 type Refused { Why Refusal }
 
-// Refusal is why a series has no value (docs/specs/bench.md, Refusals).
 type Refusal = NoCounter | Multiplexed | RunIncomplete | NotEquivalent | CounterUnstable | NoMetric | FewPairs | TooManyPairs | NotFinite | SharedRunner
 
-// NoCounter: the host has no counter of this kind.
 type NoCounter {}
 
-// Multiplexed: the kernel counted the event for part of the run only.
 type Multiplexed {}
 
-// RunIncomplete: a block exited nonzero or left a process running.
 type RunIncomplete {}
 
-// NotEquivalent: the sides printed different sums, so they did not do the
-// same work.
 type NotEquivalent {}
 
-// CounterUnstable: an exact counter took more than one value on a side.
 type CounterUnstable {}
 
-// NoMetric: a declared counter that a block did not report. A run that
-// printed none is not 0.
 type NoMetric {}
 
-// FewPairs: fewer than MinPairs pairs, which no interval can judge.
 type FewPairs { Pairs int }
 
-// FewPairsNeverDecide: fewer than 6 pairs are refused, whatever their
-// kind and claim.
 law FewPairsNeverDecide(seed uint64, size int, pick int) {
 	let n = within(size, 0, 5)
 	let k = kindOf(pick)
@@ -457,24 +329,12 @@ law FewPairsNeverDecide(seed uint64, size int, pick int) {
 	}
 }
 
-// TooManyPairs: more than MaxPairs pairs in one series.
 type TooManyPairs { Pairs int }
 
-// NotFinite: the pair at index Pair holds a NaN or an infinity.
 type NotFinite { Pair int }
 
-// SharedRunner: a timed counter in a shared CI virtual machine.
 type SharedRunner {}
 
-// Decide judges the pairs of one series of a counter of kind k on claim c
-// at confidence level (Level of the design at this look). It refuses more
-// than MaxPairs pairs, a value that is not finite, and fewer than MinPairs
-// pairs. An Exact counter that holds one value on each side is compared
-// exactly; one that moved is CounterUnstable. Any other counter is judged
-// by its interval: Better or Worse when it lies wholly on one side of 0,
-// Same when it lies inside the bound, NoWorse or Worse when it lies below
-// or above the margin; else Unclear. An interval that does not reach the
-// level decides nothing.
 func Decide(pairs []Pair, k Kind, c Claim, level float64) Verdict {
 	let n = len(pairs)
 	if n > MaxPairs() {
@@ -499,8 +359,6 @@ func Decide(pairs []Pair, k Kind, c Claim, level float64) Verdict {
 	}
 }
 
-// exactly compares an exact counter: its difference is the answer when
-// each side held one value.
 func exactly(pairs []Pair, d []float64, log bool, c Claim, shift float64) Verdict {
 	for p in pairs {
 		if p.Base != pairs[0].Base || p.Head != pairs[0].Head {
@@ -526,8 +384,6 @@ func exactly(pairs []Pair, d []float64, log bool, c Claim, shift float64) Verdic
 	}
 }
 
-// judge reads the interval of d at level against claim c, whose bound or
-// margin is shift in d's scale.
 func judge(d []float64, log bool, c Claim, shift float64, level float64) Verdict {
 	let untied = untiedNull(len(d))
 	let hl = hodgesLehmann(d, level, untied)
@@ -567,9 +423,6 @@ func judge(d []float64, log bool, c Claim, shift float64, level float64) Verdict
 	}
 }
 
-// threshold is c's bound or margin in the scale of the differences:
-// ln(1 + x) on the log scale; else x times the larger of the two sides'
-// medians, so that swapping the sides keeps it.
 func threshold(pairs []Pair, log bool, c Claim) float64 {
 	let x = match c {
 	case Change as ch:
@@ -592,9 +445,6 @@ func threshold(pairs []Pair, log bool, c Claim) float64 {
 	f * if b >= h { b } else { h }
 }
 
-// differences are the per-pair differences: ln(head) - ln(base) on the
-// log scale (a subtraction, so swapping the sides negates each exactly),
-// else head - base.
 func differences(pairs []Pair, log bool) []float64 {
 	let mut d = []float64{}
 	for p in pairs {
@@ -603,7 +453,6 @@ func differences(pairs []Pair, log bool) []float64 {
 	d
 }
 
-// positive reports whether every value of pairs is above 0.
 func positive(pairs []Pair) bool {
 	for p in pairs {
 		if !(p.Base > 0.0) || !(p.Head > 0.0) {
@@ -615,20 +464,10 @@ func positive(pairs []Pair) bool {
 
 func finite(x float64) bool { !math.IsNaN(x) && !math.IsInf(x, 0) }
 
-// signed is one nonzero difference: its size and whether it is above 0.
 type signed { size float64, up bool }
 
-// SignedRankP is the two-sided p-value of the Wilcoxon signed-rank test
-// of d. Zeros are dropped; tied sizes share their mid-rank, and the null
-// distribution is that of those ranks over every sign assignment, built
-// exactly (nullOf the doubled ranks), never the untied distribution or a
-// normal tail. With no nonzero difference it is 1.
 func SignedRankP(d []float64) float64 { signedRankP(d, []float64{}) }
 
-// MatchesEnumeration: for up to 9 differences of small whole sizes (many
-// ties and zeros), SignedRankP is the count over all 2^m sign patterns of
-// the m nonzero differences, with zeros dropped and ties at their
-// mid-rank: twice the smaller tail at the observed statistic, at most 1.
 law MatchesEnumeration(seed uint64, size int) {
 	let n = within(size, 0, 9)
 	let mut d = []float64{}
@@ -672,14 +511,12 @@ law MatchesEnumeration(seed uint64, size int) {
 	math.Abs(SignedRankP(d)-want) <= 1e-12
 }
 
-// within is n moved into lo..hi, so a law covers every n.
 func within(n int, lo int, hi int) int {
 	let span = hi - lo + 1
 	let r = n % span
 	if r < 0 { lo + r + span } else { lo + r }
 }
 
-// mix is SplitMix64's output for the state x.
 func mix(x uint64) uint64 {
 	let mut z = x + 0x9e3779b97f4a7c15
 	z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9
@@ -687,12 +524,8 @@ func mix(x uint64) uint64 {
 	z ^ (z >> 31)
 }
 
-// draw is the k-th draw of seed in 0..n-1.
 func draw(seed uint64, k int, n int) int { int(mix(seed+uint64(k)*0x9e3779b97f4a7c15) % uint64(n)) }
 
-// doubledRanks are the doubled mid-ranks of sizes, by brute force: a size
-// with b smaller and e equal sizes (itself included) has mid-rank b +
-// (e + 1) / 2.
 func doubledRanks(sizes []float64) []int {
 	let mut out = []int{}
 	for x in sizes {
@@ -711,8 +544,6 @@ func doubledRanks(sizes []float64) []int {
 	out
 }
 
-// SignedRankPMatchesReference: SignedRankP, and its form that reads a
-// Decide's untied table, give the p-value of the reference table.
 law SignedRankPMatchesReference(seed uint64, size int, whole bool) {
 	let d = drawnDifferences(seed, within(size, 0, 12), whole)
 	let mut sizes = []float64{}
@@ -742,10 +573,6 @@ law SignedRankPMatchesReference(seed uint64, size int, whole bool) {
 	SignedRankP(d) == p && signedRankP(d, untiedNull(len(d))) == p
 }
 
-// signedRankP is SignedRankP, reading the lower half of the untied null
-// distribution from untied (untiedNull of len(d)) when d has no zero and
-// no tie, so a Decide builds that table once for its interval and its
-// p-value; an untied of another length is not read.
 func signedRankP(d []float64, untied []float64) float64 {
 	let mut s = []signed{}
 	for x in d {
@@ -758,8 +585,6 @@ func signedRankP(d []float64, untied []float64) float64 {
 		return 1.0
 	}
 	let sorted = slices.SortFunc(s, func(a signed, b signed) int { cmp.Compare(a.size, b.size) })
-	// Doubled mid-ranks: a tie at sorted positions i to j (0-based) has
-	// rank (i + j + 2) / 2 each, so i + j + 2 doubled, a whole number.
 	let mut ranks = []int{}
 	let mut t2 = 0
 	let mut tied = false
@@ -785,15 +610,9 @@ func signedRankP(d []float64, untied []float64) float64 {
 		top = top + r
 		g = gcd(g, r)
 	}
-	// The distribution is symmetric, so the smaller tail is the lower tail
-	// at the nearer end; summing that one side keeps p the same, bit for
-	// bit, when the sides swap. Only that tail is built, over the ranks
-	// divided by their common divisor (every doubled rank is even when no
-	// size ties), which keeps each sum and its chance.
 	let t = if t2 <= top-t2 { t2 } else { top - t2 }
 	let mut tail = 0.0
 	if !tied && n == len(d) && t/g < len(untied) {
-		// Untied doubled ranks are 2, 4, …, 2n: the untied table at t/2.
 		for k in 0..t/g+1 {
 			tail = tail + untied[k]
 		}
@@ -810,16 +629,6 @@ func signedRankP(d []float64, untied []float64) float64 {
 	if p < 1.0 { p } else { 1.0 }
 }
 
-// nullOf is the lower part of the null distribution of the signed-rank
-// statistic for ranks: nullOf(ranks, upto)[s], for s from 0 to upto (at
-// most the sum of the ranks), is the chance that the ranks given a plus
-// sign sum to s when each sign is a fair coin. A sum up to upto is made
-// only of smaller sums, so the part is exact without the rest. It counts
-// the sign patterns of each sum (each rank adds the counts r below; a
-// count is at most 2^MaxPairs, inside a float64) and divides by 2^n once
-// at the end, so the work is the counts' additions alone: at most
-// len(ranks) times upto, where the whole table was len(ranks) times the
-// sum, cubic in the pairs.
 func nullOf(ranks []int, upto int) []float64 {
 	let mut top = 0
 	for r in ranks {
@@ -840,8 +649,6 @@ func nullOf(ranks []int, upto int) []float64 {
 			s = s - 1
 		}
 	}
-	// 2^-n, exact: n halvings of 1 stay normal floats for n up to
-	// MaxPairs.
 	let mut scale = 1.0
 	for _ in ranks {
 		scale = scale * 0.5
@@ -852,8 +659,6 @@ func nullOf(ranks []int, upto int) []float64 {
 	c
 }
 
-// gcd is the greatest common divisor of a and b, for a, b >= 0; gcd(0, b)
-// is b.
 func gcd(a int, b int) int {
 	let mut x = a
 	let mut y = b
@@ -865,9 +670,6 @@ func gcd(a int, b int) int {
 	x
 }
 
-// NullMatchesReference: the part of the table nullOf builds is the
-// reference table's, for the doubled tied ranks of drawn differences and
-// for the same ranks over their common divisor, up to any cut.
 law NullMatchesReference(seed uint64, size int, whole bool, cut int, divide bool) {
 	let mut sizes = []float64{}
 	for x in drawnDifferences(seed, within(size, 0, 12), whole) {
@@ -894,8 +696,6 @@ law NullMatchesReference(seed uint64, size int, whole bool, cut int, divide bool
 	same
 }
 
-// refNull is the whole null distribution of the signed-rank statistic for
-// ranks, built as BN1 built it: each rank halves the chances it adds to.
 func refNull(ranks []int) []float64 {
 	let mut top = 0
 	for r in ranks {
@@ -919,8 +719,6 @@ func refNull(ranks []int) []float64 {
 	c
 }
 
-// drawnDifferences are n differences drawn from seed: small whole sizes
-// from -4 to 4 (ties and zeros) when whole, else reals in [-0.5, 0.5).
 func drawnDifferences(seed uint64, n int, whole bool) []float64 {
 	let mut d = []float64{}
 	for k in 0..n {
@@ -929,23 +727,10 @@ func drawnDifferences(seed uint64, n int, whole bool) []float64 {
 	d
 }
 
-// Estimate is a Hodges-Lehmann estimate: Center, its interval from Low to
-// High, and the Coverage that interval reaches.
 type Estimate { Center float64, Low float64, High float64, Coverage float64 }
 
-// HodgesLehmann is the Hodges-Lehmann estimate of d, the median of its
-// Walsh averages (d[i] + d[j]) / 2 for i <= j, and its distribution-free
-// interval at level: [W(c), W(m-1-c)] of the m sorted averages (0-based),
-// with c the largest value where P(T <= c) <= (1 - level) / 2 for the
-// signed-rank statistic T of len(d) untied ranks. It covers
-// 1 - 2 P(T <= c). When even c = 0 is too likely (too few pairs for the
-// level), the interval is [min, max], which covers 1 - 2 P(T = 0). With
-// no differences every field is 0.
 func HodgesLehmann(d []float64, level float64) Estimate { hodgesLehmann(d, level, untiedNull(len(d))) }
 
-// HodgesLehmannMatchesReference: the interval read from the half table
-// untiedNull is the one read from the reference's whole table, at levels
-// from 0 to 99.9%.
 law HodgesLehmannMatchesReference(seed uint64, size int, pick int) {
 	let d = drawnDifferences(seed, within(size, 0, 12), false)
 	let levels = []float64{0.0, 0.5, 0.9, 0.95, 0.9842, 0.999}
@@ -954,12 +739,8 @@ law HodgesLehmannMatchesReference(seed uint64, size int, pick int) {
 	HodgesLehmann(d, level) == want && hodgesLehmann(d, level, untiedNull(len(d))) == want
 }
 
-// untiedNull is the lower half of the null distribution of n untied ranks
-// 1..n: nullOf of them up to their median n(n+1)/4. The distribution is
-// symmetric, so a lower tail below one half lies in it.
 func untiedNull(n int) []float64 { nullOf(ranksTo(n), n*(n+1)/4) }
 
-// ranksTo is the ranks 1..n.
 func ranksTo(n int) []int {
 	let mut ranks = []int{}
 	for k in 1..n+1 {
@@ -968,7 +749,6 @@ func ranksTo(n int) []int {
 	ranks
 }
 
-// hodgesLehmann is HodgesLehmann with untied, untiedNull(len(d)), given.
 func hodgesLehmann(d []float64, level float64, untied []float64) Estimate {
 	let n = len(d)
 	if n == 0 {
@@ -984,8 +764,6 @@ func hodgesLehmann(d []float64, level float64, untied []float64) Estimate {
 	let m = len(w)
 	let center = if m%2 == 1 { w[m/2] } else { (w[m/2-1] + w[m/2]) / 2.0 }
 	let half = (1.0 - level) / 2.0
-	// A lower tail up to half, below one half, ends inside untied; a level
-	// below 0 asks for more, and builds the whole table.
 	let null = if half < 0.5 { untied } else { nullOf(ranksTo(n), n*(n+1)/2) }
 	let mut acc = 0.0
 	let mut c = -1
@@ -1001,8 +779,6 @@ func hodgesLehmann(d []float64, level float64, untied []float64) Estimate {
 	Estimate{Center: center, Low: w[c], High: w[m-1-c], Coverage: 1.0 - 2.0*acc}
 }
 
-// Median is the median of xs: the middle value, or the mean of the two
-// middle values. Of no values it is 0.
 func Median(xs []float64) float64 {
 	let n = len(xs)
 	if n == 0 {
@@ -1012,11 +788,6 @@ func Median(xs []float64) float64 {
 	if n%2 == 1 { s[n/2] } else { (s[n/2-1] + s[n/2]) / 2.0 }
 }
 
-// Spread is a robust standard deviation of xs: 1.4826 times the median
-// absolute deviation from the median. When over half the values are one
-// value (a count, a quantized time), that is 0, so it is then the mean
-// absolute deviation from the median times sqrt(pi / 2), the normal's
-// sigma.
 func Spread(xs []float64) float64 {
 	let med = Median(xs)
 	let mut dev = []float64{}
@@ -1034,12 +805,6 @@ func Spread(xs []float64) float64 {
 	1.2533 * sum / float64(len(xs))
 }
 
-// Needed is the pairs projected for a power chance that an interval at
-// level clears a bound shift away (in d's scale): the distance from d's
-// median to 0 or to the bound, whichever is farther, over the spread, with
-// the Hodges-Lehmann efficiency 0.955, and never fewer than the pairs the
-// level needs. None when nothing projects: fewer than 2 differences, or a
-// median on the boundary.
 func Needed(d []float64, shift float64, level float64, power float64) Option[int] {
 	if len(d) < 2 {
 		return None
@@ -1049,8 +814,6 @@ func Needed(d []float64, shift float64, level float64, power float64) Option[int
 	project(Spread(d), if med >= far { med } else { far }, level, power)
 }
 
-// neededBeside is Needed for a NoWorseThan claim: the distance that
-// decides is the one from d's median to the margin, either way.
 func neededBeside(d []float64, shift float64, level float64, power float64) Option[int] {
 	if len(d) < 2 {
 		return None
@@ -1058,9 +821,6 @@ func neededBeside(d []float64, shift float64, level float64, power float64) Opti
 	project(Spread(d), math.Abs(Median(d)-shift), level, power)
 }
 
-// project is ((z(level) + z(power)) sigma / dist)^2 / 0.955 pairs, at
-// least the pairs whose interval can reach level; None for dist 0 or a
-// count too large to run.
 func project(sigma float64, dist float64, level float64, power float64) Option[int] {
 	if !(dist > 0.0) || !finite(sigma) {
 		return None
@@ -1075,8 +835,6 @@ func project(sigma float64, dist float64, level float64, power float64) Option[i
 	Some[int]{Value: if int(pairs) >= least { int(pairs) } else { least }}
 }
 
-// PairsFor is the fewest pairs whose signed-rank interval can reach
-// level: the least n with 1 - 2^(1-n) >= level (6 at 95%, 7 at 98.42%).
 func PairsFor(level float64) int {
 	let mut n = 1
 	let mut tail = 1.0
@@ -1087,8 +845,6 @@ func PairsFor(level float64) int {
 	n
 }
 
-// Quantile is the standard normal quantile of p in (0, 1), by Acklam's
-// rational approximation (relative error below 1.2e-9).
 func Quantile(p float64) float64 {
 	let low = 0.02425
 	if p < low {
@@ -1103,9 +859,6 @@ func Quantile(p float64) float64 {
 	(((((-39.69683028665376*r+220.9460984245205)*r-275.9285104469687)*r+138.357751867269)*r-30.66479806614716)*r + 2.506628277459239) * q / (((((-54.47609879822406*r+161.5858368580409)*r-155.6989798598866)*r+66.80131188771972)*r-13.28068155288572)*r + 1.0)
 }
 
-// Holm is Holm's step-down at alpha: which of the p-values ps are
-// rejected, in their order. The k-th smallest (from 0) is rejected when it
-// and every smaller one is at most alpha / (len(ps) - k).
 func Holm(ps []float64, alpha float64) []bool {
 	let n = len(ps)
 	let mut order = []int{}
@@ -1126,9 +879,6 @@ func Holm(ps []float64, alpha float64) []bool {
 	out
 }
 
-// HolmRejectsNoMore: Holm rejects no p-value above alpha, and every one at
-// most alpha over their number (Bonferroni's); n equal p-values are all
-// rejected exactly when they are at most alpha / n.
 law HolmRejectsNoMore(seed uint64, size int) {
 	let n = within(size, 1, 12)
 	let mut ps = []float64{}

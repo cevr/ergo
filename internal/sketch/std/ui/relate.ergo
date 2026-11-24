@@ -1,40 +1,12 @@
-// Relations (UG2): a node's Access names other nodes by key, as WAI-ARIA's
-// id references do (aria-controls, aria-labelledby, aria-describedby,
-// aria-activedescendant), and says what kind of popup it opens
-// (aria-haspopup). A node takes a key in its Access (Key); a relation
-// names a key, not an Id, so a view writes it in the same pass as the
-// node it names, before or after it, as HTML writes an id reference. A
-// host and a locator resolve a key to the first node of the screen, in
-// tree order, that declares it (RelationsIn), and a relation whose key no
-// node declares resolves to nothing: the tree, not the view, says what a
-// relation names.
-//
-// Prior art: WAI-ARIA 1.2's relationship attributes; Testing Library's
-// queries read them as the browser's accessibility tree resolves them;
-// AccessKit's NodeId references, which a host resolves per update.
-
 import actor
 import time
 
-// Rel is a relation of a node to other nodes, or the popup it opens.
-// Controls names a node whose content or presence this node controls, as
-// the panel a tab shows (aria-controls); LabelledBy a node whose text
-// names it (aria-labelledby); DescribedBy a node whose text describes it
-// (aria-describedby); ActiveDescendant the node under it that the
-// keyboard is on while it keeps the focus, as a list box's active option
-// (aria-activedescendant); OpensPopup the role of the popup it opens: a
-// Menu, a ListBox, a Tree, a Grid or a Dialog (aria-haspopup).
 type Rel = Controls{To Key} | LabelledBy{To Key} | DescribedBy{To Key} | ActiveDescendant{To Key} | OpensPopup{Role Role}
 
-// Range is a slider's or spin button's value and its bounds
-// (aria-valuenow, aria-valuemin, aria-valuemax).
 type Range { Now float64, Min float64, Max float64 }
 
-// Related is a relation of a node and the node it names on a screen: None
-// when no node of the screen declares its key, and for OpensPopup.
 type Related[E] { Rel Rel, To Option[Id[E]] }
 
-// relKey is the key a relation names, NoKey for OpensPopup.
 func relKey(r Rel) Key {
 	match r {
 	case Controls as x:
@@ -50,9 +22,6 @@ func relKey(r Rel) Key {
 	}
 }
 
-// RelationsIn is the relations of the node id names on m, each with the
-// node it names: the first node of m, in tree order, whose Access
-// declares the relation's key.
 func RelationsIn[E](m mut Mirror[E], id Id[E]) []Related[E] {
 	let mut out = []Related[E]{}
 	for r in AccessOf(m, id).Rels {
@@ -70,8 +39,6 @@ func RelationsIn[E](m mut Mirror[E], id Id[E]) []Related[E] {
 	out
 }
 
-// keyFrom is the first node, in tree order, of the siblings from at and
-// their subtrees whose Access declares the key k.
 func keyFrom[E](m mut Mirror[E], at Option[Id[E]], k Key) Option[Id[E]] {
 	let mut c = at
 	for {
@@ -93,7 +60,6 @@ func keyFrom[E](m mut Mirror[E], at Option[Id[E]], k Key) Option[Id[E]] {
 	}
 }
 
-// declaresKey is whether n is a Semantic node whose Access declares k.
 func declaresKey[E](n Node[E], k Key) bool {
 	match n {
 	case SemanticNode[E] as s:
@@ -103,7 +69,6 @@ func declaresKey[E](n Node[E], k Key) bool {
 	}
 }
 
-// relText is a relation as a screenshot writes it.
 func relText(r Rel) string {
 	match r {
 	case Controls as x:
@@ -119,8 +84,6 @@ func relText(r Rel) string {
 	}
 }
 
-// drawRel is a drawn relation to a key from 0 to keys-1, or a popup. (a
-// law's helper)
 func drawRel(r mut rng, keys int) Rel {
 	let k = ByInt(draw(r, keys))
 	match draw(r, 5) {
@@ -137,10 +100,6 @@ func drawRel(r mut rng, keys int) Rel {
 	}
 }
 
-// relScreen is n Semantic nodes named "r0" to "r<n-1>" in a Column, node
-// i keyed ByInt(i) when keyed[i], with the relations rels[i], and a
-// Pressable "next" that sends 1; the nodes gone[i] leaves out. (a law's
-// helper)
 func relScreen(f mut Frame[int], keyed []bool, rels [][]Rel, gone []bool) {
 	Column(f, Plain()) {
 		for i, k in keyed {
@@ -161,12 +120,6 @@ func relScreen(f mut Frame[int], keyed []bool, rels [][]Rel, gone []bool) {
 	}
 }
 
-// RelationsNameHeldNodes (UG2): over drawn screens of nodes, some keyed,
-// each with drawn relations to keys some node declares and some none
-// does, the host resolves each relation of each node to the node of the
-// screen that declares its key, and to nothing when no node of the screen
-// declares it: after a pass that leaves out drawn nodes, a relation to a
-// node left out resolves to nothing, and the others still resolve.
 law RelationsNameHeldNodes(seed int) {
 	let m = time.NewManual(0)
 	with context { Scheduler: m } {

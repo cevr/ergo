@@ -1,43 +1,17 @@
-// Package text gives spans: a piece of a text named by two byte offsets,
-// with no pointer (docs/spec/stdlib.md, Text spans). A record or a slice
-// of tokens that holds spans in place of strings has no pointer, so Go's
-// collector never scans it and a store into it has no write barrier. The
-// text is held once, by the value that owns the spans, and a read takes the
-// text and the span together.
-//
-// The package is ordinary Ergo over std strings: no extern of its own and
-// no compiler rule keyed on its name, so a module can copy it and get the
-// same code (TestStdCopyAgrees). Until facts land (facts.md), each read is
-// checked: Get, Sub and Find give None for a span outside the text, and Cut
-// is a defect there, as an index out of range is.
-//
-// Prior art: Zig's tokens (a tag and a start offset into the source), Go's
-// go/token.Pos, rustc's Span and tree-sitter's byte ranges.
 import strings
 
-// Span is the bytes of a text from Start up to End, End excluded. It holds
-// no text: the same Span names different pieces of different texts.
 type Span { Start int, End int }
 
-// In reports whether sp is a piece of s: 0 <= Start <= End <= len(s).
 func In(s string, sp Span) bool { 0 <= sp.Start && sp.Start <= sp.End && sp.End <= len(s) }
 
-// Whole is the span of all of s.
 func Whole(s string) Span { Span{Start: 0, End: len(s)} }
 
-// Width is the number of bytes sp names.
 func Width(sp Span) int { sp.End - sp.Start }
 
-// Cut is the piece of s that sp names. It shares the bytes of s and
-// allocates nothing (Go's s[i:j]). A span that is not In s is a defect, as
-// an index out of range is; Get is the checked form.
 func Cut(s string, sp Span) string { strings.Slice(s, sp.Start, sp.End) }
 
-// CutOfWholeIsTheText: the whole span is In the text and its piece is the
-// text.
 law CutOfWholeIsTheText(s string) { In(s, Whole(s)) && Cut(s, Whole(s)) == s && Width(Whole(s)) == len(s) }
 
-// Get is the piece of s that sp names, or None when sp is not In s.
 func Get(s string, sp Span) Option[string] {
 	if In(s, sp) {
 		Some[string]{Value: Cut(s, sp)}
@@ -46,8 +20,6 @@ func Get(s string, sp Span) Option[string] {
 	}
 }
 
-// GetIsCut: Get is the piece Cut reads when the span is In the text, and
-// None when it is not.
 law GetIsCut(s string, a int, b int) {
 	let sp = spanNear(s, a, b)
 	match Get(s, sp) {
@@ -58,20 +30,13 @@ law GetIsCut(s string, a int, b int) {
 	}
 }
 
-// near is k folded into -1..n+1: an offset of a text of n bytes, or one
-// step outside it. A negative n (the width of a reversed span) counts as 0.
 func near(n int, k int) int {
 	let m = if n < 0 { 3 } else { n + 3 }
 	(k%m+m)%m - 1
 }
 
-// spanNear is the span of a and b folded by near into s.
 func spanNear(s string, a int, b int) Span { Span{Start: near(len(s), a), End: near(len(s), b)} }
 
-// Sub is the span of the bytes from to to of the piece sp names, offsets
-// relative to sp.Start: Cut(s, Sub(…)) is Slice(Cut(s, sp), from, to). It
-// is None when sp is not In s, or when 0 <= from <= to <= Width(sp) does
-// not hold.
 func Sub(s string, sp Span, from int, to int) Option[Span] {
 	if !In(s, sp) || from < 0 || from > to || to > Width(sp) {
 		return None
@@ -79,9 +44,6 @@ func Sub(s string, sp Span, from int, to int) Option[Span] {
 	Some[Span]{Value: Span{Start: sp.Start + from, End: sp.Start + to}}
 }
 
-// SubThenCutIsCutThenSlice: a sub-span is In the text and reads what a
-// slice of the span's piece reads; it is None exactly when the span is not
-// In the text or the offsets are outside the piece.
 law SubThenCutIsCutThenSlice(s string, a int, b int, from int, to int) {
 	let sp = spanNear(s, a, b)
 	let f = near(Width(sp), from)
@@ -94,18 +56,13 @@ law SubThenCutIsCutThenSlice(s string, a int, b int, from int, to int) {
 	}
 }
 
-// Equal reports whether sp is In s and its piece is lit. It reads the
-// piece in place: no string is made.
 func Equal(s string, sp Span, lit string) bool { In(s, sp) && Cut(s, sp) == lit }
 
-// EqualAgreesWithCut: Equal is whether Get reads lit.
 law EqualAgreesWithCut(s string, a int, b int, lit string) {
 	let sp = spanNear(s, a, b)
 	Equal(s, sp, lit) == (Get(s, sp) == Some[string]{Value: lit}) && (!In(s, sp) || Equal(s, sp, Cut(s, sp)))
 }
 
-// Find is the span of the first sub inside the piece sp names, or None
-// when sp is not In s or the piece has no sub.
 func Find(s string, sp Span, sub string) Option[Span] {
 	if !In(s, sp) {
 		return None
@@ -117,9 +74,6 @@ func Find(s string, sp Span, sub string) Option[Span] {
 	Some[Span]{Value: Span{Start: sp.Start + i, End: sp.Start + i + len(sub)}}
 }
 
-// FindIsTheFirstInside: Find's span is In the text, inside the searched
-// span, and reads sub, with no sub before it inside the span; None means
-// the span is not In the text or its piece has no sub.
 law FindIsTheFirstInside(s string, a int, b int, sub string) {
 	let sp = spanNear(s, a, b)
 	match Find(s, sp, sub) {
@@ -132,13 +86,8 @@ law FindIsTheFirstInside(s string, a int, b int, sub string) {
 	}
 }
 
-// space reports the white space bytes of Go's ASCII set: space, tab, line
-// feed, vertical tab, form feed and carriage return.
 func space(b byte) bool { b == 32 || (b >= 9 && b <= 13) }
 
-// Fields is the spans of the runs of s between ASCII white space, in
-// order; none when s is all space. For an ASCII s their pieces are Go's
-// strings.Fields(s), with no string made.
 func Fields(s string) []Span {
 	let mut out = []Span{}
 	let mut start = -1
@@ -158,8 +107,6 @@ func Fields(s string) []Span {
 	out
 }
 
-// FieldsAreGoFields: for an ASCII text of words, the pieces of Fields are
-// Go's strings.Fields, each span In the text, in order and apart.
 law FieldsAreGoFields(raw string) {
 	let s = wordText(raw)
 	let spans = Fields(s)
@@ -176,8 +123,6 @@ law FieldsAreGoFields(raw string) {
 	ok
 }
 
-// wordText is an ASCII text of words and white space made from the bytes
-// of s, one byte each, so a generated s gives words to cut.
 func wordText(s string) string {
 	let alphabet = "  abcab\tc"
 	let mut out = ""
@@ -188,10 +133,6 @@ func wordText(s string) string {
 	out
 }
 
-// ModelAgrees is the seeded property: a run of up to 63 operations over
-// the words of a text (cut a word, a sub-span of it, a find in it, store
-// the spans and read one back) agrees step by step with a model that keeps
-// every word as its own string, read with Go's strings.
 law ModelAgrees(raw string, seed int, count int) {
 	let s = wordText(raw)
 	let n = (count%64 + 64) % 64
@@ -248,13 +189,8 @@ law ModelAgrees(raw string, seed int, count int) {
 	true
 }
 
-// Spans is a text and spans of it, each In the text: one string for n
-// pieces. Its fields are unexported, so Collect is the only way to make
-// one, and every Spans holds only spans of its own text.
 type Spans { src string, at []Span }
 
-// Collect is the Spans of src and at, or None when a span of at is not In
-// src.
 func Collect(src string, at []Span) Option[Spans] {
 	for sp in at {
 		if !In(src, sp) {
@@ -264,9 +200,6 @@ func Collect(src string, at []Span) Option[Spans] {
 	Some[Spans]{Value: Spans{src: src, at: at}}
 }
 
-// CollectRefusesPastTheEnd: a span that ends one byte past its text is not
-// In it, so Collect gives None for it: no text of another length, longer
-// or shorter, decides it.
 law CollectRefusesPastTheEnd(s string) {
 	match Collect(s, []Span{Span{Start: 0, End: len(s) + 1}}) {
 	case Some[Spans]:
@@ -276,8 +209,6 @@ law CollectRefusesPastTheEnd(s string) {
 	}
 }
 
-// CollectChecksEverySpan: Collect makes a Spans exactly when every span is
-// In the text, and its reads are the pieces of the text.
 law CollectChecksEverySpan(s string, xs []int) {
 	let mut at = []Span{}
 	for i in 0..len(xs)/2 {
@@ -299,17 +230,10 @@ law CollectChecksEverySpan(s string, xs []int) {
 	}
 }
 
-// Source is the text of d.
 func Source(d Spans) string { d.src }
 
-// Count is the number of spans of d.
 func Count(d Spans) int { len(d.at) }
 
-// SpanAt is the i-th span of d. An i outside 0..Count(d) is a defect, as
-// an index out of range is.
 func SpanAt(d Spans, i int) Span { d.at[i] }
 
-// At is the piece of the i-th span of d. An i outside 0..Count(d) is a
-// defect, as an index out of range is; the span is In the text, since
-// Collect checked it.
 func At(d Spans, i int) string { Cut(d.src, d.at[i]) }

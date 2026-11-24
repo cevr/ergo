@@ -1,18 +1,8 @@
-// A screen as data (TREE-JSON, RUNE §6): each node a locator finds by its
-// role, in tree order, with its role, name, states and box, one JSON object
-// a line, so an agent reads a headless run without Go code. A host gives
-// the boxes (TestHost has none; the desktop host has its layout's).
-
 import json
 import strings
 
-// TreeEntry is one node of a screen as data: its role (RoleName), its
-// accessible name, its states (StatesOf) and its box (None: the host has
-// no box for it).
 type TreeEntry { Role string, Name string, States []string, Box Option[Rect] }
 
-// TreeOf is the nodes of m that are not Generic, in tree order, each with
-// its box in boxes.
 func TreeOf[E](m mut Mirror[E], boxes Map[Id[E], Rect]) []TreeEntry {
 	let mut out = []TreeEntry{}
 	match entryOf(m, m.root) {
@@ -43,12 +33,6 @@ func treeFrom[E](m mut Mirror[E], id Id[E], boxes Map[Id[E], Rect], acc []TreeEn
 	out
 }
 
-// TreeAgreesWithLocate: over drawn screens (the generator of
-// LocatorAgreesWithAccessTree), TreeOf is the screen's nodes that are not
-// Generic, in tree order, each the node WithRole finds there with its role,
-// name and states as AccessOf reads them (disabled, invalid, checked or
-// unchecked, value=V as the model's access has them), and the box the host
-// gave that node; TreeLine writes each as a JSON object of those fields.
 law TreeAgreesWithLocate(seed int) {
 	let mut r = seeded(seed)
 	let ps = genRoot(&r)
@@ -83,8 +67,6 @@ law TreeAgreesWithLocate(seed int) {
 				want = want.Append(x)
 			}
 		}
-		// The host's boxes: each node a role finds, the k-th of its role at
-		// x = k, y = the role's name's length.
 		let mut boxes = Map[Id[int], Rect]{}
 		let mut ids = []Id[int]{}
 		let mut taken = Map[string, int]{}
@@ -113,7 +95,6 @@ law TreeAgreesWithLocate(seed int) {
 			if e.Role != RoleName(want[i].a.Role) || e.Name != a.Name || a != want[i].a || strings.Join(e.States, ",") != strings.Join(StatesOf(a), ",") {
 				return false
 			}
-			// The states the model screen's access has, as ARIA names them.
 			let states = "," + strings.Join(e.States, ",") + ","
 			let checked = match a.Checked {
 			case Some[bool] as c:
@@ -147,9 +128,6 @@ law TreeAgreesWithLocate(seed int) {
 	true
 }
 
-// StatesOf is what a's node is, as ARIA's states name it: "disabled",
-// "checked" or "unchecked", "selected", "expanded" or "collapsed",
-// "pressed", "invalid", "busy", "modal", and "value=V" for a value.
 func StatesOf(a Access) []string {
 	let mut out = []string{}
 	if a.Disabled {
@@ -196,8 +174,6 @@ func StatesOf(a Access) []string {
 	out
 }
 
-// TreeLine is e as one JSON object: {"role":…,"name":…,"states":[…]} and,
-// with a box, "box":[x,y,w,h].
 func TreeLine(e TreeEntry) string {
 	let t = json.NewText()
 	let n = match e.Box {
@@ -232,13 +208,8 @@ func TreeLine(e TreeEntry) string {
 	t.Written()
 }
 
-// BadScript is a script that is not a JSON list of acts: Why says where.
 type BadScript { Why string }
 
-// ParseActs reads a script as a JSON list of acts, each an object of one
-// member: {"tap": LABEL}, {"type": [LABEL, TEXT]}, {"key": NAME},
-// {"settle": true}, {"advance": MILLISECONDS} or
-// {"scroll": [LABEL, OFFSET, HEIGHT]}.
 func ParseActs(text string) []Act fails BadScript {
 	let r = json.Open(text, 0, 0) catch {
 	case json.Malformed:
@@ -262,7 +233,6 @@ func ParseActs(text string) []Act fails BadScript {
 	out
 }
 
-// parseAct reads one act's object.
 func parseAct(r json.Reader) Act fails WireWrongKind | BadScript {
 	try r.BeginObject()
 	if !r.More() {
@@ -306,14 +276,12 @@ func parseAct(r json.Reader) Act fails WireWrongKind | BadScript {
 	act
 }
 
-// item steps to the next value of an act's list, which must have one.
 func item(r json.Reader, verb string) fails BadScript {
 	if !r.More() {
 		return BadScript{Why: "too few values for \"\(verb)\""}
 	}
 }
 
-// ended closes an act's list, which must have no value left.
 func ended(r json.Reader, verb string) fails BadScript {
 	if r.More() {
 		return BadScript{Why: "too many values for \"\(verb)\""}
@@ -321,10 +289,6 @@ func ended(r json.Reader, verb string) fails BadScript {
 	r.End()
 }
 
-// ActsReadAsWritten: a drawn list of acts (taps, typing, keys, settles,
-// advances in milliseconds and scrolls, with labels that need escaping)
-// written as the JSON act list ParseActs documents reads back as the
-// same acts, in order.
 law ActsReadAsWritten(seed int) {
 	let mut r = seeded(seed)
 	let labels = []string{"inc", "by 5", "say \"hi\"", "a\\b", "名前", ""}
@@ -390,7 +354,6 @@ law ActsReadAsWritten(seed int) {
 	true
 }
 
-// actWhole is an act a script can hold, written out whole.
 func actWhole(a Act) string {
 	match a {
 	case TapOn as x:

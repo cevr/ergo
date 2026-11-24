@@ -1,39 +1,13 @@
-// Package graph holds Graph, a directed graph over dense node ids, and the
-// algorithms any program needs over one: what a node reaches, a shortest
-// path, the strongly connected components and the cycles they close, an
-// order that respects every edge, the longest chains, the edges another
-// path already covers, and each node's fan (CI-SELECT §12; std codegraph
-// is written over it). A node is an id 0..Size-1; what a node or an edge
-// stands for lives in the caller's own rows, indexed by the same ids
-// (SELFLAYOUT: dense rows and side columns, not a Map keyed by a node).
-//
-// The edges are stored by source in one flat list (compressed rows):
-// Targets[Starts[n]:Starts[n+1]] are the successors of n, in the order Of
-// was given them. A Graph is a value; nothing changes it after Of.
-//
-// Every law states its function against a reference that is slow and
-// obviously right: the transitive closure and the distances of a small
-// generated graph, computed by matrix (closure, distances).
-//
-// Prior art: Go's x/tools graph helpers and gonum/graph/topo (Tarjan, a
-// sort that reports cycles); Elixir's :digraph_utils (components, a
-// topological sort, reachable); Bazel query's somepath and rdeps.
-
 import slices
 
-// Edge is one edge, from one node id to another.
 type Edge { From int, To int }
 
-// Graph is a directed graph over the ids 0..Size-1.
 type Graph {
 	Size    int,
 	Starts  []int,
 	Targets []int,
 }
 
-// Of is the graph of size nodes and the edges, each kept once per time it
-// is given (a repeated edge stays repeated); an edge with an end outside
-// 0..size-1 is left out.
 func Of(size int, edges []Edge) Graph {
 	let n = if size < 0 { 0 } else { size }
 	let mut counts = filled(n + 1, 0)
@@ -60,10 +34,8 @@ func Of(size int, edges []Edge) Graph {
 	Graph{Size: n, Starts: starts, Targets: targets}
 }
 
-// inside reports whether both ends of e are ids of a graph of n nodes.
 func inside(n int, e Edge) bool { e.From >= 0 && e.From < n && e.To >= 0 && e.To < n }
 
-// filled is n copies of v.
 func filled(n int, v int) []int {
 	let mut out = []int{}
 	for _ in 0..n {
@@ -72,8 +44,6 @@ func filled(n int, v int) []int {
 	out
 }
 
-// Succ is the successors of n, in the order Of was given them; none for
-// an id outside the graph.
 func Succ(g Graph, n int) []int {
 	if n < 0 || n >= g.Size {
 		return []int{}
@@ -81,8 +51,6 @@ func Succ(g Graph, n int) []int {
 	g.Targets[g.Starts[n]:g.Starts[n + 1]]
 }
 
-// Edges is every edge of g, by source, each source's in the order Of was
-// given them.
 func Edges(g Graph) []Edge {
 	let mut out = []Edge{}
 	for n in 0..g.Size {
@@ -93,7 +61,6 @@ func Edges(g Graph) []Edge {
 	out
 }
 
-// Reverse is g with every edge turned around.
 func Reverse(g Graph) Graph {
 	let mut rev = []Edge{}
 	for e in Edges(g) {
@@ -102,8 +69,6 @@ func Reverse(g Graph) Graph {
 	Of(g.Size, rev)
 }
 
-// Reach is, by id, whether a node of from reaches it by zero or more
-// edges: each node of from reaches itself.
 func Reach(g Graph, from []int) []bool {
 	let mut seen = []bool{}
 	for _ in 0..g.Size {
@@ -129,8 +94,6 @@ func Reach(g Graph, from []int) []bool {
 	seen
 }
 
-// ReachIsTheClosure: Reach from one node holds exactly the node and what
-// the closure says it reaches.
 law ReachIsTheClosure(seed int, size int) { reachIsTheClosure(seed, size) }
 
 func reachIsTheClosure(seed int, size int) bool {
@@ -147,10 +110,6 @@ func reachIsTheClosure(seed int, size int) bool {
 	true
 }
 
-// Path is a shortest path from a to b, the ids it visits with a first and
-// b last, or None when a does not reach b. A path from a node to itself
-// is that node alone. Of two shortest paths it takes the one whose steps
-// come first in Succ's order.
 func Path(g Graph, a int, b int) Option[[]int] {
 	if a < 0 || a >= g.Size || b < 0 || b >= g.Size {
 		return None
@@ -178,7 +137,6 @@ func Path(g Graph, a int, b int) Option[[]int] {
 	None
 }
 
-// walkBack is the path from a to b that parent records, a first.
 func walkBack(parent []int, a int, b int) []int {
 	let mut back = []int{b}
 	let mut n = b
@@ -189,9 +147,6 @@ func walkBack(parent []int, a int, b int) []int {
 	slices.Reverse(back)
 }
 
-// PathIsAShortestPath: Path is Some exactly when the closure says a
-// reaches b (or a is b); each step is an edge; it starts at a and ends at
-// b; and it has the fewest steps the distances allow.
 law PathIsAShortestPath(seed int, size int) { pathIsAShortestPath(seed, size) }
 
 func pathIsAShortestPath(seed int, size int) bool {
@@ -218,7 +173,6 @@ func pathIsAShortestPath(seed int, size int) bool {
 	true
 }
 
-// isPath reports whether each step of p is an edge of g.
 func isPath(g Graph, p []int) bool {
 	for i in 1..len(p) {
 		if !slices.Contains(Succ(g, p[i - 1]), p[i]) {
@@ -228,18 +182,11 @@ func isPath(g Graph, p []int) bool {
 	len(p) > 0
 }
 
-// Components is the strongly connected components of g: each a list of
-// the ids that reach one another, in ascending order; the components in
-// an order where a component comes after every component it reaches
-// (Kosaraju's: a first pass orders the nodes by when a walk leaves them,
-// a second walks the reversed graph in the reverse of that order).
 func Components(g Graph) [][]int {
 	let mut done = []bool{}
 	for _ in 0..g.Size {
 		done = done.Append(false)
 	}
-	// The first pass: a walk with an explicit stack of (node, next
-	// successor index); a node is finished when its successors are.
 	let mut finished = []int{}
 	for s in 0..g.Size {
 		if done[s] {
@@ -297,13 +244,8 @@ func Components(g Graph) [][]int {
 	slices.Reverse(out)
 }
 
-// Cycle is a strongly connected component that closes a cycle (two or
-// more nodes, or one with an edge to itself), and one shortest closed
-// path through its least id: Path starts and ends at Nodes[0].
 type Cycle { Nodes []int, Path []int }
 
-// Cycles is each component of g that closes a cycle, in Components'
-// order, with a closed path.
 func Cycles(g Graph) []Cycle {
 	let mut out = []Cycle{}
 	for c in Components(g) {
@@ -316,8 +258,6 @@ func Cycles(g Graph) []Cycle {
 	out
 }
 
-// closedPath is a shortest path from c's least id back to itself through
-// the nodes of c.
 func closedPath(g Graph, c []int) []int {
 	let first = c[0]
 	let mut best = []int{}
@@ -339,10 +279,6 @@ func closedPath(g Graph, c []int) []int {
 	best
 }
 
-// EveryCycleIsAClosedPath: the nodes of a cycle reach one another and no
-// other node does both ways with them; its path is a closed path of
-// edges through its nodes; and a node is in a cycle exactly when the
-// closure says it reaches itself.
 law EveryCycleIsAClosedPath(seed int, size int) { everyCycleIsAClosedPath(seed, size) }
 
 func everyCycleIsAClosedPath(seed int, size int) bool {
@@ -376,9 +312,6 @@ func everyCycleIsAClosedPath(seed int, size int) bool {
 	true
 }
 
-// Order is the ids of g in an order where every edge goes from an earlier
-// id to a later one (Kahn's: of the nodes no remaining edge enters, the
-// least id first), or None when g has a cycle.
 func Order(g Graph) Option[[]int] {
 	let mut indeg = filled(g.Size, 0)
 	for e in Edges(g) {
@@ -411,9 +344,6 @@ func Order(g Graph) Option[[]int] {
 	if len(out) < g.Size { None } else { Some[[]int]{Value: out} }
 }
 
-// NoCycleGivesAnOrder: Cycles is empty exactly when Order is Some, and
-// then the order holds every id once and puts each edge's source before
-// its target.
 law NoCycleGivesAnOrder(seed int, size int) { noCycleGivesAnOrder(seed, size) }
 
 func noCycleGivesAnOrder(seed int, size int) bool {
@@ -441,10 +371,6 @@ func noCycleGivesAnOrder(seed int, size int) bool {
 	}
 }
 
-// Chains is, for each node no edge enters, one longest path that starts
-// there, when it visits at least min nodes; in id order of their start.
-// Of two longest next steps it takes the least id. A graph with a cycle
-// has no chains: a longest path is only defined without one.
 func Chains(g Graph, min int) [][]int {
 	let order = match Order(g) {
 	case Some[[]int] as o:
@@ -452,7 +378,6 @@ func Chains(g Graph, min int) [][]int {
 	case None:
 		return [][]int{}
 	}
-	// longest[n]: the nodes of a longest path from n; next[n] its second.
 	let mut longest = filled(g.Size, 1)
 	let mut next = filled(g.Size, -1)
 	let mut i = len(order) - 1
@@ -486,9 +411,6 @@ func Chains(g Graph, min int) [][]int {
 	out
 }
 
-// ChainIsAPath: every chain is a path of edges from a node no edge
-// enters, visits at least min nodes, and no path from its start is
-// longer (the distances bound it).
 law ChainIsAPath(seed int, size int, min int) { chainIsAPath(seed, size, min) }
 
 func chainIsAPath(seed int, size int, min int) bool {
@@ -509,9 +431,6 @@ func chainIsAPath(seed int, size int, min int) bool {
 	true
 }
 
-// Reduce is each edge u -> v (u not v) such that u still reaches v when
-// that one edge is gone: the direct edges another path already covers,
-// in Edges' order. Of a repeated edge, each copy is covered by another.
 func Reduce(g Graph) []Edge {
 	let mut out = []Edge{}
 	let all = Edges(g)
@@ -527,9 +446,6 @@ func Reduce(g Graph) []Edge {
 	out
 }
 
-// ReduceKeepsReach: g without one of its edges reaches what g reaches
-// (the closures agree) exactly when Reduce names that edge; an edge from
-// a node to itself Reduce never names.
 law ReduceKeepsReach(seed int, size int) { reduceKeepsReach(seed, size) }
 
 func reduceKeepsReach(seed int, size int) bool {
@@ -557,10 +473,8 @@ func reduceKeepsReach(seed int, size int) bool {
 	true
 }
 
-// Fan is, by id, how many edges enter and leave each node.
 type Fan { In []int, Out []int }
 
-// FanOf is the fan of every node of g.
 func FanOf(g Graph) Fan {
 	let mut indeg = filled(g.Size, 0)
 	let mut out = filled(g.Size, 0)
@@ -571,8 +485,6 @@ func FanOf(g Graph) Fan {
 	Fan{In: indeg, Out: out}
 }
 
-// FanSumsToEdges: the fan in of every node sums to the number of edges,
-// as the fan out does, and a node's fan out is the length of its Succ.
 law FanSumsToEdges(seed int, size int) { fanSumsToEdges(seed, size) }
 
 func fanSumsToEdges(seed int, size int) bool {
@@ -590,8 +502,6 @@ func fanSumsToEdges(seed int, size int) bool {
 	ins == len(Edges(g)) && outs == len(Edges(g)) && len(f.In) == g.Size
 }
 
-// drawn is a graph of 0 to 8 nodes and up to 3 edges per node, drawn from
-// seed and size by a linear congruential generator, for the laws.
 func drawn(seed int, size int) Graph {
 	let n = (size % 9 + 9) % 9
 	let mut x = (seed % 2147483648 + 2147483648) % 2147483648
@@ -611,8 +521,6 @@ func drawn(seed int, size int) Graph {
 	Of(n, edges)
 }
 
-// closure is the transitive closure of g by matrix (Warshall's): c[a][b]
-// when a path of one or more edges leads from a to b.
 func closure(g Graph) [][]bool {
 	let mut c = [][]bool{}
 	for a in 0..g.Size {
@@ -639,9 +547,6 @@ func closure(g Graph) [][]bool {
 	c
 }
 
-// distances is the fewest edges of a path from a to b (Floyd-Warshall),
-// or Size+1 when there is none; a node's distance to itself is that of a
-// shortest cycle through it.
 func distances(g Graph) [][]int {
 	let none = g.Size + 1
 	let mut d = [][]int{}

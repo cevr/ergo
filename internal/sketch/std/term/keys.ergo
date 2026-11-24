@@ -1,51 +1,18 @@
-// Keys (UC1): the bytes a terminal sends for a key, cut into one key's
-// bytes (Cut) and named (Decode). They are the only splitter and namer:
-// the host's ReadKey peeks at standard input's buffer and takes the bytes
-// of one key (TermPeek, TermDrop), so the bytes after it stay for the next
-// read, a line read's included; Feed cuts a chunk any other source gives
-// (a pty, a recording, a test).
-//
-// What a terminal sends: xterm's CSI sequences (ESC [ params final), with
-// a modifier parameter on an arrow, Home, End, Insert, Delete, a page key
-// and the function keys (ESC [ 1 ; m A, ESC [ 5 ; m ~); SS3 (ESC O A,
-// ESC O P); kitty's keyboard protocol (ESC [ code ; m u); bracketed paste
-// (ESC [ 200 ~ text ESC [ 201 ~); SGR mouse reports (ESC [ < b ; x ; y M),
-// of which the wheel is named; a control byte for Ctrl and a letter; and
-// ESC before a key for Alt. A terminal writes one key's sequence in one
-// write, so an ESC that ends the bytes read is the Escape key.
-//
-// Prior art: crossterm's and termwiz's input parsers (Rust), Bubble Tea's
-// key.go (Go), and Textual's _xterm_parser (Python) read the same tables;
-// each keeps the parser in the library, not the host, as this does.
-
 import strings
 import utf8
 
-// Mods is the modifiers held with a Chord's key, as ui.Mods names them.
 type Mods { Shift bool, Ctrl bool, Alt bool, Meta bool }
 
-// keyMods is the modifiers of an xterm or kitty modifier parameter m:
-// m - 1 is a bit set of Shift (1), Alt (2), Ctrl (4) and Meta (8); m under
-// 2 is none.
 func keyMods(m int) Mods {
 	let b = if m < 2 { 0 } else { m - 1 }
 	Mods{Shift: b&1 != 0, Alt: b&2 != 0, Ctrl: b&4 != 0, Meta: b&8 != 0}
 }
 
-// noMods is a key's modifiers when it has none.
 let noMods = Mods{Shift: false, Ctrl: false, Alt: false, Meta: false}
 
-// pasteStart and pasteEnd bracket a paste (xterm mode 2004).
 let pasteStart = "\x1b[200~"
 let pasteEnd = "\x1b[201~"
 
-// Cut is the length of the first key at the front of b, or -1 when b
-// holds only the start of one and more may come (end is false): one
-// byte, one UTF-8 rune, an escape sequence (CSI: ESC [, parameter bytes
-// and a final byte in 0x40-0x7e; SS3: ESC O and one byte), a paste with
-// both brackets, or ESC and the key after it (Alt). An ESC alone at the
-// end of b is the Escape key. At the end of the input (end) the rest of b
-// is one key. It is 0 only for an empty b at the end.
 func Cut(b string, end bool) int {
 	if len(b) == 0 {
 		return if end { 0 } else { -1 }
@@ -64,7 +31,6 @@ func Cut(b string, end bool) int {
 	n
 }
 
-// cutEscape is Cut of a b that starts with ESC.
 func cutEscape(b string, end bool) int {
 	if len(b) == 1 {
 		return 1
@@ -91,21 +57,14 @@ func cutEscape(b string, end bool) int {
 		}
 		return if end { len(b) } else { -1 }
 	}
-	// Alt and the key after it.
 	let rest = Cut(b[1:], end)
 	if rest < 0 { -1 } else { 1 + rest }
 }
 
-// Decoder cuts and names the keys of chunks of a terminal's bytes, as
-// they come: it holds the start of a key a chunk ends in until the next.
 type Decoder { pending string }
 
-// NewDecoder is a Decoder that holds nothing.
 func NewDecoder() Decoder { Decoder{pending: ""} }
 
-// Feed is the keys of chunk, after what d held. An ESC that ends the
-// chunk is the Escape key, as Cut has it; the start of any other
-// sequence or rune waits for the next chunk.
 func Feed(d mut Decoder, chunk string) []Key {
 	let b = d.pending + chunk
 	let mut keys = []Key{}
@@ -122,8 +81,6 @@ func Feed(d mut Decoder, chunk string) []Key {
 	keys
 }
 
-// Flush is the keys of what d holds, at the end of the input: the rest is
-// one key, as Cut has it at the end.
 func Flush(d mut Decoder) []Key {
 	let b = d.pending
 	d.pending = ""
@@ -137,13 +94,6 @@ func Flush(d mut Decoder) []Key {
 	keys
 }
 
-// Decode is the key of a token, the bytes of one key (Cut): "" and Ctrl-D
-// are EndOfInput; a carriage return or a line feed is Return; delete and
-// Ctrl-H are Backspace; a named sequence is its key, a Chord when it
-// carries a modifier; a control byte for a letter is that letter's Ctrl
-// Chord; ESC and a key is that key with Alt; a paste is Paste, a wheel
-// report Wheel; a token that starts with a printable byte is a Char; any
-// other token is Other.
 func Decode(token string) Key {
 	if len(token) == 0 {
 		return EndOfInput
@@ -165,8 +115,6 @@ func Decode(token string) Key {
 	withAlt(Decode(token[1:]), token)
 }
 
-// DecodeNamesControls: a token that starts with a control byte is never a
-// Char, and a token that does not is a Char unless it is the delete byte.
 law DecodeNamesControls(token string) {
 	match Decode(token) {
 	case Char as c:
@@ -176,7 +124,6 @@ law DecodeNamesControls(token string) {
 	}
 }
 
-// byteKey is the key of the one byte c (token).
 func byteKey(c byte, token string) Key {
 	if c == 0x04 {
 		EndOfInput
@@ -201,18 +148,14 @@ func byteKey(c byte, token string) Key {
 	}
 }
 
-// letters are the letters Ctrl and a letter sends as the bytes 1 to 26.
 let letters = "abcdefghijklmnopqrstuvwxyz"
 
-// ctrl is the modifiers of Ctrl alone.
 func ctrl() Mods { Mods{Shift: false, Ctrl: true, Alt: false, Meta: false} }
 
-// ss3Key is the key of ESC O and one byte: an arrow, Home, End or F1-F4.
 func ss3Key(token string) Key {
 	named(token[2], 1, noMods, token)
 }
 
-// csiKey is the key of a CSI sequence or a paste.
 func csiKey(token string) Key {
 	if len(token) < 3 {
 		return Other{Bytes: token}
@@ -247,9 +190,6 @@ func csiKey(token string) Key {
 	named(last, ps[0], mods, token)
 }
 
-// numbers is the parameters of a CSI sequence: numbers split by ';', the
-// part of each before a ':' (kitty's alternates), an empty one 1. It is
-// none when a parameter holds another byte.
 func numbers(params string) []int {
 	let mut out = []int{}
 	let mut n = 0
@@ -276,9 +216,6 @@ func numbers(params string) []int {
 	out
 }
 
-// named is the key a final byte names (an arrow, Home, End, F1-F4 as
-// SS3 and CSI 1 ; m P-S send them), with mods; first is the first
-// parameter, which must be 1 for these.
 func named(final byte, first int, mods Mods, token string) Key {
 	let base = if first != 1 {
 		Other{Bytes: token}
@@ -302,7 +239,6 @@ func named(final byte, first int, mods Mods, token string) Key {
 	withMods(base, mods, token)
 }
 
-// tildeKey is the key of CSI n ; m ~.
 func tildeKey(n int, mods Mods, token string) Key {
 	let base = if n == 1 || n == 7 {
 		Home
@@ -328,8 +264,6 @@ func tildeKey(n int, mods Mods, token string) Key {
 	withMods(base, mods, token)
 }
 
-// kittyKey is the key of kitty's CSI code ; m u: code is a Unicode code
-// point, or one of the keys kitty names by their control code.
 func kittyKey(code int, mods Mods, token string) Key {
 	let base = if code == 13 {
 		Return
@@ -347,9 +281,6 @@ func kittyKey(code int, mods Mods, token string) Key {
 	withMods(base, mods, token)
 }
 
-// mouseKey is the key of an SGR mouse report b ; x ; y and its final byte
-// (M press, m release): button 64 is the wheel up, 65 down, whatever
-// modifier bits (4, 8, 16) it carries; any other report is Other.
 func mouseKey(params string, final byte, token string) Key {
 	let ps = numbers(params)
 	if len(ps) != 3 || final != 'M' {
@@ -362,8 +293,6 @@ func mouseKey(params string, final byte, token string) Key {
 	Other{Bytes: token}
 }
 
-// withMods is base with mods held: base itself with none, else the Chord
-// of base's name; a key with no name stays Other.
 func withMods(base Key, mods Mods, token string) Key {
 	if mods == noMods {
 		return base
@@ -376,8 +305,6 @@ func withMods(base Key, mods Mods, token string) Key {
 	}
 }
 
-// withAlt is k with Alt held (ESC before it): a Chord with Alt added, or
-// Other when k has no name.
 func withAlt(k Key, token string) Key {
 	match k {
 	case Chord as c:
@@ -392,12 +319,6 @@ func withAlt(k Key, token string) Key {
 	}
 }
 
-// KeyName is a key's name as ui.KeyPress names it (the web's
-// KeyboardEvent.key): a Char's text, "Enter", "Tab", "Escape",
-// "Backspace", "ArrowUp", "Home", "Delete", "PageUp", "F5" and the rest; a
-// Chord's name. Interrupt is Ctrl's "c" and EndOfInput Ctrl's "d" in a
-// Chord's name only; alone, they, Other, Paste, Wheel and Resized have no
-// name.
 func KeyName(k Key) Option[string] {
 	match k {
 	case Char as c:
@@ -439,18 +360,10 @@ func KeyName(k Key) Option[string] {
 	}
 }
 
-// The laws of the key table (UC1, keys.ergo): the bytes terminals send
-// for a key, recorded from xterm, kitty and the Linux console, decode to
-// the key, whole and when the bytes come in any chunks.
-
-// recorded is one key's bytes as a terminal sends them and its key. (a
-// law's helper)
 type recorded { bytes string, key Key }
 
-// mods is a Chord's modifiers: Shift, Alt, Ctrl. (a law's helper)
 func mods(shift bool, alt bool, ctl bool) Mods { Mods{Shift: shift, Ctrl: ctl, Alt: alt, Meta: false} }
 
-// keyTable is the recorded keys. (a law's helper)
 let keyTable = []recorded{
 	recorded{bytes: "a", key: Char{Text: "a"}},
 	recorded{bytes: "~", key: Char{Text: "~"}},
@@ -518,13 +431,6 @@ let keyTable = []recorded{
 	recorded{bytes: "\x1c", key: Other{Bytes: "\x1c"}},
 }
 
-// DecodeIsTheTable: over drawn runs of recorded keys sent in drawn
-// chunks, Feed and then Flush give the run's keys in order, and each
-// recorded key's bytes are one key (Cut) that Decode names. A chunk never
-// ends right after an ESC with more of its key to come, and always ends
-// after an Escape key alone, since a terminal writes each key in one
-// write: that is the one rule that tells Escape and then a key from Alt
-// and the key.
 law DecodeIsTheTable(seed int, length int) {
 	let mut r = seeded(seed)
 	let n = (length%24+24)%24 + 1
@@ -564,10 +470,6 @@ law DecodeIsTheTable(seed int, length int) {
 	got == want
 }
 
-// CutTakesOneKey: over drawn bytes, Cut at the end of the input takes
-// between one byte and all of them from a nonempty b, and Cut before the
-// end takes no more than at the end, or waits. (a property against no
-// table: a cut never runs past its bytes or loops on none)
 law CutTakesOneKey(seed int, size int) {
 	let mut r = seeded(seed)
 	let mut b = ""
@@ -584,14 +486,11 @@ law CutTakesOneKey(seed int, size int) {
 	atEnd >= 1 && atEnd <= len(b) && (before == -1 || (before >= 1 && before <= atEnd))
 }
 
-// rng is a law's seeded generator. (a law's helper)
 type rng { x int }
 
-// draw is a number in [0, n) from r. (a law's helper)
 func draw(r mut rng, n int) int {
 	r.x = (r.x*1103515245 + 12345) % 2147483648
 	(r.x / 65536) % n
 }
 
-// seeded is the generator of seed. (a law's helper)
 func seeded(seed int) rng { rng{x: (seed%2147483648 + 2147483648) % 2147483648} }

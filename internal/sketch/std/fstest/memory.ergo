@@ -1,78 +1,19 @@
-// Package fstest is the file system of tests (docs/spec/stdlib.md, fs 17
-// to 19), after Go's testing/fstest. Memory is a provider of fs.Files and
-// fs.Writes in memory: a test binds `context { fs.Files: m, fs.Writes: m }`
-// with `let m = fstest.NewMemory()` and reads and writes no disk. Memory is
-// in its own package, not in fs, so fs's direct calls such as
-// `fs.ReadFile(h, p)` of a Host keep one function each. For a path of names
-// joined by "/", each operation gives the result and the failure that
-// fs.Host gives on Linux in a fresh directory under umask 022; lower
-// TestFSMemoryAgreesWithHost holds that on generated sequences of every
-// operation.
-//
-// The tree holds directories and files. "." and "/" are its two roots,
-// directories that are always there. A path is cleaned (filepath.Clean)
-// before it is looked up, so "./a" names "a", and ".." is resolved by its
-// text, not by a walk. The empty path names nothing. A failure names the
-// path as it was given. Memory differs from Host in these ways only:
-//   - it has no symbolic links;
-//   - it keeps each mode and never checks one, so it never fails Denied
-//     (a test of a refused write wraps Memory in its own provider);
-//   - a new file has mode fs.Shared() (0o644) and a new directory
-//     fs.SharedDir() (0o755), as the host gives under umask 022;
-//   - the Size of a directory is 0;
-//   - a path with a doubled separator or a final "/" is cleaned, where
-//     Go's os.MkdirAll gives "file exists" for some of them.
-//
-// The tree is in a sync.Ref, so every copy of a Memory (the one a context
-// binds, the one the test keeps) is the same tree, and tasks may use one
-// Memory at once: each operation is atomic.
-//
-// Each change is a function literal written at its sync.Modify, so it
-// takes the tree over (stdlib.md, Sync and STM 1: a Ref owns its value),
-// and each helper that changes the tree reads it first, then takes it into
-// one let mut and never reads the parameter again (an owned parameter): a
-// write of a file costs O(path), not O(tree).
-//
-// An append costs O(path): it puts its text in front of the file's parts
-// (entry.More), a list that no write changes, so the new list shares the
-// old one and copies nothing; the next read joins the parts once and keeps
-// the join. So a log of n appends and a read copy O(n) bytes, as a host
-// file's appends do, where adding each text to the whole file copies the
-// file again each time, O(n²). The list is a union, not a slice, so an
-// entry holds no slice: a place a read hands out of the Ref shares nothing
-// a later write changes, and the lowering hands it out with no copy.
-
 import filepath
 import fs
 import slices
 import strings
 import sync
 
-// Memory is an fs.Files and fs.Writes provider over a tree in memory. Its
-// fields are unexported, so NewMemory and NewVolumes are its constructors.
-// mounts are the cleaned paths of the directories that are file systems of
-// their own (NewVolumes): a Rename between two is CrossDevice.
 type Memory { tree sync.Ref[Map[string, entry]], mounts []string } implements fs.Files, fs.Writes
 
-// entry is one file or directory of a Memory: a file's text is Text and
-// then the texts appended since the file was last read or written (More,
-// the last first), and Perm is its permission bits, as fs.Perm gives them.
-// A directory has no text.
 type entry { Dir bool, Text string, More parts, Perm int }
 
-// parts is the texts appended to a file, the last first: Part's Before is
-// every text appended before its own.
 type parts = NoParts{} | Part{Text string, Before parts}
 
-// place is where a cleaned path is in a tree: below a missing directory,
-// below a file, free in a directory that is there, or taken by an entry.
 type place = NoParent{} | UnderFile{} | Free{} | Taken{At entry}
 
-// outcome is the result of a change of a tree: changed, or a failure that
-// raise makes NotFound or Failed.
 type outcome = Changed{} | Missing{Path string} | Broken{Path string, Reason string}
 
-// NewMemory is an empty Memory: its two roots and nothing in them.
 func NewMemory() Memory {
 	let mut t = Map[string, entry]{}
 	t["."] = entry{Dir: true, Text: "", More: NoParts, Perm: fs.Perm(fs.SharedDir())}
@@ -80,13 +21,6 @@ func NewMemory() Memory {
 	Memory{tree: sync.NewRef[Map[string, entry]](t), mounts: []string{}}
 }
 
-// NewVolumes is a Memory whose directories at mounts, made with their
-// parents, are each a file system of its own, as a disk mounted there is
-// on a host: a path is on the volume of the longest mount it is at or
-// below, else on the volume of the roots. A Rename from one volume to
-// another fails fs.CrossDevice and moves nothing; a mount point itself
-// belongs to its own volume. A root or an empty path in mounts is no
-// mount.
 func NewVolumes(mounts []string) Memory {
 	let m = NewMemory()
 	let mut kept = []string{}
@@ -103,8 +37,6 @@ func NewVolumes(mounts []string) Memory {
 	Memory{tree: m.tree, mounts: kept}
 }
 
-// volumeOf is the mount the cleaned path c is on: the longest of mounts at
-// or above c, or "" for the volume of the roots.
 func volumeOf(mounts []string, c string) string {
 	let mut best = ""
 	for v in mounts {
@@ -115,7 +47,6 @@ func volumeOf(mounts []string, c string) string {
 	best
 }
 
-// ReadFile is the text of the file at path.
 func ReadFile(m Memory, path string) string fails fs.NotFound | fs.Denied | fs.Failed {
 	match read(m, path) {
 	case NoParent, Free:
@@ -130,8 +61,6 @@ func ReadFile(m Memory, path string) string fails fs.NotFound | fs.Denied | fs.F
 	}
 }
 
-// ReadDir is the names of the entries of the directory at path, sorted by
-// name.
 func ReadDir(m Memory, path string) []string fails fs.NotFound | fs.Denied | fs.Failed {
 	let names = sync.Modify(m.tree, func(t Map[string, entry]) (Option[[]string], Map[string, entry]) {
 		match find(t, path) {
@@ -157,9 +86,6 @@ func ReadDir(m Memory, path string) []string fails fs.NotFound | fs.Denied | fs.
 	}
 }
 
-// Stat describes the file at path: its last element, its size (0 for a
-// directory), whether it is a directory, and its permission bits. It
-// reads the file as ReadFile does, so a Stat after appends joins them.
 func Stat(m Memory, path string) fs.Info fails fs.NotFound | fs.Denied | fs.Failed {
 	match read(m, path) {
 	case NoParent, Free:
@@ -172,31 +98,23 @@ func Stat(m Memory, path string) fs.Info fails fs.NotFound | fs.Denied | fs.Fail
 	}
 }
 
-// Lstat is Stat: Memory has no symbolic links.
 func Lstat(m Memory, path string) fs.Info fails fs.NotFound | fs.Denied | fs.Failed {
 	try m.Stat(path)
 }
 
-// WriteFile makes the file at path hold text. A new file has mode
-// fs.Shared(); a file that was there keeps its mode.
 func WriteFile(m Memory, path string, text string) fails fs.NotFound | fs.Denied | fs.Failed {
 	try raise(sync.Modify(m.tree, func(t Map[string, entry]) (outcome, Map[string, entry]) { write(t, path, text, -1, false) }))
 }
 
-// WriteFileMode is WriteFile, but the file at path gets exactly mode.
 func WriteFileMode(m Memory, path string, text string, mode fs.Mode) fails fs.NotFound | fs.Denied | fs.Failed {
 	let perm = fs.Perm(mode)
 	try raise(sync.Modify(m.tree, func(t Map[string, entry]) (outcome, Map[string, entry]) { write(t, path, text, perm, false) }))
 }
 
-// AppendFile adds text at the end of the file at path, and makes the file,
-// with mode fs.Shared(), when there is none.
 func AppendFile(m Memory, path string, text string) fails fs.NotFound | fs.Denied | fs.Failed {
 	try raise(sync.Modify(m.tree, func(t Map[string, entry]) (outcome, Map[string, entry]) { write(t, path, text, -1, true) }))
 }
 
-// Mkdir makes the one directory path with exactly mode when nothing is
-// there, and fails fs.Exists when something is.
 func Mkdir(m Memory, path string, mode fs.Mode) fails fs.NotFound | fs.Denied | fs.Failed | fs.Exists {
 	let perm = fs.Perm(mode)
 	let made = sync.Modify(m.tree, func(t Map[string, entry]) (outcome, Map[string, entry]) {
@@ -223,21 +141,16 @@ func Mkdir(m Memory, path string, mode fs.Mode) fails fs.NotFound | fs.Denied | 
 	try raise(made)
 }
 
-// MkdirAll makes the directory path and each missing parent, with mode
-// fs.SharedDir(). A directory that is there already is no failure.
 func MkdirAll(m Memory, path string) fails fs.Denied | fs.Failed {
 	let perm = fs.Perm(fs.SharedDir())
 	try raiseFailed(sync.Modify(m.tree, func(t Map[string, entry]) (outcome, Map[string, entry]) { mkdirAll(t, path, perm) }))
 }
 
-// MkdirAllMode is MkdirAll, but each directory it makes gets exactly mode.
-// A directory that is there keeps its mode.
 func MkdirAllMode(m Memory, path string, mode fs.Mode) fails fs.Denied | fs.Failed {
 	let perm = fs.Perm(mode)
 	try raiseFailed(sync.Modify(m.tree, func(t Map[string, entry]) (outcome, Map[string, entry]) { mkdirAll(t, path, perm) }))
 }
 
-// Chmod gives the file or directory at path exactly mode.
 func Chmod(m Memory, path string, mode fs.Mode) fails fs.NotFound | fs.Denied | fs.Failed {
 	let perm = fs.Perm(mode)
 	try raise(sync.Modify(m.tree, func(t Map[string, entry]) (outcome, Map[string, entry]) {
@@ -255,7 +168,6 @@ func Chmod(m Memory, path string, mode fs.Mode) fails fs.NotFound | fs.Denied | 
 	}))
 }
 
-// Remove removes the file, or the empty directory, at path.
 func Remove(m Memory, path string) fails fs.NotFound | fs.Denied | fs.Failed {
 	try raise(sync.Modify(m.tree, func(t Map[string, entry]) (outcome, Map[string, entry]) {
 		let c = filepath.Clean(path)
@@ -279,14 +191,6 @@ func Remove(m Memory, path string) fails fs.NotFound | fs.Denied | fs.Failed {
 	}))
 }
 
-// Rename moves the file or directory at from to to, and replaces a file at
-// to. A directory moves with everything in it. As on the host: an existing
-// directory at to is Failed "file exists"; a directory onto a file is
-// Failed "not a directory"; a directory into itself is Failed "invalid
-// argument"; a missing name is NotFound of from, or of to when from is
-// there; any other failure names from. A move that the host would make
-// between two volumes (NewVolumes) is CrossDevice instead, and moves
-// nothing.
 func Rename(m Memory, from string, to string) fails fs.NotFound | fs.Denied | fs.Failed | fs.CrossDevice {
 	let apart = volumeOf(m.mounts, filepath.Clean(from)) != volumeOf(m.mounts, filepath.Clean(to))
 	try raise(sync.Modify(m.tree, func(t Map[string, entry]) (outcome, Map[string, entry]) {
@@ -307,9 +211,6 @@ func Rename(m Memory, from string, to string) fails fs.NotFound | fs.Denied | fs
 	}
 }
 
-// VolumesAreCrossDevice: in a Memory with a volume at "v", a Rename of a
-// file into it fails CrossDevice and leaves the file where it was, and a
-// Rename inside the volume moves it.
 law VolumesAreCrossDevice(text string) { volumesAreCrossDevice(text) }
 
 func volumesAreCrossDevice(text string) bool {
@@ -344,8 +245,6 @@ func volumesAreCrossDevice(text string) bool {
 	crossed && kept == text && moved == text
 }
 
-// CopiesShare: a copy of a Memory is the same tree, so a write
-// through the copy is read through the original.
 law CopiesShare(path string, text string) {
 	let m = NewMemory()
 	let copy = m
@@ -360,8 +259,6 @@ law CopiesShare(path string, text string) {
 	try m.ReadFile(path) == text
 }
 
-// AppendConcatenates: after WriteFile(path, a) and AppendFile(path,
-// b) succeed, ReadFile(path) is a + b (fs.Writes, AppendConcatenates).
 law AppendConcatenates(path string, a string, b string) {
 	let m = NewMemory()
 	m.MkdirAll(filepath.Dir(path)) catch {
@@ -376,8 +273,6 @@ law AppendConcatenates(path string, a string, b string) {
 	try m.ReadFile(path) == a+b
 }
 
-// ModeIsKept: after WriteFileMode(path, text, fs.Private()) succeeds,
-// a later WriteFile and AppendFile keep the mode (fs.Writes, ModeIsKept).
 law ModeIsKept(path string, text string, more string) {
 	let m = NewMemory()
 	m.MkdirAll(filepath.Dir(path)) catch {
@@ -394,8 +289,6 @@ law ModeIsKept(path string, text string, more string) {
 	info.Perm == fs.Perm(fs.Private())
 }
 
-// read is look, but a file's appended parts are joined into its Text
-// first, and the join is kept: the next read of the file copies nothing.
 func read(m Memory, path string) place {
 	sync.Modify(m.tree, func(t Map[string, entry]) (place, Map[string, entry]) {
 		let at = find(t, path)
@@ -416,9 +309,6 @@ func read(m Memory, path string) place {
 	})
 }
 
-// joined is text and then the texts of more, in the order they were
-// appended. It walks the list in a loop, not by recursion, so a file of
-// many appends needs no deeper stack.
 func joined(text string, more parts) string {
 	let mut texts = []string{}
 	let mut at = more
@@ -435,12 +325,10 @@ func joined(text string, more parts) string {
 	text + strings.Join(slices.Reverse(texts), "")
 }
 
-// look is the place of path in m's tree.
 func look(m Memory, path string) place {
 	sync.Modify(m.tree, func(t Map[string, entry]) (place, Map[string, entry]) { (find(t, path), t) })
 }
 
-// raise fails with the failure o names, if any.
 func raise(o outcome) fails fs.NotFound | fs.Failed {
 	match o {
 	case Changed:
@@ -451,8 +339,6 @@ func raise(o outcome) fails fs.NotFound | fs.Failed {
 	}
 }
 
-// raiseFailed is raise for MkdirAll, whose row has no NotFound: mkdirAll
-// gives no Missing.
 func raiseFailed(o outcome) fails fs.Failed {
 	match o {
 	case Changed:
@@ -463,11 +349,8 @@ func raiseFailed(o outcome) fails fs.Failed {
 	}
 }
 
-// isRoot reports whether the cleaned path c is one of the two roots.
 func isRoot(c string) bool { c == "." || c == "/" }
 
-// ancestors are the directories above the cleaned path c, the top first,
-// with no root: "a/b/c" has "a" and "a/b".
 func ancestors(c string) []string {
 	let mut up = []string{}
 	let mut d = filepath.Dir(c)
@@ -478,7 +361,6 @@ func ancestors(c string) []string {
 	slices.Reverse(up)
 }
 
-// find is the place of path in t. The empty path is below nothing.
 func find(t Map[string, entry], path string) place {
 	if path == "" {
 		return NoParent
@@ -502,7 +384,6 @@ func find(t Map[string, entry], path string) place {
 	Free
 }
 
-// children are the names of the entries of the directory c in t, sorted.
 func children(t Map[string, entry], c string) []string {
 	let mut names = []string{}
 	for k, _ in t {
@@ -513,9 +394,6 @@ func children(t Map[string, entry], c string) []string {
 	slices.Sort(names)
 }
 
-// write gives the file at path text, or adds text at its end when add is
-// true. perm is the mode the file gets, or -1 to keep the mode of the file
-// that is there (fs.Shared() for a new file).
 func write(t Map[string, entry], path string, text string, perm int, add bool) (outcome, Map[string, entry]) {
 	let c = filepath.Clean(path)
 	let at = find(t, path)
@@ -542,7 +420,6 @@ func write(t Map[string, entry], path string, text string, perm int, add bool) (
 	}
 }
 
-// mkdirAll makes the directory path and each missing parent with perm.
 func mkdirAll(t Map[string, entry], path string, perm int) (outcome, Map[string, entry]) {
 	let at = find(t, path)
 	let mut u = t
@@ -571,15 +448,11 @@ func mkdirAll(t Map[string, entry], path string, perm int) (outcome, Map[string,
 	}
 }
 
-// renaming is the outcome of a move of from to to in t, with the host's
-// failures (Rename): Changed when move makes the move. It only reads t.
 func renaming(t Map[string, entry], from string, to string) outcome {
 	let f = filepath.Clean(from)
 	let g = filepath.Clean(to)
 	let source = find(t, from)
 	let target = find(t, to)
-	// Go's os.Rename refuses a directory at to before it renames, with the
-	// failure of from first.
 	match target {
 	case Taken as d:
 		if d.At.Dir {
@@ -597,8 +470,6 @@ func renaming(t Map[string, entry], from string, to string) outcome {
 		}
 	case NoParent, UnderFile, Free:
 	}
-	// Then the host: the directories of from, then those of to, then from
-	// itself.
 	match source {
 	case NoParent:
 		return Missing{Path: from}
@@ -642,8 +513,6 @@ func renaming(t Map[string, entry], from string, to string) outcome {
 	}
 }
 
-// move renames the entry f of t, and every entry under it, to g. f and g
-// are cleaned; f == g leaves t as it is.
 func move(t Map[string, entry], f string, g string) Map[string, entry] {
 	let mut moved = Map[string, entry]{}
 	for k, e in t {

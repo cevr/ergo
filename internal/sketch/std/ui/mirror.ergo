@@ -1,12 +1,7 @@
 import arena
 
-// Shape is a tree of Nodes as values: what a frame wrote, what a tree
-// holds, or what a host shows. Two shapes are the same screen when
-// SameShapes says so.
 type Shape[E] { Node Node[E], Kids []Shape[E] }
 
-// FrameShape is what f's last pass wrote, the children of the root; a
-// Same the pass skipped (UC-4) wrote the subtree it kept.
 func FrameShape[E](f mut Frame[E]) []Shape[E] { frameShapes(f, -1) }
 
 func frameShapes[E](f mut Frame[E], p int) []Shape[E] {
@@ -23,7 +18,6 @@ func frameShapes[E](f mut Frame[E], p int) []Shape[E] {
 	out
 }
 
-// TreeShape is what f's retained tree holds, the children of the root.
 func TreeShape[E](f mut Frame[E]) []Shape[E] { treeShapes(f, nodeAt(f, f.root).kids) }
 
 func treeShapes[E](f mut Frame[E], refs []arena.Ref[node[E]]) []Shape[E] {
@@ -35,7 +29,6 @@ func treeShapes[E](f mut Frame[E], refs []arena.Ref[node[E]]) []Shape[E] {
 	out
 }
 
-// SameShapes is whether a and b are the same nodes in the same order.
 func SameShapes[E comparable](a []Shape[E], b []Shape[E]) bool {
 	if len(a) != len(b) {
 		return false
@@ -48,30 +41,12 @@ func SameShapes[E comparable](a []Shape[E], b []Shape[E]) bool {
 	true
 }
 
-// Mirror is a host's copy of a tree, built only from patches: the model
-// of what every host shows. Its entries live in an arena, and a map from
-// each Id to its entry's Ref finds them; a node's children are a list
-// linked through the entries (first and last on the parent, next and prev
-// on each child), as a DOM's are. A read of an entry borrows it in place
-// and copies that entry only, an edit changes it in place, and an op
-// reads and writes a fixed number of entries, wherever its Before is
-// (FK11-g8, FK13-g2: a map of entries, read through *Mirror, was copied
-// whole at each read, and an Insert before a sibling scanned and rebuilt
-// the child list, so a Locate and a mount were quadratic in the screen).
-// reads counts the entries read or changed (MirrorReads). looks is the
-// host's table of looks (UG1): the defaults, then each Define's.
 type Mirror[E] { refs Map[Id[E], arena.Ref[mirrored[E]]], store arena.Of[mirrored[E]], root Id[E], reads int, looks []Looks }
 
 type mirrored[E] { node Node[E], parent Id[E], first Option[Id[E]], last Option[Id[E]], next Option[Id[E]], prev Option[Id[E]] }
 
-// BadPatch is the failure of an op that does not fit the mirror: an Id it
-// does not hold, an Insert of an Id it holds, a Before that is no child of
-// the parent, a Move to another parent, a Set that changes a node's kind
-// (a node keeps its Id only while its kind stays, so a host may keep one
-// widget per Id).
 type BadPatch { Why string }
 
-// NewMirror is the mirror of a tree with only its root.
 func NewMirror[E](root Id[E]) Mirror[E] {
 	let mut m = Mirror[E]{refs: Map[Id[E], arena.Ref[mirrored[E]]]{}, store: arena.New[mirrored[E]](), root: root, reads: 0, looks: defaultTable()}
 	let r = arena.Put(&m.store, mirrored[E]{node: BoxNode{Style: Plain()}, parent: root, first: None, last: None, next: None, prev: None})
@@ -79,12 +54,6 @@ func NewMirror[E](root Id[E]) Mirror[E] {
 	m
 }
 
-// Apply applies ops in order, all or nothing: when an op does not fit,
-// Apply undoes the ops before it, in reverse, and fails with BadPatch, so
-// the mirror is as it was before the patch (a typed failure never leaves
-// half a change, and a host can resync without guessing). A Remove takes
-// its subtree out of the map at once, so a later op of the patch cannot
-// name it, and frees its entries only when the whole patch fits.
 func Apply[E](m mut Mirror[E], ops []Op[E]) fails BadPatch {
 	let mut done = []undo[E]{}
 	for op in ops {
@@ -109,16 +78,10 @@ func Apply[E](m mut Mirror[E], ops []Op[E]) fails BadPatch {
 	}
 }
 
-// undo is how to take back one applied op: an Insert by forgetting its
-// node, a Move by putting the node back before the sibling it had, a
-// Remove by putting its subtree's entries back in the map and its node
-// back before the sibling it had, a Set by setting the node it had.
 type undo[E] = undoInsert{id Id[E]} | undoMove{id Id[E], before Option[Id[E]]} | undoRemove{id Id[E], before Option[Id[E]], dropped []dropped[E]} | undoSet{id Id[E], node Node[E]} | undoDefine{}
 
-// dropped is an entry a Remove took out of the map, not yet freed.
 type dropped[E] { id Id[E], ref arena.Ref[mirrored[E]] }
 
-// applyOp applies one op, and is how to take it back.
 func applyOp[E](m mut Mirror[E], op Op[E]) undo[E] fails BadPatch {
 	match op {
 	case Insert[E] as o:
@@ -170,7 +133,6 @@ func applyOp[E](m mut Mirror[E], op Op[E]) undo[E] fails BadPatch {
 	}
 }
 
-// checkLook fails when n names a look the mirror does not hold.
 func checkLook[E](m mut Mirror[E], n Node[E]) fails BadPatch {
 	let id = LookIdOf(n)
 	if id.n < 0 || id.n >= len(m.looks) {
@@ -178,14 +140,10 @@ func checkLook[E](m mut Mirror[E], n Node[E]) fails BadPatch {
 	}
 }
 
-// MirrorLooks is the host's table of looks, by LookId.
 func MirrorLooks[E](m mut Mirror[E]) []Looks { m.looks }
 
-// MirrorLookCount is how many looks the mirror holds, the defaults
-// included.
 func MirrorLookCount[E](m mut Mirror[E]) int { len(m.looks) }
 
-// rollBack takes back done, the last op first.
 func rollBack[E](m mut Mirror[E], done []undo[E]) {
 	for i in 0..len(done) {
 		match done[len(done)-1-i] {
@@ -235,7 +193,6 @@ func held[E](m mut Mirror[E], id Id[E]) arena.Ref[mirrored[E]] fails BadPatch {
 	}
 }
 
-// checkBefore fails when before names no child of parent, or names id.
 func checkBefore[E](m mut Mirror[E], parent Id[E], id Id[E], before Option[Id[E]]) fails BadPatch {
 	match before {
 	case Some[Id[E]] as b:
@@ -254,8 +211,6 @@ func checkBefore[E](m mut Mirror[E], parent Id[E], id Id[E], before Option[Id[E]
 	}
 }
 
-// attachAt puts id, which no list holds, in front of before in pr's children,
-// or last for None.
 func attachAt[E](m mut Mirror[E], pr arena.Ref[mirrored[E]], id Id[E], before Option[Id[E]]) {
 	let mut prev Option[Id[E]] = None
 	match before {
@@ -280,7 +235,6 @@ func attachAt[E](m mut Mirror[E], pr arena.Ref[mirrored[E]], id Id[E], before Op
 	})
 }
 
-// detach takes the child r out of pr's children.
 func detach[E](m mut Mirror[E], pr arena.Ref[mirrored[E]], r arena.Ref[mirrored[E]]) {
 	let e = entry(m, r)
 	match e.prev {
@@ -305,8 +259,6 @@ func detach[E](m mut Mirror[E], pr arena.Ref[mirrored[E]], r arena.Ref[mirrored[
 	})
 }
 
-// edit changes the entry r names in place; every Ref the map holds is
-// live.
 func edit[E](m mut Mirror[E], r arena.Ref[mirrored[E]], f func(n mut mirrored[E])) {
 	m.reads = m.reads + 1
 	arena.Update(&m.store, r, f) catch {
@@ -315,14 +267,12 @@ func edit[E](m mut Mirror[E], r arena.Ref[mirrored[E]], f func(n mut mirrored[E]
 	}
 }
 
-// entry is a copy of the entry r names.
 func entry[E](m mut Mirror[E], r arena.Ref[mirrored[E]]) mirrored[E] {
 	let mut out = mirrored[E]{node: BoxNode{Style: Plain()}, parent: m.root, first: None, last: None, next: None, prev: None}
 	edit(m, r, func(n mut mirrored[E]) { out = *n })
 	out
 }
 
-// refOf is the Ref of an Id a link names; a list holds only held Ids.
 func refOf[E](m mut Mirror[E], id Id[E]) arena.Ref[mirrored[E]] {
 	match m.refs.Get(id) {
 	case Some[arena.Ref[mirrored[E]]] as r:
@@ -332,7 +282,6 @@ func refOf[E](m mut Mirror[E], id Id[E]) arena.Ref[mirrored[E]] {
 	}
 }
 
-// entryOf is the entry id names, None for an Id m does not hold.
 func entryOf[E](m mut Mirror[E], id Id[E]) Option[mirrored[E]] {
 	match m.refs.Get(id) {
 	case Some[arena.Ref[mirrored[E]]] as r:
@@ -342,7 +291,6 @@ func entryOf[E](m mut Mirror[E], id Id[E]) Option[mirrored[E]] {
 	}
 }
 
-// childIds is the children of the entry e, in order: one read per child.
 func childIds[E](m mut Mirror[E], e mirrored[E]) []Id[E] {
 	let mut out = []Id[E]{}
 	let mut at = e.first
@@ -357,8 +305,6 @@ func childIds[E](m mut Mirror[E], e mirrored[E]) []Id[E] {
 	}
 }
 
-// dropTree takes the subtree of id out of the map, and is its entries, which
-// stay in the store until the patch fits.
 func dropTree[E](m mut Mirror[E], id Id[E], acc []dropped[E]) []dropped[E] {
 	let r = refOf(m, id)
 	let mut out = acc.Append(dropped[E]{id: id, ref: r})
@@ -369,7 +315,6 @@ func dropTree[E](m mut Mirror[E], id Id[E], acc []dropped[E]) []dropped[E] {
 	out
 }
 
-// MirrorShape is what m shows, the children of the root.
 func MirrorShape[E](m mut Mirror[E]) []Shape[E] {
 	match entryOf(m, m.root) {
 	case Some[mirrored[E]] as r:
@@ -391,21 +336,10 @@ func mirrorShapes[E](m mut Mirror[E], ids []Id[E]) []Shape[E] {
 	out
 }
 
-// Held is the number of nodes m holds, its root included.
 func Held[E](m mut Mirror[E]) int { len(m.refs) }
 
-// MirrorReads is the number of entries m has read or changed since it was
-// made: the work of its patches and its lookups, counted. An op reads a
-// fixed number; a Locate reads each node once.
 func MirrorReads[E](m mut Mirror[E]) int { m.reads }
 
-// MirrorWorkIsLinear (FK11-g8, FK13-g2): a mount of k, 2k and 4k keyed
-// rows of a column (the composer inserts each row before the one after
-// it) reads a mirror entry count linear in the rows, so the step from 2k
-// to 4k is twice the step from k to 2k; and a Locate on a mounted screen
-// reads each node once, Held in all, whatever the locator finds. A read
-// that copied the whole store, or a Before that scanned the child list,
-// would count more.
 law MirrorWorkIsLinear(n int, seed int) {
 	let k = (n%40+40)%40 + 1
 	let mut reads = []int{}
@@ -437,8 +371,6 @@ law MirrorWorkIsLinear(n int, seed int) {
 	reads[2]-reads[1] == 2*(reads[1]-reads[0])
 }
 
-// badPatchView is the law's view: columns of keyed text rows, keys from
-// cols. (a law's helper)
 func badPatchView(f mut Frame[int], cols [][]int) {
 	for c in cols {
 		Column(f, Plain()) {
@@ -449,10 +381,6 @@ func badPatchView(f mut Frame[int], cols [][]int) {
 	}
 }
 
-// badPatchRejected is whether the patch good then bad fails with
-// BadPatch on a mirror of root that applied base, and leaves it as it was:
-// the same screen and the same held nodes, and good then applies to it as
-// to a mirror that never saw the failed patch. (a law's helper)
 func badPatchRejected(root Id[int], base []Op[int], good []Op[int], bad Op[int]) bool {
 	let mut m = NewMirror[int](root)
 	Apply(&m, base) catch {
@@ -485,7 +413,6 @@ func badPatchRejected(root Id[int], base []Op[int], good []Op[int], bad Op[int])
 	SameShapes(MirrorShape(&m), MirrorShape(&w)) && Held(&m) == Held(&w)
 }
 
-// insertsUnder is the Inserts of ops whose parent is p. (a law's helper)
 func insertsUnder(ops []Op[int], p Id[int]) []Insert[int] {
 	let mut out = []Insert[int]{}
 	for op in ops {
@@ -500,7 +427,6 @@ func insertsUnder(ops []Op[int], p Id[int]) []Insert[int] {
 	out
 }
 
-// insertsOf is the Inserts of ops of a text node that says text. (a law's helper)
 func insertsOf(ops []Op[int], text string) []Insert[int] {
 	let mut out = []Insert[int]{}
 	for op in ops {
@@ -515,16 +441,6 @@ func insertsOf(ops []Op[int], text string) []Insert[int] {
 	out
 }
 
-// MirrorRejectsBadPatches (FK11-g8 follow-up): over drawn screens of
-// three columns of rows and a second pass that adds rows, each op that
-// does not fit the mirror the first pass built fails with BadPatch: an
-// Insert of an Id it holds, an Insert under or a Set, Move or Remove of
-// an Id it does not hold, an Insert or Move whose Before is itself, a node
-// it does not hold or a child of another column, a Move to another
-// column, a Remove of the root, and a Set that changes a node's kind. A
-// patch is all or nothing: each bad op comes after valid ones in its
-// patch (a Set, a Move, an Insert, a Remove of a row and of a whole
-// column), and the failed patch leaves the mirror as it was.
 law MirrorRejectsBadPatches(a int, b int) {
 	let na = (a%5+5)%5 + 1
 	let nb = (b%5+5)%5 + 1
@@ -565,8 +481,6 @@ law MirrorRejectsBadPatches(a int, b int) {
 	}
 	let text = TextNode{Value: "x", Style: Plain()}
 	let box = BoxNode{Style: Plain()}
-	// The valid ops before each bad one: a Set, a Move, an Insert, and a
-	// Remove of a row and of a whole column.
 	let good = []Op[int]{
 		Set[int]{Id: other.Id, Node: TextNode{Value: "changed", Style: Plain()}},
 		Move[int]{Id: other.Id, Parent: rc, Before: None},
@@ -594,7 +508,6 @@ law MirrorRejectsBadPatches(a int, b int) {
 			return false
 		}
 	}
-	// The second pass fits.
 	let mut m = NewMirror[int](root)
 	Apply(&m, first) catch {
 	case BadPatch:

@@ -3,35 +3,12 @@ import time
 import actor
 import sync
 
-// Zones, pointer capture, announcements and edge scrolling (H5g, stdlib.md
-// UI 22). A pure view cannot read boxes: the host has them. So the host
-// hit-tests and names, with a pointer event, the topmost zone under the
-// pointer and that zone's box; the composer turns the zone into the keys
-// of the zones from the Area down to it, and the pointer into its offset
-// in the zone's box. Drag and drop itself is a machine of a program's
-// (examples/kit/drag), not std's.
-
-// Zone is a container that marks its body with key for the pointer events
-// of the Area around it: an event over it carries, in PointerEvent.Zone,
-// the keys of the zones from the Area down to it, its box and the
-// pointer's offset in that box.
 func Zone[E, F, R](f mut Frame[E], key Key, style Style, body func() fails F needs R, at CallSite) fails F needs R {
 	try open(f, ZoneNode{Key: key, Style: style}, body, at)
 }
 
-// ZoneHit is the zone under a pointer: the keys of the zones from the Area
-// down to it (Path, its own key last), its box in the Area's box, and the
-// pointer's offset from the zone box's top left corner.
 type ZoneHit { Path []Key, Box Rect, X float64, Y float64 }
 
-// ZoneHitNamesItsPath (H5g): an Area over drawn columns of drawn cards,
-// each column and each card a Zone (a card's inside a Box that is not
-// one), and a Zone outside the Area. A pointer event the host sends over
-// a drawn zone, with a drawn box and position, reaches the Area's function
-// with the keys of the zones from the Area down to that zone, its box and
-// the pointer's offset in it; over no zone, over a node that is not a
-// zone, over the Zone outside the Area, or over a card a pass removed, it
-// carries none.
 law ZoneHitNamesItsPath(seed int, n int) {
 	let m = time.NewManual(0)
 	with context { Scheduler: m } {
@@ -39,7 +16,6 @@ law ZoneHitNamesItsPath(seed int, n int) {
 	}
 }
 
-// sameHit is whether two zone hits are equal, path by path.
 func sameHit(a Option[ZoneHit], b Option[ZoneHit]) bool {
 	match a {
 	case Some[ZoneHit] as x:
@@ -67,7 +43,6 @@ func sameHit(a Option[ZoneHit], b Option[ZoneHit]) bool {
 	}
 }
 
-// foundId is the node label finds; the laws name only nodes on the screen.
 func foundId[S, D, F](h mut TestHost[S, int, D, F], label string) Id[int] {
 	match Find(h, label) {
 	case Some[Id[int]] as id:
@@ -108,7 +83,6 @@ func zoneFollows(seed int, n int, m time.Manual) bool needs Scheduler {
 			for c in 0..ncols {
 				Zone(f, ByInt(c), Plain()) {
 					Text(f, "col \(c)")
-					// A pass at state 1 drops column 0's cards.
 					let shown = if s == 1 && c == 0 { 0 } else { cards[c] }
 					for k in 0..shown {
 						Box(f, Plain()) {
@@ -139,7 +113,6 @@ func zoneFollows(seed int, n int, m time.Manual) bool needs Scheduler {
 			}
 		}
 		let box = Rect{X: Length(float64(draw(&r, 50))), Y: Length(float64(draw(&r, 50))), W: 40, H: 20}
-		// A host sends a Zone of its own, which the composer replaces.
 		let p = PointerEvent{Pointer: MousePointer, Phase: Moved, X: float64(draw(&r, 100)), Y: float64(draw(&r, 100)), Zone: Some{Value: ZoneHit{Path: []Key{ByInt(-2)}, Box: box, X: 0.0, Y: 0.0}}}
 		let c = draw(&r, ncols)
 		let k = draw(&r, cards[c])
@@ -162,7 +135,6 @@ func zoneFollows(seed int, n int, m time.Manual) bool needs Scheduler {
 		case 3:
 			over = Some{Value: foundId(&h, "col \(c)")}
 		case 4:
-			// Card 0-0, which the drop at the second event removes.
 			over = Some{Value: gone}
 			if StateOf(&h) != 1 {
 				want = Some{Value: ZoneHit{..hit.Value, Path: []Key{ByInt(0), ByText("0-0")}}}
@@ -189,12 +161,8 @@ func zoneFollows(seed int, n int, m time.Manual) bool needs Scheduler {
 	true
 }
 
-// ZoneBox is the host's hit test of a pointer event: the topmost zone
-// under the pointer and its box in the Area's box.
 type ZoneBox[E] { Id Id[E], Box Rect }
 
-// zoneHit is the ZoneHit of over for a pointer at p in the Area area:
-// None when over names no zone f holds, or one that is not under area.
 func zoneHit[E](f mut Frame[E], area Id[E], over ZoneBox[E], p PointerEvent) Option[ZoneHit] {
 	if !arena.Has(f.nodes, area.ref) || !arena.Has(f.nodes, over.Id.ref) {
 		return None
@@ -212,9 +180,6 @@ func zoneHit[E](f mut Frame[E], area Id[E], over ZoneBox[E], p PointerEvent) Opt
 	}
 }
 
-// zonePath is the keys of the zones on the way from r (not counted) down
-// to target, target's last; None when target is not under r. It visits
-// r's subtree in order, so its work is at most that subtree's size.
 func zonePath[E](f mut Frame[E], r arena.Ref[node[E]], target arena.Ref[node[E]]) Option[[]Key] {
 	for i in 0..kidCount(f, r) {
 		let k = kidAt(f, r, i)
@@ -239,7 +204,6 @@ func zonePath[E](f mut Frame[E], r arena.Ref[node[E]], target arena.Ref[node[E]]
 	None
 }
 
-// zoneKey is the key of the zone r, None for a node that is not one.
 func zoneKey[E](f mut Frame[E], r arena.Ref[node[E]]) Option[Key] {
 	let mut out Option[Key] = None
 	change(f, r, func(n mut node[E]) {
@@ -252,23 +216,10 @@ func zoneKey[E](f mut Frame[E], r arena.Ref[node[E]]) Option[Key] {
 	out
 }
 
-// Announce writes text to the host's live region: the host says each new
-// text once, politely (after what it is saying), as the web's aria-live
-// "polite" region does. An empty text says nothing. A pass that writes
-// the same text as the last one says nothing again.
 func Announce[E](f mut Frame[E], text string, at CallSite) {
 	let _ = put(f, LiveNode{Text: text}, None, None, at)
 }
 
-// AnnounceSaysEachNewText (H5g): a view whose live region shows a drawn
-// text of the state (none at one state), over drawn states: the host says
-// the text of each pass after the first that changed it or wrote the
-// region anew, unless it is empty, and nothing for a pass that left it as
-// it was. The region is a Status to a locator. The text shown is the
-// state's plus a shift the view reads from a cell outside the actor; a
-// step is a key, a signal sent to the actor and a Settle, or a new shift
-// and a Redraw, which no event announces, so only Redraw's pass writes it
-// (FK11-g5; FK2-g2: Settle draws only a state the actor committed).
 law AnnounceSaysEachNewText(seed int, steps int) {
 	let m = time.NewManual(0)
 	with context { Scheduler: m } {
@@ -295,7 +246,6 @@ func announceFollows(seed int, steps int, m time.Manual) bool needs Scheduler {
 			None
 		})
 		Text(f, "at \(s)")
-		// At text 5 there is no live region, so the next text's is new.
 		if shown != 5 {
 			Announce(f, texts[shown])
 		}
@@ -332,7 +282,6 @@ func announceFollows(seed int, steps int, m time.Manual) bool needs Scheduler {
 			}
 		}
 		let k = (StateOf(&h) + shift.Get()) % 6
-		// prev is the region's text, None while there is no region.
 		if k == 5 {
 			prev = None
 		} else {
@@ -358,12 +307,6 @@ func announceFollows(seed int, steps int, m time.Manual) bool needs Scheduler {
 	true
 }
 
-// EdgeScroll is the offset a host gives a Scroll while a captured pointer
-// is near one of its edges: at y in a viewport of height over content of
-// height content, offset by moves toward the edge the pointer is within
-// edge of (step per frame, more the nearer the edge), and stays inside
-// [0, content - height]. In the middle, or with nothing to scroll, it is
-// offset itself.
 func EdgeScroll(offset Length, height Length, content Length, y Length, edge Length, step Length) Length {
 	let most = if content > height { content - height } else { Length(0.0) }
 	let at = if offset > most { most } else if offset < Length(0.0) { Length(0.0) } else { offset }
@@ -382,11 +325,6 @@ func EdgeScroll(offset Length, height Length, content Length, y Length, edge Len
 	next
 }
 
-// EdgeScrollStaysInRange (H5g): for drawn offsets, viewports, contents,
-// pointer positions (inside and outside the viewport), edges and steps,
-// EdgeScroll stays inside [0, content - height]; within edge of the top
-// it moves up (or stays at 0), within edge of the bottom down (or stays
-// at the end), and in the middle it only clamps.
 law EdgeScrollStaysInRange(o int, hh int, c int, yy int, e int, st int) {
 	let height = Length(float64(posMod(hh, 500) + 1))
 	let content = Length(float64(posMod(c, 2000)))
@@ -409,25 +347,13 @@ law EdgeScrollStaysInRange(o int, hh int, c int, yy int, e int, st int) {
 	next == at
 }
 
-// posMod is x in [0, m), for any int x.
 func posMod(x int, m int) int { (x%m + m) % m }
 
-// EdgeBand is how near an edge of a Scroll a held pointer starts it
-// scrolling, and EdgeStep how far it scrolls a frame at the edge itself
-// (EdgeScroll's edge and step), in device-independent pixels: what a host
-// uses, and TestHost does.
 let EdgeBand = Length(32.0)
 let EdgeStep = Length(16.0)
 
-// edgeList is the list an Area that holds the pointer scrolls at its
-// edges: the list's node, its viewport and its content's height.
 type edgeList[E] { id Id[E], view Viewport, content Length }
 
-// edgeListIn is the first Rows list inside the Area area, in the order
-// the view wrote them, with a viewport a host reported (a height above
-// 0); None for none. The Area's box is the list's viewport: the pointer's
-// y in the Area is its y in the viewport, as when an Area holds a list
-// whose rows are its zones.
 func edgeListIn[E](f mut Frame[E], area Id[E]) Option[edgeList[E]] {
 	let n = f.nodes.Get(area.ref) catch {
 	case arena.Stale:
@@ -441,7 +367,6 @@ func edgeListIn[E](f mut Frame[E], area Id[E]) Option[edgeList[E]] {
 	}
 }
 
-// firstList is the first Rows list under r with a reported viewport.
 func firstList[E](f mut Frame[E], r arena.Ref[node[E]]) Option[edgeList[E]] {
 	for k in kidsOf(f, r) {
 		let n = f.nodes.Get(k) catch {
@@ -450,7 +375,6 @@ func firstList[E](f mut Frame[E], r arena.Ref[node[E]]) Option[edgeList[E]] {
 		}
 		match n.node {
 		case RowsNode as x:
-			// The cell holds the viewport the host last reported.
 			match n.binds {
 			case Some[bound[E]] as d:
 				match cellOf(f, d.Value.owner, d.Value.id) {

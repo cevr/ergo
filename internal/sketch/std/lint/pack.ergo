@@ -1,10 +1,5 @@
-// A pack: its rules, what each reports, and the manifest that describes
-// them to `ergo lint` without starting the pack.
-
 import json
 
-// Severity is a diagnostic severity. Off is valid only in configuration:
-// it turns a rule off rather than describing a finding.
 type Severity = Off | Error | Warning | Information | Hint
 
 type Off {}
@@ -13,7 +8,6 @@ type Warning {}
 type Information {}
 type Hint {}
 
-// ParseSeverity and Wire are Severity's by-name codec pair.
 func ParseSeverity(name string) Severity fails UnknownKind {
 	match name {
 	case "off":
@@ -31,7 +25,6 @@ func ParseSeverity(name string) Severity fails UnknownKind {
 	}
 }
 
-// Wire is the name of s.
 func Wire(s Severity) string {
 	match s {
 	case Off:
@@ -47,7 +40,6 @@ func Wire(s Severity) string {
 	}
 }
 
-// OptionType is the type of a rule option's value.
 type OptionType = StringOption | BooleanOption | IntegerOption | StringListOption
 
 type StringOption {}
@@ -55,7 +47,6 @@ type BooleanOption {}
 type IntegerOption {}
 type StringListOption {}
 
-// ParseOptionType and Wire are OptionType's by-name codec pair.
 func ParseOptionType(name string) OptionType fails UnknownKind {
 	match name {
 	case "string":
@@ -71,7 +62,6 @@ func ParseOptionType(name string) OptionType fails UnknownKind {
 	}
 }
 
-// Wire is the name of t.
 func Wire(t OptionType) string {
 	match t {
 	case StringOption:
@@ -85,33 +75,18 @@ func Wire(t OptionType) string {
 	}
 }
 
-// OptionSpec declares one rule option. Enum restricts a string or a
-// string list. A required option has no default.
 type OptionSpec { Name string, Type OptionType, Description string, Required bool, Enum []string, Default Option[json.Value] }
 
-// RuleFailed is the failure of a rule: Reason is the runner's text for it.
-// A failed rule reports no finding, and the run is not complete.
 type RuleFailed { Reason string }
 
-// Related is a secondary place that supports a finding.
 type Related { Message string, Span Span }
 
-// Edit replaces the source text at Span with NewText; an empty span
-// inserts.
 type Edit { Span Span, NewText string }
 
-// Suggestion proposes replacing source text. The runner shows it and never
-// applies it.
 type Suggestion { Message string, Edits []Edit }
 
-// Finding is one thing a rule reports. The runner gives it the rule's
-// identity and its configured severity: a rule chooses neither.
 type Finding { Message string, Span Span, Related []Related, Suggestions []Suggestion }
 
-// Rule is one rule of a pack. Name is local to the pack; its identity is
-// namespace/name. Check reads the snapshot and the rule's options, which
-// the runner has validated against Options and completed with their
-// defaults, and gives the findings in the order it found them.
 type Rule {
 	Name            string,
 	Version         string,
@@ -122,19 +97,12 @@ type Rule {
 	Check           func(s Snapshot, options json.Value) []Finding fails RuleFailed,
 }
 
-// RuleConfig is a preset's setting of one rule: a severity, options, or
-// both.
 type RuleConfig { Severity Option[Severity], Options Option[json.Value] }
 
-// Preset is a named set of settings for the pack's own rules, by local
-// rule name, that a configuration extends.
 type Preset { Name string, Description string, Rules Map[string, RuleConfig] }
 
-// Pack is a namespaced, versioned set of rules that ship together.
-// FactVersions are the fact schema versions it reads.
 type Pack { Namespace string, Version string, Description string, FactVersions []int, Rules []Rule, Presets []Preset }
 
-// RuleNamed is the rule of p called name, if p has one.
 func RuleNamed(p Pack, name string) Option[Rule] {
 	for r in p.Rules {
 		if r.Name == name {
@@ -144,11 +112,6 @@ func RuleNamed(p Pack, name string) Option[Rule] {
 	None
 }
 
-// OptionsOf reads a rule's options as T, a record of the rule's options
-// whose fields are named as the options are (an option "allow" is a field
-// Allow). An optional option with no default is a json.Optional field.
-// Options the codec cannot read (past its depth or size) fail with the
-// codec's reason; options of another form than T fail as such.
 func OptionsOf[T wire](options json.Value) T fails RuleFailed needs wired[T] {
 	let text = json.Encode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, options)
 	json.Decode(json.Codec[T]{MaxBytes: 0, MaxDepth: 0}, text) catch {
@@ -159,7 +122,6 @@ func OptionsOf[T wire](options json.Value) T fails RuleFailed needs wired[T] {
 	}
 }
 
-// ManifestVersion is the version of the manifest format.
 let ManifestVersion = 1
 
 type wireFactSchema { Name string, Versions []int }
@@ -208,10 +170,6 @@ func present[T](o Option[T]) json.Optional[T] {
 	}
 }
 
-// Manifest is the manifest of p, whose built program is at executable
-// (relative to the manifest's folder): the JSON text `ergo lint` reads to
-// select and configure p's rules without starting it. The Go SDK's
-// Pack.Manifest writes the same document.
 func Manifest(p Pack, executable string) string {
 	let mut rules = []wireManifestRule{}
 	for r in p.Rules {

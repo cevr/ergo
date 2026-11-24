@@ -1,32 +1,11 @@
-// Package mcp is a server of the Model Context Protocol (AP2): JSON-RPC
-// 2.0 messages, one per line, over a Transport. It answers initialize,
-// ping, tools/list and tools/call; a notification gets no answer. A
-// program gives its tools as values (a name, a description, the JSON
-// schema of the arguments, and Call) and binds the transport in its
-// cmd/<name>/main.ergo: mcp/stdio for a client that starts the program,
-// mcp/memory in tests. It moved from modules/mcp into std (wf10 MCP0).
-//
-// The protocol's two kinds of failure stay apart, as the specification
-// asks: a request the server cannot take (a malformed message, an unknown
-// method, an unknown tool) is a JSON-RPC error; a tool that ran and
-// failed (ToolError) is a result whose isError is true, which the model
-// reads.
-
 import json
 import jsonschema
 import strings
 
-// Transport carries the messages of a session: each message the client
-// sent, one at a time, and the answers the server sends.
 type Transport {
-	// Messages is the messages the client sends, in order, until the
-	// session ends. A break stops the read.
 	Messages() Seq[string],
-	// Send sends one message to the client.
 	Send(message string),
 
-	// StopsWhenAsked: a break out of Messages ends the read; the
-	// sequence yields nothing after its consumer asked it to stop.
 	law StopsWhenAsked() {
 		let mut n = 0
 		for _ in Messages() {
@@ -37,15 +16,10 @@ type Transport {
 	},
 }
 
-// ToolError is a tool that ran and failed: the model reads Message.
 type ToolError { Message string }
 
-// UnknownTool is a call of a tool the server does not have.
 type UnknownTool { Name string }
 
-// Tool is one tool: its name, what it does (the model reads it), the
-// JSON schema of its arguments, and Call, which takes the arguments and
-// gives the result as JSON.
 type Tool {
 	Name        string,
 	Description string,
@@ -53,27 +27,17 @@ type Tool {
 	Call        func(arguments json.Value) json.Value fails ToolError,
 }
 
-// Server is a program's server: its name and version, which initialize
-// gives, and its tools, in the order tools/list lists them.
 type Server { Name string, Version string, Tools []Tool }
 
-// Version is the protocol version this server speaks.
 let Version = "2025-06-18"
 
-// Answer is what the server does with one message: answer it with a
-// result (JSON text), refuse it with a JSON-RPC error, or say nothing
-// (a notification).
 type Answer = Answered{ID json.Value, Result string} | Refused{ID json.Value, Code int, Message string} | Silent{}
 
-// The JSON-RPC 2.0 error codes the server gives.
 let ParseError = -32700
 let InvalidRequest = -32600
 let MethodNotFound = -32601
 let InvalidParams = -32602
 
-// Conforms is whether v is an instance of schema, by std jsonschema (wf10
-// JS0); a schema that is no jsonschema.Schema (a read keyword of another
-// kind, a $ref out of the document) fits nothing.
 func Conforms(schema json.Value, v json.Value) bool {
 	let s = jsonschema.Of(schema) catch {
 	case jsonschema.Invalid:
@@ -82,10 +46,8 @@ func Conforms(schema json.Value, v json.Value) bool {
 	jsonschema.Conforms(s, v)
 }
 
-// valueCodec is the codec of an untyped JSON value.
 func valueCodec() json.Codec[json.Value] { json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0} }
 
-// Field is the member key of v, when v is an object that has one.
 func Field(v json.Value, key string) Option[json.Value] {
 	match v {
 	case json.Object as o:
@@ -100,7 +62,6 @@ func Field(v json.Value, key string) Option[json.Value] {
 	}
 }
 
-// text is v's string, when v is a JSON string.
 func text(v Option[json.Value]) Option[string] {
 	match v {
 	case Some[json.Value] as s:
@@ -115,7 +76,6 @@ func text(v Option[json.Value]) Option[string] {
 	}
 }
 
-// Call calls the tool name of s with arguments.
 func Call(s Server, name string, arguments json.Value) json.Value fails ToolError | UnknownTool {
 	for t in s.Tools {
 		if t.Name == name {
@@ -125,31 +85,22 @@ func Call(s Server, name string, arguments json.Value) json.Value fails ToolErro
 	UnknownTool{Name: name}
 }
 
-// Info is the server's name and version, as initialize gives them.
 type Info { Name string, Version string }
 
-// Capabilities is what the server offers: tools, with no option.
 type Capabilities { Tools Empty }
 
-// Empty is a JSON object with no member.
 type Empty {}
 
-// Initialized is the result of initialize.
 type Initialized { ProtocolVersion string, Capabilities Capabilities, ServerInfo Info }
 
-// Listed is one tool in the result of tools/list.
 type Listed { Name string, Description string, InputSchema json.Value }
 
-// Listing is the result of tools/list.
 type Listing { Tools []Listed }
 
-// Content is one block of a tool's result: text.
 type Content { Type string, Text string }
 
-// Called is the result of tools/call.
 type Called { Content []Content, IsError bool }
 
-// List is the tools of s as tools/list gives them, in order.
 func List(s Server) []Listed {
 	let mut out = []Listed{}
 	for i in 0..len(s.Tools) {
@@ -159,7 +110,6 @@ func List(s Server) []Listed {
 	out
 }
 
-// Handle is what s does with message.
 func Handle(s Server, message string) Answer {
 	let v = json.Decode(valueCodec(), message) catch {
 	case _:
@@ -182,7 +132,6 @@ func Handle(s Server, message string) Answer {
 	case Some[json.Value] as i:
 		i.Value
 	case None:
-		// A notification: the client wants no answer.
 		return Silent
 	}
 	match method {
@@ -211,9 +160,6 @@ func Handle(s Server, message string) Answer {
 		case None:
 			json.Object{Members: []json.Member{}}
 		}
-		// Arguments that do not fit the tool's input schema are a request
-		// the server cannot take, as an unknown tool is: the tool never
-		// sees them.
 		for t in s.Tools {
 			if t.Name == name && !Conforms(t.Input, arguments) {
 				return Refused{ID: at, Code: InvalidParams, Message: "invalid params: the arguments do not fit the input schema of \(name)"}
@@ -231,14 +177,10 @@ func Handle(s Server, message string) Answer {
 	}
 }
 
-// The server's laws over generated sets of tools, beside Handle.
-
-// echo is a tool named name that gives its name back.
 func echo(name string) Tool {
 	Tool{Name: name, Description: "gives \(name)", Input: json.Object{Members: []json.Member{}}, Call: func(arguments json.Value) json.Value fails ToolError { json.Str{Value: name} }}
 }
 
-// serverOf is a server whose tools are named names, in order.
 func serverOf(names []string) Server {
 	let mut tools = []Tool{}
 	for n in names {
@@ -247,11 +189,8 @@ func serverOf(names []string) Server {
 	Server{Name: "laws", Version: "1", Tools: tools}
 }
 
-// quoted is s as a JSON string.
 func quoted(s string) string { json.Encode(json.Codec[string]{MaxBytes: 0, MaxDepth: 0}, s) }
 
-// ListNamesEveryTool: tools/list names every tool of the server, in its
-// order, each once.
 law ListNamesEveryTool(names []string) {
 	match Handle(serverOf(names), "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}") {
 	case Answered as a:
@@ -269,9 +208,6 @@ law ListNamesEveryTool(names []string) {
 	}
 }
 
-// UnknownToolIsATypedError: a call of a name that no tool has fails
-// UnknownTool, and the server answers it with the JSON-RPC error
-// "invalid params" that names it, not with a result.
 law UnknownToolIsATypedError(names []string, asked string) {
 	for n in names {
 		if n == asked {
@@ -291,10 +227,6 @@ law UnknownToolIsATypedError(names []string, asked string) {
 	failed && Handle(s, message) == Refused{ID: json.IntNumber(7), Code: InvalidParams, Message: "unknown tool: \(asked)"}
 }
 
-// ArgumentsOutsideTheSchemaAreRefused: tools/call with arguments that do
-// not fit the tool's input schema (here one that requires key) is the
-// JSON-RPC error "invalid params", and the tool does not run; arguments
-// that fit run it.
 law ArgumentsOutsideTheSchemaAreRefused(key string, keys []string) {
 	let schema = parsed("{\"type\":\"object\",\"required\":[" + quoted(key) + "]}")
 	let s = Server{Name: "laws", Version: "1", Tools: []Tool{Tool{Name: "t", Description: "t", Input: schema, Call: func(arguments json.Value) json.Value fails ToolError { json.Str{Value: "ran"} }}}}
@@ -315,7 +247,6 @@ law ArgumentsOutsideTheSchemaAreRefused(key string, keys []string) {
 	}
 }
 
-// parsed is the JSON value text spells, or null.
 func parsed(text string) json.Value {
 	json.Decode(valueCodec(), text) catch {
 	case _:
@@ -323,15 +254,12 @@ func parsed(text string) json.Value {
 	}
 }
 
-// called is the result of tools/call with one text block.
 func called(t string, isError bool) string {
 	json.Encode(json.Codec[Called]{MaxBytes: 0, MaxDepth: 0}, Called{Content: []Content{Content{Type: "text", Text: t}}, IsError: isError})
 }
 
-// Problem is a JSON-RPC error object.
 type Problem { Code int, Message string }
 
-// Line is the message of a, None for Silent.
 func Line(a Answer) Option[string] {
 	match a {
 	case Answered as r:
@@ -343,8 +271,6 @@ func Line(a Answer) Option[string] {
 	}
 }
 
-// Serve answers each message of t until the session ends, and is the
-// number of messages it read.
 func Serve(s Server, t Transport) int {
 	let mut n = 0
 	for message in t.Messages() {

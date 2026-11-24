@@ -1,51 +1,20 @@
-// Tree is the fs.Root of tests: a read-only tree of files, directories and
-// symbolic links in memory, below its root. A test builds one with
-// NewTree and binds `context { fs.Root: tree }`, or passes it where an
-// fs.Root is asked for, such as http.Files. Each operation resolves its
-// path as fs.Root states and as fs.HostRoot does on Linux (Go's os.Root):
-// element by element from the root, a link's target spliced in where the
-// link was, ".." removing the element before it, and Escapes for any step
-// past the root or a link whose target is absolute. lower
-// TestFSRootTreeAgreesWithHost holds that on generated trees and paths.
-// Tree differs from HostRoot in these ways only:
-//   - it never fails Denied (it keeps no mode but the two below);
-//   - a file has mode fs.Shared() (0o644) and a directory fs.SharedDir()
-//     (0o755), as the host gives under umask 022;
-//   - the Size of a directory is 0.
-//
-// Nothing is outside a Tree, so a path that would leave it has nothing to
-// find: the agreement property puts a file outside the host's root and
-// checks that no read gives its text.
-
 import filepath
 import fs
 import slices
 import strings
 
-// File is a file of a Tree at Path, relative to the root, holding Text.
 type File { Path string, Text string }
 
-// Dir is a directory of a Tree at Path.
 type Dir { Path string }
 
-// Link is a symbolic link of a Tree at Path whose target is Target, read
-// as the host reads a link: relative to the directory of Path, unless it
-// starts with "/".
 type Link { Path string, Target string }
 
-// Node is one entry of a Tree.
 type Node = File | Dir | Link
 
-// Tree is an fs.Root provider over nodes in memory, keyed by their path
-// below the root; "." is the root. NewTree is its one constructor.
 type Tree { nodes Map[string, Node] } implements fs.Root
 
-// maxLinks is the number of links one resolution follows, os.Root's.
 func maxLinks() int { 8 }
 
-// NewTree is the Tree of nodes, each at its Path (names joined by "/",
-// with no "." or ".." element), with every directory above a node made
-// too. A later node at a path replaces an earlier one.
 func NewTree(nodes []Node) Tree {
 	let mut t = Map[string, Node]{}
 	t["."] = Dir{Path: "."}
@@ -65,7 +34,6 @@ func NewTree(nodes []Node) Tree {
 	Tree{nodes: t}
 }
 
-// nodePath is the path of n.
 func nodePath(n Node) string {
 	match n {
 	case File as f:
@@ -77,7 +45,6 @@ func nodePath(n Node) string {
 	}
 }
 
-// ReadFile is the text of the file at path below the root.
 func ReadFile(t Tree, path string) string fails fs.NotFound | fs.Denied | fs.Failed | fs.Escapes {
 	match try resolve(t, path) {
 	case File as f:
@@ -87,8 +54,6 @@ func ReadFile(t Tree, path string) string fails fs.NotFound | fs.Denied | fs.Fai
 	}
 }
 
-// ReadDir is the names of the entries of the directory at path below the
-// root, sorted by name.
 func ReadDir(t Tree, path string) []string fails fs.NotFound | fs.Denied | fs.Failed | fs.Escapes {
 	match try resolve(t, path) {
 	case Dir as d:
@@ -104,8 +69,6 @@ func ReadDir(t Tree, path string) []string fails fs.NotFound | fs.Denied | fs.Fa
 	}
 }
 
-// Stat describes the file at path below the root, after links: its Name
-// is the last element of path as it was given.
 func Stat(t Tree, path string) fs.Info fails fs.NotFound | fs.Denied | fs.Failed | fs.Escapes {
 	let name = filepath.Base(path)
 	match try resolve(t, path) {
@@ -116,28 +79,20 @@ func Stat(t Tree, path string) fs.Info fails fs.NotFound | fs.Denied | fs.Failed
 	}
 }
 
-// Name is ".": a Tree was opened at no directory of a disk.
 func Name(_ Tree) string { "." }
 
-// parentOf is the key of the directory that holds the node at key k.
 func parentOf(k string) string {
 	let i = strings.LastIndex(k, "/")
 	if i < 0 { "." } else { strings.Slice(k, 0, i) }
 }
 
-// lastOf is the last name of the key k.
 func lastOf(k string) string {
 	let i = strings.LastIndex(k, "/")
 	if i < 0 { k } else { strings.Slice(k, i+1, len(k)) }
 }
 
-// elements is a path split as os.Root splits it: the names between runs
-// of "/", "." dropped except as the last name, and whether the path ends
-// in a "/".
 type elements { Names []string, Slash bool }
 
-// split is the elements of s. joined drops a last "." too, for a link's
-// target that more names follow.
 func split(s string, joined bool) elements {
 	let raw = strings.Split(s, "/")
 	let mut names = []string{}
@@ -159,8 +114,6 @@ func split(s string, joined bool) elements {
 	elements{Names: names, Slash: strings.HasSuffix(s, "/")}
 }
 
-// keyOf is the key of the node the names lead to from the root: the
-// names joined, or "." for none.
 func keyOf(names []string) string {
 	let mut key = ""
 	for n in names {
@@ -172,12 +125,6 @@ func keyOf(names []string) string {
 	if key == "" { "." } else { key }
 }
 
-// resolve is the file or directory path names below the root (never a
-// Link: a link is followed), walked as os.Root walks it (Go's
-// os/root_openat.go doInRoot): ".." removes itself and the name before
-// it and the walk starts again from the root, Escapes when there is no
-// name before it; a link's target replaces the link's name; a file with
-// a name after it, or a final "/", is Failed "not a directory".
 func resolve(t Tree, path string) Node fails fs.NotFound | fs.Failed | fs.Escapes {
 	if path == "" {
 		return fs.Failed{Path: path, Reason: "empty path"}

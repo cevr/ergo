@@ -1,16 +1,8 @@
 import strings
 import maps
 
-// Interner gives each distinct value of T one id, the id of its row: the
-// first Intern of a value puts it, and every later Intern of an equal
-// value returns the same id (Zig's InternPool, rustc's interners). Ids
-// compare where values would: two ids are equal exactly when their values
-// are. Values are never removed; for values that come and go, use
-// Counted.
 type Interner[T comparable] { ids Map[T, ID[T]], rows []T }
 
-// DistinctValuesDistinctIDs: two ids are equal exactly when their values
-// are.
 law DistinctValuesDistinctIDs(xs []int) {
 	let (_, ids, _, tids) = interned(xs)
 	let mut ok = true
@@ -22,11 +14,8 @@ law DistinctValuesDistinctIDs(xs []int) {
 	ok
 }
 
-// NewInterner is an interner of no values.
 func NewInterner[T comparable]() Interner[T] { Interner[T]{ids: Map[T, ID[T]]{}, rows: []T{}} }
 
-// Intern is the id of v: the id an equal value was given before, or a new
-// one.
 func Intern[T comparable](s mut Interner[T], v T) ID[T] {
 	match s.ids.Get(v) {
 	case Some[ID[T]] as id:
@@ -39,8 +28,6 @@ func Intern[T comparable](s mut Interner[T], v T) ID[T] {
 	}
 }
 
-// InternTwiceSameID: interning a value again gives the id it was given
-// first, and adds nothing.
 law InternTwiceSameID(xs []int) {
 	let (s0, ids, t0, tids) = interned(xs)
 	let mut s = s0
@@ -52,14 +39,10 @@ law InternTwiceSameID(xs []int) {
 	ok && Interned(s) == Interned(s0) && Texts(t) == Texts(t0)
 }
 
-// word is the text of x, empty for a multiple of 5, so the texts repeat,
-// differ in length and include the empty text.
 func word(x int) string {
 	if x%5 == 0 { "" } else { "w\(x)" }
 }
 
-// interned is an Interner and a Strings after an Intern of each of xs (as
-// x and as word(x)), and the ids each gave.
 func interned(xs []int) (Interner[int], []ID[int], Strings, []ID[Str]) {
 	let mut s = NewInterner[int]()
 	let mut t = NewStrings()
@@ -72,11 +55,8 @@ func interned(xs []int) (Interner[int], []ID[int], Strings, []ID[Str]) {
 	(s, ids, t, tids)
 }
 
-// Value is the value id names. An id past the end is a defect.
 func Value[T comparable](s Interner[T], id ID[T]) T { s.rows[int(id.n)] }
 
-// ValueOfIntern: an id names the value interned under it, Lookup and
-// FindText find it, and the counts are the counts of distinct values.
 law ValueOfIntern(xs []int, probe int) {
 	let (s, ids, t, tids) = interned(xs)
 	let mut values = Map[int, bool]{}
@@ -94,24 +74,12 @@ law ValueOfIntern(xs []int, probe int) {
 	ok && Interned(s) == len(values) && Texts(t) == len(texts)
 }
 
-// Lookup is the id of v, or None when v was never interned.
 func Lookup[T comparable](s Interner[T], v T) Option[ID[T]] { s.ids.Get(v) }
 
-// Interned is the count of distinct values.
 func Interned[T comparable](s Interner[T]) int { len(s.rows) }
 
-// Str is the row tag of interned text: an ID[Str] names a text of a
-// Strings table.
 type Str {}
 
-// Strings interns text with few pointers: every text that is settled lies
-// in one string, addressed by a pair of uint32 offsets per id, and the
-// table that finds a text is a []uint32 of ids, open addressed by an
-// FNV-1a hash. Texts interned since the last settling wait in a short list
-// of their own, which is joined onto the one string when it holds as many
-// bytes as the string (so each byte is copied a bounded number of times).
-// Where Go keeps a map[string]uint32, the collector here scans the one
-// string and the short list, not a pointer per text.
 type Strings {
 	text    string,
 	tail    []string,
@@ -121,16 +89,12 @@ type Strings {
 	used    int,
 }
 
-// NewStrings is a table of no texts.
 func NewStrings() Strings {
 	Strings{text: "", tail: []string{}, pending: 0, spans: []uint32{}, slots: []uint32{}, used: 0}
 }
 
-// Texts is the count of distinct texts.
 func Texts(s Strings) int { len(s.spans)/2 + len(s.tail) }
 
-// Text is the text id names: a part of the one string, not a copy, once
-// the text is settled. An id past the end is a defect.
 func Text(s Strings, id ID[Str]) string {
 	let i = int(id.n)
 	let settled = len(s.spans) / 2
@@ -140,7 +104,6 @@ func Text(s Strings, id ID[Str]) string {
 	s.tail[i-settled]
 }
 
-// fnv is the 32-bit FNV-1a hash of text.
 func fnv(text string) uint32 {
 	let mut h = uint32(2166136261)
 	for i in 0..len(text) {
@@ -149,7 +112,6 @@ func fnv(text string) uint32 {
 	h
 }
 
-// FindText is the id of text, or None when it was never interned.
 func FindText(s Strings, text string) Option[ID[Str]] {
 	if len(s.slots) == 0 {
 		return None
@@ -166,7 +128,6 @@ func FindText(s Strings, text string) Option[ID[Str]] {
 	None
 }
 
-// place puts id in the first free slot of its text's probe sequence.
 func place(s mut Strings, id ID[Str], text string) {
 	let mask = len(s.slots) - 1
 	let mut at = int(fnv(text)) & mask
@@ -177,7 +138,6 @@ func place(s mut Strings, id ID[Str], text string) {
 	s.used = s.used + 1
 }
 
-// grow doubles the slots, at least 16, and places every id again.
 func grow(s mut Strings) {
 	let mut n = len(s.slots) * 2
 	if n < 16 {
@@ -195,14 +155,11 @@ func grow(s mut Strings) {
 	}
 }
 
-// settle joins the waiting texts onto the one string.
 func settle(s mut Strings) {
 	let mut start = len(s.text)
 	let mut parts = []string{s.text}
 	for t in s.tail {
 		parts = parts.Append(t)
-		// Two appends: a chained x.Append(a).Append(b) copies x (the
-		// lowering clips the receiver of the outer Append).
 		s.spans = s.spans.Append(uint32(start))
 		s.spans = s.spans.Append(uint32(start + len(t)))
 		start = start + len(t)
@@ -212,8 +169,6 @@ func settle(s mut Strings) {
 	s.pending = 0
 }
 
-// InternText is the id of text: the id an equal text was given before, or
-// a new one.
 func InternText(s mut Strings, text string) ID[Str] {
 	match FindText(*s, text) {
 	case Some[ID[Str]] as found:

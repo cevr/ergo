@@ -1,7 +1,3 @@
-// A Network delegates host authority once, then accepts runtime URLs under
-// its policy. Both it and the fixed-origin Net stream a body to a sink
-// under one status rule (Accept, client.ergo).
-
 import config
 import fs
 import net
@@ -13,21 +9,12 @@ extern go ergo.local/prototype/runtime/v1/http.HTTPOriginRefused type OriginRefu
 extern go ergo.local/prototype/runtime/v1/http.HTTPDenied type Denied { Origin string }
 extern go ergo.local/prototype/runtime/v1/http.HTTPRedirectLimit type RedirectLimit { URL string, Limit int }
 
-// Credential is a secret header bound to one origin. Only ForOrigin builds
-// it. Its value stays a Redacted until the transport writes the header, so
-// a Credential, and a URLRequest or a Client that holds one, has no text
-// form and no wire form: a provider wrapped around a Net or a Network (a
-// recorder, a logger) can forward it and never read it.
 type Credential { origin string, name string, value config.Redacted[string] }
 
-// ForOrigin is the header name: value, sent only to origin. The program
-// gives the secret as config.LoadSecret returns it and never reveals it.
 func ForOrigin(origin string, name string, value config.Redacted[string]) Credential fails InvalidClient {
 	Credential{origin: try originOf(origin), name: name, value: value}
 }
 
-// originOf is origin as the network policy reads it (scheme://host[:port],
-// normalized), or InvalidClient.
 func originOf(origin string) string fails InvalidClient {
 	let checked = checkNetwork([]string{origin}, Limits{MaxBodyBytes: 1, MaxHeaderBytes: 1, IdleTimeout: 1s, ReadHeaderTimeout: 1s, ReadBodyTimeout: 1s}) catch {
 	case InvalidLimits:
@@ -38,25 +25,12 @@ func originOf(origin string) string fails InvalidClient {
 	checked[0]
 }
 
-// revealed is c's header as the transport sends it: the one place a
-// credential's secret is revealed.
 func revealed(c Credential) Field { Field{Name: c.name, Value: c.value.Reveal()} }
 
-// URLRequest has one absolute http(s) URL. A marked credential is never a
-// public Header: the transport adds it only at its own origin, at every hop.
 type URLRequest { URL string, Method string, Header []Field, Credentials []Credential, Body string }
 
-// law-exempt: policy, credential confinement and hop limits are checked by the two-peer model TestHTTPNetworkMatchesModel; interruption by TestHTTPNetworkStops; SendURLInto's parts and statuses by TestHTTPFetchIntoMatchesModel; the in-memory Local against a loopback Serve by TestHTTPLocalMatchesLoopback.
 type Network {
 	SendURL(r URLRequest) Response fails RequestFailed | OriginRefused | Denied | RedirectLimit,
-	// SendURLInto is SendURL, but when accept takes the final response's
-	// status its body goes to put while it arrives, a part at a time and
-	// in order, and the returned Response has an empty Body. Any other
-	// final status fails StatusRefused and put gets nothing. put is the
-	// caller's and is used only during the call. Limits.MaxBodyBytes
-	// bounds the bytes put is given: a body over it fails TooLarge,
-	// before any part when its length is declared. A failure of put, or a
-	// stop, ends the call after the connection was let go.
 	SendURLInto(r URLRequest, accept Accept, put func(part string) fails SinkFailed) Response fails RequestFailed | OriginRefused | Denied | RedirectLimit | StatusRefused | SinkFailed,
 }
 
@@ -64,42 +38,20 @@ func Fetch(r URLRequest) Response fails RequestFailed | OriginRefused | Denied |
 	try Network.SendURL(r)
 }
 
-// FetchInto sends r through the bound Network and gives a 2xx body to put
-// as it arrives (Elixir Req's into:, Go's io.Copy from resp.Body); another
-// final status fails StatusRefused. The body is consumed inside the call:
-// no part stays to read after it. For another set of statuses, call
-// Network.SendURLInto.
 func FetchInto(r URLRequest, put func(part string) fails SinkFailed) Response fails RequestFailed | OriginRefused | Denied | RedirectLimit | StatusRefused | SinkFailed needs Network {
 	try Network.SendURLInto(r, AnySuccess, put)
 }
 
-// FetchFile sends r through the bound Network and writes a 2xx body to the
-// file at path below root, which stays the caller's; another final status
-// fails StatusRefused. The body goes to a new file beside path, made at
-// its first part, which replaces path only when the whole body has
-// arrived: a refused status, a failure, a body over its budget or a stop
-// leaves no new file and path as it was. For another set of statuses,
-// call IntoFile with Network.SendURLInto.
 func FetchFile(root fs.HostRoot, path string, r URLRequest) Response fails RequestFailed | OriginRefused | Denied | RedirectLimit | StatusRefused | SinkFailed | fs.NotFound | fs.Denied | fs.Failed | fs.Escapes needs Network {
 	try IntoFile(root, path, func(file BodyFile) Response fails RequestFailed | OriginRefused | Denied | RedirectLimit | StatusRefused | SinkFailed needs Network {
 		try Network.SendURLInto(r, AnySuccess, func(part string) fails SinkFailed { try file.Put(part) })
 	})
 }
 
-// BodyFile is the new file of one IntoFile: only IntoFile makes one, and
-// it is valid only while the fetch it was given to runs.
-// law-exempt: only IntoFile makes one; TestHTTPFetchIntoMatchesModel and TestHTTPFetchIntoStops hold its file.
 extern go ergo.local/prototype/runtime/v1/http.BodyFile type BodyFile { Put(part string) fails SinkFailed, partOnly() }
 
-// IntoFile runs fetch with the new file of path below root, which stays
-// the caller's, and puts it in place of path when fetch succeeds. The new
-// file is made beside path at its first Put (or at the end, for an empty
-// body), so a fetch that puts nothing and fails touches no file; a fetch
-// that fails, or a stop, leaves path as it was. FetchFile and DoFile are
-// IntoFile with the 2xx rule.
 extern go ergo.local/prototype/runtime/v1/http.HTTPIntoFile func IntoFile[F, R](root fs.HostRoot, path string, fetch func(file BodyFile) Response fails F needs R) Response fails F | fs.NotFound | fs.Denied | fs.Failed | fs.Escapes needs R
 
-// Remote is a provider of Network, live or confined to loopback.
 type Remote { origins []string, anyOrigin bool, loopback bool, limits Limits, hops int } implements Network, loopbackNetwork
 
 func NewNet(policy OriginPolicy, limits Limits, redirects RedirectPolicy) Remote fails InvalidClient | InvalidLimits needs Ambient {
@@ -107,7 +59,6 @@ func NewNet(policy OriginPolicy, limits Limits, redirects RedirectPolicy) Remote
 	Remote{origins: p.origins, anyOrigin: p.anyOrigin, loopback: false, limits: p.limits, hops: p.hops}
 }
 
-// NewTestNet can reach only literal loopback, including on redirects.
 func NewTestNet(limits Limits, redirects RedirectPolicy) Remote fails InvalidClient | InvalidLimits needs TestLoopback {
 	let p = try policyOf(AnyOrigin, limits, redirects)
 	Remote{origins: p.origins, anyOrigin: p.anyOrigin, loopback: true, limits: p.limits, hops: p.hops}
@@ -174,7 +125,6 @@ test RedirectOutsideLoopbackIsDenied {
 	}
 }
 
-// netPolicy is the checked policy of NewNet and InMemoryNetwork.
 type netPolicy { origins []string, anyOrigin bool, limits Limits, hops int }
 
 func policyOf(policy OriginPolicy, limits Limits, redirects RedirectPolicy) netPolicy fails InvalidClient | InvalidLimits {
@@ -229,35 +179,12 @@ func SendURLInto(n Remote, r URLRequest, accept Accept, put func(part string) fa
 
 extern go ergo.local/prototype/runtime/v1/http.HTTPFetchRemoteInto func fetchInto(origins []string, anyOrigin bool, loopback bool, limits Limits, hops int, method string, url string, header []Field, owners []string, credentials []Field, body string, accepts func(status int) bool, put func(part string) fails SinkFailed) Response fails SendFailed | OriginRefused | Denied | RedirectLimit | StatusRefused | SinkFailed
 
-// Local is a Network with no socket: a test binds it so a client of many
-// origins is checked against its servers in memory. Only InMemoryNetwork
-// makes one.
 type Local { net netPolicy, handle func(origin string, r Request) Response needs Streaming } implements Network
 
-// InMemoryNetwork is a Network that answers each exchange with handle,
-// given the URL's origin (scheme://host[:port], as the policy reads it)
-// and the request as Serve gives a handler: the decoded path, the parsed
-// query, the header and a Buffered body. handle routes by the origin and
-// the path; it runs on the caller's task, under a Recorder, as
-// InMemory's does. Everything else is NewNet's: the origin policy, a
-// credential only at its own origin, redirects and their hop limit, and
-// the body budget. What a caller sees is what the same exchange gives
-// through Serve on a loopback socket (runtime/v1
-// TestHTTPLocalMatchesLoopback), since each exchange is Go's own client
-// and server over an in-memory pipe: the header budget, a status the
-// server refuses (Transport, after Go's retry of an idempotent request on
-// a kept-alive connection, so handle runs twice) and every rule of Serve's
-// answers. It needs no Ambient: it reaches no host.
 func InMemoryNetwork(policy OriginPolicy, limits Limits, redirects RedirectPolicy, handle own func(origin string, r Request) Response needs Streaming) Local fails InvalidClient | InvalidLimits {
 	Local{net: try policyOf(policy, limits, redirects), handle: handle}
 }
 
-// RawPathDecodesToPath: a request sent through an InMemoryNetwork, so
-// through Go's client and server as Serve reads one, reaches its handler
-// with RawPath as the URL wrote the path and Path that RawPath's
-// DecodePath: a "/" inside a segment stays "%2F" in RawPath and only Path
-// splits there. segments are the path's segments, each escaped in upper
-// or lower case hex, every other one with its unreserved bytes plain.
 law RawPathDecodesToPath(segments []string, upper bool) {
 	let mut raw = ""
 	for i, s in segments {
@@ -300,8 +227,6 @@ func SendURLInto(n Local, r URLRequest, accept Accept, put func(part string) fai
 	}
 }
 
-// answerer is n's handle as the runtime calls it: the request's parts made a
-// Request, answered under a Recorder.
 func answerer(n Local) func(origin string, method string, path string, rawPath string, query []Field, header []Field, body string) Response {
 	let handle = n.handle
 	func(origin string, method string, path string, rawPath string, query []Field, header []Field, body string) Response {
@@ -311,8 +236,6 @@ func answerer(n Local) func(origin string, method string, path string, rawPath s
 	}
 }
 
-// owners and credentials are r's marked credentials, as two lists in one
-// order: each credential's origin, and its field.
 func owners(r URLRequest) []string {
 	let mut out = []string{}
 	for c in r.Credentials {

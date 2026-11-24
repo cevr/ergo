@@ -2,25 +2,13 @@ import json
 import slices
 import strings
 
-// Route matches exact path segments; :name captures one non-empty segment.
-// Routes are considered in slice order. An explicit HEAD route wins over
-// a GET fallback. There is no path cleaning or implicit trailing slash.
-// Value is what the route stands for (an endpoint), so a Found route
-// names its endpoint by a field read, with no lookup that could miss.
-// Status is the explicit success status; Success uses it for the reply.
 type Route[T] { Value T, Method string, Path string, Status int }
 type Found[T] { Route Route[T], Params Map[string, string] }
 type NotFound {}
 
-// MethodNotAllowed is a path that routes take with other methods: Allow
-// is those methods, each once, in route order, with HEAD after GET when
-// GET serves it, as RFC 9110 asks of a 405's Allow header.
 type MethodNotAllowed { Allow []string }
 type MatchResult[T] = Found[T] | NotFound | MethodNotAllowed
 
-// Success answers a matched route with its declared success status and a JSON
-// body. A no-content status (204 or 205) has neither a body nor a content type.
-// Failure uses the separate failure-status table for typed refusals.
 func Success[T](route Route[T], body string) Response {
 	if route.Status == 204 || route.Status == 205 {
 		return Response{Status: route.Status, Header: []Field{}, Body: ""}
@@ -28,9 +16,6 @@ func Success[T](route Route[T], body string) Response {
 	Response{Status: route.Status, Header: []Field{Field{Name: "Content-Type", Value: "application/json"}}, Body: body}
 }
 
-// SuccessJSON answers as Success(route, json.Encode(c, v)) does, with
-// v's text written straight to the connection (SendBytes), never made a
-// string: a 204 or a 205 has no body, as Success has none.
 func SuccessJSON[T, V wire](route Route[T], c json.Codec[V], v V) Response needs Streaming | wired[V] {
 	if route.Status == 205 || route.Status == 204 { return Success(route, "") }
 	json.EncodeWith(c, v, func(text []byte) Response needs Streaming {
@@ -38,9 +23,6 @@ func SuccessJSON[T, V wire](route Route[T], c json.Codec[V], v V) Response needs
 	})
 }
 
-// SuccessJSONIsSuccess: under a Recorder, SuccessJSON answers as Success
-// answers with the value's Encode text, for each success status, 204 and
-// 205 (no body) among them.
 law SuccessJSONIsSuccess(pick int, items []string) {
 	let statuses = []int{200, 201, 202, 204, 205, 299}
 	let status = statuses[((pick%len(statuses))+len(statuses))%len(statuses)]
@@ -51,8 +33,6 @@ law SuccessJSONIsSuccess(pick int, items []string) {
 	sent.Status == want.Status && sent.Body == want.Body && slices.Equal(sent.Header, want.Header)
 }
 
-// SuccessUsesRoute catches a reply that defaults to 200, drops its body, or
-// writes a JSON body for a no-content status. The generated status is explicit.
 law SuccessUsesRoute(pick int, body string) {
 	let status = 200 + ((pick%100)+100)%100
 	let route = Route{Value: "reply", Method: "POST", Path: "/", Status: status}
@@ -65,8 +45,6 @@ law SuccessUsesRoute(pick int, body string) {
 }
 
 func parameters(pattern string, path string) Option[Map[string, string]] {
-	// Only the route that matches splits and captures: a request tries
-	// every route, and a split per route was most of its allocations.
 	if !segmentsMatch(pattern, path) { return None }
 	let want = strings.Split(pattern, "/")
 	let got = strings.Split(path, "/")
@@ -83,10 +61,6 @@ func parameters(pattern string, path string) Option[Map[string, string]] {
 	Some{params}
 }
 
-// segmentsMatch reports whether path matches pattern segment by segment,
-// as parameters' split does, with no allocation: the two have as many
-// segments, each :name segment (with a name) takes a non-empty one, and
-// every other segment is equal.
 func segmentsMatch(pattern string, path string) bool {
 	let mut want = pattern
 	let mut got = path
@@ -107,10 +81,6 @@ func segmentsMatch(pattern string, path string) bool {
 	}
 }
 
-// MatchIsSplitMatch: Match finds a route exactly when its path and the
-// asked path split into as many segments, each :name segment (with a
-// name) takes a non-empty one and every other is equal, on generated
-// patterns and paths of empty, plain, :name and bare-colon segments.
 law MatchIsSplitMatch(pattern []int, path []int) {
 	let parts = []string{"", "a", "b", ":x", ":"}
 	let pick = func(xs []int) string {
@@ -171,8 +141,6 @@ func Match[T](routes []Route[T], method string, path string) MatchResult[T] {
 	MethodNotAllowed{Allow: withHead}
 }
 
-// BuiltPathMatches is the route-construction law for two path segments.
-// Empty strings and strings with a slash are not one path segment.
 law BuiltPathMatches(a string, b string) {
 	if a == "" || b == "" || strings.Contains(a, "/") || strings.Contains(b, "/") { return true }
 	let route = Route{Value: "pair", Method: "GET", Path: "/:a/:b", Status: 201}
@@ -184,9 +152,6 @@ law BuiltPathMatches(a string, b string) {
 	}
 }
 
-// AllowIsWhatMatches: for routes of one path with generated methods, a
-// method is in a 405's Allow exactly when Match finds a route for it, and
-// Allow names each method once.
 law AllowIsWhatMatches(picks []int, asked int) {
 	let methods = []string{"GET", "HEAD", "POST", "PUT", "DELETE"}
 	let pick = func(i int) string { methods[if i < 0 { -(i % len(methods)) } else { i % len(methods) }] }

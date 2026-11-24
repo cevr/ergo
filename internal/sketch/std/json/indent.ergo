@@ -1,21 +1,12 @@
-// Indent formats one JSON value with each element or member on its own
-// line. Each added line starts with prefix and one indent per nesting
-// level. Empty arrays and objects stay on one line. As in Go, Indent drops
-// leading whitespace, preserves trailing whitespace, and copies prefix and
-// indent verbatim. Text that breaks Open's rules fails Malformed.
 func Indent(text string, prefix string, indent string) string fails Malformed {
 	let _ = try Open(text, 0, 0)
 	indented(text, prefix, indent)
 }
 
-// EncodeIndent applies Indent's layout to the JSON produced by Encode.
 func EncodeIndent[T wire](c Codec[T], v T, prefix string, indent string) string needs wired[T] {
 	indented(Encode(c, v), prefix, indent)
 }
 
-// indented is Indent of a text Open accepts. A string is copied as it is;
-// outside strings, a { or [ delays its new line until its first element,
-// so an empty list or object stays on one line (Go's needIndent).
 func indented(text string, prefix string, indent string) string {
 	let mut out = []byte{}
 	out = out.Grow(2 * len(text))
@@ -27,11 +18,7 @@ func indented(text string, prefix string, indent string) string {
 	for i < end {
 		let c = text[i]
 		i = i + 1
-		// Validation rules out any other byte below space outside strings.
 		if c <= ' ' {
-			// Kept only after the value: a valid text has one value, so
-			// white space at depth 0 once it began, outside a pending
-			// list or object, follows it.
 			if started && depth == 0 && !open {
 				out = out.Append(c)
 			}
@@ -80,7 +67,6 @@ func indented(text string, prefix string, indent string) string {
 	out.Text()
 }
 
-// newline borrows the output buffer so appends can use its spare room.
 func newline(out mut []byte, prefix string, indent string, depth int) {
 	*out = (*out).Append('\n')
 	if prefix != "" {
@@ -91,9 +77,6 @@ func newline(out mut []byte, prefix string, indent string, depth int) {
 	}
 }
 
-// IndentWritesGoForm: the indented text is encoding/json's Indent's,
-// byte for byte, on a text with every token kind, nesting, empty lists
-// and objects, escapes in strings and white space around the value.
 law IndentWritesGoForm() {
 	let text = " {\"a\" : [1, {}, [], \"x\\\"]\"], \"b\":{\"c\":null,\"d\":true}, \"e\":-1.5e3}\n"
 	let want = "{\n>  \"a\": [\n>    1,\n>    {},\n>    [],\n>    \"x\\\"]\"\n>  ],\n>  \"b\": {\n>    \"c\": null,\n>    \"d\": true\n>  },\n>  \"e\": -1.5e3\n>}\n"
@@ -104,9 +87,6 @@ law IndentWritesGoForm() {
 	got == want
 }
 
-// IndentDecodesAsCompact: the indented text of an encoding decodes as the
-// compact encoding does, for any white space prefix and indent, and
-// EncodeIndent is Indent of Encode.
 law IndentDecodesAsCompact(v fleet, prefix int, width int) {
 	let compact = Encode(codec(), v)
 	let p = blanks(prefix)
@@ -126,9 +106,6 @@ law IndentDecodesAsCompact(v fleet, prefix int, width int) {
 	Encode(codec(), a) == Encode(codec(), b) && EncodeIndent(codec(), v, p, ind) == text
 }
 
-// IndentIsFixpoint: indenting an indented text, with the same prefix and
-// indent, gives it back: the white space Indent writes is the white space
-// it drops.
 law IndentIsFixpoint(v fleet, prefix int, width int) {
 	let p = blanks(prefix)
 	let ind = blanks(width)
@@ -140,8 +117,6 @@ law IndentIsFixpoint(v fleet, prefix int, width int) {
 	twice == once
 }
 
-// IndentRefusesMalformed: an encoding cut short is no value, and Indent
-// fails Malformed on it as Decode does.
 law IndentRefusesMalformed(v fleet, cut int) {
 	let text = Encode(codec(), v)
 	let short = text[:nat(cut) % len(text)]
@@ -152,7 +127,6 @@ law IndentRefusesMalformed(v fleet, cut int) {
 	false
 }
 
-// blanks is white space drawn from n: up to three spaces or tabs.
 func blanks(n int) string {
 	let k = nat(n)
 	let mut s = ""

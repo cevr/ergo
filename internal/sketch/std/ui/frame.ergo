@@ -7,17 +7,6 @@ import strings
 import task
 import testing
 
-// Frame is the composer: the retained tree of the passes committed so far
-// and the pass a view is writing. A view writes nodes into it; Render
-// runs a view and commits the pass. The nodes live in one arena, so the
-// tree holds Refs, not pointers.
-//
-// A pass reuses the storage of the last one (GP frame cost, UC-3): the
-// pass's specs, cells, loads, key and frame functions are the first
-// nspecs, ncells, nloads, nkeys and nanims elements of their lists, the
-// rest is an older pass's, written over before it is read; the pass's
-// maps are emptied in place. first and last are the root's first and
-// last child spec (-1 for none).
 type Frame[E] {
 	nodes  arena.Of[node[E]],
 	root   arena.Ref[node[E]],
@@ -25,27 +14,16 @@ type Frame[E] {
 	nspecs int,
 	first  int,
 	last   int,
-	// nroot is how many specs this pass wrote at the top (spec.nkids for
-	// the root): the place of the next one, which prior tries first.
 	nroot int,
-	// pass numbers the passes: an entry of seen counts only in the pass
-	// it names, so a pass starts with no count and deletes none.
 	pass int,
-	// pending is the kept groups whose tops' counts the pass has not
-	// taken yet (the first npending; group.ergo, writeAgain), and
-	// rootPending whether one is at the top (spec.pending below one).
 	pending     []pendingCounts,
 	npending    int,
 	rootPending bool,
-	// unplaced counts the pass's lookups that missed the old child at
-	// the node's place (Unplaced).
 	unplaced int,
 	cells   []cellSpec,
 	ncells  int,
 	loads   []loadSpec[E],
 	nloads  int,
-	// seen holds the counts by slotKey, and seenWide those of the slots
-	// slotKey cannot pack (a TextKey row or a part out of range).
 	seen    Map[int, tally],
 	seenWide Map[slotOf, tally],
 	seenLog []slotOf,
@@ -72,12 +50,6 @@ type Frame[E] {
 	stops   []CallSite,
 	nstops  int,
 	slow    Option[slowWatch[E]],
-	// Groups (group.ergo): the arguments' memo, the kept groups by key
-	// and their entries with the free ones, the passes kept, this pass's
-	// groups (the first ngroups) and whether one is inside another, the
-	// one being written (-1 none), the groups' identities counted apart
-	// from the nodes', the bodies run, the Sames this pass skipped, and
-	// the nodes Commit compared.
 	args       GroupArgs,
 	kept       Map[groupKey[E], int],
 	keptList   []keptGroup[E],
@@ -85,8 +57,6 @@ type Frame[E] {
 	nfree      int,
 	passes     int,
 	keptPasses int,
-	// nheld is how many entries of keptList are held, swept how many
-	// entries the last keepGroups walked (Swept).
 	nheld     int,
 	swept     int,
 	groups    []groupRec[E],
@@ -97,41 +67,19 @@ type Frame[E] {
 	groupWide Map[slotOf, tally],
 	groupRuns int,
 	sameSkips int,
-	// sames is the Sames the pass wrote, run, skipped or inside a group
-	// written again, and keptSames those inside a group written again,
-	// whose bodies the pass did not run either (Stats.Skipped).
 	sames     int,
 	keptSames int,
 	compared  int,
-	// lowered is the nodes this Commit's ops carry, each lowered once on
-	// its way out (lower; Stats.Lowered).
 	lowered int,
-	// visits is the nodes Commit visited (NS3).
 	visits int,
-	// now is the time of the last frame (Tick), tickAt that time while
-	// the pass a Tick caused runs, the passes so far (passes, above, which keepGroups also counts), and moving
-	// whether a Presence of this pass moves (H5e).
 	now    duration,
 	tickAt Option[duration],
 	moving bool,
-	// focus is the node the keyboard is on (UC-FOCUS): the last one pressed
-	// or typed into, Null before any.
 	focus arena.Ref[node[E]],
-	// down is the node the last pointer Down went to, Null after an Up
-	// (FK12-g1): a move to it is a Drag.
 	down arena.Ref[node[E]],
-	// lookList is the Looks the frame interned (look.ergo), by LookId,
-	// lookIds each one's LookId, and lookSent how many a Commit has sent
-	// (Define).
 	lookList []Looks,
 	lookIds  Map[Looks, int],
 	lookSent int,
-	// UG3 (focus.ergo): hover is the node the pointer is over (Null:
-	// none), over the Areas that hold it, the innermost first (OT-PHASES:
-	// the crossings follow them), crossed the Leave and Enter signals the last event made,
-	// visible whether the focus came from a key, want this pass's Focus
-	// request and wanted the last one applied, openers the focus scopes
-	// the tree holds, roved each roving group's stop.
 	hover   arena.Ref[node[E]],
 	over    []arena.Ref[node[E]],
 	crossed []E,
@@ -140,24 +88,11 @@ type Frame[E] {
 	wanted  Option[Key],
 	openers []opener[E],
 	roved   Map[arena.Ref[node[E]], arena.Ref[node[E]]],
-	// paint is the scratch every canvas paints into (Canvas, paint.ergo).
 	paint  Paint,
-	// readouts is the readouts the pass placed, the first nreadouts
-	// (ReadoutText, readout.ergo).
 	readouts  []Readout,
 	nreadouts int,
 }
 
-// LayersDismissFromTheTop (UG4): over drawn layers of drawn kinds, some
-// nested in the one before, some with a scrim, some dismissable, and
-// drawn Escapes and clicks on the flow's and the layers' Pressables, the
-// program sees the reference model's signals: Escape is the top
-// dismissable layer's dismiss signal, and the page's key function's only
-// when no layer is dismissable; a click outside the top dismissable layer
-// sends its dismiss signal first; a click on a node a scrim covers (outside
-// the top scrim layer) sends nothing else, and any other click its press;
-// a key's press of a node sends its press unless a scrim covers it.
-// The layers stack by kind, then in tree order.
 law LayersDismissFromTheTop(seed int, steps int) {
 	let mut r = seeded(seed)
 	let m = time.NewManual(0)
@@ -202,7 +137,6 @@ law LayersDismissFromTheTop(seed int, steps int) {
 					log = log + "900,"
 				}
 			} else {
-				// A click on a flow Pressable (-1) or a shown layer's.
 				let mut shown = []int{-1}
 				for i in 0..n {
 					if layerShown(open, parents, i) {
@@ -214,8 +148,6 @@ law LayersDismissFromTheTop(seed int, steps int) {
 				let label = if at < 0 { "f\(j)" } else { "l\(at)" }
 				let inside = func(l int) bool { at >= 0 && layerUnder(parents, l, at) }
 				if act == 3 {
-					// A key's press: no pointer, so no dismissal; a scrim
-					// stops it outside its layer.
 					let ids = Locate(&h, WithLabel{Label: label})
 					if len(ids) != 1 {
 						return false
@@ -244,7 +176,6 @@ law LayersDismissFromTheTop(seed int, steps int) {
 			if StateOf(&h).log != log || StateOf(&h).open != open {
 				return false
 			}
-			// The stack: by kind, then in tree order.
 			let ids = LayersOf(&h)
 			let mut k = 0
 			for z in 0..4 {
@@ -269,12 +200,8 @@ law LayersDismissFromTheTop(seed int, steps int) {
 	}
 }
 
-// layerApp is the layer law's state: the open layers (bit i for layer i)
-// and the signals seen. (a law's helper)
 type layerApp { open int, log string }
 
-// layerStep closes layer i on its dismiss signal 10+i, and logs every
-// signal. (a law's helper)
 func layerStep(s layerApp, e int) Decision[layerApp, int] {
 	let mut open = s.open
 	if e >= 10 && e < 20 {
@@ -291,14 +218,10 @@ func layerWork(s layerApp) Option[func(send func(e int))] {
 	None
 }
 
-// layerKind is kind k of four. (a law's helper)
 func layerKind(k int) Z {
 	if k == 0 { PopoverZ } else if k == 1 { ModalZ } else if k == 2 { ToastZ } else { TooltipZ }
 }
 
-// layerBody writes layer i while it is open: a Pressable "l<i>" sending
-// 200+i, then, under it, layer i+1 when that one's parent is i. (a law's
-// helper)
 func layerBody(f mut Frame[int], s layerApp, i int, kinds []int, scrims []bool, dismiss []bool, parents []int) {
 	if s.open&(1<<i) == 0 {
 		return
@@ -314,10 +237,6 @@ func layerBody(f mut Frame[int], s layerApp, i int, kinds []int, scrims []bool, 
 	}
 }
 
-// layerScreen is three Pressables "f0" to "f2" sending 100 to 102, in a
-// zone keyed 0, an OnKey sending 900 on Escape, and the open layers, each
-// top one keyed by its index, so a layer that closes leaves the next one's
-// nodes their identity. (a law's helper)
 func layerScreen(f mut Frame[int], s layerApp, kinds []int, scrims []bool, dismiss []bool, parents []int) {
 	OnKey(f, func(k KeyPress) Option[int] {
 		if k.Name == "Escape" { Some{Value: 900} } else { None }
@@ -340,8 +259,6 @@ func layerScreen(f mut Frame[int], s layerApp, kinds []int, scrims []bool, dismi
 	}
 }
 
-// layerShown is whether layer i is in the tree: it and every layer it is
-// under are open. (a law's helper)
 func layerShown(open int, parents []int, i int) bool {
 	let mut k = i
 	for k >= 0 {
@@ -353,8 +270,6 @@ func layerShown(open int, parents []int, i int) bool {
 	true
 }
 
-// layerTop is the top shown layer (by kind, then the later) that pick
-// holds of, -1 for none. (a law's helper)
 func layerTop(open int, kinds []int, parents []int, pick []bool) int {
 	let mut top = -1
 	for i in 0..len(kinds) {
@@ -365,7 +280,6 @@ func layerTop(open int, kinds []int, parents []int, pick []bool) int {
 	top
 }
 
-// layerUnder is whether layer i is layer l or under it. (a law's helper)
 func layerUnder(parents []int, l int, i int) bool {
 	let mut k = i
 	for k >= 0 {
@@ -377,7 +291,6 @@ func layerUnder(parents []int, l int, i int) bool {
 	false
 }
 
-// isUnderId is whether x is the node id's child. (a law's helper)
 func isUnderId[S, E, D, F](h mut TestHost[S, E, D, F], id Id[E], x Id[E]) bool {
 	for k in KidsAt(h, id) {
 		if k == x {
@@ -387,12 +300,6 @@ func isUnderId[S, E, D, F](h mut TestHost[S, E, D, F], id Id[E], x Id[E]) bool {
 	false
 }
 
-// ScrollCostsNoViewPass: over drawn lists (a count, a row height, a
-// header above them) and drawn wheel steps and resizes, a scroll whose
-// viewport shows the same rows (Visible) as the last runs no pass (the
-// step's Counts are none), and every scroll leaves the screen the header
-// and the list cut at its viewport, with the offset the host scrolled to:
-// what a pass would have written.
 law ScrollCostsNoViewPass(seed int, steps int) {
 	let m = time.NewManual(0)
 	with context { Scheduler: m } {
@@ -415,8 +322,6 @@ law ScrollCostsNoViewPass(seed int, steps int) {
 		let mut height = float64(draw(&r, 400) + 1)
 		let mut was = Visible(n, Length(rh), Viewport{Offset: 0, Height: 0})
 		for k in 0..(steps%40+40)%40+1 {
-			// The first step reports a height; then mostly wheel steps of
-			// under three rows, sometimes a resize.
 			if k > 0 && draw(&r, 8) == 0 {
 				height = float64(draw(&r, 400) + 1)
 			} else if k > 0 {
@@ -454,14 +359,6 @@ law ScrollCostsNoViewPass(seed int, steps int) {
 	}
 }
 
-// KeyedReorderKeepsRows (UC-REORDER): a component that shows keyed rows,
-// each a Same over a component of its own, keeps every row through any
-// reorder. Over drawn permutations of 2 to 6 rows, each committed once or
-// twice (a press that also navigates commits twice, and the second pass
-// writes the component again from the first), the host's copy shows the
-// rows in the model's order after every commit. A program's component
-// call is a group (UI 13); std's are not, so the probe that restates this
-// law in a program is what holds groups to it.
 law KeyedReorderKeepsRows(seed int, steps int) {
 	let orders = reorders(seed, steps)
 	let mut r = seeded(steps)
@@ -488,7 +385,6 @@ law KeyedReorderKeepsRows(seed int, steps int) {
 	true
 }
 
-// shownTexts is the texts of shapes, in tree order. (a law's helper)
 func shownTexts(shapes []Shape[int]) []string {
 	let mut out = []string{}
 	for s in shapes {
@@ -504,8 +400,6 @@ func shownTexts(shapes []Shape[int]) []string {
 	out
 }
 
-// reorders is the orders of KeyedReorderKeepsRows: 2 to 6 rows, then 3 to
-// 8 drawn permutations of them. (a law's helper)
 func reorders(seed int, steps int) [][]int {
 	let mut r = seeded(seed)
 	let mut order = []int{}
@@ -529,8 +423,6 @@ func reorders(seed int, steps int) [][]int {
 	out
 }
 
-// reorderTable is the k-th order's rows, each a Same keyed by its row
-// over the component reorderRow: a component itself. (a law's helper)
 func reorderTable(f mut Frame[int], seed int, steps int, k int) {
 	Column(f, Plain()) {
 		Each(f, reorders(seed, steps)[k], func(x int) Key { ByInt(x) }) func(x int) {
@@ -541,16 +433,10 @@ func reorderTable(f mut Frame[int], seed int, steps int, k int) {
 	}
 }
 
-// reorderRow is row x. (a law's helper)
 func reorderRow(f mut Frame[int], x int) {
 	Text(f, "row \(x)")
 }
 
-// PointerCrossesOnce (UG3): over screens of 2 to 5 Areas, drawn pointer
-// moves onto them and off every node give, each time the node under the
-// pointer changes, the Leave of the node it left and then the Enter of
-// the node it came to, and nothing while it stays, so the program's log
-// is the model's.
 law PointerCrossesOnce(seed int) {
 	let m = time.NewManual(0)
 	with context { Scheduler: m } {
@@ -595,7 +481,6 @@ law PointerCrossesOnce(seed int) {
 	}
 }
 
-// crossStep logs each signal. (a law's helper)
 func crossStep(s string, e int) Decision[string, int] {
 	Enter[string]{Next: s + "\(e),"}
 }
@@ -608,8 +493,6 @@ func crossWork(s string) Option[func(send func(e int))] {
 	None
 }
 
-// crossScreen is n Areas "a0" to "a<n-1>"; Area i gives 10i+1 on the
-// pointer's enter, 10i+2 on its leave, and nothing else. (a law's helper)
 func crossScreen(f mut Frame[int], n int) {
 	Column(f, Plain()) {
 		for i in 0..n {
@@ -629,16 +512,6 @@ func crossScreen(f mut Frame[int], n int) {
 	}
 }
 
-// FocusFollowsTheRing (UG3): over drawn screens of texts, Pressables,
-// disabled Pressables and roving groups of 1 to 3 Pressables, and drawn
-// Tabs, Shift+Tabs, arrows, Home, End and clicks, the focus is the
-// reference ring's: Tab and Shift+Tab walk the tab stops in tree order,
-// round at the ends, a roving group being one stop, its member the focus
-// was last on (its first before any); an arrow, Home or End moves inside
-// the roving group the focus is in, round at the ends, and does nothing
-// elsewhere; a click puts the focus on what it pressed. The focused node
-// shows its focus look after a key moved the focus there, and after a
-// click its hover look (the pointer stays over it).
 law FocusFollowsTheRing(seed int, steps int) {
 	let mut r = seeded(seed)
 	let m = time.NewManual(0)
@@ -676,7 +549,6 @@ law FocusFollowsTheRing(seed int, steps int) {
 		for _ in 0..(steps%16+16)%16+4 {
 			let act = draw(&r, 7)
 			if act == 6 && len(labels) == 0 {
-				// nothing to click
 			} else if act == 6 {
 				let l = labels[draw(&r, len(labels))]
 				Play(&h, []Act{ClickOn{At: WithLabel{Label: l}}}) catch {
@@ -756,9 +628,6 @@ law FocusFollowsTheRing(seed int, steps int) {
 	}
 }
 
-// ringScreen writes the drawn items in a Column: 0 a Text "n<i>", 1 a
-// Pressable "p<i>", 2 a Pressable "d<i>" under a disabled Fieldset, 3 a
-// Roving group of sizes[i] Pressables "g<i>m<j>". (a law's helper)
 func ringScreen(f mut Frame[int], s int, kinds []int, sizes []int) {
 	Column(f, Plain()) {
 		for i, k in kinds {
@@ -787,13 +656,10 @@ func ringScreen(f mut Frame[int], s int, kinds []int, sizes []int) {
 	}
 }
 
-// keyIn presses the key name, with Shift when shift. (a law's helper)
 func keyIn(name string, shift bool) Act {
 	KeyIn{Press: KeyPress{Name: name, Mods: Mods{Shift: shift, Ctrl: false, Alt: false, Meta: false}}}
 }
 
-// focusName is the name of the node the focus is on, "" for none. (a
-// law's helper)
 func focusName[S, D, F](h mut TestHost[S, int, D, F]) string {
 	match FocusOf(h) {
 	case Some[Id[int]] as id:
@@ -803,17 +669,10 @@ func focusName[S, D, F](h mut TestHost[S, int, D, F]) string {
 	}
 }
 
-// ringName is the name of item i's member j in ringScreen. (a law's
-// helper)
 func ringName(kinds []int, i int, j int) string {
 	if kinds[i] == 3 { "g\(i)m\(j)" } else { "p\(i)" }
 }
 
-// FocusStaysInScope (UG3): over drawn screens with 1 to 4 Pressables
-// outside a focus scope and 1 to 4 (and "close") inside it, a click
-// outside opens the scope and the focus moves to its first Pressable;
-// then drawn Tabs, Shift+Tabs and arrows keep the focus inside it, Tab
-// going round the scope's own stops.
 law FocusStaysInScope(seed int, steps int) {
 	let mut r = seeded(seed)
 	let m = time.NewManual(0)
@@ -858,10 +717,6 @@ law FocusStaysInScope(seed int, steps int) {
 	}
 }
 
-// scopeScreen is outside Pressables "o0" to "o<outs-1>", each sending 1,
-// and while s is 1 a FocusScope of Pressables "s0" to "s<ins-1>", each
-// sending 1, and "close", sending 0, the last; Escape sends 0 from
-// anywhere. (a law's helper)
 func scopeScreen(f mut Frame[int], s int, outs int, ins int) {
 	OnKey(f, func(k KeyPress) Option[int] {
 		if k.Name == "Escape" { Some{Value: 0} } else { None }
@@ -887,12 +742,6 @@ func scopeScreen(f mut Frame[int], s int, outs int, ins int) {
 	}
 }
 
-// FocusReturnsOnEnd (UG3): drawn rounds over a screen with 1 to 4
-// Pressables outside a focus scope: a click on one opens the scope (the
-// focus moves in), drawn Tabs move inside it, a drawn click outside moves
-// the focus out, and the scope closes by "close" or by Escape; then the
-// focus is on the Pressable that opened it, or, when a click had moved
-// the focus out and Escape closed it, stays where the click put it.
 law FocusReturnsOnEnd(seed int) {
 	let mut r = seeded(seed)
 	let m = time.NewManual(0)
@@ -940,15 +789,6 @@ law FocusReturnsOnEnd(seed int) {
 	}
 }
 
-// CancelledFetchStops: the load app's fetch says when it starts and when
-// it ends, and sleeps an hour on the clock. A press of "next" changes the
-// key: when the press returns, the fetch of the old key has ended (its task
-// was stopped, not left asleep), one fetch is in flight, and the program
-// holds no result. A Settle then returns with the fetch still asleep on
-// the clock, in flight, and its trace line says "waiting on the clock: 1":
-// it never blocks on a sleeper the script could wake (FK4-g2). After the
-// clock moves an hour, Settle returns with the live key's result shown and
-// no fetch in flight (settledShowsLatest).
 law CancelledFetchStops(steps int) {
 	let m = time.NewManual(0)
 	with context { Scheduler: m } {
@@ -956,12 +796,8 @@ law CancelledFetchStops(steps int) {
 	}
 }
 
-// chosen is the state of the load app: the key its view loads, and the
-// result the program holds (-1 for none yet).
 type chosen { key int, ready int }
 
-// chosenStep: a signal of 0 or more is a new key, and the result goes back to
-// none; a negative signal is a fetch's result.
 func chosenStep(s chosen, e int) Decision[chosen, int] {
 	if e >= 0 {
 		return Enter[chosen]{Next: chosen{key: e, ready: -1}}
@@ -979,7 +815,6 @@ func chosenMachine() Machine[chosen, int, int] {
 	Machine[chosen, int, int]{Initial: chosen{key: 0, ready: -1}, Step: chosenStep, After: chosenTimer, Work: chosenWork, Exit: chosenExit}
 }
 
-// valueOf is what the fetch of key k gives.
 func valueOf(k int) int { k*10 + 7 }
 
 func cancelStops(steps int, m time.Manual) bool needs Scheduler {
@@ -1049,18 +884,6 @@ func cancelStops(steps int, m time.Manual) bool needs Scheduler {
 	s.ready == valueOf(s.key) && Fetching(&h) == 0 && SameShapes(Screen(&h), freshShape(view, s))
 }
 
-// OffClockAnswerIsWaitedFor: the load app's fetch asks a server and waits
-// for its answer. The server answers from a task of its own, which left the
-// host's clock for a clock of its own and waits there before each answer,
-// as a real server answers on its own time; meanwhile a timer sleeps an
-// hour on the host's clock, and so does a second fetch of the view. The
-// server answers only once Settle has found the fetch in flight and waits
-// for what it posts (the point "ui.settle.waits", RT-HOOK), so the answer
-// comes after every check Settle makes, on every run. After each press of
-// "next", Settle waits for the answer: it returns with the live key's
-// result shown, only the sleeping fetch in flight, and the timer still
-// asleep. A sleeper the script could wake, a fetch's own among them, never
-// makes it give up on a fetch the clock does not hold (FK4-g2-g1).
 law OffClockAnswerIsWaitedFor(steps int) {
 	let m = time.NewManual(0)
 	with context { Scheduler: m } {
@@ -1152,13 +975,6 @@ func offClock(steps int, m time.Manual) bool needs Scheduler {
 	held
 }
 
-// VersionedNeverRunsAhead: a commit that lands between a pass's read of
-// the actor's state and its read of the version after it (the point
-// "ui.versioned", RT-HOOK) is drawn. The pass reads again, so the version
-// it records is the version of the state it drew, and the screen shows the
-// newest state once Settle returns. A version guessed high would record
-// the commit as drawn and leave the older state on the screen
-// (FK2-g2-g1).
 law VersionedNeverRunsAhead(n int) {
 	let m = time.NewManual(0)
 	with context { Scheduler: m } {
@@ -1210,12 +1026,6 @@ func dialMachine() Machine[int, int, int] {
 	Machine[int, int, int]{Initial: 0, Step: dialStep, After: dialTimer, Work: dialWork, Exit: dialExit}
 }
 
-// RowsKeepTheCursor (GP1b): a long list that keeps its cursor's row in
-// view (RowsKeeping), under drawn host scrolls and resizes and drawn
-// moves of the cursor, some past the list's end: after each step the
-// node's offset is the model's, where a move brings the row whole into
-// view by the least move and a scroll of the host's stays until the
-// cursor moves again, and the list shows the rows that offset shows.
 law RowsKeepTheCursor(seed int, steps int) {
 	let m = time.NewManual(0)
 	with context { Scheduler: m } {
@@ -1223,7 +1033,6 @@ law RowsKeepTheCursor(seed int, steps int) {
 	}
 }
 
-// cursorStep: the signal is the cursor's row.
 func cursorStep(s int, e int) Decision[int, int] { Enter[int]{Next: e} }
 
 func cursorTimer(s int) Option[Timeout[int]] { None }
@@ -1236,10 +1045,6 @@ func cursorMachine() Machine[int, int, int] {
 	Machine[int, int, int]{Initial: 0, Step: cursorStep, After: cursorTimer, Work: cursorWork, Exit: cursorExit}
 }
 
-// keptOffset is the model of the offset that shows row k whole, by its
-// two candidates: the offset stays when the row is inside the viewport;
-// else the viewport's top or its bottom meets the row's, whichever is
-// nearer, and its top when the viewport is shorter than a row.
 func keptOffset(k int, rh float64, off float64, height float64) float64 {
 	let top = float64(k) * rh
 	let bottom = top + rh
@@ -1316,17 +1121,6 @@ func cursorKept(seed int, steps int, m time.Manual) bool needs Scheduler {
 	true
 }
 
-// CaptureKeepsThePointer (H5g): over drawn pointer events on two Areas, a
-// Text outside them, a key that removes the first Area and a tap on a
-// Pressable or the Text (a press and a release on what it taps, which lets
-// go: FK12-g1), each event
-// goes where a model of capture says: to the Area that took the last Down
-// with no Up since, while the tree still holds it, else to the node
-// named. Each Area's signal names it and the phase, so the actor's state
-// is the model's after each event, and the host's Captured is the
-// model's. A move, sent as a Moved or as a Drag, reaches the Area as a
-// Drag exactly when an Area holds the pointer: a move without a press is
-// never a drag (FK12-g1).
 law CaptureKeepsThePointer(seed int, steps int) {
 	let m = time.NewManual(0)
 	with context { Scheduler: m } {
@@ -1334,8 +1128,6 @@ law CaptureKeepsThePointer(seed int, steps int) {
 	}
 }
 
-// pointerOnly is base plus the phase's code, and nothing on the
-// pointer's enter or leave (UG3). (a law's helper)
 func pointerOnly(base int, p PointerEvent) Option[int] {
 	match p.Phase {
 	case PointerEnter, PointerLeave:
@@ -1386,20 +1178,14 @@ func captureFollows(seed int, steps int, m time.Manual) bool needs Scheduler {
 	case BadPatch:
 		return false
 	}
-	// The model: the Area holding the pointer (0 none, 10 a, 20 b) and the
-	// actor's state.
 	let mut held = 0
 	let mut state = 0
 	let mut last = 0
-	// The first nine events are fixed: on b a Down, Drag, Up, Moved, Down, a
-	// tap and Moved, then a Down on the Text and a Moved on b; the rest are
-	// drawn.
 	let opening = []Phase{Down, Drag, Up, Moved, Down, Down, Moved, Down, Moved}
 	for i in 0..(steps%24+24)%24+16 {
 		let shownA = state != 99
 		let other = if i < 9 { if i == 5 { 1 } else { 2 } } else { draw(&r, 8) }
 		if other == 0 {
-			// The key h hides a; a key holds no pointer, so b keeps it.
 			PressKey(&h, KeyPress{Name: "h", Mods: Mods{Shift: false, Ctrl: false, Alt: false, Meta: false}}) catch {
 			case _:
 				return false
@@ -1409,10 +1195,6 @@ func captureFollows(seed int, steps int, m time.Manual) bool needs Scheduler {
 				held = 0
 			}
 		} else if other == 1 {
-			// A tap is a press and a release: it lets go of the pointer, and
-			// its Down and Up go to what it taps, not the Area that held the
-			// pointer. The opening's tap, after a Down on b, is on the Text,
-			// whose press sends nothing.
 			let onText = i == 5 || (i >= 9 && draw(&r, 2) == 0)
 			Play(&h, []Act{TapOn{Label: if onText { "top" } else { "tap" }}}) catch {
 			case _:
@@ -1425,10 +1207,6 @@ func captureFollows(seed int, steps int, m time.Manual) bool needs Scheduler {
 		} else {
 			let phases = []Phase{Down, Moved, Up, Wheel{DX: 0.0, DY: 1.0}, Drag}
 			let phase = if i < 9 { opening[i] } else { phases[draw(&r, 5)] }
-			// The node under the pointer: a (when shown), b or the Text; half
-			// the time the one the last event went to (the Area holding the
-			// pointer, if one did), as a pointer stays over a node for a
-			// press, its drag, its release and the hover after.
 			let mut at = if i < 9 { if i == 7 { 0 } else { 20 } } else if draw(&r, 2) == 0 { last } else { []int{10, 20, 0}[draw(&r, 3)] }
 			if at == 10 && !shownA {
 				at = 0
@@ -1471,13 +1249,6 @@ func captureFollows(seed int, steps int, m time.Manual) bool needs Scheduler {
 	true
 }
 
-// PostedOrderKeepsTheCounts (UC-SIGNALS-FLAKE): a key whose pass starts
-// more loads than the view's budget of fetches (OnSlow) makes the session
-// send a Slow, which stops the loads. The loads' results and the Slow's
-// Committed are posted by tasks of their own; the law takes them in a
-// drawn order, as a scheduler may post them. In every order the last
-// pass shows the warning, and it counts one signal (the Slow), no fetch
-// and no result: the counts of a pass never depend on scheduling.
 law PostedOrderKeepsTheCounts(seed int) {
 	let m = time.NewManual(0)
 	with context { Scheduler: m } {
@@ -1485,9 +1256,6 @@ law PostedOrderKeepsTheCounts(seed int) {
 	}
 }
 
-// orderStep is the law's machine: the key starts the loads (1), a Slow
-// stops them (2), and a load's result changes nothing (3). (a law's
-// helper)
 func orderStep(s int, e int) Decision[int, int] {
 	if e == 3 {
 		return Ignore
@@ -1520,7 +1288,6 @@ func postedOrder(seed int, m time.Manual) bool needs Scheduler {
 	case actor.Stopped:
 		return false
 	}
-	// Every task runs to its end: n results and the Slow's Committed wait.
 	m.Advance(duration(int64(0)))
 	let mut evs = []Event[int]{}
 	let mut more = true
@@ -1532,7 +1299,6 @@ func postedOrder(seed int, m time.Manual) bool needs Scheduler {
 			more = false
 		}
 	}
-	// Take them in a drawn order (a shuffle), then whatever they posted.
 	for i in 0..len(evs) {
 		let j = i + draw(&r, len(evs)-i)
 		let x = evs[i]
@@ -1564,40 +1330,18 @@ func postedOrder(seed int, m time.Manual) bool needs Scheduler {
 	ok
 }
 
-// Id names one node of a Frame's tree, from the pass that made it until
-// the pass that removes it. A host keeps its own copy of the tree by Id.
 type Id[E] { ref arena.Ref[node[E]] }
 
-// ident is a node's identity among its siblings: the call that wrote it,
-// its Each row, and n, how many siblings before it have the same call and
-// row. A node is kept across passes exactly when its identity returns
-// under the same parent and its kind stays.
 type ident { site CallSite, each CallSite, key Key, n int }
 
-// kid is a node's identity among the children of one parent: owner is
-// the parent's node of the last pass. The pass's index of the last pass's
-// children is flat, one entry a child, so a lookup reads one entry and
-// copies no sibling list (GP frame cost, UC-1). It is keyed by the old
-// node, not by the spec, so a spec index that a cut gives back and the
-// pass writes again finds its own parent's children.
 type kid[E] { owner arena.Ref[node[E]], id ident }
 
-// base is ident without n.
 type base { site CallSite, each CallSite, key Key }
 
-// slotOf is a base under one parent spec (-1 the root), for counting n.
 type slotOf { parent int, b base }
 
-// tally is how many identities of one slotOf the pass numbered pass took.
 type tally { pass int, n int }
 
-// node is one retained node: what it shows, its identity, its children in
-// order, the signal of a text (an Input), the cell an event on it writes
-// (a Field, a Toggle, a Submit), and the cells and loads read directly
-// under it. parked holds the old children that a stopped group did not
-// write (H8a): out of the tree and the host's copy, with their cells,
-// loads and subtrees, until a pass writes them again or a pass under this
-// node stops no group.
 type node[E] {
 	node    Node[E],
 	id      ident,
@@ -1614,30 +1358,12 @@ type node[E] {
 	dirty   bool,
 	memo    arena.Ref[node[E]],
 	up      arena.Ref[node[E]],
-	// edit is the text, caret and anchor the last Type or Edit gave an
-	// Input; a pass shows them while the value is that text (edit.ergo).
 	edit    Option[Editing],
-	// focusAs is how the node takes part in the focus (focus.ergo).
 	focusAs int,
 }
 
-// bound is the cell an event on a node writes: the cell id of node owner.
 type bound[E] { owner arena.Ref[node[E]], id ident }
 
-// spec is one node a pass wrote: what it shows, its identity, the index
-// of its parent spec (-1 for a child of the root), the node of the last
-// pass with its identity (prev, Null for none) and the node of this pass
-// (ref, set by Commit). again marks a node a kept group wrote again
-// (group.ergo), skipped as a skipped Same is. The pass's tree is linked through the specs: first
-// and last are the spec's first and last child, next and before its next
-// and previous sibling (-1 for none), so the children of a spec are a
-// walk, not a list built each pass. nkids is how many children it has so
-// far: the place of the next, which prior tries first. pending is whether
-// a kept group under it has not taken its tops' counts yet. block is the
-// kept group (an index of keptList) whose top nodes this one spec stands
-// for, written again together (group.ergo, putTops), or -1: a block's
-// nodes are its group's tops, skipped, and Commit, settle and FrameShape
-// read them from the group (blockTop).
 type spec[E] {
 	node    Node[E],
 	id      ident,
@@ -1666,25 +1392,14 @@ type spec[E] {
 
 let nowhere = CallSite{File: "", Line: 0, Column: 0, Pkg: 0, Id: 0}
 
-// Op is one change a host applies, in order. Before names the sibling the
-// node goes in front of; None puts it last. Define gives the host the
-// Looks of a new LookId, the next one, before any node names it (UG1).
 type Op[E] = Insert{Id Id[E], Parent Id[E], Before Option[Id[E]], Node Node[E]} | Move{Id Id[E], Parent Id[E], Before Option[Id[E]]} | Remove{Id Id[E]} | Set{Id Id[E], Node Node[E]} | Define{Id LookId, Looks Looks}
 
-// NewFrame is a composer whose tree has only its root.
 func NewFrame[E]() Frame[E] {
 	let mut nodes = arena.New[node[E]]()
 	let root = nodes.Put(fresh[E](BoxNode{Style: Plain()}, ident{site: nowhere, each: nowhere, key: NoKey, n: 0}, None, None, None, false))
 	Frame[E]{nodes: nodes, root: root, specs: []spec[E]{}, nspecs: 0, first: -1, last: -1, nroot: 0, pass: 0, pending: []pendingCounts{}, npending: 0, rootPending: false, unplaced: 0, cells: []cellSpec{}, ncells: 0, loads: []loadSpec[E]{}, nloads: 0, seen: Map[int, tally]{}, seenWide: Map[slotOf, tally]{}, seenLog: []slotOf{}, nseen: 0, index: Map[kid[E], arena.Ref[node[E]]]{}, indexed: Map[arena.Ref[node[E]], bool]{}, held: Map[arena.Ref[node[E]], bool]{}, stopped: Map[int, bool]{}, parent: -1, each: nowhere, key: NoKey, epoch: 0, ops: []Op[E]{}, jobs: []Job[E]{}, keys: []func(k KeyPress) Option[E]{}, nkeys: 0, urls: []func(u URL) Option[E]{}, nurls: 0, anims: []func(at duration) E{}, nanims: 0, rowRuns: 0, skips: 0, written: 0, stops: []CallSite{}, nstops: 0, slow: None, args: newArgs(), kept: Map[groupKey[E], int]{}, keptList: []keptGroup[E]{}, free: []int{}, nfree: 0, keptPasses: 0, nheld: 0, swept: 0, groups: []groupRec[E]{}, ngroups: 0, nested: false, group: -1, groupSeen: Map[int, tally]{}, groupWide: Map[slotOf, tally]{}, groupRuns: 0, sameSkips: 0, sames: 0, keptSames: 0, compared: 0, lowered: 0, visits: 0, now: duration(int64(0)), tickAt: None, passes: 0, moving: false, focus: arena.Null[node[E]](), down: arena.Null[node[E]](), lookList: defaultTable(), lookIds: defaultIds(), lookSent: len(defaultTable()), hover: arena.Null[node[E]](), over: []arena.Ref[node[E]]{}, crossed: []E{}, visible: false, want: None, wanted: None, openers: []opener[E]{}, roved: Map[arena.Ref[node[E]], arena.Ref[node[E]]]{}, paint: Paint{ops: []PaintOp{}, segs: []Seg{}, ends: []int{}}, readouts: []Readout{}, nreadouts: 0}
 }
 
-// IncrementalEqualsFresh: committing the frames of a run of states in
-// order leaves the tree, and the mirror built from the patches, showing
-// what the program means at the last state, as a fresh commit of that
-// frame shows it. The tree holds no node more than the frame wrote, and
-// after a pass in which no boundary stopped, the frame holds no parked
-// node either. The programs hold boundaries whose reads fail by the
-// state, inside containers, Each rows and other boundaries (H8a).
 law IncrementalEqualsFresh(seed int, steps int) {
 	let mut r = seeded(seed)
 	let ps = genRoot(&r)
@@ -1716,10 +1431,8 @@ law IncrementalEqualsFresh(seed int, steps int) {
 	true
 }
 
-// Missing is the drawn read's failure that is not Pending.
 type Missing { V int }
 
-// swap writes a Text or a Check at its caller's site.
 func swap(f mut Frame[int], v int, at CallSite) {
 	if v%2 == 0 {
 		Text(f, "even \(v)", at)
@@ -1834,9 +1547,6 @@ func render(f mut Frame[int], p prog, s []int, row int) fails Missing | Pending 
 	}
 }
 
-// sameBody is what a pSame writes: an OnKey whose signal is its key, a
-// Toggle of its own, a Box with a Toggle (a cell its Same does not own),
-// and its kids.
 func sameBody(f mut Frame[int], kids []prog, s []int, row int, dig int) fails Missing | Pending {
 	OnKey(f, func(k KeyPress) Option[int] { Some{Value: dig} })
 	let fl = NewFlag(f, false)
@@ -1850,8 +1560,6 @@ func sameBody(f mut Frame[int], kids []prog, s []int, row int, dig int) fails Mi
 	}
 }
 
-// digest is a pSame's key: the row and the state values its kids read,
-// so the kids are a function of it.
 func digest(kids []prog, s []int, row int) int {
 	let mut used = []bool{}
 	for _ in 0..slots {
@@ -1870,11 +1578,8 @@ func digest(kids []prog, s []int, row int) int {
 	d
 }
 
-// models is what the top programs mean: a failure never leaves them, as
-// a read is drawn only under a pBound.
 func models(ps []prog, s []int, row int) []Shape[int] { outcomes(ps, s, row).shapes }
 
-// renderPass renders the programs ps at state s as one pass of f.
 func renderPass(f mut Frame[int], ps []prog, s []int) []Op[int] {
 	Render(f, func(g mut Frame[int], st []int) {
 		for p in ps {
@@ -1896,7 +1601,6 @@ func nodes(shapes []Shape[int]) int {
 	n
 }
 
-// IdempotentCommit: a second pass of an equal view changes nothing.
 law IdempotentCommit(seed int) {
 	let mut r = seeded(seed)
 	let ps = genRoot(&r)
@@ -1908,9 +1612,6 @@ law IdempotentCommit(seed int) {
 	len(renderPass(&f, ps, s1)) == 0
 }
 
-// KeyedMovesFewest: a permutation of one-node keyed rows shows the new
-// order with the fewest Moves: every row but a longest run whose old
-// positions strictly increase (the patience sort's kept run).
 law KeyedMovesFewest(seed int, count int) {
 	let mut r = seeded(seed)
 	let mut xs = []int{}
@@ -1941,8 +1642,6 @@ law KeyedMovesFewest(seed int, count int) {
 	SameShapes(MirrorShape(&m), FrameShape(&f)) && moves == len(ys)-longestRise(ys)
 }
 
-// keyedLines is keyed rows of one node each, so two rows that swap are
-// two neighbours whose old positions differ by one.
 func keyedLines(f mut Frame[int], xs []int) {
 	Column(f, Plain()) {
 		Each(f, xs, func(x int) Key { ByInt(x) }) func(x int) {
@@ -1951,8 +1650,6 @@ func keyedLines(f mut Frame[int], xs []int) {
 	}
 }
 
-// longestRise is the length of the longest strictly increasing
-// subsequence of xs, by the quadratic reference.
 func longestRise(xs []int) int {
 	let mut best = []int{}
 	let mut most = 0
@@ -1971,10 +1668,6 @@ func longestRise(xs []int) int {
 	most
 }
 
-// KeyedIdentity: a permutation of keyed rows keeps each row's nodes, and
-// the node after the Each, with their Ids, and the patch only moves them;
-// so does a second permutation after it, which finds the children the
-// first moved (a pass after one that looked them up by index).
 law KeyedIdentity(seed int, count int) {
 	let mut r = seeded(seed)
 	let mut xs = []int{}
@@ -2027,8 +1720,6 @@ func keyedRows(f mut Frame[int], xs []int) {
 	}
 }
 
-// rowIds is the Ids of each key's two nodes, by key, in the column the
-// view writes.
 func rowIds(f mut Frame[int], xs []int) Map[int, (Id[int], Id[int])] {
 	let mut out = Map[int, (Id[int], Id[int])]{}
 	let col = Kids(f, Root(f))
@@ -2046,13 +1737,6 @@ func rowIds(f mut Frame[int], xs []int) Map[int, (Id[int], Id[int])] {
 	out
 }
 
-// GroupByKeepsAfterCheapEqual (P-ui-flow): over passes whose arguments
-// stay, change their compared value, change their slice or both, a
-// groupBy group writes what running its body writes, and it runs exactly
-// when the model says: on its first pass, after a pass that held its
-// arguments shallow (whose compared value changed), and when they differ;
-// it is skipped only when the last memo was its own copy (the first
-// pass's, or one after a pass whose compared value stayed) and equal.
 law GroupByKeepsAfterCheapEqual(seed int, steps int) {
 	let mut r = seeded(seed)
 	let mut f = NewFrame[int]()
@@ -2085,19 +1769,6 @@ law GroupByKeepsAfterCheapEqual(seed int, steps int) {
 	true
 }
 
-// groupBy is group for arguments Go's == cannot compare (NS2c): a slice,
-// a Map, or a record that holds one. same is their structural equality,
-// cheap the equality of the values among them Go's == compares (true when
-// there are none), and keep a copy of its own, all generated by the
-// compiler. The memo holds keep(args), made only when the call runs, so a
-// later write in place through the program's value never reaches what the
-// next pass compares; but only after a pass whose cheap values compared
-// equal to the last ones (and on the group's first pass). Otherwise, as
-// in each frame of an animation whose time is an argument, it holds args
-// as they are and is shallow: its cheap values are its own (Go copies
-// them), and the next pass compares only those, running the group either
-// way, so a slice it shares with the program is never read. A view that
-// stops changing runs its group once more, then skips (P-ui-flow).
 func groupBy[E comparable, A](f mut Frame[E], args A, same func(a A, b A) bool, cheap func(a A, b A) bool, keep func(a A) A, body func(), at CallSite) {
 	let id = groupIdent(f, at)
 	let key = groupKey[E]{owner: owner(f, f.parent), id: id}
@@ -2128,12 +1799,8 @@ func groupBy[E comparable, A](f mut Frame[E], args A, same func(a A, b A) bool, 
 	runGroup(f, id, outer, start, slot, entry, body)
 }
 
-// heldArgs is what groupBy's memo holds: the arguments, a copy of its own
-// when deep, else as the pass gave them (whose slices only the program
-// may read).
 type heldArgs[A] { args A, deep bool }
 
-// heldOf is args as groupBy's memo holds them: keep(args) when deep.
 func heldOf[A](args A, deep bool, keep func(a A) A) heldArgs[A] {
 	if deep {
 		return heldArgs[A]{args: keep(args), deep: true}
@@ -2141,9 +1808,6 @@ func heldOf[A](args A, deep bool, keep func(a A) A) heldArgs[A] {
 	heldArgs[A]{args: args, deep: false}
 }
 
-// runGroup runs body as the group whose arguments' slot is slot, entry
-// the kept group its key found (-1 none), and records whether it may be
-// kept.
 func runGroup[E comparable](f mut Frame[E], id ident, outer int, start int, slot int, entry int, body func()) {
 	let r = record(f, groupRec[E]{parent: f.parent, id: id, slot: slot, start: start, end: start, outer: outer, pure: true, again: -1, entry: entry, fresh: entry < 0, sames: 0})
 	let before = f.sames
@@ -2160,22 +1824,15 @@ func runGroup[E comparable](f mut Frame[E], id ident, outer int, start int, slot
 	f.group = outer
 	f.groups[r].end = f.nspecs
 	f.groups[r].sames = f.sames - before
-	// A body that read state, or skipped a Same (whose subtree may hold
-	// state), or stopped a group, writes what its arguments alone do not
-	// say.
 	f.groups[r].pure = f.ncells == cells && f.nloads == loads && f.nkeys == keys && f.nurls == urls && f.nanims == anims && f.nstops == stops && f.sameSkips == sames
 }
 
-// keptAgain records g, a group written again: the Sames inside it are
-// written, and kept without running.
 func keptAgain[E](f mut Frame[E], g groupRec[E]) {
 	f.sames = f.sames + g.sames
 	f.keptSames = f.keptSames + g.sames
 	let _ = record(f, g)
 }
 
-// record stores g as the pass's next group, in the storage of the last
-// pass's, and returns its index.
 func record[E](f mut Frame[E], g groupRec[E]) int {
 	let r = f.ngroups
 	if r < len(f.groups) {
@@ -2187,8 +1844,6 @@ func record[E](f mut Frame[E], g groupRec[E]) int {
 	r
 }
 
-// groupCount is how many group identities of s this pass took, which it
-// then moves by d (count, frame.ergo).
 func groupCount[E](f mut Frame[E], s mut slotOf, d int) int {
 	let k = slotKey(s)
 	if k >= 0 {
@@ -2202,37 +1857,20 @@ func groupCount[E](f mut Frame[E], s mut slotOf, d int) int {
 	n
 }
 
-// groupIdent is the identity of a group under the current parent, counted
-// apart from the nodes' (identify): a node keeps the identity it has when
-// the call is no group, so cells and matching see the same nodes under
-// either lowering.
 func groupIdent[E](f mut Frame[E], at CallSite) ident {
 	let mut s = slotOf{parent: f.parent, b: base{site: at, each: f.each, key: f.key}}
 	let n = groupCount(f, &s, 1)
 	ident{site: at, each: f.each, key: f.key, n: n}
 }
 
-// writeAgain writes the top nodes of kept group i under the current
-// parent, as its call would, each skipped: each takes the next count of
-// its identity there, which must be the count it had, and must keep its
-// disabled state; else nothing is written and the call runs. It is true
-// when it wrote them. A kept group was written by the last pass and not
-// cut (cut drops the groups it takes back), so its top nodes are the
-// children of its owner in the host's tree, never parked, and its owner,
-// which this pass matched, is no node that comes back from being parked.
 func writeAgain[E](f mut Frame[E], i int) bool {
 	let p = f.parent
 	let up = p >= 0 && f.specs[p].off
 	let t = len(f.keptList[i].tops)
-	// Each top must keep its disabled state.
 	if (up && !f.keptList[i].allOff) || (!up && !f.keptList[i].offSelf) {
 		return false
 	}
 	if f.keptList[i].alone && clearBefore(f, p, f.keptList[i].each) {
-		// No node before the group under p shares its tops' row site, so
-		// each top's identity count is none before it, the first count it
-		// had: the counts are taken only when a later write under p asks
-		// for one (see), which a list holder's rows seldom are.
 		let start = f.nspecs
 		putTops(f, i, p)
 		if f.npending < len(f.pending) {
@@ -2249,8 +1887,6 @@ func writeAgain[E](f mut Frame[E], i int) bool {
 		return true
 	}
 	for k in 0..t {
-		// Each top takes its count as it is checked (one lookup a top);
-		// a refusal gives back the counts taken.
 		let id = f.keptList[i].tops[k].id
 		let mut counted = slotOf{parent: p, b: base{site: id.site, each: id.each, key: id.key}}
 		if see(f, &counted) != id.n {
@@ -2262,10 +1898,6 @@ func writeAgain[E](f mut Frame[E], i int) bool {
 	true
 }
 
-// putTops writes the top nodes of kept group i under parent p, skipped,
-// as one block spec: one spec for any number of tops, which Commit keeps
-// in place (fix 5: a spec a top cost a list holder of 800 rows most of
-// its pass). A group with no top writes no spec.
 func putTops[E](f mut Frame[E], i int, p int) {
 	if len(f.keptList[i].tops) == 0 {
 		return
@@ -2274,10 +1906,6 @@ func putTops[E](f mut Frame[E], i int, p int) {
 	let _ = putSpec(f, spec[E]{node: x.node, id: x.id, parent: p, prev: x.ref, ref: x.ref, onText: None, onPoint: None, onKey: None, binds: None, off: x.off, memo: memoOf(f, p), same: None, skip: true, again: true, live: true, first: -1, last: -1, next: -1, before: lastKid(f, p), nkids: 0, pending: false, block: i, focusAs: focusPlain})
 }
 
-// clearBefore is whether the few nodes written so far under p (at most
-// four, counted, not looked up) all have a row site other than each: then
-// none shares an identity's base with a top of a group whose tops share
-// row site each.
 func clearBefore[E](f mut Frame[E], p int, each CallSite) bool {
 	if kidsWritten(f, p) > 4 {
 		return false
@@ -2296,7 +1924,6 @@ func clearBefore[E](f mut Frame[E], p int, each CallSite) bool {
 	true
 }
 
-// unsee gives back the last n identity counts the pass took.
 func unsee[E](f mut Frame[E], n int) {
 	for _ in 0..n {
 		f.nseen = f.nseen - 1
@@ -2305,7 +1932,6 @@ func unsee[E](f mut Frame[E], n int) {
 	}
 }
 
-// opsEqual is whether two patches are the same changes.
 func opsEqual(a []Op[int], b []Op[int]) bool {
 	if len(a) != len(b) {
 		return false
@@ -2318,16 +1944,6 @@ func opsEqual(a []Op[int], b []Op[int]) bool {
 	true
 }
 
-// SameEqualsRecompute (UC-4): a Same that skips its body gives what
-// running it gives. Over a run of states that change one slot or none,
-// with presses of Toggles under Sames between passes, the programs with
-// Sames (and a revived one, whose boundary fails and passes in turn) and
-// the same programs with each Same run every pass give equal patches and
-// trees, and send equal signals on every node and on a key; a pass at the
-// state of the pass before, with no press between, keeps every outermost
-// Same outside a failing group without running it (Skips).
-// gbArgs are a group's arguments for GroupByKeepsAfterCheapEqual: a value
-// Go's == compares (n) and a slice it cannot (xs).
 type gbArgs { n int, xs []int }
 
 func gbSame(a gbArgs, b gbArgs) bool {
@@ -2363,14 +1979,6 @@ func gbGrouped(f mut Frame[int], a gbArgs) {
 	groupBy(f, a, gbSame, gbCheap, gbKeep, func() { gbBody(f, a) })
 }
 
-// GroupSkipsEqualArguments (P-ui, SP9: the group protocol): over passes
-// whose arguments stay or change, a group writes what running its body
-// writes, and it runs its body exactly on its first pass and when its
-// arguments differ from the last pass's. It is the law the skip rests on
-// (equal arguments write equal nodes); a frame package's group is the
-// compiler's form of a component call only when a law of that package
-// reaches it (lower/uigroup.go, groupLawed), so a user's UI library
-// states its own.
 law GroupSkipsEqualArguments(seed int, steps int) {
 	let mut r = seeded(seed)
 	let mut f = NewFrame[int]()
@@ -2394,9 +2002,6 @@ law GroupSkipsEqualArguments(seed int, steps int) {
 	true
 }
 
-// writeGroup writes body's nodes as one group (the compiler's form of a
-// component call, never written by a program): the nodes of the last
-// pass's group when it is kept with arguments equal to args, else body's.
 func writeGroup[E comparable, A comparable](f mut Frame[E], args A, body func(), at CallSite) {
 	let id = groupIdent(f, at)
 	let key = groupKey[E]{owner: owner(f, f.parent), id: id}
@@ -2407,8 +2012,6 @@ func writeGroup[E comparable, A comparable](f mut Frame[E], args A, body func(),
 	let start = f.nspecs
 	let mut slot = -1
 	let mut entry = -1
-	// The kept groups are a list the map indexes: a Map whose values hold
-	// slices is copied whole when read (measured: 93% of a pass).
 	match f.kept.Get(key) {
 	case Some[int] as i:
 		entry = i.Value
@@ -2424,8 +2027,6 @@ func writeGroup[E comparable, A comparable](f mut Frame[E], args A, body func(),
 	runGroup(f, id, outer, start, slot, entry, body)
 }
 
-// grArgs are a group's arguments for GroupSkipsEqualArguments: every
-// value its body reads.
 type grArgs { n int, on bool }
 
 func grBody(f mut Frame[int], a grArgs) {
@@ -2437,27 +2038,16 @@ func grBody(f mut Frame[int], a grArgs) {
 	}
 }
 
-// grGrouped writes grBody through group, as the compiler writes a
-// component call.
 func grGrouped(f mut Frame[int], a grArgs) {
 	writeGroup(f, a, func() { grBody(f, a) })
 }
 
-// StateKeeps: across passes that reorder keyed rows, each cell holds the
-// last value an event wrote to it, wherever its row moves.
 law StateKeeps(seed int, steps int) {
 	cellsFollowModel(seed, steps, false)
 }
 
-// row is the model of one keyed row of cellRows: its draft a, its draft b
-// and its flag.
 type row { a string, b string, on bool }
 
-// cellRows writes, for each key, a Field over a draft a with a Text that
-// shows it, a Row holding a Field over a draft b, a Toggle over a flag and
-// a Submit that sends the key and empties a. Draft a and the flag are read
-// directly under the Each, so their cells are keyed by the row's key; draft
-// b is read inside the Row, so its cell lives in that row's node.
 func cellRows(f mut Frame[int], keys []int) {
 	Column(f, Plain()) {
 		Each(f, keys, rowKey) func(k int) {
@@ -2477,8 +2067,6 @@ func cellRows(f mut Frame[int], keys []int) {
 	}
 }
 
-// rowKey is the Key of cellRows' row k: an int for an even k, a text for
-// an odd one, so a reorder moves rows of both kinds of key.
 func rowKey(k int) Key {
 	if k%2 == 0 {
 		return ByInt(k)
@@ -2486,7 +2074,6 @@ func rowKey(k int) Key {
 	ByText("k\(k)")
 }
 
-// cellShape is what cellRows means for the model rows of keys.
 func cellShape(keys []int, rows Map[int, row]) []Shape[int] {
 	let mut kids = []Shape[int]{}
 	for k in keys {
@@ -2500,8 +2087,6 @@ func cellShape(keys []int, rows Map[int, row]) []Shape[int] {
 	[]Shape[int]{Shape[int]{Node: ColumnNode{Style: Plain()}, Kids: kids}}
 }
 
-// rowOf is the model row of k: a fresh row (each cell at init) when k has
-// none.
 func rowOf(rows Map[int, row], k int) row {
 	match rows.Get(k) {
 	case Some[row] as r:
@@ -2511,8 +2096,6 @@ func rowOf(rows Map[int, row], k int) row {
 	}
 }
 
-// part is the node at position i (0 to 4) of the row at position at, and
-// for i == 2 the Field inside its Row.
 func part(f mut Frame[int], at int, i int) Id[int] {
 	let col = Kids(f, Root(f))[0]
 	let id = Kids(f, col)[5*at+i]
@@ -2522,12 +2105,6 @@ func part(f mut Frame[int], at int, i int) Id[int] {
 	id
 }
 
-// cellsFollowModel runs steps drawn passes and events: a pass with a drawn
-// order of keys (a drawn subset of them when unmount), a text into a
-// row's draft a or b, a press of a row's Toggle or Submit. After each, the
-// screen is what the model rows mean, an event says it changed state
-// exactly when the model changed, and a Submit sends its key. A row the
-// pass leaves out loses its cells: the model drops it.
 func cellsFollowModel(seed int, steps int, unmount bool) bool {
 	let mut r = seeded(seed)
 	let mut f = NewFrame[int]()
@@ -2586,8 +2163,6 @@ func cellsFollowModel(seed int, steps int, unmount bool) bool {
 	true
 }
 
-// FreshMountInits: a row a pass leaves out loses its cells; when its key
-// returns, each cell starts from init.
 law FreshMountInits(seed int, steps int) {
 	cellsFollowModel(seed, steps, true)
 }
@@ -2596,8 +2171,6 @@ func fresh[E](n Node[E], id ident, onText Option[func(t string) E], onPoint Opti
 	node[E]{node: n, id: id, kids: []arena.Ref[node[E]]{}, parked: []arena.Ref[node[E]]{}, off: off, onText: onText, onPoint: onPoint, onKey: onKey, binds: None, cells: Map[ident, Cell]{}, loads: Map[ident, slot]{}, run: None, dirty: false, memo: arena.Null[node[E]](), up: arena.Null[node[E]](), edit: None, focusAs: focusPlain}
 }
 
-// Render writes view(s) as one pass of f and commits it: f's tree then
-// shows what the view wrote, and the result is the changes a host applies.
 func Render[E comparable, S, R](f mut Frame[E], view func(f mut Frame[E], s S) needs R, s S) []Op[E] needs R {
 	begin(f)
 	view(f, s)
@@ -2606,7 +2179,6 @@ func Render[E comparable, S, R](f mut Frame[E], view func(f mut Frame[E], s S) n
 	ops
 }
 
-// begin starts a pass: nothing written yet.
 func begin[E](f mut Frame[E]) {
 	f.nspecs = 0
 	f.first = -1
@@ -2617,15 +2189,11 @@ func begin[E](f mut Frame[E]) {
 	f.unplaced = 0
 	f.npending = 0
 	f.rootPending = false
-	// The last pass's counts are stale by its number. A map holding many
-	// more than the last pass took (rows that went) starts again.
 	f.pass = f.pass + 1
 	if len(f.seen)+len(f.seenWide) > 2*f.nseen+64 {
 		f.seen = Map[int, tally]{}
 		f.seenWide = Map[slotOf, tally]{}
 	}
-	// A map the last pass wrote starts again empty: deleting its keys one
-	// by one, or walking a map once grown, costs its size every pass.
 	if len(f.index) > 0 {
 		f.index = Map[kid[E], arena.Ref[node[E]]]{}
 	}
@@ -2666,15 +2234,12 @@ func begin[E](f mut Frame[E]) {
 	f.nreadouts = 0
 }
 
-// identify is the identity of the next entry at site under the current
-// parent and row.
 func identify[E](f mut Frame[E], at CallSite) ident {
 	let mut s = slotOf{parent: f.parent, b: base{site: at, each: f.each, key: f.key}}
 	let n = see(f, &s)
 	ident{site: at, each: f.each, key: f.key, n: n}
 }
 
-// see takes the next count of s, logged so a cut gives it back.
 func see[E](f mut Frame[E], s mut slotOf) int {
 	if pendingUnder(f, s.parent) {
 		takePending(f, s.parent)
@@ -2690,8 +2255,6 @@ func see[E](f mut Frame[E], s mut slotOf) int {
 	n
 }
 
-// count is how many identities of s this pass took, which it then moves
-// by d: one map lookup and one write, on the packed key when s packs.
 func count[E](f mut Frame[E], s mut slotOf, d int) int {
 	let k = slotKey(s)
 	if k >= 0 {
@@ -2705,7 +2268,6 @@ func count[E](f mut Frame[E], s mut slotOf, d int) int {
 	n
 }
 
-// thisPass is the count of t when the pass numbered pass took it, else 0.
 func thisPass(t Option[tally], pass int) int {
 	match t {
 	case Some[tally] as x:
@@ -2718,11 +2280,6 @@ func thisPass(t Option[tally], pass int) int {
 	}
 }
 
-// slotKey reads the existing slot in place: the packed path need not
-// copy the source strings or positions. Its 63 bits hold the parent
-// index + 1, the node and row sites, and the row key (11 | 20 | 20 | 12).
-// A site needs 7 bits for Pkg and 13 for Id; 0 is reserved for nowhere.
-// A negative result selects the exact slotOf map.
 func slotKey(s mut slotOf) int {
 	let np = s.b.site.Pkg
 	let ni = s.b.site.Id
@@ -2733,8 +2290,6 @@ func slotKey(s mut slotOf) int {
 	if (((np | rp) >> 7) | ((ni | ri) >> 13) | (parent >> 11) | (key >> 12)) != 0 {
 		return -1
 	}
-	// Each product fits after the bounds check. A zero field requires
-	// the whole site to be nowhere; other written sites stay exact.
 	if np*ni == 0 && s.b.site != nowhere {
 		return -1
 	}
@@ -2744,7 +2299,6 @@ func slotKey(s mut slotOf) int {
 	(parent << 52) | (np << 45) | (ni << 32) | (rp << 25) | (ri << 12) | key
 }
 
-// keyBits is k's part of a slotKey, -1 when it does not fit.
 func keyBits(k Key) int {
 	match k {
 	case NoKey:
@@ -2759,8 +2313,6 @@ func keyBits(k Key) int {
 	}
 }
 
-// SlotKeyKeepsSiteIdentity: a change to any site field changes the
-// packed key, and out-of-range fields cannot be packed.
 law SlotKeyKeepsSiteIdentity(seed int) {
 	let mut r = seeded(seed)
 	let hi = CallSite{File: "", Line: 0, Column: 0, Pkg: 127, Id: 8191}
@@ -2769,7 +2321,6 @@ law SlotKeyKeepsSiteIdentity(seed int) {
 	if top < 0 {
 		return false
 	}
-	// Toggle the highest bit of each field to check for truncation.
 	let noPkgBit = CallSite{..hi, Pkg: 63}
 	let noIdBit = CallSite{..hi, Id: 4095}
 	for c in []CallSite{noPkgBit, noIdBit, nowhere, CallSite{..hi, Pkg: draw(&r, 126)+1, Id: draw(&r, 8190)+1}} {
@@ -2793,8 +2344,6 @@ law SlotKeyKeepsSiteIdentity(seed int) {
 	slotKey(&badParent) < 0 && slotKey(&badKey) < 0
 }
 
-// owner is the node of the last pass that the current parent spec was:
-// the root for the top, Null when the parent is new in this pass.
 func owner[E](f mut Frame[E], parent int) arena.Ref[node[E]] {
 	if parent < 0 {
 		return f.root
@@ -2802,12 +2351,6 @@ func owner[E](f mut Frame[E], parent int) arena.Ref[node[E]] {
 	f.specs[parent].prev
 }
 
-// prior is the node of the last pass with identity id under the current
-// parent, Null for none. It tries the old child at the place the node
-// takes first: when the children come back in order, that is it, and the
-// pass builds no index of them. A child's identity is its own among its
-// siblings, and a parked node is indexed only when no child has its
-// identity, so the index would give that child too.
 func prior[E](f mut Frame[E], id ident) arena.Ref[node[E]] {
 	let o = owner(f, f.parent)
 	if !arena.Has(f.nodes, o) {
@@ -2843,10 +2386,6 @@ func prior[E](f mut Frame[E], id ident) arena.Ref[node[E]] {
 	}
 }
 
-// caretIn is n with its caret and anchor when it is an Input (OpenTUI
-// gap 2): the ones the last Type or Edit gave the node prev, while its
-// value is the text they were given for, else both at the end of the
-// value; and at least one line.
 func caretIn[E](f mut Frame[E], prev arena.Ref[node[E]], n Node[E]) Node[E] {
 	match n {
 	case InputNode as x:
@@ -2872,7 +2411,6 @@ func caretIn[E](f mut Frame[E], prev arena.Ref[node[E]], n Node[E]) Node[E] {
 	}
 }
 
-// put writes one node under the current parent and returns its index.
 func put[E](f mut Frame[E], n Node[E], onText Option[func(t string) E], binds Option[cellAt], at CallSite) int {
 	let id = identify(f, at)
 	let mut prev = prior(f, id)
@@ -2884,8 +2422,6 @@ func put[E](f mut Frame[E], n Node[E], onText Option[func(t string) E], binds Op
 	putSpec(f, sp)
 }
 
-// putSpec stores sp as the pass's next spec, the last child of its parent,
-// and returns its index.
 func putSpec[E](f mut Frame[E], sp spec[E]) int {
 	let i = f.nspecs
 	let p = sp.parent
@@ -2917,7 +2453,6 @@ func putSpec[E](f mut Frame[E], sp spec[E]) int {
 	i
 }
 
-// firstKid is the first child spec of spec p (-1 the root), -1 for none.
 func firstKid[E](f mut Frame[E], p int) int {
 	if p < 0 {
 		return f.first
@@ -2925,7 +2460,6 @@ func firstKid[E](f mut Frame[E], p int) int {
 	f.specs[p].first
 }
 
-// lastKid is the last child spec of spec p (-1 the root), -1 for none.
 func lastKid[E](f mut Frame[E], p int) int {
 	if p < 0 {
 		return f.last
@@ -2933,7 +2467,6 @@ func lastKid[E](f mut Frame[E], p int) int {
 	f.specs[p].last
 }
 
-// nodesOf is how many nodes sp stands for: its block's tops, else one.
 func nodesOf[E](f mut Frame[E], sp spec[E]) int {
 	if sp.block >= 0 {
 		return len(f.keptList[sp.block].tops)
@@ -2941,20 +2474,13 @@ func nodesOf[E](f mut Frame[E], sp spec[E]) int {
 	1
 }
 
-// blockTop is top k of the block spec s as the spec of that one node:
-// skipped, written again, its old node its own.
 func blockTop[E](f mut Frame[E], s int, k int) spec[E] {
 	let x = f.keptList[f.specs[s].block].tops[k]
 	spec[E]{node: x.node, id: x.id, parent: f.specs[s].parent, prev: x.ref, ref: x.ref, onText: x.onText, onPoint: x.onPoint, onKey: x.onKey, binds: None, off: x.off, memo: f.specs[s].memo, same: None, skip: true, again: true, live: true, first: -1, last: -1, next: -1, before: -1, nkids: 0, pending: false, block: -1, focusAs: focusPlain}
 }
 
-// kids is the children of a spec as nodes: spec[j] is the spec of child
-// j, and top[j] which top of that spec's block it is (-1 for a spec that
-// is one node).
 type kids { spec []int, top []int }
 
-// kidNodes is the children of spec p (-1 the root) as nodes, in order: a
-// block spec gives each of its tops.
 func kidNodes[E](f mut Frame[E], p int) kids {
 	let mut out = kids{spec: []int{}, top: []int{}}
 	let mut s = firstKid(f, p)
@@ -2973,7 +2499,6 @@ func kidNodes[E](f mut Frame[E], p int) kids {
 	out
 }
 
-// kidSpec is child j of ks as one node's spec.
 func kidSpec[E](f mut Frame[E], ks kids, j int) spec[E] {
 	if ks.top[j] >= 0 {
 		return blockTop(f, ks.spec[j], ks.top[j])
@@ -2981,7 +2506,6 @@ func kidSpec[E](f mut Frame[E], ks kids, j int) spec[E] {
 	f.specs[ks.spec[j]]
 }
 
-// kidsWritten is how many children spec p (-1 the root) has so far.
 func kidsWritten[E](f mut Frame[E], p int) int {
 	if p < 0 {
 		return f.nroot
@@ -2989,8 +2513,6 @@ func kidsWritten[E](f mut Frame[E], p int) int {
 	f.specs[p].nkids
 }
 
-// memoOf is the nearest Same at or above spec p (-1 the root), -1 for
-// none.
 func memoOf[E](f mut Frame[E], p int) int {
 	if p < 0 {
 		return -1
@@ -2998,7 +2520,6 @@ func memoOf[E](f mut Frame[E], p int) int {
 	f.specs[p].memo
 }
 
-// childrenOf is the child specs of spec p (-1 the root), in order.
 func childrenOf[E](f mut Frame[E], p int) []int {
 	let mut out = []int{}
 	let mut s = firstKid(f, p)
@@ -3009,9 +2530,6 @@ func childrenOf[E](f mut Frame[E], p int) []int {
 	out
 }
 
-// open writes a node and runs body with that node as the parent. It is a
-// group (H8a): a failure that leaves body cuts the node and what body
-// wrote, and passes on.
 func open[E, F, R](f mut Frame[E], n Node[E], body func() fails F needs R, at CallSite) fails F needs R {
 	let m = markOf(f)
 	f.parent = put(f, n, None, None, at)
@@ -3023,16 +2541,10 @@ func open[E, F, R](f mut Frame[E], n Node[E], body func() fails F needs R, at Ca
 	f.parent = m.parent
 }
 
-// Fieldset is a container that says what its controls are (H4r), as
-// HTML's fieldset does: while disabled, a press or a text on any node
-// under it does nothing (Handle), and a locator reports each control
-// under it disabled; description, when not empty, is the accessible
-// description of the nodes under it that no nearer Fieldset describes.
 func Fieldset[E, F, R](f mut Frame[E], disabled bool, description string, body func() fails F needs R, at CallSite) fails F needs R {
 	try open(f, FieldsetNode{Disabled: disabled, Description: description}, body, at)
 }
 
-// disables is whether n is a disabled Fieldset.
 func disables[E](n Node[E]) bool {
 	match n {
 	case FieldsetNode as x:
@@ -3042,96 +2554,60 @@ func disables[E](n Node[E]) bool {
 	}
 }
 
-// Box is a container that stacks its children.
 func Box[E, F, R](f mut Frame[E], style Style, body func() fails F needs R, at CallSite) fails F needs R {
 	try open(f, BoxNode{Style: style}, body, at)
 }
 
-// Row lays its children out left to right.
 func Row[E, F, R](f mut Frame[E], style Style, body func() fails F needs R, at CallSite) fails F needs R {
 	try open(f, RowNode{Style: style}, body, at)
 }
 
-// Column lays its children out top to bottom.
 func Column[E, F, R](f mut Frame[E], style Style, body func() fails F needs R, at CallSite) fails F needs R {
 	try open(f, ColumnNode{Style: style}, body, at)
 }
 
-// Scroll shows its children in a scrolled viewport.
 func Scroll[E, F, R](f mut Frame[E], style Style, body func() fails F needs R, at CallSite) fails F needs R {
 	try open(f, ScrollNode{Style: style}, body, at)
 }
 
-// Pressable sends on when the host presses it; body is what it shows. Its
-// look is PressLook (PressableStyled gives it another).
 func Pressable[E, F, R](f mut Frame[E], label string, on E, body func() fails F needs R, at CallSite) fails F needs R {
 	try open(f, PressableNode{Label: label, On: on, Style: PressStyle()}, body, at)
 }
 
-// Semantic is a container that declares what it is to a locator and an
-// assistive technology (NS4): its Access, as the kit's controls give it
-// (a tab's role and selected state, a heading's level). A press on it
-// sends on, when it has one and is not disabled, as a Pressable's does.
 func Semantic[E, F, R](f mut Frame[E], a Access, on Option[E], style Style, body func() fails F needs R, at CallSite) fails F needs R {
 	try open(f, SemanticNode{Access: a, On: on, Style: style}, body, at)
 }
 
-// Text shows a string.
 func Text[E](f mut Frame[E], value string, at CallSite) {
 	let _ = put(f, TextNode{Value: value, Style: Plain()}, None, None, at)
 }
 
-// TextStyled shows a string with a Style: its layout, and its look,
-// whose Ink draws the text (look.ergo).
 func TextStyled[E](f mut Frame[E], value string, style Style, at CallSite) {
 	let _ = put(f, TextNode{Value: value, Style: style}, None, None, at)
 }
 
-// Check shows a check box; a press sends on.
 func Check[E](f mut Frame[E], label string, checked bool, on E, at CallSite) {
 	let _ = put(f, CheckNode{Label: label, Checked: checked, On: on}, None, None, at)
 }
 
-// Input shows a text field with value; a text the host takes in it sends
-// onText(text). The program owns the value (in its machine state).
 func Input[E](f mut Frame[E], value string, placeholder string, onText own func(t string) E, at CallSite) {
 	let _ = put(f, InputNode{Value: value, Placeholder: placeholder, Label: "", Description: "", Invalid: false, Hints: PlainHints, Lines: 1, Caret: 0, Anchor: 0}, Some{Value: onText}, None, at)
 }
 
-// FieldLabel is what a labelled Input says of itself (FK3-g5, FK5-g3), as
-// HTML's label element, aria-describedby and aria-invalid do: Text is its
-// accessible name (a placeholder names only a field with no label),
-// Description its accessible description (the nearest Fieldset's when
-// empty), and Invalid whether its value is refused. A host draws all
-// three: the label above the field, the description under it, and an
-// invalid field marked.
 type FieldLabel { Text string, Description string, Invalid bool }
 
-// LabelledInput is an Input that says what it is (FieldLabel): a locator
-// finds it by its label (WithLabel) and a script names it by it.
 func LabelledInput[E](f mut Frame[E], label FieldLabel, value string, placeholder string, onText own func(t string) E, at CallSite) {
 	let _ = put(f, InputNode{Value: value, Placeholder: placeholder, Label: label.Text, Description: label.Description, Invalid: label.Invalid, Hints: PlainHints, Lines: 1, Caret: 0, Anchor: 0}, Some{Value: onText}, None, at)
 }
 
-// InputLines is an Input of lines lines (OpenTUI gap 2): a box that many
-// lines high whose text holds newlines (Enter types one), and whose
-// caret moves by line (Up, Down). Its caret and selection are the
-// model's, as every Input's are (edit.ergo).
 func InputLines[E](f mut Frame[E], value string, placeholder string, lines int, onText own func(t string) E, at CallSite) {
 	let _ = put(f, InputNode{Value: value, Placeholder: placeholder, Label: "", Description: "", Invalid: false, Hints: PlainHints, Lines: lines, Caret: 0, Anchor: 0}, Some{Value: onText}, None, at)
 }
 
-// HintedInput is a LabelledInput that tells a phone's keyboard what it
-// takes (Hints, MB5): an email field asks for EmailKeys, a search field
-// for ReturnSearch.
 func HintedInput[E](f mut Frame[E], label FieldLabel, hints Hints, value string, placeholder string, onText own func(t string) E, at CallSite) {
 	let _ = put(f, InputNode{Value: value, Placeholder: placeholder, Label: label.Text, Description: label.Description, Invalid: label.Invalid, Hints: hints, Lines: 1, Caret: 0, Anchor: 0}, Some{Value: onText}, None, at)
 }
 
-// Each writes row(x) for each x of xs. The nodes a row writes take the
-// row's key, so a row keeps its instance when xs is reordered. It is a
-// group with no node of its own (H8a): a failure that leaves a row cuts
-// every row written so far and passes on.
 func Each[E, F, R, T](f mut Frame[E], xs []T, key func(x T) Key, row func(x T) fails F needs R, at CallSite) fails F needs R {
 	let m = markOf(f)
 	let outerEach = f.each
@@ -3149,12 +2625,6 @@ func Each[E, F, R, T](f mut Frame[E], xs []T, key func(x T) Key, row func(x T) f
 	f.key = outerKey
 }
 
-// Commit makes f's tree show what the pass wrote and returns the changes,
-// in the order a host applies them. A node whose identity returns under
-// the same parent keeps its Id; a keyed row that moved is one Move. It
-// also decides the pass's jobs (Jobs): a load that is new or has a new
-// key is fetched, and a load that ended or changed key is cancelled. The
-// Looks the pass interned come first, one Define each.
 func Commit[E comparable](f mut Frame[E]) []Op[E] {
 	f.ops = defines(f)
 	f.jobs = []Job[E]{}
@@ -3168,7 +2638,6 @@ func Commit[E comparable](f mut Frame[E]) []Op[E] {
 	f.ops
 }
 
-// at is the node r names; every Ref the tree holds is live.
 func nodeAt[E](f mut Frame[E], r arena.Ref[node[E]]) node[E] {
 	f.nodes.Get(r) catch {
 	case arena.Stale:
@@ -3176,54 +2645,42 @@ func nodeAt[E](f mut Frame[E], r arena.Ref[node[E]]) node[E] {
 	}
 }
 
-// The readers of one field of a retained node read it in place, through
-// the arena's borrow, and copy only what they return: nodeAt copies the
-// whole node, its children and its cell and load maps, to read one field
-// (GP frame cost, UC-2).
-
-// idOf is the identity of the node r names.
 func idOf[E](f mut Frame[E], r arena.Ref[node[E]]) ident {
 	let mut id = ident{site: nowhere, each: nowhere, key: NoKey, n: 0}
 	change(f, r, func(n mut node[E]) { id = n.id })
 	id
 }
 
-// kindAt is the kind of what the node r names shows.
 func kindAt[E](f mut Frame[E], r arena.Ref[node[E]]) int {
 	let mut k = -1
 	change(f, r, func(n mut node[E]) { k = kindOf(n.node) })
 	k
 }
 
-// shows is whether the node r names shows x.
 func shows[E comparable](f mut Frame[E], r arena.Ref[node[E]], x Node[E]) bool {
 	let mut same = false
 	change(f, r, func(n mut node[E]) { same = n.node == x })
 	same
 }
 
-// kidCount is the number of children of the node r names.
 func kidCount[E](f mut Frame[E], r arena.Ref[node[E]]) int {
 	let mut c = 0
 	change(f, r, func(n mut node[E]) { c = len(n.kids) })
 	c
 }
 
-// kidAt is child i of the node r names.
 func kidAt[E](f mut Frame[E], r arena.Ref[node[E]], i int) arena.Ref[node[E]] {
 	let mut k = arena.Null[node[E]]()
 	change(f, r, func(n mut node[E]) { k = n.kids[i] })
 	k
 }
 
-// kidsOf is the children of the node r names.
 func kidsOf[E](f mut Frame[E], r arena.Ref[node[E]]) []arena.Ref[node[E]] {
 	let mut kids = []arena.Ref[node[E]]{}
 	change(f, r, func(n mut node[E]) { kids = n.kids })
 	kids
 }
 
-// change runs edit on the node r names.
 func change[E](f mut Frame[E], r arena.Ref[node[E]], edit func(n mut node[E])) {
 	f.nodes.Update(r, edit) catch {
 	case arena.Stale:
@@ -3233,20 +2690,11 @@ func change[E](f mut Frame[E], r arena.Ref[node[E]], edit func(n mut node[E])) {
 
 func emit[E](f mut Frame[E], op Op[E]) { f.ops = f.ops.Append(op) }
 
-// lower is n as an Insert or a Set of this Commit carries it, counted
-// (Stats.Lowered): the one place a node of the pass leaves for a host, so
-// a node no op carries (kept, in a kept group, under a skipped Same) costs
-// no lowering. The ops carry the app node until the host vocabulary is
-// theirs (HOST-VOCAB HV2), when this is Lower(n).
 func lower[E](f mut Frame[E], n Node[E]) Node[E] {
 	f.lowered = f.lowered + 1
 	n
 }
 
-// reconcile makes the children of parent (spec index p, node pr) the nodes
-// of the child specs of p, keeping each old child that put matched (prev),
-// and then does the same below each child. When every child is the old
-// child at its place, nothing moves, and the pass builds no list (UC-3).
 func reconcile[E comparable](f mut Frame[E], p int, pr arena.Ref[node[E]]) {
 	f.visits = f.visits + 1
 	if inPlace(f, p, pr) {
@@ -3284,10 +2732,6 @@ func reconcile[E comparable](f mut Frame[E], p int, pr arena.Ref[node[E]]) {
 		}
 		src = src.Append(from)
 	}
-	// A parked child that a spec matched comes back (revived); the other
-	// parked children stay parked while a group under p stopped in this
-	// pass, and are dropped otherwise. An old child the pass did not write
-	// leaves the host's copy, and is parked or dropped by the same rule.
 	let park = stoppedUnder(f, p)
 	let held = parkedOf(f, pr)
 	let mut heldAt = Map[arena.Ref[node[E]], int]{}
@@ -3392,9 +2836,6 @@ func reconcile[E comparable](f mut Frame[E], p int, pr arena.Ref[node[E]]) {
 	}
 }
 
-// unpark makes a parked node that comes back hold no child in the tree:
-// the host's copy has none of them, so its old children are parked under
-// it, and each comes back by the same rule when the pass wrote it.
 func unpark[E](f mut Frame[E], r arena.Ref[node[E]]) {
 	change(f, r, func(n mut node[E]) {
 		let mut all = n.parked
@@ -3406,8 +2847,6 @@ func unpark[E](f mut Frame[E], r arena.Ref[node[E]]) {
 	})
 }
 
-// inPlace is whether the child specs of p are the children of pr, each
-// the old child at its own place, and pr holds no parked child.
 func inPlace[E](f mut Frame[E], p int, pr arena.Ref[node[E]]) bool {
 	if parkedCount(f, pr) > 0 {
 		return false
@@ -3418,13 +2857,6 @@ func inPlace[E](f mut Frame[E], p int, pr arena.Ref[node[E]]) bool {
 	for s >= 0 {
 		let b = f.specs[s].block
 		if b >= 0 {
-			// A kept group's tops are contiguous and in order among the
-			// children of their parent: the pass that kept them committed
-			// them so (a parent's children are its child specs' nodes, in
-			// order, and a group writes its tops one after another), and
-			// no pass since committed that parent, or it would have kept
-			// the group anew. So the block is in place when its first and
-			// last tops are at their places.
 			let t = len(f.keptList[b].tops)
 			if i+t > n || f.keptList[b].tops[0].ref != kidAt(f, pr, i) || f.keptList[b].tops[t-1].ref != kidAt(f, pr, i+t-1) {
 				return false
@@ -3441,8 +2873,6 @@ func inPlace[E](f mut Frame[E], p int, pr arena.Ref[node[E]]) bool {
 	i == n
 }
 
-// update makes the kept node r show spec s: a Set when what it shows
-// changed, and the spec's functions.
 func update[E comparable](f mut Frame[E], s int, r arena.Ref[node[E]]) {
 	f.compared = f.compared + 1
 	let sp = f.specs[s]
@@ -3459,8 +2889,6 @@ func update[E comparable](f mut Frame[E], s int, r arena.Ref[node[E]]) {
 	})
 }
 
-// drop frees the node r names and every node below it; each load they
-// own is cancelled.
 func drop[E](f mut Frame[E], r arena.Ref[node[E]]) {
 	let n = nodeAt(f, r)
 	for k in n.kids {
@@ -3478,10 +2906,6 @@ func drop[E](f mut Frame[E], r arena.Ref[node[E]]) {
 	}
 }
 
-// increasing marks the kept children: the longest run of reused children
-// whose old positions increase in their new order (src[j] is the old
-// position of new child j, or -1 for a new one). A kept child stays where
-// it is; every other reused child is one Move. Patience sorting, O(n log n).
 func increasing(src []int) []bool {
 	let mut keep = []bool{}
 	let mut prev = []int{}
@@ -3522,8 +2946,6 @@ func increasing(src []int) []bool {
 	keep
 }
 
-// kindOf numbers the variants of Node: a node keeps its Id only while its
-// kind stays.
 func kindOf[E](n Node[E]) int {
 	match n {
 	case BoxNode:
@@ -3569,11 +2991,8 @@ func kindOf[E](n Node[E]) int {
 	}
 }
 
-// Root is the Id of the root, the parent of what a view writes at its top.
 func Root[E](f mut Frame[E]) Id[E] { Id[E]{ref: f.root} }
 
-// Len is the number of nodes in f's tree, the root included. A parked
-// node is not in the tree.
 func Len[E](f mut Frame[E]) int { treeSize(f, f.root) }
 
 func treeSize[E](f mut Frame[E], r arena.Ref[node[E]]) int {
@@ -3584,18 +3003,10 @@ func treeSize[E](f mut Frame[E], r arena.Ref[node[E]]) int {
 	c
 }
 
-// Unplaced is how many nodes the last pass of f looked up in its index
-// of the old children, not finding the old child at the node's place
-// (prior): none while the children come back in order. A growth guard
-// counts it, never times.
 func Unplaced[E](f mut Frame[E]) int { f.unplaced }
 
-// Retained is the number of nodes f holds: the tree's and the parked ones,
-// with their subtrees. It is the frame's memory: a parked node that is
-// never released shows here (the growth guard of the boundary laws).
 func Retained[E](f mut Frame[E]) int { arena.Len(f.nodes) }
 
-// Kids are the children of id, in order; none for an Id f does not hold.
 func Kids[E](f mut Frame[E], id Id[E]) []Id[E] {
 	let n = f.nodes.Get(id.ref) catch {
 	case arena.Stale:
@@ -3608,7 +3019,6 @@ func Kids[E](f mut Frame[E], id Id[E]) []Id[E] {
 	out
 }
 
-// NodeOf is what id shows; None for an Id f does not hold.
 func NodeOf[E](f mut Frame[E], id Id[E]) Option[Node[E]] {
 	let n = f.nodes.Get(id.ref) catch {
 	case arena.Stale:

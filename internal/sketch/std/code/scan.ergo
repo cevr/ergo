@@ -1,13 +1,7 @@
-// Scan is the reference reader: it keeps the tables as they came and
-// answers every question by reading every row. It is slow and plainly
-// right, and the laws of Reader hold Index to it.
 type Scan { tables Tables } implements Reader
 
-// ScanOf is the reference reader of t.
 func ScanOf(t Tables) Scan { Scan{tables: t} }
 
-// NewScan is the reference reader of the tables Generated(seed) makes:
-// the provider a law run builds.
 func NewScan(seed int) Scan { ScanOf(Generated(seed)) }
 
 func Describe(s Scan) Summary { summaryOf(s.tables) }
@@ -95,8 +89,6 @@ func References(s Scan, q RefQuery) SitePage fails NoSymbol | Ambiguous {
 	SitePage{Revision: s.tables.Revision, Complete: complete(s.tables), Sites: fit[start:end], Total: len(fit), Next: next}
 }
 
-// scanHandle is the declaration whose handle is h, found by a scan; the
-// address a is what the caller asked for.
 func scanHandle(t Tables, h string, a string) Decl fails NoSymbol {
 	for p in t.Packages {
 		for d in p.Decls {
@@ -108,7 +100,6 @@ func scanHandle(t Tables, h string, a string) Decl fails NoSymbol {
 	NoSymbol{Address: a}
 }
 
-// summaryOf is the summary of the tables t.
 func summaryOf(t Tables) Summary {
 	let mut paths = []string{}
 	let mut diagnostics = 0
@@ -123,7 +114,6 @@ func summaryOf(t Tables) Summary {
 	Summary{Revision: t.Revision, Packages: paths, Complete: complete(t), Diagnostics: diagnostics, Symbols: symbols, Sites: sites}
 }
 
-// complete is whether every package of t checks.
 func complete(t Tables) bool {
 	for p in t.Packages {
 		if !p.Complete {

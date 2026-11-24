@@ -1,33 +1,9 @@
-// The referee (BN2; docs/specs/bench.md, Method 1, 2, 5, 9 and 10): the
-// sequential design of one run as a machine. It asks for one block at a
-// time, from a Meter: one warm block of each side first, which it
-// discards; then pairs, base first and head first in turn. After each
-// pair that is a look of the plan's design it judges the primary series
-// with Decide; once the primary has its verdict it judges the
-// secondaries at each look, and it stops when every series has its word
-// or the last look is passed. A decided series keeps the verdict and the
-// pairs of the look that decided it. A block that lost a counter refuses
-// that counter's series and no other; a refused primary ends the run.
-// Every step is pure: the referee holds no clock and starts no process,
-// so a test drives it with Scripted and the host meter (BN3) drives it in
-// `ergo bench`.
-
 import math
 
-// Series is one counter a run judges: its name, its kind and the claim it
-// answers.
 type Series { Name string, Kind Kind, Claim Claim }
 
-// LoneSecondaryKeepsItsWord: a secondary that says Better from 6 pairs of
-// one sign (p 1/32) keeps it when it is the only one. A family of two or
-// more, where Holm demotes them all, costs past check time's budget (a
-// family of two, 11.8k steps a case); the property of a built program
-// holds oneFamily at one to five secondaries (JUDGE-PROP).
 law LoneSecondaryKeepsItsWord(seed uint64) { oneFamily(seed, 1) }
 
-// oneFamily: m secondaries that each say Better from 6 pairs of one sign
-// (p 1/32 each) keep it alone, and in a family of two or more, where Holm
-// asks p <= 5% / m of the smallest, all say Unclear.
 func oneFamily(seed uint64, m int) bool {
 	let s = Series{Name: "s", Kind: Counted, Claim: Change{Bound: 0.02}}
 	let mut rest = []Series{}
@@ -60,46 +36,29 @@ func oneFamily(seed uint64, m int) bool {
 	true
 }
 
-// Plan is what a run judges: the primary series, the secondaries and the
-// design of the looks.
 type Plan {
 	Primary     Series,
 	Secondaries []Series,
 	Design      Design,
 }
 
-// Side is the side a block runs.
 type Side = Base | Head
 
-// Base is the side a run compares against.
 type Base {}
 
-// Head is the side a run judges.
 type Head {}
 
-// Block is one block the referee asks for: its side, its number in the
-// run (0 for the first), and whether it is a warm block that the referee
-// discards.
 type Block { Side Side, Number int, Warm bool }
 
-// Sample is the value of one counter in one block, or why the block has
-// none.
 type Sample = Got | Lost
 
-// Got is a counter's value in one block (docs/specs/bench.md, Method 1:
-// its cost per bench unit).
 type Got { Value float64 }
 
-// Lost is a counter the block did not give: Why names the validator.
 type Lost { Why Refusal }
 
-// Meter runs the blocks of a run. Measure runs block b and gives one
-// sample per series of the plan, in order; a sample it leaves out is
-// Lost{Why: NoMetric}, never 0.
 type Meter {
 	Measure(b Block, series []Series) []Sample,
 
-	// ReadsEverySeries: a meter answers every series it is asked for.
 	law ReadsEverySeries(at int, warm bool, n int) {
 		let mut series = []Series{}
 		for _ in 0..(if n < 0 { -n % 5 } else { n % 5 }) {
@@ -109,12 +68,6 @@ type Meter {
 	},
 }
 
-// MatchesReference: Judge on a Scripted meter gives the result the
-// reference model computes: the primary judged at each look until it has
-// its word, each secondary judged only from the primary's look on, a lost
-// sample refusing its series from its pair on, a refused primary ending
-// the run, and the run ending at the first look where every series has
-// its word or at the last.
 law MatchesReference(seed uint64, size int, pick int) {
 	let p = lawPlanOf(seed, pick)
 	let m = scriptOf(seed, size, p)
@@ -122,8 +75,6 @@ law MatchesReference(seed uint64, size int, pick int) {
 	got == reference(p, m)
 }
 
-// reference is the result of plan p on meter m, computed from the blocks
-// m gives with no state carried between blocks.
 func reference(p Plan, m Scripted) Result {
 	let all = seriesOf(p)
 	let d = p.Design
@@ -138,9 +89,6 @@ func reference(p Plan, m Scripted) Result {
 	if end > MaxPairs() {
 		return Result{Primary: Refused{Why: TooManyPairs{Pairs: end}}, Secondaries: none, Blocks: 0, Pairs: 0}
 	}
-	// at[i] is series i's word with the pair count it came at, given that
-	// the series may be judged from look from on and the run lasts until
-	// stop; None when it has none by then.
 	let primary = wordUntil(p, m, all, 0, 0, end)
 	let (pw, pat) = match primary {
 	case Some[(Verdict, int)] as w:
@@ -183,8 +131,6 @@ func reference(p Plan, m Scripted) Result {
 			words = words.Append(None)
 		}
 	}
-	// The secondaries that say Better or Worse from an interval are one
-	// family: those Holm does not reject at 5% say Unclear.
 	let mut ps = []float64{}
 	let mut at = []int{}
 	for i in 1..len(words) {
@@ -220,10 +166,6 @@ func reference(p Plan, m Scripted) Result {
 	Result{Primary: pw, Secondaries: rest, Blocks: 2 + 2*stop, Pairs: stop}
 }
 
-// referenceWord is the word of verdict v at a look, restated: v when it
-// decides or at the last look; for an Unclear one of a planned design,
-// Underpowered when a 50% chance needs more pairs than the last look;
-// else None.
 func referenceWord(v Verdict, pairs []Pair, c Claim, d Design, final bool) Option[Verdict] {
 	let u = match v {
 	case Unclear as x:
@@ -256,10 +198,6 @@ func referenceWord(v Verdict, pairs []Pair, c Claim, d Design, final bool) Optio
 	}
 }
 
-// wordUntil is series i's first word with the pairs it came at, in a run
-// that lasts stop pairs and judges the series at looks from pair from on:
-// a refusal at the first pair whose blocks lost it, or a verdict at a
-// look before any refusal.
 func wordUntil(p Plan, m Scripted, all []Series, i int, from int, stop int) Option[(Verdict, int)] {
 	let d = p.Design
 	let mut pairs = []Pair{}
@@ -290,13 +228,6 @@ func wordUntil(p Plan, m Scripted, all []Series, i int, from int, stop int) Opti
 	None
 }
 
-// planOf is a plan drawn from seed: a primary and up to five
-// secondaries (enough that Holm's family demotes some) of any kind and
-// claim, Planned or Fixed with 3 to 30 pairs, with 6 (where one sign
-// throughout has p 1/32, which Holm demotes in a family of two), or with
-// 401.
-// It is the domain of the property of a built program
-// (TestStdBenchJudgeMatchesReference); the laws draw from lawPlanOf.
 func planOf(seed uint64, pick int) Plan {
 	let mut all = []Series{}
 	for i in 0..(1 + draw(seed, 20, 6)) {
@@ -308,20 +239,12 @@ func planOf(seed uint64, pick int) Plan {
 	Plan{Primary: all[0], Secondaries: all[1:], Design: d}
 }
 
-// lawPlanOf is planOf's plan with at most one secondary and a Fixed
-// design of 3 to 6 pairs, of 6, or of 401: a referee law's case then
-// costs at most about 5k steps, so its 100 cases decide inside check
-// time's budget (JUDGE-PROP). Planned, longer Fixed designs and Holm's
-// families are planOf's, which the property draws.
 func lawPlanOf(seed uint64, pick int) Plan {
 	let p = planOf(seed, pick)
 	let designs = []Design{Fixed{Pairs: 3 + draw(seed, 40, 4)}, Fixed{Pairs: 6}, Fixed{Pairs: 401}}
 	Plan{..p, Secondaries: if len(p.Secondaries) > 1 { p.Secondaries[:1] } else { p.Secondaries }, Design: designs[within(pick, 0, 2)]}
 }
 
-// scriptOf is a Scripted meter drawn from seed: an effect per series of
-// -30% to +30% or none, noise of 0, 1%, 10% or 20%, warm blocks 50 times
-// slower, and up to two refusals planted in blocks of the run.
 func scriptOf(seed uint64, size int, p Plan) Scripted {
 	let effects = []float64{-0.3, -0.1, -0.05, 0.0, 0.0, 0.05, 0.1, 0.3}
 	let mut e = []float64{}
@@ -337,9 +260,6 @@ func scriptOf(seed uint64, size int, p Plan) Scripted {
 	Scripted{Seed: seed, Scale: 1000.0, Effects: e, Noise: noises[draw(seed, 90, 4)], Warm: 50.0, Lose: lose}
 }
 
-// Result is the end of a run: the primary's verdict, a word for each
-// secondary (None when the run ended before it had one), the blocks run,
-// warm ones included, and the pairs completed.
 type Result {
 	Primary     Verdict,
 	Secondaries []Option[Verdict],
@@ -347,7 +267,6 @@ type Result {
 	Pairs       int,
 }
 
-// Judging is the referee's state between two blocks.
 type Judging {
 	Plan    Plan,
 	Blocks  int,
@@ -357,27 +276,19 @@ type Judging {
 	Stopped bool,
 }
 
-// Step is what the referee asks next: a block to run, or the result.
 type Step = Run | Finished
 
-// Run asks for one block.
 type Run { Block Block }
 
-// Finished is the end of the run.
 type Finished { Result Result }
 
-// Measured is one block's samples, the referee machine's signal.
 type Measured { Block Block, Samples []Sample }
 
-// Referee is the referee as a machine over Measured signals: its input is
-// the plan, and it ends with the Result. A signal for another block than
-// the one asked for is rejected.
 type Referee machine[Judging, Measured] {
 	initial: Start,
 	step:    RefereeStep,
 }
 
-// RefereeStep records e when it is the block Next asks for.
 func RefereeStep(s Judging, e Measured) Decision[Judging, Result] {
 	match Next(s) {
 	case Finished:
@@ -396,8 +307,6 @@ func RefereeStep(s Judging, e Measured) Decision[Judging, Result] {
 	}
 }
 
-// Judge runs the plan p on the Meter in the context and gives its result.
-// It runs at most Bound(p.Design) blocks.
 func Judge(p Plan) Result needs Meter {
 	let mut s = Start(p)
 	for {
@@ -410,8 +319,6 @@ func Judge(p Plan) Result needs Meter {
 	}
 }
 
-// MachineIsJudge: the Referee machine, fed the blocks Next asks for, ends
-// with Judge's result, and rejects a signal for any other block.
 law MachineIsJudge(seed uint64, size int, pick int) {
 	let p = lawPlanOf(seed, pick)
 	let m = scriptOf(seed, size, p)
@@ -441,13 +348,8 @@ law MachineIsJudge(seed uint64, size int, pick int) {
 	false
 }
 
-// Bound is the most blocks a run of design d asks for: two warm blocks
-// and two per pair of its last look.
 func Bound(d Design) int { 2 + 2*last(d) }
 
-// Start is the referee before its first block. A Fixed design with fewer
-// than MinPairs or more than MaxPairs pairs is refused before any block
-// runs (FewPairs, TooManyPairs).
 func Start(p Plan) Judging {
 	let n = 1 + len(p.Secondaries)
 	let mut pairs = [][]Pair{}
@@ -467,10 +369,6 @@ func Start(p Plan) Judging {
 	s
 }
 
-// AlternatesOrder: a run asks for base's warm block, then head's, then
-// for each pair base first when its index is even and head first when it
-// is odd; its blocks are numbered in order, and there are at most
-// Bound(design) of them.
 law AlternatesOrder(seed uint64, size int, pick int) {
 	let p = lawPlanOf(seed, pick)
 	let m = scriptOf(seed, size, p)
@@ -497,7 +395,6 @@ law AlternatesOrder(seed uint64, size int, pick int) {
 	true
 }
 
-// isBase reports whether s is the base side.
 func isBase(s Side) bool {
 	match s {
 	case Base:
@@ -507,9 +404,6 @@ func isBase(s Side) bool {
 	}
 }
 
-// Next is the block the referee asks for, or its result. Block 0 is base's
-// warm block and block 1 head's; then pair k runs base first when k is
-// even and head first when it is odd.
 func Next(s Judging) Step {
 	if s.Stopped {
 		return Finished{Result: result(s)}
@@ -523,10 +417,6 @@ func Next(s Judging) Step {
 	Run{Block: Block{Side: if even == first { Base } else { Head }, Number: n, Warm: false}}
 }
 
-// Record takes the samples of the block Next asked for. A warm block is
-// counted and discarded; the first block of a pair is kept until its
-// second, and then each series takes its pair, or its refusal when either
-// block lost it. After a pair that is a look, the series are judged.
 func Record(s Judging, samples []Sample) Judging {
 	if s.Stopped {
 		return s
@@ -567,10 +457,6 @@ func Record(s Judging, samples []Sample) Judging {
 	next
 }
 
-// look judges at a look after done pairs: the primary first, then, once
-// it has its word, each secondary with none. At the last look every
-// series takes the verdict it has. The run stops when every series has
-// its word.
 func look(s Judging, done int) Judging {
 	let d = s.Plan.Design
 	let level = Level(d)
@@ -592,10 +478,6 @@ func look(s Judging, done int) Judging {
 	Judging{..s, Words: words, Stopped: every || final}
 }
 
-// word is the word a verdict v gives its series at a look: v itself when
-// it decides or the look is the last one; Underpowered when a planned
-// series would need more pairs than its last look even for a 50% chance
-// (the futility stop); else None, and the series runs on.
 func word(v Verdict, pairs []Pair, c Claim, level float64, d Design, final bool) Option[Verdict] {
 	match v {
 	case Unclear as u:
@@ -630,9 +512,6 @@ func word(v Verdict, pairs []Pair, c Claim, level float64, d Design, final bool)
 	}
 }
 
-// result is the run's result. The secondaries' differences are one family:
-// Holm's step-down at 5% over the p-values of those whose verdict is
-// Better or Worse and not exact; one it does not reject is Unclear.
 func result(s Judging) Result {
 	let mut ps = []float64{}
 	let mut at = []int{}
@@ -675,8 +554,6 @@ func result(s Judging) Result {
 	Result{Primary: primary, Secondaries: rest, Blocks: s.Blocks, Pairs: pairs}
 }
 
-// differenceOf is the difference a word carries (zero for none or a
-// refusal, which result never asks for).
 func differenceOf(w Option[Verdict]) Difference {
 	match w {
 	case Some[Verdict] as v:
@@ -701,14 +578,12 @@ func differenceOf(w Option[Verdict]) Difference {
 	}
 }
 
-// refuse ends the run before block n with the primary refused.
 func refuse(s Judging, n int, why Refusal) Judging {
 	let mut words = s.Words
 	words[0] = Some[Verdict]{Value: Refused{Why: why}}
 	Judging{..s, Blocks: n, Words: words, Stopped: true}
 }
 
-// sampleOf is sample i of a block, or NoMetric when the block gave fewer.
 func sampleOf(samples []Sample, i int) Sample {
 	if i < len(samples) {
 		return samples[i]
@@ -716,7 +591,6 @@ func sampleOf(samples []Sample, i int) Sample {
 	Lost{Why: NoMetric}
 }
 
-// seriesOf is the plan's series, the primary first.
 func seriesOf(p Plan) []Series {
 	let mut all = []Series{p.Primary}
 	for x in p.Secondaries {
@@ -725,17 +599,11 @@ func seriesOf(p Plan) []Series {
 	all
 }
 
-// last is d's last look.
 func last(d Design) int {
 	let looks = Looks(d)
 	looks[len(looks)-1]
 }
 
-// Scripted is the Meter of tests: no process and no clock. Block number b
-// reads, for series i, Scale times (1 + i), times exp(Effects[i]) on the
-// head side, times exp(Noise × u) with u in [-1, 1) drawn from Seed, b
-// and i (no noise for an Exact series), times Warm for a warm block.
-// Planted refusals replace a sample.
 type Scripted {
 	Seed    uint64,
 	Scale   float64,
@@ -745,11 +613,8 @@ type Scripted {
 	Lose    []Planted,
 } implements Meter
 
-// Planted is a refusal a Scripted meter gives for series Series in block
-// Block.
 type Planted { Series int, Block int, Why Refusal }
 
-// Measure is Scripted's reading of block b (see Scripted).
 func Measure(m Scripted, b Block, series []Series) []Sample {
 	let mut out = []Sample{}
 	for i, x in series {
@@ -784,8 +649,6 @@ func Measure(m Scripted, b Block, series []Series) []Sample {
 	out
 }
 
-// unitOf is a value in [0, 1) drawn from seed, block and series by
-// SplitMix64.
 func unitOf(seed uint64, block int, series int) float64 {
 	let mut z = seed + uint64(block)*0x9e3779b97f4a7c15 + uint64(series)*0xbf58476d1ce4e5b9 + 0x94d049bb133111eb
 	z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9

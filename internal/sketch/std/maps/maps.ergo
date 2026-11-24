@@ -1,21 +1,7 @@
-// Package maps reads Maps (docs/spec/stdlib.md, Slices and Maps;
-// std-align S2a). It follows Go's maps package: Keys and Values are Seqs,
-// in an unspecified order, as a for over a Map is (types.md, Loops and len
-// 1). slices.Sorted(maps.Keys(m)) gives the keys in a fixed order. It is
-// Ergo source; Clone is the Map operation m.Clone() (PRIM-4).
-
-// Clone is a new Map with the keys and values of m: Go's maps.Clone. A
-// write to the clone never reaches m.
 func Clone[K comparable, V](m Map[K, V]) Map[K, V] { m.Clone() }
 
-// Using is an empty Map whose provider is by: the Map of a provider with
-// fields, such as a seeded hash, which has no default (types.md, Maps 3).
-// Rust's HashMap::with_hasher.
 func Using[K comparable, V any, H Hashing[K]](by H) Map[K, V, H] { MakeMap[K, V, H](by) }
 
-// GetOr is the value of k in m, or def when m has no key k: Effect's
-// HashMap.get then Option.getOrElse, and Go's comma-ok read with a
-// default.
 func GetOr[K comparable, V](m Map[K, V], k K, def V) V {
 	match m.Get(k) {
 	case Some[V] as v:
@@ -25,11 +11,6 @@ func GetOr[K comparable, V](m Map[K, V], k K, def V) V {
 	}
 }
 
-// Update sets the value of k in m to f of its value now: Some of it, or
-// None when m has no key k (Effect's HashMap.modifyAt, an upsert), and
-// returns the result. m is a value (types.md, Bindings), so the caller's m
-// is unchanged, as the prelude's Delete leaves its argument: write
-// m = maps.Update(m, k, f). f runs once; its failure ends Update with it.
 func Update[K comparable, V, E, R](m Map[K, V], k K, f func(old Option[V]) V fails E needs R) Map[K, V] fails E needs R {
 	let v = try f(m.Get(k))
 	let mut out = m
@@ -37,7 +18,6 @@ func Update[K comparable, V, E, R](m Map[K, V], k K, f func(old Option[V]) V fai
 	out
 }
 
-// Keys is the keys of m, each once, in an unspecified order.
 func Keys[K comparable, V](m Map[K, V]) Seq[K] {
 	Seq[K](func(yield func(k K) bool) {
 		for k, _ in m {
@@ -48,7 +28,6 @@ func Keys[K comparable, V](m Map[K, V]) Seq[K] {
 	})
 }
 
-// Values is the values of m, one per key, in an unspecified order.
 func Values[K comparable, V](m Map[K, V]) Seq[V] {
 	Seq[V](func(yield func(v V) bool) {
 		for v in m {
@@ -59,7 +38,6 @@ func Values[K comparable, V](m Map[K, V]) Seq[V] {
 	})
 }
 
-// KeysVisitEachKeyOnce: Keys yields each key of m exactly once.
 law KeysVisitEachKeyOnce(m Map[string, int]) {
 	let mut seen = Map[string, bool]{}
 	for k in Keys(m) {
@@ -71,8 +49,6 @@ law KeysVisitEachKeyOnce(m Map[string, int]) {
 	len(seen) == len(m)
 }
 
-// ValuesMatchKeys: Values yields one value per key, and their sum is the
-// sum of the values of the keys.
 law ValuesMatchKeys(m Map[string, int]) {
 	let mut total = 0
 	for k in Keys(m) {
@@ -92,9 +68,6 @@ law ValuesMatchKeys(m Map[string, int]) {
 	n == len(m) && sum == total
 }
 
-// KeysStops: Keys is a Seq that stops (stdlib.md, Std laws 5): for each k
-// from 1 to len(m)+1, a yield that returns false at its k-th call is
-// called min(k, len(m)) times.
 law KeysStops(m Map[string, int]) {
 	let s = Keys(m)
 	let n = len(m)
@@ -111,8 +84,6 @@ law KeysStops(m Map[string, int]) {
 	true
 }
 
-// CloneIsIndependent: Clone has the keys and values of m, and a write to
-// the clone leaves m as it was.
 law CloneIsIndependent(m Map[string, int], k string) {
 	let size = len(m)
 	let had = m.Get(k)
@@ -125,8 +96,6 @@ law CloneIsIndependent(m Map[string, int], k string) {
 	same && len(m) == size && m.Get(k) == had
 }
 
-// UpdateSeesTheOldValue: Update gives f the value of k now, None for a
-// missing key, and k then holds f's result.
 law UpdateSeesTheOldValue(m Map[string, int], k string, v int) {
 	let before = m.Get(k)
 	let mut seen Option[int] = Some[int]{Value: v + 1}
@@ -138,8 +107,6 @@ law UpdateSeesTheOldValue(m Map[string, int], k string, v int) {
 	seen == before && out.Get(k) == Some[int]{Value: v} && len(out) == len(m)+grew
 }
 
-// GetOrDefaults: GetOr is the value of k when m has one, and def
-// otherwise.
 law GetOrDefaults(m Map[string, int], k string, def int) {
 	match m.Get(k) {
 	case Some[int] as v:
@@ -149,7 +116,6 @@ law GetOrDefaults(m Map[string, int], k string, def int) {
 	}
 }
 
-// ValuesStops: Values is a Seq that stops, as Keys is.
 law ValuesStops(m Map[string, int]) {
 	let s = Values(m)
 	let n = len(m)

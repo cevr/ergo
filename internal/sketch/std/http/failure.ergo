@@ -1,11 +1,7 @@
 import json
 
-// FailureStatus binds the codec's nominal failure tag to an HTTP status.
-// An exported literal slice is shared by the server and the TS projection.
-// It must give every contract failure exactly one status in 400..599.
 type FailureStatus { Tag string, Status int }
 
-// StatusOf has no default: absent, repeated or invalid entries are None.
 func StatusOf(table []FailureStatus, tag string) Option[int] {
 	let mut result Option[int] = None
 	for entry in table {
@@ -17,10 +13,6 @@ func StatusOf(table []FailureStatus, tag string) Option[int] {
 	result
 }
 
-// Failure answers a tagged JSON failure with the status from table. Encode a
-// closed union of the contract's failures: the ordinary union codec supplies
-// the tag and fields. An invalid body or missing/ambiguous status is a contract
-// defect, never an invented 500 response or an undeclared success.
 func Failure(table []FailureStatus, body string) Response {
 	let r = json.Open(body, 0, 0) catch {
 	case _:
@@ -43,8 +35,6 @@ func Failure(table []FailureStatus, body string) Response {
 	Response{Status: status, Header: []Field{Field{Name: "Content-Type", Value: "application/json"}}, Body: body}
 }
 
-// FailureUsesTable covers body/header preservation and no default/first-win
-// lookup for absent, repeated and out-of-range entries, over generated tags.
 law FailureUsesTable(pick int, tag string) {
 	let status = 400 + ((pick%200)+200)%200
 	let entry = FailureStatus{Tag: tag, Status: status}

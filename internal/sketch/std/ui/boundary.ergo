@@ -1,22 +1,7 @@
 import arena
 
-// Pending is the failure of a read whose data has not arrived yet (H8a,
-// stdlib.md UI 15): an error type in a fails row, as any other. A view
-// that reads a load's value before it is there fails with it, and the
-// nearest group whose catch names it shows something else.
 type Pending {}
 
-// Boundary runs body as a group with no node of its own (H8a). When a
-// failure leaves body, the pass goes back to where the group started:
-// nothing body wrote stays (no node, no key or frame function, no cell
-// or load under a node it wrote), and the failure passes on to the
-// caller's catch, whose arms write at the group's place. What the group
-// held in the last passes is parked, not dropped (Frame, node.parked).
-// What body writes directly under the parent is identified under the
-// boundary's call site, as an Each's rows are under the Each's, so a
-// sibling after the boundary keeps its identity however far body got;
-// two calls of one boundary site under one parent with one row key share
-// their counts (stdlib.md, UI 15).
 func Boundary[E, F, R](f mut Frame[E], body func() fails F needs R, at CallSite) fails F needs R {
 	let m = markOf(f)
 	f.each = at
@@ -34,17 +19,6 @@ func Boundary[E, F, R](f mut Frame[E], body func() fails F needs R, at CallSite)
 	f.each = m.each
 }
 
-// BoundaryFollowsModel: over drawn passes (a key, rows, a place where the
-// body fails, or no boundary) and texts typed into the fields on screen,
-// the screen is what the model means. A pass whose boundary stops keeps
-// every draft the group held (the arm's too, when the arm writes nothing),
-// and the load outside it; a pass with no boundary, or whose body writes
-// nothing, drops what the group held, and a completed pass drops the rows
-// and the arm it did not write. The fields beside the boundary keep their
-// drafts throughout. The load outside gets exactly the jobs of its key;
-// the load inside, once live, stays live with the same fetch until a pass
-// drops what the group held, which cancels it. After a pass in which no
-// group stopped, the frame holds only its tree.
 law BoundaryFollowsModel(seed int, steps int) {
 	let mut r = seeded(seed)
 	let mut f = NewFrame[int]()
@@ -62,9 +36,6 @@ law BoundaryFollowsModel(seed int, steps int) {
 				next.fail = 0
 			}
 			if s.fail == 5 && draw(&r, 2) == 0 {
-				// A stopped pass that writes nothing, then a completed one that
-				// writes nothing: the parent's children are the same, and
-				// what it parked is released.
 				next.fail = 6
 			}
 			let _ = Render(&f, bview, next)
@@ -120,10 +91,6 @@ law BoundaryFollowsModel(seed int, steps int) {
 					return false
 				}
 			} else if !s.gone && (s.fail == 0 || s.fail == 3 || s.fail == 4) {
-				// The first pass that completes the Row after a stopped one
-				// that wrote it (with no Row node to park the load in) may
-				// fetch again (a known gap: the load waited in the group's
-				// parent); the one before is then cancelled.
 				if inner >= 0 && Arrive(&f, inner) && len(fetchInner) != 0 {
 					return false
 				}
@@ -214,17 +181,8 @@ law BoundaryFollowsModel(seed int, steps int) {
 	true
 }
 
-// bstate is what bview shows: the key of the load outside the boundary,
-// the keys of the rows, where the body fails (0 nowhere; with Pending: 1
-// before its draft, 2 after its first Row, 3 inside its second Row after
-// the rows, 4 after that Row; 5 with Missing after its first Row, whose
-// arm writes nothing; 6 the body writes nothing and completes), and
-// whether the pass writes no Box and no boundary at all. The Row group
-// after the Box stops at 1, 2 and 3 (deepStops).
 type bstate { key int, keys []int, fail int, gone bool }
 
-// innerKey is the key of the load inside the body: it never changes, so
-// a fetch of it is wanted only when no live load holds it.
 let innerKey = 100
 
 func failIf(b bool) fails Pending {
@@ -239,12 +197,6 @@ func failMissing(b bool) fails Missing {
 	}
 }
 
-// labelled writes a Row holding a Field over a draft named name: each
-// call writes its draft at the same call sites, so the draft keeps its
-// value only while the Row keeps its identity. The body calls it, and so
-// does the arm after a cut, at the same spec index and under the same
-// parent: their identities differ only by the boundary's site and the
-// counts the cut gives back.
 func labelled(f mut Frame[int], name string) {
 	Row(f, Plain()) {
 		let d = NewDraft(f, name)
@@ -292,10 +244,6 @@ func bview(f mut Frame[int], s bstate) {
 				}
 			}
 		}
-		// A container whose catch is right after it, outside the boundary
-		// and with no namespace of its own: its arm writes, at the spec index
-		// the body had, the helper the body wrote, so the arm's identity holds
-		// only when the cut gives back the counts the body took.
 		Row(f, Plain()) {
 			try failIf(s.fail == 1)
 			labelled(f, "deep")
@@ -315,8 +263,6 @@ func bview(f mut Frame[int], s bstate) {
 	}
 }
 
-// draft is the model value of the draft named n: its init when the model
-// holds none.
 func draft(vals Map[string, string], n string) string {
 	match vals.Get(n) {
 	case Some[string] as v:
@@ -330,7 +276,6 @@ func input(vals Map[string, string], n string, placeholder string) Shape[int] {
 	leaf(InputNode{Value: draft(vals, n), Placeholder: placeholder, Label: "", Description: "", Invalid: false, Hints: PlainHints, Lines: 1, Caret: len(draft(vals, n)), Anchor: len(draft(vals, n))})
 }
 
-// bshape is what bview means at s for the model drafts.
 func bshape(s bstate, vals Map[string, string]) []Shape[int] {
 	let mut kids = []Shape[int]{input(vals, "side", "side")}
 	if !s.gone {
@@ -359,13 +304,8 @@ func bshape(s bstate, vals Map[string, string]) []Shape[int] {
 	[]Shape[int]{Shape[int]{Node: ColumnNode{Style: Plain()}, Kids: kids}}
 }
 
-// deepStops is whether the Row group after the Box stops at s: then the
-// Column is a parent with a stopped group, and parks what it does not
-// write (the Box, when the pass writes none).
 func deepStops(s bstate) bool { s.fail >= 1 && s.fail <= 3 }
 
-// dropGroup is the model drafts after a pass that releases what the
-// boundary held: every draft under it.
 func dropGroup(vals Map[string, string]) Map[string, string] {
 	let mut out = vals.Delete("loose").Delete("inner").Delete("mid").Delete("arm")
 	for k in 0..6 {
@@ -374,28 +314,13 @@ func dropGroup(vals Map[string, string]) Map[string, string] {
 	out
 }
 
-// mark is where a pass stood when a group started: the lengths of the
-// pass's lists, the identity counts taken, the parent, its last child and
-// how many it had, and the row a group in an Each started in.
 type mark { ngroups int, nspecs int, ncells int, nloads int, nkeys int, nurls int, nanims int, nseen int, parent int, last int, nkids int, each CallSite, key Key }
 
 func markOf[E](f mut Frame[E]) mark {
 	mark{ngroups: f.ngroups, nspecs: f.nspecs, ncells: f.ncells, nloads: f.nloads, nkeys: f.nkeys, nurls: f.nurls, nanims: f.nanims, nseen: f.nseen, parent: f.parent, last: lastKid(f, f.parent), nkids: kidsWritten(f, f.parent), each: f.each, key: f.key}
 }
 
-// cut takes the pass back to m: the specs, cells, key and frame
-// functions written since go, the identity counts taken since are given
-// back (their spec indices are written again), and the parent's child
-// list ends where it ended. A cell read since needs no keeping: the
-// parent is marked stopped, so its old children that this pass does not
-// write are parked, and the cells its node held that this pass did not
-// read are kept (store). A load read since under the parent stays, so a
-// new one is fetched; one under a spec that goes stays in that spec's old
-// node, which is parked, or moves to the parent when the old node does
-// not hold it.
 func cut[E](f mut Frame[E], m mark) {
-	// The groups written since go with their specs (group.ergo), and a
-	// slot one of them took new is freed.
 	for i in m.ngroups..f.ngroups {
 		if f.groups[i].fresh {
 			argsFree(f.args, f.groups[i].slot)
@@ -414,11 +339,6 @@ func cut[E](f mut Frame[E], m mark) {
 		let mut l = f.loads[i]
 		let mut stays = l.parent < m.nspecs
 		if !stays && !heldBy(f, f.specs[l.parent].prev, l.id, l.key) {
-			// A load whose old node does not already hold it (a node new in
-			// this pass, or a new key) has nowhere to be parked: it is
-			// fetched under the group's parent, so a body that loads and
-			// then reads what it loaded does not wait for ever. One its old
-			// node holds stays there, parked with it.
 			l.parent = m.parent
 			stays = true
 		}
@@ -459,14 +379,10 @@ func cut[E](f mut Frame[E], m mark) {
 	f.stopped[m.parent] = true
 }
 
-// heldBy is whether the node r names (Null for none) holds load id with
-// key.
 func heldBy[E](f mut Frame[E], r arena.Ref[node[E]], id ident, key Key) bool {
 	liveLoad(f, r, id, key) != None
 }
 
-// liveLoad is the load id with key of the node r names (Null for none),
-// None when it holds none.
 func liveLoad[E](f mut Frame[E], r arena.Ref[node[E]], id ident, key Key) Option[slot] {
 	if !arena.Has(f.nodes, r) {
 		return None
@@ -482,7 +398,6 @@ func liveLoad[E](f mut Frame[E], r arena.Ref[node[E]], id ident, key Key) Option
 	}
 }
 
-// parkedOf is the parked children of the node r names.
 func parkedOf[E](f mut Frame[E], r arena.Ref[node[E]]) []arena.Ref[node[E]] {
 	let mut out = []arena.Ref[node[E]]{}
 	change(f, r, func(n mut node[E]) {
@@ -493,13 +408,10 @@ func parkedOf[E](f mut Frame[E], r arena.Ref[node[E]]) []arena.Ref[node[E]] {
 	out
 }
 
-// parkedCount is the number of parked children of the node r names.
 func parkedCount[E](f mut Frame[E], r arena.Ref[node[E]]) int {
 	let mut c = 0
 	change(f, r, func(n mut node[E]) { c = len(n.parked) })
 	c
 }
 
-// stoppedUnder is whether a group directly under spec p (-1 the root) stopped in
-// this pass.
 func stoppedUnder[E](f mut Frame[E], p int) bool { has(f.stopped, p) }

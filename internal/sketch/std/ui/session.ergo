@@ -5,24 +5,13 @@ import testing
 import time
 import queue
 
-// Session is the loop of one view over one actor, whatever the host: the
-// frame, the actor whose state the view shows, the view, where the
-// fetches post their results, and the fetch tasks in flight by epoch. Run
-// drives one on a Host; TestHost drives one from a test or an agent. An
-// app's session (StartApp, H6a) also knows how its actor ended (exit),
-// whether it is still running after a signal (alive), how to start a fresh
-// one (fresh), and its crash view and report; crash is the crash it
-// shows, and run counts the actors it has run, so the end of an earlier
-// one is told apart.
 type Session[S, E, D, F] {
-	frame    Frame[E],
-	actor    actor.Actor[S, E, D, F],
-	view     func(f mut Frame[E], s S),
-	post     func(ev Event[E]),
-	inflight Map[int, Task[bool]],
-	stale    sync.Ref[bool],
-	// shown is the actor's Version when the last pass read its state: a
-	// commit raises it, so the session draws each state once (FK2-g2).
+	frame       Frame[E],
+	actor       actor.Actor[S, E, D, F],
+	view        func(f mut Frame[E], s S),
+	post        func(ev Event[E]),
+	inflight    Map[int, Task[bool]],
+	stale       sync.Ref[bool],
 	shown       sync.Ref[int],
 	watch       Task[bool],
 	exit        func(a actor.Actor[S, E, D, F]) Option[CrashCause[F]],
@@ -34,20 +23,9 @@ type Session[S, E, D, F] {
 	run         int,
 	signals     int,
 	passSignals int,
-	// readouts is the readouts a pass of the session placed, by number,
-	// each with the flag of its Published (readout.ergo).
-	readouts Map[int, watched],
+	readouts    Map[int, watched],
 }
 
-// SessionCrashFollowsTheEnd (H6a): an app's session, as RunApp drives it,
-// shows the crash view after a signal whose step defects and reports it
-// once, also when the crashed actor's Ended comes after (it changes
-// nothing); a reload's patch shows the fresh actor, and the Ended of an
-// actor a reload replaced changes nothing either; a defect of the fresh
-// actor's work, which no signal of the loop caused, reaches the loop as
-// Ended and shows the crash view. Each crash is reported once, the step's
-// on its signal and the work's on none, each with its defect's reason and
-// the state it crashed in (FK13-g1).
 law SessionCrashFollowsTheEnd(n int) {
 	let m = time.NewManual(0)
 	with context { Scheduler: m } {
@@ -55,8 +33,6 @@ law SessionCrashFollowsTheEnd(n int) {
 	}
 }
 
-// workCrashStep: 1 is a defect of the step; 5 enters the state -1, whose
-// work defects once the law releases it.
 func workCrashStep(s int, e int) Decision[int, int] fails Boom {
 	if e == 1 {
 		Unreachable("crash app: a defect, on purpose")
@@ -82,8 +58,6 @@ func workCrashWork(gate queue.Queue[int]) func(s int) Option[func(send func(e in
 	}
 }
 
-// keyView is the session law's view: its key presses are its signals, by
-// the key's name ("1", "5"), and it shows the state.
 func keyView(f mut Frame[int], s int) {
 	OnKey(f, func(k KeyPress) Option[int] {
 		if k.Name == "1" {
@@ -97,7 +71,6 @@ func keyView(f mut Frame[int], s int) {
 	Text(f, "at \(s)")
 }
 
-// keyCrashView is its crash view: any key reloads.
 func keyCrashView(f mut Frame[int], c Crash[int, int, Boom]) {
 	OnKey(f, func(k KeyPress) Option[int] { Some{Value: 0} })
 	Text(f, "crashed")
@@ -107,8 +80,6 @@ func key(name string) Event[int] {
 	KeyDown{Press: KeyPress{Name: name, Mods: Mods{Shift: false, Ctrl: false, Alt: false, Meta: false}}}
 }
 
-// endedOf takes the posted events up to the Ended of run, stepping the
-// others, and is that Ended's patch.
 func endedOf(session mut Session[int, int, Decision[int, int], Boom], posted queue.Queue[Event[int]], run int) Option[[]Op[int]] {
 	for {
 		let ev = posted.Pop() catch {
@@ -148,7 +119,6 @@ func crashFollows() bool needs Scheduler {
 	if !writesText(first, "at 0") {
 		return false
 	}
-	// A defect of a step; its actor's Ended comes before the reload.
 	let a = Step(&session, key("1")) catch {
 	case actor.Stopped:
 		return false
@@ -160,7 +130,6 @@ func crashFollows() bool needs Scheduler {
 	case actor.Stopped:
 		return false
 	}
-	// A defect of the second actor; its Ended comes after the reload.
 	let c = Step(&session, key("1")) catch {
 	case actor.Stopped:
 		return false
@@ -172,7 +141,6 @@ func crashFollows() bool needs Scheduler {
 	if !writesText(b, "at 0") || !writesText(c, "crashed") || !writesText(d, "at 0") || !endsQuiet(&session, posted, 1) || reports.Get() != 2 {
 		return false
 	}
-	// A defect of the third actor's work.
 	let e = Step(&session, key("5")) catch {
 	case actor.Stopped:
 		return false
@@ -196,8 +164,6 @@ func crashFollows() bool needs Scheduler {
 	shown && len(cs) == 3 && sameCrash(Some{Value: cs[0]}, Some{Value: step}) && sameCrash(Some{Value: cs[1]}, Some{Value: step}) && sameCrash(Some{Value: cs[2]}, Some{Value: work})
 }
 
-// endsQuiet is whether the Ended of run, when the loop takes it, changes
-// nothing on the screen.
 func endsQuiet(session mut Session[int, int, Decision[int, int], Boom], posted queue.Queue[Event[int]], run int) bool {
 	match endedOf(session, posted, run) {
 	case Some[[]Op[int]] as ops:
@@ -207,18 +173,6 @@ func endsQuiet(session mut Session[int, int, Decision[int, int], Boom], posted q
 	}
 }
 
-// Start renders the first pass of view over a's state and starts its
-// fetches; post gets each fetch's result as an Arrived event, on the
-// fetch's task, and a Committed when the actor commits a state by its own
-// work or timer (DOMAIN PX3a: a work's reply is shown), on the session's
-// watcher task, which reads a.LatestChanges(): every state change redraws, as
-// every Msg does in Elm, and a commit the loop's own signal made already
-// redraws through Step. The result is the first patch. The view may need
-// capabilities (H8b, Q16): Start's caller has them in force, and every
-// pass of the session runs the view with those providers, held with
-// InForce, so a Step needs none of its own. An actor that ends under
-// Start's session ends the loop (Step fails Stopped); StartApp's shows
-// its crash view instead.
 func Start[E comparable, S, D, F, R](a actor.Actor[S, E, D, F], view own func(f mut Frame[E], s S) needs R, post own func(ev Event[E])) (Session[S, E, D, F], []Op[E]) needs R {
 	let ctx = InForce[R]()
 	let shown = func(f mut Frame[E], st S) {
@@ -232,17 +186,6 @@ func Start[E comparable, S, D, F, R](a actor.Actor[S, E, D, F], view own func(f 
 	(s, ops)
 }
 
-// WatcherShowsWorkReplies (DOMAIN PX3a): a Session, as Run drives it,
-// shows each reply its actor's work commits with no event of the host's:
-// the session's watcher posts Committed, and the Step of it writes the
-// reply's text (a Committed of a state a pass showed already writes
-// nothing, and the law takes the next). The law waits for each post; a session that never posts hangs the law, which
-// the test's deadline names.
-// WatcherHoldsOneState (F-GP4c-1): a host that never takes its events
-// blocks the session's watcher in its first post; while it stays blocked,
-// the actor commits a drawn number of states, and the watcher's
-// subscription holds at most one of them (actor.Held), not each: the
-// host's heap does not grow with the commits.
 law WatcherHoldsOneState(n int) {
 	let m = time.NewManual(0)
 	with context { Scheduler: m } {
@@ -261,7 +204,6 @@ func watcherHolds(n int, m time.Manual) bool needs Scheduler {
 		}
 	})
 	let _ = s
-	// The watcher has subscribed and is blocked in its first post.
 	m.Advance(0ns)
 	for i in 0..commits {
 		a.Send(i) catch {
@@ -282,20 +224,12 @@ func running[S, E, D, F](a actor.Actor[S, E, D, F], e E) bool { true }
 
 func noReport[S, E, F](c Crash[S, E, F]) {}
 
-// watchActor starts the watcher of the session's actor: it marks the
-// session stale at each state the actor commits and posts one Committed
-// while it is not; a pass clears it. The first state Changes gives is the
-// state when its loop began, which may be after the first pass, so it
-// posts too. When the actor ends, it posts Ended with the actor's run.
 func watchActor[E comparable, S, D, F](s mut Session[S, E, D, F]) {
 	let a = s.actor
 	let post = s.post
 	let stale = s.stale
 	let run = s.run
 	s.watch = task.Go() {
-		// LatestChanges: the watcher wants the current state, not the
-		// history, so a watcher its host blocks keeps one state, not every
-		// state the actor commits meanwhile (F-GP4c-1).
 		for _ in a.LatestChanges() {
 			if !sync.Modify(stale, func(b bool) (bool, bool) { (b, true) }) {
 				post(Committed)
@@ -306,18 +240,8 @@ func watchActor[E comparable, S, D, F](s mut Session[S, E, D, F]) {
 	}
 }
 
-// newer is whether the actor committed a state after the one the last
-// pass read.
 func newer[E comparable, S, D, F](s mut Session[S, E, D, F]) bool { s.actor.Version() > s.shown.Get() }
 
-// versioned is the actor's state and a Version no later than it: exact
-// when no commit came between the reads around it, which a State read
-// waiting for the session's own signal makes the common case, so the
-// pass of a press is the press's only pass. A Version too low costs one
-// more pass; one too high would lose a commit, so it is never guessed.
-// The point "ui.versioned" lies between a state read and the version
-// read after it, where a commit makes them disagree (RT-HOOK;
-// VersionedNeverRunsAhead lands one there).
 func versioned[S, E, D, F](a actor.Actor[S, E, D, F]) (S, int) {
 	let mut v = a.Version()
 	for _ in 0..3 {
@@ -332,9 +256,6 @@ func versioned[S, E, D, F](a actor.Actor[S, E, D, F]) (S, int) {
 	(a.State(), v)
 }
 
-// runPass renders the actor's state (the crash view of the crash, once
-// the actor crashed), then starts each Fetch of the commit as a task and
-// stops the task of each Cancel.
 func runPass[E comparable, S, D, F](s mut Session[S, E, D, F]) []Op[E] {
 	s.stale.Set(false)
 	let ops = match s.crash {
@@ -367,9 +288,6 @@ func runPass[E comparable, S, D, F](s mut Session[S, E, D, F]) []Op[E] {
 	ops
 }
 
-// finish stops the task of epoch, if one is in flight, and waits until it
-// has ended: a cancelled fetch stops; a fetch that posted its result has
-// ended or is ending.
 func finish[S, E, D, F](s mut Session[S, E, D, F], epoch int) {
 	let found, rest = s.inflight.Take(epoch)
 	s.inflight = rest
@@ -380,29 +298,6 @@ func finish[S, E, D, F](s mut Session[S, E, D, F], epoch int) {
 	}
 }
 
-// Step applies one event: a press or a text is handled (Handle), and a
-// fetch's result is taken while its load is live (Arrive). A signal goes to
-// the actor; after a signal or a changed cell the view renders again and
-// the result is that pass's patch, else no op. A Tick sends the signal of
-// each Animate of the last pass, in pass order, and renders once after
-// them; a Tick while the last pass made no Animate does nothing. A
-// Published runs no pass and gives no op: the host paints the readout's
-// nodes again. A
-// Committed renders again when the actor committed a state since the last
-// pass began, and does nothing when that pass showed it already. An app's
-// actor that ended with a defect or a typed failure (after a signal, or
-// Ended from the watcher) is a crash: the session reports it once and
-// shows the crash view from then on, and a signal of the crash view
-// starts a fresh actor (a reload). Step fails Stopped when the actor
-// ended and it is not a crash.
-//
-// The Slow signals a pass sent (judge) are drawn before any other event
-// is taken (UC-SIGNALS-FLAKE): their Committed and a fetch's result are
-// posted by tasks of their own, in an order the scheduler picks, and a
-// result taken first would fold its signal into the pass that shows the
-// warning. So an event that finds the session's own signals not yet
-// drawn runs their pass first, and the result is both passes' patches,
-// in order; their Committed then finds the state drawn.
 func Step[E comparable, S, D, F](s mut Session[S, E, D, F], ev Event[E]) []Op[E] fails actor.Stopped {
 	let mut first = []Op[E]{}
 	match ev {
@@ -423,8 +318,6 @@ func Step[E comparable, S, D, F](s mut Session[S, E, D, F], ev Event[E]) []Op[E]
 	all
 }
 
-// stepEvent is Step's handling of ev, once the session's own signals are
-// drawn.
 func stepEvent[E comparable, S, D, F](s mut Session[S, E, D, F], ev Event[E]) []Op[E] fails actor.Stopped {
 	match ev {
 	case Arrived[E] as x:
@@ -441,13 +334,11 @@ func stepEvent[E comparable, S, D, F](s mut Session[S, E, D, F], ev Event[E]) []
 		}
 		match s.exit(s.actor) {
 		case Some[CrashCause[F]] as c:
-			// No signal of the loop's was being stepped: a timer or a work.
 			return crashed(s, crashFrom(s, c.Value, None))
 		case None:
 			return []Op[E]{}
 		}
 	case Published as x:
-		// No pass: the host paints the readout's nodes again (Host.Show).
 		taken(s, x.Readout)
 		return []Op[E]{}
 	case Tick as t:
@@ -465,7 +356,6 @@ func stepEvent[E comparable, S, D, F](s mut Session[S, E, D, F], ev Event[E]) []
 	case _:
 	}
 	let done = Handle(&s.frame, ev)
-	// The Leave and Enter a pointer event made go first (UG3).
 	let crossed = Crossed(&s.frame)
 	for e in crossed {
 		if !(try signal(s, e)) {
@@ -484,49 +374,26 @@ func stepEvent[E comparable, S, D, F](s mut Session[S, E, D, F], ev Event[E]) []
 	done.Ops
 }
 
-// SessionRoot is the Id of the root of s's tree, the parent of the first
-// patch's top nodes: a host's mirror starts from it.
 func SessionRoot[S, E, D, F](s mut Session[S, E, D, F]) Id[E] { Root(&s.frame) }
 
-// SessionHovered is the node the pointer is over in s's frame (Hovered,
-// UG3).
 func SessionHovered[S, E, D, F](s mut Session[S, E, D, F]) Option[Id[E]] { Hovered(&s.frame) }
 
-// SessionLookState is the state whose look a host paints for the node id
-// (LookStateIn, UG3).
 func SessionLookState[S, E, D, F](s mut Session[S, E, D, F], id Id[E]) LookState { LookStateIn(&s.frame, id) }
 
-// SessionAnimates is whether s's last pass made an Animate: whether its
-// host should send frames (Run's Host.Frames).
 func SessionAnimates[S, E, D, F](s mut Session[S, E, D, F]) bool { Animating(&s.frame) }
 
-// SessionFocus is the node the keyboard is on in s's frame (Focused),
-// for a host that draws the focus.
 func SessionFocus[S, E, D, F](s mut Session[S, E, D, F]) Option[Id[E]] { Focused(&s.frame) }
 
-// SessionShielded is whether a layer's scrim covers id in s's frame
-// (Shielded): the frame takes no event of id, a host's report of its
-// viewport among them, until the scrim goes.
 func SessionShielded[S, E, D, F](s mut Session[S, E, D, F], id Id[E]) bool { Shielded(&s.frame, id) }
 
-// FocusSession puts the focus of s's frame on id, or nowhere (FocusOn).
 func FocusSession[S, E, D, F](s mut Session[S, E, D, F], id Option[Id[E]]) { FocusOn(&s.frame, id) }
 
-// judgedPass is a pass an event of the loop caused (an input, a fetch's
-// result, a frame), whose Slow signals the session sends (judge). A pass
-// of a commit the loop did not cause (Committed: a work's reply, and the
-// Slow signals themselves) is not judged, so a slow warning is never
-// judged on its own account.
 func judgedPass[E comparable, S, D, F](s mut Session[S, E, D, F]) []Op[E] {
 	let ops = runPass(s)
 	judge(s)
 	ops
 }
 
-// signal sends e to the actor, and is false when the actor crashed with
-// it (the session then shows the crash). While the crash view shows, e is
-// its signal: a reload when the session can start a fresh actor, else
-// nothing.
 func signal[E comparable, S, D, F](s mut Session[S, E, D, F], e E) bool fails actor.Stopped {
 	match s.crash {
 	case Some[Crash[S, E, F]]:
@@ -546,8 +413,6 @@ func signal[E comparable, S, D, F](s mut Session[S, E, D, F], e E) bool fails ac
 	case actor.Stopped:
 		sent = false
 	}
-	// An actor that ended before e, or with it, crashed or ended: on e
-	// when e was taken, else before it.
 	if !sent || !s.alive(s.actor, e) {
 		let on Option[E] = if sent { Some{Value: e} } else { None }
 		match s.exit(s.actor) {
@@ -562,10 +427,6 @@ func signal[E comparable, S, D, F](s mut Session[S, E, D, F], e E) bool fails ac
 	true
 }
 
-// judge sends the Slow signals of the pass just rendered, when the view
-// asked for them (OnSlow). Each is a signal the actor steps, so it counts
-// in the Signals of the pass that shows it (UC-SIGNALS0), as an input's
-// signal does.
 func judge[E comparable, S, D, F](s mut Session[S, E, D, F]) {
 	match s.frame.slow {
 	case Some[slowWatch[E]] as w:
@@ -581,26 +442,20 @@ func judge[E comparable, S, D, F](s mut Session[S, E, D, F]) {
 	}
 }
 
-// crashFrom is the crash of the session's ended actor by cause, on the
-// signal on.
 func crashFrom[S, E, D, F](s mut Session[S, E, D, F], cause CrashCause[F], on Option[E]) Crash[S, E, F] {
 	Crash[S, E, F]{Cause: cause, State: s.actor.State(), Signal: on}
 }
 
-// crashed takes the crash c and renders the crash view.
 func crashed[E comparable, S, D, F](s mut Session[S, E, D, F], c Crash[S, E, F]) []Op[E] {
 	takeCrash(s, c)
 	runPass(s)
 }
 
-// takeCrash makes c the session's crash and reports it: each caller takes
-// a crash only while the session shows none, so a crash is reported once.
 func takeCrash[S, E, D, F](s mut Session[S, E, D, F], c Crash[S, E, F]) {
 	s.crash = Some{Value: c}
 	s.report(c)
 }
 
-// crashing is whether the session shows a crash.
 func crashing[S, E, D, F](s mut Session[S, E, D, F]) bool {
 	match s.crash {
 	case Some[Crash[S, E, F]]:
@@ -610,5 +465,4 @@ func crashing[S, E, D, F](s mut Session[S, E, D, F]) bool {
 	}
 }
 
-// InFlight is the number of fetches started and not yet taken or stopped.
 func InFlight[S, E, D, F](s mut Session[S, E, D, F]) int { len(s.inflight) }

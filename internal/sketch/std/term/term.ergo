@@ -1,50 +1,15 @@
-// Package term is the terminal of standard input (docs/spec/stdlib.md,
-// term): a mode that reads each key as it comes (Raw) or that hides what is
-// typed (NoEcho), one key at a time, and the window's size. It is what a
-// prompt needs; io.Stdin.IsTerminal says whether a program may ask.
-//
-// A mode is a resource. Raw and NoEcho set it for the length of a block
-// and restore the state before it on every exit of the block: a return, a
-// failure, a defect and a stop alike, since the restore is an exit action
-// (scope.OnExit), which runs masked. Terminal's SetMode and Restore are
-// its two halves, for a provider; a program calls Raw or NoEcho.
-//
-// Host is the host's provider (needs Ambient); Script is a provider for
-// tests that plays a list of keys and keeps the modes set and not
-// restored. Go: golang.org/x/term (MakeRaw, Restore, GetSize) leaves the
-// restore to the caller's defer; here the block form makes it the only
-// way. Effect's Terminal service reads keys as a stream of KeyEvents.
-
 import io
 import scope
 import sync
 
-// NotTerminal is the failure of a mode change or a size read when
-// standard input or output is not a terminal.
 extern go ergo.local/prototype/runtime/v1.TermNotTerminal type NotTerminal {}
 
-// Mode is a terminal mode: RawMode reads each key as it comes, with no
-// echo, no line editing and no signal keys (Ctrl-C is the key Interrupt);
-// NoEchoMode keeps line editing and hides what is typed.
 type Mode = RawMode{} | NoEchoMode{}
 
-// Window is the terminal's size, in columns and rows.
 extern go ergo.local/prototype/runtime/v1.TermWindow type Window { Cols int, Rows int }
 
-// Key is one key a person pressed, or what else the key stream carries.
-// Char is a printable character, one rune. Interrupt is Ctrl-C, which a
-// raw mode passes as a key. EndOfInput is Ctrl-D or the end of the input.
-// Home to PageDown and F (F1 to F12) are the named keys with no modifier;
-// a key with Shift, Ctrl, Alt or Meta held is a Chord of its name
-// (KeyName: "a", "ArrowUp", "Tab", "F5", as ui.KeyPress names it). Paste
-// is a bracketed paste's text (one key, however long). Wheel is a turn of
-// the mouse wheel at a cell, in a terminal that reports the mouse.
-// Resized is the window's new size. Other is a sequence with no name
-// here, by its bytes. The bytes of each are in keys.ergo (Cut, Decode).
 type Key = Char{Text string} | Return{} | Backspace{} | Tab{} | Escape{} | Up{} | Down{} | Left{} | Right{} | Home{} | End{} | Insert{} | Delete{} | PageUp{} | PageDown{} | F{N int} | Chord{Mods Mods, Name string} | Paste{Text string} | Wheel{Up bool, Col int, Row int} | Resized{Window Window} | Interrupt{} | EndOfInput{} | Other{Bytes string}
 
-// ScriptPlaysKeys: a script's ReadKey gives its keys in order, then
-// EndOfInput.
 law ScriptPlaysKeys(texts []string) {
 	let mut keys []Key = []Key{}
 	for t in texts {
@@ -76,32 +41,19 @@ law ScriptPlaysKeys(texts []string) {
 	ok
 }
 
-// Terminal is the terminal of standard input.
-// law-exempt: SetMode and Restore change the host's terminal, which no law over the operations alone can read back; Script carries the scope laws (RawRestores, NestedRestoresInOrder) and the pty model TestTermModesRestore (lower) checks the host's state.
 type Terminal {
-	// SetMode sets m and keeps the state before it, for Restore.
 	SetMode(m Mode) fails NotTerminal,
-	// Restore sets back the state before the latest SetMode not yet
-	// restored; with none, it does nothing.
 	Restore(),
-	// ReadKey is the next key of standard input, or Resized when the
-	// window's size changed while it waited. At the end of the input it is
-	// EndOfInput.
 	ReadKey() Key fails io.ReadFailed,
-	// Size is the window's size.
 	Size() Window fails NotTerminal,
 }
 
-// Raw runs body with the terminal in RawMode and restores the state
-// before it when body ends, however it ends.
 func Raw[T, E, R](body func() T fails E needs R) T fails E | NotTerminal needs R | Terminal {
 	try Terminal.SetMode(RawMode)
 	scope.OnExit() { Terminal.Restore() }
 	try body()
 }
 
-// RawRestores: after Raw ends, by a value or by a failure of its block,
-// the script holds no mode, and inside it holds RawMode alone.
 law RawRestores(fail bool) {
 	let s = NewScript([]Key{}, Window{Cols: 80, Rows: 24})
 	let mut inside = 0
@@ -119,10 +71,8 @@ law RawRestores(fail bool) {
 	inside == 1 && len(s.Modes()) == 0 && got == (if fail { -1 } else { 0 })
 }
 
-// failed is the failure a law's block raises to leave by a failure.
 type failed {}
 
-// failWhen fails when fail is true and is 0 otherwise.
 func failWhen(fail bool) int fails failed {
 	if fail {
 		return failed
@@ -130,25 +80,18 @@ func failWhen(fail bool) int fails failed {
 	0
 }
 
-// NoEcho runs body with the terminal in NoEchoMode and restores the state
-// before it when body ends, however it ends.
 func NoEcho[T, E, R](body func() T fails E needs R) T fails E | NotTerminal needs R | Terminal {
 	try Terminal.SetMode(NoEchoMode)
 	scope.OnExit() { Terminal.Restore() }
 	try body()
 }
 
-// Host is the host's Terminal provider. Its field gives this package the
-// construction authority (types.md, Zero values 6).
 type Host { live hostOnly } implements Terminal
 
-// hostOnly is the zero-size type of Host's field.
 type hostOnly {}
 
-// NewHost is the host's Terminal provider. It needs Ambient.
 func NewHost() Host needs Ambient { Host{live: hostOnly} }
 
-// SetMode sets m on standard input's terminal.
 func SetMode(_ Host, m Mode) fails NotTerminal {
 	match m {
 	case RawMode:
@@ -158,14 +101,8 @@ func SetMode(_ Host, m Mode) fails NotTerminal {
 	}
 }
 
-// Restore sets back the state before the latest SetMode.
 func Restore(_ Host) { hostLeave() }
 
-// ReadKey is the next key of standard input: it waits until the bytes
-// standard input holds start with a whole key (Cut), takes that key's
-// bytes alone and names them (Decode). The bytes after it stay in io's
-// buffer for the next read. A change of the window's size while it waits
-// is Resized, with the size then.
 func ReadKey(h Host) Key fails io.ReadFailed {
 	let mut have = 0
 	for {
@@ -186,23 +123,14 @@ func ReadKey(h Host) Key fails io.ReadFailed {
 	}
 }
 
-// Size is the window's size.
 func Size(_ Host) Window fails NotTerminal { try hostSize() }
 
-// Script is a Terminal provider for tests: ReadKey plays Keys in order,
-// then EndOfInput; Size is Window, then the Window of the last Resized
-// played; SetMode and Restore keep the modes set
-// and not restored, for Modes. Its state is in sync.Refs, so every copy of
-// a Script (the one a context binds, the one the test reads) shares it.
 type Script { keys []Key, window sync.Ref[Window], at sync.Ref[int], modes sync.Ref[[]Mode] } implements Terminal
 
-// NewScript is the Script that plays keys and has the size window.
 func NewScript(keys []Key, window Window) Script {
 	Script{keys: keys, window: sync.NewRef[Window](window), at: sync.NewRef[int](0), modes: sync.NewRef[[]Mode]([]Mode{})}
 }
 
-// NestedRestoresInOrder: a NoEcho inside a Raw holds both modes, the
-// outer first, and each block's end drops its own mode alone.
 law NestedRestoresInOrder() {
 	let s = NewScript([]Key{}, Window{Cols: 80, Rows: 24})
 	let mut seen = ""
@@ -234,19 +162,16 @@ func names(modes []Mode) string {
 	out
 }
 
-// SetMode keeps m.
 func SetMode(s Script, m Mode) fails NotTerminal {
 	s.modes.Update(func(modes []Mode) []Mode { modes.Append(m) })
 }
 
-// Restore drops the latest mode kept.
 func Restore(s Script) {
 	s.modes.Update(func(modes []Mode) []Mode {
 		if len(modes) == 0 { modes } else { modes[0 : len(modes)-1] }
 	})
 }
 
-// ReadKey is the next key of the script, or EndOfInput after the last.
 func ReadKey(s Script) Key fails io.ReadFailed {
 	let i = sync.Modify(s.at, func(i int) (int, int) { (i, i + 1) })
 	if i >= len(s.keys) {
@@ -260,17 +185,13 @@ func ReadKey(s Script) Key fails io.ReadFailed {
 	s.keys[i]
 }
 
-// Size is the script's window.
 func Size(s Script) Window fails NotTerminal { s.window.Get() }
 
-// Modes is the modes set on s and not restored, oldest first.
 func Modes(s Script) []Mode { s.modes.Get() }
 
 extern go ergo.local/prototype/runtime/v1.TermEnterRaw func hostEnterRaw() fails NotTerminal
 extern go ergo.local/prototype/runtime/v1.TermEnterNoEcho func hostEnterNoEcho() fails NotTerminal
 extern go ergo.local/prototype/runtime/v1.TermLeave func hostLeave()
-// sizeNow is the window's size, None when there is no terminal. It takes
-// the Host its caller holds, as every reach of the host does.
 func sizeNow(_ Host) Option[Window] {
 	let w = hostSize() catch {
 	case NotTerminal:
@@ -279,14 +200,11 @@ func sizeNow(_ Host) Option[Window] {
 	Some{Value: w}
 }
 
-// peeked is what hostPeek found in standard input's buffer, not taken.
 extern go ergo.local/prototype/runtime/v1.TermPeeked type peeked { Bytes string, End bool, Resized bool }
 extern go ergo.local/prototype/runtime/v1.TermPeek func hostPeek(have int) peeked fails io.ReadFailed
 extern go ergo.local/prototype/runtime/v1.TermDrop func hostDrop(n int)
 extern go ergo.local/prototype/runtime/v1.TermGetSize func hostSize() Window fails NotTerminal
 
-// ScriptResizes: a Script's Size is its window until it plays a Resized,
-// and that Resized's window after.
 law ScriptResizes(cols int, rows int) {
 	let w = Window{Cols: (cols%300+300)%300 + 1, Rows: (rows%100+100)%100 + 1}
 	let s = NewScript([]Key{Char{Text: "a"}, Resized{Window: w}, Char{Text: "b"}}, Window{Cols: 80, Rows: 24})

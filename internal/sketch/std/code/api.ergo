@@ -2,17 +2,6 @@ import maps
 import slices
 import strings
 
-// The public contracts of a package (SEMTOOLS SEM2): each exported
-// function and method, with its signature, its rows, what it takes and the
-// type parameters it marks own, as the checker gives them. `ergo inspect api` prints a package's
-// view and the diff of two; a plan reports the diff of its base and its
-// result as its contract impact.
-
-// Contract is an exported function's contract: its name (Type.Name for a
-// method), its signature, its type parameters, its fails and needs rows,
-// the parameters it takes ("self" for a bare operation's take), whether
-// the takes are inferred, and the type parameters written [T own], which a
-// resource may bind (types.md, Generics 9).
 type Contract {
 	Name            string,
 	Signature       string,
@@ -26,25 +15,18 @@ type Contract {
 	Own             []string,
 }
 
-// ApiQuery asks for the contracts of a package, the root package (the
-// program's own) when Package is None.
 type ApiQuery {
 	Package Option[string],
 }
 
-// ApiView is a package's contracts in name order.
 type ApiView {
 	Revision  string,
 	Package   string,
 	Functions []Contract,
 }
 
-// NoPackage is the failure of a package the tables do not hold.
 type NoPackage { Package string }
 
-// ApiChange is a changed contract, with both sides: Old is None for a new
-// function, New None for a removed one. A new take or a newly copying type
-// parameter breaks a caller that passes a resource.
 type ApiChange {
 	Name                  string,
 	Old                   Option[Contract],
@@ -52,7 +34,6 @@ type ApiChange {
 	BreaksResourceCallers bool,
 }
 
-// apiOf is the view of q over t.
 func apiOf(t Tables, q ApiQuery) ApiView fails NoPackage {
 	let want = match q.Package {
 	case Some[string] as p:
@@ -68,7 +49,6 @@ func apiOf(t Tables, q ApiQuery) ApiView fails NoPackage {
 	NoPackage{Package: want}
 }
 
-// ApiDiff is the changed contracts from old to new, in name order.
 func ApiDiff(old []Contract, new []Contract) []ApiChange {
 	let mut before = Map[string, Contract]{}
 	for f in old {
@@ -103,7 +83,6 @@ func ApiDiff(old []Contract, new []Contract) []ApiChange {
 					breaks = true
 				}
 			}
-			// A dropped mark refuses the callers that bind a resource.
 			for mark in x.Value.Own {
 				if !slices.Contains(y.Value.Own, mark) {
 					breaks = true
@@ -116,8 +95,6 @@ func ApiDiff(old []Contract, new []Contract) []ApiChange {
 	out
 }
 
-// ApiText is the docs view of contracts: each function's name and
-// signature, its type parameters, what it takes, and its own marks.
 func ApiText(fs []Contract) string {
 	let mut b = ""
 	for f in fs {
@@ -138,7 +115,6 @@ func ApiText(fs []Contract) string {
 	b
 }
 
-// ApiDiffText is the changed contracts as text, both sides of each.
 func ApiDiffText(changes []ApiChange) string {
 	let mut b = ""
 	for c in changes {
@@ -164,9 +140,6 @@ func ApiDiffText(changes []ApiChange) string {
 	b
 }
 
-// impactOf is the contract impact of a change from base to after: the
-// diff of each workspace package's contracts, the package path before
-// each name.
 func impactOf(base Tables, after Tables, workspace []string) []ApiChange {
 	let mut out = []ApiChange{}
 	let mut paths = []string{}
@@ -189,8 +162,6 @@ func impactOf(base Tables, after Tables, workspace []string) []ApiChange {
 	out
 }
 
-// contractsIn is the contracts of the package path in t, none when t has
-// no such package.
 func contractsIn(t Tables, path string) []Contract {
 	for p in t.Packages {
 		if p.Path == path {
@@ -200,11 +171,8 @@ func contractsIn(t Tables, path string) []Contract {
 	[]Contract{}
 }
 
-// ApiDiffOfItselfIsEmpty: contracts compared with themselves change
-// nothing.
 law ApiDiffOfItselfIsEmpty(seed int) { len(ApiDiff(allContracts(seed), allContracts(seed))) == 0 }
 
-// allContracts is every contract Generated(seed) holds.
 func allContracts(seed int) []Contract {
 	let mut out = []Contract{}
 	for p in Generated(seed).Packages {
@@ -215,10 +183,6 @@ func allContracts(seed int) []Contract {
 	out
 }
 
-// ApiDiffBreaksOnANewTake: one contract changed one way is one change,
-// with its old and new sides; it breaks resource callers exactly when the
-// new side takes a parameter, or self, the old did not, or drops a type
-// parameter's own mark the old wrote.
 law ApiDiffBreaksOnANewTake(seed int, pick int, how int) { apiDiffBreaksOnANewTake(seed, pick, how) }
 
 func apiDiffBreaksOnANewTake(seed int, pick int, how int) bool {
@@ -252,10 +216,6 @@ func apiDiffBreaksOnANewTake(seed int, pick int, how int) bool {
 		added == []ApiChange{ApiChange{Name: g.Name, Old: None, New: Some[Contract]{Value: g}, BreaksResourceCallers: false}}
 }
 
-// ImpactIsTheChangedContracts: a plan's contract impact names each
-// exported function of the workspace whose signature or needs row the
-// change alters, adds or removes, by its package and name, and no other;
-// read off the sources' lines, not off the checker's tables.
 law ImpactIsTheChangedContracts(seed int, pick int, word int) { impactIsTheChangedContracts(seed, pick, word) }
 
 func impactIsTheChangedContracts(seed int, pick int, word int) bool {
@@ -284,8 +244,6 @@ func impactIsTheChangedContracts(seed int, pick int, word int) bool {
 	slices.Sort(got) == slices.Sort(want)
 }
 
-// contractLines is, by package and name, the sig and needs lines of each
-// exported top-level func of sources; the first of a name only.
 func contractLines(sources []Source) Map[string, string] {
 	let mut out = Map[string, string]{}
 	for s in sources {

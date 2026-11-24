@@ -1,28 +1,3 @@
-// Package file is a session.Store kept in a file of the host, so its
-// sessions outlive the process (docs/spec/stdlib.md, session). The file is
-// a log of the changes, one line each, appended before any caller sees
-// the outcome: Open replays them with session.Apply, a pure function of
-// the policy, the state and the change, so the replay reaches the state
-// the store had. A change the store refused (a Conflict, a Revoke that
-// found nothing) is not kept.
-//
-// The lines are tab-separated fields: `est DIGEST "subject" REV SEC NSEC`,
-// `rot OLD NEW SEC NSEC`, `rev DIGEST` and `all "subject" REV`, a digest
-// in hex and a subject quoted by strconv.Quote. The log holds digests,
-// never tokens. A crash inside an append can leave a part of the last
-// line: Open drops it and writes the log back without it. A whole line
-// that is not a change is a broken log, and Open fails naming it.
-//
-// One task at a time changes the store: each change takes the store's
-// lock (a queue.Queue of one slot), applies it, and appends its line. A
-// failed append leaves the state ahead of the log, so the store refuses
-// every later call with Failed until it is opened again. One process
-// opens the file at a time. The log is not compacted yet: it grows with
-// every session begun and renewed.
-//
-// Effect: yielded/auth's StatefulSessionPersistence over a managed table.
-// Go control: a sessions table, or an append-only log replayed at start.
-
 import fs
 import fstest
 import queue
@@ -33,7 +8,6 @@ import strings
 import sync
 import time
 
-// Store is the file store of policy p. Open makes one.
 type Store {
 	path   string,
 	files  fs.Files,
@@ -44,10 +18,6 @@ type Store {
 	lock   queue.Queue[int],
 } implements session.Store
 
-// Open is the store of the log at path, read with files and written with
-// writes, under policy p: an empty store when there is no file there yet.
-// It fails when the log cannot be read, when a whole line of it is not a
-// change, and when it cannot drop a cut last line.
 func Open(files fs.Files, writes fs.Writes, path string, p session.Policy) Store fails session.Failed {
 	let text = files.ReadFile(path) catch {
 	case fs.NotFound:
@@ -83,14 +53,8 @@ func Open(files fs.Files, writes fs.Writes, path string, p session.Policy) Store
 	Store{path: path, files: files, writes: writes, policy: p, state: sync.NewRef(s), broken: sync.NewRef(false), lock: queue.New[int](1)}
 }
 
-// onMemoryDisk is the context session.Store's laws run Store under
-// (types.md, Laws 10): each case opens a fresh log on its own
-// fstest.Memory disk, under the policy this file's laws use.
 let onMemoryDisk = context { session.Store: openOnMemory() }
 
-// openOnMemory is the store Open gives for a log not yet on a fresh
-// memory disk, which it reads as empty, under a valid policy: neither
-// fails.
 func openOnMemory() Store {
 	let p = session.NewPolicy(10ms, 30ms, 100ms) catch {
 	case session.BadPolicy as b:
@@ -103,8 +67,6 @@ func openOnMemory() Store {
 	}
 }
 
-// apply runs op under the lock: it applies op to the state, and appends
-// op's line when the state changed.
 func apply(s Store, op session.Op) session.Outcome fails session.Failed {
 	s.lock.Push(0) catch {
 	case queue.Closed:
@@ -119,7 +81,6 @@ func apply(s Store, op session.Op) session.Outcome fails session.Failed {
 	o
 }
 
-// unlock lets the next change run.
 func unlock(s Store) {
 	let _ = s.lock.Pop() catch {
 	case queue.Closed:
@@ -127,7 +88,6 @@ func unlock(s Store) {
 	}
 }
 
-// step is apply's work, under the lock.
 func step(s Store, op session.Op) session.Outcome fails session.Failed {
 	if s.broken.Get() {
 		return session.Failed{Reason: "\(s.path): a write failed; open the store again"}
@@ -153,7 +113,6 @@ func step(s Store, op session.Op) session.Outcome fails session.Failed {
 	o
 }
 
-// Establish keeps a new session under d.
 func Establish(s Store, d session.Digest, subject string, revision int, now time.Time) fails session.Conflict | session.Failed {
 	match try apply(s, session.EstablishOp{Digest: d, Subject: subject, Revision: revision, Now: now}) {
 	case session.Refused:
@@ -162,7 +121,6 @@ func Establish(s Store, d session.Digest, subject string, revision int, now time
 	}
 }
 
-// Verify is the verdict on the session under d at now.
 func Verify(s Store, d session.Digest, now time.Time) session.Verdict fails session.Failed {
 	if s.broken.Get() {
 		return session.Failed{Reason: "\(s.path): a write failed; open the store again"}
@@ -171,7 +129,6 @@ func Verify(s Store, d session.Digest, now time.Time) session.Verdict fails sess
 	sync.Modify(s.state, func(st session.State) (session.Verdict, session.State) { (session.VerifyIn(p, st, d, now), st) })
 }
 
-// Rotate moves the live session under old to new.
 func Rotate(s Store, old session.Digest, new session.Digest, now time.Time) session.Record fails session.Conflict | session.Failed {
 	match try apply(s, session.RotateOp{Old: old, New: new, Now: now}) {
 	case session.Moved as m:
@@ -181,7 +138,6 @@ func Rotate(s Store, old session.Digest, new session.Digest, now time.Time) sess
 	}
 }
 
-// Revoke ends the session under d.
 func Revoke(s Store, d session.Digest) bool fails session.Failed {
 	match try apply(s, session.RevokeOp{Digest: d}) {
 	case session.Ended as e:
@@ -191,23 +147,12 @@ func Revoke(s Store, d session.Digest) bool fails session.Failed {
 	}
 }
 
-// RevokeAll ends the sessions of subject below revision.
 func RevokeAll(s Store, subject string, revision int) fails session.Failed {
 	let _ = try apply(s, session.RevokeAllOp{Subject: subject, Revision: revision})
 }
 
-// script is one step of a FileIsMemory script: wait Wait milliseconds,
-// then establish, verify, rotate or revoke the Pick-th digest handed out,
-// revoke every session of the subject below a revision, or open the file
-// store again.
 type script = establish{Subject int, Revision int, Wait int} | verify{Pick int, Wait int} | rotate{Pick int, Wait int} | revoke{Pick int} | revokeAll{Subject int, Revision int} | reopen{}
 
-// FileIsMemory: a file store answers a generated script of establishes,
-// verifies, rotations, revokes and reopens as a memory store of the same
-// policy does, answer by answer; and so does the store a reopen gives
-// after a crash cut its last append (torn, a part of a line with no line
-// feed). Its times carry no monotonic reading, as none read from a log
-// does.
 law FileIsMemory(steps []script, torn string) {
 	let p = session.NewPolicy(10ms, 30ms, 100ms) catch {
 	case session.BadPolicy:
@@ -270,11 +215,8 @@ law FileIsMemory(steps []script, torn string) {
 	true
 }
 
-// later is t plus ms milliseconds, with no monotonic reading, as a time
-// read back from the log is: == of two records compares it.
 func later(t time.Time, ms int) time.Time { time.Unix(time.UnixSeconds(t), time.Nanosecond(t) + int64(ms)*1000000) }
 
-// established is whether s kept the session, or found it a Conflict.
 func established(s session.Store, d session.Digest, subject string, revision int, now time.Time) bool fails session.Failed {
 	try s.Establish(d, subject, revision, now) catch {
 	case session.Conflict:
@@ -283,7 +225,6 @@ func established(s session.Store, d session.Digest, subject string, revision int
 	true
 }
 
-// rotated is the record a rotation gave, or None at a Conflict.
 func rotated(s session.Store, old session.Digest, new session.Digest, now time.Time) Option[session.Record] fails session.Failed {
 	let r = try s.Rotate(old, new, now) catch {
 	case session.Conflict:
@@ -292,8 +233,6 @@ func rotated(s session.Store, old session.Digest, new session.Digest, now time.T
 	Some[session.Record]{Value: r}
 }
 
-// OpenRefusesABrokenLine: a whole line that is not a change, after good
-// ones, makes Open fail.
 law OpenRefusesABrokenLine(key string, line string) {
 	let p = session.NewPolicy(10ms, 30ms, 100ms) catch {
 	case session.BadPolicy:
@@ -313,8 +252,6 @@ law OpenRefusesABrokenLine(key string, line string) {
 	false
 }
 
-// LogHoldsNoToken: the log of a store that began a session holds the
-// token's digest and never the token.
 law LogHoldsNoToken(key string) {
 	let p = session.NewPolicy(10ms, 30ms, 100ms) catch {
 	case session.BadPolicy:
@@ -332,10 +269,8 @@ law LogHoldsNoToken(key string) {
 	!strings.Contains(log, token) && strings.Contains(log, session.DigestText(d))
 }
 
-// timeText is the two fields of t.
 func timeText(t time.Time) string { "\(time.UnixSeconds(t))\t\(time.Nanosecond(t))" }
 
-// lineOf is the log line of op, with its line feed.
 func lineOf(op session.Op) string {
 	match op {
 	case session.EstablishOp as e:
@@ -349,7 +284,6 @@ func lineOf(op session.Op) string {
 	}
 }
 
-// opOf is the change of line, the n-th of the log at path.
 func opOf(path string, n int, line string) session.Op fails session.Failed {
 	let f = strings.Split(line, "\t")
 	let bad = session.Failed{Reason: "\(path):\(n): not a change"}
@@ -367,7 +301,6 @@ func opOf(path string, n int, line string) session.Op fails session.Failed {
 	}
 }
 
-// digestOf is the digest of a field, or bad.
 func digestOf(field string, bad session.Failed) session.Digest fails session.Failed {
 	session.ParseDigest(field) catch {
 	case session.BadDigest:
@@ -375,7 +308,6 @@ func digestOf(field string, bad session.Failed) session.Digest fails session.Fai
 	}
 }
 
-// intOf is the number of a field, or bad.
 func intOf(field string, bad session.Failed) int fails session.Failed {
 	strconv.Atoi(field) catch {
 	case strconv.Malformed, strconv.OutOfRange:
@@ -383,12 +315,10 @@ func intOf(field string, bad session.Failed) int fails session.Failed {
 	}
 }
 
-// timeOf is the time of two fields, or bad.
 func timeOf(sec string, nsec string, bad session.Failed) time.Time fails session.Failed {
 	time.Unix(int64(try intOf(sec, bad)), int64(try intOf(nsec, bad)))
 }
 
-// unquote is the text of a quoted field, or bad.
 func unquote(field string, bad session.Failed) string fails session.Failed {
 	strconv.Unquote(field) catch {
 	case strconv.Malformed:

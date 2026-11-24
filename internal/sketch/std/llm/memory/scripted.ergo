@@ -1,39 +1,10 @@
-// Package memory holds llm.Model providers kept in memory: Scripted plays
-// a script of replies as data, with no network and no clock. Tests, laws
-// and examples bind it where a program binds a vendor.
-//
-// Prior art: Effect's test language model (arrays of response parts),
-// the Vercel AI SDK's MockLanguageModelV4, TanStack AI's fakeText and
-// BAML's from_chunks: a reply is given as its stream parts.
-
 import llm
 import strings
 
-// Reply is one reply of a script: the deltas of a whole reply, with why
-// it stopped and what it used; the deltas of a reply whose stream breaks
-// before its terminal event; the deltas of a reply that then fails (a
-// Truncated holds the deltas' text); or a failed ask.
 type Reply = Says{Deltas []llm.Delta, Stop llm.Stop, Usage llm.Usage} | Cuts{Deltas []llm.Delta} | Breaks{Deltas []llm.Delta, Failure llm.Failure} | Fails{Failure llm.Failure}
 
-// Scripted is a Model that plays Replies: the reply to a request is the
-// one numbered by the Assistant messages of its transcript, so the first
-// ask of a conversation gets the first reply and the ask after the
-// model's n-th reply gets reply n+1. It is a value with no state, so
-// Generate and Stream of one request agree, and a replayed transcript is
-// answered as it was. A request past the script fails InvalidResponse.
-//
-// A Says whose deltas leave a call open, or give two calls one id, is a
-// reply no vendor may send: both Generate and Stream fail it
-// InvalidResponse, so the contract's laws hold for every script.
 type Scripted { Replies []Reply } implements llm.Model
 
-// NewScripted is the script whose first reply streams the text pieces
-// first and the calls named by tools (each with its arguments in two
-// pieces, and an id made from its name, so a name drawn twice gives the
-// reply two calls with one id), cut before its end when cut, and whose
-// later replies are rest. Law runs draw scripts by it (the generator calls a package's
-// New<T>): a first reply then streams text and whole calls, which
-// generated deltas seldom hold.
 func NewScripted(first []string, tools []string, cut bool, rest []Reply) Scripted {
 	let mut ds = []llm.Delta{}
 	for p in first {
@@ -50,8 +21,6 @@ func NewScripted(first []string, tools []string, cut bool, rest []Reply) Scripte
 	Scripted{Replies: []Reply{head}.Concat(rest)}
 }
 
-// CutIsTruncated: a reply cut before its end is never a turn: Stream and
-// Generate fail Truncated with the text of the deltas that came.
 law CutIsTruncated(first []string, tools []string) {
 	let s = NewScripted(first, tools, true, []Reply{})
 	let r = llm.Request{System: "", Messages: []llm.Message{}, Tools: []llm.ToolSpec{}, Choice: llm.Auto, Format: llm.Prose, MaxTokens: 0}
@@ -71,8 +40,6 @@ law CutIsTruncated(first []string, tools []string) {
 	false
 }
 
-// entry is the reply that answers r, or the failure of a script that has
-// run out.
 func entry(s Scripted, r llm.Request) Reply {
 	let mut n = 0
 	for m in r.Messages {
@@ -97,7 +64,6 @@ func Stream(s Scripted, r llm.Request, put func(d llm.Delta) fails llm.SinkFaile
 	try streamed(entry(s, r), put)
 }
 
-// generated is the turn or the failure a reply gives.
 func generated(x Reply) llm.Turn fails llm.RateLimited | llm.Overloaded | llm.Unauthorized | llm.Refused | llm.Truncated | llm.Transport | llm.InvalidRequest | llm.InvalidResponse | llm.UnsupportedSchema {
 	match x {
 	case Says as y:
@@ -111,7 +77,6 @@ func generated(x Reply) llm.Turn fails llm.RateLimited | llm.Overloaded | llm.Un
 	}
 }
 
-// streamed is generated, with the reply's deltas given to put first.
 func streamed(x Reply, put func(d llm.Delta) fails llm.SinkFailed) llm.Turn fails llm.RateLimited | llm.Overloaded | llm.Unauthorized | llm.Refused | llm.Truncated | llm.Transport | llm.InvalidRequest | llm.InvalidResponse | llm.UnsupportedSchema | llm.SinkFailed {
 	match x {
 	case Says as y:
@@ -127,7 +92,6 @@ func streamed(x Reply, put func(d llm.Delta) fails llm.SinkFailed) llm.Turn fail
 			try put(d)
 		}
 	case Fails as y:
-		// A truncated reply came as far as its text.
 		match y.Failure {
 		case llm.Truncated as t:
 			if t.Text != "" {
@@ -139,8 +103,6 @@ func streamed(x Reply, put func(d llm.Delta) fails llm.SinkFailed) llm.Turn fail
 	try generated(x)
 }
 
-// broken is the failure a Breaks gives: a Truncated holds the text its
-// deltas gave, as the contract asks.
 func broken(x Breaks) llm.Failure {
 	match x.Failure {
 	case llm.Truncated:
@@ -150,8 +112,6 @@ func broken(x Breaks) llm.Failure {
 	}
 }
 
-// turn is the turn a Says gives, or InvalidResponse when its deltas leave
-// a call open or give two calls one id.
 func turn(x Says) llm.Turn fails llm.InvalidResponse {
 	let d = llm.Fold(x.Deltas)
 	if len(d.Open) > 0 {
