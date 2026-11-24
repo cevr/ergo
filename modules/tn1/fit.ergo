@@ -3,7 +3,8 @@
 import strings
 
 // Labelled is a record and its labelled comment lines (1-based): the
-// lines a narration network should flag, and the lines it should not.
+// lines a network should flag (Narration, for any trait), and the lines
+// it should not (Claims).
 type Labelled { Record Features, Narration []int, Claims []int }
 
 // Decided counts a network's labelled lines: narration it flags, and
@@ -46,23 +47,28 @@ func contains(xs []int, x int) bool {
 // right is the labelled lines d decides right.
 func right(d Decided) int { d.NarrationFlagged + d.Claims - d.ClaimsFlagged }
 
-// rightWith is the lines NarrationWeighed(stop, trits) decides right, or
-// -1 when its weights do not parse (they always do: Fit's own test).
-func rightWith(stop bool, trits string, cases []Labelled) int {
-	let n = ParseNet(NarrationWeighed(stop, trits)) catch {
+// rightWith is the lines the weights weigh(trits) decide right, or -1
+// when they do not parse (they always do: the fits' own tests).
+func rightWith(weigh func(string) string, trits string, cases []Labelled) int {
+	let n = ParseNet(weigh(trits)) catch {
 	case Malformed:
 		return -1
 	}
 	right(Decide(n, cases))
 }
 
-// Fit is the shape trits, one per ShapeGroups entry, that decide the most
-// of the cases' labelled lines right: every choice of -, 0, + per class is
-// tried, the first class slowest and 0 before - before +, and a later
-// choice wins only by deciding strictly more lines right, so a tie keeps
-// the control's 0 and the result is one answer.
+// Fit is the shape trits, one per ShapeGroups entry, that FitClasses
+// picks for NarrationWeighed.
 func Fit(stop bool, cases []Labelled) string {
-	let groups = len(ShapeGroups)
+	FitClasses(len(ShapeGroups), func(trits string) string { NarrationWeighed(stop, trits) }, cases)
+}
+
+// FitClasses is the trits, one per class of filters, whose weights
+// weigh(trits) decide the most of the cases' labelled lines right: every
+// choice of -, 0, + per class is tried, the first class slowest and 0
+// before - before +, and a later choice wins only by deciding strictly
+// more lines right, so a tie keeps 0 and the result is one answer.
+func FitClasses(groups int, weigh func(string) string, cases []Labelled) string {
 	let mut choices = 1
 	for _ in 0..groups {
 		choices *= 3
@@ -76,7 +82,7 @@ func Fit(stop bool, cases []Labelled) string {
 			trits[groups-1-g] = "0-+"[rest%3]
 			rest = rest / 3
 		}
-		let got = rightWith(stop, strings.FromBytes(trits), cases)
+		let got = rightWith(weigh, strings.FromBytes(trits), cases)
 		if got > bestRight {
 			bestRight = got
 			best = strings.FromBytes(trits)

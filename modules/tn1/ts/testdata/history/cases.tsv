@@ -1,0 +1,116 @@
+H	This used to retry three times; now it fails at once.	const result = yield* fetchPage(url)
+O	A key used to sign one request is never reused for another.	const signature = sign(requestKey, body)
+H	We switched from polling to the event stream in the spring.	const events = yield* subscribe(stream)
+O	Each event arrives once; the stream keeps no backlog.	const events = yield* subscribe(stream)
+H	No longer sorted here: the server sorts since the API change.	const rows = response.rows
+O	Rows come sorted by the server: no sort is needed here.	const rows = response.rows
+H	Previously this read the config from the home folder.	const config = yield* readConfig(projectPath)
+O	The previously computed hash is reused when the body is unchanged.	const hash = cached ?? hashBody(body)
+H	The old parser choked on empty lines, so we filter them out first.	const lines = text.split("\n").filter((line) => line !== "")
+O	Empty lines carry no field, so they are left out.	const lines = text.split("\n").filter((line) => line !== "")
+H	Was a Map until the move to the shared store.	const sessions = yield* store.sessions
+O	Sessions live in the shared store, one per login.	const sessions = yield* store.sessions
+H	Formerly a class; rewritten as a function in the refactor.	export const render = (props: Props) => view(props)
+O	A function, not a class: it holds no state of its own.	export const render = (props: Props) => view(props)
+H	Before the fix, a timeout here left the socket open.	yield* Effect.ensuring(request, closeSocket)
+O	Closed on every exit, a timeout's too.	yield* Effect.ensuring(request, closeSocket)
+H	We changed this to milliseconds when the clock moved to Effect.	const at = yield* Clock.currentTimeMillis
+O	Milliseconds since the epoch, the unit every row stores.	const at = yield* Clock.currentTimeMillis
+H	This was removed in v2 and brought back for the export.	export const legacyHeader = headerOf(version)
+O	The export still reads version 1 files, so the header stays.	export const legacyHeader = headerOf(version)
+H	Originally this cached forever; the limit came later.	const cache = makeCache({ limit: 500 })
+O	Five hundred entries hold a day of lookups.	const cache = makeCache({ limit: 500 })
+H	Used to be a global; it is a service since the layers landed.	const logger = yield* Logger
+O	The logger is the service the layer gives; tests give their own.	const logger = yield* Logger
+H	Until recently the queue dropped jobs on restart.	const queue = yield* PersistedQueue.make("jobs")
+O	Persisted, so a restart keeps every job.	const queue = yield* PersistedQueue.make("jobs")
+H	The previous version computed this on every render.	const total = createMemo(() => sum(items()))
+O	Computed once per change of items, not per read.	const total = createMemo(() => sum(items()))
+H	In the past we stored dates as strings here.	const date = DateTime.unsafeMake(row.date)
+O	Dates are stored as milliseconds; the string form is for display only.	const date = DateTime.unsafeMake(row.date)
+H	This replaced the hand-written retry loop we had before.	const result = yield* Effect.retry(call, policy)
+O	Retries back off and stop after five tries.	const result = yield* Effect.retry(call, policy)
+H	Not needed anymore since the schema decodes the field.	const id = decoded.id
+O	The schema decodes the field, so it is never undefined here.	const id = decoded.id
+H	We moved the check to the gateway last quarter.	return next(request)
+O	The gateway checks the token; this handler trusts it.	return next(request)
+H	Was 30 seconds before the slow-network reports.	const timeout = Duration.seconds(90)
+O	Ninety seconds covers the slowest network we serve.	const timeout = Duration.seconds(90)
+H	This branch was added for the old mobile client.	if (client.version < 3) return downgrade(reply)
+O	Clients before version 3 read the flat reply only.	if (client.version < 3) return downgrade(reply)
+H	Renamed from userId when accounts merged.	const accountId = session.accountId
+O	An account may hold several users; the id names the account.	const accountId = session.accountId
+H	Earlier releases wrote this file without a newline.	const text = (yield* fs.readFileString(path)).trimEnd()
+O	Trailing newlines are not part of the stored value.	const text = (yield* fs.readFileString(path)).trimEnd()
+H	The lock was taken here until the deadlock in March.	yield* Effect.forkDaemon(flush)
+O	The flush runs on its own fiber: the caller never waits for it.	yield* Effect.forkDaemon(flush)
+H	Now uses the shared client instead of its own fetch.	const response = yield* client.get(url)
+O	The shared client adds the auth header and the trace id.	const response = yield* client.get(url)
+H	We used to sort by name; the owner asked for recent first.	rows.sort((a, b) => b.updatedAt - a.updatedAt)
+O	Most recent first: the list opens on today's work.	rows.sort((a, b) => b.updatedAt - a.updatedAt)
+H	Kept from the first version for the import script.	export const parseLegacy = (text: string) => parse(text, { strict: false })
+O	Lenient parsing, for files written by other tools.	export const parseLegacy = (text: string) => parse(text, { strict: false })
+H	This had a bug where the last chunk was dropped, fixed in the batch rewrite.	const chunks = chunksOf(items, size)
+O	The last chunk may be shorter than size.	const chunks = chunksOf(items, size)
+H	The flag was introduced for the migration and stayed.	if (options.compat) return compatMode(input)
+O	Compat mode reads the old field names as well as the new.	if (options.compat) return compatMode(input)
+H	Switched to the stop words list after the precision read.	const words = contentWords(comment)
+O	Function words carry no meaning for the match.	const words = contentWords(comment)
+H	This method was deprecated last year but callers remain.	export const loadSync = (path: string) => readFileSync(path, "utf8")
+O	Sync on purpose: it runs once at start, before the loop.	export const loadSync = (path: string) => readFileSync(path, "utf8")
+H	The cache key once included the user, which leaked across sessions.	const key = `${route}:${locale}`
+O	Route and locale make the key: the page holds nothing per user.	const key = `${route}:${locale}`
+H	Initially written for the CLI, later shared with the server.	export const formatRow = (row: Row) => columns.map((c) => c.format(row)).join(" ")
+O	One row per line, columns joined by a space.	export const formatRow = (row: Row) => columns.map((c) => c.format(row)).join(" ")
+H	Moved here from utils when the folder was split.	export const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x))
+O	Clamping keeps the value inside the slider's range.	export const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x))
+H	We dropped the second request when the API learned to batch.	const users = yield* api.getUsers(ids)
+O	One request for every id: the API batches them.	const users = yield* api.getUsers(ids)
+H	A workaround for the bug in the old SDK, left in place.	const body = JSON.parse(JSON.stringify(payload))
+O	A deep copy, since the caller keeps editing the payload.	const body = JSON.parse(JSON.stringify(payload))
+H	This field was optional until the schema bump.	const email = user.email
+O	Every user has an email: sign-up refuses one without.	const email = user.email
+H	Replaced the regex with the parser after the injection report.	const query = parseQuery(input)
+O	The parser refuses any input it cannot read whole.	const query = parseQuery(input)
+H	Back then the server sent seconds; it sends milliseconds now.	const at = reply.time
+O	The server sends milliseconds since the epoch.	const at = reply.time
+H	This loop was a reduce before the profile showed the allocations.	for (const item of items) total += item.price
+O	A plain loop: no array is built for the sum.	for (const item of items) total += item.price
+H	We no longer write the backup here; the nightly job does.	return saved
+O	The nightly job writes the backup; a save never waits for it.	return saved
+H	The retry count went from five to three after the outage.	const policy = Schedule.recurs(3)
+O	Three retries, then the failure reaches the caller.	const policy = Schedule.recurs(3)
+H	Used to be async, made sync when the store moved in memory.	const entry = store.get(key)
+O	The store is in memory, so a read never waits.	const entry = store.get(key)
+H	The guard was removed once every caller validated first.	return apply(state, event)
+O	Every caller validates the event before it gets here.	return apply(state, event)
+H	This lived in the controller before the domain layer existed.	const order = Order.place(cart, now)
+O	Placing an order is the domain's decision, not the handler's.	const order = Order.place(cart, now)
+H	The second argument was added in the 2.0 release.	const view = render(model, theme)
+O	The theme is an argument so a test can pass its own.	const view = render(model, theme)
+H	Rewritten from the Python version, which counted bytes.	const length = [...text].length
+O	Length in characters, not bytes, as the limit counts.	const length = [...text].length
+H	This check came in after a negative stock reached the invoice.	if (stock < 0) return yield* new OutOfStock({ sku })
+O	Stock below zero is a failure the caller must see.	if (stock < 0) return yield* new OutOfStock({ sku })
+H	Pagination was cursor based until the search index landed.	const page = yield* search.page(query, offset)
+O	Offsets are stable: the index is rebuilt only at night.	const page = yield* search.page(query, offset)
+H	The default was true before users complained about the noise.	const notify = options.notify ?? false
+O	Off unless asked: notices are opt-in.	const notify = options.notify ?? false
+H	We kept the old name as an alias for one release.	export const fetchAll = loadAll
+O	Two names for one function while callers move over.	export const fetchAll = loadAll
+H	The lookup table replaced a switch of forty cases.	const label = LABELS[kind]
+O	Every kind has a label: the table is checked at build.	const label = LABELS[kind]
+H	This used a mutex until the queue made it single-writer.	yield* queue.offer(write)
+O	One writer: the queue orders every write.	yield* queue.offer(write)
+H	Changed after the review: it returned null on a miss.	return Option.fromNullable(map.get(key))
+O	A miss is None, never null.	return Option.fromNullable(map.get(key))
+H	Ported from the shell script that ran in cron.	yield* Effect.repeat(cleanup, Schedule.cron("0 3 * * *"))
+O	Cleanup runs at three every night, when no one is on.	yield* Effect.repeat(cleanup, Schedule.cron("0 3 * * *"))
+H	This was the source of the double charge, fixed by the idempotency key.	yield* payments.charge(order.id, amount, { idempotencyKey: order.id })
+O	The order id is the idempotency key: a retry never charges twice.	yield* payments.charge(order.id, amount, { idempotencyKey: order.id })
+H	The width was hard coded at 80 before the terminal size was read.	const width = process.stdout.columns ?? 80
+O	Eighty columns when the output is not a terminal.	const width = process.stdout.columns ?? 80
+H	Left over from the experiment with web workers.	const channel = new MessageChannel()
+O	A channel per tab: messages never cross tabs.	const channel = new MessageChannel()
+H	The tests used to mock this; now they run the real store.	const store = yield* MemoryStore.make()
+O	The memory store keeps the laws the real one keeps.	const store = yield* MemoryStore.make()

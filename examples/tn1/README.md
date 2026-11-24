@@ -7,6 +7,7 @@ tn1 gen control                     # the narration control's weights
 tn1 gen control-stop                # the same, function words left out of the comment (`words stop`)
 tn1 gen narration                   # the control weighing the comment's shape, fitted to labelled cases
 tn1 gen narration-stop              # the same, reading `words stop` (the variant to use on intent-comment code)
+tn1 gen history                     # a comment that tells what the code used to be (LH-P2), fitted to labelled cases
 tn1 gen seeded SEED D F K H         # a seeded network of that shape
 tn1 id WEIGHTS                      # the model id: SHA-256 of the packed weights
 tn1 run WEIGHTS RECORD              # the findings: LINE SCORE PERMILLE

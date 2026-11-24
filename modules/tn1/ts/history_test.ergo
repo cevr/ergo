@@ -1,0 +1,61 @@
+// The history network on labelled TypeScript comments (LH-P2): each case
+// of testdata/history/cases.tsv is a comment over one line of code,
+// labelled H (it tells what the code used to be or how it changed) or O
+// (it says what the code is, or why: often with the same words, "used to",
+// "before", "old"). The cases come in pairs over one code line; pair p is
+// held out when p is odd, fixed before any fit.
+
+import ergo.dev/tn1
+import embed
+import strings
+
+let HistoryCases = embedded[embed.FS]("testdata/history")
+
+// historyHalf is the training half (heldOut false) or the held-out half
+// as one TypeScript file: case k is a function whose comment is line 5k+2.
+func historyHalf(heldOut bool) tn1.Labelled {
+	let text = HistoryCases.ReadFile("testdata/history/cases.tsv") catch {
+	case _:
+		""
+	}
+	let rows = strings.Split(strings.TrimSuffix(text, "\n"), "\n")
+	let mut src = strings.NewBuilder()
+	let mut history = []int{}
+	let mut other = []int{}
+	let mut k = 0
+	for i in 0..len(rows) {
+		let fs = strings.Split(rows[i], "\t")
+		if len(fs) != 3 || (i/2)%2 == 1 != heldOut {
+			continue
+		}
+		src.WriteString("function case\(k)() {\n  // \(fs[1])\n  \(fs[2])\n}\n\n")
+		if fs[0] == "H" {
+			history = history.Append(5*k + 2)
+		} else {
+			other = other.Append(5*k + 2)
+		}
+		k += 1
+	}
+	tn1.Labelled{Record: FromSource(src.String()), Narration: history, Claims: other}
+}
+
+// The shipped trits are FitClasses' on the training half, and on the
+// held-out half the fitted network decides more lines right than the
+// empty one (every class 0, which flags nothing). Mutant:
+// tn1-history-unit-reads-next-line.
+test HistoryIsFittedAndHoldsOut {
+	let train = []tn1.Labelled{historyHalf(false)}
+	assert tn1.FitClasses(len(tn1.HistoryGroups), tn1.HistoryWeighed, train) == tn1.HistoryFit
+	let held = []tn1.Labelled{historyHalf(true)}
+	let fitted = tn1.ParseNet(tn1.History()) catch {
+	case tn1.Malformed:
+		return
+	}
+	let none = tn1.ParseNet(tn1.HistoryWeighed("0000")) catch {
+	case tn1.Malformed:
+		return
+	}
+	let a = tn1.Decide(fitted, held)
+	let b = tn1.Decide(none, held)
+	assert a.NarrationFlagged+a.Claims-a.ClaimsFlagged > b.NarrationFlagged+b.Claims-b.ClaimsFlagged
+}

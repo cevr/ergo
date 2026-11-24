@@ -6,6 +6,7 @@
 //	tn1 gen control-stop                the same, reading `words stop`
 //	tn1 gen narration                   the control weighing the comment's shape, fitted (LH-P1)
 //	tn1 gen narration-stop              the same, reading `words stop`
+//	tn1 gen history                     a comment that tells what the code used to be, fitted (LH-P2)
 //	tn1 gen seeded SEED D F K H         a seeded network of that shape
 //	tn1 id WEIGHTS                      the model id (SHA-256 of the packed weights)
 //	tn1 run WEIGHTS RECORD              the findings: LINE SCORE PERMILLE
@@ -25,18 +26,19 @@ import strings
 import tn1/suite
 
 // Usage is the text of a usage failure.
-let Usage = "usage: tn1 gen control | tn1 gen control-stop | tn1 gen narration | tn1 gen narration-stop | tn1 gen seeded SEED D F K H | tn1 id WEIGHTS | tn1 run WEIGHTS RECORD | tn1 vectors DIR | tn1 score WEIGHTS RECORDS EXPECTED [train|holdout]"
+let Usage = "usage: tn1 gen control | tn1 gen control-stop | tn1 gen narration | tn1 gen narration-stop | tn1 gen history | tn1 gen seeded SEED D F K H | tn1 id WEIGHTS | tn1 run WEIGHTS RECORD | tn1 vectors DIR | tn1 score WEIGHTS RECORDS EXPECTED [train|holdout]"
 
 type GenControl {}
 type GenControlStop {}
 type GenNarration {}
 type GenNarrationStop {}
+type GenHistory {}
 type GenSeeded { Seed int, D int, F int, K int, H int }
 type Identify { Weights string }
 type RunOne { Weights string, Record string }
 type Vectors { Dir string }
 type Score { Weights string, Records string, Expected string, Bar suite.Bar }
-type Command = GenControl | GenControlStop | GenNarration | GenNarrationStop | GenSeeded | Identify | RunOne | Vectors | Score
+type Command = GenControl | GenControlStop | GenNarration | GenNarrationStop | GenHistory | GenSeeded | Identify | RunOne | Vectors | Score
 
 func usage() os.Exit { os.Exit{Code: 2, Message: Usage} }
 
@@ -60,6 +62,9 @@ func Parse(args []string) Command fails os.Exit {
 	}
 	if len(args) == 2 && args[0] == "gen" && args[1] == "narration-stop" {
 		return GenNarrationStop
+	}
+	if len(args) == 2 && args[0] == "gen" && args[1] == "history" {
+		return GenHistory
 	}
 	if len(args) == 7 && args[0] == "gen" && args[1] == "seeded" {
 		return GenSeeded{Seed: try count(args[2]), D: try count(args[3]), F: try count(args[4]), K: try count(args[5]), H: try count(args[6])}
@@ -136,6 +141,8 @@ func Run(c Command) string fails os.Exit needs fs.Files {
 		tn1.Narration()
 	case GenNarrationStop:
 		tn1.NarrationStop()
+	case GenHistory:
+		tn1.History()
 	case GenSeeded as g:
 		tn1.Seeded(g.Seed, g.D, g.F, g.K, g.H)
 	case Identify as i:

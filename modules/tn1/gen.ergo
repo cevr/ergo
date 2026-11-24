@@ -322,3 +322,73 @@ func NarrationWeighed(stop bool, trits string) string {
 	b.WriteString(rowWith(n, at(span(planeCommentWords, planeCommentWords+64)), '-') + "\n")
 	b.String()
 }
+
+// The history filters (LH-P2): a comment that tells what the code used to
+// be. Each matches its text, lowered, anywhere in a line's comment. As in
+// Narration the network weighs a class, one trit each (HistoryFit), fitted
+// on labelled cases (testdata/history in ergo.dev/tn1/ts).
+//
+// Marks of a past state.
+let PastFilters = []string{" used to ", "no longer", "anymore", "previously", "formerly", "originally", "until recent", "in the past", "back then", "once "}
+
+// Marks of a change.
+let ChangeFilters = []string{"we switched", "we changed", "we moved", "was changed", "replaced ", "was removed", "renamed ", "moved here", "rewritten", "ported from", "was added", "came in"}
+
+// Marks of an earlier version or time.
+let VersionFilters = []string{"before ", " old ", "legacy", "the previous", "earlier ", "release", " version", "last year", "left over"}
+
+// Marks of a reason or a rule: what a comment about today says.
+let ReasonFilters = []string{"because", "so that", ": ", " never ", " every "}
+
+// HistoryGroups is the history filters by class, in feature order.
+let HistoryGroups = [][]string{PastFilters, ChangeFilters, VersionFilters, ReasonFilters}
+
+// HistoryFit is FitClasses' trits for History, one per HistoryGroups
+// entry; the test HistoryIsFittedAndHoldsOut (ergo.dev/tn1/ts) fits them
+// again from the training half and holds these to it.
+let HistoryFit = "+++-"
+
+// History is the history network with HistoryFit.
+func History() string { HistoryWeighed(HistoryFit) }
+
+// HistoryWeighed is the history network with class g's filters weighed by
+// trits[g]: one hidden unit per class, which reads the comment's own line
+// and adds 2 × trit × (the class's filters that fire) to its score; the
+// score starts at -1, so a line is flagged when the + classes that fire
+// outnumber the - ones. A line with no comment fires no filter.
+func HistoryWeighed(trits string) string {
+	let mut filters = []string{}
+	for g in HistoryGroups {
+		for t in g {
+			filters = filters.Append(t)
+		}
+	}
+	let f = len(filters)
+	let n = f + Planes
+	let h = len(HistoryGroups)
+	let mut b = strings.NewBuilder()
+	b.WriteString("# history (gen.ergo, HistoryWeighed): \(trits)\n")
+	b.WriteString("tn1 2 16 \(f) \(ShapeK) \(h)\nembed\n")
+	for i in 0..256 {
+		b.WriteString(shapeCode(byte(i)) + "\n")
+	}
+	for t in filters {
+		b.WriteString(shapeConv(t))
+	}
+	let mut at = 0
+	for g in 0..h {
+		let mut row = strings.Bytes(zeros(n))
+		for _ in HistoryGroups[g] {
+			row[at] = '+'
+			at += 1
+		}
+		b.WriteString("# class \(g)\nhidden 0\n")
+		b.WriteString(zeros(n) + "\n")
+		b.WriteString(strings.FromBytes(row) + "\n")
+		b.WriteString(zeros(n) + "\n")
+		b.WriteString(zeros(n) + "\n")
+	}
+	b.WriteString("out 2 -1\n" + trits + "\n")
+	b.WriteString("skip 1\n" + zeros(n) + "\n")
+	b.String()
+}
