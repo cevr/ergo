@@ -40,6 +40,10 @@ func Answer() needs fs.Files | io.Stdin | io.Stdout {
 			io.Stdout.Println(json.Encode(replyCodec(), failed("tn1-lint: request has no \(f.Field)")))
 			continue
 		}
+		if request.Rule == "no-comments" && request.Weights == "" {
+			io.Stdout.Println(json.Encode(replyCodec(), Reply{Diagnostics: NoCommentFindings(request.Path, request.Text), Error: ""}))
+			continue
+		}
 		match nets.Get(request.Weights) {
 		case Some[tn1.Net] as n:
 			io.Stdout.Println(json.Encode(replyCodec(), Reply{Diagnostics: Findings(request.Rule, n.Value, request.Path, request.Text), Error: ""}))

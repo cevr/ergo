@@ -1,13 +1,17 @@
 import adventure/world
 import strings
 
+// Intro is the first line of a game.
 let Intro = "The Castle. Type help for the commands."
 
+// HelpText is the answer to help.
 let HelpText = []string{
 	"go DIR (or north, n, south, s, east, e, west, w, up, u, down, d)",
 	"take ITEM, drop ITEM, look, inventory (i), help, quit",
 }
 
+// Describe is what you see in g's room: its name, its text, the items in
+// it and its exits.
 func Describe(g Game) []string {
 	let mut lines = []string{}
 	match world.RoomOf(g.World, g.At) {
@@ -32,6 +36,7 @@ func Describe(g Game) []string {
 	lines.Append("Exits: " + strings.Join(ways, ", ") + ".")
 }
 
+// Carrying is the answer to inventory.
 func Carrying(g Game) string {
 	let items = ItemsAt(g, world.Carried)
 	if len(items) == 0 {
@@ -40,6 +45,7 @@ func Carrying(g Game) string {
 	"You carry: " + strings.Join(items, ", ") + "."
 }
 
+// EndText is the last line of a game.
 func EndText(e Ending) string {
 	match e {
 	case Won as w:
@@ -51,6 +57,7 @@ func EndText(e Ending) string {
 
 func moves(n int) string { if n == 1 { "1 move" } else { "\(n) moves" } }
 
+// Failure is what a refused command tells.
 func Failure(r Refusal) string {
 	match r {
 	case Unknown as u:
@@ -70,11 +77,11 @@ func Failure(r Refusal) string {
 	}
 }
 
-func Say(s State, line string, d Decision[State, Ending]) []string {
+func Say(s State, line string, d Transition) []string {
 	match d {
-	case Done[Ending] as done:
+	case Finished as done:
 		[]string{EndText(done.Output)}
-	case Enter[State] as e:
+	case Entered as e:
 		match (s, e.Next) {
 		case (_, Asking):
 			[]string{"Really quit? (y/n)"}
@@ -83,7 +90,7 @@ func Say(s State, line string, d Decision[State, Ending]) []string {
 		case (Exploring, Exploring as x):
 			Describe(x.G)
 		}
-	case Stay[State] as st:
+	case Stayed as st:
 		let g = GameOf(st.Next)
 		let c = Parse(line) catch {
 		case Unknown, Missing, NoWay:
@@ -103,9 +110,5 @@ func Say(s State, line string, d Decision[State, Ending]) []string {
 		case Go, Quit, Blank:
 			[]string{}
 		}
-	case Emit[State, Ending], Tell[State, Ending]:
-		Unreachable("Step never emits: what a step tells is worked out here")
-	case Ignore, Reject:
-		[]string{}
 	}
 }

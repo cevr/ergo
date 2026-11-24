@@ -35,7 +35,10 @@ func Handle(r http.Request) http.Response needs Jobs | http.Streaming {
 }
 
 func Failure(f contractFailure) http.Response {
-	http.Failure(Failures, json.Encode(json.Codec[BadBody | jobs.NotFound | jobs.Conflict]{MaxBytes: 0, MaxDepth: 0}, f.Error))
+	http.Failure(Failures, json.Encode(json.Codec[BadBody | jobs.NotFound | jobs.Conflict]{MaxBytes: 0, MaxDepth: 0}, f.Error)) catch {
+	case http.Malformed as e:
+		Refuse(500, e.Reason)
+	}
 }
 
 func answer(r http.Request) http.Response fails http.NotFound | WrongMethod | http.BodyTooLarge | http.BodyReadFailed | json.Malformed | BadBody | BadId | jobs.NotFound | jobs.Conflict needs Jobs | http.Streaming {

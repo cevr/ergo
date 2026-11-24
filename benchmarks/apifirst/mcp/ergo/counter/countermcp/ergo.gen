@@ -2,4 +2,4 @@ kind mcp
 generator ergo gen mcp
 subject mcpbench/counter.Counter
 contract sha256:819a907d04c41f6c5a54126430323ff146f1e746e1c0176934fda7596c711726
-digest sha256:a661e019d7c0b0bcef8e41fd0822aa26a2d3e268355f6e254f0874dc9be2de55
+digest sha256:323c46182488808eec8365cfb281c5cbae45075b03bb1e82fdbd57708d9e91c9

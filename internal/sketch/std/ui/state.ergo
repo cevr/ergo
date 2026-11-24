@@ -2,29 +2,44 @@ import arena
 import time
 import actor
 
+// View-local state and loads (stdlib.md, UI 5 and 6).
+//
+// The composer keeps only state a host owns: the text of a field, a flag a
+// toggle flips. Each cell is keyed by the identity of the call that reads
+// it, under the node that encloses it, so a keyed row keeps its own cells
+// when rows move, and a cell whose call stops returning is dropped: the
+// next mount starts from init. Any other state is a field of the
+// program's machine state. Prior art: the DOM keeps an input's value in
+// the element; Gio keeps a widget's state in a value (widget.Editor,
+// widget.Bool); Compose's remember keeps erased values in a slot table,
+// which Ergo has no type for.
+
+// Cell is one piece of view-local state.
 type Cell = TextCell{Value string} | FlagCell{On bool} | ViewCell{Offset Length, Height Length, Follow int} | PresenceCell{Items []presenceItem, Fresh bool}
 
+// cellAt names a cell in a pass: the identity of the call that read it,
+// under parent spec parent (-1 the root).
 type cellAt { parent int, id ident }
 
+// cellSpec is a cell a pass read, with its value.
 type cellSpec { parent int, id ident, cell Cell }
 
+// Draft is the text of a field, as this pass reads it.
 type Draft { Value string, at cellAt }
 
+// Flag is an on-off state, as this pass reads it.
 type Flag { On bool, at cellAt }
 
-func remember[E](f mut Frame[E], init Cell, at CallSite) (cellAt, Cell) {
+func cellSlot[E](f mut Frame[E], at CallSite) (ident, Option[Cell]) {
 	let id = identify(f, at)
 	let o = owner(f, f.parent)
-	let mut c = init
 	if arena.Has(f.nodes, o) {
-		match cellOf(f, o, id) {
-		case Some[Cell] as old:
-			if sameCell(old.Value, init) {
-				c = old.Value
-			}
-		case None:
-		}
+		return (id, cellOf(f, o, id))
 	}
+	(id, None)
+}
+
+func storeCell[E](f mut Frame[E], id ident, c Cell) cellAt {
 	let cs = cellSpec{parent: f.parent, id: id, cell: c}
 	if f.ncells < len(f.cells) {
 		f.cells[f.ncells] = cs
@@ -32,64 +47,73 @@ func remember[E](f mut Frame[E], init Cell, at CallSite) (cellAt, Cell) {
 		f.cells = f.cells.Append(cs)
 	}
 	f.ncells = f.ncells + 1
-	(cellAt{parent: f.parent, id: id}, c)
-}
-
-func sameCell(a Cell, b Cell) bool { cellKind(a) == cellKind(b) }
-
-func cellKind(c Cell) int {
-	match c {
-	case TextCell:
-		0
-	case FlagCell:
-		1
-	case ViewCell:
-		2
-	case PresenceCell:
-		3
-	}
+	cellAt{parent: f.parent, id: id}
 }
 
 func NewDraft[E](f mut Frame[E], init string, at CallSite) Draft {
-	let (where, c) = remember(f, TextCell{Value: init}, at)
-	match c {
-	case TextCell as t:
-		Draft{Value: t.Value, at: where}
-	case _:
-		Unreachable("ui: a draft cell holds text")
+	let (id, prev) = cellSlot(f, at)
+	let mut val = init
+	match prev {
+	case Some[Cell] as old:
+		match old.Value {
+		case TextCell as t:
+			val = t.Value
+		case FlagCell, ViewCell, PresenceCell:
+		}
+	case None:
 	}
+	let where = storeCell(f, id, TextCell{Value: val})
+	Draft{Value: val, at: where}
 }
 
 func NewFlag[E](f mut Frame[E], init bool, at CallSite) Flag {
-	let (where, c) = remember(f, FlagCell{On: init}, at)
-	match c {
-	case FlagCell as b:
-		Flag{On: b.On, at: where}
-	case _:
-		Unreachable("ui: a flag cell holds a flag")
+	let (id, prev) = cellSlot(f, at)
+	let mut on = init
+	match prev {
+	case Some[Cell] as old:
+		match old.Value {
+		case FlagCell as b:
+			on = b.On
+		case TextCell, ViewCell, PresenceCell:
+		}
+	case None:
 	}
+	let where = storeCell(f, id, FlagCell{On: on})
+	Flag{On: on, at: where}
 }
 
+// Field shows a text field over d: a text the host takes in it becomes the
+// draft's value at the next pass, and sends no signal.
 func Field[E](f mut Frame[E], d Draft, placeholder string, at CallSite) {
 	let _ = put(f, InputNode{Value: d.Value, Placeholder: placeholder, Label: "", Description: "", Invalid: false, Hints: PlainHints, Lines: 1, Caret: 0, Anchor: 0}, None, Some{Value: d.at}, at)
 }
 
+// LabelledField is a Field that says what it is (FieldLabel), as
+// LabelledInput is an Input that does.
 func LabelledField[E](f mut Frame[E], label FieldLabel, d Draft, placeholder string, at CallSite) {
 	let _ = put(f, InputNode{Value: d.Value, Placeholder: placeholder, Label: label.Text, Description: label.Description, Invalid: label.Invalid, Hints: PlainHints, Lines: 1, Caret: 0, Anchor: 0}, None, Some{Value: d.at}, at)
 }
 
+// FieldLines is a Field of lines lines, as InputLines is an Input of them
+// (OpenTUI gap 2): a multi-line draft, such as a prompt.
 func FieldLines[E](f mut Frame[E], d Draft, placeholder string, lines int, at CallSite) {
 	let _ = put(f, InputNode{Value: d.Value, Placeholder: placeholder, Label: "", Description: "", Invalid: false, Hints: PlainHints, Lines: lines, Caret: 0, Anchor: 0}, None, Some{Value: d.at}, at)
 }
 
+// HintedField is a LabelledField that tells a phone's keyboard what it
+// takes (Hints), as HintedInput does.
 func HintedField[E](f mut Frame[E], label FieldLabel, hints Hints, d Draft, placeholder string, at CallSite) {
 	let _ = put(f, InputNode{Value: d.Value, Placeholder: placeholder, Label: label.Text, Description: label.Description, Invalid: label.Invalid, Hints: hints, Lines: 1, Caret: 0, Anchor: 0}, None, Some{Value: d.at}, at)
 }
 
+// Toggle shows a check box over fl: a press flips the flag and sends no
+// signal.
 func Toggle[E](f mut Frame[E], fl Flag, label string, at CallSite) {
 	let _ = put(f, ToggleNode{Label: label, On: fl.On}, None, Some{Value: fl.at}, at)
 }
 
+// Submit is a Pressable that also empties d when pressed: a press sends on
+// (made from d's value by the view) and the draft is "" at the next pass.
 func Submit[E, F, R](f mut Frame[E], d Draft, label string, on E, body func() fails F needs R, at CallSite) fails F needs R {
 	let m = markOf(f)
 	f.parent = put(f, PressableNode{Label: label, On: on, Style: PressStyle()}, None, Some{Value: d.at}, at)
@@ -101,10 +125,17 @@ func Submit[E, F, R](f mut Frame[E], d Draft, label string, on E, body func() fa
 	f.parent = m.parent
 }
 
+// Async is the state of a value that a load fetches: matched exhaustively.
 type Async[T, F] = Loading | Ready{Value T} | Failed{Error F}
 
+// Loading is a load that has not arrived.
 type Loading {}
 
+// Await reads a: its value when it is Ready, the failure Pending while it
+// is Loading, and its failure when it Failed (H8b), so a view reads a
+// load's value with try and the nearest boundary whose catch names the
+// failure shows something else. It is the exhaustive match on Async,
+// written once.
 func Await[T, F](a Async[T, F]) T fails F | Pending {
 	match a {
 	case Loading:
@@ -116,6 +147,8 @@ func Await[T, F](a Async[T, F]) T fails F | Pending {
 	}
 }
 
+// AwaitIsTheMatch (H8b): for every drawn Async value, Await gives the
+// value, Pending, or the held failure, as the exhaustive match does.
 law AwaitIsTheMatch(seed int) {
 	let mut r = seeded(seed)
 	let v = draw(&r, 64)
@@ -143,25 +176,29 @@ law AwaitIsTheMatch(seed int) {
 	got == want
 }
 
+// slot is a live load: its key and the epoch of its fetch.
 type slot { key Key, epoch int }
 
-type loadSpec[E] { parent int, id ident, key Key, fetch Option[func() E], held Option[slot] }
+type loadPlan[E] = loadHeld{s slot} | loadStart{run func() E}
+
+type loadSpec[E] { parent int, id ident, key Key, plan loadPlan[E] }
 
 type Job[E] = Fetch{Epoch int, Run func() E} | Cancel{Epoch int}
 
 func Load[E, R](f mut Frame[E], key Key, fetch own func() E needs R, at CallSite) needs R {
 	let id = identify(f, at)
-	let held = liveLoad(f, owner(f, f.parent), id, key)
-	let mut run Option[func() E] = None
-	if held == None {
+	let plan loadPlan[E] = match liveLoad(f, owner(f, f.parent), id, key) {
+	case Some[slot] as h:
+		loadHeld{s: h.Value}
+	case None:
 		let ctx = InForce[R]()
-		run = Some{Value: func() E {
+		loadStart[E]{run: func() E {
 			with ctx {
 				fetch()
 			}
 		}}
 	}
-	let ls = loadSpec[E]{parent: f.parent, id: id, key: key, fetch: run, held: held}
+	let ls = loadSpec[E]{parent: f.parent, id: id, key: key, plan: plan}
 	if f.nloads < len(f.loads) {
 		f.loads[f.nloads] = ls
 	} else {
@@ -170,6 +207,13 @@ func Load[E, R](f mut Frame[E], key Key, fetch own func() E needs R, at CallSite
 	f.nloads = f.nloads + 1
 }
 
+// LoadUsesTheBoundService (H8b): over drawn views of one to three loads,
+// each under a component of its own, each needing a drawn subset of three
+// capabilities, with a drawn pair of providers per capability, every
+// fetch's result comes from the provider in force where its Load was
+// called: the one the with around NewTestHost bound, or the one of an
+// inner with the view wrote around the load's subtree. Each fetch runs
+// once, on the host's task, after the pass.
 law LoadUsesTheBoundService(seed int) {
 	let m = time.NewManual(0)
 	with context { Scheduler: m } {
@@ -177,12 +221,18 @@ law LoadUsesTheBoundService(seed int) {
 	}
 }
 
+// capA, capB and capC are the capabilities the loads of LoadUsesTheBoundService
+// need (H8b): each gives its provider's tag.
+// law-exempt: a law's test capability, whose one operation gives its provider's tag and nothing else.
 type capA { tagA() int }
 
+// law-exempt: a law's test capability, whose one operation gives its provider's tag and nothing else.
 type capB { tagB() int }
 
+// law-exempt: a law's test capability, whose one operation gives its provider's tag and nothing else.
 type capC { tagC() int }
 
+// aIs, bIs and cIs are their providers, by tag.
 type aIs { v int } implements capA
 
 type bIs { v int } implements capB
@@ -195,8 +245,12 @@ func tagB(p bIs) int { p.v }
 
 func tagC(p cIs) int { p.v }
 
+// boundLoad is one drawn load: the capabilities its fetch needs (bit 0 A,
+// bit 1 B, bit 2 C) and whether the view writes an inner with around it.
 type boundLoad { set int, inner bool }
 
+// The fetches, one per set of capabilities: each gives the tags of the
+// providers it ran with (A ones, B tens, C hundreds).
 func fetchNone() int { 0 }
 
 func fetchA() int needs capA { capA.tagA() }
@@ -213,6 +267,8 @@ func fetchBC() int needs capB | capC { 10*capB.tagB() + 100*capC.tagC() }
 
 func fetchABC() int needs capA | capB | capC { capA.tagA() + 10*capB.tagB() + 100*capC.tagC() }
 
+// loadFor writes load i with the fetch of its set; its signal is
+// 1000*(i+1) plus the fetch's tags.
 func loadFor(f mut Frame[int], i int, set int) needs capA | capB | capC {
 	let base = 1000 * (i + 1)
 	match set {
@@ -235,6 +291,8 @@ func loadFor(f mut Frame[int], i int, set int) needs capA | capB | capC {
 	}
 }
 
+// boundView writes each load under a Box of its own, in an inner with of
+// the other provider of each pair when it is drawn so.
 func boundView(f mut Frame[int], plan []boundLoad, outer []int) needs capA | capB | capC {
 	for i, l in plan {
 		Box(f, Plain()) {
@@ -250,6 +308,7 @@ func boundView(f mut Frame[int], plan []boundLoad, outer []int) needs capA | cap
 	Text(f, "loads")
 }
 
+// logStep keeps each signal.
 func logStep(s []int, e int) Decision[[]int, int] { Enter[[]int]{Next: s.Append(e)} }
 
 func logTimer(s []int) Option[Timeout[int]] { None }
@@ -310,6 +369,15 @@ func loadsBound(seed int, m time.Manual) bool needs Scheduler {
 	true
 }
 
+// LoadFollowsModel (models/uiloop, H2b): over drawn passes and drawn
+// finishes of the fetches in flight, in any order, each commit gives
+// exactly the jobs the model wants: a new load, or a load with a new key or
+// a new place, is one Fetch with an epoch no fetch had, and the load it
+// replaces, or a load the pass leaves out, is one Cancel of its epoch.
+// Arrive, and Handle of the Arrived event a fetch posts, take a result
+// exactly when its epoch is the live load's
+// (noStaleReady), and once every fetch has finished, the result the
+// program holds is the live load's key (settledShowsLatest).
 law LoadFollowsModel(seed int, steps int) {
 	let mut r = seeded(seed)
 	let mut f = NewFrame[int]()
@@ -407,16 +475,23 @@ law LoadFollowsModel(seed int, steps int) {
 	}
 }
 
+// place is where loadView writes its Load: nowhere, at the top, or inside
+// a Box.
 type place = Nowhere | Top | Boxed
 
+// Nowhere writes no Load.
 type Nowhere {}
 
+// Top writes the Load directly under the root.
 type Top {}
 
+// Boxed writes the Load inside a Box, so leaving it out removes the Box.
 type Boxed {}
 
+// want is the state loadView shows: where its Load is and its key.
 type want { at place, key int }
 
+// loadView writes a Load of key w.key whose fetch sends the key.
 func loadView(f mut Frame[int], w want) {
 	let k = w.key
 	match w.at {
@@ -431,12 +506,19 @@ func loadView(f mut Frame[int], w want) {
 	}
 }
 
+// loaded is the model's live load: where it is, its key and its epoch.
 type loaded { at place, key int, epoch int }
 
+// fetching is a fetch a commit gave and the host has not finished.
 type fetching { epoch int, run func() int }
 
+// Jobs are the jobs of the last commit, in order.
 func Jobs[E](f mut Frame[E]) []Job[E] { f.jobs }
 
+// Arrive is whether the fetch of epoch is still wanted: its load is live
+// with that epoch. A host loop gives the program the signal of a fetch
+// only when Arrive is true, so a result never shows for a key it was not
+// fetched for.
 func Arrive[E](f mut Frame[E], epoch int) bool {
 	live(f, f.root, epoch)
 }
@@ -461,6 +543,8 @@ func live[E](f mut Frame[E], r arena.Ref[node[E]], epoch int) bool {
 	false
 }
 
+// settle stores the pass's cells and loads in the nodes that own them,
+// after reconcile, and decides the jobs of the loads.
 func settle[E](f mut Frame[E]) {
 	let mut cells = Map[arena.Ref[node[E]], Map[ident, Cell]]{}
 	for i in 0..f.ncells {
@@ -475,28 +559,18 @@ func settle[E](f mut Frame[E]) {
 		let l = f.loads[i]
 		let o = made(f, l.parent)
 		let mut m = loadsOf(loads, o)
-		let mut s = slot{key: l.key, epoch: 0}
-		let mut started = true
-		match l.held {
-		case Some[slot] as h:
-			s = h.Value
-			started = false
-		case None:
+		let s = match l.plan {
+		case loadHeld as h:
+			h.s
+		case loadStart[E] as st:
 			match liveLoad(f, o, l.id, l.key) {
 			case Some[slot] as old:
-				s = old.Value
-				started = false
+				old.Value
 			case None:
-			}
-		}
-		if started {
-			f.epoch = f.epoch + 1
-			s = slot{key: l.key, epoch: f.epoch}
-			match l.fetch {
-			case Some[func() E] as run:
-				f.jobs = f.jobs.Append(Fetch{Epoch: s.epoch, Run: run.Value})
-			case None:
-				Unreachable("ui: a load its node held was fetched")
+				f.epoch = f.epoch + 1
+				let next = slot{key: l.key, epoch: f.epoch}
+				f.jobs = f.jobs.Append(Fetch{Epoch: next.epoch, Run: st.run})
+				next
 			}
 		}
 		m[l.id] = s
@@ -512,6 +586,7 @@ func settle[E](f mut Frame[E]) {
 		case None:
 		}
 		if s.skip {
+			// A skipped Same keeps what its last run stored (UC-4).
 			if !s.again {
 				f.skips = f.skips + 1
 			}
@@ -548,12 +623,21 @@ func settle[E](f mut Frame[E]) {
 	}
 }
 
+// keep gives the node r names this pass's cells and loads, and cancels
+// each load it held that this pass does not keep. settle keeps the root
+// and the node of each spec not skipped, in the order of the specs: the
+// tree's nodes in its order (a pass writes a node before its children,
+// and Commit makes the children of a node its child specs' nodes), less
+// a skipped Same and what is under it, which keep what they hold.
+// A node that holds no cell or load and gets none keeps its empty maps:
+// only the nodes with state are written (GP frame cost, UC-2).
 func keep[E](f mut Frame[E], r arena.Ref[node[E]], cells Map[arena.Ref[node[E]], Map[ident, Cell]], loads Map[arena.Ref[node[E]], Map[ident, slot]], parks Map[arena.Ref[node[E]], bool]) {
 	if hasState(f, r) || has(cells, r) || has(loads, r) {
 		store(f, r, cells, loads, has(parks, r))
 	}
 }
 
+// hasState is whether the node r names holds a cell or a load.
 func hasState[E](f mut Frame[E], r arena.Ref[node[E]]) bool {
 	let mut any = false
 	change(f, r, func(n mut node[E]) { any = len(n.cells) > 0 || len(n.loads) > 0 })
@@ -569,18 +653,22 @@ func has[K comparable, V](m Map[K, V], k K) bool {
 	}
 }
 
+// cellOf is the cell id of the node r names, None for none.
 func cellOf[E](f mut Frame[E], r arena.Ref[node[E]], id ident) Option[Cell] {
 	let mut c Option[Cell] = None
 	change(f, r, func(n mut node[E]) { c = n.cells.Get(id) })
 	c
 }
 
+// loadAt is the load id of the node r names, None for none.
 func loadAt[E](f mut Frame[E], r arena.Ref[node[E]], id ident) Option[slot] {
 	let mut s Option[slot] = None
 	change(f, r, func(n mut node[E]) { s = n.loads.Get(id) })
 	s
 }
 
+// store gives the node r names this pass's cells and loads, and cancels
+// each load it held that this pass does not keep.
 func store[E](f mut Frame[E], r arena.Ref[node[E]], cells Map[arena.Ref[node[E]], Map[ident, Cell]], loads Map[arena.Ref[node[E]], Map[ident, slot]], hold bool) {
 	let n = nodeAt(f, r)
 	let mut now = loadsOf(loads, r)
@@ -612,6 +700,8 @@ func store[E](f mut Frame[E], r arena.Ref[node[E]], cells Map[arena.Ref[node[E]]
 	})
 }
 
+// memoRef is the node of this pass of the nearest Same at or above spec
+// p (-1 the root), Null for none.
 func memoRef[E](f mut Frame[E], p int) arena.Ref[node[E]] {
 	let m = memoOf(f, p)
 	if m < 0 {
@@ -620,6 +710,7 @@ func memoRef[E](f mut Frame[E], p int) arena.Ref[node[E]] {
 	f.specs[m].ref
 }
 
+// made is the node of this pass that spec index p (-1 the root) became.
 func made[E](f mut Frame[E], p int) arena.Ref[node[E]] {
 	if p < 0 {
 		return f.root
@@ -645,8 +736,16 @@ func loadsOf[E](m Map[arena.Ref[node[E]], Map[ident, slot]], r arena.Ref[node[E]
 	}
 }
 
+// Handled is what an event did: the signal it sends to the program,
+// whether it changed view-local state (so the view must render again),
+// and, when it did not, the changes it made to the kept tree itself,
+// which a host applies as a pass's (SCROLL-COST: a list's new offset).
 type Handled[E] { Signal Option[E], Changed bool, Ops []Op[E] }
 
+// pressTarget is the node a press on r acts on: r when it answers a press
+// (answersPress), else the nearest node above r that does, else r. A press
+// on a control's text presses the control, as a click on a button's text
+// does in a DOM and as the terminal's click does (OT, the press rule).
 func pressTarget[E](f mut Frame[E], r arena.Ref[node[E]]) arena.Ref[node[E]] {
 	if !arena.Has(f.nodes, r) || answersPress(nodeAt(f, r).node) {
 		return r
@@ -663,6 +762,9 @@ func pressTarget[E](f mut Frame[E], r arena.Ref[node[E]]) arena.Ref[node[E]] {
 	r
 }
 
+// answersPress is whether a press of n is n's own: a Pressable, a Check
+// and a Toggle, and a Semantic that sends a signal (a disabled one too,
+// which takes the press and sends nothing, as a disabled button does).
 func answersPress[E](n Node[E]) bool {
 	match n {
 	case PressableNode[E], CheckNode[E], ToggleNode:
@@ -679,6 +781,12 @@ func answersPress[E](n Node[E]) bool {
 	}
 }
 
+// PressReachesItsControl (OT, the press rule): a press goes to the
+// nearest node at or above the pressed one that answers a press. Over a
+// control (a Pressable, or a Semantic button that sends) whose text sits
+// d levels down (d of 0 to 3), a click on the text sends the control's
+// signal; a Pressable inside it takes its own text's press; and a text
+// under no control sends nothing.
 law PressReachesItsControl(seed int) {
 	let m = time.NewManual(0)
 	with context { Scheduler: m } {
@@ -721,6 +829,7 @@ law PressReachesItsControl(seed int) {
 	}
 }
 
+// pressDepth is text d Columns down. (a law's helper)
 func pressDepth(f mut Frame[int], d int, text string) {
 	if d == 0 {
 		Text(f, text)
@@ -731,11 +840,24 @@ func pressDepth(f mut Frame[int], d int, text string) {
 	}
 }
 
+// Handle applies a host event to f: a press sends a Pressable's or a
+// Check's signal, flips a Toggle and empties a Submit's draft; a text
+// sends an Input's signal or becomes a Field's draft; a fetch's result
+// sends its signal while its load is live (Arrive); a pointer event
+// sends its Area's signal, and a key press the first OnKey's. A Tick
+// sends nothing here: a Session sends the signal of each Animate. A
+// list's viewport (Scrolled) becomes its cell and sends nothing; when the
+// list shows the same rows at it (Visible), the kept list takes the new
+// offset with no pass (one Set), else the view renders again. A press
+// acts on the nearest control at or above its node (pressTarget). A press
+// or a text on a node under a disabled Fieldset does nothing. An event
+// on a node f no longer holds (it raced a commit) does nothing.
 func Handle[E](f mut Frame[E], event Event[E]) Handled[E] {
 	let mut out = Handled[E]{Signal: None, Changed: false, Ops: []Op[E]{}}
 	if len(f.crossed) > 0 {
 		f.crossed = []E{}
 	}
+	// The layers first (UG4): Escape, a press outside, a scrim.
 	match layerGate(f, event) {
 	case Some[Handled[E]] as h:
 		return h.Value
@@ -743,6 +865,8 @@ func Handle[E](f mut Frame[E], event Event[E]) Handled[E] {
 	}
 	match event {
 	case Press[E] as p:
+		// A press is a pointer's (or a key's) press and release: no move
+		// after it is a drag until the next Down (FK12-g1).
 		f.down = arena.Null[node[E]]()
 		let r = pressTarget(f, p.Id.ref)
 		let n = f.nodes.Get(r) catch {
@@ -752,6 +876,8 @@ func Handle[E](f mut Frame[E], event Event[E]) Handled[E] {
 		if n.off {
 			return out
 		}
+		// A key's press (Enter on the focused node) keeps the focus look a
+		// key showed; a pointer's Down hid it already (UG3).
 		focusTo(f, r, f.visible && f.focus == r)
 		match n.node {
 		case PressableNode[E] as x:
@@ -785,6 +911,8 @@ func Handle[E](f mut Frame[E], event Event[E]) Handled[E] {
 		}
 	case Point[E] as p:
 		hovered(f, p.Id, p.Pointer)
+		// A pointer's press hides the focus look until a key moves the
+		// focus (focus-visible, UG3).
 		match p.Pointer.Phase {
 		case Down:
 			f.visible = false
@@ -801,12 +929,16 @@ func Handle[E](f mut Frame[E], event Event[E]) Handled[E] {
 		out.Signal = pointed(f, p.Id, pe)
 	case KeyDown as k:
 		out.Signal = keyed(f, k.Press)
+		// Tab's default (UC-TAB): with no key function taking it, Tab moves
+		// the focus to the next focusable node and Shift+Tab to the one
+		// before, as a browser's does after an unprevented keydown.
 		let m = k.Press.Mods
 		match out.Signal {
 		case None:
 			if k.Press.Name == "Tab" && !m.Ctrl && !m.Alt && !m.Meta {
 				focusTo(f, nextFocus(f, m.Shift), true)
 			} else {
+				// A roving group's arrows, Home and End (UG3).
 				let _ = rove(f, k.Press)
 			}
 		case Some[E]:
@@ -826,6 +958,8 @@ func Handle[E](f mut Frame[E], event Event[E]) Handled[E] {
 		case RowsNode as list:
 			match n.binds {
 			case Some[bound[E]] as d:
+				// A scroll keeps the row the list last brought into view
+				// (RowsKeeping), so the list does not bring it back.
 				let mut follow = -1
 				let mut was = Viewport{Offset: 0, Height: 0}
 				match cellOf(f, d.Value.owner, d.Value.id) {
@@ -842,6 +976,8 @@ func Handle[E](f mut Frame[E], event Event[E]) Handled[E] {
 				if !write(f, d.Value, ViewCell{Offset: x.Offset, Height: x.Height, Follow: follow}) {
 					return out
 				}
+				// The same rows at the new viewport: the pass would write
+				// what it wrote, but the offset (SCROLL-COST).
 				if Visible(list.Count, list.RowHeight, was) == Visible(list.Count, list.RowHeight, now) {
 					let moved = RowsNode{Label: list.Label, Count: list.Count, RowHeight: list.RowHeight, First: list.First, Offset: x.Offset}
 					change(f, x.Id.ref, func(k mut node[E]) { k.node = moved })
@@ -857,6 +993,15 @@ func Handle[E](f mut Frame[E], event Event[E]) Handled[E] {
 	out
 }
 
+// write sets the cell b names, when its owner still holds it; it is
+// whether the cell changed.
+// edited is Handle's Type and Edit (OpenTUI gap 2): the field id takes
+// text, its newlines dropped when it is one line, with the caret and the
+// selection's anchor clamped into it at rune starts (FitCaret). The node
+// holds them for the next pass, which keeps them while the field's value
+// is that text. A move of the caret alone changes the view and sends
+// nothing; a text sends the field's onText, or goes into its draft (only
+// a Field takes one: a Toggle's flag and a Submit's draft take none).
 func edited[E](f mut Frame[E], id Id[E], text string, caret int, anchor int) Handled[E] {
 	let mut out = Handled[E]{Signal: None, Changed: false, Ops: []Op[E]{}}
 	let n = f.nodes.Get(id.ref) catch {
@@ -873,6 +1018,7 @@ func edited[E](f mut Frame[E], id Id[E], text string, caret int, anchor int) Han
 		e = FitCaret(OneLine(e, x.Lines))
 		change(f, id.ref, func(m mut node[E]) { m.edit = Some{Value: e} })
 		if e.Text == x.Value && (e.Caret != x.Caret || e.Anchor != x.Anchor) {
+			// The caret moved and the text stayed: a pass shows it.
 			out.Changed = true
 			return out
 		}
