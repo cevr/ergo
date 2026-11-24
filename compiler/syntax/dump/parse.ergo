@@ -312,6 +312,9 @@ func node(d mut dumper, depth int, id dense.ID[syntax.Node]) {
 	case syntax.TryExpr as x:
 		line(d, depth, "TryExpr "+a+" Try="+itoa(tp(d, x.Try)))
 		node(d, c, x.X)
+	case syntax.UnreachableExpr as x:
+		line(d, depth, "UnreachableExpr "+a+" At="+itoa(tp(d, x.At)))
+		node(d, c, x.Reason)
 	case syntax.CatchExpr as x:
 		line(d, depth, "CatchExpr "+a+" Catch="+itoa(tp(d, x.Catch))+" Lbrace="+itoa(tp(d, x.Catch+1))+" Rbrace="+itoa(tp(d, x.Rbrace)))
 		node(d, c, x.X)

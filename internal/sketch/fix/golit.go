@@ -28,6 +28,12 @@ type goLit struct {
 // declaring a type: the programs the fix reads. A literal built by
 // concatenation or by fmt is not one program, and is not read.
 func goLits(file string) ([]goLit, []string, error) {
+	return goLitsMatching(file, func(text string) bool {
+		return strings.Contains(text, "type ") && strings.Contains(text, "\n")
+	})
+}
+
+func goLitsMatching(file string, candidate func(string) bool) ([]goLit, []string, error) {
 	src, err := os.ReadFile(file)
 	if err != nil {
 		return nil, nil, err
@@ -45,7 +51,7 @@ func goLits(file string) ([]goLit, []string, error) {
 			return true
 		}
 		text, err := strconv.Unquote(bl.Value)
-		if err != nil || !strings.Contains(text, "type ") || !strings.Contains(text, "\n") {
+		if err != nil || !candidate(text) {
 			return true
 		}
 		if _, err := syntax.Parse(text); err != nil {

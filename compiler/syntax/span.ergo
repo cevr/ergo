@@ -28,7 +28,7 @@ func posOf(t Tree, k tokens, x uint32) int {
 	let kd = uint8(t.kind[i])
 	let tok = int(t.tok[i])
 	let a = t.a[i]
-	if kd == KIdent || kd == KBasicLit || kd == KParenExpr || kd == KStarExpr || kd == KUnaryExpr || kd == KTryExpr || kd == KReturnStmt || kd == KBranchStmt || kd == KBlockStmt || kd == KIfStmt || kd == KSwitchStmt || kd == KTypeSwitchStmt || kd == KForStmt || kd == KRangeStmt || kd == KAssertStmt || kd == KSkipStmt || kd == KArrayType || kd == KContextLit || kd == KErrorRow || kd == KMachineType || kd == KImportDecl || kd == KContextDecl || kd == KTestDecl || kd == KLawDecl || kd == KExternSpec || kd == KContextBody || kd == KNeedsClause || kd == KTakesClause || kd == KProvidesClause || kd == KMachineEntry || kd == KCatchArm || kd == KCaseClause {
+	if kd == KIdent || kd == KBasicLit || kd == KParenExpr || kd == KStarExpr || kd == KUnaryExpr || kd == KTryExpr || kd == KUnreachableExpr || kd == KReturnStmt || kd == KBranchStmt || kd == KBlockStmt || kd == KIfStmt || kd == KSwitchStmt || kd == KTypeSwitchStmt || kd == KForStmt || kd == KRangeStmt || kd == KAssertStmt || kd == KSkipStmt || kd == KArrayType || kd == KContextLit || kd == KErrorRow || kd == KMachineType || kd == KImportDecl || kd == KContextDecl || kd == KTestDecl || kd == KLawDecl || kd == KExternSpec || kd == KContextBody || kd == KNeedsClause || kd == KTakesClause || kd == KProvidesClause || kd == KMachineEntry || kd == KCatchArm || kd == KCaseClause {
 		return tokPos(k, tok)
 	}
 	if kd == KSelectorExpr || kd == KBinaryExpr || kd == KKeyValueExpr || kd == KFuncLit || kd == KAsPattern || kd == KDeclStmt || kd == KExprStmt || kd == KAssignStmt || kd == KStructType {
@@ -148,7 +148,7 @@ func endOf(t Tree, k tokens, x uint32) int {
 	if kd == KSkipStmt {
 		return tokEnd(k, int(a))
 	}
-	if kd == KStarExpr || kd == KUnaryExpr || kd == KTryExpr || kd == KArrayType || kd == KDeclStmt || kd == KExprStmt || kd == KAssertStmt || kd == KStructType || kd == KMachineEntry || kd == KImportDecl {
+	if kd == KStarExpr || kd == KUnaryExpr || kd == KTryExpr || kd == KUnreachableExpr || kd == KArrayType || kd == KDeclStmt || kd == KExprStmt || kd == KAssertStmt || kd == KStructType || kd == KMachineEntry || kd == KImportDecl {
 		return endOf(t, k, a)
 	}
 	if kd == KBinaryExpr || kd == KSelectorExpr || kd == KKeyValueExpr || kd == KFuncLit || kd == KAsPattern || kd == KAssignStmt || kd == KForStmt || kd == KImportSpec || kd == KExternSpec {

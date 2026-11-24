@@ -97,8 +97,8 @@ func ParseFiles(srcs []string) (files []*File, errs []error) {
 // 4's six fields byte for byte (failureOf; VET-CHECK-VAR), so both read
 // alike. 6: a test row's body is optional (the harness
 // member `test H` of an operation type has none), so its word holds the
-// id + 1.
-const ColumnsVersion = 6
+// id + 1. 7 adds the unreachable expression row and keyword.
+const ColumnsVersion = 7
 
 // PreviousColumnsVersion is the layout before ColumnsVersion, which this
 // decoder still reads: the linked parser writes it until scripts/linked
@@ -106,7 +106,7 @@ const ColumnsVersion = 6
 // bootstrapped in two stages (go run ./scripts/linked -bootstrap): stage 1
 // regenerates with the linked parser one layout behind, stage 2 with the
 // parser stage 1 wrote.
-const PreviousColumnsVersion = 5
+const PreviousColumnsVersion = 6
 
 // LayoutError is a parse whose rows have a layout this decoder cannot
 // read: the linked parser is more than one layout behind or ahead.
@@ -171,8 +171,6 @@ func failureOf(text string) error {
 // rowDecoder reads the columns of one parse.
 type rowDecoder struct {
 	src string
-	// layout is the rows' layout, ColumnsVersion or PreviousColumnsVersion.
-	layout uint32
 	// The row columns: kind, token, a and b of each row.
 	rowKind, rowTok, rowA, rowB []uint32
 	extra                       []uint32
@@ -184,7 +182,7 @@ type rowDecoder struct {
 // for a parse that did not fail.
 func Decode(src string, cols []uint32) *File {
 	ntok, nrows, nextra, ncmt, ngroups := int(cols[1]), int(cols[2]), int(cols[3]), int(cols[4]), int(cols[5])
-	d := &rowDecoder{src: src, layout: cols[0]}
+	d := &rowDecoder{src: src}
 	w := colHeader
 	d.toks = tokensOfColumns(src, cols[w:w+ntok], cols[w+ntok:w+2*ntok], cols[w+2*ntok:w+3*ntok])
 	w += 3 * ntok
@@ -387,13 +385,7 @@ func (d *rowDecoder) node(r uint32) Node {
 		return &ContextDecl{Doc: d.doc(d.fixed(r, 7, 0)), Let: d.pos(t), Context: d.pos(d.fixed(r, 7, 1)), Name: one[*Ident](d, d.fixed(r, 7, 2)), Provides: opt[*ProvidesClause](d, d.fixed(r, 7, 3)), Fails: opt[*ErrorRow](d, d.fixed(r, 7, 4)), Needs: opt[*NeedsClause](d, d.fixed(r, 7, 5)), Body: one[*ContextBody](d, d.fixed(r, 7, 6))}
 	case kTestDecl:
 		x := &TestDecl{Doc: d.doc(d.fixed(r, 4, 0)), Test: d.pos(t), Name: one[*Ident](d, d.fixed(r, 4, 1)), Params: opt[*FieldList](d, d.fixed(r, 4, 2))}
-		// Layout 6 made the body optional (the harness member `test H` has
-		// none), so its word holds the id + 1; layout 5 holds the id.
-		if d.layout == PreviousColumnsVersion {
-			x.Body = one[*BlockStmt](d, d.fixed(r, 4, 3))
-		} else {
-			x.Body = opt[*BlockStmt](d, d.fixed(r, 4, 3))
-		}
+		x.Body = opt[*BlockStmt](d, d.fixed(r, 4, 3))
 		return x
 	case kLawDecl:
 		// Layouts 5 and 6 hold TypeParams at word 2 (layout 2, which had
@@ -503,6 +495,8 @@ func (d *rowDecoder) node(r uint32) Node {
 		return &BinaryExpr{X: one[Expr](d, a), OpPos: d.pos(t), Op: d.toks[t].tok, Y: one[Expr](d, b)}
 	case kTryExpr:
 		return &TryExpr{Try: d.pos(t), X: one[Expr](d, a)}
+	case kUnreachableExpr:
+		return &UnreachableExpr{At: d.pos(t), Reason: one[Expr](d, a)}
 	case kCatchExpr:
 		return &CatchExpr{X: one[Expr](d, d.fixed(r, 2, 0)), Catch: d.pos(t), Lbrace: d.pos(t + 1), Arms: list[*CatchArm](d, r, 0, d.items(r, 2)), Rbrace: d.pos(d.fixed(r, 2, 1))}
 	case kContextLit:
@@ -742,6 +736,7 @@ const (
 	kRangeStmt          = 62
 	kAssertStmt         = 63
 	kSkipStmt           = 64
+	kUnreachableExpr    = 65
 )
 
 // equation sets a top-level rewrite law's Equation (word 2; LAWFFI LF6a)

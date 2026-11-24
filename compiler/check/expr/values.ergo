@@ -152,6 +152,10 @@ func yieldStmt(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], k
 	let kd = syntax.KindOf(tr, x)
 	if kd == syntax.KExprStmt {
 		let e = syntax.ExprStmtOf(tr, x).X
+		if syntax.KindOf(tr, unparen(tr, e)) == syntax.KUnreachableExpr {
+			expr(s, k, t, e, Exactly{T: infer.NoValue(s)})
+			return
+		}
 		if unreachableCall(k, t.file, e) {
 			// Unreachable(…) leaves the branch: no value, any type. Its
 			// reason is walked; the call is not typed.

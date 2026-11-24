@@ -1672,6 +1672,10 @@ func (w *ownWalk) expr(x syntax.Expr, mode ownMode, h hand) {
 	case *syntax.ParenExpr:
 		w.expr(x.X, mode, h)
 		return
+	case *syntax.UnreachableExpr:
+		// Keep scope cleanup for the panic, as for the compatibility call.
+		w.expr(x.Reason, mLend, hand{failed: h.failed})
+		return
 	case *syntax.TryExpr:
 		saved := w.onFailure
 		var paths [][]Release

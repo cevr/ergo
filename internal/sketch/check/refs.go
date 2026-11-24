@@ -1156,6 +1156,8 @@ func (w *refWalker) expr(x syntax.Expr) {
 		w.expr(x.Y)
 	case *syntax.TryExpr:
 		w.expr(x.X)
+	case *syntax.UnreachableExpr:
+		w.expr(x.Reason)
 	case *syntax.TupleExpr:
 		w.exprs(x.Elts)
 	case *syntax.KeyValueExpr:

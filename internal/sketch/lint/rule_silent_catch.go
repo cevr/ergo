@@ -72,8 +72,8 @@ func readsFailure(info *check.Info, arm *syntax.CatchArm) bool {
 
 // leavesTrace reports whether the statements, in their own frame, return,
 // fail through a try, make a call that adds to the frame's footprint
-// (check.CallAddsFootprint), stop on a path that cannot run (the
-// prelude's Unreachable, by identity), assert, or write a variable
+// (check.CallAddsFootprint), stop on a path that cannot run (unreachable
+// or the prelude compatibility call), assert, or write a variable
 // declared outside the statements: the failure then shows in state the
 // rest of the function reads (LHP2, from the 2026-11-17 read sample). A
 // function literal and a call's trailing block other than a with's are
@@ -97,7 +97,7 @@ func leavesTrace(info *check.Info, body []syntax.Stmt) bool {
 		switch n := n.(type) {
 		case *syntax.FuncLit:
 			return false
-		case *syntax.ReturnStmt, *syntax.TryExpr, *syntax.AssertStmt:
+		case *syntax.ReturnStmt, *syntax.TryExpr, *syntax.UnreachableExpr, *syntax.AssertStmt:
 			found = true
 			return false
 		case *syntax.AssignStmt:

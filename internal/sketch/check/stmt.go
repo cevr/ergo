@@ -227,7 +227,7 @@ func (c *checker) exprStmt(s *syntax.ExprStmt) {
 // stage C round 3 review m2).
 func (c *checker) unusedValue(at syntax.Expr, op operand) {
 	x := unparen(at)
-	if !isCallLike(x) {
+	if !isStatementExpr(x) {
 		c.errorf(at, CodeUnused, "this value is not used; an expression statement is a call, try, catch or with")
 		return
 	}

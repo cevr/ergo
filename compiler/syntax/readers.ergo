@@ -67,6 +67,12 @@ func TryExprOf(t Tree, id dense.ID[Node]) TryExpr {
 	TryExpr{Try: int(tok), X: nid(t, a)}
 }
 
+// UnreachableExprOf reads a row of kind KUnreachableExpr.
+func UnreachableExprOf(t Tree, id dense.ID[Node]) UnreachableExpr {
+	let i = dense.Index(id)
+	UnreachableExpr{At: int(t.tok[i]), Reason: nid(t, t.a[i])}
+}
+
 // ExprStmtOf reads a row of kind KExprStmt.
 func ExprStmtOf(t Tree, id dense.ID[Node]) ExprStmt {
 	let i = uint32(dense.Index(id))

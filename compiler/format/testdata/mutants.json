@@ -1,0 +1,14 @@
+{
+  "mutants": [
+    {
+      "name": "format-unreachable-drops-reason",
+      "origin": "wf10 NOPRE-UNREACHABLE-FORM (not-run-crunch)",
+      "file": "compiler/format/nodes.ergo",
+      "from": "p.token(p.tp(u.At), \"unreachable\")\n\t\tp.space()\n\t\tp.expr1(u.Reason, depth)",
+      "to": "p.token(p.tp(u.At), \"unreachable\")",
+      "rule": "The formatter preserves the reason and its comments in both statement and operand position.",
+      "killers": ["internal/hostsyntax:TestFormatIdempotent"],
+      "regenerate": {"dir": ".", "argv": ["go", "run", "./scripts/linked"]}
+    }
+  ]
+}

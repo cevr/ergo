@@ -47,13 +47,13 @@ func TestUnreachableChecksInEachPosition(t *testing.T) {
 func TestUnreachableRefusals(t *testing.T) {
 	for _, tc := range []struct{ name, src, want string }{
 		{"untyped-let", "func f() int {\n\tlet x = Unreachable(\"x\")\n\tx\n}\n",
-			"Unreachable(…) takes the type its position expects, and nothing here expects one; write the type"},
+			"unreachable takes the type its position expects, and nothing here expects one; write the type"},
 		{"catch", "func f() {\n\tUnreachable(\"x\") catch {\n\tcase _:\n\t\treturn\n\t}\n}\n",
 			"cannot fail"},
 		{"reason-type", "func f() int { Unreachable(1) }\n",
 			"int"},
 		{"go-panic", "func f() { panic(\"x\") }\n",
-			"for a path that cannot run, write Unreachable(\"why\")"},
+			"for a path that cannot run, write unreachable \"why\""},
 		{"not-a-value", "func f() int {\n\tlet g = Unreachable\n\t0\n}\n",
 			"Unreachable"},
 	} {

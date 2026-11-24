@@ -1,0 +1,6 @@
+func value(n int) int {
+	if n < 0 {
+		unreachable "negative: \(n)"
+	}
+	n + (unreachable /* keep the reason's comment */ "non-negative")
+}

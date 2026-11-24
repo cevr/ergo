@@ -1574,6 +1574,8 @@ func eval(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense.ID[s
 		ident(w, ws, wk, wt, x, mode, h)
 	} else if kind == syntax.KParenExpr {
 		eval(w, ws, wk, wt, syntax.ParenExprOf(wk.Parsed[w.file].Tree, x).X, mode, h)
+	} else if kind == syntax.KUnreachableExpr {
+		eval(w, ws, wk, wt, syntax.UnreachableExprOf(wk.Parsed[w.file].Tree, x).Reason, mLend, noHand())
 	} else if kind == syntax.KTryExpr {
 		let mut r = h
 		r.failed = 0

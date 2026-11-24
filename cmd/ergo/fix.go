@@ -17,7 +17,7 @@ import (
 	"ergo.local/prototype/internal/sketch/lint"
 )
 
-const fixUsage = "usage: ergo fix [--check|--dry-run] [--json] [--lint] [--comments] [--std DIR] [--go] PATH..."
+const fixUsage = "usage: ergo fix [--check|--dry-run] [--json] [--lint] [--comments|--unreachable] [--std DIR] [--go] PATH..."
 
 const fixHelp = fixUsage + `
 
@@ -58,6 +58,9 @@ first. Other diagnostics are printed, and the exit status is then 1.
              lint's no-comments refuses (all but a public declaration's
              doc comment), keeping each file's tokens; with --json it
              lists what it removed: file, line, declaration, position, text
+  --unreachable only migrate calls bound to the deprecated prelude
+             Unreachable declaration into the unreachable keyword form;
+             with --check, exit 1 when a call would change
 
 Exit codes: 0 done; 1 a file could not be read or written, a diagnostic
 remains, or --check found a change; 2 invalid invocation.
@@ -75,7 +78,7 @@ type fixReport struct {
 // clause pass over each PATH that is a program.
 func fixCommand(args []string) error {
 	var paths []string
-	var check, dry, asJSON, goLits, withLint, comments bool
+	var check, dry, asJSON, goLits, withLint, comments, unreachableOnly bool
 	stdRoot := ""
 	for i := 0; i < len(args); i++ {
 		switch a := args[i]; a {
@@ -91,6 +94,8 @@ func fixCommand(args []string) error {
 			withLint = true
 		case "--comments":
 			comments = true
+		case "--unreachable":
+			unreachableOnly = true
 		case "--std":
 			if i+1 == len(args) {
 				return usageError{message: fixUsage}
@@ -104,12 +109,29 @@ func fixCommand(args []string) error {
 			paths = append(paths, a)
 		}
 	}
-	if len(paths) == 0 && stdRoot == "" || check && dry {
+	if len(paths) == 0 && stdRoot == "" || check && dry || unreachableOnly && (comments || withLint) {
 		return usageError{message: fixUsage}
 	}
 	write := !check && !dry
 	if comments {
 		return fixComments(respellRoots(fixFolders(paths), stdRoot), write, check, asJSON)
+	}
+	if unreachableOnly {
+		rep, err := fix.RunUnreachable(fix.Options{Paths: paths, StdRoot: stdRoot, Write: write, Go: goLits})
+		if err != nil {
+			return err
+		}
+		if asJSON {
+			if err := printJSON(rep); err != nil {
+				return err
+			}
+		} else {
+			fmt.Print(rep.Text())
+		}
+		if check && len(rep.Written) > 0 {
+			return exitStatusError{code: 1, message: "fix: deprecated Unreachable calls remain", handled: true}
+		}
+		return nil
 	}
 	// The respells come first: they are syntactic, so they read a file
 	// that does not check, and every checked pass below reads the new
@@ -140,6 +162,20 @@ func fixCommand(args []string) error {
 		return nil
 	}
 	lawPaths, paths := paths, fixFolders(paths)
+	defects, err := fix.RunUnreachable(fix.Options{Paths: paths, StdRoot: stdRoot, Write: write, Go: goLits})
+	if err != nil {
+		return refused(err)
+	}
+	if len(defects.Written) > 0 {
+		out := os.Stdout
+		if asJSON {
+			out = os.Stderr
+		}
+		fmt.Fprint(out, defects.Text())
+		if stdRoot != "" && write {
+			ckpkg.ResetStdForTest()
+		}
+	}
 	impl, err := fix.Run(fix.Options{Paths: paths, StdRoot: stdRoot, Write: write, Go: goLits})
 	if err != nil {
 		return refused(err)
@@ -244,6 +280,8 @@ func fixCommand(args []string) error {
 		printFix(rep)
 	}
 	switch {
+	case check && len(defects.Written) > 0:
+		return exitStatusError{code: 1, message: "fix: deprecated Unreachable calls remain", handled: true}
 	case len(rep.Remaining) > 0:
 		return exitStatusError{code: 1, message: "fix: diagnostics remain", handled: true}
 	case check && (len(rep.Changed) > 0 || len(impl.Written) > 0):

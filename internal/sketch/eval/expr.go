@@ -190,6 +190,8 @@ func (in *interp) exprFacts(fr *frame, x syntax.Expr, f *facts) (Value, *abrupt)
 		return in.composite(fr, x)
 	case *syntax.TryExpr:
 		return in.try(fr, x)
+	case *syntax.UnreachableExpr:
+		return in.unreachable(fr, x, x.Reason)
 	case *syntax.CatchExpr:
 		return in.catch(fr, x, false)
 	case *syntax.IfStmt, *syntax.SwitchStmt, *syntax.TypeSwitchStmt:
@@ -996,6 +998,17 @@ func (in *interp) callExpr(fr *frame, x *syntax.CallExpr) (Value, *abrupt) {
 	return in.callOf(fr, x, in.fx(fr, x))
 }
 
+// unreachable evaluates the reason once. A failure or defect in the reason
+// leaves first; otherwise the keyword's own positioned defect leaves.
+func (in *interp) unreachable(fr *frame, x, reason syntax.Expr) (Value, *abrupt) {
+	v, ab := in.expr(fr, reason)
+	if ab != nil {
+		return nil, ab
+	}
+	s := in.site(fr.pkg, fr.decl, x.Pos())
+	return nil, fr.defect(x, "unreachable at %s:%d:%d: %s", s.File, s.Line, s.Column, v.(string))
+}
+
 // callOf is callExpr with the call's checked facts.
 func (in *interp) callOf(fr *frame, x *syntax.CallExpr, xf *facts) (Value, *abrupt) {
 	c := xf.call
@@ -1003,19 +1016,7 @@ func (in *interp) callOf(fr *frame, x *syntax.CallExpr, xf *facts) (Value, *abru
 		ice("a call with no Calls entry")
 	}
 	if xf.unreachable {
-		// The runtime's text (runtime/v1 UnreachableDefect): the reason
-		// with the call's position, which task.ExitOf's Defected and
-		// actor.Defected give as a value.
-		reason := ""
-		if len(x.Args) == 1 {
-			v, ab := in.expr(fr, x.Args[0])
-			if ab != nil {
-				return nil, ab
-			}
-			reason, _ = v.(string)
-		}
-		s := in.site(fr.pkg, fr.decl, x.Pos())
-		return nil, fr.defect(x, "unreachable at %s:%d:%d: %s", s.File, s.Line, s.Column, reason)
+		return in.unreachable(fr, x, x.Args[0])
 	}
 	switch c.Kind {
 	case check.CallConversion:

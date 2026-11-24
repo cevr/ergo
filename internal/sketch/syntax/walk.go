@@ -143,6 +143,8 @@ func Inspect(n Node, f func(Node) bool) {
 		walk(n.X, n.Y)
 	case *TryExpr:
 		walk(n.X)
+	case *UnreachableExpr:
+		walk(n.Reason)
 	case *CatchExpr:
 		walk(n.X)
 		for _, a := range n.Arms {

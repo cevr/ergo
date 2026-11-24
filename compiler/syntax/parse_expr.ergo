@@ -84,6 +84,14 @@ func parseBinary(p mut parser, prec int) uint32 {
 // parseUnary parses a unary expression.
 func parseUnary(p mut parser) uint32 {
 	let k = p.tk
+	if k == KwUnreachable {
+		let at = p.i
+		enter(p)
+		next(p)
+		let x = parseExpr(p)
+		leave(p)
+		return row(&p.t, KUnreachableExpr, uint32(at), x, none)
+	}
 	if k == Add || k == Sub || k == Not || k == Xor || k == And || k == Mul || k == Try {
 		let at = p.i
 		enter(p)
@@ -831,7 +839,7 @@ func headerSafe(p mut parser, x uint32) bool {
 	if k == KIdent || k == KBasicLit || k == KInterpolatedString || k == KParenExpr || k == KTupleExpr || k == KContextLit {
 		return true
 	}
-	if k == KSelectorExpr || k == KStarExpr || k == KUnaryExpr || k == KTryExpr {
+	if k == KSelectorExpr || k == KStarExpr || k == KUnaryExpr || k == KTryExpr || k == KUnreachableExpr {
 		return headerSafe(p, p.t.a[int(x)])
 	}
 	if k == KIndexExpr {

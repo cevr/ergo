@@ -194,7 +194,7 @@ An entry defines a term and carries no status; a construct's status is in [docs/
 
 **Exit cause**: How a task ended when it did not succeed: one or more typed failures, defects and interruptions, all kept.
 
-**Defect**: A failure outside every row, such as a Go panic in Ergo code or a crash in `Close`. It re-raises in the parent at the join. Source raises one with the prelude function `Unreachable(reason)`, whose call has the bottom type: it takes the type its position expects (owner q29; [types](docs/spec/types.md#unreachable)).
+**Defect**: An exit outside every failure row, such as a Go panic in Ergo code or a crash in `Close`. It re-raises in the parent at the join. The keyword form `unreachable reason` raises a positioned defect and takes the type its position expects ([types](docs/spec/types.md#unreachable)).
 
 **Span**: A named trace region, scoped by `with(trace.Span(…))`, keyed to a checked definition identity.
 

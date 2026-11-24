@@ -792,6 +792,8 @@ func sameEntry(a Option[int], b Option[int]) bool {
 // typed let, an argument, a return, a branch of a value if or match), and
 // as the last statement of a body or branch it yields no value and joins
 // any type, as return does (docs/spec/types.md, Unreachable).
+//
+// Deprecated: write `unreachable reason`. Run `ergo fix` to migrate this call.
 extern go ergo.local/prototype/runtime/v1.Unreachable func Unreachable(reason string)
 
 // AsWritten is v. A call tree inside it is kept as written: a rewrite law

@@ -1,0 +1,3 @@
+func invalid() int {
+	unreachable 23 // want S108 "unreachable reason must be a string"
+}

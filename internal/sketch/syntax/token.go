@@ -15,8 +15,7 @@ func (p Pos) IsValid() bool { return p >= 0 }
 // Token is the kind of a lexical token.
 type Token int
 
-// The tokens. Keywords are the 28 of the decided grammar
-// (docs/spec/grammar.md, Keywords) plus `as` (ninth round). The 15 Go
+// The tokens. The keywords are listed in docs/spec/grammar.md. The 15 Go
 // keywords Ergo does not use are reserved: they lex as their own tokens, so
 // no name can use them and the parser names the Ergo form for each
 // (removedForms). replace, initial and step are contextual and lex as IDENT.
@@ -150,6 +149,7 @@ const (
 	// 2). It sits after the reserved words so no earlier token's number
 	// moves.
 	TILDE
+	UNREACHABLE // appended to keep existing token numbers stable
 )
 
 var tokens = [...]string{
@@ -191,7 +191,7 @@ var tokens = [...]string{
 	GO: "go", GOTO: "goto", INTERFACE: "interface", MAP: "map", PACKAGE: "package",
 	RANGE: "range", SELECT: "select", STRUCT: "struct", SWITCH: "switch", VAR: "var",
 
-	TILDE: "~",
+	TILDE: "~", UNREACHABLE: "unreachable",
 }
 
 // String is the token's spelling for operators, keywords and reserved
@@ -203,9 +203,8 @@ func (t Token) String() string {
 	return "token(?)"
 }
 
-// IsKeyword reports whether t is one of the language's keywords: the 28 of
-// the decided grammar and `as`.
-func (t Token) IsKeyword() bool { return keywordBeg < t && t < keywordEnd }
+// IsKeyword reports whether t is one of the language's keywords.
+func (t Token) IsKeyword() bool { return keywordBeg < t && t < keywordEnd || t == UNREACHABLE }
 
 // IsReserved reports whether t is one of the 15 Go keywords Ergo does not
 // use. They are never names; go is also the contextual word of `import go`,
@@ -217,11 +216,11 @@ func (t Token) IsLiteral() bool { return IDENT <= t && t <= RUNE }
 
 var keywords = sync.OnceValue(func() map[string]Token {
 	m := map[string]Token{}
-	for t := keywordBeg + 1; t < keywordEnd; t++ {
-		m[tokens[t]] = t
-	}
-	for t := reservedBeg + 1; t < reservedEnd; t++ {
-		m[tokens[t]] = t
+	for t, spelling := range tokens {
+		k := Token(t)
+		if k.IsKeyword() || k.IsReserved() {
+			m[spelling] = k
+		}
 	}
 	return m
 })
@@ -233,12 +232,13 @@ func IsKeyword(name string) bool {
 	return ok
 }
 
-// Keywords lists the keywords in token order: the 28 of the decided
-// grammar, then `as`.
+// Keywords lists the keywords in token order.
 func Keywords() []string {
 	var out []string
-	for t := keywordBeg + 1; t < keywordEnd; t++ {
-		out = append(out, tokens[t])
+	for t, spelling := range tokens {
+		if Token(t).IsKeyword() {
+			out = append(out, spelling)
+		}
 	}
 	return out
 }

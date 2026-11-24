@@ -156,8 +156,9 @@ type yieldTo struct {
 func (b *irBuilder) yield(s syntax.Stmt, to *yieldTo) []*irStmt {
 	switch s := s.(type) {
 	case *syntax.ExprStmt:
-		if call := b.unreachableCall(s.X); call != nil {
-			return b.unreachableStmt(call) // ir_defect.go: a defect leaves the branch
+		x := unparen(s.X)
+		if reason := b.unreachableReason(x); reason != nil {
+			return b.unreachableStmt(x, reason)
 		}
 		p := b.pos(s.X, s.X.Pos())
 		_, conv := b.l.info.Implicit[s.X]
@@ -296,8 +297,8 @@ func (b *irBuilder) discard(x syntax.Expr) []*irStmt {
 	if w, ok := b.isWith(x); ok {
 		return b.withStmt(w, false, nil) // ir_with.go
 	}
-	if call := b.unreachableCall(x); call != nil {
-		return b.unreachableStmt(call) // ir_defect.go (FLIP OPC-unreach)
+	if reason := b.unreachableReason(x); reason != nil {
+		return b.unreachableStmt(x, reason)
 	}
 	if call, ok := x.(*syntax.CallExpr); ok {
 		if c := b.l.info.Calls[call]; c != nil && c.Kind != check.CallConversion && c.Kind != check.CallLen {

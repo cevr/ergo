@@ -300,6 +300,9 @@ func (d *dumper) node(depth int, n Node) {
 	case *TryExpr:
 		d.line(depth, "TryExpr %s Try=%d", at, x.Try)
 		d.node(c, x.X)
+	case *UnreachableExpr:
+		d.line(depth, "UnreachableExpr %s At=%d", at, x.At)
+		d.node(c, x.Reason)
 	case *CatchExpr:
 		d.line(depth, "CatchExpr %s Catch=%d Lbrace=%d Rbrace=%d", at, x.Catch, x.Lbrace, x.Rbrace)
 		d.node(c, x.X)

@@ -15,7 +15,7 @@ let tokenNames = []string{
 	"escaping", "fails", "test", "law", "assert", "extern", "with", "takes", "as", "token(?)", "token(?)",
 	"chan", "const", "default", "defer", "fallthrough", "go", "goto", "interface", "map", "package",
 	"range", "select", "struct", "switch", "var", "token(?)",
-	"~",
+	"~", "unreachable",
 }
 
 // KeywordTableIsTheRule: keyword says what keywordRule says for every
@@ -196,6 +196,9 @@ func keywordRule(src string, start int, end int) uint8 {
 		return if w == "interface" { Interface } else { Ident }
 	}
 	if n == 11 {
+		if w == "unreachable" {
+			return KwUnreachable
+		}
 		return if w == "fallthrough" { Fallthrough } else { Ident }
 	}
 	Ident
@@ -211,7 +214,7 @@ func tokenName(k uint8) string { tokenNames[int(k)] }
 func isReserved(k uint8) bool { k >= Chan && k <= Var }
 
 // isKeyword reports one of the language's keywords.
-func isKeyword(k uint8) bool { k >= Break && k <= As }
+func isKeyword(k uint8) bool { k >= Break && k <= As || k == KwUnreachable }
 
 // precedence is the binary precedence of k, or 0 (Go's five levels).
 func precedence(k uint8) int {

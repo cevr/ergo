@@ -1161,12 +1161,12 @@ func (c *checker) yieldingBlock(b *syntax.BlockStmt, list []syntax.Stmt, results
 	return op.typ
 }
 
-func isCallLike(x syntax.Expr) bool {
+func isStatementExpr(x syntax.Expr) bool {
 	switch x := x.(type) {
-	case *syntax.CallExpr, *syntax.TryExpr, *syntax.CatchExpr:
+	case *syntax.CallExpr, *syntax.TryExpr, *syntax.CatchExpr, *syntax.UnreachableExpr:
 		return true
 	case *syntax.ParenExpr:
-		return isCallLike(x.X)
+		return isStatementExpr(x.X)
 	}
 	return false
 }
@@ -1239,7 +1239,7 @@ func opForm(f *Func) string {
 
 // isUnreachable reports the prelude's Unreachable (owner q29, 2026-11-08).
 func isUnreachable(f *Func) bool {
-	return f != nil && f.Name == "Unreachable" && f.Pkg != nil && f.Pkg.Path == stdlib.PreludePath
+	return f != nil && f.Name == "Unreachable" && f.Pkg.Std() && f.Pkg.Path == stdlib.PreludePath
 }
 
 // IsUnreachable reports a call of the prelude's Unreachable, which the
@@ -1325,21 +1325,19 @@ func IsInForce(c *Call) bool {
 	return c != nil && c.Kind == CallFunc && c.Func != nil && c.Func.Name == "InForce" && c.Func.Pkg != nil && c.Func.Pkg.Path == stdlib.PreludePath
 }
 
-// unreachableCall reports whether x is a call of the prelude's
-// Unreachable, before it is checked: its callee is a bare name that
-// resolves to it here (a local of that name is refused by D-D3 and still
-// binds, so it is not the prelude's).
-func (c *checker) unreachableCall(x syntax.Expr) bool {
-	call, ok := unparen(x).(*syntax.CallExpr)
-	if !ok {
-		return false
+// unreachableTail is a terminal keyword or its temporary compatibility call,
+// before it is checked. A user's same-spelled function is not terminal.
+func (c *checker) unreachableTail(x syntax.Expr) bool {
+	switch x := unparen(x).(type) {
+	case *syntax.UnreachableExpr:
+		return true
+	case *syntax.CallExpr:
+		if id, ok := unparen(x.Fun).(*syntax.Ident); ok {
+			f, _ := c.lookup(id.Name).(*Func)
+			return isUnreachable(f)
+		}
 	}
-	id, ok := unparen(call.Fun).(*syntax.Ident)
-	if !ok {
-		return false
-	}
-	f, ok := c.lookup(id.Name).(*Func)
-	return ok && isUnreachable(f)
+	return false
 }
 
 // unreachable checks Unreachable(reason) (owner q29). Its result is the
@@ -1356,13 +1354,17 @@ func (c *checker) unreachable(x *syntax.CallExpr, sig *Signature, fun operand, h
 	if op.invalid() {
 		return op
 	}
+	return c.bottom(x, hint, use)
+}
+
+func (c *checker) bottom(x syntax.Expr, hint Type, use useMode) operand {
 	switch {
 	case use == useDiscard:
 		return operand{mode: modeNoValue, typ: NoValue}
 	case hint != nil && hint != NoValue && !containsInvalid(hint):
 		return operand{mode: modeValue, typ: hint}
 	}
-	c.errorf(x, CodeType, "Unreachable(…) takes the type its position expects, and nothing here expects one; write the type, as in let x T = Unreachable(\"why\") (owner q29)")
+	c.errorf(x, CodeType, "unreachable takes the type its position expects, and nothing here expects one; write the type, as in let x T = unreachable \"why\"")
 	return bad(x)
 }
 
@@ -1482,7 +1484,7 @@ var removedBuiltins = sync.OnceValue(func() map[string]string {
 		"println": "write Console.Println(\"…\")",
 		"min":     "write if a < b { a } else { b }",
 		"max":     "write if a > b { a } else { b }",
-		"panic":   "a failure is a value: declare it with fails and return it; for a path that cannot run, write Unreachable(\"why\")",
+		"panic":   "a failure is a value: declare it with fails and return it; for a path that cannot run, write unreachable \"why\"",
 		"recover": "a failure is a value: handle it with catch",
 		"complex": "Ergo has no complex built-ins",
 		"real":    "Ergo has no complex built-ins",

@@ -7,6 +7,8 @@
 // from bind's Uses alone.
 
 import cmp
+import compiler/check/bind
+import compiler/check/expr
 import compiler/syntax
 import dense
 import slices
@@ -39,6 +41,21 @@ func Before(a Diag, b Diag) int {
 
 // Sorted is ds in the Go checker's order.
 func Sorted(ds []Diag) []Diag { slices.SortStableFunc(ds, Before) }
+
+// Expressions locates the typer diagnostics that carry their full text.
+func Expressions(k expr.Pkg, t expr.Typer) []Diag {
+	let mut out = []Diag{}
+	for d in t.Diags {
+		if d.Message != "" {
+			let (f, r) = bind.RowOf(k.Ps, d.At)
+			let p = k.Parsed[f]
+			let x = syntax.NodeAt(p.Tree, r)
+			let at = syntax.NodePos(p, x)
+			out = out.Append(Diag{File: f, Offset: at, Length: syntax.NodeEnd(p, x) - at, Code: "S108", Message: d.Message})
+		}
+	}
+	out
+}
 
 // textAt is the text of the one-token row id.
 func textAt(p syntax.Parsed, id dense.ID[syntax.Node]) string {

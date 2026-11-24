@@ -402,6 +402,8 @@ func mintForm(x syntax.Expr, info *Info) (MintForm, bool) {
 		return 0, true // a match's subject
 	case *syntax.TryExpr:
 		return 0, true // moves its operand's value
+	case *syntax.UnreachableExpr:
+		return 0, true // raises a defect, never makes a value
 	case *syntax.CatchExpr:
 		return 0, true // moves its operand's or an arm's value
 	case *syntax.ContextLit:

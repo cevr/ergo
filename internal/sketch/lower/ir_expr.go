@@ -223,6 +223,10 @@ func (b *irBuilder) exprOf(x syntax.Expr) *irExpr {
 	switch x := x.(type) {
 	case *syntax.ParenExpr:
 		return b.expr(x.X)
+	case *syntax.UnreachableExpr:
+		pre, e := b.unreachableValue(x, x.Reason)
+		b.runFirst(pre)
+		return e
 	case *syntax.Ident:
 		switch o := b.l.info.Uses[x].(type) {
 		case *check.Var:

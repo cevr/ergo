@@ -325,6 +325,17 @@ func (c *checker) expr0(x syntax.Expr, hint Type) operand {
 		return c.binary(x, hint)
 	case *syntax.TryExpr:
 		return c.try(x, hint)
+	case *syntax.UnreachableExpr:
+		use := c.useOf(x)
+		reason := c.valueExpr(x.Reason, Typ[String])
+		if reason.invalid() {
+			return bad(x)
+		}
+		if ok, _ := c.assignability(reason.typ, Typ[String]); !ok.ok() {
+			c.errorf(x.Reason, CodeType, "unreachable reason must be a string")
+			return bad(x)
+		}
+		return c.bottom(x, hint, use)
 	case *syntax.CatchExpr:
 		return c.catch(x, hint, c.useOf(x) != useDiscard, false)
 	case *syntax.ContextLit:

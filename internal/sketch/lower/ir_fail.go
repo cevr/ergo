@@ -234,6 +234,12 @@ func (b *irBuilder) failExpr(x syntax.Expr) ([]*irStmt, *irExpr) {
 		if c, ok := unparen(x.X).(*syntax.CatchExpr); ok {
 			return b.catch(c, true)
 		}
+		y := unparen(x.X)
+		if b.l.info.Types[y] == check.NoValue {
+			if reason := b.unreachableReason(y); reason != nil {
+				return b.unreachableStmt(y, reason), nil
+			}
+		}
 		call := b.fallibleCall(x.X)
 		if call == nil {
 			// try covers the whole expression: each fallible call in it

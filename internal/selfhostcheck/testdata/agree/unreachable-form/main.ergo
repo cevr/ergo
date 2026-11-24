@@ -1,0 +1,22 @@
+func Unreachable(reason string) int { len(reason) }
+
+func choose(n int) int {
+	let result = match n {
+	case 0:
+		unreachable "no zero: \(n)"
+	case _:
+		Unreachable("ordinary")
+	}
+	result
+}
+
+func statement(n int) int {
+	if n == 0 {
+		unreachable "zero"
+	}
+	n
+}
+
+func argument() int {
+	Unreachable(unreachable "no argument")
+}

@@ -49,7 +49,8 @@ test      law       assert    extern    with      takes
 ```
 
 - Ten are Go's (`break` to `type`); six are the earlier constructs (`try` to `machine`); twelve come from the decided stages: `let` and `mut` (196v), `in` (one `for`), `match` (196p), `escaping` (196e; retired by `own`, q168, and read only so that `ergo fix` rewrites it, rule 13), `fails` (fifth round), `test`, `law` and `assert` (196l), `extern` (196x), `with`, which is now a keyword because a `with` block is a construct (fifth round), and `takes`, the hand-off clause (rule 13 of Declarations).
-- **`as`** is a keyword too (ninth round, `case Declined as d:`), so the parser reserves 29 words. It binds the value a pattern matched, narrowed to the pattern's type ([Expressions](#expressions) rule 6).
+- **`as`** binds the value a pattern matched, narrowed to the pattern's type ([Expressions](#expressions) rule 6).
+- **`unreachable`** takes a reason expression. It can be a whole statement or an operand ([types.md](types.md#unreachable)).
 - **Contextual words.** `replace` (in a context), `initial`, `step` and `after` (in a machine), `reaches`, `never`, `path`, `always` and `sometimes` (after the name of a machine's law), `pure` (after a parameter's name, Declarations 16), `skip` (at the start of a statement, followed directly by a string literal: the skip statement of a test or law body, rule 11) and `go` (after `import` and `extern`) have their meaning only in those positions. Everywhere else each is an ordinary name: `func skip`, `let skip`, a field `skip` and a call `skip(x)` in a test are legal (decided by the owner, 2026-11-15, as C#'s `yield` and `await`, Kotlin's soft keywords and Python 3.10's `match`). `uses` is an ordinary identifier with no compatibility path: `func f() uses A {}` is the plain S001 any stray identifier gets.
 - **`needs` and `provides`** (owner, 2026-10-27). `needs A | B` lists what a function, a function type, an operation or a context requires; `provides A | B` lists what a context exposes ([rows.md](rows.md#context)). Each is a row, a union, so it is spelled as the error row is: `fails NotFound | Declined needs Orders | Payments` (owner, 2026-11-03, 196n). *Prior art:* Roc's `provides` and `requires`; Effect's `Layer<ROut, E, RIn>`, whose requirement channel is the type union `R1 | R2`.
 - Constructs use keyword syntax; a dot form is always library (owner, 2026-10-12). `timeout.After`, `task.Go` and `scope.OnExit` are therefore library functions ([runtime.md](runtime.md)).
@@ -229,7 +230,8 @@ ExpressionList = Expression { "," Expression } .
 Expression     = [ "try" ] CatchExpr .
 CatchExpr      = Binary [ "catch" "{" { CaseClause } "}" ] .
 Binary         = Unary { binary_op Unary } .
-Unary          = { unary_op | "try" } Postfix .
+Unary          = { unary_op | "try" } ( Postfix | UnreachableExpr ) .
+UnreachableExpr = "unreachable" Expression .
 Postfix        = Primary { Selector | Index | Slice | Call } .
 Selector       = "." identifier .
 Index          = "[" ExpressionList "]" .

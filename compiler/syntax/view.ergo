@@ -105,6 +105,7 @@ type View =
 	| UnaryExpr{Op int, X dense.ID[Node]}
 	| BinaryExpr{X dense.ID[Node], Op int, Y dense.ID[Node]}
 	| TryExpr{Try int, X dense.ID[Node]}
+	| UnreachableExpr{At int, Reason dense.ID[Node]}
 	| CatchExpr{X dense.ID[Node], Catch int, Arms List, Rbrace int}
 	| ContextLit{Context int, Provides dense.Opt[Node], Fails dense.Opt[Node], Needs dense.Opt[Node], Body dense.ID[Node]}
 	| ArrayType{Lbrack int, Len int, Elt dense.ID[Node]}
@@ -221,6 +222,9 @@ func ViewOf(t Tree, id dense.ID[Node]) View {
 	}
 	if k == KTryExpr {
 		return TryExprOf(t, id)
+	}
+	if k == KUnreachableExpr {
+		return UnreachableExprOf(t, id)
 	}
 	if k == KExprStmt {
 		return ExprStmtOf(t, id)
@@ -486,6 +490,8 @@ func Put(t mut Tree, v View) dense.ID[Node] {
 		row(t, KBinaryExpr, uint32(x.Op), wid(x.X), wid(x.Y))
 	case TryExpr as x:
 		row(t, KTryExpr, uint32(x.Try), wid(x.X), uint32(0))
+	case UnreachableExpr as x:
+		row(t, KUnreachableExpr, uint32(x.At), wid(x.Reason), uint32(0))
 	case CatchExpr as x:
 		pushList(t, x.Arms)
 		mkCatch(t, m, wid(x.X), x.Catch, x.Rbrace)

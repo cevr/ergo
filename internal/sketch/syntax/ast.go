@@ -641,6 +641,12 @@ type (
 		X   Expr
 	}
 
+	// UnreachableExpr is `unreachable reason`, including in statement position.
+	UnreachableExpr struct {
+		At     Pos
+		Reason Expr
+	}
+
 	// CatchExpr is `x catch { arms }`. Arms hold statements.
 	CatchExpr struct {
 		X      Expr
@@ -859,21 +865,23 @@ func (x *CallExpr) End() Pos {
 	}
 	return x.Rparen + 1
 }
-func (x *StarExpr) Pos() Pos   { return x.Star }
-func (x *StarExpr) End() Pos   { return x.X.End() }
-func (x *UnaryExpr) Pos() Pos  { return x.OpPos }
-func (x *UnaryExpr) End() Pos  { return x.X.End() }
-func (x *BinaryExpr) Pos() Pos { return x.X.Pos() }
-func (x *BinaryExpr) End() Pos { return x.Y.End() }
-func (x *TryExpr) Pos() Pos    { return x.Try }
-func (x *TryExpr) End() Pos    { return x.X.End() }
-func (x *CatchExpr) Pos() Pos  { return x.X.Pos() }
-func (x *CatchExpr) End() Pos  { return x.Rbrace + 1 }
-func (x *ContextLit) Pos() Pos { return x.Context }
-func (x *ContextLit) End() Pos { return x.Body.End() }
-func (x *ArrayType) Pos() Pos  { return x.Lbrack }
-func (x *ArrayType) End() Pos  { return x.Elt.End() }
-func (x *MapType) Pos() Pos    { return x.Map }
+func (x *StarExpr) Pos() Pos        { return x.Star }
+func (x *StarExpr) End() Pos        { return x.X.End() }
+func (x *UnaryExpr) Pos() Pos       { return x.OpPos }
+func (x *UnaryExpr) End() Pos       { return x.X.End() }
+func (x *BinaryExpr) Pos() Pos      { return x.X.Pos() }
+func (x *BinaryExpr) End() Pos      { return x.Y.End() }
+func (x *TryExpr) Pos() Pos         { return x.Try }
+func (x *TryExpr) End() Pos         { return x.X.End() }
+func (x *UnreachableExpr) Pos() Pos { return x.At }
+func (x *UnreachableExpr) End() Pos { return x.Reason.End() }
+func (x *CatchExpr) Pos() Pos       { return x.X.Pos() }
+func (x *CatchExpr) End() Pos       { return x.Rbrace + 1 }
+func (x *ContextLit) Pos() Pos      { return x.Context }
+func (x *ContextLit) End() Pos      { return x.Body.End() }
+func (x *ArrayType) Pos() Pos       { return x.Lbrack }
+func (x *ArrayType) End() Pos       { return x.Elt.End() }
+func (x *MapType) Pos() Pos         { return x.Map }
 func (x *MapType) End() Pos {
 	if x.Rbrack.IsValid() {
 		return x.Rbrack + 1
@@ -946,31 +954,32 @@ func (x *TupleExpr) End() Pos {
 	return x.Elts[len(x.Elts)-1].End()
 }
 
-func (*Ident) exprNode()         {}
-func (*BasicLit) exprNode()      {}
-func (*CompositeLit) exprNode()  {}
-func (*KeyValueExpr) exprNode()  {}
-func (*FuncLit) exprNode()       {}
-func (*ParenExpr) exprNode()     {}
-func (*SelectorExpr) exprNode()  {}
-func (*IndexExpr) exprNode()     {}
-func (*SliceExpr) exprNode()     {}
-func (*TypeGuard) exprNode()     {}
-func (*CallExpr) exprNode()      {}
-func (*StarExpr) exprNode()      {}
-func (*UnaryExpr) exprNode()     {}
-func (*BinaryExpr) exprNode()    {}
-func (*TryExpr) exprNode()       {}
-func (*CatchExpr) exprNode()     {}
-func (*ContextLit) exprNode()    {}
-func (*ArrayType) exprNode()     {}
-func (*MapType) exprNode()       {}
-func (*FuncType) exprNode()      {}
-func (*StructType) exprNode()    {}
-func (*InterfaceType) exprNode() {}
-func (*ErrorRow) exprNode()      {}
-func (*MachineType) exprNode()   {}
-func (*TupleExpr) exprNode()     {}
+func (*Ident) exprNode()           {}
+func (*BasicLit) exprNode()        {}
+func (*CompositeLit) exprNode()    {}
+func (*KeyValueExpr) exprNode()    {}
+func (*FuncLit) exprNode()         {}
+func (*ParenExpr) exprNode()       {}
+func (*SelectorExpr) exprNode()    {}
+func (*IndexExpr) exprNode()       {}
+func (*SliceExpr) exprNode()       {}
+func (*TypeGuard) exprNode()       {}
+func (*CallExpr) exprNode()        {}
+func (*StarExpr) exprNode()        {}
+func (*UnaryExpr) exprNode()       {}
+func (*BinaryExpr) exprNode()      {}
+func (*TryExpr) exprNode()         {}
+func (*UnreachableExpr) exprNode() {}
+func (*CatchExpr) exprNode()       {}
+func (*ContextLit) exprNode()      {}
+func (*ArrayType) exprNode()       {}
+func (*MapType) exprNode()         {}
+func (*FuncType) exprNode()        {}
+func (*StructType) exprNode()      {}
+func (*InterfaceType) exprNode()   {}
+func (*ErrorRow) exprNode()        {}
+func (*MachineType) exprNode()     {}
+func (*TupleExpr) exprNode()       {}
 
 // ---------------------------------------------------------------- statements
 

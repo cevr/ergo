@@ -118,6 +118,7 @@ let Var = uint8(107)
 // It follows the reserved words (108 ends them in the Go AST's numbering),
 // so no earlier token's number moves.
 let Tilde = uint8(109)
+let KwUnreachable = uint8(110)
 
 // Tok is the row tag of tokens.
 type Tok {}
@@ -176,7 +177,7 @@ func End(src string, kind uint8, start int) int {
 		// An inserted semicolon covers no byte.
 		return if start < len(src) && src[start] == ';' { start + 1 } else { start }
 	}
-	if kind == Ident || (kind >= Break && kind <= Var) {
+	if kind == Ident || (kind >= Break && kind <= Var) || kind == KwUnreachable {
 		return identEnd(src, start)
 	}
 	if kind == Int || kind == Float || kind == Duration {

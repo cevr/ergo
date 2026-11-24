@@ -77,7 +77,7 @@ var armKinds = []armKind{
 	// fails on through try: a trace
 	{"try", false, func(t string) string { return "case " + t + ":\n\t\ttry risky(2)" }},
 	// stops on a path that cannot run: a trace (LHP2)
-	{"unreachable", false, func(t string) string { return "case " + t + ":\n\t\tUnreachable(\"risky is never zero here\")" }},
+	{"unreachable", false, func(t string) string { return "case " + t + ":\n\t\tunreachable \"risky is never zero here\"" }},
 	// writes a variable the function reads after the catch: a trace (LHP2)
 	{"outer-write", false, func(t string) string { return "case " + t + ":\n\t\tseen = seen + 1\n\t\t0" }},
 	// writes only a variable of its own: no trace

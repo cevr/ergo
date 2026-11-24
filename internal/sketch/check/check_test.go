@@ -62,6 +62,7 @@ var negativeSpans = map[string][2]string{
 	"parameter-kind-conflict":            {"S108", "E"},
 	"partial-catch-rest":                 {"S101", "try fail() catch {"},
 	"plus-on-bool":                       {"S108", "true + false"},
+	"unreachable-reason":                 {"S108", "23"},
 	"positional-literal-short":           {"S108", "P{1}"},
 	"product-not-total":                  {"S103", "match"},
 	"provider-method-needs":              {"S106", "Mem"},

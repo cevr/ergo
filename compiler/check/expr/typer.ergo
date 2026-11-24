@@ -48,7 +48,7 @@ type CallTo { Call dense.ID[store.PNode], Callee Fn, Recv bool }
 // the Go checker's S108). The typer reports only what it is sure of: an
 // expression it leaves untyped, or a context of another type, is no
 // diagnostic (S3d5).
-type Diag { At dense.ID[store.PNode], Fn int }
+type Diag { At dense.ID[store.PNode], Fn int, Message string }
 
 // CapCall is a call of an operation on the capability T named as the
 // call's receiver.
@@ -659,7 +659,9 @@ func stmt(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]) {
 	let kd = syntax.KindOf(tr, x)
 	if kd == syntax.KExprStmt {
 		let e = syntax.ExprStmtOf(tr, x).X
-		if syntax.KindOf(tr, e) == syntax.KCatchExpr {
+		if syntax.KindOf(tr, unparen(tr, e)) == syntax.KUnreachableExpr {
+			expr(s, k, t, e, Exactly{T: infer.NoValue(s)})
+		} else if syntax.KindOf(tr, e) == syntax.KCatchExpr {
 			// A catch statement discards its value, and its arms theirs.
 			t.steps = t.steps + 1
 			match caught(s, k, t, syntax.CatchExprOf(tr, e), Free, true) {
@@ -1078,6 +1080,8 @@ func exprType(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], w 
 		some(store.TBasic(s, bString))
 	case syntax.TryExpr as te:
 		expr(s, k, t, te.X, w)
+	case syntax.UnreachableExpr as u:
+		typeDefect(s, k, t, x, u.Reason, w)
 	case syntax.IndexExpr as ie:
 		let xt = expr(s, k, t, ie.X, Free)
 		let mut out Option[dense.ID[store.TKey]] = None
@@ -1133,6 +1137,32 @@ func exprType(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], w 
 			}
 		}
 		walk(s, k, t, x)
+		None
+	}
+}
+
+// typeDefect takes the type from the use, not from the reason. The
+// statements that discard it, including terminating arms, expect NoValue.
+func typeDefect(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], reason dense.ID[syntax.Node], w Want) Option[dense.ID[store.TKey]] {
+	let str = store.TBasic(s, bString)
+	let got = expr(s, k, t, reason, Exactly{T: str})
+	let wrong = match got {
+	case Some[dense.ID[store.TKey]] as g:
+		dense.Index(g.Value) != dense.Index(str)
+	case None:
+		misfits(s, k, t.file, reason, str, got)
+	}
+	if wrong {
+		t.Diags = t.Diags.Append(Diag{At: pnode(k, t.file, reason), Fn: t.fn, Message: "unreachable reason must be a string"})
+		return None
+	}
+	match w {
+	case Exactly as e:
+		some(e.T)
+	case Free:
+		t.Diags = t.Diags.Append(Diag{At: pnode(k, t.file, x), Fn: t.fn, Message: "unreachable takes the type its position expects, and nothing here expects one; write the type, as in let x T = unreachable \"why\""})
+		None
+	case Unsure:
 		None
 	}
 }

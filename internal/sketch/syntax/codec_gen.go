@@ -1135,6 +1135,21 @@ func (e *encoder) encPtrUnaryExpr(v *UnaryExpr) {
 	e.uint(e.id(v))
 }
 
+func (e *encoder) encFieldsUnreachableExpr(v *UnreachableExpr) {
+	e.encPos(v.At)
+	e.encExpr(v.Reason)
+}
+
+func (e *encoder) encUnreachableExpr(v UnreachableExpr) { e.encFieldsUnreachableExpr(&v) }
+
+func (e *encoder) encPtrUnreachableExpr(v *UnreachableExpr) {
+	if v == nil {
+		e.uint(0)
+		return
+	}
+	e.uint(e.id(v))
+}
+
 func (e *encoder) encFieldsVarDecl(v *VarDecl) {
 	e.encPtrCommentGroup(v.Doc)
 	e.encPtrExternSpec(v.Extern)
@@ -1628,14 +1643,16 @@ func objTag(x any) uint64 {
 		return 66
 	case *UnaryExpr:
 		return 67
-	case *VarDecl:
+	case *UnreachableExpr:
 		return 68
-	case *VarSpec:
+	case *VarDecl:
 		return 69
-	case *VariantSpec:
+	case *VarSpec:
 		return 70
-	case *Word:
+	case *VariantSpec:
 		return 71
+	case *Word:
+		return 72
 	}
 	return 0
 }
@@ -1777,6 +1794,8 @@ func (e *encoder) encObj(x any) {
 		e.encFieldsTypeTerm(x)
 	case *UnaryExpr:
 		e.encFieldsUnaryExpr(x)
+	case *UnreachableExpr:
+		e.encFieldsUnreachableExpr(x)
 	case *VarDecl:
 		e.encFieldsVarDecl(x)
 	case *VarSpec:
@@ -3115,6 +3134,24 @@ func (d *decoder) decPtrUnaryExpr() *UnaryExpr {
 	return x.(*UnaryExpr)
 }
 
+func (d *decoder) decFieldsUnreachableExpr(v *UnreachableExpr) {
+	v.At = d.decPos()
+	v.Reason = d.decExpr()
+}
+
+func (d *decoder) decUnreachableExpr() (v UnreachableExpr) {
+	d.decFieldsUnreachableExpr(&v)
+	return v
+}
+
+func (d *decoder) decPtrUnreachableExpr() *UnreachableExpr {
+	x := d.obj(d.uint())
+	if x == nil {
+		return nil
+	}
+	return x.(*UnreachableExpr)
+}
+
 func (d *decoder) decFieldsVarDecl(v *VarDecl) {
 	v.Doc = d.decPtrCommentGroup()
 	v.Extern = d.decPtrExternSpec()
@@ -3647,12 +3684,14 @@ func newObj(tag uint64) any {
 	case 67:
 		return new(UnaryExpr)
 	case 68:
-		return new(VarDecl)
+		return new(UnreachableExpr)
 	case 69:
-		return new(VarSpec)
+		return new(VarDecl)
 	case 70:
-		return new(VariantSpec)
+		return new(VarSpec)
 	case 71:
+		return new(VariantSpec)
+	case 72:
 		return new(Word)
 	}
 	return nil
@@ -3795,6 +3834,8 @@ func (d *decoder) decObj(x any) {
 		d.decFieldsTypeTerm(x)
 	case *UnaryExpr:
 		d.decFieldsUnaryExpr(x)
+	case *UnreachableExpr:
+		d.decFieldsUnreachableExpr(x)
 	case *VarDecl:
 		d.decFieldsVarDecl(x)
 	case *VarSpec:
