@@ -1,0 +1,88 @@
+type DeploysStore {
+	// Find is the deploy of id.
+	Find(id string) Deploy fails NotFound,
+
+	// FindAfterAdd: an added deploy is found by its ID.
+	law FindAfterAdd(o Deploy) { true },
+}
+
+type Index {
+	// Versions is every version of the package name, newest first.
+	Versions(name string) []Version fails UnknownPackage,
+	// Needs is what the release name v needs.
+	Needs(name string, v Version) []Requirement fails UnknownPackage | UnknownVersion,
+}
+
+type Jobs {
+	// RejectsWhatCannotRun: a spec of no steps is rejected and adds no job.
+	law RejectsWhatCannotRun(steps int) { RejectsWhatCannotRun(steps) },
+}
+
+type Shifter machine[Mode, Tap] {
+	initial: Lower,
+	step:    ShiftStep,
+
+	// LocksCaps: some run of taps locks Caps.
+	law LocksCaps reaches Caps,
+
+	// LocksInTwo: Caps is two Shifts away from Lower, through ShiftOnce.
+	law LocksInTwo path [Lower, ShiftOnce, Caps],
+}
+
+type KVStore {
+	// GetAfterPut: a value put under a key is the value that key gets.
+	law GetAfterPut(key string, value string) { true },
+
+	// PutOverwrites: the last put of a key wins.
+	law PutOverwrites(key string, first string, second string) { true },
+
+	// PutKeepsOthers: a put of one key changes no other key.
+	law PutKeepsOthers(key string, other string, a string, b string) { true },
+}
+
+type ParticlesLoop {
+	// ShowCountsOne: each Show is one more frame shown.
+	law ShowCountsOne(n int, phase string) { true },
+}
+
+type RouterServer {
+	// DrainingRefusesNew: no signal opens a request on a draining server.
+	law DrainingRefusesNew(sig Signal) { true },
+}
+
+type Targets {
+	// EraseGivesBack: a erase gives back the size of its write.
+	law EraseGivesBack(id string, size int) { true },
+}
+
+type Source {
+	// ReadPage is the whole text of the page at path.
+	ReadPage(path string) string fails Unreadable,
+	// ReadTemplate is the whole text of the template name.
+	ReadTemplate(name string) string fails Unreadable,
+}
+
+type Board {
+	// CloseOfNoTaskIsNotFound: an ID past the last task fails NotFound.
+	law CloseOfNoTaskIsNotFound(n int) { true },
+}
+
+type Stdout {
+	// Println writes line and a line feed.
+	Println(line string),
+}
+
+type Stderr {
+	// Eprintln writes line and a line feed.
+	Eprintln(line string),
+}
+
+type Rand {
+	// Float64InUnit: a draw of Float64 is in [0, 1).
+	law Float64InUnit() { true },
+}
+
+type Terminal {
+	// Size is the window's size.
+	Size() Window fails NotTerminal,
+}

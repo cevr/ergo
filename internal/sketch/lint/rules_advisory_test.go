@@ -179,25 +179,26 @@ func TestNarrationCommentOnReadCorpora(t *testing.T) {
 			t.Errorf("%s: recall %.3f (%d of %d), precision %.3f (%d of %d); false findings %v", corpus, recall, hit, len(want), precision, hit, found, wrong)
 		}
 	}
-	root := filepath.Join("..", "..", "..")
+	fixture := filepath.Join("testdata", "narration", "members.ergo")
+	src, err := os.ReadFile(fixture)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(string(src), "\n")
+	fired := linesOf(t, "narration-comment", syntaxInput(t, "members.ergo", string(src)))
 	for _, row := range readTSV(t, filepath.Join("testdata", "narration", "members.tsv")) {
-		file := row[0][:strings.LastIndexByte(row[0], ':')]
-		src, err := os.ReadFile(filepath.Join(root, file))
-		if err != nil {
-			t.Fatal(err)
-		}
 		at := 0
-		for i, l := range strings.Split(string(src), "\n") {
+		for i, l := range lines {
 			if strings.TrimSpace(l) == row[1] {
 				at = i + 1
 				break
 			}
 		}
 		if at == 0 {
-			t.Fatalf("%s no longer holds %q: update testdata/narration/members.tsv", file, row[1])
+			t.Fatalf("%s no longer holds %q: update testdata/narration/members.ergo", fixture, row[1])
 		}
-		if slices.Contains(linesOf(t, "narration-comment", syntaxInput(t, file, string(src))), at) {
-			t.Errorf("%s:%d: narration-comment fired on a member's doc comment %q", file, at, row[1])
+		if slices.Contains(fired, at) {
+			t.Errorf("%s:%d: narration-comment fired on a member's doc comment %q", fixture, at, row[1])
 		}
 	}
 }
