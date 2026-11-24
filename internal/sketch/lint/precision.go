@@ -127,7 +127,7 @@ var (
 // preset must have a row at Bar or above (TestDefaultRulesMeetTheBar), and
 // each row's counts are its reading's (TestPrecisionTableIsItsReading).
 // Rules with no finding on the held-out source have no row, so no number:
-// concept-file-names, deprecated, foreign-error-public, foreign-where-std,
+// concept-file-names, foreign-error-public, foreign-where-std,
 // race-for-timeout, with-at-entry.
 var precisionTable = []Measure{
 	measure1117("banned-words", 2, 6, Miss{"domain", "Shape is the domain's geometric primitive, not a filler word", 4}),

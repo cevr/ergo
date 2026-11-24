@@ -240,8 +240,7 @@ func byKey(a tagged, b tagged) int {
 }
 
 // Contains reports whether x is in xs.
-//
-// Scans: xs, element by element until it finds x.
+// ergo:scans
 func Contains[T comparable](xs []T, x T) bool {
 	for y in xs {
 		if y == x {
@@ -259,8 +258,7 @@ law ContainsIffIndex(xs []int, x int) {
 }
 
 // Index is the index of the first x in xs, or -1.
-//
-// Scans: xs, element by element until it finds x.
+// ergo:scans
 func Index[T comparable](xs []T, x T) int {
 	for i, y in xs {
 		if y == x {

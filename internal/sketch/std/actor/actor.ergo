@@ -132,9 +132,7 @@ extern go ergo.local/prototype/runtime/v1.Actor type Actor[S, E, D, F] {
 	// (F-GP4c-1). It ends after the actor ends and it gave the last state,
 	// also one a stop overtook. A break ends it. A loop that needs every
 	// state reads Changes(a, room).
-	//
-	// Unbounded: it ends only when the actor ends, so a loop that collects
-	// it all waits for the actor's end.
+	// ergo:unbounded
 	LatestChanges() Seq[S],
 	// Held is how many committed states its loops (Changes, LatestChanges)
 	// hold and have not given yet, summed: a loop that stops reading keeps
@@ -1109,9 +1107,7 @@ type Change[S] = Changed[S] | Overflowed
 // does not read holds room states, never one per commit (F-GP4c-1; owner,
 // 2026-11-15). A break ends it. A loop that wants only the current state
 // reads a.LatestChanges().
-//
-// Unbounded: it ends only when the actor ends, so a loop that collects it
-// all waits for the actor's end.
+// ergo:unbounded
 func Changes[S, E, D, F](a Actor[S, E, D, F], room int) Seq[Change[S]] {
 	changesOf(a, room, changedOf[S], overflowedOf[S])
 }

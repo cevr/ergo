@@ -6,9 +6,9 @@ import "ergo.local/prototype/internal/sketch/syntax"
 // the same collection (catalog PF7): in the body of a for-in over a
 // variable or a field of one, a for-in over the same collection, or a call
 // that passes the collection to a function whose body loops over that
-// parameter (one level), or whose doc comment's Scans: paragraph names it
-// (a Go binding has no body to read: std writes Scans: on slices.Contains
-// and slices.Index). A walk in a return statement runs once and is out. n turns of a loop that each walk n
+// parameter (one level), or that carries the machine line `// ergo:scans`
+// and takes the collection first (a Go binding has no body to read: std
+// writes the line on slices.Contains and slices.Index). A walk in a return statement runs once and is out. n turns of a loop that each walk n
 // elements do n² work.
 var quadraticScan = &Rule{
 	Name:    "quadratic-scan",

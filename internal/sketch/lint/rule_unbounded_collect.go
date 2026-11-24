@@ -7,8 +7,8 @@ import (
 
 // unboundedCollect is the justifier rule for reading an unbounded Seq to
 // its end (plan §3; effect-oxlint noRunCollectOnUnboundedStream). A Seq is
-// unbounded when its producer's doc comment has an Unbounded: paragraph
-// (std marks queue's Values and actor's Changes). Collecting is a call of
+// unbounded when its producer carries the machine line `// ergo:unbounded`
+// (syntax.MachineWords; std marks queue's Values and actor's Changes). Collecting is a call of
 // a std collector (check.RoleCollect) or a for-in whose body appends (the
 // prelude's Append) and never leaves the loop.
 var unboundedCollect = &Rule{
@@ -56,8 +56,7 @@ func checkUnboundedCollect(p *Pass) {
 			if call := p.Info.Calls[e]; call != nil && call.Func != nil {
 				doc, _ = check.DocOf(call.Func)
 			}
-			_, ok := doc.Unbounded()
-			return ok
+			return doc.Marked("unbounded")
 		}
 		return false
 	}

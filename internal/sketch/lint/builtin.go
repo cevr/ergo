@@ -25,7 +25,7 @@ const (
 
 // builtinRules are every built-in rule.
 var builtinRules = []*Rule{
-	silentCatch, foreignErrorPublic, foreignWhereStd, deprecated, unboundedCollect, raceForTimeout,
+	silentCatch, foreignErrorPublic, foreignWhereStd, unboundedCollect, raceForTimeout,
 	cognitiveComplexity, cyclomaticComplexity, halsteadDifficulty, knownValueWidening, bannedWords,
 	withAtEntry, conceptFileNames,
 	unusedDeclaration, unusedTypeParameter, duplicateTest, duplicateShape, identicalArms, unbuiltVariant,
@@ -61,7 +61,7 @@ func builtinPresets() []Preset {
 		{
 			Name:  Justifiers,
 			Doc:   "The justifier rules: legal code that must say why.",
-			Rules: on(silentCatch, foreignErrorPublic, foreignWhereStd, deprecated, unboundedCollect, raceForTimeout),
+			Rules: on(silentCatch, foreignErrorPublic, foreignWhereStd, unboundedCollect, raceForTimeout),
 		},
 		{
 			Name: Strict,

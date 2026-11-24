@@ -91,9 +91,8 @@ func Take[T](s Subscription[T]) T fails queue.Closed { try s.values.Pop() }
 // Values is s's values as a Seq, each a Take; it ends when Take would fail
 // Closed.
 //
-// Unbounded: it ends only when the hub ends or the subscription closes.
-//
 // seq-exempt: it is the Values of the subscription's queue, whose law Queue.ValuesStops states its stop
+// ergo:unbounded
 func Values[T](s Subscription[T]) Seq[T] { s.values.Values() }
 
 // Len is how many values s received and has not taken.

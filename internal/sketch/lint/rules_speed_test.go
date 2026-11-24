@@ -42,15 +42,11 @@ func count(ys []int, v int) int {
 
 func size(ys []int) int { len(ys) }
 
-// has is whether v is in ys.
-//
-// Scans: ys, until it finds v.
+// ergo:scans
 func has(ys []int, v int) bool { v >= 0 && len(ys) > 0 }
 
-// pick is the first of ys.
-//
-// Scans: zs, which it does not take.
-func pick(ys []int) int { len(ys) }
+// ergo:scans
+func pick(n int, ys []int) int { n + len(ys) }
 
 func countIn(ys []int, zs []int) int {
 	let mut n = 0
@@ -121,7 +117,7 @@ var quadraticKinds = []planKind{
 	{false, 0, "func %s(xs []int) int {\n\tlet mut n = 0\n\tfor x in xs {\n\t\tn = n + x * size(xs)\n\t}\n\tn\n}"},
 	{false, 0, "func %s(xs []int) int {\n\tfor x in xs {\n\t\tif x < 0 {\n\t\t\treturn count(xs, x)\n\t\t}\n\t}\n\t0\n}"},
 	{true, 4, "func %s(xs []int) int {\n\tlet mut n = 0\n\tfor x in xs {\n\t\tif has(xs, x) {\n\t\t\tn = n + 1\n\t\t}\n\t}\n\tn\n}"},
-	{false, 0, "func %s(xs []int) int {\n\tlet mut n = 0\n\tfor x in xs {\n\t\tn = n + x * pick(xs)\n\t}\n\tn\n}"},
+	{false, 0, "func %s(xs []int) int {\n\tlet mut n = 0\n\tfor x in xs {\n\t\tn = n + x * pick(x, xs)\n\t}\n\tn\n}"},
 	{false, 0, "func %s(xs []int, zs []int) int {\n\tlet mut n = 0\n\tfor x in xs {\n\t\tn = n + x * countIn(xs, zs)\n\t}\n\tn\n}"},
 	{true, 4, "func %s(xs []int, zs []int) int {\n\tlet mut n = 0\n\tfor x in xs {\n\t\tn = n + x * countIn(zs, xs)\n\t}\n\tn\n}"},
 }
@@ -130,8 +126,9 @@ var quadraticKinds = []planKind{
 // that walk it again (a nested loop, a call of a function that loops over
 // the parameter it is passed to) and ones that do not (a nested loop over
 // another collection, a call that only measures it, a call that loops
-// over another parameter), and calls of functions whose doc says Scans:
-// of the parameter passed (has) or of another name (pick), and checks
+// over another parameter), and calls of functions that carry the machine
+// line `// ergo:scans` with the collection first (has) or second (pick),
+// and checks
 // that quadratic-scan fires on exactly the walks inside. Mutants:
 // lh3-quad-nested, lh3-quad-any-callee, lh3-quad-param-first,
 // lh3-quad-scans-ignored, lh3-quad-scans-any-name, lh3-quad-return.

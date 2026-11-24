@@ -1,23 +1,22 @@
 package lint
 
 import (
-	"unicode"
-	"unicode/utf8"
-
 	"ergo.local/prototype/internal/report"
 	"ergo.local/prototype/internal/sketch/syntax"
 )
 
 // noComments is the owner's rule (NO-COMMENTS, 2026-11-22: "if the code
-// is not self-explanatory, then we need to refactor it"; "Keep doc
-// comments"; of package overviews, "Remove them too"): the only comment a
-// source keeps is the doc comment of a public declaration. It reads the
-// tree alone, so `ergo fix` removes what it reports in a file that does
-// not check, std's too.
+// is not self-explanatory, then we need to refactor it"; of package
+// overviews, "Remove them too"; 2026-11-24: "lets just ban comments, even
+// docstrings", "Ergo too"): Ergo source keeps no comment. The one form
+// it keeps is a machine line (syntax.MachineLine) at the end of the doc
+// of a top-level declaration or of a member of a top-level type, which a
+// reader on main decides by. It reads the tree alone, so `ergo fix`
+// removes what it reports in a file that does not check, std's too.
 var noComments = &Rule{
 	Name:    "no-comments",
 	Code:    "L163",
-	Doc:     "A comment that is not the doc comment of a public declaration says what the code should say.",
+	Doc:     "A comment says what the code should say.",
 	Instead: "say it in the code: a name, a function or type that carries it, a refinement or a law that makes it true; ergo fix removes the comment",
 	Default: Error,
 	Check:   checkNoComments,
@@ -27,7 +26,7 @@ var noComments = &Rule{
 func checkNoComments(p *Pass) {
 	for _, b := range BannedComments(p.File) {
 		fix := &report.Fix{InsertAt: b.From, Replace: b.To - b.From, Text: b.Text}
-		p.ReportFix(b.Group.Pos(), b.Group.End(), "this comment is not the doc comment of a public declaration", fix)
+		p.ReportFix(b.Group.Pos(), b.Group.End(), "this comment says what the code should say", fix)
 	}
 }
 
@@ -41,28 +40,35 @@ type Banned struct {
 	// or above ("Name", "Name#test", "Name#law"), "" past the last one.
 	Decl string
 	// Position is where the group stands: trailing (after code on its
-	// line), doc (a private declaration's doc comment), header (before
-	// the first declaration), body (in a body) or loose.
+	// line), doc (a declaration's doc comment), header (before the first
+	// declaration), body (in a body) or loose.
 	Position string
 }
 
-// BannedComments is every comment group of f, in source order, that is
-// not the doc comment of a public declaration (KeptDocs), with its
-// removal.
+// BannedComments is every comment group of f, in source order, with its
+// removal. Of a doc that ends in machine lines (machineDocs) only the
+// lines before them are banned, as one group.
 func BannedComments(f *syntax.File) []Banned {
-	kept := KeptDocs(f)
 	var out []Banned
-	var docs map[*syntax.CommentGroup]bool
+	var docs, machine map[*syntax.CommentGroup]bool
 	var bodies [][2]syntax.Pos
 	for _, g := range f.Comments {
-		if kept[g] {
-			continue
-		}
 		if docs == nil {
-			docs, bodies = docComments(f), bodySpans(f)
+			docs, bodies, machine = docComments(f), bodySpans(f), machineDocs(f)
 		}
-		from, to, text := removal(f.Src, int(g.Pos()), int(g.End()))
-		out = append(out, Banned{Group: g, From: from, To: to, Text: text, Decl: enclosing(f, g.Pos()), Position: position(f, g, docs, bodies)})
+		banned := g
+		if machine[g] {
+			k := len(g.List)
+			for k > 0 && syntax.MachineLine(g.List[k-1].Text) {
+				k--
+			}
+			if k == 0 {
+				continue
+			}
+			banned = &syntax.CommentGroup{List: g.List[:k]}
+		}
+		from, to, text := removal(f.Src, int(banned.Pos()), int(banned.End()))
+		out = append(out, Banned{Group: banned, From: from, To: to, Text: text, Decl: enclosing(f, g.Pos()), Position: position(f, g, docs, bodies)})
 	}
 	return out
 }
@@ -81,79 +87,63 @@ func position(f *syntax.File, g *syntax.CommentGroup, docs map[*syntax.CommentGr
 	return "loose"
 }
 
-// exported is Visibility 1: a name whose first character is an upper-case
-// letter.
-func isExported(name string) bool {
-	r, _ := utf8.DecodeRuneInString(name)
-	return unicode.IsUpper(r)
-}
-
-// KeptDocs is the doc comments of f's public declarations: the Doc the
-// parser attaches (an own-line group whose last line is directly above
-// the declaration) of a package-level type, function, let (any name) or
-// context with an exported name, of a top-level law with an exported
-// name, and of an exported member of such a type (a record field, an
-// operation, an included operation type, a law of an operation type or a
-// machine). A test, an import and anything inside a body is never public.
-func KeptDocs(f *syntax.File) map[*syntax.CommentGroup]bool {
-	kept := map[*syntax.CommentGroup]bool{}
-	keep := func(g *syntax.CommentGroup, public bool) {
-		if g != nil && public {
-			kept[g] = true
+// machineDocs is the doc comments that may end in machine lines: the Doc
+// the parser attaches (an own-line group whose last line is directly
+// above the declaration) of a top-level declaration, and of a member of a
+// top-level type (a record field, an operation, an included operation
+// type, a law of an operation type or a machine). A local, a context
+// entry and a machine entry are not among them.
+func machineDocs(f *syntax.File) map[*syntax.CommentGroup]bool {
+	out := map[*syntax.CommentGroup]bool{}
+	add := func(g *syntax.CommentGroup) {
+		if g != nil {
+			out[g] = true
 		}
 	}
 	for _, d := range f.Decls {
 		switch d := d.(type) {
 		case *syntax.TypeDecl:
-			public := isExported(d.Name.Name)
-			keep(d.Doc, public)
-			if public {
-				keepMembers(d, keep)
-			}
+			add(d.Doc)
+			memberDocs(d, add)
 		case *syntax.FuncDecl:
-			keep(d.Doc, isExported(d.Name.Name))
+			add(d.Doc)
 		case *syntax.ContextDecl:
-			keep(d.Doc, isExported(d.Name.Name))
+			add(d.Doc)
 		case *syntax.LawDecl:
-			keep(d.Doc, isExported(d.Name.Name))
+			add(d.Doc)
+		case *syntax.TestDecl:
+			add(d.Doc)
+		case *syntax.ImportDecl:
+			add(d.Doc)
 		case *syntax.VarDecl:
-			public := false
-			for _, s := range d.Specs {
-				for _, n := range s.Names {
-					public = public || isExported(n.Name)
-				}
-			}
-			keep(d.Doc, public)
+			add(d.Doc)
 		}
 	}
-	return kept
+	return out
 }
 
-// keepMembers keeps the docs of the exported members of a public type.
-func keepMembers(d *syntax.TypeDecl, keep func(*syntax.CommentGroup, bool)) {
-	field := func(fl *syntax.Field) {
-		keep(fl.Doc, len(fl.Names) == 0 || isExported(fl.Names[0].Name))
-	}
+// memberDocs adds the docs of the members of a type.
+func memberDocs(d *syntax.TypeDecl, add func(*syntax.CommentGroup)) {
 	switch s := d.Spec.(type) {
 	case *syntax.StructType:
 		if s.Fields != nil {
 			for _, fl := range s.Fields.List {
-				field(fl)
+				add(fl.Doc)
 			}
 		}
 	case *syntax.InterfaceType:
 		for _, fl := range s.Includes {
-			field(fl)
+			add(fl.Doc)
 		}
 		for _, fl := range s.Methods {
-			field(fl)
+			add(fl.Doc)
 		}
 		for _, l := range s.Laws {
-			keep(l.Doc, isExported(l.Name.Name))
+			add(l.Doc)
 		}
 	case *syntax.MachineType:
 		for _, l := range s.Laws {
-			keep(l.Doc, isExported(l.Name.Name))
+			add(l.Doc)
 		}
 	}
 }
