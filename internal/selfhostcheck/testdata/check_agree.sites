@@ -1522,6 +1522,8 @@ site S110 extra in internal/sketch/check/testdata/fixtures/negative/catch-altern
 site S110 extra in internal/sketch/check/testdata/fixtures/negative/catch-rest-as-placeholder.ergo: catch-rest-as-placeholder.ergo 9:12: S110 the binding e is read nowhere in its arm; drop `as e` (rows.md, Totality 1)
 site S110 extra in internal/sketch/check/testdata/v1/B6-case-domain.neg.ergo: B6-case-domain.neg.ergo 18:19: S110 the binding t is read nowhere in its arm; write _ in its place (rows.md, Totality 1)
 site S110 extra in internal/sketch/check/testdata/v1/D6-dot-calls.neg.ergo: D6-dot-calls.neg.ergo 22:6: S110 f is declared and not used
+site S110 extra in internal/sketch/std/process: process.ergo 49:7: S110 limit is declared and not used
+site S110 extra in unused internal/sketch/std/process/process.ergo: p.ergo 49:7: S110 limit is declared and not used
 site S110 missing in flow seed 102: p.ergo 67:5: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
 site S110 missing in flow seed 102: p.ergo 74:4: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
 site S110 missing in flow seed 108: p.ergo 51:2: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
