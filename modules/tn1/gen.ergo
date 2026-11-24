@@ -152,3 +152,173 @@ func Seeded(seed int, d int, f int, k int, h int) string {
 	b.WriteString("skip 1\n" + randomRow(&state, n, 8) + "\n")
 	b.String()
 }
+
+// The comment-shape filters of Narration: each matches its text, lowered,
+// as some window of a line's comment, a D digit any decimal digit. They
+// open with "// " where the text is the comment's first word, so the
+// window can only be at the comment's start. The network does not obey
+// them: it weighs each by the trit Fit gives it on labelled cases
+// (testdata/narration in ergo.dev/tn1/ts), and a filter no case fires
+// keeps the trit 0.
+//
+// Determiners and quantifiers that open a noun phrase: a comment that
+// opens with one states something about a thing.
+let OpenerFilters = []string{
+	"// a ", "// an ", "// the ", "// no ", "// not ", "// every ", "// each ", "// all ", "// any ", "// some ",
+	"// one ", "// another ", "// nothing ", "// none ", "// its ", "// their ", "// both ", "// neither ", "// either ", "// half ",
+}
+
+// Clause marks: a comment with a second clause gives a reason or a rule.
+let ClauseFilters = []string{": ", "; ", ", "}
+
+// Step marks: a list of steps, whose mark also holds a clause mark.
+let StepFilters = []string{
+	"// first, ", "// second, ", "// third, ", "// next, ", "// then, ", "// now, ", "// finally, ", "// lastly, ",
+	"// step D: ", "after that, ",
+}
+
+// ShapeGroups is the filters by class, in the order of the network's
+// features. The network weighs a class, not a filter: one trit for every
+// filter of the class, since a few dozen labelled cases cannot weigh
+// twenty words one by one, and a word no case holds is still its class.
+let ShapeGroups = [][]string{OpenerFilters, ClauseFilters, StepFilters}
+
+// ShapeFilters is every filter, in the order of the network's features.
+func ShapeFilters() []string {
+	let mut out = []string{}
+	for g in ShapeGroups {
+		for f in g {
+			out = out.Append(f)
+		}
+	}
+	out
+}
+
+// The embedding of the shape filters: D = 16, a byte the filters name has
+// a code of 16 trits, none 0 (4 of class, all + for a digit and all - for
+// another byte, then its index in shapeBytes in 12 binary trits), and any
+// other byte the row of 0. A tap matches its byte with 16, another named
+// byte with at most 14, any other byte with 0; a D tap reads the class
+// alone, 4 for a digit.
+let shapeBytes = "abcdefghijklmnopqrstuvwxyz /,:;0123456789"
+
+func shapeCode(b byte) string {
+	let at = strings.IndexByte(shapeBytes, b)
+	if at < 0 {
+		return zeros(16)
+	}
+	let mut out = strings.Bytes(if b >= '0' && b <= '9' { "++++" } else { "----" } + strings.Repeat("-", 12))
+	for i in 0..12 {
+		if (at>>i)&1 == 1 {
+			out[4+i] = '+'
+		}
+	}
+	strings.FromBytes(out)
+}
+
+let ShapeK = 12
+
+// shapeConv is filter text's bias line and K tap rows.
+func shapeConv(text string) string {
+	let mut b = strings.NewBuilder()
+	let mut bias = 0
+	let mut rows = []string{}
+	for k in 0..ShapeK {
+		if k >= len(text) {
+			rows = rows.Append(zeros(16))
+		} else if text[k] == 'D' {
+			bias += 4
+			rows = rows.Append("++++" + zeros(12))
+		} else {
+			bias += 16
+			rows = rows.Append(shapeCode(text[k]))
+		}
+	}
+	b.WriteString("conv \(bias)\n")
+	for r in rows {
+		b.WriteString(r + "\n")
+	}
+	b.String()
+}
+
+// NarrationFit is Fit's trits for Narration and NarrationFitStop's for
+// NarrationStop, one per ShapeGroups entry. The test
+// NarrationWeightsAreTheFit (ergo.dev/tn1/ts) fits them again from the
+// labelled cases' training half and holds these to it.
+let NarrationFit = "-0+"
+let NarrationFitStop = "--+"
+
+// Narration is the narration control that also reads the comment's shape
+// (ShapeFilters), each filter weighed by NarrationFit: the network
+// TN1-PERSONAL's precision of 0.04 on intent comments asked for (LH-P1).
+func Narration() string { NarrationWeighed(false, NarrationFit) }
+
+// NarrationStop is Narration reading `words stop`.
+func NarrationStop() string { NarrationWeighed(true, NarrationFitStop) }
+
+// NarrationWeighed is the narration control with the shape filters, each
+// filter of ShapeGroups[g] weighed by trits[g] (-, 0 or +) in each of the
+// control's units, on the comment's own line: a + adds to the unit's sum, a - takes from it, so a
+// - filter that fires turns the unit off (its sum is then at its bias).
+func NarrationWeighed(stop bool, trits string) string {
+	let filters = ShapeFilters()
+	let f = len(filters)
+	let n = f + Planes
+	let mut b = strings.NewBuilder()
+	b.WriteString("# narration, weighing the comment's shape (gen.ergo, NarrationWeighed): \(trits)\n")
+	b.WriteString("tn1 2 16 \(f) \(ShapeK) 66\n")
+	if stop {
+		b.WriteString("words stop\n")
+	}
+	b.WriteString("embed\n")
+	for i in 0..256 {
+		b.WriteString(shapeCode(byte(i)) + "\n")
+	}
+	for t in filters {
+		b.WriteString(shapeConv(t))
+	}
+	let at = func(planes []int) []int {
+		let mut out = []int{}
+		for p in planes {
+			out = out.Append(f + p)
+		}
+		out
+	}
+	let notAfterComment = rowWith(n, at([]int{planeComment, planeDoc, planeDirective}), '-')
+	// here is the comment line's row: + at planes, and the shape trits.
+	let here = func(planes []int) string {
+		let mut r = strings.Bytes(rowWith(n, at(planes), '+'))
+		let mut i = 0
+		for g in 0..len(ShapeGroups) {
+			for _ in ShapeGroups[g] {
+				r[i] = trits[g]
+				i += 1
+			}
+		}
+		strings.FromBytes(r)
+	}
+	for w in 0..64 {
+		b.WriteString("# shared bit \(w)\nhidden 3\n")
+		b.WriteString(notAfterComment + "\n")
+		b.WriteString(here([]int{planeComment, planeCommentWords + w}) + "\n")
+		b.WriteString(rowWith(n, at([]int{planeCode, planeCodeWords + w}), '+') + "\n")
+		b.WriteString(zeros(n) + "\n")
+	}
+	b.WriteString("# gate\nhidden 1\n")
+	b.WriteString(notAfterComment + "\n")
+	b.WriteString(here([]int{planeComment}) + "\n")
+	b.WriteString(rowWith(n, at([]int{planeCode}), '+') + "\n")
+	b.WriteString(zeros(n) + "\n")
+	let mut short = strings.Bytes(rowWith(n, at(span(planeCommentWords, planeCommentWords+64)), '-'))
+	short[f+planeComment] = '+'
+	b.WriteString("# short comment\nhidden -2\n")
+	b.WriteString(zeros(n) + "\n")
+	b.WriteString(strings.FromBytes(short) + "\n")
+	b.WriteString(zeros(n) + "\n")
+	b.WriteString(zeros(n) + "\n")
+	b.WriteString("out 2 -1\n")
+	b.WriteString(strings.Repeat("+", 65) + "-\n")
+	b.WriteString("skip 1\n")
+	b.WriteString(rowWith(n, at(span(planeCommentWords, planeCommentWords+64)), '-') + "\n")
+	b.String()
+}

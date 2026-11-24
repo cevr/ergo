@@ -1,0 +1,86 @@
+// The fit of Narration's shape trits to labelled cases.
+
+import strings
+
+// Labelled is a record and its labelled comment lines (1-based): the
+// lines a narration network should flag, and the lines it should not.
+type Labelled { Record Features, Narration []int, Claims []int }
+
+// Decided counts a network's labelled lines: narration it flags, and
+// claims it leaves.
+type Decided { Narration int, NarrationFlagged int, Claims int, ClaimsFlagged int }
+
+// Decide runs n on every case and counts its labelled lines.
+func Decide(n Net, cases []Labelled) Decided {
+	let mut d = Decided{Narration: 0, NarrationFlagged: 0, Claims: 0, ClaimsFlagged: 0}
+	for c in cases {
+		let mut flagged = []int{}
+		for f in Run(n, c.Record) {
+			flagged = flagged.Append(f.Line)
+		}
+		for l in c.Narration {
+			d.Narration += 1
+			if contains(flagged, l) {
+				d.NarrationFlagged += 1
+			}
+		}
+		for l in c.Claims {
+			d.Claims += 1
+			if contains(flagged, l) {
+				d.ClaimsFlagged += 1
+			}
+		}
+	}
+	d
+}
+
+func contains(xs []int, x int) bool {
+	for v in xs {
+		if v == x {
+			return true
+		}
+	}
+	false
+}
+
+// right is the labelled lines d decides right.
+func right(d Decided) int { d.NarrationFlagged + d.Claims - d.ClaimsFlagged }
+
+// rightWith is the lines NarrationWeighed(stop, trits) decides right, or
+// -1 when its weights do not parse (they always do: Fit's own test).
+func rightWith(stop bool, trits string, cases []Labelled) int {
+	let n = ParseNet(NarrationWeighed(stop, trits)) catch {
+	case Malformed:
+		return -1
+	}
+	right(Decide(n, cases))
+}
+
+// Fit is the shape trits, one per ShapeGroups entry, that decide the most
+// of the cases' labelled lines right: every choice of -, 0, + per class is
+// tried, the first class slowest and 0 before - before +, and a later
+// choice wins only by deciding strictly more lines right, so a tie keeps
+// the control's 0 and the result is one answer.
+func Fit(stop bool, cases []Labelled) string {
+	let groups = len(ShapeGroups)
+	let mut choices = 1
+	for _ in 0..groups {
+		choices *= 3
+	}
+	let mut best = ""
+	let mut bestRight = -1
+	for c in 0..choices {
+		let mut trits = strings.Bytes(strings.Repeat("0", groups))
+		let mut rest = c
+		for g in 0..groups {
+			trits[groups-1-g] = "0-+"[rest%3]
+			rest = rest / 3
+		}
+		let got = rightWith(stop, strings.FromBytes(trits), cases)
+		if got > bestRight {
+			bestRight = got
+			best = strings.FromBytes(trits)
+		}
+	}
+	best
+}

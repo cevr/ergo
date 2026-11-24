@@ -1,0 +1,78 @@
+// The narration network on labelled TypeScript comments (LH-P1): each
+// case of testdata/narration/cases.tsv is a comment over one line of code,
+// labelled N (it says again what the line does) or C (it states a rule, a
+// reason or an expectation in the line's own nouns: the intent comments
+// TN1-PERSONAL found the control flagging). The cases come in pairs over
+// one code line; pair p is held out when p is odd, fixed before any fit,
+// so no pair's code line is on both sides.
+
+import ergo.dev/tn1
+import embed
+import strings
+
+let Cases = embedded[embed.FS]("testdata/narration")
+
+type labelledCase { Narration bool, Comment string, Code string }
+
+func readCases() []labelledCase {
+	let text = Cases.ReadFile("testdata/narration/cases.tsv") catch {
+	case _:
+		return []labelledCase{}
+	}
+	let mut out = []labelledCase{}
+	for row in strings.Split(text, "\n") {
+		let fs = strings.Split(row, "\t")
+		if len(fs) == 3 {
+			out = out.Append(labelledCase{Narration: fs[0] == "N", Comment: fs[1], Code: fs[2]})
+		}
+	}
+	out
+}
+
+// half is the cases of the training half (held false) or the held-out
+// half (held true), as one TypeScript file: case k is a function whose
+// second line, 5k+2, is its comment.
+func half(heldOut bool) tn1.Labelled {
+	let all = readCases()
+	let mut src = strings.NewBuilder()
+	let mut narration = []int{}
+	let mut claims = []int{}
+	let mut k = 0
+	for i in 0..len(all) {
+		if (i/2)%2 == 1 != heldOut {
+			continue
+		}
+		let c = all[i]
+		src.WriteString("function case\(k)() {\n  // \(c.Comment)\n  \(c.Code)\n}\n\n")
+		if c.Narration {
+			narration = narration.Append(5*k + 2)
+		} else {
+			claims = claims.Append(5*k + 2)
+		}
+		k += 1
+	}
+	tn1.Labelled{Record: FromSource(src.String()), Narration: narration, Claims: claims}
+}
+
+// right is the labelled lines of the held-out half that weights w decide
+// right: narration flagged, claims left.
+func right(w string) int {
+	let n = tn1.ParseNet(w) catch {
+	case tn1.Malformed:
+		return -1
+	}
+	let d = tn1.Decide(n, []tn1.Labelled{half(true)})
+	d.NarrationFlagged + d.Claims - d.ClaimsFlagged
+}
+
+// The shipped trits are Fit's on the training half, for both variants,
+// and on the held-out half each fitted network decides strictly more
+// lines right than the control it starts from (the fit is worth its
+// weights). Mutants: tn1-fit-tie-takes-last, tn1-shape-trits-ignored.
+test NarrationIsFittedAndHoldsOut {
+	let train = []tn1.Labelled{half(false)}
+	assert tn1.Fit(false, train) == tn1.NarrationFit
+	assert tn1.Fit(true, train) == tn1.NarrationFitStop
+	assert right(tn1.Narration()) > right(tn1.NarrationControl())
+	assert right(tn1.NarrationStop()) > right(tn1.NarrationControlStop())
+}
