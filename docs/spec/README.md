@@ -116,12 +116,12 @@ The size of the language, counted from the parser and this specification by `scr
 | Reserved Go keywords | 15 | `chan`, `const`, `default`, `defer`, `fallthrough`, `go`, `goto`, `interface`, `map`, `package`, `range`, `select`, `struct`, `switch`, `var` |
 | Contextual words (the parser reads them by spelling) | 19 | `after`, `always`, `derive`, `entry`, `exit`, `implements`, `initial`, `never`, `own`, `path`, `pure`, `reaches`, `replace`, `skip`, `sometimes`, `step`, `when`, `where`, `work` |
 | Planned words (specified, not built) | 3 | `given`, `gives`, `keeps` |
-| Productions (grammar.md) | 88 |  |
+| Productions (grammar.md) | 89 |  |
 | Signature clause kinds | 4 | `fails`, `needs`, `provides`, `takes` |
 | Diagnostic rule bullets (diagnostics.md) | 79 |  |
-| Spec words (docs/spec) | 337090 |  |
+| Spec words (docs/spec) | 337637 |  |
 
-Uses count tokens, so neither a comment nor a string, in the 1607 `.ergo` files under `examples/`, `internal/sketch/std/` and `modules/` (testdata left out; 0 that do not parse are not counted). A contextual word the syntax tree keeps as a name counts under Names, not as a use. A built form under 10 uses at two counts in a row is for the owner: delete or teach.
+Uses count tokens, so neither a comment nor a string, in the 1610 `.ergo` files under `examples/`, `internal/sketch/std/` and `modules/` (testdata left out; 0 that do not parse are not counted). A contextual word the syntax tree keeps as a name counts under Names, not as a use. A built form under 10 uses at two counts in a row is for the owner: delete or teach.
 
 | Form | Kind | Uses | Names | Previous | Note |
 | --- | --- | --- | --- | --- | --- |
@@ -130,28 +130,28 @@ Uses count tokens, so neither a comment nor a string, in the 1607 `.ergo` files 
 | `continue` | keyword | 599 |  | 575 |  |
 | `else` | keyword | 3664 |  | 3564 |  |
 | `for` | keyword | 6467 |  | 6312 |  |
-| `func` | keyword | 19690 |  | 19077 |  |
-| `if` | keyword | 12818 |  | 12448 |  |
-| `import` | keyword | 4514 |  | 4402 |  |
-| `return` | keyword | 11296 |  | 10856 |  |
-| `type` | keyword | 5697 |  | 5570 |  |
-| `try` | keyword | 4829 |  | 4410 |  |
+| `func` | keyword | 19695 |  | 19077 |  |
+| `if` | keyword | 12820 |  | 12448 |  |
+| `import` | keyword | 4518 |  | 4402 |  |
+| `return` | keyword | 11298 |  | 10856 |  |
+| `type` | keyword | 5699 |  | 5570 |  |
+| `try` | keyword | 4833 |  | 4410 |  |
 | `catch` | keyword | 3905 |  | 3659 |  |
-| `needs` | keyword | 6109 |  | 5970 |  |
+| `needs` | keyword | 6121 |  | 5970 |  |
 | `provides` | keyword | 0 |  | 0 | for the owner: delete or teach |
-| `context` | keyword | 781 |  | 717 |  |
+| `context` | keyword | 802 |  | 717 |  |
 | `machine` | keyword | 106 |  | 106 |  |
-| `let` | keyword | 29599 |  | 28489 |  |
+| `let` | keyword | 29623 |  | 28489 |  |
 | `mut` | keyword | 8610 |  | 8400 |  |
 | `in` | keyword | 5716 |  | 5578 |  |
 | `match` | keyword | 5318 |  | 5177 |  |
 | `escaping` | keyword | 0 |  | 0 | for the owner: delete or teach |
-| `fails` | keyword | 4861 |  | 4605 |  |
+| `fails` | keyword | 4865 |  | 4605 |  |
 | `test` | keyword | 622 |  | 613 |  |
 | `law` | keyword | 2258 |  | 2151 |  |
 | `assert` | keyword | 1751 |  | 1716 |  |
 | `extern` | keyword | 9763 |  | 9729 |  |
-| `with` | keyword | 747 |  | 708 |  |
+| `with` | keyword | 748 |  | 708 |  |
 | `takes` | keyword | 0 |  | 0 | for the owner: delete or teach |
 | `as` | keyword | 8875 |  | 8639 |  |
 | `unreachable` | keyword | 415 |  |  |  |
@@ -160,7 +160,7 @@ Uses count tokens, so neither a comment nor a string, in the 1607 `.ergo` files 
 | `derive` | word | 2 | 0 | 2 | for the owner: delete or teach |
 | `entry` | word | 18 | 221 | 18 |  |
 | `exit` | word | 2 | 53 | 2 | for the owner: delete or teach |
-| `implements` | word | 397 | 0 | 381 |  |
+| `implements` | word | 398 | 0 | 381 |  |
 | `initial` | word | 106 | 23 | 106 |  |
 | `never` | word | 1 | 6 | 1 | for the owner: delete or teach |
 | `own` | word | 1493 | 59 | 1457 |  |
@@ -173,7 +173,7 @@ Uses count tokens, so neither a comment nor a string, in the 1607 `.ergo` files 
 | `step` | word | 106 | 226 | 106 |  |
 | `when` | word | 0 | 17 | 0 | for the owner: delete or teach |
 | `where` | word | 96 | 49 | 96 |  |
-| `work` | word | 20 | 2234 | 20 |  |
+| `work` | word | 20 | 2235 | 20 |  |
 | `given` | planned | 0 |  | 0 | specified, not built |
 | `gives` | planned | 0 |  | 0 | specified, not built |
 | `keeps` | planned | 0 |  | 0 | specified, not built |

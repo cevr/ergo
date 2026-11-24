@@ -833,6 +833,7 @@ case internal/selfhostcheck/testdata/agree/self-imports/cmd
 case internal/selfhostcheck/testdata/agree/self-imports/role
 case internal/selfhostcheck/testdata/agree/self-include
 case internal/selfhostcheck/testdata/agree/self_type
+case internal/selfhostcheck/testdata/agree/unreachable-form
 case internal/selfhostcheck/testdata/bind
 case internal/sketch/check/testdata/fixtures/negative/argument-mismatch.ergo
 case internal/sketch/check/testdata/fixtures/negative/ascending-is-the-only-way-in.ergo
@@ -926,6 +927,7 @@ case internal/sketch/check/testdata/fixtures/negative/unknown-local.ergo
 case internal/sketch/check/testdata/fixtures/negative/unknown-selector.ergo
 case internal/sketch/check/testdata/fixtures/negative/unknown-type.ergo
 case internal/sketch/check/testdata/fixtures/negative/unprovided-callee.ergo
+case internal/sketch/check/testdata/fixtures/negative/unreachable-reason.ergo
 case internal/sketch/check/testdata/fixtures/negative/unused-expression.ergo
 case internal/sketch/check/testdata/fixtures/negative/unused-local.ergo
 case internal/sketch/check/testdata/fixtures/negative/unused-type-switch-binding.ergo
